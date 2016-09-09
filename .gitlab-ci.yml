@@ -43,6 +43,11 @@ code style:
   - make lint
   - make complexity
 
+licenses check:
+  stage: test
+  script:
+  - make deps license
+
 unit tests:
   stage: test
   script:
