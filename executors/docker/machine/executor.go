@@ -23,9 +23,9 @@ type machineExecutor struct {
 func (e *machineExecutor) log() (log *logrus.Entry) {
 	log = e.build.Log()
 
-	details, _ := e.build.ExecutorData.(*machineDetails)
+	details, _ := e.build.ExecutorData.(*Details)
 	if details == nil {
-		details, _ = e.data.(*machineDetails)
+		details, _ = e.data.(*Details)
 	}
 	if details != nil {
 		log = log.WithFields(logrus.Fields{
@@ -60,9 +60,9 @@ func (e *machineExecutor) Prepare(globalConfig *common.Config, config *common.Ru
 
 	// TODO: Currently the docker-machine doesn't support multiple builds
 	build.ProjectRunnerID = 0
-	if details, _ := build.ExecutorData.(*machineDetails); details != nil {
+	if details, _ := build.ExecutorData.(*Details); details != nil {
 		build.Hostname = details.Name
-	} else if details, _ := e.data.(*machineDetails); details != nil {
+	} else if details, _ := e.data.(*Details); details != nil {
 		build.Hostname = details.Name
 	}
 

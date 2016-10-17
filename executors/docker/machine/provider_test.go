@@ -413,7 +413,7 @@ func TestMachineMaxBuilds(t *testing.T) {
 
 	p.Release(config, d)
 
-	dd := d.(*machineDetails)
+	dd := d.(*Details)
 	assert.Equal(t, machineStateRemoving, dd.State, "the machine should be removed due to too many builds")
 	assert.Equal(t, "Too many builds", dd.Reason, "the machine should be removed due to too many builds")
 }

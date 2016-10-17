@@ -10,7 +10,7 @@ import (
 	"gitlab.com/gitlab-org/gitlab-ci-multi-runner/helpers"
 )
 
-type machineDetails struct {
+type Details struct {
 	Name      string
 	Created   time.Time `yaml:"-"`
 	Used      time.Time `yaml:"-"`
@@ -19,15 +19,15 @@ type machineDetails struct {
 	Reason    string
 }
 
-func (m *machineDetails) isUsed() bool {
+func (m *Details) isUsed() bool {
 	return m.State != machineStateIdle
 }
 
-func (m *machineDetails) canBeUsed() bool {
+func (m *Details) canBeUsed() bool {
 	return m.State == machineStateAcquired
 }
 
-func (m *machineDetails) match(machineFilter string) bool {
+func (m *Details) match(machineFilter string) bool {
 	var query string
 	if n, _ := fmt.Sscanf(m.Name, machineFilter, &query); n != 1 {
 		return false
@@ -35,21 +35,21 @@ func (m *machineDetails) match(machineFilter string) bool {
 	return true
 }
 
-func (m *machineDetails) writeDebugInformation() {
+func (m *Details) writeDebugInformation() {
 	if logrus.GetLevel() < logrus.DebugLevel {
 		return
 	}
 
 	var details struct {
-		machineDetails
+		Details
 		Time       string
 		CreatedAgo time.Duration
 	}
-	details.machineDetails = *m
+	details.Details = *m
 	details.Time = time.Now().String()
 	details.CreatedAgo = time.Since(m.Created)
 	data := helpers.ToYAML(&details)
 	ioutil.WriteFile("machines/"+details.Name+".yml", []byte(data), 0600)
 }
 
-type machinesDetails map[string]*machineDetails
+type machinesDetails map[string]*Details

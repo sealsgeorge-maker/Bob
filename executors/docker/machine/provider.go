@@ -21,13 +21,13 @@ type machineProvider struct {
 	provider common.ExecutorProvider
 }
 
-func (m *machineProvider) machineDetails(name string, acquire bool) *machineDetails {
+func (m *machineProvider) machineDetails(name string, acquire bool) *Details {
 	m.lock.Lock()
 	defer m.lock.Unlock()
 
 	details, ok := m.details[name]
 	if !ok {
-		details = &machineDetails{
+		details = &Details{
 			Name:      name,
 			Created:   time.Now(),
 			Used:      time.Now(),
@@ -47,7 +47,7 @@ func (m *machineProvider) machineDetails(name string, acquire bool) *machineDeta
 	return details
 }
 
-func (m *machineProvider) create(config *common.RunnerConfig, state machineState) (details *machineDetails, errCh chan error) {
+func (m *machineProvider) create(config *common.RunnerConfig, state machineState) (details *Details, errCh chan error) {
 	name := newMachineName(machineFilter(config))
 	details = m.machineDetails(name, true)
 	details.State = machineStateCreating
@@ -84,7 +84,7 @@ func (m *machineProvider) create(config *common.RunnerConfig, state machineState
 	return
 }
 
-func (m *machineProvider) findFreeMachine(machines ...string) (details *machineDetails) {
+func (m *machineProvider) findFreeMachine(machines ...string) (details *Details) {
 	// Enumerate all machines in reverse order, to always take the newest machines first
 	for idx := range machines {
 		name := machines[len(machines)-idx-1]
@@ -105,7 +105,7 @@ func (m *machineProvider) findFreeMachine(machines ...string) (details *machineD
 	return nil
 }
 
-func (m *machineProvider) useMachine(config *common.RunnerConfig) (details *machineDetails, err error) {
+func (m *machineProvider) useMachine(config *common.RunnerConfig) (details *Details, err error) {
 	machines, err := m.loadMachines(config)
 	if err != nil {
 		return
@@ -119,7 +119,7 @@ func (m *machineProvider) useMachine(config *common.RunnerConfig) (details *mach
 	return
 }
 
-func (m *machineProvider) retryUseMachine(config *common.RunnerConfig) (details *machineDetails, err error) {
+func (m *machineProvider) retryUseMachine(config *common.RunnerConfig) (details *Details, err error) {
 	// Try to find a machine
 	for i := 0; i < 3; i++ {
 		details, err = m.useMachine(config)
@@ -131,7 +131,7 @@ func (m *machineProvider) retryUseMachine(config *common.RunnerConfig) (details 
 	return
 }
 
-func (m *machineProvider) finalizeRemoval(details *machineDetails) {
+func (m *machineProvider) finalizeRemoval(details *Details) {
 	for {
 		if !m.machine.Exist(details.Name) {
 			logrus.WithField("name", details.Name).
@@ -190,7 +190,7 @@ func (m *machineProvider) remove(machineName string, reason ...interface{}) erro
 	return nil
 }
 
-func (m *machineProvider) updateMachine(config *common.RunnerConfig, data *machinesData, details *machineDetails) error {
+func (m *machineProvider) updateMachine(config *common.RunnerConfig, data *machinesData, details *Details) error {
 	if details.State != machineStateIdle {
 		return nil
 	}
@@ -299,7 +299,7 @@ func (m *machineProvider) Acquire(config *common.RunnerConfig) (data common.Exec
 
 func (m *machineProvider) Use(config *common.RunnerConfig, data common.ExecutorData) (newConfig common.RunnerConfig, newData common.ExecutorData, err error) {
 	// Find a new machine
-	details, _ := data.(*machineDetails)
+	details, _ := data.(*Details)
 	if details == nil || !details.canBeUsed() || !m.machine.CanConnect(details.Name) {
 		details, err = m.retryUseMachine(config)
 		if err != nil {
@@ -336,7 +336,7 @@ func (m *machineProvider) Use(config *common.RunnerConfig, data common.ExecutorD
 
 func (m *machineProvider) Release(config *common.RunnerConfig, data common.ExecutorData) error {
 	// Release machine
-	details, ok := data.(*machineDetails)
+	details, ok := data.(*Details)
 	if ok {
 		// Mark last used time when is Used
 		if details.State == machineStateUsed {

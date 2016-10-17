@@ -6,7 +6,7 @@ import (
 )
 
 func TestMachineDetailsUsed(t *testing.T) {
-	d := machineDetails{}
+	d := Details{}
 	d.State = machineStateIdle
 	assert.False(t, d.isUsed())
 	d.State = machineStateAcquired
@@ -20,7 +20,7 @@ func TestMachineDetailsUsed(t *testing.T) {
 }
 
 func TestMachineDetailsMatcher(t *testing.T) {
-	d := machineDetails{Name: newMachineName("machine-template-%s")}
+	d := Details{Name: newMachineName("machine-template-%s")}
 	assert.True(t, d.match("machine-template-%s"))
 	assert.False(t, d.match("machine-other-template-%s"))
 }
