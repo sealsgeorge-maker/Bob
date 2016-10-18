@@ -155,30 +155,58 @@ func (s *RegisterCommand) askRunner() {
 
 func (s *RegisterCommand) askExecutorOptions() {
 	switch s.Executor {
+	case "kubernetes":
+		s.Machine = nil
+		s.Docker = nil
+		s.SSH = nil
+		s.Parallels = nil
+		s.VirtualBox = nil
+	case "docker+machine":
+		s.askDocker()
+		s.Kubernetes = nil
+		s.SSH = nil
+		s.Parallels = nil
+		s.VirtualBox = nil
+	case "docker-ssh+machine":
+		s.askDocker()
+		s.askSSHLogin()
+		s.Kubernetes = nil
+		s.Parallels = nil
+		s.VirtualBox = nil
 	case "docker":
 		s.askDocker()
+		s.Kubernetes = nil
+		s.Machine = nil
 		s.SSH = nil
 		s.Parallels = nil
 		s.VirtualBox = nil
 	case "docker-ssh":
 		s.askDocker()
 		s.askSSHLogin()
+		s.Kubernetes = nil
+		s.Machine = nil
 		s.Parallels = nil
 		s.VirtualBox = nil
 	case "ssh":
 		s.askSSHServer()
 		s.askSSHLogin()
+		s.Kubernetes = nil
+		s.Machine = nil
 		s.Docker = nil
 		s.Parallels = nil
 		s.VirtualBox = nil
 	case "parallels":
 		s.askParallels()
 		s.askSSHServer()
+		s.Kubernetes = nil
+		s.Machine = nil
 		s.Docker = nil
 		s.VirtualBox = nil
 	case "VirtualBox":
 		s.askVirtualBox()
 		s.askSSHLogin()
+		s.Kubernetes = nil
+		s.Machine = nil
 		s.Docker = nil
 		s.Parallels = nil
 	}
@@ -217,13 +245,11 @@ func (s *RegisterCommand) Execute(context *cli.Context) {
 		}()
 	}
 
-	s.askExecutor()
-
 	if s.config.Concurrent < s.Limit {
 		log.Warningf("Specified limit (%d) larger then current concurrent limit (%d). Concurrent limit will not be enlarged.", s.Limit, s.config.Concurrent)
 	}
-	s.Machine = nil
 
+	s.askExecutor()
 	s.askExecutorOptions()
 	s.addRunner(&s.RunnerConfig)
 	s.saveConfig()
