@@ -3,6 +3,7 @@ package common
 import (
 	"bufio"
 	"bytes"
+	"errors"
 	"io/ioutil"
 	"os"
 	"time"
@@ -190,6 +191,9 @@ func (c *DockerMachine) isOffPeak() bool {
 
 func (c *DockerMachine) CompileOffPeakPeriods() (err error) {
 	c.offPeakTimePeriods, err = timeperiod.TimePeriods(c.OffPeakPeriods)
+	if err != nil {
+		err = errors.New(fmt.Sprint("Invalid OffPeakPeriods value: ", err))
+	}
 
 	return
 }
