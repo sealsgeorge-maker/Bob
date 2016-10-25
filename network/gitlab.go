@@ -15,7 +15,6 @@ import (
 	"path/filepath"
 	"runtime"
 	"strconv"
-	"strings"
 )
 
 const clientError = -100
@@ -236,18 +235,17 @@ func (n *GitLabClient) PatchTrace(config common.RunnerConfig, buildCredentials *
 	defer response.Body.Close()
 	defer io.Copy(ioutil.Discard, response.Body)
 
-	remoteState := response.Header.Get("Build-Status")
-	remoteRange := response.Header.Get("Range")
+	tracePatchResponse := NewTracePatchResponse(response)
 	log := config.Log().WithFields(logrus.Fields{
 		"build":        id,
 		"sent-log":     contentRange,
-		"build-log":    remoteRange,
-		"build-status": remoteState,
+		"build-log":    tracePatchResponse.RemoteRange,
+		"build-status": tracePatchResponse.RemoteState,
 		"code":         response.StatusCode,
 		"status":       response.Status,
 	})
 
-	if remoteState == "canceled" {
+	if tracePatchResponse.IsAborted() {
 		log.Warningln("Appending trace to coordinator", "aborted")
 		return common.UpdateAbort
 	}
@@ -259,20 +257,11 @@ func (n *GitLabClient) PatchTrace(config common.RunnerConfig, buildCredentials *
 	case 404:
 		log.Warningln("Appending trace to coordinator...", "not-found")
 		return common.UpdateNotFound
-	case 403:
-		log.Errorln("Appending trace to coordinator...", "forbidden")
-		return common.UpdateAbort
 	case 416:
 		log.Warningln("Appending trace to coordinator...", "range mismatch")
-
-		remoteRange := strings.Split(remoteRange, "-")
-		newOffset, _ := strconv.Atoi(remoteRange[1])
-		tracePatch.SetNewOffset(newOffset)
+		tracePatch.SetNewOffset(tracePatchResponse.NewOffset())
 
 		return common.UpdateRangeMismatch
-	case clientError:
-		log.Errorln("Appending trace to coordinator...", "error")
-		return common.UpdateAbort
 	default:
 		log.Warningln("Appending trace to coordinator...", "failed")
 		return common.UpdateFailed
