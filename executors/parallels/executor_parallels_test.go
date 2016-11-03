@@ -37,7 +37,7 @@ func TestParallelsSuccessRun(t *testing.T) {
 	}
 
 	build := &common.Build{
-		GetBuildResponse: common.SuccessfulBuild,
+		GetBuildResponse: common.GetRemoteSuccessfulBuild(),
 		Runner: &common.RunnerConfig{
 			RunnerSettings: common.RunnerSettings{
 				Executor: "parallels",
@@ -60,7 +60,7 @@ func TestParallelsBuildFail(t *testing.T) {
 	}
 
 	build := &common.Build{
-		GetBuildResponse: common.FailedBuild,
+		GetBuildResponse: common.GetRemoteFailedBuild(),
 		Runner: &common.RunnerConfig{
 			RunnerSettings: common.RunnerSettings{
 				Executor: "parallels",
@@ -130,7 +130,7 @@ func TestParallelsBuildAbort(t *testing.T) {
 	}
 
 	build := &common.Build{
-		GetBuildResponse: common.LongRunningBuild,
+		GetBuildResponse: common.GetRemoteLongRunningBuild(),
 		Runner: &common.RunnerConfig{
 			RunnerSettings: common.RunnerSettings{
 				Executor: "parallels",
@@ -166,7 +166,7 @@ func TestParallelsBuildCancel(t *testing.T) {
 	}
 
 	build := &common.Build{
-		GetBuildResponse: common.LongRunningBuild,
+		GetBuildResponse: common.GetRemoteLongRunningBuild(),
 		Runner: &common.RunnerConfig{
 			RunnerSettings: common.RunnerSettings{
 				Executor: "parallels",

@@ -23,7 +23,7 @@ func TestDockerCommandSuccessRun(t *testing.T) {
 	}
 
 	build := &common.Build{
-		GetBuildResponse: common.SuccessfulBuild,
+		GetBuildResponse: common.GetRemoteSuccessfulBuild(),
 		Runner: &common.RunnerConfig{
 			RunnerSettings: common.RunnerSettings{
 				Executor: "docker",
@@ -44,7 +44,7 @@ func TestDockerCommandBuildFail(t *testing.T) {
 	}
 
 	build := &common.Build{
-		GetBuildResponse: common.FailedBuild,
+		GetBuildResponse: common.GetRemoteFailedBuild(),
 		Runner: &common.RunnerConfig{
 			RunnerSettings: common.RunnerSettings{
 				Executor: "docker",
@@ -111,7 +111,7 @@ func TestDockerCommandBuildAbort(t *testing.T) {
 	}
 
 	build := &common.Build{
-		GetBuildResponse: common.LongRunningBuild,
+		GetBuildResponse: common.GetRemoteLongRunningBuild(),
 		Runner: &common.RunnerConfig{
 			RunnerSettings: common.RunnerSettings{
 				Executor: "docker",
@@ -145,7 +145,7 @@ func TestDockerCommandBuildCancel(t *testing.T) {
 	}
 
 	build := &common.Build{
-		GetBuildResponse: common.LongRunningBuild,
+		GetBuildResponse: common.GetRemoteLongRunningBuild(),
 		Runner: &common.RunnerConfig{
 			RunnerSettings: common.RunnerSettings{
 				Executor: "docker",
@@ -194,7 +194,7 @@ func TestDockerPrivilegedServiceAccessingBuildsFolder(t *testing.T) {
 	for _, strategy := range strategies {
 		t.Log("Testing", strategy, "strategy...")
 		build := &common.Build{
-			GetBuildResponse: common.LongRunningBuild,
+			GetBuildResponse: common.GetRemoteLongRunningBuild(),
 			Runner: &common.RunnerConfig{
 				RunnerSettings: common.RunnerSettings{
 					Executor: "docker",
@@ -296,7 +296,7 @@ func testDockerVersion(t *testing.T, version string) {
 	t.Log("Docker", version, "is running at", credentials.Host)
 
 	build := &common.Build{
-		GetBuildResponse: common.SuccessfulBuild,
+		GetBuildResponse: common.GetRemoteSuccessfulBuild(),
 		Runner: &common.RunnerConfig{
 			RunnerSettings: common.RunnerSettings{
 				Executor: "docker",

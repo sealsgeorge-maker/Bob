@@ -39,7 +39,7 @@ func TestBuildRun(t *testing.T) {
 	RegisterExecutor("build-run-test", &p)
 
 	build := &Build{
-		GetBuildResponse: SuccessfulBuild,
+		GetBuildResponse: GetSuccessfulBuild(),
 		Runner: &RunnerConfig{
 			RunnerSettings: RunnerSettings{
 				Executor: "build-run-test",
@@ -77,7 +77,7 @@ func TestRetryPrepare(t *testing.T) {
 	RegisterExecutor("build-run-retry-prepare", &p)
 
 	build := &Build{
-		GetBuildResponse: SuccessfulBuild,
+		GetBuildResponse: GetSuccessfulBuild(),
 		Runner: &RunnerConfig{
 			RunnerSettings: RunnerSettings{
 				Executor: "build-run-retry-prepare",
@@ -108,7 +108,7 @@ func TestPrepareFailure(t *testing.T) {
 	RegisterExecutor("build-run-prepare-failure", &p)
 
 	build := &Build{
-		GetBuildResponse: SuccessfulBuild,
+		GetBuildResponse: GetSuccessfulBuild(),
 		Runner: &RunnerConfig{
 			RunnerSettings: RunnerSettings{
 				Executor: "build-run-prepare-failure",
@@ -137,7 +137,7 @@ func TestPrepareFailureOnBuildError(t *testing.T) {
 	RegisterExecutor("build-run-prepare-failure-on-build-error", &p)
 
 	build := &Build{
-		GetBuildResponse: SuccessfulBuild,
+		GetBuildResponse: GetSuccessfulBuild(),
 		Runner: &RunnerConfig{
 			RunnerSettings: RunnerSettings{
 				Executor: "build-run-prepare-failure-on-build-error",
@@ -170,7 +170,7 @@ func TestRunFailure(t *testing.T) {
 	RegisterExecutor("build-run-run-failure", &p)
 
 	build := &Build{
-		GetBuildResponse: SuccessfulBuild,
+		GetBuildResponse: GetSuccessfulBuild(),
 		Runner: &RunnerConfig{
 			RunnerSettings: RunnerSettings{
 				Executor: "build-run-run-failure",

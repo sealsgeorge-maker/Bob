@@ -37,7 +37,7 @@ func TestVirtualBoxSuccessRun(t *testing.T) {
 	}
 
 	build := &common.Build{
-		GetBuildResponse: common.SuccessfulBuild,
+		GetBuildResponse: common.GetRemoteSuccessfulBuild(),
 		Runner: &common.RunnerConfig{
 			RunnerSettings: common.RunnerSettings{
 				Executor: "virtualbox",
@@ -60,7 +60,7 @@ func TestVirtualBoxBuildFail(t *testing.T) {
 	}
 
 	build := &common.Build{
-		GetBuildResponse: common.FailedBuild,
+		GetBuildResponse: common.GetRemoteFailedBuild(),
 		Runner: &common.RunnerConfig{
 			RunnerSettings: common.RunnerSettings{
 				Executor: "virtualbox",
@@ -130,7 +130,7 @@ func TestVirtualBoxBuildAbort(t *testing.T) {
 	}
 
 	build := &common.Build{
-		GetBuildResponse: common.LongRunningBuild,
+		GetBuildResponse: common.GetRemoteLongRunningBuild(),
 		Runner: &common.RunnerConfig{
 			RunnerSettings: common.RunnerSettings{
 				Executor: "virtualbox",
@@ -166,7 +166,7 @@ func TestVirtualBoxBuildCancel(t *testing.T) {
 	}
 
 	build := &common.Build{
-		GetBuildResponse: common.LongRunningBuild,
+		GetBuildResponse: common.GetRemoteLongRunningBuild(),
 		Runner: &common.RunnerConfig{
 			RunnerSettings: common.RunnerSettings{
 				Executor: "virtualbox",

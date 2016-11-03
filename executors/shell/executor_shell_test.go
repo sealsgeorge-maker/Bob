@@ -91,7 +91,7 @@ func newBuild(t *testing.T, getBuildResponse common.GetBuildResponse, shell stri
 
 func TestBuildSuccess(t *testing.T) {
 	onEachShell(t, func(t *testing.T, shell string) {
-		build, cleanup := newBuild(t, common.SuccessfulBuild, shell)
+		build, cleanup := newBuild(t, common.GetSuccessfulBuild(), shell)
 		defer cleanup()
 
 		err := runBuild(t, build)
@@ -101,7 +101,7 @@ func TestBuildSuccess(t *testing.T) {
 
 func TestBuildAbort(t *testing.T) {
 	onEachShell(t, func(t *testing.T, shell string) {
-		build, cleanup := newBuild(t, common.LongRunningBuild, shell)
+		build, cleanup := newBuild(t, common.GetLongRunningBuild(), shell)
 		defer cleanup()
 
 		abortTimer := time.AfterFunc(time.Second, func() {
@@ -117,7 +117,7 @@ func TestBuildAbort(t *testing.T) {
 
 func TestBuildCancel(t *testing.T) {
 	onEachShell(t, func(t *testing.T, shell string) {
-		build, cleanup := newBuild(t, common.LongRunningBuild, shell)
+		build, cleanup := newBuild(t, common.GetLongRunningBuild(), shell)
 		defer cleanup()
 
 		cancelChan := make(chan interface{}, 1)
@@ -135,7 +135,7 @@ func TestBuildCancel(t *testing.T) {
 
 func TestBuildWithIndexLock(t *testing.T) {
 	onEachShell(t, func(t *testing.T, shell string) {
-		build, cleanup := newBuild(t, common.SuccessfulBuild, shell)
+		build, cleanup := newBuild(t, common.GetSuccessfulBuild(), shell)
 		defer cleanup()
 
 		err := runBuild(t, build)
@@ -151,7 +151,7 @@ func TestBuildWithIndexLock(t *testing.T) {
 
 func TestBuildWithGitStrategyNone(t *testing.T) {
 	onEachShell(t, func(t *testing.T, shell string) {
-		build, cleanup := newBuild(t, common.SuccessfulBuild, shell)
+		build, cleanup := newBuild(t, common.GetSuccessfulBuild(), shell)
 		defer cleanup()
 
 		build.Runner.PreCloneScript = "echo pre-clone-script"
@@ -168,7 +168,7 @@ func TestBuildWithGitStrategyNone(t *testing.T) {
 
 func TestBuildWithGitStrategyFetch(t *testing.T) {
 	onEachShell(t, func(t *testing.T, shell string) {
-		build, cleanup := newBuild(t, common.SuccessfulBuild, shell)
+		build, cleanup := newBuild(t, common.GetSuccessfulBuild(), shell)
 		defer cleanup()
 
 		build.Runner.PreCloneScript = "echo pre-clone-script"
@@ -188,7 +188,7 @@ func TestBuildWithGitStrategyFetch(t *testing.T) {
 
 func TestBuildWithGitStrategyClone(t *testing.T) {
 	onEachShell(t, func(t *testing.T, shell string) {
-		build, cleanup := newBuild(t, common.SuccessfulBuild, shell)
+		build, cleanup := newBuild(t, common.GetSuccessfulBuild(), shell)
 		defer cleanup()
 
 		build.Runner.PreCloneScript = "echo pre-clone-script"
@@ -208,7 +208,7 @@ func TestBuildWithGitStrategyClone(t *testing.T) {
 
 func TestBuildWithDebugTrace(t *testing.T) {
 	onEachShell(t, func(t *testing.T, shell string) {
-		build, cleanup := newBuild(t, common.SuccessfulBuild, shell)
+		build, cleanup := newBuild(t, common.GetSuccessfulBuild(), shell)
 		defer cleanup()
 
 		// The default build shouldn't have debug tracing enabled

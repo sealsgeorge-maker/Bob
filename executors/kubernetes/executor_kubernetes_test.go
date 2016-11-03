@@ -278,7 +278,7 @@ func TestKubernetesSuccessRun(t *testing.T) {
 		return
 	}
 
-	buildResponse := common.SuccessfulBuild
+	buildResponse := common.GetRemoteSuccessfulBuild()
 	buildResponse.Options = map[string]interface{}{
 		"image": "docker:git",
 	}
@@ -302,7 +302,7 @@ func TestKubernetesBuildFail(t *testing.T) {
 	}
 
 	build := &common.Build{
-		GetBuildResponse: common.FailedBuild,
+		GetBuildResponse: common.GetRemoteFailedBuild(),
 		Runner: &common.RunnerConfig{
 			RunnerSettings: common.RunnerSettings{
 				Executor:   "kubernetes",
@@ -326,7 +326,7 @@ func TestKubernetesMissingImage(t *testing.T) {
 	}
 
 	build := &common.Build{
-		GetBuildResponse: common.FailedBuild,
+		GetBuildResponse: common.GetRemoteFailedBuild(),
 		Runner: &common.RunnerConfig{
 			RunnerSettings: common.RunnerSettings{
 				Executor:   "kubernetes",
@@ -350,7 +350,7 @@ func TestKubernetesMissingTag(t *testing.T) {
 	}
 
 	build := &common.Build{
-		GetBuildResponse: common.FailedBuild,
+		GetBuildResponse: common.GetRemoteFailedBuild(),
 		Runner: &common.RunnerConfig{
 			RunnerSettings: common.RunnerSettings{
 				Executor:   "kubernetes",
@@ -374,7 +374,7 @@ func TestKubernetesBuildAbort(t *testing.T) {
 	}
 
 	build := &common.Build{
-		GetBuildResponse: common.FailedBuild,
+		GetBuildResponse: common.GetRemoteFailedBuild(),
 		Runner: &common.RunnerConfig{
 			RunnerSettings: common.RunnerSettings{
 				Executor:   "kubernetes",
@@ -409,7 +409,7 @@ func TestKubernetesBuildCancel(t *testing.T) {
 	}
 
 	build := &common.Build{
-		GetBuildResponse: common.FailedBuild,
+		GetBuildResponse: common.GetRemoteFailedBuild(),
 		Runner: &common.RunnerConfig{
 			RunnerSettings: common.RunnerSettings{
 				Executor:   "kubernetes",
