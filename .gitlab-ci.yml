@@ -3,6 +3,7 @@ image: golang:1.7
 stages:
 - prebuild
 - test
+- integration_test
 - build
 - package
 - release
@@ -62,6 +63,20 @@ docker executor:
   script:
   - source ci/touch_make_dependencies
   - go test -cover ./executors/docker/
+
+integration windows:
+  stage: integration_test
+  before_script:
+  - $env:GODIR="$env:GOPATH\src\gitlab.com\gitlab-org"
+  - $env:current_path=pwd
+  - md $env:GODIR -Force
+  - cmd /c mklink /D "$env:GODIR\gitlab-ci-multi-runner" "$env:current_path"
+  - cd "$env:GODIR\gitlab-ci-multi-runner"
+  script:
+  - ls
+  tags:
+  - integration
+  - windows
 
 binaries:
   stage: build
