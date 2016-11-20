@@ -71,6 +71,16 @@ The following keywords help to define the behaviour of the Runner within kuberne
 - `node_selector`: A `table` of `key=value` pairs of `string=string`. Setting this limits the creation of pods to kubernetes nodes matching all the `key=value` pairs
 - `helper_imager`: [ADVANCED] Override the default helper image used to clone repos and upload artifacts
 
+### Overwritting Kubernetes Namespace
+
+Additionally, Kubernetes namespace can be overwritten on `.gitlab-ci.yml` file, by
+using the variable `KUBERNETES_NAMESPACE_OVERWRITE`, for instance:
+
+``` yaml
+variables:
+  KUBERNETES_NAMESPACE_OVERWRITE: ci-${CI_BUILD_REF_NAME}
+```
+
 ## Define keywords in the config toml
 
 Each of the keywords can be defined in the `config.toml` for the gitlab runner.
