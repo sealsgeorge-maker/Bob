@@ -217,8 +217,9 @@ func TestPrepare(t *testing.T) {
 			RunnerConfig: &common.RunnerConfig{
 				RunnerSettings: common.RunnerSettings{
 					Kubernetes: &common.KubernetesConfig{
-						Host:      "test-server",
-						Namespace: "namespace",
+						Host:                      "test-server",
+						Namespace:                 "namespace",
+						NamespaceOverwriteAllowed: "^n.*?e$",
 					},
 				},
 			},
@@ -623,6 +624,40 @@ func TestKubernetesBuildCancel(t *testing.T) {
 	err = build.Run(&common.Config{}, trace)
 	assert.IsType(t, err, &common.BuildError{})
 	assert.EqualError(t, err, "canceled")
+}
+
+func TestOverwriteNamespaceNotMatch(t *testing.T) {
+	if helpers.SkipIntegrationTests(t, "kubectl", "cluster-info") {
+		return
+	}
+
+	build := &common.Build{
+		GetBuildResponse: common.GetBuildResponse{
+			Sha: "1234567890",
+			Options: common.BuildOptions{
+				"image": "test-image",
+			},
+			Variables: []common.BuildVariable{
+				common.BuildVariable{Key: "KUBERNETES_NAMESPACE_OVERWRITE", Value: "namespace"},
+			},
+		},
+		Runner: &common.RunnerConfig{
+			RunnerSettings: common.RunnerSettings{
+				Executor: "kubernetes",
+				Kubernetes: &common.KubernetesConfig{
+					NamespaceOverwriteAllowed: "^not_a_match$",
+				},
+			},
+		},
+		SystemInterrupt: make(chan os.Signal, 1),
+	}
+	build.Options = map[string]interface{}{
+		"image": "docker:git",
+	}
+
+	err := build.Run(&common.Config{}, &common.Trace{Writer: os.Stdout})
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "does not match")
 }
 
 type FakeReadCloser struct {
