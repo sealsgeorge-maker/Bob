@@ -111,7 +111,7 @@ func (b *Build) StartBuild(rootDir, cacheDir string, sharedDir bool) {
 
 func (b *Build) attemptExecuteShellScript(scriptType ShellScriptType, executor Executor, abort chan interface{}, attempts int) (err error) {
 	if attempts < 1 || attempts > 10 {
-		return errors.New("Number of attempts specified in PRE_BUILD_ATTEMPTS out of the range [1, 10]")
+		return errors.New("Number of attempts out of the range [1, 10]")
 	}
 
 	for attempt := 0; attempt < attempts; attempt++ {
