@@ -18,6 +18,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"time"
 )
@@ -190,7 +191,9 @@ func (n *client) doJSON(uri, method string, statusCode int, request interface{},
 
 	if res.StatusCode == statusCode {
 		if response != nil {
-			if contentType := res.Header.Get("Content-Type"); contentType != "application/json" {
+			contentTypeRegexp := regexp.MustCompile("^application/json([ ]*;[ ]*charset=.*)?$")
+			contentType := res.Header.Get("Content-Type")
+			if !contentTypeRegexp.MatchString(contentType) {
 				return -1, fmt.Sprintf("Server should return application/json. Got: %v", contentType), ""
 			}
 
