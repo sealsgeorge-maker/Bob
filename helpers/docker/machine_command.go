@@ -135,8 +135,15 @@ func (m *machineCommand) machinesPath() string {
 }
 
 func (m *machineCommand) List() (hostNames []string, err error) {
+	path := m.machinesPath()
 	dir, err := ioutil.ReadDir(m.machinesPath())
-	if err != nil && !os.IsNotExist(err) {
+	if err != nil {
+		if os.IsNotExist(err) {
+			mkdirErr := os.MkdirAll(path, 0700)
+			if mkdirErr != nil {
+				return nil, mkdirErr
+			}
+		}
 		return nil, err
 	}
 
