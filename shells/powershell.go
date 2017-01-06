@@ -1,13 +1,16 @@
 package shells
 
 import (
+	"bufio"
 	"bytes"
 	"fmt"
-	"gitlab.com/gitlab-org/gitlab-ci-multi-runner/common"
-	"gitlab.com/gitlab-org/gitlab-ci-multi-runner/helpers"
+	"io"
 	"path"
 	"path/filepath"
 	"strings"
+
+	"gitlab.com/gitlab-org/gitlab-ci-multi-runner/common"
+	"gitlab.com/gitlab-org/gitlab-ci-multi-runner/helpers"
 )
 
 type PowerShell struct {
@@ -199,6 +202,19 @@ func (b *PsWriter) Absolute(dir string) string {
 	return filepath.Join("$CurrentDirectory", dir)
 }
 
+func (b *PsWriter) Finish(trace bool) string {
+	var buffer bytes.Buffer
+	w := bufio.NewWriter(&buffer)
+
+	if trace {
+		io.WriteString(w, "Set-PSDebug -Trace 2\r\n")
+	}
+
+	io.WriteString(w, b.String())
+	w.Flush()
+	return buffer.String()
+}
+
 func (b *PowerShell) GetName() string {
 	return "powershell"
 }
@@ -231,7 +247,7 @@ func (b *PowerShell) GenerateScript(buildStage common.BuildStage, info common.Sh
 	}
 
 	err = b.writeScript(w, buildStage, info)
-	script = w.String()
+	script = w.Finish(info.Build.IsDebugTraceEnabled())
 	return
 }
 
