@@ -59,10 +59,10 @@ on the cluster.
 
 The following keywords help to define the behaviour of the Runner within Kubernetes:
 
-- `namespace`: Namespace to run Kubernetes Pods in.
+- `namespace`: Namespace to run Kubernetes Pods in
 - `namespace_overwrite_allowed`: Regular expression to validate the contents of
   the namespace overwrite environment variable (documented following). When empty,
-  it disables the namespace overwrite feature.
+  it disables the namespace overwrite feature
 - `privileged`: Run containers with the privileged flag
 - `cpus`: The CPU allocation given to build containers
 - `memory`: The amount of memory allocated to build containers
@@ -80,7 +80,7 @@ The following keywords help to define the behaviour of the Runner within Kuberne
 Additionally, Kubernetes namespace can be overwritten on `.gitlab-ci.yml` file, by using the variable
 `KUBERNETES_NAMESPACE_OVERWRITE`.
 
-This approach allow you to create an new isolated namespace dedicated for CI purposes, and deploy a custom
+This approach allow you to create a new isolated namespace dedicated for CI purposes, and deploy a custom
 set of pods. The `Pods` spawned by the runner will take place on the overwritten namespace, for simple
 and straight forward access between container during the CI stages.
 
@@ -90,7 +90,7 @@ variables:
 ```
 
 Furthermore, to ensure only designated namespaces will be used during CI runs, inform the configuration
-`namespace_overwrite_allowed` with proper regular expression, when empty the overwrite behaviour is
+`namespace_overwrite_allowed` with proper regular expression. When left empty the overwrite behaviour is
 disabled.
 
 ## Define keywords in the config toml
