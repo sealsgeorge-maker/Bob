@@ -8,6 +8,7 @@ import (
 	"io/ioutil"
 	"net/http"
 	"os"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -230,7 +231,7 @@ func TestPrepare(t *testing.T) {
 						"image": "test-image",
 					},
 					Variables: []common.BuildVariable{
-						common.BuildVariable{Key: "KUBERNETES_NAMESPACE_OVERWRITE", Value: "namespace"},
+						common.BuildVariable{Key: "KUBERNETES_NAMESPACE_OVERWRITE", Value: "namespacee"},
 					},
 				},
 				Runner: &common.RunnerConfig{},
@@ -239,9 +240,10 @@ func TestPrepare(t *testing.T) {
 				options: &kubernetesOptions{
 					Image: "test-image",
 				},
-				namespaceOverwrite: "namespace",
+				namespaceOverwrite: "namespacee",
 				serviceLimits:      api.ResourceList{},
 				buildLimits:        api.ResourceList{},
+				helperLimits:       api.ResourceList{},
 			},
 		},
 		{
@@ -291,36 +293,38 @@ func TestPrepare(t *testing.T) {
 		},
 	}
 
-	for _, test := range tests {
-		e := &executor{
-			AbstractExecutor: executors.AbstractExecutor{
-				ExecutorOptions: executorOptions,
-			},
-		}
-
-		err := e.Prepare(test.GlobalConfig, test.RunnerConfig, test.Build)
-
-		if err != nil {
-			if test.Error {
-				assert.Error(t, err)
-			} else {
-				assert.NoError(t, err)
+	for id, test := range tests {
+		t.Run(strconv.Itoa(id), func(t *testing.T) {
+			e := &executor{
+				AbstractExecutor: executors.AbstractExecutor{
+					ExecutorOptions: executorOptions,
+				},
 			}
-			if !test.Error {
-				t.Errorf("Got error. Expected: %v", test.Expected)
+
+			err := e.Prepare(test.GlobalConfig, test.RunnerConfig, test.Build)
+
+			if err != nil {
+				if test.Error {
+					assert.Error(t, err)
+				} else {
+					assert.NoError(t, err)
+				}
+				if !test.Error {
+					t.Errorf("Got error. Expected: %v", test.Expected)
+				}
+				return
 			}
-			continue
-		}
 
-		// Set this to nil so we aren't testing the functionality of the
-		// base AbstractExecutor's Prepare method
-		e.AbstractExecutor = executors.AbstractExecutor{}
+			// Set this to nil so we aren't testing the functionality of the
+			// base AbstractExecutor's Prepare method
+			e.AbstractExecutor = executors.AbstractExecutor{}
 
-		// TODO: Improve this so we don't have to nil-ify the kubeClient.
-		// It currently contains some moving parts that are failing, meaning
-		// we'll need to mock _something_
-		e.kubeClient = nil
-		assert.Equal(t, test.Expected, e)
+			// TODO: Improve this so we don't have to nil-ify the kubeClient.
+			// It currently contains some moving parts that are failing, meaning
+			// we'll need to mock _something_
+			e.kubeClient = nil
+			assert.Equal(t, test.Expected, e)
+		})
 	}
 }
 
