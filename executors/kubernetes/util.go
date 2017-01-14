@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"os"
 	"time"
 
 	"golang.org/x/net/context"
@@ -16,7 +17,6 @@ import (
 	clientcmdapi "k8s.io/kubernetes/pkg/client/unversioned/clientcmd/api"
 
 	"gitlab.com/gitlab-org/gitlab-ci-multi-runner/common"
-	"os"
 )
 
 func init() {
