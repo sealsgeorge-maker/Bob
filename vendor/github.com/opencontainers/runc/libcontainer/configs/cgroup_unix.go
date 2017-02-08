@@ -74,6 +74,9 @@ type Resources struct {
 	// CPU to use
 	CpusetCpus string `json:"cpuset_cpus"`
 
+	// Number of CPUS
+	CPUS string `json:"cpus"`
+
 	// MEM to use
 	CpusetMems string `json:"cpuset_mems"`
 

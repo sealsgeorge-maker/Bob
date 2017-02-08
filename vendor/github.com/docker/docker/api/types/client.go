@@ -149,6 +149,7 @@ type ImageBuildOptions struct {
 	PullParent     bool
 	Isolation      container.Isolation
 	CPUSetCPUs     string
+	CPUS           string
 	CPUSetMems     string
 	CPUShares      int64
 	CPUQuota       int64
