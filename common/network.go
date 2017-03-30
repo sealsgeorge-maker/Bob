@@ -62,7 +62,7 @@ type RegisterRunnerResponse struct {
 }
 
 type VerifyRunnerRequest struct {
-	Token string `json:"token,omitempty"`
+	Token string `json:"token"`
 }
 
 type UnregisterRunnerRequest struct {
