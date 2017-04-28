@@ -68,6 +68,19 @@ This happens due to fact that runner uses `Transfer-Encoding: chunked` which is 
 
 Upgrade your Nginx to newer version. For more information see this issue: https://gitlab.com/gitlab-org/gitlab-ci-multi-runner/issues/1031
 
+## `Uploading artifacts to coordinator...` fails with a `connection reset by peer` error.
+
+GitLab's default maximum artifacts size is 100MB. If a runner tries to upload
+artifacts with a bigger size, you may see this error.
+
+This default maximum artifacts size [can be changed by a GitLab administrator](https://docs.gitlab.com/ee/user/admin_area/settings/continuous_integration.html#maximum-artifacts-size).
+
+>**Note:**
+Requests can be also limited by NGINX if you are using Omnibus GitLab. However,
+by default the `client_max_body_size` option should be set to `0` which disables
+limiting. You can look for `nginx['client_max_body_size']` in
+`/etc/gitlab/gitlab.rb`).
+
 ## I can't run Windows BASH scripts; I'm getting `The system cannot find the batch label specified - buildscript`.
 
 You need to prepend `call` to your batch file line in .gitlab-ci.yml so that it looks like `call C:\path\to\test.bat`. Here
