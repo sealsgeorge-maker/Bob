@@ -17,7 +17,7 @@ This defines global settings of multi-runner.
 | Setting | Description |
 | ------- | ----------- |
 | `concurrent`     | limits how many jobs globally can be run concurrently. The most upper limit of jobs using all defined runners. `0` **does not** mean unlimited |
-| `log_level`      | Log level (options: debug, info, warn, error, fatal, panic). Note that this setting has lower priority than log-level set by command line argument --debug, -l or --log-level | 
+| `log_level`      | Log level (options: debug, info, warn, error, fatal, panic). Note that this setting has lower priority than log-level set by command line argument --debug, -l or --log-level |
 | `check_interval` | defines in seconds how often to check GitLab for a new builds |
 | `sentry_dsn`     | enable tracking of all system level errors to sentry |
 | `metrics_server` | address (`<host>:<port>`) on which the Prometheus metrics HTTP server should be listening |
@@ -26,7 +26,7 @@ Example:
 
 ```bash
 concurrent = 4
-log_level = "warning"  
+log_level = "warning"
 ```
 
 ## The [[runners]] section
@@ -290,21 +290,21 @@ registry, even if the image is private/protected. To fully understand for
 which images the builds will have access, read the
 [New CI build permissions model][ci-build-permissions-model] documentation.
 
-#### Precedence of docker authorization resolving
+#### Precedence of Docker authorization resolving
 
-As described above GitLab Runner can authorize Docker against registry using
-credentials sent in different way. To find a proper registry Runner is using
-the following precedence:
+As described above, GitLab Runner can authorize Docker against a registry by
+using credentials sent in different way. To find a proper registry, the following
+precedence is taken into account:
 
 1. Credentials configured with `DOCKER_AUTH_CONFIG`.
 1. Credentials configured locally on Runner's host with `~/.docker/config.json`
-   or `~/.dockercfg` files (e.g. by running `docker login` on the host).
-1. Credentials sent by default with job's payload (e.g. credentials for _integrated
+   or `~/.dockercfg` files (e.g., by running `docker login` on the host).
+1. Credentials sent by default with job's payload (e.g., credentials for _integrated
    registry_ described above).
 
-First found credentials for the registry will be used. So for example - if you will
-add some credentials for the _integrated registry_ with the `DOCKER_AUTH_CONFIG`
-variable, then the default credentials will be overriden.
+The first found credentials for the registry will be used. So for example,
+if you add some credentials for the _integrated registry_ with the
+`DOCKER_AUTH_CONFIG` variable, then the default credentials will be overridden.
 
 #### Restrict `allowed_images` to private registry
 
