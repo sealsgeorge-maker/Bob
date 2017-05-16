@@ -41,10 +41,20 @@ var (
 		KeepAlive: 30 * time.Second,
 	}
 
-	backOffDelayMin    = 100 * time.Millisecond
-	backOffDelayMax    = 60 * time.Second
-	backOffDelayFactor = 2.0
-	backOffDelayJitter = true
+	backOffDelayMin      = 100 * time.Millisecond
+	backOffDelayMax      = 60 * time.Second
+	backOffDelayFactor   = 2.0
+	backOffDelayJitter   = true
+	backOffDelayStatuses = []int{
+		// 4xx
+		http.StatusConflict,
+		http.StatusTooManyRequests,
+		// 5xx
+		http.StatusInternalServerError,
+		http.StatusBadGateway,
+		http.StatusServiceUnavailable,
+		http.StatusGatewayTimeout,
+	}
 )
 
 type client struct {
@@ -214,16 +224,28 @@ func (n *client) ensureBackoff(method, uri string) *backoff.Backoff {
 	return n.requestBackOffs[key]
 }
 
-func (n *client) doBackoffRequest(req *http.Request) (res *http.Response, err error) {
-	backoffDelay := n.ensureBackoff(req.Method, req.RequestURI)
+func (n *client) backoffRecquired(res *http.Response) (required bool) {
+	required = false
 
+	for _, status := range backOffDelayStatuses {
+		if res.StatusCode == status {
+			required = true
+			break
+		}
+	}
+
+	return
+}
+
+func (n *client) doBackoffRequest(req *http.Request) (res *http.Response, err error) {
 	res, err = n.Do(req)
 	if err != nil {
 		err = fmt.Errorf("couldn't execute %v against %s: %v", req.Method, req.URL, err)
 		return
 	}
 
-	if res.StatusCode == http.StatusTooManyRequests {
+	backoffDelay := n.ensureBackoff(req.Method, req.RequestURI)
+	if n.backoffRecquired(res) {
 		time.Sleep(backoffDelay.Duration())
 	} else {
 		backoffDelay.Reset()
