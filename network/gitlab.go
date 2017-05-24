@@ -135,6 +135,14 @@ func (n *GitLabClient) RegisterRunner(runner common.RunnerCredentials, descripti
 	case 201:
 		runner.Log().Println("Registering runner...", "succeeded")
 		return &response
+	case 400:
+		runner.Log().Errorln("Registering runner...", "bad request")
+		body, err := ioutil.ReadAll(response.Body)
+		if err != nil {
+			panic(err.Error())
+		}
+		runner.Log().Errorln(body)
+		return nil
 	case 403:
 		runner.Log().Errorln("Registering runner...", "forbidden (check registration token)")
 		return nil
