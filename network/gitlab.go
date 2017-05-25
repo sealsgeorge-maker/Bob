@@ -135,7 +135,7 @@ func (n *GitLabClient) RegisterRunner(runner common.RunnerCredentials, descripti
 	case 201:
 		runner.Log().Println("Registering runner...", "succeeded")
 		return &response
-	case 400:
+	case http.StatusBadRequest:
 		runner.Log().Errorln("Registering runner...", "bad request")
 		body, err := ioutil.ReadAll(response.Body)
 		if err != nil {
