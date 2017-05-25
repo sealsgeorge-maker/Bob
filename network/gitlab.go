@@ -131,6 +131,7 @@ func (n *GitLabClient) RegisterRunner(runner common.RunnerCredentials, descripti
 
 	var response common.RegisterRunnerResponse
 	result, statusText, _ := n.doJSON(&runner, "POST", "runners", 201, &request, &response)
+	defer response.Body.Close()
 
 	switch result {
 	case 201:
