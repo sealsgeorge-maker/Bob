@@ -217,6 +217,12 @@
 			"revision": "49bf474f9ed7ce7143a59d1964ff7b7fd9b52178"
 		},
 		{
+			"checksumSHA1": "uPCR9ik+hpdlmDpnONWhwVpypq4=",
+			"path": "github.com/docker/docker/opts",
+			"revision": "49bf474f9ed7ce7143a59d1964ff7b7fd9b52178",
+			"revisionTime": "2017-01-17T09:00:55Z"
+		},
+		{
 			"checksumSHA1": "p6Ud4Yf1ywWy20YxXF1RU4yhTio=",
 			"comment": "v1.13.0",
 			"path": "github.com/docker/docker/pkg/homedir",
