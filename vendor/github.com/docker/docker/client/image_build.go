@@ -84,7 +84,6 @@ func (cli *Client) imageBuildOptionsToQuery(options types.ImageBuildOptions) (ur
 	}
 
 	query.Set("cpusetcpus", options.CPUSetCPUs)
-	query.Set("cpus", options.CPUS)
 	query.Set("networkmode", options.NetworkMode)
 	query.Set("cpusetmems", options.CPUSetMems)
 	query.Set("cpushares", strconv.FormatInt(options.CPUShares, 10))

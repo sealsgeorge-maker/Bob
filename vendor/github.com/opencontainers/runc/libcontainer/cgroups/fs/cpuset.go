@@ -36,11 +36,6 @@ func (s *CpusetGroup) Set(path string, cgroup *configs.Cgroup) error {
 			return err
 		}
 	}
-        if cgroup.Resources.CPUS != "" {
-                if err := writeFile(path, "cpus", cgroup.Resources.CPUS); err != nil {
-                        return err
-                }
-        }
 	if cgroup.Resources.CpusetMems != "" {
 		if err := writeFile(path, "cpuset.mems", cgroup.Resources.CpusetMems); err != nil {
 			return err
