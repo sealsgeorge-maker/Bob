@@ -736,10 +736,15 @@ func (s *executor) createContainer(containerType, imageName string, cmd []string
 		Env:          append(s.Build.GetAllVariables().StringList(), s.BuildShell.Environment...),
 	}
 
+	nanoCPUs, err := s.Config.Docker.GetCPUS()
+	if err != nil {
+		return nil, err
+	}
+
 	hostConfig := &container.HostConfig{
 		Resources: container.Resources{
 			CpusetCpus: s.Config.Docker.CPUSetCPUs,
-			CPUS:       s.Config.Docker.CPUS,
+			NanoCPUs:   nanoCPUs,
 			Devices:    s.devices,
 		},
 		DNS:           s.Config.Docker.DNS,

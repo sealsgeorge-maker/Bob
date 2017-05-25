@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"errors"
 	"io/ioutil"
+	"math/big"
 	"os"
 	"time"
 
@@ -13,6 +14,7 @@ import (
 
 	"github.com/BurntSushi/toml"
 	log "github.com/Sirupsen/logrus"
+
 	"gitlab.com/gitlab-org/gitlab-ci-multi-runner/helpers"
 	"gitlab.com/gitlab-org/gitlab-ci-multi-runner/helpers/docker"
 	"gitlab.com/gitlab-org/gitlab-ci-multi-runner/helpers/ssh"
@@ -213,6 +215,24 @@ type Config struct {
 	SentryDSN            *string         `toml:"sentry_dsn"`
 	ModTime              time.Time       `toml:"-"`
 	Loaded               bool            `toml:"-"`
+}
+
+func (c *DockerConfig) GetCPUS() (int64, error) {
+	if c.CPUS == "" {
+		return 0, nil
+	}
+
+	cpu, ok := new(big.Rat).SetString(c.CPUS)
+	if !ok {
+		return 0, fmt.Errorf("failed to parse %v as a rational number", c.CPUS)
+	}
+
+	nano := cpu.Mul(cpu, big.NewRat(1e9, 1))
+	if !nano.IsInt() {
+		return 0, fmt.Errorf("value is too precise")
+	}
+
+	return nano.Num().Int64(), nil
 }
 
 func (c *KubernetesConfig) GetHelperImage() string {
