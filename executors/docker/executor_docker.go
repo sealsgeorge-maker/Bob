@@ -739,7 +739,7 @@ func (s *executor) createContainer(containerType, imageName string, cmd []string
 	hostConfig := &container.HostConfig{
 		Resources: container.Resources{
 			CpusetCpus: s.Config.Docker.CPUSetCPUs,
-			CPUS:       s.Config.Docker.CPUS,
+			NanoCPUs:   s.Config.Docker.GetCPUS(),
 			Devices:    s.devices,
 		},
 		DNS:           s.Config.Docker.DNS,

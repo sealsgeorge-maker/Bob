@@ -13,6 +13,8 @@ import (
 
 	"github.com/BurntSushi/toml"
 	log "github.com/Sirupsen/logrus"
+	"github.com/docker/docker/opts"
+
 	"gitlab.com/gitlab-org/gitlab-ci-multi-runner/helpers"
 	"gitlab.com/gitlab-org/gitlab-ci-multi-runner/helpers/docker"
 	"gitlab.com/gitlab-org/gitlab-ci-multi-runner/helpers/ssh"
@@ -213,6 +215,12 @@ type Config struct {
 	SentryDSN            *string         `toml:"sentry_dsn"`
 	ModTime              time.Time       `toml:"-"`
 	Loaded               bool            `toml:"-"`
+}
+
+func (c *DockerConfig) GetCPUS() int64 {
+	cpus := new(opts.NanoCPUs)
+	cpus.Set(c.CPUS)
+	return cpus.Value()
 }
 
 func (c *KubernetesConfig) GetHelperImage() string {
