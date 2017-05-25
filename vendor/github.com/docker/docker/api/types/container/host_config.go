@@ -249,7 +249,6 @@ type Resources struct {
 	CPURealtimePeriod    int64           `json:"CpuRealtimePeriod"`  // CPU real-time period
 	CPURealtimeRuntime   int64           `json:"CpuRealtimeRuntime"` // CPU real-time runtime
 	CpusetCpus           string          // CpusetCpus 0-2, 0,1
-	CPUS                 string          // Cpus 1.5, 0.5
 	CpusetMems           string          // CpusetMems 0-2, 0,1
 	Devices              []DeviceMapping // List of devices to map inside the container
 	DiskQuota            int64           // Disk limit (in bytes)
