@@ -2,7 +2,6 @@ package docker
 
 import (
 	"bytes"
-	"context"
 	"fmt"
 	"io/ioutil"
 	"os"
@@ -23,7 +22,7 @@ import (
 	"gitlab.com/gitlab-org/gitlab-ci-multi-runner/helpers"
 	"gitlab.com/gitlab-org/gitlab-ci-multi-runner/helpers/docker"
 
-	golang_context "golang.org/x/net/context"
+	"golang.org/x/net/context"
 )
 
 // ImagePullOptions contains the RegistryAuth which is inferred from the docker
@@ -831,7 +830,7 @@ type dockerConfigurationTestFakeDockerClient struct {
 	t   *testing.T
 }
 
-func (c *dockerConfigurationTestFakeDockerClient) ContainerCreate(ctx golang_context.Context, config *container.Config, hostConfig *container.HostConfig, networkingConfig *network.NetworkingConfig, containerName string) (container.ContainerCreateCreatedBody, error) {
+func (c *dockerConfigurationTestFakeDockerClient) ContainerCreate(ctx context.Context, config *container.Config, hostConfig *container.HostConfig, networkingConfig *network.NetworkingConfig, containerName string) (container.ContainerCreateCreatedBody, error) {
 	c.cce(c.t, config, hostConfig)
 	return container.ContainerCreateCreatedBody{ID: "abc"}, nil
 }
