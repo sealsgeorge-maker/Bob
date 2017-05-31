@@ -217,7 +217,7 @@ type Config struct {
 	Loaded               bool            `toml:"-"`
 }
 
-func (c *DockerConfig) GetCPUS() (int64, error) {
+func (c *DockerConfig) GetNanoCPUs() (int64, error) {
 	if c.CPUS == "" {
 		return 0, nil
 	}
@@ -227,12 +227,9 @@ func (c *DockerConfig) GetCPUS() (int64, error) {
 		return 0, fmt.Errorf("failed to parse %v as a rational number", c.CPUS)
 	}
 
-	nano := cpu.Mul(cpu, big.NewRat(1e9, 1))
-	if !nano.IsInt() {
-		return 0, fmt.Errorf("value is too precise")
-	}
+	nano, _ := cpu.Mul(cpu, big.NewRat(1e9, 1)).Float64()
 
-	return nano.Num().Int64(), nil
+	return int64(nano), nil
 }
 
 func (c *KubernetesConfig) GetHelperImage() string {

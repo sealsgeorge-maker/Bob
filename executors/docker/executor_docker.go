@@ -736,7 +736,7 @@ func (s *executor) createContainer(containerType, imageName string, cmd []string
 		Env:          append(s.Build.GetAllVariables().StringList(), s.BuildShell.Environment...),
 	}
 
-	nanoCPUs, err := s.Config.Docker.GetCPUS()
+	nanoCPUs, err := s.Config.Docker.GetNanoCPUs()
 	if err != nil {
 		return nil, err
 	}

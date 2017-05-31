@@ -865,19 +865,34 @@ func testDockerConfiguration(t *testing.T, dockerConfig *common.DockerConfig, cc
 		Return(types.ContainerJSON{}, nil).Once()
 
 	_, err := e.createContainer("build", "alpine", []string{"/bin/sh"})
-	assert.NoError(t, err)
+	assert.NoError(t, err, "Should create container without errors")
 }
 
 func TestDockerCPUSSetting(t *testing.T) {
-	dockerConfig := &common.DockerConfig{
-		CPUS: "0.5",
+	examples := []struct {
+		cpus     string
+		nanocpus int64
+	}{
+		{"0.5", 500000000},
+		{"0.25", 250000000},
+		{"1/3", 333333333},
+		{"1/8", 125000000},
+		{"0.0001", 100000},
 	}
 
-	cce := func(t *testing.T, config *container.Config, hostConfig *container.HostConfig) {
-		assert.Equal(t, int64(500000000), hostConfig.NanoCPUs)
-	}
+	for _, example := range examples {
+		t.Run(example.cpus, func(t *testing.T) {
+			dockerConfig := &common.DockerConfig{
+				CPUS: example.cpus,
+			}
 
-	testDockerConfiguration(t, dockerConfig, cce)
+			cce := func(t *testing.T, config *container.Config, hostConfig *container.HostConfig) {
+				assert.Equal(t, int64(example.nanocpus), hostConfig.NanoCPUs)
+			}
+
+			testDockerConfiguration(t, dockerConfig, cce)
+		})
+	}
 }
 
 func TestDockerCPUSetCPUsSetting(t *testing.T) {
