@@ -110,6 +110,7 @@ To jump into the specific documentation of each executor, visit:
 - [VirtualBox](executors/virtualbox.md)
 - [SSH](executors/ssh.md)
 - [Kubernetes](executors/kubernetes.md)
+- [oVirt](executors/ovirt.md)
 
 ## [Advanced Configuration](configuration/index.md)
 

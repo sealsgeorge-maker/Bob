@@ -17,6 +17,7 @@ tests/ubuntu/.vagrant
 artifacts
 tmp/gitlab-test
 /.gopath/
+*.sw*
 
 # Ignore the generated binary
 /gitlab-runner
