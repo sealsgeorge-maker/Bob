@@ -192,6 +192,21 @@ type KubernetesSecret struct {
 	Items     map[string]string `toml:"items,omitempty" description:"Key-to-path mapping for keys from the secret that should be used."`
 }
 
+type OvirtConfig struct {
+	URL              string `toml:"url" json:"url" short:"u" long:"url" env:"OVIRT_SERVER_URL" required:"true" description:"oVirt Server URL"`
+	CAFile           string `toml:"ca_file,omitempty" json:"ca_file" long:"ca-file" env:"OVIRT_SERVER_CA_FILE" description:"File containing the certificates to verify the peer when using HTTPS"`
+	IgnoreCert       bool   `toml:"ignore_cert,omitempty" json:"ignore_cert" long:"ignore-cert" env:"OVIRT_SERVER_IGNORE_CERT" description:"Ignore certificate auth warnings when using HTTPS"`
+	Username         string `toml:"username,omitempty" json:"username" long:"username" env:"OVIRT_AUTH_USERNAME" description:"oVirt authentication username, i.e. user@domain"`
+	Password         string `toml:"password,omitempty" json:"password" long:"password" env:"OVIRT_AUTH_PASSWORD" description:"oVirt authentication password"`
+	BaseName         string `toml:"base_name,omitempty" json:"base_name" long:"base-name" env:"OVIRT_VM_BASE_NAME" description:"Name of the virtual machine to clone"`
+	BaseSnapshotName string `toml:"base_snapshot_name,omitempty" json:"base_snapshot_name" long:"base-snapshot-name" env:"OVIRT_VM_SNAPSHOT_NAME" description:"Name of a specific VM snapshot to clone"`
+	ClusterName      string `toml:"cluster_name" json:"cluster_name" long:"cluster-name" env:"OVIRT_VM_CLUSTER_NAME" required:"true" description:"Cluster for the creation of a virtual machine"`
+	TemplateName     string `toml:"template_name,omitempty" json:"template_name" long:"template-name" env:"OVIRT_VM_TEMPLATE_NAME" description:"Template for the creation of a virtual machine"`
+	Interface        string `toml:"interface,omitempty" json:"interface" long:"interface" env:"OVIRT_VM_INTERFACE" description:"The interface to SSH over (default: virtio)"`
+	Preserve         bool   `toml:"preserve,omitempty" json:"preserve" long:"preserve" env:"OVIRT_VM_PRESERVE" description:"Preserve VM after creation (default: false)"`
+	Timeout          int    `toml:"timeout,omitzero" json:"timeout" long:"timeout" env:"OVIRT_API_TIMEOUT" description:"Timeout value for communicating with the API, i.e. Waiting for VM power up (default: 300s)"`
+}
+
 type RunnerCredentials struct {
 	URL         string `toml:"url" json:"url" short:"u" long:"url" env:"CI_SERVER_URL" required:"true" description:"Runner URL"`
 	Token       string `toml:"token" json:"token" short:"t" long:"token" env:"CI_SERVER_TOKEN" required:"true" description:"Runner token"`
@@ -231,6 +246,7 @@ type RunnerSettings struct {
 	Cache      *CacheConfig      `toml:"cache,omitempty" json:"cache" group:"cache configuration" namespace:"cache"`
 	Machine    *DockerMachine    `toml:"machine,omitempty" json:"machine" group:"docker machine provider" namespace:"machine"`
 	Kubernetes *KubernetesConfig `toml:"kubernetes,omitempty" json:"kubernetes" group:"kubernetes executor" namespace:"kubernetes"`
+	Ovirt      *OvirtConfig      `toml:"ovirt,omitempty" json:"ovirt" group:"ovirt executor" namespace:"ovirt"`
 }
 
 type RunnerConfig struct {
