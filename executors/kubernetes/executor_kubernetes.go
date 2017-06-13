@@ -276,6 +276,19 @@ func (s *executor) getVolumes() (volumes []api.Volume) {
 		})
 	}
 
+	for _, volume := range s.Config.Kubernetes.Volumes.ConfigMaps {
+		volumes = append(volumes, api.Volume{
+			Name: volume.Name,
+			VolumeSource: api.VolumeSource{
+				ConfigMap: &api.ConfigMapVolumeSource{
+					Items: []api.KeyToPath{
+						api.KeyToPath{Key: volume.Name, Path: volume.MountPath},
+					},
+				},
+			},
+		})
+	}
+
 	return
 }
 
