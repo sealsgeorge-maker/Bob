@@ -191,7 +191,7 @@ complexity:
 	    -e "/executors/kubernetes/util_test.go" \
 	    -e "/executors/kubernetes/exec_test.go" \
 	    -e "/executors/ovirt/" \
-	    -e "/helpers/ovirt/control_test.go"
+	    -e "/helpers/ovirt/control_test.go" \
 	    -e "/executors/parallels/" \
 	    -e "/executors/virtualbox/")
 
