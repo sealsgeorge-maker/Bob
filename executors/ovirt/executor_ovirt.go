@@ -13,10 +13,6 @@ import (
 	ovrt "gitlab.com/gitlab-org/gitlab-ci-multi-runner/helpers/ovirt"
 )
 
-/*------------------------------------------------------------------------------
- * Executor Code
- *----------------------------------------------------------------------------*/
-
 type executor struct {
 	executors.AbstractExecutor
 	sshCommand ssh.Client
@@ -25,41 +21,62 @@ type executor struct {
 	vmName     string
 }
 
-func (s *executor) VerifyMachine(sshHost string, sshPort string) error {
+func (s *executor) getMachineIP() (string, error) {
+	// Get Interface
+	var nic ovrt.NIC
+	nicID, err := s.ovirt.NICID(s.vmID, s.Config.Ovirt.Interface)
+	if err != nil {
+		return "", err
+	}
+	if nicID == "" {
+		return "", errors.New("Failed to find specfied interface: " + s.Config.Ovirt.Interface)
+	}
+	err = s.ovirt.NIC(&nic, s.vmID, nicID)
+	if err != nil {
+		return "", err
+	}
+
+	// Get IPv4 Address
+	version := "v4"
+	if s.Config.Ovirt.UseIPv6 {
+		version = "v6"
+	}
+	if nic.ReportedDevices != nil {
+		ips := nic.ReportedDevices.ReportedDevice[0].IPs.IP
+		for _, ip := range ips {
+			if ip.Version == version && ip.Address != "" {
+				return ip.Address, nil
+			}
+		}
+	}
+	return "", nil
+}
+
+func (s *executor) verifyMachine() error {
 	// Empty the host we are getting our own
 	s.Config.SSH.Host = ""
 
-	s.Debugln("Getting IPv4 address for interface " + s.Config.Ovirt.Interface + "...")
-	for i := 0; i < 30; i++ {
-		// Get Interface
-		var nic ovrt.NIC
-		nicID, err := s.ovirt.NICID(s.vmID, s.Config.Ovirt.Interface)
-		if err != nil {
-			return err
-		}
-		if nicID == "" {
-			return errors.New("Failed to find specfied interface: " + s.Config.Ovirt.Interface)
-		}
-		err = s.ovirt.NIC(&nic, s.vmID, nicID)
-		if err != nil {
-			return err
-		}
+	if s.Config.Ovirt.UseIPv6 {
+		s.Debugln("Getting IPv6 address for interface", s.Config.Ovirt.Interface, "...")
+	} else {
+		s.Debugln("Getting IPv4 address for interface", s.Config.Ovirt.Interface, "...")
+	}
 
-		// Get IPv4 Address
-		if nic.ReportedDevices != nil {
-			ips := nic.ReportedDevices.ReportedDevice[0].IPs.IP
-			for _, ip := range ips {
-				if ip.Version == "v4" && ip.Address != "" {
-					s.Config.SSH.Host = ip.Address
-					break
-				}
-			}
+	// Guest additions can be slow, try to obtain an IP for at most a minute
+	for i := 0; i < 30; i++ {
+		ip, err := s.getMachineIP()
+		if err != nil {
+			return err
+		}
+		if ip != "" {
+			s.Config.SSH.Host = ip
+			break
 		}
 		time.Sleep(2 * time.Second)
 	}
 
 	if s.Config.SSH.Host == "" {
-		return errors.New("Failed to find IPv4 address")
+		return errors.New("Failed to find IP address")
 	}
 
 	// Create SSH command
@@ -83,13 +100,7 @@ func (s *executor) VerifyMachine(sshHost string, sshPort string) error {
 	return nil
 }
 
-func (s *executor) Prepare(options common.ExecutorPrepareOptions) error {
-	err := s.AbstractExecutor.Prepare(options)
-	if err != nil {
-		return err
-	}
-
-	// Config checks
+func (s *executor) prePrepare() error {
 	if s.Config.SSH == nil {
 		return errors.New("SSH Config - Missing SSH configuration")
 	}
@@ -102,12 +113,12 @@ func (s *executor) Prepare(options common.ExecutorPrepareOptions) error {
 		return errors.New("oVirt Config - Missing server 'url'")
 	}
 
-	if s.Config.Ovirt.ClusterName == "" {
-		return errors.New("oVirt Config - Missing 'cluster_name'")
-	}
-
 	if s.Config.Ovirt.Username == "" || s.Config.Ovirt.Password == "" {
 		return errors.New("oVirt Config - Missing 'username' & 'password'")
+	}
+
+	if s.Config.Ovirt.ClusterName == "" {
+		return errors.New("oVirt Config - Missing 'cluster_name'")
 	}
 
 	if !((s.Config.Ovirt.BaseName != "") != (s.Config.Ovirt.TemplateName != "")) {
@@ -128,17 +139,141 @@ func (s *executor) Prepare(options common.ExecutorPrepareOptions) error {
 	}
 
 	// Setup Ovirt Helper
+	client := s.ovirt.HTTPClient(s.Config.Ovirt.CAFile, s.Config.Ovirt.Timeout)
 	s.ovirt = ovrt.Ovirt{
-		CAFile:     s.Config.Ovirt.CAFile,
-		IgnoreCert: s.Config.Ovirt.IgnoreCert,
-		Password:   s.Config.Ovirt.Password,
-		Timeout:    s.Config.Ovirt.Timeout,
-		URL:        s.Config.Ovirt.URL,
-		Username:   s.Config.Ovirt.Username,
+		Client:   client,
+		Password: s.Config.Ovirt.Password,
+		Timeout:  s.Config.Ovirt.Timeout,
+		URL:      s.Config.Ovirt.URL,
+		Username: s.Config.Ovirt.Username,
 	}
 
-	s.Debugln("Checking authentication against the server...")
-	_, err = s.ovirt.SendRequest("GET", "", "", 200)
+	return nil
+}
+
+func (s *executor) recoverMachine() error {
+	// Make sure we are in a workable state
+	err := s.ovirt.WaitForStatus(s.vmID, []string{"up", "down"}, s.Config.Ovirt.Timeout)
+	if err != nil {
+		return err
+	}
+
+	var snapshotID string
+	snapshotID, err = s.ovirt.SnapshotID(s.vmID, "Started")
+	if err != nil {
+		return err
+	}
+	if snapshotID != "" {
+		s.Debugln("Restoring VM from Snapshot...")
+		err = s.ovirt.RestoreSnapshot(s.vmID, snapshotID)
+	}
+	if snapshotID == "" || err != nil {
+		s.ovirt.Shutdown(s.vmID)
+		s.ovirt.Delete(s.vmID)
+		s.vmID, err = s.ovirt.ID(s.vmName)
+		if err != nil {
+			return err
+		}
+	}
+
+	return nil
+}
+
+func (s *executor) createMachine() error {
+	var err error
+	if s.Config.Ovirt.TemplateName != "" {
+		s.Debugln("Creating new VM from Template...")
+		s.vmID, err = s.ovirt.CreateFromTemplate(s.vmName, s.Config.Ovirt.TemplateName, s.Config.Ovirt.ClusterName)
+		if err != nil {
+			return err
+		}
+	} else {
+		s.vmID, err = s.ovirt.ID(s.Config.Ovirt.BaseName)
+		if err != nil {
+			return err
+		}
+		if s.vmID == "" {
+			return errors.New("Cannot find VM with name " + s.Config.Ovirt.BaseName)
+		}
+
+		if s.Config.Ovirt.BaseSnapshotName != "" {
+			s.Debugln("Creating new VM from BaseSnapshotName Snapshot...")
+			s.vmID, err = s.ovirt.CreateFromSnapshot(s.vmName, s.vmID, s.Config.Ovirt.BaseSnapshotName, s.Config.Ovirt.ClusterName)
+			if err != nil {
+				return err
+			}
+		} else {
+			// NOTE: We cannot create a VM from "Active VM" this will cause an
+			// Engine error, hence we must create a snapshot and do some pretend
+			// mutexing...
+			s.Debugln("Creating new VM from Default Snapshot...")
+			snapshotID, err := s.ovirt.SnapshotID(s.vmID, "Default")
+			if err != nil {
+				return err
+			}
+			if snapshotID == "" {
+				s.Debugln("Creating 'Default' snapshot for VM...")
+				snapshotID, err = s.ovirt.CreateSnapshot(s.vmID, "Default")
+				if err != nil && !strings.Contains(err.Error(), "409") {
+					return err
+				}
+			}
+			err = s.ovirt.WaitForSnapshotStatus(s.vmID, snapshotID, "ok", s.Config.Ovirt.Timeout)
+			if err != nil {
+				return err
+			}
+			s.vmID, err = s.ovirt.CreateFromSnapshot(s.vmName, s.vmID, "Default", s.Config.Ovirt.ClusterName)
+			if err != nil {
+				return err
+			}
+		}
+	}
+
+	s.Debugln("Spinning up VM...")
+	err = s.ovirt.Start(s.vmID)
+	if err != nil {
+		return err
+	}
+
+	if s.Config.Ovirt.Preserve {
+		s.Debugln("Creating Snapshot for VM")
+		_, err = s.ovirt.CreateSnapshot(s.vmID, "Started")
+		if err != nil {
+			return err
+		}
+	}
+
+	return nil
+}
+
+func (s *executor) spinMachine() error {
+	status, err := s.ovirt.Status(s.vmID)
+	if err != nil {
+		return err
+	}
+	if status != "up" {
+		s.Debugln("Spinning up VM...")
+		err = s.ovirt.WaitForStatus(s.vmID, []string{"down"}, s.Config.Ovirt.Timeout)
+		if err != nil {
+			return err
+		}
+		err = s.ovirt.Start(s.vmID)
+		if err != nil {
+			return err
+		}
+	}
+
+	return nil
+}
+
+func (s *executor) Prepare(options common.ExecutorPrepareOptions) error {
+	err := s.AbstractExecutor.Prepare(options)
+	if err != nil {
+		return err
+	}
+
+	// Validate config variables, set defaults and configure
+	err = s.prePrepare()
 	if err != nil {
 		return err
 	}
@@ -161,120 +296,31 @@ func (s *executor) Prepare(options common.ExecutorPrepareOptions) error {
 		return err
 	}
 
+	// Try to recover the VM if possible
 	if s.vmID != "" {
-		// Preserving is off yet the VM exists, lets be cautious and exit
-		if !s.Config.Ovirt.Preserve {
-			return errors.New("VM already exists, yet Preserve is False")
-		}
-
-		// Make sure we are in a workable state
-		err = s.ovirt.WaitForStatus(s.vmID, []string{"up", "down"}, s.Config.Ovirt.Timeout)
+		s.recoverMachine()
 		if err != nil {
 			return err
-		}
-
-		var snapshotID string
-		snapshotID, err = s.ovirt.SnapshotID(s.vmID, "Started")
-		if err != nil {
-			return err
-		}
-		if snapshotID != "" {
-			s.Debugln("Restoring VM from Snapshot...")
-			err = s.ovirt.RestoreSnapshot(s.vmID, snapshotID)
-		}
-		if snapshotID == "" || err != nil {
-			s.ovirt.Shutdown(s.vmID)
-			s.ovirt.Delete(s.vmID)
-			s.vmID, err = s.ovirt.ID(s.vmName)
-			if err != nil {
-				return err
-			}
 		}
 	}
 
+	// Create the new VM if recovery was not possible
 	if s.vmID == "" {
-		if s.Config.Ovirt.TemplateName != "" {
-			s.Debugln("Creating new VM from Template...")
-			s.vmID, err = s.ovirt.CreateFromTemplate(s.vmName, s.Config.Ovirt.TemplateName, s.Config.Ovirt.ClusterName)
-			if err != nil {
-				return err
-			}
-		} else {
-			s.vmID, err = s.ovirt.ID(s.Config.Ovirt.BaseName)
-			if err != nil {
-				return err
-			}
-			if s.vmID == "" {
-				return errors.New("Cannot find VM with name " + s.Config.Ovirt.BaseName)
-			}
-
-			if s.Config.Ovirt.BaseSnapshotName != "" {
-				s.Debugln("Creating new VM from BaseSnapshotName Snapshot...")
-				s.vmID, err = s.ovirt.CreateFromSnapshot(s.vmName, s.vmID, s.Config.Ovirt.BaseSnapshotName, s.Config.Ovirt.ClusterName)
-				if err != nil {
-					return err
-				}
-			} else {
-				// NOTE: We cannot create a VM from "Active VM" this will cause an
-				// Engine error, hence we must create a snapshot and do some pretend
-				// mutexing...
-				s.Debugln("Creating new VM from Default Snapshot...")
-				snapshotID, err := s.ovirt.SnapshotID(s.vmID, "Default")
-				if err != nil {
-					return err
-				}
-				if snapshotID == "" {
-					s.Debugln("Creating 'Default' snapshot for VM...")
-					snapshotID, err = s.ovirt.CreateSnapshot(s.vmID, "Default")
-					if err != nil && !strings.Contains(err.Error(), "409") {
-						return err
-					}
-				}
-				err = s.ovirt.WaitForSnapshotStatus(s.vmID, snapshotID, "ok", s.Config.Ovirt.Timeout)
-				if err != nil {
-					return err
-				}
-				s.vmID, err = s.ovirt.CreateFromSnapshot(s.vmName, s.vmID, "Default", s.Config.Ovirt.ClusterName)
-				if err != nil {
-					return err
-				}
-			}
-		}
-
-		s.Debugln("Spinning up VM...")
-		err = s.ovirt.Start(s.vmID)
+		s.createMachine()
 		if err != nil {
 			return err
-		}
-
-		if s.Config.Ovirt.Preserve {
-			s.Debugln("Creating Snapshot for VM")
-			_, err = s.ovirt.CreateSnapshot(s.vmID, "Started")
-			if err != nil {
-				return err
-			}
 		}
 	}
 
 	// Spin VM if it is not 'up'
-	status, err := s.ovirt.Status(s.vmID)
+	s.Debugln("Spinning VM...")
+	err = s.spinMachine()
 	if err != nil {
 		return err
 	}
-	if status != "up" {
-		s.Debugln("Spinning up VM...")
-		err = s.ovirt.WaitForStatus(s.vmID, []string{"down"}, s.Config.Ovirt.Timeout)
-		if err != nil {
-			return err
-		}
-		err = s.ovirt.Start(s.vmID)
-		if err != nil {
-			return err
-		}
-	}
 
 	s.Debugln("Waiting for SSH to become responsive...")
-	err = s.VerifyMachine(s.Config.SSH.Host, s.Config.SSH.Port)
+	err = s.verifyMachine()
 	if err != nil {
 		return err
 	}

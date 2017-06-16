@@ -195,7 +195,6 @@ type KubernetesSecret struct {
 type OvirtConfig struct {
 	URL              string `toml:"url" json:"url" short:"u" long:"url" env:"OVIRT_SERVER_URL" required:"true" description:"oVirt Server URL"`
 	CAFile           string `toml:"ca_file,omitempty" json:"ca_file" long:"ca-file" env:"OVIRT_SERVER_CA_FILE" description:"File containing the certificates to verify the peer when using HTTPS"`
-	IgnoreCert       bool   `toml:"ignore_cert,omitempty" json:"ignore_cert" long:"ignore-cert" env:"OVIRT_SERVER_IGNORE_CERT" description:"Ignore certificate auth warnings when using HTTPS"`
 	Username         string `toml:"username,omitempty" json:"username" long:"username" env:"OVIRT_AUTH_USERNAME" description:"oVirt authentication username, i.e. user@domain"`
 	Password         string `toml:"password,omitempty" json:"password" long:"password" env:"OVIRT_AUTH_PASSWORD" description:"oVirt authentication password"`
 	BaseName         string `toml:"base_name,omitempty" json:"base_name" long:"base-name" env:"OVIRT_VM_BASE_NAME" description:"Name of the virtual machine to clone"`
@@ -205,6 +204,7 @@ type OvirtConfig struct {
 	Interface        string `toml:"interface,omitempty" json:"interface" long:"interface" env:"OVIRT_VM_INTERFACE" description:"The interface to SSH over (default: virtio)"`
 	Preserve         bool   `toml:"preserve,omitempty" json:"preserve" long:"preserve" env:"OVIRT_VM_PRESERVE" description:"Preserve VM after creation (default: false)"`
 	Timeout          int    `toml:"timeout,omitzero" json:"timeout" long:"timeout" env:"OVIRT_API_TIMEOUT" description:"Timeout value for communicating with the API, i.e. Waiting for VM power up (default: 300s)"`
+	UseIPv6          bool   `toml:"use_ipv6,omitzero" json:"use_ipv6" long:"use-ipv6" env:"OVIRT_API_USE_IPV6" description:"Use the IPv6 protocol instead of the IPv4 protocol (default: false)"`
 }
 
 type RunnerCredentials struct {
