@@ -26,8 +26,8 @@ the `[[runners]]` section in [`config.toml`](../configuration/advanced-configura
 1. Create a new Template or Virtual Machine, depending on your preference...
 1. If on Windows, see [Checklist for Windows VMs](#checklist-for-windows-vms)
 1. Ensure that OpenSSH server is installed
-1. Ensure that all other dependnecies required by the build are installed (or download them at runtime)
-1. Leave the Virtual Machine in a bootable or snapshotable state
+1. Ensure that all other dependencies required by the build are installed (or download them at runtime)
+1. Leave the Virtual Machine in a bootable or snapshot-able state
 
 ## Create a New Runner
 
@@ -52,7 +52,7 @@ When a new build is started:
 1. The Runner creates the VM and spins it
 1. The Runner waits for the SSH server to become accessible
 1. The Runner connects to the virtual machine and executes a build
-1. The Runner shutsdown and deletes the VM
+1. The Runner shuts down and deletes the VM
 
 ### With `preserve`
 
