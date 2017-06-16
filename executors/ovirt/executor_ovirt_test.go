@@ -11,19 +11,37 @@ import (
 	"gitlab.com/gitlab-org/gitlab-ci-multi-runner/common"
 	"gitlab.com/gitlab-org/gitlab-ci-multi-runner/helpers"
 	"gitlab.com/gitlab-org/gitlab-ci-multi-runner/helpers/ssh"
+
+	ovrt "gitlab.com/gitlab-org/gitlab-ci-multi-runner/helpers/ovirt"
 )
 
+const testName = "IntegrationTest"
 const ovrtURL = "https://ovirt.gitlab.com"
-const ovrtCAFile = ""
-const ovrtUsername = "tester"
-const ovrtPassword = "tester"
+const ovrtCAFile = "/etc/gitlab-runner/ovirt.pem"
+const ovrtUsername = "username@internal"
+const ovrtPassword = "password"
 const ovrtClusterName = "Cluster"
 const ovrtTemplateName = "Template"
 const ovrtBaseName = "Base"
 
 var ovrtSSHConfig = &ssh.Config{
-	User:     "tester",
-	Password: "tester",
+	User:     "root",
+	Password: "password",
+}
+
+func skipIntegrationTests(t *testing.T) bool {
+	var ovirt = ovrt.Ovirt{
+		Username: ovrtUsername,
+		Password: ovrtPassword,
+		Timeout:  300,
+	}
+	ovirt.Client = ovirt.HTTPClient(ovrtCAFile, 5)
+	ovirt.URL = ovrtURL
+	_, err := ovirt.ID("IntegrationTest")
+	if err != nil {
+		return true
+	}
+	return false
 }
 
 func TestOvirtExecutorRegistered(t *testing.T) {
@@ -37,7 +55,7 @@ func TestOvirtCreateExecutor(t *testing.T) {
 }
 
 func TestOvirtSuccessRun(t *testing.T) {
-	if helpers.SkipIntegrationTests(t, "curl", "--insecure", ovrtURL+"/ovirt-engine/api") {
+	if helpers.SkipIntegrationTests(t) || skipIntegrationTests(t) {
 		return
 	}
 
@@ -46,6 +64,7 @@ func TestOvirtSuccessRun(t *testing.T) {
 	build := &common.Build{
 		JobResponse: successfulBuild,
 		Runner: &common.RunnerConfig{
+			Name: testName,
 			RunnerSettings: common.RunnerSettings{
 				Executor: "ovirt",
 				Ovirt: &common.OvirtConfig{
@@ -66,7 +85,7 @@ func TestOvirtSuccessRun(t *testing.T) {
 }
 
 func TestOvirtBuildFail(t *testing.T) {
-	if helpers.SkipIntegrationTests(t, "curl", "--insecure", ovrtURL) {
+	if helpers.SkipIntegrationTests(t) || skipIntegrationTests(t) {
 		return
 	}
 
@@ -75,6 +94,7 @@ func TestOvirtBuildFail(t *testing.T) {
 	build := &common.Build{
 		JobResponse: failedBuild,
 		Runner: &common.RunnerConfig{
+			Name: testName,
 			RunnerSettings: common.RunnerSettings{
 				Executor: "ovirt",
 				Ovirt: &common.OvirtConfig{
@@ -97,12 +117,13 @@ func TestOvirtBuildFail(t *testing.T) {
 }
 
 func TestOvirtMissingSSHCredentials(t *testing.T) {
-	if helpers.SkipIntegrationTests(t, "curl", "--insecure", ovrtURL) {
+	if helpers.SkipIntegrationTests(t) || skipIntegrationTests(t) {
 		return
 	}
 
 	build := &common.Build{
 		Runner: &common.RunnerConfig{
+			Name: testName,
 			RunnerSettings: common.RunnerSettings{
 				Executor: "ovirt",
 				Ovirt: &common.OvirtConfig{
@@ -123,12 +144,13 @@ func TestOvirtMissingSSHCredentials(t *testing.T) {
 }
 
 func TestOvirtMissingURL(t *testing.T) {
-	if helpers.SkipIntegrationTests(t, "curl", "--insecure", ovrtURL) {
+	if helpers.SkipIntegrationTests(t) || skipIntegrationTests(t) {
 		return
 	}
 
 	build := &common.Build{
 		Runner: &common.RunnerConfig{
+			Name: testName,
 			RunnerSettings: common.RunnerSettings{
 				Executor: "ovirt",
 				Ovirt: &common.OvirtConfig{
@@ -149,12 +171,13 @@ func TestOvirtMissingURL(t *testing.T) {
 }
 
 func TestOvirtMissingCredentials(t *testing.T) {
-	if helpers.SkipIntegrationTests(t, "curl", "--insecure", ovrtURL) {
+	if helpers.SkipIntegrationTests(t) || skipIntegrationTests(t) {
 		return
 	}
 
 	build := &common.Build{
 		Runner: &common.RunnerConfig{
+			Name: testName,
 			RunnerSettings: common.RunnerSettings{
 				Executor: "ovirt",
 				Ovirt: &common.OvirtConfig{
@@ -174,6 +197,7 @@ func TestOvirtMissingCredentials(t *testing.T) {
 
 	build = &common.Build{
 		Runner: &common.RunnerConfig{
+			Name: testName,
 			RunnerSettings: common.RunnerSettings{
 				Executor: "ovirt",
 				Ovirt: &common.OvirtConfig{
@@ -194,6 +218,7 @@ func TestOvirtMissingCredentials(t *testing.T) {
 
 	build = &common.Build{
 		Runner: &common.RunnerConfig{
+			Name: testName,
 			RunnerSettings: common.RunnerSettings{
 				Executor: "ovirt",
 				Ovirt: &common.OvirtConfig{
@@ -214,12 +239,13 @@ func TestOvirtMissingCredentials(t *testing.T) {
 }
 
 func TestOvirtMissingCluster(t *testing.T) {
-	if helpers.SkipIntegrationTests(t, "curl", "--insecure", ovrtURL) {
+	if helpers.SkipIntegrationTests(t) || skipIntegrationTests(t) {
 		return
 	}
 
 	build := &common.Build{
 		Runner: &common.RunnerConfig{
+			Name: testName,
 			RunnerSettings: common.RunnerSettings{
 				Executor: "ovirt",
 				Ovirt: &common.OvirtConfig{
@@ -240,12 +266,13 @@ func TestOvirtMissingCluster(t *testing.T) {
 }
 
 func TestOvirtMissingImage(t *testing.T) {
-	if helpers.SkipIntegrationTests(t, "curl", "--insecure", ovrtURL) {
+	if helpers.SkipIntegrationTests(t) || skipIntegrationTests(t) {
 		return
 	}
 
 	build := &common.Build{
 		Runner: &common.RunnerConfig{
+			Name: testName,
 			RunnerSettings: common.RunnerSettings{
 				Executor: "ovirt",
 				Ovirt: &common.OvirtConfig{
@@ -266,6 +293,7 @@ func TestOvirtMissingImage(t *testing.T) {
 
 	build = &common.Build{
 		Runner: &common.RunnerConfig{
+			Name: testName,
 			RunnerSettings: common.RunnerSettings{
 				Executor: "ovirt",
 				Ovirt: &common.OvirtConfig{
@@ -288,12 +316,13 @@ func TestOvirtMissingImage(t *testing.T) {
 }
 
 func TestOvirtMissingLimit(t *testing.T) {
-	if helpers.SkipIntegrationTests(t, "curl", "--insecure", ovrtURL) {
+	if helpers.SkipIntegrationTests(t) || skipIntegrationTests(t) {
 		return
 	}
 
 	build := &common.Build{
 		Runner: &common.RunnerConfig{
+			Name: testName,
 			RunnerSettings: common.RunnerSettings{
 				Executor: "ovirt",
 				Ovirt: &common.OvirtConfig{
@@ -315,7 +344,7 @@ func TestOvirtMissingLimit(t *testing.T) {
 }
 
 func TestOvirtBuildAbort(t *testing.T) {
-	if helpers.SkipIntegrationTests(t, "curl", "--insecure", ovrtURL) {
+	if helpers.SkipIntegrationTests(t) || skipIntegrationTests(t) {
 		return
 	}
 
@@ -324,6 +353,7 @@ func TestOvirtBuildAbort(t *testing.T) {
 	build := &common.Build{
 		JobResponse: longRunningBuild,
 		Runner: &common.RunnerConfig{
+			Name: testName,
 			RunnerSettings: common.RunnerSettings{
 				Executor: "ovirt",
 				Ovirt: &common.OvirtConfig{
@@ -346,7 +376,7 @@ func TestOvirtBuildAbort(t *testing.T) {
 	})
 	defer abortTimer.Stop()
 
-	timeoutTimer := time.AfterFunc(time.Minute, func() {
+	timeoutTimer := time.AfterFunc(time.Minute*5, func() {
 		t.Log("Timedout")
 		t.FailNow()
 	})
@@ -357,7 +387,7 @@ func TestOvirtBuildAbort(t *testing.T) {
 }
 
 func TestOvirtBuildCancel(t *testing.T) {
-	if helpers.SkipIntegrationTests(t, "curl", "--insecure", ovrtURL) {
+	if helpers.SkipIntegrationTests(t) || skipIntegrationTests(t) {
 		return
 	}
 
@@ -366,6 +396,7 @@ func TestOvirtBuildCancel(t *testing.T) {
 	build := &common.Build{
 		JobResponse: longRunningBuild,
 		Runner: &common.RunnerConfig{
+			Name: testName,
 			RunnerSettings: common.RunnerSettings{
 				Executor: "ovirt",
 				Ovirt: &common.OvirtConfig{
@@ -389,7 +420,7 @@ func TestOvirtBuildCancel(t *testing.T) {
 	})
 	defer abortTimer.Stop()
 
-	timeoutTimer := time.AfterFunc(time.Minute, func() {
+	timeoutTimer := time.AfterFunc(time.Minute*5, func() {
 		t.Log("Timedout")
 		t.FailNow()
 	})

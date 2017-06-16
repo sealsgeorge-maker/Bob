@@ -12,12 +12,14 @@ import (
 	"gitlab.com/gitlab-org/gitlab-ci-multi-runner/helpers"
 )
 
-const ovrtCAFile = ""
+const ovrtURL = "https://ovirt.gitlab.com"
+const ovrtCAFile = "/etc/gitlab-runner/ovirt.pem"
+const ovrtCluster = "Cluster"
+const ovrtTemplateName = "Template"
 
 var ovrt = Ovirt{
-	URL:      "https://ovirt.gitlab.com",
-	Username: "tester",
-	Password: "tester",
+	Username: "username@internal",
+	Password: "password",
 	Timeout:  300,
 }
 
@@ -432,8 +434,18 @@ func TestOvirtControlRestoreFromSnapshot(t *testing.T) {
 
 // TODO: Due to the thin clone bug upstream, we don't test SnapshotBased
 
+func skipIntegrationTests(t *testing.T) bool {
+	ovrt.Client = ovrt.HTTPClient(ovrtCAFile, 5)
+	ovrt.URL = ovrtURL
+	_, err := ovrt.sendRequest("GET", "vms", "", 200)
+	if err != nil {
+		return true
+	}
+	return false
+}
+
 func TestOvirtControlTemplateBased(t *testing.T) {
-	if helpers.SkipIntegrationTests(t, "curl", "--insecure", ovrt.URL+"/ovirt-engine/api") {
+	if helpers.SkipIntegrationTests(t) || skipIntegrationTests(t) {
 		return
 	}
 
@@ -442,51 +454,81 @@ func TestOvirtControlTemplateBased(t *testing.T) {
 	var vmID = ""
 
 	ovrt.Client = ovrt.HTTPClient(ovrtCAFile, 300)
+	ovrt.URL = ovrtURL
 
-	vmID, err := ovrt.CreateFromTemplate("IntegrationTest", "Template", "Cluster")
+	vmID, err := ovrt.CreateFromTemplate("IntegrationTest", ovrtTemplateName, ovrtCluster)
 	assert.NoError(t, err)
-	assert.NotContains(t, "", vmID)
+	if !assert.NotContains(t, "", vmID) {
+		return
+	}
 
 	id, err := ovrt.ID("IntegrationTest")
 	assert.NoError(t, err)
-	assert.Contains(t, id, vmID)
+	if !assert.Contains(t, id, vmID) {
+		return
+	}
 
 	var vm VM
-	err = ovrt.VM(&vm, "IntegrationTest")
+	err = ovrt.VM(&vm, vmID)
 	assert.NoError(t, err)
-	assert.Contains(t, vm.ID, vmID)
+	if !assert.Contains(t, vm.Name, "IntegrationTest") {
+		return
+	}
+
+	err = ovrt.WaitForStatus(vmID, []string{"up", "down"}, 300)
+	if !assert.NoError(t, err) {
+		return
+	}
 
 	snapshotID, err = ovrt.CreateSnapshot(vmID, "Test")
 	assert.NoError(t, err)
-	assert.NotContains(t, "", snapshotID)
+	if !assert.NotContains(t, "", snapshotID) {
+		return
+	}
 
-	id, err = ovrt.SnapshotID(vmID, "IntegrationTest")
+	id, err = ovrt.SnapshotID(vmID, "Test")
 	assert.NoError(t, err)
-	assert.Contains(t, id, snapshotID)
+	if !assert.Contains(t, id, snapshotID) {
+		return
+	}
 
 	var snapshot Snapshot
 	err = ovrt.Snapshot(&snapshot, vmID, snapshotID)
 	assert.NoError(t, err)
-	assert.Contains(t, snapshot.ID, snapshotID)
+	if !assert.Contains(t, snapshot.ID, snapshotID) {
+		return
+	}
 
 	err = ovrt.Start(vmID)
-	assert.NoError(t, err)
+	if !assert.NoError(t, err) {
+		return
+	}
 
 	nicID, err = ovrt.NICID(vmID, "virtio")
 	assert.NoError(t, err)
-	assert.NotContains(t, "", nicID)
+	if !assert.NotContains(t, "", nicID) {
+		return
+	}
 
 	var nic NIC
 	err = ovrt.NIC(&nic, vmID, nicID)
 	assert.NoError(t, err)
-	assert.Contains(t, nic.ID, nicID)
+	if !assert.Contains(t, nic.ID, nicID) {
+		return
+	}
 
 	err = ovrt.Shutdown(vmID)
-	assert.NoError(t, err)
+	if !assert.NoError(t, err) {
+		return
+	}
 
 	err = ovrt.RestoreSnapshot(vmID, snapshotID)
-	assert.NoError(t, err)
+	if !assert.NoError(t, err) {
+		return
+	}
 
 	err = ovrt.Delete(vmID)
-	assert.NoError(t, err)
+	if !assert.NoError(t, err) {
+		return
+	}
 }
