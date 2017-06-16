@@ -196,7 +196,7 @@ complexity:
 
 test: executors/docker/bindata.go
 	# Running tests...
-	@go test $(OUR_PACKAGES) -cover
+	@go test -timeout 20m $(OUR_PACKAGES) -cover
 
 install: executors/docker/bindata.go
 	go install --ldflags="$(GO_LDFLAGS)"
