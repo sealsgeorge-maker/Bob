@@ -143,6 +143,38 @@ func TestOvirtMissingSSHCredentials(t *testing.T) {
 	assert.Contains(t, err.Error(), "SSH Config - Missing SSH configuration")
 }
 
+func TestOvirtDefinedSSHHost(t *testing.T) {
+	if helpers.SkipIntegrationTests(t) || skipIntegrationTests(t) {
+		return
+	}
+
+	build := &common.Build{
+		Runner: &common.RunnerConfig{
+			Name: testName,
+			RunnerSettings: common.RunnerSettings{
+				Executor: "ovirt",
+				Ovirt: &common.OvirtConfig{
+					URL:          ovrtURL,
+					CAFile:       ovrtCAFile,
+					Username:     ovrtUsername,
+					Password:     ovrtPassword,
+					ClusterName:  ovrtClusterName,
+					TemplateName: ovrtTemplateName,
+				},
+				SSH: &ssh.Config{
+					Host:     "host",
+					User:     "root",
+					Password: "password",
+				},
+			},
+		},
+	}
+
+	err := build.Run(&common.Config{}, &common.Trace{Writer: os.Stdout})
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "SSH Config - Setting the `host` is not allowed for this runner")
+}
+
 func TestOvirtMissingURL(t *testing.T) {
 	if helpers.SkipIntegrationTests(t) || skipIntegrationTests(t) {
 		return

@@ -16,6 +16,7 @@ import (
 type executor struct {
 	executors.AbstractExecutor
 	sshCommand ssh.Client
+	sshConfig  ssh.Config
 	ovirt      ovrt.Ovirt
 	vmID       string
 	vmName     string
@@ -53,9 +54,6 @@ func (s *executor) getMachineIP() (string, error) {
 }
 
 func (s *executor) verifyMachine() error {
-	// Empty the host we are getting our own
-	s.Config.SSH.Host = ""
-
 	if s.Config.Ovirt.UseIPv6 {
 		s.Debugln("Getting IPv6 address for interface", s.Config.Ovirt.Interface, "...")
 	} else {
@@ -69,25 +67,23 @@ func (s *executor) verifyMachine() error {
 			return err
 		}
 		if ip != "" {
-			s.Config.SSH.Host = ip
+			s.sshConfig.Host = ip
 			break
 		}
 		time.Sleep(2 * time.Second)
 	}
 
-	if s.Config.SSH.Host == "" {
+	if s.sshConfig.Host == "" {
 		return errors.New("Failed to find IP address")
 	}
 
-	// Create SSH command
+	s.Debugln("Verifying IP via SSH...")
 	sshCommand := ssh.Client{
-		Config:         *s.Config.SSH,
+		Config:         s.sshConfig,
 		Stdout:         s.Trace,
 		Stderr:         s.Trace,
 		ConnectRetries: 30,
 	}
-
-	s.Debugln("Connecting to SSH...")
 	err := sshCommand.Connect()
 	if err != nil {
 		return err
@@ -103,6 +99,10 @@ func (s *executor) verifyMachine() error {
 func (s *executor) prePrepare() error {
 	if s.Config.SSH == nil {
 		return errors.New("SSH Config - Missing SSH configuration")
+	}
+
+	if s.Config.SSH.Host != "" {
+		return errors.New("SSH Config - Setting the `host` is not allowed for this runner")
 	}
 
 	if s.Config.Ovirt == nil {
@@ -137,6 +137,9 @@ func (s *executor) prePrepare() error {
 	if s.Config.Ovirt.Timeout == 0 {
 		s.Config.Ovirt.Timeout = 300
 	}
+
+	// Copy the SSH config to prevent concurrency errors
+	s.sshConfig = *s.Config.SSH
 
 	// Setup Ovirt Helper
 	client := s.ovirt.HTTPClient(s.Config.Ovirt.CAFile, s.Config.Ovirt.Timeout)
@@ -325,14 +328,12 @@ func (s *executor) Prepare(options common.ExecutorPrepareOptions) error {
 		return err
 	}
 
-	s.Debugln("Starting SSH command...")
+	s.Debugln("Connecting to SSH server...")
 	s.sshCommand = ssh.Client{
-		Config: *s.Config.SSH,
+		Config: s.sshConfig,
 		Stdout: s.Trace,
 		Stderr: s.Trace,
 	}
-
-	s.Debugln("Connecting to SSH server...")
 	err = s.sshCommand.Connect()
 	if err != nil {
 		return err
