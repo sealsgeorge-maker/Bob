@@ -94,7 +94,6 @@ Available options for oVirt:
 ```
 url                 - oVirt Server URL
 ca_file             - File containing the certificates to verify the peer when using HTTPS
-ignore_cert         - Ignore certificate auth warnings when using HTTPS
 username            - oVirt authentication username, i.e. user@domain
 password            - oVirt authentication password
 base_name           - Name of the virtual machine to clone
@@ -104,6 +103,7 @@ template_name       - Template for the creation of a virtual machine
 interface           - The interface to SSH over (default: virtio)
 preserve,omitempty  - Preserve VM after creation (default: false)
 timeout             - Timeout value for communicating with the API, i.e. Waiting for VM power up (default 300s)
+use_ipv6            - Use the IPv6 protocol instead of the IPv4 protocol (default: false)
 ```
 
 ## Checklist for Windows VMs
