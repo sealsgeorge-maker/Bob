@@ -44,7 +44,9 @@ func (s *Ovirt) sendRequest(method string, command string, data string, status i
 	}
 
 	if resp.StatusCode != status {
-		return nil, errors.New(resp.Status + " for " + req.URL.String())
+		body, _ := ioutil.ReadAll(resp.Body)
+		resp.Body.Close()
+		return nil, errors.New(resp.Status + " for " + req.URL.String() + ": " + string(body))
 	}
 
 	return resp, nil
