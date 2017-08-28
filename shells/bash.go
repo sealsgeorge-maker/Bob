@@ -83,7 +83,7 @@ func (b *BashWriter) Variable(variable common.JobVariable) {
 		variableFile := b.Absolute(path.Join(b.TemporaryPath, variable.Key))
 		b.Line(fmt.Sprintf("mkdir -p %q", helpers.ToSlash(b.TemporaryPath)))
 		b.Line(fmt.Sprintf("echo -n %s > %q", helpers.ShellEscape(variable.Value), variableFile))
-		b.Line(fmt.Sprintf("chmod a+rw %q || true", variableFile))
+		b.Line(fmt.Sprintf("chmod 0666 %q || true", variableFile))
 		b.Line(fmt.Sprintf("export %s=%q", helpers.ShellEscape(variable.Key), variableFile))
 	} else {
 		b.Line(fmt.Sprintf("export %s=%s", helpers.ShellEscape(variable.Key), helpers.ShellEscape(variable.Value)))
