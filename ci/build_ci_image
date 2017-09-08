@@ -38,7 +38,7 @@ build() {
            --cache-from ${BUILD_IMAGE} \
            -t ${BUILD_IMAGE} \
            -f ${BUILD_DOCKERFILE} \
-           $(dirname ${BUILD_DOCKERFILE})
+           .
 }
 
 login

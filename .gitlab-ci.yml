@@ -50,7 +50,6 @@ prepare alpine-no-root image:
     BUILD_IMAGE: registry.gitlab.com/gitlab-org/gitlab-ci-multi-runner/alpine-no-root:latest
     BUILD_DOCKERFILE: ./tests/dockerfiles/alpine-no-root/Dockerfile
   only:
-  - 2570-variable-permissions
   - /\Adocker-alpine-no-root-image\/.*/
 
 #
