@@ -351,10 +351,10 @@ func (b *Build) Run(globalConfig *Config, trace JobTrace) (err error) {
 	defer func() {
 		if _, ok := err.(*BuildError); ok {
 			logger.SoftErrorln("Job failed:", err)
-			trace.Fail(err, common.ScriptFailure)
+			trace.Fail(err, ScriptFailure)
 		} else if err != nil {
 			logger.Errorln("Job failed (system failure):", err)
-			trace.Fail(err, common.RunnerSystemFailure)
+			trace.Fail(err, RunnerSystemFailure)
 		} else {
 			logger.Infoln("Job succeeded")
 			trace.Success()
