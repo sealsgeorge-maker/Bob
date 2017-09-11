@@ -24,11 +24,13 @@ import (
 	"net/url"
 
 	log "github.com/sirupsen/logrus"
-	"k8s.io/kubernetes/pkg/api"
-	"k8s.io/kubernetes/pkg/client/restclient"
-	client "k8s.io/kubernetes/pkg/client/unversioned"
-	"k8s.io/kubernetes/pkg/client/unversioned/remotecommand"
-	remotecommandserver "k8s.io/kubernetes/pkg/kubelet/server/remotecommand"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	remotecommandserver "k8s.io/apimachinery/pkg/util/remotecommand"
+	"k8s.io/client-go/kubernetes"
+	"k8s.io/client-go/pkg/api"
+	"k8s.io/client-go/pkg/api/v1"
+	restclient "k8s.io/client-go/rest"
+	"k8s.io/client-go/tools/remotecommand"
 )
 
 // RemoteExecutor defines the interface accepted by the Exec command - provided for test stubbing
@@ -44,7 +46,14 @@ func (*DefaultRemoteExecutor) Execute(method string, url *url.URL, config *restc
 	if err != nil {
 		return err
 	}
-	return exec.Stream(remotecommandserver.SupportedStreamingProtocols, stdin, stdout, stderr, tty)
+	streamOpt := remotecommand.StreamOptions{
+		SupportedProtocols: remotecommandserver.SupportedStreamingProtocols,
+		Stdin:              stdin,
+		Stdout:             stdout,
+		Stderr:             stderr,
+		Tty:                tty,
+	}
+	return exec.Stream(streamOpt)
 }
 
 // ExecOptions declare the arguments accepted by the Exec command
@@ -60,18 +69,18 @@ type ExecOptions struct {
 	Err io.Writer
 
 	Executor RemoteExecutor
-	Client   *client.Client
+	Client   *kubernetes.Clientset
 	Config   *restclient.Config
 }
 
 // Run executes a validated remote execution against a pod.
 func (p *ExecOptions) Run() error {
-	pod, err := p.Client.Pods(p.Namespace).Get(p.PodName)
+	pod, err := p.Client.Pods(p.Namespace).Get(p.PodName, metav1.GetOptions{})
 	if err != nil {
 		return err
 	}
 
-	if pod.Status.Phase != api.PodRunning {
+	if pod.Status.Phase != v1.PodRunning {
 		return fmt.Errorf("Pod '%s' (on namespace '%s') is not running and cannot execute commands; current phase is '%s'",
 			p.PodName, p.Namespace, pod.Status.Phase)
 	}
@@ -89,13 +98,13 @@ func (p *ExecOptions) Run() error {
 	}
 
 	// TODO: consider abstracting into a client invocation or client helper
-	req := p.Client.RESTClient.Post().
+	req := p.Client.CoreV1().RESTClient().Post().
 		Resource("pods").
 		Name(pod.Name).
 		Namespace(pod.Namespace).
 		SubResource("exec").
 		Param("container", containerName)
-	req.VersionedParams(&api.PodExecOptions{
+	req.VersionedParams(&v1.PodExecOptions{
 		Container: containerName,
 		Command:   p.Command,
 		Stdin:     stdin != nil,
