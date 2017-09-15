@@ -415,18 +415,6 @@ func (b *Build) GetCITLSVariables() JobVariables {
 	return variables
 }
 
-func (b *Build) GetGitTLSVariables() JobVariables {
-	variables := JobVariables{}
-	if b.TLSCAChain != "" {
-		variables = append(variables, JobVariable{"GIT_SSL_CAINFO", b.TLSCAChain, true, true, true})
-	}
-	if b.TLSAuthCert != "" && b.TLSAuthKey != "" {
-		variables = append(variables, JobVariable{"GIT_SSL_CERT", b.TLSAuthCert, true, true, true})
-		variables = append(variables, JobVariable{"GIT_SSL_KEY", b.TLSAuthKey, true, true, true})
-	}
-	return variables
-}
-
 func (b *Build) GetAllVariables() (variables JobVariables) {
 	if b.Runner != nil {
 		variables = append(variables, b.Runner.GetVariables()...)
