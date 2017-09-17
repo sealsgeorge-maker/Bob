@@ -11,8 +11,8 @@ type MockJobTrace struct {
 func (m *MockJobTrace) Success() {
 	m.Called()
 }
-func (m *MockJobTrace) Fail(err error) {
-	m.Called(err)
+func (m *MockJobTrace) Fail(err error, failureReason JobFailureReason) {
+	m.Called(err, failureReason)
 }
 func (m *MockJobTrace) SetCancelFunc(cancelFunc context.CancelFunc) {
 	m.Called(cancelFunc)
