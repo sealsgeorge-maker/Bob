@@ -51,6 +51,7 @@ func runBuildWithTrace(t *testing.T, build *common.Build, trace *common.Trace) e
 }
 
 func runBuild(t *testing.T, build *common.Build) error {
+	defer func() { assert.True(t, build.SharedEnv) }()
 	return runBuildWithTrace(t, build, &common.Trace{Writer: os.Stdout})
 }
 

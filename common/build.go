@@ -74,6 +74,8 @@ type Build struct {
 	// Unique ID for all running builds on this runner and this project
 	ProjectRunnerID int `json:"project_runner_id"`
 
+	SharedEnv bool
+
 	CurrentStage BuildStage
 	CurrentState BuildRuntimeState
 
@@ -434,6 +436,14 @@ func (b *Build) GetAllVariables() (variables JobVariables) {
 	variables = append(variables, b.GetDefaultVariables()...)
 	variables = append(variables, b.GetCITLSVariables()...)
 	variables = append(variables, b.Variables...)
+
+	envKind := "CI_DISPOSABLE_ENVIRONMENT"
+	if b.SharedEnv {
+		envKind = "CI_SHARED_ENVIRONMENT"
+	}
+
+	variables = append(variables, JobVariable{Key: envKind, Value: "true", Public: true, Internal: true, File: false})
+
 	return variables.Expand()
 }
 
