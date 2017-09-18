@@ -79,6 +79,7 @@ func (e *AbstractExecutor) Prepare(options common.ExecutorPrepareOptions) error 
 	e.Build = options.Build
 	e.Trace = options.Trace
 	e.BuildLogger = common.NewBuildLogger(options.Trace, options.Build.Log())
+	e.Build.Disposable = true
 
 	err := e.startBuild()
 	if err != nil {

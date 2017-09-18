@@ -51,6 +51,7 @@ func runBuildWithTrace(t *testing.T, build *common.Build, trace *common.Trace) e
 }
 
 func runBuild(t *testing.T, build *common.Build) error {
+	defer assert.False(t, build.Disposable)
 	return runBuildWithTrace(t, build, &common.Trace{Writer: os.Stdout})
 }
 

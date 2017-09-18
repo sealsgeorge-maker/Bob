@@ -49,6 +49,7 @@ func (s *executor) Prepare(options common.ExecutorPrepareOptions) error {
 	if err != nil {
 		return err
 	}
+	options.Build.Disposable = false
 
 	s.Println("Using Shell executor...")
 	return nil

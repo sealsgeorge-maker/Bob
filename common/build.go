@@ -74,6 +74,8 @@ type Build struct {
 	// Unique ID for all running builds on this runner and this project
 	ProjectRunnerID int `json:"project_runner_id"`
 
+	Disposable bool
+
 	CurrentStage BuildStage
 	CurrentState BuildRuntimeState
 
@@ -434,6 +436,9 @@ func (b *Build) GetAllVariables() (variables JobVariables) {
 	variables = append(variables, b.GetDefaultVariables()...)
 	variables = append(variables, b.GetCITLSVariables()...)
 	variables = append(variables, b.Variables...)
+	if b.Disposable {
+		variables = append(variables, JobVariable{Key: "CI_DISPOSABLE", Value: "yes", Public: true, Internal: true, File: false})
+	}
 	return variables.Expand()
 }
 
