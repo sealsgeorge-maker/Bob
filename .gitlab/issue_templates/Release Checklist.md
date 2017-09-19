@@ -42,6 +42,8 @@ this day, will be released with next release.
       documentation_text: "Read through the documentation on GitLab Runner"
       description: |
         We're also releasing GitLab Runner X.Y today!
+        GitLab Runner is the open source project that is used to run your CI/CD jobs
+        and send the results back to GitLab.
 
         ##### Most interesting changes:
 
