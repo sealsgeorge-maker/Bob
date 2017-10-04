@@ -41,6 +41,10 @@ https://gitlab.com/gitlab-org/gitlab-runner/merge_requests/657 for more details.
 - Mark exec and service-management commands as DEPRECATED !679
 - Fix support for `tmpfs` in docker executor config !680
 
+v 9.5.1 (2017-10-04)
+- Hide tokens from URLs printed in job's trace !708
+- Add handling of non-existing images for Docker >= 17.07 !664
+
 v 9.5.0 (2017-08-22)
 - Fix allowed_images behavior !635
 - Cleanup formatting on windows upgrade details !637
