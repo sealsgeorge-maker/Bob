@@ -3,9 +3,29 @@
 Currently we support:
 
 - Debian
+  - buster
+  - stretch
+  - jessie
+  - wheezy
 - Ubuntu
+  - artful
+  - zesty
+  - xenial
+  - trusty
+- Mint
+  - sonya
+  - serena
+  - sarah
+  - rosa
+  - rafaela
+  - rebecca
+  - qiana
 - RHEL
+  - 7
+  - 6
 - CentOS
+  - 7
+  - 6
 
 If you want to use the [Docker executor], install it before using the Runner:
 
