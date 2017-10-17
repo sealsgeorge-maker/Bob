@@ -116,6 +116,20 @@ func (m *machineCommand) Provision(name string) error {
 	return cmd.Run()
 }
 
+func (m *machineCommand) Stop(name string) error {
+	cmd := exec.Command("docker-machine", "stop", name)
+	cmd.Env = os.Environ()
+
+	fields := logrus.Fields{
+		"operation": "stop",
+		"name":      name,
+	}
+	stdoutLogWriter(cmd, fields)
+	stderrLogWriter(cmd, fields)
+
+	return cmd.Run()
+}
+
 func (m *machineCommand) Remove(name string) error {
 	cmd := exec.Command("docker-machine", "rm", "-y", name)
 	cmd.Env = os.Environ()
