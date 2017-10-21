@@ -125,6 +125,7 @@ docker executor:
 integration windows:
   stage: test
   before_script:
+  - SET GOROOT="C:\Go"
   - $GODIR = "$env:GOPATH\src\gitlab.com\gitlab-org"
   - $target_path = "$GODIR\gitlab-runner"
   - $current_path = pwd
