@@ -1,0 +1,111 @@
+package: gitlab.com/gitlab-org/gitlab-runner
+# we do something dirty in officialDockerClient
+# so you will have to remove this folder from vendor.
+ignore:
+- github.com/docker/docker/vendor/golang.org/x/net/context
+import:
+- package: github.com/BurntSushi/toml
+  version: a368813c5e648fee92e5f6c30e3944ff9d5e8895
+- package: github.com/Sirupsen/logrus
+  version: v0.10.0
+# should upstream to github.com/kardianos/service
+- package: github.com/ayufan/golang-kardianos-service
+  version: 0c8eb6d8fff2e2fb884a7bfd23e183fb63c0eff3
+- package: github.com/docker/distribution
+  version: v2.6.0
+  subpackages:
+  - reference
+- package: github.com/docker/docker
+  version: v1.13.0
+  subpackages:
+  - api/types
+  - api/types/container
+  - api/types/network
+  - cliconfig/configfile
+  - cliconfig/credentials
+  - client
+  - pkg/homedir
+  - pkg/stdcopy
+- package: github.com/docker/go-connections
+  version: v0.3.0
+  subpackages:
+  - sockets
+  - tlsconfig
+  # somewhere between v0.9.0 and v0.10.0 ?
+- package: github.com/docker/machine
+  version: 7b7a141da84480342357c51838be142bf183b095
+  subpackages:
+  - commands/mcndirs
+- package: github.com/getsentry/raven-go
+  version: dffeb57df75d6a911f00232155194e43d79d38d7
+  # github.com/gorhill/cronexpr/pull/11 added since
+- package: github.com/gorhill/cronexpr
+  version: f0984319b44273e83de132089ae42b1810f4933b
+  # only a doc commit since
+- package: github.com/jpillora/backoff
+  version: 06c7a16c845dc8e0bf575fafeeca0f5462f5eb4d
+- package: github.com/kardianos/osext
+  version: c2c54e542fb797ad986b31721e1baedf214ca413
+- package: github.com/minio/minio-go
+  version: 3.0.3
+  # quite an old version at random commit
+- package: github.com/prometheus/client_golang
+  version: 334af0119a8f8fb6af5bb950d535c482cac7f836
+  subpackages:
+  - prometheus
+  - prometheus/promhttp
+  # several fixes since this commit with a version
+- package: github.com/stretchr/testify
+  version: b1f989447a57594c728884458a39abf3a73447f7
+  subpackages:
+  - mock
+  # only doc fixes since
+- package: github.com/tevino/abool
+  version: 3c25f2fe7cd0ef3eabefce1d90efd69a65d35b12
+
+- package: github.com/urfave/cli
+  version: v1.20.0
+- package: gitlab.com/ayufan/golang-cli-helpers
+  version: a7cf72d604cdf0af6031dd5d54a4e513abeff0d4
+  # concerned about possible bugs and cve's
+  # docker/distribution uses this hash internally
+  # c10c31b5e94b6f7a0283272dc2bb27163dcea24b
+  # is also old and we should use go's version
+  # making 1.7 the min go version supported
+- package: golang.org/x/crypto
+  version: 1f22c0103821b9390939b6776727195525381532
+  subpackages:
+  - ssh
+  # docker/distribution uses this hash internally
+  # 4876518f9e71663000c348837735820161a42df7
+  # is also old and we should use go's version
+  # making 1.7 the min go version supported
+- package: golang.org/x/net
+  version: f2499483f923065a842d38eb4c7f1927e6fc6e6d
+  subpackages:
+  - context
+  # many commits and fixes since
+- package: gopkg.in/yaml.v2
+  version: e4d366fc3c7938e2958e662b4258c7a89e1f0e3e
+
+- package: k8s.io/kubernetes
+  version: v1.3.5
+  subpackages:
+  - pkg/api
+  - pkg/api/resource
+  - pkg/client/restclient
+  - pkg/client/unversioned
+  - pkg/client/unversioned/clientcmd
+  - pkg/client/unversioned/clientcmd/api
+  - pkg/client/unversioned/remotecommand
+  - pkg/credentialprovider
+  - pkg/kubelet/server/remotecommand
+testImport:
+  # we should bump to v1.0.0
+- package: github.com/golang/mock
+  version: 06883d979f10cc178f2716846215c8cf90f9e363
+  subpackages:
+  - gomock
+  # only a travis patch since 03c5bf6
+- package: github.com/hashicorp/go-version
+  version: 03c5bf6be031b6dd45afec16b1cf94fc8938bc77
