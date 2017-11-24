@@ -385,6 +385,32 @@ func (s *executor) setupCredentials() error {
 	return nil
 }
 
+func (s *executor) getTolerations() (tolerations []api.Toleration) {
+	var operatorMap = map[string]api.TolerationOperator{
+		`Exists`: api.TolerationOpExists,
+		`Equal`: api.TolerationOpEqual,
+	}
+	var effectMap = map[string]api.TaintEffect{
+		`NoSchedule`: api.TaintEffectNoSchedule,
+		`PreferNoSchedule`: api.TaintEffectPreferNoSchedule,
+		`NoExecute`: api.TaintEffectNoExecute,
+	}
+	for _, t := range s.Config.Kubernetes.Tolerations {
+		var operator api.TolerationOperator = operatorMap[t.Operator]
+		var effect api.TaintEffect = effectMap[t.Effect]
+		if operator == "" || (operator == "Equal" && effect == ""){
+			continue
+		}
+		tolerations = append(tolerations, api.Toleration{
+			Key:      t.Key,
+			Operator: operator,
+			Value:    t.Value,
+			Effect:   effect,
+		})
+	}
+	return
+}
+
 func (s *executor) setupBuildPod() error {
 	services := make([]api.Container, len(s.options.Services))
 	for i, service := range s.options.Services {
@@ -417,6 +443,7 @@ func (s *executor) setupBuildPod() error {
 			ServiceAccountName: s.configurationOverwrites.serviceAccount,
 			RestartPolicy:      api.RestartPolicyNever,
 			NodeSelector:       s.Config.Kubernetes.NodeSelector,
+			Tolerations:        s.getTolerations(),
 			Containers: append([]api.Container{
 				// TODO use the build and helper template here
 				s.buildContainer("build", buildImage, s.options.Image, s.buildRequests, s.buildLimits, s.BuildShell.DockerCommand...),
