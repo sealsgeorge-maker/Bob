@@ -170,7 +170,7 @@ build_current: executors/docker/bindata.go build_simple
 check_race_conditions: executors/docker/bindata.go
 	@./scripts/check_race_conditions $(OUR_PACKAGES)
 
-test: executors/docker/bindata.go
+test: executors/docker/bindata.go development_setup
 	# Running tests...
 	@go test $(OUR_PACKAGES) $(TESTFLAGS)
 
@@ -366,6 +366,7 @@ check-tags-in-changelog:
 	done
 
 development_setup:
+	test -d tmp || mkdir -p tmp
 	test -d tmp/gitlab-test || git clone https://gitlab.com/gitlab-org/gitlab-test.git tmp/gitlab-test
 	if prlctl --version ; then $(MAKE) -C tests/ubuntu parallels ; fi
 	if vboxmanage --version ; then $(MAKE) -C tests/ubuntu virtualbox ; fi
