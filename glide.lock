@@ -1,5 +1,5 @@
-hash: 5bea1048d2e92a552a034a95647cd3b36e0a8e19637ae5b38709521bc57ba118
-updated: 2017-11-25T02:25:09.768693162Z
+hash: ad20ee8585ee68eaaa75d296099c464125348144cbcc1b687d4959a8a003b350
+updated: 2017-11-25T02:36:23.14666378Z
 imports:
 - name: github.com/ayufan/golang-kardianos-service
   version: 0c8eb6d8fff2e2fb884a7bfd23e183fb63c0eff3
@@ -145,7 +145,7 @@ imports:
 - name: github.com/docker/go-units
   version: 0bbddae09c5a5419a8c6dcdd7ff90da3d450393b
 - name: github.com/docker/machine
-  version: 7b7a141da84480342357c51838be142bf183b095
+  version: 9ba6da9ebd1140b65eb73e1ce08086ca72764c60
   subpackages:
   - commands/mcndirs
   - libmachine/log

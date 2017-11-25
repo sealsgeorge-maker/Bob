@@ -31,9 +31,8 @@ import:
   subpackages:
   - sockets
   - tlsconfig
-  # somewhere between v0.9.0 and v0.10.0 ?
 - package: github.com/docker/machine
-  version: 7b7a141da84480342357c51838be142bf183b095
+  version: v0.13.0
   subpackages:
   - commands/mcndirs
 - package: github.com/getsentry/raven-go

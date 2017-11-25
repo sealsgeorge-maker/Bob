@@ -8,24 +8,25 @@ type region struct {
 	AmiId string
 }
 
-// Release 16.04 LTS 20161013
+// Ubuntu 16.04 LTS 20170619.1 hvm:ebs-ssd (amd64)
 // See https://cloud-images.ubuntu.com/locator/ec2/
 var regionDetails map[string]*region = map[string]*region{
-	"ap-northeast-1":  {"ami-31892c50"},
-	"ap-northeast-2":  {"ami-a3915acd"},
-	"ap-southeast-1":  {"ami-18e7417b"},
-	"ap-southeast-2":  {"ami-7be4d618"},
-	"ap-south-1":      {"ami-7e94fe11"},
-	"ca-central-1":    {"ami-ca6ddfae"},
-	"cn-north-1":      {"ami-d7c511ba"},
-	"eu-central-1":    {"ami-597c8236"},
-	"eu-west-1":       {"ami-c593deb6"},
-	"sa-east-1":       {"ami-909b06fc"},
-	"us-east-1":       {"ami-fd6e3bea"},
-	"us-east-2":       {"ami-0a104a6f"},
-	"us-west-1":       {"ami-73531b13"},
-	"us-west-2":       {"ami-f1ca1091"},
-	"us-gov-west-1":   {"ami-8df24aec"},
+	"ap-northeast-1":  {"ami-785c491f"},
+	"ap-northeast-2":  {"ami-94d20dfa"},
+	"ap-southeast-1":  {"ami-2378f540"},
+	"ap-southeast-2":  {"ami-e94e5e8a"},
+	"ap-south-1":      {"ami-49e59a26"},
+	"ca-central-1":    {"ami-7ed56a1a"},
+	"cn-north-1":      {"ami-a163b4cc"}, // Note: this is 20170303
+	"eu-central-1":    {"ami-1c45e273"},
+	"eu-west-1":       {"ami-6d48500b"},
+	"eu-west-2":       {"ami-cc7066a8"},
+	"sa-east-1":       {"ami-34afc458"},
+	"us-east-1":       {"ami-d15a75c7"},
+	"us-east-2":       {"ami-8b92b4ee"},
+	"us-west-1":       {"ami-73f7da13"},
+	"us-west-2":       {"ami-835b4efa"},
+	"us-gov-west-1":   {"ami-939412f2"},
 	"custom-endpoint": {""},
 }
 

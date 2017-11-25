@@ -1,7 +1,7 @@
 {
 	"ImportPath": "github.com/docker/machine",
 	"GoVersion": "go1.7",
-	"GodepVersion": "v74",
+	"GodepVersion": "v79",
 	"Packages": [
 		"github.com/docker/machine",
 		"github.com/docker/machine/cmd",
@@ -262,8 +262,8 @@
 		},
 		{
 			"ImportPath": "github.com/bugsnag/panicwrap",
-			"Comment": "1.0.0",
-			"Rev": "e5f9854865b9778a45169fc249e99e338d4d6f27"
+			"Comment": "1.1.0",
+			"Rev": "aceac81c6e2f55f23844821679a0553b545e91df"
 		},
 		{
 			"ImportPath": "github.com/cenkalti/backoff",
@@ -285,8 +285,8 @@
 		},
 		{
 			"ImportPath": "github.com/digitalocean/godo",
-			"Comment": "v0.9.0-8-g2124bf3",
-			"Rev": "2124bf3eeeb4ac070337bb19ef7b76a745de56f4"
+			"Comment": "v1.0.0-3-gd59ed2f",
+			"Rev": "d59ed2fe842bbb3cbee91c9df8bb7659dc9ee86f"
 		},
 		{
 			"ImportPath": "github.com/docker/docker/pkg/term",
@@ -326,8 +326,8 @@
 			"Rev": "792786c7400a136282c1664665ae0a8db921c6c2"
 		},
 		{
-			"ImportPath": "github.com/pyr/egoscale/src/egoscale",
-			"Rev": "906e88e3bb9cf8c559e45e248db1d09578acf47f"
+			"ImportPath": "github.com/exoscale/egoscale",
+			"Rev": "325740036187ddae3a5b74be00fbbc70011c4d96"
 		},
 		{
 			"ImportPath": "github.com/rackspace/gophercloud",
@@ -547,15 +547,15 @@
 		},
 		{
 			"ImportPath": "golang.org/x/crypto/curve25519",
-			"Rev": "beef0f4390813b96e8e68fd78570396d0f4751fc"
+			"Rev": "51714a8c4ac1764f07ab4127d7f739351ced4759"
 		},
 		{
 			"ImportPath": "golang.org/x/crypto/ssh",
-			"Rev": "beef0f4390813b96e8e68fd78570396d0f4751fc"
+			"Rev": "51714a8c4ac1764f07ab4127d7f739351ced4759"
 		},
 		{
 			"ImportPath": "golang.org/x/crypto/ssh/terminal",
-			"Rev": "beef0f4390813b96e8e68fd78570396d0f4751fc"
+			"Rev": "51714a8c4ac1764f07ab4127d7f739351ced4759"
 		},
 		{
 			"ImportPath": "golang.org/x/net/context",
@@ -644,6 +644,14 @@
 		{
 			"ImportPath": "google.golang.org/cloud/internal",
 			"Rev": "975617b05ea8a58727e6c1a06b6161ff4185a9f2"
+		},
+		{
+			"ImportPath": "golang.org/x/crypto/ed25519",
+			"Rev": "51714a8c4ac1764f07ab4127d7f739351ced4759"
+		},
+		{
+			"ImportPath": "golang.org/x/crypto/ed25519/internal/edwards25519",
+			"Rev": "51714a8c4ac1764f07ab4127d7f739351ced4759"
 		}
 	]
 }
