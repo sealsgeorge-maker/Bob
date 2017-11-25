@@ -54,21 +54,12 @@ import:
   version: v1.20.0
 - package: gitlab.com/ayufan/golang-cli-helpers
   version: a7cf72d604cdf0af6031dd5d54a4e513abeff0d4
-  # concerned about possible bugs and cve's
-  # docker/distribution uses this hash internally
-  # c10c31b5e94b6f7a0283272dc2bb27163dcea24b
-  # is also old and we should use go's version
-  # making 1.7 the min go version supported
 - package: golang.org/x/crypto
-  version: 1f22c0103821b9390939b6776727195525381532
+  version: b080dc9a8c480b08e698fb1219160d598526310f
   subpackages:
   - ssh
-  # docker/distribution uses this hash internally
-  # 4876518f9e71663000c348837735820161a42df7
-  # is also old and we should use go's version
-  # making 1.7 the min go version supported
 - package: golang.org/x/net
-  version: f2499483f923065a842d38eb4c7f1927e6fc6e6d
+  version: c7086645de248775cbf2373cf5ca4d2fa664b8c1
   subpackages:
   - context
 - package: gopkg.in/yaml.v2

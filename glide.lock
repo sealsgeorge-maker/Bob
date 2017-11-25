@@ -1,5 +1,5 @@
-hash: d98d0d7e90ab92b7c4c67624eeca4029e26198767abbace529ce3ee3fb8b34f8
-updated: 2017-11-25T05:30:14.063447714Z
+hash: fff4dfca193729f86675428efd6a684a0e7ebd528e457c52c949ddf1dc17e47a
+updated: 2017-11-25T06:21:47.754869503Z
 imports:
 - name: github.com/ayufan/golang-kardianos-service
   version: 0c8eb6d8fff2e2fb884a7bfd23e183fb63c0eff3
@@ -345,12 +345,14 @@ imports:
 - name: gitlab.com/ayufan/golang-cli-helpers
   version: a7cf72d604cdf0af6031dd5d54a4e513abeff0d4
 - name: golang.org/x/crypto
-  version: 1f22c0103821b9390939b6776727195525381532
+  version: b080dc9a8c480b08e698fb1219160d598526310f
   subpackages:
   - curve25519
+  - ed25519
+  - ed25519/internal/edwards25519
   - ssh
 - name: golang.org/x/net
-  version: f2499483f923065a842d38eb4c7f1927e6fc6e6d
+  version: c7086645de248775cbf2373cf5ca4d2fa664b8c1
   subpackages:
   - context
   - context/ctxhttp
@@ -376,6 +378,13 @@ imports:
   - windows/svc
   - windows/svc/eventlog
   - windows/svc/mgr
+- name: golang.org/x/text
+  version: 88f656faf3f37f690df1a32515b479415e1a6769
+  subpackages:
+  - secure/bidirule
+  - transform
+  - unicode/bidi
+  - unicode/norm
 - name: google.golang.org/appengine
   version: 12d5545dc1cfa6047a286d5e853841b6471f4c19
   subpackages:
