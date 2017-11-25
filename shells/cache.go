@@ -12,7 +12,7 @@ import (
 
 	"github.com/minio/minio-go"
 
-	"github.com/Sirupsen/logrus"
+	"github.com/sirupsen/logrus"
 	"gitlab.com/gitlab-org/gitlab-runner/common"
 )
 
