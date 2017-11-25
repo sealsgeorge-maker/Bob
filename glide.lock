@@ -1,5 +1,5 @@
-hash: 9e8c0421a3f4430f6b45e216960910614c6d556cf0c83925c6b2c794793138fe
-updated: 2017-11-25T01:33:39.007871828Z
+hash: 425f6e9f273041c64c4756923af9f85d658d2e62649edf1a569b71a9c40c6919
+updated: 2017-11-25T01:43:21.742954645Z
 imports:
 - name: github.com/ayufan/golang-kardianos-service
   version: 0c8eb6d8fff2e2fb884a7bfd23e183fb63c0eff3
@@ -326,7 +326,7 @@ imports:
   - mock
   - require
 - name: github.com/tevino/abool
-  version: 3c25f2fe7cd0ef3eabefce1d90efd69a65d35b12
+  version: 9b9efcf221b50905aab9bbabd3daed56dc10f339
 - name: github.com/ugorji/go
   version: f4485b318aadd133842532f841dc205a8e339d74
   subpackages:
