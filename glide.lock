@@ -1,5 +1,5 @@
-hash: 55f804b98bb523d4355ee085797386148c8af3e3e2b4b3813472e6843b4daa9f
-updated: 2017-11-25T00:34:17.443797141Z
+hash: 9e8c0421a3f4430f6b45e216960910614c6d556cf0c83925c6b2c794793138fe
+updated: 2017-11-25T01:33:39.007871828Z
 imports:
 - name: github.com/ayufan/golang-kardianos-service
   version: 0c8eb6d8fff2e2fb884a7bfd23e183fb63c0eff3
@@ -513,7 +513,7 @@ imports:
   - third_party/golang/netutil
 testImports:
 - name: github.com/golang/mock
-  version: 06883d979f10cc178f2716846215c8cf90f9e363
+  version: 13f360950a79f5864a972c786a10a50e44b69541
   subpackages:
   - gomock
 - name: github.com/hashicorp/go-version

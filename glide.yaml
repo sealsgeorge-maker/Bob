@@ -101,9 +101,8 @@ import:
   - pkg/credentialprovider
   - pkg/kubelet/server/remotecommand
 testImport:
-  # we should bump to v1.0.0
 - package: github.com/golang/mock
-  version: 06883d979f10cc178f2716846215c8cf90f9e363
+  version: v1.0.0
   subpackages:
   - gomock
 - package: github.com/hashicorp/go-version
