@@ -48,9 +48,7 @@ import:
   subpackages:
   - prometheus
   - prometheus/promhttp
-  # several fixes since this commit with a version
 - package: github.com/stretchr/testify
-  version: b1f989447a57594c728884458a39abf3a73447f7
   subpackages:
   - mock
 - package: github.com/tevino/abool
