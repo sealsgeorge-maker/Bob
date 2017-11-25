@@ -1,5 +1,5 @@
-hash: b6bd898de34c2a0c30f136be996b0ad28627737546965ba4482ed5b2a8cd1e67
-updated: 2017-11-25T05:10:12.233294981Z
+hash: d98d0d7e90ab92b7c4c67624eeca4029e26198767abbace529ce3ee3fb8b34f8
+updated: 2017-11-25T05:30:14.063447714Z
 imports:
 - name: github.com/ayufan/golang-kardianos-service
   version: 0c8eb6d8fff2e2fb884a7bfd23e183fb63c0eff3
@@ -62,7 +62,7 @@ imports:
   - registry/storage/cache/memory
   - uuid
 - name: github.com/docker/docker
-  version: 49bf474f9ed7ce7143a59d1964ff7b7fd9b52178
+  version: 092cba3727bb9b4a2f0e922cd6c0f93ea270e363
   subpackages:
   - api/types
   - api/types/blkiodev
