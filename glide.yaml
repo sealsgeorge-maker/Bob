@@ -41,7 +41,6 @@ import:
 - package: github.com/gorhill/cronexpr
 - package: github.com/jpillora/backoff
 - package: github.com/kardianos/osext
-  version: c2c54e542fb797ad986b31721e1baedf214ca413
 - package: github.com/minio/minio-go
   version: 3.0.3
   # quite an old version at random commit

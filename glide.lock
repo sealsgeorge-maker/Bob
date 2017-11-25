@@ -1,5 +1,5 @@
-hash: 7058f758f69d64bb28a8f698f87beda628bb35d198cd0fca87c62819d492bc25
-updated: 2017-11-25T02:01:20.135132952Z
+hash: 3670f4450e08d1859cb19e6f11a2bb62a667db14bc1e5d88123fcde64e7ff608
+updated: 2017-11-25T02:05:28.406851073Z
 imports:
 - name: github.com/ayufan/golang-kardianos-service
   version: 0c8eb6d8fff2e2fb884a7bfd23e183fb63c0eff3
@@ -257,7 +257,7 @@ imports:
 - name: github.com/juju/ratelimit
   version: 77ed1c8a01217656d2080ad51981f6e99adaa177
 - name: github.com/kardianos/osext
-  version: c2c54e542fb797ad986b31721e1baedf214ca413
+  version: ae77be60afb1dcacde03767a8c37337fad28ac14
 - name: github.com/matttproud/golang_protobuf_extensions
   version: fc2b8d3a73c4867e51861bbdd5ae3c1f0869dd6a
   subpackages:
