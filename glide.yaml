@@ -39,9 +39,7 @@ import:
 - package: github.com/getsentry/raven-go
   version: dffeb57df75d6a911f00232155194e43d79d38d7
 - package: github.com/gorhill/cronexpr
-  # only a doc commit since
 - package: github.com/jpillora/backoff
-  version: 06c7a16c845dc8e0bf575fafeeca0f5462f5eb4d
 - package: github.com/kardianos/osext
   version: c2c54e542fb797ad986b31721e1baedf214ca413
 - package: github.com/minio/minio-go
