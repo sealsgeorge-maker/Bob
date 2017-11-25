@@ -37,7 +37,6 @@ import:
   subpackages:
   - commands/mcndirs
 - package: github.com/getsentry/raven-go
-  version: dffeb57df75d6a911f00232155194e43d79d38d7
 - package: github.com/gorhill/cronexpr
 - package: github.com/jpillora/backoff
 - package: github.com/kardianos/osext
