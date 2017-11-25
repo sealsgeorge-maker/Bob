@@ -12,7 +12,7 @@ import:
 - package: github.com/ayufan/golang-kardianos-service
   version: 0c8eb6d8fff2e2fb884a7bfd23e183fb63c0eff3
 - package: github.com/docker/distribution
-  version: v2.6.0
+  version: v2.6.2
   subpackages:
   - reference
 - package: github.com/docker/docker

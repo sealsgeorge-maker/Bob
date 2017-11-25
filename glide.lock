@@ -1,5 +1,5 @@
-hash: ad20ee8585ee68eaaa75d296099c464125348144cbcc1b687d4959a8a003b350
-updated: 2017-11-25T02:36:23.14666378Z
+hash: 1ed5e2470c4678a987abf1af5862f68f9596a390fc050f62a5ee9d0c6b6ef8e0
+updated: 2017-11-25T02:57:31.259454708Z
 imports:
 - name: github.com/ayufan/golang-kardianos-service
   version: 0c8eb6d8fff2e2fb884a7bfd23e183fb63c0eff3
@@ -47,7 +47,7 @@ imports:
   subpackages:
   - spew
 - name: github.com/docker/distribution
-  version: 325b0804fef3a66309d962357aac3c2ce3f4d329
+  version: 48294d928ced5dd9b378f7fd7c6f5da3ff3f2c89
   subpackages:
   - context
   - digest
