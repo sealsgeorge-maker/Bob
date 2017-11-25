@@ -1,5 +1,5 @@
-hash: 3ee99625770c18f50da4649221af313168cd9296daad2333b5f3d404b48ee1af
-updated: 2017-11-25T04:59:08.276472164Z
+hash: b6bd898de34c2a0c30f136be996b0ad28627737546965ba4482ed5b2a8cd1e67
+updated: 2017-11-25T05:10:12.233294981Z
 imports:
 - name: github.com/ayufan/golang-kardianos-service
   version: 0c8eb6d8fff2e2fb884a7bfd23e183fb63c0eff3
@@ -269,7 +269,7 @@ imports:
 - name: github.com/minio/go-homedir
   version: 21304a94172ae3a09dee2cd86a12fb6f842138c7
 - name: github.com/minio/minio-go
-  version: 4e0f567303d4cc90ceb055a451959fb9fc391fb9
+  version: 57a8ae886b49af6eb0d2c27c2d007ed2f71e1da5
   subpackages:
   - pkg/credentials
   - pkg/encrypt
