@@ -1,5 +1,5 @@
-hash: 744a579306d68fd41c4c41c2cdea3272d2cac70bf16edc7f924655878d9407e7
-updated: 2017-11-25T01:50:15.844947705Z
+hash: afb28979afaec12b0df6f6848fb7f8587873f19ee44118cfa7179c6b2a0c083c
+updated: 2017-11-25T01:57:16.689303941Z
 imports:
 - name: github.com/ayufan/golang-kardianos-service
   version: 0c8eb6d8fff2e2fb884a7bfd23e183fb63c0eff3
@@ -243,7 +243,7 @@ imports:
 - name: github.com/google/gofuzz
   version: bbcb9da2d746f8bdbd6a936686a0a6067ada0ec5
 - name: github.com/gorhill/cronexpr
-  version: f0984319b44273e83de132089ae42b1810f4933b
+  version: d520615e531a6bf3fb69406b9eba718261285ec8
 - name: github.com/gorilla/context
   version: 14f550f51af52180c2eefed15e5fd18d63c0a64a
 - name: github.com/gorilla/mux

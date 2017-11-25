@@ -38,9 +38,7 @@ import:
   - commands/mcndirs
 - package: github.com/getsentry/raven-go
   version: dffeb57df75d6a911f00232155194e43d79d38d7
-  # github.com/gorhill/cronexpr/pull/11 added since
 - package: github.com/gorhill/cronexpr
-  version: f0984319b44273e83de132089ae42b1810f4933b
   # only a doc commit since
 - package: github.com/jpillora/backoff
   version: 06c7a16c845dc8e0bf575fafeeca0f5462f5eb4d
