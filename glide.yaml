@@ -106,6 +106,4 @@ testImport:
   version: 06883d979f10cc178f2716846215c8cf90f9e363
   subpackages:
   - gomock
-  # only a travis patch since 03c5bf6
 - package: github.com/hashicorp/go-version
-  version: 03c5bf6be031b6dd45afec16b1cf94fc8938bc77
