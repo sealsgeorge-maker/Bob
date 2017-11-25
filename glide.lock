@@ -1,5 +1,5 @@
-hash: 1ed5e2470c4678a987abf1af5862f68f9596a390fc050f62a5ee9d0c6b6ef8e0
-updated: 2017-11-25T02:57:31.259454708Z
+hash: eb6103489f584fef820769952c81aa3e431d7c14f2f2cd061d9e35bfa0312818
+updated: 2017-11-25T03:18:14.962569161Z
 imports:
 - name: github.com/ayufan/golang-kardianos-service
   version: 0c8eb6d8fff2e2fb884a7bfd23e183fb63c0eff3
@@ -316,7 +316,7 @@ imports:
 - name: github.com/prometheus/procfs
   version: 490cc6eb5fa45bf8a8b7b73c8bc82a8160e8531d
 - name: github.com/Sirupsen/logrus
-  version: 4b6ea7319e214d98c938f12692336f7ca9348d6b
+  version: ba1b36c82c5e05c4f912a88eab0dcd91a171688f
 - name: github.com/spf13/pflag
   version: 5644820622454e71517561946e3d94b9f9db6842
 - name: github.com/stretchr/objx
