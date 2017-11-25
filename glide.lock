@@ -1,5 +1,5 @@
-hash: 425f6e9f273041c64c4756923af9f85d658d2e62649edf1a569b71a9c40c6919
-updated: 2017-11-25T01:43:21.742954645Z
+hash: 744a579306d68fd41c4c41c2cdea3272d2cac70bf16edc7f924655878d9407e7
+updated: 2017-11-25T01:50:15.844947705Z
 imports:
 - name: github.com/ayufan/golang-kardianos-service
   version: 0c8eb6d8fff2e2fb884a7bfd23e183fb63c0eff3
@@ -396,7 +396,7 @@ imports:
 - name: gopkg.in/inf.v0
   version: 3887ee99ecf07df5b447e9b00d9c0b2adaa9f3e4
 - name: gopkg.in/yaml.v2
-  version: e4d366fc3c7938e2958e662b4258c7a89e1f0e3e
+  version: 287cf08546ab5e7e37d55a84f7ed3fd1db036de5
 - name: k8s.io/kubernetes
   version: b0deb2eb8f4037421077f77cb163dbb4c0a2a9f5
   subpackages:
