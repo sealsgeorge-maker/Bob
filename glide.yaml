@@ -41,9 +41,8 @@ import:
 - package: github.com/kardianos/osext
 - package: github.com/minio/minio-go
   version: 3.0.3
-  # quite an old version at random commit
 - package: github.com/prometheus/client_golang
-  version: 334af0119a8f8fb6af5bb950d535c482cac7f836
+  version: v0.9.0-pre1
   subpackages:
   - prometheus
   - prometheus/promhttp

@@ -1,5 +1,5 @@
-hash: eb6103489f584fef820769952c81aa3e431d7c14f2f2cd061d9e35bfa0312818
-updated: 2017-11-25T03:18:14.962569161Z
+hash: 3ee99625770c18f50da4649221af313168cd9296daad2333b5f3d404b48ee1af
+updated: 2017-11-25T04:59:08.276472164Z
 imports:
 - name: github.com/ayufan/golang-kardianos-service
   version: 0c8eb6d8fff2e2fb884a7bfd23e183fb63c0eff3
@@ -299,7 +299,7 @@ imports:
   subpackages:
   - difflib
 - name: github.com/prometheus/client_golang
-  version: 334af0119a8f8fb6af5bb950d535c482cac7f836
+  version: 967789050ba94deca04a5e84cce8ad472ce313c1
   subpackages:
   - prometheus
   - prometheus/promhttp
