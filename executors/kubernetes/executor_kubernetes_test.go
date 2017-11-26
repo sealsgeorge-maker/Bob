@@ -1252,7 +1252,7 @@ func TestKubernetesBuildFail(t *testing.T) {
 	err = build.Run(&common.Config{}, &common.Trace{Writer: os.Stdout})
 	require.Error(t, err, "error")
 	assert.IsType(t, err, &common.BuildError{})
-	assert.Contains(t, err.Error(), "Error executing in Docker Container: 1")
+	assert.Contains(t, err.Error(), "command terminated with exit code 1")
 }
 
 func TestKubernetesMissingImage(t *testing.T) {

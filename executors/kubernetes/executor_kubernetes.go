@@ -143,7 +143,7 @@ func (s *executor) Run(cmd common.ExecutorCommand) error {
 
 	select {
 	case err := <-s.runInContainer(ctx, containerName, containerCommand, cmd.Script):
-		if err != nil && strings.Contains(err.Error(), "executing in Docker Container") {
+		if err != nil && strings.Contains(err.Error(), "command terminated with exit code") {
 			return &common.BuildError{Inner: err}
 		}
 		return err
