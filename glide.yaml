@@ -63,18 +63,16 @@ import:
   subpackages:
   - context
 - package: gopkg.in/yaml.v2
-- package: k8s.io/kubernetes
-  version: v1.3.5
+- package: k8s.io/client-go
+  version: v4.0.0
   subpackages:
+  - kubernetes
   - pkg/api
-  - pkg/api/resource
-  - pkg/client/restclient
-  - pkg/client/unversioned
-  - pkg/client/unversioned/clientcmd
-  - pkg/client/unversioned/clientcmd/api
-  - pkg/client/unversioned/remotecommand
-  - pkg/credentialprovider
-  - pkg/kubelet/server/remotecommand
+  - pkg/api/vi
+  - pkg/util/remotecommand
+  - rest
+  - rest/fake
+  - tools/remotecommand
 testImport:
 - package: github.com/golang/mock
   version: v1.0.0
