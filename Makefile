@@ -47,6 +47,7 @@ help:
 	# make version - show information about current version
 	#
 	# Development commands:
+	# make development_setup - setup the development environment, need to be run once.
 	# make install - install the version suitable for your OS as gitlab-runner
 	# make docker - build docker dependencies
 	#
@@ -170,7 +171,7 @@ build_current: executors/docker/bindata.go build_simple
 check_race_conditions: executors/docker/bindata.go
 	@./scripts/check_race_conditions $(OUR_PACKAGES)
 
-test: executors/docker/bindata.go development_setup
+test: executors/docker/bindata.go
 	# Running tests...
 	@go test $(OUR_PACKAGES) $(TESTFLAGS)
 
