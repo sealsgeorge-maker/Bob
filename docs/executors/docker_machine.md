@@ -36,9 +36,9 @@ out of the scope of this documentation. For more details please read the
 
 ## Upgrading the Runner
 
-1. Ensure your operating system isn't configured to automatically restart the
-   Runner if it exits (which is the default configuration on some platforms).
-
+1. Ensure your operating system [isn't configured to automatically restart the
+   Runner](../configuration/init.md) if it exits (which is the default
+   configuration on some platforms).
 1. Stop the Runner:
 
     ```bash
@@ -63,9 +63,9 @@ out of the scope of this documentation. For more details please read the
 
 ## Managing the Docker Machines
 
-1. Ensure your operating system isn't configured to automatically restart the
-   Runner if it exits (which is the default configuration on some platforms).
-
+1. Ensure your operating system [isn't configured to automatically restart the
+   Runner](../configuration/init.md) if it exits (which is the default
+   configuration on some platforms).
 1. Stop the Runner:
 
     ```bash
