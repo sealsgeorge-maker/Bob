@@ -8,11 +8,11 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"gitlab.com/gitlab-org/gitlab-ci-multi-runner/common"
-	"gitlab.com/gitlab-org/gitlab-ci-multi-runner/helpers"
-	"gitlab.com/gitlab-org/gitlab-ci-multi-runner/helpers/ssh"
+	"gitlab.com/gitlab-org/gitlab-runner/common"
+	"gitlab.com/gitlab-org/gitlab-runner/helpers"
+	"gitlab.com/gitlab-org/gitlab-runner/helpers/ssh"
 
-	ovrt "gitlab.com/gitlab-org/gitlab-ci-multi-runner/helpers/ovirt"
+	ovrt "gitlab.com/gitlab-org/gitlab-runner/helpers/ovirt"
 )
 
 const testName = "IntegrationTest"
