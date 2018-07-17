@@ -8,6 +8,7 @@ import (
 	"github.com/sirupsen/logrus"
 
 	"gitlab.com/gitlab-org/gitlab-runner/common"
+	"gitlab.com/gitlab-org/gitlab-runner/shells/cache/gcs"
 	"gitlab.com/gitlab-org/gitlab-runner/shells/cache/s3"
 )
 
@@ -22,7 +23,8 @@ type Adapter interface {
 type initializer func() Adapter
 
 var adapters = map[string]initializer{
-	"s3": func() Adapter { return new(s3.Adapter) },
+	"s3":  func() Adapter { return new(s3.Adapter) },
+	"gcs": func() Adapter { return new(gcs.Adapter) },
 }
 
 var Factory = func(build *common.Build, key string) Adapter {
