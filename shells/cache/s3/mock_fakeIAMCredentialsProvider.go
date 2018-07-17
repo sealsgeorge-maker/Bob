@@ -2,7 +2,7 @@
 
 // This comment works around https://github.com/vektra/mockery/issues/155
 
-package shells
+package s3
 
 import credentials "github.com/minio/minio-go/pkg/credentials"
 import mock "github.com/stretchr/testify/mock"
