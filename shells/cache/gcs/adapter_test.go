@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/url"
 	"testing"
+	"time"
 
 	"cloud.google.com/go/storage"
 
@@ -47,8 +48,9 @@ vvm6J1WGbnxmuhzzvGNNExeZx9dfGLmcvSAvrweiFbi2yHAc1cBLBkc5/CqfS6QW
 336Qe2lgsM61/jrYYYqu7W8l6W2juCz0SPqml6rugsP8r6IMJxfziO8=
 -----END RSA PRIVATE KEY-----`
 
-	bucketName = "test"
-	objectName = "key"
+	bucketName     = "test"
+	objectName     = "key"
+	defaultTimeout = 1 * time.Hour
 )
 
 func defaultGCSCache() *common.CacheConfig {
@@ -56,21 +58,6 @@ func defaultGCSCache() *common.CacheConfig {
 		Type:       "gcs",
 		BucketName: bucketName,
 		GCS:        &common.CacheGCSConfig{},
-	}
-}
-
-func defaultCacheBuild(cacheConfig *common.CacheConfig) *common.Build {
-	return &common.Build{
-		JobResponse: common.JobResponse{
-			RunnerInfo: common.RunnerInfo{
-				Timeout: 3600,
-			},
-		},
-		Runner: &common.RunnerConfig{
-			RunnerSettings: common.RunnerSettings{
-				Cache: cacheConfig,
-			},
-		},
 	}
 }
 
@@ -163,7 +150,7 @@ func TestAdapterOperation_InvalidConfig(t *testing.T) {
 			}
 
 			adapter := new(Adapter)
-			adapter.SetBuild(defaultCacheBuild(config))
+			adapter.SetTimeout(defaultTimeout)
 			adapter.SetConfig(config)
 			adapter.SetObjectName(objectName)
 
@@ -284,7 +271,7 @@ func TestAdapterOperation(t *testing.T) {
 			config := defaultGCSCache()
 
 			adapter := new(Adapter)
-			adapter.SetBuild(defaultCacheBuild(config))
+			adapter.SetTimeout(defaultTimeout)
 			adapter.SetConfig(config)
 			adapter.SetObjectName(objectName)
 

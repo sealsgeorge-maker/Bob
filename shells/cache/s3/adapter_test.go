@@ -2,6 +2,7 @@ package s3
 
 import (
 	"testing"
+	"time"
 
 	"github.com/minio/minio-go/pkg/credentials"
 	"github.com/stretchr/testify/assert"
@@ -9,6 +10,8 @@ import (
 
 	"gitlab.com/gitlab-org/gitlab-runner/common"
 )
+
+var defaultTimeout = 1 * time.Hour
 
 func defaultS3CacheFactory() *common.CacheConfig {
 	return &common.CacheConfig{
@@ -35,28 +38,12 @@ func iamS3CacheFactory(t *testing.T) (*common.CacheConfig, *mockFakeIAMCredentia
 	return cacheConfig, iamProvider
 }
 
-func defaults3CacheBuild(cacheConfig *common.CacheConfig) *common.Build {
-	return &common.Build{
-		JobResponse: common.JobResponse{
-			RunnerInfo: common.RunnerInfo{
-				Timeout: 3600,
-			},
-		},
-		Runner: &common.RunnerConfig{
-			RunnerSettings: common.RunnerSettings{
-				Cache: cacheConfig,
-			},
-		},
-	}
-}
-
 func TestS3CacheUploadURL(t *testing.T) {
 	s3Cache := defaultS3CacheFactory()
 	s3Cache.Insecure = false
-	s3CacheBuild := defaults3CacheBuild(s3Cache)
 
 	adapter := new(Adapter)
-	adapter.SetBuild(s3CacheBuild)
+	adapter.SetTimeout(defaultTimeout)
 	adapter.SetConfig(s3Cache)
 	adapter.SetObjectName("key")
 	url := adapter.GetUploadURL()
@@ -79,10 +66,9 @@ func TestS3CacheUploadURLForIamCredentials(t *testing.T) {
 	defer iamProvider.AssertExpectations(t)
 
 	s3Cache.Insecure = false
-	s3CacheBuild := defaults3CacheBuild(s3Cache)
 
 	adapter := new(Adapter)
-	adapter.SetBuild(s3CacheBuild)
+	adapter.SetTimeout(defaultTimeout)
 	adapter.SetConfig(s3Cache)
 	adapter.SetObjectName("key")
 	url := adapter.GetUploadURL()
@@ -96,10 +82,9 @@ func TestS3CacheUploadURLForIamCredentials(t *testing.T) {
 func TestS3CacheUploadInsecureURL(t *testing.T) {
 	s3Cache := defaultS3CacheFactory()
 	s3Cache.Insecure = true
-	s3CacheBuild := defaults3CacheBuild(s3Cache)
 
 	adapter := new(Adapter)
-	adapter.SetBuild(s3CacheBuild)
+	adapter.SetTimeout(defaultTimeout)
 	adapter.SetConfig(s3Cache)
 	adapter.SetObjectName("key")
 	url := adapter.GetUploadURL()
@@ -112,10 +97,9 @@ func TestS3CacheUploadInsecureURL(t *testing.T) {
 func TestS3CacheDownloadURL(t *testing.T) {
 	s3Cache := defaultS3CacheFactory()
 	s3Cache.Insecure = false
-	s3CacheBuild := defaults3CacheBuild(s3Cache)
 
 	adapter := new(Adapter)
-	adapter.SetBuild(s3CacheBuild)
+	adapter.SetTimeout(defaultTimeout)
 	adapter.SetConfig(s3Cache)
 	adapter.SetObjectName("key")
 	url := adapter.GetDownloadURL()
@@ -128,10 +112,9 @@ func TestS3CacheDownloadURL(t *testing.T) {
 func TestS3CacheDownloadInsecureURL(t *testing.T) {
 	s3Cache := defaultS3CacheFactory()
 	s3Cache.Insecure = true
-	s3CacheBuild := defaults3CacheBuild(s3Cache)
 
 	adapter := new(Adapter)
-	adapter.SetBuild(s3CacheBuild)
+	adapter.SetTimeout(defaultTimeout)
 	adapter.SetConfig(s3Cache)
 	adapter.SetObjectName("key")
 	url := adapter.GetDownloadURL()

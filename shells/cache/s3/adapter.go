@@ -22,13 +22,13 @@ var iamFactory = func() *credentials.Credentials {
 type s3URLGenerator func(scl *minio.Client, bucketName string, objectName string, expires time.Duration) (*url.URL, error)
 
 type Adapter struct {
-	build      *common.Build
+	timeout    time.Duration
 	config     *common.CacheConfig
 	objectName string
 }
 
-func (a *Adapter) SetBuild(build *common.Build) {
-	a.build = build
+func (a *Adapter) SetTimeout(timeout time.Duration) {
+	a.timeout = timeout
 }
 
 func (a *Adapter) SetConfig(config *common.CacheConfig) {
@@ -62,7 +62,7 @@ func (a *Adapter) getS3URL(generator s3URLGenerator) (url *url.URL) {
 		return
 	}
 
-	url, err = generator(scl, a.config.BucketName, a.objectName, time.Second*time.Duration(a.build.RunnerInfo.Timeout))
+	url, err = generator(scl, a.config.BucketName, a.objectName, a.timeout)
 	if err != nil {
 		logrus.Errorf("error while generating S3 pre-signed URL: %v", err)
 		return
