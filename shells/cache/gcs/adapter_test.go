@@ -2,16 +2,24 @@ package gcs
 
 import (
 	"bytes"
+	"fmt"
+	"net/http"
 	"net/url"
 	"testing"
 
+	"cloud.google.com/go/storage"
+
 	"github.com/sirupsen/logrus"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/mock"
+	"github.com/stretchr/testify/require"
 
 	"gitlab.com/gitlab-org/gitlab-runner/common"
 )
 
-var privateKey = `-----BEGIN RSA PRIVATE KEY-----
+var (
+	accessID   = "test-access-id@X.iam.gserviceaccount.com"
+	privateKey = `-----BEGIN RSA PRIVATE KEY-----
 MIIEpQIBAAKCAQEAzIrvApxNX3VxH5eYe4vI2kLTqOA9uFTV4clGy8uzQsGQvMjl
 frTWCffayxaSvoKxPlvUYbecYpqqqaByLTE+kSDU/D44yrCiLAyWHWXYGZqfEMEG
 uHBg4fJK6KcIXlJ3Hp3EGTPw92sCKKzLXyoY7mNN9iP8mnshc39wjdrqm2YgKvQU
@@ -39,22 +47,16 @@ vvm6J1WGbnxmuhzzvGNNExeZx9dfGLmcvSAvrweiFbi2yHAc1cBLBkc5/CqfS6QW
 336Qe2lgsM61/jrYYYqu7W8l6W2juCz0SPqml6rugsP8r6IMJxfziO8=
 -----END RSA PRIVATE KEY-----`
 
+	bucketName = "test"
+	objectName = "key"
+)
+
 func defaultGCSCache() *common.CacheConfig {
 	return &common.CacheConfig{
 		Type:       "gcs",
-		BucketName: "test",
-		GCS: &common.CacheGCSConfig{
-			AccessID:   "test-access-id@X.iam.gserviceaccount.com",
-			PrivateKey: privateKey,
-		},
+		BucketName: bucketName,
+		GCS:        &common.CacheGCSConfig{},
 	}
-}
-
-func emptyCredentialsGCSCache() *common.CacheConfig {
-	config := defaultGCSCache()
-	config.GCS = &common.CacheGCSConfig{}
-
-	return config
 }
 
 func defaultCacheBuild(cacheConfig *common.CacheConfig) *common.Build {
@@ -82,78 +84,212 @@ func runOnHijackedLogrusOutput(t *testing.T, handler func(t *testing.T, output *
 	handler(t, buf)
 }
 
-type adapterOperationTestCase struct {
-	noGCSConfig   bool
+type adapterOperationInvalidConfigTestCase struct {
+	noGCSConfig                            bool
+	credentialsResolverInitializationError bool
+	credentialsResolverResolveError        bool
+
 	accessId      string
 	privateKey    string
 	expectedError string
 }
 
-func testAdapterOperationWithMissingCredentials(t *testing.T, name string, tc adapterOperationTestCase, operation func() *url.URL) {
+func onMockedCredentialsResolverForInvalidConfig(t *testing.T, tc adapterOperationInvalidConfigTestCase, handler func(t *testing.T)) {
+	if tc.credentialsResolverInitializationError {
+		oldNewCredentialsResolver := NewCredentialsResolver
+		defer func() {
+			NewCredentialsResolver = oldNewCredentialsResolver
+		}()
+
+		NewCredentialsResolver = func(config *common.CacheGCSConfig) (CredentialsResolver, error) {
+			return nil, fmt.Errorf("test error")
+		}
+	} else {
+		cr := &MockCredentialsResolver{}
+
+		resolveCall := cr.On("Resolve")
+		if tc.credentialsResolverResolveError {
+			resolveCall.Return(fmt.Errorf("test error"))
+		} else {
+			resolveCall.Return(nil)
+		}
+
+		cr.On("Credentials").Return(&common.CacheGCSCredentials{
+			AccessID:   tc.accessId,
+			PrivateKey: tc.privateKey,
+		})
+
+		oldNewCredentialsResolver := NewCredentialsResolver
+		defer func() {
+			NewCredentialsResolver = oldNewCredentialsResolver
+		}()
+
+		NewCredentialsResolver = func(config *common.CacheGCSConfig) (CredentialsResolver, error) {
+			return cr, nil
+		}
+	}
+
+	handler(t)
+}
+
+func testAdapterOperationWithInvalidConfig(t *testing.T, name string, tc adapterOperationInvalidConfigTestCase, operation func() *url.URL) {
 	t.Run(name, func(t *testing.T) {
 		runOnHijackedLogrusOutput(t, func(t *testing.T, output *bytes.Buffer) {
-			u := operation()
+			onMockedCredentialsResolverForInvalidConfig(t, tc, func(t *testing.T) {
+				u := operation()
 
-			assert.Nil(t, u)
-			assert.Contains(t, output.String(), tc.expectedError)
+				assert.Nil(t, u)
+				assert.Contains(t, output.String(), tc.expectedError)
+			})
 		})
 	})
 }
 
-func TestAdapterOperation_MissingCredentials(t *testing.T) {
-	tests := map[string]adapterOperationTestCase{
-		"no-credentials": {expectedError: "storage: missing required GoogleAccessID"},
-		"no-access-id":   {privateKey: privateKey, expectedError: "storage: missing required GoogleAccessID"},
-		"no-private-key": {accessId: "access-id", expectedError: "storage: exactly one of PrivateKey or SignedBytes must be set"},
-		"no-gcs-config":  {noGCSConfig: true, expectedError: "Missing GCS credentials"},
+func TestAdapterOperation_InvalidConfig(t *testing.T) {
+	tests := map[string]adapterOperationInvalidConfigTestCase{
+		"no-gcs-config":                             {noGCSConfig: true, expectedError: "Missing GCS configuration"},
+		"credentials-resolver-initialization-error": {credentialsResolverInitializationError: true, expectedError: "error while initializing credentials resolver: test error"},
+		"credentials-resolver-resolve-error":        {credentialsResolverResolveError: true, expectedError: "error while resolving Google Cloud Storage credentials: test error"},
+		"no-credentials":                            {expectedError: "storage: missing required GoogleAccessID"},
+		"no-access-id":                              {privateKey: privateKey, expectedError: "storage: missing required GoogleAccessID"},
+		"no-private-key":                            {accessId: "access-id", expectedError: "storage: exactly one of PrivateKey or SignedBytes must be set"},
 	}
 
 	for name, tc := range tests {
 		t.Run(name, func(t *testing.T) {
-			config := emptyCredentialsGCSCache()
+			config := defaultGCSCache()
 			if tc.noGCSConfig {
 				config.GCS = nil
-			} else {
-				config.GCS.AccessID = tc.accessId
-				config.GCS.PrivateKey = tc.privateKey
 			}
 
-			build := defaultCacheBuild(config)
-
 			adapter := new(Adapter)
-			adapter.SetBuild(build)
+			adapter.SetBuild(defaultCacheBuild(config))
 			adapter.SetConfig(config)
-			adapter.SetObjectName("key")
+			adapter.SetObjectName(objectName)
 
-			testAdapterOperationWithMissingCredentials(t, "GetDownloadURL", tc, adapter.GetDownloadURL)
-			testAdapterOperationWithMissingCredentials(t, "GetUploadURL", tc, adapter.GetUploadURL)
+			testAdapterOperationWithInvalidConfig(t, "GetDownloadURL", tc, adapter.GetDownloadURL)
+			testAdapterOperationWithInvalidConfig(t, "GetUploadURL", tc, adapter.GetUploadURL)
 		})
 	}
 }
 
-func testAdapterOperation(t *testing.T, name string, operation func() *url.URL) {
+type adapterOperationTestCase struct {
+	returnedURL   string
+	returnedError error
+	expectedError string
+}
+
+func onMockedCredentialsResolver(t *testing.T, handler func(t *testing.T)) {
+	cr := &MockCredentialsResolver{}
+	cr.On("Resolve").Return(nil)
+	cr.On("Credentials").Return(&common.CacheGCSCredentials{
+		AccessID:   accessID,
+		PrivateKey: privateKey,
+	})
+	defer cr.AssertExpectations(t)
+
+	oldNewCredentialsResolver := NewCredentialsResolver
+	defer func() {
+		NewCredentialsResolver = oldNewCredentialsResolver
+	}()
+
+	NewCredentialsResolver = func(config *common.CacheGCSConfig) (CredentialsResolver, error) {
+		return cr, nil
+	}
+
+	handler(t)
+}
+
+func optsMatcher(expectedMethod string, expectedContentType string) interface{} {
+	return mock.MatchedBy(func(opts *storage.SignedURLOptions) bool {
+		if opts.GoogleAccessID != accessID {
+			return false
+		}
+
+		if string(opts.PrivateKey) != privateKey {
+			return false
+		}
+
+		if opts.Method != expectedMethod {
+			return false
+		}
+
+		if opts.ContentType != expectedContentType {
+			return false
+		}
+
+		return true
+	})
+}
+
+func onMockedSigndeURLGenerator(t *testing.T, tc adapterOperationTestCase, expectedMethod string, expectedContentType string, handler func(t *testing.T)) {
+	ug := &MockSignedURLGenerator{}
+	ug.On("GetSignedURL", bucketName, objectName, optsMatcher(expectedMethod, expectedContentType)).Return(tc.returnedURL, tc.returnedError)
+	defer ug.AssertExpectations(t)
+
+	oldNewSignedURLGenerator := NewSignedURLGenerator
+	defer func() {
+		NewSignedURLGenerator = oldNewSignedURLGenerator
+	}()
+
+	NewSignedURLGenerator = func() SignedURLGenerator {
+		return ug
+	}
+
+	handler(t)
+}
+
+func testAdapterOperation(t *testing.T, tc adapterOperationTestCase, name string, expectedMethod string, expectedContentType string, operation func() *url.URL) {
 	t.Run(name, func(t *testing.T) {
 		runOnHijackedLogrusOutput(t, func(t *testing.T, output *bytes.Buffer) {
-			u := operation()
+			onMockedCredentialsResolver(t, func(t *testing.T) {
+				onMockedSigndeURLGenerator(t, tc, expectedMethod, expectedContentType, func(t *testing.T) {
+					u := operation()
 
-			assert.Regexp(t, "^https://storage.googleapis.com/test/key", u.String())
-			assert.Regexp(t, "Expires=\\d+", u.String())
-			assert.Contains(t, u.String(), "GoogleAccessId=test-access-id%40X.iam.gserviceaccount.com")
-			assert.Contains(t, u.String(), "Signature=")
-			assert.Empty(t, output.String())
+					if tc.expectedError != "" {
+						assert.Contains(t, output.String(), tc.expectedError)
+						return
+					}
+
+					require.Empty(t, output.String())
+
+					assert.Equal(t, tc.returnedURL, u.String())
+				})
+			})
 		})
 	})
 }
 
 func TestAdapterOperation(t *testing.T) {
-	config := defaultGCSCache()
-	build := defaultCacheBuild(config)
+	tests := map[string]adapterOperationTestCase{
+		"error-on-URL-signing": {
+			returnedURL:   "",
+			returnedError: fmt.Errorf("test error"),
+			expectedError: "error while generating pre-signed URL for Google Cloud Storage operation: test error",
+		},
+		"invalid-URL-returned": {
+			returnedURL: "://test",
+			returnedError: nil,
+			expectedError: "error while parsing generated URL: parse ://test: missing protocol scheme",
+		},
+		"valid-configuration": {
+			returnedURL:   "https://storage.googleapis.com/test/key?Expires=123456789&GoogleAccessId=test-access-id%40X.iam.gserviceaccount.com&Signature=XYZ",
+			returnedError: nil,
+			expectedError: "",
+		},
+	}
 
-	adapter := new(Adapter)
-	adapter.SetBuild(build)
-	adapter.SetConfig(config)
-	adapter.SetObjectName("key")
+	for name, tc := range tests {
+		t.Run(name, func(t *testing.T) {
+			config := defaultGCSCache()
 
-	testAdapterOperation(t, "GetDownloadURL", adapter.GetDownloadURL)
-	testAdapterOperation(t, "GetUploadURL", adapter.GetUploadURL)
+			adapter := new(Adapter)
+			adapter.SetBuild(defaultCacheBuild(config))
+			adapter.SetConfig(config)
+			adapter.SetObjectName(objectName)
+
+			testAdapterOperation(t, tc, "GetDownloadURL", http.MethodGet, "", adapter.GetDownloadURL)
+			testAdapterOperation(t, tc, "GetUploadURL", http.MethodPut, "application/octet-stream", adapter.GetUploadURL)
+		})
+	}
 }
