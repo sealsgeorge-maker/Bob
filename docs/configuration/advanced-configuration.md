@@ -479,7 +479,6 @@ in the [runners autoscale documentation](autoscale.md#distributed-runners-cachin
 | `Type`           | string           | One of: `s3`, `gcs`. |
 | `Path`           | string           | Name of the path to prepend to the cache URL. |
 | `Shared`         | boolean          | Enables cache sharing between runners, `false` by default. |
-| `BucketName`     | string           | Name of the storage bucket where cache will be stored. |
 
 Related to `S3` type only:
 
@@ -488,6 +487,7 @@ Related to `S3` type only:
 | `ServerAddress`  | string           | A `host:port` to the used S3-compatible server. |
 | `AccessKey`      | string           | The access key specified for your S3 instance. |
 | `SecretKey`      | string           | The secret key specified for your S3 instance. |
+| `BucketName`     | string           | Name of the storage bucket where cache will be stored. |
 | `BucketLocation` | string           | Name of S3 region. |
 | `Insecure`       | boolean          | Set to `true` if the S3 service is available by `HTTP`. Is set to `false` by default. |
 
@@ -524,6 +524,7 @@ Allows to configure native support for Google Cloud Storage
 | `CredentialsFile` | string           | Path to the Google JSON key file. Currently only `service_account` type is supported. If configured, takes precedence over `AccessID` and `PrivateKey` configured directly in `config.toml` |
 | `AccessID`        | string           | ID of GCP Service Account used to access the storage. |
 | `PrivateKey`      | string           | Private key used to sign GCS requests. |
+| `BucketName`      | string           | Name of the storage bucket where cache will be stored. |
 
 Please read [Google Cloud Storage Authentication documentation](https://cloud.google.com/storage/docs/authentication#service_accounts)
 to check where get these values from.
@@ -535,12 +536,12 @@ Examples:
 ```toml
 [runners.cache]
   Type = "gcs"
-  BucketName = "runners-cache"
   Path = "path/to/prefix"
   Shared = false
   [runners.cache.gcs]
     AccessID = "cache-access-account@test-project-123456.iam.gserviceaccount.com"
     PrivateKey = "-----BEGIN PRIVATE KEY-----\nXXXXXX\n-----END PRIVATE KEY-----\n"
+    BucketName = "runners-cache"
 ```
 
 **Credentials in JSON file downloaded from GCP:**
@@ -548,11 +549,11 @@ Examples:
 ```toml
 [runners.cache]
   Type = "gcs"
-  BucketName = "runners-cache"
   Path = "path/to/prefix"
   Shared = false
   [runners.cache.gcs]
     CredentialsFile = "/etc/gitlab-runner/service-account.json"
+    BucketName = "runners-cache"
 ```
 
 ## The `[runners.kubernetes]` section

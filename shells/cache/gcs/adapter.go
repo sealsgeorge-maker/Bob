@@ -78,8 +78,13 @@ func (a *Adapter) getGCSURL(method string, contentType string) (URL *url.URL) {
 		privateKey = []byte(credentials.PrivateKey)
 	}
 
+	if gcs.BucketName == "" {
+		logrus.Error("BucketName can't be empty")
+		return
+	}
+
 	generator := NewSignedURLGenerator()
-	rawURL, err := generator.GetSignedURL(a.config.BucketName, a.objectName, &storage.SignedURLOptions{
+	rawURL, err := generator.GetSignedURL(gcs.BucketName, a.objectName, &storage.SignedURLOptions{
 		GoogleAccessID: credentials.AccessID,
 		PrivateKey:     privateKey,
 		Method:         method,

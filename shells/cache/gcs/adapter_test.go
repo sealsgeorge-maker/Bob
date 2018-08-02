@@ -55,9 +55,10 @@ vvm6J1WGbnxmuhzzvGNNExeZx9dfGLmcvSAvrweiFbi2yHAc1cBLBkc5/CqfS6QW
 
 func defaultGCSCache() *common.CacheConfig {
 	return &common.CacheConfig{
-		Type:       "gcs",
-		BucketName: bucketName,
-		GCS:        &common.CacheGCSConfig{},
+		Type: "gcs",
+		GCS: &common.CacheGCSConfig{
+			BucketName: bucketName,
+		},
 	}
 }
 
@@ -78,6 +79,7 @@ type adapterOperationInvalidConfigTestCase struct {
 
 	accessID      string
 	privateKey    string
+	bucketName    string
 	expectedError string
 }
 
@@ -134,12 +136,13 @@ func testAdapterOperationWithInvalidConfig(t *testing.T, name string, tc adapter
 
 func TestAdapterOperation_InvalidConfig(t *testing.T) {
 	tests := map[string]adapterOperationInvalidConfigTestCase{
-		"no-gcs-config":                             {noGCSConfig: true, expectedError: "Missing GCS configuration"},
-		"credentials-resolver-initialization-error": {credentialsResolverInitializationError: true, expectedError: "error while initializing GCS credentials resolver: test error"},
-		"credentials-resolver-resolve-error":        {credentialsResolverResolveError: true, expectedError: "error while resolving GCS credentials: test error"},
-		"no-credentials":                            {expectedError: "storage: missing required GoogleAccessID"},
-		"no-access-id":                              {privateKey: privateKey, expectedError: "storage: missing required GoogleAccessID"},
-		"no-private-key":                            {accessID: "access-id", expectedError: "storage: exactly one of PrivateKey or SignedBytes must be set"},
+		"no-gcs-config":                             {noGCSConfig: true, bucketName: bucketName, expectedError: "Missing GCS configuration"},
+		"credentials-resolver-initialization-error": {credentialsResolverInitializationError: true, bucketName: bucketName, expectedError: "error while initializing GCS credentials resolver: test error"},
+		"credentials-resolver-resolve-error":        {credentialsResolverResolveError: true, bucketName: bucketName, expectedError: "error while resolving GCS credentials: test error"},
+		"no-credentials":                            {bucketName: bucketName, expectedError: "storage: missing required GoogleAccessID"},
+		"no-access-id":                              {privateKey: privateKey, bucketName: bucketName, expectedError: "storage: missing required GoogleAccessID"},
+		"no-private-key":                            {accessID: accessID, bucketName: bucketName, expectedError: "storage: exactly one of PrivateKey or SignedBytes must be set"},
+		"bucket-not-specified":                      {accessID: "access-id", privateKey: privateKey, expectedError: "BucketName can't be empty"},
 	}
 
 	for name, tc := range tests {
@@ -147,6 +150,8 @@ func TestAdapterOperation_InvalidConfig(t *testing.T) {
 			config := defaultGCSCache()
 			if tc.noGCSConfig {
 				config.GCS = nil
+			} else {
+				config.GCS.BucketName = tc.bucketName
 			}
 
 			adapter := new(Adapter)
