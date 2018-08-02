@@ -480,7 +480,18 @@ in the [runners autoscale documentation](autoscale.md#distributed-runners-cachin
 | `Path`           | string           | Name of the path to prepend to the cache URL. |
 | `Shared`         | boolean          | Enables cache sharing between runners, `false` by default. |
 
-Related to `S3` type only:
+CAUTION: **Important:**
+With GitLab Runner v11.2.0 configuration parameters related to S3 were moved to a dedicated `[runners.cache.s3]` section.
+Old format of the configuration, with S3 configured directly in `[runners.cache]` section is still supported,
+but since v11.2.0 is deprecated. **This support will be removed in GitLab Runner v12.0.0**.
+
+### The `[runners.cache.s3]` section
+
+>**Note:**
+Moved from `[runners.cache]` section in GitLab Runner v11.2.0
+
+Allows to configure S3 storage for cache. This section contains settings related to S3, that previously were
+present globally in the `[runners.cache]` section.
 
 | Parameter        | Type             | Description |
 |------------------|------------------|-------------|
@@ -496,21 +507,24 @@ Example:
 ```toml
 [runners.cache]
   Type = "s3"
-  ServerAddress = "s3.amazonaws.com"
-  AccessKey = "AMAZON_S3_ACCESS_KEY"
-  SecretKey = "AMAZON_S3_SECRET_KEY"
-  BucketLocation = "eu-west-1"
-  Insecure = false
-  BucketName = "runners-cache"
   Path = "path/to/prefix"
   Shared = false
+  [runners.cache.s3]
+    ServerAddress = "s3.amazonaws.com"
+    AccessKey = "AMAZON_S3_ACCESS_KEY"
+    SecretKey = "AMAZON_S3_SECRET_KEY"
+    BucketName = "runners-cache"
+    BucketLocation = "eu-west-1"
+    Insecure = false
 ```
 
-> **Note:** For Amazon's S3 service the `ServerAddress` should always be `s3.amazonaws.com`. Minio S3 client will
-> get bucket metadata and modify the URL to point to the valid region (eg. `s3-eu-west-1.amazonaws.com`) itself.
+> **Note:**
+For Amazon's S3 service the `ServerAddress` should always be `s3.amazonaws.com`. Minio S3 client will
+get bucket metadata and modify the URL to point to the valid region (eg. `s3-eu-west-1.amazonaws.com`) itself.
 
-> **Note:** If any of `ServerAddress`, `AccessKey` or `SecretKey` aren't specified then the S3 client will use the
-> IAM instance profile available to the instance.
+> **Note:**
+If any of `ServerAddress`, `AccessKey` or `SecretKey` aren't specified then the S3 client will use the
+IAM instance profile available to the instance.
 
 ### The `[runners.cache.gcs]` section
 

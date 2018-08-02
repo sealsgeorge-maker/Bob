@@ -32,7 +32,7 @@ func (a *Adapter) SetTimeout(timeout time.Duration) {
 }
 
 func (a *Adapter) SetConfig(config *common.CacheConfig) {
-	a.config = config
+	a.config = deprecatedConfigHandler(config)
 }
 
 func (a *Adapter) SetObjectName(objectName string) {
@@ -56,13 +56,19 @@ func getS3UploadURL(scl *minio.Client, bucketName string, objectName string, exp
 }
 
 func (a *Adapter) getS3URL(generator s3URLGenerator) (url *url.URL) {
-	scl, err := a.getCacheStorageClient()
+	s3 := a.config.S3
+	if s3 == nil {
+		logrus.Errorln("Missing S3 configuration")
+		return
+	}
+
+	scl, err := a.getCacheStorageClient(s3)
 	if err != nil {
 		logrus.Errorf("error while creating S3 cache storage client: %v", err)
 		return
 	}
 
-	url, err = generator(scl, a.config.BucketName, a.objectName, a.timeout)
+	url, err = generator(scl, s3.BucketName, a.objectName, a.timeout)
 	if err != nil {
 		logrus.Errorf("error while generating S3 pre-signed URL: %v", err)
 		return
@@ -70,21 +76,41 @@ func (a *Adapter) getS3URL(generator s3URLGenerator) (url *url.URL) {
 	return
 }
 
-func (a *Adapter) getCacheStorageClient() (scl *minio.Client, err error) {
+func (a *Adapter) getCacheStorageClient(s3 *common.CacheS3Config) (scl *minio.Client, err error) {
 	// If the server address or credentials aren't specified then use IAM
 	// instance profile credentials and talk to "real" S3.
-	if a.config.ServerAddress == "" || a.config.AccessKey == "" || a.config.SecretKey == "" {
+	if s3.ServerAddress == "" || s3.AccessKey == "" || s3.SecretKey == "" {
 		iam := iamFactory()
 		scl, err = minio.NewWithCredentials("s3.amazonaws.com", iam, true, "")
 	} else {
-		scl, err = minio.New(a.config.ServerAddress, a.config.AccessKey, a.config.SecretKey, !a.config.Insecure)
+		scl, err = minio.New(s3.ServerAddress, s3.AccessKey, s3.SecretKey, !s3.Insecure)
 	}
 
 	if err != nil {
 		return
 	}
 
-	scl.SetCustomTransport(&bucketLocationTripper{a.config.BucketLocation})
+	scl.SetCustomTransport(&bucketLocationTripper{s3.BucketLocation})
 
 	return
+}
+
+var deprecatedConfigHandler = func(config *common.CacheConfig) *common.CacheConfig {
+	if config.S3 != nil {
+		return config
+	}
+
+	logrus.Warningln("Runner uses S3 caching with deprecated configuration format")
+	logrus.Warningln("Support for deprecated format will be removed in GitLab Runner 12.0")
+
+	config.S3 = &common.CacheS3Config{
+		ServerAddress:  config.ServerAddress,
+		AccessKey:      config.AccessKey,
+		SecretKey:      config.SecretKey,
+		BucketName:     config.BucketName,
+		BucketLocation: config.BucketLocation,
+		Insecure:       config.Insecure,
+	}
+
+	return config
 }
