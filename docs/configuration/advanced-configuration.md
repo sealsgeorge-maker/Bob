@@ -209,7 +209,7 @@ This defines the Docker Container parameters.
 | `allowed_services`          | Specify wildcard list of services that can be specified in .gitlab-ci.yml. If not present all images are allowed (equivalent to `["*/*:*"]`) |
 | `pull_policy`               | Specify the image pull policy: `never`, `if-not-present` or `always` (default); read more in the [pull policies documentation](../executors/docker.md#how-pull-policies-work) |
 | `sysctls`                   | specify the sysctl options |
-| `helper_image`              | [ADVANCED] Override the default helper image used to clone repos and upload artifacts |
+| `helper_image`              | [ADVANCED] Override the default helper image used to clone repos and upload artifacts. Please read the [_helper images_](#helper-images) section for more details |
 
 Example:
 
@@ -570,6 +570,88 @@ Example:
 	[runners.kubernetes.node_selector]
 		gitlab = "true"
 ```
+
+## Helper images
+
+GitLab Runner, when one of `docker`, `docker+machine` or `kubernetes` executors is used, uses a specific container
+to handle git, artifacts and cache operations. Such container is created from a special image, named `helper image`.
+
+Helper image is based on Alpine Linux and it's provided for amd64 and arm architectures. It contains
+a `gitlab-runner-helper` binary (which is a special compilation of GitLab Runner binary, that contains only a subset
+of available commands), git, git-lfs, SSL certificates store and basic configuration of Alpine.
+
+When GitLab Runner is installed from DEB/RPM package, both images (`arm64` and `arm` based) are installed on the host.
+Next, when Runner prepares environment for job execution, if the image in specified version (based on Runner's git
+revision) is not found on Docker Engine, it loads the predefined image into Docker Engine. It works like that for both
+`docker` and `docker+machine` executors.
+
+Things work a little different for `kubernetes` executor or when GitLab Runner is  installed manually. For manual
+installation archives with predefined images are not present. For `kubernetes` executor - the API of Kubernetes
+doesn't allow us to load the image from local archive. In both described cases GitLab Runner will - by default - download
+the helper image from Docker Hub, using our official repository: `gitlab/gitlab-runner-helper`. For this Runner will also
+- by default - use its revision and architecture for defining which tag should be used.
+
+### Overwriting helper images
+
+In some cases user may need to overwrite the helper image. There are many reasons for doing this:
+
+1. To speed up jobs execution. In environments with slower connection to Internet, downloading over and over again the
+   same image from Docker Hub may generate a significant increase of job's timings. Downloading the helper image from
+   local registry (where exact copy of `gitlab/gitlab-runner-helper:XYZ` is stored) may speed this up.
+
+1. Security concerns. Many people don't like to download external dependencies that were not checked before. In some
+   cases this is a business rule to use only dependencies that were reviewed and stored in local repositories.
+
+1. Build environments without Internet access. In some cases jobs are being executed in environment, that has
+   a dedicated, closed network. While for `kubernetes` executor we still need to download the image from an external
+   registry that is available at least to the Kubernetes cluster.
+
+1. Additional soft. Some users may want to install some additional software to the images that are used for predefined
+   containers (e.g. `openssh` to support submodules accessible via `git+ssh` instead of `git+http`).
+
+1. And probably many more.
+
+In any of cases described above it's possible to configure a custom image using the `helper_image` configuration field,
+that is available for `docker` (so also `docker+machine`) and `kubernetes` executor, e.g.:
+
+```toml
+[[runners]]
+  (...)
+  executor = "docker"
+  [runners.docker]
+    (...)
+    helper_image = "my.registry.local/gitlab/gitlab-runner-helper"
+```
+
+Please note that version of helper image should be considered as strictly coupled with version of GitLab Runner.
+As it was described above one of the main reasons of providing such images is that Runner is using the
+`gitlab-runner-helper` binary. This binary is compiled from part of GitLab Runner sources, so it's using an internal
+API that is expected to be the same in both binaries.
+
+CAUTION: **Important:**
+Having the above information in mind, it's strongly recommended to:
+- create new version of used helper image that is compatible with used GitLab Runner version,
+- ensure that proper version of helper image is used.
+
+As described above, Runner by default references to a `gitlab/gitlab-runner-helper:XYZ` image, where `XYZ` is based
+on it's architecture and git revision. Starting with **GitLab Runner 11.3** it's possible to define the version
+of used image automatically, by using one of the version variables defined at https://gitlab.com/gitlab-org/gitlab-runner/blob/master/common/version.go#L46.
+
+Such configuration may look as:
+
+```toml
+[[runners]]
+  (...)
+  executor = "docker"
+  [runners.docker]
+    (...)
+    helper_image = "my.registry.local/gitlab/gitlab-runner-helper:${CI_RUNNER_REVISION}"
+```
+
+With such configuration GitLab Runner will instruct used executor to use the image in version `${CI_RUNNER_REVISION}`,
+which is based on its compilation data. After updating Runner to new version, above configuration will ensure that
+Runner will try to download proper image. This of course means, that such image should be uploaded to used registry
+before upgrading the Runner. Other way jobs will start failing `No such image` error.
 
 ## Note
 
