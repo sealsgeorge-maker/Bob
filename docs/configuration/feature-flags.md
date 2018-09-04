@@ -25,3 +25,6 @@ At this moment feature flags mechanism is based on environment variables.
 
 | Feature flag                      | Deprecated | To be removed with | Description |
 |-----------------------------------|------------|--------------------|-------------|
+| `K8S_USE_ENTRYPOINT_OVER_COMMAND` | ✓          | 12.0               | Enables [the fix][mr-1010] for entrypoint configuration when `kubernetes` executor is used. |
+
+[mr-1010]: https://gitlab.com/gitlab-org/gitlab-runner/merge_requests/1010
