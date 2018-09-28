@@ -647,3 +647,24 @@ func (b *Build) GetCacheRequestTimeout() int {
 func (b *Build) Duration() time.Duration {
 	return time.Since(b.startedAt)
 }
+
+func (b *Build) FeatureFlagOn(name string) bool {
+	ffName := fmt.Sprintf("FF_%s", name)
+	ffValue := b.GetAllVariables().Get(ffName)
+
+	if ffValue == "" {
+		return false
+	}
+
+	on, err := strconv.ParseBool(ffValue)
+	if err != nil {
+		logrus.WithError(err).
+			WithField("ffName", ffName).
+			WithField("ffValue", ffValue).
+			Error("Error while parsing the value of feature flag")
+
+		return false
+	}
+
+	return on
+}
