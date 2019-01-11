@@ -31,6 +31,11 @@ NOTE: **Note:**
 A familiarity with Amazon Web Services (AWS) is required as this is where most
 of the configuration will take place.
 
+TIP: **Tip:**
+We suggest a quick read through docker machine [aws driver
+documentation](https://docs.docker.com/machine/drivers/aws/) to familiarize
+yourself with the parameters we will set later in this article.
+
 Your GitLab instance is going to need to talk to the Runners over the network,
 and that is something you need think about when configuring any AWS security
 groups or when setting up your DNS configuration.
