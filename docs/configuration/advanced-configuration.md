@@ -177,6 +177,7 @@ This defines the Docker Container parameters.
 
 | Parameter | Description |
 | --------- | ----------- |
+| `api_version`                   | Specify the [docker api version](https://docs.docker.com/engine/api/version-history/) to be [compatible](https://docs.docker.com/develop/sdk/#api-version-matrix) with installed docker version. The highest version that can be specified is `1.39`. If not specified `1.18` will be used. |
 | `host`                         | Specify custom Docker endpoint, by default `DOCKER_HOST` environment is used or `unix:///var/run/docker.sock` |
 | `hostname`                     | Specify custom hostname for Docker container |
 | `runtime`                      | Specify a runtime for Docker container |
