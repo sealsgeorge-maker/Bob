@@ -538,7 +538,7 @@ use the `CredentialsFile`, the file needs to be present on GitLab Runner's machi
 Bellow is a table containing a summary of `config.toml`, cli options and ENV variables deprecations:
 
 | Setting             | TOML field                               | CLI option for `register`      | ENV for `register`                | deprecated TOML field               | deprecated CLI option   | deprecated ENV        |
-|---------------------|------------------------------------------|--------------------------------|-----------------------------------|-------------------------------------|-------------------------|-----------------------|
+| --------------------- | ------------------------------------------ | -------------------------------- | ----------------------------------- | ------------------------------------- | ------------------------- | ----------------------- |
 | Type                | `[runners.cache] -> Type`                | `--cache-type`                 | `$CACHE_TYPE`                     |                                     |                         |                       |
 | Path                | `[runners.cache] -> Path`                | `--cache-path`                 | `$CACHE_PATH`                     |                                     | `--cache-s3-cache-path` | `$S3_CACHE_PATH`      |
 | Shared              | `[runners.cache] -> Shared`              | `--cache-shared`               | `$CACHE_SHARED`                   |                                     | `--cache-cache-shared`  |                       |
