@@ -15,7 +15,7 @@ To install the GitLab CI Runner on Kubernetes there are several resources that n
 The runner must first be registered to your project, group or instance so that its **runner token** (not to be confused with the runner registration token) can be provided to the `ConfigMap` below. To do this:
 
 1. Register a new runner using the [GitLab Runners API](https://docs.gitlab.com/ee/api/runners.html#register-a-new-runner) (example within) and provide the **registration token** from the CI/CD settings section of your project, group or instance as described in
-[Configuring GitLab Runners](https://docs.gitlab.com/ee/ci/runners/README.html) when prompted.
+[Configuring GitLab Runners](https://docs.gitlab.com/ee/ci/runners/README.html).
 
 1. Copy the **runner token** that is returned by the runner API registration command and paste it as the value of the `token = "...."` field of your `ConfigMap`.
 
