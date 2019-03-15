@@ -371,7 +371,10 @@ build pods without extra configuration for the other pods.
 
 ### Using Kaniko
 Another approach for building Docker images inside Kubernetes cluster is using the [Kaniko](https://github.com/GoogleContainerTools/kaniko) project.
-This approach allows you to build images without the need of privileged access and works without Docker daemon at all.
+kaniko:
+
+- Allows you to build images without privileged access.
+- Works without the Docker daemon.
 For more information, see [Building images with kaniko and GitLab CI/CD](https://docs.gitlab.com/ee/ci/docker/using_kaniko.html).
 
 [k8s-host-path-volume-docs]: https://kubernetes.io/docs/concepts/storage/volumes/#hostpath
