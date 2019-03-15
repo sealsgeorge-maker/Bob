@@ -369,7 +369,7 @@ on other nodes. Further separation of build containers can be achieved using nod
 This will disallow other pods from scheduling on the same nodes as the
 build pods without extra configuration for the other pods.
 
-### Using Kaniko
+### Using kaniko
 Another approach for building Docker images inside a Kubernetes cluster is using [kaniko](https://github.com/GoogleContainerTools/kaniko).
 kaniko:
 
