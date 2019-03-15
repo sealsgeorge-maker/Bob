@@ -370,7 +370,7 @@ This will disallow other pods from scheduling on the same nodes as the
 build pods without extra configuration for the other pods.
 
 ### Using Kaniko
-Another approach for building Docker images inside Kubernetes cluster is using the [Kaniko](https://github.com/GoogleContainerTools/kaniko) project.
+Another approach for building Docker images inside a Kubernetes cluster is using [kaniko](https://github.com/GoogleContainerTools/kaniko).
 kaniko:
 
 - Allows you to build images without privileged access.
