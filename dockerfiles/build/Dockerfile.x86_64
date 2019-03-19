@@ -1,6 +1,21 @@
+FROM alpine:3.9 AS fetch
+
+ARG GIT_LFS_VERSION=2.7.1
+
+RUN apk add --no-cache wget tar coreutils
+
+RUN wget https://github.com/git-lfs/git-lfs/releases/download/v${GIT_LFS_VERSION}/sha256sums.asc
+RUN wget https://github.com/git-lfs/git-lfs/releases/download/v${GIT_LFS_VERSION}/git-lfs-linux-amd64-v${GIT_LFS_VERSION}.tar.gz
+
+RUN sha256sum -c sha256sums.asc --ignore-missing --status
+
+RUN tar -zxvf git-lfs-linux-amd64-v${GIT_LFS_VERSION}.tar.gz
+
 FROM alpine:3.9
 
-RUN apk add --no-cache bash ca-certificates git git-lfs miniperl \
+COPY --from=fetch --chown=0:0 /git-lfs /usr/bin/
+
+RUN apk add --no-cache bash ca-certificates git miniperl \
 	&& ln -s miniperl /usr/bin/perl
 
 RUN git lfs install --skip-repo
