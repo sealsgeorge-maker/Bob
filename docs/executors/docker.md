@@ -20,6 +20,78 @@ Engine. Refer to the [API version
 matrix](https://docs.docker.com/develop/sdk/#api-version-matrix) for
 compatible versions of Docker.
 
+## Using Windows Container
+
+> [Introduced](https://gitlab.com/groups/gitlab-org/-/epics/535) in 11.11.
+
+To use Windows Containers there are a few things that the user has to
+keep in mind.
+
+### Limitations
+
+Right now there are some limitations when using Windows Containers that
+we are describe in detail below:
+
+- Services do not fully work
+  [#4186](https://gitlab.com/gitlab-org/gitlab-runner/issues/4186)
+- We only support PowerShell 5 right so nanoserver can not be used,
+  since it you can only use PowerShell 6
+  [#3291](https://gitlab.com/gitlab-org/gitlab-runner/issues/3291). You
+  can find a list of supported images
+  [below](#support-windows-server-editions)
+- Docker In Docker is not supported, since it's [not
+  supported](https://github.com/docker-library/docker/issues/49) by Docker
+  itself.
+- Interactive web terminals are not supported.
+
+### Support Windows Server Editions
+
+We only support specific versions of Windows which are listed below:
+
+- Windows Server 1809
+- Windows Server 1803
+
+This is important to note because you can only run Containers based on
+the same OS version that the Docker daemon is running. For example one
+the base image that can be used is the [`Windows Server
+Core`](https://hub.docker.com/_/microsoft-windows-servercore) images
+listed below:
+
+- mcr.microsoft.com/windows/servercore:1809
+- mcr.microsoft.com/windows/servercore:1809-amd64
+- mcr.microsoft.com/windows/servercore:ltsc2019
+- mcr.microsoft.com/windows/servercore:1803
+
+### Configuring a Windows Docker Executor
+
+At the moment when you register a new Runner in interactive mode the
+user doesn't have the option to choose `docker-windows` as an executor.
+The user has to either edit the `config.toml` that is created/updated.
+
+We also don't define a correct Windows Path for the
+[volumes](../configuration/advanced-configuration.md#the-runnersdocker-section)
+key inside of the `config.toml` file, the user has to also manually edit
+this until we fix this in [#3915](https://gitlab.com/gitlab-org/gitlab-runner/issues/3915)
+
+Below is an example of how a simple Docker executor running Windows
+Containers should look like:
+
+```
+[[runners]]
+  name = "windows-docker-2019"
+  url = "https://gitlab.com/"
+  token = "xxxxxxx"
+  executor = "docker-windows"
+  [runners.docker]
+    image = "mcr.microsoft.com/windows/servercore:1809_amd64"
+    volumes = ["c:\\cache"]
+```
+
+Every other configuration for the Docker executor can be found in
+[advanced
+configuration](../configuration/advanced-configuration.md#the-runnersdocker-section)
+section.
+
 ## Workflow
 
 The Docker executor divides the job into multiple steps:
