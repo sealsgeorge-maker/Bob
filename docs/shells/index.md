@@ -49,10 +49,17 @@ cat generated-bash-script | /bin/bash
 
 ## Windows Batch
 
-NOTE: **Note:** In GitLab 11.11, the Windows Batch executor for the
+NOTE: **Note:** 
+In GitLab 11.11, the Windows Batch executor for the
 GitLab Runner was deprecated in favor of the [PowerShell](#powershell)
 executor. Support for Windows Batch will be removed in GitLab 13.0 (Jun
 22, 2020).
+
+TIP: **Tip:**
+We highly recommend to use PowerSell as the default shell for
+GitLab Runner it is possible that you have old batch scripts that you
+depend on. You can always executor batch from PowerShell to do so
+`Start-Process "cmd.exe" "/c C:\Path\file.bat"`
 
 This is the default shell used on Windows. Windows Batch doesn't support
 executing the build in context of another user.
