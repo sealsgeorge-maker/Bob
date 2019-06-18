@@ -51,6 +51,11 @@ Docker executor:
   additional detail.
 - `docker-windows` executor can be run only using GitLab Runner running
   on Windows.
+- [Linux containers on
+  Windows](https://docs.microsoft.com/en-us/virtualization/windowscontainers/deploy-containers/linux-containers)
+  are not supported, since they are still experimental, read
+  [#4373](https://gitlab.com/gitlab-org/gitlab-runner/issues/4373) for
+  more details.
 
 ### Supported Windows versions
 
