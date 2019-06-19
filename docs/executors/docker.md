@@ -13,6 +13,20 @@ run on your workstation. The added benefit is that you can test all the
 commands that we will explore later from your shell, rather than having to test
 them on a dedicated CI server.
 
+Below you can find a list of comibnations for support Containers,
+executors and on what OS you can run them on:
+
+| Container Type    | Executor         | OS Type | Supported |
+|:-----------------:|:----------------:|:-------:|:---------:|
+| Windows Container | `docker`         | Windows | ✗         |
+| Windows Container | `docker`         | Linux   | ✗         |
+| Windows Container | `docker-windows` | Windows | ✓         |
+| Windows Container | `docker-windows` | Linux   | ✗         |
+| Linux Containers  | `docker`         | Linux   | ✓         |
+| Linux Containers  | `docker`         | Windows | ✓         |
+| Linux Containers  | `docker-windows` | Linux   | ✗         |
+| Linux Containers  | `docker-windows` | Windows | ✗         |
+
 NOTE: **Note:**
 GitLab Runner uses Docker Engine API
 [v1.25](https://docs.docker.com/engine/api/v1.25/) to talk to the Docker
