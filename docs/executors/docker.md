@@ -71,6 +71,16 @@ Docker executor:
   relevant
   issue](https://gitlab.com/gitlab-org/gitlab-runner/issues/4373) for
   more details.
+- Using other drives apart from `c:` as a destination inside of the
+  Windows container for
+  [builds_dir](https://docs.gitlab.com/runner/configuration/advanced-configuration.html#the-runners-section),
+  [cache_dir](https://docs.gitlab.com/runner/configuration/advanced-configuration.html#the-runners-section),
+  and
+  [volumes](https://docs.gitlab.com/runner/configuration/advanced-configuration.html#volumes-in-the-runnersdocker-section)
+  has to be just the drive letter for example `f:` and not
+  `f:\\cache_dir` due to a [limitation in
+  Docker](https://github.com/MicrosoftDocs/Virtualization-Documentation/issues/334).
+  If possible try and use `c:` since it provide expected result.
 
 ### Supported Windows versions
 
