@@ -278,7 +278,7 @@ that is defined in Kubernetes cluster and mount it inside of the container.
 | name       | string  | yes      | The name of the volume and at the same time the name of _configMap_ that should be used |
 | mount_path | string  | yes      | Path inside of container where the volume should be mounted |
 | read_only  | boolean | no       | Set's the volume in read-only mode (defaults to false) |
-| items      | map(string) | no   | Key-to-path mapping for keys from the _configMap_ that should be used. |
+| items      | `map[string]string` | no   | Key-to-path mapping for keys from the _configMap_ that should be used. |
 
 When using _configMap_ volume, each key from selected _configMap_ will be changed into a file
 stored inside of the selected mount path. By default all keys are present, _configMap's_ key
