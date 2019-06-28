@@ -21,6 +21,23 @@ _This notice should stay as the first item in the CONTRIBUTING.md file._
 
 The following contents has to be considered as an extension over [gitlab-ce contributing guidelines](https://docs.gitlab.com/ce/development/contributing/index.html).
 
+### Contributing a new [executors](https://docs.gitlab.com/runner/#selecting-the-executor)
+
+We no longer are accepting or developing new executors for a few
+reasons listed below:
+
+- Some executors require licensed software or hardware that GitLab Inc.
+  doesn't have.
+- Each new executor brings its own set of problems, when it comes for
+  testing it properly.
+- Most of the time when adding a new executor a new dependency needs to
+  be added, which brings maintenance cost.
+- Having a lot of executors brings a high amount of maintenance cost.
+
+With GitLab 12.1 we introduced the [custom
+executor](https://gitlab.com/gitlab-org/gitlab-runner/issues/2885) which
+will provide a way to create an executor of choice.
+
 ## Workflow lables
 
 We have some additional labels plus those defined in [gitlab-ce workflow labels](https://docs.gitlab.com/ce/development/contributing/issue_workflow.html)

@@ -97,6 +97,11 @@ To jump into the specific documentation of each executor, see:
 - [SSH](executors/ssh.md).
 - [Kubernetes](executors/kubernetes.md).
 
+The list of executors above is locked. We no longer are developing or
+accepting new ones. Please check
+[CONTRIBUTION.md](https://gitlab.com/gitlab-org/gitlab-runner/blob/master/CONTRIBUTING.md#contributing-a-new-executors)
+to check the details.
+
 ## Configuring GitLab Runner
 
 See information on [configuring GitLab Runner](configuration/index.md), and:
