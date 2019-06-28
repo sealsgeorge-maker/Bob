@@ -17,7 +17,7 @@ _This notice should stay as the first item in the CONTRIBUTING.md file._
 
 ---
 
-## Contribute to GitLab runner
+## Contribute to GitLab Runner
 
 The following contents has to be considered as an extension over [gitlab-ce contributing guidelines](https://docs.gitlab.com/ce/development/contributing/index.html).
 
