@@ -125,10 +125,10 @@ Supported systems by different shells:
 | FreeBSD | ✓ (1)       | ✗             | ✗          |
 
 1. Default shell.
-2. Default shell if no
-[`shell`](../configuration/advanced-configuration.md#the-runners-section)
-is specified.
-3. Default shell when a new GitLab Runner is registered.
+1. Default shell if no
+   [`shell`](../configuration/advanced-configuration.md#the-runners-section)
+   is specified.
+1. Default shell when a new GitLab Runner is registered.
 
 Supported systems for interactive web terminals by different shells:
 
