@@ -155,6 +155,13 @@ working by following the steps below:
    (unix systems) or by adding the `ZONEINFO` variable to the list of environment variables
    available for Runner's user through System Settings (Windows).
 
+### Why can't I run more than one instance of Runner?
+
+Because running multiple instance of Runner on a host can cause unexpected and
+hard-to-debug behavior, only a
+[single instance of Runner](https://gitlab.com/gitlab-org/gitlab-runner/issues/4407)
+can be run on a host at one time.
+
 ## Windows troubleshooting
 
 The following relate to Runner troubleshooting on Windows.
