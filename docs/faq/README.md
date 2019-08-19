@@ -157,10 +157,13 @@ working by following the steps below:
 
 ### Why can't I run more than one instance of Runner?
 
-Because running multiple instance of Runner on a host can cause unexpected and
-hard-to-debug behavior, only a
-[single instance of Runner](https://gitlab.com/gitlab-org/gitlab-runner/issues/4407)
-can be run on a host at one time.
+You can, but not sharing the same `config.toml` file.
+
+Running multiple instances of Runner using the same config file can cause
+unexpected and hard-to-debug behavior. In
+[GitLab Runner 12.2](https://gitlab.com/gitlab-org/gitlab-runner/issues/4407),
+only a single instance of Runner can use a specific `config.toml` file at
+one time.
 
 ## Windows troubleshooting
 
@@ -274,7 +277,7 @@ and the service should be started properly.
 
 ## macOS troubleshooting
 
-The following are questions frequently asked about running Runner on macOS.
+The following relate to Runner troubleshooting on macOS.
 
 ### `"launchctl" failed: exit status 112, Could not find domain for`
 
