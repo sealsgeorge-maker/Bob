@@ -9,7 +9,7 @@ stages:
 - build
 - package
 - release
-- cleanup
+- review
 
 variables:
   CI_IMAGE: registry.gitlab.com/gitlab-org/gitlab-runner/ci:1.8.7-2
@@ -155,7 +155,7 @@ clone test repo:
 # https://docs.gitlab.com/ee/development/writing_documentation.html#previewing-the-changes-live
 review-docs-deploy:
   <<: *review-docs
-  stage: prebuild
+  stage: review
   environment:
     name: review-docs/$CI_COMMIT_REF_SLUG
     # DOCS_REVIEW_APPS_DOMAIN and DOCS_GITLAB_REPO_SUFFIX are secret variables
@@ -168,7 +168,9 @@ review-docs-deploy:
 # Cleanup remote environment of gitlab-docs
 review-docs-cleanup:
   <<: *review-docs
-  stage: cleanup
+  stage: review
+  variables:
+    GIT_STRATEGY: none
   environment:
     name: review-docs/$CI_COMMIT_REF_SLUG
     action: stop
