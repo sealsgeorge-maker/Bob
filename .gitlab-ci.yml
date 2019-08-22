@@ -635,7 +635,7 @@ static QA:
 
 # Review docs base
 .review-docs: &review-docs
-  image: ruby:2.4-alpine
+  image: ruby:2.6-alpine
   before_script:
     - unset GPG_KEY
     - gem install gitlab --no-doc
