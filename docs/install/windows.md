@@ -1,7 +1,3 @@
----
-last_updated: 2017-10-09
----
-
 # Install GitLab Runner on Windows
 
 To install and run GitLab Runner on Windows you need:
