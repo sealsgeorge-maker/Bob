@@ -5,6 +5,23 @@
 For an overview of the autoscale architecture, take a look at the
 [comprehensive documentation on autoscaling](../configuration/autoscale.md).
 
+## Forked version of Docker machine
+
+`docker-machine` is in [maintenance
+mode](https://github.com/docker/machine/issues/4537), GitLab Inc. is
+providing it's [own fork of
+`docker-machin`](https://gitlab.com/gitlab-org/ci-cd/docker-machine)
+which is on the latest `master` branch of `docker-machine` with some
+additional patches for the following bugs:
+
+- [Make DigitalOcean driver RateLimit aware](https://gitlab.com/gitlab-org/ci-cd/docker-machine/merge_requests/2)
+- [Add backoff to google driver operations check](https://gitlab.com/gitlab-org/ci-cd/docker-machine/merge_requests/7)
+- [Add `--google-min-cpu-platform` option for machine creation](https://gitlab.com/gitlab-org/ci-cd/docker-machine/merge_requests/9)
+
+The intent of this fork is to **not** diverge from the original code
+base. Only critical, and cost effecting bugs will be merged. No new
+features will be added.
+
 ## Preparing the environment
 
 In order to use the autoscale feature, Docker and GitLab Runner must be

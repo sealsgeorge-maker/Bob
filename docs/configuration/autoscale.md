@@ -30,9 +30,12 @@ inside of Docker containers.
 
 ## System requirements
 
-At this point you should have
-[installed all the requirements](../executors/docker_machine.md#preparing-the-environment).
-If not, make sure to do it before going over the configuration.
+At this point you should have [installed all the
+requirements](../executors/docker_machine.md#preparing-the-environment).
+If not, make sure to do it before going over the configuration, GitLab
+also provides a [forked
+version](../executors/docker_machine.md#forked-version-of-docker-machine)
+with some additional fixes.
 
 ## Supported cloud providers
 
