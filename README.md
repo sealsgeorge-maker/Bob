@@ -24,23 +24,23 @@ Contributions are welcome, see [`CONTRIBUTING.md`](CONTRIBUTING.md) for more det
 
 ### Closing issues
 
-GitLab is growing very fast and we have a limited resources to deal with reported issues
-and merge requests opened by the community volunteers. We appreciate all the contributions
-coming from our community. But to help all of us with issues and merge requests management
-we need to create some closing policy.
+GitLab is growing very fast and we have limited resources to deal with
+issues opened by community volunteers. We appreciate all the
+contributions coming from our community, but we need to create some
+closing policy to help all of us with issue management.
 
 The issue tracker is not used for support or configuration questions. We
 have dedicated [channels](https://about.gitlab.com/support/) for these
-kind of questions. The issue tracker should only be used for feature,
-bug reports and other tasks that need to be done for the Runner project.
+kinds of questions. The issue tracker should only be used for feature
+requests, bug reports, and other tasks that need to be done for the
+Runner project.
 
-It is up to the maintainer to decide if the issue falls under
+It is up to a project maintainer to decide if an issue is actually a
 support/configuration question. Before closing the issue the maintainer
-should leave a reason why this a support/configuration question to make
-it clear to the reporter, they should also leave a comment using the
-[following
-template](https://gitlab.com/gitlab-org/gitlab-runner/blob/master/PROCESS.md#support-requests-and-configuration-questions)
-before closing the issue. The reporter has every right to disagree and
+should leave a reason why this a support/configuration question, to make
+it clear to the issue author. They should also leave a comment using
+[our template](https://gitlab.com/gitlab-org/gitlab-runner/blob/master/PROCESS.md#support-requests-and-configuration-questions)
+before closing the issue. The issue author has every right to disagree and
 reopen the issue and discuss the issue further.
 
 ### Contributing to documentation
