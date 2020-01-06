@@ -1,10 +1,27 @@
-include:
-- template: License-Management.gitlab-ci.yml
+# Defined directly instead of loading from 'License-Management.gitlab-ci.yml' template, because
+# we need to replace the only/except rules with our own, using `.merge_request_pipelines` template.
+license_management:
+  image:
+    name: "registry.gitlab.com/gitlab-org/security-products/license-management:$CI_SERVER_VERSION_MAJOR-$CI_SERVER_VERSION_MINOR-stable"
+    entrypoint: [""]
+  stage: test
+  extends:
+  - .merge_request_pipelines
+  - .no_dependencies
+  variables:
+    SETUP_CMD: ''
+  allow_failure: true
+  script:
+  - /run.sh analyze .
+  artifacts:
+    reports:
+      license_management: gl-license-management-report.json
 
 docs lint:
   image: "registry.gitlab.com/gitlab-org/gitlab-build-images:gitlab-docs-lint"
   stage: test
   extends:
+  - .merge_request_pipelines
   - .no_cache_and_dependencies
   script:
   # Lint Markdown
@@ -22,6 +39,7 @@ docs lint:
 check feature flags docs:
   stage: test
   extends:
+  - .merge_request_pipelines
   - .no_cache_and_dependencies
   script:
   - cp docs/configuration/feature-flags.md docs/configuration/feature-flags.md.orig
@@ -38,6 +56,7 @@ check feature flags docs:
 check modules:
   stage: test
   extends:
+  - .merge_request_pipelines
   - .except_docs
   - .no_cache_and_dependencies
   script:
@@ -46,6 +65,7 @@ check modules:
 code_quality:
   stage: test
   extends:
+  - .merge_request_pipelines
   - .except_docs
   - .no_cache_and_dependencies
   image: docker:19.03-git
@@ -62,6 +82,7 @@ code_quality:
 
 unit test:
   extends:
+  - .merge_request_pipelines
   - .docker
   stage: test
   parallel: 8
@@ -95,6 +116,7 @@ unit test with race:
 
 .windows test:
   extends:
+  - .merge_request_pipelines_on_gitlab_org_gitlab_runner
   - .except_docs
   stage: test
   parallel: 3
@@ -115,8 +137,6 @@ unit test with race:
     when: always
     expire_in: 7d
   allow_failure: true
-  only:
-  - /.*/@gitlab-org/gitlab-runner
 
 windows 1803 tests:
   extends:
@@ -130,6 +150,7 @@ windows 1809 tests:
 
 git 1.7.1:
   extends:
+  - .merge_request_pipelines
   - .except_docs
   image: centos:6
   stage: test
