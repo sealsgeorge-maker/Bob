@@ -65,3 +65,35 @@ func TestNew_Version(t *testing.T) {
 		})
 	}
 }
+
+func TestRedirectsNotAllowed(t *testing.T) {
+	client, server := prepareDockerClientAndFakeServer(t, func(w http.ResponseWriter, r *http.Request) {
+		require.Fail(t, "This server should not be hit")
+	})
+	defer server.Close()
+
+	var handler http.HandlerFunc
+	handler = func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, server.URL, 301)
+	}
+	redirectingServer := httptest.NewServer(handler)
+	defer redirectingServer.Close()
+
+	credentials := DockerCredentials{
+		Host:      redirectingServer.URL,
+		TLSVerify: false,
+	}
+
+	client, err := New(credentials, "")
+	require.NoError(t, err)
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	_, err = client.Info(ctx)
+	// TODO: Unfortunately the latest version of github.com/pkg/errors still doesn't provide
+	// the Unwrap method for withStack and withMessage types, so we can't leverage errors.Is
+	// and must resort to string search
+	assert.Contains(t, err.Error(), "error during connect")
+	assert.Contains(t, err.Error(), ErrRedirectNotAllowed.Error())
+}
