@@ -2,6 +2,7 @@ package docker_helpers
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"io/ioutil"
@@ -20,6 +21,8 @@ import (
 
 // The default API version used to create a new docker client.
 const DefaultAPIVersion = "1.25"
+
+var ErrRedirectNotAllowed = errors.New("redirects disallowed")
 
 // IsErrNotFound checks whether a returned error is due to an image or container
 // not being found. Proxies the docker implementation.
@@ -42,9 +45,14 @@ func newOfficialDockerClient(c DockerCredentials, apiVersion string) (*officialD
 		logrus.Errorln("Error creating TLS Docker client:", err)
 		return nil, err
 	}
-	httpClient := &http.Client{Transport: transport}
+	httpClient := &http.Client{Transport: transport, CheckRedirect: func(req *http.Request, via []*http.Request) error {
+		return ErrRedirectNotAllowed
+	}}
 
-	dockerClient, err := client.NewClient(c.Host, apiVersion, httpClient, nil)
+	dockerClient, err := client.NewClientWithOpts(
+		client.WithHost(c.Host),
+		client.WithVersion(apiVersion),
+		client.WithHTTPClient(httpClient))
 	if err != nil {
 		transport.CloseIdleConnections()
 		logrus.Errorln("Error creating Docker client:", err)
