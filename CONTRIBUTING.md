@@ -84,5 +84,8 @@ We have some additional labels plus those defined in [gitlab-ce workflow labels]
 - Additional subjects: ~cache, ~executors, ~"git operations"
 - OS: ~"os::Linux" ~"os::macOS" ~"os:FreeBSD" ~"os::Windows"
 - executor: ~"executor::docker" ~"executor::kubernetes" ~"executor::docker\-machine" ~"executor::docker\-machine" ~"executor::shell" ~"executor::parallels" ~"executor::virtualbox"
-
+- For any [follow-up
+  issues](https://docs.gitlab.com/ee/development/contributing/issue_workflow.html#technical-debt-in-follow-up-issues)
+  we create we should add ~"follow-up" label to keep track of issues that
+  we create during code review.
 
