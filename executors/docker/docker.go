@@ -51,6 +51,16 @@ const (
 
 var PrebuiltImagesPaths []string
 
+const (
+	AuthConfigSourceNameUserVariable = "$DOCKER_AUTH_CONFIG"
+	AuthConfigSourceNameJobPayload   = "job payload (GitLab Registry)"
+
+	labelTypeKey     = "type"
+	labelCacheType   = "cache"
+	labelServiceType = "service"
+	labelWaitType    = "wait"
+)
+
 var neverRestartPolicy = container.RestartPolicy{Name: "no"}
 
 var (
@@ -313,17 +323,19 @@ func (e *executor) getBuildImage() (*types.ImageInspect, error) {
 	return image, nil
 }
 
-func (e *executor) getLabels(containerType string, otherLabels ...string) map[string]string {
-	labels := make(map[string]string)
-	labels[dockerLabelPrefix+".job.id"] = strconv.Itoa(e.Build.ID)
-	labels[dockerLabelPrefix+".job.sha"] = e.Build.GitInfo.Sha
-	labels[dockerLabelPrefix+".job.before_sha"] = e.Build.GitInfo.BeforeSha
-	labels[dockerLabelPrefix+".job.ref"] = e.Build.GitInfo.Ref
-	labels[dockerLabelPrefix+".project.id"] = strconv.Itoa(e.Build.JobInfo.ProjectID)
-	labels[dockerLabelPrefix+".pipeline.id"] = e.Build.GetAllVariables().Get("CI_PIPELINE_ID")
-	labels[dockerLabelPrefix+".runner.id"] = e.Build.Runner.ShortDescription()
-	labels[dockerLabelPrefix+".runner.local_id"] = strconv.Itoa(e.Build.RunnerID)
-	labels[dockerLabelPrefix+".type"] = containerType
+// labels returns a map of labels to be applied to docker entities.
+// Currently containers and networks.
+func (e *executor) labels(otherLabels ...string) map[string]string {
+	labels := map[string]string{
+		dockerLabelPrefix + ".job.id":          strconv.Itoa(e.Build.ID),
+		dockerLabelPrefix + ".job.sha":         e.Build.GitInfo.Sha,
+		dockerLabelPrefix + ".job.before_sha":  e.Build.GitInfo.BeforeSha,
+		dockerLabelPrefix + ".job.ref":         e.Build.GitInfo.Ref,
+		dockerLabelPrefix + ".project.id":      strconv.Itoa(e.Build.JobInfo.ProjectID),
+		dockerLabelPrefix + ".pipeline.id":     e.Build.GetAllVariables().Get("CI_PIPELINE_ID"),
+		dockerLabelPrefix + ".runner.id":       e.Build.Runner.ShortDescription(),
+		dockerLabelPrefix + ".runner.local_id": strconv.Itoa(e.Build.RunnerID),
+	}
 	for _, label := range otherLabels {
 		keyValue := strings.SplitN(label, "=", 2)
 		if len(keyValue) == 2 {
@@ -429,7 +441,7 @@ func (e *executor) createService(
 
 	config := &container.Config{
 		Image:  serviceImage.ID,
-		Labels: e.getLabels("service", "service="+service, "service.version="+version),
+		Labels: e.labels(e.containerTypeLabel(labelServiceType), "service="+service, "service.version="+version),
 		Env:    append(e.getServiceVariables(), e.BuildShell.Environment...),
 	}
 
@@ -472,6 +484,10 @@ func (e *executor) createHostConfigForService() *container.HostConfig {
 			Type: "json-file",
 		},
 	}
+}
+
+func (e *executor) containerTypeLabel(typeValue string) string {
+	return fmt.Sprintf("%s=%s", labelTypeKey, typeValue)
 }
 
 func (e *executor) networkConfig(aliases []string) *network.NetworkingConfig {
@@ -732,7 +748,7 @@ func (e *executor) createContainerConfig(
 		Image:        imageID,
 		Hostname:     hostname,
 		Cmd:          cmd,
-		Labels:       e.getLabels(containerType),
+		Labels:       e.labels(e.containerTypeLabel(containerType)),
 		Tty:          false,
 		AttachStdin:  true,
 		AttachStdout: true,
@@ -1289,7 +1305,7 @@ func (e *executor) createConfigForServiceHealthCheckContainer(
 	return &container.Config{
 		Cmd:    cmd,
 		Image:  waitImage.ID,
-		Labels: e.getLabels("wait", "wait="+service.ID),
+		Labels: e.labels(e.containerTypeLabel(labelWaitType), "wait="+service.ID),
 		Env:    environment,
 	}
 }

@@ -15,6 +15,11 @@ import (
 	"gitlab.com/gitlab-org/gitlab-runner/helpers/featureflags"
 )
 
+var testLabels = map[string]string{
+	"label1": "value1",
+	"label2": "value2",
+}
+
 func newDebugLoggerMock() *mockDebugLogger {
 	loggerMock := new(mockDebugLogger)
 	loggerMock.On("Debugln", mock.Anything, mock.Anything)
@@ -25,7 +30,7 @@ func newDebugLoggerMock() *mockDebugLogger {
 func TestNewDefaultManager(t *testing.T) {
 	logger := newDebugLoggerMock()
 
-	m := NewManager(logger, nil, nil)
+	m := NewManager(logger, nil, nil, map[string]string{})
 	assert.IsType(t, &manager{}, m)
 }
 
@@ -41,6 +46,7 @@ func newDefaultManager() *manager {
 				},
 			},
 		},
+		networkLabels: testLabels,
 	}
 	return m
 }
@@ -85,7 +91,13 @@ func TestCreateNetwork(t *testing.T) {
 					"NetworkCreate",
 					mock.Anything,
 					mock.AnythingOfType("string"),
+<<<<<<< HEAD
 					mock.AnythingOfType("types.NetworkCreate"),
+=======
+					types.NetworkCreate{
+						Labels: testLabels,
+					},
+>>>>>>> label docker networks in the same way as containers.
 				).
 					Return(types.NetworkCreateResponse{ID: "test-network"}, nil).
 					Once()
