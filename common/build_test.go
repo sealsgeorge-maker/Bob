@@ -48,7 +48,7 @@ func TestBuildRun(t *testing.T) {
 	// We run everything once
 	e.On("Prepare", mock.Anything, mock.Anything, mock.Anything).Return(nil).Once()
 	e.On("Finish", nil).Return().Once()
-	e.On("Cleanup").Return().Once()
+	e.On("Cleanup").Once()
 
 	// Run script successfully
 	e.On("Shell").Return(&ShellScriptInfo{Shell: "script-shell"})
@@ -107,7 +107,7 @@ func runSuccessfulMockBuild(t *testing.T, prepareFn func(options ExecutorPrepare
 	// We run everything once
 	e.On("Prepare", mock.Anything).Return(prepareFn).Once()
 	e.On("Finish", nil).Return().Once()
-	e.On("Cleanup").Return().Once()
+	e.On("Cleanup").Once()
 
 	// Run script successfully
 	e.On("Shell").Return(&ShellScriptInfo{Shell: "script-shell"})
@@ -209,7 +209,7 @@ func TestBuildRunNoModifyConfig(t *testing.T) {
 
 	// We run everything else once
 	e.On("Finish", nil).Return().Once()
-	e.On("Cleanup").Return().Once()
+	e.On("Cleanup").Once()
 
 	// Run script successfully
 	e.On("Shell").Return(&ShellScriptInfo{Shell: "script-shell"})
@@ -265,7 +265,7 @@ func TestRetryPrepare(t *testing.T) {
 		Return(errors.New("prepare failed")).Twice()
 	e.On("Prepare", mock.Anything, mock.Anything, mock.Anything).
 		Return(nil).Once()
-	e.On("Cleanup").Return().Times(3)
+	e.On("Cleanup").Times(3)
 
 	// Succeed a build script
 	e.On("Shell").Return(&ShellScriptInfo{Shell: "script-shell"})
@@ -307,7 +307,7 @@ func TestPrepareFailure(t *testing.T) {
 	// Prepare plan
 	e.On("Prepare", mock.Anything, mock.Anything, mock.Anything).
 		Return(errors.New("prepare failed")).Times(3)
-	e.On("Cleanup").Return().Times(3)
+	e.On("Cleanup").Times(3)
 
 	RegisterExecutor("build-run-prepare-failure", &p)
 
@@ -342,7 +342,7 @@ func TestPrepareFailureOnBuildError(t *testing.T) {
 	// Prepare plan
 	e.On("Prepare", mock.Anything, mock.Anything, mock.Anything).
 		Return(&BuildError{}).Times(1)
-	e.On("Cleanup").Return().Times(1)
+	e.On("Cleanup").Times(1)
 
 	RegisterExecutor("build-run-prepare-failure-on-build-error", &p)
 
@@ -377,7 +377,7 @@ func TestJobFailure(t *testing.T) {
 	// Prepare plan
 	e.On("Prepare", mock.Anything, mock.Anything, mock.Anything).
 		Return(nil).Times(1)
-	e.On("Cleanup").Return().Times(1)
+	e.On("Cleanup").Times(1)
 
 	// Succeed a build script
 	thrownErr := &BuildError{Inner: errors.New("test error")}
@@ -427,7 +427,7 @@ func TestJobFailureOnExecutionTimeout(t *testing.T) {
 	// Prepare plan
 	e.On("Prepare", mock.Anything, mock.Anything, mock.Anything).
 		Return(nil).Times(1)
-	e.On("Cleanup").Return().Times(1)
+	e.On("Cleanup").Times(1)
 
 	// Succeed a build script
 	e.On("Shell").Return(&ShellScriptInfo{Shell: "script-shell"})
@@ -489,7 +489,7 @@ func TestRunFailureRunsAfterScriptAndArtifactsOnFailure(t *testing.T) {
 
 	// Prepare plan
 	e.On("Prepare", mock.Anything, mock.Anything, mock.Anything).Return(nil)
-	e.On("Cleanup").Return().Once()
+	e.On("Cleanup").Once()
 
 	// Fail a build script
 	e.On("Shell").Return(&ShellScriptInfo{Shell: "script-shell"})
@@ -534,7 +534,7 @@ func TestGetSourcesRunFailure(t *testing.T) {
 
 	// Prepare plan
 	e.On("Prepare", mock.Anything, mock.Anything, mock.Anything).Return(nil)
-	e.On("Cleanup").Return()
+	e.On("Cleanup")
 
 	// Fail a build script
 	e.On("Shell").Return(&ShellScriptInfo{Shell: "script-shell"})
@@ -577,7 +577,7 @@ func TestArtifactDownloadRunFailure(t *testing.T) {
 
 	// Prepare plan
 	e.On("Prepare", mock.Anything, mock.Anything, mock.Anything).Return(nil)
-	e.On("Cleanup").Return()
+	e.On("Cleanup")
 
 	// Fail a build script
 	e.On("Shell").Return(&ShellScriptInfo{Shell: "script-shell"})
@@ -622,7 +622,7 @@ func TestArtifactUploadRunFailure(t *testing.T) {
 
 	// Prepare plan
 	e.On("Prepare", mock.Anything, mock.Anything, mock.Anything).Return(nil)
-	e.On("Cleanup").Return()
+	e.On("Cleanup")
 
 	// Successful build script
 	e.On("Shell").Return(&ShellScriptInfo{Shell: "script-shell"}).Times(8)
@@ -676,7 +676,7 @@ func TestRestoreCacheRunFailure(t *testing.T) {
 
 	// Prepare plan
 	e.On("Prepare", mock.Anything, mock.Anything, mock.Anything).Return(nil)
-	e.On("Cleanup").Return()
+	e.On("Cleanup")
 
 	// Fail a build script
 	e.On("Shell").Return(&ShellScriptInfo{Shell: "script-shell"})
@@ -719,7 +719,7 @@ func TestRunWrongAttempts(t *testing.T) {
 
 	// Prepare plan
 	e.On("Prepare", mock.Anything, mock.Anything, mock.Anything).Return(nil)
-	e.On("Cleanup").Return()
+	e.On("Cleanup")
 
 	// Fail a build script
 	e.On("Shell").Return(&ShellScriptInfo{Shell: "script-shell"})
@@ -759,7 +759,7 @@ func TestRunSuccessOnSecondAttempt(t *testing.T) {
 	// We run everything once
 	e.On("Prepare", mock.Anything, mock.Anything, mock.Anything).Return(nil).Once()
 	e.On("Finish", mock.Anything).Return().Twice()
-	e.On("Cleanup").Return().Twice()
+	e.On("Cleanup").Twice()
 
 	// Run script successfully
 	e.On("Shell").Return(&ShellScriptInfo{Shell: "script-shell"})
