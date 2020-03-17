@@ -230,7 +230,7 @@ func TestBuildRunNoModifyConfig(t *testing.T) {
 		RunnerSettings: RunnerSettings{
 			Executor: "build-run-nomodify-test",
 			Docker: &DockerConfig{
-				DockerCredentials: docker_helpers.DockerCredentials{
+				DockerCredentials: docker.DockerCredentials{
 					Host: "10.0.0.1",
 				},
 			},
