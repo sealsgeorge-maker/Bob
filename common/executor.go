@@ -20,7 +20,7 @@ type ExecutorCommand struct {
 	Context    context.Context
 }
 
-// ExecutorStage represents a stage of execution.
+// ExecutorStage represents a stage of build execution.
 type ExecutorStage string
 
 const (
