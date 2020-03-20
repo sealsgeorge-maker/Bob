@@ -9,10 +9,11 @@ import (
 )
 
 // ExecutorData is an empty interface representing free-form data
-// executors use. Meant to be casted.
+// executors use. Meant to be casted, e.g. virtual machine details.
 type ExecutorData interface{}
 
 // ExecutorCommand stores the script executors run on a given stage.
+// If Predefined it will try to use already allocated resources.
 type ExecutorCommand struct {
 	Script     string
 	Stage      BuildStage
@@ -35,7 +36,7 @@ const (
 )
 
 // ExecutorPrepareOptions stores any data necessary for the executor to prepare
-// the environment for running a build. This includes runner configuration, job data, etc.
+// the environment for running a build. This includes runner configuration, build data, etc.
 type ExecutorPrepareOptions struct {
 	Config  *RunnerConfig
 	Build   *Build
@@ -69,7 +70,7 @@ type Executor interface {
 type ExecutorProvider interface {
 	// CanCreate returns whether the executor provider has the necessary data to create an executor.
 	CanCreate() bool
-	// Create creates a new executor.
+	// Create creates a new executor. No resource allocation happens.
 	Create() Executor
 	// Acquire acquires the necessary resources for the executor to run, e.g. finds a virtual machine.
 	Acquire(config *RunnerConfig) (ExecutorData, error)
