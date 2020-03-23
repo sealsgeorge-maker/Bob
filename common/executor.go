@@ -65,8 +65,8 @@ type Executor interface {
 	SetCurrentStage(stage ExecutorStage)
 }
 
-// ExecutorProvider has helper functions for executor instantiation,
-// data acquisition, executor metadata.
+// ExecutorProvider is responsible for managing the lifetime of executors, acquiring resources,
+// retrieving executor metadata, etc.
 type ExecutorProvider interface {
 	// CanCreate returns whether the executor provider has the necessary data to create an executor.
 	CanCreate() bool
