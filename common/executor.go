@@ -74,7 +74,7 @@ type ExecutorProvider interface {
 	Create() Executor
 	// Acquire acquires the necessary resources for the executor to run, e.g. finds a virtual machine.
 	Acquire(config *RunnerConfig) (ExecutorData, error)
-	// Release releases andy resources locked by Acquire.
+	// Release releases any resources locked by Acquire.
 	Release(config *RunnerConfig, data ExecutorData)
 	// GetFeatures returns metadata about the features the executor supports, e.g. variables, services, shell.
 	GetFeatures(features *FeaturesInfo) error
