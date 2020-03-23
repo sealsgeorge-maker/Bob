@@ -98,7 +98,7 @@ func (b *BuildError) Error() string {
 	return b.Inner.Error()
 }
 
-// MakeBuildError returns an new instance of BuildError
+// MakeBuildError returns an new instance of BuildError.
 func MakeBuildError(format string, args ...interface{}) error {
 	return &BuildError{
 		Inner: fmt.Errorf(format, args...),
