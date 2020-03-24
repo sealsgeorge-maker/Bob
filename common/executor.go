@@ -9,7 +9,7 @@ import (
 )
 
 // ExecutorData is an empty interface representing free-form data
-// executors use. Meant to be casted, e.g. virtual machine details.
+// executor will use. Meant to be casted, e.g. virtual machine details.
 type ExecutorData interface{}
 
 // ExecutorCommand stores the script executors run on a given stage.
