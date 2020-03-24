@@ -12,7 +12,7 @@ import (
 // executor will use. Meant to be casted, e.g. virtual machine details.
 type ExecutorData interface{}
 
-// ExecutorCommand stores the script executors run on a given stage.
+// ExecutorCommand stores the script executor will run on a given stage.
 // If Predefined it will try to use already allocated resources.
 type ExecutorCommand struct {
 	Script     string
