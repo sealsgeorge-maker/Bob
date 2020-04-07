@@ -26,6 +26,7 @@ import (
 
 	"gitlab.com/gitlab-org/gitlab-runner/common"
 	"gitlab.com/gitlab-org/gitlab-runner/executors"
+	"gitlab.com/gitlab-org/gitlab-runner/executors/docker/internal/labels"
 	"gitlab.com/gitlab-org/gitlab-runner/executors/docker/internal/networks"
 	"gitlab.com/gitlab-org/gitlab-runner/executors/docker/internal/volumes"
 	"gitlab.com/gitlab-org/gitlab-runner/executors/docker/internal/volumes/parser"
@@ -92,6 +93,7 @@ type executor struct {
 
 	volumesManager  volumes.Manager
 	networksManager networks.Manager
+	labeler         labels.Labeler
 
 	networkMode container.NetworkMode
 
@@ -323,28 +325,6 @@ func (e *executor) getBuildImage() (*types.ImageInspect, error) {
 	return image, nil
 }
 
-// labels returns a map of labels to be applied to docker entities.
-// Currently containers and networks.
-func (e *executor) labels(otherLabels ...string) map[string]string {
-	labels := map[string]string{
-		dockerLabelPrefix + ".job.id":          strconv.Itoa(e.Build.ID),
-		dockerLabelPrefix + ".job.sha":         e.Build.GitInfo.Sha,
-		dockerLabelPrefix + ".job.before_sha":  e.Build.GitInfo.BeforeSha,
-		dockerLabelPrefix + ".job.ref":         e.Build.GitInfo.Ref,
-		dockerLabelPrefix + ".project.id":      strconv.Itoa(e.Build.JobInfo.ProjectID),
-		dockerLabelPrefix + ".pipeline.id":     e.Build.GetAllVariables().Get("CI_PIPELINE_ID"),
-		dockerLabelPrefix + ".runner.id":       e.Build.Runner.ShortDescription(),
-		dockerLabelPrefix + ".runner.local_id": strconv.Itoa(e.Build.RunnerID),
-	}
-	for _, label := range otherLabels {
-		keyValue := strings.SplitN(label, "=", 2)
-		if len(keyValue) == 2 {
-			labels[dockerLabelPrefix+"."+keyValue[0]] = keyValue[1]
-		}
-	}
-	return labels
-}
-
 func fakeContainer(id string, names ...string) *types.Container {
 	return &types.Container{ID: id, Names: names}
 }
@@ -441,7 +421,7 @@ func (e *executor) createService(
 
 	config := &container.Config{
 		Image:  serviceImage.ID,
-		Labels: e.labels(e.containerTypeLabel(labelServiceType), "service="+service, "service.version="+version),
+		Labels: e.labeler.Labels("type="+labelServiceType, "service="+service, "service.version="+version),
 		Env:    append(e.getServiceVariables(), e.BuildShell.Environment...),
 	}
 
@@ -467,27 +447,6 @@ func (e *executor) createService(
 	}
 
 	return fakeContainer(resp.ID, containerName), nil
-}
-
-func (e *executor) createHostConfigForService() *container.HostConfig {
-	return &container.HostConfig{
-		DNS:           e.Config.Docker.DNS,
-		DNSSearch:     e.Config.Docker.DNSSearch,
-		RestartPolicy: neverRestartPolicy,
-		ExtraHosts:    e.Config.Docker.ExtraHosts,
-		Privileged:    e.Config.Docker.Privileged,
-		NetworkMode:   e.networkMode,
-		Binds:         e.volumesManager.Binds(),
-		ShmSize:       e.Config.Docker.ShmSize,
-		Tmpfs:         e.Config.Docker.ServicesTmpfs,
-		LogConfig: container.LogConfig{
-			Type: "json-file",
-		},
-	}
-}
-
-func (e *executor) containerTypeLabel(typeValue string) string {
-	return fmt.Sprintf("%s=%s", labelTypeKey, typeValue)
 }
 
 func (e *executor) networkConfig(aliases []string) *network.NetworkingConfig {
@@ -748,7 +707,7 @@ func (e *executor) createContainerConfig(
 		Image:        imageID,
 		Hostname:     hostname,
 		Cmd:          cmd,
-		Labels:       e.labels(e.containerTypeLabel(containerType)),
+		Labels:       e.labeler.Labels("type=" + containerType),
 		Tty:          false,
 		AttachStdin:  true,
 		AttachStdout: true,
@@ -1026,6 +985,7 @@ func (e *executor) validateOSType() error {
 
 func (e *executor) createDependencies() error {
 	createDependenciesStrategy := []func() error{
+		e.createLabeler,
 		e.createNetworksManager,
 		e.createBuildNetwork,
 		e.bindDevices,
@@ -1033,6 +993,20 @@ func (e *executor) createDependencies() error {
 		e.createVolumes,
 		e.createBuildVolume,
 		e.createServices,
+	}
+
+	if e.Build.IsFeatureFlagOn(featureflags.UseLegacyVolumesMountingOrder) {
+		// TODO: Remove in 13.0 https://gitlab.com/gitlab-org/gitlab-runner/issues/4180
+		createDependenciesStrategy = []func() error{
+			e.createLabeler,
+			e.createNetworksManager,
+			e.createBuildNetwork,
+			e.bindDevices,
+			e.createVolumesManager,
+			e.createBuildVolume,
+			e.createServices,
+			e.createVolumes,
+		}
 	}
 
 	for _, setup := range createDependenciesStrategy {
@@ -1260,8 +1234,20 @@ func (e *executor) runServiceHealthCheckContainer(service *types.Container, time
 
 	cmd := []string{"gitlab-runner-helper", "health-check"}
 
-	config := e.createConfigForServiceHealthCheckContainer(service, cmd, waitImage, environment)
-	hostConfig := e.createHostConfigForServiceHealthCheck(service)
+	config := &container.Config{
+		Cmd:    cmd,
+		Image:  waitImage.ID,
+		Labels: e.labeler.Labels("type="+labelWaitType, "wait="+service.ID),
+		Env:    environment,
+	}
+	hostConfig := &container.HostConfig{
+		RestartPolicy: neverRestartPolicy,
+		Links:         []string{service.Names[0] + ":service"},
+		NetworkMode:   e.networkMode,
+		LogConfig: container.LogConfig{
+			Type: "json-file",
+		},
+	}
 
 	e.Debugln(fmt.Sprintf("Creating service healthcheck container %s...", containerName))
 	resp, err := e.client.ContainerCreate(e.Context, config, hostConfig, nil, containerName)

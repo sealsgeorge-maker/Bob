@@ -183,6 +183,9 @@ func testServiceFromNamedImage(t *testing.T, description, imageName, serviceName
 	})
 	require.NoError(t, err)
 
+	err = e.createLabeler()
+	require.NoError(t, err)
+
 	e.BuildShell = &common.ShellConfiguration{
 		Environment: []string{},
 	}
@@ -1218,11 +1221,15 @@ func TestDockerWatchOn_1_12_4(t *testing.T) {
 	err = e.createVolumesManager()
 	require.NoError(t, err)
 
+	err = e.createLabeler()
+	require.NoError(t, err)
+
 	container, err := e.createContainer(
 		"build",
 		common.Image{Name: common.TestAlpineImage},
 		[]string{"/bin/sh"},
-		[]string{})
+		[]string{},
+	)
 	assert.NoError(t, err)
 	assert.NotNil(t, container)
 
@@ -1301,6 +1308,9 @@ func prepareTestDockerConfiguration(
 		Architecture:    e.info.Architecture,
 		OperatingSystem: e.info.OperatingSystem,
 	})
+	require.NoError(t, err)
+
+	err = e.createLabeler()
 	require.NoError(t, err)
 
 	c.On("ImageInspectWithRaw", mock.Anything, "alpine").
@@ -2012,46 +2022,4 @@ func TestAddServiceHealthCheck(t *testing.T) {
 
 func init() {
 	auth.HomeDirectory = ""
-}
-
-func TestLabels(t *testing.T) {
-	e := &executor{
-		AbstractExecutor: executors.AbstractExecutor{
-			Build: &common.Build{
-				JobResponse: common.JobResponse{
-					ID: 12345,
-					GitInfo: common.GitInfo{
-						Sha:       "sha",
-						BeforeSha: "before-sha",
-						Ref:       "ref",
-					},
-					JobInfo: common.JobInfo{
-						ProjectID: 123456,
-					},
-				},
-				Runner: &common.RunnerConfig{
-					RunnerCredentials: common.RunnerCredentials{
-						Token: "test-token",
-					},
-				},
-				RunnerID: 123,
-			},
-		},
-	}
-	expected := map[string]string{
-		"com.gitlab.gitlab-runner.job.id":          "12345",
-		"com.gitlab.gitlab-runner.job.sha":         "sha",
-		"com.gitlab.gitlab-runner.job.before_sha":  "before-sha",
-		"com.gitlab.gitlab-runner.job.ref":         "ref",
-		"com.gitlab.gitlab-runner.project.id":      "123456",
-		"com.gitlab.gitlab-runner.pipeline.id":     "",
-		"com.gitlab.gitlab-runner.runner.id":       "test-tok",
-		"com.gitlab.gitlab-runner.runner.local_id": "123",
-		"com.gitlab.gitlab-runner.other.label1":    "1",
-		"com.gitlab.gitlab-runner.other.label2":    "2",
-	}
-
-	actual := e.labels("other.label1=1", "other.label2=2")
-
-	assert.Equal(t, expected, actual)
 }
