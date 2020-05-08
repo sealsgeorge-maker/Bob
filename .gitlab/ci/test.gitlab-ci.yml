@@ -82,12 +82,14 @@ code_quality:
   stage: test
   extends:
   - .merge_request_pipelines
+  - .except_docs
   - .no_cache_and_dependencies
   image: registry.gitlab.com/gitlab-org/ci-cd/runner-tools/runner-linters:v1.27.0-alpine
   needs: []
+  allow_failure: true
   variables:
     REPORT_FILE: gl-code-quality-report.json
-    LINT_FLAGS: "--issues-exit-code 0 --color never --deadline 15m"
+    LINT_FLAGS: "--color never --deadline 15m"
     OUT_FORMAT: code-climate
     GOLANGLINT_VERSION: "" # Don't add version suffix to Makefile's GOLANGLINT (use plain golangci-lint from image)
   before_script:
@@ -105,6 +107,7 @@ code_quality:
       codequality: ${REPORT_FILE}
     paths:
     - ${REPORT_FILE}
+    when: always
     expire_in: 7d
 
 unit test:
