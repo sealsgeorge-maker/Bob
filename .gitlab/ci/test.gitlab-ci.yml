@@ -48,6 +48,13 @@ check feature flags docs:
       exit 1
     )
 
+# prebuild done is used as a sentinel for "Prebuild" stage completion, so we can kick off builds in later stages
+# without waiting for the completion of the Test stage
+prebuild done:
+  stage: test
+  extends:
+  - .stage_done
+
 check modules:
   stage: test
   extends:
