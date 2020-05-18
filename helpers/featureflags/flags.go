@@ -29,7 +29,7 @@ var flags = []FeatureFlag{
 		Name:            CmdDisableDelayedErrorLevelExpansion,
 		DefaultValue:    "false",
 		Deprecated:      false,
-		ToBeRemovedWith: "13.0",
+		ToBeRemovedWith: "",
 		Description:     "Disables [EnableDelayedExpansion](https://ss64.com/nt/delayedexpansion.html) for error checking for when using [Window Batch](../shells/index.md#windows-batch) shell",
 	},
 	{

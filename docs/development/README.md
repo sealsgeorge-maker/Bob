@@ -200,8 +200,8 @@ favorite editor. The source code can be found under the `$GOROOT`
 environment variable. We have a `RUNNER_SRC` environment variable which
 you can use to find out the full path so when using:
 
-- Windows batch scripts, you can run `cd %RUNNER_SRC`.
 - PowerShell, you can use `cd $Env:RUNNER_SRC`.
+- Windows batch scripts (deprecated), you can run `cd %RUNNER_SRC`.
 
 ## Troubleshooting
 
