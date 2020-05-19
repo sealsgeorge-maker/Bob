@@ -23,7 +23,7 @@ The currently supported shells are:
 | `bash`        | Fully Supported    | Bash (Bourne-shell) shell. All commands executed in Bash context (default for all Unix systems) |
 | `sh`          | Fully Supported    | Sh (Bourne-shell) shell. All commands executed in Sh context (fallback for `bash` for all Unix systems) |
 | `powershell`  | Fully Supported    | Windows PowerShell script. All commands are executed in PowerShell context. Default when registering a new Runner in version 12.0 or newer. |
-| `cmd`         | Deprecated         | Windows Batch script. All commands are executed in Batch context. Default when no [`shell`](../configuration/advanced-configuration.md#the-runners-section) is specified. Due for removal on Jun 22, 2020 in favor of PowerShell. |
+| `cmd`         | Deprecated         | Windows Batch script. All commands are executed in Batch context. Deprecated in favor of PowerShell. Default when no [`shell`](../configuration/advanced-configuration.md#the-runners-section) is specified. |
 
 If you want to select a particular shell to use other than the default, you will need to [specify the shell](../executors/shell.md#selecting-your-shell) in your `config.toml` file.
 
@@ -264,13 +264,12 @@ PowerShell.
 ## Windows Batch
 
 NOTE: **Note:**
-In GitLab 11.11, the Windows Batch executor for the
-GitLab Runner was [deprecated](https://about.gitlab.com/handbook/product/#deprecated)
-in favor of the [PowerShell](#powershell) executor.
-The existing implementation is maintained "as-is", starting
-in GitLab 13.0 (Jun 22, 2020). Specifically, no support will be provided,
-and no new bug fixes, regression fixes or features will be added
-to the Windows Batch executor.
+In GitLab 11.11, we announced the [deprecation](https://about.gitlab.com/handbook/product/#deprecated)
+of the Windows batch executor, `cmd` shell, for the GitLab Runner in favor
+of [PowerShell](#powershell). The `cmd` shell remains included in future versions
+of GitLab Runner. However, any new Runner feature is to be tested and supported
+only for use with PowerShell. Only critical bugs and regressions to the `cmd` shell
+will be investigated and fixed.
 
 You can execute batch scripts from PowerShell using `Start-Process
 "cmd.exe" "/c C:\Path\file.bat"` for old batch scripts not ported to

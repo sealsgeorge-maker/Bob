@@ -267,7 +267,7 @@ func (b *CmdShell) GenerateScript(buildStage common.BuildStage, info common.Shel
 			w.Line("echo Running on %COMPUTERNAME%...")
 		}
 
-		w.Warning("DEPRECATION: CMD shell is deprecated and will no longer be supported after 12.10: https://gitlab.com/gitlab-org/gitlab-runner/issues/4163")
+		w.Warning("DEPRECATION: CMD shell is deprecated and will no longer be supported")
 	}
 
 	err = b.writeScript(w, buildStage, info)
