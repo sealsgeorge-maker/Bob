@@ -39,7 +39,7 @@ func TestBuildErrorIs(t *testing.T) {
 		},
 		"not matching errors": {
 			err:    &BuildError{},
-			target: errors.New("misterious error"),
+			target: errors.New("mysterious error"),
 			is:     false,
 		},
 	}
