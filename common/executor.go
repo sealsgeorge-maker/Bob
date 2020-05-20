@@ -98,6 +98,16 @@ func (b *BuildError) Error() string {
 	return b.Inner.Error()
 }
 
+func (b *BuildError) Is(err error) bool {
+	_, ok := err.(*BuildError)
+
+	return ok
+}
+
+func (b *BuildError) Unwrap() error {
+	return b.Inner
+}
+
 // MakeBuildError returns an new instance of BuildError.
 func MakeBuildError(format string, args ...interface{}) error {
 	return &BuildError{
