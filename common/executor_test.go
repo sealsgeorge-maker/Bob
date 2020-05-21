@@ -17,24 +17,19 @@ func TestBuildErrorIs(t *testing.T) {
 		target error
 		is     bool
 	}{
-		"two build errors": {
-			err:    &BuildError{},
-			target: &BuildError{},
+		"two build errors with the same failure reason": {
+			err:    &BuildError{FailureReason: ScriptFailure},
+			target: &BuildError{FailureReason: ScriptFailure},
 			is:     true,
 		},
-		"basic inner error": {
-			err:    &BuildError{Inner: basicErr},
-			target: basicErr,
-			is:     true,
+		"different failure reasons": {
+			err:    &BuildError{FailureReason: ScriptFailure},
+			target: &BuildError{FailureReason: RunnerSystemFailure},
+			is:     false,
 		},
-		"wrapped inner error against basic": {
+		"wrapped inner error": {
 			err:    &BuildError{Inner: wrappedErr},
 			target: basicErr,
-			is:     true,
-		},
-		"wrapped build err": {
-			err:    fmt.Errorf("wrapped build error: %w", &BuildError{}),
-			target: &BuildError{},
 			is:     true,
 		},
 		"not matching errors": {

@@ -99,9 +99,12 @@ func (b *BuildError) Error() string {
 }
 
 func (b *BuildError) Is(err error) bool {
-	_, ok := err.(*BuildError)
+	buildErr, ok := err.(*BuildError)
+	if !ok {
+		return false
+	}
 
-	return ok
+	return buildErr.FailureReason == b.FailureReason
 }
 
 func (b *BuildError) Unwrap() error {
