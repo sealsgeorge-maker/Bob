@@ -364,7 +364,9 @@ func TestPrepareFailureOnBuildError(t *testing.T) {
 		},
 	}
 	err = build.Run(&Config{}, &Trace{Writer: os.Stdout})
-	assert.True(t, errors.Is(err, &BuildError{}))
+
+	expectedErr := &BuildError{}
+	assert.True(t, errors.Is(err, expectedErr), "expected: %#v, got: %#v", expectedErr, err)
 }
 
 func TestPrepareEnvironmentFailure(t *testing.T) {
@@ -452,7 +454,9 @@ func TestJobFailure(t *testing.T) {
 	trace.On("Fail", thrownErr, ScriptFailure).Once()
 
 	err = build.Run(&Config{}, trace)
-	require.True(t, errors.Is(err, &BuildError{}))
+
+	expectedErr := &BuildError{}
+	assert.True(t, errors.Is(err, expectedErr), "expected: %#v, got: %#v", expectedErr, err)
 }
 
 func TestJobFailureOnExecutionTimeout(t *testing.T) {
@@ -509,7 +513,9 @@ func TestJobFailureOnExecutionTimeout(t *testing.T) {
 	}).Once()
 
 	err = build.Run(&Config{}, trace)
-	require.True(t, errors.Is(err, &BuildError{}))
+
+	expectedErr := &BuildError{FailureReason: JobExecutionTimeout}
+	assert.True(t, errors.Is(err, expectedErr), "expected: %#v, got: %#v", expectedErr, err)
 }
 
 func TestRunFailureRunsAfterScriptAndArtifactsOnFailure(t *testing.T) {
