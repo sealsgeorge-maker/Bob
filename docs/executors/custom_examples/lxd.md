@@ -3,9 +3,7 @@
 In this example, we use LXD to create a container per build and clean it
 up afterwards.
 
-Here, we are using a bash script for each stage. Users
-[can't yet specify which image to use](https://gitlab.com/gitlab-org/gitlab-runner/issues/4357),
-so we are going to use an Ubuntu 18.04 image to run the jobs.
+Here, we are using a bash script for each stage.
 
 These scripts have the following prerequisites:
 
@@ -73,11 +71,7 @@ start_container () {
         lxc delete -f "$CONTAINER_ID"
     fi
 
-    # Container image is harcoded at the moment, since Custom executor
-    # does not provide the value of `image`. See
-    # https://gitlab.com/gitlab-org/gitlab-runner/issues/4357 for
-    # details.
-    lxc launch ubuntu:18.04 "$CONTAINER_ID"
+    lxc launch "$CUSTOM_ENV_CI_JOB_IMAGE" "$CONTAINER_ID"
 
     # Wait for container to start, we are using systemd to check this,
     # for the sake of brevity.
@@ -98,7 +92,7 @@ start_container () {
 }
 
 install_dependencies () {
-    # Install Git LFS, git comes pre installed with ubuntu image.
+    # Install Git LFS
     lxc exec "$CONTAINER_ID" -- sh -c "curl -s https://packagecloud.io/install/repositories/github/git-lfs/script.deb.sh | sudo bash"
     lxc exec "$CONTAINER_ID" -- sh -c "apt-get install git-lfs"
 
