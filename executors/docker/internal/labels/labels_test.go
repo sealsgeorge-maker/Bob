@@ -4,13 +4,14 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+
 	"gitlab.com/gitlab-org/gitlab-runner/common"
 )
 
 func TestNewLabeler(t *testing.T) {
 	l := NewLabeler(&common.Build{})
 
-	assert.IsType(t, new(defaultLabeler), l)
+	assert.IsType(t, new(labeler), l)
 }
 
 func TestLabels(t *testing.T) {
@@ -49,7 +50,7 @@ func TestLabels(t *testing.T) {
 		"com.gitlab.gitlab-runner.other.label2":    "2",
 	}
 
-	actual := l.Labels("other.label1=1", "other.label2=2")
+	actual := l.Labels(map[string]string{"other.label1": "1", "other.label2": "2"})
 
 	assert.Equal(t, expected, actual)
 }

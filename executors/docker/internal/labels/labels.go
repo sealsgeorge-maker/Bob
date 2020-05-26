@@ -1,8 +1,8 @@
 package labels
 
 import (
+	"fmt"
 	"strconv"
-	"strings"
 
 	"gitlab.com/gitlab-org/gitlab-runner/common"
 )
@@ -11,21 +11,23 @@ const dockerLabelPrefix = "com.gitlab.gitlab-runner"
 
 // Labeler is responsible for handling labelling logic for docker entities - networks, containers.
 type Labeler interface {
-	Labels(otherLabels ...string) map[string]string
+	Labels(otherLabels map[string]string) map[string]string
 }
 
 // NewLabeler returns a new instance of a Labeler bound to this build.
 func NewLabeler(b *common.Build) Labeler {
-	return &defaultLabeler{
+	return &labeler{
 		build: b,
 	}
 }
 
-type defaultLabeler struct {
+type labeler struct {
 	build *common.Build
 }
 
-func (l *defaultLabeler) Labels(otherLabels ...string) map[string]string {
+// Labels returns a map of label to value to be applied to docker entities.
+// Includes a set of defaults. Add additional ones or overwrites in the provided map.
+func (l *labeler) Labels(otherLabels map[string]string) map[string]string {
 	labels := map[string]string{
 		dockerLabelPrefix + ".job.id":          strconv.Itoa(l.build.ID),
 		dockerLabelPrefix + ".job.sha":         l.build.GitInfo.Sha,
@@ -36,11 +38,10 @@ func (l *defaultLabeler) Labels(otherLabels ...string) map[string]string {
 		dockerLabelPrefix + ".runner.id":       l.build.Runner.ShortDescription(),
 		dockerLabelPrefix + ".runner.local_id": strconv.Itoa(l.build.RunnerID),
 	}
-	for _, label := range otherLabels {
-		keyValue := strings.SplitN(label, "=", 2)
-		if len(keyValue) == 2 {
-			labels[dockerLabelPrefix+"."+keyValue[0]] = keyValue[1]
-		}
+
+	for k, v := range otherLabels {
+		labels[fmt.Sprintf("%s.%s", dockerLabelPrefix, k)] = v
 	}
+
 	return labels
 }

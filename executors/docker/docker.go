@@ -419,9 +419,15 @@ func (e *executor) createService(
 	// this will fail potentially some builds if there's name collision
 	_ = e.removeContainer(e.Context, containerName)
 
+	labels := map[string]string{
+		"type":            labelServiceType,
+		"service":         service,
+		"service.version": version,
+	}
+
 	config := &container.Config{
 		Image:  serviceImage.ID,
-		Labels: e.labeler.Labels("type="+labelServiceType, "service="+service, "service.version="+version),
+		Labels: e.labeler.Labels(labels),
 		Env:    append(e.getServiceVariables(), e.BuildShell.Environment...),
 	}
 
@@ -707,7 +713,7 @@ func (e *executor) createContainerConfig(
 		Image:        imageID,
 		Hostname:     hostname,
 		Cmd:          cmd,
-		Labels:       e.labeler.Labels("type=" + containerType),
+		Labels:       e.labeler.Labels(map[string]string{"type": containerType}),
 		Tty:          false,
 		AttachStdin:  true,
 		AttachStdout: true,
@@ -1237,7 +1243,7 @@ func (e *executor) runServiceHealthCheckContainer(service *types.Container, time
 	config := &container.Config{
 		Cmd:    cmd,
 		Image:  waitImage.ID,
-		Labels: e.labeler.Labels("type="+labelWaitType, "wait="+service.ID),
+		Labels: e.labeler.Labels(map[string]string{"type": labelWaitType, "wait": service.ID}),
 		Env:    environment,
 	}
 	hostConfig := &container.HostConfig{
