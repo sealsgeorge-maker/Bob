@@ -73,7 +73,7 @@ start_container () {
         lxc delete -f "$CONTAINER_ID"
     fi
 
-    # The container image is hardcoded, but you can use 
+    # The container image is hardcoded, but you can use
     # the `CI_JOB_IMAGE` predefined variable
     # https://docs.gitlab.com/ee/ci/variables/predefined_variables.html
     # which is available under `CUSTOM_ENV_CI_JOB_IMAGE` to allow the
