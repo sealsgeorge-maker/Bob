@@ -71,7 +71,14 @@ start_container () {
         lxc delete -f "$CONTAINER_ID"
     fi
 
-    lxc launch "$CUSTOM_ENV_CI_JOB_IMAGE" "$CONTAINER_ID"
+    # The container image is hardcoded, but you can use `CI_JOB_IMAGE`
+    # predefined variable
+    # https://docs.gitlab.com/ee/ci/variables/predefined_variables.html
+    # which is available under `CUSTOM_ENV_CI_JOB_IMAGE` to allow the
+    # user to specify the image. The reast of the script assumes that
+    # you are running on an ubuntu image so modifications might be
+    # required.
+    lxc launch ubuntu:18.04 "$CONTAINER_ID"
 
     # Wait for container to start, we are using systemd to check this,
     # for the sake of brevity.
