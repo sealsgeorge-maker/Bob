@@ -3,9 +3,11 @@
 In this example, we use LXD to create a container per build and clean it
 up afterwards.
 
-Here, we are using a bash script for each stage. Users
-[can't yet specify which image to use](https://gitlab.com/gitlab-org/gitlab-runner/issues/4357),
-so we are going to use an Ubuntu 18.04 image to run the jobs.
+Here, we are using a bash script for each stage. Users can specify their
+own image which is exposed as
+[CI_JOB_IMAGE](https://docs.gitlab.com/ee/ci/variables/predefined_variables.html).
+We are just going to use the `ubuntu:18.04` image for simplicity, if you
+want to support multiple images you would have to modify the executor.
 
 These scripts have the following prerequisites:
 
