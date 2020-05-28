@@ -37,7 +37,7 @@ import (
 )
 
 func TestMain(m *testing.M) {
-	DockerPrebuiltImagesPaths = []string{"../../out/helper-images/"}
+	PrebuiltImagesPaths = []string{"../../out/helper-images/"}
 
 	flag.Parse()
 	os.Exit(m.Run())

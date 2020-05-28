@@ -38,23 +38,24 @@ import (
 )
 
 const (
-	DockerExecutorStagePrepare common.ExecutorStage = "docker_prepare"
-	DockerExecutorStageRun     common.ExecutorStage = "docker_run"
-	DockerExecutorStageCleanup common.ExecutorStage = "docker_cleanup"
+	ExecutorStagePrepare common.ExecutorStage = "docker_prepare"
+	ExecutorStageRun     common.ExecutorStage = "docker_run"
+	ExecutorStageCleanup common.ExecutorStage = "docker_cleanup"
 
-	DockerExecutorStageCreatingBuildVolumes common.ExecutorStage = "docker_creating_build_volumes"
-	DockerExecutorStageCreatingServices     common.ExecutorStage = "docker_creating_services"
-	DockerExecutorStageCreatingUserVolumes  common.ExecutorStage = "docker_creating_user_volumes"
-	DockerExecutorStagePullingImage         common.ExecutorStage = "docker_pulling_image"
+	ExecutorStageCreatingBuildVolumes common.ExecutorStage = "docker_creating_build_volumes"
+	ExecutorStageCreatingServices     common.ExecutorStage = "docker_creating_services"
+	ExecutorStageCreatingUserVolumes  common.ExecutorStage = "docker_creating_user_volumes"
+	ExecutorStagePullingImage         common.ExecutorStage = "docker_pulling_image"
 )
 
-var DockerPrebuiltImagesPaths []string
+var PrebuiltImagesPaths []string
 
 var neverRestartPolicy = container.RestartPolicy{Name: "no"}
 
-var errVolumesManagerUndefined = errors.New("volumesManager is undefined")
-
-var errNetworksManagerUndefined = errors.New("networksManager is undefined")
+var (
+	errVolumesManagerUndefined  = errors.New("volumesManager is undefined")
+	errNetworksManagerUndefined = errors.New("networksManager is undefined")
+)
 
 type executor struct {
 	executors.AbstractExecutor
@@ -92,7 +93,7 @@ func init() {
 		logrus.Errorln("Docker executor: unable to detect gitlab-runner folder, prebuilt image helpers will be loaded from DockerHub.", err)
 	}
 
-	DockerPrebuiltImagesPaths = []string{
+	PrebuiltImagesPaths = []string{
 		filepath.Join(runnerFolder, "helper-images"),
 		filepath.Join(runnerFolder, "out/helper-images"),
 	}
@@ -103,7 +104,7 @@ func (e *executor) getServiceVariables() []string {
 }
 
 func (e *executor) pullDockerImage(imageName string, ac *types.AuthConfig) (*types.ImageInspect, error) {
-	e.SetCurrentStage(DockerExecutorStagePullingImage)
+	e.SetCurrentStage(ExecutorStagePullingImage)
 	e.Println("Pulling docker image", imageName, "...")
 
 	ref := imageName
@@ -259,7 +260,7 @@ func (e *executor) getLocalHelperImage() *types.ImageInspect {
 	}
 
 	architecture := e.helperImageInfo.Architecture
-	for _, dockerPrebuiltImagesPath := range DockerPrebuiltImagesPaths {
+	for _, dockerPrebuiltImagesPath := range PrebuiltImagesPaths {
 		dockerPrebuiltImageFilePath := filepath.Join(dockerPrebuiltImagesPath, "prebuilt-"+architecture+prebuiltImageExtension)
 		image, err := e.loadPrebuiltImage(dockerPrebuiltImageFilePath, prebuiltImageName, e.helperImageInfo.Tag)
 		if err != nil {
@@ -592,7 +593,7 @@ func (e *executor) cleanupNetwork(ctx context.Context) error {
 }
 
 func (e *executor) createServices() (err error) {
-	e.SetCurrentStage(DockerExecutorStageCreatingServices)
+	e.SetCurrentStage(ExecutorStageCreatingServices)
 	e.Debugln("Creating services...")
 
 	servicesDefinitions, err := e.getServicesDefinitions()
@@ -951,7 +952,7 @@ func (e *executor) createDependencies() error {
 }
 
 func (e *executor) createVolumes() error {
-	e.SetCurrentStage(DockerExecutorStageCreatingUserVolumes)
+	e.SetCurrentStage(ExecutorStageCreatingUserVolumes)
 	e.Debugln("Creating user-defined volumes...")
 
 	if e.volumesManager == nil {
@@ -977,7 +978,7 @@ func (e *executor) createVolumes() error {
 }
 
 func (e *executor) createBuildVolume() error {
-	e.SetCurrentStage(DockerExecutorStageCreatingBuildVolumes)
+	e.SetCurrentStage(ExecutorStageCreatingBuildVolumes)
 	e.Debugln("Creating build volume...")
 
 	if e.volumesManager == nil {
@@ -1012,7 +1013,7 @@ func (e *executor) createBuildVolume() error {
 }
 
 func (e *executor) Prepare(options common.ExecutorPrepareOptions) error {
-	e.SetCurrentStage(DockerExecutorStagePrepare)
+	e.SetCurrentStage(ExecutorStagePrepare)
 
 	if options.Config.Docker == nil {
 		return errors.New("missing docker configuration")
@@ -1076,7 +1077,7 @@ func (e *executor) prepareBuildsDir(options common.ExecutorPrepareOptions) error
 }
 
 func (e *executor) Cleanup() {
-	e.SetCurrentStage(DockerExecutorStageCleanup)
+	e.SetCurrentStage(ExecutorStageCleanup)
 
 	var wg sync.WaitGroup
 
