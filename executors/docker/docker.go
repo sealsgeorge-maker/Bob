@@ -215,7 +215,7 @@ func (e *executor) loadPrebuiltImage(path, ref, tag string) (*types.ImageInspect
 	}
 	options := types.ImageImportOptions{Tag: tag}
 
-	if err := e.client.ImageImportBlocking(e.Context, source, ref, options); err != nil {
+	if err = e.client.ImageImportBlocking(e.Context, source, ref, options); err != nil {
 		return nil, fmt.Errorf("failed to import image: %w", err)
 	}
 
@@ -746,17 +746,17 @@ func (e *executor) watchContainer(ctx context.Context, id string, input io.Reade
 	// Copy any output to the build trace
 	stdoutErrCh := make(chan error)
 	go func() {
-		_, err := stdcopy.StdCopy(e.Trace, e.Trace, hijacked.Reader)
-		stdoutErrCh <- err
+		_, errCopy := stdcopy.StdCopy(e.Trace, e.Trace, hijacked.Reader)
+		stdoutErrCh <- errCopy
 	}()
 
 	// Write the input to the container and close its STDIN to get it to finish
 	stdinErrCh := make(chan error)
 	go func() {
-		_, err := io.Copy(hijacked.Conn, input)
+		_, errCopy := io.Copy(hijacked.Conn, input)
 		hijacked.CloseWrite()
-		if err != nil {
-			stdinErrCh <- err
+		if errCopy != nil {
+			stdinErrCh <- errCopy
 		}
 	}()
 
