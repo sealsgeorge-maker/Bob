@@ -4,7 +4,7 @@ In this example, we use LXD to create a container per build and clean it
 up afterwards.
 
 Here, we are using a bash script for each stage. Users
-[can't yet specify which image to use](https://gitlab.com/gitlab-org/gitlab-runner/issues/4357),
+[can't yet specify which image to use](https://gitlab.com/gitlab-org/gitlab-runner/-/issues/4357),
 so we are going to use an Ubuntu 18.04 image to run the jobs.
 
 These scripts have the following prerequisites:
@@ -75,7 +75,7 @@ start_container () {
 
     # Container image is harcoded at the moment, since Custom executor
     # does not provide the value of `image`. See
-    # https://gitlab.com/gitlab-org/gitlab-runner/issues/4357 for
+    # https://gitlab.com/gitlab-org/gitlab-runner/-/issues/4357 for
     # details.
     lxc launch ubuntu:18.04 "$CONTAINER_ID"
 
