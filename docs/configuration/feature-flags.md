@@ -6,20 +6,20 @@ Feature flags are toggles that allow you to enable or disable specific features.
 
 - For beta features that are made available for volunteers to test, but that are not ready to be enabled for all users.
 
-    Beta features are sometimes incomplete or need further testing. A user who wants to use a beta feature
-    can choose to accept the risk and explicitly enable the feature with a feature flag. Other users who
-    do not need the feature or who are not willing to accept the risk on their system have the
-    feature disabled by default and are not impacted by possible bugs and regressions.
+  Beta features are sometimes incomplete or need further testing. A user who wants to use a beta feature
+  can choose to accept the risk and explicitly enable the feature with a feature flag. Other users who
+  do not need the feature or who are not willing to accept the risk on their system have the
+  feature disabled by default and are not impacted by possible bugs and regressions.
 
 - For breaking changes that result in functionality deprecation or feature removal in the near future.
 
-    As the product evolves, features are sometimes changed or removed entirely. Known bugs are often fixed,
-    but in some cases, users have already found a workaround for a bug that affected them; forcing users
-    to adopt the standardized bug fix might cause other problems with their customized configurations.
+  As the product evolves, features are sometimes changed or removed entirely. Known bugs are often fixed,
+  but in some cases, users have already found a workaround for a bug that affected them; forcing users
+  to adopt the standardized bug fix might cause other problems with their customized configurations.
 
-    In such cases, the feature flag is used to switch from the old behavior to the new one on demand. This
-    allows users to adopt new versions of the product while giving them time to plan for a smooth, permanent
-    transition from the old behavior to the new behavior.
+  In such cases, the feature flag is used to switch from the old behavior to the new one on demand. This
+  allows users to adopt new versions of the product while giving them time to plan for a smooth, permanent
+  transition from the old behavior to the new behavior.
 
 Feature flags are toggled using environment variables. To:
 
