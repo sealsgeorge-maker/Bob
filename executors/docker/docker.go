@@ -53,11 +53,6 @@ const (
 var PrebuiltImagesPaths []string
 
 const (
-	AuthConfigSourceNameUserVariable = "$DOCKER_AUTH_CONFIG"
-	AuthConfigSourceNameJobPayload   = "job payload (GitLab Registry)"
-
-	labelTypeKey     = "type"
-	labelCacheType   = "cache"
 	labelServiceType = "service"
 	labelWaitType    = "wait"
 )
@@ -453,6 +448,23 @@ func (e *executor) createService(
 	}
 
 	return fakeContainer(resp.ID, containerName), nil
+}
+
+func (e *executor) createHostConfigForService() *container.HostConfig {
+	return &container.HostConfig{
+		DNS:           e.Config.Docker.DNS,
+		DNSSearch:     e.Config.Docker.DNSSearch,
+		RestartPolicy: neverRestartPolicy,
+		ExtraHosts:    e.Config.Docker.ExtraHosts,
+		Privileged:    e.Config.Docker.Privileged,
+		NetworkMode:   e.networkMode,
+		Binds:         e.volumesManager.Binds(),
+		ShmSize:       e.Config.Docker.ShmSize,
+		Tmpfs:         e.Config.Docker.ServicesTmpfs,
+		LogConfig: container.LogConfig{
+			Type: "json-file",
+		},
+	}
 }
 
 func (e *executor) networkConfig(aliases []string) *network.NetworkingConfig {
@@ -1001,20 +1013,6 @@ func (e *executor) createDependencies() error {
 		e.createServices,
 	}
 
-	if e.Build.IsFeatureFlagOn(featureflags.UseLegacyVolumesMountingOrder) {
-		// TODO: Remove in 13.0 https://gitlab.com/gitlab-org/gitlab-runner/issues/4180
-		createDependenciesStrategy = []func() error{
-			e.createLabeler,
-			e.createNetworksManager,
-			e.createBuildNetwork,
-			e.bindDevices,
-			e.createVolumesManager,
-			e.createBuildVolume,
-			e.createServices,
-			e.createVolumes,
-		}
-	}
-
 	for _, setup := range createDependenciesStrategy {
 		err := setup()
 		if err != nil {
@@ -1240,20 +1238,8 @@ func (e *executor) runServiceHealthCheckContainer(service *types.Container, time
 
 	cmd := []string{"gitlab-runner-helper", "health-check"}
 
-	config := &container.Config{
-		Cmd:    cmd,
-		Image:  waitImage.ID,
-		Labels: e.labeler.Labels(map[string]string{"type": labelWaitType, "wait": service.ID}),
-		Env:    environment,
-	}
-	hostConfig := &container.HostConfig{
-		RestartPolicy: neverRestartPolicy,
-		Links:         []string{service.Names[0] + ":service"},
-		NetworkMode:   e.networkMode,
-		LogConfig: container.LogConfig{
-			Type: "json-file",
-		},
-	}
+	config := e.createConfigForServiceHealthCheckContainer(service, cmd, waitImage, environment)
+	hostConfig := e.createHostConfigForServiceHealthCheck(service)
 
 	e.Debugln(fmt.Sprintf("Creating service healthcheck container %s...", containerName))
 	resp, err := e.client.ContainerCreate(e.Context, config, hostConfig, nil, containerName)
@@ -1297,7 +1283,7 @@ func (e *executor) createConfigForServiceHealthCheckContainer(
 	return &container.Config{
 		Cmd:    cmd,
 		Image:  waitImage.ID,
-		Labels: e.labels(e.containerTypeLabel(labelWaitType), "wait="+service.ID),
+		Labels: e.labeler.Labels(map[string]string{"type": labelWaitType, "wait": service.ID}),
 		Env:    environment,
 	}
 }

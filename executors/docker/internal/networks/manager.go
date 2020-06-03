@@ -67,7 +67,11 @@ func (m *manager) Create(ctx context.Context, networkMode string) (container.Net
 
 	m.logger.Debugln("Creating build network ", networkName)
 
-	networkResponse, err := m.client.NetworkCreate(ctx, networkName, types.NetworkCreate{Labels: m.labeler.Labels(map[string]string{})})
+	networkResponse, err := m.client.NetworkCreate(
+		ctx,
+		networkName,
+		types.NetworkCreate{Labels: m.labeler.Labels(map[string]string{})},
+	)
 	if err != nil {
 		return "", err
 	}

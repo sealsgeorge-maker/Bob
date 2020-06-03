@@ -33,7 +33,9 @@ func TestNewDefaultManager(t *testing.T) {
 func newDefaultManager() *manager {
 	b := &common.Build{
 		ProjectRunnerID: 0,
-		Runner:          &common.RunnerConfig{},
+		Runner: &common.RunnerConfig{
+			RunnerCredentials: common.RunnerCredentials{Token: "test-token"},
+		},
 		JobResponse: common.JobResponse{
 			JobInfo: common.JobInfo{
 				ProjectID: 0,
@@ -82,19 +84,12 @@ func TestCreateNetwork(t *testing.T) {
 		"network create per-build network": {
 			networkMode:         "",
 			networkPerBuild:     "true",
-			expectedNetworkMode: container.NetworkMode("runner--project-0-concurrent-0-job-0-network"),
+			expectedNetworkMode: container.NetworkMode("runner-test-tok-project-0-concurrent-0-job-0-network"),
 			clientAssertions: func(mc *docker.MockClient) {
-				mc.On(
-					"NetworkCreate",
+				mc.On("NetworkCreate",
 					mock.Anything,
 					mock.AnythingOfType("string"),
-<<<<<<< HEAD
 					mock.AnythingOfType("types.NetworkCreate"),
-=======
-					types.NetworkCreate{
-						Labels: testLabels,
-					},
->>>>>>> label docker networks in the same way as containers.
 				).
 					Return(types.NetworkCreateResponse{ID: "test-network"}, nil).
 					Once()
