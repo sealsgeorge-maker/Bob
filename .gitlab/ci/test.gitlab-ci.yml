@@ -35,7 +35,8 @@ check feature flags docs:
   extends:
   - .merge_request_pipelines
   - .no_cache_and_dependencies
-  needs: []
+  needs:
+  - 'prepare done'
   script:
   - cp docs/configuration/feature-flags.md docs/configuration/feature-flags.md.orig
   - make update_feature_flags_docs
@@ -61,7 +62,8 @@ check modules:
   - .merge_request_pipelines
   - .except_docs
   - .no_cache_and_dependencies
-  needs: []
+  needs:
+  - 'prepare done'
   script:
   - make check_modules
 
@@ -71,7 +73,8 @@ check mocks:
   - .merge_request_pipelines
   - .except_docs
   - .no_cache_and_dependencies
-  needs: []
+  needs:
+  - 'prepare done'
   script:
   - make check_mocks
 

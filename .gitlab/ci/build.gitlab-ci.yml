@@ -4,9 +4,9 @@
   - .except_docs
   stage: build
   needs:
-  # prebuild done is used as a sentinel for "Prebuild" stage completion, so we can kick off builds without
-  # waiting for the Test stage
-  - prebuild done
+  # prepare done is used as a sentinel for "Prepare" stage completion, so we can kick off builds without
+  # waiting for the Prebuild stage
+  - prepare done
   script:
   - source ci/touch_make_dependencies
   - export platforms=$(echo $CI_JOB_NAME | sed 's|binaries ||')
