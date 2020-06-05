@@ -365,7 +365,7 @@ func TestPrepareFailureOnBuildError(t *testing.T) {
 	}
 	err = build.Run(&Config{}, &Trace{Writer: os.Stdout})
 
-	expectedErr := &BuildError{}
+	expectedErr := new(BuildError)
 	assert.True(t, errors.Is(err, expectedErr), "expected: %#v, got: %#v", expectedErr, err)
 }
 
