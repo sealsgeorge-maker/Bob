@@ -2,16 +2,12 @@ package common
 
 import (
 	"errors"
-	"fmt"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 )
 
 func TestBuildErrorIs(t *testing.T) {
-	basicErr := errors.New("basic operation failed")
-	wrappedErr := fmt.Errorf("complex operation failed: %w", basicErr)
-
 	tests := map[string]struct {
 		err    error
 		target error
@@ -26,11 +22,6 @@ func TestBuildErrorIs(t *testing.T) {
 			err:    &BuildError{FailureReason: ScriptFailure},
 			target: &BuildError{FailureReason: RunnerSystemFailure},
 			is:     false,
-		},
-		"wrapped inner error": {
-			err:    &BuildError{Inner: wrappedErr},
-			target: basicErr,
-			is:     true,
 		},
 		"not matching errors": {
 			err:    &BuildError{},
