@@ -669,13 +669,13 @@ func (b *Build) setTraceStatus(trace JobTrace, err error) {
 			failureReason = ScriptFailure
 		}
 
-		trace.Complete(err, failureReason)
+		trace.Fail(err, failureReason)
 
 		return
 	}
 
 	logger.Errorln("Job failed (system failure):", err)
-	trace.Complete(err, RunnerSystemFailure)
+	trace.Fail(err, RunnerSystemFailure)
 }
 
 func (b *Build) CurrentExecutorStage() ExecutorStage {

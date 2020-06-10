@@ -470,9 +470,9 @@ func (mr *RunCommand) processRunner(id int, runner *common.RunnerConfig, runners
 	defer func() {
 		if err != nil {
 			fmt.Fprintln(trace, err.Error())
-			trace.Complete(err, common.RunnerSystemFailure)
+			trace.Fail(err, common.RunnerSystemFailure)
 		} else {
-			trace.Complete(nil, common.NoneFailure)
+			trace.Success()
 		}
 	}()
 

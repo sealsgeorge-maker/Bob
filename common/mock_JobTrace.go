@@ -13,8 +13,8 @@ type MockJobTrace struct {
 	mock.Mock
 }
 
-// Complete provides a mock function with given fields: err, failureReason
-func (_m *MockJobTrace) Complete(err error, failureReason JobFailureReason) {
+// Fail provides a mock function with given fields: err, failureReason
+func (_m *MockJobTrace) Fail(err error, failureReason JobFailureReason) {
 	_m.Called(err, failureReason)
 }
 

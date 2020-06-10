@@ -23,7 +23,6 @@ const (
 )
 
 const (
-	NoneFailure         JobFailureReason = ""
 	ScriptFailure       JobFailureReason = "script_failure"
 	RunnerSystemFailure JobFailureReason = "runner_system_failure"
 	JobExecutionTimeout JobFailureReason = "job_execution_timeout"
@@ -371,7 +370,7 @@ type FailuresCollector interface {
 type JobTrace interface {
 	io.Writer
 	Success()
-	Complete(err error, failureReason JobFailureReason)
+	Fail(err error, failureReason JobFailureReason)
 	SetCancelFunc(cancelFunc context.CancelFunc)
 	SetFailuresCollector(fc FailuresCollector)
 	SetMasked(values []string)
