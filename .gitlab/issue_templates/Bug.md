@@ -7,7 +7,7 @@ Briefly summarize the bug
 ## Steps to reproduce
 
 <!--
-What do you need to do to reproduce the bug? Please include job definitions or git repository structure if relevent
+What do you need to do to reproduce the bug? Please include job definitions or git repository structure if relevant
 -->
 
 <!--
