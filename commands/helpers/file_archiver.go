@@ -65,14 +65,17 @@ func (c *fileArchiver) enumerate() error {
 
 	c.wd = wd
 
-	files, stats, err := match(context.Background(), wd, c.Paths, c.Exclude, c.Untracked)
+	includes := deprecated14PatternCheck(wd, c.Paths)
+	excludes := deprecated14PatternCheck(wd, c.Exclude)
+
+	files, stats, err := match(context.Background(), wd, includes, excludes, c.Untracked)
 	if err != nil {
 		return err
 	}
 
 	if c.Untracked {
 		logrus.Infof(
-			"found %d files and directories (%d matched, %d untracked, %v) in %v",
+			"found %d files and directories (%d matched, %d untracked, %s) in %v",
 			stats.Files+stats.Untracked,
 			stats.Files,
 			stats.Untracked,
@@ -81,7 +84,7 @@ func (c *fileArchiver) enumerate() error {
 		)
 	} else {
 		logrus.Infof(
-			"found %d files and directories (%v) in %v",
+			"found %d files and directories (%s) in %v",
 			stats.Files,
 			units.HumanSize(float64(stats.TotalSize)),
 			stats.Duration,
@@ -89,18 +92,21 @@ func (c *fileArchiver) enumerate() error {
 	}
 
 	// convert absolute path to relative, to bridge with existing code
-	{
-		dir := filepath.ToSlash(wd)
-
-		c.files = make(map[string]os.FileInfo, len(files))
-		for path, fi := range files {
-			path = filepath.ToSlash(path)
-			path = strings.TrimPrefix(path, dir)
-			path = strings.TrimPrefix(path, "/")
-
-			c.files[path] = fi
-		}
-	}
+	// this can eventually be removed once all archivers handle this themselves
+	c.convertToRelativePaths(files)
 
 	return nil
+}
+
+func (c *fileArchiver) convertToRelativePaths(files map[string]os.FileInfo) {
+	dir := filepath.ToSlash(c.wd)
+
+	c.files = make(map[string]os.FileInfo, len(files))
+	for path, fi := range files {
+		path = filepath.ToSlash(path)
+		path = strings.TrimPrefix(path, dir)
+		path = strings.TrimPrefix(path, "/")
+
+		c.files[path] = fi
+	}
 }
