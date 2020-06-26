@@ -111,13 +111,13 @@
   extends:
   - .windows1903
   needs:
-  - 'windows 1903 tests'
+  - 'windows 1809 tests'
 
 .release_windows1909:
   extends:
   - .windows1909
   needs:
-  - 'windows 1909 tests'
+  - 'windows 1809 tests'
 
 development S3:
   extends:
