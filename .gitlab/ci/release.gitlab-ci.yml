@@ -17,7 +17,8 @@
     GIT_LFS_S390X_CHECKSUM: "8d3d5bb5ed98fe8df788011e890e2d47351ccec8bf47b679576b375840eb0610"
   needs:
   - 'helper images'
-  - 'test coverage report'
+  - job: 'test coverage report'
+    artifacts: false
   - 'binaries linux/386 linux/amd64 linux/arm linux/arm64 linux/s390x'
   - 'package-deb'
   script:
@@ -35,7 +36,8 @@
     GIT_LFS_256_CHECKSUM: "ca05b0b9bd39d99665045776a5d0d5c7bfa2605a6118c2f489bfd40c2c3e4f2c"
   needs:
   - 'helper images'
-  - 'test coverage report'
+  - job: 'test coverage report'
+    artifacts: false
   - 'binaries windows/386 windows/amd64'
   before_script:
   - if (Test-Path env:GPG_KEY) { Remove-Item Env:GPG_KEY }
@@ -56,7 +58,8 @@
   - .release
   needs:
   - 'helper images'
-  - 'test coverage report'
+  - job: 'test coverage report'
+    artifacts: false
   - 'binaries darwin/amd64'
   - 'binaries freebsd/386 freebsd/amd64 freebsd/arm'
   - 'binaries linux/386 linux/amd64 linux/arm linux/arm64 linux/s390x'
@@ -79,7 +82,8 @@
   extends:
   - .release
   needs:
-  - 'test coverage report'
+  - job: 'test coverage report'
+    artifacts: false
   - 'package-deb'
   - 'package-rpm'
   script:
@@ -105,19 +109,22 @@
   extends:
   - .windows1809
   needs:
-  - 'windows 1809 tests'
+  - job: 'windows 1809 tests'
+    artifacts: false
 
 .release_windows1903:
   extends:
   - .windows1903
   needs:
-  - 'windows 1809 tests'
+  - job: 'windows 1809 tests'
+    artifacts: false
 
 .release_windows1909:
   extends:
   - .windows1909
   needs:
-  - 'windows 1809 tests'
+  - job: 'windows 1809 tests'
+    artifacts: false
 
 development S3:
   extends:
