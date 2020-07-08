@@ -1,5 +1,5 @@
 variables:
-  CI_IMAGE: registry.gitlab.com/gitlab-org/gitlab-runner/ci:1.13.8-6
+  CI_IMAGE: registry.gitlab.com/gitlab-org/gitlab-runner/ci:1.13.8-8
   GOROOT: /usr/local/go
   # Following variables are used in some jobs to install specified software
   RELEASE_INDEX_GEN_VERSION: "latest"
@@ -70,7 +70,7 @@ before_script:
 
 .docker_qemu:
   before_script:
-    - docker run --rm --privileged multiarch/qemu-user-static --reset -p yes
+  - docker run --rm --privileged docker/binfmt:a7996909642ee92942dcd6cff44b9b95f08dad64
 
 .windows_base:
   variables:
