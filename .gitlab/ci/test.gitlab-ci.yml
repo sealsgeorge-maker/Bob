@@ -136,7 +136,7 @@ unit test with race:
   needs:
   - 'tests definitions'
   - 'clone test repo'
-  parallel: 8
+  parallel: 10
   variables:
     GOROOT: "C:\\Go"
   before_script:
@@ -198,8 +198,10 @@ git 1.7.1:
 
 integration_k8s:
   extends:
-    - .merge_request_pipelines
-    - .docker
+  - .merge_request_pipelines
+  - .docker
+  needs:
+  - 'prepare done'
   stage: test
   services:
   - name: registry.gitlab.com/gitlab-org/cluster-integration/test-utils/k3s-gitlab-ci/releases/v1.16.7-k3s1
