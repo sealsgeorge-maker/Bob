@@ -36,9 +36,9 @@
     GIT_LFS_256_CHECKSUM: "ca05b0b9bd39d99665045776a5d0d5c7bfa2605a6118c2f489bfd40c2c3e4f2c"
   needs:
   - 'helper images'
+  - 'binaries windows/386 windows/amd64'
   - job: 'test coverage report'
     artifacts: false
-  - 'binaries windows/386 windows/amd64'
   before_script:
   - if (Test-Path env:GPG_KEY) { Remove-Item Env:GPG_KEY }
   script:
@@ -58,8 +58,7 @@
   - .release
   needs:
   - 'helper images'
-  - job: 'test coverage report'
-    artifacts: false
+  - 'test coverage report'
   - 'binaries darwin/amd64'
   - 'binaries freebsd/386 freebsd/amd64 freebsd/arm'
   - 'binaries linux/386 linux/amd64 linux/arm linux/arm64 linux/s390x'
@@ -144,21 +143,27 @@ development docker images:
 
 development servercore1809 helper docker image:
   extends:
-  - .release_windows_docker_images
   - .release_development
   - .release_windows1809
+  # .release_windows_docker_images needs to be last because of the way `needs` arrays are merged:
+  #   https://docs.gitlab.com/ee/ci/yaml/#merge-details
+  - .release_windows_docker_images
 
 development servercore1903 helper docker image:
   extends:
-  - .release_windows_docker_images
   - .release_development
   - .release_windows1903
+  # .release_windows_docker_images needs to be last because of the way `needs` arrays are merged:
+  #   https://docs.gitlab.com/ee/ci/yaml/#merge-details
+  - .release_windows_docker_images
 
 development servercore1909 helper docker image:
   extends:
-  - .release_windows_docker_images
   - .release_development
   - .release_windows1909
+  # .release_windows_docker_images needs to be last because of the way `needs` arrays are merged:
+  #   https://docs.gitlab.com/ee/ci/yaml/#merge-details
+  - .release_windows_docker_images
 
 bleeding edge S3:
   extends:
@@ -186,9 +191,11 @@ bleeding edge docker images:
 
 bleeding edge servercore1809 docker images:
   extends:
-  - .release_windows_docker_images
   - .release_bleeding_edge
   - .release_windows1809
+  # .release_windows_docker_images needs to be last because of the way `needs` arrays are merged:
+  #   https://docs.gitlab.com/ee/ci/yaml/#merge-details
+  - .release_windows_docker_images
   variables:
     PUSH_TO_DOCKER_HUB: "true"
   environment:
@@ -197,9 +204,11 @@ bleeding edge servercore1809 docker images:
 
 bleeding edge servercore1903 docker images:
   extends:
-  - .release_windows_docker_images
   - .release_bleeding_edge
   - .release_windows1903
+  # .release_windows_docker_images needs to be last because of the way `needs` arrays are merged:
+  #   https://docs.gitlab.com/ee/ci/yaml/#merge-details
+  - .release_windows_docker_images
   variables:
     PUSH_TO_DOCKER_HUB: "true"
   environment:
@@ -208,9 +217,11 @@ bleeding edge servercore1903 docker images:
 
 bleeding edge servercore1909 docker images:
   extends:
-  - .release_windows_docker_images
   - .release_bleeding_edge
   - .release_windows1909
+  # .release_windows_docker_images needs to be last because of the way `needs` arrays are merged:
+  #   https://docs.gitlab.com/ee/ci/yaml/#merge-details
+  - .release_windows_docker_images
   variables:
     PUSH_TO_DOCKER_HUB: "true"
   environment:
@@ -243,9 +254,11 @@ stable docker images:
 
 stable servercore1809 docker images:
   extends:
-  - .release_windows_docker_images
   - .release_stable
   - .release_windows1809
+  # .release_windows_docker_images needs to be last because of the way `needs` arrays are merged:
+  #   https://docs.gitlab.com/ee/ci/yaml/#merge-details
+  - .release_windows_docker_images
   variables:
     PUSH_TO_DOCKER_HUB: "true"
   environment:
@@ -254,9 +267,11 @@ stable servercore1809 docker images:
 
 stable servercore1903 docker images:
   extends:
-  - .release_windows_docker_images
   - .release_stable
   - .release_windows1903
+  # .release_windows_docker_images needs to be last because of the way `needs` arrays are merged:
+  #   https://docs.gitlab.com/ee/ci/yaml/#merge-details
+  - .release_windows_docker_images
   variables:
     PUSH_TO_DOCKER_HUB: "true"
   environment:
@@ -265,9 +280,11 @@ stable servercore1903 docker images:
 
 stable servercore1909 docker images:
   extends:
-  - .release_windows_docker_images
   - .release_stable
   - .release_windows1909
+  # .release_windows_docker_images needs to be last because of the way `needs` arrays are merged:
+  #   https://docs.gitlab.com/ee/ci/yaml/#merge-details
+  - .release_windows_docker_images
   variables:
     PUSH_TO_DOCKER_HUB: "true"
   environment:
