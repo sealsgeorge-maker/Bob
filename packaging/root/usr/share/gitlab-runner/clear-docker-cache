@@ -1,15 +1,87 @@
 #!/bin/sh
 
+#########################################################################################
+#  SCRIPT: clear-docker-cache.sh
+#  Description: Used to cleanup old docker containers, build directories, volumes and images
+######################################################################################
 set -e
-docker version >/dev/null 2>/dev/null
 
-echo Clearing docker cache...
+DOCKER_VERSION=$(docker version --format '{{.Server.Version}}')
 
-CONTAINERS=$(docker ps -a -q \
-             --filter=status=exited \
-             --filter=status=dead \
-             --filter=label=com.gitlab.gitlab-runner.type=cache)
+usage()
+{
+   echo ""
+   echo "Usage: $0 -c -a -v"
+   echo  "\t-c Show docker disk usage"
+   echo  "\t-a Remove all unused containers (both dangling and unreferenced)"
+   echo  "\t-v Remove all unused containers (both dangling and unreferenced) and volumes"
+   exit 1 # Exit script after printing usage
+}
 
-if [ -n "${CONTAINERS}" ]; then
-    docker rm -v ${CONTAINERS}
+
+
+while getopts "c a v" opt
+do
+   case "$opt" in
+      c ) checkDiskUsage="true" ;;
+      a ) pruneAll="true" ;;
+      v ) pruneAllWithVolume="true" ;;
+      ? ) usage ;; # Print usage
+   esac
+done
+
+# Print usage in case 
+if [ -z "$checkDiskUsage" ] && [ -z "$pruneAll" ] && [ -z "$pruneAllWithVolume" ]
+then
+   echo "Some or all of the parameters are empty";
+   usage
 fi
+
+echo  "\nStart Docker Clean Up"
+echo  "---------------------\n"
+echo  "Current Docker version\n"
+
+docker version #show docker version information
+
+REQUIRED_VERSION=1.13
+# requires API 1.25++ or version 1.13
+if [ "$checkDiskUsage" = "true" ];
+then
+  if  awk 'BEGIN {exit !('$DOCKER_VERSION' >= '$REQUIRED_VERSION')}'; 
+    then
+    echo  "\nShow docker disk usage"
+    echo  "----------------------\n"
+    docker system df
+  else
+        echo "ERROR: The client and daemon API must both be at least 1.25 to use this command."
+  fi
+fi
+
+# requires API 1.25++ or version 1.13
+
+if [ "$pruneAll" = "true" ];
+then
+  if  awk 'BEGIN {exit !('$DOCKER_VERSION' >= '$REQUIRED_VERSION')}'; 
+    then
+    echo  "\nCheck and remove all unused containers (both dangling and unreferenced)"
+    echo  "-----------------------------------------------------------------------\n\n"
+    docker system prune -af --filter label=com.gitlab.gitlab-runner.type=cache
+  else
+        echo "ERROR: The client and daemon API must both be at least 1.25 to use this command."
+  fi
+fi
+
+# requires API 1.25++ or version 1.13
+if [ "$pruneAllWithVolume" = "true" ];
+then
+  if  awk 'BEGIN {exit !('$DOCKER_VERSION' >= '$REQUIRED_VERSION')}'; 
+    then
+    echo  "\nCheck and remove all unused containers (both dangling and unreferenced) including volumes."
+    echo  "------------------------------------------------------------------------------------------\n\n"
+    docker system prune --volumes -af --filter label=com.gitlab.gitlab-runner.type=cache
+  else
+        echo "ERROR: The client and daemon API must both be at least 1.25 to use this command."
+  fi
+fi
+
+echo  "\n\nDocker cleanup script completed.\n\n"
