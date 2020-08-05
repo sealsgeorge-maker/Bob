@@ -2544,6 +2544,53 @@ func TestSetupBuildPod(t *testing.T) {
 				assert.Empty(t, pod.Spec.SecurityContext, "Security context should be empty")
 			},
 		},
+		"supports pod node affinities": {
+			RunnerConfig: common.RunnerConfig{
+				RunnerSettings: common.RunnerSettings{
+					Kubernetes: &common.KubernetesConfig{
+						Namespace: "default",
+						Affinity: common.KubernetesAffinity{
+							NodeAffinity: &common.KubernetesNodeAffinity{
+								PreferredDuringSchedulingIgnoredDuringExecution: []common.PreferredSchedulingTerm{
+									{
+										Weight:     100,
+										Preference: common.NodeSelectorTerm{
+											MatchExpressions: []common.NodeSelectorRequirement{
+												{
+													Key:      "cpu_speed",
+													Operator: "IN",
+													Values:   []string{"fast"},
+												},
+											},
+										},
+									},
+									{
+										Weight:     50,
+										Preference: common.NodeSelectorTerm{
+											MatchExpressions: []common.NodeSelectorRequirement{
+												{
+													Key:      "kubernetes.io/e2e-az-name",
+													Operator: "IN",
+													Values:   []string{"e2e-az1", "e2e-az2"},
+												},
+											},
+										},
+									},
+								},
+							},
+						},
+					},
+				},
+			},
+			VerifyFn: func(t *testing.T, test setupBuildPodTestDef, pod *api.Pod) {
+				assert.Equal(t, 2, len(pod.Spec.Affinity.NodeAffinity.PreferredDuringSchedulingIgnoredDuringExecution))
+				assert.Equal(t, int32(100), pod.Spec.Affinity.NodeAffinity.PreferredDuringSchedulingIgnoredDuringExecution[0].Weight)
+				assert.Equal(t, int32(50), pod.Spec.Affinity.NodeAffinity.PreferredDuringSchedulingIgnoredDuringExecution[1].Weight)
+				assert.Equal(t, 1, len(pod.Spec.Affinity.NodeAffinity.PreferredDuringSchedulingIgnoredDuringExecution[0].Preference.MatchExpressions))
+				assert.Equal(t, string("cpu_speed"), pod.Spec.Affinity.NodeAffinity.PreferredDuringSchedulingIgnoredDuringExecution[0].Preference.MatchExpressions[0].Key)
+				assert.Equal(t, []string{"fast"}, pod.Spec.Affinity.NodeAffinity.PreferredDuringSchedulingIgnoredDuringExecution[0].Preference.MatchExpressions[0].Values)
+			},
+		},
 		"supports services as host aliases": {
 			RunnerConfig: common.RunnerConfig{
 				RunnerSettings: common.RunnerSettings{

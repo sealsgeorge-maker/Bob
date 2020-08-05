@@ -197,6 +197,37 @@ func TestConfigParse(t *testing.T) {
 				assert.Equal(t, "image", config.Runners[0].Docker.Image)
 			},
 		},
+		//nolint:lll
+		"check pod affinities": {
+			config: `
+				[[runners]]
+				  [runners.kubernetes]
+					[runners.kubernetes.affinity]
+						[runners.kubernetes.affinity.node_affinity]
+					  [[runners.kubernetes.affinity.node_affinity.preferred_during_scheduling_ignored_during_execution]]
+						weight = 100
+                        [runners.kubernetes.affinity.node_affinity.preferred_during_scheduling_ignored_during_execution.preference]
+                        [[runners.kubernetes.affinity.node_affinity.preferred_during_scheduling_ignored_during_execution.preference.match_expressions]]
+						key = "cpu_speed"
+						operator = "In"
+						values = ["fast"]
+					  [[runners.kubernetes.affinity.node_affinity.preferred_during_scheduling_ignored_during_execution]]
+						weight = 50
+						[runners.kubernetes.affinity.node_affinity.preferred_during_scheduling_ignored_during_execution.preference]
+                        [[runners.kubernetes.affinity.node_affinity.preferred_during_scheduling_ignored_during_execution.preference.match_expressions]]
+						key = "core_count"
+						operator = "In"
+						values = ["heigh"]
+			`,
+			validateConfig: func(t *testing.T, config *Config) {
+				require.Equal(t, 1, len(config.Runners))
+				require.Equal(t, 2, len(config.Runners[0].Kubernetes.Affinity.NodeAffinity.PreferredDuringSchedulingIgnoredDuringExecution))
+				assert.Equal(t, int32(100), config.Runners[0].Kubernetes.Affinity.NodeAffinity.PreferredDuringSchedulingIgnoredDuringExecution[0].Weight)
+				assert.Equal(t, NodeSelectorOperator("In"), config.Runners[0].Kubernetes.Affinity.NodeAffinity.PreferredDuringSchedulingIgnoredDuringExecution[0].Preference.MatchExpressions[0].Operator)
+				assert.Equal(t, "cpu_speed", config.Runners[0].Kubernetes.Affinity.NodeAffinity.PreferredDuringSchedulingIgnoredDuringExecution[0].Preference.MatchExpressions[0].Key)
+				assert.Equal(t, "fast", config.Runners[0].Kubernetes.Affinity.NodeAffinity.PreferredDuringSchedulingIgnoredDuringExecution[0].Preference.MatchExpressions[0].Values[0])
+			},
+		},
 	}
 
 	for tn, tt := range tests {

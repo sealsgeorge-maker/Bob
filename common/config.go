@@ -229,6 +229,7 @@ type KubernetesConfig struct {
 	PullPolicy                       KubernetesPullPolicy         `toml:"pull_policy,omitempty" json:"pull_policy" long:"pull-policy" env:"KUBERNETES_PULL_POLICY" description:"Policy for if/when to pull a container image (never, if-not-present, always). The cluster default will be used if not set"`
 	NodeSelector                     map[string]string            `toml:"node_selector,omitempty" json:"node_selector" long:"node-selector" env:"KUBERNETES_NODE_SELECTOR" description:"A toml table/json object of key=value. Value is expected to be a string. When set this will create pods on k8s nodes that match all the key=value pairs."`
 	NodeTolerations                  map[string]string            `toml:"node_tolerations,omitempty" json:"node_tolerations" long:"node-tolerations" env:"KUBERNETES_NODE_TOLERATIONS" description:"A toml table/json object of key=value:effect. Value and effect are expected to be strings. When set, pods will tolerate the given taints. Only one toleration is supported through environment variable configuration."`
+	Affinity                         KubernetesAffinity           `toml:"affinity,omitempty" json:"node_affinity" long:"node-affinity" description:"Kubernetes Node Affinity Settings"`
 	ImagePullSecrets                 []string                     `toml:"image_pull_secrets,omitempty" json:"image_pull_secrets" long:"image-pull-secrets" env:"KUBERNETES_IMAGE_PULL_SECRETS" description:"A list of image pull secrets that are used for pulling docker image"`
 	HelperImage                      string                       `toml:"helper_image,omitempty" json:"helper_image" long:"helper-image" env:"KUBERNETES_HELPER_IMAGE" description:"[ADVANCED] Override the default helper image used to clone repos and upload artifacts"`
 	TerminationGracePeriodSeconds    int64                        `toml:"terminationGracePeriodSeconds,omitzero" json:"terminationGracePeriodSeconds" long:"terminationGracePeriodSeconds" env:"KUBERNETES_TERMINATIONGRACEPERIODSECONDS" description:"Duration after the processes running in the pod are sent a termination signal and the time when the processes are forcibly halted with a kill signal."`
@@ -295,6 +296,48 @@ type KubernetesPodSecurityContext struct {
 	RunAsUser          *int64  `toml:"run_as_user,omitempty" long:"run-as-user" env:"KUBERNETES_POD_SECURITY_CONTEXT_RUN_AS_USER" description:"The UID to run the entrypoint of the container process"`
 	SupplementalGroups []int64 `toml:"supplemental_groups,omitempty" long:"supplemental-groups" description:"A list of groups applied to the first process run in each container, in addition to the container's primary GID"`
 }
+
+type KubernetesAffinity struct {
+	NodeAffinity *KubernetesNodeAffinity `toml:"node_affinity,omitempty"`
+}
+
+//nolint:lll
+type KubernetesNodeAffinity struct {
+	RequiredDuringSchedulingIgnoredDuringExecution  *NodeSelector             `toml:"required_during_scheduling_ignored_during_execution,omitempty"`
+	PreferredDuringSchedulingIgnoredDuringExecution []PreferredSchedulingTerm `toml:"preferred_during_scheduling_ignored_during_execution,omitempty"`
+}
+
+type NodeSelector struct {
+	NodeSelectorTerms []NodeSelectorTerm `toml:"node_selector_terms"`
+}
+
+type PreferredSchedulingTerm struct {
+	Weight     int32            `toml:"weight"`
+	Preference NodeSelectorTerm `toml:"preference"`
+}
+
+type NodeSelectorTerm struct {
+	MatchExpressions []NodeSelectorRequirement `toml:"match_expressions,omitempty"`
+	MatchFields      []NodeSelectorRequirement `toml:"match_fields,omitempty"`
+}
+
+//nolint:lll
+type NodeSelectorRequirement struct {
+	Key      string               `toml:"key,omitempty"`
+	Operator NodeSelectorOperator `toml:"operator,omitempty"`
+	Values   []string             `toml:"values,omitempty"`
+}
+
+type NodeSelectorOperator string
+
+const (
+	NodeSelectorOpIn           NodeSelectorOperator = "In"
+	NodeSelectorOpNotIn        NodeSelectorOperator = "NotIn"
+	NodeSelectorOpExists       NodeSelectorOperator = "Exists"
+	NodeSelectorOpDoesNotExist NodeSelectorOperator = "DoesNotExist"
+	NodeSelectorOpGt           NodeSelectorOperator = "Gt"
+	NodeSelectorOpLt           NodeSelectorOperator = "Lt"
+)
 
 type Service struct {
 	Name  string `toml:"name" long:"name" description:"The image path for the service"`
@@ -540,6 +583,64 @@ func (c *KubernetesConfig) GetPodSecurityContext() *api.PodSecurityContext {
 		RunAsNonRoot:       podSecurityContext.RunAsNonRoot,
 		RunAsUser:          podSecurityContext.RunAsUser,
 		SupplementalGroups: podSecurityContext.SupplementalGroups,
+	}
+}
+
+func (c *KubernetesConfig) GetAffinity() *api.Affinity {
+	var affinity api.Affinity
+
+	if c.Affinity.NodeAffinity != nil {
+		affinity.NodeAffinity = c.GetNodeAffinity()
+	}
+
+	return &affinity
+}
+
+//nolint:lll
+func (c *KubernetesConfig) GetNodeAffinity() *api.NodeAffinity {
+	var nodeAffinity api.NodeAffinity
+
+	if c.Affinity.NodeAffinity.RequiredDuringSchedulingIgnoredDuringExecution != nil {
+		nodeAffinity.RequiredDuringSchedulingIgnoredDuringExecution = c.Affinity.NodeAffinity.RequiredDuringSchedulingIgnoredDuringExecution.GetNodeSelector()
+	}
+
+	for _, preferred := range c.Affinity.NodeAffinity.PreferredDuringSchedulingIgnoredDuringExecution {
+		nodeAffinity.PreferredDuringSchedulingIgnoredDuringExecution = append(nodeAffinity.PreferredDuringSchedulingIgnoredDuringExecution, preferred.GetPreferredSchedulingTerm())
+	}
+	return &nodeAffinity
+}
+
+func (c *NodeSelector) GetNodeSelector() *api.NodeSelector {
+	var nodeSelector api.NodeSelector
+	for _, selector := range c.NodeSelectorTerms {
+		nodeSelector.NodeSelectorTerms = append(nodeSelector.NodeSelectorTerms, selector.GetNodeSelectorTerm())
+	}
+	return &nodeSelector
+}
+
+func (c *NodeSelectorRequirement) GetNodeSelectorRequirement() api.NodeSelectorRequirement {
+	return api.NodeSelectorRequirement{
+		Key:      c.Key,
+		Operator: api.NodeSelectorOperator(c.Operator),
+		Values:   c.Values,
+	}
+}
+//nolint:lll
+func (c *NodeSelectorTerm) GetNodeSelectorTerm() api.NodeSelectorTerm {
+	var nodeSelectorTerm = api.NodeSelectorTerm{}
+	for _, expression := range c.MatchExpressions {
+		nodeSelectorTerm.MatchExpressions = append(nodeSelectorTerm.MatchExpressions, expression.GetNodeSelectorRequirement())
+	}
+	for _, fields := range c.MatchFields {
+		nodeSelectorTerm.MatchExpressions = append(nodeSelectorTerm.MatchExpressions, fields.GetNodeSelectorRequirement())
+	}
+	return nodeSelectorTerm
+}
+
+func (c *PreferredSchedulingTerm) GetPreferredSchedulingTerm() api.PreferredSchedulingTerm {
+	return api.PreferredSchedulingTerm{
+		Weight:     c.Weight,
+		Preference: c.Preference.GetNodeSelectorTerm(),
 	}
 }
 
