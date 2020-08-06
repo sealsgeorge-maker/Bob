@@ -2558,8 +2558,15 @@ func TestSetupBuildPod(t *testing.T) {
 											MatchExpressions: []common.NodeSelectorRequirement{
 												{
 													Key:      "cpu_speed",
-													Operator: "IN",
+													Operator: "In",
 													Values:   []string{"fast"},
+												},
+											},
+											MatchFields: []common.NodeSelectorRequirement{
+												{
+													Key:      "cpu_count",
+													Operator: "Gt",
+													Values:   []string{"12"},
 												},
 											},
 										},
@@ -2570,8 +2577,13 @@ func TestSetupBuildPod(t *testing.T) {
 											MatchExpressions: []common.NodeSelectorRequirement{
 												{
 													Key:      "kubernetes.io/e2e-az-name",
-													Operator: "IN",
+													Operator: "In",
 													Values:   []string{"e2e-az1", "e2e-az2"},
+												},
+												{
+													Key:      "kubernetes.io/arch",
+													Operator: "NotIn",
+													Values:   []string{"arm"},
 												},
 											},
 										},
@@ -2583,12 +2595,25 @@ func TestSetupBuildPod(t *testing.T) {
 				},
 			},
 			VerifyFn: func(t *testing.T, test setupBuildPodTestDef, pod *api.Pod) {
-				assert.Equal(t, 2, len(pod.Spec.Affinity.NodeAffinity.PreferredDuringSchedulingIgnoredDuringExecution))
+				require.Len(t, pod.Spec.Affinity.NodeAffinity.PreferredDuringSchedulingIgnoredDuringExecution, 2)
 				assert.Equal(t, int32(100), pod.Spec.Affinity.NodeAffinity.PreferredDuringSchedulingIgnoredDuringExecution[0].Weight)
-				assert.Equal(t, int32(50), pod.Spec.Affinity.NodeAffinity.PreferredDuringSchedulingIgnoredDuringExecution[1].Weight)
-				assert.Equal(t, 1, len(pod.Spec.Affinity.NodeAffinity.PreferredDuringSchedulingIgnoredDuringExecution[0].Preference.MatchExpressions))
-				assert.Equal(t, string("cpu_speed"), pod.Spec.Affinity.NodeAffinity.PreferredDuringSchedulingIgnoredDuringExecution[0].Preference.MatchExpressions[0].Key)
+				require.Len(t, pod.Spec.Affinity.NodeAffinity.PreferredDuringSchedulingIgnoredDuringExecution[0].Preference.MatchExpressions, 1)
+				require.Len(t, pod.Spec.Affinity.NodeAffinity.PreferredDuringSchedulingIgnoredDuringExecution[0].Preference.MatchFields, 1)
+				assert.Equal(t, "cpu_speed", pod.Spec.Affinity.NodeAffinity.PreferredDuringSchedulingIgnoredDuringExecution[0].Preference.MatchExpressions[0].Key)
+				assert.Equal(t, api.NodeSelectorOperator("In"), pod.Spec.Affinity.NodeAffinity.PreferredDuringSchedulingIgnoredDuringExecution[0].Preference.MatchExpressions[0].Operator)
 				assert.Equal(t, []string{"fast"}, pod.Spec.Affinity.NodeAffinity.PreferredDuringSchedulingIgnoredDuringExecution[0].Preference.MatchExpressions[0].Values)
+				assert.Equal(t, "cpu_count", pod.Spec.Affinity.NodeAffinity.PreferredDuringSchedulingIgnoredDuringExecution[0].Preference.MatchFields[0].Key)
+				assert.Equal(t, api.NodeSelectorOperator("Gt"), pod.Spec.Affinity.NodeAffinity.PreferredDuringSchedulingIgnoredDuringExecution[0].Preference.MatchFields[0].Operator)
+				assert.Equal(t, []string{"12"}, pod.Spec.Affinity.NodeAffinity.PreferredDuringSchedulingIgnoredDuringExecution[0].Preference.MatchFields[0].Values)
+
+				assert.Equal(t, int32(50), pod.Spec.Affinity.NodeAffinity.PreferredDuringSchedulingIgnoredDuringExecution[1].Weight)
+				require.Len(t, pod.Spec.Affinity.NodeAffinity.PreferredDuringSchedulingIgnoredDuringExecution[1].Preference.MatchExpressions, 2)
+				assert.Equal(t, "kubernetes.io/e2e-az-name", pod.Spec.Affinity.NodeAffinity.PreferredDuringSchedulingIgnoredDuringExecution[1].Preference.MatchExpressions[0].Key)
+				assert.Equal(t, api.NodeSelectorOperator("In"), pod.Spec.Affinity.NodeAffinity.PreferredDuringSchedulingIgnoredDuringExecution[1].Preference.MatchExpressions[0].Operator)
+				assert.Equal(t, []string{"e2e-az1", "e2e-az2"}, pod.Spec.Affinity.NodeAffinity.PreferredDuringSchedulingIgnoredDuringExecution[1].Preference.MatchExpressions[0].Values)
+				assert.Equal(t, "kubernetes.io/arch", pod.Spec.Affinity.NodeAffinity.PreferredDuringSchedulingIgnoredDuringExecution[1].Preference.MatchExpressions[1].Key)
+				assert.Equal(t, api.NodeSelectorOperator("NotIn"), pod.Spec.Affinity.NodeAffinity.PreferredDuringSchedulingIgnoredDuringExecution[1].Preference.MatchExpressions[1].Operator)
+				assert.Equal(t, []string{"arm"}, pod.Spec.Affinity.NodeAffinity.PreferredDuringSchedulingIgnoredDuringExecution[1].Preference.MatchExpressions[1].Values)
 			},
 		},
 		"supports services as host aliases": {

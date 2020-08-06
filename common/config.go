@@ -323,21 +323,10 @@ type NodeSelectorTerm struct {
 
 //nolint:lll
 type NodeSelectorRequirement struct {
-	Key      string               `toml:"key,omitempty"`
-	Operator NodeSelectorOperator `toml:"operator,omitempty"`
-	Values   []string             `toml:"values,omitempty"`
+	Key      string   `toml:"key,omitempty"`
+	Operator string   `toml:"operator,omitempty"`
+	Values   []string `toml:"values,omitempty"`
 }
-
-type NodeSelectorOperator string
-
-const (
-	NodeSelectorOpIn           NodeSelectorOperator = "In"
-	NodeSelectorOpNotIn        NodeSelectorOperator = "NotIn"
-	NodeSelectorOpExists       NodeSelectorOperator = "Exists"
-	NodeSelectorOpDoesNotExist NodeSelectorOperator = "DoesNotExist"
-	NodeSelectorOpGt           NodeSelectorOperator = "Gt"
-	NodeSelectorOpLt           NodeSelectorOperator = "Lt"
-)
 
 type Service struct {
 	Name  string `toml:"name" long:"name" description:"The image path for the service"`
@@ -625,6 +614,7 @@ func (c *NodeSelectorRequirement) GetNodeSelectorRequirement() api.NodeSelectorR
 		Values:   c.Values,
 	}
 }
+
 //nolint:lll
 func (c *NodeSelectorTerm) GetNodeSelectorTerm() api.NodeSelectorTerm {
 	var nodeSelectorTerm = api.NodeSelectorTerm{}
@@ -632,7 +622,7 @@ func (c *NodeSelectorTerm) GetNodeSelectorTerm() api.NodeSelectorTerm {
 		nodeSelectorTerm.MatchExpressions = append(nodeSelectorTerm.MatchExpressions, expression.GetNodeSelectorRequirement())
 	}
 	for _, fields := range c.MatchFields {
-		nodeSelectorTerm.MatchExpressions = append(nodeSelectorTerm.MatchExpressions, fields.GetNodeSelectorRequirement())
+		nodeSelectorTerm.MatchFields = append(nodeSelectorTerm.MatchFields, fields.GetNodeSelectorRequirement())
 	}
 	return nodeSelectorTerm
 }

@@ -203,29 +203,41 @@ func TestConfigParse(t *testing.T) {
 				[[runners]]
 				  [runners.kubernetes]
 					[runners.kubernetes.affinity]
-						[runners.kubernetes.affinity.node_affinity]
-					  [[runners.kubernetes.affinity.node_affinity.preferred_during_scheduling_ignored_during_execution]]
-						weight = 100
-                        [runners.kubernetes.affinity.node_affinity.preferred_during_scheduling_ignored_during_execution.preference]
-                        [[runners.kubernetes.affinity.node_affinity.preferred_during_scheduling_ignored_during_execution.preference.match_expressions]]
-						key = "cpu_speed"
-						operator = "In"
-						values = ["fast"]
-					  [[runners.kubernetes.affinity.node_affinity.preferred_during_scheduling_ignored_during_execution]]
-						weight = 50
-						[runners.kubernetes.affinity.node_affinity.preferred_during_scheduling_ignored_during_execution.preference]
-                        [[runners.kubernetes.affinity.node_affinity.preferred_during_scheduling_ignored_during_execution.preference.match_expressions]]
-						key = "core_count"
-						operator = "In"
-						values = ["heigh"]
+                      [runners.kubernetes.affinity.node_affinity]
+						[[runners.kubernetes.affinity.node_affinity.preferred_during_scheduling_ignored_during_execution]]
+						  weight = 100
+						  [runners.kubernetes.affinity.node_affinity.preferred_during_scheduling_ignored_during_execution.preference]
+						    [[runners.kubernetes.affinity.node_affinity.preferred_during_scheduling_ignored_during_execution.preference.match_expressions]]
+						     key = "cpu_speed"
+						     operator = "In"
+						     values = ["fast"]
+						[[runners.kubernetes.affinity.node_affinity.preferred_during_scheduling_ignored_during_execution]]
+						  weight = 50
+						  [runners.kubernetes.affinity.node_affinity.preferred_during_scheduling_ignored_during_execution.preference]
+						    [[runners.kubernetes.affinity.node_affinity.preferred_during_scheduling_ignored_during_execution.preference.match_expressions]]
+						      key = "core_count"
+						      operator = "In"
+						      values = ["heigh", "32"]
 			`,
 			validateConfig: func(t *testing.T, config *Config) {
-				require.Equal(t, 1, len(config.Runners))
-				require.Equal(t, 2, len(config.Runners[0].Kubernetes.Affinity.NodeAffinity.PreferredDuringSchedulingIgnoredDuringExecution))
+				require.Len(t, config.Runners, 1)
+				require.NotNil(t, config.Runners[0].Kubernetes.Affinity)
+				require.NotNil(t, config.Runners[0].Kubernetes.Affinity.NodeAffinity)
+				require.Len(t, config.Runners[0].Kubernetes.Affinity.NodeAffinity.PreferredDuringSchedulingIgnoredDuringExecution, 2)
 				assert.Equal(t, int32(100), config.Runners[0].Kubernetes.Affinity.NodeAffinity.PreferredDuringSchedulingIgnoredDuringExecution[0].Weight)
-				assert.Equal(t, NodeSelectorOperator("In"), config.Runners[0].Kubernetes.Affinity.NodeAffinity.PreferredDuringSchedulingIgnoredDuringExecution[0].Preference.MatchExpressions[0].Operator)
+				require.NotNil(t, config.Runners[0].Kubernetes.Affinity.NodeAffinity.PreferredDuringSchedulingIgnoredDuringExecution[0].Preference)
+				require.Len(t, config.Runners[0].Kubernetes.Affinity.NodeAffinity.PreferredDuringSchedulingIgnoredDuringExecution[0].Preference.MatchExpressions, 1)
+				assert.Equal(t, "In", config.Runners[0].Kubernetes.Affinity.NodeAffinity.PreferredDuringSchedulingIgnoredDuringExecution[0].Preference.MatchExpressions[0].Operator)
 				assert.Equal(t, "cpu_speed", config.Runners[0].Kubernetes.Affinity.NodeAffinity.PreferredDuringSchedulingIgnoredDuringExecution[0].Preference.MatchExpressions[0].Key)
 				assert.Equal(t, "fast", config.Runners[0].Kubernetes.Affinity.NodeAffinity.PreferredDuringSchedulingIgnoredDuringExecution[0].Preference.MatchExpressions[0].Values[0])
+
+				assert.Equal(t, int32(50), config.Runners[0].Kubernetes.Affinity.NodeAffinity.PreferredDuringSchedulingIgnoredDuringExecution[1].Weight)
+				require.NotNil(t, config.Runners[0].Kubernetes.Affinity.NodeAffinity.PreferredDuringSchedulingIgnoredDuringExecution[1].Preference)
+				require.Len(t, config.Runners[0].Kubernetes.Affinity.NodeAffinity.PreferredDuringSchedulingIgnoredDuringExecution[1].Preference.MatchExpressions, 1)
+				assert.Equal(t, "In", config.Runners[0].Kubernetes.Affinity.NodeAffinity.PreferredDuringSchedulingIgnoredDuringExecution[1].Preference.MatchExpressions[0].Operator)
+				assert.Equal(t, "core_count", config.Runners[0].Kubernetes.Affinity.NodeAffinity.PreferredDuringSchedulingIgnoredDuringExecution[1].Preference.MatchExpressions[0].Key)
+				require.Len(t, config.Runners[0].Kubernetes.Affinity.NodeAffinity.PreferredDuringSchedulingIgnoredDuringExecution[1].Preference.MatchExpressions[0].Values, 2)
+				assert.Equal(t, []string{"heigh", "32"}, config.Runners[0].Kubernetes.Affinity.NodeAffinity.PreferredDuringSchedulingIgnoredDuringExecution[1].Preference.MatchExpressions[0].Values)
 			},
 		},
 	}
