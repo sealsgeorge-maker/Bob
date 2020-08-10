@@ -29,7 +29,7 @@ When applicable:
 - [ ] Link docs to and from the higher-level index page, plus other related docs where helpful.
 - [ ] Add [GitLab's version history note(s)](https://docs.gitlab.com/ee/development/documentation/styleguide.html#text-for-documentation-requiring-version-text).
 - [ ] Add/update the [feature flag section](https://docs.gitlab.com/runner/configuration/feature-flags.html).
-- [ ] If you're changing document headings, search `doc/*`, `app/views/*`, and `ee/app/views/*` for old headings replacing with the new ones to [avoid broken anchors](https://docs.gitlab.com/ee/development/documentation/styleguide.html#anchor-links).
+- [ ] If you're changing document headings, search `docs/*` for old headings and replace them with the new ones to [avoid broken anchors](https://docs.gitlab.com/ee/development/documentation/styleguide.html#anchor-links).
 
 ## Review checklist
 
