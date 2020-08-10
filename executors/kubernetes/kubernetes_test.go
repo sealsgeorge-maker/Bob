@@ -2553,7 +2553,7 @@ func TestSetupBuildPod(t *testing.T) {
 							NodeAffinity: &common.KubernetesNodeAffinity{
 								PreferredDuringSchedulingIgnoredDuringExecution: []common.PreferredSchedulingTerm{
 									{
-										Weight:     100,
+										Weight: 100,
 										Preference: common.NodeSelectorTerm{
 											MatchExpressions: []common.NodeSelectorRequirement{
 												{
@@ -2572,7 +2572,7 @@ func TestSetupBuildPod(t *testing.T) {
 										},
 									},
 									{
-										Weight:     50,
+										Weight: 50,
 										Preference: common.NodeSelectorTerm{
 											MatchExpressions: []common.NodeSelectorRequirement{
 												{
@@ -2594,6 +2594,7 @@ func TestSetupBuildPod(t *testing.T) {
 					},
 				},
 			},
+			//nolint:lll
 			VerifyFn: func(t *testing.T, test setupBuildPodTestDef, pod *api.Pod) {
 				require.Len(t, pod.Spec.Affinity.NodeAffinity.PreferredDuringSchedulingIgnoredDuringExecution, 2)
 				assert.Equal(t, int32(100), pod.Spec.Affinity.NodeAffinity.PreferredDuringSchedulingIgnoredDuringExecution[0].Weight)
