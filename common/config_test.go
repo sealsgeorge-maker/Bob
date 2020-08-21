@@ -198,64 +198,99 @@ func TestConfigParse(t *testing.T) {
 			},
 		},
 		//nolint:lll
-		"check pod affinities": {
+		"check node affinities": {
 			config: `
 				[[runners]]
-				  [runners.kubernetes]
-					[runners.kubernetes.affinity]
-                      [runners.kubernetes.affinity.node_affinity]
-						[[runners.kubernetes.affinity.node_affinity.preferred_during_scheduling_ignored_during_execution]]
-						  weight = 100
-						  [runners.kubernetes.affinity.node_affinity.preferred_during_scheduling_ignored_during_execution.preference]
-						    [[runners.kubernetes.affinity.node_affinity.preferred_during_scheduling_ignored_during_execution.preference.match_expressions]]
-						     key = "cpu_speed"
-						     operator = "In"
-						     values = ["fast"]
-						[[runners.kubernetes.affinity.node_affinity.preferred_during_scheduling_ignored_during_execution]]
-						  weight = 50
-						  [runners.kubernetes.affinity.node_affinity.preferred_during_scheduling_ignored_during_execution.preference]
-						    [[runners.kubernetes.affinity.node_affinity.preferred_during_scheduling_ignored_during_execution.preference.match_expressions]]
-						      key = "core_count"
-						      operator = "In"
-						      values = ["heigh", "32"]
-                        [runners.kubernetes.affinity.node_affinity.required_during_scheduling_ignored_during_execution]
-                          [[runners.kubernetes.affinity.node_affinity.required_during_scheduling_ignored_during_execution.node_selector_terms]]
-                            [[runners.kubernetes.affinity.node_affinity.required_during_scheduling_ignored_during_execution.node_selector_terms.match_expressions]]
-							  key = "kubernetes.io/e2e-az-name"
-							  operator = "In"
-							  values = [
-							    "e2e-az1",
-							    "e2e-az2"
-							  ]
+					[runners.kubernetes]
+						[runners.kubernetes.affinity]
+							[runners.kubernetes.affinity.node_affinity]
+								[[runners.kubernetes.affinity.node_affinity.preferred_during_scheduling_ignored_during_execution]]
+									weight = 100
+									[runners.kubernetes.affinity.node_affinity.preferred_during_scheduling_ignored_during_execution.preference]
+										[[runners.kubernetes.affinity.node_affinity.preferred_during_scheduling_ignored_during_execution.preference.match_expressions]]
+											key = "cpu_speed"
+											operator = "In"
+											values = ["fast"]
+								[[runners.kubernetes.affinity.node_affinity.preferred_during_scheduling_ignored_during_execution]]
+									weight = 50
+									[runners.kubernetes.affinity.node_affinity.preferred_during_scheduling_ignored_during_execution.preference]
+										[[runners.kubernetes.affinity.node_affinity.preferred_during_scheduling_ignored_during_execution.preference.match_expressions]]
+											key = "core_count"
+											operator = "In"
+											values = ["heigh", "32"]
+										[[runners.kubernetes.affinity.node_affinity.preferred_during_scheduling_ignored_during_execution.preference.match_expressions]]
+											key = "cpu_type"
+											operator = "In"
+											values = ["x86, arm", "i386"]
+								[[runners.kubernetes.affinity.node_affinity.preferred_during_scheduling_ignored_during_execution]]
+									weight = 20
+									[runners.kubernetes.affinity.node_affinity.preferred_during_scheduling_ignored_during_execution.preference]
+										[[runners.kubernetes.affinity.node_affinity.preferred_during_scheduling_ignored_during_execution.preference.match_fields]]
+											key = "zone"
+											operator = "In"
+											values = ["us-east"]
+								[runners.kubernetes.affinity.node_affinity.required_during_scheduling_ignored_during_execution]
+									[[runners.kubernetes.affinity.node_affinity.required_during_scheduling_ignored_during_execution.node_selector_terms]]
+										[[runners.kubernetes.affinity.node_affinity.required_during_scheduling_ignored_during_execution.node_selector_terms.match_expressions]]
+											key = "kubernetes.io/e2e-az-name"
+											operator = "In"
+											values = [
+												"e2e-az1",
+												"e2e-az2"
+											]
+										[[runners.kubernetes.affinity.node_affinity.required_during_scheduling_ignored_during_execution.node_selector_terms]]
+											[[runners.kubernetes.affinity.node_affinity.required_during_scheduling_ignored_during_execution.node_selector_terms.match_fields]]
+												 key = "kubernetes.io/e2e-az-name/field"
+												 operator = "In"
+												 values = [
+												   "e2e-az1"
+												 ]
+
 			`,
 			validateConfig: func(t *testing.T, config *Config) {
 				require.Len(t, config.Runners, 1)
 				require.NotNil(t, config.Runners[0].Kubernetes.Affinity)
 				require.NotNil(t, config.Runners[0].Kubernetes.Affinity.NodeAffinity)
-				require.Len(t, config.Runners[0].Kubernetes.Affinity.NodeAffinity.PreferredDuringSchedulingIgnoredDuringExecution, 2)
-				assert.Equal(t, int32(100), config.Runners[0].Kubernetes.Affinity.NodeAffinity.PreferredDuringSchedulingIgnoredDuringExecution[0].Weight)
-				require.NotNil(t, config.Runners[0].Kubernetes.Affinity.NodeAffinity.PreferredDuringSchedulingIgnoredDuringExecution[0].Preference)
-				require.Len(t, config.Runners[0].Kubernetes.Affinity.NodeAffinity.PreferredDuringSchedulingIgnoredDuringExecution[0].Preference.MatchExpressions, 1)
-				assert.Equal(t, "In", config.Runners[0].Kubernetes.Affinity.NodeAffinity.PreferredDuringSchedulingIgnoredDuringExecution[0].Preference.MatchExpressions[0].Operator)
-				assert.Equal(t, "cpu_speed", config.Runners[0].Kubernetes.Affinity.NodeAffinity.PreferredDuringSchedulingIgnoredDuringExecution[0].Preference.MatchExpressions[0].Key)
-				assert.Equal(t, "fast", config.Runners[0].Kubernetes.Affinity.NodeAffinity.PreferredDuringSchedulingIgnoredDuringExecution[0].Preference.MatchExpressions[0].Values[0])
 
-				assert.Equal(t, int32(50), config.Runners[0].Kubernetes.Affinity.NodeAffinity.PreferredDuringSchedulingIgnoredDuringExecution[1].Weight)
-				require.NotNil(t, config.Runners[0].Kubernetes.Affinity.NodeAffinity.PreferredDuringSchedulingIgnoredDuringExecution[1].Preference)
-				require.Len(t, config.Runners[0].Kubernetes.Affinity.NodeAffinity.PreferredDuringSchedulingIgnoredDuringExecution[1].Preference.MatchExpressions, 1)
-				assert.Equal(t, "In", config.Runners[0].Kubernetes.Affinity.NodeAffinity.PreferredDuringSchedulingIgnoredDuringExecution[1].Preference.MatchExpressions[0].Operator)
-				assert.Equal(t, "core_count", config.Runners[0].Kubernetes.Affinity.NodeAffinity.PreferredDuringSchedulingIgnoredDuringExecution[1].Preference.MatchExpressions[0].Key)
-				require.Len(t, config.Runners[0].Kubernetes.Affinity.NodeAffinity.PreferredDuringSchedulingIgnoredDuringExecution[1].Preference.MatchExpressions[0].Values, 2)
-				assert.Equal(t, []string{"heigh", "32"}, config.Runners[0].Kubernetes.Affinity.NodeAffinity.PreferredDuringSchedulingIgnoredDuringExecution[1].Preference.MatchExpressions[0].Values)
+				nodeAffinity := config.Runners[0].Kubernetes.Affinity.NodeAffinity
 
-				require.NotNil(t, config.Runners[0].Kubernetes.Affinity.NodeAffinity.RequiredDuringSchedulingIgnoredDuringExecution)
-				require.Len(t, config.Runners[0].Kubernetes.Affinity.NodeAffinity.RequiredDuringSchedulingIgnoredDuringExecution.NodeSelectorTerms, 1)
-				require.Len(t, config.Runners[0].Kubernetes.Affinity.NodeAffinity.RequiredDuringSchedulingIgnoredDuringExecution.NodeSelectorTerms[0].MatchExpressions, 1)
-				require.Len(t, config.Runners[0].Kubernetes.Affinity.NodeAffinity.RequiredDuringSchedulingIgnoredDuringExecution.NodeSelectorTerms[0].MatchFields, 0)
-				assert.Equal(t, "kubernetes.io/e2e-az-name", config.Runners[0].Kubernetes.Affinity.NodeAffinity.RequiredDuringSchedulingIgnoredDuringExecution.NodeSelectorTerms[0].MatchExpressions[0].Key)
-				assert.Equal(t, "In", config.Runners[0].Kubernetes.Affinity.NodeAffinity.RequiredDuringSchedulingIgnoredDuringExecution.NodeSelectorTerms[0].MatchExpressions[0].Operator)
-				assert.Len(t, config.Runners[0].Kubernetes.Affinity.NodeAffinity.RequiredDuringSchedulingIgnoredDuringExecution.NodeSelectorTerms[0].MatchExpressions[0].Values, 2)
-				assert.Equal(t, []string{"e2e-az1", "e2e-az2"}, config.Runners[0].Kubernetes.Affinity.NodeAffinity.RequiredDuringSchedulingIgnoredDuringExecution.NodeSelectorTerms[0].MatchExpressions[0].Values)
+				require.Len(t, nodeAffinity.PreferredDuringSchedulingIgnoredDuringExecution, 3)
+				assert.Equal(t, int32(100), nodeAffinity.PreferredDuringSchedulingIgnoredDuringExecution[0].Weight)
+				require.NotNil(t, nodeAffinity.PreferredDuringSchedulingIgnoredDuringExecution[0].Preference)
+				require.Len(t, nodeAffinity.PreferredDuringSchedulingIgnoredDuringExecution[0].Preference.MatchExpressions, 1)
+				assert.Equal(t, "In", nodeAffinity.PreferredDuringSchedulingIgnoredDuringExecution[0].Preference.MatchExpressions[0].Operator)
+				assert.Equal(t, "cpu_speed", nodeAffinity.PreferredDuringSchedulingIgnoredDuringExecution[0].Preference.MatchExpressions[0].Key)
+				assert.Equal(t, "fast", nodeAffinity.PreferredDuringSchedulingIgnoredDuringExecution[0].Preference.MatchExpressions[0].Values[0])
+
+				assert.Equal(t, int32(50), nodeAffinity.PreferredDuringSchedulingIgnoredDuringExecution[1].Weight)
+				require.NotNil(t, nodeAffinity.PreferredDuringSchedulingIgnoredDuringExecution[1].Preference)
+				require.Len(t, nodeAffinity.PreferredDuringSchedulingIgnoredDuringExecution[1].Preference.MatchExpressions, 2)
+				assert.Equal(t, "In", nodeAffinity.PreferredDuringSchedulingIgnoredDuringExecution[1].Preference.MatchExpressions[0].Operator)
+				assert.Equal(t, "core_count", nodeAffinity.PreferredDuringSchedulingIgnoredDuringExecution[1].Preference.MatchExpressions[0].Key)
+				assert.Equal(t, []string{"heigh", "32"}, nodeAffinity.PreferredDuringSchedulingIgnoredDuringExecution[1].Preference.MatchExpressions[0].Values)
+				assert.Equal(t, "In", nodeAffinity.PreferredDuringSchedulingIgnoredDuringExecution[1].Preference.MatchExpressions[1].Operator)
+				assert.Equal(t, "cpu_type", nodeAffinity.PreferredDuringSchedulingIgnoredDuringExecution[1].Preference.MatchExpressions[1].Key)
+				assert.Equal(t, []string{"x86, arm", "i386"}, nodeAffinity.PreferredDuringSchedulingIgnoredDuringExecution[1].Preference.MatchExpressions[1].Values)
+
+				assert.Equal(t, int32(20), nodeAffinity.PreferredDuringSchedulingIgnoredDuringExecution[2].Weight)
+				require.NotNil(t, nodeAffinity.PreferredDuringSchedulingIgnoredDuringExecution[2].Preference)
+				require.Len(t, nodeAffinity.PreferredDuringSchedulingIgnoredDuringExecution[2].Preference.MatchFields, 1)
+				assert.Equal(t, "zone", nodeAffinity.PreferredDuringSchedulingIgnoredDuringExecution[2].Preference.MatchFields[0].Key)
+				assert.Equal(t, "In", nodeAffinity.PreferredDuringSchedulingIgnoredDuringExecution[2].Preference.MatchFields[0].Operator)
+				assert.Equal(t, []string{"us-east"}, nodeAffinity.PreferredDuringSchedulingIgnoredDuringExecution[2].Preference.MatchFields[0].Values)
+
+				require.NotNil(t, nodeAffinity.RequiredDuringSchedulingIgnoredDuringExecution)
+				require.Len(t, nodeAffinity.RequiredDuringSchedulingIgnoredDuringExecution.NodeSelectorTerms, 2)
+				require.Len(t, nodeAffinity.RequiredDuringSchedulingIgnoredDuringExecution.NodeSelectorTerms[0].MatchExpressions, 1)
+				require.Len(t, nodeAffinity.RequiredDuringSchedulingIgnoredDuringExecution.NodeSelectorTerms[0].MatchFields, 0)
+				assert.Equal(t, "kubernetes.io/e2e-az-name", nodeAffinity.RequiredDuringSchedulingIgnoredDuringExecution.NodeSelectorTerms[0].MatchExpressions[0].Key)
+				assert.Equal(t, "In", nodeAffinity.RequiredDuringSchedulingIgnoredDuringExecution.NodeSelectorTerms[0].MatchExpressions[0].Operator)
+				assert.Equal(t, []string{"e2e-az1", "e2e-az2"}, nodeAffinity.RequiredDuringSchedulingIgnoredDuringExecution.NodeSelectorTerms[0].MatchExpressions[0].Values)
+
+				assert.Equal(t, []string{"e2e-az1", "e2e-az2"}, nodeAffinity.RequiredDuringSchedulingIgnoredDuringExecution.NodeSelectorTerms[0].MatchExpressions[0].Values)
+				assert.Equal(t, "kubernetes.io/e2e-az-name/field", nodeAffinity.RequiredDuringSchedulingIgnoredDuringExecution.NodeSelectorTerms[1].MatchFields[0].Key)
+				assert.Equal(t, "In", nodeAffinity.RequiredDuringSchedulingIgnoredDuringExecution.NodeSelectorTerms[1].MatchFields[0].Operator)
+				assert.Equal(t, []string{"e2e-az1"}, nodeAffinity.RequiredDuringSchedulingIgnoredDuringExecution.NodeSelectorTerms[1].MatchFields[0].Values)
 			},
 		},
 	}
