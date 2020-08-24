@@ -68,6 +68,7 @@ type FeaturesInfo struct {
 	RawVariables            bool `json:"raw_variables"`
 	ArtifactsExclude        bool `json:"artifacts_exclude"`
 	MultiBuildSteps         bool `json:"multi_build_steps"`
+	VaultSecrets            bool `json:"vault_secrets"`
 }
 
 type RegisterRunnerParameters struct {
