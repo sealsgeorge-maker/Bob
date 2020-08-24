@@ -373,6 +373,34 @@ func (s *VaultSecret) expandVariables(vars JobVariables) {
 	}
 }
 
+func (s *VaultSecret) GetAuthName() string {
+	return s.Server.Auth.Name
+}
+
+func (s *VaultSecret) GetAuthPath() string {
+	return s.Server.Auth.Path
+}
+
+func (s *VaultSecret) GetAuthData() map[string]interface{} {
+	return s.Server.Auth.Data
+}
+
+func (s *VaultSecret) GetEngineName() string {
+	return s.Engine.Name
+}
+
+func (s *VaultSecret) GetEnginePath() string {
+	return s.Engine.Path
+}
+
+func (s *VaultSecret) GetSecretPath() string {
+	return s.Path
+}
+
+func (s *VaultSecret) GetSecretField() string {
+	return s.Field
+}
+
 func (j *JobResponse) RepoCleanURL() string {
 	return url_helpers.CleanURL(j.GitInfo.RepoURL)
 }
