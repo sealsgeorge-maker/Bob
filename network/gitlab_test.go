@@ -1058,10 +1058,10 @@ func TestUpdateIntervalHeaderHandling(t *testing.T) {
 
 					testUpdateJobHandler(w, r, t)
 				}
-			
+
 				server := httptest.NewServer(http.HandlerFunc(handler))
 				defer server.Close()
-				
+
 				config := RunnerConfig{
 					RunnerCredentials: RunnerCredentials{URL: server.URL},
 				}

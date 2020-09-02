@@ -359,24 +359,24 @@ func TestUpdateIntervalChanges(t *testing.T) {
 	traceUpdateIntervalDefault := 30 * time.Millisecond
 
 	tests := map[string]struct {
-		initialUpdateInterval         time.Duration
+		initialUpdateInterval   time.Duration
 		requestedUpdateInterval int
-		finalUpdateInterval           time.Duration
+		finalUpdateInterval     time.Duration
 	}{
 		"negative updateInterval requested": {
-			initialUpdateInterval:         traceUpdateIntervalDefault,
+			initialUpdateInterval:   traceUpdateIntervalDefault,
 			requestedUpdateInterval: -10,
-			finalUpdateInterval:           traceUpdateIntervalDefault,
+			finalUpdateInterval:     traceUpdateIntervalDefault,
 		},
 		"zero updateInterval requested": {
-			initialUpdateInterval:         traceUpdateIntervalDefault,
+			initialUpdateInterval:   traceUpdateIntervalDefault,
 			requestedUpdateInterval: 0,
-			finalUpdateInterval:           traceUpdateIntervalDefault,
+			finalUpdateInterval:     traceUpdateIntervalDefault,
 		},
 		"positive updateInterval requested": {
-			initialUpdateInterval:         traceUpdateIntervalDefault,
+			initialUpdateInterval:   traceUpdateIntervalDefault,
 			requestedUpdateInterval: 10,
-			finalUpdateInterval:           10 * time.Second,
+			finalUpdateInterval:     10 * time.Second,
 		},
 	}
 
@@ -429,7 +429,7 @@ func TestUpdateIntervalChanges(t *testing.T) {
 
 				client.On("UpdateJob", jobConfig, jobCredentials, touchUpdateMatcher).
 					Return(common.UpdateJobResult{
-						State: common.UpdateSucceeded,
+						State:             common.UpdateSucceeded,
 						NewUpdateInterval: time.Duration(tt.requestedUpdateInterval) * time.Second,
 					}).
 					Run(func(_ mock.Arguments) {
@@ -464,7 +464,7 @@ func TestUpdateIntervalChanges(t *testing.T) {
 
 				client.On("UpdateJob", jobConfig, jobCredentials, finalUpdateMatcher).
 					Return(common.UpdateJobResult{
-						State: common.UpdateSucceeded,
+						State:             common.UpdateSucceeded,
 						NewUpdateInterval: time.Duration(tt.requestedUpdateInterval) * time.Second,
 					}).
 					Run(func(_ mock.Arguments) {
