@@ -47,6 +47,14 @@ func generateJobInfoMatcher(id int, state common.JobState, failureReason common.
 	})
 }
 
+func ignoreOptionalTouchJob(mockNetwork *common.MockNetwork) {
+	touchMatcher := generateJobInfoMatcher(jobCredentials.ID, common.Running, "")
+
+	// due to timing the `trace.touchJob()` can be executed
+	mockNetwork.On("UpdateJob", jobConfig, jobCredentials, touchMatcher).
+		Return(common.UpdateJobResult{State: common.UpdateSucceeded}).Maybe()
+}
+
 func TestIgnoreStatusChange(t *testing.T) {
 	jobInfoMatcher := generateJobInfoMatcher(jobCredentials.ID, common.Success, "")
 
@@ -172,6 +180,8 @@ func TestJobMasking(t *testing.T) {
 	mockNetwork := new(common.MockNetwork)
 	defer mockNetwork.AssertExpectations(t)
 
+	ignoreOptionalTouchJob(mockNetwork)
+
 	mockNetwork.On("PatchTrace", mock.Anything, mock.Anything, []byte(traceMaskedMessage), 0).
 		Return(common.NewPatchTraceResult(len(traceMaskedMessage), common.PatchSucceeded, 0))
 
@@ -194,6 +204,8 @@ func TestJobFinishTraceUpdateRetry(t *testing.T) {
 
 	mockNetwork := new(common.MockNetwork)
 	defer mockNetwork.AssertExpectations(t)
+
+	ignoreOptionalTouchJob(mockNetwork)
 
 	// accept just 3 bytes
 	mockNetwork.On("PatchTrace", jobConfig, jobCredentials, []byte("My trace send"), 0).
@@ -221,7 +233,7 @@ func TestJobFinishTraceUpdateRetry(t *testing.T) {
 	b, err := newJobTrace(mockNetwork, jobConfig, jobCredentials)
 	require.NoError(t, err)
 
-	b.updateInterval = time.Microsecond
+	b.updateInterval = 10 * time.Millisecond
 
 	b.start()
 	fmt.Fprint(b, "My trace send")
@@ -233,6 +245,8 @@ func TestJobMaxTracePatchSize(t *testing.T) {
 
 	mockNetwork := new(common.MockNetwork)
 	defer mockNetwork.AssertExpectations(t)
+
+	ignoreOptionalTouchJob(mockNetwork)
 
 	// expect just 5 bytes
 	mockNetwork.On("PatchTrace", jobConfig, jobCredentials, []byte("My tr"), 0).
@@ -252,7 +266,7 @@ func TestJobMaxTracePatchSize(t *testing.T) {
 	b, err := newJobTrace(mockNetwork, jobConfig, jobCredentials)
 	require.NoError(t, err)
 
-	b.updateInterval = time.Microsecond
+	b.updateInterval = 10 * time.Millisecond
 	b.maxTracePatchSize = 5
 
 	b.start()
@@ -266,6 +280,8 @@ func TestJobFinishStatusUpdateRetry(t *testing.T) {
 	mockNetwork := new(common.MockNetwork)
 	defer mockNetwork.AssertExpectations(t)
 
+	ignoreOptionalTouchJob(mockNetwork)
+
 	// fail job 5 times
 	mockNetwork.On("UpdateJob", jobConfig, jobCredentials, updateMatcher).
 		Return(common.UpdateJobResult{State: common.UpdateFailed}).Times(5)
@@ -277,7 +293,7 @@ func TestJobFinishStatusUpdateRetry(t *testing.T) {
 	b, err := newJobTrace(mockNetwork, jobConfig, jobCredentials)
 	require.NoError(t, err)
 
-	b.updateInterval = time.Microsecond
+	b.updateInterval = 10 * time.Millisecond
 
 	b.start()
 	b.Success()
@@ -290,6 +306,8 @@ func TestJobIncrementalPatchSend(t *testing.T) {
 
 	mockNetwork := new(common.MockNetwork)
 	defer mockNetwork.AssertExpectations(t)
+
+	ignoreOptionalTouchJob(mockNetwork)
 
 	// ensure that PatchTrace gets executed first
 	wg.Add(1)
@@ -356,7 +374,7 @@ func TestUpdateIntervalChanges(t *testing.T) {
 	touchUpdateMatcher := generateJobInfoMatcher(jobCredentials.ID, common.Running, "")
 	finalUpdateMatcher := generateJobInfoMatcher(jobCredentials.ID, common.Success, "")
 
-	traceUpdateIntervalDefault := 30 * time.Millisecond
+	traceUpdateIntervalDefault := 10 * time.Millisecond
 
 	tests := map[string]struct {
 		initialUpdateInterval   time.Duration
@@ -389,6 +407,8 @@ func TestUpdateIntervalChanges(t *testing.T) {
 				waitForPatch := new(sync.WaitGroup)
 				waitForPatch.Add(1)
 
+				ignoreOptionalTouchJob(client)
+
 				client.On("PatchTrace", jobConfig, jobCredentials, []byte(testTrace), 0).
 					Return(common.NewPatchTraceResult(
 						len(testTrace),
@@ -399,6 +419,9 @@ func TestUpdateIntervalChanges(t *testing.T) {
 						waitForPatch.Done()
 					}).
 					Once()
+
+				// Ignore all subequent touch jobs
+				ignoreOptionalTouchJob(client)
 
 				client.On("UpdateJob", jobConfig, jobCredentials, finalUpdateMatcher).
 					Return(common.UpdateJobResult{State: common.UpdateSucceeded}).
@@ -461,6 +484,8 @@ func TestUpdateIntervalChanges(t *testing.T) {
 
 				waitForFinalUpdate := new(sync.WaitGroup)
 				waitForFinalUpdate.Add(1)
+
+				ignoreOptionalTouchJob(client)
 
 				client.On("UpdateJob", jobConfig, jobCredentials, finalUpdateMatcher).
 					Return(common.UpdateJobResult{
