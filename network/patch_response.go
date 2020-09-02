@@ -9,8 +9,7 @@ import (
 )
 
 const (
-	rangeHeader               = "Range"
-	traceUpdateIntervalHeader = "X-GitLab-Trace-Update-Interval"
+	rangeHeader = "Range"
 )
 
 type TracePatchResponse struct {
@@ -32,12 +31,12 @@ func (p *TracePatchResponse) NewOffset() int {
 func NewTracePatchResponse(response *http.Response, logger logrus.FieldLogger) *TracePatchResponse {
 	if response == nil {
 		return &TracePatchResponse{
-			RemoteJobStateResponse: NewRemoteJobStateResponse(nil),
+			RemoteJobStateResponse: NewRemoteJobStateResponse(nil, logger),
 		}
 	}
 
 	return &TracePatchResponse{
-		RemoteJobStateResponse: NewRemoteJobStateResponse(response),
+		RemoteJobStateResponse: NewRemoteJobStateResponse(response, logger),
 		RemoteRange:            response.Header.Get(rangeHeader),
 	}
 }

@@ -384,10 +384,12 @@ func (n *GitLabClient) UpdateJob(
 	)
 	n.requestsStatusesMap.Append(config.RunnerCredentials.ShortDescription(), APIEndpointUpdateJob, statusCode)
 
-	remoteJobStateResponse := NewRemoteJobStateResponse(response)
-	log := config.Log().WithFields(logrus.Fields{
+	baseLog := config.Log().WithField("job", jobInfo.ID)
+
+	remoteJobStateResponse := NewRemoteJobStateResponse(response, baseLog)
+
+	log := baseLog.WithFields(logrus.Fields{
 		"code":            statusCode,
-		"job":             jobInfo.ID,
 		"job-status":      remoteJobStateResponse.RemoteState,
 		"update-interval": remoteJobStateResponse.RemoteUpdateInterval,
 	})

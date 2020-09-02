@@ -351,71 +351,139 @@ func TestJobIncrementalStatusRefresh(t *testing.T) {
 	b.finish()
 }
 
-func TestTracePathIntervalChanges(t *testing.T) {
+func TestUpdateIntervalChanges(t *testing.T) {
 	testTrace := "Test trace"
+	touchUpdateMatcher := generateJobInfoMatcher(jobCredentials.ID, common.Running, "")
 	finalUpdateMatcher := generateJobInfoMatcher(jobCredentials.ID, common.Success, "")
 
 	traceUpdateIntervalDefault := 30 * time.Millisecond
 
 	tests := map[string]struct {
 		initialUpdateInterval         time.Duration
-		patchTraceUpdateIntervalValue int
+		requestedUpdateInterval int
 		finalUpdateInterval           time.Duration
 	}{
-		"negative updateInterval returned from PatchTrace": {
+		"negative updateInterval requested": {
 			initialUpdateInterval:         traceUpdateIntervalDefault,
-			patchTraceUpdateIntervalValue: -10,
+			requestedUpdateInterval: -10,
 			finalUpdateInterval:           traceUpdateIntervalDefault,
 		},
-		"zero updateInterval returned from PatchTrace": {
+		"zero updateInterval requested": {
 			initialUpdateInterval:         traceUpdateIntervalDefault,
-			patchTraceUpdateIntervalValue: 0,
+			requestedUpdateInterval: 0,
 			finalUpdateInterval:           traceUpdateIntervalDefault,
 		},
-		"positive updateInterval returned from PatchTrace": {
+		"positive updateInterval requested": {
 			initialUpdateInterval:         traceUpdateIntervalDefault,
-			patchTraceUpdateIntervalValue: 10,
+			requestedUpdateInterval: 10,
 			finalUpdateInterval:           10 * time.Second,
 		},
 	}
 
 	for tn, tt := range tests {
 		t.Run(tn, func(t *testing.T) {
-			client := new(common.MockNetwork)
-			defer client.AssertExpectations(t)
+			t.Run("sendPatch", func(t *testing.T) {
+				client := new(common.MockNetwork)
+				defer client.AssertExpectations(t)
 
-			waitForPatch := new(sync.WaitGroup)
-			waitForPatch.Add(1)
+				waitForPatch := new(sync.WaitGroup)
+				waitForPatch.Add(1)
 
-			client.On("PatchTrace", jobConfig, jobCredentials, []byte(testTrace), 0).
-				Return(common.NewPatchTraceResult(
-					len(testTrace),
-					common.PatchSucceeded,
-					tt.patchTraceUpdateIntervalValue,
-				)).
-				Run(func(_ mock.Arguments) {
-					waitForPatch.Done()
-				}).
-				Once()
+				client.On("PatchTrace", jobConfig, jobCredentials, []byte(testTrace), 0).
+					Return(common.NewPatchTraceResult(
+						len(testTrace),
+						common.PatchSucceeded,
+						tt.requestedUpdateInterval,
+					)).
+					Run(func(_ mock.Arguments) {
+						waitForPatch.Done()
+					}).
+					Once()
 
-			client.On("UpdateJob", jobConfig, jobCredentials, finalUpdateMatcher).
-				Return(common.UpdateJobResult{State: common.UpdateSucceeded}).
-				Once()
+				client.On("UpdateJob", jobConfig, jobCredentials, finalUpdateMatcher).
+					Return(common.UpdateJobResult{State: common.UpdateSucceeded}).
+					Once()
 
-			trace, err := newJobTrace(client, jobConfig, jobCredentials)
-			require.NoError(t, err)
+				trace, err := newJobTrace(client, jobConfig, jobCredentials)
+				require.NoError(t, err)
 
-			trace.updateInterval = tt.initialUpdateInterval
+				trace.updateInterval = tt.initialUpdateInterval
 
-			trace.start()
-			assert.Equal(t, tt.initialUpdateInterval, trace.getUpdateInterval())
+				trace.start()
+				assert.Equal(t, tt.initialUpdateInterval, trace.getUpdateInterval())
 
-			_, err = fmt.Fprint(trace, testTrace)
-			require.NoError(t, err)
+				_, err = fmt.Fprint(trace, testTrace)
+				require.NoError(t, err)
 
-			waitForPatch.Wait()
-			assert.Equal(t, tt.finalUpdateInterval, trace.getUpdateInterval())
-			trace.Success()
+				waitForPatch.Wait()
+				assert.Equal(t, tt.finalUpdateInterval, trace.getUpdateInterval())
+				trace.Success()
+			})
+
+			t.Run("touchJob", func(t *testing.T) {
+				client := new(common.MockNetwork)
+				defer client.AssertExpectations(t)
+
+				waitForTouchJob := new(sync.WaitGroup)
+				waitForTouchJob.Add(1)
+
+				client.On("UpdateJob", jobConfig, jobCredentials, touchUpdateMatcher).
+					Return(common.UpdateJobResult{
+						State: common.UpdateSucceeded,
+						NewUpdateInterval: time.Duration(tt.requestedUpdateInterval) * time.Second,
+					}).
+					Run(func(_ mock.Arguments) {
+						waitForTouchJob.Done()
+					}).
+					Once()
+
+				client.On("UpdateJob", jobConfig, jobCredentials, finalUpdateMatcher).
+					Return(common.UpdateJobResult{State: common.UpdateSucceeded}).
+					Once()
+
+				trace, err := newJobTrace(client, jobConfig, jobCredentials)
+				require.NoError(t, err)
+
+				trace.updateInterval = tt.initialUpdateInterval
+				trace.forceSendInterval = 0
+
+				trace.start()
+				assert.Equal(t, tt.initialUpdateInterval, trace.getUpdateInterval())
+
+				waitForTouchJob.Wait()
+				assert.Equal(t, tt.finalUpdateInterval, trace.getUpdateInterval())
+				trace.Success()
+			})
+
+			t.Run("sendUpdate", func(t *testing.T) {
+				client := new(common.MockNetwork)
+				defer client.AssertExpectations(t)
+
+				waitForFinalUpdate := new(sync.WaitGroup)
+				waitForFinalUpdate.Add(1)
+
+				client.On("UpdateJob", jobConfig, jobCredentials, finalUpdateMatcher).
+					Return(common.UpdateJobResult{
+						State: common.UpdateSucceeded,
+						NewUpdateInterval: time.Duration(tt.requestedUpdateInterval) * time.Second,
+					}).
+					Run(func(_ mock.Arguments) {
+						waitForFinalUpdate.Done()
+					}).
+					Once()
+
+				trace, err := newJobTrace(client, jobConfig, jobCredentials)
+				require.NoError(t, err)
+
+				trace.updateInterval = tt.initialUpdateInterval
+
+				trace.start()
+				assert.Equal(t, tt.initialUpdateInterval, trace.getUpdateInterval())
+				trace.Success()
+
+				waitForFinalUpdate.Wait()
+				assert.Equal(t, tt.finalUpdateInterval, trace.getUpdateInterval())
+			})
 		})
 	}
 }

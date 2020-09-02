@@ -5,7 +5,7 @@ import (
 	"strconv"
 	"time"
 
-	logger "github.com/sirupsen/logrus"
+	"github.com/sirupsen/logrus"
 )
 
 const (
@@ -34,7 +34,7 @@ func (r *RemoteJobStateResponse) IsAborted() bool {
 	return false
 }
 
-func NewRemoteJobStateResponse(response *http.Response) *RemoteJobStateResponse {
+func NewRemoteJobStateResponse(response *http.Response, logger logrus.FieldLogger) *RemoteJobStateResponse {
 	if response == nil {
 		return &RemoteJobStateResponse{}
 	}
@@ -50,7 +50,7 @@ func NewRemoteJobStateResponse(response *http.Response) *RemoteJobStateResponse 
 		} else {
 			logger.WithError(err).
 				WithField("header-value", updateIntervalRaw).
-				Warningf("Failed to parse %q header", traceUpdateIntervalHeader)
+				Warningf("Failed to parse %q header", updateIntervalHeader)
 		}
 	}
 
