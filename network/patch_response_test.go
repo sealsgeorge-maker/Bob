@@ -24,15 +24,15 @@ func TestNewTracePatchResponse(t *testing.T) {
 	}{
 		"nil response": {
 			response:                          nil,
-			expectedRemoteTraceUpdateInterval: time.Duration(emptyRemoteTraceUpdateInterval),
+			expectedRemoteTraceUpdateInterval: 0,
 		},
 		"no remote trace period in header": {
 			response:                          new(http.Response),
-			expectedRemoteTraceUpdateInterval: time.Duration(emptyRemoteTraceUpdateInterval),
+			expectedRemoteTraceUpdateInterval: 0,
 		},
 		"invalid remote trace period in header": {
 			response:                          responseWithHeader(traceUpdateIntervalHeader, "invalid"),
-			expectedRemoteTraceUpdateInterval: time.Duration(emptyRemoteTraceUpdateInterval),
+			expectedRemoteTraceUpdateInterval: 0,
 		},
 		"negative remote trace period in header": {
 			response:                          responseWithHeader(traceUpdateIntervalHeader, "-10"),
@@ -51,7 +51,7 @@ func TestNewTracePatchResponse(t *testing.T) {
 
 			assert.NotNil(t, tpr)
 			assert.IsType(t, &TracePatchResponse{}, tpr)
-			assert.Equal(t, tc.expectedRemoteTraceUpdateInterval, tpr.RemoteTraceUpdateInterval)
+			assert.Equal(t, tc.expectedRemoteTraceUpdateInterval, tpr.RemoteUpdateInterval)
 		})
 	}
 }

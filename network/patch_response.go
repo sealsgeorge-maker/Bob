@@ -4,7 +4,6 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
-	"time"
 
 	"github.com/sirupsen/logrus"
 )
@@ -17,8 +16,7 @@ const (
 type TracePatchResponse struct {
 	*RemoteJobStateResponse
 
-	RemoteRange               string
-	RemoteTraceUpdateInterval time.Duration
+	RemoteRange string
 }
 
 func (p *TracePatchResponse) NewOffset() int {
@@ -33,27 +31,13 @@ func (p *TracePatchResponse) NewOffset() int {
 
 func NewTracePatchResponse(response *http.Response, logger logrus.FieldLogger) *TracePatchResponse {
 	if response == nil {
-		return new(TracePatchResponse)
-	}
-
-	var (
-		err                       error
-		remoteTraceUpdateInterval int
-	)
-	updateIntervalRaw := response.Header.Get(traceUpdateIntervalHeader)
-	if updateIntervalRaw != "" {
-		remoteTraceUpdateInterval, err = strconv.Atoi(updateIntervalRaw)
-		if err != nil {
-			remoteTraceUpdateInterval = emptyRemoteTraceUpdateInterval
-			logger.WithError(err).
-				WithField("header-value", updateIntervalRaw).
-				Warningf("Failed to parse %q header", traceUpdateIntervalHeader)
+		return &TracePatchResponse{
+			RemoteJobStateResponse: NewRemoteJobStateResponse(nil),
 		}
 	}
 
 	return &TracePatchResponse{
-		RemoteJobStateResponse:    NewRemoteJobStateResponse(response),
-		RemoteRange:               response.Header.Get(rangeHeader),
-		RemoteTraceUpdateInterval: time.Duration(remoteTraceUpdateInterval) * time.Second,
+		RemoteJobStateResponse: NewRemoteJobStateResponse(response),
+		RemoteRange:            response.Header.Get(rangeHeader),
 	}
 }

@@ -221,7 +221,7 @@ func TestJobFinishTraceUpdateRetry(t *testing.T) {
 	b, err := newJobTrace(mockNetwork, jobConfig, jobCredentials)
 	require.NoError(t, err)
 
-	b.finishRetryInterval = time.Microsecond
+	b.updateInterval = time.Microsecond
 
 	b.start()
 	fmt.Fprint(b, "My trace send")
@@ -252,7 +252,7 @@ func TestJobMaxTracePatchSize(t *testing.T) {
 	b, err := newJobTrace(mockNetwork, jobConfig, jobCredentials)
 	require.NoError(t, err)
 
-	b.finishRetryInterval = time.Microsecond
+	b.updateInterval = time.Microsecond
 	b.maxTracePatchSize = 5
 
 	b.start()
@@ -277,7 +277,7 @@ func TestJobFinishStatusUpdateRetry(t *testing.T) {
 	b, err := newJobTrace(mockNetwork, jobConfig, jobCredentials)
 	require.NoError(t, err)
 
-	b.finishRetryInterval = time.Microsecond
+	b.updateInterval = time.Microsecond
 
 	b.start()
 	b.Success()
