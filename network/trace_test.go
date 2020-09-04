@@ -407,8 +407,6 @@ func TestUpdateIntervalChanges(t *testing.T) {
 				waitForPatch := new(sync.WaitGroup)
 				waitForPatch.Add(1)
 
-				ignoreOptionalTouchJob(client)
-
 				client.On("PatchTrace", jobConfig, jobCredentials, []byte(testTrace), 0).
 					Return(common.NewPatchTraceResult(
 						len(testTrace),
@@ -478,7 +476,7 @@ func TestUpdateIntervalChanges(t *testing.T) {
 				trace.Success()
 			})
 
-			t.Run("sendUpdate", func(t *testing.T) {
+			t.Run("finalStatusUpdate", func(t *testing.T) {
 				client := new(common.MockNetwork)
 				defer client.AssertExpectations(t)
 

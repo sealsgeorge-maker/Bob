@@ -29,14 +29,13 @@ func (p *TracePatchResponse) NewOffset() int {
 }
 
 func NewTracePatchResponse(response *http.Response, logger logrus.FieldLogger) *TracePatchResponse {
-	if response == nil {
-		return &TracePatchResponse{
-			RemoteJobStateResponse: NewRemoteJobStateResponse(nil, logger),
-		}
+	result := &TracePatchResponse{
+		RemoteJobStateResponse: NewRemoteJobStateResponse(response, logger),
 	}
 
-	return &TracePatchResponse{
-		RemoteJobStateResponse: NewRemoteJobStateResponse(response, logger),
-		RemoteRange:            response.Header.Get(rangeHeader),
+	if response != nil {
+		result.RemoteRange = response.Header.Get(rangeHeader)
 	}
+
+	return result
 }

@@ -9,7 +9,7 @@ import (
 )
 
 const (
-	updateIntervalHeader = "X-GitLab-Trace-Update-Interval" // re-use the same header as `PatchTrace`
+	updateIntervalHeader = "X-GitLab-Trace-Update-Interval"
 	remoteStateHeader    = "Job-Status"
 
 	statusCanceled = "canceled"
