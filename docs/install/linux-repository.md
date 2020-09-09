@@ -58,11 +58,11 @@ To install the Runner:
    failures](https://gitlab.com/gitlab-org/gitlab-runner/-/issues/1379)
 
    ```shell
-   # For Debian/Ubuntu/Mint
-   sudo apt-get install gitlab-runner
+    # For Debian/Ubuntu/Mint
+    export GITLAB_RUNNER_DISABLE_SKEL=true; sudo -E apt-get install gitlab-runner
 
-   # For RHEL/CentOS/Fedora
-   sudo yum install gitlab-runner
+    # For RHEL/CentOS/Fedora
+    export GITLAB_RUNNER_DISABLE_SKEL=true; sudo -E yum install gitlab-runner
    ```
 
 1. To install a specific version of GitLab Runner:
