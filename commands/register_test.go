@@ -11,6 +11,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/BurntSushi/toml"
 	"github.com/imdario/mergo"
 	"github.com/pkg/errors"
 	"github.com/sirupsen/logrus"
@@ -97,9 +98,28 @@ func getLogrusOutput(t *testing.T, hook *test.Hook) string {
 	return buf.String()
 }
 
+// logrusPanicError is used in testRegisterCommandRun to convert a logrus.Panic to an error.
+// This type of error matches only on error message, not on type
+type logrusPanicError struct {
+	message string
+}
+
+func (e *logrusPanicError) Error() string {
+	return e.message
+}
+
+func (e *logrusPanicError) Is(err error) bool {
+	if e == nil && err == nil {
+		return true
+	}
+
+	return err.Error() == e.message
+}
+
 func testRegisterCommandRun(
 	t *testing.T,
 	network common.Network,
+	config *common.RunnerConfig,
 	args ...string,
 ) (content, output string, err error) {
 	hook := test.NewGlobal()
@@ -110,7 +130,7 @@ func testRegisterCommandRun(
 		if r := recover(); r != nil {
 			// log panics forces exit
 			if e, ok := r.(*logrus.Entry); ok {
-				err = fmt.Errorf("command error: %s", e.Message)
+				err = fmt.Errorf("command error: %w", &logrusPanicError{e.Message})
 			}
 		}
 	}()
@@ -140,16 +160,16 @@ func testRegisterCommandRun(
 		"-n",
 		"--config", configFile.Name(),
 		"--url", "http://gitlab.example.com/",
-		"--registration-token", "test-registration-token",
-		"--executor", "shell",
+		"--registration-token", config.RunnerCredentials.Token,
+		"--executor", config.RunnerSettings.Executor,
 	}, args...)
 
-	comandErr := app.Run(args)
+	commandErr := app.Run(args)
 
 	fileContent, err := ioutil.ReadFile(configFile.Name())
 	require.NoError(t, err)
 
-	err = comandErr
+	err = commandErr
 
 	return string(fileContent), "", err
 }
@@ -193,7 +213,7 @@ func TestAccessLevelSetting(t *testing.T) {
 				"--access-level", string(testCase.accessLevel),
 			}
 
-			_, output, err := testRegisterCommandRun(t, network, arguments...)
+			_, output, err := testRegisterCommandRun(t, network, baseConfiguration, arguments...)
 
 			if testCase.failureExpected {
 				assert.EqualError(t, err, "command error: Given access-level is not valid. "+
@@ -666,7 +686,7 @@ var (
 	    mount_path = "/path/to/empty_dir"
 	    medium = "Memory"`
 
-	configTemplateMergeToBaseConfiguration = &common.RunnerConfig{
+	baseConfiguration = &common.RunnerConfig{
 		RunnerCredentials: common.RunnerCredentials{
 			Token: "test-runner-token",
 		},
@@ -676,64 +696,22 @@ var (
 	}
 )
 
+type mergeTemplateTestCase struct {
+	templateContent string
+	config          *common.RunnerConfig
+
+	expectedError       error
+	assertConfiguration func(t *testing.T, config *common.RunnerConfig)
+}
+
 func TestConfigTemplate_MergeTo(t *testing.T) {
-	//nolint:lll
-	tests := map[string]struct {
-		templateContent string
-		config          *common.RunnerConfig
-
-		expectedError       error
-		assertConfiguration func(t *testing.T, config *common.RunnerConfig)
-	}{
-		"invalid template file": {
-			templateContent: configTemplateMergeToInvalidConfiguration,
-			config:          configTemplateMergeToBaseConfiguration,
-			expectedError:   errors.New("couldn't load configuration template file: Near line 1 (last key parsed '-'): expected key separator '=', but got ',' instead"),
-		},
-		"no runners in template": {
-			templateContent: configTemplateMergeToEmptyConfiguration,
-			config:          configTemplateMergeToBaseConfiguration,
-			expectedError:   errors.New("configuration template must contain exactly one [[runners]] entry"),
-		},
-		"multiple runners in template": {
-			templateContent: configTemplateMergeToTwoRunnerSectionsConfiguration,
-			config:          configTemplateMergeToBaseConfiguration,
-			expectedError:   errors.New("configuration template must contain exactly one [[runners]] entry"),
-		},
-		"template doesn't overwrite existing settings": {
-			templateContent: configTemplateMergeToOverwritingConfiguration,
-			config:          configTemplateMergeToBaseConfiguration,
-			assertConfiguration: func(t *testing.T, config *common.RunnerConfig) {
-				assert.Equal(t, configTemplateMergeToBaseConfiguration.Token, config.RunnerCredentials.Token)
-				assert.Equal(t, configTemplateMergeToBaseConfiguration.Executor, config.RunnerSettings.Executor)
-				assert.Equal(t, 100, config.Limit)
-			},
-			expectedError: nil,
-		},
-		"template adds additional content": {
-			templateContent: configTemplateMergeToAdditionalConfiguration,
-			config:          configTemplateMergeToBaseConfiguration,
-			assertConfiguration: func(t *testing.T, config *common.RunnerConfig) {
-				k8s := config.RunnerSettings.Kubernetes
-
-				require.NotNil(t, k8s)
-				require.NotEmpty(t, k8s.Volumes.EmptyDirs)
-				assert.Len(t, k8s.Volumes.EmptyDirs, 1)
-
-				emptyDir := k8s.Volumes.EmptyDirs[0]
-				assert.Equal(t, "empty_dir", emptyDir.Name)
-				assert.Equal(t, "/path/to/empty_dir", emptyDir.MountPath)
-				assert.Equal(t, "Memory", emptyDir.Medium)
-			},
-			expectedError: nil,
-		},
-		"error on merging": {
-			templateContent: configTemplateMergeToAdditionalConfiguration,
-			expectedError: errors.Wrap(
-				mergo.ErrNotSupported,
-				"error while merging configuration with configuration template",
-			),
-		},
+	tests := getBaseMergeTemplateTestCases()
+	tests["error on merging"] = mergeTemplateTestCase{
+		templateContent: configTemplateMergeToAdditionalConfiguration,
+		expectedError: errors.Wrap(
+			mergo.ErrNotSupported,
+			"error while merging configuration with configuration template",
+		),
 	}
 
 	for tn, tc := range tests {
@@ -753,5 +731,129 @@ func TestConfigTemplate_MergeTo(t *testing.T) {
 			assert.NoError(t, err)
 			tc.assertConfiguration(t, tc.config)
 		})
+	}
+}
+
+func getBaseMergeTemplateTestCases() map[string]mergeTemplateTestCase {
+	//nolint:lll
+	return map[string]mergeTemplateTestCase{
+		"invalid template file": {
+			templateContent: configTemplateMergeToInvalidConfiguration,
+			config:          baseConfiguration,
+			expectedError:   errors.New("couldn't load configuration template file: Near line 1 (last key parsed '-'): expected key separator '=', but got ',' instead"),
+		},
+		"no runners in template": {
+			templateContent: configTemplateMergeToEmptyConfiguration,
+			config:          baseConfiguration,
+			expectedError:   errors.New("configuration template must contain exactly one [[runners]] entry"),
+		},
+		"multiple runners in template": {
+			templateContent: configTemplateMergeToTwoRunnerSectionsConfiguration,
+			config:          baseConfiguration,
+			expectedError:   errors.New("configuration template must contain exactly one [[runners]] entry"),
+		},
+		"template doesn't overwrite existing settings": {
+			templateContent: configTemplateMergeToOverwritingConfiguration,
+			config:          baseConfiguration,
+			assertConfiguration: func(t *testing.T, config *common.RunnerConfig) {
+				assert.Equal(t, baseConfiguration.Token, config.RunnerCredentials.Token)
+				assert.Equal(t, baseConfiguration.Executor, config.RunnerSettings.Executor)
+				assert.Equal(t, 100, config.Limit)
+			},
+			expectedError: nil,
+		},
+		"template adds additional content": {
+			templateContent: configTemplateMergeToAdditionalConfiguration,
+			config:          baseConfiguration,
+			assertConfiguration: func(t *testing.T, config *common.RunnerConfig) {
+				k8s := config.RunnerSettings.Kubernetes
+
+				require.NotNil(t, k8s)
+				require.NotEmpty(t, k8s.Volumes.EmptyDirs)
+				assert.Len(t, k8s.Volumes.EmptyDirs, 1)
+
+				emptyDir := k8s.Volumes.EmptyDirs[0]
+				assert.Equal(t, "empty_dir", emptyDir.Name)
+				assert.Equal(t, "/path/to/empty_dir", emptyDir.MountPath)
+				assert.Equal(t, "Memory", emptyDir.Medium)
+			},
+			expectedError: nil,
+		},
+	}
+}
+
+func TestExecuteWithConfigTemplate(t *testing.T) {
+	tests := getBaseMergeTemplateTestCases()
+
+	hook := test.NewGlobal()
+
+	for tn, tc := range tests {
+		t.Run(tn, func(t *testing.T) {
+			fatalCalled := false
+			replaceFatalLogWithPanic(hook, &fatalCalled)
+
+			network := new(common.MockNetwork)
+			defer network.AssertExpectations(t)
+
+			token := ""
+			if tc.config != nil {
+				token = tc.config.RunnerCredentials.Token
+			}
+			network.On("RegisterRunner", mock.Anything, mock.Anything).
+				Return(&common.RegisterRunnerResponse{Token: token}).
+				Maybe()
+
+			var arguments []string
+
+			templateFile, cleanup := prepareConfigurationTemplateFile(t, tc.templateContent)
+			defer cleanup()
+			arguments = append(
+				arguments,
+				"--template-config", templateFile,
+				"--leave-runner",
+			)
+
+			if tc.expectedError != nil {
+				defer func() { _ = recover() }()
+			}
+			savedConfigContent, _, err := testRegisterCommandRun(t, network, tc.config, arguments...)
+
+			if tc.expectedError != nil {
+				assert.True(
+					t,
+					errors.Is(err, tc.expectedError),
+					"expected: %T, got: %T",
+					tc.expectedError,
+					err,
+				)
+				assert.True(t, fatalCalled, "logrus.Fatal should be called")
+
+				return
+			}
+
+			assert.NoError(t, err)
+
+			savedConfig := common.NewConfig()
+			_, err = toml.Decode(savedConfigContent, &savedConfig)
+			require.NoError(t, err)
+
+			tc.assertConfiguration(t, savedConfig.Runners[0])
+		})
+	}
+}
+
+// replaceFatalLogWithPanic replaces logrus.Logger.ExitFunc so that panic is called instead of os.Exit,
+// and we get a chance to test the error passed to logrus.Fatal
+func replaceFatalLogWithPanic(hook *test.Hook, fatalCalled *bool) {
+	logrus.StandardLogger().ExitFunc = func(exitCode int) {
+		var err error
+		for k, v := range hook.LastEntry().Data {
+			if k == logrus.ErrorKey {
+				err = v.(error)
+			}
+		}
+
+		*fatalCalled = true
+		logrus.Panic(err)
 	}
 }
