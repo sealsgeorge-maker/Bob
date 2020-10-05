@@ -111,7 +111,9 @@ func (s *executor) createVM(vmName string) (err error) {
 			s.Debugln("Creating testing VM from VM", baseImage, "snapshot", baseSnapshot, "...")
 		}
 
-		err = vbox.CreateOsVM(baseImage, vmName, baseSnapshot)
+		baseFolder := s.Config.VirtualBox.BaseFolder
+
+		err = vbox.CreateOsVM(baseImage, vmName, baseSnapshot, baseFolder)
 		if err != nil {
 			return err
 		}
