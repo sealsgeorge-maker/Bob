@@ -188,6 +188,17 @@ Example of dotfiles that are known to cause failure:
 - `.condarc`
 - `.rvmrc`
 
+### `WARNING: Uploading artifacts as "archive" to coordinator... FATAL: invalid argument`
+
+You may get an error that states: `WARNING: Uploading artifacts as "archive" to coordinator... failed responseStatus=308 Permanent Redirect FATAL: invalid argument`.
+
+This error occurs when you
+[install GitLab Runner in Kubernetes by using the Helm Chart](../install/kubernetes.md#required-configuration). 
+
+To fix this issue, verify that the `gitlabUrl` in your `values.yml` file is configured correctly.
+For GitLab.com users, this URL must be `https://gitlab.com`. If you use `https://www.gitlab.com`,
+you will get this error.
+
 ## Windows troubleshooting
 
 The following relate to Runner troubleshooting on Windows.
