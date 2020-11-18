@@ -41,6 +41,7 @@ func RunBuild(t *testing.T, build *common.Build) error {
 	return err
 }
 
+// OnStage executes the provided function when the provided stage is entered.
 func OnStage(build *common.Build, stage string, fn func()) func() {
 	exit := make(chan struct{})
 
