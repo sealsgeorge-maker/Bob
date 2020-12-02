@@ -60,6 +60,9 @@ runners:
         image = "ubuntu:16.04"
 ```
 
+NOTE: **Note:**
+Make sure to adhere to the `toml` formatting for the `config` section above (using `<parameter> = <value>` instead of `<parameter>: <value>`).
+
 The rest of the configuration [is documented in the `values.yaml`](https://gitlab.com/gitlab-org/charts/gitlab-runner/blob/master/values.yaml).
 
 ### Migrating to the new configuration template
@@ -87,11 +90,14 @@ runners:
     [[runners]]
       [runners.kubernetes]
         image = "ubuntu:16.04"
-        helper_cpu_limit: "200m"
+        helper_cpu_limit = "200m"
 
 ## helpers:
 ##    cpuLimit: 200m
 ```
+
+NOTE: **Note:**
+Make sure to adhere to the `toml` formatting for the `config` section above (using `<parameter> = <value>` instead of `<parameter>: <value>`).
 
 NOTE: **Note:**
 Make sure to comment or remove the old configuration values from your `values.yaml` file
@@ -121,6 +127,9 @@ runners:
   cache:
       secretName: s3access
 ```
+
+NOTE: **Note:**
+Make sure to adhere to the `toml` formatting for the `config` section above (using `<parameter> = <value>` instead of `<parameter>: <value>`).
 
 Read more about the caching in Helm Chart in [`values.yaml`](https://gitlab.com/gitlab-org/charts/gitlab-runner/blob/master/values.yaml).
 
