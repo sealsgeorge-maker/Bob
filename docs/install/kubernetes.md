@@ -60,8 +60,6 @@ runners:
         image = "ubuntu:16.04"
 ```
 
-NOTE: **Note:**
-Make sure to adhere to the `toml` formatting for the `config` section above (using `<parameter> = <value>` instead of `<parameter>: <value>`).
 
 The rest of the configuration [is documented in the `values.yaml`](https://gitlab.com/gitlab-org/charts/gitlab-runner/blob/master/values.yaml).
 
