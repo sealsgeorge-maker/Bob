@@ -80,7 +80,7 @@ helpers:
     cpuLimit: 200m
 ```
 
-Now you can set them as `helper_cpu_limit`:
+Now you set them as `helper_cpu_limit`. Ensure you use `toml` formatting (`=` rather than `:`):
 
 ```yaml
 runners:
