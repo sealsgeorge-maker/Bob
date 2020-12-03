@@ -123,9 +123,6 @@ runners:
       secretName: s3access
 ```
 
-NOTE: **Note:**
-Make sure to adhere to the `toml` formatting for the `config` section above (using `<parameter> = <value>` instead of `<parameter>: <value>`).
-
 Read more about the caching in Helm Chart in [`values.yaml`](https://gitlab.com/gitlab-org/charts/gitlab-runner/blob/master/values.yaml).
 
 ### Enabling RBAC support
