@@ -50,7 +50,7 @@ You can use a [configuration template file](../register/index.md#runners-configu
 to configure the runner. You can use the configuration template to configure any field on the runner,
 without having the Helm chart be aware of specific runner configuration options.
 
-Here's a snippet of the default settings [found in the `values.yaml` file](https://gitlab.com/gitlab-org/charts/gitlab-runner/blob/master/values.yaml) in the chart repository. The format is `toml` rather than `yaml` (`<parameter> = <value>` instead of `<parameter>: <value>`). 
+Here's a snippet of the default settings [found in the `values.yaml` file](https://gitlab.com/gitlab-org/charts/gitlab-runner/blob/master/values.yaml) in the chart repository. It is important to note that, for the `config:` section, the format should be `toml` (`<parameter> = <value>` instead of `<parameter>: <value>`), as we are embedding `cofig.toml` in `values.yaml`. 
 
 ```yaml
 runners:
@@ -80,7 +80,7 @@ helpers:
     cpuLimit: 200m
 ```
 
-Now you set them as `helper_cpu_limit`. Ensure you use `toml` formatting (`=` rather than `:`):
+Now you set them as `helper_cpu_limit`. Ensure you are using `toml`  formatting (`=` rather than `:`) in the `config:`section:
 
 ```yaml
 runners:
@@ -101,7 +101,7 @@ to avoid conflicts.
 ### Using cache with configuration template
 
 To use cache with your configuration template, set `cache.secretName` in `values.yaml` and
-set the other settings for [the cache](../configuration/advanced-configuration.md#the-runnerscache-section) in the `runners.config` file. Use `toml` formatting:
+set the other settings for [the cache](../configuration/advanced-configuration.md#the-runnerscache-section) in the `runners.config` file. Use `toml` formatting for the `config:` section:
 
 ```yaml
 runners:
