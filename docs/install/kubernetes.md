@@ -95,9 +95,6 @@ runners:
 ```
 
 NOTE: **Note:**
-Make sure to adhere to the `toml` formatting for the `config` section above (using `<parameter> = <value>` instead of `<parameter>: <value>`).
-
-NOTE: **Note:**
 Make sure to comment or remove the old configuration values from your `values.yaml` file
 to avoid conflicts.
 
