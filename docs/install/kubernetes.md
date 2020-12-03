@@ -101,7 +101,7 @@ to avoid conflicts.
 ### Using cache with configuration template
 
 To use cache with your configuration template, set `cache.secretName` in `values.yaml` and
-set the other settings for [the cache](../configuration/advanced-configuration.md#the-runnerscache-section) in the `runners.config`:
+set the other settings for [the cache](../configuration/advanced-configuration.md#the-runnerscache-section) in the `runners.config` file. Use `toml` formatting:
 
 ```yaml
 runners:
