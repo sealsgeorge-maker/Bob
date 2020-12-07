@@ -22,6 +22,8 @@ checksums['GIT_LFS_AMD64']=${GIT_LFS_AMD64_CHECKSUM:-f48f45cf8ca600cdde4a8f27b16
 checksums['GIT_LFS_ARM64']=${GIT_LFS_ARM64_CHECKSUM:-b7e65e7f336c465c7049b538f1bc829146f511237f83a55b5d27e51e2e2fcbf7}
 checksums['GIT_LFS_S390X']=${GIT_LFS_S390X_CHECKSUM:-8d3d5bb5ed98fe8df788011e890e2d47351ccec8bf47b679576b375840eb0610}
 
+ECR_PUBLIC_USER='AWS'
+
 if [ -n "${TARGET_ARCHS}" ]; then
     IFS=', ' read -r -a TARGET_ARCHS <<< "${TARGET_ARCHS}"
 else
@@ -36,9 +38,12 @@ CI_REGISTRY_PASSWORD=${CI_REGISTRY_PASSWORD:-}
 DOCKER_HUB_NAMESPACE=${DOCKER_HUB_NAMESPACE:-'gitlab'}
 DOCKER_HUB_USER=${DOCKER_HUB_USER:-}
 DOCKER_HUB_PASSWORD=${DOCKER_HUB_PASSWORD:-}
+ECR_PUBLIC_REGISTRY=${ECR_PUBLIC_REGISTRY:-'public.ecr.aws/gitlab'}
+ECR_PUBLIC_PASSWORD=${ECR_PUBLIC_PASSWORD:-}
 IS_LATEST=${IS_LATEST:-}
 PUBLISH_IMAGES=${PUBLISH_IMAGES:-false}
 PUSH_TO_DOCKER_HUB=${PUSH_TO_DOCKER_HUB:-false}
+PUSH_TO_ECR_PUBLIC=${PUSH_TO_ECR_PUBLIC:-false}
 
 ref_tag="${CI_COMMIT_TAG}"
 if [[ -z "${ref_tag}" ]]; then
@@ -111,6 +116,9 @@ buildx() {
     if [[ "${PUSH_TO_DOCKER_HUB}" == "true" ]] && [[ -n "${DOCKER_HUB_USER}" ]] && [[ -n "${DOCKER_HUB_PASSWORD}" ]]; then
         login "${DOCKER_HUB_USER}" "${DOCKER_HUB_PASSWORD}"
     fi
+    if [[ "${PUSH_TO_ECR_PUBLIC}" == "true" ]] && [[ -n "${ECR_PUBLIC_USER}" ]] && [[ -n "${ECR_PUBLIC_PASSWORD}" ]]; then
+        login "${ECR_PUBLIC_USER}" "${ECR_PUBLIC_PASSWORD}" "${ECR_PUBLIC_REGISTRY}"
+    fi
 
     local formatted_platforms
     formatted_platforms=$(join_by , "${platforms[@]}")
@@ -135,6 +143,9 @@ buildx() {
     fi
     if [[ "${PUBLISH_IMAGES}" == "true" ]] && [[ -n "${CI_REGISTRY_USER}" ]] && [[ -n "${CI_REGISTRY_PASSWORD}" ]]; then
         logout "${CI_REGISTRY}"
+    fi
+    if [[ "${PUSH_TO_ECR_PUBLIC}" == "true" ]] && [[ -n "${ECR_PUBLIC_USER}" ]] && [[ -n "${ECR_PUBLIC_PASSWORD}" ]]; then
+        logout "${ECR_PUBLIC_REGISTRY}"
     fi
 }
 
@@ -280,19 +291,26 @@ done
 
 alpineTags=()
 ubuntuTags=()
-if [[ "${PUBLISH_IMAGES}" == "true" ]] && [[ -n "${PUSH_TO_DOCKER_HUB}" ]]; then
+if [[ "${PUBLISH_IMAGES}" == "true" ]] && [[ "${PUSH_TO_DOCKER_HUB}" == "true" ]]; then
    add_tags alpineTags "alpine" "${DOCKER_HUB_USER}" "${DOCKER_HUB_PASSWORD}" "${DOCKER_HUB_NAMESPACE}/gitlab-runner" "${ref_tag}"
    add_tags ubuntuTags "ubuntu" "${DOCKER_HUB_USER}" "${DOCKER_HUB_PASSWORD}" "${DOCKER_HUB_NAMESPACE}/gitlab-runner" "${ref_tag}"
 fi
+
 if [[ "${PUBLISH_IMAGES}" == "true" ]] && [[ -n "${CI_REGISTRY}" ]] && [[ -n "${CI_REGISTRY_IMAGE}" ]]; then
    add_tags alpineTags "alpine" "${CI_REGISTRY_USER}" "${CI_REGISTRY_PASSWORD}" "${CI_REGISTRY_IMAGE}" "${ref_tag}"
    add_tags ubuntuTags "ubuntu" "${CI_REGISTRY_USER}" "${CI_REGISTRY_PASSWORD}" "${CI_REGISTRY_IMAGE}" "${ref_tag}"
+fi
+
+if [[ "${PUBLISH_IMAGES}" == "true" ]] && [[ "${PUSH_TO_ECR_PUBLIC}" == "true" ]]; then
+   add_tags alpineTags "alpine" "${ECR_PUBLIC_USER}" "${ECR_PUBLIC_PASSWORD}" "${ECR_PUBLIC_REGISTRY}/gitlab-runner" "${ref_tag}"
+   add_tags ubuntuTags "ubuntu" "${ECR_PUBLIC_USER}" "${ECR_PUBLIC_PASSWORD}" "${ECR_PUBLIC_REGISTRY}/gitlab-runner" "${ref_tag}"
 fi
 
 # Build and publish multi-platform images using `docker buildx`
 buildx "${runner_home_dir}/ubuntu" "${ubuntuTags[@]}"
 buildx "${runner_home_dir}/alpine" "${alpineTags[@]}"
 
+# Release helper images
 if [[ -n "${CI_REGISTRY_USER}" ]] && [[ -n "${CI_REGISTRY_PASSWORD}" && "${PUBLISH_IMAGES}" == "true" ]]; then
     login "${CI_REGISTRY_USER}" "${CI_REGISTRY_PASSWORD}" "${CI_REGISTRY}"
 
@@ -301,12 +319,7 @@ if [[ -n "${CI_REGISTRY_USER}" ]] && [[ -n "${CI_REGISTRY_PASSWORD}" && "${PUBLI
     logout "${CI_REGISTRY}"
 fi
 
-if [[ -z "${PUSH_TO_DOCKER_HUB}" ]] || [[ "${PUSH_TO_DOCKER_HUB}" != "true" ]]; then
-    echo "Skipping push to Docker Hub"
-    exit 0
-fi
-
-if [[ -n "${DOCKER_HUB_USER}" ]] && [[ -n "${DOCKER_HUB_PASSWORD}" ]]; then
+if [[ "${PUBLISH_IMAGES}" == "true" ]] && [[ "${PUSH_TO_DOCKER_HUB}" == "true" ]]; then
     login "${DOCKER_HUB_USER}" "${DOCKER_HUB_PASSWORD}"
 
     release_docker_helper_images "${DOCKER_HUB_NAMESPACE}"
@@ -314,3 +327,10 @@ if [[ -n "${DOCKER_HUB_USER}" ]] && [[ -n "${DOCKER_HUB_PASSWORD}" ]]; then
     logout
 fi
 
+if [[ "${PUBLISH_IMAGES}" == "true" ]] && [[ "${PUSH_TO_ECR_PUBLIC}" == "true" ]]; then
+    login "${ECR_PUBLIC_USER}" "${ECR_PUBLIC_PASSWORD}" "${ECR_PUBLIC_REGISTRY}"
+
+    release_docker_helper_images "${ECR_PUBLIC_REGISTRY}"
+
+    logout "${ECR_PUBLIC_REGISTRY}"
+fi
