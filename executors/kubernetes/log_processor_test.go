@@ -246,6 +246,13 @@ func TestListenReadLines(t *testing.T) {
 		}).
 		Return(nil).
 		Once()
+	mockLogStreamer.On("Stream", mock.Anything, mock.Anything, mock.Anything).
+		Run(func(args mock.Arguments) {
+			t.Log(args)
+			assert.FailNow(t, "unexpected call to Stream()")
+		}).
+		Return(nil).
+		Maybe()
 
 	processor := newTestKubernetesLogProcessor()
 	processor.logStreamer = mockLogStreamer
@@ -274,8 +281,11 @@ func writeLogs(to io.Writer, logs ...log) {
 }
 
 func newTestKubernetesLogProcessor() *kubernetesLogProcessor {
+	logger := logrus.New()
+	logger.SetLevel(logrus.DebugLevel)
+
 	return &kubernetesLogProcessor{
-		logger:  logrus.New(),
+		logger:  logger,
 		backoff: newDefaultMockBackoffCalculator(),
 	}
 }
@@ -298,6 +308,13 @@ func TestListenCancelContext(t *testing.T) {
 			<-ctx.Done()
 		}).
 		Return(io.EOF)
+	mockLogStreamer.On("Stream", mock.Anything, mock.Anything, mock.Anything).
+		Run(func(args mock.Arguments) {
+			t.Log(args)
+			assert.FailNow(t, "unexpected call to Stream()")
+		}).
+		Return(nil).
+		Maybe()
 
 	processor := newTestKubernetesLogProcessor()
 	processor.logStreamer = mockLogStreamer
@@ -325,6 +342,13 @@ func TestAttachReconnectLogStream(t *testing.T) {
 		}).
 		Return(io.EOF).
 		Times(expectedConnectCount)
+	mockLogStreamer.On("Stream", mock.Anything, mock.Anything, mock.Anything).
+		Run(func(args mock.Arguments) {
+			t.Log(args)
+			assert.FailNow(t, "unexpected call to Stream()")
+		}).
+		Return(nil).
+		Maybe()
 
 	processor := newTestKubernetesLogProcessor()
 	processor.logStreamer = mockLogStreamer
@@ -354,6 +378,13 @@ func TestAttachReconnectReadLogs(t *testing.T) {
 		}).
 		Return(nil).
 		Times(expectedConnectCount)
+	mockLogStreamer.On("Stream", mock.Anything, mock.Anything, mock.Anything).
+		Run(func(args mock.Arguments) {
+			t.Log(args)
+			assert.FailNow(t, "unexpected call to Stream()")
+		}).
+		Return(nil).
+		Maybe()
 
 	processor := newTestKubernetesLogProcessor()
 	processor.logStreamer = mockLogStreamer
@@ -399,6 +430,14 @@ func TestAttachCorrectOffset(t *testing.T) {
 		}).
 		Return(new(brokenReaderError)).
 		Once()
+
+	mockLogStreamer.On("Stream", mock.Anything, mock.Anything, mock.Anything).
+		Run(func(args mock.Arguments) {
+			t.Log(args)
+			assert.FailNow(t, "unexpected call to Stream()")
+		}).
+		Return(nil).
+		Maybe()
 
 	processor := newTestKubernetesLogProcessor()
 	processor.logStreamer = mockLogStreamer
