@@ -8,8 +8,7 @@ set -e
 
 DOCKER_VERSION=$(docker version --format '{{.Server.Version}}')
 
-usage()
-{
+usage() {
    echo ""
    echo "Usage: $0 -c -a -v"
    echo  "\t-c Show docker disk usage"
@@ -20,8 +19,7 @@ usage()
 
 
 
-while getopts "c a v" opt
-do
+while getopts "c a v" opt; do
    case "$opt" in
       c ) checkDiskUsage="true" ;;
       a ) pruneAll="true" ;;
