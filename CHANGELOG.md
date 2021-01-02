@@ -1,4 +1,4 @@
-## v13.7.0-rc1 (2020-12-10)
+## v13.7.0 (2020-12-21)
 
 ### Security fixes
 
@@ -83,6 +83,7 @@
 
 - Add labels to cache-init docker container !2412
 - Expose custom executor services with $CI_JOB_SERVICES !1827 (Jovan Marić @jovanmaric)
+- Enable PowerShell Core support in Docker-Windows executor !2492
 
 ### Maintenance
 
