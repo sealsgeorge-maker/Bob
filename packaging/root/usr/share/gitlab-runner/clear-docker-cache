@@ -4,7 +4,8 @@
 #  SCRIPT: clear-docker-cache.sh
 #  Description: Used to cleanup old docker containers and volumes
 ######################################################################################
-set -e
+IFS=$'\n\t'
+set -euo pipefail
 
 
 DOCKER_VERSION=$(docker version --format '{{.Server.Version}}') #get docker version
