@@ -12,7 +12,7 @@ This section can assist when troubleshooting GitLab Runner.
 
 The following relate to general troubleshooting.
 
-### Syncing GitLab and Runner versions
+### Confirm your GitLab and GitLab Runner versions
 
 Although we aim to [guarantee backward compatibility](../index.md#gitlab-runner-versions),
 ensuring that GitLab and all Runners are on the same version,
