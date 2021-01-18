@@ -433,4 +433,4 @@ on what other GitLab CI patterns are demonstrated are available at the project p
 
 ## CMD Depreciation Workaround
 
-The project [Call CMD From Default PowerShell in GitLab CI](https://gitlab.com/guided-explorations/microsoft/windows/call-cmd-from-powershell) demonstrates how to gain access to the CMD Shell when PowerShell is the default shell on a GitLab runner.
+The project [Call CMD From Default PowerShell in GitLab CI](https://gitlab.com/guided-explorations/microsoft/windows/call-cmd-from-powershell) demonstrates how to gain access to the CMD Shell when PowerShell is the default shell on a GitLab Runner.
