@@ -419,7 +419,11 @@ IF !errorlevel! NEQ 0 exit /b !errorlevel!
 goto :EOF
 ```
 
-## Video walkthrough of working PowerShell examples
+### Access CMD shell when PowerShell is the default
+
+The project: [Call CMD From Default PowerShell in GitLab CI](https://gitlab.com/guided-explorations/microsoft/windows/call-cmd-from-powershell) demonstrates how to gain access to the CMD Shell when PowerShell is the default shell on a runner.
+
+### Video walkthrough of working PowerShell examples
 
 The [Slicing and Dicing with PowerShell on GitLab CI](https://www.youtube.com/watch?v=UZvtAYwruFc)
 video is a walkthrough of the [PowerShell Pipelines on GitLab CI](https://gitlab.com/guided-explorations/gitlab-ci-yml-powershell-tips-tricks-and-hacks/powershell-pipelines-on-gitlab-ci)
@@ -430,7 +434,3 @@ Guided Exploration project. It was tested on:
 
 The example can be copied to your own group or instance for testing. More details
 on what other GitLab CI patterns are demonstrated are available at the project page.
-
-## Access CMD shell when PowerShell is the default
-
-The project: [Call CMD From Default PowerShell in GitLab CI](https://gitlab.com/guided-explorations/microsoft/windows/call-cmd-from-powershell) demonstrates how to gain access to the CMD Shell when PowerShell is the default shell on a runner.
