@@ -3,14 +3,17 @@ package helpers
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
+	"time"
 
 	"github.com/sirupsen/logrus"
 	"github.com/urfave/cli"
 
 	"gitlab.com/gitlab-org/gitlab-runner/commands/helpers/archive"
+	"gitlab.com/gitlab-org/gitlab-runner/commands/helpers/meter"
 	"gitlab.com/gitlab-org/gitlab-runner/common"
 	"gitlab.com/gitlab-org/gitlab-runner/helpers/retry"
 	"gitlab.com/gitlab-org/gitlab-runner/log"
@@ -101,6 +104,20 @@ func (c *ArtifactsUploaderCommand) Run() error {
 		Format:   c.Format,
 		Type:     c.Type,
 	}
+
+	stream = meter.New(stream, func(written uint64, done bool, since time.Duration) {
+		line := fmt.Sprintf(
+			"\rUploading artifacts %s (%s)        ",
+			meter.FormatBytes(written),
+			meter.FormatByteRate(written, since),
+		)
+
+		if done {
+			line += "\n"
+		}
+
+		os.Stderr.Write([]byte(line))
+	})
 
 	// Upload the data
 	switch c.network.UploadRawArtifacts(c.JobCredentials, stream, options) {

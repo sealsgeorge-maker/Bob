@@ -16,6 +16,7 @@ import (
 	"github.com/urfave/cli"
 
 	"gitlab.com/gitlab-org/gitlab-runner/commands/helpers/archive"
+	"gitlab.com/gitlab-org/gitlab-runner/commands/helpers/meter"
 	"gitlab.com/gitlab-org/gitlab-runner/common"
 	url_helpers "gitlab.com/gitlab-org/gitlab-runner/helpers/url"
 	"gitlab.com/gitlab-org/gitlab-runner/log"
@@ -57,11 +58,29 @@ func (c *CacheArchiverCommand) upload(_ int) error {
 		return err
 	}
 
+	total := fi.Size()
+
+	rc := meter.New(file, func(written uint64, done bool, since time.Duration) {
+		line := fmt.Sprintf(
+			"\rUploading cache %s/%s (%s)        ",
+			meter.FormatBytes(written),
+			meter.FormatBytes(uint64(total)),
+			meter.FormatByteRate(written, since),
+		)
+
+		if done {
+			line += "\n"
+		}
+
+		os.Stderr.Write([]byte(line))
+	})
+	defer rc.Close()
+
 	if c.GoCloudURL != "" {
-		return c.handleGoCloudURL(file)
+		return c.handleGoCloudURL(rc)
 	}
 
-	return c.handlePresignedURL(fi, file)
+	return c.handlePresignedURL(fi, rc)
 }
 
 func (c *CacheArchiverCommand) handlePresignedURL(fi os.FileInfo, file io.Reader) error {
