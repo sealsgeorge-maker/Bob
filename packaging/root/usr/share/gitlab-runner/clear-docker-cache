@@ -13,10 +13,11 @@ REQUIRED_DOCKER_VERSION=1.13
 
 #print usage information
 usage() {
-   echo "\nUsage: $0 space|prune|prune-volumes\n"
+   echo "\nUsage: $0 prune-volumes|space|help\n"
+   echo  "\tdefault (*)      Remove all unused containers (both dangling and unreferenced)"
+   echo  "\tprune-volumes    Remove all unused containers (both dangling and unreferenced) and volumes"
    echo  "\tspace            Show docker disk usage"
-   echo  "\tprune            Remove all unused containers (both dangling and unreferenced)"
-   echo  "\tprune-volumes    Remove all unused containers (both dangling and unreferenced) and volumes\n"
+   echo  "\thelp             Show usage"
    exit 1 # Exit script after printing usage
 }
 
@@ -30,6 +31,15 @@ COMMAND="${1:-new}"
 
 case "$COMMAND" in
 
+  prune-volumes)
+
+    echo  "\nCheck and remove all unused containers (both dangling and unreferenced) including volumes."
+    echo  "------------------------------------------------------------------------------------------\n\n"
+    docker system prune --volumes -af --filter label=com.gitlab.gitlab-runner.managed=true
+    
+    exit 0
+    ;;
+
   space)
 
     echo  "\nShow docker disk usage"
@@ -39,26 +49,18 @@ case "$COMMAND" in
     exit 0
     ;;
 
-  prune)
+  help)
 
+    usage
+    ;;
+
+  *)  
+ 
     echo  "\nCheck and remove all unused containers (both dangling and unreferenced)"
     echo  "-----------------------------------------------------------------------\n\n"
-    docker system prune -af --filter label=com.gitlab.gitlab-runner.type=cache
+    docker system prune -af --filter label=com.gitlab.gitlab-runner.managed=true
 
     exit 0
-    ;;
-
-  prune-volumes)
-
-    echo  "\nCheck and remove all unused containers (both dangling and unreferenced) including volumes."
-    echo  "------------------------------------------------------------------------------------------\n\n"
-    docker system prune --volumes -af --filter label=com.gitlab.gitlab-runner.type=cache
-    
-    exit 0
-    ;;
-
-  *)
-    usage
     ;;
 
 esac
