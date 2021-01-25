@@ -48,8 +48,7 @@ func TestLabels(t *testing.T) {
 		"com.gitlab.gitlab-runner.runner.local_id": "123",
 		"com.gitlab.gitlab-runner.managed":         "true",
 		"com.gitlab.gitlab-runner.other.label1":    "1",
-		"com.gitlab.gitlab-runner.other.label2":    "2",
-		
+		"com.gitlab.gitlab-runner.other.label2":    "2"
 	}
 
 	actual := l.Labels(map[string]string{"other.label1": "1", "other.label2": "2"})
