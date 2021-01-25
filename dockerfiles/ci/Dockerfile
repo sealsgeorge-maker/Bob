@@ -36,13 +36,6 @@ RUN wget https://packages.microsoft.com/config/debian/10/packages-microsoft-prod
     rm -rf /var/lib/apt/lists/* && \
     pwsh --version
 
-ARG BUILDX_VERSION
-
-# Install docker buildx plugin
-RUN mkdir -p ~/.docker/cli-plugins && \
-    wget -q https://github.com/docker/buildx/releases/download/v${BUILDX_VERSION}/buildx-v${BUILDX_VERSION}.linux-amd64 -O ~/.docker/cli-plugins/docker-buildx && \
-    chmod a+x ~/.docker/cli-plugins/docker-buildx
-
 ARG GIT_LFS_VERSION
 ARG GIT_LFS_256_CHECKSUM
 
