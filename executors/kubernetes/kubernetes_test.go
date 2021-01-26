@@ -3761,172 +3761,69 @@ func TestHelperImageRegistryLogs(t *testing.T) {
 	}
 }
 
-func TestExecutor_buildLogPermissionsInitContainer(t *testing.T) {
-	dockerHub, err := helperimage.Get(common.REVISION, helperimage.Config{
-		OSType:       helperimage.OSTypeLinux,
-		Architecture: "amd64",
-	})
-	require.NoError(t, err)
+func TestDeletedPodSystemFailureDuringExecution(t *testing.T) {
+	helpers.SkipIntegrationTests(t, "kubectl", "cluster-info")
 
-	gitlabRegistry, err := helperimage.Get(common.REVISION, helperimage.Config{
-		OSType:         helperimage.OSTypeLinux,
-		Architecture:   "amd64",
-		GitLabRegistry: true,
-	})
-	require.NoError(t, err)
-
-	tests := map[string]struct {
-		expectedImage string
-		jobVariables  common.JobVariables
-		config        common.RunnerConfig
+	tests := []struct {
+		stage            string
+		outputAssertions func(t *testing.T, out string, pod string)
 	}{
-		"default helper image from DockerHub": {
-			expectedImage: dockerHub.String(),
-			config: common.RunnerConfig{
-				RunnerSettings: common.RunnerSettings{
-					Kubernetes: &common.KubernetesConfig{
-						Image:      "alpine:3.12",
-						PullPolicy: common.PullPolicyIfNotPresent,
-						Host:       "127.0.0.1",
-					},
-				},
+		{
+			stage: "step_", // Any script the user defined
+			outputAssertions: func(t *testing.T, out string, pod string) {
+				assert.Contains(
+					t,
+					out,
+					fmt.Sprintf("ERROR: Job failed (system failure): pods %q not found", pod),
+				)
 			},
 		},
-		"helper image from registry.gitlab.com": {
-			expectedImage: gitlabRegistry.String(),
-			jobVariables: []common.JobVariable{
-				{
-					Key:    featureflags.GitLabRegistryHelperImage,
-					Value:  "true",
-					Public: true,
-				},
-			},
-			config: common.RunnerConfig{
-				RunnerSettings: common.RunnerSettings{
-					Kubernetes: &common.KubernetesConfig{
-						Image:      "alpine:3.12",
-						PullPolicy: common.PullPolicyIfNotPresent,
-						Host:       "127.0.0.1",
-					},
-				},
-			},
-		},
-		"configured helper image": {
-			expectedImage: "config-image",
-			config: common.RunnerConfig{
-				RunnerSettings: common.RunnerSettings{
-					Kubernetes: &common.KubernetesConfig{
-						HelperImage: "config-image",
-						Image:       "alpine:3.12",
-						PullPolicy:  common.PullPolicyIfNotPresent,
-						Host:        "127.0.0.1",
-					},
-				},
+		{
+			stage: string(common.BuildStagePrepare),
+			outputAssertions: func(t *testing.T, out string, pod string) {
+				assert.Contains(
+					t,
+					out,
+					"ERROR: Job failed (system failure):",
+				)
+
+				assert.Contains(
+					t,
+					out,
+					fmt.Sprintf("pods %q not found", pod),
+				)
 			},
 		},
 	}
 
-	for testName, tt := range tests {
-		t.Run(testName, func(t *testing.T) {
-			e := &executor{
-				AbstractExecutor: executors.AbstractExecutor{
-					ExecutorOptions: executorOptions,
-					Build: &common.Build{
-						JobResponse: common.JobResponse{
-							Variables: tt.jobVariables,
-						},
-						Runner: &tt.config,
-					},
-					Config: tt.config,
-				},
-			}
+	for _, tt := range tests {
+		t.Run(tt.stage, func(t *testing.T) {
+			build := getTestBuild(t, common.GetRemoteLongRunningBuild)
 
-			prepareOptions := common.ExecutorPrepareOptions{
-				Config:  &tt.config,
-				Build:   e.Build,
-				Context: context.Background(),
-			}
+			// It's not possible to get this kind of information on the legacy execution path.
+			setBuildFeatureFlag(build, featureflags.UseLegacyKubernetesExecutionStrategy, false)
 
-			err := e.Prepare(prepareOptions)
-			require.NoError(t, err)
+			deletedPodCh := make(chan string)
+			defer buildtest.OnStage(build, tt.stage, func() {
+				client := getTestKubeClusterClient(t)
+				pods, err := client.CoreV1().Pods("default").List(metav1.ListOptions{
+					LabelSelector: labels.Set(build.Runner.Kubernetes.PodLabels).String(),
+				})
+				require.NoError(t, err)
+				require.NotEmpty(t, pods.Items)
+				pod := pods.Items[0]
+				err = client.CoreV1().Pods("default").Delete(pod.Name, &metav1.DeleteOptions{})
+				require.NoError(t, err)
 
-			c := e.buildLogPermissionsInitContainer()
-			assert.Equal(t, tt.expectedImage, c.Image)
-			assert.Equal(t, api.PullIfNotPresent, c.ImagePullPolicy)
-			assert.Len(t, c.VolumeMounts, 1)
-			assert.Len(t, c.Command, 3)
+				deletedPodCh <- pod.Name
+			})()
+
+			out, err := buildtest.RunBuildReturningOutput(t, build)
+			assert.True(t, isKubernetesPodNotFoundError(err), "expected err NotFound, but got %T", err)
+
+			tt.outputAssertions(t, out, <-deletedPodCh)
 		})
 	}
-}
-
-func TestDeletedPodSystemFailureDuringUserScript(t *testing.T) {
-	helpers.SkipIntegrationTests(t, "kubectl", "cluster-info")
-
-	build := getTestBuild(t, common.GetRemoteLongRunningBuild)
-	setBuildFeatureFlag(build, featureflags.UseLegacyKubernetesExecutionStrategy, false)
-
-	deletedPodCh := make(chan string)
-	defer buildtest.OnUserStage(build, func() {
-		client := getTestKubeClusterClient(t)
-		pods, err := client.CoreV1().Pods("default").List(metav1.ListOptions{
-			LabelSelector: labels.Set(build.Runner.Kubernetes.PodLabels).String(),
-		})
-		require.NoError(t, err)
-		require.NotEmpty(t, pods.Items)
-		pod := pods.Items[0]
-		err = client.CoreV1().Pods("default").Delete(pod.Name, &metav1.DeleteOptions{})
-		require.NoError(t, err)
-
-		deletedPodCh <- pod.Name
-	})()
-
-	out, err := buildtest.RunBuildReturningOutput(t, build)
-	assert.True(t, isKubernetesPodNotFoundError(err), "expected err NotFound, but got %T", err)
-
-	assert.Equal(t, 1, strings.Count(out, "ERROR:"))
-	assert.Contains(
-		t,
-		out,
-		fmt.Sprintf("ERROR: Job failed (system failure): pods \"%s\" not found", <-deletedPodCh),
-	)
-}
-
-func TestDeletedPodSystemFailureDuringPrepareScript(t *testing.T) {
-	helpers.SkipIntegrationTests(t, "kubectl", "cluster-info")
-
-	build := getTestBuild(t, common.GetRemoteLongRunningBuild)
-	setBuildFeatureFlag(build, featureflags.UseLegacyKubernetesExecutionStrategy, false)
-
-	deletedPodCh := make(chan string)
-	defer buildtest.OnStage(build, string(common.BuildStagePrepare), func() {
-		client := getTestKubeClusterClient(t)
-		pods, err := client.CoreV1().Pods("default").List(metav1.ListOptions{
-			LabelSelector: labels.Set(build.Runner.Kubernetes.PodLabels).String(),
-		})
-		require.NoError(t, err)
-		require.NotEmpty(t, pods.Items)
-		pod := pods.Items[0]
-		err = client.CoreV1().Pods("default").Delete(pod.Name, &metav1.DeleteOptions{})
-		require.NoError(t, err)
-
-		deletedPodCh <- pod.Name
-	})()
-
-	out, err := buildtest.RunBuildReturningOutput(t, build)
-	assert.True(t, isKubernetesPodNotFoundError(err), "expected err NotFound, but got %T", err)
-
-	assert.Equal(t, 1, strings.Count(out, "ERROR:"))
-	assert.Contains(
-		t,
-		out,
-		"ERROR: Job failed (system failure):",
-	)
-
-	assert.Contains(
-		t,
-		out,
-		fmt.Sprintf("pods \"%s\" not found", <-deletedPodCh),
-	)
 }
 
 func getTestBuild(t *testing.T, getJobResponse func() (common.JobResponse, error)) *common.Build {
