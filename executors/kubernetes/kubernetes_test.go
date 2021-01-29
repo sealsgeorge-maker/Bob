@@ -3845,6 +3845,30 @@ func TestDeletedPodSystemFailureDuringExecution(t *testing.T) {
 	}
 }
 
+func TestCommand_Pwsh(t *testing.T) {
+	helpers.SkipIntegrationTests(t, "kubectl", "cluster-info")
+
+	build := getTestBuild(t, common.GetRemoteLongRunningBuild)
+	build.Image.Name = common.TestPwshImage
+	build.Runner.Shell = shells.SNPwsh
+	build.JobResponse.Steps = common.Steps{
+		common.Step{
+			Name: common.StepNameScript,
+			Script: []string{
+				"Write-Output $PSVersionTable",
+			},
+			Timeout:      120,
+			When:         common.StepWhenAlways,
+			AllowFailure: false,
+		},
+	}
+
+	out, err := buildtest.RunBuildReturningOutput(t, build)
+	require.NoError(t, err)
+	assert.Contains(t, out, "PSVersion                      7.1.1")
+	assert.Contains(t, out, "PSEdition                      Core")
+}
+
 func getTestBuild(t *testing.T, getJobResponse func() (common.JobResponse, error)) *common.Build {
 	jobResponse, err := getJobResponse()
 	assert.NoError(t, err)
