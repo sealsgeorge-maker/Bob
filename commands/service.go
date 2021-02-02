@@ -5,7 +5,7 @@ import (
 	"os"
 	"runtime"
 
-	service "github.com/ayufan/golang-kardianos-service"
+	service "github.com/kardianos/service"
 	"github.com/sirupsen/logrus"
 	"github.com/urfave/cli"
 
@@ -55,11 +55,23 @@ func runServiceInstall(s service.Service, c *cli.Context) error {
 }
 
 func runServiceStatus(displayName string, s service.Service) {
-	err := s.Status()
-	if err == nil {
-		fmt.Println(displayName+":", "Service is running!")
-	} else {
-		fmt.Fprintln(os.Stderr, displayName+":", err)
+	status, err := s.Status()
+
+	description := ""
+	switch status {
+	case service.StatusRunning:
+		description = "Service is running"
+	case service.StatusStopped:
+		description = "Service has stopped"
+	default:
+		description = "Service status unknown"
+		if err != nil {
+			description = err.Error()
+		}
+	}
+
+	fmt.Fprintf(os.Stderr, "%s: %s\n", displayName, description)
+	if status != service.StatusRunning {
 		os.Exit(1)
 	}
 }
@@ -90,6 +102,7 @@ func getServiceArguments(c *cli.Context) (arguments []string) {
 	return
 }
 
+//nolint:gocognit
 func createServiceConfig(c *cli.Context) (svcConfig *service.Config) {
 	svcConfig = &service.Config{
 		Name:        c.String("service"),
@@ -106,6 +119,24 @@ func createServiceConfig(c *cli.Context) (svcConfig *service.Config) {
 		}
 		if user := c.String("user"); user != "" {
 			svcConfig.Arguments = append(svcConfig.Arguments, "--user", user)
+		}
+
+		switch service.Platform() {
+		case "linux-systemd":
+			svcConfig.Dependencies = []string{
+				"After=syslog.target network.target",
+			}
+			svcConfig.Option = service.KeyValue{
+				"Restart": "always",
+			}
+
+		case "unix-systemv":
+			script := service_helpers.SysvScript()
+			if script != "" {
+				svcConfig.Option = service.KeyValue{
+					"SysvScript": script,
+				}
+			}
 		}
 
 	case osTypeDarwin:
