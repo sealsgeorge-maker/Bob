@@ -299,8 +299,7 @@ stable servercore2004 docker images:
 
 static QA:
   extends:
-  - .merge_request_pipelines
-  - .except_docs
+  - .merge_request_pipelines_rules_no_docs
   - .no_cache
   stage: release
   image: alpine:3.12.0
