@@ -1,7 +1,7 @@
 .review-docs:
   stage: docs
   extends:
-  - .merge_request_pipelines
+  - .merge_request_pipelines_rules_docs_review
   - .no_cache_and_dependencies
   image: ruby:2.6-alpine
   before_script:
@@ -15,7 +15,6 @@
   - chmod 755 trigger-build
   variables:
     GIT_STRATEGY: none
-  when: manual
 
 # Trigger a docs build in gitlab-docs
 # Useful to preview the docs changes live
