@@ -1,6 +1,6 @@
 ---
 - - :license
-  - github.com/ayufan/golang-kardianos-service
+  - github.com/kardianos/service
   - zlib
   - :who: 
     :why: 
