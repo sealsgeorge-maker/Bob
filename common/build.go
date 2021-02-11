@@ -804,6 +804,26 @@ func (b *Build) setTraceStatus(trace JobTrace, err error) {
 			failureReason = ScriptFailure
 		}
 
+		// GitLab provides a list of supported failure reasons with the job. Should the list be empty, we use
+		// the minmum subset of failure reasons we know all GitLab instances support.
+		supported := false
+		for _, reason := range append(
+			b.Features.FailureReasons,
+			ScriptFailure,
+			RunnerSystemFailure,
+			JobExecutionTimeout,
+		) {
+			supported = reason == failureReason
+			if supported {
+				break
+			}
+		}
+
+		// if unsupported reason, default to UnknownFailure
+		if !supported {
+			failureReason = UnknownFailure
+		}
+
 		trace.Fail(err, JobFailureData{Reason: failureReason, ExitCode: buildError.ExitCode})
 
 		return

@@ -1850,3 +1850,64 @@ func TestSecretsResolving(t *testing.T) {
 		})
 	}
 }
+
+func TestBuild_setTraceStatus(t *testing.T) {
+	supportedReason := JobFailureReason("supported")
+	unsupportedReason := JobFailureReason("unsupported")
+
+	tests := map[string]struct {
+		supported      []JobFailureReason
+		reason         JobFailureReason
+		expectedReason JobFailureReason
+	}{
+		"empty list with widely supported reason": {
+			supported:      nil,
+			reason:         ScriptFailure,
+			expectedReason: ScriptFailure,
+		},
+		"empty list with unsupported reason": {
+			supported:      nil,
+			reason:         unsupportedReason,
+			expectedReason: RunnerSystemFailure,
+		},
+		"populated list with widely supported reason": {
+			supported:      []JobFailureReason{supportedReason},
+			reason:         ScriptFailure,
+			expectedReason: ScriptFailure,
+		},
+		"populated list with supported reason": {
+			supported:      []JobFailureReason{supportedReason},
+			reason:         supportedReason,
+			expectedReason: supportedReason,
+		},
+		"populated list with unsupported reason": {
+			supported:      []JobFailureReason{supportedReason},
+			reason:         unsupportedReason,
+			expectedReason: RunnerSystemFailure,
+		},
+	}
+
+	for tn, tc := range tests {
+		t.Run(tn, func(t *testing.T) {
+			b := &Build{
+				Runner: &RunnerConfig{},
+				JobResponse: JobResponse{
+					RunnerInfo: RunnerInfo{
+						SupportedFailureReasons: tc.supported,
+					},
+				},
+			}
+			b.logger = NewBuildLogger(nil, b.Log())
+
+			err := &BuildError{
+				FailureReason: tc.reason,
+			}
+
+			trace := new(MockJobTrace)
+			defer trace.AssertExpectations(t)
+			trace.On("Fail", err, JobFailureData{Reason: tc.expectedReason}).Once()
+
+			b.setTraceStatus(trace, err)
+		})
+	}
+}
