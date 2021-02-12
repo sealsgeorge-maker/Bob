@@ -15,6 +15,7 @@
   - chmod 755 trigger-build
   variables:
     GIT_STRATEGY: none
+  allow_failure: true
 
 # Trigger a docs build in gitlab-docs
 # Useful to preview the docs changes live

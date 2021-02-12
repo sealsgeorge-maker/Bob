@@ -56,15 +56,9 @@
 
 .merge_request_pipelines_rules_docs_review:
   rules:
+  - <<: *if-not-canonical-namespace
+    when: never
   - <<: *if-merge-request-pipeline
-    when: manual
-  - <<: *if-runner-or-security-runner-master
-    when: manual
-  - <<: *if-runner-or-security-runner-stable
-    when: manual
-  - <<: *if-runner-release
-    when: manual
-  - <<: *if-security-runner-release
     when: manual
 
 .rules:release:all:
