@@ -1,7 +1,6 @@
 .binaries: &binaries
   extends:
-  - .merge_request_pipelines
-  - .except_docs
+  - .merge_request_pipelines_rules_no_docs
   - .go-cache
   stage: build
   needs:
