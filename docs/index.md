@@ -159,7 +159,7 @@ GitLab Runner has the following features.
 
 ## Runner execution flow
 
-The following sequence diagram documents the high level execution flow of registering runners, job requesting and handling. It also documents for which actions [registration, authentication](https://docs.gitlab.com/ee/api/runners.html#registration-and-authentication-tokens) and [job tokens](https://docs.gitlab.com/ee/user/project/new_ci_build_permissions_model.html#job-token) are used.
+This diagram shows how runners are registered and how jobs are requested and handled. It also shows which actions use [registration, authentication](https://docs.gitlab.com/ee/api/runners.html#registration-and-authentication-tokens), and [job tokens](https://docs.gitlab.com/ee/user/project/new_ci_build_permissions_model.html#job-token).
 
 ```mermaid
 sequenceDiagram
