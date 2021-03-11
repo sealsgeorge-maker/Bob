@@ -27,7 +27,6 @@ type ShellWriter interface {
 	RmDir(path string)
 	RmFile(path string)
 	RmFilesRecursive(path string, name string)
-	Absolute(path string) string
 	Join(elem ...string) string
 	TmpFile(name string) string
 

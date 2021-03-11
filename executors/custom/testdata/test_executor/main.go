@@ -250,6 +250,10 @@ func createCommand(shell string, script string, stage string) *exec.Cmd {
 			command: "pwsh",
 			args:    []string{"-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command"},
 		},
+		"runnershell": {
+			command: "gitlab-runner",
+			args:    []string{"runnershell"},
+		},
 	}
 
 	shellConfig, ok := shellConfigs[shell]

@@ -7,12 +7,13 @@ import (
 
 	"gitlab.com/gitlab-org/gitlab-runner/helpers"
 	"gitlab.com/gitlab-org/gitlab-runner/shells"
+	"gitlab.com/gitlab-org/gitlab-runner/shells/runnershell"
 )
 
 type shellWriterFactory func() shells.ShellWriter
 
 func OnEachShell(t *testing.T, f func(t *testing.T, shell string)) {
-	shells := []string{"bash", "powershell", "pwsh"}
+	shells := []string{"bash", "powershell", "pwsh", "runnershell"}
 
 	for _, shell := range shells {
 		t.Run(shell, func(t *testing.T) {
@@ -33,6 +34,9 @@ func OnEachShellWithWriter(t *testing.T, f func(t *testing.T, shell string, writ
 		},
 		"pwsh": func() shells.ShellWriter {
 			return &shells.PsWriter{Shell: "pwsh", EOL: "\n"}
+		},
+		"runnershell": func() shells.ShellWriter {
+			return &runnershell.Writer{}
 		},
 	}
 

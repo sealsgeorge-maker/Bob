@@ -20,52 +20,6 @@ func (_m *MockShellWriter) EXPECT() *MockShellWriter_Expecter {
 	return &MockShellWriter_Expecter{mock: &_m.Mock}
 }
 
-// Absolute provides a mock function with given fields: path
-func (_m *MockShellWriter) Absolute(path string) string {
-	ret := _m.Called(path)
-
-	if len(ret) == 0 {
-		panic("no return value specified for Absolute")
-	}
-
-	var r0 string
-	if rf, ok := ret.Get(0).(func(string) string); ok {
-		r0 = rf(path)
-	} else {
-		r0 = ret.Get(0).(string)
-	}
-
-	return r0
-}
-
-// MockShellWriter_Absolute_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'Absolute'
-type MockShellWriter_Absolute_Call struct {
-	*mock.Call
-}
-
-// Absolute is a helper method to define mock.On call
-//   - path string
-func (_e *MockShellWriter_Expecter) Absolute(path interface{}) *MockShellWriter_Absolute_Call {
-	return &MockShellWriter_Absolute_Call{Call: _e.mock.On("Absolute", path)}
-}
-
-func (_c *MockShellWriter_Absolute_Call) Run(run func(path string)) *MockShellWriter_Absolute_Call {
-	_c.Call.Run(func(args mock.Arguments) {
-		run(args[0].(string))
-	})
-	return _c
-}
-
-func (_c *MockShellWriter_Absolute_Call) Return(_a0 string) *MockShellWriter_Absolute_Call {
-	_c.Call.Return(_a0)
-	return _c
-}
-
-func (_c *MockShellWriter_Absolute_Call) RunAndReturn(run func(string) string) *MockShellWriter_Absolute_Call {
-	_c.Call.Return(run)
-	return _c
-}
-
 // Cd provides a mock function with given fields: path
 func (_m *MockShellWriter) Cd(path string) {
 	_m.Called(path)

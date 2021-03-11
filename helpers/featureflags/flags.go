@@ -46,6 +46,7 @@ const (
 	WaitForPodReachable                  string = "FF_WAIT_FOR_POD_TO_BE_REACHABLE"
 	UseNativeSteps                       string = "FF_USE_NATIVE_STEPS"
 	MaskAllDefaultTokens                 string = "FF_MASK_ALL_DEFAULT_TOKENS"
+	UseRunnerShell                       string = "FF_USE_RUNNER_SHELL"
 )
 
 type FeatureFlag struct {
@@ -384,6 +385,12 @@ var flags = []FeatureFlag{
 		DefaultValue: true,
 		Deprecated:   false,
 		Description:  "When enabled, GitLab Runner automatically masks all default tokens patterns.",
+	},
+	{
+		Name:         UseRunnerShell,
+		DefaultValue: true,
+		Deprecated:   false,
+		Description:  "When enabled, an integrated runner shell is used to execute predefined scripts.",
 	},
 }
 

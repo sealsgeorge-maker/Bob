@@ -675,7 +675,7 @@ func (s *executor) runWithExecLegacy(cmd common.ExecutorCommand) error {
 	containerCommand := s.BuildShell.DockerCommand
 	if cmd.Predefined {
 		containerName = helperContainerName
-		containerCommand = s.helperImageInfo.Cmd
+		containerCommand = s.getHelperImageCmd()
 	}
 
 	ctx, cancel := context.WithCancel(ctx)
@@ -1003,8 +1003,8 @@ func (s *executor) getContainerInfo(cmd common.ExecutorCommand) (string, []strin
 			// We use redirection here since the "gitlab-runner-build" helper doesn't pass input args
 			// to the shell it executes, so we technically pass the script to the stdin of the underlying shell
 			// translates roughly to "gitlab-runner-build <<< /stage/script/path.sh"
-			containerCommand = append( //nolint:gocritic
-				s.helperImageInfo.Cmd,
+			containerCommand = append(
+				s.getHelperImageCmd(),
 				"<<<",
 				s.scriptPath(cmd.Stage),
 				s.buildRedirectionCmd(shell),
@@ -3136,6 +3136,14 @@ func IsKubernetesPodFailedError(err error) bool {
 func IsKubernetesPodContainerError(err error) bool {
 	var podServiceError *podContainerError
 	return errors.As(err, &podServiceError)
+}
+
+func (s *executor) getHelperImageCmd() []string {
+	if s.Build.IsFeatureFlagOn(featureflags.UseRunnerShell) {
+		return []string{s.ExecutorOptions.Shell.RunnerCommand, "runnershell"}
+	}
+
+	return s.helperImageInfo.Cmd
 }
 
 // Use 'gitlab-runner check-health' to wait until any/all configured services are healthy.
