@@ -204,7 +204,7 @@ var flags = []FeatureFlag{
 	},
 	{
 		Name:         ResolveFullTLSChain,
-		DefaultValue: true,
+		DefaultValue: false,
 		Deprecated:   false,
 		Description: "When enabled, the runner resolves a full TLS " +
 			"chain all the way down to a self-signed root certificate " +
