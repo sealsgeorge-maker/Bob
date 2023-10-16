@@ -15,22 +15,27 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/docker/cli/cli/config/types"
-	"github.com/jpillora/backoff"
-	"golang.org/x/net/context"
 	api "k8s.io/api/core/v1"
 	kubeerrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/apimachinery/pkg/util/intstr"
+	"k8s.io/apimachinery/pkg/util/strategicpatch"
+	"k8s.io/client-go/dynamic"
 	"k8s.io/client-go/kubernetes"
 	_ "k8s.io/client-go/plugin/pkg/client/auth" // Register all available authentication methods
 	restclient "k8s.io/client-go/rest"
 	"k8s.io/client-go/util/exec"
 
+	"github.com/docker/cli/cli/config/types"
+	"github.com/jpillora/backoff"
+	"golang.org/x/net/context"
+
 	jsonpatch "github.com/evanphx/json-patch"
-	"k8s.io/apimachinery/pkg/util/strategicpatch"
 
 	"gitlab.com/gitlab-org/gitlab-runner/common"
+	"gitlab.com/gitlab-org/gitlab-runner/common/utils"
 	"gitlab.com/gitlab-org/gitlab-runner/executors"
 	"gitlab.com/gitlab-org/gitlab-runner/executors/kubernetes/internal/pull"
 	"gitlab.com/gitlab-org/gitlab-runner/helpers/container/helperimage"
@@ -244,6 +249,7 @@ type executor struct {
 	credentials *api.Secret
 	options     *kubernetesOptions
 	services    []api.Service
+	initObjects []initObject
 
 	configurationOverwrites *overwrites
 	pullManager             pull.Manager
@@ -481,7 +487,6 @@ func (s *executor) logPodWarningEvents(eventType string) {
 		&retryableKubeAPICall{
 			maxTries: defaultTries,
 			fn: func() error {
-				// TODO: handle the context properly with https://gitlab.com/gitlab-org/gitlab-runner/-/issues/27932
 				el, err := s.kubeClient.CoreV1().Events(s.pod.Namespace).
 					List(context.Background(), metav1.ListOptions{
 						FieldSelector: fmt.Sprintf("involvedObject.name=%s,type=%s", s.pod.Name, eventType),
@@ -607,6 +612,11 @@ func (s *executor) ensurePodsConfigured(ctx context.Context) error {
 	err := s.setupCredentials(ctx)
 	if err != nil {
 		return fmt.Errorf("setting up credentials: %w", err)
+	}
+
+	err = s.setupInitObjects(ctx)
+	if err != nil {
+		return fmt.Errorf("setting up PVC: %w", err)
 	}
 
 	permissionsInitContainer, err := s.buildPermissionsInitContainer(s.helperImageInfo.OSType)
@@ -973,6 +983,23 @@ func (s *executor) cleanupResources() {
 		err := retryable.Run()
 		if err != nil {
 			s.Errorln(fmt.Sprintf("Error cleaning up secrets: %s", err.Error()))
+		}
+	}
+
+	dynamicClient := dynamic.New(s.kubeClient.RESTClient())
+	for _, o := range s.initObjects {
+		if o.persist {
+			continue
+		}
+
+		err := dynamicClient.
+			Resource(o.groupVersionResource()).
+			Namespace(s.configurationOverwrites.namespace).
+			Delete(ctx, o.name, metav1.DeleteOptions{
+				GracePeriodSeconds: s.Config.Kubernetes.GetCleanupGracePeriodSeconds(),
+			})
+		if err != nil {
+			s.Errorln(fmt.Sprintf("Error cleaning up %s with name %s: %v", o.kind, o.name, err))
 		}
 	}
 }
@@ -1503,6 +1530,165 @@ func (s *executor) requestSecretCreation(
 	return creds, err
 }
 
+type initObject struct {
+	kind                 string
+	name                 string
+	resource             string
+	persist              bool
+	defaultObjectSpec    any
+	defaultObjectFactory func(name, namespace string, spec any) (any, error)
+
+	kubernetesObject *unstructured.Unstructured
+}
+
+func (o initObject) groupVersionResource() schema.GroupVersionResource {
+	return schema.GroupVersionResource{
+		Version:  "v1",
+		Resource: o.resource,
+	}
+}
+
+var allowedInitObjects = map[string]initObject{
+	"PersistentVolumeClaim": {
+		kind:              "PersistentVolumeClaim",
+		resource:          "persistentvolumeclaims",
+		defaultObjectSpec: api.PersistentVolumeClaimSpec{},
+		defaultObjectFactory: func(name, namespace string, spec any) (any, error) {
+			specType, err := utils.ConvertObjectTo[api.PersistentVolumeClaimSpec](spec)
+			if err != nil {
+				return nil, err
+			}
+
+			return api.PersistentVolumeClaim{
+				ObjectMeta: metav1.ObjectMeta{
+					Name:      name,
+					Namespace: namespace,
+				},
+				Spec: specType,
+			}, nil
+		},
+	},
+	"PersistentVolume": {
+		kind:              "PersistentVolume",
+		resource:          "persistentvolumes",
+		defaultObjectSpec: api.PersistentVolumeSpec{},
+		defaultObjectFactory: func(name, namespace string, spec any) (any, error) {
+			specType, err := utils.ConvertObjectTo[api.PersistentVolumeSpec](spec)
+			if err != nil {
+				return nil, err
+			}
+
+			return api.PersistentVolume{
+				ObjectMeta: metav1.ObjectMeta{
+					Name:      name,
+					Namespace: namespace,
+				},
+				Spec: specType,
+			}, nil
+		},
+	},
+}
+
+func (s *executor) setupInitObjects(ctx context.Context) error {
+	var err error
+	dynamicClient := dynamic.New(s.kubeClient.RESTClient())
+
+	for _, o := range s.Config.Kubernetes.InitializationObjects {
+		initObject, exists := s.retrieveInitObject(o)
+		if !exists {
+			continue
+		}
+
+		initObject.name = s.ExpandValue(o.Name)
+		initObject.persist = o.Persist
+
+		o.KubernetesObjPatchSpec, err = s.expandPatchesVariables(o.KubernetesObjPatchSpec)
+		if err != nil {
+			return fmt.Errorf("expanding object patches %s: %v", initObject.kind, err)
+		}
+
+		// the spec type will be map[string]any here since T is unknown
+		spec, err := applySpecMerge(initObject.defaultObjectSpec, o.KubernetesObjPatchSpec)
+		if err != nil {
+			return fmt.Errorf("applying spec merge for %s", initObject.kind)
+		}
+
+		obj, err := initObject.defaultObjectFactory(initObject.name, s.configurationOverwrites.namespace, spec)
+		if err != nil {
+			return err
+		}
+
+		objMap, err := utils.ConvertObjectTo[map[string]any](obj)
+		if err != nil {
+			return fmt.Errorf("converting %s object to json: %w", initObject.kind, err)
+		}
+
+		r := s.generateResourceCreationRequest(
+			ctx, dynamicClient, &initObject,
+			objMap, s.configurationOverwrites.namespace,
+		)
+		retryable := retry.NewWithBackoffDuration(r, defaultRetryMinBackoff, defaultRetryMaxBackoff)
+		err = retryable.Run()
+		if err != nil {
+			return fmt.Errorf("creating init object %s: %w", initObject.kind, err)
+		}
+		s.initObjects = append(s.initObjects, initObject)
+	}
+
+	return nil
+}
+
+func (s *executor) retrieveInitObject(objPatchSpec common.KubernetesInitObjectPatchSpec) (initObject, bool) {
+	initObject, exists := allowedInitObjects[objPatchSpec.Kind]
+	if !exists {
+		s.Warningln(fmt.Sprintf(
+			"Init object with type %s is unknown or not allowed. Allowed objects are %v, skipping...",
+			objPatchSpec.Kind,
+			utils.Keys(allowedInitObjects),
+		))
+	}
+
+	return initObject, exists
+}
+
+func (s *executor) generateResourceCreationRequest(
+	ctx context.Context,
+	client *dynamic.DynamicClient,
+	initObject *initObject,
+	resources map[string]any,
+	namespace string,
+) retry.Retryable {
+	return retry.WithBuildLog(
+		&retryableKubeAPICall{
+			maxTries: defaultTries,
+			fn: func() error {
+				obj, err := client.
+					Resource(initObject.groupVersionResource()).
+					Namespace(namespace).
+					Create(ctx, &unstructured.Unstructured{
+						Object: resources,
+					}, metav1.CreateOptions{})
+
+				if err != nil && !isConflict(err) {
+					return err
+				}
+
+				s.Debugln(
+					fmt.Sprintf(
+						"Conflict while trying to create the %s  %s ... Retrieving the existing resource",
+						initObject.groupVersionResource().String(), obj.GetName(),
+					),
+				)
+
+				initObject.kubernetesObject = obj
+
+				return nil
+			},
+		},
+		&s.BuildLogger,
+	)
+}
+
 func (s *executor) getHostAliases() ([]api.HostAlias, error) {
 	supportsHostAliases, err := s.featureChecker.IsHostAliasSupported()
 	switch {
@@ -1821,30 +2007,52 @@ func (s *executor) createBuildAndHelperContainers() (api.Container, api.Containe
 	return buildContainer, helperContainer, nil
 }
 
-// Inspired by
-// https://github.com/kubernetes/kubernetes/blob/cde45fb161c5a4bfa7cfe45dfd814f6cc95433f7/cmd/kubeadm/app/util/patches/patches.go#L171
-func (s *executor) applyPodSpecMerge(podSpec *api.PodSpec) (api.PodSpec, error) {
-	patchedData, err := json.Marshal(podSpec)
+func (s *executor) expandPatchesVariables(patchSpec common.KubernetesObjPatchSpec) (common.KubernetesObjPatchSpec, error) {
+	patch, err := patchSpec.GetPatch()
 	if err != nil {
-		return api.PodSpec{}, err
+		return common.KubernetesObjPatchSpec{}, err
 	}
 
-	for _, spec := range s.Config.Kubernetes.PodSpec {
-		patchedData, err = doPodSpecMerge(patchedData, spec)
+	patchSpec.Patch = s.ExpandValue(patch)
+	return patchSpec, nil
+}
+
+func (s *executor) applyPodSpecMerge(podSpec *api.PodSpec) (api.PodSpec, error) {
+	var err error
+	for i := range s.Config.Kubernetes.PodSpec {
+		s.Config.Kubernetes.PodSpec[i], err = s.expandPatchesVariables(s.Config.Kubernetes.PodSpec[i])
 		if err != nil {
 			return api.PodSpec{}, err
 		}
 	}
 
-	var patchedPodSpec api.PodSpec
+	return applySpecMerge(*podSpec, s.Config.Kubernetes.PodSpec...)
+}
+
+// Inspired by
+// https://github.com/kubernetes/kubernetes/blob/cde45fb161c5a4bfa7cfe45dfd814f6cc95433f7/cmd/kubeadm/app/util/patches/patches.go#L171
+func applySpecMerge[T any](spec T, patches ...common.KubernetesObjPatchSpec) (T, error) {
+	patchedData, err := json.Marshal(spec)
+	if err != nil {
+		return *new(T), err
+	}
+
+	for _, patch := range patches {
+		patchedData, err = doSpecMerge(patchedData, spec, patch)
+		if err != nil {
+			return *new(T), err
+		}
+	}
+
+	var patchedPodSpec T
 	err = json.Unmarshal(patchedData, &patchedPodSpec)
 	return patchedPodSpec, err
 }
 
-func doPodSpecMerge(original []byte, spec common.KubernetesPodSpec) ([]byte, error) {
+func doSpecMerge(original []byte, spec any, patch common.KubernetesObjPatchSpec) ([]byte, error) {
 	var data []byte
 
-	patchBytes, patchType, err := spec.PodSpecPatch()
+	patchBytes, patchType, err := patch.SpecPatch()
 	if err != nil {
 		return nil, err
 	}
@@ -1869,7 +2077,7 @@ func doPodSpecMerge(original []byte, spec common.KubernetesPodSpec) ([]byte, err
 		data, err = strategicpatch.StrategicMergePatch(
 			original,
 			patchBytes,
-			api.PodSpec{},
+			spec,
 		)
 		if err != nil {
 			return nil, err
@@ -1905,7 +2113,41 @@ func (s *executor) setOwnerReferencesForResources(ctx context.Context, ownerRefe
 		&s.BuildLogger,
 	)
 	retryable := retry.NewWithBackoffDuration(r, defaultRetryMinBackoff, defaultRetryMaxBackoff)
-	return retryable.Run()
+	err := retryable.Run()
+	if err != nil {
+		return err
+	}
+
+	var ownerReferencesMap []map[string]any
+	for _, ref := range ownerReferences {
+		ownerReferenceMap, err := utils.ConvertObjectTo[map[string]any](ref)
+		if err != nil {
+			return err
+		}
+
+		ownerReferencesMap = append(ownerReferencesMap, ownerReferenceMap)
+	}
+
+	dynamicClient := dynamic.New(s.kubeClient.RESTClient())
+	for _, o := range s.initObjects {
+		metadata, ok := o.kubernetesObject.Object["metadata"].(map[string]any)
+		if !ok {
+			continue
+		}
+
+		metadata["ownerReferences"] = ownerReferencesMap
+
+		var err error
+		o.kubernetesObject, err = dynamicClient.
+			Resource(o.groupVersionResource()).
+			Namespace(s.configurationOverwrites.namespace).
+			Update(ctx, o.kubernetesObject, metav1.UpdateOptions{})
+		if err != nil {
+			return fmt.Errorf("setting owner reference for init object %s: %w", o.kind, err)
+		}
+	}
+
+	return nil
 }
 
 func (s *executor) buildPodReferences() []metav1.OwnerReference {
@@ -2462,7 +2704,6 @@ func (s *executor) captureContainerLogs(ctx context.Context, containerName strin
 		&retryableKubeAPICall{
 			maxTries: defaultTries,
 			fn: func() error {
-				// TODO: handle the context properly with https://gitlab.com/gitlab-org/gitlab-runner/-/issues/27932
 				pl, err := s.kubeClient.CoreV1().
 					Pods(s.pod.Namespace).GetLogs(s.pod.Name, &podLogOpts).Stream(ctx)
 				if err == nil {
@@ -2568,7 +2809,7 @@ func featuresFn(features *common.FeaturesInfo) {
 }
 
 func init() {
-	rand.Seed(time.Now().UnixNano())
+	rand.New(rand.NewSource(time.Now().UnixNano()))
 	common.RegisterExecutorProvider(common.ExecutorKubernetes, executors.DefaultExecutorProvider{
 		Creator: func() common.Executor {
 			return newExecutor()

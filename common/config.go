@@ -576,42 +576,8 @@ type KubernetesConfig struct {
 	DNSConfig                                         KubernetesDNSConfig                `toml:"dns_config" json:"dns_config" description:"Pod DNS config"`
 	ContainerLifecycle                                KubernetesContainerLifecyle        `toml:"container_lifecycle,omitempty" json:"container_lifecycle,omitempty" description:"Actions that the management system should take in response to container lifecycle events"`
 	PriorityClassName                                 string                             `toml:"priority_class_name,omitempty" json:"priority_class_name" long:"priority_class_name" env:"KUBERNETES_PRIORITY_CLASS_NAME" description:"If set, the Kubernetes Priority Class to be set to the Pods"`
-	PodSpec                                           []KubernetesPodSpec                `toml:"pod_spec" json:",omitempty"`
-}
-
-type KubernetesPodSpec struct {
-	Name      string                     `toml:"name"`
-	PatchPath string                     `toml:"patch_path"`
-	Patch     string                     `toml:"patch"`
-	PatchType KubernetesPodSpecPatchType `toml:"patch_type"`
-}
-
-// PodSpecPatch returns the patch data (JSON encoded) and type
-func (s *KubernetesPodSpec) PodSpecPatch() ([]byte, KubernetesPodSpecPatchType, error) {
-	patchBytes := []byte(s.Patch)
-	patchType := s.PatchType
-	if patchType == "" {
-		patchType = PatchTypeStrategicMergePatchType
-	}
-
-	if s.PatchPath != "" {
-		if len(s.Patch) > 0 {
-			return nil, "", fmt.Errorf("%w (%s)", errPatchAmbiguous, s.Name)
-		}
-
-		var err error
-		patchBytes, err = os.ReadFile(s.PatchPath)
-		if err != nil {
-			return nil, "", fmt.Errorf("%w (%s): %v", errPatchFileFail, s.Name, err)
-		}
-	}
-
-	patchBytes, err := yaml.YAMLToJSON(patchBytes)
-	if err != nil {
-		return nil, "", fmt.Errorf("%w (%s): %v", errPatchConversion, s.Name, err)
-	}
-
-	return patchBytes, patchType, nil
+	PodSpec                                           []KubernetesObjPatchSpec           `toml:"pod_spec" json:",omitempty"`
+	InitializationObjects                             []KubernetesInitObjectPatchSpec    `toml:"init_objects" json:",omitempty"`
 }
 
 type KubernetesPodSpecPatchType string
@@ -621,6 +587,61 @@ const (
 	PatchTypeMergePatchType          = KubernetesPodSpecPatchType("merge")
 	PatchTypeStrategicMergePatchType = KubernetesPodSpecPatchType("strategic")
 )
+
+type KubernetesObjPatchSpec struct {
+	Name      string                     `toml:"name"`
+	PatchPath string                     `toml:"patch_path"`
+	Patch     string                     `toml:"patch"`
+	PatchType KubernetesPodSpecPatchType `toml:"patch_type"`
+}
+
+type KubernetesInitObjectPatchSpec struct {
+	Kind    string `toml:"kind"`
+	Persist bool   `toml:"persist"`
+
+	KubernetesObjPatchSpec
+}
+
+// GetPatch return the patch data provided as string. It also returns an error
+// if both Patch and PatchPath are set or if not able to read the PatchPath provided
+func (s *KubernetesObjPatchSpec) GetPatch() (string, error) {
+	if s.PatchPath != "" && len(s.Patch) > 0 {
+		return "", fmt.Errorf("%w (%s)", errPatchAmbiguous, s.Name)
+	}
+
+	if s.PatchPath != "" {
+		patchBytes, err := os.ReadFile(s.PatchPath)
+		if err != nil {
+			return "", fmt.Errorf("%w (%s): %v", errPatchFileFail, s.Name, err)
+		}
+
+		s.Patch = string(patchBytes)
+		s.PatchPath = ""
+	}
+
+	return s.Patch, nil
+}
+
+// SpecPatch returns the patch data (JSON encoded) and type
+func (s *KubernetesObjPatchSpec) SpecPatch() ([]byte, KubernetesPodSpecPatchType, error) {
+	patch, err := s.GetPatch()
+	if err != nil {
+		return nil, "", err
+	}
+
+	patchBytes := []byte(patch)
+	patchType := s.PatchType
+	if patchType == "" {
+		patchType = PatchTypeStrategicMergePatchType
+	}
+
+	patchBytes, err = yaml.YAMLToJSON(patchBytes)
+	if err != nil {
+		return nil, "", fmt.Errorf("%w (%s): %v", errPatchConversion, s.Name, err)
+	}
+
+	return patchBytes, patchType, nil
+}
 
 type KubernetesDNSConfig struct {
 	Nameservers []string                    `toml:"nameservers" json:",omitempty" description:"A list of IP addresses that will be used as DNS servers for the Pod."`
