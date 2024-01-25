@@ -11,10 +11,14 @@ import (
 	"os"
 	"path"
 	"strconv"
+	time "time"
 
 	"github.com/docker/docker/api/types"
 	"github.com/docker/docker/pkg/stdcopy"
 	"github.com/sirupsen/logrus"
+	"golang.org/x/sync/errgroup"
+	"google.golang.org/grpc"
+	"google.golang.org/grpc/credentials/insecure"
 
 	"gitlab.com/gitlab-org/gitlab-runner/executors/docker/internal/wait"
 	"gitlab.com/gitlab-org/gitlab-runner/helpers/docker"
@@ -176,29 +180,25 @@ func NewStepsDocker(ctx context.Context, client docker.Client, waiter wait.KillW
 func (sd *stepsDocker) Exec(ctx context.Context, containerID string, streams IOStreams, gracefulExitFunc wait.GracefulExitFunc) error {
 	sd.logger.Debugln("Executing steps on container", containerID, "...")
 
-	// This is only necessary if we want to capture logs generated in the build container by the step-runner, and then
-	// we need to adjust the ContainerAttachOptions.
-	// hijacked, err := sd.client.ContainerAttach(ctx, containerID, types.ContainerAttachOptions{})
-	// if err != nil {
-	// 	return err
-	// }
-	// defer hijacked.Close()
-
 	sd.logger.Debugln("Starting container", containerID, "...")
 	err := sd.client.ContainerStart(ctx, containerID, types.ContainerStartOptions{})
 	if err != nil {
 		return err
 	}
 
-	sd.sendSteps(ctx, streams)
+	sd.sendSteps(ctx, containerID, streams)
 
 	return sd.waiter.StopKillWait(sd.ctx, containerID, nil, gracefulExitFunc)
 }
 
-const serverAddr = "localhost:8765"
+func (sd *stepsDocker) sendSteps(ctx context.Context, container string, streams IOStreams) error {
+	conn, err := sd.GetStepRunnerConn(container)
+	if err != nil {
+		return err
+	}
+	defer conn.Close()
 
-func (sd *stepsDocker) sendSteps(ctx context.Context, streams IOStreams) error {
-	client, err := steps_api.NewClient(serverAddr)
+	client, err := steps_api.NewClientWithConn(conn)
 	if err != nil {
 		return err
 	}
@@ -254,3 +254,114 @@ func (sd *stepsDocker) writeStepResult(result []*proto.StepResult) error {
 	log.Printf("trace written to %v\n", outputFile)
 	return nil
 }
+
+func (sd *stepsDocker) GetStepRunnerConn(name string) (*grpc.ClientConn, error) {
+	dialer := func(stdin io.Reader, stdout io.Writer) (func(context.Context) error, error) {
+		return func(ctx context.Context) error {
+			return sd.ExecContainer(ctx, name, stdin, stdout)
+		}, nil
+	}
+
+	ctxDialer := func(ctx context.Context, _ string) (net.Conn, error) {
+		return ProxyDialer(ctx, dialer)
+	}
+
+	conn, err := grpc.Dial("stdin/stdout",
+		grpc.WithTransportCredentials(insecure.NewCredentials()),
+		grpc.WithContextDialer(ctxDialer))
+	if err != nil {
+		return nil, err
+	}
+
+	return conn, nil
+}
+
+func (sd *stepsDocker) ExecContainer(ctx context.Context, containerName string, stdin io.Reader, stdout io.Writer) error {
+	resp, err := sd.client.ContainerExecCreate(ctx, containerName, types.ExecConfig{
+		Cmd:          []string{"/step-runner", "proxy"},
+		AttachStdin:  true,
+		AttachStderr: true,
+		AttachStdout: true,
+	})
+	if err != nil {
+		return err
+	}
+
+	hijacked, err := sd.client.ContainerExecAttach(ctx, resp.ID, types.ExecStartCheck{})
+	if err != nil {
+		return err
+	}
+	defer hijacked.Close()
+
+	log.Println("connected to container", containerName)
+
+	var group errgroup.Group
+
+	group.Go(func() error {
+		defer hijacked.CloseWrite()
+
+		_, err := io.Copy(hijacked.Conn, stdin)
+		if err != nil {
+			return err
+		}
+
+		return hijacked.CloseWrite()
+	})
+
+	group.Go(func() error {
+		defer hijacked.Close()
+		_, err = stdcopy.StdCopy(stdout, os.Stderr, hijacked.Reader)
+		return err
+	})
+
+	return group.Wait()
+}
+
+type DialerFunc func(io.Reader, io.Writer) (func(context.Context) error, error)
+
+// ProxyDialer dials and provides a io.Reader and io.Writer to dialerFn and returns
+// a connected net.Conn implementation.
+//
+// It can be used to connect code expecting a net.Conn with code expecting an
+// io.Reader and io.Writer.
+func ProxyDialer(ctx context.Context, dialerFn DialerFunc) (net.Conn, error) {
+	connReader, w := io.Pipe()
+	r, connWriter := io.Pipe()
+
+	dial, err := dialerFn(r, w)
+	if err != nil {
+		return nil, err
+	}
+
+	go func() {
+		err := dial(ctx)
+		if err != nil {
+			err = fmt.Errorf("taskrunner client dialer: %w", err)
+			r.CloseWithError(err)
+			w.CloseWithError(err)
+		}
+	}()
+
+	return &rwConn{WriteCloser: connWriter, Reader: connReader}, nil
+}
+
+type rwConn struct {
+	io.WriteCloser
+	io.Reader
+}
+
+func (conn *rwConn) Close() error {
+	conn.WriteCloser.Close()
+	return nil
+}
+
+func (*rwConn) LocalAddr() net.Addr                { return addr{} }
+func (*rwConn) RemoteAddr() net.Addr               { return addr{} }
+func (*rwConn) SetDeadline(t time.Time) error      { return fmt.Errorf("unsupported") }
+func (*rwConn) SetReadDeadline(t time.Time) error  { return fmt.Errorf("unsupported") }
+func (*rwConn) SetWriteDeadline(t time.Time) error { return fmt.Errorf("unsupported") }
+
+type addr struct{}
+
+func (addr) Network() string { return "nc.Conn" }
+func (addr) String() string  { return "nc.Conn" }
