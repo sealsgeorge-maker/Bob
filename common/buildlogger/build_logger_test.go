@@ -125,3 +125,9 @@ func TestLogPrinters(t *testing.T) {
 		})
 	}
 }
+
+func FuzzMask(f *testing.F) {
+	f.Fuzz(func(t *testing.T, b []byte) {
+		Fuzz(b)
+	})
+}
