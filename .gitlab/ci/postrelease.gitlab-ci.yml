@@ -43,7 +43,7 @@ trigger runner-incept tests:
     - "helper images"
   trigger:
     project: gitlab-org/ci-cd/tests/runner-incept
-    # strategy: depend
+    strategy: depend
 
 static QA:
   extends:
