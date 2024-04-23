@@ -123,6 +123,18 @@ There are two contexts that need to be taken into account when we consider regis
   available at a specific location (for example, `/etc/gitlab-runner/certs/ca.crt`), and the Docker container will
   automatically install it for the user.
 
+
+### Specifying a helping image
+
+If you specify a helper image in the runner config, in addition to following the relevant set of instructions, you will need to execute the entrypoint script 
+in order to ensure that the certificate is installed in the helper image.
+
+The entrypoint script can be triggered by:
+
+```yaml
+#what to do here?
+```
+
 ### Trusting the certificate for user scripts
 
 If your build script needs to communicate with peers through TLS and needs to rely on
