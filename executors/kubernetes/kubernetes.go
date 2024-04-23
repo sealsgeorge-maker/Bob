@@ -222,13 +222,14 @@ type kubernetesOptions struct {
 }
 
 type containerBuildOpts struct {
-	name            string
-	image           string
-	imageDefinition common.Image
-	requests        api.ResourceList
-	limits          api.ResourceList
-	securityContext *api.SecurityContext
-	command         []string
+	name               string
+	image              string
+	imageDefinition    common.Image
+	isServiceContainer bool
+	requests           api.ResourceList
+	limits             api.ResourceList
+	securityContext    *api.SecurityContext
+	command            []string
 }
 
 type podConfigPrepareOpts struct {
@@ -1105,7 +1106,7 @@ func (s *executor) buildContainer(opts containerBuildOpts) (api.Container, error
 		allowedImages []string
 		envVars       []common.JobVariable
 	)
-	if strings.HasPrefix(opts.name, serviceContainerPrefix) {
+	if opts.isServiceContainer {
 		optionName = "services"
 		allowedImages = s.Config.Kubernetes.AllowedServices
 		envVars = s.getServiceVariables(opts.imageDefinition)
@@ -1154,7 +1155,7 @@ func (s *executor) buildContainer(opts containerBuildOpts) (api.Container, error
 		return api.Container{}, err
 	}
 
-	command, args := s.getCommandAndArgs(opts.imageDefinition, opts.command...)
+	command, args := s.getCommandAndArgs(opts, opts.imageDefinition, opts.command...)
 
 	container := api.Container{
 		Name:            opts.name,
@@ -1177,21 +1178,33 @@ func (s *executor) buildContainer(opts containerBuildOpts) (api.Container, error
 	return container, nil
 }
 
-func (s *executor) getCommandAndArgs(imageDefinition common.Image, command ...string) ([]string, []string) {
+func (s *executor) getCommandAndArgs(
+	opts containerBuildOpts,
+	imageDefinition common.Image,
+	command ...string,
+) ([]string, []string) {
 	if s.Build.IsFeatureFlagOn(featureflags.KubernetesHonorEntrypoint) {
 		return []string{}, command
 	}
 
-	if len(command) == 0 && len(imageDefinition.Entrypoint) > 0 {
-		command = imageDefinition.Entrypoint
+	var args []string
+	cmd := command
+
+	if len(lo.WithoutEmpty[string](imageDefinition.Entrypoint)) > 0 {
+		switch {
+		case opts.isServiceContainer:
+			cmd = imageDefinition.Entrypoint
+		default:
+			cmd = imageDefinition.Entrypoint
+			args = command
+		}
 	}
 
-	var args []string
-	if len(imageDefinition.Command) > 0 {
+	if len(args) == 0 && len(imageDefinition.Command) > 0 {
 		args = imageDefinition.Command
 	}
 
-	return command, args
+	return cmd, args
 }
 
 func (s *executor) logFile() string {
@@ -1870,8 +1883,9 @@ func (s *executor) preparePodServices() ([]api.Container, error) {
 		name := fmt.Sprintf("%s%d", serviceContainerPrefix, i)
 		podServices[i], err = s.buildContainer(containerBuildOpts{
 			name:            name,
-			image:           service.Name,
-			imageDefinition: service,
+			image:              service.Name,
+			imageDefinition:    service,
+			isServiceContainer: true,
 			requests:        s.configurationOverwrites.getServiceResourceRequests(name),
 			limits:          s.configurationOverwrites.getServiceResourceLimits(name),
 			securityContext: s.Config.Kubernetes.GetContainerSecurityContext(
