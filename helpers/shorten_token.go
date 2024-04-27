@@ -1,24 +1,31 @@
 package helpers
 
 import (
+	"regexp"
 	"strings"
 )
 
+const shortTokenLength = 8
+
+var cellRegexp = regexp.MustCompile(`(?m)cell_\d+_(?P<token>.+)`)
+
 func ShortenToken(token string) string {
-	switch {
-	case len(token) < 8:
+	if len(token) <= shortTokenLength {
 		return token
-	case token[:5] == "glrt-":
-		// Token is prefixed with CREATED_RUNNER_TOKEN_PREFIX: glrt- (for Gitlab Runner Token).
-		// Let's add some more characters in order to compensate.
-		return token[5:14]
-	case token[:2] == "GR" && len(token) >= 17 && strings.IndexFunc(token[2:9], isInvalidPrefixRune) == -1:
-		// Token is prefixed with RUNNERS_TOKEN_PREFIX: GR (for Gitlab Runner) combined with the rotation
-		// date decimal-to-hex-encoded. Let's add some more characters in order to compensate.
-		return token[:17]
-	default:
-		return token[:8]
 	}
+
+	// Remove prefix if token is prefixed with CREATED_RUNNER_TOKEN_PREFIX: glrt- (for Gitlab Runner Token).
+	token, _ = strings.CutPrefix(token, "glrt-")
+
+	// Check if token is prefixed with cell routing info. Let's skip it if that's the case.
+	if strings.HasPrefix(token, "cell_") {
+		matches := cellRegexp.FindAllStringSubmatch(token, -1)
+		if len(matches) > 0 {
+			token = matches[0][1]
+		}
+	}
+
+	return token[:shortTokenLength]
 }
 
 func isInvalidPrefixRune(r rune) bool {
