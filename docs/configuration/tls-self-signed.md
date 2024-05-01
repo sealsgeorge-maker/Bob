@@ -126,7 +126,7 @@ There are two contexts that need to be taken into account when we consider regis
 
 ### Specifying a helping image
 
-If you specify a helper image in the runner config, in addition to following the relevant set of instructions, you will need to execute the entrypoint script 
+If you specify a helper image in the runner configuration, in addition to following the relevant set of instructions, you will need to execute the entrypoint script 
 in order to ensure that the certificate is installed in the helper image.
 
 The entrypoint script can be triggered by:
