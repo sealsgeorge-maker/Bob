@@ -199,7 +199,7 @@ This glossary provides definitions for terms related to GitLab Runner.
 - **runner configuration**: A single `[[runner]]` entry in the `config.toml` that displays as a **runner** in the UI.
 - **runner manager**: The process that reads the `config.toml` and runs all the runner configurations concurrently.
 - **runner**: The process that executes the job on a selected machine.
-  Depending on the type of executor, this machine could be local to the runner manager (`shell` or `docker` executor) or a remote machine created by an autoscaler (`docker-autoscaler` or `kubernetes`).
+  Depending on the type of executor, the runner process can be local to the runner manager (`shell` or `docker` executor) or run on a remote machine created by an autoscaler (`docker-autoscaler` or `kubernetes`).
 - **machine**: A virtual machine (VM) or pod that the runner operates in.
   GitLab Runner automatically generates a unique, persistent machine ID so that when multiple machines are given the same runner configuration, jobs can be routed separately but the runner configurations are grouped in the UI.
 
