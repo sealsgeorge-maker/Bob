@@ -1,12 +1,9 @@
 package docker
 
 import (
-	"errors"
-	"fmt"
 	"strings"
 
 	"github.com/magefile/mage/sh"
-	"gopkg.in/yaml.v2"
 )
 
 type ManifestToolContext struct {
@@ -44,46 +41,4 @@ func (mt ManifestToolContext) Push() error {
 		"--template", mt.template,
 		"--target", mt.target,
 	)
-}
-
-type PlatformSpec struct {
-	Os           string
-	Architecture string
-	Variant      string `yaml:",omitempty"`
-}
-
-func (p PlatformSpec) String() string {
-	if p.Variant != "" {
-		return fmt.Sprintf("%s/%s/%s", p.Os, p.Architecture, p.Variant)
-	} else {
-		return fmt.Sprintf("%s/%s", p.Os, p.Architecture)
-	}
-}
-
-type ManifestComponent struct {
-	Image    string
-	Platform PlatformSpec
-}
-
-type ManifestToolSpec struct {
-	// TODO: Tags?
-	Image     string
-	Manifests []ManifestComponent
-}
-
-func (mts *ManifestToolSpec) Render() (string, error) {
-	if mts.Image == "" {
-		return "", errors.New("no image name provided for manifest list")
-	}
-
-	if len(mts.Manifests) == 0 {
-		return "", errors.New("no component images provided for manifest list")
-	}
-
-	src, err := yaml.Marshal(mts)
-	if err != nil {
-		return "", err
-	}
-
-	return string(src), nil
 }
