@@ -6,11 +6,12 @@ import (
 )
 
 const (
-	TypeDockerImage        = "Docker image"
-	TypeFile               = "File"
-	TypeDockerImageArchive = "Docker image archive"
-	TypeOSBinary           = "OS binary"
-	TypeMacOSPackage       = "macOS package"
+	TypeDockerImage         = "Docker image"
+	TypeDockerImageManifest = "Docker image manifest"
+	TypeFile                = "File"
+	TypeDockerImageArchive  = "Docker image archive"
+	TypeOSBinary            = "OS binary"
+	TypeMacOSPackage        = "macOS package"
 )
 
 type Component interface {
@@ -110,6 +111,14 @@ func NewDockerImage(value string) Component {
 		value: value,
 		typ:   TypeDockerImage,
 	}
+}
+
+func NewDockerImageManifest(value string) Component {
+	return &component{
+		value: value,
+		typ:   TypeDockerImageManifest,
+	}
+
 }
 
 func NewDockerImageArchive(value string) Component {
