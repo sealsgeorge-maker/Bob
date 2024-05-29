@@ -284,8 +284,9 @@ Additional options can be easily configured during runner registration using the
 
 ### `gitlab-runner list`
 
-This command lists all runners saved in the
-[configuration file](#configuration-file).
+This command lists all runners saved in the [configuration file](#configuration-file).
+By default, GitLab Runner looks for the `config.toml` file within the directory where the command is executed on non `*nix systems`.
+However this behavior can be changed by setting the flag `--exec-path` which set the default directory to the GitLab Runner executable directory instead.
 
 ### `gitlab-runner verify`
 
