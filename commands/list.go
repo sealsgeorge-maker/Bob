@@ -1,6 +1,9 @@
 package commands
 
 import (
+	"os"
+	"path/filepath"
+
 	"github.com/sirupsen/logrus"
 	"github.com/urfave/cli"
 
@@ -9,9 +12,18 @@ import (
 
 type ListCommand struct {
 	configOptions
+
+	UseExecutablePath bool `long:"exec-path" description:"Instructs GitLab Runner to use the executable path to get the config.toml"`
 }
 
 func (c *ListCommand) Execute(context *cli.Context) {
+	if c.UseExecutablePath {
+		if exeDir, err := os.Executable(); err == nil {
+			if path, err := filepath.EvalSymlinks(exeDir); err == nil {
+				c.configOptions.ConfigFile = filepath.Join(filepath.Dir(path), "config.toml")
+			}
+		}
+	}
 	err := c.loadConfig()
 	if err != nil {
 		logrus.Warningln(err)
@@ -32,5 +44,7 @@ func (c *ListCommand) Execute(context *cli.Context) {
 }
 
 func init() {
-	common.RegisterCommand2("list", "List all configured runners", &ListCommand{})
+	common.RegisterCommand2("list", "List all configured runners", &ListCommand{
+		UseExecutablePath: false,
+	})
 }
