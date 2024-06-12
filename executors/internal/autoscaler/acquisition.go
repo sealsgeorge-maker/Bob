@@ -20,6 +20,25 @@ import (
 	"gitlab.com/gitlab-org/gitlab-runner/executors"
 )
 
+// dialingErr wraps any dial related errors (host, nesting daemon, nested vm)
+type dialingErr struct {
+	Inner error
+}
+
+func (e *dialingErr) Error() string {
+	return e.Inner.Error()
+}
+
+func (e *dialingErr) Unwrap() error {
+	return e.Inner
+}
+
+func (e *dialingErr) Is(err error) bool {
+	_, ok := err.(*dialingErr)
+
+	return ok
+}
+
 var _ executors.Environment = (*acquisitionRef)(nil)
 
 var (
@@ -58,10 +77,21 @@ func (ref *acquisitionRef) Prepare(
 	ctx context.Context,
 	logger buildlogger.Logger,
 	options common.ExecutorPrepareOptions,
-) (executors.Client, error) {
+) (ecli executors.Client, err error) {
 	if ref.acq == nil {
 		return nil, errRefAcqNotSet
 	}
+
+	defer func() {
+		if options.Config.Autoscaler.FailureThreshold < 0 {
+			return // tracking connection failures is disabled
+		}
+		if errors.Is(err, &dialingErr{}) {
+			ref.acq.HealthFailure()
+		} else {
+			ref.acq.HealthSuccess()
+		}
+	}()
 
 	info, err := ref.acq.InstanceConnectInfo(ctx)
 	if err != nil {
@@ -87,7 +117,7 @@ func (ref *acquisitionRef) Prepare(
 	logger.Println(fmt.Sprintf("Dialing instance %s...", info.ID))
 	fleetingDialer, err := ref.dialAcquisitionInstance(ctx, info, fleetingDialOpts)
 	if err != nil {
-		return nil, err
+		return nil, &dialingErr{err}
 	}
 	logger.Println(fmt.Sprintf("Instance %s connected", info.ID))
 
@@ -105,7 +135,7 @@ func (ref *acquisitionRef) Prepare(
 	}
 
 	logger.Println("Creating nesting VM tunnel")
-	client, err := ref.createVMTunnel(ctx, logger, nc, fleetingDialer, options)
+	ecli, err = ref.createVMTunnel(ctx, logger, nc, fleetingDialer, options)
 	if err != nil {
 		nc.Close()
 		conn.Close()
@@ -114,7 +144,7 @@ func (ref *acquisitionRef) Prepare(
 		return nil, fmt.Errorf("creating vm tunnel: %w", err)
 	}
 
-	return client, nil
+	return ecli, nil
 }
 
 func (ref *acquisitionRef) WithContext(ctx context.Context) (context.Context, context.CancelFunc) {
@@ -143,7 +173,7 @@ func (ref *acquisitionRef) connectNesting(
 	)
 	if err != nil {
 		// Could not dial nesting daemon
-		return nil, nil, fmt.Errorf("dialing nesting daemon: %w", err)
+		return nil, nil, fmt.Errorf("dialing nesting daemon: %w", &dialingErr{err})
 	}
 
 	return nestingapi.New(conn), conn, nil
@@ -193,7 +223,7 @@ func (ref *acquisitionRef) createVMTunnel(
 	if err != nil {
 		defer func() { _ = nc.Delete(ctx, vm.GetId()) }()
 
-		return nil, fmt.Errorf("dialing nesting vm: %w", err)
+		return nil, fmt.Errorf("dialing nesting vm: %w", &dialingErr{err})
 	}
 
 	cl := &client{dialer, func() error {

@@ -194,6 +194,10 @@ func (p *provider) init(config *common.RunnerConfig) (taskscaler.Taskscaler, boo
 		taskscaler.WithScaleThrottle(config.Autoscaler.ScaleThrottle.Limit, config.Autoscaler.ScaleThrottle.Burst),
 	}
 
+	if config.Autoscaler.FailureThreshold >= 0 {
+		options = append(options, taskscaler.WithFailureThreshold(config.Autoscaler.FailureThreshold))
+	}
+
 	if config.Autoscaler.UpdateInterval > 0 {
 		options = append(options, taskscaler.WithUpdateInterval(config.Autoscaler.UpdateInterval))
 	}
