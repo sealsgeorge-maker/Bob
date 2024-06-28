@@ -1155,7 +1155,7 @@ func (s *executor) buildContainer(opts containerBuildOpts) (api.Container, error
 		return api.Container{}, err
 	}
 
-	command, args := s.getCommandAndArgs(opts, opts.imageDefinition, opts.command...)
+	command, args := s.getCommandAndArgs(opts)
 
 	container := api.Container{
 		Name:            opts.name,
@@ -1178,30 +1178,32 @@ func (s *executor) buildContainer(opts containerBuildOpts) (api.Container, error
 	return container, nil
 }
 
-func (s *executor) getCommandAndArgs(
-	opts containerBuildOpts,
-	imageDefinition common.Image,
-	command ...string,
-) ([]string, []string) {
+func (s *executor) getCommandAndArgs(opts containerBuildOpts) ([]string, []string) {
 	if s.Build.IsFeatureFlagOn(featureflags.KubernetesHonorEntrypoint) {
-		return []string{}, command
+		return nil, nil
 	}
 
 	var args []string
-	cmd := command
+	cmd := opts.command
 
-	if len(lo.WithoutEmpty[string](imageDefinition.Entrypoint)) > 0 {
+	isNotEmpty := func(s string) bool {
+		return strings.TrimSpace(s) != ""
+	}
+
+	if slices.ContainsFunc(opts.imageDefinition.Entrypoint, isNotEmpty) {
 		switch {
 		case opts.isServiceContainer:
-			cmd = imageDefinition.Entrypoint
+			cmd = opts.imageDefinition.Entrypoint
+		case s.Build.IsFeatureFlagOn(featureflags.UseBuildImageEntryPoint):
+			cmd = opts.imageDefinition.Entrypoint
+			fallthrough
 		default:
-			cmd = imageDefinition.Entrypoint
-			args = command
+			args = opts.command
 		}
 	}
 
-	if len(args) == 0 && len(imageDefinition.Command) > 0 {
-		args = imageDefinition.Command
+	if len(args) == 0 && slices.ContainsFunc(opts.imageDefinition.Command, isNotEmpty) {
+		args = opts.imageDefinition.Command
 	}
 
 	return cmd, args
@@ -1882,12 +1884,12 @@ func (s *executor) preparePodServices() ([]api.Container, error) {
 	for i, service := range s.options.Services {
 		name := fmt.Sprintf("%s%d", serviceContainerPrefix, i)
 		podServices[i], err = s.buildContainer(containerBuildOpts{
-			name:            name,
+			name:               name,
 			image:              service.Name,
 			imageDefinition:    service,
 			isServiceContainer: true,
-			requests:        s.configurationOverwrites.getServiceResourceRequests(name),
-			limits:          s.configurationOverwrites.getServiceResourceLimits(name),
+			requests:           s.configurationOverwrites.getServiceResourceRequests(name),
+			limits:             s.configurationOverwrites.getServiceResourceLimits(name),
 			securityContext: s.Config.Kubernetes.GetContainerSecurityContext(
 				s.Config.Kubernetes.ServiceContainerSecurityContext,
 				s.defaultCapDrop()...,
