@@ -1184,7 +1184,12 @@ func (s *executor) buildContainer(opts containerBuildOpts) (api.Container, error
 
 func (s *executor) getCommandAndArgs(opts containerBuildOpts) ([]string, []string) {
 	if s.Build.IsFeatureFlagOn(featureflags.KubernetesHonorEntrypoint) {
-		return nil, nil
+		switch opts.name {
+		case buildContainerName:
+			return nil, nil
+		default:
+			return nil, opts.command
+		}
 	}
 
 	var args []string
