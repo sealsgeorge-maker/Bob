@@ -1366,7 +1366,7 @@ func (s *executor) buildContainer(opts containerBuildOpts) (api.Container, error
 		return api.Container{}, err
 	}
 
-	command, args := s.getCommandAndArgs(opts, opts.imageDefinition, opts.command...)
+	command, args := s.getCommandAndArgs(opts)
 
 	container := api.Container{
 		Name:            opts.name,
@@ -1397,7 +1397,7 @@ func (s *executor) verifyAllowedImages(opts containerBuildOpts) error {
 		optionName    string
 		allowedImages []string
 	)
-	if strings.HasPrefix(opts.name, serviceContainerPrefix) {
+	if opts.isServiceContainer {
 		optionName = "services"
 		allowedImages = s.Config.Kubernetes.AllowedServices
 	} else if opts.name == buildContainerName {
@@ -1428,30 +1428,37 @@ func (s *executor) shouldUseStartupProbe() bool {
 	return honorEntrypoint && legacyExecMode
 }
 
-func (s *executor) getCommandAndArgs(
-	opts containerBuildOpts,
-	imageDefinition common.Image,
-	command ...string,
-) ([]string, []string) {
+func (s *executor) getCommandAndArgs(opts containerBuildOpts) ([]string, []string) {
 	if s.Build.IsFeatureFlagOn(featureflags.KubernetesHonorEntrypoint) {
-		return []string{}, command
-	}
-
-	var args []string
-	cmd := command
-
-	if len(lo.WithoutEmpty[string](imageDefinition.Entrypoint)) > 0 {
-		switch {
-		case opts.isServiceContainer:
-			cmd = imageDefinition.Entrypoint
+		switch opts.name {
+		case buildContainerName:
+			return nil, nil
 		default:
-			cmd = imageDefinition.Entrypoint
-			args = command
+			return nil, opts.command
 		}
 	}
 
-	if len(args) == 0 && len(imageDefinition.Command) > 0 {
-		args = imageDefinition.Command
+	var args []string
+	cmd := opts.command
+
+	isNotEmpty := func(s string) bool {
+		return strings.TrimSpace(s) != ""
+	}
+
+	if slices.ContainsFunc(opts.imageDefinition.Entrypoint, isNotEmpty) {
+		switch {
+		case opts.isServiceContainer:
+			cmd = opts.imageDefinition.Entrypoint
+		case s.Build.IsFeatureFlagOn(featureflags.UseKubernetesBuildImageEntryPoint):
+			cmd = opts.imageDefinition.Entrypoint
+			fallthrough
+		default:
+			args = opts.command
+		}
+	}
+
+	if len(args) == 0 && slices.ContainsFunc(opts.imageDefinition.Command, isNotEmpty) {
+		args = opts.imageDefinition.Command
 	}
 
 	return cmd, args
