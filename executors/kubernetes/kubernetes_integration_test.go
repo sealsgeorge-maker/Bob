@@ -471,12 +471,13 @@ func TestEntrypointNotIgnored(t *testing.T) {
 	}
 
 	testCases := map[string]struct {
-		jobResponse          func() (common.JobResponse, error)
-		buildImage           string
-		customEntrypoint     []string
-		helperImage          string
-		useHonorEntrypointFF bool
-		expectedOutputLines  []string
+		jobResponse                    common.JobResponse
+		buildImage                     string
+		customEntrypoint               []string
+		helperImage                    string
+		useHonorEntrypointFF           bool
+		useHonorBuildImageEntrypointFF bool
+		expectedOutputLines            []string
 	}{
 		"build image with entrypoint feature flag off": {
 			jobResponse:          buildTestJob,
@@ -491,17 +492,19 @@ func TestEntrypointNotIgnored(t *testing.T) {
 			expectedOutputLines:  []string{"I am now nobody", "this has been executed through a custom entrypoint"},
 		},
 		"build image with overridden entrypoint feature flag on": {
-			jobResponse:          buildTestJob,
-			buildImage:           common.TestAlpineEntrypointImage,
-			customEntrypoint:     []string{common.TestAlpineOverriddenEntrypoint},
-			useHonorEntrypointFF: true,
-			expectedOutputLines:  []string{"I am now nobody", "this has been executed through a custom entrypoint"},
+			jobResponse:                    buildTestJob,
+			buildImage:                     common.TestAlpineEntrypointImage,
+			customEntrypoint:               []string{common.TestAlpineOverriddenEntrypoint},
+			useHonorEntrypointFF:           true,
+			useHonorBuildImageEntrypointFF: true,
+			expectedOutputLines:            []string{"I am now nobody", "this has been executed through a custom entrypoint"},
 		},
 		"build image with overridden entrypoint feature flag off": {
-			jobResponse:          buildTestJob,
-			buildImage:           common.TestAlpineEntrypointImage,
-			customEntrypoint:     []string{common.TestAlpineOverriddenEntrypoint},
-			useHonorEntrypointFF: false,
+			jobResponse:                    buildTestJob,
+			buildImage:                     common.TestAlpineEntrypointImage,
+			customEntrypoint:               []string{common.TestAlpineOverriddenEntrypoint},
+			useHonorEntrypointFF:           false,
+			useHonorBuildImageEntrypointFF: true,
 			expectedOutputLines: []string{"I am now nobody", "this has been executed through a custom entrypoint " +
 				"overridden by the job response"},
 		},
@@ -542,7 +545,16 @@ func TestEntrypointNotIgnored(t *testing.T) {
 
 			build.Variables = append(
 				build.Variables,
-				common.JobVariable{Key: featureflags.KubernetesHonorEntrypoint, Value: strconv.FormatBool(tc.useHonorEntrypointFF)},
+				common.JobVariables{
+					{
+						Key:   featureflags.KubernetesHonorEntrypoint,
+						Value: strconv.FormatBool(tc.useHonorEntrypointFF),
+					},
+					{
+						Key:   featureflags.UseKubernetesBuildImageEntryPoint,
+						Value: strconv.FormatBool(tc.useHonorBuildImageEntrypointFF),
+					},
+				}...,
 			)
 
 			out, err := buildtest.RunBuildReturningOutput(t, build)

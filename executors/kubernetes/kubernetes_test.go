@@ -4210,6 +4210,7 @@ func TestSetupBuildPod(t *testing.T) {
 			Variables: []common.JobVariable{
 				{Key: "BUILD_VAR", Value: "BUILD_VAR_VALUE", Public: true},
 				{Key: "FF_USE_DUMB_INIT_WITH_KUBERNETES_EXECUTOR", Value: "true", Public: true},
+				{Key: "FF_KUBERNETES_USE_BUILD_IMAGE_ENTRYPOINT", Value: "true", Public: true},
 			},
 			VerifyFn: func(t *testing.T, test setupBuildPodTestDef, pod *api.Pod) {
 				require.Len(t, pod.Spec.Containers, 5)
@@ -4301,6 +4302,7 @@ func TestSetupBuildPod(t *testing.T) {
 			},
 			Variables: []common.JobVariable{
 				{Key: "BUILD_VAR", Value: "BUILD_VAR_VALUE", Public: true},
+				{Key: "FF_KUBERNETES_USE_BUILD_IMAGE_ENTRYPOINT", Value: "true", Public: true},
 			},
 			VerifyFn: func(t *testing.T, test setupBuildPodTestDef, pod *api.Pod) {
 				require.Len(t, pod.Spec.Containers, 5)
@@ -4733,6 +4735,7 @@ func TestSetupBuildPod(t *testing.T) {
 			},
 			Variables: []common.JobVariable{
 				{Key: "FF_USE_DUMB_INIT_WITH_KUBERNETES_EXECUTOR", Value: "true", Public: true},
+				{Key: "FF_KUBERNETES_USE_BUILD_IMAGE_ENTRYPOINT", Value: "true", Public: true},
 			},
 		},
 		"sets command (entrypoint) and args for services, FF_USE_DUMB_INIT_WITH_KUBERNETES_EXECUTOR is false": {
@@ -4791,6 +4794,9 @@ func TestSetupBuildPod(t *testing.T) {
 				assert.Equal(t, []string{"application", "--debug"}, pod.Spec.Containers[4].Command)
 				assert.Equal(t, []string{"argument1", "argument2"}, pod.Spec.Containers[4].Args)
 			},
+			Variables: []common.JobVariable{
+				{Key: "FF_KUBERNETES_USE_BUILD_IMAGE_ENTRYPOINT", Value: "true", Public: true},
+			},
 		},
 		"sets command (entrypoint) for build, FF_USE_DUMB_INIT_WITH_KUBERNETES_EXECUTOR is true": {
 			RunnerConfig: common.RunnerConfig{
@@ -4828,6 +4834,7 @@ func TestSetupBuildPod(t *testing.T) {
 			},
 			Variables: []common.JobVariable{
 				{Key: "FF_USE_DUMB_INIT_WITH_KUBERNETES_EXECUTOR", Value: "true", Public: true},
+				{Key: "FF_KUBERNETES_USE_BUILD_IMAGE_ENTRYPOINT", Value: "true", Public: true},
 			},
 		},
 		"sets command (entrypoint) for build, FF_USE_DUMB_INIT_WITH_KUBERNETES_EXECUTOR is false": {
@@ -4860,6 +4867,9 @@ func TestSetupBuildPod(t *testing.T) {
 				assert.Equal(t, "custom/helper-image", pod.Spec.Containers[1].Image)
 				assert.Equal(t, pod.Spec.Containers[1].Command, []string{common.TestShellDockerCommand})
 				assert.Empty(t, pod.Spec.Containers[1].Args, "Helper container args should be empty")
+			},
+			Variables: []common.JobVariable{
+				{Key: "FF_KUBERNETES_USE_BUILD_IMAGE_ENTRYPOINT", Value: "true", Public: true},
 			},
 		},
 		"non-DNS-1123-compatible-token": {
