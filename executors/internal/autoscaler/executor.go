@@ -2,10 +2,12 @@ package autoscaler
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"time"
 
 	"gitlab.com/gitlab-org/gitlab-runner/common"
+	"gitlab.com/gitlab-org/gitlab-runner/session/terminal"
 )
 
 type executor struct {
@@ -54,4 +56,12 @@ func (e *executor) Prepare(options common.ExecutorPrepareOptions) (err error) {
 
 func (e *executor) Cleanup() {
 	e.Executor.Cleanup()
+}
+
+func (e *executor) Connect() (terminal.Conn, error) {
+	if term, ok := e.Executor.(terminal.InteractiveTerminal); ok {
+		return term.Connect()
+	}
+
+	return nil, errors.New("executor does not have terminal")
 }
