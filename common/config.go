@@ -282,6 +282,7 @@ type AutoscalerConfig struct {
 	UpdateInterval              time.Duration           `toml:"update_interval,omitempty" json:",omitempty"`
 	UpdateIntervalWhenExpecting time.Duration           `toml:"update_interval_when_expecting,omitempty" json:",omitempty"`
 	ScaleThrottle               AutoscalerScaleThrottle `toml:"scale_throttle,omitempty" json:",omitempty"`
+	FailureThreshold            int                     `toml:"failure_threshold,omitempty" json:",omitempty"`
 
 	DeleteInstancesOnShutdown bool `toml:"delete_instances_on_shutdown,omitempty" json:",omitempty"`
 
