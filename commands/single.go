@@ -79,7 +79,7 @@ func (r *RunSingleCommand) postBuild() {
 	r.lastBuild = time.Now()
 }
 
-func (r *RunSingleCommand) processBuild(data common.ExecutorData, abortSignal chan os.Signal) error {
+func (r *RunSingleCommand) processBuild(data common.ExecutorData, jobStore common.JobStore, abortSignal chan os.Signal) error {
 	jobData, healthy := r.network.RequestJob(context.Background(), r.RunnerConfig, nil)
 	if !healthy {
 		logrus.Println("Runner is not healthy!")
@@ -99,7 +99,7 @@ func (r *RunSingleCommand) processBuild(data common.ExecutorData, abortSignal ch
 	}
 
 	config := common.NewConfig()
-	newBuild, err := common.NewBuild(*jobData, &r.RunnerConfig, abortSignal, data)
+	newBuild, err := common.NewBuild(common.NewJob(jobData), jobStore, &r.RunnerConfig, abortSignal, data)
 	if err != nil {
 		return err
 	}
@@ -108,7 +108,8 @@ func (r *RunSingleCommand) processBuild(data common.ExecutorData, abortSignal ch
 		ID:    jobData.ID,
 		Token: jobData.Token,
 	}
-	trace, err := r.network.ProcessJob(r.RunnerConfig, jobCredentials)
+	// TODO: startOffset?
+	trace, err := r.network.ProcessJob(r.RunnerConfig, jobCredentials, 0)
 	if err != nil {
 		return err
 	}
@@ -197,7 +198,12 @@ func (r *RunSingleCommand) Execute(c *cli.Context) {
 			logrus.Warningln("Executor update:", err)
 		}
 
-		pErr := r.processBuild(data, abortSignal)
+		store, err := executorProvider.GetStore(&r.RunnerConfig)
+		if err != nil {
+			// TODO:
+		}
+
+		pErr := r.processBuild(data, store.Job(), abortSignal)
 		if pErr != nil {
 			logrus.WithError(pErr).Error("Failed to process build")
 		}

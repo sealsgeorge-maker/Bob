@@ -98,7 +98,10 @@ const (
 var ErrSkipBuildStage = errors.New("skip build stage")
 
 type Build struct {
+	// Even thought we have the job in the Build keep JobResponse for backwards compatibility
 	JobResponse `yaml:",inline"`
+
+	job *Job
 
 	SystemInterrupt  chan os.Signal `json:"-" yaml:"-"`
 	RootDir          string         `json:"-" yaml:"-"`
@@ -108,6 +111,7 @@ type Build struct {
 	Runner           *RunnerConfig  `json:"runner"`
 	ExecutorData     ExecutorData
 	ExecutorFeatures FeaturesInfo `json:"-" yaml:"-"`
+	jobStore         JobStore
 
 	SafeDirectoryCheckout bool `json:"-" yaml:"-"`
 
@@ -145,7 +149,11 @@ func (b *Build) setCurrentStage(stage BuildStage) {
 	b.statusLock.Lock()
 	defer b.statusLock.Unlock()
 
-	b.currentStage = stage
+	if b.job.Stage != stage {
+		b.job.Stage = stage
+		// TODO:
+		_ = b.jobStore.Save(b.job)
+	}
 }
 
 func (b *Build) CurrentStage() BuildStage {
@@ -159,7 +167,11 @@ func (b *Build) setCurrentState(state BuildRuntimeState) {
 	b.statusLock.Lock()
 	defer b.statusLock.Unlock()
 
-	b.currentState = state
+	if b.job.State != state {
+		b.job.State = state
+		// TODO:
+		_ = b.jobStore.Save(b.job)
+	}
 }
 
 func (b *Build) CurrentState() BuildRuntimeState {
@@ -318,7 +330,18 @@ func (b *Build) StartBuild(
 }
 
 //nolint:funlen
-func (b *Build) executeStage(ctx context.Context, buildStage BuildStage, executor Executor) error {
+func (b *Build) executeStage(ctx context.Context, buildStage BuildStage, trace JobTrace, executor Executor) error {
+	if b.job.IsResumed() && b.job.Stage != "" && buildStage != b.job.Stage {
+		return nil
+	}
+
+	if b.job.IsResumed() && b.job.Stage == b.job.ResumedFromStage {
+		// TODO: executors should still perform similar checks to make sure they won't print lines for a second time after resuming
+		// Enable the trace at the end of the method to avoid some more logs
+		// TODO: restore/close build sections?
+		defer trace.Enable()
+	}
+
 	if ctx.Err() != nil {
 		return ctx.Err()
 	}
@@ -432,20 +455,20 @@ func GetStageDescription(stage BuildStage) string {
 	return description
 }
 
-func (b *Build) executeUploadArtifacts(ctx context.Context, state error, executor Executor) (err error) {
+func (b *Build) executeUploadArtifacts(ctx context.Context, state error, trace JobTrace, executor Executor) (err error) {
 	if state == nil {
-		return b.executeStage(ctx, BuildStageUploadOnSuccessArtifacts, executor)
+		return b.executeStage(ctx, BuildStageUploadOnSuccessArtifacts, trace, executor)
 	}
 
-	return b.executeStage(ctx, BuildStageUploadOnFailureArtifacts, executor)
+	return b.executeStage(ctx, BuildStageUploadOnFailureArtifacts, trace, executor)
 }
 
-func (b *Build) executeArchiveCache(ctx context.Context, state error, executor Executor) (err error) {
+func (b *Build) executeArchiveCache(ctx context.Context, state error, trace JobTrace, executor Executor) (err error) {
 	if state == nil {
-		return b.executeStage(ctx, BuildStageArchiveOnSuccessCache, executor)
+		return b.executeStage(ctx, BuildStageArchiveOnSuccessCache, trace, executor)
 	}
 
-	return b.executeStage(ctx, BuildStageArchiveOnFailureCache, executor)
+	return b.executeStage(ctx, BuildStageArchiveOnFailureCache, trace, executor)
 }
 
 //nolint:funlen,gocognit
@@ -455,7 +478,7 @@ func (b *Build) executeScript(ctx context.Context, trace JobTrace, executor Exec
 	b.createReferees(executor)
 
 	// Prepare stage
-	err := b.executeStage(ctx, BuildStagePrepare, executor)
+	err := b.executeStage(ctx, BuildStagePrepare, trace, executor)
 	if err != nil {
 		return fmt.Errorf(
 			"prepare environment: %w. "+
@@ -464,13 +487,13 @@ func (b *Build) executeScript(ctx context.Context, trace JobTrace, executor Exec
 		)
 	}
 
-	err = b.attemptGetSourcesStage(ctx, executor, b.GetGetSourcesAttempts())
+	err = b.attemptGetSourcesStage(ctx, trace, executor, b.GetGetSourcesAttempts())
 
 	if err == nil {
-		err = b.attemptExecuteStage(ctx, BuildStageRestoreCache, executor, b.GetRestoreCacheAttempts())
+		err = b.attemptExecuteStage(ctx, BuildStageRestoreCache, trace, executor, b.GetRestoreCacheAttempts())
 	}
 	if err == nil {
-		err = b.attemptExecuteStage(ctx, BuildStageDownloadArtifacts, executor, b.GetDownloadArtifactsAttempts())
+		err = b.attemptExecuteStage(ctx, BuildStageDownloadArtifacts, trace, executor, b.GetDownloadArtifactsAttempts())
 	}
 
 	//nolint:nestif
@@ -491,7 +514,7 @@ func (b *Build) executeScript(ctx context.Context, trace JobTrace, executor Exec
 			if s.Name == StepNameAfterScript {
 				continue
 			}
-			err = b.executeStage(scriptCtx, StepToBuildStage(s), executor)
+			err = b.executeStage(scriptCtx, StepToBuildStage(s), trace, executor)
 			if err != nil {
 				break
 			}
@@ -520,7 +543,7 @@ func (b *Build) executeScript(ctx context.Context, trace JobTrace, executor Exec
 		afterScriptCtx, cancel := timeouts["RUNNER_AFTER_SCRIPT_TIMEOUT"]()
 		defer cancel()
 
-		if afterScriptErr := b.executeAfterScript(afterScriptCtx, err, executor); afterScriptErr != nil {
+		if afterScriptErr := b.executeAfterScript(afterScriptCtx, err, trace, executor); afterScriptErr != nil {
 			// the parent deadline being exceeded is reported at a later stage, so we
 			// only focus on errors specific to after_script here.
 			if !errors.Is(ctx.Err(), context.DeadlineExceeded) {
@@ -538,15 +561,15 @@ func (b *Build) executeScript(ctx context.Context, trace JobTrace, executor Exec
 		}
 	}
 
-	archiveCacheErr := b.executeArchiveCache(ctx, err, executor)
+	archiveCacheErr := b.executeArchiveCache(ctx, err, trace, executor)
 
-	artifactUploadErr := b.executeUploadArtifacts(ctx, err, executor)
+	artifactUploadErr := b.executeUploadArtifacts(ctx, err, trace, executor)
 
 	// track job end and execute referees
 	endTime := time.Now()
 	b.executeUploadReferees(ctx, startTime, endTime)
 
-	b.removeFileBasedVariables(ctx, executor)
+	b.removeFileBasedVariables(ctx, trace, executor)
 
 	return b.pickPriorityError(err, archiveCacheErr, artifactUploadErr)
 }
@@ -565,14 +588,14 @@ func (b *Build) pickPriorityError(jobErr error, archiveCacheErr error, artifactU
 	return artifactUploadErr
 }
 
-func (b *Build) executeAfterScript(ctx context.Context, err error, executor Executor) error {
+func (b *Build) executeAfterScript(ctx context.Context, err error, trace JobTrace, executor Executor) error {
 	state, _ := b.runtimeStateAndError(err)
 	b.GetAllVariables().OverwriteKey("CI_JOB_STATUS", JobVariable{
 		Key:   "CI_JOB_STATUS",
 		Value: string(state),
 	})
 
-	return b.executeStage(ctx, BuildStageAfterScript, executor)
+	return b.executeStage(ctx, BuildStageAfterScript, trace, executor)
 }
 
 // StepToBuildStage returns the BuildStage corresponding to a step.
@@ -584,8 +607,8 @@ func (b *Build) createReferees(executor Executor) {
 	b.Referees = referees.CreateReferees(executor, b.Runner.Referees, b.Log())
 }
 
-func (b *Build) removeFileBasedVariables(ctx context.Context, executor Executor) {
-	err := b.executeStage(ctx, BuildStageCleanup, executor)
+func (b *Build) removeFileBasedVariables(ctx context.Context, trace JobTrace, executor Executor) {
+	err := b.executeStage(ctx, BuildStageCleanup, trace, executor)
 	if err != nil {
 		b.Log().WithError(err).Warning("Error while executing file based variables removal script")
 	}
@@ -626,6 +649,7 @@ func (b *Build) executeUploadReferees(ctx context.Context, startTime, endTime ti
 
 func (b *Build) attemptGetSourcesStage(
 	ctx context.Context,
+	trace JobTrace,
 	executor Executor,
 	attempts int,
 ) (err error) {
@@ -637,11 +661,11 @@ func (b *Build) attemptGetSourcesStage(
 			// If GetSources fails we delete all tracked and untracked files. This is
 			// because Git's submodule support has various bugs that cause fetches to
 			// fail if submodules have changed.
-			if err = b.executeStage(ctx, BuildStageClearWorktree, executor); err != nil {
+			if err = b.executeStage(ctx, BuildStageClearWorktree, trace, executor); err != nil {
 				continue
 			}
 		}
-		if err = b.executeStage(ctx, BuildStageGetSources, executor); err == nil {
+		if err = b.executeStage(ctx, BuildStageGetSources, trace, executor); err == nil {
 			return
 		}
 	}
@@ -651,6 +675,7 @@ func (b *Build) attemptGetSourcesStage(
 func (b *Build) attemptExecuteStage(
 	ctx context.Context,
 	buildStage BuildStage,
+	trace JobTrace,
 	executor Executor,
 	attempts int,
 ) (err error) {
@@ -658,7 +683,7 @@ func (b *Build) attemptExecuteStage(
 		return fmt.Errorf("number of attempts out of the range [1, 10] for stage: %s", buildStage)
 	}
 	for attempt := 0; attempt < attempts; attempt++ {
-		if err = b.executeStage(ctx, buildStage, executor); err == nil {
+		if err = b.executeStage(ctx, buildStage, trace, executor); err == nil {
 			return
 		}
 	}
@@ -704,7 +729,9 @@ func (b *Build) runtimeStateAndError(err error) (BuildRuntimeState, error) {
 
 //nolint:funlen
 func (b *Build) run(ctx context.Context, trace JobTrace, executor Executor) (err error) {
-	b.setCurrentState(BuildRunRuntimeRunning)
+	if !b.job.IsResumed() {
+		b.setCurrentState(BuildRunRuntimeRunning)
+	}
 
 	buildFinish := make(chan error, 1)
 	buildPanic := make(chan error, 1)
@@ -812,6 +839,7 @@ func (b *Build) retryCreateExecutor(
 		if err == nil {
 			return executor, nil
 		}
+
 		executor.Cleanup()
 		var buildErr *BuildError
 		if errors.As(err, &buildErr) {
@@ -960,7 +988,15 @@ func (b *Build) CurrentExecutorStage() ExecutorStage {
 
 //nolint:funlen
 func (b *Build) Run(globalConfig *Config, trace JobTrace) (err error) {
-	b.setCurrentState(BuildRunStatePending)
+	contextTimeout := b.GetBuildTimeout()
+	if b.job.IsResumed() {
+		contextTimeout -= time.Since(b.job.StartedAt.Time)
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), contextTimeout)
+	defer cancel()
+
+	go b.updateExecutionStateHealth(ctx)
 
 	// These defers are ordered because runBuild could panic and the recover needs to handle that panic.
 	// setTraceStatus needs to be last since it needs a correct error value to report the job's status
@@ -974,8 +1010,11 @@ func (b *Build) Run(globalConfig *Config, trace JobTrace) (err error) {
 		}
 	}()
 
-	b.logUsedImages()
-	b.printRunningWithHeader(trace)
+	if !b.job.IsResumed() {
+		b.logUsedImages()
+		b.printRunningWithHeader(trace)
+		b.setCurrentState(BuildRunStatePending)
+	}
 
 	err = b.resolveSecrets(trace)
 	if err != nil {
@@ -990,9 +1029,6 @@ func (b *Build) Run(globalConfig *Config, trace JobTrace) (err error) {
 		Timestamping:      b.IsFeatureFlagOn(featureflags.UseTimestamps),
 	})
 	defer b.logger.Close()
-
-	ctx, cancel := context.WithTimeout(context.Background(), b.GetBuildTimeout())
-	defer cancel()
 
 	b.configureTrace(trace, cancel)
 
@@ -1028,6 +1064,22 @@ func (b *Build) Run(globalConfig *Config, trace JobTrace) (err error) {
 	executor.Finish(err)
 
 	return err
+}
+
+func (b *Build) updateExecutionStateHealth(ctx context.Context) {
+	// TODO: make timeout time in filter and this ticker interval configurable in the store
+	t := time.NewTicker(10 * time.Second)
+	for {
+		select {
+		case <-t.C:
+			b.job.UpdateHealth()
+			if err := b.jobStore.Save(b.job); err != nil {
+				b.Log().WithField("update job execution health error:", err).Error("Failed to update job execution health")
+			}
+		case <-ctx.Done():
+			return
+		}
+	}
 }
 
 func (b *Build) logUsedImages() {
@@ -1103,13 +1155,16 @@ func (b *Build) executeBuildSection(options ExecutorPrepareOptions, provider Exe
 		Name:        string(BuildStagePrepareExecutor),
 		SkipMetrics: !b.JobResponse.Features.TraceSections,
 		Run: func() error {
-			msg := fmt.Sprintf(
-				"%sPreparing the %q executor%s",
-				helpers.ANSI_BOLD_CYAN,
-				b.Runner.Executor,
-				helpers.ANSI_RESET,
-			)
-			b.logger.Println(msg)
+			if !b.job.IsResumed() {
+				msg := fmt.Sprintf(
+					"%sPreparing the %q executor%s",
+					helpers.ANSI_BOLD_CYAN,
+					b.Runner.Executor,
+					helpers.ANSI_RESET,
+				)
+				b.logger.Println(msg)
+			}
+
 			executor, err = b.retryCreateExecutor(options, provider, b.logger)
 			return err
 		},
@@ -1531,7 +1586,8 @@ func (b *Build) Duration() time.Duration {
 }
 
 func NewBuild(
-	jobData JobResponse,
+	job *Job,
+	jobStore JobStore,
 	runnerConfig *RunnerConfig,
 	systemInterrupt chan os.Signal,
 	executorData ExecutorData,
@@ -1543,12 +1599,14 @@ func NewBuild(
 	}
 
 	return &Build{
-		JobResponse:     jobData,
+		JobResponse:     *job.JobResponse,
 		Runner:          runnerConfigCopy,
 		SystemInterrupt: systemInterrupt,
 		ExecutorData:    executorData,
 		createdAt:       time.Now(),
 		secretsResolver: newSecretsResolver,
+		jobStore:        jobStore,
+		job:             job,
 	}, nil
 }
 

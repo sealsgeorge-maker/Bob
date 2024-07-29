@@ -920,6 +920,7 @@ type JobTrace interface {
 	Success() error
 	Fail(err error, failureData JobFailureData) error
 	SetCancelFunc(cancelFunc context.CancelFunc)
+	SetOnWriteFunc(func(sentTraceLen int))
 	Cancel() bool
 	SetAbortFunc(abortFunc context.CancelFunc)
 	Abort() bool
@@ -927,6 +928,8 @@ type JobTrace interface {
 	SetSupportedFailureReasonMapper(f SupportedFailureReasonMapper)
 	SetDebugModeEnabled(isEnabled bool)
 	IsStdout() bool
+	Disable()
+	Enable()
 }
 
 type UpdateJobResult struct {
@@ -965,5 +968,5 @@ type Network interface {
 		startOffset int, debugModeEnabled bool) PatchTraceResult
 	DownloadArtifacts(config JobCredentials, artifactsFile io.WriteCloser, directDownload *bool) DownloadState
 	UploadRawArtifacts(config JobCredentials, reader io.ReadCloser, options ArtifactsOptions) (UploadState, string)
-	ProcessJob(config RunnerConfig, buildCredentials *JobCredentials) (JobTrace, error)
+	ProcessJob(config RunnerConfig, buildCredentials *JobCredentials, startOffset int64) (JobTrace, error)
 }

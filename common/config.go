@@ -1172,6 +1172,7 @@ type RunnerSettings struct {
 	CustomBuildDir *CustomBuildDir  `toml:"custom_build_dir,omitempty" json:"custom_build_dir,omitempty" group:"custom build dir configuration" namespace:"custom_build_dir"`
 	Referees       *referees.Config `toml:"referees,omitempty" json:"referees,omitempty" group:"referees configuration" namespace:"referees"`
 	Cache          *CacheConfig     `toml:"cache,omitempty" json:"cache,omitempty" group:"cache configuration" namespace:"cache"`
+	Store          *StoreConfig     `toml:"store,omitempty" json:"store,omitempty" group:"store configuration" namespace:"store"`
 
 	// GracefulKillTimeout and ForceKillTimeout aren't exposed to the users yet
 	// because not every executor supports it. We also have to keep in mind that
@@ -1195,6 +1196,15 @@ type RunnerSettings struct {
 	Custom     *CustomConfig     `toml:"custom,omitempty" json:"custom,omitempty" group:"custom executor" namespace:"custom"`
 
 	Autoscaler *AutoscalerConfig `toml:"autoscaler,omitempty" json:",omitempty"`
+}
+
+type StoreConfig struct {
+	Name string     `toml:"name,omitempty" json:"name,omitempty" long:"name" env:"STORE_NAME" description:"Name of the store to use"`
+	File *FileStore `toml:"file,omitempty" json:"file,omitempty" group:"file store" namespace:"file"`
+}
+
+type FileStore struct {
+	Path string `toml:"path" json:"path" long:"path" env:"STORE_FILE_PATH" description:"Path to the file store"`
 }
 
 type RunnerConfig struct {
@@ -1441,7 +1451,7 @@ func getExpandedServices(services []Service, vars JobVariables) []Service {
 }
 
 // GetExpandedServices returns the executor-configured services, with the values expanded. This is necessary because
-// some of the values in service definition can point to job variables, so the final value is job-dependant.
+// some of the values in service definition can point to Job variables, so the final value is Job-dependant.
 // See: https://gitlab.com/gitlab-org/gitlab-runner/-/issues/29499
 func (c *DockerConfig) GetExpandedServices(vars JobVariables) []Service {
 	return getExpandedServices(c.Services, vars)
@@ -1751,7 +1761,7 @@ func (c *KubernetesConfig) GetHostAliases() []api.HostAlias {
 }
 
 // GetExpandedServices returns the executor-configured services, with the values expanded. This is necessary because
-// some of the values in service definition can point to job variables, so the final value is job-dependant.
+// some of the values in service definition can point to Job variables, so the final value is Job-dependant.
 // See: https://gitlab.com/gitlab-org/gitlab-runner/-/issues/29499
 func (c *KubernetesConfig) GetExpandedServices(vars JobVariables) []Service {
 	return getExpandedServices(c.Services, vars)

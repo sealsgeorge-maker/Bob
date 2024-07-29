@@ -802,15 +802,20 @@ func (mr *RunCommand) processBuildOnRunner(
 		return err
 	}
 
+	store, err := provider.GetStore(runner)
+	if err != nil {
+		return err
+	}
+
 	// Receive a new build
-	trace, jobData, err := mr.requestJob(runner, sessionInfo)
-	if err != nil || jobData == nil {
+	trace, job, err := mr.requestJob(runner, sessionInfo, store.Job())
+	if err != nil || job == nil {
 		return err
 	}
 	defer func() { mr.traceOutcome(trace, err) }()
 
 	// Create a new build
-	build, err := common.NewBuild(*jobData, runner, mr.abortBuilds, executorData)
+	build, err := common.NewBuild(job, store.Job(), runner, mr.abortBuilds, executorData)
 	if err != nil {
 		return err
 	}
@@ -841,7 +846,10 @@ func (mr *RunCommand) processBuildOnRunner(
 	mr.requeueRunner(runner, runners)
 
 	// Process a build
-	return build.Run(mr.getConfig(), trace)
+	err = build.Run(mr.getConfig(), trace)
+	// TODO:
+	_ = store.Job().Remove(job.ID)
+	return err
 }
 
 func (mr *RunCommand) traceOutcome(trace common.JobTrace, err error) {
@@ -862,7 +870,7 @@ func (mr *RunCommand) traceOutcome(trace common.JobTrace, err error) {
 
 func logTerminationError(logger logrus.FieldLogger, name string, err error) {
 	if err != nil {
-		logger.WithError(err).Errorf("Job trace termination %q failed", name)
+		logger.WithError(err).Errorf("job trace termination %q failed", name)
 	}
 }
 
@@ -899,7 +907,8 @@ func (mr *RunCommand) createSession(provider common.ExecutorProvider) (*session.
 func (mr *RunCommand) requestJob(
 	runner *common.RunnerConfig,
 	sessionInfo *common.SessionInfo,
-) (common.JobTrace, *common.JobResponse, error) {
+	jobStore common.JobStore,
+) (common.JobTrace, *common.Job, error) {
 	mr.log().WithField("runner", runner.ShortDescription()).Debug("Acquiring request slot")
 	if !mr.buildsHelper.acquireRequest(runner) {
 		mr.log().WithField("runner", runner.ShortDescription()).
@@ -908,20 +917,42 @@ func (mr *RunCommand) requestJob(
 	}
 	defer mr.buildsHelper.releaseRequest(runner)
 
-	jobData, healthy := mr.doJobRequest(context.Background(), runner, sessionInfo)
-	mr.healthHelper.markHealth(runner, healthy)
+	var jobResponse *common.JobResponse
+	job, err := jobStore.FindJobToResume()
+	if err != nil {
+		// TODO: distinguish between errors that should fail and errors that should print
+		return nil, nil, err
+	}
 
-	if jobData == nil {
-		return nil, nil, nil
+	if job != nil {
+		// TODO: should we check early the job status and fail if e.g. it's been cancelled?
+		job.Resume()
+		// TODO:
+		if err := jobStore.Save(job); err != nil {
+			return nil, nil, err
+		}
+		mr.healthHelper.markHealth(runner, true)
+	} else {
+		var healthy bool
+		jobResponse, healthy = mr.doJobRequest(context.Background(), runner, sessionInfo)
+		mr.healthHelper.markHealth(runner, healthy)
+		if jobResponse == nil {
+			return nil, nil, nil
+		}
+
+		job = common.NewJob(jobResponse)
+		if err := jobStore.Save(job); err != nil {
+			return nil, nil, err
+		}
 	}
 
 	// Make sure to always close output
 	jobCredentials := &common.JobCredentials{
-		ID:    jobData.ID,
-		Token: jobData.Token,
+		ID:    jobResponse.ID,
+		Token: jobResponse.Token,
 	}
 
-	trace, err := mr.network.ProcessJob(*runner, jobCredentials)
+	trace, err := mr.network.ProcessJob(*runner, jobCredentials, job.SentTrace)
 	if err != nil {
 		jobInfo := common.UpdateJobInfo{
 			ID:            jobCredentials.ID,
@@ -934,7 +965,7 @@ func (mr *RunCommand) requestJob(
 		return nil, nil, err
 	}
 
-	if err := errors.Join(jobData.UnsupportedOptions(), jobData.StepsShim()); err != nil {
+	if err := errors.Join(jobResponse.UnsupportedOptions(), jobResponse.StepsShim()); err != nil {
 		_, _ = trace.Write([]byte(err.Error() + "\n"))
 
 		err = trace.Fail(err, common.JobFailureData{
@@ -947,7 +978,7 @@ func (mr *RunCommand) requestJob(
 	}
 
 	trace.SetFailuresCollector(mr.failuresCollector)
-	return trace, jobData, nil
+	return trace, job, nil
 }
 
 // doJobRequest will execute the request for a new job, respecting an interruption

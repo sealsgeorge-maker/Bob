@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"gitlab.com/gitlab-org/gitlab-runner/common"
@@ -28,6 +29,7 @@ type clientJobTrace struct {
 	id             int64
 	cancelFunc     context.CancelFunc
 	abortFunc      context.CancelFunc
+	onWriteFunc    func(sentTraceLen int)
 
 	debugModeEnabled bool
 
@@ -40,7 +42,7 @@ type clientJobTrace struct {
 	failureReason                common.JobFailureReason
 	supportedFailureReasonMapper common.SupportedFailureReasonMapper
 
-	sentTrace int
+	sentTrace int64
 	sentTime  time.Time
 
 	updateInterval    time.Duration
@@ -51,6 +53,8 @@ type clientJobTrace struct {
 	exitCode          int
 
 	finalUpdateTriesCount int
+
+	enabled int32
 }
 
 func (c *clientJobTrace) Success() error {
@@ -80,6 +84,10 @@ func (c *clientJobTrace) Fail(err error, failureData common.JobFailureData) erro
 }
 
 func (c *clientJobTrace) Write(data []byte) (n int, err error) {
+	if atomic.LoadInt32(&c.enabled) == 0 {
+		return 0, nil
+	}
+
 	return c.buffer.Write(data)
 }
 
@@ -102,6 +110,14 @@ func (c *clientJobTrace) SetCancelFunc(cancelFunc context.CancelFunc) {
 	c.cancelFunc = cancelFunc
 }
 
+func (c *clientJobTrace) SetOnWriteFunc(onWriteFunc func(sentTraceLen int)) {
+	// TODO: do we need to lock?
+	c.lock.Lock()
+	defer c.lock.Unlock()
+
+	c.onWriteFunc = onWriteFunc
+}
+
 // Cancel consumes the function set by SetCancelFunc.
 func (c *clientJobTrace) Cancel() bool {
 	c.lock.RLock()
@@ -115,6 +131,14 @@ func (c *clientJobTrace) Cancel() bool {
 	c.SetCancelFunc(nil)
 	cancelFunc()
 	return true
+}
+
+func (c *clientJobTrace) Disable() {
+	atomic.StoreInt32(&c.enabled, 0)
+}
+
+func (c *clientJobTrace) Enable() {
+	atomic.StoreInt32(&c.enabled, 1)
 }
 
 // SetAbortFunc sets the function to be called by Abort(). The function
@@ -291,12 +315,12 @@ func (c *clientJobTrace) anyTraceToSend() bool {
 	c.lock.RLock()
 	defer c.lock.RUnlock()
 
-	return c.buffer.Size() != c.sentTrace
+	return int64(c.buffer.Size()) != c.sentTrace
 }
 
 func (c *clientJobTrace) sendPatch() common.PatchTraceResult {
 	c.lock.RLock()
-	content, err := c.buffer.Bytes(c.sentTrace, c.maxTracePatchSize)
+	content, err := c.buffer.Bytes(int(c.sentTrace), c.maxTracePatchSize)
 	sentTrace := c.sentTrace
 	c.lock.RUnlock()
 
@@ -308,14 +332,14 @@ func (c *clientJobTrace) sendPatch() common.PatchTraceResult {
 		return common.PatchTraceResult{State: common.PatchSucceeded}
 	}
 
-	result := c.client.PatchTrace(c.config, c.jobCredentials, content, sentTrace, c.debugModeEnabled)
+	result := c.client.PatchTrace(c.config, c.jobCredentials, content, int(sentTrace), c.debugModeEnabled)
 
 	c.setUpdateInterval(result.NewUpdateInterval)
 
 	if result.State == common.PatchSucceeded || result.State == common.PatchRangeMismatch {
 		c.lock.Lock()
 		c.sentTime = time.Now()
-		c.sentTrace = result.SentOffset
+		c.sentTrace = int64(result.SentOffset)
 		c.lock.Unlock()
 	}
 
@@ -456,8 +480,9 @@ func newJobTrace(
 	client common.Network,
 	config common.RunnerConfig,
 	jobCredentials *common.JobCredentials,
+	startOffset int64,
 ) (*clientJobTrace, error) {
-	buffer, err := trace.New()
+	buffer, err := trace.New(trace.WithOffset(startOffset))
 	if err != nil {
 		return nil, err
 	}
@@ -472,5 +497,7 @@ func newJobTrace(
 		updateInterval:        common.DefaultUpdateInterval,
 		forceSendInterval:     common.MinTraceForceSendInterval,
 		finalUpdateTriesCount: defaultFinalUpdateTriesCount,
+		sentTrace:             startOffset,
+		enabled:               1,
 	}, nil
 }

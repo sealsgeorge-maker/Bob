@@ -39,6 +39,10 @@ func (e DefaultExecutorProvider) GetFeatures(features *common.FeaturesInfo) erro
 	return nil
 }
 
+func (e DefaultExecutorProvider) GetStore(_ *common.RunnerConfig) (*common.Store, error) {
+	return common.NewStore(common.NoopJobStore{}), nil
+}
+
 func (e DefaultExecutorProvider) GetConfigInfo(input *common.RunnerConfig, output *common.ConfigInfo) {
 	if e.ConfigUpdater == nil {
 		return
