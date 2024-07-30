@@ -920,7 +920,7 @@ type JobTrace interface {
 	Success() error
 	Fail(err error, failureData JobFailureData) error
 	SetCancelFunc(cancelFunc context.CancelFunc)
-	SetOnWriteFunc(func(sentTraceLen int))
+	SetOnWriteFunc(func(sentTraceLen int64))
 	Cancel() bool
 	SetAbortFunc(abortFunc context.CancelFunc)
 	Abort() bool

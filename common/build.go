@@ -16,7 +16,6 @@ import (
 	"time"
 
 	"github.com/sirupsen/logrus"
-
 	"gitlab.com/gitlab-org/gitlab-runner/common/buildlogger"
 	"gitlab.com/gitlab-org/gitlab-runner/helpers"
 	"gitlab.com/gitlab-org/gitlab-runner/helpers/dns"
@@ -26,6 +25,7 @@ import (
 	"gitlab.com/gitlab-org/gitlab-runner/session"
 	"gitlab.com/gitlab-org/gitlab-runner/session/proxy"
 	"gitlab.com/gitlab-org/gitlab-runner/session/terminal"
+	"gitlab.com/gitlab-org/gitlab-runner/state"
 )
 
 type BuildRuntimeState string
@@ -101,7 +101,7 @@ type Build struct {
 	// Even thought we have the job in the Build keep JobResponse for backwards compatibility
 	JobResponse `yaml:",inline"`
 
-	job *Job
+	Job *Job
 
 	SystemInterrupt  chan os.Signal `json:"-" yaml:"-"`
 	RootDir          string         `json:"-" yaml:"-"`
@@ -111,7 +111,7 @@ type Build struct {
 	Runner           *RunnerConfig  `json:"runner"`
 	ExecutorData     ExecutorData
 	ExecutorFeatures FeaturesInfo `json:"-" yaml:"-"`
-	jobStore         JobStore
+	JobStore         JobStore
 
 	SafeDirectoryCheckout bool `json:"-" yaml:"-"`
 
@@ -121,12 +121,7 @@ type Build struct {
 	// Unique ID for all running builds on this runner and this project
 	ProjectRunnerID int `json:"project_runner_id"`
 
-	// CurrentStage(), CurrentState() and CurrentExecutorStage() are called
-	// from the metrics go routine whilst a build is in-flight, so access
-	// to these variables requires a lock.
 	statusLock            sync.Mutex
-	currentStage          BuildStage
-	currentState          BuildRuntimeState
 	executorStageResolver func() ExecutorStage
 
 	secretsResolver func(l logger, registry SecretResolverRegistry, featureFlagOn func(string) bool) (SecretsResolver, error)
@@ -146,39 +141,25 @@ type Build struct {
 }
 
 func (b *Build) setCurrentStage(stage BuildStage) {
-	b.statusLock.Lock()
-	defer b.statusLock.Unlock()
-
-	if b.job.Stage != stage {
-		b.job.Stage = stage
-		// TODO:
-		_ = b.jobStore.Save(b.job)
-	}
+	b.Job.SetStage(stage)
+	// TODO:
+	b.Job.CaughtUp()
+	// TODO:
+	_ = b.JobStore.Save(b.Job)
 }
 
 func (b *Build) CurrentStage() BuildStage {
-	b.statusLock.Lock()
-	defer b.statusLock.Unlock()
-
-	return b.currentStage
+	return b.Job.Stage()
 }
 
 func (b *Build) setCurrentState(state BuildRuntimeState) {
-	b.statusLock.Lock()
-	defer b.statusLock.Unlock()
-
-	if b.job.State != state {
-		b.job.State = state
-		// TODO:
-		_ = b.jobStore.Save(b.job)
-	}
+	b.Job.SetState(state)
+	// TODO:
+	_ = b.JobStore.Save(b.Job)
 }
 
 func (b *Build) CurrentState() BuildRuntimeState {
-	b.statusLock.Lock()
-	defer b.statusLock.Unlock()
-
-	return b.currentState
+	return b.Job.State()
 }
 
 func (b *Build) Log() *logrus.Entry {
@@ -331,11 +312,11 @@ func (b *Build) StartBuild(
 
 //nolint:funlen
 func (b *Build) executeStage(ctx context.Context, buildStage BuildStage, trace JobTrace, executor Executor) error {
-	if b.job.IsResumed() && b.job.Stage != "" && buildStage != b.job.Stage {
+	if b.Job.IsResumed() && b.Job.Stage() != "" && buildStage != b.Job.Stage() {
 		return nil
 	}
 
-	if b.job.IsResumed() && b.job.Stage == b.job.ResumedFromStage {
+	if b.Job.IsResumed() && b.Job.Stage() == b.Job.ResumedFromStage {
 		// TODO: executors should still perform similar checks to make sure they won't print lines for a second time after resuming
 		// Enable the trace at the end of the method to avoid some more logs
 		// TODO: restore/close build sections?
@@ -400,7 +381,20 @@ func (b *Build) executeStage(ctx context.Context, buildStage BuildStage, trace J
 				helpers.ANSI_RESET,
 			)
 			b.logger.Println(msg)
-			return executor.Run(cmd)
+
+			var run bool
+			if executorState, ok := executor.(state.ExecutorState); b.Job.IsResumed() && ok {
+				run, err = executorState.RunRestore(cmd)
+				if err != nil {
+					return err
+				}
+			}
+
+			if run {
+				return executor.Run(cmd)
+			}
+
+			return nil
 		},
 	}
 
@@ -729,7 +723,7 @@ func (b *Build) runtimeStateAndError(err error) (BuildRuntimeState, error) {
 
 //nolint:funlen
 func (b *Build) run(ctx context.Context, trace JobTrace, executor Executor) (err error) {
-	if !b.job.IsResumed() {
+	if !b.Job.IsResumed() {
 		b.setCurrentState(BuildRunRuntimeRunning)
 	}
 
@@ -835,17 +829,11 @@ func (b *Build) retryCreateExecutor(
 
 		b.setExecutorStageResolver(executor.GetCurrentStage)
 
-		err = executor.Prepare(options)
-		if err == nil {
+		retry, err := b.runPrepare(executor, options)
+		if !retry && err == nil {
 			return executor, nil
-		}
-
-		executor.Cleanup()
-		var buildErr *BuildError
-		if errors.As(err, &buildErr) {
+		} else if !retry && err != nil {
 			return nil, err
-		} else if options.Context.Err() != nil {
-			return nil, b.handleError(context.Cause(options.Context))
 		}
 
 		logger.SoftErrorln("Preparation failed:", err)
@@ -854,6 +842,54 @@ func (b *Build) retryCreateExecutor(
 	}
 
 	return nil, err
+}
+
+// TODO: test this and/or make it better?
+func (b *Build) runPrepare(executor Executor, opts ExecutorPrepareOptions) (bool, error) {
+	var prepareFuncs []func() error
+	if b.Job.IsResumed() {
+		prepareFuncs = append(prepareFuncs, func() error {
+			var err error
+			if executorState, ok := executor.(state.ExecutorState); ok {
+				err = executorState.PrepareRestore()
+			}
+
+			return err
+		})
+	}
+
+	prepareFuncs = append(prepareFuncs, func() error {
+		return executor.Prepare(opts)
+	})
+
+	var softErr error
+	for _, fn := range prepareFuncs {
+		err := fn()
+		if err == nil {
+			continue
+		}
+
+		if err := b.handleBuildError(executor, opts, err); err != nil {
+			return false, err
+		}
+
+		softErr = err
+		break
+	}
+
+	return softErr != nil, softErr
+}
+
+func (b *Build) handleBuildError(executor Executor, opts ExecutorPrepareOptions, err error) error {
+	executor.Cleanup()
+	var buildErr *BuildError
+	if errors.As(err, &buildErr) {
+		return err
+	} else if opts.Context.Err() != nil {
+		return b.handleError(context.Cause(opts.Context))
+	}
+
+	return nil
 }
 
 func (b *Build) waitForTerminal(ctx context.Context, timeout time.Duration) error {
@@ -989,8 +1025,8 @@ func (b *Build) CurrentExecutorStage() ExecutorStage {
 //nolint:funlen
 func (b *Build) Run(globalConfig *Config, trace JobTrace) (err error) {
 	contextTimeout := b.GetBuildTimeout()
-	if b.job.IsResumed() {
-		contextTimeout -= time.Since(b.job.StartedAt.Time)
+	if b.Job.IsResumed() {
+		contextTimeout -= time.Since(b.Job.StartedAt.Time)
 	}
 
 	ctx, cancel := context.WithTimeout(context.Background(), contextTimeout)
@@ -1010,7 +1046,7 @@ func (b *Build) Run(globalConfig *Config, trace JobTrace) (err error) {
 		}
 	}()
 
-	if !b.job.IsResumed() {
+	if !b.Job.IsResumed() {
 		b.logUsedImages()
 		b.printRunningWithHeader(trace)
 		b.setCurrentState(BuildRunStatePending)
@@ -1072,8 +1108,8 @@ func (b *Build) updateExecutionStateHealth(ctx context.Context) {
 	for {
 		select {
 		case <-t.C:
-			b.job.UpdateHealth()
-			if err := b.jobStore.Save(b.job); err != nil {
+			b.Job.UpdateHealth()
+			if err := b.JobStore.Save(b.Job); err != nil {
 				b.Log().WithField("update job execution health error:", err).Error("Failed to update job execution health")
 			}
 		case <-ctx.Done():
@@ -1155,7 +1191,7 @@ func (b *Build) executeBuildSection(options ExecutorPrepareOptions, provider Exe
 		Name:        string(BuildStagePrepareExecutor),
 		SkipMetrics: !b.JobResponse.Features.TraceSections,
 		Run: func() error {
-			if !b.job.IsResumed() {
+			if !b.Job.IsResumed() {
 				msg := fmt.Sprintf(
 					"%sPreparing the %q executor%s",
 					helpers.ANSI_BOLD_CYAN,
@@ -1605,8 +1641,8 @@ func NewBuild(
 		ExecutorData:    executorData,
 		createdAt:       time.Now(),
 		secretsResolver: newSecretsResolver,
-		jobStore:        jobStore,
-		job:             job,
+		JobStore:        jobStore,
+		Job:             job,
 	}, nil
 }
 

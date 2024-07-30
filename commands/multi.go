@@ -965,6 +965,16 @@ func (mr *RunCommand) requestJob(
 		return nil, nil, err
 	}
 
+	if job.IsResumed() {
+		trace.Disable()
+	}
+
+	trace.SetOnWriteFunc(func(sentTraceLen int64) {
+		job.SentTrace = sentTraceLen
+		// TODO:
+		_ = jobStore.Save(job)
+	})
+
 	if err := errors.Join(jobResponse.UnsupportedOptions(), jobResponse.StepsShim()); err != nil {
 		_, _ = trace.Write([]byte(err.Error() + "\n"))
 

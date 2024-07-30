@@ -29,7 +29,7 @@ type clientJobTrace struct {
 	id             int64
 	cancelFunc     context.CancelFunc
 	abortFunc      context.CancelFunc
-	onWriteFunc    func(sentTraceLen int)
+	onWriteFunc    common.TraceOnWriteFunc
 
 	debugModeEnabled bool
 
@@ -110,7 +110,7 @@ func (c *clientJobTrace) SetCancelFunc(cancelFunc context.CancelFunc) {
 	c.cancelFunc = cancelFunc
 }
 
-func (c *clientJobTrace) SetOnWriteFunc(onWriteFunc func(sentTraceLen int)) {
+func (c *clientJobTrace) SetOnWriteFunc(onWriteFunc common.TraceOnWriteFunc) {
 	// TODO: do we need to lock?
 	c.lock.Lock()
 	defer c.lock.Unlock()

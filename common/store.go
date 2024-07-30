@@ -24,14 +24,16 @@ type JobRuntimeState struct {
 
 	Job              *JobResponse      `json:"job"`
 	ResumedCount     int               `json:"retries"`
-	State            BuildRuntimeState `json:"state"`
-	Stage            BuildStage        `json:"stage"`
+	state            BuildRuntimeState `json:"state"`
+	stage            BuildStage        `json:"stage"`
 	HealthCheckAt    TimeRFC3339       `json:"health_check_at"`
 	StartedAt        TimeRFC3339       `json:"started_at"`
 	SentTrace        int64             `json:"sent_trace"`
 	ExecutorMetadata any               `json:"executor_metadata"`
 
 	ResumedFromStage BuildStage
+
+	// TODO: add flag if the state is updated so it can be used when saving to find noops
 }
 
 func NewJobRuntimeState() *JobRuntimeState {
@@ -40,6 +42,30 @@ func NewJobRuntimeState() *JobRuntimeState {
 		HealthCheckAt: NewTimeRFC3339(time.Now()),
 		StartedAt:     NewTimeRFC3339(time.Now()),
 	}
+}
+
+func (s *JobRuntimeState) SetState(state BuildRuntimeState) {
+	s.Lock()
+	defer s.Unlock()
+	s.state = state
+}
+
+func (s *JobRuntimeState) State() BuildRuntimeState {
+	s.RLock()
+	defer s.RUnlock()
+	return s.state
+}
+
+func (s *JobRuntimeState) SetStage(stage BuildStage) {
+	s.Lock()
+	defer s.Unlock()
+	s.stage = stage
+}
+
+func (s *JobRuntimeState) Stage() BuildStage {
+	s.RLock()
+	defer s.RUnlock()
+	return s.stage
 }
 
 func (s *JobRuntimeState) UpdateHealth() {
@@ -54,30 +80,24 @@ func (s *JobRuntimeState) IsResumed() bool {
 	return s.ResumedCount > 0
 }
 
-func (s *JobRuntimeState) SetExecutorMetadata(data any) {
-	s.Lock()
-	defer s.Unlock()
-	s.ExecutorMetadata = data
-}
-
-func (s *JobRuntimeState) UpdateExecutorMetadata(mutator func(data any)) {
-	s.Lock()
-	defer s.Unlock()
-	mutator(s.ExecutorMetadata)
-}
-
 func (s *JobRuntimeState) Resume() {
 	s.Lock()
 	defer s.Unlock()
 	s.ResumedCount++
-	s.ResumedFromStage = s.Stage
+	s.ResumedFromStage = s.Stage()
+}
+
+func (s *JobRuntimeState) CaughtUp() {
+	s.Lock()
+	defer s.Unlock()
+	s.ResumedCount = 0
 }
 
 type StoreFilter func(job *Job) bool
 
-var findRunningFilter = func(execution *JobRuntimeState) bool {
-	return time.Since(execution.HealthCheckAt.Time) > 30*time.Second &&
-		(execution.State == BuildRunStatePending || execution.State == BuildRunRuntimeRunning)
+var findRunningFilter = func(jrs *JobRuntimeState) bool {
+	return time.Since(jrs.HealthCheckAt.Time) > 30*time.Second &&
+		(jrs.State() == BuildRunStatePending || jrs.State() == BuildRunRuntimeRunning)
 }
 
 type JobStore interface {
