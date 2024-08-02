@@ -25,7 +25,6 @@ import (
 	"gitlab.com/gitlab-org/gitlab-runner/session"
 	"gitlab.com/gitlab-org/gitlab-runner/session/proxy"
 	"gitlab.com/gitlab-org/gitlab-runner/session/terminal"
-	"gitlab.com/gitlab-org/gitlab-runner/state"
 )
 
 type BuildRuntimeState string
@@ -92,6 +91,13 @@ var (
 const (
 	ExecutorJobSectionAttempts = "EXECUTOR_JOB_SECTION_ATTEMPTS"
 )
+
+type ExecutorState interface {
+	Restore(ctx context.Context) error
+	RunRestore(cmd ExecutorCommand) (bool, error)
+	StateMetadata() any
+	SetStateMetadata(any)
+}
 
 // ErrSkipBuildStage is returned when there's nothing to be executed for the
 // build stage.
@@ -380,7 +386,7 @@ func (b *Build) executeStage(ctx context.Context, buildStage BuildStage, trace J
 			b.logger.Println(msg)
 
 			var run bool
-			if executorState, ok := executor.(state.ExecutorState); b.Job.IsResumed() && ok {
+			if executorState, ok := executor.(ExecutorState); b.Job.IsResumed() && ok {
 				run, err = executorState.RunRestore(cmd)
 				if err != nil {
 					return err
@@ -843,7 +849,7 @@ func (b *Build) retryCreateExecutor(
 }
 
 func (b *Build) initializeJobExecutorMetadata(executor Executor) {
-	if executorState, ok := executor.(state.ExecutorState); ok {
+	if executorState, ok := executor.(ExecutorState); ok {
 		jobExecutorMetadata := b.Job.GetExecutorMetadata()
 		if jobExecutorMetadata == nil {
 			b.Job.SetExecutorMetadata(executorState.StateMetadata())
@@ -864,7 +870,7 @@ func (b *Build) runPrepare(executor Executor, opts ExecutorPrepareOptions) (bool
 	if b.Job.IsResumed() {
 		prepareFuncs = append(prepareFuncs, func() error {
 			var err error
-			if executorState, ok := executor.(state.ExecutorState); ok {
+			if executorState, ok := executor.(ExecutorState); ok {
 				err = executorState.Restore(opts.Context)
 			}
 
