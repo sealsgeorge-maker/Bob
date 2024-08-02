@@ -385,7 +385,7 @@ func (b *Build) executeStage(ctx context.Context, buildStage BuildStage, trace J
 			)
 			b.logger.Println(msg)
 
-			var run bool
+			run := true
 			if executorState, ok := executor.(ExecutorState); b.Job.IsResumed() && ok {
 				run, err = executorState.RunRestore(cmd)
 				if err != nil {
@@ -394,9 +394,13 @@ func (b *Build) executeStage(ctx context.Context, buildStage BuildStage, trace J
 			}
 
 			if run {
-				return executor.Run(cmd)
+				if err := executor.Run(cmd); err != nil {
+					return err
+				}
 			}
 
+			// TODO:
+			b.Job.NotifyChanged()
 			return nil
 		},
 	}

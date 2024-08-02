@@ -94,10 +94,6 @@ func (s *executor) RunRestore(cmd common.ExecutorCommand) (bool, error) {
 		return true, nil
 	}
 
-	if s.state.pod != nil {
-		return true, nil
-	}
-
 	ctx := cmd.Context
 
 	podStatusCh := s.watchPodStatus(ctx, checkExtendedPodStatusNoOp)
@@ -109,6 +105,4 @@ func (s *executor) RunRestore(cmd common.ExecutorCommand) (bool, error) {
 	case <-ctx.Done():
 		return false, fmt.Errorf("build aborted")
 	}
-
-	return true, nil
 }

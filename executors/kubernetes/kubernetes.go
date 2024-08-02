@@ -814,16 +814,6 @@ func (s *executor) ensurePodsConfigured(ctx context.Context) error {
 		return fmt.Errorf("setting up trapping scripts on emptyDir: %w", err)
 	}
 
-	// TODO: handle error in caller or inside?
-	//s.updateStateExecutorMetadata(func(d *executorState) {
-	//	d.Namespace = s.configurationOverwrites.namespace
-	//	d.pod = s.state.pod.Name
-	//	d.Credentials = s.credentials.Name
-	//	for _, s := range s.services {
-	//		d.Services = append(d.Services, s.Name)
-	//	}
-	//})
-
 	go s.processLogs(ctx)
 
 	s.captureContainersLogs(ctx, s.state.pod.Spec.Containers)
@@ -2565,8 +2555,6 @@ func (s *executor) runInContainer(
 ) <-chan error {
 	errCh := s.listenForCommandExit()
 	go func() {
-		defer close(errCh)
-
 		attach := AttachOptions{
 			PodName:       s.state.pod.Name,
 			Namespace:     s.state.pod.Namespace,

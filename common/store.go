@@ -35,6 +35,18 @@ type JobRuntimeState struct {
 	notifCh chan struct{}
 }
 
+func (s *JobRuntimeState) MarshalJSON() ([]byte, error) {
+	s.RLock()
+	defer s.RUnlock()
+	return json.Marshal(s.inner)
+}
+
+func (s *JobRuntimeState) UnmarshalJSON(b []byte) error {
+	s.Lock()
+	defer s.Unlock()
+	return json.Unmarshal(b, &s.inner)
+}
+
 type jobRuntimeStateInner struct {
 	Retries          int               `json:"retries"`
 	State            BuildRuntimeState `json:"state"`
@@ -60,7 +72,7 @@ func NewJobRuntimeState() *JobRuntimeState {
 func (s *JobRuntimeState) SetState(state BuildRuntimeState) {
 	s.Lock()
 	defer s.Unlock()
-	defer s.notify()
+	defer s.NotifyChanged()
 	s.inner.State = state
 }
 
@@ -73,7 +85,7 @@ func (s *JobRuntimeState) GetState() BuildRuntimeState {
 func (s *JobRuntimeState) SetStage(stage BuildStage) {
 	s.Lock()
 	defer s.Unlock()
-	defer s.notify()
+	defer s.NotifyChanged()
 	s.inner.Stage = stage
 }
 
@@ -86,7 +98,7 @@ func (s *JobRuntimeState) GetStage() BuildStage {
 func (s *JobRuntimeState) UpdateHealth() {
 	s.Lock()
 	defer s.Unlock()
-	defer s.notify()
+	defer s.NotifyChanged()
 	s.inner.HealthCheckAt = NewTimeRFC3339(time.Now())
 }
 
@@ -99,7 +111,7 @@ func (s *JobRuntimeState) IsResumed() bool {
 func (s *JobRuntimeState) Resume() {
 	s.Lock()
 	defer s.Unlock()
-	defer s.notify()
+	defer s.NotifyChanged()
 	s.inner.Retries++
 	s.ResumedFromStage = s.GetStage()
 }
@@ -107,14 +119,14 @@ func (s *JobRuntimeState) Resume() {
 func (s *JobRuntimeState) SetSentTrace(offset int64) {
 	s.Lock()
 	defer s.Unlock()
-	defer s.notify()
+	defer s.NotifyChanged()
 	s.inner.SentTrace = offset
 }
 
 func (s *JobRuntimeState) GetSentTrace() int64 {
 	s.RLock()
 	defer s.RUnlock()
-	defer s.notify()
+	defer s.NotifyChanged()
 	return s.inner.SentTrace
 }
 
@@ -127,7 +139,7 @@ func (s *JobRuntimeState) GetStartedAt() time.Time {
 func (s *JobRuntimeState) SetExecutorMetadata(metadata any) {
 	s.Lock()
 	defer s.Unlock()
-	defer s.notify()
+	defer s.NotifyChanged()
 	s.inner.ExecutorMetadata = metadata
 }
 
@@ -137,7 +149,7 @@ func (s *JobRuntimeState) GetExecutorMetadata() any {
 	return s.inner.ExecutorMetadata
 }
 
-func (s *JobRuntimeState) notify() {
+func (s *JobRuntimeState) NotifyChanged() {
 	select {
 	case s.notifCh <- struct{}{}:
 	default:

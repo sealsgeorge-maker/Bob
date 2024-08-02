@@ -939,6 +939,8 @@ func (mr *RunCommand) requestJob(
 		job = common.NewJob(jobResponse)
 	}
 
+	jobStore.SubscribeSave(job)
+
 	// Make sure to always close output
 	jobCredentials := &common.JobCredentials{
 		ID:    jobResponse.ID,
