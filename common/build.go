@@ -142,24 +142,18 @@ type Build struct {
 
 func (b *Build) setCurrentStage(stage BuildStage) {
 	b.Job.SetStage(stage)
-	// TODO:
-	b.Job.CaughtUp()
-	// TODO:
-	_ = b.JobStore.Save(b.Job)
 }
 
 func (b *Build) CurrentStage() BuildStage {
-	return b.Job.Stage()
+	return b.Job.GetStage()
 }
 
 func (b *Build) setCurrentState(state BuildRuntimeState) {
 	b.Job.SetState(state)
-	// TODO:
-	_ = b.JobStore.Save(b.Job)
 }
 
 func (b *Build) CurrentState() BuildRuntimeState {
-	return b.Job.State()
+	return b.Job.GetState()
 }
 
 func (b *Build) Log() *logrus.Entry {
@@ -312,16 +306,12 @@ func (b *Build) StartBuild(
 
 //nolint:funlen
 func (b *Build) executeStage(ctx context.Context, buildStage BuildStage, trace JobTrace, executor Executor) error {
-	if b.Job.IsResumed() && b.Job.Stage() != "" && buildStage != b.Job.Stage() {
+	shouldResume := b.Job.IsResumed() && b.Job.GetStage() != "" && buildStage != b.Job.GetStage()
+	if shouldResume {
 		return nil
 	}
 
-	if b.Job.IsResumed() && b.Job.Stage() == b.Job.ResumedFromStage {
-		// TODO: executors should still perform similar checks to make sure they won't print lines for a second time after resuming
-		// Enable the trace at the end of the method to avoid some more logs
-		// TODO: restore/close build sections?
-		defer trace.Enable()
-	}
+	shouldEnableTrace := b.Job.IsResumed() && b.Job.GetStage() == b.Job.ResumedFromStage
 
 	if ctx.Err() != nil {
 		return ctx.Err()
@@ -374,6 +364,13 @@ func (b *Build) executeStage(ctx context.Context, buildStage BuildStage, trace J
 		Name:        string(buildStage),
 		SkipMetrics: !b.JobResponse.Features.TraceSections,
 		Run: func() error {
+			if shouldEnableTrace {
+				// TODO: executors should still perform similar checks to make sure they won't print lines for a second time after resuming
+				// Enable the trace at the end of the method to avoid some more logs
+				// TODO: restore/close build sections?
+				trace.Enable()
+			}
+
 			msg := fmt.Sprintf(
 				"%s%s%s",
 				helpers.ANSI_BOLD_CYAN,
@@ -828,6 +825,7 @@ func (b *Build) retryCreateExecutor(
 		}
 
 		b.setExecutorStageResolver(executor.GetCurrentStage)
+		b.initializeJobExecutorMetadata(executor)
 
 		retry, err := b.runPrepare(executor, options)
 		if !retry && err == nil {
@@ -844,23 +842,35 @@ func (b *Build) retryCreateExecutor(
 	return nil, err
 }
 
+func (b *Build) initializeJobExecutorMetadata(executor Executor) {
+	if executorState, ok := executor.(state.ExecutorState); ok {
+		jobExecutorMetadata := b.Job.GetExecutorMetadata()
+		if jobExecutorMetadata == nil {
+			b.Job.SetExecutorMetadata(executorState.StateMetadata())
+		} else {
+			executorState.SetStateMetadata(jobExecutorMetadata)
+		}
+	}
+}
+
 // TODO: test this and/or make it better?
 func (b *Build) runPrepare(executor Executor, opts ExecutorPrepareOptions) (bool, error) {
 	var prepareFuncs []func() error
+	prepareFuncs = append(prepareFuncs, func() error {
+		// Prepare needs to be called first to ensure the executor is ready
+		return executor.Prepare(opts)
+	})
+
 	if b.Job.IsResumed() {
 		prepareFuncs = append(prepareFuncs, func() error {
 			var err error
 			if executorState, ok := executor.(state.ExecutorState); ok {
-				err = executorState.PrepareRestore()
+				err = executorState.Restore(opts.Context)
 			}
 
 			return err
 		})
 	}
-
-	prepareFuncs = append(prepareFuncs, func() error {
-		return executor.Prepare(opts)
-	})
 
 	var softErr error
 	for _, fn := range prepareFuncs {
@@ -1026,7 +1036,7 @@ func (b *Build) CurrentExecutorStage() ExecutorStage {
 func (b *Build) Run(globalConfig *Config, trace JobTrace) (err error) {
 	contextTimeout := b.GetBuildTimeout()
 	if b.Job.IsResumed() {
-		contextTimeout -= time.Since(b.Job.StartedAt.Time)
+		contextTimeout -= time.Since(b.Job.GetStartedAt())
 	}
 
 	ctx, cancel := context.WithTimeout(context.Background(), contextTimeout)
@@ -1109,9 +1119,6 @@ func (b *Build) updateExecutionStateHealth(ctx context.Context) {
 		select {
 		case <-t.C:
 			b.Job.UpdateHealth()
-			if err := b.JobStore.Save(b.Job); err != nil {
-				b.Log().WithField("update job execution health error:", err).Error("Failed to update job execution health")
-			}
 		case <-ctx.Done():
 			return
 		}

@@ -927,10 +927,6 @@ func (mr *RunCommand) requestJob(
 	if job != nil {
 		// TODO: should we check early the job status and fail if e.g. it's been cancelled?
 		job.Resume()
-		// TODO:
-		if err := jobStore.Save(job); err != nil {
-			return nil, nil, err
-		}
 		mr.healthHelper.markHealth(runner, true)
 	} else {
 		var healthy bool
@@ -941,9 +937,6 @@ func (mr *RunCommand) requestJob(
 		}
 
 		job = common.NewJob(jobResponse)
-		if err := jobStore.Save(job); err != nil {
-			return nil, nil, err
-		}
 	}
 
 	// Make sure to always close output
@@ -952,7 +945,7 @@ func (mr *RunCommand) requestJob(
 		Token: jobResponse.Token,
 	}
 
-	trace, err := mr.network.ProcessJob(*runner, jobCredentials, job.SentTrace)
+	trace, err := mr.network.ProcessJob(*runner, jobCredentials, job.GetSentTrace())
 	if err != nil {
 		jobInfo := common.UpdateJobInfo{
 			ID:            jobCredentials.ID,
@@ -969,11 +962,7 @@ func (mr *RunCommand) requestJob(
 		trace.Disable()
 	}
 
-	trace.SetOnWriteFunc(func(sentTraceLen int64) {
-		job.SentTrace = sentTraceLen
-		// TODO:
-		_ = jobStore.Save(job)
-	})
+	trace.SetOnWriteFunc(job.SetSentTrace)
 
 	if err := errors.Join(jobResponse.UnsupportedOptions(), jobResponse.StepsShim()); err != nil {
 		_, _ = trace.Write([]byte(err.Error() + "\n"))

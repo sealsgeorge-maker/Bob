@@ -256,7 +256,7 @@ type executor struct {
 
 	windowsKernelVersion func() string
 
-	options     *kubernetesOptions
+	options *kubernetesOptions
 
 	configurationOverwrites *overwrites
 	pullManager             pull.Manager
@@ -278,6 +278,8 @@ type executor struct {
 	remoteStageStatus      shells.StageCommandStatus
 
 	eventsStream watch.Interface
+
+	state *executorStateMetadata
 }
 
 type serviceCreateResponse struct {
@@ -1029,7 +1031,7 @@ func (s *executor) buildRedirectionCmd(shell string) string {
 }
 
 func (s *executor) processLogs(ctx context.Context) {
-	processor := s.newLogProcessor(s.state.Offset)
+	processor := s.newLogProcessor(s.state.offset)
 	logsCh, errCh := processor.Process(ctx)
 
 	// todo: update kubernetes log processor to support separate stdout/stderr streams
@@ -1042,7 +1044,10 @@ func (s *executor) processLogs(ctx context.Context) {
 			if !ok {
 				return
 			}
-			s.forwardLogLine(logger, line)
+
+			// TODO: saving of the offset
+			s.state.offset = line.offset
+			s.forwardLogLine(logger, line.line)
 		case err, ok := <-errCh:
 			if !ok {
 				continue
@@ -1079,10 +1084,10 @@ func (s *executor) listenForCommandExit() chan error {
 	return errCh
 }
 
-func (s *executor) forwardLogLine(w io.Writer, line logLineData) {
+func (s *executor) forwardLogLine(w io.Writer, line string) {
 	var status shells.StageCommandStatus
 	if !status.TryUnmarshal(line) {
-		if _, err := s.writeRunnerLog(w, line); err != nil {
+		if _, err := w.Write([]byte(line)); err != nil {
 			s.BuildLogger.Warningln(fmt.Sprintf("Error writing log line to trace: %v", err))
 		}
 
@@ -2955,6 +2960,7 @@ func newExecutor() *executor {
 		},
 		getKubeConfig:        getKubeClientConfig,
 		windowsKernelVersion: os_helpers.LocalKernelVersion,
+		state:                &executorStateMetadata{},
 	}
 
 	e.newLogProcessor = func(offset int64) logProcessor {
@@ -2992,11 +2998,13 @@ func featuresFn(features *common.FeaturesInfo) {
 }
 
 func init() {
-	common.RegisterExecutorProvider(common.ExecutorKubernetes, executors.DefaultExecutorProvider{
-		Creator: func() common.Executor {
-			return newExecutor()
+	common.RegisterExecutorProvider(common.ExecutorKubernetes, executorProvider{
+		DefaultExecutorProvider: executors.DefaultExecutorProvider{
+			Creator: func() common.Executor {
+				return newExecutor()
+			},
+			FeaturesUpdater:  featuresFn,
+			DefaultShellName: executorOptions.Shell.Shell,
 		},
-		FeaturesUpdater:  featuresFn,
-		DefaultShellName: executorOptions.Shell.Shell,
 	})
 }

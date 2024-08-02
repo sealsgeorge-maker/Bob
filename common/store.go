@@ -1,6 +1,12 @@
 package common
 
 import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
 	"sync"
 	"time"
 )
@@ -22,95 +28,150 @@ func (s *Store) Job() JobStore {
 type JobRuntimeState struct {
 	sync.RWMutex
 
-	Job              *JobResponse      `json:"job"`
-	ResumedCount     int               `json:"retries"`
-	state            BuildRuntimeState `json:"state"`
-	stage            BuildStage        `json:"stage"`
+	inner *jobRuntimeStateInner
+
+	ResumedFromStage BuildStage
+
+	notifCh chan struct{}
+}
+
+type jobRuntimeStateInner struct {
+	Retries          int               `json:"retries"`
+	State            BuildRuntimeState `json:"state"`
+	Stage            BuildStage        `json:"stage"`
 	HealthCheckAt    TimeRFC3339       `json:"health_check_at"`
 	StartedAt        TimeRFC3339       `json:"started_at"`
 	SentTrace        int64             `json:"sent_trace"`
 	ExecutorMetadata any               `json:"executor_metadata"`
-
-	ResumedFromStage BuildStage
-
-	// TODO: add flag if the state is updated so it can be used when saving to find noops
 }
 
 func NewJobRuntimeState() *JobRuntimeState {
 	return &JobRuntimeState{
-		ResumedCount:  0,
-		HealthCheckAt: NewTimeRFC3339(time.Now()),
-		StartedAt:     NewTimeRFC3339(time.Now()),
+		inner: &jobRuntimeStateInner{
+			Retries:       0,
+			HealthCheckAt: NewTimeRFC3339(time.Now()),
+			StartedAt:     NewTimeRFC3339(time.Now()),
+		},
+
+		notifCh: make(chan struct{}),
 	}
 }
 
 func (s *JobRuntimeState) SetState(state BuildRuntimeState) {
 	s.Lock()
 	defer s.Unlock()
-	s.state = state
+	defer s.notify()
+	s.inner.State = state
 }
 
-func (s *JobRuntimeState) State() BuildRuntimeState {
+func (s *JobRuntimeState) GetState() BuildRuntimeState {
 	s.RLock()
 	defer s.RUnlock()
-	return s.state
+	return s.inner.State
 }
 
 func (s *JobRuntimeState) SetStage(stage BuildStage) {
 	s.Lock()
 	defer s.Unlock()
-	s.stage = stage
+	defer s.notify()
+	s.inner.Stage = stage
 }
 
-func (s *JobRuntimeState) Stage() BuildStage {
+func (s *JobRuntimeState) GetStage() BuildStage {
 	s.RLock()
 	defer s.RUnlock()
-	return s.stage
+	return s.inner.Stage
 }
 
 func (s *JobRuntimeState) UpdateHealth() {
 	s.Lock()
 	defer s.Unlock()
-	s.HealthCheckAt = NewTimeRFC3339(time.Now())
+	defer s.notify()
+	s.inner.HealthCheckAt = NewTimeRFC3339(time.Now())
 }
 
 func (s *JobRuntimeState) IsResumed() bool {
 	s.RLock()
 	defer s.RUnlock()
-	return s.ResumedCount > 0
+	return s.inner.Retries > 0
 }
 
 func (s *JobRuntimeState) Resume() {
 	s.Lock()
 	defer s.Unlock()
-	s.ResumedCount++
-	s.ResumedFromStage = s.Stage()
+	defer s.notify()
+	s.inner.Retries++
+	s.ResumedFromStage = s.GetStage()
 }
 
-func (s *JobRuntimeState) CaughtUp() {
+func (s *JobRuntimeState) SetSentTrace(offset int64) {
 	s.Lock()
 	defer s.Unlock()
-	s.ResumedCount = 0
+	defer s.notify()
+	s.inner.SentTrace = offset
+}
+
+func (s *JobRuntimeState) GetSentTrace() int64 {
+	s.RLock()
+	defer s.RUnlock()
+	defer s.notify()
+	return s.inner.SentTrace
+}
+
+func (s *JobRuntimeState) GetStartedAt() time.Time {
+	s.RLock()
+	defer s.RUnlock()
+	return s.inner.StartedAt.Time
+}
+
+func (s *JobRuntimeState) SetExecutorMetadata(metadata any) {
+	s.Lock()
+	defer s.Unlock()
+	defer s.notify()
+	s.inner.ExecutorMetadata = metadata
+}
+
+func (s *JobRuntimeState) GetExecutorMetadata() any {
+	s.RLock()
+	defer s.RUnlock()
+	return s.inner.ExecutorMetadata
+}
+
+func (s *JobRuntimeState) notify() {
+	select {
+	case s.notifCh <- struct{}{}:
+	default:
+	}
+}
+
+func (s *JobRuntimeState) OnChangeChan() <-chan struct{} {
+	return s.notifCh
 }
 
 type StoreFilter func(job *Job) bool
 
-var findRunningFilter = func(jrs *JobRuntimeState) bool {
-	return time.Since(jrs.HealthCheckAt.Time) > 30*time.Second &&
-		(jrs.State() == BuildRunStatePending || jrs.State() == BuildRunRuntimeRunning)
+var findRunningFilter = func(job *Job) bool {
+	return time.Since(job.inner.HealthCheckAt.Time) > 30*time.Second &&
+		(job.GetState() == BuildRunStatePending || job.GetState() == BuildRunRuntimeRunning)
 }
 
 type JobStore interface {
 	// TODO: on save update HealthCheck too
-	Save(job *Job) error
+	SubscribeSave(job *Job)
+	OnSaveErrChan() <-chan error
 	Load(jobID int64) (*Job, error)
 	Remove(jobID int64) error
 	FindJobToResume() (*Job, error)
+	Close() error
 }
 
 type NoopJobStore struct{}
 
-func (n NoopJobStore) Save(_ *Job) error {
+func (n NoopJobStore) SubscribeSave(_ *Job) {
+}
+
+func (n NoopJobStore) OnSaveErrChan() <-chan error {
+	// TODO: can this be nil?
 	return nil
 }
 
@@ -126,115 +187,145 @@ func (n NoopJobStore) FindJobToResume() (*Job, error) {
 	return nil, nil
 }
 
-// implement JobStore interface
+func (n NoopJobStore) Close() error {
+	return nil
+}
 
-//type FileJobStore struct {
-//	dir    string
-//	runner *RunnerConfig
-//}
-//
-//func NewFileJobStore(dir string, runner *RunnerConfig) *FileJobStore {
-//	return &FileJobStore{dir, runner}
-//}
-//
-//func (f *FileJobStore) FindJobToResume() (*JobExecutionState, error) {
-//	files, err := ioutil.ReadDir(f.dir)
-//	if err != nil {
-//		return nil, err
-//	}
-//
-//	for _, file := range files {
-//		if !strings.HasSuffix(file.Name(), fmt.Sprintf("runner.%s-%s.json", f.runner.Name, f.runner.ShortDescription())) {
-//			continue
-//		}
-//
-//		state, err := func() (*JobExecutionState, error) {
-//			path := filepath.Join(f.dir, file.Name())
-//			lock := flock.New(path)
-//			if err := lock.Lock(); err != nil {
-//				return nil, err
-//			}
-//			defer lock.Unlock()
-//
-//			state, err := f.load(path)
-//			if err != nil {
-//				return nil, err
-//			}
-//
-//			if findRunningFilter(state) {
-//				state.UpdateHealth()
-//				if err := f.saveNoLocK(state); err != nil {
-//					return nil, err
-//				}
-//
-//				return state, nil
-//			}
-//
-//			return nil, nil
-//		}()
-//
-//		if err != nil {
-//			return nil, err
-//		}
-//
-//		if state != nil {
-//			return state, nil
-//		}
-//	}
-//
-//	return nil, nil
-//}
-//
-//func (f *FileJobStore) statePath(jobID int64) string {
-//	return filepath.Join(f.dir, fmt.Sprintf("state.job.%d.runner.%s-%s.json", jobID, f.runner.Name, f.runner.ShortDescription()))
-//}
-//
-//func (f *FileJobStore) saveNoLocK(state *JobExecutionState) error {
-//	file := f.statePath(state.job.ID)
-//	b, err := json.Marshal(state)
-//	if err != nil {
-//		return err
-//	}
-//
-//	return ioutil.WriteFile(file, b, 0700)
-//}
-//
-//func (f *FileJobStore) Save(state *JobExecutionState) error {
-//	file := f.statePath(state.job.ID)
-//	lock := flock.New(file)
-//	if err := lock.Lock(); err != nil {
-//		return err
-//	}
-//	defer lock.Unlock()
-//
-//	return f.saveNoLocK(state)
-//}
-//
-//func (f *FileJobStore) load(file string) (*JobExecutionState, error) {
-//	b, err := ioutil.ReadFile(file)
-//	if err != nil {
-//		return nil, err
-//	}
-//
-//	var state *JobExecutionState
-//	if err := json.Unmarshal(b, &state); err != nil {
-//		return nil, err
-//	}
-//
-//	return state, nil
-//}
-//
-//func (f *FileJobStore) Load(jobID int64) (*JobExecutionState, error) {
-//	return f.load(f.statePath(jobID))
-//}
-//
-//func (f *FileJobStore) Remove(jobID int64) error {
-//	file := f.statePath(jobID)
-//	lock := flock.New(file)
-//	if err := lock.Lock(); err != nil {
-//		return err
-//	}
-//	defer lock.Unlock()
-//
-//	return os.Remove(file)
-//}
+// TODO: DRY autosaving
+type FileJobStore struct {
+	context context.Context
+	cancel  func()
+
+	dir    string
+	runner *RunnerConfig
+
+	subscriptions map[<-chan struct{}]*Job
+	onSaveErrChan chan error
+}
+
+func NewFileJobStore(dir string, runner *RunnerConfig) *FileJobStore {
+	ctx, cancel := context.WithCancel(context.Background())
+
+	return &FileJobStore{
+		context:       ctx,
+		cancel:        cancel,
+		dir:           dir,
+		runner:        runner,
+		subscriptions: make(map[<-chan struct{}]*Job),
+	}
+}
+
+func (f *FileJobStore) FindJobToResume() (*Job, error) {
+	files, err := os.ReadDir(f.dir)
+	if err != nil {
+		return nil, err
+	}
+
+	for _, file := range files {
+		if !strings.HasSuffix(file.Name(), fmt.Sprintf("runner.%s-%s.json", f.runner.Name, f.runner.ShortDescription())) {
+			continue
+		}
+
+		job, err := func() (*Job, error) {
+			path := filepath.Join(f.dir, file.Name())
+			job, err := f.load(path)
+			if err != nil {
+				return nil, err
+			}
+
+			if findRunningFilter(job) {
+				//state.UpdateHealth() TODO:
+				if err := f.save(job); err != nil {
+					return nil, err
+				}
+
+				return job, nil
+			}
+
+			return nil, nil
+		}()
+
+		if err != nil {
+			return nil, err
+		}
+
+		if job != nil {
+			return job, nil
+		}
+	}
+
+	return nil, nil
+}
+
+func (f *FileJobStore) statePath(jobID int64) string {
+	return filepath.Join(f.dir, fmt.Sprintf("state.job.%d.runner.%s-%s.json", jobID, f.runner.Name, f.runner.ShortDescription()))
+}
+
+func (f *FileJobStore) SubscribeSave(job *Job) {
+	go func() {
+		for {
+			select {
+			case <-f.context.Done():
+				return
+			case <-job.OnChangeChan():
+				if err := f.save(job); err != nil {
+					select {
+					case f.onSaveErrChan <- err:
+					default:
+					}
+
+				}
+			}
+		}
+
+	}()
+}
+
+func (f *FileJobStore) save(job *Job) error {
+	file := f.statePath(job.ID)
+	b, err := json.Marshal(job)
+	if err != nil {
+		return err
+	}
+
+	return os.WriteFile(file, b, 0700)
+}
+
+func (f *FileJobStore) load(file string) (*Job, error) {
+	b, err := os.ReadFile(file)
+	if err != nil {
+		return nil, err
+	}
+
+	var job *Job
+	if err := json.Unmarshal(b, &job); err != nil {
+		return nil, err
+	}
+
+	return job, nil
+}
+
+func (f *FileJobStore) Load(jobID int64) (*Job, error) {
+	return f.load(f.statePath(jobID))
+}
+
+func (f *FileJobStore) Remove(jobID int64) error {
+	return os.Remove(f.statePath(jobID))
+}
+
+func (f *FileJobStore) OnSaveErrChan() <-chan error {
+	return f.onSaveErrChan
+}
+
+func (f *FileJobStore) Close() error {
+	f.cancel()
+
+	// TODO: maybe?
+	for _, job := range f.subscriptions {
+		if err := f.save(job); err != nil {
+			return err
+		}
+	}
+
+	return nil
+}

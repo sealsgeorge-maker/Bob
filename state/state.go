@@ -1,9 +1,14 @@
 package state
 
-import "gitlab.com/gitlab-org/gitlab-runner/common"
+import (
+	"context"
+
+	"gitlab.com/gitlab-org/gitlab-runner/common"
+)
 
 type ExecutorState interface {
-	PrepareRestore() error
+	Restore(ctx context.Context) error
 	RunRestore(cmd common.ExecutorCommand) (bool, error)
-	GetStateMetadata() any
+	StateMetadata() any
+	SetStateMetadata(any)
 }
