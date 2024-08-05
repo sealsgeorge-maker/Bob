@@ -917,7 +917,6 @@ func (mr *RunCommand) requestJob(
 	}
 	defer mr.buildsHelper.releaseRequest(runner)
 
-	var jobResponse *common.JobResponse
 	job, err := jobStore.FindJobToResume()
 	if err != nil {
 		// TODO: distinguish between errors that should fail and errors that should print
@@ -926,11 +925,10 @@ func (mr *RunCommand) requestJob(
 
 	if job != nil {
 		// TODO: should we check early the job status and fail if e.g. it's been cancelled?
-		job.Resume()
+		job.State.Resume()
 		mr.healthHelper.markHealth(runner, true)
 	} else {
-		var healthy bool
-		jobResponse, healthy = mr.doJobRequest(context.Background(), runner, sessionInfo)
+		jobResponse, healthy := mr.doJobRequest(context.Background(), runner, sessionInfo)
 		mr.healthHelper.markHealth(runner, healthy)
 		if jobResponse == nil {
 			return nil, nil, nil
@@ -943,11 +941,11 @@ func (mr *RunCommand) requestJob(
 
 	// Make sure to always close output
 	jobCredentials := &common.JobCredentials{
-		ID:    jobResponse.ID,
-		Token: jobResponse.Token,
+		ID:    job.ID,
+		Token: job.Token,
 	}
 
-	trace, err := mr.network.ProcessJob(*runner, jobCredentials, job.GetSentTrace())
+	trace, err := mr.network.ProcessJob(*runner, jobCredentials, job.State.GetSentTrace())
 	if err != nil {
 		jobInfo := common.UpdateJobInfo{
 			ID:            jobCredentials.ID,
@@ -960,13 +958,13 @@ func (mr *RunCommand) requestJob(
 		return nil, nil, err
 	}
 
-	if job.IsResumed() {
+	if job.State.IsResumed() {
 		trace.Disable()
 	}
 
-	trace.SetOnWriteFunc(job.SetSentTrace)
+	trace.SetOnWriteFunc(job.State.SetSentTrace)
 
-	if err := errors.Join(jobResponse.UnsupportedOptions(), jobResponse.StepsShim()); err != nil {
+	if err := errors.Join(job.UnsupportedOptions(), job.StepsShim()); err != nil {
 		_, _ = trace.Write([]byte(err.Error() + "\n"))
 
 		err = trace.Fail(err, common.JobFailureData{

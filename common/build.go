@@ -147,19 +147,19 @@ type Build struct {
 }
 
 func (b *Build) setCurrentStage(stage BuildStage) {
-	b.Job.SetStage(stage)
+	b.Job.State.SetStage(stage)
 }
 
 func (b *Build) CurrentStage() BuildStage {
-	return b.Job.GetStage()
+	return b.Job.State.GetStage()
 }
 
 func (b *Build) setCurrentState(state BuildRuntimeState) {
-	b.Job.SetState(state)
+	b.Job.State.SetBuildState(state)
 }
 
 func (b *Build) CurrentState() BuildRuntimeState {
-	return b.Job.GetState()
+	return b.Job.State.GetBuildState()
 }
 
 func (b *Build) Log() *logrus.Entry {
@@ -312,12 +312,12 @@ func (b *Build) StartBuild(
 
 //nolint:funlen
 func (b *Build) executeStage(ctx context.Context, buildStage BuildStage, trace JobTrace, executor Executor) error {
-	shouldResume := b.Job.IsResumed() && b.Job.GetStage() != "" && buildStage != b.Job.GetStage()
+	shouldResume := b.Job.State.IsResumed() && b.Job.State.GetStage() != "" && buildStage != b.Job.State.GetStage()
 	if shouldResume {
 		return nil
 	}
 
-	shouldEnableTrace := b.Job.IsResumed() && b.Job.GetStage() == b.Job.ResumedFromStage
+	shouldEnableTrace := b.Job.State.IsResumed() && b.Job.State.GetStage() == b.Job.State.resumedFromStage
 
 	if ctx.Err() != nil {
 		return ctx.Err()
@@ -370,13 +370,6 @@ func (b *Build) executeStage(ctx context.Context, buildStage BuildStage, trace J
 		Name:        string(buildStage),
 		SkipMetrics: !b.JobResponse.Features.TraceSections,
 		Run: func() error {
-			if shouldEnableTrace {
-				// TODO: executors should still perform similar checks to make sure they won't print lines for a second time after resuming
-				// Enable the trace at the end of the method to avoid some more logs
-				// TODO: restore/close build sections?
-				trace.Enable()
-			}
-
 			msg := fmt.Sprintf(
 				"%s%s%s",
 				helpers.ANSI_BOLD_CYAN,
@@ -385,8 +378,15 @@ func (b *Build) executeStage(ctx context.Context, buildStage BuildStage, trace J
 			)
 			b.logger.Println(msg)
 
+			if shouldEnableTrace {
+				// TODO: executors should still perform similar checks to make sure they won't print lines for a second time after resuming
+				// Enable the trace at the end of the method to avoid some more logs
+				// TODO: restore/close build sections?
+				trace.Enable()
+			}
+
 			run := true
-			if executorState, ok := executor.(ExecutorState); b.Job.IsResumed() && ok {
+			if executorState, ok := executor.(ExecutorState); b.Job.State.IsResumed() && ok {
 				run, err = executorState.RunRestore(cmd)
 				if err != nil {
 					return err
@@ -400,7 +400,7 @@ func (b *Build) executeStage(ctx context.Context, buildStage BuildStage, trace J
 			}
 
 			// TODO:
-			b.Job.NotifyChanged()
+			b.Job.State.NotifyChanged()
 			return nil
 		},
 	}
@@ -730,7 +730,7 @@ func (b *Build) runtimeStateAndError(err error) (BuildRuntimeState, error) {
 
 //nolint:funlen
 func (b *Build) run(ctx context.Context, trace JobTrace, executor Executor) (err error) {
-	if !b.Job.IsResumed() {
+	if !b.Job.State.IsResumed() {
 		b.setCurrentState(BuildRunRuntimeRunning)
 	}
 
@@ -854,9 +854,9 @@ func (b *Build) retryCreateExecutor(
 
 func (b *Build) initializeJobExecutorMetadata(executor Executor) {
 	if executorState, ok := executor.(ExecutorState); ok {
-		jobExecutorMetadata := b.Job.GetExecutorMetadata()
+		jobExecutorMetadata := b.Job.State.GetExecutorMetadata()
 		if jobExecutorMetadata == nil {
-			b.Job.SetExecutorMetadata(executorState.StateMetadata())
+			b.Job.State.SetExecutorMetadata(executorState.StateMetadata())
 		} else {
 			executorState.SetStateMetadata(jobExecutorMetadata)
 		}
@@ -871,7 +871,7 @@ func (b *Build) runPrepare(executor Executor, opts ExecutorPrepareOptions) (bool
 		return executor.Prepare(opts)
 	})
 
-	if b.Job.IsResumed() {
+	if b.Job.State.IsResumed() {
 		prepareFuncs = append(prepareFuncs, func() error {
 			var err error
 			if executorState, ok := executor.(ExecutorState); ok {
@@ -1045,8 +1045,8 @@ func (b *Build) CurrentExecutorStage() ExecutorStage {
 //nolint:funlen
 func (b *Build) Run(globalConfig *Config, trace JobTrace) (err error) {
 	contextTimeout := b.GetBuildTimeout()
-	if b.Job.IsResumed() {
-		contextTimeout -= time.Since(b.Job.GetStartedAt())
+	if b.Job.State.IsResumed() {
+		contextTimeout -= time.Since(b.Job.State.GetStartedAt())
 	}
 
 	ctx, cancel := context.WithTimeout(context.Background(), contextTimeout)
@@ -1066,7 +1066,7 @@ func (b *Build) Run(globalConfig *Config, trace JobTrace) (err error) {
 		}
 	}()
 
-	if !b.Job.IsResumed() {
+	if !b.Job.State.IsResumed() {
 		b.logUsedImages()
 		b.printRunningWithHeader(trace)
 		b.setCurrentState(BuildRunStatePending)
@@ -1128,7 +1128,7 @@ func (b *Build) updateExecutionStateHealth(ctx context.Context) {
 	for {
 		select {
 		case <-t.C:
-			b.Job.UpdateHealth()
+			b.Job.State.UpdateHealth()
 		case <-ctx.Done():
 			return
 		}
@@ -1208,7 +1208,7 @@ func (b *Build) executeBuildSection(options ExecutorPrepareOptions, provider Exe
 		Name:        string(BuildStagePrepareExecutor),
 		SkipMetrics: !b.JobResponse.Features.TraceSections,
 		Run: func() error {
-			if !b.Job.IsResumed() {
+			if !b.Job.State.IsResumed() {
 				msg := fmt.Sprintf(
 					"%sPreparing the %q executor%s",
 					helpers.ANSI_BOLD_CYAN,

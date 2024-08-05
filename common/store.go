@@ -3,6 +3,7 @@ package common
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -25,31 +26,9 @@ func (s *Store) Job() JobStore {
 	return s.job
 }
 
-type JobRuntimeState struct {
-	sync.RWMutex
-
-	inner *jobRuntimeStateInner
-
-	ResumedFromStage BuildStage
-
-	notifCh chan struct{}
-}
-
-func (s *JobRuntimeState) MarshalJSON() ([]byte, error) {
-	s.RLock()
-	defer s.RUnlock()
-	return json.Marshal(s.inner)
-}
-
-func (s *JobRuntimeState) UnmarshalJSON(b []byte) error {
-	s.Lock()
-	defer s.Unlock()
-	return json.Unmarshal(b, &s.inner)
-}
-
 type jobRuntimeStateInner struct {
 	Retries          int               `json:"retries"`
-	State            BuildRuntimeState `json:"state"`
+	BuildState       BuildRuntimeState `json:"state"`
 	Stage            BuildStage        `json:"stage"`
 	HealthCheckAt    TimeRFC3339       `json:"health_check_at"`
 	StartedAt        TimeRFC3339       `json:"started_at"`
@@ -57,9 +36,17 @@ type jobRuntimeStateInner struct {
 	ExecutorMetadata any               `json:"executor_metadata"`
 }
 
+type JobRuntimeState struct {
+	sync.RWMutex
+
+	inner            jobRuntimeStateInner
+	resumedFromStage BuildStage
+	notifCh          chan struct{}
+}
+
 func NewJobRuntimeState() *JobRuntimeState {
 	return &JobRuntimeState{
-		inner: &jobRuntimeStateInner{
+		inner: jobRuntimeStateInner{
 			Retries:       0,
 			HealthCheckAt: NewTimeRFC3339(time.Now()),
 			StartedAt:     NewTimeRFC3339(time.Now()),
@@ -69,17 +56,26 @@ func NewJobRuntimeState() *JobRuntimeState {
 	}
 }
 
-func (s *JobRuntimeState) SetState(state BuildRuntimeState) {
+func (s *JobRuntimeState) MarshalJSON() ([]byte, error) {
+	return json.Marshal(s.inner)
+}
+
+func (s *JobRuntimeState) UnmarshalJSON(b []byte) error {
+	*s = *NewJobRuntimeState()
+	return json.Unmarshal(b, &s.inner)
+}
+
+func (s *JobRuntimeState) SetBuildState(state BuildRuntimeState) {
 	s.Lock()
 	defer s.Unlock()
 	defer s.NotifyChanged()
-	s.inner.State = state
+	s.inner.BuildState = state
 }
 
-func (s *JobRuntimeState) GetState() BuildRuntimeState {
+func (s *JobRuntimeState) GetBuildState() BuildRuntimeState {
 	s.RLock()
 	defer s.RUnlock()
-	return s.inner.State
+	return s.inner.BuildState
 }
 
 func (s *JobRuntimeState) SetStage(stage BuildStage) {
@@ -109,11 +105,13 @@ func (s *JobRuntimeState) IsResumed() bool {
 }
 
 func (s *JobRuntimeState) Resume() {
+	stage := s.GetStage()
+
 	s.Lock()
 	defer s.Unlock()
 	defer s.NotifyChanged()
 	s.inner.Retries++
-	s.ResumedFromStage = s.GetStage()
+	s.resumedFromStage = stage
 }
 
 func (s *JobRuntimeState) SetSentTrace(offset int64) {
@@ -163,8 +161,8 @@ func (s *JobRuntimeState) OnChangeChan() <-chan struct{} {
 type StoreFilter func(job *Job) bool
 
 var findRunningFilter = func(job *Job) bool {
-	return time.Since(job.inner.HealthCheckAt.Time) > 30*time.Second &&
-		(job.GetState() == BuildRunStatePending || job.GetState() == BuildRunRuntimeRunning)
+	return time.Since(job.State.inner.HealthCheckAt.Time) > 30*time.Second &&
+		(job.State.GetBuildState() == BuildRunStatePending || job.State.GetBuildState() == BuildRunRuntimeRunning)
 }
 
 type JobStore interface {
@@ -238,25 +236,7 @@ func (f *FileJobStore) FindJobToResume() (*Job, error) {
 			continue
 		}
 
-		job, err := func() (*Job, error) {
-			path := filepath.Join(f.dir, file.Name())
-			job, err := f.load(path)
-			if err != nil {
-				return nil, err
-			}
-
-			if findRunningFilter(job) {
-				//state.UpdateHealth() TODO:
-				if err := f.save(job); err != nil {
-					return nil, err
-				}
-
-				return job, nil
-			}
-
-			return nil, nil
-		}()
-
+		job, err := f.loadJobToResume(file.Name())
 		if err != nil {
 			return nil, err
 		}
@@ -264,6 +244,33 @@ func (f *FileJobStore) FindJobToResume() (*Job, error) {
 		if job != nil {
 			return job, nil
 		}
+	}
+
+	return nil, nil
+}
+
+func (f *FileJobStore) loadJobToResume(filename string) (*Job, error) {
+	path := filepath.Join(f.dir, filename)
+	job, err := f.load(path)
+	if err != nil {
+		removeErr := f.removeFile(path)
+		if removeErr != nil {
+			return nil, errors.Join(err, removeErr)
+		}
+
+		return nil, err
+	}
+
+	if job.State.GetBuildState() != BuildRunStatePending && job.State.GetBuildState() != BuildRunRuntimeRunning {
+		// TODO: handle this better
+		if err := f.Remove(job.ID); err != nil {
+			return nil, err
+		}
+	}
+
+	if time.Since(job.State.inner.HealthCheckAt.Time) > 30*time.Second {
+		job.State.UpdateHealth()
+		return job, nil
 	}
 
 	return nil, nil
@@ -279,7 +286,7 @@ func (f *FileJobStore) SubscribeSave(job *Job) {
 			select {
 			case <-f.context.Done():
 				return
-			case <-job.OnChangeChan():
+			case <-job.State.OnChangeChan():
 				if err := f.save(job); err != nil {
 					select {
 					case f.onSaveErrChan <- err:
@@ -321,8 +328,16 @@ func (f *FileJobStore) Load(jobID int64) (*Job, error) {
 	return f.load(f.statePath(jobID))
 }
 
+func (f *FileJobStore) removeFile(filename string) error {
+	if err := os.Remove(filename); err != nil {
+		return fmt.Errorf("failed to remove job file: %w", err)
+	}
+
+	return nil
+}
+
 func (f *FileJobStore) Remove(jobID int64) error {
-	return os.Remove(f.statePath(jobID))
+	return f.removeFile(f.statePath(jobID))
 }
 
 func (f *FileJobStore) OnSaveErrChan() <-chan error {

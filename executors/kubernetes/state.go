@@ -13,10 +13,39 @@ import (
 )
 
 type executorStateMetadata struct {
-	credentials *api.Secret
-	pod         *api.Pod
-	services    []api.Service
-	offset      int64
+	Credentials *api.Secret   `json:"credentials"`
+	Pod         *api.Pod      `json:"pod"`
+	Services    []api.Service `json:"services"`
+	Offset      int64         `json:"offset"`
+}
+
+// MarshalJSON implements the json.Marshaler interface for executorStateMetadata
+// We need only the Name and Namespace of the resources as all else will be restored
+func (e *executorStateMetadata) MarshalJSON() ([]byte, error) {
+	if e.Pod == nil {
+		return nil, nil
+	}
+
+	obj := executorStateMetadata{}
+
+	obj.Pod = &api.Pod{}
+	obj.Pod.Name = e.Pod.Name
+	obj.Pod.Namespace = e.Pod.Namespace
+
+	obj.Credentials = &api.Secret{}
+	obj.Credentials.Name = e.Credentials.Name
+	obj.Credentials.Namespace = e.Credentials.Namespace
+
+	obj.Services = make([]api.Service, len(e.Services))
+	for i, service := range e.Services {
+		obj.Services[i] = api.Service{}
+		obj.Services[i].Name = service.Name
+		obj.Services[i].Namespace = service.Namespace
+	}
+
+	obj.Offset = e.Offset
+
+	return json.Marshal(obj)
 }
 
 func (s *executor) StateMetadata() any {
@@ -42,25 +71,25 @@ func (s *executor) Restore(ctx context.Context) error {
 	s.BuildLogger.Println("Restoring state from a previous run...")
 
 	var err error
-	s.state.pod, err = retry.WithValueFn(s, func() (*api.Pod, error) {
+	s.state.Pod, err = retry.WithValueFn(s, func() (*api.Pod, error) {
 		return s.kubeClient.CoreV1().
-			Pods(s.state.pod.Namespace).
-			Get(ctx, s.state.pod.Name, metav1.GetOptions{})
+			Pods(s.state.Pod.Namespace).
+			Get(ctx, s.state.Pod.Name, metav1.GetOptions{})
 	}).Run()
 	if err != nil {
 		return fmt.Errorf("failed to restore pod: %w", err)
 	}
 
-	s.state.credentials, err = retry.WithValueFn(s, func() (*api.Secret, error) {
+	s.state.Credentials, err = retry.WithValueFn(s, func() (*api.Secret, error) {
 		return s.kubeClient.CoreV1().
-			Secrets(s.state.credentials.Namespace).
-			Get(ctx, s.state.credentials.Name, metav1.GetOptions{})
+			Secrets(s.state.Credentials.Namespace).
+			Get(ctx, s.state.Credentials.Name, metav1.GetOptions{})
 	}).Run()
 	if err != nil {
 		return fmt.Errorf("failed to restore credentials: %w", err)
 	}
 
-	for i, service := range s.state.services {
+	for i, service := range s.state.Services {
 		srv, err := retry.WithValueFn(s, func() (*api.Service, error) {
 			return s.kubeClient.CoreV1().
 				Services(service.Namespace).
@@ -70,7 +99,7 @@ func (s *executor) Restore(ctx context.Context) error {
 			return fmt.Errorf("failed to restore service: %w", err)
 		}
 
-		s.state.services[i] = *srv
+		s.state.Services[i] = *srv
 	}
 
 	return nil
@@ -95,6 +124,8 @@ func (s *executor) RunRestore(cmd common.ExecutorCommand) (bool, error) {
 	}
 
 	ctx := cmd.Context
+
+	s.initializeLogsProcessing(ctx)
 
 	podStatusCh := s.watchPodStatus(ctx, checkExtendedPodStatusNoOp)
 	select {

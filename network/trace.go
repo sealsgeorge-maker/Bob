@@ -83,7 +83,7 @@ func (c *clientJobTrace) Fail(err error, failureData common.JobFailureData) erro
 	return c.complete(err, failureData)
 }
 
-func (c *clientJobTrace) Write(data []byte) (n int, err error) {
+func (c *clientJobTrace) Write(data []byte) (int, error) {
 	if atomic.LoadInt32(&c.enabled) == 0 {
 		return 0, nil
 	}
@@ -340,6 +340,7 @@ func (c *clientJobTrace) sendPatch() common.PatchTraceResult {
 		c.lock.Lock()
 		c.sentTime = time.Now()
 		c.sentTrace = int64(result.SentOffset)
+		c.onWriteFunc(c.sentTrace)
 		c.lock.Unlock()
 	}
 
