@@ -94,7 +94,7 @@ const (
 
 type ExecutorState interface {
 	Restore(ctx context.Context) error
-	RunRestore(cmd ExecutorCommand) (bool, error)
+	RunRestore(cmd ExecutorCommand) error
 	StateMetadata() any
 	SetStateMetadata(any)
 }
@@ -312,12 +312,9 @@ func (b *Build) StartBuild(
 
 //nolint:funlen
 func (b *Build) executeStage(ctx context.Context, buildStage BuildStage, trace JobTrace, executor Executor) error {
-	shouldResume := b.Job.State.IsResumed() && b.Job.State.GetStage() != "" && buildStage != b.Job.State.GetStage()
-	if shouldResume {
+	if b.Job.State.resumedFromStage != buildStage {
 		return nil
 	}
-
-	shouldEnableTrace := b.Job.State.IsResumed() && b.Job.State.GetStage() == b.Job.State.resumedFromStage
 
 	if ctx.Err() != nil {
 		return ctx.Err()
@@ -366,46 +363,39 @@ func (b *Build) executeStage(ctx context.Context, buildStage BuildStage, trace J
 		Predefined: getPredefinedEnv(buildStage),
 	}
 
+	var run func() error
+	if executorState, ok := executor.(ExecutorState); ok && b.Job.State.IsResumed() {
+		run = b.sectionRunResume(executorState, cmd)
+	} else {
+		run = b.sectionRun(buildStage, executor, cmd)
+	}
+
 	section := helpers.BuildSection{
 		Name:        string(buildStage),
 		SkipMetrics: !b.JobResponse.Features.TraceSections,
-		Run: func() error {
-			msg := fmt.Sprintf(
-				"%s%s%s",
-				helpers.ANSI_BOLD_CYAN,
-				GetStageDescription(buildStage),
-				helpers.ANSI_RESET,
-			)
-			b.logger.Println(msg)
-
-			if shouldEnableTrace {
-				// TODO: executors should still perform similar checks to make sure they won't print lines for a second time after resuming
-				// Enable the trace at the end of the method to avoid some more logs
-				// TODO: restore/close build sections?
-				trace.Enable()
-			}
-
-			run := true
-			if executorState, ok := executor.(ExecutorState); b.Job.State.IsResumed() && ok {
-				run, err = executorState.RunRestore(cmd)
-				if err != nil {
-					return err
-				}
-			}
-
-			if run {
-				if err := executor.Run(cmd); err != nil {
-					return err
-				}
-			}
-
-			// TODO:
-			b.Job.State.NotifyChanged()
-			return nil
-		},
+		Run:         b.wrapBuildSectionRun(buildStage, trace, run),
 	}
 
 	return section.Execute(&b.logger)
+}
+
+func (b *Build) sectionRun(buildStage BuildStage, executor Executor, cmd ExecutorCommand) func() error {
+	return func() error {
+		b.logger.Println(fmt.Sprintf(
+			"%s%s%s",
+			helpers.ANSI_BOLD_CYAN,
+			GetStageDescription(buildStage),
+			helpers.ANSI_RESET,
+		))
+
+		return executor.Run(cmd)
+	}
+}
+
+func (b *Build) sectionRunResume(executor ExecutorState, cmd ExecutorCommand) func() error {
+	return func() error {
+		return executor.RunRestore(cmd)
+	}
 }
 
 // getPredefinedEnv returns whether a stage should be executed on
@@ -696,7 +686,17 @@ func (b *Build) GetBuildTimeout() time.Duration {
 	if buildTimeout <= 0 {
 		buildTimeout = DefaultTimeout
 	}
+
 	return time.Duration(buildTimeout) * time.Second
+}
+
+func (b *Build) GetBuildContextTimeout() time.Duration {
+	timeout := b.GetBuildTimeout()
+	if b.Job.State.IsResumed() {
+		timeout -= time.Since(b.Job.State.GetStartedAt())
+	}
+
+	return timeout
 }
 
 func (b *Build) handleError(err error) error {
@@ -730,9 +730,7 @@ func (b *Build) runtimeStateAndError(err error) (BuildRuntimeState, error) {
 
 //nolint:funlen
 func (b *Build) run(ctx context.Context, trace JobTrace, executor Executor) (err error) {
-	if !b.Job.State.IsResumed() {
-		b.setCurrentState(BuildRunRuntimeRunning)
-	}
+	b.setCurrentState(BuildRunRuntimeRunning)
 
 	buildFinish := make(chan error, 1)
 	buildPanic := make(chan error, 1)
@@ -871,14 +869,9 @@ func (b *Build) runPrepare(executor Executor, opts ExecutorPrepareOptions) (bool
 		return executor.Prepare(opts)
 	})
 
-	if b.Job.State.IsResumed() {
+	if executor, ok := executor.(ExecutorState); ok && b.Job.State.IsResumed() {
 		prepareFuncs = append(prepareFuncs, func() error {
-			var err error
-			if executorState, ok := executor.(ExecutorState); ok {
-				err = executorState.Restore(opts.Context)
-			}
-
-			return err
+			return executor.Restore(opts.Context)
 		})
 	}
 
@@ -1044,12 +1037,7 @@ func (b *Build) CurrentExecutorStage() ExecutorStage {
 
 //nolint:funlen
 func (b *Build) Run(globalConfig *Config, trace JobTrace) (err error) {
-	contextTimeout := b.GetBuildTimeout()
-	if b.Job.State.IsResumed() {
-		contextTimeout -= time.Since(b.Job.State.GetStartedAt())
-	}
-
-	ctx, cancel := context.WithTimeout(context.Background(), contextTimeout)
+	ctx, cancel := context.WithTimeout(context.Background(), b.GetBuildContextTimeout())
 	defer cancel()
 
 	go b.updateExecutionStateHealth(ctx)
@@ -1066,13 +1054,11 @@ func (b *Build) Run(globalConfig *Config, trace JobTrace) (err error) {
 		}
 	}()
 
-	if !b.Job.State.IsResumed() {
-		b.logUsedImages()
-		b.printRunningWithHeader(trace)
-		b.setCurrentState(BuildRunStatePending)
-	}
+	b.logUsedImages()
+	b.printRunningWithHeader(trace)
+	b.setCurrentState(BuildRunStatePending)
 
-	err = b.resolveSecrets(trace)
+	err = b.runResolveSecrets(trace)
 	if err != nil {
 		return err
 	}
@@ -1101,7 +1087,7 @@ func (b *Build) Run(globalConfig *Config, trace JobTrace) (err error) {
 		return fmt.Errorf("retrieving executor features: %w", err)
 	}
 
-	executor, err := b.executeBuildSection(options, provider)
+	executor, err := b.runBuildPrepare(options, trace, provider)
 	if err != nil {
 		return err
 	}
@@ -1165,7 +1151,7 @@ func (b *Build) createExecutorPrepareOptions(ctx context.Context, globalConfig *
 	}
 }
 
-func (b *Build) resolveSecrets(trace JobTrace) error {
+func (b *Build) runResolveSecrets(trace JobTrace) error {
 	if b.Secrets == nil {
 		return nil
 	}
@@ -1175,7 +1161,7 @@ func (b *Build) resolveSecrets(trace JobTrace) error {
 	section := helpers.BuildSection{
 		Name:        string(BuildStageResolveSecrets),
 		SkipMetrics: !b.JobResponse.Features.TraceSections,
-		Run: func() error {
+		Run: b.wrapBuildSectionRun(BuildStageResolveSecrets, trace, func() error {
 			logger := buildlogger.New(trace, b.Log(), buildlogger.Options{
 				Timestamping: b.IsFeatureFlagOn(featureflags.UseTimestamps),
 			})
@@ -1195,33 +1181,42 @@ func (b *Build) resolveSecrets(trace JobTrace) error {
 			b.RefreshAllVariables()
 
 			return nil
-		},
+		}),
 	}
 
 	return section.Execute(&b.logger)
 }
 
-func (b *Build) executeBuildSection(options ExecutorPrepareOptions, provider ExecutorProvider) (Executor, error) {
+func (b *Build) wrapBuildSectionRun(stage BuildStage, trace JobTrace, run func() error) func() error {
+	return func() error {
+		defer b.Job.State.NotifyChanged()
+		if b.Job.State.resumedFromStage == stage {
+			defer trace.Enable()
+		}
+
+		return run()
+	}
+}
+
+func (b *Build) runBuildPrepare(options ExecutorPrepareOptions, trace JobTrace, provider ExecutorProvider) (Executor, error) {
 	var executor Executor
 	var err error
 	section := helpers.BuildSection{
 		Name:        string(BuildStagePrepareExecutor),
 		SkipMetrics: !b.JobResponse.Features.TraceSections,
-		Run: func() error {
-			if !b.Job.State.IsResumed() {
-				msg := fmt.Sprintf(
-					"%sPreparing the %q executor%s",
-					helpers.ANSI_BOLD_CYAN,
-					b.Runner.Executor,
-					helpers.ANSI_RESET,
-				)
-				b.logger.Println(msg)
-			}
+		Run: b.wrapBuildSectionRun(BuildStagePrepareExecutor, trace, func() error {
+			b.logger.Println(fmt.Sprintf(
+				"%sPreparing the %q executor%s",
+				helpers.ANSI_BOLD_CYAN,
+				b.Runner.Executor,
+				helpers.ANSI_RESET,
+			))
 
 			executor, err = b.retryCreateExecutor(options, provider, b.logger)
 			return err
-		},
+		}),
 	}
+
 	err = section.Execute(&b.logger)
 	return executor, err
 }

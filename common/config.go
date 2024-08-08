@@ -1451,7 +1451,7 @@ func getExpandedServices(services []Service, vars JobVariables) []Service {
 }
 
 // GetExpandedServices returns the executor-configured services, with the values expanded. This is necessary because
-// some of the values in service definition can point to Job variables, so the final value is Job-dependant.
+// some of the values in service definition can point to job variables, so the final value is job-dependant.
 // See: https://gitlab.com/gitlab-org/gitlab-runner/-/issues/29499
 func (c *DockerConfig) GetExpandedServices(vars JobVariables) []Service {
 	return getExpandedServices(c.Services, vars)
@@ -1761,7 +1761,7 @@ func (c *KubernetesConfig) GetHostAliases() []api.HostAlias {
 }
 
 // GetExpandedServices returns the executor-configured services, with the values expanded. This is necessary because
-// some of the values in service definition can point to Job variables, so the final value is Job-dependant.
+// some of the values in service definition can point to job variables, so the final value is job-dependant.
 // See: https://gitlab.com/gitlab-org/gitlab-runner/-/issues/29499
 func (c *KubernetesConfig) GetExpandedServices(vars JobVariables) []Service {
 	return getExpandedServices(c.Services, vars)

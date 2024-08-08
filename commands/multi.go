@@ -870,7 +870,7 @@ func (mr *RunCommand) traceOutcome(trace common.JobTrace, err error) {
 
 func logTerminationError(logger logrus.FieldLogger, name string, err error) {
 	if err != nil {
-		logger.WithError(err).Errorf("job trace termination %q failed", name)
+		logger.WithError(err).Errorf("Job trace termination %q failed", name)
 	}
 }
 

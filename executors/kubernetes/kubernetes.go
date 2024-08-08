@@ -331,11 +331,9 @@ func (s *executor) Prepare(options common.ExecutorPrepareOptions) (err error) {
 
 	imageName := s.options.Image.Name
 
-	if !s.Build.Job.State.IsResumed() {
-		s.BuildLogger.Println("Using Kubernetes executor with image", imageName, "...")
-		if !s.Build.IsFeatureFlagOn(featureflags.UseLegacyKubernetesExecutionStrategy) {
-			s.BuildLogger.Println("Using attach strategy to execute scripts...")
-		}
+	s.BuildLogger.Println("Using Kubernetes executor with image", imageName, "...")
+	if !s.Build.IsFeatureFlagOn(featureflags.UseLegacyKubernetesExecutionStrategy) {
+		s.BuildLogger.Println("Using attach strategy to execute scripts...")
 	}
 
 	// pull manager can only be prepared once we know the image / helper image

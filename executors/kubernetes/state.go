@@ -6,7 +6,6 @@ import (
 	"fmt"
 
 	"gitlab.com/gitlab-org/gitlab-runner/common"
-	"gitlab.com/gitlab-org/gitlab-runner/helpers/featureflags"
 	"gitlab.com/gitlab-org/gitlab-runner/helpers/retry"
 	api "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -105,7 +104,7 @@ func (s *executor) Restore(ctx context.Context) error {
 	return nil
 }
 
-func (s *executor) RunRestore(cmd common.ExecutorCommand) (bool, error) {
+func (s *executor) RunRestore(cmd common.ExecutorCommand) error {
 	// Job state is only supported for attach strategy
 	// TODO: ????
 	// The case of executor not supporting state resumal is weird.
@@ -119,9 +118,9 @@ func (s *executor) RunRestore(cmd common.ExecutorCommand) (bool, error) {
 	// if it's not a job can either be returned to the store or the store can be a noop store in the begining
 	// or this isn't a valid case at all. WE can say that changing strategies in between jobs is not supported.
 	// This way only the interface can know whether job resumal is supported or not.Or can it?
-	if s.Build.IsFeatureFlagOn(featureflags.UseLegacyKubernetesExecutionStrategy) {
-		return true, nil
-	}
+	//if s.Build.IsFeatureFlagOn(featureflags.UseLegacyKubernetesExecutionStrategy) {
+	//	return true, nil
+	//}
 
 	ctx := cmd.Context
 
@@ -130,10 +129,10 @@ func (s *executor) RunRestore(cmd common.ExecutorCommand) (bool, error) {
 	podStatusCh := s.watchPodStatus(ctx, checkExtendedPodStatusNoOp)
 	select {
 	case err := <-s.listenForCommandExit():
-		return false, err
+		return err
 	case err := <-podStatusCh:
-		return false, s.handlePodStatusError(err)
+		return s.handlePodStatusError(err)
 	case <-ctx.Done():
-		return false, fmt.Errorf("build aborted")
+		return fmt.Errorf("build aborted")
 	}
 }

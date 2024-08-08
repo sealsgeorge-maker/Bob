@@ -68,8 +68,18 @@ func (s *JobRuntimeState) UnmarshalJSON(b []byte) error {
 func (s *JobRuntimeState) SetBuildState(state BuildRuntimeState) {
 	s.Lock()
 	defer s.Unlock()
-	defer s.NotifyChanged()
+
+	isSameState := s.inner.BuildState == state
+	// If the state is already set at Running, Failed or anything else after Pending
+	// we don't want to revert
+	isStateAlreadySet := state == BuildRunStatePending && s.inner.BuildState != ""
+
+	if isSameState || isStateAlreadySet {
+		return
+	}
+
 	s.inner.BuildState = state
+	s.NotifyChanged()
 }
 
 func (s *JobRuntimeState) GetBuildState() BuildRuntimeState {
@@ -81,8 +91,11 @@ func (s *JobRuntimeState) GetBuildState() BuildRuntimeState {
 func (s *JobRuntimeState) SetStage(stage BuildStage) {
 	s.Lock()
 	defer s.Unlock()
-	defer s.NotifyChanged()
-	s.inner.Stage = stage
+
+	if s.inner.Stage != stage {
+		s.inner.Stage = stage
+		s.NotifyChanged()
+	}
 }
 
 func (s *JobRuntimeState) GetStage() BuildStage {
@@ -94,8 +107,9 @@ func (s *JobRuntimeState) GetStage() BuildStage {
 func (s *JobRuntimeState) UpdateHealth() {
 	s.Lock()
 	defer s.Unlock()
-	defer s.NotifyChanged()
+
 	s.inner.HealthCheckAt = NewTimeRFC3339(time.Now())
+	s.NotifyChanged()
 }
 
 func (s *JobRuntimeState) IsResumed() bool {
@@ -109,22 +123,26 @@ func (s *JobRuntimeState) Resume() {
 
 	s.Lock()
 	defer s.Unlock()
-	defer s.NotifyChanged()
+
 	s.inner.Retries++
 	s.resumedFromStage = stage
+	s.NotifyChanged()
 }
 
 func (s *JobRuntimeState) SetSentTrace(offset int64) {
 	s.Lock()
 	defer s.Unlock()
-	defer s.NotifyChanged()
-	s.inner.SentTrace = offset
+
+	if s.inner.SentTrace != offset {
+		s.inner.SentTrace = offset
+		s.NotifyChanged()
+	}
+
 }
 
 func (s *JobRuntimeState) GetSentTrace() int64 {
 	s.RLock()
 	defer s.RUnlock()
-	defer s.NotifyChanged()
 	return s.inner.SentTrace
 }
 
@@ -137,8 +155,9 @@ func (s *JobRuntimeState) GetStartedAt() time.Time {
 func (s *JobRuntimeState) SetExecutorMetadata(metadata any) {
 	s.Lock()
 	defer s.Unlock()
-	defer s.NotifyChanged()
+
 	s.inner.ExecutorMetadata = metadata
+	s.NotifyChanged()
 }
 
 func (s *JobRuntimeState) GetExecutorMetadata() any {
@@ -156,13 +175,6 @@ func (s *JobRuntimeState) NotifyChanged() {
 
 func (s *JobRuntimeState) OnChangeChan() <-chan struct{} {
 	return s.notifCh
-}
-
-type StoreFilter func(job *Job) bool
-
-var findRunningFilter = func(job *Job) bool {
-	return time.Since(job.State.inner.HealthCheckAt.Time) > 30*time.Second &&
-		(job.State.GetBuildState() == BuildRunStatePending || job.State.GetBuildState() == BuildRunRuntimeRunning)
 }
 
 type JobStore interface {
