@@ -79,7 +79,7 @@ func (r *RunSingleCommand) postBuild() {
 	r.lastBuild = time.Now()
 }
 
-func (r *RunSingleCommand) processBuild(data common.ExecutorData, jobStore common.JobStore, abortSignal chan os.Signal) error {
+func (r *RunSingleCommand) processBuild(data common.ExecutorData, provider common.ExecutorProvider, jobStore common.JobStore, abortSignal chan os.Signal) error {
 	jobData, healthy := r.network.RequestJob(context.Background(), r.RunnerConfig, nil)
 	if !healthy {
 		logrus.Println("Runner is not healthy!")
@@ -121,7 +121,7 @@ func (r *RunSingleCommand) processBuild(data common.ExecutorData, jobStore commo
 		logTerminationError(logrus.StandardLogger(), "Success", err)
 	}()
 
-	err = newBuild.Run(config, trace)
+	err = newBuild.Run(config, provider, trace)
 
 	r.postBuild()
 
@@ -203,7 +203,7 @@ func (r *RunSingleCommand) Execute(c *cli.Context) {
 			// TODO:
 		}
 
-		pErr := r.processBuild(data, store.Job(), abortSignal)
+		pErr := r.processBuild(data, executorProvider, store.Job(), abortSignal)
 		if pErr != nil {
 			logrus.WithError(pErr).Error("Failed to process build")
 		}

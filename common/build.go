@@ -1036,7 +1036,7 @@ func (b *Build) CurrentExecutorStage() ExecutorStage {
 }
 
 //nolint:funlen
-func (b *Build) Run(globalConfig *Config, trace JobTrace) (err error) {
+func (b *Build) Run(globalConfig *Config, provider ExecutorProvider, trace JobTrace) (err error) {
 	ctx, cancel := context.WithTimeout(context.Background(), b.GetBuildContextTimeout())
 	defer cancel()
 
@@ -1077,10 +1077,6 @@ func (b *Build) Run(globalConfig *Config, trace JobTrace) (err error) {
 	b.printSettingErrors()
 
 	options := b.createExecutorPrepareOptions(ctx, globalConfig)
-	provider := GetExecutorProvider(b.Runner.Executor)
-	if provider == nil {
-		return errors.New("executor not found")
-	}
 
 	err = provider.GetFeatures(&b.ExecutorFeatures)
 	if err != nil {

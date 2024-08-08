@@ -846,7 +846,7 @@ func (mr *RunCommand) processBuildOnRunner(
 	mr.requeueRunner(runner, runners)
 
 	// Process a build
-	err = build.Run(mr.getConfig(), trace)
+	err = build.Run(mr.getConfig(), provider, trace)
 	// TODO:
 	_ = store.Job().Remove(job.ID)
 	return err
