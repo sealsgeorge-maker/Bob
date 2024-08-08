@@ -962,7 +962,7 @@ func (mr *RunCommand) requestJob(
 		trace.Disable()
 	}
 
-	trace.SetOnWriteFunc(job.State.SetSentTrace)
+	trace.SetOnSentTraceFunc(job.State.SetSentTrace)
 
 	if err := errors.Join(job.UnsupportedOptions(), job.StepsShim()); err != nil {
 		_, _ = trace.Write([]byte(err.Error() + "\n"))

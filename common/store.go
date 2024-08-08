@@ -137,7 +137,6 @@ func (s *JobRuntimeState) SetSentTrace(offset int64) {
 		s.inner.SentTrace = offset
 		s.NotifyChanged()
 	}
-
 }
 
 func (s *JobRuntimeState) GetSentTrace() int64 {

@@ -23,13 +23,13 @@ var (
 )
 
 type clientJobTrace struct {
-	client         common.Network
-	config         common.RunnerConfig
-	jobCredentials *common.JobCredentials
-	id             int64
-	cancelFunc     context.CancelFunc
-	abortFunc      context.CancelFunc
-	onWriteFunc    common.TraceOnWriteFunc
+	client          common.Network
+	config          common.RunnerConfig
+	jobCredentials  *common.JobCredentials
+	id              int64
+	cancelFunc      context.CancelFunc
+	abortFunc       context.CancelFunc
+	onSentTraceFunc common.OnSentTraceFunc
 
 	debugModeEnabled bool
 
@@ -110,12 +110,8 @@ func (c *clientJobTrace) SetCancelFunc(cancelFunc context.CancelFunc) {
 	c.cancelFunc = cancelFunc
 }
 
-func (c *clientJobTrace) SetOnWriteFunc(onWriteFunc common.TraceOnWriteFunc) {
-	// TODO: do we need to lock?
-	c.lock.Lock()
-	defer c.lock.Unlock()
-
-	c.onWriteFunc = onWriteFunc
+func (c *clientJobTrace) SetOnSentTraceFunc(onSentTraceFunc common.OnSentTraceFunc) {
+	c.onSentTraceFunc = onSentTraceFunc
 }
 
 // Cancel consumes the function set by SetCancelFunc.
@@ -339,9 +335,11 @@ func (c *clientJobTrace) sendPatch() common.PatchTraceResult {
 	if result.State == common.PatchSucceeded || result.State == common.PatchRangeMismatch {
 		c.lock.Lock()
 		c.sentTime = time.Now()
-		c.sentTrace = int64(result.SentOffset)
-		c.onWriteFunc(c.sentTrace)
+		sentOffset := int64(result.SentOffset)
+		c.sentTrace = sentOffset
 		c.lock.Unlock()
+
+		c.onSentTraceFunc(sentOffset)
 	}
 
 	return result
