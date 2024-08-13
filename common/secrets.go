@@ -103,6 +103,7 @@ func (r *defaultSecretsResolver) Resolve(secrets Secrets) (JobVariables, error) 
 		r.logger.Println(fmt.Sprintf("Resolving secret %q...", variableKey))
 
 		v, err := r.handleSecret(variableKey, secret)
+		fmt.Printf("vvvvvvvvvvvvvvvvvvvvvvvv: %v\n", v)
 		if err != nil {
 			return nil, err
 		}

@@ -660,10 +660,11 @@ func (j *JobResponse) StepsShim() error {
 type Secrets map[string]Secret
 
 type Secret struct {
-	Vault            *VaultSecret            `json:"vault,omitempty"`
-	GCPSecretManager *GCPSecretManagerSecret `json:"gcp_secret_manager,omitempty"`
-	AzureKeyVault    *AzureKeyVaultSecret    `json:"azure_key_vault,omitempty"`
-	File             *bool                   `json:"file,omitempty"`
+	Vault            	*VaultSecret            	`json:"vault,omitempty"`
+	GCPSecretManager 	*GCPSecretManagerSecret 	`json:"gcp_secret_manager,omitempty"`
+	GitlabSecretManager *GitlabSecretManagerSecret 	`json:"gitlab_secret_manager,omitempty"`
+	AzureKeyVault    	*AzureKeyVaultSecret    	`json:"azure_key_vault,omitempty"`
+	File             	*bool                   	`json:"file,omitempty"`
 }
 
 func (s Secrets) expandVariables(vars JobVariables) {
@@ -681,6 +682,9 @@ func (s Secret) expandVariables(vars JobVariables) {
 	}
 	if s.AzureKeyVault != nil {
 		s.AzureKeyVault.expandVariables(vars)
+	}
+	if s.GitlabSecretManager != nil {
+		s.GitlabSecretManager.expandVariables(vars)
 	}
 }
 
@@ -721,6 +725,28 @@ func (s *GCPSecretManagerServer) expandVariables(vars JobVariables) {
 	s.WorkloadIdentityFederationPoolId = vars.ExpandValue(s.WorkloadIdentityFederationPoolId)
 	s.WorkloadIdentityFederationProviderID = vars.ExpandValue(s.WorkloadIdentityFederationProviderID)
 	s.JWT = vars.ExpandValue(s.JWT)
+}
+
+type GitlabSecretManagerSecret struct {
+	Name    string                 `json:"name"`
+}
+
+func (s *GitlabSecretManagerSecret) expandVariables(vars JobVariables) {
+	s.Name = vars.ExpandValue(s.Name)
+}
+
+type GitlabSecretManagerServer struct {
+	ServerUrl    string `json:"server_url"`
+	JwtToken     string `json:"jwt_token"`
+	UserRole     string `json:"user_role"`
+	SecretPath   string `json:"secret_path"`
+}
+
+func (s *GitlabSecretManagerServer) expandVariables(vars JobVariables) {
+	s.ServerUrl = vars.ExpandValue(s.ServerUrl)
+	s.JwtToken = vars.ExpandValue(s.JwtToken)
+	s.UserRole = vars.ExpandValue(s.UserRole)
+	s.SecretPath = vars.ExpandValue(s.SecretPath)
 }
 
 type AzureKeyVaultSecret struct {

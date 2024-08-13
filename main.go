@@ -3,6 +3,7 @@ package main
 import (
 	"os"
 	"path/filepath"
+	"fmt"
 
 	"github.com/KimMachineGun/automemlimit/memlimit"
 	"github.com/sirupsen/logrus"
@@ -33,11 +34,13 @@ import (
 	_ "gitlab.com/gitlab-org/gitlab-runner/executors/virtualbox"
 	_ "gitlab.com/gitlab-org/gitlab-runner/helpers/secrets/resolvers/azure_key_vault"
 	_ "gitlab.com/gitlab-org/gitlab-runner/helpers/secrets/resolvers/gcp_secret_manager"
+	_ "gitlab.com/gitlab-org/gitlab-runner/helpers/secrets/resolvers/gitlab_secret_manager"
 	_ "gitlab.com/gitlab-org/gitlab-runner/helpers/secrets/resolvers/vault"
 	_ "gitlab.com/gitlab-org/gitlab-runner/shells"
 )
 
 func init() {
+	fmt.Printf("HELOOOOOOOOOOOOOO")
 	_, _ = maxprocs.Set()
 	memlimit.SetGoMemLimitWithEnv()
 }
