@@ -662,7 +662,7 @@ type Secrets map[string]Secret
 type Secret struct {
 	Vault            		*VaultSecret            	`json:"vault,omitempty"`
 	GCPSecretManager 		*GCPSecretManagerSecret 	`json:"gcp_secret_manager,omitempty"`
-	GitlabSecretManager 	*GitlabSecretManagerSecret 	`json:"gitlab_secret_manager,omitempty"`
+	GitlabSecretManager		*GitlabSecretManagerSecret 	`json:"gitlab_secret_manager,omitempty"`
 	AzureKeyVault    		*AzureKeyVaultSecret    	`json:"azure_key_vault,omitempty"`
 	File             		*bool                   	`json:"file,omitempty"`
 }
