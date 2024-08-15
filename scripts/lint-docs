@@ -2,39 +2,64 @@
 
 set -o pipefail
 
+COLOR_RED="\e[31m"
+COLOR_GREEN="\e[32m"
+COLOR_YELLOW="\e[33m"
+COLOR_RESET="\e[39m"
+
 GIT_ROOT=$(cd "${BASH_SOURCE%/*}" && git rev-parse --show-toplevel)
 VALE_MIN_ALERT_LEVEL=${VALE_MIN_ALERT_LEVEL:-}
 ERROR_RESULTS=0
 
-echo "Lint prose"
+# shellcheck disable=2059
+printf "${COLOR_GREEN}INFO: Linting prose...${COLOR_RESET}\n"
 if command -v vale >/dev/null 2>&1; then
-    args=()
-    if [ -n "${VALE_MIN_ALERT_LEVEL}" ]; then
-        args+=("--minAlertLevel" "${VALE_MIN_ALERT_LEVEL}")
-    fi
-    vale --config "${GIT_ROOT}/.vale.ini" "${args[@]}" "${GIT_ROOT}/docs" || ((ERROR_RESULTS++))
+  args=()
+  if [ -n "${VALE_MIN_ALERT_LEVEL}" ]; then
+    args+=("--minAlertLevel" "${VALE_MIN_ALERT_LEVEL}")
+  fi
+  vale --config "${GIT_ROOT}/.vale.ini" "${args[@]}" "${GIT_ROOT}/docs" || ((ERROR_RESULTS++))
 else
-    echo "Vale is missing, please install it from https://vale.sh/docs/vale-cli/installation/"
+  # shellcheck disable=2059
+  printf "${COLOR_YELLOW}WARNING: Vale is missing, please install it from https://vale.sh/docs/vale-cli/installation/${COLOR_RESET}\n"
 fi
 
-echo "Lint Markdown"
+# shellcheck disable=2059
+printf "${COLOR_GREEN}INFO: Linting Markdown...${COLOR_RESET}\n"
 if command -v markdownlint-cli2 >/dev/null 2>&1; then
-    markdownlint-cli2 'docs/**/*.md' || ((ERROR_RESULTS++))
+  markdownlint-cli2 'docs/**/*.md' || ((ERROR_RESULTS++))
 else
-    echo "markdownlint-cli2 is missing, please install it from https://github.com/DavidAnson/markdownlint-cli2#install"
+  # shellcheck disable=2059
+  printf "${COLOR_YELLOW}WARNING: markdownlint-cli2 is missing, please install it from https://github.com/DavidAnson/markdownlint-cli2#install${COLOR_RESET}\n"
 fi
 
-echo "Check links"
+# shellcheck disable=2059
+printf "${COLOR_GREEN}INFO: Checking links...${COLOR_RESET}\n"
 if command -v lychee >/dev/null 2>&1; then
-   lychee --offline --include-fragments docs || ((ERROR_RESULTS++))
+  lychee --offline --include-fragments docs || ((ERROR_RESULTS++))
 else
-    echo "Lychee is missing, please install it from https://lychee.cli.rs/installation/"
+  # shellcheck disable=2059
+  printf "${COLOR_YELLOW}WARNING: Lychee is missing, please install it from https://lychee.cli.rs/installation/${COLOR_RESET}\n"
 fi
+
+FIND_ALL_DOCS_DIRECTORIES=$(find docs -type d)
+# shellcheck disable=2059
+printf "${COLOR_GREEN}INFO: Checking for documentation path clashes...${COLOR_RESET}\n"
+for directory in $FIND_ALL_DOCS_DIRECTORIES; do
+  # Markdown files should not have the same path as a directory with an index.md file in it
+  if [[ -f "${directory}.md" ]] && [[ -f "${directory}/index.md" ]]; then
+    # shellcheck disable=2059
+    printf "${COLOR_YELLOW}WARNING: File ${directory}.md clashes with file ${directory}/index.md!${COLOR_RESET} "
+    printf "For more information, see https://gitlab.com/gitlab-org/gitlab-docs/-/issues/1792.\n"
+  fi
+done
 
 if [ "${ERROR_RESULTS}" -ne 0 ]; then
-    echo "✖ ${ERROR_RESULTS} lint test(s) failed. Review the log carefully to see full listing."
-    exit 1
+  # shellcheck disable=2059
+  printf "${COLOR_RED}ERROR: ${ERROR_RESULTS} lint test(s) failed. Review the log carefully to see full listing.${COLOR_RESET}\n"
+  exit 1
 else
-    echo "✔ Linting passed"
-    exit 0
+  # shellcheck disable=2059
+  printf "${COLOR_GREEN}INFO: Linting passed!${COLOR_RESET}\n"
+  exit 0
 fi
