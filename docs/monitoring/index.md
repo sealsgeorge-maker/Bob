@@ -18,13 +18,13 @@ GitLab Runner can be monitored using [Prometheus](https://prometheus.io).
 > - The embedded HTTP Statistics Server with Prometheus metrics was introduced in GitLab Runner 1.8.0.
 
 GitLab Runner is instrumented with native Prometheus
-metrics, which can be exposed via an embedded HTTP server on the `/metrics`
+metrics, which can be exposed by using an embedded HTTP server on the `/metrics`
 path. The server - if enabled - can be scraped by the Prometheus monitoring
 system or accessed with any other HTTP client.
 
 The exposed information includes:
 
-- Runner business logic metrics (e.g., the number of currently running jobs)
+- Runner business logic metrics (for example, the number of currently running jobs)
 - Go-specific process metrics (garbage collection stats, goroutines, memstats, etc.)
 - general process metrics (memory usage, CPU usage, file descriptor usage, etc.)
 - build version information
