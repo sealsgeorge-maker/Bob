@@ -1,10 +1,18 @@
 package common
 
 import (
+	"context"
 	"encoding/json"
 	"sync"
 	"time"
 )
+
+type StatefulExecutor interface {
+	Restore(ctx context.Context) error
+	Resume(cmd ExecutorCommand) error
+	StateMetadata() any
+	SetStateMetadata(any)
+}
 
 type JobRuntimeState struct {
 	sync.RWMutex

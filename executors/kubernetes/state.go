@@ -3,9 +3,11 @@ package kubernetes
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 
 	"gitlab.com/gitlab-org/gitlab-runner/common"
+	"gitlab.com/gitlab-org/gitlab-runner/helpers/featureflags"
 	"gitlab.com/gitlab-org/gitlab-runner/helpers/retry"
 	api "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -66,7 +68,19 @@ func (s *executor) SetStateMetadata(metadata any) {
 	s.state = state
 }
 
+func (s *executor) canRestore() error {
+	if s.Build.IsFeatureFlagOn(featureflags.UseLegacyKubernetesExecutionStrategy) {
+		return errors.New("cannot restore state with legacy kubernetes execution strategy")
+	}
+
+	return nil
+}
+
 func (s *executor) Restore(ctx context.Context) error {
+	if err := s.canRestore(); err != nil {
+		return err
+	}
+
 	s.BuildLogger.Println("Restoring state from a previous run...")
 
 	var err error
@@ -104,24 +118,7 @@ func (s *executor) Restore(ctx context.Context) error {
 	return nil
 }
 
-func (s *executor) RunRestore(cmd common.ExecutorCommand) error {
-	// Job state is only supported for attach strategy
-	// TODO: ????
-	// The case of executor not supporting state resumal is weird.
-	// It should be decided before a job is found to be restored.
-	// Maybe the executor provider should be able to decide if it supports state resumal or not?
-	// Maybe the configuration should be statically know whether resumal is supported. E.g.
-	// If store is configured the provider should check the FF of the k8s executor and do not actions.
-	// Usually only implementing the interface would be enough but the k8s executor is weird because of the two
-	// execution strategies.!!!!!
-	// maybe the solution should be two fold, the state interface can tell whether resumal is supported or not
-	// if it's not a job can either be returned to the store or the store can be a noop store in the begining
-	// or this isn't a valid case at all. WE can say that changing strategies in between jobs is not supported.
-	// This way only the interface can know whether job resumal is supported or not.Or can it?
-	//if s.Build.IsFeatureFlagOn(featureflags.UseLegacyKubernetesExecutionStrategy) {
-	//	return true, nil
-	//}
-
+func (s *executor) Resume(cmd common.ExecutorCommand) error {
 	ctx := cmd.Context
 
 	s.initializeLogsProcessing(ctx)

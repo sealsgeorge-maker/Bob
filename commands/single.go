@@ -99,7 +99,14 @@ func (r *RunSingleCommand) processBuild(data common.ExecutorData, provider commo
 	}
 
 	config := common.NewConfig()
-	newBuild, err := common.NewBuild(common.NewJob(jobData), jobStore, &r.RunnerConfig, abortSignal, data)
+	newBuild, err := common.NewBuild(
+		common.NewJob(jobData),
+		provider.Create(),
+		jobStore,
+		&r.RunnerConfig,
+		abortSignal,
+		data,
+	)
 	if err != nil {
 		return err
 	}
@@ -121,7 +128,7 @@ func (r *RunSingleCommand) processBuild(data common.ExecutorData, provider commo
 		logTerminationError(logrus.StandardLogger(), "Success", err)
 	}()
 
-	err = newBuild.Run(config, provider, trace)
+	err = newBuild.Run(config, trace)
 
 	r.postBuild()
 

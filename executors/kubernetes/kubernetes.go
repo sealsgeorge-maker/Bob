@@ -2934,7 +2934,7 @@ func (s *executor) getExecutorIoWriters() (io.WriteCloser, io.WriteCloser) {
 		s.BuildLogger.Stream(buildlogger.StreamWorkLevel, buildlogger.Stderr)
 }
 
-func newExecutor() *executor {
+func newExecutor() common.Executor {
 	e := &executor{
 		AbstractExecutor: executors.AbstractExecutor{
 			ExecutorOptions: executorOptions,

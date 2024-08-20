@@ -802,12 +802,20 @@ func (mr *RunCommand) processBuildOnRunner(
 		return err
 	}
 
-	store, err := provider.GetStore(runner)
-	if err != nil {
-		return err
+	executor := provider.Create()
+	if executor == nil {
+		return errors.New("failed to create executor")
 	}
 
-	// Receive a new build
+	store := common.NewNoopStore()
+	if _, isStatefulExecutor := executor.(common.StatefulExecutor); isStatefulExecutor {
+		store, err = provider.GetStore(runner)
+		if err != nil {
+			return err
+		}
+	}
+
+	// Receive a new job
 	trace, job, err := mr.requestJob(runner, sessionInfo, store.Job())
 	if err != nil || job == nil {
 		return err
@@ -815,12 +823,24 @@ func (mr *RunCommand) processBuildOnRunner(
 	defer func() { mr.traceOutcome(trace, err) }()
 
 	// Create a new build
-	build, err := common.NewBuild(job, store.Job(), runner, mr.abortBuilds, executorData)
+	build, err := common.NewBuild(
+		job,
+		executor,
+		store.Job(),
+		runner,
+		mr.abortBuilds,
+		executorData,
+	)
 	if err != nil {
 		return err
 	}
 	build.Session = buildSession
 	build.ArtifactUploader = mr.network.UploadRawArtifacts
+
+	err = provider.GetFeatures(&build.ExecutorFeatures)
+	if err != nil {
+		return fmt.Errorf("retrieving executor features: %w", err)
+	}
 
 	trace.SetDebugModeEnabled(build.IsDebugModeEnabled())
 
@@ -846,7 +866,7 @@ func (mr *RunCommand) processBuildOnRunner(
 	mr.requeueRunner(runner, runners)
 
 	// Process a build
-	err = build.Run(mr.getConfig(), provider, trace)
+	err = build.Run(mr.getConfig(), trace)
 	// TODO:
 	_ = store.Job().Remove(job.ID)
 	return err

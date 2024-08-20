@@ -153,6 +153,7 @@ func (e *AbstractExecutor) Cleanup() {
 	e.SetCurrentStage(common.ExecutorStageCleanup)
 }
 
+// TODO: Do we need these two?
 func (e *AbstractExecutor) GetCurrentStage() common.ExecutorStage {
 	e.stageLock.RLock()
 	defer e.stageLock.RUnlock()

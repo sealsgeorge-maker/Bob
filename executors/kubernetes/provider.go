@@ -13,7 +13,7 @@ type executorProvider struct {
 
 func (e executorProvider) GetStore(config *common.RunnerConfig) (*common.Store, error) {
 	if config.Store == nil || config.Store.Name == "" {
-		return common.NewStore(common.NoopJobStore{}), nil
+		return common.NewNoopStore(), nil
 	}
 
 	var jobStore common.JobStore

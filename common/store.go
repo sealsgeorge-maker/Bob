@@ -10,6 +10,10 @@ func NewStore(jobStore JobStore) *Store {
 	}
 }
 
+func NewNoopStore() *Store {
+	return NewStore(NoopJobStore{})
+}
+
 func (s *Store) Job() JobStore {
 	return s.job
 }
