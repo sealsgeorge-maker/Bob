@@ -26,6 +26,7 @@ type jobRuntimeStateInner struct {
 	Retries          int               `json:"retries"`
 	BuildState       BuildRuntimeState `json:"state"`
 	Stage            BuildStage        `json:"stage"`
+	JobState         JobState          `json:"job_state"`
 	HealthCheckAt    TimeRFC3339       `json:"health_check_at"`
 	StartedAt        TimeRFC3339       `json:"started_at"`
 	SentTrace        int64             `json:"sent_trace"`
@@ -66,7 +67,7 @@ func (s *JobRuntimeState) SetBuildState(state BuildRuntimeState) {
 	}
 
 	s.inner.BuildState = state
-	s.NotifyChanged()
+	//s.NotifyChanged()
 }
 
 func (s *JobRuntimeState) GetBuildState() BuildRuntimeState {
@@ -78,11 +79,7 @@ func (s *JobRuntimeState) GetBuildState() BuildRuntimeState {
 func (s *JobRuntimeState) SetStage(stage BuildStage) {
 	s.Lock()
 	defer s.Unlock()
-
-	if s.inner.Stage != stage {
-		s.inner.Stage = stage
-		s.NotifyChanged()
-	}
+	s.inner.Stage = stage
 }
 
 func (s *JobRuntimeState) GetStage() BuildStage {
@@ -96,7 +93,6 @@ func (s *JobRuntimeState) UpdateHealth() {
 	defer s.Unlock()
 
 	s.inner.HealthCheckAt = NewTimeRFC3339(time.Now())
-	s.NotifyChanged()
 }
 
 func (s *JobRuntimeState) GetHealthCheckAt() time.Time {
@@ -119,17 +115,13 @@ func (s *JobRuntimeState) Resume() {
 
 	s.inner.Retries++
 	s.resumedFromStage = stage
-	s.NotifyChanged()
 }
 
 func (s *JobRuntimeState) SetSentTrace(offset int64) {
 	s.Lock()
 	defer s.Unlock()
 
-	if s.inner.SentTrace != offset {
-		s.inner.SentTrace = offset
-		s.NotifyChanged()
-	}
+	s.inner.SentTrace = offset
 }
 
 func (s *JobRuntimeState) GetSentTrace() int64 {
@@ -139,8 +131,6 @@ func (s *JobRuntimeState) GetSentTrace() int64 {
 }
 
 func (s *JobRuntimeState) GetStartedAt() time.Time {
-	s.RLock()
-	defer s.RUnlock()
 	return s.inner.StartedAt.Time
 }
 
@@ -149,22 +139,10 @@ func (s *JobRuntimeState) SetExecutorMetadata(metadata any) {
 	defer s.Unlock()
 
 	s.inner.ExecutorMetadata = metadata
-	s.NotifyChanged()
 }
 
 func (s *JobRuntimeState) GetExecutorMetadata() any {
 	s.RLock()
 	defer s.RUnlock()
 	return s.inner.ExecutorMetadata
-}
-
-func (s *JobRuntimeState) NotifyChanged() {
-	select {
-	case s.notifCh <- struct{}{}:
-	default:
-	}
-}
-
-func (s *JobRuntimeState) OnChangeChan() <-chan struct{} {
-	return s.notifCh
 }

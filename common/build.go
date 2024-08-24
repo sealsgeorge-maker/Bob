@@ -1009,7 +1009,6 @@ func (b *Build) setExecutorStageResolver(resolver func() ExecutorStage) {
 	b.executorStageResolver = resolver
 }
 
-// TODO: is this needed or do we need to use a different method from the new ones?
 func (b *Build) CurrentExecutorStage() ExecutorStage {
 	b.statusLock.Lock()
 	defer b.statusLock.Unlock()
@@ -1166,7 +1165,6 @@ func (b *Build) runResolveSecrets(trace JobTrace) error {
 
 func (b *Build) wrapBuildSectionResume(stage BuildStage, trace JobTrace, run func() error) func() error {
 	return func() error {
-		defer b.Job.State.NotifyChanged()
 		if b.Job.State.resumedFromStage == stage {
 			defer trace.Enable()
 		}

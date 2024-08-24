@@ -82,7 +82,8 @@ func runAt(t time.Time, f func()) runAtTask {
 
 type RunCommand struct {
 	configOptionsWithListenAddress
-	network common.Network
+	network    common.Network
+	jobManager common.JobManager
 
 	healthHelper healthHelper
 	buildsHelper buildsHelper
@@ -815,12 +816,18 @@ func (mr *RunCommand) processBuildOnRunner(
 		}
 	}
 
+	manager := common.NewStatefulJobManager(mr.network, store.Job(), network.JobTraceProvider{})
+
 	// Receive a new job
-	trace, job, err := mr.requestJob(runner, sessionInfo, store.Job())
+	trace, job, err := mr.requestJob(runner, sessionInfo, manager)
 	if err != nil || job == nil {
 		return err
 	}
 	defer func() { mr.traceOutcome(trace, err) }()
+
+	if job.State.IsResumed() {
+		trace.Disable()
+	}
 
 	// Create a new build
 	build, err := common.NewBuild(
@@ -927,7 +934,7 @@ func (mr *RunCommand) createSession(provider common.ExecutorProvider) (*session.
 func (mr *RunCommand) requestJob(
 	runner *common.RunnerConfig,
 	sessionInfo *common.SessionInfo,
-	jobStore common.JobStore,
+	manager common.JobManager,
 ) (common.JobTrace, *common.Job, error) {
 	mr.log().WithField("runner", runner.ShortDescription()).Debug("Acquiring request slot")
 	if !mr.buildsHelper.acquireRequest(runner) {
@@ -937,27 +944,13 @@ func (mr *RunCommand) requestJob(
 	}
 	defer mr.buildsHelper.releaseRequest(runner)
 
-	job, err := jobStore.FindJobToResume()
-	if err != nil {
-		// TODO: distinguish between errors that should fail and errors that should print
-		return nil, nil, err
+	job, healthy := mr.doJobRequest(context.Background(), manager, runner, sessionInfo)
+	mr.healthHelper.markHealth(runner, healthy)
+	if job == nil {
+		return nil, nil, nil
 	}
 
-	if job != nil {
-		// TODO: should we check early the job status and fail if e.g. it's been cancelled?
-		job.State.Resume()
-		mr.healthHelper.markHealth(runner, true)
-	} else {
-		jobResponse, healthy := mr.doJobRequest(context.Background(), runner, sessionInfo)
-		mr.healthHelper.markHealth(runner, healthy)
-		if jobResponse == nil {
-			return nil, nil, nil
-		}
-
-		job = common.NewJob(jobResponse)
-	}
-
-	jobStore.SubscribeSave(job)
+	//jobStore.SubscribeSave(job)
 
 	// Make sure to always close output
 	jobCredentials := &common.JobCredentials{
@@ -965,7 +958,7 @@ func (mr *RunCommand) requestJob(
 		Token: job.Token,
 	}
 
-	trace, err := mr.network.ProcessJob(*runner, jobCredentials, job.State.GetSentTrace())
+	trace, err := manager.ProcessJob(*runner, jobCredentials, job.State.GetSentTrace())
 	if err != nil {
 		jobInfo := common.UpdateJobInfo{
 			ID:            jobCredentials.ID,
@@ -974,15 +967,9 @@ func (mr *RunCommand) requestJob(
 		}
 
 		// send failure once
-		mr.network.UpdateJob(*runner, jobCredentials, jobInfo)
+		manager.UpdateJob(*runner, jobCredentials, jobInfo)
 		return nil, nil, err
 	}
-
-	if job.State.IsResumed() {
-		trace.Disable()
-	}
-
-	trace.SetOnSentTraceFunc(job.State.SetSentTrace)
 
 	if err := errors.Join(job.UnsupportedOptions(), job.StepsShim()); err != nil {
 		_, _ = trace.Write([]byte(err.Error() + "\n"))
@@ -1004,9 +991,10 @@ func (mr *RunCommand) requestJob(
 // caused by interrupt signals or process execution finalization
 func (mr *RunCommand) doJobRequest(
 	ctx context.Context,
+	manager common.JobManager,
 	runner *common.RunnerConfig,
 	sessionInfo *common.SessionInfo,
-) (*common.JobResponse, bool) {
+) (*common.Job, bool) {
 	// Terminate opened requests to GitLab when interrupt signal
 	// is broadcast.
 	ctx, cancelFn := context.WithCancel(ctx)
@@ -1022,7 +1010,7 @@ func (mr *RunCommand) doJobRequest(
 		}
 	}()
 
-	return mr.network.RequestJob(ctx, *runner, sessionInfo)
+	return manager.RequestJob(ctx, *runner, sessionInfo)
 }
 
 // requeueRunner feeds the runners channel in a non-blocking way. This replicates the

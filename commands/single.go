@@ -98,8 +98,9 @@ func (r *RunSingleCommand) processBuild(data common.ExecutorData, provider commo
 		return nil
 	}
 
-	config := common.NewConfig()
-	newBuild, err := common.NewBuild(
+	// TODO:
+	_ = common.NewConfig()
+	_, err := common.NewBuild(
 		common.NewJob(jobData),
 		provider.Create(),
 		jobStore,
@@ -111,28 +112,29 @@ func (r *RunSingleCommand) processBuild(data common.ExecutorData, provider commo
 		return err
 	}
 
-	jobCredentials := &common.JobCredentials{
-		ID:    jobData.ID,
-		Token: jobData.Token,
-	}
+	return nil
+	//jobCredentials := &common.JobCredentials{
+	//	ID:    jobData.ID,
+	//	Token: jobData.Token,
+	//}
 	// TODO: startOffset?
-	trace, err := r.network.ProcessJob(r.RunnerConfig, jobCredentials, 0)
-	if err != nil {
-		return err
-	}
+	//trace, err := r.network.ProcessJob(r.RunnerConfig, jobCredentials, 0)
+	//if err != nil {
+	//	return err
+	//}
 
-	trace.SetDebugModeEnabled(newBuild.IsDebugModeEnabled())
-
-	defer func() {
-		err := trace.Success()
-		logTerminationError(logrus.StandardLogger(), "Success", err)
-	}()
-
-	err = newBuild.Run(config, trace)
-
-	r.postBuild()
-
-	return err
+	//trace.SetDebugModeEnabled(newBuild.IsDebugModeEnabled())
+	//
+	//defer func() {
+	//	err := trace.Success()
+	//	logTerminationError(logrus.StandardLogger(), "Success", err)
+	//}()
+	//
+	//err = newBuild.Run(config, trace)
+	//
+	//r.postBuild()
+	//
+	//return err
 }
 
 func (r *RunSingleCommand) checkFinishedConditions() {

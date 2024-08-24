@@ -920,7 +920,6 @@ type JobTrace interface {
 	Success() error
 	Fail(err error, failureData JobFailureData) error
 	SetCancelFunc(cancelFunc context.CancelFunc)
-	SetOnSentTraceFunc(onSentTraceFunc OnSentTraceFunc)
 	Cancel() bool
 	SetAbortFunc(abortFunc context.CancelFunc)
 	Abort() bool
@@ -930,6 +929,7 @@ type JobTrace interface {
 	IsStdout() bool
 	Disable()
 	Enable()
+	Start()
 }
 
 type UpdateJobResult struct {
@@ -953,6 +953,14 @@ func NewPatchTraceResult(sentOffset int, state PatchState, newUpdateInterval int
 	}
 }
 
+type JobManager interface {
+	RequestJob(ctx context.Context, config RunnerConfig, sessionInfo *SessionInfo) (*Job, bool)
+	ProcessJob(config RunnerConfig, buildCredentials *JobCredentials, startOffset int64) (JobTrace, error)
+	UpdateJob(config RunnerConfig, jobCredentials *JobCredentials, jobInfo UpdateJobInfo) UpdateJobResult
+	PatchTrace(config RunnerConfig, jobCredentials *JobCredentials, content []byte,
+		startOffset int, debugModeEnabled bool) PatchTraceResult
+}
+
 //go:generate mockery --name=Network --inpackage
 type Network interface {
 	SetConnectionMaxAge(time.Duration)
@@ -962,11 +970,11 @@ type Network interface {
 	UnregisterRunnerManager(config RunnerCredentials, systemID string) bool
 	ResetToken(runner RunnerCredentials, systemID string) *ResetTokenResponse
 	ResetTokenWithPAT(runner RunnerCredentials, systemID string, pat string) *ResetTokenResponse
+	DownloadArtifacts(config JobCredentials, artifactsFile io.WriteCloser, directDownload *bool) DownloadState
+	UploadRawArtifacts(config JobCredentials, reader io.ReadCloser, options ArtifactsOptions) (UploadState, string)
+
 	RequestJob(ctx context.Context, config RunnerConfig, sessionInfo *SessionInfo) (*JobResponse, bool)
 	UpdateJob(config RunnerConfig, jobCredentials *JobCredentials, jobInfo UpdateJobInfo) UpdateJobResult
 	PatchTrace(config RunnerConfig, jobCredentials *JobCredentials, content []byte,
 		startOffset int, debugModeEnabled bool) PatchTraceResult
-	DownloadArtifacts(config JobCredentials, artifactsFile io.WriteCloser, directDownload *bool) DownloadState
-	UploadRawArtifacts(config JobCredentials, reader io.ReadCloser, options ArtifactsOptions) (UploadState, string)
-	ProcessJob(config RunnerConfig, buildCredentials *JobCredentials, startOffset int64) (JobTrace, error)
 }

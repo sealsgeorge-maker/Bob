@@ -12,24 +12,13 @@ import (
 )
 
 type JobStore interface {
-	// TODO: on save update HealthCheck too
-	SubscribeSave(job *Job)
-	OnSaveErrChan() <-chan error
 	Load(jobID int64) (*Job, error)
 	Remove(jobID int64) error
-	FindJobToResume() (*Job, error)
+	RequestJob() (*Job, error)
 	Close() error
 }
 
 type NoopJobStore struct{}
-
-func (n NoopJobStore) SubscribeSave(_ *Job) {
-}
-
-func (n NoopJobStore) OnSaveErrChan() <-chan error {
-	// TODO: can this be nil?
-	return nil
-}
 
 func (n NoopJobStore) Load(_ int64) (*Job, error) {
 	return nil, nil
@@ -39,7 +28,7 @@ func (n NoopJobStore) Remove(_ int64) error {
 	return nil
 }
 
-func (n NoopJobStore) FindJobToResume() (*Job, error) {
+func (n NoopJobStore) RequestJob() (*Job, error) {
 	return nil, nil
 }
 
@@ -47,7 +36,6 @@ func (n NoopJobStore) Close() error {
 	return nil
 }
 
-// TODO: DRY autosaving
 type FileJobStore struct {
 	context context.Context
 	cancel  func()
@@ -71,7 +59,7 @@ func NewFileJobStore(dir string, runner *RunnerConfig) *FileJobStore {
 	}
 }
 
-func (f *FileJobStore) FindJobToResume() (*Job, error) {
+func (f *FileJobStore) RequestJob() (*Job, error) {
 	files, err := os.ReadDir(f.dir)
 	if err != nil {
 		return nil, err
@@ -126,25 +114,25 @@ func (f *FileJobStore) statePath(jobID int64) string {
 	return filepath.Join(f.dir, fmt.Sprintf("state.job.%d.runner.%s-%s.json", jobID, f.runner.Name, f.runner.ShortDescription()))
 }
 
-func (f *FileJobStore) SubscribeSave(job *Job) {
-	go func() {
-		for {
-			select {
-			case <-f.context.Done():
-				return
-			case <-job.State.OnChangeChan():
-				if err := f.save(job); err != nil {
-					select {
-					case f.onSaveErrChan <- err:
-					default:
-					}
-
-				}
-			}
-		}
-
-	}()
-}
+//func (f *FileJobStore) SubscribeSave(job *Job) {
+//	go func() {
+//		for {
+//			select {
+//			case <-f.context.Done():
+//				return
+//			case <-job.State.OnChangeChan():
+//				if err := f.save(job); err != nil {
+//					select {
+//					case f.onSaveErrChan <- err:
+//					default:
+//					}
+//
+//				}
+//			}
+//		}
+//
+//	}()
+//}
 
 func (f *FileJobStore) save(job *Job) error {
 	file := f.statePath(job.ID)

@@ -8,16 +8,13 @@ import (
 )
 
 type Trace struct {
-	Writer          io.Writer
-	cancelFunc      context.CancelFunc
-	abortFunc       context.CancelFunc
-	onSentTraceFunc OnSentTraceFunc
-	mutex           sync.Mutex
+	Writer     io.Writer
+	cancelFunc context.CancelFunc
+	abortFunc  context.CancelFunc
+	mutex      sync.Mutex
 }
 
 const ExitCodeUnsupportedOptions = 3
-
-type OnSentTraceFunc func(sentTraceLen int64)
 
 type JobFailureData struct {
 	Reason   JobFailureReason
@@ -92,10 +89,6 @@ func (s *Trace) SetSupportedFailureReasonMapper(f SupportedFailureReasonMapper) 
 
 func (s *Trace) IsStdout() bool {
 	return true
-}
-
-func (s *Trace) SetOnSentTraceFunc(onSentTraceFunc OnSentTraceFunc) {
-	s.onSentTraceFunc = onSentTraceFunc
 }
 
 func (s *Trace) Enable() {

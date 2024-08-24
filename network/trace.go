@@ -23,13 +23,12 @@ var (
 )
 
 type clientJobTrace struct {
-	client          common.Network
-	config          common.RunnerConfig
-	jobCredentials  *common.JobCredentials
-	id              int64
-	cancelFunc      context.CancelFunc
-	abortFunc       context.CancelFunc
-	onSentTraceFunc common.OnSentTraceFunc
+	jobManager     common.JobManager
+	config         common.RunnerConfig
+	jobCredentials *common.JobCredentials
+	id             int64
+	cancelFunc     context.CancelFunc
+	abortFunc      context.CancelFunc
 
 	debugModeEnabled bool
 
@@ -108,10 +107,6 @@ func (c *clientJobTrace) SetCancelFunc(cancelFunc context.CancelFunc) {
 	defer c.lock.Unlock()
 
 	c.cancelFunc = cancelFunc
-}
-
-func (c *clientJobTrace) SetOnSentTraceFunc(onSentTraceFunc common.OnSentTraceFunc) {
-	c.onSentTraceFunc = onSentTraceFunc
 }
 
 // Cancel consumes the function set by SetCancelFunc.
@@ -206,7 +201,7 @@ func (c *clientJobTrace) ensureNonEmptyFailureReason(reason common.JobFailureRea
 	return reason
 }
 
-func (c *clientJobTrace) start() {
+func (c *clientJobTrace) Start() {
 	c.finished = make(chan bool)
 	c.state = common.Running
 	c.setupLogLimit()
@@ -328,7 +323,7 @@ func (c *clientJobTrace) sendPatch() common.PatchTraceResult {
 		return common.PatchTraceResult{State: common.PatchSucceeded}
 	}
 
-	result := c.client.PatchTrace(c.config, c.jobCredentials, content, int(sentTrace), c.debugModeEnabled)
+	result := c.jobManager.PatchTrace(c.config, c.jobCredentials, content, int(sentTrace), c.debugModeEnabled)
 
 	c.setUpdateInterval(result.NewUpdateInterval)
 
@@ -338,8 +333,6 @@ func (c *clientJobTrace) sendPatch() common.PatchTraceResult {
 		sentOffset := int64(result.SentOffset)
 		c.sentTrace = sentOffset
 		c.lock.Unlock()
-
-		c.onSentTraceFunc(sentOffset)
 	}
 
 	return result
@@ -392,7 +385,7 @@ func (c *clientJobTrace) touchJob() common.UpdateJobResult {
 		},
 	}
 
-	result := c.client.UpdateJob(c.config, c.jobCredentials, jobInfo)
+	result := c.jobManager.UpdateJob(c.config, c.jobCredentials, jobInfo)
 
 	c.setUpdateInterval(result.NewUpdateInterval)
 
@@ -421,7 +414,7 @@ func (c *clientJobTrace) sendUpdate() common.UpdateState {
 		ExitCode: c.exitCode,
 	}
 
-	result := c.client.UpdateJob(c.config, c.jobCredentials, jobInfo)
+	result := c.jobManager.UpdateJob(c.config, c.jobCredentials, jobInfo)
 
 	c.setUpdateInterval(result.NewUpdateInterval)
 
@@ -475,19 +468,22 @@ func (c *clientJobTrace) SetDebugModeEnabled(isEnabled bool) {
 	c.debugModeEnabled = isEnabled
 }
 
-func newJobTrace(
-	client common.Network,
+type JobTraceProvider struct {
+}
+
+func (JobTraceProvider) New(
+	jobManager common.JobManager,
 	config common.RunnerConfig,
 	jobCredentials *common.JobCredentials,
 	startOffset int64,
-) (*clientJobTrace, error) {
+) (common.JobTrace, error) {
 	buffer, err := trace.New(trace.WithOffset(startOffset))
 	if err != nil {
 		return nil, err
 	}
 
 	return &clientJobTrace{
-		client:                client,
+		jobManager:            jobManager,
 		config:                config,
 		buffer:                buffer,
 		jobCredentials:        jobCredentials,
