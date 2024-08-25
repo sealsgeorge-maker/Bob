@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"encoding/gob"
-	"encoding/json"
 	"errors"
 	"fmt"
 
@@ -20,60 +19,86 @@ func init() {
 }
 
 type executorStateMetadata struct {
-	Credentials *api.Secret   `json:"credentials"`
 	Pod         *api.Pod      `json:"pod"`
+	Credentials *api.Secret   `json:"credentials"`
 	Services    []api.Service `json:"services"`
 	Offset      int64         `json:"offset"`
 }
 
-// GobEncode implements the gob.GobEncoder interface for executorStateMetadata
-// We need only the Name and Namespace of the resources as all else will be restored
+type encodedExecutorStateMetadata struct {
+	Pod         string
+	Credentials string
+	Services    []string
+	Namespace   string
+	Offset      int64
+}
+
+// GobEncode will strip any extra fields from the api objects. We shouldn't store the entire object
+// but instead fetch a fresh one on Resume
 func (e *executorStateMetadata) GobEncode() ([]byte, error) {
 	if e.Pod == nil {
 		return nil, nil
 	}
 
-	obj := executorStateMetadata{}
+	obj := encodedExecutorStateMetadata{
+		Pod:         e.Pod.Name,
+		Credentials: e.Credentials.Name,
+		Services: func() []string {
+			services := make([]string, len(e.Services))
+			for i, service := range e.Services {
+				services[i] = service.Name
+			}
 
-	obj.Pod = &api.Pod{}
-	obj.Pod.Name = e.Pod.Name
-	obj.Pod.Namespace = e.Pod.Namespace
-
-	obj.Credentials = &api.Secret{}
-	obj.Credentials.Name = e.Credentials.Name
-	obj.Credentials.Namespace = e.Credentials.Namespace
-
-	obj.Services = make([]api.Service, len(e.Services))
-	for i, service := range e.Services {
-		obj.Services[i] = api.Service{}
-		obj.Services[i].Name = service.Name
-		obj.Services[i].Namespace = service.Namespace
+			return services
+		}(),
+		Offset:    e.Offset,
+		Namespace: e.Pod.Namespace,
 	}
-
-	obj.Offset = e.Offset
 
 	var buf bytes.Buffer
 	err := gob.NewEncoder(&buf).Encode(&obj)
 	return buf.Bytes(), err
 }
 
-func (s *executor) StateMetadata() any {
+func (e *executorStateMetadata) GobDecode(data []byte) error {
+	// same as encode but backwards
+	var obj encodedExecutorStateMetadata
+	err := gob.NewDecoder(bytes.NewReader(data)).Decode(&obj)
+	if err != nil {
+		return err
+	}
+
+	e.Pod = &api.Pod{}
+	e.Pod.Name = obj.Pod
+	e.Pod.Namespace = obj.Namespace
+
+	e.Credentials = &api.Secret{}
+	e.Credentials.Name = obj.Credentials
+	e.Credentials.Namespace = obj.Namespace
+
+	e.Services = make([]api.Service, len(obj.Services))
+	for i, service := range obj.Services {
+		e.Services[i] = api.Service{}
+		e.Services[i].Name = service
+		e.Services[i].Namespace = obj.Namespace
+	}
+
+	e.Offset = obj.Offset
+
+	return nil
+}
+
+func (s *executor) GetState() any {
 	return s.state
 }
 
-func (s *executor) SetStateMetadata(metadata any) {
-	// When loaded from the store this is a map[string]any, we need to convert it
-	state, ok := metadata.(*executorStateMetadata)
+func (s *executor) SetState(state any) bool {
+	m, ok := state.(*executorStateMetadata)
 	if ok {
-		s.state = state
-		return
+		s.state = m
 	}
 
-	// TODO: Load store metadata better?
-	// TODO: this is probably 100% of the cases
-	b, _ := json.Marshal(metadata)
-	_ = json.Unmarshal(b, &state)
-	s.state = state
+	return ok
 }
 
 func (s *executor) canRestore() error {

@@ -69,7 +69,7 @@ func decodeJob(file string) (*jobFileEntry, error) {
 	defer f.Close()
 
 	decoder := gob.NewDecoder(f)
-	job := new(Job)
+	job := NewJob(nil)
 	if err := decoder.Decode(job); err != nil {
 		return nil, err
 	}

@@ -359,39 +359,35 @@ func (b *Build) executeStage(ctx context.Context, buildStage BuildStage, trace J
 		Predefined: getPredefinedEnv(buildStage),
 	}
 
-	var run func() error
-	if statefulExecutor, ok := b.executor.(StatefulExecutor); ok && b.Job.State.IsResumed() {
-		run = b.sectionRunRestore(statefulExecutor, cmd)
-	} else {
-		run = b.sectionRun(buildStage, b.executor, cmd)
-	}
-
 	section := helpers.BuildSection{
 		Name:        string(buildStage),
 		SkipMetrics: !b.JobResponse.Features.TraceSections,
-		Run:         b.wrapBuildSectionResume(buildStage, trace, run),
+		Run: func() error {
+			// Prepare sections need to have their trace disabled during the whole stage
+			// the script stage needs to have it disabled only when the usual log of build stage
+			// is printed. Afterward, the Resume method will be called which by definition
+			// will create new logs if necessary which will be OK to be repeated if the executor
+			// is configured that way.
+			_ = b.buildPrepareSectionEnableTrace(buildStage, trace, func() error {
+				b.logger.Println(fmt.Sprintf(
+					"%s%s%s",
+					helpers.ANSI_BOLD_CYAN,
+					GetStageDescription(buildStage),
+					helpers.ANSI_RESET,
+				))
+
+				return nil
+			})
+
+			if statefulExecutor, ok := b.executor.(StatefulExecutor); ok && b.Job.State.IsResumed() {
+				return statefulExecutor.Resume(cmd)
+			}
+
+			return b.executor.Run(cmd)
+		},
 	}
 
 	return section.Execute(&b.logger)
-}
-
-func (b *Build) sectionRun(buildStage BuildStage, executor Executor, cmd ExecutorCommand) func() error {
-	return func() error {
-		b.logger.Println(fmt.Sprintf(
-			"%s%s%s",
-			helpers.ANSI_BOLD_CYAN,
-			GetStageDescription(buildStage),
-			helpers.ANSI_RESET,
-		))
-
-		return executor.Run(cmd)
-	}
-}
-
-func (b *Build) sectionRunRestore(executor StatefulExecutor, cmd ExecutorCommand) func() error {
-	return func() error {
-		return executor.Resume(cmd)
-	}
 }
 
 // getPredefinedEnv returns whether a stage should be executed on
@@ -819,7 +815,9 @@ func (b *Build) runPrepareStage(
 ) error {
 	for tries := 0; tries < PreparationRetries; tries++ {
 		b.setExecutorStageResolver(b.executor.GetCurrentStage)
-		b.initializeJobExecutorMetadata(b.executor)
+		if err := b.initializeJobExecutorMetadata(b.executor); err != nil {
+			return err
+		}
 
 		retry, err := b.runPrepare(b.executor, options)
 		if !retry && err == nil {
@@ -836,15 +834,19 @@ func (b *Build) runPrepareStage(
 	return nil
 }
 
-func (b *Build) initializeJobExecutorMetadata(executor Executor) {
+func (b *Build) initializeJobExecutorMetadata(executor Executor) error {
 	if statefulExecutor, ok := executor.(StatefulExecutor); ok {
-		jobExecutorMetadata := b.Job.State.GetExecutorMetadata()
-		if jobExecutorMetadata == nil {
-			b.Job.State.SetExecutorMetadata(statefulExecutor.StateMetadata())
+		executorState := b.Job.State.GetExecutorState()
+		if executorState == nil {
+			b.Job.State.SetExecutorState(statefulExecutor.GetState())
 		} else {
-			statefulExecutor.SetStateMetadata(jobExecutorMetadata)
+			if !statefulExecutor.SetState(executorState) {
+				return errors.New("failed to restore executor state")
+			}
 		}
 	}
+
+	return nil
 }
 
 // TODO: test this and/or make it better?
@@ -1123,56 +1125,58 @@ func (b *Build) runResolveSecrets(trace JobTrace) error {
 	section := helpers.BuildSection{
 		Name:        string(BuildStageResolveSecrets),
 		SkipMetrics: !b.JobResponse.Features.TraceSections,
-		Run: b.wrapBuildSectionResume(BuildStageResolveSecrets, trace, func() error {
-			logger := buildlogger.New(trace, b.Log(), buildlogger.Options{
-				Timestamping: b.IsFeatureFlagOn(featureflags.UseTimestamps),
+		Run: func() error {
+			return b.buildPrepareSectionEnableTrace(BuildStageResolveSecrets, trace, func() error {
+				logger := buildlogger.New(trace, b.Log(), buildlogger.Options{
+					Timestamping: b.IsFeatureFlagOn(featureflags.UseTimestamps),
+				})
+				defer logger.Close()
+
+				resolver, err := b.secretsResolver(&logger, GetSecretResolverRegistry(), b.IsFeatureFlagOn)
+				if err != nil {
+					return fmt.Errorf("creating secrets resolver: %w", err)
+				}
+
+				variables, err := resolver.Resolve(b.Secrets)
+				if err != nil {
+					return fmt.Errorf("resolving secrets: %w", err)
+				}
+
+				b.secretsVariables = variables
+				b.RefreshAllVariables()
+
+				return nil
 			})
-			defer logger.Close()
-
-			resolver, err := b.secretsResolver(&logger, GetSecretResolverRegistry(), b.IsFeatureFlagOn)
-			if err != nil {
-				return fmt.Errorf("creating secrets resolver: %w", err)
-			}
-
-			variables, err := resolver.Resolve(b.Secrets)
-			if err != nil {
-				return fmt.Errorf("resolving secrets: %w", err)
-			}
-
-			b.secretsVariables = variables
-			b.RefreshAllVariables()
-
-			return nil
-		}),
+		},
 	}
 
 	return section.Execute(&b.logger)
 }
 
-func (b *Build) wrapBuildSectionResume(stage BuildStage, trace JobTrace, run func() error) func() error {
-	return func() error {
-		if b.Job.State.resumedFromStage == stage {
-			defer trace.Enable()
-		}
-
-		return run()
+func (b *Build) buildPrepareSectionEnableTrace(stage BuildStage, trace JobTrace, prepare func() error) error {
+	if b.Job.State.resumedFromStage == stage {
+		defer trace.Enable()
 	}
+
+	return prepare()
 }
 
 func (b *Build) runBuildPrepare(options ExecutorPrepareOptions, trace JobTrace) error {
 	section := helpers.BuildSection{
 		Name:        string(BuildStagePrepareExecutor),
 		SkipMetrics: !b.JobResponse.Features.TraceSections,
-		Run: b.wrapBuildSectionResume(BuildStagePrepareExecutor, trace, func() error {
-			b.logger.Println(fmt.Sprintf(
-				"%sPreparing the %q executor%s",
-				helpers.ANSI_BOLD_CYAN,
-				b.Runner.Executor,
-				helpers.ANSI_RESET,
-			))
+		Run: func() error {
+			return b.buildPrepareSectionEnableTrace(BuildStagePrepareExecutor, trace, func() error {
+				b.logger.Println(fmt.Sprintf(
+					"%sPreparing the %q executor%s",
+					helpers.ANSI_BOLD_CYAN,
+					b.Runner.Executor,
+					helpers.ANSI_RESET,
+				))
 
-			return b.runPrepareStage(options, b.logger)
-		}),
+				return b.runPrepareStage(options, b.logger)
+			})
+		},
 	}
 
 	return section.Execute(&b.logger)

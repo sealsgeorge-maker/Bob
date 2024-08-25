@@ -9,8 +9,8 @@ import (
 type StatefulExecutor interface {
 	Restore(ctx context.Context) error
 	Resume(cmd ExecutorCommand) error
-	StateMetadata() any
-	SetStateMetadata(any)
+	GetState() any
+	SetState(any) bool
 }
 
 // JobRuntimeState represents the state of a job that can be serialized to a store.
@@ -20,14 +20,14 @@ type JobRuntimeState struct {
 
 	resumedFromStage BuildStage
 
-	Retries          int               `json:"retries"`
-	BuildState       BuildRuntimeState `json:"state"`
-	Stage            BuildStage        `json:"stage"`
-	JobState         JobState          `json:"job_state"`
-	HealthCheckAt    TimeRFC3339       `json:"health_check_at"`
-	StartedAt        TimeRFC3339       `json:"started_at"`
-	SentTrace        int64             `json:"sent_trace"`
-	ExecutorMetadata any               `json:"executor_metadata"`
+	Retries               int               `json:"retries"`
+	BuildState            BuildRuntimeState `json:"state"`
+	Stage                 BuildStage        `json:"stage"`
+	JobState              JobState          `json:"job_state"`
+	HealthCheckAt         TimeRFC3339       `json:"health_check_at"`
+	StartedAt             TimeRFC3339       `json:"started_at"`
+	SentTrace             int64             `json:"sent_trace"`
+	ExecutorStateMetadata any               `json:"executor_metadata"`
 }
 
 func NewJobRuntimeState() *JobRuntimeState {
@@ -117,15 +117,14 @@ func (s *JobRuntimeState) GetStartedAt() time.Time {
 	return s.StartedAt.Time
 }
 
-func (s *JobRuntimeState) SetExecutorMetadata(metadata any) {
+func (s *JobRuntimeState) SetExecutorState(state any) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-
-	s.ExecutorMetadata = metadata
+	s.ExecutorStateMetadata = state
 }
 
-func (s *JobRuntimeState) GetExecutorMetadata() any {
+func (s *JobRuntimeState) GetExecutorState() any {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	return s.ExecutorMetadata
+	return s.ExecutorStateMetadata
 }

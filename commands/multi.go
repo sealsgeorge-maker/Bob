@@ -808,12 +808,16 @@ func (mr *RunCommand) processBuildOnRunner(
 		return errors.New("failed to create executor")
 	}
 
-	store := common.NewNoopStore()
+	var store *common.Store
 	if _, isStatefulExecutor := executor.(common.StatefulExecutor); isStatefulExecutor {
 		store, err = provider.GetStore(runner)
 		if err != nil {
 			return err
 		}
+	}
+
+	if store == nil {
+		store = common.NewNoopStore()
 	}
 
 	manager := common.NewStatefulJobManager(mr.network, store.Job(), network.JobTraceProvider{})
