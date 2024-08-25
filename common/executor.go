@@ -121,6 +121,8 @@ type ExecutorProvider interface {
 	GetFeatures(features *FeaturesInfo) error
 	// GetConfigInfo extracts metadata about the config the executor is using, e.g. GPUs.
 	GetConfigInfo(input *RunnerConfig, output *ConfigInfo)
+	// GetSupportedStores returns a list of supported stores for the executor
+	GetSupportedStores() []string
 	// GetStore returns a singleton store instance per runner. Stores are used to store data between separate manager runs.
 	GetStore(config *RunnerConfig) (*Store, error)
 	// GetDefaultShell returns the name of the default shell for the executor.

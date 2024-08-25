@@ -20,19 +20,18 @@ type JobRuntimeState struct {
 
 	resumedFromStage BuildStage
 
-	Retries               int               `json:"retries"`
-	BuildState            BuildRuntimeState `json:"state"`
-	Stage                 BuildStage        `json:"stage"`
-	JobState              JobState          `json:"job_state"`
-	HealthCheckAt         TimeRFC3339       `json:"health_check_at"`
-	StartedAt             TimeRFC3339       `json:"started_at"`
-	SentTrace             int64             `json:"sent_trace"`
-	ExecutorStateMetadata any               `json:"executor_metadata"`
+	Retries               int
+	BuildState            BuildRuntimeState
+	Stage                 BuildStage
+	JobState              JobState
+	HealthCheckAt         time.Time
+	StartedAt             time.Time
+	SentTrace             int64
+	ExecutorStateMetadata any
 }
 
 func NewJobRuntimeState() *JobRuntimeState {
-	now := NewTimeRFC3339(time.Now())
-
+	now := time.Now()
 	return &JobRuntimeState{
 		HealthCheckAt: now,
 		StartedAt:     now,
@@ -75,13 +74,13 @@ func (s *JobRuntimeState) UpdateHealth() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	s.HealthCheckAt = NewTimeRFC3339(time.Now())
+	s.HealthCheckAt = time.Now()
 }
 
 func (s *JobRuntimeState) GetHealthCheckAt() time.Time {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	return s.HealthCheckAt.Time
+	return s.HealthCheckAt
 }
 
 func (s *JobRuntimeState) IsResumed() bool {
@@ -114,7 +113,7 @@ func (s *JobRuntimeState) GetSentTrace() int64 {
 }
 
 func (s *JobRuntimeState) GetStartedAt() time.Time {
-	return s.StartedAt.Time
+	return s.StartedAt
 }
 
 func (s *JobRuntimeState) SetExecutorState(state any) {

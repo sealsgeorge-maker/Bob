@@ -954,16 +954,10 @@ func NewPatchTraceResult(sentOffset int, state PatchState, newUpdateInterval int
 	}
 }
 
-type JobManager interface {
-	RequestJob(ctx context.Context, config RunnerConfig, sessionInfo *SessionInfo) (*Job, bool)
-	ProcessJob(config RunnerConfig, buildCredentials *JobCredentials, startOffset int64) (JobTrace, error)
-	UpdateJob(config RunnerConfig, jobCredentials *JobCredentials, jobInfo UpdateJobInfo) UpdateJobResult
-	PatchTrace(config RunnerConfig, jobCredentials *JobCredentials, content []byte,
-		startOffset int, debugModeEnabled bool) PatchTraceResult
-}
-
 //go:generate mockery --name=Network --inpackage
 type Network interface {
+	JobAPI[*JobResponse]
+
 	SetConnectionMaxAge(time.Duration)
 	RegisterRunner(config RunnerCredentials, parameters RegisterRunnerParameters) *RegisterRunnerResponse
 	VerifyRunner(config RunnerCredentials, systemID string) *VerifyRunnerResponse
@@ -973,9 +967,4 @@ type Network interface {
 	ResetTokenWithPAT(runner RunnerCredentials, systemID string, pat string) *ResetTokenResponse
 	DownloadArtifacts(config JobCredentials, artifactsFile io.WriteCloser, directDownload *bool) DownloadState
 	UploadRawArtifacts(config JobCredentials, reader io.ReadCloser, options ArtifactsOptions) (UploadState, string)
-
-	RequestJob(ctx context.Context, config RunnerConfig, sessionInfo *SessionInfo) (*JobResponse, bool)
-	UpdateJob(config RunnerConfig, jobCredentials *JobCredentials, jobInfo UpdateJobInfo) UpdateJobResult
-	PatchTrace(config RunnerConfig, jobCredentials *JobCredentials, content []byte,
-		startOffset int, debugModeEnabled bool) PatchTraceResult
 }

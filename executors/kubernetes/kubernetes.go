@@ -2988,13 +2988,13 @@ func featuresFn(features *common.FeaturesInfo) {
 }
 
 func init() {
-	common.RegisterExecutorProvider(common.ExecutorKubernetes, executorProvider{
-		DefaultExecutorProvider: executors.DefaultExecutorProvider{
-			Creator: func() common.Executor {
-				return newExecutor()
-			},
-			FeaturesUpdater:  featuresFn,
-			DefaultShellName: executorOptions.Shell.Shell,
+	common.RegisterExecutorProvider(common.ExecutorKubernetes, executors.DefaultExecutorProvider{
+		Creator: func() common.Executor {
+			return newExecutor()
 		},
-	})
+		FeaturesUpdater:  featuresFn,
+		DefaultShellName: executorOptions.Shell.Shell,
+		SupportedStores:  []string{"file"},
+	},
+	)
 }

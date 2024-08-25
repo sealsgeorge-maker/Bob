@@ -5,6 +5,19 @@ import (
 	"time"
 )
 
+type JobAPI[T any] interface {
+	RequestJob(ctx context.Context, config RunnerConfig, sessionInfo *SessionInfo) (T, bool)
+	UpdateJob(config RunnerConfig, jobCredentials *JobCredentials, jobInfo UpdateJobInfo) UpdateJobResult
+	PatchTrace(config RunnerConfig, jobCredentials *JobCredentials, content []byte,
+		startOffset int, debugModeEnabled bool) PatchTraceResult
+}
+
+type JobManager interface {
+	JobAPI[*Job]
+
+	ProcessJob(config RunnerConfig, buildCredentials *JobCredentials, startOffset int64) (JobTrace, error)
+}
+
 type JobTraceProvider interface {
 	New(jobManager JobManager, config RunnerConfig, jobCredentials *JobCredentials, startOffset int64) (JobTrace, error)
 }

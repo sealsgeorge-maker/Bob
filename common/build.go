@@ -835,50 +835,35 @@ func (b *Build) runPrepareStage(
 }
 
 func (b *Build) initializeJobExecutorMetadata(executor Executor) error {
-	if statefulExecutor, ok := executor.(StatefulExecutor); ok {
-		executorState := b.Job.State.GetExecutorState()
-		if executorState == nil {
-			b.Job.State.SetExecutorState(statefulExecutor.GetState())
-		} else {
-			if !statefulExecutor.SetState(executorState) {
-				return errors.New("failed to restore executor state")
-			}
+	var statefulExecutor StatefulExecutor
+	var ok bool
+	if statefulExecutor, ok = executor.(StatefulExecutor); !ok {
+		return nil
+	}
+
+	executorState := b.Job.State.GetExecutorState()
+	if executorState == nil {
+		b.Job.State.SetExecutorState(statefulExecutor.GetState())
+	} else {
+		if !statefulExecutor.SetState(executorState) {
+			return errors.New("failed to restore executor state")
 		}
 	}
 
 	return nil
 }
 
-// TODO: test this and/or make it better?
 func (b *Build) runPrepare(executor Executor, opts ExecutorPrepareOptions) (bool, error) {
-	var prepareFuncs []func() error
-	prepareFuncs = append(prepareFuncs, func() error {
-		// Prepare needs to be called first to ensure the executor is ready
-		return executor.Prepare(opts)
-	})
-
-	if executor, ok := executor.(StatefulExecutor); ok && b.Job.State.IsResumed() {
-		prepareFuncs = append(prepareFuncs, func() error {
-			return executor.Restore(opts.Context)
-		})
+	err := executor.Prepare(opts)
+	if err := b.handleBuildError(executor, opts, err); err != nil {
+		return false, err
 	}
 
-	var softErr error
-	for _, fn := range prepareFuncs {
-		err := fn()
-		if err == nil {
-			continue
-		}
-
-		if err := b.handleBuildError(executor, opts, err); err != nil {
-			return false, err
-		}
-
-		softErr = err
-		break
+	if statefulExecutor, ok := executor.(StatefulExecutor); ok && b.Job.State.IsResumed() {
+		return false, statefulExecutor.Restore(opts.Context)
 	}
 
-	return softErr != nil, softErr
+	return false, nil
 }
 
 func (b *Build) handleBuildError(executor Executor, opts ExecutorPrepareOptions, err error) error {

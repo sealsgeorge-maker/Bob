@@ -2,6 +2,7 @@ package executors
 
 import (
 	"errors"
+	"fmt"
 
 	"gitlab.com/gitlab-org/gitlab-runner/common"
 )
@@ -10,6 +11,7 @@ type DefaultExecutorProvider struct {
 	Creator          func() common.Executor
 	FeaturesUpdater  func(features *common.FeaturesInfo)
 	ConfigUpdater    func(input *common.RunnerConfig, output *common.ConfigInfo)
+	SupportedStores  []string
 	DefaultShellName string
 }
 
@@ -39,10 +41,6 @@ func (e DefaultExecutorProvider) GetFeatures(features *common.FeaturesInfo) erro
 	return nil
 }
 
-func (e DefaultExecutorProvider) GetStore(_ *common.RunnerConfig) (*common.Store, error) {
-	return common.NewStore(common.NoopJobStore{}), nil
-}
-
 func (e DefaultExecutorProvider) GetConfigInfo(input *common.RunnerConfig, output *common.ConfigInfo) {
 	if e.ConfigUpdater == nil {
 		return
@@ -53,4 +51,40 @@ func (e DefaultExecutorProvider) GetConfigInfo(input *common.RunnerConfig, outpu
 
 func (e DefaultExecutorProvider) GetDefaultShell() string {
 	return e.DefaultShellName
+}
+
+func (e DefaultExecutorProvider) GetSupportedStores() []string {
+	return e.SupportedStores
+}
+
+func (e DefaultExecutorProvider) GetStore(config *common.RunnerConfig) (*common.Store, error) {
+	if config.Store == nil || config.Store.Name == "" {
+		return common.NewNoopStore(), nil
+	}
+
+	var found bool
+	for _, store := range e.GetSupportedStores() {
+		if store == config.Store.Name {
+			found = true
+			break
+		}
+	}
+
+	if !found {
+		return nil, fmt.Errorf("store %q is not supported by executor", config.Store.Name)
+	}
+
+	var jobStore common.JobStore
+	var err error
+	switch config.Store.Name {
+	case "file":
+		jobStore, err = common.NewJobFileStore(config.Store.File.Path)
+	}
+
+	if err != nil {
+		fmt.Println("Store create err", err)
+		return nil, nil
+	}
+
+	return common.NewStore(jobStore), nil
 }
