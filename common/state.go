@@ -2,7 +2,6 @@ package common
 
 import (
 	"context"
-	"encoding/json"
 	"sync"
 	"time"
 )
@@ -14,15 +13,13 @@ type StatefulExecutor interface {
 	SetStateMetadata(any)
 }
 
+// JobRuntimeState represents the state of a job that can be serialized to a store.
+// All public fields must be accessed through their respective getters and setters.
 type JobRuntimeState struct {
-	sync.RWMutex
+	mu sync.RWMutex
 
-	inner            jobRuntimeStateInner
 	resumedFromStage BuildStage
-	notifCh          chan struct{}
-}
 
-type jobRuntimeStateInner struct {
 	Retries          int               `json:"retries"`
 	BuildState       BuildRuntimeState `json:"state"`
 	Stage            BuildStage        `json:"stage"`
@@ -34,115 +31,101 @@ type jobRuntimeStateInner struct {
 }
 
 func NewJobRuntimeState() *JobRuntimeState {
+	now := NewTimeRFC3339(time.Now())
+
 	return &JobRuntimeState{
-		inner: jobRuntimeStateInner{
-			Retries:       0,
-			HealthCheckAt: NewTimeRFC3339(time.Now()),
-			StartedAt:     NewTimeRFC3339(time.Now()),
-		},
-
-		notifCh: make(chan struct{}),
+		HealthCheckAt: now,
+		StartedAt:     now,
 	}
-}
-
-func (s *JobRuntimeState) MarshalJSON() ([]byte, error) {
-	return json.Marshal(s.inner)
-}
-
-func (s *JobRuntimeState) UnmarshalJSON(b []byte) error {
-	*s = *NewJobRuntimeState()
-	return json.Unmarshal(b, &s.inner)
 }
 
 func (s *JobRuntimeState) SetBuildState(state BuildRuntimeState) {
-	s.Lock()
-	defer s.Unlock()
+	s.mu.Lock()
+	defer s.mu.Unlock()
 
-	isSameState := s.inner.BuildState == state
 	// The first time a state is set it's pending. Anything else means going back, and we don't want that.
-	isStateAlreadySet := state == BuildRunStatePending && s.inner.BuildState != ""
+	isStateAlreadySet := state == BuildRunStatePending && s.BuildState != ""
 
-	if isSameState || isStateAlreadySet {
+	if isStateAlreadySet {
 		return
 	}
 
-	s.inner.BuildState = state
-	//s.NotifyChanged()
+	s.BuildState = state
 }
 
 func (s *JobRuntimeState) GetBuildState() BuildRuntimeState {
-	s.RLock()
-	defer s.RUnlock()
-	return s.inner.BuildState
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.BuildState
 }
 
 func (s *JobRuntimeState) SetStage(stage BuildStage) {
-	s.Lock()
-	defer s.Unlock()
-	s.inner.Stage = stage
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.Stage = stage
 }
 
 func (s *JobRuntimeState) GetStage() BuildStage {
-	s.RLock()
-	defer s.RUnlock()
-	return s.inner.Stage
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.Stage
 }
 
 func (s *JobRuntimeState) UpdateHealth() {
-	s.Lock()
-	defer s.Unlock()
+	s.mu.Lock()
+	defer s.mu.Unlock()
 
-	s.inner.HealthCheckAt = NewTimeRFC3339(time.Now())
+	s.HealthCheckAt = NewTimeRFC3339(time.Now())
 }
 
 func (s *JobRuntimeState) GetHealthCheckAt() time.Time {
-	s.RLock()
-	defer s.RUnlock()
-	return s.inner.HealthCheckAt.Time
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.HealthCheckAt.Time
 }
 
 func (s *JobRuntimeState) IsResumed() bool {
-	s.RLock()
-	defer s.RUnlock()
-	return s.inner.Retries > 0
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.Retries > 0
 }
 
 func (s *JobRuntimeState) Resume() {
 	stage := s.GetStage()
 
-	s.Lock()
-	defer s.Unlock()
+	s.mu.Lock()
+	defer s.mu.Unlock()
 
-	s.inner.Retries++
+	s.Retries++
 	s.resumedFromStage = stage
 }
 
 func (s *JobRuntimeState) SetSentTrace(offset int64) {
-	s.Lock()
-	defer s.Unlock()
+	s.mu.Lock()
+	defer s.mu.Unlock()
 
-	s.inner.SentTrace = offset
+	s.SentTrace = offset
 }
 
 func (s *JobRuntimeState) GetSentTrace() int64 {
-	s.RLock()
-	defer s.RUnlock()
-	return s.inner.SentTrace
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.SentTrace
 }
 
 func (s *JobRuntimeState) GetStartedAt() time.Time {
-	return s.inner.StartedAt.Time
+	return s.StartedAt.Time
 }
 
 func (s *JobRuntimeState) SetExecutorMetadata(metadata any) {
-	s.Lock()
-	defer s.Unlock()
+	s.mu.Lock()
+	defer s.mu.Unlock()
 
-	s.inner.ExecutorMetadata = metadata
+	s.ExecutorMetadata = metadata
 }
 
 func (s *JobRuntimeState) GetExecutorMetadata() any {
-	s.RLock()
-	defer s.RUnlock()
-	return s.inner.ExecutorMetadata
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.ExecutorMetadata
 }

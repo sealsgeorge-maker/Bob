@@ -36,7 +36,7 @@ type clientJobTrace struct {
 
 	lock     sync.RWMutex
 	state    common.JobState
-	finished chan bool
+	finished chan struct{}
 
 	failureReason                common.JobFailureReason
 	supportedFailureReasonMapper common.SupportedFailureReasonMapper
@@ -202,7 +202,7 @@ func (c *clientJobTrace) ensureNonEmptyFailureReason(reason common.JobFailureRea
 }
 
 func (c *clientJobTrace) Start() {
-	c.finished = make(chan bool)
+	c.finished = make(chan struct{})
 	c.state = common.Running
 	c.setupLogLimit()
 	go c.watch()
@@ -262,7 +262,7 @@ func (c *clientJobTrace) finalUpdate() error {
 
 func (c *clientJobTrace) finish() error {
 	c.buffer.Finish()
-	c.finished <- true
+	close(c.finished)
 	err := retry.NewNoValue(retry.New().WithMaxTries(c.finalUpdateTriesCount), func() error {
 		return c.finalUpdate()
 	}).Run()
@@ -466,6 +466,10 @@ func (c *clientJobTrace) setupLogLimit() {
 
 func (c *clientJobTrace) SetDebugModeEnabled(isEnabled bool) {
 	c.debugModeEnabled = isEnabled
+}
+
+func (c *clientJobTrace) Done() <-chan struct{} {
+	return c.finished
 }
 
 type JobTraceProvider struct {

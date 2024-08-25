@@ -307,7 +307,8 @@ func (b *Build) StartBuild(
 
 //nolint:funlen
 func (b *Build) executeStage(ctx context.Context, buildStage BuildStage, trace JobTrace) error {
-	if b.Job.State.resumedFromStage != buildStage {
+	// TODO:
+	if b.Job.State.resumedFromStage != "" && b.Job.State.resumedFromStage != buildStage {
 		return nil
 	}
 
@@ -1025,8 +1026,6 @@ func (b *Build) Run(globalConfig *Config, trace JobTrace) (err error) {
 	ctx, cancel := context.WithTimeout(context.Background(), b.GetBuildContextTimeout())
 	defer cancel()
 
-	go b.updateExecutionStateHealth(ctx)
-
 	// These defers are ordered because runBuild could panic and the recover needs to handle that panic.
 	// setTraceStatus needs to be last since it needs a correct error value to report the job's status
 	defer func() { b.setTraceStatus(trace, err) }()
@@ -1082,19 +1081,6 @@ func (b *Build) Run(globalConfig *Config, trace JobTrace) (err error) {
 	b.executor.Finish(err)
 
 	return err
-}
-
-func (b *Build) updateExecutionStateHealth(ctx context.Context) {
-	// TODO: make timeout time in filter and this ticker interval configurable in the store
-	t := time.NewTicker(10 * time.Second)
-	for {
-		select {
-		case <-t.C:
-			b.Job.State.UpdateHealth()
-		case <-ctx.Done():
-			return
-		}
-	}
 }
 
 func (b *Build) logUsedImages() {

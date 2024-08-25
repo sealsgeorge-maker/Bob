@@ -2950,7 +2950,9 @@ func newExecutor() common.Executor {
 		},
 		getKubeConfig:        getKubeClientConfig,
 		windowsKernelVersion: os_helpers.LocalKernelVersion,
-		state:                &executorStateMetadata{},
+		state: &executorStateMetadata{
+			executorStateMetadataInner: &executorStateMetadataInner{},
+		},
 	}
 
 	e.newLogProcessor = func(offset int64) logProcessor {

@@ -17,11 +17,17 @@ func (e executorProvider) GetStore(config *common.RunnerConfig) (*common.Store, 
 	}
 
 	var jobStore common.JobStore
+	var err error
 	switch config.Store.Name {
 	case "file":
-		jobStore = common.NewFileJobStore(config.Store.File.Path, config)
+		jobStore, err = common.NewJobFileStore(config.Store.File.Path)
 	default:
 		return nil, fmt.Errorf("invalid store name %q", config.Store.Name)
+	}
+
+	if err != nil {
+		fmt.Println("Store create err", err)
+		return nil, nil
 	}
 
 	return common.NewStore(jobStore), nil

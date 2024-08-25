@@ -1,7 +1,9 @@
 package kubernetes
 
 import (
+	"bytes"
 	"context"
+	"encoding/gob"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -13,6 +15,10 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 )
 
+func init() {
+	gob.Register(&executorStateMetadata{})
+}
+
 type executorStateMetadata struct {
 	Credentials *api.Secret   `json:"credentials"`
 	Pod         *api.Pod      `json:"pod"`
@@ -20,9 +26,9 @@ type executorStateMetadata struct {
 	Offset      int64         `json:"offset"`
 }
 
-// MarshalJSON implements the json.Marshaler interface for executorStateMetadata
+// GobEncode implements the gob.GobEncoder interface for executorStateMetadata
 // We need only the Name and Namespace of the resources as all else will be restored
-func (e *executorStateMetadata) MarshalJSON() ([]byte, error) {
+func (e *executorStateMetadata) GobEncode() ([]byte, error) {
 	if e.Pod == nil {
 		return nil, nil
 	}
@@ -46,7 +52,9 @@ func (e *executorStateMetadata) MarshalJSON() ([]byte, error) {
 
 	obj.Offset = e.Offset
 
-	return json.Marshal(obj)
+	var buf bytes.Buffer
+	err := gob.NewEncoder(&buf).Encode(&obj)
+	return buf.Bytes(), err
 }
 
 func (s *executor) StateMetadata() any {

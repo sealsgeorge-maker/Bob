@@ -930,6 +930,7 @@ type JobTrace interface {
 	Disable()
 	Enable()
 	Start()
+	Done() <-chan struct{}
 }
 
 type UpdateJobResult struct {
