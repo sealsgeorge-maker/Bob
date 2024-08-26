@@ -61,7 +61,6 @@ func (e *executorStateMetadata) GobEncode() ([]byte, error) {
 }
 
 func (e *executorStateMetadata) GobDecode(data []byte) error {
-	// same as encode but backwards
 	var obj encodedExecutorStateMetadata
 	err := gob.NewDecoder(bytes.NewReader(data)).Decode(&obj)
 	if err != nil {
