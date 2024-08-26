@@ -207,10 +207,7 @@ func (r *RunSingleCommand) Execute(c *cli.Context) {
 			logrus.Warningln("Executor update:", err)
 		}
 
-		store, err := executorProvider.GetStore(&r.RunnerConfig)
-		if err != nil {
-			// TODO:
-		}
+		store := executorProvider.GetStore(&r.RunnerConfig)
 
 		pErr := r.processBuild(data, executorProvider, store.Job(), abortSignal)
 		if pErr != nil {

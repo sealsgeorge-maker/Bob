@@ -2,6 +2,7 @@ package common
 
 import (
 	"context"
+	"fmt"
 	"time"
 )
 
@@ -72,18 +73,15 @@ func (s *StatefulJobManager) ProcessJob(config RunnerConfig, buildCredentials *J
 		// TODO: improve
 		for {
 			select {
-			case <-time.After(10 * time.Second):
+			case <-time.After(5 * time.Second):
 				s.updateJobStore(JobStoreUpdate{update: JobStoreUpdateHealth})
 			case <-trace.Done():
+				if err := s.store.Remove(s.job); err != nil {
+					// TODO: log
+					fmt.Println("Removing job error", err)
+				}
 				return
 			}
-		}
-	}()
-
-	go func() {
-		<-trace.Done()
-		if err := s.store.Remove(s.job.ID); err != nil {
-			// TODO: log
 		}
 	}()
 
@@ -91,17 +89,15 @@ func (s *StatefulJobManager) ProcessJob(config RunnerConfig, buildCredentials *J
 }
 
 func (s *StatefulJobManager) updateJobStore(update JobStoreUpdate) {
-	// TODO: should this be async and where?
 	go func() {
 		if err := s.store.Update(s.job, update); err != nil {
-			// TODO: log
+			// TODO:
+			fmt.Println("Error updating job store:", err)
 		}
 	}()
 }
 
 func (s *StatefulJobManager) UpdateJob(config RunnerConfig, jobCredentials *JobCredentials, jobInfo UpdateJobInfo) UpdateJobResult {
-	// Updates job state
-
 	// Job states translate directly to build states
 	// TODO: ?
 	s.updateJobStore(JobStoreUpdate{

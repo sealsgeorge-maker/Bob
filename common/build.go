@@ -814,12 +814,16 @@ func (b *Build) runPrepareStage(
 	logger buildlogger.Logger,
 ) error {
 	for tries := 0; tries < PreparationRetries; tries++ {
+		if tries > 0 {
+			b.executor.Cleanup()
+		}
+
 		b.setExecutorStageResolver(b.executor.GetCurrentStage)
 		if err := b.initializeJobExecutorMetadata(b.executor); err != nil {
 			return err
 		}
 
-		retry, err := b.runPrepare(b.executor, options)
+		retry, err := b.runPrepare(options)
 		if !retry && err == nil {
 			return nil
 		} else if !retry && err != nil {
@@ -844,30 +848,30 @@ func (b *Build) initializeJobExecutorMetadata(executor Executor) error {
 	executorState := b.Job.State.GetExecutorState()
 	if executorState == nil {
 		b.Job.State.SetExecutorState(statefulExecutor.GetState())
-	} else {
-		if !statefulExecutor.SetState(executorState) {
-			return errors.New("failed to restore executor state")
-		}
+		return nil
+	}
+
+	if !statefulExecutor.SetState(executorState) {
+		return errors.New("failed to restore executor state")
 	}
 
 	return nil
 }
 
-func (b *Build) runPrepare(executor Executor, opts ExecutorPrepareOptions) (bool, error) {
-	err := executor.Prepare(opts)
-	if err := b.handleBuildError(executor, opts, err); err != nil {
+func (b *Build) runPrepare(opts ExecutorPrepareOptions) (bool, error) {
+	err := b.executor.Prepare(opts)
+	if err := b.handleBuildError(opts, err); err != nil {
 		return false, err
 	}
 
-	if statefulExecutor, ok := executor.(StatefulExecutor); ok && b.Job.State.IsResumed() {
+	if statefulExecutor, ok := b.executor.(StatefulExecutor); ok && b.Job.State.IsResumed() {
 		return false, statefulExecutor.Restore(opts.Context)
 	}
 
 	return false, nil
 }
 
-func (b *Build) handleBuildError(executor Executor, opts ExecutorPrepareOptions, err error) error {
-	executor.Cleanup()
+func (b *Build) handleBuildError(opts ExecutorPrepareOptions, err error) error {
 	var buildErr *BuildError
 	if errors.As(err, &buildErr) {
 		return err

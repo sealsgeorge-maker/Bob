@@ -7,11 +7,16 @@ import (
 	"path/filepath"
 	"sync"
 	"time"
+
+	"gitlab.com/gitlab-org/gitlab-runner/debounce"
 )
 
 type JobFileStore struct {
-	dir  string
-	data []*jobFileEntry
+	dataMutex sync.Mutex
+
+	dir       string
+	data      []*jobFileEntry
+	debouncer *debounce.Debouncer
 }
 
 type jobFileEntry struct {
@@ -31,8 +36,9 @@ func NewJobFileStore(dir string) (*JobFileStore, error) {
 	}
 
 	return &JobFileStore{
-		dir:  dir,
-		data: data,
+		dir:       dir,
+		data:      data,
+		debouncer: debounce.New(5*time.Second, 3),
 	}, nil
 }
 
@@ -81,6 +87,9 @@ func decodeJob(file string) (*jobFileEntry, error) {
 }
 
 func (f *JobFileStore) Request() (*Job, error) {
+	f.dataMutex.Lock()
+	defer f.dataMutex.Unlock()
+
 	// TODO: move this to the memory store
 	for _, entry := range f.data {
 		running := entry.Job.State.GetBuildState() == BuildRunRuntimeRunning
@@ -97,8 +106,6 @@ func (f *JobFileStore) Request() (*Job, error) {
 	return nil, nil
 }
 
-var once sync.Once
-
 func (f *JobFileStore) Update(job *Job, update JobStoreUpdate) error {
 	// TODO: move this to memory store too
 	switch update.update {
@@ -112,21 +119,13 @@ func (f *JobFileStore) Update(job *Job, update JobStoreUpdate) error {
 		job.State.Resume()
 	}
 
-	once.Do(func() {
-		go func() {
-			for {
-				time.Sleep(time.Second)
-				fmt.Println("save", f.save(job))
-			}
-		}()
+	return f.debouncer.Do(func() error {
+		fmt.Println("Saving file")
+		return f.save(job)
 	})
-
-	return nil
-	//return f.save(job)
 }
 
 func (f *JobFileStore) save(job *Job) error {
-	// TODO: queue and etc.
 	filename := filepath.Join(f.dir, fmt.Sprintf("%v.state", job.ID))
 
 	file, err := os.OpenFile(filename, os.O_CREATE|os.O_RDWR|os.O_TRUNC|os.O_APPEND, 0600)
@@ -139,6 +138,16 @@ func (f *JobFileStore) save(job *Job) error {
 	return encoder.Encode(job)
 }
 
-func (f *JobFileStore) Remove(jobID int64) error {
+func (f *JobFileStore) Remove(job *Job) error {
+	f.dataMutex.Lock()
+	defer f.dataMutex.Unlock()
+
+	for i, entry := range f.data {
+		if entry.Job.ID == job.ID {
+			f.data = append(f.data[:i], f.data[i+1:]...)
+			return os.Remove(entry.file)
+		}
+	}
+
 	return nil
 }

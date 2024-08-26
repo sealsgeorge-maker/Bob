@@ -57,9 +57,11 @@ func (e DefaultExecutorProvider) GetSupportedStores() []string {
 	return e.SupportedStores
 }
 
-func (e DefaultExecutorProvider) GetStore(config *common.RunnerConfig) (*common.Store, error) {
+func (e DefaultExecutorProvider) GetStore(config *common.RunnerConfig) *common.Store {
+	noop := common.NewNoopStore()
+
 	if config.Store == nil || config.Store.Name == "" {
-		return common.NewNoopStore(), nil
+		return noop
 	}
 
 	var found bool
@@ -71,7 +73,9 @@ func (e DefaultExecutorProvider) GetStore(config *common.RunnerConfig) (*common.
 	}
 
 	if !found {
-		return nil, fmt.Errorf("store %q is not supported by executor", config.Store.Name)
+		// TODO: warn
+		fmt.Println("Store is not supported by executor", config.Store.Name)
+		return noop
 	}
 
 	var jobStore common.JobStore
@@ -82,9 +86,10 @@ func (e DefaultExecutorProvider) GetStore(config *common.RunnerConfig) (*common.
 	}
 
 	if err != nil {
+		// TODO: warn
 		fmt.Println("Store create err", err)
-		return nil, nil
+		return noop
 	}
 
-	return common.NewStore(jobStore), nil
+	return common.NewStore(jobStore)
 }

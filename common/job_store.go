@@ -1,9 +1,9 @@
 package common
 
 type JobStore interface {
-	Remove(jobID int64) error
 	Request() (*Job, error)
-	Update(job *Job, update JobStoreUpdate) error
+	Remove(*Job) error
+	Update(*Job, JobStoreUpdate) error
 }
 
 type JobStoreUpdateType string
@@ -23,12 +23,12 @@ type JobStoreUpdate struct {
 
 type NoopJobStore struct{}
 
-func (n NoopJobStore) Remove(_ int64) error {
-	return nil
-}
-
 func (n NoopJobStore) Request() (*Job, error) {
 	return nil, nil
+}
+
+func (n NoopJobStore) Remove(_ *Job) error {
+	return nil
 }
 
 func (n NoopJobStore) Update(_ *Job, _ JobStoreUpdate) error {
