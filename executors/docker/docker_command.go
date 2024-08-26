@@ -28,17 +28,17 @@ const (
 
 type commandExecutor struct {
 	executor
-	helperContainer                 *types.ContainerJSON
-	buildContainer                  *types.ContainerJSON
 	lock                            sync.Mutex
 	terminalWaitForContainerTimeout time.Duration
+
+	state *executorState
 }
 
 func (s *commandExecutor) getBuildContainer() *types.ContainerJSON {
 	s.lock.Lock()
 	defer s.lock.Unlock()
 
-	return s.buildContainer
+	return s.state.buildContainer
 }
 
 func (s *commandExecutor) Prepare(options common.ExecutorPrepareOptions) error {
@@ -100,7 +100,9 @@ func (s *commandExecutor) Run(cmd common.ExecutorCommand) error {
 		s.BuildLogger.Debugln("Executing on", ctr.Name, "the", cmd.Script)
 		s.SetCurrentStage(ExecutorStageRun)
 
-		runErr = s.startAndWatchContainer(cmd.Context, ctr.ID, bytes.NewBufferString(cmd.Script))
+		s.state.offset = 0
+
+		runErr = s.startAndWatchContainer(cmd.Context, ctr.ID, s.state, bytes.NewBufferString(cmd.Script))
 		if !docker.IsErrNotFound(runErr) {
 			return runErr
 		}
@@ -143,8 +145,8 @@ func (s *commandExecutor) hasExistingContainer(containerType string, container *
 }
 
 func (s *commandExecutor) requestPredefinedContainer() (*types.ContainerJSON, error) {
-	if s.hasExistingContainer(predefinedContainerType, s.helperContainer) {
-		return s.helperContainer, nil
+	if s.hasExistingContainer(predefinedContainerType, s.state.helperContainer) {
+		return s.state.helperContainer, nil
 	}
 
 	prebuildImage, err := s.getPrebuiltImage()
@@ -156,7 +158,7 @@ func (s *commandExecutor) requestPredefinedContainer() (*types.ContainerJSON, er
 		Name: prebuildImage.ID,
 	}
 
-	s.helperContainer, err = s.createContainer(
+	s.state.helperContainer, err = s.createContainer(
 		predefinedContainerType,
 		buildImage,
 		s.getHelperImageCmd(),
@@ -166,7 +168,7 @@ func (s *commandExecutor) requestPredefinedContainer() (*types.ContainerJSON, er
 		return nil, err
 	}
 
-	return s.helperContainer, nil
+	return s.state.helperContainer, nil
 }
 
 func (s *commandExecutor) getHelperImageCmd() []string {
@@ -181,12 +183,12 @@ func (s *commandExecutor) requestBuildContainer() (*types.ContainerJSON, error) 
 	s.lock.Lock()
 	defer s.lock.Unlock()
 
-	if s.hasExistingContainer(buildContainerType, s.buildContainer) {
-		return s.buildContainer, nil
+	if s.hasExistingContainer(buildContainerType, s.state.buildContainer) {
+		return s.state.buildContainer, nil
 	}
 
 	var err error
-	s.buildContainer, err = s.createContainer(
+	s.state.buildContainer, err = s.createContainer(
 		buildContainerType,
 		s.Build.Image,
 		s.BuildShell.DockerCommand,
@@ -201,7 +203,7 @@ func (s *commandExecutor) requestBuildContainer() (*types.ContainerJSON, error) 
 		return nil, err
 	}
 
-	return s.buildContainer, nil
+	return s.state.buildContainer, nil
 }
 
 func (s *commandExecutor) changeFilesOwnership() error {
@@ -211,7 +213,7 @@ func (s *commandExecutor) changeFilesOwnership() error {
 
 	dockerExec := exec.NewDocker(s.Context, s.client, s.waiter, s.Build.Log())
 	inspect := user.NewInspect(s.client, dockerExec)
-	imageSHA := s.buildContainer.Image
+	imageSHA := s.state.buildContainer.Image
 	imageName := s.Build.Image.Name
 
 	log := s.Build.Log().WithFields(logrus.Fields{
@@ -232,7 +234,7 @@ func (s *commandExecutor) changeFilesOwnership() error {
 
 	log.Debug("Image doesn't use root user")
 
-	uid, gid, err := getUIDandGID(s.Context, log, inspect, s.buildContainer.ID, imageSHA)
+	uid, gid, err := getUIDandGID(s.Context, log, inspect, s.state.buildContainer.ID, imageSHA)
 	if err != nil {
 		return err
 	}
@@ -348,6 +350,8 @@ func init() {
 					ExecutorOptions: options,
 				},
 			},
+
+			state: &executorState{},
 		}
 
 		e.SetCurrentStage(common.ExecutorStageCreated)
@@ -369,6 +373,7 @@ func init() {
 	common.RegisterExecutorProvider("docker", executors.DefaultExecutorProvider{
 		Creator:          creator,
 		FeaturesUpdater:  featuresUpdater,
+		SupportedStores:  []string{"file"},
 		ConfigUpdater:    configUpdater,
 		DefaultShellName: options.Shell.Shell,
 	})

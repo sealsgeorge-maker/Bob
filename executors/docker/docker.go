@@ -777,13 +777,24 @@ func (e *executor) createHostConfig() (*container.HostConfig, error) {
 	}, nil
 }
 
-func (e *executor) startAndWatchContainer(ctx context.Context, id string, input io.Reader) error {
+func (e *executor) startAndWatchContainer(
+	ctx context.Context,
+	id string,
+	state *executorState,
+	input io.Reader,
+) error {
 	dockerExec := exec.NewDocker(e.Context, e.client, e.waiter, e.Build.Log())
 
-	stdout := e.BuildLogger.Stream(buildlogger.StreamWorkLevel, buildlogger.Stdout)
+	stdout := &stateWriteCloser{
+		WriteCloser: e.BuildLogger.Stream(buildlogger.StreamWorkLevel, buildlogger.Stdout),
+		state:       state,
+	}
 	defer stdout.Close()
 
-	stderr := e.BuildLogger.Stream(buildlogger.StreamWorkLevel, buildlogger.Stderr)
+	stderr := &stateWriteCloser{
+		WriteCloser: e.BuildLogger.Stream(buildlogger.StreamWorkLevel, buildlogger.Stderr),
+		state:       state,
+	}
 	defer stderr.Close()
 
 	streams := exec.IOStreams{
