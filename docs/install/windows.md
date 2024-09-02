@@ -406,7 +406,7 @@ job:
 ### The display resolution is limited to 1024x768
 
 When you run CI/CD Jobs on Windows with Runner executed as a system service, the display resolution is limited to 1024x768.
-This is due to the "Session 0 isolation" feature of Windows: https://learn.microsoft.com/en-us/previous-versions/bb756986(v=msdn.10)?redirectedfrom=MSDN
+This is due to the "Session 0 isolation" feature of Windows. [Read more about Session 0 Isolation](https://learn.microsoft.com/en-us/previous-versions/bb756986(v=msdn.10)?redirectedfrom=MSDN)
 
 To verify this is the case for you, run the following PowerShell script in a job:
 
@@ -420,7 +420,7 @@ Add-Type -AssemblyName System.Windows.Forms
 
 Here's the output of the script when running in the isolates session 0:
 
-```text
+```plaintext
 Current session:
 0
 BitsPerPixel : 0
