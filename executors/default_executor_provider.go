@@ -2,6 +2,7 @@ package executors
 
 import (
 	"errors"
+	"fmt"
 
 	"gitlab.com/gitlab-org/gitlab-runner/common"
 )
@@ -10,6 +11,7 @@ type DefaultExecutorProvider struct {
 	Creator          func() common.Executor
 	FeaturesUpdater  func(features *common.FeaturesInfo)
 	ConfigUpdater    func(input *common.RunnerConfig, output *common.ConfigInfo)
+	SupportedStores  []string
 	DefaultShellName string
 }
 
@@ -49,4 +51,30 @@ func (e DefaultExecutorProvider) GetConfigInfo(input *common.RunnerConfig, outpu
 
 func (e DefaultExecutorProvider) GetDefaultShell() string {
 	return e.DefaultShellName
+}
+
+func (e DefaultExecutorProvider) GetSupportedStores() []string {
+	return e.SupportedStores
+}
+
+func (e DefaultExecutorProvider) GetStore(config *common.RunnerConfig) (*common.Store, error) {
+	noop := common.NewNoopStore()
+
+	if config.Store == nil || config.Store.Name == "" {
+		return noop, nil
+	}
+
+	var found bool
+	for _, store := range e.GetSupportedStores() {
+		if store == config.Store.Name {
+			found = true
+			break
+		}
+	}
+
+	if !found {
+		return noop, fmt.Errorf("store %q is not supported by executor %q", config.Store.Name, config.Executor)
+	}
+
+	return common.NewNoopStore(), nil
 }

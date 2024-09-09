@@ -60,9 +60,10 @@ func newBuild(t *testing.T, jobResponse common.JobResponse, shell string) *commo
 
 	jobResponse.JobInfo = testJobInfo
 
-	build := &common.Build{
-		JobResponse: jobResponse,
-		Runner: &common.RunnerConfig{
+	build := common.NewBuild(
+		common.NewJob(&jobResponse),
+		common.NewNoopStore().Job(),
+		&common.RunnerConfig{
 			RunnerSettings: common.RunnerSettings{
 				BuildsDir: filepath.Join(dir, "builds"),
 				CacheDir:  filepath.Join(dir, "cache"),
@@ -82,11 +83,12 @@ func newBuild(t *testing.T, jobResponse common.JobResponse, shell string) *commo
 				},
 			},
 		},
-		SystemInterrupt: make(chan os.Signal, 1),
-		Session: &session.Session{
-			DisconnectCh: make(chan error),
-			TimeoutCh:    make(chan error),
-		},
+	)
+
+	build.SystemInterrupt = make(chan os.Signal, 1)
+	build.Session = &session.Session{
+		DisconnectCh: make(chan error),
+		TimeoutCh:    make(chan error),
 	}
 
 	return build

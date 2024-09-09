@@ -30,9 +30,10 @@ func TestBuildsHelperCollect(t *testing.T) {
 		shell = "powershell"
 	}
 
-	build := &common.Build{
-		JobResponse: longRunningBuild,
-		Runner: &common.RunnerConfig{
+	build := common.NewBuild(
+		common.NewJob(&longRunningBuild),
+		common.NewNoopStore().Job(),
+		&common.RunnerConfig{
 			RunnerSettings: common.RunnerSettings{
 				BuildsDir: dir,
 				Executor:  "shell",
@@ -40,7 +41,7 @@ func TestBuildsHelperCollect(t *testing.T) {
 			},
 			SystemIDState: common.NewSystemIDState(),
 		},
-	}
+	)
 	trace := &common.Trace{Writer: io.Discard}
 
 	require.NoError(t, build.Runner.SystemIDState.EnsureSystemID())

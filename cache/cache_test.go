@@ -64,11 +64,13 @@ func prepareFakeCreateAdapter(t *testing.T, operationName string, tc cacheOperat
 }
 
 func prepareFakeBuild(tc cacheOperationTest) *common.Build {
-	build := &common.Build{
-		Runner: &common.RunnerConfig{
+	build := common.NewBuild(
+		common.NewJob(&common.JobResponse{}),
+		common.NewNoopStore().Job(),
+		&common.RunnerConfig{
 			RunnerSettings: common.RunnerSettings{},
 		},
-	}
+	)
 
 	if tc.configExists {
 		build.Runner.Cache = &common.CacheConfig{}
@@ -176,16 +178,17 @@ func defaultCacheConfig() *common.CacheConfig {
 }
 
 func defaultBuild(cacheConfig *common.CacheConfig) *common.Build {
-	return &common.Build{
-		JobResponse: common.JobResponse{
+	return common.NewBuild(
+		common.NewJob(&common.JobResponse{
 			JobInfo: common.JobInfo{
 				ProjectID: 10,
 			},
 			RunnerInfo: common.RunnerInfo{
 				Timeout: 3600,
 			},
-		},
-		Runner: &common.RunnerConfig{
+		}),
+		common.NewNoopStore().Job(),
+		&common.RunnerConfig{
 			RunnerCredentials: common.RunnerCredentials{
 				Token: "longtoken",
 			},
@@ -193,7 +196,7 @@ func defaultBuild(cacheConfig *common.CacheConfig) *common.Build {
 				Cache: cacheConfig,
 			},
 		},
-	}
+	)
 }
 
 type generateObjectNameTestCase struct {
@@ -359,13 +362,15 @@ func TestCacheUploadEnv(t *testing.T) {
 			logs, cleanUpHooks := hook.NewHook()
 			defer cleanUpHooks()
 
-			build := &common.Build{
-				Runner: &common.RunnerConfig{
+			build := common.NewBuild(
+				common.NewJob(&common.JobResponse{}),
+				common.NewNoopStore().Job(),
+				&common.RunnerConfig{
 					RunnerSettings: common.RunnerSettings{
 						Cache: tc.cacheConfig,
 					},
 				},
-			}
+			)
 
 			oldCreateAdapter := createAdapter
 			createAdapter = func(_ *common.CacheConfig, timeout time.Duration, objectName string) (Adapter, error) {

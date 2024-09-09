@@ -88,11 +88,13 @@ func runBuildWithJobOutputLimitExceeded(
 ) {
 	for tn, tt := range jobOutputLimitExceededTestCases {
 		t.Run(tn, func(t *testing.T) {
-			build := &common.Build{
-				JobResponse:     tt.jobResponse(t, baseJob),
-				Runner:          config,
-				SystemInterrupt: make(chan os.Signal, 1),
-			}
+			response := tt.jobResponse(t, baseJob)
+			build := common.NewBuild(
+				common.NewJob(&response),
+				common.NewNoopStore().Job(),
+				config,
+			)
+			build.SystemInterrupt = make(chan os.Signal, 1)
 
 			if setup != nil {
 				setup(t, build)

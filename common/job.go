@@ -1,0 +1,164 @@
+package common
+
+import (
+	"context"
+	"time"
+
+	"github.com/sirupsen/logrus"
+)
+
+type JobAPI[T any] interface {
+	RequestJob(ctx context.Context, config RunnerConfig, sessionInfo *SessionInfo) (T, bool)
+	UpdateJob(config RunnerConfig, jobCredentials *JobCredentials, jobInfo UpdateJobInfo) UpdateJobResult
+	PatchTrace(config RunnerConfig, jobCredentials *JobCredentials, content []byte,
+		startOffset int, debugModeEnabled bool) PatchTraceResult
+}
+
+type JobManager interface {
+	JobAPI[*Job]
+
+	ProcessJob(config RunnerConfig, buildCredentials *JobCredentials, startOffset int64) (JobTrace, error)
+}
+
+//go:generate mockery --name=JobTraceProvider --inpackage
+type JobTraceProvider interface {
+	New(jobManager JobManager, config RunnerConfig, jobCredentials *JobCredentials, startOffset int64) (JobTrace, error)
+}
+
+type StatefulJobManager struct {
+	nw            Network
+	store         JobStore
+	traceProvider JobTraceProvider
+	logger        *logrus.Logger
+
+	job *Job
+}
+
+func NewStatefulJobManager(nw Network, store JobStore, traceProvider JobTraceProvider, logger *logrus.Logger) *StatefulJobManager {
+	return &StatefulJobManager{
+		nw:            nw,
+		store:         store,
+		traceProvider: traceProvider,
+		logger:        logger,
+	}
+}
+
+func (s *StatefulJobManager) RequestJob(ctx context.Context, config RunnerConfig, sessionInfo *SessionInfo) (*Job, bool) {
+	job, err := s.store.Request()
+	if err != nil {
+		s.logger.WithError(err).Errorln("Failed to request job from store")
+	}
+
+	if job != nil {
+		s.job = job
+		s.updateJobStore(JobStoreUpdate{ev: JobStoreUpdateResume})
+		return s.job, true
+	}
+
+	jobResponse, healthy := s.nw.RequestJob(ctx, config, sessionInfo)
+	if jobResponse == nil {
+		return nil, healthy
+	}
+
+	s.job = NewJob(jobResponse)
+	return s.job, healthy
+}
+
+func (s *StatefulJobManager) ProcessJob(config RunnerConfig, buildCredentials *JobCredentials, startOffset int64) (JobTrace, error) {
+	trace, err := s.traceProvider.New(s, config, buildCredentials, startOffset)
+	if err != nil {
+		return nil, err
+	}
+
+	trace.Start()
+
+	if s.job.State.IsResumed() {
+		trace.Disable()
+	}
+
+	go s.updateJobHealth(trace, config.Store.GetHealthInterval())
+
+	return trace, nil
+}
+
+func (s *StatefulJobManager) updateJobHealth(trace JobTrace, healthInterval time.Duration) {
+	t := time.NewTicker(healthInterval)
+	defer t.Stop()
+
+	for {
+		select {
+		case <-t.C:
+			s.updateJobStore(JobStoreUpdate{ev: JobStoreUpdateHealth})
+		case <-trace.Done():
+			return
+		}
+	}
+}
+
+func (s *StatefulJobManager) UpdateJob(config RunnerConfig, jobCredentials *JobCredentials, jobInfo UpdateJobInfo) UpdateJobResult {
+	if jobInfo.State == Failed || jobInfo.State == Success {
+		s.updateJobStore(JobStoreUpdate{ev: JobStoreUpdateRemove})
+	}
+
+	return s.nw.UpdateJob(config, jobCredentials, jobInfo)
+}
+
+func (s *StatefulJobManager) PatchTrace(config RunnerConfig, jobCredentials *JobCredentials, content []byte, startOffset int, debugModeEnabled bool) PatchTraceResult {
+	patchResult := s.nw.PatchTrace(config, jobCredentials, content, startOffset, debugModeEnabled)
+	if patchResult.State == PatchSucceeded || patchResult.State == PatchRangeMismatch {
+		s.updateJobStore(JobStoreUpdate{ev: JobStoreUpdateTrace, sentTrace: int64(patchResult.SentOffset)})
+	} else {
+		s.updateJobStore(JobStoreUpdate{ev: JobStoreUpdateHealth})
+	}
+
+	return patchResult
+}
+
+func (s *StatefulJobManager) updateJobStore(update JobStoreUpdate) {
+	s.log().
+		WithField("update", update).
+		Debugln("Processing job event")
+
+	if update.ev == JobStoreUpdateRemove {
+		if err := s.store.Remove(s.job); err != nil {
+			s.log().WithError(err).Errorln("Failed to remove job")
+		}
+
+		return
+	}
+
+	switch update.ev {
+	case JobStoreUpdateHealth:
+		s.job.State.UpdateHealth()
+	case JobStoreUpdateTrace:
+		s.job.State.SetSentTrace(update.sentTrace)
+	case JobStoreUpdateResume:
+		s.job.State.Resume()
+	}
+
+	go func() {
+		if err := s.store.Update(s.job); err != nil {
+			s.log().WithError(err).Errorln("Failed to update job")
+		}
+	}()
+}
+
+func (s *StatefulJobManager) log() *logrus.Entry {
+	if s.job == nil {
+		return s.logger.WithField("job", "nil")
+	}
+
+	return s.logger.WithField("job", s.job.ID)
+}
+
+type Job struct {
+	*JobResponse
+	State *JobRuntimeState
+}
+
+func NewJob(response *JobResponse) *Job {
+	return &Job{
+		JobResponse: response,
+		State:       NewJobRuntimeState(),
+	}
+}

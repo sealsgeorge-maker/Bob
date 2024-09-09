@@ -99,10 +99,11 @@ func TestBuildSuccess(t *testing.T) {
 		successfulBuild, err := common.GetRemoteSuccessfulBuild()
 		require.NoError(t, err)
 
-		build := &common.Build{
-			JobResponse: successfulBuild,
-			Runner:      newRunnerConfig(t, shell),
-		}
+		build := common.NewBuild(
+			common.NewJob(&successfulBuild),
+			common.NewNoopStore().Job(),
+			newRunnerConfig(t, shell),
+		)
 		setupAcquireBuild(t, build)
 
 		require.NoError(t, buildtest.RunBuild(t, build))
@@ -114,10 +115,11 @@ func TestBuildSuccessUsingDockerHost(t *testing.T) {
 		successfulBuild, err := common.GetRemoteSuccessfulBuild()
 		require.NoError(t, err)
 
-		build := &common.Build{
-			JobResponse: successfulBuild,
-			Runner:      newRunnerConfig(t, shell),
-		}
+		build := common.NewBuild(
+			common.NewJob(&successfulBuild),
+			common.NewNoopStore().Job(),
+			newRunnerConfig(t, shell),
+		)
 
 		// explicitly set the docker host, which will override the use of connecting
 		// via "dial-stdio" to ensure this method of connecting is still possible.
@@ -143,10 +145,11 @@ func TestBuildSuccessUsingDockerHostLegacyTunnel(t *testing.T) {
 			Value: "false",
 		})
 
-		build := &common.Build{
-			JobResponse: successfulBuild,
-			Runner:      newRunnerConfig(t, shell),
-		}
+		build := common.NewBuild(
+			common.NewJob(&successfulBuild),
+			common.NewNoopStore().Job(),
+			newRunnerConfig(t, shell),
+		)
 
 		setupAcquireBuild(t, build)
 

@@ -235,9 +235,10 @@ func getTestBuild(t *testing.T, getJobResp func() (common.JobResponse, error)) *
 	jobResponse, err := getJobResp()
 	require.NoError(t, err)
 
-	return &common.Build{
-		JobResponse: jobResponse,
-		Runner: &common.RunnerConfig{
+	return common.NewBuild(
+		common.NewJob(&jobResponse),
+		common.NewNoopStore().Job(),
+		&common.RunnerConfig{
 			RunnerSettings: common.RunnerSettings{
 				Executor: "virtualbox",
 				VirtualBox: &common.VirtualBoxConfig{
@@ -247,7 +248,7 @@ func getTestBuild(t *testing.T, getJobResp func() (common.JobResponse, error)) *
 				SSH: vboxSSHConfig,
 			},
 		},
-	}
+	)
 }
 
 func TestCleanupProjectGitClone(t *testing.T) {

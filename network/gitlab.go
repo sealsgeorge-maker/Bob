@@ -1085,19 +1085,6 @@ func (n *GitLabClient) downloadArtifactFile(
 	return common.DownloadSucceeded
 }
 
-func (n *GitLabClient) ProcessJob(
-	config common.RunnerConfig,
-	jobCredentials *common.JobCredentials,
-) (common.JobTrace, error) {
-	trace, err := newJobTrace(n, config, jobCredentials)
-	if err != nil {
-		return nil, err
-	}
-
-	trace.start()
-	return trace, nil
-}
-
 func (n *GitLabClient) handleResponse(ctx context.Context, res *http.Response, discardBody bool) {
 	if res == nil {
 		return

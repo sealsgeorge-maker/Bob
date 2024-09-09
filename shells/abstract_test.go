@@ -24,17 +24,18 @@ func TestWriteGitSSLConfig(t *testing.T) {
 	expectedURL := "https://example.com:3443"
 
 	shell := AbstractShell{}
-	build := &common.Build{
-		Runner: &common.RunnerConfig{},
-		JobResponse: common.JobResponse{
+	build := common.NewBuild(
+		common.NewJob(&common.JobResponse{
 			GitInfo: common.GitInfo{
 				RepoURL: "https://gitlab-ci-token:xxx@example.com:3443/project/repo.git",
 			},
 			TLSAuthCert: "TLS_CERT",
 			TLSAuthKey:  "TLS_KEY",
 			TLSCAChain:  "CA_CHAIN",
-		},
-	}
+		}),
+		common.NewNoopStore().Job(),
+		&common.RunnerConfig{},
+	)
 
 	mockWriter := new(MockShellWriter)
 	mockWriter.On("EnvVariableKey", tls.VariableCAFile).Return("VariableCAFile").Once()
@@ -108,14 +109,16 @@ func TestWriteWritingArtifactsOnSuccess(t *testing.T) {
 	gitlabURL := "https://example.com:3443"
 
 	shell := AbstractShell{}
-	build := &common.Build{
-		JobResponse: getJobResponseWithMultipleArtifacts(),
-		Runner: &common.RunnerConfig{
+	jobResponse := getJobResponseWithMultipleArtifacts()
+	build := common.NewBuild(
+		common.NewJob(&jobResponse),
+		common.NewNoopStore().Job(),
+		&common.RunnerConfig{
 			RunnerCredentials: common.RunnerCredentials{
 				URL: gitlabURL,
 			},
 		},
-	}
+	)
 	info := common.ShellScriptInfo{
 		RunnerCommand: "gitlab-runner-helper",
 		Build:         build,

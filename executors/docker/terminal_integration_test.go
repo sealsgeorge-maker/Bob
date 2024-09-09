@@ -31,9 +31,10 @@ func TestInteractiveTerminal(t *testing.T) {
 	sess, err := session.NewSession(nil)
 	require.NoError(t, err)
 
-	build := &common.Build{
-		JobResponse: successfulBuild,
-		Runner: &common.RunnerConfig{
+	build := common.NewBuild(
+		common.NewJob(&successfulBuild),
+		common.NewNoopStore().Job(),
+		&common.RunnerConfig{
 			RunnerSettings: common.RunnerSettings{
 				Executor: "docker",
 				Docker: &common.DockerConfig{
@@ -42,8 +43,9 @@ func TestInteractiveTerminal(t *testing.T) {
 				},
 			},
 		},
-		Session: sess,
-	}
+	)
+
+	build.Session = sess
 
 	// Start build
 	go func() {

@@ -166,12 +166,13 @@ func getBuildForOS(t *testing.T, getJobResp func() (common.JobResponse, error)) 
 	jobResp, err := getJobResp()
 	require.NoError(t, err)
 
-	build := common.Build{
-		JobResponse: jobResp,
-		Runner:      getRunnerConfigForOS(t),
-	}
+	build := common.NewBuild(
+		common.NewJob(&jobResp),
+		common.NewNoopStore().Job(),
+		getRunnerConfigForOS(t),
+	)
 
-	return build
+	return *build
 }
 
 func getRunnerConfigForOS(t *testing.T) *common.RunnerConfig {
@@ -367,9 +368,10 @@ func TestDockerCommandNoRootImage(t *testing.T) {
 
 	assert.NoError(t, err)
 	successfulBuild.Image.Name = common.TestAlpineNoRootImage
-	build := &common.Build{
-		JobResponse: successfulBuild,
-		Runner: &common.RunnerConfig{
+	build := common.NewBuild(
+		common.NewJob(&successfulBuild),
+		common.NewNoopStore().Job(),
+		&common.RunnerConfig{
 			RunnerSettings: common.RunnerSettings{
 				Executor: "docker",
 				Docker: &common.DockerConfig{
@@ -378,7 +380,7 @@ func TestDockerCommandNoRootImage(t *testing.T) {
 			},
 			SystemIDState: systemIDState,
 		},
-	}
+	)
 
 	err = build.Run(&common.Config{}, &common.Trace{Writer: os.Stdout})
 	assert.NoError(t, err)
@@ -392,9 +394,10 @@ func TestDockerCommandEntrypointWithStderrOutput(t *testing.T) {
 	assert.NoError(t, err)
 
 	resp.Image.Name = common.TestAlpineEntrypointStderrImage
-	build := &common.Build{
-		JobResponse: resp,
-		Runner: &common.RunnerConfig{
+	build := common.NewBuild(
+		common.NewJob(&resp),
+		common.NewNoopStore().Job(),
+		&common.RunnerConfig{
 			RunnerSettings: common.RunnerSettings{
 				Executor: "docker",
 				Docker: &common.DockerConfig{
@@ -406,7 +409,7 @@ func TestDockerCommandEntrypointWithStderrOutput(t *testing.T) {
 			},
 			SystemIDState: systemIDState,
 		},
-	}
+	)
 
 	err = build.Run(&common.Config{}, &common.Trace{Writer: os.Stdout})
 	assert.NoError(t, err)
@@ -420,9 +423,10 @@ func TestDockerCommandOwnershipOverflow(t *testing.T) {
 	assert.NoError(t, err)
 
 	resp.Image.Name = common.TestAlpineIDOverflowImage
-	build := &common.Build{
-		JobResponse: resp,
-		Runner: &common.RunnerConfig{
+	build := common.NewBuild(
+		common.NewJob(&resp),
+		common.NewNoopStore().Job(),
+		&common.RunnerConfig{
 			RunnerSettings: common.RunnerSettings{
 				Executor: "docker",
 				Docker: &common.DockerConfig{
@@ -434,7 +438,7 @@ func TestDockerCommandOwnershipOverflow(t *testing.T) {
 			},
 			SystemIDState: systemIDState,
 		},
-	}
+	)
 
 	trace := &common.Trace{Writer: os.Stdout}
 	timeoutTimer := time.AfterFunc(time.Minute, func() {
@@ -465,9 +469,10 @@ func TestDockerCommandWithAllowedImagesRun(t *testing.T) {
 	})
 	successfulBuild.Services = append(successfulBuild.Services, common.Image{Name: common.TestDockerDindImage})
 	assert.NoError(t, err)
-	build := &common.Build{
-		JobResponse: successfulBuild,
-		Runner: &common.RunnerConfig{
+	build := common.NewBuild(
+		common.NewJob(&successfulBuild),
+		common.NewNoopStore().Job(),
+		&common.RunnerConfig{
 			RunnerSettings: common.RunnerSettings{
 				Executor: "docker",
 				Docker: &common.DockerConfig{
@@ -479,7 +484,7 @@ func TestDockerCommandWithAllowedImagesRun(t *testing.T) {
 			},
 			SystemIDState: systemIDState,
 		},
-	}
+	)
 
 	err = build.Run(&common.Config{}, &common.Trace{Writer: os.Stdout})
 	assert.NoError(t, err)
@@ -528,9 +533,10 @@ func TestDockerCommandDisableEntrypointOverwrite(t *testing.T) {
 				}
 			}
 
-			build := &common.Build{
-				JobResponse: successfulBuild,
-				Runner: &common.RunnerConfig{
+			build := common.NewBuild(
+				common.NewJob(&successfulBuild),
+				common.NewNoopStore().Job(),
+				&common.RunnerConfig{
 					RunnerSettings: common.RunnerSettings{
 						Executor: "docker",
 						Docker: &common.DockerConfig{
@@ -542,7 +548,7 @@ func TestDockerCommandDisableEntrypointOverwrite(t *testing.T) {
 					},
 					SystemIDState: systemIDState,
 				},
-			}
+			)
 
 			var buffer bytes.Buffer
 			err = build.Run(&common.Config{}, &common.Trace{Writer: &buffer})
@@ -664,9 +670,11 @@ func TestDockerCommandTwoServicesFromOneImage(t *testing.T) {
 		{Name: common.TestAlpineImage, Alias: "service-2"},
 	}
 	assert.NoError(t, err)
-	build := &common.Build{
-		JobResponse: successfulBuild,
-		Runner: &common.RunnerConfig{
+
+	build := common.NewBuild(
+		common.NewJob(&successfulBuild),
+		common.NewNoopStore().Job(),
+		&common.RunnerConfig{
 			RunnerSettings: common.RunnerSettings{
 				Executor: "docker",
 				Docker: &common.DockerConfig{
@@ -676,7 +684,7 @@ func TestDockerCommandTwoServicesFromOneImage(t *testing.T) {
 			},
 			SystemIDState: systemIDState,
 		},
-	}
+	)
 
 	for name, tt := range tests {
 		t.Run(name, func(t *testing.T) {
@@ -700,9 +708,11 @@ func TestDockerCommandOutput(t *testing.T) {
 
 	successfulBuild, err := common.GetRemoteSuccessfulBuild()
 	assert.NoError(t, err)
-	build := &common.Build{
-		JobResponse: successfulBuild,
-		Runner: &common.RunnerConfig{
+
+	build := common.NewBuild(
+		common.NewJob(&successfulBuild),
+		common.NewNoopStore().Job(),
+		&common.RunnerConfig{
 			RunnerSettings: common.RunnerSettings{
 				Executor: "docker",
 				Docker: &common.DockerConfig{
@@ -712,7 +722,7 @@ func TestDockerCommandOutput(t *testing.T) {
 			},
 			SystemIDState: systemIDState,
 		},
-	}
+	)
 
 	var buffer bytes.Buffer
 
@@ -773,9 +783,10 @@ func getTestDockerJob(t *testing.T, job common.JobResponse) *common.Build {
 		common.JobVariable{Key: "DOCKER_CERT_PATH", Value: "/certs/client"},
 	)
 
-	build := &common.Build{
-		JobResponse: job,
-		Runner: &common.RunnerConfig{
+	build := common.NewBuild(
+		common.NewJob(&job),
+		common.NewNoopStore().Job(),
+		&common.RunnerConfig{
 			RunnerSettings: common.RunnerSettings{
 				Executor: "docker",
 				Docker: &common.DockerConfig{
@@ -787,7 +798,7 @@ func getTestDockerJob(t *testing.T, job common.JobResponse) *common.Build {
 			},
 			SystemIDState: systemIDState,
 		},
-	}
+	)
 
 	return build
 }
@@ -876,9 +887,10 @@ func TestCacheInContainer(t *testing.T) {
 		},
 	}
 
-	build := &common.Build{
-		JobResponse: successfulBuild,
-		Runner: &common.RunnerConfig{
+	build := common.NewBuild(
+		common.NewJob(&successfulBuild),
+		common.NewNoopStore().Job(),
+		&common.RunnerConfig{
 			RunnerSettings: common.RunnerSettings{
 				Executor: "docker",
 				Docker: &common.DockerConfig{
@@ -890,7 +902,7 @@ func TestCacheInContainer(t *testing.T) {
 			},
 			SystemIDState: systemIDState,
 		},
-	}
+	)
 
 	cacheNotPresentRE := regexp.MustCompile("(?m)^no cached directory")
 	skipCacheDownload := "Not downloading cache key due to policy"
@@ -967,9 +979,11 @@ func TestDockerImageNameFromVariable(t *testing.T) {
 		Name: "$CI_REGISTRY_IMAGE",
 	}
 	assert.NoError(t, err)
-	build := &common.Build{
-		JobResponse: successfulBuild,
-		Runner: &common.RunnerConfig{
+
+	build := common.NewBuild(
+		common.NewJob(&successfulBuild),
+		common.NewNoopStore().Job(),
+		&common.RunnerConfig{
 			RunnerSettings: common.RunnerSettings{
 				Executor: "docker",
 				Docker: &common.DockerConfig{
@@ -980,7 +994,7 @@ func TestDockerImageNameFromVariable(t *testing.T) {
 			},
 			SystemIDState: systemIDState,
 		},
-	}
+	)
 
 	re := regexp.MustCompile("(?m)^ERROR: The [^ ]+ is not present on list of allowed images")
 
@@ -1002,9 +1016,10 @@ func TestDockerServiceNameFromVariable(t *testing.T) {
 		Name: "$CI_REGISTRY_IMAGE",
 	})
 	assert.NoError(t, err)
-	build := &common.Build{
-		JobResponse: successfulBuild,
-		Runner: &common.RunnerConfig{
+	build := common.NewBuild(
+		common.NewJob(&successfulBuild),
+		common.NewNoopStore().Job(),
+		&common.RunnerConfig{
 			RunnerSettings: common.RunnerSettings{
 				Executor: "docker",
 				Docker: &common.DockerConfig{
@@ -1015,7 +1030,7 @@ func TestDockerServiceNameFromVariable(t *testing.T) {
 			},
 			SystemIDState: systemIDState,
 		},
-	}
+	)
 
 	re := regexp.MustCompile("(?m)^ERROR: The [^ ]+ is not present on list of allowed services")
 
@@ -1094,9 +1109,10 @@ func TestDockerServiceHealthcheck(t *testing.T) {
 			)
 			require.NoError(t, err)
 
-			build := common.Build{
-				JobResponse: resp,
-				Runner: &common.RunnerConfig{
+			build := common.NewBuild(
+				common.NewJob(&resp),
+				common.NewNoopStore().Job(),
+				&common.RunnerConfig{
 					RunnerSettings: common.RunnerSettings{
 						Executor: "docker",
 						Docker: &common.DockerConfig{
@@ -1105,7 +1121,7 @@ func TestDockerServiceHealthcheck(t *testing.T) {
 					},
 					SystemIDState: systemIDState,
 				},
-			}
+			)
 
 			build.Image = common.Image{
 				Name:       common.TestLivenessImage,
@@ -1131,7 +1147,7 @@ func TestDockerServiceHealthcheck(t *testing.T) {
 				Public: true,
 			})
 
-			out, err := buildtest.RunBuildReturningOutput(t, &build)
+			out, err := buildtest.RunBuildReturningOutput(t, build)
 			if !tc.serviceStarted {
 				assert.Error(t, err)
 				assert.Contains(t, out, "probably didn't start properly")
@@ -1151,16 +1167,17 @@ func TestDockerServiceHealthcheckOverflow(t *testing.T) {
 	resp, err := common.GetRemoteSuccessfulBuild()
 	assert.NoError(t, err)
 
-	build := &common.Build{
-		JobResponse: resp,
-		Runner: &common.RunnerConfig{
+	build := common.NewBuild(
+		common.NewJob(&resp),
+		common.NewNoopStore().Job(),
+		&common.RunnerConfig{
 			RunnerSettings: common.RunnerSettings{
 				Executor: "docker",
 				Docker:   &common.DockerConfig{},
 			},
 			SystemIDState: systemIDState,
 		},
-	}
+	)
 
 	build.Image = common.Image{
 		Name: common.TestAlpineImage,
@@ -1190,16 +1207,17 @@ func TestDockerHandlesAliasDuplicates(t *testing.T) {
 	resp, err := common.GetRemoteBuildResponse("ping -c 1 alpine && ping -c 1 svc-1")
 	assert.NoError(t, err)
 
-	build := &common.Build{
-		JobResponse: resp,
-		Runner: &common.RunnerConfig{
+	build := common.NewBuild(
+		common.NewJob(&resp),
+		common.NewNoopStore().Job(),
+		&common.RunnerConfig{
 			RunnerSettings: common.RunnerSettings{
 				Executor: "docker",
 				Docker:   &common.DockerConfig{},
 			},
 			SystemIDState: systemIDState,
 		},
-	}
+	)
 
 	build.Image = common.Image{
 		Name: common.TestAlpineImage,
@@ -1299,9 +1317,10 @@ func testDockerVersion(t *testing.T, version string) {
 
 	successfulBuild, err := common.GetRemoteSuccessfulBuild()
 	assert.NoError(t, err)
-	build := &common.Build{
-		JobResponse: successfulBuild,
-		Runner: &common.RunnerConfig{
+	build := common.NewBuild(
+		common.NewJob(&successfulBuild),
+		common.NewNoopStore().Job(),
+		&common.RunnerConfig{
 			RunnerSettings: common.RunnerSettings{
 				Executor: "docker",
 				Docker: &common.DockerConfig{
@@ -1313,7 +1332,7 @@ func testDockerVersion(t *testing.T, version string) {
 			},
 			SystemIDState: systemIDState,
 		},
-	}
+	)
 
 	err = build.Run(&common.Config{}, &common.Trace{Writer: os.Stdout})
 	assert.NoError(t, err)
@@ -1367,9 +1386,10 @@ func TestDockerCommandWithGitSSLCAInfo(t *testing.T) {
 
 	successfulBuild, err := common.GetRemoteGitLabComTLSBuild()
 	assert.NoError(t, err)
-	build := &common.Build{
-		JobResponse: successfulBuild,
-		Runner: &common.RunnerConfig{
+	build := common.NewBuild(
+		common.NewJob(&successfulBuild),
+		common.NewNoopStore().Job(),
+		&common.RunnerConfig{
 			RunnerCredentials: common.RunnerCredentials{
 				URL: "https://gitlab.com",
 			},
@@ -1382,7 +1402,7 @@ func TestDockerCommandWithGitSSLCAInfo(t *testing.T) {
 			},
 			SystemIDState: systemIDState,
 		},
-	}
+	)
 
 	var buffer bytes.Buffer
 
@@ -1401,9 +1421,10 @@ func TestDockerCommandWithHelperImageConfig(t *testing.T) {
 
 	successfulBuild, err := common.GetRemoteSuccessfulBuild()
 	assert.NoError(t, err)
-	build := &common.Build{
-		JobResponse: successfulBuild,
-		Runner: &common.RunnerConfig{
+	build := common.NewBuild(
+		common.NewJob(&successfulBuild),
+		common.NewNoopStore().Job(),
+		&common.RunnerConfig{
 			RunnerSettings: common.RunnerSettings{
 				Executor: "docker",
 				Docker: &common.DockerConfig{
@@ -1414,7 +1435,7 @@ func TestDockerCommandWithHelperImageConfig(t *testing.T) {
 			},
 			SystemIDState: systemIDState,
 		},
-	}
+	)
 
 	var buffer bytes.Buffer
 	err = build.Run(&common.Config{}, &common.Trace{Writer: &buffer})
@@ -1470,9 +1491,10 @@ func TestDockerCommandWithDoingPruneAndAfterScript(t *testing.T) {
 	}
 
 	assert.NoError(t, err)
-	build := &common.Build{
-		JobResponse: successfulBuild,
-		Runner: &common.RunnerConfig{
+	build := common.NewBuild(
+		common.NewJob(&successfulBuild),
+		common.NewNoopStore().Job(),
+		&common.RunnerConfig{
 			RunnerCredentials: common.RunnerCredentials{
 				Token: "doprune",
 			},
@@ -1488,7 +1510,7 @@ func TestDockerCommandWithDoingPruneAndAfterScript(t *testing.T) {
 			},
 			SystemIDState: systemIDState,
 		},
-	}
+	)
 
 	err = build.Run(&common.Config{}, &common.Trace{Writer: os.Stdout})
 	assert.NoError(t, err)
@@ -1758,9 +1780,10 @@ func TestChownAndUmaskUsage(t *testing.T) {
 				Value: tt.ffValue,
 			})
 
-			build := &common.Build{
-				JobResponse: jobResponse,
-				Runner: &common.RunnerConfig{
+			build := common.NewBuild(
+				common.NewJob(&jobResponse),
+				common.NewNoopStore().Job(),
+				&common.RunnerConfig{
 					RunnerSettings: common.RunnerSettings{
 						Executor: "docker",
 						Docker: &common.DockerConfig{
@@ -1770,7 +1793,7 @@ func TestChownAndUmaskUsage(t *testing.T) {
 					},
 					SystemIDState: systemIDState,
 				},
-			}
+			)
 
 			output, err := buildtest.RunBuildReturningOutput(t, build)
 			require.NoError(t, err)
@@ -1907,9 +1930,10 @@ func TestDockerCommandConflictingPullPolicies(t *testing.T) {
 	require.NoError(t, err)
 
 	successfulBuild.Image = common.Image{Name: common.TestAlpineImage}
-	build := &common.Build{
-		JobResponse: successfulBuild,
-		Runner: &common.RunnerConfig{
+	build := common.NewBuild(
+		common.NewJob(&successfulBuild),
+		common.NewNoopStore().Job(),
+		&common.RunnerConfig{
 			RunnerSettings: common.RunnerSettings{
 				Executor: "docker",
 				Docker: &common.DockerConfig{
@@ -1918,7 +1942,7 @@ func TestDockerCommandConflictingPullPolicies(t *testing.T) {
 			},
 			SystemIDState: systemIDState,
 		},
-	}
+	)
 
 	tests := map[string]struct {
 		imagePullPolicies   []common.DockerPullPolicy
@@ -2051,9 +2075,10 @@ func Test_ContainerOptionsExpansion(t *testing.T) {
 	}
 	successfulBuild.Variables = append(successfulBuild.Variables, jobVars...)
 
-	build := &common.Build{
-		JobResponse: successfulBuild,
-		Runner: &common.RunnerConfig{
+	build := common.NewBuild(
+		common.NewJob(&successfulBuild),
+		common.NewNoopStore().Job(),
+		&common.RunnerConfig{
 			RunnerSettings: common.RunnerSettings{
 				Executor: "docker",
 				Docker: &common.DockerConfig{
@@ -2066,7 +2091,7 @@ func Test_ContainerOptionsExpansion(t *testing.T) {
 				},
 			},
 		},
-	}
+	)
 
 	out, err := buildtest.RunBuildReturningOutput(t, build)
 	assert.NoError(t, err)
@@ -2090,9 +2115,10 @@ func TestDockerCommandWithRunnerServiceEnvironmentVariables(t *testing.T) {
 		Public: true,
 	})
 
-	build := &common.Build{
-		JobResponse: successfulBuild,
-		Runner: &common.RunnerConfig{
+	build := common.NewBuild(
+		common.NewJob(&successfulBuild),
+		common.NewNoopStore().Job(),
+		&common.RunnerConfig{
 			RunnerSettings: common.RunnerSettings{
 				Executor: "docker",
 				Docker: &common.DockerConfig{
@@ -2113,7 +2139,7 @@ func TestDockerCommandWithRunnerServiceEnvironmentVariables(t *testing.T) {
 				},
 			},
 		},
-	}
+	)
 
 	out := bytes.NewBuffer(nil)
 	err = build.Run(&common.Config{}, &common.Trace{Writer: out})
@@ -2169,9 +2195,10 @@ func testDockerBuildContainerGracefulShutdown(t *testing.T, useInit bool) {
 
 			successfulBuild.GitInfo.Sha = "6353879af977aed75f7f75b7f8084a5cb6f1177a"
 
-			build := &common.Build{
-				JobResponse: successfulBuild,
-				Runner: &common.RunnerConfig{
+			build := common.NewBuild(
+				common.NewJob(&successfulBuild),
+				common.NewNoopStore().Job(),
+				&common.RunnerConfig{
 					RunnerSettings: common.RunnerSettings{
 						Executor: "docker",
 						Docker: &common.DockerConfig{
@@ -2180,7 +2207,7 @@ func testDockerBuildContainerGracefulShutdown(t *testing.T, useInit bool) {
 						},
 					},
 				},
-			}
+			)
 
 			if useInit {
 				build.Variables = append(build.Variables, common.JobVariable{
@@ -2221,9 +2248,10 @@ func Test_FF_USE_INIT_WITH_DOCKER_EXECUTOR(t *testing.T) {
 			successfulBuild, err := common.GetRemoteBuildResponse("ps -A")
 			assert.NoError(t, err)
 
-			build := &common.Build{
-				JobResponse: successfulBuild,
-				Runner: &common.RunnerConfig{
+			build := common.NewBuild(
+				common.NewJob(&successfulBuild),
+				common.NewNoopStore().Job(),
+				&common.RunnerConfig{
 					RunnerSettings: common.RunnerSettings{
 						Executor: "docker",
 						Docker: &common.DockerConfig{
@@ -2232,7 +2260,7 @@ func Test_FF_USE_INIT_WITH_DOCKER_EXECUTOR(t *testing.T) {
 						},
 					},
 				},
-			}
+			)
 
 			if useInit {
 				build.Variables = append(build.Variables, common.JobVariable{
@@ -2279,16 +2307,17 @@ func TestDockerCommandWithPlatform(t *testing.T) {
 		},
 	}
 
-	build := &common.Build{
-		JobResponse: successfulBuild,
-		Runner: &common.RunnerConfig{
+	build := common.NewBuild(
+		common.NewJob(&successfulBuild),
+		common.NewNoopStore().Job(),
+		&common.RunnerConfig{
 			RunnerSettings: common.RunnerSettings{
 				Executor: "docker",
 				Docker:   &common.DockerConfig{},
 			},
 			SystemIDState: systemIDState,
 		},
-	}
+	)
 
 	err = build.Run(&common.Config{}, &common.Trace{Writer: &bytes.Buffer{}})
 	require.NoError(t, err)
@@ -2323,16 +2352,17 @@ func TestDockerCommandWithUser(t *testing.T) {
 	successfulBuild.Image.Name = common.TestAlpineImage
 	successfulBuild.Image.ExecutorOptions.Docker.User = "squid"
 
-	build := &common.Build{
-		JobResponse: successfulBuild,
-		Runner: &common.RunnerConfig{
+	build := common.NewBuild(
+		common.NewJob(&successfulBuild),
+		common.NewNoopStore().Job(),
+		&common.RunnerConfig{
 			RunnerSettings: common.RunnerSettings{
 				Executor: "docker",
 				Docker:   &common.DockerConfig{},
 			},
 			SystemIDState: systemIDState,
 		},
-	}
+	)
 
 	var buffer bytes.Buffer
 	require.NoError(t, build.Run(&common.Config{}, &common.Trace{Writer: &buffer}))

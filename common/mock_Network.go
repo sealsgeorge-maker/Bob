@@ -52,36 +52,6 @@ func (_m *MockNetwork) PatchTrace(config RunnerConfig, jobCredentials *JobCreden
 	return r0
 }
 
-// ProcessJob provides a mock function with given fields: config, buildCredentials
-func (_m *MockNetwork) ProcessJob(config RunnerConfig, buildCredentials *JobCredentials) (JobTrace, error) {
-	ret := _m.Called(config, buildCredentials)
-
-	if len(ret) == 0 {
-		panic("no return value specified for ProcessJob")
-	}
-
-	var r0 JobTrace
-	var r1 error
-	if rf, ok := ret.Get(0).(func(RunnerConfig, *JobCredentials) (JobTrace, error)); ok {
-		return rf(config, buildCredentials)
-	}
-	if rf, ok := ret.Get(0).(func(RunnerConfig, *JobCredentials) JobTrace); ok {
-		r0 = rf(config, buildCredentials)
-	} else {
-		if ret.Get(0) != nil {
-			r0 = ret.Get(0).(JobTrace)
-		}
-	}
-
-	if rf, ok := ret.Get(1).(func(RunnerConfig, *JobCredentials) error); ok {
-		r1 = rf(config, buildCredentials)
-	} else {
-		r1 = ret.Error(1)
-	}
-
-	return r0, r1
-}
-
 // RegisterRunner provides a mock function with given fields: config, parameters
 func (_m *MockNetwork) RegisterRunner(config RunnerCredentials, parameters RegisterRunnerParameters) *RegisterRunnerResponse {
 	ret := _m.Called(config, parameters)

@@ -107,10 +107,12 @@ func TestInstanceReadyCommand(t *testing.T) {
 				cfg := newRunnerConfig(t, shell)
 				cfg.Autoscaler.InstanceReadyCommand = tc.command
 
-				build := &common.Build{
-					JobResponse: successfulBuild,
-					Runner:      cfg,
-				}
+				build := common.NewBuild(
+					common.NewJob(&successfulBuild),
+					common.NewNoopStore().Job(),
+					cfg,
+				)
+
 				setupAcquireBuild(t, build)
 
 				err = buildtest.RunBuild(t, build)
@@ -129,10 +131,11 @@ func TestBuildSuccess(t *testing.T) {
 		successfulBuild, err := common.GetRemoteSuccessfulBuild()
 		require.NoError(t, err)
 
-		build := &common.Build{
-			JobResponse: successfulBuild,
-			Runner:      newRunnerConfig(t, shell),
-		}
+		build := common.NewBuild(
+			common.NewJob(&successfulBuild),
+			common.NewNoopStore().Job(),
+			newRunnerConfig(t, shell),
+		)
 		setupAcquireBuild(t, build)
 
 		require.NoError(t, buildtest.RunBuild(t, build))
@@ -148,10 +151,12 @@ func TestConnectionFailed(t *testing.T) {
 	successfulBuild, err := common.GetRemoteSuccessfulBuild()
 	require.NoError(t, err)
 
-	build := &common.Build{
-		JobResponse: successfulBuild,
-		Runner:      newRunnerConfig(t, shell, ssh.WithDontAcceptConnections()),
-	}
+	build := common.NewBuild(
+		common.NewJob(&successfulBuild),
+		common.NewNoopStore().Job(),
+		newRunnerConfig(t, shell, ssh.WithDontAcceptConnections()),
+	)
+
 	build.Runner.Autoscaler.ConnectorConfig.Timeout = 5 * time.Second
 	setupAcquireBuild(t, build)
 

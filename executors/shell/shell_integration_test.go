@@ -102,9 +102,10 @@ func newBuild(t *testing.T, getBuildResponse common.JobResponse, shell string) *
 
 	t.Log("Build directory:", dir)
 
-	build := &common.Build{
-		JobResponse: getBuildResponse,
-		Runner: &common.RunnerConfig{
+	build := common.NewBuild(
+		common.NewJob(&getBuildResponse),
+		common.NewNoopStore().Job(),
+		&common.RunnerConfig{
 			RunnerSettings: common.RunnerSettings{
 				BuildsDir:           dir,
 				Executor:            integrationTestShellExecutor,
@@ -114,12 +115,8 @@ func newBuild(t *testing.T, getBuildResponse common.JobResponse, shell string) *
 				Cache:               &common.CacheConfig{},
 			},
 		},
-		SystemInterrupt: make(chan os.Signal, 1),
-		Session: &session.Session{
-			DisconnectCh: make(chan error),
-			TimeoutCh:    make(chan error),
-		},
-	}
+	)
+	build.SystemInterrupt = make(chan os.Signal, 1)
 
 	return build
 }

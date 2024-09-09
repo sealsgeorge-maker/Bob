@@ -157,16 +157,17 @@ func TestBuildsHelper_ListJobsHandler(t *testing.T) {
 			build: nil,
 		},
 		"job exists": {
-			build: &common.Build{
-				Runner: &common.RunnerConfig{
-					SystemIDState: common.NewSystemIDState(),
-				},
-				JobResponse: common.JobResponse{
+			build: common.NewBuild(
+				common.NewJob(&common.JobResponse{
 					ID:      1,
 					JobInfo: common.JobInfo{ProjectID: 1},
 					GitInfo: common.GitInfo{RepoURL: "https://gitlab.example.com/my-namespace/my-project.git"},
+				}),
+				common.NewNoopStore().Job(),
+				&common.RunnerConfig{
+					SystemIDState: common.NewSystemIDState(),
 				},
-			},
+			),
 			expectedOutput: []string{
 				"url=https://gitlab.example.com/my-namespace/my-project/-/jobs/1",
 			},

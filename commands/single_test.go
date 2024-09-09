@@ -109,9 +109,6 @@ func mockingExecutionStack(
 	job jobSimulation,
 ) (*RunSingleCommand, func()) {
 	// mocking the whole stack
-	e := common.MockExecutor{}
-	p := common.MockExecutorProvider{}
-	mockNetwork := common.MockNetwork{}
 
 	// Network
 	jobData := common.JobResponse{}
@@ -119,16 +116,23 @@ func mockingExecutionStack(
 	jobTrace := common.Trace{Writer: io.Discard}
 	jobTrace.SetCancelFunc(cancel)
 	jobTrace.SetAbortFunc(cancel)
-	mockNetwork.On("RequestJob", mock.Anything, mock.Anything, mock.Anything).Return(&jobData, true).Times(maxBuilds)
-	processJob := mockNetwork.On("ProcessJob", mock.Anything, mock.Anything).Return(&jobTrace, nil).Times(maxBuilds)
+
+	mockTraceProvider := common.NewMockJobTraceProvider(t)
+	newTrace := mockTraceProvider.On("New", mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return(&jobTrace, nil).Times(maxBuilds)
 	if job != nil {
-		processJob.Run(job)
+		newTrace.Run(job)
 	}
 
+	mockNetwork := common.MockNetwork{}
+	mockNetwork.On("RequestJob", mock.Anything, mock.Anything, mock.Anything).Return(&jobData, true).Times(maxBuilds)
+
+	p := common.MockExecutorProvider{}
+	e := common.MockExecutor{}
 	// ExecutorProvider
 	p.On("CanCreate").Return(true).Once()
 	p.On("GetDefaultShell").Return("bash").Once()
 	p.On("GetFeatures", mock.Anything).Return(nil).Times(maxBuilds + 1)
+	p.On("GetStore", mock.Anything).Return(common.NewNoopStore(), nil).Times(maxBuilds)
 
 	p.On("Create").Return(&e).Times(maxBuilds)
 	p.On("Acquire", mock.Anything).Return(&common.MockExecutorData{}, nil).Times(maxBuilds)
@@ -147,9 +151,11 @@ func mockingExecutionStack(
 
 	single := newRunSingleCommand(executorName, &mockNetwork)
 	single.MaxBuilds = maxBuilds
+	single.traceProvider = mockTraceProvider
 	cleanup := func() {
 		e.AssertExpectations(t)
 		p.AssertExpectations(t)
+		mockTraceProvider.AssertExpectations(t)
 		mockNetwork.AssertExpectations(t)
 		cancel()
 	}

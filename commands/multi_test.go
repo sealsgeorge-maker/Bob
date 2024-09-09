@@ -17,7 +17,6 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
-
 	"gitlab.com/gitlab-org/gitlab-runner/common"
 	helper_test "gitlab.com/gitlab-org/gitlab-runner/helpers/test"
 	"gitlab.com/gitlab-org/gitlab-runner/log/test"
@@ -63,11 +62,18 @@ func TestProcessRunner_BuildLimit(t *testing.T) {
 	mJobTrace.On("SetAbortFunc", mock.Anything)
 	mJobTrace.On("SetDebugModeEnabled", mock.Anything)
 	mJobTrace.On("Success").Return(nil)
+	mJobTrace.On("Start")
+	ch := make(chan struct{})
+	close(ch)
+	mJobTrace.On("Done").Return((<-chan struct{})(ch))
+
+	mJobTraceProvider := common.NewMockJobTraceProvider(t)
+	defer mJobTraceProvider.AssertExpectations(t)
+	mJobTraceProvider.On("New", mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return(&mJobTrace, nil)
 
 	mNetwork := common.MockNetwork{}
 	defer mNetwork.AssertExpectations(t)
 	mNetwork.On("RequestJob", mock.Anything, mock.Anything, mock.Anything).Return(&jobData, true)
-	mNetwork.On("ProcessJob", mock.Anything, mock.Anything).Return(&mJobTrace, nil)
 
 	var runningBuilds uint32
 	e := common.MockExecutor{}
@@ -91,12 +97,14 @@ func TestProcessRunner_BuildLimit(t *testing.T) {
 	p.On("GetDefaultShell").Return("bash").Once()
 	p.On("GetFeatures", mock.Anything).Return(nil)
 	p.On("Create").Return(&e)
+	p.On("GetStore", mock.Anything).Return(common.NewNoopStore(), nil)
 
 	common.RegisterExecutorProvider("multi-runner-build-limit", &p)
 
 	cmd := RunCommand{
-		network:      &mNetwork,
-		buildsHelper: newBuildsHelper(),
+		network:          &mNetwork,
+		buildsHelper:     newBuildsHelper(),
+		jobTraceProvider: mJobTraceProvider,
 		configOptionsWithListenAddress: configOptionsWithListenAddress{
 			configOptions: configOptions{
 				config: &common.Config{
@@ -180,10 +188,10 @@ func TestRunCommand_doJobRequest(t *testing.T) {
 		t.Run(tn, func(t *testing.T) {
 			runner := new(common.RunnerConfig)
 
-			network := new(common.MockNetwork)
-			defer network.AssertExpectations(t)
+			nw := new(common.MockNetwork)
+			defer nw.AssertExpectations(t)
 
-			network.On("RequestJob", mock.Anything, *runner, mock.Anything).
+			nw.On("RequestJob", mock.Anything, *runner, mock.Anything).
 				Run(func(args mock.Arguments) {
 					ctx, ok := args.Get(0).(context.Context)
 					require.True(t, ok)
@@ -194,19 +202,28 @@ func TestRunCommand_doJobRequest(t *testing.T) {
 				Once()
 
 			c := &RunCommand{
-				network:            network,
+				network:            nw,
 				runInterruptSignal: make(chan os.Signal),
+				jobTraceProvider:   common.NewMockJobTraceProvider(t),
 				runFinished:        make(chan bool),
 			}
 
-			ctx, cancelFn := context.WithTimeout(context.Background(), 1*time.Second)
+			ctx, cancelFn := context.WithTimeout(context.Background(), time.Second)
 			defer cancelFn()
 
 			go tt.passSignal(c)
 
-			job, _ := c.doJobRequest(ctx, runner, nil)
+			manager := common.NewStatefulJobManager(
+				nw,
+				common.NewNoopStore().Job(),
+				c.jobTraceProvider,
+				logrus.New(),
+			)
 
-			assert.Equal(t, returnedJob, job)
+			job, _ := c.doJobRequest(ctx, manager, runner, nil)
+			jobResponse := job.JobResponse
+
+			assert.Equal(t, returnedJob, jobResponse)
 
 			if tt.expectedContextTimeout {
 				assert.ErrorIs(t, ctx.Err(), context.DeadlineExceeded)

@@ -22,7 +22,6 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
-
 	"gitlab.com/gitlab-org/gitlab-runner/common/buildlogger"
 	"gitlab.com/gitlab-org/gitlab-runner/helpers/docker"
 	"gitlab.com/gitlab-org/gitlab-runner/helpers/featureflags"
@@ -193,8 +192,12 @@ func TestBuildPanic(t *testing.T) {
 
 			cfg := &RunnerConfig{}
 			cfg.Executor = t.Name()
-			build, err := NewBuild(res, cfg, nil, nil)
-			require.NoError(t, err)
+			build := NewBuild(
+				NewJob(&res),
+				NewNoopStore().Job(),
+				cfg,
+			)
+
 			var out bytes.Buffer
 			err = build.Run(&Config{}, &Trace{Writer: &out})
 			assert.EqualError(t, err, "panic: panic message")
@@ -252,10 +255,10 @@ func TestJobImageExposed(t *testing.T) {
 	}
 }
 
-func TestBuildRunNoModifyConfig(t *testing.T) {
-	expectHostAddr := "10.0.0.1"
+func TestBuildRunModifyConfig(t *testing.T) {
+	expectHostAddr := "10.0.0.2"
 	p, assertFn := setupSuccessfulMockExecutor(t, func(options ExecutorPrepareOptions) error {
-		options.Config.Docker.Credentials.Host = "10.0.0.2"
+		options.Config.Docker.Credentials.Host = expectHostAddr
 		return nil
 	})
 	defer assertFn()
@@ -264,7 +267,7 @@ func TestBuildRunNoModifyConfig(t *testing.T) {
 		RunnerSettings: RunnerSettings{
 			Docker: &DockerConfig{
 				Credentials: docker.Credentials{
-					Host: expectHostAddr,
+					Host: "10.0.0.1",
 				},
 			},
 		},
@@ -290,7 +293,7 @@ func TestRetryPrepare(t *testing.T) {
 	p.On("GetDefaultShell").Return("bash").Once()
 	p.On("GetFeatures", mock.Anything).Return(nil).Twice()
 
-	p.On("Create").Return(&e).Times(3)
+	p.On("Create").Return(&e).Once()
 
 	// Prepare plan
 	e.On("Prepare", mock.Anything, mock.Anything, mock.Anything).
@@ -323,7 +326,7 @@ func TestPrepareFailure(t *testing.T) {
 	p.On("GetDefaultShell").Return("bash").Once()
 	p.On("GetFeatures", mock.Anything).Return(nil).Twice()
 
-	p.On("Create").Return(&e).Times(3)
+	p.On("Create").Return(&e).Once()
 
 	// Prepare plan
 	e.On("Prepare", mock.Anything, mock.Anything, mock.Anything).
@@ -374,14 +377,15 @@ func TestPrepareEnvironmentFailure(t *testing.T) {
 
 	successfulBuild, err := GetSuccessfulBuild()
 	assert.NoError(t, err)
-	build := &Build{
-		JobResponse: successfulBuild,
-		Runner: &RunnerConfig{
+	build := NewBuild(
+		NewJob(&successfulBuild),
+		NewNoopStore().Job(),
+		&RunnerConfig{
 			RunnerSettings: RunnerSettings{
 				Executor: "build-run-prepare-environment-failure-on-build-error",
 			},
 		},
-	}
+	)
 
 	err = build.Run(&Config{}, &Trace{Writer: os.Stdout})
 	assert.ErrorIs(t, err, testErr)
@@ -407,14 +411,15 @@ func TestJobFailure(t *testing.T) {
 
 	failedBuild, err := GetFailedBuild()
 	assert.NoError(t, err)
-	build := &Build{
-		JobResponse: failedBuild,
-		Runner: &RunnerConfig{
+	build := NewBuild(
+		NewJob(&failedBuild),
+		NewNoopStore().Job(),
+		&RunnerConfig{
 			RunnerSettings: RunnerSettings{
 				Executor: "build-run-job-failure",
 			},
 		},
-	}
+	)
 
 	trace := new(MockJobTrace)
 	defer trace.AssertExpectations(t)
@@ -493,14 +498,17 @@ func TestRunFailureRunsAfterScriptAndArtifactsOnFailure(t *testing.T) {
 
 	failedBuild, err := GetFailedBuild()
 	assert.NoError(t, err)
-	build := &Build{
-		JobResponse: failedBuild,
-		Runner: &RunnerConfig{
-			RunnerSettings: RunnerSettings{
-				Executor: "build-run-run-failure",
-			},
+	cfg := &RunnerConfig{
+		RunnerSettings: RunnerSettings{
+			Executor: "build-run-run-failure",
 		},
 	}
+	build := NewBuild(
+		NewJob(&failedBuild),
+		NewNoopStore().Job(),
+		cfg,
+	)
+
 	err = build.Run(&Config{}, &Trace{Writer: os.Stdout})
 	assert.EqualError(t, err, "build fail")
 }
@@ -747,16 +755,17 @@ func TestDebugTrace(t *testing.T) {
 
 	for testName, testCase := range testCases {
 		t.Run(testName, func(t *testing.T) {
-			build := &Build{
-				JobResponse: JobResponse{
+			build := NewBuild(
+				NewJob(&JobResponse{
 					Variables: JobVariables{},
-				},
-				Runner: &RunnerConfig{
+				}),
+				NewNoopStore().Job(),
+				&RunnerConfig{
 					RunnerSettings: RunnerSettings{
 						DebugTraceDisabled: testCase.debugTraceFeatureDisabled,
 					},
 				},
-			}
+			)
 
 			if testCase.debugTraceVariableValue != "" {
 				build.Variables = append(
@@ -915,19 +924,21 @@ func TestGetRemoteURL(t *testing.T) {
 
 	for tn, tc := range testCases {
 		t.Run(tn, func(t *testing.T) {
-			build := &Build{
-				Runner: &RunnerConfig{
-					RunnerSettings: tc.runner,
-				},
-				allVariables: JobVariables{
-					JobVariable{Key: "CI_PROJECT_PATH", Value: exampleProjectPath},
-				},
-				JobResponse: JobResponse{
+			build := NewBuild(
+				NewJob(&JobResponse{
 					Token: exampleJobToken,
 					GitInfo: GitInfo{
 						RepoURL: exampleRepoURL,
 					},
+				}),
+				NewNoopStore().Job(),
+				&RunnerConfig{
+					RunnerSettings: tc.runner,
 				},
+			)
+
+			build.allVariables = JobVariables{
+				JobVariable{Key: "CI_PROJECT_PATH", Value: exampleProjectPath},
 			}
 
 			if tc.jobTokenVariableOverwrite != "" {
@@ -1049,8 +1060,12 @@ func TestGetURLInsteadOfArgs(t *testing.T) {
 
 	for tn, tc := range testCases {
 		t.Run(tn, func(t *testing.T) {
-			build := &Build{
-				Runner: &RunnerConfig{
+			build := NewBuild(
+				NewJob(&JobResponse{
+					Token: exampleJobToken,
+				}),
+				NewNoopStore().Job(),
+				&RunnerConfig{
 					RunnerCredentials: RunnerCredentials{
 						URL: exampleServerURL,
 					},
@@ -1058,12 +1073,10 @@ func TestGetURLInsteadOfArgs(t *testing.T) {
 						CloneURL: tc.cloneURL,
 					},
 				},
-				allVariables: JobVariables{
-					JobVariable{Key: "CI_SERVER_SHELL_SSH_HOST", Value: exampleServerHost},
-				},
-				JobResponse: JobResponse{
-					Token: exampleJobToken,
-				},
+			)
+
+			build.allVariables = JobVariables{
+				JobVariable{Key: "CI_SERVER_SHELL_SSH_HOST", Value: exampleServerHost},
 			}
 
 			if tc.serverURL != "" {
@@ -1186,20 +1199,21 @@ func TestIsFeatureFlagOn_Precedence(t *testing.T) {
 	const testFF = "FF_TEST_FEATURE"
 
 	t.Run("config takes precedence over job variable", func(t *testing.T) {
-		b := &Build{
-			Runner: &RunnerConfig{
+		b := NewBuild(
+			NewJob(&JobResponse{
+				Variables: JobVariables{
+					{Key: testFF, Value: "false"},
+				},
+			}),
+			NewNoopStore().Job(),
+			&RunnerConfig{
 				RunnerSettings: RunnerSettings{
 					FeatureFlags: map[string]bool{
 						testFF: true,
 					},
 				},
 			},
-			JobResponse: JobResponse{
-				Variables: JobVariables{
-					{Key: testFF, Value: "false"},
-				},
-			},
-		}
+		)
 
 		assert.True(t, b.IsFeatureFlagOn(testFF))
 	})
@@ -1508,29 +1522,33 @@ func TestSkipBuildStageFeatureFlag(t *testing.T) {
 
 	for _, value := range featureFlagValues {
 		t.Run(value, func(t *testing.T) {
-			build := &Build{
-				Runner: &RunnerConfig{},
-				JobResponse: JobResponse{
+			e := &MockExecutor{}
+			defer e.AssertExpectations(t)
+			e.On("Shell").Return(&ShellScriptInfo{Shell: "skip-build-stage-shell"})
+
+			build := NewBuild(
+				NewJob(&JobResponse{
 					Variables: JobVariables{
 						{
 							Key:   featureflags.SkipNoOpBuildStages,
 							Value: "false",
 						},
 					},
-				},
-			}
+				}),
+				NewNoopStore().Job(),
+				&RunnerConfig{},
+			)
 
-			e := &MockExecutor{}
-			defer e.AssertExpectations(t)
+			build.trace = &Trace{Writer: os.Stdout}
+			build.executor = e
 
 			s.On("GenerateScript", mock.Anything, mock.Anything, mock.Anything).Return("script", ErrSkipBuildStage)
-			e.On("Shell").Return(&ShellScriptInfo{Shell: "skip-build-stage-shell"})
 
 			if !build.IsFeatureFlagOn(featureflags.SkipNoOpBuildStages) {
 				e.On("Run", matchBuildStage(BuildStageAfterScript)).Return(nil).Once()
 			}
 
-			err := build.executeStage(context.Background(), BuildStageAfterScript, e)
+			err := build.executeStage(context.Background(), BuildStageAfterScript)
 			assert.NoError(t, err)
 		})
 	}
@@ -2328,8 +2346,12 @@ func registerExecutorWithSuccessfulBuild(t *testing.T, p *MockExecutorProvider, 
 		// Ensure we set the executor name if not already defined
 		rc.RunnerSettings.Executor = t.Name()
 	}
-	build, err := NewBuild(successfulBuild, rc, nil, nil)
-	assert.NoError(t, err)
+	build := NewBuild(
+		NewJob(&successfulBuild),
+		NewNoopStore().Job(),
+		rc,
+	)
+
 	return build
 }
 
@@ -2353,9 +2375,11 @@ func TestSecretsResolving(t *testing.T) {
 		e := new(MockExecutor)
 		p := new(MockExecutorProvider)
 
+		p.On("Create").Return(e).Once()
+
 		p.On("CanCreate").Return(true).Once()
 		p.On("GetDefaultShell").Return("bash").Once()
-		p.On("GetFeatures", mock.Anything).Return(nil).Once()
+		p.On("GetFeatures", mock.Anything).Return(nil).Twice()
 
 		assertFn := func() {
 			e.AssertExpectations(t)
@@ -2444,8 +2468,11 @@ func TestSecretsResolving(t *testing.T) {
 			rc := new(RunnerConfig)
 			rc.RunnerSettings.Executor = t.Name()
 
-			build, err := NewBuild(successfulBuild, rc, nil, nil)
-			assert.NoError(t, err)
+			build := NewBuild(
+				NewJob(&successfulBuild),
+				NewNoopStore().Job(),
+				rc,
+			)
 
 			build.secretsResolver = func(_ logger, _ SecretResolverRegistry, _ func(string) bool) (SecretsResolver, error) {
 				return secretsResolverMock, tt.resolverCreationError
@@ -2504,6 +2531,8 @@ func TestSetTraceStatus(t *testing.T) {
 			trace := new(MockJobTrace)
 			defer trace.AssertExpectations(t)
 
+			b.trace = trace
+
 			trace.On("IsStdout").Return(true)
 			trace.On("Write", mock.Anything).Return(0, nil)
 
@@ -2513,7 +2542,7 @@ func TestSetTraceStatus(t *testing.T) {
 			}
 
 			tc.assert(t, trace, tc.err)
-			b.setTraceStatus(trace, tc.err)
+			b.setTraceStatus(tc.err)
 		})
 	}
 }

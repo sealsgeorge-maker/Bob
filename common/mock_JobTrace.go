@@ -49,6 +49,36 @@ func (_m *MockJobTrace) Cancel() bool {
 	return r0
 }
 
+// Disable provides a mock function with given fields:
+func (_m *MockJobTrace) Disable() {
+	_m.Called()
+}
+
+// Done provides a mock function with given fields:
+func (_m *MockJobTrace) Done() <-chan struct{} {
+	ret := _m.Called()
+
+	if len(ret) == 0 {
+		panic("no return value specified for Done")
+	}
+
+	var r0 <-chan struct{}
+	if rf, ok := ret.Get(0).(func() <-chan struct{}); ok {
+		r0 = rf()
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).(<-chan struct{})
+		}
+	}
+
+	return r0
+}
+
+// Enable provides a mock function with given fields:
+func (_m *MockJobTrace) Enable() {
+	_m.Called()
+}
+
 // Fail provides a mock function with given fields: err, failureData
 func (_m *MockJobTrace) Fail(err error, failureData JobFailureData) error {
 	ret := _m.Called(err, failureData)
@@ -108,6 +138,11 @@ func (_m *MockJobTrace) SetFailuresCollector(fc FailuresCollector) {
 // SetSupportedFailureReasonMapper provides a mock function with given fields: f
 func (_m *MockJobTrace) SetSupportedFailureReasonMapper(f SupportedFailureReasonMapper) {
 	_m.Called(f)
+}
+
+// Start provides a mock function with given fields:
+func (_m *MockJobTrace) Start() {
+	_m.Called()
 }
 
 // Success provides a mock function with given fields:
