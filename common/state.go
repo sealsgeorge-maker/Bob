@@ -5,6 +5,7 @@ import (
 	"time"
 )
 
+//go:generate mockery --name=StatefulExecutor --inpackage
 type StatefulExecutor interface {
 	Resume(cmd ExecutorCommand) error
 	GetState() any

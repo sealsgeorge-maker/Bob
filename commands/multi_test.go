@@ -147,7 +147,7 @@ func TestProcessRunner_BuildLimit(t *testing.T) {
 }
 
 func TestRunCommand_doJobRequest(t *testing.T) {
-	returnedJob := new(common.JobResponse)
+	returnedJob := common.NewJob(new(common.JobResponse))
 
 	waitForContext := func(ctx context.Context) {
 		<-ctx.Done()
@@ -188,10 +188,8 @@ func TestRunCommand_doJobRequest(t *testing.T) {
 		t.Run(tn, func(t *testing.T) {
 			runner := new(common.RunnerConfig)
 
-			nw := new(common.MockNetwork)
-			defer nw.AssertExpectations(t)
-
-			nw.On("RequestJob", mock.Anything, *runner, mock.Anything).
+			mockManager := common.NewMockJobManager(t)
+			mockManager.On("RequestJob", mock.Anything, *runner, mock.Anything).
 				Run(func(args mock.Arguments) {
 					ctx, ok := args.Get(0).(context.Context)
 					require.True(t, ok)
@@ -202,9 +200,7 @@ func TestRunCommand_doJobRequest(t *testing.T) {
 				Once()
 
 			c := &RunCommand{
-				network:            nw,
 				runInterruptSignal: make(chan os.Signal),
-				jobTraceProvider:   common.NewMockJobTraceProvider(t),
 				runFinished:        make(chan bool),
 			}
 
@@ -213,17 +209,9 @@ func TestRunCommand_doJobRequest(t *testing.T) {
 
 			go tt.passSignal(c)
 
-			manager := common.NewStatefulJobManager(
-				nw,
-				common.NewNoopStore().Job(),
-				c.jobTraceProvider,
-				logrus.New(),
-			)
+			job, _ := c.doJobRequest(ctx, mockManager, runner, nil)
 
-			job, _ := c.doJobRequest(ctx, manager, runner, nil)
-			jobResponse := job.JobResponse
-
-			assert.Equal(t, returnedJob, jobResponse)
+			assert.Equal(t, returnedJob, job)
 
 			if tt.expectedContextTimeout {
 				assert.ErrorIs(t, ctx.Err(), context.DeadlineExceeded)

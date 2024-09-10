@@ -498,15 +498,14 @@ func TestRunFailureRunsAfterScriptAndArtifactsOnFailure(t *testing.T) {
 
 	failedBuild, err := GetFailedBuild()
 	assert.NoError(t, err)
-	cfg := &RunnerConfig{
-		RunnerSettings: RunnerSettings{
-			Executor: "build-run-run-failure",
-		},
-	}
 	build := NewBuild(
 		NewJob(&failedBuild),
 		NewNoopStore().Job(),
-		cfg,
+		&RunnerConfig{
+			RunnerSettings: RunnerSettings{
+				Executor: "build-run-run-failure",
+			},
+		},
 	)
 
 	err = build.Run(&Config{}, &Trace{Writer: os.Stdout})
@@ -2376,7 +2375,6 @@ func TestSecretsResolving(t *testing.T) {
 		p := new(MockExecutorProvider)
 
 		p.On("Create").Return(e).Once()
-
 		p.On("CanCreate").Return(true).Once()
 		p.On("GetDefaultShell").Return("bash").Once()
 		p.On("GetFeatures", mock.Anything).Return(nil).Twice()

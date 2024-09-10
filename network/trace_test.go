@@ -854,19 +854,7 @@ func TestDynamicForceSendUpdate(t *testing.T) {
 				},
 			}
 
-			mockNetwork := common.NewMockNetwork(t)
-			mockNetwork.On("RequestJob", mock.Anything, mock.Anything, mock.Anything).Return(&common.JobResponse{}, true).Once()
-
-			m := common.NewStatefulJobManager(
-				mockNetwork,
-				common.NewNoopStore().Job(),
-				ClientJobTraceProvider{},
-				logrus.New(),
-			)
-
-			_, _ = m.RequestJob(context.Background(), config, nil)
-
-			trace, err := m.ProcessJob(config, jobCredentials, 0)
+			trace, err := ClientJobTraceProvider{}.New(nil, config, jobCredentials, 0)
 			require.NoError(t, err)
 
 			clientTrace := trace.(*clientJobTrace)

@@ -1,10 +1,23 @@
 package common
 
+import "time"
+
+//go:generate mockery --name=JobStore --inpackage
 type JobStore interface {
 	Request() (*Job, error)
 	Remove(*Job) error
 	Update(*Job) error
 	List() ([]*Job, error)
+}
+
+type jobFilter func(*StoreConfig, *Job) bool
+
+var loadJobFilter jobFilter = func(cfg *StoreConfig, job *Job) bool {
+	isRunning := job.State.GetBuildState() == BuildRunRuntimeRunning
+	healthCheckTimedout := time.Since(job.State.GetHealthCheckAt()) > cfg.GetHealthTimeout()
+	hasRetriesLeft := job.State.GetRetries() < cfg.GetMaxRetries()
+
+	return isRunning && healthCheckTimedout && hasRetriesLeft
 }
 
 type JobStoreUpdateType string

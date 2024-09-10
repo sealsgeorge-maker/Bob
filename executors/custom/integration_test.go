@@ -651,3 +651,7 @@ func TestCleanupProjectGitSubmoduleRecursive(t *testing.T) {
 		buildtest.RunBuildWithCleanupNormalSubmoduleStrategy(t, build, untrackedFile, untrackedSubmoduleFile)
 	})
 }
+
+func TestFaultTolerance(t *testing.T) {
+	buildtest.TestFaultTolerance(t)
+}

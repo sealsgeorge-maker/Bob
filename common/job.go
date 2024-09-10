@@ -14,6 +14,7 @@ type JobAPI[T any] interface {
 		startOffset int, debugModeEnabled bool) PatchTraceResult
 }
 
+//go:generate mockery --name=JobManager --inpackage
 type JobManager interface {
 	JobAPI[*Job]
 
