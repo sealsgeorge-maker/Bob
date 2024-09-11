@@ -812,14 +812,12 @@ func (mr *RunCommand) processBuildOnRunner(
 		return err
 	}
 
-	log := mr.log().WithField("runner", runnerConfig.ShortDescription())
-
-	store := getStore(runnerConfig, provider, log)
+	store := getStore(runnerConfig, provider)
 	manager := common.NewStatefulJobManager(
 		mr.network,
 		store.Job(),
 		mr.jobTraceProvider,
-		log.Logger,
+		*runnerConfig,
 	)
 
 	// Receive a new job
@@ -941,15 +939,14 @@ func (mr *RunCommand) requestJob(
 	sessionInfo *common.SessionInfo,
 	manager common.JobManager,
 ) (common.JobTrace, *common.Job, error) {
-	mr.log().WithField("runner", runner.ShortDescription()).Debug("Acquiring request slot")
+	runner.Log().Debug("Acquiring request slot")
 	if !mr.buildsHelper.acquireRequest(runner) {
-		mr.log().WithField("runner", runner.ShortDescription()).
-			Debugln("Failed to request job: runner requestConcurrency meet")
+		runner.Log().Debugln("Failed to request job: runner requestConcurrency meet")
 		return nil, nil, nil
 	}
 	defer mr.buildsHelper.releaseRequest(runner)
 
-	job, healthy := mr.doJobRequest(context.Background(), manager, runner, sessionInfo)
+	job, healthy := mr.doJobRequest(context.Background(), manager, sessionInfo)
 	mr.healthHelper.markHealth(runner, healthy)
 	if job == nil {
 		return nil, nil, nil
@@ -961,7 +958,7 @@ func (mr *RunCommand) requestJob(
 		Token: job.Token,
 	}
 
-	trace, err := manager.ProcessJob(*runner, jobCredentials, job.State.GetSentTrace())
+	trace, err := manager.ProcessJob(jobCredentials)
 	if err != nil {
 		jobInfo := common.UpdateJobInfo{
 			ID:            jobCredentials.ID,
@@ -970,7 +967,7 @@ func (mr *RunCommand) requestJob(
 		}
 
 		// send failure once
-		manager.UpdateJob(*runner, jobCredentials, jobInfo)
+		manager.UpdateJob(jobCredentials, jobInfo)
 		return nil, nil, err
 	}
 
@@ -995,7 +992,6 @@ func (mr *RunCommand) requestJob(
 func (mr *RunCommand) doJobRequest(
 	ctx context.Context,
 	manager common.JobManager,
-	runner *common.RunnerConfig,
 	sessionInfo *common.SessionInfo,
 ) (*common.Job, bool) {
 	// Terminate opened requests to GitLab when interrupt signal
@@ -1013,7 +1009,7 @@ func (mr *RunCommand) doJobRequest(
 		}
 	}()
 
-	return manager.RequestJob(ctx, *runner, sessionInfo)
+	return manager.RequestJob(ctx, sessionInfo)
 }
 
 // requeueRunner feeds the runners channel in a non-blocking way. This replicates the

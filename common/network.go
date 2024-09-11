@@ -1005,7 +1005,9 @@ func NewPatchTraceResult(sentOffset int, state PatchState, newUpdateInterval int
 
 //go:generate mockery --name=Network --inpackage
 type Network interface {
-	JobAPI[*JobResponse]
+	UpdateJob(config RunnerConfig, jobCredentials *JobCredentials, jobInfo UpdateJobInfo) UpdateJobResult
+	PatchTrace(config RunnerConfig, jobCredentials *JobCredentials, content []byte, startOffset int, debugModeEnabled bool) PatchTraceResult
+	RequestJob(ctx context.Context, config RunnerConfig, sessionInfo *SessionInfo) (*JobResponse, bool)
 
 	SetConnectionMaxAge(time.Duration)
 	RegisterRunner(config RunnerCredentials, parameters RegisterRunnerParameters) *RegisterRunnerResponse

@@ -323,7 +323,7 @@ func (c *clientJobTrace) sendPatch() common.PatchTraceResult {
 		return common.PatchTraceResult{State: common.PatchSucceeded}
 	}
 
-	result := c.jobManager.PatchTrace(c.config, c.jobCredentials, content, int(sentTrace), c.debugModeEnabled)
+	result := c.jobManager.PatchTrace(c.jobCredentials, content, int(sentTrace), c.debugModeEnabled)
 
 	c.setUpdateInterval(result.NewUpdateInterval)
 
@@ -385,7 +385,7 @@ func (c *clientJobTrace) touchJob() common.UpdateJobResult {
 		},
 	}
 
-	result := c.jobManager.UpdateJob(c.config, c.jobCredentials, jobInfo)
+	result := c.jobManager.UpdateJob(c.jobCredentials, jobInfo)
 
 	c.setUpdateInterval(result.NewUpdateInterval)
 
@@ -414,7 +414,7 @@ func (c *clientJobTrace) sendUpdate() common.UpdateState {
 		ExitCode: c.exitCode,
 	}
 
-	result := c.jobManager.UpdateJob(c.config, c.jobCredentials, jobInfo)
+	result := c.jobManager.UpdateJob(c.jobCredentials, jobInfo)
 
 	c.setUpdateInterval(result.NewUpdateInterval)
 

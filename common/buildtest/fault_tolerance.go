@@ -6,7 +6,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/sirupsen/logrus"
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 	"gitlab.com/gitlab-org/gitlab-runner/common"
@@ -62,12 +61,12 @@ func buildMocks(t *testing.T, cfg *common.RunnerConfig) *setupMocksConfig {
 		nw,
 		store,
 		network.ClientJobTraceProvider{},
-		logrus.New(),
+		*cfg,
 	)
 
-	job, _ := manager.RequestJob(context.Background(), *cfg, nil)
+	job, _ := manager.RequestJob(context.Background(), nil)
 
-	trace, err := manager.ProcessJob(*cfg, &common.JobCredentials{ID: 1}, 0)
+	trace, err := manager.ProcessJob(&common.JobCredentials{ID: 1})
 	require.NoError(t, err)
 
 	store.On("Update", job).Return(nil)
@@ -216,7 +215,7 @@ func TestFaultTolerance(t *testing.T) {
 				statefulExecutor.On("SetState", mocks.state).Return(true).Once()
 				statefulExecutor.On("Resume", mock.Anything).Return(nil).Once()
 
-				_, _ = mocks.manager.RequestJob(context.Background(), *mocks.cfg, nil)
+				_, _ = mocks.manager.RequestJob(context.Background(), nil)
 
 				// when a job is resumed all the previous stages will be skipped
 				// step_script will be replaced with a call to Resume

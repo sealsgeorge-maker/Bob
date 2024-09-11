@@ -7,18 +7,12 @@ import (
 	"github.com/sirupsen/logrus"
 )
 
-type JobAPI[T any] interface {
-	RequestJob(ctx context.Context, config RunnerConfig, sessionInfo *SessionInfo) (T, bool)
-	UpdateJob(config RunnerConfig, jobCredentials *JobCredentials, jobInfo UpdateJobInfo) UpdateJobResult
-	PatchTrace(config RunnerConfig, jobCredentials *JobCredentials, content []byte,
-		startOffset int, debugModeEnabled bool) PatchTraceResult
-}
-
 //go:generate mockery --name=JobManager --inpackage
 type JobManager interface {
-	JobAPI[*Job]
-
-	ProcessJob(config RunnerConfig, buildCredentials *JobCredentials, startOffset int64) (JobTrace, error)
+	UpdateJob(jobCredentials *JobCredentials, jobInfo UpdateJobInfo) UpdateJobResult
+	PatchTrace(jobCredentials *JobCredentials, content []byte, startOffset int, debugModeEnabled bool) PatchTraceResult
+	RequestJob(ctx context.Context, sessionInfo *SessionInfo) (*Job, bool)
+	ProcessJob(buildCredentials *JobCredentials) (JobTrace, error)
 }
 
 //go:generate mockery --name=JobTraceProvider --inpackage
@@ -30,21 +24,25 @@ type StatefulJobManager struct {
 	nw            Network
 	store         JobStore
 	traceProvider JobTraceProvider
-	logger        *logrus.Logger
+	config        RunnerConfig
+	logger        logrus.FieldLogger
 
 	job *Job
 }
 
-func NewStatefulJobManager(nw Network, store JobStore, traceProvider JobTraceProvider, logger *logrus.Logger) *StatefulJobManager {
+func NewStatefulJobManager(nw Network, store JobStore, traceProvider JobTraceProvider, config RunnerConfig) *StatefulJobManager {
 	return &StatefulJobManager{
 		nw:            nw,
 		store:         store,
 		traceProvider: traceProvider,
-		logger:        logger,
+		config:        config,
+		logger:        config.Log(),
 	}
 }
 
-func (s *StatefulJobManager) RequestJob(ctx context.Context, config RunnerConfig, sessionInfo *SessionInfo) (*Job, bool) {
+// RequestJob requests a job from the store or the network. This method call associates the manager with a job.
+// It must be called first. Calling other methods before RequestJob will result in a panic.
+func (s *StatefulJobManager) RequestJob(ctx context.Context, sessionInfo *SessionInfo) (*Job, bool) {
 	job, err := s.store.Request()
 	if err != nil {
 		s.logger.WithError(err).Errorln("Failed to request job from store")
@@ -56,7 +54,7 @@ func (s *StatefulJobManager) RequestJob(ctx context.Context, config RunnerConfig
 		return s.job, true
 	}
 
-	jobResponse, healthy := s.nw.RequestJob(ctx, config, sessionInfo)
+	jobResponse, healthy := s.nw.RequestJob(ctx, s.config, sessionInfo)
 	if jobResponse == nil {
 		return nil, healthy
 	}
@@ -65,8 +63,8 @@ func (s *StatefulJobManager) RequestJob(ctx context.Context, config RunnerConfig
 	return s.job, healthy
 }
 
-func (s *StatefulJobManager) ProcessJob(config RunnerConfig, buildCredentials *JobCredentials, startOffset int64) (JobTrace, error) {
-	trace, err := s.traceProvider.New(s, config, buildCredentials, startOffset)
+func (s *StatefulJobManager) ProcessJob(credentials *JobCredentials) (JobTrace, error) {
+	trace, err := s.traceProvider.New(s, s.config, credentials, s.job.State.GetSentTrace())
 	if err != nil {
 		return nil, err
 	}
@@ -77,7 +75,7 @@ func (s *StatefulJobManager) ProcessJob(config RunnerConfig, buildCredentials *J
 		trace.Disable()
 	}
 
-	go s.updateJobHealth(trace, config.Store.GetHealthInterval())
+	go s.updateJobHealth(trace, s.config.Store.GetHealthInterval())
 
 	return trace, nil
 }
@@ -96,16 +94,16 @@ func (s *StatefulJobManager) updateJobHealth(trace JobTrace, healthInterval time
 	}
 }
 
-func (s *StatefulJobManager) UpdateJob(config RunnerConfig, jobCredentials *JobCredentials, jobInfo UpdateJobInfo) UpdateJobResult {
+func (s *StatefulJobManager) UpdateJob(jobCredentials *JobCredentials, jobInfo UpdateJobInfo) UpdateJobResult {
 	if jobInfo.State == Failed || jobInfo.State == Success {
 		s.updateJobStore(JobStoreUpdate{ev: JobStoreUpdateRemove})
 	}
 
-	return s.nw.UpdateJob(config, jobCredentials, jobInfo)
+	return s.nw.UpdateJob(s.config, jobCredentials, jobInfo)
 }
 
-func (s *StatefulJobManager) PatchTrace(config RunnerConfig, jobCredentials *JobCredentials, content []byte, startOffset int, debugModeEnabled bool) PatchTraceResult {
-	patchResult := s.nw.PatchTrace(config, jobCredentials, content, startOffset, debugModeEnabled)
+func (s *StatefulJobManager) PatchTrace(jobCredentials *JobCredentials, content []byte, startOffset int, debugModeEnabled bool) PatchTraceResult {
+	patchResult := s.nw.PatchTrace(s.config, jobCredentials, content, startOffset, debugModeEnabled)
 	if patchResult.State == PatchSucceeded || patchResult.State == PatchRangeMismatch {
 		s.updateJobStore(JobStoreUpdate{ev: JobStoreUpdateTrace, sentTrace: int64(patchResult.SentOffset)})
 	} else {

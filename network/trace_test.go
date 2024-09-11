@@ -11,7 +11,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/sirupsen/logrus"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
@@ -64,15 +63,15 @@ func newTestJobTrace(network *common.MockNetwork, config common.RunnerConfig) (*
 		network,
 		common.NewNoopStore().Job(),
 		ClientJobTraceProvider{},
-		logrus.New(),
+		config,
 	)
 
 	network.On("RequestJob", mock.Anything, mock.Anything, mock.Anything).
 		Return(&common.JobResponse{}, true).Once()
 
-	_, _ = m.RequestJob(context.Background(), config, &common.SessionInfo{})
+	_, _ = m.RequestJob(context.Background(), &common.SessionInfo{})
 
-	trace, err := m.ProcessJob(config, jobCredentials, 0)
+	trace, err := m.ProcessJob(jobCredentials)
 	if err != nil {
 		return nil, err
 	}

@@ -186,10 +186,8 @@ func TestRunCommand_doJobRequest(t *testing.T) {
 
 	for tn, tt := range tests {
 		t.Run(tn, func(t *testing.T) {
-			runner := new(common.RunnerConfig)
-
 			mockManager := common.NewMockJobManager(t)
-			mockManager.On("RequestJob", mock.Anything, *runner, mock.Anything).
+			mockManager.On("RequestJob", mock.Anything, mock.Anything).
 				Run(func(args mock.Arguments) {
 					ctx, ok := args.Get(0).(context.Context)
 					require.True(t, ok)
@@ -209,7 +207,7 @@ func TestRunCommand_doJobRequest(t *testing.T) {
 
 			go tt.passSignal(c)
 
-			job, _ := c.doJobRequest(ctx, mockManager, runner, nil)
+			job, _ := c.doJobRequest(ctx, mockManager, nil)
 
 			assert.Equal(t, returnedJob, job)
 

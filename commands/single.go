@@ -84,17 +84,15 @@ func (r *RunSingleCommand) postBuild() {
 }
 
 func (r *RunSingleCommand) processBuild(data common.ExecutorData, provider common.ExecutorProvider, abortSignal chan os.Signal) error {
-	log := r.Log().WithField("runner", r.RunnerConfig.ShortDescription())
-
-	store := getStore(&r.RunnerConfig, provider, log)
+	store := getStore(&r.RunnerConfig, provider)
 
 	manager := common.NewStatefulJobManager(
 		r.network,
 		store.Job(),
 		r.traceProvider,
-		log.Logger,
+		r.RunnerConfig,
 	)
-	job, healthy := manager.RequestJob(context.Background(), r.RunnerConfig, nil)
+	job, healthy := manager.RequestJob(context.Background(), nil)
 	if r.handleJob(job, healthy, abortSignal) == nil {
 		return nil
 	}
@@ -120,7 +118,7 @@ func (r *RunSingleCommand) processBuild(data common.ExecutorData, provider commo
 		Token: job.Token,
 	}
 
-	trace, err := manager.ProcessJob(r.RunnerConfig, jobCredentials, job.State.GetSentTrace())
+	trace, err := manager.ProcessJob(jobCredentials)
 	if err != nil {
 		return err
 	}

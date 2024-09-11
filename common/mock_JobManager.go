@@ -13,17 +13,17 @@ type MockJobManager struct {
 	mock.Mock
 }
 
-// PatchTrace provides a mock function with given fields: config, jobCredentials, content, startOffset, debugModeEnabled
-func (_m *MockJobManager) PatchTrace(config RunnerConfig, jobCredentials *JobCredentials, content []byte, startOffset int, debugModeEnabled bool) PatchTraceResult {
-	ret := _m.Called(config, jobCredentials, content, startOffset, debugModeEnabled)
+// PatchTrace provides a mock function with given fields: jobCredentials, content, startOffset, debugModeEnabled
+func (_m *MockJobManager) PatchTrace(jobCredentials *JobCredentials, content []byte, startOffset int, debugModeEnabled bool) PatchTraceResult {
+	ret := _m.Called(jobCredentials, content, startOffset, debugModeEnabled)
 
 	if len(ret) == 0 {
 		panic("no return value specified for PatchTrace")
 	}
 
 	var r0 PatchTraceResult
-	if rf, ok := ret.Get(0).(func(RunnerConfig, *JobCredentials, []byte, int, bool) PatchTraceResult); ok {
-		r0 = rf(config, jobCredentials, content, startOffset, debugModeEnabled)
+	if rf, ok := ret.Get(0).(func(*JobCredentials, []byte, int, bool) PatchTraceResult); ok {
+		r0 = rf(jobCredentials, content, startOffset, debugModeEnabled)
 	} else {
 		r0 = ret.Get(0).(PatchTraceResult)
 	}
@@ -31,9 +31,9 @@ func (_m *MockJobManager) PatchTrace(config RunnerConfig, jobCredentials *JobCre
 	return r0
 }
 
-// ProcessJob provides a mock function with given fields: config, buildCredentials, startOffset
-func (_m *MockJobManager) ProcessJob(config RunnerConfig, buildCredentials *JobCredentials, startOffset int64) (JobTrace, error) {
-	ret := _m.Called(config, buildCredentials, startOffset)
+// ProcessJob provides a mock function with given fields: buildCredentials
+func (_m *MockJobManager) ProcessJob(buildCredentials *JobCredentials) (JobTrace, error) {
+	ret := _m.Called(buildCredentials)
 
 	if len(ret) == 0 {
 		panic("no return value specified for ProcessJob")
@@ -41,19 +41,19 @@ func (_m *MockJobManager) ProcessJob(config RunnerConfig, buildCredentials *JobC
 
 	var r0 JobTrace
 	var r1 error
-	if rf, ok := ret.Get(0).(func(RunnerConfig, *JobCredentials, int64) (JobTrace, error)); ok {
-		return rf(config, buildCredentials, startOffset)
+	if rf, ok := ret.Get(0).(func(*JobCredentials) (JobTrace, error)); ok {
+		return rf(buildCredentials)
 	}
-	if rf, ok := ret.Get(0).(func(RunnerConfig, *JobCredentials, int64) JobTrace); ok {
-		r0 = rf(config, buildCredentials, startOffset)
+	if rf, ok := ret.Get(0).(func(*JobCredentials) JobTrace); ok {
+		r0 = rf(buildCredentials)
 	} else {
 		if ret.Get(0) != nil {
 			r0 = ret.Get(0).(JobTrace)
 		}
 	}
 
-	if rf, ok := ret.Get(1).(func(RunnerConfig, *JobCredentials, int64) error); ok {
-		r1 = rf(config, buildCredentials, startOffset)
+	if rf, ok := ret.Get(1).(func(*JobCredentials) error); ok {
+		r1 = rf(buildCredentials)
 	} else {
 		r1 = ret.Error(1)
 	}
@@ -61,9 +61,9 @@ func (_m *MockJobManager) ProcessJob(config RunnerConfig, buildCredentials *JobC
 	return r0, r1
 }
 
-// RequestJob provides a mock function with given fields: ctx, config, sessionInfo
-func (_m *MockJobManager) RequestJob(ctx context.Context, config RunnerConfig, sessionInfo *SessionInfo) (*Job, bool) {
-	ret := _m.Called(ctx, config, sessionInfo)
+// RequestJob provides a mock function with given fields: ctx, sessionInfo
+func (_m *MockJobManager) RequestJob(ctx context.Context, sessionInfo *SessionInfo) (*Job, bool) {
+	ret := _m.Called(ctx, sessionInfo)
 
 	if len(ret) == 0 {
 		panic("no return value specified for RequestJob")
@@ -71,19 +71,19 @@ func (_m *MockJobManager) RequestJob(ctx context.Context, config RunnerConfig, s
 
 	var r0 *Job
 	var r1 bool
-	if rf, ok := ret.Get(0).(func(context.Context, RunnerConfig, *SessionInfo) (*Job, bool)); ok {
-		return rf(ctx, config, sessionInfo)
+	if rf, ok := ret.Get(0).(func(context.Context, *SessionInfo) (*Job, bool)); ok {
+		return rf(ctx, sessionInfo)
 	}
-	if rf, ok := ret.Get(0).(func(context.Context, RunnerConfig, *SessionInfo) *Job); ok {
-		r0 = rf(ctx, config, sessionInfo)
+	if rf, ok := ret.Get(0).(func(context.Context, *SessionInfo) *Job); ok {
+		r0 = rf(ctx, sessionInfo)
 	} else {
 		if ret.Get(0) != nil {
 			r0 = ret.Get(0).(*Job)
 		}
 	}
 
-	if rf, ok := ret.Get(1).(func(context.Context, RunnerConfig, *SessionInfo) bool); ok {
-		r1 = rf(ctx, config, sessionInfo)
+	if rf, ok := ret.Get(1).(func(context.Context, *SessionInfo) bool); ok {
+		r1 = rf(ctx, sessionInfo)
 	} else {
 		r1 = ret.Get(1).(bool)
 	}
@@ -91,17 +91,17 @@ func (_m *MockJobManager) RequestJob(ctx context.Context, config RunnerConfig, s
 	return r0, r1
 }
 
-// UpdateJob provides a mock function with given fields: config, jobCredentials, jobInfo
-func (_m *MockJobManager) UpdateJob(config RunnerConfig, jobCredentials *JobCredentials, jobInfo UpdateJobInfo) UpdateJobResult {
-	ret := _m.Called(config, jobCredentials, jobInfo)
+// UpdateJob provides a mock function with given fields: jobCredentials, jobInfo
+func (_m *MockJobManager) UpdateJob(jobCredentials *JobCredentials, jobInfo UpdateJobInfo) UpdateJobResult {
+	ret := _m.Called(jobCredentials, jobInfo)
 
 	if len(ret) == 0 {
 		panic("no return value specified for UpdateJob")
 	}
 
 	var r0 UpdateJobResult
-	if rf, ok := ret.Get(0).(func(RunnerConfig, *JobCredentials, UpdateJobInfo) UpdateJobResult); ok {
-		r0 = rf(config, jobCredentials, jobInfo)
+	if rf, ok := ret.Get(0).(func(*JobCredentials, UpdateJobInfo) UpdateJobResult); ok {
+		r0 = rf(jobCredentials, jobInfo)
 	} else {
 		r0 = ret.Get(0).(UpdateJobResult)
 	}
