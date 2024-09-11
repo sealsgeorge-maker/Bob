@@ -370,11 +370,6 @@ func (b *Build) executeStage(ctx context.Context, buildStage BuildStage) error {
 		Name:        string(buildStage),
 		SkipMetrics: !b.JobResponse.Features.TraceSections,
 		Run: func() error {
-			// Prepare sections need to have their trace disabled during the whole stage
-			// the script stage needs to have it disabled only when the usual log of build stage
-			// is printed. Afterward, the Resume method will be called which by definition
-			// will create new logs if necessary which will be OK to be repeated if the executor
-			// is configured that way.
 			_ = b.buildPrepareSectionEnableTrace(buildStage, func() error {
 				b.logger.Println(fmt.Sprintf(
 					"%s%s%s",
@@ -1143,6 +1138,9 @@ func (b *Build) runResolveSecrets() error {
 	return section.Execute(&b.logger)
 }
 
+// Prepare sections need to have their trace disabled during the whole stage.
+// The script/resume stages needs to have it disabled only while buildPrepareSectionEnableTrace
+// is running. The executor.Resume method will be called after the Prepare section.
 func (b *Build) buildPrepareSectionEnableTrace(stage BuildStage, prepare func() error) error {
 	if b.Job.State.GetResumedFromStage() == stage {
 		defer b.trace.Enable()
