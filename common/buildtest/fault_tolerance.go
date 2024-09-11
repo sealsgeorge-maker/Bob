@@ -2,6 +2,7 @@ package buildtest
 
 import (
 	"context"
+	"os"
 	"testing"
 	"time"
 
@@ -23,35 +24,26 @@ func init() {
 }
 
 type testFaultToleranceExecutor struct {
-	common.Executor
-	common.StatefulExecutor
+	*common.MockExecutor
+	*common.MockStatefulExecutor
 }
 
 type statefulExecutorState struct {
 }
 
-func ptr[T any](v T) *T {
-	return &v
-}
-
-func setupMocksSuccess(t *testing.T, cfg *common.RunnerConfig) (
-	*testFaultToleranceExecutor,
-	common.ExecutorProvider,
-	common.JobTrace,
-	*common.MockJobStore,
-	*common.Job,
-) {
+func buildMocks(t *testing.T, cfg *common.RunnerConfig) *setupMocksConfig {
 	response, err := common.GetSuccessfulBuild()
 	require.NoError(t, err)
 
 	store := common.NewMockJobStore(t)
+
 	store.On("Request").Return(nil, nil).Once()
 
 	nw := common.NewMockNetwork(t)
 	nw.On("RequestJob", mock.Anything, mock.Anything, mock.Anything).Return(&response, true).Once()
 	nw.On("UpdateJob", mock.Anything, mock.Anything, mock.Anything).Return(common.UpdateJobResult{
 		State: common.UpdateSucceeded,
-	}).Maybe()
+	})
 
 	var sentOffset int
 	var call *mock.Call
@@ -78,71 +70,167 @@ func setupMocksSuccess(t *testing.T, cfg *common.RunnerConfig) (
 	trace, err := manager.ProcessJob(*cfg, &common.JobCredentials{ID: 1}, 0)
 	require.NoError(t, err)
 
-	store.On("Update", job).Return(nil).Maybe()
+	store.On("Update", job).Return(nil)
 	store.On("Remove", job).Return(nil).Once()
 
 	e := common.NewMockExecutor(t)
 
 	e.On("Shell").Return(&common.ShellScriptInfo{Shell: shell})
-	e.On("Prepare", mock.Anything).Return(nil).Once()
-	e.On("Run", mock.Anything).Return(nil)
-	e.On("Finish", mock.Anything).Once()
-	e.On("Cleanup").Once()
+	e.On("Prepare", mock.Anything).Return(nil)
+	e.On("Finish", mock.Anything)
+	e.On("Cleanup")
 
 	statefulExecutor := common.NewMockStatefulExecutor(t)
 
 	state := &statefulExecutorState{}
 
-	//statefulExecutor.On("Resume", mock.Anything).Return(nil).Once()
 	statefulExecutor.On("GetState").Return(state).Once()
-	//statefulExecutor.On("SetState", state).Return(true).Once()
 
 	executor := &testFaultToleranceExecutor{
-		Executor:         e,
-		StatefulExecutor: statefulExecutor,
+		MockExecutor:         e,
+		MockStatefulExecutor: statefulExecutor,
 	}
 
 	provider := common.NewMockExecutorProvider(t)
 
-	provider.On("CanCreate").Return(true).Once()
-	provider.On("Create").Return(executor).Once()
-	provider.On("GetDefaultShell").Return("script-shell").Once()
-	provider.On("GetFeatures", mock.Anything).Return(nil).Twice()
+	provider.On("CanCreate").Return(true)
+	provider.On("Create").Return(executor)
+	provider.On("GetDefaultShell").Return("script-shell")
+	provider.On("GetFeatures", mock.Anything).Return(nil)
 
 	common.RegisterExecutorProvider(cfg.Executor, provider)
 
-	return executor, provider, trace, store, job
+	return &setupMocksConfig{
+		cfg:      cfg,
+		executor: executor,
+		provider: provider,
+		trace:    trace,
+		store:    store,
+		job:      job,
+		state:    state,
+		manager:  manager,
+	}
+}
+
+func mockDefaultExecutorBuildStages(executor *common.MockExecutor, stages []common.BuildStage) {
+	for _, stage := range stages {
+		executor.On("Run", matchBuildStage(stage)).Return(nil).Once()
+	}
+}
+
+type setupMocksConfig struct {
+	cfg      *common.RunnerConfig
+	executor *testFaultToleranceExecutor
+	provider common.ExecutorProvider
+	trace    common.JobTrace
+	store    *common.MockJobStore
+	job      *common.Job
+	manager  *common.StatefulJobManager
+	state    *statefulExecutorState
+}
+
+func matchBuildStage(buildStage common.BuildStage) interface{} {
+	return mock.MatchedBy(func(cmd common.ExecutorCommand) bool {
+		return cmd.Stage == buildStage
+	})
 }
 
 func TestFaultTolerance(t *testing.T) {
 	tests := map[string]struct {
 		cfg func(t *testing.T) *common.RunnerConfig
 
-		setupMocks func(
-			t *testing.T,
-			cfg *common.RunnerConfig,
-		) (
-			*testFaultToleranceExecutor,
-			common.ExecutorProvider,
-			common.JobTrace,
-			*common.MockJobStore,
-			*common.Job,
-		)
+		runBuild func(t *testing.T, build *common.Build, mocks *setupMocksConfig)
 	}{
 		"no restarts": {
 			cfg: func(t *testing.T) *common.RunnerConfig {
 				cfg := &common.RunnerConfig{}
 				cfg.Executor = t.Name()
-				cfg.Store = &common.StoreConfig{
-					Name:           t.Name(),
-					HealthInterval: ptr(1),
-					HealthTimeout:  ptr(3),
-				}
+				cfg.Store = &common.StoreConfig{}
 
 				return cfg
 			},
 
-			setupMocks: setupMocksSuccess,
+			runBuild: func(t *testing.T, build *common.Build, mocks *setupMocksConfig) {
+				executor := mocks.executor.MockExecutor
+
+				mockDefaultExecutorBuildStages(executor, []common.BuildStage{
+					common.BuildStagePrepare,
+					common.BuildStageGetSources,
+					common.BuildStageRestoreCache,
+					common.BuildStageDownloadArtifacts,
+					"step_script",
+					common.BuildStageAfterScript,
+					common.BuildStageArchiveOnSuccessCache,
+					common.BuildStageUploadOnSuccessArtifacts,
+					common.BuildStageCleanup,
+				})
+
+				err := build.Run(&common.Config{}, mocks.trace)
+				require.NoError(t, err)
+			},
+		},
+		"restart": {
+			cfg: func(t *testing.T) *common.RunnerConfig {
+				cfg := &common.RunnerConfig{}
+				cfg.Executor = t.Name()
+				cfg.Store = &common.StoreConfig{}
+
+				return cfg
+			},
+
+			runBuild: func(t *testing.T, build *common.Build, mocks *setupMocksConfig) {
+				executor := mocks.executor.MockExecutor
+
+				// Will be called by manager.RequestJob after the job is restarted
+				// this will mark the job as resumed
+				mocks.store.On("Request").Return(mocks.job, nil).Once()
+
+				// all the stages up until step_script will be called the first time the job is ran
+				mockDefaultExecutorBuildStages(executor, []common.BuildStage{
+					common.BuildStagePrepare,
+					common.BuildStageGetSources,
+					common.BuildStageRestoreCache,
+					common.BuildStageDownloadArtifacts,
+				})
+
+				// kill the build in the step_script stage
+				// some error logs will be printed, but we don't care about those
+				executor.On("Run", matchBuildStage("step_script")).
+					Run(func(args mock.Arguments) {
+						go func() {
+							build.SystemInterrupt <- os.Kill
+						}()
+
+						time.Sleep(100 * time.Millisecond)
+					}).
+					Return(nil).Once()
+
+				err := build.Run(&common.Config{}, mocks.trace)
+				require.Error(t, err)
+
+				//The state will be set to failed we set it back
+				mocks.job.State.SetBuildState(common.BuildRunRuntimeRunning)
+
+				// these should be called when a job is resumed
+				statefulExecutor := mocks.executor.MockStatefulExecutor
+				statefulExecutor.On("SetState", mocks.state).Return(true).Once()
+				statefulExecutor.On("Resume", mock.Anything).Return(nil).Once()
+
+				_, _ = mocks.manager.RequestJob(context.Background(), *mocks.cfg, nil)
+
+				// when a job is resumed all the previous stages will be skipped
+				// step_script will be replaced with a call to Resume
+				// after that all the bellow stages should run as normal
+				mockDefaultExecutorBuildStages(executor, []common.BuildStage{
+					common.BuildStageAfterScript,
+					common.BuildStageArchiveOnSuccessCache,
+					common.BuildStageUploadOnSuccessArtifacts,
+					common.BuildStageCleanup,
+				})
+
+				err = build.Run(&common.Config{}, mocks.trace)
+				require.NoError(t, err)
+			},
 		},
 	}
 
@@ -150,18 +238,16 @@ func TestFaultTolerance(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			cfg := tt.cfg(t)
 
-			_, _, trace, store, job := tt.setupMocks(t, cfg)
+			mocks := buildMocks(t, cfg)
 
 			build := common.NewBuild(
-				job,
-				store,
+				mocks.job,
+				mocks.store,
 				cfg,
 			)
+			build.SystemInterrupt = make(chan os.Signal, 1)
 
-			err := build.Run(&common.Config{}, trace)
-			require.NoError(t, err)
-
-			time.Sleep(time.Second)
+			tt.runBuild(t, build, mocks)
 		})
 	}
 }

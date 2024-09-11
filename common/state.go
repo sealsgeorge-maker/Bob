@@ -76,6 +76,13 @@ func (s *JobRuntimeState) GetResumedFromStage() BuildStage {
 	return s.resumedFromStage
 }
 
+func (s *JobRuntimeState) UnsetResumedFromStage() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	s.resumedFromStage = ""
+}
+
 func (s *JobRuntimeState) UpdateHealth() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -93,7 +100,7 @@ func (s *JobRuntimeState) GetHealthCheckAt() time.Time {
 func (s *JobRuntimeState) IsResumed() bool {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	return s.Retries > 0
+	return s.Retries > 0 && s.resumedFromStage != ""
 }
 
 func (s *JobRuntimeState) Resume() {

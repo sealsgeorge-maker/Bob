@@ -317,6 +317,8 @@ func (b *Build) executeStage(ctx context.Context, buildStage BuildStage) error {
 		return nil
 	}
 
+	defer b.Job.State.UnsetResumedFromStage()
+
 	if ctx.Err() != nil {
 		return ctx.Err()
 	}
