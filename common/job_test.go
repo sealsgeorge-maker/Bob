@@ -1,3 +1,5 @@
+//go:build !integration
+
 package common
 
 import (
@@ -97,6 +99,10 @@ func TestStatefulJobManager_RequestJob_Store_Error_Should_Call_Network(t *testin
 }
 
 func TestStatefulJobManager_ProcessJob_Not_Resumed(t *testing.T) {
+	var ptr = func(v int) *int {
+		return &v
+	}
+
 	response, err := GetSuccessfulBuild()
 	require.NoError(t, err)
 
