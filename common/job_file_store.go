@@ -16,7 +16,7 @@ type JobFileStore struct {
 }
 
 func NewJobFileStore(cfg *StoreConfig) (*JobFileStore, error) {
-	if cfg.File.Path == nil || *cfg.File.Path == "" {
+	if cfg.File == nil || cfg.File.Path == nil || *cfg.File.Path == "" {
 		return nil, fmt.Errorf("file store path is required")
 	}
 
