@@ -689,7 +689,7 @@ func (s *executor) setupPodLegacy(ctx context.Context) error {
 		// If we honor the image's entrypoint, we need to wait until the entrypoint has started the shell. We do this by
 		// leveraging a startup probe, thus we need to wait for the pod to be ready, ie. all containers being ready, before
 		// we can continue
-		status, err := waitForPodRunning(ctx, s.kubeClient, s.pod, io.Discard, s.Config.Kubernetes)
+		status, err := waitForPodRunning(ctx, s.kubeClient, s.state.Pod, io.Discard, s.Config.Kubernetes)
 		if err != nil {
 			return fmt.Errorf("waiting for pod running: %w", err)
 		}
@@ -2922,7 +2922,7 @@ func (s *executor) captureContainerLogs(ctx context.Context, containerName strin
 		Timestamps: true,
 	}
 	podLogs, err := retry.WithValueFn(s, func() (io.ReadCloser, error) {
-		err := waitForRunningContainer(ctx, s.kubeClient, s.Config.Kubernetes.GetPollTimeout(), s.pod.Namespace, s.pod.Name, containerName)
+		err := waitForRunningContainer(ctx, s.kubeClient, s.Config.Kubernetes.GetPollTimeout(), s.state.Pod.Namespace, s.state.Pod.Name, containerName)
 		if err != nil {
 			return nil, err
 		}
