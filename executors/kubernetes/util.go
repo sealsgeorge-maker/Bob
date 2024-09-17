@@ -121,13 +121,18 @@ func isPodReady(pod *api.Pod) bool {
 	if pod == nil {
 		return false
 	}
+	condition := podCondition(pod, api.PodReady)
+	return condition != nil && condition.Status == api.ConditionTrue
+}
+
+func podCondition(pod *api.Pod, conditionType api.PodConditionType) *api.PodCondition {
 	conditions := pod.Status.Conditions
 	for i := range conditions {
-		if conditions[i].Type == api.PodReady {
-			return conditions[i].Status == api.ConditionTrue
+		if conditions[i].Type == conditionType {
+			return &conditions[i]
 		}
 	}
-	return false
+	return nil
 }
 
 func waitForRunningContainer(ctx context.Context, client kubernetes.Interface, timeoutSeconds *int64, namespace, pod, container string) error {

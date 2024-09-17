@@ -25,6 +25,7 @@ import (
 	kubeerrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/apimachinery/pkg/util/intstr"
 	"k8s.io/apimachinery/pkg/util/strategicpatch"
 	"k8s.io/apimachinery/pkg/watch"
@@ -733,7 +734,7 @@ func (s *executor) runWithAttach(cmd common.ExecutorCommand) error {
 		cmd.Script,
 	))
 
-	podStatusCh := s.watchPodStatus(ctx, checkExtendedPodStatusNoOp)
+	podStatusCh := s.watchPodStatus(ctx, s.pod.Name, s.pod.Namespace)
 
 	select {
 	case err := <-s.runInContainer(ctx, cmd.Stage, containerName, containerCommand):
@@ -742,14 +743,11 @@ func (s *executor) runWithAttach(cmd common.ExecutorCommand) error {
 		if err != nil && errors.As(err, &terminatedError) {
 			return &common.BuildError{Inner: err, ExitCode: terminatedError.exitCode}
 		}
-
 		return err
-	case err := <-podStatusCh:
-		if IsKubernetesPodNotFoundError(err) || IsKubernetesPodFailedError(err) {
-			return err
-		}
 
-		return &common.BuildError{Inner: err}
+	case err := <-podStatusCh:
+		return err
+
 	case <-ctx.Done():
 		s.remoteStageStatusMutex.Lock()
 		defer s.remoteStageStatusMutex.Unlock()
@@ -2555,7 +2553,7 @@ func (s *executor) requestServiceCreation(
 	return srv, err
 }
 
-func (s *executor) watchPodStatus(ctx context.Context, extendedStatusFunc checkExtendedPodStatusFunc) <-chan error {
+func (s *executor) watchPodStatus(ctx context.Context, podName, podNamespace string, extendedStatusFuncs ...checkExtendedPodStatusFunc) <-chan error {
 	// Buffer of 1 in case the context is cancelled while the timer tick case is being executed
 	// and the consumer is no longer reading from the channel while we try to write to it
 	ch := make(chan error, 1)
@@ -2563,31 +2561,73 @@ func (s *executor) watchPodStatus(ctx context.Context, extendedStatusFunc checkE
 	go func() {
 		defer close(ch)
 
-		t := time.NewTicker(time.Duration(s.Config.Kubernetes.GetPollInterval()) * time.Second)
-		defer t.Stop()
+		// TODO: use a global / outer watcher
+		// TODO: use an informer, so that we get reconnects and those things
+		// kubeAPI: pods, watch
+		watcher, err := s.kubeClient.CoreV1().Pods(podNamespace).Watch(ctx, metav1.ListOptions{
+			// TODO: use labels?
+			FieldSelector:  "metadata.name=" + podName,
+			TimeoutSeconds: common.Int64Ptr(int64(s.Config.Kubernetes.GetPollTimeout())),
+		})
+		if err != nil {
+			s.BuildLogger.Debugln("watching pod status: setting up pod watch:", err)
+			ch <- err
+			return
+		}
+		defer watcher.Stop()
 
+		sawPodEvent := false
+
+	watchLoop:
 		for {
 			select {
 			case <-ctx.Done():
-				return
-			case <-t.C:
-				err := s.checkPodStatus(ctx, extendedStatusFunc)
-				if err != nil {
+				break watchLoop
+
+			case event, more := <-watcher.ResultChan():
+				// channel got closed, most probably due to the timeout
+				if !more {
+					break watchLoop
+				}
+
+				if event.Type == watch.Error {
+					err, ok := event.Object.(error)
+					if !ok {
+						err = fmt.Errorf("watch error event with object %v", event.Object)
+					}
 					ch <- err
 					return
 				}
+
+				sawPodEvent = true
+
+				pod, ok := event.Object.(*api.Pod)
+				if !ok {
+					s.BuildLogger.Debugln("watching pod status: event object is not a pod:", event.Object)
+					continue
+				}
+
+				if err := checkPodStatus(pod, extendedStatusFuncs...); err != nil {
+					s.BuildLogger.Debugln("watching pod status: got pod status err:", err)
+					ch <- err
+					break watchLoop
+				}
 			}
+		}
+
+		if !sawPodEvent {
+			ch <- kubeerrors.NewNotFound(schema.GroupResource{
+				Resource: "pods",
+			}, podName)
 		}
 	}()
 
 	return ch
 }
 
-type checkExtendedPodStatusFunc func(context.Context, *api.Pod) error
+type checkExtendedPodStatusFunc func(*api.Pod) error
 
-func checkExtendedPodStatusNoOp(_ context.Context, _ *api.Pod) error { return nil }
-
-func checkServiceStatus(ctx context.Context, pod *api.Pod) error {
+func checkServiceStatus(pod *api.Pod) error {
 	for _, containerStatus := range pod.Status.ContainerStatuses {
 		if containerStatus.State.Terminated != nil &&
 			containerStatus.State.Terminated.Reason == "Error" {
@@ -2600,30 +2640,37 @@ func checkServiceStatus(ctx context.Context, pod *api.Pod) error {
 	return nil
 }
 
-func (s *executor) checkPodStatus(ctx context.Context, extendedStatusCheck checkExtendedPodStatusFunc) error {
-	pod, err := retry.WithValueFn(s, func() (*api.Pod, error) {
-		// kubeAPI: pods, get
-		return s.kubeClient.CoreV1().
-			Pods(s.pod.Namespace).Get(ctx, s.pod.Name, metav1.GetOptions{})
-	}).Run()
-	if IsKubernetesPodNotFoundError(err) {
-		return err
-	}
-
-	if err != nil {
-		// General request failure
-		s.BuildLogger.Warningln("Getting job pod status", err)
-		return nil
-	}
-
+func checkPodStatus(pod *api.Pod, extendedStatusChecks ...checkExtendedPodStatusFunc) error {
+	// TODO: change podPhaseErr; it's not only about phases but general pod / container issues
 	if pod.Status.Phase != api.PodRunning {
 		return &podPhaseError{
-			name:  s.pod.Name,
+			name:  pod.Name,
 			phase: pod.Status.Phase,
 		}
 	}
 
-	return extendedStatusCheck(ctx, pod)
+	if dt := podCondition(pod, api.DisruptionTarget); dt != nil && dt.Status == api.ConditionTrue {
+		msg := fmt.Sprintf("disruption: reason %q, message %q", dt.Reason, dt.Message)
+		return &podPhaseError{
+			name:  pod.Name,
+			phase: api.PodPhase(msg),
+		}
+	}
+
+	if pod.DeletionTimestamp != nil {
+		return &podPhaseError{
+			name:  pod.Name,
+			phase: "Deleting",
+		}
+	}
+
+	for _, checker := range extendedStatusChecks {
+		if err := checker(pod); err != nil {
+			return err
+		}
+	}
+
+	return nil
 }
 
 func (s *executor) runInContainer(
@@ -2996,7 +3043,7 @@ func (s *executor) waitForServices(ctx context.Context) error {
 		return err
 	}
 
-	podStatusCh := s.watchPodStatus(ctx, checkServiceStatus)
+	podStatusCh := s.watchPodStatus(ctx, s.pod.Name, s.pod.Namespace, checkServiceStatus)
 
 	stdout, stderr := s.getExecutorIoWriters()
 	defer stdout.Close()
