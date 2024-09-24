@@ -55,3 +55,30 @@ func (n NoopJobStore) Update(_ *Job) error {
 func (n NoopJobStore) List() ([]*Job, error) {
 	return nil, nil
 }
+
+//go:generate mockery --name=jobFilter --inpackage
+type jobFilter interface {
+	Do(*Job) bool
+}
+
+type canResumeJobFilter struct {
+	cfg *StoreConfig
+}
+
+func (f canResumeJobFilter) Do(job *Job) bool {
+	return (job.State.GetBuildState() == BuildRunRuntimeRunning || job.State.GetBuildState() == BuildRunStatePending) ||
+		time.Since(job.State.GetHealthCheckAt()) > f.cfg.GetHealthTimeout() ||
+		job.State.GetRetries() < f.cfg.GetMaxRetries()
+}
+
+type canDeleteJobFilter struct {
+	cfg *StoreConfig
+}
+
+func (f canDeleteJobFilter) Do(job *Job) bool {
+	buildState := job.State.GetBuildState()
+
+	return (buildState != BuildRunStatePending && buildState != BuildRunRuntimeRunning) ||
+		time.Since(job.State.GetHealthCheckAt()) > f.cfg.GetStaleTimeout() ||
+		job.State.GetRetries() >= f.cfg.GetMaxRetries()
+}

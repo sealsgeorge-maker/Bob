@@ -11,44 +11,46 @@ import (
 )
 
 type JobFileStore struct {
-	cfg       *StoreConfig
+	cfg       *RunnerConfig
 	debouncer *debounce.Debouncer
+
+	canResumeFilter jobFilter
+	canDeleteFilter jobFilter
 }
 
-func NewJobFileStore(cfg *StoreConfig) (*JobFileStore, error) {
-	if cfg.File == nil || cfg.File.Path == nil || *cfg.File.Path == "" {
+func NewJobFileStore(cfg *RunnerConfig) (*JobFileStore, error) {
+	if cfg.Store.File == nil || cfg.Store.File.Path == nil || *cfg.Store.File.Path == "" {
 		return nil, fmt.Errorf("file store path is required")
 	}
 
-	if err := os.MkdirAll(*cfg.File.Path, 0700); err != nil {
-		return nil, err
-	}
-
-	if err := cleanup(cfg); err != nil {
+	if err := os.MkdirAll(storePath(cfg), 0700); err != nil {
 		return nil, err
 	}
 
 	return &JobFileStore{
 		cfg:       cfg,
 		debouncer: debounce.New(5*time.Second, 3),
+
+		canResumeFilter: canResumeJobFilter{cfg: cfg.Store},
+		canDeleteFilter: canDeleteJobFilter{cfg: cfg.Store},
 	}, nil
 }
 
-func (f *JobFileStore) loadEntry(predicate func(*Job) bool) (*Job, error) {
-	files, err := files(f.cfg)
+func (f *JobFileStore) Request() (*Job, error) {
+	scanner, err := newFileStoreJobScanner(storePath(f.cfg))
 	if err != nil {
 		return nil, err
 	}
 
-	for _, file := range files {
-		job, err := decodeJob(file)
+	for scanner.Scan() {
+		job, err := scanner.Job()
 		if err != nil {
 			// We can't decode the file, so we skip it.
-			// The error will be logged later, when we periodically cleanup the store.
+			// The error will be caught later, on Cleanup
 			continue
 		}
 
-		if predicate(job) {
+		if f.canResumeFilter.Do(job) {
 			return job, nil
 		}
 	}
@@ -56,53 +58,15 @@ func (f *JobFileStore) loadEntry(predicate func(*Job) bool) (*Job, error) {
 	return nil, nil
 }
 
-func (f *JobFileStore) file(job *Job) string {
-	return filepath.Join(*f.cfg.File.Path, fmt.Sprintf("%v.state", job.ID))
-}
-
-func decodeJob(file string) (*Job, error) {
-	f, err := os.OpenFile(file, os.O_RDWR|os.O_APPEND, 0600)
-	if err != nil {
-		return nil, err
-	}
-	defer f.Close()
-
-	decoder := gob.NewDecoder(f)
-	job := NewJob(nil)
-	if err := decoder.Decode(job); err != nil {
-		return nil, err
-	}
-
-	return job, nil
-}
-
-func (f *JobFileStore) Request() (*Job, error) {
-	job, err := f.loadEntry(func(job *Job) bool {
-		running := job.State.GetBuildState() == BuildRunRuntimeRunning
-		healthCheckIsTooOld := time.Since(job.State.GetHealthCheckAt()) > f.cfg.GetHealthTimeout()
-		hasRetries := job.State.GetRetries() < f.cfg.GetMaxRetries()
-		return running && healthCheckIsTooOld && hasRetries
-	})
-	if err != nil {
-		return nil, err
-	}
-
-	if job == nil {
-		return nil, nil
-	}
-
-	return job, nil
-}
-
 func (f *JobFileStore) List() ([]*Job, error) {
-	files, err := files(f.cfg)
+	scanner, err := newFileStoreJobScanner(storePath(f.cfg))
 	if err != nil {
 		return nil, err
 	}
 
 	var jobs []*Job
-	for _, file := range files {
-		job, err := decodeJob(file)
+	for scanner.Scan() {
+		job, err := scanner.Job()
 		if err != nil {
 			return nil, err
 		}
@@ -115,25 +79,23 @@ func (f *JobFileStore) List() ([]*Job, error) {
 
 func (f *JobFileStore) Update(job *Job) error {
 	return f.debouncer.Do(func() error {
-		return f.save(job)
+		file, err := os.OpenFile(f.filePath(job), os.O_CREATE|os.O_RDWR|os.O_TRUNC|os.O_APPEND, 0600)
+		if err != nil {
+			return err
+		}
+		defer file.Close()
+
+		encoder := gob.NewEncoder(file)
+		if err := encoder.Encode(job); err != nil {
+			return err
+		}
+
+		return file.Sync()
 	})
 }
 
-func (f *JobFileStore) save(job *Job) error {
-	filename := f.file(job)
-
-	file, err := os.OpenFile(filename, os.O_CREATE|os.O_RDWR|os.O_TRUNC|os.O_APPEND, 0600)
-	if err != nil {
-		return err
-	}
-	defer file.Close()
-
-	encoder := gob.NewEncoder(file)
-	return encoder.Encode(job)
-}
-
 func (f *JobFileStore) Remove(job *Job) error {
-	err := os.Remove(f.file(job))
+	err := os.Remove(f.filePath(job))
 	if err == nil || os.IsNotExist(err) {
 		return nil
 	}
@@ -141,49 +103,24 @@ func (f *JobFileStore) Remove(job *Job) error {
 	return err
 }
 
-func files(cfg *StoreConfig) ([]string, error) {
-	dirEntries, err := os.ReadDir(*cfg.File.Path)
-	if err != nil {
-		return nil, err
-	}
-
-	var entries []string
-	for _, dirEntry := range dirEntries {
-		if dirEntry.IsDir() {
-			continue
-		}
-
-		entries = append(entries, filepath.Join(*cfg.File.Path, dirEntry.Name()))
-	}
-
-	return entries, nil
-}
-
-func cleanup(cfg *StoreConfig) error {
-	files, err := files(cfg)
+func (f *JobFileStore) Cleanup() error {
+	scanner, err := newFileStoreJobScanner(storePath(f.cfg))
 	if err != nil {
 		return err
 	}
 
 	var errs []error
-	for _, file := range files {
-		job, err := decodeJob(file)
+	for scanner.Scan() {
+		var shouldRemove bool
+		job, err := scanner.Job()
 		if err != nil {
-			errs = append(errs, fmt.Errorf("failed to decode job %s, will be removed: %w", filepath.Base(file), err))
-			if err := os.Remove(file); err != nil {
-				errs = append(errs, fmt.Errorf("failed to remove job %s: %w", filepath.Base(file), err))
-			}
-
-			continue
+			errs = append(errs, fmt.Errorf("failed to decode job %d, will be removed: %w", job.ID, err))
+			shouldRemove = true
 		}
 
-		buildState := job.State.GetBuildState()
-		stateStopped := buildState != BuildRunStatePending && buildState != BuildRunRuntimeRunning
-		hasNoMoreRetries := job.State.GetRetries() >= cfg.GetMaxRetries()
-		isStale := time.Since(job.State.GetHealthCheckAt()) > cfg.GetStaleTimeout()
-		if stateStopped || isStale || hasNoMoreRetries {
-			if err := os.Remove(file); err != nil {
-				errs = append(errs, fmt.Errorf("failed to remove job %s with id %d: %w", filepath.Base(file), job.ID, err))
+		if shouldRemove || f.canDeleteFilter.Do(job) {
+			if err := f.Remove(job); err != nil {
+				errs = append(errs, fmt.Errorf("failed to remove job %d: %w", job.ID, err))
 			}
 		}
 	}
@@ -193,4 +130,62 @@ func cleanup(cfg *StoreConfig) error {
 	}
 
 	return nil
+}
+
+func (f *JobFileStore) filePath(job *Job) string {
+	return filepath.Join(storePath(f.cfg), fmt.Sprintf("%v.state", job.ID))
+}
+
+func storePath(cfg *RunnerConfig) string {
+	return cfg.GetVariables().ExpandValue(*cfg.Store.File.Path)
+}
+
+type fileStoreJobScanner struct {
+	files []string
+
+	file string
+	idx  int
+}
+
+func newFileStoreJobScanner(storePath string) (*fileStoreJobScanner, error) {
+	dirEntries, err := os.ReadDir(storePath)
+	if err != nil {
+		return nil, err
+	}
+
+	var files []string
+	for _, dirEntry := range dirEntries {
+		files = append(files, filepath.Join(storePath, dirEntry.Name()))
+	}
+
+	return &fileStoreJobScanner{
+		files: files,
+	}, nil
+}
+
+func (f *fileStoreJobScanner) Scan() bool {
+	if f.idx >= len(f.files) {
+		return false
+	}
+
+	f.file = f.files[f.idx]
+	f.idx++
+
+	return true
+}
+
+func (f *fileStoreJobScanner) Job() (*Job, error) {
+	file, err := os.OpenFile(f.file, os.O_RDWR|os.O_APPEND, 0600)
+	if err != nil {
+		return nil, err
+	}
+	defer file.Close()
+
+	decoder := gob.NewDecoder(file)
+	job := NewJob(nil)
+	if err := decoder.Decode(job); err != nil {
+		return nil, err
+	}
+
+	return job, nil
 }

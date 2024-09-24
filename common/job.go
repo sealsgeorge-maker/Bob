@@ -75,12 +75,13 @@ func (s *StatefulJobManager) ProcessJob(credentials *JobCredentials) (JobTrace, 
 		trace.Disable()
 	}
 
-	go s.updateJobHealth(trace, s.config.Store.GetHealthInterval())
+	go s.updateJobHealth(s.config.Store.GetHealthInterval(), trace.Done())
+	go s.cleanupStore(s.config.Store.GetCleanupInterval(), trace.Done())
 
 	return trace, nil
 }
 
-func (s *StatefulJobManager) updateJobHealth(trace JobTrace, healthInterval time.Duration) {
+func (s *StatefulJobManager) updateJobHealth(healthInterval time.Duration, done <-chan struct{}) {
 	t := time.NewTicker(healthInterval)
 	defer t.Stop()
 
@@ -88,7 +89,23 @@ func (s *StatefulJobManager) updateJobHealth(trace JobTrace, healthInterval time
 		select {
 		case <-t.C:
 			s.updateJobStore(JobStoreUpdate{ev: JobStoreUpdateHealth})
-		case <-trace.Done():
+		case <-done:
+			return
+		}
+	}
+}
+
+func (s *StatefulJobManager) cleanupStore(cleanupInterval time.Duration, done <-chan struct{}) {
+	t := time.NewTicker(cleanupInterval)
+	defer t.Stop()
+
+	for {
+		select {
+		case <-t.C:
+			if err := s.store.Cleanup(); err != nil {
+				s.log().WithError(err).Errorln("Failed to cleanup store")
+			}
+		case <-done:
 			return
 		}
 	}
