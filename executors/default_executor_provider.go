@@ -2,7 +2,6 @@ package executors
 
 import (
 	"errors"
-	"fmt"
 
 	"gitlab.com/gitlab-org/gitlab-runner/common"
 )
@@ -58,23 +57,5 @@ func (e DefaultExecutorProvider) GetSupportedStores() []string {
 }
 
 func (e DefaultExecutorProvider) GetStore(config *common.RunnerConfig) (*common.Store, error) {
-	noop := common.NewNoopStore()
-
-	if config.Store == nil || config.Store.Name == "" {
-		return noop, nil
-	}
-
-	var found bool
-	for _, store := range e.GetSupportedStores() {
-		if store == config.Store.Name {
-			found = true
-			break
-		}
-	}
-
-	if !found {
-		return noop, fmt.Errorf("store %q is not supported by executor %q", config.Store.Name, config.Executor)
-	}
-
 	return common.NewNoopStore(), nil
 }

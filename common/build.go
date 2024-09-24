@@ -311,7 +311,6 @@ func (b *Build) StartBuild(
 	return nil
 }
 
-//nolint:funlen
 func (b *Build) executeStage(ctx context.Context, buildStage BuildStage) error {
 	if b.Job.State.GetResumedFromStage() != "" && b.Job.State.GetResumedFromStage() != buildStage {
 		return nil
@@ -820,7 +819,7 @@ func (b *Build) runPrepareStage(
 
 	for tries := 0; tries < PreparationRetries; tries++ {
 		b.setExecutorStageResolver(b.executor.GetCurrentStage)
-		if err := b.initializeJobExecutorMetadata(b.executor); err != nil {
+		if err := b.initializeJobExecutorState(b.executor); err != nil {
 			return err
 		}
 
@@ -845,7 +844,7 @@ func (b *Build) runPrepareStage(
 	return err
 }
 
-func (b *Build) initializeJobExecutorMetadata(executor Executor) error {
+func (b *Build) initializeJobExecutorState(executor Executor) error {
 	var statefulExecutor StatefulExecutor
 	var ok bool
 	if statefulExecutor, ok = executor.(StatefulExecutor); !ok {

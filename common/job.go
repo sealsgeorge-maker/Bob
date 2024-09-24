@@ -128,18 +128,18 @@ func (s *StatefulJobManager) updateJobStore(update JobStoreUpdate) {
 
 	switch update.ev {
 	case JobStoreUpdateHealth:
-		s.job.State.UpdateHealth()
 	case JobStoreUpdateTrace:
 		s.job.State.SetSentTrace(update.sentTrace)
 	case JobStoreUpdateResume:
 		s.job.State.Resume()
 	}
 
-	go func() {
-		if err := s.store.Update(s.job); err != nil {
-			s.log().WithError(err).Errorln("Failed to update job")
-		}
-	}()
+	// consider each update as a health check too
+	s.job.State.UpdateHealth()
+
+	if err := s.store.Update(s.job); err != nil {
+		s.log().WithError(err).Errorln("Failed to update job")
+	}
 }
 
 func (s *StatefulJobManager) log() *logrus.Entry {
