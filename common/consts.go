@@ -19,6 +19,7 @@ const DefaultTraceFinalizeTimeout = 60 * time.Minute
 const DefaultWaitForServicesTimeout = 30
 const DefaultShutdownTimeout = 30 * time.Second
 const DefaultStoreHealthInterval = 5 * time.Second
+const DefaultStoreCleanupInterval = 5 * time.Minute
 const DefaultStoreHealthTimeout = 30 * time.Second
 const DefaultStoreStaleTimeout = 3 * time.Hour
 const DefaultStoreMaxRetries = 10
