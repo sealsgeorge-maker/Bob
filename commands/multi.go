@@ -812,7 +812,11 @@ func (mr *RunCommand) processBuildOnRunner(
 		return err
 	}
 
-	store := getStore(runnerConfig, provider)
+	store, err := provider.GetStore(runnerConfig)
+	if err != nil {
+		return err
+	}
+
 	manager := common.NewStatefulJobManager(
 		mr.network,
 		store.Job(),

@@ -84,7 +84,10 @@ func (r *RunSingleCommand) postBuild() {
 }
 
 func (r *RunSingleCommand) processBuild(data common.ExecutorData, provider common.ExecutorProvider, abortSignal chan os.Signal) error {
-	store := getStore(&r.RunnerConfig, provider)
+	store, err := provider.GetStore(&r.RunnerConfig)
+	if err != nil {
+		return err
+	}
 
 	manager := common.NewStatefulJobManager(
 		r.network,
