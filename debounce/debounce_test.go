@@ -3,6 +3,7 @@
 package debounce
 
 import (
+	"errors"
 	"fmt"
 	"sync/atomic"
 	"testing"
@@ -198,6 +199,33 @@ func TestDebouncer(t *testing.T) {
 
 				<-fnCalled
 				require.Equal(t, int64(0), atomic.LoadInt64(&fnsCalled))
+			},
+		},
+		"multiple calls should not block each other": {
+			maxHits: 2,
+			timeout: time.Second,
+			assert: func(t *testing.T, d *Debouncer) {
+				done := make(chan struct{})
+				var firstCallErr error
+				go func() {
+					close(done)
+
+					firstCallErr = d.Do(func() error {
+						return errors.New("err")
+					})
+				}()
+
+				<-done
+
+				startedAt := time.Now()
+				var executedAt time.Time
+				_ = d.Do(func() error {
+					executedAt = time.Now()
+					return nil
+				})
+
+				require.WithinDuration(t, startedAt, executedAt, 50*time.Millisecond)
+				require.Nil(t, firstCallErr)
 			},
 		},
 	}
