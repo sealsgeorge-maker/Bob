@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"sync"
 	"time"
 
 	"gitlab.com/gitlab-org/gitlab-runner/debounce"
@@ -13,6 +14,9 @@ import (
 type JobFileStore struct {
 	cfg       *RunnerConfig
 	debouncer *debounce.Debouncer
+
+	// mu is used to protect the file store from concurrent file system access
+	mu sync.Mutex
 
 	canResumeFilter jobFilter
 	canDeleteFilter jobFilter
@@ -29,7 +33,7 @@ func NewJobFileStore(cfg *RunnerConfig) (*JobFileStore, error) {
 
 	return &JobFileStore{
 		cfg:       cfg,
-		debouncer: debounce.New(5*time.Second, 3),
+		debouncer: debounce.New(time.Second, 3),
 
 		canResumeFilter: canResumeJobFilter{cfg: cfg.Store},
 		canDeleteFilter: canDeleteJobFilter{cfg: cfg.Store},
@@ -37,6 +41,9 @@ func NewJobFileStore(cfg *RunnerConfig) (*JobFileStore, error) {
 }
 
 func (f *JobFileStore) Request() (*Job, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
 	scanner, err := newFileStoreJobScanner(storePath(f.cfg))
 	if err != nil {
 		return nil, err
@@ -59,6 +66,9 @@ func (f *JobFileStore) Request() (*Job, error) {
 }
 
 func (f *JobFileStore) List() ([]*Job, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
 	scanner, err := newFileStoreJobScanner(storePath(f.cfg))
 	if err != nil {
 		return nil, err
@@ -79,6 +89,9 @@ func (f *JobFileStore) List() ([]*Job, error) {
 
 func (f *JobFileStore) Update(job *Job) error {
 	return f.debouncer.Do(func() error {
+		f.mu.Lock()
+		defer f.mu.Unlock()
+
 		file, err := os.OpenFile(f.filePath(job), os.O_CREATE|os.O_RDWR|os.O_TRUNC|os.O_APPEND, 0600)
 		if err != nil {
 			return err
@@ -95,6 +108,9 @@ func (f *JobFileStore) Update(job *Job) error {
 }
 
 func (f *JobFileStore) Remove(job *Job) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
 	err := os.Remove(f.filePath(job))
 	if err == nil || os.IsNotExist(err) {
 		return nil
@@ -104,6 +120,9 @@ func (f *JobFileStore) Remove(job *Job) error {
 }
 
 func (f *JobFileStore) Cleanup() error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
 	scanner, err := newFileStoreJobScanner(storePath(f.cfg))
 	if err != nil {
 		return err

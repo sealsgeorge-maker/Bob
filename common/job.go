@@ -159,9 +159,9 @@ func (s *StatefulJobManager) updateJobStore(update JobStoreUpdate) {
 	}
 }
 
-func (s *StatefulJobManager) log() *logrus.Entry {
+func (s *StatefulJobManager) log() logrus.FieldLogger {
 	if s.job == nil {
-		return s.logger.WithField("job", "nil")
+		return s.logger
 	}
 
 	return s.logger.WithField("job", s.job.ID)
