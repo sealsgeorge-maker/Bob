@@ -14,7 +14,7 @@ const (
 // both the hits and timer are reset and the function is called. If the hits are not reached
 // when Do is called a new timer is started for the last call and the previous call is canceled.
 // Such a call will return a nil error. The new function call will block until either a new call is made
-// or the timer expires. Until the timer expires the last function call will block.
+// or the timer expires.
 // While a function call is running further calls to Do will block until the function call is done.
 type Debouncer struct {
 	mu sync.Mutex
