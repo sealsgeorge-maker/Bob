@@ -15,7 +15,7 @@ type StoreListJobsCommand struct {
 	Runner string `short:"r" long:"runner" env:"RUNNER" description:"The name of the runner"`
 }
 
-func (c *StoreListJobsCommand) Execute(context *cli.Context) {
+func (c *StoreListJobsCommand) Execute(_ *cli.Context) {
 	err := c.loadConfig()
 	if err != nil {
 		logrus.Warningln(err)
@@ -39,7 +39,11 @@ func (c *StoreListJobsCommand) Execute(context *cli.Context) {
 		logrus.Fatalln(fmt.Sprintf("Executor %q is not known", runner.Executor))
 	}
 
-	store := getStore(runner, provider)
+	store, err := provider.GetStore(runner)
+	if err != nil {
+		logrus.Fatalln(err)
+	}
+
 	jobs, err := store.Job().List()
 	if err != nil {
 		logrus.Fatalln(err)
@@ -57,26 +61,6 @@ func (c *StoreListJobsCommand) Execute(context *cli.Context) {
 	fmt.Println(string(jobsJSON))
 }
 
-func getStore(
-	runnerConfig *common.RunnerConfig,
-	provider common.ExecutorProvider,
-) *common.Store {
-	var store *common.Store
-	var err error
-
-	for i := 0; i < 3; i++ {
-		store, err = provider.GetStore(runnerConfig)
-		if err != nil {
-			runnerConfig.Log().WithError(err).Errorln("Failed to get store...will retry")
-			continue
-		}
-
-		break
-	}
-
-	return store
-}
-
 func init() {
-	common.RegisterCommand2("store-list-jobs", "List jobs in a store", &StoreListJobsCommand{})
+	common.RegisterCommand2("store-list-jobs", "List jobs in a store in a JSON format", &StoreListJobsCommand{})
 }
