@@ -17,6 +17,7 @@ type windowsPath struct {
 // windowsNamedPipesExp matches a named pipe path (starts with `\\.\pipe\`, possibly with / instead of \)
 var windowsNamedPipe = regexp.MustCompile(`(?i)^[/\\]{2}\.[/\\]pipe[/\\][^:*?"<>|\r\n]+$`)
 
+// This is a change to test Windows code coverage.
 func (p *windowsPath) Join(elem ...string) string {
 	return filepath.Join(elem...)
 }

@@ -6,6 +6,8 @@ import (
 	"gitlab.com/gitlab-org/gitlab-runner/helpers/path"
 )
 
+// This is a change to test Linux code coverage.
+
 const (
 	linuxDir        = `/(?:[^\\/:*?"<>|\r\n ]+/?)*`
 	linuxVolumeName = `[^\\/:*?"<>|\r\n]+`
