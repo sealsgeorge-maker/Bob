@@ -43,7 +43,7 @@ func New(timeout time.Duration, maxHits int) *Debouncer {
 }
 
 // Do calls the given function in a fashion that it will only be called if the number of hits
-// is or a timeout is reached.
+// or a timeout is reached.
 func (s *Debouncer) Do(fn func() error) error {
 	s.mu.Lock()
 

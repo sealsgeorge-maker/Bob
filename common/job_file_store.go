@@ -11,6 +11,14 @@ import (
 	"gitlab.com/gitlab-org/gitlab-runner/debounce"
 )
 
+// JobFileStore is a file-based implementation of the JobStore interface.
+// It's a simple store that saves jobs to disk in a directory. As such it has
+// the limitation that it does not support more than one Runner Manager instance using the same store path
+// this means that deployments that use multiple runners on the same machine should use a different path for each runner.
+// The store allows for variable expansion in the path to allow for that scenario.
+// Since the expansion happens very early on in the lifecycle of the Runner only a handful of variables are available.
+// - CI_RUNNER_ID, CI_RUNNER_REVISION, CI_RUNNER_SHORT_TOKEN, CI_RUNNER_TAGS, CI_RUNNER_VERSION
+// - Any environment variable that is set in the `env` section of the config.toml
 type JobFileStore struct {
 	cfg       *RunnerConfig
 	debouncer *debounce.Debouncer
@@ -22,6 +30,7 @@ type JobFileStore struct {
 	canDeleteFilter jobFilter
 }
 
+// NewJobFileStore creates a new JobFileStore instance.
 func NewJobFileStore(cfg *RunnerConfig) (*JobFileStore, error) {
 	if cfg.Store.File == nil || cfg.Store.File.Path == nil || *cfg.Store.File.Path == "" {
 		return nil, fmt.Errorf("file store path is required")
@@ -40,6 +49,7 @@ func NewJobFileStore(cfg *RunnerConfig) (*JobFileStore, error) {
 	}, nil
 }
 
+// Request returns the next job that can be resumed.
 func (f *JobFileStore) Request() (*Job, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -65,6 +75,7 @@ func (f *JobFileStore) Request() (*Job, error) {
 	return nil, nil
 }
 
+// List returns all jobs in the store.
 func (f *JobFileStore) List() ([]*Job, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -87,6 +98,7 @@ func (f *JobFileStore) List() ([]*Job, error) {
 	return jobs, nil
 }
 
+// Update saves a job to the store.
 func (f *JobFileStore) Update(job *Job) error {
 	return f.debouncer.Do(func() error {
 		f.mu.Lock()
@@ -107,6 +119,7 @@ func (f *JobFileStore) Update(job *Job) error {
 	})
 }
 
+// Remove removes a job from the store.
 func (f *JobFileStore) Remove(job *Job) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -119,6 +132,7 @@ func (f *JobFileStore) Remove(job *Job) error {
 	return err
 }
 
+// Cleanup removes all jobs that can be deleted or are malformed.
 func (f *JobFileStore) Cleanup() error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
