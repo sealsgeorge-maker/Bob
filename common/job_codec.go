@@ -16,8 +16,8 @@ type JobDecoder interface {
 
 //go:generate mockery --name=JobCodec --inpackage
 type JobCodec interface {
-	JobEncoder
 	JobDecoder
+	JobEncoder
 }
 
 type GobJobCodec struct{}
