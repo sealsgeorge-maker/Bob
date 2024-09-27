@@ -67,7 +67,9 @@ func (s *Debouncer) Do(fn func() error) error {
 	s.errCh = make(chan error)
 	s.timer = time.AfterFunc(s.timeout, func() {
 		s.mu.Lock()
-		s.errCh <- fn()
+		if s.errCh != nil {
+			s.errCh <- fn()
+		}
 		s.mu.Unlock()
 	})
 

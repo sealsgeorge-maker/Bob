@@ -5,6 +5,7 @@ package debounce
 import (
 	"errors"
 	"fmt"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -226,6 +227,44 @@ func TestDebouncer(t *testing.T) {
 
 				require.WithinDuration(t, startedAt, executedAt, 50*time.Millisecond)
 				require.Nil(t, firstCallErr)
+			},
+		},
+		"stress many hits with very short timeout": {
+			maxHits: 5,
+			timeout: 10 * time.Millisecond,
+			assert: func(t *testing.T, d *Debouncer) {
+				pool := make(chan struct{}, 500)
+				for i := 0; i < cap(pool); i++ {
+					pool <- struct{}{}
+				}
+
+				var wg sync.WaitGroup
+
+				for i := 0; i < 50000; i++ {
+					<-pool
+					wg.Add(1)
+					go func() {
+						defer func() {
+							pool <- struct{}{}
+							wg.Done()
+						}()
+						require.NotPanics(t, func() {
+							_ = d.Do(func() error {
+								time.Sleep(time.Millisecond)
+								return nil
+							})
+						})
+					}()
+				}
+
+				wg.Wait()
+
+				e := errors.New("err")
+				err := d.Do(func() error {
+					return e
+				})
+
+				require.ErrorIs(t, e, err)
 			},
 		},
 	}
