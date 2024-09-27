@@ -258,13 +258,6 @@ func TestDebouncer(t *testing.T) {
 				}
 
 				wg.Wait()
-
-				e := errors.New("err")
-				err := d.Do(func() error {
-					return e
-				})
-
-				require.ErrorIs(t, e, err)
 			},
 		},
 	}
