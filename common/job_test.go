@@ -37,7 +37,7 @@ func TestStatefulJobManager_RequestJob_Store_Empty(t *testing.T) {
 		nw,
 		store,
 		nil,
-		RunnerConfig{},
+		&RunnerConfig{},
 	)
 
 	newJob, healthy := manager.RequestJob(context.Background(), nil)
@@ -63,7 +63,7 @@ func TestStatefulJobManager_RequestJob_Store(t *testing.T) {
 		nil,
 		store,
 		nil,
-		RunnerConfig{},
+		&RunnerConfig{},
 	)
 
 	newJob, healthy := manager.RequestJob(context.Background(), nil)
@@ -89,7 +89,7 @@ func TestStatefulJobManager_RequestJob_Store_Error_Should_Call_Network(t *testin
 		nw,
 		store,
 		nil,
-		RunnerConfig{},
+		&RunnerConfig{},
 	)
 
 	newJob, healthy := manager.RequestJob(context.Background(), nil)
@@ -138,7 +138,7 @@ func TestStatefulJobManager_ProcessJob_Not_Resumed(t *testing.T) {
 		nil,
 		store,
 		tp,
-		cfg,
+		&cfg,
 	)
 	manager.job = job
 
@@ -189,7 +189,7 @@ func TestStatefulJobManager_ProcessJob_Resumed(t *testing.T) {
 		nil,
 		store,
 		tp,
-		cfg,
+		&cfg,
 	)
 	manager.job = job
 

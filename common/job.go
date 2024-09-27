@@ -24,13 +24,13 @@ type StatefulJobManager struct {
 	nw            Network
 	store         JobStore
 	traceProvider JobTraceProvider
-	config        RunnerConfig
+	config        *RunnerConfig
 	logger        logrus.FieldLogger
 
 	job *Job
 }
 
-func NewStatefulJobManager(nw Network, store JobStore, traceProvider JobTraceProvider, config RunnerConfig) *StatefulJobManager {
+func NewStatefulJobManager(nw Network, store JobStore, traceProvider JobTraceProvider, config *RunnerConfig) *StatefulJobManager {
 	return &StatefulJobManager{
 		nw:            nw,
 		store:         store,
@@ -54,7 +54,7 @@ func (s *StatefulJobManager) RequestJob(ctx context.Context, sessionInfo *Sessio
 		return s.job, true
 	}
 
-	jobResponse, healthy := s.nw.RequestJob(ctx, s.config, sessionInfo)
+	jobResponse, healthy := s.nw.RequestJob(ctx, *s.config, sessionInfo)
 	if jobResponse == nil {
 		return nil, healthy
 	}
@@ -64,7 +64,7 @@ func (s *StatefulJobManager) RequestJob(ctx context.Context, sessionInfo *Sessio
 }
 
 func (s *StatefulJobManager) ProcessJob(credentials *JobCredentials) (JobTrace, error) {
-	trace, err := s.traceProvider.New(s, s.config, credentials, s.job.State.GetSentTrace())
+	trace, err := s.traceProvider.New(s, *s.config, credentials, s.job.State.GetSentTrace())
 	if err != nil {
 		return nil, err
 	}
@@ -99,11 +99,11 @@ func (s *StatefulJobManager) UpdateJob(jobCredentials *JobCredentials, jobInfo U
 		s.updateJobStore(JobStoreUpdate{ev: JobStoreUpdateRemove})
 	}
 
-	return s.nw.UpdateJob(s.config, jobCredentials, jobInfo)
+	return s.nw.UpdateJob(*s.config, jobCredentials, jobInfo)
 }
 
 func (s *StatefulJobManager) PatchTrace(jobCredentials *JobCredentials, content []byte, startOffset int, debugModeEnabled bool) PatchTraceResult {
-	patchResult := s.nw.PatchTrace(s.config, jobCredentials, content, startOffset, debugModeEnabled)
+	patchResult := s.nw.PatchTrace(*s.config, jobCredentials, content, startOffset, debugModeEnabled)
 	if patchResult.State == PatchSucceeded || patchResult.State == PatchRangeMismatch {
 		s.updateJobStore(JobStoreUpdate{ev: JobStoreUpdateTrace, sentTrace: int64(patchResult.SentOffset)})
 	} else {

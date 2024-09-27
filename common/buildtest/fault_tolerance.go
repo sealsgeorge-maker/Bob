@@ -61,7 +61,7 @@ func buildMocks(t *testing.T, cfg *common.RunnerConfig) *setupMocksConfig {
 		nw,
 		store,
 		network.ClientJobTraceProvider{},
-		*cfg,
+		cfg,
 	)
 
 	job, _ := manager.RequestJob(context.Background(), nil)

@@ -63,7 +63,7 @@ func newTestJobTrace(network *common.MockNetwork, config common.RunnerConfig) (*
 		network,
 		common.NewNoopStore().Job(),
 		ClientJobTraceProvider{},
-		config,
+		&config,
 	)
 
 	network.On("RequestJob", mock.Anything, mock.Anything, mock.Anything).

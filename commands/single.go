@@ -93,7 +93,7 @@ func (r *RunSingleCommand) processBuild(data common.ExecutorData, provider commo
 		r.network,
 		store.Job(),
 		r.traceProvider,
-		r.RunnerConfig,
+		&r.RunnerConfig,
 	)
 	job, healthy := manager.RequestJob(context.Background(), nil)
 	if r.handleJob(job, healthy, abortSignal) == nil {

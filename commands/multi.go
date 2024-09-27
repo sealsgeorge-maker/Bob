@@ -821,7 +821,7 @@ func (mr *RunCommand) processBuildOnRunner(
 		mr.network,
 		store.Job(),
 		mr.jobTraceProvider,
-		*runnerConfig,
+		runnerConfig,
 	)
 
 	// Receive a new job
