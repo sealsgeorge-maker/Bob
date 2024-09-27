@@ -5,17 +5,17 @@ import (
 	"io"
 )
 
-type JobDecoder interface {
-	Decode(io.Reader, *Job) error
-}
-
 type JobEncoder interface {
 	Encode(io.Writer, *Job) error
 }
 
+type JobDecoder interface {
+	Decode(io.Reader, *Job) error
+}
+
 type JobCodec interface {
-	JobDecoder
 	JobEncoder
+	JobDecoder
 }
 
 type GobJobCodec struct{}

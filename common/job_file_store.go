@@ -22,9 +22,12 @@ type JobFileStore struct {
 	cfg       *RunnerConfig
 	codec     JobCodec
 	debouncer *debounce.Debouncer
+	storePath string
 
 	// mu is used to protect the file store from concurrent file system access
-	mu sync.Mutex
+	mu sync.RWMutex
+
+	newJobScanner func() (jobScanner, error)
 
 	canResumeFilter jobFilter
 	canDeleteFilter jobFilter
@@ -36,7 +39,8 @@ func NewJobFileStore(cfg *RunnerConfig, codec JobCodec) (*JobFileStore, error) {
 		return nil, fmt.Errorf("file store path is required")
 	}
 
-	if err := os.MkdirAll(storePath(cfg), 0700); err != nil {
+	storePath := cfg.GetVariables().ExpandValue(*cfg.Store.File.Path)
+	if err := os.MkdirAll(storePath, 0700); err != nil {
 		return nil, err
 	}
 
@@ -44,6 +48,11 @@ func NewJobFileStore(cfg *RunnerConfig, codec JobCodec) (*JobFileStore, error) {
 		cfg:       cfg,
 		codec:     codec,
 		debouncer: debounce.New(time.Second, 3),
+		storePath: storePath,
+
+		newJobScanner: func() (jobScanner, error) {
+			return newFileStoreJobScanner(storePath, codec)
+		},
 
 		canResumeFilter: canResumeJobFilter{cfg: cfg.Store},
 		canDeleteFilter: canDeleteJobFilter{cfg: cfg.Store},
@@ -52,10 +61,10 @@ func NewJobFileStore(cfg *RunnerConfig, codec JobCodec) (*JobFileStore, error) {
 
 // Request returns the next job that can be resumed.
 func (f *JobFileStore) Request() (*Job, error) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
+	f.mu.RLock()
+	defer f.mu.RUnlock()
 
-	scanner, err := newFileStoreJobScanner(storePath(f.cfg), f.codec)
+	scanner, err := f.newJobScanner()
 	if err != nil {
 		return nil, err
 	}
@@ -78,10 +87,10 @@ func (f *JobFileStore) Request() (*Job, error) {
 
 // List returns all jobs in the store.
 func (f *JobFileStore) List() ([]*Job, error) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
+	f.mu.RLock()
+	defer f.mu.RUnlock()
 
-	scanner, err := newFileStoreJobScanner(storePath(f.cfg), f.codec)
+	scanner, err := f.newJobScanner()
 	if err != nil {
 		return nil, err
 	}
@@ -134,10 +143,10 @@ func (f *JobFileStore) Remove(job *Job) error {
 
 // Cleanup removes all jobs that can be deleted or are malformed.
 func (f *JobFileStore) Cleanup() error {
-	f.mu.Lock()
-	defer f.mu.Unlock()
+	f.mu.RLock()
+	defer f.mu.RUnlock()
 
-	scanner, err := newFileStoreJobScanner(storePath(f.cfg), f.codec)
+	scanner, err := f.newJobScanner()
 	if err != nil {
 		return err
 	}
@@ -166,11 +175,12 @@ func (f *JobFileStore) Cleanup() error {
 }
 
 func (f *JobFileStore) filePath(job *Job) string {
-	return filepath.Join(storePath(f.cfg), fmt.Sprintf("%v.state", job.ID))
+	return filepath.Join(f.storePath, fmt.Sprintf("%v.state", job.ID))
 }
 
-func storePath(cfg *RunnerConfig) string {
-	return cfg.GetVariables().ExpandValue(*cfg.Store.File.Path)
+type jobScanner interface {
+	Scan() bool
+	Job() (*Job, error)
 }
 
 type fileStoreJobScanner struct {
