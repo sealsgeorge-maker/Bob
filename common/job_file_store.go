@@ -1,7 +1,6 @@
 package common
 
 import (
-	"encoding/gob"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -21,6 +20,7 @@ import (
 // - Any environment variable that is set in the `env` section of the config.toml
 type JobFileStore struct {
 	cfg       *RunnerConfig
+	codec     JobCodec
 	debouncer *debounce.Debouncer
 
 	// mu is used to protect the file store from concurrent file system access
@@ -31,7 +31,7 @@ type JobFileStore struct {
 }
 
 // NewJobFileStore creates a new JobFileStore instance.
-func NewJobFileStore(cfg *RunnerConfig) (*JobFileStore, error) {
+func NewJobFileStore(cfg *RunnerConfig, codec JobCodec) (*JobFileStore, error) {
 	if cfg.Store.File == nil || cfg.Store.File.Path == nil || *cfg.Store.File.Path == "" {
 		return nil, fmt.Errorf("file store path is required")
 	}
@@ -42,6 +42,7 @@ func NewJobFileStore(cfg *RunnerConfig) (*JobFileStore, error) {
 
 	return &JobFileStore{
 		cfg:       cfg,
+		codec:     codec,
 		debouncer: debounce.New(time.Second, 3),
 
 		canResumeFilter: canResumeJobFilter{cfg: cfg.Store},
@@ -54,7 +55,7 @@ func (f *JobFileStore) Request() (*Job, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 
-	scanner, err := newFileStoreJobScanner(storePath(f.cfg))
+	scanner, err := newFileStoreJobScanner(storePath(f.cfg), f.codec)
 	if err != nil {
 		return nil, err
 	}
@@ -80,7 +81,7 @@ func (f *JobFileStore) List() ([]*Job, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 
-	scanner, err := newFileStoreJobScanner(storePath(f.cfg))
+	scanner, err := newFileStoreJobScanner(storePath(f.cfg), f.codec)
 	if err != nil {
 		return nil, err
 	}
@@ -110,8 +111,7 @@ func (f *JobFileStore) Update(job *Job) error {
 		}
 		defer file.Close()
 
-		encoder := gob.NewEncoder(file)
-		if err := encoder.Encode(job); err != nil {
+		if err := f.codec.Encode(file, job); err != nil {
 			return err
 		}
 
@@ -137,7 +137,7 @@ func (f *JobFileStore) Cleanup() error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 
-	scanner, err := newFileStoreJobScanner(storePath(f.cfg))
+	scanner, err := newFileStoreJobScanner(storePath(f.cfg), f.codec)
 	if err != nil {
 		return err
 	}
@@ -174,13 +174,14 @@ func storePath(cfg *RunnerConfig) string {
 }
 
 type fileStoreJobScanner struct {
-	files []string
+	decoder JobDecoder
+	files   []string
 
 	file string
 	idx  int
 }
 
-func newFileStoreJobScanner(storePath string) (*fileStoreJobScanner, error) {
+func newFileStoreJobScanner(storePath string, decoder JobDecoder) (*fileStoreJobScanner, error) {
 	dirEntries, err := os.ReadDir(storePath)
 	if err != nil {
 		return nil, err
@@ -192,7 +193,8 @@ func newFileStoreJobScanner(storePath string) (*fileStoreJobScanner, error) {
 	}
 
 	return &fileStoreJobScanner{
-		files: files,
+		decoder: decoder,
+		files:   files,
 	}, nil
 }
 
@@ -214,9 +216,9 @@ func (f *fileStoreJobScanner) Job() (*Job, error) {
 	}
 	defer file.Close()
 
-	decoder := gob.NewDecoder(file)
 	job := NewJob(nil)
-	if err := decoder.Decode(job); err != nil {
+
+	if err := f.decoder.Decode(file, job); err != nil {
 		return nil, err
 	}
 
