@@ -48,7 +48,7 @@ func buildMocks(t *testing.T, cfg *common.RunnerConfig) *setupMocksConfig {
 	var call *mock.Call
 	call = nw.On("PatchTrace", mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything).
 		Run(func(args mock.Arguments) {
-			content := args.Get(2).([]byte)
+			content, _ := args.Get(2).([]byte)
 			sentOffset += len(content)
 
 			call.ReturnArguments = []any{common.PatchTraceResult{
@@ -207,7 +207,7 @@ func TestFaultTolerance(t *testing.T) {
 				err := build.Run(&common.Config{}, mocks.trace)
 				require.Error(t, err)
 
-				//The state will be set to failed we set it back
+				// the state will be set to failed we set it back
 				mocks.job.State.SetBuildState(common.BuildRunRuntimeRunning)
 
 				// these should be called when a job is resumed
