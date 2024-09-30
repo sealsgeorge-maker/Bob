@@ -1057,9 +1057,9 @@ func TestCleanup(t *testing.T) {
 					return test.ClientFunc(t, req)
 				}),
 			)
-			ex.state.Pod = test.Pod
-			ex.state.Credentials = test.Credentials
-			ex.state.Services = test.Services
+			ex.state.pod = test.Pod
+			ex.state.credentials = test.Credentials
+			ex.state.services = test.Services
 			ex.configurationOverwrites = &overwrites{namespace: "test-ns"}
 
 			errored := false
@@ -3757,7 +3757,7 @@ func TestSetupBuildPod(t *testing.T) {
 				},
 			},
 			PrepareFn: func(t *testing.T, test setupBuildPodTestDef, e *executor) {
-				e.state.Credentials = &api.Secret{
+				e.state.credentials = &api.Secret{
 					ObjectMeta: metav1.ObjectMeta{
 						Name: "job-credentials",
 					},
@@ -4396,7 +4396,7 @@ func TestSetupBuildPod(t *testing.T) {
 				// We reset it to empty string before the assert
 				// Everything else should be as expected.
 				srvs := make([]api.Service, 0)
-				for _, s := range e.state.Services {
+				for _, s := range e.state.services {
 					s.ObjectMeta.Name = s.ObjectMeta.Name[:len(s.ObjectMeta.Name)-k8sResourcesNameSuffixLength-1]
 					srvs = append(srvs, *s.DeepCopy())
 				}
@@ -4425,7 +4425,7 @@ func TestSetupBuildPod(t *testing.T) {
 			VerifyExecutorFn: func(t *testing.T, test setupBuildPodTestDef, e *executor) {
 				assert.Equal(
 					t, "build",
-					e.state.Services[0].GetName()[:len(e.state.Services[0].GetName())-k8sResourcesNameSuffixLength-1],
+					e.state.services[0].GetName()[:len(e.state.services[0].GetName())-k8sResourcesNameSuffixLength-1],
 				)
 			},
 		},
@@ -4458,7 +4458,7 @@ func TestSetupBuildPod(t *testing.T) {
 				},
 			},
 			VerifyExecutorFn: func(t *testing.T, test setupBuildPodTestDef, e *executor) {
-				for _, service := range e.state.Services {
+				for _, service := range e.state.services {
 					assert.Equal(t, map[string]string{"pod": "runner--project-0-concurrent-0"}, service.Spec.Selector)
 				}
 			},
@@ -4490,7 +4490,7 @@ func TestSetupBuildPod(t *testing.T) {
 			VerifyExecutorFn: func(t *testing.T, test setupBuildPodTestDef, e *executor) {
 				assert.Equal(
 					t, "custom-name",
-					e.state.Services[0].GetName()[:len(e.state.Services[0].GetName())-k8sResourcesNameSuffixLength-1],
+					e.state.services[0].GetName()[:len(e.state.services[0].GetName())-k8sResourcesNameSuffixLength-1],
 				)
 			},
 		},
@@ -4579,16 +4579,16 @@ func TestSetupBuildPod(t *testing.T) {
 				},
 			},
 			VerifyExecutorFn: func(t *testing.T, test setupBuildPodTestDef, e *executor) {
-				sort.Slice(e.state.Services, func(i, j int) bool {
-					return e.state.Services[i].GetName() > e.state.Services[j].GetName()
+				sort.Slice(e.state.services, func(i, j int) bool {
+					return e.state.services[i].GetName() > e.state.services[j].GetName()
 				})
 				assert.Equal(
 					t, "service",
-					e.state.Services[0].GetName()[:len(e.state.Services[0].GetName())-k8sResourcesNameSuffixLength-1],
+					e.state.services[0].GetName()[:len(e.state.services[0].GetName())-k8sResourcesNameSuffixLength-1],
 				)
 				assert.Equal(
 					t, "name-non-compatble",
-					e.state.Services[1].GetName()[:len(e.state.Services[1].GetName())-k8sResourcesNameSuffixLength-1],
+					e.state.services[1].GetName()[:len(e.state.services[1].GetName())-k8sResourcesNameSuffixLength-1],
 				)
 
 				assert.NotEmpty(t, e.ProxyPool["service"])
@@ -5437,13 +5437,13 @@ func TestSetupBuildPod(t *testing.T) {
 				},
 			},
 			VerifyExecutorFn: func(t *testing.T, test setupBuildPodTestDef, e *executor) {
-				require.Len(t, e.state.Services[0].OwnerReferences, 1)
+				require.Len(t, e.state.services[0].OwnerReferences, 1)
 
-				ownerReference := e.state.Services[0].OwnerReferences[0]
+				ownerReference := e.state.services[0].OwnerReferences[0]
 				assert.Equal(t, apiVersion, ownerReference.APIVersion)
 				assert.Equal(t, ownerReferenceKind, ownerReference.Kind)
-				assert.Equal(t, e.state.Pod.GetName(), ownerReference.Name)
-				assert.Equal(t, e.state.Pod.GetUID(), ownerReference.UID)
+				assert.Equal(t, e.state.pod.GetName(), ownerReference.Name)
+				assert.Equal(t, e.state.pod.GetUID(), ownerReference.UID)
 			},
 		},
 		"supports adding ownerReferences to a credentials": {
@@ -5473,13 +5473,13 @@ func TestSetupBuildPod(t *testing.T) {
 				},
 			},
 			VerifyExecutorFn: func(t *testing.T, test setupBuildPodTestDef, e *executor) {
-				require.Len(t, e.state.Credentials.OwnerReferences, 1)
+				require.Len(t, e.state.credentials.OwnerReferences, 1)
 
-				ownerReference := e.state.Credentials.OwnerReferences[0]
+				ownerReference := e.state.credentials.OwnerReferences[0]
 				assert.Equal(t, "v1", ownerReference.APIVersion)
 				assert.Equal(t, "Pod", ownerReference.Kind)
-				assert.Equal(t, e.state.Pod.GetName(), ownerReference.Name)
-				assert.Equal(t, e.state.Pod.GetUID(), ownerReference.UID)
+				assert.Equal(t, e.state.pod.GetName(), ownerReference.Name)
+				assert.Equal(t, e.state.pod.GetUID(), ownerReference.UID)
 			},
 		},
 		"supports failure to set owner-dependent relationship": {
@@ -5529,7 +5529,7 @@ func TestSetupBuildPod(t *testing.T) {
 				assert.EqualValues(
 					t,
 					test.RunnerConfig.Kubernetes.PodTerminationGracePeriodSeconds,
-					e.state.Pod.Spec.TerminationGracePeriodSeconds,
+					e.state.pod.Spec.TerminationGracePeriodSeconds,
 				)
 			},
 		},
@@ -5548,7 +5548,7 @@ func TestSetupBuildPod(t *testing.T) {
 				assert.EqualValues(
 					t,
 					*test.RunnerConfig.Kubernetes.RuntimeClassName,
-					*e.state.Pod.Spec.RuntimeClassName,
+					*e.state.pod.Spec.RuntimeClassName,
 				)
 			},
 		},
@@ -5559,7 +5559,7 @@ func TestSetupBuildPod(t *testing.T) {
 				},
 			},
 			VerifyExecutorFn: func(t *testing.T, test setupBuildPodTestDef, e *executor) {
-				assert.Nil(t, e.state.Pod.Spec.RuntimeClassName)
+				assert.Nil(t, e.state.pod.Spec.RuntimeClassName)
 			},
 		},
 		"service account and pull image secret set": {
@@ -5884,9 +5884,9 @@ func TestProcessLogs(t *testing.T) {
 
 			e := newExecutor()
 			e.BuildLogger = buildlogger.New(mockTrace, logrus.WithFields(logrus.Fields{}), buildlogger.Options{})
-			e.state.Pod = &api.Pod{}
-			e.state.Pod.Name = "pod_name"
-			e.state.Pod.Namespace = "namespace"
+			e.state.pod = &api.Pod{}
+			e.state.pod.Name = "pod_name"
+			e.state.pod.Namespace = "namespace"
 			e.newLogProcessor = func(_ int64) logProcessor {
 				return mockLogProcessor
 			}
@@ -6043,9 +6043,9 @@ func TestRunAttachCheckPodStatus(t *testing.T) {
 				PollTimeout:  2,
 			}
 			e.kubeClient = client
-			e.state.Pod = &api.Pod{}
-			e.state.Pod.Name = "pod"
-			e.state.Pod.Namespace = "namespace"
+			e.state.pod = &api.Pod{}
+			e.state.pod.Name = "pod"
+			e.state.pod.Namespace = "namespace"
 
 			tt.verifyErr(t, e.watchPodStatus(ctx, checkExtendedPodStatusNoOp))
 		})
@@ -6073,7 +6073,7 @@ func TestNewLogStreamerStream(t *testing.T) {
 	offset := 15
 
 	e := newExecutor()
-	e.state.Pod = pod
+	e.state.pod = pod
 	e.Build = &common.Build{
 		Runner: new(common.RunnerConfig),
 	}
@@ -6897,7 +6897,7 @@ func Test_Executor_captureContainerLogs(t *testing.T) {
 	for name, tt := range tests {
 		t.Run(name, func(t *testing.T) {
 			e := newExecutor()
-			e.state.Pod = &api.Pod{ObjectMeta: metav1.ObjectMeta{Name: "test-pod", Namespace: "test-ns"}}
+			e.state.pod = &api.Pod{ObjectMeta: metav1.ObjectMeta{Name: "test-pod", Namespace: "test-ns"}}
 
 			buf, err := trace.New()
 			require.NoError(t, err)
@@ -6980,7 +6980,7 @@ func Test_Executor_captureServiceContainersLogs(t *testing.T) {
 
 	version, _ := testVersionAndCodec()
 	e := newExecutor()
-	e.state.Pod = &api.Pod{ObjectMeta: metav1.ObjectMeta{Name: "test-pod", Namespace: "test-ns"}}
+	e.state.pod = &api.Pod{ObjectMeta: metav1.ObjectMeta{Name: "test-pod", Namespace: "test-ns"}}
 	e.kubeClient = testKubernetesClient(version, fake.CreateHTTPClient(fakeRoundTripper))
 	e.BuildLogger = buildlogger.New(&common.Trace{Writer: &logs}, logrus.NewEntry(lentry), buildlogger.Options{})
 

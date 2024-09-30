@@ -1,11 +1,10 @@
 package kubernetes
 
 import (
-	"bytes"
 	"context"
-	"encoding/gob"
 	"errors"
 	"fmt"
+	"sync"
 
 	"gitlab.com/gitlab-org/gitlab-runner/common"
 	"gitlab.com/gitlab-org/gitlab-runner/helpers/featureflags"
@@ -14,16 +13,16 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 )
 
-func init() {
-	gob.Register(&executorStateMetadata{})
+type executorStateMetadata struct {
+	mu sync.Mutex
+
+	pod         *api.Pod
+	credentials *api.Secret
+	services    []api.Service
+	offset      int64
 }
 
-type executorStateMetadata struct {
-	Pod         *api.Pod      `json:"pod"`
-	Credentials *api.Secret   `json:"credentials"`
-	Services    []api.Service `json:"services"`
-	Offset      int64         `json:"offset"`
-}
+var _ common.JobMarshalInto[any] = &executorStateMetadata{}
 
 type encodedExecutorStateMetadata struct {
 	Pod         string
@@ -33,58 +32,60 @@ type encodedExecutorStateMetadata struct {
 	Offset      int64
 }
 
-// GobEncode will strip any extra fields from the api objects. We shouldn't store the entire object
-// but instead fetch a fresh one on Resume
-func (e *executorStateMetadata) GobEncode() ([]byte, error) {
-	if e.Pod == nil {
+var _ common.JobUnmarshalInto[any] = &encodedExecutorStateMetadata{}
+
+func (e *executorStateMetadata) MarshalInto() (any, error) {
+	if e == nil {
 		return nil, nil
 	}
 
-	obj := encodedExecutorStateMetadata{
-		Pod:         e.Pod.Name,
-		Credentials: e.Credentials.Name,
+	e.mu.Lock()
+	defer e.mu.Unlock()
+
+	if e.pod == nil {
+		return nil, nil
+	}
+
+	return &encodedExecutorStateMetadata{
+		Pod:         e.pod.Name,
+		Credentials: e.credentials.Name,
 		Services: func() []string {
-			services := make([]string, len(e.Services))
-			for i, service := range e.Services {
+			services := make([]string, len(e.services))
+			for i, service := range e.services {
 				services[i] = service.Name
 			}
 
 			return services
 		}(),
-		Offset:    e.Offset,
-		Namespace: e.Pod.Namespace,
-	}
-
-	var buf bytes.Buffer
-	err := gob.NewEncoder(&buf).Encode(&obj)
-	return buf.Bytes(), err
+		Offset:    e.offset,
+		Namespace: e.pod.Namespace,
+	}, nil
 }
 
-func (e *executorStateMetadata) GobDecode(data []byte) error {
-	var obj encodedExecutorStateMetadata
-	err := gob.NewDecoder(bytes.NewReader(data)).Decode(&obj)
-	if err != nil {
-		return err
+func (from *encodedExecutorStateMetadata) UnmarshalInto() (any, error) {
+	if from == nil {
+		return nil, nil
 	}
 
-	e.Pod = &api.Pod{}
-	e.Pod.Name = obj.Pod
-	e.Pod.Namespace = obj.Namespace
+	into := &executorStateMetadata{}
 
-	e.Credentials = &api.Secret{}
-	e.Credentials.Name = obj.Credentials
-	e.Credentials.Namespace = obj.Namespace
+	into.pod = &api.Pod{}
+	into.pod.Name = from.Pod
+	into.pod.Namespace = from.Namespace
 
-	e.Services = make([]api.Service, len(obj.Services))
-	for i, service := range obj.Services {
-		e.Services[i] = api.Service{}
-		e.Services[i].Name = service
-		e.Services[i].Namespace = obj.Namespace
+	into.credentials = &api.Secret{}
+	into.credentials.Name = from.Credentials
+	into.credentials.Namespace = from.Namespace
+
+	into.services = make([]api.Service, len(from.Services))
+	for i, service := range from.Services {
+		into.services[i] = api.Service{}
+		into.services[i].Name = service
+		into.services[i].Namespace = from.Namespace
 	}
 
-	e.Offset = obj.Offset
-
-	return nil
+	into.offset = from.Offset
+	return into, nil
 }
 
 func (s *executor) GetState() any {
@@ -116,27 +117,27 @@ func (s *executor) restore(ctx context.Context) error {
 	s.Build.Log().Println("Restoring state from a previous run...")
 
 	var err error
-	s.state.Pod, err = retry.WithValueFn(s, func() (*api.Pod, error) {
+	s.state.pod, err = retry.WithValueFn(s, func() (*api.Pod, error) {
 		// kubeAPI: pods, get
 		return s.kubeClient.CoreV1().
-			Pods(s.state.Pod.Namespace).
-			Get(ctx, s.state.Pod.Name, metav1.GetOptions{})
+			Pods(s.state.pod.Namespace).
+			Get(ctx, s.state.pod.Name, metav1.GetOptions{})
 	}).Run()
 	if err != nil {
 		return fmt.Errorf("failed to restore pod: %w", err)
 	}
 
-	s.state.Credentials, err = retry.WithValueFn(s, func() (*api.Secret, error) {
+	s.state.credentials, err = retry.WithValueFn(s, func() (*api.Secret, error) {
 		// kubeAPI: secrets, get
 		return s.kubeClient.CoreV1().
-			Secrets(s.state.Credentials.Namespace).
-			Get(ctx, s.state.Credentials.Name, metav1.GetOptions{})
+			Secrets(s.state.credentials.Namespace).
+			Get(ctx, s.state.credentials.Name, metav1.GetOptions{})
 	}).Run()
 	if err != nil {
 		return fmt.Errorf("failed to restore credentials: %w", err)
 	}
 
-	for i, service := range s.state.Services {
+	for i, service := range s.state.services {
 		srv, err := retry.WithValueFn(s, func() (*api.Service, error) {
 			// kubeAPI: services, get
 			return s.kubeClient.CoreV1().
@@ -147,7 +148,7 @@ func (s *executor) restore(ctx context.Context) error {
 			return fmt.Errorf("failed to restore service: %w", err)
 		}
 
-		s.state.Services[i] = *srv
+		s.state.services[i] = *srv
 	}
 
 	return nil
