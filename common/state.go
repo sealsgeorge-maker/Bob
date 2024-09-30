@@ -55,9 +55,9 @@ func (s *JobRuntimeState) MarshalInto() (*encodedJobRuntimeState, error) {
 	defer s.mu.RUnlock()
 
 	executorStateMetadata := s.executorStateMetadata
-	if mapper, ok := executorStateMetadata.(JobMarshalInto[any]); ok {
+	if marshaller, ok := executorStateMetadata.(JobMarshalInto[any]); ok {
 		var err error
-		executorStateMetadata, err = mapper.MarshalInto()
+		executorStateMetadata, err = marshaller.MarshalInto()
 		if err != nil {
 			return nil, err
 		}
@@ -79,23 +79,24 @@ func (from *encodedJobRuntimeState) UnmarshalInto() (*JobRuntimeState, error) {
 		return nil, nil
 	}
 
-	into := &JobRuntimeState{}
-	into.retries = from.Retries
-	into.buildState = from.BuildState
-	into.stage = from.Stage
-	into.healthCheckAt = from.HealthCheckAt
-	into.startedAt = from.StartedAt
-	into.sentTrace = from.SentTrace
-
 	executorStateMetadata := from.ExecutorStateMetadata
-	if mapper, ok := executorStateMetadata.(JobUnmarshalInto[any]); ok {
+	if marshaller, ok := executorStateMetadata.(JobUnmarshalInto[any]); ok {
 		var err error
-		if executorStateMetadata, err = mapper.UnmarshalInto(); err != nil {
+		executorStateMetadata, err = marshaller.UnmarshalInto()
+		if err != nil {
 			return nil, err
 		}
 	}
 
-	return into, nil
+	return &JobRuntimeState{
+		retries:               from.Retries,
+		buildState:            from.BuildState,
+		stage:                 from.Stage,
+		healthCheckAt:         from.HealthCheckAt,
+		startedAt:             from.StartedAt,
+		sentTrace:             from.SentTrace,
+		executorStateMetadata: executorStateMetadata,
+	}, nil
 }
 
 func NewJobRuntimeState() *JobRuntimeState {

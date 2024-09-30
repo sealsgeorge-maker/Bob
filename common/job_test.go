@@ -229,7 +229,6 @@ func init() {
 }
 
 func TestEncodeDecodeJob(t *testing.T) {
-
 	state := &testJobState{value: 56}
 
 	job := NewJob(&JobResponse{ID: 33})
