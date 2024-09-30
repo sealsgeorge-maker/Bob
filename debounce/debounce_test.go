@@ -207,11 +207,11 @@ func TestDebouncer(t *testing.T) {
 			timeout: time.Second,
 			assert: func(t *testing.T, d *Debouncer) {
 				done := make(chan struct{})
-				var firstCallErr error
+				firstCallErrCh := make(chan error)
 				go func() {
 					close(done)
 
-					firstCallErr = d.Do(func() error {
+					firstCallErrCh <- d.Do(func() error {
 						return errors.New("err")
 					})
 				}()
@@ -226,7 +226,7 @@ func TestDebouncer(t *testing.T) {
 				})
 
 				require.WithinDuration(t, startedAt, executedAt, 50*time.Millisecond)
-				require.Nil(t, firstCallErr)
+				require.Nil(t, <-firstCallErrCh)
 			},
 		},
 		"stress many hits with very short timeout": {
