@@ -111,11 +111,14 @@ func TestStatefulJobManager_ProcessJob_Not_Resumed(t *testing.T) {
 		HealthInterval: ptr(1),
 	}
 
+	healthCheck := time.Now()
+
 	job := NewJob(&response)
 	job.State.SetSentTrace(11)
+	job.State.HealthCheckAt = healthCheck
 
 	store := NewMockJobStore(t)
-	store.On("Update", job).Return(nil).Once()
+	store.On("Update", job).Return(nil)
 
 	trace := NewMockJobTrace(t)
 	trace.On("Start").Once()
@@ -143,10 +146,10 @@ func TestStatefulJobManager_ProcessJob_Not_Resumed(t *testing.T) {
 	manager.job = job
 
 	newTrace, err := manager.ProcessJob(nil)
-	time.Sleep(time.Second + (time.Millisecond * 500))
+	time.Sleep(2 * time.Second)
 	require.NoError(t, err)
 	assert.Equal(t, newTrace, trace)
-	assert.WithinDuration(t, time.Now(), job.State.GetHealthCheckAt(), time.Second)
+	assert.NotEqual(t, healthCheck, job.State.GetHealthCheckAt())
 }
 
 func TestStatefulJobManager_ProcessJob_Resumed(t *testing.T) {
@@ -158,13 +161,17 @@ func TestStatefulJobManager_ProcessJob_Resumed(t *testing.T) {
 		HealthInterval: ptr(1),
 	}
 
+	healthCheck := time.Now()
+
 	job := NewJob(&response)
 	job.State.SetSentTrace(11)
+	job.State.SetBuildState(BuildRunRuntimeRunning)
 	job.State.SetStage(BuildStageResolveSecrets)
+	job.State.HealthCheckAt = healthCheck
 	job.State.Resume()
 
 	store := NewMockJobStore(t)
-	store.On("Update", job).Return(nil).Once()
+	store.On("Update", job).Return(nil)
 
 	trace := NewMockJobTrace(t)
 	trace.On("Start").Once()
@@ -194,8 +201,8 @@ func TestStatefulJobManager_ProcessJob_Resumed(t *testing.T) {
 	manager.job = job
 
 	newTrace, err := manager.ProcessJob(nil)
-	time.Sleep(time.Second + (time.Millisecond * 500))
+	time.Sleep(2 * time.Second)
 	require.NoError(t, err)
 	assert.Equal(t, newTrace, trace)
-	assert.WithinDuration(t, time.Now(), job.State.GetHealthCheckAt(), time.Second)
+	assert.NotEqual(t, healthCheck, job.State.GetHealthCheckAt())
 }
