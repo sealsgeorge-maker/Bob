@@ -851,6 +851,8 @@ func (b *Build) initializeJobExecutorState(executor Executor) error {
 		return nil
 	}
 
+	RegisterJobState(statefulExecutor.GetState())
+
 	executorState := b.Job.State.GetExecutorState()
 	if executorState == nil {
 		b.Job.State.SetExecutorState(statefulExecutor.GetState())

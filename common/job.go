@@ -150,9 +150,46 @@ func (s *StatefulJobManager) log() logrus.FieldLogger {
 	return s.logger.WithField("job", s.job.ID)
 }
 
+type JobMarshalInto[T any] interface {
+	MarshalInto() (T, error)
+}
+
+type JobUnmarshalInto[T any] interface {
+	UnmarshalInto() (T, error)
+}
+
 type Job struct {
 	*JobResponse
 	State *JobRuntimeState
+}
+
+var _ JobMarshalInto[*encodedJob] = &Job{}
+
+type encodedJob struct {
+	*JobResponse
+	State *encodedJobRuntimeState
+}
+
+var _ JobUnmarshalInto[*Job] = &encodedJob{}
+
+func (j *Job) MarshalInto() (*encodedJob, error) {
+	job := &encodedJob{JobResponse: j.JobResponse}
+
+	state, err := j.State.MarshalInto()
+	if err != nil {
+		return nil, err
+	}
+	job.State = state
+
+	return job, nil
+}
+
+func (from *encodedJob) UnmarshalInto() (*Job, error) {
+	job := NewJob(from.JobResponse)
+	var err error
+	job.State, err = from.State.UnmarshalInto()
+
+	return job, err
 }
 
 func NewJob(response *JobResponse) *Job {
