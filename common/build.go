@@ -30,7 +30,7 @@ import (
 type BuildRuntimeState string
 
 const (
-	BuildRunStatePending      BuildRuntimeState = "pending"
+	BuildRunRuntimePending    BuildRuntimeState = "pending"
 	BuildRunRuntimeRunning    BuildRuntimeState = "running"
 	BuildRunRuntimeSuccess    BuildRuntimeState = "success"
 	BuildRunRuntimeFailed     BuildRuntimeState = "failed"
@@ -1026,7 +1026,7 @@ func (b *Build) Run(globalConfig *Config, trace JobTrace) (err error) {
 
 	b.logUsedImages()
 	b.printRunningWithHeader()
-	b.setCurrentState(BuildRunStatePending)
+	b.setCurrentState(BuildRunRuntimePending)
 
 	err = b.runResolveSecrets()
 	if err != nil {

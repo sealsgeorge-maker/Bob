@@ -27,6 +27,7 @@ import (
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 	"gitlab.com/gitlab-org/gitlab-runner/helpers/retry"
+	"gitlab.com/gitlab-org/gitlab-runner/testutil"
 	api "k8s.io/api/core/v1"
 	kubeerrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/resource"
@@ -1019,7 +1020,7 @@ func TestCleanup(t *testing.T) {
 		{
 			Name: "Pod cleanup specifies GracePeriodSeconds with CleanupGracePeriodSeconds set",
 			Config: &common.KubernetesConfig{
-				CleanupGracePeriodSeconds: common.Int64Ptr(10),
+				CleanupGracePeriodSeconds: testutil.Ptr(int64(10)),
 			},
 			ClientFunc: func(t *testing.T, req *http.Request) (*http.Response, error) {
 				switch p, m := req.URL.Path, req.Method; {
@@ -1036,7 +1037,7 @@ func TestCleanup(t *testing.T) {
 						return nil, err
 					}
 
-					assert.EqualValues(t, common.Int64Ptr(10), opts.GracePeriodSeconds)
+					assert.EqualValues(t, testutil.Ptr(int64(10)), opts.GracePeriodSeconds)
 					return fakeKubeDeleteResponse(http.StatusOK), nil
 				default:
 					return nil, fmt.Errorf("unexpected request. method: %s, path: %s", m, p)
@@ -5516,7 +5517,7 @@ func TestSetupBuildPod(t *testing.T) {
 			RunnerConfig: common.RunnerConfig{
 				RunnerSettings: common.RunnerSettings{
 					Kubernetes: &common.KubernetesConfig{
-						PodTerminationGracePeriodSeconds: common.Int64Ptr(10),
+						PodTerminationGracePeriodSeconds: testutil.Ptr(int64(10)),
 					},
 				},
 			},

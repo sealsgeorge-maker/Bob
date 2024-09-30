@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -371,9 +372,11 @@ func TestRunnerByNameAndToken(t *testing.T) {
 
 func Test_loadConfig(t *testing.T) {
 	const expectedSystemIDRegexPattern = "^[sr]_[0-9a-zA-Z]{12}$"
+	const defaultConfigContents = "[[runners]]\n name = \"runner\""
 
 	testCases := map[string]struct {
 		runnerSystemID string
+		configContents string
 		prepareFn      func(t *testing.T, systemIDFile string)
 		assertFn       func(t *testing.T, err error, config *common.Config, systemIDFile string)
 	}{
@@ -416,6 +419,70 @@ func Test_loadConfig(t *testing.T) {
 				assert.Regexp(t, expectedSystemIDRegexPattern, config.Runners[0].SystemIDState.GetSystemID())
 			},
 		},
+		"succeeds parse DurationOrSeconds as Duration": {
+			configContents: fmt.Sprintf(`%s
+
+[runners.store]
+health_interval = "1s"
+cleanup_interval = "5m"
+health_timeout = "10s"
+stale_timeout = "1h"
+max_retries = 5
+`, defaultConfigContents),
+			assertFn: func(t *testing.T, err error, config *common.Config, systemIDFile string) {
+				require.NoError(t, err)
+				require.Len(t, config.Runners, 1)
+
+				runner := config.Runners[0]
+				assert.NotNil(t, runner.Store)
+				assert.Equal(t, time.Second, runner.Store.GetHealthInterval())
+				assert.Equal(t, 5*time.Minute, runner.Store.GetCleanupInterval())
+				assert.Equal(t, 10*time.Second, runner.Store.GetHealthTimeout())
+				assert.Equal(t, time.Hour, runner.Store.GetStaleTimeout())
+				assert.Equal(t, 5, runner.Store.GetMaxRetries())
+			},
+		},
+		"succeeds parse DurationOrSeconds as int": {
+			configContents: fmt.Sprintf(`%s
+
+[runners.store]
+health_interval = 1
+cleanup_interval = 300
+health_timeout = 10
+stale_timeout = 3600
+max_retries = 5
+`, defaultConfigContents),
+			assertFn: func(t *testing.T, err error, config *common.Config, systemIDFile string) {
+				require.NoError(t, err)
+				require.Len(t, config.Runners, 1)
+
+				runner := config.Runners[0]
+				assert.NotNil(t, runner.Store)
+				assert.Equal(t, time.Second, runner.Store.GetHealthInterval())
+				assert.Equal(t, 5*time.Minute, runner.Store.GetCleanupInterval())
+				assert.Equal(t, 10*time.Second, runner.Store.GetHealthTimeout())
+				assert.Equal(t, time.Hour, runner.Store.GetStaleTimeout())
+				assert.Equal(t, 5, runner.Store.GetMaxRetries())
+			},
+		},
+		"succeeds parse DurationOrSeconds as nil": {
+			configContents: fmt.Sprintf(`%s
+
+[runners.store]
+`, defaultConfigContents),
+			assertFn: func(t *testing.T, err error, config *common.Config, systemIDFile string) {
+				require.NoError(t, err)
+				require.Len(t, config.Runners, 1)
+
+				runner := config.Runners[0]
+				assert.NotNil(t, runner.Store)
+				assert.Equal(t, common.DefaultStoreHealthInterval, runner.Store.GetHealthInterval())
+				assert.Equal(t, common.DefaultStoreCleanupInterval, runner.Store.GetCleanupInterval())
+				assert.Equal(t, common.DefaultStoreHealthTimeout, runner.Store.GetHealthTimeout())
+				assert.Equal(t, common.DefaultStoreStaleTimeout, runner.Store.GetStaleTimeout())
+				assert.Equal(t, common.DefaultStoreMaxRetries, runner.Store.GetMaxRetries())
+			},
+		},
 	}
 
 	for tn, tc := range testCases {
@@ -423,9 +490,14 @@ func Test_loadConfig(t *testing.T) {
 			dir := t.TempDir()
 			cfgName := filepath.Join(dir, "config.toml")
 			systemIDFile := filepath.Join(dir, ".runner_system_id")
+			defer os.Remove(systemIDFile)
+
+			if tc.configContents == "" {
+				tc.configContents = defaultConfigContents
+			}
 
 			require.NoError(t, os.Chmod(dir, 0777))
-			require.NoError(t, os.WriteFile(cfgName, []byte("[[runners]]\n name = \"runner\""), 0777))
+			require.NoError(t, os.WriteFile(cfgName, []byte(tc.configContents), 0777))
 			require.NoError(t, os.WriteFile(systemIDFile, []byte(tc.runnerSystemID), 0777))
 
 			if tc.prepareFn != nil {

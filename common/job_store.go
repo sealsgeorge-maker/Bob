@@ -66,8 +66,8 @@ type canResumeJobFilter struct {
 }
 
 func (f canResumeJobFilter) Do(job *Job) bool {
-	return (job.State.GetBuildState() == BuildRunRuntimeRunning || job.State.GetBuildState() == BuildRunStatePending) ||
-		time.Since(job.State.GetHealthCheckAt()) > f.cfg.GetHealthTimeout() ||
+	return (job.State.GetBuildState() == BuildRunRuntimeRunning || job.State.GetBuildState() == BuildRunRuntimePending) &&
+		time.Since(job.State.GetHealthCheckAt()) > f.cfg.GetHealthTimeout() &&
 		job.State.GetRetries() < f.cfg.GetMaxRetries()
 }
 
@@ -78,7 +78,9 @@ type canDeleteJobFilter struct {
 func (f canDeleteJobFilter) Do(job *Job) bool {
 	buildState := job.State.GetBuildState()
 
-	return (buildState != BuildRunStatePending && buildState != BuildRunRuntimeRunning) ||
-		time.Since(job.State.GetHealthCheckAt()) > f.cfg.GetStaleTimeout() ||
-		job.State.GetRetries() >= f.cfg.GetMaxRetries()
+	return buildState == BuildRunRuntimeCanceled ||
+		buildState == BuildRunRuntimeFailed ||
+		buildState == BuildRunRuntimeTerminated ||
+		buildState == BuildRunRuntimeTimedout ||
+		time.Since(job.State.GetHealthCheckAt()) > f.cfg.GetStaleTimeout()
 }
