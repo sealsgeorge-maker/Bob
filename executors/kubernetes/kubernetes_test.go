@@ -2857,23 +2857,12 @@ func TestPrepare(t *testing.T) {
 			Build: &common.Build{
 				Runner: &common.RunnerConfig{},
 			},
-			Expected: &executor{
-				options: &kubernetesOptions{
-					Image: common.Image{
-						Name: "test-image",
-					},
-				},
-				configurationOverwrites: defaultOverwrites,
-				helperImageInfo:         defaultHelperImage,
-			},
+			Expected: getExecutorForHelperAutoset(),
 		},
 	}
 
 	for _, test := range tests {
 		t.Run(test.Name, func(t *testing.T) {
-			// TODO: test is faulty locally
-			t.Skip()
-
 			if precondition := test.Precondition; precondition != nil {
 				if shouldRun, msg := precondition(); !shouldRun {
 					t.Skip(msg)
