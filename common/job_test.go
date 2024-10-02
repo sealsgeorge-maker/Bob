@@ -210,18 +210,22 @@ type testJobState struct {
 	// the value is unexported, unexported values can't be encoded/decoded
 	// that's how we'll know the custom encoding works
 	value int
+
+	marshalErr error
 }
 
 type encodedJobState struct {
 	Value int
+
+	unmarshalErr error
 }
 
 func (s *testJobState) MarshalInto() (any, error) {
-	return &encodedJobState{Value: s.value}, nil
+	return &encodedJobState{Value: s.value}, s.marshalErr
 }
 
 func (from *encodedJobState) UnmarshalInto() (any, error) {
-	return &testJobState{value: from.Value}, nil
+	return &testJobState{value: from.Value}, from.unmarshalErr
 }
 
 func init() {
