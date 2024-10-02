@@ -13,13 +13,48 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 )
 
+// executorStateMetadata is a struct that holds the metadata of the executor state.
+// the struct is transformed through the common.JobMarshalInto and common.JobUnmarshalInto interfaces
+// in order to store less data in the underlying store.
+// The struct must be synchronized in a specific manner.
+// The only concurrent access happens from the common.StatefulExecutor interface that updates
+// the store in the background. For this reason MarshalInto must be synchronized as it can be called
+// while the executor is initializing and the state is being updated.
+// On the other hand any write access to the field must be synchronized as it can happen
+// during the executor's initialization.
+// All other access to the fields in the executor do not need to be synchronized as they happen
+// after the executorStateMetadata has already been initialized.
 type executorStateMetadata struct {
-	mu sync.Mutex
+	sync.Mutex
 
 	pod         *api.Pod
 	credentials *api.Secret
 	services    []api.Service
 	offset      int64
+}
+
+func (e *executorStateMetadata) setPod(pod *api.Pod) {
+	e.Lock()
+	defer e.Unlock()
+	e.pod = pod
+}
+
+func (e *executorStateMetadata) setCredentials(credentials *api.Secret) {
+	e.Lock()
+	defer e.Unlock()
+	e.credentials = credentials
+}
+
+func (e *executorStateMetadata) setServices(services []api.Service) {
+	e.Lock()
+	defer e.Unlock()
+	e.services = services
+}
+
+func (e *executorStateMetadata) updateOffset(offset int64) {
+	e.Lock()
+	defer e.Unlock()
+	e.offset = offset
 }
 
 var _ common.JobMarshalInto[any] = &executorStateMetadata{}
@@ -39,8 +74,8 @@ func (e *executorStateMetadata) MarshalInto() (any, error) {
 		return nil, nil
 	}
 
-	e.mu.Lock()
-	defer e.mu.Unlock()
+	e.Lock()
+	defer e.Unlock()
 
 	if e.pod == nil {
 		return nil, nil
@@ -116,8 +151,7 @@ func (s *executor) restore(ctx context.Context) error {
 
 	s.Build.Log().Println("Restoring state from a previous run...")
 
-	var err error
-	s.state.pod, err = retry.WithValueFn(s, func() (*api.Pod, error) {
+	pod, err := retry.WithValueFn(s, func() (*api.Pod, error) {
 		// kubeAPI: pods, get
 		return s.kubeClient.CoreV1().
 			Pods(s.state.pod.Namespace).
@@ -126,8 +160,9 @@ func (s *executor) restore(ctx context.Context) error {
 	if err != nil {
 		return fmt.Errorf("failed to restore pod: %w", err)
 	}
+	s.state.setPod(pod)
 
-	s.state.credentials, err = retry.WithValueFn(s, func() (*api.Secret, error) {
+	credentials, err := retry.WithValueFn(s, func() (*api.Secret, error) {
 		// kubeAPI: secrets, get
 		return s.kubeClient.CoreV1().
 			Secrets(s.state.credentials.Namespace).
@@ -136,7 +171,9 @@ func (s *executor) restore(ctx context.Context) error {
 	if err != nil {
 		return fmt.Errorf("failed to restore credentials: %w", err)
 	}
+	s.state.setCredentials(credentials)
 
+	services := make([]api.Service, len(s.state.services))
 	for i, service := range s.state.services {
 		srv, err := retry.WithValueFn(s, func() (*api.Service, error) {
 			// kubeAPI: services, get
@@ -148,8 +185,9 @@ func (s *executor) restore(ctx context.Context) error {
 			return fmt.Errorf("failed to restore service: %w", err)
 		}
 
-		s.state.services[i] = *srv
+		services[i] = *srv
 	}
+	s.state.setServices(services)
 
 	return nil
 }
