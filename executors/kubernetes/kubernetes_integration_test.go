@@ -2467,9 +2467,10 @@ func getTestBuildWithImage(t *testing.T, image string, getJobResponse func() (co
 	podUUID, err := helpers.GenerateRandomUUID(8)
 	require.NoError(t, err)
 
-	return &common.Build{
-		JobResponse: jobResponse,
-		Runner: &common.RunnerConfig{
+	return common.NewBuild(
+		common.NewJob(&jobResponse),
+		common.NewNoopStore().Job(),
+		&common.RunnerConfig{
 			RunnerSettings: common.RunnerSettings{
 				Executor: common.ExecutorKubernetes,
 				Kubernetes: &common.KubernetesConfig{
@@ -2481,7 +2482,7 @@ func getTestBuildWithImage(t *testing.T, image string, getJobResponse func() (co
 				},
 			},
 		},
-	}
+	)
 }
 
 func getTestBuild(t *testing.T, getJobResponse func() (common.JobResponse, error)) *common.Build {
@@ -2627,9 +2628,11 @@ func TestKubernetesAllowedImages(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			successfulBuild, err := common.GetRemoteSuccessfulBuild()
 			assert.NoError(t, err)
-			build := &common.Build{
-				JobResponse: successfulBuild,
-				Runner: &common.RunnerConfig{
+
+			build := common.NewBuild(
+				common.NewJob(&successfulBuild),
+				common.NewNoopStore().Job(),
+				&common.RunnerConfig{
 					RunnerSettings: common.RunnerSettings{
 						Executor: common.ExecutorKubernetes,
 						Kubernetes: &common.KubernetesConfig{
@@ -2637,7 +2640,7 @@ func TestKubernetesAllowedImages(t *testing.T) {
 						},
 					},
 				},
-			}
+			)
 			build.Image.Name = test.Image
 
 			err = build.Run(&common.Config{}, &common.Trace{Writer: os.Stdout})
@@ -2682,9 +2685,10 @@ func TestKubernetesAllowedServices(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			successfulBuild, err := common.GetRemoteSuccessfulBuild()
 			assert.NoError(t, err)
-			build := &common.Build{
-				JobResponse: successfulBuild,
-				Runner: &common.RunnerConfig{
+			build := common.NewBuild(
+				common.NewJob(&successfulBuild),
+				common.NewNoopStore().Job(),
+				&common.RunnerConfig{
 					RunnerSettings: common.RunnerSettings{
 						Executor: common.ExecutorKubernetes,
 						Kubernetes: &common.KubernetesConfig{
@@ -2692,7 +2696,7 @@ func TestKubernetesAllowedServices(t *testing.T) {
 						},
 					},
 				},
-			}
+			)
 			build.Image.Name = "alpine"
 			build.Services = test.Services
 
@@ -2892,9 +2896,10 @@ func TestConflictingPullPolicies(t *testing.T) {
 	require.NoError(t, err)
 
 	successfulBuild.Image = common.Image{Name: common.TestAlpineImage}
-	build := &common.Build{
-		JobResponse: successfulBuild,
-		Runner: &common.RunnerConfig{
+	build := common.NewBuild(
+		common.NewJob(&successfulBuild),
+		common.NewNoopStore().Job(),
+		&common.RunnerConfig{
 			RunnerSettings: common.RunnerSettings{
 				Executor: common.ExecutorKubernetes,
 				Kubernetes: &common.KubernetesConfig{
@@ -2902,7 +2907,7 @@ func TestConflictingPullPolicies(t *testing.T) {
 				},
 			},
 		},
-	}
+	)
 
 	tests := map[string]struct {
 		imagePullPolicies   []common.DockerPullPolicy
@@ -3168,9 +3173,10 @@ func Test_ContainerOptionsExpansion(t *testing.T) {
 	}
 	successfulBuild.Variables = append(successfulBuild.Variables, jobVars...)
 
-	build := &common.Build{
-		JobResponse: successfulBuild,
-		Runner: &common.RunnerConfig{
+	build := common.NewBuild(
+		common.NewJob(&successfulBuild),
+		common.NewNoopStore().Job(),
+		&common.RunnerConfig{
 			RunnerSettings: common.RunnerSettings{
 				Executor: common.ExecutorKubernetes,
 				Kubernetes: &common.KubernetesConfig{
@@ -3183,7 +3189,7 @@ func Test_ContainerOptionsExpansion(t *testing.T) {
 				},
 			},
 		},
-	}
+	)
 
 	out, err := buildtest.RunBuildReturningOutput(t, build)
 	assert.NoError(t, err)
