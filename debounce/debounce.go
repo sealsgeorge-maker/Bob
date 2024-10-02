@@ -65,15 +65,15 @@ func (s *Debouncer) Do(fn func() error) error {
 	}
 
 	s.errCh = make(chan error)
+	err := s.errCh
 	s.timer = time.AfterFunc(s.timeout, func() {
 		s.mu.Lock()
-		if s.errCh != nil {
-			s.errCh <- fn()
+		defer s.mu.Unlock()
+		if err != nil {
+			err <- fn()
 		}
-		s.mu.Unlock()
 	})
 
-	err := s.errCh
 	s.mu.Unlock()
 	return <-err
 }
