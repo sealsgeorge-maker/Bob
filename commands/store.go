@@ -53,6 +53,12 @@ func (c *StoreListJobsCommand) Execute(_ *cli.Context) {
 		return
 	}
 
+	for _, j := range jobs {
+		j.JobResponse.Variables = nil
+		j.JobResponse.Credentials = nil
+		j.JobResponse.Token = ""
+	}
+
 	jobsJSON, err := json.Marshal(jobs)
 	if err != nil {
 		logrus.Fatalln(err)
