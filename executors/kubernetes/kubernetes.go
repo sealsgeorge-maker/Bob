@@ -21,6 +21,7 @@ import (
 	"github.com/docker/cli/cli/config/types"
 	jsonpatch "github.com/evanphx/json-patch"
 	"github.com/jpillora/backoff"
+	jsonschema "github.com/xeipuuv/gojsonschema"
 	api "k8s.io/api/core/v1"
 	kubeerrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/resource"
@@ -106,7 +107,11 @@ var (
 		ShowHostname: true,
 	}
 
-	errIncorrectShellType = fmt.Errorf("kubernetes executor incorrect shell type")
+	errIncorrectShellType  = fmt.Errorf("kubernetes executor incorrect shell type")
+	errJSONPatchNotSupport = fmt.Errorf(
+		"%v is not supported when pod_spec allowlist is enabled",
+		common.PatchTypeJSONPatchType,
+	)
 
 	DefaultResourceIdentifier  = "default"
 	resourceTypeServiceAccount = "ServiceAccount"
@@ -1881,6 +1886,7 @@ func (s *executor) setupBuildNamespace(ctx context.Context) error {
 	}
 	return err
 }
+
 func (s *executor) teardownBuildNamespace(ctx context.Context) error {
 	if !s.Config.Kubernetes.NamespacePerJob {
 		return nil
@@ -1919,6 +1925,12 @@ func (s *executor) setupBuildPod(ctx context.Context, initContainers []api.Conta
 		s.BuildLogger.Warningln("Advanced Pod Spec configuration enabled, merging the provided PodSpec to the generated one. " +
 			"This is a beta feature and is subject to change. Feedback is collected in this issue: " +
 			"https://gitlab.com/gitlab-org/gitlab-runner/-/issues/29659 ...")
+
+		err := validatePodSpecs(s.Build.PodSpecs, s.Config.Kubernetes.PodSpecAllowList)
+		if err != nil {
+			return err
+		}
+
 		podConfig.Spec, err = s.applyPodSpecMerge(&podConfig.Spec)
 		if err != nil {
 			return err
@@ -2352,6 +2364,40 @@ func doPodSpecMerge(original []byte, spec common.KubernetesPodSpec) ([]byte, err
 	}
 
 	return data, nil
+}
+
+func validatePodSpecs(specs []common.KubernetesPodSpec, allowList common.KubernetesPodSpecAllowlist) error {
+	if allowList.AllowList == "" && allowList.AllowListPath == "" {
+		return nil
+	}
+
+	for _, spec := range specs {
+		allow, err := allowList.PodSpecAllowList()
+		if err != nil {
+			return fmt.Errorf("failed to load pod spec allow lists: %w", err)
+		}
+
+		schema := jsonschema.NewBytesLoader(allow)
+		patch, patchType, err := spec.PodSpecPatch()
+		if err != nil {
+			return fmt.Errorf("failed to load pod spec patch: %w", err)
+		}
+
+		if patchType == common.PatchTypeJSONPatchType {
+			// JSON patch type is not supported for now
+			return errJSONPatchNotSupport
+		}
+
+		res, err := jsonschema.Validate(schema, jsonschema.NewBytesLoader(patch))
+		if err != nil {
+			return fmt.Errorf("failed to validate pod spec provided: %w (%s)", err, spec.Name)
+		}
+		if !res.Valid() {
+			return fmt.Errorf("unallowed properties found in the povided pod spec: %s (%s)", res.Errors(), spec.Name)
+		}
+	}
+
+	return nil
 }
 
 func (s *executor) setOwnerReferencesForResources(ctx context.Context, ownerReferences []metav1.OwnerReference) error {
