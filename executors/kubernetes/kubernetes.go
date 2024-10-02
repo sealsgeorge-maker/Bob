@@ -518,7 +518,7 @@ func (s *executor) Run(cmd common.ExecutorCommand) error {
 		if errors.As(err, &imagePullErr) {
 			if s.pullManager.UpdatePolicyForImage(attempt, imagePullErr) {
 				s.cleanupResources()
-				s.state.pod = nil
+				s.state.setPod(nil)
 				continue
 			}
 		}
@@ -1074,7 +1074,7 @@ func (s *executor) processLogs(ctx context.Context) {
 				return
 			}
 
-			s.state.offset = line.offset
+			s.state.updateOffset(line.offset)
 			s.forwardLogLine(logger, line.line)
 		case err, ok := <-errCh:
 			if !ok {
@@ -1216,7 +1216,7 @@ func (s *executor) Finish(err error) {
 	if IsKubernetesPodNotFoundError(err) {
 		// Avoid an additional error message when trying to
 		// cleanup a pod that we know no longer exists
-		s.state.pod = nil
+		s.state.setPod(nil)
 	}
 
 	s.AbstractExecutor.Finish(err)
@@ -1828,10 +1828,15 @@ func (s *executor) setupCredentials(ctx context.Context) error {
 	secret.Data = map[string][]byte{}
 	secret.Data[api.DockerConfigKey] = dockerCfgContent
 
-	s.state.credentials, err = retry.WithValueFn(s, func() (*api.Secret, error) {
+	credentials, err := retry.WithValueFn(s, func() (*api.Secret, error) {
 		return s.requestSecretCreation(ctx, &secret, s.configurationOverwrites.namespace)
 	}).Run()
-	return err
+	if err != nil {
+		return err
+	}
+	s.state.setCredentials(credentials)
+
+	return nil
 }
 
 func (s *executor) requestSecretCreation(
@@ -1940,12 +1945,13 @@ func (s *executor) setupBuildPod(ctx context.Context, initContainers []api.Conta
 
 	s.BuildLogger.Debugln("Creating build pod")
 
-	s.state.pod, err = retry.WithValueFn(s, func() (*api.Pod, error) {
+	pod, err := retry.WithValueFn(s, func() (*api.Pod, error) {
 		return s.requestPodCreation(ctx, &podConfig, s.configurationOverwrites.namespace)
 	}).Run()
 	if err != nil {
 		return err
 	}
+	s.state.setPod(pod)
 
 	ownerReferences := s.buildPodReferences()
 	err = s.setOwnerReferencesForResources(ctx, ownerReferences)
@@ -1953,7 +1959,12 @@ func (s *executor) setupBuildPod(ctx context.Context, initContainers []api.Conta
 		return fmt.Errorf("error setting ownerReferences: %w", err)
 	}
 
-	s.state.services, err = s.makePodProxyServices(ctx, ownerReferences)
+	services, err := s.makePodProxyServices(ctx, ownerReferences)
+	if err != nil {
+		return err
+	}
+	s.state.setServices(services)
+
 	return err
 }
 
@@ -2372,8 +2383,7 @@ func (s *executor) setOwnerReferencesForResources(ctx context.Context, ownerRefe
 		return nil
 	}
 
-	var err error
-	s.state.credentials, err = retry.WithValueFn(s, func() (*api.Secret, error) {
+	credentials, err := retry.WithValueFn(s, func() (*api.Secret, error) {
 		credentials := s.state.credentials.DeepCopy()
 		credentials.SetOwnerReferences(ownerReferences)
 
@@ -2382,8 +2392,12 @@ func (s *executor) setOwnerReferencesForResources(ctx context.Context, ownerRefe
 			Secrets(s.configurationOverwrites.namespace).
 			Update(ctx, credentials, metav1.UpdateOptions{})
 	}).Run()
+	if err != nil {
+		return err
+	}
+	s.state.setCredentials(credentials)
 
-	return err
+	return nil
 }
 
 func (s *executor) buildPodReferences() []metav1.OwnerReference {
