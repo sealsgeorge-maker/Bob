@@ -22,7 +22,10 @@ import (
 )
 
 var newTestFileStoreConfig = func(t *testing.T, mutate func(c *RunnerConfig)) *RunnerConfig {
-	pattern := strings.ReplaceAll(t.Name(), string(os.PathSeparator), "_")
+	// replace unix and windows path separators
+	pattern := strings.ReplaceAll(t.Name(), "/", "_")
+	pattern = strings.ReplaceAll(pattern, "\\", "_")
+
 	tmpDir, err := os.MkdirTemp("", pattern)
 	require.NoError(t, err)
 	t.Cleanup(func() {
