@@ -78,9 +78,13 @@ type canDeleteJobFilter struct {
 func (f canDeleteJobFilter) Do(job *Job) bool {
 	buildState := job.State.GetBuildState()
 
-	return buildState == BuildRunRuntimeCanceled ||
+	isFailedState := buildState == BuildRunRuntimeCanceled ||
 		buildState == BuildRunRuntimeFailed ||
 		buildState == BuildRunRuntimeTerminated ||
-		buildState == BuildRunRuntimeTimedout ||
-		time.Since(job.State.GetHealthCheckAt()) > f.cfg.GetStaleTimeout()
+		buildState == BuildRunRuntimeTimedout
+	isStale := time.Since(job.State.GetHealthCheckAt()) > f.cfg.GetStaleTimeout()
+	isOverRetryLimit := time.Since(job.State.GetHealthCheckAt()) > f.cfg.GetHealthTimeout() &&
+		job.State.GetRetries() >= f.cfg.GetMaxRetries()
+
+	return isFailedState || isStale || isOverRetryLimit
 }
