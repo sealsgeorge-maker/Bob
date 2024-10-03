@@ -3215,9 +3215,10 @@ func testEntrypointLoggingFailures(t *testing.T) {
 		successfulBuild, err := common.GetRemoteSuccessfulBuild()
 		require.NoError(t, err)
 
-		build := &common.Build{
-			JobResponse: successfulBuild,
-			Runner: &common.RunnerConfig{
+		build := common.NewBuild(
+			common.NewJob(&successfulBuild),
+			common.NewNoopStore().Job(),
+			&common.RunnerConfig{
 				RunnerSettings: common.RunnerSettings{
 					Executor: common.ExecutorKubernetes,
 					Kubernetes: &common.KubernetesConfig{
@@ -3233,7 +3234,7 @@ func testEntrypointLoggingFailures(t *testing.T) {
 					},
 				},
 			},
-		}
+		)
 
 		out, err := buildtest.RunBuildReturningOutput(t, build)
 		if assert.Error(t, err, "expected build to fail, but did not") {
