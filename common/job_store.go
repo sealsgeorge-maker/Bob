@@ -40,6 +40,10 @@ type JobStoreProvider interface {
 	Get(config *RunnerConfig) (JobStore, error)
 }
 
+const (
+	StoreNameFile = "file"
+)
+
 //go:generate mockery --name=JobStore --inpackage
 type JobStore interface {
 	Request() (*Job, error)

@@ -17,12 +17,12 @@ import (
 // the struct is transformed through the common.JobMarshalInto and common.JobUnmarshalInto interfaces
 // in order to store less data in the underlying store.
 // The struct must be synchronized in a specific manner.
-// The only concurrent access happens from the common.StatefulExecutor interface that updates
+// The only concurrent access happens from the common.StatefulJobManager struct that updates
 // the store in the background. For this reason MarshalInto must be synchronized as it can be called
 // while the executor is initializing and the state is being updated.
 // On the other hand any write access to the field must be synchronized as it can happen
 // during the executor's initialization.
-// All other access to the fields in the executor do not need to be synchronized as they happen
+// All other read access to the fields in the executor do not need to be synchronized as they happen
 // after the executorStateMetadata has already been initialized.
 type executorStateMetadata struct {
 	sync.Mutex
@@ -51,7 +51,7 @@ func (e *executorStateMetadata) setServices(services []api.Service) {
 	e.services = services
 }
 
-func (e *executorStateMetadata) updateOffset(offset int64) {
+func (e *executorStateMetadata) setOffset(offset int64) {
 	e.Lock()
 	defer e.Unlock()
 	e.offset = offset
@@ -68,6 +68,10 @@ type encodedExecutorStateMetadata struct {
 }
 
 var _ common.JobUnmarshalInto[any] = &encodedExecutorStateMetadata{}
+
+func init() {
+	common.RegisterJobState(&encodedExecutorStateMetadata{})
+}
 
 func (e *executorStateMetadata) MarshalInto() (any, error) {
 	if e == nil {

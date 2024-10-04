@@ -1074,7 +1074,7 @@ func (s *executor) processLogs(ctx context.Context) {
 				return
 			}
 
-			s.state.updateOffset(line.offset)
+			s.state.setOffset(line.offset)
 			s.forwardLogLine(logger, line.line)
 		case err, ok := <-errCh:
 			if !ok {
@@ -3118,6 +3118,6 @@ func init() {
 		},
 		FeaturesUpdater:  featuresFn,
 		DefaultShellName: executorOptions.Shell.Shell,
-		SupportedStores:  []string{"file"},
+		SupportedStores:  []string{common.StoreNameFile},
 	})
 }
