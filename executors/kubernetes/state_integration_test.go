@@ -71,8 +71,8 @@ while [[ $elapsed -lt $timeout ]]; do
 			rm "$file_path"
 			sleep 2
         elif [[ "$content" == "2" ]]; then
-            echo "Exit signal, bye..."
-            break
+			echo "Exit signal, bye..."
+			break
         fi
     fi
     sleep $interval
@@ -202,7 +202,7 @@ func TestFaultTolerance(t *testing.T) {
 				// disable the trace so it doesn't mess with our tests output
 				// the sleep in the job script will make sure this gets executed before
 				// the job starts printing again
-				trace.SetWriter(io.Discard)
+				trace.Disable()
 
 				go drainBuffer(r)
 				require.NoError(t, build.JobStore.Update(build.Job))
