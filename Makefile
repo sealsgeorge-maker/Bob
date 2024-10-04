@@ -45,6 +45,12 @@ GOCOVER_COBERTURA = gocover-cobertura
 
 GOX = gox
 
+PROTOC := .tmp/protoc
+PROTOC_VERSION := 28.2
+
+PROTOC_GEN_GO := protoc-gen-go
+PROTOC_GEN_GO_VERSION := v1.34.2
+
 MOCKERY_VERSION ?= 2.43.0
 MOCKERY = mockery
 
@@ -55,7 +61,7 @@ GOLANGLINT_VERSION ?= v1.58.0
 GOLANGLINT ?= .tmp/golangci-lint$(GOLANGLINT_VERSION)
 GOLANGLINT_GOARGS ?= .tmp/goargs.so
 
-DEVELOPMENT_TOOLS = $(GOX) $(MOCKERY) $(MAGE)
+DEVELOPMENT_TOOLS = $(GOX) $(PROTOC) $(PROTOC_GEN_GO) $(MOCKERY) $(MAGE)
 
 RELEASE_INDEX_GEN_VERSION ?= latest
 RELEASE_INDEX_GENERATOR ?= .tmp/release-index-gen-$(RELEASE_INDEX_GEN_VERSION)
@@ -165,7 +171,7 @@ dockerfiles:
 	$(MAKE) -C dockerfiles all
 
 .PHONY: mocks
-mocks: $(MOCKERY)
+mocks: $(MOCKERY) $(PROTOC) $(PROTOC_GEN_GO)
 	rm -rf ./helpers/service/mocks
 	find . -type f -name 'mock_*' -delete
 	go generate ./...
@@ -372,6 +378,24 @@ $(GOLANGLINT_GOARGS):
 	cd $(TOOL_BUILD_DIR) && \
 	CGO_ENABLED=1 go build --trimpath --buildmode=plugin -o $(BUILD_DIR)/$(GOLANGLINT_GOARGS) plugin/analyzer.go
 	rm -rf $(TOOL_BUILD_DIR)
+
+$(PROTOC): TOOL_BUILD_DIR := .tmp/build/protoc
+$(PROTOC): OS_TYPE ?= $(shell uname -s | tr '[:upper:]' '[:lower:]' | sed 's/darwin/osx/')
+$(PROTOC): DOWNLOAD_URL = https://github.com/protocolbuffers/protobuf/releases/download/v$(PROTOC_VERSION)/protoc-$(PROTOC_VERSION)-$(OS_TYPE)-x86_64.zip
+$(PROTOC): OUT_DIR = $(shell dirname $(PROTOC))
+$(PROTOC):
+	# Installing $(DOWNLOAD_URL) as $(PROTOC)
+	rm -rf "$(TOOL_BUILD_DIR)"
+	mkdir -p "$(TOOL_BUILD_DIR)"
+	curl -sL "$(DOWNLOAD_URL)" -o "$(TOOL_BUILD_DIR)/protoc.zip"
+	unzip "$(TOOL_BUILD_DIR)/protoc.zip" -d "$(TOOL_BUILD_DIR)/protoc"
+	cp "$(TOOL_BUILD_DIR)/protoc/bin/protoc" "$(PROTOC)"
+	chmod +x "$(PROTOC)"
+	rm -rf "$(TOOL_BUILD_DIR)"
+
+.PHONY: $(PROTOC_GEN_GO)
+$(PROTOC_GEN_GO):
+	@go install google.golang.org/protobuf/cmd/protoc-gen-go@$(PROTOC_GEN_GO_VERSION)
 
 .PHONY: $(MOCKERY)
 $(MOCKERY):

@@ -24,6 +24,8 @@ import (
 	"gitlab.com/gitlab-org/gitlab-runner/common"
 	"gitlab.com/gitlab-org/gitlab-runner/helpers"
 	"gitlab.com/gitlab-org/gitlab-runner/helpers/certificate"
+	"gitlab.com/gitlab-org/gitlab-runner/helpers/events"
+	"gitlab.com/gitlab-org/gitlab-runner/helpers/events/client/mqtt"
 	"gitlab.com/gitlab-org/gitlab-runner/helpers/featureflags"
 	prometheus_helper "gitlab.com/gitlab-org/gitlab-runner/helpers/prometheus"
 	"gitlab.com/gitlab-org/gitlab-runner/helpers/sentry"
@@ -104,7 +106,8 @@ type RunCommand struct {
 	failuresCollector    *prometheus_helper.FailuresCollector
 	apiRequestsCollector prometheus.Collector
 
-	sessionServer *session.Server
+	sessionServer   *session.Server
+	eventsPublisher *events.Publisher
 
 	// abortBuilds is used to abort running builds
 	abortBuilds chan os.Signal
@@ -428,6 +431,7 @@ func (mr *RunCommand) updateLoggingConfiguration() error {
 func (mr *RunCommand) run() {
 	mr.setupMetricsAndDebugServer()
 	mr.setupSessionServer()
+	mr.setupEventsPublisher()
 
 	go mr.resetRunnerTokens()
 
@@ -654,6 +658,24 @@ func (mr *RunCommand) setupSessionServer() {
 		Info("Session server listening")
 }
 
+// TODO: Experiment! This would need to be made optional and configurable.
+func (mr *RunCommand) setupEventsPublisher() {
+	logger := logrus.StandardLogger()
+
+	clientID := fmt.Sprintf("gitlab-runner/%s", mr.loadedSystemIDState.GetSystemID())
+
+	brokerAddress := "tcp://127.0.0.1:1883"
+	client, err := mqtt.NewClient(logger, brokerAddress, clientID)
+	if err != nil {
+		logger.WithError(err).Fatal("Failed to create events publisher")
+	}
+
+	ep := events.NewPublisher(client)
+
+	mr.eventsPublisher = ep
+	mr.buildsHelper.ep = ep
+}
+
 // feedRunners works until a stopSignal was saved.
 // It is responsible for feeding the runners (workers) to channel, which
 // asynchronously ends with job requests being made and jobs being executed
@@ -840,7 +862,7 @@ func (mr *RunCommand) processBuildOnRunner(
 
 	mr.log().WithFields(fields).Infoln("Added job to processing list")
 	defer func() {
-		if mr.buildsHelper.removeBuild(build) {
+		if mr.buildsHelper.removeBuild(context.TODO(), build) {
 			mr.log().WithFields(fields).Infoln("Removed job from processing list")
 		}
 	}()

@@ -159,6 +159,8 @@ func (b *Build) setCurrentState(state BuildRuntimeState) {
 	b.statusLock.Lock()
 	defer b.statusLock.Unlock()
 
+	b.Log().WithField("state", state).Debug("changing current runtime state")
+
 	b.currentState = state
 }
 
@@ -981,6 +983,8 @@ func (b *Build) Run(globalConfig *Config, trace JobTrace) (err error) {
 
 	err = b.resolveSecrets(trace)
 	if err != nil {
+		b.setCurrentState(BuildRunRuntimeFailed)
+
 		return err
 	}
 
@@ -1003,16 +1007,22 @@ func (b *Build) Run(globalConfig *Config, trace JobTrace) (err error) {
 	options := b.createExecutorPrepareOptions(ctx, globalConfig)
 	provider := GetExecutorProvider(b.Runner.Executor)
 	if provider == nil {
+		b.setCurrentState(BuildRunRuntimeFailed)
+
 		return errors.New("executor not found")
 	}
 
 	err = provider.GetFeatures(&b.ExecutorFeatures)
 	if err != nil {
+		b.setCurrentState(BuildRunRuntimeFailed)
+
 		return fmt.Errorf("retrieving executor features: %w", err)
 	}
 
 	executor, err := b.executeBuildSection(options, provider)
 	if err != nil {
+		b.setCurrentState(BuildRunRuntimeFailed)
+
 		return err
 	}
 	defer executor.Cleanup()

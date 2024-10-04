@@ -1,0 +1,44 @@
+syntax = "proto3";
+
+package proto;
+option go_package = "./proto";
+
+import "runner.proto";
+
+enum JobRepoRefType {
+  branch = 0;
+  tag = 1;
+}
+
+enum JobState {
+  running = 0;
+  succeeded = 1;
+  failed = 2;
+  canceled = 3;
+  terminated = 4;
+  timed_out = 5;
+}
+
+message JobInfo {
+  int64 ID = 1;
+  string name = 2;
+
+  int64 projectID = 3;
+
+  string repoURL = 4;
+  string ref = 5;
+  JobRepoRefType refType = 6;
+  string SHA = 7;
+  JobState state = 8;
+}
+
+message JobStartedMsg {
+  RunnerInfo runnerInfo = 1;
+  JobInfo jobInfo = 2;
+}
+
+message JobFinishedMsg {
+  RunnerInfo runnerInfo = 1;
+  JobInfo jobInfo = 2;
+  double durationSeconds = 3;
+}

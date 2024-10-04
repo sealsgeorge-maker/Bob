@@ -1,16 +1,22 @@
 package commands
 
 import (
+	"context"
 	"fmt"
 	"net/http"
+	"os"
+	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 
+	"github.com/prometheus/client_golang/prometheus"
+	"github.com/sirupsen/logrus"
+
 	"gitlab.com/gitlab-org/gitlab-runner/common"
 	"gitlab.com/gitlab-org/gitlab-runner/helpers"
+	"gitlab.com/gitlab-org/gitlab-runner/helpers/events"
 	"gitlab.com/gitlab-org/gitlab-runner/session"
-
-	"github.com/prometheus/client_golang/prometheus"
 )
 
 var numBuildsDesc = prometheus.NewDesc(
@@ -66,11 +72,30 @@ type buildsHelper struct {
 	builds   []*common.Build
 	lock     sync.Mutex
 
+	ep *events.Publisher
+
 	jobsTotal                 *prometheus.CounterVec
 	jobDurationHistogram      *prometheus.HistogramVec
 	jobQueueDurationHistogram *prometheus.HistogramVec
 
 	acceptableJobQueuingDurationExceeded *prometheus.CounterVec
+}
+
+func (b *buildsHelper) onEP(callback func(ep *events.Publisher) error) {
+	if b.ep != nil {
+		err := callback(b.ep)
+		if err != nil {
+			log := logrus.WithError(err)
+			if _, file, line, ok := runtime.Caller(2); ok {
+				log = log.WithFields(logrus.Fields{
+					"caller_file": filepath.Base(file),
+					"caller_line": line,
+				})
+			}
+
+			log.Error("Event publishing failure")
+		}
+	}
 }
 
 func (b *buildsHelper) getRunnerCounter(runner *common.RunnerConfig) *runnerCounter {
@@ -202,6 +227,49 @@ func (b *buildsHelper) addBuild(build *common.Build) {
 		Observe(build.JobInfo.TimeInQueueSeconds)
 
 	b.evaluateJobQueuingDuration(build.Runner, build.JobInfo)
+
+	b.onEP(func(ep *events.Publisher) error {
+		return ep.JobStarted(context.TODO(), eventsRunnerInfo(build), eventsJobInfo(build))
+	})
+}
+
+func eventsRunnerInfo(build *common.Build) events.RunnerInfo {
+	hostname, _ := os.Hostname()
+
+	return events.RunnerInfo{
+		Hostname: hostname,
+		SystemID: build.Runner.SystemIDState.GetSystemID(),
+	}
+}
+
+func eventsJobInfo(build *common.Build) events.JobInfo {
+	stateMap := map[common.BuildRuntimeState]events.JobState{
+		common.BuildRunStatePending:      events.JobStateRunning, // We're not really interested in distinguishing runner's pending from running at this moment
+		common.BuildRunRuntimeRunning:    events.JobStateRunning,
+		common.BuildRunRuntimeSuccess:    events.JobStateSucceeded,
+		common.BuildRunRuntimeFailed:     events.JobStateFailed,
+		common.BuildRunRuntimeCanceled:   events.JobStateCancelled,
+		common.BuildRunRuntimeTerminated: events.JobStateTerminated,
+		common.BuildRunRuntimeTimedout:   events.JobStateTimedOut,
+	}
+
+	jobState, ok := stateMap[build.CurrentState()]
+	if !ok {
+		// When reporting the started job this internal state is not yet set
+		// to `common.BuildRunStatePending`
+		jobState = events.JobStateRunning
+	}
+
+	return events.JobInfo{
+		ID:        build.ID,
+		Name:      build.JobInfo.Name,
+		ProjectID: build.JobInfo.ProjectID,
+		RepoURL:   build.RepoCleanURL(),
+		Ref:       build.GitInfo.Ref,
+		RefType:   events.RefType(build.GitInfo.RefType),
+		SHA:       build.GitInfo.Sha,
+		State:     jobState,
+	}
 }
 
 func (b *buildsHelper) evaluateJobQueuingDuration(runner *common.RunnerConfig, jobInfo common.JobInfo) {
@@ -252,13 +320,17 @@ func (b *buildsHelper) evaluateJobQueuingDuration(runner *common.RunnerConfig, j
 	counterForRunner.Inc()
 }
 
-func (b *buildsHelper) removeBuild(deleteBuild *common.Build) bool {
+func (b *buildsHelper) removeBuild(ctx context.Context, deleteBuild *common.Build) bool {
 	b.lock.Lock()
 	defer b.lock.Unlock()
 
 	b.jobDurationHistogram.
 		WithLabelValues(deleteBuild.Runner.ShortDescription(), deleteBuild.Runner.SystemIDState.GetSystemID()).
 		Observe(deleteBuild.Duration().Seconds())
+
+	b.onEP(func(ep *events.Publisher) error {
+		return ep.JobFinished(ctx, eventsRunnerInfo(deleteBuild), eventsJobInfo(deleteBuild), deleteBuild.Duration())
+	})
 
 	for idx, build := range b.builds {
 		if build == deleteBuild {
