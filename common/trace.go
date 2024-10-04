@@ -5,6 +5,7 @@ import (
 	"io"
 	"os"
 	"sync"
+	"sync/atomic"
 )
 
 type Trace struct {
@@ -12,6 +13,12 @@ type Trace struct {
 	cancelFunc context.CancelFunc
 	abortFunc  context.CancelFunc
 	mutex      sync.Mutex
+	// the condition is inverted compared to the non-test trace implementation
+	// this allows for the default value to be false while not having to use
+	// a constructor
+	disabled atomic.Bool
+
+	finished chan struct{}
 }
 
 const ExitCodeUnsupportedOptions = 3
@@ -21,7 +28,17 @@ type JobFailureData struct {
 	ExitCode int
 }
 
+func (s *Trace) SetWriter(w io.Writer) {
+	s.mutex.Lock()
+	s.Writer = w
+	s.mutex.Unlock()
+}
+
 func (s *Trace) Write(p []byte) (n int, err error) {
+	if s.disabled.Load() {
+		return len(p), nil
+	}
+
 	s.mutex.Lock()
 	defer s.mutex.Unlock()
 
@@ -35,10 +52,20 @@ func (s *Trace) SetDebugModeEnabled(_ bool) {
 }
 
 func (s *Trace) Success() error {
+	select {
+	case s.finished <- struct{}{}:
+	default:
+	}
+
 	return nil
 }
 
 func (s *Trace) Fail(err error, failureData JobFailureData) error {
+	select {
+	case s.finished <- struct{}{}:
+	default:
+	}
+
 	return nil
 }
 
@@ -96,15 +123,19 @@ func (s *Trace) Start() {
 }
 
 func (s *Trace) Enable() {
-
+	s.disabled.Store(false)
 }
 
 func (s *Trace) Disable() {
-
+	s.disabled.Store(true)
 }
 
 func (s *Trace) Done() <-chan struct{} {
-	ch := make(chan struct{})
-	close(ch)
-	return ch
+	s.mutex.Lock()
+	if s.finished == nil {
+		s.finished = make(chan struct{})
+	}
+	s.mutex.Unlock()
+
+	return s.finished
 }
