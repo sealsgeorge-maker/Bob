@@ -13,22 +13,34 @@ type MockJobCodec struct {
 	mock.Mock
 }
 
-// Decode provides a mock function with given fields: _a0, _a1
-func (_m *MockJobCodec) Decode(_a0 io.Reader, _a1 *Job) error {
-	ret := _m.Called(_a0, _a1)
+// Decode provides a mock function with given fields: _a0
+func (_m *MockJobCodec) Decode(_a0 io.Reader) (*Job, error) {
+	ret := _m.Called(_a0)
 
 	if len(ret) == 0 {
 		panic("no return value specified for Decode")
 	}
 
-	var r0 error
-	if rf, ok := ret.Get(0).(func(io.Reader, *Job) error); ok {
-		r0 = rf(_a0, _a1)
+	var r0 *Job
+	var r1 error
+	if rf, ok := ret.Get(0).(func(io.Reader) (*Job, error)); ok {
+		return rf(_a0)
+	}
+	if rf, ok := ret.Get(0).(func(io.Reader) *Job); ok {
+		r0 = rf(_a0)
 	} else {
-		r0 = ret.Error(0)
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).(*Job)
+		}
 	}
 
-	return r0
+	if rf, ok := ret.Get(1).(func(io.Reader) error); ok {
+		r1 = rf(_a0)
+	} else {
+		r1 = ret.Error(1)
+	}
+
+	return r0, r1
 }
 
 // Encode provides a mock function with given fields: _a0, _a1

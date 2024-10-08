@@ -5,12 +5,14 @@ package common
 import (
 	"context"
 	"errors"
+	"os"
 	"testing"
 	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
+	"gitlab.com/gitlab-org/gitlab-runner/debounce"
 	"gitlab.com/gitlab-org/gitlab-runner/testutil"
 )
 
@@ -112,7 +114,7 @@ func TestStatefulJobManager_ProcessJob_Not_Resumed(t *testing.T) {
 
 	job := NewJob(&response)
 	job.State.SetSentTrace(11)
-	job.State.HealthCheckAt = healthCheck
+	job.State.healthCheckAt = healthCheck
 
 	store := NewMockJobStore(t)
 	store.On("Update", job).Return(nil)
@@ -164,7 +166,7 @@ func TestStatefulJobManager_ProcessJob_Resumed(t *testing.T) {
 	job.State.SetSentTrace(11)
 	job.State.SetBuildState(BuildRunRuntimeRunning)
 	job.State.SetStage(BuildStageResolveSecrets)
-	job.State.HealthCheckAt = healthCheck
+	job.State.healthCheckAt = healthCheck
 	job.State.Resume()
 
 	store := NewMockJobStore(t)
@@ -202,4 +204,67 @@ func TestStatefulJobManager_ProcessJob_Resumed(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, newTrace, trace)
 	assert.NotEqual(t, healthCheck, job.State.GetHealthCheckAt())
+}
+
+type testJobState struct {
+	// the value is unexported, unexported values can't be encoded/decoded
+	// that's how we'll know the custom encoding works
+	value int
+
+	marshalErr error
+}
+
+type encodedJobState struct {
+	Value int
+
+	unmarshalErr error
+}
+
+func (s *testJobState) MarshalInto() (any, error) {
+	return &encodedJobState{Value: s.value}, s.marshalErr
+}
+
+func (from *encodedJobState) UnmarshalInto() (any, error) {
+	return &testJobState{value: from.Value}, from.unmarshalErr
+}
+
+func init() {
+	RegisterJobState(&encodedJobState{})
+}
+
+func TestEncodeDecodeJob(t *testing.T) {
+	state := &testJobState{value: 56}
+
+	job := NewJob(&JobResponse{ID: 33})
+	job.State.SetExecutorState(state)
+
+	storeDir, err := os.MkdirTemp("", t.Name())
+	require.NoError(t, err)
+	defer os.RemoveAll(storeDir)
+
+	cfg := &RunnerConfig{}
+	cfg.Store = &StoreConfig{
+		File: &FileStore{
+			Path: testutil.Ptr(storeDir),
+		},
+	}
+
+	store, err := fileJobStoreProviderInstance.Get(cfg)
+	require.NoError(t, err)
+	store.debouncer = debounce.New(1, 1)
+
+	err = store.Update(job)
+	require.NoError(t, err)
+
+	entries, err := os.ReadDir(storeDir)
+	require.NoError(t, err)
+	require.Len(t, entries, 1)
+
+	jobs, err := store.List()
+	require.NoError(t, err)
+	require.Len(t, jobs, 1)
+	decodedState, ok := job.State.GetExecutorState().(*testJobState)
+	require.True(t, ok)
+	require.Equal(t, 56, decodedState.value)
+	require.Equal(t, int64(33), job.ID)
 }
