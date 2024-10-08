@@ -24,7 +24,7 @@ func (c *StoreListJobsCommand) Execute(_ *cli.Context) {
 
 	var runner *common.RunnerConfig
 	for _, r := range c.getConfig().Runners {
-		if r.Name == c.Runner {
+		if c.Runner == "" || r.Name == c.Runner {
 			runner = r
 			break
 		}

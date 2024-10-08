@@ -1201,11 +1201,11 @@ type RunnerSettings struct {
 }
 
 type StoreConfig struct {
-	Name           string             `toml:"name,omitempty" json:"name,omitempty" long:"name" env:"STORE_NAME" description:"Name of the store to use"`
-	HealthInterval *DurationOrSeconds `toml:"health_interval,omitempty" json:"health_interval,omitempty" long:"health-interval" env:"STORE_HEALTH_INTERVAL" description:"Interval to update the health of the job in the store. Accepts integers as seconds or duration formatted strings (5s, 1m, 1h). Defaults to 5 seconds."`
-	HealthTimeout  *DurationOrSeconds `toml:"health_timeout,omitempty" json:"health_timeout,omitempty" long:"health-timeout" env:"STORE_HEALTH_TIMEOUT" description:"Timeout in seconds to consider a job unhealthy. Unhealthy jobs will be resumed from the store. Accepts integers as seconds or duration formatted strings (5s, 1m, 1h). Defaults to 30 seconds."`
-	StaleTimeout   *DurationOrSeconds `toml:"stale_timeout,omitempty" json:"stale_timeout,omitempty" long:"stale-timeout" env:"STORE_STALE_TIMEOUT" description:"Timeout in seconds to consider a job stale. Stale jobs are removed from the store. Accepts integers as seconds or duration formatted strings (5s, 1m, 1h). Defaults to 3 hours."`
-	MaxRetries     *int               `toml:"max_retries,omitempty" json:"max_retries,omitempty" long:"max-retries" env:"STORE_MAX_RETRIES" description:"Maximum number of times a job will be retried. Defaults to 10."`
+	Name           string `toml:"name,omitempty" json:"name,omitempty" long:"name" env:"STORE_NAME" description:"Name of the store to use"`
+	HealthInterval *int   `toml:"health_interval,omitempty" json:"health_interval,omitempty" long:"health-interval" env:"STORE_HEALTH_INTERVAL" description:"Interval to update the health of the job in the store, in seconds. Defaults to 5 seconds."`
+	HealthTimeout  *int   `toml:"health_timeout,omitempty" json:"health_timeout,omitempty" long:"health-timeout" env:"STORE_HEALTH_TIMEOUT" description:"Timeout in seconds to consider a job unhealthy, in seconds. Unhealthy jobs will be resumed from the store. Defaults to 30 seconds."`
+	StaleTimeout   *int   `toml:"stale_timeout,omitempty" json:"stale_timeout,omitempty" long:"stale-timeout" env:"STORE_STALE_TIMEOUT" description:"Timeout in seconds to consider a job stale, in seconds. Stale jobs are removed from the store. Defaults to 3 hours."`
+	MaxRetries     *int   `toml:"max_retries,omitempty" json:"max_retries,omitempty" long:"max-retries" env:"STORE_MAX_RETRIES" description:"Maximum number of times a job will be retried. Defaults to 10."`
 
 	File *FileStore `toml:"file,omitempty" json:"file,omitempty" group:"file store" namespace:"file"`
 }
@@ -2117,7 +2117,7 @@ func (c *StoreConfig) GetHealthInterval() time.Duration {
 		return DefaultStoreHealthInterval
 	}
 
-	return c.HealthInterval.Value(DefaultStoreHealthInterval)
+	return getDuration(c.HealthInterval, DefaultStoreHealthInterval)
 }
 
 func (c *StoreConfig) GetHealthTimeout() time.Duration {
@@ -2125,7 +2125,7 @@ func (c *StoreConfig) GetHealthTimeout() time.Duration {
 		return DefaultStoreHealthTimeout
 	}
 
-	return c.HealthTimeout.Value(DefaultStoreHealthTimeout)
+	return getDuration(c.HealthTimeout, DefaultStoreHealthTimeout)
 }
 
 func (c *StoreConfig) GetStaleTimeout() time.Duration {
@@ -2133,7 +2133,7 @@ func (c *StoreConfig) GetStaleTimeout() time.Duration {
 		return DefaultStoreStaleTimeout
 	}
 
-	return c.StaleTimeout.Value(DefaultStoreStaleTimeout)
+	return getDuration(c.StaleTimeout, DefaultStoreStaleTimeout)
 }
 
 func (c *StoreConfig) GetMaxRetries() int {
@@ -2142,35 +2142,4 @@ func (c *StoreConfig) GetMaxRetries() int {
 	}
 
 	return *c.MaxRetries
-}
-
-type DurationOrSeconds time.Duration
-
-func (p *DurationOrSeconds) UnmarshalTOML(data any) error {
-	var err error
-	var duration time.Duration
-
-	switch v := data.(type) {
-	case int64:
-		duration = time.Duration(v) * time.Second
-	case string:
-		duration, err = time.ParseDuration(v)
-		if err != nil {
-			return err
-		}
-	default:
-		return fmt.Errorf("invalid type for duration: %T", data)
-	}
-
-	*p = DurationOrSeconds(duration)
-
-	return nil
-}
-
-func (p *DurationOrSeconds) Value(defaultDuration time.Duration) time.Duration {
-	if p == nil || *p <= 0 {
-		return defaultDuration
-	}
-
-	return time.Duration(*p)
 }

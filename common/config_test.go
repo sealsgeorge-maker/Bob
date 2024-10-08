@@ -2371,27 +2371,27 @@ func TestStoreConfig(t *testing.T) {
 		},
 		"less than 0": {
 			cfg: &StoreConfig{
-				HealthInterval: testutil.Ptr(DurationOrSeconds(-time.Second)),
-				HealthTimeout:  testutil.Ptr(DurationOrSeconds(-time.Second)),
-				StaleTimeout:   testutil.Ptr(DurationOrSeconds(-time.Second)),
+				HealthInterval: testutil.Ptr(-1),
+				HealthTimeout:  testutil.Ptr(-1),
+				StaleTimeout:   testutil.Ptr(-1),
 				MaxRetries:     testutil.Ptr(-1),
 			},
 			validate: validateDefaults,
 		},
 		"equal to 0": {
 			cfg: &StoreConfig{
-				HealthInterval: testutil.Ptr(DurationOrSeconds(0)),
-				HealthTimeout:  testutil.Ptr(DurationOrSeconds(0)),
-				StaleTimeout:   testutil.Ptr(DurationOrSeconds(0)),
+				HealthInterval: testutil.Ptr(0),
+				HealthTimeout:  testutil.Ptr(0),
+				StaleTimeout:   testutil.Ptr(0),
 				MaxRetries:     testutil.Ptr(0),
 			},
 			validate: validateDefaults,
 		},
 		"valid": {
 			cfg: &StoreConfig{
-				HealthInterval: testutil.Ptr(DurationOrSeconds(time.Second)),
-				HealthTimeout:  testutil.Ptr(DurationOrSeconds(2 * time.Second)),
-				StaleTimeout:   testutil.Ptr(DurationOrSeconds(3 * time.Second)),
+				HealthInterval: testutil.Ptr(1),
+				HealthTimeout:  testutil.Ptr(2),
+				StaleTimeout:   testutil.Ptr(3),
 				MaxRetries:     testutil.Ptr(4),
 			},
 			validate: func(t *testing.T, cfg *StoreConfig) {

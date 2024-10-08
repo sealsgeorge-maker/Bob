@@ -105,7 +105,7 @@ func TestStatefulJobManager_ProcessJob_Not_Resumed(t *testing.T) {
 
 	cfg := RunnerConfig{}
 	cfg.Store = &StoreConfig{
-		HealthInterval: testutil.Ptr(DurationOrSeconds(time.Second)),
+		HealthInterval: testutil.Ptr(1),
 	}
 
 	healthCheck := time.Now()
@@ -155,7 +155,7 @@ func TestStatefulJobManager_ProcessJob_Resumed(t *testing.T) {
 
 	cfg := RunnerConfig{}
 	cfg.Store = &StoreConfig{
-		HealthInterval: testutil.Ptr(DurationOrSeconds(time.Second)),
+		HealthInterval: testutil.Ptr(1),
 	}
 
 	healthCheck := time.Now()

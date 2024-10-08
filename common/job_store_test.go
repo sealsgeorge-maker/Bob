@@ -33,7 +33,7 @@ func TestCanResumeJobFilter(t *testing.T) {
 	}{
 		"Job is running": {
 			cfg: &StoreConfig{
-				HealthTimeout: testutil.Ptr(DurationOrSeconds(time.Second)),
+				HealthTimeout: testutil.Ptr(1),
 				MaxRetries:    testutil.Ptr(3),
 			},
 			jobState: testJobState{
@@ -45,7 +45,7 @@ func TestCanResumeJobFilter(t *testing.T) {
 		},
 		"Job is failed": {
 			cfg: &StoreConfig{
-				HealthTimeout: testutil.Ptr(DurationOrSeconds(time.Second)),
+				HealthTimeout: testutil.Ptr(1),
 				MaxRetries:    testutil.Ptr(3),
 			},
 			jobState: testJobState{
@@ -57,7 +57,7 @@ func TestCanResumeJobFilter(t *testing.T) {
 		},
 		"Job is pending": {
 			cfg: &StoreConfig{
-				HealthTimeout: testutil.Ptr(DurationOrSeconds(time.Second)),
+				HealthTimeout: testutil.Ptr(1),
 				MaxRetries:    testutil.Ptr(3),
 			},
 			jobState: testJobState{
@@ -69,7 +69,7 @@ func TestCanResumeJobFilter(t *testing.T) {
 		},
 		"Job health check timeout and has retries": {
 			cfg: &StoreConfig{
-				HealthTimeout: testutil.Ptr(DurationOrSeconds(5 * time.Minute)),
+				HealthTimeout: testutil.Ptr(int((5 * time.Minute).Seconds())),
 				MaxRetries:    testutil.Ptr(3),
 			},
 			jobState: testJobState{
@@ -81,7 +81,7 @@ func TestCanResumeJobFilter(t *testing.T) {
 		},
 		"Job health check timeout and has no retries": {
 			cfg: &StoreConfig{
-				HealthTimeout: testutil.Ptr(DurationOrSeconds(5 * time.Minute)),
+				HealthTimeout: testutil.Ptr(int((5 * time.Minute).Seconds())),
 				MaxRetries:    testutil.Ptr(3),
 			},
 			jobState: testJobState{
@@ -93,7 +93,7 @@ func TestCanResumeJobFilter(t *testing.T) {
 		},
 		"Job retries greater than max retries": {
 			cfg: &StoreConfig{
-				HealthTimeout: testutil.Ptr(DurationOrSeconds(5 * time.Minute)),
+				HealthTimeout: testutil.Ptr(int((5 * time.Minute).Seconds())),
 				MaxRetries:    testutil.Ptr(3),
 			},
 			jobState: testJobState{
@@ -105,7 +105,7 @@ func TestCanResumeJobFilter(t *testing.T) {
 		},
 		"Job health check within timeout": {
 			cfg: &StoreConfig{
-				HealthTimeout: testutil.Ptr(DurationOrSeconds(5 * time.Minute)),
+				HealthTimeout: testutil.Ptr(int((5 * time.Minute).Seconds())),
 				MaxRetries:    testutil.Ptr(3),
 			},
 			jobState: testJobState{
@@ -132,7 +132,7 @@ func TestCanDeleteJobFilter(t *testing.T) {
 	}{
 		"Job is running not stale yet": {
 			cfg: &StoreConfig{
-				StaleTimeout: testutil.Ptr(DurationOrSeconds(time.Minute)),
+				StaleTimeout: testutil.Ptr(60),
 			},
 			jobState: testJobState{
 				buildState:  BuildRunRuntimeRunning,
@@ -142,7 +142,7 @@ func TestCanDeleteJobFilter(t *testing.T) {
 		},
 		"Job is running but is stale": {
 			cfg: &StoreConfig{
-				StaleTimeout: testutil.Ptr(DurationOrSeconds(time.Second)),
+				StaleTimeout: testutil.Ptr(1),
 			},
 			jobState: testJobState{
 				buildState:  BuildRunRuntimeRunning,
@@ -152,7 +152,7 @@ func TestCanDeleteJobFilter(t *testing.T) {
 		},
 		"Job is failed and not stale": {
 			cfg: &StoreConfig{
-				StaleTimeout: testutil.Ptr(DurationOrSeconds(time.Minute)),
+				StaleTimeout: testutil.Ptr(60),
 			},
 			jobState: testJobState{
 				buildState:  BuildRunRuntimeFailed,
@@ -162,7 +162,7 @@ func TestCanDeleteJobFilter(t *testing.T) {
 		},
 		"Job is pending not stale": {
 			cfg: &StoreConfig{
-				StaleTimeout: testutil.Ptr(DurationOrSeconds(time.Minute)),
+				StaleTimeout: testutil.Ptr(60),
 			},
 			jobState: testJobState{
 				buildState:  BuildRunStatePending,
@@ -172,7 +172,7 @@ func TestCanDeleteJobFilter(t *testing.T) {
 		},
 		"Job is pending and stale": {
 			cfg: &StoreConfig{
-				StaleTimeout: testutil.Ptr(DurationOrSeconds(time.Second)),
+				StaleTimeout: testutil.Ptr(1),
 			},
 			jobState: testJobState{
 				buildState:  BuildRunStatePending,
@@ -182,7 +182,7 @@ func TestCanDeleteJobFilter(t *testing.T) {
 		},
 		"Job is cancelled": {
 			cfg: &StoreConfig{
-				StaleTimeout: testutil.Ptr(DurationOrSeconds(time.Second)),
+				StaleTimeout: testutil.Ptr(1),
 			},
 			jobState: testJobState{
 				buildState:  BuildRunRuntimeCanceled,
@@ -192,7 +192,7 @@ func TestCanDeleteJobFilter(t *testing.T) {
 		},
 		"Job is terminated": {
 			cfg: &StoreConfig{
-				StaleTimeout: testutil.Ptr(DurationOrSeconds(time.Second)),
+				StaleTimeout: testutil.Ptr(1),
 			},
 			jobState: testJobState{
 				buildState:  BuildRunRuntimeTerminated,
@@ -202,7 +202,7 @@ func TestCanDeleteJobFilter(t *testing.T) {
 		},
 		"Job is timed out": {
 			cfg: &StoreConfig{
-				StaleTimeout: testutil.Ptr(DurationOrSeconds(time.Second)),
+				StaleTimeout: testutil.Ptr(1),
 			},
 			jobState: testJobState{
 				buildState:  BuildRunRuntimeTimedout,
@@ -212,8 +212,8 @@ func TestCanDeleteJobFilter(t *testing.T) {
 		},
 		"Job is running and over retry limit": {
 			cfg: &StoreConfig{
-				StaleTimeout:  testutil.Ptr(DurationOrSeconds(time.Minute)),
-				HealthTimeout: testutil.Ptr(DurationOrSeconds(time.Minute)),
+				StaleTimeout:  testutil.Ptr(60),
+				HealthTimeout: testutil.Ptr(60),
 			},
 			jobState: testJobState{
 				buildState:  BuildRunRuntimeRunning,
@@ -223,8 +223,8 @@ func TestCanDeleteJobFilter(t *testing.T) {
 		},
 		"Job is unhealthy and over retry limit": {
 			cfg: &StoreConfig{
-				StaleTimeout:  testutil.Ptr(DurationOrSeconds(time.Hour)),
-				HealthTimeout: testutil.Ptr(DurationOrSeconds(time.Second)),
+				StaleTimeout:  testutil.Ptr(3600),
+				HealthTimeout: testutil.Ptr(1),
 				MaxRetries:    testutil.Ptr(3),
 			},
 			jobState: testJobState{
@@ -236,8 +236,8 @@ func TestCanDeleteJobFilter(t *testing.T) {
 		},
 		"Job is unhealthy and at retry limit": {
 			cfg: &StoreConfig{
-				StaleTimeout:  testutil.Ptr(DurationOrSeconds(time.Hour)),
-				HealthTimeout: testutil.Ptr(DurationOrSeconds(time.Second)),
+				StaleTimeout:  testutil.Ptr(3600),
+				HealthTimeout: testutil.Ptr(1),
 				MaxRetries:    testutil.Ptr(3),
 			},
 			jobState: testJobState{
@@ -249,8 +249,8 @@ func TestCanDeleteJobFilter(t *testing.T) {
 		},
 		"Job is unhealthy and below": {
 			cfg: &StoreConfig{
-				StaleTimeout:  testutil.Ptr(DurationOrSeconds(time.Hour)),
-				HealthTimeout: testutil.Ptr(DurationOrSeconds(time.Second)),
+				StaleTimeout:  testutil.Ptr(3600),
+				HealthTimeout: testutil.Ptr(1),
 				MaxRetries:    testutil.Ptr(3),
 			},
 			jobState: testJobState{
