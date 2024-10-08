@@ -812,14 +812,19 @@ func (mr *RunCommand) processBuildOnRunner(
 		return err
 	}
 
-	store, err := provider.GetStore(runnerConfig)
+	storeProvider, err := common.GetStoreProvider(provider, runnerConfig)
+	if err != nil {
+		return err
+	}
+
+	store, err := storeProvider.Get(runnerConfig)
 	if err != nil {
 		return err
 	}
 
 	manager := common.NewStatefulJobManager(
 		mr.network,
-		store.Job(),
+		store,
 		mr.jobTraceProvider,
 		runnerConfig,
 	)
@@ -866,7 +871,7 @@ func (mr *RunCommand) processBuildOnRunner(
 func (mr *RunCommand) assembleBuild(
 	runnerConfig *common.RunnerConfig,
 	job *common.Job,
-	store *common.Store,
+	store common.JobStore,
 	buildSession *session.Session,
 	executorData common.ExecutorData,
 ) (*common.Build, error) {
@@ -877,7 +882,7 @@ func (mr *RunCommand) assembleBuild(
 	}
 
 	// Create a new build
-	build := common.NewBuild(job, store.Job(), runnerConfigCopy)
+	build := common.NewBuild(job, store, runnerConfigCopy)
 	build.SystemInterrupt = mr.abortBuilds
 	build.ExecutorData = executorData
 	build.Session = buildSession

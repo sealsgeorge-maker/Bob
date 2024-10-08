@@ -55,7 +55,3 @@ func (e DefaultExecutorProvider) GetDefaultShell() string {
 func (e DefaultExecutorProvider) GetSupportedStores() []string {
 	return e.SupportedStores
 }
-
-func (e DefaultExecutorProvider) GetStore(config *common.RunnerConfig) (*common.Store, error) {
-	return common.NewNoopStore(), nil
-}

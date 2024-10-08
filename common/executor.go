@@ -125,8 +125,6 @@ type ExecutorProvider interface {
 	GetDefaultShell() string
 	// GetSupportedStores returns a list of supported stores for the executor
 	GetSupportedStores() []string
-	// GetStore returns a store instance per runner. Stores are used to store data between separate manager runs. GetStore will always return a valid store.
-	GetStore(config *RunnerConfig) (*Store, error)
 }
 
 // BuildError represents an error during build execution, not related to

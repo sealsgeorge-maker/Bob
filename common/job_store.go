@@ -1,11 +1,20 @@
 package common
 
+func GetStoreProvider(_ ExecutorProvider, _ *RunnerConfig) (JobStoreProvider, error) {
+	return NoopJobStoreProvider{}, nil
+}
+
+type JobStoreProvider interface {
+	// Get returns a store instance per runner. Stores are used to store data between separate manager runs. Get will always return a valid store.
+	Get(config *RunnerConfig) (JobStore, error)
+}
+
 //go:generate mockery --name=JobStore --inpackage
 type JobStore interface {
 	Request() (*Job, error)
-	Remove(*Job) error
-	Update(*Job) error
 	List() ([]*Job, error)
+	Update(*Job) error
+	Remove(*Job) error
 }
 
 type JobStoreUpdateType string
@@ -20,6 +29,13 @@ const (
 type JobStoreUpdate struct {
 	ev        JobStoreUpdateType
 	sentTrace int64
+}
+
+type NoopJobStoreProvider struct {
+}
+
+func (NoopJobStoreProvider) Get(_ *RunnerConfig) (JobStore, error) {
+	return NoopJobStore{}, nil
 }
 
 type NoopJobStore struct{}

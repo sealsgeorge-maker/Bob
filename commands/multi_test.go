@@ -97,7 +97,6 @@ func TestProcessRunner_BuildLimit(t *testing.T) {
 	p.On("GetDefaultShell").Return("bash").Once()
 	p.On("GetFeatures", mock.Anything).Return(nil)
 	p.On("Create").Return(&e)
-	p.On("GetStore", mock.Anything).Return(common.NewNoopStore(), nil)
 
 	common.RegisterExecutorProvider("multi-runner-build-limit", &p)
 

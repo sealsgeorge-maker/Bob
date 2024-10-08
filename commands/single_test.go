@@ -132,7 +132,6 @@ func mockingExecutionStack(
 	p.On("CanCreate").Return(true).Once()
 	p.On("GetDefaultShell").Return("bash").Once()
 	p.On("GetFeatures", mock.Anything).Return(nil).Times(maxBuilds + 1)
-	p.On("GetStore", mock.Anything).Return(common.NewNoopStore(), nil).Times(maxBuilds)
 
 	p.On("Create").Return(&e).Times(maxBuilds)
 	p.On("Acquire", mock.Anything).Return(&common.MockExecutorData{}, nil).Times(maxBuilds)
