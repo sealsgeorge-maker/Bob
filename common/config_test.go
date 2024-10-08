@@ -13,6 +13,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
+	"gitlab.com/gitlab-org/gitlab-runner/testutil"
 	api "k8s.io/api/core/v1"
 
 	"gitlab.com/gitlab-org/gitlab-runner/helpers/featureflags"
@@ -1629,14 +1630,6 @@ func TestEffectivePrivilege(t *testing.T) {
 }
 
 func TestContainerSecurityContext(t *testing.T) {
-	boolPtr := func(v bool) *bool {
-		return &v
-	}
-
-	int64Ptr := func(v int64) *int64 {
-		return &v
-	}
-
 	tests := map[string]struct {
 		getSecurityContext                  func(c *KubernetesConfig) *api.SecurityContext
 		getExpectedContainerSecurityContext func() *api.SecurityContext
@@ -1652,7 +1645,7 @@ func TestContainerSecurityContext(t *testing.T) {
 		"run as user - container security context": {
 			getSecurityContext: func(c *KubernetesConfig) *api.SecurityContext {
 				return c.GetContainerSecurityContext(KubernetesContainerSecurityContext{
-					RunAsUser: int64Ptr(1000),
+					RunAsUser: testutil.Ptr(int64(1000)),
 				})
 			},
 			getExpectedContainerSecurityContext: func() *api.SecurityContext {
@@ -1665,27 +1658,27 @@ func TestContainerSecurityContext(t *testing.T) {
 		"privileged - container security context": {
 			getSecurityContext: func(c *KubernetesConfig) *api.SecurityContext {
 				return c.GetContainerSecurityContext(KubernetesContainerSecurityContext{
-					Privileged: boolPtr(true),
+					Privileged: testutil.Ptr(true),
 				})
 			},
 			getExpectedContainerSecurityContext: func() *api.SecurityContext {
 				return &api.SecurityContext{
-					Privileged: boolPtr(true),
+					Privileged: testutil.Ptr(true),
 				}
 			},
 		},
 		"container privileged override - container security context": {
 			getSecurityContext: func(c *KubernetesConfig) *api.SecurityContext {
-				c.Privileged = boolPtr(true)
+				c.Privileged = testutil.Ptr(true)
 				return c.GetContainerSecurityContext(KubernetesContainerSecurityContext{
-					Privileged: boolPtr(false),
-					RunAsUser:  int64Ptr(65535),
+					Privileged: testutil.Ptr(false),
+					RunAsUser:  testutil.Ptr(int64(65535)),
 				})
 			},
 			getExpectedContainerSecurityContext: func() *api.SecurityContext {
 				runAsUser := int64(65535)
 				return &api.SecurityContext{
-					Privileged: boolPtr(false),
+					Privileged: testutil.Ptr(false),
 					RunAsUser:  &runAsUser,
 				}
 			},
@@ -1693,25 +1686,25 @@ func TestContainerSecurityContext(t *testing.T) {
 		"allow privilege escalation - not set on container security context": {
 			getSecurityContext: func(c *KubernetesConfig) *api.SecurityContext {
 				return c.GetContainerSecurityContext(KubernetesContainerSecurityContext{
-					AllowPrivilegeEscalation: boolPtr(true),
+					AllowPrivilegeEscalation: testutil.Ptr(true),
 				})
 			},
 			getExpectedContainerSecurityContext: func() *api.SecurityContext {
 				return &api.SecurityContext{
-					AllowPrivilegeEscalation: boolPtr(true),
+					AllowPrivilegeEscalation: testutil.Ptr(true),
 				}
 			},
 		},
 		"allow privilege escalation - set on container security context": {
 			getSecurityContext: func(c *KubernetesConfig) *api.SecurityContext {
-				c.AllowPrivilegeEscalation = boolPtr(true)
+				c.AllowPrivilegeEscalation = testutil.Ptr(true)
 				return c.GetContainerSecurityContext(KubernetesContainerSecurityContext{
-					AllowPrivilegeEscalation: boolPtr(false),
+					AllowPrivilegeEscalation: testutil.Ptr(false),
 				})
 			},
 			getExpectedContainerSecurityContext: func() *api.SecurityContext {
 				return &api.SecurityContext{
-					AllowPrivilegeEscalation: boolPtr(false),
+					AllowPrivilegeEscalation: testutil.Ptr(false),
 				}
 			},
 		},
@@ -2083,11 +2076,11 @@ func TestKubernetesTerminationPeriod(t *testing.T) {
 		},
 		"all specified": {
 			cfg: KubernetesConfig{
-				PodTerminationGracePeriodSeconds: Int64Ptr(3),
-				CleanupGracePeriodSeconds:        Int64Ptr(5),
+				PodTerminationGracePeriodSeconds: testutil.Ptr(int64(3)),
+				CleanupGracePeriodSeconds:        testutil.Ptr(int64(5)),
 			},
-			expectedPodTerminationGracePeriodSeconds: Int64Ptr(3),
-			expectedCleanupGracePeriodSeconds:        Int64Ptr(5),
+			expectedPodTerminationGracePeriodSeconds: testutil.Ptr(int64(3)),
+			expectedCleanupGracePeriodSeconds:        testutil.Ptr(int64(5)),
 		},
 	}
 
@@ -2357,10 +2350,6 @@ func Test_CommandLineFlags(t *testing.T) {
 	}
 }
 
-func ptr[T any](v T) *T {
-	return &v
-}
-
 func TestStoreConfig(t *testing.T) {
 	validateDefaults := func(t *testing.T, cfg *StoreConfig) {
 		assert.Equal(t, DefaultStoreHealthInterval, cfg.GetHealthInterval())
@@ -2382,28 +2371,28 @@ func TestStoreConfig(t *testing.T) {
 		},
 		"less than 0": {
 			cfg: &StoreConfig{
-				HealthInterval: ptr(-1),
-				HealthTimeout:  ptr(-1),
-				StaleTimeout:   ptr(-1),
-				MaxRetries:     ptr(-1),
+				HealthInterval: testutil.Ptr(-1),
+				HealthTimeout:  testutil.Ptr(-1),
+				StaleTimeout:   testutil.Ptr(-1),
+				MaxRetries:     testutil.Ptr(-1),
 			},
 			validate: validateDefaults,
 		},
 		"equal to 0": {
 			cfg: &StoreConfig{
-				HealthInterval: ptr(0),
-				HealthTimeout:  ptr(0),
-				StaleTimeout:   ptr(0),
-				MaxRetries:     ptr(0),
+				HealthInterval: testutil.Ptr(0),
+				HealthTimeout:  testutil.Ptr(0),
+				StaleTimeout:   testutil.Ptr(0),
+				MaxRetries:     testutil.Ptr(0),
 			},
 			validate: validateDefaults,
 		},
 		"valid": {
 			cfg: &StoreConfig{
-				HealthInterval: ptr(1),
-				HealthTimeout:  ptr(2),
-				StaleTimeout:   ptr(3),
-				MaxRetries:     ptr(4),
+				HealthInterval: testutil.Ptr(1),
+				HealthTimeout:  testutil.Ptr(2),
+				StaleTimeout:   testutil.Ptr(3),
+				MaxRetries:     testutil.Ptr(4),
 			},
 			validate: func(t *testing.T, cfg *StoreConfig) {
 				assert.Equal(t, time.Second, cfg.GetHealthInterval())

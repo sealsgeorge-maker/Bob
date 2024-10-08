@@ -812,7 +812,7 @@ func (mr *RunCommand) processBuildOnRunner(
 		return err
 	}
 
-	storeProvider, err := common.GetStoreProvider(provider, runnerConfig)
+	storeProvider, err := common.GetStoreProvider(provider.GetSupportedStores(), runnerConfig)
 	if err != nil {
 		return err
 	}

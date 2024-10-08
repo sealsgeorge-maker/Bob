@@ -1,7 +1,38 @@
 package common
 
-func GetStoreProvider(_ ExecutorProvider, _ *RunnerConfig) (JobStoreProvider, error) {
-	return noopJobStoreProvider{}, nil
+import (
+	"fmt"
+	"time"
+)
+
+const (
+	StoreNameFile = "file"
+)
+
+func GetStoreProvider(supportedStores []string, config *RunnerConfig) (JobStoreProvider, error) {
+	noop := noopJobStoreProvider{}
+
+	if config.Store == nil || config.Store.Name == "" {
+		return noop, nil
+	}
+
+	var found bool
+	for _, store := range supportedStores {
+		if store == config.Store.Name {
+			found = true
+			break
+		}
+	}
+
+	if !found {
+		return noop, fmt.Errorf("store %q is not supported by executor %q", config.Store.Name, config.Executor)
+	}
+
+	if config.Store.Name == StoreNameFile {
+		return fileJobStoreProviderInstance, nil
+	}
+
+	return noop, nil
 }
 
 type JobStoreProvider interface {
@@ -54,4 +85,37 @@ func (n NoopJobStore) Update(_ *Job) error {
 
 func (n NoopJobStore) List() ([]*Job, error) {
 	return nil, nil
+}
+
+//go:generate mockery --name=jobFilter --inpackage
+type jobFilter interface {
+	Do(*Job) bool
+}
+
+type canResumeJobFilter struct {
+	cfg *StoreConfig
+}
+
+func (f canResumeJobFilter) Do(job *Job) bool {
+	return (job.State.GetBuildState() == BuildRunRuntimeRunning || job.State.GetBuildState() == BuildRunStatePending) &&
+		time.Since(job.State.GetHealthCheckAt()) > f.cfg.GetHealthTimeout() &&
+		job.State.GetRetries() < f.cfg.GetMaxRetries()
+}
+
+type canDeleteJobFilter struct {
+	cfg *StoreConfig
+}
+
+func (f canDeleteJobFilter) Do(job *Job) bool {
+	buildState := job.State.GetBuildState()
+
+	isFailedState := buildState == BuildRunRuntimeCanceled ||
+		buildState == BuildRunRuntimeFailed ||
+		buildState == BuildRunRuntimeTerminated ||
+		buildState == BuildRunRuntimeTimedout
+	isStale := time.Since(job.State.GetHealthCheckAt()) > f.cfg.GetStaleTimeout()
+	isOverRetryLimit := time.Since(job.State.GetHealthCheckAt()) > f.cfg.GetHealthTimeout() &&
+		job.State.GetRetries() >= f.cfg.GetMaxRetries()
+
+	return isFailedState || isStale || isOverRetryLimit
 }

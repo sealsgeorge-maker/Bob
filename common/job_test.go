@@ -11,6 +11,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
+	"gitlab.com/gitlab-org/gitlab-runner/testutil"
 )
 
 func TestJob(t *testing.T) {
@@ -99,16 +100,12 @@ func TestStatefulJobManager_RequestJob_Store_Error_Should_Call_Network(t *testin
 }
 
 func TestStatefulJobManager_ProcessJob_Not_Resumed(t *testing.T) {
-	var ptr = func(v int) *int {
-		return &v
-	}
-
 	response, err := GetSuccessfulBuild()
 	require.NoError(t, err)
 
 	cfg := RunnerConfig{}
 	cfg.Store = &StoreConfig{
-		HealthInterval: ptr(1),
+		HealthInterval: testutil.Ptr(1),
 	}
 
 	healthCheck := time.Now()
@@ -158,7 +155,7 @@ func TestStatefulJobManager_ProcessJob_Resumed(t *testing.T) {
 
 	cfg := RunnerConfig{}
 	cfg.Store = &StoreConfig{
-		HealthInterval: ptr(1),
+		HealthInterval: testutil.Ptr(1),
 	}
 
 	healthCheck := time.Now()
