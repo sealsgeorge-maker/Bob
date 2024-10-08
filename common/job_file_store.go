@@ -250,11 +250,12 @@ func newFileStoreJobScanner(storePath string, decoder JobDecoder) (*fileStoreJob
 }
 
 func (f *fileStoreJobScanner) Scan() bool {
+	f.idx++
+
 	if f.idx >= len(f.jobIDs) {
 		return false
 	}
 
-	f.idx++
 	return true
 }
 
