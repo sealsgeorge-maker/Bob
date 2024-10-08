@@ -12,12 +12,10 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
-	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
-	"gitlab.com/gitlab-org/gitlab-runner/debounce"
 	"gitlab.com/gitlab-org/gitlab-runner/testutil"
 )
 
@@ -76,8 +74,6 @@ func TestConcurrentFileJobStore(t *testing.T) {
 	s, err := NewJobFileStore(config)
 	require.NoError(t, err)
 
-	s.debouncer = debounce.New(time.Second, 1)
-
 	canResumeFilter := newMockJobFilter(t)
 	canResumeFilter.On("Do", job).Return(true).Maybe()
 
@@ -120,9 +116,6 @@ func TestConcurrentFileJobStore(t *testing.T) {
 		},
 		func() {
 			_ = s.Remove(job)
-		},
-		func() {
-			_ = s.Cleanup()
 		},
 	}
 
@@ -304,8 +297,6 @@ func TestJobFileStore(t *testing.T) {
 		},
 		"update": {
 			run: func(t *testing.T, s *JobFileStore) {
-				s.debouncer = debounce.New(time.Second, 1)
-
 				job := NewJob(&JobResponse{ID: 0})
 
 				c := NewMockJobCodec(t)
@@ -377,7 +368,7 @@ func TestJobFileStore(t *testing.T) {
 				require.NoError(t, err)
 			},
 		},
-		"cleanup": {
+		"cleanup job on Request": {
 			run: func(t *testing.T, s *JobFileStore) {
 				job := NewJob(&JobResponse{ID: 0})
 
@@ -395,15 +386,16 @@ func TestJobFileStore(t *testing.T) {
 				err := os.WriteFile(s.filePath(job), []byte("job"), 0600)
 				require.NoError(t, err)
 
-				err = s.Cleanup()
+				requestedJob, err := s.Request()
 				require.NoError(t, err)
+				require.Nil(t, requestedJob)
 
 				entries, err := os.ReadDir(s.storePath)
 				require.NoError(t, err)
 				require.Empty(t, entries)
 			},
 		},
-		"cleanup invalid job": {
+		"skip invalid job on Request": {
 			run: func(t *testing.T, s *JobFileStore) {
 				job := NewJob(&JobResponse{ID: 0})
 
@@ -419,12 +411,12 @@ func TestJobFileStore(t *testing.T) {
 				err := os.WriteFile(s.filePath(job), []byte("job"), 0600)
 				require.NoError(t, err)
 
-				err = s.Cleanup()
-				require.Errorf(t, err, "failed to decode job %s", jobTestFile(job))
+				requestedJob, err := s.Request()
+				require.Nil(t, err)
+				require.Nil(t, requestedJob)
 
 				entries, err := os.ReadDir(s.storePath)
-				require.NoError(t, err)
-				require.Empty(t, entries)
+				require.Len(t, entries, 1)
 			},
 		},
 	}

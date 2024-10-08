@@ -5,9 +5,6 @@ import (
 	"os"
 	"path/filepath"
 	"sync"
-	"time"
-
-	"gitlab.com/gitlab-org/gitlab-runner/debounce"
 )
 
 var errEmptyStorePath = fmt.Errorf("file store path is required")
@@ -22,11 +19,10 @@ var errEmptyStorePath = fmt.Errorf("file store path is required")
 // - Any environment variable that is set in the `env` section of the config.toml
 type JobFileStore struct {
 	codec     JobCodec
-	debouncer *debounce.Debouncer
 	storePath string
 
 	// mu is used to protect the file store from concurrent file system access
-	mu sync.RWMutex
+	mu sync.Mutex
 
 	newJobScanner func() (jobScanner, error)
 
@@ -53,7 +49,6 @@ func NewJobFileStore(cfg *RunnerConfig) (*JobFileStore, error) {
 	codec := GobJobCodec{}
 	return &JobFileStore{
 		codec:     codec,
-		debouncer: debounce.New(time.Second, 3),
 		storePath: storePath,
 
 		newJobScanner: func() (jobScanner, error) {
@@ -67,8 +62,8 @@ func NewJobFileStore(cfg *RunnerConfig) (*JobFileStore, error) {
 
 // Request returns the next job that can be resumed.
 func (f *JobFileStore) Request() (*Job, error) {
-	f.mu.RLock()
-	defer f.mu.RUnlock()
+	f.mu.Lock()
+	defer f.mu.Unlock()
 
 	scanner, err := f.newJobScanner()
 	if err != nil {
@@ -79,11 +74,15 @@ func (f *JobFileStore) Request() (*Job, error) {
 		job, _, err := scanner.Job()
 		if err != nil {
 			// We can't decode the file, so we skip it. Likely corrupted.
-			// The error will be caught later, on Cleanup
+			// In future versions of the file store we can handle this better.
 			continue
 		}
 
-		if f.canResumeFilter.Do(job) {
+		if f.canDeleteFilter.Do(job) {
+			if err := f.removeFile(f.filePath(job)); err != nil {
+				return nil, err
+			}
+		} else if f.canResumeFilter.Do(job) {
 			return job, nil
 		}
 	}
@@ -93,8 +92,8 @@ func (f *JobFileStore) Request() (*Job, error) {
 
 // List returns all jobs in the store.
 func (f *JobFileStore) List() ([]*Job, error) {
-	f.mu.RLock()
-	defer f.mu.RUnlock()
+	f.mu.Lock()
+	defer f.mu.Unlock()
 
 	scanner, err := f.newJobScanner()
 	if err != nil {
@@ -118,22 +117,20 @@ func (f *JobFileStore) List() ([]*Job, error) {
 
 // Update saves or updates a job in the store.
 func (f *JobFileStore) Update(job *Job) error {
-	return f.debouncer.Do(func() error {
-		f.mu.Lock()
-		defer f.mu.Unlock()
+	f.mu.Lock()
+	defer f.mu.Unlock()
 
-		file, err := os.OpenFile(f.filePath(job), os.O_CREATE|os.O_RDWR|os.O_TRUNC, 0600)
-		if err != nil {
-			return err
-		}
-		defer file.Close()
+	file, err := os.OpenFile(f.filePath(job), os.O_CREATE|os.O_RDWR|os.O_TRUNC, 0600)
+	if err != nil {
+		return err
+	}
+	defer file.Close()
 
-		if err := f.codec.Encode(file, job); err != nil {
-			return err
-		}
+	if err := f.codec.Encode(file, job); err != nil {
+		return err
+	}
 
-		return file.Sync()
-	})
+	return file.Sync()
 }
 
 // Remove removes a job from the store.
@@ -151,40 +148,6 @@ func (f *JobFileStore) removeFile(file string) error {
 	}
 
 	return err
-}
-
-// Cleanup removes all jobs that can be deleted or are malformed.
-func (f *JobFileStore) Cleanup() error {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-
-	scanner, err := f.newJobScanner()
-	if err != nil {
-		return err
-	}
-
-	var errs []error
-	for scanner.Scan() {
-		var shouldRemove bool
-		job, file, err := scanner.Job()
-		if err != nil {
-			errs = append(errs, fmt.Errorf("failed to decode job %s: %w", file, err))
-			shouldRemove = true
-		}
-
-		if shouldRemove || f.canDeleteFilter.Do(job) {
-			file = filepath.Join(f.storePath, file)
-			if err := f.removeFile(file); err != nil {
-				errs = append(errs, fmt.Errorf("failed to remove job %d: %w", job.ID, err))
-			}
-		}
-	}
-
-	if len(errs) > 0 {
-		return fmt.Errorf("errors during job store cleanup: %v", errs)
-	}
-
-	return nil
 }
 
 func (f *JobFileStore) filePath(job *Job) string {
