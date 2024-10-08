@@ -273,7 +273,7 @@ func (f *fileStoreJobScanner) Job() (*Job, string, error) {
 
 		job := NewJob(nil)
 
-		if err := f.decoder.Decode(file, job); err != nil {
+		if job, err = f.decoder.Decode(file); err != nil {
 			decodeErr = err
 			continue
 		}

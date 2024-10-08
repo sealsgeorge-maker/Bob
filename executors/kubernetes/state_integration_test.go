@@ -101,7 +101,7 @@ done
 		},
 	}
 
-	sp, err := common.GetStoreProvider(common.GetExecutorProvider(build.Runner.Executor), build.Runner)
+	sp, err := common.GetStoreProvider([]string{common.StoreNameFile}, build.Runner)
 	require.NoError(t, err)
 
 	jfs, err := sp.Get(build.Runner)
