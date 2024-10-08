@@ -116,6 +116,10 @@ func newBuild(t *testing.T, getBuildResponse common.JobResponse, shell string) *
 		},
 	)
 	build.SystemInterrupt = make(chan os.Signal, 1)
+	build.Session = &session.Session{
+		DisconnectCh: make(chan error),
+		TimeoutCh:    make(chan error),
+	}
 
 	return build
 }

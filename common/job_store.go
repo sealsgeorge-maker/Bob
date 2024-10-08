@@ -1,7 +1,7 @@
 package common
 
 func GetStoreProvider(_ ExecutorProvider, _ *RunnerConfig) (JobStoreProvider, error) {
-	return NoopJobStoreProvider{}, nil
+	return noopJobStoreProvider{}, nil
 }
 
 type JobStoreProvider interface {
@@ -31,10 +31,10 @@ type JobStoreUpdate struct {
 	sentTrace int64
 }
 
-type NoopJobStoreProvider struct {
+type noopJobStoreProvider struct {
 }
 
-func (NoopJobStoreProvider) Get(_ *RunnerConfig) (JobStore, error) {
+func (noopJobStoreProvider) Get(_ *RunnerConfig) (JobStore, error) {
 	return NoopJobStore{}, nil
 }
 

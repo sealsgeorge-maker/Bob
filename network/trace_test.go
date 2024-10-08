@@ -61,7 +61,7 @@ func ignoreOptionalTouchJob(mockNetwork *common.MockNetwork) {
 func newTestJobTrace(network *common.MockNetwork, config common.RunnerConfig) (*clientJobTrace, error) {
 	m := common.NewStatefulJobManager(
 		network,
-		common.NewNoopStore().Job(),
+		common.NoopJobStore{},
 		ClientJobTraceProvider{},
 		&config,
 	)
