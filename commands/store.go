@@ -39,12 +39,17 @@ func (c *StoreListJobsCommand) Execute(_ *cli.Context) {
 		logrus.Fatalln(fmt.Sprintf("Executor %q is not known", runner.Executor))
 	}
 
-	store, err := provider.GetStore(runner)
+	storeProvider, err := common.GetStoreProvider(provider, runner)
 	if err != nil {
 		logrus.Fatalln(err)
 	}
 
-	jobs, err := store.Job().List()
+	store, err := storeProvider.Get(runner)
+	if err != nil {
+		logrus.Fatalln(err)
+	}
+
+	jobs, err := store.List()
 	if err != nil {
 		logrus.Fatalln(err)
 	}

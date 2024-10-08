@@ -1,7 +1,34 @@
 package common
 
-func GetStoreProvider(_ ExecutorProvider, _ *RunnerConfig) (JobStoreProvider, error) {
-	return noopJobStoreProvider{}, nil
+import (
+	"fmt"
+	"time"
+)
+
+func GetStoreProvider(e ExecutorProvider, config *RunnerConfig) (JobStoreProvider, error) {
+	noop := noopJobStoreProvider{}
+
+	if config.Store == nil || config.Store.Name == "" {
+		return noop, nil
+	}
+
+	var found bool
+	for _, store := range e.GetSupportedStores() {
+		if store == config.Store.Name {
+			found = true
+			break
+		}
+	}
+
+	if !found {
+		return noop, fmt.Errorf("store %q is not supported by executor %q", config.Store.Name, config.Executor)
+	}
+
+	if config.Store.Name == "file" {
+		return fileJobStoreProviderInstance, nil
+	}
+
+	return noop, nil
 }
 
 type JobStoreProvider interface {

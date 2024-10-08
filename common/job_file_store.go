@@ -9,6 +9,39 @@ import (
 
 var errEmptyStorePath = fmt.Errorf("file store path is required")
 
+type fileJobStoreProvider struct {
+	sync.Mutex
+
+	m map[string]*JobFileStore
+}
+
+var fileJobStoreProviderInstance = &fileJobStoreProvider{}
+
+func (f *fileJobStoreProvider) Get(config *RunnerConfig) (JobStore, error) {
+	f.Lock()
+	defer f.Unlock()
+
+	if f.m == nil {
+		f.m = make(map[string]*JobFileStore)
+	}
+
+	if config.Store.File == nil || config.Store.File.Path == nil || *config.Store.File.Path == "" {
+		return nil, errEmptyStorePath
+	}
+
+	storePath := config.GetVariables().ExpandValue(*config.Store.File.Path)
+	if store, ok := f.m[storePath]; ok {
+		return store, nil
+	}
+
+	if err := os.MkdirAll(storePath, 0700); err != nil {
+		return nil, err
+	}
+
+	f.m[storePath] = NewJobFileStore(storePath, config.Store)
+	return f.m[storePath], nil
+}
+
 // JobFileStore is a file-based implementation of the JobStore interface.
 // It's a simple store that saves jobs to disk in a directory. As such it has
 // the limitation that it does not support more than one Runner Manager instance using the same store path
@@ -33,16 +66,7 @@ type JobFileStore struct {
 // NewJobFileStore creates a new JobFileStore instance.
 // The store config must have a non-empty path.
 // The StoreConfig variable is guaranteed to be non-nil.
-func NewJobFileStore(cfg *RunnerConfig) (*JobFileStore, error) {
-	if cfg.Store.File == nil || cfg.Store.File.Path == nil || *cfg.Store.File.Path == "" {
-		return nil, errEmptyStorePath
-	}
-
-	storePath := cfg.GetVariables().ExpandValue(*cfg.Store.File.Path)
-	if err := os.MkdirAll(storePath, 0700); err != nil {
-		return nil, err
-	}
-
+func NewJobFileStore(storePath string, storeConfig *StoreConfig) *JobFileStore {
 	// if we decide to introduce more codecs
 	// we could introduce a setting in the config
 	// it could also be made a parameter to store constructors
@@ -55,9 +79,9 @@ func NewJobFileStore(cfg *RunnerConfig) (*JobFileStore, error) {
 			return newFileStoreJobScanner(storePath, codec)
 		},
 
-		canResumeFilter: canResumeJobFilter{cfg: cfg.Store},
-		canDeleteFilter: canDeleteJobFilter{cfg: cfg.Store},
-	}, nil
+		canResumeFilter: canResumeJobFilter{cfg: storeConfig},
+		canDeleteFilter: canDeleteJobFilter{cfg: storeConfig},
+	}
 }
 
 // Request returns the next job that can be resumed.
