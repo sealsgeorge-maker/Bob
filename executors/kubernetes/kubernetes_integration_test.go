@@ -2469,7 +2469,6 @@ func getTestBuildWithImage(t *testing.T, image string, getJobResponse func() (co
 
 	return common.NewBuild(
 		common.NewJob(&jobResponse),
-		common.NewNoopStore().Job(),
 		&common.RunnerConfig{
 			RunnerSettings: common.RunnerSettings{
 				Executor: common.ExecutorKubernetes,
@@ -2631,7 +2630,6 @@ func TestKubernetesAllowedImages(t *testing.T) {
 
 			build := common.NewBuild(
 				common.NewJob(&successfulBuild),
-				common.NewNoopStore().Job(),
 				&common.RunnerConfig{
 					RunnerSettings: common.RunnerSettings{
 						Executor: common.ExecutorKubernetes,
@@ -2687,7 +2685,6 @@ func TestKubernetesAllowedServices(t *testing.T) {
 			assert.NoError(t, err)
 			build := common.NewBuild(
 				common.NewJob(&successfulBuild),
-				common.NewNoopStore().Job(),
 				&common.RunnerConfig{
 					RunnerSettings: common.RunnerSettings{
 						Executor: common.ExecutorKubernetes,
@@ -2898,7 +2895,6 @@ func TestConflictingPullPolicies(t *testing.T) {
 	successfulBuild.Image = common.Image{Name: common.TestAlpineImage}
 	build := common.NewBuild(
 		common.NewJob(&successfulBuild),
-		common.NewNoopStore().Job(),
 		&common.RunnerConfig{
 			RunnerSettings: common.RunnerSettings{
 				Executor: common.ExecutorKubernetes,
@@ -3175,7 +3171,6 @@ func Test_ContainerOptionsExpansion(t *testing.T) {
 
 	build := common.NewBuild(
 		common.NewJob(&successfulBuild),
-		common.NewNoopStore().Job(),
 		&common.RunnerConfig{
 			RunnerSettings: common.RunnerSettings{
 				Executor: common.ExecutorKubernetes,
@@ -3217,7 +3212,6 @@ func testEntrypointLoggingFailures(t *testing.T) {
 
 		build := common.NewBuild(
 			common.NewJob(&successfulBuild),
-			common.NewNoopStore().Job(),
 			&common.RunnerConfig{
 				RunnerSettings: common.RunnerSettings{
 					Executor: common.ExecutorKubernetes,
@@ -3297,7 +3291,6 @@ func testEntrypointLoggingSuccesses(t *testing.T) {
 
 							build := common.NewBuild(
 								common.NewJob(&successfulBuild),
-								common.NewNoopStore().Job(),
 								&common.RunnerConfig{
 									RunnerSettings: common.RunnerSettings{
 										Executor: common.ExecutorKubernetes,

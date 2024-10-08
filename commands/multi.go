@@ -882,7 +882,8 @@ func (mr *RunCommand) assembleBuild(
 	}
 
 	// Create a new build
-	build := common.NewBuild(job, store, runnerConfigCopy)
+	build := common.NewBuild(job, runnerConfigCopy)
+	build.JobStore = store
 	build.SystemInterrupt = mr.abortBuilds
 	build.ExecutorData = executorData
 	build.Session = buildSession

@@ -113,12 +113,8 @@ func (r *RunSingleCommand) processBuild(data common.ExecutorData, provider commo
 		return fmt.Errorf("deep copy of runner config failed: %w", err)
 	}
 
-	build := common.NewBuild(
-		job,
-		store,
-		runnerConfigCopy,
-	)
-
+	build := common.NewBuild(job, runnerConfigCopy)
+	build.JobStore = store
 	build.SystemInterrupt = abortSignal
 	build.ExecutorData = data
 

@@ -118,11 +118,7 @@ func RunBuildWithCancel(t *testing.T, config *common.RunnerConfig, setup BuildSe
 
 	for tn, tc := range tests {
 		t.Run(tn, func(t *testing.T) {
-			build := common.NewBuild(
-				common.NewJob(&resp),
-				common.NewNoopStore().Job(),
-				config,
-			)
+			build := common.NewBuild(common.NewJob(&resp), config)
 			build.SystemInterrupt = make(chan os.Signal, 1)
 			buf := new(bytes.Buffer)
 			trace := &common.Trace{Writer: io.MultiWriter(buf, os.Stdout)}
@@ -162,11 +158,7 @@ func RunBuildWithCancel(t *testing.T, config *common.RunnerConfig, setup BuildSe
 func RunBuildWithExecutorCancel(t *testing.T, config *common.RunnerConfig, setup BuildSetupFn) {
 	resp, err := common.GetRemoteLongRunningBuildWithAfterScript(config.Shell)
 	require.NoError(t, err)
-	build := common.NewBuild(
-		common.NewJob(&resp),
-		common.NewNoopStore().Job(),
-		config,
-	)
+	build := common.NewBuild(common.NewJob(&resp), config)
 	build.SystemInterrupt = make(chan os.Signal, 1)
 	build.ExecutorData = &withContext{}
 

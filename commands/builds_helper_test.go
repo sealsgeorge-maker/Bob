@@ -163,7 +163,6 @@ func TestBuildsHelper_ListJobsHandler(t *testing.T) {
 					JobInfo: common.JobInfo{ProjectID: 1},
 					GitInfo: common.GitInfo{RepoURL: "https://gitlab.example.com/my-namespace/my-project.git"},
 				}),
-				common.NewNoopStore().Job(),
 				&common.RunnerConfig{
 					SystemIDState: common.NewSystemIDState(),
 				},

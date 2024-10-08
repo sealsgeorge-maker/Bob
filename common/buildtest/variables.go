@@ -23,11 +23,7 @@ func RunBuildWithExpandedFileVariable(t *testing.T, config *common.RunnerConfig,
 	)
 	require.NoError(t, err)
 
-	build := common.NewBuild(
-		common.NewJob(&resp),
-		common.NewNoopStore().Job(),
-		config,
-	)
+	build := common.NewBuild(common.NewJob(&resp), config)
 
 	build.Variables = append(
 		build.Variables,
@@ -72,11 +68,7 @@ func RunBuildWithPassingEnvsMultistep(t *testing.T, config *common.RunnerConfig,
 	resp, err := common.GetRemoteBuildResponse(echoPipeFn("hello=world") + envVarFn("GITLAB_ENV"))
 	require.NoError(t, err)
 
-	build := common.NewBuild(
-		common.NewJob(&resp),
-		common.NewNoopStore().Job(),
-		config,
-	)
+	build := common.NewBuild(common.NewJob(&resp), config)
 
 	if runtime.GOOS == "linux" && config.Shell == shells.SNPwsh {
 		build.Image.Name = common.TestPwshImage

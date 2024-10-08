@@ -62,7 +62,6 @@ func newBuild(t *testing.T, jobResponse common.JobResponse, shell string) *commo
 
 	build := common.NewBuild(
 		common.NewJob(&jobResponse),
-		common.NewNoopStore().Job(),
 		&common.RunnerConfig{
 			RunnerSettings: common.RunnerSettings{
 				BuildsDir: filepath.Join(dir, "builds"),

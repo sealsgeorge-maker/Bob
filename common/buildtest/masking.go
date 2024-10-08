@@ -24,11 +24,7 @@ func RunBuildWithMasking(t *testing.T, config *common.RunnerConfig, setup BuildS
 
 	resp.Features.TokenMaskPrefixes = []string{"glpat-", "mytoken:", "foobar-"}
 
-	build := common.NewBuild(
-		common.NewJob(&resp),
-		common.NewNoopStore().Job(),
-		config,
-	)
+	build := common.NewBuild(common.NewJob(&resp), config)
 
 	build.Variables = append(
 		build.Variables,

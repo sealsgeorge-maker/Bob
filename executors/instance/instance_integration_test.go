@@ -109,7 +109,6 @@ func TestInstanceReadyCommand(t *testing.T) {
 
 				build := common.NewBuild(
 					common.NewJob(&successfulBuild),
-					common.NewNoopStore().Job(),
 					cfg,
 				)
 
@@ -133,7 +132,6 @@ func TestBuildSuccess(t *testing.T) {
 
 		build := common.NewBuild(
 			common.NewJob(&successfulBuild),
-			common.NewNoopStore().Job(),
 			newRunnerConfig(t, shell),
 		)
 		setupAcquireBuild(t, build)
@@ -153,7 +151,6 @@ func TestConnectionFailed(t *testing.T) {
 
 	build := common.NewBuild(
 		common.NewJob(&successfulBuild),
-		common.NewNoopStore().Job(),
 		newRunnerConfig(t, shell, ssh.WithDontAcceptConnections()),
 	)
 

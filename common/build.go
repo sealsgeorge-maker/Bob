@@ -1583,9 +1583,10 @@ func (b *Build) Duration() time.Duration {
 
 func NewBuild(
 	job *Job,
-	jobStore JobStore,
 	runnerConfig *RunnerConfig,
 ) *Build {
+	jobStore := NoopJobStore{}
+
 	return &Build{
 		JobResponse: *job.JobResponse,
 		Runner:      runnerConfig,

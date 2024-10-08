@@ -33,7 +33,6 @@ func TestWriteGitSSLConfig(t *testing.T) {
 			TLSAuthKey:  "TLS_KEY",
 			TLSCAChain:  "CA_CHAIN",
 		}),
-		common.NewNoopStore().Job(),
 		&common.RunnerConfig{},
 	)
 
@@ -112,7 +111,6 @@ func TestWriteWritingArtifactsOnSuccess(t *testing.T) {
 	jobResponse := getJobResponseWithMultipleArtifacts()
 	build := common.NewBuild(
 		common.NewJob(&jobResponse),
-		common.NewNoopStore().Job(),
 		&common.RunnerConfig{
 			RunnerCredentials: common.RunnerCredentials{
 				URL: gitlabURL,

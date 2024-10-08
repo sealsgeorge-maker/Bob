@@ -239,11 +239,8 @@ func TestFaultTolerance(t *testing.T) {
 
 			mocks := buildMocks(t, cfg)
 
-			build := common.NewBuild(
-				mocks.job,
-				mocks.store,
-				cfg,
-			)
+			build := common.NewBuild(mocks.job, cfg)
+			build.JobStore = mocks.store
 			build.SystemInterrupt = make(chan os.Signal, 1)
 
 			tt.runBuild(t, build, mocks)

@@ -32,7 +32,6 @@ func TestBuildsHelperCollect(t *testing.T) {
 
 	build := common.NewBuild(
 		common.NewJob(&longRunningBuild),
-		common.NewNoopStore().Job(),
 		&common.RunnerConfig{
 			RunnerSettings: common.RunnerSettings{
 				BuildsDir: dir,

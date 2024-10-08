@@ -192,11 +192,7 @@ func TestBuildPanic(t *testing.T) {
 
 			cfg := &RunnerConfig{}
 			cfg.Executor = t.Name()
-			build := NewBuild(
-				NewJob(&res),
-				NewNoopStore().Job(),
-				cfg,
-			)
+			build := NewBuild(NewJob(&res), cfg)
 
 			var out bytes.Buffer
 			err = build.Run(&Config{}, &Trace{Writer: &out})
@@ -379,7 +375,6 @@ func TestPrepareEnvironmentFailure(t *testing.T) {
 	assert.NoError(t, err)
 	build := NewBuild(
 		NewJob(&successfulBuild),
-		NewNoopStore().Job(),
 		&RunnerConfig{
 			RunnerSettings: RunnerSettings{
 				Executor: "build-run-prepare-environment-failure-on-build-error",
@@ -413,7 +408,6 @@ func TestJobFailure(t *testing.T) {
 	assert.NoError(t, err)
 	build := NewBuild(
 		NewJob(&failedBuild),
-		NewNoopStore().Job(),
 		&RunnerConfig{
 			RunnerSettings: RunnerSettings{
 				Executor: "build-run-job-failure",
@@ -500,7 +494,6 @@ func TestRunFailureRunsAfterScriptAndArtifactsOnFailure(t *testing.T) {
 	assert.NoError(t, err)
 	build := NewBuild(
 		NewJob(&failedBuild),
-		NewNoopStore().Job(),
 		&RunnerConfig{
 			RunnerSettings: RunnerSettings{
 				Executor: "build-run-run-failure",
@@ -758,7 +751,6 @@ func TestDebugTrace(t *testing.T) {
 				NewJob(&JobResponse{
 					Variables: JobVariables{},
 				}),
-				NewNoopStore().Job(),
 				&RunnerConfig{
 					RunnerSettings: RunnerSettings{
 						DebugTraceDisabled: testCase.debugTraceFeatureDisabled,
@@ -930,7 +922,6 @@ func TestGetRemoteURL(t *testing.T) {
 						RepoURL: exampleRepoURL,
 					},
 				}),
-				NewNoopStore().Job(),
 				&RunnerConfig{
 					RunnerSettings: tc.runner,
 				},
@@ -1063,7 +1054,6 @@ func TestGetURLInsteadOfArgs(t *testing.T) {
 				NewJob(&JobResponse{
 					Token: exampleJobToken,
 				}),
-				NewNoopStore().Job(),
 				&RunnerConfig{
 					RunnerCredentials: RunnerCredentials{
 						URL: exampleServerURL,
@@ -1204,7 +1194,6 @@ func TestIsFeatureFlagOn_Precedence(t *testing.T) {
 					{Key: testFF, Value: "false"},
 				},
 			}),
-			NewNoopStore().Job(),
 			&RunnerConfig{
 				RunnerSettings: RunnerSettings{
 					FeatureFlags: map[string]bool{
@@ -1534,7 +1523,6 @@ func TestSkipBuildStageFeatureFlag(t *testing.T) {
 						},
 					},
 				}),
-				NewNoopStore().Job(),
 				&RunnerConfig{},
 			)
 
@@ -2345,11 +2333,7 @@ func registerExecutorWithSuccessfulBuild(t *testing.T, p *MockExecutorProvider, 
 		// Ensure we set the executor name if not already defined
 		rc.RunnerSettings.Executor = t.Name()
 	}
-	build := NewBuild(
-		NewJob(&successfulBuild),
-		NewNoopStore().Job(),
-		rc,
-	)
+	build := NewBuild(NewJob(&successfulBuild), rc)
 
 	return build
 }
@@ -2468,7 +2452,6 @@ func TestSecretsResolving(t *testing.T) {
 
 			build := NewBuild(
 				NewJob(&successfulBuild),
-				NewNoopStore().Job(),
 				rc,
 			)
 

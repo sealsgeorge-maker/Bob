@@ -237,7 +237,6 @@ func getTestBuild(t *testing.T, getJobResp func() (common.JobResponse, error)) *
 
 	return common.NewBuild(
 		common.NewJob(&jobResponse),
-		common.NewNoopStore().Job(),
 		&common.RunnerConfig{
 			RunnerSettings: common.RunnerSettings{
 				Executor: "virtualbox",

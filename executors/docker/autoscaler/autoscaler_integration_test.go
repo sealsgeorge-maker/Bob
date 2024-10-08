@@ -101,7 +101,6 @@ func TestBuildSuccess(t *testing.T) {
 
 		build := common.NewBuild(
 			common.NewJob(&successfulBuild),
-			common.NewNoopStore().Job(),
 			newRunnerConfig(t, shell),
 		)
 		setupAcquireBuild(t, build)
@@ -117,7 +116,6 @@ func TestBuildSuccessUsingDockerHost(t *testing.T) {
 
 		build := common.NewBuild(
 			common.NewJob(&successfulBuild),
-			common.NewNoopStore().Job(),
 			newRunnerConfig(t, shell),
 		)
 
@@ -147,7 +145,6 @@ func TestBuildSuccessUsingDockerHostLegacyTunnel(t *testing.T) {
 
 		build := common.NewBuild(
 			common.NewJob(&successfulBuild),
-			common.NewNoopStore().Job(),
 			newRunnerConfig(t, shell),
 		)
 

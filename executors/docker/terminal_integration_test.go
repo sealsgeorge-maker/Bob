@@ -33,7 +33,6 @@ func TestInteractiveTerminal(t *testing.T) {
 
 	build := common.NewBuild(
 		common.NewJob(&successfulBuild),
-		common.NewNoopStore().Job(),
 		&common.RunnerConfig{
 			RunnerSettings: common.RunnerSettings{
 				Executor: "docker",

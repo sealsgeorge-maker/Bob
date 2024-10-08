@@ -66,7 +66,6 @@ func prepareFakeCreateAdapter(t *testing.T, operationName string, tc cacheOperat
 func prepareFakeBuild(tc cacheOperationTest) *common.Build {
 	build := common.NewBuild(
 		common.NewJob(&common.JobResponse{}),
-		common.NewNoopStore().Job(),
 		&common.RunnerConfig{
 			RunnerSettings: common.RunnerSettings{},
 		},
@@ -187,7 +186,6 @@ func defaultBuild(cacheConfig *common.CacheConfig) *common.Build {
 				Timeout: 3600,
 			},
 		}),
-		common.NewNoopStore().Job(),
 		&common.RunnerConfig{
 			RunnerCredentials: common.RunnerCredentials{
 				Token: "longtoken",
@@ -364,7 +362,6 @@ func TestCacheUploadEnv(t *testing.T) {
 
 			build := common.NewBuild(
 				common.NewJob(&common.JobResponse{}),
-				common.NewNoopStore().Job(),
 				&common.RunnerConfig{
 					RunnerSettings: common.RunnerSettings{
 						Cache: tc.cacheConfig,
