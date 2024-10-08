@@ -32,6 +32,7 @@ var newTestFileStoreConfig = func(t *testing.T, mutate func(c *RunnerConfig)) *R
 
 	c := &RunnerConfig{}
 	c.Store = &StoreConfig{
+		Name: StoreNameFile,
 		File: &FileStore{
 			Path: testutil.Ptr(tmpDir),
 		},
@@ -71,8 +72,13 @@ func TestConcurrentFileJobStore(t *testing.T) {
 
 	config := newTestFileStoreConfig(t, nil)
 
-	s, err := NewJobFileStore(config)
+	sp, err := GetStoreProvider([]string{StoreNameFile}, config)
 	require.NoError(t, err)
+
+	store, err := sp.Get(config)
+	require.NoError(t, err)
+
+	s := store.(*JobFileStore)
 
 	canResumeFilter := newMockJobFilter(t)
 	canResumeFilter.On("Do", job).Return(true).Maybe()
@@ -425,14 +431,17 @@ func TestJobFileStore(t *testing.T) {
 		t.Run(tn, func(t *testing.T) {
 			config := newTestFileStoreConfig(t, tt.mutateConfig)
 
-			store, err := NewJobFileStore(config)
+			sp, err := GetStoreProvider([]string{StoreNameFile}, config)
+			require.NoError(t, err)
+
+			store, err := sp.Get(config)
 			if tt.constructorErr != nil {
 				require.ErrorIs(t, err, tt.constructorErr)
 				return
 			}
 
 			if tt.run != nil {
-				tt.run(t, store)
+				tt.run(t, store.(*JobFileStore))
 			}
 		})
 	}

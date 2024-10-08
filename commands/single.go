@@ -84,7 +84,7 @@ func (r *RunSingleCommand) postBuild() {
 }
 
 func (r *RunSingleCommand) processBuild(data common.ExecutorData, provider common.ExecutorProvider, abortSignal chan os.Signal) error {
-	storeProvider, err := common.GetStoreProvider(provider, &r.RunnerConfig)
+	storeProvider, err := common.GetStoreProvider(provider.GetSupportedStores(), &r.RunnerConfig)
 	if err != nil {
 		return err
 	}

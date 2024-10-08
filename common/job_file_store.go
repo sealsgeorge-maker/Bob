@@ -4,7 +4,10 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
+
+	"github.com/sirupsen/logrus"
 )
 
 var errEmptyStorePath = fmt.Errorf("file store path is required")
@@ -38,7 +41,7 @@ func (f *fileJobStoreProvider) Get(config *RunnerConfig) (JobStore, error) {
 		return nil, err
 	}
 
-	f.m[storePath] = NewJobFileStore(storePath, config.Store)
+	f.m[storePath] = NewJobFileStore(storePath, config.Store, config.Log())
 	return f.m[storePath], nil
 }
 
@@ -61,12 +64,14 @@ type JobFileStore struct {
 
 	canResumeFilter jobFilter
 	canDeleteFilter jobFilter
+
+	logger logrus.FieldLogger
 }
 
 // NewJobFileStore creates a new JobFileStore instance.
 // The store config must have a non-empty path.
 // The StoreConfig variable is guaranteed to be non-nil.
-func NewJobFileStore(storePath string, storeConfig *StoreConfig) *JobFileStore {
+func NewJobFileStore(storePath string, storeConfig *StoreConfig, logger logrus.FieldLogger) *JobFileStore {
 	// if we decide to introduce more codecs
 	// we could introduce a setting in the config
 	// it could also be made a parameter to store constructors
@@ -81,6 +86,8 @@ func NewJobFileStore(storePath string, storeConfig *StoreConfig) *JobFileStore {
 
 		canResumeFilter: canResumeJobFilter{cfg: storeConfig},
 		canDeleteFilter: canDeleteJobFilter{cfg: storeConfig},
+
+		logger: logger.WithField("store", StoreNameFile),
 	}
 }
 
@@ -98,12 +105,12 @@ func (f *JobFileStore) Request() (*Job, error) {
 		job, _, err := scanner.Job()
 		if err != nil {
 			// We can't decode the file, so we skip it. Likely corrupted.
-			// In future versions of the file store we can handle this better.
+			f.logger.WithError(err).Warningln("Error decoding job file on Request")
 			continue
 		}
 
 		if f.canDeleteFilter.Do(job) {
-			if err := f.removeFile(f.filePath(job)); err != nil {
+			if err := f.removeJob(job); err != nil {
 				return nil, err
 			}
 		} else if f.canResumeFilter.Do(job) {
@@ -129,6 +136,7 @@ func (f *JobFileStore) List() ([]*Job, error) {
 		job, _, err := scanner.Job()
 		if err != nil {
 			// We can't decode the file, so we skip it. Likely corrupted.
+			f.logger.WithError(err).Warningln("Error decoding job file on List")
 			continue
 		}
 
@@ -143,7 +151,7 @@ func (f *JobFileStore) Update(job *Job) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 
-	file, err := os.OpenFile(f.filePath(job), os.O_CREATE|os.O_RDWR|os.O_TRUNC, 0600)
+	file, err := os.OpenFile(f.filePathTmp(job), os.O_CREATE|os.O_RDWR|os.O_TRUNC, 0600)
 	if err != nil {
 		return err
 	}
@@ -153,7 +161,11 @@ func (f *JobFileStore) Update(job *Job) error {
 		return err
 	}
 
-	return file.Sync()
+	if err := file.Sync(); err != nil {
+		return err
+	}
+
+	return os.Rename(f.filePathTmp(job), f.filePath(job))
 }
 
 // Remove removes a job from the store.
@@ -161,20 +173,28 @@ func (f *JobFileStore) Remove(job *Job) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 
-	return f.removeFile(f.filePath(job))
+	return f.removeJob(job)
 }
 
-func (f *JobFileStore) removeFile(file string) error {
-	err := os.Remove(file)
-	if err == nil || os.IsNotExist(err) {
-		return nil
+func (f *JobFileStore) removeJob(job *Job) error {
+	for _, file := range []string{f.filePath(job), f.filePathTmp(job)} {
+		err := os.Remove(file)
+		if err == nil || os.IsNotExist(err) {
+			continue
+		}
+
+		return err
 	}
 
-	return err
+	return nil
 }
 
 func (f *JobFileStore) filePath(job *Job) string {
 	return filepath.Join(f.storePath, fmt.Sprintf("%v.state", job.ID))
+}
+
+func (f *JobFileStore) filePathTmp(job *Job) string {
+	return f.filePath(job) + ".tmp"
 }
 
 //go:generate mockery --name=jobScanner --inpackage
@@ -185,10 +205,10 @@ type jobScanner interface {
 
 type fileStoreJobScanner struct {
 	decoder JobDecoder
-	files   []string
+	files   map[string][]string
+	jobIDs  []string
 
-	file string
-	idx  int
+	idx int
 }
 
 func newFileStoreJobScanner(storePath string, decoder JobDecoder) (*fileStoreJobScanner, error) {
@@ -197,40 +217,68 @@ func newFileStoreJobScanner(storePath string, decoder JobDecoder) (*fileStoreJob
 		return nil, err
 	}
 
-	var files []string
+	// TODO: I'll make all this a bit nicer
+	files := map[string][]string{}
 	for _, dirEntry := range dirEntries {
-		files = append(files, filepath.Join(storePath, dirEntry.Name()))
+		file := dirEntry.Name()
+		idx := strings.Index(file, ".")
+		id := dirEntry.Name()[:idx]
+
+		if len(files[id]) == 0 {
+			files[id] = make([]string, 2)
+		}
+
+		var fileIndex int
+		if strings.HasSuffix(file, ".tmp") {
+			fileIndex = 1
+		}
+
+		files[id][fileIndex] = filepath.Join(storePath, dirEntry.Name())
+	}
+
+	jobIDs := make([]string, 0, len(files))
+	for k := range files {
+		jobIDs = append(jobIDs, k)
 	}
 
 	return &fileStoreJobScanner{
 		decoder: decoder,
 		files:   files,
+		jobIDs:  jobIDs,
+		idx:     -1,
 	}, nil
 }
 
 func (f *fileStoreJobScanner) Scan() bool {
-	if f.idx >= len(f.files) {
+	if f.idx >= len(f.jobIDs) {
 		return false
 	}
 
-	f.file = f.files[f.idx]
 	f.idx++
-
 	return true
 }
 
 func (f *fileStoreJobScanner) Job() (*Job, string, error) {
-	file, err := os.OpenFile(f.file, os.O_RDWR|os.O_APPEND, 0600)
-	if err != nil {
-		return nil, "", err
+	var decodeErr error
+	var fileName string
+	for _, file := range f.files[f.jobIDs[f.idx]] {
+		fileName = file
+
+		file, err := os.OpenFile(file, os.O_RDONLY, 0600)
+		if err != nil {
+			return nil, "", err
+		}
+		defer file.Close()
+
+		job := NewJob(nil)
+
+		if err := f.decoder.Decode(file, job); err != nil {
+			decodeErr = err
+			continue
+		}
+
+		return job, file.Name(), nil
 	}
-	defer file.Close()
 
-	job := NewJob(nil)
-
-	if err := f.decoder.Decode(file, job); err != nil {
-		return nil, file.Name(), err
-	}
-
-	return job, file.Name(), nil
+	return nil, fileName, decodeErr
 }

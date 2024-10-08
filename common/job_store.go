@@ -9,7 +9,7 @@ const (
 	StoreNameFile = "file"
 )
 
-func GetStoreProvider(e ExecutorProvider, config *RunnerConfig) (JobStoreProvider, error) {
+func GetStoreProvider(supportedStores []string, config *RunnerConfig) (JobStoreProvider, error) {
 	noop := noopJobStoreProvider{}
 
 	if config.Store == nil || config.Store.Name == "" {
@@ -17,7 +17,7 @@ func GetStoreProvider(e ExecutorProvider, config *RunnerConfig) (JobStoreProvide
 	}
 
 	var found bool
-	for _, store := range e.GetSupportedStores() {
+	for _, store := range supportedStores {
 		if store == config.Store.Name {
 			found = true
 			break
