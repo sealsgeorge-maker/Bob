@@ -112,7 +112,7 @@ func (s *JobRuntimeState) SetBuildState(state BuildRuntimeState) {
 	defer s.mu.Unlock()
 
 	// If the state is already set we don't want to go back to pending
-	if state == BuildRunRuntimePending && s.buildState != "" {
+	if state == BuildRunStatePending && s.buildState != "" {
 		return
 	}
 
