@@ -1,7 +1,7 @@
 package commands
 
 import (
-	"encoding/json"
+	"bytes"
 	"fmt"
 
 	"github.com/sirupsen/logrus"
@@ -54,22 +54,22 @@ func (c *StoreListJobsCommand) Execute(_ *cli.Context) {
 		logrus.Fatalln(err)
 	}
 
-	if len(jobs) == 0 {
-		return
-	}
-
+	var data [][]byte
 	for _, j := range jobs {
 		j.JobResponse.Variables = nil
 		j.JobResponse.Credentials = nil
 		j.JobResponse.Token = ""
+
+		var buf bytes.Buffer
+		if err := (common.JSONJobCodec{}).Encode(&buf, j); err != nil {
+			logrus.Fatalln(err)
+		}
+
+		data = append(data, buf.Bytes())
 	}
 
-	jobsJSON, err := json.Marshal(jobs)
-	if err != nil {
-		logrus.Fatalln(err)
-	}
-
-	fmt.Println(string(jobsJSON))
+	jsonData := fmt.Sprintf("[%s]", bytes.Join(data, []byte(",")))
+	fmt.Println(jsonData)
 }
 
 func init() {

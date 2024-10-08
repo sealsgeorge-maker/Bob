@@ -226,11 +226,6 @@ func (f *fileStoreJobScanner) Job() (*Job, string, error) {
 	}
 	defer file.Close()
 
-	job := NewJob(nil)
-
-	if err := f.decoder.Decode(file, job); err != nil {
-		return nil, file.Name(), err
-	}
-
-	return job, file.Name(), nil
+	job, err := f.decoder.Decode(file)
+	return job, file.Name(), err
 }

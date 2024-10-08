@@ -2,6 +2,7 @@ package common
 
 import (
 	"context"
+	"fmt"
 	"time"
 
 	"github.com/sirupsen/logrus"
@@ -103,7 +104,9 @@ func (s *StatefulJobManager) UpdateJob(jobCredentials *JobCredentials, jobInfo U
 }
 
 func (s *StatefulJobManager) PatchTrace(jobCredentials *JobCredentials, content []byte, startOffset int, debugModeEnabled bool) PatchTraceResult {
+	fmt.Printf("MARKER: PatchTrace %s\n", content)
 	patchResult := s.nw.PatchTrace(*s.config, jobCredentials, content, startOffset, debugModeEnabled)
+	fmt.Printf("MARKER: PatchTraceResult %v\n", patchResult)
 	if patchResult.State == PatchSucceeded || patchResult.State == PatchRangeMismatch {
 		s.updateJobStore(JobStoreUpdate{ev: JobStoreUpdateTrace, sentTrace: int64(patchResult.SentOffset)})
 	} else {
@@ -137,6 +140,7 @@ func (s *StatefulJobManager) updateJobStore(update JobStoreUpdate) {
 	// consider each update as a health check too
 	s.job.State.UpdateHealth()
 
+	fmt.Printf("MARKER: Update job store %v\n", update)
 	if err := s.store.Update(s.job); err != nil {
 		s.log().WithError(err).Errorln("Failed to update job")
 	}
@@ -150,9 +154,46 @@ func (s *StatefulJobManager) log() logrus.FieldLogger {
 	return s.logger.WithField("job", s.job.ID)
 }
 
+type JobMarshalInto[T any] interface {
+	MarshalInto() (T, error)
+}
+
+type JobUnmarshalInto[T any] interface {
+	UnmarshalInto() (T, error)
+}
+
 type Job struct {
 	*JobResponse
 	State *JobRuntimeState
+}
+
+var _ JobMarshalInto[*encodedJob] = &Job{}
+
+type encodedJob struct {
+	*JobResponse
+	State *encodedJobRuntimeState
+}
+
+var _ JobUnmarshalInto[*Job] = &encodedJob{}
+
+func (j *Job) MarshalInto() (*encodedJob, error) {
+	job := &encodedJob{JobResponse: j.JobResponse}
+
+	state, err := j.State.MarshalInto()
+	if err != nil {
+		return nil, err
+	}
+	job.State = state
+
+	return job, nil
+}
+
+func (from *encodedJob) UnmarshalInto() (*Job, error) {
+	job := NewJob(from.JobResponse)
+	var err error
+	job.State, err = from.State.UnmarshalInto()
+
+	return job, err
 }
 
 func NewJob(response *JobResponse) *Job {

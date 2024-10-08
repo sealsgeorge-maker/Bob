@@ -19,8 +19,8 @@ type testFilterJobState struct {
 func (t testFilterJobState) Job() *Job {
 	job := NewJob(nil)
 	job.State.SetBuildState(t.buildState)
-	job.State.HealthCheckAt = t.healthCheck
-	job.State.Retries = t.retries
+	job.State.healthCheckAt = t.healthCheck
+	job.State.retries = t.retries
 
 	return job
 }
