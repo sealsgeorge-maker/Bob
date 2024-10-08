@@ -2,6 +2,7 @@ package common
 
 import (
 	"encoding/gob"
+	"encoding/json"
 	"errors"
 	"io"
 	"reflect"
@@ -45,6 +46,25 @@ func (GobJobCodec) Decode(r io.Reader) (*Job, error) {
 	}
 
 	return unmarshalJob.UnmarshalInto()
+}
+
+type JSONJobCodec struct{}
+
+func (JSONJobCodec) Encode(w io.Writer, job *Job) error {
+	if job == nil {
+		return errors.New("cannot encode nil job")
+	}
+
+	marshalJob, err := job.MarshalInto()
+	if err != nil {
+		return err
+	}
+
+	return json.NewEncoder(w).Encode(marshalJob)
+}
+
+func (JSONJobCodec) Decode(_ io.Reader) (*Job, error) {
+	return nil, errors.New("not implemented")
 }
 
 var registeredJobStates sync.Map
