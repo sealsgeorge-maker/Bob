@@ -10,13 +10,13 @@ import (
 	"gitlab.com/gitlab-org/gitlab-runner/testutil"
 )
 
-type testJobState struct {
+type testFilterJobState struct {
 	buildState  BuildRuntimeState
 	healthCheck time.Time
 	retries     int
 }
 
-func (t testJobState) Job() *Job {
+func (t testFilterJobState) Job() *Job {
 	job := NewJob(nil)
 	job.State.SetBuildState(t.buildState)
 	job.State.HealthCheckAt = t.healthCheck
@@ -28,7 +28,7 @@ func (t testJobState) Job() *Job {
 func TestCanResumeJobFilter(t *testing.T) {
 	tests := map[string]struct {
 		cfg                  *StoreConfig
-		jobState             testJobState
+		jobState             testFilterJobState
 		expectedFilterResult bool
 	}{
 		"Job is running": {
@@ -36,7 +36,7 @@ func TestCanResumeJobFilter(t *testing.T) {
 				HealthTimeout: testutil.Ptr(1),
 				MaxRetries:    testutil.Ptr(3),
 			},
-			jobState: testJobState{
+			jobState: testFilterJobState{
 				buildState:  BuildRunRuntimeRunning,
 				healthCheck: time.Now().Add(-time.Minute),
 				retries:     1,
@@ -48,7 +48,7 @@ func TestCanResumeJobFilter(t *testing.T) {
 				HealthTimeout: testutil.Ptr(1),
 				MaxRetries:    testutil.Ptr(3),
 			},
-			jobState: testJobState{
+			jobState: testFilterJobState{
 				buildState:  BuildRunRuntimeFailed,
 				healthCheck: time.Now().Add(-time.Minute),
 				retries:     1,
@@ -60,7 +60,7 @@ func TestCanResumeJobFilter(t *testing.T) {
 				HealthTimeout: testutil.Ptr(1),
 				MaxRetries:    testutil.Ptr(3),
 			},
-			jobState: testJobState{
+			jobState: testFilterJobState{
 				buildState:  BuildRunStatePending,
 				healthCheck: time.Now().Add(-time.Minute),
 				retries:     1,
@@ -72,7 +72,7 @@ func TestCanResumeJobFilter(t *testing.T) {
 				HealthTimeout: testutil.Ptr(int((5 * time.Minute).Seconds())),
 				MaxRetries:    testutil.Ptr(3),
 			},
-			jobState: testJobState{
+			jobState: testFilterJobState{
 				buildState:  BuildRunRuntimeRunning,
 				healthCheck: time.Now().Add(-10 * time.Minute),
 				retries:     2,
@@ -84,7 +84,7 @@ func TestCanResumeJobFilter(t *testing.T) {
 				HealthTimeout: testutil.Ptr(int((5 * time.Minute).Seconds())),
 				MaxRetries:    testutil.Ptr(3),
 			},
-			jobState: testJobState{
+			jobState: testFilterJobState{
 				buildState:  BuildRunRuntimeRunning,
 				healthCheck: time.Now().Add(-10 * time.Minute),
 				retries:     3,
@@ -96,7 +96,7 @@ func TestCanResumeJobFilter(t *testing.T) {
 				HealthTimeout: testutil.Ptr(int((5 * time.Minute).Seconds())),
 				MaxRetries:    testutil.Ptr(3),
 			},
-			jobState: testJobState{
+			jobState: testFilterJobState{
 				buildState:  BuildRunRuntimeRunning,
 				healthCheck: time.Now().Add(-time.Minute),
 				retries:     4,
@@ -108,7 +108,7 @@ func TestCanResumeJobFilter(t *testing.T) {
 				HealthTimeout: testutil.Ptr(int((5 * time.Minute).Seconds())),
 				MaxRetries:    testutil.Ptr(3),
 			},
-			jobState: testJobState{
+			jobState: testFilterJobState{
 				buildState:  BuildRunRuntimeRunning,
 				healthCheck: time.Now().Add(-2 * time.Minute),
 				retries:     1,
@@ -127,14 +127,14 @@ func TestCanResumeJobFilter(t *testing.T) {
 func TestCanDeleteJobFilter(t *testing.T) {
 	tests := map[string]struct {
 		cfg                  *StoreConfig
-		jobState             testJobState
+		jobState             testFilterJobState
 		expectedFilterResult bool
 	}{
 		"Job is running not stale yet": {
 			cfg: &StoreConfig{
 				StaleTimeout: testutil.Ptr(60),
 			},
-			jobState: testJobState{
+			jobState: testFilterJobState{
 				buildState:  BuildRunRuntimeRunning,
 				healthCheck: time.Now().Add(-time.Second),
 			},
@@ -144,7 +144,7 @@ func TestCanDeleteJobFilter(t *testing.T) {
 			cfg: &StoreConfig{
 				StaleTimeout: testutil.Ptr(1),
 			},
-			jobState: testJobState{
+			jobState: testFilterJobState{
 				buildState:  BuildRunRuntimeRunning,
 				healthCheck: time.Now().Add(-time.Minute),
 			},
@@ -154,7 +154,7 @@ func TestCanDeleteJobFilter(t *testing.T) {
 			cfg: &StoreConfig{
 				StaleTimeout: testutil.Ptr(60),
 			},
-			jobState: testJobState{
+			jobState: testFilterJobState{
 				buildState:  BuildRunRuntimeFailed,
 				healthCheck: time.Now().Add(-time.Second),
 			},
@@ -164,7 +164,7 @@ func TestCanDeleteJobFilter(t *testing.T) {
 			cfg: &StoreConfig{
 				StaleTimeout: testutil.Ptr(60),
 			},
-			jobState: testJobState{
+			jobState: testFilterJobState{
 				buildState:  BuildRunStatePending,
 				healthCheck: time.Now().Add(-time.Second),
 			},
@@ -174,7 +174,7 @@ func TestCanDeleteJobFilter(t *testing.T) {
 			cfg: &StoreConfig{
 				StaleTimeout: testutil.Ptr(1),
 			},
-			jobState: testJobState{
+			jobState: testFilterJobState{
 				buildState:  BuildRunStatePending,
 				healthCheck: time.Now().Add(-time.Minute),
 			},
@@ -184,7 +184,7 @@ func TestCanDeleteJobFilter(t *testing.T) {
 			cfg: &StoreConfig{
 				StaleTimeout: testutil.Ptr(1),
 			},
-			jobState: testJobState{
+			jobState: testFilterJobState{
 				buildState:  BuildRunRuntimeCanceled,
 				healthCheck: time.Now().Add(-time.Minute),
 			},
@@ -194,7 +194,7 @@ func TestCanDeleteJobFilter(t *testing.T) {
 			cfg: &StoreConfig{
 				StaleTimeout: testutil.Ptr(1),
 			},
-			jobState: testJobState{
+			jobState: testFilterJobState{
 				buildState:  BuildRunRuntimeTerminated,
 				healthCheck: time.Now().Add(-time.Minute),
 			},
@@ -204,7 +204,7 @@ func TestCanDeleteJobFilter(t *testing.T) {
 			cfg: &StoreConfig{
 				StaleTimeout: testutil.Ptr(1),
 			},
-			jobState: testJobState{
+			jobState: testFilterJobState{
 				buildState:  BuildRunRuntimeTimedout,
 				healthCheck: time.Now().Add(-time.Minute),
 			},
@@ -215,7 +215,7 @@ func TestCanDeleteJobFilter(t *testing.T) {
 				StaleTimeout:  testutil.Ptr(60),
 				HealthTimeout: testutil.Ptr(60),
 			},
-			jobState: testJobState{
+			jobState: testFilterJobState{
 				buildState:  BuildRunRuntimeRunning,
 				healthCheck: time.Now().Add(-time.Second),
 			},
@@ -227,7 +227,7 @@ func TestCanDeleteJobFilter(t *testing.T) {
 				HealthTimeout: testutil.Ptr(1),
 				MaxRetries:    testutil.Ptr(3),
 			},
-			jobState: testJobState{
+			jobState: testFilterJobState{
 				buildState:  BuildRunRuntimeRunning,
 				healthCheck: time.Now().Add(-time.Minute),
 				retries:     4,
@@ -240,7 +240,7 @@ func TestCanDeleteJobFilter(t *testing.T) {
 				HealthTimeout: testutil.Ptr(1),
 				MaxRetries:    testutil.Ptr(3),
 			},
-			jobState: testJobState{
+			jobState: testFilterJobState{
 				buildState:  BuildRunRuntimeRunning,
 				healthCheck: time.Now().Add(-time.Minute),
 				retries:     3,
@@ -253,7 +253,7 @@ func TestCanDeleteJobFilter(t *testing.T) {
 				HealthTimeout: testutil.Ptr(1),
 				MaxRetries:    testutil.Ptr(3),
 			},
-			jobState: testJobState{
+			jobState: testFilterJobState{
 				buildState:  BuildRunRuntimeRunning,
 				healthCheck: time.Now().Add(-time.Minute),
 				retries:     2,
