@@ -61,7 +61,7 @@ func TestCanResumeJobFilter(t *testing.T) {
 				MaxRetries:    testutil.Ptr(3),
 			},
 			jobState: testFilterJobState{
-				buildState:  BuildRunRuntimePending,
+				buildState:  BuildRunStatePending,
 				healthCheck: time.Now().Add(-time.Minute),
 				retries:     1,
 			},
@@ -165,7 +165,7 @@ func TestCanDeleteJobFilter(t *testing.T) {
 				StaleTimeout: testutil.Ptr(60),
 			},
 			jobState: testFilterJobState{
-				buildState:  BuildRunRuntimePending,
+				buildState:  BuildRunStatePending,
 				healthCheck: time.Now().Add(-time.Second),
 			},
 			expectedFilterResult: false,
@@ -175,7 +175,7 @@ func TestCanDeleteJobFilter(t *testing.T) {
 				StaleTimeout: testutil.Ptr(1),
 			},
 			jobState: testFilterJobState{
-				buildState:  BuildRunRuntimePending,
+				buildState:  BuildRunStatePending,
 				healthCheck: time.Now().Add(-time.Minute),
 			},
 			expectedFilterResult: true,
