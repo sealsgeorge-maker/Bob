@@ -93,7 +93,7 @@ type canResumeJobFilter struct {
 }
 
 func (f canResumeJobFilter) Do(job *Job) bool {
-	return (job.State.GetBuildState() == BuildRunRuntimeRunning || job.State.GetBuildState() == BuildRunRuntimePending) &&
+	return (job.State.GetBuildState() == BuildRunRuntimeRunning || job.State.GetBuildState() == BuildRunStatePending) &&
 		time.Since(job.State.GetHealthCheckAt()) > f.cfg.GetHealthTimeout() &&
 		job.State.GetRetries() < f.cfg.GetMaxRetries()
 }

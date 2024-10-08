@@ -129,7 +129,6 @@ func (f *JobFileStore) List() ([]*Job, error) {
 		job, _, err := scanner.Job()
 		if err != nil {
 			// We can't decode the file, so we skip it. Likely corrupted.
-			// The error will be caught later, on Cleanup
 			continue
 		}
 

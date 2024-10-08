@@ -70,7 +70,6 @@ func buildMocks(t *testing.T, cfg *common.RunnerConfig) *setupMocksConfig {
 	require.NoError(t, err)
 
 	store.On("Update", job).Return(nil)
-	store.On("Cleanup").Return(nil).Maybe()
 	store.On("Remove", job).Return(nil).Once()
 
 	e := common.NewMockExecutor(t)

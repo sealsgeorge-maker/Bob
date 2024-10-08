@@ -424,7 +424,6 @@ func Test_loadConfig(t *testing.T) {
 
 [runners.store]
 health_interval = "1s"
-cleanup_interval = "5m"
 health_timeout = "10s"
 stale_timeout = "1h"
 max_retries = 5
@@ -436,7 +435,6 @@ max_retries = 5
 				runner := config.Runners[0]
 				assert.NotNil(t, runner.Store)
 				assert.Equal(t, time.Second, runner.Store.GetHealthInterval())
-				assert.Equal(t, 5*time.Minute, runner.Store.GetCleanupInterval())
 				assert.Equal(t, 10*time.Second, runner.Store.GetHealthTimeout())
 				assert.Equal(t, time.Hour, runner.Store.GetStaleTimeout())
 				assert.Equal(t, 5, runner.Store.GetMaxRetries())
@@ -447,7 +445,6 @@ max_retries = 5
 
 [runners.store]
 health_interval = 1
-cleanup_interval = 300
 health_timeout = 10
 stale_timeout = 3600
 max_retries = 5
@@ -459,7 +456,6 @@ max_retries = 5
 				runner := config.Runners[0]
 				assert.NotNil(t, runner.Store)
 				assert.Equal(t, time.Second, runner.Store.GetHealthInterval())
-				assert.Equal(t, 5*time.Minute, runner.Store.GetCleanupInterval())
 				assert.Equal(t, 10*time.Second, runner.Store.GetHealthTimeout())
 				assert.Equal(t, time.Hour, runner.Store.GetStaleTimeout())
 				assert.Equal(t, 5, runner.Store.GetMaxRetries())
@@ -477,7 +473,6 @@ max_retries = 5
 				runner := config.Runners[0]
 				assert.NotNil(t, runner.Store)
 				assert.Equal(t, common.DefaultStoreHealthInterval, runner.Store.GetHealthInterval())
-				assert.Equal(t, common.DefaultStoreCleanupInterval, runner.Store.GetCleanupInterval())
 				assert.Equal(t, common.DefaultStoreHealthTimeout, runner.Store.GetHealthTimeout())
 				assert.Equal(t, common.DefaultStoreStaleTimeout, runner.Store.GetStaleTimeout())
 				assert.Equal(t, common.DefaultStoreMaxRetries, runner.Store.GetMaxRetries())
