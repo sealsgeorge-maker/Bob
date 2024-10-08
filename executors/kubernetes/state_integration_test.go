@@ -93,15 +93,18 @@ done
 
 	build.Runner.Store = &common.StoreConfig{
 		Name:           common.StoreNameFile,
-		HealthInterval: testutil.Ptr(common.DurationOrSeconds(time.Second)),
-		HealthTimeout:  testutil.Ptr(common.DurationOrSeconds(5 * time.Second)),
+		HealthInterval: testutil.Ptr(1),
+		HealthTimeout:  testutil.Ptr(5),
 		MaxRetries:     testutil.Ptr(2),
 		File: &common.FileStore{
 			Path: testutil.Ptr("/tmp/store"),
 		},
 	}
 
-	jfs, err := common.NewJobFileStore(build.Runner)
+	sp, err := common.GetStoreProvider(common.GetExecutorProvider(build.Runner.Executor), build.Runner)
+	require.NoError(t, err)
+
+	jfs, err := sp.Get(build.Runner)
 	require.NoError(t, err)
 	build.JobStore = jfs
 
@@ -241,7 +244,8 @@ func TestFaultToleranceStopDuringScript(t *testing.T) {
 		go drainBuffer(r)
 	}()
 
-	newBuild := common.NewBuild(job, build.JobStore, build.Runner)
+	newBuild := common.NewBuild(job, build.Runner)
+	newBuild.JobStore = build.JobStore
 	err = buildtest.RunBuildWithTrace(t, newBuild, trace)
 	require.NoError(t, err)
 
@@ -295,11 +299,10 @@ func initializeConfig(t *testing.T, storePath, configPath, url string) *common.R
 				Image: common.TestAlpineImage,
 			},
 			Store: &common.StoreConfig{
-				Name:            common.StoreNameFile,
-				HealthInterval:  testutil.Ptr(common.DurationOrSeconds(time.Second)),
-				CleanupInterval: testutil.Ptr(common.DurationOrSeconds(time.Second)),
-				HealthTimeout:   testutil.Ptr(common.DurationOrSeconds(5 * time.Second)),
-				MaxRetries:      testutil.Ptr(3),
+				Name:           common.StoreNameFile,
+				HealthInterval: testutil.Ptr(1),
+				HealthTimeout:  testutil.Ptr(5),
+				MaxRetries:     testutil.Ptr(3),
 				File: &common.FileStore{
 					Path: testutil.Ptr(storePath),
 				},

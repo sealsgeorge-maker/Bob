@@ -249,7 +249,7 @@ func TestEncodeDecodeJob(t *testing.T) {
 		},
 	}
 
-	store, err := NewJobFileStore(cfg)
+	store, err := fileJobStoreProviderInstance.Get(cfg)
 	require.NoError(t, err)
 	store.debouncer = debounce.New(1, 1)
 
