@@ -1070,6 +1070,7 @@ func (s *executor) processLogs(ctx context.Context) {
 	for {
 		select {
 		case line, ok := <-logsCh:
+			fmt.Printf("MARKER: line: |%s| ------- offset |%d|\n", strings.Replace(line.line, "\n", "", 1), line.offset)
 			if !ok {
 				return
 			}
