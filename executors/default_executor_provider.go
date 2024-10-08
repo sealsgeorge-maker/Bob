@@ -2,7 +2,6 @@ package executors
 
 import (
 	"errors"
-	"fmt"
 
 	"gitlab.com/gitlab-org/gitlab-runner/common"
 )
