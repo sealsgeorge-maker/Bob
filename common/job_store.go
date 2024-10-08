@@ -5,6 +5,10 @@ import (
 	"time"
 )
 
+const (
+	StoreNameFile = "file"
+)
+
 func GetStoreProvider(e ExecutorProvider, config *RunnerConfig) (JobStoreProvider, error) {
 	noop := noopJobStoreProvider{}
 
@@ -24,7 +28,7 @@ func GetStoreProvider(e ExecutorProvider, config *RunnerConfig) (JobStoreProvide
 		return noop, fmt.Errorf("store %q is not supported by executor %q", config.Store.Name, config.Executor)
 	}
 
-	if config.Store.Name == "file" {
+	if config.Store.Name == StoreNameFile {
 		return fileJobStoreProviderInstance, nil
 	}
 
