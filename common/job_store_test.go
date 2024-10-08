@@ -19,8 +19,8 @@ type testFilterJobState struct {
 func (t testFilterJobState) Job() *Job {
 	job := NewJob(nil)
 	job.State.SetBuildState(t.buildState)
-	job.State.HealthCheckAt = t.healthCheck
-	job.State.Retries = t.retries
+	job.State.healthCheckAt = t.healthCheck
+	job.State.retries = t.retries
 
 	return job
 }
@@ -61,7 +61,7 @@ func TestCanResumeJobFilter(t *testing.T) {
 				MaxRetries:    testutil.Ptr(3),
 			},
 			jobState: testFilterJobState{
-				buildState:  BuildRunStatePending,
+				buildState:  BuildRunRuntimePending,
 				healthCheck: time.Now().Add(-time.Minute),
 				retries:     1,
 			},
@@ -165,7 +165,7 @@ func TestCanDeleteJobFilter(t *testing.T) {
 				StaleTimeout: testutil.Ptr(60),
 			},
 			jobState: testFilterJobState{
-				buildState:  BuildRunStatePending,
+				buildState:  BuildRunRuntimePending,
 				healthCheck: time.Now().Add(-time.Second),
 			},
 			expectedFilterResult: false,
@@ -175,7 +175,7 @@ func TestCanDeleteJobFilter(t *testing.T) {
 				StaleTimeout: testutil.Ptr(1),
 			},
 			jobState: testFilterJobState{
-				buildState:  BuildRunStatePending,
+				buildState:  BuildRunRuntimePending,
 				healthCheck: time.Now().Add(-time.Minute),
 			},
 			expectedFilterResult: true,
