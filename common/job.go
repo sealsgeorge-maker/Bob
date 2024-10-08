@@ -2,6 +2,7 @@ package common
 
 import (
 	"context"
+	"fmt"
 	"time"
 
 	"github.com/sirupsen/logrus"
@@ -103,7 +104,9 @@ func (s *StatefulJobManager) UpdateJob(jobCredentials *JobCredentials, jobInfo U
 }
 
 func (s *StatefulJobManager) PatchTrace(jobCredentials *JobCredentials, content []byte, startOffset int, debugModeEnabled bool) PatchTraceResult {
+	fmt.Printf("MARKER: PatchTrace %s\n", content)
 	patchResult := s.nw.PatchTrace(*s.config, jobCredentials, content, startOffset, debugModeEnabled)
+	fmt.Printf("MARKER: PatchTraceResult %v\n", patchResult)
 	if patchResult.State == PatchSucceeded || patchResult.State == PatchRangeMismatch {
 		s.updateJobStore(JobStoreUpdate{ev: JobStoreUpdateTrace, sentTrace: int64(patchResult.SentOffset)})
 	} else {
@@ -137,6 +140,7 @@ func (s *StatefulJobManager) updateJobStore(update JobStoreUpdate) {
 	// consider each update as a health check too
 	s.job.State.UpdateHealth()
 
+	fmt.Printf("MARKER: Update job store %v\n", update)
 	if err := s.store.Update(s.job); err != nil {
 		s.log().WithError(err).Errorln("Failed to update job")
 	}

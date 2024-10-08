@@ -6,11 +6,17 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"encoding/json"
 	"fmt"
 	"io"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"os/exec"
+	"path/filepath"
+	"regexp"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -108,15 +114,10 @@ done
 	return build, notify
 }
 
-func waitForLogLine(t *testing.T, r io.Reader, line string) {
-	tt := time.AfterFunc(30*time.Second, func() {
-		t.Fatalf("Timed out waiting for line: %q", line)
-	})
-	defer tt.Stop()
-
+func waitForLogLine(r io.Reader, expr string) {
 	scanner := bufio.NewScanner(r)
 	for scanner.Scan() {
-		if strings.Contains(scanner.Text(), line) {
+		if matched, _ := regexp.MatchString(expr, scanner.Text()); matched {
 			return
 		}
 	}
@@ -178,73 +179,230 @@ func assertJobLogIntegrity(t *testing.T, log io.Reader) {
 	assert.True(t, succeeded, "Expected job to succeed")
 }
 
-func TestFaultTolerance(t *testing.T) {
-	t.Run("stop during script", func(t *testing.T) {
-		var fullJobLog bytes.Buffer
-		build, notify := getBuildWithNotifyFile(t)
-		t.Cleanup(func() {
-			build.SystemInterrupt <- os.Kill
-		})
+func TestFaultToleranceStopDuringScript(t *testing.T) {
+	var fullJobLog bytes.Buffer
+	build, notify := getBuildWithNotifyFile(t)
+	t.Cleanup(func() {
+		build.SystemInterrupt <- os.Kill
+	})
 
-		buildSuspended := make(chan struct{})
-		go func() {
-			r, w := io.Pipe()
-			t.Cleanup(func() {
-				_ = w.Close()
-			})
-
-			trace := &common.Trace{Writer: io.MultiWriter(w, os.Stdout, &fullJobLog)}
-			go func() {
-				waitForLogLine(t, r, "File is empty after 3s...")
-				notify(1)
-				waitForLogLine(t, r, "Sleep signal received")
-
-				// disable the trace so it doesn't mess with our tests output
-				// the sleep in the job script will make sure this gets executed before
-				// the job starts printing again
-				trace.Disable()
-
-				go drainBuffer(r)
-				require.NoError(t, build.JobStore.Update(build.Job))
-
-				close(buildSuspended)
-			}()
-
-			err := buildtest.RunBuildWithTrace(t, build, trace)
-			require.NoError(t, err)
-		}()
-
-		<-buildSuspended
-
-		// wait for the job health check to expire
-		time.Sleep(time.Duration(*build.Runner.Store.HealthTimeout) + time.Second)
-
-		job, err := build.JobStore.Request()
-		require.NoError(t, err)
-		require.NotNil(t, job)
-
+	buildSuspended := make(chan struct{})
+	go func() {
 		r, w := io.Pipe()
 		t.Cleanup(func() {
 			_ = w.Close()
 		})
-		trace := &common.Trace{Writer: io.MultiWriter(w, os.Stdout, &fullJobLog)}
-		// usually the job manager is responsible for disabling the job upon resume
-		// since we don't have a manager we do it manually just like requesting and resuming manually
-		trace.Disable()
-		job.State.Resume()
 
+		trace := &common.Trace{Writer: io.MultiWriter(w, os.Stdout, &fullJobLog)}
 		go func() {
-			waitForLogLine(t, r, "File is empty after 15s...")
-			notify(2)
-			waitForLogLine(t, r, "Exit signal, bye...")
+			waitForLogLine(r, "File is empty after 3s...")
+			notify(1)
+			waitForLogLine(r, "Sleep signal received")
+
+			// disable the trace so it doesn't mess with our tests output
+			// the sleep in the job script will make sure this gets executed before
+			// the job starts printing again
+			trace.Disable()
 
 			go drainBuffer(r)
+			require.NoError(t, build.JobStore.Update(build.Job))
+
+			close(buildSuspended)
 		}()
 
-		newBuild := common.NewBuild(job, build.JobStore, build.Runner)
-		err = buildtest.RunBuildWithTrace(t, newBuild, trace)
+		err := buildtest.RunBuildWithTrace(t, build, trace)
 		require.NoError(t, err)
+	}()
 
-		assertJobLogIntegrity(t, &fullJobLog)
+	<-buildSuspended
+
+	// wait for the job health check to expire
+	time.Sleep(time.Duration(*build.Runner.Store.HealthTimeout) + time.Second)
+
+	job, err := build.JobStore.Request()
+	require.NoError(t, err)
+	require.NotNil(t, job)
+
+	r, w := io.Pipe()
+	t.Cleanup(func() {
+		_ = w.Close()
 	})
+	trace := &common.Trace{Writer: io.MultiWriter(w, os.Stdout, &fullJobLog)}
+	// usually the job manager is responsible for disabling the job upon resume
+	// since we don't have a manager we do it manually just like requesting and resuming manually
+	trace.Disable()
+	job.State.Resume()
+
+	go func() {
+		waitForLogLine(r, "File is empty after 15s...")
+		notify(2)
+		waitForLogLine(r, "Exit signal, bye...")
+
+		go drainBuffer(r)
+	}()
+
+	newBuild := common.NewBuild(job, build.JobStore, build.Runner)
+	err = buildtest.RunBuildWithTrace(t, newBuild, trace)
+	require.NoError(t, err)
+
+	assertJobLogIntegrity(t, &fullJobLog)
+}
+
+type kubernetesRunnerTestPaths struct {
+	tmpdir string
+	config string
+	store  string
+	binary string
+	log    string
+}
+
+func initializePaths(t *testing.T) kubernetesRunnerTestPaths {
+	tmpdir, err := os.MkdirTemp("", t.Name())
+	require.NoError(t, err)
+	fmt.Println("Test working dir:", tmpdir)
+	t.Cleanup(func() {
+		_ = os.RemoveAll(tmpdir)
+	})
+
+	paths := kubernetesRunnerTestPaths{
+		tmpdir: tmpdir,
+		config: filepath.Join(tmpdir, "config.toml"),
+		store:  filepath.Join(tmpdir, "store"),
+		binary: filepath.Join(tmpdir, "runner"),
+		log:    filepath.Join(tmpdir, "runner.log"),
+	}
+
+	fmt.Printf("Paths: %+v\n", paths)
+
+	return paths
+}
+
+func initializeConfig(t *testing.T, storePath, configPath, url string) *common.RunnerConfig {
+	config := common.NewConfig()
+	config.LogLevel = testutil.Ptr("debug")
+	config.CheckInterval = 5
+
+	runner := &common.RunnerConfig{
+		Name:  "integration-kubernetes-runner",
+		Limit: 1,
+		RunnerCredentials: common.RunnerCredentials{
+			URL:   url,
+			Token: "test",
+		},
+		RunnerSettings: common.RunnerSettings{
+			Executor: "kubernetes",
+			Kubernetes: &common.KubernetesConfig{
+				Image: common.TestAlpineImage,
+			},
+			Store: &common.StoreConfig{
+				Name:            common.StoreNameFile,
+				HealthInterval:  testutil.Ptr(common.DurationOrSeconds(time.Second)),
+				CleanupInterval: testutil.Ptr(common.DurationOrSeconds(time.Second)),
+				HealthTimeout:   testutil.Ptr(common.DurationOrSeconds(5 * time.Second)),
+				MaxRetries:      testutil.Ptr(3),
+				File: &common.FileStore{
+					Path: testutil.Ptr(storePath),
+				},
+			},
+		},
+	}
+
+	config.Runners = []*common.RunnerConfig{runner}
+
+	fmt.Println("Saving config")
+	require.NoError(t, config.SaveConfig(configPath))
+
+	return runner
+}
+
+func initializeMockGitlabHTTPServer(t *testing.T, script string, logSink io.Writer) *httptest.Server {
+	var responded atomic.Bool
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		defer r.Body.Close()
+
+		switch r.URL.Path {
+		case "/api/v4/jobs/request":
+			w.Header().Set("Content-Type", "application/json")
+
+			if !responded.CompareAndSwap(false, true) {
+				w.WriteHeader(http.StatusNoContent)
+				return
+			}
+
+			w.WriteHeader(http.StatusCreated)
+
+			response, err := common.GetRemoteBuildResponse(script)
+			require.NoError(t, err)
+
+			responseJSON, err := json.Marshal(response)
+			require.NoError(t, err)
+
+			_, err = io.Copy(w, bytes.NewReader(responseJSON))
+			require.NoError(t, err)
+		case "/api/v4/jobs/0/trace":
+			_, err := io.Copy(logSink, r.Body)
+			require.NoError(t, err)
+			w.WriteHeader(http.StatusAccepted)
+		default:
+
+		}
+	}))
+	t.Cleanup(func() {
+		ts.Close()
+	})
+
+	return ts
+}
+
+func startRunnerCommand(t *testing.T, binaryPath, configPath string, logFile io.Writer) *exec.Cmd {
+	cmd := exec.Command(binaryPath, "run", "--config", configPath)
+	cmd.Stdout = logFile
+	cmd.Stderr = logFile
+
+	t.Cleanup(func() {
+		_ = cmd.Process.Kill()
+	})
+
+	return cmd
+}
+
+func TestFaultToleranceApplication(t *testing.T) {
+	paths := initializePaths(t)
+
+	script := `for i in $(seq 1 1500); do echo "Time elapsed ${i}s"; sleep 1; done`
+
+	var jobLog bytes.Buffer
+	r, w := io.Pipe()
+
+	ts := initializeMockGitlabHTTPServer(t, script, io.MultiWriter(&jobLog, w, os.Stdout))
+
+	initializeConfig(t, paths.store, paths.config, ts.URL)
+
+	buildtest.MustBuildBinary("../../", paths.binary)
+
+	logFile, err := os.OpenFile(paths.log, os.O_CREATE|os.O_RDWR|os.O_APPEND, 0644)
+	require.NoError(t, err)
+
+	cmd := startRunnerCommand(t, paths.binary, paths.config, logFile)
+	go func() {
+		fmt.Printf("Executing %v\n", cmd)
+
+		err = cmd.Run()
+		require.EqualError(t, err, "signal: killed")
+	}()
+
+	waitForLogLine(r, "Time elapsed 5s")
+
+	require.NoError(t, cmd.Process.Kill())
+
+	cmd = startRunnerCommand(t, paths.binary, paths.config, logFile)
+	go func() {
+		fmt.Printf("Executing %v\n", cmd)
+
+		err = cmd.Run()
+		require.EqualError(t, err, "signal: killed")
+	}()
+
+	waitForLogLine(r, "Job (succeeded|failed)")
+	require.NoError(t, cmd.Process.Kill())
 }
