@@ -118,24 +118,34 @@ func (_m *MockExecutorProvider) GetFeatures(features *FeaturesInfo) error {
 	return r0
 }
 
-// GetSupportedStores provides a mock function with given fields:
-func (_m *MockExecutorProvider) GetSupportedStores() []string {
-	ret := _m.Called()
+// GetStore provides a mock function with given fields: config
+func (_m *MockExecutorProvider) GetStore(config *RunnerConfig) (JobStore, error) {
+	ret := _m.Called(config)
 
 	if len(ret) == 0 {
-		panic("no return value specified for GetSupportedStores")
+		panic("no return value specified for GetStore")
 	}
 
-	var r0 []string
-	if rf, ok := ret.Get(0).(func() []string); ok {
-		r0 = rf()
+	var r0 JobStore
+	var r1 error
+	if rf, ok := ret.Get(0).(func(*RunnerConfig) (JobStore, error)); ok {
+		return rf(config)
+	}
+	if rf, ok := ret.Get(0).(func(*RunnerConfig) JobStore); ok {
+		r0 = rf(config)
 	} else {
 		if ret.Get(0) != nil {
-			r0 = ret.Get(0).([]string)
+			r0 = ret.Get(0).(JobStore)
 		}
 	}
 
-	return r0
+	if rf, ok := ret.Get(1).(func(*RunnerConfig) error); ok {
+		r1 = rf(config)
+	} else {
+		r1 = ret.Error(1)
+	}
+
+	return r0, r1
 }
 
 // Release provides a mock function with given fields: config, data
