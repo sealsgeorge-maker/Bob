@@ -1,9 +1,5 @@
 package common
 
-func GetStoreProvider(_ ExecutorProvider, _ *RunnerConfig) (JobStoreProvider, error) {
-	return noopJobStoreProvider{}, nil
-}
-
 type JobStoreProvider interface {
 	// Get returns a store instance per runner. Stores are used to store data between separate manager runs. Get will always return a valid store.
 	Get(config *RunnerConfig) (JobStore, error)
@@ -29,13 +25,6 @@ const (
 type JobStoreUpdate struct {
 	ev        JobStoreUpdateType
 	sentTrace int64
-}
-
-type noopJobStoreProvider struct {
-}
-
-func (noopJobStoreProvider) Get(_ *RunnerConfig) (JobStore, error) {
-	return NoopJobStore{}, nil
 }
 
 type NoopJobStore struct{}

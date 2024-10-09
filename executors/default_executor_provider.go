@@ -10,8 +10,8 @@ type DefaultExecutorProvider struct {
 	Creator          func() common.Executor
 	FeaturesUpdater  func(features *common.FeaturesInfo)
 	ConfigUpdater    func(input *common.RunnerConfig, output *common.ConfigInfo)
-	SupportedStores  []string
 	DefaultShellName string
+	StoreProvider    common.JobStoreProvider
 }
 
 func (e DefaultExecutorProvider) CanCreate() bool {
@@ -52,6 +52,10 @@ func (e DefaultExecutorProvider) GetDefaultShell() string {
 	return e.DefaultShellName
 }
 
-func (e DefaultExecutorProvider) GetSupportedStores() []string {
-	return e.SupportedStores
+func (e DefaultExecutorProvider) GetStore(config *common.RunnerConfig) (common.JobStore, error) {
+	if e.StoreProvider == nil {
+		return common.NoopJobStore{}, nil
+	}
+
+	return e.StoreProvider.Get(config)
 }
