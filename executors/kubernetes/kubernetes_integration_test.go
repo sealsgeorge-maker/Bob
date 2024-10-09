@@ -24,6 +24,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	v1 "k8s.io/api/core/v1"
+	policyv1 "k8s.io/api/policy/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/labels"
 	k8s "k8s.io/client-go/kubernetes"
@@ -1589,12 +1590,8 @@ func testKubernetesGarbageCollection(t *testing.T, featureFlagName string, featu
 			podName := <-deletedPodNameCh
 
 			if !featureFlagValue {
-				assert.True(t, kubernetes.IsKubernetesPodNotFoundError(err), "expected err NotFound, but got %T", err)
-				assert.Contains(
-					t,
-					out,
-					"ERROR: Job failed (system failure):",
-				)
+				assert.ErrorContains(t, err, "is being deleted")
+				assert.Contains(t, out, "ERROR: Job failed (system failure):")
 			} else {
 				assert.Errorf(t, err, "command terminated with exit code 137")
 			}
@@ -2193,76 +2190,109 @@ func TestPrepareIssue2583(t *testing.T) {
 func TestDeletedPodSystemFailureDuringExecution(t *testing.T) {
 	helpers.SkipIntegrationTests(t, "kubectl", "cluster-info")
 
+	type terminator = func(client k8s.Interface, podName string) error
+
+	deletePod := func(client k8s.Interface, podName string, delOpts metav1.DeleteOptions) error {
+		return client.CoreV1().Pods(kubernetes.DefaultResourceIdentifier).Delete(context.Background(), podName, delOpts)
+	}
+	deletePodGracefully := func(client k8s.Interface, podName string) error {
+		return deletePod(client, podName, metav1.DeleteOptions{})
+	}
+	deletePodNow := func(client k8s.Interface, podName string) error {
+		return deletePod(client, podName, metav1.DeleteOptions{GracePeriodSeconds: common.Int64Ptr(0)})
+	}
+	evictPod := func(client k8s.Interface, podName string, delOpts metav1.DeleteOptions) error {
+		return client.CoreV1().Pods(kubernetes.DefaultResourceIdentifier).EvictV1(context.Background(), &policyv1.Eviction{
+			ObjectMeta: metav1.ObjectMeta{
+				Name: podName,
+			},
+			DeleteOptions: &delOpts,
+		})
+	}
+	evictPodGracefully := func(client k8s.Interface, podName string) error {
+		return evictPod(client, podName, metav1.DeleteOptions{})
+	}
+	evictPodNow := func(client k8s.Interface, podName string) error {
+		return evictPod(client, podName, metav1.DeleteOptions{GracePeriodSeconds: common.Int64Ptr(0)})
+	}
+
 	tests := []struct {
 		stage            string
-		outputAssertions func(t *testing.T, out string, pod string)
+		terminators      map[string]terminator
+		outputAssertions func(t *testing.T, err error, out string, pod string)
 	}{
 		{
 			stage: "step_", // Any script the user defined
-			outputAssertions: func(t *testing.T, out string, pod string) {
-				assert.Contains(
-					t,
-					out,
-					"ERROR: Job failed (system failure):",
-				)
-
-				assert.Contains(
-					t,
-					out,
-					fmt.Sprintf("pods %q not found", pod),
-				)
+			terminators: map[string]terminator{
+				"delete gracefully": deletePodGracefully,
+				"delete now":        deletePodNow,
+			},
+			outputAssertions: func(t *testing.T, err error, out string, pod string) {
+				assert.ErrorContains(t, err, "is being deleted")
+				assert.Contains(t, out, "ERROR: Job failed (system failure):")
+				assert.Contains(t, out, fmt.Sprintf(`pod "%s/%s" is being deleted`, kubernetes.DefaultResourceIdentifier, pod))
+			},
+		},
+		{
+			stage: "step_", // Any script the user defined
+			terminators: map[string]terminator{
+				"evict gracefully": evictPodGracefully,
+				"evict now":        evictPodNow,
+			},
+			outputAssertions: func(t *testing.T, err error, out string, pod string) {
+				assert.ErrorContains(t, err, "is disrupted")
+				assert.Contains(t, out, "ERROR: Job failed (system failure):")
+				assert.Contains(t, out, fmt.Sprintf(`pod "%s/%s" is disrupted`, kubernetes.DefaultResourceIdentifier, pod))
 			},
 		},
 		{
 			stage: string(common.BuildStagePrepare),
-			outputAssertions: func(t *testing.T, out string, pod string) {
-				assert.Contains(
-					t,
-					out,
-					"ERROR: Job failed (system failure):",
-				)
-
-				assert.Contains(
-					t,
-					out,
-					fmt.Sprintf("pods %q not found", pod),
-				)
+			terminators: map[string]terminator{
+				"delete gracefully": deletePodGracefully,
+				"delete now":        deletePodNow,
+				"evict gracefully":  evictPodGracefully,
+				"evict now":         evictPodNow,
+			},
+			outputAssertions: func(t *testing.T, err error, out string, pod string) {
+				assert.True(t, kubernetes.IsKubernetesPodNotFoundError(err), "expected err NotFound, but got %T", err)
+				assert.Contains(t, out, "ERROR: Job failed (system failure):")
+				assert.Contains(t, out, fmt.Sprintf("pods %q not found", pod))
 			},
 		},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.stage, func(t *testing.T) {
-			build := getTestBuild(t, common.GetRemoteLongRunningBuild)
+			for name, terminator := range tt.terminators {
+				t.Run(name, func(t *testing.T) {
+					build := getTestBuild(t, common.GetRemoteLongRunningBuild)
 
-			// It's not possible to get this kind of information on the legacy execution path.
-			buildtest.SetBuildFeatureFlag(build, featureflags.UseLegacyKubernetesExecutionStrategy, false)
+					// It's not possible to get this kind of information on the legacy execution path.
+					buildtest.SetBuildFeatureFlag(build, featureflags.UseLegacyKubernetesExecutionStrategy, false)
 
-			deletedPodNameCh := make(chan string)
-			defer buildtest.OnStage(build, tt.stage, func() {
-				client := getTestKubeClusterClient(t)
-				pods, err := client.CoreV1().Pods(kubernetes.DefaultResourceIdentifier).List(
-					context.Background(),
-					metav1.ListOptions{
-						LabelSelector: labels.Set(build.Runner.Kubernetes.PodLabels).String(),
-					},
-				)
-				require.NoError(t, err)
-				require.NotEmpty(t, pods.Items)
-				pod := pods.Items[0]
-				err = client.
-					CoreV1().
-					Pods(kubernetes.DefaultResourceIdentifier).
-					Delete(context.Background(), pod.Name, metav1.DeleteOptions{})
-				require.NoError(t, err)
+					deletedPodNameCh := make(chan string)
+					defer buildtest.OnStage(build, tt.stage, func() {
+						client := getTestKubeClusterClient(t)
+						pods, err := client.CoreV1().Pods(kubernetes.DefaultResourceIdentifier).List(
+							context.Background(),
+							metav1.ListOptions{
+								LabelSelector: labels.Set(build.Runner.Kubernetes.PodLabels).String(),
+							},
+						)
+						require.NoError(t, err)
+						require.NotEmpty(t, pods.Items)
+						pod := pods.Items[0]
+						err = terminator(client, pod.Name)
+						require.NoError(t, err)
 
-				deletedPodNameCh <- pod.Name
-			})()
+						deletedPodNameCh <- pod.Name
+					})()
 
-			out, err := buildtest.RunBuildReturningOutput(t, build)
-			assert.True(t, kubernetes.IsKubernetesPodNotFoundError(err), "expected err NotFound, but got %T", err)
+					out, err := buildtest.RunBuildReturningOutput(t, build)
 
-			tt.outputAssertions(t, out, <-deletedPodNameCh)
+					tt.outputAssertions(t, err, out, <-deletedPodNameCh)
+				})
+			}
 		})
 	}
 }
