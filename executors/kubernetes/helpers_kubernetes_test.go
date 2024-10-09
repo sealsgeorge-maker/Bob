@@ -10,6 +10,7 @@ import (
 	v1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/client-go/kubernetes"
+	"k8s.io/client-go/kubernetes/fake"
 	restclient "k8s.io/client-go/rest"
 
 	"gitlab.com/gitlab-org/gitlab-runner/common"
@@ -20,6 +21,18 @@ import (
 // GetKubeClientConfig is used to export the getKubeClientConfig function for integration tests
 func GetKubeClientConfig(config *common.KubernetesConfig) (kubeConfig *restclient.Config, err error) {
 	return getKubeClientConfig(config, new(overwrites))
+}
+
+// nilKubeConfigProvider is a convenience function to inject a nil kubeconfig into the kubernetes executor in tests.
+func nilKubeConfigProvider(_ *common.KubernetesConfig, _ *overwrites) (*restclient.Config, error) {
+	return nil, nil
+}
+
+// fakeKubeClientProvider is a convenience function to inject a fake client ingot the kubernetes executor in tests.
+func fakeKubeClientProvider(fakeKubeClient *fake.Clientset) func(*restclient.Config) (kubernetes.Interface, error) {
+	return func(config *restclient.Config) (kubernetes.Interface, error) {
+		return fakeKubeClient, nil
+	}
 }
 
 // NewDefaultExecutorForTest is used to expose the executor to integration tests

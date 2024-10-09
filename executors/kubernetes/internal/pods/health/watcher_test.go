@@ -37,6 +37,18 @@ func TestPodHealthWatcher_OnError(t *testing.T) {
 			pod:         podWithDisruption("some-reason", "some-message"),
 			expectedErr: `pod "some-namespace/some-pod" is disrupted: reason "some-reason", message "some-message"`,
 		},
+		"with invalid image name": {
+			pod:         podWithContainerStatus(containerStatusInvalidImage),
+			expectedErr: `image pull failed: some-message-about-invalid-image`,
+		},
+		"with pull error": {
+			pod:         podWithContainerStatus(containerStatusPullError),
+			expectedErr: `pulling image "some-image" for container some-container: image pull failed: some-message-about-image-pull-error`,
+		},
+		"with pull backoff": {
+			pod:         podWithContainerStatus(containerStatusPullBackoff),
+			expectedErr: `pulling image "some-image" for container some-container: image pull failed: some-message-about-image-pull-backoff`,
+		},
 	}
 
 	for tn, tc := range tests {
@@ -103,6 +115,44 @@ func podWithDeletionTimestamp() *v1.Pod {
 	pod := simplePod()
 	pod.DeletionTimestamp = ptr(metav1.Now())
 	return pod
+}
+
+func podWithContainerStatus(containerStatus v1.ContainerStatus) *v1.Pod {
+	pod := simplePod()
+	pod.Status.ContainerStatuses = append(pod.Status.ContainerStatuses, containerStatus)
+	return pod
+}
+
+var containerStatusPullError = v1.ContainerStatus{
+	Name:  "some-container",
+	Image: "some-image",
+	State: v1.ContainerState{
+		Waiting: &v1.ContainerStateWaiting{
+			Reason:  "ErrImagePull",
+			Message: "some-message-about-image-pull-error",
+		},
+	},
+}
+
+var containerStatusPullBackoff = v1.ContainerStatus{
+	Name:  "some-container",
+	Image: "some-image",
+	State: v1.ContainerState{
+		Waiting: &v1.ContainerStateWaiting{
+			Reason:  "ImagePullBackOff",
+			Message: "some-message-about-image-pull-backoff",
+		},
+	},
+}
+
+var containerStatusInvalidImage = v1.ContainerStatus{
+	Name: "some-container",
+	State: v1.ContainerState{
+		Waiting: &v1.ContainerStateWaiting{
+			Reason:  "InvalidImageName",
+			Message: "some-message-about-invalid-image",
+		},
+	},
 }
 
 func ptr[T any](val T) *T { return &val }

@@ -28,6 +28,7 @@ import (
 	"k8s.io/apimachinery/pkg/util/intstr"
 	"k8s.io/apimachinery/pkg/util/strategicpatch"
 	"k8s.io/apimachinery/pkg/watch"
+	"k8s.io/client-go/informers/core"
 	"k8s.io/client-go/kubernetes"
 	_ "k8s.io/client-go/plugin/pkg/client/auth" // Register all available authentication methods
 	restclient "k8s.io/client-go/rest"
@@ -36,6 +37,8 @@ import (
 	"gitlab.com/gitlab-org/gitlab-runner/common"
 	"gitlab.com/gitlab-org/gitlab-runner/common/buildlogger"
 	"gitlab.com/gitlab-org/gitlab-runner/executors"
+	"gitlab.com/gitlab-org/gitlab-runner/executors/kubernetes/internal/informers"
+	"gitlab.com/gitlab-org/gitlab-runner/executors/kubernetes/internal/pods/health"
 	"gitlab.com/gitlab-org/gitlab-runner/executors/kubernetes/internal/pull"
 	"gitlab.com/gitlab-org/gitlab-runner/helpers/container/helperimage"
 	"gitlab.com/gitlab-org/gitlab-runner/helpers/dns"
@@ -258,6 +261,8 @@ type executor struct {
 	kubeConfig    *restclient.Config
 
 	windowsKernelVersion func() string
+	newInformerFactory   func(kubernetes.Interface, string, map[string]string) buildInformerFactory
+	newPodHealthWatcher  func(buildInformerFactory) (podHealthWatcher, error)
 
 	pod         *api.Pod
 	credentials *api.Secret
@@ -284,6 +289,22 @@ type executor struct {
 	remoteStageStatus      shells.StageCommandStatus
 
 	eventsStream watch.Interface
+
+	informerFactory  buildInformerFactory
+	podHealthWatcher podHealthWatcher
+}
+
+//go:generate mockery --name=buildInformerFactory --inpackage
+type buildInformerFactory interface {
+	Core() core.Interface
+	EnsureSynced() error
+	Stop()
+}
+
+//go:generate mockery --name=podHealthWatcher --inpackage
+type podHealthWatcher interface {
+	OnError() <-chan error
+	ForPod(string)
 }
 
 type serviceCreateResponse struct {
@@ -354,6 +375,15 @@ func (s *executor) Prepare(options common.ExecutorPrepareOptions) (err error) {
 	if s.BuildShell.PassFile {
 		return fmt.Errorf("kubernetes doesn't support shells that require script file")
 	}
+
+	namespace := s.configurationOverwrites.namespace
+	buildInformerFactory := s.newInformerFactory(s.kubeClient, namespace, s.buildLabels())
+	podHealthWatcher, err := s.newPodHealthWatcher(buildInformerFactory)
+	if err != nil {
+		return fmt.Errorf("creating pod health watcher: %w", err)
+	}
+	s.informerFactory = buildInformerFactory
+	s.podHealthWatcher = podHealthWatcher
 
 	err = s.waitForServices(options.Context)
 	return err
@@ -640,6 +670,9 @@ func (s *executor) runWithExecLegacy(cmd common.ExecutorCommand) error {
 		}
 		return err
 
+	case err := <-s.podHealthWatcher.OnError():
+		return err
+
 	case <-ctx.Done():
 		return fmt.Errorf("build aborted")
 	}
@@ -739,8 +772,11 @@ func (s *executor) runWithAttach(cmd common.ExecutorCommand) error {
 		if IsKubernetesPodNotFoundError(err) || IsKubernetesPodFailedError(err) || IsKubernetesPodContainerError(err) {
 			return err
 		}
-
 		return &common.BuildError{Inner: err}
+
+	case err := <-s.podHealthWatcher.OnError():
+		return err
+
 	case <-ctx.Done():
 		s.remoteStageStatusMutex.Lock()
 		defer s.remoteStageStatusMutex.Unlock()
@@ -1215,6 +1251,9 @@ func (s *executor) Cleanup() {
 	}
 
 	s.cleanupResources()
+	if s.informerFactory != nil {
+		s.informerFactory.Stop()
+	}
 	closeKubeClient(s.kubeClient)
 	s.AbstractExecutor.Cleanup()
 }
@@ -1908,6 +1947,7 @@ func (s *executor) setupBuildPod(ctx context.Context, initContainers []api.Conta
 	if err != nil {
 		return err
 	}
+	s.podHealthWatcher.ForPod(podConfig.Name)
 
 	s.BuildLogger.Debugln("Checking for ImagePullSecrets or ServiceAccount existence")
 	err = s.checkDependantResources(ctx)
@@ -1995,12 +2035,7 @@ func (s *executor) checkDependantResources(ctx context.Context) error {
 	return nil
 }
 
-func (s *executor) createPodConfigPrepareOpts(initContainers []api.Container) (podConfigPrepareOpts, error) {
-	podServices, err := s.preparePodServices()
-	if err != nil {
-		return podConfigPrepareOpts{}, err
-	}
-
+func (s *executor) buildLabels() map[string]string {
 	// We set a default label to the pod. This label will be used later
 	// by the services, to link each service to the pod
 	labels := map[string]string{"pod": s.Build.ProjectUniqueName()}
@@ -2010,6 +2045,16 @@ func (s *executor) createPodConfigPrepareOpts(initContainers []api.Container) (p
 	for key, val := range s.configurationOverwrites.podLabels {
 		labels[key] = sanitizeLabel(s.Build.Variables.ExpandValue(val))
 	}
+	return labels
+}
+
+func (s *executor) createPodConfigPrepareOpts(initContainers []api.Container) (podConfigPrepareOpts, error) {
+	podServices, err := s.preparePodServices()
+	if err != nil {
+		return podConfigPrepareOpts{}, err
+	}
+
+	labels := s.buildLabels()
 
 	annotations := map[string]string{
 		"job." + k8sAnnotationPrefix + "id":         strconv.FormatInt(s.Build.ID, 10),
@@ -3063,6 +3108,12 @@ func newExecutor() *executor {
 		},
 		getKubeConfig:        getKubeClientConfig,
 		windowsKernelVersion: os_helpers.LocalKernelVersion,
+		newInformerFactory: func(client kubernetes.Interface, namespace string, labels map[string]string) buildInformerFactory {
+			return informers.NewBuildInformerFactory(client, namespace, labels)
+		},
+		newPodHealthWatcher: func(informerFactory buildInformerFactory) (podHealthWatcher, error) {
+			return health.NewWatcher(informerFactory)
+		},
 	}
 
 	e.newLogProcessor = func() logProcessor {
