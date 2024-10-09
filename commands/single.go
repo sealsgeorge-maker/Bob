@@ -101,8 +101,22 @@ func (r *RunSingleCommand) processBuild(data common.ExecutorData, provider commo
 		&r.RunnerConfig,
 	)
 	job, healthy := manager.RequestJob(context.Background(), nil)
+	if !healthy {
+		logrus.Println("Runner is not healthy!")
+		select {
+		case <-time.After(common.NotHealthyCheckInterval * time.Second):
+		case <-abortSignal:
+		}
+
+		return nil
+	}
+
 	if job == nil {
-		r.waitForJob(healthy, abortSignal)
+		select {
+		case <-time.After(common.CheckInterval):
+		case <-abortSignal:
+		}
+
 		return nil
 	}
 
@@ -140,22 +154,6 @@ func (r *RunSingleCommand) processBuild(data common.ExecutorData, provider commo
 	r.postBuild()
 
 	return err
-}
-
-func (r *RunSingleCommand) waitForJob(healthy bool, abortSignal chan os.Signal) {
-	var sleep time.Duration
-
-	if healthy {
-		sleep = common.CheckInterval
-	} else {
-		logrus.Println("Runner is not healthy!")
-		sleep = common.NotHealthyCheckInterval * time.Second
-	}
-
-	select {
-	case <-time.After(sleep):
-	case <-abortSignal:
-	}
 }
 
 func (r *RunSingleCommand) checkFinishedConditions() {

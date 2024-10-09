@@ -804,15 +804,15 @@ func (mr *RunCommand) processRunner(id int, runner *common.RunnerConfig, runners
 func (mr *RunCommand) processBuildOnRunner(
 	runnerConfig *common.RunnerConfig,
 	runners chan *common.RunnerConfig,
-	provider common.ExecutorProvider,
+	executorProvider common.ExecutorProvider,
 	executorData common.ExecutorData,
 ) error {
-	buildSession, sessionInfo, err := mr.createSession(provider)
+	buildSession, sessionInfo, err := mr.createSession(executorProvider)
 	if err != nil {
 		return err
 	}
 
-	storeProvider, err := common.GetStoreProvider(provider, runnerConfig)
+	storeProvider, err := common.GetStoreProvider(executorProvider, runnerConfig)
 	if err != nil {
 		return err
 	}
@@ -951,7 +951,7 @@ func (mr *RunCommand) requestJob(
 ) (common.JobTrace, *common.Job, error) {
 	runner.Log().Debug("Acquiring request slot")
 	if !mr.buildsHelper.acquireRequest(runner) {
-		runner.Log().Debugln("Failed to request job: runner requestConcurrency meet")
+		runner.Log().Debugln("Failed to request job: runner requestConcurrency met")
 		return nil, nil, nil
 	}
 	defer mr.buildsHelper.releaseRequest(runner)
