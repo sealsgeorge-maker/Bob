@@ -1200,7 +1200,7 @@ Job succeeded
 
 </details>
 
-### Run Podman as a non-root user with non-root container processes
+### Run Podman as a non-root user with privileges
 
 To run Podman as a non-root user with non-root container processes, make the following changes:
 
@@ -1601,6 +1601,17 @@ Job succeeded
 
 </details>
 
+
+### Run Podman in rootless mode on OpenShift
+
+In order to run rootless Podman without privileges containers, we recommend you following the steps laid out in this excellent article from RedHat: [Build container images in OpenShift using Podman as a GitLab runner](https://developers.redhat.com/articles/2024/10/01/build-container-images-openshift-using-podman-gitlab-runner)
+
+### Run Podman in rootless mode on vanilla Kubernetes
+
+At the time of writing, running rootless Podman without privileges, requires:
+
+* The Kubernetes cluster using `CRI-O` as runtime engine
+* Ability to use `fuse-overlayfs` inside of the container
 ## Specify which user runs the job
 
 By default, the runner runs jobs as the `root` user within the container. To specify a different, non-root user to run the job, use the `USER` directive in the Dockerfile of the Docker image.
