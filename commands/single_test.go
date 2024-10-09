@@ -136,6 +136,7 @@ func mockingExecutionStack(
 	p.On("Create").Return(&e).Times(maxBuilds)
 	p.On("Acquire", mock.Anything).Return(&common.MockExecutorData{}, nil).Times(maxBuilds)
 	p.On("Release", mock.Anything, mock.Anything).Return(nil).Times(maxBuilds)
+	p.On("GetStore", mock.Anything).Return(common.NoopJobStore{}).Times(maxBuilds)
 
 	// Executor
 	e.On("Prepare", mock.Anything, mock.Anything, mock.Anything).Return(nil).Times(maxBuilds)
