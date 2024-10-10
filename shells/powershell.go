@@ -76,6 +76,7 @@ type PsWriter struct {
 	EOL           string
 	PassFile      bool
 	resolvePaths  bool
+	fullControl   bool
 
 	useJSONInitializationTermination bool
 }
@@ -91,6 +92,7 @@ func NewPsWriter(b *PowerShell, info common.ShellScriptInfo) *PsWriter {
 		// the feature flag FF_USE_LEGACY_KUBERNETES_EXECUTION_STRATEGY is set to false
 		useJSONInitializationTermination: info.Build.Runner.Executor == common.ExecutorKubernetes &&
 			!info.Build.IsFeatureFlagOn(featureflags.UseLegacyKubernetesExecutionStrategy),
+		fullControl: !info.Build.IsFeatureFlagOn(featureflags.DisablePowershellBuildFullControl),
 	}
 }
 
@@ -407,6 +409,12 @@ func (p *PsWriter) Cd(path string) {
 
 func (p *PsWriter) MkDir(path string) {
 	p.Linef("New-Item -ItemType directory -Force -Path %s | out-null", p.resolvePath(path))
+
+	if p.fullControl {
+		p.Line("echo $($env:USERNAME)")
+		p.ifInTryCatch(fmt.Sprintf("icacls %s /grant \"$($env:USERNAME):(OI)(CI)F\" /T /C *>&1 | Out-Null", p.resolvePath(path)))
+		p.EndIf()
+	}
 }
 
 func (p *PsWriter) MkTmpDir(name string) string {

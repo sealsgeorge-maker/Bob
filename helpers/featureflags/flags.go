@@ -42,6 +42,7 @@ const (
 	UseLegacyGCSCacheAdapter             string = "FF_USE_LEGACY_GCS_CACHE_ADAPTER"
 	DisableUmaskForKubernetesExecutor    string = "FF_DISABLE_UMASK_FOR_KUBERNETES_EXECUTOR"
 	UseLegacyS3CacheAdapter              string = "FF_USE_LEGACY_S3_CACHE_ADAPTER"
+	DisablePowershellBuildFullControl    string = "FF_DISABLE_POWERSHELL_BUILD_FULL_CONTROL"
 )
 
 type FeatureFlag struct {
@@ -352,6 +353,13 @@ var flags = []FeatureFlag{
 		Deprecated:   false,
 		Description: "When enabled, the legacy S3 Cache adapter is used. When disabled (default), a newer S3 Cache adapter is used which uses Amazon's S3 SDK " +
 			"for authentication. This should resolve authentication problems in environments that the legacy adapter struggled with, such as custom STS endpoints.",
+	},
+	{
+		Name:         DisablePowershellBuildFullControl,
+		DefaultValue: false,
+		Deprecated:   false,
+		Description: "When disabled, Powershell or Powershell Core on Windows won't use 'icacls' to set full permissions for the current user on the build, cache " +
+			"and temporary directories.",
 	},
 }
 
