@@ -6,7 +6,6 @@ import (
 	restclient "k8s.io/client-go/rest"
 
 	"gitlab.com/gitlab-org/gitlab-runner/common"
-	"gitlab.com/gitlab-org/gitlab-runner/executors"
 )
 
 // GetKubeClientConfig is used to export the getKubeClientConfig function for integration tests
@@ -16,16 +15,7 @@ func GetKubeClientConfig(config *common.KubernetesConfig) (kubeConfig *restclien
 
 // NewDefaultExecutorForTest is used to expose the executor to integration tests
 func NewDefaultExecutorForTest() common.Executor {
-	e := &executor{
-		AbstractExecutor: executors.AbstractExecutor{
-			ExecutorOptions: executorOptions,
-		},
-	}
-	e.getKubeConfig = getKubeClientConfig
-	e.newKubeClient = func(config *restclient.Config) (kubernetes.Interface, error) {
-		return kubernetes.NewForConfig(config)
-	}
-	return e
+	return newExecutor()
 }
 
 // nilKubeConfigProvider is a convenience function to inject a nil kubeconfig into the kubernetes executor in tests.
