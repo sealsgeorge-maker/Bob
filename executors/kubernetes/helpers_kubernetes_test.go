@@ -14,7 +14,6 @@ import (
 	restclient "k8s.io/client-go/rest"
 
 	"gitlab.com/gitlab-org/gitlab-runner/common"
-	"gitlab.com/gitlab-org/gitlab-runner/executors"
 	"gitlab.com/gitlab-org/gitlab-runner/helpers"
 )
 
@@ -37,16 +36,7 @@ func fakeKubeClientProvider(fakeKubeClient *fake.Clientset) func(*restclient.Con
 
 // NewDefaultExecutorForTest is used to expose the executor to integration tests
 func NewDefaultExecutorForTest() common.Executor {
-	e := &executor{
-		AbstractExecutor: executors.AbstractExecutor{
-			ExecutorOptions: executorOptions,
-		},
-	}
-	e.getKubeConfig = getKubeClientConfig
-	e.newKubeClient = func(config *restclient.Config) (kubernetes.Interface, error) {
-		return kubernetes.NewForConfig(config)
-	}
-	return e
+	return newExecutor()
 }
 
 func SkipKubectlIntegrationTests(t *testing.T, cmd ...string) {
