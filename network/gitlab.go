@@ -582,6 +582,9 @@ func addTLSData(response *common.JobResponse, tlsData ResponseTLSData) {
 	}
 }
 
+// RequestJob will request a common.JobResponse from the backend. The second return value
+// is whether the runner requesting the job is healthy, meaning that the backend didn't
+// refuse its requests.
 func (n *GitLabClient) RequestJob(
 	ctx context.Context,
 	config common.RunnerConfig,

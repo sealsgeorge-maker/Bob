@@ -819,7 +819,7 @@ func (b *Build) runPrepareStage(
 
 	for tries := 0; tries < PreparationRetries; tries++ {
 		b.setExecutorStageResolver(b.executor.GetCurrentStage)
-		if err := b.initializeJobExecutorState(b.executor); err != nil {
+		if err := b.initializeJobExecutorState(); err != nil {
 			return err
 		}
 
@@ -844,10 +844,10 @@ func (b *Build) runPrepareStage(
 	return err
 }
 
-func (b *Build) initializeJobExecutorState(executor Executor) error {
+func (b *Build) initializeJobExecutorState() error {
 	var statefulExecutor StatefulExecutor
 	var ok bool
-	if statefulExecutor, ok = executor.(StatefulExecutor); !ok {
+	if statefulExecutor, ok = b.executor.(StatefulExecutor); !ok {
 		return nil
 	}
 
@@ -1141,11 +1141,12 @@ func (b *Build) runResolveSecrets() error {
 // The script/resume stages needs to have it disabled only while buildPrepareSectionEnableTrace
 // is running. The executor.Resume method will be called after the Prepare section.
 func (b *Build) buildPrepareSectionEnableTrace(stage BuildStage, prepare func() error) error {
+	err := prepare()
 	if b.Job.State.GetResumedFromStage() == stage {
-		defer b.trace.Enable()
+		b.trace.Enable()
 	}
 
-	return prepare()
+	return err
 }
 
 func (b *Build) runBuildPrepare(options ExecutorPrepareOptions) error {

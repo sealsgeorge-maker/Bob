@@ -15,6 +15,9 @@ type JobManager interface {
 	ProcessJob(buildCredentials *JobCredentials) (JobTrace, error)
 }
 
+// JobTraceProvider is required to facilitate creating a new instance of JobTrace.
+// We need the interface to avoid circular dependencies and to allow for mocking.
+//
 //go:generate mockery --name=JobTraceProvider --inpackage
 type JobTraceProvider interface {
 	New(jobManager JobManager, config RunnerConfig, jobCredentials *JobCredentials, startOffset int64) (JobTrace, error)
@@ -42,6 +45,8 @@ func NewStatefulJobManager(nw Network, store JobStore, traceProvider JobTracePro
 
 // RequestJob requests a job from the store or the network. This method call associates the manager with a job.
 // It must be called first. Calling other methods before RequestJob will result in a panic.
+// The second return value will always be true if a job was restored from storage. Otherwise, if a job was
+// requested from the network, the second return value will be passed through from the network.
 func (s *StatefulJobManager) RequestJob(ctx context.Context, sessionInfo *SessionInfo) (*Job, bool) {
 	job, err := s.store.Request()
 	if err != nil {
