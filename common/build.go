@@ -1554,7 +1554,7 @@ func (b *Build) printRunningWithHeader(trace JobTrace) {
 		))
 	}
 	if featureInfo := b.getFeatureFlagInfo(); featureInfo != "" {
-		logger.Println("  feature flags:", featureInfo)
+		logger.Println("  featurse flags:", featureInfo)
 	}
 }
 
