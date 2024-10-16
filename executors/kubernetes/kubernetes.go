@@ -261,7 +261,7 @@ type executor struct {
 	kubeConfig    *restclient.Config
 
 	windowsKernelVersion func() string
-	newInformerFactory   func(kubernetes.Interface, string, map[string]string) buildInformerFactory
+	newInformerFactory   func(context.Context, kubernetes.Interface, string, map[string]string) buildInformerFactory
 	newPodHealthWatcher  func(buildInformerFactory) (podHealthWatcher, error)
 
 	pod         *api.Pod
@@ -298,7 +298,6 @@ type executor struct {
 type buildInformerFactory interface {
 	Core() core.Interface
 	EnsureSynced() error
-	Stop()
 }
 
 //go:generate mockery --name=podHealthWatcher --inpackage
@@ -376,8 +375,9 @@ func (s *executor) Prepare(options common.ExecutorPrepareOptions) (err error) {
 		return fmt.Errorf("kubernetes doesn't support shells that require script file")
 	}
 
+	buildContext := options.Context
 	namespace := s.configurationOverwrites.namespace
-	buildInformerFactory := s.newInformerFactory(s.kubeClient, namespace, s.buildLabels())
+	buildInformerFactory := s.newInformerFactory(buildContext, s.kubeClient, namespace, s.buildLabels())
 	podHealthWatcher, err := s.newPodHealthWatcher(buildInformerFactory)
 	if err != nil {
 		return fmt.Errorf("creating pod health watcher: %w", err)
@@ -1251,9 +1251,6 @@ func (s *executor) Cleanup() {
 	}
 
 	s.cleanupResources()
-	if s.informerFactory != nil {
-		s.informerFactory.Stop()
-	}
 	closeKubeClient(s.kubeClient)
 	s.AbstractExecutor.Cleanup()
 }
@@ -3103,8 +3100,8 @@ func newExecutor() *executor {
 		},
 		getKubeConfig:        getKubeClientConfig,
 		windowsKernelVersion: os_helpers.LocalKernelVersion,
-		newInformerFactory: func(client kubernetes.Interface, namespace string, labels map[string]string) buildInformerFactory {
-			return informers.NewBuildInformerFactory(client, namespace, labels)
+		newInformerFactory: func(ctx context.Context, client kubernetes.Interface, namespace string, labels map[string]string) buildInformerFactory {
+			return informers.NewBuildInformerFactory(ctx, client, namespace, labels)
 		},
 		newPodHealthWatcher: func(informerFactory buildInformerFactory) (podHealthWatcher, error) {
 			return health.NewWatcher(informerFactory)

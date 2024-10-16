@@ -13,6 +13,7 @@ import (
 	"os"
 	"path"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -20,7 +21,6 @@ import (
 	"gitlab.com/gitlab-org/gitlab-runner/executors/kubernetes/internal/informers"
 
 	v1 "k8s.io/api/core/v1"
-	"k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/client-go/kubernetes"
 	"k8s.io/client-go/tools/cache"
@@ -35,22 +35,10 @@ func TestBuildInformerFactory(t *testing.T) {
 	}
 
 	kubeClient := getKubeClient(t)
+	ctx, cancel := context.WithCancel(context.TODO())
+	defer cancel()
 
-	factory := informers.NewBuildInformerFactory(kubeClient, factoryNamespace, factoryLabels)
-
-	observedPods := []*v1.Pod{}
-	informer := factory.Core().V1().Pods().Informer()
-	_, err := informer.AddEventHandler(cache.ResourceEventHandlerFuncs{
-		AddFunc: func(obj any) {
-			pod, ok := obj.(*v1.Pod)
-			require.True(t, ok, "not a pod")
-			observedPods = append(observedPods, pod)
-		},
-	})
-	assert.NoError(t, err, "registering handler")
-
-	err = factory.EnsureSynced()
-	assert.NoError(t, err, "ensure cache sync")
+	factory := informers.NewBuildInformerFactory(ctx, kubeClient, factoryNamespace, factoryLabels)
 
 	podsToAdd := []*v1.Pod{
 		newPod("kube-public", "wrong-namespace", factoryLabels),
@@ -58,29 +46,51 @@ func TestBuildInformerFactory(t *testing.T) {
 		newPod(factoryNamespace, "wrong-labels", map[string]string{"some": "otherLabel"}),
 	}
 
-	podsToDelete := []*v1.Pod{}
-	t.Cleanup(func() {
-		for _, pod := range podsToDelete {
-			err := kubeClient.CoreV1().Pods(pod.Namespace).Delete(context.TODO(), pod.Name, metav1.DeleteOptions{})
-			if errors.IsNotFound(err) {
-				continue
-			}
-			assert.NoError(t, err, "deleting pod %s/%s", pod.Namespace, pod.Name)
-		}
+	podChecker := func(obj any) {
+		pod, ok := obj.(*v1.Pod)
+		assert.True(t, ok, "not a pod")
+		assert.Equal(t, factoryNamespace, pod.GetNamespace(), "got pod in unexpected namespace")
+		assert.Contains(t, pod.GetName(), "this-is-the-one", "got pod with unexpected name")
+		assert.Equal(t, factoryLabels, pod.GetLabels(), "got pod with unexpected labels")
+	}
+
+	addedPodCount := 0
+	informer := factory.Core().V1().Pods().Informer()
+	_, err := informer.AddEventHandler(cache.ResourceEventHandlerFuncs{
+		AddFunc: func(obj any) {
+			addedPodCount++
+			podChecker(obj)
+		},
+		DeleteFunc: podChecker,
+		UpdateFunc: func(oldObj, newObj any) {
+			podChecker(oldObj)
+			podChecker(newObj)
+		},
 	})
+	assert.NoError(t, err, "registering handler")
+
+	err = factory.EnsureSynced()
+	assert.NoError(t, err, "ensure cache sync")
+
+	podsToDelete := []*v1.Pod{}
 
 	for _, pod := range podsToAdd {
-		newPod, err := kubeClient.CoreV1().Pods(pod.Namespace).Create(context.TODO(), pod, metav1.CreateOptions{})
-		require.NoError(t, err, "creating pod %s/%s", pod.Namespace, pod.Name)
+		newPod, err := kubeClient.CoreV1().Pods(pod.Namespace).Create(ctx, pod, metav1.CreateOptions{})
+		assert.NoError(t, err, "creating pod %s/%s", pod.Namespace, pod.Name)
 		podsToDelete = append(podsToDelete, newPod)
 	}
 
-	factory.Stop()
-	assert.True(t, informer.IsStopped(), "informer not stopped")
-
-	if assert.Len(t, observedPods, 1) {
-		assert.Contains(t, observedPods[0].Name, "this-is-the-one", "wrong pod name")
+	for _, pod := range podsToDelete {
+		err := kubeClient.CoreV1().Pods(pod.Namespace).Delete(ctx, pod.Name, metav1.DeleteOptions{})
+		assert.NoError(t, err, "deleting pod %s/%s", pod.Namespace, pod.Name)
 	}
+
+	// canceling the context triggers a shutdown of all informer go-routines and a shutdown of the shared informer
+	// factory
+	cancel()
+	assert.Eventually(t, informer.IsStopped, time.Second*3, time.Millisecond, "informer should shut down")
+
+	assert.EqualValues(t, 1, addedPodCount, "expected exactly one pod to be created")
 }
 
 func getKubeClient(t *testing.T) kubernetes.Interface {
