@@ -50,11 +50,6 @@ func (_m *mockBuildInformerFactory) EnsureSynced() error {
 	return r0
 }
 
-// Stop provides a mock function with given fields:
-func (_m *mockBuildInformerFactory) Stop() {
-	_m.Called()
-}
-
 // newMockBuildInformerFactory creates a new instance of mockBuildInformerFactory. It also registers a testing interface on the mock and a cleanup function to assert the mocks expectations.
 // The first argument is typically a *testing.T value.
 func newMockBuildInformerFactory(t interface {

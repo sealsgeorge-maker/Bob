@@ -1065,10 +1065,6 @@ func TestCleanup(t *testing.T) {
 			ex.services = test.Services
 			ex.configurationOverwrites = &overwrites{namespace: "test-ns"}
 
-			mockBuildInformerFactory := newMockBuildInformerFactory(t)
-			mockBuildInformerFactory.On("Stop").Once()
-			ex.informerFactory = mockBuildInformerFactory
-
 			errored := false
 			buildTrace := FakeBuildTrace{
 				testWriter: testWriter{
@@ -7462,6 +7458,8 @@ func TestContainerPullPolicies(t *testing.T) {
 	for tn, tc := range testCases {
 		t.Run(tn, func(t *testing.T) {
 			fakeKubeClient := testclient.NewSimpleClientset()
+			ctx, cancel := context.WithCancel(context.TODO())
+			defer cancel()
 
 			runnerConfig := &common.RunnerConfig{
 				RunnerSettings: common.RunnerSettings{
@@ -7490,8 +7488,9 @@ func TestContainerPullPolicies(t *testing.T) {
 			executor.newKubeClient = fakeKubeClientProvider(fakeKubeClient)
 
 			prepareOptions := common.ExecutorPrepareOptions{
-				Config: runnerConfig,
-				Build:  build,
+				Config:  runnerConfig,
+				Build:   build,
+				Context: ctx,
 			}
 
 			err := executor.Prepare(prepareOptions)
@@ -7516,12 +7515,13 @@ func TestContainerPullPolicies(t *testing.T) {
 	}
 }
 
-func TestPodHealthWatcherSetupAndTeardown(t *testing.T) {
+func TestPodHealthWatcherSetup(t *testing.T) {
+	buildCtx := context.TODO()
+
 	fakeKubeClient := testclient.NewSimpleClientset()
 	fakeBuildInformerFactory := newMockBuildInformerFactory(t)
 	fakePodHealthWatcher := newMockPodHealthWatcher(t)
 
-	fakeBuildInformerFactory.On("Stop").Once()
 	fakePodHealthWatcher.On("ForPod", mock.AnythingOfType("string")).Once()
 
 	executor := newExecutor()
@@ -7541,32 +7541,30 @@ func TestPodHealthWatcherSetupAndTeardown(t *testing.T) {
 		},
 	}
 
-	executor.newInformerFactory = func(c kubernetes.Interface, namespace string, labels map[string]string) buildInformerFactory {
+	executor.newInformerFactory = func(ctx context.Context, c kubernetes.Interface, namespace string, labels map[string]string) buildInformerFactory {
+		assert.Equal(t, buildCtx, ctx, "expected the correct context to be passed in")
 		assert.Equal(t, fakeKubeClient, c, "expected the correct kube client to be passed in")
 		assert.Equal(t, "some-namespace", namespace)
 		assert.NotEmpty(t, labels["pod"], "expected a 'pod' label")
 		assert.Equal(t, "acme", labels["corp"], "expected a 'corp' label")
-
 		return fakeBuildInformerFactory
 	}
 	executor.newPodHealthWatcher = func(f buildInformerFactory) (podHealthWatcher, error) {
 		assert.Equal(t, fakeBuildInformerFactory, f, "expected the correct factory to be passed in")
-
 		return fakePodHealthWatcher, nil
 	}
 
 	prepareOptions := common.ExecutorPrepareOptions{
-		Build:  build,
-		Config: build.Runner,
+		Build:   build,
+		Config:  build.Runner,
+		Context: buildCtx,
 	}
 
 	err := executor.Prepare(prepareOptions)
 	require.NoError(t, err, "preparing executor")
 
-	err = executor.setupBuildPod(context.TODO(), nil)
+	err = executor.setupBuildPod(buildCtx, nil)
 	require.NoError(t, err, "setting up build pod")
-
-	assert.NotPanics(t, executor.Cleanup)
 }
 
 func getActionObjects[T kuberuntime.Object](actions []k8stesting.Action, verb string) []T {

@@ -54,8 +54,10 @@ func TestPodHealthWatcher_OnError(t *testing.T) {
 	for tn, tc := range tests {
 		t.Run(tn, func(t *testing.T) {
 			kubeClient := fake.NewSimpleClientset()
-			ctx := context.TODO()
-			factory := informers.NewBuildInformerFactory(kubeClient, podNamespace, nil)
+			ctx, cancel := context.WithCancel(context.TODO())
+			defer cancel()
+
+			factory := informers.NewBuildInformerFactory(ctx, kubeClient, podNamespace, nil)
 
 			podWatcher, err := health.NewWatcher(factory)
 			assert.NoError(t, err)
