@@ -21,7 +21,7 @@ const (
 	podName      = "some-pod"
 )
 
-func TestPodHealthWatcher_OnError(t *testing.T) {
+func TestPodHealthWatcher_TerminalErrors(t *testing.T) {
 	tests := map[string]struct {
 		pod         *v1.Pod
 		expectedErr string
@@ -65,12 +65,13 @@ func TestPodHealthWatcher_OnError(t *testing.T) {
 
 			podWatcher.ForPod(podName)
 
-			podErr := podWatcher.OnError()
+			podErrs := podWatcher.TerminalErrors()
+			defer podErrs.Stop()
 
 			_, err = kubeClient.CoreV1().Pods(tc.pod.Namespace).Create(ctx, tc.pod, metav1.CreateOptions{})
 			assert.NoError(t, err, "pod creation")
 
-			err = waitForError(podErr, 20*time.Millisecond)
+			err = waitForError(podErrs.Events(), 20*time.Millisecond)
 
 			if tc.expectedErr == "" {
 				assert.NoError(t, err)

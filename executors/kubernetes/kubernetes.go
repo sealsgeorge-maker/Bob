@@ -40,6 +40,7 @@ import (
 	"gitlab.com/gitlab-org/gitlab-runner/executors/kubernetes/internal/informers"
 	"gitlab.com/gitlab-org/gitlab-runner/executors/kubernetes/internal/pods/health"
 	"gitlab.com/gitlab-org/gitlab-runner/executors/kubernetes/internal/pull"
+	"gitlab.com/gitlab-org/gitlab-runner/helpers/broadcast"
 	"gitlab.com/gitlab-org/gitlab-runner/helpers/container/helperimage"
 	"gitlab.com/gitlab-org/gitlab-runner/helpers/dns"
 	"gitlab.com/gitlab-org/gitlab-runner/helpers/docker/auth"
@@ -302,7 +303,7 @@ type buildInformerFactory interface {
 
 //go:generate mockery --name=podHealthWatcher --inpackage
 type podHealthWatcher interface {
-	OnError() <-chan error
+	TerminalErrors() *broadcast.Subscription[error]
 	ForPod(string)
 }
 
@@ -661,6 +662,9 @@ func (s *executor) runWithExecLegacy(cmd common.ExecutorCommand) error {
 	defer stdout.Close()
 	defer stderr.Close()
 
+	podErrs := s.podHealthWatcher.TerminalErrors()
+	defer podErrs.Stop()
+
 	select {
 	case err := <-s.runInContainerWithExec(ctx, containerName, containerCommand, cmd.Script, stdout, stderr):
 		s.BuildLogger.Debugln(fmt.Sprintf("Container %q exited with error: %v", containerName, err))
@@ -670,7 +674,7 @@ func (s *executor) runWithExecLegacy(cmd common.ExecutorCommand) error {
 		}
 		return err
 
-	case err := <-s.podHealthWatcher.OnError():
+	case err := <-podErrs.Events():
 		return err
 
 	case <-ctx.Done():
@@ -759,6 +763,9 @@ func (s *executor) runWithAttach(cmd common.ExecutorCommand) error {
 
 	podStatusCh := s.watchPodStatus(ctx, &podContainerStatusChecker{shouldCheckContainerFilter: isNotServiceContainer})
 
+	podErrs := s.podHealthWatcher.TerminalErrors()
+	defer podErrs.Stop()
+
 	select {
 	case err := <-s.runInContainer(ctx, cmd.Stage, containerName, containerCommand):
 		s.BuildLogger.Debugln(fmt.Sprintf("Container %q exited with error: %v", containerName, err))
@@ -774,7 +781,7 @@ func (s *executor) runWithAttach(cmd common.ExecutorCommand) error {
 		}
 		return &common.BuildError{Inner: err}
 
-	case err := <-s.podHealthWatcher.OnError():
+	case err := <-podErrs.Events():
 		return err
 
 	case <-ctx.Done():
