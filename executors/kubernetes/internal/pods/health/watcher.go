@@ -6,7 +6,7 @@ import (
 
 	"gitlab.com/gitlab-org/gitlab-runner/common"
 	"gitlab.com/gitlab-org/gitlab-runner/executors/kubernetes/internal/pull"
-	"gitlab.com/gitlab-org/gitlab-runner/helpers"
+	"gitlab.com/gitlab-org/gitlab-runner/helpers/broadcast"
 
 	v1 "k8s.io/api/core/v1"
 	"k8s.io/client-go/informers/core"
@@ -15,7 +15,7 @@ import (
 
 type Watcher struct {
 	podName          string
-	errorBroadcaster *helpers.Broadcaster[error]
+	errorBroadcaster *broadcast.Broadcaster[error]
 }
 
 type InformerFactory interface {
@@ -26,7 +26,7 @@ type InformerFactory interface {
 // NewWatcher is watching a pod throughout it's lifetime by using the build informer factory.
 func NewWatcher(informerFactory InformerFactory) (*Watcher, error) {
 	watcher := &Watcher{
-		errorBroadcaster: &helpers.Broadcaster[error]{},
+		errorBroadcaster: &broadcast.Broadcaster[error]{},
 	}
 
 	// we don't keep track of the handler registration, as we don't deregister this handler ever
@@ -73,8 +73,8 @@ func (hw *Watcher) ForPod(podName string) {
 	}
 }
 
-// OnError signals "subscribers" that an error with the pod occurred.
-func (hw *Watcher) OnError() <-chan error {
+// TerminalErrors signals "subscribers" that an error with the pod occurred.
+func (hw *Watcher) TerminalErrors() *broadcast.Subscription[error] {
 	return hw.errorBroadcaster.Subscribe()
 }
 
