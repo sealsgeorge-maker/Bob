@@ -34,7 +34,7 @@ func main() {
 		root = os.Args[1]
 	}
 
-	docsFilePath := filepath.Join(root, "docs/configuration/feature-flags.md")
+	docsFilePath := filepath.Join(root, "docs/en-us/configuration/feature-flags.md")
 
 	fileContent := getFileContent(docsFilePath)
 	tableContent := prepareTable()

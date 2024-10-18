@@ -18,7 +18,7 @@ const (
 	endTablePlaceholder      = "<!-- k8s_api_permissions_list_end -->"
 	startRoleYamlPlaceholder = "<!-- k8s_api_permissions_role_yaml_start -->"
 	endRoleYamlPlaceholder   = "<!-- k8s_api_permissions_role_yaml_end -->"
-	docsFilePath             = "docs/executors/kubernetes/_index.md"
+	docsFilePath             = "docs/en-us/executors/kubernetes/_index.md"
 )
 
 var tableTemplate = fmt.Sprintf(` %s

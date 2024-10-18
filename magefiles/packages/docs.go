@@ -17,7 +17,7 @@ import (
 const (
 	startSupportedOSDocs = "<!-- supported_os_versions_list_start -->"
 	endSupportedOSDocs   = "<!-- supported_os_versions_list_end -->"
-	docsFilePath         = "docs/install/linux-repository.md"
+	docsFilePath         = "docs/en-us/install/linux-repository.md"
 )
 
 // This type is to reuse existing code that would otherwise cause a circular dependency.
