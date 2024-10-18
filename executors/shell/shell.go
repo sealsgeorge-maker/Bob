@@ -1,6 +1,7 @@
 package shell
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -9,6 +10,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"time"
 
 	"github.com/sirupsen/logrus"
 
@@ -17,6 +19,7 @@ import (
 	"gitlab.com/gitlab-org/gitlab-runner/executors"
 	"gitlab.com/gitlab-org/gitlab-runner/helpers/featureflags"
 	"gitlab.com/gitlab-org/gitlab-runner/helpers/process"
+	"gitlab.com/gitlab-org/gitlab-runner/shells"
 )
 
 var newProcessKillWaiter = process.NewOSKillWait
@@ -76,23 +79,11 @@ func (s *executor) Run(cmd common.ExecutorCommand) error {
 		UseWindowsJobObject:             s.Build.IsFeatureFlagOn(featureflags.UseWindowsJobObject),
 	}
 
-	args := s.BuildShell.Arguments
-	stdin, args, cleanup, err := s.shellScriptArgs(cmd, args)
+	c, cleanup, err := s.executeScript(cmd, cmdOpts)
 	if err != nil {
 		return err
 	}
 	defer cleanup()
-
-	cmdOpts.Stdin = stdin
-
-	// Create execution command
-	c := newCommander(s.BuildShell.Command, args, cmdOpts)
-
-	// Start a process
-	err = c.Start()
-	if err != nil {
-		return fmt.Errorf("failed to start process: %w", err)
-	}
 
 	// Wait for process to finish
 	waitCh := make(chan error, 1)
@@ -110,10 +101,57 @@ func (s *executor) Run(cmd common.ExecutorCommand) error {
 	case err = <-waitCh:
 		return err
 	case <-cmd.Context.Done():
+		if s.Shell().Shell == shells.SNPowershell {
+			return s.killStageProcess(c.Process().Pid, cmd, cmdOpts)
+		}
 		logger := common.NewProcessLoggerAdapter(s.BuildLogger)
 		return newProcessKillWaiter(logger, s.Config.GetGracefulKillTimeout(), s.Config.GetForceKillTimeout()).
 			KillAndWait(c, waitCh)
 	}
+}
+
+func (s *executor) executeScript(
+	cmd common.ExecutorCommand,
+	cmdOpts process.CommandOptions,
+) (process.Commander, func(), error) {
+	args := s.BuildShell.Arguments
+	stdin, args, cleanup, err := s.shellScriptArgs(cmd, args)
+	if err != nil {
+		return nil, cleanup, err
+	}
+
+	cmdOpts.Stdin = stdin
+
+	// Create execution command
+	c := newCommander(s.BuildShell.Command, args, cmdOpts)
+
+	// Start a process
+	err = c.Start()
+	if err != nil {
+		return c, cleanup, fmt.Errorf("failed to start process: %w", err)
+	}
+
+	return c, cleanup, nil
+}
+
+func (s *executor) killStageProcess(pid int, cmd common.ExecutorCommand, cmdOpts process.CommandOptions) error {
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
+	defer cancel()
+
+	script := shells.PowershellStageProcessesKillerScript(fmt.Sprintf("%d", pid))
+	cancellationCmd := common.ExecutorCommand{
+		Predefined: cmd.Predefined,
+		Script:     script,
+		Context:    ctx,
+	}
+
+	c, cleanup, err := s.executeScript(cancellationCmd, cmdOpts)
+	if err != nil {
+		return err
+	}
+	defer cleanup()
+
+	return c.Wait()
 }
 
 func (s *executor) shellScriptArgs(cmd common.ExecutorCommand, args []string) (io.Reader, []string, func(), error) {
