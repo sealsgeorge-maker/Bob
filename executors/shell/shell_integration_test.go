@@ -40,8 +40,6 @@ func TestMain(m *testing.M) {
 		os.Exit(code)
 	}()
 
-	fmt.Println("Compiling gitlab-runner binary for tests")
-
 	targetDir, err := os.MkdirTemp("", "test_executor")
 	if err != nil {
 		panic("Error on preparing tmp directory for test executor binary")
