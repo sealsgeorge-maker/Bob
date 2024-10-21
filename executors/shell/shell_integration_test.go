@@ -2102,11 +2102,7 @@ func TestCredSetup(t *testing.T) {
 	for _, test := range tests {
 		name := fmt.Sprintf("tokens:%t", test.gitUrlsWithoutTokens)
 		t.Run(name, func(t *testing.T) {
-			t.Parallel()
-
 			shellstest.OnEachShell(t, func(t *testing.T, shell string) {
-				t.Parallel()
-
 				jobResponse, err := common.GetRemoteBuildResponse(listGitConfig(t, shell, markerForBuild))
 				require.NoError(t, err)
 
