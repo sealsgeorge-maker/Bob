@@ -15,25 +15,21 @@ type JobManager interface {
 	ProcessJob(buildCredentials *JobCredentials) (JobTrace, error)
 }
 
-// JobTraceProvider is required to facilitate creating a new instance of JobTrace.
+// JobTraceProviderFunc is required to facilitate creating a new instance of JobTrace.
 // We need the interface to avoid circular dependencies and to allow for mocking.
-//
-//go:generate mockery --name=JobTraceProvider --inpackage
-type JobTraceProvider interface {
-	New(jobManager JobManager, config RunnerConfig, jobCredentials *JobCredentials, startOffset int64) (JobTrace, error)
-}
+type JobTraceProviderFunc func(jobManager JobManager, config RunnerConfig, jobCredentials *JobCredentials, startOffset int64) (JobTrace, error)
 
 type StatefulJobManager struct {
 	nw            Network
 	store         JobStore
-	traceProvider JobTraceProvider
+	traceProvider JobTraceProviderFunc
 	config        *RunnerConfig
 	logger        logrus.FieldLogger
 
 	job *Job
 }
 
-func NewStatefulJobManager(nw Network, store JobStore, traceProvider JobTraceProvider, config *RunnerConfig) *StatefulJobManager {
+func NewStatefulJobManager(nw Network, store JobStore, traceProvider JobTraceProviderFunc, config *RunnerConfig) *StatefulJobManager {
 	return &StatefulJobManager{
 		nw:            nw,
 		store:         store,
@@ -69,7 +65,7 @@ func (s *StatefulJobManager) RequestJob(ctx context.Context, sessionInfo *Sessio
 }
 
 func (s *StatefulJobManager) ProcessJob(credentials *JobCredentials) (JobTrace, error) {
-	trace, err := s.traceProvider.New(s, *s.config, credentials, s.job.State.GetSentTrace())
+	trace, err := s.traceProvider(s, *s.config, credentials, s.job.State.GetSentTrace())
 	if err != nil {
 		return nil, err
 	}

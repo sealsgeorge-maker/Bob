@@ -20,7 +20,7 @@ type RunSingleCommand struct {
 	common.RunnerConfig
 
 	network       common.Network
-	traceProvider common.JobTraceProvider
+	traceProvider common.JobTraceProviderFunc
 
 	WaitTimeout      int `long:"wait-timeout" description:"How long to wait in seconds before receiving the first job"`
 	lastBuild        time.Time
@@ -251,6 +251,6 @@ func (r *RunSingleCommand) getShutdownTimeout() time.Duration {
 func init() {
 	common.RegisterCommand2("run-single", "start single runner", &RunSingleCommand{
 		network:       network.NewGitLabClient(),
-		traceProvider: network.ClientJobTraceProvider{},
+		traceProvider: network.ClientJobTraceProviderFunc,
 	})
 }

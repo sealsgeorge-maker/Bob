@@ -67,10 +67,6 @@ func TestProcessRunner_BuildLimit(t *testing.T) {
 	close(ch)
 	mJobTrace.On("Done").Return((<-chan struct{})(ch))
 
-	mJobTraceProvider := common.NewMockJobTraceProvider(t)
-	defer mJobTraceProvider.AssertExpectations(t)
-	mJobTraceProvider.On("New", mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return(&mJobTrace, nil)
-
 	mNetwork := common.MockNetwork{}
 	defer mNetwork.AssertExpectations(t)
 	mNetwork.On("RequestJob", mock.Anything, mock.Anything, mock.Anything).Return(&jobData, true)
@@ -102,9 +98,11 @@ func TestProcessRunner_BuildLimit(t *testing.T) {
 	common.RegisterExecutorProvider("multi-runner-build-limit", &p)
 
 	cmd := RunCommand{
-		network:          &mNetwork,
-		buildsHelper:     newBuildsHelper(),
-		jobTraceProvider: mJobTraceProvider,
+		network:      &mNetwork,
+		buildsHelper: newBuildsHelper(),
+		jobTraceProvider: func(_ common.JobManager, _ common.RunnerConfig, _ *common.JobCredentials, _ int64) (common.JobTrace, error) {
+			return &mJobTrace, nil
+		},
 		configOptionsWithListenAddress: configOptionsWithListenAddress{
 			configOptions: configOptions{
 				config: &common.Config{

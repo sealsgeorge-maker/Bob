@@ -472,10 +472,7 @@ func (c *clientJobTrace) Done() <-chan struct{} {
 	return c.finished
 }
 
-type ClientJobTraceProvider struct {
-}
-
-func (ClientJobTraceProvider) New(
+func ClientJobTraceProviderFunc(
 	jobManager common.JobManager,
 	config common.RunnerConfig,
 	jobCredentials *common.JobCredentials,

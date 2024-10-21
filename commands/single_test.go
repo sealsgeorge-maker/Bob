@@ -117,12 +117,6 @@ func mockingExecutionStack(
 	jobTrace.SetCancelFunc(cancel)
 	jobTrace.SetAbortFunc(cancel)
 
-	mockTraceProvider := common.NewMockJobTraceProvider(t)
-	newTrace := mockTraceProvider.On("New", mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return(&jobTrace, nil).Times(maxBuilds)
-	if job != nil {
-		newTrace.Run(job)
-	}
-
 	mockNetwork := common.MockNetwork{}
 	mockNetwork.On("RequestJob", mock.Anything, mock.Anything, mock.Anything).Return(&jobData, true).Times(maxBuilds)
 
@@ -151,11 +145,12 @@ func mockingExecutionStack(
 
 	single := newRunSingleCommand(executorName, &mockNetwork)
 	single.MaxBuilds = maxBuilds
-	single.traceProvider = mockTraceProvider
+	single.traceProvider = func(_ common.JobManager, _ common.RunnerConfig, _ *common.JobCredentials, _ int64) (common.JobTrace, error) {
+		return &jobTrace, nil
+	}
 	cleanup := func() {
 		e.AssertExpectations(t)
 		p.AssertExpectations(t)
-		mockTraceProvider.AssertExpectations(t)
 		mockNetwork.AssertExpectations(t)
 		cancel()
 	}

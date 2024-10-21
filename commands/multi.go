@@ -103,7 +103,7 @@ type RunCommand struct {
 
 	failuresCollector    *prometheus_helper.FailuresCollector
 	apiRequestsCollector prometheus.Collector
-	jobTraceProvider     common.JobTraceProvider
+	jobTraceProvider     common.JobTraceProviderFunc
 
 	sessionServer *session.Server
 
@@ -1368,7 +1368,7 @@ func init() {
 		ServiceName:          defaultServiceName,
 		network:              network.NewGitLabClientWithAPIRequestsCollector(apiRequestsCollector),
 		apiRequestsCollector: apiRequestsCollector,
-		jobTraceProvider:     network.ClientJobTraceProvider{},
+		jobTraceProvider:     network.ClientJobTraceProviderFunc,
 		prometheusLogHook:    prometheus_helper.NewLogHook(),
 		failuresCollector:    prometheus_helper.NewFailuresCollector(),
 		healthHelper:         newHealthHelper(),
