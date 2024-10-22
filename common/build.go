@@ -902,7 +902,8 @@ func (b *Build) getTerminalTimeout(ctx context.Context, timeout time.Duration) t
 // is used as the failure reason.
 func (b *Build) setTraceStatus(trace JobTrace, err error) {
 	logger := buildlogger.New(trace, b.Log().WithFields(logrus.Fields{
-		"duration_s": b.Duration().Seconds(),
+		"duration_s":   b.Duration().Seconds(),
+		"job_finished": true,
 	}), buildlogger.Options{Timestamping: b.IsFeatureFlagOn(featureflags.UseTimestamps)})
 	defer logger.Close()
 
