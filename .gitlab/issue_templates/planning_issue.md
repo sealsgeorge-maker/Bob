@@ -54,7 +54,7 @@ display: table
 fields: title, epic, assignees, healthStatus, state, labels("workflow::*")
 ---
 
-project="gitlab-org/gitlab-runner" and milestone = "%%.%" and label=("stretch", "Category:Runner Core") and opened=true
+group="gitlab-org" and label=("group::runner", "Stretch", "Category:Runner Core") and opened=true
 
 ```
 
