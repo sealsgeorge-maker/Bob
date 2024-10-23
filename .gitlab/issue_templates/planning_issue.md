@@ -15,7 +15,7 @@ Update milestone placeholders below
 ```glql
 ---
 display: table
-fields: title, epic, assignees, healthStatus, state
+fields: title, epic, assignees, healthStatus, state, labels("workflow::*")
 ---
 
 project="gitlab-org/gitlab-runner" and milestone = "%%.%" and label = ("type::bug", "Category:Runner Core")
@@ -27,10 +27,10 @@ project="gitlab-org/gitlab-runner" and milestone = "%%.%" and label = ("type::bu
 ```glql
 ---
 display: table
-fields: title, epic, assignees, healthStatus, state
+fields: title, epic, assignees, healthStatus, state, labels("workflow::*")
 ---
 
-project="gitlab-org/gitlab-runner" and milestone = "%%.%" and label= "type::feature" and label="Category:Runner Core"
+project="gitlab-org/gitlab-runner" and milestone = "%%.%" and label = ("type::feature", "Category:Runner Core")
 
 ```
 
@@ -39,10 +39,10 @@ project="gitlab-org/gitlab-runner" and milestone = "%%.%" and label= "type::feat
 ```glql
 ---
 display: table
-fields: title, epic, assignees, healthStatus, state
+fields: title, epic, assignees, healthStatus, state, labels("workflow::*")
 ---
 
-project="gitlab-org/gitlab-runner" and milestone = "%%.%" and label= "type::maintenance" and label="Category:Runner Core"
+project="gitlab-org/gitlab-runner" and milestone = "%%.%" and label=("type::maintenance", "Category:Runner Core")
 
 ```
 
@@ -51,10 +51,10 @@ project="gitlab-org/gitlab-runner" and milestone = "%%.%" and label= "type::main
 ```glql
 ---
 display: table
-fields: title, epic, assignees, healthStatus, state
+fields: title, epic, assignees, healthStatus, state, labels("workflow::*")
 ---
 
-project="gitlab-org/gitlab-runner" and milestone = "%%.%" and label= "stretch" and label="Category:Runner Core"
+project="gitlab-org/gitlab-runner" and milestone = "%%.%" and label=("stretch", "Category:Runner Core") and opened=true
 
 ```
 
@@ -65,10 +65,10 @@ project="gitlab-org/gitlab-runner" and milestone = "%%.%" and label= "stretch" a
 ```glql
 ---
 display: table
-fields: title, epic, assignees, healthStatus, state
+fields: title, epic, assignees, healthStatus, state, labels("workflow::*")
 ---
 
-project="gitlab-org/gitlab" and milestone = "%%.%" and label= "type::bug" and label="Fleet Visibility" 
+project="gitlab-org/gitlab" and milestone = "%%.%" and label=("type::bug", "Fleet Visibility")
 
 ```
 
@@ -77,10 +77,10 @@ project="gitlab-org/gitlab" and milestone = "%%.%" and label= "type::bug" and la
 ```glql
 ---
 display: table
-fields: title, epic, assignees, healthStatus, state
+fields: title, epic, assignees, healthStatus, state, labels("workflow::*")
 ---
 
-project="gitlab-org/gitlab" and milestone = "%%.%" and label= "type::feature" and label="Category:Fleet Visibility" 
+project="gitlab-org/gitlab" and milestone = "%%.%" and label=("type::feature", "Category:Fleet Visibility")
 
 ```
 
@@ -89,10 +89,10 @@ project="gitlab-org/gitlab" and milestone = "%%.%" and label= "type::feature" an
 ```glql
 ---
 display: table
-fields: title, epic, assignees, healthStatus, state
+fields: title, epic, assignees, healthStatus, state, labels("workflow::*")
 ---
 
-project="gitlab-org/gitlab" and milestone = "%%.%" and label= "type::maintenance" and label="Category:Fleet Visibility" 
+project="gitlab-org/gitlab" and milestone = "%%.%" and label=("type::maintenance", "Category:Fleet Visibility")
 
 ```
 
@@ -101,9 +101,9 @@ project="gitlab-org/gitlab" and milestone = "%%.%" and label= "type::maintenance
 ```glql
 ---
 display: table
-fields: title, epic, assignees, healthStatus, state
+fields: title, epic, assignees, healthStatus, state, labels("workflow::*")
 ---
 
-project="gitlab-org/gitlab" and milestone = "%%.%" and label= "stretch" and label="Category:Fleet Visibility" 
+project="gitlab-org/gitlab" and milestone = "%%.%" and label=("stretch", "Category:Fleet Visibility") and opened=true
 
 ```
