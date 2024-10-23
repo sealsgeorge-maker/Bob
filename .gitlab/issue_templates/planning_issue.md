@@ -18,7 +18,7 @@ display: table
 fields: title, epic, assignees, healthStatus, state, labels("workflow::*")
 ---
 
-project="gitlab-org/gitlab-runner" and milestone = "%%.%" and label = ("type::bug", "Category:Runner Core")
+group="gitlab-org" and milestone = "%%.%" and label = ("type::bug", "Category:Runner Core")
 
 ```
 
@@ -30,7 +30,7 @@ display: table
 fields: title, epic, assignees, healthStatus, state, labels("workflow::*")
 ---
 
-project="gitlab-org/gitlab-runner" and milestone = "%%.%" and label = ("type::feature", "Category:Runner Core")
+group="gitlab-org" and milestone = "%%.%" and label = ("type::feature", "Category:Runner Core")
 
 ```
 
@@ -42,7 +42,7 @@ display: table
 fields: title, epic, assignees, healthStatus, state, labels("workflow::*")
 ---
 
-project="gitlab-org/gitlab-runner" and milestone = "%%.%" and label=("type::maintenance", "Category:Runner Core")
+group="gitlab-org" and milestone = "%%.%" and label=("type::maintenance", "Category:Runner Core")
 
 ```
 
@@ -68,7 +68,7 @@ display: table
 fields: title, epic, assignees, healthStatus, state, labels("workflow::*")
 ---
 
-project="gitlab-org/gitlab" and milestone = "%%.%" and label=("type::bug", "Fleet Visibility")
+group="gitlab-org" and milestone = "%%.%" and label=("type::bug", "Fleet Visibility")
 
 ```
 
@@ -80,7 +80,7 @@ display: table
 fields: title, epic, assignees, healthStatus, state, labels("workflow::*")
 ---
 
-project="gitlab-org/gitlab" and milestone = "%%.%" and label=("type::feature", "Category:Fleet Visibility")
+group="gitlab-org" and milestone = "%%.%" and label=("type::feature", "Category:Fleet Visibility")
 
 ```
 
@@ -92,7 +92,7 @@ display: table
 fields: title, epic, assignees, healthStatus, state, labels("workflow::*")
 ---
 
-project="gitlab-org/gitlab" and milestone = "%%.%" and label=("type::maintenance", "Category:Fleet Visibility")
+group="gitlab-org" and milestone = "%%.%" and label=("type::maintenance", "Category:Fleet Visibility")
 
 ```
 
