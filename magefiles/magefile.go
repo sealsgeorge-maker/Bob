@@ -3,8 +3,6 @@
 package main
 
 import (
-	"fmt"
-
 	"github.com/kelseyhightower/envconfig"
 	"github.com/magefile/mage/sh"
 )
@@ -25,8 +23,6 @@ func init() {
 	if config.Concurrency < 1 {
 		config.Concurrency = 1
 	}
-
-	fmt.Printf("Mage config: %+v\n", config)
 }
 
 // Generate runs go generate for all files in the magefiles directory
