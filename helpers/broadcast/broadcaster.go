@@ -29,8 +29,8 @@ type Subscription[T any] struct {
 	stop func()
 }
 
-// Subscribe returns a BroadcasterSubscription for receivers to receive broadcasted events or unsubscribe from the
-// broadcaster again.
+// Subscribe returns a Subscription for receivers to receive broadcasted events or unsubscribe from the broadcaster
+// again.
 func (b *Broadcaster[T]) Subscribe() *Subscription[T] {
 	s := &Subscription[T]{}
 	s.ch = make(chan T)

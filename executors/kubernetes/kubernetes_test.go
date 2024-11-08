@@ -29,7 +29,6 @@ import (
 	"github.com/stretchr/testify/require"
 	"gitlab.com/gitlab-org/gitlab-runner/helpers/retry"
 	api "k8s.io/api/core/v1"
-	kubeerrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	kuberuntime "k8s.io/apimachinery/pkg/runtime"
@@ -5896,105 +5895,50 @@ func getCommandExitStatus(exitCode int, script string) string {
 }
 
 func TestRunAttachCheckPodStatus(t *testing.T) {
-	version, codec := testVersionAndCodec()
-
-	respErr := errors.New("err")
-
-	type podResponse struct {
-		response *http.Response
-		err      error
-	}
+	const namespace = "some-namespace"
 
 	tests := map[string]struct {
-		responses []podResponse
-		verifyErr func(t *testing.T, errCh <-chan error)
+		pod            *api.Pod
+		deletePodAgain bool
+		errors         []error
+		verifyErr      func(t *testing.T, errCh <-chan error)
 	}{
 		"no error": {
-			responses: []podResponse{
-				{
-					response: &http.Response{StatusCode: http.StatusOK},
-					err:      nil,
-				},
-			},
 			verifyErr: func(t *testing.T, errCh <-chan error) {
 				assert.NoError(t, <-errCh)
 			},
 		},
 		"pod phase failed": {
-			responses: []podResponse{
-				{
-					response: &http.Response{
-						StatusCode: http.StatusOK,
-						Body:       objBody(codec, execPodWithPhase(api.PodFailed)),
-					},
-					err: nil,
-				},
-			},
+			pod: execPodWithPhase(api.PodFailed),
 			verifyErr: func(t *testing.T, errCh <-chan error) {
 				err := <-errCh
 				require.Error(t, err)
-				var phaseErr *podPhaseError
-				assert.ErrorAs(t, err, &phaseErr)
-				assert.Equal(t, api.PodFailed, phaseErr.phase)
+				assert.ErrorContains(t, err, "has failed")
 			},
 		},
 		"pod not found": {
-			responses: []podResponse{
-				{
-					response: nil,
-					err: &kubeerrors.StatusError{
-						ErrStatus: metav1.Status{
-							Code: http.StatusNotFound,
-							Details: &metav1.StatusDetails{
-								Kind: "pods",
-							},
-						},
-					},
-				},
-			},
+			pod:            execPod(),
+			deletePodAgain: true,
 			verifyErr: func(t *testing.T, errCh <-chan error) {
 				err := <-errCh
 				require.Error(t, err)
-				var statusErr *kubeerrors.StatusError
-				assert.ErrorAs(t, err, &statusErr)
-				assert.Equal(t, int32(http.StatusNotFound), statusErr.ErrStatus.Code)
+				assert.ErrorContains(t, err, "is deleted")
 			},
 		},
 		"pod service OOM": {
-			responses: []podResponse{
-				{
-					response: &http.Response{
-						StatusCode: http.StatusOK,
-						Body: objBody(codec, &api.Pod{
-							ObjectMeta: metav1.ObjectMeta{Name: "foo", Namespace: "test", ResourceVersion: "10"},
-							Spec: api.PodSpec{
-								RestartPolicy: api.RestartPolicyAlways,
-								DNSPolicy:     api.DNSClusterFirst,
-								Containers: []api.Container{
-									{
-										Name: "bar",
-									},
-								},
-							},
-							Status: api.PodStatus{
-								Phase: api.PodRunning,
-								ContainerStatuses: []api.ContainerStatus{
-									{
-										Name: "bar",
-										State: api.ContainerState{
-											Terminated: &api.ContainerStateTerminated{
-												Reason:   "OOMKilled",
-												ExitCode: 137,
-											},
-										},
-									},
-								},
-							},
-						}),
+			pod: func() *api.Pod {
+				pod := execPod()
+				pod.Status.ContainerStatuses = []api.ContainerStatus{{
+					Name: "bar",
+					State: api.ContainerState{
+						Terminated: &api.ContainerStateTerminated{
+							Reason:   "OOMKilled",
+							ExitCode: 137,
+						},
 					},
-					err: nil,
-				},
-			},
+				}}
+				return pod
+			}(),
 			verifyErr: func(t *testing.T, errCh <-chan error) {
 				err := <-errCh
 				require.Error(t, err)
@@ -6006,40 +5950,19 @@ func TestRunAttachCheckPodStatus(t *testing.T) {
 			},
 		},
 		"pod service error": {
-			responses: []podResponse{
-				{
-					response: &http.Response{
-						StatusCode: http.StatusOK,
-						Body: objBody(codec, &api.Pod{
-							ObjectMeta: metav1.ObjectMeta{Name: "foo", Namespace: "test", ResourceVersion: "10"},
-							Spec: api.PodSpec{
-								RestartPolicy: api.RestartPolicyAlways,
-								DNSPolicy:     api.DNSClusterFirst,
-								Containers: []api.Container{
-									{
-										Name: "bar",
-									},
-								},
-							},
-							Status: api.PodStatus{
-								Phase: api.PodRunning,
-								ContainerStatuses: []api.ContainerStatus{
-									{
-										Name: "bar",
-										State: api.ContainerState{
-											Terminated: &api.ContainerStateTerminated{
-												Reason:   "Error",
-												ExitCode: 1,
-											},
-										},
-									},
-								},
-							},
-						}),
+			pod: func() *api.Pod {
+				pod := execPod()
+				pod.Status.ContainerStatuses = []api.ContainerStatus{{
+					Name: "bar",
+					State: api.ContainerState{
+						Terminated: &api.ContainerStateTerminated{
+							Reason:   "Error",
+							ExitCode: 1,
+						},
 					},
-					err: nil,
-				},
-			},
+				}}
+				return pod
+			}(),
 			verifyErr: func(t *testing.T, errCh <-chan error) {
 				err := <-errCh
 				require.Error(t, err)
@@ -6051,19 +5974,10 @@ func TestRunAttachCheckPodStatus(t *testing.T) {
 			},
 		},
 		"general error continues": {
-			responses: []podResponse{
-				{
-					response: nil,
-					err:      respErr,
-				},
-				{
-					response: nil,
-					err:      respErr,
-				},
-				{
-					response: nil,
-					err:      respErr,
-				},
+			errors: []error{
+				fmt.Errorf("some-response-error"),
+				fmt.Errorf("some-response-error"),
+				fmt.Errorf("some-response-error"),
 			},
 			verifyErr: func(t *testing.T, errCh <-chan error) {
 				select {
@@ -6082,46 +5996,77 @@ func TestRunAttachCheckPodStatus(t *testing.T) {
 			ctx, cancel := context.WithCancel(context.Background())
 			defer cancel()
 
-			i := 0
-			fakeClient := fake.CreateHTTPClient(func(req *http.Request) (*http.Response, error) {
-				switch p, m := req.URL.Path, req.Method; {
-				case p == "/api/v1/namespaces/namespace/pods/pod" && m == http.MethodGet:
-					res := tt.responses[i]
-					i++
-					if i == len(tt.responses) {
-						cancel()
-					}
+			fakeKubeClient := testclient.NewSimpleClientset()
 
-					if res.response == nil {
-						return nil, res.err
-					}
+			if len(tt.errors) > 0 {
+				errors := tt.errors
 
-					res.response.Header = map[string][]string{
-						common.ContentType: {"application/json"},
+				fakeKubeClient.PrependReactor("*", "pods", func(action k8stesting.Action) (bool, kuberuntime.Object, error) {
+					if len(errors) < 1 {
+						return false, nil, nil
 					}
-					if res.response.Body == nil {
-						res.response.Body = objBody(codec, execPod())
-					}
+					var err error
+					err, errors = errors[0], errors[1:]
+					return true, nil, err
+				})
 
-					return res.response, nil
-				default:
-					return nil, fmt.Errorf("unexpected request")
-				}
-			})
+				// nilWatch := watch.NewEmptyWatch()
+				// fakeKubeClient.PrependWatchReactor("pods", func(action k8stesting.Action) (bool, watch.Interface, error) {
+				// 	t.Logf("watch action: %v", action)
+				// 	if len(errors) < 1 {
+				// 		return false, nil, nil
+				// 	}
 
-			client := testKubernetesClient(version, fakeClient)
+				// 	var err error
+				// 	err, errors = errors[0], errors[1:]
+				// 	return true, nilWatch, err
+				// })
+			}
 
 			e := newExecutor()
-			e.Config.Kubernetes = &common.KubernetesConfig{
-				PollInterval: 1,
-				PollTimeout:  2,
-			}
-			e.kubeClient = client
-			e.pod = &api.Pod{}
-			e.pod.Name = "pod"
-			e.pod.Namespace = "namespace"
+			e.newKubeClient = fakeKubeClientProvider(fakeKubeClient)
+			e.getKubeConfig = nilKubeConfigProvider
 
-			tt.verifyErr(t, e.watchPodStatus(ctx, &podContainerStatusChecker{}))
+			build := &common.Build{
+				Runner: &common.RunnerConfig{
+					RunnerSettings: common.RunnerSettings{
+						Kubernetes: &common.KubernetesConfig{
+							PollInterval: 1,
+							PollTimeout:  2,
+							Image:        "some-image",
+							Namespace:    namespace,
+						},
+					},
+				},
+			}
+			err := e.Prepare(common.ExecutorPrepareOptions{
+				Build:   build,
+				Config:  build.Runner,
+				Context: ctx,
+			})
+			require.NoError(t, err, "preparing the executor")
+
+			if pod := tt.pod; pod != nil {
+				pod.SetNamespace(namespace)
+
+				e.podHealthWatcher.ForPod(pod.GetName())
+
+				_, err = fakeKubeClient.CoreV1().Pods(namespace).Create(ctx, pod, metav1.CreateOptions{})
+				require.NoError(t, err, "creating pod")
+
+				if tt.deletePodAgain {
+					err = fakeKubeClient.CoreV1().Pods(namespace).Delete(ctx, pod.GetName(), metav1.DeleteOptions{})
+					require.NoError(t, err, "deleting pod")
+				}
+			}
+
+			{
+				ctx, cancel := context.WithTimeout(ctx, time.Duration(e.Config.Kubernetes.GetPollTimeout())*time.Second)
+				defer cancel()
+				podErrs := e.podHealthWatcher.Errors(ctx, &podContainerStatusChecker{})
+
+				tt.verifyErr(t, podErrs)
+			}
 		})
 	}
 }

@@ -40,7 +40,6 @@ import (
 	"gitlab.com/gitlab-org/gitlab-runner/executors/kubernetes/internal/informers"
 	"gitlab.com/gitlab-org/gitlab-runner/executors/kubernetes/internal/pods/health"
 	"gitlab.com/gitlab-org/gitlab-runner/executors/kubernetes/internal/pull"
-	"gitlab.com/gitlab-org/gitlab-runner/helpers/broadcast"
 	"gitlab.com/gitlab-org/gitlab-runner/helpers/container/helperimage"
 	"gitlab.com/gitlab-org/gitlab-runner/helpers/dns"
 	"gitlab.com/gitlab-org/gitlab-runner/helpers/docker/auth"
@@ -305,9 +304,9 @@ type buildInformerFactory interface {
 
 //go:generate mockery --name=podHealthWatcher --inpackage
 type podHealthWatcher interface {
-	IsRunning(ctx context.Context, readyContainers ...string) error
-	TerminalErrors() *broadcast.Subscription[error]
+	IsRunning(ctx context.Context, logSink io.Writer, readyContainers ...string) error
 	ForPod(string)
+	Errors(ctx context.Context, checkers ...health.PodStatusChecker) <-chan error
 }
 
 type serviceCreateResponse struct {
@@ -687,8 +686,7 @@ func (s *executor) runWithExecLegacy(cmd common.ExecutorCommand) error {
 	defer stdout.Close()
 	defer stderr.Close()
 
-	podErrs := s.podHealthWatcher.TerminalErrors()
-	defer podErrs.Stop()
+	podErrs := s.podHealthWatcher.Errors(ctx, &podContainerStatusChecker{shouldCheckContainerFilter: isNotServiceContainer})
 
 	select {
 	case err := <-s.runInContainerWithExec(ctx, containerName, containerCommand, cmd.Script, stdout, stderr):
@@ -699,7 +697,7 @@ func (s *executor) runWithExecLegacy(cmd common.ExecutorCommand) error {
 		}
 		return err
 
-	case err := <-podErrs.Events():
+	case err := <-podErrs:
 		return err
 
 	case <-ctx.Done():
@@ -791,10 +789,7 @@ func (s *executor) runWithAttach(cmd common.ExecutorCommand) error {
 		cmd.Script,
 	))
 
-	podStatusCh := s.watchPodStatus(ctx, &podContainerStatusChecker{shouldCheckContainerFilter: isNotServiceContainer})
-
-	podErrs := s.podHealthWatcher.TerminalErrors()
-	defer podErrs.Stop()
+	podErrs := s.podHealthWatcher.Errors(ctx, &podContainerStatusChecker{shouldCheckContainerFilter: isNotServiceContainer})
 
 	select {
 	case err := <-s.runInContainer(ctx, cmd.Stage, containerName, containerCommand):
@@ -805,13 +800,8 @@ func (s *executor) runWithAttach(cmd common.ExecutorCommand) error {
 		}
 
 		return err
-	case err := <-podStatusCh:
-		if IsKubernetesPodNotFoundError(err) || IsKubernetesPodFailedError(err) || IsKubernetesPodContainerError(err) {
-			return err
-		}
-		return &common.BuildError{Inner: err}
 
-	case err := <-podErrs.Events():
+	case err := <-podErrs:
 		return err
 
 	case <-ctx.Done():
@@ -951,7 +941,7 @@ func (s *executor) waitForPod(ctx context.Context, writer io.WriteCloser) error 
 	{
 		ctx, cancel := withTimeout(ctx, s.Config.Kubernetes.GetPollTimeout())
 		defer cancel()
-		if err := s.podHealthWatcher.IsRunning(ctx, buildContainerName); err != nil {
+		if err := s.podHealthWatcher.IsRunning(ctx, writer, buildContainerName); err != nil {
 			return err
 		}
 	}
@@ -2652,47 +2642,13 @@ func (s *executor) requestServiceCreation(
 	return srv, err
 }
 
-func (s *executor) watchPodStatus(ctx context.Context, extendedStatusFunc podStatusChecker) <-chan error {
-	// Buffer of 1 in case the context is cancelled while the timer tick case is being executed
-	// and the consumer is no longer reading from the channel while we try to write to it
-	ch := make(chan error, 1)
-
-	go func() {
-		defer close(ch)
-
-		t := time.NewTicker(time.Duration(s.Config.Kubernetes.GetPollInterval()) * time.Second)
-		defer t.Stop()
-
-		for {
-			select {
-			case <-ctx.Done():
-				return
-			case <-t.C:
-				err := s.checkPodStatus(ctx, extendedStatusFunc)
-				if err != nil {
-					ch <- err
-					return
-				}
-			}
-		}
-	}()
-
-	return ch
-}
-
-// Interface to check if a job pod is unhealthy
-type podStatusChecker interface {
-	// Checks if a job pod is unhealthy
-	check(context.Context, *api.Pod) error
-}
-
 // Checks if a pod is unhealthy based on the statuses of its containers
 type podContainerStatusChecker struct {
 	// Filter to determine which containers to check
 	shouldCheckContainerFilter func(api.ContainerStatus) bool
 }
 
-func (c *podContainerStatusChecker) check(ctx context.Context, pod *api.Pod) error {
+func (c *podContainerStatusChecker) Check(ctx context.Context, pod *api.Pod) error {
 	for _, containerStatus := range pod.Status.ContainerStatuses {
 		if c.shouldCheckContainerFilter != nil && !c.shouldCheckContainerFilter(containerStatus) {
 			continue
@@ -2711,32 +2667,6 @@ func (c *podContainerStatusChecker) check(ctx context.Context, pod *api.Pod) err
 
 func isNotServiceContainer(containerStatus api.ContainerStatus) bool {
 	return !strings.HasPrefix(containerStatus.Name, serviceContainerPrefix)
-}
-
-func (s *executor) checkPodStatus(ctx context.Context, extendedStatusCheck podStatusChecker) error {
-	pod, err := retry.WithValueFn(s, func() (*api.Pod, error) {
-		// kubeAPI: pods, get
-		return s.kubeClient.CoreV1().
-			Pods(s.pod.Namespace).Get(ctx, s.pod.Name, metav1.GetOptions{})
-	}).Run()
-	if IsKubernetesPodNotFoundError(err) {
-		return err
-	}
-
-	if err != nil {
-		// General request failure
-		s.BuildLogger.Warningln("Getting job pod status", err)
-		return nil
-	}
-
-	if pod.Status.Phase != api.PodRunning {
-		return &podPhaseError{
-			name:  s.pod.Name,
-			phase: pod.Status.Phase,
-		}
-	}
-
-	return extendedStatusCheck.check(ctx, pod)
 }
 
 func (s *executor) runInContainer(
@@ -3091,7 +3021,9 @@ func (s *executor) waitForServices(ctx context.Context) error {
 		return err
 	}
 
-	podStatusCh := s.watchPodStatus(ctx, &podContainerStatusChecker{})
+	podErrCtx, podErrCtxCancel := withTimeout(ctx, s.Config.Kubernetes.GetPollTimeout())
+	defer podErrCtxCancel()
+	podErrs := s.podHealthWatcher.Errors(podErrCtx, &podContainerStatusChecker{})
 
 	stdout, stderr := s.getExecutorIoWriters()
 	defer stdout.Close()
@@ -3104,7 +3036,8 @@ func (s *executor) waitForServices(ctx context.Context) error {
 		if err != nil && errors.As(err, &exitError) {
 			return &common.BuildError{Inner: err, ExitCode: exitError.ExitStatus()}
 		}
-	case err := <-podStatusCh:
+
+	case err := <-podErrs:
 		s.BuildLogger.Println("Health check aborted due to error: ", err.Error())
 		return err
 

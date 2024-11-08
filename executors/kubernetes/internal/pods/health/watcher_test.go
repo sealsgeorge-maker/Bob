@@ -3,8 +3,10 @@
 package health_test
 
 import (
+	"bytes"
 	"context"
 	"fmt"
+	"strings"
 	"testing"
 	"time"
 
@@ -23,7 +25,7 @@ const (
 	podName      = "some-pod"
 )
 
-func TestPodHealthWatcher_TerminalErrors(t *testing.T) {
+func TestPodHealthWatcher_Errors(t *testing.T) {
 	tests := map[string]struct {
 		pod         *v1.Pod
 		expectedErr string
@@ -64,32 +66,30 @@ func TestPodHealthWatcher_TerminalErrors(t *testing.T) {
 	for tn, tc := range tests {
 		t.Run(tn, func(t *testing.T) {
 			kubeClient := fake.NewSimpleClientset()
-			ctx, cancel := context.WithCancel(context.TODO())
-			defer cancel()
+			ctx, cancel := context.WithTimeout(context.TODO(), 10*time.Second)
+			t.Cleanup(cancel)
 
 			factory := informers.NewBuildInformerFactory(ctx, kubeClient, podNamespace, nil)
 
 			podWatcher, err := health.NewWatcher(factory)
-			assert.NoError(t, err)
-			assert.NotNil(t, podWatcher)
+			require.NoError(t, err)
+			require.NotNil(t, podWatcher)
 
 			podWatcher.ForPod(podName)
-
-			podErrs := podWatcher.TerminalErrors()
-			defer podErrs.Stop()
 
 			_, err = kubeClient.CoreV1().Pods(tc.pod.Namespace).Create(ctx, tc.pod, metav1.CreateOptions{})
 			assert.NoError(t, err, "pod creation")
 
-			err = waitForError(podErrs.Events(), 20*time.Millisecond)
+			err = waitForError(podWatcher.Errors(ctx), 20*time.Millisecond)
 
 			if tc.expectedErr == "" {
 				assert.NoError(t, err)
 				return
 			}
 
-			assert.Error(t, err)
-			assert.Equal(t, tc.expectedErr, err.Error())
+			if assert.Error(t, err) {
+				assert.Equal(t, tc.expectedErr, err.Error())
+			}
 		})
 	}
 }
@@ -97,9 +97,9 @@ func TestPodHealthWatcher_TerminalErrors(t *testing.T) {
 func TestPodHealthWatcher_IsRunning(t *testing.T) {
 	tests := map[string]struct {
 		podToAdd          *v1.Pod
-		waitTimeoutSecs   int
 		containersToCheck []string
 		expectedErrMsg    string
+		expectedLogMsg    string
 	}{
 		"no pods": {
 			expectedErrMsg: "not ready in time",
@@ -107,6 +107,10 @@ func TestPodHealthWatcher_IsRunning(t *testing.T) {
 		"pod not running": {
 			podToAdd:       simplePod(),
 			expectedErrMsg: "not ready in time",
+			expectedLogMsg: join(
+				"Waiting for pod some-namespace/some-pod to be running, status is Pending",
+				"\t"+`random-condition-reason: "random-condition-message"`,
+			),
 		},
 		"pod running": {
 			podToAdd: withPhase(simplePod(), v1.PodRunning),
@@ -115,10 +119,23 @@ func TestPodHealthWatcher_IsRunning(t *testing.T) {
 			podToAdd:          withPhase(simplePod(), v1.PodRunning),
 			containersToCheck: []string{"some-container"},
 			expectedErrMsg:    "not ready in time",
+			expectedLogMsg: join(
+				"Waiting for pod some-namespace/some-pod to be running, status is Running",
+				"\t"+`random-condition-reason: "random-condition-message"`,
+			),
 		},
 		"pod running, container ready": {
 			podToAdd:          withPhase(withContainerStatus(simplePod(), containerStatusReady("some-container")), v1.PodRunning),
 			containersToCheck: []string{"some-container"},
+		},
+		"container ready, pod not running": {
+			podToAdd:          withPhase(withContainerStatus(simplePod(), containerStatusReady("some-container")), v1.PodUnknown),
+			containersToCheck: []string{"some-container"},
+			expectedErrMsg:    "not ready in time",
+			expectedLogMsg: join(
+				"Waiting for pod some-namespace/some-pod to be running, status is Unknown",
+				"\t"+`random-condition-reason: "random-condition-message"`,
+			),
 		},
 		"all running but some terminal error": {
 			podToAdd: withDisruption(
@@ -146,14 +163,14 @@ func TestPodHealthWatcher_IsRunning(t *testing.T) {
 				t.Run(tn, func(t *testing.T) {
 					kubeClient := fake.NewSimpleClientset()
 
-					// when mimicking cached pods, we add them before the informer is up
-					if pod := tc.podToAdd; cachedPod && pod != nil {
-						err := kubeClient.Tracker().Add(pod)
-						require.NoError(t, err, "adding pod before informer is up")
-					}
-
 					ctx, cancel := context.WithCancel(context.TODO())
 					defer cancel()
+
+					// when mimicking cached pods, we add them before the informer is up
+					if pod := tc.podToAdd; cachedPod && pod != nil {
+						_, err := kubeClient.CoreV1().Pods(pod.GetNamespace()).Create(ctx, pod, metav1.CreateOptions{})
+						require.NoError(t, err, "adding pod before informer is up")
+					}
 
 					factory := informers.NewBuildInformerFactory(ctx, kubeClient, podNamespace, nil)
 
@@ -163,16 +180,19 @@ func TestPodHealthWatcher_IsRunning(t *testing.T) {
 
 					// when not mimicking cached pods, we add them after the informer is up
 					if pod := tc.podToAdd; !cachedPod && pod != nil {
-						err := kubeClient.Tracker().Add(pod)
+						_, err := kubeClient.CoreV1().Pods(pod.GetNamespace()).Create(ctx, pod, metav1.CreateOptions{})
 						require.NoError(t, err, "adding pod after informer is up")
 					}
 
 					podWatcher.ForPod(podName)
 
-					waitCtx, waitCancel := withTimeout(ctx, tc.waitTimeoutSecs)
+					waitCtx, waitCancel := context.WithTimeout(ctx, time.Millisecond)
 					defer waitCancel()
 
-					err = podWatcher.IsRunning(waitCtx, tc.containersToCheck...)
+					logSink := &bytes.Buffer{}
+					err = podWatcher.IsRunning(waitCtx, logSink, tc.containersToCheck...)
+
+					assert.Equal(t, tc.expectedLogMsg, logSink.String())
 
 					if msg := tc.expectedErrMsg; msg == "" {
 						assert.NoError(t, err)
@@ -188,13 +208,8 @@ func TestPodHealthWatcher_IsRunning(t *testing.T) {
 	}
 }
 
-func withTimeout(ctx context.Context, timeoutSecs int) (context.Context, context.CancelFunc) {
-	to := time.Second * time.Duration(timeoutSecs)
-	if to == 0 {
-		to = time.Millisecond * 50
-	}
-
-	return context.WithTimeout(ctx, to)
+func join(items ...string) string {
+	return strings.Join(items, "\n") + "\n"
 }
 
 func waitForError(ch <-chan error, timeout time.Duration) error {
@@ -210,6 +225,19 @@ func simplePod() *v1.Pod {
 	pod := &v1.Pod{}
 	pod.Name = podName
 	pod.Namespace = podNamespace
+	pod.Status.Phase = v1.PodPending
+
+	pod.Status.Conditions = append(
+		pod.Status.Conditions,
+		v1.PodCondition{
+			Reason:  "",
+			Message: "random-condition-message-without-reason",
+		},
+		v1.PodCondition{
+			Reason:  "random-condition-reason",
+			Message: "random-condition-message",
+		},
+	)
 
 	return pod
 }

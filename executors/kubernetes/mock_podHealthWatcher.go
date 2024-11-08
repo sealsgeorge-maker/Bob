@@ -7,6 +7,10 @@ import (
 
 	broadcast "gitlab.com/gitlab-org/gitlab-runner/helpers/broadcast"
 
+	health "gitlab.com/gitlab-org/gitlab-runner/executors/kubernetes/internal/pods/health"
+
+	io "io"
+
 	mock "github.com/stretchr/testify/mock"
 )
 
@@ -15,19 +19,46 @@ type mockPodHealthWatcher struct {
 	mock.Mock
 }
 
+// Errors provides a mock function with given fields: ctx, checkers
+func (_m *mockPodHealthWatcher) Errors(ctx context.Context, checkers ...health.PodStatusChecker) <-chan error {
+	_va := make([]interface{}, len(checkers))
+	for _i := range checkers {
+		_va[_i] = checkers[_i]
+	}
+	var _ca []interface{}
+	_ca = append(_ca, ctx)
+	_ca = append(_ca, _va...)
+	ret := _m.Called(_ca...)
+
+	if len(ret) == 0 {
+		panic("no return value specified for Errors")
+	}
+
+	var r0 <-chan error
+	if rf, ok := ret.Get(0).(func(context.Context, ...health.PodStatusChecker) <-chan error); ok {
+		r0 = rf(ctx, checkers...)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).(<-chan error)
+		}
+	}
+
+	return r0
+}
+
 // ForPod provides a mock function with given fields: _a0
 func (_m *mockPodHealthWatcher) ForPod(_a0 string) {
 	_m.Called(_a0)
 }
 
-// IsRunning provides a mock function with given fields: ctx, readyContainers
-func (_m *mockPodHealthWatcher) IsRunning(ctx context.Context, readyContainers ...string) error {
+// IsRunning provides a mock function with given fields: ctx, logSink, readyContainers
+func (_m *mockPodHealthWatcher) IsRunning(ctx context.Context, logSink io.Writer, readyContainers ...string) error {
 	_va := make([]interface{}, len(readyContainers))
 	for _i := range readyContainers {
 		_va[_i] = readyContainers[_i]
 	}
 	var _ca []interface{}
-	_ca = append(_ca, ctx)
+	_ca = append(_ca, ctx, logSink)
 	_ca = append(_ca, _va...)
 	ret := _m.Called(_ca...)
 
@@ -36,8 +67,8 @@ func (_m *mockPodHealthWatcher) IsRunning(ctx context.Context, readyContainers .
 	}
 
 	var r0 error
-	if rf, ok := ret.Get(0).(func(context.Context, ...string) error); ok {
-		r0 = rf(ctx, readyContainers...)
+	if rf, ok := ret.Get(0).(func(context.Context, io.Writer, ...string) error); ok {
+		r0 = rf(ctx, logSink, readyContainers...)
 	} else {
 		r0 = ret.Error(0)
 	}

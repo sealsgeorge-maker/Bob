@@ -3,6 +3,7 @@ package health
 import (
 	"context"
 	"fmt"
+	"io"
 	"slices"
 	"sync/atomic"
 
@@ -34,10 +35,11 @@ type InformerFactory interface {
 // NewWatcher is watching a pod throughout it's lifetime by using the build informer factory.
 func NewWatcher(informerFactory InformerFactory) (*Watcher, error) {
 	watcher := &Watcher{
-		informer:         informerFactory.Core().V1().Pods(),
+		informer:     informerFactory.Core().V1().Pods(),
+		podNamespace: informerFactory.Namespace(),
+
 		errorBroadcaster: &broadcast.Broadcaster[error]{},
 		podBroadcaster:   &broadcast.Broadcaster[*v1.Pod]{},
-		podNamespace:     informerFactory.Namespace(),
 	}
 
 	// we don't keep track of the handler registration, as we don't deregister this handler ever
@@ -83,16 +85,13 @@ func (hw *Watcher) ForPod(podName string) {
 	hw.podName.Store(podName)
 }
 
-// TerminalErrors signals "subscribers" that an error with the pod occurred.
-func (hw *Watcher) TerminalErrors() *broadcast.Subscription[error] {
-	return hw.errorBroadcaster.Subscribe()
-}
-
 // IsRunning waits for the pod to be able to run a build.
 // It checks for
 // - the pod to be in running phase
 // - certain containers to have a ready status
-func (hw *Watcher) IsRunning(ctx context.Context, readyContainers ...string) error {
+// Logs are produced, if the logSink is non-nil, every time a pod update is observed, until either a terminal error
+// occurs or the pod is deemed running.
+func (hw *Watcher) IsRunning(ctx context.Context, logSink io.Writer, readyContainers ...string) error {
 	// fast path: check cached pod, if any
 	if pod, err := hw.cachedPod(); pod != nil && err == nil {
 		// if we get a cached pod, we still need to check for terminal errors
@@ -102,28 +101,93 @@ func (hw *Watcher) IsRunning(ctx context.Context, readyContainers ...string) err
 		if hw.areContainersReady(pod, readyContainers...) {
 			return nil
 		}
+		hw.logPodPhaseAndConditions(logSink, pod)
 	}
 
 	// slow path: wait for pod updates and check those
-	podErrs := hw.TerminalErrors()
+	podErrs := hw.errorBroadcaster.Subscribe()
 	defer podErrs.Stop()
 
 	podUpdates := hw.podBroadcaster.Subscribe()
 	defer podUpdates.Stop()
 
-L:
 	for {
 		select {
 		case pod := <-podUpdates.Events():
 			if hw.areContainersReady(pod, readyContainers...) {
 				return nil
 			}
-			continue L
+			hw.logPodPhaseAndConditions(logSink, pod)
 		case err := <-podErrs.Events():
 			return fmt.Errorf("pod %q failed: %w", hw.podName.Load(), err)
 		case <-ctx.Done():
 			return fmt.Errorf("pod %q not ready in time", hw.podName.Load())
 		}
+	}
+}
+
+type PodStatusChecker interface {
+	// Checks if a job pod is unhealthy
+	Check(context.Context, *v1.Pod) error
+}
+
+// Errors returns all errors observed errors of the pod. It exposes all terminal pod errors, and additionally all
+// errors resulting from the provided checkers.
+func (hw *Watcher) Errors(ctx context.Context, checkers ...PodStatusChecker) <-chan error {
+	// errs has a buffer size of 1, so that errors from the cached pod can be pushed out without blocking
+	errs := make(chan error, 1)
+	podErrs := hw.errorBroadcaster.Subscribe()
+	podUpdates := hw.podBroadcaster.Subscribe()
+
+	runChecks := func(ctx context.Context, pod *v1.Pod, ch chan error) {
+		for _, checker := range checkers {
+			if err := checker.Check(ctx, pod); err != nil {
+				ch <- err
+			}
+		}
+	}
+
+	if pod, err := hw.cachedPod(); err == nil && pod != nil {
+		if err := hw.checkTerminalErrors(pod); err != nil {
+			errs <- err
+		} else {
+			runChecks(ctx, pod, errs)
+		}
+	}
+
+	go func() {
+		defer podErrs.Stop()
+		defer podUpdates.Stop()
+		defer close(errs)
+
+		for {
+			select {
+			case err := <-podErrs.Events():
+				errs <- err
+			case pod := <-podUpdates.Events():
+				runChecks(ctx, pod, errs)
+			case <-ctx.Done():
+				return
+			}
+		}
+	}()
+
+	return errs
+}
+
+func (hw *Watcher) logPodPhaseAndConditions(logSink io.Writer, pod *v1.Pod) {
+	if logSink == nil {
+		return
+	}
+
+	fmt.Fprintf(logSink, "Waiting for pod %s/%s to be running, status is %s\n", pod.GetNamespace(), pod.GetName(), pod.Status.Phase)
+
+	for _, condition := range pod.Status.Conditions {
+		if condition.Reason == "" {
+			continue
+		}
+
+		fmt.Fprintf(logSink, "\t%s: %q\n", condition.Reason, condition.Message)
 	}
 }
 

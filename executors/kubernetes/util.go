@@ -3,7 +3,6 @@ package kubernetes
 import (
 	"errors"
 	"fmt"
-	"io"
 	"net/http"
 	"strings"
 	"time"
@@ -17,7 +16,6 @@ import (
 	"k8s.io/client-go/tools/clientcmd"
 
 	"gitlab.com/gitlab-org/gitlab-runner/common"
-	"gitlab.com/gitlab-org/gitlab-runner/executors/kubernetes/internal/pull"
 )
 
 type kubeConfigProvider func() (*restclient.Config, error)
@@ -168,141 +166,6 @@ func closeKubeClient(client kubernetes.Interface) bool {
 		return true
 	}
 	return false
-}
-
-func isRunning(pod *api.Pod, containers ...string) (bool, error) {
-	switch pod.Status.Phase {
-	case api.PodRunning:
-		var readyCount int
-		for _, c := range containers {
-			for _, cs := range pod.Status.ContainerStatuses {
-				if cs.Name == c && cs.Ready {
-					readyCount++
-				}
-			}
-		}
-
-		return readyCount == len(containers), nil
-	case api.PodSucceeded:
-		return false, fmt.Errorf("pod already succeeded before it begins running")
-	case api.PodFailed:
-		return false, fmt.Errorf("pod status is failed")
-	default:
-		return false, nil
-	}
-}
-
-type podPhaseResponse struct {
-	done  bool
-	phase api.PodPhase
-	err   error
-}
-
-func getPodPhase(ctx context.Context, client kubernetes.Interface, pod *api.Pod, out io.Writer, containers ...string) (pf podPhaseResponse) {
-	// kubeAPI: pods, get
-	pod, err := client.CoreV1().Pods(pod.Namespace).Get(ctx, pod.Name, metav1.GetOptions{})
-	if err != nil {
-		return podPhaseResponse{true, api.PodUnknown, err}
-	}
-
-	ready, err := isRunning(pod, containers...)
-	if err != nil || ready {
-		return podPhaseResponse{true, pod.Status.Phase, err}
-	}
-
-	// check status of containers
-	for _, container := range append(pod.Status.ContainerStatuses, pod.Status.InitContainerStatuses...) {
-		if container.Ready {
-			continue
-		}
-
-		waiting := container.State.Waiting
-		if waiting == nil {
-			continue
-		}
-
-		switch waiting.Reason {
-		case "InvalidImageName":
-			return podPhaseResponse{true, api.PodUnknown, &common.BuildError{
-				Inner: fmt.Errorf("image pull failed: %s", waiting.Message),
-			}}
-		case "ErrImagePull", "ImagePullBackOff":
-			msg := fmt.Sprintf("image pull failed: %s", waiting.Message)
-			imagePullErr := &pull.ImagePullError{Message: msg, Container: container.Name, Image: container.Image}
-			return podPhaseResponse{
-				true,
-				api.PodUnknown,
-				&common.BuildError{Inner: imagePullErr, FailureReason: common.ImagePullFailure},
-			}
-		}
-	}
-
-	_, _ = fmt.Fprintf(
-		out,
-		"Waiting for pod %s/%s to be running, status is %s\n",
-		pod.Namespace,
-		pod.Name,
-		pod.Status.Phase,
-	)
-
-	for _, condition := range pod.Status.Conditions {
-		// skip conditions with no reason, these are typically expected pod conditions
-		if condition.Reason == "" {
-			continue
-		}
-
-		_, _ = fmt.Fprintf(
-			out,
-			"\t%s: %q\n",
-			condition.Reason,
-			condition.Message,
-		)
-	}
-
-	return podPhaseResponse{false, pod.Status.Phase, nil}
-}
-
-func triggerPodPhaseCheck(ctx context.Context, c kubernetes.Interface, pod *api.Pod, out io.Writer, containers ...string) <-chan podPhaseResponse {
-	errc := make(chan podPhaseResponse)
-	go func() {
-		defer close(errc)
-		errc <- getPodPhase(ctx, c, pod, out, containers...)
-	}()
-	return errc
-}
-
-// waitForPodRunning will use client c to detect when pod reaches the PodRunning
-// state. It returns the final PodPhase once either PodRunning, PodSucceeded or
-// PodFailed has been reached. In the case of PodRunning, it will also wait until
-// all containers within the pod are also Ready.
-// It returns error if the call to retrieve pod details fails or the timeout is
-// reached.
-// The timeout and polling values are configurable through KubernetesConfig
-// parameters.
-// The containers parameter is optional and can be used to wait for a specific containers' readiness
-func waitForPodRunning(
-	ctx context.Context,
-	c kubernetes.Interface,
-	pod *api.Pod,
-	out io.Writer,
-	config *common.KubernetesConfig,
-	containers ...string,
-) (api.PodPhase, error) {
-	pollInterval := config.GetPollInterval()
-	pollAttempts := config.GetPollAttempts()
-	for i := 0; i <= pollAttempts; i++ {
-		select {
-		case r := <-triggerPodPhaseCheck(ctx, c, pod, out, containers...):
-			if !r.done {
-				time.Sleep(time.Duration(pollInterval) * time.Second)
-				continue
-			}
-			return r.phase, r.err
-		case <-ctx.Done():
-			return api.PodUnknown, ctx.Err()
-		}
-	}
-	return api.PodUnknown, errors.New("timed out waiting for pod to start")
 }
 
 func getPodLog(ctx context.Context, client kubernetes.Interface, pod *api.Pod) error {
