@@ -773,9 +773,9 @@ func testSetupBuildPodServiceCreationErrorFeatureFlag(t *testing.T, featureFlagN
 		Return(api.PullAlways, nil).
 		Once()
 
-	mockPodHealthWatcher := newMockPodHealthWatcher(t)
-	ex.podHealthWatcher = mockPodHealthWatcher
-	mockPodHealthWatcher.On("ForPod", mock.AnythingOfType("string"))
+	mockPodWatcher := newMockPodWatcher(t)
+	ex.podWatcher = mockPodWatcher
+	mockPodWatcher.On("ForPod", mock.AnythingOfType("string"))
 
 	err := ex.prepareOverwrites(make(common.JobVariables, 0))
 	assert.NoError(t, err)
@@ -2907,9 +2907,9 @@ func TestPrepare(t *testing.T) {
 			e.newKubeClient = nil
 			e.windowsKernelVersion = nil
 			e.options.Image.PullPolicies = nil
-			e.podHealthWatcher = nil
+			e.podWatcher = nil
 			e.informerFactory = nil
-			e.newPodHealthWatcher = nil
+			e.newPodWatcher = nil
 			e.newInformerFactory = nil
 
 			assert.NoError(t, err)
@@ -5755,9 +5755,9 @@ containers:
 				assert.NoError(t, err, "error setting up credentials")
 			}
 
-			mockPodHealthWatcher := newMockPodHealthWatcher(t)
-			mockPodHealthWatcher.On("ForPod", mock.AnythingOfType("string")).Maybe()
-			ex.podHealthWatcher = mockPodHealthWatcher
+			mockPodWatcher := newMockPodWatcher(t)
+			mockPodWatcher.On("ForPod", mock.AnythingOfType("string")).Maybe()
+			ex.podWatcher = mockPodWatcher
 
 			err = ex.setupBuildPod(ctx, test.InitContainers)
 			if test.VerifySetupBuildPodErrFn == nil {
@@ -6049,7 +6049,7 @@ func TestRunAttachCheckPodStatus(t *testing.T) {
 			if pod := tt.pod; pod != nil {
 				pod.SetNamespace(namespace)
 
-				e.podHealthWatcher.ForPod(pod.GetName())
+				e.podWatcher.ForPod(pod.GetName())
 
 				_, err = fakeKubeClient.CoreV1().Pods(namespace).Create(ctx, pod, metav1.CreateOptions{})
 				require.NoError(t, err, "creating pod")
@@ -6063,7 +6063,7 @@ func TestRunAttachCheckPodStatus(t *testing.T) {
 			{
 				ctx, cancel := context.WithTimeout(ctx, time.Duration(e.Config.Kubernetes.GetPollTimeout())*time.Second)
 				defer cancel()
-				podErrs := e.podHealthWatcher.Errors(ctx, &podContainerStatusChecker{})
+				podErrs := e.podWatcher.Errors(ctx, &podContainerStatusChecker{})
 
 				tt.verifyErr(t, podErrs)
 			}
@@ -7460,14 +7460,14 @@ func TestContainerPullPolicies(t *testing.T) {
 	}
 }
 
-func TestPodHealthWatcherSetup(t *testing.T) {
+func TestPodWatcherSetup(t *testing.T) {
 	buildCtx := context.TODO()
 
 	fakeKubeClient := testclient.NewSimpleClientset()
 	fakeBuildInformerFactory := newMockBuildInformerFactory(t)
-	fakePodHealthWatcher := newMockPodHealthWatcher(t)
+	fakePodWatcher := newMockPodWatcher(t)
 
-	fakePodHealthWatcher.On("ForPod", mock.AnythingOfType("string")).Once()
+	fakePodWatcher.On("ForPod", mock.AnythingOfType("string")).Once()
 
 	executor := newExecutor()
 	executor.getKubeConfig = nilKubeConfigProvider
@@ -7494,9 +7494,9 @@ func TestPodHealthWatcherSetup(t *testing.T) {
 		assert.Equal(t, "acme", labels["corp"], "expected a 'corp' label")
 		return fakeBuildInformerFactory
 	}
-	executor.newPodHealthWatcher = func(f buildInformerFactory) (podHealthWatcher, error) {
+	executor.newPodWatcher = func(f buildInformerFactory) (podWatcher, error) {
 		assert.Equal(t, fakeBuildInformerFactory, f, "expected the correct factory to be passed in")
-		return fakePodHealthWatcher, nil
+		return fakePodWatcher, nil
 	}
 
 	prepareOptions := common.ExecutorPrepareOptions{

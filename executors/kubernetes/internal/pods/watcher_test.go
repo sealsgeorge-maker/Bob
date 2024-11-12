@@ -1,6 +1,6 @@
 //go:build !integration
 
-package health_test
+package pods_test
 
 import (
 	"bytes"
@@ -14,7 +14,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"gitlab.com/gitlab-org/gitlab-runner/executors/kubernetes/internal/informers"
-	"gitlab.com/gitlab-org/gitlab-runner/executors/kubernetes/internal/pods/health"
+	"gitlab.com/gitlab-org/gitlab-runner/executors/kubernetes/internal/pods"
 	v1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/client-go/kubernetes/fake"
@@ -25,7 +25,7 @@ const (
 	podName      = "some-pod"
 )
 
-func TestPodHealthWatcher_Errors(t *testing.T) {
+func TestPodWatcher_Errors(t *testing.T) {
 	tests := map[string]struct {
 		pod         *v1.Pod
 		expectedErr string
@@ -71,7 +71,7 @@ func TestPodHealthWatcher_Errors(t *testing.T) {
 
 			factory := informers.NewBuildInformerFactory(ctx, kubeClient, podNamespace, nil)
 
-			podWatcher, err := health.NewWatcher(factory)
+			podWatcher, err := pods.NewWatcher(factory)
 			require.NoError(t, err)
 			require.NotNil(t, podWatcher)
 
@@ -94,7 +94,7 @@ func TestPodHealthWatcher_Errors(t *testing.T) {
 	}
 }
 
-func TestPodHealthWatcher_IsRunning(t *testing.T) {
+func TestPodWatcher_IsRunning(t *testing.T) {
 	tests := map[string]struct {
 		podToAdd          *v1.Pod
 		containersToCheck []string
@@ -174,7 +174,7 @@ func TestPodHealthWatcher_IsRunning(t *testing.T) {
 
 					factory := informers.NewBuildInformerFactory(ctx, kubeClient, podNamespace, nil)
 
-					podWatcher, err := health.NewWatcher(factory)
+					podWatcher, err := pods.NewWatcher(factory)
 					assert.NoError(t, err)
 					assert.NotNil(t, podWatcher)
 

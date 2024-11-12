@@ -38,7 +38,7 @@ import (
 	"gitlab.com/gitlab-org/gitlab-runner/common/buildlogger"
 	"gitlab.com/gitlab-org/gitlab-runner/executors"
 	"gitlab.com/gitlab-org/gitlab-runner/executors/kubernetes/internal/informers"
-	"gitlab.com/gitlab-org/gitlab-runner/executors/kubernetes/internal/pods/health"
+	"gitlab.com/gitlab-org/gitlab-runner/executors/kubernetes/internal/pods"
 	"gitlab.com/gitlab-org/gitlab-runner/executors/kubernetes/internal/pull"
 	"gitlab.com/gitlab-org/gitlab-runner/helpers/container/helperimage"
 	"gitlab.com/gitlab-org/gitlab-runner/helpers/dns"
@@ -263,7 +263,7 @@ type executor struct {
 
 	windowsKernelVersion func() string
 	newInformerFactory   func(context.Context, kubernetes.Interface, string, map[string]string) buildInformerFactory
-	newPodHealthWatcher  func(buildInformerFactory) (podHealthWatcher, error)
+	newPodWatcher        func(buildInformerFactory) (podWatcher, error)
 
 	pod         *api.Pod
 	credentials *api.Secret
@@ -291,8 +291,8 @@ type executor struct {
 
 	eventsStream watch.Interface
 
-	informerFactory  buildInformerFactory
-	podHealthWatcher podHealthWatcher
+	informerFactory buildInformerFactory
+	podWatcher      podWatcher
 }
 
 //go:generate mockery --name=buildInformerFactory --inpackage
@@ -302,11 +302,11 @@ type buildInformerFactory interface {
 	Namespace() string
 }
 
-//go:generate mockery --name=podHealthWatcher --inpackage
-type podHealthWatcher interface {
+//go:generate mockery --name=podWatcher --inpackage
+type podWatcher interface {
 	IsRunning(ctx context.Context, logSink io.Writer, readyContainers ...string) error
 	ForPod(string)
-	Errors(ctx context.Context, checkers ...health.PodStatusChecker) <-chan error
+	Errors(ctx context.Context, checkers ...pods.PodStatusChecker) <-chan error
 }
 
 type serviceCreateResponse struct {
@@ -381,12 +381,12 @@ func (s *executor) Prepare(options common.ExecutorPrepareOptions) (err error) {
 	buildContext := options.Context
 	namespace := s.configurationOverwrites.namespace
 	buildInformerFactory := s.newInformerFactory(buildContext, s.kubeClient, namespace, s.buildLabels())
-	podHealthWatcher, err := s.newPodHealthWatcher(buildInformerFactory)
+	podWatcher, err := s.newPodWatcher(buildInformerFactory)
 	if err != nil {
-		return fmt.Errorf("creating pod health watcher: %w", err)
+		return fmt.Errorf("creating pod watcher: %w", err)
 	}
 	s.informerFactory = buildInformerFactory
-	s.podHealthWatcher = podHealthWatcher
+	s.podWatcher = podWatcher
 
 	err = s.waitForServices(options.Context)
 	return err
@@ -686,7 +686,7 @@ func (s *executor) runWithExecLegacy(cmd common.ExecutorCommand) error {
 	defer stdout.Close()
 	defer stderr.Close()
 
-	podErrs := s.podHealthWatcher.Errors(ctx, &podContainerStatusChecker{shouldCheckContainerFilter: isNotServiceContainer})
+	podErrs := s.podWatcher.Errors(ctx, &podContainerStatusChecker{shouldCheckContainerFilter: isNotServiceContainer})
 
 	select {
 	case err := <-s.runInContainerWithExec(ctx, containerName, containerCommand, cmd.Script, stdout, stderr):
@@ -789,7 +789,7 @@ func (s *executor) runWithAttach(cmd common.ExecutorCommand) error {
 		cmd.Script,
 	))
 
-	podErrs := s.podHealthWatcher.Errors(ctx, &podContainerStatusChecker{shouldCheckContainerFilter: isNotServiceContainer})
+	podErrs := s.podWatcher.Errors(ctx, &podContainerStatusChecker{shouldCheckContainerFilter: isNotServiceContainer})
 
 	select {
 	case err := <-s.runInContainer(ctx, cmd.Stage, containerName, containerCommand):
@@ -941,7 +941,7 @@ func (s *executor) waitForPod(ctx context.Context, writer io.WriteCloser) error 
 	{
 		ctx, cancel := withTimeout(ctx, s.Config.Kubernetes.GetPollTimeout())
 		defer cancel()
-		if err := s.podHealthWatcher.IsRunning(ctx, writer, buildContainerName); err != nil {
+		if err := s.podWatcher.IsRunning(ctx, writer, buildContainerName); err != nil {
 			return err
 		}
 	}
@@ -1968,7 +1968,7 @@ func (s *executor) setupBuildPod(ctx context.Context, initContainers []api.Conta
 	if err != nil {
 		return err
 	}
-	s.podHealthWatcher.ForPod(podConfig.Name)
+	s.podWatcher.ForPod(podConfig.Name)
 
 	s.BuildLogger.Debugln("Checking for ImagePullSecrets or ServiceAccount existence")
 	err = s.checkDependantResources(ctx)
@@ -3023,7 +3023,7 @@ func (s *executor) waitForServices(ctx context.Context) error {
 
 	podErrCtx, podErrCtxCancel := withTimeout(ctx, s.Config.Kubernetes.GetPollTimeout())
 	defer podErrCtxCancel()
-	podErrs := s.podHealthWatcher.Errors(podErrCtx, &podContainerStatusChecker{})
+	podErrs := s.podWatcher.Errors(podErrCtx, &podContainerStatusChecker{})
 
 	stdout, stderr := s.getExecutorIoWriters()
 	defer stdout.Close()
@@ -3072,8 +3072,8 @@ func newExecutor() *executor {
 		newInformerFactory: func(ctx context.Context, client kubernetes.Interface, namespace string, labels map[string]string) buildInformerFactory {
 			return informers.NewBuildInformerFactory(ctx, client, namespace, labels)
 		},
-		newPodHealthWatcher: func(informerFactory buildInformerFactory) (podHealthWatcher, error) {
-			return health.NewWatcher(informerFactory)
+		newPodWatcher: func(informerFactory buildInformerFactory) (podWatcher, error) {
+			return pods.NewWatcher(informerFactory)
 		},
 	}
 
