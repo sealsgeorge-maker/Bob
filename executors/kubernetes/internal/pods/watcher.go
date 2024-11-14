@@ -43,6 +43,7 @@ func NewWatcher(informerFactory InformerFactory) (*Watcher, error) {
 	}
 
 	// we don't keep track of the handler registration, as we don't deregister this handler ever
+	// kubeAPI: pods, list, watch
 	_, err := watcher.informer.Informer().AddEventHandler(cache.FilteringResourceEventHandler{
 		Handler: watcher,
 		FilterFunc: func(obj interface{}) bool {

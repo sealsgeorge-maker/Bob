@@ -5,7 +5,9 @@ import (
 	"go/ast"
 	"go/parser"
 	"go/token"
+	"go/types"
 	"io/fs"
+	"path/filepath"
 	"slices"
 	"sort"
 	"strings"
@@ -13,15 +15,19 @@ import (
 	"github.com/samber/lo"
 )
 
-var supportedKubeClientNames = []string{
-	"kubeClient",
-	"KubeClient",
-	"client",
+var targetMethods = []string{
+	"CoreV1",   // for kubernetes.Interface and clients
+	"Informer", // for, well, informers
 }
 
 type simplePosition struct {
 	fileName string
 	line     int
+}
+
+type finding struct {
+	position string
+	target   string
 }
 
 type verbFeatureFlag struct {
@@ -59,43 +65,72 @@ func (p verb) String() string {
 
 type permissionsGroup map[string][]verb
 
+func parseDirRecursive(dir string, fset *token.FileSet) ([]*ast.File, error) {
+	files := []*ast.File{}
+
+	err := filepath.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return fmt.Errorf("walking dir: %w", err)
+		}
+
+		if d.IsDir() || !filterFiles(d) {
+			return nil
+		}
+
+		f, err := parser.ParseFile(fset, path, nil, parser.ParseComments)
+		if err != nil {
+			return fmt.Errorf("parsing file: %w", err)
+		}
+
+		files = append(files, f)
+		return nil
+	})
+
+	return files, err
+}
+
 func parsePermissions() (permissionsGroup, error) {
 	fset := token.NewFileSet()
-	f, err := parser.ParseDir(fset, "executors/kubernetes", filterTestFiles, parser.ParseComments)
+	files, err := parseDirRecursive("executors/kubernetes", fset)
 	if err != nil {
 		return nil, err
 	}
 
-	positions := map[simplePosition]token.Pos{}
+	positions := map[simplePosition]finding{}
 	permissions := permissionsGroup{}
 
-	for _, pkg := range f {
-		for _, f := range pkg.Files {
-			ast.Inspect(f, func(node ast.Node) bool {
-				return inspectNode(fset, positions, node)
-			})
-
-			processPermissions(fset, f.Comments, positions, permissions)
-		}
+	for _, f := range files {
+		ast.Inspect(f, func(node ast.Node) bool {
+			return inspectNode(fset, positions, node)
+		})
+		processPermissions(fset, f.Comments, positions, permissions)
 	}
 
 	var errs []string
-	for _, pos := range positions {
-		errs = append(errs, fmt.Sprintf("%v Missing Kube API annotations.", fset.Position(pos)))
+	for _, finding := range positions {
+		errs = append(errs, fmt.Sprintf("at %s on %q", finding.position, finding.target))
 	}
 
 	if len(errs) == 0 {
 		return permissions, nil
 	}
 
-	return nil, fmt.Errorf("%s\n\nAnnotations must be written as comments directly above each `kubeClient.CoreV1` call and in the format of // kubeAPI: <Resource>, <Verb>, <FF=VALUE>(optional)", strings.Join(errs, "\n"))
+	return nil, fmt.Errorf(`missing kubeAPI annotations/comments:
+
+%s
+
+Annotations must be written as comments directly above the flagged calls and in the format of '// kubeAPI: <Resource>, <Verb>, <FF=VALUE>(optional)'`, strings.Join(errs, "\n"))
 }
 
-func filterTestFiles(fileInfo fs.FileInfo) bool {
-	return !strings.HasSuffix(fileInfo.Name(), "_test.go")
+func filterFiles(fileInfo fs.DirEntry) bool {
+	return true &&
+		// filter out test files
+		!strings.HasSuffix(fileInfo.Name(), "_test.go") &&
+		// filter out mocks
+		!strings.HasPrefix(fileInfo.Name(), "mock_")
 }
 
-func inspectNode(fset *token.FileSet, positions map[simplePosition]token.Pos, node ast.Node) bool {
+func inspectNode(fset *token.FileSet, positions map[simplePosition]finding, node ast.Node) bool {
 	expr, ok := node.(*ast.CallExpr)
 	if !ok {
 		return true
@@ -106,22 +141,7 @@ func inspectNode(fset *token.FileSet, positions map[simplePosition]token.Pos, no
 		return true
 	}
 
-	if sel.Sel.Name != "CoreV1" {
-		return true
-	}
-
-	var name string
-	switch selectorIdents := sel.X.(type) {
-	case *ast.SelectorExpr:
-		name = selectorIdents.Sel.Name
-	case *ast.Ident:
-		name = selectorIdents.Name
-	default:
-		return true
-	}
-
-	// TODO: Check for the type of the field instead of the Name
-	if !slices.Contains(supportedKubeClientNames, name) {
+	if !slices.Contains(targetMethods, sel.Sel.Name) {
 		return true
 	}
 
@@ -130,12 +150,15 @@ func inspectNode(fset *token.FileSet, positions map[simplePosition]token.Pos, no
 		fileName: callPosition.Filename,
 		line:     callPosition.Line - 1,
 	}
-	positions[sp] = node.Pos()
+	positions[sp] = finding{
+		position: fset.Position(node.Pos()).String(),
+		target:   types.ExprString(sel) + "()",
+	}
 
 	return true
 }
 
-func processPermissions(fset *token.FileSet, comments []*ast.CommentGroup, positions map[simplePosition]token.Pos, permissions permissionsGroup) {
+func processPermissions(fset *token.FileSet, comments []*ast.CommentGroup, positions map[simplePosition]finding, permissions permissionsGroup) {
 	for _, commentGroup := range comments {
 		for _, comment := range commentGroup.List {
 			position := fset.Position(comment.Pos())
