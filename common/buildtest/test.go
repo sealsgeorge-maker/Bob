@@ -117,6 +117,8 @@ func WithEachFeatureFlag(t *testing.T, f func(t *testing.T, setup BuildSetupFn),
 	for _, flag := range flags {
 		for _, value := range []bool{false, true} {
 			t.Run(fmt.Sprintf("%v=%v", flag, value), func(t *testing.T) {
+				t.Parallel()
+
 				f(t, func(t *testing.T, build *common.Build) {
 					SetBuildFeatureFlag(build, flag, value)
 				})

@@ -246,6 +246,8 @@ func TestMultistepBuild(t *testing.T) {
 
 	for tn, tt := range tests {
 		t.Run(tn, func(t *testing.T) {
+			t.Parallel()
+
 			shellstest.OnEachShell(t, func(t *testing.T, shell string) {
 				build := newBuild(t, tt.jobResponse, shell)
 				if !tt.afterScriptIgnoreErrors {
@@ -1002,6 +1004,8 @@ func TestBuildWithGitSubmodulePaths(t *testing.T) {
 
 	for tn, tt := range tests {
 		t.Run(tn, func(t *testing.T) {
+			t.Parallel()
+
 			shellstest.OnEachShell(t, func(t *testing.T, shell string) {
 				successfulBuild, err := common.GetSuccessfulBuild()
 				assert.NoError(t, err)
@@ -1583,6 +1587,7 @@ func TestBuildPowerShellCatchesExceptions(t *testing.T) {
 	for _, shell := range []string{"powershell", "pwsh"} {
 		t.Run(shell, func(t *testing.T) {
 			helpers.SkipIntegrationTests(t, shell)
+			t.Parallel()
 
 			successfulBuild, err := common.GetRemoteSuccessfulBuild()
 			assert.NoError(t, err)

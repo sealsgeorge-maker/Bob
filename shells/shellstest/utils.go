@@ -17,6 +17,7 @@ func OnEachShell(t *testing.T, f func(t *testing.T, shell string)) {
 	for _, shell := range shells {
 		t.Run(shell, func(t *testing.T) {
 			helpers.SkipIntegrationTests(t, shell)
+			t.Parallel()
 
 			f(t, shell)
 		})

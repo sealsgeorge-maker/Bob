@@ -465,6 +465,7 @@ func TestBuildPowerShellCatchesExceptions(t *testing.T) {
 	for _, shell := range []string{"powershell", "pwsh"} {
 		t.Run(shell, func(t *testing.T) {
 			helpers.SkipIntegrationTests(t, shell)
+			t.Parallel()
 
 			successfulBuild, err := common.GetRemoteSuccessfulBuild()
 			require.NoError(t, err)

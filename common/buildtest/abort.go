@@ -118,6 +118,8 @@ func RunBuildWithCancel(t *testing.T, config *common.RunnerConfig, setup BuildSe
 
 	for tn, tc := range tests {
 		t.Run(tn, func(t *testing.T) {
+			t.Parallel()
+
 			build := &common.Build{
 				JobResponse:     resp,
 				Runner:          config,

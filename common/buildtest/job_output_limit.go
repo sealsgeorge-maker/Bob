@@ -88,6 +88,8 @@ func runBuildWithJobOutputLimitExceeded(
 ) {
 	for tn, tt := range jobOutputLimitExceededTestCases {
 		t.Run(tn, func(t *testing.T) {
+			t.Parallel()
+
 			build := &common.Build{
 				JobResponse:     tt.jobResponse(t, baseJob),
 				Runner:          config,

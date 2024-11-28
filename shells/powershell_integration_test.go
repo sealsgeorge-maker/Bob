@@ -16,6 +16,7 @@ func TestPowershellUTF8EncodingStdin(t *testing.T) {
 	for _, shell := range []string{SNPowershell, SNPwsh} {
 		t.Run(shell, func(t *testing.T) {
 			helpers.SkipIntegrationTests(t, shell)
+			t.Parallel()
 
 			cmd := exec.Command(shell, stdinCmdArgs(shell)...)
 
