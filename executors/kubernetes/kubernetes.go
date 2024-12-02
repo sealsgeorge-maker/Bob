@@ -191,15 +191,6 @@ func (s *executor) getRetryBackoffConfig() retryBackoffConfig {
 	return retryBackoffConfig{min: common.RequestRetryBackoffMin, max: s.Config.Kubernetes.RequestRetryBackoffMax.Get()}
 }
 
-type podPhaseError struct {
-	name  string
-	phase api.PodPhase
-}
-
-func (p *podPhaseError) Error() string {
-	return fmt.Sprintf("pod %q status is %q", p.name, p.phase)
-}
-
 type resourceCheckError struct {
 	resourceType string
 	resourceName string
@@ -2989,17 +2980,6 @@ func IsKubernetesPodNotFoundError(err error) bool {
 		statusErr.ErrStatus.Code == http.StatusNotFound &&
 		statusErr.ErrStatus.Details != nil &&
 		statusErr.ErrStatus.Details.Kind == "pods"
-}
-
-func IsKubernetesPodFailedError(err error) bool {
-	var podPhaseErr *podPhaseError
-	return errors.As(err, &podPhaseErr) &&
-		podPhaseErr.phase == api.PodFailed
-}
-
-func IsKubernetesPodContainerError(err error) bool {
-	var podServiceError *podContainerError
-	return errors.As(err, &podServiceError)
 }
 
 // Use 'gitlab-runner check-health' to wait until any/all configured services are healthy.
