@@ -113,6 +113,8 @@
   dependencies:
   - 'package-deb'
   - 'package-rpm'
+  variables:
+    RUNNER_MAGE_CONCURRENCY: 4
   script:
   - mage packagecloud:push deb "$CI_JOB_NAME" "$DIST_FLAVOR"
   - mage packagecloud:push rpm "$CI_JOB_NAME" "$DIST_FLAVOR"
