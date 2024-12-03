@@ -208,6 +208,93 @@ func TestPodWatcher_IsRunning(t *testing.T) {
 	}
 }
 
+func TestPodWatcher_IsContainerRunning(t *testing.T) {
+	tests := map[string]struct {
+		podToAdd          *v1.Pod
+		containersToCheck []string
+		expectedErrMsg    string
+	}{
+		"pod not running": {
+			podToAdd:       simplePod(),
+			expectedErrMsg: "not ready in time",
+		},
+		"container not found": {
+			podToAdd:          withPhase(withContainerStatus(simplePod(), containerStatusRunning("some-container")), v1.PodRunning),
+			containersToCheck: []string{"some-other-container"},
+			expectedErrMsg:    "not ready in time",
+		},
+		"container ready but not running": {
+			podToAdd:          withPhase(withContainerStatus(simplePod(), containerStatusReady("some-container")), v1.PodRunning),
+			containersToCheck: []string{"some-container"},
+			expectedErrMsg:    "not ready in time",
+		},
+		"container ready and running": {
+			podToAdd:          withPhase(withContainerStatus(simplePod(), containerStatusRunning("some-container")), v1.PodRunning),
+			containersToCheck: []string{"some-container"},
+		},
+		"container terminated with non-zero": {
+			podToAdd:          withPhase(withContainerStatus(simplePod(), containerStatusTerminated("some-container", 42)), v1.PodRunning),
+			containersToCheck: []string{"some-container"},
+			expectedErrMsg:    "not ready in time",
+		},
+		"container terminated with zero": {
+			podToAdd:          withPhase(withContainerStatus(simplePod(), containerStatusTerminated("some-container", 0)), v1.PodRunning),
+			containersToCheck: []string{"some-container"},
+		},
+		"multiple containers": {
+			podToAdd:          withContainerStatus(withPhase(withContainerStatus(simplePod(), containerStatusTerminated("some-container", 0)), v1.PodRunning), containerStatusRunning("some-other-container")),
+			containersToCheck: []string{"some-container", "some-other-container"},
+		},
+	}
+
+	for _, cachedPod := range []bool{true, false} {
+		t.Run(fmt.Sprintf("cachedPod:%t", cachedPod), func(t *testing.T) {
+			for name, tc := range tests {
+				t.Run(name, func(t *testing.T) {
+					kubeClient := fake.NewSimpleClientset()
+
+					ctx, cancel := context.WithCancel(context.TODO())
+					defer cancel()
+
+					// when mimicking cached pods, we add them before the informer is up
+					if pod := tc.podToAdd; cachedPod && pod != nil {
+						_, err := kubeClient.CoreV1().Pods(pod.GetNamespace()).Create(ctx, pod, metav1.CreateOptions{})
+						require.NoError(t, err, "adding pod before informer is up")
+					}
+
+					factory := informers.NewBuildInformerFactory(ctx, kubeClient, podNamespace, nil)
+
+					podWatcher, err := pods.NewWatcher(factory)
+					assert.NoError(t, err)
+					assert.NotNil(t, podWatcher)
+
+					// when not mimicking cached pods, we add them after the informer is up
+					if pod := tc.podToAdd; !cachedPod && pod != nil {
+						_, err := kubeClient.CoreV1().Pods(pod.GetNamespace()).Create(ctx, pod, metav1.CreateOptions{})
+						require.NoError(t, err, "adding pod after informer is up")
+					}
+
+					podWatcher.ForPod(podName)
+
+					waitCtx, waitCancel := context.WithTimeout(ctx, time.Millisecond)
+					defer waitCancel()
+
+					err = podWatcher.IsContainerRunning(waitCtx, nil, tc.containersToCheck...)
+
+					if msg := tc.expectedErrMsg; msg == "" {
+						assert.NoError(t, err)
+						return
+					}
+
+					if assert.Error(t, err) {
+						assert.Contains(t, err.Error(), tc.expectedErrMsg)
+					}
+				})
+			}
+		})
+	}
+}
+
 func join(items ...string) string {
 	return strings.Join(items, "\n") + "\n"
 }
@@ -297,6 +384,28 @@ var containerStatusInvalidImage = v1.ContainerStatus{
 			Message: "some-message-about-invalid-image",
 		},
 	},
+}
+
+func containerStatusRunning(c string) v1.ContainerStatus {
+	return v1.ContainerStatus{
+		Name: c,
+		State: v1.ContainerState{
+			Running: &v1.ContainerStateRunning{
+				StartedAt: metav1.Now(),
+			},
+		},
+	}
+}
+
+func containerStatusTerminated(c string, code int32) v1.ContainerStatus {
+	return v1.ContainerStatus{
+		Name: c,
+		State: v1.ContainerState{
+			Terminated: &v1.ContainerStateTerminated{
+				ExitCode: code,
+			},
+		},
+	}
 }
 
 func containerStatusReady(c string) v1.ContainerStatus {

@@ -93,13 +93,27 @@ func (hw *Watcher) ForPod(podName string) {
 // Logs are produced, if the logSink is non-nil, every time a pod update is observed, until either a terminal error
 // occurs or the pod is deemed running.
 func (hw *Watcher) IsRunning(ctx context.Context, logSink io.Writer, readyContainers ...string) error {
+	return hw.isRunningWithCheck(ctx, logSink, WithReadyContainers(readyContainers))
+}
+
+// IsContainerRunning waits for containers to be running
+// It checks for
+// - the pod to be in running phase
+// - certain containers to be in state running
+// Logs are produced, if the logSink is non-nil, every time a pod update is observed, until either a terminal error
+// occurs or the containers are deemed to be running.
+func (hw *Watcher) IsContainerRunning(ctx context.Context, logSink io.Writer, runningContainers ...string) error {
+	return hw.isRunningWithCheck(ctx, logSink, WithRunningOrSuccessfulContainers(runningContainers))
+}
+
+func (hw *Watcher) isRunningWithCheck(ctx context.Context, logSink io.Writer, checker PodStatusChecker) error {
 	// fast path: check cached pod, if any
 	if pod, err := hw.cachedPod(); pod != nil && err == nil {
 		// if we get a cached pod, we still need to check for terminal errors
 		if err := hw.checkTerminalErrors(pod); err != nil {
 			return err
 		}
-		if hw.areContainersReady(pod, readyContainers...) {
+		if err := checker.Check(ctx, pod); err == nil {
 			return nil
 		}
 		hw.logPodPhaseAndConditions(logSink, pod)
@@ -115,7 +129,7 @@ func (hw *Watcher) IsRunning(ctx context.Context, logSink io.Writer, readyContai
 	for {
 		select {
 		case pod := <-podUpdates.Events():
-			if hw.areContainersReady(pod, readyContainers...) {
+			if err := checker.Check(ctx, pod); err == nil {
 				return nil
 			}
 			hw.logPodPhaseAndConditions(logSink, pod)
@@ -125,11 +139,6 @@ func (hw *Watcher) IsRunning(ctx context.Context, logSink io.Writer, readyContai
 			return fmt.Errorf("pod %q not ready in time", hw.podName.Load())
 		}
 	}
-}
-
-type PodStatusChecker interface {
-	// Checks if a job pod is unhealthy
-	Check(context.Context, *v1.Pod) error
 }
 
 // Errors returns all errors observed errors of the pod. It exposes all terminal pod errors, and additionally all
@@ -192,23 +201,6 @@ func (hw *Watcher) logPodPhaseAndConditions(logSink io.Writer, pod *v1.Pod) {
 	}
 }
 
-func (hw *Watcher) areContainersReady(pod *v1.Pod, readyContainers ...string) bool {
-	if pod.Status.Phase != v1.PodRunning {
-		return false
-	}
-
-	var readyCount int
-	for _, c := range readyContainers {
-		for _, cs := range pod.Status.ContainerStatuses {
-			if cs.Name == c && cs.Ready {
-				readyCount++
-			}
-		}
-	}
-
-	return readyCount == len(readyContainers)
-}
-
 // cachedPod pulls out the pod from the cache
 func (hw *Watcher) cachedPod() (*v1.Pod, error) {
 	podName, ok := hw.podName.Load().(string)
@@ -231,7 +223,7 @@ func (hw *Watcher) handlePod(pod *v1.Pod) {
 func (hw *Watcher) checkTerminalErrors(pod *v1.Pod) error {
 	fullPodName := fmt.Sprintf("%s/%s", pod.Namespace, pod.Name)
 
-	dt := podCondition(pod, v1.DisruptionTarget)
+	dt := getPodCondition(pod, v1.DisruptionTarget)
 	if dt != nil && dt.Status == v1.ConditionTrue {
 		return fmt.Errorf("pod %q is disrupted: reason %q, message %q", fullPodName, dt.Reason, dt.Message)
 	}
@@ -282,7 +274,7 @@ func (hw *Watcher) checkTerminalContainerErrors(containerStatuses []v1.Container
 	return nil
 }
 
-func podCondition(pod *v1.Pod, condition v1.PodConditionType) *v1.PodCondition {
+func getPodCondition(pod *v1.Pod, condition v1.PodConditionType) *v1.PodCondition {
 	conditions := pod.Status.Conditions
 	for i := range conditions {
 		if conditions[i].Type == condition {
@@ -290,4 +282,66 @@ func podCondition(pod *v1.Pod, condition v1.PodConditionType) *v1.PodCondition {
 		}
 	}
 	return nil
+}
+
+func getContainerStatus(pod *v1.Pod, containerName string) *v1.ContainerStatus {
+	for i := range pod.Status.ContainerStatuses {
+		if pod.Status.ContainerStatuses[i].Name == containerName {
+			return &pod.Status.ContainerStatuses[i]
+		}
+	}
+	return nil
+}
+
+type PodStatusChecker interface {
+	// Checks if a job pod is unhealthy
+	Check(context.Context, *v1.Pod) error
+}
+
+type WithRunningOrSuccessfulContainers []string
+
+func (rc WithRunningOrSuccessfulContainers) Check(_ context.Context, pod *v1.Pod) error {
+	if pod.Status.Phase != v1.PodRunning {
+		return fmt.Errorf("pod not running")
+	}
+
+	var containerCount int
+
+	for _, c := range rc {
+		cs := getContainerStatus(pod, c)
+		if cs != nil {
+			if r, t := cs.State.Running, cs.State.Terminated; r != nil || (t != nil && t.ExitCode == 0) {
+				containerCount++
+			}
+		}
+	}
+
+	if len(rc) == containerCount {
+		return nil
+	}
+
+	return fmt.Errorf("not all containers are running")
+}
+
+type WithReadyContainers []string
+
+func (rc WithReadyContainers) Check(_ context.Context, pod *v1.Pod) error {
+	if pod.Status.Phase != v1.PodRunning {
+		return fmt.Errorf("pod not running")
+	}
+
+	containerCount := 0
+
+	for _, c := range rc {
+		cs := getContainerStatus(pod, c)
+		if cs != nil && cs.Ready {
+			containerCount++
+		}
+	}
+
+	if len(rc) == containerCount {
+		return nil
+	}
+
+	return fmt.Errorf("not all containers are ready")
 }

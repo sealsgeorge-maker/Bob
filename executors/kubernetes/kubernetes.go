@@ -305,6 +305,7 @@ type buildInformerFactory interface {
 //go:generate mockery --name=podWatcher --inpackage
 type podWatcher interface {
 	IsRunning(ctx context.Context, logSink io.Writer, readyContainers ...string) error
+	IsContainerRunning(ctx context.Context, logSink io.Writer, runningContainers ...string) error
 	ForPod(string)
 	Errors(ctx context.Context, checkers ...pods.PodStatusChecker) <-chan error
 }
@@ -2922,10 +2923,15 @@ func (s *executor) captureContainerLogs(ctx context.Context, containerName strin
 		Follow:     true,
 		Timestamps: true,
 	}
+
 	podLogs, err := retry.WithValueFn(s, func() (io.ReadCloser, error) {
-		err := waitForRunningContainer(ctx, s.kubeClient, s.Config.Kubernetes.GetPollTimeout(), s.pod.Namespace, s.pod.Name, containerName)
-		if err != nil {
-			return nil, err
+		{
+			ctx, cancel := withTimeout(ctx, s.Config.Kubernetes.GetPollTimeout())
+			defer cancel()
+			err := s.podWatcher.IsContainerRunning(ctx, nil, containerName)
+			if err != nil {
+				return nil, err
+			}
 		}
 		// kubeAPI: pods/log, get, list, FF_KUBERNETES_HONOR_ENTRYPOINT=true,FF_USE_LEGACY_KUBERNETES_EXECUTION_STRATEGY=false
 		return s.kubeClient.CoreV1().Pods(s.pod.Namespace).GetLogs(s.pod.Name, &podLogOpts).Stream(ctx)

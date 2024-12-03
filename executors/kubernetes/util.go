@@ -10,7 +10,6 @@ import (
 	"golang.org/x/net/context"
 	api "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/resource"
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/client-go/kubernetes"
 	restclient "k8s.io/client-go/rest"
 	"k8s.io/client-go/tools/clientcmd"
@@ -104,52 +103,6 @@ func loadDefaultKubectlConfig() (*restclient.Config, error) {
 	}
 
 	return clientcmd.NewDefaultClientConfig(*config, &clientcmd.ConfigOverrides{}).ClientConfig()
-}
-
-func getContainerStatus(containerStatuses []api.ContainerStatus, containerName string) (api.ContainerStatus, bool) {
-	for i := range containerStatuses {
-		if containerStatuses[i].Name == containerName {
-			return containerStatuses[i], true
-		}
-	}
-	return api.ContainerStatus{}, false
-}
-
-func waitForRunningContainer(ctx context.Context, client kubernetes.Interface, timeoutSeconds int, namespace, pod, container string) error {
-	// kubeAPI: pods, watch, FF_KUBERNETES_HONOR_ENTRYPOINT=true,FF_USE_LEGACY_KUBERNETES_EXECUTION_STRATEGY=false
-	watcher, err := client.CoreV1().Pods(namespace).Watch(ctx, metav1.ListOptions{
-		FieldSelector:  "status.phase=Running,metadata.name=" + pod,
-		TimeoutSeconds: common.Int64Ptr(int64(timeoutSeconds)),
-	})
-	if err != nil {
-		return err
-	}
-	defer watcher.Stop()
-
-	for event := range watcher.ResultChan() {
-		pod, ok := event.Object.(*api.Pod)
-		if !ok {
-			return fmt.Errorf("event object is not a pod: %v", event.Object)
-		}
-
-		containerStatus, ok := getContainerStatus(pod.Status.ContainerStatuses, container)
-		if !ok {
-			return fmt.Errorf("container status for %q not found", container)
-		}
-
-		if terminated := containerStatus.State.Terminated; terminated != nil {
-			if terminated.ExitCode != 0 {
-				return fmt.Errorf("container %q terminated with non-zero status: %d", container, terminated.ExitCode)
-			}
-			return nil
-		}
-
-		if running := containerStatus.State.Running; running != nil {
-			break
-		}
-	}
-
-	return nil
 }
 
 func closeKubeClient(client kubernetes.Interface) bool {

@@ -48,6 +48,31 @@ func (_m *mockPodWatcher) ForPod(_a0 string) {
 	_m.Called(_a0)
 }
 
+// IsContainerRunning provides a mock function with given fields: ctx, logSink, runningContainers
+func (_m *mockPodWatcher) IsContainerRunning(ctx context.Context, logSink io.Writer, runningContainers ...string) error {
+	_va := make([]interface{}, len(runningContainers))
+	for _i := range runningContainers {
+		_va[_i] = runningContainers[_i]
+	}
+	var _ca []interface{}
+	_ca = append(_ca, ctx, logSink)
+	_ca = append(_ca, _va...)
+	ret := _m.Called(_ca...)
+
+	if len(ret) == 0 {
+		panic("no return value specified for IsContainerRunning")
+	}
+
+	var r0 error
+	if rf, ok := ret.Get(0).(func(context.Context, io.Writer, ...string) error); ok {
+		r0 = rf(ctx, logSink, runningContainers...)
+	} else {
+		r0 = ret.Error(0)
+	}
+
+	return r0
+}
+
 // IsRunning provides a mock function with given fields: ctx, logSink, readyContainers
 func (_m *mockPodWatcher) IsRunning(ctx context.Context, logSink io.Writer, readyContainers ...string) error {
 	_va := make([]interface{}, len(readyContainers))

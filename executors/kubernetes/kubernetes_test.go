@@ -6922,6 +6922,10 @@ func Test_Executor_captureContainerLogs(t *testing.T) {
 			e := newExecutor()
 			e.pod = &api.Pod{ObjectMeta: metav1.ObjectMeta{Name: "test-pod", Namespace: "test-ns"}}
 
+			podWatcher := newMockPodWatcher(t)
+			podWatcher.On("IsContainerRunning", mock.Anything, nil, "some container").Return(nil)
+			e.podWatcher = podWatcher
+
 			buf, err := trace.New()
 			require.NoError(t, err)
 			defer buf.Close()
@@ -7006,6 +7010,10 @@ func Test_Executor_captureServiceContainersLogs(t *testing.T) {
 	e.pod = &api.Pod{ObjectMeta: metav1.ObjectMeta{Name: "test-pod", Namespace: "test-ns"}}
 	e.kubeClient = testKubernetesClient(version, fake.CreateHTTPClient(fakeRoundTripper))
 	e.BuildLogger = buildlogger.New(&common.Trace{Writer: &logs}, logrus.NewEntry(lentry), buildlogger.Options{})
+
+	podWatcher := newMockPodWatcher(t)
+	podWatcher.On("IsContainerRunning", mock.Anything, nil, mock.AnythingOfType("string")).Return(nil)
+	e.podWatcher = podWatcher
 
 	ctx := context.Background()
 
