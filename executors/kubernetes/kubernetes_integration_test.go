@@ -2027,6 +2027,13 @@ func testKubernetesClusterWarningEvent(t *testing.T, featureFlagName string, fea
 	t.Skip("TODO: Fix test doesn't seem to wait for all events sometimes, https://gitlab.com/gitlab-org/gitlab-runner/-/jobs/8532408889")
 	kubernetes.SkipKubectlIntegrationTests(t, "kubectl", "cluster-info")
 
+	verifier := func(t *testing.T, out string, err error) {
+		assert.Error(t, err)
+		assert.Contains(t, out, "WARNING: Event retrieved from the cluster: Failed to pull image \"alpine:invalid-tag\"")
+		assert.Contains(t, out, "WARNING: Event retrieved from the cluster: Error: ErrImagePull")
+		assert.Contains(t, out, "WARNING: Event retrieved from the cluster: Error: ImagePullBackOff")
+	}
+
 	tests := map[string]struct {
 		image           string
 		retrieveWarning bool
@@ -2035,29 +2042,11 @@ func testKubernetesClusterWarningEvent(t *testing.T, featureFlagName string, fea
 		"invalid image": {
 			image:           "alpine:invalid-tag",
 			retrieveWarning: true,
-			verifyFn: func(t *testing.T, out string, err error) {
-				assert.Error(t, err)
-				assert.Contains(
-					t,
-					out,
-					"WARNING: Event retrieved from the cluster: Failed to pull image \"alpine:invalid-tag\"",
-				)
-				assert.Contains(t, out, "WARNING: Event retrieved from the cluster: Error: ErrImagePull")
-				assert.Contains(t, out, "WARNING: Event retrieved from the cluster: Error: ImagePullBackOff")
-			},
+			verifyFn:        verifier,
 		},
 		"invalid image with feature flag disabled": {
-			image: "alpine:invalid-tag",
-			verifyFn: func(t *testing.T, out string, err error) {
-				assert.Error(t, err)
-				assert.Contains(
-					t,
-					out,
-					"WARNING: Event retrieved from the cluster: Failed to pull image \"alpine:invalid-tag\"",
-				)
-				assert.Contains(t, out, "WARNING: Event retrieved from the cluster: Error: ErrImagePull")
-				assert.Contains(t, out, "WARNING: Event retrieved from the cluster: Error: ImagePullBackOff")
-			},
+			image:    "alpine:invalid-tag",
+			verifyFn: verifier,
 		},
 	}
 
