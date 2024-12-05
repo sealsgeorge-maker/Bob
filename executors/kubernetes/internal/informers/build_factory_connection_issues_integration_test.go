@@ -25,13 +25,6 @@ import (
 	"k8s.io/client-go/tools/cache"
 )
 
-var (
-	factoryLabels = map[string]string{
-		"test": pseudoRandomString(),
-	}
-	factoryNamespace = "default"
-)
-
 // TestBuildInformerFactoryConnectionIssues tests how the informer behaves, when there are connection issues.
 //
 // We use a layered set of proxies in front of the actual kube API here:
@@ -151,7 +144,10 @@ func TestBuildInformerFactoryConnectionIssues(t *testing.T) {
 			directKubeClient := getKubeClient(t)
 			kubeClient := getKubeClient(t, proxyServer.URL)
 
-			factory := informers.NewBuildInformerFactory(ctx, kubeClient, factoryNamespace, factoryLabels)
+			factory := informers.NewBuildInformerFactory(ctx, kubeClient, informers.BuildInformerFactoryConfig{
+				Namespace: factoryNamespace,
+				Labels:    factoryLabels,
+			})
 			t.Cleanup(factory.Shutdown)
 
 			observedUpdates := make(chan *v1.ConfigMap)

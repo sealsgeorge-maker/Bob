@@ -69,7 +69,9 @@ func TestPodWatcher_Errors(t *testing.T) {
 			ctx, cancel := context.WithTimeout(context.TODO(), 10*time.Second)
 			t.Cleanup(cancel)
 
-			factory := informers.NewBuildInformerFactory(ctx, kubeClient, podNamespace, nil)
+			factory := informers.NewBuildInformerFactory(ctx, kubeClient, informers.BuildInformerFactoryConfig{
+				Namespace: podNamespace,
+			})
 
 			podWatcher, err := pods.NewWatcher(factory)
 			require.NoError(t, err)
@@ -172,7 +174,9 @@ func TestPodWatcher_IsRunning(t *testing.T) {
 						require.NoError(t, err, "adding pod before informer is up")
 					}
 
-					factory := informers.NewBuildInformerFactory(ctx, kubeClient, podNamespace, nil)
+					factory := informers.NewBuildInformerFactory(ctx, kubeClient, informers.BuildInformerFactoryConfig{
+						Namespace: podNamespace,
+					})
 
 					podWatcher, err := pods.NewWatcher(factory)
 					assert.NoError(t, err)
@@ -262,7 +266,9 @@ func TestPodWatcher_IsContainerRunning(t *testing.T) {
 						require.NoError(t, err, "adding pod before informer is up")
 					}
 
-					factory := informers.NewBuildInformerFactory(ctx, kubeClient, podNamespace, nil)
+					factory := informers.NewBuildInformerFactory(ctx, kubeClient, informers.BuildInformerFactoryConfig{
+						Namespace: podNamespace,
+					})
 
 					podWatcher, err := pods.NewWatcher(factory)
 					assert.NoError(t, err)

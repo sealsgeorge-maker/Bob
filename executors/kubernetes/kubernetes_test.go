@@ -43,6 +43,7 @@ import (
 	"gitlab.com/gitlab-org/gitlab-runner/common/buildlogger"
 	"gitlab.com/gitlab-org/gitlab-runner/common/buildtest"
 	"gitlab.com/gitlab-org/gitlab-runner/executors"
+	"gitlab.com/gitlab-org/gitlab-runner/executors/kubernetes/internal/informers"
 	"gitlab.com/gitlab-org/gitlab-runner/executors/kubernetes/internal/pull"
 	"gitlab.com/gitlab-org/gitlab-runner/helpers/container/helperimage"
 	dns_test "gitlab.com/gitlab-org/gitlab-runner/helpers/dns/test"
@@ -7494,12 +7495,12 @@ func TestPodWatcherSetup(t *testing.T) {
 		},
 	}
 
-	executor.newInformerFactory = func(ctx context.Context, c kubernetes.Interface, namespace string, labels map[string]string) buildInformerFactory {
+	executor.newInformerFactory = func(ctx context.Context, c kubernetes.Interface, config informers.BuildInformerFactoryConfig) buildInformerFactory {
 		assert.Equal(t, buildCtx, ctx, "expected the correct context to be passed in")
 		assert.Equal(t, fakeKubeClient, c, "expected the correct kube client to be passed in")
-		assert.Equal(t, "some-namespace", namespace)
-		assert.NotEmpty(t, labels["pod"], "expected a 'pod' label")
-		assert.Equal(t, "acme", labels["corp"], "expected a 'corp' label")
+		assert.Equal(t, "some-namespace", config.Namespace)
+		assert.NotEmpty(t, config.Labels["pod"], "expected a 'pod' label")
+		assert.Equal(t, "acme", config.Labels["corp"], "expected a 'corp' label")
 		return fakeBuildInformerFactory
 	}
 	executor.newPodWatcher = func(f buildInformerFactory) (podWatcher, error) {

@@ -31,18 +31,23 @@ import (
 	"k8s.io/client-go/tools/clientcmd"
 )
 
-func TestBuildInformerFactory(t *testing.T) {
-	factoryNamespace := "default"
-	factoryLabels := map[string]string{
+var (
+	factoryNamespace = "default"
+	factoryLabels    = map[string]string{
 		"some": "label",
 		"run":  pseudoRandomString(),
 	}
+)
 
+func TestBuildInformerFactory(t *testing.T) {
 	kubeClient := getKubeClient(t)
 	ctx, cancel := context.WithCancel(context.TODO())
 	defer cancel()
 
-	factory := informers.NewBuildInformerFactory(ctx, kubeClient, factoryNamespace, factoryLabels)
+	factory := informers.NewBuildInformerFactory(ctx, kubeClient, informers.BuildInformerFactoryConfig{
+		Namespace: factoryNamespace,
+		Labels:    factoryLabels,
+	})
 
 	podsToAdd := []*v1.Pod{
 		newPod("kube-public", "wrong-namespace", factoryLabels),
@@ -173,7 +178,10 @@ func TestBuildInformerFactory_multi(t *testing.T) {
 func testSingleClientInformer(t *testing.T, ctx context.Context, namespace string, labels map[string]string, waitSecs int) {
 	kubeClient := getKubeClient(t)
 
-	factory := informers.NewBuildInformerFactory(ctx, kubeClient, namespace, labels)
+	factory := informers.NewBuildInformerFactory(ctx, kubeClient, informers.BuildInformerFactoryConfig{
+		Namespace: namespace,
+		Labels:    labels,
+	})
 
 	observedAdds := &atomic.Uint32{}
 
@@ -215,6 +223,91 @@ func testSingleClientInformer(t *testing.T, ctx context.Context, namespace strin
 	time.Sleep(time.Duration(waitSecs) * time.Second)
 
 	assert.Equal(t, 1, int(observedAdds.Load()), "expected exactly one add event in namespace %q with labels %q", namespace, labels)
+}
+
+func TestBuildInformerFactory_Resync(t *testing.T) {
+	const (
+		handlerAdd = iota
+		handlerDelete
+		handlerUpdate
+
+		runDuration = time.Second * 3
+	)
+
+	tests := map[string]struct {
+		handlerResync   time.Duration
+		factoryResync   time.Duration
+		expectedUpdates int
+	}{
+		"no factory resync": {
+			factoryResync:   0,
+			handlerResync:   time.Second, // ignored
+			expectedUpdates: 0,
+		},
+		"with factory resync, but no handler resync": {
+			factoryResync:   time.Hour,
+			handlerResync:   0,
+			expectedUpdates: 0,
+		},
+		"with factory resync, and handler resync": {
+			factoryResync:   time.Hour,
+			handlerResync:   time.Second,
+			expectedUpdates: int(runDuration / time.Second),
+		},
+	}
+
+	for name, test := range tests {
+		t.Run(name, func(t *testing.T) {
+			kubeClient := getKubeClient(t)
+			ctx, cancel := context.WithCancel(context.TODO())
+			t.Cleanup(cancel)
+
+			factory := informers.NewBuildInformerFactory(ctx, kubeClient, informers.BuildInformerFactoryConfig{
+				Namespace:    factoryNamespace,
+				Labels:       factoryLabels,
+				ResyncPeriod: test.factoryResync,
+			})
+
+			callCounts := &callCounter{}
+
+			informer := factory.Core().V1().ConfigMaps().Informer()
+			_, err := informer.AddEventHandlerWithResyncPeriod(cache.ResourceEventHandlerFuncs{
+				AddFunc:    func(_ any) { callCounts.Inc(handlerAdd) },
+				DeleteFunc: func(_ any) { callCounts.Inc(handlerDelete) },
+				UpdateFunc: func(_, _ any) { callCounts.Inc(handlerUpdate) },
+			}, test.handlerResync)
+			assert.NoError(t, err, "registering handler")
+
+			err = factory.EnsureSynced()
+			assert.NoError(t, err, "ensure cache sync")
+
+			cm := &v1.ConfigMap{}
+			cm.SetName(pseudoRandomString())
+			cm.SetNamespace(factoryNamespace)
+			cm.SetLabels(factoryLabels)
+			cm.Data = map[string]string{"test": t.Name()}
+
+			cm, err = kubeClient.CoreV1().ConfigMaps(factoryNamespace).Create(ctx, cm, metav1.CreateOptions{})
+			assert.NoError(t, err, "creating configMap %s/%s", cm.Namespace, cm.Name)
+			t.Cleanup(func() {
+				err := kubeClient.CoreV1().ConfigMaps(factoryNamespace).Delete(context.TODO(), cm.GetName(), metav1.DeleteOptions{})
+				if !errors.IsNotFound(err) {
+					assert.NoError(t, err)
+				}
+			})
+
+			time.Sleep(runDuration)
+
+			// canceling the context triggers a shutdown of all informer go-routines and a shutdown of the shared informer
+			// factory
+			cancel()
+			assert.Eventually(t, informer.IsStopped, time.Second*3, time.Millisecond, "informer should shut down")
+
+			assert.Equal(t, 1, callCounts.Get(handlerAdd), "add call count")
+			assert.Equal(t, 0, callCounts.Get(handlerDelete), "delete call count")
+			assert.Equal(t, test.expectedUpdates, callCounts.Get(handlerUpdate), "update call count")
+		})
+	}
 }
 
 func getKubeClient(t *testing.T, url ...string) kubernetes.Interface {
@@ -263,4 +356,26 @@ func newPod(namespace, name string, labels map[string]string) *v1.Pod {
 
 func pseudoRandomString() string {
 	return fmt.Sprintf("%d", rand.Int63())
+}
+
+type callCounter struct {
+	sync.Mutex
+	calls map[int]int
+}
+
+func (c *callCounter) Inc(key int) {
+	c.Lock()
+	defer c.Unlock()
+
+	if c.calls == nil {
+		c.calls = map[int]int{}
+	}
+
+	c.calls[key] += 1
+}
+
+func (c *callCounter) Get(key int) int {
+	c.Lock()
+	defer c.Unlock()
+	return c.calls[key]
 }

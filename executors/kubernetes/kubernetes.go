@@ -253,7 +253,7 @@ type executor struct {
 	kubeConfig    *restclient.Config
 
 	windowsKernelVersion func() string
-	newInformerFactory   func(context.Context, kubernetes.Interface, string, map[string]string) buildInformerFactory
+	newInformerFactory   func(context.Context, kubernetes.Interface, informers.BuildInformerFactoryConfig) buildInformerFactory
 	newPodWatcher        func(buildInformerFactory) (podWatcher, error)
 
 	pod         *api.Pod
@@ -371,8 +371,15 @@ func (s *executor) Prepare(options common.ExecutorPrepareOptions) (err error) {
 	}
 
 	buildContext := options.Context
-	namespace := s.configurationOverwrites.namespace
-	buildInformerFactory := s.newInformerFactory(buildContext, s.kubeClient, namespace, s.buildLabels())
+	buildInformerFactory := s.newInformerFactory(buildContext, s.kubeClient, informers.BuildInformerFactoryConfig{
+		Namespace: s.configurationOverwrites.namespace,
+		Labels:    s.buildLabels(),
+		// We deliberately disable resync (note: not the same as relist!)
+		// With our informers being rel. short lived (max lifetime is the runtime of one build), there is not much use in
+		// replaying object from the cache.
+		// See also: https://hex108.gitbook.io/kubernetes-notes/fu-lu-rtfsc/informer
+		ResyncPeriod: 0,
+	})
 	podWatcher, err := s.newPodWatcher(buildInformerFactory)
 	if err != nil {
 		return fmt.Errorf("creating pod watcher: %w", err)
@@ -3055,8 +3062,8 @@ func newExecutor() *executor {
 		},
 		getKubeConfig:        getKubeClientConfig,
 		windowsKernelVersion: os_helpers.LocalKernelVersion,
-		newInformerFactory: func(ctx context.Context, client kubernetes.Interface, namespace string, labels map[string]string) buildInformerFactory {
-			return informers.NewBuildInformerFactory(ctx, client, namespace, labels)
+		newInformerFactory: func(ctx context.Context, client kubernetes.Interface, config informers.BuildInformerFactoryConfig) buildInformerFactory {
+			return informers.NewBuildInformerFactory(ctx, client, config)
 		},
 		newPodWatcher: func(informerFactory buildInformerFactory) (podWatcher, error) {
 			return pods.NewWatcher(informerFactory)
