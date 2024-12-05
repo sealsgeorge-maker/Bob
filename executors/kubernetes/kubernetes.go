@@ -50,6 +50,7 @@ import (
 	service_helpers "gitlab.com/gitlab-org/gitlab-runner/helpers/service"
 	"gitlab.com/gitlab-org/gitlab-runner/session/proxy"
 	"gitlab.com/gitlab-org/gitlab-runner/shells"
+	apitypes "k8s.io/apimachinery/pkg/types"
 )
 
 const (
@@ -612,25 +613,47 @@ func (s *executor) printPodEvents() {
 	}
 }
 
+// This is the time we watch for new events coming in; especially for slow clusters it might take some time for events
+// to come in ... :(
+// This is really just a random duration to give the APIServer some time.
+const podWarningEventsRetrievalWaitSecs = 3
+
 func (s *executor) logPodWarningEvents(ctx context.Context, eventType string) {
 	if s.pod == nil {
 		return
 	}
 
-	events, err := retry.WithValueFn(s, func() (*api.EventList, error) {
-		// kubeAPI: events, list
-		return s.kubeClient.CoreV1().Events(s.pod.Namespace).
-			List(ctx, metav1.ListOptions{
-				FieldSelector: fmt.Sprintf("involvedObject.name=%s,type=%s", s.pod.Name, eventType),
-			})
-	}).Run()
-	if err != nil {
-		s.BuildLogger.Debugln(fmt.Sprintf("Error retrieving events list: %s", err.Error()))
-		return
+	if ctx.Err() != nil {
+		// if the outer context is already cancelled, we can't do much except setting up a new, short-lived context we use
+		// for just to pull the events.
+		ctx = context.Background()
 	}
 
-	for _, event := range events.Items {
+	ctx, cancel := withTimeout(ctx, podWarningEventsRetrievalWaitSecs)
+	defer cancel()
+
+	watcher, err := retry.WithValueFn(s, func() (watch.Interface, error) {
+		// kubeAPI: events, list, watch
+		return s.kubeClient.CoreV1().Events(s.pod.Namespace).Watch(ctx, metav1.ListOptions{
+			FieldSelector: fmt.Sprintf("involvedObject.name=%s,type=%s", s.pod.Name, eventType),
+		})
+	}).Run()
+	if err != nil {
+		s.BuildLogger.Debugln(fmt.Sprintf("Error setting up event watcher: %s", err.Error()))
+	}
+	defer watcher.Stop()
+
+	seen := map[apitypes.UID]struct{}{}
+	for watchEvent := range watcher.ResultChan() {
+		event, ok := watchEvent.Object.(*api.Event)
+		if !ok {
+			continue
+		}
+		if _, ok := seen[event.UID]; ok {
+			continue
+		}
 		s.BuildLogger.Warningln(fmt.Sprintf("Event retrieved from the cluster: %s", event.Message))
+		seen[event.UID] = struct{}{}
 	}
 }
 
@@ -734,6 +757,11 @@ func (s *executor) setupPodLegacy(ctx context.Context) error {
 	}
 
 	return nil
+}
+
+// withTimeout is a convenience helper to get a child context with a timeout specified in seconds.
+func withTimeout(ctx context.Context, timeoutSecs int) (context.Context, context.CancelFunc) {
+	return context.WithTimeout(ctx, time.Second*time.Duration(timeoutSecs))
 }
 
 func (s *executor) runWithAttach(cmd common.ExecutorCommand) error {
