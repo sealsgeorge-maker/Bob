@@ -300,10 +300,12 @@ type executor struct {
 type buildInformerFactory interface {
 	Core() core.Interface
 	EnsureSynced() error
+	Namespace() string
 }
 
 //go:generate mockery --name=podHealthWatcher --inpackage
 type podHealthWatcher interface {
+	IsRunning(ctx context.Context, readyContainers ...string) error
 	TerminalErrors() *broadcast.Subscription[error]
 	ForPod(string)
 }
@@ -946,13 +948,12 @@ func (s *executor) buildInitContainers() ([]api.Container, error) {
 }
 
 func (s *executor) waitForPod(ctx context.Context, writer io.WriteCloser) error {
-	status, err := waitForPodRunning(ctx, s.kubeClient, s.pod, writer, s.Config.Kubernetes, buildContainerName)
-	if err != nil {
-		return fmt.Errorf("waiting for pod running: %w", err)
-	}
-
-	if status != api.PodRunning {
-		return fmt.Errorf("pod failed to enter running state: %s", status)
+	{
+		ctx, cancel := withTimeout(ctx, s.Config.Kubernetes.GetPollTimeout())
+		defer cancel()
+		if err := s.podHealthWatcher.IsRunning(ctx, buildContainerName); err != nil {
+			return err
+		}
 	}
 
 	if !s.Build.IsFeatureFlagOn(featureflags.WaitForPodReachable) {

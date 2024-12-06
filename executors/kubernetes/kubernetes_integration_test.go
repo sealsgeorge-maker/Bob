@@ -2205,6 +2205,21 @@ func TestDeletedPodSystemFailureDuringExecution(t *testing.T) {
 		return evictPod(client, podName, metav1.DeleteOptions{GracePeriodSeconds: common.Int64Ptr(0)})
 	}
 
+	assertSystemFailure := func(t *testing.T, err error, out string, oneOfTheseErrors ...string) {
+		t.Helper()
+
+		assert.Error(t, err)
+		assert.Contains(t, out, "ERROR: Job failed (system failure):")
+
+		for _, errMsg := range oneOfTheseErrors {
+			if strings.Contains(err.Error(), errMsg) {
+				return
+			}
+		}
+
+		assert.Fail(t, "exepcted an error with message", "expected one of these error messages: %q", oneOfTheseErrors)
+	}
+
 	tests := []struct {
 		stage            string
 		terminators      map[string]terminator
@@ -2217,9 +2232,7 @@ func TestDeletedPodSystemFailureDuringExecution(t *testing.T) {
 				"delete now":        deletePodNow,
 			},
 			outputAssertions: func(t *testing.T, err error, out string, pod string) {
-				assert.ErrorContains(t, err, "is being deleted")
-				assert.Contains(t, out, "ERROR: Job failed (system failure):")
-				assert.Contains(t, out, fmt.Sprintf(`pod "%s/%s" is being deleted`, kubernetes.DefaultResourceIdentifier, pod))
+				assertSystemFailure(t, err, out, "is being deleted", "couldn't get pod details")
 			},
 		},
 		{
@@ -2229,9 +2242,7 @@ func TestDeletedPodSystemFailureDuringExecution(t *testing.T) {
 				"evict now":        evictPodNow,
 			},
 			outputAssertions: func(t *testing.T, err error, out string, pod string) {
-				assert.ErrorContains(t, err, "is disrupted")
-				assert.Contains(t, out, "ERROR: Job failed (system failure):")
-				assert.Contains(t, out, fmt.Sprintf(`pod "%s/%s" is disrupted`, kubernetes.DefaultResourceIdentifier, pod))
+				assertSystemFailure(t, err, out, "is disrupted", "couldn't get pod details")
 			},
 		},
 		{
@@ -2239,47 +2250,56 @@ func TestDeletedPodSystemFailureDuringExecution(t *testing.T) {
 			terminators: map[string]terminator{
 				"delete gracefully": deletePodGracefully,
 				"delete now":        deletePodNow,
-				"evict gracefully":  evictPodGracefully,
-				"evict now":         evictPodNow,
 			},
 			outputAssertions: func(t *testing.T, err error, out string, pod string) {
-				assert.True(t, kubernetes.IsKubernetesPodNotFoundError(err), "expected err NotFound, but got %T", err)
-				assert.Contains(t, out, "ERROR: Job failed (system failure):")
-				assert.Contains(t, out, fmt.Sprintf("pods %q not found", pod))
+				assertSystemFailure(t, err, out, "is being deleted", "couldn't get pod details")
+			},
+		},
+		{
+			stage: string(common.BuildStagePrepare),
+			terminators: map[string]terminator{
+				"evict gracefully": evictPodGracefully,
+				"evict now":        evictPodNow,
+			},
+			outputAssertions: func(t *testing.T, err error, out string, pod string) {
+				assertSystemFailure(t, err, out, "is disrupted", "couldn't get pod details")
 			},
 		},
 	}
 
-	for _, tt := range tests {
-		t.Run(tt.stage, func(t *testing.T) {
-			for name, terminator := range tt.terminators {
-				t.Run(name, func(t *testing.T) {
-					build := getTestBuild(t, common.GetRemoteLongRunningBuild)
+	for _, legacyExec := range []bool{true, false} {
+		t.Run(fmt.Sprintf("%s:%t", featureflags.UseLegacyKubernetesExecutionStrategy, legacyExec), func(t *testing.T) {
+			for _, tt := range tests {
+				t.Run(tt.stage, func(t *testing.T) {
+					for name, terminator := range tt.terminators {
+						t.Run(name, func(t *testing.T) {
+							build := getTestBuild(t, common.GetRemoteLongRunningBuild)
 
-					// It's not possible to get this kind of information on the legacy execution path.
-					buildtest.SetBuildFeatureFlag(build, featureflags.UseLegacyKubernetesExecutionStrategy, false)
+							buildtest.SetBuildFeatureFlag(build, featureflags.UseLegacyKubernetesExecutionStrategy, legacyExec)
 
-					deletedPodNameCh := make(chan string)
-					defer buildtest.OnStage(build, tt.stage, func() {
-						client := getTestKubeClusterClient(t)
-						pods, err := client.CoreV1().Pods(kubernetes.DefaultResourceIdentifier).List(
-							context.Background(),
-							metav1.ListOptions{
-								LabelSelector: labels.Set(build.Runner.Kubernetes.PodLabels).String(),
-							},
-						)
-						require.NoError(t, err)
-						require.NotEmpty(t, pods.Items)
-						pod := pods.Items[0]
-						err = terminator(client, pod.Name)
-						require.NoError(t, err)
+							deletedPodNameCh := make(chan string)
+							defer buildtest.OnStage(build, tt.stage, func() {
+								client := getTestKubeClusterClient(t)
+								pods, err := client.CoreV1().Pods(kubernetes.DefaultResourceIdentifier).List(
+									context.Background(),
+									metav1.ListOptions{
+										LabelSelector: labels.Set(build.Runner.Kubernetes.PodLabels).String(),
+									},
+								)
+								require.NoError(t, err)
+								require.NotEmpty(t, pods.Items)
+								pod := pods.Items[0]
+								err = terminator(client, pod.Name)
+								require.NoError(t, err)
 
-						deletedPodNameCh <- pod.Name
-					})()
+								deletedPodNameCh <- pod.Name
+							})()
 
-					out, err := buildtest.RunBuildReturningOutput(t, build)
+							out, err := buildtest.RunBuildReturningOutput(t, build)
 
-					tt.outputAssertions(t, err, out, <-deletedPodNameCh)
+							tt.outputAssertions(t, err, out, <-deletedPodNameCh)
+						})
+					}
 				})
 			}
 		})
@@ -3285,7 +3305,7 @@ func testEntrypointLoggingFailures(t *testing.T) {
 
 		out, err := buildtest.RunBuildReturningOutput(t, build)
 		if assert.Error(t, err, "expected build to fail, but did not") {
-			assert.Contains(t, err.Error(), "timed out")
+			assert.Contains(t, err.Error(), "not ready in time")
 		}
 
 		// we see some entrypoint logs

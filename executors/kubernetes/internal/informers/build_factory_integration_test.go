@@ -76,6 +76,8 @@ func TestBuildInformerFactory(t *testing.T) {
 	err = factory.EnsureSynced()
 	assert.NoError(t, err, "ensure cache sync")
 
+	assert.Equal(t, factoryNamespace, factory.Namespace(), "should return the namespace it was configured with")
+
 	podsToDelete := []*v1.Pod{}
 
 	for _, pod := range podsToAdd {

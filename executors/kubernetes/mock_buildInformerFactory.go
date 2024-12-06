@@ -50,6 +50,24 @@ func (_m *mockBuildInformerFactory) EnsureSynced() error {
 	return r0
 }
 
+// Namespace provides a mock function with given fields:
+func (_m *mockBuildInformerFactory) Namespace() string {
+	ret := _m.Called()
+
+	if len(ret) == 0 {
+		panic("no return value specified for Namespace")
+	}
+
+	var r0 string
+	if rf, ok := ret.Get(0).(func() string); ok {
+		r0 = rf()
+	} else {
+		r0 = ret.Get(0).(string)
+	}
+
+	return r0
+}
+
 // newMockBuildInformerFactory creates a new instance of mockBuildInformerFactory. It also registers a testing interface on the mock and a cleanup function to assert the mocks expectations.
 // The first argument is typically a *testing.T value.
 func newMockBuildInformerFactory(t interface {

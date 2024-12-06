@@ -35,6 +35,7 @@ func NewBuildInformerFactory(ctx context.Context, client kubernetes.Interface, n
 	f := &BuildInformerFactory{
 		SharedInformerFactory: factory,
 		ctx:                   ctx,
+		namespace:             namespace,
 	}
 
 	go func() {
@@ -47,7 +48,8 @@ func NewBuildInformerFactory(ctx context.Context, client kubernetes.Interface, n
 
 type BuildInformerFactory struct {
 	informers.SharedInformerFactory
-	ctx context.Context
+	ctx       context.Context
+	namespace string
 }
 
 // EnsureSynced waits for all informer caches to be synced.
@@ -64,4 +66,8 @@ func (f *BuildInformerFactory) EnsureSynced() error {
 	}
 
 	return err
+}
+
+func (f *BuildInformerFactory) Namespace() string {
+	return f.namespace
 }

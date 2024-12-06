@@ -4,10 +4,12 @@ package health_test
 
 import (
 	"context"
+	"fmt"
 	"testing"
 	"time"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
 	"gitlab.com/gitlab-org/gitlab-runner/executors/kubernetes/internal/informers"
 	"gitlab.com/gitlab-org/gitlab-runner/executors/kubernetes/internal/pods/health"
@@ -30,24 +32,32 @@ func TestPodHealthWatcher_TerminalErrors(t *testing.T) {
 			pod: simplePod(),
 		},
 		"with deletion timestamp": {
-			pod:         podWithDeletionTimestamp(),
+			pod:         withDeletionTimestamp(simplePod()),
 			expectedErr: `pod "some-namespace/some-pod" is being deleted`,
 		},
 		"with disruption": {
-			pod:         podWithDisruption("some-reason", "some-message"),
+			pod:         withDisruption(simplePod(), "some-reason", "some-message"),
 			expectedErr: `pod "some-namespace/some-pod" is disrupted: reason "some-reason", message "some-message"`,
 		},
 		"with invalid image name": {
-			pod:         podWithContainerStatus(containerStatusInvalidImage),
+			pod:         withContainerStatus(simplePod(), containerStatusInvalidImage),
 			expectedErr: `image pull failed: some-message-about-invalid-image`,
 		},
 		"with pull error": {
-			pod:         podWithContainerStatus(containerStatusPullError),
+			pod:         withContainerStatus(simplePod(), containerStatusPullError),
 			expectedErr: `pulling image "some-image" for container some-container: image pull failed: some-message-about-image-pull-error`,
 		},
 		"with pull backoff": {
-			pod:         podWithContainerStatus(containerStatusPullBackoff),
+			pod:         withContainerStatus(simplePod(), containerStatusPullBackoff),
 			expectedErr: `pulling image "some-image" for container some-container: image pull failed: some-message-about-image-pull-backoff`,
+		},
+		"with succeeded": {
+			pod:         withPhase(simplePod(), v1.PodSucceeded),
+			expectedErr: `pod "some-namespace/some-pod" already succeeded before it begins running`,
+		},
+		"with failed": {
+			pod:         withPhase(simplePod(), v1.PodFailed),
+			expectedErr: `pod "some-namespace/some-pod" has failed`,
 		},
 	}
 
@@ -84,6 +94,109 @@ func TestPodHealthWatcher_TerminalErrors(t *testing.T) {
 	}
 }
 
+func TestPodHealthWatcher_IsRunning(t *testing.T) {
+	tests := map[string]struct {
+		podToAdd          *v1.Pod
+		waitTimeoutSecs   int
+		containersToCheck []string
+		expectedErrMsg    string
+	}{
+		"no pods": {
+			expectedErrMsg: "not ready in time",
+		},
+		"pod not running": {
+			podToAdd:       simplePod(),
+			expectedErrMsg: "not ready in time",
+		},
+		"pod running": {
+			podToAdd: withPhase(simplePod(), v1.PodRunning),
+		},
+		"pod running, container not ready": {
+			podToAdd:          withPhase(simplePod(), v1.PodRunning),
+			containersToCheck: []string{"some-container"},
+			expectedErrMsg:    "not ready in time",
+		},
+		"pod running, container ready": {
+			podToAdd:          withPhase(withContainerStatus(simplePod(), containerStatusReady("some-container")), v1.PodRunning),
+			containersToCheck: []string{"some-container"},
+		},
+		"all running but some terminal error": {
+			podToAdd: withDisruption(
+				withPhase(withContainerStatus(simplePod(), containerStatusReady("some-container")), v1.PodRunning),
+				"blipp", "blupp",
+			),
+			containersToCheck: []string{"some-container"},
+			expectedErrMsg:    `is disrupted: reason "blipp", message "blupp"`,
+		},
+		"all running, multiple containers": {
+			podToAdd: withContainerStatus(
+				withContainerStatus(
+					withPhase(simplePod(), v1.PodRunning),
+					containerStatusReady("some-container"),
+				),
+				containerStatusReady("some-other-container"),
+			),
+			containersToCheck: []string{"some-container", "some-other-container"},
+		},
+	}
+
+	for _, cachedPod := range []bool{true, false} {
+		t.Run(fmt.Sprintf("cachedPod:%t", cachedPod), func(t *testing.T) {
+			for tn, tc := range tests {
+				t.Run(tn, func(t *testing.T) {
+					kubeClient := fake.NewSimpleClientset()
+
+					// when mimicking cached pods, we add them before the informer is up
+					if pod := tc.podToAdd; cachedPod && pod != nil {
+						err := kubeClient.Tracker().Add(pod)
+						require.NoError(t, err, "adding pod before informer is up")
+					}
+
+					ctx, cancel := context.WithCancel(context.TODO())
+					defer cancel()
+
+					factory := informers.NewBuildInformerFactory(ctx, kubeClient, podNamespace, nil)
+
+					podWatcher, err := health.NewWatcher(factory)
+					assert.NoError(t, err)
+					assert.NotNil(t, podWatcher)
+
+					// when not mimicking cached pods, we add them after the informer is up
+					if pod := tc.podToAdd; !cachedPod && pod != nil {
+						err := kubeClient.Tracker().Add(pod)
+						require.NoError(t, err, "adding pod after informer is up")
+					}
+
+					podWatcher.ForPod(podName)
+
+					waitCtx, waitCancel := withTimeout(ctx, tc.waitTimeoutSecs)
+					defer waitCancel()
+
+					err = podWatcher.IsRunning(waitCtx, tc.containersToCheck...)
+
+					if msg := tc.expectedErrMsg; msg == "" {
+						assert.NoError(t, err)
+						return
+					}
+
+					if assert.Error(t, err) {
+						assert.Contains(t, err.Error(), tc.expectedErrMsg)
+					}
+				})
+			}
+		})
+	}
+}
+
+func withTimeout(ctx context.Context, timeoutSecs int) (context.Context, context.CancelFunc) {
+	to := time.Second * time.Duration(timeoutSecs)
+	if to == 0 {
+		to = time.Millisecond * 50
+	}
+
+	return context.WithTimeout(ctx, to)
+}
+
 func waitForError(ch <-chan error, timeout time.Duration) error {
 	select {
 	case err := <-ch:
@@ -101,27 +214,27 @@ func simplePod() *v1.Pod {
 	return pod
 }
 
-func podWithDisruption(reason, message string) *v1.Pod {
-	pod := simplePod()
-
+func withDisruption(pod *v1.Pod, reason, message string) *v1.Pod {
 	pod.Status.Conditions = append(pod.Status.Conditions, v1.PodCondition{
 		Type:    v1.DisruptionTarget,
 		Status:  v1.ConditionTrue,
 		Message: message,
 		Reason:  reason,
 	})
-
 	return pod
 }
 
-func podWithDeletionTimestamp() *v1.Pod {
-	pod := simplePod()
+func withDeletionTimestamp(pod *v1.Pod) *v1.Pod {
 	pod.DeletionTimestamp = ptr(metav1.Now())
 	return pod
 }
 
-func podWithContainerStatus(containerStatus v1.ContainerStatus) *v1.Pod {
-	pod := simplePod()
+func withPhase(pod *v1.Pod, phase v1.PodPhase) *v1.Pod {
+	pod.Status.Phase = phase
+	return pod
+}
+
+func withContainerStatus(pod *v1.Pod, containerStatus v1.ContainerStatus) *v1.Pod {
 	pod.Status.ContainerStatuses = append(pod.Status.ContainerStatuses, containerStatus)
 	return pod
 }
@@ -156,6 +269,13 @@ var containerStatusInvalidImage = v1.ContainerStatus{
 			Message: "some-message-about-invalid-image",
 		},
 	},
+}
+
+func containerStatusReady(c string) v1.ContainerStatus {
+	return v1.ContainerStatus{
+		Name:  c,
+		Ready: true,
+	}
 }
 
 func ptr[T any](val T) *T { return &val }
