@@ -46,7 +46,7 @@ func RunBuildWithExpandedFileVariable(t *testing.T, config *common.RunnerConfig,
 
 	assert.NotRegexp(t, "MY_EXPANDED_FILE_VARIABLE=.*FILE_CONTENTS_FOOBAR", out)
 
-	if runtime.GOOS == "windows" {
+	if runtime.GOOS == shells.OSWindows {
 		tmpPath := strings.TrimRight(matches[1], "\r")
 		assert.Contains(t, out, "MY_EXPANDED_FILE_VARIABLE="+tmpPath+"\\MY_FILE_VARIABLE_FOOBAR")
 	} else {
@@ -70,7 +70,11 @@ func RunBuildWithPassingEnvsMultistep(t *testing.T, config *common.RunnerConfig,
 		Runner:      config,
 	}
 
-	if runtime.GOOS == "linux" && config.Shell == shells.SNPwsh {
+	if runtime.GOOS == shells.OSLinux && config.Shell == shells.SNPowershell {
+		t.Skipf("%s on %s is not supported", config.Shell, runtime.GOOS)
+	}
+
+	if runtime.GOOS == shells.OSLinux && config.Shell == shells.SNPwsh {
 		build.Image.Name = common.TestPwshImage
 	}
 
@@ -133,7 +137,7 @@ func RunBuildWithPassingEnvsJobIsolation(t *testing.T, config *common.RunnerConf
 			Runner:      config,
 		}
 
-		if runtime.GOOS == "linux" && config.Shell == shells.SNPwsh {
+		if runtime.GOOS == shells.OSLinux && config.Shell == shells.SNPwsh {
 			build.Image.Name = common.TestPwshImage
 		}
 
