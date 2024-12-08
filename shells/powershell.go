@@ -14,7 +14,6 @@ import (
 	"gitlab.com/gitlab-org/gitlab-runner/common"
 	"gitlab.com/gitlab-org/gitlab-runner/helpers"
 	"gitlab.com/gitlab-org/gitlab-runner/helpers/featureflags"
-	"golang.org/x/text/encoding/unicode"
 )
 
 const (
@@ -110,17 +109,7 @@ func NewPsWriter(b *PowerShell, info common.ShellScriptInfo) *PsWriter {
 	}
 }
 
-var encoder = unicode.UTF16(unicode.LittleEndian, unicode.IgnoreBOM).NewEncoder()
-
 func stdinCmdArgs(shell string, preCmds ...string) []string {
-	if shell == SNPwsh {
-		return pwshStdinCmdArgs(shell, preCmds...)
-	}
-
-	return powershellStdinCmdArgs(shell, preCmds...)
-}
-
-func pwshStdinCmdArgs(shell string, preCmds ...string) []string {
 	// The stdin script we pass is always UTF-8 encoded, however, depending on
 	// how powershell is configured, it may not be expecting UTF-8.
 	//
@@ -129,15 +118,6 @@ func pwshStdinCmdArgs(shell string, preCmds ...string) []string {
 	//
 	// The initialization script then calls '<shell> -Command -', so that our
 	// main script is executed by it being passed to stdin like usual.
-	//
-	// The initilization script itself is encoded so that it can be passed with
-	// -EncodeCommand, to avoid potential issues of passing script as an
-	// argument. Confusingly, -EncodeCommand expects our initialization script
-	// to be base64-encoded utf16.
-	//
-	// Note: the encoded script, depending on powershell configurations, can be
-	// limited to a certain length. The minimum maximum length is 8190. This
-	// encoded initialization script should be kept small.
 	var sb strings.Builder
 
 	for _, preCmd := range preCmds {
@@ -146,12 +126,11 @@ func pwshStdinCmdArgs(shell string, preCmds ...string) []string {
 	sb.WriteString("$OutputEncoding = [console]::InputEncoding = [console]::OutputEncoding = New-Object System.Text.UTF8Encoding\r\n")
 	sb.WriteString(shell + " -NoProfile -NonInteractive -Command -\r\n")
 	sb.WriteString("if(!$?) { Exit &{if($LASTEXITCODE) {$LASTEXITCODE} else {1}} }")
-	encoded, _ := encoder.String(sb.String())
 
 	return append(
 		defaultPowershellFlags,
-		"-EncodedCommand",
-		base64.StdEncoding.EncodeToString([]byte(encoded)),
+		"-Command",
+		sb.String(),
 	)
 }
 
@@ -165,26 +144,6 @@ var defaultPowershellFlags = []string{
 	"-NonInteractive",
 	"-ExecutionPolicy",
 	"Bypass",
-}
-
-// Avoid using -EncodedCommand due to the powershell progress stream leaking to
-// to the output: https://github.com/PowerShell/PowerShell/issues/5912.
-func powershellStdinCmdArgs(shell string, preCmds ...string) []string {
-	script := "-"
-
-	if len(preCmds) > 0 {
-		script = ""
-		for _, preCmd := range preCmds {
-			script += preCmd + "; "
-		}
-		script += shell + " -NoProfile -Command -"
-	}
-
-	return append(
-		defaultPowershellFlags,
-		"-Command",
-		script,
-	)
 }
 
 func fileCmdArgs() []string {
@@ -701,15 +660,34 @@ func (b *PowerShell) GetConfiguration(info common.ShellScriptInfo) (*common.Shel
 			script.Arguments,
 			info.User,
 			"-c",
-			b.Shell+" "+strings.Join(stdinCmdArgs(b.Shell), " "),
+			simpleCmdQuote(b.Shell, stdinCmdArgs(b.Shell)),
 		)
 	} else {
 		script.Arguments = b.scriptArgs(script)
 	}
 
-	script.CmdLine = strings.Join(append([]string{script.Command}, script.Arguments...), " ")
+	script.CmdLine = simpleCmdQuote(script.Command, script.Arguments)
 
 	return script, nil
+}
+
+// simpleCmdQuote quotes arguments that include spaces, designed for hard-coded
+// arguments that we know don't need complicated escaping rules.
+func simpleCmdQuote(cmd string, args []string) string {
+	var sb strings.Builder
+	sb.WriteString(cmd)
+	for _, arg := range args {
+		// a single quote can be escaped by converting it to two single quotes
+		arg = strings.ReplaceAll(arg, "'", "''")
+
+		if strings.Contains(arg, " ") {
+			sb.WriteString(" '" + arg + "'")
+		} else {
+			sb.WriteString(" " + arg)
+		}
+	}
+
+	return sb.String()
 }
 
 func (b *PowerShell) scriptArgs(script *common.ShellConfiguration) []string {

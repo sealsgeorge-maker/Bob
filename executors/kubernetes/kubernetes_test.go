@@ -2249,7 +2249,6 @@ func TestPrepare(t *testing.T) {
 							nodeSelectorWindowsBuildLabel: "10.0.20348",
 						},
 					},
-					Shell: "pwsh",
 				},
 			},
 			Build: &common.Build{
@@ -2286,7 +2285,7 @@ func TestPrepare(t *testing.T) {
 					Tag:                     fmt.Sprintf("x86_64-%s-servercore21H2", helperImageTag),
 					IsSupportingLocalImport: false,
 					Cmd: []string{
-						"pwsh",
+						"powershell",
 						"-NoProfile",
 						"-NoLogo",
 						"-InputFormat",
@@ -2296,8 +2295,8 @@ func TestPrepare(t *testing.T) {
 						"-NonInteractive",
 						"-ExecutionPolicy",
 						"Bypass",
-						"-EncodedCommand",
-						"JABPAHUAdABwAHUAdABFAG4AYwBvAGQAaQBuAGcAIAA9ACAAWwBjAG8AbgBzAG8AbABlAF0AOgA6AEkAbgBwAHUAdABFAG4AYwBvAGQAaQBuAGcAIAA9ACAAWwBjAG8AbgBzAG8AbABlAF0AOgA6AE8AdQB0AHAAdQB0AEUAbgBjAG8AZABpAG4AZwAgAD0AIABOAGUAdwAtAE8AYgBqAGUAYwB0ACAAUwB5AHMAdABlAG0ALgBUAGUAeAB0AC4AVQBUAEYAOABFAG4AYwBvAGQAaQBuAGcADQAKAHAAdwBzAGgAIAAtAE4AbwBQAHIAbwBmAGkAbABlACAALQBOAG8AbgBJAG4AdABlAHIAYQBjAHQAaQB2AGUAIAAtAEMAbwBtAG0AYQBuAGQAIAAtAA0ACgBpAGYAKAAhACQAPwApACAAewAgAEUAeABpAHQAIAAmAHsAaQBmACgAJABMAEEAUwBUAEUAWABJAFQAQwBPAEQARQApACAAewAkAEwAQQBTAFQARQBYAEkAVABDAE8ARABFAH0AIABlAGwAcwBlACAAewAxAH0AfQAgAH0A",
+						"-Command",
+						"$OutputEncoding = [console]::InputEncoding = [console]::OutputEncoding = New-Object System.Text.UTF8Encoding\r\npowershell -Command -\r\n",
 					},
 				},
 			},
