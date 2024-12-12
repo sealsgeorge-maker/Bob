@@ -1,24 +1,22 @@
 variables:
-  KUBERNETES_KUBECTL_IMAGE: bitnami/kubectl:1.31
-  KUBERNETES_INTEGRATION_TESTS_IMAGE: "registry.gitlab.com/gitlab-org/gitlab-runner/ci-kubernetes-integration-tests-1"
+  KUBERNETES_INTEGRATION_TESTS_IMAGE: "registry.gitlab.com/gitlab-org/gitlab-runner/ci-kubernetes-integration-tests:v1"
 
 .integration kubernetes base:
   extends:
     - .rules:merge_request_pipelines:no_docs
   tags:
     - kubernetes_integration
+  image: "$KUBERNETES_INTEGRATION_TESTS_IMAGE"
   stage: test kubernetes integration
 
 .integration kubernetes provision base:
   extends:
     - .integration kubernetes base
-  image: "$KUBERNETES_KUBECTL_IMAGE"
 
 .integration kubernetes:
   extends:
     - .integration kubernetes base
   resource_group: $CI_COMMIT_BRANCH
-  image: "$KUBERNETES_INTEGRATION_TESTS_IMAGE"
   needs:
     - job: 'provision kubernetes integration'
     - job: 'build kubernetes integration tests binary'
@@ -53,7 +51,8 @@ prepare kubernetes integration ci image:
   variables:
     DOCKERFILE: "dockerfiles/ci/kubernetes.integration.Dockerfile"
   script:
-    - docker build -t "$KUBERNETES_INTEGRATION_TESTS_IMAGE" --build-arg GO_CI_ALPINE_IMAGE="$GO_CI_ALPINE_IMAGE" --build-arg ALPINE_CI_IMAGE="$ALPINE_CI_IMAGE" -f "$DOCKERFILE" .
+    - docker build -t "$KUBERNETES_INTEGRATION_TESTS_IMAGE" --build-arg GO_CI_ALPINE_IMAGE="$GO_CI_ALPINE_IMAGE" --build-arg ALPINE_CI_IMAGE="$ALPINE_CI_IMAGE" --build-arg KUBECTL_VERSION="$KUBECTL_VERSION" -f "$DOCKERFILE" .
+    - echo "${CI_REGISTRY_PASSWORD}" | docker login --username "${CI_REGISTRY_USER}" --password-stdin "${CI_REGISTRY}"
     - docker push "$KUBERNETES_INTEGRATION_TESTS_IMAGE"
   rules:
     - changes:
