@@ -42,6 +42,7 @@ prepare kubernetes integration ci image:
   extends:
     - .rules:merge_request_pipelines:no_docs
     - .docker
+  stage: test kubernetes integration
   needs:
     - 'prepare done'
   variables:
