@@ -48,11 +48,7 @@ prepare kubernetes integration ci image:
   variables:
     DOCKERFILE: "dockerfiles/ci/kubernetes.integration.Dockerfile"
   script:
-    - >
-      docker build -t "$KUBERNETES_INTEGRATION_TESTS_IMAGE" \
-      --build-arg GO_CI_ALPINE_IMAGE="$GO_CI_ALPINE_IMAGE" \
-      --build-arg ALPINE_CI_IMAGE="$ALPINE_CI_IMAGE" \
-      -f "$DOCKERFILE" .
+    - docker build -t "$KUBERNETES_INTEGRATION_TESTS_IMAGE" --build-arg GO_CI_ALPINE_IMAGE="$GO_CI_ALPINE_IMAGE" --build-arg ALPINE_CI_IMAGE="$ALPINE_CI_IMAGE" -f "$DOCKERFILE" .
     - docker push "$KUBERNETES_INTEGRATION_TESTS_IMAGE"
   rules:
     - changes:
