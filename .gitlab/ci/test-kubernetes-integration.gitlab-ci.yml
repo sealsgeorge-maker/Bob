@@ -1,4 +1,5 @@
 variables:
+  KUBERNETES_KUBECTL_IMAGE: bitnami/kubectl:1.31
   KUBERNETES_INTEGRATION_TESTS_IMAGE: "registry.gitlab.com/gitlab-org/gitlab-runner/ci-kubernetes-integration-tests-1"
 
 .integration kubernetes base:
@@ -6,9 +7,12 @@ variables:
     - .rules:merge_request_pipelines:no_docs
   tags:
     - kubernetes_integration
-  variables:
-    GO_TEST_BINARY: "$CI_PROJECT_DIR/bin/kubernetes-integration-tests"
   stage: test kubernetes integration
+
+.integration kubernetes provision base:
+  extends:
+    - .integration kubernetes base
+  image: "$KUBERNETES_KUBECTL_IMAGE"
 
 .integration kubernetes:
   extends:
@@ -21,6 +25,7 @@ variables:
     - job: 'prepare kubernetes integration ci image'
       optional: true
   variables:
+    GO_TEST_BINARY: "$CI_PROJECT_DIR/bin/kubernetes-integration-tests"
     KUBERNETES_SERVICE_ACCOUNT_OVERWRITE: "k8s-runner-integration-tests-runner-$CI_PIPELINE_ID"
   script:
     # Note: We use hide-summary=output due to https://github.com/gotestyourself/gotestsum/issues/423
@@ -69,7 +74,7 @@ build kubernetes integration tests binary:
 
 provision kubernetes integration:
   extends:
-  - .integration kubernetes
+  - .integration kubernetes provision base
   needs:
   - 'prepare done'
   variables:
@@ -101,7 +106,7 @@ integration kubernetes:
 
 destroy kubernetes integration:
   extends:
-  - .integration kubernetes
+  - .integration kubernetes provision base
   needs:
   - job: 'integration kubernetes'
     optional: true
