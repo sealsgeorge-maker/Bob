@@ -50,8 +50,8 @@ prepare kubernetes integration ci image:
   script:
     - >
       docker build -t "$KUBERNETES_INTEGRATION_TESTS_IMAGE" \
-      --build-arg GO_CI_ALPINE_IMAGE="GO_CI_ALPINE_IMAGE" \
-      --build-arg ALPINE_CI_IMAGE="ALPINE_CI_IMAGE" \
+      --build-arg GO_CI_ALPINE_IMAGE="$GO_CI_ALPINE_IMAGE" \
+      --build-arg ALPINE_CI_IMAGE="$ALPINE_CI_IMAGE" \
       -f "$DOCKERFILE" .
     - docker push "$KUBERNETES_INTEGRATION_TESTS_IMAGE"
   rules:
@@ -65,7 +65,7 @@ build kubernetes integration tests binary:
   needs:
     - 'prepare done'
   script:
-    - go test -c -o $GO_TESTS_BINARY -tags integration,kubernetes ./executors/kubernetes/
+    - go test -c -o $GO_TESTS_BINARY -tags "integration,kubernetes" ./executors/kubernetes/
   artifacts:
     when: always
     paths:
