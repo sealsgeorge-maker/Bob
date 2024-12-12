@@ -16,7 +16,7 @@ FROM $ALPINE_CI_IMAGE
 # Install kubectl
 ARG KUBECTL_VERSION
 RUN wget -q https://storage.googleapis.com/kubernetes-release/release/v${KUBECTL_VERSION}/bin/linux/amd64/kubectl -O /usr/local/bin/kubectl && \
-    chmod +x /usr/local/bin/kubectl \
+    chmod +x /usr/local/bin/kubectl
 
 COPY --from=builder /build/test2json /usr/local/bin/test2json
 COPY --from=builder /build/gotestsum /usr/local/bin/gotestsum

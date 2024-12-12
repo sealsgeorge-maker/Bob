@@ -16,7 +16,6 @@ variables:
 .integration kubernetes:
   extends:
     - .integration kubernetes base
-  resource_group: $CI_COMMIT_BRANCH
   needs:
     - job: 'provision kubernetes integration'
     - job: 'build kubernetes integration tests binary'
@@ -32,8 +31,8 @@ variables:
         --hide-summary=output --packages=gitlab.com/gitlab-org/gitlab-runner/executors/kubernetes \
         --junitfile=junit_report.xml --junitfile-hide-empty-pkg --raw-command -- \
         test2json -t -p=gitlab.com/gitlab-org/gitlab-runner/executors/kubernetes
-        $GO_TESTS_BINARY -test.timeout=10m -test.parallel=20 -test.v=test2json \ 
-        $EXTRA_GO_TEST_FLAGS
+        "$GO_TESTS_BINARY" -test.timeout=10m -test.parallel=20 -test.v=test2json \ 
+        "$EXTRA_GO_TEST_FLAGS"
   artifacts:
     when: always
     paths:
@@ -63,7 +62,8 @@ build kubernetes integration tests binary:
   extends:
     .integration kubernetes base
   needs:
-    - 'prepare done'
+    - job: 'prepare kubernetes integration ci image'
+      optional: true
   script:
     - go test -c -o="$GO_TESTS_BINARY" --tags="integration,kubernetes" ./executors/kubernetes/
   artifacts:
@@ -75,7 +75,8 @@ provision kubernetes integration:
   extends:
   - .integration kubernetes provision base
   needs:
-  - 'prepare done'
+    - job: 'prepare kubernetes integration ci image'
+      optional: true
   variables:
     KUBERNETES_SERVICE_ACCOUNT_OVERWRITE: "k8s-runner-integration-tests-provisioner"
   script:
@@ -84,6 +85,7 @@ provision kubernetes integration:
 #integration kubernetes exec legacy:
 #  extends:
 #  - .integration kubernetes
+#  resource_group: "$CI_COMMIT_BRANCH-k8s-integration-exec-legacy"
 #  variables:
 #    CI_RUNNER_TEST_FEATURE_FLAG: "FF_USE_LEGACY_KUBERNETES_EXECUTION_STRATEGY"
 #    CI_RUNNER_TEST_FEATURE_FLAG_VALUE: "true"
@@ -91,7 +93,8 @@ provision kubernetes integration:
 #
 #integration kubernetes attach:
 #  extends:
-#    - .integration kubernetes
+#    - .integration kubernetes\
+#  resource_group: "$CI_COMMIT_BRANCH-k8s-integration-attach"
 #  variables:
 #    CI_RUNNER_TEST_FEATURE_FLAG: "FF_USE_LEGACY_KUBERNETES_EXECUTION_STRATEGY"
 #    CI_RUNNER_TEST_FEATURE_FLAG_VALUE: "false"
@@ -100,6 +103,7 @@ provision kubernetes integration:
 integration kubernetes:
   extends:
     - .integration kubernetes
+  resource_group: "$CI_COMMIT_BRANCH-k8s-integration"
   variables:
     EXTRA_GO_TEST_FLAGS: "-test.skip=TestRunIntegrationTestsWithFeatureFlag"
 
