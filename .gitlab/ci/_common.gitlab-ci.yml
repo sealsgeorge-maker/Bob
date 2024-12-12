@@ -3,6 +3,9 @@ variables:
   # When updating GO_VERSION, update Go versions in docs/development/index.md
   # or the 'docs:check development docs Go version' job will fail
   GO_VERSION: "1.23.2"
+  ALPINE_CI_IMAGE_VERSION: "3.20"
+  ALPINE_CI_IMAGE: "alpine:$ALPINE_CI_IMAGE_VERSION"
+  GO_CI_ALPINE_IMAGE: "golang:$GO_VERSION-alpine$ALPINE_CI_IMAGE"
   # ubi version for go.fips image base (see https://gitlab.com/gitlab-org/gitlab-runner/-/issues/38034)
   GO_FIPS_UBI_VERSION: "ubi8"
   # Sometimes the FIPS repo lags behind the official releases

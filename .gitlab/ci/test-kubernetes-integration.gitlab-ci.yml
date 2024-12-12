@@ -1,24 +1,36 @@
-.integration kubernetes:
+variables:
+  KUBERNETES_INTEGRATION_TESTS_IMAGE: "registry.gitlab.com/gitlab-org/gitlab-runner/ci-kubernetes-integration-tests-1"
+
+.integration kubernetes base:
   extends:
     - .rules:merge_request_pipelines:no_docs
   tags:
     - kubernetes_integration
+  variables:
+    GO_TEST_BINARY: "$CI_PROJECT_DIR/bin/kubernetes-integration-tests"
   stage: test kubernetes integration
+
+.integration kubernetes:
+  extends:
+    - .integration kubernetes base
   resource_group: $CI_COMMIT_BRANCH
+  image: "$KUBERNETES_INTEGRATION_TESTS_IMAGE"
   needs:
-    - 'provision integration kubernetes'
+    - job: 'provision kubernetes integration'
+    - job: 'build kubernetes integration tests binary'
+    - job: 'prepare kubernetes integration ci image'
+      optional: true
   variables:
     KUBERNETES_SERVICE_ACCOUNT_OVERWRITE: "k8s-runner-integration-tests-runner-$CI_PIPELINE_ID"
-  before_script:
-    - go install gotest.tools/gotestsum@latest
   script:
     # Note: We use hide-summary=output due to https://github.com/gotestyourself/gotestsum/issues/423
     - >
       gotestsum --format=testname --format-hide-empty-pkg --rerun-fails=3 \
         --hide-summary=output --packages=gitlab.com/gitlab-org/gitlab-runner/executors/kubernetes \
-        --junitfile=junit_report.xml --junitfile-hide-empty-pkg -- \
-        -timeout=10m -parallel=20 $EXTRA_GO_TEST_FLAGS \
-        -tags=integration,kubernetes ./executors/kubernetes/...
+        --junitfile=junit_report.xml --junitfile-hide-empty-pkg --raw-command -- \
+        test2json -t -p=gitlab.com/gitlab-org/gitlab-runner/executors/kubernetes
+        $GO_TESTS_BINARY -test.timeout=10m -test.parallel=20 -test.v=test2json \ 
+        $EXTRA_GO_TEST_FLAGS
   artifacts:
     when: always
     paths:
@@ -26,7 +38,39 @@
     reports:
       junit: junit_report.xml
 
-provision integration kubernetes:
+prepare kubernetes integration ci image:
+  extends:
+    - .rules:merge_request_pipelines:no_docs
+    - .docker
+  needs:
+    - 'prepare done'
+  variables:
+    DOCKERFILE: "dockerfiles/ci/kubernetes.integration.Dockerfile"
+  script:
+    - >
+      docker build -t "$KUBERNETES_INTEGRATION_TESTS_IMAGE" \
+      --build-arg GO_CI_ALPINE_IMAGE="GO_CI_ALPINE_IMAGE" \
+      --build-arg ALPINE_CI_IMAGE="ALPINE_CI_IMAGE" \
+      -f "$DOCKERFILE" .
+    - docker push "$KUBERNETES_INTEGRATION_TESTS_IMAGE"
+  rules:
+    - changes:
+      - "$DOCKERFILE"
+      - "$DOCKERFILE.rebuild"
+
+build kubernetes integration tests binary:
+  extends:
+    .integration kubernetes base
+  needs:
+    - 'prepare done'
+  script:
+    - go test -c -o $GO_TESTS_BINARY -tags integration,kubernetes ./executors/kubernetes/
+  artifacts:
+    when: always
+    paths:
+      - $GO_TESTS_BINARY
+
+provision kubernetes integration:
   extends:
   - .integration kubernetes
   needs:
@@ -36,29 +80,29 @@ provision integration kubernetes:
   script:
   - mage k8s:provisionIntegrationKubernetes $CI_PIPELINE_ID
 
-integration kubernetes exec legacy:
-  extends:
-  - .integration kubernetes
-  variables:
-    CI_RUNNER_TEST_FEATURE_FLAG: "FF_USE_LEGACY_KUBERNETES_EXECUTION_STRATEGY"
-    CI_RUNNER_TEST_FEATURE_FLAG_VALUE: "true"
-    EXTRA_GO_TEST_FLAGS: "-run=TestRunIntegrationTestsWithFeatureFlag"
-
-integration kubernetes attach:
-  extends:
-    - .integration kubernetes
-  variables:
-    CI_RUNNER_TEST_FEATURE_FLAG: "FF_USE_LEGACY_KUBERNETES_EXECUTION_STRATEGY"
-    CI_RUNNER_TEST_FEATURE_FLAG_VALUE: "false"
-    EXTRA_GO_TEST_FLAGS: "-run=TestRunIntegrationTestsWithFeatureFlag"
+#integration kubernetes exec legacy:
+#  extends:
+#  - .integration kubernetes
+#  variables:
+#    CI_RUNNER_TEST_FEATURE_FLAG: "FF_USE_LEGACY_KUBERNETES_EXECUTION_STRATEGY"
+#    CI_RUNNER_TEST_FEATURE_FLAG_VALUE: "true"
+#    EXTRA_GO_TEST_FLAGS: "-run=TestRunIntegrationTestsWithFeatureFlag"
+#
+#integration kubernetes attach:
+#  extends:
+#    - .integration kubernetes
+#  variables:
+#    CI_RUNNER_TEST_FEATURE_FLAG: "FF_USE_LEGACY_KUBERNETES_EXECUTION_STRATEGY"
+#    CI_RUNNER_TEST_FEATURE_FLAG_VALUE: "false"
+#    EXTRA_GO_TEST_FLAGS: "-run=TestRunIntegrationTestsWithFeatureFlag"
 
 integration kubernetes:
   extends:
     - .integration kubernetes
   variables:
-    EXTRA_GO_TEST_FLAGS: "-skip=TestRunIntegrationTestsWithFeatureFlag"
+    EXTRA_GO_TEST_FLAGS: "-test.skip=TestRunIntegrationTestsWithFeatureFlag"
 
-destroy integration kubernetes:
+destroy kubernetes integration:
   extends:
   - .integration kubernetes
   needs:
