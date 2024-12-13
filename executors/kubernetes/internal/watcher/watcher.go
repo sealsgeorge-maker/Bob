@@ -3,6 +3,7 @@ package watcher
 import (
 	"context"
 	"fmt"
+	"reflect"
 	"slices"
 	"time"
 
@@ -12,6 +13,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/labels"
 	"k8s.io/client-go/informers"
+	"k8s.io/client-go/informers/core"
 	"k8s.io/client-go/kubernetes"
 	"k8s.io/client-go/tools/cache"
 )
@@ -26,14 +28,26 @@ type PodWatcher struct {
 	errCh chan error
 }
 
+// Used only for mocking
+//
+//go:generate mockery --name=informerFactory --inpackage
+type informerFactory interface {
+	Core() core.Interface
+	Start(stopCh <-chan struct{})
+	WaitForCacheSync(stopCh <-chan struct{}) map[reflect.Type]bool
+}
+
+var newSharedInformerFactoryWithOptions = func(client kubernetes.Interface, defaultResync time.Duration, options ...informers.SharedInformerOption) informerFactory {
+	return informers.NewSharedInformerFactoryWithOptions(client, defaultResync, options...)
+}
+
 func NewPodWatcher(ctx context.Context, client kubernetes.Interface, pod *v1.Pod) (*PodWatcher, error) {
 	watcher := &PodWatcher{
 		pod:   pod,
 		errCh: make(chan error),
 	}
 
-	factory := informers.NewSharedInformerFactoryWithOptions(
-		client,
+	factory := newSharedInformerFactoryWithOptions(client,
 		time.Minute*5,
 		informers.WithNamespace(pod.Namespace),
 		informers.WithTweakListOptions(func(listOpts *metav1.ListOptions) {
@@ -55,6 +69,7 @@ func NewPodWatcher(ctx context.Context, client kubernetes.Interface, pod *v1.Pod
 
 	factory.Start(ctx.Done())
 
+	// TODO?
 	_ = factory.WaitForCacheSync(ctx.Done())
 
 	return watcher, nil
