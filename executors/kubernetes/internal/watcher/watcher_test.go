@@ -1,6 +1,6 @@
 //go:build !integration
 
-package health_test
+package watcher_test
 
 import (
 	"context"
@@ -8,9 +8,6 @@ import (
 	"time"
 
 	"github.com/stretchr/testify/assert"
-
-	"gitlab.com/gitlab-org/gitlab-runner/executors/kubernetes/internal/informers"
-	"gitlab.com/gitlab-org/gitlab-runner/executors/kubernetes/internal/pods/health"
 	v1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/client-go/kubernetes/fake"
@@ -57,15 +54,15 @@ func TestPodHealthWatcher_TerminalErrors(t *testing.T) {
 			ctx, cancel := context.WithCancel(context.TODO())
 			defer cancel()
 
-			factory := informers.NewBuildInformerFactory(ctx, kubeClient, podNamespace, nil)
+			factory := watcher.NewBuildInformerFactory(ctx, kubeClient, podNamespace, nil)
 
-			podWatcher, err := health.NewWatcher(factory)
+			podWatcher, err := watcher.NewPodWatcher(factory)
 			assert.NoError(t, err)
 			assert.NotNil(t, podWatcher)
 
 			podWatcher.ForPod(podName)
 
-			podErrs := podWatcher.TerminalErrors()
+			podErrs := podWatcher.ErrorsCh()
 			defer podErrs.Stop()
 
 			_, err = kubeClient.CoreV1().Pods(tc.pod.Namespace).Create(ctx, tc.pod, metav1.CreateOptions{})

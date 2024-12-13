@@ -2910,8 +2910,7 @@ func TestPrepare(t *testing.T) {
 			e.options.Image.PullPolicies = nil
 			e.podHealthWatcher = nil
 			e.informerFactory = nil
-			e.newPodHealthWatcher = nil
-			e.newInformerFactory = nil
+			e.newPodWatcher = nil
 
 			assert.NoError(t, err)
 			assert.Equal(t, test.Expected, e)
@@ -7549,7 +7548,7 @@ func TestPodHealthWatcherSetup(t *testing.T) {
 		assert.Equal(t, "acme", labels["corp"], "expected a 'corp' label")
 		return fakeBuildInformerFactory
 	}
-	executor.newPodHealthWatcher = func(f buildInformerFactory) (podHealthWatcher, error) {
+	executor.newPodWatcher = func(f buildInformerFactory) (podHealthWatcher, error) {
 		assert.Equal(t, fakeBuildInformerFactory, f, "expected the correct factory to be passed in")
 		return fakePodHealthWatcher, nil
 	}
