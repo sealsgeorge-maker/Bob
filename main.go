@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 
@@ -45,6 +46,8 @@ func init() {
 }
 
 func main() {
+	fmt.Println("change")
+
 	defer func() {
 		if r := recover(); r != nil {
 			// log panics forces exit
