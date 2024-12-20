@@ -78,8 +78,8 @@ flowchart TD
 The diagram illustrates the following key components and their interactions:
 
 1. **Runner Manager**: Handles job acquisition and initial orchestration
-2. **Taskscaler**: Manages instance lifecycle and availability
-3. **Fleeting Plugin**: Interfaces with cloud providers to create and manage instances
-4. **Docker Executor**: Handles container operations and job execution
+1. **Taskscaler**: Manages instance lifecycle and availability
+1. **Fleeting Plugin**: Interfaces with cloud providers to create and manage instances
+1. **Docker Executor**: Handles container operations and job execution
 
 Each component plays a crucial role in the autoscaling process, from job acquisition to instance cleanup.
