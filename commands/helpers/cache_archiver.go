@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/joho/godotenv"
 	"github.com/sirupsen/logrus"
 	"github.com/urfave/cli"
 	"mvdan.cc/sh/v3/shell"
@@ -39,6 +40,7 @@ type CacheArchiverCommand struct {
 	CompressionLevel       string   `long:"compression-level" env:"CACHE_COMPRESSION_LEVEL" description:"Compression level (fastest, fast, default, slow, slowest)"`
 	CompressionFormat      string   `long:"compression-format" env:"CACHE_COMPRESSION_FORMAT" description:"Compression format (zip, tarzstd)"`
 	MaxUploadedArchiveSize int64    `long:"max-uploaded-archive-size" env:"CACHE_MAX_UPLOADED_ARCHIVE_SIZE" description:"Limit the size of the cache archive being uploaded to cloud storage, in bytes."`
+	EnvFile                string   `long:"env-file" description:"Filename containing environment variables to read"`
 
 	client *CacheClient
 	mux    *blob.URLMux
@@ -113,6 +115,11 @@ func (c *CacheArchiverCommand) handleGoCloudURL(file io.Reader) error {
 		return err
 	}
 
+	err = c.loadAndUnlinkEnvFile()
+	if err != nil {
+		return err
+	}
+
 	objectName := strings.TrimLeft(u.Path, "/")
 	if objectName == "" {
 		return fmt.Errorf("no object name provided")
@@ -139,6 +146,29 @@ func (c *CacheArchiverCommand) handleGoCloudURL(file io.Reader) error {
 
 	if err := writer.Close(); err != nil {
 		return err
+	}
+
+	return nil
+}
+
+func (c *CacheArchiverCommand) loadAndUnlinkEnvFile() error {
+	if c.EnvFile == "" {
+		return nil
+	}
+
+	env, err := godotenv.Read(c.EnvFile)
+	if err != nil {
+		return fmt.Errorf("failed to read env file: %w", err)
+	}
+
+	for key, value := range env {
+		if err := os.Setenv(key, value); err != nil {
+			return fmt.Errorf("failed to set environment variable %s: %w", key, err)
+		}
+	}
+
+	if err := os.Remove(c.EnvFile); err != nil {
+		return fmt.Errorf("failed to remove env file: %w", err)
 	}
 
 	return nil
