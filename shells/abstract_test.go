@@ -412,10 +412,10 @@ func TestWriteWritingArchiveCacheOnSuccess(t *testing.T) {
 				).Once()
 			} else {
 				mockWriter.On("Variable", mock.MatchedBy(func(v common.JobVariable) bool {
-					return v.Key == "FIRST_VAR" && v.Value == "123"
+					return v.Key == "FIRST_VAR" && v.Value == "123" && v.Masked
 				})).Once()
 				mockWriter.On("Variable", mock.MatchedBy(func(v common.JobVariable) bool {
-					return v.Key == "SECOND_VAR" && v.Value == "456"
+					return v.Key == "SECOND_VAR" && v.Value == "456" && v.Masked
 				})).Once()
 				mockWriter.On(
 					"IfCmdWithOutput", "gitlab-runner-helper", "cache-archiver",
@@ -528,10 +528,10 @@ func TestWriteWritingArchiveCacheOnFailure(t *testing.T) {
 				).Once()
 			} else {
 				mockWriter.On("Variable", mock.MatchedBy(func(v common.JobVariable) bool {
-					return v.Key == "FIRST_VAR" && v.Value == "123"
+					return v.Key == "FIRST_VAR" && v.Value == "123" && v.Masked
 				})).Once()
 				mockWriter.On("Variable", mock.MatchedBy(func(v common.JobVariable) bool {
-					return v.Key == "SECOND_VAR" && v.Value == "456"
+					return v.Key == "SECOND_VAR" && v.Value == "456" && v.Masked
 				})).Once()
 				mockWriter.On(
 					"IfCmdWithOutput", "gitlab-runner-helper", "cache-archiver",

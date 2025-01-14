@@ -217,7 +217,7 @@ func (b *AbstractShell) addExtractCacheCommand(
 	w.Noticef("Checking cache for %s...", cacheKey)
 
 	for key, value := range env {
-		w.Variable(common.JobVariable{Key: key, Value: value})
+		w.Variable(common.JobVariable{Key: key, Value: value, Masked: true})
 	}
 
 	w.IfCmdWithOutput(info.RunnerCommand, args...)
@@ -1058,7 +1058,7 @@ func (b *AbstractShell) addCacheUploadCommand(
 		w.Noticef("Creating cache %s...", cacheKey)
 
 		for key, value := range env {
-			w.Variable(common.JobVariable{Key: key, Value: value})
+			w.Variable(common.JobVariable{Key: key, Value: value, Masked: true})
 		}
 
 		w.IfCmdWithOutput(info.RunnerCommand, args...)
