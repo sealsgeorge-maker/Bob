@@ -343,7 +343,6 @@ func TestWriteWritingArchiveCacheOnSuccess(t *testing.T) {
 		"pre-signed URL cache": {
 			cacheType: "test",
 		},
-
 		"GoCloud cache": {
 			cacheType: "goCloudTest",
 		},
@@ -383,7 +382,6 @@ func TestWriteWritingArchiveCacheOnSuccess(t *testing.T) {
 			mockWriter.On("Cd", mock.Anything)
 			mockWriter.On("IfCmd", "gitlab-runner-helper", "--version")
 			mockWriter.On("Noticef", "Creating cache %s...", mock.Anything).Times(3)
-			mockWriter.On("DotEnvVariables", "gitlab_runner_cache_env", mock.Anything).Return(cacheEnvFile).Once().Times(3)
 
 			if tt.cacheType == "test" {
 				mockWriter.On(
@@ -394,7 +392,6 @@ func TestWriteWritingArchiveCacheOnSuccess(t *testing.T) {
 					"--untracked",
 					"--url", mock.Anything,
 					"--header", "Header-1: a value",
-					"--env-file", cacheEnvFile,
 				).Once()
 				mockWriter.On(
 					"IfCmdWithOutput", "gitlab-runner-helper", "cache-archiver",
@@ -404,7 +401,6 @@ func TestWriteWritingArchiveCacheOnSuccess(t *testing.T) {
 					"--path", "other/path2",
 					"--url", mock.Anything,
 					"--header", "Header-1: a value",
-					"--env-file", cacheEnvFile,
 				).Once()
 				mockWriter.On(
 					"IfCmdWithOutput", "gitlab-runner-helper", "cache-archiver",
@@ -413,9 +409,9 @@ func TestWriteWritingArchiveCacheOnSuccess(t *testing.T) {
 					"--path", "when-always",
 					"--url", mock.Anything,
 					"--header", "Header-1: a value",
-					"--env-file", cacheEnvFile,
 				).Once()
 			} else {
+				mockWriter.On("DotEnvVariables", "gitlab_runner_cache_env", mock.Anything).Return(cacheEnvFile).Times(3)
 				mockWriter.On(
 					"IfCmdWithOutput", "gitlab-runner-helper", "cache-archiver",
 					"--file", mock.Anything,
@@ -450,7 +446,10 @@ func TestWriteWritingArchiveCacheOnSuccess(t *testing.T) {
 			mockWriter.On("Else").Times(3)
 			mockWriter.On("Warningf", mock.Anything, mock.Anything, mock.Anything).Times(3)
 			mockWriter.On("EndIf").Times(3)
-			mockWriter.On("RmFile", cacheEnvFile).Times(3)
+
+			if tt.cacheType != "test" {
+				mockWriter.On("RmFile", cacheEnvFile).Times(3)
+			}
 			mockWriter.On("Variable", mock.Anything)
 
 			err := shell.writeScript(context.Background(), mockWriter, common.BuildStageArchiveOnSuccessCache, info)
@@ -471,7 +470,6 @@ func TestWriteWritingArchiveCacheOnFailure(t *testing.T) {
 		"pre-signed URL cache": {
 			cacheType: "test",
 		},
-
 		"GoCloud cache": {
 			cacheType: "goCloudTest",
 		},
@@ -511,7 +509,6 @@ func TestWriteWritingArchiveCacheOnFailure(t *testing.T) {
 			mockWriter.On("Cd", mock.Anything)
 			mockWriter.On("IfCmd", "gitlab-runner-helper", "--version")
 			mockWriter.On("Noticef", "Creating cache %s...", mock.Anything).Times(2)
-			mockWriter.On("DotEnvVariables", "gitlab_runner_cache_env", mock.Anything).Return(cacheEnvFile).Times(2)
 
 			if tt.cacheType == "test" {
 				mockWriter.On(
@@ -522,7 +519,6 @@ func TestWriteWritingArchiveCacheOnFailure(t *testing.T) {
 					"--untracked",
 					"--url", mock.Anything,
 					"--header", "Header-1: a value",
-					"--env-file", cacheEnvFile,
 				).Once()
 				mockWriter.On(
 					"IfCmdWithOutput", "gitlab-runner-helper", "cache-archiver",
@@ -531,9 +527,9 @@ func TestWriteWritingArchiveCacheOnFailure(t *testing.T) {
 					"--path", "when-always",
 					"--url", mock.Anything,
 					"--header", "Header-1: a value",
-					"--env-file", cacheEnvFile,
 				).Once()
 			} else {
+				mockWriter.On("DotEnvVariables", "gitlab_runner_cache_env", mock.Anything).Return(cacheEnvFile).Times(2)
 				mockWriter.On(
 					"IfCmdWithOutput", "gitlab-runner-helper", "cache-archiver",
 					"--file", mock.Anything,
@@ -559,7 +555,11 @@ func TestWriteWritingArchiveCacheOnFailure(t *testing.T) {
 			mockWriter.On("Else").Times(2)
 			mockWriter.On("Warningf", mock.Anything, mock.Anything, mock.Anything).Times(2)
 			mockWriter.On("EndIf").Times(2)
-			mockWriter.On("RmFile", cacheEnvFile).Times(2)
+
+			if tt.cacheType != "test" {
+				mockWriter.On("RmFile", cacheEnvFile).Times(2)
+			}
+
 			mockWriter.On("Variable", mock.Anything)
 
 			err := shell.writeScript(context.Background(), mockWriter, common.BuildStageArchiveOnFailureCache, info)
