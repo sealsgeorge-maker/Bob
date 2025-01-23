@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/joho/godotenv"
 	"github.com/sirupsen/logrus"
 	"github.com/urfave/cli"
 
@@ -35,6 +36,7 @@ type CacheExtractorCommand struct {
 	URL        string `long:"url" description:"URL of remote cache resource"`
 	GoCloudURL string `long:"gocloud-url" description:"Go Cloud URL of remote cache resource (requires credentials)"`
 	Timeout    int    `long:"timeout" description:"Overall timeout for cache downloading request (in minutes)"`
+	EnvFile    string `long:"env-file" description:"Filename containing environment variables to read"`
 
 	client *CacheClient
 	mux    *blob.URLMux
@@ -125,6 +127,11 @@ func (c *CacheExtractorCommand) handleGoCloudURL() error {
 		return err
 	}
 
+	err = c.loadAndUnlinkEnvFile()
+	if err != nil {
+		return err
+	}
+
 	objectName := strings.TrimLeft(u.Path, "/")
 	if objectName == "" {
 		return fmt.Errorf("no object name provided")
@@ -154,6 +161,29 @@ func (c *CacheExtractorCommand) handleGoCloudURL() error {
 	cleanedURL := url_helpers.CleanURL(c.GoCloudURL)
 
 	return c.downloadAndSaveCache(reader, attrs.ModTime, attrs.ETag, cleanedURL, attrs.Size)
+}
+
+func (c *CacheExtractorCommand) loadAndUnlinkEnvFile() error {
+	if c.EnvFile == "" {
+		return nil
+	}
+
+	env, err := godotenv.Read(c.EnvFile)
+	if err != nil {
+		return fmt.Errorf("failed to read env file: %w", err)
+	}
+
+	for key, value := range env {
+		if err := os.Setenv(key, value); err != nil {
+			return fmt.Errorf("failed to set environment variable %s: %w", key, err)
+		}
+	}
+
+	if err := os.Remove(c.EnvFile); err != nil {
+		return fmt.Errorf("failed to remove env file: %w", err)
+	}
+
+	return nil
 }
 
 func (c *CacheExtractorCommand) downloadAndSaveCache(reader io.Reader, date time.Time, etag, cleanedURL string, contentLength int64) error {
