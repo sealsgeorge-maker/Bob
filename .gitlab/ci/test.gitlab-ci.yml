@@ -141,7 +141,6 @@ fuzz variable mask:
   stage: test
   parallel: 6
   before_script:
-  - !reference [.go-cache-windows, before_script]
   - start-service docker
   - |
     @(
@@ -160,10 +159,9 @@ fuzz variable mask:
   - rm golang-windows-amd64.zip
   - $env:Path = "C:\Program Files\Go\bin;$env:Path"
   - go version
-  - echo $env:GOCACHE
-  - go env GOCACHE
-  - go install gitlab.com/ajwalker/splitic@latest
   - $env:Path += ";$(go env GOPATH)/bin"
+  - !reference [.go-cache-windows, before_script]
+  - go install gitlab.com/ajwalker/splitic@latest
   artifacts:
     paths:
     - .splitic/
