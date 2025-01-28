@@ -62,7 +62,7 @@ default:
   variables:
     GODEBUG: gocachetest=1
   before_script:
-    - ./ci/touch_git
+    - ./ci/touch_git_hash
     - go install github.com/saracen/gobuildcache@latest
     - export GOCACHEPROG="${GOBUILDCACHE}"
 

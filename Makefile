@@ -350,7 +350,7 @@ $(GOCOVER_COBERTURA):
 	go install github.com/boumenot/gocover-cobertura@v1.2.0
 
 $(SPLITIC):
-	go install gitlab.com/ajwalker/splitic@latest
+	go install gitlab.com/ajwalker/splitic@e62c1c59
 
 $(MAGE): .tmp
 	cd .tmp && \
