@@ -20,6 +20,10 @@ target "base" {
     packaging_dir = "../../packaging/root/usr/share/gitlab-runner/"
   }
 
+  args = {
+    SOURCE_DATE_EPOCH = 1
+  }
+
   platforms = [
     "linux/amd64",
     "linux/arm64",
@@ -34,7 +38,7 @@ target "ubuntu" {
   args = {
     BASE_IMAGE = "${RUNNER_IMAGES_REGISTRY}/runner:${RUNNER_IMAGES_VERSION}-ubuntu"
   }
-  output = ["type=oci,dest=./../../out/runner-images/ubuntu.tar,tar=true"]
+  output = ["type=oci,dest=./../../out/runner-images/ubuntu.tar,tar=true,rewrite-timestamp=true"]
 }
 
 target "ubi-fips" {
@@ -45,7 +49,7 @@ target "ubi-fips" {
   }
 
   platforms = ["linux/amd64"]
-  output    = ["type=oci,dest=./../../out/runner-images/ubi-fips.tar,tar=true"]
+  output    = ["type=oci,dest=./../../out/runner-images/ubi-fips.tar,tar=true,rewrite-timestamp=true"]
 }
 
 target "alpine" {
@@ -60,7 +64,7 @@ target "alpine" {
   args = {
     BASE_IMAGE = "${RUNNER_IMAGES_REGISTRY}/runner:${RUNNER_IMAGES_VERSION}-alpine-${version}"
   }
-  output = ["type=oci,dest=./../../out/runner-images/alpine-${version}.tar,tar=true"]
+  output = ["type=oci,dest=./../../out/runner-images/alpine-${version}.tar,tar=true,rewrite-timestamp=true"]
 }
 
 # Used for local testing, creates the gitlab-runner:local image in the user's current docker context
@@ -72,7 +76,7 @@ target "local-image" {
   }
 
   platforms = ["linux/${LOCAL_ARCH}"]
-  output    = ["type=docker"]
+  output    = ["type=docker,rewrite-timestamp=true"]
   tags      = ["gitlab-runner:local"]
 }
 
