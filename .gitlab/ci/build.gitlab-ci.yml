@@ -1,6 +1,33 @@
+prebuilt helper images (test):
+  extends:
+  - .docker
+  - .go-cache
+  - .rules:merge_request_pipelines:no_docs
+  stage: build
+  script:
+  - apt-get update -yq && apt-get install -yq p7zip-full parallel skopeo zstd time
+  - go mod download
+  - make -j$(($(nproc) * 2)) helper-bin
+  - make helper-images
+  - make prebuilt-helper-images
+  - ls -alh out/helper-images/
+  artifacts:
+    paths:
+    - out/helper-images/*.tar.xz
+    - out/helper-images/*.tar.zst
+    expire_in: 7d
+  parallel:
+    matrix:
+      - TARGETS: alpine-3-18-amd64 alpine-3-18-pwsh
+        BINARIES: out/binaries/gitlab-runner-helper/gitlab-runner-helper.linux-amd64
+      - TARGETS: windows-servercore-ltsc2019
+        BINARIES: out/binaries/gitlab-runner-helper/gitlab-runner-helper.windows-amd64.exe
+      - TARGETS: windows-servercore-ltsc2019
+        BINARIES: out/binaries/gitlab-runner-helper/gitlab-runner-helper.windows-amd64.exe
+
 helper images:
   tags:
-    - saas-linux-2xlarge-amd64
+    - !reference [.instance-2xlarge]
   extends:
   - .docker
   - .rules:merge_request_pipelines:no_docs

@@ -14,14 +14,14 @@
 # pattern match:
 # out/binaries/gitlab-runner-helper/gitlab-runner-helper.{{os}}-{{arch}}
 BASE_BINARY_PATH := out/binaries/gitlab-runner-helper/gitlab-runner-helper
-BINARIES := ${BASE_BINARY_PATH}.windows-amd64.exe
-BINARIES += ${BASE_BINARY_PATH}.linux-amd64
-BINARIES += ${BASE_BINARY_PATH}.linux-arm
-BINARIES += ${BASE_BINARY_PATH}.linux-arm64
-BINARIES += ${BASE_BINARY_PATH}.linux-s390x
-BINARIES += ${BASE_BINARY_PATH}.linux-ppc64le
-BINARIES += ${BASE_BINARY_PATH}.linux-riscv64
-BINARIES += ${BASE_BINARY_PATH}.linux-amd64-fips
+BINARIES ?= ${BASE_BINARY_PATH}.windows-amd64.exe \
+    ${BASE_BINARY_PATH}.linux-amd64 \
+    ${BASE_BINARY_PATH}.linux-arm \
+    ${BASE_BINARY_PATH}.linux-arm64 \
+    ${BASE_BINARY_PATH}.linux-s390x \
+    ${BASE_BINARY_PATH}.linux-ppc64le \
+    ${BASE_BINARY_PATH}.linux-riscv64 \
+    ${BASE_BINARY_PATH}.linux-amd64-fips
 
 # Go files that are used to create the helper binary.
 HELPER_GO_FILES ?= $(shell find common network -name '*.go')
