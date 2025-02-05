@@ -982,9 +982,9 @@ To set multiple pull policies, add them as a list in the `config.toml`:
 In the `.gitlab-ci.yml` file, you can specify a pull policy. This policy determines how a CI/CD job
 fetches images.
 
-To restrict which pull policies can be used in the `.gitlab-ci.yml` file, use `allowed_pull_policies`.
+To filter which pull policies can be used from those specified in the `.gitlab-ci.yml` file, use `allowed_pull_policies`.
 
-For example, to allow only the `always` and `if-not-present` pull policies, add them to the `config.toml`:
+For example, to use only `always` and `if-not-present` pull policies, add them to the `config.toml`:
 
 ```toml
 [[runners]]
@@ -997,8 +997,18 @@ For example, to allow only the `always` and `if-not-present` pull policies, add 
 
 - If you don't specify `allowed_pull_policies`, the list matches the values specified in the `pull_policy` keyword.
 - If you don't specify `pull_policy`, the default is `always`.
-- The existing [`pull_policy` keyword](../executors/docker.md#configure-how-runners-pull-images) must not
-  include a pull policy that is not specified in `allowed_pull_policies`. If it does, the job returns an error.
+- The job uses only the pull policies that are listed in both `pull_policy` and `allowed_pull_policies`.
+
+  For example, in the following configuration, the job uses only `if-not-present` because it's the only pull policy defined in both lists.
+
+  ```toml
+  pull_policy = ["always", "if-not-present"]
+  allowed_pull_policies = ["if-not-present", "never"]
+  ```
+
+- The existing [`pull_policy` keyword](../executors/docker.md#configure-how-runners-pull-images) must
+  include at least one pull policy specified in `allowed_pull_policies`. The job fails if none of the
+  `pull_policy` values match `allowed_pull_policies`.
 
 ### Image pull error messages
 
