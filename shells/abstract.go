@@ -642,6 +642,9 @@ func (b *AbstractShell) writeRefspecFetchCmd(w ShellWriter, build *common.Build,
 }
 
 func (b *AbstractShell) configureGitCredHelper(w ShellWriter, build *common.Build, credConfigFile string) error {
+	// Ensure we clean out the cred helper config file, so potential maliciously injected configs won't survive
+	w.RmFile(credConfigFile)
+
 	shellName := build.Runner.Shell
 	if shellName == "" {
 		// GetDefaultShell will panic, if it can't find a default shell
