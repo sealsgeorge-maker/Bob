@@ -1304,11 +1304,23 @@ func (b *AbstractShell) writeCleanupScript(_ context.Context, w ShellWriter, inf
 		if err := b.writeCleanupBuildDirectoryScript(w, info); err != nil {
 			return err
 		}
-
-		w.RmFile(filepath.Join(info.Build.FullProjectDir(), ".git", "config"))
 	}
 
+	b.cleanGitConfig(w, info)
+
 	return nil
+}
+
+func (b *AbstractShell) cleanGitConfig(sw ShellWriter, info common.ShellScriptInfo) {
+	build := info.Build
+
+	if c := build.Runner.CleanGitConfig; c != nil && !*c {
+		// skip, if explicitly set to false
+		return
+	}
+
+	sw.RmFile(sw.Join(build.FullProjectDir(), ".git", "config"))
+	sw.RmDir(sw.Join(build.FullProjectDir(), ".git", "hooks"))
 }
 
 func (b *AbstractShell) writeCleanupBuildDirectoryScript(w ShellWriter, info common.ShellScriptInfo) error {
