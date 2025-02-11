@@ -2233,7 +2233,7 @@ func TestSkipBuildStage(t *testing.T) {
 	}
 }
 
-func TestAbstractShell_writeCleanupFileVariablesScript(t *testing.T) {
+func TestAbstractShell_writeCleanupScript(t *testing.T) {
 	testVar1 := "VAR_1"
 	testVar2 := "VAR_2"
 	testVar3 := "VAR_3"
@@ -2242,35 +2242,68 @@ func TestAbstractShell_writeCleanupFileVariablesScript(t *testing.T) {
 	testPath1 := "path/VAR_1_file"
 	testPath3 := "path/VAR_3_file"
 
-	info := common.ShellScriptInfo{
-		Build: &common.Build{
-			JobResponse: common.JobResponse{
-				Variables: common.JobVariables{
-					{Key: testVar1, Value: "test", File: true},
-					{Key: testVar2, Value: "test", File: false},
-					{Key: testVar3, Value: "test", File: true},
-					{Key: testVar4, Value: "test", File: false},
-				},
-			},
-			Runner: &common.RunnerConfig{},
+	someTrue, someFalse := true, false
+
+	tests := map[string]struct {
+		cleanGitConfig       *bool
+		shouldCleanGitConfig bool
+	}{
+		"no clean-git-config set": {
+			shouldCleanGitConfig: true,
+		},
+		"clean-git-config explicitly enabled": {
+			cleanGitConfig:       &someTrue,
+			shouldCleanGitConfig: true,
+		},
+		"clean-git-config explicitly disabled": {
+			cleanGitConfig:       &someFalse,
+			shouldCleanGitConfig: false,
 		},
 	}
 
-	mockShellWriter := &MockShellWriter{}
-	defer mockShellWriter.AssertExpectations(t)
+	for name, test := range tests {
+		t.Run(name, func(t *testing.T) {
+			info := common.ShellScriptInfo{
+				Build: &common.Build{
+					JobResponse: common.JobResponse{
+						Variables: common.JobVariables{
+							{Key: testVar1, Value: "test", File: true},
+							{Key: testVar2, Value: "test", File: false},
+							{Key: testVar3, Value: "test", File: true},
+							{Key: testVar4, Value: "test", File: false},
+						},
+					},
+					Runner: &common.RunnerConfig{
+						RunnerSettings: common.RunnerSettings{
+							CleanGitConfig: test.cleanGitConfig,
+						},
+					},
+				},
+			}
 
-	mockShellWriter.On("TmpFile", testVar1).Return(testPath1).Once()
-	mockShellWriter.On("RmFile", testPath1).Once()
-	mockShellWriter.On("TmpFile", testVar3).Return(testPath3).Once()
-	mockShellWriter.On("RmFile", testPath3).Once()
+			mockShellWriter := NewMockShellWriter(t)
 
-	mockShellWriter.On("TmpFile", "gitlab_runner_env").Return("temp_env").Once()
-	mockShellWriter.On("RmFile", "temp_env").Once()
+			mockShellWriter.On("TmpFile", testVar1).Return(testPath1).Once()
+			mockShellWriter.On("RmFile", testPath1).Once()
+			mockShellWriter.On("TmpFile", testVar3).Return(testPath3).Once()
+			mockShellWriter.On("RmFile", testPath3).Once()
 
-	shell := new(AbstractShell)
+			mockShellWriter.On("TmpFile", "gitlab_runner_env").Return("temp_env").Once()
+			mockShellWriter.On("RmFile", "temp_env").Once()
 
-	err := shell.writeCleanupScript(context.Background(), mockShellWriter, info)
-	assert.NoError(t, err)
+			if test.shouldCleanGitConfig {
+				mockShellWriter.On("Join", "", ".git", "config").Return("someGitConfigPath").Once()
+				mockShellWriter.On("RmFile", "someGitConfigPath").Once()
+				mockShellWriter.On("Join", "", ".git", "hooks").Return("someGitHooksPath").Once()
+				mockShellWriter.On("RmDir", "someGitHooksPath").Once()
+			}
+
+			shell := new(AbstractShell)
+
+			err := shell.writeCleanupScript(context.Background(), mockShellWriter, info)
+			assert.NoError(t, err)
+		})
+	}
 }
 
 func testGenerateArtifactsMetadataData() (common.ShellScriptInfo, []interface{}) {
@@ -2595,7 +2628,9 @@ func TestAbstractShell_writeGetSourcesScript_scriptHooks(t *testing.T) {
 					m.EXPECT().MkTmpDir("git-template").Return("git-template-dir").Once()
 					m.EXPECT().Join("git-template-dir", "config").Return("git-template-dir-config").Once()
 					m.EXPECT().Command("git", "config", "-f", "git-template-dir-config", mock.Anything, mock.Anything)
-					m.EXPECT().RmFile(mock.Anything)
+
+					expectFileCleanup(m)
+
 					m.EXPECT().RmFilesRecursive(path.Join("build-dir", ".git", "refs"), "*.lock").Once()
 					m.EXPECT().Command("git", "init", "build-dir", "--template", "git-template-dir").Once()
 					m.EXPECT().Cd("build-dir").Once()
@@ -2638,16 +2673,25 @@ func TestAbstractShell_writeGetSourcesScript_scriptHooks(t *testing.T) {
 	}
 }
 
+func expectFileCleanup(shellWriter *MockShellWriter) {
+	for _, f := range []string{"index.lock", "shallow.lock", "HEAD.lock", "hooks/post-checkout", "config.lock"} {
+		shellWriter.EXPECT().RmFile("build-dir/.git/" + f).Once()
+	}
+}
+
 func expectGitCredHelperSetup(shellWriter *MockShellWriter, remoteURL string) {
+	expectedCredHelperPath := "/some/path/cred-helper.conf"
 	expectedCredSection := "credential." + remoteURL
+
+	shellWriter.EXPECT().RmFile(expectedCredHelperPath).Once()
 
 	shellWriter.EXPECT().TmpFile(mock.Anything).Return("/some/path/cred-helper.conf").Once()
 
 	shellWriter.EXPECT().CommandWithStdin("url="+remoteURL, "git", "credential", "reject").Once()
 
-	shellWriter.EXPECT().Command("git", "config", "-f", "/some/path/cred-helper.conf", expectedCredSection+".username", mock.AnythingOfType("string")).Once()
-	shellWriter.EXPECT().Command("git", "config", "-f", "/some/path/cred-helper.conf", expectedCredSection+".helper", mock.MatchedBy(startWithBang)).Once()
-	shellWriter.EXPECT().Command("git", "config", "include.path", "/some/path/cred-helper.conf")
+	shellWriter.EXPECT().Command("git", "config", "-f", expectedCredHelperPath, expectedCredSection+".username", mock.AnythingOfType("string")).Once()
+	shellWriter.EXPECT().Command("git", "config", "-f", expectedCredHelperPath, expectedCredSection+".helper", mock.MatchedBy(startWithBang)).Once()
+	shellWriter.EXPECT().Command("git", "config", "include.path", expectedCredHelperPath).Once()
 }
 
 func startWithBang(val string) bool {

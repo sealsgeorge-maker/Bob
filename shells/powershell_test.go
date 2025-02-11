@@ -464,71 +464,122 @@ func TestPowershellPathResolveOperations(t *testing.T) {
 }
 
 func TestPowershell_GenerateScript(t *testing.T) {
-	shellInfo := common.ShellScriptInfo{
-		Shell:         "pwsh",
-		Type:          common.NormalShell,
-		RunnerCommand: "/usr/bin/gitlab-runner-helper",
-		Build: &common.Build{
-			Runner: &common.RunnerConfig{},
-		},
-	}
-	shellInfo.Build.Runner.Executor = "kubernetes"
-	shellInfo.Build.Hostname = "Test Hostname"
-
 	pwshShell := common.GetShell("pwsh").(*PowerShell)
 	shebang := ""
-	rmGitLabEnvScript := `$CurrentDirectory = (Resolve-Path ./).Path` + pwshShell.EOL +
+	rmGitLabEnvScript := `` +
+		`$CurrentDirectory = (Resolve-Path ./).Path` + pwshShell.EOL +
 		`if( (Get-Command -Name Remove-Item2 -Module NTFSSecurity -ErrorAction SilentlyContinue) -and (Test-Path "$CurrentDirectory/.tmp/gitlab_runner_env" -PathType Leaf) ) {` + pwshShell.EOL +
 		`  Remove-Item2 -Force "$CurrentDirectory/.tmp/gitlab_runner_env"` + pwshShell.EOL +
 		`} elseif(Test-Path "$CurrentDirectory/.tmp/gitlab_runner_env") {` + pwshShell.EOL +
 		`  Remove-Item -Force "$CurrentDirectory/.tmp/gitlab_runner_env"` + pwshShell.EOL +
-		`}` + pwshShell.EOL + pwshShell.EOL + pwshShell.EOL + "}" + pwshShell.EOL + pwshShell.EOL
+		`}`
+	cleanGitConfigScript := `` +
+		`if( (Get-Command -Name Remove-Item2 -Module NTFSSecurity -ErrorAction SilentlyContinue) -and (Test-Path ".git/config" -PathType Leaf) ) {` + pwshShell.EOL +
+		`  Remove-Item2 -Force ".git/config"` + pwshShell.EOL +
+		`} elseif(Test-Path ".git/config") {` + pwshShell.EOL +
+		`  Remove-Item -Force ".git/config"` + pwshShell.EOL +
+		`}` + pwshShell.EOL +
+		`` + pwshShell.EOL +
+		`if( (Get-Command -Name Remove-Item2 -Module NTFSSecurity -ErrorAction SilentlyContinue) -and (Test-Path ".git/hooks" -PathType Container) ) {` + pwshShell.EOL +
+		`  Remove-Item2 -Force -Recurse ".git/hooks"` + pwshShell.EOL +
+		`} elseif(Test-Path ".git/hooks") {` + pwshShell.EOL +
+		`  Remove-Item -Force -Recurse ".git/hooks"` + pwshShell.EOL +
+		`}`
 
 	if pwshShell.EOL == "\n" {
 		shebang = "#!/usr/bin/env pwsh\n"
 	} else {
 		rmGitLabEnvScript = strings.ReplaceAll(rmGitLabEnvScript, `/`, `\`)
+		cleanGitConfigScript = strings.ReplaceAll(cleanGitConfigScript, `/`, `\`)
 	}
 
 	testCases := map[string]struct {
 		stage           common.BuildStage
-		info            common.ShellScriptInfo
+		updateShellInfo func(*common.ShellScriptInfo)
 		expectedFailure bool
-		expectedScript  string
+		expectedScript  func(common.ShellScriptInfo) string
 	}{
 		"prepare script": {
 			stage:           common.BuildStagePrepare,
-			info:            shellInfo,
 			expectedFailure: false,
-			expectedScript: shebang + "& {" +
-				pwshShell.EOL + pwshShell.EOL +
-				fmt.Sprintf(pwshJSONInitializationScript, shellInfo.Shell) +
-				pwshShell.EOL + pwshShell.EOL +
-				`$ErrorActionPreference = "Stop"` + pwshShell.EOL +
-				`echo "Running on $([Environment]::MachineName) via "Test Hostname"..."` + pwshShell.EOL + rmGitLabEnvScript,
+			expectedScript: func(shellInfo common.ShellScriptInfo) string {
+				return shebang + "& {" +
+					pwshShell.EOL + pwshShell.EOL +
+					fmt.Sprintf(pwshJSONInitializationScript, shellInfo.Shell) +
+					pwshShell.EOL + pwshShell.EOL +
+					`$ErrorActionPreference = "Stop"` + pwshShell.EOL +
+					`echo "Running on $([Environment]::MachineName) via "Test Hostname"..."` +
+					pwshShell.EOL +
+					rmGitLabEnvScript +
+					pwshShell.EOL + pwshShell.EOL + pwshShell.EOL +
+					"}" + pwshShell.EOL + pwshShell.EOL
+			},
 		},
-		"cleanup variables": {
-			stage:           common.BuildStageCleanup,
-			info:            shellInfo,
+		"cleanup variables but not git config": {
+			stage: common.BuildStageCleanup,
+			updateShellInfo: func(shellInfo *common.ShellScriptInfo) {
+				shellInfo.Build.Runner.RunnerSettings.CleanGitConfig = &[]bool{false}[0]
+			},
 			expectedFailure: false,
-			expectedScript: shebang + "& {" +
-				pwshShell.EOL + pwshShell.EOL +
-				fmt.Sprintf(pwshJSONInitializationScript, shellInfo.Shell) +
-				pwshShell.EOL + pwshShell.EOL +
-				`$ErrorActionPreference = "Stop"` + pwshShell.EOL + rmGitLabEnvScript,
+			expectedScript: func(shellInfo common.ShellScriptInfo) string {
+				return shebang + "& {" +
+					pwshShell.EOL + pwshShell.EOL +
+					fmt.Sprintf(pwshJSONInitializationScript, shellInfo.Shell) +
+					pwshShell.EOL + pwshShell.EOL +
+					`$ErrorActionPreference = "Stop"` + pwshShell.EOL +
+					rmGitLabEnvScript +
+					pwshShell.EOL + pwshShell.EOL + pwshShell.EOL +
+					"}" + pwshShell.EOL + pwshShell.EOL
+			},
+		},
+		"cleanup variables and git config": {
+			stage:           common.BuildStageCleanup,
+			expectedFailure: false,
+			expectedScript: func(shellInfo common.ShellScriptInfo) string {
+				return shebang + "& {" +
+					pwshShell.EOL + pwshShell.EOL +
+					fmt.Sprintf(pwshJSONInitializationScript, shellInfo.Shell) +
+					pwshShell.EOL + pwshShell.EOL +
+					`$ErrorActionPreference = "Stop"` + pwshShell.EOL +
+					rmGitLabEnvScript +
+					pwshShell.EOL + pwshShell.EOL +
+					cleanGitConfigScript +
+					pwshShell.EOL + pwshShell.EOL + pwshShell.EOL +
+					"}" + pwshShell.EOL + pwshShell.EOL
+			},
 		},
 		"no script": {
 			stage:           "no_script",
-			info:            shellInfo,
 			expectedFailure: true,
-			expectedScript:  "",
 		},
 	}
 
 	for tn, tc := range testCases {
 		t.Run(tn, func(t *testing.T) {
-			script, err := pwshShell.GenerateScript(context.Background(), tc.stage, tc.info)
-			assert.Equal(t, tc.expectedScript, script)
+			shellInfo := common.ShellScriptInfo{
+				Shell:         "pwsh",
+				Type:          common.NormalShell,
+				RunnerCommand: "/usr/bin/gitlab-runner-helper",
+				Build: &common.Build{
+					Runner: &common.RunnerConfig{
+						RunnerSettings: common.RunnerSettings{
+							Executor: "kubernetes",
+						},
+					},
+					Hostname: "Test Hostname",
+				},
+			}
+			if u := tc.updateShellInfo; u != nil {
+				u(&shellInfo)
+			}
+
+			var expectedScript string
+			if s := tc.expectedScript; s != nil {
+				expectedScript = s(shellInfo)
+			}
+
+			script, err := pwshShell.GenerateScript(context.Background(), tc.stage, shellInfo)
+			assert.Equal(t, expectedScript, script)
 			if tc.expectedFailure {
 				assert.Error(t, err)
 			}
