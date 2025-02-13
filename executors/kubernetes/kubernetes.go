@@ -3139,10 +3139,6 @@ func IsKubernetesPodContainerError(err error) bool {
 }
 
 func (s *executor) getHelperImageCmd() []string {
-	if s.Build.IsFeatureFlagOn(featureflags.UseRunnerShell) {
-		return []string{s.ExecutorOptions.Shell.RunnerCommand, "runnershell"}
-	}
-
 	return s.helperImageInfo.Cmd
 }
 

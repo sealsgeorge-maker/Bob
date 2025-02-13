@@ -3,6 +3,7 @@ package helperimage
 import (
 	"fmt"
 	"runtime"
+	"strings"
 
 	"gitlab.com/gitlab-org/gitlab-runner/shells"
 )
@@ -57,6 +58,15 @@ func (l *linuxInfo) Create(revision string, cfg Config) (Info, error) {
 		cmd = getPowerShellCmd(shell)
 		tag = fmt.Sprintf("%s-%s", tag, shell)
 		prebuilt += "-" + shell
+	}
+
+	if prefix, shell, ok := strings.Cut(shell, ":"); ok && prefix == "runnershell" {
+		cmd = []string{"gitlab-runner-helper", "runnershell"}
+
+		if shell == shells.SNPwsh {
+			tag = fmt.Sprintf("%s-%s", tag, shell)
+			prebuilt += "-" + shell
+		}
 	}
 
 	return Info{

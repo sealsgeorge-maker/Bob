@@ -226,6 +226,7 @@ func (w *Writer) Finish(trace bool) string {
 		// A developer has made a mistake if this panics.
 		panic(err)
 	}
+	_ = result.WriteByte('\n')
 
 	return result.String()
 }

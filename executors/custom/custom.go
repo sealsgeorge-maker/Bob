@@ -323,12 +323,7 @@ func (e *executor) Run(cmd common.ExecutorCommand) error {
 		stage = "build_script"
 	}
 
-	var args []string
-	if cmd.Predefined && e.Build.IsFeatureFlagOn(featureflags.UseRunnerShell) {
-		args = append([]string{"runnershell"}, scriptFile, string(stage))
-	} else {
-		args = append(e.config.RunArgs, scriptFile, string(stage))
-	}
+	args := append(e.config.RunArgs, scriptFile, string(stage)) //nolint:gocritic
 
 	opts := prepareCommandOpts{
 		executable: e.config.RunExec,

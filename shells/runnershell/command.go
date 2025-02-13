@@ -212,7 +212,9 @@ func (expr Line) execute(options *Options) error {
 	}
 
 	if options.subshell == nil {
-		options.subshell = exec.Command(options.ShellCommand[0], options.ShellCommand[1:]...)
+		shell := selectBestShell(options.ShellCommand[0])
+
+		options.subshell = exec.Command(shell, options.ShellCommand[1:]...)
 		options.subshell.Env = options.Env
 		options.subshell.Stdout = options.Stdout
 		options.subshell.Stderr = options.Stderr
@@ -289,4 +291,45 @@ func (expr If) execute(options *Options) error {
 
 func (exec File) execute(options *Options) error {
 	return os.WriteFile(exec.File, []byte(exec.Contents), 0o600)
+}
+
+var findShell = map[string][]string{
+	"bash": {
+		"bash",
+		"/usr/local/bin/bash",
+		"/usr/bin/bash",
+		"/bin/bash",
+		"sh",
+		"/usr/local/bin/sh",
+		"/usr/bin/sh",
+		"/bin/sh",
+		"/busybox/sh",
+	},
+	"pwsh": {
+		"pwsh",
+		"powershell",
+	},
+	"powershell": {
+		"powershell",
+		"pwsh",
+	},
+}
+
+func selectBestShell(cmd string) string {
+	if _, err := exec.LookPath(cmd); err == nil {
+		return cmd
+	}
+
+	potentials, ok := findShell[filepath.Base(cmd)]
+	if !ok {
+		return cmd
+	}
+
+	for _, shell := range potentials {
+		if _, err := exec.LookPath(shell); err == nil {
+			return shell
+		}
+	}
+
+	return cmd
 }

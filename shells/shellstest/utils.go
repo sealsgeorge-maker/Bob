@@ -1,6 +1,7 @@
 package shellstest
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -13,11 +14,16 @@ import (
 type shellWriterFactory func() shells.ShellWriter
 
 func OnEachShell(t *testing.T, f func(t *testing.T, shell string)) {
-	shells := []string{"bash", "powershell", "pwsh", "runnershell"}
+	shells := []string{"bash", "powershell", "pwsh", "runnershell:bash", "runnershell:pwsh", "runnershell:powershell"}
 
 	for _, shell := range shells {
 		t.Run(shell, func(t *testing.T) {
-			helpers.SkipIntegrationTests(t, shell)
+			if strings.HasPrefix(shell, "runnershell:") {
+				_, name, _ := strings.Cut(shell, ":")
+				helpers.SkipIntegrationTests(t, name)
+			} else {
+				helpers.SkipIntegrationTests(t, shell)
+			}
 
 			f(t, shell)
 		})
