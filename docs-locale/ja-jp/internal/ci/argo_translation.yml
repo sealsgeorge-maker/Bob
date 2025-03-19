@@ -1,0 +1,11 @@
+source_language: en-us
+target_languages: [ja-jp]
+argo_request_key: GTLBAB
+translation_mr_labels: [gitlab-translation-service]
+components:
+  - name: GitLab Technical Documentation
+    paths:
+      - source: 'docs/**/*'
+        target: 'docs-locale/{{language}}/'
+    ignored_paths:
+      - 'docs/.*/**'

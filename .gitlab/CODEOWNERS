@@ -10,3 +10,8 @@
 [Documentation]
 .markdownlint.yml @gitlab-com/runner-docs-maintainers
 /docs/ @gitlab-com/runner-docs-maintainers
+
+## Localization
+[Localization Maintainers]  @gitlab-com/localization/maintainers
+/argo_translation.yml  
+/doc_locale/** 
