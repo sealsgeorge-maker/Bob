@@ -115,15 +115,17 @@ binaries:
   extends:
   - .rules:merge_request_pipelines:no_docs
   - .google-oidc:auth
-  needs:
-    - 'unsigned_binaries'
+#  needs:
+#    - 'unsigned_binaries'
   before_script:
     - apt update && apt install -y osslsigncode openssl jq python3 curl
-    - echo "deb [signed-by=/usr/share/keyrings/cloud.google.gpg] https://packages.cloud.google.com/apt cloud-sdk main" | sudo tee -a /etc/apt/sources.list.d/google-cloud-sdk.list
+    - echo "deb [signed-by=/usr/share/keyrings/cloud.google.gpg] https://packages.cloud.google.com/apt cloud-sdk main" | tee -a /etc/apt/sources.list.d/google-cloud-sdk.list
     - curl https://packages.cloud.google.com/apt/doc/apt-key.gpg | apt-key --keyring /usr/share/keyrings/cloud.google.gpg add -
     - apt-get update && apt-get install google-cloud-sdk
     - !reference [.google-oidc:access_token, before_script]
   script:
+    - mkdir -p out/binaries
+    - curl -o out/binaries/gitlab-runner-windows-amd64.exe https://s3.dualstack.us-east-1.amazonaws.com/gitlab-runner-downloads/latest/binaries/gitlab-runner-windows-amd64.exe
     - scripts/sign-binaries
   artifacts:
     paths:
