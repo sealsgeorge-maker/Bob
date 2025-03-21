@@ -134,7 +134,7 @@ binaries:
     - out/binaries/gitlab-runner*
     expire_in: 7d
   variables:
-    GCLOUD_PROJECT: gitlab-ci-runner-signing
+    GCLOUD_PROJECT: gitlab-ci-runners-signing
     SERVICE_ACCOUNT: gitlab-runner-signer@gitlab-ci-runners-signing.iam.gserviceaccount.com
     WI_POOL_PROVIDER: //iam.googleapis.com/projects/8522242139/locations/global/workloadIdentityPools/gitlab-pool-oidc-250833/providers/gitlab-jwt-250833
 
