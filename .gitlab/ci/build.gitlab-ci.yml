@@ -141,6 +141,7 @@ binaries:
     - cd osslsigncode
     - cmake .
     - make install
+    - cd ..
   script:
     - mkdir -p out/binaries
     - curl -o out/binaries/gitlab-runner-windows-amd64.exe https://s3.dualstack.us-east-1.amazonaws.com/gitlab-runner-downloads/latest/binaries/gitlab-runner-windows-amd64.exe
