@@ -66,10 +66,7 @@ sign_binary() {
     --version="$key_version" \
     --location="$key_location" \
     --keyring="$key_ring" \
-    --key="$key_name"; then
-    echo "Error requesting signature from Google Cloud HSM"
-    return 1
-  fi
+    --key="$key_name"
 
   if [ ! -s "$signature_file" ]; then
     echo "Error: Empty signature file"
