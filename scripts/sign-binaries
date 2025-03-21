@@ -35,6 +35,13 @@ sign_binary() {
   local key_name="gitlab-runner-ssl-com"
   local key_version="1"
   local key_location="us-east1"
+  local cert_path="$GITLAB_SIGNING_CERT_PATH"
+
+  if [ ! -f "$cert_path" ]; then
+    echo "Error: Certificate file not found at $cert_path"
+    echo "Please set the GITLAB_SIGNING_CERT_PATH environment variable to your certificate location"
+    return 1
+  fi
 
   # Calculate digest
   local digest=$(openssl dgst -sha256 -binary "$input_file" | base64 -w0)
@@ -52,11 +59,7 @@ sign_binary() {
 
   # Define paths for temporary files
   local signature_file="$temp_dir/signature.bin"
-  local pubkey_file="$temp_dir/public_key.pem"
-  local cert_file="$temp_dir/cert.crt"
   local digest_file="$temp_dir/digest.bin"
-  local pubkey_file="$temp_dir/public_key.pem"
-  local cert_file="$temp_dir/cert.crt"
   local digest_file="$temp_dir/digest.bin"
 
   # Save digest to a file for gcloud command
@@ -79,25 +82,6 @@ sign_binary() {
     return 1
   fi
 
-  # Export certificate from Google Cloud HSM
-  echo "Retrieving public key certificate..."
-
-  gcloud kms keys versions get-public-key "$key_version" \
-    --location="$key_location" \
-    --keyring="$key_ring" \
-    --key="$key_name" \
-    --output-file="$pubkey_file"
-
-  cat $pubkey_file
-
-  if [ ! -s "$pubkey_file" ]; then
-    echo "Error: Empty public key file"
-    return 1
-  fi
-
-  # Convert to certificate
-  openssl x509 -inform PEM -in "$pubkey_file" -out "$cert_file"
-
   # Create output directory if it doesn't exist
   mkdir -p "$(dirname "$output_file")"
 
@@ -106,7 +90,7 @@ sign_binary() {
   osslsigncode attach-signature \
     -in "$input_file" \
     -sigin "$signature_file" \
-    -CAfile "$cert_file" \
+    -CAfile "$cert_path" \
     -out "$output_file"
 
   # If we're replacing the input file, move the temporary output file to the final destination

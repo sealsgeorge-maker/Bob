@@ -117,6 +117,11 @@ binaries:
   - .google-oidc:auth
 #  needs:
 #    - 'unsigned_binaries'
+  id_tokens:
+    GCP_OIDC_JWT:
+      aud: $AUDIENCE
+    VAULT_ID_TOKEN:
+      aud: https://vault.gitlab.net
   before_script:
     - apt update && apt install -y osslsigncode openssl jq python3 curl gnupg2
     - echo "deb [signed-by=/usr/share/keyrings/cloud.google.gpg] https://packages.cloud.google.com/apt cloud-sdk main" | tee -a /etc/apt/sources.list.d/google-cloud-sdk.list
@@ -133,6 +138,10 @@ binaries:
     paths:
     - out/binaries/gitlab-runner*
     expire_in: 7d
+  secrets:
+    GITLAB_SIGNING_CERT_PATH:
+      file: true
+      vault: shared/gitlab-runner/signing/ssl-com-hsm/certificate
   variables:
     GCLOUD_PROJECT: gitlab-ci-runners-signing
     SERVICE_ACCOUNT: gitlab-runner-signer@gitlab-ci-runners-signing.iam.gserviceaccount.com
