@@ -117,8 +117,10 @@ binaries:
   - .google-oidc:access_token
   needs:
     - 'unsigned_binaries'
-  script:
+  before_script:
     - apt update && apt install -y osslsigncode openssl jq python3 curl
+    - !reference [.google-oidc:access_token, before_script]
+  script:
     - scripts/sign-binaries
   artifacts:
     paths:
