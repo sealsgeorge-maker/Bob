@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 
-set -eo pipefail
+set -euo pipefail
 
 # Function to sign a binary file using Google Cloud HSM
 sign_binary() {
@@ -19,13 +19,6 @@ sign_binary() {
     return 1
   fi
 
-  # Configuration
-  local key_ring="gitlab-ci-runners-signing"
-  local key_name="gitlab-runner-ssl-com"
-
-  # Calculate digest
-  local digest=$(openssl dgst -sha256 -binary "$input_file" | base64 -w0)
-
   echo "Signing file: $input_file"
 
   # Check if we're overwriting the input file
@@ -38,6 +31,13 @@ sign_binary() {
     echo "Output will be saved to: $output_file"
   fi
 
+  # Configuration
+  local key_ring="gitlab-ci-runners-signing"
+  local key_name="gitlab-runner-ssl-com"
+
+  # Calculate digest
+  local digest=$(openssl dgst -sha256 -binary "$input_file" | base64 -w0)
+
   # Create temp directory for artifacts
   local temp_dir=$(mktemp -d)
   local signature_file="$temp_dir/signature.bin"
@@ -49,19 +49,60 @@ sign_binary() {
 
   # Get signature from Google Cloud HSM
   echo "Requesting signature from Google Cloud HSM..."
-  curl --fail -s -X POST \
+  local signature_response
+
+  # Temporarily disable error exiting for curl command
+  set +e
+  signature_response=$(curl -s --fail-with-body -X POST \
     -H "Authorization: Bearer $GOOGLE_OAUTH_ACCESS_TOKEN" \
     -H "Content-Type: application/json" \
     -d "{\"digest\": {\"sha256\": \"$digest\"}}" \
-    "https://cloudkms.googleapis.com/v1/projects/$GCLOUD_PROJECT/locations/global/keyRings/$key_ring/cryptoKeys/$key_name/cryptoKeyVersions/1:asymmetricSign" |
-    jq -r '.signature' | base64 --decode >"$signature_file"
+    "https://cloudkms.googleapis.com/v1/projects/$GCLOUD_PROJECT/locations/global/keyRings/$key_ring/cryptoKeys/$key_name/cryptoKeyVersions/1:asymmetricSign")
+  local curl_status=$?
+  set -e
+
+  # Check for curl errors
+  if [ $curl_status -ne 0 ]; then
+    echo "Error requesting signature from Google Cloud HSM:"
+    echo "$signature_response"
+    return 1
+  fi
+
+  # Extract the signature
+  echo "$signature_response" | jq -r '.signature' | base64 --decode >"$signature_file"
+  if [ ! -s "$signature_file" ]; then
+    echo "Error extracting signature from response:"
+    echo "$signature_response"
+    return 1
+  fi
 
   # Export certificate from Google Cloud HSM
   echo "Retrieving public key certificate..."
-  curl --fail -s -H "Authorization: Bearer $GOOGLE_OAUTH_ACCESS_TOKEN" \
-    "https://cloudkms.googleapis.com/v1/projects/$GCLOUD_PROJECT/locations/global/keyRings/$key_ring/cryptoKeys/$key_name/cryptoKeyVersions/1/publicKey" |
-    jq -r '.pem' >"$pubkey_file"
+  local pubkey_response
 
+  # Temporarily disable error exiting for curl command
+  set +e
+  pubkey_response=$(curl -s --fail-with-body -H "Authorization: Bearer $GOOGLE_OAUTH_ACCESS_TOKEN" \
+    "https://cloudkms.googleapis.com/v1/projects/$GCLOUD_PROJECT/locations/global/keyRings/$key_ring/cryptoKeys/$key_name/cryptoKeyVersions/1/publicKey")
+  curl_status=$?
+  set -e
+
+  # Check for curl errors
+  if [ $curl_status -ne 0 ]; then
+    echo "Error retrieving public key from Google Cloud HSM:"
+    echo "$pubkey_response"
+    return 1
+  fi
+
+  # Extract the public key
+  echo "$pubkey_response" | jq -r '.pem' >"$pubkey_file"
+  if [ ! -s "$pubkey_file" ]; then
+    echo "Error extracting public key from response:"
+    echo "$pubkey_response"
+    return 1
+  fi
+
+  # Convert to certificate
   openssl x509 -inform PEM -in "$pubkey_file" -out "$cert_file"
 
   # Create output directory if it doesn't exist
