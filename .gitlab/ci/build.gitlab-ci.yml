@@ -92,7 +92,7 @@ test images:
   - cd tests/dockerfiles && docker buildx bake --progress plain tests-images --set *.output="type=registry,compression=zstd"
   - docker logout "${CI_REGISTRY}"
 
-binaries:
+unsigned_binaries:
   image: "${RUNNER_IMAGES_REGISTRY}/ubi-go:${RUNNER_IMAGES_VERSION}"
   tags:
     - !reference [.instance-2xlarge]
@@ -108,6 +108,26 @@ binaries:
     paths:
     - out/binaries/gitlab-runner*
     expire_in: 7d
+
+binaries:
+  image: debian:bookworm-slim
+  stage: build
+  extends:
+  - .rules:merge_request_pipelines:no_docs
+  - .google-oidc:access_token
+  needs:
+    - 'unsigned_binaries'
+  script:
+    - apt update && apt install -y osslsigncode openssl jq
+    - scripts/sign-binaries
+  artifacts:
+    paths:
+    - out/binaries/gitlab-runner*
+    expire_in: 7d
+  variables:
+    GCLOUD_PROJECT: gitlab-ci-runner-signing
+    SERVICE_ACCOUNT: gitlab-runner-signer@gitlab-ci-runners-signing.iam.gserviceaccount.com
+    WI_POOL_PROVIDER: //iam.googleapis.com/projects/8522242139/locations/global/workloadIdentityPools/gitlab-pool-oidc-250833/providers/gitlab-jwt-250833
 
 clone test repo:
   extends:

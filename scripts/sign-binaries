@@ -1,0 +1,88 @@
+#!/usr/bin/env bash
+
+set -eo pipefail
+
+# Function to sign a binary file using Google Cloud HSM
+sign_binary() {
+  local input_file="$1"
+  local output_file="${2:-$input_file}"
+
+  # Validate input
+  if [ -z "$input_file" ]; then
+    echo "Error: Input filename is required"
+    echo "Usage: sign_binary input_file [output_file]"
+    return 1
+  fi
+
+  if [ ! -f "$input_file" ]; then
+    echo "Error: Input file '$input_file' not found"
+    return 1
+  fi
+
+  # Configuration
+  local key_ring="gitlab-ci-runners-signing"
+  local key_name="gitlab-runner-ssl-com"
+
+  # Calculate digest
+  local digest=$(openssl dgst -sha256 -binary "$input_file" | base64 -w0)
+
+  echo "Signing file: $input_file"
+
+  # Check if we're overwriting the input file
+  if [ "$input_file" = "$output_file" ]; then
+    echo "Signed binary will replace the input file"
+    # Create temporary output file
+    local final_output="$output_file"
+    output_file="$temp_dir/$(basename "$input_file").signed"
+  else
+    echo "Output will be saved to: $output_file"
+  fi
+
+  # Create temp directory for artifacts
+  local temp_dir=$(mktemp -d)
+  local signature_file="$temp_dir/signature.bin"
+  local pubkey_file="$temp_dir/public_key.pem"
+  local cert_file="$temp_dir/cert.crt"
+
+  # Ensure temp directory gets cleaned up
+  trap "rm -rf $temp_dir" EXIT
+
+  # Get signature from Google Cloud HSM
+  echo "Requesting signature from Google Cloud HSM..."
+  curl --fail -s -X POST \
+    -H "Authorization: Bearer $GOOGLE_OAUTH_ACCESS_TOKEN" \
+    -H "Content-Type: application/json" \
+    -d "{\"digest\": {\"sha256\": \"$digest\"}}" \
+    "https://cloudkms.googleapis.com/v1/projects/$GCLOUD_PROJECT/locations/global/keyRings/$key_ring/cryptoKeys/$key_name/cryptoKeyVersions/1:asymmetricSign" |
+    jq -r '.signature' | base64 --decode >"$signature_file"
+
+  # Export certificate from Google Cloud HSM
+  echo "Retrieving public key certificate..."
+  curl --fail -s -H "Authorization: Bearer $GOOGLE_OAUTH_ACCESS_TOKEN" \
+    "https://cloudkms.googleapis.com/v1/projects/$GCLOUD_PROJECT/locations/global/keyRings/$key_ring/cryptoKeys/$key_name/cryptoKeyVersions/1/publicKey" |
+    jq -r '.pem' >"$pubkey_file"
+
+  openssl x509 -inform PEM -in "$pubkey_file" -out "$cert_file"
+
+  # Create output directory if it doesn't exist
+  mkdir -p "$(dirname "$output_file")"
+
+  # Attach signature to the binary
+  echo "Attaching signature to binary..."
+  osslsigncode attach-signature \
+    -in "$input_file" \
+    -sigin "$signature_file" \
+    -CAfile "$cert_file" \
+    -out "$output_file"
+
+  # If we're replacing the input file, move the temporary output file to the final destination
+  if [ -n "$final_output" ]; then
+    mv "$output_file" "$final_output"
+    output_file="$final_output"
+  fi
+
+  echo "Signing completed successfully!"
+  echo "Signed file: $output_file"
+}
+
+sign_binary out/binaries/gitlab-runner-windows-amd64.exe
