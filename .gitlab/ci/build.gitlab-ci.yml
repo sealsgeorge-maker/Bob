@@ -120,8 +120,8 @@ binaries:
   id_tokens:
     GCP_OIDC_JWT:
       aud: $AUDIENCE
-    VAULT_ID_TOKEN:
-      aud: https://vault.gitlab.net
+#    VAULT_ID_TOKEN:
+#      aud: https://vault.gitlab.net
   before_script:
     - apt update && apt install -y osslsigncode openssl jq python3 curl gnupg2
     - echo "deb [signed-by=/usr/share/keyrings/cloud.google.gpg] https://packages.cloud.google.com/apt cloud-sdk main" | tee -a /etc/apt/sources.list.d/google-cloud-sdk.list
@@ -133,22 +133,23 @@ binaries:
   script:
     - mkdir -p out/binaries
     - curl -o out/binaries/gitlab-runner-windows-amd64.exe https://s3.dualstack.us-east-1.amazonaws.com/gitlab-runner-downloads/latest/binaries/gitlab-runner-windows-amd64.exe
+    - export GITLAB_SIGNING_CERT_PATH=$GITLAB_WINDOWS_SIGNING_CERT
     - scripts/sign-binaries
   artifacts:
     paths:
     - out/binaries/gitlab-runner*
     expire_in: 7d
-  secrets:
-    GITLAB_SIGNING_CERT_PATH:
-      file: true
-      vault: gitlab-runner/signing/ssl-com-hsm/certificate@shared
+#  secrets:
+#    GITLAB_SIGNING_CERT_PATH:
+#      file: true
+#      vault: gitlab-runner/signing/ssl-com-hsm/certificate@shared
   variables:
     GCLOUD_PROJECT: gitlab-ci-runners-signing
     SERVICE_ACCOUNT: gitlab-runner-signer@gitlab-ci-runners-signing.iam.gserviceaccount.com
     WI_POOL_PROVIDER: //iam.googleapis.com/projects/8522242139/locations/global/workloadIdentityPools/gitlab-pool-oidc-250833/providers/gitlab-jwt-250833
-    VAULT_ADDR: https://vault.ops.gke.gitlab.net
-    VAULT_SERVER_URL: https://vault.ops.gke.gitlab.net
-    VAULT_AUTH_PATH: gitlab-org
+#    VAULT_ADDR: https://vault.ops.gke.gitlab.net
+#    VAULT_SERVER_URL: https://vault.ops.gke.gitlab.net
+#    VAULT_AUTH_PATH: gitlab-org
 
 clone test repo:
   extends:
