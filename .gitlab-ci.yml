@@ -37,4 +37,4 @@ include:
     job_stage: qa
   rules:
     - if: '$CI_SERVER_HOST == "gitlab.com"'
-- remote: 'https://gitlab.com/gitlab-com/gl-security/security-operations/infrastructure-security-public/oidc-modules/-/raw/3.0.0/templates/gcp_auth.yaml'
+- remote: 'https://gitlab.com/gitlab-com/gl-security/security-operations/infrastructure-security-public/oidc-modules/-/raw/3.3.0/templates/gcp_auth.yaml'
