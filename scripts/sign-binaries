@@ -77,10 +77,10 @@ sign_binary() {
   cat > "$kms_p11_config_file" << EOF
 ---
 tokens:
-  - key_ring: "projects/$GCLOUD_PROJECT/locations/$location/keyRings/$key_ring"
+  - key_ring: "projects/$GCLOUD_PROJECT/locations/$key_location/keyRings/$key_ring"
 EOF
 
-  export KMS_PKCS11_CONFIG="$p11_config_file"
+  export KMS_PKCS11_CONFIG="$kms_p11_config_file"
 
   echo "Signing binary with Google Cloud HSM via PKCS#11..."
 
