@@ -68,7 +68,7 @@ sign_binary() {
   gcloud kms asymmetric-sign \
     --digest-algorithm=sha256 \
     --input-file="$digest_file" \
-    --output-file="$signature_file" \
+    --signature-file="$signature_file" \
     --version="$key_version" \
     --location="$key_location" \
     --keyring="$key_ring" \
