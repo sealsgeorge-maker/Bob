@@ -49,6 +49,12 @@ sign_binary() {
   if [ -n "$final_output" ]; then
     output_file="$temp_dir/$(basename "$input_file").signed"
   fi
+
+  # Define paths for temporary files
+  local signature_file="$temp_dir/signature.bin"
+  local pubkey_file="$temp_dir/public_key.pem"
+  local cert_file="$temp_dir/cert.crt"
+  local digest_file="$temp_dir/digest.bin"
   local pubkey_file="$temp_dir/public_key.pem"
   local cert_file="$temp_dir/cert.crt"
   local digest_file="$temp_dir/digest.bin"
