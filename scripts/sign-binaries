@@ -82,14 +82,13 @@ sign_binary() {
   # Export certificate from Google Cloud HSM
   echo "Retrieving public key certificate..."
 
-  if ! gcloud kms keys versions get-public-key "$key_version" \
+  gcloud kms keys versions get-public-key "$key_version" \
     --location="$key_location" \
     --keyring="$key_ring" \
     --key="$key_name" \
-    --output-file="$pubkey_file"; then
-    echo "Error retrieving public key from Google Cloud HSM"
-    return 1
-  fi
+    --output-file="$pubkey_file"
+
+  cat $pubkey_file
 
   if [ ! -s "$pubkey_file" ]; then
     echo "Error: Empty public key file"
