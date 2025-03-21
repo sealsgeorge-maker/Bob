@@ -34,7 +34,7 @@ sign_binary() {
   local key_ring="gitlab-ci-runners-signing"
   local key_name="gitlab-runner-ssl-com"
   local key_version="1"
-  local key_location="global"
+  local key_location="us-east1"
 
   # Calculate digest
   local digest=$(openssl dgst -sha256 -binary "$input_file" | base64 -w0)
