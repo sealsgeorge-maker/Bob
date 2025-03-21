@@ -36,15 +36,29 @@ sign_binary() {
   local key_version="1"
   local key_location="us-east1"
   local cert_path="$GITLAB_SIGNING_CERT_PATH"
+  local p11_engine="/usr/lib/x86_64-linux-gnu/engines-3/pkcs11.so"
+
+  # Path to Google Cloud PKCS#11 provider
+  # You'll need to download this from: https://github.com/GoogleCloudPlatform/kms-integrations/releases
+  local p11_provider="${GOOGLE_CLOUD_PKCS11_PROVIDER:-/usr/local/lib/libkmsp11.so}"
+
+  if [ ! -f "$p11_engine" ]; then
+    echo "$p11_engine not found. On Debian/Ubuntu systems: apt install libengine-pkcs11-openssl"
+    return 1
+  fi
+
+  if [ ! -f "$p11_provider" ]; then
+    echo "Error: Google Cloud PKCS#11 provider not found at $p11_provider"
+    echo "Please install it according to: https://cloud.google.com/kms/docs/reference/pkcs11-openssl"
+    echo "Or set GOOGLE_CLOUD_PKCS11_PROVIDER environment variable to its location"
+    return 1
+  fi
 
   if [ ! -f "$cert_path" ]; then
     echo "Error: Certificate file not found at $cert_path"
     echo "Please set the GITLAB_SIGNING_CERT_PATH environment variable to your certificate location"
     return 1
   fi
-
-  # Calculate digest
-  local digest=$(openssl dgst -sha256 -binary "$input_file" | base64 -w0)
 
   # Create temp directory for artifacts
   local temp_dir=$(mktemp -d)
@@ -57,41 +71,35 @@ sign_binary() {
     output_file="$temp_dir/$(basename "$input_file").signed"
   fi
 
-  # Define paths for temporary files
-  local signature_file="$temp_dir/signature.bin"
-  local digest_file="$temp_dir/digest.bin"
-  local digest_file="$temp_dir/digest.bin"
+  # Create a YAML configuration file for the Google Cloud KMS PKCS#11 provider
+  local kms_p11_config_file="$temp_dir/kms_pkcs11.yaml"
 
-  # Save digest to a file for gcloud command
-  echo -n "$digest" | base64 --decode >"$digest_file"
+  cat > "$kms_p11_config_file" << EOF
+---
+tokens:
+  - key_ring: "projects/$GCLOUD_PROJECT/locations/$location/keyRings/$key_ring"
+EOF
 
-  # Get signature from Google Cloud HSM
-  echo "Requesting signature from Google Cloud HSM..."
+  export KMS_PKCS11_CONFIG="$p11_config_file"
 
-  gcloud kms asymmetric-sign \
-    --digest-algorithm=sha256 \
-    --input-file="$digest_file" \
-    --signature-file="$signature_file" \
-    --version="$key_version" \
-    --location="$key_location" \
-    --keyring="$key_ring" \
-    --key="$key_name"
-
-  if [ ! -s "$signature_file" ]; then
-    echo "Error: Empty signature file"
-    return 1
-  fi
+  echo "Signing binary with Google Cloud HSM via PKCS#11..."
 
   # Create output directory if it doesn't exist
   mkdir -p "$(dirname "$output_file")"
 
-  # Attach signature to the binary
-  echo "Attaching signature to binary..."
-  osslsigncode attach-signature \
+  local key_uri="pkcs11:object=$key_name"
+
+  # Sign the binary using osslsigncode with PKCS#11
+  osslsigncode sign \
+    -h sha256 \
+    -pkcs11engine "$p11_engine" \
+    -pkcs11module "$p11_provider" \
+    -key "$key_uri" \
+    -certs "$cert_path" \
     -in "$input_file" \
-    -sigin "$signature_file" \
-    -CAfile "$cert_path" \
-    -out "$output_file"
+    -out "$output_file" \
+    -ts "http://ts.ssl.com"
+  -comm
 
   # If we're replacing the input file, move the temporary output file to the final destination
   if [ -n "$final_output" ]; then
