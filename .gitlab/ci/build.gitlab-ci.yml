@@ -118,7 +118,7 @@ binaries:
   needs:
     - 'unsigned_binaries'
   script:
-    - apt update && apt install -y osslsigncode openssl jq
+    - apt update && apt install -y osslsigncode openssl jq python3 curl
     - scripts/sign-binaries
   artifacts:
     paths:
