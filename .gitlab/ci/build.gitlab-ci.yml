@@ -124,12 +124,7 @@ binaries:
 #      aud: https://vault.gitlab.net
   before_script:
     - apt update && apt install -y openssl jq python3 curl gnupg2 libengine-pkcs11-openssl build-essential cmake git openssl zlib1g-dev libssl-dev libcurl4
-    - echo "deb [signed-by=/usr/share/keyrings/cloud.google.gpg] https://packages.cloud.google.com/apt cloud-sdk main" | tee -a /etc/apt/sources.list.d/google-cloud-sdk.list
-    - curl https://packages.cloud.google.com/apt/doc/apt-key.gpg | apt-key --keyring /usr/share/keyrings/cloud.google.gpg add -
-    - apt-get update && apt-get install -y google-cloud-sdk
     - !reference [.google-oidc:auth, before_script]
-    - gcloud auth list
-    - gcloud config list
     - curl -L -o libkmsp11.tar.gz https://github.com/GoogleCloudPlatform/kms-integrations/releases/download/pkcs11-v1.6/libkmsp11-1.6-linux-amd64.tar.gz
     - tar xvf libkmsp11.tar.gz
     - cp libkmsp11-1.6-linux-amd64/libkmsp11.so /usr/local/lib/
