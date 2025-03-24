@@ -1,0 +1,12 @@
+#!/usr/bin/env sh
+
+# Due to https://gitlab.com/gitlab-org/gitaly/-/issues/6614, we make up
+# a date using the SHA1, rather than relying on the commit date.
+git ls-files | while read file; do
+  hash=$(git hash-object "$file" | awk '{print substr($0, 1, 8)}')
+  hashdec="$(printf "%d" 0x"$hash")"
+  commit_date=$((hashdec % 1577836800))
+
+  touch -d "@$commit_date" "$file"
+done
+

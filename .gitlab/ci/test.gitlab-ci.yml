@@ -24,6 +24,7 @@ gitlab-advanced-sast:
   artifacts:
     paths:
     - .splitic/
+    - output.log
     when: always
     expire_in: 7d
     reports:
@@ -49,6 +50,7 @@ unit test:
   - make splitic
   - >
     splitic test \
+      -group-by-package \
       -junit-report .splitic/junit_${CI_NODE_INDEX}.xml \
       -cover-report .splitic/cover_${CI_NODE_INDEX}.profile -cover -coverpkg gitlab.com/gitlab-org/gitlab-runner/... \
       -env-passthrough ./scripts/envs/allowlist_common.env -env-passthrough ./scripts/envs/allowlist_unix.env \
@@ -66,6 +68,7 @@ unit test with race:
   - make splitic
   - >
     splitic test \
+      -group-by-package \
       -race \
       -junit-report .splitic/junit_${CI_NODE_INDEX}.xml \
       -cover-report .splitic/cover_${CI_NODE_INDEX}.profile -cover -coverpkg gitlab.com/gitlab-org/gitlab-runner/... \
@@ -89,8 +92,12 @@ integration test:
   - docker import out/helper-images/prebuilt-alpine-latest-x86_64.tar.xz registry.gitlab.com/gitlab-org/gitlab-runner/gitlab-runner-helper:x86_64-latest
   - go install gitlab.com/gitlab-org/fleeting/fleeting-plugin-static/cmd/fleeting-plugin-static@latest
   - make splitic
+  - export GODEBUG=gocachehash=1
+  - find out/helper-images -type f -print0 | xargs -0 touch -d '1970-01-01T00:00:01' # go cache: zero date prebuilt helpers
   - >
+    exec > output.log 2>&1
     splitic test \
+      -group-by-package \
       -junit-report .splitic/junit_${CI_NODE_INDEX}.xml \
       -cover-report .splitic/cover_${CI_NODE_INDEX}.profile -cover -coverpkg gitlab.com/gitlab-org/gitlab-runner/... \
       -env-passthrough ./scripts/envs/allowlist_common.env -env-passthrough ./scripts/envs/allowlist_unix.env \
@@ -109,6 +116,7 @@ integration test with race:
   - make splitic
   - >
     splitic test \
+      -group-by-package \
       -race \
       -junit-report .splitic/junit_${CI_NODE_INDEX}.xml \
       -cover-report .splitic/cover_${CI_NODE_INDEX}.profile -cover -coverpkg gitlab.com/gitlab-org/gitlab-runner/... \
@@ -141,7 +149,6 @@ fuzz variable mask:
   stage: test
   parallel: 6
   before_script:
-  - !reference [.go-cache-windows, before_script]
   - start-service docker
   - |
     @(
@@ -160,10 +167,9 @@ fuzz variable mask:
   - rm golang-windows-amd64.zip
   - $env:Path = "C:\Program Files\Go\bin;$env:Path"
   - go version
-  - echo $env:GOCACHE
-  - go env GOCACHE
-  - go install gitlab.com/ajwalker/splitic@latest
   - $env:Path += ";$(go env GOPATH)/bin"
+  - !reference [.go-cache-windows, before_script]
+  - go install gitlab.com/ajwalker/splitic@e62c1c59
   artifacts:
     paths:
     - .splitic/
@@ -182,7 +188,7 @@ fuzz variable mask:
   - 'clone test repo'
   #- 'prepare done'
   script:
-  - splitic test -junit-report .splitic/junit_${WINDOWS_VERSION}_${CI_NODE_INDEX}.xml -quarantined ci/.test-failures.${WINDOWS_VERSION}.txt -cover-report .splitic/cover_windows_${CI_NODE_INDEX}.profile -cover -coverpkg gitlab.com/gitlab-org/gitlab-runner/... -env-passthrough ./scripts/envs/allowlist_common.env -env-passthrough ./scripts/envs/allowlist_windows.env -fail-exit-code 99 ./... -- -timeout 20m
+  - splitic test -group-by-package -junit-report .splitic/junit_${WINDOWS_VERSION}_${CI_NODE_INDEX}.xml -quarantined ci/.test-failures.${WINDOWS_VERSION}.txt -cover-report .splitic/cover_windows_${CI_NODE_INDEX}.profile -cover -coverpkg gitlab.com/gitlab-org/gitlab-runner/... -env-passthrough ./scripts/envs/allowlist_common.env -env-passthrough ./scripts/envs/allowlist_windows.env -fail-exit-code 99 ./... -- -timeout 20m
 
 .windows integration test:
   extends:
@@ -204,7 +210,11 @@ fuzz variable mask:
   - docker network create -d "nat" test-network
   - docker network rm test-network
   - go install gitlab.com/gitlab-org/fleeting/fleeting-plugin-static/cmd/fleeting-plugin-static@latest
-  - splitic test -junit-report .splitic/junit_${WINDOWS_VERSION}_${CI_NODE_INDEX}.xml -quarantined ci/.test-failures.${WINDOWS_VERSION}.txt -cover-report .splitic/cover_windows_${CI_NODE_INDEX}.profile -cover -coverpkg gitlab.com/gitlab-org/gitlab-runner/... -env-passthrough ./scripts/envs/allowlist_common.env -env-passthrough ./scripts/envs/allowlist_windows.env -fail-exit-code 99 -tags integration ./... -- -timeout 45m
+  - |
+    Get-ChildItem -Path "out/helper-images" -File -Recurse | ForEach-Object {
+      $_.LastWriteTime = [datetime]"1970-01-01T00:00:01"
+    } # go cache: zero date prebuilt helpers
+  - splitic test -group-by-package -junit-report .splitic/junit_${WINDOWS_VERSION}_${CI_NODE_INDEX}.xml -quarantined ci/.test-failures.${WINDOWS_VERSION}.txt -cover-report .splitic/cover_windows_${CI_NODE_INDEX}.profile -cover -coverpkg gitlab.com/gitlab-org/gitlab-runner/... -env-passthrough ./scripts/envs/allowlist_common.env -env-passthrough ./scripts/envs/allowlist_windows.env -fail-exit-code 99 -tags integration ./... -- -timeout 45m
 
 windows 1809 compile tests:
   extends:

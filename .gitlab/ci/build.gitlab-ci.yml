@@ -1,6 +1,6 @@
 helper images:
   tags:
-    - saas-linux-2xlarge-amd64
+    - !reference [.instance-2xlarge]
   extends:
   - .docker
   - .rules:merge_request_pipelines:no_docs
@@ -124,6 +124,15 @@ clone test repo:
   - succeed=0
   - for i in {1..3}; do git clone https://gitlab.com/gitlab-org/ci-cd/gitlab-runner-pipeline-tests/gitlab-test tmp/gitlab-test && succeed=1 && break; echo "retrying"; done
   - '[[ "$succeed" -eq 1 ]]'
+  - cd tmp/gitlab-test
+  # set file creation dates, this helps with go test caching
+  - |
+    git ls-files | while read file; do
+      commit_date=$(git log -1 --format=%cd --date=unix "$file")
+      touch -d "@$commit_date" "$file"
+    done
+    commit_date=$(git log -1 --format=%cd --date=unix)
+    touch -d "@$commit_date" .git
   artifacts:
     paths:
     - tmp/gitlab-test

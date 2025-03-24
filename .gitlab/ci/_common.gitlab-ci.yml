@@ -27,6 +27,7 @@ variables:
   PACKAGES_ITERATION: "1"
   ZSTD_VERSION: "1.5.7.20250308"
   ZSTD_CHECKSUM: "a96dc5417943c03fa231bf2d6a586b7ae7254fa52fdc15d302f296b5ff88e1ff0f07120a720149eb82ea0f0c65444393ebf05d2ee1bd1db341b803ff65a2e675"
+  GOBUILDCACHE: gobuildcache -readonly gs://gitlab-runner-gobuildcache?access_id=-
 
 default:
   image: $CI_IMAGE
@@ -60,27 +61,18 @@ default:
 .go-cache:
   variables:
     GODEBUG: gocachetest=1
-    GOCACHE: $CI_PROJECT_DIR/.gocache-$CI_COMMIT_REF_PROTECTED
   before_script:
-    - mkdir -p "$GOCACHE"
-    - ./ci/touch_git
-  cache:
-    paths:
-      - $CI_PROJECT_DIR/.gocache-false/
-    key: "${CI_JOB_NAME}-${CI_COMMIT_REF_SLUG}"
+    - ./ci/touch_git_hash
+    - go install github.com/saracen/gobuildcache@latest
+    - export GOCACHEPROG="${GOBUILDCACHE}"
 
 .go-cache-windows:
   variables:
     GODEBUG: gocachetest=1
-    GOCACHE: $CI_PROJECT_DIR\.gocache-$CI_COMMIT_REF_PROTECTED
   before_script:
-    - New-Item -Path "$Env:GOCACHE" -Type Directory -Force
-    - $env:GOCACHE = (Resolve-Path $env:GOCACHE).Path
     - ./ci/touch_git.ps1
-  cache:
-    paths:
-      - $CI_PROJECT_DIR\.gocache-false\
-    key: "${CI_JOB_NAME}-${CI_COMMIT_REF_SLUG}"
+    - go install github.com/saracen/gobuildcache@latest
+    - $env:GOCACHEPROG = $env:GOBUILDCACHE
 
 .windows-dependency-checksums:
   variables:

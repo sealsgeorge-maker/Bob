@@ -36,6 +36,10 @@ target "base" {
   contexts = {
     binary_dir = "../../out/binaries/gitlab-runner-helper"
   }
+
+  args = {
+    SOURCE_DATE_EPOCH = 1
+  }
 }
 
 target "alpine" {
@@ -56,7 +60,7 @@ target "alpine" {
   }
 
   platforms = ["linux/${v.arch}"]
-  output    = ["type=oci,dest=./../../out/helper-images/alpine${v.version == "latest" || v.version == "edge" ? "-${v.version}" : v.version}-${v.arch == "amd64" ? "x86_64" : v.arch}.tar"]
+  output    = ["type=oci,dest=./../../out/helper-images/alpine${v.version == "latest" || v.version == "edge" ? "-${v.version}" : v.version}-${v.arch == "amd64" ? "x86_64" : v.arch}.tar,rewrite-timestamp=true"]
 }
 
 target "alpine-pwsh" {
@@ -72,7 +76,7 @@ target "alpine-pwsh" {
   args = {
     BASE_IMAGE = "${RUNNER_IMAGES_REGISTRY}/runner-helper:${RUNNER_IMAGES_VERSION}-alpine-${version}-pwsh"
   }
-  output = ["type=oci,dest=./../../out/helper-images/alpine${version == "latest" || version == "edge" ? "-${version}" : version}-x86_64-pwsh.tar,tar=true"]
+  output = ["type=oci,dest=./../../out/helper-images/alpine${version == "latest" || version == "edge" ? "-${version}" : version}-x86_64-pwsh.tar,tar=true,rewrite-timestamp=true"]
 }
 
 target "ubuntu" {
@@ -89,7 +93,7 @@ target "ubuntu" {
     BASE_IMAGE = "${RUNNER_IMAGES_REGISTRY}/runner-helper:${RUNNER_IMAGES_VERSION}-ubuntu"
   }
 
-  output = ["type=oci,dest=./../../out/helper-images/ubuntu-${split("/", platform)[1] == "amd64" ? "x86_64" : split("/", platform)[1]}.tar,tar=true"]
+  output = ["type=oci,dest=./../../out/helper-images/ubuntu-${split("/", platform)[1] == "amd64" ? "x86_64" : split("/", platform)[1]}.tar,tar=true,rewrite-timestamp=true"]
 }
 
 target "ubuntu-pwsh" {
@@ -100,7 +104,7 @@ target "ubuntu-pwsh" {
     BASE_IMAGE = "${RUNNER_IMAGES_REGISTRY}/runner-helper:${RUNNER_IMAGES_VERSION}-ubuntu-pwsh"
   }
 
-  output = ["type=oci,dest=./../../out/helper-images/ubuntu-x86_64-pwsh.tar,tar=true"]
+  output = ["type=oci,dest=./../../out/helper-images/ubuntu-x86_64-pwsh.tar,tar=true,rewrite-timestamp=true"]
 }
 
 target "ubi-fips" {
@@ -112,7 +116,7 @@ target "ubi-fips" {
     SRC_SUFFIX = "-fips"
   }
 
-  output = ["type=oci,dest=./../../out/helper-images/ubi-fips-x86_64.tar,tar=true"]
+  output = ["type=oci,dest=./../../out/helper-images/ubi-fips-x86_64.tar,tar=true,rewrite-timestamp=true"]
 }
 
 target "windows" {
@@ -132,7 +136,7 @@ target "windows" {
     DST_DIR = "/Program Files/gitlab-runner-helper"
   }
 
-  output = ["type=oci,dest=./../../out/helper-images/windows-${replace(version, ":", "-")}-x86_64.tar,tar=true"]
+  output = ["type=oci,dest=./../../out/helper-images/windows-${replace(version, ":", "-")}-x86_64.tar,tar=true,rewrite-timestamp=true"]
 }
 
 # Used for local testing, creates the gitlab-runner-helper:local image in the user's current docker context
@@ -144,7 +148,7 @@ target "local-image" {
   }
 
   platforms = ["linux/${LOCAL_ARCH}"]
-  output    = ["type=docker"]
+  output    = ["type=docker,rewrite-timestamp=true"]
   tags      = ["gitlab-runner-helper:local"]
 }
 
