@@ -120,8 +120,8 @@ binaries:
   id_tokens:
     GCP_OIDC_JWT:
       aud: $AUDIENCE
-#    VAULT_ID_TOKEN:
-#      aud: https://vault.gitlab.net
+    VAULT_ID_TOKEN:
+      aud: https://vault.gitlab.net
   before_script:
     - apt update && apt install -y openssl jq python3 curl gnupg2 libengine-pkcs11-openssl build-essential cmake git openssl zlib1g-dev libssl-dev libcurl4
     - !reference [.google-oidc:auth, before_script]
@@ -146,17 +146,18 @@ binaries:
     paths:
     - out/binaries/gitlab-runner*
     expire_in: 7d
-#  secrets:
-#    GITLAB_SIGNING_CERT_PATH:
-#      file: true
-#      vault: gitlab-runner/signing/ssl-com-hsm/certificate@shared
+  secrets:
+    GITLAB_SIGNING_CERT_PATH:
+      file: true
+      vault: gitlab-runner/signing/ssl-com-hsm@shared
   variables:
     GCLOUD_PROJECT: gitlab-ci-runners-signing
     SERVICE_ACCOUNT: gitlab-runner-signer@gitlab-ci-runners-signing.iam.gserviceaccount.com
     WI_POOL_PROVIDER: //iam.googleapis.com/projects/8522242139/locations/global/workloadIdentityPools/gitlab-pool-oidc-250833/providers/gitlab-jwt-250833
-#    VAULT_ADDR: https://vault.ops.gke.gitlab.net
-#    VAULT_SERVER_URL: https://vault.ops.gke.gitlab.net
-#    VAULT_AUTH_PATH: gitlab-org
+    VAULT_ADDR: https://vault.ops.gke.gitlab.net
+    VAULT_SERVER_URL: https://vault.ops.gke.gitlab.net
+    VAULT_AUTH_PATH: jwt
+    VAULT_AUTH_ROLE: gitlab-org_gitlab-runner
 
 clone test repo:
   extends:
