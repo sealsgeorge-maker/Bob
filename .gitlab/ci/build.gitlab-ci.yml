@@ -110,7 +110,7 @@ unsigned_binaries:
     expire_in: 7d
 
 binaries:
-  image: debian:bookworm-slim
+  image: "${RUNNER_IMAGES_REGISTRY}/ubi-go:0.0.13
   stage: build
   extends:
   - .rules:merge_request_pipelines:no_docs
@@ -122,21 +122,6 @@ binaries:
       aud: $AUDIENCE
     VAULT_ID_TOKEN:
       aud: https://vault.gitlab.net
-  before_script:
-    - apt update && apt install -y openssl jq python3 curl gnupg2 libengine-pkcs11-openssl build-essential cmake git openssl zlib1g-dev libssl-dev libcurl4
-    - !reference [.google-oidc:auth, before_script]
-    - curl -L -o libkmsp11.tar.gz https://github.com/GoogleCloudPlatform/kms-integrations/releases/download/pkcs11-v1.6/libkmsp11-1.6-linux-amd64.tar.gz
-    - tar xvf libkmsp11.tar.gz
-    - cp libkmsp11-1.6-linux-amd64/libkmsp11.so /usr/local/lib/
-    - chmod 755 /usr/local/lib/libkmsp11.so
-    - ldconfig
-    - export GOOGLE_CLOUD_PKCS11_PROVIDER=/usr/local/lib/libkmsp11.so
-    # Install the latest version since older versions don't seem to work
-    - git clone https://github.com/mtrojnar/osslsigncode.git
-    - cd osslsigncode
-    - cmake .
-    - make install
-    - cd ..
   script:
     - mkdir -p out/binaries
     - curl -o out/binaries/gitlab-runner-windows-amd64.exe https://s3.dualstack.us-east-1.amazonaws.com/gitlab-runner-downloads/latest/binaries/gitlab-runner-windows-amd64.exe
@@ -155,10 +140,6 @@ binaries:
     GCLOUD_PROJECT: gitlab-ci-runners-signing
     SERVICE_ACCOUNT: gitlab-runner-signer@gitlab-ci-runners-signing.iam.gserviceaccount.com
     WI_POOL_PROVIDER: //iam.googleapis.com/projects/8522242139/locations/global/workloadIdentityPools/gitlab-pool-oidc-250833/providers/gitlab-jwt-250833
-    VAULT_ADDR: https://vault.ops.gke.gitlab.net
-    VAULT_SERVER_URL: https://vault.ops.gke.gitlab.net
-    VAULT_AUTH_PATH: jwt
-    VAULT_AUTH_ROLE: gitlab-org_gitlab-runner
 
 clone test repo:
   extends:

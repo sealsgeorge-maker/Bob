@@ -36,7 +36,7 @@ sign_binary() {
   local key_version="1"
   local key_location="us-east1"
   local cert_path="$GITLAB_SIGNING_CERT_PATH"
-  local p11_engine="/usr/lib/x86_64-linux-gnu/engines-3/pkcs11.so"
+  local p11_engine="/usr/lib64/engines-1.1/pkcs11.so"
 
   # Path to Google Cloud PKCS#11 provider
   # You'll need to download this from: https://github.com/GoogleCloudPlatform/kms-integrations/releases
