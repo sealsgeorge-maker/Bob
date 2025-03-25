@@ -149,7 +149,7 @@ binaries:
   secrets:
     GITLAB_SIGNING_CERT_PATH:
       file: true
-      vault: gitlab-runner/signing/ssl-com-hsm/chained@shared
+      vault: gitlab-runner/signing/ssl-com-hsm/certificate@shared
       token: $VAULT_ID_TOKEN
   variables:
     GCLOUD_PROJECT: gitlab-ci-runners-signing
