@@ -99,7 +99,6 @@ EOF
     -in "$input_file" \
     -out "$output_file" \
     -ts "http://ts.ssl.com"
-  -comm
 
   # If we're replacing the input file, move the temporary output file to the final destination
   if [ -n "$final_output" ]; then
