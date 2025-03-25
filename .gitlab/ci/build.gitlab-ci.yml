@@ -110,7 +110,7 @@ unsigned_binaries:
     expire_in: 7d
 
 binaries:
-  image: "${RUNNER_IMAGES_REGISTRY}/ubi-go:0.0.13
+  image: "${RUNNER_IMAGES_REGISTRY}/ubi-go:0.0.13"
   stage: build
   extends:
   - .rules:merge_request_pipelines:no_docs
