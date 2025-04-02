@@ -1950,6 +1950,70 @@ func (s *executor) teardownBuildNamespace(ctx context.Context) error {
 	return nil
 }
 
+const proxyHelperContainerName = "proxy-helper-setup"
+
+func (s *executor) patchForProxyHelper(pod *api.Pod) error {
+	if !s.Config.IsProxyExec() {
+		return nil
+	}
+
+	// TODO: how yuuge?
+	volumeSize, err := resource.ParseQuantity("200Mi")
+	if err != nil {
+		return fmt.Errorf("parsing size quantity: %v", err)
+	}
+
+	volume := api.Volume{
+		Name: proxyHelperContainerName,
+		VolumeSource: api.VolumeSource{
+			EmptyDir: &api.EmptyDirVolumeSource{
+				SizeLimit: &volumeSize,
+			},
+		},
+	}
+
+	// TODO: windows
+	destMountPath := "/tmp/dest"
+	srcMountPath := "/usr/bin/gitlab-runner-helper"
+	copyCommand := []string{"cp", srcMountPath, destMountPath}
+
+	// where the helper bin is to be copied to
+	destVolumeMount := api.VolumeMount{
+		Name:      proxyHelperContainerName,
+		ReadOnly:  false,
+		MountPath: destMountPath,
+	}
+	// where the (copied) helper bin can be accessed from
+	srcVolumeMount := api.VolumeMount{
+		Name:      proxyHelperContainerName,
+		ReadOnly:  true,
+		MountPath: srcMountPath,
+		SubPath:   "gitlab-runner-helper",
+	}
+
+	// TODO: pull policies, resources, ...
+	initContainer := api.Container{
+		Name:         proxyHelperContainerName,
+		Image:        s.getHelperImage(),
+		VolumeMounts: []api.VolumeMount{destVolumeMount},
+		Command:      copyCommand,
+	}
+
+	pod.Spec.InitContainers = append([]api.Container{initContainer}, pod.Spec.InitContainers...)
+	pod.Spec.Volumes = append(pod.Spec.Volumes, volume)
+
+	for i, c := range pod.Spec.Containers {
+		// TODO: service containers, ... ?
+		if c.Name == buildContainerName {
+			c.VolumeMounts = append(c.VolumeMounts, srcVolumeMount)
+		}
+		c.Command[0] = srcMountPath
+		pod.Spec.Containers[i] = c
+	}
+
+	return nil
+}
+
 func (s *executor) setupBuildPod(ctx context.Context, initContainers []api.Container) error {
 	s.BuildLogger.Debugln("Setting up build pod")
 
@@ -1967,6 +2031,10 @@ func (s *executor) setupBuildPod(ctx context.Context, initContainers []api.Conta
 	err = s.checkDependantResources(ctx)
 	if err != nil {
 		return err
+	}
+
+	if err := s.patchForProxyHelper(&podConfig); err != nil {
+		return fmt.Errorf("patching pod for proxy helper setup: %v", err)
 	}
 
 	if s.Build.IsFeatureFlagOn(featureflags.UseAdvancedPodSpecConfiguration) {

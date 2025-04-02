@@ -3677,6 +3677,40 @@ func testKubernetesOptionsUserAndGroup(t *testing.T, featureFlagName string, fea
 	}
 }
 
+func TestProxyShell(t *testing.T) {
+	// TODO:
+	// - attach vs. exec
+	// - windows
+	// - different UIDs
+	// - service containers
+	// - umask FF
+	build := getTestBuild(t, common.GetRemoteSuccessfulBuild)
+	buildtest.SetBuildFeatureFlag(build, featureflags.UseTimestamps, true)
+	build.Runner.ProxyExec = &[]bool{true}[0]
+	// build.Runner.CleanGitConfig = &[]bool{false}[0]
+	// build.Variables = append(build.Variables,
+	// 	common.JobVariable{Key: "CI_DEBUG_TRACE", Value: "true"},
+	// )
+	build.Hooks = append(build.Hooks, common.Hook{
+		Name: common.HookPreGetSourcesScript,
+		Script: common.StepScript{
+			"echo hallo",
+			"echo ::add-mask::hallo",
+			"echo guten-tag hallo auf-wiedersehen",
+			"echo >&2 'hallo fremder'",
+		},
+	})
+	build.Steps[0].Script = common.StepScript{
+		"echo hello",
+		"echo ::add-mask::hello",
+		"echo good-day hello good-bye hola",
+		"echo >&2 'hello stranger'",
+	}
+
+	_, err := buildtest.RunBuildReturningOutput(t, build)
+	assert.NoError(t, err)
+}
+
 func TestEntrypointLogging(t *testing.T) {
 	t.Skip("TODO: Flaky, fix with https://gitlab.com/gitlab-org/gitlab-runner/-/merge_requests/5175/diffs?commit_id=d424ae620f90db86bacc3696f3b8727886e1f85b")
 
