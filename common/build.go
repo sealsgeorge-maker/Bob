@@ -392,6 +392,8 @@ func (b *Build) executeStage(ctx context.Context, buildStage BuildStage, executo
 		err = nil
 	}
 
+	b.logger.Warningln(string(buildStage) + " script successfully generated")
+
 	if err != nil {
 		return err
 	}

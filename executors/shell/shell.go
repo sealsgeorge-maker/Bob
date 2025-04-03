@@ -61,6 +61,7 @@ func (s *executor) Prepare(options common.ExecutorPrepareOptions) error {
 
 func (s *executor) Run(cmd common.ExecutorCommand) error {
 	s.BuildLogger.Debugln("Using new shell command execution")
+	s.BuildLogger.Warningln("Running cmd for stage: " + string(cmd.Stage))
 
 	stdout := s.BuildLogger.Stream(buildlogger.StreamWorkLevel, buildlogger.Stdout)
 	defer stdout.Close()
@@ -76,21 +77,29 @@ func (s *executor) Run(cmd common.ExecutorCommand) error {
 		UseWindowsJobObject:             s.Build.IsFeatureFlagOn(featureflags.UseWindowsJobObject),
 	}
 
+	s.BuildLogger.Warningln("CommandOpts prepared for stage" + string(cmd.Stage))
+
 	args := s.BuildShell.Arguments
 	stdin, args, cleanup, err := s.shellScriptArgs(cmd, args)
 	if err != nil {
+		s.BuildLogger.Warningln("Failed to prepare shellScriptArgs: " + err.Error())
 		return err
 	}
 	defer cleanup()
 
 	cmdOpts.Stdin = stdin
 
+	s.BuildLogger.Warningln("Shell script arguments prepared for stage" + string(cmd.Stage))
+
 	// Create execution command
 	c := newCommander(s.BuildShell.Command, args, cmdOpts)
+
+	s.BuildLogger.Warningln("Command created and will be run soon for stage" + string(cmd.Stage))
 
 	// Start a process
 	err = c.Start()
 	if err != nil {
+		s.BuildLogger.Warningln("Failed to start cmd process: " + err.Error())
 		return fmt.Errorf("failed to start process: %w", err)
 	}
 
@@ -100,6 +109,7 @@ func (s *executor) Run(cmd common.ExecutorCommand) error {
 		waitErr := c.Wait()
 		var exitErr *exec.ExitError
 		if errors.As(waitErr, &exitErr) {
+			s.BuildLogger.Warningln("Failed to wait for cmd process: " + waitErr.Error())
 			waitErr = &common.BuildError{Inner: waitErr, ExitCode: exitErr.ExitCode()}
 		}
 		waitCh <- waitErr
@@ -108,6 +118,11 @@ func (s *executor) Run(cmd common.ExecutorCommand) error {
 	// Support process abort
 	select {
 	case err = <-waitCh:
+		if err != nil {
+			s.BuildLogger.Warningln("Failed to start cmd process: " + err.Error())
+		} else {
+			s.BuildLogger.Warningln("Wait time for command over")
+		}
 		return err
 	case <-cmd.Context.Done():
 		logger := common.NewProcessLoggerAdapter(s.BuildLogger)
