@@ -963,7 +963,17 @@ func (s *executor) getContainerInfo(cmd common.ExecutorCommand) (string, []strin
 			s.scriptPath(cmd.Stage),
 			s.buildRedirectionCmd(shell),
 		}
+
+		if s.Config.IsProxyExec() {
+			panic("TODO: not implemented yet")
+		}
 	default:
+		innerShellArgs := []any{
+			s.scriptPath(detectShellScriptName),
+			s.scriptPath(cmd.Stage),
+			s.buildRedirectionCmd(shell),
+		}
+
 		// Translates to roughly "sh -c '(/detect/shell/path.sh /stage/script/path.sh 2>&1 | tee) &'"
 		// which when the detect shell exits becomes something like "bash /stage/script/path.sh".
 		// This works unlike "gitlab-runner-build" since the detect shell passes arguments with "$@"
@@ -974,12 +984,25 @@ func (s *executor) getContainerInfo(cmd common.ExecutorCommand) (string, []strin
 			// explaining why in a comment fails the code quality check of
 			// function length not exceeding 60 lines, so `git blame` this instead.
 			"-c",
-			fmt.Sprintf("'(%s %s %s) &'",
-				s.scriptPath(detectShellScriptName),
-				s.scriptPath(cmd.Stage),
-				s.buildRedirectionCmd(shell),
-			),
+			fmt.Sprintf("'(%s %s %s) &'", innerShellArgs...),
 		}
+
+		// When running with proxy-exec enabled, we need to ensure we actually exec any command through the helper before we
+		// do redirection to the log file. Thus we change the inner command.
+		// The original command would have been
+		//	sh -c '(/detect/shell/path.sh /stage/script/path.sh 2>&1 | tee) &'
+		// and now its something like
+		//	sh -c '(/builds/tmp/gitlab-runner-helper proxy-exec sh /detect/shell/path.sh /stage/script/path.sh 2>&1 | tee) &'
+		if s.Config.IsProxyExec() && !cmd.Predefined {
+			args := []any{
+				s.BuildShell.DockerCommand[0], // the path to the copied helper bin
+				s.BuildShell.DockerCommand[1], // the `proxy-exec` arg
+				s.BuildShell.DockerCommand[2], // the shell `sh`
+			}
+			args = append(args, innerShellArgs...)
+			containerCommand[2] = fmt.Sprintf("'(%s %s %s %s %s %s) &'", args...)
+		}
+
 		if cmd.Predefined {
 			// We use redirection here since the "gitlab-runner-build" helper doesn't pass input args
 			// to the shell it executes, so we technically pass the script to the stdin of the underlying shell
@@ -1950,7 +1973,7 @@ func (s *executor) teardownBuildNamespace(ctx context.Context) error {
 	return nil
 }
 
-const proxyHelperContainerName = "proxy-helper-setup"
+const proxyHelperContainerName = "proxy-helper"
 
 func (s *executor) patchForProxyHelper(pod *api.Pod) error {
 	if !s.Config.IsProxyExec() {
@@ -1963,7 +1986,7 @@ func (s *executor) patchForProxyHelper(pod *api.Pod) error {
 		return fmt.Errorf("parsing size quantity: %v", err)
 	}
 
-	volume := api.Volume{
+	proxyShellVolume := api.Volume{
 		Name: proxyHelperContainerName,
 		VolumeSource: api.VolumeSource{
 			EmptyDir: &api.EmptyDirVolumeSource{
@@ -1973,41 +1996,40 @@ func (s *executor) patchForProxyHelper(pod *api.Pod) error {
 	}
 
 	// TODO: windows
-	destMountPath := "/tmp/dest"
-	srcMountPath := "/usr/bin/gitlab-runner-helper"
-	copyCommand := []string{"cp", srcMountPath, destMountPath}
+	helperSrc := "/usr/bin/gitlab-runner-helper"
+	helperBaseName := filepath.Base(helperSrc)
+	cpDest := "/tmp/dest"
+	copyCommand := []string{"time", "cp", "-v", "-d", helperSrc, cpDest}
 
 	// where the helper bin is to be copied to
-	destVolumeMount := api.VolumeMount{
+	cpMount := api.VolumeMount{
 		Name:      proxyHelperContainerName,
 		ReadOnly:  false,
-		MountPath: destMountPath,
+		MountPath: cpDest,
 	}
 	// where the (copied) helper bin can be accessed from
-	srcVolumeMount := api.VolumeMount{
+	proxyShellMount := api.VolumeMount{
 		Name:      proxyHelperContainerName,
 		ReadOnly:  true,
-		MountPath: srcMountPath,
-		SubPath:   "gitlab-runner-helper",
+		MountPath: filepath.Join(s.Build.TmpProjectDir(), helperBaseName),
+		SubPath:   helperBaseName,
 	}
 
 	// TODO: pull policies, resources, ...
 	initContainer := api.Container{
 		Name:         proxyHelperContainerName,
 		Image:        s.getHelperImage(),
-		VolumeMounts: []api.VolumeMount{destVolumeMount},
+		VolumeMounts: []api.VolumeMount{cpMount},
 		Command:      copyCommand,
 	}
 
 	pod.Spec.InitContainers = append([]api.Container{initContainer}, pod.Spec.InitContainers...)
-	pod.Spec.Volumes = append(pod.Spec.Volumes, volume)
+	pod.Spec.Volumes = append(pod.Spec.Volumes, proxyShellVolume)
 
 	for i, c := range pod.Spec.Containers {
 		// TODO: service containers, ... ?
-		if c.Name == buildContainerName {
-			c.VolumeMounts = append(c.VolumeMounts, srcVolumeMount)
-		}
-		c.Command[0] = srcMountPath
+		c.VolumeMounts = append(c.VolumeMounts, proxyShellMount)
+
 		pod.Spec.Containers[i] = c
 	}
 

@@ -168,6 +168,7 @@ func TestRunIntegrationTestsWithFeatureFlag(t *testing.T) {
 		"testDeletedPodSystemFailureDuringExecution":              testDeletedPodSystemFailureDuringExecution,
 		"testKubernetesServiceContainerAlias":                     testKubernetesServiceContainerAlias,
 		"testKubernetesOptionsUserAndGroup":                       testKubernetesOptionsUserAndGroup,
+		"testProxyShell":                                          testProxyShell,
 	}
 
 	ffValues := []bool{testFeatureFlagValue}
@@ -3677,37 +3678,39 @@ func testKubernetesOptionsUserAndGroup(t *testing.T, featureFlagName string, fea
 	}
 }
 
-func TestProxyShell(t *testing.T) {
+func testProxyShell(t *testing.T, featureFlagName string, featureFlagValue bool) {
 	// TODO:
-	// - attach vs. exec
 	// - windows
 	// - different UIDs
 	// - service containers
 	// - umask FF
+	// - stderr
+	// - ensure un-masked before ::add-mask::
+	// - with builds dir with whitespaces et al
 	build := getTestBuild(t, common.GetRemoteSuccessfulBuild)
 	buildtest.SetBuildFeatureFlag(build, featureflags.UseTimestamps, true)
+	buildtest.SetBuildFeatureFlag(build, featureFlagName, featureFlagValue)
+
 	build.Runner.ProxyExec = &[]bool{true}[0]
-	// build.Runner.CleanGitConfig = &[]bool{false}[0]
-	// build.Variables = append(build.Variables,
-	// 	common.JobVariable{Key: "CI_DEBUG_TRACE", Value: "true"},
-	// )
+
 	build.Hooks = append(build.Hooks, common.Hook{
 		Name: common.HookPreGetSourcesScript,
 		Script: common.StepScript{
-			"echo hallo",
 			"echo ::add-mask::hallo",
 			"echo guten-tag hallo auf-wiedersehen",
-			"echo >&2 'hallo fremder'",
+			"ps auxf && pstree",
 		},
 	})
 	build.Steps[0].Script = common.StepScript{
-		"echo hello",
 		"echo ::add-mask::hello",
-		"echo good-day hello good-bye hola",
-		"echo >&2 'hello stranger'",
+		"echo good-day hello good-bye",
+		"ps auxf && pstree",
 	}
 
-	_, err := buildtest.RunBuildReturningOutput(t, build)
+	out, err := buildtest.RunBuildReturningOutput(t, build)
+	assert.NotContains(t, out, "hallo", "should not container un-masked 'hallo'")
+	assert.NotContains(t, out, "hello", "should not container un-masked 'hello'")
+
 	assert.NoError(t, err)
 }
 
