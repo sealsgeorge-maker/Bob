@@ -3685,13 +3685,22 @@ func testProxyShell(t *testing.T, featureFlagName string, featureFlagValue bool)
 	// - umask FF
 	// - stderr
 	// - ensure un-masked before ::add-mask::
-	// - with builds dir with whitespaces et al
 	build := getTestBuild(t, common.GetRemoteSuccessfulBuild)
 
 	buildtest.SetBuildFeatureFlag(build, featureflags.UseTimestamps, true)
 	buildtest.SetBuildFeatureFlag(build, featureFlagName, featureFlagValue)
 
+	execMode := build.IsFeatureFlagOn(featureflags.UseLegacyKubernetesExecutionStrategy)
+
 	build.Runner.ProxyExec = &[]bool{true}[0]
+
+	if execMode {
+		// All b0rken on attach mode, work with exec mode, tho
+		//	https://gitlab.com/gitlab-org/gitlab-runner/-/issues/38731
+		build.Runner.RunnerSettings.BuildsDir = "/some other dir/builds"
+		build.Runner.RunnerSettings.Kubernetes.ScriptsBaseDir = "/some other/scripts dir"
+		build.Runner.RunnerSettings.Kubernetes.LogsBaseDir = "/some other/logs dir"
+	}
 
 	build.Hooks = append(build.Hooks, common.Hook{
 		Name: common.HookPreGetSourcesScript,
@@ -3706,7 +3715,6 @@ func testProxyShell(t *testing.T, featureFlagName string, featureFlagValue bool)
 		"echo ::add-mask::hello",
 		"echo good-day hello good-bye",
 		"ps auxf && pstree",
-		"ls -lah",
 	}
 
 	build.Variables = append(build.Variables, common.JobVariable{
@@ -3747,7 +3755,7 @@ func testProxyShell(t *testing.T, featureFlagName string, featureFlagValue bool)
 	assert.NotContains(t, mainOut, "hello", "should not container un-masked 'hello'")
 
 	// CI_DEBUG_SERVICES does not work with FF_USE_LEGACY_KUBERNETES_EXECUTION_STRATEGY
-	if !build.IsFeatureFlagOn(featureflags.UseLegacyKubernetesExecutionStrategy) {
+	if !execMode {
 		assert.Contains(t, serviceOut, "hello", "should contain un-masked 'hello'")
 		assert.Contains(t, serviceOut, "hallo", "should contain un-masked 'hallo'")
 	}
