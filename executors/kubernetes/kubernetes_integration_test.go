@@ -3684,7 +3684,6 @@ func testProxyShell(t *testing.T, featureFlagName string, featureFlagValue bool)
 	// - different UIDs
 	// - umask FF
 	// - stderr
-	// - ensure un-masked before ::add-mask::
 	build := getTestBuild(t, common.GetRemoteSuccessfulBuild)
 
 	buildtest.SetBuildFeatureFlag(build, featureflags.UseTimestamps, true)
@@ -3705,15 +3704,17 @@ func testProxyShell(t *testing.T, featureFlagName string, featureFlagValue bool)
 	build.Hooks = append(build.Hooks, common.Hook{
 		Name: common.HookPreGetSourcesScript,
 		Script: common.StepScript{
-			"echo ::add-mask::hallo",
-			"echo guten-tag hallo auf-wiedersehen",
+			"echo in-helper",
+			"echo ::add-mask::in-helper",
+			"echo something in-helper something",
 			"ps auxf && pstree",
 		},
 	})
 	build.Steps[0].Script = common.StepScript{
 		"sleep 3", // give the service container some time to do things
-		"echo ::add-mask::hello",
-		"echo good-day hello good-bye",
+		"echo in-main",
+		"echo ::add-mask::in-main",
+		"echo something in-main something",
 		"ps auxf && pstree",
 	}
 
@@ -3729,7 +3730,7 @@ func testProxyShell(t *testing.T, featureFlagName string, featureFlagValue bool)
 			// "/builds/gitlab-org/ci-cd/gitlab-runner-pipeline-tests/gitlab-test.tmp/gitlab-runner-helper", "proxy-exec",
 			"bash", "-c", `
 				i=5 ; while (( i-- )) ; do
-					echo "hello && hallo from service"
+					echo "in-main && in-helper from service"
 					sleep 1
 				done
 			`,
@@ -3751,13 +3752,15 @@ func testProxyShell(t *testing.T, featureFlagName string, featureFlagValue bool)
 		return main, service
 	}(out)
 
-	assert.NotContains(t, mainOut, "hallo", "should not container un-masked 'hallo'")
-	assert.NotContains(t, mainOut, "hello", "should not container un-masked 'hello'")
+	inHelperCount := strings.Count(mainOut, "in-helper")
+	inMainCount := strings.Count(mainOut, "in-main")
+	assert.Equal(t, 2, inHelperCount, "expected to see %q %d times, saw it %d times", "in-helper", 2, inHelperCount)
+	assert.Equal(t, 2, inMainCount, "expected to see %q %d times, saw it %d times", "in-main", 2, inMainCount)
 
 	// CI_DEBUG_SERVICES does not work with FF_USE_LEGACY_KUBERNETES_EXECUTION_STRATEGY
 	if !execMode {
-		assert.Contains(t, serviceOut, "hello", "should contain un-masked 'hello'")
-		assert.Contains(t, serviceOut, "hallo", "should contain un-masked 'hallo'")
+		assert.Contains(t, serviceOut, "in-helper", "should contain un-masked 'hello'")
+		assert.Contains(t, serviceOut, "in-main", "should contain un-masked 'hallo'")
 	}
 }
 
