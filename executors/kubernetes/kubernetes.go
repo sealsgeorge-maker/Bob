@@ -1078,10 +1078,10 @@ func (s *executor) buildPermissionsInitContainer(os string) (api.Container, erro
 	default:
 		var initCommand []string
 		if !s.Build.IsFeatureFlagOn(featureflags.UseLegacyKubernetesExecutionStrategy) {
-			initCommand = append(initCommand, fmt.Sprintf("touch %[1]s && (chmod 777 %[1]s || exit 0)", s.logFile()))
+			initCommand = append(initCommand, fmt.Sprintf("touch %[1]q && (chmod 777 %[1]q || exit 0)", s.logFile()))
 		}
 		if s.Build.IsFeatureFlagOn(featureflags.UseDumbInitWithKubernetesExecutor) {
-			initCommand = append(initCommand, fmt.Sprintf("cp /usr/bin/dumb-init %s", s.scriptsDir()))
+			initCommand = append(initCommand, fmt.Sprintf("cp /usr/bin/dumb-init %q", s.scriptsDir()))
 		}
 		container.Command = []string{"sh", "-c", strings.Join(initCommand, ";\n")}
 	}
@@ -1123,7 +1123,7 @@ func (s *executor) buildUiGidCollector(os string) (api.Container, error) {
 	}
 
 	if os == helperimage.OSTypeLinux {
-		container.Command = []string{"sh", "-c", fmt.Sprintf("> %s/%s", s.RootDir(), shells.BuildUidGidFile)}
+		container.Command = []string{"sh", "-c", fmt.Sprintf("> '%s/%s'", s.RootDir(), shells.BuildUidGidFile)}
 	}
 
 	return container, nil
@@ -2010,7 +2010,6 @@ func (s *executor) patchForProxyHelper(pod *api.Pod) error {
 	// where the (copied) helper bin can be accessed from
 	proxyShellMount := api.VolumeMount{
 		Name:      proxyHelperContainerName,
-		ReadOnly:  true,
 		MountPath: filepath.Join(s.Build.TmpProjectDir(), helperBaseName),
 		SubPath:   helperBaseName,
 	}

@@ -3683,84 +3683,105 @@ func testProxyShell(t *testing.T, featureFlagName string, featureFlagValue bool)
 	// - windows
 	// - different UIDs
 	// - umask FF
+	// - honor entrypoint FF
 	// - stderr
-	build := getTestBuild(t, common.GetRemoteSuccessfulBuild)
 
-	buildtest.SetBuildFeatureFlag(build, featureflags.UseTimestamps, true)
-	buildtest.SetBuildFeatureFlag(build, featureFlagName, featureFlagValue)
-
-	execMode := build.IsFeatureFlagOn(featureflags.UseLegacyKubernetesExecutionStrategy)
-
-	build.Runner.ProxyExec = &[]bool{true}[0]
-
-	if execMode {
-		// All b0rken on attach mode, work with exec mode, tho
-		//	https://gitlab.com/gitlab-org/gitlab-runner/-/issues/38731
-		build.Runner.RunnerSettings.BuildsDir = "/some other dir/builds"
-		build.Runner.RunnerSettings.Kubernetes.ScriptsBaseDir = "/some other/scripts dir"
-		build.Runner.RunnerSettings.Kubernetes.LogsBaseDir = "/some other/logs dir"
-	}
-
-	build.Hooks = append(build.Hooks, common.Hook{
-		Name: common.HookPreGetSourcesScript,
-		Script: common.StepScript{
-			"echo in-helper",
-			"echo ::add-mask::in-helper",
-			"echo something in-helper something",
-			"ps auxf && pstree",
+	tests := map[string]struct {
+		additionalFFs []string
+	}{
+		"default": {},
+		"umask": {
+			additionalFFs: []string{featureflags.DisableUmaskForKubernetesExecutor},
 		},
-	})
-	build.Steps[0].Script = common.StepScript{
-		"sleep 3", // give the service container some time to do things
-		"echo in-main",
-		"echo ::add-mask::in-main",
-		"echo something in-main something",
-		"ps auxf && pstree",
 	}
 
-	build.Variables = append(build.Variables, common.JobVariable{
-		Key: "CI_DEBUG_SERVICES", Value: "true",
-	})
-	build.Services = []common.Image{{
-		Name: "bash",
-		Command: []string{
-			// Running via the helper gives an error:
-			//	FATAL: creating exec proxy deriving key: open /tmp/runner21bcc5732f9f7e88e8a57b14e19494926b3ed695607f40f5aeec9b89d85d1438: no such file or directory
+	for name, test := range tests {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 
-			// "/builds/gitlab-org/ci-cd/gitlab-runner-pipeline-tests/gitlab-test.tmp/gitlab-runner-helper", "proxy-exec",
-			"bash", "-c", `
-				i=5 ; while (( i-- )) ; do
-					echo "in-main && in-helper from service"
-					sleep 1
-				done
-			`,
-		}},
-	}
+			build := getTestBuild(t, common.GetRemoteSuccessfulBuild)
 
-	out, err := buildtest.RunBuildReturningOutput(t, build)
-	assert.NoError(t, err)
+			buildtest.SetBuildFeatureFlag(build, featureflags.UseTimestamps, true)
+			buildtest.SetBuildFeatureFlag(build, featureFlagName, featureFlagValue)
 
-	mainOut, serviceOut := func(s string) (string, string) {
-		main, service, nl := "", "", "\n"
-		for _, l := range strings.Split(s, nl) {
-			if strings.Contains(l, "[service:") {
-				service += l + nl
-				continue
+			for _, ff := range test.additionalFFs {
+				buildtest.SetBuildFeatureFlag(build, ff, true)
 			}
-			main += l + nl
-		}
-		return main, service
-	}(out)
 
-	inHelperCount := strings.Count(mainOut, "in-helper")
-	inMainCount := strings.Count(mainOut, "in-main")
-	assert.Equal(t, 2, inHelperCount, "expected to see %q %d times, saw it %d times", "in-helper", 2, inHelperCount)
-	assert.Equal(t, 2, inMainCount, "expected to see %q %d times, saw it %d times", "in-main", 2, inMainCount)
+			execMode := build.IsFeatureFlagOn(featureflags.UseLegacyKubernetesExecutionStrategy)
 
-	// CI_DEBUG_SERVICES does not work with FF_USE_LEGACY_KUBERNETES_EXECUTION_STRATEGY
-	if !execMode {
-		assert.Contains(t, serviceOut, "in-helper", "should contain un-masked 'hello'")
-		assert.Contains(t, serviceOut, "in-main", "should contain un-masked 'hallo'")
+			build.Runner.ProxyExec = &[]bool{true}[0]
+
+			if execMode {
+				// All b0rken on attach mode, work with exec mode, tho
+				//	https://gitlab.com/gitlab-org/gitlab-runner/-/issues/38731
+				build.Runner.RunnerSettings.BuildsDir = "/some other dir/builds"
+				build.Runner.RunnerSettings.Kubernetes.ScriptsBaseDir = "/some other/scripts dir"
+				build.Runner.RunnerSettings.Kubernetes.LogsBaseDir = "/some other/logs dir"
+			}
+
+			build.Hooks = append(build.Hooks, common.Hook{
+				Name: common.HookPreGetSourcesScript,
+				Script: common.StepScript{
+					"echo in-helper",
+					"echo ::add-mask::in-helper",
+					"echo something in-helper something",
+					"ps auxf && pstree",
+				},
+			})
+			build.Steps[0].Script = common.StepScript{
+				"sleep 3", // give the service container some time to do things
+				"echo in-main",
+				"echo ::add-mask::in-main",
+				"echo something in-main something",
+				"ps auxf && pstree",
+			}
+
+			build.Variables = append(build.Variables, common.JobVariable{
+				Key: "CI_DEBUG_SERVICES", Value: "true",
+			})
+			build.Services = []common.Image{{
+				Name: "bash",
+				Command: []string{
+					// Running via the helper gives an error:
+					//	FATAL: creating exec proxy deriving key: open /tmp/runner21bcc5732f9f7e88e8a57b14e19494926b3ed695607f40f5aeec9b89d85d1438: no such file or directory
+
+					// "/builds/gitlab-org/ci-cd/gitlab-runner-pipeline-tests/gitlab-test.tmp/gitlab-runner-helper", "proxy-exec",
+					"bash", "-c", `
+						i=5 ; while (( i-- )) ; do
+							echo "in-main && in-helper from service"
+							sleep 1
+						done
+					`,
+				}},
+			}
+
+			out, err := buildtest.RunBuildReturningOutput(t, build)
+			assert.NoError(t, err)
+
+			mainOut, serviceOut := func(s string) (string, string) {
+				main, service, nl := "", "", "\n"
+				for _, l := range strings.Split(s, nl) {
+					if strings.Contains(l, "[service:") {
+						service += l + nl
+						continue
+					}
+					main += l + nl
+				}
+				return main, service
+			}(out)
+
+			inHelperCount := strings.Count(mainOut, "in-helper")
+			inMainCount := strings.Count(mainOut, "in-main")
+			assert.Equal(t, 2, inHelperCount, "expected to see %q %d times, saw it %d times", "in-helper", 2, inHelperCount)
+			assert.Equal(t, 2, inMainCount, "expected to see %q %d times, saw it %d times", "in-main", 2, inMainCount)
+
+			// CI_DEBUG_SERVICES does not work with FF_USE_LEGACY_KUBERNETES_EXECUTION_STRATEGY
+			if !execMode {
+				assert.Contains(t, serviceOut, "in-helper", "should contain un-masked 'hello'")
+				assert.Contains(t, serviceOut, "in-main", "should contain un-masked 'hallo'")
+			}
+		})
 	}
 }
 
