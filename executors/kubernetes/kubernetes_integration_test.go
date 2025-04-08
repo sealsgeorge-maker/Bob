@@ -3682,12 +3682,12 @@ func testProxyShell(t *testing.T, featureFlagName string, featureFlagValue bool)
 	// TODO:
 	// - windows
 	// - different UIDs
-	// - service containers
 	// - umask FF
 	// - stderr
 	// - ensure un-masked before ::add-mask::
 	// - with builds dir with whitespaces et al
 	build := getTestBuild(t, common.GetRemoteSuccessfulBuild)
+
 	buildtest.SetBuildFeatureFlag(build, featureflags.UseTimestamps, true)
 	buildtest.SetBuildFeatureFlag(build, featureFlagName, featureFlagValue)
 
@@ -3702,16 +3702,55 @@ func testProxyShell(t *testing.T, featureFlagName string, featureFlagValue bool)
 		},
 	})
 	build.Steps[0].Script = common.StepScript{
+		"sleep 3", // give the service container some time to do things
 		"echo ::add-mask::hello",
 		"echo good-day hello good-bye",
 		"ps auxf && pstree",
+		"ls -lah",
+	}
+
+	build.Variables = append(build.Variables, common.JobVariable{
+		Key: "CI_DEBUG_SERVICES", Value: "true",
+	})
+	build.Services = []common.Image{{
+		Name: "bash",
+		Command: []string{
+			// Running via the helper gives an error:
+			//	FATAL: creating exec proxy deriving key: open /tmp/runner21bcc5732f9f7e88e8a57b14e19494926b3ed695607f40f5aeec9b89d85d1438: no such file or directory
+
+			// "/builds/gitlab-org/ci-cd/gitlab-runner-pipeline-tests/gitlab-test.tmp/gitlab-runner-helper", "proxy-exec",
+			"bash", "-c", `
+				i=5 ; while (( i-- )) ; do
+					echo "hello && hallo from service"
+					sleep 1
+				done
+			`,
+		}},
 	}
 
 	out, err := buildtest.RunBuildReturningOutput(t, build)
-	assert.NotContains(t, out, "hallo", "should not container un-masked 'hallo'")
-	assert.NotContains(t, out, "hello", "should not container un-masked 'hello'")
-
 	assert.NoError(t, err)
+
+	mainOut, serviceOut := func(s string) (string, string) {
+		main, service, nl := "", "", "\n"
+		for _, l := range strings.Split(s, nl) {
+			if strings.Contains(l, "[service:") {
+				service += l + nl
+				continue
+			}
+			main += l + nl
+		}
+		return main, service
+	}(out)
+
+	assert.NotContains(t, mainOut, "hallo", "should not container un-masked 'hallo'")
+	assert.NotContains(t, mainOut, "hello", "should not container un-masked 'hello'")
+
+	// CI_DEBUG_SERVICES does not work with FF_USE_LEGACY_KUBERNETES_EXECUTION_STRATEGY
+	if !build.IsFeatureFlagOn(featureflags.UseLegacyKubernetesExecutionStrategy) {
+		assert.Contains(t, serviceOut, "hello", "should contain un-masked 'hello'")
+		assert.Contains(t, serviceOut, "hallo", "should contain un-masked 'hallo'")
+	}
 }
 
 func TestEntrypointLogging(t *testing.T) {
