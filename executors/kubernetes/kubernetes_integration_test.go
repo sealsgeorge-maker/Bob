@@ -3683,7 +3683,6 @@ func testKubernetesOptionsUserAndGroup(t *testing.T, featureFlagName string, fea
 func testProxyShell(t *testing.T, featureFlagName string, featureFlagValue bool) {
 	// TODO:
 	// - windows
-	// - honor entrypoint FF
 	// - stderr
 
 	tests := map[string]struct {
@@ -3717,7 +3716,6 @@ func testProxyShell(t *testing.T, featureFlagName string, featureFlagValue bool)
 		},
 		"with HonorEntrypoint FF": {
 			patchBuild: func(t *testing.T, build *common.Build) {
-				testhelpers.Skip(t, "TODO: honor entrypoint FF")
 				buildtest.SetBuildFeatureFlag(build, featureflags.KubernetesHonorEntrypoint, true)
 			},
 		},
@@ -3818,8 +3816,8 @@ func testProxyShell(t *testing.T, featureFlagName string, featureFlagValue bool)
 
 			// CI_DEBUG_SERVICES does not work with FF_USE_LEGACY_KUBERNETES_EXECUTION_STRATEGY
 			if !execMode {
-				assert.Contains(t, serviceOut, "in-helper", "should contain un-masked 'hello'")
-				assert.Contains(t, serviceOut, "in-main", "should contain un-masked 'hallo'")
+				assert.Contains(t, serviceOut, "in-helper", "should contain un-masked 'in-helper'")
+				assert.Contains(t, serviceOut, "in-main", "should contain un-masked 'in-main'")
 				assert.Equal(t, 1, inServiceCount, "expected to see %q $d times, saw it %d times", "in-service", 1, inServiceCount)
 			}
 		})

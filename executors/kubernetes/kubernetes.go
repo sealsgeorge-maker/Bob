@@ -109,7 +109,7 @@ var (
 		DefaultBuildsDir:              "/builds",
 		DefaultCacheDir:               "/cache",
 		Shell: common.ShellScriptInfo{
-			Shell:         "bash",
+			Shell:         "sh",
 			Type:          common.NormalShell,
 			RunnerCommand: "/usr/bin/gitlab-runner-helper",
 		},
@@ -1384,7 +1384,7 @@ func (s *executor) buildContainer(opts containerBuildOpts) (api.Container, error
 		return api.Container{}, err
 	}
 
-	command, args := s.getCommandAndArgs(opts.imageDefinition, opts.command...)
+	command, args := s.getCommandAndArgs(opts.isServiceContainer, opts.imageDefinition, opts.command...)
 
 	container := api.Container{
 		Name:            opts.name,
@@ -1446,8 +1446,8 @@ func (s *executor) shouldUseStartupProbe() bool {
 	return honorEntrypoint && legacyExecMode
 }
 
-func (s *executor) getCommandAndArgs(imageDefinition common.Image, command ...string) (retCommand []string, retArgs []string) {
-	if s.Build.IsFeatureFlagOn(featureflags.KubernetesHonorEntrypoint) {
+func (s *executor) getCommandAndArgs(isServiceContainer bool, imageDefinition common.Image, command ...string) (retCommand []string, retArgs []string) {
+	if !isServiceContainer && s.Build.IsFeatureFlagOn(featureflags.KubernetesHonorEntrypoint) {
 		return []string{}, command
 	}
 
