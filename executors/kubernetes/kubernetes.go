@@ -1974,60 +1974,69 @@ func (s *executor) teardownBuildNamespace(ctx context.Context) error {
 }
 
 const proxyHelperContainerName = "proxy-helper"
+const runnerTmpPath = "/gitlab-runner-tmp"
 
 func (s *executor) patchForProxyHelper(pod *api.Pod) error {
 	if !s.Config.IsProxyExec() {
 		return nil
 	}
 
-	// TODO: how yuuge?
-	volumeSize, err := resource.ParseQuantity("200Mi")
-	if err != nil {
-		return fmt.Errorf("parsing size quantity: %v", err)
-	}
-
-	proxyShellVolume := api.Volume{
-		Name: proxyHelperContainerName,
-		VolumeSource: api.VolumeSource{
-			EmptyDir: &api.EmptyDirVolumeSource{
-				SizeLimit: &volumeSize,
-			},
-		},
-	}
-
 	// TODO: windows
+	// TODO: can we make this copy path of the init-permission container or such?
 	helperSrc := "/usr/bin/gitlab-runner-helper"
-	helperBaseName := filepath.Base(helperSrc)
-	cpDest := "/tmp/dest"
-	copyCommand := []string{"time", "cp", "-v", "-d", helperSrc, cpDest}
-
-	// where the helper bin is to be copied to
-	cpMount := api.VolumeMount{
-		Name:      proxyHelperContainerName,
-		ReadOnly:  false,
-		MountPath: cpDest,
+	copyDestDir := s.Build.TmpProjectDir()
+	copyCommand := []string{
+		"sh",
+		"-c",
+		`mkdir -p "${HELPER_COPY_DEST_DIR}" && time cp -v -d "${HELPER_COPY_SOURCE}" "${HELPER_COPY_DEST_DIR}"`,
 	}
-	// where the (copied) helper bin can be accessed from
-	proxyShellMount := api.VolumeMount{
-		Name:      proxyHelperContainerName,
-		MountPath: filepath.Join(s.Build.TmpProjectDir(), helperBaseName),
-		SubPath:   helperBaseName,
+
+	// We mount the repo volume, which is currently empty, and drop the helper binary there into the tmp path, so that
+	// it's available when we spawn the other containers with the helper binary as an entrypoint
+	repoMount := api.VolumeMount{
+		Name:      "repo",
+		ReadOnly:  false,
+		MountPath: s.AbstractExecutor.RootDir(),
 	}
 
 	// TODO: pull policies, resources, ...
 	initContainer := api.Container{
 		Name:         proxyHelperContainerName,
 		Image:        s.getHelperImage(),
-		VolumeMounts: []api.VolumeMount{cpMount},
-		Command:      copyCommand,
+		VolumeMounts: []api.VolumeMount{repoMount},
+		Env: []api.EnvVar{
+			api.EnvVar{Name: "HELPER_COPY_DEST_DIR", Value: s.Build.TmpProjectDir()},
+			api.EnvVar{Name: "HELPER_COPY_SOURCE", Value: helperSrc},
+		},
+		Command: copyCommand,
 	}
 
 	pod.Spec.InitContainers = append([]api.Container{initContainer}, pod.Spec.InitContainers...)
-	pod.Spec.Volumes = append(pod.Spec.Volumes, proxyShellVolume)
+
+	tmpVolume := api.Volume{
+		Name: "runner-tmp",
+		VolumeSource: api.VolumeSource{
+			EmptyDir: &api.EmptyDirVolumeSource{},
+		},
+	}
+	tmpVolumeMount := api.VolumeMount{
+		Name:      tmpVolume.Name,
+		ReadOnly:  false,
+		MountPath: runnerTmpPath,
+	}
+
+	// to share the derived key for proxy-exec across container
+	pod.Spec.Volumes = append(pod.Spec.Volumes, tmpVolume)
 
 	for i, c := range pod.Spec.Containers {
-		// TODO: service containers, ... ?
-		c.VolumeMounts = append(c.VolumeMounts, proxyShellMount)
+		if c.Name == helperContainerName {
+			// to make the proxy-exec use the correct dir for the masking database
+			c.Env = append(c.Env, api.EnvVar{Name: "RUNNER_TEMP_PROJECT_DIR", Value: copyDestDir})
+		}
+
+		c.VolumeMounts = append(c.VolumeMounts, tmpVolumeMount)
+		// to share the derived key for proxy-exec across container
+		c.Env = append(c.Env, api.EnvVar{Name: "TMPDIR", Value: tmpVolumeMount.MountPath})
 
 		pod.Spec.Containers[i] = c
 	}

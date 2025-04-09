@@ -3681,17 +3681,30 @@ func testKubernetesOptionsUserAndGroup(t *testing.T, featureFlagName string, fea
 func testProxyShell(t *testing.T, featureFlagName string, featureFlagValue bool) {
 	// TODO:
 	// - windows
-	// - different UIDs
-	// - umask FF
 	// - honor entrypoint FF
 	// - stderr
 
 	tests := map[string]struct {
+		patchBuild    func(*common.Build)
 		additionalFFs []string
 	}{
 		"default": {},
-		"umask": {
-			additionalFFs: []string{featureflags.DisableUmaskForKubernetesExecutor},
+		"with DisableUmask FF": {
+			patchBuild: func(build *common.Build) {
+				buildtest.SetBuildFeatureFlag(build, featureflags.DisableUmaskForKubernetesExecutor, true)
+			},
+		},
+		"with podSecurityContext": {
+			patchBuild: func(build *common.Build) {
+				build.Runner.Kubernetes.PodSecurityContext.RunAsNonRoot = &[]bool{true}[0]
+				build.Runner.Kubernetes.PodSecurityContext.RunAsUser = common.Int64Ptr(1100)
+				build.Runner.Kubernetes.PodSecurityContext.RunAsGroup = common.Int64Ptr(65533)
+				build.Runner.Kubernetes.PodSecurityContext.FSGroup = common.Int64Ptr(65533)
+
+				// We need to set HOME to something writeable, now that the UID/GID was changed. Otherwise the runner would fail
+				// writing temp git configs/locks. Other commands (in the build container) might fail without that, too.
+				build.Variables = append(build.Variables, common.JobVariable{Key: "HOME", Value: "/tmp"})
+			},
 		},
 	}
 
@@ -3704,13 +3717,13 @@ func testProxyShell(t *testing.T, featureFlagName string, featureFlagValue bool)
 			buildtest.SetBuildFeatureFlag(build, featureflags.UseTimestamps, true)
 			buildtest.SetBuildFeatureFlag(build, featureFlagName, featureFlagValue)
 
-			for _, ff := range test.additionalFFs {
-				buildtest.SetBuildFeatureFlag(build, ff, true)
+			build.Runner.ProxyExec = &[]bool{true}[0]
+
+			if patcher := test.patchBuild; patcher != nil {
+				patcher(build)
 			}
 
 			execMode := build.IsFeatureFlagOn(featureflags.UseLegacyKubernetesExecutionStrategy)
-
-			build.Runner.ProxyExec = &[]bool{true}[0]
 
 			if execMode {
 				// All b0rken on attach mode, work with exec mode, tho
