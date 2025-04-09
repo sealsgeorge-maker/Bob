@@ -15,6 +15,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"os"
+	"path/filepath"
 	"regexp"
 	"runtime"
 	"slices"
@@ -3715,6 +3716,7 @@ func testProxyShell(t *testing.T, featureFlagName string, featureFlagValue bool)
 			build := getTestBuild(t, common.GetRemoteSuccessfulBuild)
 
 			buildtest.SetBuildFeatureFlag(build, featureflags.UseTimestamps, true)
+			// This is for exec- vs attach-mode
 			buildtest.SetBuildFeatureFlag(build, featureFlagName, featureFlagValue)
 
 			build.Runner.ProxyExec = &[]bool{true}[0]
@@ -3753,16 +3755,26 @@ func testProxyShell(t *testing.T, featureFlagName string, featureFlagValue bool)
 			build.Variables = append(build.Variables, common.JobVariable{
 				Key: "CI_DEBUG_SERVICES", Value: "true",
 			})
+
+			projectSlug, err := build.ProjectSlug()
+			require.NoError(t, err, "getting project slug")
+
+			runnerHelperCopy := filepath.Join(
+				cmp.Or(build.Runner.RunnerSettings.BuildsDir, "/builds"),
+				projectSlug+".tmp",
+				"gitlab-runner-helper",
+			)
+
 			build.Services = []common.Image{{
 				Name: "bash",
+				// TODO: can/should we adapt the entrypoint of service containers
+				Entrypoint: []string{runnerHelperCopy, "proxy-exec"},
 				Command: []string{
-					// Running via the helper gives an error:
-					//	FATAL: creating exec proxy deriving key: open /tmp/runner21bcc5732f9f7e88e8a57b14e19494926b3ed695607f40f5aeec9b89d85d1438: no such file or directory
-
-					// "/builds/gitlab-org/ci-cd/gitlab-runner-pipeline-tests/gitlab-test.tmp/gitlab-runner-helper", "proxy-exec",
 					"bash", "-c", `
+						echo in-service
+						echo ::add-mask::in-service
 						i=5 ; while (( i-- )) ; do
-							echo "in-main && in-helper from service"
+							echo "in-main && in-helper && in-service from service"
 							sleep 1
 						done
 					`,
@@ -3786,6 +3798,7 @@ func testProxyShell(t *testing.T, featureFlagName string, featureFlagValue bool)
 
 			inHelperCount := strings.Count(mainOut, "in-helper")
 			inMainCount := strings.Count(mainOut, "in-main")
+			inServiceCount := strings.Count(serviceOut, "in-service")
 			assert.Equal(t, 2, inHelperCount, "expected to see %q %d times, saw it %d times", "in-helper", 2, inHelperCount)
 			assert.Equal(t, 2, inMainCount, "expected to see %q %d times, saw it %d times", "in-main", 2, inMainCount)
 
@@ -3793,6 +3806,7 @@ func testProxyShell(t *testing.T, featureFlagName string, featureFlagValue bool)
 			if !execMode {
 				assert.Contains(t, serviceOut, "in-helper", "should contain un-masked 'hello'")
 				assert.Contains(t, serviceOut, "in-main", "should contain un-masked 'hallo'")
+				assert.Equal(t, 1, inServiceCount, "expected to see %q $d times, saw it %d times", "in-service", 1, inServiceCount)
 			}
 		})
 	}
