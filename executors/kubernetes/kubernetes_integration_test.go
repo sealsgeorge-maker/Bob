@@ -3826,7 +3826,7 @@ func testProxyShell(t *testing.T, featureFlagName string, featureFlagValue bool)
 			if !execMode {
 				assert.Contains(t, serviceOut, "in-helper", "should contain un-masked 'in-helper'")
 				assert.Contains(t, serviceOut, "in-main", "should contain un-masked 'in-main'")
-				assert.Equal(t, 1, inServiceCount, "expected to see %q $d times, saw it %d times", "in-service", 1, inServiceCount)
+				assert.Equal(t, 1, inServiceCount, "expected to see %q %d times, saw it %d times", "in-service", 1, inServiceCount)
 			}
 		})
 	}

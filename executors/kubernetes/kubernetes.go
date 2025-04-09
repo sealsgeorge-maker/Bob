@@ -1066,24 +1066,33 @@ func (s *executor) buildPermissionsInitContainer(os string) (api.Container, erro
 	// between containers, so we need to open up permissions across more than just the logging
 	// shared volume. Fortunately, Windows allows us to set permissions that recursively affect
 	// future folders and files.
+	additionalEnvs := map[string]string{}
 	switch os {
 	case helperimage.OSTypeWindows:
-		chmod := "icacls $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath(%q) /grant 'Everyone:(OI)(CI)F' /q | out-null"
+		chmod := "icacls $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath(%s) /grant 'Everyone:(OI)(CI)F' /q | out-null"
 		commands := []string{
-			fmt.Sprintf(chmod, s.logsDir()),
-			fmt.Sprintf(chmod, s.Build.RootDir),
+			fmt.Sprintf(chmod, "$env:LOGS_DIR"),
+			fmt.Sprintf(chmod, "$env:BUILD_ROOT_DIR"),
 		}
 		container.Command = []string{s.Shell().Shell, "-c", strings.Join(commands, ";\n")}
+		additionalEnvs["LOGS_DIR"] = s.logsDir()
+		additionalEnvs["BUILD_ROOT_DIR"] = s.Build.RootDir
 
 	default:
 		var initCommand []string
 		if !s.Build.IsFeatureFlagOn(featureflags.UseLegacyKubernetesExecutionStrategy) {
-			initCommand = append(initCommand, fmt.Sprintf("touch %[1]q && (chmod 777 %[1]q || exit 0)", s.logFile()))
+			initCommand = append(initCommand, `touch "${LOG_FILE}" && (chmod 777 "${LOG_FILE}" || exit 0)`)
+			additionalEnvs["LOG_FILE"] = s.logFile()
 		}
 		if s.Build.IsFeatureFlagOn(featureflags.UseDumbInitWithKubernetesExecutor) {
-			initCommand = append(initCommand, fmt.Sprintf("cp /usr/bin/dumb-init %q", s.scriptsDir()))
+			initCommand = append(initCommand, `cp /usr/bin/dumb-init "${SCRIPTS_DIR}"`)
+			additionalEnvs["SCRIPTS_DIR"] = s.scriptsDir()
 		}
 		container.Command = []string{"sh", "-c", strings.Join(initCommand, ";\n")}
+	}
+
+	for k, v := range additionalEnvs {
+		container.Env = append(container.Env, api.EnvVar{Name: k, Value: v})
 	}
 
 	return container, nil
