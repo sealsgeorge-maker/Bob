@@ -3684,6 +3684,11 @@ func testProxyShell(t *testing.T, featureFlagName string, featureFlagValue bool)
 	// TODO:
 	// - windows
 	// - stderr
+	//    - sometimes I see the command without the redirect in the build log. WAT?
+	//    - is something reordering commands?
+	//    - or is it really "just" wrong order in the build logger?
+	//      - https://gitlab.com/gitlab-org/gitlab/-/issues/440824V
+	//    for now, sleeping before writing to stderr seems to ensure it "does the right thing"
 
 	tests := map[string]struct {
 		patchBuild func(*testing.T, *common.Build)
@@ -3754,6 +3759,7 @@ func testProxyShell(t *testing.T, featureFlagName string, featureFlagValue bool)
 					"echo ::add-mask::in-helper",
 					"echo something in-helper something",
 					"ps auxf && pstree",
+					"sleep 1s && echo >&2 to stderr in-helper",
 				},
 			})
 			build.Steps[0].Script = common.StepScript{
@@ -3762,6 +3768,7 @@ func testProxyShell(t *testing.T, featureFlagName string, featureFlagValue bool)
 				"echo ::add-mask::in-main",
 				"echo something in-main something",
 				"ps auxf && pstree",
+				"sleep 1s && echo >&2 to stderr in-main",
 			}
 
 			build.Variables = append(build.Variables, common.JobVariable{
@@ -3787,6 +3794,7 @@ func testProxyShell(t *testing.T, featureFlagName string, featureFlagValue bool)
 						echo ::add-mask::in-service
 						i=5 ; while (( i-- )) ; do
 							echo "in-main && in-helper && in-service from service"
+							sleep 1s && echo >&2 to stderr in-service
 							sleep 1
 						done
 					`,
