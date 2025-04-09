@@ -35,6 +35,7 @@ import (
 	"gitlab.com/gitlab-org/gitlab-runner/helpers/dns"
 	"gitlab.com/gitlab-org/gitlab-runner/helpers/featureflags"
 	"gitlab.com/gitlab-org/gitlab-runner/helpers/retry"
+	testhelpers "gitlab.com/gitlab-org/gitlab-runner/helpers/test"
 	"gitlab.com/gitlab-org/gitlab-runner/session"
 	"gitlab.com/gitlab-org/gitlab-runner/shells"
 	"gitlab.com/gitlab-org/gitlab-runner/shells/shellstest"
@@ -210,7 +211,7 @@ func testKubernetesSuccessRunFeatureFlag(t *testing.T, featureFlagName string, f
 }
 
 func testKubernetesPodEvents(t *testing.T, featureFlagName string, featureFlagValue bool) {
-	t.Skip("TODO: Fix events not properly tested for or waited for - https://gitlab.com/gitlab-org/gitlab-runner/-/jobs/8532408889")
+	testhelpers.Skip(t, "TODO: Fix events not properly tested for or waited for - https://gitlab.com/gitlab-org/gitlab-runner/-/jobs/8532408889")
 	kubernetes.SkipKubectlIntegrationTests(t, "kubectl", "cluster-info")
 
 	build := getTestBuild(t, common.GetRemoteSuccessfulBuild)
@@ -259,7 +260,7 @@ func testKubernetesBuildPassingEnvsMultistep(t *testing.T, featureFlagName strin
 			t.Skip("Powershell is not supported on non-windows systems")
 		}
 		if shell == shells.SNPwsh {
-			t.Skip("TODO: Fix pwsh fails")
+			testhelpers.Skip(t, "TODO: Fix pwsh fails")
 		}
 
 		build := getTestBuild(t, func() (common.JobResponse, error) {
@@ -519,7 +520,7 @@ func TestBuildScriptSections(t *testing.T) {
 
 	shellstest.OnEachShell(t, func(t *testing.T, shell string) {
 		if shell != "bash" {
-			t.Skip("TODO: fix this test for non-bash shells. This wasn't working before anyways because the image was never set correctly.")
+			testhelpers.Skip(t, "TODO: fix this test for non-bash shells. This wasn't working before anyways because the image was never set correctly.")
 		}
 
 		t.Parallel()
@@ -1115,7 +1116,7 @@ func testKubernetesFailingBuildForBashAndPwshFeatureFlag(t *testing.T, featureFl
 		t.Run(tn, func(t *testing.T) {
 			t.Parallel()
 			if tc.shell == "pwsh" {
-				t.Skip("TODO: Fix pwsh fails")
+				testhelpers.Skip(t, "TODO: Fix pwsh fails")
 			}
 
 			build := getTestBuild(t, func() (common.JobResponse, error) {
@@ -1148,7 +1149,7 @@ func testKubernetesBuildFailFeatureFlag(t *testing.T, featureFlagName string, fe
 }
 
 func testKubernetesBuildCancelFeatureFlag(t *testing.T, featureFlagName string, featureFlagValue bool) {
-	t.Skip("TODO: Flaky test https://gitlab.com/gitlab-org/gitlab-runner/-/jobs/8628638315#L318")
+	testhelpers.Skip(t, "TODO: Flaky test https://gitlab.com/gitlab-org/gitlab-runner/-/jobs/8628638315#L318")
 	kubernetes.SkipKubectlIntegrationTests(t, "kubectl", "cluster-info")
 
 	build := getTestBuild(t, func() (common.JobResponse, error) {
@@ -1588,7 +1589,7 @@ func testBuildsDirVolumeMountHostPathFeatureFlag(t *testing.T, featureFlagName s
 
 // testKubernetesGarbageCollection tests the deletion of resources via garbage collector once the owning pod is deleted
 func testKubernetesGarbageCollection(t *testing.T, featureFlagName string, featureFlagValue bool) {
-	t.Skip("TODO: Fix flaky test expected error not always matches https://gitlab.com/gitlab-org/gitlab-runner/-/jobs/8543529098#L226")
+	testhelpers.Skip(t, "TODO: Fix flaky test expected error not always matches https://gitlab.com/gitlab-org/gitlab-runner/-/jobs/8543529098#L226")
 	kubernetes.SkipKubectlIntegrationTests(t, "kubectl", "cluster-info")
 
 	ctxTimeout := time.Minute
@@ -1735,7 +1736,7 @@ func testKubernetesGarbageCollection(t *testing.T, featureFlagName string, featu
 }
 
 func testKubernetesNamespaceIsolation(t *testing.T, featureFlagName string, featureFlagValue bool) {
-	t.Skip("TODO: skipping namespace isolation test to add metadata for better cleanup")
+	testhelpers.Skip(t, "TODO: skipping namespace isolation test to add metadata for better cleanup")
 	kubernetes.SkipKubectlIntegrationTests(t, "kubectl", "cluster-info")
 
 	jobId := rand.Int()
@@ -2190,7 +2191,7 @@ func TestLogDeletionAttach(t *testing.T) {
 
 	kubernetes.SkipKubectlIntegrationTests(t, "kubectl", "cluster-info")
 
-	t.Skip("Log deletion test temporary skipped: issue https://gitlab.com/gitlab-org/gitlab-runner/-/issues/27755")
+	testhelpers.Skip(t, "Log deletion test temporary skipped: issue https://gitlab.com/gitlab-org/gitlab-runner/-/issues/27755")
 
 	tests := []struct {
 		stage            string
@@ -3686,17 +3687,16 @@ func testProxyShell(t *testing.T, featureFlagName string, featureFlagValue bool)
 	// - stderr
 
 	tests := map[string]struct {
-		patchBuild    func(*common.Build)
-		additionalFFs []string
+		patchBuild func(*testing.T, *common.Build)
 	}{
 		"default": {},
 		"with DisableUmask FF": {
-			patchBuild: func(build *common.Build) {
+			patchBuild: func(t *testing.T, build *common.Build) {
 				buildtest.SetBuildFeatureFlag(build, featureflags.DisableUmaskForKubernetesExecutor, true)
 			},
 		},
 		"with podSecurityContext": {
-			patchBuild: func(build *common.Build) {
+			patchBuild: func(t *testing.T, build *common.Build) {
 				build.Runner.Kubernetes.PodSecurityContext.RunAsNonRoot = &[]bool{true}[0]
 				build.Runner.Kubernetes.PodSecurityContext.RunAsUser = common.Int64Ptr(1100)
 				build.Runner.Kubernetes.PodSecurityContext.RunAsGroup = common.Int64Ptr(65533)
@@ -3705,6 +3705,20 @@ func testProxyShell(t *testing.T, featureFlagName string, featureFlagValue bool)
 				// We need to set HOME to something writeable, now that the UID/GID was changed. Otherwise the runner would fail
 				// writing temp git configs/locks. Other commands (in the build container) might fail without that, too.
 				build.Variables = append(build.Variables, common.JobVariable{Key: "HOME", Value: "/tmp"})
+			},
+		},
+		"windows": {
+			patchBuild: func(t *testing.T, build *common.Build) {
+				testhelpers.Skip(t, "k8s with windows nodes not available")
+				// TODO:
+				// set windows containers for build, helper, service
+				// update commands to powershell
+			},
+		},
+		"with HonorEntrypoint FF": {
+			patchBuild: func(t *testing.T, build *common.Build) {
+				testhelpers.Skip(t, "TODO: honor entrypoint FF")
+				buildtest.SetBuildFeatureFlag(build, featureflags.KubernetesHonorEntrypoint, true)
 			},
 		},
 	}
@@ -3722,7 +3736,7 @@ func testProxyShell(t *testing.T, featureFlagName string, featureFlagValue bool)
 			build.Runner.ProxyExec = &[]bool{true}[0]
 
 			if patcher := test.patchBuild; patcher != nil {
-				patcher(build)
+				patcher(t, build)
 			}
 
 			execMode := build.IsFeatureFlagOn(featureflags.UseLegacyKubernetesExecutionStrategy)
@@ -3813,7 +3827,7 @@ func testProxyShell(t *testing.T, featureFlagName string, featureFlagValue bool)
 }
 
 func TestEntrypointLogging(t *testing.T) {
-	t.Skip("TODO: Flaky, fix with https://gitlab.com/gitlab-org/gitlab-runner/-/merge_requests/5175/diffs?commit_id=d424ae620f90db86bacc3696f3b8727886e1f85b")
+	testhelpers.Skip(t, "TODO: Flaky, fix with https://gitlab.com/gitlab-org/gitlab-runner/-/merge_requests/5175/diffs?commit_id=d424ae620f90db86bacc3696f3b8727886e1f85b")
 
 	t.Run("succeed", testEntrypointLoggingSuccesses)
 	t.Run("fail", testEntrypointLoggingFailures)
@@ -3899,7 +3913,7 @@ func testEntrypointLoggingSuccesses(t *testing.T) {
 		t.Run(runtimeName, func(t *testing.T) {
 			t.Parallel()
 			if runtimeName == "pwsh" {
-				t.Skip("TODO: pwsh doesn't work")
+				testhelpers.Skip(t, "TODO: pwsh doesn't work")
 			}
 
 			for mode, modeFeatureFlags := range modes {
