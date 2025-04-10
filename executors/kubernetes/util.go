@@ -449,3 +449,15 @@ func sanitizeLabel(value string) string {
 	// trim again if required after shortening
 	return strings.Trim(value, "-_.")
 }
+
+// envVarsFromMap takes a string map and converts that to a slice of kubernetes EnvVars
+func envVarsFromMap(envMap map[string]string) []api.EnvVar {
+	var envVars []api.EnvVar
+	for key, value := range envMap {
+		envVars = append(envVars, api.EnvVar{
+			Name:  key,
+			Value: value,
+		})
+	}
+	return envVars
+}
