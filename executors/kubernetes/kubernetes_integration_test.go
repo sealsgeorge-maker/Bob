@@ -3717,6 +3717,11 @@ func testProxyShell(t *testing.T, featureFlagName string, featureFlagValue bool)
 				buildtest.SetBuildFeatureFlag(build, featureflags.KubernetesHonorEntrypoint, true)
 			},
 		},
+		"with DumbInit FF": {
+			patchBuild: func(t *testing.T, build *common.Build) {
+				buildtest.SetBuildFeatureFlag(build, featureflags.UseDumbInitWithKubernetesExecutor, true)
+			},
+		},
 		"windows": {
 			disableServices: true, // TODO: are services supported on win & k8s?
 			patchBuild: func(t *testing.T, build *common.Build) {
