@@ -3691,7 +3691,8 @@ func testProxyShell(t *testing.T, featureFlagName string, featureFlagValue bool)
 	//    for now, sleeping before writing to stderr seems to ensure it "does the right thing"
 
 	tests := map[string]struct {
-		patchBuild func(*testing.T, *common.Build)
+		patchBuild      func(*testing.T, *common.Build)
+		disableServices bool
 	}{
 		"default": {},
 		"with DisableUmask FF": {
@@ -3711,17 +3712,53 @@ func testProxyShell(t *testing.T, featureFlagName string, featureFlagValue bool)
 				build.Variables = append(build.Variables, common.JobVariable{Key: "HOME", Value: "/tmp"})
 			},
 		},
-		"windows": {
-			patchBuild: func(t *testing.T, build *common.Build) {
-				testhelpers.Skip(t, "k8s with windows nodes not available")
-				// TODO:
-				// set windows containers for build, helper, service
-				// update commands to powershell
-			},
-		},
 		"with HonorEntrypoint FF": {
 			patchBuild: func(t *testing.T, build *common.Build) {
 				buildtest.SetBuildFeatureFlag(build, featureflags.KubernetesHonorEntrypoint, true)
+			},
+		},
+		"windows": {
+			disableServices: true, // TODO: are services supported on win & k8s?
+			patchBuild: func(t *testing.T, build *common.Build) {
+				testhelpers.Skip(t, "k8s with windows nodes not available")
+
+				buildtest.SetBuildFeatureFlag(build, featureflags.UsePowershellPathResolver, true)
+				build.Runner.Kubernetes.Image = "registry.gitlab.com/gitlab-org/gitlab-runner/gitlab-runner-helper:x86_64-latest-servercore1809"
+				build.Runner.Kubernetes.NodeSelector = map[string]string{
+					"kubernetes.io/os":                 "windows",
+					"node.kubernetes.io/windows-build": "10.0.17763",
+					"kubernetes.io/arch":               "amd64",
+				}
+				build.Runner.Shell = shells.SNPowershell
+
+				// need moar resources
+				build.Runner.Kubernetes.HelperCPULimit = ""
+				build.Runner.Kubernetes.HelperCPURequest = ""
+				build.Runner.Kubernetes.HelperMemoryLimit = ""
+				build.Runner.Kubernetes.HelperMemoryRequest = ""
+				build.Runner.Kubernetes.CPULimit = ""
+				build.Runner.Kubernetes.CPURequest = ""
+				build.Runner.Kubernetes.MemoryLimit = ""
+				build.Runner.Kubernetes.MemoryRequest = ""
+
+				build.Hooks = common.Hooks{{
+					Name: common.HookPreGetSourcesScript,
+					Script: common.StepScript{
+						"echo in-helper",
+						"echo ::add-mask::in-helper",
+						"echo something in-helper something",
+						"sleep 1",
+						"[Console]::Error.WriteLine('to stderr in-helper')",
+					},
+				}}
+
+				build.Steps[0].Script = common.StepScript{
+					"echo in-main",
+					"echo ::add-mask::in-main",
+					"echo something in-main something",
+					"sleep 1",
+					"[Console]::Error.WriteLine('to stderr in-main')",
+				}
 			},
 		},
 	}
@@ -3737,20 +3774,6 @@ func testProxyShell(t *testing.T, featureFlagName string, featureFlagValue bool)
 			buildtest.SetBuildFeatureFlag(build, featureFlagName, featureFlagValue)
 
 			build.Runner.ProxyExec = &[]bool{true}[0]
-
-			if patcher := test.patchBuild; patcher != nil {
-				patcher(t, build)
-			}
-
-			execMode := build.IsFeatureFlagOn(featureflags.UseLegacyKubernetesExecutionStrategy)
-
-			if execMode {
-				// All b0rken on attach mode, work with exec mode, tho
-				//	https://gitlab.com/gitlab-org/gitlab-runner/-/issues/38731
-				build.Runner.RunnerSettings.BuildsDir = "/some other dir/builds"
-				build.Runner.RunnerSettings.Kubernetes.ScriptsBaseDir = "/some other/scripts dir"
-				build.Runner.RunnerSettings.Kubernetes.LogsBaseDir = "/some other/logs dir"
-			}
 
 			build.Hooks = append(build.Hooks, common.Hook{
 				Name: common.HookPreGetSourcesScript,
@@ -3775,21 +3798,22 @@ func testProxyShell(t *testing.T, featureFlagName string, featureFlagValue bool)
 				Key: "CI_DEBUG_SERVICES", Value: "true",
 			})
 
-			projectSlug, err := build.ProjectSlug()
-			require.NoError(t, err, "getting project slug")
+			if !test.disableServices {
+				projectSlug, err := build.ProjectSlug()
+				require.NoError(t, err, "getting project slug")
 
-			runnerHelperCopy := filepath.Join(
-				cmp.Or(build.Runner.RunnerSettings.BuildsDir, "/builds"),
-				projectSlug+".tmp",
-				"gitlab-runner-helper",
-			)
+				runnerHelperCopy := filepath.Join(
+					cmp.Or(build.Runner.RunnerSettings.BuildsDir, "/builds"),
+					projectSlug+".tmp",
+					"gitlab-runner-helper",
+				)
 
-			build.Services = []common.Image{{
-				Name: "bash",
-				// TODO: can/should we adapt the entrypoint of service containers
-				Entrypoint: []string{runnerHelperCopy, "proxy-exec"},
-				Command: []string{
-					"bash", "-c", `
+				build.Services = []common.Image{{
+					Name: "bash",
+					// TODO: can/should we adapt the entrypoint of service containers
+					Entrypoint: []string{runnerHelperCopy, "proxy-exec"},
+					Command: []string{
+						"bash", "-c", `
 						echo in-service
 						echo ::add-mask::in-service
 						i=5 ; while (( i-- )) ; do
@@ -3798,7 +3822,22 @@ func testProxyShell(t *testing.T, featureFlagName string, featureFlagValue bool)
 							sleep 1
 						done
 					`,
-				}},
+					}},
+				}
+			}
+
+			if patcher := test.patchBuild; patcher != nil {
+				patcher(t, build)
+			}
+
+			execMode := build.IsFeatureFlagOn(featureflags.UseLegacyKubernetesExecutionStrategy)
+
+			if execMode {
+				// All b0rken on attach mode, work with exec mode, tho
+				//	https://gitlab.com/gitlab-org/gitlab-runner/-/issues/38731
+				build.Runner.RunnerSettings.BuildsDir = "/some other dir/builds"
+				build.Runner.RunnerSettings.Kubernetes.ScriptsBaseDir = "/some other/scripts dir"
+				build.Runner.RunnerSettings.Kubernetes.LogsBaseDir = "/some other/logs dir"
 			}
 
 			out, err := buildtest.RunBuildReturningOutput(t, build)
@@ -3823,7 +3862,7 @@ func testProxyShell(t *testing.T, featureFlagName string, featureFlagValue bool)
 			assert.Equal(t, 2, inMainCount, "expected to see %q %d times, saw it %d times", "in-main", 2, inMainCount)
 
 			// CI_DEBUG_SERVICES does not work with FF_USE_LEGACY_KUBERNETES_EXECUTION_STRATEGY
-			if !execMode {
+			if !execMode && !test.disableServices {
 				assert.Contains(t, serviceOut, "in-helper", "should contain un-masked 'in-helper'")
 				assert.Contains(t, serviceOut, "in-main", "should contain un-masked 'in-main'")
 				assert.Equal(t, 1, inServiceCount, "expected to see %q %d times, saw it %d times", "in-service", 1, inServiceCount)

@@ -382,6 +382,13 @@ func (s *executor) Prepare(options common.ExecutorPrepareOptions) (err error) {
 
 	imageName := s.options.Image.Name
 
+	if err := s.preflightChecks(); err != nil {
+		return &common.BuildError{
+			Inner:         err,
+			FailureReason: common.RunnerSystemFailure,
+		}
+	}
+
 	s.BuildLogger.Println("Using Kubernetes executor with image", imageName, "...")
 	if !s.Build.IsFeatureFlagOn(featureflags.UseLegacyKubernetesExecutionStrategy) {
 		s.BuildLogger.Println("Using attach strategy to execute scripts...")
@@ -418,6 +425,16 @@ func (s *executor) Prepare(options common.ExecutorPrepareOptions) (err error) {
 	}
 
 	return s.waitForServices(options.Context)
+}
+
+// preflightChecks returns an error for configurations we (currently) don't support
+func (s *executor) preflightChecks() error {
+	if s.Config.IsProxyExec() && s.isWindowsJob() {
+		// For windows, when we run through the proxy-exec, we can't run the cleanup, because the wrapping
+		// gitlab-runner-helper still has the masking db open and thus can't delete it
+		return fmt.Errorf("using proxy-exec with windows is currently not supported")
+	}
+	return nil
 }
 
 func (s *executor) preparePullManager() (pull.Manager, error) {
@@ -964,8 +981,28 @@ func (s *executor) getContainerInfo(cmd common.ExecutorCommand) (string, []strin
 		}
 
 		if s.Config.IsProxyExec() {
-			panic("TODO: not implemented yet")
+			// s.BuildShell.DockerCommand is something like
+			//	[]string{
+			//		"C:/builds/gitlab-org/ci-cd/gitlab-runner-pipeline-tests/gitlab-test.tmp/gitlab-runner-helper",
+			//		"proxy-exec",
+			//		"pwsh",
+			//		"-NoProfile", "-NoLogo", "-InputFormat", "text", "-OutputFormat", "text",
+			//		"-NonInteractive", "-ExecutionPolicy", "Bypass",
+			//		"-EncodedCommand" "JABPAHU ... AH0A",
+			// 	}
+			// thus this becomes something like
+			// 	[]string{
+			//		"C:/builds/gitlab-org/ci-cd/gitlab-runner-pipeline-tests/gitlab-test.tmp/gitlab-runner-helper",
+			//		"proxy-exec", "powershell",
+			//		"/scripts-0-0/terminate_with_json_script.ps1" "/scripts-0-0/get_sources.ps1"
+			//		"2>&1 | %{ \"$_\" } | Out-File -Append -Encoding UTF8 /logs-0-0/output.log",
+			//	}
+			containerCommand = slices.Concat(
+				s.BuildShell.DockerCommand[:3],
+				containerCommand,
+			)
 		}
+
 	default:
 		innerShellArgs := []any{
 			s.scriptPath(detectShellScriptName),
@@ -1073,7 +1110,9 @@ func (s *executor) buildPermissionsInitContainer(os string) (*api.Container, err
 			envs["BUILD_ROOT_DIR"] = s.Build.RootDir
 		}
 		if proxyExec {
-			panic("not implemented")
+			commands = append(commands, `((New-Item -ItemType Directory -Path $env:HELPER_COPY_DEST_DIR) -and (Copy-Item $env:HELPER_COPY_SOURCE -Destination $env:HELPER_COPY_DEST_DIR)) | out-null`)
+			envs["HELPER_COPY_DEST_DIR"] = s.Build.TmpProjectDir()
+			envs["HELPER_COPY_SOURCE"] = `C:\Program Files\gitlab-runner-helper\gitlab-runner-helper.exe`
 		}
 
 	default:
@@ -1367,28 +1406,6 @@ func (s *executor) cleanupResources() {
 }
 
 func (s *executor) buildContainer(opts containerBuildOpts) (api.Container, error) {
-	var envVars []common.JobVariable
-
-	if opts.isServiceContainer {
-		envVars = s.getServiceVariables(opts.imageDefinition)
-	} else if opts.name == buildContainerName {
-		envVars = s.Build.GetAllVariables().PublicOrInternal()
-	} else if opts.name == helperContainerName {
-		if s.Config.IsProxyExec() {
-			// When running through the exec proxy, we need to set this to have the helper use the correct masking DB.
-			envVars = []common.JobVariable{
-				{Key: "RUNNER_TEMP_PROJECT_DIR", Value: s.Build.TmpProjectDir()},
-			}
-		}
-	}
-
-	if s.Config.IsProxyExec() {
-		// for proxy exec, we need writ access to the temp dir, for the derived key file.
-		envVars = append(envVars, common.JobVariable{
-			Key: "TMPDIR", Value: s.tmpMountPath(),
-		})
-	}
-
 	err := s.verifyAllowedImages(opts)
 	if err != nil {
 		return api.Container{}, err
@@ -1430,7 +1447,7 @@ func (s *executor) buildContainer(opts containerBuildOpts) (api.Container, error
 		ImagePullPolicy: pullPolicy,
 		Command:         command,
 		Args:            args,
-		Env:             buildVariables(envVars),
+		Env:             buildVariables(s.containerEnvVars(opts)),
 		Resources:       api.ResourceRequirements{Limits: opts.limits, Requests: opts.requests},
 		Ports:           containerPorts,
 		VolumeMounts:    s.getVolumeMounts(),
@@ -1440,6 +1457,42 @@ func (s *executor) buildContainer(opts containerBuildOpts) (api.Container, error
 	}
 
 	return container, nil
+}
+
+// containerEnvVars returns the env vars to be added to the container's spec
+func (s *executor) containerEnvVars(opts containerBuildOpts) common.JobVariables {
+	envVars := func() common.JobVariables {
+		if opts.isServiceContainer {
+			return s.getServiceVariables(opts.imageDefinition)
+		}
+
+		if opts.name == buildContainerName {
+			return s.Build.GetAllVariables().PublicOrInternal()
+		}
+
+		// For proxy-exec we need to set this, so that in the helper container the system picks up the correct masking DB.
+		if opts.name == helperContainerName && s.Config.IsProxyExec() {
+			return common.JobVariables{{
+				Key: "RUNNER_TEMP_PROJECT_DIR", Value: s.Build.TmpProjectDir(),
+			}}
+		}
+
+		return nil
+	}()
+
+	// For proxy-exec we need a temp directory that is writable and shared across containers.
+	// Thus, we mount a shared emptyDir and set the TMPDIR/TMP variable, so that this is picked up by the
+	// gitlab-runner-helper.
+	// Side-effect: Other processes ran by the user _might_ also pick that up and put them files there.
+	if s.Config.IsProxyExec() {
+		// TMP is picked up by windows, TMPDIR is picked up by unix'ish systems
+		key := map[bool]string{true: "TMP", false: "TMPDIR"}[s.isWindowsJob()]
+		envVars = append(envVars, common.JobVariable{
+			Key: key, Value: s.tmpMountPath(),
+		})
+	}
+
+	return envVars
 }
 
 func (s *executor) verifyAllowedImages(opts containerBuildOpts) error {
@@ -1484,7 +1537,7 @@ func (s *executor) shouldUseStartupProbe() bool {
 	return honorEntrypoint && legacyExecMode
 }
 
-func (s *executor) getCommandAndArgs(isServiceContainer bool, imageDefinition common.Image, command ...string) (retCommand []string, retArgs []string) {
+func (s *executor) getCommandAndArgs(isServiceContainer bool, imageDefinition common.Image, command ...string) ([]string, []string) {
 	if !isServiceContainer && s.Build.IsFeatureFlagOn(featureflags.KubernetesHonorEntrypoint) {
 		return []string{}, command
 	}
@@ -1502,7 +1555,9 @@ func (s *executor) getCommandAndArgs(isServiceContainer bool, imageDefinition co
 }
 
 func (s *executor) tmpMountPath() string {
-	// TODO: windows
+	if s.isWindowsJob() {
+		return `C:\` + tmpVolumeName
+	}
 	return "/" + tmpVolumeName
 }
 
