@@ -445,7 +445,7 @@ func (s *executor) preparePullManager() (pull.Manager, error) {
 		if err != nil {
 			return nil, &common.BuildError{
 				Inner:         fmt.Errorf("invalid pull policy for container %q: %w", containerName, err),
-				FailureReason: common.ConfigurationError,
+				FailureReason: common.ConfigurationError, // OK
 			}
 		}
 

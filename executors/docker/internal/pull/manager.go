@@ -82,7 +82,7 @@ func (m *manager) GetDockerImage(
 	if err != nil {
 		return nil, &common.BuildError{
 			Inner:         fmt.Errorf("invalid pull policy for image %q: %w", imageName, err),
-			FailureReason: common.ConfigurationError,
+			FailureReason: common.ConfigurationError, // OK
 		}
 	}
 
