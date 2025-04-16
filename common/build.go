@@ -576,7 +576,7 @@ func (b *Build) executeScript(ctx context.Context, trace JobTrace, executor Exec
 		case !errors.Is(ctx.Err(), context.DeadlineExceeded) && errors.Is(scriptCtx.Err(), context.DeadlineExceeded):
 			err = &BuildError{
 				Inner:         fmt.Errorf("%w: %w", ErrJobScriptTimeout, scriptCtx.Err()),
-				FailureReason: JobExecutionTimeout,
+				FailureReason: JobExecutionTimeout, // OK
 			}
 		}
 
@@ -760,7 +760,7 @@ func (b *Build) runtimeStateAndError(err error) (BuildRuntimeState, error) {
 	case errors.Is(err, context.DeadlineExceeded), errors.Is(err, ErrJobScriptTimeout):
 		return BuildRunRuntimeTimedout, &BuildError{
 			Inner:         fmt.Errorf("execution took longer than %v seconds", b.GetBuildTimeout()),
-			FailureReason: JobExecutionTimeout,
+			FailureReason: JobExecutionTimeout, // OK
 		}
 
 	case err == nil:
