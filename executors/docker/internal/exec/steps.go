@@ -81,7 +81,7 @@ func errFromStatus(status client.Status) error {
 	case client.StateSuccess:
 		return nil
 	case client.StateUnspecified:
-		berr.FailureReason = common.UnknownFailure
+		berr.FailureReason = common.UnknownFailure // OK
 	case client.StateFailure:
 		berr.FailureReason = common.ScriptFailure // OK
 	case client.StateRunning:
