@@ -177,7 +177,7 @@ func (c *clientJobTrace) ensureNonEmptyFailureReason(reason common.JobFailureRea
 	// No specific reason means it's a script failure
 	// (or Runner doesn't yet detect that it's something else)
 	if reason == "" {
-		return common.ScriptFailure
+		return common.ScriptFailure // OK
 	}
 
 	return reason
