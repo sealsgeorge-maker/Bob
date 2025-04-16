@@ -792,7 +792,7 @@ func (b *Build) run(ctx context.Context, trace JobTrace, executor Executor) (err
 	go func() {
 		defer func() {
 			if r := recover(); r != nil {
-				err := &BuildError{FailureReason: RunnerSystemFailure, Inner: fmt.Errorf("panic: %s", r)}
+				err := &BuildError{FailureReason: RunnerSystemFailure, Inner: fmt.Errorf("panic: %s", r)} // OK
 
 				b.Log().WithError(err).Error(string(debug.Stack()))
 				buildPanic <- err
@@ -811,7 +811,7 @@ func (b *Build) run(ctx context.Context, trace JobTrace, executor Executor) (err
 	case signal := <-b.SystemInterrupt:
 		err = &BuildError{
 			Inner:         fmt.Errorf("aborted: %v", signal),
-			FailureReason: RunnerSystemFailure,
+			FailureReason: RunnerSystemFailure, // OK i guess (runner was ctrl-ced)
 		}
 		b.setCurrentState(BuildRunRuntimeTerminated)
 
@@ -979,6 +979,7 @@ func (b *Build) setTraceStatus(trace JobTrace, err error) {
 
 	if err == nil {
 		logger.Infoln("Job succeeded")
+		// pointless?
 		logTerminationError(logger, "Success", trace.Success())
 
 		return
@@ -991,7 +992,7 @@ func (b *Build) setTraceStatus(trace JobTrace, err error) {
 		b.failureReason = buildError.FailureReason
 
 		msg := fmt.Sprintln("Job failed:", err)
-		if buildError.FailureReason == RunnerSystemFailure {
+		if buildError.FailureReason == RunnerSystemFailure { // OK
 			msg = fmt.Sprintln("Job failed (system failure):", err)
 		}
 
@@ -1008,7 +1009,7 @@ func (b *Build) setTraceStatus(trace JobTrace, err error) {
 	}
 
 	logger.Errorln("Job failed (system failure):", err)
-	logTerminationError(logger, "Fail", trace.Fail(err, JobFailureData{Reason: RunnerSystemFailure}))
+	logTerminationError(logger, "Fail", trace.Fail(err, JobFailureData{Reason: RunnerSystemFailure})) // OK I guess (documented)
 }
 
 func logTerminationError(logger buildlogger.Logger, name string, err error) {
@@ -1047,7 +1048,7 @@ func (b *Build) Run(globalConfig *Config, trace JobTrace) (err error) {
 
 	defer func() {
 		if r := recover(); r != nil {
-			err = &BuildError{FailureReason: RunnerSystemFailure, Inner: fmt.Errorf("panic: %s", r)}
+			err = &BuildError{FailureReason: RunnerSystemFailure, Inner: fmt.Errorf("panic: %s", r)} // OK
 
 			b.Log().WithError(err).Error(string(debug.Stack()))
 		}

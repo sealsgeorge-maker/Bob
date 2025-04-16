@@ -116,6 +116,7 @@ func (r *RunSingleCommand) processBuild(data common.ExecutorData, abortSignal ch
 	trace.SetDebugModeEnabled(newBuild.IsDebugModeEnabled())
 
 	defer func() {
+		// pointless?
 		logTerminationError(logrus.StandardLogger(), "Success", trace.Success())
 	}()
 

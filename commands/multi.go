@@ -950,12 +950,13 @@ func (mr *RunCommand) traceOutcome(trace common.JobTrace, err error) {
 		logTerminationError(
 			mr.log(),
 			"Fail",
-			trace.Fail(err, common.JobFailureData{Reason: common.RunnerSystemFailure}),
+			trace.Fail(err, common.JobFailureData{Reason: common.RunnerSystemFailure}), // Reason could be anything...
 		)
 
 		return
 	}
 
+	// this is pointless since Success returns nil
 	logTerminationError(mr.log(), "Success", trace.Success())
 }
 
@@ -1031,7 +1032,7 @@ func (mr *RunCommand) requestJob(
 		jobInfo := common.UpdateJobInfo{
 			ID:            jobCredentials.ID,
 			State:         common.Failed,
-			FailureReason: common.RunnerSystemFailure,
+			FailureReason: common.RunnerSystemFailure, // OK
 		}
 
 		// send failure once
