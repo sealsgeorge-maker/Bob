@@ -88,11 +88,12 @@ const (
 )
 
 const (
-	ScriptFailure       JobFailureReason = "script_failure"
-	RunnerSystemFailure JobFailureReason = "runner_system_failure"
-	JobExecutionTimeout JobFailureReason = "job_execution_timeout"
-	ImagePullFailure    JobFailureReason = "image_pull_failure"
-	UnknownFailure      JobFailureReason = "unknown_failure"
+	ScriptFailure         JobFailureReason = "script_failure"
+	RunnerSystemFailure   JobFailureReason = "runner_system_failure"
+	JobExecutionTimeout   JobFailureReason = "job_execution_timeout"
+	ImagePullFailure      JobFailureReason = "image_pull_failure"
+	UnknownFailure        JobFailureReason = "unknown_failure"
+	CustomExecutorFailure JobFailureReason = "custom_executor_failure"
 
 	// ConfigurationError indicates an error in the CI configuration that can only be determined by runner (and not by
 	// Rails). The typical example incompatible pull policies. Since this failure reason does not exist in rails, we map

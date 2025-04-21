@@ -190,6 +190,7 @@ func TestBuildBuildFailure(t *testing.T) {
 		var buildErr *common.BuildError
 		assert.ErrorAs(t, err, &buildErr)
 		assert.Equal(t, command.BuildFailureExitCode, buildErr.ExitCode)
+		assert.Equal(t, common.CustomExecutorFailure, buildErr.FailureReason)
 	})
 }
 
