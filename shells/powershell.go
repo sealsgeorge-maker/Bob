@@ -67,6 +67,54 @@ function List-Children ($ProcessId) {
 
 $processId=%s; List-Children $processId
 `
+
+	// Uses PowerShell commands instead of icacls to grant full access permissions on windows containers,
+	// where icacls is unavailable on Nanoserver images.
+	// The powershellGrantFullAccessScript sets appropriate permissions (and all utility functions) for all
+	// users (and World Group) during container initialization.
+	//
+	// This implementation is language-independent by resolving the "Everyone" account to its well-known SID
+	// (S-1-1-0) rather than using language-dependent group names. This follows best practices documented in
+	// Microsoft KB243330 (https://support.microsoft.com/en-us/help/243330).
+	//
+	// The script uses a two-part approach: first preparing the necessary security objects, then applying the
+	// permissions to the specified folder with full inheritance for both files and subfolders.
+	PowershellSetPermissionVariablesScript = `
+$everyoneSid = New-Object System.Security.Principal.SecurityIdentifier("S-1-1-0")
+$accessRule = New-Object System.Security.AccessControl.FileSystemAccessRule(
+	$everyoneSid.Translate([System.Security.Principal.NTAccount]),
+	"FullControl",
+    [System.Security.AccessControl.InheritanceFlags]"ContainerInherit, ObjectInherit",
+    [System.Security.AccessControl.PropagationFlags]"None",
+    "Allow"
+)
+
+function ApplyRules {
+    param (
+        [string]$folderPath
+    )
+	$acl = Get-Acl -Path $path;
+	$acl.AddAccessRule($accessRule);
+	Set-Acl -Path $path -AclObject $acl;
+}
+
+function WalkFolderTree {
+    param (
+        [string]$Path
+    )
+    Get-ChildItem -Path $Path -Directory | ForEach-Object {
+        Get-ChildItem -Path $_.FullName -File | ForEach-Object {
+            ApplyRules -folderPath $_.FullName
+        }
+        WalkFolderTree -Path $_.FullName
+    }
+}
+`
+	PowershellGrantFullAccessScript = `
+$path = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath(%q);
+ApplyRules -folderPath $path;
+WalkFolderTree -Path $path;
+`
 )
 
 type powershellChangeUserError struct {

@@ -1045,13 +1045,16 @@ func (s *executor) buildPermissionsInitContainer(os string) (api.Container, erro
 	// future folders and files.
 	switch os {
 	case helperimage.OSTypeWindows:
-		chmod := "icacls $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath(%q) /grant 'Everyone:(OI)(CI)F' /q | out-null"
 		commands := []string{
-			fmt.Sprintf(chmod, s.logsDir()),
-			fmt.Sprintf(chmod, s.Build.RootDir),
+			fmt.Sprintf(shells.PowershellGrantFullAccessScript, s.logsDir()),
+			fmt.Sprintf(shells.PowershellGrantFullAccessScript, s.Build.RootDir),
 		}
-		container.Command = []string{s.Shell().Shell, "-c", strings.Join(commands, ";\n")}
-
+		container.Command = []string{s.Shell().Shell, "-c"}
+		container.Args = []string{fmt.Sprintf(
+			"%s %s",
+			shells.PowershellSetPermissionVariablesScript,
+			strings.Join(commands, ";\n"),
+		)}
 	default:
 		var initCommand []string
 		if !s.Build.IsFeatureFlagOn(featureflags.UseLegacyKubernetesExecutionStrategy) {
