@@ -935,7 +935,7 @@ func (b *AbstractShell) writeSubmoduleUpdateCmd(w ShellWriter, build *common.Bui
 		gitURLArgs = append(gitURLArgs, "-c", "include.path="+credConfigFile)
 	}
 
-	updateArgs := append(gitURLArgs, "submodule", "update", "--init") //nolint:gocritic
+	updateArgs := append(gitURLArgs, "submodule", "update", "--init", "--force") //nolint:gocritic
 	foreachArgs := []string{"submodule", "foreach"}
 	if recursive {
 		updateArgs = append(updateArgs, "--recursive")
