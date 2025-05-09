@@ -24,7 +24,6 @@ import (
 
 	"gitlab.com/gitlab-org/gitlab-runner/shells/shellstest"
 
-	"github.com/docker/docker/api/types"
 	"github.com/docker/docker/api/types/container"
 	"github.com/docker/docker/api/types/filters"
 	"github.com/stretchr/testify/assert"
@@ -1667,7 +1666,7 @@ func removeBuildContainer(t *testing.T) <-chan string {
 	require.NoError(t, err, "creating docker client")
 	defer client.Close()
 
-	var list []types.Container
+	var list []container.Summary
 	// Keep checking containers until we get the container that we want.
 	for len(list) == 0 {
 		time.Sleep(time.Second)
@@ -2631,11 +2630,11 @@ func TestDockerCommand_MacAddressConfig(t *testing.T) {
 		networkMode     string
 		networkPerBuild bool
 		expectedRunErr  bool
-		validate        func(*testing.T, types.ContainerJSON)
+		validate        func(*testing.T, container.InspectResponse)
 	}
 
 	tests := map[string]testCase{
-		"empty (user defined), network per build enabled": {networkMode: "", networkPerBuild: true, validate: func(t *testing.T, info types.ContainerJSON) {
+		"empty (user defined), network per build enabled": {networkMode: "", networkPerBuild: true, validate: func(t *testing.T, info container.InspectResponse) {
 			assert.Equal(t, "", info.NetworkSettings.MacAddress, "net settings")
 			assert.Len(t, info.NetworkSettings.Networks, 1)
 			for k, v := range info.NetworkSettings.Networks {
@@ -2643,7 +2642,7 @@ func TestDockerCommand_MacAddressConfig(t *testing.T) {
 				assert.Equal(t, macAddress, v.MacAddress, k+" network")
 			}
 		}},
-		"empty (user defined), network per build disabled": {networkMode: "", networkPerBuild: false, validate: func(t *testing.T, info types.ContainerJSON) {
+		"empty (user defined), network per build disabled": {networkMode: "", networkPerBuild: false, validate: func(t *testing.T, info container.InspectResponse) {
 			assert.Equal(t, macAddress, info.NetworkSettings.MacAddress, "net settings")
 			assert.Len(t, info.NetworkSettings.Networks, 1)
 			for k, v := range info.NetworkSettings.Networks {
@@ -2651,7 +2650,7 @@ func TestDockerCommand_MacAddressConfig(t *testing.T) {
 				assert.Equal(t, macAddress, v.MacAddress, k+" network")
 			}
 		}},
-		"default, network per build enabled": {networkMode: "default", networkPerBuild: true, validate: func(t *testing.T, info types.ContainerJSON) {
+		"default, network per build enabled": {networkMode: "default", networkPerBuild: true, validate: func(t *testing.T, info container.InspectResponse) {
 			assert.Equal(t, macAddress, info.NetworkSettings.MacAddress, "net settings")
 			assert.Len(t, info.NetworkSettings.Networks, 1)
 			for k, v := range info.NetworkSettings.Networks {
@@ -2659,7 +2658,7 @@ func TestDockerCommand_MacAddressConfig(t *testing.T) {
 				assert.Equal(t, macAddress, v.MacAddress, k+" network")
 			}
 		}},
-		"default, network per build disabled": {networkMode: "default", networkPerBuild: false, validate: func(t *testing.T, info types.ContainerJSON) {
+		"default, network per build disabled": {networkMode: "default", networkPerBuild: false, validate: func(t *testing.T, info container.InspectResponse) {
 			assert.Equal(t, macAddress, info.NetworkSettings.MacAddress, "net settings")
 			assert.Len(t, info.NetworkSettings.Networks, 1)
 			for k, v := range info.NetworkSettings.Networks {
@@ -2667,7 +2666,7 @@ func TestDockerCommand_MacAddressConfig(t *testing.T) {
 				assert.Equal(t, macAddress, v.MacAddress, k+" network")
 			}
 		}},
-		"bridge, network per build enabled": {networkMode: "bridge", networkPerBuild: true, validate: func(t *testing.T, info types.ContainerJSON) {
+		"bridge, network per build enabled": {networkMode: "bridge", networkPerBuild: true, validate: func(t *testing.T, info container.InspectResponse) {
 			assert.Equal(t, macAddress, info.NetworkSettings.MacAddress, "net settings")
 			assert.Len(t, info.NetworkSettings.Networks, 1)
 			for k, v := range info.NetworkSettings.Networks {
@@ -2675,7 +2674,7 @@ func TestDockerCommand_MacAddressConfig(t *testing.T) {
 				assert.Equal(t, macAddress, v.MacAddress, k+" network")
 			}
 		}},
-		"bridge, network per build disabled": {networkMode: "bridge", networkPerBuild: false, validate: func(t *testing.T, info types.ContainerJSON) {
+		"bridge, network per build disabled": {networkMode: "bridge", networkPerBuild: false, validate: func(t *testing.T, info container.InspectResponse) {
 			assert.Equal(t, macAddress, info.NetworkSettings.MacAddress, "net settings")
 			assert.Len(t, info.NetworkSettings.Networks, 1)
 			for k, v := range info.NetworkSettings.Networks {
@@ -2690,7 +2689,7 @@ func TestDockerCommand_MacAddressConfig(t *testing.T) {
 
 		"host, network per build enabled": {
 			networkMode: "host", networkPerBuild: true, expectedRunErr: !apiVersionAtLeast1_44,
-			validate: func(t *testing.T, info types.ContainerJSON) {
+			validate: func(t *testing.T, info container.InspectResponse) {
 				assert.Equal(t, "", info.NetworkSettings.MacAddress, "net settings")
 				assert.Len(t, info.NetworkSettings.Networks, 1)
 				for k, v := range info.NetworkSettings.Networks {
@@ -2701,7 +2700,7 @@ func TestDockerCommand_MacAddressConfig(t *testing.T) {
 		},
 		"host, network per build disabled": {
 			networkMode: "host", networkPerBuild: false, expectedRunErr: !apiVersionAtLeast1_44,
-			validate: func(t *testing.T, info types.ContainerJSON) {
+			validate: func(t *testing.T, info container.InspectResponse) {
 				assert.Equal(t, "", info.NetworkSettings.MacAddress, "net settings")
 				assert.Len(t, info.NetworkSettings.Networks, 1)
 				for k, v := range info.NetworkSettings.Networks {
@@ -2758,7 +2757,7 @@ func TestDockerCommand_MacAddressConfig(t *testing.T) {
 			}
 
 			re := regexp.MustCompile("runner-.*-project-0-concurrent-" + strconv.Itoa(runnerID) + "-.*-build")
-			var ctr types.Container
+			var ctr container.Summary
 			// wait for the build container to be created...
 			require.Eventually(t, func() bool {
 				list, err := client.ContainerList(ctx, container.ListOptions{})

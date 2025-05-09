@@ -8,8 +8,8 @@ import (
 	"fmt"
 	"testing"
 
-	"github.com/docker/docker/api/types"
 	"github.com/docker/docker/api/types/container"
+	"github.com/docker/docker/api/types/image"
 	"github.com/sirupsen/logrus"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
@@ -20,7 +20,7 @@ import (
 )
 
 func TestNewDockerLinuxSetter(t *testing.T) {
-	got := NewDockerLinuxSetter(&docker.MockClient{}, logrus.New(), &types.ImageInspect{})
+	got := NewDockerLinuxSetter(&docker.MockClient{}, logrus.New(), &image.InspectResponse{})
 	assert.IsType(t, &dockerLinuxSetter{}, got)
 }
 
@@ -157,7 +157,7 @@ func TestDockerLinuxSetter_Set(t *testing.T) {
 				client: mClient,
 				waiter: mWaiter,
 				logger: logrus.New(),
-				helperImage: &types.ImageInspect{
+				helperImage: &image.InspectResponse{
 					ID: helperImageID,
 				},
 			}

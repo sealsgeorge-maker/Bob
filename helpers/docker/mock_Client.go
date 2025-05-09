@@ -3,9 +3,10 @@
 package docker
 
 import (
-	context "context"
-
+	common "github.com/docker/docker/api/types/common"
 	container "github.com/docker/docker/api/types/container"
+
+	context "context"
 
 	image "github.com/docker/docker/api/types/image"
 
@@ -305,22 +306,22 @@ func (_c *MockClient_ContainerExecAttach_Call) RunAndReturn(run func(context.Con
 }
 
 // ContainerExecCreate provides a mock function with given fields: ctx, _a1, config
-func (_m *MockClient) ContainerExecCreate(ctx context.Context, _a1 string, config container.ExecOptions) (types.IDResponse, error) {
+func (_m *MockClient) ContainerExecCreate(ctx context.Context, _a1 string, config container.ExecOptions) (common.IDResponse, error) {
 	ret := _m.Called(ctx, _a1, config)
 
 	if len(ret) == 0 {
 		panic("no return value specified for ContainerExecCreate")
 	}
 
-	var r0 types.IDResponse
+	var r0 common.IDResponse
 	var r1 error
-	if rf, ok := ret.Get(0).(func(context.Context, string, container.ExecOptions) (types.IDResponse, error)); ok {
+	if rf, ok := ret.Get(0).(func(context.Context, string, container.ExecOptions) (common.IDResponse, error)); ok {
 		return rf(ctx, _a1, config)
 	}
-	if rf, ok := ret.Get(0).(func(context.Context, string, container.ExecOptions) types.IDResponse); ok {
+	if rf, ok := ret.Get(0).(func(context.Context, string, container.ExecOptions) common.IDResponse); ok {
 		r0 = rf(ctx, _a1, config)
 	} else {
-		r0 = ret.Get(0).(types.IDResponse)
+		r0 = ret.Get(0).(common.IDResponse)
 	}
 
 	if rf, ok := ret.Get(1).(func(context.Context, string, container.ExecOptions) error); ok {
@@ -352,33 +353,33 @@ func (_c *MockClient_ContainerExecCreate_Call) Run(run func(ctx context.Context,
 	return _c
 }
 
-func (_c *MockClient_ContainerExecCreate_Call) Return(_a0 types.IDResponse, _a1 error) *MockClient_ContainerExecCreate_Call {
+func (_c *MockClient_ContainerExecCreate_Call) Return(_a0 common.IDResponse, _a1 error) *MockClient_ContainerExecCreate_Call {
 	_c.Call.Return(_a0, _a1)
 	return _c
 }
 
-func (_c *MockClient_ContainerExecCreate_Call) RunAndReturn(run func(context.Context, string, container.ExecOptions) (types.IDResponse, error)) *MockClient_ContainerExecCreate_Call {
+func (_c *MockClient_ContainerExecCreate_Call) RunAndReturn(run func(context.Context, string, container.ExecOptions) (common.IDResponse, error)) *MockClient_ContainerExecCreate_Call {
 	_c.Call.Return(run)
 	return _c
 }
 
 // ContainerInspect provides a mock function with given fields: ctx, containerID
-func (_m *MockClient) ContainerInspect(ctx context.Context, containerID string) (types.ContainerJSON, error) {
+func (_m *MockClient) ContainerInspect(ctx context.Context, containerID string) (container.InspectResponse, error) {
 	ret := _m.Called(ctx, containerID)
 
 	if len(ret) == 0 {
 		panic("no return value specified for ContainerInspect")
 	}
 
-	var r0 types.ContainerJSON
+	var r0 container.InspectResponse
 	var r1 error
-	if rf, ok := ret.Get(0).(func(context.Context, string) (types.ContainerJSON, error)); ok {
+	if rf, ok := ret.Get(0).(func(context.Context, string) (container.InspectResponse, error)); ok {
 		return rf(ctx, containerID)
 	}
-	if rf, ok := ret.Get(0).(func(context.Context, string) types.ContainerJSON); ok {
+	if rf, ok := ret.Get(0).(func(context.Context, string) container.InspectResponse); ok {
 		r0 = rf(ctx, containerID)
 	} else {
-		r0 = ret.Get(0).(types.ContainerJSON)
+		r0 = ret.Get(0).(container.InspectResponse)
 	}
 
 	if rf, ok := ret.Get(1).(func(context.Context, string) error); ok {
@@ -409,12 +410,12 @@ func (_c *MockClient_ContainerInspect_Call) Run(run func(ctx context.Context, co
 	return _c
 }
 
-func (_c *MockClient_ContainerInspect_Call) Return(_a0 types.ContainerJSON, _a1 error) *MockClient_ContainerInspect_Call {
+func (_c *MockClient_ContainerInspect_Call) Return(_a0 container.InspectResponse, _a1 error) *MockClient_ContainerInspect_Call {
 	_c.Call.Return(_a0, _a1)
 	return _c
 }
 
-func (_c *MockClient_ContainerInspect_Call) RunAndReturn(run func(context.Context, string) (types.ContainerJSON, error)) *MockClient_ContainerInspect_Call {
+func (_c *MockClient_ContainerInspect_Call) RunAndReturn(run func(context.Context, string) (container.InspectResponse, error)) *MockClient_ContainerInspect_Call {
 	_c.Call.Return(run)
 	return _c
 }
@@ -468,23 +469,23 @@ func (_c *MockClient_ContainerKill_Call) RunAndReturn(run func(context.Context, 
 }
 
 // ContainerList provides a mock function with given fields: ctx, options
-func (_m *MockClient) ContainerList(ctx context.Context, options container.ListOptions) ([]types.Container, error) {
+func (_m *MockClient) ContainerList(ctx context.Context, options container.ListOptions) ([]container.Summary, error) {
 	ret := _m.Called(ctx, options)
 
 	if len(ret) == 0 {
 		panic("no return value specified for ContainerList")
 	}
 
-	var r0 []types.Container
+	var r0 []container.Summary
 	var r1 error
-	if rf, ok := ret.Get(0).(func(context.Context, container.ListOptions) ([]types.Container, error)); ok {
+	if rf, ok := ret.Get(0).(func(context.Context, container.ListOptions) ([]container.Summary, error)); ok {
 		return rf(ctx, options)
 	}
-	if rf, ok := ret.Get(0).(func(context.Context, container.ListOptions) []types.Container); ok {
+	if rf, ok := ret.Get(0).(func(context.Context, container.ListOptions) []container.Summary); ok {
 		r0 = rf(ctx, options)
 	} else {
 		if ret.Get(0) != nil {
-			r0 = ret.Get(0).([]types.Container)
+			r0 = ret.Get(0).([]container.Summary)
 		}
 	}
 
@@ -516,12 +517,12 @@ func (_c *MockClient_ContainerList_Call) Run(run func(ctx context.Context, optio
 	return _c
 }
 
-func (_c *MockClient_ContainerList_Call) Return(_a0 []types.Container, _a1 error) *MockClient_ContainerList_Call {
+func (_c *MockClient_ContainerList_Call) Return(_a0 []container.Summary, _a1 error) *MockClient_ContainerList_Call {
 	_c.Call.Return(_a0, _a1)
 	return _c
 }
 
-func (_c *MockClient_ContainerList_Call) RunAndReturn(run func(context.Context, container.ListOptions) ([]types.Container, error)) *MockClient_ContainerList_Call {
+func (_c *MockClient_ContainerList_Call) RunAndReturn(run func(context.Context, container.ListOptions) ([]container.Summary, error)) *MockClient_ContainerList_Call {
 	_c.Call.Return(run)
 	return _c
 }
@@ -842,23 +843,23 @@ func (_c *MockClient_ImageImportBlocking_Call) RunAndReturn(run func(context.Con
 }
 
 // ImageInspectWithRaw provides a mock function with given fields: ctx, imageID
-func (_m *MockClient) ImageInspectWithRaw(ctx context.Context, imageID string) (types.ImageInspect, []byte, error) {
+func (_m *MockClient) ImageInspectWithRaw(ctx context.Context, imageID string) (image.InspectResponse, []byte, error) {
 	ret := _m.Called(ctx, imageID)
 
 	if len(ret) == 0 {
 		panic("no return value specified for ImageInspectWithRaw")
 	}
 
-	var r0 types.ImageInspect
+	var r0 image.InspectResponse
 	var r1 []byte
 	var r2 error
-	if rf, ok := ret.Get(0).(func(context.Context, string) (types.ImageInspect, []byte, error)); ok {
+	if rf, ok := ret.Get(0).(func(context.Context, string) (image.InspectResponse, []byte, error)); ok {
 		return rf(ctx, imageID)
 	}
-	if rf, ok := ret.Get(0).(func(context.Context, string) types.ImageInspect); ok {
+	if rf, ok := ret.Get(0).(func(context.Context, string) image.InspectResponse); ok {
 		r0 = rf(ctx, imageID)
 	} else {
-		r0 = ret.Get(0).(types.ImageInspect)
+		r0 = ret.Get(0).(image.InspectResponse)
 	}
 
 	if rf, ok := ret.Get(1).(func(context.Context, string) []byte); ok {
@@ -897,12 +898,12 @@ func (_c *MockClient_ImageInspectWithRaw_Call) Run(run func(ctx context.Context,
 	return _c
 }
 
-func (_c *MockClient_ImageInspectWithRaw_Call) Return(_a0 types.ImageInspect, _a1 []byte, _a2 error) *MockClient_ImageInspectWithRaw_Call {
+func (_c *MockClient_ImageInspectWithRaw_Call) Return(_a0 image.InspectResponse, _a1 []byte, _a2 error) *MockClient_ImageInspectWithRaw_Call {
 	_c.Call.Return(_a0, _a1, _a2)
 	return _c
 }
 
-func (_c *MockClient_ImageInspectWithRaw_Call) RunAndReturn(run func(context.Context, string) (types.ImageInspect, []byte, error)) *MockClient_ImageInspectWithRaw_Call {
+func (_c *MockClient_ImageInspectWithRaw_Call) RunAndReturn(run func(context.Context, string) (image.InspectResponse, []byte, error)) *MockClient_ImageInspectWithRaw_Call {
 	_c.Call.Return(run)
 	return _c
 }
