@@ -8,6 +8,8 @@
     - "provision integration kubernetes"
   variables:
     KUBERNETES_SERVICE_ACCOUNT_OVERWRITE: "k8s-runner-integration-tests-runner-$CI_PIPELINE_ID"
+    KUBERNETES_MEMORY_REQUEST: "2Gi"
+    KUBERNETES_MEMORY_LIMIT: "2Gi"
   before_script:
     - go install gotest.tools/gotestsum@latest
   script:

@@ -196,11 +196,25 @@ func (p *ExecOptions) executeRequest() error {
 }
 
 func init() {
-	runtime.ErrorHandlers = append(runtime.ErrorHandlers, func(err error) {
-		logrus.WithError(err).Error("K8S stream error")
+	runtime.ErrorHandlers = append(runtime.ErrorHandlers, func(_ context.Context, err error, msg string, keysAndValues ...interface{}) {
+		fields := logrus.Fields{}
+		// only report correctly formatted keys and values
+		if len(keysAndValues)%2 == 0 {
+			for i := 0; i < len(keysAndValues)-1; i += 2 {
+				fields[fmt.Sprintf("%v", keysAndValues[i])] = keysAndValues[i+1]
+			}
+		}
+
+		if msg == "" {
+			msg = "K8S stream error"
+		} else {
+			msg = "K8S stream error (" + msg + ")"
+		}
+
+		logrus.WithFields(fields).WithError(err).Error(msg)
 	})
 
-	runtime.PanicHandlers = append(runtime.PanicHandlers, func(r interface{}) {
+	runtime.PanicHandlers = append(runtime.PanicHandlers, func(_ context.Context, r interface{}) {
 		logrus.Errorf("K8S stream panic: %v", r)
 	})
 }

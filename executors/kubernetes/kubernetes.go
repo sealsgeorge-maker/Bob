@@ -21,7 +21,7 @@ import (
 	"time"
 
 	"github.com/docker/cli/cli/config/types"
-	jsonpatch "github.com/evanphx/json-patch"
+	jsonpatch "github.com/evanphx/json-patch/v5"
 	"github.com/jpillora/backoff"
 	api "k8s.io/api/core/v1"
 	kubeerrors "k8s.io/apimachinery/pkg/api/errors"
