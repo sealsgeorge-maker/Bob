@@ -339,10 +339,20 @@ func (b *AbstractShell) downloadAllArtifacts(w ShellWriter, info common.ShellScr
 	return nil
 }
 
-func (b *AbstractShell) writePrepareScript(_ context.Context, w ShellWriter, _ common.ShellScriptInfo) error {
+func (b *AbstractShell) writePrepareScript(_ context.Context, w ShellWriter, info common.ShellScriptInfo) error {
 	w.RmFile(w.TmpFile(gitlabEnvFileName))
-	w.RmFile(w.TmpFile("masking.db"))
+	b.removeMaskingDB(w, info)
 	return nil
+}
+
+// removeMaskingDB removes the masking DB
+// Except on windows, where we can't delete the file, because it's opened by the proxy shell.
+func (b *AbstractShell) removeMaskingDB(w ShellWriter, info common.ShellScriptInfo) {
+	if info.RuntimeOS.IsWin() {
+		// TODO: should we log something to the user?
+		return
+	}
+	w.RmFile(w.TmpFile("masking.db"))
 }
 
 func (b *AbstractShell) writeGetSourcesScript(_ context.Context, w ShellWriter, info common.ShellScriptInfo) error {
@@ -1461,7 +1471,7 @@ func (b *AbstractShell) writeArchiveCacheOnFailureScript(
 
 func (b *AbstractShell) writeCleanupScript(_ context.Context, w ShellWriter, info common.ShellScriptInfo) error {
 	w.RmFile(w.TmpFile(gitlabEnvFileName))
-	w.RmFile(w.TmpFile("masking.db"))
+	b.removeMaskingDB(w, info)
 
 	for _, variable := range info.Build.GetAllVariables() {
 		if !variable.File {

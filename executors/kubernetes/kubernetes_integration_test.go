@@ -3751,7 +3751,7 @@ func testProxyShell(t *testing.T, featureFlagName string, featureFlagValue bool)
 					Script: common.StepScript{
 						"echo in-helper",
 						"echo ::add-mask::in-helper",
-						"echo something in-helper something",
+						"echo 'something in-helper something'",
 						"sleep 1",
 						"[Console]::Error.WriteLine('to stderr in-helper')",
 					},
@@ -3759,8 +3759,9 @@ func testProxyShell(t *testing.T, featureFlagName string, featureFlagValue bool)
 
 				build.Steps[0].Script = common.StepScript{
 					"echo in-main",
+					"echo 'you should not see this: in-helper'",
 					"echo ::add-mask::in-main",
-					"echo something in-main something",
+					"echo 'something in-main something'",
 					"sleep 1",
 					"[Console]::Error.WriteLine('to stderr in-main')",
 				}
@@ -3785,7 +3786,7 @@ func testProxyShell(t *testing.T, featureFlagName string, featureFlagValue bool)
 				Script: common.StepScript{
 					"echo in-helper",
 					"echo ::add-mask::in-helper",
-					"echo something in-helper something",
+					"echo 'something in-helper something'",
 					"ps auxf && pstree",
 					"sleep 1s && echo >&2 to stderr in-helper",
 				},
@@ -3793,8 +3794,9 @@ func testProxyShell(t *testing.T, featureFlagName string, featureFlagValue bool)
 			build.Steps[0].Script = common.StepScript{
 				"sleep 3", // give the service container some time to do things
 				"echo in-main",
+				"echo 'you should not see this: in-helper'",
 				"echo ::add-mask::in-main",
-				"echo something in-main something",
+				"echo 'something in-main something'",
 				"ps auxf && pstree",
 				"sleep 1s && echo >&2 to stderr in-main",
 			}

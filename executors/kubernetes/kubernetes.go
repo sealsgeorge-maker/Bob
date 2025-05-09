@@ -382,13 +382,6 @@ func (s *executor) Prepare(options common.ExecutorPrepareOptions) (err error) {
 
 	imageName := s.options.Image.Name
 
-	if err := s.preflightChecks(); err != nil {
-		return &common.BuildError{
-			Inner:         err,
-			FailureReason: common.RunnerSystemFailure,
-		}
-	}
-
 	s.BuildLogger.Println("Using Kubernetes executor with image", imageName, "...")
 	if !s.Build.IsFeatureFlagOn(featureflags.UseLegacyKubernetesExecutionStrategy) {
 		s.BuildLogger.Println("Using attach strategy to execute scripts...")
@@ -425,16 +418,6 @@ func (s *executor) Prepare(options common.ExecutorPrepareOptions) (err error) {
 	}
 
 	return s.waitForServices(options.Context)
-}
-
-// preflightChecks returns an error for configurations we (currently) don't support
-func (s *executor) preflightChecks() error {
-	if s.Config.IsProxyExec() && s.isWindowsJob() {
-		// For windows, when we run through the proxy-exec, we can't run the cleanup, because the wrapping
-		// gitlab-runner-helper still has the masking db open and thus can't delete it
-		return fmt.Errorf("using proxy-exec with windows is currently not supported")
-	}
-	return nil
 }
 
 func (s *executor) preparePullManager() (pull.Manager, error) {
@@ -493,6 +476,8 @@ func (s *executor) getPullPolicies(imagePullPolicies []common.DockerPullPolicy) 
 }
 
 func (s *executor) setupDefaultExecutorOptions(os string) {
+	s.ExecutorOptions.Shell.RuntimeOS = common.RuntimeOS(os)
+
 	if os == helperimage.OSTypeWindows {
 		s.DefaultBuildsDir = `C:\builds`
 		s.DefaultCacheDir = `C:\cache`
