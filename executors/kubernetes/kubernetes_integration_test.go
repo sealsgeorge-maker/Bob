@@ -3775,6 +3775,17 @@ func testProxyShell(t *testing.T, featureFlagName string, featureFlagValue bool)
 
 			build := getTestBuild(t, common.GetRemoteSuccessfulBuild)
 
+			kubeClient := getTestKubeClusterClient(t)
+			podLabels := build.Runner.Kubernetes.PodLabels
+			podNamespace := build.Runner.Kubernetes.Namespace
+
+			// some random upper boundary, to kill the k8s client in case things go south
+			ctx, cancel := context.WithTimeout(context.TODO(), time.Minute*4)
+			t.Cleanup(cancel)
+
+			podLogs, err := gatherPodLogs(ctx, kubeClient, podNamespace, podLabels)
+			require.NoError(t, err, "error setting up log gatherer")
+
 			buildtest.SetBuildFeatureFlag(build, featureflags.UseTimestamps, true)
 			// This is for exec- vs attach-mode
 			buildtest.SetBuildFeatureFlag(build, featureFlagName, featureFlagValue)
@@ -3862,17 +3873,65 @@ func testProxyShell(t *testing.T, featureFlagName string, featureFlagValue bool)
 				return main, service
 			}(out)
 
-			inHelperCount := strings.Count(mainOut, "in-helper")
-			inMainCount := strings.Count(mainOut, "in-main")
-			inServiceCount := strings.Count(serviceOut, "in-service")
-			assert.Equal(t, 2, inHelperCount, "expected to see %q %d times, saw it %d times", "in-helper", 2, inHelperCount)
-			assert.Equal(t, 2, inMainCount, "expected to see %q %d times, saw it %d times", "in-main", 2, inMainCount)
+			expectCount := func(t *testing.T, expected int, what, content, where string) {
+				t.Helper()
+				actual := strings.Count(content, what)
+				assert.Equal(t, expected, actual, "expected to see %q %d times in %s\n----[logs]----\n%s\n----\n", what, expected, where, content)
+			}
 
-			// CI_DEBUG_SERVICES does not work with FF_USE_LEGACY_KUBERNETES_EXECUTION_STRATEGY
-			if !execMode && !test.disableServices {
-				assert.Contains(t, serviceOut, "in-helper", "should contain un-masked 'in-helper'")
-				assert.Contains(t, serviceOut, "in-main", "should contain un-masked 'in-main'")
-				assert.Equal(t, 1, inServiceCount, "expected to see %q %d times, saw it %d times", "in-service", 1, inServiceCount)
+			{ // check logs in the build trace
+				expectCount(t, 2, "in-main", mainOut, "build-log[main]")
+				expectCount(t, 2, "in-helper", mainOut, "build-log[main]")
+				expectCount(t, 0, "in-service", mainOut, "build-log[main]")
+
+				// CI_DEBUG_SERVICES does not work with FF_USE_LEGACY_KUBERNETES_EXECUTION_STRATEGY
+				if !execMode && !test.disableServices {
+					assert.Contains(t, serviceOut, "in-helper", "should contain un-masked 'in-helper'")
+					assert.Contains(t, serviceOut, "in-main", "should contain un-masked 'in-main'")
+					expectCount(t, 1, "in-service", serviceOut, "build-log[service]")
+				}
+			}
+
+			{ // check logs from the k8s API
+				logs := <-podLogs
+				for container, logs := range logs {
+					assert.NoError(t, logs.error, "gathering logs for container %s", container)
+				}
+
+				// on exec mode, we expect the build & helper container not to expose any logs
+				if execMode {
+					assert.Empty(t, logs["build"].content)
+					assert.Empty(t, logs["helper"].content)
+				} else {
+					expectCount(t, 2, "in-main", logs["build"].content, "container[build]")
+					expectCount(t, 0, "in-service", logs["build"].content, "container[build]")
+					expectCount(t, 0, "in-helper", logs["build"].content, "container[build]")
+
+					expectCount(t, 2, "in-helper", logs["helper"].content, "container[helper]")
+					expectCount(t, 0, "in-service", logs["helper"].content, "container[helper]")
+					expectCount(t, 0, "in-main", logs["helper"].content, "container[helper]")
+				}
+				delete(logs, "build")
+				delete(logs, "helper")
+
+				expectCount(t, 0, "in-helper", logs["init-permissions"].content, "container[init-permissions]")
+				expectCount(t, 0, "in-service", logs["init-permissions"].content, "container[init-permissions]")
+				expectCount(t, 0, "in-main", logs["init-permissions"].content, "container[init-permissions]")
+				delete(logs, "init-permissions")
+
+				if !execMode && !test.disableServices {
+					expectCount(t, 1, "in-service", logs["svc-0"].content, "container[svc-0]")
+					assert.Contains(t, logs["svc-0"].content, "in-main")
+					assert.Contains(t, logs["svc-0"].content, "in-helper")
+				}
+				delete(logs, "svc-0")
+
+				if uidGidLogs, ok := logs["init-build-uid-gid-collector"]; ok {
+					assert.Empty(t, uidGidLogs.content)
+				}
+				delete(logs, "init-build-uid-gid-collector")
+
+				assert.Equal(t, 0, len(logs), "expected no additional container logs: %q", logs)
 			}
 		})
 	}
@@ -4244,4 +4303,110 @@ allocate_memory
 			tc.verifyFn(t, buf.String(), err)
 		})
 	}
+}
+
+// gatherPodLogs returns all container logs for a pod, as soon as all container logs have been consumed.
+func gatherPodLogs(ctx context.Context, client k8s.Interface, namespace string, podLabels map[string]string) (chan map[string]containerLogResponse, error) {
+	ch := make(chan map[string]containerLogResponse, 1)
+	watch, err := client.CoreV1().Pods(namespace).Watch(ctx, metav1.ListOptions{
+		LabelSelector: labels.FormatLabels(podLabels),
+	})
+	if err != nil {
+		return nil, fmt.Errorf("setting up the pod watch in namespace %s with labels %s: %w", namespace, podLabels, err)
+	}
+
+	go func() {
+		podName, containers := func() (string, []string) {
+			defer watch.Stop()
+			for event := range watch.ResultChan() {
+				pod, ok := event.Object.(*v1.Pod)
+				if !ok {
+					continue
+				}
+
+				var containers []string
+				var attachableContainers int
+				for _, c := range slices.Concat(pod.Spec.Containers, pod.Spec.InitContainers) {
+					containers = append(containers, c.Name)
+				}
+
+				allContainerStatuses := slices.Concat(pod.Status.ContainerStatuses, pod.Status.InitContainerStatuses)
+				for _, c := range containers {
+					status := getContainerStatus(allContainerStatuses, c)
+					if status.State.Running != nil || status.State.Terminated != nil {
+						attachableContainers += 1
+					}
+				}
+
+				// We can't get logs for containers that are not running yet. Getting logs from terminated containers is ok.
+				// Thus we wait for all containers to have either terminated or started running.
+				if len(containers) == attachableContainers {
+					return pod.GetName(), containers
+				}
+			}
+			return "", []string{}
+		}()
+
+		logReceivers := map[string]chan containerLogResponse{}
+		for _, container := range containers {
+			logReceivers[container] = gatherContainerLogs(ctx, client, namespace, podName, container)
+		}
+
+		logs := map[string]containerLogResponse{}
+		for name, resp := range logReceivers {
+			logs[name] = <-resp
+		}
+
+		ch <- logs
+		close(ch)
+	}()
+
+	return ch, nil
+}
+
+// gatherContainerLogs returns all logs of a specific container, as soon as all logs have been consumed.
+func gatherContainerLogs(ctx context.Context, client k8s.Interface, namespace, pod, container string) chan containerLogResponse {
+	ch := make(chan containerLogResponse, 1)
+	podID := fmt.Sprintf("%s/%s/%s", namespace, pod, container)
+
+	go func() {
+		log := containerLogResponse{}
+		defer func() {
+			ch <- log
+			close(ch)
+		}()
+
+		req := client.CoreV1().Pods(namespace).GetLogs(pod, &v1.PodLogOptions{Follow: true, Container: container})
+		logs, err := req.Stream(ctx)
+		if err != nil {
+			log.error = fmt.Errorf("setting up log stream for %s: %w", podID, err)
+			return
+		}
+		defer logs.Close()
+
+		buffer := &bytes.Buffer{}
+		_, err = io.Copy(buffer, logs)
+		if err != nil {
+			log.error = fmt.Errorf("copying logs for %s: %w", podID, err)
+			return
+		}
+
+		log.content = buffer.String()
+	}()
+
+	return ch
+}
+
+func getContainerStatus(statuses []v1.ContainerStatus, name string) v1.ContainerStatus {
+	for i := range statuses {
+		if statuses[i].Name == name {
+			return statuses[i]
+		}
+	}
+	return v1.ContainerStatus{}
+}
+
+type containerLogResponse struct {
+	content string
+	error   error
 }
