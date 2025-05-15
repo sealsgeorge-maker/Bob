@@ -257,6 +257,28 @@ Then add the Docker Machine options to your [`MachineOptions` settings in the Gi
      ]
    ```
 
+## Important configuration options
+
+### StopCommandTimeout
+
+The `StopCommandTimeout` option in the `[runners.machine]` section allows you to control how long GitLab Runner waits for the Docker Machine's stop command to complete before attempting to terminate the instance. This can help prevent "zombie" instances in cloud environments:
+
+```toml
+[runners.machine]
+  # ... other options ...
+  # Time in seconds to wait for docker-machine's stop command to complete before terminating the instance
+  StopCommandTimeout = 120
+```
+
+When a runner has completed its work and is being shut down, the following sequence occurs:
+1. GitLab Runner issues a stop command to the instance via Docker Machine
+2. Runner waits for the `StopCommandTimeout` duration for the machine to reach a "stopped" state
+3. If the machine doesn't stop within this timeout, Runner proceeds with terminating the instance
+
+This option is particularly useful for environments where instances occasionally take longer to shut down gracefully, which can result in "zombie" instances if terminated too early.
+
+The default value is 120 seconds (2 minutes), and the minimum recommended value is 30 seconds. If this option is not specified, the built-in default timeout is used.
+
 ## Troubleshooting
 
 When working with the Docker Machine executor, you might encounter the following issues.

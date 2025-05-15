@@ -36,3 +36,29 @@ concurrent = 4
     port = "22"
     user = "root"
     password = "production-server-password"
+
+[[runners]]
+  name = "docker+machine"
+  url = "https://gitlab.com/"
+  token = "TOKEN"
+  executor = "docker+machine"
+  [runners.docker]
+    image = "alpine:latest"
+  [runners.machine]
+    IdleCount = 2
+    IdleTime = 1800
+    MaxBuilds = 10
+    MachineName = "auto-scaling-%s"
+    MachineDriver = "amazonec2"
+    StopCommandTimeout = 120
+    # Time (in seconds) to wait for docker-machine's stop command to complete before terminating the instance
+    # Default is 120 seconds if not specified, and minimum is 30 seconds
+    MachineOptions = [
+      "amazonec2-access-key=ACCESS_KEY",
+      "amazonec2-secret-key=SECRET_KEY",
+      "amazonec2-region=us-east-1",
+      "amazonec2-vpc-id=vpc-id",
+      "amazonec2-subnet-id=subnet-id",
+      "amazonec2-use-private-address=true",
+      "amazonec2-security-group=dockermachine"
+    ]

@@ -789,7 +789,7 @@ func TestAbstractShell_writeCleanupBuildDirectoryScript(t *testing.T) {
 			buildDir:    "build/dir",
 			gitStrategy: "none",
 			setupExpectations: func(m *MockShellWriter) {
-				m.On("Noticef", "Skipping build directory cleanup step")
+				m.On("RmDir", "build/dir")
 			},
 		},
 		{
