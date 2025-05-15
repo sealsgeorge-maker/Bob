@@ -23,6 +23,7 @@ import (
 	"github.com/docker/cli/cli/config/types"
 	jsonpatch "github.com/evanphx/json-patch"
 	"github.com/jpillora/backoff"
+	authorizationv1 "k8s.io/api/authorization/v1"
 	api "k8s.io/api/core/v1"
 	kubeerrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/resource"
@@ -311,6 +312,9 @@ type executor struct {
 
 	podWatcher    podWatcher
 	newPodWatcher func(podWatcherConfig) podWatcher
+	
+	eventWatcher    eventWatcher
+	newEventWatcher func(eventWatcherConfig) eventWatcher
 }
 
 type podWatcher interface {
@@ -330,6 +334,40 @@ type podWatcherConfig struct {
 	labels          map[string]string
 	maxSyncDuration time.Duration
 	retryProvider   retry.Provider
+}
+
+// eventConsumer is an interface for consuming pod events
+type eventConsumer interface {
+	ConsumeEvent(event *api.Event)
+}
+
+// eventWatcher is an interface for watching pod events
+type eventWatcher interface {
+	Start() error
+	Stop()
+	UpdatePodName(string)
+	SetFilterFunc(func(*api.Event) bool)
+	AddEventConsumer(eventConsumer)
+	RemoveEventConsumer(eventConsumer)
+	GetWarningEvents() []*api.Event
+}
+
+// eventWatcherConfig is configuration for setup of a new event watcher
+type eventWatcherConfig struct {
+	ctx             context.Context
+	logger          *buildlogger.Logger
+	kubeClient      kubernetes.Interface
+	namespace       string
+	maxSyncDuration time.Duration
+}
+
+// eventLogWriter is an eventConsumer that writes events to the buildlogger
+type eventLogWriter struct {
+	sink io.Writer
+}
+
+func (e *eventLogWriter) ConsumeEvent(event *api.Event) {
+	_, _ = fmt.Fprintf(e.sink, "%s\t%s\t%s\n", event.Type, event.Reason, event.Message)
 }
 
 type serviceCreateResponse struct {
@@ -413,6 +451,17 @@ func (s *executor) Prepare(options common.ExecutorPrepareOptions) (err error) {
 	})
 	if err := s.podWatcher.Start(); err != nil {
 		return fmt.Errorf("starting pod watcher: %w", err)
+	}
+	
+	s.eventWatcher = s.newEventWatcher(eventWatcherConfig{
+		ctx:             options.Context,
+		logger:          &s.BuildLogger,
+		kubeClient:      s.kubeClient,
+		namespace:       s.configurationOverwrites.namespace,
+		maxSyncDuration: s.Config.Kubernetes.RequestRetryBackoffMax.Get(),
+	})
+	if err := s.eventWatcher.Start(); err != nil {
+		return fmt.Errorf("starting event watcher: %w", err)
 	}
 
 	return s.waitForServices(options.Context)
@@ -585,6 +634,13 @@ func (s *executor) handlePodEvents() error {
 
 func (s *executor) watchPodEvents() error {
 	s.BuildLogger.Println("Subscribing to Kubernetes Pod events...")
+	
+	// If the informer-based approach is enabled, we've already set up the event watcher
+	if s.Build.IsFeatureFlagOn(featureflags.GatherEventsViaInformer) {
+		return nil
+	}
+	
+	// Legacy implementation for when FF_GATHER_EVENTS_VIA_INFORMER is disabled
 	// Continue polling for the status of the pod as that feels more straightforward than
 	// checking for each individual container's status in the events.
 	// It also makes it less likely to break something existing since we get the status of the Pod
@@ -603,6 +659,24 @@ func (s *executor) watchPodEvents() error {
 }
 
 func (s *executor) printPodEvents() {
+	// When FF_GATHER_EVENTS_VIA_INFORMER is enabled, we'll use the event watcher instead
+	if s.Build.IsFeatureFlagOn(featureflags.GatherEventsViaInformer) {
+		wc := s.BuildLogger.Stream(buildlogger.StreamExecutorLevel, buildlogger.Stderr)
+		defer wc.Close()
+
+		w := tabwriter.NewWriter(wc, 3, 1, 3, ' ', 0)
+		_, _ = fmt.Fprintln(w, "Type\tReason\tMessage")
+
+		// Register a consumer to print events as they come in
+		eventWriter := &eventLogWriter{sink: w}
+		s.eventWatcher.AddEventConsumer(eventWriter)
+		
+		// This function will return when the job is done, and the event consumer
+		// will be automatically cleaned up when the event watcher is stopped
+		return
+	}
+
+	// Legacy implementation for when FF_GATHER_EVENTS_VIA_INFORMER is disabled
 	wc := s.BuildLogger.Stream(buildlogger.StreamExecutorLevel, buildlogger.Stderr)
 	defer wc.Close()
 
@@ -627,6 +701,16 @@ func (s *executor) logPodWarningEvents(ctx context.Context, eventType string) {
 		return
 	}
 
+	// If the informer-based approach is enabled, use the EventWatcher
+	if s.Build.IsFeatureFlagOn(featureflags.GatherEventsViaInformer) {
+		warningEvents := s.eventWatcher.GetWarningEvents()
+		for _, event := range warningEvents {
+			s.BuildLogger.Warningln(fmt.Sprintf("Event retrieved from the cluster: %s", event.Message))
+		}
+		return
+	}
+
+	// Legacy implementation for when FF_GATHER_EVENTS_VIA_INFORMER is disabled
 	events, err := retry.WithValueFn(s, func() (*api.EventList, error) {
 		//nolint:gocritic
 		// kubeAPI: events, list, print_pod_warning_events=true
@@ -1251,6 +1335,7 @@ func (s *executor) retrieveShell() (common.Shell, error) {
 
 func (s *executor) Finish(err error) {
 	s.podWatcher.Stop()
+	s.eventWatcher.Stop()
 
 	if IsKubernetesPodNotFoundError(err) {
 		// Avoid an additional error message when trying to
@@ -1981,6 +2066,7 @@ func (s *executor) setupBuildPod(ctx context.Context, initContainers []api.Conta
 
 	// if we need to retry on pull issues, we need to set the new pod name, so that we don't track terminating pods.
 	s.podWatcher.UpdatePodName(podConfig.GetName())
+	s.eventWatcher.UpdatePodName(podConfig.GetName())
 
 	s.BuildLogger.Debugln("Creating build pod")
 
@@ -3250,6 +3336,44 @@ func newExecutor() *executor {
 		}
 
 		return watchers.NewPodWatcher(c.ctx, c.logger, c.kubeClient, c.namespace, c.labels, c.maxSyncDuration)
+	}
+	
+	e.newEventWatcher = func(c eventWatcherConfig) eventWatcher {
+		if !e.Build.IsFeatureFlagOn(featureflags.GatherEventsViaInformer) {
+			return &watchers.NoopEventWatcher{}
+		}
+
+		gvr := metav1.GroupVersionResource{Version: "v1", Resource: "events"}
+		docLink := "https://docs.gitlab.com/runner/executors/kubernetes/#informers"
+
+		for _, verb := range []string{"list", "watch"} {
+			allowed, reason, err := c.kubeClient.AuthorizationV1().SelfSubjectAccessReviews().Create(
+				c.ctx,
+				&authorizationv1.SelfSubjectAccessReview{
+					Spec: authorizationv1.SelfSubjectAccessReviewSpec{
+						ResourceAttributes: &authorizationv1.ResourceAttributes{
+							Namespace: c.namespace,
+							Verb:      verb,
+							Group:     gvr.Group,
+							Version:   gvr.Version,
+							Resource:  gvr.Resource,
+						},
+					},
+				},
+				metav1.CreateOptions{},
+			)
+			
+			if err != nil || !allowed {
+				reasonMsg := reason
+				if err != nil {
+					reasonMsg = err.Error()
+				}
+				c.logger.Warningln(fmt.Sprintf("won't use event informers: %q, see: %s", reasonMsg, docLink))
+				return &watchers.NoopEventWatcher{}
+			}
+		}
+
+		return watchers.NewEventWatcher(c.ctx, c.logger, c.kubeClient, c.namespace, c.maxSyncDuration)
 	}
 
 	e.newLogProcessor = func() logProcessor {
