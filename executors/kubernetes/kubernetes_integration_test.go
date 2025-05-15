@@ -3690,82 +3690,125 @@ func testProxyShell(t *testing.T, featureFlagName string, featureFlagValue bool)
 	//      - https://gitlab.com/gitlab-org/gitlab/-/issues/440824V
 	//    for now, sleeping before writing to stderr seems to ensure it "does the right thing"
 
+	type buildPatch = func(t *testing.T, build *common.Build)
+
+	patches := map[string]buildPatch{}
+	patches["os:windows"] = func(t *testing.T, build *common.Build) {
+		testhelpers.Skip(t, "k8s with windows nodes not available")
+
+		buildtest.SetBuildFeatureFlag(build, featureflags.UsePowershellPathResolver, true)
+		build.Runner.Kubernetes.Image = "registry.gitlab.com/gitlab-org/gitlab-runner/gitlab-runner-helper:x86_64-latest-servercore1809"
+		build.Runner.Kubernetes.NodeSelector = map[string]string{
+			"kubernetes.io/os":                 "windows",
+			"node.kubernetes.io/windows-build": "10.0.17763",
+			"kubernetes.io/arch":               "amd64",
+		}
+
+		// need moar resources
+		build.Runner.Kubernetes.HelperCPULimit = ""
+		build.Runner.Kubernetes.HelperCPURequest = ""
+		build.Runner.Kubernetes.HelperMemoryLimit = ""
+		build.Runner.Kubernetes.HelperMemoryRequest = ""
+		build.Runner.Kubernetes.CPULimit = ""
+		build.Runner.Kubernetes.CPURequest = ""
+		build.Runner.Kubernetes.MemoryLimit = ""
+		build.Runner.Kubernetes.MemoryRequest = ""
+	}
+	patches["ff:disableUmask"] = func(_ *testing.T, build *common.Build) {
+		buildtest.SetBuildFeatureFlag(build, featureflags.DisableUmaskForKubernetesExecutor, true)
+	}
+	patches["podSecContext"] = func(_ *testing.T, build *common.Build) {
+		build.Runner.Kubernetes.PodSecurityContext.RunAsNonRoot = &[]bool{true}[0]
+		build.Runner.Kubernetes.PodSecurityContext.RunAsUser = common.Int64Ptr(1100)
+		build.Runner.Kubernetes.PodSecurityContext.RunAsGroup = common.Int64Ptr(65533)
+		build.Runner.Kubernetes.PodSecurityContext.FSGroup = common.Int64Ptr(65533)
+
+		// We need to set HOME to something writeable, now that the UID/GID was changed. Otherwise the runner would fail
+		// writing temp git configs/locks. Other commands (in the build container) might fail without that, too.
+		build.Variables = append(build.Variables, common.JobVariable{Key: "HOME", Value: "/tmp"})
+	}
+	patches["ff:honorEntrypoint"] = func(_ *testing.T, build *common.Build) {
+		buildtest.SetBuildFeatureFlag(build, featureflags.KubernetesHonorEntrypoint, true)
+	}
+	patches["ff:dumbInit"] = func(_ *testing.T, build *common.Build) {
+		buildtest.SetBuildFeatureFlag(build, featureflags.UseDumbInitWithKubernetesExecutor, true)
+	}
+	patches["shell:pwsh"] = func(t *testing.T, build *common.Build) {
+		build.Runner.Shell = shells.SNPwsh
+		patches["scripts:powershell"](t, build)
+	}
+	patches["shell:powershell"] = func(t *testing.T, build *common.Build) {
+		build.Runner.Shell = shells.SNPowershell
+		patches["scripts:powershell"](t, build)
+	}
+	patches["scripts:powershell"] = func(_ *testing.T, build *common.Build) {
+		build.Hooks = common.Hooks{{
+			Name: common.HookPreGetSourcesScript,
+			Script: common.StepScript{
+				"echo in-helper",
+				"echo ::add-mask::in-helper",
+				"echo 'something in-helper something'",
+				"sleep 1",
+				"[Console]::Error.WriteLine('to stderr in-helper')",
+			},
+		}}
+		build.Steps[0].Script = common.StepScript{
+			"echo in-main",
+			"echo 'you should not see this: in-helper'",
+			"echo ::add-mask::in-main",
+			"echo 'something in-main something'",
+			"sleep 1",
+			"[Console]::Error.WriteLine('to stderr in-main')",
+		}
+	}
+	patches["image:pwsh"] = func(_ *testing.T, build *common.Build) {
+		build.Image.Name = common.TestPwshImage
+	}
+
+	expectCount := func(t *testing.T, expected int, what, content, where string) {
+		t.Helper()
+		actual := strings.Count(content, what)
+		assert.Equal(t, expected, actual, "expected to see %q %d times in %s\n----[logs]----\n%s\n----\n", what, expected, where, content)
+	}
+	expectEmpty := func(t *testing.T, content, where string) {
+		t.Helper()
+		assert.Empty(t, content, "expected %s to be empty, but got\n----[logs]----\n%s\n----\n", where, content)
+	}
+	expectEmptyOrEscCode := func(t *testing.T, content, where string, escapeCodes ...string) {
+		t.Helper()
+		if content == "" {
+			return
+		}
+		assert.Contains(t, escapeCodes, content, "expected %s to be empty or a escape code from %q, but got\n----[logs]----\n%s\n----\n", where, escapeCodes, content)
+	}
+
 	tests := map[string]struct {
-		patchBuild      func(*testing.T, *common.Build)
+		buildPatches    []buildPatch
 		disableServices bool
 	}{
 		"default": {},
 		"with DisableUmask FF": {
-			patchBuild: func(t *testing.T, build *common.Build) {
-				buildtest.SetBuildFeatureFlag(build, featureflags.DisableUmaskForKubernetesExecutor, true)
-			},
+			buildPatches: []buildPatch{patches["ff:disableUmask"]},
 		},
 		"with podSecurityContext": {
-			patchBuild: func(t *testing.T, build *common.Build) {
-				build.Runner.Kubernetes.PodSecurityContext.RunAsNonRoot = &[]bool{true}[0]
-				build.Runner.Kubernetes.PodSecurityContext.RunAsUser = common.Int64Ptr(1100)
-				build.Runner.Kubernetes.PodSecurityContext.RunAsGroup = common.Int64Ptr(65533)
-				build.Runner.Kubernetes.PodSecurityContext.FSGroup = common.Int64Ptr(65533)
-
-				// We need to set HOME to something writeable, now that the UID/GID was changed. Otherwise the runner would fail
-				// writing temp git configs/locks. Other commands (in the build container) might fail without that, too.
-				build.Variables = append(build.Variables, common.JobVariable{Key: "HOME", Value: "/tmp"})
-			},
+			buildPatches: []buildPatch{patches["podSecContext"]},
 		},
 		"with HonorEntrypoint FF": {
-			patchBuild: func(t *testing.T, build *common.Build) {
-				buildtest.SetBuildFeatureFlag(build, featureflags.KubernetesHonorEntrypoint, true)
-			},
+			buildPatches: []buildPatch{patches["ff:honorEntrypoint"]},
 		},
 		"with DumbInit FF": {
-			patchBuild: func(t *testing.T, build *common.Build) {
-				buildtest.SetBuildFeatureFlag(build, featureflags.UseDumbInitWithKubernetesExecutor, true)
-			},
+			buildPatches: []buildPatch{patches["ff:dumbInit"]},
 		},
-		"windows": {
+		"pwsh": {
+			buildPatches: []buildPatch{patches["shell:pwsh"], patches["image:pwsh"]},
+		},
+		"windows, powershell": {
 			disableServices: true, // TODO: are services supported on win & k8s?
-			patchBuild: func(t *testing.T, build *common.Build) {
-				testhelpers.Skip(t, "k8s with windows nodes not available")
-
-				buildtest.SetBuildFeatureFlag(build, featureflags.UsePowershellPathResolver, true)
-				build.Runner.Kubernetes.Image = "registry.gitlab.com/gitlab-org/gitlab-runner/gitlab-runner-helper:x86_64-latest-servercore1809"
-				build.Runner.Kubernetes.NodeSelector = map[string]string{
-					"kubernetes.io/os":                 "windows",
-					"node.kubernetes.io/windows-build": "10.0.17763",
-					"kubernetes.io/arch":               "amd64",
-				}
-				build.Runner.Shell = shells.SNPowershell
-
-				// need moar resources
-				build.Runner.Kubernetes.HelperCPULimit = ""
-				build.Runner.Kubernetes.HelperCPURequest = ""
-				build.Runner.Kubernetes.HelperMemoryLimit = ""
-				build.Runner.Kubernetes.HelperMemoryRequest = ""
-				build.Runner.Kubernetes.CPULimit = ""
-				build.Runner.Kubernetes.CPURequest = ""
-				build.Runner.Kubernetes.MemoryLimit = ""
-				build.Runner.Kubernetes.MemoryRequest = ""
-
-				build.Hooks = common.Hooks{{
-					Name: common.HookPreGetSourcesScript,
-					Script: common.StepScript{
-						"echo in-helper",
-						"echo ::add-mask::in-helper",
-						"echo 'something in-helper something'",
-						"sleep 1",
-						"[Console]::Error.WriteLine('to stderr in-helper')",
-					},
-				}}
-
-				build.Steps[0].Script = common.StepScript{
-					"echo in-main",
-					"echo 'you should not see this: in-helper'",
-					"echo ::add-mask::in-main",
-					"echo 'something in-main something'",
-					"sleep 1",
-					"[Console]::Error.WriteLine('to stderr in-main')",
-				}
-			},
+			buildPatches:    []buildPatch{patches["os:windows"], patches["shell:powershell"]},
+		},
+		"windows, pwsh": {
+			disableServices: true, // TODO: are services supported on win & k8s?
+			buildPatches:    []buildPatch{patches["os:windows"], patches["shell:pwsh"]},
 		},
 	}
 
@@ -3780,7 +3823,7 @@ func testProxyShell(t *testing.T, featureFlagName string, featureFlagValue bool)
 			podNamespace := build.Runner.Kubernetes.Namespace
 
 			// some random upper boundary, to kill the k8s client in case things go south
-			ctx, cancel := context.WithTimeout(context.TODO(), time.Minute*4)
+			ctx, cancel := context.WithTimeout(context.TODO(), time.Minute*5)
 			t.Cleanup(cancel)
 
 			podLogs, err := gatherPodLogs(ctx, kubeClient, podNamespace, podLabels)
@@ -3816,6 +3859,21 @@ func testProxyShell(t *testing.T, featureFlagName string, featureFlagValue bool)
 				Key: "CI_DEBUG_SERVICES", Value: "true",
 			})
 
+			for _, patch := range test.buildPatches {
+				patch(t, build)
+			}
+
+			isPowershell := build.Runner.Shell == shells.SNPowershell
+			execMode := build.IsFeatureFlagOn(featureflags.UseLegacyKubernetesExecutionStrategy)
+
+			if execMode {
+				// All b0rken on attach mode, work with exec mode, tho
+				//	https://gitlab.com/gitlab-org/gitlab-runner/-/issues/38731
+				build.Runner.RunnerSettings.BuildsDir = "/some other dir/builds"
+				build.Runner.RunnerSettings.Kubernetes.ScriptsBaseDir = "/some other/scripts dir"
+				build.Runner.RunnerSettings.Kubernetes.LogsBaseDir = "/some other/logs dir"
+			}
+
 			if !test.disableServices {
 				projectSlug, err := build.ProjectSlug()
 				require.NoError(t, err, "getting project slug")
@@ -3844,51 +3902,28 @@ func testProxyShell(t *testing.T, featureFlagName string, featureFlagValue bool)
 				}
 			}
 
-			if patcher := test.patchBuild; patcher != nil {
-				patcher(t, build)
-			}
-
-			execMode := build.IsFeatureFlagOn(featureflags.UseLegacyKubernetesExecutionStrategy)
-
-			if execMode {
-				// All b0rken on attach mode, work with exec mode, tho
-				//	https://gitlab.com/gitlab-org/gitlab-runner/-/issues/38731
-				build.Runner.RunnerSettings.BuildsDir = "/some other dir/builds"
-				build.Runner.RunnerSettings.Kubernetes.ScriptsBaseDir = "/some other/scripts dir"
-				build.Runner.RunnerSettings.Kubernetes.LogsBaseDir = "/some other/logs dir"
-			}
-
-			out, err := buildtest.RunBuildReturningOutput(t, build)
-			assert.NoError(t, err)
-
-			mainOut, serviceOut := func(s string) (string, string) {
-				main, service, nl := "", "", "\n"
-				for _, l := range strings.Split(s, nl) {
-					if strings.Contains(l, "[service:") {
-						service += l + nl
-						continue
-					}
-					main += l + nl
-				}
-				return main, service
-			}(out)
-
-			expectCount := func(t *testing.T, expected int, what, content, where string) {
-				t.Helper()
-				actual := strings.Count(content, what)
-				assert.Equal(t, expected, actual, "expected to see %q %d times in %s\n----[logs]----\n%s\n----\n", what, expected, where, content)
-			}
-
 			{ // check logs in the build trace
-				expectCount(t, 2, "in-main", mainOut, "build-log[main]")
-				expectCount(t, 2, "in-helper", mainOut, "build-log[main]")
-				expectCount(t, 0, "in-service", mainOut, "build-log[main]")
+				buildLog, err := buildtest.RunBuildReturningOutput(t, build)
+				assert.NoError(t, err)
+
+				mainLog, serviceLog := func(combinedLogs string) (string, string) {
+					svcMarker := "[service:"
+					logs := map[bool]string{false: "", true: ""}
+					for _, l := range strings.Split(combinedLogs, "\n") {
+						logs[strings.Contains(l, svcMarker)] += l + "\n"
+					}
+					return logs[false], logs[true]
+				}(buildLog)
+
+				expectCount(t, 2, "in-main", mainLog, "build-log[main]")
+				expectCount(t, 2, "in-helper", mainLog, "build-log[main]")
+				expectCount(t, 0, "in-service", mainLog, "build-log[main]")
 
 				// CI_DEBUG_SERVICES does not work with FF_USE_LEGACY_KUBERNETES_EXECUTION_STRATEGY
 				if !execMode && !test.disableServices {
-					assert.Contains(t, serviceOut, "in-helper", "should contain un-masked 'in-helper'")
-					assert.Contains(t, serviceOut, "in-main", "should contain un-masked 'in-main'")
-					expectCount(t, 1, "in-service", serviceOut, "build-log[service]")
+					assert.Contains(t, serviceLog, "in-helper", "should contain un-masked 'in-helper'")
+					assert.Contains(t, serviceLog, "in-main", "should contain un-masked 'in-main'")
+					expectCount(t, 1, "in-service", serviceLog, "build-log[service]")
 				}
 			}
 
@@ -3898,10 +3933,12 @@ func testProxyShell(t *testing.T, featureFlagName string, featureFlagValue bool)
 					assert.NoError(t, logs.error, "gathering logs for container %s", container)
 				}
 
-				// on exec mode, we expect the build & helper container not to expose any logs
-				if execMode {
-					assert.Empty(t, logs["build"].content)
-					assert.Empty(t, logs["helper"].content)
+				// in exec mode or with powershell, we expect the build & helper container not to expose any logs
+				if execMode || isPowershell {
+					expectEmpty(t, logs["build"].content, "container[build]")
+					// "\x1b[?1h" is the VT100 escape code to switch to application mode / setappl DECCKM.
+					// Git might produce that.
+					expectEmptyOrEscCode(t, logs["helper"].content, "container[helper]", "\x1b[?1h")
 				} else {
 					expectCount(t, 2, "in-main", logs["build"].content, "container[build]")
 					expectCount(t, 0, "in-service", logs["build"].content, "container[build]")
@@ -3927,7 +3964,7 @@ func testProxyShell(t *testing.T, featureFlagName string, featureFlagValue bool)
 				delete(logs, "svc-0")
 
 				if uidGidLogs, ok := logs["init-build-uid-gid-collector"]; ok {
-					assert.Empty(t, uidGidLogs.content)
+					expectEmpty(t, uidGidLogs.content, "container[init-build-uid-gid-collector]")
 				}
 				delete(logs, "init-build-uid-gid-collector")
 
