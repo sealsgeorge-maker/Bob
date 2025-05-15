@@ -2451,12 +2451,6 @@ func doPodSpecMerge(original []byte, spec common.KubernetesPodSpec) ([]byte, err
 		}
 
 		if err != nil {
-			// Check if the error is a test failure
-			if strings.Contains(err.Error(), "test failed") {
-				// Log the error but continue without failing
-				logrus.Warningf("JSON patch test operation failed: %v, skipping patch", err)
-				return original, nil
-			}
 			return nil, err
 		}
 	case common.PatchTypeMergePatchType:

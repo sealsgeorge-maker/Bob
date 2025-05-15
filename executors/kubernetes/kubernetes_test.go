@@ -7499,64 +7499,6 @@ containers:
 			},
 			expectedErr: fmt.Errorf("unsupported patch type unknown"),
 		},
-		"json patch with failed test operation": {
-			getOriginal: func() *api.PodSpec {
-				return &api.PodSpec{
-					NodeName: "my-node-name",
-					Containers: []api.Container{
-						{
-							Name: "build",
-						},
-					},
-				}
-			},
-			podSpec: common.KubernetesPodSpec{
-				Patch: `
-[
-	{ "op": "test", "path": "/containers/0/name", "value": "some-other-name" },
-	{ "op": "add", "path": "/containers/0/command", "value": ["echo", "hello"] }
-]
-`,
-				PatchType: common.PatchTypeJSONPatchType,
-			},
-			verifyFn: func(t *testing.T, patchedPodSpec *api.PodSpec) {
-				// The 'test' operation fails so the pod spec should remain unchanged
-				assert.NotNil(t, patchedPodSpec)
-				assert.Equal(t, "my-node-name", patchedPodSpec.NodeName)
-				assert.Len(t, patchedPodSpec.Containers, 1)
-				assert.Equal(t, "build", patchedPodSpec.Containers[0].Name)
-				assert.Empty(t, patchedPodSpec.Containers[0].Command, "command should not be added because test operation failed")
-			},
-		},
-		"json patch with successful test operation": {
-			getOriginal: func() *api.PodSpec {
-				return &api.PodSpec{
-					NodeName: "my-node-name",
-					Containers: []api.Container{
-						{
-							Name: "build",
-						},
-					},
-				}
-			},
-			podSpec: common.KubernetesPodSpec{
-				Patch: `
-[
-	{ "op": "test", "path": "/containers/0/name", "value": "build" },
-	{ "op": "add", "path": "/containers/0/command", "value": ["echo", "hello"] }
-]
-`,
-				PatchType: common.PatchTypeJSONPatchType,
-			},
-			verifyFn: func(t *testing.T, patchedPodSpec *api.PodSpec) {
-				// The test should pass and the pod spec should be modified
-				assert.NotNil(t, patchedPodSpec)
-				assert.Equal(t, "my-node-name", patchedPodSpec.NodeName)
-				assert.Len(t, patchedPodSpec.Containers, 1)
-				assert.Equal(t, "build", patchedPodSpec.Containers[0].Name)
-				assert.Equal(t, []string{"echo", "hello"}, patchedPodSpec.Containers[0].Command, "command should be added")
-			},
-		},
 	}
 
 	for tn, tc := range tests {
