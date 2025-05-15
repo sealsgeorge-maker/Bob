@@ -166,7 +166,7 @@ To learn more about Helm chart caching, see [`values.yaml`](https://gitlab.com/g
   You can use persistent volume claims (PVCs) for caching if none of the object storage options work for you.
 
   To configure your cache to use a PVC:
-  
+
   1. [Create a PVC](https://kubernetes.io/docs/concepts/storage/persistent-volumes/#persistentvolumeclaims) in the namespace where job pods will run.
   
      {{< alert type="note" >}}

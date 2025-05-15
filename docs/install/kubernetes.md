@@ -69,9 +69,10 @@ runnerToken: "glrt-xxxxxxxxxxxxxxxxxxxx"
 ```
 
 To obtain this token:
+
 1. Go to the GitLab UI (Admin Area, Group settings, or Project settings)
-2. Create a new runner
-3. Copy the runner authentication token
+1. Create a new runner
+1. Copy the runner authentication token
 
 For security, store this token in a Kubernetes secret instead of directly in `values.yaml`:
 
@@ -95,8 +96,8 @@ secrets: [gitlab-runner-secret]
 The parameter `runnerRegistrationToken` is deprecated and scheduled for removal in GitLab 20.0. If you see this in examples or existing configurations, you should:
 
 1. Replace it with a runner authentication token
-2. Use the `runnerToken` field instead of `runnerRegistrationToken`
-3. Remove any workflow that depends on runner registration tokens
+1. Use the `runnerToken` field instead of `runnerRegistrationToken`
+1. Remove any workflow that depends on runner registration tokens
 
 ### Common Misconceptions
 

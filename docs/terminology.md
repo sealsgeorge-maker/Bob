@@ -12,8 +12,6 @@ title: GitLab Runner Terminology
 
 {{< /details >}}
 
-# GitLab Runner Terminology
-
 This glossary provides clear definitions for terms commonly used in GitLab Runner documentation and interfaces. Understanding these terms will help you navigate configuration and troubleshooting more effectively.
 
 ## Core Concepts
@@ -52,7 +50,7 @@ This glossary provides clear definitions for terms commonly used in GitLab Runne
 
 Below is a simplified diagram showing the relationship between the different components:
 
-```
+```text
 ┌──────────────────────────────────┐
 │ GitLab Instance                  │
 │                                  │
@@ -104,7 +102,7 @@ Below is a simplified diagram showing the relationship between the different com
 
 When using Kubernetes and Helm charts for GitLab Runner deployment:
 
-```
+```text
 ┌───────────────────────────────┐
 │ GitLab UI or API              │
 │                               │
