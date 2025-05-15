@@ -260,6 +260,40 @@ runners:
 For more information, see the advanced configuration information about the
 [`[runners.kubernetes]`](../configuration/advanced-configuration.md#the-runnerskubernetes-section) section.
 
+## Token Management in Helm Charts
+
+When configuring GitLab Runner with Helm charts, understanding the token system is crucial:
+
+### Runner Authentication Token
+
+The `runnerToken` parameter in your Helm chart's `values.yaml` file should be set to a runner authentication token (prefixed with `glrt-`):
+
+```yaml
+runnerToken: "glrt-xxxxxxxxxxxxxxxxxxxx"
+```
+
+You can obtain this token by:
+1. Creating a runner in the GitLab UI (Admin Area, Group settings, or Project settings)
+2. Copying the runner authentication token provided after creation
+
+For security best practices, you can store this token in a Kubernetes secret:
+
+```shell
+# Create the secret containing the runner authentication token
+kubectl create secret generic gitlab-runner-secret \
+  --namespace <NAMESPACE> \
+  --from-literal=runner-token=glrt-xxxxxxxxxxxxxxxxxxxx
+
+# Reference the secret in values.yaml
+runnerRegistrationToken: ""
+runnerToken: ""
+secrets: [gitlab-runner-secret]
+```
+
+### Deprecated Registration Tokens
+
+The `runnerRegistrationToken` parameter is deprecated and scheduled for removal in GitLab 20.0. Do not use this parameter for new configurations.
+
 ## Use an image from a private registry
 
 To use an image from a private registry, configure `imagePullSecrets`.

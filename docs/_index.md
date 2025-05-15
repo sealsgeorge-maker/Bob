@@ -12,7 +12,9 @@ title: GitLab Runner
 
 {{< /details >}}
 
-GitLab Runner is an application that works with GitLab CI/CD to run jobs in a pipeline.
+GitLab Runner is an application that works with GitLab CI/CD to run jobs in a pipeline. 
+
+For a comprehensive understanding of GitLab Runner concepts and terminology, see our [GitLab Runner Terminology](terminology.md) guide.
 
 ## Use self-managed runners
 
@@ -185,7 +187,7 @@ sequenceDiagram
     participant Executor
 
     opt registration
-      GitLabRunner ->>+ GitLab: POST /api/v4/runners with registration_token
+      GitLabRunner ->>+ GitLab: POST /api/v4/runners with runner authentication token
       GitLab -->>- GitLabRunner: Registered with runner_token
     end
 
@@ -200,17 +202,46 @@ sequenceDiagram
     end
 ```
 
+## Token Management
+
+Understanding the different types of tokens used with GitLab Runner is crucial for proper configuration:
+
+### Runner Authentication Tokens
+
+- **Format**: Prefixed with `glrt-`
+- **Purpose**: Authenticate a runner with GitLab 
+- **Creation**: Generated when you create a runner through the GitLab UI or API
+- **Usage**: Used in the `runnerToken` field in Helm charts and the `token` field in `config.toml`
+- **Best Practice**: Store securely and use for all new runner configurations
+
+### Runner Registration Tokens (Deprecated)
+
+- **Purpose**: Previously used to register runners with GitLab
+- **Status**: Deprecated and scheduled for removal in GitLab 20.0
+- **Replacement**: Use runner authentication tokens instead
+
+### Job Tokens
+
+- **Purpose**: Used by the runner to authenticate with GitLab during job execution
+- **Creation**: Generated automatically by GitLab for each job
+- **Scope**: Only valid for the duration of the job
+
+For more details on token management, see our [Runner Terminology](terminology.md#token-types) page.
+
 ## Glossary
 
-This glossary provides definitions for terms related to GitLab Runner.
+For a comprehensive list of terms and their definitions, see our [Runner Terminology](terminology.md) page.
+
+Here are the key terms related to GitLab Runner:
 
 - **GitLab Runner**: The application that you install that executes GitLab CI jobs on a target computing platform.
 - **runner configuration**: A single `[[runner]]` entry in the `config.toml` that displays as a **runner** in the UI.
-- **runner manager**: The process that reads the `config.toml` and runs all the runner configurations concurrently.
+- **runner manager**: The process that reads the `config.toml` and runs all the runner configurations concurrently. In autoscaling scenarios, it's responsible for creating and managing multiple runner instances.
 - **runner**: The process that executes the job on a selected machine.
   Depending on the type of executor, this machine could be local to the runner manager (`shell` or `docker` executor) or a remote machine created by an autoscaler (`docker-autoscaler` or `kubernetes`).
 - **machine**: A virtual machine (VM) or pod that the runner operates in.
   GitLab Runner automatically generates a unique, persistent machine ID so that when multiple machines are given the same runner configuration, jobs can be routed separately but the runner configurations are grouped in the UI.
+- **executor**: The component that defines the environment where your CI/CD jobs run (Docker, Kubernetes, Shell, etc.)
 
 See also the official [GitLab Word List](https://docs.gitlab.com/development/documentation/styleguide/word_list/#gitlab-runner) and the GitLab Architecture entry for [GitLab Runner](https://docs.gitlab.com/development/architecture/#gitlab-runner).
 
