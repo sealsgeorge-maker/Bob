@@ -236,7 +236,17 @@ func (b *BashWriter) DotEnvVariables(baseFilename string, variables map[string]s
 func (b *BashWriter) SourceEnv(pathname string) {
 	b.Linef("mkdir -p %q", helpers.ToSlash(b.TemporaryPath))
 	b.Linef("touch %q", pathname)
-	b.Linef(`while read -r line; do export "$line"; done < %q`, pathname)
+	// Fix for issue #38776: properly handle quoted values in GITLAB_ENV
+	// We use a more sophisticated approach that parses each line, extracts the variable name and value,
+	// and then correctly sets the variable without preserving the quotes from GITLAB_ENV file
+	b.Linef(`while IFS= read -r line; do
+		if [[ "$line" =~ ^([^=]+)=(.*)$ ]]; then
+			var_name="${BASH_REMATCH[1]}"
+			var_value="${BASH_REMATCH[2]}"
+			# This eval properly handles the quoted values
+			eval "export $var_name=$var_value"
+		fi
+	done < %q`, pathname)
 }
 
 func (b *BashWriter) IfDirectory(path string) {
