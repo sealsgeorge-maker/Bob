@@ -110,7 +110,7 @@ You can either:
 
 | Resource | Verb (Optional Feature/Config Flags) |
 |----------|-------------------------------|
-| events | list (`print_pod_warning_events=true`), watch (`FF_PRINT_POD_EVENTS=true`) |
+| events | list (`print_pod_warning_events=true`, `FF_GATHER_EVENTS_VIA_INFORMER=true`), watch (`FF_PRINT_POD_EVENTS=true`, `FF_GATHER_EVENTS_VIA_INFORMER=true`) |
 | namespaces | create (`kubernetes.NamespacePerJob=true`), delete (`kubernetes.NamespacePerJob=true`) |
 | pods | create, delete, get, list ([using Informers](#informers)), watch ([using Informers](#informers), `FF_KUBERNETES_HONOR_ENTRYPOINT=true`, `FF_USE_LEGACY_KUBERNETES_EXECUTION_STRATEGY=false`) |
 | pods/attach | create (`FF_USE_LEGACY_KUBERNETES_EXECUTION_STRATEGY=false`), delete (`FF_USE_LEGACY_KUBERNETES_EXECUTION_STRATEGY=false`), get (`FF_USE_LEGACY_KUBERNETES_EXECUTION_STRATEGY=false`), patch (`FF_USE_LEGACY_KUBERNETES_EXECUTION_STRATEGY=false`) |
@@ -333,6 +333,7 @@ Use the following settings in the `config.toml` file to configure the Kubernetes
 | `logs_base_dir` | Base directory to be prepended to the generated path to store build logs. For more information, see [Change the base directory for build logs and scripts](#change-the-base-directory-for-build-logs-and-scripts).|
 | `scripts_base_dir` | Base directory to be prepended to the generated path to store build scripts. For more information, see [Change the base directory for build logs and scripts](#change-the-base-directory-for-build-logs-and-scripts).|
 | `print_pod_warning_events` | When enabled, this feature retrieves all warning events associated with the pod when jobs fail. This functionality is enabled by default and requires a service account with at least [`events: list` permissions](#configure-runner-api-permissions).|
+| `gather_events_via_informer` | When enabled, uses an informer-based approach to collect Kubernetes pod events instead of direct API requests. This feature improves efficiency by using the Kubernetes informer pattern to watch for events rather than polling. |
 
 ### Configuration example
 
@@ -1667,6 +1668,44 @@ gitlab-runner register --kubernetes-host_aliases '[{"ip":"192.168.1.100","hostna
 ```
 
 ## Volumes
+
+### Use informer-based event collection
+
+{{< history >}}
+
+- [Introduced](https://gitlab.com/gitlab-org/gitlab-runner/-/issues/38790) in GitLab Runner 17.10.
+
+{{< /history >}}
+
+GitLab Runner can use two approaches to collect Kubernetes pod events: 
+
+1. Direct API requests (default)
+2. Informer-based approach (via feature flag)
+
+The informer-based approach is more efficient and reduces load on the Kubernetes API server by using a client-side cache and watch mechanism. This approach can be enabled with the `FF_GATHER_EVENTS_VIA_INFORMER` feature flag.
+
+When enabled, Runner uses a Kubernetes informer to watch for pod events instead of making direct API requests. This provides several benefits:
+
+- Reduced API server load
+- More efficient event collection
+- Real-time event processing
+- Better error detection and reporting
+
+To use the informer-based approach, add the feature flag to your Runner configuration:
+
+```toml
+[[runners]]
+  environment = ["FF_GATHER_EVENTS_VIA_INFORMER=true"]
+  # ... other configuration
+```
+
+When using this feature, the Runner needs the following permissions:
+
+```yaml
+- apiGroups: [""]
+  resources: ["events"]
+  verbs: ["list", "watch"]
+```
 
 ### Using the cache with the Kubernetes executor
 

@@ -50,6 +50,7 @@ const (
 	UseFleetingAcquireHeartbeats         string = "FF_USE_FLEETING_ACQUIRE_HEARTBEATS"
 	UseExponentialBackoffStageRetry      string = "FF_USE_EXPONENTIAL_BACKOFF_STAGE_RETRY"
 	UseAdaptiveRequestConcurrency        string = "FF_USE_ADAPTIVE_REQUEST_CONCURRENCY"
+	GatherEventsViaInformer              string = "FF_GATHER_EVENTS_VIA_INFORMER"
 )
 
 type FeatureFlag struct {
@@ -71,6 +72,12 @@ var flags = []FeatureFlag{
 		DefaultValue: false,
 		Deprecated:   true,
 		Description:  "FF_TEST_FEATURE is a feature flag that is used to test the feature flag functionality in tests.",
+	},
+	{
+		Name:         GatherEventsViaInformer,
+		DefaultValue: false,
+		Deprecated:   false,
+		Description:  "When enabled, uses an informer-based approach to collect Kubernetes pod events instead of direct API requests.",
 	},
 	{
 		Name:            NetworkPerBuild,
