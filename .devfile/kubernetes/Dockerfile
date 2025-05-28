@@ -11,3 +11,14 @@ ENV PATH="~/go/bin:${PATH}"
 
 # Install Golang software
 RUN go install github.com/magefile/mage@latest
+
+# Create startup script to run Docker daemon in background in home directory
+RUN mkdir -p ~/bin && \
+    echo '#!/bin/bash' > ~/bin/entrypoint.sh && \
+    echo 'sudo dockerd &' >> ~/bin/entrypoint.sh && \
+    echo 'exec "$@"' >> ~/bin/entrypoint.sh && \
+    chmod +x ~/bin/entrypoint.sh
+
+# Set the entrypoint script - use absolute path that will be expanded at runtime
+ENTRYPOINT ["/bin/bash", "-c", "~/bin/entrypoint.sh"]
+CMD ["bash"]
