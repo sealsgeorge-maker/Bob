@@ -24,7 +24,7 @@ func (b *Build) UseNativeSteps() bool {
 const (
 	defaultStepRunnerImage   = "registry.gitlab.com/gitlab-org/step-runner"
 	stepRunnerModule         = "gitlab.com/gitlab-org/step-runner"
-	defaultStepRunnerVersion = "0.4" // only necessary in unit tests in Go versions < 1.24
+	defaultStepRunnerVersion = "0.10.0"
 )
 
 // getModuleDependencyVersion returns the version of the specific module dependency against which the running binary was
@@ -54,17 +54,5 @@ func (r *RunnerSettings) GetStepRunnerImage() string {
 		return r.StepRunnerImage
 	}
 
-	stepRunnerVersion := getMajorMinorVersion(getModuleDependencyVersion(stepRunnerModule, defaultStepRunnerVersion))
-
-	return fmt.Sprintf("%s:%s", defaultStepRunnerImage, stepRunnerVersion)
-}
-
-func getMajorMinorVersion(version string) string {
-	versions := strings.Split(version, ".")
-	switch len(versions) {
-	case 1:
-		return versions[0]
-	default:
-		return strings.Join(versions[0:2], ".")
-	}
+	return fmt.Sprintf("%s:%s", defaultStepRunnerImage, defaultStepRunnerVersion)
 }

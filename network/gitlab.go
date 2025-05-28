@@ -17,7 +17,6 @@ import (
 	"time"
 
 	"github.com/sirupsen/logrus"
-
 	"gitlab.com/gitlab-org/gitlab-runner/common"
 	"gitlab.com/gitlab-org/gitlab-runner/helpers"
 	"gitlab.com/gitlab-org/gitlab-runner/helpers/featureflags"
@@ -613,6 +612,29 @@ func (n *GitLabClient) RequestJob(
 		}
 		addTLSData(&response, tlsData)
 
+		/*
+			This works.
+
+			my_normal_job:
+			  image: alpine:3.21
+			  tags: [cam-jobs]
+			  script: echo 'Sheepies go ${{inputs.animals.sheep}}'
+
+			output: Sheepies go baaaaa!
+		*/
+		//structy, err := structpb.NewStruct(map[string]any{"sheep": "baaaaa!"})
+		//if err != nil {
+		//	config.Log().WithError(err).Errorln("Error on creating a stub input struct")
+		//	return nil, false
+		//}
+		//
+		//response.Inputs = common.JobInputs{
+		//	{
+		//		Key:       "animals",
+		//		Value:     structpb.NewStructValue(structy),
+		//		Sensitive: false,
+		//	},
+		//}
 		return &response, true
 	case http.StatusForbidden:
 		logger.WithField("status", statusText).Errorln("Checking for jobs...", "forbidden")

@@ -1094,6 +1094,16 @@ func (b *AbstractShell) writeUserScript(
 	}
 
 	script := scriptStep.Script
+
+	for i, s := range script {
+		expanded, err := info.Build.Inputs.ExpandValue(s)
+		if err != nil {
+			return fmt.Errorf("expanding user script: %w", err)
+		}
+
+		script[i] = expanded
+	}
+
 	// handles the release yaml field that gets converted to a step by the backend
 	if scriptStep.Name == "release" {
 		for i, s := range scriptStep.Script {
