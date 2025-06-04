@@ -781,6 +781,18 @@ func (b *AbstractShell) setupTemplateDir(w ShellWriter, build *common.Build, pro
 	w.Command("git", "config", "-f", templateFile, "credential.interactive", "never")
 	w.Command("git", "config", "-f", templateFile, "gc.autoDetach", "false")
 
+	if build.IsFeatureFlagOn(featureflags.UseGitalyCorrelationId) {
+		// Gitaly correlation ID of format :- "ProjectID-JobID-CommitID[0:8]-timestamp"
+    	GitalyCorrelationID := fmt.Sprintf("%d-%d-%s-%d",
+			build.JobInfo.ProjectID,
+			build.ID,
+			build.GitInfo.Sha[0:8],
+			time.Now().Unix(),
+		)
+		w.Command("git", "config", "-f", templateFile, "http.extraHeader", fmt.Sprintf("X-Gitaly-Correlation-ID: %s", GitalyCorrelationID))
+		w.Noticef("Gitaly correlation ID: %s", gitalyCorrelationID)
+	}
+
 	if build.IsFeatureFlagOn(featureflags.UseGitBundleURIs) {
 		w.Command("git", "config", "-f", templateFile, "transfer.bundleURI", "true")
 	}
