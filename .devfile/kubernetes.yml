@@ -5,12 +5,3 @@ components:
       gl/inject-editor: true
     container:
       image: "registry.gitlab.com/gitlab-org/ci-cd/runner-tools/workspaces/josephburnett:kubernetes"
-commands:
-  - id: start-docker-daemon
-    exec:
-      component: development-environment
-      commandLine: "sudo dockerd &"
-      workingDir: /
-#events:
-#  postStart:
-#    - start-docker-daemon
