@@ -787,7 +787,7 @@ func (b *AbstractShell) setupTemplateDir(w ShellWriter, build *common.Build, pro
 			build.JobInfo.ProjectID,
 			build.ID,
 			build.GitInfo.Sha[0:8],
-			time.Now().Unix(),
+			time.Now().UTC().Unix(),
 		)
 		w.Command("git", "config", "-f", templateFile, "http.extraHeader", fmt.Sprintf("X-Gitaly-Correlation-ID: %s", gitalyCorrelationID))
 		w.Noticef("Gitaly correlation ID: %s", gitalyCorrelationID)
