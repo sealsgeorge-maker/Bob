@@ -11,6 +11,6 @@ commands:
       component: development-environment
       commandLine: "sudo dockerd &"
       workingDir: /
-events:
-  postStart:
-    - start-docker-daemon
+#events:
+#  postStart:
+#    - start-docker-daemon
