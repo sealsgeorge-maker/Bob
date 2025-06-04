@@ -420,7 +420,7 @@ var flags = []FeatureFlag{
 		Name:         UseGitalyCorrelationId,
 		DefaultValue: true,
 		Deprecated:   false,
-		Description: "When enabled adds `X-Gitaly-Correlation-ID` header with format `{ProjectID}-{JobID}-{CommitSHA[0:8]}-{Timestamp}` to all Git HTTP requests, enabling request tracing through Gitaly logs." + "When `false` , Git operations execute without Gitaly Correlation ID headers.",
+		Description: "When enabled adds `X-Gitaly-Correlation-ID` header with format `{ProjectID}-{JobID}-{CommitSHA[0:8]}-{Timestamp}` to all Git HTTP requests, enabling request tracing through Gitaly logs. " + "When `false` , Git operations execute without Gitaly Correlation ID headers.",
 	},
 }
 
