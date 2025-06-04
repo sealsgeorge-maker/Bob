@@ -782,6 +782,7 @@ func (b *AbstractShell) setupTemplateDir(w ShellWriter, build *common.Build, pro
 	w.Command("git", "config", "-f", templateFile, "gc.autoDetach", "false")
 
 	if build.IsFeatureFlagOn(featureflags.UseGitalyCorrelationId) {
+
 		// Gitaly correlation ID of format :- "ProjectID-JobID-CommitID[0:8]-timestamp"
 		gitalyCorrelationID := fmt.Sprintf("%d-%d-%s-%d",
 			build.JobInfo.ProjectID,
