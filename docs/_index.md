@@ -12,7 +12,7 @@ title: GitLab Runner
 
 {{< /details >}}
 
-GitLab Runner is an application that works with GitLab CI/CD to run jobs in a pipeline.
+GitLab Runner is an application that works with GitLab CI/CD to run jobs in a pipeline. Docs change.
 
 ## Use self-managed runners
 
