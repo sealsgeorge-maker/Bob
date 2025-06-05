@@ -262,7 +262,8 @@ For more information, see the advanced configuration information about the
 
 ## Use an image from a private registry
 
-To access private container registries, the GitLab Runner process can use [statically defined credentials, credentials store's or credential helpers](https://docs.gitlab.com/ci/docker/using_docker_images/#access-an-image-from-a-private-container-registry)
+To access private container registries, the GitLab Runner process can use
+[statically defined credentials, credentials stores, or credential helpers](https://docs.gitlab.com/ci/docker/using_docker_images/#access-an-image-from-a-private-container-registry).
 
 ## Access GitLab with a custom certificate
 
