@@ -780,7 +780,6 @@ func (b *AbstractShell) setupTemplateDir(w ShellWriter, build *common.Build, pro
 	w.Command("git", "config", "-f", templateFile, "fetch.recurseSubmodules", "false")
 	w.Command("git", "config", "-f", templateFile, "credential.interactive", "never")
 	w.Command("git", "config", "-f", templateFile, "gc.autoDetach", "false")
-
 	if build.IsFeatureFlagOn(featureflags.UseGitalyCorrelationId) {
 
 		shaPrefix := build.GitInfo.Sha
@@ -796,7 +795,7 @@ func (b *AbstractShell) setupTemplateDir(w ShellWriter, build *common.Build, pro
 			shaPrefix,
 			time.Now().UTC().Unix(),
 		)
-		w.Command("git", "config", "-f", templateFile, "http.extraHeader", fmt.Sprintf("X-Gitaly-Correlation-ID: %s", gitalyCorrelationID))
+		w.Command("git", "config", "-f", templateFile, "http.extraHeader", fmt.Sprintf("x-request-id: %s", gitalyCorrelationID))
 		w.Noticef("Gitaly correlation ID: %s", gitalyCorrelationID)
 	}
 
