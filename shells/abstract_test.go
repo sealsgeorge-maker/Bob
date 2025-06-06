@@ -2960,11 +2960,8 @@ func expectSetupTemplate(shellWriter *MockShellWriter, dir string) string {
 	shellWriter.EXPECT().Command("git", "config", "-f", mock.Anything, "gc.autoDetach", "false").Once()
 	shellWriter.EXPECT().Command("git", "config", "-f", config, "transfer.bundleURI", "true").Maybe()
 	shellWriter.EXPECT().Command("git", "config", "-f", config, "http.extraHeader",
-		mock.MatchedBy(func(header string) bool {
-			pattern := `^X-Gitaly-Correlation-ID: \d+-\d+-[a-f0-9]{8}-\d+$`
-			matched, _ := regexp.MatchString(pattern, header)
-			return matched
-		})).Maybe()
+		mock.MatchedBy(regexp.MustCompile(`^X-Gitaly-Correlation-ID: \d+-\d+-[a-f0-9]{8}-\d+$`).MatchString),
+	).Maybe()
 	shellWriter.EXPECT().Noticef("Gitaly correlation ID: %s", mock.AnythingOfType("string")).Maybe()
 
 	return templateDir
