@@ -783,6 +783,7 @@ func (b *AbstractShell) setupTemplateDir(w ShellWriter, build *common.Build, pro
 	if build.IsFeatureFlagOn(featureflags.UseGitalyCorrelationId) {
 		sha := build.GitInfo.Sha
 		if len(sha) < 8 {
+			w.Warningf("Git sha is too short, with characters length: %d, sha: %q", len(sha), sha)
 			sha = "00000000"
 		}
 		// Gitaly correlation ID of format :- "ProjectID-JobID-CommitID[0:8]-timestamp"
