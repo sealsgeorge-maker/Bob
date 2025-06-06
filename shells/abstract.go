@@ -782,13 +782,13 @@ func (b *AbstractShell) setupTemplateDir(w ShellWriter, build *common.Build, pro
 	w.Command("git", "config", "-f", templateFile, "gc.autoDetach", "false")
 
 	if build.IsFeatureFlagOn(featureflags.UseGitalyCorrelationId) {
-		shaPrefix := build.GitInfo.Sha
-        if len(shaPrefix) >= 8 {
-            shaPrefix = shaPrefix[0:8]
-        } else if shaPrefix == "" {
-            shaPrefix = "00000000"
-        }
 
+		shaPrefix := build.GitInfo.Sha
+		if len(shaPrefix) >= 8 {
+			shaPrefix = shaPrefix[0:8]
+		} else if shaPrefix == "" {
+			shaPrefix = "00000000"
+		}
 		// Gitaly correlation ID of format :- "ProjectID-JobID-CommitID[0:8]-timestamp"
 		gitalyCorrelationID := fmt.Sprintf("%d-%d-%s-%d",
 			build.JobInfo.ProjectID,
