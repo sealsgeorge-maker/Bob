@@ -2966,9 +2966,10 @@ func expectSetupTemplate(shellWriter *MockShellWriter, dir string) (string, []*m
 		shellWriter.EXPECT().Command("git", "config", "-f", config, "credential.interactive", "never").Once(),
 		shellWriter.EXPECT().Command("git", "config", "-f", mock.Anything, "gc.autoDetach", "false").Once(),
 		shellWriter.EXPECT().Command("git", "config", "-f", config, "transfer.bundleURI", "true").Maybe(),
-		shellWriter.EXPECT().Warningf("Git sha is too short, with characters length: %d, sha: %q", mock.AnythingOfType("int"), mock.AnythingOfType("string")).Maybe()
+		shellWriter.EXPECT().Warningf("Git sha is too short, with characters length: %d, sha: %q",
+			mock.AnythingOfType("int"), mock.Anything).Maybe(),
 		shellWriter.EXPECT().Command("git", "config", "-f", config, "http.extraHeader",
-			mock.MatchedBy(regexp.MustCompile(`^X-Gitaly-Correlation-ID: \d+-\d+-[a-f0-9]{8}-\d+$`).MatchString),).Maybe()
+			mock.MatchedBy(regexp.MustCompile(`^X-Gitaly-Correlation-ID: \d+-\d+-[a-f0-9]{8}-\d+$`).MatchString),).Maybe(),
 		shellWriter.EXPECT().Noticef("Gitaly correlation ID: %s", mock.AnythingOfType("string")).Maybe(),
 	}
 	mock.InOrder(calls...)
