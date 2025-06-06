@@ -781,7 +781,6 @@ func (b *AbstractShell) setupTemplateDir(w ShellWriter, build *common.Build, pro
 	w.Command("git", "config", "-f", templateFile, "credential.interactive", "never")
 	w.Command("git", "config", "-f", templateFile, "gc.autoDetach", "false")
 	if build.IsFeatureFlagOn(featureflags.UseGitalyCorrelationId) {
-
 		sha := build.GitInfo.Sha
 		if len(sha) < 8 {
 			sha = "00000000"
