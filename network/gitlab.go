@@ -967,6 +967,41 @@ func (n *GitLabClient) UploadRawArtifacts(
 	return n.determineUploadState(res, log, messagePrefix)
 }
 
+func (n *GitLabClient) RetrieveArtifactsUploadStatus(
+	config common.JobCredentials,
+	processId string,
+) (common.UploadState, string) {
+	res, err := n.doRaw(
+		context.Background(),
+		&config,
+		http.MethodPost,
+		fmt.Sprintf("jobs/%d/artifacts/status/%s", config.ID, processId),
+		nil,
+		"",
+		JobTokenHeader(config.Token))
+
+	defer func() { n.handleResponse(context.TODO(), res, true) }()
+
+	log := logrus.WithFields(logrus.Fields{
+		"id":             config.ID,
+		"token":          helpers.ShortenToken(config.Token),
+		"correlation_id": getCorrelationId(res),
+	})
+
+	if res != nil {
+		log = log.WithField("responseStatus", res.Status)
+	}
+
+	messagePrefix := "Uploading artifacts to coordinator..."
+
+	if err != nil {
+		log.WithError(err).Errorln(messagePrefix, "error")
+		return common.UploadFailed, ""
+	}
+
+	return n.determineUploadState(res, log, messagePrefix)
+}
+
 func logResponseDetails(logger *logrus.Entry, res *http.Response, withBody bool) {
 	if res == nil {
 		return
@@ -1025,6 +1060,9 @@ func (n *GitLabClient) determineUploadState(
 	case http.StatusServiceUnavailable:
 		log.WithField("status", resp.StatusCode).Errorln(messagePrefix, statusText)
 		return common.UploadServiceUnavailable, ""
+	case http.StatusAccepted:
+		log.WithField("status", resp.StatusCode).Infoln(messagePrefix, statusText)
+		return common.UploadAccepted, ""
 	default:
 		log.WithField("status", resp.StatusCode).Warningln(messagePrefix, statusText)
 		return common.UploadFailed, ""

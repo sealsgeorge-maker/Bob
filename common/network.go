@@ -167,6 +167,7 @@ const (
 	UploadFailed
 	UploadServiceUnavailable
 	UploadRedirected
+	UploadAccepted
 )
 
 const (
