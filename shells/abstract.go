@@ -781,10 +781,10 @@ func (b *AbstractShell) setupTemplateDir(w ShellWriter, build *common.Build, pro
 	w.Command("git", "config", "-f", templateFile, "credential.interactive", "never")
 	w.Command("git", "config", "-f", templateFile, "gc.autoDetach", "false")
 	if build.IsFeatureFlagOn(featureflags.UseGitalyCorrelationId) {
-		sha := build.GitInfo.Sha
+		sha, fallbackSha := build.GitInfo.Sha, "00000000"
 		if len(sha) < 8 {
-			w.Warningf("Git sha is too short, with characters length: %d, sha: %q", len(sha), sha)
-			sha = "00000000"
+			w.Warningf("Gitaly correlation ID: git sha %q too short (need at least 8 characters), will use %q instead.", sha, fallbackSha)
+			sha = fallbackSha
 		}
 		// Gitaly correlation ID of format :- "ProjectID-JobID-CommitID[0:8]-timestamp"
 		gitalyCorrelationID := fmt.Sprintf("%d-%d-%s-%d",
