@@ -11,6 +11,8 @@ import (
 	"cloud.google.com/go/iam/credentials/apiv1/credentialspb"
 	gax "github.com/googleapis/gax-go/v2"
 	"github.com/sirupsen/logrus"
+	"golang.org/x/oauth2/google"
+	"google.golang.org/api/option"
 
 	"gitlab.com/gitlab-org/gitlab-runner/common"
 )
@@ -130,10 +132,27 @@ func (cr *defaultCredentialsResolver) readAccessIDFromMetadataServer() error {
 
 func (cr *defaultCredentialsResolver) iamCredentialsClient(ctx context.Context) (IamCredentialsClient, error) {
 	if cr.credentialsClient == nil {
-		var err error
-		cr.credentialsClient, err = credentialsapiv1.NewIamCredentialsClient(ctx)
-		if err != nil {
-			return nil, fmt.Errorf("creating iam credentials client: %w", err)
+		// If we don't have explicit credentials (file/config), use ADC with token source.
+		if cr.credentials.PrivateKey == "" {
+			creds, err := google.FindDefaultCredentials(ctx, "https://www.googleapis.com/auth/cloud-platform")
+			if err != nil {
+				return nil, fmt.Errorf("finding default credentials: %w", err)
+			}
+
+			client, err := credentialsapiv1.NewIamCredentialsClient(ctx, option.WithTokenSource(creds.TokenSource))
+			if err != nil {
+				return nil, fmt.Errorf("creating iam credentials client with ADC: %w", err)
+			}
+
+			cr.credentialsClient = client
+		} else {
+			// For explicit credentials (file/config), use default client creation.
+			client, err := credentialsapiv1.NewIamCredentialsClient(ctx)
+			if err != nil {
+				return nil, fmt.Errorf("creating iam credentials client: %w", err)
+			}
+
+			cr.credentialsClient = client
 		}
 	}
 
