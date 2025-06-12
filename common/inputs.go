@@ -23,7 +23,7 @@ type JobInput struct {
 
 type InputValue struct {
 	Type      string `json:"type"`
-	Value     any    `json:"value"`
+	Value     any    `json:"content"`
 	Sensitive bool   `json:"sensitive"`
 }
 
