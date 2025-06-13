@@ -355,7 +355,7 @@ func TestClientDo_Context(t *testing.T) {
 	require.NoError(t, err)
 	require.NotNil(t, c)
 
-	requesterMock := newMockRequester(t)
+	requesterMock := newMockrequester(t)
 	c.requester = requesterMock
 
 	requesterMock.On("Do", mock.MatchedBy(func(req *http.Request) bool {
@@ -743,7 +743,7 @@ func TestRequesterCalled(t *testing.T) {
 		URL: "http://localhost:1000/",
 	})
 
-	rl := newMockRequester(t)
+	rl := newMockrequester(t)
 
 	resReturn := &http.Response{
 		StatusCode: http.StatusOK,

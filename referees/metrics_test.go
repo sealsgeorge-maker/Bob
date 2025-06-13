@@ -131,7 +131,7 @@ func TestMetricsRefereeExecuteQueryRangeError(t *testing.T) {
 	require.NotNil(t, mr)
 
 	ctx := context.Background()
-	prometheusAPI := newMockPrometheusAPI(t)
+	prometheusAPI := newMockprometheusAPI(t)
 	matrix := model.Matrix([]*model.SampleStream{})
 	prometheusAPI.
 		On("QueryRange", mock.Anything, mock.Anything, mock.Anything).
@@ -150,10 +150,10 @@ func TestMetricsRefereeExecuteQueryRangeNonMatrixReturn(t *testing.T) {
 	require.NotNil(t, mr)
 
 	ctx := context.Background()
-	prometheusAPI := newMockPrometheusAPI(t)
+	prometheusAPI := newMockprometheusAPI(t)
 	prometheusAPI.
 		On("QueryRange", mock.Anything, mock.Anything, mock.Anything).
-		Return(newMockPrometheusValue(t), prometheusV1.Warnings([]string{}), nil)
+		Return(newMockprometheusValue(t), prometheusV1.Warnings([]string{}), nil)
 
 	mr.prometheusAPI = prometheusAPI
 	_, err := mr.Execute(ctx, time.Now(), time.Now())
@@ -169,7 +169,7 @@ func TestMetricsRefereeExecuteQueryRangeResultEmpty(t *testing.T) {
 
 	matrix := model.Matrix([]*model.SampleStream{})
 	ctx := context.Background()
-	prometheusAPI := newMockPrometheusAPI(t)
+	prometheusAPI := newMockprometheusAPI(t)
 	prometheusAPI.
 		On("QueryRange", mock.Anything, mock.Anything, mock.Anything).
 		Return(matrix, prometheusV1.Warnings([]string{}), nil)

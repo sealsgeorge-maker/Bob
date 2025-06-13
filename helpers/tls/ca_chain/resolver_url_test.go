@@ -21,7 +21,7 @@ type fetcherMockFactory func(t *testing.T) fetcher
 //nolint:unparam
 func newFetcherMock(expectedURL string, data []byte, err error) fetcherMockFactory {
 	return func(t *testing.T) fetcher {
-		m := newMockFetcher(t)
+		m := newMockfetcher(t)
 		m.On("Fetch", expectedURL).Return(data, err)
 
 		return m

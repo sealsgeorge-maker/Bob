@@ -70,7 +70,7 @@ func prepareMockedCredentialsResolverInitializer(tc adapterOperationInvalidConfi
 }
 
 func prepareMockedCredentialsResolverForInvalidConfig(t *testing.T, adapter *azureAdapter, tc adapterOperationInvalidConfigTestCase) {
-	cr := newMockCredentialsResolver(t)
+	cr := newMockcredentialsResolver(t)
 
 	resolveCall := cr.On("Resolve").Maybe()
 	if tc.credentialsResolverResolveError {

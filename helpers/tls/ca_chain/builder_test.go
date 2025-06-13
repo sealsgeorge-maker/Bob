@@ -148,7 +148,7 @@ func TestDefaultBuilder_BuildChainFromTLSConnectionState(t *testing.T) {
 		"error on chain resolving": {
 			chains: [][]*x509.Certificate{{testCertificate}},
 			setupResolverMock: func(t *testing.T) resolver {
-				mock := newMockResolver(t)
+				mock := newMockresolver(t)
 				mock.
 					On("Resolve", []*x509.Certificate{testCertificate}).
 					Return(nil, testError).
@@ -164,7 +164,7 @@ func TestDefaultBuilder_BuildChainFromTLSConnectionState(t *testing.T) {
 		"certificates chain prepared properly": {
 			chains: [][]*x509.Certificate{{testCertificate}},
 			setupResolverMock: func(t *testing.T) resolver {
-				mock := newMockResolver(t)
+				mock := newMockresolver(t)
 				mock.
 					On("Resolve", []*x509.Certificate{testCertificate}).
 					Return([]*x509.Certificate{testCertificate, testCACertificate}, nil).

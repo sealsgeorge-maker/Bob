@@ -15,7 +15,7 @@ type resolverMockFactory func(t *testing.T) resolver
 
 func newResolverMock(inputCerts, returnCerts []*x509.Certificate, returnErr error) resolverMockFactory {
 	return func(t *testing.T) resolver {
-		mock := newMockResolver(t)
+		mock := newMockresolver(t)
 		mock.
 			On("Resolve", inputCerts).
 			Return(returnCerts, returnErr).

@@ -47,7 +47,7 @@ type cacheOperationTest struct {
 }
 
 func onFakeS3URLGenerator(t *testing.T, tc cacheOperationTest) {
-	client := newMockS3Presigner(t)
+	client := newMocks3Presigner(t)
 
 	var err error
 	if tc.errorOnURLPresigning {
@@ -320,7 +320,7 @@ func TestGoCloudURLWithRoleARN(t *testing.T) {
 				adapter, err := New(s3Cache, defaultTimeout, tt.objectName)
 				require.NoError(t, err)
 
-				mockClient := adapter.(*s3Adapter).client.(*mockS3Presigner)
+				mockClient := adapter.(*s3Adapter).client.(*mocks3Presigner)
 				mockClient.On("ServerSideEncryptionType").Return(s3EncryptionType(tt.config.EncryptionType())).Maybe()
 
 				if tt.failedFetch {
@@ -515,7 +515,7 @@ func TestGoCloudURLWithUploadRoleARN(t *testing.T) {
 			adapter, err := New(s3Cache, defaultTimeout, tt.objectName)
 			require.NoError(t, err)
 
-			mockClient := adapter.(*s3Adapter).client.(*mockS3Presigner)
+			mockClient := adapter.(*s3Adapter).client.(*mocks3Presigner)
 
 			if !tt.noCredentials {
 				mockClient.On("ServerSideEncryptionType").Return(s3EncryptionType(tt.config.EncryptionType()))

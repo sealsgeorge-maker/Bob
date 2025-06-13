@@ -26,7 +26,7 @@ func TestErrVolumeAlreadyDefined(t *testing.T) {
 }
 
 func TestNewDefaultManager(t *testing.T) {
-	logger := newMockDebugLogger(t)
+	logger := newMockdebugLogger(t)
 
 	m := NewManager(logger, nil, nil, ManagerConfig{}, nil)
 	assert.IsType(t, &manager{}, m)
@@ -37,7 +37,7 @@ func newDefaultManager(t *testing.T, config ManagerConfig) *manager {
 		Runner: &common.RunnerConfig{},
 	}
 
-	loggerMock := newMockDebugLogger(t)
+	loggerMock := newMockdebugLogger(t)
 	loggerMock.On("Debugln", mock.Anything).Maybe()
 
 	m := &manager{

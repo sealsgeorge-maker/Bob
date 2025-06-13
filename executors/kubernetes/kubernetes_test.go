@@ -746,11 +746,11 @@ func testSetupBuildPodServiceCreationErrorFeatureFlag(t *testing.T, featureFlagN
 		return resp, nil
 	}
 
-	mockFc := newMockFeatureChecker(t)
+	mockFc := newMockfeatureChecker(t)
 	mockFc.On("IsHostAliasSupported").Return(true, nil)
 	mockPullManager := pull.NewMockManager(t)
 
-	mockPodWatcher := newMockPodWatcher(t)
+	mockPodWatcher := newMockpodWatcher(t)
 	mockPodWatcher.On("UpdatePodName", mock.AnythingOfType("string")).Once()
 
 	ex := newExecutor()
@@ -820,7 +820,7 @@ func testSetupBuildPodFailureGetPullPolicyFeatureFlag(t *testing.T, featureFlagN
 				},
 			}
 
-			mockFc := newMockFeatureChecker(t)
+			mockFc := newMockfeatureChecker(t)
 			mockFc.On("IsHostAliasSupported").Return(true, nil).Maybe()
 
 			mockPullManager := pull.NewMockManager(t)
@@ -2927,7 +2927,7 @@ func TestPrepare(t *testing.T) {
 
 			e := newExecutor()
 			e.newPodWatcher = func(c podWatcherConfig) podWatcher {
-				mockPodWatcher := newMockPodWatcher(t)
+				mockPodWatcher := newMockpodWatcher(t)
 				mockPodWatcher.On("Start").Return(nil).Maybe()
 				return mockPodWatcher
 			}
@@ -5218,7 +5218,7 @@ func TestSetupBuildPod(t *testing.T) {
 				},
 			},
 			PrepareFn: func(t *testing.T, def setupBuildPodTestDef, e *executor) {
-				mockFc := newMockFeatureChecker(t)
+				mockFc := newMockfeatureChecker(t)
 				mockFc.On("IsHostAliasSupported").Return(false, nil)
 				e.featureChecker = mockFc
 			},
@@ -5237,7 +5237,7 @@ func TestSetupBuildPod(t *testing.T) {
 				},
 			},
 			PrepareFn: func(t *testing.T, def setupBuildPodTestDef, e *executor) {
-				mockFc := newMockFeatureChecker(t)
+				mockFc := newMockfeatureChecker(t)
 				mockFc.On("IsHostAliasSupported").Return(false, testErr)
 				e.featureChecker = mockFc
 			},
@@ -5255,7 +5255,7 @@ func TestSetupBuildPod(t *testing.T) {
 				},
 			},
 			PrepareFn: func(t *testing.T, def setupBuildPodTestDef, e *executor) {
-				mockFc := newMockFeatureChecker(t)
+				mockFc := newMockfeatureChecker(t)
 				mockFc.On("IsHostAliasSupported").Return(false, &badVersionError{})
 				e.featureChecker = mockFc
 			},
@@ -5838,12 +5838,12 @@ containers:
 				test: test,
 			}
 
-			mockFc := newMockFeatureChecker(t)
+			mockFc := newMockfeatureChecker(t)
 			mockFc.On("IsHostAliasSupported").Return(true, nil).Maybe()
 
 			mockPullManager := pull.NewMockManager(t)
 
-			mockPodWatcher := newMockPodWatcher(t)
+			mockPodWatcher := newMockpodWatcher(t)
 			mockPodWatcher.On("UpdatePodName", mock.AnythingOfType("string")).Maybe()
 
 			ex := newExecutor()
@@ -5934,7 +5934,7 @@ func TestPodWatcherSetup(t *testing.T) {
 	}
 
 	fakeKubeClient := testclient.NewSimpleClientset()
-	mockPodWatcher := newMockPodWatcher(t)
+	mockPodWatcher := newMockpodWatcher(t)
 
 	ex := newExecutor()
 	ex.getKubeConfig = func(conf *common.KubernetesConfig, overwrites *overwrites) (*restclient.Config, error) {
@@ -6012,7 +6012,7 @@ func TestPodWatcherGracefulDegrade(t *testing.T) {
 			podGvr := metav1.GroupVersionResource{Version: "v1", Resource: "pods"}
 
 			mockTrace := common.NewMockJobTrace(t)
-			mockFeatureChecker := newMockFeatureChecker(t)
+			mockFeatureChecker := newMockfeatureChecker(t)
 
 			mockTrace.On("IsStdout").Return(false).Once()
 			if test.expectedLog != "" {
@@ -6123,7 +6123,7 @@ func TestProcessLogs(t *testing.T) {
 				Return(0, nil).
 				Maybe()
 
-			mockLogProcessor := newMockLogProcessor(t)
+			mockLogProcessor := newMocklogProcessor(t)
 
 			tc.lineCh <- "line\n"
 			mockLogProcessor.On("Process", mock.Anything).
@@ -6561,7 +6561,7 @@ func TestExecutor_buildPermissionsInitContainer(t *testing.T) {
 				Runner: &tt.config,
 			}
 			e.newPodWatcher = func(c podWatcherConfig) podWatcher {
-				mockPodWatcher := newMockPodWatcher(t)
+				mockPodWatcher := newMockpodWatcher(t)
 				mockPodWatcher.On("Start").Return(nil).Once()
 				return mockPodWatcher
 			}
@@ -7747,7 +7747,7 @@ func TestContainerPullPolicies(t *testing.T) {
 				return nil, nil
 			}
 			executor.newPodWatcher = func(c podWatcherConfig) podWatcher {
-				mockPodWatcher := newMockPodWatcher(t)
+				mockPodWatcher := newMockpodWatcher(t)
 				mockPodWatcher.On("Start").Return(nil).Once()
 				mockPodWatcher.On("UpdatePodName", mock.AnythingOfType("string")).Once()
 				return mockPodWatcher

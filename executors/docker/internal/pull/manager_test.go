@@ -669,8 +669,8 @@ func TestPullPolicyWhenConfigAllowedPullPoliciesIsInvalid(t *testing.T) {
 	)
 }
 
-func newLoggerMock(t *testing.T) *mockPullLogger {
-	loggerMock := newMockPullLogger(t)
+func newLoggerMock(t *testing.T) *mockpullLogger {
+	loggerMock := newMockpullLogger(t)
 	loggerMock.On(
 		"Debugln",
 		mock.AnythingOfType("string"),

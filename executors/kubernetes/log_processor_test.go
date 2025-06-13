@@ -281,8 +281,8 @@ func TestListenReadLines(t *testing.T) {
 	processor.Finalize()
 }
 
-func makeMockLogStreamer(t *testing.T) *mockLogStreamer {
-	s := newMockLogStreamer(t)
+func makeMockLogStreamer(t *testing.T) *mocklogStreamer {
+	s := newMocklogStreamer(t)
 	s.On("String").Return("mockLogStreamer").Maybe()
 
 	return s
@@ -298,7 +298,7 @@ func newTestKubernetesLogProcessor(t *testing.T) *kubernetesLogProcessor {
 	logger := logrus.New()
 	logger.SetLevel(logrus.DebugLevel)
 
-	c := newMockBackoffCalculator(t)
+	c := newMockbackoffCalculator(t)
 	c.On("ForAttempt", mock.Anything).Return(50 * time.Millisecond).Maybe()
 
 	return &kubernetesLogProcessor{

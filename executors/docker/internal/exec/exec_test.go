@@ -29,7 +29,7 @@ func TestDefaultDocker_Exec(t *testing.T) {
 	id := "container-id"
 
 	input := func(t *testing.T, err error) io.Reader {
-		r := newMockReader(t)
+		r := newMockreader(t)
 		r.On("Read", mock.Anything).
 			Return(0, err).
 			Maybe()
@@ -43,7 +43,7 @@ func TestDefaultDocker_Exec(t *testing.T) {
 		reader io.Reader,
 		expectedCtx context.Context,
 	) {
-		conn := newMockConn(t)
+		conn := newMockconn(t)
 		conn.On("Close").Return(nil).Maybe()
 		conn.On("Write", mock.Anything).Return(0, nil).Maybe()
 
@@ -84,7 +84,7 @@ func TestDefaultDocker_Exec(t *testing.T) {
 		"ContainerStart error": {
 			cancelContext: false,
 			setupDockerClient: func(t *testing.T, clientMock *docker.MockClient, expectedCtx context.Context) {
-				conn := newMockConn(t)
+				conn := newMockconn(t)
 				conn.On("Close").Return(nil).Once()
 
 				hijacked := types.HijackedResponse{
@@ -106,7 +106,7 @@ func TestDefaultDocker_Exec(t *testing.T) {
 			input:         input(t, io.EOF),
 			cancelContext: true,
 			setupDockerClient: func(t *testing.T, clientMock *docker.MockClient, expectedCtx context.Context) {
-				reader := newMockReader(t)
+				reader := newMockreader(t)
 				reader.On("Read", mock.Anything).
 					Return(0, nil).Maybe()
 
@@ -124,7 +124,7 @@ func TestDefaultDocker_Exec(t *testing.T) {
 			input:         input(t, errors.New("input error")),
 			cancelContext: false,
 			setupDockerClient: func(t *testing.T, clientMock *docker.MockClient, expectedCtx context.Context) {
-				reader := newMockReader(t)
+				reader := newMockreader(t)
 				reader.On("Read", mock.Anything).
 					Return(0, nil)
 
@@ -142,7 +142,7 @@ func TestDefaultDocker_Exec(t *testing.T) {
 			input:         input(t, io.EOF),
 			cancelContext: false,
 			setupDockerClient: func(t *testing.T, clientMock *docker.MockClient, expectedCtx context.Context) {
-				reader := newMockReader(t)
+				reader := newMockreader(t)
 				reader.On("Read", mock.Anything).
 					Return(0, errors.New("output error"))
 
@@ -160,7 +160,7 @@ func TestDefaultDocker_Exec(t *testing.T) {
 			input:         input(t, io.EOF),
 			cancelContext: false,
 			setupDockerClient: func(t *testing.T, clientMock *docker.MockClient, expectedCtx context.Context) {
-				reader := newMockReader(t)
+				reader := newMockreader(t)
 				reader.On("Read", mock.Anything).
 					Return(0, io.EOF).
 					Once()

@@ -41,8 +41,8 @@ func TestServiceLogHook(t *testing.T) {
 				_ = recover()
 			}()
 
-			sysLogger := newMockSystemLogger(t)
-			sysService := newMockSystemService(t)
+			sysLogger := newMocksystemLogger(t)
+			sysService := newMocksystemService(t)
 			sysService.On("SystemLogger", mock.Anything).Return(sysLogger, nil).Once()
 
 			logger := logrus.New()
@@ -82,7 +82,7 @@ func TestServiceLogHookWithSpecifiedLevel(t *testing.T) {
 	entry := logrus.NewEntry(logger)
 	entry.Message = "test message"
 
-	sysLogger := newMockSystemLogger(t)
+	sysLogger := newMocksystemLogger(t)
 	assertSysLoggerMethod := func(args mock.Arguments) {
 		msg := args.Get(0)
 		assert.Contains(t, msg, `msg="test message"`)
@@ -110,7 +110,7 @@ func TestServiceLogHookWithSpecifiedLevel(t *testing.T) {
 func TestSetSystemLogger_ErrorOnInitialization(t *testing.T) {
 	logger, hook := test.NewNullLogger()
 
-	sysService := newMockSystemService(t)
+	sysService := newMocksystemService(t)
 	sysService.On("SystemLogger", mock.Anything).Return(nil, fmt.Errorf("test error")).Once()
 
 	SetSystemLogger(logger, sysService)

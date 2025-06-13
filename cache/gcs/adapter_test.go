@@ -93,7 +93,7 @@ func prepareMockedCredentialsResolverInitializer(t *testing.T, tc adapterOperati
 }
 
 func prepareMockedCredentialsResolverForInvalidConfig(t *testing.T, adapter *gcsAdapter, tc adapterOperationInvalidConfigTestCase) {
-	cr := newMockCredentialsResolver(t)
+	cr := newMockcredentialsResolver(t)
 
 	resolveCall := cr.On("Resolve").Maybe()
 	if tc.credentialsResolverResolveError {
@@ -217,7 +217,7 @@ func mockSignBytesFunc(_ context.Context) func([]byte) ([]byte, error) {
 }
 
 func prepareMockedCredentialsResolver(t *testing.T, adapter *gcsAdapter, tc adapterOperationTestCase) {
-	cr := newMockCredentialsResolver(t)
+	cr := newMockcredentialsResolver(t)
 	cr.On("Resolve").Return(nil)
 
 	pk := privateKey
