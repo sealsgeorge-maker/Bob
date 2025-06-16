@@ -262,56 +262,8 @@ For more information, see the advanced configuration information about the
 
 ## Use an image from a private registry
 
-To use an image from a private registry, configure `imagePullSecrets`.
-
-1. Create one or more secrets in the Kubernetes namespace used for the CI/CD job. This command creates a secret
-   that works with `image_pull_secrets`:
-
-   ```shell
-   kubectl create secret docker-registry <SECRET_NAME> \
-     --namespace <NAMESPACE> \
-     --docker-server="https://<REGISTRY_SERVER>" \
-     --docker-username="<REGISTRY_USERNAME>" \
-     --docker-password="<REGISTRY_PASSWORD>"
-   ```
-
-1. For GitLab Runner Helm chart version 0.53.x and later, in `config.toml`, set `image_pull_secret` from the template
-   provided in `runners.config`:
-
-   ```yaml
-   runners:
-     config: |
-       [[runners]]
-         [runners.kubernetes]
-           ## Specify one or more imagePullSecrets
-           ## ref: https://kubernetes.io/docs/tasks/configure-pod-container/pull-image-private-registry/
-           ##
-           image_pull_secrets = [your-image-pull-secret]
-   ```
-
-   For more information, see
-   [Pull an image from a private registry](https://kubernetes.io/docs/tasks/configure-pod-container/pull-image-private-registry/)
-   in the Kubernetes documentation.
-
-1. For GitLab Runner Helm chart version 0.52 and earlier, in `values.yaml`, set a value for `runners.imagePullSecrets`.
-   When you set this value, the container adds `--kubernetes-image-pull-secrets "<SECRET_NAME>"` to the image entrypoint script.
-   This eliminates the need to configure the `image_pull_secrets` parameter in the Kubernetes executor `config.toml` settings.
-
-   ```yaml
-   runners:
-     imagePullSecrets: [your-image-pull-secret]
-   ```
-
-{{< alert type="note" >}}
-
-The value of `imagePullSecrets` is not prefixed by a `name` tag, as is the convention in Kubernetes resources. This value requires
-an array of one or more secret names, even if you use only one registry credential.
-
-{{< /alert >}}
-
-For more details on how to create `imagePullSecrets`, see
-[Pull an Image from a Private Registry](https://kubernetes.io/docs/tasks/configure-pod-container/pull-image-private-registry/)
-in the Kubernetes documentation.
+To access private container registries, the GitLab Runner process can use
+[statically defined credentials, credentials stores, or credential helpers](https://docs.gitlab.com/ci/docker/using_docker_images/#access-an-image-from-a-private-container-registry).
 
 ## Access GitLab with a custom certificate
 
