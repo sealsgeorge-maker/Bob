@@ -7,7 +7,7 @@ performance_test:
   tags:
     - kubernetes_runner
   image: alpine:latest
-  parallel: 40
+  parallel: 100
   variables:
     FILE_SIZE_MB: 4
     CHUNK_SIZE_BYTES: 1024
@@ -25,7 +25,7 @@ performance_test:
       for i in $(seq 0 99 $BLOCKS); do
         echo "Processing blocks $i to $((i+99))"
         dd if="${FILE_NAME}" bs=${CHUNK_SIZE_BYTES} skip=$i count=100 2>/dev/null | xxd -l $((CHUNK_SIZE_BYTES * 100)) -c 16
-        sleep 0.1
+        sleep 0.5
       done
 
 # stages:
