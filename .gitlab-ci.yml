@@ -22,8 +22,6 @@ performance_test:
       TOTAL_SIZE=$(stat -c%s "${FILE_NAME}")
       BLOCKS=$((TOTAL_SIZE / CHUNK_SIZE_BYTES))
       echo "Processing $BLOCKS blocks of $CHUNK_SIZE_BYTES bytes each"
-      # Wait for more jobs to come online
-      sleep 15
       for i in $(seq 0 99 $BLOCKS); do
         echo "Processing blocks $i to $((i+99))"
         dd if="${FILE_NAME}" bs=${CHUNK_SIZE_BYTES} skip=$i count=100 2>/dev/null | xxd -l $((CHUNK_SIZE_BYTES * 100)) -c 16
