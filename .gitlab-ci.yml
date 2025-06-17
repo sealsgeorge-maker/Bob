@@ -7,7 +7,7 @@ performance_test:
   tags:
     - kubernetes_runner
   image: alpine:latest
-  parallel: 100
+  parallel: 101
   variables:
     FILE_SIZE_MB: 4
     CHUNK_SIZE_BYTES: 1024
