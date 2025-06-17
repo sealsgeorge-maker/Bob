@@ -9,7 +9,7 @@ performance_test:
   image: alpine:latest
   parallel: 20
   variables:
-    FILE_SIZE_MB: 5
+    FILE_SIZE_MB: 20
     CHUNK_SIZE_BYTES: 1024
     FILE_NAME: "test_file_${CI_JOB_ID}_${FILE_SIZE_MB}MB.dat"
   script:
@@ -18,7 +18,15 @@ performance_test:
     - echo "File generated successfully. Size:"
     - ls -lh "${FILE_NAME}"
     - echo "Reading file in ${CHUNK_SIZE_BYTES} byte chunks"
-    - timeout 300 dd if="${FILE_NAME}" bs=${CHUNK_SIZE_BYTES} count=100 | xxd -l $((CHUNK_SIZE_BYTES * 100)) -c 16 || true
+    - |
+      TOTAL_SIZE=$(stat -c%s "${FILE_NAME}")
+      BLOCKS=$((TOTAL_SIZE / CHUNK_SIZE_BYTES))
+      echo "Processing $BLOCKS blocks of $CHUNK_SIZE_BYTES bytes each"
+      for i in $(seq 0 99 $BLOCKS); do
+        echo "Processing blocks $i to $((i+99))"
+        dd if="${FILE_NAME}" bs=${CHUNK_SIZE_BYTES} skip=$i count=100 2>/dev/null | xxd -l $((CHUNK_SIZE_BYTES * 100)) -c 16
+        sleep 0.1
+      done
     - echo "Performance test completed for job ${CI_PARALLEL_ID}"
 # stages:
 #   - build
