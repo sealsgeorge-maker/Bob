@@ -1,9 +1,8 @@
 stages:
-  - performance
+  - build
 
 performance_test:
-  stage: performance
-  interruptible: true
+  stage: build
   timeout: 30m
   tags:
     - kubernetes_runner
@@ -20,7 +19,6 @@ performance_test:
     FILE_NAME: "test_file_${INSTANCES}_${FILE_SIZE_MB}MB.dat"
   script:
     - echo "Starting performance test with ${INSTANCES} instances, ${FILE_SIZE_MB}MB file size, ${CHUNK_SIZE_BYTES} bytes chunk size"
-    - echo "Generating ${FILE_SIZE_MB}MB file: ${FILE_NAME}"
     - dd if=/dev/urandom of="${FILE_NAME}" bs=1M count=${FILE_SIZE_MB}
     - echo "File generated successfully. Size:"
     - ls -lh "${FILE_NAME}"
