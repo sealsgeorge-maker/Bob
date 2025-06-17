@@ -7,7 +7,7 @@ performance_test:
   tags:
     - kubernetes_runner
   image: alpine:latest
-  parallel: 20
+  parallel: 40
   variables:
     FILE_SIZE_MB: 4
     CHUNK_SIZE_BYTES: 1024
@@ -27,7 +27,7 @@ performance_test:
         dd if="${FILE_NAME}" bs=${CHUNK_SIZE_BYTES} skip=$i count=100 2>/dev/null | xxd -l $((CHUNK_SIZE_BYTES * 100)) -c 16
         sleep 0.5
       done
-    - echo "Performance test completed for job ${CI_PARALLEL_ID}"
+
 # stages:
 #   - build
 #   - qa
