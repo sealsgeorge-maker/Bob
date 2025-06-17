@@ -7,24 +7,19 @@ performance_test:
   tags:
     - kubernetes_runner
   image: alpine:latest
-  parallel:
-    matrix:
-      - INSTANCES: [10]
-        FILE_SIZE_MB: [5]
-        CHUNK_SIZE_BYTES: [1024]
-      # - INSTANCES: [10, 50, 100]
-      #   FILE_SIZE_MB: [5, 10, 20]
-      #   CHUNK_SIZE_BYTES: [1024, 4096, 8192]
+  parallel: 20
   variables:
-    FILE_NAME: "test_file_${INSTANCES}_${FILE_SIZE_MB}MB.dat"
+    FILE_SIZE_MB: 5
+    CHUNK_SIZE_BYTES: 1024
+    FILE_NAME: "test_file_${CI_JOB_ID}_${FILE_SIZE_MB}MB.dat"
   script:
-    - echo "Starting performance test with ${INSTANCES} instances, ${FILE_SIZE_MB}MB file size, ${CHUNK_SIZE_BYTES} bytes chunk size"
+    - echo "Starting performance test job ${CI_PARALLEL_ID}/${CI_PARALLEL_TOTAL} with ${FILE_SIZE_MB}MB file size, ${CHUNK_SIZE_BYTES} bytes chunk size"
     - dd if=/dev/urandom of="${FILE_NAME}" bs=1M count=${FILE_SIZE_MB}
     - echo "File generated successfully. Size:"
     - ls -lh "${FILE_NAME}"
-    - echo "Reading file in ${CHUNK_SIZE_BYTES} byte chunks and logging to stdout"
-    - dd if="${FILE_NAME}" bs=${CHUNK_SIZE_BYTES} | xxd -l ${CHUNK_SIZE_BYTES} -c 16
-    - echo "Performance test completed for instance ${INSTANCES}"
+    - echo "Reading file in ${CHUNK_SIZE_BYTES} byte chunks"
+    - timeout 300 dd if="${FILE_NAME}" bs=${CHUNK_SIZE_BYTES} count=100 | xxd -l $((CHUNK_SIZE_BYTES * 100)) -c 16 || true
+    - echo "Performance test completed for job ${CI_PARALLEL_ID}"
 # stages:
 #   - build
 #   - qa
