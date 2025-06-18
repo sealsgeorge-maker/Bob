@@ -22,7 +22,7 @@ func TestAkeyless(t *testing.T) {
 	tests := map[string]struct {
 		secret   common.AkeylessSecret
 		itemType ItemType
-		setup    func(secret common.AkeylessSecret, mock *mockakeylessAPIClient)
+		setup    func(secret common.AkeylessSecret, mock *mockAkeylessAPIClient)
 		value    any
 		err      error
 	}{
@@ -34,7 +34,7 @@ func TestAkeyless(t *testing.T) {
 					AkeylessAccessType: string(AccessTypeApiKey),
 				},
 			},
-			setup: func(secret common.AkeylessSecret, m *mockakeylessAPIClient) {
+			setup: func(secret common.AkeylessSecret, m *mockAkeylessAPIClient) {
 				m.On("Auth", mock.Anything, akeyless_api.Auth{
 					AccessId:    ptr(secret.Server.AccessId),
 					AccessKey:   ptr(secret.Server.AccessKey),
@@ -54,7 +54,7 @@ func TestAkeyless(t *testing.T) {
 					AkeylessToken: "token",
 				},
 			},
-			setup: func(secret common.AkeylessSecret, m *mockakeylessAPIClient) {},
+			setup: func(secret common.AkeylessSecret, m *mockAkeylessAPIClient) {},
 			value: "token",
 		},
 		"static secret": {
@@ -65,7 +65,7 @@ func TestAkeyless(t *testing.T) {
 				},
 			},
 			itemType: ItemTypeStaticSecret,
-			setup: func(secret common.AkeylessSecret, m *mockakeylessAPIClient) {
+			setup: func(secret common.AkeylessSecret, m *mockAkeylessAPIClient) {
 				m.On("GetSecretValue", mock.Anything, akeyless_api.GetSecretValue{
 					Names: []string{secret.Name},
 					Token: ptr(secret.Server.AkeylessToken),
@@ -83,7 +83,7 @@ func TestAkeyless(t *testing.T) {
 				},
 			},
 			itemType: ItemTypeStaticSecret,
-			setup: func(secret common.AkeylessSecret, m *mockakeylessAPIClient) {
+			setup: func(secret common.AkeylessSecret, m *mockAkeylessAPIClient) {
 				m.On("GetSecretValue", mock.Anything, akeyless_api.GetSecretValue{
 					Names: []string{secret.Name},
 					Token: ptr(secret.Server.AkeylessToken),
@@ -101,7 +101,7 @@ func TestAkeyless(t *testing.T) {
 				},
 			},
 			itemType: ItemTypeStaticSecret,
-			setup: func(secret common.AkeylessSecret, m *mockakeylessAPIClient) {
+			setup: func(secret common.AkeylessSecret, m *mockAkeylessAPIClient) {
 				m.On("GetSecretValue", mock.Anything, akeyless_api.GetSecretValue{
 					Names: []string{secret.Name},
 					Token: ptr(secret.Server.AkeylessToken),
@@ -117,7 +117,7 @@ func TestAkeyless(t *testing.T) {
 				},
 			},
 			itemType: ItemTypeDynamicSecret,
-			setup: func(secret common.AkeylessSecret, m *mockakeylessAPIClient) {
+			setup: func(secret common.AkeylessSecret, m *mockAkeylessAPIClient) {
 				m.On("GetDynamicSecretValue", mock.Anything, akeyless_api.GetDynamicSecretValue{
 					Name:  secret.Name,
 					Token: ptr(secret.Server.AkeylessToken),
@@ -137,7 +137,7 @@ func TestAkeyless(t *testing.T) {
 				},
 			},
 			itemType: ItemTypeDynamicSecret,
-			setup: func(secret common.AkeylessSecret, m *mockakeylessAPIClient) {
+			setup: func(secret common.AkeylessSecret, m *mockAkeylessAPIClient) {
 				m.On("GetDynamicSecretValue", mock.Anything, akeyless_api.GetDynamicSecretValue{
 					Name:  secret.Name,
 					Token: ptr(secret.Server.AkeylessToken),
@@ -153,7 +153,7 @@ func TestAkeyless(t *testing.T) {
 				},
 			},
 			itemType: ItemTypeRotatedSecret,
-			setup: func(secret common.AkeylessSecret, m *mockakeylessAPIClient) {
+			setup: func(secret common.AkeylessSecret, m *mockAkeylessAPIClient) {
 				m.On("GetRotatedSecretValue", mock.Anything, akeyless_api.GetRotatedSecretValue{
 					Names: secret.Name,
 					Token: ptr(secret.Server.AkeylessToken),
@@ -171,7 +171,7 @@ func TestAkeyless(t *testing.T) {
 				},
 			},
 			itemType: ItemTypeRotatedSecret,
-			setup: func(secret common.AkeylessSecret, m *mockakeylessAPIClient) {
+			setup: func(secret common.AkeylessSecret, m *mockAkeylessAPIClient) {
 				m.On("GetRotatedSecretValue", mock.Anything, akeyless_api.GetRotatedSecretValue{
 					Names: secret.Name,
 					Token: ptr(secret.Server.AkeylessToken),
@@ -189,7 +189,7 @@ func TestAkeyless(t *testing.T) {
 				},
 			},
 			itemType: ItemTypeRotatedSecret,
-			setup: func(secret common.AkeylessSecret, m *mockakeylessAPIClient) {
+			setup: func(secret common.AkeylessSecret, m *mockAkeylessAPIClient) {
 				m.On("GetRotatedSecretValue", mock.Anything, akeyless_api.GetRotatedSecretValue{
 					Names: secret.Name,
 					Token: ptr(secret.Server.AkeylessToken),
@@ -207,7 +207,7 @@ func TestAkeyless(t *testing.T) {
 				},
 			},
 			itemType: ItemTypeSSHCertIssuer,
-			setup: func(secret common.AkeylessSecret, m *mockakeylessAPIClient) {
+			setup: func(secret common.AkeylessSecret, m *mockAkeylessAPIClient) {
 				m.On("GetSSHCertificate", mock.Anything, akeyless_api.GetSSHCertificate{
 					CertIssuerName: secret.Name,
 					CertUsername:   secret.CertUserName,
@@ -229,7 +229,7 @@ func TestAkeyless(t *testing.T) {
 				},
 			},
 			itemType: ItemTypeSSHCertIssuer,
-			setup: func(secret common.AkeylessSecret, m *mockakeylessAPIClient) {
+			setup: func(secret common.AkeylessSecret, m *mockAkeylessAPIClient) {
 				m.On("GetSSHCertificate", mock.Anything, akeyless_api.GetSSHCertificate{
 					CertIssuerName: secret.Name,
 					CertUsername:   secret.CertUserName,
@@ -249,7 +249,7 @@ func TestAkeyless(t *testing.T) {
 				},
 			},
 			itemType: ItemTypeSSHCertIssuer,
-			setup: func(secret common.AkeylessSecret, m *mockakeylessAPIClient) {
+			setup: func(secret common.AkeylessSecret, m *mockAkeylessAPIClient) {
 				m.On("GetSSHCertificate", mock.Anything, akeyless_api.GetSSHCertificate{
 					CertIssuerName: secret.Name,
 					CertUsername:   secret.CertUserName,
@@ -269,7 +269,7 @@ func TestAkeyless(t *testing.T) {
 				},
 			},
 			itemType: ItemTypePkiCertIssuer,
-			setup: func(secret common.AkeylessSecret, m *mockakeylessAPIClient) {
+			setup: func(secret common.AkeylessSecret, m *mockAkeylessAPIClient) {
 				m.On("GetPKICertificate", mock.Anything, akeyless_api.GetPKICertificate{
 					CertIssuerName: secret.Name,
 					CsrDataBase64:  ptr(secret.CsrData),
@@ -291,7 +291,7 @@ func TestAkeyless(t *testing.T) {
 				},
 			},
 			itemType: ItemTypePkiCertIssuer,
-			setup: func(secret common.AkeylessSecret, m *mockakeylessAPIClient) {
+			setup: func(secret common.AkeylessSecret, m *mockAkeylessAPIClient) {
 				m.On("GetPKICertificate", mock.Anything, akeyless_api.GetPKICertificate{
 					CertIssuerName: secret.Name,
 					CsrDataBase64:  ptr(secret.CsrData),
@@ -311,7 +311,7 @@ func TestAkeyless(t *testing.T) {
 				},
 			},
 			itemType: ItemTypePkiCertIssuer,
-			setup: func(secret common.AkeylessSecret, m *mockakeylessAPIClient) {
+			setup: func(secret common.AkeylessSecret, m *mockAkeylessAPIClient) {
 				m.On("GetPKICertificate", mock.Anything, akeyless_api.GetPKICertificate{
 					CertIssuerName: secret.Name,
 					CsrDataBase64:  ptr(secret.CsrData),
@@ -328,7 +328,7 @@ func TestAkeyless(t *testing.T) {
 			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 			defer cancel()
 
-			m := newMockakeylessAPIClient(t)
+			m := newMockAkeylessAPIClient(t)
 
 			if tt.itemType != "" {
 				m.

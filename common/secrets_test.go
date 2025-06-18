@@ -43,7 +43,7 @@ func TestDefaultResolver_Resolve(t *testing.T) {
 	}
 
 	getLogger := func(t *testing.T) logger {
-		logger := newMocklogger(t)
+		logger := newMockLogger(t)
 		logger.On("Println", mock.Anything).Maybe()
 		return logger
 	}
@@ -127,7 +127,7 @@ func TestDefaultResolver_Resolve(t *testing.T) {
 		},
 		"no supported resolvers present": {
 			getLogger: func(t *testing.T) logger {
-				logger := newMocklogger(t)
+				logger := newMockLogger(t)
 				logger.On("Println", mock.Anything).Maybe()
 				logger.On("Warningln", mock.Anything).Maybe()
 

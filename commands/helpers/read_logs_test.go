@@ -87,11 +87,11 @@ func TestNewReadLogsCommandLines(t *testing.T) {
 
 	cmd := newReadLogsCommand()
 
-	mockLogOutputWriter := newMocklogOutputWriter(t)
+	mockLogOutputWriter := newMockLogOutputWriter(t)
 	_, wg := setupMockLogOutputWriterFromLines(mockLogOutputWriter, lines, 0)
 	cmd.logOutputWriter = mockLogOutputWriter
 
-	mockLogStreamProvider := newMocklogStreamProvider(t)
+	mockLogStreamProvider := newMockLogStreamProvider(t)
 	mockLogStreamProvider.On("Open").Return(f, nil)
 	cmd.logStreamProvider = mockLogStreamProvider
 
@@ -114,7 +114,7 @@ func appendToFile(t *testing.T, f *os.File, lines []string) {
 	require.NoError(t, err)
 }
 
-func setupMockLogOutputWriterFromLines(lw *mocklogOutputWriter, lines []string, offset int) (int, *sync.WaitGroup) {
+func setupMockLogOutputWriterFromLines(lw *mockLogOutputWriter, lines []string, offset int) (int, *sync.WaitGroup) {
 	var wg sync.WaitGroup
 	wg.Add(len(lines))
 
@@ -142,11 +142,11 @@ func TestNewReadLogsCommandWriteLinesWithDelay(t *testing.T) {
 
 	cmd := newReadLogsCommand()
 
-	mockLogOutputWriter := newMocklogOutputWriter(t)
+	mockLogOutputWriter := newMockLogOutputWriter(t)
 	offset, wg := setupMockLogOutputWriterFromLines(mockLogOutputWriter, lines1, 0)
 	cmd.logOutputWriter = mockLogOutputWriter
 
-	mockLogStreamProvider := newMocklogStreamProvider(t)
+	mockLogStreamProvider := newMockLogStreamProvider(t)
 	mockLogStreamProvider.On("Open").Return(f, nil)
 	cmd.logStreamProvider = mockLogStreamProvider
 
@@ -177,7 +177,7 @@ func TestSplitLinesAccordingToBufferSize(t *testing.T) {
 	cmd := newReadLogsCommand()
 	cmd.readerBufferSize = 16 // this is the minimum allowed buffer size by bufio.NewReader
 
-	mockLogOutputWriter := newMocklogOutputWriter(t)
+	mockLogOutputWriter := newMockLogOutputWriter(t)
 
 	var wg sync.WaitGroup
 	wg.Add(5)
@@ -191,7 +191,7 @@ func TestSplitLinesAccordingToBufferSize(t *testing.T) {
 
 	cmd.logOutputWriter = mockLogOutputWriter
 
-	mockLogStreamProvider := newMocklogStreamProvider(t)
+	mockLogStreamProvider := newMockLogStreamProvider(t)
 	mockLogStreamProvider.On("Open").Return(f, nil)
 	cmd.logStreamProvider = mockLogStreamProvider
 
@@ -216,7 +216,7 @@ func TestSeek(t *testing.T) {
 	cmd.Offset = 16
 	cmd.readerBufferSize = 16 // this is the minimum allowed buffer size by bufio.NewReader
 
-	mockLogOutputWriter := newMocklogOutputWriter(t)
+	mockLogOutputWriter := newMockLogOutputWriter(t)
 
 	var wg sync.WaitGroup
 	wg.Add(1)
@@ -225,7 +225,7 @@ func TestSeek(t *testing.T) {
 	mockLogOutputWriter.On("Write", fmt.Sprintf("32 %s\n", strings.Repeat("1", 16))).Run(wgDone)
 	cmd.logOutputWriter = mockLogOutputWriter
 
-	mockLogStreamProvider := newMocklogStreamProvider(t)
+	mockLogStreamProvider := newMockLogStreamProvider(t)
 	mockLogStreamProvider.On("Open").Return(f, nil)
 	cmd.logStreamProvider = mockLogStreamProvider
 

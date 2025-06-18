@@ -15,9 +15,9 @@ func TestNewClient(t *testing.T) {
 	namespace := "test_namespace"
 
 	assertAPIClient :=
-		func(healthResponse *api.HealthResponse, healthCheckError error) func(t *testing.T, c *mockapiClient) {
-			return func(t *testing.T, c *mockapiClient) {
-				sysMock := newMockapiClientSys(t)
+		func(healthResponse *api.HealthResponse, healthCheckError error) func(t *testing.T, c *mockApiClient) {
+			return func(t *testing.T, c *mockApiClient) {
+				sysMock := newMockApiClientSys(t)
 				sysMock.On("Health").Return(healthResponse, healthCheckError).Once()
 
 				c.On("Sys").Return(sysMock).Once()
@@ -30,12 +30,12 @@ func TestNewClient(t *testing.T) {
 
 	tests := map[string]struct {
 		clientCreationError error
-		assertAPIClient     func(t *testing.T, c *mockapiClient)
+		assertAPIClient     func(t *testing.T, c *mockApiClient)
 		expectedError       error
 	}{
 		"error on client creation": {
 			clientCreationError: assert.AnError,
-			assertAPIClient:     func(t *testing.T, c *mockapiClient) {},
+			assertAPIClient:     func(t *testing.T, c *mockApiClient) {},
 			expectedError:       assert.AnError,
 		},
 		"vault health check error": {
@@ -57,7 +57,7 @@ func TestNewClient(t *testing.T) {
 
 	for tn, tt := range tests {
 		t.Run(tn, func(t *testing.T) {
-			apiClientMock := newMockapiClient(t)
+			apiClientMock := newMockApiClient(t)
 
 			oldNewAPIClient := newAPIClient
 			t.Cleanup(func() {
@@ -90,17 +90,17 @@ func TestNewClient(t *testing.T) {
 
 func TestDefaultClient_Authenticate(t *testing.T) {
 	tests := map[string]struct {
-		assertAuthMethodMock func(a *MockAuthMethod, c *defaultClient, ac *mockapiClient)
+		assertAuthMethodMock func(a *MockAuthMethod, c *defaultClient, ac *mockApiClient)
 		expectedError        error
 	}{
 		"authentication error": {
-			assertAuthMethodMock: func(a *MockAuthMethod, c *defaultClient, ac *mockapiClient) {
+			assertAuthMethodMock: func(a *MockAuthMethod, c *defaultClient, ac *mockApiClient) {
 				a.On("Authenticate", c).Return(assert.AnError).Once()
 			},
 			expectedError: assert.AnError,
 		},
 		"authentication succeeded": {
-			assertAuthMethodMock: func(a *MockAuthMethod, c *defaultClient, ac *mockapiClient) {
+			assertAuthMethodMock: func(a *MockAuthMethod, c *defaultClient, ac *mockApiClient) {
 				token := "token"
 
 				a.On("Authenticate", c).Return(nil).Once()
@@ -113,7 +113,7 @@ func TestDefaultClient_Authenticate(t *testing.T) {
 
 	for tn, tt := range tests {
 		t.Run(tn, func(t *testing.T) {
-			apiClientMock := newMockapiClient(t)
+			apiClientMock := newMockApiClient(t)
 
 			c := &defaultClient{
 				internal: apiClientMock,
@@ -160,8 +160,8 @@ func TestDefaultClient_Write(t *testing.T) {
 
 	for tn, tt := range tests {
 		t.Run(tn, func(t *testing.T) {
-			apiClientMock := newMockapiClient(t)
-			apiClientLogicalMock := newMockapiClientLogical(t)
+			apiClientMock := newMockApiClient(t)
+			apiClientLogicalMock := newMockApiClientLogical(t)
 
 			apiClientMock.On("Logical").Return(apiClientLogicalMock).Once()
 
@@ -211,8 +211,8 @@ func TestDefaultClient_Read(t *testing.T) {
 
 	for tn, tt := range tests {
 		t.Run(tn, func(t *testing.T) {
-			apiClientMock := newMockapiClient(t)
-			apiClientLogicalMock := newMockapiClientLogical(t)
+			apiClientMock := newMockApiClient(t)
+			apiClientLogicalMock := newMockApiClientLogical(t)
 
 			apiClientMock.On("Logical").Return(apiClientLogicalMock).Once()
 
@@ -262,8 +262,8 @@ func TestDefaultClient_Delete(t *testing.T) {
 
 	for tn, tt := range tests {
 		t.Run(tn, func(t *testing.T) {
-			apiClientMock := newMockapiClient(t)
-			apiClientLogicalMock := newMockapiClientLogical(t)
+			apiClientMock := newMockApiClient(t)
+			apiClientLogicalMock := newMockApiClientLogical(t)
 
 			apiClientMock.On("Logical").Return(apiClientLogicalMock).Once()
 

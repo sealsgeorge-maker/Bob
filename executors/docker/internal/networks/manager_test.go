@@ -21,7 +21,7 @@ import (
 )
 
 func TestNewDefaultManager(t *testing.T) {
-	logger := newMockdebugLogger(t)
+	logger := newMockDebugLogger(t)
 
 	m := NewManager(logger, nil, nil, nil)
 	assert.IsType(t, &manager{}, m)
@@ -40,7 +40,7 @@ func newDefaultManager(t *testing.T) *manager {
 		},
 	}
 
-	loggerMock := newMockdebugLogger(t)
+	loggerMock := newMockDebugLogger(t)
 	loggerMock.On("Debugln", mock.Anything, mock.Anything).Maybe()
 
 	m := &manager{

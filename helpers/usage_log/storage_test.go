@@ -54,7 +54,7 @@ func TestStorage_Store(t *testing.T) {
 				o = append(o, WithLabels(tc.labels))
 			}
 
-			w := newMockdummyWriteCloser(t)
+			w := newMockDummyWriteCloser(t)
 			s := NewStorage(w, o...)
 			s.timer = func() time.Time { return testTime }
 
@@ -124,7 +124,7 @@ func TestStorage_Close(t *testing.T) {
 
 	for tn, tc := range tests {
 		t.Run(tn, func(t *testing.T) {
-			w := newMockdummyWriteCloser(t)
+			w := newMockDummyWriteCloser(t)
 			w.EXPECT().Close().Return(tc.returnedError)
 
 			s := NewStorage(w)
@@ -169,7 +169,7 @@ func TestStorage_StoreTimeChanges(t *testing.T) {
 
 	var receivedRecords []Record
 
-	w := newMockdummyWriteCloser(t)
+	w := newMockDummyWriteCloser(t)
 	w.EXPECT().Write(mock.Anything).Return(0, nil).Run(func(p []byte) {
 		var r Record
 		err := json.Unmarshal(p, &r)

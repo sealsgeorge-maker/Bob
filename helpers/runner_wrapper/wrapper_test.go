@@ -31,15 +31,15 @@ func TestWrapper_Run(t *testing.T) {
 	)
 
 	tests := map[string]struct {
-		mockProcess          func(t *testing.T) *mockprocess
-		mockCommander        func(t *testing.T, m *mockcommander, p *mockprocess)
+		mockProcess          func(t *testing.T) *mockProcess
+		mockCommander        func(t *testing.T, m *mockCommander, p *mockProcess)
 		mockShutdownCallback func(t *testing.T, w *Wrapper)
 		assertFailureReason  func(t *testing.T, failureReason error)
 		expectedStatus       api.Status
 		assertError          func(t *testing.T, err error)
 	}{
 		"wrapped process start failure": {
-			mockCommander: func(t *testing.T, m *mockcommander, _ *mockprocess) {
+			mockCommander: func(t *testing.T, m *mockCommander, _ *mockProcess) {
 				m.EXPECT().Start().Return(assert.AnError).Once()
 			},
 			assertFailureReason: func(t *testing.T, failureReason error) {
@@ -49,7 +49,7 @@ func TestWrapper_Run(t *testing.T) {
 			expectedStatus: api.StatusStopped,
 		},
 		"immediate wrapped process failure": {
-			mockCommander: func(t *testing.T, m *mockcommander, p *mockprocess) {
+			mockCommander: func(t *testing.T, m *mockCommander, p *mockProcess) {
 				m.EXPECT().Start().Return(nil).Once()
 				m.EXPECT().Process().Return(p).Once()
 				m.EXPECT().Wait().Return(assert.AnError).Once()
@@ -60,13 +60,13 @@ func TestWrapper_Run(t *testing.T) {
 			expectedStatus: api.StatusStopped,
 		},
 		"wrapped process termination error": {
-			mockProcess: func(t *testing.T) *mockprocess {
-				p := newMockprocess(t)
+			mockProcess: func(t *testing.T) *mockProcess {
+				p := newMockProcess(t)
 				p.EXPECT().Signal(syscall.SIGTERM).Return(assert.AnError).Once()
 
 				return p
 			},
-			mockCommander: func(t *testing.T, m *mockcommander, p *mockprocess) {
+			mockCommander: func(t *testing.T, m *mockCommander, p *mockProcess) {
 				m.EXPECT().Start().Return(nil).Once()
 				m.EXPECT().Process().Return(p).Once()
 				m.EXPECT().Wait().Return(nil).Once().Run(func(_ mock.Arguments) {
@@ -79,12 +79,12 @@ func TestWrapper_Run(t *testing.T) {
 			expectedStatus: api.StatusRunning,
 		},
 		"wrapped process terminated properly": {
-			mockProcess: func(t *testing.T) *mockprocess {
-				p := newMockprocess(t)
+			mockProcess: func(t *testing.T) *mockProcess {
+				p := newMockProcess(t)
 
 				return p
 			},
-			mockCommander: func(t *testing.T, m *mockcommander, p *mockprocess) {
+			mockCommander: func(t *testing.T, m *mockCommander, p *mockProcess) {
 				doneCh := make(chan struct{})
 
 				p.EXPECT().Signal(syscall.SIGTERM).Return(nil).Once().Run(func(_ mock.Arguments) {
@@ -105,13 +105,13 @@ func TestWrapper_Run(t *testing.T) {
 			expectedStatus: api.StatusRunning,
 		},
 		"timeout when waiting for wrapped process termination": {
-			mockProcess: func(t *testing.T) *mockprocess {
-				p := newMockprocess(t)
+			mockProcess: func(t *testing.T) *mockProcess {
+				p := newMockProcess(t)
 				p.EXPECT().Signal(syscall.SIGTERM).Return(nil).Once()
 
 				return p
 			},
-			mockCommander: func(t *testing.T, m *mockcommander, p *mockprocess) {
+			mockCommander: func(t *testing.T, m *mockCommander, p *mockProcess) {
 				m.EXPECT().Start().Return(nil).Once()
 				m.EXPECT().Process().Return(p).Once()
 				m.EXPECT().Wait().Return(nil).Once().Run(func(_ mock.Arguments) {
@@ -124,7 +124,7 @@ func TestWrapper_Run(t *testing.T) {
 			expectedStatus: api.StatusRunning,
 		},
 		"shutdown callback run on process graceful shutdown end": {
-			mockCommander: func(t *testing.T, m *mockcommander, p *mockprocess) {
+			mockCommander: func(t *testing.T, m *mockCommander, p *mockProcess) {
 				m.EXPECT().Start().Return(nil).Once()
 				m.EXPECT().Process().Return(p).Once()
 				m.EXPECT().Wait().Return(nil).Once()
@@ -149,12 +149,12 @@ func TestWrapper_Run(t *testing.T) {
 
 	for tn, tc := range tests {
 		t.Run(tn, func(t *testing.T) {
-			var p *mockprocess
+			var p *mockProcess
 			if tc.mockProcess != nil {
 				p = tc.mockProcess(t)
 			}
 
-			commanderMock := newMockcommander(t)
+			commanderMock := newMockCommander(t)
 			if tc.mockCommander != nil {
 				tc.mockCommander(t, commanderMock, p)
 			}
@@ -240,7 +240,7 @@ func TestWrapper_InitiateGracefulShutdown(t *testing.T) {
 	)
 
 	tests := map[string]struct {
-		process                func(t *testing.T) *mockprocess
+		process                func(t *testing.T) *mockProcess
 		shutdownCallbackURL    string
 		processKillerError     error
 		assertError            func(t *testing.T, err error)
@@ -252,8 +252,8 @@ func TestWrapper_InitiateGracefulShutdown(t *testing.T) {
 			},
 		},
 		"process killer error": {
-			process: func(t *testing.T) *mockprocess {
-				p := newMockprocess(t)
+			process: func(t *testing.T) *mockProcess {
+				p := newMockProcess(t)
 				p.EXPECT().Signal(gracefulShutdownSignal).Return(assert.AnError).Once()
 
 				return p
@@ -264,8 +264,8 @@ func TestWrapper_InitiateGracefulShutdown(t *testing.T) {
 			},
 		},
 		"processed properly with empty shutdown callback URL": {
-			process: func(t *testing.T) *mockprocess {
-				p := newMockprocess(t)
+			process: func(t *testing.T) *mockProcess {
+				p := newMockProcess(t)
 				p.EXPECT().Signal(gracefulShutdownSignal).Return(nil).Once()
 
 				return p
@@ -275,8 +275,8 @@ func TestWrapper_InitiateGracefulShutdown(t *testing.T) {
 			},
 		},
 		"processed properly with existing shutdown callback URL": {
-			process: func(t *testing.T) *mockprocess {
-				p := newMockprocess(t)
+			process: func(t *testing.T) *mockProcess {
+				p := newMockProcess(t)
 				p.EXPECT().Signal(gracefulShutdownSignal).Return(nil).Once()
 
 				return p

@@ -16,7 +16,7 @@ func TestStart(t *testing.T) {
 	ctrl := gomock.NewController(t)
 	defer ctrl.Finish()
 
-	mi := newMockstopStarter(t)
+	mi := newMockStopStarter(t)
 	s := &SimpleService{i: mi}
 
 	mi.On("Start", s).Return(errExample)

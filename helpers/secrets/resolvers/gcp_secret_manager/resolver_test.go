@@ -62,7 +62,7 @@ func TestResolver_Resolve(t *testing.T) {
 
 	tests := map[string]struct {
 		secret        common.Secret
-		setupMock     func(c *mockclient)
+		setupMock     func(c *mockClient)
 		expectedValue string
 		expectedError error
 	}{
@@ -71,7 +71,7 @@ func TestResolver_Resolve(t *testing.T) {
 		},
 		"error on accessing secret": {
 			secret: secret,
-			setupMock: func(c *mockclient) {
+			setupMock: func(c *mockClient) {
 				c.On("GetSecret", context.Background(), secret.GCPSecretManager).
 					Return("", assert.AnError).
 					Once()
@@ -80,7 +80,7 @@ func TestResolver_Resolve(t *testing.T) {
 		},
 		"secret resolved successfully": {
 			secret: secret,
-			setupMock: func(c *mockclient) {
+			setupMock: func(c *mockClient) {
 				c.On("GetSecret", context.Background(), secret.GCPSecretManager).
 					Return("p@assword", nil).
 					Once()
@@ -91,7 +91,7 @@ func TestResolver_Resolve(t *testing.T) {
 
 	for tn, tt := range tests {
 		t.Run(tn, func(t *testing.T) {
-			clientMock := newMockclient(t)
+			clientMock := newMockClient(t)
 			if tt.setupMock != nil {
 				tt.setupMock(clientMock)
 			}

@@ -28,7 +28,7 @@ func TestGetPullPolicyFor(t *testing.T) {
 
 func TestMarkPullFailureFor(t *testing.T) {
 	t.Run("fails on fallback with no pull policies", func(t *testing.T) {
-		l := newMockpullLogger(t)
+		l := newMockPullLogger(t)
 		m := NewPullManager(map[string][]api.PullPolicy{}, l)
 
 		pullPolicy, err := m.GetPullPolicyFor(buildContainer)
@@ -47,7 +47,7 @@ func TestMarkPullFailureFor(t *testing.T) {
 	})
 
 	t.Run("succeeds on fallback with two pull policies", func(t *testing.T) {
-		l := newMockpullLogger(t)
+		l := newMockPullLogger(t)
 		m := newPullManagerForTest(t, l)
 
 		pullPolicy, err := m.GetPullPolicyFor(buildContainer)
@@ -71,7 +71,7 @@ func TestMarkPullFailureFor(t *testing.T) {
 	})
 
 	t.Run("succeeds on fallback with multiple images", func(t *testing.T) {
-		l := newMockpullLogger(t)
+		l := newMockPullLogger(t)
 		m := newPullManagerForTest(t, l)
 
 		pullPolicy, err := m.GetPullPolicyFor(buildContainer)
@@ -114,7 +114,7 @@ func TestMarkPullFailureFor(t *testing.T) {
 	})
 
 	t.Run("fails after second fallback", func(t *testing.T) {
-		l := newMockpullLogger(t)
+		l := newMockPullLogger(t)
 		m := newPullManagerForTest(t, l)
 
 		pullPolicy, err := m.GetPullPolicyFor(buildContainer)
@@ -149,7 +149,7 @@ func TestMarkPullFailureFor(t *testing.T) {
 }
 
 func TestMultipleImagesConcurrently(t *testing.T) {
-	l := newMockpullLogger(t)
+	l := newMockPullLogger(t)
 
 	imagePolicies := map[string][]api.PullPolicy{
 		"svc-0": {api.PullAlways, api.PullIfNotPresent, "", api.PullNever},
@@ -191,7 +191,7 @@ func failedToPullMsg(img, container, policy string) string {
 	return fmt.Sprintf(`Failed to pull image %q for container %q with policy %q: server down`, img, container, policy)
 }
 
-func newPullManagerForTest(t *testing.T, l *mockpullLogger) Manager {
+func newPullManagerForTest(t *testing.T, l *mockPullLogger) Manager {
 	m := NewPullManager(map[string][]api.PullPolicy{
 		buildContainer: {api.PullAlways, api.PullIfNotPresent},
 		"helper":       {api.PullAlways, api.PullIfNotPresent},

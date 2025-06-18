@@ -75,7 +75,7 @@ func TestPodWatcher(t *testing.T) {
 			defer cancel()
 
 			fakeKubeClient := fake.NewSimpleClientset()
-			fakeLogger := newMocklogger(t)
+			fakeLogger := newMockLogger(t)
 
 			podWatcher := NewPodWatcher(ctx, fakeLogger, fakeKubeClient, defaultNamespace, defaultLabels, 0)
 			podErrors := podWatcher.Errors()
@@ -126,7 +126,7 @@ func TestPodWatcherNoConsumer(t *testing.T) {
 
 	podWithErr := withDeletionTimestamp(defaultPod())
 	fakeKubeClient := fake.NewSimpleClientset()
-	fakeLogger := newMocklogger(t)
+	fakeLogger := newMockLogger(t)
 
 	podWatcher := NewPodWatcher(ctx, fakeLogger, fakeKubeClient, defaultNamespace, defaultLabels, 0)
 
@@ -171,7 +171,7 @@ func TestPodWatcherWrongObject(t *testing.T) {
 
 	for name, test := range tests {
 		t.Run(name, func(t *testing.T) {
-			fakeLogger := newMocklogger(t)
+			fakeLogger := newMockLogger(t)
 			podWatcher := &PodWatcher{
 				logger: fakeLogger,
 				errors: make(chan error, 10),

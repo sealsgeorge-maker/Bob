@@ -62,7 +62,7 @@ type cacheOperationTest struct {
 }
 
 func onFakeMinioURLGenerator(t *testing.T, tc cacheOperationTest) {
-	client := newMockminioClient(t)
+	client := newMockMinioClient(t)
 
 	var err error
 	if tc.errorOnURLPresigning {

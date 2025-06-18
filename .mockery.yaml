@@ -1,7 +1,7 @@
 all: true
 dir: '{{.InterfaceDir}}'
 filename: 'mocks.go'
-structname: '{{.Mock}}{{ .InterfaceName }}'
+structname: "{{.Mock}}{{.InterfaceName | firstUpper}}"
 pkgname: '{{.SrcPackageName}}'
 template: testify
 template-data:

@@ -12,10 +12,10 @@ import (
 	"github.com/stretchr/testify/mock"
 )
 
-func mockKillerFactory(t *testing.T) *mockkiller {
+func mockKillerFactory(t *testing.T) *mockKiller {
 	t.Helper()
 
-	killerMock := newMockkiller(t)
+	killerMock := newMockKiller(t)
 
 	oldNewProcessKiller := newProcessKiller
 
