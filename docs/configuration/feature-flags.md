@@ -154,3 +154,23 @@ they don't deal with how the job is executed.
   [runners.feature_flags]
     FF_USE_DIRECT_DOWNLOAD = true
 ```
+
+## Feature flag details
+
+### `FF_GIT_URLS_WITHOUT_TOKENS` - Secure Git authentication
+
+This feature flag changes how GitLab Runner handles authentication when cloning repositories and submodules. When enabled, it prevents job tokens from being embedded in Git URLs, using a more secure credential helper approach instead.
+
+**Benefits:**
+
+- Prevents token exposure in logs, Git configuration files, and error messages
+- Reduces security risks when working with sensitive repositories
+- Provides clearer authentication error messages
+
+**Use cases:**
+
+- When working with private submodules
+- In environments with strict security requirements
+- When debugging Git authentication issues
+
+For detailed information about Git authentication and submodule handling, see [Git authentication in GitLab Runner](git-authentication.md).

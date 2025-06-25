@@ -18,6 +18,8 @@ Learn how to configure GitLab Runner.
 - [Advanced configuration options](advanced-configuration.md): Use
   the [`config.toml`](https://github.com/toml-lang/toml) configuration file
   to edit runner settings.
+- [Git authentication](git-authentication.md): Configure how GitLab Runner
+  authenticates when cloning repositories and submodules.
 - [Use self-signed certificates](tls-self-signed.md): Configure certificates
   that verify TLS peers when connecting to the GitLab server.
 - [Autoscale with Docker Machine](autoscale.md): Execute jobs on machines
