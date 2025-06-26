@@ -41,7 +41,7 @@ See [the general developer security release guidelines](https://gitlab.com/gitla
 ## AppSec checklist
 
 - [ ] Assign the right [AppSecWeight](https://handbook.gitlab.com/handbook/security/product-security/application-security/milestone-planning/#weight-labels) label
-- [ ] Update the `~AppSecWorkflow::in-progress` to `~AppSecWorkflow::complete` 
+- [ ] Update the `~AppSecWorkflow::in-progress` to `~AppSecWorkflow::complete`
 
 /label ~security ~"Category:Runner" ~"devops::verify" ~"group::runner"
 
