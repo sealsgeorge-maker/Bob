@@ -44,13 +44,73 @@ For GitLab Runner to run properly, you must set these values in your configurati
 
   - To learn about the minimal permissions the `serviceAccount` requires, see
     [Configure runner API permissions](../executors/kubernetes/_index.md#configure-runner-api-permissions).
-- `runnerToken`: The authentication token obtained when you
+- `runnerToken`: The runner authentication token (prefixed with `glrt-`) obtained when you
   [create a runner in the GitLab UI](https://docs.gitlab.com/ci/runners/runners_scope/#create-an-instance-runner-with-a-runner-authentication-token).
+  This token authenticates the GitLab Runner with GitLab.
   - Set this token directly or store it in a secret.
+  - Do not confuse this with the deprecated runner registration token.
+  - For more information on token types, see the [Runner Terminology](../terminology.md#token-types) documentation.
 
 More [optional configuration settings](kubernetes_helm_chart_configuration.md) are available.
 
 You're now ready to [install GitLab Runner](#install-gitlab-runner-with-the-helm-chart)!
+
+## Understanding Runner Tokens in Helm Charts
+
+One of the most common sources of confusion is the token system for GitLab Runner Helm chart deployments. Here's a clear explanation:
+
+### Required Token: Runner Authentication Token
+
+For Helm chart deployments, you need a **runner authentication token** (prefixed with `glrt-`), which is used in the `runnerToken` field:
+
+```yaml
+# In your values.yaml
+runnerToken: "glrt-xxxxxxxxxxxxxxxxxxxx"
+```
+
+To obtain this token:
+
+1. Go to the GitLab UI (Admin Area, Group settings, or Project settings)
+1. Create a new runner
+1. Copy the runner authentication token
+
+For security, store this token in a Kubernetes secret instead of directly in `values.yaml`:
+
+```shell
+# Create a secret containing the runner authentication token
+kubectl create secret generic gitlab-runner-secret \
+  --namespace <NAMESPACE> \
+  --from-literal=runner-token=glrt-xxxxxxxxxxxxxxxxxxxx
+```
+
+Then reference it in your `values.yaml`:
+
+```yaml
+# In your values.yaml
+runnerToken: ""
+secrets: [gitlab-runner-secret]
+```
+
+### Deprecated: Runner Registration Token
+
+The parameter `runnerRegistrationToken` is deprecated and scheduled for removal in GitLab 20.0. If you see this in examples or existing configurations, you should:
+
+1. Replace it with a runner authentication token
+1. Use the `runnerToken` field instead of `runnerRegistrationToken`
+1. Remove any workflow that depends on runner registration tokens
+
+### Common Misconceptions
+
+- **Misconception**: "I need to create tokens during registration." 
+  **Reality**: Runner authentication tokens are created in the GitLab UI or API before configuring the runner.
+
+- **Misconception**: "The `runnerToken` and `runnerRegistrationToken` can be used interchangeably."
+  **Reality**: These are different token types. Always use `runnerToken` with a runner authentication token (glrt-).
+
+- **Misconception**: "I need to use the runner registration token to register multiple runners."
+  **Reality**: You can use the same runner authentication token for multiple runner instances to group them in the UI.
+
+For more details, see the [Token Management in Helm Charts](kubernetes_helm_chart_configuration.md#token-management-in-helm-charts) section.
 
 ## Install GitLab Runner with the Helm chart
 

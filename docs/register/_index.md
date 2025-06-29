@@ -20,6 +20,24 @@ title: Registering runners
 
 Runner registration is the process that links the runner with one or more GitLab instances. You must register the runner so that it can pick up jobs from the GitLab instance.
 
+## Understanding Token Types
+
+GitLab Runner uses two types of tokens for authentication:
+
+1. **Runner Authentication Token**: The current, recommended method for authenticating runners with GitLab. These tokens:
+   - Are prefixed with `glrt-`
+   - Are created when you create a runner in the GitLab UI or API
+   - Are used for ongoing authentication of the runner
+   - Should be used for all new runner configurations
+
+2. **Runner Registration Token** (Deprecated): The previous method for registering runners. These tokens:
+   - Are being phased out and scheduled for removal in GitLab 20.0
+   - Should not be used for new runner configurations
+
+For consistency and future compatibility, always use runner authentication tokens for new configurations.
+
+For more information, see the [Runner Terminology](../terminology.md) documentation.
+
 ## Requirements
 
 Before you register a runner:
