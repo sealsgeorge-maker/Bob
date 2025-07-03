@@ -36,7 +36,7 @@ Runner scope controls access through three types:
 Choose the scope during registration based on your access requirements.
 
 **Migrate to the new runner registration workflow** to update configurations to follow current best practices.
-For more information, see [Migrate to the new runner registration workflow](register/migration.md).
+For more information, see [Migrate to the new runner registration workflow](https://docs.gitlab.com/ci/runners/new_creation_workflow/).
 
 **Use tags** to route jobs to appropriate runners. Assign meaningful tags during registration and reference them
 in your `.gitlab-ci.yml` files to ensure jobs run on runners with the required capabilities.
@@ -60,7 +60,7 @@ For more information, see [Configure runners](configuration/advanced-configurati
 Autoscaling adjusts runner capacity automatically based on job demand, while performance optimization ensures efficient resource utilization.
 These capabilities help you handle variable workloads while controlling infrastructure costs.
 
-- [Autoscale configuration](configuration/autoscale/_index.md) sets up automatic runner creation and destruction using cloud providers or virtualization platforms.
+- [Autoscale configuration](runner_autoscale/_index.md) sets up automatic runner creation and destruction using cloud providers or virtualization platforms.
   Configure scaling parameters, instance limits, and machine lifecycle policies to match your capacity needs.
 - [Docker Machine integration](executors/docker_machine.md) enables autoscaling across cloud providers like AWS, Google Cloud, and Azure.
   Set up Docker Machine drivers, configure instance templates, and manage the machine creation and cleanup process.
