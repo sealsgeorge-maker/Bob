@@ -75,13 +75,13 @@ These capabilities help you handle variable workloads while controlling infrastr
 Advanced runner features improve job execution efficiency and provide specialized capabilities for complex CI/CD workflows.
 These optimizations reduce job runtime and enhance the developer experience.
 
-- [Long polling](configuration/long_polling.md) improves job pickup performance by maintaining persistent connections between runners and GitLab,
+- [Long polling](https://docs.gitlab.com/ci/runners/long_polling/) improves job pickup performance by maintaining persistent connections between runners and GitLab,
   reducing latency and improving job queue responsiveness.
 - Caching configuration speeds up job execution by preserving dependencies, build artifacts, and other reusable data between jobs.
   Configure cache storage backends and policies to optimize build performance.
 - Concurrent job management allows multiple jobs to run simultaneously on a single runner.
   Configure concurrency limits based on your infrastructure capacity and job resource requirements.
-- [Docker-in-Docker configuration](executors/docker.md#docker-in-docker) enables jobs that build Docker images by running Docker commands inside Docker containers.
+- [Docker-in-Docker configuration](executors/docker.md) enables jobs that build Docker images by running Docker commands inside Docker containers.
   Configure this specialized setup for container-based CI/CD workflows.
 
 ## Step 7: Scale and manage runner fleets
@@ -90,7 +90,7 @@ Fleet management provides centralized control and monitoring for multiple runner
 
 - [Fleet scaling](fleet_scaling/_index.md) coordinates multiple runners to provide adequate CI/CD capacity across your organization.
   Use the GitLab Runner Infrastructure Toolkit (GRIT) with Terraform modules to create and manage common runner configurations on cloud providers.
-- [Runner fleet dashboard](fleet_scaling/dashboard.md) provides visibility into runner health, utilization, and performance across your entire runner infrastructure.
+- [Runner fleet dashboard](https://docs.gitlab.com/ci/runners/runner_fleet_dashboard/) provides visibility into runner health, utilization, and performance across your entire runner infrastructure.
   Use fleet dashboards to track metrics, identify issues, and optimize resource allocation.
-- [Runner fleet configuration and best practices](fleet_scaling/best_practices.md) help you design large-scale runner deployments
+- [Runner fleet configuration and best practices](https://docs.gitlab.com/topics/runner_fleet_design_guides/) help you design large-scale runner deployments
   with proper resource management, security policies, and operational procedures for production environments.
