@@ -9,7 +9,7 @@ GitLab Runner is an application that works with GitLab CI/CD to run jobs in a co
 For beginners, the process involves installing the runner on a compute host and then registering it with a GitLab instance
 or your GitLab project.
 
-Runner administration involves planning your runner infrastructure, installing and registering runners, configuring executors for different job types, and scaling your setup as your organization grows. You manage runner access through scopes and tags, monitor performance, and maintain the runner fleet.
+Runner administration encompasses the complete lifecycle of managing your CI/CD job execution infrastructure: deploying and registering runners, configuring executors for specific workloads, and scaling capacity to match organizational growth. You manage runner access through scopes and tags, monitor performance, and maintain the runner fleet.
 
 ## Step 1: Install runners
 
@@ -22,14 +22,14 @@ based on your platform and requirements. For more information, see [Install GitL
 
 ## Step 2: Register runners and define scope and access
 
-Runner registration establishes communication between your GitLab instance and the runner machine.
-Registration connects individual runners to your GitLab instance using registration tokens.
-During registration, you specify the runner's scope, executor type, tags, and other configuration
+Register your runners to establish authenticated communication between GitLab and your runner machines using registration tokens.
+Registration connects individual runners to your GitLab instance using authentication tokens.
+During registration, you specify the runner's scope, executor type, and other configuration
 parameters that determine how the runner operates. For more information, see [Register a runner](register/_index.md).
 
 Runner scope controls access through three types:
 
-- Instance runners available to all projects
+- By default, instance runners available to all projects in a GitLab instance
 - Group runners for specific groups and subgroups
 - Project runners dedicated to individual projects
 
@@ -43,14 +43,15 @@ in your `.gitlab-ci.yml` files to ensure jobs run on runners with the required c
 
 ## Step 3: Configure executors
 
-Executors determine the environment where each job runs, while access control defines which projects and users can use your runners.
-Proper configuration ensures jobs run in appropriate environments with correct security boundaries.
+GitLab Runner executors are the different environments and methods that GitLab Runner can use to execute CI/CD jobs.
+They determine how and where your pipeline jobs actually run. Proper configuration ensures jobs run in appropriate
+environments with correct security boundaries.
 
 Executor selection must match your infrastructure and job requirements. For more information, see [Executors](executors/_index.md).
 
 ## Step 4: Configure runners
 
-You can configure runners by editing the `config.toml` file. The file is installed during runner installation.
+You can configure GitLab Runners by editing the `config.toml` file, which is automatically generated when you install and register a runner."
 Configure it to set concurrency limits, logging levels, cache settings, and executor-specific parameters.
 Use consistent configurations across your runner fleet.
 For more information, see [Configure runners](configuration/advanced-configuration.md).
@@ -62,10 +63,7 @@ These capabilities help you handle variable workloads while controlling infrastr
 
 - [Autoscale configuration](runner_autoscale/_index.md) sets up automatic runner creation and destruction using cloud providers or virtualization platforms.
   Configure scaling parameters, instance limits, and machine lifecycle policies to match your capacity needs.
-- [Docker Machine integration](executors/docker_machine.md) enables autoscaling across cloud providers like AWS, Google Cloud, and Azure.
-  Set up Docker Machine drivers, configure instance templates, and manage the machine creation and cleanup process.
-- Cloud provider integration connects autoscaling with specific platforms like [AWS EC2](configuration/runner_autoscale_aws/_index.md)
-  for traditional instances or [AWS Fargate](configuration/runner_autoscale_aws_fargate/_index.md) for serverless containers.
+- Cloud provider integration connects autoscaling with specific platforms.
   Configure provider-specific networking, security groups, and instance configurations.
 - [Performance monitoring](monitoring/_index.md) tracks runner utilization, job execution times, and resource consumption using built-in Prometheus metrics.
   Use monitoring data to optimize configurations and identify capacity bottlenecks.
@@ -90,7 +88,5 @@ Fleet management provides centralized control and monitoring for multiple runner
 
 - [Fleet scaling](fleet_scaling/_index.md) coordinates multiple runners to provide adequate CI/CD capacity across your organization.
   Use the GitLab Runner Infrastructure Toolkit (GRIT) with Terraform modules to create and manage common runner configurations on cloud providers.
-- [Runner fleet dashboard](https://docs.gitlab.com/ci/runners/runner_fleet_dashboard/) provides visibility into runner health, utilization, and performance across your entire runner infrastructure.
-  Use fleet dashboards to track metrics, identify issues, and optimize resource allocation.
 - [Runner fleet configuration and best practices](https://docs.gitlab.com/topics/runner_fleet_design_guides/) help you design large-scale runner deployments
   with proper resource management, security policies, and operational procedures for production environments.
