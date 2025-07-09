@@ -4053,3 +4053,173 @@ allocate_memory
 		})
 	}
 }
+
+func TestKubernetesUserAndGroupConstraints(t *testing.T) {
+	t.Parallel()
+
+	kubernetes.SkipKubectlIntegrationTests(t, "kubectl", "cluster-info")
+
+	type testDef struct {
+		name           string
+		allowedUsers   []string
+		allowedGroups  []string
+		imageUser      string
+		expectWarnings []string
+		expectedUID    string
+		expectedGID    string
+	}
+
+	tests := []testDef{
+		{
+			name:          "no constraints - should succeed",
+			allowedUsers:  nil,
+			allowedGroups: nil,
+			imageUser:     "1000:1000",
+			expectedUID:   "1000",
+			expectedGID:   "1000",
+		},
+		{
+			name:          "user allowed - should succeed",
+			allowedUsers:  []string{"1000"},
+			allowedGroups: nil,
+			imageUser:     "1000:1000",
+			expectedUID:   "1000",
+			expectedGID:   "1000",
+		},
+		{
+			name:          "user not allowed - should succeed with warning",
+			allowedUsers:  []string{"1001"},
+			allowedGroups: nil,
+			imageUser:     "1000:1000",
+			expectedUID:   "0", // Falls back to default (root)
+			expectedGID:   "0",
+			expectWarnings: []string{
+				"User ID 1000 is not allowed. Allowed users: [1001]. Using configured security context.",
+			},
+		},
+		{
+			name:          "group allowed - should succeed",
+			allowedUsers:  nil,
+			allowedGroups: []string{"1000"},
+			imageUser:     "1000:1000",
+			expectedUID:   "1000",
+			expectedGID:   "1000",
+		},
+		{
+			name:          "group not allowed - should succeed with warning",
+			allowedUsers:  nil,
+			allowedGroups: []string{"1001"},
+			imageUser:     "1000:1000",
+			expectedUID:   "1000",
+			expectedGID:   "0", // Falls back to default (root group)
+			expectWarnings: []string{
+				"Group ID 1000 is not allowed. Allowed groups: [1001]. Using configured security context.",
+			},
+		},
+		{
+			name:          "user range allowed - should succeed",
+			allowedUsers:  []string{"999-1001"},
+			allowedGroups: nil,
+			imageUser:     "1000:1000",
+			expectedUID:   "1000",
+			expectedGID:   "1000",
+		},
+		{
+			name:          "user range not allowed - should succeed with warning",
+			allowedUsers:  []string{"1002-1004"},
+			allowedGroups: nil,
+			imageUser:     "1000:1000",
+			expectedUID:   "0", // Falls back to default (root)
+			expectedGID:   "0",
+			expectWarnings: []string{
+				"User ID 1000 is not allowed. Allowed users: [1002-1004]. Using configured security context.",
+			},
+		},
+		{
+			name:          "both user and group constraints - both allowed",
+			allowedUsers:  []string{"1000"},
+			allowedGroups: []string{"1000"},
+			imageUser:     "1000:1000",
+			expectedUID:   "1000",
+			expectedGID:   "1000",
+		},
+		{
+			name:          "both user and group constraints - both not allowed",
+			allowedUsers:  []string{"1001"},
+			allowedGroups: []string{"1001"},
+			imageUser:     "1000:1000",
+			expectedUID:   "0", // Falls back to default (root)
+			expectedGID:   "0",
+			expectWarnings: []string{
+				"User ID 1000 is not allowed. Allowed users: [1001]. Using configured security context.",
+				"Group ID 1000 is not allowed. Allowed groups: [1001]. Using configured security context.",
+			},
+		},
+		{
+			name:          "user constraint with greater than - should succeed",
+			allowedUsers:  []string{">999"},
+			allowedGroups: nil,
+			imageUser:     "1000:1000",
+			expectedUID:   "1000",
+			expectedGID:   "1000",
+		},
+		{
+			name:          "user constraint with greater than - should succeed with warning",
+			allowedUsers:  []string{">1000"},
+			allowedGroups: nil,
+			imageUser:     "1000:1000",
+			expectedUID:   "0", // Falls back to default (root)
+			expectedGID:   "0",
+			expectWarnings: []string{
+				"User ID 1000 is not allowed. Allowed users: [>1000]. Using configured security context.",
+			},
+		},
+	}
+
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
+
+			build := getTestBuild(t, func() (common.JobResponse, error) {
+				return common.GetRemoteBuildResponse(`
+					echo "Testing user and group constraints"
+					echo "Current user ID: $(id -u)"
+					echo "Current group ID: $(id -g)"
+					echo "Full id output: $(id)"
+					echo "Build completed"
+				`)
+			})
+
+			// Set the allowed users and groups in the Kubernetes config
+			build.Runner.Kubernetes.AllowedUsers = test.allowedUsers
+			build.Runner.Kubernetes.AllowedGroups = test.allowedGroups
+
+			// Set the image user in the image options
+			build.Image.ExecutorOptions.Kubernetes.User = test.imageUser
+
+			var buf bytes.Buffer
+			err := build.Run(&common.Config{}, &common.Trace{Writer: &buf})
+			output := buf.String()
+
+			// All builds should succeed, but may have warnings
+			assert.NoError(t, err, "Expected build to succeed but got error: %v", err)
+
+			// Check for expected warnings in the output
+			for _, warning := range test.expectWarnings {
+				assert.Contains(t, output, warning, "Expected warning message not found in output")
+			}
+
+			// If no warnings expected, ensure the constraint warnings are not present
+			if len(test.expectWarnings) == 0 {
+				assert.NotContains(t, output, "is not allowed", "Found unexpected constraint warning in output")
+			}
+
+			// Verify the actual user and group IDs that the pod is running with
+			expectedUIDOutput := "Current user ID: " + test.expectedUID
+			expectedGIDOutput := "Current group ID: " + test.expectedGID
+			
+			assert.Contains(t, output, expectedUIDOutput, "Expected user ID %s not found in output", test.expectedUID)
+			assert.Contains(t, output, expectedGIDOutput, "Expected group ID %s not found in output", test.expectedGID)
+		})
+	}
+}
