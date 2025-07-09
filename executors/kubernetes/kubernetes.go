@@ -2347,11 +2347,33 @@ func (s *executor) setSecurityContextUser(opts common.ImageKubernetesOptions, co
 	}
 
 	if uid > 0 {
-		context.RunAsUser = &uid
+		uidStr := strconv.FormatInt(uid, 10)
+		if !s.Config.Kubernetes.IsUserAllowed(uidStr) {
+			s.BuildLogger.Warningln(
+				fmt.Sprintf(
+					"User ID %s is not allowed. Allowed users: %v. Using configured security context.",
+					uidStr,
+					s.Config.Kubernetes.AllowedUsers,
+				),
+			)
+		} else {
+			context.RunAsUser = &uid
+		}
 	}
 
 	if gid > 0 {
-		context.RunAsGroup = &gid
+		gidStr := strconv.FormatInt(gid, 10)
+		if !s.Config.Kubernetes.IsGroupAllowed(gidStr) {
+			s.BuildLogger.Warningln(
+				fmt.Sprintf(
+					"Group ID %s is not allowed. Allowed groups: %v. Using configured security context.",
+					gidStr,
+					s.Config.Kubernetes.AllowedGroups,
+				),
+			)
+		} else {
+			context.RunAsGroup = &gid
+		}
 	}
 
 	return context

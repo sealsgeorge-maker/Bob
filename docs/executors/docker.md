@@ -1012,6 +1012,38 @@ build:
   - whoami   # www
 ```
 
+### Restrict allowed users and groups
+
+To control which users and groups can be used to run jobs, you can configure `allowed_users` and `allowed_groups` in the runner configuration. These settings allow administrators to override user-defined options and enforce security policies.
+
+```toml
+[[runners]]
+  executor = "docker"
+  [runners.docker]
+    allowed_users = [">1", "1000-2000", "www"]
+    allowed_groups = ["0", ">1000", "docker"]
+```
+
+The `allowed_users` and `allowed_groups` settings support:
+
+- **Exact matches**: `"1000"`, `"root"`, `"wheel"`
+- **Ranges**: `"1000-2000"` (includes both boundaries)
+- **Greater than**: `">1000"` (excludes the boundary value)
+- **String names**: `"www"`, `"docker"` for named users and groups
+
+When these settings are configured:
+
+- For build containers, only users and groups matching the allowed patterns can be used
+- If a job specifies a disallowed user or group, the runner logs a warning and uses the configured default instead
+- Service containers are not affected by these restrictions
+- If `allowed_users` is not configured but a default `user` is set, only that user is allowed (same behavior as Kubernetes executor)
+
+**Security considerations:**
+
+- Use these settings to prevent privilege escalation by restricting access to sensitive user IDs (like `0` for root)
+- Combine with other security measures like `privileged = false` and appropriate `security_opt` settings
+- Test configurations thoroughly to ensure legitimate jobs are not blocked
+
 ## Configure how runners pull images
 
 Configure the pull policy in the `config.toml` to define how runners pull Docker images from registries. You can set a single policy, [a list of policies](#set-multiple-pull-policies), or [allow specific pull policies](#allow-docker-pull-policies).

@@ -2755,6 +2755,188 @@ func Test_Docker_UserIsAllowed(t *testing.T) {
 	}
 }
 
+func Test_Docker_UserIsAllowed_WithRanges(t *testing.T) {
+	tests := map[string]struct {
+		user         string
+		allowedUsers []string
+		want         bool
+	}{
+		"exact match":                   {user: "1000", allowedUsers: []string{"1000"}, want: true},
+		"exact match fails":             {user: "1000", allowedUsers: []string{"1001"}, want: false},
+		"range match":                   {user: "1000", allowedUsers: []string{"999-1001"}, want: true},
+		"range match at boundary":       {user: "999", allowedUsers: []string{"999-1001"}, want: true},
+		"range match at upper boundary": {user: "1001", allowedUsers: []string{"999-1001"}, want: true},
+		"range match fails":             {user: "1002", allowedUsers: []string{"999-1001"}, want: false},
+		"greater than match":            {user: "1001", allowedUsers: []string{">1000"}, want: true},
+		"greater than match fails":      {user: "1000", allowedUsers: []string{">1000"}, want: false},
+		"multiple ranges":               {user: "500", allowedUsers: []string{"100-200", "400-600"}, want: true},
+		"multiple ranges fails":         {user: "300", allowedUsers: []string{"100-200", "400-600"}, want: false},
+		"string user exact match":       {user: "root", allowedUsers: []string{"root"}, want: true},
+		"string user fails numeric":     {user: "root", allowedUsers: []string{">1000"}, want: false},
+		"empty user allowed":            {user: "", allowedUsers: []string{"1000"}, want: true},
+	}
+
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			cfg := DockerConfig{
+				AllowedUsers: tt.allowedUsers,
+			}
+
+			assert.Equal(t, tt.want, cfg.IsUserAllowed(tt.user))
+		})
+	}
+}
+
+func Test_Docker_GroupIsAllowed(t *testing.T) {
+	tests := map[string]struct {
+		group         string
+		allowedGroups []string
+		want          bool
+	}{
+		"no allowed groups":          {group: "1000", allowedGroups: nil, want: true},
+		"exact match":                {group: "1000", allowedGroups: []string{"1000"}, want: true},
+		"exact match fails":          {group: "1000", allowedGroups: []string{"1001"}, want: false},
+		"range match":                {group: "1000", allowedGroups: []string{"999-1001"}, want: true},
+		"range match fails":          {group: "1002", allowedGroups: []string{"999-1001"}, want: false},
+		"greater than match":         {group: "1001", allowedGroups: []string{">1000"}, want: true},
+		"greater than match fails":   {group: "1000", allowedGroups: []string{">1000"}, want: false},
+		"multiple ranges":            {group: "500", allowedGroups: []string{"100-200", "400-600"}, want: true},
+		"string group exact match":   {group: "wheel", allowedGroups: []string{"wheel"}, want: true},
+		"string group fails numeric": {group: "wheel", allowedGroups: []string{">1000"}, want: false},
+		"empty group allowed":        {group: "", allowedGroups: []string{"1000"}, want: true},
+	}
+
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			cfg := DockerConfig{
+				AllowedGroups: tt.allowedGroups,
+			}
+
+			assert.Equal(t, tt.want, cfg.IsGroupAllowed(tt.group))
+		})
+	}
+}
+
+func Test_Kubernetes_UserIsAllowed(t *testing.T) {
+	int64Ptr := func(i int64) *int64 { return &i }
+
+	tests := map[string]struct {
+		user               string
+		podSecurityUser    *int64
+		allowedUsers       []string
+		want               bool
+	}{
+		"no allowed users, neither specified":       {user: "1000", podSecurityUser: nil, allowedUsers: nil, want: true},
+		"no allowed users, pod user specified":      {user: "1000", podSecurityUser: int64Ptr(1001), allowedUsers: nil, want: false},
+		"no allowed users, job user specified":      {user: "1000", podSecurityUser: nil, allowedUsers: nil, want: true},
+		"no allowed users, both specified, match":   {user: "1000", podSecurityUser: int64Ptr(1000), allowedUsers: nil, want: true},
+		"no allowed users, both specified, differ":  {user: "1000", podSecurityUser: int64Ptr(1001), allowedUsers: nil, want: false},
+
+		"allowed users, neither specified":          {user: "", allowedUsers: []string{"1000"}, want: true},
+		"allowed users, pod user specified":         {user: "", podSecurityUser: int64Ptr(1001), allowedUsers: []string{"1000"}, want: true},
+		"allowed users, job user specified, match":  {user: "1000", podSecurityUser: int64Ptr(1001), allowedUsers: []string{"1000"}, want: true},
+		"allowed users, job user specified, fail":   {user: "1000", podSecurityUser: int64Ptr(1001), allowedUsers: []string{"1001"}, want: false},
+
+		"exact match":                    {user: "1000", allowedUsers: []string{"1000"}, want: true},
+		"exact match fails":             {user: "1000", allowedUsers: []string{"1001"}, want: false},
+		"range match":                   {user: "1000", allowedUsers: []string{"999-1001"}, want: true},
+		"range match fails":             {user: "1002", allowedUsers: []string{"999-1001"}, want: false},
+		"greater than match":            {user: "1001", allowedUsers: []string{">1000"}, want: true},
+		"greater than match fails":      {user: "1000", allowedUsers: []string{">1000"}, want: false},
+		"multiple ranges":               {user: "500", allowedUsers: []string{"100-200", "400-600"}, want: true},
+		"string user exact match":       {user: "root", allowedUsers: []string{"root"}, want: true},
+		"string user fails numeric":     {user: "root", allowedUsers: []string{">1000"}, want: false},
+	}
+
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			cfg := KubernetesConfig{
+				AllowedUsers: tt.allowedUsers,
+				PodSecurityContext: KubernetesPodSecurityContext{
+					RunAsUser: tt.podSecurityUser,
+				},
+			}
+
+			assert.Equal(t, tt.want, cfg.IsUserAllowed(tt.user))
+		})
+	}
+}
+
+func Test_Kubernetes_GroupIsAllowed(t *testing.T) {
+	int64Ptr := func(i int64) *int64 { return &i }
+
+	tests := map[string]struct {
+		group               string
+		podSecurityGroup    *int64
+		allowedGroups       []string
+		want                bool
+	}{
+		"no allowed groups, neither specified":       {group: "1000", podSecurityGroup: nil, allowedGroups: nil, want: true},
+		"no allowed groups, pod group specified":     {group: "1000", podSecurityGroup: int64Ptr(1001), allowedGroups: nil, want: false},
+		"no allowed groups, job group specified":     {group: "1000", podSecurityGroup: nil, allowedGroups: nil, want: true},
+		"no allowed groups, both specified, match":   {group: "1000", podSecurityGroup: int64Ptr(1000), allowedGroups: nil, want: true},
+		"no allowed groups, both specified, differ":  {group: "1000", podSecurityGroup: int64Ptr(1001), allowedGroups: nil, want: false},
+
+		"allowed groups, neither specified":          {group: "", allowedGroups: []string{"1000"}, want: true},
+		"allowed groups, pod group specified":        {group: "", podSecurityGroup: int64Ptr(1001), allowedGroups: []string{"1000"}, want: true},
+		"allowed groups, job group specified, match": {group: "1000", podSecurityGroup: int64Ptr(1001), allowedGroups: []string{"1000"}, want: true},
+		"allowed groups, job group specified, fail":  {group: "1000", podSecurityGroup: int64Ptr(1001), allowedGroups: []string{"1001"}, want: false},
+
+		"exact match":                {group: "1000", allowedGroups: []string{"1000"}, want: true},
+		"exact match fails":          {group: "1000", allowedGroups: []string{"1001"}, want: false},
+		"range match":                {group: "1000", allowedGroups: []string{"999-1001"}, want: true},
+		"range match fails":          {group: "1002", allowedGroups: []string{"999-1001"}, want: false},
+		"greater than match":         {group: "1001", allowedGroups: []string{">1000"}, want: true},
+		"greater than match fails":   {group: "1000", allowedGroups: []string{">1000"}, want: false},
+		"multiple ranges":            {group: "500", allowedGroups: []string{"100-200", "400-600"}, want: true},
+		"string group exact match":   {group: "wheel", allowedGroups: []string{"wheel"}, want: true},
+		"string group fails numeric": {group: "wheel", allowedGroups: []string{">1000"}, want: false},
+	}
+
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			cfg := KubernetesConfig{
+				AllowedGroups: tt.allowedGroups,
+				PodSecurityContext: KubernetesPodSecurityContext{
+					RunAsGroup: tt.podSecurityGroup,
+				},
+			}
+
+			assert.Equal(t, tt.want, cfg.IsGroupAllowed(tt.group))
+		})
+	}
+}
+
+func Test_isIDInRange(t *testing.T) {
+	tests := map[string]struct {
+		id           string
+		allowedRange string
+		want         bool
+	}{
+		"exact match":                 {id: "1000", allowedRange: "1000", want: true},
+		"exact match fails":           {id: "1000", allowedRange: "1001", want: false},
+		"range match":                 {id: "1000", allowedRange: "999-1001", want: true},
+		"range at lower boundary":     {id: "999", allowedRange: "999-1001", want: true},
+		"range at upper boundary":     {id: "1001", allowedRange: "999-1001", want: true},
+		"range below lower boundary":  {id: "998", allowedRange: "999-1001", want: false},
+		"range above upper boundary":  {id: "1002", allowedRange: "999-1001", want: false},
+		"greater than match":          {id: "1001", allowedRange: ">1000", want: true},
+		"greater than equal fails":    {id: "1000", allowedRange: ">1000", want: false},
+		"greater than below fails":    {id: "999", allowedRange: ">1000", want: false},
+		"string exact match":          {id: "root", allowedRange: "root", want: true},
+		"string fails numeric":        {id: "root", allowedRange: ">1000", want: false},
+		"invalid range format":        {id: "1000", allowedRange: "999-1001-1002", want: false},
+		"invalid greater than format": {id: "1000", allowedRange: ">abc", want: false},
+		"invalid range numbers":       {id: "1000", allowedRange: "abc-def", want: false},
+	}
+
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			assert.Equal(t, tt.want, isIDInRange(tt.id, tt.allowedRange))
+		})
+	}
+}
+
 func TestLoadConfig(t *testing.T) {
 	tests := map[string]struct {
 		config         string

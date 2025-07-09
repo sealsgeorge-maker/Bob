@@ -379,6 +379,8 @@ The following settings define the Docker container parameters. These settings ar
 | `allowed_pull_policies`            |                                                  | List of pull policies that can be specified in the `.gitlab-ci.yml` file or the `config.toml` file. If not specified, only the pull policies specified in `pull-policy` are allowed. Use with the [Docker](../executors/docker.md#allow-docker-pull-policies) executor. |
 | `allowed_services`                 | `["postgres:9", "redis:*", "mysql:*"]`           | Wildcard list of services that can be specified in the `.gitlab-ci.yml` file. If not present, all images are allowed (equivalent to `["*/*:*"]`). Use with the [Docker](../executors/docker.md#restrict-docker-images-and-services) or [Kubernetes](../executors/kubernetes/_index.md#restrict-docker-images-and-services) executors. |
 | `allowed_privileged_services`      |                                                  | Wildcard subset of `allowed_services` that is allowed to run in privileged mode, when `privileged` or `services_privileged` is enabled. If not present, all images are allowed (equivalent to `["*/*:*"]`). Use with the [Docker](../executors/docker.md#restrict-docker-images-and-services) executors. |
+| `allowed_users`                    | `[">1", "1000-2000", "www"]`                     | List of allowed user IDs for container processes. Supports exact matches, ranges (`min-max`), and greater-than conditions (`>value`). Use with the [Docker](../executors/docker.md#restrict-allowed-users-and-groups) or [Kubernetes](../executors/kubernetes/_index.md#restrict-allowed-users-and-groups) executors. |
+| `allowed_groups`                   | `["0", ">1000", "docker"]`                       | List of allowed group IDs for container processes. Supports exact matches, ranges (`min-max`), and greater-than conditions (`>value`). Use with the [Docker](../executors/docker.md#restrict-allowed-users-and-groups) or [Kubernetes](../executors/kubernetes/_index.md#restrict-allowed-users-and-groups) executors. |
 | `cache_dir`                        |                                                  | Directory where Docker caches should be stored. This path can be absolute or relative to current working directory. See `disable_cache` for more information. |
 | `cap_add`                          | `["NET_ADMIN"]`                                  | Add additional Linux capabilities to the container. |
 | `cap_drop`                         | `["DAC_OVERRIDE"]`                               | Drop additional Linux capabilities from the container. |
@@ -488,6 +490,8 @@ Example:
   links = ["mysql_container:mysql"]
   allowed_images = ["ruby:*", "python:*", "php:*"]
   allowed_services = ["postgres:9", "redis:*", "mysql:*"]
+  allowed_users = [">1", "1000-2000", "www"]
+  allowed_groups = ["0", ">1000", "docker"]
   [runners.docker.ulimit]
     "rtprio" = "99"
   [[runners.docker.services]]
@@ -1613,6 +1617,8 @@ Example:
   image_pull_secrets = ["docker-registry-credentials", "optional-additional-credentials"]
   allowed_images = ["ruby:*", "python:*", "php:*"]
   allowed_services = ["postgres:9.4", "postgres:latest"]
+  allowed_users = [">1", "1000-2000", "www"]
+  allowed_groups = ["0", ">1000", "docker"]
   logs_base_dir = "/tmp"
   scripts_base_dir = "/tmp"
   [runners.kubernetes.node_selector]

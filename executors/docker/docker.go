@@ -903,10 +903,35 @@ func (e *executor) getBuildContainerUser(imageDefinition common.Image) (string, 
 	return user, nil
 }
 
+func (e *executor) getBuildContainerGroups() ([]string, error) {
+	var allowedGroups []string
+
+	for _, group := range e.Config.Docker.GroupAdd {
+		if !e.Config.Docker.IsGroupAllowed(group) {
+			return nil, fmt.Errorf("group %q is not an allowed group: %v",
+				group, e.Config.Docker.AllowedGroups)
+		}
+		allowedGroups = append(allowedGroups, group)
+	}
+
+	return allowedGroups, nil
+}
+
 func (e *executor) createHostConfig(isBuildContainer, imageIsPrivileged bool) (*container.HostConfig, error) {
 	nanoCPUs, err := e.Config.Docker.GetNanoCPUs()
 	if err != nil {
 		return nil, err
+	}
+
+	// Get validated groups if this is a build container
+	var groupAdd []string
+	if isBuildContainer {
+		groupAdd, err = e.getBuildContainerGroups()
+		if err != nil {
+			return nil, err
+		}
+	} else {
+		groupAdd = e.Config.Docker.GroupAdd
 	}
 
 	isolation := container.Isolation(e.Config.Docker.Isolation)
@@ -946,7 +971,7 @@ func (e *executor) createHostConfig(isBuildContainer, imageIsPrivileged bool) (*
 		DNSSearch:     e.Config.Docker.DNSSearch,
 		Runtime:       e.Config.Docker.Runtime,
 		Privileged:    e.Config.Docker.Privileged && imageIsPrivileged,
-		GroupAdd:      e.Config.Docker.GroupAdd,
+		GroupAdd:      groupAdd,
 		UsernsMode:    container.UsernsMode(e.Config.Docker.UsernsMode),
 		CapAdd:        e.Config.Docker.CapAdd,
 		CapDrop:       e.Config.Docker.CapDrop,

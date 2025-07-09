@@ -12,7 +12,6 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
-	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -156,7 +155,130 @@ func (c DockerConfig) IsUserAllowed(user string) bool {
 		allowedUsers = []string{c.User}
 	}
 
-	return slices.Contains(allowedUsers, user)
+	return isIDAllowed(user, allowedUsers)
+}
+
+func (c DockerConfig) IsGroupAllowed(group string) bool {
+	// default image group is allowed.
+	if group == "" {
+		return true
+	}
+
+	// if allowed-groups was not configured, any group is allowed.
+	if len(c.AllowedGroups) == 0 {
+		return true
+	}
+
+	return isIDAllowed(group, c.AllowedGroups)
+}
+
+func (c KubernetesConfig) IsUserAllowed(user string) bool {
+	// default image user is allowed.
+	if user == "" {
+		return true
+	}
+
+	// get default user from pod security context if available
+	var defaultUser string
+	if c.PodSecurityContext.RunAsUser != nil {
+		defaultUser = strconv.FormatInt(*c.PodSecurityContext.RunAsUser, 10)
+	}
+
+	// if neither a user nor allowed-users have been specified in the runner config, any user is allowed.
+	if len(c.AllowedUsers) == 0 && defaultUser == "" {
+		return true
+	}
+
+	// if allowed-users was not configured, it defaults to the single user configured in the pod security context.
+	allowedUsers := c.AllowedUsers
+	if len(allowedUsers) == 0 {
+		allowedUsers = []string{defaultUser}
+	}
+
+	return isIDAllowed(user, allowedUsers)
+}
+
+func (c KubernetesConfig) IsGroupAllowed(group string) bool {
+	// default image group is allowed.
+	if group == "" {
+		return true
+	}
+
+	// get default group from pod security context if available
+	var defaultGroup string
+	if c.PodSecurityContext.RunAsGroup != nil {
+		defaultGroup = strconv.FormatInt(*c.PodSecurityContext.RunAsGroup, 10)
+	}
+
+	// if neither a group nor allowed-groups have been specified in the runner config, any group is allowed.
+	if len(c.AllowedGroups) == 0 && defaultGroup == "" {
+		return true
+	}
+
+	// if allowed-groups was not configured, it defaults to the single group configured in the pod security context.
+	allowedGroups := c.AllowedGroups
+	if len(allowedGroups) == 0 {
+		allowedGroups = []string{defaultGroup}
+	}
+
+	return isIDAllowed(group, allowedGroups)
+}
+
+func isIDAllowed(id string, allowedIDs []string) bool {
+	for _, allowedID := range allowedIDs {
+		if isIDInRange(id, allowedID) {
+			return true
+		}
+	}
+	return false
+}
+
+func isIDInRange(id, allowedRange string) bool {
+	// Handle exact matches first
+	if id == allowedRange {
+		return true
+	}
+
+	// Parse the ID as integer for range checking
+	idInt, err := strconv.ParseInt(id, 10, 64)
+	if err != nil {
+		// If ID is not a number, only exact matches are allowed
+		return false
+	}
+
+	// Handle ">" prefix for greater-than conditions
+	if strings.HasPrefix(allowedRange, ">") {
+		minStr := strings.TrimPrefix(allowedRange, ">")
+		min, err := strconv.ParseInt(minStr, 10, 64)
+		if err != nil {
+			return false
+		}
+		return idInt > min
+	}
+
+	// Handle range format "min-max"
+	if strings.Contains(allowedRange, "-") {
+		parts := strings.Split(allowedRange, "-")
+		if len(parts) != 2 {
+			return false
+		}
+
+		min, err1 := strconv.ParseInt(parts[0], 10, 64)
+		max, err2 := strconv.ParseInt(parts[1], 10, 64)
+		if err1 != nil || err2 != nil {
+			return false
+		}
+
+		return idInt >= min && idInt <= max
+	}
+
+	// Handle single number
+	allowedInt, err := strconv.ParseInt(allowedRange, 10, 64)
+	if err != nil {
+		return false
+	}
+
+	return idInt == allowedInt
 }
 
 func (c KubernetesConfig) GetAllowedPullPolicies() ([]api.PullPolicy, error) {
@@ -219,6 +341,7 @@ type DockerConfig struct {
 	DisableEntrypointOverwrite bool                `toml:"disable_entrypoint_overwrite,omitzero" json:"disable_entrypoint_overwrite" long:"disable-entrypoint-overwrite" env:"DOCKER_DISABLE_ENTRYPOINT_OVERWRITE" description:"Disable the possibility for a container to overwrite the default image entrypoint"`
 	User                       string              `toml:"user,omitempty" json:"user" long:"user" env:"DOCKER_USER" description:"Run all commands in the container as the specified user."`
 	AllowedUsers               []string            `toml:"allowed_users,omitempty" json:"allowed_users,omitempty" long:"allowed_users" env:"DOCKER_ALLOWED_USERS" description:"List of allowed users under which to run commands in the build container."`
+	AllowedGroups              []string            `toml:"allowed_groups,omitempty" json:"allowed_groups,omitempty" long:"allowed_groups" env:"DOCKER_ALLOWED_GROUPS" description:"List of allowed groups under which to run commands in the build container."`
 	GroupAdd                   []string            `toml:"group_add" json:"group_add,omitempty" long:"group-add" env:"DOCKER_GROUP_ADD" description:"Add additional groups to join"`
 	UsernsMode                 string              `toml:"userns_mode,omitempty" json:"userns_mode" long:"userns" env:"DOCKER_USERNS_MODE" description:"User namespace to use"`
 	CapAdd                     []string            `toml:"cap_add" json:"cap_add,omitempty" long:"cap-add" env:"DOCKER_CAP_ADD" description:"Add Linux capabilities"`
@@ -624,6 +747,8 @@ type KubernetesConfig struct {
 	AllowedImages                                     []string                           `toml:"allowed_images,omitempty" json:"allowed_images,omitempty" long:"allowed-images" env:"KUBERNETES_ALLOWED_IMAGES" description:"Image allowlist"`
 	AllowedPullPolicies                               []DockerPullPolicy                 `toml:"allowed_pull_policies,omitempty" json:"allowed_pull_policies,omitempty" long:"allowed-pull-policies" env:"KUBERNETES_ALLOWED_PULL_POLICIES" description:"Pull policy allowlist"`
 	AllowedServices                                   []string                           `toml:"allowed_services,omitempty" json:"allowed_services,omitempty" long:"allowed-services" env:"KUBERNETES_ALLOWED_SERVICES" description:"Service allowlist"`
+	AllowedUsers                                      []string                           `toml:"allowed_users,omitempty" json:"allowed_users,omitempty" long:"allowed-users" env:"KUBERNETES_ALLOWED_USERS" description:"User allowlist"`
+	AllowedGroups                                     []string                           `toml:"allowed_groups,omitempty" json:"allowed_groups,omitempty" long:"allowed-groups" env:"KUBERNETES_ALLOWED_GROUPS" description:"Group allowlist"`
 	PullPolicy                                        StringOrArray                      `toml:"pull_policy,omitempty" json:"pull_policy,omitempty" long:"pull-policy" env:"KUBERNETES_PULL_POLICY" description:"Policy for if/when to pull a container image (never, if-not-present, always). The cluster default will be used if not set"`
 	NodeSelector                                      map[string]string                  `toml:"node_selector,omitempty" json:"node_selector,omitempty" long:"node-selector" env:"KUBERNETES_NODE_SELECTOR" description:"A toml table/json object of key:value. Value is expected to be a string. When set this will create pods on k8s nodes that match all the key:value pairs. Only one selector is supported through environment variable configuration."`
 	NodeSelectorOverwriteAllowed                      string                             `toml:"node_selector_overwrite_allowed" json:"node_selector_overwrite_allowed" long:"node_selector_overwrite_allowed" env:"KUBERNETES_NODE_SELECTOR_OVERWRITE_ALLOWED" description:"Regex to validate 'KUBERNETES_NODE_SELECTOR_*' values"`

@@ -310,6 +310,8 @@ This approach allows developers to optimize resource usage per job while maintai
 | `allowed_images`                              | Wildcard list of images that can be specified in `.gitlab-ci.yml`. If not present all images are allowed (equivalent to `["*/*:*"]`). [View details](#restrict-docker-images-and-services). |
 | `allowed_pull_policies`                       | List of pull policies that can be specified in the `.gitlab-ci.yml` file or the `config.toml` file. |
 | `allowed_services`                            | Wildcard list of services that can be specified in `.gitlab-ci.yml`. If not present all images are allowed (equivalent to `["*/*:*"]`). [View details](#restrict-docker-images-and-services). |
+| `allowed_users`                               | List of user IDs that can be used in container security contexts. Supports exact matches, ranges, and greater-than conditions. [Read more about restricting users and groups](#restrict-allowed-users-and-groups). |
+| `allowed_groups`                              | List of group IDs that can be used in container security contexts. Supports exact matches, ranges, and greater-than conditions. [Read more about restricting users and groups](#restrict-allowed-users-and-groups). |
 | `automount_service_account_token`             | Boolean to control whether the service account token automatically mounts in the build pod. |
 | `bearer_token`                                | Default bearer token used to launch build pods. |
 | `bearer_token_overwrite_allowed`              | Boolean to allow projects to specify a bearer token used to create the build pod. |
@@ -915,6 +917,58 @@ check_interval = 30
         run_as_user = 1000
         run_as_group = 1000
 ```
+
+### Restrict allowed users and groups
+
+To enhance security, you can restrict which user and group IDs can be used in container security contexts by configuring `allowed_users` and `allowed_groups`. These settings allow administrators to override user-defined options from `.gitlab-ci.yml` and enforce security policies.
+
+```toml
+[[runners]]
+  executor = "kubernetes"
+  [runners.kubernetes]
+    allowed_users = [">1", "1000-2000", "www"]
+    allowed_groups = ["0", ">1000", "docker"]
+```
+
+The `allowed_users` and `allowed_groups` settings support:
+
+- **Exact matches**: `"1000"`, `"root"`, `"wheel"`
+- **Ranges**: `"1000-2000"` (includes both boundaries)  
+- **Greater than**: `">1000"` (excludes the boundary value)
+- **String names**: `"www"`, `"docker"` for named users and groups
+
+When these settings are configured:
+
+- Build, helper, and service containers can only use user and group IDs that match the allowed patterns
+- If a job's `.gitlab-ci.yml` specifies a disallowed user or group ID, the runner logs a warning and uses the configured default security context instead
+- This validation applies to `run_as_user` and `run_as_group` fields in container security contexts
+- If `allowed_users` or `allowed_groups` are not configured but default values are set in `pod_security_context`, only those default values are permitted (same behavior as Docker executor)
+
+**Example with restricted user access:**
+
+```toml
+concurrent = 4
+check_interval = 30
+  [[runners]]
+    name = "secure-runner"
+    url = "gitlab.example.com"
+    executor = "kubernetes"
+    [runners.kubernetes]
+      allowed_users = [">999"]          # Only non-system users
+      allowed_groups = [">99", "docker"] # Only non-system groups + docker
+      [runners.kubernetes.pod_security_context]
+        run_as_non_root = true
+        run_as_user = 1000
+        run_as_group = 1000
+        fs_group = 1000
+```
+
+**Security considerations:**
+
+- Use these settings to prevent privilege escalation by restricting access to sensitive user IDs (like `0` for root) and system accounts
+- Combine with `run_as_non_root = true` and other security context settings for defense in depth
+- Test configurations thoroughly to ensure legitimate jobs are not blocked
+- Consider your cluster's PodSecurityPolicy or Pod Security Standards when configuring these restrictions
 
 ### Set a pull policy
 
