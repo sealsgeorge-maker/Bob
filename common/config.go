@@ -139,89 +139,31 @@ func (c DockerConfig) GetAllowedPullPolicies() ([]DockerPullPolicy, error) {
 }
 
 func (c DockerConfig) IsUserAllowed(user string) bool {
-	// default image user is allowed.
-	if user == "" {
-		return true
-	}
-
-	// if neither a user nor allowed-users have been specified in the runner config, any user is allowed.
-	if len(c.AllowedUsers) == 0 && c.User == "" {
-		return true
-	}
-
-	// if allowed-users was not configured, it defaults to the single user configured in the runner.
-	allowedUsers := c.AllowedUsers
-	if len(allowedUsers) == 0 {
-		allowedUsers = []string{c.User}
-	}
-
-	return isIDAllowed(user, allowedUsers)
+	return isIDAllowedWithDefault(user, c.AllowedUsers, c.User)
 }
 
 func (c DockerConfig) IsGroupAllowed(group string) bool {
-	// default image group is allowed.
-	if group == "" {
-		return true
-	}
-
-	// if allowed-groups was not configured, any group is allowed.
-	if len(c.AllowedGroups) == 0 {
-		return true
-	}
-
-	return isIDAllowed(group, c.AllowedGroups)
+	return isIDAllowedWithDefault(group, c.AllowedGroups, "")
 }
 
 func (c KubernetesConfig) IsUserAllowed(user string) bool {
-	// default image user is allowed.
-	if user == "" {
-		return true
-	}
-
 	// get default user from pod security context if available
 	var defaultUser string
 	if c.PodSecurityContext.RunAsUser != nil {
 		defaultUser = strconv.FormatInt(*c.PodSecurityContext.RunAsUser, 10)
 	}
 
-	// if neither a user nor allowed-users have been specified in the runner config, any user is allowed.
-	if len(c.AllowedUsers) == 0 && defaultUser == "" {
-		return true
-	}
-
-	// if allowed-users was not configured, it defaults to the single user configured in the pod security context.
-	allowedUsers := c.AllowedUsers
-	if len(allowedUsers) == 0 {
-		allowedUsers = []string{defaultUser}
-	}
-
-	return isIDAllowed(user, allowedUsers)
+	return isIDAllowedWithDefault(user, c.AllowedUsers, defaultUser)
 }
 
 func (c KubernetesConfig) IsGroupAllowed(group string) bool {
-	// default image group is allowed.
-	if group == "" {
-		return true
-	}
-
 	// get default group from pod security context if available
 	var defaultGroup string
 	if c.PodSecurityContext.RunAsGroup != nil {
 		defaultGroup = strconv.FormatInt(*c.PodSecurityContext.RunAsGroup, 10)
 	}
 
-	// if neither a group nor allowed-groups have been specified in the runner config, any group is allowed.
-	if len(c.AllowedGroups) == 0 && defaultGroup == "" {
-		return true
-	}
-
-	// if allowed-groups was not configured, it defaults to the single group configured in the pod security context.
-	allowedGroups := c.AllowedGroups
-	if len(allowedGroups) == 0 {
-		allowedGroups = []string{defaultGroup}
-	}
-
-	return isIDAllowed(group, allowedGroups)
+	return isIDAllowedWithDefault(group, c.AllowedGroups, defaultGroup)
 }
 
 func isIDAllowed(id string, allowedIDs []string) bool {
@@ -231,6 +173,26 @@ func isIDAllowed(id string, allowedIDs []string) bool {
 		}
 	}
 	return false
+}
+
+func isIDAllowedWithDefault(id string, allowedIDs []string, defaultID string) bool {
+	// default image user/group is allowed
+	if id == "" {
+		return true
+	}
+
+	// if neither allowed IDs nor default ID have been specified, any ID is allowed
+	if len(allowedIDs) == 0 && defaultID == "" {
+		return true
+	}
+
+	// if allowed IDs was not configured, it defaults to the single ID configured as default
+	finalAllowedIDs := allowedIDs
+	if len(finalAllowedIDs) == 0 {
+		finalAllowedIDs = []string{defaultID}
+	}
+
+	return isIDAllowed(id, finalAllowedIDs)
 }
 
 func isIDInRange(id, allowedRange string) bool {
