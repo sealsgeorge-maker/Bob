@@ -446,3 +446,7 @@ This issue might affect instances that have undergone multiple major upgrades ov
 To resolve this issue, consolidate any duplicate tags in the table with the
 [`gitlab:db:deduplicate_tags` Rake task](https://docs.gitlab.com/administration/raketasks/maintenance/#check-the-database-for-deduplicate-cicd-tags).
 For more information, see [Rake tasks](https://docs.gitlab.com/raketasks/).
+
+## Error: `Cannot invoke method. Method invocation is supported only on core types in this language mode`
+
+This error occurs in Windows runner environments when PowerShell is operating in [ConstrainedLanguage mode](https://devblogs.microsoft.com/powershell/powershell-constrained-language-mode/). GitLab runners do not currently support PowerShell's ConstrainedLanguage mode.
