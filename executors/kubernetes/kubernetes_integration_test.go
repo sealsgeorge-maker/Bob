@@ -4195,7 +4195,7 @@ func TestKubernetesUserAndGroupConstraints(t *testing.T) {
 			build.Runner.Kubernetes.AllowedGroups = test.allowedGroups
 
 			// Set the image user in the image options
-			build.Image.ExecutorOptions.Kubernetes.User = test.imageUser
+			build.Image.ExecutorOptions.Kubernetes.User = common.StringOrInt64(test.imageUser)
 
 			var buf bytes.Buffer
 			err := build.Run(&common.Config{}, &common.Trace{Writer: &buf})
@@ -4217,7 +4217,7 @@ func TestKubernetesUserAndGroupConstraints(t *testing.T) {
 			// Verify the actual user and group IDs that the pod is running with
 			expectedUIDOutput := "Current user ID: " + test.expectedUID
 			expectedGIDOutput := "Current group ID: " + test.expectedGID
-			
+
 			assert.Contains(t, output, expectedUIDOutput, "Expected user ID %s not found in output", test.expectedUID)
 			assert.Contains(t, output, expectedGIDOutput, "Expected group ID %s not found in output", test.expectedGID)
 		})

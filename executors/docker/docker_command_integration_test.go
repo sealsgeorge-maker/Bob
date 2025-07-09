@@ -2592,6 +2592,180 @@ func TestDockerCommandWithUser(t *testing.T) {
 	assert.Regexp(t, "whoami.*\nsquid", buffer.String())
 }
 
+func TestDockerUserAndGroupConstraints(t *testing.T) {
+	test.SkipIfGitLabCIOn(t, test.OSWindows)
+	helpers.SkipIntegrationTests(t, "docker", "info")
+	test.SkipIfDockerDaemonAPIVersionNotAtLeast(t, minDockerDaemonVersion)
+
+	type testDef struct {
+		name           string
+		allowedUsers   []string
+		allowedGroups  []string
+		dockerUser     string
+		dockerGroupAdd []string
+		expectSuccess  bool
+		expectError    string
+		expectedUID    string
+		expectedGID    string
+	}
+
+	tests := []testDef{
+		{
+			name:          "no constraints - should succeed",
+			allowedUsers:  nil,
+			allowedGroups: nil,
+			dockerUser:    "1000",
+			expectedUID:   "1000",
+			expectedGID:   "1000",
+			expectSuccess: true,
+		},
+		{
+			name:          "user allowed - should succeed",
+			allowedUsers:  []string{"1000"},
+			allowedGroups: nil,
+			dockerUser:    "1000",
+			expectedUID:   "1000",
+			expectedGID:   "1000",
+			expectSuccess: true,
+		},
+		{
+			name:          "user not allowed - should fail",
+			allowedUsers:  []string{"1001"},
+			allowedGroups: nil,
+			dockerUser:    "1000",
+			expectSuccess: false,
+			expectError:   "user \"1000\" is not an allowed user",
+		},
+		{
+			name:           "group allowed - should succeed",
+			allowedUsers:   nil,
+			allowedGroups:  []string{"1000"},
+			dockerGroupAdd: []string{"1000"},
+			expectedUID:    "0",
+			expectedGID:    "0",
+			expectSuccess:  true,
+		},
+		{
+			name:           "group not allowed - should fail",
+			allowedUsers:   nil,
+			allowedGroups:  []string{"1001"},
+			dockerGroupAdd: []string{"1000"},
+			expectSuccess:  false,
+			expectError:    "group \"1000\" is not an allowed group",
+		},
+		{
+			name:          "user range allowed - should succeed",
+			allowedUsers:  []string{"999-1001"},
+			allowedGroups: nil,
+			dockerUser:    "1000",
+			expectedUID:   "1000",
+			expectedGID:   "1000",
+			expectSuccess: true,
+		},
+		{
+			name:          "user range not allowed - should fail",
+			allowedUsers:  []string{"1002-1004"},
+			allowedGroups: nil,
+			dockerUser:    "1000",
+			expectSuccess: false,
+			expectError:   "user \"1000\" is not an allowed user",
+		},
+		{
+			name:           "both user and group constraints - both allowed",
+			allowedUsers:   []string{"1000"},
+			allowedGroups:  []string{"1000"},
+			dockerUser:     "1000",
+			dockerGroupAdd: []string{"1000"},
+			expectedUID:    "1000",
+			expectedGID:    "1000",
+			expectSuccess:  true,
+		},
+		{
+			name:           "both user and group constraints - user not allowed",
+			allowedUsers:   []string{"1001"},
+			allowedGroups:  []string{"1000"},
+			dockerUser:     "1000",
+			dockerGroupAdd: []string{"1000"},
+			expectSuccess:  false,
+			expectError:    "user \"1000\" is not an allowed user",
+		},
+		{
+			name:           "both user and group constraints - group not allowed",
+			allowedUsers:   []string{"1000"},
+			allowedGroups:  []string{"1001"},
+			dockerUser:     "1000",
+			dockerGroupAdd: []string{"1000"},
+			expectSuccess:  false,
+			expectError:    "group \"1000\" is not an allowed group",
+		},
+		{
+			name:          "user constraint with greater than - should succeed",
+			allowedUsers:  []string{">999"},
+			allowedGroups: nil,
+			dockerUser:    "1000",
+			expectedUID:   "1000",
+			expectedGID:   "1000",
+			expectSuccess: true,
+		},
+		{
+			name:          "user constraint with greater than - should fail",
+			allowedUsers:  []string{">1000"},
+			allowedGroups: nil,
+			dockerUser:    "1000",
+			expectSuccess: false,
+			expectError:   "user \"1000\" is not an allowed user",
+		},
+	}
+
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			successfulBuild, err := common.GetRemoteBuildResponse(`
+				echo "Testing user and group constraints"
+				echo "Current user ID: $(id -u)"
+				echo "Current group ID: $(id -g)"
+				echo "Full id output: $(id)"
+				echo "Build completed"
+			`)
+			require.NoError(t, err)
+
+			successfulBuild.Image.Name = common.TestAlpineImage
+			successfulBuild.Image.ExecutorOptions.Docker.User = common.StringOrInt64(test.dockerUser)
+
+			build := &common.Build{
+				JobResponse: successfulBuild,
+				Runner: &common.RunnerConfig{
+					RunnerSettings: common.RunnerSettings{
+						Executor: "docker",
+						Docker: &common.DockerConfig{
+							AllowedUsers:  test.allowedUsers,
+							AllowedGroups: test.allowedGroups,
+							GroupAdd:      test.dockerGroupAdd,
+						},
+					},
+				},
+			}
+
+			var buffer bytes.Buffer
+			err = build.Run(&common.Config{}, &common.Trace{Writer: &buffer})
+			output := buffer.String()
+
+			if test.expectSuccess {
+				assert.NoError(t, err, "Expected build to succeed but got error: %v", err)
+
+				// Verify the actual user and group IDs that the container is running with
+				expectedUIDOutput := "Current user ID: " + test.expectedUID
+				expectedGIDOutput := "Current group ID: " + test.expectedGID
+
+				assert.Contains(t, output, expectedUIDOutput, "Expected user ID %s not found in output", test.expectedUID)
+				assert.Contains(t, output, expectedGIDOutput, "Expected group ID %s not found in output", test.expectedGID)
+			} else {
+				assert.Error(t, err, "Expected build to fail but it succeeded")
+				assert.Contains(t, err.Error(), test.expectError, "Expected error message not found")
+			}
+		})
+	}
+}
+
 // TestGitCredHelper assert that the git cred helper works with the docker executor, with the container images we ship
 // with.
 func TestGitCredHelper(t *testing.T) {
