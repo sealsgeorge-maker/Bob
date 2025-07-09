@@ -2821,31 +2821,31 @@ func Test_Kubernetes_UserIsAllowed(t *testing.T) {
 	int64Ptr := func(i int64) *int64 { return &i }
 
 	tests := map[string]struct {
-		user               string
-		podSecurityUser    *int64
-		allowedUsers       []string
-		want               bool
+		user            string
+		podSecurityUser *int64
+		allowedUsers    []string
+		want            bool
 	}{
-		"no allowed users, neither specified":       {user: "1000", podSecurityUser: nil, allowedUsers: nil, want: true},
-		"no allowed users, pod user specified":      {user: "1000", podSecurityUser: int64Ptr(1001), allowedUsers: nil, want: false},
-		"no allowed users, job user specified":      {user: "1000", podSecurityUser: nil, allowedUsers: nil, want: true},
-		"no allowed users, both specified, match":   {user: "1000", podSecurityUser: int64Ptr(1000), allowedUsers: nil, want: true},
-		"no allowed users, both specified, differ":  {user: "1000", podSecurityUser: int64Ptr(1001), allowedUsers: nil, want: false},
+		"no allowed users, neither specified":      {user: "1000", podSecurityUser: nil, allowedUsers: nil, want: true},
+		"no allowed users, pod user specified":     {user: "1000", podSecurityUser: int64Ptr(1001), allowedUsers: nil, want: false},
+		"no allowed users, job user specified":     {user: "1000", podSecurityUser: nil, allowedUsers: nil, want: true},
+		"no allowed users, both specified, match":  {user: "1000", podSecurityUser: int64Ptr(1000), allowedUsers: nil, want: true},
+		"no allowed users, both specified, differ": {user: "1000", podSecurityUser: int64Ptr(1001), allowedUsers: nil, want: false},
 
-		"allowed users, neither specified":          {user: "", allowedUsers: []string{"1000"}, want: true},
-		"allowed users, pod user specified":         {user: "", podSecurityUser: int64Ptr(1001), allowedUsers: []string{"1000"}, want: true},
-		"allowed users, job user specified, match":  {user: "1000", podSecurityUser: int64Ptr(1001), allowedUsers: []string{"1000"}, want: true},
-		"allowed users, job user specified, fail":   {user: "1000", podSecurityUser: int64Ptr(1001), allowedUsers: []string{"1001"}, want: false},
+		"allowed users, neither specified":         {user: "", allowedUsers: []string{"1000"}, want: true},
+		"allowed users, pod user specified":        {user: "", podSecurityUser: int64Ptr(1001), allowedUsers: []string{"1000"}, want: true},
+		"allowed users, job user specified, match": {user: "1000", podSecurityUser: int64Ptr(1001), allowedUsers: []string{"1000"}, want: true},
+		"allowed users, job user specified, fail":  {user: "1000", podSecurityUser: int64Ptr(1001), allowedUsers: []string{"1001"}, want: false},
 
-		"exact match":                    {user: "1000", allowedUsers: []string{"1000"}, want: true},
-		"exact match fails":             {user: "1000", allowedUsers: []string{"1001"}, want: false},
-		"range match":                   {user: "1000", allowedUsers: []string{"999-1001"}, want: true},
-		"range match fails":             {user: "1002", allowedUsers: []string{"999-1001"}, want: false},
-		"greater than match":            {user: "1001", allowedUsers: []string{">1000"}, want: true},
-		"greater than match fails":      {user: "1000", allowedUsers: []string{">1000"}, want: false},
-		"multiple ranges":               {user: "500", allowedUsers: []string{"100-200", "400-600"}, want: true},
-		"string user exact match":       {user: "root", allowedUsers: []string{"root"}, want: true},
-		"string user fails numeric":     {user: "root", allowedUsers: []string{">1000"}, want: false},
+		"exact match":               {user: "1000", allowedUsers: []string{"1000"}, want: true},
+		"exact match fails":         {user: "1000", allowedUsers: []string{"1001"}, want: false},
+		"range match":               {user: "1000", allowedUsers: []string{"999-1001"}, want: true},
+		"range match fails":         {user: "1002", allowedUsers: []string{"999-1001"}, want: false},
+		"greater than match":        {user: "1001", allowedUsers: []string{">1000"}, want: true},
+		"greater than match fails":  {user: "1000", allowedUsers: []string{">1000"}, want: false},
+		"multiple ranges":           {user: "500", allowedUsers: []string{"100-200", "400-600"}, want: true},
+		"string user exact match":   {user: "root", allowedUsers: []string{"root"}, want: true},
+		"string user fails numeric": {user: "root", allowedUsers: []string{">1000"}, want: false},
 	}
 
 	for name, tt := range tests {
@@ -2866,16 +2866,16 @@ func Test_Kubernetes_GroupIsAllowed(t *testing.T) {
 	int64Ptr := func(i int64) *int64 { return &i }
 
 	tests := map[string]struct {
-		group               string
-		podSecurityGroup    *int64
-		allowedGroups       []string
-		want                bool
+		group            string
+		podSecurityGroup *int64
+		allowedGroups    []string
+		want             bool
 	}{
-		"no allowed groups, neither specified":       {group: "1000", podSecurityGroup: nil, allowedGroups: nil, want: true},
-		"no allowed groups, pod group specified":     {group: "1000", podSecurityGroup: int64Ptr(1001), allowedGroups: nil, want: false},
-		"no allowed groups, job group specified":     {group: "1000", podSecurityGroup: nil, allowedGroups: nil, want: true},
-		"no allowed groups, both specified, match":   {group: "1000", podSecurityGroup: int64Ptr(1000), allowedGroups: nil, want: true},
-		"no allowed groups, both specified, differ":  {group: "1000", podSecurityGroup: int64Ptr(1001), allowedGroups: nil, want: false},
+		"no allowed groups, neither specified":      {group: "1000", podSecurityGroup: nil, allowedGroups: nil, want: true},
+		"no allowed groups, pod group specified":    {group: "1000", podSecurityGroup: int64Ptr(1001), allowedGroups: nil, want: false},
+		"no allowed groups, job group specified":    {group: "1000", podSecurityGroup: nil, allowedGroups: nil, want: true},
+		"no allowed groups, both specified, match":  {group: "1000", podSecurityGroup: int64Ptr(1000), allowedGroups: nil, want: true},
+		"no allowed groups, both specified, differ": {group: "1000", podSecurityGroup: int64Ptr(1001), allowedGroups: nil, want: false},
 
 		"allowed groups, neither specified":          {group: "", allowedGroups: []string{"1000"}, want: true},
 		"allowed groups, pod group specified":        {group: "", podSecurityGroup: int64Ptr(1001), allowedGroups: []string{"1000"}, want: true},
