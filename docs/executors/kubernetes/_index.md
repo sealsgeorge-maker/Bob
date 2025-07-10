@@ -940,9 +940,11 @@ The `allowed_users` and `allowed_groups` settings support:
 When these settings are configured:
 
 - Build, helper, and service containers can only use user and group IDs that match the allowed patterns
-- If a job's `.gitlab-ci.yml` specifies a disallowed user or group ID, the runner logs a warning and uses the configured default security context instead
+- If a job's `.gitlab-ci.yml` specifies a disallowed user or group ID, **the runner logs a warning and uses the configured default security context instead**
 - This validation applies to `run_as_user` and `run_as_group` fields in container security contexts
-- If `allowed_users` or `allowed_groups` are not configured but default values are set in `pod_security_context`, only those default values are permitted (same behavior as Docker executor)
+- If `allowed_users` or `allowed_groups` are not configured but default values are set in `pod_security_context`, only those default values are permitted
+
+**NOTE:** The Kubernetes executor logs warnings and continues with fallback defaults when user/group constraints are violated, unlike the Docker executor which fails jobs immediately. This provides more flexibility but may require monitoring build logs for security violations.
 
 **Example with restricted user access:**
 

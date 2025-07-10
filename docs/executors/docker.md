@@ -1034,9 +1034,11 @@ The `allowed_users` and `allowed_groups` settings support:
 When these settings are configured:
 
 - For build containers, only users and groups matching the allowed patterns can be used
-- If a job specifies a disallowed user or group, the runner logs a warning and uses the configured default instead
+- If a job specifies a disallowed user or group, **the job fails immediately** with an error
 - Service containers are not affected by these restrictions
-- If `allowed_users` is not configured but a default `user` is set, only that user is allowed (same behavior as Kubernetes executor)
+- If `allowed_users` is not configured but a default `user` is set, only that user is allowed
+
+**NOTE:** The Docker executor fails jobs when user/group constraints are violated, unlike the Kubernetes executor which logs warnings and continues with fallback defaults. This ensures strict enforcement of security policies but may require more careful configuration.
 
 **Security considerations:**
 
