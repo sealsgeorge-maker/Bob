@@ -8,33 +8,37 @@ import (
 	"github.com/sirupsen/logrus"
 )
 
-type RateLimitTransport struct {
+type roundTripper interface {
+	http.RoundTripper
+}
+
+type RetryTransport struct {
 	transport     http.RoundTripper
 	fallbackDelay time.Duration
 	retriesCount  int
 }
 
-// Option defines a function type for configuring rateLimitTransport
-type RateLimitTransportOption func(*RateLimitTransport)
+// Option defines a function type for configuring RetryRoundTripper
+type RetryTransportOption func(*RetryTransport)
 
 // WithFallbackDelay sets the fallback delay for rate limiting
-func WithFallbackDelay(delay time.Duration) RateLimitTransportOption {
-	return func(rlt *RateLimitTransport) {
+func WithFallbackDelay(delay time.Duration) RetryTransportOption {
+	return func(rlt *RetryTransport) {
 		rlt.fallbackDelay = delay
 	}
 }
 
 // WithRetriesCount sets the number of retries
-func WithRetriesCount(count int) RateLimitTransportOption {
-	return func(rlt *RateLimitTransport) {
+func WithRetriesCount(count int) RetryTransportOption {
+	return func(rlt *RetryTransport) {
 		rlt.retriesCount = count
 	}
 }
 
-// NewRateLimitTransport creates a new rateLimitTransport with options
-func NewRateLimitTransport(transport http.RoundTripper, opts ...RateLimitTransportOption) *RateLimitTransport {
+// NewRetryTransport creates a new RetryRoundTripper with options
+func NewRetryTransport(transport http.RoundTripper, opts ...RetryTransportOption) *RetryTransport {
 	// Set sensible defaults
-	rlt := &RateLimitTransport{
+	rlt := &RetryTransport{
 		transport:     transport,
 		fallbackDelay: 1 * time.Minute, // default fallback delay
 		retriesCount:  5,               // default retry count
@@ -48,7 +52,7 @@ func NewRateLimitTransport(transport http.RoundTripper, opts ...RateLimitTranspo
 	return rlt
 }
 
-func (r *RateLimitTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+func (r *RetryTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	logger := logrus.
 		WithFields(logrus.Fields{
 			"context": "ratelimit-requester-gitlab-request",
@@ -84,7 +88,7 @@ func (r *RateLimitTransport) RoundTrip(req *http.Request) (*http.Response, error
 	return nil, errRateLimitGaveUp
 }
 
-func (r *RateLimitTransport) roundTrip(req *http.Request, logger *logrus.Entry) (*http.Response, *time.Duration, error) {
+func (r *RetryTransport) roundTrip(req *http.Request, logger *logrus.Entry) (*http.Response, *time.Duration, error) {
 	res, err := r.transport.RoundTrip(req)
 	if err != nil {
 		return nil, nil, fmt.Errorf("couldn't execute %s against %s: %w", req.Method, req.URL, err)
