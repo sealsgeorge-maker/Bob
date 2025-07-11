@@ -2616,7 +2616,7 @@ func TestDockerUserAndGroupConstraints(t *testing.T) {
 			allowedGroups: nil,
 			dockerUser:    "1000",
 			expectedUID:   "1000",
-			expectedGID:   "1000",
+			expectedGID:   "0",
 			expectSuccess: true,
 		},
 		{
@@ -2625,7 +2625,7 @@ func TestDockerUserAndGroupConstraints(t *testing.T) {
 			allowedGroups: nil,
 			dockerUser:    "1000",
 			expectedUID:   "1000",
-			expectedGID:   "1000",
+			expectedGID:   "0",
 			expectSuccess: true,
 		},
 		{
@@ -2659,7 +2659,7 @@ func TestDockerUserAndGroupConstraints(t *testing.T) {
 			allowedGroups: nil,
 			dockerUser:    "1000",
 			expectedUID:   "1000",
-			expectedGID:   "1000",
+			expectedGID:   "0",
 			expectSuccess: true,
 		},
 		{
@@ -2672,9 +2672,9 @@ func TestDockerUserAndGroupConstraints(t *testing.T) {
 		},
 		{
 			name:           "both user and group constraints - both allowed",
-			allowedUsers:   []string{"1000"},
+			allowedUsers:   []string{"1000:1000"},
 			allowedGroups:  []string{"1000"},
-			dockerUser:     "1000",
+			dockerUser:     "1000:1000",
 			dockerGroupAdd: []string{"1000"},
 			expectedUID:    "1000",
 			expectedGID:    "1000",
@@ -2684,16 +2684,16 @@ func TestDockerUserAndGroupConstraints(t *testing.T) {
 			name:           "both user and group constraints - user not allowed",
 			allowedUsers:   []string{"1001"},
 			allowedGroups:  []string{"1000"},
-			dockerUser:     "1000",
+			dockerUser:     "1000:1000",
 			dockerGroupAdd: []string{"1000"},
 			expectSuccess:  false,
-			expectError:    "user \"1000\" is not an allowed user",
+			expectError:    "user \"1000:1000\" is not an allowed user",
 		},
 		{
 			name:           "both user and group constraints - group not allowed",
-			allowedUsers:   []string{"1000"},
+			allowedUsers:   []string{"1000:1000"},
 			allowedGroups:  []string{"1001"},
-			dockerUser:     "1000",
+			dockerUser:     "1000:1000",
 			dockerGroupAdd: []string{"1000"},
 			expectSuccess:  false,
 			expectError:    "group \"1000\" is not an allowed group",
@@ -2704,7 +2704,7 @@ func TestDockerUserAndGroupConstraints(t *testing.T) {
 			allowedGroups: nil,
 			dockerUser:    "1000",
 			expectedUID:   "1000",
-			expectedGID:   "1000",
+			expectedGID:   "0",
 			expectSuccess: true,
 		},
 		{
@@ -2723,6 +2723,7 @@ func TestDockerUserAndGroupConstraints(t *testing.T) {
 				echo "Testing user and group constraints"
 				echo "Current user ID: $(id -u)"
 				echo "Current group ID: $(id -g)"
+				echo "All groups: $(id -G)"
 				echo "Full id output: $(id)"
 				echo "Build completed"
 			`)

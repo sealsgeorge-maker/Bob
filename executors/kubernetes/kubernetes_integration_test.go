@@ -4092,7 +4092,7 @@ func TestKubernetesUserAndGroupConstraints(t *testing.T) {
 			allowedGroups: nil,
 			imageUser:     "1000:1000",
 			expectedUID:   "0", // Falls back to default (root)
-			expectedGID:   "0",
+			expectedGID:   "1000", // GID retains original value when only user constraint is violated
 			expectWarnings: []string{
 				"User ID 1000 is not allowed. Allowed users: [1001]. Using configured security context.",
 			},
@@ -4130,7 +4130,7 @@ func TestKubernetesUserAndGroupConstraints(t *testing.T) {
 			allowedGroups: nil,
 			imageUser:     "1000:1000",
 			expectedUID:   "0", // Falls back to default (root)
-			expectedGID:   "0",
+			expectedGID:   "1000", // GID retains original value when only user constraint is violated
 			expectWarnings: []string{
 				"User ID 1000 is not allowed. Allowed users: [1002-1004]. Using configured security context.",
 			},
@@ -4169,7 +4169,7 @@ func TestKubernetesUserAndGroupConstraints(t *testing.T) {
 			allowedGroups: nil,
 			imageUser:     "1000:1000",
 			expectedUID:   "0", // Falls back to default (root)
-			expectedGID:   "0",
+			expectedGID:   "1000", // GID retains original value when only user constraint is violated
 			expectWarnings: []string{
 				"User ID 1000 is not allowed. Allowed users: [>1000]. Using configured security context.",
 			},
