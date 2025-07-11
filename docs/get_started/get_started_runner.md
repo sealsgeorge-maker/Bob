@@ -125,7 +125,7 @@ For more information, see:
 - [Autoscale configuration](../runner_autoscale/_index.md)
 - [Fleet scaling](../fleet_scaling/_index.md)
 - [Runner fleet configuration and best practices](https://docs.gitlab.com/topics/runner_fleet_design_guides/)
-- [Monitor runner performance](monitoring/_index.md)
+- [Monitor runner performance](../monitoring/_index.md)
 - [Runner fleet dashboard](https://docs.gitlab.com/ci/runners/runner_fleet_dashboard/)
 - [Long polling](https://docs.gitlab.com/ci/runners/long_polling/)
 - [Docker-in-Docker configuration](../executors/docker.md)
