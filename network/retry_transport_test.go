@@ -38,7 +38,7 @@ func TestNewRetryTransport(t *testing.T) {
 		},
 		{
 			name:      "with provided options",
-			transport: nil,
+			transport: mt,
 			opts: []RetryTransportOption{
 				WithFallbackDelay(30 * time.Second),
 				WithRetriesCount(10),
@@ -46,18 +46,18 @@ func TestNewRetryTransport(t *testing.T) {
 			expectations: expectations{
 				fallbackDelay: 30 * time.Second,
 				retriesCount:  10,
-				transport:     nil,
+				transport:     mt,
 			},
 		},
 	}
 
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
-			rlrt := NewRetryTransport(tc.transport, tc.opts...)
+			rt := NewRetryTransport(tc.transport, tc.opts...)
 
-			assert.Equal(t, tc.expectations.transport, rlrt.transport)
-			assert.Equal(t, tc.expectations.fallbackDelay, rlrt.fallbackDelay)
-			assert.Equal(t, tc.expectations.retriesCount, rlrt.retriesCount)
+			assert.Equal(t, tc.expectations.transport, rt.transport)
+			assert.Equal(t, tc.expectations.fallbackDelay, rt.fallbackDelay)
+			assert.Equal(t, tc.expectations.retriesCount, rt.retriesCount)
 		})
 	}
 }
@@ -137,8 +137,9 @@ func TestRetryTransport_RoundTrip(t *testing.T) {
 				mrt := newMockRoundTripper(t)
 				res := &http.Response{StatusCode: http.StatusTooManyRequests, Header: http.Header{}}
 				res.Header.Set(rateLimitResetTimeHeader, time.Now().Add(100*time.Millisecond).Format(time.RFC1123))
-				mrt.On("RoundTrip", mock.Anything).Return(res, nil).Twice()
-				mrt.On("RoundTrip", mock.Anything).Return(&http.Response{StatusCode: http.StatusOK}, nil).Once()
+				call1 := mrt.On("RoundTrip", mock.Anything).Return(res, nil).Twice()
+				call2 := mrt.On("RoundTrip", mock.Anything).Return(&http.Response{StatusCode: http.StatusOK}, nil)
+				call2.Once().NotBefore(call1)
 				return mrt
 			},
 			expectations: expectations{
@@ -154,11 +155,12 @@ func TestRetryTransport_RoundTrip(t *testing.T) {
 				mrt := newMockRoundTripper(t)
 				res := &http.Response{StatusCode: http.StatusTooManyRequests, Header: http.Header{}}
 				res.Header.Set(rateLimitResetTimeHeader, time.Now().Add(100*time.Millisecond).Format(time.RFC1123))
-				mrt.On("RoundTrip", mock.Anything).Return(res, nil).Twice()
-				mrt.On("RoundTrip", mock.MatchedBy(func(req *http.Request) bool {
+				call1 := mrt.On("RoundTrip", mock.Anything).Return(res, nil).Twice()
+				call2 := mrt.On("RoundTrip", mock.MatchedBy(func(req *http.Request) bool {
 					rawBytes, _ := io.ReadAll(req.Body)
 					return string(rawBytes) == "somebody"
-				})).Return(&http.Response{StatusCode: http.StatusOK}, nil).Once()
+				})).Return(&http.Response{StatusCode: http.StatusOK}, nil)
+				call2.Once().NotBefore(call1)
 				return mrt
 			},
 			expectations: expectations{
@@ -172,9 +174,9 @@ func TestRetryTransport_RoundTrip(t *testing.T) {
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
 			mt := tc.setup(t)
-			rlrt := NewRetryTransport(mt, WithFallbackDelay(1*time.Millisecond), WithRetriesCount(3))
+			rt := NewRetryTransport(mt, WithFallbackDelay(1*time.Millisecond), WithRetriesCount(3))
 
-			res, err := rlrt.RoundTrip(tc.request)
+			res, err := rt.RoundTrip(tc.request)
 
 			if tc.expectations.err != nil {
 				assert.Error(t, err)

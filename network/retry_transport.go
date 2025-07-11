@@ -8,51 +8,54 @@ import (
 	"github.com/sirupsen/logrus"
 )
 
+// roundTripper used for generating mocks for http.RoundTripper.
 type roundTripper interface {
 	http.RoundTripper
 }
 
+// RetryTransport is an http.RoundTripper implementation that
+// retries requests when requests are rate limited with retry header.
 type RetryTransport struct {
 	transport     http.RoundTripper
 	fallbackDelay time.Duration
 	retriesCount  int
 }
 
-// Option defines a function type for configuring RetryRoundTripper
+// RetryTransportOption sets an optional configuration property
+// for the RetryTransport.
 type RetryTransportOption func(*RetryTransport)
 
-// WithFallbackDelay sets the fallback delay for rate limiting
+// WithFallbackDelay sets the fallback delay for rate limiting.
 func WithFallbackDelay(delay time.Duration) RetryTransportOption {
-	return func(rlt *RetryTransport) {
-		rlt.fallbackDelay = delay
+	return func(rt *RetryTransport) {
+		rt.fallbackDelay = delay
 	}
 }
 
-// WithRetriesCount sets the number of retries
+// WithRetriesCount sets the number of retries.
 func WithRetriesCount(count int) RetryTransportOption {
 	return func(rlt *RetryTransport) {
 		rlt.retriesCount = count
 	}
 }
 
-// NewRetryTransport creates a new RetryRoundTripper with options
+// NewRetryTransport creates a new RetryRoundTripper with options.
 func NewRetryTransport(transport http.RoundTripper, opts ...RetryTransportOption) *RetryTransport {
-	// Set sensible defaults
-	rlt := &RetryTransport{
+	rt := &RetryTransport{
 		transport:     transport,
 		fallbackDelay: 1 * time.Minute, // default fallback delay
 		retriesCount:  5,               // default retry count
 	}
 
-	// Apply options
 	for _, opt := range opts {
-		opt(rlt)
+		opt(rt)
 	}
 
-	return rlt
+	return rt
 }
 
-func (r *RetryTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+// RoundTrip implements the http.RoundTripper interface.
+func (rt *RetryTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	logger := logrus.
 		WithFields(logrus.Fields{
 			"context": "ratelimit-requester-gitlab-request",
@@ -60,9 +63,8 @@ func (r *RetryTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 			"method":  req.Method,
 		})
 
-	// Worst case would be the configured timeout from reverse proxy * retriesCount
-	for i := 0; i < r.retriesCount; i++ {
-		res, rateLimitDuration, err := r.roundTrip(req, logger)
+	for i := 0; i < rt.retriesCount; i++ {
+		res, rateLimitDuration, err := rt.roundTrip(req, logger)
 		if rateLimitDuration == nil {
 			return res, err
 		}
@@ -88,29 +90,23 @@ func (r *RetryTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	return nil, errRateLimitGaveUp
 }
 
-func (r *RetryTransport) roundTrip(req *http.Request, logger *logrus.Entry) (*http.Response, *time.Duration, error) {
-	res, err := r.transport.RoundTrip(req)
+func (rt *RetryTransport) roundTrip(req *http.Request, logger *logrus.Entry) (*http.Response, *time.Duration, error) {
+	res, err := rt.transport.RoundTrip(req)
 	if err != nil {
 		return nil, nil, fmt.Errorf("couldn't execute %s against %s: %w", req.Method, req.URL, err)
 	}
 
-	// The request passed and we got some non rate limited response
 	if res.StatusCode != http.StatusTooManyRequests {
 		return res, nil, nil
 	}
 
 	rateLimitResetTimeValue := res.Header.Get(rateLimitResetTimeHeader)
 	if rateLimitResetTimeValue == "" {
-		// if we get a 429 but don't have a rate limit reset header we just return the response
-		// since we can't know how much to wait for the rate limit to reset
 		return res, nil, nil
 	}
 
 	resetTime, err := time.Parse(time.RFC1123, rateLimitResetTimeValue)
 	if err != nil {
-		// If we can't parse the rate limit reset header there's something wrong with it
-		// we shouldn't fail, to avoid a case where a misconfiguration in the reverse proxy can cause
-		// all runners to stop working. Wait for the configured fallback instead
 		logger.
 			WithError(err).
 			WithFields(logrus.Fields{
@@ -118,7 +114,7 @@ func (r *RetryTransport) roundTrip(req *http.Request, logger *logrus.Entry) (*ht
 				"headerValue": rateLimitResetTimeValue,
 			}).
 			Warnln("Couldn't parse rate limit header, falling back")
-		return res, &r.fallbackDelay, nil
+		return res, &rt.fallbackDelay, nil
 	}
 
 	resetDuration := time.Until(resetTime)
