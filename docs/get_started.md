@@ -6,30 +6,31 @@ title: Get started with GitLab Runner
 ---
 
 GitLab Runner administration encompasses the complete lifecycle of managing your CI/CD job execution infrastructure:
-deploying and registering runners, configuring executors for specific workloads, and scaling capacity to match organizational growth.
+
+- Deploying and registering runners
+- Configuring executors for specific workloads
+- Scaling capacity to match organizational growth
+
 You manage runner access through scopes and tags, monitor performance, and maintain the runner fleet.
 
 ## Step 1: Install runners
 
-[Install GitLab Runner](install/_index.md) to create the application that executes CI/CD jobs.
+Install GitLab Runner to create the application that executes CI/CD jobs.
 
 Installation involves downloading and setting up GitLab Runner on your target infrastructure.
 The installation process varies depending on the target operating system. GitLab provides binaries
-and installation instructions for Linux, Windows, macOS, z/OS. Choose your installation method
-based on your platform and requirements. For more information, see [Install GitLab Runner](install/_index.md).
+and installation instructions for Linux, Windows, macOS, and z/OS. Choose your installation method
+based on your platform and requirements. For more information, see [install GitLab Runner](install/_index.md).
 
 ## Step 2: Determine runner scope and access
 
 Before you register a runner, you should determine if everyone in GitLab
 should have access to it, or if you want to limit it to a specific GitLab group or project.
-Self-managed runners can be configured with different access scopes:
+You can configure self-managed runners with different access scopes during registration to determine which projects they're available for:
 
 - [Instance runners](https://docs.gitlab.com/ci/runners/runners_scope/#instance-runners): Available to all projects on your GitLab instance
 - [Group runners](https://docs.gitlab.com/ci/runners/runners_scope/#group-runners): Available to all projects in a specific group and its subgroups
 - [Project runners](https://docs.gitlab.com/ci/runners/runners_scope/#project-runners): Available only to a specific project
-
-The scope of a runner is defined during the registration.
-Runner knows which projects it's available for based on the scope.
 
 ## Step 3: Register runners
 
