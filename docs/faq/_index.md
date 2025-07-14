@@ -449,4 +449,4 @@ For more information, see [Rake tasks](https://docs.gitlab.com/raketasks/).
 
 ## Error: `Cannot invoke method. Method invocation is supported only on core types in this language mode`
 
-This error occurs in Windows runner environments when PowerShell is operating in [ConstrainedLanguage mode](https://devblogs.microsoft.com/powershell/powershell-constrained-language-mode/). GitLab runners do not currently support PowerShell's ConstrainedLanguage mode.
+This error occurs in GitLab Runner on Windows when PowerShell operates in [`ConstrainedLanguage` mode](https://devblogs.microsoft.com/powershell/powershell-constrained-language-mode/). GitLab Runner does not support PowerShell's `ConstrainedLanguage` mode.
