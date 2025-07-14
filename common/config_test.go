@@ -2794,18 +2794,18 @@ func Test_Docker_UserIsAllowed_WithSpaces(t *testing.T) {
 		want         bool
 	}{
 		// Spaces in configuration
-		"leading space in config":         {user: "1000", allowedUsers: []string{" 1000"}, want: false},
-		"trailing space in config":        {user: "1000", allowedUsers: []string{"1000 "}, want: false},
+		"leading space in config":         {user: "1000", allowedUsers: []string{" 1000"}, want: true},
+		"trailing space in config":        {user: "1000", allowedUsers: []string{"1000 "}, want: true},
 		"space in middle of config":       {user: "1000", allowedUsers: []string{"10 00"}, want: false},
-		"multiple spaces in config":       {user: "1000", allowedUsers: []string{"  1000  "}, want: false},
-		"tab in config":                   {user: "1000", allowedUsers: []string{"\t1000"}, want: false},
-		"newline in config":               {user: "1000", allowedUsers: []string{"1000\n"}, want: false},
+		"multiple spaces in config":       {user: "1000", allowedUsers: []string{"  1000  "}, want: true},
+		"tab in config":                   {user: "1000", allowedUsers: []string{"\t1000"}, want: true},
+		"newline in config":               {user: "1000", allowedUsers: []string{"1000\n"}, want: true},
 		
 		// Spaces in user input
-		"leading space in user":           {user: " 1000", allowedUsers: []string{"1000"}, want: false},
-		"trailing space in user":          {user: "1000 ", allowedUsers: []string{"1000"}, want: false},
+		"leading space in user":           {user: " 1000", allowedUsers: []string{"1000"}, want: true},
+		"trailing space in user":          {user: "1000 ", allowedUsers: []string{"1000"}, want: true},
 		"space in middle of user":         {user: "10 00", allowedUsers: []string{"1000"}, want: false},
-		"multiple spaces in user":         {user: "  1000  ", allowedUsers: []string{"1000"}, want: false},
+		"multiple spaces in user":         {user: "  1000  ", allowedUsers: []string{"1000"}, want: true},
 		
 		// Exact matches with spaces (should work)
 		"exact match with leading space":  {user: " 1000", allowedUsers: []string{" 1000"}, want: true},
@@ -2814,25 +2814,25 @@ func Test_Docker_UserIsAllowed_WithSpaces(t *testing.T) {
 		"exact match with multiple spaces": {user: "  1000  ", allowedUsers: []string{"  1000  "}, want: true},
 		
 		// Ranges with spaces (should all fail)
-		"range with leading space":        {user: "1000", allowedUsers: []string{" 999-1001"}, want: false},
-		"range with trailing space":       {user: "1000", allowedUsers: []string{"999-1001 "}, want: false},
+		"range with leading space":        {user: "1000", allowedUsers: []string{" 999-1001"}, want: true},
+		"range with trailing space":       {user: "1000", allowedUsers: []string{"999-1001 "}, want: true},
 		"range with spaces around dash":   {user: "1000", allowedUsers: []string{"999 - 1001"}, want: false},
 		"range with space in first num":   {user: "1000", allowedUsers: []string{"99 9-1001"}, want: false},
 		"range with space in second num":  {user: "1000", allowedUsers: []string{"999-10 01"}, want: false},
 		
 		// Greater than with spaces (should all fail)
-		"greater than with leading space": {user: "1000", allowedUsers: []string{" >999"}, want: false},
-		"greater than with trailing space": {user: "1000", allowedUsers: []string{">999 "}, want: false},
+		"greater than with leading space": {user: "1000", allowedUsers: []string{" >999"}, want: true},
+		"greater than with trailing space": {user: "1000", allowedUsers: []string{">999 "}, want: true},
 		"greater than with space after >": {user: "1000", allowedUsers: []string{"> 999"}, want: false},
 		"greater than with space in num":  {user: "1000", allowedUsers: []string{">99 9"}, want: false},
 		
 		// Mixed valid and invalid entries
 		"mixed valid spaced invalid":      {user: "1000", allowedUsers: []string{"1000", " 1001", "1002 "}, want: true},
 		"mixed invalid spaced valid":      {user: "1001", allowedUsers: []string{" 1000", "1001", " 1002 "}, want: true},
-		"all invalid with spaces":         {user: "1000", allowedUsers: []string{" 1000", "1001 ", " 1002 "}, want: false},
+		"all invalid with spaces":         {user: "1000", allowedUsers: []string{" 1000", "1001 ", " 1002 "}, want: true},
 		
 		// String usernames with spaces
-		"string exact match with space":   {user: "root", allowedUsers: []string{" root"}, want: false},
+		"string exact match with space":   {user: "root", allowedUsers: []string{" root"}, want: true},
 		"string both have space":          {user: " root", allowedUsers: []string{" root"}, want: true},
 		"string spaced fails numeric":     {user: " root", allowedUsers: []string{">1000"}, want: false},
 	}
@@ -2885,18 +2885,18 @@ func Test_Docker_GroupIsAllowed_WithSpaces(t *testing.T) {
 		want          bool
 	}{
 		// Spaces in configuration
-		"leading space in config":         {group: "1000", allowedGroups: []string{" 1000"}, want: false},
-		"trailing space in config":        {group: "1000", allowedGroups: []string{"1000 "}, want: false},
+		"leading space in config":         {group: "1000", allowedGroups: []string{" 1000"}, want: true},
+		"trailing space in config":        {group: "1000", allowedGroups: []string{"1000 "}, want: true},
 		"space in middle of config":       {group: "1000", allowedGroups: []string{"10 00"}, want: false},
-		"multiple spaces in config":       {group: "1000", allowedGroups: []string{"  1000  "}, want: false},
-		"tab in config":                   {group: "1000", allowedGroups: []string{"\t1000"}, want: false},
-		"newline in config":               {group: "1000", allowedGroups: []string{"1000\n"}, want: false},
+		"multiple spaces in config":       {group: "1000", allowedGroups: []string{"  1000  "}, want: true},
+		"tab in config":                   {group: "1000", allowedGroups: []string{"\t1000"}, want: true},
+		"newline in config":               {group: "1000", allowedGroups: []string{"1000\n"}, want: true},
 		
 		// Spaces in group input
-		"leading space in group":          {group: " 1000", allowedGroups: []string{"1000"}, want: false},
-		"trailing space in group":         {group: "1000 ", allowedGroups: []string{"1000"}, want: false},
+		"leading space in group":          {group: " 1000", allowedGroups: []string{"1000"}, want: true},
+		"trailing space in group":         {group: "1000 ", allowedGroups: []string{"1000"}, want: true},
 		"space in middle of group":        {group: "10 00", allowedGroups: []string{"1000"}, want: false},
-		"multiple spaces in group":        {group: "  1000  ", allowedGroups: []string{"1000"}, want: false},
+		"multiple spaces in group":        {group: "  1000  ", allowedGroups: []string{"1000"}, want: true},
 		
 		// Exact matches with spaces (should work)
 		"exact match with leading space":  {group: " 1000", allowedGroups: []string{" 1000"}, want: true},
@@ -2904,26 +2904,26 @@ func Test_Docker_GroupIsAllowed_WithSpaces(t *testing.T) {
 		"exact match with internal space": {group: "10 00", allowedGroups: []string{"10 00"}, want: true},
 		"exact match with multiple spaces": {group: "  1000  ", allowedGroups: []string{"  1000  "}, want: true},
 		
-		// Ranges with spaces (should all fail)
-		"range with leading space":        {group: "1000", allowedGroups: []string{" 999-1001"}, want: false},
-		"range with trailing space":       {group: "1000", allowedGroups: []string{"999-1001 "}, want: false},
+		// Ranges with spaces (now work with trimming)
+		"range with leading space":        {group: "1000", allowedGroups: []string{" 999-1001"}, want: true},
+		"range with trailing space":       {group: "1000", allowedGroups: []string{"999-1001 "}, want: true},
 		"range with spaces around dash":   {group: "1000", allowedGroups: []string{"999 - 1001"}, want: false},
 		"range with space in first num":   {group: "1000", allowedGroups: []string{"99 9-1001"}, want: false},
 		"range with space in second num":  {group: "1000", allowedGroups: []string{"999-10 01"}, want: false},
 		
-		// Greater than with spaces (should all fail)
-		"greater than with leading space": {group: "1000", allowedGroups: []string{" >999"}, want: false},
-		"greater than with trailing space": {group: "1000", allowedGroups: []string{">999 "}, want: false},
+		// Greater than with spaces (now work with trimming)
+		"greater than with leading space": {group: "1000", allowedGroups: []string{" >999"}, want: true},
+		"greater than with trailing space": {group: "1000", allowedGroups: []string{">999 "}, want: true},
 		"greater than with space after >": {group: "1000", allowedGroups: []string{"> 999"}, want: false},
 		"greater than with space in num":  {group: "1000", allowedGroups: []string{">99 9"}, want: false},
 		
 		// Mixed valid and invalid entries
 		"mixed valid spaced invalid":      {group: "1000", allowedGroups: []string{"1000", " 1001", "1002 "}, want: true},
 		"mixed invalid spaced valid":      {group: "1001", allowedGroups: []string{" 1000", "1001", " 1002 "}, want: true},
-		"all invalid with spaces":         {group: "1000", allowedGroups: []string{" 1000", "1001 ", " 1002 "}, want: false},
+		"all invalid with spaces":         {group: "1000", allowedGroups: []string{" 1000", "1001 ", " 1002 "}, want: true},
 		
 		// String group names with spaces
-		"string exact match with space":   {group: "wheel", allowedGroups: []string{" wheel"}, want: false},
+		"string exact match with space":   {group: "wheel", allowedGroups: []string{" wheel"}, want: true},
 		"string both have space":          {group: " wheel", allowedGroups: []string{" wheel"}, want: true},
 		"string spaced fails numeric":     {group: " wheel", allowedGroups: []string{">1000"}, want: false},
 	}
@@ -2994,18 +2994,18 @@ func Test_Kubernetes_UserIsAllowed_WithSpaces(t *testing.T) {
 		want            bool
 	}{
 		// Spaces in configuration
-		"leading space in config":         {user: "1000", podSecurityUser: nil, allowedUsers: []string{" 1000"}, want: false},
-		"trailing space in config":        {user: "1000", podSecurityUser: nil, allowedUsers: []string{"1000 "}, want: false},
+		"leading space in config":         {user: "1000", podSecurityUser: nil, allowedUsers: []string{" 1000"}, want: true},
+		"trailing space in config":        {user: "1000", podSecurityUser: nil, allowedUsers: []string{"1000 "}, want: true},
 		"space in middle of config":       {user: "1000", podSecurityUser: nil, allowedUsers: []string{"10 00"}, want: false},
-		"multiple spaces in config":       {user: "1000", podSecurityUser: nil, allowedUsers: []string{"  1000  "}, want: false},
-		"tab in config":                   {user: "1000", podSecurityUser: nil, allowedUsers: []string{"\t1000"}, want: false},
-		"newline in config":               {user: "1000", podSecurityUser: nil, allowedUsers: []string{"1000\n"}, want: false},
+		"multiple spaces in config":       {user: "1000", podSecurityUser: nil, allowedUsers: []string{"  1000  "}, want: true},
+		"tab in config":                   {user: "1000", podSecurityUser: nil, allowedUsers: []string{"\t1000"}, want: true},
+		"newline in config":               {user: "1000", podSecurityUser: nil, allowedUsers: []string{"1000\n"}, want: true},
 		
 		// Spaces in user input
-		"leading space in user":           {user: " 1000", podSecurityUser: nil, allowedUsers: []string{"1000"}, want: false},
-		"trailing space in user":          {user: "1000 ", podSecurityUser: nil, allowedUsers: []string{"1000"}, want: false},
+		"leading space in user":           {user: " 1000", podSecurityUser: nil, allowedUsers: []string{"1000"}, want: true},
+		"trailing space in user":          {user: "1000 ", podSecurityUser: nil, allowedUsers: []string{"1000"}, want: true},
 		"space in middle of user":         {user: "10 00", podSecurityUser: nil, allowedUsers: []string{"1000"}, want: false},
-		"multiple spaces in user":         {user: "  1000  ", podSecurityUser: nil, allowedUsers: []string{"1000"}, want: false},
+		"multiple spaces in user":         {user: "  1000  ", podSecurityUser: nil, allowedUsers: []string{"1000"}, want: true},
 		
 		// Exact matches with spaces (should work)
 		"exact match with leading space":  {user: " 1000", podSecurityUser: nil, allowedUsers: []string{" 1000"}, want: true},
@@ -3013,31 +3013,31 @@ func Test_Kubernetes_UserIsAllowed_WithSpaces(t *testing.T) {
 		"exact match with internal space": {user: "10 00", podSecurityUser: nil, allowedUsers: []string{"10 00"}, want: true},
 		"exact match with multiple spaces": {user: "  1000  ", podSecurityUser: nil, allowedUsers: []string{"  1000  "}, want: true},
 		
-		// Ranges with spaces (should all fail)
-		"range with leading space":        {user: "1000", podSecurityUser: nil, allowedUsers: []string{" 999-1001"}, want: false},
-		"range with trailing space":       {user: "1000", podSecurityUser: nil, allowedUsers: []string{"999-1001 "}, want: false},
+		// Ranges with spaces (now work with trimming)
+		"range with leading space":        {user: "1000", podSecurityUser: nil, allowedUsers: []string{" 999-1001"}, want: true},
+		"range with trailing space":       {user: "1000", podSecurityUser: nil, allowedUsers: []string{"999-1001 "}, want: true},
 		"range with spaces around dash":   {user: "1000", podSecurityUser: nil, allowedUsers: []string{"999 - 1001"}, want: false},
 		"range with space in first num":   {user: "1000", podSecurityUser: nil, allowedUsers: []string{"99 9-1001"}, want: false},
 		"range with space in second num":  {user: "1000", podSecurityUser: nil, allowedUsers: []string{"999-10 01"}, want: false},
 		
-		// Greater than with spaces (should all fail)
-		"greater than with leading space": {user: "1000", podSecurityUser: nil, allowedUsers: []string{" >999"}, want: false},
-		"greater than with trailing space": {user: "1000", podSecurityUser: nil, allowedUsers: []string{">999 "}, want: false},
+		// Greater than with spaces (now work with trimming)
+		"greater than with leading space": {user: "1000", podSecurityUser: nil, allowedUsers: []string{" >999"}, want: true},
+		"greater than with trailing space": {user: "1000", podSecurityUser: nil, allowedUsers: []string{">999 "}, want: true},
 		"greater than with space after >": {user: "1000", podSecurityUser: nil, allowedUsers: []string{"> 999"}, want: false},
 		"greater than with space in num":  {user: "1000", podSecurityUser: nil, allowedUsers: []string{">99 9"}, want: false},
 		
 		// Mixed valid and invalid entries
 		"mixed valid spaced invalid":      {user: "1000", podSecurityUser: nil, allowedUsers: []string{"1000", " 1001", "1002 "}, want: true},
 		"mixed invalid spaced valid":      {user: "1001", podSecurityUser: nil, allowedUsers: []string{" 1000", "1001", " 1002 "}, want: true},
-		"all invalid with spaces":         {user: "1000", podSecurityUser: nil, allowedUsers: []string{" 1000", "1001 ", " 1002 "}, want: false},
+		"all invalid with spaces":         {user: "1000", podSecurityUser: nil, allowedUsers: []string{" 1000", "1001 ", " 1002 "}, want: true},
 		
 		// String usernames with spaces
-		"string exact match with space":   {user: "root", podSecurityUser: nil, allowedUsers: []string{" root"}, want: false},
+		"string exact match with space":   {user: "root", podSecurityUser: nil, allowedUsers: []string{" root"}, want: true},
 		"string both have space":          {user: " root", podSecurityUser: nil, allowedUsers: []string{" root"}, want: true},
 		"string spaced fails numeric":     {user: " root", podSecurityUser: nil, allowedUsers: []string{">1000"}, want: false},
 		
 		// Pod security context interaction with spaces
-		"pod user with space no match":    {user: "1000", podSecurityUser: int64Ptr(1000), allowedUsers: []string{" 1000"}, want: false},
+		"pod user with space no match":    {user: "1000", podSecurityUser: int64Ptr(1000), allowedUsers: []string{" 1000"}, want: true},
 		"pod user spaced both have space": {user: " 1000", podSecurityUser: int64Ptr(1000), allowedUsers: []string{" 1000"}, want: true},
 	}
 
@@ -3110,18 +3110,18 @@ func Test_Kubernetes_GroupIsAllowed_WithSpaces(t *testing.T) {
 		want             bool
 	}{
 		// Spaces in configuration
-		"leading space in config":         {group: "1000", podSecurityGroup: nil, allowedGroups: []string{" 1000"}, want: false},
-		"trailing space in config":        {group: "1000", podSecurityGroup: nil, allowedGroups: []string{"1000 "}, want: false},
+		"leading space in config":         {group: "1000", podSecurityGroup: nil, allowedGroups: []string{" 1000"}, want: true},
+		"trailing space in config":        {group: "1000", podSecurityGroup: nil, allowedGroups: []string{"1000 "}, want: true},
 		"space in middle of config":       {group: "1000", podSecurityGroup: nil, allowedGroups: []string{"10 00"}, want: false},
-		"multiple spaces in config":       {group: "1000", podSecurityGroup: nil, allowedGroups: []string{"  1000  "}, want: false},
-		"tab in config":                   {group: "1000", podSecurityGroup: nil, allowedGroups: []string{"\t1000"}, want: false},
-		"newline in config":               {group: "1000", podSecurityGroup: nil, allowedGroups: []string{"1000\n"}, want: false},
+		"multiple spaces in config":       {group: "1000", podSecurityGroup: nil, allowedGroups: []string{"  1000  "}, want: true},
+		"tab in config":                   {group: "1000", podSecurityGroup: nil, allowedGroups: []string{"\t1000"}, want: true},
+		"newline in config":               {group: "1000", podSecurityGroup: nil, allowedGroups: []string{"1000\n"}, want: true},
 		
 		// Spaces in group input
-		"leading space in group":          {group: " 1000", podSecurityGroup: nil, allowedGroups: []string{"1000"}, want: false},
-		"trailing space in group":         {group: "1000 ", podSecurityGroup: nil, allowedGroups: []string{"1000"}, want: false},
+		"leading space in group":          {group: " 1000", podSecurityGroup: nil, allowedGroups: []string{"1000"}, want: true},
+		"trailing space in group":         {group: "1000 ", podSecurityGroup: nil, allowedGroups: []string{"1000"}, want: true},
 		"space in middle of group":        {group: "10 00", podSecurityGroup: nil, allowedGroups: []string{"1000"}, want: false},
-		"multiple spaces in group":        {group: "  1000  ", podSecurityGroup: nil, allowedGroups: []string{"1000"}, want: false},
+		"multiple spaces in group":        {group: "  1000  ", podSecurityGroup: nil, allowedGroups: []string{"1000"}, want: true},
 		
 		// Exact matches with spaces (should work)
 		"exact match with leading space":  {group: " 1000", podSecurityGroup: nil, allowedGroups: []string{" 1000"}, want: true},
@@ -3129,31 +3129,31 @@ func Test_Kubernetes_GroupIsAllowed_WithSpaces(t *testing.T) {
 		"exact match with internal space": {group: "10 00", podSecurityGroup: nil, allowedGroups: []string{"10 00"}, want: true},
 		"exact match with multiple spaces": {group: "  1000  ", podSecurityGroup: nil, allowedGroups: []string{"  1000  "}, want: true},
 		
-		// Ranges with spaces (should all fail)
-		"range with leading space":        {group: "1000", podSecurityGroup: nil, allowedGroups: []string{" 999-1001"}, want: false},
-		"range with trailing space":       {group: "1000", podSecurityGroup: nil, allowedGroups: []string{"999-1001 "}, want: false},
+		// Ranges with spaces (now work with trimming)
+		"range with leading space":        {group: "1000", podSecurityGroup: nil, allowedGroups: []string{" 999-1001"}, want: true},
+		"range with trailing space":       {group: "1000", podSecurityGroup: nil, allowedGroups: []string{"999-1001 "}, want: true},
 		"range with spaces around dash":   {group: "1000", podSecurityGroup: nil, allowedGroups: []string{"999 - 1001"}, want: false},
 		"range with space in first num":   {group: "1000", podSecurityGroup: nil, allowedGroups: []string{"99 9-1001"}, want: false},
 		"range with space in second num":  {group: "1000", podSecurityGroup: nil, allowedGroups: []string{"999-10 01"}, want: false},
 		
-		// Greater than with spaces (should all fail)
-		"greater than with leading space": {group: "1000", podSecurityGroup: nil, allowedGroups: []string{" >999"}, want: false},
-		"greater than with trailing space": {group: "1000", podSecurityGroup: nil, allowedGroups: []string{">999 "}, want: false},
+		// Greater than with spaces (now work with trimming)
+		"greater than with leading space": {group: "1000", podSecurityGroup: nil, allowedGroups: []string{" >999"}, want: true},
+		"greater than with trailing space": {group: "1000", podSecurityGroup: nil, allowedGroups: []string{">999 "}, want: true},
 		"greater than with space after >": {group: "1000", podSecurityGroup: nil, allowedGroups: []string{"> 999"}, want: false},
 		"greater than with space in num":  {group: "1000", podSecurityGroup: nil, allowedGroups: []string{">99 9"}, want: false},
 		
 		// Mixed valid and invalid entries
 		"mixed valid spaced invalid":      {group: "1000", podSecurityGroup: nil, allowedGroups: []string{"1000", " 1001", "1002 "}, want: true},
 		"mixed invalid spaced valid":      {group: "1001", podSecurityGroup: nil, allowedGroups: []string{" 1000", "1001", " 1002 "}, want: true},
-		"all invalid with spaces":         {group: "1000", podSecurityGroup: nil, allowedGroups: []string{" 1000", "1001 ", " 1002 "}, want: false},
+		"all invalid with spaces":         {group: "1000", podSecurityGroup: nil, allowedGroups: []string{" 1000", "1001 ", " 1002 "}, want: true},
 		
 		// String group names with spaces
-		"string exact match with space":   {group: "wheel", podSecurityGroup: nil, allowedGroups: []string{" wheel"}, want: false},
+		"string exact match with space":   {group: "wheel", podSecurityGroup: nil, allowedGroups: []string{" wheel"}, want: true},
 		"string both have space":          {group: " wheel", podSecurityGroup: nil, allowedGroups: []string{" wheel"}, want: true},
 		"string spaced fails numeric":     {group: " wheel", podSecurityGroup: nil, allowedGroups: []string{">1000"}, want: false},
 		
 		// Pod security context interaction with spaces
-		"pod group with space no match":    {group: "1000", podSecurityGroup: int64Ptr(1000), allowedGroups: []string{" 1000"}, want: false},
+		"pod group with space no match":    {group: "1000", podSecurityGroup: int64Ptr(1000), allowedGroups: []string{" 1000"}, want: true},
 		"pod group spaced both have space": {group: " 1000", podSecurityGroup: int64Ptr(1000), allowedGroups: []string{" 1000"}, want: true},
 	}
 
@@ -3208,8 +3208,8 @@ func Test_isIDInRange_WithSpaces(t *testing.T) {
 		want         bool
 	}{
 		// Spaces in range format
-		"leading space in range":           {id: "1000", allowedRange: " 999-1001", want: false},
-		"trailing space in range":          {id: "1000", allowedRange: "999-1001 ", want: false},
+		"leading space in range":           {id: "1000", allowedRange: " 999-1001", want: true},
+		"trailing space in range":          {id: "1000", allowedRange: "999-1001 ", want: true},
 		"space in first number":            {id: "1000", allowedRange: "99 9-1001", want: false},
 		"space in second number":           {id: "1000", allowedRange: "999-10 01", want: false},
 		"space around dash":                {id: "1000", allowedRange: "999 - 1001", want: false},
@@ -3218,23 +3218,23 @@ func Test_isIDInRange_WithSpaces(t *testing.T) {
 		"multiple spaces in range":         {id: "1000", allowedRange: " 999 - 1001 ", want: false},
 		
 		// Spaces in greater-than format
-		"leading space in greater than":    {id: "1000", allowedRange: " >999", want: false},
-		"trailing space in greater than":   {id: "1000", allowedRange: ">999 ", want: false},
+		"leading space in greater than":    {id: "1000", allowedRange: " >999", want: true},
+		"trailing space in greater than":   {id: "1000", allowedRange: ">999 ", want: true},
 		"space after greater than symbol":  {id: "1000", allowedRange: "> 999", want: false},
 		"space in greater than number":     {id: "1000", allowedRange: ">99 9", want: false},
 		"multiple spaces in greater than":  {id: "1000", allowedRange: " > 999 ", want: false},
 		
 		// Spaces in exact match
-		"leading space in allowed":         {id: "1000", allowedRange: " 1000", want: false},
-		"trailing space in allowed":        {id: "1000", allowedRange: "1000 ", want: false},
+		"leading space in allowed":         {id: "1000", allowedRange: " 1000", want: true},
+		"trailing space in allowed":        {id: "1000", allowedRange: "1000 ", want: true},
 		"space in middle of allowed":       {id: "1000", allowedRange: "10 00", want: false},
-		"multiple spaces in allowed":       {id: "1000", allowedRange: "  1000  ", want: false},
+		"multiple spaces in allowed":       {id: "1000", allowedRange: "  1000  ", want: true},
 		
 		// Spaces in ID parameter
-		"leading space in id":              {id: " 1000", allowedRange: "1000", want: false},
-		"trailing space in id":             {id: "1000 ", allowedRange: "1000", want: false},
+		"leading space in id":              {id: " 1000", allowedRange: "1000", want: true},
+		"trailing space in id":             {id: "1000 ", allowedRange: "1000", want: true},
 		"space in middle of id":            {id: "10 00", allowedRange: "1000", want: false},
-		"multiple spaces in id":            {id: "  1000  ", allowedRange: "1000", want: false},
+		"multiple spaces in id":            {id: "  1000  ", allowedRange: "1000", want: true},
 		
 		// Both have matching spaces (should match for exact match only)
 		"both have leading space":          {id: " 1000", allowedRange: " 1000", want: true},
@@ -3243,20 +3243,20 @@ func Test_isIDInRange_WithSpaces(t *testing.T) {
 		"both have internal spaces":        {id: "10 00", allowedRange: "10 00", want: true},
 		
 		// Other whitespace characters
-		"tab in allowed":                   {id: "1000", allowedRange: "\t1000", want: false},
-		"tab in id":                        {id: "\t1000", allowedRange: "1000", want: false},
-		"newline in allowed":               {id: "1000", allowedRange: "1000\n", want: false},
-		"newline in id":                    {id: "1000\n", allowedRange: "1000", want: false},
-		"carriage return in allowed":       {id: "1000", allowedRange: "1000\r", want: false},
-		"mixed whitespace":                 {id: "1000", allowedRange: "\t 1000 \n", want: false},
+		"tab in allowed":                   {id: "1000", allowedRange: "\t1000", want: true},
+		"tab in id":                        {id: "\t1000", allowedRange: "1000", want: true},
+		"newline in allowed":               {id: "1000", allowedRange: "1000\n", want: true},
+		"newline in id":                    {id: "1000\n", allowedRange: "1000", want: true},
+		"carriage return in allowed":       {id: "1000", allowedRange: "1000\r", want: true},
+		"mixed whitespace":                 {id: "1000", allowedRange: "\t 1000 \n", want: true},
 		
 		// String matches with spaces
-		"string with leading space":        {id: "root", allowedRange: " root", want: false},
-		"string with trailing space":       {id: "root", allowedRange: "root ", want: false},
+		"string with leading space":        {id: "root", allowedRange: " root", want: true},
+		"string with trailing space":       {id: "root", allowedRange: "root ", want: true},
 		"string exact match with spaces":   {id: " root ", allowedRange: " root ", want: true},
 		
 		// Edge cases
-		"empty string with space":          {id: "", allowedRange: " ", want: false},
+		"empty string with space":          {id: "", allowedRange: " ", want: true},
 		"space only":                       {id: " ", allowedRange: " ", want: true},
 		"multiple space only":              {id: "  ", allowedRange: "  ", want: true},
 	}

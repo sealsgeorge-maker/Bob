@@ -167,7 +167,12 @@ func (c KubernetesConfig) IsGroupAllowed(group string) bool {
 }
 
 func isIDAllowed(id string, allowedIDs []string) bool {
+	// Trim whitespace from the input ID
+	id = strings.TrimSpace(id)
+	
 	for _, allowedID := range allowedIDs {
+		// Trim whitespace from each allowed ID
+		allowedID = strings.TrimSpace(allowedID)
 		if isIDInRange(id, allowedID) {
 			return true
 		}
@@ -196,6 +201,10 @@ func isIDAllowedWithDefault(id string, allowedIDs []string, defaultID string) bo
 }
 
 func isIDInRange(id, allowedRange string) bool {
+	// Trim whitespace from both parameters
+	id = strings.TrimSpace(id)
+	allowedRange = strings.TrimSpace(allowedRange)
+	
 	// Handle exact matches first
 	if id == allowedRange {
 		return true
