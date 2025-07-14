@@ -43,8 +43,8 @@ You can configure self-managed runners with different access scopes during regis
 - Group runners: Available to all projects in a specific group and its subgroups
 - Project runners: Available only to a specific project
 
-When you register a runner, you can add tags to it.
-Use tags to route jobs to appropriate runners. Assign meaningful tags during registration and reference them
+When you register a runner, add tags to it
+to route jobs to appropriate runners. Assign meaningful tags and reference them
 in your `.gitlab-ci.yml` files to ensure jobs run on runners with the required capabilities.
 
 When a CI/CD job runs, it knows which runner to use by looking at the assigned tags.
@@ -68,7 +68,7 @@ environments with correct security boundaries.
 When you register a runner, you must choose an executor.
 GitLab Runner uses an executor system to determine where and how jobs run.
 An executor determines the environment each job runs in.
-Executor selection must match your infrastructure and job requirements.
+Select executors that match your infrastructure and job requirements.
 
 For example:
 
@@ -113,12 +113,9 @@ These capabilities help you handle variable workloads while controlling infrastr
 
 Fleet management provides centralized control and monitoring for multiple runners, enabling enterprise-scale runner deployments. Fleet scaling involves coordinating capacity across multiple runners and implementing operational best practices.
 
-GitLab Runner provides built-in Prometheus metrics to help you monitor runner health and performance.
+Use built-in Prometheus metrics to help you monitor runner health and performance.
 You can track key metrics like active job count, CPU utilization, memory usage, job success rates,
 and queue lengths to ensure your runners operate efficiently.
-
-Advanced runner features improve job execution efficiency and provide specialized capabilities for complex CI/CD workflows.
-These optimizations reduce job runtime and enhance the developer experience.
 
 For more information, see:
 
