@@ -2162,11 +2162,21 @@ func (s *executor) prepareImagePullSecrets() []api.LocalObjectReference {
 }
 
 func (s *executor) preparePodServices() ([]api.Container, error) {
-	var err error
 	podServices := make([]api.Container, len(s.options.Services))
 
 	for i, name := range s.options.getSortedServiceNames() {
 		service := s.options.Services[name]
+		securityContext, err := s.setSecurityContextUser(
+			service.ExecutorOptions.Kubernetes,
+			s.Config.Kubernetes.GetContainerSecurityContext(
+				s.Config.Kubernetes.ServiceContainerSecurityContext,
+				s.defaultCapDrop()...,
+			),
+		)
+		if err != nil {
+			return nil, err
+		}
+
 		podServices[i], err = s.buildContainer(containerBuildOpts{
 			name:               name,
 			image:              service.Name,
@@ -2174,13 +2184,7 @@ func (s *executor) preparePodServices() ([]api.Container, error) {
 			isServiceContainer: true,
 			requests:           s.configurationOverwrites.getServiceResourceRequests(name),
 			limits:             s.configurationOverwrites.getServiceResourceLimits(name),
-			securityContext: s.setSecurityContextUser(
-				service.ExecutorOptions.Kubernetes,
-				s.Config.Kubernetes.GetContainerSecurityContext(
-					s.Config.Kubernetes.ServiceContainerSecurityContext,
-					s.defaultCapDrop()...,
-				),
-			),
+			securityContext:    securityContext,
 		})
 		if err != nil {
 			return nil, err
@@ -2288,20 +2292,25 @@ func (s *executor) createBuildAndHelperContainers() (api.Container, api.Containe
 		return api.Container{}, api.Container{}, err
 	}
 
+	securityContext, err := s.setSecurityContextUser(
+		s.options.Image.ExecutorOptions.Kubernetes,
+		s.Config.Kubernetes.GetContainerSecurityContext(
+			s.Config.Kubernetes.BuildContainerSecurityContext,
+			s.defaultCapDrop()...,
+		),
+	)
+	if err != nil {
+		return api.Container{}, api.Container{}, err
+	}
+
 	buildContainer, err := s.buildContainer(containerBuildOpts{
 		name:            buildContainerName,
 		image:           s.options.Image.Name,
 		imageDefinition: s.options.Image,
 		requests:        s.configurationOverwrites.buildRequests,
 		limits:          s.configurationOverwrites.buildLimits,
-		securityContext: s.setSecurityContextUser(
-			s.options.Image.ExecutorOptions.Kubernetes,
-			s.Config.Kubernetes.GetContainerSecurityContext(
-				s.Config.Kubernetes.BuildContainerSecurityContext,
-				s.defaultCapDrop()...,
-			),
-		),
-		command: buildCmd,
+		securityContext: securityContext,
+		command:         buildCmd,
 	})
 	if err != nil {
 		return api.Container{}, api.Container{}, fmt.Errorf("building build container: %w", err)
@@ -2333,7 +2342,7 @@ func (s *executor) createBuildAndHelperContainers() (api.Container, api.Containe
 	return buildContainer, helperContainer, nil
 }
 
-func (s *executor) setSecurityContextUser(opts common.ImageKubernetesOptions, context *api.SecurityContext) *api.SecurityContext {
+func (s *executor) setSecurityContextUser(opts common.ImageKubernetesOptions, context *api.SecurityContext) (*api.SecurityContext, error) {
 	uid, gid, err := opts.GetUIDGID()
 
 	if err != nil {
@@ -2343,40 +2352,32 @@ func (s *executor) setSecurityContextUser(opts common.ImageKubernetesOptions, co
 				err,
 			),
 		)
-		return context
+		return context, nil
 	}
 
 	if uid > 0 {
 		uidStr := strconv.FormatInt(uid, 10)
-		if !s.Config.Kubernetes.IsUserAllowed(uidStr) {
-			s.BuildLogger.Warningln(
-				fmt.Sprintf(
-					"User ID %s is not allowed. Allowed users: %v. Using configured security context.",
-					uidStr,
-					s.Config.Kubernetes.AllowedUsers,
-				),
-			)
-		} else {
+		// Only validate if AllowedUsers is configured (hard filter)
+		if len(s.Config.Kubernetes.AllowedUsers) > 0 && !s.Config.Kubernetes.IsUserAllowed(uidStr) {
+			return nil, fmt.Errorf("user %q is not an allowed user: %v", uidStr, s.Config.Kubernetes.AllowedUsers)
+		}
+		if len(s.Config.Kubernetes.AllowedUsers) == 0 || s.Config.Kubernetes.IsUserAllowed(uidStr) {
 			context.RunAsUser = &uid
 		}
 	}
 
 	if gid > 0 {
 		gidStr := strconv.FormatInt(gid, 10)
-		if !s.Config.Kubernetes.IsGroupAllowed(gidStr) {
-			s.BuildLogger.Warningln(
-				fmt.Sprintf(
-					"Group ID %s is not allowed. Allowed groups: %v. Using configured security context.",
-					gidStr,
-					s.Config.Kubernetes.AllowedGroups,
-				),
-			)
-		} else {
+		// Only validate if AllowedGroups is configured (hard filter)
+		if len(s.Config.Kubernetes.AllowedGroups) > 0 && !s.Config.Kubernetes.IsGroupAllowed(gidStr) {
+			return nil, fmt.Errorf("group %q is not an allowed group: %v", gidStr, s.Config.Kubernetes.AllowedGroups)
+		}
+		if len(s.Config.Kubernetes.AllowedGroups) == 0 || s.Config.Kubernetes.IsGroupAllowed(gidStr) {
 			context.RunAsGroup = &gid
 		}
 	}
 
-	return context
+	return context, nil
 }
 
 func (s *executor) buildContainerStartupProbe() *api.Probe {
