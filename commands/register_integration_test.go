@@ -65,7 +65,7 @@ func TestAccessLevelSetting(t *testing.T) {
 					return commands.AccessLevel(parameters.AccessLevel) == testCase.accessLevel
 				})
 
-				network.On("RegisterRunner", mock.Anything, parametersMocker).
+				network.On("RegisterRunner", mock.Anything, parametersMocker, mock.Anything).
 					Return(&common.RegisterRunnerResponse{
 						Token: "test-runner-token",
 					}).
@@ -558,7 +558,7 @@ func testAskRunnerOverrideDefaultsForExecutor(t *testing.T, executor string) {
 		t.Run(tn, func(t *testing.T) {
 			network := common.NewMockNetwork(t)
 
-			network.On("RegisterRunner", mock.Anything, mock.MatchedBy(tc.expectedParams)).
+			network.On("RegisterRunner", mock.Anything, mock.MatchedBy(tc.expectedParams), mock.Anything).
 				Return(&common.RegisterRunnerResponse{
 					Token: "test-runner-token",
 				}).
@@ -817,7 +817,7 @@ shutdown_timeout = 0
 		"config template disabled": {
 			configTemplate: "",
 			networkAssertions: func(n *common.MockNetwork) {
-				n.On("RegisterRunner", mock.Anything, mock.Anything).
+				n.On("RegisterRunner", mock.Anything, mock.Anything, mock.Anything).
 					Return(&common.RegisterRunnerResponse{
 						Token: "test-runner-token",
 					}).
@@ -829,7 +829,7 @@ shutdown_timeout = 0
 		"config template with no additional runner configuration": {
 			configTemplate: "[[runners]]",
 			networkAssertions: func(n *common.MockNetwork) {
-				n.On("RegisterRunner", mock.Anything, mock.Anything).
+				n.On("RegisterRunner", mock.Anything, mock.Anything, mock.Anything).
 					Return(&common.RegisterRunnerResponse{
 						Token: "test-runner-token",
 					}).
@@ -841,7 +841,7 @@ shutdown_timeout = 0
 		"successful config template merge": {
 			configTemplate: configTemplateMergeAdditionalConfiguration,
 			networkAssertions: func(n *common.MockNetwork) {
-				n.On("RegisterRunner", mock.Anything, mock.Anything).
+				n.On("RegisterRunner", mock.Anything, mock.Anything, mock.Anything).
 					Return(&common.RegisterRunnerResponse{
 						Token: "test-runner-token",
 					}).
@@ -977,7 +977,7 @@ func TestUnregisterOnFailure(t *testing.T) {
 					}).
 					Once()
 			} else {
-				network.On("RegisterRunner", mock.Anything, mock.Anything).
+				network.On("RegisterRunner", mock.Anything, mock.Anything, mock.Anything).
 					Return(&common.RegisterRunnerResponse{
 						Token: testCase.token,
 					}).
@@ -1262,7 +1262,7 @@ func TestRegisterCommand(t *testing.T) {
 					}).
 					Once()
 			} else {
-				network.On("RegisterRunner", mock.Anything, mock.Anything).
+				network.On("RegisterRunner", mock.Anything, mock.Anything, mock.Anything).
 					Return(&common.RegisterRunnerResponse{
 						ID:    12345,
 						Token: tc.token,
@@ -1355,7 +1355,7 @@ func TestRegisterTokenExpiresAt(t *testing.T) {
 					}).
 					Once()
 			} else {
-				network.On("RegisterRunner", mock.Anything, mock.Anything).
+				network.On("RegisterRunner", mock.Anything, mock.Anything, mock.Anything).
 					Return(&common.RegisterRunnerResponse{
 						Token:          tc.token,
 						TokenExpiresAt: tc.expiration,
