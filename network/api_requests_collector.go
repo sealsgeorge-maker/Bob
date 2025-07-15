@@ -13,10 +13,11 @@ import (
 type apiEndpoint string
 
 const (
-	apiEndpointResetToken apiEndpoint = "reset_token"
-	apiEndpointRequestJob apiEndpoint = "request_job"
-	apiEndpointUpdateJob  apiEndpoint = "update_job"
-	apiEndpointPatchTrace apiEndpoint = "patch_trace"
+	apiEndpointRegisterRunner apiEndpoint = "register_runner"
+	apiEndpointResetToken     apiEndpoint = "reset_token"
+	apiEndpointRequestJob     apiEndpoint = "request_job"
+	apiEndpointUpdateJob      apiEndpoint = "update_job"
+	apiEndpointPatchTrace     apiEndpoint = "patch_trace"
 )
 
 var (

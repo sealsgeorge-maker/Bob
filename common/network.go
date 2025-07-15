@@ -1215,7 +1215,7 @@ func NewPatchTraceResult(sentOffset int, state PatchState, newUpdateInterval int
 
 type Network interface {
 	SetConnectionMaxAge(time.Duration)
-	RegisterRunner(config RunnerCredentials, parameters RegisterRunnerParameters) *RegisterRunnerResponse
+	RegisterRunner(config RunnerCredentials, parameters RegisterRunnerParameters, systemID string) *RegisterRunnerResponse
 	VerifyRunner(config RunnerCredentials, systemID string) *VerifyRunnerResponse
 	UnregisterRunner(config RunnerCredentials) bool
 	UnregisterRunnerManager(config RunnerCredentials, systemID string) bool

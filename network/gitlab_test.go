@@ -204,7 +204,9 @@ func TestRegisterRunner(t *testing.T) {
 			RunUntagged: true,
 			Locked:      true,
 			Paused:      false,
-		})
+		},
+		testSystemID,
+	)
 	if assert.NotNil(t, res) {
 		assert.Equal(t, validToken.ID, res.ID)
 		assert.Equal(t, validToken.Token, res.Token)
@@ -219,7 +221,9 @@ func TestRegisterRunner(t *testing.T) {
 			RunUntagged: true,
 			Locked:      true,
 			Paused:      false,
-		})
+		},
+		testSystemID,
+	)
 	if assert.NotNil(t, res) {
 		assert.Equal(t, expiringToken.ID, res.ID)
 		assert.Equal(t, expiringToken.Token, res.Token)
@@ -235,7 +239,9 @@ func TestRegisterRunner(t *testing.T) {
 			Locked:      true,
 			AccessLevel: "not_protected",
 			Paused:      false,
-		})
+		},
+		testSystemID,
+	)
 	assert.Nil(t, res)
 
 	res = c.RegisterRunner(
@@ -247,7 +253,9 @@ func TestRegisterRunner(t *testing.T) {
 			Locked:      true,
 			AccessLevel: "not_protected",
 			Paused:      false,
-		})
+		},
+		testSystemID,
+	)
 	assert.Nil(t, res)
 
 	res = c.RegisterRunner(
@@ -259,7 +267,9 @@ func TestRegisterRunner(t *testing.T) {
 			Locked:      true,
 			AccessLevel: "not_protected",
 			Paused:      false,
-		})
+		},
+		testSystemID,
+	)
 	assert.Nil(t, res)
 
 	res = c.RegisterRunner(
@@ -271,7 +281,9 @@ func TestRegisterRunner(t *testing.T) {
 			Locked:      true,
 			AccessLevel: "not_protected",
 			Paused:      false,
-		})
+		},
+		testSystemID,
+	)
 	assert.Nil(t, res)
 }
 
@@ -318,7 +330,9 @@ func TestRegisterRunnerOnRunnerLimitHit(t *testing.T) {
 					RunUntagged: true,
 					Locked:      true,
 					Paused:      false,
-				})
+				},
+				testSystemID,
+			)
 			assert.Nil(t, res)
 			require.Len(t, h.entries, 1)
 			assert.Equal(t, "Registering runner... failed", h.entries[0].Message)

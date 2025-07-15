@@ -310,6 +310,7 @@ func (n *GitLabClient) SetConnectionMaxAge(age time.Duration) {
 func (n *GitLabClient) RegisterRunner(
 	runner common.RunnerCredentials,
 	parameters common.RegisterRunnerParameters,
+	systemID string,
 ) *common.RegisterRunnerResponse {
 	// TODO: pass executor
 	request := common.RegisterRunnerRequest{
@@ -319,15 +320,21 @@ func (n *GitLabClient) RegisterRunner(
 	}
 
 	var response common.RegisterRunnerResponse
-	result, statusText, resp := n.doJSON(
+	result, statusText, resp := n.doMeasuredJSON(
 		context.Background(),
-		&runner,
-		http.MethodPost,
-		"runners",
-		http.StatusCreated,
-		RunnerTokenHeader(runner.Token),
-		&request,
-		&response,
+		runner.Log(),
+		runner.ShortDescription(),
+		systemID,
+		apiEndpointRegisterRunner,
+		doJSONParams{
+			credentials: &runner,
+			method:      http.MethodPost,
+			uri:         "runners",
+			statusCode:  http.StatusCreated,
+			headers:     RunnerTokenHeader(runner.Token),
+			request:     &request,
+			response:    &response,
+		},
 	)
 	defer func() { n.handleResponse(context.TODO(), resp, false) }()
 

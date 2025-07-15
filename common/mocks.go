@@ -2255,16 +2255,16 @@ func (_c *MockNetwork_ProcessJob_Call) RunAndReturn(run func(config RunnerConfig
 }
 
 // RegisterRunner provides a mock function for the type MockNetwork
-func (_mock *MockNetwork) RegisterRunner(config RunnerCredentials, parameters RegisterRunnerParameters) *RegisterRunnerResponse {
-	ret := _mock.Called(config, parameters)
+func (_mock *MockNetwork) RegisterRunner(config RunnerCredentials, parameters RegisterRunnerParameters, systemID string) *RegisterRunnerResponse {
+	ret := _mock.Called(config, parameters, systemID)
 
 	if len(ret) == 0 {
 		panic("no return value specified for RegisterRunner")
 	}
 
 	var r0 *RegisterRunnerResponse
-	if returnFunc, ok := ret.Get(0).(func(RunnerCredentials, RegisterRunnerParameters) *RegisterRunnerResponse); ok {
-		r0 = returnFunc(config, parameters)
+	if returnFunc, ok := ret.Get(0).(func(RunnerCredentials, RegisterRunnerParameters, string) *RegisterRunnerResponse); ok {
+		r0 = returnFunc(config, parameters, systemID)
 	} else {
 		if ret.Get(0) != nil {
 			r0 = ret.Get(0).(*RegisterRunnerResponse)
@@ -2281,11 +2281,12 @@ type MockNetwork_RegisterRunner_Call struct {
 // RegisterRunner is a helper method to define mock.On call
 //   - config RunnerCredentials
 //   - parameters RegisterRunnerParameters
-func (_e *MockNetwork_Expecter) RegisterRunner(config interface{}, parameters interface{}) *MockNetwork_RegisterRunner_Call {
-	return &MockNetwork_RegisterRunner_Call{Call: _e.mock.On("RegisterRunner", config, parameters)}
+//   - systemID string
+func (_e *MockNetwork_Expecter) RegisterRunner(config interface{}, parameters interface{}, systemID interface{}) *MockNetwork_RegisterRunner_Call {
+	return &MockNetwork_RegisterRunner_Call{Call: _e.mock.On("RegisterRunner", config, parameters, systemID)}
 }
 
-func (_c *MockNetwork_RegisterRunner_Call) Run(run func(config RunnerCredentials, parameters RegisterRunnerParameters)) *MockNetwork_RegisterRunner_Call {
+func (_c *MockNetwork_RegisterRunner_Call) Run(run func(config RunnerCredentials, parameters RegisterRunnerParameters, systemID string)) *MockNetwork_RegisterRunner_Call {
 	_c.Call.Run(func(args mock.Arguments) {
 		var arg0 RunnerCredentials
 		if args[0] != nil {
@@ -2295,9 +2296,14 @@ func (_c *MockNetwork_RegisterRunner_Call) Run(run func(config RunnerCredentials
 		if args[1] != nil {
 			arg1 = args[1].(RegisterRunnerParameters)
 		}
+		var arg2 string
+		if args[2] != nil {
+			arg2 = args[2].(string)
+		}
 		run(
 			arg0,
 			arg1,
+			arg2,
 		)
 	})
 	return _c
@@ -2308,7 +2314,7 @@ func (_c *MockNetwork_RegisterRunner_Call) Return(registerRunnerResponse *Regist
 	return _c
 }
 
-func (_c *MockNetwork_RegisterRunner_Call) RunAndReturn(run func(config RunnerCredentials, parameters RegisterRunnerParameters) *RegisterRunnerResponse) *MockNetwork_RegisterRunner_Call {
+func (_c *MockNetwork_RegisterRunner_Call) RunAndReturn(run func(config RunnerCredentials, parameters RegisterRunnerParameters, systemID string) *RegisterRunnerResponse) *MockNetwork_RegisterRunner_Call {
 	_c.Call.Return(run)
 	return _c
 }

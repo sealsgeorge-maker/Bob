@@ -317,7 +317,7 @@ func (s *RegisterCommand) doLegacyRegisterRunner() {
 		)
 	}
 
-	result := s.network.RegisterRunner(s.RunnerCredentials, parameters)
+	result := s.network.RegisterRunner(s.RunnerCredentials, parameters, s.SystemID)
 	// golangci-lint doesn't recognize logrus.Panicln() call as breaking the execution
 	// flow which causes the following assignment to throw false-positive report for
 	// 'SA5011: possible nil pointer dereference'
