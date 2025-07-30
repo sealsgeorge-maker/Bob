@@ -56,10 +56,10 @@ GitLab Runner's current monolithic architecture presents several challenges that
 - **Policy Integration**: Enable administrator-defined policy steps that can modify, validate, or enhance job execution environments
 - **Extensibility Platform**: Provide a platform for users to implement custom executors that integrate fully with GitLab's CI/CD ecosystem
 - **Debugging Infrastructure**: Support advanced debugging capabilities including breakpoints and interactive debugging across the plugin boundary
-- **Performance Parity**: Maintain or improve performance compared to the current monolithic architecture
 
 ### Non-Goals
 
+- **Performance Optimization**: While decoupling may enable future performance improvements, this change prioritizes architectural flexibility over immediate performance gains
 - **Breaking Changes**: This proposal does not introduce breaking changes to existing GitLab Runner APIs or configuration formats
 - **Runner Core Modification**: The proposal does not require significant changes to GitLab Runner's core job processing logic beyond delegation
 - **Immediate Migration**: Existing built-in executors will continue to function alongside the new plugin architecture during transition
@@ -163,6 +163,23 @@ grpc:
       services: "${{ inputs.services }}"
       steps: "${{ inputs.steps }}"
 ```
+
+## Supporting Evidence
+
+This design is supported by proof-of-concept implementations that demonstrate the feasibility of the proposed architecture:
+
+**Merge Requests:**
+- **GitLab Runner Integration**: [MR 5748](https://gitlab.com/gitlab-org/gitlab-runner/-/merge_requests/5748) - Step executor implementation and job delegation
+- **gRPC Steps Framework**: [MR 270](https://gitlab.com/gitlab-org/step-runner/-/merge_requests/270) - gRPC plugin support in step-runner
+- **Kubernetes Executor Plugin**: [MR 1](https://gitlab.com/josephburnett/hello-kubernetes-executor-step/-/merge_requests/1) - Standalone Kubernetes executor step
+- **Policy Framework**: [MR 2](https://gitlab.com/josephburnett/hello-kubernetes-executor-step-pod-filter/-/merge_requests/2) - Pod filtering policy step
+- **Debugging API**: [MR 168](https://gitlab.com/gitlab-org/step-runner/-/merge_requests/168) - Debug API implementation
+
+**Documentation:**
+- **Demo Video**: [End-to-End Demonstration](https://www.youtube.com/watch?v=5FoeeRnpBV8)
+- **Architecture Overview**: `resources/prompts/kubernetes-executor-step.md`
+- **gRPC Framework**: `resources/prompts/grpc-steps.md`
+- **Demo Transcript**: `resources/prompts/demo-video-and-transcription.md`
 
 ## Design and implementation details
 
@@ -480,4 +497,41 @@ The migration strategy ensures backward compatibility while enabling gradual ado
 - Misses opportunity for enhanced debugging and policy enforcement
 - Prevents users from solving their own execution environment challenges
 
-The proposed gRPC plugin architecture provides the best balance of extensibility, performance, and backward compatibility while enabling advanced features that are not possible with alternative approaches.
+The proposed gRPC plugin architecture provides the best balance of extensibility, flexibility, and backward compatibility while enabling advanced features that are not possible with alternative approaches.
+
+## Implementation Challenges
+
+### Plugin Lifecycle Management
+- **Discovery and Loading**: Plugins must be discovered, validated, and loaded dynamically based on step references
+- **Version Compatibility**: Managing compatibility between runner versions and plugin versions across different deployment environments
+- **Failure Handling**: Graceful degradation when plugins fail to start, become unresponsive, or crash during execution
+- **Resource Management**: Preventing plugin resource leaks, managing plugin memory usage, and ensuring proper cleanup on shutdown
+- **Security**: Validating plugin authenticity, sandboxing plugin execution, and managing plugin permissions
+- **Deduplication Logic**: Complex algorithms for determining when plugins can be shared vs. when new instances are required
+
+### Deployment and Operations Complexity
+- **Distribution**: Mechanism for distributing, versioning, and updating plugins across runner fleets
+- **Configuration Management**: Managing plugin-specific configuration alongside runner configuration, including validation and schema evolution
+- **Monitoring and Observability**: Comprehensive observability into plugin health, performance metrics, and failure modes
+- **Debugging Distributed Systems**: Troubleshooting issues that span multiple processes and gRPC boundaries
+- **Plugin Registry**: Centralized or distributed registry for plugin discovery and metadata management
+- **Rollback Strategies**: Safe rollback mechanisms when plugin updates cause issues
+
+### Development and Maintenance
+- **Plugin SDK**: Comprehensive SDK and tooling for plugin development, testing, and debugging
+- **API Stability**: Maintaining backward compatibility in plugin APIs while evolving functionality
+- **Testing Strategy**: Integration testing across plugin boundaries and end-to-end validation
+- **Documentation**: Comprehensive documentation for plugin developers and operators
+
+## Implementation Status
+
+This design document describes the target architecture for production implementation. A proof-of-concept has been developed to validate the feasibility of this approach, demonstrating end-to-end job execution through the proposed architecture with real Kubernetes clusters and GitLab.com integration.
+
+The production implementation will require:
+- **Requirements Breakdown**: Detailed analysis and breakdown into implementable issues
+- **Comprehensive Testing Strategy**: Unit, integration, and end-to-end testing across all components
+- **Migration Planning**: Phased migration approach with backward compatibility guarantees
+- **Plugin Management Tooling**: Tools for plugin development, deployment, and lifecycle management
+- **Security Review**: Comprehensive security analysis of the plugin architecture and sandboxing mechanisms
+- **Performance Validation**: Benchmarking and optimization to ensure acceptable performance characteristics
+- **Documentation and Training**: Complete documentation for users, administrators, and plugin developers
