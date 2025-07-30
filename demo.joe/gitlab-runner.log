@@ -1,0 +1,38 @@
+Runtime platform                                  [0;m  arch[0;m=arm64 os[0;m=darwin pid[0;m=76412 revision[0;m=52009cbb version[0;m=v1.11.1-0.20250728214501-52009cbb1547+dirty
+Starting multi-runner from /Users/josephburnett/.gitlab-runner/config.toml...[0;m  builds[0;m=0 max_builds[0;m=0
+[0;33mWARNING: Running in user-mode.                    [0;m 
+[0;33mWARNING: Use sudo for system-mode:                [0;m 
+[0;33mWARNING: $ sudo gitlab-runner...                  [0;m 
+                                                  [0;m 
+Usage logger disabled                             [0;m  builds[0;m=0 max_builds[0;m=1
+Configuration loaded                              [0;m  builds[0;m=0 max_builds[0;m=1
+listen_address not defined, metrics & debug endpoints disabled[0;m  builds[0;m=0 max_builds[0;m=1
+[session_server].listen_address not defined, session endpoints disabled[0;m  builds[0;m=0 max_builds[0;m=1
+Initializing executor providers                   [0;m  builds[0;m=0 max_builds[0;m=1
+Checking for jobs... received                     [0;m  correlation_id[0;m=3d6c8034afd8c718630c24cf1cc4dfbd job[0;m=10837950419 repo_url[0;m=https://gitlab.com/josephburnett/hello-runner.git runner[0;m=hmei_Z9iY
+Processing job with step executor via step-runner [0;m  builds[0;m=0 max_builds[0;m=1
+Appending trace to coordinator...ok               [0;m  code[0;m=202 correlation_id[0;m=4ad9cce98a6b74a01008553c2d030c75 job[0;m=10837950419 job-log[0;m=0-29 job-status[0;m=running runner[0;m=hmei_Z9iY sent-log[0;m=0-28 status[0;m=202 Accepted update-interval[0;m=1m0s
+Appending trace to coordinator...ok               [0;m  code[0;m=202 correlation_id[0;m=3ae2083adb4db5402cbb438be9f49ce4 job[0;m=10837950419 job-log[0;m=0-106 job-status[0;m=running runner[0;m=hmei_Z9iY sent-log[0;m=29-105 status[0;m=202 Accepted update-interval[0;m=1m0s
+Updating job...                                   [0;m  bytesize[0;m=106 checksum[0;m=crc32:0d8a0d82 job[0;m=10837950419 runner[0;m=hmei_Z9iY
+Submitting job to coordinator...accepted, but not yet completed[0;m  bytesize[0;m=106 checksum[0;m=crc32:0d8a0d82 code[0;m=202 correlation_id[0;m=4db9a2d8c2b32f7ec2f2af02fa58948f job[0;m=10837950419 job-status[0;m=running runner[0;m=hmei_Z9iY update-interval[0;m=1s
+Updating job...                                   [0;m  bytesize[0;m=106 checksum[0;m=crc32:0d8a0d82 job[0;m=10837950419 runner[0;m=hmei_Z9iY
+Submitting job to coordinator...ok                [0;m  bytesize[0;m=106 checksum[0;m=crc32:0d8a0d82 code[0;m=200 correlation_id[0;m=d927b0290881ac3189fc0bc2f6f2d89b job[0;m=10837950419 job-status[0;m=success runner[0;m=hmei_Z9iY update-interval[0;m=0s
+[0;33mWARNING: Checking for jobs... failed              [0;m  [0;33mcorrelation_id[0;m= [0;33mrunner[0;m=hmei_Z9iY [0;33mstatus[0;m=503 Service Temporarily Unavailable
+[0;33mWARNING: Checking for jobs... failed              [0;m  [0;33mcorrelation_id[0;m= [0;33mrunner[0;m=hmei_Z9iY [0;33mstatus[0;m=503 Service Temporarily Unavailable
+[0;33mWARNING: Checking for jobs... failed              [0;m  [0;33mcorrelation_id[0;m= [0;33mrunner[0;m=hmei_Z9iY [0;33mstatus[0;m=524 
+[0;33mWARNING: Checking for jobs... failed              [0;m  [0;33mcorrelation_id[0;m= [0;33mrunner[0;m=hmei_Z9iY [0;33mstatus[0;m=502 Bad Gateway
+[0;33mWARNING: Checking for jobs... failed              [0;m  [0;33mcorrelation_id[0;m= [0;33mrunner[0;m=hmei_Z9iY [0;33mstatus[0;m=502 Bad Gateway
+[0;33mWARNING: Checking for jobs... failed              [0;m  [0;33mcorrelation_id[0;m= [0;33mrunner[0;m=hmei_Z9iY [0;33mstatus[0;m=502 Bad Gateway
+[0;33mWARNING: Checking for jobs... failed              [0;m  [0;33mcorrelation_id[0;m= [0;33mrunner[0;m=hmei_Z9iY [0;33mstatus[0;m=502 Bad Gateway
+[0;33mWARNING: Checking for jobs... failed              [0;m  [0;33mcorrelation_id[0;m= [0;33mrunner[0;m=hmei_Z9iY [0;33mstatus[0;m=502 Bad Gateway
+[0;33mWARNING: Checking for jobs... failed              [0;m  [0;33mcorrelation_id[0;m= [0;33mrunner[0;m=hmei_Z9iY [0;33mstatus[0;m=502 Bad Gateway
+[0;33mWARNING: Checking for jobs... failed              [0;m  [0;33mcorrelation_id[0;m= [0;33mrunner[0;m=hmei_Z9iY [0;33mstatus[0;m=502 Bad Gateway
+[0;33mWARNING: Checking for jobs... failed              [0;m  [0;33mcorrelation_id[0;m= [0;33mrunner[0;m=hmei_Z9iY [0;33mstatus[0;m=502 Bad Gateway
+[0;33mWARNING: [runWait] received stop signal           [0;m  [0;33mbuilds[0;m=0 [0;33mmax_builds[0;m=1 [0;33mstop-signal[0;m=terminated
+[0;33mWARNING: Graceful shutdown not finished properly. To gracefully clean up running plugins please use SIGQUIT (ctrl-\) instead of SIGINT (ctrl-c)[0;m  [0;33mbuilds[0;m=0 [0;33merror[0;m=received stop signal: terminated [0;33mmax_builds[0;m=1
+[0;33mWARNING: Starting forceful shutdown               [0;m  [0;33mStopSignal[0;m=terminated [0;33mbuilds[0;m=0 [0;33mmax_builds[0;m=1 [0;33mshutdown-timeout[0;m=30s
+[0;33mWARNING: Checking for jobs... failed              [0;m  [0;33mcorrelation_id[0;m= [0;33mrunner[0;m=hmei_Z9iY [0;33mstatus[0;m=couldn't execute POST against https://gitlab.com/api/v4/jobs/request: Post "https://gitlab.com/api/v4/jobs/request": context canceled
+All workers stopped.                              [0;m  builds[0;m=0 max_builds[0;m=1
+Shutting down executor providers                  [0;m  builds[0;m=0 max_builds[0;m=1 shutdown-timeout[0;m=30s
+All executor providers shut down.                 [0;m  builds[0;m=0 max_builds[0;m=1
+Can exit now!                                     [0;m  builds[0;m=0 max_builds[0;m=1

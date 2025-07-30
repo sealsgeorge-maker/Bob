@@ -1,0 +1,23 @@
+
+Step Runner version: UNKNOWN (unset in build flags)
+See https://gitlab.com/gitlab-org/step-runner/-/blob/main/CHANGELOG.md for changes.
+
+DEBUG: Step-runner service picked up job: 10837950419
+2025-07-28T16:29:23.436-0700 [DEBUG] plugin: starting plugin: path=/Users/josephburnett/projects/gitlab-runner/resources/hello-kubernetes-executor-step/bin/kubernetes-executor-step args=["/Users/josephburnett/projects/gitlab-runner/resources/hello-kubernetes-executor-step/bin/kubernetes-executor-step"]
+2025-07-28T16:29:23.439-0700 [DEBUG] plugin: plugin started: path=/Users/josephburnett/projects/gitlab-runner/resources/hello-kubernetes-executor-step/bin/kubernetes-executor-step pid=76415
+2025-07-28T16:29:23.439-0700 [DEBUG] plugin: waiting for RPC address: plugin=/Users/josephburnett/projects/gitlab-runner/resources/hello-kubernetes-executor-step/bin/kubernetes-executor-step
+2025-07-28T16:29:23.464-0700 [DEBUG] plugin: using plugin: version=1
+2025-07-28T16:29:23.464-0700 [DEBUG] plugin.kubernetes-executor-step: 2025-07-28T16:29:23.464-0700 [DEBUG] plugin: plugin address: network=unix address=/var/folders/c_/q3r6z8b508x8p9c4bggydgpc0000gn/T/plugin1824363904
+2025-07-28T16:29:23.465-0700 [TRACE] plugin.stdio: waiting for stdio data
+2025-07-28T16:29:23.468-0700 [DEBUG] plugin.kubernetes-executor-step: [base-plugin] 2025/07/28 16:29:23 Starting step with ID: 10837950419
+2025-07-28T16:29:23.468-0700 [DEBUG] plugin.kubernetes-executor-step: 2025/07/28 16:29:23 Applying pod filter policy 1 with step: ./resources/hello-kubernetes-executor-step-pod-filter
+2025-07-28T16:29:23.866-0700 [TRACE] plugin.stdio: received data: channel=STDERR len=303
+2025-07-28T16:29:23.866-0700 [TRACE] plugin.stdio: waiting for stdio data
+2025-07-28T16:29:23.867-0700 [DEBUG] plugin.kubernetes-executor-step: 2025/07/28 16:29:23 Created pod: default/gitlab-runner-7k92j4d6
+2025-07-28T16:29:23.867-0700 [DEBUG] plugin.kubernetes-executor-step: 2025/07/28 16:29:23 Waiting for pod default/gitlab-runner-7k92j4d6 to be ready...
+2025-07-28T16:29:23.971-0700 [DEBUG] plugin.kubernetes-executor-step: 2025/07/28 16:29:23 Pod default/gitlab-runner-7k92j4d6 is in phase Pending, waiting...
+2025-07-28T16:29:29.042-0700 [DEBUG] plugin.kubernetes-executor-step: 2025/07/28 16:29:29 Pod default/gitlab-runner-7k92j4d6 is ready
+2025-07-28T16:29:29.043-0700 [DEBUG] plugin.kubernetes-executor-step: 2025/07/28 16:29:29 Executing steps in pod default/gitlab-runner-7k92j4d6
+2025-07-28T16:29:41.929-0700 [DEBUG] plugin.kubernetes-executor-step: 2025/07/28 16:29:41 Step execution completed successfully
+2025-07-28T16:29:42.056-0700 [DEBUG] plugin.kubernetes-executor-step: 2025/07/28 16:29:42 Cleaned up pod: default/gitlab-runner-7k92j4d6
+2025/07/29 10:01:13 received 'terminated' signal after running for 17h31m50.76686925s; shutting down.

@@ -1,0 +1,15 @@
+spec:
+  inputs:
+    message:
+      type: string
+      description: "Message to echo"
+
+run:
+  - name: echo_test
+    grpc:
+      plugin: ./resources/hello-kubernetes-executor-step/bin/kubernetes-executor-step
+      init:
+        namespace: default
+        host: ""
+      run:
+        message: ${{ inputs.message }}

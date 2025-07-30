@@ -383,6 +383,12 @@ func (settings AutoscalerSettingsMap) JSON() ([]byte, error) {
 	return json.Marshal(settings)
 }
 
+type KubernetesPolicySettingMap map[string]interface{}
+
+func (settings KubernetesPolicySettingMap) JSON() ([]byte, error) {
+	return json.Marshal(settings)
+}
+
 type AutoscalerPolicyConfig struct {
 	Periods          []string      `toml:"periods,omitempty" json:",omitempty"`
 	Timezone         string        `toml:"timezone,omitempty"`
@@ -465,6 +471,10 @@ type CustomConfig struct {
 
 	GracefulKillTimeout *int `toml:"graceful_kill_timeout,omitempty" json:"graceful_kill_timeout,omitempty" long:"graceful-kill-timeout" env:"CUSTOM_GRACEFUL_KILL_TIMEOUT" description:"Graceful timeout for scripts execution after SIGTERM is sent to the process (in seconds). This limits the time given for scripts to perform the cleanup before exiting"`
 	ForceKillTimeout    *int `toml:"force_kill_timeout,omitempty" json:"force_kill_timeout,omitempty" long:"force-kill-timeout" env:"CUSTOM_FORCE_KILL_TIMEOUT" description:"Force timeout for scripts execution (in seconds). Counted from the force kill call; if process will be not terminated, Runner will abandon process termination and log an error"`
+}
+
+type StepConfig struct {
+	Step string `toml:"step" json:"step" long:"step" env:"STEP_EXECUTOR_STEP" description:"Path to the step executable or reference to be used for job execution"`
 }
 
 // GetPullPolicies returns a validated list of pull policies, falling back to a predefined value if empty,
@@ -670,6 +680,7 @@ type KubernetesConfig struct {
 	LogsBaseDir                                       string                             `toml:"logs_base_dir,omitempty" json:"logs_base_dir" long:"logs-base-dir" env:"KUBERNETES_LOGS_BASE_DIR" description:"Base directory for the path where build logs are stored. This directory is prepended to the final generated path. For example, <logs_base_dir>/logs-<project_id>-<job_id>."`
 	ScriptsBaseDir                                    string                             `toml:"scripts_base_dir,omitempty" json:"scripts_base_dir" long:"scripts-base-dir" env:"KUBERNETES_SCRIPTS_BASE_DIR" description:"Base directory for the path where build scripts are stored. This directory is prepended to the final generated path. For example, <scripts_base_dir>/scripts-<project_id>-<job_id>."`
 	PrintPodWarningEvents                             *bool                              `toml:"print_pod_warning_events,omitempty" json:"print_pod_warning_events,omitempty" long:"print-pod-warning-events" env:"KUBERNETES_PRINT_POD_WARNING_EVENTS" description:"When enabled, all warning events associated with the pod are retrieved when the job fails. Enabled by default."`
+	Policy                                            []KubernetesPolicy                 `toml:"policy,omitempty" json:"policy,omitempty" description:"Kubernetes executor policy configuration"`
 }
 
 type RequestRetryLimit int
@@ -986,6 +997,11 @@ type KubernetesHostAliases struct {
 	Hostnames []string `toml:"hostnames" json:"hostnames,omitempty" long:"hostnames" description:"A list of hostnames that will be attached to the IP"`
 }
 
+type KubernetesPolicy struct {
+	PodFilterStep   string                     `toml:"pod_filter_step,omitempty" json:"pod_filter_step,omitempty" description:"Path to step that will be called to filter/modify pod specifications before pod creation"`
+	PodFilterInputs KubernetesPolicySettingMap `toml:"pod_filter_inputs,omitempty" json:"pod_filter_inputs,omitempty" description:"Input settings to pass to the pod filter step"`
+}
+
 // https://kubernetes.io/docs/reference/generated/kubernetes-api/v1.21/#lifecycle-v1-core
 type KubernetesContainerLifecyle struct {
 	PostStart *KubernetesLifecycleHandler `toml:"post_start,omitempty" json:"post_start,omitempty" description:"PostStart is called immediately after a container is created. If the handler fails, the container is terminated and restarted according to its restart policy. Other management of the container blocks until the hook completes"`
@@ -1233,6 +1249,7 @@ type RunnerSettings struct {
 	Machine    *DockerMachine    `toml:"machine,omitempty" json:"machine,omitempty" group:"docker machine provider" namespace:"machine"`
 	Kubernetes *KubernetesConfig `toml:"kubernetes,omitempty" json:"kubernetes,omitempty" group:"kubernetes executor" namespace:"kubernetes"`
 	Custom     *CustomConfig     `toml:"custom,omitempty" json:"custom,omitempty" group:"custom executor" namespace:"custom"`
+	Step       *StepConfig       `toml:"step,omitempty" json:"step,omitempty" group:"step executor" namespace:"step"`
 
 	Autoscaler *AutoscalerConfig `toml:"autoscaler,omitempty" json:",omitempty"`
 

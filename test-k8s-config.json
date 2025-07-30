@@ -1,0 +1,12 @@
+{
+  "host": "https://kubernetes.default.svc",
+  "namespace": "gitlab-runner-test",
+  "namespace_per_job": true,
+  "image": "registry.gitlab.com/gitlab-org/step-runner:latest",
+  "cpu_limit": "1",
+  "memory_limit": "1Gi",
+  "cpu_request": "100m",
+  "memory_request": "128Mi",
+  "poll_interval": 5,
+  "poll_timeout": 300
+}

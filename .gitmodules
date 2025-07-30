@@ -1,0 +1,12 @@
+[submodule "resources/step-runner"]
+	path = resources/step-runner
+	url = git@gitlab.com:gitlab-org/step-runner.git
+	branch = jburnett-grpc-steps
+[submodule "resources/hello-kubernetes-executor-step"]
+	path = resources/hello-kubernetes-executor-step
+	url = git@gitlab.com:josephburnett/hello-kubernetes-executor-step.git
+	branch = not-main
+[submodule "resources/hello-kubernetes-executor-step-pod-filter"]
+	path = resources/hello-kubernetes-executor-step-pod-filter
+	url = git@gitlab.com:josephburnett/hello-kubernetes-executor-step-pod-filter.git
+	branch = not-main

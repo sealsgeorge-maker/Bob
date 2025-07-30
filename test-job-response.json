@@ -1,0 +1,31 @@
+{
+  "id": 12345,
+  "token": "test-token",
+  "image": "alpine:latest",
+  "services": [
+    {
+      "name": "redis:latest",
+      "alias": "redis"
+    }
+  ],
+  "variables": [
+    {
+      "key": "CI_JOB_ID",
+      "value": "12345"
+    },
+    {
+      "key": "KUBERNETES_MEMORY_LIMIT",
+      "value": "1Gi"
+    }
+  ],
+  "run": [
+    {
+      "name": "setup",
+      "script": "echo 'Setting up job'"
+    },
+    {
+      "name": "test",
+      "script": "echo 'Running tests'"
+    }
+  ]
+}

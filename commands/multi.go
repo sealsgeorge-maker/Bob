@@ -2,13 +2,16 @@ package commands
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"net/http/pprof"
 	"os"
 	"os/signal"
+	"path"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -22,6 +25,9 @@ import (
 	"github.com/prometheus/client_golang/prometheus/promhttp"
 	"github.com/sirupsen/logrus"
 	"github.com/urfave/cli"
+	"google.golang.org/grpc"
+	"google.golang.org/grpc/credentials/insecure"
+	"google.golang.org/protobuf/encoding/protojson"
 
 	"gitlab.com/gitlab-org/gitlab-runner/commands/internal/configfile"
 	"gitlab.com/gitlab-org/gitlab-runner/common"
@@ -36,6 +42,10 @@ import (
 	"gitlab.com/gitlab-org/gitlab-runner/log"
 	"gitlab.com/gitlab-org/gitlab-runner/network"
 	"gitlab.com/gitlab-org/gitlab-runner/session"
+	"gitlab.com/gitlab-org/step-runner/pkg/api/client"
+	"gitlab.com/gitlab-org/step-runner/pkg/api/client/basic"
+	step_proto "gitlab.com/gitlab-org/step-runner/proto/steprunnerproto"
+	schema "gitlab.com/gitlab-org/step-runner/schema/v1"
 )
 
 const (
@@ -935,6 +945,11 @@ func (mr *RunCommand) processBuildOnRunner(
 	}
 	defer func() { mr.traceOutcome(trace, err) }()
 
+	// Check if this is a step executor with steps-based job
+	if mr.shouldUseStepExecutor(runner, jobData) {
+		return mr.processJobWithStep(runner, trace, jobData, buildSession)
+	}
+
 	// Create a new build
 	build, err := common.NewBuild(*jobData, runner, mr.abortBuilds, executorData)
 	if err != nil {
@@ -1399,6 +1414,404 @@ func (mr *RunCommand) usageLoggerClose() {
 		mr.usageLogger = nil
 		mr.log().WithError(err).Error("Closing usage logger")
 	}
+}
+
+// shouldUseStepExecutor determines if the job should use the step executor
+func (mr *RunCommand) shouldUseStepExecutor(runner *common.RunnerConfig, jobData *common.JobResponse) bool {
+	// Check if this is a step executor
+	if runner.Executor != "step" {
+		return false
+	}
+
+	return true
+}
+
+// processJobWithStep processes a job using the step executor via step-runner
+func (mr *RunCommand) processJobWithStep(
+	runner *common.RunnerConfig,
+	trace common.JobTrace,
+	jobData *common.JobResponse,
+	buildSession *session.Session,
+) error {
+	mr.log().Infoln("Processing job with step executor via step-runner")
+
+	// Check if the job has the "run" field (steps-based job)
+	if jobData.Run == "" {
+		return fmt.Errorf("step executor requires jobs with 'run' field (native steps), but job has no steps")
+	}
+
+	// Create step-runner client to connect to local step-runner service
+	stepClient, err := mr.createStepRunnerClient()
+	if err != nil {
+		return fmt.Errorf("failed to create step-runner client: %w", err)
+	}
+
+	// Transform job data into step-runner request
+	runRequest, err := mr.createStepRequest(runner, jobData, buildSession)
+	if err != nil {
+		return fmt.Errorf("failed to create step request: %w", err)
+	}
+
+	// Execute the job via step-runner and follow logs concurrently
+	ctx := context.Background()
+
+	// Start the job
+	err = stepClient.StartJob(ctx, runRequest)
+	if err != nil {
+		return fmt.Errorf("failed to start job via step-runner: %w", err)
+	}
+
+	// Follow logs in a separate goroutine to upload them to GitLab
+	logsDone := make(chan error, 1)
+	go func() {
+		defer close(logsDone)
+
+		// Follow logs from the beginning (offset 0) and stream to GitLab trace
+		_, err := stepClient.FollowLogs(ctx, runRequest.Id, 0, trace)
+		if err != nil {
+			mr.log().WithError(err).Warn("Failed to follow logs from step-runner")
+			logsDone <- err
+			return
+		}
+
+		mr.log().Debug("Successfully streamed logs from step-runner to GitLab")
+		logsDone <- nil
+	}()
+
+	// Wait for job completion
+	status, err := stepClient.WaitForCompletion(ctx, runRequest.Id)
+	if err != nil {
+		return fmt.Errorf("failed to wait for job completion: %w", err)
+	}
+
+	// Wait for logs to finish streaming
+	<-logsDone
+
+	mr.log().WithField("status", status).Debugln("Step executor completed")
+
+	// Check if the job failed and return an error to fail the GitLab job
+	if status.State == client.StateFailure {
+		return fmt.Errorf("step executor failed: %s", status.Message)
+	}
+
+	if status.State == client.StateCancelled {
+		return fmt.Errorf("step executor was cancelled: %s", status.Message)
+	}
+
+	return nil
+}
+
+// createStepRunnerClient creates a client to connect to the local step-runner service
+func (mr *RunCommand) createStepRunnerClient() (stepRunnerClient, error) {
+	// Connect to the step-runner Unix socket
+	socketPath := path.Join(os.TempDir(), "step-runner.sock")
+
+	// Create gRPC connection to Unix socket
+	conn, err := grpc.NewClient(
+		"unix:"+socketPath,
+		grpc.WithTransportCredentials(insecure.NewCredentials()),
+	)
+	if err != nil {
+		return nil, fmt.Errorf("failed to connect to step-runner at %s: %w", socketPath, err)
+	}
+
+	// Create basic client
+	basicClient := basic.New(conn)
+
+	// Wrap it in our adapter
+	return &realStepRunnerClient{
+		client: basicClient,
+		conn:   conn,
+	}, nil
+}
+
+// stepRunnerClient defines the interface we need for step-runner operations
+type stepRunnerClient interface {
+	StartJob(ctx context.Context, request *client.RunRequest) error
+	FollowLogs(ctx context.Context, jobID string, offset int64, writer io.Writer) (int64, error)
+	WaitForCompletion(ctx context.Context, jobID string) (client.Status, error)
+}
+
+// realStepRunnerClient implements stepRunnerClient using the basic step-runner client
+type realStepRunnerClient struct {
+	client *basic.StepRunnerClient
+	conn   *grpc.ClientConn
+}
+
+// StartJob starts a job on the step-runner
+func (r *realStepRunnerClient) StartJob(ctx context.Context, request *client.RunRequest) error {
+	return r.client.Run(ctx, request)
+}
+
+// FollowLogs streams logs from the step-runner to the provided writer
+func (r *realStepRunnerClient) FollowLogs(ctx context.Context, jobID string, offset int64, writer io.Writer) (int64, error) {
+	return r.client.FollowLogs(ctx, jobID, offset, writer)
+}
+
+// WaitForCompletion waits for the job to complete and returns its final status
+func (r *realStepRunnerClient) WaitForCompletion(ctx context.Context, jobID string) (client.Status, error) {
+	// Poll status until job is complete
+	for {
+		select {
+		case <-ctx.Done():
+			return client.Status{}, ctx.Err()
+		default:
+			status, err := r.client.Status(ctx, jobID)
+			if err != nil {
+				return client.Status{}, fmt.Errorf("failed to get job status: %w", err)
+			}
+
+			// Check if job is complete
+			if status.State == client.StateSuccess || status.State == client.StateFailure || status.State == client.StateCancelled {
+				// Clean up the job
+				_ = r.client.Close(ctx, jobID)
+				return status, nil
+			}
+
+			// Wait a bit before polling again
+			time.Sleep(100 * time.Millisecond)
+		}
+	}
+}
+
+// createStepRequest creates a step-runner request for the step executor
+func (mr *RunCommand) createStepRequest(
+	runner *common.RunnerConfig,
+	jobData *common.JobResponse,
+	buildSession *session.Session,
+) (*client.RunRequest, error) {
+	// Get the step configuration
+	stepConfig := runner.Step
+	if stepConfig == nil {
+		return nil, fmt.Errorf("step configuration not found")
+	}
+
+	if stepConfig.Step == "" {
+		return nil, fmt.Errorf("step configuration missing 'step' field")
+	}
+
+	// Create job variables map
+	jobVariables := make(map[string]string)
+	for _, variable := range jobData.Variables {
+		jobVariables[variable.Key] = variable.Value
+	}
+
+	// Compile the step definition instead of using raw steps string
+	spec, definition, err := mr.compileStepDefinition(stepConfig, runner, jobData, jobVariables)
+	if err != nil {
+		return nil, fmt.Errorf("failed to compile step definition: %w", err)
+	}
+
+	// Convert protobuf messages to JSON-serializable maps
+	specJSON, err := protojson.Marshal(spec)
+	if err != nil {
+		return nil, fmt.Errorf("failed to marshal spec: %w", err)
+	}
+	var specMap map[string]interface{}
+	if err := json.Unmarshal(specJSON, &specMap); err != nil {
+		return nil, fmt.Errorf("failed to unmarshal spec to map: %w", err)
+	}
+
+	definitionJSON, err := protojson.Marshal(definition)
+	if err != nil {
+		return nil, fmt.Errorf("failed to marshal definition: %w", err)
+	}
+	var definitionMap map[string]interface{}
+	if err := json.Unmarshal(definitionJSON, &definitionMap); err != nil {
+		return nil, fmt.Errorf("failed to unmarshal definition to map: %w", err)
+	}
+
+	// Create the step-runner request with compiled spec and definition
+	runRequest := &client.RunRequest{
+		Id:         fmt.Sprintf("%d", jobData.ID),
+		WorkDir:    "/Users/josephburnett/projects/gitlab-runner",
+		BuildDir:   "/Users/josephburnett/projects/builds",
+		Env:        jobVariables, // Pass job variables as environment
+		Spec:       spec,
+		Definition: definition,
+	}
+
+	return runRequest, nil
+}
+
+// compileStepDefinition compiles the step definition for the step executor
+func (mr *RunCommand) compileStepDefinition(stepConfig *common.StepConfig, runner *common.RunnerConfig, jobData *common.JobResponse, jobVariables map[string]string) (*step_proto.Spec, *step_proto.Definition, error) {
+	// First, compile the user's steps from jobData.Run
+	userSpec, userDefinition, err := mr.compileUserSteps(jobData.Run)
+	if err != nil {
+		return nil, nil, fmt.Errorf("failed to compile user steps: %w", err)
+	}
+
+	// Prepare inputs for the configured step
+	inputs := make(schema.StepInputs)
+
+	// Include complete runner configuration - this allows steps to access any executor configuration
+	configJSON, err := json.Marshal(runner)
+	if err != nil {
+		return nil, nil, fmt.Errorf("failed to marshal runner config: %w", err)
+	}
+	var configMap map[string]interface{}
+	if err := json.Unmarshal(configJSON, &configMap); err != nil {
+		return nil, nil, fmt.Errorf("failed to unmarshal runner config to map: %w", err)
+	}
+	inputs["config"] = configMap
+
+	// Include basic job information
+	inputs["image"] = jobData.Image.Name
+
+	// Convert services to []interface{} for inputs
+	servicesSlice := make([]interface{}, len(mr.transformServices(jobData.Services)))
+	for i, service := range mr.transformServices(jobData.Services) {
+		servicesSlice[i] = service
+	}
+	inputs["services"] = servicesSlice
+
+	// Convert protobuf messages to JSON-serializable maps for inputs
+	userSpecJSON, err := protojson.Marshal(userSpec)
+	if err != nil {
+		return nil, nil, fmt.Errorf("failed to marshal user spec: %w", err)
+	}
+	var userSpecMap map[string]interface{}
+	if err := json.Unmarshal(userSpecJSON, &userSpecMap); err != nil {
+		return nil, nil, fmt.Errorf("failed to unmarshal user spec to map: %w", err)
+	}
+	inputs["spec"] = userSpecMap
+
+	userDefinitionJSON, err := protojson.Marshal(userDefinition)
+	if err != nil {
+		return nil, nil, fmt.Errorf("failed to marshal user definition: %w", err)
+	}
+	var userDefinitionMap map[string]interface{}
+	if err := json.Unmarshal(userDefinitionJSON, &userDefinitionMap); err != nil {
+		return nil, nil, fmt.Errorf("failed to unmarshal user definition to map: %w", err)
+	}
+	inputs["definition"] = userDefinitionMap
+
+	// Convert job variables to JSON-serializable format for schema inputs
+	jobVariablesSlice := make([]interface{}, len(mr.transformVariables(jobData.Variables)))
+	for i, variable := range mr.transformVariables(jobData.Variables) {
+		jobVariablesSlice[i] = map[string]interface{}{
+			"key":    variable.Key,
+			"value":  variable.Value,
+			"file":   variable.File,
+			"masked": variable.Masked,
+		}
+	}
+	inputs["job_variables"] = jobVariablesSlice
+
+	// Create the step using schema types directly with run field
+	stepName := "step-executor-job"
+	executorStepName := "executor"
+	step := &schema.Step{
+		Name: &stepName,
+		Run: []schema.Step{
+			{
+				Name:   &executorStepName,
+				Step:   stepConfig.Step, // Use the configured step reference
+				Inputs: inputs,
+			},
+		},
+	}
+
+	// Use empty spec since the executor step has its own spec defined in step.yml
+	emptySpec := &schema.Spec{
+		Spec: &schema.Signature{
+			Inputs:  map[string]schema.Input{},
+			Outputs: &schema.Outputs{},
+		},
+	}
+
+	// Compile the empty spec and the step definition
+	compiledSpec, err := emptySpec.Compile()
+	if err != nil {
+		return nil, nil, fmt.Errorf("failed to compile spec: %w", err)
+	}
+
+	compiledDefinition, err := step.Compile()
+	if err != nil {
+		return nil, nil, fmt.Errorf("failed to compile definition: %w", err)
+	}
+
+	return compiledSpec, compiledDefinition, nil
+}
+
+// compileUserSteps compiles the user's steps from the run field
+func (mr *RunCommand) compileUserSteps(runContent string) (*step_proto.Spec, *step_proto.Definition, error) {
+	// Create a proper step-runner YAML document from the run content
+	// The runContent is a JSON array of steps, we need to wrap it in a proper YAML structure
+	stepYAML := fmt.Sprintf(`spec: {}
+---
+run: %s`, runContent)
+
+	// Parse the user's steps using the schema package
+	userSpec, userStep, err := schema.ReadSteps(stepYAML)
+	if err != nil {
+		return nil, nil, fmt.Errorf("failed to read user steps: %w", err)
+	}
+
+	// Compile the user's spec and definition
+	compiledUserSpec, err := userSpec.Compile()
+	if err != nil {
+		return nil, nil, fmt.Errorf("failed to compile user spec: %w", err)
+	}
+
+	compiledUserDefinition, err := userStep.Compile()
+	if err != nil {
+		return nil, nil, fmt.Errorf("failed to compile user definition: %w", err)
+	}
+
+	return compiledUserSpec, compiledUserDefinition, nil
+}
+
+// transformServices transforms GitLab services to the format expected by the step
+func (mr *RunCommand) transformServices(services common.Services) []map[string]interface{} {
+	var transformedServices []map[string]interface{}
+
+	for _, service := range services {
+		serviceMap := map[string]interface{}{
+			"name": service.Name,
+		}
+
+		if service.Alias != "" {
+			serviceMap["alias"] = service.Alias
+		}
+
+		if len(service.Command) > 0 {
+			serviceMap["command"] = service.Command
+		}
+
+		if len(service.Entrypoint) > 0 {
+			serviceMap["entrypoint"] = service.Entrypoint
+		}
+
+		if len(service.Variables) > 0 {
+			variables := make(map[string]string)
+			for _, variable := range service.Variables {
+				variables[variable.Key] = variable.Value
+			}
+			serviceMap["variables"] = variables
+		}
+
+		transformedServices = append(transformedServices, serviceMap)
+	}
+
+	return transformedServices
+}
+
+// transformVariables transforms GitLab variables to step-runner variables
+func (mr *RunCommand) transformVariables(variables common.JobVariables) []client.Variable {
+	var stepVariables []client.Variable
+
+	for _, variable := range variables {
+		stepVariables = append(stepVariables, client.Variable{
+			Key:    variable.Key,
+			Value:  variable.Value,
+			File:   variable.File,
+			Masked: variable.Masked,
+		})
+	}
+
+	return stepVariables
 }
 
 func (mr *RunCommand) Execute(_ *cli.Context) {

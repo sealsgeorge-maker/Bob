@@ -1,0 +1,45 @@
+# Sample GitLab Runner configuration with step executor
+concurrent = 1
+check_interval = 0
+
+# Session server configuration
+[session_server]
+  session_timeout = 1800
+
+# Example runner with step executor
+[[runners]]
+  name = "step-runner-example"
+  url = "https://gitlab.example.com/"
+  id = 12345
+  token = "sample-token"
+  token_obtained_at = 2024-01-01T00:00:00Z
+  token_expires_at = 0001-01-01T00:00:00Z
+  executor = "step"
+  
+  # Step executor configuration
+  [runners.step]
+    step = "my-custom-step"  # Configurable step reference
+  
+  # Other executor configurations (for comparison)
+  [runners.docker]
+    tls_verify = false
+    image = "alpine:latest"
+    privileged = false
+    disable_entrypoint_overwrite = false
+    oom_kill_disable = false
+    disable_cache = false
+    volumes = ["/cache"]
+    shm_size = 0
+
+# Another example with a different step
+[[runners]]
+  name = "another-step-runner"
+  url = "https://gitlab.example.com/"
+  id = 67890
+  token = "another-token"
+  token_obtained_at = 2024-01-01T00:00:00Z
+  token_expires_at = 0001-01-01T00:00:00Z
+  executor = "step"
+  
+  [runners.step]
+    step = "kubernetes-step"  # Can still use kubernetes-step if desired

@@ -1,0 +1,38 @@
+concurrent = 4
+
+[[runners]]
+  name = "step-executor"
+  url = "https://gitlab.com/"
+  token = "TOKEN"
+  limit = 2
+  executor = "step"
+  builds_dir = ""
+
+  [runners.step]
+    step = "./resources/hello-kubernetes-executor-step"
+
+[[runners]]
+  name = "step-executor-remote"
+  url = "https://gitlab.com/"
+  token = "TOKEN"
+  limit = 1
+  executor = "step"
+  builds_dir = ""
+
+  [runners.step]
+    step = "gitlab.com/example/my-executor-step@v1.0.0"
+
+[[runners]]
+  name = "docker-executor"
+  url = "https://gitlab.com/"
+  token = "TOKEN"
+  limit = 0
+  executor = "docker"
+  builds_dir = ""
+
+  [runners.docker]
+    host = ""
+    image = "ruby:3.1"
+    privileged = false
+    disable_cache = false
+    cache_dir = ""
