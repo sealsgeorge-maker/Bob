@@ -1599,7 +1599,7 @@ For more parameters, see the [documentation for the Kubernetes executor](../exec
 | `logs_base_dir`              | string  | Base directory to be prepended to the generated path to store build logs. [Introduced](https://gitlab.com/gitlab-org/gitlab-runner/-/issues/37760) in GitLab Runner 17.2. |
 | `scripts_base_dir`           | string  | Base directory to be prepended to the generated path to store build scripts. [Introduced](https://gitlab.com/gitlab-org/gitlab-runner/-/issues/37760) in GitLab Runner 17.2. |
 | `service_account`            | string  | Default service account that job/executor pods use to communicate with the Kubernetes API. |
-| `use_informer`               | boolean | The Kubernetes executor can use the [Kubernetes informer](../executors/kubernetes/_index.md/#informers) to track build pod changes. This helps the executor detect the changes more quickly. |
+| `use_informer`               | boolean | The Kubernetes executor can use the [Kubernetes informer](../executors/kubernetes/_index.md#informers) to track build pod changes. This helps the executor detect the changes more quickly. |
 
 Example:
 
