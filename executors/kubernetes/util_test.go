@@ -477,7 +477,9 @@ func testKubernetesClient(version string, httpClient *http.Client) *kubernetes.C
 	conf := restclient.Config{
 		ContentConfig: restclient.ContentConfig{
 			GroupVersion: &schema.GroupVersion{Version: version},
-			ContentType:  "application/json",
+			// Force JSON for test compatibility - protobuf would be more efficient but
+			// our test infrastructure expects JSON responses
+			ContentType: "application/json",
 			AcceptContentTypes: "application/json",
 		},
 	}

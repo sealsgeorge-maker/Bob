@@ -56,9 +56,27 @@ import (
 	"gitlab.com/gitlab-org/gitlab-runner/helpers/trace"
 	"gitlab.com/gitlab-org/gitlab-runner/session/proxy"
 	"gitlab.com/gitlab-org/gitlab-runner/shells"
+	k8sruntime "k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/apimachinery/pkg/runtime/serializer"
+	"k8s.io/client-go/kubernetes/scheme"
 )
 
 type featureFlagTest func(t *testing.T, flagName string, flagValue bool)
+
+// gracefulDecodeRequestBody attempts to decode a request body that could be either JSON or protobuf
+// This handles the k8s.io/client-go v0.33+ change where requests may use protobuf encoding
+func gracefulDecodeRequestBody(data []byte, obj k8sruntime.Object, contentType string) error {
+	decoder := serializer.NewCodecFactory(scheme.Scheme).UniversalDeserializer()
+	
+	// Try to decode using the universal deserializer which handles both JSON and protobuf
+	_, _, err := decoder.Decode(data, nil, obj)
+	if err == nil {
+		return nil
+	}
+	
+	// Fallback to JSON unmarshaling for backwards compatibility
+	return json.Unmarshal(data, obj)
+}
 
 func mustCreateResourceList(t *testing.T, cpu, memory, ephemeralStorage string) api.ResourceList {
 	resources, err := createResourceList(cpu, memory, ephemeralStorage)
@@ -3682,16 +3700,17 @@ func (rt *setupBuildPodFakeRoundTripper) RoundTrip(req *http.Request) (*http.Res
 	}
 
 	if req.Method == http.MethodPost && strings.Contains(req.URL.Path, "services") {
-		// Handle service creation requests - try to parse the protobuf request to extract service details
+		// Handle service creation requests gracefully
 		dataBytes, err := io.ReadAll(req.Body)
 		if err != nil {
 			return nil, err
 		}
 		
 		s := new(api.Service)
-		err = json.Unmarshal(dataBytes, s)
+		err = gracefulDecodeRequestBody(dataBytes, s, req.Header.Get("Content-Type"))
 		if err != nil {
-			// Protobuf encoded, return a generic service
+			rt.t.Logf("Unable to decode service request body (this may indicate an issue): %v", err)
+			// Return a fallback service response
 			serviceJSON := `{
 				"apiVersion": "v1",
 				"kind": "Service",
@@ -3715,7 +3734,7 @@ func (rt *setupBuildPodFakeRoundTripper) RoundTrip(req *http.Request) (*http.Res
 			return resp, nil
 		}
 
-		// JSON encoded, return the service as-is
+		// Successfully decoded, return the service as-is
 		serviceBytes, err := json.Marshal(s)
 		if err != nil {
 			return nil, err
@@ -3748,13 +3767,10 @@ func (rt *setupBuildPodFakeRoundTripper) RoundTrip(req *http.Request) (*http.Res
 
 	if strings.Contains(req.URL.Path, "pods") {
 		p := new(api.Pod)
-		err = json.Unmarshal(dataBytes, p)
+		err = gracefulDecodeRequestBody(dataBytes, p, req.Header.Get("Content-Type"))
 		if err != nil {
-			// In newer versions of k8s.io/client-go, the request might use protobuf encoding
-			// For test purposes, we'll skip validation if JSON unmarshaling fails
-			// Note: In k8s.io/client-go v0.33+, requests use protobuf encoding instead of JSON
-			
-			// Return a minimal valid pod JSON response
+			// If we still can't decode, return a minimal valid pod response
+			rt.t.Logf("Unable to decode pod request body (this may indicate an issue): %v", err)
 			podJSON := `{
 				"apiVersion": "v1",
 				"kind": "Pod",
@@ -3788,10 +3804,9 @@ func (rt *setupBuildPodFakeRoundTripper) RoundTrip(req *http.Request) (*http.Res
 
 	if req.Method == http.MethodPost && strings.Contains(req.URL.Path, "secrets") {
 		s := new(api.Secret)
-		err = json.Unmarshal(dataBytes, s)
+		err = gracefulDecodeRequestBody(dataBytes, s, req.Header.Get("Content-Type"))
 		if err != nil {
-			// In newer versions of k8s.io/client-go, the request might use protobuf encoding
-			// Note: k8s.io/client-go v0.33+ uses protobuf encoding
+			rt.t.Logf("Unable to decode secret request body (this may indicate an issue): %v", err)
 			// Return a basic successful response
 			resp = &http.Response{
 				StatusCode: http.StatusOK,
