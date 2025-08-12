@@ -477,6 +477,8 @@ func testKubernetesClient(version string, httpClient *http.Client) *kubernetes.C
 	conf := restclient.Config{
 		ContentConfig: restclient.ContentConfig{
 			GroupVersion: &schema.GroupVersion{Version: version},
+			ContentType:  "application/json",
+			AcceptContentTypes: "application/json",
 		},
 	}
 	kube := kubernetes.NewForConfigOrDie(&conf)
