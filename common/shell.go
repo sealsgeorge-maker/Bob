@@ -31,6 +31,12 @@ func (s *ShellConfiguration) String() string {
 	return helpers.ToYAML(s)
 }
 
+type RuntimeOS string
+
+func (os RuntimeOS) IsWin() bool {
+	return os == "windows"
+}
+
 type ShellScriptInfo struct {
 	Shell                string
 	Build                *Build
@@ -41,6 +47,7 @@ type ShellScriptInfo struct {
 	PostGetSourcesScript string
 	PreBuildScript       string
 	PostBuildScript      string
+	RuntimeOS            RuntimeOS
 }
 
 type Shell interface {

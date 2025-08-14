@@ -15,6 +15,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"os"
+	"path/filepath"
 	"regexp"
 	"runtime"
 	"slices"
@@ -45,6 +46,7 @@ import (
 	"gitlab.com/gitlab-org/gitlab-runner/helpers/dns"
 	"gitlab.com/gitlab-org/gitlab-runner/helpers/featureflags"
 	"gitlab.com/gitlab-org/gitlab-runner/helpers/retry"
+	testhelpers "gitlab.com/gitlab-org/gitlab-runner/helpers/test"
 	"gitlab.com/gitlab-org/gitlab-runner/session"
 	"gitlab.com/gitlab-org/gitlab-runner/shells"
 	"gitlab.com/gitlab-org/gitlab-runner/shells/shellstest"
@@ -172,6 +174,7 @@ func TestRunIntegrationTestsWithFeatureFlag(t *testing.T) {
 		"testDeletedPodSystemFailureDuringExecution":              testDeletedPodSystemFailureDuringExecution,
 		"testKubernetesServiceContainerAlias":                     testKubernetesServiceContainerAlias,
 		"testKubernetesOptionsUserAndGroup":                       testKubernetesOptionsUserAndGroup,
+		"testProxyShell":                                          testProxyShell,
 	}
 
 	ffValues := []bool{testFeatureFlagValue}
@@ -212,7 +215,7 @@ func testKubernetesSuccessRunFeatureFlag(t *testing.T, featureFlagName string, f
 }
 
 func testKubernetesPodEvents(t *testing.T, featureFlagName string, featureFlagValue bool) {
-	t.Skip("TODO: Fix events not properly tested for or waited for - https://gitlab.com/gitlab-org/gitlab-runner/-/jobs/8532408889")
+	testhelpers.Skip(t, "TODO: Fix events not properly tested for or waited for - https://gitlab.com/gitlab-org/gitlab-runner/-/jobs/8532408889")
 	kubernetes.SkipKubectlIntegrationTests(t, "kubectl", "cluster-info")
 
 	build := getTestBuild(t, common.GetRemoteSuccessfulBuild)
@@ -261,7 +264,7 @@ func testKubernetesBuildPassingEnvsMultistep(t *testing.T, featureFlagName strin
 			t.Skip("Powershell is not supported on non-windows systems")
 		}
 		if shell == shells.SNPwsh {
-			t.Skip("TODO: Fix pwsh fails")
+			testhelpers.Skip(t, "TODO: Fix pwsh fails")
 		}
 
 		build := getTestBuild(t, func() (common.JobResponse, error) {
@@ -521,7 +524,7 @@ func TestBuildScriptSections(t *testing.T) {
 
 	shellstest.OnEachShell(t, func(t *testing.T, shell string) {
 		if shell != "bash" {
-			t.Skip("TODO: fix this test for non-bash shells. This wasn't working before anyways because the image was never set correctly.")
+			testhelpers.Skip(t, "TODO: fix this test for non-bash shells. This wasn't working before anyways because the image was never set correctly.")
 		}
 
 		t.Parallel()
@@ -1117,7 +1120,7 @@ func testKubernetesFailingBuildForBashAndPwshFeatureFlag(t *testing.T, featureFl
 		t.Run(tn, func(t *testing.T) {
 			t.Parallel()
 			if tc.shell == "pwsh" {
-				t.Skip("TODO: Fix pwsh fails")
+				testhelpers.Skip(t, "TODO: Fix pwsh fails")
 			}
 
 			build := getTestBuild(t, func() (common.JobResponse, error) {
@@ -1150,7 +1153,7 @@ func testKubernetesBuildFailFeatureFlag(t *testing.T, featureFlagName string, fe
 }
 
 func testKubernetesBuildCancelFeatureFlag(t *testing.T, featureFlagName string, featureFlagValue bool) {
-	t.Skip("TODO: Flaky test https://gitlab.com/gitlab-org/gitlab-runner/-/jobs/8628638315#L318")
+	testhelpers.Skip(t, "TODO: Flaky test https://gitlab.com/gitlab-org/gitlab-runner/-/jobs/8628638315#L318")
 	kubernetes.SkipKubectlIntegrationTests(t, "kubectl", "cluster-info")
 
 	build := getTestBuild(t, func() (common.JobResponse, error) {
@@ -1590,7 +1593,7 @@ func testBuildsDirVolumeMountHostPathFeatureFlag(t *testing.T, featureFlagName s
 
 // testKubernetesGarbageCollection tests the deletion of resources via garbage collector once the owning pod is deleted
 func testKubernetesGarbageCollection(t *testing.T, featureFlagName string, featureFlagValue bool) {
-	t.Skip("TODO: Fix flaky test expected error not always matches https://gitlab.com/gitlab-org/gitlab-runner/-/jobs/8543529098#L226")
+	testhelpers.Skip(t, "TODO: Fix flaky test expected error not always matches https://gitlab.com/gitlab-org/gitlab-runner/-/jobs/8543529098#L226")
 	kubernetes.SkipKubectlIntegrationTests(t, "kubectl", "cluster-info")
 
 	ctxTimeout := time.Minute
@@ -1737,7 +1740,7 @@ func testKubernetesGarbageCollection(t *testing.T, featureFlagName string, featu
 }
 
 func testKubernetesNamespaceIsolation(t *testing.T, featureFlagName string, featureFlagValue bool) {
-	t.Skip("TODO: skipping namespace isolation test to add metadata for better cleanup")
+	testhelpers.Skip(t, "TODO: skipping namespace isolation test to add metadata for better cleanup")
 	kubernetes.SkipKubectlIntegrationTests(t, "kubectl", "cluster-info")
 
 	jobId := rand.Int()
@@ -2192,7 +2195,7 @@ func TestLogDeletionAttach(t *testing.T) {
 
 	kubernetes.SkipKubectlIntegrationTests(t, "kubectl", "cluster-info")
 
-	t.Skip("Log deletion test temporary skipped: issue https://gitlab.com/gitlab-org/gitlab-runner/-/issues/27755")
+	testhelpers.Skip(t, "Log deletion test temporary skipped: issue https://gitlab.com/gitlab-org/gitlab-runner/-/issues/27755")
 
 	tests := []struct {
 		stage            string
@@ -3686,8 +3689,302 @@ func testKubernetesOptionsUserAndGroup(t *testing.T, featureFlagName string, fea
 	}
 }
 
+func testProxyShell(t *testing.T, featureFlagName string, featureFlagValue bool) {
+	// TODO:
+	// - windows
+	// - stderr
+	//    - sometimes I see the command without the redirect in the build log. WAT?
+	//    - is something reordering commands?
+	//    - or is it really "just" wrong order in the build logger?
+	//      - https://gitlab.com/gitlab-org/gitlab/-/issues/440824V
+	//    for now, sleeping before writing to stderr seems to ensure it "does the right thing"
+
+	type buildPatch = func(t *testing.T, build *common.Build)
+
+	patches := map[string]buildPatch{}
+	patches["os:windows"] = func(t *testing.T, build *common.Build) {
+		testhelpers.Skip(t, "k8s with windows nodes not available")
+
+		buildtest.SetBuildFeatureFlag(build, featureflags.UsePowershellPathResolver, true)
+		build.Runner.Kubernetes.Image = "registry.gitlab.com/gitlab-org/gitlab-runner/gitlab-runner-helper:x86_64-latest-servercore1809"
+		build.Runner.Kubernetes.NodeSelector = map[string]string{
+			"kubernetes.io/os":                 "windows",
+			"node.kubernetes.io/windows-build": "10.0.17763",
+			"kubernetes.io/arch":               "amd64",
+		}
+
+		// need moar resources
+		build.Runner.Kubernetes.HelperCPULimit = ""
+		build.Runner.Kubernetes.HelperCPURequest = ""
+		build.Runner.Kubernetes.HelperMemoryLimit = ""
+		build.Runner.Kubernetes.HelperMemoryRequest = ""
+		build.Runner.Kubernetes.CPULimit = ""
+		build.Runner.Kubernetes.CPURequest = ""
+		build.Runner.Kubernetes.MemoryLimit = ""
+		build.Runner.Kubernetes.MemoryRequest = ""
+	}
+	patches["ff:disableUmask"] = func(_ *testing.T, build *common.Build) {
+		buildtest.SetBuildFeatureFlag(build, featureflags.DisableUmaskForKubernetesExecutor, true)
+	}
+	patches["podSecContext"] = func(_ *testing.T, build *common.Build) {
+		build.Runner.Kubernetes.PodSecurityContext.RunAsNonRoot = &[]bool{true}[0]
+		build.Runner.Kubernetes.PodSecurityContext.RunAsUser = common.Int64Ptr(1100)
+		build.Runner.Kubernetes.PodSecurityContext.RunAsGroup = common.Int64Ptr(65533)
+		build.Runner.Kubernetes.PodSecurityContext.FSGroup = common.Int64Ptr(65533)
+
+		// We need to set HOME to something writeable, now that the UID/GID was changed. Otherwise the runner would fail
+		// writing temp git configs/locks. Other commands (in the build container) might fail without that, too.
+		build.Variables = append(build.Variables, common.JobVariable{Key: "HOME", Value: "/tmp"})
+	}
+	patches["ff:honorEntrypoint"] = func(_ *testing.T, build *common.Build) {
+		buildtest.SetBuildFeatureFlag(build, featureflags.KubernetesHonorEntrypoint, true)
+	}
+	patches["ff:dumbInit"] = func(_ *testing.T, build *common.Build) {
+		buildtest.SetBuildFeatureFlag(build, featureflags.UseDumbInitWithKubernetesExecutor, true)
+	}
+	patches["shell:pwsh"] = func(t *testing.T, build *common.Build) {
+		build.Runner.Shell = shells.SNPwsh
+		patches["scripts:powershell"](t, build)
+	}
+	patches["shell:powershell"] = func(t *testing.T, build *common.Build) {
+		build.Runner.Shell = shells.SNPowershell
+		patches["scripts:powershell"](t, build)
+	}
+	patches["scripts:powershell"] = func(_ *testing.T, build *common.Build) {
+		build.Hooks = common.Hooks{{
+			Name: common.HookPreGetSourcesScript,
+			Script: common.StepScript{
+				"echo in-helper",
+				"echo ::add-mask::in-helper",
+				"echo 'something in-helper something'",
+				"sleep 1",
+				"[Console]::Error.WriteLine('to stderr in-helper')",
+			},
+		}}
+		build.Steps[0].Script = common.StepScript{
+			"echo in-main",
+			"echo 'you should not see this: in-helper'",
+			"echo ::add-mask::in-main",
+			"echo 'something in-main something'",
+			"sleep 1",
+			"[Console]::Error.WriteLine('to stderr in-main')",
+		}
+	}
+	patches["image:pwsh"] = func(_ *testing.T, build *common.Build) {
+		build.Image.Name = common.TestPwshImage
+	}
+
+	expectCount := func(t *testing.T, expected int, what, content, where string) {
+		t.Helper()
+		actual := strings.Count(content, what)
+		assert.Equal(t, expected, actual, "expected to see %q %d times in %s\n----[logs]----\n%s\n----\n", what, expected, where, content)
+	}
+	expectEmpty := func(t *testing.T, content, where string) {
+		t.Helper()
+		assert.Empty(t, content, "expected %s to be empty, but got\n----[logs]----\n%s\n----\n", where, content)
+	}
+	expectEmptyOrEscCode := func(t *testing.T, content, where string, escapeCodes ...string) {
+		t.Helper()
+		if content == "" {
+			return
+		}
+		assert.Contains(t, escapeCodes, content, "expected %s to be empty or a escape code from %q, but got\n----[logs]----\n%s\n----\n", where, escapeCodes, content)
+	}
+
+	tests := map[string]struct {
+		buildPatches    []buildPatch
+		disableServices bool
+	}{
+		"default": {},
+		"with DisableUmask FF": {
+			buildPatches: []buildPatch{patches["ff:disableUmask"]},
+		},
+		"with podSecurityContext": {
+			buildPatches: []buildPatch{patches["podSecContext"]},
+		},
+		"with HonorEntrypoint FF": {
+			buildPatches: []buildPatch{patches["ff:honorEntrypoint"]},
+		},
+		"with DumbInit FF": {
+			buildPatches: []buildPatch{patches["ff:dumbInit"]},
+		},
+		"pwsh": {
+			buildPatches: []buildPatch{patches["shell:pwsh"], patches["image:pwsh"]},
+		},
+		"windows, powershell": {
+			disableServices: true, // TODO: are services supported on win & k8s?
+			buildPatches:    []buildPatch{patches["os:windows"], patches["shell:powershell"]},
+		},
+		"windows, pwsh": {
+			disableServices: true, // TODO: are services supported on win & k8s?
+			buildPatches:    []buildPatch{patches["os:windows"], patches["shell:pwsh"]},
+		},
+	}
+
+	for name, test := range tests {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			build := getTestBuild(t, common.GetRemoteSuccessfulBuild)
+
+			kubeClient := getTestKubeClusterClient(t)
+			podLabels := build.Runner.Kubernetes.PodLabels
+			podNamespace := build.Runner.Kubernetes.Namespace
+
+			// some random upper boundary, to kill the k8s client in case things go south
+			ctx, cancel := context.WithTimeout(context.TODO(), time.Minute*5)
+			t.Cleanup(cancel)
+
+			podLogs, err := gatherPodLogs(ctx, kubeClient, podNamespace, podLabels)
+			require.NoError(t, err, "error setting up log gatherer")
+
+			buildtest.SetBuildFeatureFlag(build, featureflags.UseTimestamps, true)
+			// This is for exec- vs attach-mode
+			buildtest.SetBuildFeatureFlag(build, featureFlagName, featureFlagValue)
+
+			build.Runner.ProxyExec = &[]bool{true}[0]
+
+			build.Hooks = append(build.Hooks, common.Hook{
+				Name: common.HookPreGetSourcesScript,
+				Script: common.StepScript{
+					"echo in-helper",
+					"echo ::add-mask::in-helper",
+					"echo 'something in-helper something'",
+					"ps auxf && pstree",
+					"sleep 1s && echo >&2 to stderr in-helper",
+				},
+			})
+			build.Steps[0].Script = common.StepScript{
+				"sleep 3", // give the service container some time to do things
+				"echo in-main",
+				"echo 'you should not see this: in-helper'",
+				"echo ::add-mask::in-main",
+				"echo 'something in-main something'",
+				"ps auxf && pstree",
+				"sleep 1s && echo >&2 to stderr in-main",
+			}
+
+			build.Variables = append(build.Variables, common.JobVariable{
+				Key: "CI_DEBUG_SERVICES", Value: "true",
+			})
+
+			for _, patch := range test.buildPatches {
+				patch(t, build)
+			}
+
+			isPowershell := build.Runner.Shell == shells.SNPowershell
+			execMode := build.IsFeatureFlagOn(featureflags.UseLegacyKubernetesExecutionStrategy)
+
+			if execMode {
+				// All b0rken on attach mode, work with exec mode, tho
+				//	https://gitlab.com/gitlab-org/gitlab-runner/-/issues/38731
+				build.Runner.RunnerSettings.BuildsDir = "/some other dir/builds"
+				build.Runner.RunnerSettings.Kubernetes.ScriptsBaseDir = "/some other/scripts dir"
+				build.Runner.RunnerSettings.Kubernetes.LogsBaseDir = "/some other/logs dir"
+			}
+
+			if !test.disableServices {
+				projectSlug, err := build.ProjectSlug()
+				require.NoError(t, err, "getting project slug")
+
+				runnerHelperCopy := filepath.Join(
+					cmp.Or(build.Runner.RunnerSettings.BuildsDir, "/builds"),
+					projectSlug+".tmp",
+					"gitlab-runner-helper",
+				)
+
+				build.Services = []common.Image{{
+					Name: "bash",
+					// TODO: can/should we adapt the entrypoint of service containers
+					Entrypoint: []string{runnerHelperCopy, "proxy-exec"},
+					Command: []string{
+						"bash", "-c", `
+						echo in-service
+						echo ::add-mask::in-service
+						i=5 ; while (( i-- )) ; do
+							echo "in-main && in-helper && in-service from service"
+							sleep 1s && echo >&2 to stderr in-service
+							sleep 1
+						done
+					`,
+					}},
+				}
+			}
+
+			{ // check logs in the build trace
+				buildLog, err := buildtest.RunBuildReturningOutput(t, build)
+				assert.NoError(t, err)
+
+				mainLog, serviceLog := func(combinedLogs string) (string, string) {
+					svcMarker := "[service:"
+					logs := map[bool]string{false: "", true: ""}
+					for _, l := range strings.Split(combinedLogs, "\n") {
+						logs[strings.Contains(l, svcMarker)] += l + "\n"
+					}
+					return logs[false], logs[true]
+				}(buildLog)
+
+				expectCount(t, 2, "in-main", mainLog, "build-log[main]")
+				expectCount(t, 2, "in-helper", mainLog, "build-log[main]")
+				expectCount(t, 0, "in-service", mainLog, "build-log[main]")
+
+				// CI_DEBUG_SERVICES does not work with FF_USE_LEGACY_KUBERNETES_EXECUTION_STRATEGY
+				if !execMode && !test.disableServices {
+					assert.Contains(t, serviceLog, "in-helper", "should contain un-masked 'in-helper'")
+					assert.Contains(t, serviceLog, "in-main", "should contain un-masked 'in-main'")
+					expectCount(t, 1, "in-service", serviceLog, "build-log[service]")
+				}
+			}
+
+			{ // check logs from the k8s API
+				logs := <-podLogs
+				for container, logs := range logs {
+					assert.NoError(t, logs.error, "gathering logs for container %s", container)
+				}
+
+				// in exec mode or with powershell, we expect the build & helper container not to expose any logs
+				if execMode || isPowershell {
+					expectEmpty(t, logs["build"].content, "container[build]")
+					// "\x1b[?1h" is the VT100 escape code to switch to application mode / setappl DECCKM.
+					// Git might produce that.
+					expectEmptyOrEscCode(t, logs["helper"].content, "container[helper]", "\x1b[?1h")
+				} else {
+					expectCount(t, 2, "in-main", logs["build"].content, "container[build]")
+					expectCount(t, 0, "in-service", logs["build"].content, "container[build]")
+					expectCount(t, 0, "in-helper", logs["build"].content, "container[build]")
+
+					expectCount(t, 2, "in-helper", logs["helper"].content, "container[helper]")
+					expectCount(t, 0, "in-service", logs["helper"].content, "container[helper]")
+					expectCount(t, 0, "in-main", logs["helper"].content, "container[helper]")
+				}
+				delete(logs, "build")
+				delete(logs, "helper")
+
+				expectCount(t, 0, "in-helper", logs["init-permissions"].content, "container[init-permissions]")
+				expectCount(t, 0, "in-service", logs["init-permissions"].content, "container[init-permissions]")
+				expectCount(t, 0, "in-main", logs["init-permissions"].content, "container[init-permissions]")
+				delete(logs, "init-permissions")
+
+				if !execMode && !test.disableServices {
+					expectCount(t, 1, "in-service", logs["svc-0"].content, "container[svc-0]")
+					assert.Contains(t, logs["svc-0"].content, "in-main")
+					assert.Contains(t, logs["svc-0"].content, "in-helper")
+				}
+				delete(logs, "svc-0")
+
+				if uidGidLogs, ok := logs["init-build-uid-gid-collector"]; ok {
+					expectEmpty(t, uidGidLogs.content, "container[init-build-uid-gid-collector]")
+				}
+				delete(logs, "init-build-uid-gid-collector")
+
+				assert.Equal(t, 0, len(logs), "expected no additional container logs: %q", logs)
+			}
+		})
+	}
+}
+
 func TestEntrypointLogging(t *testing.T) {
-	t.Skip("TODO: Flaky, fix with https://gitlab.com/gitlab-org/gitlab-runner/-/merge_requests/5175/diffs?commit_id=d424ae620f90db86bacc3696f3b8727886e1f85b")
+	testhelpers.Skip(t, "TODO: Flaky, fix with https://gitlab.com/gitlab-org/gitlab-runner/-/merge_requests/5175/diffs?commit_id=d424ae620f90db86bacc3696f3b8727886e1f85b")
 
 	t.Run("succeed", testEntrypointLoggingSuccesses)
 	t.Run("fail", testEntrypointLoggingFailures)
@@ -3773,7 +4070,7 @@ func testEntrypointLoggingSuccesses(t *testing.T) {
 		t.Run(runtimeName, func(t *testing.T) {
 			t.Parallel()
 			if runtimeName == "pwsh" {
-				t.Skip("TODO: pwsh doesn't work")
+				testhelpers.Skip(t, "TODO: pwsh doesn't work")
 			}
 
 			for mode, modeFeatureFlags := range modes {
@@ -4052,4 +4349,110 @@ allocate_memory
 			tc.verifyFn(t, buf.String(), err)
 		})
 	}
+}
+
+// gatherPodLogs returns all container logs for a pod, as soon as all container logs have been consumed.
+func gatherPodLogs(ctx context.Context, client k8s.Interface, namespace string, podLabels map[string]string) (chan map[string]containerLogResponse, error) {
+	ch := make(chan map[string]containerLogResponse, 1)
+	watch, err := client.CoreV1().Pods(namespace).Watch(ctx, metav1.ListOptions{
+		LabelSelector: labels.FormatLabels(podLabels),
+	})
+	if err != nil {
+		return nil, fmt.Errorf("setting up the pod watch in namespace %s with labels %s: %w", namespace, podLabels, err)
+	}
+
+	go func() {
+		podName, containers := func() (string, []string) {
+			defer watch.Stop()
+			for event := range watch.ResultChan() {
+				pod, ok := event.Object.(*v1.Pod)
+				if !ok {
+					continue
+				}
+
+				var containers []string
+				var attachableContainers int
+				for _, c := range slices.Concat(pod.Spec.Containers, pod.Spec.InitContainers) {
+					containers = append(containers, c.Name)
+				}
+
+				allContainerStatuses := slices.Concat(pod.Status.ContainerStatuses, pod.Status.InitContainerStatuses)
+				for _, c := range containers {
+					status := getContainerStatus(allContainerStatuses, c)
+					if status.State.Running != nil || status.State.Terminated != nil {
+						attachableContainers += 1
+					}
+				}
+
+				// We can't get logs for containers that are not running yet. Getting logs from terminated containers is ok.
+				// Thus we wait for all containers to have either terminated or started running.
+				if len(containers) == attachableContainers {
+					return pod.GetName(), containers
+				}
+			}
+			return "", []string{}
+		}()
+
+		logReceivers := map[string]chan containerLogResponse{}
+		for _, container := range containers {
+			logReceivers[container] = gatherContainerLogs(ctx, client, namespace, podName, container)
+		}
+
+		logs := map[string]containerLogResponse{}
+		for name, resp := range logReceivers {
+			logs[name] = <-resp
+		}
+
+		ch <- logs
+		close(ch)
+	}()
+
+	return ch, nil
+}
+
+// gatherContainerLogs returns all logs of a specific container, as soon as all logs have been consumed.
+func gatherContainerLogs(ctx context.Context, client k8s.Interface, namespace, pod, container string) chan containerLogResponse {
+	ch := make(chan containerLogResponse, 1)
+	podID := fmt.Sprintf("%s/%s/%s", namespace, pod, container)
+
+	go func() {
+		log := containerLogResponse{}
+		defer func() {
+			ch <- log
+			close(ch)
+		}()
+
+		req := client.CoreV1().Pods(namespace).GetLogs(pod, &v1.PodLogOptions{Follow: true, Container: container})
+		logs, err := req.Stream(ctx)
+		if err != nil {
+			log.error = fmt.Errorf("setting up log stream for %s: %w", podID, err)
+			return
+		}
+		defer logs.Close()
+
+		buffer := &bytes.Buffer{}
+		_, err = io.Copy(buffer, logs)
+		if err != nil {
+			log.error = fmt.Errorf("copying logs for %s: %w", podID, err)
+			return
+		}
+
+		log.content = buffer.String()
+	}()
+
+	return ch
+}
+
+func getContainerStatus(statuses []v1.ContainerStatus, name string) v1.ContainerStatus {
+	for i := range statuses {
+		if statuses[i].Name == name {
+			return statuses[i]
+		}
+	}
+	return v1.ContainerStatus{}
+}
+
+type containerLogResponse struct {
+	content string
+	error   error
 }

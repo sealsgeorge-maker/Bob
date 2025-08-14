@@ -97,6 +97,8 @@ const (
 	// Because of a connectivity issue, an attempt to create a resource can fail while the request itself
 	// was successfully executed. We then monitor the conflict error message to retrieve the already create resource
 	errorAlreadyExistsMessage = "the server was not able to generate a unique name for the object"
+
+	tmpVolumeName = "runner-temp"
 )
 
 var (
@@ -110,7 +112,7 @@ var (
 		DefaultBuildsDir:              "/builds",
 		DefaultCacheDir:               "/cache",
 		Shell: common.ShellScriptInfo{
-			Shell:         "bash",
+			Shell:         "sh",
 			Type:          common.NormalShell,
 			RunnerCommand: "/usr/bin/gitlab-runner-helper",
 		},
@@ -479,6 +481,8 @@ func (s *executor) getPullPolicies(imagePullPolicies []common.DockerPullPolicy) 
 }
 
 func (s *executor) setupDefaultExecutorOptions(os string) {
+	s.ExecutorOptions.Shell.RuntimeOS = common.RuntimeOS(os)
+
 	if os == helperimage.OSTypeWindows {
 		s.DefaultBuildsDir = `C:\builds`
 		s.DefaultCacheDir = `C:\cache`
@@ -915,15 +919,12 @@ func (s *executor) buildInitContainers() ([]api.Container, error) {
 		initContainers = append(initContainers, uidGidCollectorInitContainer)
 	}
 
-	if !s.Build.IsFeatureFlagOn(featureflags.UseLegacyKubernetesExecutionStrategy) ||
-		(s.Build.IsFeatureFlagOn(featureflags.UseDumbInitWithKubernetesExecutor) &&
-			!s.isWindowsJob()) {
-		permissionsInitContainer, err := s.buildPermissionsInitContainer(s.helperImageInfo.OSType)
-		if err != nil {
-			return nil, fmt.Errorf("building permissions init container: %w", err)
-		}
-
-		initContainers = append(initContainers, permissionsInitContainer)
+	permissionsInitContainer, err := s.buildPermissionsInitContainer(s.helperImageInfo.OSType)
+	if err != nil {
+		return nil, fmt.Errorf("building permissions init container: %w", err)
+	}
+	if permissionsInitContainer != nil {
+		initContainers = append(initContainers, *permissionsInitContainer)
 	}
 
 	return initContainers, nil
@@ -968,7 +969,37 @@ func (s *executor) getContainerInfo(cmd common.ExecutorCommand) (string, []strin
 			s.scriptPath(cmd.Stage),
 			s.buildRedirectionCmd(shell),
 		}
+
+		if s.Config.IsProxyExec() {
+			// s.BuildShell.DockerCommand is something like
+			//	[]string{
+			//		"C:/builds/gitlab-org/ci-cd/gitlab-runner-pipeline-tests/gitlab-test.tmp/gitlab-runner-helper",
+			//		"proxy-exec",
+			//		"pwsh",
+			//		"-NoProfile", "-NoLogo", "-InputFormat", "text", "-OutputFormat", "text",
+			//		"-NonInteractive", "-ExecutionPolicy", "Bypass",
+			//		"-EncodedCommand" "JABPAHU ... AH0A",
+			// 	}
+			// thus this becomes something like
+			// 	[]string{
+			//		"C:/builds/gitlab-org/ci-cd/gitlab-runner-pipeline-tests/gitlab-test.tmp/gitlab-runner-helper",
+			//		"proxy-exec", "powershell",
+			//		"/scripts-0-0/terminate_with_json_script.ps1" "/scripts-0-0/get_sources.ps1"
+			//		"2>&1 | %{ \"$_\" } | Out-File -Append -Encoding UTF8 /logs-0-0/output.log",
+			//	}
+			containerCommand = slices.Concat(
+				s.BuildShell.DockerCommand[:3],
+				containerCommand,
+			)
+		}
+
 	default:
+		innerShellArgs := []any{
+			s.scriptPath(detectShellScriptName),
+			s.scriptPath(cmd.Stage),
+			s.buildRedirectionCmd(shell),
+		}
+
 		// Translates to roughly "sh -c '(/detect/shell/path.sh /stage/script/path.sh 2>&1 | tee) &'"
 		// which when the detect shell exits becomes something like "bash /stage/script/path.sh".
 		// This works unlike "gitlab-runner-build" since the detect shell passes arguments with "$@"
@@ -979,12 +1010,25 @@ func (s *executor) getContainerInfo(cmd common.ExecutorCommand) (string, []strin
 			// explaining why in a comment fails the code quality check of
 			// function length not exceeding 60 lines, so `git blame` this instead.
 			"-c",
-			fmt.Sprintf("'(%s %s %s) &'",
-				s.scriptPath(detectShellScriptName),
-				s.scriptPath(cmd.Stage),
-				s.buildRedirectionCmd(shell),
-			),
+			fmt.Sprintf("'(%s %s %s) &'", innerShellArgs...),
 		}
+
+		// When running with proxy-exec enabled, we need to ensure we actually exec any command through the helper before we
+		// do redirection to the log file. Thus we change the inner command.
+		// The original command would have been
+		//	sh -c '(/detect/shell/path.sh /stage/script/path.sh 2>&1 | tee) &'
+		// and now its something like
+		//	sh -c '(/builds/tmp/gitlab-runner-helper proxy-exec sh /detect/shell/path.sh /stage/script/path.sh 2>&1 | tee) &'
+		if s.Config.IsProxyExec() && !cmd.Predefined {
+			args := []any{
+				s.BuildShell.DockerCommand[0], // the path to the copied helper bin
+				s.BuildShell.DockerCommand[1], // the `proxy-exec` arg
+				s.BuildShell.DockerCommand[2], // the shell `sh`
+			}
+			args = append(args, innerShellArgs...)
+			containerCommand[2] = fmt.Sprintf("'(%s %s %s %s %s %s) &'", args...)
+		}
+
 		if cmd.Predefined {
 			// We use redirection here since the "gitlab-runner-build" helper doesn't pass input args
 			// to the shell it executes, so we technically pass the script to the stdin of the underlying shell
@@ -1012,24 +1056,15 @@ func (s *executor) initContainerResources() api.ResourceRequirements {
 	return resources
 }
 
-func (s *executor) buildPermissionsInitContainer(os string) (api.Container, error) {
-	pullPolicy, err := s.pullManager.GetPullPolicyFor(helperContainerName)
+func (s *executor) buildPermissionsInitContainer(os string) (*api.Container, error) {
+	pullPolicy, err := s.pullManager.GetPullPolicyFor(initPermissionContainerName)
 	if err != nil {
-		return api.Container{}, fmt.Errorf("getting pull policy for permissions init container: %w", err)
+		return nil, fmt.Errorf("getting pull policy for permissions init container: %w", err)
 	}
 
-	container := api.Container{
-		Name:            initPermissionContainerName,
-		Image:           s.getHelperImage(),
-		VolumeMounts:    s.getVolumeMounts(),
-		ImagePullPolicy: pullPolicy,
-		// let's use build container resources
-		Resources: s.initContainerResources(),
-		SecurityContext: s.Config.Kubernetes.GetContainerSecurityContext(
-			s.Config.Kubernetes.InitPermissionsContainerSecurityContext,
-			s.defaultCapDrop()...,
-		),
-	}
+	execMode := s.Build.IsFeatureFlagOn(featureflags.UseLegacyKubernetesExecutionStrategy)
+	dumbInit := s.Build.IsFeatureFlagOn(featureflags.UseDumbInitWithKubernetesExecutor)
+	proxyExec := s.Config.IsProxyExec()
 
 	// The kubernetes executor uses both a helper container (for predefined stages) and a build
 	// container (for user defined steps). When accessing files on a shared volume, permissions
@@ -1048,27 +1083,63 @@ func (s *executor) buildPermissionsInitContainer(os string) (api.Container, erro
 	// between containers, so we need to open up permissions across more than just the logging
 	// shared volume. Fortunately, Windows allows us to set permissions that recursively affect
 	// future folders and files.
+	var shell []string
+	var commands []string
+	var envs = map[string]string{}
+
 	switch os {
 	case helperimage.OSTypeWindows:
-		chmod := "icacls $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath(%q) /grant 'Everyone:(OI)(CI)F' /q | out-null"
-		commands := []string{
-			fmt.Sprintf(chmod, s.logsDir()),
-			fmt.Sprintf(chmod, s.Build.RootDir),
+		shell = []string{s.Shell().Shell, "-c"}
+		if !execMode {
+			chmod := "icacls $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath(%s) /grant 'Everyone:(OI)(CI)F' /q | out-null"
+			commands = []string{
+				fmt.Sprintf(chmod, "$env:LOGS_DIR"),
+				fmt.Sprintf(chmod, "$env:BUILD_ROOT_DIR"),
+			}
+			envs["LOGS_DIR"] = s.logsDir()
+			envs["BUILD_ROOT_DIR"] = s.Build.RootDir
 		}
-		container.Command = []string{s.Shell().Shell, "-c", strings.Join(commands, ";\n")}
+		if proxyExec {
+			commands = append(commands, `((New-Item -ItemType Directory -Path $env:HELPER_COPY_DEST_DIR) -and (Copy-Item $env:HELPER_COPY_SOURCE -Destination $env:HELPER_COPY_DEST_DIR)) | out-null`)
+			envs["HELPER_COPY_DEST_DIR"] = s.Build.TmpProjectDir()
+			envs["HELPER_COPY_SOURCE"] = `C:\Program Files\gitlab-runner-helper\gitlab-runner-helper.exe`
+		}
 
 	default:
-		var initCommand []string
-		if !s.Build.IsFeatureFlagOn(featureflags.UseLegacyKubernetesExecutionStrategy) {
-			initCommand = append(initCommand, fmt.Sprintf("touch %[1]s && (chmod 777 %[1]s || exit 0)", s.logFile()))
+		shell = []string{"sh", "-c"}
+		if !execMode {
+			commands = append(commands, `touch "${LOG_FILE}" && (chmod 777 "${LOG_FILE}" || exit 0)`)
+			envs["LOG_FILE"] = s.logFile()
 		}
-		if s.Build.IsFeatureFlagOn(featureflags.UseDumbInitWithKubernetesExecutor) {
-			initCommand = append(initCommand, fmt.Sprintf("cp /usr/bin/dumb-init %s", s.scriptsDir()))
+		if dumbInit {
+			commands = append(commands, `cp /usr/bin/dumb-init "${SCRIPTS_DIR}"`)
+			envs["SCRIPTS_DIR"] = s.scriptsDir()
 		}
-		container.Command = []string{"sh", "-c", strings.Join(initCommand, ";\n")}
+		if proxyExec {
+			commands = append(commands, `mkdir -p "${HELPER_COPY_DEST_DIR}" && time cp -v -d "${HELPER_COPY_SOURCE}" "${HELPER_COPY_DEST_DIR}"`)
+			envs["HELPER_COPY_DEST_DIR"] = s.Build.TmpProjectDir()
+			envs["HELPER_COPY_SOURCE"] = "/usr/bin/gitlab-runner-helper"
+		}
 	}
 
-	return container, nil
+	if len(commands) == 0 {
+		return nil, nil
+	}
+
+	return &api.Container{
+		Name:            initPermissionContainerName,
+		Image:           s.getHelperImage(),
+		VolumeMounts:    s.getVolumeMounts(),
+		ImagePullPolicy: pullPolicy,
+		// let's use build container resources
+		Resources: s.initContainerResources(),
+		SecurityContext: s.Config.Kubernetes.GetContainerSecurityContext(
+			s.Config.Kubernetes.InitPermissionsContainerSecurityContext,
+			s.defaultCapDrop()...,
+		),
+		Command: slices.Concat(shell, []string{strings.Join(commands, ";\n")}),
+		Env:     envVarsFromMap(envs),
+	}, nil
 }
 
 func (s *executor) buildUiGidCollector(os string) (api.Container, error) {
@@ -1105,7 +1176,7 @@ func (s *executor) buildUiGidCollector(os string) (api.Container, error) {
 	}
 
 	if os == helperimage.OSTypeLinux {
-		container.Command = []string{"sh", "-c", fmt.Sprintf("> %s/%s", s.RootDir(), shells.BuildUidGidFile)}
+		container.Command = []string{"sh", "-c", fmt.Sprintf("> '%s/%s'", s.RootDir(), shells.BuildUidGidFile)}
 	}
 
 	return container, nil
@@ -1325,14 +1396,6 @@ func (s *executor) cleanupResources() {
 }
 
 func (s *executor) buildContainer(opts containerBuildOpts) (api.Container, error) {
-	var envVars []common.JobVariable
-
-	if opts.isServiceContainer {
-		envVars = s.getServiceVariables(opts.imageDefinition)
-	} else if opts.name == buildContainerName {
-		envVars = s.Build.GetAllVariables().PublicOrInternal()
-	}
-
 	err := s.verifyAllowedImages(opts)
 	if err != nil {
 		return api.Container{}, err
@@ -1366,7 +1429,7 @@ func (s *executor) buildContainer(opts containerBuildOpts) (api.Container, error
 		return api.Container{}, err
 	}
 
-	command, args := s.getCommandAndArgs(opts.imageDefinition, opts.command...)
+	command, args := s.getCommandAndArgs(opts.isServiceContainer, opts.imageDefinition, opts.command...)
 
 	container := api.Container{
 		Name:            opts.name,
@@ -1374,7 +1437,7 @@ func (s *executor) buildContainer(opts containerBuildOpts) (api.Container, error
 		ImagePullPolicy: pullPolicy,
 		Command:         command,
 		Args:            args,
-		Env:             buildVariables(envVars),
+		Env:             buildVariables(s.containerEnvVars(opts)),
 		Resources:       api.ResourceRequirements{Limits: opts.limits, Requests: opts.requests},
 		Ports:           containerPorts,
 		VolumeMounts:    s.getVolumeMounts(),
@@ -1384,6 +1447,42 @@ func (s *executor) buildContainer(opts containerBuildOpts) (api.Container, error
 	}
 
 	return container, nil
+}
+
+// containerEnvVars returns the env vars to be added to the container's spec
+func (s *executor) containerEnvVars(opts containerBuildOpts) common.JobVariables {
+	envVars := func() common.JobVariables {
+		if opts.isServiceContainer {
+			return s.getServiceVariables(opts.imageDefinition)
+		}
+
+		if opts.name == buildContainerName {
+			return s.Build.GetAllVariables().PublicOrInternal()
+		}
+
+		// For proxy-exec we need to set this, so that in the helper container the system picks up the correct masking DB.
+		if opts.name == helperContainerName && s.Config.IsProxyExec() {
+			return common.JobVariables{{
+				Key: "RUNNER_TEMP_PROJECT_DIR", Value: s.Build.TmpProjectDir(),
+			}}
+		}
+
+		return nil
+	}()
+
+	// For proxy-exec we need a temp directory that is writable and shared across containers.
+	// Thus, we mount a shared emptyDir and set the TMPDIR/TMP variable, so that this is picked up by the
+	// gitlab-runner-helper.
+	// Side-effect: Other processes ran by the user _might_ also pick that up and put them files there.
+	if s.Config.IsProxyExec() {
+		// TMP is picked up by windows, TMPDIR is picked up by unix'ish systems
+		key := map[bool]string{true: "TMP", false: "TMPDIR"}[s.isWindowsJob()]
+		envVars = append(envVars, common.JobVariable{
+			Key: key, Value: s.tmpMountPath(),
+		})
+	}
+
+	return envVars
 }
 
 func (s *executor) verifyAllowedImages(opts containerBuildOpts) error {
@@ -1428,8 +1527,8 @@ func (s *executor) shouldUseStartupProbe() bool {
 	return honorEntrypoint && legacyExecMode
 }
 
-func (s *executor) getCommandAndArgs(imageDefinition common.Image, command ...string) (retCommand []string, retArgs []string) {
-	if s.Build.IsFeatureFlagOn(featureflags.KubernetesHonorEntrypoint) {
+func (s *executor) getCommandAndArgs(isServiceContainer bool, imageDefinition common.Image, command ...string) ([]string, []string) {
+	if !isServiceContainer && s.Build.IsFeatureFlagOn(featureflags.KubernetesHonorEntrypoint) {
 		return []string{}, command
 	}
 
@@ -1443,6 +1542,13 @@ func (s *executor) getCommandAndArgs(imageDefinition common.Image, command ...st
 	}
 
 	return command, args
+}
+
+func (s *executor) tmpMountPath() string {
+	if s.isWindowsJob() {
+		return `C:\` + tmpVolumeName
+	}
+	return "/" + tmpVolumeName
 }
 
 func (s *executor) logFile() string {
@@ -1517,8 +1623,16 @@ func (s *executor) getVolumeMounts() []api.VolumeMount {
 			})
 	}
 
+	if s.Config.IsProxyExec() {
+		mounts = append(mounts, api.VolumeMount{
+			Name:      tmpVolumeName,
+			MountPath: s.tmpMountPath(),
+		})
+	}
+
 	mounts = append(mounts, s.getVolumeMountsForConfig()...)
 
+	// TODO: test this with proxy-exec
 	if s.isDefaultBuildsDirVolumeRequired() {
 		mounts = append(mounts, api.VolumeMount{
 			Name:      "repo",
@@ -1609,6 +1723,18 @@ func (s *executor) getVolumes() []api.Volume {
 		!s.Build.IsFeatureFlagOn(featureflags.UseLegacyKubernetesExecutionStrategy) {
 		volumes = append(volumes, api.Volume{
 			Name: "scripts",
+			VolumeSource: api.VolumeSource{
+				EmptyDir: &api.EmptyDirVolumeSource{},
+			},
+		})
+	}
+
+	if s.Config.IsProxyExec() {
+		// with proxy-exec we need to have a writable and shared temp dir
+		// 1. the gitlab-runner helper might need to copy the itself to the temp dir
+		// 2. to share the derived key across containers
+		volumes = append(volumes, api.Volume{
+			Name: tmpVolumeName,
 			VolumeSource: api.VolumeSource{
 				EmptyDir: &api.EmptyDirVolumeSource{},
 			},

@@ -57,6 +57,34 @@ func SkipIfVariable(t *testing.T, varName string) {
 	}
 }
 
+// Skip works similar to plain t.Skip, except that a skipped test can still be ran, if it's deliberately "unskipped" in
+// the env var DO_NOT_SKIP.
+// The test name t.Name() is matched against the RE in DO_NOT_SKIP.
+// Note: this RE handled differently to the RE used for `go test -run/-skip`, as in wonV't be split in a sequence, see
+// `go help testflag`.
+//
+// Example:
+//
+//	DO_NOT_SKIP='(TestEntrypointLogging|.*windows)' \
+//		go test -count=1 -run 'TestEntrypointLogging|TestRunIntegrationTestsWithFeatureFlag/testProxyShell/.*/windows' \
+//		-v -tags integration,kubernetes ./executors/kubernetes
+func Skip(t *testing.T, args ...any) {
+	re := os.Getenv("DO_NOT_SKIP")
+
+	if re == "" {
+		t.Skip(args...)
+	}
+
+	matched, err := regexp.MatchString(re, t.Name())
+	if err != nil {
+		t.Fatalf("DO_NOT_SKIP: %q invalid: %v", re, err)
+	}
+
+	if !matched {
+		t.Skip(args...)
+	}
+}
+
 func SkipIfDockerDaemonAPIVersionNotAtLeast(t *testing.T, version string) {
 	ver, err := getDockerDaemonAPIVersion()
 	if err != nil {
