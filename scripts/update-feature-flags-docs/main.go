@@ -20,10 +20,10 @@ const (
 
 var ffTableTemplate = `{{ placeholder "start" }}
 
-| Feature flag | Default value | Deprecated | To be removed with | Description |
-|--------------|---------------|------------|--------------------|-------------|
+| Feature flag | Default value | TOML | Job Env | Deprecated | To be removed with | Description |
+|--------------|---------------|-------------|---------|------------|--------------------|-------------|
 {{ range $_, $flag := . -}}
-| {{ $flag.Name | raw }} | {{ $flag.DefaultValue | bool }} | {{ $flag.Deprecated | tick }} | {{ $flag.ToBeRemovedWith }} | {{ $flag.Description }} |
+| {{ $flag.Name | raw }} | {{ $flag.DefaultValue | bool }} | {{ $flag.SupportedInConfig | tick }} | {{ $flag.SupportedInJob | tick }} | {{ $flag.Deprecated | tick }} | {{ $flag.ToBeRemovedWith }} | {{ $flag.Description }} |
 {{ end }}
 {{ placeholder "end" }}
 `
