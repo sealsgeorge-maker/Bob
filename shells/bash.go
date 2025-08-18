@@ -405,11 +405,12 @@ func (b *BashWriter) Finish(trace bool) string {
 
 	buf.WriteString("if set -o | grep pipefail > /dev/null; then set -o pipefail; fi; set -o errexit\n")
 	buf.WriteString("set +o noclobber\n")
+	buf.WriteString("exec < /dev/null\n")
 
 	if b.useNewEval {
-		buf.WriteString(": | (eval " + b.escape(b.String()) + ")\n")
+		buf.WriteString("(eval " + b.escape(b.String()) + ")\n")
 	} else {
-		buf.WriteString(": | eval " + b.escape(b.String()) + "\n")
+		buf.WriteString("eval " + b.escape(b.String()) + "\n")
 	}
 
 	buf.WriteString("exit 0\n")
