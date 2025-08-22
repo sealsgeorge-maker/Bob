@@ -797,9 +797,16 @@ func (j *JobResponse) ValidateStepsJobRequest(executorSupportsNativeSteps bool) 
 	// Use the shim approach to run steps jobs. This shims GitLab Steps from the `run` keyword into the step-runner
 	// image. This is a temporary mechanism for executing steps which will be replaced by a gRPC connection to
 	// step-runner in each executor.
+
+	// Inject CPU profiling steps into shim mode for consistent profiling across both modes
+	modifiedRun, err := injectCPUProfilingIntoJSON(j.Run)
+	if err != nil {
+		return fmt.Errorf("injecting CPU profiling steps for shim mode: %w", err)
+	}
+
 	j.Variables = append(j.Variables, JobVariable{
 		Key:   "STEPS",
-		Value: j.Run,
+		Value: modifiedRun,
 		Raw:   true,
 	})
 
@@ -1216,4 +1223,44 @@ type Network interface {
 	DownloadArtifacts(config JobCredentials, artifactsFile io.WriteCloser, directDownload *bool) DownloadState
 	UploadRawArtifacts(config JobCredentials, bodyProvider ContentProvider, options ArtifactsOptions) (UploadState, string)
 	ProcessJob(config RunnerConfig, buildCredentials *JobCredentials) (JobTrace, error)
+}
+
+// injectCPUProfilingIntoJSON injects CPU profiling steps into a JSON string of steps
+// This function ensures consistent CPU profiling behavior in both native and shim modes
+func injectCPUProfilingIntoJSON(jsonSteps string) (string, error) {
+	var steps []interface{}
+
+	err := json.Unmarshal([]byte(jsonSteps), &steps)
+	if err != nil {
+		return "", fmt.Errorf("unmarshalling JSON steps: %w", err)
+	}
+
+	// Create the CPU profiling start step
+	startStep := map[string]interface{}{
+		"name": "gitlab-runner-cpu-profile-start",
+		"step": "gitlab.com/gitlab-org/gitlab-runner/-/.gitlab/steps/cpu-profile-start.yml@main",
+	}
+
+	// Create the CPU profiling end step
+	endStep := map[string]interface{}{
+		"name": "gitlab-runner-cpu-profile-end",
+		"step": "gitlab.com/gitlab-org/gitlab-runner/-/.gitlab/steps/cpu-profile-end.yml@main",
+		"inputs": map[string]interface{}{
+			"cpu_start_cycles": "${{ steps.gitlab-runner-cpu-profile-start.outputs.cpu_start_cycles }}",
+		},
+	}
+
+	// Inject profiling steps
+	result := make([]interface{}, 0, len(steps)+2)
+	result = append(result, startStep)
+	result = append(result, steps...)
+	result = append(result, endStep)
+
+	// Marshal back to JSON
+	modifiedJson, err := json.Marshal(result)
+	if err != nil {
+		return "", fmt.Errorf("marshalling modified steps: %w", err)
+	}
+
+	return string(modifiedJson), nil
 }
