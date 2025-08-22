@@ -638,7 +638,7 @@ func (r *buildCPUMetricsReporter) ReportCPUCycles(cycles int64) {
 	runner := r.build.Runner.ShortDescription()
 	runnerName := r.build.Runner.Name
 	systemID := r.build.Runner.GetSystemID()
-	executor := r.build.RunnerInfo.Executor
+	executor := r.build.Runner.Executor
 
 	r.helper.jobCPUCyclesTotal.WithLabelValues(runner, runnerName, systemID, executor).Add(float64(cycles))
 }

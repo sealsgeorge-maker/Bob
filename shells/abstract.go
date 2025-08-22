@@ -120,7 +120,7 @@ func newCacheConfig(build *common.Build, userKey string, keyChecks ...func(strin
 	hasher, sanitizer := hashers[hashCacheKeys], sanitizers[hashCacheKeys]
 
 	var warning string
-	humanKey, err := sanitizer(rawKey)
+	humanKey, err := sanitizer(key)
 	if err != nil {
 		warning = err.Error()
 	}
@@ -250,6 +250,7 @@ func (b *AbstractShell) extractCacheOrFallbackCachesWrapper(
 	cacheConfigs := []cacheConfig{initialCacheConfig}
 
 	buildVars := info.Build.GetAllVariables()
+	var allowedCacheKeys []string
 	addCacheKey := func(key string, err error) {
 		if key != "" {
 			allowedCacheKeys = append(allowedCacheKeys, key)
@@ -258,13 +259,21 @@ func (b *AbstractShell) extractCacheOrFallbackCachesWrapper(
 			w.Noticef("Skipping cache extraction due to %v", err)
 			return
 		}
+		cc, warning, err := newCacheConfig(info.Build, key)
+		if warning != "" {
+			w.Warningf(warning)
+		}
+		if err != nil {
+			w.Noticef("Skipping cache config creation due to %v", err)
+			return
+		}
 		if cc != nil {
 			cacheConfigs = append(cacheConfigs, *cc)
 		}
 	}
 
 	// the "default" cache key
-	addCacheKey(sanitizeCacheKey(cacheKey))
+	addCacheKey(sanitizeCacheKey(cacheOptions.Key))
 
 	// the fallback cache keys from the cache config
 	for _, cacheKey := range cacheOptions.FallbackKeys {
@@ -284,7 +293,6 @@ func (b *AbstractShell) extractCacheOrFallbackCachesWrapper(
 	if len(allowedCacheKeys) < 1 {
 		return
 	}
-	addCacheConfig(buildVars.Value("CACHE_FALLBACK_KEY"), blockProtectedFallback)
 
 	// Execute cache-extractor command. Failure is not fatal.
 	b.guardRunnerCommand(w, info.RunnerCommand, "Extracting cache", func() {
@@ -1310,7 +1318,7 @@ func (b *AbstractShell) archiveCache(
 		}
 		// we also want to sanitize the cache key on upload, so that we actually use the same keys on up and download, ie.
 		// it round-trips
-		cacheKey, err = sanitizeCacheKey(cacheKey)
+		cacheKey, err := sanitizeCacheKey(cacheOptions.Key)
 		if err != nil {
 			w.Warningf(err.Error())
 		}
