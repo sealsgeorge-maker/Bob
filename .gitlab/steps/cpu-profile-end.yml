@@ -1,0 +1,29 @@
+spec:
+  inputs:
+    cpu_start_cycles:
+      type: string
+  outputs:
+    cpu_total_cycles:
+      type: string
+---
+exec:
+  command:
+    - bash
+    - -c
+    - |
+      if [ -f /proc/stat ]; then
+        # Extract CPU cycles from /proc/stat (sum of all CPU times)
+        CPU_END_CYCLES=$(awk '/^cpu / {sum=0; for(i=2;i<=NF;i++) sum+=$i; print sum}' /proc/stat)
+      elif command -v getconf >/dev/null 2>&1; then
+        # Fallback: use clock ticks as approximation
+        CPU_END_CYCLES=$(getconf _SC_CLK_TCK)
+      else
+        # Last resort: use timestamp  
+        CPU_END_CYCLES=$(date +%s%N)
+      fi
+      
+      START_CYCLES="${{inputs.cpu_start_cycles}}"
+      TOTAL_CYCLES=$((CPU_END_CYCLES - START_CYCLES))
+      
+      echo "cpu_total_cycles=$TOTAL_CYCLES"
+      echo "[GitLab Runner CPU Profiler] Total CPU cycles consumed: $TOTAL_CYCLES" >&2
