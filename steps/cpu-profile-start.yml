@@ -18,5 +18,5 @@ exec:
         # Last resort: use timestamp
         CPU_CYCLES=$(date +%s%N)
       fi
-      echo "cpu_start_cycles=$CPU_CYCLES"
+      echo '{"name":"cpu_start_cycles","value":"'$CPU_CYCLES'"}' >${{output_file}}
       echo "[GitLab Runner CPU Profiler] Starting CPU cycle count: $CPU_CYCLES" >&2

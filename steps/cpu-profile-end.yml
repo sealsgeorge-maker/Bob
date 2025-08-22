@@ -25,5 +25,5 @@ exec:
       START_CYCLES="${{inputs.cpu_start_cycles}}"
       TOTAL_CYCLES=$((CPU_END_CYCLES - START_CYCLES))
       
-      echo "cpu_total_cycles=$TOTAL_CYCLES"
+      echo '{"name":"cpu_total_cycles","value":"'$TOTAL_CYCLES'"}' >${{output_file}}
       echo "[GitLab Runner CPU Profiler] Total CPU cycles consumed: $TOTAL_CYCLES" >&2
