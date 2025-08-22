@@ -59,10 +59,44 @@ func addStepsPreamble(jsonSteps string) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("unmarshalling steps %q: %w", jsonSteps, err)
 	}
+
+	// Inject CPU profiling steps directly into the unmarshaled step array
+	stepSchema.Run = injectCPUProfilingSteps(stepSchema.Run)
+
 	yamlSteps, err := yaml.Marshal(stepSchema)
 	if err != nil {
 		return "", fmt.Errorf("marshalling steps: %w", err)
 	}
 
 	return stepsPreamble + string(yamlSteps), nil
+}
+
+// injectCPUProfilingSteps adds CPU profiling steps at the beginning and end of the user's steps
+// This enables tracking CPU cycles consumed by GitLab Runner jobs for metrics collection
+func injectCPUProfilingSteps(userSteps []schema.Step) []schema.Step {
+	// Helper to create string pointer
+	stringPtr := func(s string) *string { return &s }
+
+	// Create the CPU profiling start step using schema.Step struct
+	startStep := schema.Step{
+		Name: stringPtr("gitlab-runner-cpu-profile-start"),
+		Step: stringPtr("gitlab.com/josephburnett/hello-profiler-step/-/cpu-profile-start.yml@main"),
+	}
+
+	// Create the CPU profiling end step using schema.Step struct
+	endStep := schema.Step{
+		Name: stringPtr("gitlab-runner-cpu-profile-end"),
+		Step: stringPtr("gitlab.com/josephburnett/hello-profiler-step/-/cpu-profile-end.yml@main"),
+		Inputs: map[string]interface{}{
+			"cpu_start_cycles": "${{ steps.gitlab-runner-cpu-profile-start.outputs.cpu_start_cycles }}",
+		},
+	}
+
+	// Inject profiling steps: prepend start, append end
+	result := make([]schema.Step, 0, len(userSteps)+2)
+	result = append(result, startStep)
+	result = append(result, userSteps...)
+	result = append(result, endStep)
+
+	return result
 }

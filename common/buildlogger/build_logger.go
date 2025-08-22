@@ -8,6 +8,7 @@ import (
 	"github.com/sirupsen/logrus"
 
 	"gitlab.com/gitlab-org/gitlab-runner/common/buildlogger/internal"
+	"gitlab.com/gitlab-org/gitlab-runner/common/buildlogger/internal/cpuparser"
 	"gitlab.com/gitlab-org/gitlab-runner/common/buildlogger/internal/masker"
 	"gitlab.com/gitlab-org/gitlab-runner/common/buildlogger/internal/timestamper"
 	"gitlab.com/gitlab-org/gitlab-runner/common/buildlogger/internal/tokensanitizer"
@@ -24,6 +25,7 @@ type Options struct {
 	MaskTokenPrefixes    []string
 	Timestamping         bool
 	MaskAllDefaultTokens bool
+	CPUMetricsReporter   cpuparser.CPUMetricsReporter
 }
 
 const (
@@ -44,9 +46,11 @@ type Logger struct {
 	mu *sync.Mutex
 	w  io.WriteCloser
 
-	maskPhrases       [][]byte
-	maskTokenPrefixes [][]byte
-	timestamping      bool
+	maskPhrases        [][]byte
+	maskTokenPrefixes  [][]byte
+	timestamping       bool
+	cpuMetricsReporter cpuparser.CPUMetricsReporter
+	logger             logrus.FieldLogger
 }
 
 func NewNopCloser(w io.Writer) io.WriteCloser {
@@ -70,6 +74,8 @@ func New(log Trace, entry *logrus.Entry, opts Options) Logger {
 		append(opts.MaskTokenPrefixes, tokensanitizer.DefaultTokenPrefixes(opts.MaskAllDefaultTokens)...),
 	)
 	l.timestamping = opts.Timestamping
+	l.cpuMetricsReporter = opts.CPUMetricsReporter
+	l.logger = entry
 
 	if log != nil {
 		l.base = internal.NewNopCloser(log)
@@ -101,10 +107,16 @@ func (l *Logger) Stream(streamID int, streamType StreamType) io.WriteCloser {
 // - mask phrases (masker.New)
 // - mask sensitive URL parameters (urlsanitizer.New)
 // - mask secrets with a prefixed token (tokentanitizer.New)
+// - parse CPU cycle information (cpuparser.New)
 // - split log lines and add timestamps (timestamper.New)
 func (l *Logger) wrap(w io.WriteCloser, streamID int, streamType StreamType) io.WriteCloser {
 	if l.timestamping {
 		w = timestamper.New(w, timestamper.StreamType(streamType), uint8(streamID), true)
+	}
+
+	// Add CPU parser before masking to ensure we can detect profiling output
+	if l.cpuMetricsReporter != nil {
+		w = cpuparser.New(w, l.cpuMetricsReporter, l.logger)
 	}
 
 	w = tokensanitizer.New(w, l.maskTokenPrefixes)
@@ -117,13 +129,15 @@ func (l *Logger) wrap(w io.WriteCloser, streamID int, streamType StreamType) io.
 
 func (l *Logger) WithFields(fields logrus.Fields) *Logger {
 	return &Logger{
-		Tee:               l.Tee.WithFields(fields),
-		base:              l.base,
-		mu:                l.mu,
-		w:                 l.w,
-		maskPhrases:       l.maskPhrases,
-		maskTokenPrefixes: l.maskTokenPrefixes,
-		timestamping:      l.timestamping,
+		Tee:                l.Tee.WithFields(fields),
+		base:               l.base,
+		mu:                 l.mu,
+		w:                  l.w,
+		maskPhrases:        l.maskPhrases,
+		maskTokenPrefixes:  l.maskTokenPrefixes,
+		timestamping:       l.timestamping,
+		cpuMetricsReporter: l.cpuMetricsReporter,
+		logger:             l.logger,
 	}
 }
 

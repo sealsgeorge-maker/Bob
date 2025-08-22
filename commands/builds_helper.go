@@ -108,6 +108,7 @@ type buildsHelper struct {
 	jobQueueDurationHistogram  *prometheus.HistogramVec
 	jobQueueSize               *prometheus.GaugeVec
 	jobQueueDepth              *prometheus.GaugeVec
+	jobCPUCyclesTotal          *prometheus.CounterVec
 
 	acceptableJobQueuingDurationExceeded *prometheus.CounterVec
 }
@@ -616,5 +617,36 @@ func newBuildsHelper() buildsHelper {
 			},
 			[]string{"runner", "runner_name", "system_id", "stage"},
 		),
+		jobCPUCyclesTotal: prometheus.NewCounterVec(
+			prometheus.CounterOpts{
+				Name: "gitlab_runner_job_cpu_cycles_total",
+				Help: "Total number of CPU cycles consumed by jobs",
+			},
+			[]string{"runner", "runner_name", "system_id", "executor"},
+		),
+	}
+}
+
+// buildCPUMetricsReporter wraps the buildsHelper with build context for CPU metrics reporting
+type buildCPUMetricsReporter struct {
+	helper *buildsHelper
+	build  *common.Build
+}
+
+// ReportCPUCycles implements the CPUMetricsReporter interface with build context
+func (r *buildCPUMetricsReporter) ReportCPUCycles(cycles int64) {
+	runner := r.build.Runner.ShortDescription()
+	runnerName := r.build.Runner.Name
+	systemID := r.build.Runner.GetSystemID()
+	executor := r.build.RunnerInfo.Executor
+
+	r.helper.jobCPUCyclesTotal.WithLabelValues(runner, runnerName, systemID, executor).Add(float64(cycles))
+}
+
+// NewBuildCPUMetricsReporter creates a build-aware CPU metrics reporter
+func (b *buildsHelper) NewBuildCPUMetricsReporter(build *common.Build) *buildCPUMetricsReporter {
+	return &buildCPUMetricsReporter{
+		helper: b,
+		build:  build,
 	}
 }
