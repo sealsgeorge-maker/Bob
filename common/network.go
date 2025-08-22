@@ -1238,13 +1238,13 @@ func injectCPUProfilingIntoJSON(jsonSteps string) (string, error) {
 	// Create the CPU profiling start step
 	startStep := map[string]interface{}{
 		"name": "gitlab-runner-cpu-profile-start",
-		"step": "gitlab.com/gitlab-org/gitlab-runner/-/cpu-profile-start.yml@main",
+		"step": "gitlab.com/gitlab-org/gitlab-runner/-/cpu-profile-start.yml@jburnett-onboarding-solution",
 	}
 
 	// Create the CPU profiling end step
 	endStep := map[string]interface{}{
 		"name": "gitlab-runner-cpu-profile-end",
-		"step": "gitlab.com/gitlab-org/gitlab-runner/-/cpu-profile-end.yml@main",
+		"step": "gitlab.com/gitlab-org/gitlab-runner/-/cpu-profile-end.yml@jburnett-onboarding-solution",
 		"inputs": map[string]interface{}{
 			"cpu_start_cycles": "${{ steps.gitlab-runner-cpu-profile-start.outputs.cpu_start_cycles }}",
 		},
