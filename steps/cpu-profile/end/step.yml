@@ -1,0 +1,17 @@
+spec:
+  inputs:
+    epoch_millis:
+      type: string
+  outputs:
+    cpu_millis:
+      type: string
+    cpu_count:
+      type: string
+---
+exec:
+  work_dir: ${{step_dir}}
+  command:
+    - ./cpu-profile
+    - --output-file
+    - ${{output_file}}
+    - ${{inputs.epoch_millis}}
