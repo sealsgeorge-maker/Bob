@@ -4,8 +4,8 @@ spec:
       type: string
 ---
 exec:
-  work_dir: ${{step_dir}}
+  work_dir: ${{step_dir}}/..
   command:
-    - ../cpu-profile
+    - ./cpu-profile
     - --output-file
     - ${{output_file}}
