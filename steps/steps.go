@@ -80,15 +80,15 @@ func injectCPUProfilingSteps(userSteps []schema.Step) []schema.Step {
 	// Create the CPU profiling start step using schema.Step struct
 	startStep := schema.Step{
 		Name: stringPtr("gitlab-runner-cpu-profile-start"),
-		Step: stringPtr("gitlab.com/gitlab-org/gitlab-runner/-/cpu-profile-start.yml@jburnett-onboarding-solution"),
+		Step: stringPtr("gitlab.com/gitlab-org/gitlab-runner/-/cpu-profile/start@jburnett-onboarding-solution"),
 	}
 
 	// Create the CPU profiling end step using schema.Step struct
 	endStep := schema.Step{
 		Name: stringPtr("gitlab-runner-cpu-profile-end"),
-		Step: stringPtr("gitlab.com/gitlab-org/gitlab-runner/-/cpu-profile-end.yml@jburnett-onboarding-solution"),
+		Step: stringPtr("gitlab.com/gitlab-org/gitlab-runner/-/cpu-profile/end@jburnett-onboarding-solution"),
 		Inputs: map[string]interface{}{
-			"cpu_start_cycles": "${{ steps.gitlab-runner-cpu-profile-start.outputs.cpu_start_cycles }}",
+			"epoch_millis": "${{ steps.gitlab-runner-cpu-profile-start.outputs.epoch_millis }}",
 		},
 	}
 
