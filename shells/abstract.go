@@ -1636,7 +1636,7 @@ func (b *AbstractShell) writeCleanupScript(_ context.Context, w ShellWriter, inf
 
 func (b *AbstractShell) writeCleanupBuildDirectoryScript(w ShellWriter, info common.ShellScriptInfo) error {
 	switch info.Build.GetGitStrategy() {
-	case common.GitClone, common.GitEmpty:
+	case common.GitClone, common.GitEmpty, common.GitNone:
 		w.RmDir(info.Build.FullProjectDir())
 	case common.GitFetch:
 		b.writeCdBuildDir(w, info)
@@ -1667,8 +1667,6 @@ func (b *AbstractShell) writeCleanupBuildDirectoryScript(w ShellWriter, info com
 			submoduleResetArgs := append(submoduleArgs, append([]string{"git"}, resetArgs...)...) //nolint:gocritic
 			w.Command("git", submoduleResetArgs...)
 		}
-	case common.GitNone:
-		w.Noticef("Skipping build directory cleanup step")
 
 	default:
 		return errUnknownGitStrategy

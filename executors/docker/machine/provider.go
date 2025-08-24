@@ -77,6 +77,7 @@ func (m *machineProvider) runnerMachinesCoordinator(config *common.RunnerConfig)
 	details, ok := m.runners[config.GetToken()]
 	if !ok {
 		details = newRunnerMachinesCoordinator()
+		details.runnerConfig = config
 		m.runners[config.GetToken()] = details
 	}
 
@@ -277,7 +278,7 @@ func (m *machineProvider) removeMachine(details *machineDetails) (err error) {
 
 	logger.Warningln("Stopping machine")
 	err = runHistogramCountedOperation(m.stoppingHistogram, func() error {
-		return m.machine.Stop(details.Name, machineStopCommandTimeout)
+		return m.machine.Stop(details.Name, m.getStopCommandTimeout())
 	})
 	if err != nil {
 		logger.
@@ -616,6 +617,20 @@ func (m *machineProvider) GetConfigInfo(input *common.RunnerConfig, output *comm
 
 func (m *machineProvider) GetDefaultShell() string {
 	return m.provider.GetDefaultShell()
+}
+
+func (m *machineProvider) getStopCommandTimeout() time.Duration {
+	// If the runner has a machine configuration with a stop command timeout set, use that value
+	for _, runner := range m.runners {
+		if runner.runnerConfig != nil &&
+			runner.runnerConfig.Machine != nil &&
+			runner.runnerConfig.Machine.StopCommandTimeout > 0 {
+			return time.Duration(runner.runnerConfig.Machine.StopCommandTimeout) * time.Second
+		}
+	}
+	
+	// Otherwise, use the default timeout from consts.go
+	return machineStopCommandTimeout
 }
 
 func (m *machineProvider) Create() common.Executor {
