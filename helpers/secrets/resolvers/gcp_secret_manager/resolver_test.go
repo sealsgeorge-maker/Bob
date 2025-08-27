@@ -3,7 +3,6 @@
 package gcp_secret_manager
 
 import (
-	"context"
 	"testing"
 
 	"gitlab.com/gitlab-org/gitlab-runner/helpers/secrets"
@@ -72,7 +71,7 @@ func TestResolver_Resolve(t *testing.T) {
 		"error on accessing secret": {
 			secret: secret,
 			setupMock: func(c *mockClient) {
-				c.On("GetSecret", context.Background(), secret.GCPSecretManager).
+				c.On("GetSecret", t.Context(), secret.GCPSecretManager).
 					Return("", assert.AnError).
 					Once()
 			},
@@ -81,7 +80,7 @@ func TestResolver_Resolve(t *testing.T) {
 		"secret resolved successfully": {
 			secret: secret,
 			setupMock: func(c *mockClient) {
-				c.On("GetSecret", context.Background(), secret.GCPSecretManager).
+				c.On("GetSecret", t.Context(), secret.GCPSecretManager).
 					Return("p@assword", nil).
 					Once()
 			},

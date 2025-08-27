@@ -77,14 +77,11 @@ func createTestGitPathFile(t *testing.T, csb charsetByte) string {
 func testInWorkDir(t *testing.T, testCase func(t *testing.T, fileName string)) {
 	wd, err := os.Getwd()
 	assert.NoError(t, err)
-	defer func() { _ = os.Chdir(wd) }()
+	defer t.Chdir(wd)
 
-	td := t.TempDir()
+	t.Chdir(t.TempDir())
 
-	err = os.Chdir(td)
-	assert.NoError(t, err)
-
-	tempFile, err := os.CreateTemp("", "archive")
+	tempFile, err := os.CreateTemp(t.TempDir(), "archive")
 	require.NoError(t, err)
 	tempFile.Close()
 	defer os.Remove(tempFile.Name())

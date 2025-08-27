@@ -42,7 +42,7 @@ func GetLogrusOutput(t *testing.T, hook *test.Hook) string {
 }
 
 func PrepareConfigurationTemplateFile(t *testing.T, content string) (string, func()) {
-	file, err := os.CreateTemp("", "config.template.toml")
+	file, err := os.CreateTemp(t.TempDir(), "config.template.toml")
 	require.NoError(t, err)
 
 	defer func() {

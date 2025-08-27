@@ -51,7 +51,7 @@ func TestNewReadLogsCommandFileSeekToInvalidLocation(t *testing.T) {
 }
 
 func setupTestFile(t *testing.T) (*os.File, func()) {
-	f, err := os.CreateTemp("", "")
+	f, err := os.CreateTemp(t.TempDir(), "")
 	require.NoError(t, err)
 
 	cleanup := func() {

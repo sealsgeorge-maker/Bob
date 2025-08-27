@@ -48,7 +48,7 @@ func TestSystemIDStateLoadFromFile(t *testing.T) {
 
 	for tn, tt := range tests {
 		t.Run(tn, func(t *testing.T) {
-			stateFile, err := os.CreateTemp("", ".runner_system_id")
+			stateFile, err := os.CreateTemp(t.TempDir(), ".runner_system_id")
 			require.NoError(t, err)
 			_, err = stateFile.WriteString(tt.contents)
 			require.NoError(t, err)
@@ -66,7 +66,7 @@ func TestSystemIDStateLoadFromFile(t *testing.T) {
 }
 
 func TestSystemIDStateLoadFromMissingFile(t *testing.T) {
-	stateFile, err := os.CreateTemp("", ".runner_system_id")
+	stateFile, err := os.CreateTemp(t.TempDir(), ".runner_system_id")
 	require.NoError(t, err)
 	stateFileName := stateFile.Name()
 	_ = os.Remove(stateFileName)
@@ -77,7 +77,7 @@ func TestSystemIDStateLoadFromMissingFile(t *testing.T) {
 }
 
 func TestSaveSystemIDState(t *testing.T) {
-	stateFile, err := os.CreateTemp("", ".runner_system_id")
+	stateFile, err := os.CreateTemp(t.TempDir(), ".runner_system_id")
 	require.NoError(t, err)
 	stateFileName := stateFile.Name()
 	_ = stateFile.Close()

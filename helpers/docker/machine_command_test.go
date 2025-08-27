@@ -120,10 +120,9 @@ var dockerMachineCommandTests = map[string]struct {
 func TestNewDockerMachineCommand(t *testing.T) {
 	for tn, tc := range dockerMachineCommandTests {
 		t.Run(tn, func(t *testing.T) {
-			err := os.Setenv("MACHINE_BUGSNAG_API_TOKEN", tc.tokenEnvValue)
-			require.NoError(t, err)
+			t.Setenv("MACHINE_BUGSNAG_API_TOKEN", tc.tokenEnvValue)
 
-			ctx, ctxCancelFn := context.WithTimeout(context.Background(), 1*time.Hour)
+			ctx, ctxCancelFn := context.WithTimeout(t.Context(), 1*time.Hour)
 			defer ctxCancelFn()
 
 			cmd := newDockerMachineCommand(ctx, dockerMachineCommandArgs...)

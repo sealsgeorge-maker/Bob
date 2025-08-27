@@ -33,7 +33,7 @@ func testOnArchive(
 	createArchive func(t *testing.T, archive *zip.Writer),
 	testCase func(t *testing.T, fileName string),
 ) {
-	tempFile, err := os.CreateTemp("", "archive")
+	tempFile, err := os.CreateTemp(t.TempDir(), "archive")
 	require.NoError(t, err)
 	defer tempFile.Close()
 	defer os.Remove(tempFile.Name())

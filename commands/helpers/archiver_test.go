@@ -4,7 +4,6 @@ package helpers
 
 import (
 	"bytes"
-	"context"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -39,7 +38,7 @@ func TestArchiver(t *testing.T) {
 	large := bytes.Repeat([]byte("198273qhnjbqwdjbqwe2109u3abcdef3"), 1024*1024)
 
 	originalDir, _ := os.Getwd()
-	defer func() { _ = os.Chdir(originalDir) }()
+	defer t.Chdir(originalDir)
 
 	OnEachArchiver(t, func(t *testing.T, format archive.Format) {
 		dir := t.TempDir()
@@ -61,20 +60,20 @@ func TestArchiver(t *testing.T) {
 		})
 
 		assert.Equal(t, 2, len(files))
-		require.NoError(t, archiver.Archive(context.Background(), files))
+		require.NoError(t, archiver.Archive(t.Context(), files))
 
 		input := buf.Bytes()
 		out := t.TempDir()
 
 		// hack: legacy archiver require being in the correct working dir
-		_ = os.Chdir(out)
+		t.Chdir(out)
 
 		// for Windows: change directory on exit so that we're not "using" the directory we're removing
-		defer func() { _ = os.Chdir(originalDir) }()
+		defer t.Chdir(originalDir)
 
 		extractor, err := archive.NewExtractor(format, bytes.NewReader(input), int64(len(input)), out)
 		require.NoError(t, err)
-		require.NoError(t, extractor.Extract(context.Background()))
+		require.NoError(t, extractor.Extract(t.Context()))
 
 		smallEq, err := os.ReadFile(filepath.Join(out, "small"))
 		require.NoError(t, err)
@@ -110,7 +109,7 @@ func TestZipArchiveExtract(t *testing.T) {
 		})
 
 		assert.Equal(t, 2, len(files))
-		require.NoError(t, archiver.Archive(context.Background(), files))
+		require.NoError(t, archiver.Archive(t.Context(), files))
 
 		input := buf.Bytes()
 		OnEachZipExtractor(t, func(t *testing.T) {
@@ -118,7 +117,7 @@ func TestZipArchiveExtract(t *testing.T) {
 
 			extractor, err := archive.NewExtractor(archive.Zip, bytes.NewReader(input), int64(len(input)), out)
 			require.NoError(t, err)
-			require.NoError(t, extractor.Extract(context.Background()))
+			require.NoError(t, extractor.Extract(t.Context()))
 
 			smallEq, err := os.ReadFile(filepath.Join(out, "small"))
 			require.NoError(t, err)

@@ -55,7 +55,7 @@ func TestSingleRunnerMaxBuilds(t *testing.T) {
 
 func TestConfigFile(t *testing.T) {
 	// create config file
-	config_file, err := os.CreateTemp("", "gitlab-runner-test")
+	config_file, err := os.CreateTemp(t.TempDir(), "gitlab-runner-test")
 	require.NoError(t, err)
 	filename := config_file.Name()
 	defer os.Remove(filename)
@@ -113,7 +113,7 @@ func mockingExecutionStack(
 
 	// Network
 	jobData := common.JobResponse{}
-	_, cancel := context.WithCancel(context.Background())
+	_, cancel := context.WithCancel(t.Context())
 	jobTrace := common.Trace{Writer: io.Discard}
 	jobTrace.SetCancelFunc(cancel)
 	jobTrace.SetAbortFunc(cancel)

@@ -344,10 +344,10 @@ func cdTempDir(t *testing.T) string {
 	require.NoError(t, err, "getting current PWD")
 
 	d := t.TempDir()
-	require.NoError(t, os.Chdir(d), "changing into temp dir")
+	t.Chdir(d)
 
 	t.Cleanup(func() {
-		require.NoError(t, os.Chdir(pwd), "changing back into previous PWD")
+		t.Chdir(pwd)
 	})
 
 	return d

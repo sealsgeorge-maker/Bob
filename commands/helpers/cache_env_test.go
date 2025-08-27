@@ -11,7 +11,7 @@ import (
 )
 
 func TestLoadEnvFile(t *testing.T) {
-	tmpfile, err := os.CreateTemp("", "test.env")
+	tmpfile, err := os.CreateTemp(t.TempDir(), "test.env")
 	assert.NoError(t, err)
 	defer os.Remove(tmpfile.Name())
 
@@ -54,7 +54,7 @@ func TestLoadEnvFile(t *testing.T) {
 				os.Clearenv()
 				for _, envVar := range originalEnv {
 					parts := strings.SplitN(envVar, "=", 2)
-					os.Setenv(parts[0], parts[1])
+					t.Setenv(parts[0], parts[1])
 				}
 			}()
 

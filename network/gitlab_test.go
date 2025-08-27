@@ -2776,7 +2776,7 @@ func TestArtifactsUpload(t *testing.T) {
 					s := httptest.NewServer(http.HandlerFunc(handler))
 					defer s.Close()
 
-					tempFile, err := os.CreateTemp("", "artifacts")
+					tempFile, err := os.CreateTemp(t.TempDir(), "artifacts")
 					assert.NoError(t, err)
 					tempFile.Close()
 					defer os.Remove(tempFile.Name())

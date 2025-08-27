@@ -45,7 +45,7 @@ func testGzipStreams(t *testing.T, r io.Reader, streams [][]byte) {
 }
 
 func TestGzipArchiveOfMultipleFiles(t *testing.T) {
-	file, err := os.CreateTemp("", "test_file")
+	file, err := os.CreateTemp(t.TempDir(), "test_file")
 	require.NoError(t, err)
 	defer file.Close()
 	defer os.Remove(file.Name())

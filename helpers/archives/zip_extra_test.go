@@ -14,7 +14,7 @@ import (
 )
 
 func TestCreateZipExtra(t *testing.T) {
-	testFile, err := os.CreateTemp("", "test")
+	testFile, err := os.CreateTemp(t.TempDir(), "test")
 	assert.NoError(t, err)
 	defer testFile.Close()
 	defer os.Remove(testFile.Name())
@@ -37,7 +37,7 @@ func TestCreateZipExtra(t *testing.T) {
 }
 
 func TestProcessZipExtra(t *testing.T) {
-	testFile, err := os.CreateTemp("", "test")
+	testFile, err := os.CreateTemp(t.TempDir(), "test")
 	assert.NoError(t, err)
 	defer testFile.Close()
 	defer os.Remove(testFile.Name())
