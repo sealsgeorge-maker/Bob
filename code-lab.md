@@ -9,14 +9,18 @@ Welcome to the GitLab Runner team! This code lab will guide you through the evol
 - Basic understanding of GitLab CI/CD concepts
 - Familiarity with shell scripting
 
+**Development Setup**: Follow the [GitLab Runner Development Guide](https://docs.gitlab.com/runner/development/) for complete environment setup instructions.
+
 ## Lab Overview
 
 This lab will take you through the evolution of GitLab Runner's execution model:
 
-1. **GitLab CI Steps Fundamentals** - Learn to write and run steps
-2. **Build Phases** - Legacy shell-based execution model  
-3. **Shim Mode** - Transitional approach bridging scripts and steps
-4. **Native Steps** - Modern composable execution model
+1. **GitLab CI Steps Fundamentals** (~30 minutes) - Learn to write and run steps
+2. **Build Phases** (~45 minutes) - Legacy shell-based execution model  
+3. **Shim Mode** (~30 minutes) - Transitional approach bridging scripts and steps
+4. **Native Steps** (~60 minutes) - Modern composable execution model
+
+**Total Time**: ~2.5 hours (can be completed over multiple sessions)
 
 By the end, you'll understand how steps work from a user perspective and how GitLab Runner executes them under the hood.
 
@@ -72,7 +76,10 @@ GitLab CI Steps are reusable, modular units that replace traditional `script` se
 
 **Steps**:
 
-1. **Find community steps** in the [GitLab Steps catalog](https://gitlab.com/explore/projects?topic=gitlab-steps)
+1. **Find example steps**: Explore existing step implementations:
+   - [echo-step example](https://gitlab.com/gitlab-org/ci-cd/runner-tools/echo-step) - Simple step implementation
+   - [step-runner internal steps](https://gitlab.com/gitlab-org/step-runner/-/tree/main/.gitlab/steps) - Step-runner project examples
+   - [GRIT project steps](https://gitlab.com/gitlab-org/ci-cd/runner-tools/grit/-/tree/main/steps/internal/e2e/deployer) - Testing infrastructure steps
 
 2. **Use a pre-built step** in your job:
    ```yaml
@@ -147,7 +154,38 @@ GitLab CI Steps are reusable, modular units that replace traditional `script` se
 
 ### Background
 
-GitLab Runner originally executed jobs as a series of shell script phases. Each phase handles a specific aspect of the job lifecycle (clone, cache, script execution, cleanup).
+**Why Build Phases Exist**: GitLab Runner was originally designed when CI/CD was primarily shell-script based. The architecture needed to:
+- Support multiple operating systems (Linux, macOS, Windows) with different shells
+- Handle complex job lifecycles (source checkout, dependency caching, artifact management)
+- Provide consistent behavior across different executor types (Docker, Shell, Kubernetes)
+
+GitLab Runner originally executed jobs as a series of shell script phases. Each phase handles a specific aspect of the job lifecycle (clone, cache, script execution, cleanup). This approach allowed Runner to:
+- Generate cross-platform shell scripts from Go code
+- Maintain consistent behavior across different environments  
+- Handle complex error conditions and cleanup scenarios
+- Support legacy CI workflows that expected shell-based execution
+
+**The Evolution**: While effective, this architecture has limitations in composability and reusability, leading to the development of Steps and eventually Native Steps execution.
+
+### Architecture Overview
+
+```
+Build Phases Architecture:
+┌─────────────────┐    ┌──────────────────┐    ┌─────────────────┐
+│   Go Code       │───▶│  Shell Script    │───▶│   Execution     │
+│   (build.go)    │    │  Generation      │    │   (bash/ps)     │
+│                 │    │  (abstract.go)   │    │                 │
+│ • BuildStages   │    │ • Cross-platform │    │ • File-based    │
+│ • Execution     │    │ • Template-based │    │ • Sequential    │
+│   Flow          │    │ • String output  │    │ • Shell-native  │
+└─────────────────┘    └──────────────────┘    └─────────────────┘
+
+Timing Implementation:
+┌─────────────────┐    ┌──────────────────┐    ┌─────────────────┐
+│BuildStageTimeStart│───▶│writeTimeStartScript│───▶│  Temp File      │
+│BuildStageTimeEnd  │    │writeTimeEndScript │    │  Storage        │
+└─────────────────┘    └──────────────────┘    └─────────────────┘
+```
 
 ### Key Files to Explore
 
@@ -207,6 +245,34 @@ GitLab Runner originally executed jobs as a series of shell script phases. Each 
 
 As GitLab introduced CI/CD Steps (now Functions), Runner needed to support both legacy script-based jobs and new step-based jobs. Shim mode bridges this gap by converting steps into environment variables that legacy executors can process.
 
+### Architecture Overview
+
+```
+Shim Mode Architecture:
+┌─────────────────┐    ┌──────────────────┐    ┌─────────────────┐
+│   Steps JSON    │───▶│   JSON           │───▶│   Legacy        │
+│   (from API)    │    │   Manipulation   │    │   Executors     │
+│                 │    │   (network.go)   │    │                 │
+│ • User steps    │    │ • Parse JSON     │    │ • STEPS env var │
+│ • Structured    │    │ • Inject timing  │    │ • Process steps │
+│   data          │    │ • Reserialize    │    │ • Execute       │
+└─────────────────┘    └──────────────────┘    └─────────────────┘
+
+Step Injection Flow:
+┌─────────────────┐    ┌──────────────────┐    ┌─────────────────┐
+│   Original      │───▶│injectTimingIntoJSON│───▶│   Modified      │
+│   Steps JSON    │    │                  │    │   Steps JSON    │
+│   [step1,step2] │    │ • Prepend start  │    │ [start,step1,   │
+│                 │    │ • Append end     │    │  step2,end]     │
+└─────────────────┘    └──────────────────┘    └─────────────────┘
+                                  │
+                                  ▼
+                       ┌──────────────────┐
+                       │   STEPS env var  │
+                       │   for executor   │
+                       └──────────────────┘
+```
+
 ### Key Files to Explore
 
 - `common/network.go` - Job validation and step injection
@@ -255,6 +321,44 @@ As GitLab introduced CI/CD Steps (now Functions), Runner needed to support both 
 ### Background
 
 Native steps represent the future of GitLab Runner. Instead of generating shell scripts, Runner directly manipulates step data structures, enabling more sophisticated job composition and policy enforcement.
+
+### Architecture Overview
+
+```
+Native Steps Architecture:
+┌─────────────────┐    ┌──────────────────┐    ┌─────────────────┐
+│   Steps JSON    │───▶│   Direct Struct  │───▶│   YAML          │
+│   (from API)    │    │   Manipulation   │    │   Output        │
+│                 │    │   (steps.go)     │    │                 │
+│ • User steps    │    │ • Unmarshal to   │    │ • Native exec   │
+│ • Structured    │    │   Go structs     │    │ • Type safety   │
+│   data          │    │ • Direct access  │    │ • Validation    │
+└─────────────────┘    └──────────────────┘    └─────────────────┘
+
+Step Processing Flow:
+┌─────────────────┐    ┌──────────────────┐    ┌─────────────────┐
+│   JSON Steps    │───▶│     Go Structs   │───▶│   Enhanced      │
+│                 │    │                  │    │   Structs       │
+│ json.Unmarshal │    │ []schema.Step    │    │ with timing     │
+│                 │    │                  │    │ steps injected  │
+└─────────────────┘    └──────────────────┘    └─────────────────┘
+                                  │
+                                  ▼
+┌─────────────────┐    ┌──────────────────┐
+│   YAML Output   │◀───│  yaml.Marshal    │
+│   for execution │    │                  │
+└─────────────────┘    └──────────────────┘
+
+Custom Step Binary:
+┌─────────────────┐    ┌──────────────────┐    ┌─────────────────┐
+│   step.yml      │───▶│   Go Binary      │───▶│   JSON Output   │
+│   specification │    │   main.go        │    │   to file       │
+│                 │    │                  │    │                 │
+│ • inputs/outputs│    │ • Flag parsing   │    │ • Structured    │
+│ • exec command  │    │ • Timing logic   │    │   results       │
+│ • work_dir      │    │ • File I/O       │    │ • Step outputs  │
+└─────────────────┘    └──────────────────┘    └─────────────────┘
+```
 
 ### Key Files to Explore
 
@@ -517,6 +621,7 @@ If you're feeling ambitious, try replacing a simple build phase (like `BuildStag
 - Explore other areas of the Runner codebase
 - Read the full [Script to Steps Migration Epic](https://gitlab.com/groups/gitlab-org/-/epics/18315)
 - Consider how your timing implementation might evolve with the architecture
+- **Testing Infrastructure**: Explore [GRIT (GitLab Runner Integration Tests)](https://gitlab.com/gitlab-org/ci-cd/runner-tools/grit) for testing docker-autoscaler and Fleeting in sandboxed environments
 
 ---
 
