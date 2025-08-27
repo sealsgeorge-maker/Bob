@@ -145,7 +145,7 @@ path "pipeline-secrets/data/MY_SECRET" {
 	return rawJwt
 }
 
-func TestSecrets_Integration(t *testing.T) {
+func TestSecrets_VaultIntegration(t *testing.T) {
 	secretsTestCases := []struct {
 		name string
 		repo string
@@ -158,6 +158,16 @@ func TestSecrets_Integration(t *testing.T) {
 		{
 			name: "hashicorp vault",
 			repo: "public.ecr.aws/hashicorp/vault",
+
+			// We use docker.NewTestDockerCluster for convenience of running a single
+			// node. By specifying the in-memory storage backend, we get a config that
+			// works across Vault and OpenBao but which is not HA-enabled. This is
+			// faster to start up and perform integration tests with but lacks the
+			// ability to connect to additional nodes.
+			//
+			// Using the OpenBao SDK gets us an OSI-licensed cluster infrastructure,
+			// but requires us to adjust the CLI arguments manually to account for some
+			// OpenBao-specific environment variables.
 			args: []string{"-log-format=json", "-config=/openbao/config"},
 		},
 	}
@@ -183,15 +193,6 @@ func testSecretsIntegrationVault(t *testing.T, repo string, args ...string) {
 		t.Skip("Skipping long tests: this fetches OpenBao container images and executes them")
 	}
 
-	// We use docker.NewTestDockerCluster for convenience of running a single
-	// node. By specifying the in-memory storage backend, we get a config that
-	// works across Vault and OpenBao but which is not HA-enabled. This is
-	// faster to start up and perform integration tests with but lacks the
-	// ability to connect to additional nodes.
-	var args []string
-	if isVault {
-		args = []string{"-log-format=json", "-config=/openbao/config"}
-	}
 	opts := &docker.DockerClusterOptions{
 		ImageRepo: repo,
 		ImageTag:  "latest",
@@ -241,10 +242,10 @@ func testSecretsIntegrationVault(t *testing.T, repo string, args ...string) {
 	os.Setenv("VAULT_CACERT", cluster.GetCACertPEMFile())
 
 	// Fetch the secret
-	testSecretFetch(t, client.Address(), jwt, secretName, secretValue, false)
+	assertSecretFetch(t, client.Address(), jwt, secretName, secretValue, false)
 
 	// Validate we can't fetch an unauthorized secret
-	testSecretFetch(t, client.Address(), jwt, inaccessibleSecretName, inaccessibleSecretValue, true)
+	assertSecretFetch(t, client.Address(), jwt, inaccessibleSecretName, inaccessibleSecretValue, true)
 }
 
 func assertSecretFetch(t *testing.T, url string, jwt string, name string, value string, expectFailure bool) {
