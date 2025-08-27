@@ -225,7 +225,7 @@ func testSecretsIntegrationVault(t *testing.T, repo string, args ...string) {
 	//
 	// This is a workaround until https://github.com/openbao/openbao/pull/1738
 	// is merged and is updated in our go.mod.
-	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 120*time.Second)
 	defer cancel()
 
 	cluster, err := docker.NewDockerCluster(ctx, opts)
