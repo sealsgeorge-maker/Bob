@@ -79,12 +79,12 @@ GitLab CI Steps are reusable, modular units that replace traditional `script` se
    using_community_steps:
      stage: test
      run:
-       - name: setup
-         step: gitlab.com/gitlab-org/ci-cd/runner-tools/runner-step-examples/-/hello-world@v1.0
+       - name: echo_step
+         step: gitlab.com/gitlab-org/ci-cd/runner-tools/echo-step@main
          inputs:
-           name: "GitLab Runner Team"
-       - name: custom_follow_up
-         script: echo "Output was ${{ steps.setup.outputs.greeting }}"
+           echo: "Hello from echo-step!"
+       - name: use_output
+         script: echo "The step output was: ${{ steps.echo_step.outputs.echo }}"
    ```
 
 **Key Learning Points**:
