@@ -127,7 +127,7 @@ GitLab CI Steps are reusable, modular units that replace traditional `script` se
      args:
        - |
          echo "Hello, ${{ inputs.name }}!"
-         echo "message=Hello, ${{ inputs.name }}!" >> ${{ output_file }}
+         echo '{"name":"message","value":"Hello, ${{ inputs.name }}!"}' >> ${{ output_file }}
    ```
 
 3. **Test your step locally**:
@@ -143,44 +143,7 @@ GitLab CI Steps are reusable, modular units that replace traditional `script` se
 - Steps communicate via structured output files
 - Local testing accelerates development
 
-### Exercise 1.4: Cross-Repository Step References
-
-**Goal**: Create and use steps across different repositories.
-
-**Steps**:
-
-1. **Create a new repository** for your custom step:
-   ```
-   my-organization/my-custom-step
-   ```
-
-2. **Publish your step** (from Exercise 1.3) to this repository:
-   ```bash
-   git add step.yml
-   git commit -m "Add hello step"
-   git tag v1.0
-   git push origin main --tags
-   ```
-
-3. **Reference your step** from your original test project:
-   ```yaml
-   cross_repo_test:
-     stage: test
-     run:
-       - name: use_my_step
-         step: my-organization/my-custom-step@v1.0
-         inputs:
-           name: "Cross-Repo User"
-       - name: show_result
-         script: echo "Got: ${{ steps.use_my_step.outputs.message }}"
-   ```
-
-**Key Learning Points**:
-- Steps are resolved using repository paths and versions
-- Git tags provide version control for steps
-- Steps can be shared across projects and organizations
-
-### Exercise 1.5: Understanding Step Execution Context
+### Exercise 1.4: Understanding Step Execution Context
 
 **Goal**: Explore how steps share state and environment.
 
