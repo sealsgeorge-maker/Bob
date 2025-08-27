@@ -143,45 +143,6 @@ GitLab CI Steps are reusable, modular units that replace traditional `script` se
 - Steps communicate via structured output files
 - Local testing accelerates development
 
-### Exercise 1.4: Understanding Step Execution Context
-
-**Goal**: Explore how steps share state and environment.
-
-**Steps**:
-
-1. **Create a multi-step job** that demonstrates state sharing:
-   ```yaml
-   state_sharing_test:
-     stage: test
-     run:
-       - name: create_file
-         script: echo "shared data" > shared.txt
-       - name: read_file
-         script: cat shared.txt
-       - name: set_env
-         script: echo "SHARED_VAR=hello" >> $GITHUB_ENV
-       - name: use_env
-         script: echo "Environment variable: $SHARED_VAR"
-   ```
-
-2. **Observe how state persists** between steps
-
-3. **Try step isolation** with containers:
-   ```yaml
-   container_isolation:
-     stage: test
-     run:
-       - name: step_in_container
-         script: echo "Running in container"
-         container:
-           image: alpine:latest
-   ```
-
-**Key Learning Points**:
-- Steps in a job share the same file system
-- Environment variables can be passed between steps
-- Container specification can isolate step execution
-
 ## Module 2: Understanding Build Phases (Legacy Architecture)
 
 ### Background
