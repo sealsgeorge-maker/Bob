@@ -39,9 +39,9 @@ func main() {
 		
 		currentMillis := time.Now().UnixMilli()
 		elapsedMillis := currentMillis - previousMillis
-		cpuMillis := elapsedMillis * int64(runtime.NumCPU())
+		userMillis := elapsedMillis
 		
-		fmt.Fprintf(output, `{"name":"cpu_millis","value":"%d"}`, cpuMillis)
+		fmt.Fprintf(output, `{"name":"user_millis","value":"%d"}`, userMillis)
 		fmt.Fprintf(output, "\n")
 		fmt.Fprintf(output, `{"name":"cpu_count","value":"%d"}`, runtime.NumCPU())
 	} else {

@@ -3,7 +3,7 @@ spec:
     epoch_millis:
       type: string
   outputs:
-    cpu_millis:
+    user_millis:
       type: string
     cpu_count:
       type: string
