@@ -289,15 +289,139 @@ Native steps represent the future of GitLab Runner. Instead of generating shell 
 - Step input/output mechanisms
 - Custom step implementation patterns
 
-### Exercise 4.2: Custom Step Development
+### Exercise 4.2: Building a Golang Step from Scratch
 
-**Challenge**: Create a timing step that works in both shim and native modes.
+**Goal**: Build your own timing step using Go, understanding the complete step development lifecycle.
 
-**Implementation Details**:
-- Step YAML specifications define inputs/outputs
-- Go binary handles the actual timing logic
-- JSON output format for structured data
-- Cross-executor compatibility considerations
+**Part A: Understanding the Step Structure**
+
+1. **Examine the timing step structure**:
+   ```
+   steps/timing-profile/
+   ├── main.go           # Go binary implementation
+   ├── start/
+   │   └── step.yml     # Start step specification
+   └── end/
+       └── step.yml     # End step specification
+   ```
+
+2. **Analyze the step YAML specification** (`steps/timing-profile/start/step.yml`):
+   ```yaml
+   spec:
+     outputs:
+       epoch_millis:
+         type: string
+   ---
+   exec:
+     work_dir: ${{step_dir}}
+     command:
+       - ../timing-profile
+       - --output-file
+       - ${{output_file}}
+   ```
+
+   **Key Points**:
+   - `spec` section defines inputs/outputs
+   - `exec` section specifies how to run the step
+   - `${{step_dir}}` and `${{output_file}}` are injected by the runner
+   - Command arguments pass the output file location to your binary
+
+3. **Examine the Go implementation** (`steps/timing-profile/main.go`):
+   ```go
+   func main() {
+       var outputFile string
+       flag.StringVar(&outputFile, "output-file", "", "Output file path")
+       flag.Parse()
+       
+       args := flag.Args()
+       
+       // Create output file or use stdout
+       var output *os.File
+       if outputFile != "" {
+           output, err = os.Create(outputFile)
+           // handle error
+       } else {
+           output = os.Stdout
+       }
+       
+       // Your step logic here
+       if len(args) == 0 {
+           // Start mode: capture timestamp
+           epochMillis := time.Now().UnixMilli()
+           fmt.Fprintf(output, `{"name":"epoch_millis","value":"%d"}`, epochMillis)
+       } else if len(args) == 1 {
+           // End mode: calculate duration
+           // ... timing calculation logic
+       }
+   }
+   ```
+
+**Part B: Build Your Own Step**
+
+1. **Create your step directory structure**:
+   ```bash
+   mkdir -p steps/my-timer/{start,end}
+   ```
+
+2. **Write your Go implementation**:
+   - Accept `--output-file` flag for structured output
+   - Handle different modes based on command arguments
+   - Output JSON in the format: `{"name":"key","value":"value"}`
+   - Build with: `go build -o my-timer main.go`
+
+3. **Create step specifications**:
+   - Define inputs/outputs in the `spec` section
+   - Configure the `exec` command to call your binary
+   - Use `${{inputs.input_name}}` to pass inputs as arguments
+
+4. **Test your step**:
+   ```bash
+   # Test start mode
+   ./my-timer --output-file /tmp/output.json
+   
+   # Test end mode with input
+   ./my-timer --output-file /tmp/output.json "1234567890"
+   ```
+
+**Part C: Advanced Step Packaging with OCI Images**
+
+**Background**: While we're using local binaries in this lab, production steps are distributed as OCI (container) images for cross-platform compatibility and security.
+
+**Deep Learning: OCI Image Distribution**
+
+1. **Examine step-runner's approach**:
+   - Visit the [step-runner project](https://gitlab.com/gitlab-org/step-runner)
+   - Look at their `.gitlab-ci.yml` file for image building
+   - Study how they create multi-platform images (linux/amd64, linux/arm64)
+
+2. **Key concepts to explore**:
+   - **Multi-platform builds**: Steps need to work on different architectures
+   - **OCI image format**: Steps are packaged as container images
+   - **Registry distribution**: Images are pulled from container registries
+   - **Security scanning**: Images go through vulnerability scanning
+
+3. **Example packaging workflow** (from step-runner):
+   ```yaml
+   build-image:
+     image: docker:latest
+     script:
+       - docker buildx build --platform linux/amd64,linux/arm64
+         --tag registry.example.com/my-step:v1.0.0 .
+   ```
+
+4. **Step execution flow**:
+   ```
+   User references step in .gitlab-ci.yml
+   → GitLab Runner pulls OCI image
+   → Runner extracts step.yml and binary
+   → Runner executes step with injected inputs/outputs
+   ```
+
+**Key Learning Points**:
+- Go binaries provide cross-platform step logic
+- YAML specifications define the step interface
+- OCI images enable secure, scalable step distribution
+- The `${{output_file}}` mechanism provides structured communication between steps
 
 ## Module 5: The Future - Full Native Steps Migration
 
