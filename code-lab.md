@@ -68,11 +68,12 @@ GitLab Runner originally executed jobs as a series of shell script phases. Each 
 
 **Challenge**: Make your timing code work across Linux, macOS, and Windows.
 
-**Implementation Hints**:
-- Use Python's `time.time()` for consistent millisecond precision
-- Fall back to `date` command variants
-- Handle PowerShell differently from bash-like shells
-- Store timing data in temporary files using `w.TmpFile()`
+**Common Cross-Platform Challenges**:
+- Different shells have different timing commands and formats
+- Millisecond precision isn't available on all platforms with basic `date`
+- PowerShell uses different syntax for time operations than bash
+- File operations and path handling vary between Windows and Unix-like systems
+- You'll need fallback strategies when preferred timing methods aren't available
 
 ## Part 2: Shim Mode Implementation (Transitional Architecture)
 
@@ -227,97 +228,45 @@ If you're feeling ambitious, try replacing a simple build phase (like `BuildStag
 
 *If you want to work through the exercises yourself, stop reading here!*
 
-<details>
-<summary>Click to reveal the complete solution</summary>
+### Complete Working Solution
 
-### Full Implementation
+If you want to jump directly to a working implementation or just see the complete diff, you can apply the full solution:
 
-The complete solution demonstrates all three timing approaches:
+**Base Commit**: `38a09b66adc89ec401eec195202f3d79a61ea0bf` (main branch)
 
-#### Build Phases Implementation
+**Complete Diff**: [`code-lab-solution.diff`](./code-lab-solution.diff)
 
-**Changes to `common/build.go`**:
-```go
-// Add new build stages
-BuildStageTimeStart   BuildStage = "time_start"
-BuildStageTimeEnd     BuildStage = "time_end"
-
-// Add to BuildStages()
-stages = append(stages, BuildStageTimeStart, BuildStageTimeEnd)
-
-// Add to GetStageDescription()
-BuildStageTimeStart: "Starting user script timing",
-BuildStageTimeEnd:   "Ending user script timing",
-
-// Add to executeScript()
-err = b.executeStage(scriptCtx, BuildStageTimeStart, executor)
-// ... user script execution
-timeEndErr := b.executeStage(scriptCtx, BuildStageTimeEnd, executor)
+To apply the solution:
+```bash
+git apply code-lab-solution.diff
 ```
 
-**Changes to `shells/abstract.go`**:
-```go
-// Add script writers
-common.BuildStageTimeStart: b.writeTimeStartScript,
-common.BuildStageTimeEnd:   b.writeTimeEndScript,
+### Solution Summary
 
-// Cross-platform timing implementation
-func (b *AbstractShell) writeTimeStartScript() {
-    // Python/date fallback for millisecond precision
-    // Store timestamp in temporary file
-}
+The complete implementation demonstrates all three timing approaches:
 
-func (b *AbstractShell) writeTimeEndScript() {
-    // Read start time, calculate duration
-    // Output: "User script execution time: X milliseconds"
-}
-```
+1. **Build Phases Implementation** (`common/build.go`, `shells/abstract.go`):
+   - Added `BuildStageTimeStart` and `BuildStageTimeEnd` stages
+   - Cross-platform shell script generation with Python/date fallbacks
+   - File-based timestamp storage and duration calculation
 
-#### Shim Mode Implementation
+2. **Shim Mode Implementation** (`common/network.go`):
+   - JSON manipulation to inject timing steps
+   - Automatic step injection for non-native executors
+   - Environment variable-based step passing
 
-**Changes to `common/network.go`**:
-```go
-// Inject profiling steps for shim mode
-modifiedRun, err := injectCPUProfilingIntoJSON(j.Run)
-j.Variables = append(j.Variables, JobVariable{
-    Key: "STEPS",
-    Value: modifiedRun,
-})
+3. **Native Steps Implementation** (`steps/steps.go`, `steps/cpu-profile/`):
+   - Direct Go struct manipulation of step arrays
+   - Custom Go binary for timing calculations
+   - Structured JSON input/output for step data
 
-func injectCPUProfilingIntoJSON(jsonSteps string) (string, error) {
-    // Parse JSON, inject timing steps, reserialize
-}
-```
+### Key Architectural Insights
 
-#### Native Steps Implementation
+- **Build Phases**: Shell-based, cross-platform, file-based state passing
+- **Shim Mode**: JSON manipulation, environment variable passing  
+- **Native Steps**: Direct data structure manipulation, structured I/O
 
-**Changes to `steps/steps.go`**:
-```go
-// Direct step array manipulation
-stepSchema.Run = injectCPUProfilingSteps(stepSchema.Run)
-
-func injectCPUProfilingSteps(userSteps []schema.Step) []schema.Step {
-    // Create timing steps using schema.Step structs
-    // Inject at beginning and end of step array
-}
-```
-
-**Custom timing binary** (`steps/cpu-profile/main.go`):
-```go
-// Start mode: output current timestamp
-// End mode: calculate elapsed time
-// Structured JSON output for step results
-```
-
-### Key Insights
-
-1. **Build Phases**: Shell-based, cross-platform, file-based state passing
-2. **Shim Mode**: JSON manipulation, environment variable passing
-3. **Native Steps**: Direct data structure manipulation, structured I/O
-
-Each approach shows different levels of abstraction and architectural sophistication, representing the evolution from script-based to composable execution models.
-
-</details>
+Each approach represents different levels of abstraction and architectural sophistication, showing the evolution from script-based to composable execution models.
 
 ---
 
