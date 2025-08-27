@@ -225,7 +225,7 @@ As GitLab introduced CI/CD Steps (now Functions), Runner needed to support both 
    - These become the `STEPS` environment variable
 
 2. **Implement step injection function**:
-   - Create `injectCPUProfilingIntoJSON()` function
+   - Create `injectTimingProfilingIntoJSON()` function
    - Parse existing steps JSON
    - Inject timing steps at beginning and end
    - Return modified JSON
@@ -274,12 +274,12 @@ Native steps represent the future of GitLab Runner. Instead of generating shell 
    - Marshaled back to YAML for execution
 
 2. **Implement step injection**:
-   - Create `injectCPUProfilingSteps()` function
+   - Create `injectTimingProfilingSteps()` function
    - Use `schema.Step` structs instead of JSON maps
    - Handle step input/output data flow
 
 3. **Build custom timing step**:
-   - Create Go binary in `steps/cpu-profile/main.go`
+   - Create Go binary in `steps/timing-profile/main.go`
    - Handle start mode (no args) - output current timestamp
    - Handle end mode (with timestamp arg) - calculate duration
    - Output structured JSON for step results
@@ -381,7 +381,7 @@ The complete implementation demonstrates all three timing approaches:
    - Automatic step injection for non-native executors
    - Environment variable-based step passing
 
-3. **Native Steps Implementation** (`steps/steps.go`, `steps/cpu-profile/`):
+3. **Native Steps Implementation** (`steps/steps.go`, `steps/timing-profile/`):
    - Direct Go struct manipulation of step arrays
    - Custom Go binary for timing calculations
    - Structured JSON input/output for step data
