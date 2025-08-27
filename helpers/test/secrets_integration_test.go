@@ -145,12 +145,28 @@ path "pipeline-secrets/data/MY_SECRET" {
 	return rawJwt
 }
 
-func TestSecrets_IntegrationOpenBao(t *testing.T) {
-	testSecretsIntegrationVault(t, "quay.io/openbao/openbao", false)
-}
+func TestSecrets_Integration(t *testing.T) {
+	secretsTestCases := []struct {
+		name string
+		repo string
+		args []string
+	}{
+		{
+			name: "open bao",
+			repo: "quay.io/openbao/openbao",
+		},
+		{
+			name: "hashicorp vault",
+			repo: "public.ecr.aws/hashicorp/vault",
+			args: []string{"-log-format=json", "-config=/openbao/config"},
+		},
+	}
 
-func TestSecrets_IntegrationVault(t *testing.T) {
-	testSecretsIntegrationVault(t, "public.ecr.aws/hashicorp/vault", true)
+	for _, tc := range secretsTestCases {
+		t.Run(tc.name, func(t *testing.T) {
+			testSecretsIntegrationVault(t, tc.repo, tc.args...)
+		})
+	}
 }
 
 type inmemTestStorage struct{}
@@ -162,7 +178,7 @@ func (i *inmemTestStorage) Type() string                                        
 
 var _ testcluster.ClusterStorage = &inmemTestStorage{}
 
-func testSecretsIntegrationVault(t *testing.T, repo string, isVault bool) {
+func testSecretsIntegrationVault(t *testing.T, repo string, args ...string) {
 	if testing.Short() {
 		t.Skip("Skipping long tests: this fetches OpenBao container images and executes them")
 	}
@@ -231,7 +247,8 @@ func testSecretsIntegrationVault(t *testing.T, repo string, isVault bool) {
 	testSecretFetch(t, client.Address(), jwt, inaccessibleSecretName, inaccessibleSecretValue, true)
 }
 
-func testSecretFetch(t *testing.T, url string, jwt string, name string, value string, expectFailure bool) {
+func assertSecretFetch(t *testing.T, url string, jwt string, name string, value string, expectFailure bool) {
+	t.Helper()
 	registry := common.GetSecretResolverRegistry()
 	resolver, err := registry.GetFor(common.Secret{
 		Vault: &common.VaultSecret{
