@@ -1701,6 +1701,136 @@ func (b *AbstractShell) writeCleanupBuildDirectoryScript(w ShellWriter, info com
 	return nil
 }
 
+func (b *AbstractShell) writeTimeStartScript(_ context.Context, w ShellWriter, info common.ShellScriptInfo) error {
+	w.Line("# Capture start time in milliseconds and save to file")
+	
+	// Detect shell type and use appropriate timing commands
+	switch w.(type) {
+	case *BashWriter:
+		timingFile := w.TmpFile("gitlab_timing")
+		// Use portable approach that works on both Linux and macOS
+		w.Line("if command -v python3 >/dev/null 2>&1; then")
+		w.Line("  python3 -c 'import time; print(int(time.time() * 1000))' > " + timingFile)
+		w.Line("elif command -v python >/dev/null 2>&1; then")
+		w.Line("  python -c 'import time; print(int(time.time() * 1000))' > " + timingFile)
+		w.Line("elif date +%s%3N >/dev/null 2>&1; then")
+		w.Line("  date +%s%3N > " + timingFile)
+		w.Line("else")
+		w.Line("  echo $(($(date +%s) * 1000)) > " + timingFile)
+		w.Line("fi")
+		w.Line("echo \"Timing file saved to: " + timingFile + "\"")
+	case *PsWriter:
+		timingFile := w.TmpFile("gitlab_timing")
+		w.Line("$startTime = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()")
+		w.Line("$startTime | Out-File -FilePath '" + timingFile + "' -Encoding ASCII -NoNewline")
+		w.Line("Write-Host \"Timing file saved to: " + timingFile + "\"")
+	default:
+		timingFile := w.TmpFile("gitlab_timing")
+		// Fallback to bash-style for unknown shells
+		w.Line("if command -v python3 >/dev/null 2>&1; then")
+		w.Line("  python3 -c 'import time; print(int(time.time() * 1000))' > " + timingFile)
+		w.Line("elif command -v python >/dev/null 2>&1; then")
+		w.Line("  python -c 'import time; print(int(time.time() * 1000))' > " + timingFile)
+		w.Line("elif date +%s%3N >/dev/null 2>&1; then")
+		w.Line("  date +%s%3N > " + timingFile)
+		w.Line("else")
+		w.Line("  echo $(($(date +%s) * 1000)) > " + timingFile)
+		w.Line("fi")
+		w.Line("echo \"Timing file saved to: " + timingFile + "\"")
+	}
+	
+	w.Noticef("Starting user script timing...")
+	return nil
+}
+
+func (b *AbstractShell) writeTimeEndScript(_ context.Context, w ShellWriter, info common.ShellScriptInfo) error {
+	w.Line("# Read start time from file and calculate duration")
+	
+	// Detect shell type and use appropriate timing commands
+	switch w.(type) {
+	case *BashWriter:
+		timingFile := w.TmpFile("gitlab_timing")
+		w.Line("echo \"Looking for timing file: " + timingFile + "\"")
+		w.Line("if [ -f " + timingFile + " ]; then")
+		w.Line("  START_TIME=$(cat " + timingFile + " 2>/dev/null | tr -d '\\n\\r')")
+		w.Line("  echo \"Found start time: $START_TIME\"")
+		w.Line("  if [ -n \"$START_TIME\" ] && [ \"$START_TIME\" != \"\" ]; then")
+		w.Line("    USER_SCRIPT_START_TIME=$START_TIME")
+		w.Line("  else")
+		w.Line("    echo \"Warning: Start time file is empty\"")
+		w.Line("    USER_SCRIPT_START_TIME=0")
+		w.Line("  fi")
+		w.Line("else")
+		w.Line("  echo \"Warning: Timing file not found\"")
+		w.Line("  USER_SCRIPT_START_TIME=0")
+		w.Line("fi")
+		
+		// Use portable approach that works on both Linux and macOS
+		w.Line("if command -v python3 >/dev/null 2>&1; then")
+		w.Line("  USER_SCRIPT_END_TIME=$(python3 -c 'import time; print(int(time.time() * 1000))')")
+		w.Line("elif command -v python >/dev/null 2>&1; then")
+		w.Line("  USER_SCRIPT_END_TIME=$(python -c 'import time; print(int(time.time() * 1000))')")
+		w.Line("elif date +%s%3N >/dev/null 2>&1; then")
+		w.Line("  USER_SCRIPT_END_TIME=$(date +%s%3N)")
+		w.Line("else")
+		w.Line("  USER_SCRIPT_END_TIME=$(($(date +%s) * 1000))")
+		w.Line("fi")
+		w.Line("USER_SCRIPT_DURATION=$((USER_SCRIPT_END_TIME - USER_SCRIPT_START_TIME))")
+		w.Line("echo \"User script execution time: ${USER_SCRIPT_DURATION} milliseconds\"")
+	case *PsWriter:
+		timingFile := w.TmpFile("gitlab_timing")
+		w.Line("Write-Host \"Looking for timing file: " + timingFile + "\"")
+		w.Line("if (Test-Path '" + timingFile + "') {")
+		w.Line("  $startTime = Get-Content '" + timingFile + "' -Raw")
+		w.Line("  $startTime = $startTime.Trim()")
+		w.Line("  Write-Host \"Found start time: $startTime\"")
+		w.Line("  if ($startTime -and $startTime -ne '') {")
+		w.Line("    $USER_SCRIPT_START_TIME = [int]$startTime")
+		w.Line("  } else {")
+		w.Line("    Write-Host 'Warning: Start time file is empty'")
+		w.Line("    $USER_SCRIPT_START_TIME = 0")
+		w.Line("  }")
+		w.Line("} else {")
+		w.Line("  Write-Host 'Warning: Timing file not found'")
+		w.Line("  $USER_SCRIPT_START_TIME = 0")
+		w.Line("}")
+		w.Line("$USER_SCRIPT_END_TIME = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()")
+		w.Line("$USER_SCRIPT_DURATION = $USER_SCRIPT_END_TIME - $USER_SCRIPT_START_TIME")
+		w.Line("Write-Host \"User script execution time: $USER_SCRIPT_DURATION milliseconds\"")
+	default:
+		timingFile := w.TmpFile("gitlab_timing")
+		// Fallback to bash-style for unknown shells
+		w.Line("echo \"Looking for timing file: " + timingFile + "\"")
+		w.Line("if [ -f " + timingFile + " ]; then")
+		w.Line("  START_TIME=$(cat " + timingFile + " 2>/dev/null | tr -d '\\n\\r')")
+		w.Line("  echo \"Found start time: $START_TIME\"")
+		w.Line("  if [ -n \"$START_TIME\" ] && [ \"$START_TIME\" != \"\" ]; then")
+		w.Line("    USER_SCRIPT_START_TIME=$START_TIME")
+		w.Line("  else")
+		w.Line("    echo \"Warning: Start time file is empty\"")
+		w.Line("    USER_SCRIPT_START_TIME=0")
+		w.Line("  fi")
+		w.Line("else")
+		w.Line("  echo \"Warning: Timing file not found\"")
+		w.Line("  USER_SCRIPT_START_TIME=0")
+		w.Line("fi")
+		
+		w.Line("if command -v python3 >/dev/null 2>&1; then")
+		w.Line("  USER_SCRIPT_END_TIME=$(python3 -c 'import time; print(int(time.time() * 1000))')")
+		w.Line("elif command -v python >/dev/null 2>&1; then")
+		w.Line("  USER_SCRIPT_END_TIME=$(python -c 'import time; print(int(time.time() * 1000))')")
+		w.Line("elif date +%s%3N >/dev/null 2>&1; then")
+		w.Line("  USER_SCRIPT_END_TIME=$(date +%s%3N)")
+		w.Line("else")
+		w.Line("  USER_SCRIPT_END_TIME=$(($(date +%s) * 1000))")
+		w.Line("fi")
+		w.Line("USER_SCRIPT_DURATION=$((USER_SCRIPT_END_TIME - USER_SCRIPT_START_TIME))")
+		w.Line("echo \"User script execution time: ${USER_SCRIPT_DURATION} milliseconds\"")
+	}
+	
+	return nil
+}
+
 func (b *AbstractShell) writeScript(
 	ctx context.Context,
 	w ShellWriter,
@@ -1713,6 +1843,8 @@ func (b *AbstractShell) writeScript(
 		common.BuildStageClearWorktree:            b.writeClearWorktreeScript,
 		common.BuildStageRestoreCache:             b.writeRestoreCacheScript,
 		common.BuildStageDownloadArtifacts:        b.writeDownloadArtifactsScript,
+		common.BuildStageTimeStart:                b.writeTimeStartScript,
+		common.BuildStageTimeEnd:                  b.writeTimeEndScript,
 		common.BuildStageAfterScript:              b.writeAfterScript,
 		common.BuildStageArchiveOnSuccessCache:    b.writeArchiveCacheOnSuccessScript,
 		common.BuildStageArchiveOnFailureCache:    b.writeArchiveCacheOnFailureScript,

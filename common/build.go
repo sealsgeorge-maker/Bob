@@ -63,6 +63,8 @@ const (
 	BuildStageClearWorktree            BuildStage = "clear_worktree"
 	BuildStageRestoreCache             BuildStage = "restore_cache"
 	BuildStageDownloadArtifacts        BuildStage = "download_artifacts"
+	BuildStageTimeStart                BuildStage = "time_start"
+	BuildStageTimeEnd                  BuildStage = "time_end"
 	BuildStageAfterScript              BuildStage = "after_script"
 	BuildStageArchiveOnSuccessCache    BuildStage = "archive_cache"
 	BuildStageArchiveOnFailureCache    BuildStage = "archive_cache_on_failure"
@@ -294,6 +296,9 @@ func (b *Build) BuildStages() []BuildStage {
 	stages := make([]BuildStage, len(staticBuildStages))
 	copy(stages, staticBuildStages)
 
+	// Add timing stages
+	stages = append(stages, BuildStageTimeStart, BuildStageTimeEnd)
+
 	for _, s := range b.Steps {
 		if s.Name == StepNameAfterScript {
 			continue
@@ -437,6 +442,8 @@ func getPredefinedEnv(buildStage BuildStage) bool {
 		BuildStageClearWorktree:            true,
 		BuildStageRestoreCache:             true,
 		BuildStageDownloadArtifacts:        true,
+		BuildStageTimeStart:                true,
+		BuildStageTimeEnd:                  true,
 		BuildStageAfterScript:              false,
 		BuildStageArchiveOnSuccessCache:    true,
 		BuildStageArchiveOnFailureCache:    true,
@@ -460,6 +467,8 @@ func GetStageDescription(stage BuildStage) string {
 		BuildStageClearWorktree:            "Deleting all tracked and untracked files due to source fetch failure",
 		BuildStageRestoreCache:             "Restoring cache",
 		BuildStageDownloadArtifacts:        "Downloading artifacts",
+		BuildStageTimeStart:                "Starting user script timing",
+		BuildStageTimeEnd:                  "Ending user script timing",
 		BuildStageAfterScript:              "Running after_script",
 		BuildStageArchiveOnSuccessCache:    "Saving cache for successful job",
 		BuildStageArchiveOnFailureCache:    "Saving cache for failed job",
@@ -541,6 +550,12 @@ func (b *Build) executeScript(ctx context.Context, trace JobTrace, executor Exec
 
 		b.printPolicyOptions()
 
+		// Execute time_start stage before user scripts
+		err = b.executeStage(scriptCtx, BuildStageTimeStart, executor)
+		if err != nil {
+			return fmt.Errorf("time_start stage failed: %w", err)
+		}
+
 		for _, s := range b.Steps {
 			// after_script has a separate BuildStage. See common.BuildStageAfterScript
 			if s.Name == StepNameAfterScript {
@@ -550,6 +565,12 @@ func (b *Build) executeScript(ctx context.Context, trace JobTrace, executor Exec
 			if err != nil {
 				break
 			}
+		}
+
+		// Execute time_end stage after user scripts
+		timeEndErr := b.executeStage(scriptCtx, BuildStageTimeEnd, executor)
+		if timeEndErr != nil && err == nil {
+			err = fmt.Errorf("time_end stage failed: %w", timeEndErr)
 		}
 
 		switch {
