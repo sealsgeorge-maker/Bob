@@ -155,7 +155,7 @@ GitLab Runner originally executed jobs as a series of shell script phases. Each 
 - `shells/abstract.go` - Cross-platform shell script generation
 - `common/buildlogger/` - Output processing and logging
 
-### Exercise 1.1: Add Custom Build Stages
+### Exercise 2.1: Add Custom Build Stages
 
 **Goal**: Add timing instrumentation around user script execution using build stages.
 
@@ -190,7 +190,7 @@ GitLab Runner originally executed jobs as a series of shell script phases. Each 
 - Shell script generation for cross-platform compatibility
 - The relationship between Go code and generated shell scripts
 
-### Exercise 1.2: Cross-Platform Shell Generation
+### Exercise 2.2: Cross-Platform Shell Generation
 
 **Challenge**: Make your timing code work across Linux, macOS, and Windows.
 
@@ -213,7 +213,7 @@ As GitLab introduced CI/CD Steps (now Functions), Runner needed to support both 
 - Steps are converted to JSON in the `STEPS` environment variable
 - Legacy executors process this variable to execute steps
 
-### Exercise 2.1: Step Injection for Non-Native Executors
+### Exercise 3.1: Step Injection for Non-Native Executors
 
 **Goal**: Automatically inject timing steps into jobs running in shim mode.
 
@@ -243,7 +243,7 @@ As GitLab introduced CI/CD Steps (now Functions), Runner needed to support both 
 - JSON manipulation for step definitions
 - Environment variable-based job data passing
 
-### Exercise 2.2: Understanding the Shim
+### Exercise 3.2: Understanding the Shim
 
 **Deep Dive Questions**:
 1. Why does shim mode exist? What problem does it solve?
@@ -262,7 +262,7 @@ Native steps represent the future of GitLab Runner. Instead of generating shell 
 - `steps/*/step.yml` - Step definitions and specifications
 - Custom Go binaries for step implementation
 
-### Exercise 3.1: Direct Step Manipulation
+### Exercise 4.1: Direct Step Manipulation
 
 **Goal**: Inject timing steps directly into the parsed step array.
 
@@ -289,7 +289,7 @@ Native steps represent the future of GitLab Runner. Instead of generating shell 
 - Step input/output mechanisms
 - Custom step implementation patterns
 
-### Exercise 3.2: Custom Step Development
+### Exercise 4.2: Custom Step Development
 
 **Challenge**: Create a timing step that works in both shim and native modes.
 
@@ -314,7 +314,7 @@ Based on the [Script to Steps Migration Blueprint](https://gitlab.com/gitlab-com
 - **Enhanced Extensibility**: Custom execution environments
 - **Backward Compatibility**: Gradual migration path
 
-### Exercise 4.1: Envision the Migration
+### Exercise 5.1: Envision the Migration
 
 **Discussion Points**:
 1. How would build phases map to native steps?
