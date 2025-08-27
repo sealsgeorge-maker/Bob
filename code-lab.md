@@ -295,38 +295,38 @@ Native steps represent the future of GitLab Runner. Instead of generating shell 
 
 **Part A: Understanding the Step Structure**
 
-1. **Examine the timing step structure**:
+1. **Examine a real step example**: Visit the [echo-step repository](https://gitlab.com/gitlab-org/ci-cd/runner-tools/echo-step) to see how a production Go step is structured:
    ```
-   steps/timing-profile/
-   ├── main.go           # Go binary implementation
-   ├── start/
-   │   └── step.yml     # Start step specification
-   └── end/
-       └── step.yml     # End step specification
+   echo-step/
+   ├── main.go          # Go binary implementation
+   ├── step.yml         # Step specification
+   ├── Dockerfile       # Container packaging
+   └── .gitlab-ci.yml   # Build pipeline
    ```
 
-2. **Analyze the step YAML specification** (`steps/timing-profile/start/step.yml`):
+2. **Analyze the step YAML specification** (from echo-step's `step.yml`):
    ```yaml
    spec:
+     inputs:
+       echo:
+         type: string
+         default: "Hello World!"
      outputs:
-       epoch_millis:
+       echo:
          type: string
    ---
    exec:
-     work_dir: ${{step_dir}}
-     command:
-       - ../timing-profile
-       - --output-file
-       - ${{output_file}}
+     command: ["/echo-step"]
+     args: ["--output-file", "${{output_file}}", "${{inputs.echo}}"]
    ```
 
    **Key Points**:
-   - `spec` section defines inputs/outputs
-   - `exec` section specifies how to run the step
-   - `${{step_dir}}` and `${{output_file}}` are injected by the runner
-   - Command arguments pass the output file location to your binary
+   - `spec` section defines inputs/outputs with types and defaults
+   - `exec` section specifies the command and arguments
+   - `${{output_file}}` is injected by the runner for structured output
+   - `${{inputs.input_name}}` passes input values as arguments
 
-3. **Examine the Go implementation** (`steps/timing-profile/main.go`):
+3. **Study the Go implementation pattern** (from echo-step's `main.go`):
    ```go
    func main() {
        var outputFile string
@@ -334,27 +334,73 @@ Native steps represent the future of GitLab Runner. Instead of generating shell 
        flag.Parse()
        
        args := flag.Args()
+       echoText := "Hello World!"
+       if len(args) > 0 {
+           echoText = args[0]
+       }
        
-       // Create output file or use stdout
-       var output *os.File
+       // Write to output file for step results
        if outputFile != "" {
-           output, err = os.Create(outputFile)
-           // handle error
-       } else {
-           output = os.Stdout
+           file, err := os.Create(outputFile)
+           if err != nil {
+               log.Fatal(err)
+           }
+           defer file.Close()
+           
+           fmt.Fprintf(file, `{"name":"echo","value":"%s"}`, echoText)
        }
        
-       // Your step logic here
-       if len(args) == 0 {
-           // Start mode: capture timestamp
-           epochMillis := time.Now().UnixMilli()
-           fmt.Fprintf(output, `{"name":"epoch_millis","value":"%d"}`, epochMillis)
-       } else if len(args) == 1 {
-           // End mode: calculate duration
-           // ... timing calculation logic
-       }
+       // Also print to stdout for job logs
+       fmt.Printf("Echo: %s\n", echoText)
    }
    ```
+
+   **Key Pattern**:
+   - Accept `--output-file` flag for structured step output
+   - Parse command arguments for step inputs
+   - Write JSON to output file in format: `{"name":"key","value":"value"}`
+   - Print to stdout for job logs (optional)
+
+4. **Multiple step definitions, one binary**: Notice how the echo-step repository has multiple step variants:
+   ```
+   echo-step/
+   ├── main.go                    # Single Go binary
+   ├── step.yml                   # Basic echo step
+   ├── hello-world/
+   │   └── step.yml              # Hello world variant  
+   └── say-goodbye/
+       └── step.yml              # Goodbye variant
+   ```
+
+   Each `step.yml` uses the same binary but with different default inputs:
+   
+   **Basic echo** (`step.yml`):
+   ```yaml
+   spec:
+     inputs:
+       echo:
+         type: string
+         default: "Hello World!"
+   ---
+   exec:
+     command: ["/echo-step"]
+     args: ["--output-file", "${{output_file}}", "${{inputs.echo}}"]
+   ```
+   
+   **Say goodbye** (`say-goodbye/step.yml`):
+   ```yaml  
+   spec:
+     inputs:
+       echo:
+         type: string
+         default: "Goodbye World!"
+   ---
+   exec:
+     command: ["/echo-step"]
+     args: ["--output-file", "${{output_file}}", "${{inputs.echo}}"]
+   ```
+
+   **Key Learning**: One binary can power multiple step definitions by using different default values, input combinations, or argument patterns. This promotes code reuse and simpler maintenance.
 
 **Part B: Build Your Own Step**
 
