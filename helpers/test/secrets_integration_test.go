@@ -40,8 +40,6 @@ const (
 )
 
 func setupTestInstance(t *testing.T, client *api.Client) string {
-	t.Helper()
-
 	// Create JWT signer, generate JWT
 	key, err := ecdsa.GenerateKey(elliptic.P521(), rand.Reader)
 	require.NoError(t, err)
@@ -249,7 +247,6 @@ func testSecretsIntegrationVault(t *testing.T, repo string, args ...string) {
 }
 
 func assertSecretFetch(t *testing.T, url string, jwt string, name string, value string, expectFailure bool) {
-	t.Helper()
 	registry := common.GetSecretResolverRegistry()
 	resolver, err := registry.GetFor(common.Secret{
 		Vault: &common.VaultSecret{
