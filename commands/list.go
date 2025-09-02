@@ -37,3 +37,12 @@ func (c *ListCommand) Execute(context *cli.Context) {
 func init() {
 	common.RegisterCommand("list", "List all configured runners", &ListCommand{})
 }
+
+func NewListCommand() cli.Command {
+	lc := &ListCommand{}
+	return cli.Command{
+		Name:   "list",
+		Usage:  "List all configured runners",
+		Action: lc.Execute,
+	}
+}

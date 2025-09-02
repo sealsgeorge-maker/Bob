@@ -9,6 +9,7 @@ import (
 	"gitlab.com/gitlab-org/gitlab-runner/commands/internal/configfile"
 	"gitlab.com/gitlab-org/gitlab-runner/common"
 	"gitlab.com/gitlab-org/gitlab-runner/network"
+	clihelpers "gitlab.com/gitlab-org/golang-cli-helpers"
 )
 
 type ResetTokenCommand struct {
@@ -100,4 +101,16 @@ func init() {
 	common.RegisterCommand("reset-token", "reset a runner's token", &ResetTokenCommand{
 		network: network.NewGitLabClient(),
 	})
+}
+
+func NewResetTokenCommand() cli.Command {
+	rtc := &ResetTokenCommand{
+		network: network.NewGitLabClient(),
+	}
+	return cli.Command{
+		Name:   "reset-token",
+		Usage:  "reset a runner's token",
+		Action: rtc.Execute,
+		Flags:  clihelpers.GetFlagsFromStruct(&ResetTokenCommand{}),
+	}
 }

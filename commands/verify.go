@@ -9,6 +9,7 @@ import (
 	"gitlab.com/gitlab-org/gitlab-runner/commands/internal/configfile"
 	"gitlab.com/gitlab-org/gitlab-runner/common"
 	"gitlab.com/gitlab-org/gitlab-runner/network"
+	clihelpers "gitlab.com/gitlab-org/golang-cli-helpers"
 )
 
 type VerifyCommand struct {
@@ -79,4 +80,16 @@ func init() {
 	common.RegisterCommand("verify", "verify all registered runners", &VerifyCommand{
 		network: network.NewGitLabClient(),
 	})
+}
+
+func NewVerifyCommand() cli.Command {
+	vrc := &VerifyCommand{
+		network: network.NewGitLabClient(),
+	}
+	return cli.Command{
+		Name:   "verify",
+		Usage:  "verify all registered runners",
+		Action: vrc.Execute,
+		Flags:  clihelpers.GetFlagsFromStruct(vrc),
+	}
 }

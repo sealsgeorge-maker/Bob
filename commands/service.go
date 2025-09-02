@@ -232,6 +232,60 @@ func init() {
 	common.RegisterCommand("status", "get status of a service", common.CommanderFunc(RunServiceControl), flags...)
 }
 
+func NewInstallCommand() cli.Command {
+	return cli.Command{
+		Name:   "install",
+		Usage:  "install service",
+		Action: common.CommanderFunc(RunServiceControl),
+		Flags:  GetInstallFlags(),
+	}
+}
+
+func NewUninstallCommand() cli.Command {
+	return cli.Command{
+		Name:   "uninstall",
+		Usage:  "uninstall service",
+		Action: common.CommanderFunc(RunServiceControl),
+		Flags:  GetFlags(),
+	}
+}
+
+func NewStartCommand() cli.Command {
+	return cli.Command{
+		Name:   "start",
+		Usage:  "start service",
+		Action: common.CommanderFunc(RunServiceControl),
+		Flags:  GetFlags(),
+	}
+}
+
+func NewStopCommand() cli.Command {
+	return cli.Command{
+		Name:   "stop",
+		Usage:  "stop service",
+		Action: common.CommanderFunc(RunServiceControl),
+		Flags:  GetFlags(),
+	}
+}
+
+func NewRestartCommand() cli.Command {
+	return cli.Command{
+		Name:   "restart",
+		Usage:  "restart service",
+		Action: common.CommanderFunc(RunServiceControl),
+		Flags:  GetFlags(),
+	}
+}
+
+func NewStatusCommand() cli.Command {
+	return cli.Command{
+		Name:   "status",
+		Usage:  "get status of a service",
+		Action: common.CommanderFunc(RunServiceControl),
+		Flags:  GetFlags(),
+	}
+}
+
 // applyStrArg applies the named string-typed runtime argument to the service configuration in whatever way the `apply`
 // function dictates.
 func applyStrArg(c *cli.Context, argname string, rootonly bool, apply func(val string)) {

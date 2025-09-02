@@ -17,6 +17,7 @@ import (
 	"gitlab.com/gitlab-org/gitlab-runner/common"
 	"gitlab.com/gitlab-org/gitlab-runner/helpers/runner_wrapper"
 	"gitlab.com/gitlab-org/gitlab-runner/helpers/runner_wrapper/api/server"
+	clihelpers "gitlab.com/gitlab-org/golang-cli-helpers"
 )
 
 const (
@@ -103,4 +104,17 @@ func init() {
 			ProcessTerminationTimeout: runner_wrapper.DefaultTerminationTimeout,
 		},
 	)
+}
+
+func NewRunnerWrapperCommand() cli.Command {
+	rwc := &RunnerWrapperCommand{
+		GRPCListen:                defaultWrapperGRPCListen,
+		ProcessTerminationTimeout: runner_wrapper.DefaultTerminationTimeout,
+	}
+	return cli.Command{
+		Name:   "wrapper",
+		Usage:  "start multi runner service wrapped with gRPC manager server",
+		Action: rwc.Execute,
+		Flags:  clihelpers.GetFlagsFromStruct(rwc),
+	}
 }

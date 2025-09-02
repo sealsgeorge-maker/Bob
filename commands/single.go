@@ -14,6 +14,7 @@ import (
 	"gitlab.com/gitlab-org/gitlab-runner/commands/internal/configfile"
 	"gitlab.com/gitlab-org/gitlab-runner/common"
 	"gitlab.com/gitlab-org/gitlab-runner/network"
+	clihelpers "gitlab.com/gitlab-org/golang-cli-helpers"
 )
 
 type RunSingleCommand struct {
@@ -229,4 +230,16 @@ func init() {
 	common.RegisterCommand("run-single", "start single runner", &RunSingleCommand{
 		network: network.NewGitLabClient(),
 	})
+}
+
+func NewRunSingleCommand() cli.Command {
+	rsc := &RunSingleCommand{
+		network: network.NewGitLabClient(),
+	}
+	return cli.Command{
+		Name:   "run-single",
+		Usage:  "start single runner",
+		Action: rsc.Execute,
+		Flags:  clihelpers.GetFlagsFromStruct(rsc),
+	}
 }

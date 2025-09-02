@@ -10,6 +10,7 @@ import (
 	"gitlab.com/gitlab-org/gitlab-runner/commands/internal/configfile"
 	"gitlab.com/gitlab-org/gitlab-runner/common"
 	"gitlab.com/gitlab-org/gitlab-runner/network"
+	clihelpers "gitlab.com/gitlab-org/golang-cli-helpers"
 )
 
 type UnregisterCommand struct {
@@ -124,4 +125,16 @@ func init() {
 	common.RegisterCommand("unregister", "unregister specific runner", &UnregisterCommand{
 		network: network.NewGitLabClient(),
 	})
+}
+
+func NewUnregisterCommand() cli.Command {
+	urc := &UnregisterCommand{
+		network: network.NewGitLabClient(),
+	}
+	return cli.Command{
+		Name:   "unregister",
+		Usage:  "unregister specific runner",
+		Action: urc.Execute,
+		Flags:  clihelpers.GetFlagsFromStruct(urc),
+	}
 }

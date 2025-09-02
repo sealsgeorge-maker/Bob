@@ -600,3 +600,12 @@ func accessLevelValid(levels []AccessLevel, givenLevel AccessLevel) bool {
 func init() {
 	common.RegisterCommand("register", "register a new runner", newRegisterCommand())
 }
+
+func NewRegisterCommand() cli.Command {
+	rc := newRegisterCommand()
+	return cli.Command{
+		Name:   "register",
+		Usage:  "register a new runner",
+		Action: rc.Execute,
+	}
+}
