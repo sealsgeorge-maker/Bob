@@ -913,6 +913,81 @@ check_interval = 30
         run_as_group = 1000
 ```
 
+### Fix file ownership issues when running as non-root
+
+When running containers with non-root users or when using the `FF_DISABLE_UMASK_FOR_KUBERNETES_EXECUTOR=true` [feature flag](../../configuration/feature-flags.md), you might encounter file ownership issues with the build directory and home directory. This commonly manifests as:
+
+- Permission denied errors when accessing files in `/builds`
+- Git errors like "detected dubious ownership in repository"
+- Unable to create directories or files in the home directory
+
+These issues occur because:
+- When running as non-root: The directories are created with root ownership before the non-root user containers start
+- When using `FF_DISABLE_UMASK_FOR_KUBERNETES_EXECUTOR=true`: The feature flag removes the default `umask 0000` behavior, which can result in more restrictive file permissions that prevent proper access between containers
+
+**Solution**
+
+To fix these ownership issues, use an init container to set proper ownership before the build starts:
+
+```toml
+[[runners]]
+  name = "kubernetes-runner"
+  url = "https://gitlab.example.com"
+  executor = "kubernetes"
+  # Uncomment if using the feature flag
+  # environment = ["FF_DISABLE_UMASK_FOR_KUBERNETES_EXECUTOR=true"]
+  
+  [runners.kubernetes]
+    # Define a memory-based volume for the home directory
+    [[runners.kubernetes.volumes.empty_dir]]
+      name = "gitlab-runner-home"
+      mount_path = "/home/gitlab-runner"
+      medium = "Memory"
+    
+    # Use pod_spec to add an init container that fixes ownership
+    [[runners.kubernetes.pod_spec]]
+      patch_type = "merge"
+      patch = '''
+      {
+          "initContainers": [
+          {
+              "name": "fix-build-ownership",
+              "image": "alpine:3",
+              "securityContext": {
+                  "runAsUser": 0
+              },
+              "command": ["sh", "-c", "chown -R 1000:1000 /builds && chown -R 1000:1000 /home/gitlab-runner && mkdir -p /home/gitlab-runner/.config/git"],
+              "volumeMounts": [
+                  {
+                      "name": "repo",
+                      "mountPath": "/builds"
+                  },
+                  {
+                      "name": "gitlab-runner-home",
+                      "mountPath": "/home/gitlab-runner"
+                  }
+              ]
+          }
+          ]
+      }
+      '''
+    
+    # Configure security context to run as non-root
+    [runners.kubernetes.pod_security_context]
+      fs_group = 1000
+      run_as_user = 1000
+      run_as_group = 1000
+```
+
+This configuration:
+1. Creates a memory-based volume for the home directory
+2. Adds an init container that runs as root to fix ownership
+3. Sets the ownership of `/builds` and `/home/gitlab-runner` to the user that will run the build
+4. Creates necessary directories like `.config/git`
+5. Configures the pod security context to run all containers as user 1000
+
+For GitLab Runner Operator deployments, see [Matching helper container and build container user ID and group ID](../../configuration/configuring_runner_operator.md#matching-helper-container-and-build-container-user-id-and-group-id).
+
 ### Set a pull policy
 
 Use the `pull_policy` parameter in the `config.toml` file to specify a single or multiple pull policies.
