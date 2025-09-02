@@ -956,7 +956,7 @@ To fix these ownership issues, use an init container to set proper ownership bef
               "securityContext": {
                   "runAsUser": 0
               },
-              "command": ["sh", "-c", "chown -R 1000:1000 /builds && chown -R 1000:1000 /home/gitlab-runner && mkdir -p /home/gitlab-runner/.config/git"],
+              "command": ["sh", "-c", "chown -R $(id -u):$(id -g) /builds && chown -R $(id -u):$(id -g) /home/gitlab-runner && mkdir -p /home/gitlab-runner/.config/git"],
               "volumeMounts": [
                   {
                       "name": "repo",
