@@ -13,6 +13,7 @@ import (
 	"github.com/urfave/cli"
 
 	"gitlab.com/gitlab-org/gitlab-runner/common"
+	clihelpers "gitlab.com/gitlab-org/golang-cli-helpers"
 )
 
 type HealthCheckCommand struct {
@@ -110,4 +111,14 @@ func checkPort(parentCtx context.Context, addr, port string, cancel func(), done
 
 func init() {
 	common.RegisterCommand("health-check", "check health for a specific address", &HealthCheckCommand{})
+}
+
+func NewHealthCheckCommand() cli.Command {
+	hcc := &HealthCheckCommand{}
+	return cli.Command{
+		Name:   "health-check",
+		Usage:  "check health for a specific address",
+		Action: hcc.Execute,
+		Flags:  clihelpers.GetFlagsFromStruct(hcc),
+	}
 }

@@ -20,6 +20,7 @@ import (
 	"gitlab.com/gitlab-org/gitlab-runner/common"
 	url_helpers "gitlab.com/gitlab-org/gitlab-runner/helpers/url"
 	"gitlab.com/gitlab-org/gitlab-runner/log"
+	clihelpers "gitlab.com/gitlab-org/golang-cli-helpers"
 
 	"gocloud.dev/blob"
 	_ "gocloud.dev/blob/azureblob" // Needed to register the Azure driver
@@ -282,4 +283,19 @@ func init() {
 			},
 		},
 	)
+}
+
+func NewCacheExtractorCommand() cli.Command {
+	cec := &CacheExtractorCommand{
+		retryHelper: retryHelper{
+			Retry:     2,
+			RetryTime: time.Second,
+		},
+	}
+	return cli.Command{
+		Name:   "cache-extractor",
+		Usage:  "download and extract cache artifacts (internal)",
+		Action: cec.Execute,
+		Flags:  clihelpers.GetFlagsFromStruct(&cec),
+	}
 }

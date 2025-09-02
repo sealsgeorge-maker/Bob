@@ -19,6 +19,7 @@ import (
 	"gitlab.com/gitlab-org/gitlab-runner/helpers/retry"
 	"gitlab.com/gitlab-org/gitlab-runner/log"
 	"gitlab.com/gitlab-org/gitlab-runner/network"
+	clihelpers "gitlab.com/gitlab-org/golang-cli-helpers"
 )
 
 const (
@@ -261,4 +262,17 @@ func init() {
 			Name:    "artifacts",
 		},
 	)
+}
+
+func NewArtifactsUploaderCommand() cli.Command {
+	auc := &ArtifactsUploaderCommand{
+		network: network.NewGitLabClient(),
+		Name:    "artifacts",
+	}
+	return cli.Command{
+		Name:   "artifacts-uploader",
+		Usage:  "create and upload build artifacts (internal)",
+		Action: auc.Execute,
+		Flags:  clihelpers.GetFlagsFromStruct(auc),
+	}
 }

@@ -16,6 +16,7 @@ import (
 	"gitlab.com/gitlab-org/gitlab-runner/common"
 	"gitlab.com/gitlab-org/gitlab-runner/log"
 	"gitlab.com/gitlab-org/gitlab-runner/network"
+	clihelpers "gitlab.com/gitlab-org/golang-cli-helpers"
 )
 
 type ArtifactsDownloaderCommand struct {
@@ -170,4 +171,20 @@ func init() {
 			},
 		},
 	)
+}
+
+func NewArtifactsDownloaderCommand() cli.Command {
+	adc := &ArtifactsDownloaderCommand{
+		network: network.NewGitLabClient(),
+		retryHelper: retryHelper{
+			Retry:     2,
+			RetryTime: time.Second,
+		},
+	}
+	return cli.Command{
+		Name:   "artifacts-downloader",
+		Usage:  "download and extract build artifacts (internal)",
+		Action: adc.Execute,
+		Flags:  clihelpers.GetFlagsFromStruct(&adc),
+	}
 }

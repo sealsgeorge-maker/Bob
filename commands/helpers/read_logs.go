@@ -11,6 +11,7 @@ import (
 	"github.com/urfave/cli"
 
 	"gitlab.com/gitlab-org/gitlab-runner/common"
+	clihelpers "gitlab.com/gitlab-org/golang-cli-helpers"
 )
 
 const (
@@ -185,4 +186,14 @@ func init() {
 		"reads job logs from a file, used by kubernetes executor (internal)",
 		newReadLogsCommand(),
 	)
+}
+
+func NewReaderCommand() cli.Command {
+	rl := newReadLogsCommand()
+	return cli.Command{
+		Name:   "read-logs",
+		Usage:  "reads job logs from a file, used by kubernetes executor (internal)",
+		Action: rl.Execute,
+		Flags:  clihelpers.GetFlagsFromStruct(rl),
+	}
 }

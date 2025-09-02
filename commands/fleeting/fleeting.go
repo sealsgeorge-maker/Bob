@@ -145,3 +145,43 @@ func init() {
 		cli.StringFlag{Name: "config, c", EnvVar: "CONFIG_FILE", Value: commands.GetDefaultConfigFile()},
 	)
 }
+
+func NewFleetingCommand() cli.Command {
+	subcommands := []cli.Command{
+		{
+			Name:   "install",
+			Usage:  "install or update fleeting plugins",
+			Flags:  []cli.Flag{cli.BoolFlag{Name: "upgrade"}},
+			Action: install,
+		},
+		{
+			Name:   "list",
+			Usage:  "list installed plugins",
+			Action: list,
+		},
+		{
+			Name:  "login",
+			Usage: "login to container registry",
+			Flags: []cli.Flag{
+				cli.StringFlag{Name: "username"},
+				cli.StringFlag{Name: "password"},
+				cli.BoolFlag{Name: "password-stdin", Usage: "take the password from stdin"},
+			},
+			ArgsUsage: "[server]",
+			Action:    login,
+		},
+	}
+
+	return cli.Command{
+		Name:        "fleeting",
+		Usage:       "manage fleeting plugins",
+		Subcommands: subcommands,
+		Flags: []cli.Flag{
+			cli.StringFlag{
+				Name:   "config, c",
+				EnvVar: "CONFIG_FILE",
+				Value:  commands.GetDefaultConfigFile(),
+			},
+		},
+	}
+}

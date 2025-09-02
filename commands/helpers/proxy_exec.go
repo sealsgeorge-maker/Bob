@@ -16,6 +16,7 @@ import (
 
 	"gitlab.com/gitlab-org/gitlab-runner/commands/helpers/internal/store"
 	"gitlab.com/gitlab-org/gitlab-runner/common"
+	clihelpers "gitlab.com/gitlab-org/golang-cli-helpers"
 )
 
 var (
@@ -163,4 +164,14 @@ func init() {
 		"execute internal commands (internal)",
 		&ProxyExecCommand{},
 	)
+}
+
+func NewProxyExecCommand() cli.Command {
+	p := &ProxyExecCommand{}
+	return cli.Command{
+		Name:   "proxy-exec",
+		Usage:  "execute internal commands (internal)",
+		Action: p.Execute,
+		Flags:  clihelpers.GetFlagsFromStruct(p),
+	}
 }

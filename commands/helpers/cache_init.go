@@ -7,6 +7,7 @@ import (
 	"github.com/urfave/cli"
 
 	"gitlab.com/gitlab-org/gitlab-runner/common"
+	clihelpers "gitlab.com/gitlab-org/golang-cli-helpers"
 )
 
 // CacheInitCommand will take a single directory/file path and initialize it
@@ -30,4 +31,14 @@ func (c *CacheInitCommand) Execute(ctx *cli.Context) {
 
 func init() {
 	common.RegisterCommand("cache-init", "changed permissions for cache paths (internal)", &CacheInitCommand{})
+}
+
+func NewCacheInitCommand() cli.Command {
+	cic := &CacheInitCommand{}
+	return cli.Command{
+		Name:   "cache-init",
+		Usage:  "changed permissions for cache paths (internal)",
+		Action: cic.Execute,
+		Flags:  clihelpers.GetFlagsFromStruct(cic),
+	}
 }

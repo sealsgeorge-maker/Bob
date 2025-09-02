@@ -21,6 +21,7 @@ import (
 	"gitlab.com/gitlab-org/gitlab-runner/common"
 	url_helpers "gitlab.com/gitlab-org/gitlab-runner/helpers/url"
 	"gitlab.com/gitlab-org/gitlab-runner/log"
+	clihelpers "gitlab.com/gitlab-org/golang-cli-helpers"
 
 	"gocloud.dev/blob"
 	_ "gocloud.dev/blob/azureblob" // Needed to register the Azure driver
@@ -321,4 +322,19 @@ func init() {
 			},
 		},
 	)
+}
+
+func NewCacheArchiverCommand() cli.Command {
+	cac := &CacheArchiverCommand{
+		retryHelper: retryHelper{
+			Retry:     2,
+			RetryTime: time.Second,
+		},
+	}
+	return cli.Command{
+		Name:   "cache-archiver",
+		Usage:  "create and upload cache artifacts (internal)",
+		Action: cac.Execute,
+		Flags:  clihelpers.GetFlagsFromStruct(cac),
+	}
 }
