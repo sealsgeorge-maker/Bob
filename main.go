@@ -9,6 +9,9 @@ import (
 	"github.com/urfave/cli"
 	"go.uber.org/automaxprocs/maxprocs"
 
+	"gitlab.com/gitlab-org/gitlab-runner/commands"
+	"gitlab.com/gitlab-org/gitlab-runner/commands/fleeting"
+	"gitlab.com/gitlab-org/gitlab-runner/commands/helpers"
 	"gitlab.com/gitlab-org/gitlab-runner/common"
 	cli_helpers "gitlab.com/gitlab-org/gitlab-runner/helpers/cli"
 	"gitlab.com/gitlab-org/gitlab-runner/log"
@@ -19,9 +22,6 @@ import (
 	_ "gitlab.com/gitlab-org/gitlab-runner/cache/gcsv2"
 	_ "gitlab.com/gitlab-org/gitlab-runner/cache/s3"
 	_ "gitlab.com/gitlab-org/gitlab-runner/cache/s3v2"
-	_ "gitlab.com/gitlab-org/gitlab-runner/commands"
-	_ "gitlab.com/gitlab-org/gitlab-runner/commands/fleeting"
-	_ "gitlab.com/gitlab-org/gitlab-runner/commands/helpers"
 	_ "gitlab.com/gitlab-org/gitlab-runner/executors/custom"
 	_ "gitlab.com/gitlab-org/gitlab-runner/executors/docker"
 	_ "gitlab.com/gitlab-org/gitlab-runner/executors/docker/autoscaler"
@@ -69,7 +69,31 @@ func main() {
 			Email: "support@gitlab.com",
 		},
 	}
-	app.Commands = common.GetCommands()
+	app.Commands = []cli.Command{
+		commands.NewInstallCommand(),
+		commands.NewListCommand(),
+		commands.NewMultiCommand(),
+		commands.NewRegisterCommand(),
+		commands.NewResetTokenCommand(),
+		commands.NewRestartCommand(),
+		commands.NewRunnerWrapperCommand(),
+		commands.NewRunSingleCommand(),
+		commands.NewStartCommand(),
+		commands.NewStatusCommand(),
+		commands.NewStopCommand(),
+		commands.NewUninstallCommand(),
+		commands.NewUnregisterCommand(),
+		commands.NewVerifyCommand(),
+		fleeting.NewFleetingCommand(),
+		helpers.NewArtifactsDownloaderCommand(),
+		helpers.NewArtifactsUploaderCommand(),
+		helpers.NewCacheArchiverCommand(),
+		helpers.NewCacheExtractorCommand(),
+		helpers.NewCacheInitCommand(),
+		helpers.NewHealthCheckCommand(),
+		helpers.NewProxyExecCommand(),
+		helpers.NewReadLogsCommand(),
+	}
 	app.CommandNotFound = func(context *cli.Context, command string) {
 		logrus.Fatalln("Command", command, "not found.")
 	}

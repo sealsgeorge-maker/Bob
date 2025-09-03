@@ -188,7 +188,7 @@ func init() {
 	)
 }
 
-func NewReaderCommand() cli.Command {
+func NewReadLogsCommand() cli.Command {
 	rl := newReadLogsCommand()
 	return cli.Command{
 		Name:   "read-logs",
