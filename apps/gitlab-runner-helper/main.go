@@ -9,10 +9,9 @@ import (
 	"github.com/urfave/cli"
 	"go.uber.org/automaxprocs/maxprocs"
 
+	"gitlab.com/gitlab-org/gitlab-runner/commands/helpers"
 	"gitlab.com/gitlab-org/gitlab-runner/common"
 	"gitlab.com/gitlab-org/gitlab-runner/log"
-
-	_ "gitlab.com/gitlab-org/gitlab-runner/commands/helpers"
 )
 
 func init() {
@@ -42,7 +41,17 @@ func main() {
 			Email: "support@gitlab.com",
 		},
 	}
-	app.Commands = common.GetCommands()
+	app.Commands = []cli.Command{
+		helpers.NewArtifactsDownloaderCommand(),
+		helpers.NewArtifactsUploaderCommand(),
+		helpers.NewCacheArchiverCommand(),
+		helpers.NewCacheExtractorCommand(),
+		helpers.NewCacheInitCommand(),
+		helpers.NewHealthCheckCommand(),
+		helpers.NewProxyExecCommand(),
+		helpers.NewReadLogsCommand(),
+	}
+
 	app.CommandNotFound = func(context *cli.Context, command string) {
 		logrus.Fatalln("Command", command, "not found")
 	}
