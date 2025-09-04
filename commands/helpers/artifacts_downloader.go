@@ -185,6 +185,6 @@ func NewArtifactsDownloaderCommand() cli.Command {
 		Name:   "artifacts-downloader",
 		Usage:  "download and extract build artifacts (internal)",
 		Action: adc.Execute,
-		Flags:  clihelpers.GetFlagsFromStruct(&adc),
+		Flags:  clihelpers.GetFlagsFromStruct(adc),
 	}
 }

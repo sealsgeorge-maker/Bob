@@ -296,6 +296,6 @@ func NewCacheExtractorCommand() cli.Command {
 		Name:   "cache-extractor",
 		Usage:  "download and extract cache artifacts (internal)",
 		Action: cec.Execute,
-		Flags:  clihelpers.GetFlagsFromStruct(&cec),
+		Flags:  clihelpers.GetFlagsFromStruct(cec),
 	}
 }

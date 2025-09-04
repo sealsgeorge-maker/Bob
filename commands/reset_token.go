@@ -111,6 +111,6 @@ func NewResetTokenCommand() cli.Command {
 		Name:   "reset-token",
 		Usage:  "reset a runner's token",
 		Action: rtc.Execute,
-		Flags:  clihelpers.GetFlagsFromStruct(&ResetTokenCommand{}),
+		Flags:  clihelpers.GetFlagsFromStruct(rtc),
 	}
 }
