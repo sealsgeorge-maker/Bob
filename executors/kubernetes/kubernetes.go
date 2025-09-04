@@ -58,6 +58,7 @@ const (
 	buildContainerName          = "build"
 	helperContainerName         = "helper"
 	initPermissionContainerName = "init-permissions"
+	initGetSourcesContainerName = "init-get-sources"
 
 	detectShellScriptName         = "detect_shell_script"
 	pwshJSONTerminationScriptName = "terminate_with_json_script"
@@ -312,6 +313,11 @@ type executor struct {
 
 	podWatcher    podWatcher
 	newPodWatcher func(podWatcherConfig) podWatcher
+
+	// getSourceScriptSecret k8s secret used to store
+	// get sources sensitive script when using init container
+	// to pull sources (i.e. HonourEntrypoint set to true).
+	getSourceScriptSecret *api.Secret
 }
 
 type podWatcher interface {
@@ -434,6 +440,11 @@ func (s *executor) preparePullManager() (pull.Manager, error) {
 		helperContainerName:         s.options.Image.PullPolicies,
 		initPermissionContainerName: s.options.Image.PullPolicies,
 	}
+
+	if s.Config.Kubernetes.HonourEntrypoint {
+		dockerPullPoliciesPerContainer[initGetSourcesContainerName] = s.options.Image.PullPolicies
+	}
+
 	for containerName, service := range s.options.Services {
 		dockerPullPoliciesPerContainer[containerName] = service.PullPolicies
 	}
@@ -751,6 +762,16 @@ func (s *executor) setupPodLegacy(ctx context.Context) error {
 }
 
 func (s *executor) runWithAttach(cmd common.ExecutorCommand) error {
+	// If this is case then get_sources script should have already
+	// completed in the get sources init container.
+	if s.Config.Kubernetes.HonourEntrypoint && cmd.Stage == common.BuildStageGetSources {
+		s.BuildLogger.Debugln(fmt.Sprintf(
+			"Honour entrypoint enabled; skipped running stage %q, continue to next stage",
+			cmd.Stage,
+		))
+		return nil
+	}
+
 	ctx := cmd.Context
 
 	err := s.ensurePodsConfigured(ctx)
@@ -924,6 +945,14 @@ func (s *executor) buildInitContainers() ([]api.Container, error) {
 		}
 
 		initContainers = append(initContainers, permissionsInitContainer)
+	}
+
+	if s.Config.Kubernetes.HonourEntrypoint {
+		initGetSourcesContainer, err := s.buildGetSourcesInitContainer()
+		if err != nil {
+			return nil, fmt.Errorf("building init-get-sources container: %w", err)
+		}
+		initContainers = append(initContainers, initGetSourcesContainer)
 	}
 
 	return initContainers, nil
@@ -1110,6 +1139,60 @@ func (s *executor) buildUiGidCollector(os string) (api.Container, error) {
 
 	if os == helperimage.OSTypeLinux {
 		container.Command = []string{"sh", "-c", fmt.Sprintf("> %s/%s", s.RootDir(), shells.BuildUidGidFile)}
+	}
+
+	return container, nil
+}
+
+// buildGetSourcesInitContainer initializes a init container that checks out the repository.
+func (s *executor) buildGetSourcesInitContainer() (api.Container, error) {
+	shellScriptInfo := s.Shell()
+
+	script, err := common.GetShell(shellScriptInfo.Shell).GenerateScript(s.Context, common.BuildStageGetSources, *shellScriptInfo)
+	if err != nil {
+		return api.Container{}, fmt.Errorf("get sources init prepare generate script: %w", err)
+	}
+
+	kubeRequest := retry.WithFn(s, func() error {
+		// Store script in secret that is mounted on to the init container.
+		// kubeAPI: secrets, create
+		s.getSourceScriptSecret, err = s.kubeClient.CoreV1().Secrets(s.configurationOverwrites.namespace).Create(s.Context, &api.Secret{
+			ObjectMeta: metav1.ObjectMeta{
+				Name:      generateNameForK8sResources("get-sources-script" + "-" + s.Build.ProjectRealUniqueName()),
+				Labels:    s.buildLabels(),
+				Namespace: s.configurationOverwrites.namespace,
+			},
+			Type: api.SecretTypeOpaque,
+			Data: map[string][]byte{
+				"get_sources.sh": []byte(script),
+			},
+		}, metav1.CreateOptions{})
+		return err
+	})
+	if err := kubeRequest.Run(); err != nil {
+		return api.Container{}, fmt.Errorf("get sources init creating secret: %w", err)
+	}
+
+	pullPolicy, err := s.pullManager.GetPullPolicyFor(initGetSourcesContainerName)
+	if err != nil {
+		return api.Container{}, fmt.Errorf("get sources init get pull policy: %w", err)
+	}
+
+	container := api.Container{
+		Name:  initGetSourcesContainerName,
+		Image: s.getHelperImage(),
+		VolumeMounts: append(s.getVolumeMounts(), api.VolumeMount{
+			Name:      "script-volume",
+			MountPath: "/scripts",
+			ReadOnly:  true,
+		}),
+		ImagePullPolicy: pullPolicy,
+		Resources:       s.initContainerResources(),
+		SecurityContext: s.Config.Kubernetes.GetContainerSecurityContext(
+			s.Config.Kubernetes.HelperContainerSecurityContext,
+			s.defaultCapDrop()...,
+		),
+		Command: []string{"sh", "-c", fmt.Sprintf("/scripts/get_sources.sh %s\n", s.buildRedirectionCmd(shellScriptInfo.Shell))},
 	}
 
 	return container, nil
@@ -1314,6 +1397,20 @@ func (s *executor) cleanupResources() {
 			return s.kubeClient.CoreV1().
 				Secrets(s.configurationOverwrites.namespace).
 				Delete(ctx, s.credentials.Name, metav1.DeleteOptions{
+					GracePeriodSeconds: s.Config.Kubernetes.CleanupGracePeriodSeconds,
+				})
+		})
+		if err := kubeRequest.Run(); err != nil {
+			s.BuildLogger.Errorln(fmt.Sprintf("Error cleaning up secrets: %s", err.Error()))
+		}
+	}
+
+	if s.Config.Kubernetes.HonourEntrypoint {
+		kubeRequest := retry.WithFn(s, func() error {
+			// kubeAPI: secrets, delete
+			return s.kubeClient.CoreV1().
+				Secrets(s.configurationOverwrites.namespace).
+				Delete(ctx, s.getSourceScriptSecret.Name, metav1.DeleteOptions{
 					GracePeriodSeconds: s.Config.Kubernetes.CleanupGracePeriodSeconds,
 				})
 		})
@@ -1619,6 +1716,19 @@ func (s *executor) getVolumes() []api.Volume {
 		})
 	}
 
+	if s.Config.Kubernetes.HonourEntrypoint {
+		var defaultMode int32 = 0755
+		volumes = append(volumes, api.Volume{
+			Name: "script-volume",
+			VolumeSource: api.VolumeSource{
+				Secret: &api.SecretVolumeSource{
+					SecretName:  s.getSourceScriptSecret.Name,
+					DefaultMode: &defaultMode,
+				},
+			},
+		})
+	}
+
 	if s.Build.IsFeatureFlagOn(featureflags.UseLegacyKubernetesExecutionStrategy) {
 		return volumes
 	}
@@ -1870,12 +1980,16 @@ func (s *executor) setupCredentials(ctx context.Context) error {
 		return err
 	}
 
-	secret := api.Secret{}
-	secret.Name = generateNameForK8sResources(s.Build.ProjectUniqueName())
-	secret.Namespace = s.configurationOverwrites.namespace
-	secret.Type = api.SecretTypeDockercfg
-	secret.Data = map[string][]byte{}
-	secret.Data[api.DockerConfigKey] = dockerCfgContent
+	secret := api.Secret{
+		ObjectMeta: metav1.ObjectMeta{
+			Name:      generateNameForK8sResources(s.Build.ProjectUniqueName()),
+			Namespace: s.configurationOverwrites.namespace,
+		},
+		Type: api.SecretTypeDockercfg,
+		Data: map[string][]byte{
+			api.DockerConfigKey: dockerCfgContent,
+		},
+	}
 
 	s.credentials, err = retry.WithValueFn(s, func() (*api.Secret, error) {
 		return s.requestSecretCreation(ctx, &secret, s.configurationOverwrites.namespace)
@@ -2586,18 +2700,31 @@ func (s *executor) setOwnerReferencesForResources(ctx context.Context, ownerRefe
 		return nil
 	}
 
+	valFunc := func(secret *api.Secret) func() (*api.Secret, error) {
+		return func() (*api.Secret, error) {
+			credentials := secret.DeepCopy()
+			credentials.SetOwnerReferences(ownerReferences)
+
+			// kubeAPI: secrets, update
+			return s.kubeClient.CoreV1().
+				Secrets(s.configurationOverwrites.namespace).
+				Update(ctx, credentials, metav1.UpdateOptions{})
+		}
+	}
+
 	var err error
-	s.credentials, err = retry.WithValueFn(s, func() (*api.Secret, error) {
-		credentials := s.credentials.DeepCopy()
-		credentials.SetOwnerReferences(ownerReferences)
+	s.credentials, err = retry.WithValueFn(s, valFunc(s.credentials)).Run()
+	if err != nil {
+		return err
+	}
 
-		// kubeAPI: secrets, update
-		return s.kubeClient.CoreV1().
-			Secrets(s.configurationOverwrites.namespace).
-			Update(ctx, credentials, metav1.UpdateOptions{})
-	}).Run()
-
-	return err
+	if s.Config.Kubernetes.HonourEntrypoint {
+		s.getSourceScriptSecret, err = retry.WithValueFn(s, valFunc(s.getSourceScriptSecret)).Run()
+		if err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func (s *executor) buildPodReferences() []metav1.OwnerReference {

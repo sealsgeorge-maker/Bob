@@ -23,6 +23,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/jpillora/backoff"
 	"github.com/sirupsen/logrus"
 	"github.com/stretchr/testify/assert"
@@ -3097,6 +3098,7 @@ func TestSetupCredentials(t *testing.T) {
 
 			ex := newExecutor()
 			ex.kubeClient = fakeKubeClient
+			ex.AbstractExecutor.ExecutorOptions.Shell.User = "unknown" // Otherwise if will pick up current user home directory
 			ex.AbstractExecutor.Config.RunnerSettings.Kubernetes.Namespace = "default"
 			ex.AbstractExecutor.Build = &common.Build{
 				JobResponse: common.JobResponse{
@@ -9089,6 +9091,170 @@ func TestGetSecurityContextWithUidGid(t *testing.T) {
 				assert.Equal(t, *tt.expectedRunAsGroup, *ctx.RunAsGroup)
 			} else {
 				assert.Nil(t, ctx.RunAsGroup)
+			}
+		})
+	}
+}
+
+func TestExecutor_buildGetSourcesInitContainer(t *testing.T) {
+	helperImageInfo, err := helperimage.Get(common.AppVersion.Version, helperimage.Config{
+		OSType:       helperimage.OSTypeLinux,
+		Architecture: "amd64",
+	})
+	require.NoError(t, err)
+
+	testCases := []struct {
+		name              string
+		setup             func(t *testing.T) (*testclient.Clientset, *pull.MockManager)
+		submoduleStrategy string
+		expectedErr       string
+		expectedCtr       api.Container
+	}{
+		{
+			name: "success",
+			setup: func(t *testing.T) (*testclient.Clientset, *pull.MockManager) {
+				t.Helper()
+				mockPullPolicyManager := pull.NewMockManager(t)
+				mockPullPolicyManager.On("GetPullPolicyFor", "init-get-sources").Return(api.PullNever, nil)
+				return testclient.NewSimpleClientset(), mockPullPolicyManager
+			},
+			submoduleStrategy: "none",
+			expectedCtr: api.Container{
+				Name:    initGetSourcesContainerName,
+				Image:   helperImageInfo.String(),
+				Command: []string{"sh", "-c", "/scripts/get_sources.sh 2>&1 | tee -a /logs-0-0/output.log\n"},
+				Resources: api.ResourceRequirements{
+					Limits:   api.ResourceList{},
+					Requests: api.ResourceList{},
+				},
+				VolumeMounts: []api.VolumeMount{
+					{
+						Name:      "scripts",
+						MountPath: "/scripts-0-0",
+					},
+					{
+						Name:      "logs",
+						MountPath: "/logs-0-0",
+					},
+					{
+						Name:      "repo",
+						MountPath: "/builds",
+					},
+					{
+						Name:      "script-volume",
+						MountPath: "/scripts",
+						ReadOnly:  true,
+					},
+				},
+				SecurityContext: &api.SecurityContext{
+					Capabilities: &api.Capabilities{
+						Drop: []api.Capability{"NET_RAW"},
+					},
+				},
+				ImagePullPolicy: api.PullNever,
+			},
+		},
+		{
+			name: "failed to create script",
+			setup: func(t *testing.T) (*testclient.Clientset, *pull.MockManager) {
+				t.Helper()
+				return testclient.NewSimpleClientset(), pull.NewMockManager(t)
+			},
+			submoduleStrategy: "invalid",
+			expectedErr:       "get sources init prepare generate script",
+		},
+		{
+			name: "failed to create secret",
+			setup: func(t *testing.T) (*testclient.Clientset, *pull.MockManager) {
+				fakeClient := testclient.NewSimpleClientset()
+				fakeClient.Fake.PrependReactor("create", "secrets", func(action k8stesting.Action) (handled bool, ret kuberuntime.Object, err error) {
+					return true, nil, errors.New("already exists")
+				})
+				return fakeClient, pull.NewMockManager(t)
+			},
+			submoduleStrategy: "none",
+			expectedErr:       "get sources init creating secret: already exists",
+		},
+		{
+			name: "failed to get pull policy",
+			setup: func(t *testing.T) (*testclient.Clientset, *pull.MockManager) {
+				t.Helper()
+				mockPullPolicyManager := pull.NewMockManager(t)
+				mockPullPolicyManager.On("GetPullPolicyFor", "init-get-sources").Return(api.PullNever, errors.New("error"))
+				return testclient.NewSimpleClientset(), mockPullPolicyManager
+			},
+			submoduleStrategy: "none",
+			expectedErr:       "get sources init get pull policy",
+		},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			runnerConfig := &common.RunnerConfig{
+				RunnerSettings: common.RunnerSettings{
+					Kubernetes: &common.KubernetesConfig{
+						Image:       "alpine:3.14",
+						HelperImage: helperImageInfo.String(),
+						PullPolicy:  common.StringOrArray{common.PullPolicyIfNotPresent},
+						PodLabels:   map[string]string{"test": "test"},
+						Namespace:   "test",
+					},
+				},
+			}
+
+			executor := newExecutor()
+			executor.AbstractExecutor.Build = &common.Build{
+				JobResponse: common.JobResponse{
+					GitInfo: common.GitInfo{
+						Sha: uuid.NewString(),
+					},
+					Variables: common.JobVariables{
+						{Key: "GIT_SUBMODULE_STRATEGY", Value: tc.submoduleStrategy, Public: true},
+					},
+				},
+				Runner: runnerConfig,
+			}
+			executor.AbstractExecutor.Context = t.Context()
+			executor.getKubeConfig = func(conf *common.KubernetesConfig, overwrites *overwrites) (*restclient.Config, error) {
+				return &restclient.Config{}, nil
+			}
+
+			mockTrace := buildlogger.NewMockTrace(t)
+			mockTrace.EXPECT().IsStdout().Return(true).Once()
+			mockTrace.EXPECT().Write(mock.Anything).Return(0, nil)
+
+			prepareOptions := common.ExecutorPrepareOptions{
+				Config:      executor.Build.Runner,
+				Context:     t.Context(),
+				Build:       executor.Build,
+				BuildLogger: buildlogger.New(mockTrace, logrus.WithFields(logrus.Fields{}), buildlogger.Options{}),
+			}
+
+			err := executor.Prepare(prepareOptions)
+			require.NoError(t, err)
+
+			fakeKubeClient, mockPullPolicyManager := tc.setup(t)
+			executor.kubeClient = fakeKubeClient
+			executor.pullManager = mockPullPolicyManager
+
+			ctr, err := executor.buildGetSourcesInitContainer()
+
+			if tc.expectedErr != "" {
+				assert.Error(t, err)
+				assert.ErrorContains(t, err, tc.expectedErr)
+			} else {
+				assert.NoError(t, err)
+				secrets := getActionObjects[*api.Secret](fakeKubeClient.Actions(), "create")
+				require.Len(t, secrets, 1, "expected exactly one secret to be created")
+
+				secret := secrets[0]
+				assert.Contains(t, secret.Name, "get-sources-script")
+				assert.Equal(t, runnerConfig.Kubernetes.Namespace, secret.Namespace)
+				assert.Equal(t, api.SecretTypeOpaque, secret.Type)
+				assert.Contains(t, secret.Data, "get_sources.sh")
+				assert.NotEmpty(t, secret.Data["get_sources.sh"])
+				assert.Equal(t, tc.expectedCtr, ctr)
 			}
 		})
 	}
