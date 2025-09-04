@@ -15,7 +15,6 @@ import (
 	"gitlab.com/ajwalker/phrasestream/addmask"
 
 	"gitlab.com/gitlab-org/gitlab-runner/commands/helpers/internal/store"
-	"gitlab.com/gitlab-org/gitlab-runner/common"
 	clihelpers "gitlab.com/gitlab-org/golang-cli-helpers"
 )
 
@@ -156,14 +155,6 @@ func bootstrap(dst string) error {
 	}
 
 	return nil
-}
-
-func init() {
-	common.RegisterCommand(
-		"proxy-exec",
-		"execute internal commands (internal)",
-		&ProxyExecCommand{},
-	)
 }
 
 func NewProxyExecCommand() cli.Command {

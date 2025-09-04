@@ -159,20 +159,6 @@ func openArchive(filename string) (*os.File, int64, archive.Format, error) {
 	return f, fi.Size(), format, nil
 }
 
-func init() {
-	common.RegisterCommand(
-		"artifacts-downloader",
-		"download and extract build artifacts (internal)",
-		&ArtifactsDownloaderCommand{
-			network: network.NewGitLabClient(),
-			retryHelper: retryHelper{
-				Retry:     2,
-				RetryTime: time.Second,
-			},
-		},
-	)
-}
-
 func NewArtifactsDownloaderCommand() cli.Command {
 	adc := &ArtifactsDownloaderCommand{
 		network: network.NewGitLabClient(),

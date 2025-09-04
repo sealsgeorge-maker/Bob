@@ -220,18 +220,6 @@ func GetInstallFlags() []cli.Flag {
 	return installFlags
 }
 
-func init() {
-	flags := GetFlags()
-	installFlags := GetInstallFlags()
-
-	common.RegisterCommand("install", "install service", common.CommanderFunc(RunServiceControl), installFlags...)
-	common.RegisterCommand("uninstall", "uninstall service", common.CommanderFunc(RunServiceControl), flags...)
-	common.RegisterCommand("start", "start service", common.CommanderFunc(RunServiceControl), flags...)
-	common.RegisterCommand("stop", "stop service", common.CommanderFunc(RunServiceControl), flags...)
-	common.RegisterCommand("restart", "restart service", common.CommanderFunc(RunServiceControl), flags...)
-	common.RegisterCommand("status", "get status of a service", common.CommanderFunc(RunServiceControl), flags...)
-}
-
 func NewInstallCommand() cli.Command {
 	return cli.Command{
 		Name:   "install",

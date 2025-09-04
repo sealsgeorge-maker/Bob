@@ -1492,24 +1492,6 @@ func (mr *RunCommand) Collect(ch chan<- prometheus.Metric) {
 	mr.runnerWorkerProcessingFailure.Collect(ch)
 }
 
-func init() {
-	apiRequestsCollector := network.NewAPIRequestsCollector()
-
-	cmd := &RunCommand{
-		ServiceName:          defaultServiceName,
-		network:              network.NewGitLabClientWithAPIRequestsCollector(apiRequestsCollector),
-		apiRequestsCollector: apiRequestsCollector,
-		prometheusLogHook:    prometheus_helper.NewLogHook(),
-		failuresCollector:    prometheus_helper.NewFailuresCollector(),
-		healthHelper:         newHealthHelper(),
-		buildsHelper:         newBuildsHelper(),
-		runAt:                runAt,
-		reloadConfigInterval: common.ReloadConfigInterval,
-	}
-
-	common.RegisterCommand("run", "run multi runner service", cmd)
-}
-
 func NewMultiCommand() cli.Command {
 	apiRequestsCollector := network.NewAPIRequestsCollector()
 

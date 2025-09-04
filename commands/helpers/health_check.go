@@ -12,7 +12,6 @@ import (
 	"github.com/sirupsen/logrus"
 	"github.com/urfave/cli"
 
-	"gitlab.com/gitlab-org/gitlab-runner/common"
 	clihelpers "gitlab.com/gitlab-org/golang-cli-helpers"
 )
 
@@ -107,10 +106,6 @@ func checkPort(parentCtx context.Context, addr, port string, cancel func(), done
 		fmt.Printf("dial succeeded on %s:%s. Exiting...\n", addr, port)
 		return
 	}
-}
-
-func init() {
-	common.RegisterCommand("health-check", "check health for a specific address", &HealthCheckCommand{})
 }
 
 func NewHealthCheckCommand() cli.Command {

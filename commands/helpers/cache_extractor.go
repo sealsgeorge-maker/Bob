@@ -17,7 +17,6 @@ import (
 
 	"gitlab.com/gitlab-org/gitlab-runner/commands/helpers/archive"
 	"gitlab.com/gitlab-org/gitlab-runner/commands/helpers/meter"
-	"gitlab.com/gitlab-org/gitlab-runner/common"
 	url_helpers "gitlab.com/gitlab-org/gitlab-runner/helpers/url"
 	"gitlab.com/gitlab-org/gitlab-runner/log"
 	clihelpers "gitlab.com/gitlab-org/golang-cli-helpers"
@@ -270,19 +269,6 @@ func (c *CacheExtractorCommand) Execute(cliContext *cli.Context) {
 func warningln(args interface{}) {
 	logrus.Warningln(args)
 	logrus.Exit(1)
-}
-
-func init() {
-	common.RegisterCommand(
-		"cache-extractor",
-		"download and extract cache artifacts (internal)",
-		&CacheExtractorCommand{
-			retryHelper: retryHelper{
-				Retry:     2,
-				RetryTime: time.Second,
-			},
-		},
-	)
 }
 
 func NewCacheExtractorCommand() cli.Command {

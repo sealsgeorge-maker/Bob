@@ -253,17 +253,6 @@ func (c *ArtifactsUploaderCommand) normalizeArgs() {
 	}
 }
 
-func init() {
-	common.RegisterCommand(
-		"artifacts-uploader",
-		"create and upload build artifacts (internal)",
-		&ArtifactsUploaderCommand{
-			network: network.NewGitLabClient(),
-			Name:    "artifacts",
-		},
-	)
-}
-
 func NewArtifactsUploaderCommand() cli.Command {
 	auc := &ArtifactsUploaderCommand{
 		network: network.NewGitLabClient(),

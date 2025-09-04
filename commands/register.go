@@ -597,10 +597,6 @@ func accessLevelValid(levels []AccessLevel, givenLevel AccessLevel) bool {
 	return false
 }
 
-func init() {
-	common.RegisterCommand("register", "register a new runner", newRegisterCommand())
-}
-
 func NewRegisterCommand() cli.Command {
 	rc := newRegisterCommand()
 	return cli.Command{

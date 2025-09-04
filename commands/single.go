@@ -226,12 +226,6 @@ func (r *RunSingleCommand) getShutdownTimeout() time.Duration {
 	return common.DefaultShutdownTimeout
 }
 
-func init() {
-	common.RegisterCommand("run-single", "start single runner", &RunSingleCommand{
-		network: network.NewGitLabClient(),
-	})
-}
-
 func NewRunSingleCommand() cli.Command {
 	rsc := &RunSingleCommand{
 		network: network.NewGitLabClient(),

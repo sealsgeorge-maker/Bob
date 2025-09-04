@@ -14,7 +14,6 @@ import (
 	"github.com/sirupsen/logrus"
 	"github.com/urfave/cli"
 
-	"gitlab.com/gitlab-org/gitlab-runner/common"
 	"gitlab.com/gitlab-org/gitlab-runner/helpers/runner_wrapper"
 	"gitlab.com/gitlab-org/gitlab-runner/helpers/runner_wrapper/api/server"
 	clihelpers "gitlab.com/gitlab-org/golang-cli-helpers"
@@ -94,16 +93,6 @@ func (c *RunnerWrapperCommand) createListener() (net.Listener, error) {
 	default:
 		return nil, fmt.Errorf("%w: %s", errUnsupportedGRPCAddressScheme, uri.Scheme)
 	}
-}
-
-func init() {
-	common.RegisterCommand(
-		"wrapper", "start multi runner service wrapped with gRPC manager server",
-		&RunnerWrapperCommand{
-			GRPCListen:                defaultWrapperGRPCListen,
-			ProcessTerminationTimeout: runner_wrapper.DefaultTerminationTimeout,
-		},
-	)
 }
 
 func NewRunnerWrapperCommand() cli.Command {

@@ -97,12 +97,6 @@ func (c *ResetTokenCommand) Execute(_context *cli.Context) {
 	log.Println("Updated")
 }
 
-func init() {
-	common.RegisterCommand("reset-token", "reset a runner's token", &ResetTokenCommand{
-		network: network.NewGitLabClient(),
-	})
-}
-
 func NewResetTokenCommand() cli.Command {
 	rtc := &ResetTokenCommand{
 		network: network.NewGitLabClient(),

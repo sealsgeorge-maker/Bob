@@ -5,7 +5,6 @@ import (
 	"github.com/urfave/cli"
 
 	"gitlab.com/gitlab-org/gitlab-runner/commands/internal/configfile"
-	"gitlab.com/gitlab-org/gitlab-runner/common"
 )
 
 type ListCommand struct {
@@ -32,10 +31,6 @@ func (c *ListCommand) Execute(context *cli.Context) {
 			"URL":      runner.RunnerCredentials.URL,
 		}).Println(runner.Name)
 	}
-}
-
-func init() {
-	common.RegisterCommand("list", "List all configured runners", &ListCommand{})
 }
 
 func NewListCommand() cli.Command {

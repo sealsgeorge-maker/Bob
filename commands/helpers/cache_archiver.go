@@ -311,19 +311,6 @@ func split(raw []string) map[string]string {
 	return data
 }
 
-func init() {
-	common.RegisterCommand(
-		"cache-archiver",
-		"create and upload cache artifacts (internal)",
-		&CacheArchiverCommand{
-			retryHelper: retryHelper{
-				Retry:     2,
-				RetryTime: time.Second,
-			},
-		},
-	)
-}
-
 func NewCacheArchiverCommand() cli.Command {
 	cac := &CacheArchiverCommand{
 		retryHelper: retryHelper{

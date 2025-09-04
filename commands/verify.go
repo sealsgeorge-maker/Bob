@@ -76,12 +76,6 @@ func (c *VerifyCommand) Execute(context *cli.Context) {
 	logrus.Println("Updated", c.ConfigFile)
 }
 
-func init() {
-	common.RegisterCommand("verify", "verify all registered runners", &VerifyCommand{
-		network: network.NewGitLabClient(),
-	})
-}
-
 func NewVerifyCommand() cli.Command {
 	vrc := &VerifyCommand{
 		network: network.NewGitLabClient(),
