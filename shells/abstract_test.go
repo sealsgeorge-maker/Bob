@@ -755,7 +755,7 @@ func TestAbstractShell_handleGetSourcesStrategy(t *testing.T) {
 					credHelperPath := ""
 					if build.IsFeatureFlagOn(featureflags.GitURLsWithoutTokens) {
 						expectedRepoURI = cleanedRepoURI
-						credHelperPath = expectGitCredHelperSetup(mockShellWriter, repoHostURI)
+						credHelperPath = expectGitCredHelperSetup(mockShellWriter, repoHostURI, info.RunnerCommand)
 					}
 
 					// additional specific expectations per test case
@@ -783,12 +783,12 @@ func TestAbstractShell_writeGetSourcesScript(t *testing.T) {
 			testCases := []struct {
 				name     string
 				strategy common.GitStrategy
-				setup    func(t *testing.T) ShellWriter
+				setup    func(t *testing.T, info common.ShellScriptInfo) ShellWriter
 			}{
 				{
 					name:     "strategy none",
 					strategy: common.GitNone,
-					setup: func(t *testing.T) ShellWriter {
+					setup: func(t *testing.T, _ common.ShellScriptInfo) ShellWriter {
 						msw := NewMockShellWriter(t)
 						msw.EXPECT().Variable(mock.Anything)
 						msw.EXPECT().TmpFile("gitlab_runner_env").Return("path/to/env/file").Once()
@@ -807,7 +807,7 @@ func TestAbstractShell_writeGetSourcesScript(t *testing.T) {
 				{
 					name:     "strategy empty",
 					strategy: common.GitEmpty,
-					setup: func(t *testing.T) ShellWriter {
+					setup: func(t *testing.T, _ common.ShellScriptInfo) ShellWriter {
 						msw := NewMockShellWriter(t)
 						msw.EXPECT().Variable(mock.Anything)
 						msw.EXPECT().TmpFile("gitlab_runner_env").Return("path/to/env/file").Once()
@@ -827,7 +827,7 @@ func TestAbstractShell_writeGetSourcesScript(t *testing.T) {
 				{
 					name:     "strategy clone",
 					strategy: common.GitClone,
-					setup: func(t *testing.T) ShellWriter {
+					setup: func(t *testing.T, info common.ShellScriptInfo) ShellWriter {
 						msw := NewMockShellWriter(t)
 						msw.EXPECT().Variable(mock.Anything)
 						msw.EXPECT().TmpFile("gitlab_runner_env").Return("path/to/env/file").Once()
@@ -878,7 +878,7 @@ func TestAbstractShell_writeGetSourcesScript(t *testing.T) {
 							msw.EXPECT().EndIf().Once()
 						}
 						if useJobTokenFromEnv {
-							helperPath := expectGitCredHelperSetup(msw, "https://repo-url")
+							helperPath := expectGitCredHelperSetup(msw, "https://repo-url", info.RunnerCommand)
 							msw.EXPECT().Command("git", "config", "include.path", helperPath)
 						}
 						return msw
@@ -887,7 +887,7 @@ func TestAbstractShell_writeGetSourcesScript(t *testing.T) {
 				{
 					name:     "strategy fetch",
 					strategy: common.GitFetch,
-					setup: func(t *testing.T) ShellWriter {
+					setup: func(t *testing.T, info common.ShellScriptInfo) ShellWriter {
 						msw := NewMockShellWriter(t)
 						msw.EXPECT().Variable(mock.Anything)
 						msw.EXPECT().TmpFile("gitlab_runner_env").Return("path/to/env/file").Once()
@@ -933,7 +933,7 @@ func TestAbstractShell_writeGetSourcesScript(t *testing.T) {
 							msw.EXPECT().EndIf().Once()
 						}
 						if useJobTokenFromEnv {
-							helperPath := expectGitCredHelperSetup(msw, "https://repo-url")
+							helperPath := expectGitCredHelperSetup(msw, "https://repo-url", info.RunnerCommand)
 							msw.EXPECT().Command("git", "config", "include.path", helperPath)
 						}
 						return msw
@@ -945,7 +945,8 @@ func TestAbstractShell_writeGetSourcesScript(t *testing.T) {
 				t.Run(tc.name+" with shell "+shell+" use job token from env "+fmt.Sprintf("%t", useJobTokenFromEnv), func(t *testing.T) {
 					// Arrange
 					info := common.ShellScriptInfo{
-						Shell: shell,
+						RunnerCommand: "some-runner-command",
+						Shell:         shell,
 						Build: &common.Build{
 							JobResponse: common.JobResponse{
 								Token: "some-token",
@@ -980,7 +981,7 @@ func TestAbstractShell_writeGetSourcesScript(t *testing.T) {
 						PreGetSourcesScript:  "config pre_get_sources",
 						PostGetSourcesScript: "config post_get_sources",
 					}
-					msw := tc.setup(t)
+					msw := tc.setup(t, info)
 					shell := new(AbstractShell)
 
 					// Act
@@ -3623,16 +3624,15 @@ func expectFileCleanup(shellWriter *MockShellWriter, dir string, withSubmodules 
 	shellWriter.EXPECT().RmFilesRecursive(dir+"/refs", "*.lock").Once()
 }
 
-func expectGitCredHelperSetup(shellWriter *MockShellWriter, remoteURL string) string {
+func expectGitCredHelperSetup(shellWriter *MockShellWriter, remoteURL, runnerCommand string) string {
 	someHelperPath := "/some/path/cred-helper.conf"
 
 	expectedCredSection := "credential." + remoteURL
-	expectedUsername := "gitlab-ci-token"
 
 	shellWriter.EXPECT().TmpFile(mock.Anything).Return(someHelperPath).Once()
 
 	shellWriter.EXPECT().RmFile(someHelperPath).Once()
-	shellWriter.EXPECT().SetupGitCredHelper(someHelperPath, expectedCredSection, expectedUsername).Once()
+	shellWriter.EXPECT().SetupGitCredHelper(someHelperPath, expectedCredSection, runnerCommand).Once()
 
 	return someHelperPath
 }
@@ -3762,6 +3762,7 @@ func TestAbstractShell_writeGitCleanup(t *testing.T) {
 							shell := new(AbstractShell)
 
 							info := common.ShellScriptInfo{
+								RunnerCommand: "some-runner-command",
 								Build: &common.Build{
 									JobResponse: common.JobResponse{
 										Variables: common.JobVariables{
@@ -3798,7 +3799,7 @@ func TestAbstractShell_writeGitCleanup(t *testing.T) {
 								}
 
 								if info.Build.IsFeatureFlagOn(featureflags.GitURLsWithoutTokens) {
-									credConfigFile := expectGitCredHelperSetup(sw, "https://repo-url")
+									credConfigFile := expectGitCredHelperSetup(sw, "https://repo-url", info.RunnerCommand)
 									sw.EXPECT().Command("git", "config", "include.path", credConfigFile).Once()
 								}
 

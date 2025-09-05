@@ -14,6 +14,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"slices"
 	"strings"
@@ -2343,9 +2344,23 @@ func TestCredSetup(t *testing.T) {
 				// git cred helper is setup in the helper & build container
 				for _, marker := range []string{markerForHelper, markerForBuild} {
 					gitConfig := extractGitConfig(out, marker)
-					assert.Contains(t, gitConfig, "credential."+remoteHost+".username=gitlab-ci-token", "should contain a username setting")
-					assert.Contains(t, gitConfig, "credential."+remoteHost+".helper=!", "should contain a credential helper")
-					assert.NotContains(t, gitConfig, "remote.origin.url=https://gitlab-ci-token:", "the origin URL should not contain any auth data")
+					assert.NotContains(t, gitConfig, "credential."+remoteHost+".username=", "(%s) should not contain a username setting (because that is managed by the cred helper)", marker)
+
+					helperSectionRE := regexp.QuoteMeta("credential." + remoteHost + ".helper=")
+					var helperConfigRE string
+					assert.NotRegexp(t, helperSectionRE+"$", gitConfig, "(%s) should contain helper reset", marker)
+					if runtime.GOOS == shells.OSWindows {
+						// #helper# credential.https://gitlab.com.helper=
+						// #helper# credential.https://gitlab.com.helper=c:/tmp/test_executor3774810535/gitlab-runner-integration.exe git-cred-helper
+						helperConfigRE = helperSectionRE + `[cC]:/.*gitlab-runner-integration.exe git-cred-helper\r?\n`
+					} else {
+						// #helper# credential.https://gitlab.com.helper=
+						// #helper# credential.https://gitlab.com.helper=/tmp/test_executor3774810535/gitlab-runner-integration git-cred-helper
+						helperConfigRE = helperSectionRE + `/.*/gitlab-runner-integration git-cred-helper\n`
+					}
+					assert.Regexp(t, helperConfigRE, gitConfig, "(%s) should contain the absolute path to the helper", marker)
+
+					assert.NotContains(t, gitConfig, "remote.origin.url=https://gitlab-ci-token:", "(%s) the origin URL should not contain any auth data", marker)
 				}
 
 				// pre get-source: gitlab-ci-token password comes from the 1st global credential helper
@@ -2368,9 +2383,9 @@ func TestCredSetup(t *testing.T) {
 				// git cred helper is neither setup in the helper or build container
 				for _, marker := range []string{markerForHelper, markerForBuild} {
 					gitConfig := extractGitConfig(out, marker)
-					assert.NotContains(t, gitConfig, "credential."+remoteHost+".username=gitlab-ci-token", "should not contain a username setting")
-					assert.NotContains(t, gitConfig, "credential."+remoteHost+".helper=!", "should not contain a credential helper")
-					assert.Contains(t, gitConfig, "remote.origin.url=https://gitlab-ci-token:", "should contain the origin URL including auth data")
+					assert.NotContains(t, gitConfig, "credential."+remoteHost+".username=", "(%s) should not contain a username setting", marker)
+					assert.NotContains(t, gitConfig, "credential."+remoteHost+".helper=", "(%s) should not contain a credential helper", marker)
+					assert.Contains(t, gitConfig, "remote.origin.url=https://gitlab-ci-token:", "(%s) should contain the origin URL including auth data", marker)
 				}
 
 				// pre get-source: gitlab-ci-token password comes from the 1st global credential helper

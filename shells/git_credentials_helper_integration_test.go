@@ -11,14 +11,13 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"gitlab.com/gitlab-org/gitlab-runner/common/buildtest"
 	"gitlab.com/gitlab-org/gitlab-runner/helpers"
 	"gitlab.com/gitlab-org/gitlab-runner/shells"
 	"gitlab.com/gitlab-org/gitlab-runner/shells/shellstest"
 )
 
 func TestGitCredHelper(t *testing.T) {
-	const defaultUser = "fallback-user"
-
 	// `git credential fill` without protocol or host does not work but errors out,
 	// so we don't even test for that.
 
@@ -28,43 +27,34 @@ func TestGitCredHelper(t *testing.T) {
 		expectedCreds string
 		expectedErr   string
 	}{
-		"token set, default user": {
+		"token set": {
 			jobToken:    "blipp blupp",
 			credRequest: "host=some-host\nprotocol=https",
 			expectedCreds: "" +
 				"protocol=https\n" +
 				"host=some-host\n" +
-				"username=" + defaultUser + "\n" +
+				"username=gitlab-ci-token\n" +
 				"password=blipp blupp\n",
 		},
-		"token set, explicit user": {
-			jobToken:    "blipp blupp",
-			credRequest: "username=some-user\nhost=some-host\nprotocol=https",
-			expectedCreds: "" +
-				"protocol=https\n" +
-				"host=some-host\n" +
-				"username=some-user\n" +
-				"password=blipp blupp\n",
-		},
-		"token not set, default user": {
+		"token not set": {
 			credRequest: "host=some-host\nprotocol=https",
 			expectedCreds: "" +
 				"protocol=https\n" +
 				"host=some-host\n" +
-				"username=" + defaultUser + "\n" +
-				"password=\n",
-		},
-		"token not set, explicit user": {
-			credRequest: "username=some-user\nhost=some-host\nprotocol=https",
-			expectedCreds: "" +
-				"protocol=https\n" +
-				"host=some-host\n" +
-				"username=some-user\n" +
+				"username=gitlab-ci-token\n" +
 				"password=\n",
 		},
 	}
 
 	const credReqFile = "credReq.tmp"
+
+	binDir, err := os.MkdirTemp("", t.Name()+" deliberately with spaces *")
+	require.NoError(t, err, "creating the temporary binary dir")
+	t.Cleanup(func() {
+		require.NoError(t, os.RemoveAll(binDir), "removing the temporary binary dir")
+	})
+
+	helperBin := buildtest.MustBuildBinary("../apps/gitlab-runner-helper", filepath.Join(binDir, "some helper binary  "))
 
 	for tn, tc := range tests {
 		t.Run(tn, func(t *testing.T) {
@@ -89,7 +79,7 @@ func TestGitCredHelper(t *testing.T) {
 				conf := filepath.Join(tmpDir, ".git", "config")
 
 				// set up the cred helper
-				w.SetupGitCredHelper(conf, "credential", defaultUser)
+				w.SetupGitCredHelper(conf, "credential", helperBin)
 				// dump the whole local config
 				w.Command("git", "config", "--local", "--list")
 				// run cred fill in a shell agnostic way:

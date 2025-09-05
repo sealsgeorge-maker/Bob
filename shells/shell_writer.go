@@ -16,9 +16,9 @@ type ShellWriter interface {
 	CheckForErrors()
 
 	// SetupGitCredHelper sets up a credential helper in the confFile.
-	// This helper pulls out the job token from the environment.
+	// This helper calls the gitlab-runner(-helper) binary to produce auth data.
 	// It disables any other helper, by replacing all with "", thus global or system helpers won't run.
-	SetupGitCredHelper(confFile, section, user string)
+	SetupGitCredHelper(confFile, section, runnerCommand string)
 
 	IfDirectory(path string)
 	IfFile(file string)

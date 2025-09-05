@@ -272,18 +272,16 @@ func (p *PsWriter) Command(command string, arguments ...string) {
 	p.checkErrorLevel()
 }
 
-// SetupGitCredHelper is the powershell implementation of setting up the runner's default cred helper, which pulls out
-// the job token from the environment.
+// SetupGitCredHelper is the powershell implementation of setting up the runner's default cred helper, which uses the
+// runner-helper binary to pull out the CI job token from the environment.
 // For different editions/versions of powershell, we need to pass args differently, however we only have the version
 // information at runtime.
-func (p *PsWriter) SetupGitCredHelper(confFile, section, user string) {
+func (p *PsWriter) SetupGitCredHelper(confFile, section, runnerCommand string) {
 	helperSection := psSingleQuote(section + ".helper")
-	userSection := psSingleQuote(section + ".username")
 	confFile = p.resolvePath(confFile)
 
 	clearCmd := fmt.Sprintf(`git config -f %s --replace-all %s`, confFile, helperSection)
 	setCmd := fmt.Sprintf(`git config -f %s --add %s`, confFile, helperSection)
-	userCmd := fmt.Sprintf(`git config -f %s %s %s`, confFile, userSection, psSingleQuote(user))
 
 	// Specialities re. "special arguments" to external commands (empty args, args with `"`, ...):
 	//	- Starting from 7.3 we can pass on args without any special handling
@@ -293,8 +291,10 @@ func (p *PsWriter) SetupGitCredHelper(confFile, section, user string) {
 	//		- if it's enabled, we need to accept that; we can control exact behavior but we have to use it
 	// We run all that in a script block, so that setting PSNativeCommandArgumentPassing only effects this (and child)
 	// scopes.
-	p.Line(strings.Join([]string{
+	cmd := strings.Join([]string{
 		`& {`,
+		`$runnerBin = (Get-Command ` + psSingleQuote(runnerCommand) + `).Path -replace '\\','/' -replace ' ', '\ '`,
+		`$credHelperCommand = "${runnerBin} git-cred-helper"`,
 		`$psVer = [Version]$PSVersionTable.PSVersion`,
 		`$needsSpecialArgQuoting = ($psVer -lt [Version]"7.3")`,
 		`if ( ($psVer -ge [Version]"7.2") -and ($psVer -lt [Version]"7.3") -and ((Get-ExperimentalFeature -Name PSNativeCommandArgumentPassing).Enabled) ) {`,
@@ -303,14 +303,17 @@ func (p *PsWriter) SetupGitCredHelper(confFile, section, user string) {
 		`}`,
 		`if ($needsSpecialArgQuoting) {`,
 		clearCmd + " " + `'""'`,
-		setCmd + " " + psSingleQuote(strings.ReplaceAll(credHelperCommand, `"`, `\"`)),
 		`} else {`,
 		clearCmd + " " + `''`,
-		setCmd + " " + psSingleQuote(credHelperCommand),
 		`}`,
-		userCmd,
+		// TODO -- check on windows
+		//	- psDoubleQuote?
+		//	- strings.replaceAll(`"`, `\"`)?
+		// setCmd + " " + psDoubleQuote("${credHelperCommand}"),
+		setCmd + " ${credHelperCommand}",
 		`}`,
-	}, p.EOL))
+	}, p.EOL)
+	p.Line(cmd)
 	p.CheckForErrors()
 }
 

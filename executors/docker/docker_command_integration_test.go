@@ -2649,7 +2649,7 @@ func TestPwshGitCredHelper(t *testing.T) {
 
 	const (
 		// run the "main" test script with debugging enabled
-		debug = false
+		debug = true // TODO: disable
 		// for windows: where to get MinGit
 		minGitURL = "https://github.com/git-for-windows/git/releases/download/v2.49.0.windows.1/MinGit-2.49.0-64-bit.zip"
 	)
@@ -2665,6 +2665,7 @@ func TestPwshGitCredHelper(t *testing.T) {
 	}
 	gitInstaller := "&{ apt-get update -y ; apt-get install -y git } | Out-Null"
 	basePath := `/tmp/foo`
+	helperBin := "gitlab-runner-helper.linux-amd64"
 	imageMapper := func(i string) string {
 		return fmt.Sprintf(i, "debian-11")
 	}
@@ -2672,9 +2673,11 @@ func TestPwshGitCredHelper(t *testing.T) {
 	if runtime.GOOS == test.OSWindows {
 		// The tests on windows take ages, because of the huge images, see:
 		//	https://gitlab.com/gitlab-org/gitlab-runner/-/merge_requests/5525#note_2493164643
-		// As a middle ground we only run the windows tests across those pwsh versions.
+		// As a middle ground we only run the linux tests across those pwsh versions.
 		// Code still left in, in case we want to enable those eventually.
-		t.Skip("Windows tests disabled in favour of pipeline performance, see: https://gitlab.com/gitlab-org/gitlab-runner/-/merge_requests/5525#note_2493487328")
+
+		// TODO: disable
+		// t.Skip("Windows tests disabled in favour of pipeline performance, see: https://gitlab.com/gitlab-org/gitlab-runner/-/merge_requests/5525#note_2493487328")
 
 		gitInstaller = `&{` +
 			`$dest = "C:\Program Files\Git"; $ProgressPreference = 'SilentlyContinue'; ` +
@@ -2685,12 +2688,29 @@ func TestPwshGitCredHelper(t *testing.T) {
 			`$env:GIT_CONFIG_NOSYSTEM=1; git config --system --unset-all include.path; ` +
 			`}`
 		basePath = `c:\tmp\foo`
+		helperBin = "gitlab-runner-helper.windows-amd64.exe"
 		imageMapper = func(i string) string {
 			return getWindowsImage(t, i, map[string]string{
 				windows.V1809: "nanoserver-1809",
-				windows.V21H2: "windowsservercore-ltsc2022",
+				windows.V21H2: "nanoserver-ltsc2022",
 			})
 		}
+	}
+
+	helperSrcDir, err := filepath.Abs(filepath.Join("..", "..", "out", "binaries", "gitlab-runner-helper"))
+	require.NoError(t, err, "getting absolute path to the helper binary artifact directory")
+	require.FileExists(t, filepath.Join(helperSrcDir, helperBin), "The helper binary does not exist.\nAre you running the test locally?\nTry running %q.", "make helper-bin-host")
+
+	helperDestDir := filepath.Join(basePath, "helper")
+	helperDest := filepath.Join(helperDestDir, helperBin)
+	helperMount := fmt.Sprintf("%s:%s:ro", helperSrcDir, helperDestDir)
+
+	if runtime.GOOS == shells.OSWindows {
+		// on windows, we need to ensure the bind mount source is readable by the container's user
+		cmd := exec.Command("icacls", helperSrcDir, "/grant", "Everyone:(OI)(CI)F", "/T")
+		cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
+		err := cmd.Run()
+		require.NoError(t, err, "allow access to everyone to the runner helper directory %q", helperSrcDir)
 	}
 
 	for name, tc := range tests {
@@ -2702,8 +2722,9 @@ func TestPwshGitCredHelper(t *testing.T) {
 			confFile := w.Join(basePath, "cred.conf")
 
 			// setup empty repo
-			w.MkDir(basePath)
-			w.Cd(basePath)
+			wd := w.Join(basePath, "git-work-dir")
+			w.MkDir(wd)
+			w.Cd(wd)
 			w.Command("git", "init", "--quiet")
 
 			// setup global caching git cred helper
@@ -2713,13 +2734,17 @@ func TestPwshGitCredHelper(t *testing.T) {
 			w.Line(`echo "url=https://invalidUser:invalidPass@foo.bar/repo" | git credential approve`)
 
 			// configure the custom cred helper and include it locally
-			w.SetupGitCredHelper(confFile, "credential", "some-user")
+			w.SetupGitCredHelper(confFile, "credential", helperDest)
 			w.Command("git", "config", "include.path", confFile)
 
 			// dump out the creds
 			w.Line(`echo "url=https://foo.bar/repo" | git credential fill`)
 
 			script := w.Finish(debug)
+
+			if debug {
+				t.Logf("\n----[ script ]----\n%s\n----\n", script)
+			}
 
 			build := getBuildForOS(t, func() (common.JobResponse, error) {
 				cmds := []string{gitInstaller}
@@ -2733,6 +2758,7 @@ func TestPwshGitCredHelper(t *testing.T) {
 			build.Runner.Docker.Image = imageMapper(tc.image)
 			build.Runner.Docker.DisableCache = true
 			build.Runner.Shell = shells.SNPwsh
+			build.Runner.Docker.Volumes = append(build.Runner.Docker.Volumes, helperMount)
 			build.Variables = append(build.Variables,
 				common.JobVariable{Key: "GIT_STRATEGY", Value: "none"},
 				common.JobVariable{Key: "minGitURL", Value: minGitURL},
@@ -2749,7 +2775,7 @@ func TestPwshGitCredHelper(t *testing.T) {
 
 			out, err := buildtest.RunBuildReturningOutput(t, &build)
 			require.NoError(t, err)
-			assert.Contains(t, out, "\nusername=some-user\n", "expected to get user via custom cred helper")
+			assert.Contains(t, out, "\nusername=gitlab-ci-token\n", "expected to get user via custom cred helper")
 			assert.Contains(t, out, "\npassword=test-job-token\n", "expected to get token via custom cred helper")
 
 			if tc.withNativeArgPassing {

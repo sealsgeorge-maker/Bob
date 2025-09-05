@@ -33,10 +33,7 @@ const (
 	gitlabEnvFileName      = "gitlab_runner_env"
 	gitlabCacheEnvFileName = "gitlab_runner_cache_env"
 	// credHelperConfFile is the base path used for the cred helper config file within the jobs temp directory
-	credHelperConfFile = "cred-helper.conf"
-	// credHelperCommand is the command to use as a git credential helper to pull credentials from the environment.
-	// git always comes (or depends) on a POSIX shell, so any helper can rely on that, regardless of the OS, git distribution, ...
-	credHelperCommand         = `!f(){ if [ "$1" = "get" ] ; then echo "password=${CI_JOB_TOKEN}" ; fi ; } ; f`
+	credHelperConfFile        = "cred-helper.conf"
 	gitDir                    = ".git"
 	gitTemplateDir            = "git-template"
 	gitMinVersionCloneWithRef = "2.49"
@@ -729,7 +726,7 @@ func (b *AbstractShell) handleGetSourcesStrategy(w ShellWriter, info common.Shel
 				return fmt.Errorf("getting remote host: %w", err)
 			}
 			w.RmFile(credConfigFile)
-			w.SetupGitCredHelper(credConfigFile, "credential."+remoteHost, "gitlab-ci-token")
+			w.SetupGitCredHelper(credConfigFile, "credential."+remoteHost, info.RunnerCommand)
 		}
 
 		getCmdWriter := b.writeRefspecFetchCmd

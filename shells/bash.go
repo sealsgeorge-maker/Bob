@@ -148,26 +148,20 @@ func (b *BashWriter) Command(command string, arguments ...string) {
 	b.CheckForErrors()
 }
 
-// SetupGitCredHelper is the bash implementation of setting up the runner's default cred helper, which pulls out the job
-// token from the environment.
-func (b *BashWriter) SetupGitCredHelper(confFile, section, user string) {
-	helperSection := b.escape(section + ".helper")
-	userSection := b.escape(section + ".username")
-	emptyArg := `""`
-
-	b.Line(
-		fmt.Sprintf(
-			`git config -f %[1]s --replace-all %[2]s %[3]s && `+
-				`git config -f %[1]s --add %[2]s %[4]s && `+
-				`git config -f %[1]s %[5]s %[6]s`,
-			b.escape(confFile),
-			helperSection,
-			emptyArg,
-			b.escape(credHelperCommand),
-			userSection,
-			user,
-		),
+// SetupGitCredHelper is the bash implementation of setting up the runner's default cred helper, which uses the
+// runner-helper binary to pull out the CI job token from the environment.
+func (b *BashWriter) SetupGitCredHelper(confFile, section, runnerCommand string) {
+	cmd := fmt.Sprintf(
+		`runnerBin="$(command -v %[1]s)" && `+
+			`credHelperCommand="$( printf '%%s\n' "${runnerBin}" | sed 's/ /\\ /g' ) git-cred-helper" && `+
+			`git config -f %[2]s --replace-all %[3]s %[4]s && `+
+			`git config -f %[2]s --add %[3]s "${credHelperCommand}"`,
+		b.escape(runnerCommand),     // 1
+		b.escape(confFile),          // 2
+		b.escape(section+".helper"), // 3
+		`""`,                        // 4
 	)
+	b.Line(cmd)
 	b.CheckForErrors()
 }
 

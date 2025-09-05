@@ -1395,8 +1395,8 @@ func (_c *MockShellWriter_SectionStart_Call) RunAndReturn(run func(id string, co
 }
 
 // SetupGitCredHelper provides a mock function for the type MockShellWriter
-func (_mock *MockShellWriter) SetupGitCredHelper(confFile string, section string, user string) {
-	_mock.Called(confFile, section, user)
+func (_mock *MockShellWriter) SetupGitCredHelper(confFile string, section string, runnerCommand string) {
+	_mock.Called(confFile, section, runnerCommand)
 	return
 }
 
@@ -1408,12 +1408,12 @@ type MockShellWriter_SetupGitCredHelper_Call struct {
 // SetupGitCredHelper is a helper method to define mock.On call
 //   - confFile string
 //   - section string
-//   - user string
-func (_e *MockShellWriter_Expecter) SetupGitCredHelper(confFile interface{}, section interface{}, user interface{}) *MockShellWriter_SetupGitCredHelper_Call {
-	return &MockShellWriter_SetupGitCredHelper_Call{Call: _e.mock.On("SetupGitCredHelper", confFile, section, user)}
+//   - runnerCommand string
+func (_e *MockShellWriter_Expecter) SetupGitCredHelper(confFile interface{}, section interface{}, runnerCommand interface{}) *MockShellWriter_SetupGitCredHelper_Call {
+	return &MockShellWriter_SetupGitCredHelper_Call{Call: _e.mock.On("SetupGitCredHelper", confFile, section, runnerCommand)}
 }
 
-func (_c *MockShellWriter_SetupGitCredHelper_Call) Run(run func(confFile string, section string, user string)) *MockShellWriter_SetupGitCredHelper_Call {
+func (_c *MockShellWriter_SetupGitCredHelper_Call) Run(run func(confFile string, section string, runnerCommand string)) *MockShellWriter_SetupGitCredHelper_Call {
 	_c.Call.Run(func(args mock.Arguments) {
 		var arg0 string
 		if args[0] != nil {
@@ -1441,7 +1441,7 @@ func (_c *MockShellWriter_SetupGitCredHelper_Call) Return() *MockShellWriter_Set
 	return _c
 }
 
-func (_c *MockShellWriter_SetupGitCredHelper_Call) RunAndReturn(run func(confFile string, section string, user string)) *MockShellWriter_SetupGitCredHelper_Call {
+func (_c *MockShellWriter_SetupGitCredHelper_Call) RunAndReturn(run func(confFile string, section string, runnerCommand string)) *MockShellWriter_SetupGitCredHelper_Call {
 	_c.Run(run)
 	return _c
 }
