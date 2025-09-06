@@ -420,3 +420,12 @@ func TestArtifactUploaderCommandShouldRetry(t *testing.T) {
 		})
 	}
 }
+
+func TestNewArtifactsUploaderCommand(t *testing.T) {
+	cmd := NewArtifactsUploaderCommand()
+
+	assert.Equal(t, cmd.Name, "artifacts-uploader")
+	assert.Equal(t, cmd.Usage, "create and upload build artifacts (internal)")
+	assert.NotNil(t, cmd.Action)
+	assert.Len(t, cmd.Flags, 28)
+}
