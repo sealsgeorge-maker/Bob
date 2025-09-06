@@ -181,3 +181,12 @@ func Test_URFavArgParsing(t *testing.T) {
 		assert.NotContains(t, err.Error(), "FATAL: Incomplete arguments ")
 	}
 }
+
+func TestNewArtifactsDownloaderCommand(t *testing.T) {
+	cmd := NewArtifactsDownloaderCommand()
+
+	assert.Equal(t, "artifacts-downloader", cmd.Name)
+	assert.Equal(t, "download and extract build artifacts (internal)", cmd.Usage)
+	assert.NotNil(t, cmd.Action)
+	assert.Len(t, cmd.Flags, 11)
+}
