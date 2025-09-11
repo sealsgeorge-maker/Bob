@@ -5,7 +5,7 @@ info: To determine the technical writer assigned to the Stage/Group associated w
 title: executor
 ---
 
-{{< detailsz >}}
+{{< details >}}
 
 - プラン:Free、Premium、Ultimate
 - 製品:GitLab.com、GitLab Self-Managed、GitLab Dedicated
