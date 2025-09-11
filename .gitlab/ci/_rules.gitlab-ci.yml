@@ -161,6 +161,33 @@
     - <<: *if-security-runner-release-ref
       changes: *docs-i18n-patterns
 
+.rules:merge_request_pipelines:docs-all:
+  rules:
+    - <<: *if-merge-request-pipeline
+      changes: *docs-patterns
+    - <<: *if-runner-or-security-runner-default-branch
+      changes: *docs-patterns
+    - <<: *if-runner-or-security-runner-stable-ref
+      changes: *docs-patterns
+    - <<: *if-runner-or-security-runner-feature-ref
+      changes: *docs-patterns
+    - <<: *if-runner-release-ref
+      changes: *docs-patterns
+    - <<: *if-security-runner-release-ref
+      changes: *docs-patterns
+    - <<: *if-merge-request-pipeline
+      changes: *docs-i18n-patterns
+    - <<: *if-runner-or-security-runner-default-branch
+      changes: *docs-i18n-patterns
+    - <<: *if-runner-or-security-runner-stable-ref
+      changes: *docs-i18n-patterns
+    - <<: *if-runner-or-security-runner-feature-ref
+      changes: *docs-i18n-patterns
+    - <<: *if-runner-release-ref
+      changes: *docs-i18n-patterns
+    - <<: *if-security-runner-release-ref
+      changes: *docs-i18n-patterns
+
 .rules:merge_request_pipelines:no_docs:no-community-mr:
   rules:
     - <<: *if-not-canonical-namespace
