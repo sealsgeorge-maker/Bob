@@ -2,14 +2,11 @@ package network
 
 import (
 	"sync/atomic"
-
-	"gitlab.com/gitlab-org/gitlab-runner/common"
 )
 
 type faultTolerantClientJobTrace struct {
 	trace clientJobTrace
 
-	manager common.JobManager
 	enabled atomic.Bool
 }
 

@@ -18,7 +18,7 @@ var (
 )
 
 type clientJobTrace struct {
-	client         common.Network
+	client         common.NetworkJobManager
 	config         common.RunnerConfig
 	jobCredentials *common.JobCredentials
 	id             int64
@@ -460,7 +460,7 @@ func (c *clientJobTrace) Enable() {
 }
 
 func newJobTrace(
-	client common.Network,
+	client common.NetworkJobManager,
 	config common.RunnerConfig,
 	jobCredentials *common.JobCredentials,
 ) (*clientJobTrace, error) {
