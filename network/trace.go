@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"gitlab.com/gitlab-org/gitlab-runner/common"
@@ -48,6 +49,8 @@ type clientJobTrace struct {
 	exitCode          int
 
 	finalUpdateRetryLimit int
+
+	enabled atomic.Bool
 }
 
 func (c *clientJobTrace) Success() error {
@@ -77,6 +80,10 @@ func (c *clientJobTrace) Fail(err error, failureData common.JobFailureData) erro
 }
 
 func (c *clientJobTrace) Write(data []byte) (n int, err error) {
+	if !c.enabled.Load() {
+		return 0, nil
+	}
+
 	return c.buffer.Write(data)
 }
 
@@ -454,9 +461,11 @@ func (c *clientJobTrace) SetDebugModeEnabled(isEnabled bool) {
 }
 
 func (c *clientJobTrace) Disable() {
+	c.enabled.Store(false)
 }
 
 func (c *clientJobTrace) Enable() {
+	c.enabled.Store(true)
 }
 
 func (c *clientJobTrace) Done() <-chan struct{} {
@@ -473,7 +482,7 @@ func newJobTrace(
 		return nil, err
 	}
 
-	return &clientJobTrace{
+	trace := &clientJobTrace{
 		client:                client,
 		config:                config,
 		buffer:                buffer,
@@ -484,5 +493,9 @@ func newJobTrace(
 		forceSendInterval:     common.MinTraceForceSendInterval,
 		finalUpdateBackoffMax: common.DefaultfinalUpdateBackoffMax,
 		finalUpdateRetryLimit: config.GetJobStatusFinalUpdateRetryLimit(),
-	}, nil
+	}
+
+	trace.Enable()
+
+	return trace, nil
 }
