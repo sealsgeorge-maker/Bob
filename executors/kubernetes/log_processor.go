@@ -75,11 +75,16 @@ func (s *kubernetesLogStreamer) String() string {
 	return fmt.Sprintf("%s/%s/%s:%s", s.namespace, s.pod, s.container, s.logPath)
 }
 
+type logLineData struct {
+	line   string
+	offset int64
+}
+
 type logProcessor interface {
 	// Process listens for log lines
 	// consumers must read from the channel until it's closed
 	// consumers are also notified in case of error through the error channel
-	Process(ctx context.Context) (<-chan string, <-chan error)
+	Process(ctx context.Context) (<-chan logLineData, <-chan error)
 	// Finalize waits for all Goroutines called in Process() to finish.
 	Finalize()
 }
@@ -112,8 +117,16 @@ func newKubernetesLogProcessor(
 	clientConfig *restclient.Config,
 	backoff backoffCalculator,
 	logger logrus.FieldLogger,
+	offset int64,
 	podCfg kubernetesLogProcessorPodConfig,
 ) *kubernetesLogProcessor {
+	logger.WithFields(logrus.Fields{
+		"pod":        podCfg.pod,
+		"container":  podCfg.container,
+		"log_offset": offset,
+		"namespace":  podCfg.namespace,
+	}).Debug("Creating Kubernetes log processor with offset")
+
 	logStreamer := &kubernetesLogStreamer{
 		kubernetesLogProcessorPodConfig: podCfg,
 		client:                          client,
@@ -125,11 +138,12 @@ func newKubernetesLogProcessor(
 		backoff:     backoff,
 		logger:      logger,
 		logStreamer: logStreamer,
+		logsOffset:  offset,
 	}
 }
 
-func (l *kubernetesLogProcessor) Process(ctx context.Context) (<-chan string, <-chan error) {
-	outCh := make(chan string)
+func (l *kubernetesLogProcessor) Process(ctx context.Context) (<-chan logLineData, <-chan error) {
+	outCh := make(chan logLineData)
 	errCh := make(chan error)
 	go func() {
 		defer close(outCh)
@@ -144,7 +158,7 @@ func (l *kubernetesLogProcessor) Finalize() {
 	l.wg.Wait()
 }
 
-func (l *kubernetesLogProcessor) attach(ctx context.Context, outCh chan string, errCh chan error) {
+func (l *kubernetesLogProcessor) attach(ctx context.Context, outCh chan logLineData, errCh chan error) {
 	var (
 		attempt         float64 = -1
 		backoffDuration time.Duration
@@ -173,6 +187,13 @@ func (l *kubernetesLogProcessor) attach(ctx context.Context, outCh chan string, 
 			return
 		case <-time.After(backoffDuration):
 			err := l.processStream(ctx, outCh)
+			// prevent printing an error that the container exited
+			// when the context is already cancelled
+			if errors.Is(ctx.Err(), context.Canceled) {
+				l.logger.Debug("processStream exited with Context.Cancelled error")
+				return
+			}
+
 			exitCode := getExitCode(err)
 			switch {
 			case exitCode == outputLogFileNotExistsExitCode:
@@ -180,7 +201,7 @@ func (l *kubernetesLogProcessor) attach(ctx context.Context, outCh chan string, 
 				// where the shells.TrapCommandExitStatus is written.
 				// To not miss this line, we need to have the offset reset when we reconnect to the newly created log
 				l.logsOffset = 0
-				errCh <- fmt.Errorf("output log file deleted, cannot continue %w", err)
+				errCh <- fmt.Errorf("output log file deleted, cannot continue: %w", err)
 			case err != nil:
 				l.logger.Warningln(fmt.Sprintf("Error %v. Retrying...", err))
 			default:
@@ -190,16 +211,17 @@ func (l *kubernetesLogProcessor) attach(ctx context.Context, outCh chan string, 
 	}
 }
 
-func (l *kubernetesLogProcessor) processStream(ctx context.Context, outCh chan string) error {
-	reader, writer := io.Pipe()
-	defer func() {
-		_ = reader.Close()
-		_ = writer.Close()
-	}()
-
+func (l *kubernetesLogProcessor) processStream(ctx context.Context, outCh chan logLineData) error {
 	// Using errgroup.WithContext doesn't work here since if either one of the goroutines
 	// exits with a nil error, we can't signal the other one to exit
 	ctx, cancel := context.WithCancel(ctx)
+
+	reader, writer := io.Pipe()
+	go func() {
+		<-ctx.Done()
+		_ = reader.Close()
+		_ = writer.Close()
+	}()
 
 	var gr errgroup.Group
 
@@ -208,12 +230,6 @@ func (l *kubernetesLogProcessor) processStream(ctx context.Context, outCh chan s
 		defer cancel()
 
 		err := l.logStreamer.Stream(ctx, logsOffset, writer)
-		// prevent printing an error that the container exited
-		// when the context is already cancelled
-		if errors.Is(ctx.Err(), context.Canceled) {
-			return nil
-		}
-
 		if err != nil {
 			err = fmt.Errorf("streaming logs %s: %w", l.logStreamer, err)
 		}
@@ -235,39 +251,35 @@ func (l *kubernetesLogProcessor) processStream(ctx context.Context, outCh chan s
 	return gr.Wait()
 }
 
-func (l *kubernetesLogProcessor) readLogs(ctx context.Context, logs io.Reader, outCh chan string) error {
+func (l *kubernetesLogProcessor) readLogs(ctx context.Context, logs io.Reader, outCh chan logLineData) error {
 	var previousLogsOffset int64 = -1
 	logsScanner, linesCh := l.scan(ctx, logs)
 
-	for {
-		select {
-		case <-ctx.Done():
-			return nil
-		case line, more := <-linesCh:
-			if !more {
-				l.logger.Debug("No more data in linesCh")
-				return logsScanner.Err()
-			}
+	for line := range linesCh {
+		newLogsOffset, logLine := l.parseLogLine(line)
+		if newLogsOffset != -1 {
+			l.logsOffset = newLogsOffset
+		}
 
-			newLogsOffset, logLine := l.parseLogLine(line)
-			if newLogsOffset != -1 {
-				l.logsOffset = newLogsOffset
-			}
+		// Helper when reading the log add a new line when the buffer doesn't end with a new line
+		// This makes the buffer size greater than the log offset shift
+		// When the buffer size is greater than the log offset shift and the additional character is a \n
+		// it can then be safely removed as it is likely the addition character added by helper
+		if l := len(logLine); previousLogsOffset != -1 &&
+			l > int(newLogsOffset-previousLogsOffset) && logLine[l-1] == '\n' {
+			logLine = logLine[:l-1]
+		}
 
-			// Helper when reading the log add a new line when the buffer doesn't end with a new line
-			// This makes the buffer size greater than the log offset shift
-			// When the buffer size is greater than the log offset shift and the additional character is a \n
-			// it can then be safely removed as it is likely the addition character added by helper
-			if l := len(logLine); previousLogsOffset != -1 &&
-				l > int(newLogsOffset-previousLogsOffset) && logLine[l-1] == '\n' {
-				logLine = logLine[:l-1]
-			}
+		previousLogsOffset = newLogsOffset
 
-			previousLogsOffset = newLogsOffset
-
-			outCh <- logLine
+		outCh <- logLineData{
+			line:   logLine,
+			offset: l.logsOffset,
 		}
 	}
+
+	l.logger.Debug("No more data in linesCh")
+	return logsScanner.Err()
 }
 
 func (l *kubernetesLogProcessor) scan(ctx context.Context, logs io.Reader) (*logScanner, <-chan string) {

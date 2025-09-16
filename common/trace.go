@@ -12,6 +12,7 @@ type Trace struct {
 	cancelFunc context.CancelFunc
 	abortFunc  context.CancelFunc
 	mutex      sync.Mutex
+	disabled   bool
 }
 
 const ExitCodeUnsupportedOptions = 3
@@ -24,6 +25,10 @@ type JobFailureData struct {
 func (s *Trace) Write(p []byte) (n int, err error) {
 	s.mutex.Lock()
 	defer s.mutex.Unlock()
+
+	if s.disabled {
+		return len(p), nil
+	}
 
 	if s.Writer == nil {
 		return 0, os.ErrInvalid
@@ -92,4 +97,34 @@ func (s *Trace) SetSupportedFailureReasonMapper(f SupportedFailureReasonMapper) 
 
 func (s *Trace) IsStdout() bool {
 	return true
+}
+
+func (s *Trace) Stop() error {
+	return nil
+}
+
+func (s *Trace) Enable() {
+	s.mutex.Lock()
+	defer s.mutex.Unlock()
+
+	s.disabled = false
+}
+
+func (s *Trace) Disable() {
+	s.mutex.Lock()
+	defer s.mutex.Unlock()
+
+	s.disabled = true
+}
+
+func (s *Trace) Done() <-chan struct{} {
+	ch := make(chan struct{})
+	close(ch)
+	return ch
+}
+
+func (s *Trace) SetPatchFunc(JobTracePatchFunc)         {}
+func (s *Trace) SetUpdateJobFunc(JobTraceUpdateJobFunc) {}
+func (s *Trace) SetOffset(offset int64) error {
+	return nil
 }

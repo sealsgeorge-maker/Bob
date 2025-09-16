@@ -6,39 +6,45 @@ import (
 	"github.com/go-http-utils/headers"
 )
 
-const DefaultTimeout = 7200
-const DefaultExecTimeout = 1800
-const DefaultCICDConfigFile = ".gitlab-ci.yml"
-const CheckInterval = 3 * time.Second
-const NotHealthyCheckInterval = 300
-const ReloadConfigInterval = 3 * time.Second
-const DefaultUnhealthyRequestsLimit = 3
-const DefaultUnhealthyInterval = 60 * time.Minute
-const DefaultfinalUpdateBackoffMax = 60 * time.Minute
-const DefaultFinalUpdateRetryLimit = 10
-const DefaultWaitForServicesTimeout = 30
-const DefaultShutdownTimeout = 30 * time.Second
-const PreparationRetries = 3
-const DefaultGetSourcesAttempts = 1
-const DefaultArtifactDownloadAttempts = 1
-const DefaultRestoreCacheAttempts = 1
-const DefaultExecutorStageAttempts = 1
-const DefaultAfterScriptIgnoreErrors = true
-const KubernetesPollInterval = 3
-const KubernetesPollTimeout = 180
-const KubernetesCleanupResourcesTimeout = 5 * time.Minute
-const KubernetesResourceAvailabilityCheckMaxAttempts = 5
-const AfterScriptTimeout = 5 * time.Minute
-const DefaultMetricsServerPort = 9252
-const DefaultCacheRequestTimeout = 10
-const DefaultNetworkClientTimeout = 60 * time.Minute
-const DefaultSessionTimeout = 30 * time.Minute
-const WaitForBuildFinishTimeout = 5 * time.Minute
-const SecretVariableDefaultsToFile = true
-const TokenResetIntervalFactor = 0.75
-const DefaultRequestRetryLimit = 5
-const RequestRetryBackoffMin = 500 * time.Millisecond
-const DefaultRequestRetryBackoffMax = 2000 * time.Millisecond
+const (
+	DefaultTimeout                                 = 7200
+	DefaultExecTimeout                             = 1800
+	DefaultCICDConfigFile                          = ".gitlab-ci.yml"
+	CheckInterval                                  = 3 * time.Second
+	NotHealthyCheckInterval                        = 300
+	ReloadConfigInterval                           = 3 * time.Second
+	DefaultUnhealthyRequestsLimit                  = 3
+	DefaultUnhealthyInterval                       = 60 * time.Minute
+	DefaultfinalUpdateBackoffMax                   = 60 * time.Minute
+	DefaultFinalUpdateRetryLimit                   = 10
+	DefaultWaitForServicesTimeout                  = 30
+	DefaultShutdownTimeout                         = 30 * time.Second
+	PreparationRetries                             = 3
+	DefaultGetSourcesAttempts                      = 1
+	DefaultArtifactDownloadAttempts                = 1
+	DefaultRestoreCacheAttempts                    = 1
+	DefaultExecutorStageAttempts                   = 1
+	DefaultAfterScriptIgnoreErrors                 = true
+	DefaultStoreHealthInterval                     = 5 * time.Second
+	DefaultStoreHealthTimeout                      = 30 * time.Second
+	DefaultStoreStaleTimeout                       = 3 * time.Hour
+	DefaultStoreMaxRetries                         = 10
+	KubernetesPollInterval                         = 3
+	KubernetesPollTimeout                          = 180
+	KubernetesCleanupResourcesTimeout              = 5 * time.Minute
+	KubernetesResourceAvailabilityCheckMaxAttempts = 5
+	AfterScriptTimeout                             = 5 * time.Minute
+	DefaultMetricsServerPort                       = 9252
+	DefaultCacheRequestTimeout                     = 10
+	DefaultNetworkClientTimeout                    = 60 * time.Minute
+	DefaultSessionTimeout                          = 30 * time.Minute
+	WaitForBuildFinishTimeout                      = 5 * time.Minute
+	SecretVariableDefaultsToFile                   = true
+	TokenResetIntervalFactor                       = 0.75
+	DefaultRequestRetryLimit                       = 5
+	RequestRetryBackoffMin                         = 500 * time.Millisecond
+	DefaultRequestRetryBackoffMax                  = 2000 * time.Millisecond
+)
 
 const (
 	DefaultTraceOutputLimit = 4 * 1024 * 1024 // in bytes

@@ -76,12 +76,26 @@ const (
 	BuildStageCleanup BuildStage = "cleanup_file_variables"
 )
 
-type OnBuildStageFn func(stage BuildStage)
+type OnBuildStageFn func(stage BuildStage) error
 
-func (fn OnBuildStageFn) Call(stage BuildStage) {
-	if fn != nil {
-		fn(stage)
+type OnBuildStageFns []OnBuildStageFn
+
+func (fns OnBuildStageFns) Call(stage BuildStage) error {
+	for _, fn := range fns {
+		if fn == nil {
+			continue
+		}
+
+		if err := fn(stage); err != nil {
+			return err
+		}
 	}
+
+	return nil
+}
+
+func (fns *OnBuildStageFns) Push(fn OnBuildStageFn) {
+	*fns = append(*fns, fn)
 }
 
 // staticBuildStages is a list of BuildStages which are executed on every build
@@ -102,7 +116,17 @@ var staticBuildStages = []BuildStage{
 var (
 	ErrJobCanceled      = errors.New("canceled")
 	ErrJobScriptTimeout = errors.New("script timeout")
+	ErrInterruptSignal  = errors.New("interrupt signal received")
 )
+
+// ErrSkipStageExecution is returned by stage hooks to indicate that the stage
+// execution should be skipped without error. This is used for conditional
+// stage execution control.
+var ErrSkipStageExecution = errors.New("skip stage execution")
+
+func ContextCancelledWithInterruptSignal(ctx context.Context) bool {
+	return errors.Is(context.Cause(ctx), ErrInterruptSignal)
+}
 
 const (
 	ExecutorJobSectionAttempts = "EXECUTOR_JOB_SECTION_ATTEMPTS"
@@ -140,6 +164,8 @@ type Build struct {
 	currentState          BuildRuntimeState
 	executorStageResolver func() ExecutorStage
 
+	State *BuildState
+
 	failureReason JobFailureReason
 
 	secretsResolver func(l logger, registry SecretResolverRegistry, featureFlagOn func(string) bool) (SecretsResolver, error)
@@ -162,20 +188,34 @@ type Build struct {
 
 	urlHelper urlHelper
 
-	OnBuildStageStartFn OnBuildStageFn
-	OnBuildStageEndFn   OnBuildStageFn
+	OnBuildStageStartFns OnBuildStageFns
+	OnBuildStageEndFns   OnBuildStageFns
+	OnBuildStageRun      OnBuildStageFns
 }
 
 func (b *Build) setCurrentStage(stage BuildStage) {
 	b.statusLock.Lock()
 	defer b.statusLock.Unlock()
 
+	b.Log().WithFields(logrus.Fields{
+		"stage":          stage,
+		"previous_stage": b.currentStage,
+		"has_state":      b.State != nil,
+	}).Debug("Setting current build stage")
+
 	b.currentStage = stage
+	if b.State != nil {
+		b.State.setCurrentStage(stage)
+	}
 }
 
 func (b *Build) CurrentStage() BuildStage {
 	b.statusLock.Lock()
 	defer b.statusLock.Unlock()
+
+	if b.State != nil {
+		return b.State.currentStage()
+	}
 
 	return b.currentStage
 }
@@ -184,7 +224,16 @@ func (b *Build) setCurrentState(state BuildRuntimeState) {
 	b.statusLock.Lock()
 	defer b.statusLock.Unlock()
 
+	b.Log().WithFields(logrus.Fields{
+		"state":          state,
+		"previous_state": b.currentState,
+		"has_state":      b.State != nil,
+	}).Debug("Setting current build runtime state")
+
 	b.currentState = state
+	if b.State != nil {
+		b.State.setCurrentState(state)
+	}
 }
 
 func (b *Build) setCurrentStateIf(existingState BuildRuntimeState, newState BuildRuntimeState) {
@@ -196,12 +245,18 @@ func (b *Build) setCurrentStateIf(existingState BuildRuntimeState, newState Buil
 	}
 
 	b.currentState = newState
+	if b.State != nil {
+		b.State.setCurrentState(newState)
+	}
 }
 
 func (b *Build) CurrentState() BuildRuntimeState {
 	b.statusLock.Lock()
 	defer b.statusLock.Unlock()
 
+	if b.State != nil {
+		return b.State.currentState()
+	}
 	return b.currentState
 }
 
@@ -411,8 +466,10 @@ func (b *Build) executeStepStage(ctx context.Context, connector Connector, build
 		return ctx.Err()
 	}
 
-	b.OnBuildStageStartFn.Call(buildStage)
-	defer b.OnBuildStageEndFn.Call(buildStage)
+	_ = b.OnBuildStageStartFns.Call(buildStage)
+	defer func() {
+		_ = b.OnBuildStageEndFns.Call(buildStage)
+	}()
 
 	b.setCurrentStage(buildStage)
 	b.Log().WithField("build_stage", buildStage).Debug("Executing build stage")
@@ -441,8 +498,13 @@ func (b *Build) executeStage(ctx context.Context, buildStage BuildStage, executo
 		return ctx.Err()
 	}
 
-	b.OnBuildStageStartFn.Call(buildStage)
-	defer b.OnBuildStageEndFn.Call(buildStage)
+	if err := b.OnBuildStageStartFns.Call(buildStage); errors.Is(err, ErrSkipBuildStage) {
+		return nil
+	}
+
+	defer func() {
+		_ = b.OnBuildStageEndFns.Call(buildStage)
+	}()
 
 	b.setCurrentStage(buildStage)
 	b.Log().WithField("build_stage", buildStage).Debug("Executing build stage")
@@ -498,6 +560,9 @@ func (b *Build) executeStage(ctx context.Context, buildStage BuildStage, executo
 				helpers.ANSI_RESET,
 			)
 			b.logger.Println(msg)
+			if err := b.OnBuildStageRun.Call(buildStage); errors.Is(err, ErrSkipBuildStage) {
+				return nil
+			}
 
 			return executor.Run(cmd)
 		},
@@ -587,7 +652,9 @@ func (b *Build) executeScript(ctx context.Context, trace JobTrace, executor Exec
 		if b.UseNativeSteps() && ok && b.ExecuteStepFn != nil {
 			err = b.executeStepStage(ctx, connector, BuildStage("step_"+StepNameRun), trace)
 		} else {
-			err = b.executeUserScripts(ctx, trace, executor)
+			var cleanup func()
+			cleanup, err = b.executeUserScripts(ctx, trace, executor)
+			defer cleanup()
 		}
 	}
 
@@ -636,19 +703,19 @@ func (b *Build) executePrepareScripts(ctx context.Context, executor Executor) (e
 	return err, true
 }
 
-func (b *Build) executeUserScripts(ctx context.Context, trace JobTrace, executor Executor) error {
+// nolint: gocognit
+func (b *Build) executeUserScripts(ctx context.Context, trace JobTrace, executor Executor) (func(), error) {
 	var err error
 
 	timeouts := b.getStageTimeoutContexts(ctx,
 		stageTimeout{"RUNNER_SCRIPT_TIMEOUT", 0},
 		stageTimeout{"RUNNER_AFTER_SCRIPT_TIMEOUT", AfterScriptTimeout})
 
-	scriptCtx, cancel := timeouts["RUNNER_SCRIPT_TIMEOUT"]()
-	defer cancel()
+	scriptCtx, cancelScriptCtx := timeouts["RUNNER_SCRIPT_TIMEOUT"]()
 
 	// update trace's cancel function so that the main script can be cancelled,
 	// with after_script and later stages to still complete.
-	trace.SetCancelFunc(cancel)
+	trace.SetCancelFunc(cancelScriptCtx)
 
 	b.printPolicyOptions()
 
@@ -683,16 +750,15 @@ func (b *Build) executeUserScripts(ctx context.Context, trace JobTrace, executor
 		}
 	}
 
-	afterScriptCtx, cancel := timeouts["RUNNER_AFTER_SCRIPT_TIMEOUT"]()
-	defer cancel()
-
+	afterScriptCtx, cancelAfterScriptCtx := timeouts["RUNNER_AFTER_SCRIPT_TIMEOUT"]()
 	if afterScriptErr := b.executeAfterScript(afterScriptCtx, err, executor); afterScriptErr != nil {
 		// the parent deadline being exceeded is reported at a later stage, so we
 		// only focus on errors specific to after_script here.
-		if !errors.Is(ctx.Err(), context.DeadlineExceeded) {
+		isDeadlineExceeded := errors.Is(ctx.Err(), context.DeadlineExceeded)
+		isGracefulStateShutdown := ContextCancelledWithInterruptSignal(ctx) && b.IsResumable()
+		if !isDeadlineExceeded && !isGracefulStateShutdown {
 			// By default after-script ignores errors, but this can
 			// be disabled via the AFTER_SCRIPT_IGNORE_ERRORS variable.
-
 			if b.Settings().AfterScriptIgnoreErrors {
 				b.logger.Warningln("after_script failed, but job will continue unaffected:", afterScriptErr)
 			} else if err == nil {
@@ -703,7 +769,12 @@ func (b *Build) executeUserScripts(ctx context.Context, trace JobTrace, executor
 		}
 	}
 
-	return err
+	cleanup := func() {
+		cancelScriptCtx()
+		cancelAfterScriptCtx()
+	}
+
+	return cleanup, err
 }
 
 func (b *Build) pickPriorityError(jobErr error, archiveCacheErr error, artifactUploadErr error) error {
@@ -862,14 +933,15 @@ func (b *Build) runtimeStateAndError(err error) (BuildRuntimeState, error) {
 	}
 }
 
-func (b *Build) run(ctx context.Context, trace JobTrace, executor Executor) (err error) {
+//nolint:gocognit
+func (b *Build) run(ctx context.Context, trace JobTrace, executor Executor) (cleanup bool, err error) {
 	b.setCurrentState(BuildRunRuntimeRunning)
 
 	buildFinish := make(chan error, 1)
 	buildPanic := make(chan error, 1)
 
-	runContext, runCancel := context.WithCancel(ctx)
-	defer runCancel()
+	runContext, runCancel := context.WithCancelCause(ctx)
+	defer runCancel(nil)
 
 	if term, ok := executor.(terminal.InteractiveTerminal); b.Session != nil && ok {
 		b.Session.SetInteractiveTerminal(term)
@@ -900,6 +972,21 @@ func (b *Build) run(ctx context.Context, trace JobTrace, executor Executor) (err
 		err = b.handleError(context.Cause(ctx))
 
 	case signal := <-b.SystemInterrupt:
+		if b.IsResumable() {
+			// Configure the build to gracefully shutdown when interrupt signal is sent and the
+			// build is stateful. It will stop its execution without any cleanup
+			// allowing for the job to be picked up again later
+			b.Log().WithFields(logrus.Fields{
+				"signal":        signal,
+				"job":           b.JobResponse.ID,
+				"current_stage": b.CurrentStage(),
+				"build_state":   b.CurrentState(),
+			}).Info("Received SIGQUIT for resumable job, initiating graceful shutdown without cleanup")
+			runCancel(ErrInterruptSignal)
+			b.waitForBuildFinish(buildFinish, WaitForBuildFinishTimeout)
+			return false, nil
+		}
+
 		err = &BuildError{
 			Inner:         fmt.Errorf("aborted: %v", signal),
 			FailureReason: RunnerSystemFailure,
@@ -914,7 +1001,7 @@ func (b *Build) run(ctx context.Context, trace JobTrace, executor Executor) (err
 		// return early because we're no longer waiting for the build
 		// to finish.
 		if ctx.Err() != nil {
-			return b.handleError(context.Cause(ctx))
+			return true, b.handleError(context.Cause(ctx))
 		}
 
 		if err != nil {
@@ -922,20 +1009,20 @@ func (b *Build) run(ctx context.Context, trace JobTrace, executor Executor) (err
 		} else {
 			b.setCurrentState(BuildRunRuntimeSuccess)
 		}
-		return err
+		return true, err
 
 	case err = <-buildPanic:
 		b.setCurrentState(BuildRunRuntimeTerminated)
-		return err
+		return true, err
 	}
 
 	b.Log().WithError(err).Debugln("Waiting for build to finish...")
 
 	// Wait till we receive that build did finish
-	runCancel()
+	runCancel(nil)
 	b.waitForBuildFinish(buildFinish, WaitForBuildFinishTimeout)
 
-	return err
+	return true, err
 }
 
 // waitForBuildFinish will wait for the build to finish or timeout, whichever
@@ -1054,7 +1141,7 @@ func (b *Build) getTerminalTimeout(ctx context.Context, timeout time.Duration) t
 //
 // If an error cannot be unwrapped to `BuildError`, `SystemFailure`
 // is used as the failure reason.
-func (b *Build) setTraceStatus(trace JobTrace, err error) {
+func (b *Build) setTraceStatus(trace JobTrace, cleanup bool, err error) {
 	logger := b.Log().WithFields(logrus.Fields{
 		"duration_s": b.FinalDuration().Seconds(),
 	})
@@ -1069,6 +1156,14 @@ func (b *Build) setTraceStatus(trace JobTrace, err error) {
 		},
 	)
 	defer buildLogger.Close()
+
+	if err == nil && !cleanup {
+		if err := trace.Stop(); err != nil {
+			logger.Debugln("Error stopping and flushing trace", err)
+		}
+
+		return
+	}
 
 	if err == nil {
 		logger.WithFields(logrus.Fields{"job-status": "success"}).Infoln("Job succeeded")
@@ -1151,9 +1246,10 @@ func (b *Build) Run(globalConfig *Config, trace JobTrace) (err error) {
 
 	// These defers are ordered because runBuild could panic and the recover needs to handle that panic.
 	// setTraceStatus needs to be last since it needs a correct error value to report the job's status
+	cleanup := true
 	defer func() {
 		b.ensureFinishedAt()
-		b.setTraceStatus(trace, err)
+		b.setTraceStatus(trace, cleanup, err)
 	}()
 
 	defer func() {
@@ -1186,6 +1282,9 @@ func (b *Build) Run(globalConfig *Config, trace JobTrace) (err error) {
 	)
 	defer b.logger.Close()
 
+	// This timeout is incorrect in the context of restoring a job state since here we don't know when the resumed job
+	// started so we can't get a correct timeout. It would be rare for this timeout to be hit so lets leave it at this
+	// for now
 	ctx, cancel := context.WithTimeout(context.Background(), b.GetBuildTimeout())
 	defer cancel()
 
@@ -1216,13 +1315,39 @@ func (b *Build) Run(globalConfig *Config, trace JobTrace) (err error) {
 		defer cancel()
 	}
 
-	err = b.run(ctx, trace, executor)
+	state, cancel, err := NewBuildState(ctx, &b.JobResponse, b, trace, executor, provider, b.Runner)
+	if err != nil {
+		return fmt.Errorf("constructing build state %w", err)
+	}
+	if cancel != nil {
+		defer cancel()
+	}
+
+	// Protect the State assignment with statusLock to prevent data race
+	b.statusLock.Lock()
+	b.State = state
+	b.statusLock.Unlock()
+
+	if b.State != nil {
+		b.Log().WithFields(logrus.Fields{
+			"job":       b.JobResponse.ID,
+			"has_store": b.State.JobStore != nil,
+			"job_state": b.State.Job.State.String(),
+		}).Info("BuildState initialized for fault tolerance")
+		ctx = b.State.Ctx
+	}
+
+	cleanup, err = b.run(ctx, trace, executor)
 	if errWait := b.waitForTerminal(ctx, globalConfig.SessionServer.GetSessionTimeout()); errWait != nil {
 		b.Log().WithError(errWait).Debug("Stopped waiting for terminal")
 	}
 	executor.Finish(err)
 
 	return err
+}
+
+func (b *Build) IsResumable() bool {
+	return b.State != nil && b.Runner != nil && b.Runner.Store != nil && b.Runner.Store.IsConfigured()
 }
 
 func (b *Build) logUsedImages() {
@@ -1262,8 +1387,12 @@ func (b *Build) resolveSecrets(trace JobTrace) error {
 
 	b.Secrets.expandVariables(b.GetAllVariables())
 
-	b.OnBuildStageStartFn.Call(BuildStageResolveSecrets)
-	defer b.OnBuildStageEndFn.Call(BuildStageResolveSecrets)
+	if err := b.OnBuildStageStartFns.Call(BuildStageResolveSecrets); errors.Is(err, ErrSkipBuildStage) {
+		return nil
+	}
+	defer func() {
+		_ = b.OnBuildStageEndFns.Call(BuildStageResolveSecrets)
+	}()
 
 	section := helpers.BuildSection{
 		Name:        string(BuildStageResolveSecrets),
@@ -1303,8 +1432,11 @@ func (b *Build) executeBuildSection(options ExecutorPrepareOptions, provider Exe
 	var executor Executor
 	var err error
 
-	b.OnBuildStageStartFn.Call(BuildStagePrepareExecutor)
-	defer b.OnBuildStageEndFn.Call(BuildStagePrepareExecutor)
+	// Prepare cannot be skipped
+	_ = b.OnBuildStageStartFns.Call(BuildStagePrepareExecutor)
+	defer func() {
+		_ = b.OnBuildStageEndFns.Call(BuildStagePrepareExecutor)
+	}()
 
 	section := helpers.BuildSection{
 		Name:        string(BuildStagePrepareExecutor),
@@ -1912,7 +2044,7 @@ func (b *Build) printPolicyOptions() {
 		return
 	}
 
-	var message = "User-defined CI/CD variables are "
+	message := "User-defined CI/CD variables are "
 	if *b.JobResponse.PolicyOptions.VariableOverrideAllowed {
 		message += "allowed in this job"
 	} else {

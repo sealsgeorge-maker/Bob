@@ -11,6 +11,7 @@ import (
 	"net/url"
 	"strconv"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -59,12 +60,35 @@ func (b *brokenReader) Close() error {
 	return nil
 }
 
+// testLogStreamer is a simple fake implementation to avoid mock races
+type testLogStreamer struct {
+	streamFunc func(ctx context.Context, offset int64, writer io.Writer) error
+	callCount  int64
+}
+
+func (t *testLogStreamer) Stream(ctx context.Context, offset int64, writer io.Writer) error {
+	atomic.AddInt64(&t.callCount, 1)
+
+	if t.streamFunc != nil {
+		return t.streamFunc(ctx, offset, writer)
+	}
+	return nil
+}
+
+func (t *testLogStreamer) String() string {
+	return "testLogStreamer"
+}
+
+func (t *testLogStreamer) GetCallCount() int {
+	return int(atomic.LoadInt64(&t.callCount))
+}
+
 func TestNewKubernetesLogProcessor(t *testing.T) {
 	client := new(kubernetes.Clientset)
 	testBackoff := new(backoff.Backoff)
 	logger := logrus.New()
 	clientConfig := new(restclient.Config)
-	p := newKubernetesLogProcessor(client, clientConfig, testBackoff, logger, kubernetesLogProcessorPodConfig{
+	p := newKubernetesLogProcessor(client, clientConfig, testBackoff, logger, 0, kubernetesLogProcessorPodConfig{
 		namespace: "namespace",
 		pod:       "pod",
 		container: "container",
@@ -140,7 +164,7 @@ func TestReadLogsBrokenReader(t *testing.T) {
 	logger.SetLevel(logrus.DebugLevel)
 	proc.logger = logger
 
-	output := make(chan string)
+	output := make(chan logLineData)
 	err := proc.readLogs(t.Context(), newBrokenReader(new(brokenReaderError)), output)
 
 	assert.ErrorIs(t, err, new(brokenReaderError))
@@ -153,7 +177,7 @@ func TestProcessedOffsetSet(t *testing.T) {
 	logger.SetLevel(logrus.DebugLevel)
 	proc.logger = logger
 
-	ch := make(chan string)
+	ch := make(chan logLineData)
 	go func() {
 		for range ch {
 		}
@@ -230,7 +254,7 @@ func TestParseLogs(t *testing.T) {
 func TestListenReadLines(t *testing.T) {
 	line1 := "line 1"
 	line2 := "line 2"
-	expectedLines := []string{line1 + "\n", line2 + "\n"}
+	expectedLines := []logLineData{{line: line1 + "\n", offset: 10}, {line: line2 + "\n", offset: 20}}
 
 	ctx, cancel := context.WithCancel(t.Context())
 
@@ -270,7 +294,7 @@ func TestListenReadLines(t *testing.T) {
 	processor.logStreamer = mockLogStreamer
 
 	ch, errCh := processor.Process(ctx)
-	receivedLogs := make([]string, 0)
+	receivedLogs := make([]logLineData, 0)
 	for log := range ch {
 		wg.Done()
 		receivedLogs = append(receivedLogs, log)
@@ -308,29 +332,27 @@ func newTestKubernetesLogProcessor(t *testing.T) *kubernetesLogProcessor {
 }
 
 func TestListenCancelContext(t *testing.T) {
-	mockLogStreamer := makeMockLogStreamer(t)
-
 	ctx, _ := context.WithTimeout(t.Context(), 200*time.Millisecond)
 
-	mockLogStreamer.On("Stream", mock.Anything, mock.Anything, mock.Anything).
-		Run(func(mock.Arguments) {
+	// Create a simple custom implementation instead of using mocks to avoid race
+	streamer := &testLogStreamer{
+		streamFunc: func(ctx context.Context, offset int64, writer io.Writer) error {
 			<-ctx.Done()
-		}).
-		Return(io.EOF)
-	mockLogStreamer.On("Stream", mock.Anything, mock.Anything, mock.Anything).
-		Run(func(args mock.Arguments) {
-			t.Log(args)
-			assert.FailNow(t, "unexpected call to Stream()")
-		}).
-		Return(nil).
-		Maybe()
+			return io.EOF
+		},
+	}
 
 	processor := newTestKubernetesLogProcessor(t)
-	processor.logStreamer = mockLogStreamer
+	processor.logStreamer = streamer
 
 	ch, errCh := processor.Process(ctx)
 	assert.NoError(t, drainProcessLogsChannels(ch, errCh), "No error should be returned!")
 	processor.Finalize()
+
+	// Verify that Stream() was called (log processor retries on EOF)
+	callCount := streamer.GetCallCount()
+	assert.Greater(t, callCount, 0, "Expected at least one Stream() call")
+	assert.LessOrEqual(t, callCount, 10, "Expected reasonable number of retries")
 }
 
 func TestAttachReconnectLogStream(t *testing.T) {
@@ -370,38 +392,32 @@ func TestAttachReconnectReadLogs(t *testing.T) {
 	const expectedConnectCount = 5
 	ctx, cancel := context.WithCancel(t.Context())
 
-	mockLogStreamer := makeMockLogStreamer(t)
+	streamer := &testLogStreamer{}
+	streamer.streamFunc = func(ctx context.Context, offset int64, writer io.Writer) error {
+		// Close the writer to simulate the intended test behavior
+		if pipeWriter, ok := writer.(*io.PipeWriter); ok {
+			_ = pipeWriter.Close()
+		}
 
-	var connects int
-	mockLogStreamer.
-		On("Stream", mock.Anything, mock.Anything, mock.Anything).
-		Run(func(args mock.Arguments) {
-			_ = args.Get(2).(*io.PipeWriter).Close()
-
-			connects++
-			if connects == expectedConnectCount {
-				cancel()
-			}
-		}).
-		Return(nil).
-		Times(expectedConnectCount)
-	mockLogStreamer.On("Stream", mock.Anything, mock.Anything, mock.Anything).
-		Run(func(args mock.Arguments) {
-			t.Log(args)
-			assert.FailNow(t, "unexpected call to Stream()")
-		}).
-		Return(nil).
-		Maybe()
+		// Cancel after expected number of connects
+		if streamer.GetCallCount() >= expectedConnectCount {
+			cancel()
+		}
+		return nil
+	}
 
 	processor := newTestKubernetesLogProcessor(t)
-	processor.logStreamer = mockLogStreamer
+	processor.logStreamer = streamer
 
 	ch, errCh := processor.Process(ctx)
 	assert.NoError(t, drainProcessLogsChannels(ch, errCh), "No error should be returned!")
 	processor.Finalize()
+
+	// Verify we got the expected number of reconnects
+	assert.Equal(t, expectedConnectCount, streamer.GetCallCount(), "Expected exactly %d Stream() calls", expectedConnectCount)
 }
 
-func drainProcessLogsChannels(ch <-chan string, errCh <-chan error) error {
+func drainProcessLogsChannels(ch <-chan logLineData, errCh <-chan error) error {
 	var firstErr error
 	for {
 		select {

@@ -386,3 +386,282 @@ Depending on the Kubernetes runtime, the error could either be reported or silen
 For example, GKE does report the error.
 
 Services are implemented using `hostAlias` in Kubernetes executor, which is not supported in Windows containers.
+
+## Fault tolerance troubleshooting
+
+{{< history >}}
+
+- [Introduced](https://gitlab.com/gitlab-org/gitlab-runner/-/merge_requests/5901) in GitLab Runner 18.8.
+
+{{< /history >}}
+
+The following issues are common when using [fault tolerance and job recovery](_index.md#fault-tolerance-and-job-recovery).
+
+### `Failed to request job from store`
+
+This error appears when the Runner cannot access the store directory.
+
+**Causes:**
+
+- Store directory doesn't exist
+- Insufficient permissions
+- Store path is on non-persistent storage
+- Variable interpolation resulted in invalid path
+
+**Solutions:**
+
+1. Create the store directory with proper permissions:
+
+   ```shell
+   sudo mkdir -p /var/lib/gitlab-runner/store
+   sudo chown gitlab-runner:gitlab-runner /var/lib/gitlab-runner/store
+   sudo chmod 700 /var/lib/gitlab-runner/store
+   ```
+
+1. Verify the store path in `config.toml`:
+
+   ```toml
+   [runners.store.file]
+     path = "/var/lib/gitlab-runner/store"  # Must be accessible
+   ```
+
+1. If using variable interpolation, check the expanded path:
+
+   ```shell
+   # Debug variable expansion by checking the Runner logs
+   grep "storePath" /var/log/gitlab-runner.log
+   
+   # Verify variables are available
+   echo $CI_RUNNER_SHORT_TOKEN
+   ```
+   
+   Common variable interpolation issues:
+   - Variable not defined in `environment` section
+   - Invalid characters in expanded path
+   - Expanded path doesn't exist or isn't writable
+
+### Jobs not resuming after interruption
+
+Jobs don't resume after Runner restart despite fault tolerance being enabled.
+
+**Causes:**
+
+- Feature flag not set
+- Store configuration missing or incorrect
+- Jobs exceeded retry limits
+- Store directory not persistent
+
+**Debugging:**
+
+1. Check if fault tolerance is enabled:
+
+   ```shell
+   grep "FF_USE_FAULT_TOLERANCE" /var/log/gitlab-runner.log
+   ```
+
+1. Look for store operations in logs:
+
+   ```shell
+   grep "component.*job_store" /var/log/gitlab-runner.log
+   ```
+
+1. Check for resume-related messages:
+
+   ```shell
+   grep "is_resume.*true" /var/log/gitlab-runner.log
+   ```
+
+**Solutions:**
+
+1. Ensure the environment variable is set:
+
+   ```shell
+   export FF_USE_FAULT_TOLERANCE=true
+   ```
+
+1. Verify store configuration is present in `config.toml`
+
+1. Check if jobs exceeded retry limits and increase `max_retries` if needed
+
+### `Range mismatch detected, not updating stored sentTrace`
+
+Log shows trace offset mismatches during job resumption.
+
+**Symptoms:**
+
+```plaintext
+Range mismatch detected, not updating stored sentTrace until successful patch
+```
+
+**Cause:**
+This is normal behavior when GitLab expected trace offset differs from Runner stored offset. It indicates the system is properly handling trace synchronization.
+
+**What it means:**
+
+- GitLab expected trace at a different offset than stored
+- Runner will retry with the correct offset
+- Logs will be properly synchronized on next attempt
+
+**When to be concerned:**
+
+- If this message repeats many times for the same job
+- If job logs appear incomplete after resumption
+
+### Frequent job failures with high retry counts
+
+Jobs repeatedly fail and restart, consuming retry attempts.
+
+**Symptoms:**
+
+```plaintext
+High retry counts in logs
+Multiple "marking as resumed" messages for the same job
+```
+
+**Causes:**
+
+- `health_timeout` too short for job characteristics
+- `max_retries` too high, causing excessive retry loops
+- Underlying infrastructure instability
+
+**Solutions:**
+
+1. Adjust timeout settings for your workload:
+
+   ```toml
+   [runners.store]
+     health_timeout = 60        # Increase for complex jobs
+     max_retries = 5            # Reduce to fail faster
+   ```
+
+1. Monitor job patterns:
+
+   ```shell
+   grep "retry.*attempt" /var/log/gitlab-runner.log
+   ```
+
+### Store disk space issues
+
+Store operations fail due to insufficient disk space.
+
+**Symptoms:**
+
+```plaintext
+Store operation failures
+"no space left on device" errors
+```
+
+**Causes:**
+
+- Too many stale job state files
+- `stale_timeout` too long
+- Inadequate disk space allocation
+
+**Solutions:**
+
+1. Reduce stale job retention:
+
+   ```toml
+   [runners.store]
+     stale_timeout = 7200       # 2 hours instead of 3
+   ```
+
+1. Monitor disk usage:
+
+   ```shell
+   du -sh /var/lib/gitlab-runner/store
+   ```
+
+1. Manually clean old state files:
+
+   ```shell
+   find /var/lib/gitlab-runner/store -name "*.job" -mtime +1 -delete
+   ```
+
+### State file corruption
+
+Jobs fail to resume due to corrupted state files.
+
+**Symptoms:**
+
+```plaintext
+Error decoding job state
+Failed to restore executor state
+```
+
+**Causes:**
+
+- Disk corruption
+- Interrupted writes during system failure
+- File system issues
+
+**Solutions:**
+
+1. Remove corrupted state files:
+
+   ```shell
+   rm /var/lib/gitlab-runner/store/problematic-job-id.job
+   ```
+
+1. Ensure proper file system settings for state directory
+
+1. Consider using a more robust storage backend for production
+
+### Multiple Runners sharing store path
+
+Multiple Runner instances attempt to use the same store directory.
+
+**Symptoms:**
+
+```plaintext
+Concurrent access errors
+Jobs being resumed by wrong Runner
+State corruption
+```
+
+**Cause:**
+
+Multiple Runner instances configured with the same store path.
+
+**Solution:**
+
+Use unique store paths for each Runner instance:
+
+```toml
+# Runner 1
+[runners.store.file]
+  path = "/var/lib/gitlab-runner/store-1"
+
+# Runner 2
+[runners.store.file]
+  path = "/var/lib/gitlab-runner/store-2"
+```
+
+### Debugging fault tolerance
+
+For detailed fault tolerance debugging:
+
+1. **Enable debug logging:**
+
+   ```toml
+   log_level = "debug"
+   ```
+
+1. **Monitor all fault tolerance activity:**
+
+   ```shell
+   tail -f /var/log/gitlab-runner.log | grep "fault_tolerance.*true"
+   ```
+
+1. **Track specific job lifecycle:**
+
+   ```shell
+   # Replace 12345 with actual job ID
+   grep "job_id.*12345" /var/log/gitlab-runner.log
+   ```
+
+1. **Monitor store operations:**
+
+   ```shell
+   grep -E "(job_store|store_update|encode_job|decode_job)" /var/log/gitlab-runner.log
+   ```

@@ -60,10 +60,18 @@ func ignoreOptionalTouchJob(mockNetwork *common.MockNetwork) {
 }
 
 func newTestJobTrace(network *common.MockNetwork, config common.RunnerConfig) (*clientJobTrace, error) {
-	trace, err := newJobTrace(network, config, jobCredentials, logrus.New())
+	trace, err := newJobTrace(config, jobCredentials, logrus.New())
 	if err != nil {
 		return nil, err
 	}
+
+	trace.SetPatchFunc(func(config common.RunnerConfig, jobCredentials *common.JobCredentials, content []byte, startOffset int, debugModeEnabled bool) common.PatchTraceResult {
+		return network.PatchTrace(config, jobCredentials, content, startOffset, debugModeEnabled)
+	})
+
+	trace.SetUpdateJobFunc(func(config common.RunnerConfig, jobCredentials *common.JobCredentials, jobInfo common.UpdateJobInfo) common.UpdateJobResult {
+		return network.UpdateJob(config, jobCredentials, jobInfo)
+	})
 
 	return trace, err
 }
@@ -834,7 +842,7 @@ func TestDynamicForceSendUpdate(t *testing.T) {
 				},
 			}
 
-			trace, err := newJobTrace(nil, config, jobCredentials, logrus.New())
+			trace, err := newJobTrace(config, jobCredentials, logrus.New())
 			require.NoError(t, err)
 
 			for updateInterval, forceInterval := range intervals {

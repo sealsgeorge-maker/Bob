@@ -360,6 +360,82 @@ This approach allows developers to optimize resource usage per job while maintai
 | `scripts_base_dir`                            | Base directory to be prepended to the generated path to store build scripts. For more information, see [Change the base directory for build logs and scripts](#change-the-base-directory-for-build-logs-and-scripts). |
 | `print_pod_warning_events`                    | When enabled, this feature retrieves all warning events associated with the pod when jobs fail. This functionality is enabled by default and requires a service account with at least [`events: list` permissions](#configure-runner-api-permissions). |
 
+### Store configuration for fault tolerance
+
+{{< history >}}
+
+- [Introduced](https://gitlab.com/gitlab-org/gitlab-runner/-/merge_requests/5901) in GitLab Runner 18.8.
+
+{{< /history >}}
+
+Configure job state persistence for [fault tolerance](#fault-tolerance-and-job-recovery):
+
+| Setting | Default | Description |
+|---------|---------|-------------|
+| `name` | Required | Store backend type. Currently only `"file"` is supported |
+| `health_interval` | `5` | How often (in seconds) to update job health status |
+| `health_timeout` | `30` | Seconds before a job is considered unhealthy |
+| `stale_timeout` | `10800` | Seconds before stale jobs are removed (3 hours) |
+| `max_retries` | `10` | Maximum number of resume attempts for a single job |
+
+#### File store configuration
+
+| Setting | Default | Description |
+|---------|---------|-------------|
+| `path` | Required | Directory path for storing job state files. Supports variable interpolation using `${VARIABLE_NAME}` syntax |
+
+**Variable interpolation support:**
+
+The file store path supports variable expansion using `${VARIABLE_NAME}` or `$VARIABLE_NAME` syntax. Available variables include:
+
+- `CI_RUNNER_SHORT_TOKEN` - First 8 characters of the runner token
+- `CI_RUNNER_VERSION` - GitLab Runner version
+- `CI_RUNNER_REVISION` - GitLab Runner Git revision
+- `CI_RUNNER_EXECUTABLE_ARCH` - Runner OS and architecture (e.g., `linux/amd64`)
+- Any environment variables defined in the runner's `environment` configuration
+
+Example store configuration with variable interpolation:
+
+```toml
+[[runners]]
+  executor = "kubernetes"
+
+  # Environment variables for interpolation
+  environment = ["RUNNER_NAME=prod-k8s-01", "DATACENTER=us-east"]
+
+  [runners.store]
+    name = "file"
+    health_interval = 5
+    health_timeout = 30
+    stale_timeout = 10800
+    max_retries = 10
+
+    [runners.store.file]
+      # Using variable interpolation
+      path = "/var/lib/gitlab-runner/store-${CI_RUNNER_SHORT_TOKEN}"
+
+      # Alternative examples:
+      # path = "/state/${RUNNER_NAME}/store"
+      # path = "/var/lib/gitlab-runner/${DATACENTER}-store"
+      # path = "/tmp/runner-${CI_RUNNER_VERSION}-store"
+```
+
+Basic example without variable interpolation:
+
+```toml
+[[runners]]
+  executor = "kubernetes"
+  [runners.store]
+    name = "file"
+    health_interval = 5
+    health_timeout = 30
+    stale_timeout = 10800
+    max_retries = 10
+
+    [runners.store.file]
+      path = "/var/lib/gitlab-runner/store"
+```
+
 ### Configuration example
 
 The following sample shows an example configuration of the `config.toml` file
@@ -2462,6 +2538,182 @@ rules:
 - apiGroups: [""]
   resources: ["pods/exec", "pods/attach"]
   verbs: ["create"]
+```
+
+## Fault tolerance and job recovery
+
+{{< history >}}
+
+- [Introduced](https://gitlab.com/gitlab-org/gitlab-runner/-/merge_requests/5901) in GitLab Runner 18.8.
+
+{{< /history >}}
+
+GitLab Runner fault tolerance enables job execution to survive manager process interruptions and resume seamlessly. When enabled, jobs can recover from infrastructure issues like spot instance terminations, pod evictions, or system restarts without losing progress.
+
+### How fault tolerance works
+
+Fault tolerance works by:
+
+1. **Persisting job state** - Runner automatically saves execution state during job runtime
+1. **Resuming interrupted jobs** - On restart, Runner detects incomplete jobs and resumes from the last successful stage
+1. **Preserving logs** - Execution logs continue from the correct offset, maintaining complete visibility
+1. **Restoring resources** - Kubernetes pods, secrets, and services are reconnected seamlessly
+
+### Supported interruption scenarios
+
+Fault tolerance handles these scenarios:
+
+- **Graceful shutdown** (`SIGINT`) - Full state preservation with clean recovery
+- **Forceful termination** (`SIGKILL`) - Best-effort recovery based on last saved state
+- **Infrastructure failures** - Spot instance termination, node maintenance, resource pressure
+
+### Prerequisites
+
+- GitLab Runner 18.8 or later
+- Kubernetes executor
+- Persistent local storage for state files
+- Jobs that can safely resume from intermediate stages
+
+### Enable fault tolerance
+
+Set the feature flag environment variable:
+
+```shell
+export FF_USE_FAULT_TOLERANCE=true
+```
+
+Configure job state storage in your Runner's `config.toml`. The store path supports variable interpolation for dynamic naming. See [Store configuration for fault tolerance](#store-configuration-for-fault-tolerance) for available options and examples.
+
+### Storage requirements
+
+- **Disk space**: Approximately 1-5 KB per active job for state files
+- **Permissions**: Runner process must have read/write access to the store directory
+- **Persistence**: Storage must survive Runner restarts and system reboots
+- **Isolation**: Use separate store paths for multiple Runner instances
+
+### Usage
+
+Once configured, fault tolerance works automatically:
+
+1. **Start Runner** with fault tolerance enabled:
+
+   ```shell
+   FF_USE_FAULT_TOLERANCE=true gitlab-runner run
+   ```
+
+1. **Run jobs** typically - state is saved automatically during execution
+
+1. **Handle interruptions** - Runner can be stopped gracefully or forcefully
+
+1. **Resume on restart** - Incomplete jobs automatically resume from the last successful stage
+
+### Monitoring and troubleshooting
+
+#### Log filtering
+
+Filter logs for fault tolerance operations:
+
+```shell
+# All fault tolerance activity
+grep "fault_tolerance.*true" /var/log/gitlab-runner.log
+
+# Specific job tracking
+grep "job_id.*12345" /var/log/gitlab-runner.log
+
+# Job store operations
+grep "component.*job_store" /var/log/gitlab-runner.log
+
+# Resume operations
+grep "is_resume.*true" /var/log/gitlab-runner.log
+```
+
+#### Key log messages
+
+Monitor these log entries to understand fault tolerance behavior:
+
+- `Found resumable job in store, marking as resumed` - Job recovery initiated
+- `Successfully restored executor state from stored state` - Kubernetes resources restored
+- `Reached resume point, continuing execution from this stage` - Stage resumption successful
+- `Range mismatch detected, not updating stored sentTrace` - Log synchronization issue
+
+#### Common issues
+
+| Issue | Symptom | Solution |
+|-------|---------|----------|
+| Store path not accessible | `Failed to request job from store` errors | Verify directory permissions and existence |
+| Jobs not resuming | No resume messages in logs | Check feature flag and store configuration |
+| Frequent job failures | High retry counts in logs | Review `max_retries` and `health_timeout` settings |
+| Disk space issues | Store operation failures | Monitor disk usage and adjust `stale_timeout` |
+
+### Security considerations
+
+- State files use restricted permissions (`0600`)
+- No sensitive credentials are stored in state files
+- Each Runner should use isolated store directories
+- Consider encrypting state files in high-security environments
+
+Recommended directory setup:
+
+```shell
+sudo mkdir -p /var/lib/gitlab-runner/store
+sudo chown gitlab-runner:gitlab-runner /var/lib/gitlab-runner/store
+sudo chmod 700 /var/lib/gitlab-runner/store
+```
+
+### Known issues
+
+Current known issues include:
+
+Current limitations include:
+
+- **Single executor support** - Only Kubernetes executor is fully supported
+- **Local storage only** - State must be stored on local persistent storage
+- **Single Runner per store** - Multiple Runners cannot share the same store path
+- **Recovery timing** - Jobs may timeout if recovery takes longer than GitLab job timeout
+
+### Example configurations
+
+#### Basic setup
+
+Minimal fault tolerance configuration:
+
+```toml
+[[runners]]
+  name = "basic-ft-runner"
+  url = "https://gitlab.com"
+  token = "glrt-token"
+  executor = "kubernetes"
+  
+  [runners.store]
+    name = "file"
+    [runners.store.file]
+      path = "/tmp/gitlab-runner-store"
+```
+
+#### Production setup
+
+Recommended production configuration with variable interpolation:
+
+```toml
+[[runners]]
+  name = "production-ft-runner"
+  url = "https://gitlab.example.com"
+  token = "glrt-production-token"
+  executor = "kubernetes"
+  
+  # Environment variables for store path interpolation
+  environment = ["RUNNER_ENV=prod", "CLUSTER_NAME=k8s-prod-01"]
+  
+  [runners.store]
+    name = "file"
+    health_interval = 10       # Less frequent health checks
+    health_timeout = 60        # Longer timeout for complex jobs
+    stale_timeout = 21600      # 6 hour retention for debugging
+    max_retries = 5            # Conservative retry limit
+    
+    [runners.store.file]
+      # Use interpolation for isolated store paths per runner
+      path = "/var/lib/gitlab-runner/store-${RUNNER_ENV}-${CI_RUNNER_SHORT_TOKEN}"
 ```
 
 ## Resources check during prepare step
