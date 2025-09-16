@@ -76,12 +76,28 @@ const (
 	BuildStageCleanup BuildStage = "cleanup_file_variables"
 )
 
-type OnBuildStageFn func(stage BuildStage)
+var skipStageError = errors.New("skip stage")
 
-func (fn OnBuildStageFn) Call(stage BuildStage) {
-	if fn != nil {
-		fn(stage)
+type OnBuildStageFn func(stage BuildStage) error
+
+type OnBuildStageFns []OnBuildStageFn
+
+func (fns OnBuildStageFns) Call(stage BuildStage) error {
+	for _, fn := range fns {
+		if fn == nil {
+			continue
+		}
+
+		if err := fn(stage); err != nil {
+			return err
+		}
 	}
+
+	return nil
+}
+
+func (fns *OnBuildStageFns) Push(fn OnBuildStageFn) {
+	*fns = append(*fns, fn)
 }
 
 // staticBuildStages is a list of BuildStages which are executed on every build
@@ -135,10 +151,12 @@ type Build struct {
 	// CurrentStage(), CurrentState() and CurrentExecutorStage() are called
 	// from the metrics go routine whilst a build is in-flight, so access
 	// to these variables requires a lock.
-	statusLock            sync.Mutex
-	currentStage          BuildStage
-	currentState          BuildRuntimeState
-	executorStageResolver func() ExecutorStage
+	currentStage          stateStorage[BuildStage]
+	currentState          stateStorage[BuildRuntimeState]
+	executorStageResolver stateStorage[func() ExecutorStage]
+
+	trace    JobTrace
+	executor Executor
 
 	failureReason JobFailureReason
 
@@ -160,47 +178,55 @@ type Build struct {
 
 	urlHelper urlHelper
 
-	OnBuildStageStartFn OnBuildStageFn
-	OnBuildStageEndFn   OnBuildStageFn
+	OnBuildStageStartFns OnBuildStageFns
+	OnBuildStageEndFns   OnBuildStageFns
+}
+
+type stateStorage[T any] interface {
+	Load() T
+	Store(T)
+}
+
+type safeStatesStorage[T any] struct {
+	m *sync.Mutex
+	v T
+}
+
+func newSafeStatesStorage[T any]() *safeStatesStorage[T] {
+	return &safeStatesStorage[T]{
+		m: &sync.Mutex{},
+		v: *new(T),
+	}
+}
+
+func (s *safeStatesStorage[T]) Load() T {
+	s.m.Lock()
+	defer s.m.Unlock()
+
+	return s.v
+}
+
+func (s *safeStatesStorage[T]) Store(v T) {
+	s.m.Lock()
+	defer s.m.Unlock()
+
+	s.v = v
 }
 
 func (b *Build) setCurrentStage(stage BuildStage) {
-	b.statusLock.Lock()
-	defer b.statusLock.Unlock()
-
-	b.currentStage = stage
+	b.currentStage.Store(stage)
 }
 
 func (b *Build) CurrentStage() BuildStage {
-	b.statusLock.Lock()
-	defer b.statusLock.Unlock()
-
-	return b.currentStage
+	return b.currentStage.Load()
 }
 
 func (b *Build) setCurrentState(state BuildRuntimeState) {
-	b.statusLock.Lock()
-	defer b.statusLock.Unlock()
-
-	b.currentState = state
-}
-
-func (b *Build) setCurrentStateIf(existingState BuildRuntimeState, newState BuildRuntimeState) {
-	b.statusLock.Lock()
-	defer b.statusLock.Unlock()
-
-	if b.currentState != existingState {
-		return
-	}
-
-	b.currentState = newState
+	b.currentState.Store(state)
 }
 
 func (b *Build) CurrentState() BuildRuntimeState {
-	b.statusLock.Lock()
-	defer b.statusLock.Unlock()
-
-	return b.currentState
+	return b.currentState.Load()
 }
 
 func (b *Build) FailureReason() JobFailureReason {
@@ -394,8 +420,8 @@ func (b *Build) executeStage(ctx context.Context, buildStage BuildStage, executo
 		return ctx.Err()
 	}
 
-	b.OnBuildStageStartFn.Call(buildStage)
-	defer b.OnBuildStageEndFn.Call(buildStage)
+	b.OnBuildStageStartFns.Call(buildStage)
+	defer b.OnBuildStageEndFns.Call(buildStage)
 
 	b.setCurrentStage(buildStage)
 	b.Log().WithField("build_stage", buildStage).Debug("Executing build stage")
@@ -1004,7 +1030,9 @@ func (b *Build) setTraceStatus(trace JobTrace, err error) {
 		return
 	}
 
-	b.setCurrentStateIf(BuildRunStatePending, BuildRunRuntimeFailed)
+	if b.CurrentState() == BuildRunStatePending {
+		b.setCurrentState(BuildRunRuntimeFailed)
+	}
 
 	var buildError *BuildError
 	if errors.As(err, &buildError) {
@@ -1040,25 +1068,21 @@ func logTerminationError(logger buildlogger.Logger, name string, err error) {
 }
 
 func (b *Build) setExecutorStageResolver(resolver func() ExecutorStage) {
-	b.statusLock.Lock()
-	defer b.statusLock.Unlock()
-
-	b.executorStageResolver = resolver
+	b.executorStageResolver.Store(resolver)
 }
 
 func (b *Build) CurrentExecutorStage() ExecutorStage {
-	b.statusLock.Lock()
-	defer b.statusLock.Unlock()
-
-	if b.executorStageResolver == nil {
+	resolver := b.executorStageResolver.Load()
+	if resolver == nil {
 		return ExecutorStage("")
 	}
 
-	return b.executorStageResolver()
+	return resolver()
 }
 
 func (b *Build) Run(globalConfig *Config, trace JobTrace) (err error) {
 	b.setCurrentState(BuildRunStatePending)
+	b.trace = trace
 
 	// These defers are ordered because runBuild could panic and the recover needs to handle that panic.
 	// setTraceStatus needs to be last since it needs a correct error value to report the job's status
@@ -1119,6 +1143,7 @@ func (b *Build) Run(globalConfig *Config, trace JobTrace) (err error) {
 	if err != nil {
 		return err
 	}
+	b.executor = executor
 	defer executor.Cleanup()
 
 	// override context that can be canceled by the executor if supported
@@ -1173,8 +1198,8 @@ func (b *Build) resolveSecrets(trace JobTrace) error {
 
 	b.Secrets.expandVariables(b.GetAllVariables())
 
-	b.OnBuildStageStartFn.Call(BuildStageResolveSecrets)
-	defer b.OnBuildStageEndFn.Call(BuildStageResolveSecrets)
+	b.OnBuildStageStartFns.Call(BuildStageResolveSecrets)
+	defer b.OnBuildStageEndFns.Call(BuildStageResolveSecrets)
 
 	section := helpers.BuildSection{
 		Name:        string(BuildStageResolveSecrets),
@@ -1214,8 +1239,8 @@ func (b *Build) executeBuildSection(options ExecutorPrepareOptions, provider Exe
 	var executor Executor
 	var err error
 
-	b.OnBuildStageStartFn.Call(BuildStagePrepareExecutor)
-	defer b.OnBuildStageEndFn.Call(BuildStagePrepareExecutor)
+	b.OnBuildStageStartFns.Call(BuildStagePrepareExecutor)
+	defer b.OnBuildStageEndFns.Call(BuildStagePrepareExecutor)
 
 	section := helpers.BuildSection{
 		Name:        string(BuildStagePrepareExecutor),
@@ -1823,7 +1848,7 @@ func (b *Build) printPolicyOptions() {
 		return
 	}
 
-	var message = "User-defined CI/CD variables are "
+	message := "User-defined CI/CD variables are "
 	if *b.JobResponse.PolicyOptions.VariableOverrideAllowed {
 		message += "allowed in this job"
 	} else {

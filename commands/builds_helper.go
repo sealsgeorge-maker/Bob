@@ -418,13 +418,15 @@ func (b *buildsHelper) initializeBuildStageMetrics(build *common.Build) {
 		b.buildStagesStartTimes[build] = make(map[common.BuildStage]time.Time)
 	}
 
-	build.OnBuildStageStartFn = func(stage common.BuildStage) {
+	build.OnBuildStageStartFns.Push(func(stage common.BuildStage) error {
 		b.handleOnBuildStageStart(build, stage)
-	}
+		return nil
+	})
 
-	build.OnBuildStageEndFn = func(stage common.BuildStage) {
+	build.OnBuildStageEndFns.Push(func(stage common.BuildStage) error {
 		b.handleOnBuildStageEnd(build, stage)
-	}
+		return nil
+	})
 }
 
 func (b *buildsHelper) handleOnBuildStageStart(build *common.Build, stage common.BuildStage) {
