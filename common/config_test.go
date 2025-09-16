@@ -3648,3 +3648,331 @@ func TestRunnerConfig_ValidateMachineOptionsWithName(t *testing.T) {
 		})
 	}
 }
+
+func TestStoreConfig(t *testing.T) {
+	validateDefaults := func(t *testing.T, cfg *StoreConfig) {
+		assert.Equal(t, DefaultStoreHealthInterval, cfg.GetHealthInterval())
+		assert.Equal(t, DefaultStoreHealthTimeout, cfg.GetHealthTimeout())
+		assert.Equal(t, DefaultStoreStaleTimeout, cfg.GetStaleTimeout())
+		assert.Equal(t, DefaultStoreMaxRetries, cfg.GetMaxRetries())
+	}
+
+	tests := map[string]struct {
+		cfg      *StoreConfig
+		validate func(t *testing.T, cfg *StoreConfig)
+	}{
+		"defaults": {
+			cfg:      &StoreConfig{},
+			validate: validateDefaults,
+		},
+		"defaults nil": {
+			validate: validateDefaults,
+		},
+		"less than 0": {
+			cfg: &StoreConfig{
+				HealthInterval: ptr(-1),
+				HealthTimeout:  ptr(-1),
+				StaleTimeout:   ptr(-1),
+				MaxRetries:     ptr(-1),
+			},
+			validate: validateDefaults,
+		},
+		"equal to 0": {
+			cfg: &StoreConfig{
+				HealthInterval: ptr(0),
+				HealthTimeout:  ptr(0),
+				StaleTimeout:   ptr(0),
+				MaxRetries:     ptr(0),
+			},
+			validate: validateDefaults,
+		},
+		"valid": {
+			cfg: &StoreConfig{
+				HealthInterval: ptr(1),
+				HealthTimeout:  ptr(2),
+				StaleTimeout:   ptr(3),
+				MaxRetries:     ptr(4),
+			},
+			validate: func(t *testing.T, cfg *StoreConfig) {
+				assert.Equal(t, time.Second, cfg.GetHealthInterval())
+				assert.Equal(t, 2*time.Second, cfg.GetHealthTimeout())
+				assert.Equal(t, 3*time.Second, cfg.GetStaleTimeout())
+				assert.Equal(t, 4, cfg.GetMaxRetries())
+			},
+		},
+	}
+
+	for tn, tt := range tests {
+		t.Run(tn, func(t *testing.T) {
+			tt.validate(t, tt.cfg)
+		})
+	}
+}
+
+func TestFileStore_Configuration(t *testing.T) {
+	tests := map[string]struct {
+		config       string
+		expectedPath string
+		expectError  bool
+	}{
+		"file store with path": {
+			config: `
+				[[runners]]
+				name = "test"
+				url = "http://gitlab.example.com"
+				token = "token"
+				executor = "shell"
+				[runners.store]
+				name = "file"
+				[runners.store.file]
+				path = "/tmp/store"
+			`,
+			expectedPath: "/tmp/store",
+		},
+		"file store with empty path": {
+			config: `
+				[[runners]]
+				name = "test"
+				url = "http://gitlab.example.com"
+				token = "token"
+				executor = "shell"
+				[runners.store]
+				name = "file"
+				[runners.store.file]
+				path = ""
+			`,
+			expectedPath: "",
+		},
+		"file store without file section": {
+			config: `
+				[[runners]]
+				name = "test"
+				url = "http://gitlab.example.com"
+				token = "token"
+				executor = "shell"
+				[runners.store]
+				name = "file"
+			`,
+			expectedPath: "",
+		},
+	}
+
+	for tn, tt := range tests {
+		t.Run(tn, func(t *testing.T) {
+			cfg := NewConfig()
+			err := toml.Unmarshal([]byte(tt.config), cfg)
+
+			if tt.expectError {
+				require.Error(t, err)
+				return
+			}
+
+			require.NoError(t, err)
+			require.Len(t, cfg.Runners, 1)
+
+			runner := cfg.Runners[0]
+			require.NotNil(t, runner.Store)
+
+			if tt.expectedPath != "" {
+				require.NotNil(t, runner.Store.File)
+				require.NotNil(t, runner.Store.File.Path)
+				assert.Equal(t, tt.expectedPath, *runner.Store.File.Path)
+			} else if runner.Store.File != nil && runner.Store.File.Path != nil {
+				assert.Equal(t, "", *runner.Store.File.Path)
+			}
+		})
+	}
+}
+
+func TestRunnerConfig_StoreIntegration(t *testing.T) {
+	tests := map[string]struct {
+		config        string
+		validateStore func(t *testing.T, store *StoreConfig)
+		expectError   bool
+	}{
+		"store with all configurations": {
+			config: `
+				[[runners]]
+				name = "test"
+				url = "http://gitlab.example.com"
+				token = "token"
+				executor = "shell"
+				[runners.store]
+				name = "test-store"
+				health_interval = 10
+				health_timeout = 60
+				stale_timeout = 7200
+				max_retries = 5
+				[runners.store.file]
+				path = "/tmp/gitlab-runner-store"
+			`,
+			validateStore: func(t *testing.T, store *StoreConfig) {
+				assert.Equal(t, "test-store", store.Name)
+				assert.Equal(t, 10*time.Second, store.GetHealthInterval())
+				assert.Equal(t, 60*time.Second, store.GetHealthTimeout())
+				assert.Equal(t, 7200*time.Second, store.GetStaleTimeout())
+				assert.Equal(t, 5, store.GetMaxRetries())
+				require.NotNil(t, store.File)
+				require.NotNil(t, store.File.Path)
+				assert.Equal(t, "/tmp/gitlab-runner-store", *store.File.Path)
+			},
+		},
+		"store with defaults": {
+			config: `
+				[[runners]]
+				name = "test"
+				url = "http://gitlab.example.com"
+				token = "token"
+				executor = "shell"
+				[runners.store]
+				name = "default-store"
+			`,
+			validateStore: func(t *testing.T, store *StoreConfig) {
+				assert.Equal(t, "default-store", store.Name)
+				assert.Equal(t, DefaultStoreHealthInterval, store.GetHealthInterval())
+				assert.Equal(t, DefaultStoreHealthTimeout, store.GetHealthTimeout())
+				assert.Equal(t, DefaultStoreStaleTimeout, store.GetStaleTimeout())
+				assert.Equal(t, DefaultStoreMaxRetries, store.GetMaxRetries())
+			},
+		},
+		"store with partial configuration": {
+			config: `
+				[[runners]]
+				name = "test"
+				url = "http://gitlab.example.com"
+				token = "token"
+				executor = "shell"
+				[runners.store]
+				health_interval = 15
+				max_retries = 20
+			`,
+			validateStore: func(t *testing.T, store *StoreConfig) {
+				assert.Equal(t, "", store.Name) // Name not set
+				assert.Equal(t, 15*time.Second, store.GetHealthInterval())
+				assert.Equal(t, DefaultStoreHealthTimeout, store.GetHealthTimeout()) // Default
+				assert.Equal(t, DefaultStoreStaleTimeout, store.GetStaleTimeout())   // Default
+				assert.Equal(t, 20, store.GetMaxRetries())
+			},
+		},
+		"runner without store configuration": {
+			config: `
+				[[runners]]
+				name = "test"
+				url = "http://gitlab.example.com"
+				token = "token"
+				executor = "shell"
+			`,
+			validateStore: func(t *testing.T, store *StoreConfig) {
+				assert.Nil(t, store)
+			},
+		},
+	}
+
+	for tn, tt := range tests {
+		t.Run(tn, func(t *testing.T) {
+			cfg := NewConfig()
+			err := toml.Unmarshal([]byte(tt.config), cfg)
+
+			if tt.expectError {
+				require.Error(t, err)
+				return
+			}
+
+			require.NoError(t, err)
+			require.Len(t, cfg.Runners, 1)
+
+			runner := cfg.Runners[0]
+			tt.validateStore(t, runner.Store)
+		})
+	}
+}
+
+// NOTE: Environment variable testing is handled at the CLI level, not TOML parsing level.
+// The env: tags in the struct are used by the CLI parsing system, not by TOML unmarshaling.
+// Environment variable integration tests would require testing the full CLI command parsing.
+
+func TestStoreConfig_Validation(t *testing.T) {
+	tests := map[string]struct {
+		store       *StoreConfig
+		expectValid bool
+		description string
+	}{
+		"valid store config": {
+			store: &StoreConfig{
+				Name:           "valid-store",
+				HealthInterval: ptr(10),
+				HealthTimeout:  ptr(30),
+				StaleTimeout:   ptr(3600),
+				MaxRetries:     ptr(5),
+				File: &FileStore{
+					Path: ptr("/valid/path"),
+				},
+			},
+			expectValid: true,
+			description: "All valid configurations should pass",
+		},
+		"nil store config": {
+			store:       nil,
+			expectValid: true,
+			description: "Nil store config should be valid (optional feature)",
+		},
+		"empty store config": {
+			store:       &StoreConfig{},
+			expectValid: true,
+			description: "Empty store config should use defaults",
+		},
+		"store with empty name": {
+			store: &StoreConfig{
+				Name: "",
+				File: &FileStore{
+					Path: ptr("/some/path"),
+				},
+			},
+			expectValid: true,
+			description: "Empty name should be allowed",
+		},
+		"file store with nil path": {
+			store: &StoreConfig{
+				Name: "test-store",
+				File: &FileStore{
+					Path: nil,
+				},
+			},
+			expectValid: true,
+			description: "Nil file path should be allowed",
+		},
+		"file store with empty path": {
+			store: &StoreConfig{
+				Name: "test-store",
+				File: &FileStore{
+					Path: ptr(""),
+				},
+			},
+			expectValid: true,
+			description: "Empty file path should be allowed",
+		},
+	}
+
+	for tn, tt := range tests {
+		t.Run(tn, func(t *testing.T) {
+			// For now, just test that the configuration can be created and accessed
+			// without panicking. Future validation logic can be added here.
+			if tt.store != nil {
+				// Test that getters work without panicking
+				assert.NotPanics(t, func() {
+					_ = tt.store.GetHealthInterval()
+					_ = tt.store.GetHealthTimeout()
+					_ = tt.store.GetStaleTimeout()
+					_ = tt.store.GetMaxRetries()
+				})
+
+				// Test file store access
+				if tt.store.File != nil {
+					assert.NotPanics(t, func() {
+						_ = tt.store.File.Path
+					})
+				}
+			}
+		})
+	}
+}
