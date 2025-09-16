@@ -31,7 +31,7 @@ type clientJobTrace struct {
 
 	lock     sync.RWMutex
 	state    common.JobState
-	finished chan bool
+	finished chan struct{}
 
 	failureReason                common.JobFailureReason
 	supportedFailureReasonMapper common.SupportedFailureReasonMapper
@@ -183,8 +183,8 @@ func (c *clientJobTrace) ensureNonEmptyFailureReason(reason common.JobFailureRea
 	return reason
 }
 
-func (c *clientJobTrace) start() {
-	c.finished = make(chan bool)
+func (c *clientJobTrace) Start() {
+	c.finished = make(chan struct{})
 	c.state = common.Running
 	c.setupLogLimit()
 	go c.watch()
@@ -244,7 +244,7 @@ func (c *clientJobTrace) finalUpdate() error {
 
 func (c *clientJobTrace) finish() error {
 	c.buffer.Finish()
-	c.finished <- true
+	close(c.finished)
 	err := retry.NewNoValue(
 		retry.New().
 			WithMaxTries(c.finalUpdateRetryLimit).
@@ -296,7 +296,7 @@ func (c *clientJobTrace) anyTraceToSend() bool {
 
 func (c *clientJobTrace) sendPatch() common.PatchTraceResult {
 	c.lock.RLock()
-	content, err := c.buffer.Bytes(c.sentTrace, c.maxTracePatchSize)
+	content, err := c.buffer.Bytes(int(c.sentTrace), c.maxTracePatchSize)
 	sentTrace := c.sentTrace
 	c.lock.RUnlock()
 
@@ -308,7 +308,7 @@ func (c *clientJobTrace) sendPatch() common.PatchTraceResult {
 		return common.PatchTraceResult{State: common.PatchSucceeded}
 	}
 
-	result := c.client.PatchTrace(c.config, c.jobCredentials, content, sentTrace, c.debugModeEnabled)
+	result := c.client.PatchTrace(c.config, c.jobCredentials, content, int(sentTrace), c.debugModeEnabled)
 
 	c.setUpdateInterval(result.NewUpdateInterval)
 
@@ -451,6 +451,12 @@ func (c *clientJobTrace) setupLogLimit() {
 
 func (c *clientJobTrace) SetDebugModeEnabled(isEnabled bool) {
 	c.debugModeEnabled = isEnabled
+}
+
+func (c *clientJobTrace) Disable() {
+}
+
+func (c *clientJobTrace) Enable() {
 }
 
 func newJobTrace(

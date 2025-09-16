@@ -1178,6 +1178,10 @@ type JobTrace interface {
 	SetSupportedFailureReasonMapper(f SupportedFailureReasonMapper)
 	SetDebugModeEnabled(isEnabled bool)
 	IsStdout() bool
+	Disable()
+	Enable()
+	Start()
+	Done() <-chan struct{}
 }
 
 type UpdateJobResult struct {

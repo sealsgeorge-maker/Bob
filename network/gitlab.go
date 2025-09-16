@@ -599,6 +599,9 @@ func addTLSData(response *common.JobResponse, tlsData ResponseTLSData) {
 	}
 }
 
+// RequestJob will request a common.JobResponse from the backend. The second return value
+// is whether the runner requesting the job is healthy, meaning that the backend didn't
+// refuse its requests.
 func (n *GitLabClient) RequestJob(
 	ctx context.Context,
 	config common.RunnerConfig,
@@ -1179,18 +1182,19 @@ func (n *GitLabClient) downloadArtifactFile(
 	return common.DownloadSucceeded
 }
 
-func (n *GitLabClient) ProcessJob(
-	config common.RunnerConfig,
-	jobCredentials *common.JobCredentials,
-) (common.JobTrace, error) {
-	trace, err := newJobTrace(n, config, jobCredentials)
-	if err != nil {
-		return nil, fmt.Errorf("create job trace: %w", err)
-	}
-
-	trace.start()
-	return trace, nil
-}
+// TODO:
+// func (n *GitLabClient) ProcessJob(
+// 	config common.RunnerConfig,
+// 	jobCredentials *common.JobCredentials,
+// ) (common.JobTrace, error) {
+// 	trace, err := newJobTrace(n, config, jobCredentials)
+// 	if err != nil {
+// 		return nil, fmt.Errorf("create job trace: %w", err)
+// 	}
+//
+// 	trace.start()
+// 	return trace, nil
+// }
 
 func closeResponseBody(res *http.Response, discardBody bool) {
 	if res == nil {
