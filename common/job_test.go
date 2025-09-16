@@ -37,14 +37,18 @@ func TestStatefulJobManager_RequestJob_Store_Empty(t *testing.T) {
 		nw,
 		store,
 		nil,
-		&RunnerConfig{},
 	)
 
-	newJob, healthy := manager.RequestJob(context.Background(), nil)
+	config := RunnerConfig{}
+	newJobResponse, healthy := manager.RequestJob(context.Background(), config, nil)
 	require.True(t, healthy)
-	require.Equal(t, response, *newJob.JobResponse)
-	require.NotNil(t, newJob.State)
-	require.NotNil(t, manager.job)
+	require.Equal(t, response, *newJobResponse)
+
+	// Verify job was stored in global storage
+	jobInterface, ok := globalJobStorage.jobs.Load(response.ID)
+	require.True(t, ok)
+	job := jobInterface.(*Job)
+	require.NotNil(t, job.State)
 }
 
 func TestStatefulJobManager_RequestJob_Store(t *testing.T) {
@@ -63,14 +67,19 @@ func TestStatefulJobManager_RequestJob_Store(t *testing.T) {
 		nil,
 		store,
 		nil,
-		&RunnerConfig{},
 	)
 
-	newJob, healthy := manager.RequestJob(context.Background(), nil)
+	config := RunnerConfig{}
+	newJobResponse, healthy := manager.RequestJob(context.Background(), config, nil)
 	// wait for the update goroutine to start
 	time.Sleep(100 * time.Millisecond)
 	require.True(t, healthy)
-	require.Equal(t, response, *newJob.JobResponse)
+	require.Equal(t, response, *newJobResponse)
+
+	// Get job from storage to check state
+	jobInterface, ok := globalJobStorage.jobs.Load(response.ID)
+	require.True(t, ok)
+	newJob := jobInterface.(*Job)
 	require.NotNil(t, newJob.State)
 	require.True(t, newJob.State.IsResumed())
 }
@@ -89,27 +98,25 @@ func TestStatefulJobManager_RequestJob_Store_Error_Should_Call_Network(t *testin
 		nw,
 		store,
 		nil,
-		&RunnerConfig{},
 	)
 
-	newJob, healthy := manager.RequestJob(context.Background(), nil)
+	config := RunnerConfig{}
+	newJobResponse, healthy := manager.RequestJob(context.Background(), config, nil)
 	require.True(t, healthy)
-	require.Equal(t, response, *newJob.JobResponse)
-	require.NotNil(t, newJob.State)
+	require.Equal(t, response, *newJobResponse)
+
+	// Verify job was stored in global storage
+	jobInterface, ok := globalJobStorage.jobs.Load(response.ID)
+	require.True(t, ok)
+	job := jobInterface.(*Job)
+	require.NotNil(t, job.State)
 }
 
 func TestStatefulJobManager_ProcessJob_Not_Resumed(t *testing.T) {
-	ptr := func(v int) *int {
-		return &v
-	}
-
 	response, err := GetSuccessfulBuild()
 	require.NoError(t, err)
 
 	cfg := RunnerConfig{}
-	cfg.Store = &StoreConfig{
-		HealthInterval: ptr(1),
-	}
 
 	healthCheck := time.Now()
 
@@ -137,15 +144,17 @@ func TestStatefulJobManager_ProcessJob_Not_Resumed(t *testing.T) {
 	manager := NewStatefulJobManager(
 		nil,
 		store,
-		func(jobManager JobManager, config RunnerConfig, jobCredentials *JobCredentials, startOffset int64) (JobTrace, error) {
+		func(jobManager NetworkJobManager, config RunnerConfig, jobCredentials *JobCredentials, startOffset int64) (JobTrace, error) {
 			assert.Equal(t, 11, int(startOffset))
 			return trace, nil
 		},
-		&cfg,
 	)
-	manager.job = job
 
-	newTrace, err := manager.ProcessJob(nil)
+	// Store job in global storage
+	globalJobStorage.jobs.Store(job.ID, job)
+
+	credentials := &JobCredentials{ID: job.ID}
+	newTrace, err := manager.ProcessJob(cfg, credentials)
 	time.Sleep(2 * time.Second)
 	require.NoError(t, err)
 	assert.Equal(t, newTrace, trace)
@@ -157,9 +166,6 @@ func TestStatefulJobManager_ProcessJob_Resumed(t *testing.T) {
 	require.NoError(t, err)
 
 	cfg := RunnerConfig{}
-	cfg.Store = &StoreConfig{
-		HealthInterval: ptr(1),
-	}
 
 	healthCheck := time.Now()
 
@@ -192,15 +198,17 @@ func TestStatefulJobManager_ProcessJob_Resumed(t *testing.T) {
 	manager := NewStatefulJobManager(
 		nil,
 		store,
-		func(jobManager JobManager, config RunnerConfig, jobCredentials *JobCredentials, startOffset int64) (JobTrace, error) {
+		func(jobManager NetworkJobManager, config RunnerConfig, jobCredentials *JobCredentials, startOffset int64) (JobTrace, error) {
 			assert.Equal(t, 11, int(startOffset))
 			return trace, nil
 		},
-		&cfg,
 	)
-	manager.job = job
 
-	newTrace, err := manager.ProcessJob(nil)
+	// Store job in global storage
+	globalJobStorage.jobs.Store(job.ID, job)
+
+	credentials := &JobCredentials{ID: job.ID}
+	newTrace, err := manager.ProcessJob(cfg, credentials)
 	time.Sleep(2 * time.Second)
 	require.NoError(t, err)
 	assert.Equal(t, newTrace, trace)

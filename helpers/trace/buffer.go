@@ -205,9 +205,11 @@ func New(opts ...Option) (*Buffer, error) {
 		}
 	}
 
-	_, err = logFile.Seek(options.offset, 0)
-	if err != nil {
-		return nil, err
+	if options.offset > 0 {
+		_, err = logFile.Seek(options.offset, 0)
+		if err != nil {
+			return nil, fmt.Errorf("seeking buffer file with offset %q: %w", options.offset, err)
+		}
 	}
 
 	buffer := &Buffer{

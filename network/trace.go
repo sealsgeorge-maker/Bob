@@ -183,7 +183,7 @@ func (c *clientJobTrace) ensureNonEmptyFailureReason(reason common.JobFailureRea
 	return reason
 }
 
-func (c *clientJobTrace) Start() {
+func (c *clientJobTrace) start() {
 	c.finished = make(chan struct{})
 	c.state = common.Running
 	c.setupLogLimit()
@@ -457,6 +457,10 @@ func (c *clientJobTrace) Disable() {
 }
 
 func (c *clientJobTrace) Enable() {
+}
+
+func (c *clientJobTrace) Done() <-chan struct{} {
+	return c.finished
 }
 
 func newJobTrace(

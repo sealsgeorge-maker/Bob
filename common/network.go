@@ -1180,7 +1180,6 @@ type JobTrace interface {
 	IsStdout() bool
 	Disable()
 	Enable()
-	Start()
 	Done() <-chan struct{}
 }
 

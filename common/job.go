@@ -7,10 +7,6 @@ import (
 	"time"
 )
 
-// JobTraceProviderFunc is required to facilitate creating a new instance of JobTrace.
-// We need the interface to avoid circular dependencies and to allow for mocking.
-type JobTraceProviderFunc func(jobManager NetworkJobManager, config RunnerConfig, jobCredentials *JobCredentials, startOffset int64) (JobTrace, error)
-
 // jobStorage holds the concurrent hashmap for storing jobs per job ID
 type jobStorage struct {
 	jobs sync.Map // key: job ID, value: *Job
@@ -19,20 +15,18 @@ type jobStorage struct {
 var globalJobStorage = &jobStorage{}
 
 type StatefulJobManager interface {
-	RequestJobState(ctx context.Context, jobResponse *JobResponse) (*Job, error)
+	RequestJobState(jobID int64) (*Job, error)
 }
 
 type DefaultJobManager struct {
-	nw            Network
-	store         JobStore
-	traceProvider JobTraceProviderFunc
+	store JobStore
+	nw    Network
 }
 
-func NewStatefulJobManager(nw Network, store JobStore, traceProvider JobTraceProviderFunc) *DefaultJobManager {
+func NewStatefulJobManager(nw Network, store JobStore) *DefaultJobManager {
 	return &DefaultJobManager{
-		nw:            nw,
-		store:         store,
-		traceProvider: traceProvider,
+		nw:    nw,
+		store: store,
 	}
 }
 
@@ -61,29 +55,25 @@ func (s *DefaultJobManager) RequestJob(ctx context.Context, config RunnerConfig,
 	return job.JobResponse, healthy
 }
 
-func (s *DefaultJobManager) RequestJobState(ctx context.Context, jobResponse *JobResponse) (*Job, error) {
-	job, ok := globalJobStorage.jobs.Load(jobResponse.ID)
+func (s *DefaultJobManager) RequestJobState(jobID int64) (*Job, error) {
+	job, ok := globalJobStorage.jobs.Load(jobID)
 	if !ok {
-		return nil, fmt.Errorf("No job state for job %q", jobResponse.ID)
+		return nil, fmt.Errorf("No job state for job %q", jobID)
 	}
 
 	return job.(*Job), nil
 }
 
 func (s *DefaultJobManager) ProcessJob(config RunnerConfig, credentials *JobCredentials) (JobTrace, error) {
-	jobInterface, ok := globalJobStorage.jobs.Load(credentials.ID)
-	if !ok {
-		return nil, fmt.Errorf("no job found for job ID %d", credentials.ID)
-	}
-
-	job := jobInterface.(*Job)
-
-	trace, err := s.traceProvider(s, config, credentials, job.State.GetSentTrace())
+	trace, err := s.nw.ProcessJob(config, credentials)
 	if err != nil {
 		return nil, err
 	}
 
-	trace.Start()
+	job, err := s.RequestJobState(credentials.ID)
+	if err != nil {
+		return nil, err
+	}
 
 	if job.State.IsResumed() {
 		trace.Disable()

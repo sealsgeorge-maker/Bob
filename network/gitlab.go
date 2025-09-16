@@ -1182,19 +1182,18 @@ func (n *GitLabClient) downloadArtifactFile(
 	return common.DownloadSucceeded
 }
 
-// TODO:
-// func (n *GitLabClient) ProcessJob(
-// 	config common.RunnerConfig,
-// 	jobCredentials *common.JobCredentials,
-// ) (common.JobTrace, error) {
-// 	trace, err := newJobTrace(n, config, jobCredentials)
-// 	if err != nil {
-// 		return nil, fmt.Errorf("create job trace: %w", err)
-// 	}
-//
-// 	trace.start()
-// 	return trace, nil
-// }
+func (n *GitLabClient) ProcessJob(
+	config common.RunnerConfig,
+	jobCredentials *common.JobCredentials,
+) (common.JobTrace, error) {
+	trace, err := newJobTrace(n, config, jobCredentials)
+	if err != nil {
+		return nil, fmt.Errorf("create job trace: %w", err)
+	}
+
+	trace.start()
+	return trace, nil
+}
 
 func closeResponseBody(res *http.Response, discardBody bool) {
 	if res == nil {
