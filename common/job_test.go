@@ -36,7 +36,6 @@ func TestStatefulJobManager_RequestJob_Store_Empty(t *testing.T) {
 	manager := NewStatefulJobManager(
 		nw,
 		store,
-		nil,
 	)
 
 	config := RunnerConfig{}
@@ -66,7 +65,6 @@ func TestStatefulJobManager_RequestJob_Store(t *testing.T) {
 	manager := NewStatefulJobManager(
 		nil,
 		store,
-		nil,
 	)
 
 	config := RunnerConfig{}
@@ -97,7 +95,6 @@ func TestStatefulJobManager_RequestJob_Store_Error_Should_Call_Network(t *testin
 	manager := NewStatefulJobManager(
 		nw,
 		store,
-		nil,
 	)
 
 	config := RunnerConfig{}
@@ -128,7 +125,6 @@ func TestStatefulJobManager_ProcessJob_Not_Resumed(t *testing.T) {
 	store.On("Update", job).Return(nil)
 
 	trace := NewMockJobTrace(t)
-	trace.On("Start").Once()
 	ch := make(chan struct{})
 	trace.On("Done").
 		Run(func(mock.Arguments) {
@@ -141,13 +137,14 @@ func TestStatefulJobManager_ProcessJob_Not_Resumed(t *testing.T) {
 
 	trace.On("Done").Return((<-chan struct{})(ch))
 
+	nw := NewMockNetwork(t)
+	nw.On("ProcessJob", cfg, mock.MatchedBy(func(creds *JobCredentials) bool {
+		return creds.ID == job.ID
+	})).Return(trace, nil).Once()
+
 	manager := NewStatefulJobManager(
-		nil,
+		nw,
 		store,
-		func(jobManager NetworkJobManager, config RunnerConfig, jobCredentials *JobCredentials, startOffset int64) (JobTrace, error) {
-			assert.Equal(t, 11, int(startOffset))
-			return trace, nil
-		},
 	)
 
 	// Store job in global storage
@@ -180,7 +177,6 @@ func TestStatefulJobManager_ProcessJob_Resumed(t *testing.T) {
 	store.On("Update", job).Return(nil)
 
 	trace := NewMockJobTrace(t)
-	trace.On("Start").Once()
 	// Disable has to be called as well when a Job is considered resumed
 	trace.On("Disable").Once()
 	ch := make(chan struct{})
@@ -195,13 +191,14 @@ func TestStatefulJobManager_ProcessJob_Resumed(t *testing.T) {
 
 	trace.On("Done").Return((<-chan struct{})(ch))
 
+	nw := NewMockNetwork(t)
+	nw.On("ProcessJob", cfg, mock.MatchedBy(func(creds *JobCredentials) bool {
+		return creds.ID == job.ID
+	})).Return(trace, nil).Once()
+
 	manager := NewStatefulJobManager(
-		nil,
+		nw,
 		store,
-		func(jobManager NetworkJobManager, config RunnerConfig, jobCredentials *JobCredentials, startOffset int64) (JobTrace, error) {
-			assert.Equal(t, 11, int(startOffset))
-			return trace, nil
-		},
 	)
 
 	// Store job in global storage
@@ -213,4 +210,27 @@ func TestStatefulJobManager_ProcessJob_Resumed(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, newTrace, trace)
 	assert.NotEqual(t, healthCheck, job.State.GetHealthCheckAt())
+}
+func TestStatefulJobManager_RequestJobState(t *testing.T) {
+	response, err := GetSuccessfulBuild()
+	require.NoError(t, err)
+
+	job := NewJob(&response)
+
+	manager := NewStatefulJobManager(nil, nil)
+
+	// Store job in global storage
+	globalJobStorage.jobs.Store(job.ID, job)
+
+	// Test successful retrieval
+	retrievedJob, err := manager.RequestJobState(job.ID)
+	require.NoError(t, err)
+	require.NotNil(t, retrievedJob)
+	assert.Equal(t, job.ID, retrievedJob.ID)
+	assert.Equal(t, job.State, retrievedJob.State)
+
+	// Test job not found
+	_, err = manager.RequestJobState(99999)
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "No job state for job")
 }
