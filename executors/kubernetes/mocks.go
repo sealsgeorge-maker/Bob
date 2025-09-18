@@ -769,23 +769,23 @@ func (_c *mockLogProcessor_Finalize_Call) RunAndReturn(run func()) *mockLogProce
 }
 
 // Process provides a mock function for the type mockLogProcessor
-func (_mock *mockLogProcessor) Process(ctx context.Context) (<-chan string, <-chan error) {
+func (_mock *mockLogProcessor) Process(ctx context.Context) (<-chan logLineData, <-chan error) {
 	ret := _mock.Called(ctx)
 
 	if len(ret) == 0 {
 		panic("no return value specified for Process")
 	}
 
-	var r0 <-chan string
+	var r0 <-chan logLineData
 	var r1 <-chan error
-	if returnFunc, ok := ret.Get(0).(func(context.Context) (<-chan string, <-chan error)); ok {
+	if returnFunc, ok := ret.Get(0).(func(context.Context) (<-chan logLineData, <-chan error)); ok {
 		return returnFunc(ctx)
 	}
-	if returnFunc, ok := ret.Get(0).(func(context.Context) <-chan string); ok {
+	if returnFunc, ok := ret.Get(0).(func(context.Context) <-chan logLineData); ok {
 		r0 = returnFunc(ctx)
 	} else {
 		if ret.Get(0) != nil {
-			r0 = ret.Get(0).(<-chan string)
+			r0 = ret.Get(0).(<-chan logLineData)
 		}
 	}
 	if returnFunc, ok := ret.Get(1).(func(context.Context) <-chan error); ok {
@@ -822,12 +822,12 @@ func (_c *mockLogProcessor_Process_Call) Run(run func(ctx context.Context)) *moc
 	return _c
 }
 
-func (_c *mockLogProcessor_Process_Call) Return(stringCh <-chan string, errCh <-chan error) *mockLogProcessor_Process_Call {
-	_c.Call.Return(stringCh, errCh)
+func (_c *mockLogProcessor_Process_Call) Return(dataCh <-chan logLineData, errCh <-chan error) *mockLogProcessor_Process_Call {
+	_c.Call.Return(dataCh, errCh)
 	return _c
 }
 
-func (_c *mockLogProcessor_Process_Call) RunAndReturn(run func(ctx context.Context) (<-chan string, <-chan error)) *mockLogProcessor_Process_Call {
+func (_c *mockLogProcessor_Process_Call) RunAndReturn(run func(ctx context.Context) (<-chan logLineData, <-chan error)) *mockLogProcessor_Process_Call {
 	_c.Call.Return(run)
 	return _c
 }

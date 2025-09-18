@@ -197,6 +197,31 @@ func (f *jobFileStore) Remove(job *common.Job) error {
 	return f.removeJob(job)
 }
 
+func (f *jobFileStore) Get(jobID int64) (*common.Job, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	scanner, err := f.newJobScanner()
+	if err != nil {
+		return nil, err
+	}
+
+	for scanner.Scan() {
+		job, err := scanner.Job()
+		if err != nil {
+			// We can't decode the file, so we skip it. Likely corrupted.
+			f.logger.WithError(err).Warningln("Error decoding job file on Get")
+			continue
+		}
+
+		if job.ID == jobID {
+			return job, nil
+		}
+	}
+
+	return nil, nil
+}
+
 func (f *jobFileStore) removeJob(job *common.Job) error {
 	var errs []error
 
