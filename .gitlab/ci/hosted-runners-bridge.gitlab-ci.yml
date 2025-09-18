@@ -17,9 +17,9 @@ hosted runners bridge bleeding edge:
       when: never
     - if: !reference [.if-runner-default-branch, if]
       changes: !reference [.code-backstage-patterns]
-    - if: !reference [.if-security-runner-default-branch, if]
-      changes: !reference [.code-backstage-patterns]
-      when: manual
+    # - if: !reference [.if-security-runner-default-branch, if]
+    #   changes: !reference [.code-backstage-patterns]
+    #   when: manual
   needs:
     - job: bleeding edge packagecloud
       artifacts: false
@@ -36,9 +36,9 @@ hosted runners bridge stable:
       when: never
     - if: !reference [.if-runner-stable-release-ref, if]
       changes: !reference [.code-backstage-patterns]
-    - if: !reference [.if-security-runner-release-ref, if]
-      changes: !reference [.code-backstage-patterns]
-      when: manual
+    # - if: !reference [.if-security-runner-release-ref, if]
+    #   changes: !reference [.code-backstage-patterns]
+    #   when: manual
   needs:
     - job: stable packagecloud
       artifacts: false
