@@ -3,16 +3,8 @@ package common
 import (
 	"context"
 	"fmt"
-	"sync"
 	"time"
 )
-
-// jobStorage holds the concurrent hashmap for storing jobs per job ID
-type jobStorage struct {
-	jobs sync.Map // key: job ID, value: *Job
-}
-
-var globalJobStorage = &jobStorage{}
 
 type StatefulJobManager interface {
 	RequestJobState(jobID int64) (*Job, error)
@@ -20,14 +12,18 @@ type StatefulJobManager interface {
 
 type DefaultJobManager struct {
 	store JobStore
-	nw    Network
+	nw    NetworkJobManager
 }
 
-func NewStatefulJobManager(nw Network, store JobStore) *DefaultJobManager {
+func NewDefaultJobManager(nw NetworkJobManager, store JobStore) *DefaultJobManager {
 	return &DefaultJobManager{
 		nw:    nw,
 		store: store,
 	}
+}
+
+func (s *DefaultJobManager) SupportsLocal() bool {
+	return true
 }
 
 // RequestJob requests a job from the store or the network. This method call associates the runner with a job.
@@ -40,7 +36,6 @@ func (s *DefaultJobManager) RequestJob(ctx context.Context, config RunnerConfig,
 	}
 
 	if job != nil {
-		globalJobStorage.jobs.Store(job.ID, job)
 		updateJobStore(s.store, job, config, JobStoreUpdate{ev: JobStoreUpdateResume})
 		return job.JobResponse, true
 	}
@@ -51,17 +46,18 @@ func (s *DefaultJobManager) RequestJob(ctx context.Context, config RunnerConfig,
 	}
 
 	job = NewJob(jobResponse)
-	globalJobStorage.jobs.Store(job.ID, job)
 	return job.JobResponse, healthy
 }
 
 func (s *DefaultJobManager) RequestJobState(jobID int64) (*Job, error) {
-	job, ok := globalJobStorage.jobs.Load(jobID)
-	if !ok {
+	job, err := s.store.Get(jobID)
+	if err != nil {
+		return nil, err
+	}
+	if job == nil {
 		return nil, fmt.Errorf("No job state for job %q", jobID)
 	}
-
-	return job.(*Job), nil
+	return job, nil
 }
 
 func (s *DefaultJobManager) ProcessJob(config RunnerConfig, credentials *JobCredentials) (JobTrace, error) {
@@ -79,6 +75,8 @@ func (s *DefaultJobManager) ProcessJob(config RunnerConfig, credentials *JobCred
 		trace.Disable()
 	}
 
+	// Perform immediate health update
+	updateJobStore(s.store, job, config, JobStoreUpdate{ev: JobStoreUpdateHealth})
 	go updateJobHealth(s.store, config, credentials.ID, trace, DefaultStoreHealthInterval)
 
 	return trace, nil
@@ -92,41 +90,34 @@ func updateJobHealth(store JobStore, config RunnerConfig, jobID int64, trace Job
 	for {
 		select {
 		case <-t.C:
-			jobInterface, ok := globalJobStorage.jobs.Load(jobID)
-			if ok {
-				job := jobInterface.(*Job)
+			job, err := store.Get(jobID)
+			if err == nil && job != nil {
 				updateJobStore(store, job, config, JobStoreUpdate{ev: JobStoreUpdateHealth})
 			}
 		case <-trace.Done():
-			// Cleanup: remove job from hashmap when trace is done
-			globalJobStorage.jobs.Delete(jobID)
 			return
 		}
 	}
 }
 
 func (s *DefaultJobManager) UpdateJob(config RunnerConfig, jobCredentials *JobCredentials, jobInfo UpdateJobInfo) UpdateJobResult {
-	jobInterface, ok := globalJobStorage.jobs.Load(jobCredentials.ID)
-	if !ok {
+	job, err := s.store.Get(jobCredentials.ID)
+	if err != nil || job == nil {
 		return UpdateJobResult{State: UpdateFailed}
 	}
-	job := jobInterface.(*Job)
 
 	if jobInfo.State == Failed || jobInfo.State == Success {
 		updateJobStore(s.store, job, config, JobStoreUpdate{ev: JobStoreUpdateRemove})
-		// Cleanup: remove job from hashmap when job is finished
-		globalJobStorage.jobs.Delete(jobCredentials.ID)
 	}
 
 	return s.nw.UpdateJob(config, jobCredentials, jobInfo)
 }
 
 func (s *DefaultJobManager) PatchTrace(config RunnerConfig, jobCredentials *JobCredentials, content []byte, startOffset int, debugModeEnabled bool) PatchTraceResult {
-	jobInterface, ok := globalJobStorage.jobs.Load(jobCredentials.ID)
-	if !ok {
+	job, err := s.store.Get(jobCredentials.ID)
+	if err != nil || job == nil {
 		return PatchTraceResult{State: PatchFailed}
 	}
-	job := jobInterface.(*Job)
 
 	patchResult := s.nw.PatchTrace(config, jobCredentials, content, startOffset, debugModeEnabled)
 	if patchResult.State == PatchSucceeded || patchResult.State == PatchRangeMismatch {

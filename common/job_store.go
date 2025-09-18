@@ -10,6 +10,7 @@ type JobStore interface {
 	List() ([]*Job, error)
 	Update(*Job) error
 	Remove(*Job) error
+	Get(jobID int64) (*Job, error)
 }
 
 type JobStoreUpdateType string
@@ -41,5 +42,9 @@ func (n NoopJobStore) Update(_ *Job) error {
 }
 
 func (n NoopJobStore) List() ([]*Job, error) {
+	return nil, nil
+}
+
+func (n NoopJobStore) Get(jobID int64) (*Job, error) {
 	return nil, nil
 }

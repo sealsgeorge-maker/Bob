@@ -45,6 +45,10 @@ type GitLabClient struct {
 	connectionMaxAge     time.Duration
 }
 
+func (n *GitLabClient) SupportsLocal() bool {
+	return false
+}
+
 func (n *GitLabClient) getClient(credentials requestCredentials) (*client, error) {
 	n.lock.Lock()
 	defer n.lock.Unlock()

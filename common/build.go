@@ -76,7 +76,7 @@ const (
 	BuildStageCleanup BuildStage = "cleanup_file_variables"
 )
 
-var skipStageError = errors.New("skip stage")
+var errSkipStageHook = errors.New("skip stage hook")
 
 type OnBuildStageFn func(stage BuildStage) error
 
@@ -151,12 +151,12 @@ type Build struct {
 	// CurrentStage(), CurrentState() and CurrentExecutorStage() are called
 	// from the metrics go routine whilst a build is in-flight, so access
 	// to these variables requires a lock.
-	currentStage          stateStorage[BuildStage]
-	currentState          stateStorage[BuildRuntimeState]
-	executorStageResolver stateStorage[func() ExecutorStage]
+	statusLock            sync.Mutex
+	currentStage          BuildStage
+	currentState          BuildRuntimeState
+	executorStageResolver func() ExecutorStage
 
-	trace    JobTrace
-	executor Executor
+	state *BuildState
 
 	failureReason JobFailureReason
 
@@ -182,51 +182,59 @@ type Build struct {
 	OnBuildStageEndFns   OnBuildStageFns
 }
 
-type stateStorage[T any] interface {
-	Load() T
-	Store(T)
-}
+func (b *Build) setCurrentStage(stage BuildStage) {
+	b.statusLock.Lock()
+	defer b.statusLock.Unlock()
 
-type safeStatesStorage[T any] struct {
-	m *sync.Mutex
-	v T
-}
-
-func newSafeStatesStorage[T any]() *safeStatesStorage[T] {
-	return &safeStatesStorage[T]{
-		m: &sync.Mutex{},
-		v: *new(T),
+	b.currentStage = stage
+	if b.state != nil {
+		b.state.setCurrentStage(stage)
 	}
 }
 
-func (s *safeStatesStorage[T]) Load() T {
-	s.m.Lock()
-	defer s.m.Unlock()
-
-	return s.v
-}
-
-func (s *safeStatesStorage[T]) Store(v T) {
-	s.m.Lock()
-	defer s.m.Unlock()
-
-	s.v = v
-}
-
-func (b *Build) setCurrentStage(stage BuildStage) {
-	b.currentStage.Store(stage)
-}
-
 func (b *Build) CurrentStage() BuildStage {
-	return b.currentStage.Load()
+	b.statusLock.Lock()
+	defer b.statusLock.Unlock()
+
+	if b.state != nil {
+		return b.state.currentStage()
+	}
+
+	return b.currentStage
 }
 
 func (b *Build) setCurrentState(state BuildRuntimeState) {
-	b.currentState.Store(state)
+	b.statusLock.Lock()
+	defer b.statusLock.Unlock()
+
+	b.currentState = state
+	if b.state != nil {
+		b.state.setCurrentState(state)
+	}
+}
+
+func (b *Build) setCurrentStateIf(existingState BuildRuntimeState, newState BuildRuntimeState) {
+	b.statusLock.Lock()
+	defer b.statusLock.Unlock()
+
+	if b.currentState != existingState {
+		return
+	}
+
+	b.currentState = newState
+	if b.state != nil {
+		b.state.setCurrentState(newState)
+	}
 }
 
 func (b *Build) CurrentState() BuildRuntimeState {
-	return b.currentState.Load()
+	b.statusLock.Lock()
+	defer b.statusLock.Unlock()
+
+	if b.state != nil {
+		return b.state.currentState()
+	}
+	return b.currentState
 }
 
 func (b *Build) FailureReason() JobFailureReason {
@@ -420,7 +428,10 @@ func (b *Build) executeStage(ctx context.Context, buildStage BuildStage, executo
 		return ctx.Err()
 	}
 
-	b.OnBuildStageStartFns.Call(buildStage)
+	if err := b.OnBuildStageStartFns.Call(buildStage); err == errSkipStageHook {
+		return nil
+	}
+
 	defer b.OnBuildStageEndFns.Call(buildStage)
 
 	b.setCurrentStage(buildStage)
@@ -1030,9 +1041,7 @@ func (b *Build) setTraceStatus(trace JobTrace, err error) {
 		return
 	}
 
-	if b.CurrentState() == BuildRunStatePending {
-		b.setCurrentState(BuildRunRuntimeFailed)
-	}
+	b.setCurrentStateIf(BuildRunStatePending, BuildRunRuntimeFailed)
 
 	var buildError *BuildError
 	if errors.As(err, &buildError) {
@@ -1068,21 +1077,25 @@ func logTerminationError(logger buildlogger.Logger, name string, err error) {
 }
 
 func (b *Build) setExecutorStageResolver(resolver func() ExecutorStage) {
-	b.executorStageResolver.Store(resolver)
+	b.statusLock.Lock()
+	defer b.statusLock.Unlock()
+
+	b.executorStageResolver = resolver
 }
 
 func (b *Build) CurrentExecutorStage() ExecutorStage {
-	resolver := b.executorStageResolver.Load()
-	if resolver == nil {
+	b.statusLock.Lock()
+	defer b.statusLock.Unlock()
+
+	if b.executorStageResolver == nil {
 		return ExecutorStage("")
 	}
 
-	return resolver()
+	return b.executorStageResolver()
 }
 
 func (b *Build) Run(globalConfig *Config, trace JobTrace) (err error) {
 	b.setCurrentState(BuildRunStatePending)
-	b.trace = trace
 
 	// These defers are ordered because runBuild could panic and the recover needs to handle that panic.
 	// setTraceStatus needs to be last since it needs a correct error value to report the job's status
@@ -1121,6 +1134,9 @@ func (b *Build) Run(globalConfig *Config, trace JobTrace) (err error) {
 	)
 	defer b.logger.Close()
 
+	// This timeout is incorrect in the context of restoring a job state since here we don't know when the resumed job
+	// started so we can't get a correct timeout. It would be rare for this timeout to be hit so lets leave it at this
+	// for now
 	ctx, cancel := context.WithTimeout(context.Background(), b.GetBuildTimeout())
 	defer cancel()
 
@@ -1143,13 +1159,24 @@ func (b *Build) Run(globalConfig *Config, trace JobTrace) (err error) {
 	if err != nil {
 		return err
 	}
-	b.executor = executor
 	defer executor.Cleanup()
 
 	// override context that can be canceled by the executor if supported
 	if withContext, ok := b.ExecutorData.(WithContext); ok {
 		ctx, cancel = withContext.WithContext(ctx)
 		defer cancel()
+	}
+
+	b.state, cancel, err = NewBuildState(ctx, &b.JobResponse, b, trace, executor, provider, b.Runner)
+	if err != nil {
+		return fmt.Errorf("constructing build state %w", err)
+	}
+	if cancel != nil {
+		defer cancel()
+	}
+
+	if b.state != nil {
+		ctx = b.state.Ctx
 	}
 
 	err = b.run(ctx, trace, executor)
@@ -1198,7 +1225,9 @@ func (b *Build) resolveSecrets(trace JobTrace) error {
 
 	b.Secrets.expandVariables(b.GetAllVariables())
 
-	b.OnBuildStageStartFns.Call(BuildStageResolveSecrets)
+	if err := b.OnBuildStageStartFns.Call(BuildStageResolveSecrets); err == errSkipStageHook {
+		return nil
+	}
 	defer b.OnBuildStageEndFns.Call(BuildStageResolveSecrets)
 
 	section := helpers.BuildSection{
@@ -1239,6 +1268,7 @@ func (b *Build) executeBuildSection(options ExecutorPrepareOptions, provider Exe
 	var executor Executor
 	var err error
 
+	// Prepare cannot be skipped
 	b.OnBuildStageStartFns.Call(BuildStagePrepareExecutor)
 	defer b.OnBuildStageEndFns.Call(BuildStagePrepareExecutor)
 

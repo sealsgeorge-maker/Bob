@@ -360,14 +360,13 @@ func TestPrepareEnvironmentFailure(t *testing.T) {
 
 	successfulBuild, err := GetSuccessfulBuild()
 	assert.NoError(t, err)
-	build := &Build{
-		JobResponse: successfulBuild,
-		Runner: &RunnerConfig{
-			RunnerSettings: RunnerSettings{
-				Executor: "build-run-prepare-environment-failure-on-build-error",
-			},
+	runnerConfig := &RunnerConfig{
+		RunnerSettings: RunnerSettings{
+			Executor: "build-run-prepare-environment-failure-on-build-error",
 		},
 	}
+	build, err := NewBuild(successfulBuild, runnerConfig, nil, nil)
+	assert.NoError(t, err)
 
 	err = build.Run(&Config{}, &Trace{Writer: os.Stdout})
 	assert.ErrorIs(t, err, testErr)
@@ -391,14 +390,13 @@ func TestJobFailure(t *testing.T) {
 
 	failedBuild, err := GetFailedBuild()
 	assert.NoError(t, err)
-	build := &Build{
-		JobResponse: failedBuild,
-		Runner: &RunnerConfig{
-			RunnerSettings: RunnerSettings{
-				Executor: "build-run-job-failure",
-			},
+	runnerConfig := &RunnerConfig{
+		RunnerSettings: RunnerSettings{
+			Executor: "build-run-job-failure",
 		},
 	}
+	build, err := NewBuild(failedBuild, runnerConfig, nil, nil)
+	assert.NoError(t, err)
 
 	trace := NewMockJobTrace(t)
 	trace.On("Write", mock.Anything).Return(0, nil)
@@ -470,14 +468,13 @@ func TestRunFailureRunsAfterScriptAndArtifactsOnFailure(t *testing.T) {
 
 	failedBuild, err := GetFailedBuild()
 	assert.NoError(t, err)
-	build := &Build{
-		JobResponse: failedBuild,
-		Runner: &RunnerConfig{
-			RunnerSettings: RunnerSettings{
-				Executor: "build-run-run-failure",
-			},
+	runnerConfig := &RunnerConfig{
+		RunnerSettings: RunnerSettings{
+			Executor: "build-run-run-failure",
 		},
 	}
+	build, err := NewBuild(failedBuild, runnerConfig, nil, nil)
+	assert.NoError(t, err)
 	err = build.Run(&Config{}, &Trace{Writer: os.Stdout})
 	assert.EqualError(t, err, "build fail")
 }
@@ -1663,7 +1660,10 @@ func TestSkipBuildStageFeatureFlag(t *testing.T) {
 	for _, value := range featureFlagValues {
 		t.Run(value, func(t *testing.T) {
 			build := &Build{
-				Runner: &RunnerConfig{},
+				Runner:                &RunnerConfig{},
+				currentStage:          newSafeStatesStorage[BuildStage](),
+				currentState:          newSafeStatesStorage[BuildRuntimeState](),
+				executorStageResolver: newSafeStatesStorage[func() ExecutorStage](),
 				JobResponse: JobResponse{
 					Variables: JobVariables{
 						{
@@ -2731,7 +2731,10 @@ func TestSetTraceStatus(t *testing.T) {
 	for tn, tc := range tests {
 		t.Run(tn, func(t *testing.T) {
 			b := &Build{
-				Runner: &RunnerConfig{},
+				Runner:                &RunnerConfig{},
+				currentStage:          newSafeStatesStorage[BuildStage](),
+				currentState:          newSafeStatesStorage[BuildRuntimeState](),
+				executorStageResolver: newSafeStatesStorage[func() ExecutorStage](),
 			}
 
 			trace := NewMockJobTrace(t)
@@ -3271,12 +3274,13 @@ func TestBuildStageMetrics(t *testing.T) {
 	// each expected build stage should be called twice, for start and for end
 	stagesMap := make(map[BuildStage]int)
 
-	stageFn := func(stage BuildStage) {
+	stageFn := func(stage BuildStage) error {
 		stagesMap[stage]++
+		return nil
 	}
 
-	build.OnBuildStageStartFn = stageFn
-	build.OnBuildStageEndFn = stageFn
+	build.OnBuildStageStartFns = OnBuildStageFns{stageFn}
+	build.OnBuildStageEndFns = OnBuildStageFns{stageFn}
 
 	err := build.Run(&Config{}, &Trace{Writer: os.Stdout})
 	assert.NoError(t, err)
@@ -3313,26 +3317,26 @@ func TestBuildStageMetricsFailBuild(t *testing.T) {
 
 	failedBuild, err := GetFailedBuild()
 	assert.NoError(t, err)
-	build := &Build{
-		JobResponse: failedBuild,
-		Runner: &RunnerConfig{
-			RunnerSettings: RunnerSettings{
-				Executor: t.Name(),
-			},
+	runnerConfig := &RunnerConfig{
+		RunnerSettings: RunnerSettings{
+			Executor: t.Name(),
 		},
 	}
+	build, err := NewBuild(failedBuild, runnerConfig, nil, nil)
+	assert.NoError(t, err)
 
 	build.Runner.Environment = append(build.Runner.Environment, fmt.Sprintf("%s=true", featureflags.ExportHighCardinalityMetrics))
 
 	// each expected build stage should be called twice, for start and for end
 	stagesMap := make(map[BuildStage]int)
 
-	stageFn := func(stage BuildStage) {
+	stageFn := func(stage BuildStage) error {
 		stagesMap[stage]++
+		return nil
 	}
 
-	build.OnBuildStageStartFn = stageFn
-	build.OnBuildStageEndFn = stageFn
+	build.OnBuildStageStartFns = OnBuildStageFns{stageFn}
+	build.OnBuildStageEndFns = OnBuildStageFns{stageFn}
 
 	err = build.Run(&Config{}, &Trace{Writer: os.Stdout})
 	expectedErr := new(BuildError)
