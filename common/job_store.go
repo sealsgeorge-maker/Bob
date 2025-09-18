@@ -1,6 +1,8 @@
 package common
 
 type JobStoreProvider interface {
+	// Name returns the name of the store the provider creates. The name must match the name set in the store config.
+	Name() string
 	// Get returns a store instance per runner. Stores are used to store data between separate manager runs. Get will always return a valid store.
 	Get(config *RunnerConfig) (JobStore, error)
 }

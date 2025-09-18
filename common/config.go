@@ -1237,6 +1237,12 @@ type StoreConfig struct {
 	HealthTimeout  *int   `toml:"health_timeout,omitempty" json:"health_timeout,omitempty" long:"health-timeout" env:"STORE_HEALTH_TIMEOUT" description:"Timeout in seconds to consider a job unhealthy. Unhealthy jobs will be resumed from the store. Defaults to 30 seconds."`
 	StaleTimeout   *int   `toml:"stale_timeout,omitempty" json:"stale_timeout,omitempty" long:"stale-timeout" env:"STORE_STALE_TIMEOUT" description:"Timeout in seconds to consider a job stale. Stale jobs are removed from the store. Defaults to 3 hours."`
 	MaxRetries     *int   `toml:"max_retries,omitempty" json:"max_retries,omitempty" long:"max-retries" env:"STORE_MAX_RETRIES" description:"Maximum number of times a job will be retried. Defaults to 10."`
+
+	File *FileStore `toml:"file,omitempty" json:"file,omitempty" group:"file store" namespace:"file"`
+}
+
+type FileStore struct {
+	Path *string `toml:"path" json:"path" long:"path" env:"STORE_FILE_PATH" description:"Path to the file store" jsonschema:"oneof_type=string;null"`
 }
 
 type RunnerSettings struct {

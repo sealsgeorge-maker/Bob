@@ -303,7 +303,7 @@ func (c *clientJobTrace) anyTraceToSend() bool {
 
 func (c *clientJobTrace) sendPatch() common.PatchTraceResult {
 	c.lock.RLock()
-	content, err := c.buffer.Bytes(int(c.sentTrace), c.maxTracePatchSize)
+	content, err := c.buffer.Bytes(c.sentTrace, c.maxTracePatchSize)
 	sentTrace := c.sentTrace
 	c.lock.RUnlock()
 
@@ -315,7 +315,7 @@ func (c *clientJobTrace) sendPatch() common.PatchTraceResult {
 		return common.PatchTraceResult{State: common.PatchSucceeded}
 	}
 
-	result := c.client.PatchTrace(c.config, c.jobCredentials, content, int(sentTrace), c.debugModeEnabled)
+	result := c.client.PatchTrace(c.config, c.jobCredentials, content, sentTrace, c.debugModeEnabled)
 
 	c.setUpdateInterval(result.NewUpdateInterval)
 
