@@ -1,8 +1,8 @@
-.instance-default: gitlab-org
-.instance-default-docker: gitlab-org-docker
+.instance-default: gitlab-org-experimental
+.instance-default-docker: gitlab-org-experimental-docker
 
-.instance-2xlarge: saas-linux-2xlarge-amd64
-.instance-medium: saas-linux-medium-amd64
+.instance-2xlarge: gitlab-org-experimental
+.instance-medium: gitlab-org-experimental
 
-.instance-windows-2019: windows-1809
-.instance-windows-2022: windows-21h1
+.instance-windows-2019: gitlab-org-experimental-windows-2019
+.instance-windows-2022: gitlab-org-experimental-windows-2022

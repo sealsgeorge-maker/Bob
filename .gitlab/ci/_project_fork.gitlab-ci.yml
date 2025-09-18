@@ -1,8 +1,8 @@
-.instance-default: gitlab-org
-.instance-default-docker: gitlab-org-docker
+.instance-default: gitlab-org-experimental
+.instance-default-docker: gitlab-org-experimental-docker
 
-.instance-2xlarge: gitlab-org-docker
-.instance-medium: gitlab-org-docker
+.instance-2xlarge: gitlab-org-experimental-docker
+.instance-medium: gitlab-org-experimental-docker
 
 # we don't use windows instances on forks, but these
 # still need to be present because they're referenced,
