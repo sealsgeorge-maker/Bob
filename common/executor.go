@@ -72,6 +72,8 @@ type Executor interface {
 	GetCurrentStage() ExecutorStage
 	// SetCurrentStage sets the current stage of build execution.
 	SetCurrentStage(stage ExecutorStage)
+
+	RunStep(ctx context.Context, cmd StepCommand) error
 }
 
 type ManagedExecutorProvider interface {

@@ -1,6 +1,7 @@
 package parallels
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"runtime"
@@ -384,6 +385,10 @@ func (s *executor) sshConnect() error {
 
 	s.BuildLogger.Debugln("Connecting to SSH server...")
 	return s.sshCommand.Connect()
+}
+
+func (s *executor) RunStep(_ context.Context, _ common.StepCommand) error {
+	return fmt.Errorf("running steps not supported")
 }
 
 func (s *executor) Run(cmd common.ExecutorCommand) error {

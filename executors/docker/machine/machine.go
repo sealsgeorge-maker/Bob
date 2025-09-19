@@ -1,7 +1,9 @@
 package machine
 
 import (
+	"context"
 	"errors"
+	"fmt"
 	"time"
 
 	"github.com/sirupsen/logrus"
@@ -99,6 +101,10 @@ func (e *machineExecutor) Prepare(options common.ExecutorPrepareOptions) (err er
 	e.log().Infoln("Starting docker-machine build...")
 
 	return nil
+}
+
+func (e *machineExecutor) RunStep(_ context.Context, _ common.StepCommand) error {
+	return fmt.Errorf("running steps not supported")
 }
 
 func (e *machineExecutor) Run(cmd common.ExecutorCommand) error {

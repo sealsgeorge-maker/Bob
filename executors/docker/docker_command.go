@@ -85,6 +85,10 @@ func (s *commandExecutor) isUmaskDisabled() bool {
 	return true
 }
 
+func (s *commandExecutor) RunStep(_ context.Context, _ common.StepCommand) error {
+	return fmt.Errorf("running steps not supported")
+}
+
 func (s *commandExecutor) Run(cmd common.ExecutorCommand) error {
 	if cmd.Predefined {
 		// if steps is enabled, run the step-runner container with the helper container. Eventually we can remove the

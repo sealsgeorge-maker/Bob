@@ -1,6 +1,7 @@
 package instance
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"strings"
@@ -70,6 +71,10 @@ func (e *executor) Prepare(options common.ExecutorPrepareOptions) error {
 	}
 
 	return nil
+}
+
+func (e *executor) RunStep(_ context.Context, _ common.StepCommand) error {
+	return fmt.Errorf("running steps not supported")
 }
 
 func (e *executor) Run(cmd common.ExecutorCommand) error {

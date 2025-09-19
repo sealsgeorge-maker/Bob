@@ -64,6 +64,7 @@ func (e *machineCredentialsUsageFakeExecutor) Prepare(options common.ExecutorPre
 
 func (e *machineCredentialsUsageFakeExecutor) Shell() *common.ShellScriptInfo             { return nil }
 func (e *machineCredentialsUsageFakeExecutor) Run(cmd common.ExecutorCommand) error       { return nil }
+func (e *machineCredentialsUsageFakeExecutor) RunStep(cmd common.StepCommand) error       { return nil }
 func (e *machineCredentialsUsageFakeExecutor) Finish(err error)                           {}
 func (e *machineCredentialsUsageFakeExecutor) Cleanup()                                   {}
 func (e *machineCredentialsUsageFakeExecutor) SetCurrentStage(stage common.ExecutorStage) {}

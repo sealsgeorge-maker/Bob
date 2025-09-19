@@ -1,6 +1,7 @@
 package shell
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -57,6 +58,10 @@ func (s *executor) Prepare(options common.ExecutorPrepareOptions) error {
 
 	s.BuildLogger.Println("Using Shell (" + s.Shell().Shell + ") executor...")
 	return nil
+}
+
+func (s *executor) RunStep(_ context.Context, _ common.StepCommand) error {
+	return fmt.Errorf("running steps not supported")
 }
 
 func (s *executor) Run(cmd common.ExecutorCommand) error {

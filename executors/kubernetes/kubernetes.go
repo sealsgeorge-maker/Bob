@@ -545,6 +545,10 @@ func (s *executor) retrieveHelperImageConfig() helperimage.Config {
 	return cfg
 }
 
+func (s *executor) RunStep(_ context.Context, _ common.StepCommand) error {
+	return fmt.Errorf("running steps not supported")
+}
+
 func (s *executor) Run(cmd common.ExecutorCommand) error {
 	for attempt := 1; ; attempt++ {
 		var err error

@@ -298,6 +298,10 @@ func (e *executor) getCIJobServicesEnv() common.JobVariable {
 	}
 }
 
+func (e *executor) RunStep(_ context.Context, _ common.StepCommand) error {
+	return fmt.Errorf("running steps not supported")
+}
+
 func (e *executor) Run(cmd common.ExecutorCommand) error {
 	scriptDir, err := os.MkdirTemp(e.tempDir, "script")
 	if err != nil {
