@@ -2,13 +2,8 @@ package common
 
 import (
 	"context"
-	"fmt"
 	"time"
 )
-
-type StatefulJobManager interface {
-	RequestJobState(jobID int64) (*Job, error)
-}
 
 type DefaultJobManager struct {
 	store JobStore
@@ -22,7 +17,7 @@ func NewDefaultJobManager(nw NetworkJobManager, store JobStore) *DefaultJobManag
 	}
 }
 
-func (s *DefaultJobManager) SupportsLocal() bool {
+func (s *DefaultJobManager) SupportsState() bool {
 	return true
 }
 
@@ -45,19 +40,7 @@ func (s *DefaultJobManager) RequestJob(ctx context.Context, config RunnerConfig,
 		return nil, healthy
 	}
 
-	job = NewJob(jobResponse)
-	return job.JobResponse, healthy
-}
-
-func (s *DefaultJobManager) RequestJobState(jobID int64) (*Job, error) {
-	job, err := s.store.Get(jobID)
-	if err != nil {
-		return nil, err
-	}
-	if job == nil {
-		return nil, fmt.Errorf("No job state for job %q", jobID)
-	}
-	return job, nil
+	return jobResponse, healthy
 }
 
 func (s *DefaultJobManager) ProcessJob(config RunnerConfig, credentials *JobCredentials) (JobTrace, error) {
@@ -66,7 +49,7 @@ func (s *DefaultJobManager) ProcessJob(config RunnerConfig, credentials *JobCred
 		return nil, err
 	}
 
-	job, err := s.RequestJobState(credentials.ID)
+	job, err := s.store.Get(credentials.ID)
 	if err != nil {
 		return nil, err
 	}
@@ -77,24 +60,21 @@ func (s *DefaultJobManager) ProcessJob(config RunnerConfig, credentials *JobCred
 
 	// Perform immediate health update
 	updateJobStore(s.store, job, config, JobStoreUpdate{ev: JobStoreUpdateHealth})
-	go updateJobHealth(s.store, config, credentials.ID, trace, DefaultStoreHealthInterval)
+	go updateJobHealth(s.store, job, config, config.Store.GetHealthInterval(), trace.Done())
 
 	return trace, nil
 }
 
 // updateJobHealth is now a standalone function decoupled from the manager
-func updateJobHealth(store JobStore, config RunnerConfig, jobID int64, trace JobTrace, healthInterval time.Duration) {
+func updateJobHealth(store JobStore, job *Job, config RunnerConfig, healthInterval time.Duration, done <-chan struct{}) {
 	t := time.NewTicker(healthInterval)
 	defer t.Stop()
 
 	for {
 		select {
 		case <-t.C:
-			job, err := store.Get(jobID)
-			if err == nil && job != nil {
-				updateJobStore(store, job, config, JobStoreUpdate{ev: JobStoreUpdateHealth})
-			}
-		case <-trace.Done():
+			updateJobStore(store, job, config, JobStoreUpdate{ev: JobStoreUpdateHealth})
+		case <-done:
 			return
 		}
 	}

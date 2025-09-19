@@ -228,9 +228,7 @@ func (s *executor) restore(ctx context.Context) error {
 	return nil
 }
 
-func (s *executor) Resume(cmd common.ExecutorCommand) error {
-	ctx := cmd.Context
-
+func (s *executor) Resume(ctx context.Context) error {
 	if err := s.restore(ctx); err != nil {
 		return err
 	}
@@ -247,3 +245,4 @@ func (s *executor) Resume(cmd common.ExecutorCommand) error {
 		return fmt.Errorf("build aborted")
 	}
 }
+

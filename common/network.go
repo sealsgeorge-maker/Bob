@@ -1205,7 +1205,7 @@ func NewPatchTraceResult(sentOffset int, state PatchState, newUpdateInterval int
 }
 
 type NetworkJobManager interface {
-	SupportsLocal() bool
+	SupportsState() bool
 	UpdateJob(config RunnerConfig, jobCredentials *JobCredentials, jobInfo UpdateJobInfo) UpdateJobResult
 	PatchTrace(config RunnerConfig, jobCredentials *JobCredentials, content []byte, startOffset int, debugModeEnabled bool) PatchTraceResult
 	RequestJob(ctx context.Context, config RunnerConfig, sessionInfo *SessionInfo) (*JobResponse, bool)

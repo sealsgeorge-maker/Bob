@@ -45,7 +45,7 @@ type GitLabClient struct {
 	connectionMaxAge     time.Duration
 }
 
-func (n *GitLabClient) SupportsLocal() bool {
+func (n *GitLabClient) SupportsState() bool {
 	return false
 }
 

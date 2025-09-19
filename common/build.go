@@ -156,7 +156,7 @@ type Build struct {
 	currentState          BuildRuntimeState
 	executorStageResolver func() ExecutorStage
 
-	state *BuildState
+	State *BuildState
 
 	failureReason JobFailureReason
 
@@ -180,6 +180,7 @@ type Build struct {
 
 	OnBuildStageStartFns OnBuildStageFns
 	OnBuildStageEndFns   OnBuildStageFns
+	OnBuildSectionRun    OnBuildStageFns
 }
 
 func (b *Build) setCurrentStage(stage BuildStage) {
@@ -187,8 +188,8 @@ func (b *Build) setCurrentStage(stage BuildStage) {
 	defer b.statusLock.Unlock()
 
 	b.currentStage = stage
-	if b.state != nil {
-		b.state.setCurrentStage(stage)
+	if b.State != nil {
+		b.State.setCurrentStage(stage)
 	}
 }
 
@@ -196,8 +197,8 @@ func (b *Build) CurrentStage() BuildStage {
 	b.statusLock.Lock()
 	defer b.statusLock.Unlock()
 
-	if b.state != nil {
-		return b.state.currentStage()
+	if b.State != nil {
+		return b.State.currentStage()
 	}
 
 	return b.currentStage
@@ -208,8 +209,8 @@ func (b *Build) setCurrentState(state BuildRuntimeState) {
 	defer b.statusLock.Unlock()
 
 	b.currentState = state
-	if b.state != nil {
-		b.state.setCurrentState(state)
+	if b.State != nil {
+		b.State.setCurrentState(state)
 	}
 }
 
@@ -222,8 +223,8 @@ func (b *Build) setCurrentStateIf(existingState BuildRuntimeState, newState Buil
 	}
 
 	b.currentState = newState
-	if b.state != nil {
-		b.state.setCurrentState(newState)
+	if b.State != nil {
+		b.State.setCurrentState(newState)
 	}
 }
 
@@ -231,8 +232,8 @@ func (b *Build) CurrentState() BuildRuntimeState {
 	b.statusLock.Lock()
 	defer b.statusLock.Unlock()
 
-	if b.state != nil {
-		return b.state.currentState()
+	if b.State != nil {
+		return b.State.currentState()
 	}
 	return b.currentState
 }
@@ -1167,7 +1168,7 @@ func (b *Build) Run(globalConfig *Config, trace JobTrace) (err error) {
 		defer cancel()
 	}
 
-	b.state, cancel, err = NewBuildState(ctx, &b.JobResponse, b, trace, executor, provider, b.Runner)
+	b.State, cancel, err = NewBuildState(ctx, &b.JobResponse, b, trace, executor, provider, b.Runner)
 	if err != nil {
 		return fmt.Errorf("constructing build state %w", err)
 	}
@@ -1175,8 +1176,8 @@ func (b *Build) Run(globalConfig *Config, trace JobTrace) (err error) {
 		defer cancel()
 	}
 
-	if b.state != nil {
-		ctx = b.state.Ctx
+	if b.State != nil {
+		ctx = b.State.Ctx
 	}
 
 	err = b.run(ctx, trace, executor)

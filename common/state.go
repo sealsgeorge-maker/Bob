@@ -1,6 +1,7 @@
 package common
 
 import (
+	"context"
 	"encoding/gob"
 	"reflect"
 	"sync"
@@ -8,13 +9,12 @@ import (
 )
 
 type StatefulExecutor interface {
-	Resume(cmd ExecutorCommand) error
+	Resume(ctx context.Context) error
 	GetState() any
 	SetState(any) bool
 }
 
 // JobRuntimeState represents the state of a job that can be serialized to a store.
-// All public fields must be accessed through their respective getters and setters.
 type JobRuntimeState struct {
 	mu sync.RWMutex
 
