@@ -311,7 +311,8 @@ type executor struct {
 	podWatcher    podWatcher
 	newPodWatcher func(podWatcherConfig) podWatcher
 
-	state *executorStateMetadata
+	state                *executorStateMetadata
+	skipResourcesCleanup bool
 }
 
 type podWatcher interface {
@@ -800,6 +801,7 @@ func (s *executor) runWithAttach(cmd common.ExecutorCommand) error {
 	case <-ctx.Done():
 		if common.ContextCancelledWithQuitSignal(ctx) && s.canRestore() {
 			s.BuildLogger.Debugln("Terminating Kubernetes executor job without cancellation...")
+			s.skipResourcesCleanup = true
 			return nil
 		}
 
@@ -823,7 +825,7 @@ func (s *executor) runWithAttach(cmd common.ExecutorCommand) error {
 }
 
 func (s *executor) handlePodStatusError(err error) error {
-	if IsKubernetesPodNotFoundError(err) || IsKubernetesPodFailedError(err) {
+	if IsKubernetesPodNotFoundError(err) || IsKubernetesPodFailedError(err) || IsKubernetesPodContainerError(err) {
 		return err
 	}
 
@@ -1326,6 +1328,12 @@ func (s *executor) Cleanup() {
 // This does not apply for services as they are created with the owner from the start
 // thus deletion of the pod automatically means deletion of the services if any
 func (s *executor) cleanupResources() {
+	// when cleanup is ran for a stateful build that will be resumed later
+	// don't cleanup the resources as that will corrupt the job
+	if s.skipResourcesCleanup {
+		return
+	}
+
 	// Here we don't use the build context as its timeout will prevent a successful cleanup of the resources.
 	// The solution used here is inspired from the one used for the docker executor.
 	// We give a configurable timeout to complete the resources cleanup.
