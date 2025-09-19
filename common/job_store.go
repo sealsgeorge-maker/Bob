@@ -39,11 +39,24 @@ func NewCompoundStoreProvider(providers ...JobStoreProvider) *CompoundStoreProvi
 	}
 }
 
+// JobStore provides persistent storage for jobs that can survive runner restarts.
+// It enables resumable job execution by storing job state and metadata.
 type JobStore interface {
+	// Request retrieves the next available job from the store and marks it as claimed.
+	// Returns nil if no jobs are available.
 	Request() (*Job, error)
+
+	// List returns all jobs currently in the store.
 	List() ([]*Job, error)
+
+	// Update persists changes to a job's state in the store.
 	Update(*Job) error
+
+	// Remove deletes a job from the store.
 	Remove(*Job) error
+
+	// Get retrieves a specific job by its ID.
+	// Returns nil if the job is not found.
 	Get(jobID int64) (*Job, error)
 }
 

@@ -77,8 +77,6 @@ const (
 	BuildStageCleanup BuildStage = "cleanup_file_variables"
 )
 
-var errSkipStageHook = errors.New("skip stage hook")
-
 type OnBuildStageFn func(stage BuildStage) error
 
 type OnBuildStageFns []OnBuildStageFn
@@ -120,6 +118,7 @@ var (
 	ErrJobCanceled      = errors.New("canceled")
 	ErrJobScriptTimeout = errors.New("script timeout")
 	ErrQuitSignal       = errors.New("quit signal received")
+	errSkipStageHook    = errors.New("skip stage hook")
 )
 
 func ContextCancelledWithQuitSignal(ctx context.Context) bool {

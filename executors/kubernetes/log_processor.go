@@ -194,7 +194,7 @@ func (l *kubernetesLogProcessor) attach(ctx context.Context, outCh chan logLineD
 				// where the shells.TrapCommandExitStatus is written.
 				// To not miss this line, we need to have the offset reset when we reconnect to the newly created log
 				l.logsOffset = 0
-				errCh <- fmt.Errorf("output log file deleted, cannot continue %w", err)
+				errCh <- fmt.Errorf("output log file deleted, cannot continue: %w", err)
 			case err != nil:
 				l.logger.Warningln(fmt.Sprintf("Error %v. Retrying...", err))
 			default:

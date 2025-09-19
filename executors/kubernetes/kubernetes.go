@@ -548,7 +548,7 @@ func (s *executor) retrieveHelperImageConfig() helperimage.Config {
 func (s *executor) Run(cmd common.ExecutorCommand) error {
 	// Ideally this executor will not have to call Resume on its own but to keep changes in
 	// the Build to a minimum we'll do it here for now
-	if s.Build.State != nil && s.Build.State.Job.State.IsResumed() {
+	if s.Build.IsResumable() && s.Build.State.Job.State.IsResumed() {
 		return s.Resume(cmd.Context)
 	}
 

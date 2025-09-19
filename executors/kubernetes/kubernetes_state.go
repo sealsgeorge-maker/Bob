@@ -149,12 +149,12 @@ func (s *executor) SetState(state any) bool {
 }
 
 func (s *executor) canRestore() bool {
-	return !s.Build.IsFeatureFlagOn(featureflags.UseLegacyKubernetesExecutionStrategy) && s.Build.IsResumable()
+	return !s.Build.IsFeatureFlagOn(featureflags.UseLegacyKubernetesExecutionStrategy)
 }
 
 func (s *executor) restore(ctx context.Context) error {
 	if !s.canRestore() {
-		return errors.New("cannot restore state with legacy kubernetes execution strategy or store is not configured properly")
+		return errors.New("cannot restore state: legacy kubernetes execution strategy is enabled")
 	}
 
 	s.Build.Log().Println("Restoring state from a previous run...")
@@ -242,6 +242,6 @@ func (s *executor) Resume(ctx context.Context) error {
 	case err := <-podStatusCh:
 		return s.handlePodStatusError(err)
 	case <-ctx.Done():
-		return fmt.Errorf("build aborted")
+		return fmt.Errorf("build aborted: %w", ctx.Err())
 	}
 }

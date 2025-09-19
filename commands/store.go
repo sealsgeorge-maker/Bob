@@ -30,31 +30,31 @@ func (c *StoreListJobsCommand) Execute(_ *cli.Context) {
 		}
 		return nil
 	})); err != nil {
-		logrus.Fatalln("loading config", err)
+		logrus.Fatalln("failed to load config:", err)
 	}
 
 	if runner == nil {
-		logrus.Fatalln(fmt.Sprintf("Runner %q not found", c.Runner))
+		logrus.Fatalln(fmt.Sprintf("runner %q not found", c.Runner))
 	}
 
 	provider := common.GetExecutorProvider(runner.Executor)
 	if provider == nil {
-		logrus.Fatalln(fmt.Sprintf("Executor %q is not known", runner.Executor))
+		logrus.Fatalln(fmt.Sprintf("executor %q is not known", runner.Executor))
 	}
 
 	jobStore, err := provider.GetStore(runner)
 	if err != nil {
-		logrus.Fatalln("getting store for runner", err)
+		logrus.Fatalln("failed to get store for runner:", err)
 	}
 
 	if c.JobID > 0 {
 		// Get specific job by ID
 		job, err := jobStore.Get(c.JobID)
 		if err != nil {
-			logrus.Fatalln("getting job from store", err)
+			logrus.Fatalln("failed to get job from store:", err)
 		}
 		if job == nil {
-			logrus.Fatalln(fmt.Sprintf("Job with ID %d not found", c.JobID))
+			logrus.Fatalln(fmt.Sprintf("job with ID %d not found", c.JobID))
 		}
 
 		// Sanitize sensitive data
@@ -64,7 +64,7 @@ func (c *StoreListJobsCommand) Execute(_ *cli.Context) {
 
 		var buf bytes.Buffer
 		if err := (store.JSONJobCodec{}).Encode(&buf, job); err != nil {
-			logrus.Fatalln(err)
+			logrus.Fatalln("failed to encode job:", err)
 		}
 
 		fmt.Println(buf.String())
@@ -72,7 +72,7 @@ func (c *StoreListJobsCommand) Execute(_ *cli.Context) {
 		// List all jobs
 		jobs, err := jobStore.List()
 		if err != nil {
-			logrus.Fatalln("store list", err)
+			logrus.Fatalln("failed to list jobs from store:", err)
 		}
 
 		var data [][]byte
@@ -83,7 +83,7 @@ func (c *StoreListJobsCommand) Execute(_ *cli.Context) {
 
 			var buf bytes.Buffer
 			if err := (store.JSONJobCodec{}).Encode(&buf, j); err != nil {
-				logrus.Fatalln(err)
+				logrus.Fatalln("failed to encode job:", err)
 			}
 
 			data = append(data, buf.Bytes())

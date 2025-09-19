@@ -8,9 +8,44 @@ import (
 	"time"
 )
 
+// StatefulExecutor is an interface that executors can implement to support
+// stateful job execution. This allows jobs to be resumed after interruption,
+// preserving their execution state and progress.
+//
+// Executors implementing this interface can persist their internal state
+// to a job store and restore it when resuming execution. This enables
+// fault-tolerant job execution where jobs can survive runner restarts,
+// network failures, or other interruptions.
 type StatefulExecutor interface {
+	// Resume restores the executor's state from a previous run and continues
+	// execution from where it left off. This method is called instead of
+	// Prepare() when resuming a stateful job.
+	//
+	// The executor should restore all necessary state (pods, services, credentials, etc.)
+	// and continue monitoring the job's execution.
+	//
+	// Returns an error if the state cannot be restored or execution cannot continue.
 	Resume(ctx context.Context) error
+
+	// GetState returns the current internal state of the executor that should
+	// be persisted. The returned state must be serializable (e.g., via gob encoding).
+	//
+	// This method is called periodically by the job manager to save the executor's
+	// state. The state should include all information necessary to resume execution,
+	// such as resource identifiers, progress markers, and configuration.
+	//
+	// Returns nil if there is no state to persist.
 	GetState() any
+
+	// SetState attempts to restore the executor's internal state from a previously
+	// saved state. This method is called before Resume() to initialize the executor
+	// with its previous state.
+	//
+	// The provided state will be of the same type as returned by GetState().
+	// The executor should validate and apply the state, returning false if the
+	// state is invalid or cannot be applied.
+	//
+	// Returns true if the state was successfully set, false otherwise.
 	SetState(any) bool
 }
 

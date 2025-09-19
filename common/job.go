@@ -137,11 +137,27 @@ func updateJobStore(store JobStore, job *Job, config RunnerConfig, update JobSto
 	}
 }
 
+// JobStateToEncoded is a generic interface for types that can be converted
+// to an encoded representation for storage. This is typically used to transform
+// complex runtime state into a simpler format that can be efficiently serialized.
+//
+// The encoded type T should be a simple struct with basic types that can be
+// easily serialized (e.g., via gob encoding).
 type JobStateToEncoded[T any] interface {
+	// ToEncoded converts the current state to its encoded representation.
+	// Returns nil if there is no state to encode.
 	ToEncoded() (T, error)
 }
 
+// JobStateFromEncoded is a generic interface for types that can be restored
+// from an encoded representation. This is the counterpart to JobStateToEncoded
+// and is used to reconstruct runtime state from stored data.
+//
+// The encoded type T should match the type returned by the corresponding
+// JobStateToEncoded implementation.
 type JobStateFromEncoded[T any] interface {
+	// FromEncoded creates a new instance from the encoded representation.
+	// Returns nil if the encoded data is nil.
 	FromEncoded() (T, error)
 }
 
