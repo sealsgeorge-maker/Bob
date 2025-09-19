@@ -964,7 +964,7 @@ func (s *executor) waitForPod(ctx context.Context, writer io.WriteCloser) error 
 	}
 
 	if err := WaitForPodReachable(ctx, s.kubeClient, s.state.pod, s.Config.Kubernetes); err != nil {
-		return fmt.Errorf("pod failed to become attachable %w", err)
+		return fmt.Errorf("pod failed to become attachable: %w", err)
 	}
 
 	return nil

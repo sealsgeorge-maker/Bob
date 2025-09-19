@@ -118,8 +118,12 @@ var (
 	ErrJobCanceled      = errors.New("canceled")
 	ErrJobScriptTimeout = errors.New("script timeout")
 	ErrQuitSignal       = errors.New("quit signal received")
-	errSkipStageHook    = errors.New("skip stage hook")
 )
+
+// ErrSkipStageExecution is returned by stage hooks to indicate that the stage
+// execution should be skipped without error. This is used for conditional
+// stage execution control.
+var ErrSkipStageExecution = errors.New("skip stage execution")
 
 func ContextCancelledWithQuitSignal(ctx context.Context) bool {
 	return context.Cause(ctx) == ErrQuitSignal
@@ -434,7 +438,7 @@ func (b *Build) executeStage(ctx context.Context, buildStage BuildStage, executo
 		return ctx.Err()
 	}
 
-	if err := b.OnBuildStageStartFns.Call(buildStage); err == errSkipStageHook {
+	if err := b.OnBuildStageStartFns.Call(buildStage); err == ErrSkipStageExecution {
 		return nil
 	}
 
@@ -1256,7 +1260,7 @@ func (b *Build) resolveSecrets(trace JobTrace) error {
 
 	b.Secrets.expandVariables(b.GetAllVariables())
 
-	if err := b.OnBuildStageStartFns.Call(BuildStageResolveSecrets); err == errSkipStageHook {
+	if err := b.OnBuildStageStartFns.Call(BuildStageResolveSecrets); err == ErrSkipStageExecution {
 		return nil
 	}
 	defer b.OnBuildStageEndFns.Call(BuildStageResolveSecrets)
