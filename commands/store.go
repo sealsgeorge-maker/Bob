@@ -6,29 +6,31 @@ import (
 
 	"github.com/sirupsen/logrus"
 	"github.com/urfave/cli"
+	"gitlab.com/gitlab-org/gitlab-runner/commands/internal/configfile"
 	"gitlab.com/gitlab-org/gitlab-runner/common"
 	"gitlab.com/gitlab-org/gitlab-runner/store"
 )
 
 type StoreListJobsCommand struct {
-	configOptions
-
-	Runner string `short:"r" long:"runner" env:"RUNNER" description:"The name of the runner"`
-	JobID  int64  `short:"j" long:"job-id" env:"JOB_ID" description:"Get specific job by ID"`
+	ConfigFile string `short:"c" long:"config" env:"CONFIG_FILE" description:"Config file"`
+	Runner     string `short:"r" long:"runner" env:"RUNNER" description:"The name of the runner"`
+	JobID      int64  `short:"j" long:"job-id" env:"JOB_ID" description:"Get specific job by ID"`
 }
 
 func (c *StoreListJobsCommand) Execute(_ *cli.Context) {
-	err := c.loadConfig()
-	if err != nil {
-		logrus.Fatalln("loading config", err)
-	}
-
+	cfg := configfile.New(c.ConfigFile)
+	
 	var runner *common.RunnerConfig
-	for _, r := range c.getConfig().Runners {
-		if c.Runner == "" || r.Name == c.Runner {
-			runner = r
-			break
+	if err := cfg.Load(configfile.WithMutateOnLoad(func(config *common.Config) error {
+		for _, r := range config.Runners {
+			if c.Runner == "" || r.Name == c.Runner {
+				runner = r
+				break
+			}
 		}
+		return nil
+	})); err != nil {
+		logrus.Fatalln("loading config", err)
 	}
 
 	if runner == nil {
@@ -93,5 +95,5 @@ func (c *StoreListJobsCommand) Execute(_ *cli.Context) {
 }
 
 func init() {
-	common.RegisterCommand2("store-list-jobs", "List jobs in a store in a JSON format", &StoreListJobsCommand{})
+	common.RegisterCommand("store-list-jobs", "List jobs in a store in a JSON format", &StoreListJobsCommand{})
 }

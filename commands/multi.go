@@ -944,7 +944,7 @@ func (mr *RunCommand) processBuildOnRunner(
 		return err
 	}
 
-	mr.setupLocalNetworkManager(runner, sessionInfo, provider)
+	mr.setupLocalNetworkManager(runner, provider)
 
 	// Receive a new build
 	trace, jobData, err := mr.requestJob(runner, sessionInfo)
