@@ -1169,7 +1169,6 @@ type SupportedFailureReasonMapper interface {
 type JobTrace interface {
 	io.Writer
 	Success() error
-	Stop() error
 	Fail(err error, failureData JobFailureData) error
 	SetCancelFunc(cancelFunc context.CancelFunc)
 	Cancel() bool
@@ -1179,6 +1178,7 @@ type JobTrace interface {
 	SetSupportedFailureReasonMapper(f SupportedFailureReasonMapper)
 	SetDebugModeEnabled(isEnabled bool)
 	IsStdout() bool
+	Stop() error
 	Disable()
 	Enable()
 	Done() <-chan struct{}
