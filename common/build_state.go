@@ -3,6 +3,7 @@ package common
 import (
 	"context"
 	"errors"
+	"os"
 	"time"
 
 	"github.com/sirupsen/logrus"
@@ -26,7 +27,7 @@ func NewBuildState(
 	build *Build, trace JobTrace, executor Executor,
 	provider ExecutorProvider, config *RunnerConfig,
 ) (*BuildState, context.CancelFunc, error) {
-	if !featureflags.IsOn(logrus.WithField("name", featureflags.UseFaultTolerance), featureflags.UseFaultTolerance) {
+	if !featureflags.IsOn(logrus.WithField("name", featureflags.UseFaultTolerance), os.Getenv(featureflags.UseFaultTolerance)) {
 		return nil, nil, nil
 	}
 
@@ -76,7 +77,7 @@ func (b *BuildState) currentState() BuildRuntimeState {
 func (b *BuildState) setupStageHooks() {
 	b.OnBuildStageStartFns.Push(func(stage BuildStage) error {
 		if b.Job.State.GetResumedFromStage() != "" && b.Job.State.GetResumedFromStage() != stage {
-			return errSkipStageHook
+			return ErrSkipBuildStage
 		}
 
 		return nil

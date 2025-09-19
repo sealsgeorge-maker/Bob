@@ -916,7 +916,7 @@ func (mr *RunCommand) processRunner(id int, runner *common.RunnerConfig, runners
 }
 
 func (mr *RunCommand) setupLocalNetworkManager(config *common.RunnerConfig, provider common.ExecutorProvider) error {
-	if !featureflags.IsOn(logrus.WithField("name", featureflags.UseFaultTolerance), featureflags.UseFaultTolerance) {
+	if !featureflags.IsOn(logrus.WithField("name", featureflags.UseFaultTolerance), os.Getenv(featureflags.UseFaultTolerance)) {
 		return nil
 	}
 
