@@ -37,5 +37,11 @@ func (e *executor) createVolumesManager() error {
 
 	e.volumesManager = vm
 
+	// we likely don't need this, for now, it gives me an easy way to write the step yaml for the runner-helper
+	err = vm.Create(e.Context, "/runner-steps")
+	if err != nil {
+		return err
+	}
+
 	return nil
 }

@@ -462,7 +462,7 @@ func (b *Build) executeStageAsScript(ctx context.Context, buildStage BuildStage,
 }
 
 func (b *Build) executeStageAsStep(ctx context.Context, buildStage BuildStage, executor Executor) error {
-	stepJSON, err := StepsJSON(buildStage, b.JobResponse.Run)
+	stepJSON, err := StepsJSON(buildStage, b)
 	if err != nil {
 		return err
 	}

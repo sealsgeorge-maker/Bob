@@ -11,7 +11,6 @@ import (
 
 	"github.com/docker/docker/api/types"
 	"github.com/sirupsen/logrus"
-
 	"gitlab.com/gitlab-org/gitlab-runner/common"
 	"gitlab.com/gitlab-org/gitlab-runner/executors"
 	"gitlab.com/gitlab-org/gitlab-runner/executors/docker/internal/exec"
@@ -34,6 +33,7 @@ type commandExecutor struct {
 	lock                            sync.Mutex
 	terminalWaitForContainerTimeout time.Duration
 	stepRunnerContainerOnce         sync.Once
+	helperStepOnce                  sync.Once
 }
 
 func (s *commandExecutor) getBuildContainer() *types.ContainerJSON {
@@ -88,7 +88,7 @@ func (s *commandExecutor) isUmaskDisabled() bool {
 func (s *commandExecutor) RunStep(ctx context.Context, cmd common.StepCommand) error {
 	dockerExec := exec.NewStepsDocker(s.Context, s.dockerConn, s.waiter, s.Build.Log(), cmd.Request)
 
-	if cmd.Predefined {
+	if cmd.Predefined && !common.StageMustRunOnBuildContainerWhenStep(cmd.Stage) {
 		return s.runContainer(ctx, predefinedContainerType, dockerExec, cmd)
 	}
 
@@ -109,6 +109,54 @@ func (s *commandExecutor) Run(cmd common.ExecutorCommand) error {
 			if err != nil {
 				return err
 			}
+
+			// lol obviously this is not a recommended way to set up the helper step YAML files
+			// and is not a recommended way to get the helper binary on the build container (if that's even where we're running these steps)
+			s.helperStepOnce.Do(func() {
+				stepYaml := `
+spec:
+  inputs:
+    token:
+      type: string
+    id:
+      type: string
+    file_path:
+      type: string
+---
+exec:
+  work_dir: ${{ job.CI_PROJECT_DIR }}
+  command:
+    - /runner-steps/gitlab-runner-helper
+    - artifacts-uploader
+    - --url
+    - https://gitlab.com
+    - --token
+    - ${{ inputs.token }}
+    - --id
+    - ${{ inputs.id}}
+    - --path
+    - ${{ inputs.file_path }}
+    - --artifact-format
+    - zip
+    - --artifact-type
+    - archive`
+
+				err = s.runContainer(cmd.Context, predefinedContainerType, dockerExec, common.ExecutorCommand{
+					Context: cmd.Context,
+					Script:  "printf '" + strings.ReplaceAll(stepYaml, "\n", "\\n") + "' > /runner-steps/upload-artifact.yml",
+				})
+				if err != nil {
+					return
+				}
+
+				err = s.runContainer(cmd.Context, predefinedContainerType, dockerExec, common.ExecutorCommand{
+					Context: cmd.Context,
+					Script:  "cp /usr/bin/gitlab-runner-helper /runner-steps/gitlab-runner-helper",
+				})
+			})
+			if err != nil {
+				return err
+			}
 		}
 		return s.runContainer(cmd.Context, predefinedContainerType, dockerExec, cmd)
 	} else {
@@ -125,7 +173,7 @@ func (s *commandExecutor) runContainer(ctx context.Context, containerType string
 			s.BuildLogger.Infoln(fmt.Sprintf("Retrying %s", cmd.BuildStage()))
 		}
 
-		ctr, err := s.requestContainer(containerType)
+		ctr, err := s.requestContainer(containerType, cmd)
 		if err != nil {
 			return err
 		}
@@ -148,10 +196,10 @@ func (s *commandExecutor) runContainer(ctx context.Context, containerType string
 	return runErr
 }
 
-func (s *commandExecutor) requestContainer(containerType string) (*types.ContainerJSON, error) {
+func (s *commandExecutor) requestContainer(containerType string, cmd common.RunCommand) (*types.ContainerJSON, error) {
 	switch containerType {
 	case buildContainerType:
-		return s.requestBuildContainer()
+		return s.requestBuildContainer(cmd)
 	case predefinedContainerType:
 		return s.requestHelperContainer()
 	case stepRunnerContainerType:
@@ -220,7 +268,7 @@ func (s *commandExecutor) getHelperImageCmd() []string {
 
 var stepRunnerServiceCommand = []string{"step-runner", "serve"}
 
-func (s *commandExecutor) requestBuildContainer() (*types.ContainerJSON, error) {
+func (s *commandExecutor) requestBuildContainer(runCmd common.RunCommand) (*types.ContainerJSON, error) {
 	s.lock.Lock()
 	defer s.lock.Unlock()
 
@@ -230,7 +278,7 @@ func (s *commandExecutor) requestBuildContainer() (*types.ContainerJSON, error) 
 
 	// Overwrite the build container command if using steps
 	cmd := s.BuildShell.DockerCommand
-	if s.Build.UseNativeSteps() {
+	if _, ok := runCmd.(common.StepCommand); ok {
 		cmd = stepRunnerServiceCommand
 	}
 
