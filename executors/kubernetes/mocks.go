@@ -822,8 +822,8 @@ func (_c *mockLogProcessor_Process_Call) Run(run func(ctx context.Context)) *moc
 	return _c
 }
 
-func (_c *mockLogProcessor_Process_Call) Return(dataCh <-chan logLineData, errCh <-chan error) *mockLogProcessor_Process_Call {
-	_c.Call.Return(dataCh, errCh)
+func (_c *mockLogProcessor_Process_Call) Return(logLineDataMoqParamCh <-chan logLineData, errCh <-chan error) *mockLogProcessor_Process_Call {
+	_c.Call.Return(logLineDataMoqParamCh, errCh)
 	return _c
 }
 
