@@ -96,7 +96,8 @@ func (s *Trace) IsStdout() bool {
 	return true
 }
 
-func (s *Trace) Start() {
+func (s *Trace) Stop() error {
+	return nil
 }
 
 func (s *Trace) Enable() {

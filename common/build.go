@@ -15,6 +15,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 
 	"github.com/jpillora/backoff"
@@ -118,7 +119,12 @@ var staticBuildStages = []BuildStage{
 var (
 	ErrJobCanceled      = errors.New("canceled")
 	ErrJobScriptTimeout = errors.New("script timeout")
+	ErrQuitSignal       = errors.New("quit signal received")
 )
+
+func ContextCancelledWithQuitSignal(ctx context.Context) bool {
+	return context.Cause(ctx) == ErrQuitSignal
+}
 
 const (
 	ExecutorJobSectionAttempts = "EXECUTOR_JOB_SECTION_ATTEMPTS"
@@ -647,7 +653,9 @@ func (b *Build) executeScript(ctx context.Context, trace JobTrace, executor Exec
 		if afterScriptErr := b.executeAfterScript(afterScriptCtx, err, executor); afterScriptErr != nil {
 			// the parent deadline being exceeded is reported at a later stage, so we
 			// only focus on errors specific to after_script here.
-			if !errors.Is(ctx.Err(), context.DeadlineExceeded) {
+			isDeadlineExceeded := errors.Is(ctx.Err(), context.DeadlineExceeded)
+			isGracefulStateShutdown := ContextCancelledWithQuitSignal(ctx) && b.IsResumable()
+			if !isDeadlineExceeded && !isGracefulStateShutdown {
 				// By default after-script ignores errors, but this can
 				// be disabled via the AFTER_SCRIPT_IGNORE_ERRORS variable.
 
@@ -831,14 +839,15 @@ func (b *Build) runtimeStateAndError(err error) (BuildRuntimeState, error) {
 	}
 }
 
-func (b *Build) run(ctx context.Context, trace JobTrace, executor Executor) (err error) {
+//nolint:gocognit
+func (b *Build) run(ctx context.Context, trace JobTrace, executor Executor) (cleanup bool, err error) {
 	b.setCurrentState(BuildRunRuntimeRunning)
 
 	buildFinish := make(chan error, 1)
 	buildPanic := make(chan error, 1)
 
-	runContext, runCancel := context.WithCancel(ctx)
-	defer runCancel()
+	runContext, runCancel := context.WithCancelCause(ctx)
+	defer runCancel(nil)
 
 	if term, ok := executor.(terminal.InteractiveTerminal); b.Session != nil && ok {
 		b.Session.SetInteractiveTerminal(term)
@@ -869,6 +878,15 @@ func (b *Build) run(ctx context.Context, trace JobTrace, executor Executor) (err
 		err = b.handleError(context.Cause(ctx))
 
 	case signal := <-b.SystemInterrupt:
+		if signal == syscall.SIGQUIT && b.IsResumable() {
+			// Configure the build to gracefully shutdown when SIGQUIT is sent and the
+			// build is stateful. It will stop its execution without any cleanup
+			// allowing for the job to be picked up again later
+			runCancel(ErrQuitSignal)
+			b.waitForBuildFinish(buildFinish, WaitForBuildFinishTimeout)
+			return false, nil
+		}
+
 		err = &BuildError{
 			Inner:         fmt.Errorf("aborted: %v", signal),
 			FailureReason: RunnerSystemFailure,
@@ -883,7 +901,7 @@ func (b *Build) run(ctx context.Context, trace JobTrace, executor Executor) (err
 		// return early because we're no longer waiting for the build
 		// to finish.
 		if ctx.Err() != nil {
-			return b.handleError(context.Cause(ctx))
+			return true, b.handleError(context.Cause(ctx))
 		}
 
 		if err != nil {
@@ -891,20 +909,20 @@ func (b *Build) run(ctx context.Context, trace JobTrace, executor Executor) (err
 		} else {
 			b.setCurrentState(BuildRunRuntimeSuccess)
 		}
-		return err
+		return true, err
 
 	case err = <-buildPanic:
 		b.setCurrentState(BuildRunRuntimeTerminated)
-		return err
+		return true, err
 	}
 
 	b.Log().WithError(err).Debugln("Waiting for build to finish...")
 
 	// Wait till we receive that build did finish
-	runCancel()
+	runCancel(nil)
 	b.waitForBuildFinish(buildFinish, WaitForBuildFinishTimeout)
 
-	return err
+	return true, err
 }
 
 // waitForBuildFinish will wait for the build to finish or timeout, whichever
@@ -1023,7 +1041,7 @@ func (b *Build) getTerminalTimeout(ctx context.Context, timeout time.Duration) t
 //
 // If an error cannot be unwrapped to `BuildError`, `SystemFailure`
 // is used as the failure reason.
-func (b *Build) setTraceStatus(trace JobTrace, err error) {
+func (b *Build) setTraceStatus(trace JobTrace, cleanup bool, err error) {
 	logger := buildlogger.New(
 		trace, b.Log().WithFields(logrus.Fields{
 			"duration_s": b.FinalDuration().Seconds(),
@@ -1034,6 +1052,14 @@ func (b *Build) setTraceStatus(trace JobTrace, err error) {
 		},
 	)
 	defer logger.Close()
+
+	if err == nil && !cleanup {
+		if err := trace.Stop(); err != nil {
+			logger.Debugln("Error stopping and flushing trace", err)
+		}
+
+		return
+	}
 
 	if err == nil {
 		logger.Infoln("Job succeeded")
@@ -1100,8 +1126,9 @@ func (b *Build) Run(globalConfig *Config, trace JobTrace) (err error) {
 
 	// These defers are ordered because runBuild could panic and the recover needs to handle that panic.
 	// setTraceStatus needs to be last since it needs a correct error value to report the job's status
+	cleanup := true
 	defer func() {
-		b.setTraceStatus(trace, err)
+		b.setTraceStatus(trace, cleanup, err)
 		b.ensureFinishedAt()
 	}()
 
@@ -1180,13 +1207,17 @@ func (b *Build) Run(globalConfig *Config, trace JobTrace) (err error) {
 		ctx = b.State.Ctx
 	}
 
-	err = b.run(ctx, trace, executor)
+	cleanup, err = b.run(ctx, trace, executor)
 	if errWait := b.waitForTerminal(ctx, globalConfig.SessionServer.GetSessionTimeout()); errWait != nil {
 		b.Log().WithError(errWait).Debug("Stopped waiting for terminal")
 	}
 	executor.Finish(err)
 
 	return err
+}
+
+func (b *Build) IsResumable() bool {
+	return b.State != nil && b.Runner != nil && b.Runner.Store != nil && b.Runner.Store.IsConfigured()
 }
 
 func (b *Build) logUsedImages() {

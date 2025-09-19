@@ -2406,6 +2406,10 @@ func (c *Config) RunnerByNameAndToken(name string, token string) (*RunnerConfig,
 	return nil, fmt.Errorf("could not find a runner with the Name '%s' and Token '%s'", name, token)
 }
 
+func (s *StoreConfig) IsConfigured() bool {
+	return s.Name == "file" && s.File.Path != nil
+}
+
 func (c *StoreConfig) GetHealthInterval() time.Duration {
 	if c == nil {
 		return DefaultStoreHealthInterval

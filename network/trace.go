@@ -50,6 +50,7 @@ type clientJobTrace struct {
 
 	finalUpdateRetryLimit int
 
+	stopped atomic.Bool
 	enabled atomic.Bool
 }
 
@@ -58,6 +59,10 @@ func (c *clientJobTrace) Success() error {
 }
 
 func (c *clientJobTrace) complete(err error, failureData common.JobFailureData) error {
+	if c.stopped.Load() {
+		return nil
+	}
+
 	c.lock.Lock()
 
 	if c.state != common.Running {
@@ -81,7 +86,7 @@ func (c *clientJobTrace) Fail(err error, failureData common.JobFailureData) erro
 
 func (c *clientJobTrace) Write(data []byte) (n int, err error) {
 	if !c.enabled.Load() {
-		return 0, nil
+		return len(data), nil
 	}
 
 	return c.buffer.Write(data)
@@ -458,6 +463,11 @@ func (c *clientJobTrace) setupLogLimit() {
 
 func (c *clientJobTrace) SetDebugModeEnabled(isEnabled bool) {
 	c.debugModeEnabled = isEnabled
+}
+
+func (c *clientJobTrace) Stop() error {
+	c.stopped.Store(true)
+	return c.finish()
 }
 
 func (c *clientJobTrace) Disable() {
