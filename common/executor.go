@@ -1,9 +1,11 @@
 package common
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
+	"io"
 
 	"github.com/sirupsen/logrus"
 	"gitlab.com/gitlab-org/gitlab-runner/common/buildlogger"
@@ -20,6 +22,18 @@ type ExecutorCommand struct {
 	Stage      BuildStage
 	Predefined bool
 	Context    context.Context
+}
+
+func (cmd ExecutorCommand) InputReader() io.Reader {
+	return bytes.NewBufferString(cmd.Script)
+}
+
+func (cmd ExecutorCommand) BuildStage() BuildStage {
+	return cmd.Stage
+}
+
+func (cmd ExecutorCommand) Describe() string {
+	return cmd.Script
 }
 
 // ExecutorStage represents a stage of build execution in the executor scope.

@@ -85,34 +85,44 @@ func (s *commandExecutor) isUmaskDisabled() bool {
 	return true
 }
 
-func (s *commandExecutor) RunStep(_ context.Context, _ common.StepCommand) error {
-	return fmt.Errorf("running steps not supported")
+func (s *commandExecutor) RunStep(ctx context.Context, cmd common.StepCommand) error {
+	dockerExec := exec.NewStepsDocker(s.Context, s.dockerConn, s.waiter, s.Build.Log(), cmd.Request)
+
+	if cmd.Predefined {
+		return s.runContainer(ctx, predefinedContainerType, dockerExec, cmd)
+	}
+
+	return s.runContainer(ctx, buildContainerType, dockerExec, cmd)
 }
 
 func (s *commandExecutor) Run(cmd common.ExecutorCommand) error {
+	dockerExec := exec.NewDocker(s.Context, s.dockerConn, s.waiter, s.Build.Log())
+
 	if cmd.Predefined {
 		// if steps is enabled, run the step-runner container with the helper container. Eventually we can remove the
 		// helper execution path.
 		if s.Build.UseNativeSteps() {
 			var err error
-			s.stepRunnerContainerOnce.Do(func() { err = s.runContainer(stepRunnerContainerType, common.ExecutorCommand{Context: cmd.Context}) })
+			s.stepRunnerContainerOnce.Do(func() {
+				err = s.runContainer(cmd.Context, stepRunnerContainerType, dockerExec, common.ExecutorCommand{Context: cmd.Context})
+			})
 			if err != nil {
 				return err
 			}
 		}
-		return s.runContainer(predefinedContainerType, cmd)
+		return s.runContainer(cmd.Context, predefinedContainerType, dockerExec, cmd)
 	} else {
-		return s.runContainer(buildContainerType, cmd)
+		return s.runContainer(cmd.Context, buildContainerType, dockerExec, cmd)
 	}
 }
 
-func (s *commandExecutor) runContainer(containerType string, cmd common.ExecutorCommand) error {
+func (s *commandExecutor) runContainer(ctx context.Context, containerType string, dockerExec exec.Docker, cmd common.RunCommand) error {
 	maxAttempts := s.Build.GetExecutorJobSectionAttempts()
 
 	var runErr error
 	for attempts := 1; attempts <= maxAttempts; attempts++ {
 		if attempts > 1 {
-			s.BuildLogger.Infoln(fmt.Sprintf("Retrying %s", cmd.Stage))
+			s.BuildLogger.Infoln(fmt.Sprintf("Retrying %s", cmd.BuildStage()))
 		}
 
 		ctr, err := s.requestContainer(containerType)
@@ -120,10 +130,10 @@ func (s *commandExecutor) runContainer(containerType string, cmd common.Executor
 			return err
 		}
 
-		s.BuildLogger.Debugln("Executing on", ctr.Name, "the", cmd.Script)
+		s.BuildLogger.Debugln("Executing on", ctr.Name, "the", cmd.Describe())
 		s.SetCurrentStage(ExecutorStageRun)
 
-		runErr = s.startAndWatchContainer(cmd.Context, ctr.ID, bytes.NewBufferString(cmd.Script))
+		runErr = s.startAndWatchContainer(ctx, ctr.ID, dockerExec, cmd.InputReader())
 		if !docker.IsErrNotFound(runErr) {
 			return runErr
 		}

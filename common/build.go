@@ -409,6 +409,18 @@ func (b *Build) executeStage(ctx context.Context, buildStage BuildStage, executo
 		}
 	}()
 
+	if StageImplementedAsStep(buildStage) &&
+		b.ExecutorFeatures.NativeStepsIntegration &&
+		b.UseNativeSteps() {
+		// something else?
+
+		return b.executeStageAsStep(ctx, buildStage, executor)
+	}
+
+	return b.executeStageAsScript(ctx, buildStage, executor)
+}
+
+func (b *Build) executeStageAsScript(ctx context.Context, buildStage BuildStage, executor Executor) error {
 	shell := executor.Shell()
 	if shell == nil {
 		return errors.New("no shell defined")
@@ -433,26 +445,43 @@ func (b *Build) executeStage(ctx context.Context, buildStage BuildStage, executo
 		return nil
 	}
 
-	cmd := ExecutorCommand{
-		Context:    ctx,
-		Script:     script,
-		Stage:      buildStage,
-		Predefined: getPredefinedEnv(buildStage),
-	}
+	cmd := ExecutorCommand{Context: ctx, Script: script, Stage: buildStage, Predefined: getPredefinedEnv(buildStage)}
 
 	section := helpers.BuildSection{
 		Name:        string(buildStage),
 		SkipMetrics: !b.JobResponse.Features.TraceSections,
 		Run: func() error {
-			msg := fmt.Sprintf(
-				"%s%s%s",
-				helpers.ANSI_BOLD_CYAN,
-				GetStageDescription(buildStage),
-				helpers.ANSI_RESET,
-			)
+			msg := fmt.Sprintf("%s%s%s", helpers.ANSI_BOLD_CYAN, GetStageDescription(buildStage), helpers.ANSI_RESET)
 			b.logger.Println(msg)
 
 			return executor.Run(cmd)
+		},
+	}
+
+	return section.Execute(&b.logger)
+}
+
+func (b *Build) executeStageAsStep(ctx context.Context, buildStage BuildStage, executor Executor) error {
+	stepJSON, err := StepsJSON(buildStage, b.JobResponse.Run)
+	if err != nil {
+		return err
+	}
+
+	request, err := NewStepsRequest(b, stepJSON)
+	if err != nil {
+		return err
+	}
+
+	cmd := StepCommand{Stage: buildStage, Request: request, Predefined: getPredefinedEnv(buildStage)}
+
+	section := helpers.BuildSection{
+		Name:        string(buildStage),
+		SkipMetrics: !b.JobResponse.Features.TraceSections,
+		Run: func() error {
+			msg := fmt.Sprintf("%s%s%s", helpers.ANSI_BOLD_CYAN, GetStageDescription(buildStage), helpers.ANSI_RESET)
+			b.logger.Println(msg)
+
+			return executor.RunStep(ctx, cmd)
 		},
 	}
 
