@@ -40,6 +40,7 @@ func (s *DefaultJobManager) RequestJob(ctx context.Context, config RunnerConfig,
 		return nil, healthy
 	}
 
+	updateJobStore(s.store, NewJob(jobResponse), config, JobStoreUpdate{ev: JobStoreUpdateHealth})
 	return jobResponse, healthy
 }
 
