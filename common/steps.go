@@ -4,9 +4,12 @@ import (
 	"fmt"
 	"runtime"
 	"runtime/debug"
+	"strconv"
 	"strings"
 
 	"gitlab.com/gitlab-org/gitlab-runner/helpers/featureflags"
+
+	"gitlab.com/gitlab-org/step-runner/pkg/api/client"
 )
 
 // Native steps execution is enabled if:
@@ -67,4 +70,37 @@ func getMajorMinorVersion(version string) string {
 	default:
 		return strings.Join(versions[0:2], ".")
 	}
+}
+
+func NewStepsRequest(build *Build, steps string) (*client.RunRequest, error) {
+	return &client.RunRequest{
+		Id:        strconv.FormatInt(build.ID, 10),
+		WorkDir:   build.FullProjectDir(),
+		BuildDir:  build.FullProjectDir(),
+		Env:       map[string]string{},
+		Steps:     steps,
+		Variables: addVariables(build.GetAllVariables()),
+	}, nil
+}
+
+var variablesToOmit = map[string]bool{
+	"STEPS":               true,
+	"FF_USE_NATIVE_STEPS": true,
+}
+
+func addVariables(vars JobVariables) []client.Variable {
+	result := make([]client.Variable, 0, len(vars))
+	for _, v := range vars {
+		if variablesToOmit[v.Key] {
+			continue
+		}
+
+		result = append(result, client.Variable{
+			Key:    v.Key,
+			Value:  v.Value,
+			File:   v.File,
+			Masked: v.Masked,
+		})
+	}
+	return result
 }
