@@ -108,17 +108,27 @@ You can either:
 
 <!-- k8s_api_permissions_list_start -->
 
-| Resource | Verb (Optional Feature/Config Flags) |
-|----------|-------------------------------|
-| events | list (`print_pod_warning_events=true`), watch (`FF_PRINT_POD_EVENTS=true`) |
-| namespaces | create (`kubernetes.NamespacePerJob=true`), delete (`kubernetes.NamespacePerJob=true`) |
-| pods | create, delete, get, list ([using Informers](#informers)), watch ([using Informers](#informers), `FF_KUBERNETES_HONOR_ENTRYPOINT=true`, `FF_USE_LEGACY_KUBERNETES_EXECUTION_STRATEGY=false`) |
-| pods/attach | create (`FF_USE_LEGACY_KUBERNETES_EXECUTION_STRATEGY=false`), delete (`FF_USE_LEGACY_KUBERNETES_EXECUTION_STRATEGY=false`), get (`FF_USE_LEGACY_KUBERNETES_EXECUTION_STRATEGY=false`), patch (`FF_USE_LEGACY_KUBERNETES_EXECUTION_STRATEGY=false`) |
-| pods/exec | create, delete, get, patch |
-| pods/log | get (`FF_KUBERNETES_HONOR_ENTRYPOINT=true`, `FF_USE_LEGACY_KUBERNETES_EXECUTION_STRATEGY=false`, `FF_WAIT_FOR_POD_TO_BE_REACHABLE=true`), list (`FF_KUBERNETES_HONOR_ENTRYPOINT=true`, `FF_USE_LEGACY_KUBERNETES_EXECUTION_STRATEGY=false`) |
-| secrets | create, delete, get, update |
-| serviceaccounts | get |
-| services | create, get |
+| Resource        | Required Verbs                    | When Required                           |
+|-----------------|-----------------------------------|-----------------------------------------|
+| events          | list, watch                       | Warning events and pod events features |
+| namespaces      | create, delete                    | Namespace isolation                     |
+| pods            | create, delete, get, list, watch  | Core functionality and informers        |
+| pods/attach     | create, delete, get, patch        | Non-legacy execution strategy           |
+| pods/exec       | create, delete, get, patch        | Always required                         |
+| pods/log        | get, list                         | Entrypoint and debugging features       |
+| secrets         | create, delete, get, update       | Always required                         |
+| serviceaccounts | get                               | Always required                         |
+| services        | create, get                       | Always required                         |
+
+**Configuration requirements:**
+
+- **Events permissions**: Required when `print_pod_warning_events=true` or `FF_PRINT_POD_EVENTS=true`
+- **Namespace permissions**: Required when `kubernetes.NamespacePerJob=true`
+- **Pod list/watch permissions**: Required for [informers](#informers) and when `FF_KUBERNETES_HONOR_ENTRYPOINT=true` or `FF_USE_LEGACY_KUBERNETES_EXECUTION_STRATEGY=false`
+- **Pods/attach permissions**: Required when `FF_USE_LEGACY_KUBERNETES_EXECUTION_STRATEGY=false`
+- **Pods/log permissions**: Required when `FF_KUBERNETES_HONOR_ENTRYPOINT=true`, `FF_USE_LEGACY_KUBERNETES_EXECUTION_STRATEGY=false`, or `FF_WAIT_FOR_POD_TO_BE_REACHABLE=true`
+
+For complete feature flag documentation, see [GitLab Runner feature flags](../../configuration/feature-flags.md).
 
 <!-- k8s_api_permissions_list_end -->
 
@@ -148,8 +158,8 @@ rules:
   - "create"
   - "delete"
   - "get"
-  - "list" # Required when using Informers (https://docs.gitlab.com/runner/executors/kubernetes/#informers)
-  - "watch" # Required when `FF_KUBERNETES_HONOR_ENTRYPOINT=true`, `FF_USE_LEGACY_KUBERNETES_EXECUTION_STRATEGY=false`, using Informers (https://docs.gitlab.com/runner/executors/kubernetes/#informers)
+  - "list" # Required when using Informers
+  - "watch" # Required when `FF_KUBERNETES_HONOR_ENTRYPOINT=true`, `FF_USE_LEGACY_KUBERNETES_EXECUTION_STRATEGY=false`, using Informers
 - apiGroups: [""]
   resources: ["pods/attach"]
   verbs:
@@ -865,8 +875,8 @@ To handle this situation, you can use the GitLab Runner Pod Cleanup application 
 
 ### Set a security policy for the container
 
-Configure the [container security context](https://kubernetes.io/docs/tasks/configure-pod-container/security-context/)
-in the `config.toml` executor to set a container security policy for the build, helper, or service pods.
+Configure the container security context in the `config.toml` executor to set a container security policy for the build, helper, or service pods.
+For more information, see [Kubernetes security context documentation](https://kubernetes.io/docs/tasks/configure-pod-container/security-context/).
 
 Use the following options:
 
@@ -1996,8 +2006,8 @@ Use the following options in the `config.toml` file:
 
 #### `persistentVolumeClaim` volume
 
-Configure the [`persistentVolumeClaim` volume](https://kubernetes.io/docs/concepts/storage/volumes/#persistentvolumeclaim) to
-instruct Kubernetes to use a `persistentVolumeClaim` defined in a Kubernetes cluster and mount it in the container.
+Configure the `persistentVolumeClaim` volume to instruct Kubernetes to use a ``persistentVolumeClaim` defined in a Kubernetes cluster and mount it in the container.
+For more information, see [Kubernetes volume types](https://kubernetes.io/docs/concepts/storage/volumes/).
 
 Use the following options in the `config.toml` file:
 
