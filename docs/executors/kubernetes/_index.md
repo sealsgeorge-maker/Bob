@@ -108,7 +108,7 @@ You can either:
 
 <!-- k8s_api_permissions_list_start -->
 
-| Resource        | Required Verbs                    | When Required                           |
+| Resource        | Required verbs                    | When required                           |
 |-----------------|-----------------------------------|-----------------------------------------|
 | events          | list, watch                       | Warning events and pod events features |
 | namespaces      | create, delete                    | Namespace isolation                     |
