@@ -2006,7 +2006,7 @@ Use the following options in the `config.toml` file:
 
 #### `persistentVolumeClaim` volume
 
-Configure the `persistentVolumeClaim` volume to instruct Kubernetes to use a ``persistentVolumeClaim` defined in a Kubernetes cluster and mount it in the container.
+Configure the `persistentVolumeClaim` volume to instruct Kubernetes to use a `persistentVolumeClaim` defined in a Kubernetes cluster and mount it in the container.
 For more information, see [Kubernetes volume types](https://kubernetes.io/docs/concepts/storage/volumes/).
 
 Use the following options in the `config.toml` file:
