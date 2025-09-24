@@ -15,8 +15,8 @@ import (
 // - the executor supports native steps.
 // - we are not running on windows
 func (b *Build) UseNativeSteps() bool {
-	return b.JobResponse.Run != "" &&
-		b.IsFeatureFlagOn(featureflags.UseNativeSteps) &&
+	return true
+	return /* b.JobResponse.Run != "" && */ b.IsFeatureFlagOn(featureflags.UseNativeSteps) &&
 		b.ExecutorFeatures.NativeStepsIntegration &&
 		runtime.GOOS != "windows"
 }

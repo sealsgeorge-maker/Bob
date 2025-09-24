@@ -525,6 +525,31 @@ func (b *Build) executeArchiveCache(ctx context.Context, state error, executor E
 
 //nolint:gocognit
 func (b *Build) executeScript(ctx context.Context, trace JobTrace, executor Executor) error {
+	if err := executor.Run(ExecutorCommand{
+		Context:    ctx,
+		Script:     "",
+		Stage:      "step_runner_install",
+		Predefined: true,
+	}); err != nil {
+		return err
+	}
+
+	if err := executor.Run(ExecutorCommand{
+		Context:    ctx,
+		Script:     "",
+		Stage:      "step_step",
+		Predefined: false,
+	}); err != nil {
+		return err
+	}
+
+	// ========
+	//
+	// SKIP EVERYTHING ELSE, THE CONTROL FLOW IS HANDLED BY THE STEP
+	//
+	// ========
+	return nil
+
 	// track job start and create referees
 	startTime := time.Now()
 	b.createReferees(executor)
@@ -635,6 +660,8 @@ func (b *Build) executeScript(ctx context.Context, trace JobTrace, executor Exec
 	b.removeFileBasedVariables(ctx, executor)
 
 	return b.pickPriorityError(err, archiveCacheErr, artifactUploadErr)
+
+	return nil
 }
 
 func (b *Build) pickPriorityError(jobErr error, archiveCacheErr error, artifactUploadErr error) error {

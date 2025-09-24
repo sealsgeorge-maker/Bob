@@ -231,10 +231,10 @@ func (s *commandExecutor) requestBuildContainer() (*types.ContainerJSON, error) 
 		return nil, err
 	}
 
-	err = s.changeFilesOwnership()
-	if err != nil {
-		return nil, err
-	}
+	//err = s.changeFilesOwnership()
+	//if err != nil {
+	//	return nil, err
+	//}
 
 	return s.buildContainer, nil
 }

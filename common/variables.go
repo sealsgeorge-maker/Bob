@@ -37,6 +37,18 @@ func (b JobVariables) tmpFile(s string) string {
 	return path.Join(b.Value(tempProjectDirVariableKey), s)
 }
 
+func (b JobVariables) Env() map[string]string {
+	result := make(map[string]string, len(b))
+
+	for _, v := range b {
+		if !v.File {
+			result[v.Key] = b.value(v.Key, true)
+		}
+	}
+
+	return result
+}
+
 func (b JobVariables) PublicOrInternal() (variables JobVariables) {
 	for _, variable := range b {
 		if variable.Public || variable.Internal {
