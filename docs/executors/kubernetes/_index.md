@@ -108,27 +108,17 @@ You can either:
 
 <!-- k8s_api_permissions_list_start -->
 
-| Resource        | Required verbs                    | When required                           |
-|-----------------|-----------------------------------|-----------------------------------------|
-| events          | list, watch                       | Warning events and pod events features |
-| namespaces      | create, delete                    | Namespace isolation                     |
-| pods            | create, delete, get, list, watch  | Core functionality and informers        |
-| pods/attach     | create, delete, get, patch        | Non-legacy execution strategy           |
-| pods/exec       | create, delete, get, patch        | Always required                         |
-| pods/log        | get, list                         | Entrypoint and debugging features       |
-| secrets         | create, delete, get, update       | Always required                         |
-| serviceaccounts | get                               | Always required                         |
-| services        | create, get                       | Always required                         |
-
-**Configuration requirements:**
-
-- **Events permissions**: Required when `print_pod_warning_events=true` or `FF_PRINT_POD_EVENTS=true`
-- **Namespace permissions**: Required when `kubernetes.NamespacePerJob=true`
-- **Pod list/watch permissions**: Required for [informers](#informers) and when `FF_KUBERNETES_HONOR_ENTRYPOINT=true` or `FF_USE_LEGACY_KUBERNETES_EXECUTION_STRATEGY=false`
-- **Pods/attach permissions**: Required when `FF_USE_LEGACY_KUBERNETES_EXECUTION_STRATEGY=false`
-- **Pods/log permissions**: Required when `FF_KUBERNETES_HONOR_ENTRYPOINT=true`, `FF_USE_LEGACY_KUBERNETES_EXECUTION_STRATEGY=false`, or `FF_WAIT_FOR_POD_TO_BE_REACHABLE=true`
-
-For complete feature flag documentation, see [GitLab Runner feature flags](../../configuration/feature-flags.md).
+| Resource | Required Verbs | Configuration Flags | When Required |
+| :--- | :--- | :--- | :--- |
+| events | `list`, `watch` | `print_pod_warning_events=true` (for `list`),<br>`FF_PRINT_POD_EVENTS=true` (for `watch`) | Warning and pod events features |
+| namespaces | `create`, `delete` | `kubernetes.NamespacePerJob=true` | Namespace isolation |
+| pods | `create`, `delete`, `get`, `list`, `watch` | `list` and `watch` when using informers,<br>`watch` when `FF_KUBERNETES_HONOR_ENTRYPOINT=true`<br>and `FF_USE_LEGACY_KUBERNETES_EXECUTION_STRATEGY=false` | Core functionality and informers |
+| pods/attach | `create`, `delete`, `get`, `patch` | All verbs when `FF_USE_LEGACY_KUBERNETES_EXECUTION_STRATEGY=false` | Non-legacy execution strategy |
+| pods/exec | `create`, `delete`, `get`, `patch` | Always required | Always required |
+| pods/log | `get`, `list` | All verbs when `FF_KUBERNETES_HONOR_ENTRYPOINT=true` or<br>`FF_USE_LEGACY_KUBERNETES_EXECUTION_STRATEGY=false`,<br>also `get` when `FF_WAIT_FOR_POD_TO_BE_REACHABLE=true` | Entrypoint and debugging features |
+| secrets | `create`, `delete`, `get`, `update` | Always required | Always required |
+| serviceaccounts | `get` | Always required | Always required |
+| services | `create`, `get` | Always required | Always required |
 
 <!-- k8s_api_permissions_list_end -->
 
@@ -203,11 +193,15 @@ Additional details:
 - The `event` permission is needed only for GitLab 16.2.1 and later.
 - The `namespace` permission is needed only when enabling namespace isolation by using `namespace_per_job`.
 - The `pods/log` permission is only needed when one of the following scenarios are true:
-  - The [`FF_KUBERNETES_HONOR_ENTRYPOINT` feature flag](../../configuration/feature-flags.md) is enabled.
-  - The [`FF_USE_LEGACY_KUBERNETES_EXECUTION_STRATEGY` feature flag](../../configuration/feature-flags.md)
-    is disabled when the [`CI_DEBUG_SERVICES` variable](https://docs.gitlab.com/ci/services/#capturing-service-container-logs)
-    is set to `true`.
-  - The [`FF_WAIT_FOR_POD_TO_BE_REACHABLE` feature flag](../../configuration/feature-flags.md) is enabled.
+  - `FF_KUBERNETES_HONOR_ENTRYPOINT` is enabled
+  - `FF_USE_LEGACY_KUBERNETES_EXECUTION_STRATEGY is disabled when the`CI_DEBUG_SERVICES` variable is set to `true`
+  - `FF_WAIT_FOR_POD_TO_BE_REACHABLE` is enabled
+
+For more information, see:
+
+- [GitLab Runner feature flags](../../configuration/feature-flags.md)
+- [Capturing security container logs](https://docs.gitlab.com/ci/services/#capturing-service-container-logs)
+- [Informers](#informers)
 
 #### Informers
 
