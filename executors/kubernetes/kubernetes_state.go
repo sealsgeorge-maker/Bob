@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"sync"
 
+	"github.com/sirupsen/logrus"
 	"gitlab.com/gitlab-org/gitlab-runner/common"
 	"gitlab.com/gitlab-org/gitlab-runner/helpers/featureflags"
 	"gitlab.com/gitlab-org/gitlab-runner/helpers/retry"
@@ -37,24 +38,58 @@ type executorStateMetadata struct {
 func (e *executorStateMetadata) setPod(pod *api.Pod) {
 	e.Lock()
 	defer e.Unlock()
+	
+	if pod != nil {
+		logrus.WithFields(logrus.Fields{
+			"pod_name": pod.Name,
+			"namespace": pod.Namespace,
+		}).Debug("Setting pod in executor state for fault tolerance")
+	} else {
+		logrus.Debug("Clearing pod from executor state")
+	}
+	
 	e.pod = pod
 }
 
 func (e *executorStateMetadata) setCredentials(credentials *api.Secret) {
 	e.Lock()
 	defer e.Unlock()
+	
+	if credentials != nil {
+		logrus.WithFields(logrus.Fields{
+			"secret_name": credentials.Name,
+			"namespace": credentials.Namespace,
+		}).Debug("Setting credentials secret in executor state")
+	} else {
+		logrus.Debug("Clearing credentials from executor state")
+	}
+	
 	e.credentials = credentials
 }
 
 func (e *executorStateMetadata) setServices(services []api.Service) {
 	e.Lock()
 	defer e.Unlock()
+	
+	serviceNames := make([]string, len(services))
+	for i, svc := range services {
+		serviceNames[i] = svc.Name
+	}
+	
+	logrus.WithFields(logrus.Fields{
+		"service_count": len(services),
+		"service_names": serviceNames,
+	}).Debug("Setting services in executor state")
+	
 	e.services = services
 }
 
 func (e *executorStateMetadata) setOffset(offset int64) {
 	e.Lock()
 	defer e.Unlock()
+	
+	logrus.WithField("log_offset", offset).Debug("Setting log offset in executor state")
+	
 	e.offset = offset
 }
 
@@ -83,13 +118,28 @@ func (e *executorStateMetadata) ToEncoded() (any, error) {
 	defer e.Unlock()
 
 	if e.pod == nil {
+		logrus.Debug("No pod to encode in executor state")
 		return nil, nil
 	}
-
+	
+	serviceNames := make([]string, len(e.services))
+	for i, svc := range e.services {
+		serviceNames[i] = svc.Name
+	}
+	
 	var credentialsName string
 	if e.credentials != nil {
 		credentialsName = e.credentials.Name
 	}
+	
+	logrus.WithFields(logrus.Fields{
+		"pod_name": e.pod.Name,
+		"namespace": e.pod.Namespace,
+		"credentials_name": credentialsName,
+		"service_names": serviceNames,
+		"service_count": len(e.services),
+		"log_offset": e.offset,
+	}).Debug("Encoding executor state for persistence - full state")
 
 	return &encodedExecutorStateMetadata{
 		Pod:         e.pod.Name,
@@ -111,6 +161,15 @@ func (from *encodedExecutorStateMetadata) FromEncoded() (any, error) {
 	if from == nil {
 		return nil, nil
 	}
+	
+	logrus.WithFields(logrus.Fields{
+		"pod_name": from.Pod,
+		"namespace": from.Namespace,
+		"credentials_name": from.Credentials,
+		"service_names": from.Services,
+		"service_count": len(from.Services),
+		"log_offset": from.Offset,
+	}).Debug("Decoding executor state from persistence - full state")
 
 	into := &executorStateMetadata{}
 
@@ -157,6 +216,13 @@ func (s *executor) restore(ctx context.Context) error {
 		return errors.New("cannot restore state: legacy kubernetes execution strategy is enabled")
 	}
 
+	logger := s.Build.Log().WithFields(logrus.Fields{
+		"pod_name": s.state.pod.Name,
+		"namespace": s.state.pod.Namespace,
+		"log_offset": s.state.offset,
+	})
+	
+	logger.Info("Starting restoration of Kubernetes executor state from previous run")
 	s.Build.Log().Println("Restoring state from a previous run...")
 
 	var pod *api.Pod
@@ -166,6 +232,7 @@ func (s *executor) restore(ctx context.Context) error {
 	eg, ctx := errgroup.WithContext(ctx)
 	eg.Go(func() error {
 		var err error
+		logger.WithField("pod_name", s.state.pod.Name).Debug("Attempting to restore pod")
 		pod, err = retry.WithValueFn(s, func() (*api.Pod, error) {
 			// kubeAPI: pods, get
 			return s.kubeClient.CoreV1().
@@ -176,15 +243,21 @@ func (s *executor) restore(ctx context.Context) error {
 			return fmt.Errorf("failed to restore pod: %w", err)
 		}
 
+		logger.WithFields(logrus.Fields{
+			"pod_name": pod.Name,
+			"pod_phase": pod.Status.Phase,
+		}).Debug("Successfully restored pod")
 		return nil
 	})
 
 	eg.Go(func() error {
 		if s.state.credentials == nil {
+			logger.Debug("No credentials to restore")
 			return nil
 		}
 
 		var err error
+		logger.WithField("secret_name", s.state.credentials.Name).Debug("Attempting to restore credentials")
 		credentials, err = retry.WithValueFn(s, func() (*api.Secret, error) {
 			// kubeAPI: secrets, get
 			return s.kubeClient.CoreV1().
@@ -195,12 +268,16 @@ func (s *executor) restore(ctx context.Context) error {
 			return fmt.Errorf("failed to restore credentials: %w", err)
 		}
 
+		logger.WithField("secret_name", credentials.Name).Debug("Successfully restored credentials")
 		return nil
 	})
 
 	eg.Go(func() error {
 		services = make([]api.Service, len(s.state.services))
+		logger.WithField("service_count", len(s.state.services)).Debug("Attempting to restore services")
+		
 		for i, service := range s.state.services {
+			logger.WithField("service_name", service.Name).Debug("Restoring service")
 			srv, err := retry.WithValueFn(s, func() (*api.Service, error) {
 				// kubeAPI: services, get
 				return s.kubeClient.CoreV1().
@@ -208,40 +285,58 @@ func (s *executor) restore(ctx context.Context) error {
 					Get(ctx, service.Name, metav1.GetOptions{})
 			}).Run()
 			if err != nil {
-				return fmt.Errorf("failed to restore service: %w", err)
+				return fmt.Errorf("failed to restore service %s: %w", service.Name, err)
 			}
 
 			services[i] = *srv
+			logger.WithField("service_name", srv.Name).Debug("Successfully restored service")
 		}
 
 		return nil
 	})
 
 	if err := eg.Wait(); err != nil {
+		logger.WithError(err).Error("Failed to restore Kubernetes executor state")
 		return err
 	}
 
 	s.state.setPod(pod)
 	s.state.setCredentials(credentials)
 	s.state.setServices(services)
+	
+	logger.Info("Successfully restored all Kubernetes resources")
 
 	return nil
 }
 
 func (s *executor) Resume(ctx context.Context) error {
+	logger := s.Build.Log().WithFields(logrus.Fields{
+		"job": s.Build.JobResponse.ID,
+		"executor": "kubernetes",
+	})
+	
+	logger.Info("Starting Kubernetes executor resume operation")
+	
 	if err := s.restore(ctx); err != nil {
+		logger.WithError(err).Error("Failed to restore Kubernetes executor state")
 		return err
 	}
 
+	logger.WithField("log_offset", s.state.offset).Info("Initializing log processing from saved offset")
 	s.initializeLogsProcessing(ctx)
 
+	logger.Info("Starting pod status monitoring for resumed job")
 	podStatusCh := s.watchPodStatus(ctx, &podContainerStatusChecker{})
+	
 	select {
 	case err := <-s.listenForCommandExit():
+		logger.WithError(err).Info("Command exited during resume")
 		return err
 	case err := <-podStatusCh:
+		logger.WithError(err).Info("Pod status changed during resume")
 		return s.handlePodStatusError(err)
 	case <-ctx.Done():
+		logger.WithError(ctx.Err()).Info("Context cancelled during resume")
 		return fmt.Errorf("build aborted: %w", ctx.Err())
 	}
 }

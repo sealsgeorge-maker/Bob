@@ -6,6 +6,8 @@ import (
 	"reflect"
 	"sync"
 	"time"
+
+	"github.com/sirupsen/logrus"
 )
 
 // StatefulExecutor is an interface that executors can implement to support
@@ -104,15 +106,30 @@ func (s *JobRuntimeState) ToEncoded() (*EncodedJobRuntimeState, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
+	logrus.WithFields(logrus.Fields{
+		"stage": s.stage,
+		"build_state": s.buildState,
+		"retries": s.retries,
+		"sent_trace": s.sentTrace,
+		"health_check_at": s.healthCheckAt,
+		"started_at": s.startedAt,
+		"has_executor_state": s.executorStateMetadata != nil,
+		"resumed_from_stage": s.resumedFromStage,
+		"is_resumed": s.retries > 0 && s.resumedFromStage != "",
+	}).Debug("Encoding job runtime state for persistence - full state")
+
 	executorStateMetadata := s.executorStateMetadata
 	if state, ok := executorStateMetadata.(JobStateToEncoded[any]); ok {
+		logrus.Debug("Encoding executor-specific state metadata")
 		var err error
 		executorStateMetadata, err = state.ToEncoded()
 		if err != nil {
+			logrus.WithError(err).Error("Failed to encode executor state metadata")
 			return nil, err
 		}
 	}
 
+	logrus.Debug("Successfully encoded job runtime state")
 	return &EncodedJobRuntimeState{
 		Retries:               s.retries,
 		BuildState:            s.buildState,
@@ -129,15 +146,28 @@ func (from *EncodedJobRuntimeState) FromEncoded() (*JobRuntimeState, error) {
 		return nil, nil
 	}
 
+	logrus.WithFields(logrus.Fields{
+		"stage": from.Stage,
+		"build_state": from.BuildState,
+		"retries": from.Retries,
+		"sent_trace": from.SentTrace,
+		"health_check_at": from.HealthCheckAt,
+		"started_at": from.StartedAt,
+		"has_executor_state": from.ExecutorStateMetadata != nil,
+	}).Debug("Decoding job runtime state from persistence - full state")
+
 	executorStateMetadata := from.ExecutorStateMetadata
 	if state, ok := executorStateMetadata.(JobStateFromEncoded[any]); ok {
+		logrus.Debug("Decoding executor-specific state metadata")
 		var err error
 		executorStateMetadata, err = state.FromEncoded()
 		if err != nil {
+			logrus.WithError(err).Error("Failed to decode executor state metadata")
 			return nil, err
 		}
 	}
 
+	logrus.Debug("Successfully decoded job runtime state")
 	return &JobRuntimeState{
 		retries:               from.Retries,
 		buildState:            from.BuildState,

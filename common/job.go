@@ -3,6 +3,8 @@ package common
 import (
 	"context"
 	"time"
+
+	"github.com/sirupsen/logrus"
 )
 
 type DefaultJobManager struct {
@@ -25,22 +27,33 @@ func (s *DefaultJobManager) SupportsState() bool {
 // The second return value will always be true if a job was restored from storage. Otherwise, if a job was
 // requested from the network, the second return value will be passed through from the network.
 func (s *DefaultJobManager) RequestJob(ctx context.Context, config RunnerConfig, sessionInfo *SessionInfo) (*JobResponse, bool) {
+	logger := config.Log().WithField("operation", "RequestJob")
+
+	logger.Debug("Checking job store for resumable jobs")
 	job, err := s.store.Request()
 	if err != nil {
 		config.Log().WithError(err).Errorln("Failed to request job from store")
 	}
 
 	if job != nil {
+		logger.WithFields(logrus.Fields{
+			"job":           job.ID,
+			"current_stage": job.State.GetStage(),
+			"build_state":   job.State.GetBuildState(),
+			"retry_count":   job.State.GetRetries(),
+			"trace_offset":  job.State.GetSentTrace(),
+		}).Info("Found resumable job in store, marking as resumed")
+
 		updateJobStore(s.store, job, config, JobStoreUpdate{ev: JobStoreUpdateResume})
 		return job.JobResponse, true
 	}
 
+	logger.Debug("No resumable jobs found in store, requesting from GitLab")
 	jobResponse, healthy := s.nw.RequestJob(ctx, config, sessionInfo)
 	if jobResponse == nil {
 		return nil, healthy
 	}
 
-	updateJobStore(s.store, NewJob(jobResponse), config, JobStoreUpdate{ev: JobStoreUpdateHealth})
 	return jobResponse, healthy
 }
 
@@ -55,7 +68,7 @@ func (s *DefaultJobManager) ProcessJob(config RunnerConfig, credentials *JobCred
 		return nil, err
 	}
 
-	if job.State.IsResumed() {
+	if job != nil && job.State.IsResumed() {
 		trace.Disable()
 	}
 
@@ -112,10 +125,17 @@ func (s *DefaultJobManager) PatchTrace(config RunnerConfig, jobCredentials *JobC
 
 // updateJobStore is now a standalone function that operates on the provided job and runner config
 func updateJobStore(store JobStore, job *Job, config RunnerConfig, update JobStoreUpdate) {
-	logger := config.Log().WithField("job", job.ID)
-	logger.WithField("update", update).Debugln("Processing job event")
+	logger := config.Log().WithFields(logrus.Fields{
+		"job":           job.ID,
+		"update_type":   update.ev,
+		"current_stage": job.State.GetStage(),
+		"build_state":   job.State.GetBuildState(),
+	})
+
+	logger.Debug("Processing job store update")
 
 	if update.ev == JobStoreUpdateRemove {
+		logger.Info("Removing job from store (job completed or failed)")
 		if err := store.Remove(job); err != nil {
 			logger.WithError(err).Errorln("Failed to remove job")
 		}
@@ -124,17 +144,26 @@ func updateJobStore(store JobStore, job *Job, config RunnerConfig, update JobSto
 
 	switch update.ev {
 	case JobStoreUpdateHealth:
+		logger.Debug("Updating job health check timestamp")
 	case JobStoreUpdateTrace:
+		logger.WithField("trace_offset", update.sentTrace).Debug("Updating sent trace offset for resume capability")
 		job.State.SetSentTrace(update.sentTrace)
 	case JobStoreUpdateResume:
+		logger.WithFields(logrus.Fields{
+			"resumed_from_stage": job.State.GetResumedFromStage(),
+			"retry_count":        job.State.GetRetries(),
+		}).Info("Marking job as resumed from previous run")
 		job.State.Resume()
 	}
 
 	// consider each update as a health check too
 	job.State.UpdateHealth()
+	logger.WithField("last_health_check", job.State.GetHealthCheckAt()).Debug("Updated job health timestamp")
 
 	if err := store.Update(job); err != nil {
-		logger.WithError(err).Errorln("Failed to update job")
+		logger.WithError(err).Errorln("Failed to update job in store")
+	} else {
+		logger.Debug("Successfully persisted job state to store")
 	}
 }
 
@@ -175,21 +204,57 @@ type EncodedJob struct {
 var _ JobStateToEncoded[*EncodedJob] = (*Job)(nil)
 
 func (j *Job) ToEncoded() (*EncodedJob, error) {
+	logrus.WithFields(logrus.Fields{
+		"job_id":             j.ID,
+		"job_stage":          j.State.GetStage(),
+		"build_state":        j.State.GetBuildState(),
+		"retries":            j.State.GetRetries(),
+		"sent_trace":         j.State.GetSentTrace(),
+		"health_check_at":    j.State.GetHealthCheckAt(),
+		"resumed_from_stage": j.State.GetResumedFromStage(),
+		"is_resumed":         j.State.IsResumed(),
+	}).Debug("Encoding job for persistence - full state")
+
 	job := &EncodedJob{JobResponse: j.JobResponse}
 
 	state, err := j.State.ToEncoded()
 	if err != nil {
+		logrus.WithError(err).Error("Failed to encode job state")
 		return nil, err
 	}
 	job.State = state
 
+	logrus.WithField("job_id", j.ID).Debug("Successfully encoded job")
 	return job, nil
 }
 
 func (from *EncodedJob) FromEncoded() (*Job, error) {
+	if from == nil || from.JobResponse == nil {
+		return nil, nil
+	}
+
+	logrus.WithFields(logrus.Fields{
+		"job_id": from.JobResponse.ID,
+	}).Debug("Decoding job from persistence")
+
 	job := NewJob(from.JobResponse)
 	var err error
 	job.State, err = from.State.FromEncoded()
+	if err != nil {
+		logrus.WithError(err).Error("Failed to decode job state")
+		return nil, err
+	}
+
+	logrus.WithFields(logrus.Fields{
+		"job_id":             job.ID,
+		"job_stage":          job.State.GetStage(),
+		"build_state":        job.State.GetBuildState(),
+		"retries":            job.State.GetRetries(),
+		"sent_trace":         job.State.GetSentTrace(),
+		"health_check_at":    job.State.GetHealthCheckAt(),
+		"resumed_from_stage": job.State.GetResumedFromStage(),
+		"is_resumed":         job.State.IsResumed(),
+	}).Debug("Successfully decoded job - full state")
 
 	return job, err
 }

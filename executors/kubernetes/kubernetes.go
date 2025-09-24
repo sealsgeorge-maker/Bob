@@ -550,6 +550,11 @@ func (s *executor) Run(cmd common.ExecutorCommand) error {
 	// Ideally this executor will not have to call Resume on its own but to keep changes in
 	// the Build to a minimum we'll do it here for now
 	if s.Build.IsResumable() && s.Build.State.Job.State.IsResumed() {
+		s.Build.Log().WithFields(logrus.Fields{
+			"job": s.Build.JobResponse.ID,
+			"stage": s.Build.State.Job.State.GetStage(),
+			"executor": "kubernetes",
+		}).Info("Job is resumable and was resumed, entering Kubernetes executor resume flow")
 		return s.Resume(cmd.Context)
 	}
 
@@ -800,6 +805,11 @@ func (s *executor) runWithAttach(cmd common.ExecutorCommand) error {
 		return err
 	case <-ctx.Done():
 		if common.ContextCancelledWithQuitSignal(ctx) && s.canRestore() {
+			s.Build.Log().WithFields(logrus.Fields{
+				"job": s.Build.JobResponse.ID,
+				"pod": s.state.pod.Name,
+				"namespace": s.state.pod.Namespace,
+			}).Info("Received quit signal for resumable job, skipping resource cleanup")
 			s.BuildLogger.Debugln("Terminating Kubernetes executor job without cancellation...")
 			s.skipResourcesCleanup = true
 			return nil
@@ -1148,6 +1158,7 @@ func (s *executor) buildRedirectionCmd(shell string) string {
 }
 
 func (s *executor) processLogs(ctx context.Context) {
+	s.Build.Log().WithField("initial_offset", s.state.offset).Debug("Starting log processing")
 	processor := s.newLogProcessor(s.state.offset)
 	logsCh, errCh := processor.Process(ctx)
 

@@ -106,56 +106,99 @@ func newJobFileStore(storePath string, storeConfig *common.StoreConfig, logger l
 
 // Request returns the next job that can be resumed.
 func (f *jobFileStore) Request() (*common.Job, error) {
+	f.logger.Debugln("Request: Starting job request operation")
+	
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	f.logger.Debugln("Request: Acquired lock")
 
 	scanner, err := f.newJobScanner()
 	if err != nil {
+		f.logger.WithError(err).Errorln("Request: Failed to create job scanner")
 		return nil, err
 	}
+	f.logger.Debugln("Request: Created job scanner successfully")
 
+	scannedJobs := 0
 	for scanner.Scan() {
+		scannedJobs++
 		job, err := scanner.Job()
 		if err != nil {
 			// We can't decode the file, so we skip it. Likely corrupted.
-			f.logger.WithError(err).Warningln("Error decoding job file on Request")
+			f.logger.WithError(err).WithField("scanned_jobs", scannedJobs).Warningln("Request: Error decoding job file, skipping")
 			continue
 		}
 
+		f.logger.WithFields(logrus.Fields{
+			"job_id": job.ID,
+			"job_state": job.State,
+		}).Debugln("Request: Processing job")
+
 		if f.canDeleteFilter(job) {
+			f.logger.WithField("job_id", job.ID).Debugln("Request: Job marked for deletion")
 			if err := f.removeJob(job); err != nil {
+				f.logger.WithError(err).WithField("job_id", job.ID).Errorln("Request: Failed to remove job")
 				return nil, err
 			}
+			f.logger.WithField("job_id", job.ID).Debugln("Request: Successfully removed job")
 		} else if f.canResumeFilter(job) {
+			f.logger.WithField("job_id", job.ID).Debugln("Request: Found resumable job")
 			return job, nil
+		} else {
+			f.logger.WithField("job_id", job.ID).Debugln("Request: Job not eligible for resume or deletion")
 		}
 	}
 
+	f.logger.WithField("scanned_jobs", scannedJobs).Debugln("Request: No resumable job found")
 	return nil, nil
 }
 
 // List returns all jobs in the store.
 func (f *jobFileStore) List() ([]*common.Job, error) {
+	f.logger.Debugln("List: Starting job listing operation")
+	
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	f.logger.Debugln("List: Acquired lock")
 
 	scanner, err := f.newJobScanner()
 	if err != nil {
+		f.logger.WithError(err).Errorln("List: Failed to create job scanner")
 		return nil, err
 	}
+	f.logger.Debugln("List: Created job scanner successfully")
 
 	var jobs []*common.Job
+	scannedFiles := 0
+	skippedFiles := 0
+	
 	for scanner.Scan() {
+		scannedFiles++
 		job, err := scanner.Job()
 		if err != nil {
 			// We can't decode the file, so we skip it. Likely corrupted.
-			f.logger.WithError(err).Warningln("Error decoding job file on List")
+			skippedFiles++
+			f.logger.WithError(err).WithFields(logrus.Fields{
+				"scanned_files": scannedFiles,
+				"skipped_files": skippedFiles,
+			}).Warningln("List: Error decoding job file, skipping")
 			continue
 		}
 
+		f.logger.WithFields(logrus.Fields{
+			"job_id": job.ID,
+			"job_state": job.State,
+		}).Debugln("List: Found job")
+		
 		jobs = append(jobs, job)
 	}
 
+	f.logger.WithFields(logrus.Fields{
+		"total_jobs": len(jobs),
+		"scanned_files": scannedFiles,
+		"skipped_files": skippedFiles,
+	}).Debugln("List: Completed job listing")
+	
 	return jobs, nil
 }
 
@@ -165,73 +208,182 @@ func (f *jobFileStore) List() ([]*common.Job, error) {
 // networked file systems. The method is used to prevent data corruption in case of a crash.
 // This is why the file store combines this technique with reading from both the actual and temporary file in the scanner.
 func (f *jobFileStore) Update(job *common.Job) error {
+	f.logger.WithFields(logrus.Fields{
+		"job_id": job.ID,
+		"job_state": job.State,
+	}).Debugln("Update: Starting job update operation")
+	
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	f.logger.WithField("job_id", job.ID).Debugln("Update: Acquired lock")
 
-	file, err := os.OpenFile(f.filePathTmp(job), os.O_CREATE|os.O_RDWR|os.O_TRUNC, 0600)
+	tmpPath := f.filePathTmp(job)
+	finalPath := f.filePath(job)
+	
+	f.logger.WithFields(logrus.Fields{
+		"job_id": job.ID,
+		"tmp_path": tmpPath,
+		"final_path": finalPath,
+	}).Debugln("Update: Opening temporary file for writing")
+
+	file, err := os.OpenFile(tmpPath, os.O_CREATE|os.O_RDWR|os.O_TRUNC, 0600)
 	if err != nil {
+		f.logger.WithError(err).WithFields(logrus.Fields{
+			"job_id": job.ID,
+			"tmp_path": tmpPath,
+		}).Errorln("Update: Failed to open temporary file")
 		return err
 	}
 	defer file.Close()
 
+	f.logger.WithField("job_id", job.ID).Debugln("Update: Encoding job to temporary file")
 	if err := f.codec.Encode(file, job); err != nil {
+		f.logger.WithError(err).WithField("job_id", job.ID).Errorln("Update: Failed to encode job")
 		return err
 	}
 
+	f.logger.WithField("job_id", job.ID).Debugln("Update: Syncing file to disk")
 	if err := file.Sync(); err != nil {
+		f.logger.WithError(err).WithField("job_id", job.ID).Errorln("Update: Failed to sync file")
 		return err
 	}
 
+	f.logger.WithField("job_id", job.ID).Debugln("Update: Closing temporary file")
 	if err := file.Close(); err != nil {
+		f.logger.WithError(err).WithField("job_id", job.ID).Errorln("Update: Failed to close file")
 		return err
 	}
 
-	return os.Rename(f.filePathTmp(job), f.filePath(job))
+	f.logger.WithFields(logrus.Fields{
+		"job_id": job.ID,
+		"tmp_path": tmpPath,
+		"final_path": finalPath,
+	}).Debugln("Update: Renaming temporary file to final path")
+	
+	if err := os.Rename(tmpPath, finalPath); err != nil {
+		f.logger.WithError(err).WithFields(logrus.Fields{
+			"job_id": job.ID,
+			"tmp_path": tmpPath,
+			"final_path": finalPath,
+		}).Errorln("Update: Failed to rename file")
+		return err
+	}
+
+	f.logger.WithField("job_id", job.ID).Debugln("Update: Successfully updated job")
+	return nil
 }
 
 // Remove removes a job from the store.
 func (f *jobFileStore) Remove(job *common.Job) error {
+	f.logger.WithField("job_id", job.ID).Debugln("Remove: Starting job removal operation")
+	
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	f.logger.WithField("job_id", job.ID).Debugln("Remove: Acquired lock")
 
-	return f.removeJob(job)
+	err := f.removeJob(job)
+	if err != nil {
+		f.logger.WithError(err).WithField("job_id", job.ID).Errorln("Remove: Failed to remove job")
+		return err
+	}
+	
+	f.logger.WithField("job_id", job.ID).Debugln("Remove: Successfully removed job")
+	return nil
 }
 
 func (f *jobFileStore) Get(jobID int64) (*common.Job, error) {
+	f.logger.WithField("job_id", jobID).Debugln("Get: Starting job retrieval operation")
+	
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	f.logger.WithField("job_id", jobID).Debugln("Get: Acquired lock")
 
 	scanner, err := f.newJobScanner()
 	if err != nil {
+		f.logger.WithError(err).WithField("job_id", jobID).Errorln("Get: Failed to create job scanner")
 		return nil, err
 	}
+	f.logger.WithField("job_id", jobID).Debugln("Get: Created job scanner successfully")
 
+	scannedJobs := 0
 	for scanner.Scan() {
+		scannedJobs++
 		job, err := scanner.Job()
 		if err != nil {
 			// We can't decode the file, so we skip it. Likely corrupted.
-			f.logger.WithError(err).Warningln("Error decoding job file on Get")
+			f.logger.WithError(err).WithFields(logrus.Fields{
+				"job_id": jobID,
+				"scanned_jobs": scannedJobs,
+			}).Warningln("Get: Error decoding job file, skipping")
 			continue
 		}
 
+		f.logger.WithFields(logrus.Fields{
+			"job_id": jobID,
+			"current_job_id": job.ID,
+			"current_job_state": job.State,
+		}).Debugln("Get: Checking job")
+
 		if job.ID == jobID {
+			f.logger.WithFields(logrus.Fields{
+				"job_id": jobID,
+				"job_state": job.State,
+			}).Debugln("Get: Found requested job")
 			return job, nil
 		}
 	}
 
+	f.logger.WithFields(logrus.Fields{
+		"job_id": jobID,
+		"scanned_jobs": scannedJobs,
+	}).Debugln("Get: Job not found")
 	return nil, nil
 }
 
 func (f *jobFileStore) removeJob(job *common.Job) error {
 	var errs []error
+	
+	filesToRemove := []string{f.filePath(job), f.filePathTmp(job)}
+	f.logger.WithFields(logrus.Fields{
+		"job_id": job.ID,
+		"files": filesToRemove,
+	}).Debugln("removeJob: Attempting to remove job files")
 
-	for _, file := range []string{f.filePath(job), f.filePathTmp(job)} {
+	for _, file := range filesToRemove {
+		f.logger.WithFields(logrus.Fields{
+			"job_id": job.ID,
+			"file": file,
+		}).Debugln("removeJob: Removing file")
+		
 		err := os.Remove(file)
-		if err == nil || os.IsNotExist(err) {
+		if err == nil {
+			f.logger.WithFields(logrus.Fields{
+				"job_id": job.ID,
+				"file": file,
+			}).Debugln("removeJob: Successfully removed file")
+			continue
+		} else if os.IsNotExist(err) {
+			f.logger.WithFields(logrus.Fields{
+				"job_id": job.ID,
+				"file": file,
+			}).Debugln("removeJob: File does not exist, skipping")
 			continue
 		}
 
+		f.logger.WithError(err).WithFields(logrus.Fields{
+			"job_id": job.ID,
+			"file": file,
+		}).Warningln("removeJob: Failed to remove file")
 		errs = append(errs, err)
+	}
+
+	if len(errs) > 0 {
+		f.logger.WithFields(logrus.Fields{
+			"job_id": job.ID,
+			"error_count": len(errs),
+		}).Warningln("removeJob: Some files could not be removed")
+	} else {
+		f.logger.WithField("job_id", job.ID).Debugln("removeJob: All files removed successfully")
 	}
 
 	return errors.Join(errs...)

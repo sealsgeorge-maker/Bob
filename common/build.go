@@ -196,6 +196,12 @@ func (b *Build) setCurrentStage(stage BuildStage) {
 	b.statusLock.Lock()
 	defer b.statusLock.Unlock()
 
+	b.Log().WithFields(logrus.Fields{
+		"stage": stage,
+		"previous_stage": b.currentStage,
+		"has_state": b.State != nil,
+	}).Debug("Setting current build stage")
+
 	b.currentStage = stage
 	if b.State != nil {
 		b.State.setCurrentStage(stage)
@@ -216,6 +222,12 @@ func (b *Build) CurrentStage() BuildStage {
 func (b *Build) setCurrentState(state BuildRuntimeState) {
 	b.statusLock.Lock()
 	defer b.statusLock.Unlock()
+
+	b.Log().WithFields(logrus.Fields{
+		"state": state,
+		"previous_state": b.currentState,
+		"has_state": b.State != nil,
+	}).Debug("Setting current build runtime state")
 
 	b.currentState = state
 	if b.State != nil {
@@ -885,6 +897,12 @@ func (b *Build) run(ctx context.Context, trace JobTrace, executor Executor) (cle
 			// Configure the build to gracefully shutdown when SIGQUIT is sent and the
 			// build is stateful. It will stop its execution without any cleanup
 			// allowing for the job to be picked up again later
+			b.Log().WithFields(logrus.Fields{
+				"signal": signal,
+				"job": b.JobResponse.ID,
+				"current_stage": b.CurrentStage(),
+				"build_state": b.CurrentState(),
+			}).Info("Received SIGQUIT for resumable job, initiating graceful shutdown without cleanup")
 			runCancel(ErrQuitSignal)
 			b.waitForBuildFinish(buildFinish, WaitForBuildFinishTimeout)
 			return false, nil
@@ -1207,6 +1225,12 @@ func (b *Build) Run(globalConfig *Config, trace JobTrace) (err error) {
 	}
 
 	if b.State != nil {
+		b.Log().WithFields(logrus.Fields{
+			"job": b.JobResponse.ID,
+			"has_store": b.State.JobStore != nil,
+			"is_resumed": b.State.Job.State.IsResumed(),
+			"current_stage": b.State.Job.State.GetStage(),
+		}).Info("BuildState initialized for fault tolerance")
 		ctx = b.State.Ctx
 	}
 

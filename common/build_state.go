@@ -3,6 +3,7 @@ package common
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"time"
 
@@ -19,7 +20,6 @@ type BuildState struct {
 
 	trace    JobTrace
 	executor Executor
-	provider ExecutorProvider
 }
 
 func NewBuildState(
@@ -27,28 +27,46 @@ func NewBuildState(
 	build *Build, trace JobTrace, executor Executor,
 	provider ExecutorProvider, config *RunnerConfig,
 ) (*BuildState, context.CancelFunc, error) {
+	logger := logrus.WithFields(logrus.Fields{
+		"job":    jobResponse.ID,
+		"runner": config.ShortDescription(),
+	})
+
 	if !featureflags.IsOn(logrus.WithField("name", featureflags.UseFaultTolerance), os.Getenv(featureflags.UseFaultTolerance)) {
+		logger.Debug("Fault tolerance is disabled, skipping BuildState creation")
 		return nil, nil, nil
 	}
 
+	logger.Debug("Fault tolerance enabled, initializing BuildState")
+
 	store, err := provider.GetStore(config)
 	if err != nil {
+		logger.WithError(err).Error("Failed to get job store for fault tolerance")
 		return nil, nil, err
 	}
 
 	job, err := store.Get(jobResponse.ID)
 	if err != nil {
+		logger.WithError(err).Error("Failed to get job from store")
 		return nil, nil, err
 	}
-	if job == nil {
-		job = NewJob(jobResponse)
-	}
+
+	logger.WithFields(logrus.Fields{
+		"job_state":     job.State.GetBuildState(),
+		"current_stage": job.State.GetStage(),
+		"is_resumed":    job.State.IsResumed(),
+	}).Debug("Retrieved job from store")
 
 	b := &BuildState{
 		Build:    build,
 		Job:      job,
 		JobStore: store,
+
+		trace:    trace,
+		executor: executor,
 	}
+
+	logger.WithField("resumed_from_stage", job.State.GetResumedFromStage()).Debug("Created BuildState instance")
 
 	var cancel context.CancelFunc
 	b.Ctx, cancel = context.WithTimeout(ctx, b.GetBuildContextTimeout())
@@ -76,20 +94,32 @@ func (b *BuildState) currentState() BuildRuntimeState {
 
 func (b *BuildState) setupStageHooks() {
 	b.OnBuildStageStartFns.Push(func(stage BuildStage) error {
+		logger := b.Build.Log().WithFields(logrus.Fields{
+			"stage":              stage,
+			"resumed_from_stage": b.Job.State.GetResumedFromStage(),
+			"is_resumed":         b.Job.State.IsResumed(),
+		})
+
 		if b.Job.State.GetResumedFromStage() != "" && b.Job.State.GetResumedFromStage() != stage {
+			logger.Debug("Skipping already completed stage during resume")
 			return ErrSkipBuildStage
+		}
+
+		if b.Job.State.GetResumedFromStage() == stage {
+			logger.Debug("Reached resume point, continuing execution from this stage")
 		}
 
 		return nil
 	})
 
 	b.OnBuildStageEndFns.Push(func(stage BuildStage) error {
+		b.Build.Log().WithField("stage", stage).Debug("Stage completed, enabling trace if at resume point")
 		b.enableTraceWhenResumed(stage, b.trace)
 		return nil
 	})
 
 	b.OnBuildStageEndFns.Push(func(stage BuildStage) error {
-		if stage == BuildStagePrepareExecutor {
+		if stage == BuildStagePrepare {
 			b.initializeJobExecutorState(b.executor)
 		}
 
@@ -112,22 +142,37 @@ func (b *BuildState) GetBuildContextTimeout() time.Duration {
 }
 
 func (b *BuildState) initializeJobExecutorState(executor Executor) error {
+	logger := b.Build.Log().WithFields(logrus.Fields{
+		"method": "initializeJobExecutorState",
+		"job_id": b.Job.ID,
+	})
+
+	logger.Debug("Initializing job executor state")
+
 	var statefulExecutor StatefulExecutor
 	var ok bool
 	if statefulExecutor, ok = executor.(StatefulExecutor); !ok {
+		logger.WithField("executor_type", fmt.Sprintf("%T", executor)).Debug("Executor is not stateful, skipping state initialization")
 		return nil
 	}
+
+	logger.WithField("executor_type", fmt.Sprintf("%T", executor)).Debug("Executor is stateful, checking for existing state")
 
 	executorState := b.Job.State.GetExecutorState()
 	if executorState == nil {
+		logger.Debug("No existing executor state found, setting current state")
 		b.Job.State.SetExecutorState(statefulExecutor.GetState())
+		logger.Debug("Successfully initialized executor state from current executor")
 		return nil
 	}
 
+	logger.Debug("Existing executor state found, attempting to restore")
 	if !statefulExecutor.SetState(executorState) {
+		logger.Error("Failed to restore executor state from stored state")
 		return errors.New("failed to restore executor state")
 	}
 
+	logger.Debug("Successfully restored executor state from stored state")
 	return nil
 }
 

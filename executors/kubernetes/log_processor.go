@@ -120,6 +120,13 @@ func newKubernetesLogProcessor(
 	offset int64,
 	podCfg kubernetesLogProcessorPodConfig,
 ) *kubernetesLogProcessor {
+	logger.WithFields(logrus.Fields{
+		"pod": podCfg.pod,
+		"container": podCfg.container,
+		"log_offset": offset,
+		"namespace": podCfg.namespace,
+	}).Debug("Creating Kubernetes log processor with offset")
+	
 	logStreamer := &kubernetesLogStreamer{
 		kubernetesLogProcessorPodConfig: podCfg,
 		client:                          client,
