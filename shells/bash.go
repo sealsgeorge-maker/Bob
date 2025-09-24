@@ -480,6 +480,12 @@ func (b *BashShell) generateScript(
 	b.ensurePrepareStageHostnameMessage(w, buildStage, info)
 	err := b.writeScript(ctx, w, buildStage, info)
 	script := w.Finish(info.Build.IsDebugTraceEnabled())
+
+	// Trace the generated script
+	if script != "" {
+		appendScriptTrace(buildStage, script, info)
+	}
+
 	return script, err
 }
 

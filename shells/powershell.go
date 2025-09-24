@@ -749,6 +749,12 @@ func (b *PowerShell) generateScript(
 	}
 
 	script := w.Finish(info.Build.IsDebugTraceEnabled())
+
+	// Trace the generated script
+	if script != "" {
+		appendScriptTrace(buildStage, script, info)
+	}
+
 	return script, nil
 }
 

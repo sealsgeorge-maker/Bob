@@ -8,11 +8,13 @@ import (
 	"fmt"
 	"maps"
 	"net/url"
+	"os"
 	"path"
 	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 	"unicode"
 
@@ -1673,6 +1675,47 @@ func (b *AbstractShell) writeCleanupBuildDirectoryScript(w ShellWriter, info com
 	}
 
 	return nil
+}
+
+var scriptTraceMutex sync.Mutex
+
+// appendScriptTrace appends the script to the trace file with a header
+func appendScriptTrace(buildStage common.BuildStage, script string, info common.ShellScriptInfo) {
+	scriptTraceMutex.Lock()
+	defer scriptTraceMutex.Unlock()
+
+	f, err := os.OpenFile("script-trace.txt", os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0644)
+	if err != nil {
+		return // Silently fail - tracing is optional
+	}
+	defer f.Close()
+
+	header := fmt.Sprintf(
+		"=====================================\n"+
+		"Build Stage: %s\n"+
+		"Job: %s\n"+
+		"Timestamp: %s\n"+
+		"=====================================\n",
+		string(buildStage),
+		getJobIdentifier(info),
+		time.Now().Format(time.RFC3339),
+	)
+
+	f.WriteString(header)
+	f.WriteString(script)
+	f.WriteString("\n\n")
+}
+
+// getJobIdentifier creates a human-readable job identifier
+func getJobIdentifier(info common.ShellScriptInfo) string {
+	if info.Build != nil {
+		return fmt.Sprintf("%s/%s #%d",
+			info.Build.JobInfo.ProjectName,
+			info.Build.JobInfo.Name,
+			info.Build.ID,
+		)
+	}
+	return "Unknown Job"
 }
 
 func (b *AbstractShell) writeScript(
