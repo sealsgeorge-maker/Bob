@@ -1,0 +1,16 @@
+syntax = "proto3";
+
+package gitlab_com.gitlab_runner.api_proxy.sts;
+option go_package = "./proto";
+
+message SignRequest {
+  bytes data = 1;
+}
+
+message SignResponse {
+  bytes signedData = 1;
+}
+
+service STS {
+  rpc Sign(SignRequest) returns (SignResponse);
+}

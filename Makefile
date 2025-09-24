@@ -198,13 +198,19 @@ dockerfiles:
 	$(MAKE) -C dockerfiles all
 
 .PHONY: generated_files
-generated_files: $(GENERATED_FILES_TOOLS)
+generated_files: generated_files_other generated_files_mocks
+
+.PHONY: generated_files_mocks
+generated_files_mocks: $(GENERATED_FILES_TOOLS)
 	rm -rf ./helpers/service/mocks
 	find . -type f -name 'mock_*' -delete
+	$(localBin)/$(MOCKERY)
+
+.PHONY: generated_files_other
+generated_files_other: $(GENERATED_FILES_TOOLS)
 	find . -type f -name '*.pb.go' -delete
 	go generate -v -x ./...
 	cd ./helpers/runner_wrapper/api && go generate -v -x ./...
-	$(localBin)/$(MOCKERY)
 
 check_generated_files: generated_files
 	# Checking the differences
