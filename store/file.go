@@ -79,6 +79,9 @@ type jobFileStore struct {
 	canDeleteFilter jobFilter
 
 	logger logrus.FieldLogger
+	
+	// jobCache maintains references to loaded jobs to ensure the same instance is returned
+	jobCache map[int64]*common.Job
 }
 
 // newJobFileStore creates a new jobFileStore instance.
@@ -101,6 +104,7 @@ func newJobFileStore(storePath string, storeConfig *common.StoreConfig, logger l
 		canDeleteFilter: newCanDeleteJobFilter(storeConfig),
 
 		logger: logger.WithField("store", FileProvider().Name()),
+		jobCache: make(map[int64]*common.Job),
 	}
 }
 
@@ -140,9 +144,22 @@ func (f *jobFileStore) Request() (*common.Job, error) {
 				f.logger.WithError(err).WithField("job_id", job.ID).Errorln("Request: Failed to remove job")
 				return nil, err
 			}
-			f.logger.WithField("job_id", job.ID).Debugln("Request: Successfully removed job")
+			// Remove from cache since job was deleted
+			delete(f.jobCache, job.ID)
+			f.logger.WithField("job_id", job.ID).Debugln("Request: Successfully removed job and cleared from cache")
 		} else if f.canResumeFilter(job) {
 			f.logger.WithField("job_id", job.ID).Debugln("Request: Found resumable job")
+			
+			// Check if job is already cached, if so use cached reference for consistency
+			if cachedJob, exists := f.jobCache[job.ID]; exists {
+				f.logger.WithField("job_id", job.ID).Debugln("Request: Using cached job reference")
+				return cachedJob, nil
+			}
+			
+			// Cache the job for future requests
+			f.jobCache[job.ID] = job
+			f.logger.WithField("job_id", job.ID).Debugln("Request: Cached job reference for future use")
+			
 			return job, nil
 		} else {
 			f.logger.WithField("job_id", job.ID).Debugln("Request: Job not eligible for resume or deletion")
@@ -190,7 +207,15 @@ func (f *jobFileStore) List() ([]*common.Job, error) {
 			"job_state": job.State,
 		}).Debugln("List: Found job")
 		
-		jobs = append(jobs, job)
+		// Cache the job for future Get() calls to ensure same reference
+		if existingJob, exists := f.jobCache[job.ID]; !exists {
+			f.jobCache[job.ID] = job
+			f.logger.WithField("job_id", job.ID).Debugln("List: Cached job reference for future Get() calls")
+			jobs = append(jobs, job)
+		} else {
+			f.logger.WithField("job_id", job.ID).Debugln("List: Using cached job reference")
+			jobs = append(jobs, existingJob)
+		}
 	}
 
 	f.logger.WithFields(logrus.Fields{
@@ -269,7 +294,9 @@ func (f *jobFileStore) Update(job *common.Job) error {
 		return err
 	}
 
-	f.logger.WithField("job_id", job.ID).Debugln("Update: Successfully updated job")
+	// Ensure cache has the updated job reference
+	f.jobCache[job.ID] = job
+	f.logger.WithField("job_id", job.ID).Debugln("Update: Successfully updated job and refreshed cache")
 	return nil
 }
 
@@ -287,7 +314,10 @@ func (f *jobFileStore) Remove(job *common.Job) error {
 		return err
 	}
 	
-	f.logger.WithField("job_id", job.ID).Debugln("Remove: Successfully removed job")
+	// Remove from cache
+	delete(f.jobCache, job.ID)
+	f.logger.WithField("job_id", job.ID).Debugln("Remove: Removed job from cache and successfully removed job from disk")
+	
 	return nil
 }
 
@@ -297,6 +327,13 @@ func (f *jobFileStore) Get(jobID int64) (*common.Job, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.logger.WithField("job_id", jobID).Debugln("Get: Acquired lock")
+	
+	// Check cache first
+	if cachedJob, exists := f.jobCache[jobID]; exists {
+		f.logger.WithField("job_id", jobID).Debugln("Get: Found job in cache, returning cached reference")
+		return cachedJob, nil
+	}
+	f.logger.WithField("job_id", jobID).Debugln("Get: Job not in cache, loading from disk")
 
 	scanner, err := f.newJobScanner()
 	if err != nil {
@@ -329,6 +366,11 @@ func (f *jobFileStore) Get(jobID int64) (*common.Job, error) {
 				"job_id": jobID,
 				"job_state": job.State,
 			}).Debugln("Get: Found requested job")
+			
+			// Cache the job for future requests
+			f.jobCache[jobID] = job
+			f.logger.WithField("job_id", jobID).Debugln("Get: Cached job reference for future use")
+			
 			return job, nil
 		}
 	}

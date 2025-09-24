@@ -54,6 +54,7 @@ func (s *DefaultJobManager) RequestJob(ctx context.Context, config RunnerConfig,
 		return nil, healthy
 	}
 
+	updateJobStore(s.store, NewJob(jobResponse), config, JobStoreUpdate{ev: JobStoreUpdateResume})
 	return jobResponse, healthy
 }
 
@@ -68,7 +69,7 @@ func (s *DefaultJobManager) ProcessJob(config RunnerConfig, credentials *JobCred
 		return nil, err
 	}
 
-	if job != nil && job.State.IsResumed() {
+	if job.State.IsResumed() {
 		trace.Disable()
 	}
 
