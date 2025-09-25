@@ -16,8 +16,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/google/uuid"
 	"github.com/sirupsen/logrus"
+	"gitlab.com/gitlab-org/labkit/correlation"
 
 	"gitlab.com/gitlab-org/gitlab-runner/common"
 	"gitlab.com/gitlab-org/gitlab-runner/helpers"
@@ -287,11 +287,11 @@ func RunnerTokenHeader(runnerToken string) http.Header {
 // addCorrelationID to passed in http.Header. If a nil value
 // is passed, a new instance of http.Header is created and
 // correlation ID is added to it.
-func addCorrelationID(headers http.Header) (http.Header, string) {
+func addCorrelationID(ctx context.Context, headers http.Header) (http.Header, string) {
 	if headers == nil {
 		headers = http.Header{}
 	}
-	correlationID := strings.ReplaceAll(uuid.NewString(), "-", "")
+	correlationID := correlation.ExtractFromContextOrGenerate(ctx)
 	headers.Set(correlationIDHeader, correlationID)
 	return headers, correlationID
 }
@@ -331,6 +331,7 @@ func (n *GitLabClient) SetConnectionMaxAge(age time.Duration) {
 }
 
 func (n *GitLabClient) RegisterRunner(
+	ctx context.Context,
 	runner common.RunnerCredentials,
 	parameters common.RegisterRunnerParameters,
 ) *common.RegisterRunnerResponse {
@@ -341,11 +342,11 @@ func (n *GitLabClient) RegisterRunner(
 		Info:                     n.getRunnerVersion(common.RunnerConfig{}),
 	}
 
-	headers, correlationID := addCorrelationID(RunnerTokenHeader(runner.Token))
+	headers, correlationID := addCorrelationID(ctx, RunnerTokenHeader(runner.Token))
 
 	var response common.RegisterRunnerResponse
 	result, statusText, resp := n.doJSON(
-		context.Background(),
+		ctx,
 		&runner,
 		http.MethodPost,
 		"runners",
@@ -374,19 +375,19 @@ func (n *GitLabClient) RegisterRunner(
 	}
 }
 
-func (n *GitLabClient) VerifyRunner(runner common.RunnerCredentials, systemID string) *common.VerifyRunnerResponse {
+func (n *GitLabClient) VerifyRunner(ctx context.Context, runner common.RunnerCredentials, systemID string) *common.VerifyRunnerResponse {
 	request := common.VerifyRunnerRequest{
 		Token:    runner.Token,
 		SystemID: systemID,
 	}
 
-	headers, correlationID := addCorrelationID(RunnerTokenHeader(runner.Token))
+	headers, correlationID := addCorrelationID(ctx, RunnerTokenHeader(runner.Token))
 
 	var response common.VerifyRunnerResponse
 	//nolint:bodyclose
 	// body is closed with closeResponseBody function call
 	result, statusText, resp := n.doJSON(
-		context.Background(),
+		ctx,
 		&runner,
 		http.MethodPost,
 		"runners/verify",
@@ -439,15 +440,15 @@ func (n *GitLabClient) VerifyRunner(runner common.RunnerCredentials, systemID st
 	}
 }
 
-func (n *GitLabClient) UnregisterRunner(runner common.RunnerCredentials) bool {
+func (n *GitLabClient) UnregisterRunner(ctx context.Context, runner common.RunnerCredentials) bool {
 	request := common.UnregisterRunnerRequest{
 		Token: runner.Token,
 	}
 
-	headers, correlationID := addCorrelationID(RunnerTokenHeader(runner.Token))
+	headers, correlationID := addCorrelationID(ctx, RunnerTokenHeader(runner.Token))
 
 	result, statusText, resp := n.doJSON(
-		context.Background(),
+		ctx,
 		&runner,
 		http.MethodDelete,
 		"runners",
@@ -477,16 +478,16 @@ func (n *GitLabClient) UnregisterRunner(runner common.RunnerCredentials) bool {
 	}
 }
 
-func (n *GitLabClient) UnregisterRunnerManager(runner common.RunnerCredentials, systemID string) bool {
+func (n *GitLabClient) UnregisterRunnerManager(ctx context.Context, runner common.RunnerCredentials, systemID string) bool {
 	request := common.UnregisterRunnerManagerRequest{
 		Token:    runner.Token,
 		SystemID: systemID,
 	}
 
-	headers, correlationID := addCorrelationID(RunnerTokenHeader(runner.Token))
+	headers, correlationID := addCorrelationID(ctx, RunnerTokenHeader(runner.Token))
 
 	result, statusText, resp := n.doJSON(
-		context.Background(),
+		ctx,
 		&runner,
 		http.MethodDelete,
 		"runners/managers",
@@ -516,19 +517,21 @@ func (n *GitLabClient) UnregisterRunnerManager(runner common.RunnerCredentials, 
 	}
 }
 
-func (n *GitLabClient) ResetToken(runner common.RunnerCredentials, systemID string) *common.ResetTokenResponse {
-	return n.resetToken(runner, systemID, "runners/reset_authentication_token", "")
+func (n *GitLabClient) ResetToken(ctx context.Context, runner common.RunnerCredentials, systemID string) *common.ResetTokenResponse {
+	return n.resetToken(ctx, runner, systemID, "runners/reset_authentication_token", "")
 }
 
 func (n *GitLabClient) ResetTokenWithPAT(
+	ctx context.Context,
 	runner common.RunnerCredentials,
 	systemID string,
 	pat string,
 ) *common.ResetTokenResponse {
-	return n.resetToken(runner, systemID, fmt.Sprintf("runners/%d/reset_authentication_token", runner.ID), pat)
+	return n.resetToken(ctx, runner, systemID, fmt.Sprintf("runners/%d/reset_authentication_token", runner.ID), pat)
 }
 
 func (n *GitLabClient) resetToken(
+	ctx context.Context,
 	runner common.RunnerCredentials,
 	systemID string,
 	uri string,
@@ -541,11 +544,11 @@ func (n *GitLabClient) resetToken(
 		}
 	}
 
-	headers, correlationID := addCorrelationID(PrivateTokenHeader(pat))
+	headers, correlationID := addCorrelationID(ctx, PrivateTokenHeader(pat))
 
 	var response common.ResetTokenResponse
 	result, statusText, resp := n.doMeasuredJSON(
-		context.Background(),
+		ctx,
 		runner.Log(),
 		runner.ShortDescription(),
 		systemID,
@@ -615,7 +618,7 @@ func (n *GitLabClient) RequestJob(
 
 	var response common.JobResponse
 
-	headers, correlationID := addCorrelationID(RunnerTokenHeader(config.Token))
+	headers, correlationID := addCorrelationID(ctx, RunnerTokenHeader(config.Token))
 	//nolint:bodyclose
 	result, statusText, httpResponse := n.doMeasuredJSON(
 		ctx,
@@ -672,6 +675,7 @@ func (n *GitLabClient) RequestJob(
 }
 
 func (n *GitLabClient) UpdateJob(
+	ctx context.Context,
 	config common.RunnerConfig,
 	jobCredentials *common.JobCredentials,
 	jobInfo common.UpdateJobInfo,
@@ -694,10 +698,10 @@ func (n *GitLabClient) UpdateJob(
 
 	log.Info("Updating job...")
 
-	headers, correlationID := addCorrelationID(JobTokenHeader(jobCredentials.Token))
+	headers, correlationID := addCorrelationID(ctx, JobTokenHeader(jobCredentials.Token))
 	//nolint:bodyclose
 	statusCode, statusText, response := n.doMeasuredJSON(
-		context.Background(),
+		ctx,
 		config.Log(),
 		config.RunnerCredentials.ShortDescription(),
 		config.SystemID,
@@ -770,6 +774,7 @@ func (n *GitLabClient) createUpdateJobResult(
 }
 
 func (n *GitLabClient) PatchTrace(
+	ctx context.Context,
 	config common.RunnerConfig,
 	jobCredentials *common.JobCredentials,
 	content []byte,
@@ -789,12 +794,12 @@ func (n *GitLabClient) PatchTrace(
 
 	headers := JobTokenHeader(jobCredentials.Token)
 	headers.Set("Content-Range", contentRange)
-	headers, correlationID := addCorrelationID(headers)
+	headers, correlationID := addCorrelationID(ctx, headers)
 
 	bodyProvider := common.BytesProvider{Data: content}
 
 	response, err := n.doMeasuredRaw(
-		context.Background(),
+		ctx,
 		config.Log(),
 		config.RunnerCredentials.ShortDescription(),
 		config.SystemID,
@@ -966,6 +971,7 @@ func uploadRawArtifactsQuery(options common.ArtifactsOptions) url.Values {
 }
 
 func (n *GitLabClient) UploadRawArtifacts(
+	ctx context.Context,
 	config common.JobCredentials,
 	originalContentProvider common.ContentProvider,
 	options common.ArtifactsOptions,
@@ -974,10 +980,10 @@ func (n *GitLabClient) UploadRawArtifacts(
 
 	query := uploadRawArtifactsQuery(options)
 
-	headers, correlationID := addCorrelationID(JobTokenHeader(config.Token))
+	headers, correlationID := addCorrelationID(ctx, JobTokenHeader(config.Token))
 
 	res, err := n.doRaw(
-		context.Background(),
+		ctx,
 		&config,
 		http.MethodPost,
 		fmt.Sprintf("jobs/%d/artifacts?%s", config.ID, query.Encode()),
@@ -1095,6 +1101,7 @@ func handleUploadRedirectionState(
 }
 
 func (n *GitLabClient) DownloadArtifacts(
+	ctx context.Context,
 	config common.JobCredentials,
 	artifactsFile io.WriteCloser,
 	directDownload *bool,
@@ -1107,9 +1114,9 @@ func (n *GitLabClient) DownloadArtifacts(
 
 	uri := fmt.Sprintf("jobs/%d/artifacts?%s", config.ID, query.Encode())
 
-	headers, correlationID := addCorrelationID(JobTokenHeader(config.Token))
+	headers, correlationID := addCorrelationID(ctx, JobTokenHeader(config.Token))
 	res, err := n.doRaw(
-		context.Background(),
+		ctx,
 		&config,
 		http.MethodGet,
 		uri,
@@ -1181,6 +1188,7 @@ func (n *GitLabClient) downloadArtifactFile(
 }
 
 func (n *GitLabClient) ProcessJob(
+	ctx context.Context,
 	config common.RunnerConfig,
 	jobCredentials *common.JobCredentials,
 ) (common.JobTrace, error) {

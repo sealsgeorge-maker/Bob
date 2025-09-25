@@ -194,7 +194,7 @@ func TestBuildPanic(t *testing.T) {
 			build, err := NewBuild(res, cfg, nil, nil)
 			require.NoError(t, err)
 			var out bytes.Buffer
-			err = build.Run(&Config{}, &Trace{Writer: &out})
+			err = build.Run(t.Context(), &Config{}, &Trace{Writer: &out})
 			assert.EqualError(t, err, "panic: panic message")
 			assert.Contains(t, out.String(), "panic: panic message")
 		})
@@ -268,7 +268,7 @@ func TestBuildRunNoModifyConfig(t *testing.T) {
 	}
 	build := registerExecutorWithSuccessfulBuild(t, p, rc)
 
-	err := build.Run(&Config{}, &Trace{Writer: os.Stdout})
+	err := build.Run(t.Context(), &Config{}, &Trace{Writer: os.Stdout})
 	assert.NoError(t, err)
 	assert.Equal(t, expectHostAddr, rc.Docker.Credentials.Host)
 }
@@ -299,7 +299,7 @@ func TestRetryPrepare(t *testing.T) {
 	e.On("Finish", nil).Once()
 
 	build := registerExecutorWithSuccessfulBuild(t, p, new(RunnerConfig))
-	err := build.Run(&Config{}, &Trace{Writer: os.Stdout})
+	err := build.Run(t.Context(), &Config{}, &Trace{Writer: os.Stdout})
 	assert.NoError(t, err)
 }
 
@@ -322,7 +322,7 @@ func TestPrepareFailure(t *testing.T) {
 	e.On("Cleanup").Times(3)
 
 	build := registerExecutorWithSuccessfulBuild(t, p, new(RunnerConfig))
-	err := build.Run(&Config{}, &Trace{Writer: os.Stdout})
+	err := build.Run(t.Context(), &Config{}, &Trace{Writer: os.Stdout})
 	assert.EqualError(t, err, "prepare failed")
 }
 
@@ -333,7 +333,7 @@ func TestPrepareFailureOnBuildError(t *testing.T) {
 	executor.On("Cleanup").Once()
 
 	build := registerExecutorWithSuccessfulBuild(t, provider, new(RunnerConfig))
-	err := build.Run(&Config{}, &Trace{Writer: os.Stdout})
+	err := build.Run(t.Context(), &Config{}, &Trace{Writer: os.Stdout})
 
 	expectedErr := new(BuildError)
 	assert.ErrorIs(t, err, expectedErr)
@@ -369,7 +369,7 @@ func TestPrepareEnvironmentFailure(t *testing.T) {
 		},
 	}
 
-	err = build.Run(&Config{}, &Trace{Writer: os.Stdout})
+	err = build.Run(t.Context(), &Config{}, &Trace{Writer: os.Stdout})
 	assert.ErrorIs(t, err, testErr)
 }
 
@@ -408,7 +408,7 @@ func TestJobFailure(t *testing.T) {
 	trace.On("SetSupportedFailureReasonMapper", mock.Anything).Once()
 	trace.On("Fail", thrownErr, JobFailureData{Reason: "", ExitCode: 1}).Return(nil).Once()
 
-	err = build.Run(&Config{}, trace)
+	err = build.Run(t.Context(), &Config{}, trace)
 
 	expectedErr := new(BuildError)
 	assert.ErrorIs(t, err, expectedErr)
@@ -441,7 +441,7 @@ func TestJobFailureOnExecutionTimeout(t *testing.T) {
 		assert.Error(t, arguments.Get(0).(error))
 	}).Return(nil).Once()
 
-	err := build.Run(&Config{}, trace)
+	err := build.Run(t.Context(), &Config{}, trace)
 
 	expectedErr := &BuildError{FailureReason: JobExecutionTimeout}
 	assert.ErrorIs(t, err, expectedErr)
@@ -478,7 +478,7 @@ func TestRunFailureRunsAfterScriptAndArtifactsOnFailure(t *testing.T) {
 			},
 		},
 	}
-	err = build.Run(&Config{}, &Trace{Writer: os.Stdout})
+	err = build.Run(t.Context(), &Config{}, &Trace{Writer: os.Stdout})
 	assert.EqualError(t, err, "build fail")
 }
 
@@ -504,7 +504,7 @@ func TestGetSourcesRunFailure(t *testing.T) {
 
 	build := registerExecutorWithSuccessfulBuild(t, provider, new(RunnerConfig))
 	build.Variables = append(build.Variables, JobVariable{Key: "GET_SOURCES_ATTEMPTS", Value: "3"})
-	err := build.Run(&Config{}, &Trace{Writer: os.Stdout})
+	err := build.Run(t.Context(), &Config{}, &Trace{Writer: os.Stdout})
 	assert.EqualError(t, err, "build fail")
 }
 
@@ -527,7 +527,7 @@ func TestArtifactDownloadRunFailure(t *testing.T) {
 
 	build := registerExecutorWithSuccessfulBuild(t, provider, new(RunnerConfig))
 	build.Variables = append(build.Variables, JobVariable{Key: "ARTIFACT_DOWNLOAD_ATTEMPTS", Value: "3"})
-	err := build.Run(&Config{}, &Trace{Writer: os.Stdout})
+	err := build.Run(t.Context(), &Config{}, &Trace{Writer: os.Stdout})
 	assert.EqualError(t, err, "build fail")
 }
 
@@ -559,7 +559,7 @@ func TestArtifactUploadRunFailure(t *testing.T) {
 		Paths:     ArtifactPaths{"cached/*"},
 		When:      ArtifactWhenAlways,
 	}
-	err := build.Run(&Config{}, &Trace{Writer: os.Stdout})
+	err := build.Run(t.Context(), &Config{}, &Trace{Writer: os.Stdout})
 	assert.EqualError(t, err, "upload fail")
 }
 
@@ -583,7 +583,7 @@ func TestArchiveCacheOnScriptFailure(t *testing.T) {
 	executor.On("Finish", errors.New("script failure")).Once()
 
 	build := registerExecutorWithSuccessfulBuild(t, provider, new(RunnerConfig))
-	err := build.Run(&Config{}, &Trace{Writer: os.Stdout})
+	err := build.Run(t.Context(), &Config{}, &Trace{Writer: os.Stdout})
 	assert.EqualError(t, err, "script failure")
 }
 
@@ -607,7 +607,7 @@ func TestUploadArtifactsOnArchiveCacheFailure(t *testing.T) {
 	executor.On("Finish", errors.New("cache failure")).Once()
 
 	build := registerExecutorWithSuccessfulBuild(t, provider, new(RunnerConfig))
-	err := build.Run(&Config{}, &Trace{Writer: os.Stdout})
+	err := build.Run(t.Context(), &Config{}, &Trace{Writer: os.Stdout})
 	assert.EqualError(t, err, "cache failure")
 }
 
@@ -629,7 +629,7 @@ func TestRestoreCacheRunFailure(t *testing.T) {
 
 	build := registerExecutorWithSuccessfulBuild(t, provider, new(RunnerConfig))
 	build.Variables = append(build.Variables, JobVariable{Key: "RESTORE_CACHE_ATTEMPTS", Value: "3"})
-	err := build.Run(&Config{}, &Trace{Writer: os.Stdout})
+	err := build.Run(t.Context(), &Config{}, &Trace{Writer: os.Stdout})
 	assert.EqualError(t, err, "build fail")
 }
 
@@ -652,7 +652,7 @@ func TestRunWrongAttempts(t *testing.T) {
 
 	build := registerExecutorWithSuccessfulBuild(t, provider, new(RunnerConfig))
 	build.Variables = append(build.Variables, JobVariable{Key: "GET_SOURCES_ATTEMPTS", Value: "0"})
-	err := build.Run(&Config{}, &Trace{Writer: os.Stdout})
+	err := build.Run(t.Context(), &Config{}, &Trace{Writer: os.Stdout})
 	assert.EqualError(t, err, "number of attempts out of the range [1, 10] for stage: get_sources")
 }
 
@@ -680,7 +680,7 @@ func TestRunSuccessOnSecondAttempt(t *testing.T) {
 
 	build := registerExecutorWithSuccessfulBuild(t, provider, new(RunnerConfig))
 	build.Variables = append(build.Variables, JobVariable{Key: "GET_SOURCES_ATTEMPTS", Value: "3"})
-	err := build.Run(&Config{}, &Trace{Writer: os.Stdout})
+	err := build.Run(t.Context(), &Config{}, &Trace{Writer: os.Stdout})
 	assert.NoError(t, err)
 	assert.Equal(t, 2, getSourcesRunAttempts)
 }
@@ -2580,7 +2580,7 @@ func runSuccessfulMockBuild(t *testing.T, prepareFn func(options ExecutorPrepare
 	p := setupSuccessfulMockExecutor(t, prepareFn)
 
 	build := registerExecutorWithSuccessfulBuild(t, p, new(RunnerConfig))
-	err := build.Run(&Config{}, &Trace{Writer: os.Stdout})
+	err := build.Run(t.Context(), &Config{}, &Trace{Writer: os.Stdout})
 	assert.NoError(t, err)
 
 	return build
@@ -2684,7 +2684,7 @@ func TestSecretsResolving(t *testing.T) {
 				return secretsResolverMock, tt.resolverCreationError
 			}
 
-			err = build.Run(&Config{}, &Trace{Writer: os.Stdout})
+			err = build.Run(t.Context(), &Config{}, &Trace{Writer: os.Stdout})
 
 			assert.Equal(t, tt.expectedVariables, build.secretsVariables)
 
@@ -3278,7 +3278,7 @@ func TestBuildStageMetrics(t *testing.T) {
 	build.OnBuildStageStartFn = stageFn
 	build.OnBuildStageEndFn = stageFn
 
-	err := build.Run(&Config{}, &Trace{Writer: os.Stdout})
+	err := build.Run(t.Context(), &Config{}, &Trace{Writer: os.Stdout})
 	assert.NoError(t, err)
 
 	expectedStages := []BuildStage{
@@ -3334,7 +3334,7 @@ func TestBuildStageMetricsFailBuild(t *testing.T) {
 	build.OnBuildStageStartFn = stageFn
 	build.OnBuildStageEndFn = stageFn
 
-	err = build.Run(&Config{}, &Trace{Writer: os.Stdout})
+	err = build.Run(t.Context(), &Config{}, &Trace{Writer: os.Stdout})
 	expectedErr := new(BuildError)
 	assert.ErrorIs(t, err, expectedErr)
 
@@ -3459,7 +3459,7 @@ func TestBuild_RunCallsEnsureFinishedAt(t *testing.T) {
 			trace.EXPECT().Success().Return(nil).Maybe()
 			trace.EXPECT().SetSupportedFailureReasonMapper(mock.Anything).Maybe()
 
-			err = build.Run(&Config{}, trace)
+			err = build.Run(t.Context(), &Config{}, trace)
 			if tt.assertError != nil {
 				tt.assertError(t, err)
 			} else {

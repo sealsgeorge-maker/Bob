@@ -127,7 +127,7 @@ func (c *ArtifactsUploaderCommand) Run() error {
 	}
 
 	// Upload the data
-	resp, location := c.network.UploadRawArtifacts(c.JobCredentials, bodyProvider, options)
+	resp, location := c.network.UploadRawArtifacts(context.Background(), c.JobCredentials, bodyProvider, options)
 	switch resp {
 	case common.UploadSucceeded:
 		return nil

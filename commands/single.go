@@ -109,7 +109,7 @@ func (r *RunSingleCommand) processBuild(ctx context.Context, data common.Executo
 		ID:    jobData.ID,
 		Token: jobData.Token,
 	}
-	trace, err := r.network.ProcessJob(r.RunnerConfig, jobCredentials)
+	trace, err := r.network.ProcessJob(ctx, r.RunnerConfig, jobCredentials)
 	if err != nil {
 		return err
 	}

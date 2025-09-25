@@ -1,6 +1,7 @@
 package commands
 
 import (
+	"context"
 	"errors"
 
 	"github.com/sirupsen/logrus"
@@ -21,7 +22,7 @@ type VerifyCommand struct {
 }
 
 //nolint:gocognit
-func (c *VerifyCommand) Execute(context *cli.Context) {
+func (c *VerifyCommand) Execute(cliContext *cli.Context) {
 	userModeWarning(true)
 
 	var hasSelector = c.Name != "" ||
@@ -30,6 +31,8 @@ func (c *VerifyCommand) Execute(context *cli.Context) {
 
 	cfg := configfile.New(c.ConfigFile)
 
+	ctx := context.Background()
+
 	var unverified int
 	if err := cfg.Load(configfile.WithMutateOnLoad(func(cfg *common.Config) error {
 		var ok []*common.RunnerConfig
@@ -37,7 +40,7 @@ func (c *VerifyCommand) Execute(context *cli.Context) {
 		for _, runner := range cfg.Runners {
 			if !hasSelector || runner.Name == c.Name || runner.RunnerCredentials.SameAs(&c.RunnerCredentials) {
 				verified++
-				if c.network.VerifyRunner(runner.RunnerCredentials, runner.SystemID) == nil {
+				if c.network.VerifyRunner(ctx, runner.RunnerCredentials, runner.SystemID) == nil {
 					unverified++
 					continue
 				}

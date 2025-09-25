@@ -382,7 +382,7 @@ func TestDockerCommandNoRootImage(t *testing.T) {
 		},
 	}
 
-	err = build.Run(&common.Config{}, &common.Trace{Writer: os.Stdout})
+	err = build.Run(t.Context(), &common.Config{}, &common.Trace{Writer: os.Stdout})
 	assert.NoError(t, err)
 }
 
@@ -409,7 +409,7 @@ func TestDockerCommandEntrypointWithStderrOutput(t *testing.T) {
 		},
 	}
 
-	err = build.Run(&common.Config{}, &common.Trace{Writer: os.Stdout})
+	err = build.Run(t.Context(), &common.Config{}, &common.Trace{Writer: os.Stdout})
 	assert.NoError(t, err)
 }
 
@@ -442,7 +442,7 @@ func TestDockerCommandOwnershipOverflow(t *testing.T) {
 	})
 	defer timeoutTimer.Stop()
 
-	err = build.Run(&common.Config{}, trace)
+	err = build.Run(t.Context(), &common.Config{}, trace)
 	assert.Error(t, err)
 
 	// error is only canceled if it timed out, something that will only happen
@@ -480,7 +480,7 @@ func TestDockerCommandWithAllowedImagesRun(t *testing.T) {
 		},
 	}
 
-	err = build.Run(&common.Config{}, &common.Trace{Writer: os.Stdout})
+	err = build.Run(t.Context(), &common.Config{}, &common.Trace{Writer: os.Stdout})
 	assert.NoError(t, err)
 }
 
@@ -543,7 +543,7 @@ func TestDockerCommandDisableEntrypointOverwrite(t *testing.T) {
 			}
 
 			var buffer bytes.Buffer
-			err = build.Run(&common.Config{}, &common.Trace{Writer: &buffer})
+			err = build.Run(t.Context(), &common.Config{}, &common.Trace{Writer: &buffer})
 			assert.NoError(t, err)
 			out := buffer.String()
 			if test.disabled {
@@ -686,7 +686,7 @@ func TestDockerCommandTwoServicesFromOneImage(t *testing.T) {
 			var buffer bytes.Buffer
 
 			build.Variables = tt.variables
-			err = build.Run(&common.Config{}, &common.Trace{Writer: &buffer})
+			err = build.Run(t.Context(), &common.Config{}, &common.Trace{Writer: &buffer})
 			assert.NoError(t, err)
 			str := buffer.String()
 
@@ -740,7 +740,7 @@ func TestDockerCommandServiceNameEmpty(t *testing.T) {
 			var buffer bytes.Buffer
 
 			build.Variables = tt.variables
-			err = build.Run(&common.Config{}, &common.Trace{Writer: &buffer})
+			err = build.Run(t.Context(), &common.Config{}, &common.Trace{Writer: &buffer})
 
 			str := buffer.String()
 
@@ -773,7 +773,7 @@ func TestDockerCommandOutput(t *testing.T) {
 
 	var buffer bytes.Buffer
 
-	err = build.Run(&common.Config{}, &common.Trace{Writer: &buffer})
+	err = build.Run(t.Context(), &common.Config{}, &common.Trace{Writer: &buffer})
 	assert.NoError(t, err)
 
 	re, err := regexp.Compile("(?m)^Initialized empty Git repository in /builds/gitlab-org/ci-cd/gitlab-runner-pipeline-tests/gitlab-test/.git/")
@@ -818,7 +818,7 @@ func TestDockerPrivilegedServiceAccessingBuildsFolder(t *testing.T) {
 			Key: "GIT_STRATEGY", Value: strategy,
 		})
 
-		err = build.Run(&common.Config{}, &common.Trace{Writer: os.Stdout})
+		err = build.Run(t.Context(), &common.Config{}, &common.Trace{Writer: os.Stdout})
 		assert.NoError(t, err)
 	}
 }
@@ -903,7 +903,7 @@ func TestDockerExtendedConfigurationFromJob(t *testing.T) {
 			build.Services = example.services
 			build.Variables = append(build.Variables, example.variables...)
 
-			err = build.Run(&common.Config{}, &common.Trace{Writer: os.Stdout})
+			err = build.Run(t.Context(), &common.Config{}, &common.Trace{Writer: os.Stdout})
 			assert.NoError(t, err)
 		})
 	}
@@ -1363,7 +1363,7 @@ func testDockerVersion(t *testing.T, version string) {
 		},
 	}
 
-	err = build.Run(&common.Config{}, &common.Trace{Writer: os.Stdout})
+	err = build.Run(t.Context(), &common.Config{}, &common.Trace{Writer: os.Stdout})
 	assert.NoError(t, err)
 }
 
@@ -1433,7 +1433,7 @@ func TestDockerCommandWithGitSSLCAInfo(t *testing.T) {
 
 	var buffer bytes.Buffer
 
-	err = build.Run(&common.Config{}, &common.Trace{Writer: &buffer})
+	err = build.Run(t.Context(), &common.Config{}, &common.Trace{Writer: &buffer})
 	assert.NoError(t, err)
 	out := buffer.String()
 	assert.Contains(t, out, "Created fresh repository")
@@ -1466,7 +1466,7 @@ func TestDockerCommandWithHelperImageConfig(t *testing.T) {
 	}
 
 	var buffer bytes.Buffer
-	err = build.Run(&common.Config{}, &common.Trace{Writer: &buffer})
+	err = build.Run(t.Context(), &common.Config{}, &common.Trace{Writer: &buffer})
 	assert.NoError(t, err)
 	out := buffer.String()
 	assert.Contains(
@@ -1557,7 +1557,7 @@ func TestDockerCommandWithDoingPruneAndAfterScript(t *testing.T) {
 		},
 	}
 
-	err = build.Run(&common.Config{}, &common.Trace{Writer: os.Stdout})
+	err = build.Run(t.Context(), &common.Config{}, &common.Trace{Writer: os.Stdout})
 	assert.NoError(t, err)
 }
 
@@ -2274,7 +2274,7 @@ func TestDockerCommandWithRunnerServiceEnvironmentVariables(t *testing.T) {
 	}
 
 	out := bytes.NewBuffer(nil)
-	err = build.Run(&common.Config{}, &common.Trace{Writer: out})
+	err = build.Run(t.Context(), &common.Config{}, &common.Trace{Writer: out})
 	assert.NoError(t, err)
 	assert.Contains(t, out.String(), "FOO = value from [[runners.docker.services]]")
 	assert.Contains(t, out.String(), "EXPANDED = my_global_var_value")
@@ -2352,7 +2352,7 @@ func testDockerBuildContainerGracefulShutdown(t *testing.T, useInit bool) {
 
 			defer testSetup(build, &trace)()
 
-			err = build.Run(&common.Config{}, &trace)
+			err = build.Run(t.Context(), &common.Config{}, &trace)
 
 			assert.Error(t, err)
 
@@ -2469,7 +2469,7 @@ func Test_ServiceLabels(t *testing.T) {
 		},
 	}
 
-	err = build.Run(&common.Config{}, &common.Trace{Writer: os.Stdout})
+	err = build.Run(t.Context(), &common.Config{}, &common.Trace{Writer: os.Stdout})
 	assert.NoError(t, err)
 
 	wg.Wait()
@@ -2556,7 +2556,7 @@ func TestDockerCommandWithPlatform(t *testing.T) {
 		},
 	}
 
-	err = build.Run(&common.Config{}, &common.Trace{Writer: &bytes.Buffer{}})
+	err = build.Run(t.Context(), &common.Config{}, &common.Trace{Writer: &bytes.Buffer{}})
 	require.NoError(t, err)
 
 	images := map[string]string{

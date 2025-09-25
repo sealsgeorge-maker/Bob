@@ -100,7 +100,7 @@ func TestUnregisterCommand_unregisterAllRunner(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			cmd := UnregisterCommand{network: tc.setup(t)}
 
-			runners, err := cmd.unregisterAllRunners(&common.Config{Runners: tc.cfgs})
+			runners, err := cmd.unregisterAllRunners(t.Context(), &common.Config{Runners: tc.cfgs})
 
 			if tc.expectedErr != "" {
 				assert.Error(t, err)
@@ -284,7 +284,7 @@ func TestUnregisterCommand_unregisterSingleRunner(t *testing.T) {
 				RunnerCredentials: tc.runnerCreds,
 			}
 
-			runners, err := cmd.unregisterSingleRunner(tc.cfg)
+			runners, err := cmd.unregisterSingleRunner(t.Context(), tc.cfg)
 
 			if tc.expectedErr != "" {
 				assert.Error(t, err)
@@ -372,7 +372,7 @@ func TestUnregisterCommand_unregisterRunner(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			cmd := UnregisterCommand{network: tc.setup(t)}
 
-			result := cmd.unregisterRunner(common.RunnerCredentials{Token: tc.token}, tc.systemID)
+			result := cmd.unregisterRunner(t.Context(), common.RunnerCredentials{Token: tc.token}, tc.systemID)
 
 			assert.Equal(t, tc.expected, result)
 		})

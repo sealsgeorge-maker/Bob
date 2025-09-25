@@ -2049,16 +2049,16 @@ func (_m *MockNetwork) EXPECT() *MockNetwork_Expecter {
 }
 
 // DownloadArtifacts provides a mock function for the type MockNetwork
-func (_mock *MockNetwork) DownloadArtifacts(config JobCredentials, artifactsFile io.WriteCloser, directDownload *bool) DownloadState {
-	ret := _mock.Called(config, artifactsFile, directDownload)
+func (_mock *MockNetwork) DownloadArtifacts(ctx context.Context, config JobCredentials, artifactsFile io.WriteCloser, directDownload *bool) DownloadState {
+	ret := _mock.Called(ctx, config, artifactsFile, directDownload)
 
 	if len(ret) == 0 {
 		panic("no return value specified for DownloadArtifacts")
 	}
 
 	var r0 DownloadState
-	if returnFunc, ok := ret.Get(0).(func(JobCredentials, io.WriteCloser, *bool) DownloadState); ok {
-		r0 = returnFunc(config, artifactsFile, directDownload)
+	if returnFunc, ok := ret.Get(0).(func(context.Context, JobCredentials, io.WriteCloser, *bool) DownloadState); ok {
+		r0 = returnFunc(ctx, config, artifactsFile, directDownload)
 	} else {
 		r0 = ret.Get(0).(DownloadState)
 	}
@@ -2071,31 +2071,37 @@ type MockNetwork_DownloadArtifacts_Call struct {
 }
 
 // DownloadArtifacts is a helper method to define mock.On call
+//   - ctx context.Context
 //   - config JobCredentials
 //   - artifactsFile io.WriteCloser
 //   - directDownload *bool
-func (_e *MockNetwork_Expecter) DownloadArtifacts(config interface{}, artifactsFile interface{}, directDownload interface{}) *MockNetwork_DownloadArtifacts_Call {
-	return &MockNetwork_DownloadArtifacts_Call{Call: _e.mock.On("DownloadArtifacts", config, artifactsFile, directDownload)}
+func (_e *MockNetwork_Expecter) DownloadArtifacts(ctx interface{}, config interface{}, artifactsFile interface{}, directDownload interface{}) *MockNetwork_DownloadArtifacts_Call {
+	return &MockNetwork_DownloadArtifacts_Call{Call: _e.mock.On("DownloadArtifacts", ctx, config, artifactsFile, directDownload)}
 }
 
-func (_c *MockNetwork_DownloadArtifacts_Call) Run(run func(config JobCredentials, artifactsFile io.WriteCloser, directDownload *bool)) *MockNetwork_DownloadArtifacts_Call {
+func (_c *MockNetwork_DownloadArtifacts_Call) Run(run func(ctx context.Context, config JobCredentials, artifactsFile io.WriteCloser, directDownload *bool)) *MockNetwork_DownloadArtifacts_Call {
 	_c.Call.Run(func(args mock.Arguments) {
-		var arg0 JobCredentials
+		var arg0 context.Context
 		if args[0] != nil {
-			arg0 = args[0].(JobCredentials)
+			arg0 = args[0].(context.Context)
 		}
-		var arg1 io.WriteCloser
+		var arg1 JobCredentials
 		if args[1] != nil {
-			arg1 = args[1].(io.WriteCloser)
+			arg1 = args[1].(JobCredentials)
 		}
-		var arg2 *bool
+		var arg2 io.WriteCloser
 		if args[2] != nil {
-			arg2 = args[2].(*bool)
+			arg2 = args[2].(io.WriteCloser)
+		}
+		var arg3 *bool
+		if args[3] != nil {
+			arg3 = args[3].(*bool)
 		}
 		run(
 			arg0,
 			arg1,
 			arg2,
+			arg3,
 		)
 	})
 	return _c
@@ -2106,22 +2112,22 @@ func (_c *MockNetwork_DownloadArtifacts_Call) Return(downloadState DownloadState
 	return _c
 }
 
-func (_c *MockNetwork_DownloadArtifacts_Call) RunAndReturn(run func(config JobCredentials, artifactsFile io.WriteCloser, directDownload *bool) DownloadState) *MockNetwork_DownloadArtifacts_Call {
+func (_c *MockNetwork_DownloadArtifacts_Call) RunAndReturn(run func(ctx context.Context, config JobCredentials, artifactsFile io.WriteCloser, directDownload *bool) DownloadState) *MockNetwork_DownloadArtifacts_Call {
 	_c.Call.Return(run)
 	return _c
 }
 
 // PatchTrace provides a mock function for the type MockNetwork
-func (_mock *MockNetwork) PatchTrace(config RunnerConfig, jobCredentials *JobCredentials, content []byte, startOffset int, debugModeEnabled bool) PatchTraceResult {
-	ret := _mock.Called(config, jobCredentials, content, startOffset, debugModeEnabled)
+func (_mock *MockNetwork) PatchTrace(ctx context.Context, config RunnerConfig, jobCredentials *JobCredentials, content []byte, startOffset int, debugModeEnabled bool) PatchTraceResult {
+	ret := _mock.Called(ctx, config, jobCredentials, content, startOffset, debugModeEnabled)
 
 	if len(ret) == 0 {
 		panic("no return value specified for PatchTrace")
 	}
 
 	var r0 PatchTraceResult
-	if returnFunc, ok := ret.Get(0).(func(RunnerConfig, *JobCredentials, []byte, int, bool) PatchTraceResult); ok {
-		r0 = returnFunc(config, jobCredentials, content, startOffset, debugModeEnabled)
+	if returnFunc, ok := ret.Get(0).(func(context.Context, RunnerConfig, *JobCredentials, []byte, int, bool) PatchTraceResult); ok {
+		r0 = returnFunc(ctx, config, jobCredentials, content, startOffset, debugModeEnabled)
 	} else {
 		r0 = ret.Get(0).(PatchTraceResult)
 	}
@@ -2134,36 +2140,41 @@ type MockNetwork_PatchTrace_Call struct {
 }
 
 // PatchTrace is a helper method to define mock.On call
+//   - ctx context.Context
 //   - config RunnerConfig
 //   - jobCredentials *JobCredentials
 //   - content []byte
 //   - startOffset int
 //   - debugModeEnabled bool
-func (_e *MockNetwork_Expecter) PatchTrace(config interface{}, jobCredentials interface{}, content interface{}, startOffset interface{}, debugModeEnabled interface{}) *MockNetwork_PatchTrace_Call {
-	return &MockNetwork_PatchTrace_Call{Call: _e.mock.On("PatchTrace", config, jobCredentials, content, startOffset, debugModeEnabled)}
+func (_e *MockNetwork_Expecter) PatchTrace(ctx interface{}, config interface{}, jobCredentials interface{}, content interface{}, startOffset interface{}, debugModeEnabled interface{}) *MockNetwork_PatchTrace_Call {
+	return &MockNetwork_PatchTrace_Call{Call: _e.mock.On("PatchTrace", ctx, config, jobCredentials, content, startOffset, debugModeEnabled)}
 }
 
-func (_c *MockNetwork_PatchTrace_Call) Run(run func(config RunnerConfig, jobCredentials *JobCredentials, content []byte, startOffset int, debugModeEnabled bool)) *MockNetwork_PatchTrace_Call {
+func (_c *MockNetwork_PatchTrace_Call) Run(run func(ctx context.Context, config RunnerConfig, jobCredentials *JobCredentials, content []byte, startOffset int, debugModeEnabled bool)) *MockNetwork_PatchTrace_Call {
 	_c.Call.Run(func(args mock.Arguments) {
-		var arg0 RunnerConfig
+		var arg0 context.Context
 		if args[0] != nil {
-			arg0 = args[0].(RunnerConfig)
+			arg0 = args[0].(context.Context)
 		}
-		var arg1 *JobCredentials
+		var arg1 RunnerConfig
 		if args[1] != nil {
-			arg1 = args[1].(*JobCredentials)
+			arg1 = args[1].(RunnerConfig)
 		}
-		var arg2 []byte
+		var arg2 *JobCredentials
 		if args[2] != nil {
-			arg2 = args[2].([]byte)
+			arg2 = args[2].(*JobCredentials)
 		}
-		var arg3 int
+		var arg3 []byte
 		if args[3] != nil {
-			arg3 = args[3].(int)
+			arg3 = args[3].([]byte)
 		}
-		var arg4 bool
+		var arg4 int
 		if args[4] != nil {
-			arg4 = args[4].(bool)
+			arg4 = args[4].(int)
+		}
+		var arg5 bool
+		if args[5] != nil {
+			arg5 = args[5].(bool)
 		}
 		run(
 			arg0,
@@ -2171,6 +2182,7 @@ func (_c *MockNetwork_PatchTrace_Call) Run(run func(config RunnerConfig, jobCred
 			arg2,
 			arg3,
 			arg4,
+			arg5,
 		)
 	})
 	return _c
@@ -2181,14 +2193,14 @@ func (_c *MockNetwork_PatchTrace_Call) Return(patchTraceResult PatchTraceResult)
 	return _c
 }
 
-func (_c *MockNetwork_PatchTrace_Call) RunAndReturn(run func(config RunnerConfig, jobCredentials *JobCredentials, content []byte, startOffset int, debugModeEnabled bool) PatchTraceResult) *MockNetwork_PatchTrace_Call {
+func (_c *MockNetwork_PatchTrace_Call) RunAndReturn(run func(ctx context.Context, config RunnerConfig, jobCredentials *JobCredentials, content []byte, startOffset int, debugModeEnabled bool) PatchTraceResult) *MockNetwork_PatchTrace_Call {
 	_c.Call.Return(run)
 	return _c
 }
 
 // ProcessJob provides a mock function for the type MockNetwork
-func (_mock *MockNetwork) ProcessJob(config RunnerConfig, buildCredentials *JobCredentials) (JobTrace, error) {
-	ret := _mock.Called(config, buildCredentials)
+func (_mock *MockNetwork) ProcessJob(ctx context.Context, config RunnerConfig, buildCredentials *JobCredentials) (JobTrace, error) {
+	ret := _mock.Called(ctx, config, buildCredentials)
 
 	if len(ret) == 0 {
 		panic("no return value specified for ProcessJob")
@@ -2196,18 +2208,18 @@ func (_mock *MockNetwork) ProcessJob(config RunnerConfig, buildCredentials *JobC
 
 	var r0 JobTrace
 	var r1 error
-	if returnFunc, ok := ret.Get(0).(func(RunnerConfig, *JobCredentials) (JobTrace, error)); ok {
-		return returnFunc(config, buildCredentials)
+	if returnFunc, ok := ret.Get(0).(func(context.Context, RunnerConfig, *JobCredentials) (JobTrace, error)); ok {
+		return returnFunc(ctx, config, buildCredentials)
 	}
-	if returnFunc, ok := ret.Get(0).(func(RunnerConfig, *JobCredentials) JobTrace); ok {
-		r0 = returnFunc(config, buildCredentials)
+	if returnFunc, ok := ret.Get(0).(func(context.Context, RunnerConfig, *JobCredentials) JobTrace); ok {
+		r0 = returnFunc(ctx, config, buildCredentials)
 	} else {
 		if ret.Get(0) != nil {
 			r0 = ret.Get(0).(JobTrace)
 		}
 	}
-	if returnFunc, ok := ret.Get(1).(func(RunnerConfig, *JobCredentials) error); ok {
-		r1 = returnFunc(config, buildCredentials)
+	if returnFunc, ok := ret.Get(1).(func(context.Context, RunnerConfig, *JobCredentials) error); ok {
+		r1 = returnFunc(ctx, config, buildCredentials)
 	} else {
 		r1 = ret.Error(1)
 	}
@@ -2220,25 +2232,31 @@ type MockNetwork_ProcessJob_Call struct {
 }
 
 // ProcessJob is a helper method to define mock.On call
+//   - ctx context.Context
 //   - config RunnerConfig
 //   - buildCredentials *JobCredentials
-func (_e *MockNetwork_Expecter) ProcessJob(config interface{}, buildCredentials interface{}) *MockNetwork_ProcessJob_Call {
-	return &MockNetwork_ProcessJob_Call{Call: _e.mock.On("ProcessJob", config, buildCredentials)}
+func (_e *MockNetwork_Expecter) ProcessJob(ctx interface{}, config interface{}, buildCredentials interface{}) *MockNetwork_ProcessJob_Call {
+	return &MockNetwork_ProcessJob_Call{Call: _e.mock.On("ProcessJob", ctx, config, buildCredentials)}
 }
 
-func (_c *MockNetwork_ProcessJob_Call) Run(run func(config RunnerConfig, buildCredentials *JobCredentials)) *MockNetwork_ProcessJob_Call {
+func (_c *MockNetwork_ProcessJob_Call) Run(run func(ctx context.Context, config RunnerConfig, buildCredentials *JobCredentials)) *MockNetwork_ProcessJob_Call {
 	_c.Call.Run(func(args mock.Arguments) {
-		var arg0 RunnerConfig
+		var arg0 context.Context
 		if args[0] != nil {
-			arg0 = args[0].(RunnerConfig)
+			arg0 = args[0].(context.Context)
 		}
-		var arg1 *JobCredentials
+		var arg1 RunnerConfig
 		if args[1] != nil {
-			arg1 = args[1].(*JobCredentials)
+			arg1 = args[1].(RunnerConfig)
+		}
+		var arg2 *JobCredentials
+		if args[2] != nil {
+			arg2 = args[2].(*JobCredentials)
 		}
 		run(
 			arg0,
 			arg1,
+			arg2,
 		)
 	})
 	return _c
@@ -2249,22 +2267,22 @@ func (_c *MockNetwork_ProcessJob_Call) Return(jobTrace JobTrace, err error) *Moc
 	return _c
 }
 
-func (_c *MockNetwork_ProcessJob_Call) RunAndReturn(run func(config RunnerConfig, buildCredentials *JobCredentials) (JobTrace, error)) *MockNetwork_ProcessJob_Call {
+func (_c *MockNetwork_ProcessJob_Call) RunAndReturn(run func(ctx context.Context, config RunnerConfig, buildCredentials *JobCredentials) (JobTrace, error)) *MockNetwork_ProcessJob_Call {
 	_c.Call.Return(run)
 	return _c
 }
 
 // RegisterRunner provides a mock function for the type MockNetwork
-func (_mock *MockNetwork) RegisterRunner(config RunnerCredentials, parameters RegisterRunnerParameters) *RegisterRunnerResponse {
-	ret := _mock.Called(config, parameters)
+func (_mock *MockNetwork) RegisterRunner(ctx context.Context, config RunnerCredentials, parameters RegisterRunnerParameters) *RegisterRunnerResponse {
+	ret := _mock.Called(ctx, config, parameters)
 
 	if len(ret) == 0 {
 		panic("no return value specified for RegisterRunner")
 	}
 
 	var r0 *RegisterRunnerResponse
-	if returnFunc, ok := ret.Get(0).(func(RunnerCredentials, RegisterRunnerParameters) *RegisterRunnerResponse); ok {
-		r0 = returnFunc(config, parameters)
+	if returnFunc, ok := ret.Get(0).(func(context.Context, RunnerCredentials, RegisterRunnerParameters) *RegisterRunnerResponse); ok {
+		r0 = returnFunc(ctx, config, parameters)
 	} else {
 		if ret.Get(0) != nil {
 			r0 = ret.Get(0).(*RegisterRunnerResponse)
@@ -2279,25 +2297,31 @@ type MockNetwork_RegisterRunner_Call struct {
 }
 
 // RegisterRunner is a helper method to define mock.On call
+//   - ctx context.Context
 //   - config RunnerCredentials
 //   - parameters RegisterRunnerParameters
-func (_e *MockNetwork_Expecter) RegisterRunner(config interface{}, parameters interface{}) *MockNetwork_RegisterRunner_Call {
-	return &MockNetwork_RegisterRunner_Call{Call: _e.mock.On("RegisterRunner", config, parameters)}
+func (_e *MockNetwork_Expecter) RegisterRunner(ctx interface{}, config interface{}, parameters interface{}) *MockNetwork_RegisterRunner_Call {
+	return &MockNetwork_RegisterRunner_Call{Call: _e.mock.On("RegisterRunner", ctx, config, parameters)}
 }
 
-func (_c *MockNetwork_RegisterRunner_Call) Run(run func(config RunnerCredentials, parameters RegisterRunnerParameters)) *MockNetwork_RegisterRunner_Call {
+func (_c *MockNetwork_RegisterRunner_Call) Run(run func(ctx context.Context, config RunnerCredentials, parameters RegisterRunnerParameters)) *MockNetwork_RegisterRunner_Call {
 	_c.Call.Run(func(args mock.Arguments) {
-		var arg0 RunnerCredentials
+		var arg0 context.Context
 		if args[0] != nil {
-			arg0 = args[0].(RunnerCredentials)
+			arg0 = args[0].(context.Context)
 		}
-		var arg1 RegisterRunnerParameters
+		var arg1 RunnerCredentials
 		if args[1] != nil {
-			arg1 = args[1].(RegisterRunnerParameters)
+			arg1 = args[1].(RunnerCredentials)
+		}
+		var arg2 RegisterRunnerParameters
+		if args[2] != nil {
+			arg2 = args[2].(RegisterRunnerParameters)
 		}
 		run(
 			arg0,
 			arg1,
+			arg2,
 		)
 	})
 	return _c
@@ -2308,7 +2332,7 @@ func (_c *MockNetwork_RegisterRunner_Call) Return(registerRunnerResponse *Regist
 	return _c
 }
 
-func (_c *MockNetwork_RegisterRunner_Call) RunAndReturn(run func(config RunnerCredentials, parameters RegisterRunnerParameters) *RegisterRunnerResponse) *MockNetwork_RegisterRunner_Call {
+func (_c *MockNetwork_RegisterRunner_Call) RunAndReturn(run func(ctx context.Context, config RunnerCredentials, parameters RegisterRunnerParameters) *RegisterRunnerResponse) *MockNetwork_RegisterRunner_Call {
 	_c.Call.Return(run)
 	return _c
 }
@@ -2388,16 +2412,16 @@ func (_c *MockNetwork_RequestJob_Call) RunAndReturn(run func(ctx context.Context
 }
 
 // ResetToken provides a mock function for the type MockNetwork
-func (_mock *MockNetwork) ResetToken(runner RunnerCredentials, systemID string) *ResetTokenResponse {
-	ret := _mock.Called(runner, systemID)
+func (_mock *MockNetwork) ResetToken(ctx context.Context, runner RunnerCredentials, systemID string) *ResetTokenResponse {
+	ret := _mock.Called(ctx, runner, systemID)
 
 	if len(ret) == 0 {
 		panic("no return value specified for ResetToken")
 	}
 
 	var r0 *ResetTokenResponse
-	if returnFunc, ok := ret.Get(0).(func(RunnerCredentials, string) *ResetTokenResponse); ok {
-		r0 = returnFunc(runner, systemID)
+	if returnFunc, ok := ret.Get(0).(func(context.Context, RunnerCredentials, string) *ResetTokenResponse); ok {
+		r0 = returnFunc(ctx, runner, systemID)
 	} else {
 		if ret.Get(0) != nil {
 			r0 = ret.Get(0).(*ResetTokenResponse)
@@ -2412,81 +2436,22 @@ type MockNetwork_ResetToken_Call struct {
 }
 
 // ResetToken is a helper method to define mock.On call
+//   - ctx context.Context
 //   - runner RunnerCredentials
 //   - systemID string
-func (_e *MockNetwork_Expecter) ResetToken(runner interface{}, systemID interface{}) *MockNetwork_ResetToken_Call {
-	return &MockNetwork_ResetToken_Call{Call: _e.mock.On("ResetToken", runner, systemID)}
+func (_e *MockNetwork_Expecter) ResetToken(ctx interface{}, runner interface{}, systemID interface{}) *MockNetwork_ResetToken_Call {
+	return &MockNetwork_ResetToken_Call{Call: _e.mock.On("ResetToken", ctx, runner, systemID)}
 }
 
-func (_c *MockNetwork_ResetToken_Call) Run(run func(runner RunnerCredentials, systemID string)) *MockNetwork_ResetToken_Call {
+func (_c *MockNetwork_ResetToken_Call) Run(run func(ctx context.Context, runner RunnerCredentials, systemID string)) *MockNetwork_ResetToken_Call {
 	_c.Call.Run(func(args mock.Arguments) {
-		var arg0 RunnerCredentials
+		var arg0 context.Context
 		if args[0] != nil {
-			arg0 = args[0].(RunnerCredentials)
+			arg0 = args[0].(context.Context)
 		}
-		var arg1 string
+		var arg1 RunnerCredentials
 		if args[1] != nil {
-			arg1 = args[1].(string)
-		}
-		run(
-			arg0,
-			arg1,
-		)
-	})
-	return _c
-}
-
-func (_c *MockNetwork_ResetToken_Call) Return(resetTokenResponse *ResetTokenResponse) *MockNetwork_ResetToken_Call {
-	_c.Call.Return(resetTokenResponse)
-	return _c
-}
-
-func (_c *MockNetwork_ResetToken_Call) RunAndReturn(run func(runner RunnerCredentials, systemID string) *ResetTokenResponse) *MockNetwork_ResetToken_Call {
-	_c.Call.Return(run)
-	return _c
-}
-
-// ResetTokenWithPAT provides a mock function for the type MockNetwork
-func (_mock *MockNetwork) ResetTokenWithPAT(runner RunnerCredentials, systemID string, pat string) *ResetTokenResponse {
-	ret := _mock.Called(runner, systemID, pat)
-
-	if len(ret) == 0 {
-		panic("no return value specified for ResetTokenWithPAT")
-	}
-
-	var r0 *ResetTokenResponse
-	if returnFunc, ok := ret.Get(0).(func(RunnerCredentials, string, string) *ResetTokenResponse); ok {
-		r0 = returnFunc(runner, systemID, pat)
-	} else {
-		if ret.Get(0) != nil {
-			r0 = ret.Get(0).(*ResetTokenResponse)
-		}
-	}
-	return r0
-}
-
-// MockNetwork_ResetTokenWithPAT_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'ResetTokenWithPAT'
-type MockNetwork_ResetTokenWithPAT_Call struct {
-	*mock.Call
-}
-
-// ResetTokenWithPAT is a helper method to define mock.On call
-//   - runner RunnerCredentials
-//   - systemID string
-//   - pat string
-func (_e *MockNetwork_Expecter) ResetTokenWithPAT(runner interface{}, systemID interface{}, pat interface{}) *MockNetwork_ResetTokenWithPAT_Call {
-	return &MockNetwork_ResetTokenWithPAT_Call{Call: _e.mock.On("ResetTokenWithPAT", runner, systemID, pat)}
-}
-
-func (_c *MockNetwork_ResetTokenWithPAT_Call) Run(run func(runner RunnerCredentials, systemID string, pat string)) *MockNetwork_ResetTokenWithPAT_Call {
-	_c.Call.Run(func(args mock.Arguments) {
-		var arg0 RunnerCredentials
-		if args[0] != nil {
-			arg0 = args[0].(RunnerCredentials)
-		}
-		var arg1 string
-		if args[1] != nil {
-			arg1 = args[1].(string)
+			arg1 = args[1].(RunnerCredentials)
 		}
 		var arg2 string
 		if args[2] != nil {
@@ -2501,12 +2466,83 @@ func (_c *MockNetwork_ResetTokenWithPAT_Call) Run(run func(runner RunnerCredenti
 	return _c
 }
 
+func (_c *MockNetwork_ResetToken_Call) Return(resetTokenResponse *ResetTokenResponse) *MockNetwork_ResetToken_Call {
+	_c.Call.Return(resetTokenResponse)
+	return _c
+}
+
+func (_c *MockNetwork_ResetToken_Call) RunAndReturn(run func(ctx context.Context, runner RunnerCredentials, systemID string) *ResetTokenResponse) *MockNetwork_ResetToken_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// ResetTokenWithPAT provides a mock function for the type MockNetwork
+func (_mock *MockNetwork) ResetTokenWithPAT(ctx context.Context, runner RunnerCredentials, systemID string, pat string) *ResetTokenResponse {
+	ret := _mock.Called(ctx, runner, systemID, pat)
+
+	if len(ret) == 0 {
+		panic("no return value specified for ResetTokenWithPAT")
+	}
+
+	var r0 *ResetTokenResponse
+	if returnFunc, ok := ret.Get(0).(func(context.Context, RunnerCredentials, string, string) *ResetTokenResponse); ok {
+		r0 = returnFunc(ctx, runner, systemID, pat)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).(*ResetTokenResponse)
+		}
+	}
+	return r0
+}
+
+// MockNetwork_ResetTokenWithPAT_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'ResetTokenWithPAT'
+type MockNetwork_ResetTokenWithPAT_Call struct {
+	*mock.Call
+}
+
+// ResetTokenWithPAT is a helper method to define mock.On call
+//   - ctx context.Context
+//   - runner RunnerCredentials
+//   - systemID string
+//   - pat string
+func (_e *MockNetwork_Expecter) ResetTokenWithPAT(ctx interface{}, runner interface{}, systemID interface{}, pat interface{}) *MockNetwork_ResetTokenWithPAT_Call {
+	return &MockNetwork_ResetTokenWithPAT_Call{Call: _e.mock.On("ResetTokenWithPAT", ctx, runner, systemID, pat)}
+}
+
+func (_c *MockNetwork_ResetTokenWithPAT_Call) Run(run func(ctx context.Context, runner RunnerCredentials, systemID string, pat string)) *MockNetwork_ResetTokenWithPAT_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 context.Context
+		if args[0] != nil {
+			arg0 = args[0].(context.Context)
+		}
+		var arg1 RunnerCredentials
+		if args[1] != nil {
+			arg1 = args[1].(RunnerCredentials)
+		}
+		var arg2 string
+		if args[2] != nil {
+			arg2 = args[2].(string)
+		}
+		var arg3 string
+		if args[3] != nil {
+			arg3 = args[3].(string)
+		}
+		run(
+			arg0,
+			arg1,
+			arg2,
+			arg3,
+		)
+	})
+	return _c
+}
+
 func (_c *MockNetwork_ResetTokenWithPAT_Call) Return(resetTokenResponse *ResetTokenResponse) *MockNetwork_ResetTokenWithPAT_Call {
 	_c.Call.Return(resetTokenResponse)
 	return _c
 }
 
-func (_c *MockNetwork_ResetTokenWithPAT_Call) RunAndReturn(run func(runner RunnerCredentials, systemID string, pat string) *ResetTokenResponse) *MockNetwork_ResetTokenWithPAT_Call {
+func (_c *MockNetwork_ResetTokenWithPAT_Call) RunAndReturn(run func(ctx context.Context, runner RunnerCredentials, systemID string, pat string) *ResetTokenResponse) *MockNetwork_ResetTokenWithPAT_Call {
 	_c.Call.Return(run)
 	return _c
 }
@@ -2552,16 +2588,16 @@ func (_c *MockNetwork_SetConnectionMaxAge_Call) RunAndReturn(run func(duration t
 }
 
 // UnregisterRunner provides a mock function for the type MockNetwork
-func (_mock *MockNetwork) UnregisterRunner(config RunnerCredentials) bool {
-	ret := _mock.Called(config)
+func (_mock *MockNetwork) UnregisterRunner(ctx context.Context, config RunnerCredentials) bool {
+	ret := _mock.Called(ctx, config)
 
 	if len(ret) == 0 {
 		panic("no return value specified for UnregisterRunner")
 	}
 
 	var r0 bool
-	if returnFunc, ok := ret.Get(0).(func(RunnerCredentials) bool); ok {
-		r0 = returnFunc(config)
+	if returnFunc, ok := ret.Get(0).(func(context.Context, RunnerCredentials) bool); ok {
+		r0 = returnFunc(ctx, config)
 	} else {
 		r0 = ret.Get(0).(bool)
 	}
@@ -2574,19 +2610,25 @@ type MockNetwork_UnregisterRunner_Call struct {
 }
 
 // UnregisterRunner is a helper method to define mock.On call
+//   - ctx context.Context
 //   - config RunnerCredentials
-func (_e *MockNetwork_Expecter) UnregisterRunner(config interface{}) *MockNetwork_UnregisterRunner_Call {
-	return &MockNetwork_UnregisterRunner_Call{Call: _e.mock.On("UnregisterRunner", config)}
+func (_e *MockNetwork_Expecter) UnregisterRunner(ctx interface{}, config interface{}) *MockNetwork_UnregisterRunner_Call {
+	return &MockNetwork_UnregisterRunner_Call{Call: _e.mock.On("UnregisterRunner", ctx, config)}
 }
 
-func (_c *MockNetwork_UnregisterRunner_Call) Run(run func(config RunnerCredentials)) *MockNetwork_UnregisterRunner_Call {
+func (_c *MockNetwork_UnregisterRunner_Call) Run(run func(ctx context.Context, config RunnerCredentials)) *MockNetwork_UnregisterRunner_Call {
 	_c.Call.Run(func(args mock.Arguments) {
-		var arg0 RunnerCredentials
+		var arg0 context.Context
 		if args[0] != nil {
-			arg0 = args[0].(RunnerCredentials)
+			arg0 = args[0].(context.Context)
+		}
+		var arg1 RunnerCredentials
+		if args[1] != nil {
+			arg1 = args[1].(RunnerCredentials)
 		}
 		run(
 			arg0,
+			arg1,
 		)
 	})
 	return _c
@@ -2597,22 +2639,22 @@ func (_c *MockNetwork_UnregisterRunner_Call) Return(b bool) *MockNetwork_Unregis
 	return _c
 }
 
-func (_c *MockNetwork_UnregisterRunner_Call) RunAndReturn(run func(config RunnerCredentials) bool) *MockNetwork_UnregisterRunner_Call {
+func (_c *MockNetwork_UnregisterRunner_Call) RunAndReturn(run func(ctx context.Context, config RunnerCredentials) bool) *MockNetwork_UnregisterRunner_Call {
 	_c.Call.Return(run)
 	return _c
 }
 
 // UnregisterRunnerManager provides a mock function for the type MockNetwork
-func (_mock *MockNetwork) UnregisterRunnerManager(config RunnerCredentials, systemID string) bool {
-	ret := _mock.Called(config, systemID)
+func (_mock *MockNetwork) UnregisterRunnerManager(ctx context.Context, config RunnerCredentials, systemID string) bool {
+	ret := _mock.Called(ctx, config, systemID)
 
 	if len(ret) == 0 {
 		panic("no return value specified for UnregisterRunnerManager")
 	}
 
 	var r0 bool
-	if returnFunc, ok := ret.Get(0).(func(RunnerCredentials, string) bool); ok {
-		r0 = returnFunc(config, systemID)
+	if returnFunc, ok := ret.Get(0).(func(context.Context, RunnerCredentials, string) bool); ok {
+		r0 = returnFunc(ctx, config, systemID)
 	} else {
 		r0 = ret.Get(0).(bool)
 	}
@@ -2625,25 +2667,31 @@ type MockNetwork_UnregisterRunnerManager_Call struct {
 }
 
 // UnregisterRunnerManager is a helper method to define mock.On call
+//   - ctx context.Context
 //   - config RunnerCredentials
 //   - systemID string
-func (_e *MockNetwork_Expecter) UnregisterRunnerManager(config interface{}, systemID interface{}) *MockNetwork_UnregisterRunnerManager_Call {
-	return &MockNetwork_UnregisterRunnerManager_Call{Call: _e.mock.On("UnregisterRunnerManager", config, systemID)}
+func (_e *MockNetwork_Expecter) UnregisterRunnerManager(ctx interface{}, config interface{}, systemID interface{}) *MockNetwork_UnregisterRunnerManager_Call {
+	return &MockNetwork_UnregisterRunnerManager_Call{Call: _e.mock.On("UnregisterRunnerManager", ctx, config, systemID)}
 }
 
-func (_c *MockNetwork_UnregisterRunnerManager_Call) Run(run func(config RunnerCredentials, systemID string)) *MockNetwork_UnregisterRunnerManager_Call {
+func (_c *MockNetwork_UnregisterRunnerManager_Call) Run(run func(ctx context.Context, config RunnerCredentials, systemID string)) *MockNetwork_UnregisterRunnerManager_Call {
 	_c.Call.Run(func(args mock.Arguments) {
-		var arg0 RunnerCredentials
+		var arg0 context.Context
 		if args[0] != nil {
-			arg0 = args[0].(RunnerCredentials)
+			arg0 = args[0].(context.Context)
 		}
-		var arg1 string
+		var arg1 RunnerCredentials
 		if args[1] != nil {
-			arg1 = args[1].(string)
+			arg1 = args[1].(RunnerCredentials)
+		}
+		var arg2 string
+		if args[2] != nil {
+			arg2 = args[2].(string)
 		}
 		run(
 			arg0,
 			arg1,
+			arg2,
 		)
 	})
 	return _c
@@ -2654,22 +2702,22 @@ func (_c *MockNetwork_UnregisterRunnerManager_Call) Return(b bool) *MockNetwork_
 	return _c
 }
 
-func (_c *MockNetwork_UnregisterRunnerManager_Call) RunAndReturn(run func(config RunnerCredentials, systemID string) bool) *MockNetwork_UnregisterRunnerManager_Call {
+func (_c *MockNetwork_UnregisterRunnerManager_Call) RunAndReturn(run func(ctx context.Context, config RunnerCredentials, systemID string) bool) *MockNetwork_UnregisterRunnerManager_Call {
 	_c.Call.Return(run)
 	return _c
 }
 
 // UpdateJob provides a mock function for the type MockNetwork
-func (_mock *MockNetwork) UpdateJob(config RunnerConfig, jobCredentials *JobCredentials, jobInfo UpdateJobInfo) UpdateJobResult {
-	ret := _mock.Called(config, jobCredentials, jobInfo)
+func (_mock *MockNetwork) UpdateJob(ctx context.Context, config RunnerConfig, jobCredentials *JobCredentials, jobInfo UpdateJobInfo) UpdateJobResult {
+	ret := _mock.Called(ctx, config, jobCredentials, jobInfo)
 
 	if len(ret) == 0 {
 		panic("no return value specified for UpdateJob")
 	}
 
 	var r0 UpdateJobResult
-	if returnFunc, ok := ret.Get(0).(func(RunnerConfig, *JobCredentials, UpdateJobInfo) UpdateJobResult); ok {
-		r0 = returnFunc(config, jobCredentials, jobInfo)
+	if returnFunc, ok := ret.Get(0).(func(context.Context, RunnerConfig, *JobCredentials, UpdateJobInfo) UpdateJobResult); ok {
+		r0 = returnFunc(ctx, config, jobCredentials, jobInfo)
 	} else {
 		r0 = ret.Get(0).(UpdateJobResult)
 	}
@@ -2682,31 +2730,37 @@ type MockNetwork_UpdateJob_Call struct {
 }
 
 // UpdateJob is a helper method to define mock.On call
+//   - ctx context.Context
 //   - config RunnerConfig
 //   - jobCredentials *JobCredentials
 //   - jobInfo UpdateJobInfo
-func (_e *MockNetwork_Expecter) UpdateJob(config interface{}, jobCredentials interface{}, jobInfo interface{}) *MockNetwork_UpdateJob_Call {
-	return &MockNetwork_UpdateJob_Call{Call: _e.mock.On("UpdateJob", config, jobCredentials, jobInfo)}
+func (_e *MockNetwork_Expecter) UpdateJob(ctx interface{}, config interface{}, jobCredentials interface{}, jobInfo interface{}) *MockNetwork_UpdateJob_Call {
+	return &MockNetwork_UpdateJob_Call{Call: _e.mock.On("UpdateJob", ctx, config, jobCredentials, jobInfo)}
 }
 
-func (_c *MockNetwork_UpdateJob_Call) Run(run func(config RunnerConfig, jobCredentials *JobCredentials, jobInfo UpdateJobInfo)) *MockNetwork_UpdateJob_Call {
+func (_c *MockNetwork_UpdateJob_Call) Run(run func(ctx context.Context, config RunnerConfig, jobCredentials *JobCredentials, jobInfo UpdateJobInfo)) *MockNetwork_UpdateJob_Call {
 	_c.Call.Run(func(args mock.Arguments) {
-		var arg0 RunnerConfig
+		var arg0 context.Context
 		if args[0] != nil {
-			arg0 = args[0].(RunnerConfig)
+			arg0 = args[0].(context.Context)
 		}
-		var arg1 *JobCredentials
+		var arg1 RunnerConfig
 		if args[1] != nil {
-			arg1 = args[1].(*JobCredentials)
+			arg1 = args[1].(RunnerConfig)
 		}
-		var arg2 UpdateJobInfo
+		var arg2 *JobCredentials
 		if args[2] != nil {
-			arg2 = args[2].(UpdateJobInfo)
+			arg2 = args[2].(*JobCredentials)
+		}
+		var arg3 UpdateJobInfo
+		if args[3] != nil {
+			arg3 = args[3].(UpdateJobInfo)
 		}
 		run(
 			arg0,
 			arg1,
 			arg2,
+			arg3,
 		)
 	})
 	return _c
@@ -2717,14 +2771,14 @@ func (_c *MockNetwork_UpdateJob_Call) Return(updateJobResult UpdateJobResult) *M
 	return _c
 }
 
-func (_c *MockNetwork_UpdateJob_Call) RunAndReturn(run func(config RunnerConfig, jobCredentials *JobCredentials, jobInfo UpdateJobInfo) UpdateJobResult) *MockNetwork_UpdateJob_Call {
+func (_c *MockNetwork_UpdateJob_Call) RunAndReturn(run func(ctx context.Context, config RunnerConfig, jobCredentials *JobCredentials, jobInfo UpdateJobInfo) UpdateJobResult) *MockNetwork_UpdateJob_Call {
 	_c.Call.Return(run)
 	return _c
 }
 
 // UploadRawArtifacts provides a mock function for the type MockNetwork
-func (_mock *MockNetwork) UploadRawArtifacts(config JobCredentials, bodyProvider ContentProvider, options ArtifactsOptions) (UploadState, string) {
-	ret := _mock.Called(config, bodyProvider, options)
+func (_mock *MockNetwork) UploadRawArtifacts(ctx context.Context, config JobCredentials, bodyProvider ContentProvider, options ArtifactsOptions) (UploadState, string) {
+	ret := _mock.Called(ctx, config, bodyProvider, options)
 
 	if len(ret) == 0 {
 		panic("no return value specified for UploadRawArtifacts")
@@ -2732,16 +2786,16 @@ func (_mock *MockNetwork) UploadRawArtifacts(config JobCredentials, bodyProvider
 
 	var r0 UploadState
 	var r1 string
-	if returnFunc, ok := ret.Get(0).(func(JobCredentials, ContentProvider, ArtifactsOptions) (UploadState, string)); ok {
-		return returnFunc(config, bodyProvider, options)
+	if returnFunc, ok := ret.Get(0).(func(context.Context, JobCredentials, ContentProvider, ArtifactsOptions) (UploadState, string)); ok {
+		return returnFunc(ctx, config, bodyProvider, options)
 	}
-	if returnFunc, ok := ret.Get(0).(func(JobCredentials, ContentProvider, ArtifactsOptions) UploadState); ok {
-		r0 = returnFunc(config, bodyProvider, options)
+	if returnFunc, ok := ret.Get(0).(func(context.Context, JobCredentials, ContentProvider, ArtifactsOptions) UploadState); ok {
+		r0 = returnFunc(ctx, config, bodyProvider, options)
 	} else {
 		r0 = ret.Get(0).(UploadState)
 	}
-	if returnFunc, ok := ret.Get(1).(func(JobCredentials, ContentProvider, ArtifactsOptions) string); ok {
-		r1 = returnFunc(config, bodyProvider, options)
+	if returnFunc, ok := ret.Get(1).(func(context.Context, JobCredentials, ContentProvider, ArtifactsOptions) string); ok {
+		r1 = returnFunc(ctx, config, bodyProvider, options)
 	} else {
 		r1 = ret.Get(1).(string)
 	}
@@ -2754,31 +2808,37 @@ type MockNetwork_UploadRawArtifacts_Call struct {
 }
 
 // UploadRawArtifacts is a helper method to define mock.On call
+//   - ctx context.Context
 //   - config JobCredentials
 //   - bodyProvider ContentProvider
 //   - options ArtifactsOptions
-func (_e *MockNetwork_Expecter) UploadRawArtifacts(config interface{}, bodyProvider interface{}, options interface{}) *MockNetwork_UploadRawArtifacts_Call {
-	return &MockNetwork_UploadRawArtifacts_Call{Call: _e.mock.On("UploadRawArtifacts", config, bodyProvider, options)}
+func (_e *MockNetwork_Expecter) UploadRawArtifacts(ctx interface{}, config interface{}, bodyProvider interface{}, options interface{}) *MockNetwork_UploadRawArtifacts_Call {
+	return &MockNetwork_UploadRawArtifacts_Call{Call: _e.mock.On("UploadRawArtifacts", ctx, config, bodyProvider, options)}
 }
 
-func (_c *MockNetwork_UploadRawArtifacts_Call) Run(run func(config JobCredentials, bodyProvider ContentProvider, options ArtifactsOptions)) *MockNetwork_UploadRawArtifacts_Call {
+func (_c *MockNetwork_UploadRawArtifacts_Call) Run(run func(ctx context.Context, config JobCredentials, bodyProvider ContentProvider, options ArtifactsOptions)) *MockNetwork_UploadRawArtifacts_Call {
 	_c.Call.Run(func(args mock.Arguments) {
-		var arg0 JobCredentials
+		var arg0 context.Context
 		if args[0] != nil {
-			arg0 = args[0].(JobCredentials)
+			arg0 = args[0].(context.Context)
 		}
-		var arg1 ContentProvider
+		var arg1 JobCredentials
 		if args[1] != nil {
-			arg1 = args[1].(ContentProvider)
+			arg1 = args[1].(JobCredentials)
 		}
-		var arg2 ArtifactsOptions
+		var arg2 ContentProvider
 		if args[2] != nil {
-			arg2 = args[2].(ArtifactsOptions)
+			arg2 = args[2].(ContentProvider)
+		}
+		var arg3 ArtifactsOptions
+		if args[3] != nil {
+			arg3 = args[3].(ArtifactsOptions)
 		}
 		run(
 			arg0,
 			arg1,
 			arg2,
+			arg3,
 		)
 	})
 	return _c
@@ -2789,22 +2849,22 @@ func (_c *MockNetwork_UploadRawArtifacts_Call) Return(uploadState UploadState, s
 	return _c
 }
 
-func (_c *MockNetwork_UploadRawArtifacts_Call) RunAndReturn(run func(config JobCredentials, bodyProvider ContentProvider, options ArtifactsOptions) (UploadState, string)) *MockNetwork_UploadRawArtifacts_Call {
+func (_c *MockNetwork_UploadRawArtifacts_Call) RunAndReturn(run func(ctx context.Context, config JobCredentials, bodyProvider ContentProvider, options ArtifactsOptions) (UploadState, string)) *MockNetwork_UploadRawArtifacts_Call {
 	_c.Call.Return(run)
 	return _c
 }
 
 // VerifyRunner provides a mock function for the type MockNetwork
-func (_mock *MockNetwork) VerifyRunner(config RunnerCredentials, systemID string) *VerifyRunnerResponse {
-	ret := _mock.Called(config, systemID)
+func (_mock *MockNetwork) VerifyRunner(ctx context.Context, config RunnerCredentials, systemID string) *VerifyRunnerResponse {
+	ret := _mock.Called(ctx, config, systemID)
 
 	if len(ret) == 0 {
 		panic("no return value specified for VerifyRunner")
 	}
 
 	var r0 *VerifyRunnerResponse
-	if returnFunc, ok := ret.Get(0).(func(RunnerCredentials, string) *VerifyRunnerResponse); ok {
-		r0 = returnFunc(config, systemID)
+	if returnFunc, ok := ret.Get(0).(func(context.Context, RunnerCredentials, string) *VerifyRunnerResponse); ok {
+		r0 = returnFunc(ctx, config, systemID)
 	} else {
 		if ret.Get(0) != nil {
 			r0 = ret.Get(0).(*VerifyRunnerResponse)
@@ -2819,25 +2879,31 @@ type MockNetwork_VerifyRunner_Call struct {
 }
 
 // VerifyRunner is a helper method to define mock.On call
+//   - ctx context.Context
 //   - config RunnerCredentials
 //   - systemID string
-func (_e *MockNetwork_Expecter) VerifyRunner(config interface{}, systemID interface{}) *MockNetwork_VerifyRunner_Call {
-	return &MockNetwork_VerifyRunner_Call{Call: _e.mock.On("VerifyRunner", config, systemID)}
+func (_e *MockNetwork_Expecter) VerifyRunner(ctx interface{}, config interface{}, systemID interface{}) *MockNetwork_VerifyRunner_Call {
+	return &MockNetwork_VerifyRunner_Call{Call: _e.mock.On("VerifyRunner", ctx, config, systemID)}
 }
 
-func (_c *MockNetwork_VerifyRunner_Call) Run(run func(config RunnerCredentials, systemID string)) *MockNetwork_VerifyRunner_Call {
+func (_c *MockNetwork_VerifyRunner_Call) Run(run func(ctx context.Context, config RunnerCredentials, systemID string)) *MockNetwork_VerifyRunner_Call {
 	_c.Call.Run(func(args mock.Arguments) {
-		var arg0 RunnerCredentials
+		var arg0 context.Context
 		if args[0] != nil {
-			arg0 = args[0].(RunnerCredentials)
+			arg0 = args[0].(context.Context)
 		}
-		var arg1 string
+		var arg1 RunnerCredentials
 		if args[1] != nil {
-			arg1 = args[1].(string)
+			arg1 = args[1].(RunnerCredentials)
+		}
+		var arg2 string
+		if args[2] != nil {
+			arg2 = args[2].(string)
 		}
 		run(
 			arg0,
 			arg1,
+			arg2,
 		)
 	})
 	return _c
@@ -2848,7 +2914,7 @@ func (_c *MockNetwork_VerifyRunner_Call) Return(verifyRunnerResponse *VerifyRunn
 	return _c
 }
 
-func (_c *MockNetwork_VerifyRunner_Call) RunAndReturn(run func(config RunnerCredentials, systemID string) *VerifyRunnerResponse) *MockNetwork_VerifyRunner_Call {
+func (_c *MockNetwork_VerifyRunner_Call) RunAndReturn(run func(ctx context.Context, config RunnerCredentials, systemID string) *VerifyRunnerResponse) *MockNetwork_VerifyRunner_Call {
 	_c.Call.Return(run)
 	return _c
 }

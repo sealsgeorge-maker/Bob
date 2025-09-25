@@ -1,6 +1,7 @@
 package commands
 
 import (
+	"context"
 	"errors"
 	"fmt"
 
@@ -21,13 +22,13 @@ type UnregisterCommand struct {
 	AllRunners bool   `toml:"all_runners" json:"all-runners" long:"all-runners" description:"Unregister all runners"`
 }
 
-func (c *UnregisterCommand) unregisterAllRunners(cfg *common.Config) ([]*common.RunnerConfig, error) {
+func (c *UnregisterCommand) unregisterAllRunners(ctx context.Context, cfg *common.Config) ([]*common.RunnerConfig, error) {
 	logrus.Warningln("Unregistering all runners")
 	var errs error
 	var runners []*common.RunnerConfig
 
 	for _, r := range cfg.Runners {
-		if !c.unregisterRunner(r.RunnerCredentials, r.SystemID) {
+		if !c.unregisterRunner(ctx, r.RunnerCredentials, r.SystemID) {
 			errs = errors.Join(errs, fmt.Errorf("failed to unregister runner %q", r.Name))
 			// If unregister fails, leave the runner in the config
 			runners = append(runners, r)
@@ -36,7 +37,7 @@ func (c *UnregisterCommand) unregisterAllRunners(cfg *common.Config) ([]*common.
 	return runners, errs
 }
 
-func (c *UnregisterCommand) unregisterSingleRunner(cfg *common.Config) ([]*common.RunnerConfig, error) {
+func (c *UnregisterCommand) unregisterSingleRunner(ctx context.Context, cfg *common.Config) ([]*common.RunnerConfig, error) {
 	var runnerConfig *common.RunnerConfig
 	var err error
 	switch {
@@ -56,7 +57,7 @@ func (c *UnregisterCommand) unregisterSingleRunner(cfg *common.Config) ([]*commo
 	c.RunnerCredentials = runnerConfig.RunnerCredentials
 
 	// Unregister given Token and URL of the runner
-	if !c.unregisterRunner(c.RunnerCredentials, runnerConfig.SystemID) {
+	if !c.unregisterRunner(ctx, c.RunnerCredentials, runnerConfig.SystemID) {
 		return nil, fmt.Errorf("failed to unregister runner %q", c.Name)
 	}
 
@@ -69,30 +70,32 @@ func (c *UnregisterCommand) unregisterSingleRunner(cfg *common.Config) ([]*commo
 	return runners, nil
 }
 
-func (c *UnregisterCommand) unregisterRunner(r common.RunnerCredentials, systemID string) bool {
+func (c *UnregisterCommand) unregisterRunner(ctx context.Context, r common.RunnerCredentials, systemID string) bool {
 	if network.TokenIsCreatedRunnerToken(r.Token) {
-		return c.network.UnregisterRunnerManager(r, systemID)
+		return c.network.UnregisterRunnerManager(ctx, r, systemID)
 	}
 
-	return c.network.UnregisterRunner(r)
+	return c.network.UnregisterRunner(ctx, r)
 }
 
-func (c *UnregisterCommand) Execute(context *cli.Context) {
+func (c *UnregisterCommand) Execute(cliContext *cli.Context) {
 	userModeWarning(false)
 
 	cfg := configfile.New(c.ConfigFile)
+
+	ctx := context.Background()
 
 	var changed bool
 	if err := cfg.Load(configfile.WithMutateOnLoad(func(cfg *common.Config) error {
 		var runners []*common.RunnerConfig
 		var err error
 		if c.AllRunners {
-			runners, err = c.unregisterAllRunners(cfg)
+			runners, err = c.unregisterAllRunners(ctx, cfg)
 			if err != nil {
 				logrus.WithError(err).Errorln("Failed to unregister runners")
 			}
 		} else {
-			runners, err = c.unregisterSingleRunner(cfg)
+			runners, err = c.unregisterSingleRunner(ctx, cfg)
 			if err != nil {
 				return fmt.Errorf("unregister runner: %w", err)
 			}

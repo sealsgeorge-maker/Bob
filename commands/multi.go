@@ -342,7 +342,7 @@ func (mr *RunCommand) resetOneRunnerToken() bool {
 				return fmt.Errorf("resetting token for runner: %w", err)
 			}
 
-			updated = common.ResetToken(mr.network, &runnerCfg.RunnerCredentials, runnerCfg.GetSystemID(), "")
+			updated = common.ResetToken(mr.ctx, mr.network, &runnerCfg.RunnerCredentials, runnerCfg.GetSystemID(), "")
 			return nil
 		})); err != nil {
 			mr.log(mr.ctx).WithError(err).Errorln("Failed to load config (token reset)")
@@ -1087,7 +1087,7 @@ func (mr *RunCommand) requestJob(
 		Token: jobData.Token,
 	}
 
-	trace, err := mr.network.ProcessJob(*runner, jobCredentials)
+	trace, err := mr.network.ProcessJob(mr.ctx, *runner, jobCredentials)
 	if err != nil {
 		jobInfo := common.UpdateJobInfo{
 			ID:            jobCredentials.ID,
@@ -1096,7 +1096,7 @@ func (mr *RunCommand) requestJob(
 		}
 
 		// send failure once
-		mr.network.UpdateJob(*runner, jobCredentials, jobInfo)
+		mr.network.UpdateJob(mr.ctx, *runner, jobCredentials, jobInfo)
 		return nil, nil, err
 	}
 

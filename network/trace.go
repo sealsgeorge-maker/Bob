@@ -24,6 +24,7 @@ type clientJobTrace struct {
 	id             int64
 	cancelFunc     context.CancelFunc
 	abortFunc      context.CancelFunc
+	ctx            context.Context
 
 	debugModeEnabled bool
 
@@ -308,7 +309,7 @@ func (c *clientJobTrace) sendPatch() common.PatchTraceResult {
 		return common.PatchTraceResult{State: common.PatchSucceeded}
 	}
 
-	result := c.client.PatchTrace(c.config, c.jobCredentials, content, sentTrace, c.debugModeEnabled)
+	result := c.client.PatchTrace(c.ctx, c.config, c.jobCredentials, content, sentTrace, c.debugModeEnabled)
 
 	c.setUpdateInterval(result.NewUpdateInterval)
 
@@ -369,7 +370,7 @@ func (c *clientJobTrace) touchJob() common.UpdateJobResult {
 		},
 	}
 
-	result := c.client.UpdateJob(c.config, c.jobCredentials, jobInfo)
+	result := c.client.UpdateJob(c.ctx, c.config, c.jobCredentials, jobInfo)
 
 	c.setUpdateInterval(result.NewUpdateInterval)
 
@@ -398,7 +399,7 @@ func (c *clientJobTrace) sendUpdate() common.UpdateState {
 		ExitCode: c.exitCode,
 	}
 
-	result := c.client.UpdateJob(c.config, c.jobCredentials, jobInfo)
+	result := c.client.UpdateJob(c.ctx, c.config, c.jobCredentials, jobInfo)
 
 	c.setUpdateInterval(result.NewUpdateInterval)
 
@@ -474,5 +475,6 @@ func newJobTrace(
 		forceSendInterval:     common.MinTraceForceSendInterval,
 		finalUpdateBackoffMax: common.DefaultfinalUpdateBackoffMax,
 		finalUpdateRetryLimit: config.GetJobStatusFinalUpdateRetryLimit(),
+		ctx:                   context.Background(),
 	}, nil
 }

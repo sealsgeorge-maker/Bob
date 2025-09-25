@@ -39,7 +39,7 @@ func (c *ArtifactsDownloaderCommand) directDownloadFlag(retry int) *bool {
 	return nil
 }
 
-func (c *ArtifactsDownloaderCommand) download(file string, retry int) error {
+func (c *ArtifactsDownloaderCommand) download(ctx context.Context, file string, retry int) error {
 	artifactsFile, err := os.Create(file)
 	if err != nil {
 		return fmt.Errorf("creating target file: %w", err)
@@ -57,7 +57,7 @@ func (c *ArtifactsDownloaderCommand) download(file string, retry int) error {
 	// Close() is checked properly inside of DownloadArtifacts() call
 	defer func() { _ = writer.Close() }()
 
-	switch c.network.DownloadArtifacts(c.JobCredentials, writer, c.directDownloadFlag(retry)) {
+	switch c.network.DownloadArtifacts(ctx, c.JobCredentials, writer, c.directDownloadFlag(retry)) {
 	case common.DownloadSucceeded:
 		return nil
 	case common.DownloadNotFound:
@@ -92,6 +92,8 @@ func (c *ArtifactsDownloaderCommand) Execute(cliContext *cli.Context) {
 		logrus.Fatalln("Incomplete arguments")
 	}
 
+	ctx := context.Background()
+
 	// Create temporary file
 	file, err := os.CreateTemp(c.StagingDir, "artifacts")
 	if err != nil {
@@ -102,7 +104,7 @@ func (c *ArtifactsDownloaderCommand) Execute(cliContext *cli.Context) {
 
 	// Download artifacts file
 	err = c.doRetry(func(retry int) error {
-		return c.download(file.Name(), retry)
+		return c.download(ctx, file.Name(), retry)
 	})
 	if err != nil {
 		logrus.Fatalln(err)

@@ -1204,17 +1204,17 @@ func NewPatchTraceResult(sentOffset int, state PatchState, newUpdateInterval int
 
 type Network interface {
 	SetConnectionMaxAge(time.Duration)
-	RegisterRunner(config RunnerCredentials, parameters RegisterRunnerParameters) *RegisterRunnerResponse
-	VerifyRunner(config RunnerCredentials, systemID string) *VerifyRunnerResponse
-	UnregisterRunner(config RunnerCredentials) bool
-	UnregisterRunnerManager(config RunnerCredentials, systemID string) bool
-	ResetToken(runner RunnerCredentials, systemID string) *ResetTokenResponse
-	ResetTokenWithPAT(runner RunnerCredentials, systemID string, pat string) *ResetTokenResponse
+	RegisterRunner(ctx context.Context, config RunnerCredentials, parameters RegisterRunnerParameters) *RegisterRunnerResponse
+	VerifyRunner(ctx context.Context, config RunnerCredentials, systemID string) *VerifyRunnerResponse
+	UnregisterRunner(ctx context.Context, config RunnerCredentials) bool
+	UnregisterRunnerManager(ctx context.Context, config RunnerCredentials, systemID string) bool
+	ResetToken(ctx context.Context, runner RunnerCredentials, systemID string) *ResetTokenResponse
+	ResetTokenWithPAT(ctx context.Context, runner RunnerCredentials, systemID string, pat string) *ResetTokenResponse
 	RequestJob(ctx context.Context, config RunnerConfig, sessionInfo *SessionInfo) (*JobResponse, bool)
-	UpdateJob(config RunnerConfig, jobCredentials *JobCredentials, jobInfo UpdateJobInfo) UpdateJobResult
-	PatchTrace(config RunnerConfig, jobCredentials *JobCredentials, content []byte,
+	UpdateJob(ctx context.Context, config RunnerConfig, jobCredentials *JobCredentials, jobInfo UpdateJobInfo) UpdateJobResult
+	PatchTrace(ctx context.Context, config RunnerConfig, jobCredentials *JobCredentials, content []byte,
 		startOffset int, debugModeEnabled bool) PatchTraceResult
-	DownloadArtifacts(config JobCredentials, artifactsFile io.WriteCloser, directDownload *bool) DownloadState
-	UploadRawArtifacts(config JobCredentials, bodyProvider ContentProvider, options ArtifactsOptions) (UploadState, string)
-	ProcessJob(config RunnerConfig, buildCredentials *JobCredentials) (JobTrace, error)
+	DownloadArtifacts(ctx context.Context, config JobCredentials, artifactsFile io.WriteCloser, directDownload *bool) DownloadState
+	UploadRawArtifacts(ctx context.Context, config JobCredentials, bodyProvider ContentProvider, options ArtifactsOptions) (UploadState, string)
+	ProcessJob(ctx context.Context, config RunnerConfig, buildCredentials *JobCredentials) (JobTrace, error)
 }

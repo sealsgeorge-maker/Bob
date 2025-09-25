@@ -2,6 +2,7 @@ package commands
 
 import (
 	"bufio"
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -240,11 +241,11 @@ func (s *RegisterCommand) askSSHLogin() {
 	)
 }
 
-func (s *RegisterCommand) verifyRunner() {
+func (s *RegisterCommand) verifyRunner(ctx context.Context) {
 	// If a runner authentication token is specified in place of a registration token, let's accept it and process it as
 	// an authentication token. This allows for an easier transition for users by simply replacing the
 	// registration token with the new authentication token.
-	result := s.network.VerifyRunner(s.RunnerCredentials, s.SystemID)
+	result := s.network.VerifyRunner(ctx, s.RunnerCredentials, s.SystemID)
 	if result == nil || result.ID == 0 {
 		logrus.Panicln("Failed to verify the runner.")
 	}
@@ -254,13 +255,13 @@ func (s *RegisterCommand) verifyRunner() {
 	s.registered = true
 }
 
-func (s *RegisterCommand) askRunner(cfg *common.Config) {
+func (s *RegisterCommand) askRunner(ctx context.Context, cfg *common.Config) {
 	s.URL = s.ask("url", "Enter the GitLab instance URL (for example, https://gitlab.com/):")
 
 	if s.Token != "" && !s.tokenIsRunnerToken() {
 		logrus.Infoln("Token specified trying to verify runner...")
 		logrus.Warningln("If you want to register use the '-r' instead of '-t'.")
-		if s.network.VerifyRunner(s.RunnerCredentials, s.SystemID) == nil {
+		if s.network.VerifyRunner(ctx, s.RunnerCredentials, s.SystemID) == nil {
 			logrus.Panicln("Failed to verify the runner. You may be having network problems.")
 		}
 		return
@@ -272,7 +273,7 @@ func (s *RegisterCommand) askRunner(cfg *common.Config) {
 
 	if !s.tokenIsRunnerToken() {
 		s.Name = s.ask("name", "Enter a description for the runner:")
-		s.doLegacyRegisterRunner()
+		s.doLegacyRegisterRunner(ctx)
 		return
 	}
 
@@ -283,11 +284,11 @@ func (s *RegisterCommand) askRunner(cfg *common.Config) {
 	// when a runner authentication token is specified as a registration token, certain arguments are reserved to the server
 	s.ensureServerConfigArgsEmpty()
 
-	s.verifyRunner()
+	s.verifyRunner(ctx)
 	s.Name = s.ask("name", "Enter a name for the runner. This is stored only in the local config.toml file:")
 }
 
-func (s *RegisterCommand) doLegacyRegisterRunner() {
+func (s *RegisterCommand) doLegacyRegisterRunner(ctx context.Context) {
 	s.TagList = s.ask("tag-list", "Enter tags for the runner (comma-separated):", true)
 	s.MaintenanceNote = s.ask("maintenance-note", "Enter optional maintenance note for the runner:", true)
 
@@ -314,7 +315,7 @@ func (s *RegisterCommand) doLegacyRegisterRunner() {
 		)
 	}
 
-	result := s.network.RegisterRunner(s.RunnerCredentials, parameters)
+	result := s.network.RegisterRunner(ctx, s.RunnerCredentials, parameters)
 	// golangci-lint doesn't recognize logrus.Panicln() call as breaking the execution
 	// flow which causes the following assignment to throw false-positive report for
 	// 'SA5011: possible nil pointer dereference'
@@ -420,10 +421,10 @@ func setFipsHelperImageFlavor(cfg *common.RunnerConfig, fipsEnabled func() bool)
 	}
 }
 
-func (s *RegisterCommand) Execute(context *cli.Context) {
+func (s *RegisterCommand) Execute(cliContext *cli.Context) {
 	userModeWarning(true)
 
-	s.context = context
+	s.context = cliContext
 	validAccessLevels := []AccessLevel{NotProtected, RefProtected}
 	if !accessLevelValid(validAccessLevels, AccessLevel(s.AccessLevel)) {
 		logrus.Panicln("Given access-level is not valid. " +
@@ -432,13 +433,15 @@ func (s *RegisterCommand) Execute(context *cli.Context) {
 
 	s.mergeTemplate()
 
+	ctx := context.Background()
+
 	cfg := configfile.New(s.ConfigFile)
 	if err := cfg.Load(configfile.WithMutateOnLoad(func(config *common.Config) error {
 		s.SystemID = cfg.SystemID()
-		s.askRunner(config)
+		s.askRunner(ctx, config)
 
 		if !s.LeaveRunner {
-			defer s.unregisterRunnerFunc()()
+			defer s.unregisterRunnerFunc(ctx)()
 		}
 
 		s.askExecutor()
@@ -480,13 +483,13 @@ func (s *RegisterCommand) Execute(context *cli.Context) {
 	logrus.Printf("Configuration (with the authentication token) was saved in %q", s.ConfigFile)
 }
 
-func (s *RegisterCommand) unregisterRunnerFunc() func() {
+func (s *RegisterCommand) unregisterRunnerFunc(ctx context.Context) func() {
 	signals := make(chan os.Signal, 1)
 	signal.Notify(signals, os.Interrupt)
 
 	go func() {
 		signal := <-signals
-		s.unregisterRunner()
+		s.unregisterRunner(ctx)
 		logrus.Fatalf("RECEIVED SIGNAL: %v", signal)
 	}()
 
@@ -494,7 +497,7 @@ func (s *RegisterCommand) unregisterRunnerFunc() func() {
 		// De-register runner on panic
 		if r := recover(); r != nil {
 			if s.registered {
-				s.unregisterRunner()
+				s.unregisterRunner(ctx)
 			}
 
 			// pass panic to next defer
@@ -503,11 +506,11 @@ func (s *RegisterCommand) unregisterRunnerFunc() func() {
 	}
 }
 
-func (s *RegisterCommand) unregisterRunner() {
+func (s *RegisterCommand) unregisterRunner(ctx context.Context) {
 	if s.tokenIsRunnerToken() {
-		s.network.UnregisterRunnerManager(s.RunnerCredentials, s.SystemID)
+		s.network.UnregisterRunnerManager(ctx, s.RunnerCredentials, s.SystemID)
 	} else {
-		s.network.UnregisterRunner(s.RunnerCredentials)
+		s.network.UnregisterRunner(ctx, s.RunnerCredentials)
 	}
 }
 

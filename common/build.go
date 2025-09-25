@@ -156,7 +156,7 @@ type Build struct {
 	finishedAt time.Time
 
 	Referees         []referees.Referee
-	ArtifactUploader func(config JobCredentials, bodyProvider ContentProvider, options ArtifactsOptions) (UploadState, string)
+	ArtifactUploader func(ctx context.Context, config JobCredentials, bodyProvider ContentProvider, options ArtifactsOptions) (UploadState, string)
 
 	urlHelper urlHelper
 
@@ -708,7 +708,7 @@ func (b *Build) executeUploadReferees(ctx context.Context, startTime, endTime ti
 		}
 
 		// referee ran successfully, upload its results to GitLab as an artifact
-		b.ArtifactUploader(jobCredentials, bodyProvider, ArtifactsOptions{
+		b.ArtifactUploader(ctx, jobCredentials, bodyProvider, ArtifactsOptions{
 			BaseName: referee.ArtifactBaseName(),
 			Type:     referee.ArtifactType(),
 			Format:   ArtifactFormat(referee.ArtifactFormat()),

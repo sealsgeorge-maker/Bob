@@ -1,11 +1,13 @@
 package common
 
-func ResetToken(network Network, runner *RunnerCredentials, systemID string, pat string) bool {
+import "context"
+
+func ResetToken(ctx context.Context, network Network, runner *RunnerCredentials, systemID string, pat string) bool {
 	var res *ResetTokenResponse
 	if pat == "" {
-		res = network.ResetToken(*runner, systemID)
+		res = network.ResetToken(ctx, *runner, systemID)
 	} else {
-		res = network.ResetTokenWithPAT(*runner, systemID, pat)
+		res = network.ResetTokenWithPAT(ctx, *runner, systemID, pat)
 	}
 
 	if res == nil {

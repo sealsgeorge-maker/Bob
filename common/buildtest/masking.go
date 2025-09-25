@@ -71,7 +71,7 @@ func testBuildWithMasking(t *testing.T, config *common.RunnerConfig, setup Build
 	require.NoError(t, err)
 	defer buf.Close()
 
-	err = build.Run(&common.Config{}, &common.Trace{Writer: buf})
+	err = build.Run(t.Context(), &common.Config{}, &common.Trace{Writer: buf})
 	assert.NoError(t, err)
 
 	buf.Finish()

@@ -1,6 +1,7 @@
 package commands
 
 import (
+	"context"
 	"log"
 
 	"github.com/sirupsen/logrus"
@@ -26,7 +27,7 @@ type ResetTokenCommand struct {
 func (c *ResetTokenCommand) resetAllRunnerTokens(cfg *common.Config) {
 	logrus.Warningln("Resetting all runner authentication tokens")
 	for _, r := range cfg.Runners {
-		if !common.ResetToken(c.network, &r.RunnerCredentials, "", c.PAT) {
+		if !common.ResetToken(context.TODO(), c.network, &r.RunnerCredentials, "", c.PAT) {
 			logrus.WithField("name", r.Name).Errorln("Failed to reset runner authentication token")
 		}
 	}
@@ -44,7 +45,7 @@ func (c *ResetTokenCommand) resetSingleRunnerToken(cfg *common.Config) bool {
 	}
 
 	// Reset Token of the runner
-	if !common.ResetToken(c.network, runnerCredentials, "", c.PAT) {
+	if !common.ResetToken(context.TODO(), c.network, runnerCredentials, "", c.PAT) {
 		logrus.WithFields(logrus.Fields{
 			"name": c.Name,
 			"id":   c.ID,

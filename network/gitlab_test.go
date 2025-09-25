@@ -6,6 +6,7 @@ import (
 	"bufio"
 	"bytes"
 	"cmp"
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -244,6 +245,7 @@ func TestGitLabClient_RegisterRunner(t *testing.T) {
 
 			// Act
 			res := glc.RegisterRunner(
+				t.Context(),
 				RunnerCredentials{
 					URL:            tc.gitlabURL,
 					Token:          tc.token,
@@ -303,6 +305,7 @@ func TestGitLabClient_RegisterRunner_OnRunnerLimitHit(t *testing.T) {
 
 			// Act
 			res := c.RegisterRunner(
+				t.Context(),
 				validToken,
 				RegisterRunnerParameters{
 					Description: "test",
@@ -420,7 +423,7 @@ func TestGitLabClient_UnregisterRunner(t *testing.T) {
 			glc := NewGitLabClient()
 
 			// Act
-			state := glc.UnregisterRunner(RunnerCredentials{
+			state := glc.UnregisterRunner(t.Context(), RunnerCredentials{
 				URL:   tc.gitlabURL,
 				Token: tc.token,
 			})
@@ -518,7 +521,7 @@ func TestUnregisterRunnerManager(t *testing.T) {
 			glc := NewGitLabClient()
 
 			// Act
-			state := glc.UnregisterRunnerManager(RunnerCredentials{
+			state := glc.UnregisterRunnerManager(t.Context(), RunnerCredentials{
 				URL:   tc.gitlabURL,
 				Token: tc.token,
 			}, "s_some_system_id")
@@ -647,7 +650,7 @@ func TestVerifyRunnerOnLegacyServer(t *testing.T) {
 			logger, hook := test.NewNullLogger()
 			logger.SetLevel(logrus.InfoLevel)
 
-			res := c.VerifyRunner(RunnerCredentials{URL: tc.url, Token: tc.token, Logger: logger}, "")
+			res := c.VerifyRunner(t.Context(), RunnerCredentials{URL: tc.url, Token: tc.token, Logger: logger}, "")
 
 			if tc.expectedNil {
 				assert.Nil(t, res)
@@ -726,7 +729,7 @@ func TestVerifyRunner(t *testing.T) {
 			logger, hook := test.NewNullLogger()
 			logger.SetLevel(logrus.InfoLevel)
 
-			res := c.VerifyRunner(RunnerCredentials{URL: tc.url, Token: tc.token, Logger: logger}, "")
+			res := c.VerifyRunner(t.Context(), RunnerCredentials{URL: tc.url, Token: tc.token, Logger: logger}, "")
 
 			if tc.expectedNil {
 				assert.Nil(t, res)
@@ -857,7 +860,7 @@ func TestGitlabClient_ResetToken(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			logger, hook := test.NewNullLogger()
 			logger.SetLevel(logrus.InfoLevel)
-			res := c.ResetToken(RunnerCredentials{
+			res := c.ResetToken(t.Context(), RunnerCredentials{
 				Token:          tc.token,
 				URL:            s.URL,
 				TokenExpiresAt: tc.expiresAt,
@@ -1031,7 +1034,7 @@ func TestGitLabClient_ResetTokenWithPAT(t *testing.T) {
 			logger, hook := test.NewNullLogger()
 			logger.SetLevel(logrus.InfoLevel)
 
-			res := c.ResetTokenWithPAT(RunnerCredentials{
+			res := c.ResetTokenWithPAT(t.Context(), RunnerCredentials{
 				ID:             tc.runnerCreds.ID,
 				URL:            tc.runnerCreds.URL,
 				Token:          tc.runnerCreds.Token,
@@ -1562,7 +1565,7 @@ func TestUpdateJob(t *testing.T) {
 			h := newLogHook(logrus.InfoLevel)
 			logrus.AddHook(&h)
 
-			result := c.UpdateJob(config, jobCredentials, tc.updateJobInfo)
+			result := c.UpdateJob(t.Context(), config, jobCredentials, tc.updateJobInfo)
 			assert.Equal(t, tc.updateJobResult, result, tn)
 
 			entriesLen := 1
@@ -1745,7 +1748,7 @@ func TestUpdateJobAsKeepAlive(t *testing.T) {
 			h := newLogHook(logrus.InfoLevel, logrus.WarnLevel)
 			logrus.AddHook(&h)
 
-			result := c.UpdateJob(config, jobCredentials, tc.updateJobInfo)
+			result := c.UpdateJob(t.Context(), config, jobCredentials, tc.updateJobInfo)
 			assert.Equal(t, tc.updateJobResult, result)
 			require.Len(t, h.entries, len(tc.expectedLogs))
 			for i, l := range tc.expectedLogs {
@@ -1767,10 +1770,10 @@ var patchTraceContent = []byte("trace trace trace")
 func getPatchServer(
 	tb testing.TB,
 	handler func(
-		w http.ResponseWriter,
-		r *http.Request,
-		body []byte,
-		offset, limit int),
+	w http.ResponseWriter,
+	r *http.Request,
+	body []byte,
+	offset, limit int),
 ) (*httptest.Server, *GitLabClient, RunnerConfig) {
 	patchHandler := func(w http.ResponseWriter, r *http.Request) {
 		assert.NotEmpty(tb, r.Header.Get(correlationIDHeader))
@@ -1821,7 +1824,7 @@ func TestUnknownPatchTrace(t *testing.T) {
 	server, client, config := getPatchServer(t, handler)
 	defer server.Close()
 
-	result := client.PatchTrace(config, &JobCredentials{ID: 1, Token: patchToken}, patchTraceContent, 0, false)
+	result := client.PatchTrace(t.Context(), config, &JobCredentials{ID: 1, Token: patchToken}, patchTraceContent, 0, false)
 	assert.Equal(t, PatchNotFound, result.State)
 }
 
@@ -1833,7 +1836,7 @@ func TestForbiddenPatchTrace(t *testing.T) {
 	server, client, config := getPatchServer(t, handler)
 	defer server.Close()
 
-	result := client.PatchTrace(config, &JobCredentials{ID: 1, Token: patchToken}, patchTraceContent, 0, false)
+	result := client.PatchTrace(t.Context(), config, &JobCredentials{ID: 1, Token: patchToken}, patchTraceContent, 0, false)
 	assert.Equal(t, PatchAbort, result.State)
 }
 
@@ -1876,6 +1879,7 @@ func TestPatchTrace(t *testing.T) {
 			logrus.AddHook(&h)
 
 			result := client.PatchTrace(
+				t.Context(),
 				config, &JobCredentials{ID: 1, Token: patchToken}, patchTraceContent, 0, false,
 			)
 			assert.Equal(t, tt.expectedResult.State, result.State)
@@ -1883,6 +1887,7 @@ func TestPatchTrace(t *testing.T) {
 			assert.Equal(t, len(patchTraceContent), result.SentOffset)
 
 			result = client.PatchTrace(
+				t.Context(),
 				config, &JobCredentials{ID: 1, Token: patchToken}, patchTraceContent[3:], 3, false,
 			)
 			assert.Equal(t, tt.expectedResult.State, result.State)
@@ -1890,6 +1895,7 @@ func TestPatchTrace(t *testing.T) {
 			assert.Equal(t, len(patchTraceContent), result.SentOffset)
 
 			result = client.PatchTrace(
+				t.Context(),
 				config, &JobCredentials{ID: 1, Token: patchToken}, patchTraceContent[3:10], 3, false,
 			)
 			assert.Equal(t, tt.expectedResult.State, result.State)
@@ -1962,16 +1968,19 @@ func TestRangeMismatchPatchTrace(t *testing.T) {
 			logrus.AddHook(&h)
 
 			result := client.PatchTrace(
+				t.Context(),
 				config, &JobCredentials{ID: 1, Token: patchToken}, patchTraceContent[11:], 11, false,
 			)
 			assert.Equal(t, PatchTraceResult{State: PatchRangeMismatch, SentOffset: 10}, result)
 
 			result = client.PatchTrace(
+				t.Context(),
 				config, &JobCredentials{ID: 1, Token: patchToken}, patchTraceContent[15:], 15, false,
 			)
 			assert.Equal(t, PatchTraceResult{State: PatchRangeMismatch, SentOffset: 10}, result)
 
 			result = client.PatchTrace(
+				t.Context(),
 				config, &JobCredentials{ID: 1, Token: patchToken}, patchTraceContent[5:], 5, false,
 			)
 			assert.Equal(t, tt.expectedResult, result)
@@ -1994,7 +2003,7 @@ func TestJobFailedStatePatchTrace(t *testing.T) {
 	server, client, config := getPatchServer(t, handler)
 	defer server.Close()
 
-	result := client.PatchTrace(config, &JobCredentials{ID: 1, Token: patchToken}, patchTraceContent, 0, false)
+	result := client.PatchTrace(t.Context(), config, &JobCredentials{ID: 1, Token: patchToken}, patchTraceContent, 0, false)
 	assert.Equal(t, PatchAbort, result.State)
 }
 
@@ -2004,7 +2013,7 @@ func TestPatchTraceCantConnect(t *testing.T) {
 	server, client, config := getPatchServer(t, handler)
 	server.Close()
 
-	result := client.PatchTrace(config, &JobCredentials{ID: 1, Token: patchToken}, patchTraceContent, 0, false)
+	result := client.PatchTrace(t.Context(), config, &JobCredentials{ID: 1, Token: patchToken}, patchTraceContent, 0, false)
 	assert.Equal(t, PatchFailed, result.State)
 }
 
@@ -2134,6 +2143,7 @@ func TestPatchTraceUpdatedTrace(t *testing.T) {
 
 			traceContent = append(traceContent, update.traceUpdate...)
 			result := client.PatchTrace(
+				t.Context(),
 				config, &JobCredentials{ID: 1, Token: patchToken},
 				traceContent[sentTrace:], sentTrace, false,
 			)
@@ -2232,7 +2242,7 @@ func TestPatchTraceContentRangeAndLength(t *testing.T) {
 			h := newLogHook(logrus.InfoLevel)
 			logrus.AddHook(&h)
 
-			result := client.PatchTrace(config, &JobCredentials{ID: 1, Token: patchToken}, test.trace, 0, false)
+			result := client.PatchTrace(t.Context(), config, &JobCredentials{ID: 1, Token: patchToken}, test.trace, 0, false)
 			assert.Equal(t, test.expectedResult, result)
 			require.Len(t, h.entries, 1)
 			if test.expectedContentRange == "" || test.expectedContentLength == 0 {
@@ -2267,7 +2277,7 @@ func TestPatchTraceContentRangeHeaderValues(t *testing.T) {
 	h := newLogHook(logrus.InfoLevel)
 	logrus.AddHook(&h)
 
-	client.PatchTrace(config, &JobCredentials{ID: 1, Token: patchToken}, patchTraceContent, 0, false)
+	client.PatchTrace(t.Context(), config, &JobCredentials{ID: 1, Token: patchToken}, patchTraceContent, 0, false)
 	require.Len(t, h.entries, 1)
 	assert.Equal(t, "Appending trace to coordinator...ok", h.entries[0].Message)
 }
@@ -2284,11 +2294,11 @@ func TestPatchTraceUrlParams(t *testing.T) {
 	server, client, config := getPatchServer(t, handler)
 	defer server.Close()
 
-	result := client.PatchTrace(config, &JobCredentials{ID: 1, Token: patchToken}, patchTraceContent, 0, false)
+	result := client.PatchTrace(t.Context(), config, &JobCredentials{ID: 1, Token: patchToken}, patchTraceContent, 0, false)
 	assert.Equal(t, PatchSucceeded, result.State)
 
 	expected = "debug_trace=true"
-	result = client.PatchTrace(config, &JobCredentials{ID: 1, Token: patchToken}, patchTraceContent, 0, true)
+	result = client.PatchTrace(t.Context(), config, &JobCredentials{ID: 1, Token: patchToken}, patchTraceContent, 0, true)
 	assert.Equal(t, PatchSucceeded, result.State)
 }
 
@@ -2351,7 +2361,7 @@ func TestUpdateIntervalHeaderHandling(t *testing.T) {
 				h := newLogHook(logrus.InfoLevel, logrus.WarnLevel)
 				logrus.AddHook(&h)
 
-				result := NewGitLabClient().UpdateJob(config, &JobCredentials{ID: 10}, UpdateJobInfo{State: "success"})
+				result := NewGitLabClient().UpdateJob(t.Context(), config, &JobCredentials{ID: 10}, UpdateJobInfo{State: "success"})
 				assert.Equal(t, tc.expectedUpdateInterval, result.NewUpdateInterval)
 				expectedLogs := []logrus.Entry{
 					{
@@ -2394,6 +2404,7 @@ func TestUpdateIntervalHeaderHandling(t *testing.T) {
 				logrus.AddHook(&h)
 
 				result := client.PatchTrace(
+					t.Context(),
 					config, &JobCredentials{ID: 1, Token: patchToken}, patchTraceContent, 0, false,
 				)
 				assert.Equal(t, tc.expectedUpdateInterval, result.NewUpdateInterval)
@@ -2445,7 +2456,7 @@ func TestAbortedPatchTrace(t *testing.T) {
 			h := newLogHook(tc.expectedLogEntry.Level)
 			logrus.AddHook(&h)
 
-			result := client.PatchTrace(config, &JobCredentials{ID: 1, Token: patchToken}, patchTraceContent, 0, false)
+			result := client.PatchTrace(t.Context(), config, &JobCredentials{ID: 1, Token: patchToken}, patchTraceContent, 0, false)
 			assert.Equal(t, tc.expectedResult, result)
 			require.Len(t, h.entries, 1)
 			assert.Equal(t, tc.expectedLogEntry.Message, h.entries[0].Message)
@@ -2552,6 +2563,7 @@ func testArtifactsUploadHandler(w http.ResponseWriter, r *http.Request, t *testi
 }
 
 func uploadArtifacts(
+	ctx context.Context,
 	client *GitLabClient,
 	config JobCredentials,
 	artifactsFile,
@@ -2590,7 +2602,7 @@ func uploadArtifacts(
 		Type:               artifactType,
 		LogResponseDetails: logResponseDetails,
 	}
-	return client.UploadRawArtifacts(config, bodyProvider, options)
+	return client.UploadRawArtifacts(ctx, config, bodyProvider, options)
 }
 
 func TestArtifactsUpload(t *testing.T) {
@@ -2795,7 +2807,7 @@ func TestArtifactsUpload(t *testing.T) {
 
 					filename := cmp.Or(test.overwriteFileName, tempFile.Name())
 
-					state, location := uploadArtifacts(c, config, filename, test.artifactType, test.artifactFormat, withRespDetails)
+					state, location := uploadArtifacts(t.Context(), c, config, filename, test.artifactType, test.artifactFormat, withRespDetails)
 					assert.Equal(t, test.expectedUploadState, state, "wrong upload state")
 					assert.Equal(t, test.expectedLocation, location, "wrong location")
 
@@ -3041,7 +3053,7 @@ func TestArtifactsDownload(t *testing.T) {
 
 			buf := bufio.NewWriter(file)
 
-			state := c.DownloadArtifacts(tc.credentials, &nopWriteCloser{w: buf}, tc.directDownload)
+			state := c.DownloadArtifacts(t.Context(), tc.credentials, &nopWriteCloser{w: buf}, tc.directDownload)
 			require.Equal(t, tc.expectedState, state)
 
 			if tc.expectedArtifact == "" {
@@ -3155,7 +3167,7 @@ func TestAddCorrelationIDHeader(t *testing.T) {
 
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
-			headers, correlationID := addCorrelationID(tc.header)
+			headers, correlationID := addCorrelationID(t.Context(), tc.header)
 
 			assert.NotNil(t, headers)
 			assert.NotEmpty(t, correlationID)

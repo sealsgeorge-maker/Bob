@@ -6,6 +6,7 @@ import (
 	"archive/zip"
 	"bytes"
 	"compress/gzip"
+	"context"
 	"io"
 	"os"
 	"testing"
@@ -37,6 +38,7 @@ type testNetwork struct {
 }
 
 func (m *testNetwork) DownloadArtifacts(
+	ctx context.Context,
 	config common.JobCredentials,
 	artifactsFile io.WriteCloser,
 	directDownload *bool,
@@ -121,6 +123,7 @@ func (m *testNetwork) consumeRawUpload(reader io.Reader) common.UploadState {
 }
 
 func (m *testNetwork) UploadRawArtifacts(
+	ctx context.Context,
 	config common.JobCredentials,
 	bodyProvider common.ContentProvider,
 	options common.ArtifactsOptions,
