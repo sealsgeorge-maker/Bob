@@ -54,7 +54,7 @@ func ignoreOptionalTouchJob(mockNetwork *common.MockNetwork) {
 	touchMatcher := generateJobInfoMatcher(jobCredentials.ID, common.Running, "")
 
 	// due to timing the `trace.touchJob()` can be executed
-	mockNetwork.On("UpdateJob", jobConfig, jobCredentials, touchMatcher).
+	mockNetwork.On("UpdateJob", mock.Anything, jobConfig, jobCredentials, touchMatcher).
 		Return(common.UpdateJobResult{State: common.UpdateSucceeded}).Maybe()
 }
 
@@ -73,7 +73,7 @@ func TestIgnoreStatusChange(t *testing.T) {
 	mockNetwork := common.NewMockNetwork(t)
 
 	// expect to receive just one status
-	mockNetwork.On("UpdateJob", jobConfig, jobCredentials, jobInfoMatcher).
+	mockNetwork.On("UpdateJob", mock.Anything, jobConfig, jobCredentials, jobInfoMatcher).
 		Return(common.UpdateJobResult{State: common.UpdateSucceeded}).Once()
 
 	b, err := newTestJobTrace(t, mockNetwork, jobConfig)
@@ -97,11 +97,11 @@ func TestTouchJobAbort(t *testing.T) {
 	mockNetwork := common.NewMockNetwork(t)
 
 	// abort while running
-	mockNetwork.On("UpdateJob", jobConfig, jobCredentials, keepAliveUpdateMatcher).
+	mockNetwork.On("UpdateJob", mock.Anything, jobConfig, jobCredentials, keepAliveUpdateMatcher).
 		Return(common.UpdateJobResult{State: common.UpdateAbort}).Once()
 
 	// try to send status at least once more
-	mockNetwork.On("UpdateJob", jobConfig, jobCredentials, updateMatcher).
+	mockNetwork.On("UpdateJob", mock.Anything, jobConfig, jobCredentials, updateMatcher).
 		Return(common.UpdateJobResult{State: common.UpdateAbort}).Once()
 
 	b, err := newTestJobTrace(t, mockNetwork, jobConfig)
@@ -130,11 +130,11 @@ func TestTouchJobCancel(t *testing.T) {
 	mockNetwork := common.NewMockNetwork(t)
 
 	// cancel while running
-	mockNetwork.On("UpdateJob", jobConfig, jobCredentials, keepAliveUpdateMatcher).
+	mockNetwork.On("UpdateJob", mock.Anything, jobConfig, jobCredentials, keepAliveUpdateMatcher).
 		Return(common.UpdateJobResult{State: common.UpdateSucceeded, CancelRequested: true}).Once()
 
 	// try to send status at least once more
-	mockNetwork.On("UpdateJob", jobConfig, jobCredentials, updateMatcher).
+	mockNetwork.On("UpdateJob", mock.Anything, jobConfig, jobCredentials, updateMatcher).
 		Return(common.UpdateJobResult{State: common.UpdateSucceeded, CancelRequested: true}).Once()
 
 	b, err := newTestJobTrace(t, mockNetwork, jobConfig)
@@ -161,13 +161,13 @@ func TestSendPatchAbort(t *testing.T) {
 	// abort while running
 	// 1. on `incrementalUpdate() -> sendPatch()`
 	// 2. on `finalTraceUpdate() -> sendPatch()`
-	mockNetwork.On("PatchTrace", mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything).
+	mockNetwork.On("PatchTrace", mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything).
 		Return(common.NewPatchTraceResult(0, common.PatchAbort, 0)).Twice()
 
 	ignoreOptionalTouchJob(mockNetwork)
 
 	// try to send status at least once more
-	mockNetwork.On("UpdateJob", jobConfig, jobCredentials, updateMatcher).
+	mockNetwork.On("UpdateJob", mock.Anything, jobConfig, jobCredentials, updateMatcher).
 		Return(common.UpdateJobResult{State: common.UpdateAbort}).Once()
 
 	b, err := newTestJobTrace(t, mockNetwork, jobConfig)
@@ -204,7 +204,7 @@ func TestJobOutputLimit(t *testing.T) {
 	expectedLogLength := jobOutputLimit.OutputLimit*traceMessageSize + len(expectedLogLimitExceededMsg)
 
 	receivedTrace := bytes.NewBuffer([]byte{})
-	mockNetwork.On("PatchTrace", jobOutputLimit, jobCredentials, mock.Anything, mock.Anything, mock.Anything).
+	mockNetwork.On("PatchTrace", mock.Anything, jobOutputLimit, jobCredentials, mock.Anything, mock.Anything, mock.Anything).
 		Return(common.NewPatchTraceResult(expectedLogLength, common.PatchSucceeded, 0)).
 		Once().
 		Run(func(args mock.Arguments) {
@@ -213,7 +213,7 @@ func TestJobOutputLimit(t *testing.T) {
 			receivedTrace.Write(data)
 		})
 
-	mockNetwork.On("UpdateJob", jobOutputLimit, jobCredentials, updateMatcher).
+	mockNetwork.On("UpdateJob", mock.Anything, jobOutputLimit, jobCredentials, updateMatcher).
 		Return(common.UpdateJobResult{State: common.UpdateSucceeded}).Once()
 
 	b.start()
@@ -238,12 +238,12 @@ func TestJobFinishTraceUpdateRetry(t *testing.T) {
 	require.NoError(t, err)
 
 	// accept just 3 bytes
-	mockNetwork.On("PatchTrace", jobConfig, jobCredentials, []byte("My trace send"), 0, false).
+	mockNetwork.On("PatchTrace", mock.Anything, jobConfig, jobCredentials, []byte("My trace send"), 0, false).
 		Return(common.NewPatchTraceResult(3, common.PatchSucceeded, 0)).
 		Once()
 
 	// retry when trying to send next bytes
-	mockNetwork.On("PatchTrace", jobConfig, jobCredentials, []byte("trace send"), 3, false).
+	mockNetwork.On("PatchTrace", mock.Anything, jobConfig, jobCredentials, []byte("trace send"), 3, false).
 		Return(common.NewPatchTraceResult(0, common.PatchFailed, 0)).
 		Run(func(args mock.Arguments) {
 			// Ensure that short interval is used on retry to speed-up test
@@ -252,21 +252,21 @@ func TestJobFinishTraceUpdateRetry(t *testing.T) {
 		Once()
 
 	// accept 6 more bytes
-	mockNetwork.On("PatchTrace", jobConfig, jobCredentials, []byte("trace send"), 3, false).
+	mockNetwork.On("PatchTrace", mock.Anything, jobConfig, jobCredentials, []byte("trace send"), 3, false).
 		Return(common.NewPatchTraceResult(9, common.PatchSucceeded, 0)).
 		Once()
 
 	// restart most of trace
-	mockNetwork.On("PatchTrace", jobConfig, jobCredentials, []byte("send"), 9, false).
+	mockNetwork.On("PatchTrace", mock.Anything, jobConfig, jobCredentials, []byte("send"), 9, false).
 		Return(common.NewPatchTraceResult(6, common.PatchRangeMismatch, 0)).
 		Once()
 
 	// accept rest of trace
-	mockNetwork.On("PatchTrace", jobConfig, jobCredentials, []byte("ce send"), 6, false).
+	mockNetwork.On("PatchTrace", mock.Anything, jobConfig, jobCredentials, []byte("ce send"), 6, false).
 		Return(common.NewPatchTraceResult(13, common.PatchSucceeded, 0)).
 		Once()
 
-	mockNetwork.On("UpdateJob", jobConfig, jobCredentials, updateMatcher).
+	mockNetwork.On("UpdateJob", mock.Anything, jobConfig, jobCredentials, updateMatcher).
 		Return(common.UpdateJobResult{State: common.UpdateSucceeded}).
 		Once()
 
@@ -284,19 +284,19 @@ func TestJobDelayedTraceProcessingWithRejection(t *testing.T) {
 
 	receiveTraceInChunks := func() {
 		// accept just 10 bytes
-		mockNetwork.On("PatchTrace", jobConfig, jobCredentials, []byte("My trace s"), 0, false).
+		mockNetwork.On("PatchTrace", mock.Anything, jobConfig, jobCredentials, []byte("My trace s"), 0, false).
 			Return(common.NewPatchTraceResult(10, common.PatchSucceeded, 1)).
 			Once()
 
 		// accept next 3 bytes
-		mockNetwork.On("PatchTrace", jobConfig, jobCredentials, []byte("end"), 10, false).
+		mockNetwork.On("PatchTrace", mock.Anything, jobConfig, jobCredentials, []byte("end"), 10, false).
 			Return(common.NewPatchTraceResult(13, common.PatchSucceeded, 1)).
 			Once()
 	}
 
 	respondNotYetCompleted := func() {
 		// send back that job was not accepted twice
-		mockNetwork.On("UpdateJob", jobConfig, jobCredentials, updateMatcher).
+		mockNetwork.On("UpdateJob", mock.Anything, jobConfig, jobCredentials, updateMatcher).
 			Return(common.UpdateJobResult{
 				State:             common.UpdateAcceptedButNotCompleted,
 				NewUpdateInterval: 1,
@@ -305,7 +305,7 @@ func TestJobDelayedTraceProcessingWithRejection(t *testing.T) {
 	}
 
 	requestResetContent := func() {
-		mockNetwork.On("UpdateJob", jobConfig, jobCredentials, updateMatcher).
+		mockNetwork.On("UpdateJob", mock.Anything, jobConfig, jobCredentials, updateMatcher).
 			Return(common.UpdateJobResult{
 				State:             common.UpdateTraceValidationFailed,
 				NewUpdateInterval: 1,
@@ -314,7 +314,7 @@ func TestJobDelayedTraceProcessingWithRejection(t *testing.T) {
 	}
 
 	acceptTrace := func() {
-		mockNetwork.On("UpdateJob", jobConfig, jobCredentials, updateMatcher).
+		mockNetwork.On("UpdateJob", mock.Anything, jobConfig, jobCredentials, updateMatcher).
 			Return(common.UpdateJobResult{
 				State:             common.UpdateSucceeded,
 				NewUpdateInterval: 1,
@@ -358,18 +358,18 @@ func TestJobMaxTracePatchSize(t *testing.T) {
 	ignoreOptionalTouchJob(mockNetwork)
 
 	// expect just 5 bytes
-	mockNetwork.On("PatchTrace", jobConfig, jobCredentials, []byte("My tr"), 0, false).
+	mockNetwork.On("PatchTrace", mock.Anything, jobConfig, jobCredentials, []byte("My tr"), 0, false).
 		Return(common.NewPatchTraceResult(5, common.PatchSucceeded, 0)).Once()
 
 	// expect next 5 bytes
-	mockNetwork.On("PatchTrace", jobConfig, jobCredentials, []byte("ace s"), 5, false).
+	mockNetwork.On("PatchTrace", mock.Anything, jobConfig, jobCredentials, []byte("ace s"), 5, false).
 		Return(common.NewPatchTraceResult(10, common.PatchSucceeded, 0)).Once()
 
 	// expect last 3 bytes
-	mockNetwork.On("PatchTrace", jobConfig, jobCredentials, []byte("end"), 10, false).
+	mockNetwork.On("PatchTrace", mock.Anything, jobConfig, jobCredentials, []byte("end"), 10, false).
 		Return(common.NewPatchTraceResult(13, common.PatchSucceeded, 0)).Once()
 
-	mockNetwork.On("UpdateJob", jobConfig, jobCredentials, updateMatcher).
+	mockNetwork.On("UpdateJob", mock.Anything, jobConfig, jobCredentials, updateMatcher).
 		Return(common.UpdateJobResult{State: common.UpdateSucceeded}).Once()
 
 	b, err := newTestJobTrace(t, mockNetwork, jobConfig)
@@ -395,7 +395,7 @@ func TestJobFinishStatusUpdateRetry(t *testing.T) {
 	ignoreOptionalTouchJob(mockNetwork)
 
 	// fail job 5 times
-	mockNetwork.On("UpdateJob", jobConfig, jobCredentials, updateMatcher).
+	mockNetwork.On("UpdateJob", mock.Anything, jobConfig, jobCredentials, updateMatcher).
 		Return(common.UpdateJobResult{State: common.UpdateFailed}).
 		Run(func(args mock.Arguments) {
 			// Ensure that short interval is used on retry to speed-up test
@@ -404,7 +404,7 @@ func TestJobFinishStatusUpdateRetry(t *testing.T) {
 		Times(5)
 
 	// accept job
-	mockNetwork.On("UpdateJob", jobConfig, jobCredentials, updateMatcher).
+	mockNetwork.On("UpdateJob", mock.Anything, jobConfig, jobCredentials, updateMatcher).
 		Return(common.UpdateJobResult{State: common.UpdateSucceeded}).Once()
 
 	b.start()
@@ -422,14 +422,14 @@ func TestJobIncrementalPatchSend(t *testing.T) {
 
 	// ensure that PatchTrace gets executed first
 	wg.Add(1)
-	mockNetwork.On("PatchTrace", jobConfig, jobCredentials, []byte("123456789\n"), 0, false).
+	mockNetwork.On("PatchTrace", mock.Anything, jobConfig, jobCredentials, []byte("123456789\n"), 0, false).
 		Return(common.NewPatchTraceResult(10, common.PatchSucceeded, 0)).Once().
 		Run(func(args mock.Arguments) {
 			wg.Done()
 		})
 
 	// wait for the final `UpdateJob` to be executed
-	mockNetwork.On("UpdateJob", jobConfig, jobCredentials, finalUpdateMatcher).
+	mockNetwork.On("UpdateJob", mock.Anything, jobConfig, jobCredentials, finalUpdateMatcher).
 		Return(common.UpdateJobResult{State: common.UpdateSucceeded}).Once()
 
 	b, err := newTestJobTrace(t, mockNetwork, jobConfig)
@@ -452,14 +452,14 @@ func TestJobIncrementalStatusRefresh(t *testing.T) {
 
 	// ensure that incremental UpdateJob gets executed first
 	wg.Add(1)
-	mockNetwork.On("UpdateJob", jobConfig, jobCredentials, incrementalUpdateMatcher).
+	mockNetwork.On("UpdateJob", mock.Anything, jobConfig, jobCredentials, incrementalUpdateMatcher).
 		Return(common.UpdateJobResult{State: common.UpdateSucceeded}).Once().
 		Run(func(args mock.Arguments) {
 			wg.Done()
 		})
 
 	// wait for the final `UpdateJob` to be executed
-	mockNetwork.On("UpdateJob", jobConfig, jobCredentials, finalUpdateMatcher).
+	mockNetwork.On("UpdateJob", mock.Anything, jobConfig, jobCredentials, finalUpdateMatcher).
 		Return(common.UpdateJobResult{State: common.UpdateSucceeded}).Once()
 
 	b, err := newTestJobTrace(t, mockNetwork, jobConfig)
@@ -501,7 +501,7 @@ func TestCancelingJobIncrementalUpdate(t *testing.T) {
 
 			wg.Add(4)
 
-			mockNetwork.On("PatchTrace", jobConfig, jobCredentials, []byte("123456789\n"), 0, false).
+			mockNetwork.On("PatchTrace", mock.Anything, jobConfig, jobCredentials, []byte("123456789\n"), 0, false).
 				Return(common.PatchTraceResult{
 					SentOffset:      10,
 					CancelRequested: tt.patchCanceling,
@@ -513,14 +513,14 @@ func TestCancelingJobIncrementalUpdate(t *testing.T) {
 				Once()
 
 			keepAliveUpdateMatcher := generateJobInfoMatcher(jobCredentials.ID, common.Running, "")
-			mockNetwork.On("UpdateJob", jobConfig, jobCredentials, keepAliveUpdateMatcher).
+			mockNetwork.On("UpdateJob", mock.Anything, jobConfig, jobCredentials, keepAliveUpdateMatcher).
 				Return(common.UpdateJobResult{State: common.UpdateSucceeded, CancelRequested: true}).
 				Run(func(args mock.Arguments) {
 					wg.Done()
 				}).Twice()
 
 			// When `UpdateJob` requested cancelation we continue to send the trace.
-			mockNetwork.On("PatchTrace", jobConfig, jobCredentials, []byte("987654321\n"), 10, false).
+			mockNetwork.On("PatchTrace", mock.Anything, jobConfig, jobCredentials, []byte("987654321\n"), 10, false).
 				Return(common.PatchTraceResult{SentOffset: 20, CancelRequested: true, State: common.PatchSucceeded}).
 				Run(func(args mock.Arguments) {
 					wg.Done()
@@ -528,12 +528,12 @@ func TestCancelingJobIncrementalUpdate(t *testing.T) {
 				Once()
 
 			// We might get additional touch jobs calls we can ignore them.
-			mockNetwork.On("UpdateJob", jobConfig, jobCredentials, keepAliveUpdateMatcher).
+			mockNetwork.On("UpdateJob", mock.Anything, jobConfig, jobCredentials, keepAliveUpdateMatcher).
 				Return(common.UpdateJobResult{State: common.UpdateSucceeded, CancelRequested: true}).
 				Maybe()
 
 			// Wait for the final `UpdateJob` to be executed
-			mockNetwork.On("UpdateJob", jobConfig, jobCredentials, finalUpdateMatcher).
+			mockNetwork.On("UpdateJob", mock.Anything, jobConfig, jobCredentials, finalUpdateMatcher).
 				Return(common.UpdateJobResult{State: common.UpdateSucceeded}).Once()
 
 			b, err := newTestJobTrace(t, mockNetwork, jobConfig)
@@ -625,7 +625,7 @@ func TestUpdateIntervalChanges(t *testing.T) {
 				waitForPatch := new(sync.WaitGroup)
 				waitForPatch.Add(1)
 
-				client.On("PatchTrace", jobConfig, jobCredentials, []byte(testTrace), 0, mock.Anything).
+				client.On("PatchTrace", mock.Anything, jobConfig, jobCredentials, []byte(testTrace), 0, mock.Anything).
 					Return(common.NewPatchTraceResult(
 						len(testTrace),
 						tt.patchStateResponse,
@@ -638,7 +638,7 @@ func TestUpdateIntervalChanges(t *testing.T) {
 
 				if tt.patchStateResponse != common.PatchSucceeded {
 					// Ensure that if we test failure `PatchTrace` gets finally accepted
-					client.On("PatchTrace", mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything).
+					client.On("PatchTrace", mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything).
 						Return(common.NewPatchTraceResult(
 							len(testTrace),
 							common.PatchSucceeded,
@@ -649,7 +649,7 @@ func TestUpdateIntervalChanges(t *testing.T) {
 				// Ignore all subequent touch jobs
 				ignoreOptionalTouchJob(client)
 
-				client.On("UpdateJob", jobConfig, jobCredentials, finalUpdateMatcher).
+				client.On("UpdateJob", mock.Anything, jobConfig, jobCredentials, finalUpdateMatcher).
 					Return(common.UpdateJobResult{State: common.UpdateSucceeded}).
 					Once()
 
@@ -683,7 +683,7 @@ func TestUpdateIntervalChanges(t *testing.T) {
 				waitForTouchJob := new(sync.WaitGroup)
 				waitForTouchJob.Add(1)
 
-				client.On("UpdateJob", jobConfig, jobCredentials, touchUpdateMatcher).
+				client.On("UpdateJob", mock.Anything, jobConfig, jobCredentials, touchUpdateMatcher).
 					Return(common.UpdateJobResult{
 						State:             tt.updateStateResponse,
 						NewUpdateInterval: time.Duration(tt.requestedUpdateInterval) * time.Second,
@@ -693,7 +693,7 @@ func TestUpdateIntervalChanges(t *testing.T) {
 					}).
 					Once()
 
-				client.On("UpdateJob", jobConfig, jobCredentials, finalUpdateMatcher).
+				client.On("UpdateJob", mock.Anything, jobConfig, jobCredentials, finalUpdateMatcher).
 					Return(common.UpdateJobResult{State: common.UpdateSucceeded}).
 					Once()
 
@@ -726,7 +726,7 @@ func TestUpdateIntervalChanges(t *testing.T) {
 
 				ignoreOptionalTouchJob(client)
 
-				client.On("UpdateJob", jobConfig, jobCredentials, finalUpdateMatcher).
+				client.On("UpdateJob", mock.Anything, jobConfig, jobCredentials, finalUpdateMatcher).
 					Return(common.UpdateJobResult{
 						State:             tt.updateStateResponse,
 						NewUpdateInterval: time.Duration(tt.requestedUpdateInterval) * time.Second,
@@ -767,10 +767,10 @@ func TestJobChecksum(t *testing.T) {
 
 	mockNetwork := common.NewMockNetwork(t)
 
-	mockNetwork.On("PatchTrace", mock.Anything, mock.Anything, []byte(traceMessage[:maxTraceSize]), 0, false).
+	mockNetwork.On("PatchTrace", mock.Anything, mock.Anything, mock.Anything, []byte(traceMessage[:maxTraceSize]), 0, false).
 		Return(common.NewPatchTraceResult(24, common.PatchSucceeded, 0)).Once()
 
-	mockNetwork.On("UpdateJob", jobConfig, jobCredentials, expectedJobInfo).
+	mockNetwork.On("UpdateJob", mock.Anything, jobConfig, jobCredentials, expectedJobInfo).
 		Return(common.UpdateJobResult{State: common.UpdateSucceeded})
 
 	jobTrace, err := newTestJobTrace(t, mockNetwork, jobConfig)
@@ -798,10 +798,10 @@ func TestJobBytesize(t *testing.T) {
 
 	mockNetwork := common.NewMockNetwork(t)
 
-	mockNetwork.On("PatchTrace", mock.Anything, mock.Anything, []byte(traceMessage), 0, false).
+	mockNetwork.On("PatchTrace", mock.Anything, mock.Anything, mock.Anything, []byte(traceMessage), 0, false).
 		Return(common.NewPatchTraceResult(len(traceMessage), common.PatchSucceeded, 0)).Once()
 
-	mockNetwork.On("UpdateJob", jobConfig, jobCredentials, expectedJobInfo).
+	mockNetwork.On("UpdateJob", mock.Anything, jobConfig, jobCredentials, expectedJobInfo).
 		Return(common.UpdateJobResult{State: common.UpdateSucceeded})
 
 	jobTrace, err := newTestJobTrace(t, mockNetwork, jobConfig)
