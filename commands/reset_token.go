@@ -24,16 +24,16 @@ type ResetTokenCommand struct {
 	PAT        string `long:"pat" description:"Personal access token to use in lieu of runner's old authentication token"`
 }
 
-func (c *ResetTokenCommand) resetAllRunnerTokens(cfg *common.Config) {
+func (c *ResetTokenCommand) resetAllRunnerTokens(ctx context.Context, cfg *common.Config) {
 	logrus.Warningln("Resetting all runner authentication tokens")
 	for _, r := range cfg.Runners {
-		if !common.ResetToken(context.TODO(), c.network, &r.RunnerCredentials, "", c.PAT) {
+		if !common.ResetToken(ctx, c.network, &r.RunnerCredentials, "", c.PAT) {
 			logrus.WithField("name", r.Name).Errorln("Failed to reset runner authentication token")
 		}
 	}
 }
 
-func (c *ResetTokenCommand) resetSingleRunnerToken(cfg *common.Config) bool {
+func (c *ResetTokenCommand) resetSingleRunnerToken(ctx context.Context, cfg *common.Config) bool {
 	runnerCredentials, err := c.getRunnerCredentials(cfg)
 	if err != nil {
 		logrus.WithError(err).Fatalln("Couldn't get runner credentials")
@@ -45,7 +45,7 @@ func (c *ResetTokenCommand) resetSingleRunnerToken(cfg *common.Config) bool {
 	}
 
 	// Reset Token of the runner
-	if !common.ResetToken(context.TODO(), c.network, runnerCredentials, "", c.PAT) {
+	if !common.ResetToken(ctx, c.network, runnerCredentials, "", c.PAT) {
 		logrus.WithFields(logrus.Fields{
 			"name": c.Name,
 			"id":   c.ID,
@@ -74,15 +74,17 @@ func (c *ResetTokenCommand) getRunnerCredentials(cfg *common.Config) (*common.Ru
 	return &runnerConfig.RunnerCredentials, nil
 }
 
-func (c *ResetTokenCommand) Execute(_context *cli.Context) {
+func (c *ResetTokenCommand) Execute(cliContext *cli.Context) {
 	userModeWarning(true)
+
+	ctx := context.Background()
 
 	cfg := configfile.New(c.ConfigFile)
 	if err := cfg.Load(configfile.WithMutateOnLoad(func(cfg *common.Config) error {
 		if c.AllRunners {
-			c.resetAllRunnerTokens(cfg)
+			c.resetAllRunnerTokens(ctx, cfg)
 		} else {
-			c.resetSingleRunnerToken(cfg)
+			c.resetSingleRunnerToken(ctx, cfg)
 		}
 
 		return nil
