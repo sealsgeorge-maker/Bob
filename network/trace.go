@@ -455,6 +455,7 @@ func (c *clientJobTrace) SetDebugModeEnabled(isEnabled bool) {
 }
 
 func newJobTrace(
+	ctx context.Context,
 	client common.Network,
 	config common.RunnerConfig,
 	jobCredentials *common.JobCredentials,
@@ -470,11 +471,11 @@ func newJobTrace(
 		buffer:                buffer,
 		jobCredentials:        jobCredentials,
 		id:                    jobCredentials.ID,
+		ctx:                   ctx,
 		maxTracePatchSize:     common.DefaultTracePatchLimit,
 		updateInterval:        common.DefaultUpdateInterval,
 		forceSendInterval:     common.MinTraceForceSendInterval,
 		finalUpdateBackoffMax: common.DefaultfinalUpdateBackoffMax,
 		finalUpdateRetryLimit: config.GetJobStatusFinalUpdateRetryLimit(),
-		ctx:                   context.Background(),
 	}, nil
 }
