@@ -310,7 +310,8 @@ func newTestKubernetesLogProcessor(t *testing.T) *kubernetesLogProcessor {
 func TestListenCancelContext(t *testing.T) {
 	mockLogStreamer := makeMockLogStreamer(t)
 
-	ctx, _ := context.WithTimeout(t.Context(), 200*time.Millisecond)
+	ctx, cancel := context.WithTimeout(t.Context(), 200*time.Millisecond)
+	defer cancel()
 
 	mockLogStreamer.On("Stream", mock.Anything, mock.Anything, mock.Anything).
 		Run(func(mock.Arguments) {

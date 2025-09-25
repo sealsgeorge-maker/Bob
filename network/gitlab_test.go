@@ -1769,11 +1769,7 @@ var patchTraceContent = []byte("trace trace trace")
 
 func getPatchServer(
 	tb testing.TB,
-	handler func(
-	w http.ResponseWriter,
-	r *http.Request,
-	body []byte,
-	offset, limit int),
+	handler func(w http.ResponseWriter, r *http.Request, body []byte, offset, limit int),
 ) (*httptest.Server, *GitLabClient, RunnerConfig) {
 	patchHandler := func(w http.ResponseWriter, r *http.Request) {
 		assert.NotEmpty(tb, r.Header.Get(correlationIDHeader))
