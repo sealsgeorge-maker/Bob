@@ -108,7 +108,7 @@ func TestProcessRunner_BuildLimit(t *testing.T) {
 		go func(i int) {
 			defer wg.Done()
 
-			err := cmd.processRunner(i, &cfg, runners)
+			err := cmd.processRunner(t.Context(), i, &cfg, runners)
 			assert.NoError(t, err)
 		}(i)
 	}

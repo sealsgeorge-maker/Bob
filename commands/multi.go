@@ -22,6 +22,7 @@ import (
 	"github.com/prometheus/client_golang/prometheus/promhttp"
 	"github.com/sirupsen/logrus"
 	"github.com/urfave/cli"
+	"gitlab.com/gitlab-org/labkit/correlation"
 
 	"gitlab.com/gitlab-org/gitlab-runner/commands/internal/configfile"
 	"gitlab.com/gitlab-org/gitlab-runner/common"
@@ -116,6 +117,10 @@ type RunCommand struct {
 
 	usageLogger *usage_log.Storage
 
+	// ctx is a shared context. anything within the job execution flow should
+	// pass it instead, since the per-job ctx will have more job-specific info.
+	ctx context.Context
+
 	// abortBuilds is used to abort running builds
 	abortBuilds chan os.Signal
 
@@ -151,17 +156,24 @@ type RunCommand struct {
 	runnerWorkerProcessingFailure *prometheus.CounterVec
 }
 
-func (mr *RunCommand) log() *logrus.Entry {
+func (mr *RunCommand) log(ctx context.Context) *logrus.Entry {
 	config := mr.configfile.Config()
 	concurrent := 0
 	if config != nil {
 		concurrent = config.Concurrent
 	}
 
-	return logrus.WithFields(logrus.Fields{
+	fields := logrus.Fields{
 		"builds":     mr.buildsHelper.buildsCount(),
 		"max_builds": concurrent,
-	})
+	}
+
+	correlationId := correlation.ExtractFromContext(ctx)
+	if correlationId != "" {
+		fields["correlation_id"] = correlationId
+	}
+
+	return logrus.WithFields(fields)
 }
 
 // Start is the method implementing `github.com/kardianos/service`.`Interface`
@@ -176,7 +188,7 @@ func (mr *RunCommand) Start(_ service.Service) error {
 	mr.runFinished = make(chan bool, 1)
 	mr.stopSignals = make(chan os.Signal)
 
-	mr.log().Info("Starting multi-runner from ", mr.ConfigFile, "...")
+	mr.log(mr.ctx).Info("Starting multi-runner from ", mr.ConfigFile, "...")
 
 	mr.setupInternalMetrics()
 
@@ -315,7 +327,7 @@ func (mr *RunCommand) resetOneRunnerToken() bool {
 		// When the FF is enabled, the token is not reset, however, a message is logged to warn the user
 		// that his token is about to expire
 		if runner.IsFeatureFlagOn(featureflags.DisableAutomaticTokenRotation) {
-			mr.log().Warningln(fmt.Printf(
+			mr.log(mr.ctx).Warningln(fmt.Printf(
 				"Automatic token rotation is disabled for runner: %s-%s. Your token is about to expire",
 				runner.ShortDescription(),
 				runner.GetSystemID(),
@@ -333,12 +345,12 @@ func (mr *RunCommand) resetOneRunnerToken() bool {
 			updated = common.ResetToken(mr.network, &runnerCfg.RunnerCredentials, runnerCfg.GetSystemID(), "")
 			return nil
 		})); err != nil {
-			mr.log().WithError(err).Errorln("Failed to load config (token reset)")
+			mr.log(mr.ctx).WithError(err).Errorln("Failed to load config (token reset)")
 		}
 
 		if updated {
 			if err := mr.configfile.Save(); err != nil {
-				mr.log().WithError(err).Errorln("Failed to save config")
+				mr.log(mr.ctx).WithError(err).Errorln("Failed to save config")
 			}
 		}
 
@@ -373,10 +385,10 @@ func (mr *RunCommand) reloadConfig() error {
 
 	config := mr.configfile.Config()
 	mr.healthHelper.healthy = nil
-	mr.log().Println("Configuration loaded")
+	mr.log(mr.ctx).Println("Configuration loaded")
 	mr.checkConfigConcurrency(config)
 	if c, err := config.Masked(); err == nil {
-		mr.log().Debugln(helpers.ToYAML(c))
+		mr.log(mr.ctx).Debugln(helpers.ToYAML(c))
 	}
 
 	// initialize sentry
@@ -385,7 +397,7 @@ func (mr *RunCommand) reloadConfig() error {
 		var err error
 		slh, err = sentry.NewLogHook(*config.SentryDSN)
 		if err != nil {
-			mr.log().WithError(err).Errorln("Sentry failure")
+			mr.log(mr.ctx).WithError(err).Errorln("Sentry failure")
 		}
 	}
 	mr.sentryLogHookMutex.Lock()
@@ -443,17 +455,17 @@ func (mr *RunCommand) updateLoggingConfiguration() error {
 
 func (mr *RunCommand) reloadUsageLogger() {
 	if mr.usageLogger != nil {
-		mr.log().Debug("Closing existing usage logger storage")
+		mr.log(mr.ctx).Debug("Closing existing usage logger storage")
 		err := mr.usageLogger.Close()
 		if err != nil {
-			mr.log().WithError(err).Error("Failed to close existing usage logger storage")
+			mr.log(mr.ctx).WithError(err).Error("Failed to close existing usage logger storage")
 		}
 	}
 
 	config := mr.configfile.Config()
 	if config.Experimental == nil || !config.Experimental.UsageLogger.Enabled {
 		mr.usageLogger = nil
-		mr.log().Info("Usage logger disabled")
+		mr.log(mr.ctx).Info("Usage logger disabled")
 
 		return
 	}
@@ -486,7 +498,7 @@ func (mr *RunCommand) reloadUsageLogger() {
 		logFields["max_rotation_age"] = *ulConfig.MaxRotationAge
 	}
 
-	mr.log().WithFields(logFields).Info("Usage logger enabled")
+	mr.log(mr.ctx).WithFields(logFields).Info("Usage logger enabled")
 	mr.usageLogger = usage_log.NewStorage(logrotate.New(options...), storageOptions...)
 }
 
@@ -533,18 +545,18 @@ func (mr *RunCommand) run() {
 
 	// Wait for workers to shut down
 	mr.stopWorkers(stopWorker)
-	mr.log().Info("All workers stopped.")
+	mr.log(mr.ctx).Info("All workers stopped.")
 
 	mr.shutdownUsedExecutorProviders()
-	mr.log().Info("All executor providers shut down.")
+	mr.log(mr.ctx).Info("All executor providers shut down.")
 
 	close(mr.runFinished)
 
-	mr.log().Info("Can exit now!")
+	mr.log(mr.ctx).Info("Can exit now!")
 }
 
 func (mr *RunCommand) initUsedExecutorProviders() {
-	mr.log().Info("Initializing executor providers")
+	mr.log(mr.ctx).Info("Initializing executor providers")
 
 	for _, provider := range common.GetExecutorProviders() {
 		managedProvider, ok := provider.(common.ManagedExecutorProvider)
@@ -557,7 +569,7 @@ func (mr *RunCommand) initUsedExecutorProviders() {
 func (mr *RunCommand) shutdownUsedExecutorProviders() {
 	shutdownTimeout := mr.configfile.Config().GetShutdownTimeout()
 
-	logger := mr.log().WithField("shutdown-timeout", shutdownTimeout)
+	logger := mr.log(mr.ctx).WithField("shutdown-timeout", shutdownTimeout)
 	logger.Info("Shutting down executor providers")
 
 	ctx, cancelFn := context.WithTimeout(context.Background(), shutdownTimeout)
@@ -604,12 +616,12 @@ func listenAddress(cfg *common.Config, address string) (string, error) {
 func (mr *RunCommand) setupMetricsAndDebugServer() {
 	listenAddress, err := listenAddress(mr.configfile.Config(), mr.ListenAddress)
 	if err != nil {
-		mr.log().Errorf("invalid listen address: %s", err.Error())
+		mr.log(mr.ctx).Errorf("invalid listen address: %s", err.Error())
 		return
 	}
 
 	if listenAddress == "" {
-		mr.log().Info("listen_address not defined, metrics & debug endpoints disabled")
+		mr.log(mr.ctx).Info("listen_address not defined, metrics & debug endpoints disabled")
 		return
 	}
 
@@ -617,7 +629,7 @@ func (mr *RunCommand) setupMetricsAndDebugServer() {
 	// the provided address is invalid or there is some other listener error.
 	listener, err := net.Listen("tcp", listenAddress)
 	if err != nil {
-		mr.log().WithError(err).Fatal("Failed to create listener for metrics server")
+		mr.log(mr.ctx).WithError(err).Fatal("Failed to create listener for metrics server")
 	}
 
 	mux := http.NewServeMux()
@@ -625,7 +637,7 @@ func (mr *RunCommand) setupMetricsAndDebugServer() {
 	go func() {
 		err := http.Serve(listener, mux)
 		if err != nil {
-			mr.log().WithError(err).Fatal("Metrics server terminated")
+			mr.log(mr.ctx).WithError(err).Fatal("Metrics server terminated")
 		}
 	}()
 
@@ -633,7 +645,7 @@ func (mr *RunCommand) setupMetricsAndDebugServer() {
 	mr.serveDebugData(mux)
 	mr.servePprof(mux)
 
-	mr.log().
+	mr.log(mr.ctx).
 		WithField("address", listenAddress).
 		Info("Metrics server listening")
 }
@@ -714,7 +726,7 @@ func restrictHTTPMethods(handler http.Handler, methods ...string) http.Handler {
 func (mr *RunCommand) setupSessionServer() {
 	config := mr.configfile.Config()
 	if config.SessionServer.ListenAddress == "" {
-		mr.log().Info("[session_server].listen_address not defined, session endpoints disabled")
+		mr.log(mr.ctx).Info("[session_server].listen_address not defined, session endpoints disabled")
 		return
 	}
 
@@ -722,7 +734,7 @@ func (mr *RunCommand) setupSessionServer() {
 	findSessionWrapper := func(url string) *session.Session {
 		sess, err := mr.buildsHelper.findSessionByURL(url)
 		if err != nil {
-			mr.log().WithError(err).WithField("url", url).Warn("Failed to find session by URL")
+			mr.log(mr.ctx).WithError(err).WithField("url", url).Warn("Failed to find session by URL")
 			return nil
 		}
 		return sess
@@ -735,22 +747,22 @@ func (mr *RunCommand) setupSessionServer() {
 			ListenAddress:    config.SessionServer.ListenAddress,
 			ShutdownTimeout:  config.GetShutdownTimeout(),
 		},
-		mr.log(),
+		mr.log(mr.ctx),
 		certificate.X509Generator{},
 		findSessionWrapper,
 	)
 	if err != nil {
-		mr.log().WithError(err).Fatal("Failed to create session server")
+		mr.log(mr.ctx).WithError(err).Fatal("Failed to create session server")
 	}
 
 	go func() {
 		err := mr.sessionServer.Start()
 		if err != nil {
-			mr.log().WithError(err).Fatal("Session server terminated")
+			mr.log(mr.ctx).WithError(err).Fatal("Session server terminated")
 		}
 	}()
 
-	mr.log().
+	mr.log(mr.ctx).
 		WithField("address", config.SessionServer.ListenAddress).
 		Info("Session server listening")
 }
@@ -763,7 +775,7 @@ func (mr *RunCommand) setupSessionServer() {
 // applied.
 func (mr *RunCommand) feedRunners(runners chan *common.RunnerConfig) {
 	for mr.stopSignal == nil {
-		mr.log().Debugln("Feeding runners to channel")
+		mr.log(mr.ctx).Debugln("Feeding runners to channel")
 		config := mr.configfile.Config()
 
 		// If no runners wait full interval to test again
@@ -781,7 +793,7 @@ func (mr *RunCommand) feedRunners(runners chan *common.RunnerConfig) {
 		}
 	}
 
-	mr.log().
+	mr.log(mr.ctx).
 		WithField("StopSignal", mr.stopSignal).
 		Debug("Stopping feeding runners to channel")
 }
@@ -793,7 +805,7 @@ func (mr *RunCommand) feedRunner(runner *common.RunnerConfig, runners chan *comm
 	}
 
 	mr.runnerWorkersFeeds.WithLabelValues(runner.ShortDescription(), runner.Name, runner.GetSystemID()).Inc()
-	mr.log().WithField("runner", runner.ShortDescription()).Debugln("Feeding runner to channel")
+	mr.log(mr.ctx).WithField("runner", runner.ShortDescription()).Debugln("Feeding runner to channel")
 	runners <- runner
 }
 
@@ -810,7 +822,7 @@ func (mr *RunCommand) startWorkers(startWorker chan int, stopWorker chan bool, r
 // a runner information sent to the channel by feedRunners) and for terminating the worker
 // (when received an information on stoWorker chan - provided by updateWorkers)
 func (mr *RunCommand) processRunners(id int, stopWorker chan bool, runners chan *common.RunnerConfig) {
-	mr.log().
+	mr.log(mr.ctx).
 		WithField("worker", id).
 		Debugln("Starting worker")
 
@@ -819,9 +831,10 @@ func (mr *RunCommand) processRunners(id int, stopWorker chan bool, runners chan 
 	for mr.stopSignal == nil {
 		select {
 		case runner := <-runners:
-			err := mr.processRunner(id, runner, runners)
+			ctx := correlation.ContextWithCorrelation(context.Background(), correlation.SafeRandomID())
+			err := mr.processRunner(ctx, id, runner, runners)
 			if err != nil {
-				logger := mr.log().
+				logger := mr.log(ctx).
 					WithFields(logrus.Fields{
 						"runner":   runner.ShortDescription(),
 						"executor": runner.Executor,
@@ -835,7 +848,7 @@ func (mr *RunCommand) processRunners(id int, stopWorker chan bool, runners chan 
 			}
 
 		case <-stopWorker:
-			mr.log().
+			mr.log(mr.ctx).
 				WithField("worker", id).
 				Debugln("Stopping worker")
 
@@ -867,12 +880,12 @@ func loggerAndFailureTypeFromError(logger logrus.FieldLogger, err error) (func(a
 // GitLab instance and finally creates and finishes the job.
 // To speed-up jobs handling before starting the job this method "requeues" the runner to another
 // worker (by feeding the channel normally handled by feedRunners).
-func (mr *RunCommand) processRunner(id int, runner *common.RunnerConfig, runners chan *common.RunnerConfig) error {
-	mr.log().WithField("runner", runner.ShortDescription()).Debugln("Processing runner")
+func (mr *RunCommand) processRunner(ctx context.Context, id int, runner *common.RunnerConfig, runners chan *common.RunnerConfig) error {
+	mr.log(ctx).WithField("runner", runner.ShortDescription()).Debugln("Processing runner")
 
 	provider := common.GetExecutorProvider(runner.Executor)
 	if provider == nil {
-		mr.log().
+		mr.log(ctx).
 			WithField("runner", runner.ShortDescription()).
 			Errorf("Executor %q is not known; marking Runner as unhealthy", runner.Executor)
 		mr.healthHelper.markHealth(runner, false)
@@ -880,7 +893,7 @@ func (mr *RunCommand) processRunner(id int, runner *common.RunnerConfig, runners
 		return nil
 	}
 
-	mr.log().WithField("runner", runner.ShortDescription()).Debug("Acquiring job slot")
+	mr.log(ctx).WithField("runner", runner.ShortDescription()).Debug("Acquiring job slot")
 	if !mr.buildsHelper.acquireBuild(runner) {
 		logrus.WithFields(logrus.Fields{
 			"runner": runner.ShortDescription(),
@@ -894,14 +907,14 @@ func (mr *RunCommand) processRunner(id int, runner *common.RunnerConfig, runners
 	// Acquire request for job
 	// We must ensure that this is released after the job request, or earlier if there's an
 	// error before the job request is made.
-	mr.log().WithField("runner", runner.ShortDescription()).Debug("Acquiring request slot")
+	mr.log(ctx).WithField("runner", runner.ShortDescription()).Debug("Acquiring request slot")
 	if !mr.buildsHelper.acquireRequest(runner) {
-		mr.log().WithField("runner", runner.ShortDescription()).
+		mr.log(ctx).WithField("runner", runner.ShortDescription()).
 			Debugln("Failed to request job: 'request_concurrency' already reached, see https://docs.gitlab.com/runner/configuration/advanced-configuration.html#the-runners-section")
 		return nil
 	}
 
-	mr.log().WithField("runner", runner.ShortDescription()).Debug("Acquiring executor from provider")
+	mr.log(ctx).WithField("runner", runner.ShortDescription()).Debug("Acquiring executor from provider")
 	executorData, err := provider.Acquire(runner)
 	if err != nil {
 		// Release job request
@@ -911,16 +924,17 @@ func (mr *RunCommand) processRunner(id int, runner *common.RunnerConfig, runners
 	}
 	defer provider.Release(runner, executorData)
 
-	return mr.processBuildOnRunner(runner, runners, provider, executorData)
+	return mr.processBuildOnRunner(ctx, runner, runners, provider, executorData)
 }
 
 func (mr *RunCommand) processBuildOnRunner(
+	ctx context.Context,
 	runner *common.RunnerConfig,
 	runners chan *common.RunnerConfig,
 	provider common.ExecutorProvider,
 	executorData common.ExecutorData,
 ) error {
-	buildSession, sessionInfo, err := mr.createSession(provider)
+	buildSession, sessionInfo, err := mr.createSession(ctx, provider)
 	if err != nil {
 		// Release job request
 		mr.buildsHelper.releaseRequest(runner, false)
@@ -958,10 +972,10 @@ func (mr *RunCommand) processBuildOnRunner(
 		"queue_depth":           build.JobInfo.QueueDepth,
 	}
 
-	mr.log().WithFields(fields).Infoln("Added job to processing list")
+	mr.log(ctx).WithFields(fields).Infoln("Added job to processing list")
 	defer func() {
 		if mr.buildsHelper.removeBuild(build) {
-			mr.log().WithFields(fields).Infoln("Removed job from processing list")
+			mr.log(ctx).WithFields(fields).Infoln("Removed job from processing list")
 
 			mr.usageLoggerStore(usage_log.Record{
 				Runner: usage_log.Runner{
@@ -987,7 +1001,7 @@ func (mr *RunCommand) processBuildOnRunner(
 	mr.requeueRunner(runner, runners)
 
 	// Process a build
-	return build.Run(mr.configfile.Config(), trace)
+	return build.Run(ctx, mr.configfile.Config(), trace)
 }
 
 func (mr *RunCommand) traceOutcome(trace common.JobTrace, err error) {
@@ -995,7 +1009,7 @@ func (mr *RunCommand) traceOutcome(trace common.JobTrace, err error) {
 		fmt.Fprintln(trace, err.Error())
 
 		logTerminationError(
-			mr.log(),
+			mr.log(mr.ctx),
 			"Fail",
 			trace.Fail(err, common.JobFailureData{Reason: common.RunnerSystemFailure}),
 		)
@@ -1003,7 +1017,7 @@ func (mr *RunCommand) traceOutcome(trace common.JobTrace, err error) {
 		return
 	}
 
-	logTerminationError(mr.log(), "Success", trace.Success())
+	logTerminationError(mr.log(mr.ctx), "Success", trace.Success())
 }
 
 func logTerminationError(logger logrus.FieldLogger, name string, err error) {
@@ -1017,7 +1031,7 @@ func (mr *RunCommand) usageLoggerStore(record usage_log.Record) {
 		return
 	}
 
-	l := mr.log().WithField("job_url", record.Job.URL)
+	l := mr.log(mr.ctx).WithField("job_url", record.Job.URL)
 	l.Info("Storing usage log information")
 
 	err := mr.usageLogger.Store(record)
@@ -1029,7 +1043,7 @@ func (mr *RunCommand) usageLoggerStore(record usage_log.Record) {
 // createSession checks if debug server is supported by configured executor and if the
 // debug server was configured. If both requirements are met, then it creates a debug session
 // that will be assigned to newly created job.
-func (mr *RunCommand) createSession(provider common.ExecutorProvider) (*session.Session, *common.SessionInfo, error) {
+func (mr *RunCommand) createSession(ctx context.Context, provider common.ExecutorProvider) (*session.Session, *common.SessionInfo, error) {
 	var features common.FeaturesInfo
 
 	if err := provider.GetFeatures(&features); err != nil {
@@ -1040,7 +1054,7 @@ func (mr *RunCommand) createSession(provider common.ExecutorProvider) (*session.
 		return nil, nil, nil
 	}
 
-	sess, err := session.NewSession(mr.log())
+	sess, err := session.NewSession(mr.log(ctx))
 	if err != nil {
 		return nil, nil, err
 	}
@@ -1094,7 +1108,7 @@ func (mr *RunCommand) requestJob(
 			Reason:   common.RunnerSystemFailure,
 			ExitCode: common.ExitCodeUnsupportedOptions,
 		})
-		logTerminationError(mr.log(), "Fail", err)
+		logTerminationError(mr.log(mr.ctx), "Fail", err)
 
 		return nil, nil, err
 	}
@@ -1137,7 +1151,7 @@ func (mr *RunCommand) doJobRequest(
 // behavior of feedRunners and speeds-up jobs handling. But if the channel is full, the
 // method just exits without blocking.
 func (mr *RunCommand) requeueRunner(runner *common.RunnerConfig, runners chan *common.RunnerConfig) {
-	runnerLog := mr.log().WithField("runner", runner.ShortDescription())
+	runnerLog := mr.log(mr.ctx).WithField("runner", runner.ShortDescription())
 
 	select {
 	case runners <- runner:
@@ -1159,7 +1173,7 @@ func (mr *RunCommand) updateWorkers(workerIndex *int, startWorker chan int, stop
 	concurrentLimit := config.Concurrent
 
 	if concurrentLimit < 1 {
-		mr.log().Fatalln(fmt.Printf(
+		mr.log(mr.ctx).Fatalln(fmt.Printf(
 			"Current configuration 'concurrent = %d' means that no jobs will be processed, see https://docs.gitlab.com/runner/configuration/advanced-configuration.html#the-global-section",
 			concurrentLimit,
 		))
@@ -1207,13 +1221,13 @@ func (mr *RunCommand) updateConfig() os.Signal {
 	case <-time.After(mr.reloadConfigInterval):
 		err := mr.checkConfig()
 		if err != nil {
-			mr.log().Errorln("Failed to load config", err)
+			mr.log(mr.ctx).Errorln("Failed to load config", err)
 		}
 
 	case <-mr.reloadSignal:
 		err := mr.reloadConfig()
 		if err != nil {
-			mr.log().Errorln("Failed to load config", err)
+			mr.log(mr.ctx).Errorln("Failed to load config", err)
 		}
 
 	case signaled := <-mr.runInterruptSignal:
@@ -1236,7 +1250,7 @@ func (mr *RunCommand) checkConfig() (err error) {
 
 	err = mr.reloadConfig()
 	if err != nil {
-		mr.log().Errorln("Failed to load config", err)
+		mr.log(mr.ctx).Errorln("Failed to load config", err)
 		// don't reload the same file
 		config.ModTime = info.ModTime()
 		return
@@ -1283,7 +1297,7 @@ func (mr *RunCommand) Stop(_ service.Service) error {
 		return nil
 	}
 
-	mr.log().
+	mr.log(mr.ctx).
 		WithError(err).
 		Warning(`Graceful shutdown not finished properly. To gracefully clean up running plugins please use SIGQUIT (ctrl-\) instead of SIGINT (ctrl-c)`)
 
@@ -1292,7 +1306,7 @@ func (mr *RunCommand) Stop(_ service.Service) error {
 		return nil
 	}
 
-	mr.log().
+	mr.log(mr.ctx).
 		WithError(err).
 		Warning("Forceful shutdown not finished properly")
 
@@ -1304,7 +1318,7 @@ func (mr *RunCommand) Stop(_ service.Service) error {
 // interruptRun broadcasts interrupt signal, which exits the workers
 // scaling goroutine.
 func (mr *RunCommand) interruptRun() {
-	mr.log().Debug("Broadcasting interrupt signal")
+	mr.log(mr.ctx).Debug("Broadcasting interrupt signal")
 
 	// Pump interrupt signal
 	for {
@@ -1322,7 +1336,7 @@ func (mr *RunCommand) interruptRun() {
 func (mr *RunCommand) handleGracefulShutdown() error {
 	// We wait till we have a SIGQUIT
 	for mr.stopSignal == syscall.SIGQUIT {
-		mr.log().
+		mr.log(mr.ctx).
 			WithField("StopSignal", mr.stopSignal).
 			Warning("Starting graceful shutdown, waiting for builds to finish")
 
@@ -1330,7 +1344,7 @@ func (mr *RunCommand) handleGracefulShutdown() error {
 		select {
 		case mr.stopSignal = <-mr.stopSignals:
 			// We received a new signal
-			mr.log().WithField("stop-signal", mr.stopSignal).Warning("[handleGracefulShutdown] received stop signal")
+			mr.log(mr.ctx).WithField("stop-signal", mr.stopSignal).Warning("[handleGracefulShutdown] received stop signal")
 
 		case <-mr.runFinished:
 			// Everything finished we can exit now
@@ -1360,7 +1374,7 @@ func (mr *RunCommand) handleGracefulShutdown() error {
 // `github.com/kardianos/service` service mechanism will finish
 // process execution.
 func (mr *RunCommand) handleForcefulShutdown() error {
-	mr.log().
+	mr.log(mr.ctx).
 		WithField("shutdown-timeout", mr.configfile.Config().GetShutdownTimeout()).
 		WithField("StopSignal", mr.stopSignal).
 		Warning("Starting forceful shutdown")
@@ -1371,7 +1385,7 @@ func (mr *RunCommand) handleForcefulShutdown() error {
 	for {
 		select {
 		case mr.stopSignal = <-mr.stopSignals:
-			mr.log().WithField("stop-signal", mr.stopSignal).Warning("[handleForcefulShutdown] received stop signal")
+			mr.log(mr.ctx).WithField("stop-signal", mr.stopSignal).Warning("[handleForcefulShutdown] received stop signal")
 			return fmt.Errorf("forced exit with stop signal: %v", mr.stopSignal)
 
 		case <-time.After(mr.configfile.Config().GetShutdownTimeout()):
@@ -1387,7 +1401,7 @@ func (mr *RunCommand) handleForcefulShutdown() error {
 // abortAllBuilds broadcasts abort signal, which ends with all currently executed
 // jobs being interrupted and terminated.
 func (mr *RunCommand) abortAllBuilds() {
-	mr.log().Debug("Broadcasting job abort signal")
+	mr.log(mr.ctx).Debug("Broadcasting job abort signal")
 
 	// Pump signal to abort all current builds
 	for {
@@ -1399,7 +1413,7 @@ func (mr *RunCommand) usageLoggerClose() {
 	if mr.usageLogger != nil {
 		err := mr.usageLogger.Close()
 		mr.usageLogger = nil
-		mr.log().WithError(err).Error("Closing usage logger")
+		mr.log(mr.ctx).WithError(err).Error("Closing usage logger")
 	}
 }
 
@@ -1445,12 +1459,12 @@ func (mr *RunCommand) Execute(_ *cli.Context) {
 // For Runner it waits for the stopSignal to be received by the process. When it will happen,
 // it's saved in mr.stopSignal and runWait() exits, triggering the shutdown handling.
 func (mr *RunCommand) runWait() {
-	mr.log().Debugln("Waiting for stop signal")
+	mr.log(mr.ctx).Debugln("Waiting for stop signal")
 
 	// Save the stop signal and exit to execute Stop()
 	stopSignal := <-mr.stopSignals
 	mr.stopSignal = stopSignal
-	mr.log().WithField("stop-signal", stopSignal).Warning("[runWait] received stop signal")
+	mr.log(mr.ctx).WithField("stop-signal", stopSignal).Warning("[runWait] received stop signal")
 }
 
 // Describe implements prometheus.Collector.
@@ -1506,6 +1520,7 @@ func init() {
 		buildsHelper:         newBuildsHelper(),
 		runAt:                runAt,
 		reloadConfigInterval: common.ReloadConfigInterval,
+		ctx:                  context.Background(),
 	}
 
 	common.RegisterCommand("run", "run multi runner service", cmd)
@@ -1570,6 +1585,6 @@ func (mr *RunCommand) checkConfigConcurrency(config *common.Config) {
 		warningMsg += "This message will be printed each time the configuration is reloaded if the issues persist.\n"
 		warningMsg += "See documentation: https://docs.gitlab.com/runner/configuration/advanced-configuration.html#long-polling-issues"
 
-		mr.log().Warning(warningMsg)
+		mr.log(mr.ctx).Warning(warningMsg)
 	}
 }

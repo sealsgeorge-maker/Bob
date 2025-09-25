@@ -1057,7 +1057,7 @@ func (b *Build) CurrentExecutorStage() ExecutorStage {
 	return b.executorStageResolver()
 }
 
-func (b *Build) Run(globalConfig *Config, trace JobTrace) (err error) {
+func (b *Build) Run(ctx context.Context, globalConfig *Config, trace JobTrace) (err error) {
 	b.setCurrentState(BuildRunStatePending)
 
 	// These defers are ordered because runBuild could panic and the recover needs to handle that panic.
@@ -1097,7 +1097,7 @@ func (b *Build) Run(globalConfig *Config, trace JobTrace) (err error) {
 	)
 	defer b.logger.Close()
 
-	ctx, cancel := context.WithTimeout(context.Background(), b.GetBuildTimeout())
+	ctx, cancel := context.WithTimeout(ctx, b.GetBuildTimeout())
 	defer cancel()
 
 	b.configureTrace(trace, cancel)

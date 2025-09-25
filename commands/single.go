@@ -10,6 +10,7 @@ import (
 
 	"github.com/sirupsen/logrus"
 	"github.com/urfave/cli"
+	"gitlab.com/gitlab-org/labkit/correlation"
 
 	"gitlab.com/gitlab-org/gitlab-runner/commands/internal/configfile"
 	"gitlab.com/gitlab-org/gitlab-runner/common"
@@ -79,8 +80,8 @@ func (r *RunSingleCommand) postBuild() {
 	r.lastBuild = time.Now()
 }
 
-func (r *RunSingleCommand) processBuild(data common.ExecutorData, abortSignal chan os.Signal) error {
-	jobData, healthy := r.network.RequestJob(context.Background(), r.RunnerConfig, nil)
+func (r *RunSingleCommand) processBuild(ctx context.Context, data common.ExecutorData, abortSignal chan os.Signal) error {
+	jobData, healthy := r.network.RequestJob(ctx, r.RunnerConfig, nil)
 	if !healthy {
 		logrus.Println("Runner is not healthy!")
 		select {
@@ -120,7 +121,7 @@ func (r *RunSingleCommand) processBuild(data common.ExecutorData, abortSignal ch
 		logTerminationError(logrus.StandardLogger(), "Success", err)
 	}()
 
-	err = newBuild.Run(config, trace)
+	err = newBuild.Run(ctx, config, trace)
 
 	r.postBuild()
 
@@ -198,7 +199,8 @@ func (r *RunSingleCommand) Execute(c *cli.Context) {
 			logrus.Warningln("Executor update:", err)
 		}
 
-		pErr := r.processBuild(data, abortSignal)
+		ctx := correlation.ContextWithCorrelation(context.Background(), correlation.SafeRandomID())
+		pErr := r.processBuild(ctx, data, abortSignal)
 		if pErr != nil {
 			logrus.WithError(pErr).Error("Failed to process build")
 		}
