@@ -71,7 +71,7 @@ func (c *ArtifactsDownloaderCommand) download(ctx context.Context, file string, 
 	}
 }
 
-func (c *ArtifactsDownloaderCommand) Execute(cliContext *cli.Context) {
+func (c *ArtifactsDownloaderCommand) Execute(_ *cli.Context) {
 	log.SetRunnerFormatter()
 
 	wd, err := os.Getwd()
@@ -92,8 +92,6 @@ func (c *ArtifactsDownloaderCommand) Execute(cliContext *cli.Context) {
 		logrus.Fatalln("Incomplete arguments")
 	}
 
-	ctx := context.Background()
-
 	// Create temporary file
 	file, err := os.CreateTemp(c.StagingDir, "artifacts")
 	if err != nil {
@@ -101,6 +99,8 @@ func (c *ArtifactsDownloaderCommand) Execute(cliContext *cli.Context) {
 	}
 	_ = file.Close()
 	defer func() { _ = os.Remove(file.Name()) }()
+
+	ctx := context.Background()
 
 	// Download artifacts file
 	err = c.doRetry(func(retry int) error {
