@@ -406,7 +406,7 @@ func TestJobFailure(t *testing.T) {
 	trace.On("SetCancelFunc", mock.Anything).Once()
 	trace.On("SetAbortFunc", mock.Anything).Once()
 	trace.On("SetSupportedFailureReasonMapper", mock.Anything).Once()
-	trace.On("Fail", thrownErr, JobFailureData{Reason: "", ExitCode: 1}).Return(nil).Once()
+	trace.On("Fail", mock.Anything, thrownErr, JobFailureData{Reason: "", ExitCode: 1}).Return(nil).Once()
 
 	err = build.Run(t.Context(), &Config{}, trace)
 
@@ -2744,7 +2744,7 @@ func TestSetTraceStatus(t *testing.T) {
 			}
 
 			tc.assert(t, trace, tc.err)
-			b.setTraceStatus(trace, tc.err)
+			b.setTraceStatus(t.Context(), trace, tc.err)
 		})
 	}
 }
@@ -3455,8 +3455,8 @@ func TestBuild_RunCallsEnsureFinishedAt(t *testing.T) {
 			trace.EXPECT().SetCancelFunc(mock.AnythingOfType("context.CancelFunc")).Maybe()
 			trace.EXPECT().IsStdout().Return(true)
 			trace.EXPECT().Write(mock.Anything).Return(0, nil)
-			trace.EXPECT().Fail(mock.Anything, mock.Anything).Return(nil).Maybe()
-			trace.EXPECT().Success().Return(nil).Maybe()
+			trace.EXPECT().Fail(mock.Anything, mock.Anything, mock.Anything).Return(nil).Maybe()
+			trace.EXPECT().Success(mock.Anything).Return(nil).Maybe()
 			trace.EXPECT().SetSupportedFailureReasonMapper(mock.Anything).Maybe()
 
 			err = build.Run(t.Context(), &Config{}, trace)

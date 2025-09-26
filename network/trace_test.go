@@ -59,7 +59,7 @@ func ignoreOptionalTouchJob(mockNetwork *common.MockNetwork) {
 }
 
 func newTestJobTrace(t *testing.T, network *common.MockNetwork, config common.RunnerConfig) (*clientJobTrace, error) {
-	trace, err := newJobTrace(t.Context(), network, config, jobCredentials)
+	trace, err := newJobTrace(network, config, jobCredentials)
 	if err != nil {
 		return nil, err
 	}
@@ -79,9 +79,9 @@ func TestIgnoreStatusChange(t *testing.T) {
 	b, err := newTestJobTrace(t, mockNetwork, jobConfig)
 	require.NoError(t, err)
 
-	b.start()
-	assert.NoError(t, b.Success())
-	assert.NoError(t, b.Fail(errors.New("test"), common.JobFailureData{Reason: "script_failure"}))
+	b.start(t.Context())
+	assert.NoError(t, b.Success(t.Context()))
+	assert.NoError(t, b.Fail(t.Context(), errors.New("test"), common.JobFailureData{Reason: "script_failure"}))
 }
 
 func TestTouchJobAbort(t *testing.T) {
@@ -111,10 +111,10 @@ func TestTouchJobAbort(t *testing.T) {
 	b.SetAbortFunc(abort)
 	b.SetCancelFunc(cancel)
 
-	b.start()
+	b.start(t.Context())
 	assert.NotNil(t, <-abortCtx.Done(), "should abort the job")
 	assert.Nil(t, cancelCtx.Err(), "should not cancel job")
-	assert.NoError(t, b.Success())
+	assert.NoError(t, b.Success(t.Context()))
 }
 
 func TestTouchJobCancel(t *testing.T) {
@@ -144,10 +144,10 @@ func TestTouchJobCancel(t *testing.T) {
 	b.SetCancelFunc(cancel)
 	b.SetAbortFunc(abort)
 
-	b.start()
+	b.start(t.Context())
 	assert.NotNil(t, <-cancelCtx.Done(), "should cancel the job")
 	assert.NoError(t, abortCtx.Err())
-	assert.NoError(t, b.Success())
+	assert.NoError(t, b.Success(t.Context()))
 }
 
 func TestSendPatchAbort(t *testing.T) {
@@ -177,9 +177,9 @@ func TestSendPatchAbort(t *testing.T) {
 	b.updateInterval = time.Microsecond
 
 	fmt.Fprint(b, "Trace\n")
-	b.start()
+	b.start(t.Context())
 	assert.NotNil(t, <-ctx.Done(), "should abort the job")
-	assert.NoError(t, b.Success())
+	assert.NoError(t, b.Success(t.Context()))
 }
 
 func TestJobOutputLimit(t *testing.T) {
@@ -191,7 +191,7 @@ func TestJobOutputLimit(t *testing.T) {
 	b, err := newTestJobTrace(t, mockNetwork, jobOutputLimit)
 	require.NoError(t, err)
 
-	// prevent any UpdateJob before `b.Success()` call
+	// prevent any UpdateJob before `b.Success(t.Context())` call
 	b.updateInterval = 25 * time.Second
 
 	updateMatcher := generateJobInfoMatcher(jobCredentials.ID, common.Success, "")
@@ -216,12 +216,12 @@ func TestJobOutputLimit(t *testing.T) {
 	mockNetwork.On("UpdateJob", mock.Anything, jobOutputLimit, jobCredentials, updateMatcher).
 		Return(common.UpdateJobResult{State: common.UpdateSucceeded}).Once()
 
-	b.start()
+	b.start(t.Context())
 	// Write 5k to the buffer
 	for i := 0; i < traceMessageSize; i++ {
 		fmt.Fprint(b, traceMessage)
 	}
-	assert.NoError(t, b.Success())
+	assert.NoError(t, b.Success(t.Context()))
 
 	assert.Contains(t, receivedTrace.String(), traceMessage)
 	assert.Contains(t, receivedTrace.String(), expectedLogLimitExceededMsg)
@@ -270,9 +270,9 @@ func TestJobFinishTraceUpdateRetry(t *testing.T) {
 		Return(common.UpdateJobResult{State: common.UpdateSucceeded}).
 		Once()
 
-	b.start()
+	b.start(t.Context())
 	fmt.Fprint(b, "My trace send")
-	assert.NoError(t, b.Success())
+	assert.NoError(t, b.Success(t.Context()))
 }
 
 func TestJobDelayedTraceProcessingWithRejection(t *testing.T) {
@@ -345,9 +345,9 @@ func TestJobDelayedTraceProcessingWithRejection(t *testing.T) {
 
 	b.maxTracePatchSize = 10
 
-	b.start()
+	b.start(t.Context())
 	fmt.Fprint(b, "My trace send")
-	assert.NoError(t, b.Success())
+	assert.NoError(t, b.Success(t.Context()))
 }
 
 func TestJobMaxTracePatchSize(t *testing.T) {
@@ -378,9 +378,9 @@ func TestJobMaxTracePatchSize(t *testing.T) {
 	b.updateInterval = 10 * time.Millisecond
 	b.maxTracePatchSize = 5
 
-	b.start()
+	b.start(t.Context())
 	fmt.Fprint(b, "My trace send")
-	assert.NoError(t, b.Success())
+	assert.NoError(t, b.Success(t.Context()))
 }
 
 func TestJobFinishStatusUpdateRetry(t *testing.T) {
@@ -407,8 +407,8 @@ func TestJobFinishStatusUpdateRetry(t *testing.T) {
 	mockNetwork.On("UpdateJob", mock.Anything, jobConfig, jobCredentials, updateMatcher).
 		Return(common.UpdateJobResult{State: common.UpdateSucceeded}).Once()
 
-	b.start()
-	assert.NoError(t, b.Success())
+	b.start(t.Context())
+	assert.NoError(t, b.Success(t.Context()))
 }
 
 func TestJobIncrementalPatchSend(t *testing.T) {
@@ -436,10 +436,10 @@ func TestJobIncrementalPatchSend(t *testing.T) {
 	require.NoError(t, err)
 
 	b.updateInterval = time.Millisecond * 10
-	b.start()
+	b.start(t.Context())
 	fmt.Fprint(b, "123456789\n")
 	wg.Wait()
-	assert.NoError(t, b.Success())
+	assert.NoError(t, b.Success(t.Context()))
 }
 
 func TestJobIncrementalStatusRefresh(t *testing.T) {
@@ -471,12 +471,12 @@ func TestJobIncrementalStatusRefresh(t *testing.T) {
 	// 1. lock, to prevent incrementalUpdate to read state
 	// 2. inject final state as early as possible
 	b.lock.Lock()
-	b.start()
+	b.start(t.Context())
 	b.state = common.Success
 	b.lock.Unlock()
 
 	wg.Wait()
-	assert.NoError(t, b.finish())
+	assert.NoError(t, b.finish(t.Context()))
 }
 
 func TestCancelingJobIncrementalUpdate(t *testing.T) {
@@ -542,10 +542,10 @@ func TestCancelingJobIncrementalUpdate(t *testing.T) {
 			b.updateInterval = time.Millisecond * 10
 			b.maxTracePatchSize = 10
 			b.forceSendInterval = time.Millisecond
-			b.start()
+			b.start(t.Context())
 			fmt.Fprint(b, "123456789\n987654321\n")
 			wg.Wait()
-			assert.NoError(t, b.Success())
+			assert.NoError(t, b.Success(t.Context()))
 		})
 	}
 }
@@ -658,7 +658,7 @@ func TestUpdateIntervalChanges(t *testing.T) {
 
 				trace.updateInterval = tt.initialUpdateInterval
 
-				trace.start()
+				trace.start(t.Context())
 				assert.Equal(t, tt.initialUpdateInterval, trace.getUpdateInterval())
 
 				_, err = fmt.Fprint(trace, testTrace)
@@ -674,7 +674,7 @@ func TestUpdateIntervalChanges(t *testing.T) {
 					10*time.Millisecond,
 				)
 
-				assert.NoError(t, trace.Success())
+				assert.NoError(t, trace.Success(t.Context()))
 			})
 
 			t.Run("touchJob", func(t *testing.T) {
@@ -702,7 +702,7 @@ func TestUpdateIntervalChanges(t *testing.T) {
 
 				trace.updateInterval = tt.initialUpdateInterval
 
-				trace.start()
+				trace.start(t.Context())
 				assert.Equal(t, tt.initialUpdateInterval, trace.getUpdateInterval())
 
 				waitForTouchJob.Wait()
@@ -715,7 +715,7 @@ func TestUpdateIntervalChanges(t *testing.T) {
 					10*time.Millisecond,
 				)
 
-				assert.NoError(t, trace.Success())
+				assert.NoError(t, trace.Success(t.Context()))
 			})
 
 			t.Run("finalStatusUpdate", func(t *testing.T) {
@@ -741,9 +741,9 @@ func TestUpdateIntervalChanges(t *testing.T) {
 
 				trace.updateInterval = tt.initialUpdateInterval
 
-				trace.start()
+				trace.start(t.Context())
 				assert.Equal(t, tt.initialUpdateInterval, trace.getUpdateInterval())
-				assert.NoError(t, trace.Success())
+				assert.NoError(t, trace.Success(t.Context()))
 
 				waitForFinalUpdate.Wait()
 				assert.Equal(t, tt.afterFinalUpdateInterval, trace.getUpdateInterval())
@@ -777,11 +777,11 @@ func TestJobChecksum(t *testing.T) {
 	require.NoError(t, err)
 
 	jobTrace.maxTracePatchSize = maxTraceSize
-	jobTrace.start()
+	jobTrace.start(t.Context())
 
 	_, err = jobTrace.Write([]byte(traceMessage))
 	require.NoError(t, err)
-	assert.NoError(t, jobTrace.Success())
+	assert.NoError(t, jobTrace.Success(t.Context()))
 }
 
 func TestJobBytesize(t *testing.T) {
@@ -808,11 +808,11 @@ func TestJobBytesize(t *testing.T) {
 	require.NoError(t, err)
 
 	jobTrace.maxTracePatchSize = 100
-	jobTrace.start()
+	jobTrace.start(t.Context())
 
 	_, err = jobTrace.Write([]byte(traceMessage))
 	require.NoError(t, err)
-	assert.NoError(t, jobTrace.Success())
+	assert.NoError(t, jobTrace.Success(t.Context()))
 }
 
 func TestDynamicForceSendUpdate(t *testing.T) {
@@ -834,7 +834,7 @@ func TestDynamicForceSendUpdate(t *testing.T) {
 				},
 			}
 
-			trace, err := newJobTrace(t.Context(), nil, config, jobCredentials)
+			trace, err := newJobTrace(nil, config, jobCredentials)
 			require.NoError(t, err)
 
 			for updateInterval, forceInterval := range intervals {

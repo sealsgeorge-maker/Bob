@@ -34,11 +34,11 @@ func (s *Trace) Write(p []byte) (n int, err error) {
 func (s *Trace) SetDebugModeEnabled(_ bool) {
 }
 
-func (s *Trace) Success() error {
+func (s *Trace) Success(ctx context.Context) error {
 	return nil
 }
 
-func (s *Trace) Fail(err error, failureData JobFailureData) error {
+func (s *Trace) Fail(ctx context.Context, err error, failureData JobFailureData) error {
 	return nil
 }
 

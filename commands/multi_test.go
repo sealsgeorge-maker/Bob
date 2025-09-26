@@ -60,7 +60,7 @@ func TestProcessRunner_BuildLimit(t *testing.T) {
 	mJobTrace.On("SetCancelFunc", mock.Anything)
 	mJobTrace.On("SetAbortFunc", mock.Anything)
 	mJobTrace.On("SetDebugModeEnabled", mock.Anything)
-	mJobTrace.On("Success").Return(nil)
+	mJobTrace.On("Success", mock.Anything).Return(nil)
 
 	mNetwork := common.NewMockNetwork(t)
 	mNetwork.On("RequestJob", mock.Anything, mock.Anything, mock.Anything).Return(&jobData, true)
@@ -395,6 +395,7 @@ func (c *resetRunnerTokenTestController) mockResetToken(runnerID int64, response
 		On(
 			"ResetToken",
 			mock.Anything,
+			mock.Anything,
 			mock.MatchedBy(func(runner common.RunnerCredentials) bool {
 				return runnerID == runner.ID
 			}),
@@ -555,7 +556,7 @@ func TestRunCommand_resetOneRunnerToken(t *testing.T) {
 			runners: []common.RunnerCredentials{},
 			testProcedure: func(t *testing.T, d *resetRunnerTokenTestController) {
 				d.pushToWaitGroup(func() {
-					assert.False(t, d.runCommand.resetOneRunnerToken())
+					assert.False(t, d.runCommand.resetOneRunnerToken(t.Context()))
 					d.assertResetTokenNotCalled(t)
 					d.assertConfigSaveNotCalled(t)
 				})
@@ -567,7 +568,7 @@ func TestRunCommand_resetOneRunnerToken(t *testing.T) {
 			runners: []common.RunnerCredentials{},
 			testProcedure: func(t *testing.T, d *resetRunnerTokenTestController) {
 				d.pushToWaitGroup(func() {
-					assert.True(t, d.runCommand.resetOneRunnerToken())
+					assert.True(t, d.runCommand.resetOneRunnerToken(t.Context()))
 					d.assertResetTokenNotCalled(t)
 					d.assertConfigSaveNotCalled(t)
 				})
@@ -592,7 +593,7 @@ func TestRunCommand_resetOneRunnerToken(t *testing.T) {
 						TokenExpiresAt:  time.Date(2022, 1, 11, 0, 0, 0, 0, time.UTC),
 					})
 					d.mockConfigSave()
-					assert.True(t, d.runCommand.resetOneRunnerToken())
+					assert.True(t, d.runCommand.resetOneRunnerToken(t.Context()))
 				})
 				d.handleRunAtCall(t, time.Date(2022, 1, 7, 0, 0, 0, 0, time.UTC))
 				d.handleResetTokenRequest(t, 1, common.UnknownSystemID)
@@ -617,7 +618,7 @@ func TestRunCommand_resetOneRunnerToken(t *testing.T) {
 			},
 			testProcedure: func(t *testing.T, d *resetRunnerTokenTestController) {
 				d.pushToWaitGroup(func() {
-					assert.False(t, d.runCommand.resetOneRunnerToken())
+					assert.False(t, d.runCommand.resetOneRunnerToken(t.Context()))
 					d.assertResetTokenNotCalled(t)
 					d.assertConfigSaveNotCalled(t)
 				})
@@ -648,7 +649,7 @@ func TestRunCommand_resetOneRunnerToken(t *testing.T) {
 						TokenExpiresAt:  time.Date(2022, 1, 11, 0, 0, 0, 0, time.UTC),
 					})
 					d.mockConfigSave()
-					assert.True(t, d.runCommand.resetOneRunnerToken())
+					assert.True(t, d.runCommand.resetOneRunnerToken(t.Context()))
 				})
 				d.handleRunAtCall(t, time.Date(2022, 1, 7, 0, 0, 0, 0, time.UTC))
 				d.handleResetTokenRequest(t, 1, common.UnknownSystemID)
@@ -661,7 +662,7 @@ func TestRunCommand_resetOneRunnerToken(t *testing.T) {
 						TokenExpiresAt:  time.Date(2022, 1, 12, 0, 0, 0, 0, time.UTC),
 					})
 					d.mockConfigSave()
-					assert.True(t, d.runCommand.resetOneRunnerToken())
+					assert.True(t, d.runCommand.resetOneRunnerToken(t.Context()))
 				})
 				d.handleRunAtCall(t, time.Date(2022, 1, 8, 0, 0, 0, 0, time.UTC))
 				d.handleResetTokenRequest(t, 2, common.UnknownSystemID)
@@ -703,7 +704,7 @@ func TestRunCommand_resetOneRunnerToken(t *testing.T) {
 						TokenExpiresAt:  time.Date(2022, 1, 12, 0, 0, 0, 0, time.UTC),
 					})
 					d.mockConfigSave()
-					assert.True(t, d.runCommand.resetOneRunnerToken())
+					assert.True(t, d.runCommand.resetOneRunnerToken(t.Context()))
 				})
 				d.handleRunAtCall(t, time.Date(2022, 1, 8, 0, 0, 0, 0, time.UTC))
 				d.handleResetTokenRequest(t, 2, common.UnknownSystemID)
@@ -731,7 +732,7 @@ func TestRunCommand_resetOneRunnerToken(t *testing.T) {
 			},
 			testProcedure: func(t *testing.T, d *resetRunnerTokenTestController) {
 				d.pushToWaitGroup(func() {
-					assert.False(t, d.runCommand.resetOneRunnerToken())
+					assert.False(t, d.runCommand.resetOneRunnerToken(t.Context()))
 					d.assertResetTokenNotCalled(t)
 					d.assertConfigSaveNotCalled(t)
 				})
@@ -763,7 +764,7 @@ func TestRunCommand_resetOneRunnerToken(t *testing.T) {
 			},
 			testProcedure: func(t *testing.T, d *resetRunnerTokenTestController) {
 				d.pushToWaitGroup(func() {
-					assert.True(t, d.runCommand.resetOneRunnerToken())
+					assert.True(t, d.runCommand.resetOneRunnerToken(t.Context()))
 					d.assertResetTokenNotCalled(t)
 					d.assertConfigSaveNotCalled(t)
 				})
@@ -795,7 +796,7 @@ func TestRunCommand_resetOneRunnerToken(t *testing.T) {
 			},
 			testProcedure: func(t *testing.T, d *resetRunnerTokenTestController) {
 				d.pushToWaitGroup(func() {
-					assert.True(t, d.runCommand.resetOneRunnerToken())
+					assert.True(t, d.runCommand.resetOneRunnerToken(t.Context()))
 					d.assertResetTokenNotCalled(t)
 					d.assertConfigSaveNotCalled(t)
 				})
@@ -830,7 +831,7 @@ func TestRunCommand_resetOneRunnerToken(t *testing.T) {
 						TokenExpiresAt:  time.Date(2022, 1, 22, 0, 0, 0, 0, time.UTC),
 					})
 					d.mockConfigSave()
-					assert.True(t, d.runCommand.resetOneRunnerToken())
+					assert.True(t, d.runCommand.resetOneRunnerToken(t.Context()))
 				})
 				d.handleRunAtCall(t, time.Date(2022, 1, 14, 0, 0, 0, 0, time.UTC))
 				d.handleResetTokenRequest(t, 1, common.UnknownSystemID)
@@ -853,7 +854,7 @@ func TestRunCommand_resetOneRunnerToken(t *testing.T) {
 			},
 			testProcedure: func(t *testing.T, d *resetRunnerTokenTestController) {
 				d.pushToWaitGroup(func() {
-					assert.True(t, d.runCommand.resetOneRunnerToken())
+					assert.True(t, d.runCommand.resetOneRunnerToken(t.Context()))
 					d.assertResetTokenNotCalled(t)
 					d.assertConfigSaveNotCalled(t)
 				})
@@ -893,7 +894,7 @@ func TestRunCommand_resetOneRunnerToken(t *testing.T) {
 			testProcedure: func(t *testing.T, d *resetRunnerTokenTestController) {
 				d.pushToWaitGroup(func() {
 					d.mockResetToken(1, nil)
-					assert.True(t, d.runCommand.resetOneRunnerToken())
+					assert.True(t, d.runCommand.resetOneRunnerToken(t.Context()))
 					d.assertConfigSaveNotCalled(t)
 				})
 				d.handleRunAtCall(t, time.Date(2022, 1, 7, 0, 0, 0, 0, time.UTC))
@@ -934,7 +935,7 @@ func TestRunCommand_resetRunnerTokens(t *testing.T) {
 			},
 			testProcedure: func(t *testing.T, d *resetRunnerTokenTestController) {
 				d.pushToWaitGroup(func() {
-					d.runCommand.resetRunnerTokens()
+					d.runCommand.resetRunnerTokens(t.Context())
 					d.assertResetTokenNotCalled(t)
 					d.assertConfigSaveNotCalled(t)
 				})
@@ -954,7 +955,7 @@ func TestRunCommand_resetRunnerTokens(t *testing.T) {
 			},
 			testProcedure: func(t *testing.T, d *resetRunnerTokenTestController) {
 				d.pushToWaitGroup(func() {
-					d.runCommand.resetRunnerTokens()
+					d.runCommand.resetRunnerTokens(t.Context())
 					d.assertResetTokenNotCalled(t)
 					d.assertConfigSaveNotCalled(t)
 				})
@@ -990,7 +991,7 @@ func TestRunCommand_resetRunnerTokens(t *testing.T) {
 						TokenExpiresAt:  time.Date(1, 1, 1, 0, 0, 0, 0, time.UTC),
 					})
 					d.mockConfigSave()
-					d.runCommand.resetRunnerTokens()
+					d.runCommand.resetRunnerTokens(t.Context())
 				})
 
 				d.handleRunAtCall(t, time.Date(2022, 1, 13, 0, 0, 0, 0, time.UTC))
@@ -1021,7 +1022,7 @@ func TestRunCommand_resetRunnerTokens(t *testing.T) {
 						TokenExpiresAt:  time.Date(2022, 1, 17, 0, 0, 0, 0, time.UTC),
 					})
 					d.mockConfigSave()
-					d.runCommand.resetRunnerTokens()
+					d.runCommand.resetRunnerTokens(t.Context())
 				})
 
 				d.handleRunAtCall(t, time.Date(2022, 1, 13, 0, 0, 0, 0, time.UTC))

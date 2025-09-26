@@ -1617,16 +1617,16 @@ func (_c *MockJobTrace_Cancel_Call) RunAndReturn(run func() bool) *MockJobTrace_
 }
 
 // Fail provides a mock function for the type MockJobTrace
-func (_mock *MockJobTrace) Fail(err error, failureData JobFailureData) error {
-	ret := _mock.Called(err, failureData)
+func (_mock *MockJobTrace) Fail(ctx context.Context, err error, failureData JobFailureData) error {
+	ret := _mock.Called(ctx, err, failureData)
 
 	if len(ret) == 0 {
 		panic("no return value specified for Fail")
 	}
 
 	var r0 error
-	if returnFunc, ok := ret.Get(0).(func(error, JobFailureData) error); ok {
-		r0 = returnFunc(err, failureData)
+	if returnFunc, ok := ret.Get(0).(func(context.Context, error, JobFailureData) error); ok {
+		r0 = returnFunc(ctx, err, failureData)
 	} else {
 		r0 = ret.Error(0)
 	}
@@ -1639,25 +1639,31 @@ type MockJobTrace_Fail_Call struct {
 }
 
 // Fail is a helper method to define mock.On call
+//   - ctx context.Context
 //   - err error
 //   - failureData JobFailureData
-func (_e *MockJobTrace_Expecter) Fail(err interface{}, failureData interface{}) *MockJobTrace_Fail_Call {
-	return &MockJobTrace_Fail_Call{Call: _e.mock.On("Fail", err, failureData)}
+func (_e *MockJobTrace_Expecter) Fail(ctx interface{}, err interface{}, failureData interface{}) *MockJobTrace_Fail_Call {
+	return &MockJobTrace_Fail_Call{Call: _e.mock.On("Fail", ctx, err, failureData)}
 }
 
-func (_c *MockJobTrace_Fail_Call) Run(run func(err error, failureData JobFailureData)) *MockJobTrace_Fail_Call {
+func (_c *MockJobTrace_Fail_Call) Run(run func(ctx context.Context, err error, failureData JobFailureData)) *MockJobTrace_Fail_Call {
 	_c.Call.Run(func(args mock.Arguments) {
-		var arg0 error
+		var arg0 context.Context
 		if args[0] != nil {
-			arg0 = args[0].(error)
+			arg0 = args[0].(context.Context)
 		}
-		var arg1 JobFailureData
+		var arg1 error
 		if args[1] != nil {
-			arg1 = args[1].(JobFailureData)
+			arg1 = args[1].(error)
+		}
+		var arg2 JobFailureData
+		if args[2] != nil {
+			arg2 = args[2].(JobFailureData)
 		}
 		run(
 			arg0,
 			arg1,
+			arg2,
 		)
 	})
 	return _c
@@ -1668,7 +1674,7 @@ func (_c *MockJobTrace_Fail_Call) Return(err1 error) *MockJobTrace_Fail_Call {
 	return _c
 }
 
-func (_c *MockJobTrace_Fail_Call) RunAndReturn(run func(err error, failureData JobFailureData) error) *MockJobTrace_Fail_Call {
+func (_c *MockJobTrace_Fail_Call) RunAndReturn(run func(ctx context.Context, err error, failureData JobFailureData) error) *MockJobTrace_Fail_Call {
 	_c.Call.Return(run)
 	return _c
 }
@@ -1918,16 +1924,16 @@ func (_c *MockJobTrace_SetSupportedFailureReasonMapper_Call) RunAndReturn(run fu
 }
 
 // Success provides a mock function for the type MockJobTrace
-func (_mock *MockJobTrace) Success() error {
-	ret := _mock.Called()
+func (_mock *MockJobTrace) Success(ctx context.Context) error {
+	ret := _mock.Called(ctx)
 
 	if len(ret) == 0 {
 		panic("no return value specified for Success")
 	}
 
 	var r0 error
-	if returnFunc, ok := ret.Get(0).(func() error); ok {
-		r0 = returnFunc()
+	if returnFunc, ok := ret.Get(0).(func(context.Context) error); ok {
+		r0 = returnFunc(ctx)
 	} else {
 		r0 = ret.Error(0)
 	}
@@ -1940,13 +1946,20 @@ type MockJobTrace_Success_Call struct {
 }
 
 // Success is a helper method to define mock.On call
-func (_e *MockJobTrace_Expecter) Success() *MockJobTrace_Success_Call {
-	return &MockJobTrace_Success_Call{Call: _e.mock.On("Success")}
+//   - ctx context.Context
+func (_e *MockJobTrace_Expecter) Success(ctx interface{}) *MockJobTrace_Success_Call {
+	return &MockJobTrace_Success_Call{Call: _e.mock.On("Success", ctx)}
 }
 
-func (_c *MockJobTrace_Success_Call) Run(run func()) *MockJobTrace_Success_Call {
+func (_c *MockJobTrace_Success_Call) Run(run func(ctx context.Context)) *MockJobTrace_Success_Call {
 	_c.Call.Run(func(args mock.Arguments) {
-		run()
+		var arg0 context.Context
+		if args[0] != nil {
+			arg0 = args[0].(context.Context)
+		}
+		run(
+			arg0,
+		)
 	})
 	return _c
 }
@@ -1956,7 +1969,7 @@ func (_c *MockJobTrace_Success_Call) Return(err error) *MockJobTrace_Success_Cal
 	return _c
 }
 
-func (_c *MockJobTrace_Success_Call) RunAndReturn(run func() error) *MockJobTrace_Success_Call {
+func (_c *MockJobTrace_Success_Call) RunAndReturn(run func(ctx context.Context) error) *MockJobTrace_Success_Call {
 	_c.Call.Return(run)
 	return _c
 }
