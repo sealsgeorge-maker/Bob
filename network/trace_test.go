@@ -58,7 +58,7 @@ func ignoreOptionalTouchJob(mockNetwork *common.MockNetwork) {
 		Return(common.UpdateJobResult{State: common.UpdateSucceeded}).Maybe()
 }
 
-func newTestJobTrace(t *testing.T, network *common.MockNetwork, config common.RunnerConfig) (*clientJobTrace, error) {
+func newTestJobTrace(network *common.MockNetwork, config common.RunnerConfig) (*clientJobTrace, error) {
 	trace, err := newJobTrace(network, config, jobCredentials)
 	if err != nil {
 		return nil, err
@@ -76,7 +76,7 @@ func TestIgnoreStatusChange(t *testing.T) {
 	mockNetwork.On("UpdateJob", mock.Anything, jobConfig, jobCredentials, jobInfoMatcher).
 		Return(common.UpdateJobResult{State: common.UpdateSucceeded}).Once()
 
-	b, err := newTestJobTrace(t, mockNetwork, jobConfig)
+	b, err := newTestJobTrace(mockNetwork, jobConfig)
 	require.NoError(t, err)
 
 	b.start(t.Context())
@@ -104,7 +104,7 @@ func TestTouchJobAbort(t *testing.T) {
 	mockNetwork.On("UpdateJob", mock.Anything, jobConfig, jobCredentials, updateMatcher).
 		Return(common.UpdateJobResult{State: common.UpdateAbort}).Once()
 
-	b, err := newTestJobTrace(t, mockNetwork, jobConfig)
+	b, err := newTestJobTrace(mockNetwork, jobConfig)
 	require.NoError(t, err)
 
 	b.updateInterval = 0
@@ -137,7 +137,7 @@ func TestTouchJobCancel(t *testing.T) {
 	mockNetwork.On("UpdateJob", mock.Anything, jobConfig, jobCredentials, updateMatcher).
 		Return(common.UpdateJobResult{State: common.UpdateSucceeded, CancelRequested: true}).Once()
 
-	b, err := newTestJobTrace(t, mockNetwork, jobConfig)
+	b, err := newTestJobTrace(mockNetwork, jobConfig)
 	require.NoError(t, err)
 
 	b.updateInterval = 0
@@ -170,7 +170,7 @@ func TestSendPatchAbort(t *testing.T) {
 	mockNetwork.On("UpdateJob", mock.Anything, jobConfig, jobCredentials, updateMatcher).
 		Return(common.UpdateJobResult{State: common.UpdateAbort}).Once()
 
-	b, err := newTestJobTrace(t, mockNetwork, jobConfig)
+	b, err := newTestJobTrace(mockNetwork, jobConfig)
 	require.NoError(t, err)
 
 	b.SetAbortFunc(cancel)
@@ -188,7 +188,7 @@ func TestJobOutputLimit(t *testing.T) {
 
 	mockNetwork := common.NewMockNetwork(t)
 
-	b, err := newTestJobTrace(t, mockNetwork, jobOutputLimit)
+	b, err := newTestJobTrace(mockNetwork, jobOutputLimit)
 	require.NoError(t, err)
 
 	// prevent any UpdateJob before `b.Success(t.Context())` call
@@ -234,7 +234,7 @@ func TestJobFinishTraceUpdateRetry(t *testing.T) {
 
 	ignoreOptionalTouchJob(mockNetwork)
 
-	b, err := newTestJobTrace(t, mockNetwork, jobConfig)
+	b, err := newTestJobTrace(mockNetwork, jobConfig)
 	require.NoError(t, err)
 
 	// accept just 3 bytes
@@ -340,7 +340,7 @@ func TestJobDelayedTraceProcessingWithRejection(t *testing.T) {
 	// 6. Rails finally accepts trace
 	acceptTrace()
 
-	b, err := newTestJobTrace(t, mockNetwork, jobConfig)
+	b, err := newTestJobTrace(mockNetwork, jobConfig)
 	require.NoError(t, err)
 
 	b.maxTracePatchSize = 10
@@ -372,7 +372,7 @@ func TestJobMaxTracePatchSize(t *testing.T) {
 	mockNetwork.On("UpdateJob", mock.Anything, jobConfig, jobCredentials, updateMatcher).
 		Return(common.UpdateJobResult{State: common.UpdateSucceeded}).Once()
 
-	b, err := newTestJobTrace(t, mockNetwork, jobConfig)
+	b, err := newTestJobTrace(mockNetwork, jobConfig)
 	require.NoError(t, err)
 
 	b.updateInterval = 10 * time.Millisecond
@@ -388,7 +388,7 @@ func TestJobFinishStatusUpdateRetry(t *testing.T) {
 
 	mockNetwork := common.NewMockNetwork(t)
 
-	b, err := newTestJobTrace(t, mockNetwork, jobConfig)
+	b, err := newTestJobTrace(mockNetwork, jobConfig)
 	require.NoError(t, err)
 
 	b.finalUpdateBackoffMax = time.Second
@@ -432,7 +432,7 @@ func TestJobIncrementalPatchSend(t *testing.T) {
 	mockNetwork.On("UpdateJob", mock.Anything, jobConfig, jobCredentials, finalUpdateMatcher).
 		Return(common.UpdateJobResult{State: common.UpdateSucceeded}).Once()
 
-	b, err := newTestJobTrace(t, mockNetwork, jobConfig)
+	b, err := newTestJobTrace(mockNetwork, jobConfig)
 	require.NoError(t, err)
 
 	b.updateInterval = time.Millisecond * 10
@@ -462,7 +462,7 @@ func TestJobIncrementalStatusRefresh(t *testing.T) {
 	mockNetwork.On("UpdateJob", mock.Anything, jobConfig, jobCredentials, finalUpdateMatcher).
 		Return(common.UpdateJobResult{State: common.UpdateSucceeded}).Once()
 
-	b, err := newTestJobTrace(t, mockNetwork, jobConfig)
+	b, err := newTestJobTrace(mockNetwork, jobConfig)
 	require.NoError(t, err)
 
 	b.updateInterval = time.Millisecond * 10
@@ -536,7 +536,7 @@ func TestCancelingJobIncrementalUpdate(t *testing.T) {
 			mockNetwork.On("UpdateJob", mock.Anything, jobConfig, jobCredentials, finalUpdateMatcher).
 				Return(common.UpdateJobResult{State: common.UpdateSucceeded}).Once()
 
-			b, err := newTestJobTrace(t, mockNetwork, jobConfig)
+			b, err := newTestJobTrace(mockNetwork, jobConfig)
 			require.NoError(t, err)
 
 			b.updateInterval = time.Millisecond * 10
@@ -653,7 +653,7 @@ func TestUpdateIntervalChanges(t *testing.T) {
 					Return(common.UpdateJobResult{State: common.UpdateSucceeded}).
 					Once()
 
-				trace, err := newTestJobTrace(t, client, jobConfig)
+				trace, err := newTestJobTrace(client, jobConfig)
 				require.NoError(t, err)
 
 				trace.updateInterval = tt.initialUpdateInterval
@@ -697,7 +697,7 @@ func TestUpdateIntervalChanges(t *testing.T) {
 					Return(common.UpdateJobResult{State: common.UpdateSucceeded}).
 					Once()
 
-				trace, err := newTestJobTrace(t, client, jobConfig)
+				trace, err := newTestJobTrace(client, jobConfig)
 				require.NoError(t, err)
 
 				trace.updateInterval = tt.initialUpdateInterval
@@ -736,7 +736,7 @@ func TestUpdateIntervalChanges(t *testing.T) {
 					}).
 					Once()
 
-				trace, err := newTestJobTrace(t, client, jobConfig)
+				trace, err := newTestJobTrace(client, jobConfig)
 				require.NoError(t, err)
 
 				trace.updateInterval = tt.initialUpdateInterval
@@ -773,7 +773,7 @@ func TestJobChecksum(t *testing.T) {
 	mockNetwork.On("UpdateJob", mock.Anything, jobConfig, jobCredentials, expectedJobInfo).
 		Return(common.UpdateJobResult{State: common.UpdateSucceeded})
 
-	jobTrace, err := newTestJobTrace(t, mockNetwork, jobConfig)
+	jobTrace, err := newTestJobTrace(mockNetwork, jobConfig)
 	require.NoError(t, err)
 
 	jobTrace.maxTracePatchSize = maxTraceSize
@@ -804,7 +804,7 @@ func TestJobBytesize(t *testing.T) {
 	mockNetwork.On("UpdateJob", mock.Anything, jobConfig, jobCredentials, expectedJobInfo).
 		Return(common.UpdateJobResult{State: common.UpdateSucceeded})
 
-	jobTrace, err := newTestJobTrace(t, mockNetwork, jobConfig)
+	jobTrace, err := newTestJobTrace(mockNetwork, jobConfig)
 	require.NoError(t, err)
 
 	jobTrace.maxTracePatchSize = 100
