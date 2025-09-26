@@ -22,7 +22,7 @@ type VerifyCommand struct {
 }
 
 //nolint:gocognit
-func (c *VerifyCommand) Execute(cliContext *cli.Context) {
+func (c *VerifyCommand) Execute(_ *cli.Context) {
 	userModeWarning(true)
 
 	var hasSelector = c.Name != "" ||

@@ -74,7 +74,7 @@ func (c *ResetTokenCommand) getRunnerCredentials(cfg *common.Config) (*common.Ru
 	return &runnerConfig.RunnerCredentials, nil
 }
 
-func (c *ResetTokenCommand) Execute(cliContext *cli.Context) {
+func (c *ResetTokenCommand) Execute(_ *cli.Context) {
 	userModeWarning(true)
 
 	ctx := context.Background()

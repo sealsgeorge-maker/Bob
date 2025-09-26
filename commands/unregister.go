@@ -78,7 +78,7 @@ func (c *UnregisterCommand) unregisterRunner(ctx context.Context, r common.Runne
 	return c.network.UnregisterRunner(ctx, r)
 }
 
-func (c *UnregisterCommand) Execute(cliContext *cli.Context) {
+func (c *UnregisterCommand) Execute(_ *cli.Context) {
 	userModeWarning(false)
 
 	cfg := configfile.New(c.ConfigFile)
