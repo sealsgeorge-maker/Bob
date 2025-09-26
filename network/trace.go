@@ -24,7 +24,6 @@ type clientJobTrace struct {
 	id             int64
 	cancelFunc     context.CancelFunc
 	abortFunc      context.CancelFunc
-	ctx            context.Context
 
 	debugModeEnabled bool
 
@@ -51,11 +50,11 @@ type clientJobTrace struct {
 	finalUpdateRetryLimit int
 }
 
-func (c *clientJobTrace) Success() error {
-	return c.complete(nil, common.JobFailureData{})
+func (c *clientJobTrace) Success(ctx context.Context) error {
+	return c.complete(ctx, nil, common.JobFailureData{})
 }
 
-func (c *clientJobTrace) complete(err error, failureData common.JobFailureData) error {
+func (c *clientJobTrace) complete(ctx context.Context, err error, failureData common.JobFailureData) error {
 	c.lock.Lock()
 
 	if c.state != common.Running {
@@ -70,11 +69,11 @@ func (c *clientJobTrace) complete(err error, failureData common.JobFailureData) 
 	}
 
 	c.lock.Unlock()
-	return c.finish()
+	return c.finish(ctx)
 }
 
-func (c *clientJobTrace) Fail(err error, failureData common.JobFailureData) error {
-	return c.complete(err, failureData)
+func (c *clientJobTrace) Fail(ctx context.Context, err error, failureData common.JobFailureData) error {
+	return c.complete(ctx, err, failureData)
 }
 
 func (c *clientJobTrace) Write(data []byte) (n int, err error) {
@@ -184,16 +183,16 @@ func (c *clientJobTrace) ensureNonEmptyFailureReason(reason common.JobFailureRea
 	return reason
 }
 
-func (c *clientJobTrace) start() {
+func (c *clientJobTrace) start(ctx context.Context) {
 	c.finished = make(chan bool)
 	c.state = common.Running
 	c.setupLogLimit()
-	go c.watch()
+	go c.watch(ctx)
 }
 
-func (c *clientJobTrace) ensureAllTraceSent() error {
+func (c *clientJobTrace) ensureAllTraceSent(ctx context.Context) error {
 	for c.anyTraceToSend() {
-		switch c.sendPatch().State {
+		switch c.sendPatch(ctx).State {
 		case common.PatchSucceeded:
 			// we continue sending till we succeed
 			continue
@@ -212,7 +211,7 @@ func (c *clientJobTrace) ensureAllTraceSent() error {
 	return nil
 }
 
-func (c *clientJobTrace) finalUpdate() error {
+func (c *clientJobTrace) finalUpdate(ctx context.Context) error {
 	// On final-update we want the Runner to fallback
 	// to default interval and make Rails to override it
 	c.setUpdateInterval(common.DefaultUpdateInterval)
@@ -220,12 +219,12 @@ func (c *clientJobTrace) finalUpdate() error {
 	for {
 		// Before sending update to ensure that trace is sent
 		// as `sendUpdate()` can force Runner to rewind trace
-		err := c.ensureAllTraceSent()
+		err := c.ensureAllTraceSent(ctx)
 		if err != nil {
 			return err
 		}
 
-		switch c.sendUpdate() {
+		switch c.sendUpdate(ctx) {
 		case common.UpdateSucceeded:
 			return nil
 		case common.UpdateAbort:
@@ -243,14 +242,14 @@ func (c *clientJobTrace) finalUpdate() error {
 	}
 }
 
-func (c *clientJobTrace) finish() error {
+func (c *clientJobTrace) finish(ctx context.Context) error {
 	c.buffer.Finish()
 	c.finished <- true
 	err := retry.NewNoValue(
 		retry.New().
 			WithMaxTries(c.finalUpdateRetryLimit).
 			WithBackoff(time.Second, c.finalUpdateBackoffMax),
-		c.finalUpdate,
+		func() error { return c.finalUpdate(ctx) },
 	).Run()
 	c.buffer.Close()
 
@@ -259,8 +258,8 @@ func (c *clientJobTrace) finish() error {
 
 // incrementalUpdate returns a flag if jobs is supposed
 // to be running, or whether it should be finished
-func (c *clientJobTrace) incrementalUpdate() bool {
-	patchResult := c.sendPatch()
+func (c *clientJobTrace) incrementalUpdate(ctx context.Context) bool {
+	patchResult := c.sendPatch(ctx)
 	if patchResult.CancelRequested {
 		c.Cancel()
 	}
@@ -271,7 +270,7 @@ func (c *clientJobTrace) incrementalUpdate() bool {
 		// it might be required if no content was send
 		// for longer period of time.
 		// This is needed to discover if it should be aborted
-		touchResult := c.touchJob()
+		touchResult := c.touchJob(ctx)
 		if touchResult.CancelRequested {
 			c.Cancel()
 		}
@@ -295,7 +294,7 @@ func (c *clientJobTrace) anyTraceToSend() bool {
 	return c.buffer.Size() != c.sentTrace
 }
 
-func (c *clientJobTrace) sendPatch() common.PatchTraceResult {
+func (c *clientJobTrace) sendPatch(ctx context.Context) common.PatchTraceResult {
 	c.lock.RLock()
 	content, err := c.buffer.Bytes(c.sentTrace, c.maxTracePatchSize)
 	sentTrace := c.sentTrace
@@ -309,7 +308,7 @@ func (c *clientJobTrace) sendPatch() common.PatchTraceResult {
 		return common.PatchTraceResult{State: common.PatchSucceeded}
 	}
 
-	result := c.client.PatchTrace(c.ctx, c.config, c.jobCredentials, content, sentTrace, c.debugModeEnabled)
+	result := c.client.PatchTrace(ctx, c.config, c.jobCredentials, content, sentTrace, c.debugModeEnabled)
 
 	c.setUpdateInterval(result.NewUpdateInterval)
 
@@ -352,7 +351,7 @@ func (c *clientJobTrace) setUpdateInterval(newUpdateInterval time.Duration) {
 }
 
 // Update Coordinator that the job is still running.
-func (c *clientJobTrace) touchJob() common.UpdateJobResult {
+func (c *clientJobTrace) touchJob(ctx context.Context) common.UpdateJobResult {
 	c.lock.RLock()
 	shouldRefresh := time.Since(c.sentTime) > c.forceSendInterval
 	c.lock.RUnlock()
@@ -370,7 +369,7 @@ func (c *clientJobTrace) touchJob() common.UpdateJobResult {
 		},
 	}
 
-	result := c.client.UpdateJob(c.ctx, c.config, c.jobCredentials, jobInfo)
+	result := c.client.UpdateJob(ctx, c.config, c.jobCredentials, jobInfo)
 
 	c.setUpdateInterval(result.NewUpdateInterval)
 
@@ -383,7 +382,7 @@ func (c *clientJobTrace) touchJob() common.UpdateJobResult {
 	return result
 }
 
-func (c *clientJobTrace) sendUpdate() common.UpdateState {
+func (c *clientJobTrace) sendUpdate(ctx context.Context) common.UpdateState {
 	c.lock.RLock()
 	state := c.state
 	c.lock.RUnlock()
@@ -399,7 +398,7 @@ func (c *clientJobTrace) sendUpdate() common.UpdateState {
 		ExitCode: c.exitCode,
 	}
 
-	result := c.client.UpdateJob(c.ctx, c.config, c.jobCredentials, jobInfo)
+	result := c.client.UpdateJob(ctx, c.config, c.jobCredentials, jobInfo)
 
 	c.setUpdateInterval(result.NewUpdateInterval)
 
@@ -418,11 +417,11 @@ func (c *clientJobTrace) sendUpdate() common.UpdateState {
 	return result.State
 }
 
-func (c *clientJobTrace) watch() {
+func (c *clientJobTrace) watch(ctx context.Context) {
 	for {
 		select {
 		case <-time.After(c.getUpdateInterval()):
-			if !c.incrementalUpdate() {
+			if !c.incrementalUpdate(ctx) {
 				// job is no longer running, wait for finish
 				<-c.finished
 				return
@@ -455,7 +454,6 @@ func (c *clientJobTrace) SetDebugModeEnabled(isEnabled bool) {
 }
 
 func newJobTrace(
-	ctx context.Context,
 	client common.Network,
 	config common.RunnerConfig,
 	jobCredentials *common.JobCredentials,
@@ -471,7 +469,6 @@ func newJobTrace(
 		buffer:                buffer,
 		jobCredentials:        jobCredentials,
 		id:                    jobCredentials.ID,
-		ctx:                   ctx,
 		maxTracePatchSize:     common.DefaultTracePatchLimit,
 		updateInterval:        common.DefaultUpdateInterval,
 		forceSendInterval:     common.MinTraceForceSendInterval,

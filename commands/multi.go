@@ -942,13 +942,13 @@ func (mr *RunCommand) processBuildOnRunner(
 	}
 
 	// Receive a new build
-	trace, jobData, err := mr.requestJob(runner, sessionInfo)
+	trace, jobData, err := mr.requestJob(ctx, runner, sessionInfo)
 	// Release job request
 	mr.buildsHelper.releaseRequest(runner, jobData != nil)
 	if err != nil || jobData == nil {
 		return err
 	}
-	defer func() { mr.traceOutcome(trace, err) }()
+	defer func() { mr.traceOutcome(ctx, trace, err) }()
 
 	// Create a new build
 	build, err := common.NewBuild(*jobData, runner, mr.abortBuilds, executorData)
@@ -1004,20 +1004,20 @@ func (mr *RunCommand) processBuildOnRunner(
 	return build.Run(ctx, mr.configfile.Config(), trace)
 }
 
-func (mr *RunCommand) traceOutcome(trace common.JobTrace, err error) {
+func (mr *RunCommand) traceOutcome(ctx context.Context, trace common.JobTrace, err error) {
 	if err != nil {
 		fmt.Fprintln(trace, err.Error())
 
 		logTerminationError(
 			mr.log(mr.ctx),
 			"Fail",
-			trace.Fail(err, common.JobFailureData{Reason: common.RunnerSystemFailure}),
+			trace.Fail(ctx, err, common.JobFailureData{Reason: common.RunnerSystemFailure}),
 		)
 
 		return
 	}
 
-	logTerminationError(mr.log(mr.ctx), "Success", trace.Success())
+	logTerminationError(mr.log(mr.ctx), "Success", trace.Success(ctx))
 }
 
 func logTerminationError(logger logrus.FieldLogger, name string, err error) {
@@ -1071,6 +1071,7 @@ func (mr *RunCommand) createSession(ctx context.Context, provider common.Executo
 // requestJob will check if the runner can send another concurrent request to
 // GitLab, if not the return value is nil.
 func (mr *RunCommand) requestJob(
+	ctx context.Context,
 	runner *common.RunnerConfig,
 	sessionInfo *common.SessionInfo,
 ) (common.JobTrace, *common.JobResponse, error) {
@@ -1104,7 +1105,7 @@ func (mr *RunCommand) requestJob(
 		jobData.ValidateStepsJobRequest(mr.executorSupportsNativeSteps(runner))); err != nil {
 		_, _ = trace.Write([]byte(err.Error() + "\n"))
 
-		err = trace.Fail(err, common.JobFailureData{
+		err = trace.Fail(ctx, err, common.JobFailureData{
 			Reason:   common.RunnerSystemFailure,
 			ExitCode: common.ExitCodeUnsupportedOptions,
 		})

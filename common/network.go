@@ -1169,8 +1169,8 @@ type SupportedFailureReasonMapper interface {
 
 type JobTrace interface {
 	io.Writer
-	Success() error
-	Fail(err error, failureData JobFailureData) error
+	Success(ctx context.Context) error
+	Fail(ctx context.Context, err error, failureData JobFailureData) error
 	SetCancelFunc(cancelFunc context.CancelFunc)
 	Cancel() bool
 	SetAbortFunc(abortFunc context.CancelFunc)

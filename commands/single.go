@@ -117,7 +117,7 @@ func (r *RunSingleCommand) processBuild(ctx context.Context, data common.Executo
 	trace.SetDebugModeEnabled(newBuild.IsDebugModeEnabled())
 
 	defer func() {
-		err := trace.Success()
+		err := trace.Success(ctx)
 		logTerminationError(logrus.StandardLogger(), "Success", err)
 	}()
 

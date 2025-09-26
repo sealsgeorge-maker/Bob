@@ -1192,12 +1192,12 @@ func (n *GitLabClient) ProcessJob(
 	config common.RunnerConfig,
 	jobCredentials *common.JobCredentials,
 ) (common.JobTrace, error) {
-	trace, err := newJobTrace(ctx, n, config, jobCredentials)
+	trace, err := newJobTrace(n, config, jobCredentials)
 	if err != nil {
 		return nil, fmt.Errorf("create job trace: %w", err)
 	}
 
-	trace.start()
+	trace.start(ctx)
 	return trace, nil
 }
 

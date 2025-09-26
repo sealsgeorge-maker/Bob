@@ -985,7 +985,7 @@ func (b *Build) getTerminalTimeout(ctx context.Context, timeout time.Duration) t
 //
 // If an error cannot be unwrapped to `BuildError`, `SystemFailure`
 // is used as the failure reason.
-func (b *Build) setTraceStatus(trace JobTrace, err error) {
+func (b *Build) setTraceStatus(ctx context.Context, trace JobTrace, err error) {
 	logger := buildlogger.New(
 		trace, b.Log().WithFields(logrus.Fields{
 			"duration_s": b.FinalDuration().Seconds(),
@@ -999,7 +999,7 @@ func (b *Build) setTraceStatus(trace JobTrace, err error) {
 
 	if err == nil {
 		logger.Infoln("Job succeeded")
-		logTerminationError(logger, "Success", trace.Success())
+		logTerminationError(logger, "Success", trace.Success(ctx))
 
 		return
 	}
@@ -1018,7 +1018,7 @@ func (b *Build) setTraceStatus(trace JobTrace, err error) {
 		logger.SoftErrorln(msg)
 
 		trace.SetSupportedFailureReasonMapper(newFailureReasonMapper(b.Features.FailureReasons))
-		err = trace.Fail(err, JobFailureData{
+		err = trace.Fail(ctx, err, JobFailureData{
 			Reason:   buildError.FailureReason,
 			ExitCode: buildError.ExitCode,
 		})
@@ -1028,7 +1028,7 @@ func (b *Build) setTraceStatus(trace JobTrace, err error) {
 	}
 
 	logger.Errorln("Job failed (system failure):", err)
-	logTerminationError(logger, "Fail", trace.Fail(err, JobFailureData{Reason: RunnerSystemFailure}))
+	logTerminationError(logger, "Fail", trace.Fail(ctx, err, JobFailureData{Reason: RunnerSystemFailure}))
 }
 
 func logTerminationError(logger buildlogger.Logger, name string, err error) {
@@ -1063,7 +1063,7 @@ func (b *Build) Run(ctx context.Context, globalConfig *Config, trace JobTrace) (
 	// These defers are ordered because runBuild could panic and the recover needs to handle that panic.
 	// setTraceStatus needs to be last since it needs a correct error value to report the job's status
 	defer func() {
-		b.setTraceStatus(trace, err)
+		b.setTraceStatus(ctx, trace, err)
 		b.ensureFinishedAt()
 	}()
 
