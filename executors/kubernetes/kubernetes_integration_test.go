@@ -210,7 +210,7 @@ func testKubernetesSuccessRunFeatureFlag(t *testing.T, featureFlagName string, f
 	build.Image.Name = common.TestDockerGitImage
 	buildtest.SetBuildFeatureFlag(build, featureFlagName, featureFlagValue)
 
-	err := build.Run(&common.Config{}, &common.Trace{Writer: os.Stdout})
+	err := build.Run(t.Context(), &common.Config{}, &common.Trace{Writer: os.Stdout})
 	assert.NoError(t, err)
 }
 
@@ -292,7 +292,7 @@ func testKubernetesDumbInitSuccessRun(t *testing.T, featureFlagName string, feat
 	buildtest.SetBuildFeatureFlag(build, featureFlagName, featureFlagValue)
 	buildtest.SetBuildFeatureFlag(build, featureflags.UseDumbInitWithKubernetesExecutor, true)
 
-	err := build.Run(&common.Config{}, &common.Trace{Writer: os.Stdout})
+	err := build.Run(t.Context(), &common.Config{}, &common.Trace{Writer: os.Stdout})
 	assert.NoError(t, err)
 }
 
@@ -492,7 +492,7 @@ func testKubernetesDisableUmask(t *testing.T, featureFlagName string, featureFla
 			buildtest.SetBuildFeatureFlag(build, "FF_DISABLE_UMASK_FOR_KUBERNETES_EXECUTOR", tc.disableUmask)
 
 			var buf bytes.Buffer
-			err := build.Run(&common.Config{}, &common.Trace{Writer: &buf})
+			err := build.Run(t.Context(), &common.Config{}, &common.Trace{Writer: &buf})
 			assert.NoError(t, err)
 
 			tc.verifyFn(t, buf.String())
@@ -514,7 +514,7 @@ func testKubernetesNoAdditionalNewLines(t *testing.T, featureFlagName string, fe
 	buildtest.SetBuildFeatureFlag(build, featureFlagName, featureFlagValue)
 
 	var buf bytes.Buffer
-	err := build.Run(&common.Config{}, &common.Trace{Writer: &buf})
+	err := build.Run(t.Context(), &common.Config{}, &common.Trace{Writer: &buf})
 	assert.NoError(t, err)
 	assert.Contains(t, buf.String(), "........................................................................................................................")
 }
@@ -704,7 +704,7 @@ func testKubernetesMultistepRunFeatureFlag(t *testing.T, featureFlagName string,
 			buildtest.SetBuildFeatureFlag(build, featureFlagName, featureFlagValue)
 
 			var buf bytes.Buffer
-			err := build.Run(&common.Config{}, &common.Trace{Writer: &buf})
+			err := build.Run(t.Context(), &common.Config{}, &common.Trace{Writer: &buf})
 
 			out := buf.String()
 			for _, output := range tt.expectedOutput {
@@ -733,7 +733,7 @@ func testKubernetesTimeoutRunFeatureFlag(t *testing.T, featureFlagName string, f
 	build.RunnerInfo.Timeout = 10 // seconds
 	buildtest.SetBuildFeatureFlag(build, featureFlagName, featureFlagValue)
 
-	err := build.Run(&common.Config{}, &common.Trace{Writer: os.Stdout})
+	err := build.Run(t.Context(), &common.Config{}, &common.Trace{Writer: os.Stdout})
 	require.Error(t, err)
 	var buildError *common.BuildError
 	assert.ErrorAs(t, err, &buildError)
@@ -774,7 +774,7 @@ func testKubernetesLongLogsFeatureFlag(t *testing.T, featureFlagName string, fea
 			buildtest.SetBuildFeatureFlag(build, featureFlagName, featureFlagValue)
 
 			outBuffer := new(bytes.Buffer)
-			err := build.Run(&common.Config{}, &common.Trace{Writer: outBuffer})
+			err := build.Run(t.Context(), &common.Config{}, &common.Trace{Writer: outBuffer})
 			require.NoError(t, err)
 			assert.Contains(t, outBuffer.String(), fmt.Sprintf(`$ echo "%s"`, line))
 			// We check the whole line is found in the log without any newline within
@@ -966,7 +966,7 @@ My nested nested here-string
 			buildtest.SetBuildFeatureFlag(build, featureFlagName, featureFlagValue)
 
 			outBuffer := new(bytes.Buffer)
-			err := build.Run(&common.Config{}, &common.Trace{Writer: outBuffer})
+			err := build.Run(t.Context(), &common.Config{}, &common.Trace{Writer: outBuffer})
 			require.NoError(t, err)
 
 			if !featureFlagValue {
@@ -1093,7 +1093,7 @@ containers:
 				deletedPodNameCh <- pod.Name
 			})()
 
-			err := build.Run(&common.Config{}, &common.Trace{Writer: os.Stdout})
+			err := build.Run(t.Context(), &common.Config{}, &common.Trace{Writer: os.Stdout})
 			assert.Error(t, err)
 
 			<-deletedPodNameCh
@@ -1133,7 +1133,7 @@ func testKubernetesFailingBuildForBashAndPwshFeatureFlag(t *testing.T, featureFl
 			build.JobResponse.Image.Name = tc.image
 
 			buildtest.SetBuildFeatureFlag(build, featureFlagName, featureFlagValue)
-			err := build.Run(&common.Config{}, &common.Trace{Writer: os.Stdout})
+			err := build.Run(t.Context(), &common.Config{}, &common.Trace{Writer: os.Stdout})
 			require.Error(t, err)
 		})
 	}
@@ -1146,7 +1146,7 @@ func testKubernetesBuildFailFeatureFlag(t *testing.T, featureFlagName string, fe
 	build.Image.Name = common.TestDockerGitImage
 	buildtest.SetBuildFeatureFlag(build, featureFlagName, featureFlagValue)
 
-	err := build.Run(&common.Config{}, &common.Trace{Writer: os.Stdout})
+	err := build.Run(t.Context(), &common.Config{}, &common.Trace{Writer: os.Stdout})
 	require.Error(t, err, "error")
 	var buildError *common.BuildError
 	require.ErrorAs(t, err, &buildError)
@@ -1263,7 +1263,7 @@ func testKubernetesNoRootImageFeatureFlag(t *testing.T, featureFlagName string, 
 	build.Image.Name = common.TestAlpineNoRootImage
 	buildtest.SetBuildFeatureFlag(build, featureFlagName, featureFlagValue)
 
-	err := build.Run(&common.Config{}, &common.Trace{Writer: os.Stdout})
+	err := build.Run(t.Context(), &common.Config{}, &common.Trace{Writer: os.Stdout})
 	assert.NoError(t, err)
 }
 
@@ -1274,7 +1274,7 @@ func testKubernetesMissingImageFeatureFlag(t *testing.T, featureFlagName string,
 	build.Image.Name = "some/non-existing/image"
 	buildtest.SetBuildFeatureFlag(build, featureFlagName, featureFlagValue)
 
-	err := build.Run(&common.Config{}, &common.Trace{Writer: os.Stdout})
+	err := build.Run(t.Context(), &common.Config{}, &common.Trace{Writer: os.Stdout})
 	require.Error(t, err)
 	assert.ErrorIs(t, err, &common.BuildError{FailureReason: common.ImagePullFailure})
 	assert.Contains(t, err.Error(), "image pull failed")
@@ -1287,7 +1287,7 @@ func testKubernetesMissingTagFeatureFlag(t *testing.T, featureFlagName string, f
 	build.Image.Name = "docker:missing-tag"
 	buildtest.SetBuildFeatureFlag(build, featureFlagName, featureFlagValue)
 
-	err := build.Run(&common.Config{}, &common.Trace{Writer: os.Stdout})
+	err := build.Run(t.Context(), &common.Config{}, &common.Trace{Writer: os.Stdout})
 	require.Error(t, err)
 	assert.ErrorIs(t, err, &common.BuildError{FailureReason: common.ImagePullFailure})
 	assert.Contains(t, err.Error(), "image pull failed")
@@ -1360,7 +1360,7 @@ func testOverwriteNamespaceNotMatchFeatureFlag(t *testing.T, featureFlagName str
 	build.Image.Name = common.TestDockerGitImage
 	buildtest.SetBuildFeatureFlag(build, featureFlagName, featureFlagValue)
 
-	err := build.Run(&common.Config{}, &common.Trace{Writer: os.Stdout})
+	err := build.Run(t.Context(), &common.Config{}, &common.Trace{Writer: os.Stdout})
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "does not match")
 }
@@ -1386,7 +1386,7 @@ func testOverwriteServiceAccountNotMatchFeatureFlag(t *testing.T, featureFlagNam
 	build.Image.Name = common.TestDockerGitImage
 	buildtest.SetBuildFeatureFlag(build, featureFlagName, featureFlagValue)
 
-	err := build.Run(&common.Config{}, &common.Trace{Writer: os.Stdout})
+	err := build.Run(t.Context(), &common.Config{}, &common.Trace{Writer: os.Stdout})
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "does not match")
 }
@@ -1482,7 +1482,7 @@ func testKubernetesReplaceMissingEnvVarFeatureFlag(t *testing.T, featureFlagName
 	build.Image.Name = "alpine:$NOT_EXISTING_VARIABLE"
 	buildtest.SetBuildFeatureFlag(build, featureFlagName, featureFlagValue)
 
-	err := build.Run(&common.Config{}, &common.Trace{Writer: os.Stdout})
+	err := build.Run(t.Context(), &common.Config{}, &common.Trace{Writer: os.Stdout})
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "image pull failed: Failed to apply default image tag \"alpine:\"")
 }
@@ -1495,7 +1495,7 @@ func testBuildsDirDefaultVolumeFeatureFlag(t *testing.T, featureFlagName string,
 	build.Runner.BuildsDir = "/path/to/builds/dir"
 	buildtest.SetBuildFeatureFlag(build, featureFlagName, featureFlagValue)
 
-	err := build.Run(&common.Config{}, &common.Trace{Writer: os.Stdout})
+	err := build.Run(t.Context(), &common.Config{}, &common.Trace{Writer: os.Stdout})
 	assert.NoError(t, err)
 
 	assert.Equal(t, "/path/to/builds/dir/gitlab-org/ci-cd/gitlab-runner-pipeline-tests/gitlab-test", build.BuildDir)
@@ -1557,7 +1557,7 @@ func testBuildsDirVolumeMountEmptyDirFeatureFlag(t *testing.T, featureFlagName s
 			}
 
 			outBuffer := bytes.NewBuffer(nil)
-			err := build.Run(&common.Config{}, &common.Trace{Writer: outBuffer})
+			err := build.Run(t.Context(), &common.Config{}, &common.Trace{Writer: outBuffer})
 			assert.NoError(t, err)
 
 			if tc.hasWarning {
@@ -1585,7 +1585,7 @@ func testBuildsDirVolumeMountHostPathFeatureFlag(t *testing.T, featureFlagName s
 		},
 	}
 
-	err := build.Run(&common.Config{}, &common.Trace{Writer: os.Stdout})
+	err := build.Run(t.Context(), &common.Config{}, &common.Trace{Writer: os.Stdout})
 	assert.NoError(t, err)
 
 	allVariables := build.GetAllVariables()
@@ -2844,7 +2844,7 @@ func runMultiPullPolicyBuild(t *testing.T, build *common.Build) error {
 
 	outBuffer := bytes.NewBuffer(nil)
 
-	err := build.Run(&common.Config{}, &common.Trace{Writer: outBuffer})
+	err := build.Run(t.Context(), &common.Config{}, &common.Trace{Writer: outBuffer})
 	require.Error(t, err)
 	assert.ErrorIs(t, err, &common.BuildError{FailureReason: common.ImagePullFailure})
 
@@ -2906,7 +2906,7 @@ func TestKubernetesAllowedImages(t *testing.T) {
 			build.Runner.Kubernetes.AllowedImages = test.AllowedImages
 			build.Image.Name = test.Image
 
-			err := build.Run(&common.Config{}, &common.Trace{Writer: os.Stdout})
+			err := build.Run(t.Context(), &common.Config{}, &common.Trace{Writer: os.Stdout})
 			test.VerifyFn(t, err)
 		})
 	}
@@ -2953,7 +2953,7 @@ func TestKubernetesAllowedServices(t *testing.T) {
 			build.Runner.Kubernetes.AllowedServices = test.AllowedServices
 			build.Services = test.Services
 
-			err := build.Run(&common.Config{}, &common.Trace{Writer: os.Stdout})
+			err := build.Run(t.Context(), &common.Config{}, &common.Trace{Writer: os.Stdout})
 			test.VerifyFn(t, err)
 		})
 	}
@@ -3207,7 +3207,7 @@ func TestConflictingPullPolicies(t *testing.T) {
 			build.Runner.RunnerSettings.Kubernetes.PullPolicy = test.pullPolicy
 			build.Runner.RunnerSettings.Kubernetes.AllowedPullPolicies = test.allowedPullPolicies
 
-			gotErr := build.Run(&common.Config{}, &common.Trace{Writer: os.Stdout})
+			gotErr := build.Run(t.Context(), &common.Config{}, &common.Trace{Writer: os.Stdout})
 
 			require.Error(t, gotErr)
 			assert.Regexp(t, regexp.MustCompile(test.wantErrRegexp), gotErr.Error())
@@ -3606,7 +3606,7 @@ func testKubernetesServiceContainerAlias(t *testing.T, featureFlagName string, f
 				deletedPodNameCh <- pod.Name
 			})()
 
-			err := build.Run(&common.Config{}, &common.Trace{Writer: os.Stdout})
+			err := build.Run(t.Context(), &common.Config{}, &common.Trace{Writer: os.Stdout})
 			require.Error(t, err)
 
 			select {
@@ -3681,7 +3681,7 @@ func testKubernetesOptionsUserAndGroup(t *testing.T, featureFlagName string, fea
 			buildtest.SetBuildFeatureFlag(build, featureflags.PrintPodEvents, true)
 
 			var buf bytes.Buffer
-			err := build.Run(&common.Config{}, &common.Trace{Writer: &buf})
+			err := build.Run(t.Context(), &common.Config{}, &common.Trace{Writer: &buf})
 			require.NoError(t, err)
 
 			if tc.verifyFn != nil {
@@ -3883,7 +3883,7 @@ func TestKubernetesScriptsBaseDir(t *testing.T) {
 			build.Runner.Kubernetes.HelperImage = "registry.gitlab.com/gitlab-org/gitlab-runner/gitlab-runner-helper:x86_64-latest"
 
 			var buf bytes.Buffer
-			err := build.Run(&common.Config{}, &common.Trace{Writer: &buf})
+			err := build.Run(t.Context(), &common.Config{}, &common.Trace{Writer: &buf})
 			assert.NoError(t, err)
 
 			tc.verifyFn(t, buf.String())
@@ -3947,7 +3947,7 @@ func TestKubernetesLogsBaseDir(t *testing.T) {
 			build.Runner.Kubernetes.HelperImage = "registry.gitlab.com/gitlab-org/gitlab-runner/gitlab-runner-helper:x86_64-latest"
 
 			var buf bytes.Buffer
-			err := build.Run(&common.Config{}, &common.Trace{Writer: &buf})
+			err := build.Run(t.Context(), &common.Config{}, &common.Trace{Writer: &buf})
 			assert.NoError(t, err)
 
 			tc.verifyFn(t, buf.String())
@@ -4001,7 +4001,7 @@ func testJobAgainstServiceContainerBehaviour(t *testing.T, featureFlagName strin
 			build.JobResponse.Services = append(build.JobResponse.Services, tc.services...)
 			build.Runner.Kubernetes.HelperImage = "registry.gitlab.com/gitlab-org/gitlab-runner/gitlab-runner-helper:x86_64-latest"
 
-			err := build.Run(&common.Config{}, &common.Trace{Writer: os.Stdout})
+			err := build.Run(t.Context(), &common.Config{}, &common.Trace{Writer: os.Stdout})
 			tc.verifyFn(t, err)
 		})
 	}
@@ -4095,7 +4095,7 @@ func TestKubernetesUserAndGroupConstraints(t *testing.T) {
 			}
 
 			var buffer bytes.Buffer
-			err := build.Run(&common.Config{}, &common.Trace{Writer: &buffer})
+			err := build.Run(t.Context(), &common.Config{}, &common.Trace{Writer: &buffer})
 
 			if test.expectError != "" {
 				assert.Error(t, err, "Expected build to fail but it succeeded")
@@ -4155,7 +4155,7 @@ allocate_memory
 			build.Runner.Kubernetes.MemoryRequest = tc.memoryLimit
 
 			var buf bytes.Buffer
-			err := build.Run(&common.Config{}, &common.Trace{Writer: &buf})
+			err := build.Run(t.Context(), &common.Config{}, &common.Trace{Writer: &buf})
 			tc.verifyFn(t, buf.String(), err)
 		})
 	}

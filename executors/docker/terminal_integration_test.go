@@ -47,7 +47,7 @@ func TestInteractiveTerminal(t *testing.T) {
 
 	// Start build
 	go func() {
-		_ = build.Run(&common.Config{}, &common.Trace{Writer: os.Stdout})
+		_ = build.Run(t.Context(), &common.Config{}, &common.Trace{Writer: os.Stdout})
 	}()
 
 	srv := httptest.NewServer(build.Session.Handler())

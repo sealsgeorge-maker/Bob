@@ -142,7 +142,7 @@ func TestDockerCommandMultistepBuild(t *testing.T) {
 			build := getBuildForOS(t, tt.buildGetter)
 
 			var buf bytes.Buffer
-			err := build.Run(&common.Config{}, &common.Trace{Writer: &buf})
+			err := build.Run(t.Context(), &common.Config{}, &common.Trace{Writer: &buf})
 
 			out := buf.String()
 			for _, output := range tt.expectedOutput {
@@ -566,7 +566,7 @@ func TestDockerCommandMissingImage(t *testing.T) {
 	build := getBuildForOS(t, common.GetSuccessfulBuild)
 	build.Runner.Docker.Image = "some/non-existing/image"
 
-	err := build.Run(&common.Config{}, &common.Trace{Writer: os.Stdout})
+	err := build.Run(t.Context(), &common.Config{}, &common.Trace{Writer: os.Stdout})
 	require.Error(t, err)
 	assert.ErrorIs(t, err, &common.BuildError{FailureReason: common.ImagePullFailure})
 	assert.Regexp(t, regexp.MustCompile("not found|repository does not exist|invalid repository name"), err.Error())
@@ -578,7 +578,7 @@ func TestDockerCommandMissingTag(t *testing.T) {
 	build := getBuildForOS(t, common.GetSuccessfulBuild)
 	build.Runner.Docker.Image = "docker:missing-tag"
 
-	err := build.Run(&common.Config{}, &common.Trace{Writer: os.Stdout})
+	err := build.Run(t.Context(), &common.Config{}, &common.Trace{Writer: os.Stdout})
 	require.Error(t, err)
 	assert.ErrorIs(t, err, &common.BuildError{FailureReason: common.ImagePullFailure})
 	assert.Contains(t, err.Error(), "not found")
@@ -594,7 +594,7 @@ func TestDockerCommandMissingServiceImage(t *testing.T) {
 		},
 	}
 
-	err := build.Run(&common.Config{}, &common.Trace{Writer: os.Stdout})
+	err := build.Run(t.Context(), &common.Config{}, &common.Trace{Writer: os.Stdout})
 	require.Error(t, err)
 	assert.ErrorIs(t, err, &common.BuildError{FailureReason: common.ImagePullFailure})
 	assert.Regexp(t, regexp.MustCompile("not found|repository does not exist|invalid repository name"), err.Error())
@@ -609,7 +609,7 @@ func TestDockerCommandPullingImageNoHost(t *testing.T) {
 	build.Runner.RunnerSettings.Docker.Image = "docker.repo.example.com/docker:23-dind"
 
 	var buildError *common.BuildError
-	err := build.Run(&common.Config{}, &common.Trace{Writer: os.Stdout})
+	err := build.Run(t.Context(), &common.Config{}, &common.Trace{Writer: os.Stdout})
 	require.ErrorAs(t, err, &buildError)
 
 	assert.Equal(t, common.ImagePullFailure, buildError.FailureReason, "expected script failure error")
@@ -1592,7 +1592,7 @@ func TestDockerCommandRunAttempts(t *testing.T) {
 
 	runFinished := make(chan struct{})
 	go func() {
-		err := build.Run(&common.Config{}, &common.Trace{Writer: io.MultiWriter(trace, os.Stdout)})
+		err := build.Run(t.Context(), &common.Config{}, &common.Trace{Writer: io.MultiWriter(trace, os.Stdout)})
 		// Only make sure that the build failed. Docker can return different
 		// kind of errors when a container is removed for example exit code 137,
 		// there is no guarantee on what failure is returned.
@@ -1686,7 +1686,7 @@ func TestDockerCommandRunAttempts_InvalidAttempts(t *testing.T) {
 	})
 
 	buf := new(bytes.Buffer)
-	err := build.Run(&common.Config{}, &common.Trace{Writer: buf})
+	err := build.Run(t.Context(), &common.Config{}, &common.Trace{Writer: buf})
 	require.NoError(t, err)
 	require.Contains(t, buf.String(), "WARNING: EXECUTOR_JOB_SECTION_ATTEMPTS: number of attempts out of the range [1, 10], using default 1")
 }
@@ -1961,7 +1961,7 @@ func TestDockerCommandServiceVariables(t *testing.T) {
 	}
 
 	var buffer bytes.Buffer
-	err := build.Run(&common.Config{}, &common.Trace{Writer: &buffer})
+	err := build.Run(t.Context(), &common.Config{}, &common.Trace{Writer: &buffer})
 	assert.NoError(t, err)
 	out := buffer.String()
 	assert.Contains(t, out, "SERVICE_VAR=SERVICE_VAR_VALUE")
@@ -2026,7 +2026,7 @@ func TestDockerCommandConflictingPullPolicies(t *testing.T) {
 			build.Runner.RunnerSettings.Docker.PullPolicy = test.pullPolicy
 			build.Runner.RunnerSettings.Docker.AllowedPullPolicies = test.allowedPullPolicies
 
-			gotErr := build.Run(&common.Config{}, &common.Trace{Writer: os.Stdout})
+			gotErr := build.Run(t.Context(), &common.Config{}, &common.Trace{Writer: os.Stdout})
 
 			require.Error(t, gotErr)
 			assert.Regexp(t, regexp.MustCompile(test.wantErrRegex), gotErr.Error())
@@ -2400,7 +2400,7 @@ func Test_FF_USE_INIT_WITH_DOCKER_EXECUTOR(t *testing.T) {
 			}
 
 			out := bytes.NewBuffer(nil)
-			assert.NoError(t, build.Run(&common.Config{}, &common.Trace{Writer: out}))
+			assert.NoError(t, build.Run(t.Context(), &common.Config{}, &common.Trace{Writer: out}))
 
 			if useInit {
 				assert.Regexp(t, "1 root      0:00 /sbin/docker-init --", out.String())
@@ -2600,7 +2600,7 @@ func TestDockerCommandWithUser(t *testing.T) {
 	}
 
 	var buffer bytes.Buffer
-	require.NoError(t, build.Run(&common.Config{}, &common.Trace{Writer: &buffer}))
+	require.NoError(t, build.Run(t.Context(), &common.Config{}, &common.Trace{Writer: &buffer}))
 
 	assert.Regexp(t, "whoami.*\nsquid", buffer.String())
 }
@@ -2888,7 +2888,7 @@ func TestDockerCommand_MacAddressConfig(t *testing.T) {
 			go func(t *testing.T, tc testCase) {
 				defer wg.Done()
 				// run the build...
-				err := build.Run(&common.Config{}, &common.Trace{Writer: &bytes.Buffer{}})
+				err := build.Run(t.Context(), &common.Config{}, &common.Trace{Writer: &bytes.Buffer{}})
 
 				if tc.expectedRunErr {
 					assert.Error(t, err, "running build")
