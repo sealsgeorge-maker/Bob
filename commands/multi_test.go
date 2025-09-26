@@ -400,7 +400,7 @@ func (c *resetRunnerTokenTestController) mockResetToken(runnerID int64, response
 			}),
 			common.UnknownSystemID,
 		).
-		Return(func(runner common.RunnerCredentials, systemID string) *common.ResetTokenResponse {
+		Return(func(ctx context.Context, runner common.RunnerCredentials, systemID string) *common.ResetTokenResponse {
 			// Sending is a blocking operation, so this blocks until the other thread receives it.
 			c.eventChan <- resetTokenRequest{
 				runner:   runner,
