@@ -395,7 +395,6 @@ func (c *resetRunnerTokenTestController) mockResetToken(runnerID int64, response
 		On(
 			"ResetToken",
 			mock.Anything,
-			mock.Anything,
 			mock.MatchedBy(func(runner common.RunnerCredentials) bool {
 				return runnerID == runner.ID
 			}),
@@ -542,7 +541,7 @@ func (c *resetRunnerTokenTestController) assertConfigSaveNotCalled(t *testing.T)
 //
 // Use only when API call for token reset is not expected. Otherwise - check mockResetToken
 func (c *resetRunnerTokenTestController) assertResetTokenNotCalled(t *testing.T) {
-	c.networkMock.AssertNotCalled(t, "ResetToken", mock.Anything, mock.Anything, mock.Anything)
+	c.networkMock.AssertNotCalled(t, "ResetToken", mock.Anything, mock.Anything, mock.Anything, mock.Anything)
 }
 
 type resetRunnerTokenTestCase struct {
