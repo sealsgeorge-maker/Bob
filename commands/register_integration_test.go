@@ -65,7 +65,7 @@ func TestAccessLevelSetting(t *testing.T) {
 					return commands.AccessLevel(parameters.AccessLevel) == testCase.accessLevel
 				})
 
-				network.On("RegisterRunner", mock.AnythingOfType(context.Context), mock.Anything, parametersMocker).
+				network.On("RegisterRunner", mock.Anything, mock.Anything, parametersMocker).
 					Return(&common.RegisterRunnerResponse{
 						Token: "test-runner-token",
 					}).
@@ -185,7 +185,7 @@ func TestAskRunnerUsingRunnerTokenOverrideDefaults(t *testing.T) {
 		t.Run(tn, func(t *testing.T) {
 			network := common.NewMockNetwork(t)
 
-			network.On("VerifyRunner", mock.AnythingOfType(context.Context), mock.MatchedBy(tc.expectedParams), mock.MatchedBy(isValidToken)).
+			network.On("VerifyRunner", mock.Anything, mock.MatchedBy(tc.expectedParams), mock.MatchedBy(isValidToken)).
 				Return(&common.VerifyRunnerResponse{
 					ID:    12345,
 					Token: "glrt-testtoken",
@@ -233,7 +233,7 @@ func TestAskRunnerUsingRunnerTokenOnRegistrationTokenOverridingForbiddenDefaults
 	for tn, tc := range tests {
 		t.Run(tn, func(t *testing.T) {
 			network := common.NewMockNetwork(t)
-			network.On("VerifyRunner", mock.AnythingOfType(context.Context), mock.Anything, mock.MatchedBy(isValidToken)).
+			network.On("VerifyRunner", mock.Anything, mock.Anything, mock.MatchedBy(isValidToken)).
 				Return(&common.VerifyRunnerResponse{
 					ID:    1,
 					Token: "glrt-testtoken",
@@ -558,7 +558,7 @@ func testAskRunnerOverrideDefaultsForExecutor(t *testing.T, executor string) {
 		t.Run(tn, func(t *testing.T) {
 			network := common.NewMockNetwork(t)
 
-			network.On("RegisterRunner", mock.AnythingOfType(context.Context), mock.Anything, mock.MatchedBy(tc.expectedParams)).
+			network.On("RegisterRunner", mock.Anything, mock.Anything, mock.MatchedBy(tc.expectedParams)).
 				Return(&common.RegisterRunnerResponse{
 					Token: "test-runner-token",
 				}).
@@ -817,7 +817,7 @@ shutdown_timeout = 0
 		"config template disabled": {
 			configTemplate: "",
 			networkAssertions: func(n *common.MockNetwork) {
-				n.On("RegisterRunner", mock.AnythingOfType(context.Context), mock.Anything, mock.Anything).
+				n.On("RegisterRunner", mock.Anything, mock.Anything, mock.Anything).
 					Return(&common.RegisterRunnerResponse{
 						Token: "test-runner-token",
 					}).
@@ -829,7 +829,7 @@ shutdown_timeout = 0
 		"config template with no additional runner configuration": {
 			configTemplate: "[[runners]]",
 			networkAssertions: func(n *common.MockNetwork) {
-				n.On("RegisterRunner", mock.AnythingOfType(context.Context), mock.Anything, mock.Anything).
+				n.On("RegisterRunner", mock.Anything, mock.Anything, mock.Anything).
 					Return(&common.RegisterRunnerResponse{
 						Token: "test-runner-token",
 					}).
@@ -841,7 +841,7 @@ shutdown_timeout = 0
 		"successful config template merge": {
 			configTemplate: configTemplateMergeAdditionalConfiguration,
 			networkAssertions: func(n *common.MockNetwork) {
-				n.On("RegisterRunner", mock.AnythingOfType(context.Context), mock.Anything, mock.Anything).
+				n.On("RegisterRunner", mock.Anything, mock.Anything, mock.Anything).
 					Return(&common.RegisterRunnerResponse{
 						Token: "test-runner-token",
 					}).
@@ -970,14 +970,14 @@ func TestUnregisterOnFailure(t *testing.T) {
 			network := common.NewMockNetwork(t)
 
 			if runnerUICreated {
-				network.On("VerifyRunner", mock.AnythingOfType(context.Context), mock.Anything, mock.MatchedBy(isValidToken)).
+				network.On("VerifyRunner", mock.Anything, mock.Anything, mock.MatchedBy(isValidToken)).
 					Return(&common.VerifyRunnerResponse{
 						ID:    1,
 						Token: testCase.token,
 					}).
 					Once()
 			} else {
-				network.On("RegisterRunner", mock.AnythingOfType(context.Context), mock.Anything, mock.Anything).
+				network.On("RegisterRunner", mock.Anything, mock.Anything, mock.Anything).
 					Return(&common.RegisterRunnerResponse{
 						Token: testCase.token,
 					}).
@@ -988,11 +988,11 @@ func TestUnregisterOnFailure(t *testing.T) {
 					return credentials.Token == testCase.token
 				})
 				if runnerUICreated {
-					network.On("UnregisterRunnerManager", mock.AnythingOfType(context.Context), credsMocker, mock.Anything).
+					network.On("UnregisterRunnerManager", mock.Anything, credsMocker, mock.Anything).
 						Return(true).
 						Once()
 				} else {
-					network.On("UnregisterRunner", mock.AnythingOfType(context.Context), credsMocker).
+					network.On("UnregisterRunner", mock.Anything, credsMocker).
 						Return(true).
 						Once()
 				}
@@ -1050,7 +1050,7 @@ func useTempConfigFile(t *testing.T, arguments []string) ([]string, func()) {
 func TestNameIsNotRequestedOnServerFailureRegisterCommandWithAuthToken(t *testing.T) {
 	network := common.NewMockNetwork(t)
 
-	network.On("VerifyRunner", mock.AnythingOfType(context.Context), mock.Anything, mock.MatchedBy(isValidToken)).Return(nil).Once()
+	network.On("VerifyRunner", mock.Anything, mock.Anything, mock.MatchedBy(isValidToken)).Return(nil).Once()
 
 	var arguments []string
 	arguments, cleanTempFile := useTempConfigFile(t, arguments)
@@ -1255,14 +1255,14 @@ func TestRegisterCommand(t *testing.T) {
 			network := common.NewMockNetwork(t)
 
 			if strings.HasPrefix(tc.token, "glrt-") {
-				network.On("VerifyRunner", mock.AnythingOfType(context.Context), mock.Anything, mock.MatchedBy(isValidToken)).
+				network.On("VerifyRunner", mock.Anything, mock.Anything, mock.MatchedBy(isValidToken)).
 					Return(&common.VerifyRunnerResponse{
 						ID:    12345,
 						Token: tc.token,
 					}).
 					Once()
 			} else {
-				network.On("RegisterRunner", mock.AnythingOfType(context.Context), mock.Anything, mock.Anything).
+				network.On("RegisterRunner", mock.Anything, mock.Anything, mock.Anything).
 					Return(&common.RegisterRunnerResponse{
 						ID:    12345,
 						Token: tc.token,
@@ -1289,7 +1289,7 @@ func TestRegisterWithAuthenticationTokenTwice(t *testing.T) {
 
 	network := common.NewMockNetwork(t)
 
-	network.On("VerifyRunner", mock.AnythingOfType(context.Context), mock.Anything, mock.MatchedBy(isValidToken)).
+	network.On("VerifyRunner", mock.Anything, mock.Anything, mock.MatchedBy(isValidToken)).
 		Return(&common.VerifyRunnerResponse{
 			ID:    12345,
 			Token: token,
@@ -1347,7 +1347,7 @@ func TestRegisterTokenExpiresAt(t *testing.T) {
 			network := common.NewMockNetwork(t)
 
 			if strings.HasPrefix(tc.token, "glrt-") {
-				network.On("VerifyRunner", mock.AnythingOfType(context.Context), mock.Anything, mock.MatchedBy(isValidToken)).
+				network.On("VerifyRunner", mock.Anything, mock.Anything, mock.MatchedBy(isValidToken)).
 					Return(&common.VerifyRunnerResponse{
 						ID:             12345,
 						Token:          tc.token,
@@ -1355,7 +1355,7 @@ func TestRegisterTokenExpiresAt(t *testing.T) {
 					}).
 					Once()
 			} else {
-				network.On("RegisterRunner", mock.AnythingOfType(context.Context), mock.Anything, mock.Anything).
+				network.On("RegisterRunner", mock.Anything, mock.Anything, mock.Anything).
 					Return(&common.RegisterRunnerResponse{
 						Token:          tc.token,
 						TokenExpiresAt: tc.expiration,
