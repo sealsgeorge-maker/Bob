@@ -2705,25 +2705,25 @@ func TestSetTraceStatus(t *testing.T) {
 		"nil error is successful": {
 			err: nil,
 			assert: func(t *testing.T, mt *MockJobTrace, err error) {
-				mt.On("Success").Return(nil).Once()
+				mt.On("Success", mock.Anything).Return(nil).Once()
 			},
 		},
 		"build error, script failure": {
 			err: &BuildError{FailureReason: ScriptFailure},
 			assert: func(t *testing.T, mt *MockJobTrace, err error) {
-				mt.On("Fail", err, JobFailureData{Reason: ScriptFailure}).Return(nil).Once()
+				mt.On("Fail", mock.Anything, err, JobFailureData{Reason: ScriptFailure}).Return(nil).Once()
 			},
 		},
 		"build error, wrapped script failure": {
 			err: fmt.Errorf("wrapped: %w", &BuildError{FailureReason: ScriptFailure}),
 			assert: func(t *testing.T, mt *MockJobTrace, err error) {
-				mt.On("Fail", err, JobFailureData{Reason: ScriptFailure}).Return(nil).Once()
+				mt.On("Fail", mock.Anything, err, JobFailureData{Reason: ScriptFailure}).Return(nil).Once()
 			},
 		},
 		"non-build error": {
 			err: fmt.Errorf("some error"),
 			assert: func(t *testing.T, mt *MockJobTrace, err error) {
-				mt.On("Fail", err, JobFailureData{Reason: RunnerSystemFailure}).Return(nil).Once()
+				mt.On("Fail", mock.Anything, err, JobFailureData{Reason: RunnerSystemFailure}).Return(nil).Once()
 			},
 		},
 	}
