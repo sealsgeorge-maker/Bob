@@ -1063,7 +1063,7 @@ func (b *Build) Run(ctx context.Context, globalConfig *Config, trace JobTrace) (
 	// These defers are ordered because runBuild could panic and the recover needs to handle that panic.
 	// setTraceStatus needs to be last since it needs a correct error value to report the job's status
 	defer func() {
-		b.setTraceStatus(ctx, trace, err)
+		b.setTraceStatus(context.WithoutCancel(ctx), trace, err)
 		b.ensureFinishedAt()
 	}()
 
