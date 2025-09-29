@@ -433,6 +433,11 @@ func (b *Build) executeStage(ctx context.Context, buildStage BuildStage, executo
 		return nil
 	}
 
+	if buildStage == BuildStageAfterScript && b.Runner.AfterScriptDisabled {
+		b.logger.Warningln(fmt.Sprintf("%s is disabled on the runner by the administrator", buildStage))
+		return nil
+	}
+
 	cmd := ExecutorCommand{
 		Context:    ctx,
 		Script:     script,
