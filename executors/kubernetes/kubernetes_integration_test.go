@@ -1420,6 +1420,7 @@ func testInteractiveTerminalFeatureFlag(t *testing.T, featureFlagName string, fe
 
 	go func() {
 		err = build.Run(
+			t.Context(),
 			&common.Config{
 				SessionServer: common.SessionServer{
 					SessionTimeout: 2,

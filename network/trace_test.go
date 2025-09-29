@@ -209,7 +209,7 @@ func TestJobOutputLimit(t *testing.T) {
 		Once().
 		Run(func(args mock.Arguments) {
 			// the expectedLogLength == len(data)
-			data := args.Get(2).([]byte)
+			data := args.Get(3).([]byte)
 			receivedTrace.Write(data)
 		})
 
