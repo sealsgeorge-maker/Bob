@@ -322,6 +322,7 @@ func TestUnregisterCommand_unregisterRunner(t *testing.T) {
 				mn.On(
 					"UnregisterRunnerManager",
 					mock.Anything,
+					mock.Anything,
 					"test-system-id",
 				).Return(true)
 				return mn
@@ -337,6 +338,7 @@ func TestUnregisterCommand_unregisterRunner(t *testing.T) {
 				mn := common.NewMockNetwork(t)
 				mn.On(
 					"UnregisterRunnerManager",
+					mock.Anything,
 					mock.Anything,
 					"test-system-id",
 				).Return(false)
@@ -354,6 +356,7 @@ func TestUnregisterCommand_unregisterRunner(t *testing.T) {
 				mn.On(
 					"UnregisterRunner",
 					mock.Anything,
+					mock.Anything,
 				).Return(true)
 				return mn
 			},
@@ -367,6 +370,7 @@ func TestUnregisterCommand_unregisterRunner(t *testing.T) {
 				mn := common.NewMockNetwork(t)
 				mn.On(
 					"UnregisterRunner",
+					mock.Anything,
 					mock.Anything,
 				).Return(false)
 				return mn
@@ -405,6 +409,7 @@ func TestUnregisterCommand_Execute(t *testing.T) {
 				mn.On(
 					"UnregisterRunner",
 					mock.Anything,
+					mock.Anything,
 				).Return(true)
 				return mn
 			},
@@ -418,6 +423,7 @@ func TestUnregisterCommand_Execute(t *testing.T) {
 				mn := common.NewMockNetwork(t)
 				mn.On(
 					"UnregisterRunner",
+					mock.Anything,
 					mock.Anything,
 				).Return(true)
 				return mn
@@ -433,13 +439,16 @@ func TestUnregisterCommand_Execute(t *testing.T) {
 				mn.On(
 					"UnregisterRunner",
 					mock.Anything,
-				).Once().Return(true)
-				mn.On(
-					"UnregisterRunner",
 					mock.Anything,
 				).Once().Return(true)
 				mn.On(
 					"UnregisterRunner",
+					mock.Anything,
+					mock.Anything,
+				).Once().Return(true)
+				mn.On(
+					"UnregisterRunner",
+					mock.Anything,
 					mock.Anything,
 				).Once().Return(false)
 				return mn
