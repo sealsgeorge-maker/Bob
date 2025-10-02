@@ -438,7 +438,7 @@ func TestJobFailureOnExecutionTimeout(t *testing.T) {
 	trace.On("SetAbortFunc", mock.Anything).Once()
 	trace.On("SetSupportedFailureReasonMapper", mock.Anything).Once()
 	trace.On("Fail", mock.Anything, mock.Anything, JobFailureData{Reason: JobExecutionTimeout}).Run(func(arguments mock.Arguments) {
-		assert.Error(t, arguments.Get(0).(error))
+		assert.Error(t, arguments.Get(1).(error))
 	}).Return(nil).Once()
 
 	err := build.Run(t.Context(), &Config{}, trace)
