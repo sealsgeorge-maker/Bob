@@ -12,6 +12,7 @@ import (
 	"gitlab.com/gitlab-org/gitlab-runner/common"
 	"gitlab.com/gitlab-org/gitlab-runner/log"
 
+	_ "gitlab.com/gitlab-org/gitlab-runner/commands/functions"
 	_ "gitlab.com/gitlab-org/gitlab-runner/commands/helpers"
 )
 
