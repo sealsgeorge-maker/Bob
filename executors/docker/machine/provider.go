@@ -4,11 +4,18 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"runtime/debug"
+	"strings"
 	"sync"
 	"time"
 
+	monitoring "cloud.google.com/go/monitoring/apiv3"
+	"cloud.google.com/go/monitoring/apiv3/v2/monitoringpb"
 	"github.com/prometheus/client_golang/prometheus"
 	"github.com/sirupsen/logrus"
+	"google.golang.org/api/iterator"
+	"google.golang.org/protobuf/types/known/durationpb"
+	"google.golang.org/protobuf/types/known/timestamppb"
 
 	"gitlab.com/gitlab-org/gitlab-runner/common"
 	"gitlab.com/gitlab-org/gitlab-runner/helpers/docker"
@@ -33,6 +40,67 @@ type machineProvider struct {
 	stoppingHistogram       prometheus.Histogram
 	removalHistogram        prometheus.Histogram
 	failedCreationHistogram prometheus.Histogram
+
+	initialNetworkEgressBytes int64
+}
+
+func (m *machineProvider) meterNetworkEgress(ctx context.Context, config *common.RunnerConfig, instanceName string) (int64, error) {
+	if config.Machine.MachineDriver != "google" {
+		return 0, errors.New("metering is only supported for MachineDriver google")
+	}
+
+	projectID := ""
+	for _, opt := range config.Machine.MachineOptions {
+		if strings.HasPrefix(opt, "google-project=") {
+			projectID = strings.Split(opt, "=")[1]
+		}
+	}
+	if projectID == "" {
+		return 0, errors.New("could not infer projectID from MachineOptions")
+	}
+
+	client, err := monitoring.NewMetricClient(ctx)
+	if err != nil {
+		return 0, err
+	}
+
+	// 1 year ought to be enough
+	now := time.Now()
+	lookback := time.Hour * 24 * 365
+
+	req := &monitoringpb.ListTimeSeriesRequest{
+		Aggregation: &monitoringpb.Aggregation{
+			AlignmentPeriod:    durationpb.New(lookback),
+			PerSeriesAligner:   monitoringpb.Aggregation_ALIGN_SUM,
+			CrossSeriesReducer: monitoringpb.Aggregation_REDUCE_SUM,
+		},
+		Name:   fmt.Sprintf("projects/%s", projectID),
+		Filter: fmt.Sprintf(`metric.type = "compute.googleapis.com/instance/network/sent_bytes_count" AND metric.labels.instance_name = "%s"`, instanceName),
+		Interval: &monitoringpb.TimeInterval{
+			StartTime: timestamppb.New(now.Add(-lookback)),
+			EndTime:   timestamppb.New(now),
+		},
+		View: monitoringpb.ListTimeSeriesRequest_FULL,
+	}
+	it := client.ListTimeSeries(ctx, req)
+
+	for {
+		resp, err := it.Next()
+		if err == iterator.Done {
+			break
+		}
+		if err != nil {
+			return 0, err
+		}
+
+		// we expect only a single value since we are looking back one year,
+		// and instances generally live on the order of minutes to hours
+		for _, p := range resp.Points {
+			return p.Value.GetInt64Value(), nil
+		}
+	}
+
+	return 0, nil
 }
 
 func (m *machineProvider) machineDetails(name string, acquire bool) *machineDetails {
@@ -505,17 +573,36 @@ func (m *machineProvider) Acquire(config *common.RunnerConfig) (common.ExecutorD
 
 	// Try to find a free machine
 	details := m.findFreeMachine(false, validMachines...)
-	if details != nil {
-		return details, nil
+	if details == nil {
+		if config.Machine.GetIdleCount() == 0 && canCreateOnDemand(config, &machinesData) {
+			logrus.Debug("IdleCount is set to 0 so the machine will be created on demand in job context")
+		} else if machinesData.Idle == 0 {
+			return nil, &common.NoFreeExecutorError{Message: "no free machines that can process builds"}
+		}
+
+		return nil, nil
 	}
 
-	if config.Machine.GetIdleCount() == 0 && canCreateOnDemand(config, &machinesData) {
-		logger.Debug("IdleCount is set to 0 so the machine will be created on demand in job context")
-	} else if machinesData.Idle == 0 {
-		return nil, &common.NoFreeExecutorError{Message: "no free machines that can process builds"}
+	fmt.Println("+Acquire")
+	debug.PrintStack()
+	defer fmt.Println("-Acquire")
+
+	if config.Machine.Metering {
+		logrus.WithField("name", details.Name).Debugln("Getting initial value for metering")
+
+		// if the VM is less than 1 minute old, we have no data yet
+		// in which case n will be 0. that's fine.
+		// we assume the machine is fresh and just meter from 0.
+		networkEgressBytes, err := m.meterNetworkEgress(context.TODO(), config, details.Name)
+		if err != nil {
+			logger.WithError(err).Warnln("Metering failed")
+		} else {
+			// TODO store this in details?
+			m.initialNetworkEgressBytes = networkEgressBytes
+		}
 	}
 
-	return nil, nil
+	return details, nil
 }
 
 //nolint:nakedret
@@ -579,6 +666,10 @@ func (m *machineProvider) Use(
 }
 
 func (m *machineProvider) Release(config *common.RunnerConfig, data common.ExecutorData) {
+	fmt.Println("+Release")
+	debug.PrintStack()
+	defer fmt.Println("-Release")
+
 	// Release machine
 	details, ok := data.(*machineDetails)
 	if !ok {
@@ -587,10 +678,13 @@ func (m *machineProvider) Release(config *common.RunnerConfig, data common.Execu
 
 	details.Lock()
 	// Mark last used time when is Used
+	used := false
 	if details.State == machineStateUsed {
 		details.Used = time.Now()
+		used = true
 	}
 	usedCount := details.UsedCount
+	instanceName := details.Name
 	details.Unlock()
 
 	// Remove machine if we already used it
@@ -601,6 +695,33 @@ func (m *machineProvider) Release(config *common.RunnerConfig, data common.Execu
 			return
 		}
 	}
+
+	// TODO: if machine was removed we can probably do the wait in the background
+	if config.Machine.Metering && used {
+		// wait up to 2m for metering data to show up in GCP monitoring
+		maxRetries := 12
+		backoff := time.Second * 10
+
+		logrus.WithField("name", instanceName).Infoln("Metering release")
+
+		for range maxRetries {
+			logrus.WithField("name", instanceName).Debugln("Getting final value for metering")
+			networkEgressBytes, err := m.meterNetworkEgress(context.TODO(), config, instanceName)
+			if err != nil {
+				logrus.WithField("name", instanceName).WithError(err).Warnln("Metering failed")
+
+			}
+			if networkEgressBytes == 0 {
+				time.Sleep(backoff)
+				continue
+			}
+
+			networkEgressBytesDelta := networkEgressBytes - m.initialNetworkEgressBytes
+			logrus.WithField("name", instanceName).WithField("network_egress_bytes", networkEgressBytesDelta).Infoln("Metering")
+			break
+		}
+	}
+
 	details.Lock()
 	details.State = machineStateIdle
 	details.Unlock()

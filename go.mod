@@ -5,6 +5,7 @@ go 1.24.6
 require (
 	cloud.google.com/go/compute/metadata v0.7.0
 	cloud.google.com/go/iam v1.1.13
+	cloud.google.com/go/monitoring v1.20.4
 	cloud.google.com/go/secretmanager v1.13.6
 	cloud.google.com/go/storage v1.43.0
 	dario.cat/mergo v1.0.2

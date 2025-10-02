@@ -460,6 +460,8 @@ type DockerMachine struct {
 	OffPeakIdleTime  int      `toml:"OffPeakIdleTime,omitzero" description:"Minimum time after machine can be destroyed when the scheduler is in the OffPeak mode. DEPRECATED"` // DEPRECATED
 
 	AutoscalingConfigs []*DockerMachineAutoscaling `toml:"autoscaling" json:",omitempty" description:"Ordered list of configurations for autoscaling periods (last match wins)"`
+
+	Metering bool `long:"metering" json:",omitempty" env:"MACHINE_METERING" description:"Enable metering of network usage per job. Only the google driver is supported at present."`
 }
 
 type DockerMachineAutoscaling struct {
