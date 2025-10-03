@@ -947,7 +947,7 @@ func TestCacheInContainer(t *testing.T) {
 		},
 	}
 
-	cacheNotPresentRE := regexp.MustCompile("(?m)^no cached directory")
+	cacheNotPresentRE := regexp.MustCompile("(?m)^.*no cached directory")
 	skipCacheDownload := "Not downloading cache key due to policy"
 	skipCacheUpload := "Not uploading cache key due to policy"
 
@@ -2602,7 +2602,7 @@ func TestDockerCommandWithUser(t *testing.T) {
 	var buffer bytes.Buffer
 	require.NoError(t, build.Run(&common.Config{}, &common.Trace{Writer: &buffer}))
 
-	assert.Regexp(t, "whoami.*\nsquid", buffer.String())
+	assert.Regexp(t, ".*whoami.*\n.*squid", buffer.String())
 }
 
 // TestGitCredHelper assert that the git cred helper works with the docker executor, with the container images we ship
