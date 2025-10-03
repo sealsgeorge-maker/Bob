@@ -293,15 +293,33 @@ type SessionInfo struct {
 }
 
 type JobInfo struct {
-	Name            string  `json:"name"`
-	Stage           string  `json:"stage"`
-	ProjectID       int64   `json:"project_id"`
-	ProjectName     string  `json:"project_name"`
-	ProjectFullPath string  `json:"project_full_path"`
-	UserID          int64   `json:"user_id"`
-	Username        string  `json:"username"`
-	ScopedUserID    *int64  `json:"scoped_user_id"`
-	ScopedUsername  *string `json:"scoped_username"`
+	Name  string `json:"name"`
+	Stage string `json:"stage"`
+
+	ProjectID       int64  `json:"project_id"`
+	ProjectName     string `json:"project_name"`
+	ProjectFullPath string `json:"project_full_path"`
+
+	NamespaceID       int64  `json:"namespace_id"`
+	NamespaceName     string `json:"namespace_name"`
+	NamespaceFullPath string `json:"namespace_full_path"`
+
+	RootNamespaceID       int64  `json:"root_namespace_id"`
+	RootNamespaceName     string `json:"root_namespace_name"`
+	RootNamespaceFullPath string `json:"root_namespace_full_path"`
+
+	OrganizationID       int64  `json:"organization_id"`
+	OrganizationName     string `json:"organization_name"`
+	OrganizationFullPath string `json:"organization_full_path"`
+
+	InstanceID   string `json:"instance_id"`
+	InstanceUUID string `json:"instance_uuid"`
+
+	UserID   int64  `json:"user_id"`
+	Username string `json:"username"`
+
+	ScopedUserID   *int64  `json:"scoped_user_id"`
+	ScopedUsername *string `json:"scoped_username"`
 
 	TimeInQueueSeconds                       float64 `json:"time_in_queue_seconds"`
 	ProjectJobsRunningOnInstanceRunnersCount string  `json:"project_jobs_running_on_instance_runners_count"`
