@@ -309,7 +309,7 @@ type JobInfo struct {
 	InstanceUUID string `json:"instance_uuid"`
 
 	UserID       int64  `json:"user_id"`
-	ScopedUserID *int64 `json:"scoped_user_id,omitempty"`
+	ScopedUserID *int64 `json:"scoped_user_id"`
 
 	TimeInQueueSeconds                       float64 `json:"time_in_queue_seconds"`
 	ProjectJobsRunningOnInstanceRunnersCount string  `json:"project_jobs_running_on_instance_runners_count"`

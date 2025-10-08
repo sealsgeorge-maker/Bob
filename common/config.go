@@ -1342,11 +1342,33 @@ type Experimental struct {
 }
 
 type UsageLogger struct {
-	Enabled        bool              `toml:"enabled" json:"enabled"`
-	LogDir         string            `toml:"log_dir,omitempty" json:"log_dir,omitempty"`
-	MaxBackupFiles *int64            `toml:"max_backup_files,omitempty" json:"max_backup_files,omitempty"`
-	MaxRotationAge *time.Duration    `toml:"max_rotation_age,omitempty" json:"max_rotation_age,omitempty"`
-	Labels         map[string]string `toml:"labels,omitempty" json:"labels,omitempty"`
+	Enabled   bool              `toml:"enabled" json:"enabled"`
+	Writer    string            `toml:"writer,omitempty" json:"writer,omitempty"` // logrotate, snowplow, etc
+	Logrotate LogrotateConfig   `toml:"logrotate,omitempty" json:"logrotate,omitempty"`
+	Snowplow  SnowplowConfig    `toml:"snowplow,omitempty" json:"snowplow,omitempty"`
+	Labels    map[string]string `toml:"labels,omitempty" json:"labels,omitempty"`
+
+	// Deprecated: Use Logrotate.LogDir instead
+	LogDir string `toml:"log_dir,omitempty" json:"log_dir,omitempty"`
+	// Deprecated: Use Logrotate.MaxBackupFiles instead
+	MaxBackupFiles *int64 `toml:"max_backup_files,omitempty" json:"max_backup_files,omitempty"`
+	// Deprecated: Use Logrotate.MaxRotationAge instead
+	MaxRotationAge *time.Duration `toml:"max_rotation_age,omitempty" json:"max_rotation_age,omitempty"`
+}
+
+type LogrotateConfig struct {
+	LogDir         string         `toml:"log_dir,omitempty" json:"log_dir,omitempty"`
+	MaxBackupFiles *int64         `toml:"max_backup_files,omitempty" json:"max_backup_files,omitempty"`
+	MaxRotationAge *time.Duration `toml:"max_rotation_age,omitempty" json:"max_rotation_age,omitempty"`
+}
+
+type SnowplowConfig struct {
+	CollectorURI string `toml:"collector_uri,omitempty" json:"collector_uri,omitempty"`
+	AppID        string `toml:"app_id,omitempty" json:"app_id,omitempty"`
+	Namespace    string `toml:"namespace,omitempty" json:"namespace,omitempty"`
+	Protocol     string `toml:"protocol,omitempty" json:"protocol,omitempty"`           // http or https
+	RequestType  string `toml:"request_type,omitempty" json:"request_type,omitempty"`   // GET or POST
+	Base64Encode *bool  `toml:"base64_encode,omitempty" json:"base64_encode,omitempty"` // Encode events with base64
 }
 
 type ConfigSaver interface {

@@ -33,6 +33,7 @@ import (
 	service_helpers "gitlab.com/gitlab-org/gitlab-runner/helpers/service"
 	"gitlab.com/gitlab-org/gitlab-runner/helpers/usage_log"
 	"gitlab.com/gitlab-org/gitlab-runner/helpers/usage_log/logrotate"
+	"gitlab.com/gitlab-org/gitlab-runner/helpers/usage_log/snowplow"
 	"gitlab.com/gitlab-org/gitlab-runner/log"
 	"gitlab.com/gitlab-org/gitlab-runner/network"
 	"gitlab.com/gitlab-org/gitlab-runner/session"
@@ -114,7 +115,9 @@ type RunCommand struct {
 
 	sessionServer *session.Server
 
-	usageLogger *usage_log.Storage
+	usageLoggerMu     sync.RWMutex
+	usageLogger       usage_log.Storage
+	usageLoggerLabels map[string]string
 
 	// abortBuilds is used to abort running builds
 	abortBuilds chan os.Signal
@@ -442,6 +445,9 @@ func (mr *RunCommand) updateLoggingConfiguration() error {
 }
 
 func (mr *RunCommand) reloadUsageLogger() {
+	mr.usageLoggerMu.Lock()
+	defer mr.usageLoggerMu.Unlock()
+
 	if mr.usageLogger != nil {
 		mr.log().Debug("Closing existing usage logger storage")
 		err := mr.usageLogger.Close()
@@ -459,35 +465,107 @@ func (mr *RunCommand) reloadUsageLogger() {
 	}
 
 	ulConfig := config.Experimental.UsageLogger
-	logDir := ulConfig.LogDir
+
+	// Default to logrotate if not specified
+	writer := ulConfig.Writer
+	if writer == "" {
+		writer = "logrotate"
+	}
+
+	mr.log().WithField("writer", writer).Info("Usage logger enabled")
+
+	switch writer {
+	case "logrotate":
+		mr.usageLogger = mr.createLogrotateWriter(ulConfig)
+	case "snowplow":
+		mr.usageLogger = mr.createSnowplowWriter(ulConfig)
+	default:
+		mr.log().WithField("writer", writer).Error("Unknown usage logger writer, disabling usage logger")
+		mr.usageLogger = nil
+		return
+	}
+
+	mr.usageLoggerLabels = ulConfig.Labels
+}
+
+func (mr *RunCommand) createLogrotateWriter(ulConfig common.UsageLogger) usage_log.Storage {
+	// Support both new and old (deprecated) config format
+	logDir := ulConfig.Logrotate.LogDir
+	if logDir == "" {
+		logDir = ulConfig.LogDir // Fallback to deprecated field
+	}
 	if logDir == "" {
 		logDir = filepath.Join(filepath.Dir(mr.ConfigFile), "usage-log")
+	}
+
+	maxBackupFiles := ulConfig.Logrotate.MaxBackupFiles
+	if maxBackupFiles == nil {
+		maxBackupFiles = ulConfig.MaxBackupFiles // Fallback to deprecated field
+	}
+
+	maxRotationAge := ulConfig.Logrotate.MaxRotationAge
+	if maxRotationAge == nil {
+		maxRotationAge = ulConfig.MaxRotationAge // Fallback to deprecated field
 	}
 
 	options := []logrotate.Option{
 		logrotate.WithLogDirectory(logDir),
 	}
 
-	storageOptions := []usage_log.Option{
-		usage_log.WithLabels(ulConfig.Labels),
-	}
-
 	logFields := logrus.Fields{
 		"log_dir": logDir,
 	}
 
-	if ulConfig.MaxBackupFiles != nil && *ulConfig.MaxBackupFiles > 0 {
-		options = append(options, logrotate.WithMaxBackupFiles(*ulConfig.MaxBackupFiles))
-		logFields["max_backup_files"] = *ulConfig.MaxBackupFiles
+	if maxBackupFiles != nil && *maxBackupFiles > 0 {
+		options = append(options, logrotate.WithMaxBackupFiles(*maxBackupFiles))
+		logFields["max_backup_files"] = *maxBackupFiles
 	}
 
-	if ulConfig.MaxRotationAge != nil && ulConfig.MaxRotationAge.Nanoseconds() > 0 {
-		options = append(options, logrotate.WithMaxRotationAge(*ulConfig.MaxRotationAge))
-		logFields["max_rotation_age"] = *ulConfig.MaxRotationAge
+	if maxRotationAge != nil && maxRotationAge.Nanoseconds() > 0 {
+		options = append(options, logrotate.WithMaxRotationAge(*maxRotationAge))
+		logFields["max_rotation_age"] = *maxRotationAge
 	}
 
-	mr.log().WithFields(logFields).Info("Usage logger enabled")
-	mr.usageLogger = usage_log.NewStorage(logrotate.New(options...), storageOptions...)
+	mr.log().WithFields(logFields).Debug("Logrotate configuration loaded")
+	return logrotate.New(options...)
+}
+
+func (mr *RunCommand) createSnowplowWriter(ulConfig common.UsageLogger) usage_log.Storage {
+	collectorURI := ulConfig.Snowplow.CollectorURI
+	if collectorURI == "" {
+		mr.log().Error("Snowplow collector_uri not configured, disabling usage logger")
+		return nil
+	}
+
+	logFields := logrus.Fields{
+		"collector_uri": collectorURI,
+	}
+
+	var options []snowplow.Option
+
+	if ulConfig.Snowplow.AppID != "" {
+		options = append(options, snowplow.WithAppID(ulConfig.Snowplow.AppID))
+		logFields["app_id"] = ulConfig.Snowplow.AppID
+	}
+	if ulConfig.Snowplow.Namespace != "" {
+		options = append(options, snowplow.WithNamespace(ulConfig.Snowplow.Namespace))
+		logFields["namespace"] = ulConfig.Snowplow.Namespace
+	}
+	if ulConfig.Snowplow.Protocol != "" {
+		options = append(options, snowplow.WithProtocol(ulConfig.Snowplow.Protocol))
+		logFields["protocol"] = ulConfig.Snowplow.Protocol
+	}
+	if ulConfig.Snowplow.RequestType != "" {
+		options = append(options, snowplow.WithRequestType(ulConfig.Snowplow.RequestType))
+		logFields["request_type"] = ulConfig.Snowplow.RequestType
+	}
+	if ulConfig.Snowplow.Base64Encode != nil {
+		options = append(options, snowplow.WithBase64Encode(*ulConfig.Snowplow.Base64Encode))
+		logFields["base64_encode"] = *ulConfig.Snowplow.Base64Encode
+	}
+
+	mr.log().WithFields(logFields).Debug("Snowplow configuration loaded")
+	return snowplow.New(collectorURI, options...)
 }
 
 // run is the main method of RunCommand. It's started asynchronously by services support
@@ -972,7 +1050,18 @@ func (mr *RunCommand) processBuildOnRunner(
 	defer func() {
 		if mr.buildsHelper.removeBuild(build) {
 			mr.log().WithFields(fields).Infoln("Removed job from processing list")
-			mr.usageLoggerStore(common.UsageLogRecordFrom(runner, build))
+
+			// Capture labels while holding read lock
+			mr.usageLoggerMu.RLock()
+			labels := mr.usageLoggerLabels
+			mr.usageLoggerMu.RUnlock()
+
+			record, err := common.UsageLogRecordFrom(runner, build, time.Now(), labels)
+			if err != nil {
+				mr.log().WithError(err).Error("Failed to create usage log record")
+			} else {
+				mr.usageLoggerStore(record)
+			}
 		}
 	}()
 
@@ -1007,14 +1096,18 @@ func logTerminationError(logger logrus.FieldLogger, name string, err error) {
 }
 
 func (mr *RunCommand) usageLoggerStore(record usage_log.Record) {
-	if mr.usageLogger == nil {
+	mr.usageLoggerMu.RLock()
+	logger := mr.usageLogger
+	mr.usageLoggerMu.RUnlock()
+
+	if logger == nil {
 		return
 	}
 
 	l := mr.log().WithField("job_url", record.Job.URL)
 	l.Info("Storing usage log information")
 
-	err := mr.usageLogger.Store(record)
+	err := logger.Store(record)
 	if err != nil {
 		l.WithError(err).Error("Failed to store usage log information")
 	}
@@ -1262,6 +1355,8 @@ func (mr *RunCommand) Stop(_ service.Service) error {
 
 	go mr.interruptRun()
 
+	defer mr.usageLoggerClose()
+
 	defer func() {
 		if mr.sessionServer != nil {
 			mr.sessionServer.Close()
@@ -1300,8 +1395,6 @@ func (mr *RunCommand) Stop(_ service.Service) error {
 	mr.log().
 		WithError(err).
 		Warning("Forceful shutdown not finished properly")
-
-	mr.usageLoggerClose()
 
 	return err
 }
@@ -1401,6 +1494,9 @@ func (mr *RunCommand) abortAllBuilds() {
 }
 
 func (mr *RunCommand) usageLoggerClose() {
+	mr.usageLoggerMu.Lock()
+	defer mr.usageLoggerMu.Unlock()
+
 	if mr.usageLogger != nil {
 		err := mr.usageLogger.Close()
 		mr.usageLogger = nil
