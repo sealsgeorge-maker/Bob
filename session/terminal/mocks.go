@@ -38,11 +38,11 @@ func (_m *MockInteractiveTerminal) EXPECT() *MockInteractiveTerminal_Expecter {
 }
 
 // Connect provides a mock function for the type MockInteractiveTerminal
-func (_mock *MockInteractiveTerminal) Connect() (Conn, error) {
+func (_mock *MockInteractiveTerminal) TerminalConnect() (Conn, error) {
 	ret := _mock.Called()
 
 	if len(ret) == 0 {
-		panic("no return value specified for Connect")
+		panic("no return value specified for TerminalConnect")
 	}
 
 	var r0 Conn
