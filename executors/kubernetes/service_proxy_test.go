@@ -20,6 +20,7 @@ import (
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/client-go/kubernetes"
+	fakeclientset "k8s.io/client-go/kubernetes/fake"
 	restclient "k8s.io/client-go/rest"
 	"k8s.io/client-go/rest/fake"
 
@@ -36,33 +37,30 @@ func TestPoolGetter(t *testing.T) {
 }
 
 func TestProxyRequestError(t *testing.T) {
-	version, codec := testVersionAndCodec()
-	objectInfo := metav1.ObjectMeta{Name: "test-pod", Namespace: "test-ns"}
-
 	tests := map[string]struct {
 		port            string
-		podStatus       api.PodPhase
+		pod             api.Pod
 		containerReady  bool
 		expectedErrCode int
 	}{
 		"Invalid port number": {
 			port:            "81",
-			podStatus:       api.PodRunning,
+			pod:             *execPod(),
 			expectedErrCode: http.StatusNotFound,
 		},
 		"Invalid port name": {
 			port:            "foobar",
-			podStatus:       api.PodRunning,
+			pod:             *execPod(),
 			expectedErrCode: http.StatusNotFound,
 		},
 		"Pod is not ready yet": {
 			port:            "80",
-			podStatus:       api.PodPending,
+			pod:             *execPodWithPhase(api.PodPending),
 			expectedErrCode: http.StatusServiceUnavailable,
 		},
 		"Service containers are not ready yet": {
 			port:            "80",
-			podStatus:       api.PodRunning,
+			pod:             *execPod(),
 			containerReady:  false,
 			expectedErrCode: http.StatusServiceUnavailable,
 		},
@@ -72,20 +70,8 @@ func TestProxyRequestError(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			ex := newExecutor()
 			ex.AbstractExecutor.Context = t.Context()
-			ex.pod = &api.Pod{ObjectMeta: objectInfo}
-			ex.kubeClient = testKubernetesClient(
-				version,
-				fake.CreateHTTPClient(func(req *http.Request) (*http.Response, error) {
-					return mockPodRunningStatus(
-						req,
-						version,
-						codec,
-						objectInfo,
-						test.podStatus,
-						test.containerReady,
-					)
-				}),
-			)
+			ex.pod = &test.pod
+			ex.kubeClient = fakeclientset.NewSimpleClientset(&test.pod)
 
 			h := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				ex.ProxyRequest(w, r, "", test.port, fakeProxySettings())
