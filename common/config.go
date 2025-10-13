@@ -2120,18 +2120,6 @@ func (c *RunnerCredentials) UniqueID() string {
 	return c.URL + token
 }
 
-func (c *RunnerCredentials) Log() *logrus.Entry {
-	logger := c.Logger
-	if logger == nil {
-		logger = logrus.StandardLogger()
-	}
-
-	if c.ShortDescription() != "" {
-		return logger.WithField("runner", c.ShortDescription())
-	}
-	return logger.WithFields(logrus.Fields{})
-}
-
 func (c *RunnerCredentials) SameAs(other *RunnerCredentials) bool {
 	if c.Token != other.Token {
 		return false
@@ -2211,6 +2199,24 @@ func (c *RunnerConfig) IsProxyExec() bool {
 	}
 
 	return false
+}
+
+func (c *RunnerConfig) Log() *logrus.Entry {
+	logger := c.Logger
+	if logger == nil {
+		logger = logrus.StandardLogger()
+	}
+
+	entry := logger.WithFields(logrus.Fields{})
+
+	if c.ShortDescription() != "" {
+		entry = entry.WithField("runner", c.ShortDescription())
+	}
+	if c.Name != "" {
+		entry = entry.WithField("runner_name", c.Name)
+	}
+
+	return entry
 }
 
 // DeepCopy attempts to make a deep clone of the object
