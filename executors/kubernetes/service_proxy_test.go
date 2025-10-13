@@ -39,39 +39,45 @@ func TestPoolGetter(t *testing.T) {
 func TestProxyRequestError(t *testing.T) {
 	tests := map[string]struct {
 		port            string
-		pod             api.Pod
+		podStatus       api.PodPhase
 		containerReady  bool
 		expectedErrCode int
 	}{
 		"Invalid port number": {
 			port:            "81",
-			pod:             *execPod(),
+			podStatus:       api.PodRunning,
 			expectedErrCode: http.StatusNotFound,
 		},
 		"Invalid port name": {
 			port:            "foobar",
-			pod:             *execPod(),
+			podStatus:       api.PodRunning,
 			expectedErrCode: http.StatusNotFound,
 		},
 		"Pod is not ready yet": {
 			port:            "80",
-			pod:             *execPodWithPhase(api.PodPending),
+			podStatus:       api.PodPending,
 			expectedErrCode: http.StatusServiceUnavailable,
 		},
 		"Service containers are not ready yet": {
 			port:            "80",
-			pod:             *execPod(),
+			podStatus:       api.PodRunning,
 			containerReady:  false,
 			expectedErrCode: http.StatusServiceUnavailable,
 		},
 	}
 
+	objectInfo := metav1.ObjectMeta{Name: "test-pod", Namespace: "test-ns"}
+
 	for name, test := range tests {
 		t.Run(name, func(t *testing.T) {
 			ex := newExecutor()
 			ex.AbstractExecutor.Context = t.Context()
-			ex.pod = &test.pod
-			ex.kubeClient = fakeclientset.NewSimpleClientset(&test.pod)
+			ex.pod = mockPodRunningStatusObject(
+				objectInfo,
+				test.podStatus,
+				test.containerReady,
+			)
+			ex.kubeClient = fakeclientset.NewSimpleClientset(ex.pod)
 
 			h := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				ex.ProxyRequest(w, r, "", test.port, fakeProxySettings())
@@ -321,6 +327,20 @@ func mockPodRunningStatus(
 		}}, nil
 	default:
 		return nil, errors.New("unexpected request")
+	}
+}
+
+func mockPodRunningStatusObject(
+	objectInfo metav1.ObjectMeta,
+	status api.PodPhase,
+	servicesReady bool,
+) *api.Pod {
+	return &api.Pod{
+		ObjectMeta: objectInfo,
+		Status: api.PodStatus{
+			Phase:             status,
+			ContainerStatuses: []api.ContainerStatus{{Ready: servicesReady}},
+		},
 	}
 }
 
