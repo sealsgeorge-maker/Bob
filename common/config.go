@@ -2084,7 +2084,7 @@ func (c *RunnerCredentials) GetURL() string {
 	return c.URL
 }
 
-func (c *RunnerCredentials) WarnOnLegacyCIURL() {
+func (c *RunnerConfig) WarnOnLegacyCIURL() {
 	if strings.HasSuffix(strings.TrimRight(c.URL, "/"), "/ci") {
 		c.Log().Warning("The runner URL contains a legacy '/ci' suffix.\n" +
 			"  This suffix is deprecated and should be removed from the configuration.\n" +
