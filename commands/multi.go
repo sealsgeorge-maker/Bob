@@ -977,7 +977,8 @@ func (mr *RunCommand) processBuildOnRunner(
 	mr.buildsHelper.addBuild(build)
 
 	fields := logrus.Fields{
-		"runner":                runner.Name,
+		"runner":                runner.ShortDescription(),
+		"runner_name":           runner.Name,
 		"job":                   build.ID,
 		"project":               build.JobInfo.ProjectID,
 		"project_full_path":     build.JobInfo.ProjectFullPath,
