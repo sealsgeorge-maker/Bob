@@ -1013,7 +1013,7 @@ func (b *Build) setTraceStatus(trace JobTrace, err error) {
 	defer logger.Close()
 
 	if err == nil {
-		logger.Infoln("Job succeeded")
+		logger.WithFields(logrus.Fields{"job-status": "success"}).Infoln("Job finished")
 		logTerminationError(logger, "Success", trace.Success())
 
 		return
@@ -1025,12 +1025,14 @@ func (b *Build) setTraceStatus(trace JobTrace, err error) {
 	if errors.As(err, &buildError) {
 		b.failureReason = buildError.FailureReason
 
-		msg := fmt.Sprintln("Job failed:", err)
-		if buildError.FailureReason == RunnerSystemFailure {
-			msg = fmt.Sprintln("Job failed (system failure):", err)
-		}
-
-		logger.SoftErrorln(msg)
+		logger.
+			WithFields(logrus.Fields{
+				"job-status":     "failed",
+				"error":          err,
+				"failure_reason": buildError.FailureReason,
+				"exit_code":      buildError.ExitCode,
+			}).
+			SoftErrorln("Job finished")
 
 		trace.SetSupportedFailureReasonMapper(newFailureReasonMapper(b.Features.FailureReasons))
 		err = trace.Fail(err, JobFailureData{
@@ -1042,7 +1044,13 @@ func (b *Build) setTraceStatus(trace JobTrace, err error) {
 		return
 	}
 
-	logger.Errorln("Job failed (system failure):", err)
+	logger.
+		WithFields(logrus.Fields{
+			"job-status":     "failed",
+			"error":          err,
+			"failure_reason": RunnerSystemFailure,
+		}).
+		Errorln("Job finished")
 	logTerminationError(logger, "Fail", trace.Fail(err, JobFailureData{Reason: RunnerSystemFailure}))
 }
 
