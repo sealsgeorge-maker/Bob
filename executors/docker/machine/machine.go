@@ -36,7 +36,7 @@ func (e *machineExecutor) log() (log *logrus.Entry) {
 	if details != nil {
 		log = log.WithFields(logrus.Fields{
 			"name":      details.Name,
-			"usedcount": details.UsedCount,
+			"usedCount": details.UsedCount,
 			"created":   details.Created,
 			"now":       time.Now(),
 		})
@@ -92,7 +92,7 @@ func (e *machineExecutor) Prepare(options common.ExecutorPrepareOptions) (err er
 	}
 
 	if err = e.executor.Prepare(options); err != nil {
-		e.log().Infoln("Preparing docker-machine wrapped executor failed")
+		e.log().WithError(err).Errorln("Preparing docker-machine wrapped executor failed")
 		return err
 	}
 
