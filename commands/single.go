@@ -10,8 +10,6 @@ import (
 
 	"github.com/sirupsen/logrus"
 	"github.com/urfave/cli"
-	"gitlab.com/gitlab-org/labkit/correlation"
-
 	"gitlab.com/gitlab-org/gitlab-runner/commands/internal/configfile"
 	"gitlab.com/gitlab-org/gitlab-runner/common"
 	"gitlab.com/gitlab-org/gitlab-runner/network"
@@ -210,7 +208,7 @@ func (r *RunSingleCommand) Execute(c *cli.Context) {
 			logrus.Warningln("Executor update:", err)
 		}
 
-		ctx := correlation.ContextWithCorrelation(context.Background(), correlation.SafeRandomID())
+		ctx := context.Background()
 		pErr := r.processBuild(ctx, data, abortSignal)
 		if pErr != nil {
 			logrus.WithError(pErr).Error("Failed to process build")

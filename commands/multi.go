@@ -834,7 +834,7 @@ func (mr *RunCommand) processRunners(id int, stopWorker chan bool, runners chan 
 	for mr.stopSignal == nil {
 		select {
 		case runner := <-runners:
-			ctx := correlation.ContextWithCorrelation(context.Background(), correlation.SafeRandomID())
+			ctx := context.Background()
 			err := mr.processRunner(ctx, id, runner, runners)
 			if err != nil {
 				logger := mr.logWithContext(ctx).
