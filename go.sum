@@ -578,6 +578,8 @@ gitlab.com/gitlab-org/golang-cli-helpers v0.0.0-20210929155855-70bef318ae0a h1:Y
 gitlab.com/gitlab-org/golang-cli-helpers v0.0.0-20210929155855-70bef318ae0a/go.mod h1:pKFT8nwdU5KuJYosKMGgMATMrV4AP6p9jRu4HobZaBA=
 gitlab.com/gitlab-org/labkit v1.28.1 h1:Is8PSG84PBgftYqielbIeij+XKABTtJHskT9mMGPSv8=
 gitlab.com/gitlab-org/labkit v1.28.1/go.mod h1:ZHOQIOVQKeOEKvQ/GhGBjUNbV3zWsx8nty6D/SRCyd4=
+gitlab.com/gitlab-org/labkit v1.31.5 h1:maV2uGaoXev+sDoQAiRsMYeFMrfTPJ2pVcFczo+DOkA=
+gitlab.com/gitlab-org/labkit v1.31.5/go.mod h1:JqQLdgjV/KKAZJ6gvNodaLStmWeTT9mxgJPIEi66VHI=
 gitlab.com/gitlab-org/step-runner v0.16.0 h1:4tGDVbIqubvrBu/e85+KJ4QgfbA6aF//gKZg5KwvPuY=
 gitlab.com/gitlab-org/step-runner v0.16.0/go.mod h1:VtZxNzNibRkTzHrg2IYY8O0y9VeTvqxwVf6/+x6e1pg=
 go.etcd.io/bbolt v1.3.5/go.mod h1:G5EMThwa9y8QZGBClrRx5EY+Yw9kAhnjy3bSjsnlVTQ=

@@ -75,7 +75,7 @@ require (
 	gitlab.com/gitlab-org/gitlab-runner/helpers/runner_wrapper/api v0.1.1
 	gitlab.com/gitlab-org/gitlab-terminal v0.0.0-20230425133101-519a58790bfd
 	gitlab.com/gitlab-org/golang-cli-helpers v0.0.0-20210929155855-70bef318ae0a
-	gitlab.com/gitlab-org/labkit v1.28.1
+	gitlab.com/gitlab-org/labkit v1.31.5
 	gitlab.com/gitlab-org/step-runner v0.16.0
 	go.uber.org/automaxprocs v1.5.2
 	gocloud.dev v0.40.0

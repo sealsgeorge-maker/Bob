@@ -23,6 +23,7 @@ import (
 	"github.com/sirupsen/logrus"
 	"github.com/urfave/cli"
 	"gitlab.com/gitlab-org/labkit/correlation"
+	"gitlab.com/gitlab-org/labkit/fields"
 
 	"gitlab.com/gitlab-org/gitlab-runner/commands/internal/configfile"
 	"gitlab.com/gitlab-org/gitlab-runner/common"
@@ -171,7 +172,7 @@ func (mr *RunCommand) logWithContext(ctx context.Context) *logrus.Entry {
 	entry := mr.log()
 
 	if correlationId := correlation.ExtractFromContext(ctx); correlationId != "" {
-		entry = entry.WithField("correlation_id", correlationId)
+		entry = entry.WithField(fields.CorrelationID, correlationId)
 	}
 
 	return entry
