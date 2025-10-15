@@ -109,12 +109,23 @@ func (r *RunSingleCommand) processBuild(ctx context.Context, data common.Executo
 		ID:    jobData.ID,
 		Token: jobData.Token,
 	}
+
 	trace, err := r.network.ProcessJob(ctx, r.RunnerConfig, jobCredentials)
 	if err != nil {
 		return err
 	}
 
 	trace.SetDebugModeEnabled(newBuild.IsDebugModeEnabled())
+
+	updateResult := r.network.UpdateJob(ctx, r.RunnerConfig, jobCredentials, common.UpdateJobInfo{
+		ID:    jobCredentials.ID,
+		State: common.Running,
+	})
+
+	if updateResult.State == common.UpdateAbort || updateResult.CancelRequested {
+		trace.Finish(ctx)
+		return nil
+	}
 
 	defer func() {
 		err := trace.Success(ctx)

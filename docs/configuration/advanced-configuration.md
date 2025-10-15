@@ -1,6 +1,6 @@
 ---
 stage: Verify
-group: Runner
+group: Runner Core
 info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments
 title: Advanced configuration
 ---
@@ -79,7 +79,7 @@ The following are some configuration examples:
 
 For more information, see:
 
-- [Long polling for runners](https://docs.gitlab.com/ee/ci/runners/long_polling.html)
+- [Long polling for runners](https://docs.gitlab.com/ci/runners/long_polling/)
 - [Workhorse configuration](https://docs.gitlab.com/development/workhorse/configuration/)
 
 **Symptoms:**

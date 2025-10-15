@@ -42,6 +42,9 @@ func (s *Trace) Fail(ctx context.Context, err error, failureData JobFailureData)
 	return nil
 }
 
+func (s *Trace) Finish(ctx context.Context) {
+}
+
 func (s *Trace) SetCancelFunc(cancelFunc context.CancelFunc) {
 	s.mutex.Lock()
 	defer s.mutex.Unlock()

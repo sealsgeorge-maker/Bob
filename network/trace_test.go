@@ -472,11 +472,10 @@ func TestJobIncrementalStatusRefresh(t *testing.T) {
 	// 2. inject final state as early as possible
 	b.lock.Lock()
 	b.start(t.Context())
-	b.state = common.Success
 	b.lock.Unlock()
 
 	wg.Wait()
-	assert.NoError(t, b.finish(t.Context()))
+	assert.NoError(t, b.Success(t.Context()))
 }
 
 func TestCancelingJobIncrementalUpdate(t *testing.T) {

@@ -50,6 +50,8 @@ type clientJobTrace struct {
 	finalUpdateRetryLimit int
 }
 
+// Success marks the job as Success and cleans up the trace. Either Success, Fail or Finish must be called
+// and only once.
 func (c *clientJobTrace) Success(ctx context.Context) error {
 	return c.complete(ctx, nil, common.JobFailureData{})
 }
@@ -69,9 +71,11 @@ func (c *clientJobTrace) complete(ctx context.Context, err error, failureData co
 	}
 
 	c.lock.Unlock()
-	return c.finish(ctx)
+	return c.finishWithFinalUpdate(ctx)
 }
 
+// Fail marks the job as a Failure and cleans up the trace. Either Success, Fail or Finish must be called
+// and only once.
 func (c *clientJobTrace) Fail(ctx context.Context, err error, failureData common.JobFailureData) error {
 	return c.complete(ctx, err, failureData)
 }
@@ -242,7 +246,15 @@ func (c *clientJobTrace) finalUpdate(ctx context.Context) error {
 	}
 }
 
-func (c *clientJobTrace) finish(ctx context.Context) error {
+// Finish cleans up the trace without sending updates. Either Success, Fail or Finish must be called
+// and only once.
+func (c *clientJobTrace) Finish(ctx context.Context) {
+	c.buffer.Finish()
+	c.finished <- true
+	c.buffer.Close()
+}
+
+func (c *clientJobTrace) finishWithFinalUpdate(ctx context.Context) error {
 	c.buffer.Finish()
 	c.finished <- true
 	err := retry.NewNoValue(

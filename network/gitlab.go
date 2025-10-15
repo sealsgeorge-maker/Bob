@@ -30,7 +30,8 @@ const (
 	clientError              = -100
 	responseBodyPeekMax      = 512
 
-	correlationIDHeader = "X-Request-Id"
+	correlationIDHeader   = "X-Request-Id"
+	correlationIDLogField = "correlation_id"
 )
 
 func TokenIsCreatedRunnerToken(token string) bool {
@@ -89,14 +90,15 @@ func (n *GitLabClient) getFeatures(features *common.FeaturesInfo) {
 	features.TraceSize = true
 	features.Cancelable = true
 	features.CancelGracefully = true
+	features.TwoPhaseJobCommit = true
 }
 
 func (n *GitLabClient) ExecutorSupportsNativeSteps(config common.RunnerConfig) bool {
-	return n.getRunnerVersion(config).Features.NativeStepsIntegration
+	return n.getRunnerInfo(config).Features.NativeStepsIntegration
 }
 
-func (n *GitLabClient) getRunnerVersion(config common.RunnerConfig) common.VersionInfo {
-	info := common.VersionInfo{
+func (n *GitLabClient) getRunnerInfo(config common.RunnerConfig) common.Info {
+	info := common.Info{
 		Name:         common.AppVersion.Name,
 		Version:      common.AppVersion.Version,
 		Revision:     common.AppVersion.Revision,
@@ -339,7 +341,7 @@ func (n *GitLabClient) RegisterRunner(
 	request := common.RegisterRunnerRequest{
 		RegisterRunnerParameters: parameters,
 		Token:                    runner.Token,
-		Info:                     n.getRunnerVersion(common.RunnerConfig{}),
+		Info:                     n.getRunnerInfo(common.RunnerConfig{}),
 	}
 
 	headers, correlationID := addCorrelationID(ctx, RunnerTokenHeader(runner.Token))
@@ -357,7 +359,7 @@ func (n *GitLabClient) RegisterRunner(
 	)
 	defer closeResponseBody(resp, false)
 
-	logger := runner.Log().WithField("correlation_id", getCorrelationID(resp, correlationID))
+	logger := runner.Log().WithField(correlationIDLogField, getCorrelationID(resp, correlationID))
 
 	switch result {
 	case http.StatusCreated:
@@ -413,7 +415,7 @@ func (n *GitLabClient) VerifyRunner(ctx context.Context, runner common.RunnerCre
 	}
 	defer closeResponseBody(resp, false)
 
-	logger := runner.Log().WithField("correlation_id", getCorrelationID(resp, correlationID))
+	logger := runner.Log().WithField(correlationIDLogField, getCorrelationID(resp, correlationID))
 
 	switch result {
 	case http.StatusOK:
@@ -459,7 +461,7 @@ func (n *GitLabClient) UnregisterRunner(ctx context.Context, runner common.Runne
 	)
 	defer closeResponseBody(resp, false)
 
-	logger := runner.Log().WithField("correlation_id", getCorrelationID(resp, correlationID))
+	logger := runner.Log().WithField(correlationIDLogField, getCorrelationID(resp, correlationID))
 
 	const baseLogText = "Unregistering runner from GitLab"
 	switch result {
@@ -498,7 +500,7 @@ func (n *GitLabClient) UnregisterRunnerManager(ctx context.Context, runner commo
 	)
 	defer closeResponseBody(resp, false)
 
-	logger := runner.Log().WithField("correlation_id", getCorrelationID(resp, correlationID))
+	logger := runner.Log().WithField(correlationIDLogField, getCorrelationID(resp, correlationID))
 
 	const baseLogText = "Unregistering runner manager from GitLab"
 	switch result {
@@ -566,7 +568,7 @@ func (n *GitLabClient) resetToken(
 
 	defer closeResponseBody(resp, false)
 
-	logger := runner.Log().WithField("correlation_id", getCorrelationID(resp, correlationID))
+	logger := runner.Log().WithField(correlationIDLogField, getCorrelationID(resp, correlationID))
 
 	const baseLogText = "Resetting runner authentication token..."
 	switch result {
@@ -609,7 +611,7 @@ func (n *GitLabClient) RequestJob(
 	sessionInfo *common.SessionInfo,
 ) (*common.JobResponse, bool) {
 	request := common.JobRequest{
-		Info:       n.getRunnerVersion(config),
+		Info:       n.getRunnerInfo(config),
 		Token:      config.Token,
 		SystemID:   config.SystemID,
 		LastUpdate: n.getLastUpdate(&config.RunnerCredentials),
@@ -637,7 +639,7 @@ func (n *GitLabClient) RequestJob(
 	)
 	defer closeResponseBody(httpResponse, false)
 
-	logger := config.Log().WithField("correlation_id", getCorrelationID(httpResponse, correlationID))
+	logger := config.Log().WithField(correlationIDLogField, getCorrelationID(httpResponse, correlationID))
 
 	switch result {
 	case http.StatusCreated:
@@ -681,7 +683,7 @@ func (n *GitLabClient) UpdateJob(
 	jobInfo common.UpdateJobInfo,
 ) common.UpdateJobResult {
 	request := common.UpdateJobRequest{
-		Info:          n.getRunnerVersion(config),
+		Info:          n.getRunnerInfo(config),
 		Token:         jobCredentials.Token,
 		State:         jobInfo.State,
 		FailureReason: jobInfo.FailureReason,
@@ -690,15 +692,17 @@ func (n *GitLabClient) UpdateJob(
 		ExitCode:      jobInfo.ExitCode,
 	}
 
+	headers, correlationID := addCorrelationID(ctx, JobTokenHeader(jobCredentials.Token))
+
 	log := config.Log().WithFields(logrus.Fields{
-		"job":      jobInfo.ID,
-		"checksum": request.Output.Checksum,
-		"bytesize": request.Output.Bytesize,
+		"job":                 jobInfo.ID,
+		"checksum":            request.Output.Checksum,
+		"bytesize":            request.Output.Bytesize,
+		correlationIDLogField: correlationID,
 	})
 
 	log.Info("Updating job...")
 
-	headers, correlationID := addCorrelationID(ctx, JobTokenHeader(jobCredentials.Token))
 	//nolint:bodyclose
 	statusCode, statusText, response := n.doMeasuredJSON(
 		ctx,
@@ -737,10 +741,10 @@ func (n *GitLabClient) createUpdateJobResult(
 	}
 
 	log = log.WithFields(logrus.Fields{
-		"code":            statusCode,
-		"job-status":      remoteJobStateResponse.RemoteState,
-		"update-interval": remoteJobStateResponse.RemoteUpdateInterval,
-		"correlation_id":  getCorrelationID(response, fallbackCorrelationID),
+		"code":                statusCode,
+		"job-status":          remoteJobStateResponse.RemoteState,
+		"update-interval":     remoteJobStateResponse.RemoteUpdateInterval,
+		correlationIDLogField: getCorrelationID(response, fallbackCorrelationID),
 	})
 
 	switch {
@@ -822,13 +826,13 @@ func (n *GitLabClient) PatchTrace(
 
 	tracePatchResponse := NewTracePatchResponse(response, baseLog)
 	log := baseLog.WithFields(logrus.Fields{
-		"sent-log":        contentRange,
-		"job-log":         tracePatchResponse.RemoteRange,
-		"job-status":      tracePatchResponse.RemoteState,
-		"code":            response.StatusCode,
-		"status":          response.Status,
-		"update-interval": tracePatchResponse.RemoteUpdateInterval,
-		"correlation_id":  getCorrelationID(response, correlationID),
+		"sent-log":            contentRange,
+		"job-log":             tracePatchResponse.RemoteRange,
+		"job-status":          tracePatchResponse.RemoteState,
+		"code":                response.StatusCode,
+		"status":              response.Status,
+		"update-interval":     tracePatchResponse.RemoteUpdateInterval,
+		correlationIDLogField: getCorrelationID(response, correlationID),
 	})
 
 	return n.createPatchTraceResult(startOffset, tracePatchResponse, response, endOffset, log)
@@ -995,9 +999,9 @@ func (n *GitLabClient) UploadRawArtifacts(
 	defer closeResponseBody(res, true)
 
 	log := logrus.WithFields(logrus.Fields{
-		"id":             config.ID,
-		"token":          helpers.ShortenToken(config.Token),
-		"correlation_id": getCorrelationID(res, correlationID),
+		"id":                  config.ID,
+		"token":               helpers.ShortenToken(config.Token),
+		correlationIDLogField: getCorrelationID(res, correlationID),
 	})
 
 	if options.LogResponseDetails {
@@ -1126,9 +1130,9 @@ func (n *GitLabClient) DownloadArtifacts(
 	)
 
 	log := logrus.WithFields(logrus.Fields{
-		"id":             config.ID,
-		"token":          helpers.ShortenToken(config.Token),
-		"correlation_id": getCorrelationID(res, correlationID),
+		"id":                  config.ID,
+		"token":               helpers.ShortenToken(config.Token),
+		correlationIDLogField: getCorrelationID(res, correlationID),
 	})
 
 	if res != nil {

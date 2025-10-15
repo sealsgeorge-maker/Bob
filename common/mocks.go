@@ -1679,6 +1679,46 @@ func (_c *MockJobTrace_Fail_Call) RunAndReturn(run func(ctx context.Context, err
 	return _c
 }
 
+// Finish provides a mock function for the type MockJobTrace
+func (_mock *MockJobTrace) Finish(ctx context.Context) {
+	_mock.Called(ctx)
+	return
+}
+
+// MockJobTrace_Finish_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'Finish'
+type MockJobTrace_Finish_Call struct {
+	*mock.Call
+}
+
+// Finish is a helper method to define mock.On call
+//   - ctx context.Context
+func (_e *MockJobTrace_Expecter) Finish(ctx interface{}) *MockJobTrace_Finish_Call {
+	return &MockJobTrace_Finish_Call{Call: _e.mock.On("Finish", ctx)}
+}
+
+func (_c *MockJobTrace_Finish_Call) Run(run func(ctx context.Context)) *MockJobTrace_Finish_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 context.Context
+		if args[0] != nil {
+			arg0 = args[0].(context.Context)
+		}
+		run(
+			arg0,
+		)
+	})
+	return _c
+}
+
+func (_c *MockJobTrace_Finish_Call) Return() *MockJobTrace_Finish_Call {
+	_c.Call.Return()
+	return _c
+}
+
+func (_c *MockJobTrace_Finish_Call) RunAndReturn(run func(ctx context.Context)) *MockJobTrace_Finish_Call {
+	_c.Run(run)
+	return _c
+}
+
 // IsStdout provides a mock function for the type MockJobTrace
 func (_mock *MockJobTrace) IsStdout() bool {
 	ret := _mock.Called()
