@@ -9,6 +9,7 @@ import (
 	"io"
 	"time"
 
+	"github.com/sirupsen/logrus"
 	mock "github.com/stretchr/testify/mock"
 	"github.com/urfave/cli"
 )
@@ -2220,8 +2221,8 @@ func (_c *MockNetwork_PatchTrace_Call) RunAndReturn(run func(config RunnerConfig
 }
 
 // ProcessJob provides a mock function for the type MockNetwork
-func (_mock *MockNetwork) ProcessJob(config RunnerConfig, buildCredentials *JobCredentials) (JobTrace, error) {
-	ret := _mock.Called(config, buildCredentials)
+func (_mock *MockNetwork) ProcessJob(config RunnerConfig, buildCredentials *JobCredentials, log logrus.FieldLogger) (JobTrace, error) {
+	ret := _mock.Called(config, buildCredentials, log)
 
 	if len(ret) == 0 {
 		panic("no return value specified for ProcessJob")
@@ -2229,18 +2230,18 @@ func (_mock *MockNetwork) ProcessJob(config RunnerConfig, buildCredentials *JobC
 
 	var r0 JobTrace
 	var r1 error
-	if returnFunc, ok := ret.Get(0).(func(RunnerConfig, *JobCredentials) (JobTrace, error)); ok {
-		return returnFunc(config, buildCredentials)
+	if returnFunc, ok := ret.Get(0).(func(RunnerConfig, *JobCredentials, logrus.FieldLogger) (JobTrace, error)); ok {
+		return returnFunc(config, buildCredentials, log)
 	}
-	if returnFunc, ok := ret.Get(0).(func(RunnerConfig, *JobCredentials) JobTrace); ok {
-		r0 = returnFunc(config, buildCredentials)
+	if returnFunc, ok := ret.Get(0).(func(RunnerConfig, *JobCredentials, logrus.FieldLogger) JobTrace); ok {
+		r0 = returnFunc(config, buildCredentials, log)
 	} else {
 		if ret.Get(0) != nil {
 			r0 = ret.Get(0).(JobTrace)
 		}
 	}
-	if returnFunc, ok := ret.Get(1).(func(RunnerConfig, *JobCredentials) error); ok {
-		r1 = returnFunc(config, buildCredentials)
+	if returnFunc, ok := ret.Get(1).(func(RunnerConfig, *JobCredentials, logrus.FieldLogger) error); ok {
+		r1 = returnFunc(config, buildCredentials, log)
 	} else {
 		r1 = ret.Error(1)
 	}
@@ -2255,11 +2256,12 @@ type MockNetwork_ProcessJob_Call struct {
 // ProcessJob is a helper method to define mock.On call
 //   - config RunnerConfig
 //   - buildCredentials *JobCredentials
-func (_e *MockNetwork_Expecter) ProcessJob(config interface{}, buildCredentials interface{}) *MockNetwork_ProcessJob_Call {
-	return &MockNetwork_ProcessJob_Call{Call: _e.mock.On("ProcessJob", config, buildCredentials)}
+//   - log logrus.FieldLogger
+func (_e *MockNetwork_Expecter) ProcessJob(config interface{}, buildCredentials interface{}, log interface{}) *MockNetwork_ProcessJob_Call {
+	return &MockNetwork_ProcessJob_Call{Call: _e.mock.On("ProcessJob", config, buildCredentials, log)}
 }
 
-func (_c *MockNetwork_ProcessJob_Call) Run(run func(config RunnerConfig, buildCredentials *JobCredentials)) *MockNetwork_ProcessJob_Call {
+func (_c *MockNetwork_ProcessJob_Call) Run(run func(config RunnerConfig, buildCredentials *JobCredentials, log logrus.FieldLogger)) *MockNetwork_ProcessJob_Call {
 	_c.Call.Run(func(args mock.Arguments) {
 		var arg0 RunnerConfig
 		if args[0] != nil {
@@ -2269,9 +2271,14 @@ func (_c *MockNetwork_ProcessJob_Call) Run(run func(config RunnerConfig, buildCr
 		if args[1] != nil {
 			arg1 = args[1].(*JobCredentials)
 		}
+		var arg2 logrus.FieldLogger
+		if args[2] != nil {
+			arg2 = args[2].(logrus.FieldLogger)
+		}
 		run(
 			arg0,
 			arg1,
+			arg2,
 		)
 	})
 	return _c
@@ -2282,7 +2289,7 @@ func (_c *MockNetwork_ProcessJob_Call) Return(jobTrace JobTrace, err error) *Moc
 	return _c
 }
 
-func (_c *MockNetwork_ProcessJob_Call) RunAndReturn(run func(config RunnerConfig, buildCredentials *JobCredentials) (JobTrace, error)) *MockNetwork_ProcessJob_Call {
+func (_c *MockNetwork_ProcessJob_Call) RunAndReturn(run func(config RunnerConfig, buildCredentials *JobCredentials, log logrus.FieldLogger) (JobTrace, error)) *MockNetwork_ProcessJob_Call {
 	_c.Call.Return(run)
 	return _c
 }

@@ -1067,7 +1067,14 @@ func (mr *RunCommand) requestJob(
 		Token: jobData.Token,
 	}
 
-	trace, err := mr.network.ProcessJob(*runner, jobCredentials)
+	l := mr.log().WithFields(logrus.Fields{
+		"runner":      runner.ShortDescription(),
+		"runner_name": runner.Name,
+		"job":         jobData.ID,
+		"repo_url":    jobData.RepoCleanURL(),
+	})
+
+	trace, err := mr.network.ProcessJob(*runner, jobCredentials, l)
 	if err != nil {
 		jobInfo := common.UpdateJobInfo{
 			ID:            jobCredentials.ID,

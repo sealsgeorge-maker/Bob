@@ -1230,5 +1230,5 @@ type Network interface {
 		startOffset int, debugModeEnabled bool) PatchTraceResult
 	DownloadArtifacts(config JobCredentials, artifactsFile io.WriteCloser, directDownload *bool) DownloadState
 	UploadRawArtifacts(config JobCredentials, bodyProvider ContentProvider, options ArtifactsOptions) (UploadState, string)
-	ProcessJob(config RunnerConfig, buildCredentials *JobCredentials) (JobTrace, error)
+	ProcessJob(config RunnerConfig, buildCredentials *JobCredentials, log logrus.FieldLogger) (JobTrace, error)
 }

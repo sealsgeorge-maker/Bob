@@ -109,7 +109,14 @@ func (r *RunSingleCommand) processBuild(data common.ExecutorData, abortSignal ch
 		Token: jobData.Token,
 	}
 
-	trace, err := r.network.ProcessJob(r.RunnerConfig, jobCredentials)
+	l := logrus.New().WithFields(logrus.Fields{
+		"runner":      r.ShortDescription(),
+		"runner_name": r.Name,
+		"job":         jobData.ID,
+		"repo_url":    jobData.RepoCleanURL(),
+	})
+
+	trace, err := r.network.ProcessJob(r.RunnerConfig, jobCredentials, l)
 	if err != nil {
 		return err
 	}

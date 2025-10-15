@@ -1187,8 +1187,9 @@ func (n *GitLabClient) downloadArtifactFile(
 func (n *GitLabClient) ProcessJob(
 	config common.RunnerConfig,
 	jobCredentials *common.JobCredentials,
+	log logrus.FieldLogger,
 ) (common.JobTrace, error) {
-	trace, err := newJobTrace(n, config, jobCredentials)
+	trace, err := newJobTrace(n, config, jobCredentials, log)
 	if err != nil {
 		return nil, fmt.Errorf("create job trace: %w", err)
 	}
