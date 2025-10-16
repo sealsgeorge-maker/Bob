@@ -52,6 +52,10 @@ func (c *ConfigExecOutput) InjectInto(executor *executor) {
 		executor.Build.Hostname = *c.Hostname
 	}
 
+	if c.PodName != nil {
+		executor.Build.PodName = *c.PodName
+	}
+
 	if c.BuildsDir != nil {
 		executor.Config.BuildsDir = *c.BuildsDir
 	}

@@ -120,6 +120,7 @@ type Build struct {
 	BuildDir         string         `json:"-" yaml:"-"`
 	CacheDir         string         `json:"-" yaml:"-"`
 	Hostname         string         `json:"-" yaml:"-"`
+	PodName          string         `json:"-" yaml:"-"`
 	Runner           *RunnerConfig  `json:"runner"`
 	ExecutorData     ExecutorData
 	ExecutorFeatures FeaturesInfo `json:"-" yaml:"-"`
@@ -221,6 +222,16 @@ func (b *Build) Log() *logrus.Entry {
 
 	if b.JobInfo.ScopedUserID != nil {
 		l = l.WithField("gitlab_scoped_user_id", *b.JobInfo.ScopedUserID)
+	}
+
+	// this is only set after the prepare stage has run
+	if b.Hostname != "" {
+		l = l.WithField("name", b.Hostname)
+	}
+
+	// this is only set after the script stage has run
+	if b.PodName != "" {
+		l = l.WithField("pod_name", b.PodName)
 	}
 
 	return l
