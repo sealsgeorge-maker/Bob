@@ -538,12 +538,7 @@ func (b *Build) executeArchiveCache(ctx context.Context, state error, executor E
 	return b.executeStage(ctx, BuildStageArchiveOnFailureCache, executor)
 }
 
-//nolint:gocognit
-func (b *Build) executeScript(ctx context.Context, trace JobTrace, executor Executor) error {
-	// track job start and create referees
-	startTime := time.Now()
-	b.createReferees(executor)
-
+func (b *Build) executePrepareScripts(ctx context.Context, executor Executor) error {
 	// Prepare stage
 	err := b.executeStage(ctx, BuildStagePrepare, executor)
 	if err != nil {
@@ -571,6 +566,18 @@ func (b *Build) executeScript(ctx context.Context, trace JobTrace, executor Exec
 	if err == nil {
 		err = b.attemptExecuteStage(ctx, BuildStageDownloadArtifacts, executor, b.GetDownloadArtifactsAttempts(), nil)
 	}
+
+	return err
+}
+
+//nolint:gocognit
+func (b *Build) executeScript(ctx context.Context, trace JobTrace, executor Executor) error {
+	// track job start and create referees
+	startTime := time.Now()
+	b.createReferees(executor)
+
+	// execute prepare scripts
+	err := b.executePrepareScripts(ctx, executor)
 
 	//nolint:nestif
 	if err == nil {
