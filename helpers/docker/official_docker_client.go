@@ -286,7 +286,7 @@ func (c *officialDockerClient) Info(ctx context.Context) (system.Info, error) {
 
 func (c *officialDockerClient) ImageLoad(ctx context.Context, input io.Reader, quiet bool) (image.LoadResponse, error) {
 	started := time.Now()
-	resp, err := c.client.ImageLoad(ctx, input, quiet)
+	resp, err := c.client.ImageLoad(ctx, input, client.ImageLoadWithQuiet(quiet))
 	return resp, wrapError("ImageLoad", err, started)
 }
 
