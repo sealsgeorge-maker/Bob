@@ -213,7 +213,7 @@ NGINXを新しいバージョンにアップグレードしてください。詳
 
 認証情報の設定に問題がある場合は、診断エラーメッセージがGitLab Runnerプロセスログに追加されます。
 
-## エラー: `warning: You appear to have cloned an empty repository.` {#error-warning-you-appear-to-have-cloned-an-empty-repository}（ヘルプページドキュメントのべースURLがブロックされています: 実行が期限切れです）
+## エラー: `warning: You appear to have cloned an empty repository.` （ヘルプページドキュメントのべースURLがブロックされています: 実行が期限切れです {#error-warning-you-appear-to-have-cloned-an-empty-repository}
 
 HTTP(S)を使用して`git clone`を実行すると（GitLab Runnerを使用するか、テスト用に手動で実行）、次の出力が表示されます。
 

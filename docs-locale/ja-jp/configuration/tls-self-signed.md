@@ -284,7 +284,7 @@ GitLab RunnerのバージョンとDockerホスト環境によっては、`FF_RES
 - ディストリビューションに依存しない`pre_build_script`を作成します。
 - [タグ](https://docs.gitlab.com/ci/yaml/#tags)を使用して、Runnerが互換性のあるイメージを持つジョブのみをピックアップするようにします。
 
-### エラー: `self-signed certificate in certificate chain` {#error-self-signed-certificate-in-certificate-chain}（ヘルプページドキュメントのべースURLがブロックされています: 実行が期限切れです）
+### エラー: `self-signed certificate in certificate chain` （ヘルプページドキュメントのべースURLがブロックされています: 実行が期限切れです） {#error-self-signed-certificate-in-certificate-chain}
 
 CI/CDジョブが次のエラーで失敗します。
 
