@@ -28,4 +28,4 @@ config:
   reference-links-images: false     # MD052
   ul-style:                         # MD004
     style: "dash"
-  link-fragments: true             # MD051
+  link-fragments: false             # MD051
