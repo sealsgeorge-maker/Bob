@@ -119,3 +119,9 @@ func (s *Trace) Done() <-chan struct{} {
 	close(ch)
 	return ch
 }
+
+func (s *Trace) SetPatchFunc(JobTracePatchFunc) {
+}
+
+func (s *Trace) SetUpdateJobFunc(JobTraceUpdateJobFunc) {
+}

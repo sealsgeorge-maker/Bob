@@ -2837,6 +2837,74 @@ func (_c *MockJobTrace_Write_Call) RunAndReturn(run func(p []byte) (int, error))
 	return _c
 }
 
+// SetPatchFunc provides a mock function for the type MockJobTrace
+func (_mock *MockJobTrace) SetPatchFunc(fn JobTracePatchFunc) {
+	_mock.Called(fn)
+	return
+}
+
+// MockJobTrace_SetPatchFunc_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'SetPatchFunc'
+type MockJobTrace_SetPatchFunc_Call struct {
+	*mock.Call
+}
+
+// SetPatchFunc is a helper method to define mock.On call
+//   - fn JobTracePatchFunc
+func (_e *MockJobTrace_Expecter) SetPatchFunc(fn interface{}) *MockJobTrace_SetPatchFunc_Call {
+	return &MockJobTrace_SetPatchFunc_Call{Call: _e.mock.On("SetPatchFunc", fn)}
+}
+
+func (_c *MockJobTrace_SetPatchFunc_Call) Run(run func(fn JobTracePatchFunc)) *MockJobTrace_SetPatchFunc_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		run(args[0].(JobTracePatchFunc))
+	})
+	return _c
+}
+
+func (_c *MockJobTrace_SetPatchFunc_Call) Return() *MockJobTrace_SetPatchFunc_Call {
+	_c.Call.Return()
+	return _c
+}
+
+func (_c *MockJobTrace_SetPatchFunc_Call) RunAndReturn(run func(JobTracePatchFunc)) *MockJobTrace_SetPatchFunc_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// SetUpdateJobFunc provides a mock function for the type MockJobTrace
+func (_mock *MockJobTrace) SetUpdateJobFunc(fn JobTraceUpdateJobFunc) {
+	_mock.Called(fn)
+	return
+}
+
+// MockJobTrace_SetUpdateJobFunc_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'SetUpdateJobFunc'
+type MockJobTrace_SetUpdateJobFunc_Call struct {
+	*mock.Call
+}
+
+// SetUpdateJobFunc is a helper method to define mock.On call
+//   - fn JobTraceUpdateJobFunc
+func (_e *MockJobTrace_Expecter) SetUpdateJobFunc(fn interface{}) *MockJobTrace_SetUpdateJobFunc_Call {
+	return &MockJobTrace_SetUpdateJobFunc_Call{Call: _e.mock.On("SetUpdateJobFunc", fn)}
+}
+
+func (_c *MockJobTrace_SetUpdateJobFunc_Call) Run(run func(fn JobTraceUpdateJobFunc)) *MockJobTrace_SetUpdateJobFunc_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		run(args[0].(JobTraceUpdateJobFunc))
+	})
+	return _c
+}
+
+func (_c *MockJobTrace_SetUpdateJobFunc_Call) Return() *MockJobTrace_SetUpdateJobFunc_Call {
+	_c.Call.Return()
+	return _c
+}
+
+func (_c *MockJobTrace_SetUpdateJobFunc_Call) RunAndReturn(run func(JobTraceUpdateJobFunc)) *MockJobTrace_SetUpdateJobFunc_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
 // NewMockNetworkJobManager creates a new instance of MockNetworkJobManager. It also registers a testing interface on the mock and a cleanup function to assert the mocks expectations.
 // The first argument is typically a *testing.T value.
 func NewMockNetworkJobManager(t interface {

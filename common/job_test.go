@@ -29,11 +29,14 @@ func TestStatefulJobManager_RequestJob_Store_Empty(t *testing.T) {
 
 	store := NewMockJobStore(t)
 	store.On("Request").Return(nil, nil).Once()
+	store.On("Update", mock.MatchedBy(func(job *Job) bool {
+		return job.ID == response.ID && job.State != nil
+	})).Return(nil).Once()
 
 	nw := NewMockNetwork(t)
 	nw.On("RequestJob", mock.Anything, mock.Anything, mock.Anything).Return(&response, true).Once()
 
-	manager := NewStatefulJobManager(
+	manager := NewDefaultJobManager(
 		nw,
 		store,
 	)
@@ -42,12 +45,6 @@ func TestStatefulJobManager_RequestJob_Store_Empty(t *testing.T) {
 	newJobResponse, healthy := manager.RequestJob(context.Background(), config, nil)
 	require.True(t, healthy)
 	require.Equal(t, response, *newJobResponse)
-
-	// Verify job was stored in global storage
-	jobInterface, ok := globalJobStorage.jobs.Load(response.ID)
-	require.True(t, ok)
-	job := jobInterface.(*Job)
-	require.NotNil(t, job.State)
 }
 
 func TestStatefulJobManager_RequestJob_Store(t *testing.T) {
@@ -62,7 +59,7 @@ func TestStatefulJobManager_RequestJob_Store(t *testing.T) {
 	store.On("Request").Return(job, nil).Once()
 	store.On("Update", job).Return(nil).Once()
 
-	manager := NewStatefulJobManager(
+	manager := NewDefaultJobManager(
 		nil,
 		store,
 	)
@@ -73,13 +70,7 @@ func TestStatefulJobManager_RequestJob_Store(t *testing.T) {
 	time.Sleep(100 * time.Millisecond)
 	require.True(t, healthy)
 	require.Equal(t, response, *newJobResponse)
-
-	// Get job from storage to check state
-	jobInterface, ok := globalJobStorage.jobs.Load(response.ID)
-	require.True(t, ok)
-	newJob := jobInterface.(*Job)
-	require.NotNil(t, newJob.State)
-	require.True(t, newJob.State.IsResumed())
+	require.True(t, job.State.IsResumed())
 }
 
 func TestStatefulJobManager_RequestJob_Store_Error_Should_Call_Network(t *testing.T) {
@@ -88,11 +79,14 @@ func TestStatefulJobManager_RequestJob_Store_Error_Should_Call_Network(t *testin
 
 	store := NewMockJobStore(t)
 	store.On("Request").Return(nil, errors.New("err")).Once()
+	store.On("Update", mock.MatchedBy(func(job *Job) bool {
+		return job.ID == response.ID && job.State != nil
+	})).Return(nil).Once()
 
 	nw := NewMockNetwork(t)
 	nw.On("RequestJob", mock.Anything, mock.Anything, mock.Anything).Return(&response, true).Once()
 
-	manager := NewStatefulJobManager(
+	manager := NewDefaultJobManager(
 		nw,
 		store,
 	)
@@ -101,12 +95,6 @@ func TestStatefulJobManager_RequestJob_Store_Error_Should_Call_Network(t *testin
 	newJobResponse, healthy := manager.RequestJob(context.Background(), config, nil)
 	require.True(t, healthy)
 	require.Equal(t, response, *newJobResponse)
-
-	// Verify job was stored in global storage
-	jobInterface, ok := globalJobStorage.jobs.Load(response.ID)
-	require.True(t, ok)
-	job := jobInterface.(*Job)
-	require.NotNil(t, job.State)
 }
 
 func TestStatefulJobManager_ProcessJob_Not_Resumed(t *testing.T) {
@@ -119,12 +107,15 @@ func TestStatefulJobManager_ProcessJob_Not_Resumed(t *testing.T) {
 
 	job := NewJob(&response)
 	job.State.SetSentTrace(11)
-	job.State.HealthCheckAt = healthCheck
+	job.State.UpdateHealth()
 
 	store := NewMockJobStore(t)
+	store.On("Get", job.ID).Return(job, nil)
 	store.On("Update", job).Return(nil)
 
 	trace := NewMockJobTrace(t)
+	trace.On("SetPatchFunc", mock.Anything).Once()
+	trace.On("SetUpdateJobFunc", mock.Anything).Once()
 	ch := make(chan struct{})
 	trace.On("Done").
 		Run(func(mock.Arguments) {
@@ -142,13 +133,10 @@ func TestStatefulJobManager_ProcessJob_Not_Resumed(t *testing.T) {
 		return creds.ID == job.ID
 	})).Return(trace, nil).Once()
 
-	manager := NewStatefulJobManager(
+	manager := NewDefaultJobManager(
 		nw,
 		store,
 	)
-
-	// Store job in global storage
-	globalJobStorage.jobs.Store(job.ID, job)
 
 	credentials := &JobCredentials{ID: job.ID}
 	newTrace, err := manager.ProcessJob(cfg, credentials)
@@ -170,15 +158,18 @@ func TestStatefulJobManager_ProcessJob_Resumed(t *testing.T) {
 	job.State.SetSentTrace(11)
 	job.State.SetBuildState(BuildRunRuntimeRunning)
 	job.State.SetStage(BuildStageResolveSecrets)
-	job.State.HealthCheckAt = healthCheck
+	job.State.UpdateHealth()
 	job.State.Resume()
 
 	store := NewMockJobStore(t)
+	store.On("Get", job.ID).Return(job, nil)
 	store.On("Update", job).Return(nil)
 
 	trace := NewMockJobTrace(t)
 	// Disable has to be called as well when a Job is considered resumed
 	trace.On("Disable").Once()
+	trace.On("SetPatchFunc", mock.Anything).Once()
+	trace.On("SetUpdateJobFunc", mock.Anything).Once()
 	ch := make(chan struct{})
 	trace.On("Done").
 		Run(func(mock.Arguments) {
@@ -196,13 +187,10 @@ func TestStatefulJobManager_ProcessJob_Resumed(t *testing.T) {
 		return creds.ID == job.ID
 	})).Return(trace, nil).Once()
 
-	manager := NewStatefulJobManager(
+	manager := NewDefaultJobManager(
 		nw,
 		store,
 	)
-
-	// Store job in global storage
-	globalJobStorage.jobs.Store(job.ID, job)
 
 	credentials := &JobCredentials{ID: job.ID}
 	newTrace, err := manager.ProcessJob(cfg, credentials)
@@ -210,27 +198,4 @@ func TestStatefulJobManager_ProcessJob_Resumed(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, newTrace, trace)
 	assert.NotEqual(t, healthCheck, job.State.GetHealthCheckAt())
-}
-func TestStatefulJobManager_RequestJobState(t *testing.T) {
-	response, err := GetSuccessfulBuild()
-	require.NoError(t, err)
-
-	job := NewJob(&response)
-
-	manager := NewStatefulJobManager(nil, nil)
-
-	// Store job in global storage
-	globalJobStorage.jobs.Store(job.ID, job)
-
-	// Test successful retrieval
-	retrievedJob, err := manager.RequestJobState(job.ID)
-	require.NoError(t, err)
-	require.NotNil(t, retrievedJob)
-	assert.Equal(t, job.ID, retrievedJob.ID)
-	assert.Equal(t, job.State, retrievedJob.State)
-
-	// Test job not found
-	_, err = manager.RequestJobState(99999)
-	require.Error(t, err)
-	assert.Contains(t, err.Error(), "No job state for job")
 }

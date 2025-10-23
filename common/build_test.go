@@ -1660,10 +1660,7 @@ func TestSkipBuildStageFeatureFlag(t *testing.T) {
 	for _, value := range featureFlagValues {
 		t.Run(value, func(t *testing.T) {
 			build := &Build{
-				Runner:                &RunnerConfig{},
-				currentStage:          newSafeStatesStorage[BuildStage](),
-				currentState:          newSafeStatesStorage[BuildRuntimeState](),
-				executorStageResolver: newSafeStatesStorage[func() ExecutorStage](),
+				Runner: &RunnerConfig{},
 				JobResponse: JobResponse{
 					Variables: JobVariables{
 						{
@@ -2731,10 +2728,7 @@ func TestSetTraceStatus(t *testing.T) {
 	for tn, tc := range tests {
 		t.Run(tn, func(t *testing.T) {
 			b := &Build{
-				Runner:                &RunnerConfig{},
-				currentStage:          newSafeStatesStorage[BuildStage](),
-				currentState:          newSafeStatesStorage[BuildRuntimeState](),
-				executorStageResolver: newSafeStatesStorage[func() ExecutorStage](),
+				Runner: &RunnerConfig{},
 			}
 
 			trace := NewMockJobTrace(t)
