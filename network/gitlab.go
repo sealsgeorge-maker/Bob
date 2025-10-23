@@ -1190,10 +1190,18 @@ func (n *GitLabClient) ProcessJob(
 	config common.RunnerConfig,
 	jobCredentials *common.JobCredentials,
 ) (common.JobTrace, error) {
-	trace, err := newJobTrace(n, config, jobCredentials)
+	trace, err := newJobTrace(config, jobCredentials)
 	if err != nil {
 		return nil, fmt.Errorf("create job trace: %w", err)
 	}
+
+	trace.SetPatchFunc(func(config common.RunnerConfig, jobCredentials *common.JobCredentials, content []byte, startOffset int, debugModeEnabled bool) common.PatchTraceResult {
+		return n.PatchTrace(config, jobCredentials, content, startOffset, debugModeEnabled)
+	})
+
+	trace.SetUpdateJobFunc(func(config common.RunnerConfig, jobCredentials *common.JobCredentials, jobInfo common.UpdateJobInfo) common.UpdateJobResult {
+		return n.UpdateJob(config, jobCredentials, jobInfo)
+	})
 
 	trace.start()
 	return trace, nil

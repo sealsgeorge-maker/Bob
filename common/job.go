@@ -64,6 +64,14 @@ func (s *DefaultJobManager) ProcessJob(config RunnerConfig, credentials *JobCred
 		return nil, err
 	}
 
+	trace.SetPatchFunc(func(config RunnerConfig, jobCredentials *JobCredentials, content []byte, startOffset int, debugModeEnabled bool) PatchTraceResult {
+		return s.PatchTrace(config, jobCredentials, content, startOffset, debugModeEnabled)
+	})
+
+	trace.SetUpdateJobFunc(func(config RunnerConfig, jobCredentials *JobCredentials, jobInfo UpdateJobInfo) UpdateJobResult {
+		return s.UpdateJob(config, jobCredentials, jobInfo)
+	})
+
 	job, err := s.store.Get(credentials.ID)
 	if err != nil {
 		return nil, err

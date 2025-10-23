@@ -94,6 +94,12 @@ func (b *BuildState) currentState() BuildRuntimeState {
 
 func (b *BuildState) setupStageHooks() {
 	b.OnBuildStageStartFns.Push(func(stage BuildStage) error {
+		if stage == BuildStagePrepare {
+			if err := b.initializeJobExecutorState(b.executor); err != nil {
+				return err
+			}
+		}
+
 		logger := b.Build.Log().WithFields(logrus.Fields{
 			"stage":              stage,
 			"resumed_from_stage": b.Job.State.GetResumedFromStage(),
@@ -115,14 +121,6 @@ func (b *BuildState) setupStageHooks() {
 	b.OnBuildStageEndFns.Push(func(stage BuildStage) error {
 		b.Build.Log().WithField("stage", stage).Debug("Stage completed, enabling trace if at resume point")
 		b.enableTraceWhenResumed(stage, b.trace)
-		return nil
-	})
-
-	b.OnBuildStageEndFns.Push(func(stage BuildStage) error {
-		if stage == BuildStagePrepare {
-			b.initializeJobExecutorState(b.executor)
-		}
-
 		return nil
 	})
 

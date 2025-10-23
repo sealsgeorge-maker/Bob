@@ -86,8 +86,7 @@ func runAt(t time.Time, f func()) runAtTask {
 }
 
 type RunCommand struct {
-	network           common.Network
-	networkJobManager common.NetworkJobManager
+	network common.Network
 
 	healthHelper healthHelper
 	buildsHelper buildsHelper
@@ -915,20 +914,17 @@ func (mr *RunCommand) processRunner(id int, runner *common.RunnerConfig, runners
 	return mr.processBuildOnRunner(runner, runners, provider, executorData)
 }
 
-func (mr *RunCommand) setupLocalNetworkManager(config *common.RunnerConfig, provider common.ExecutorProvider) error {
+func (mr *RunCommand) setupNetworkJobManager(config *common.RunnerConfig, provider common.ExecutorProvider) (common.NetworkJobManager, error) {
 	if !featureflags.IsOn(logrus.WithField("name", featureflags.UseFaultTolerance), os.Getenv(featureflags.UseFaultTolerance)) {
-		return nil
+		return mr.network, nil
 	}
 
 	store, err := provider.GetStore(config)
 	if err != nil {
-		return err
+		return nil, err
 	}
 
-	manager := common.NewDefaultJobManager(mr.networkJobManager, store)
-
-	mr.networkJobManager = manager
-	return nil
+	return common.NewDefaultJobManager(mr.network, store), nil
 }
 
 func (mr *RunCommand) processBuildOnRunner(
@@ -944,10 +940,13 @@ func (mr *RunCommand) processBuildOnRunner(
 		return err
 	}
 
-	mr.setupLocalNetworkManager(runner, provider)
+	jobManager, err := mr.setupNetworkJobManager(runner, provider)
+	if err != nil {
+		return err
+	}
 
 	// Receive a new build
-	trace, jobData, err := mr.requestJob(runner, sessionInfo)
+	trace, jobData, err := mr.requestJob(runner, sessionInfo, jobManager)
 	// Release job request
 	mr.buildsHelper.releaseRequest(runner, jobData != nil)
 	if err != nil || jobData == nil {
@@ -1077,8 +1076,9 @@ func (mr *RunCommand) createSession(provider common.ExecutorProvider) (*session.
 func (mr *RunCommand) requestJob(
 	runner *common.RunnerConfig,
 	sessionInfo *common.SessionInfo,
+	jobManager common.NetworkJobManager,
 ) (common.JobTrace, *common.JobResponse, error) {
-	jobData, healthy := mr.doJobRequest(context.Background(), mr.networkJobManager, runner, sessionInfo)
+	jobData, healthy := mr.doJobRequest(context.Background(), jobManager, runner, sessionInfo)
 	mr.healthHelper.markHealth(runner, healthy)
 
 	if jobData == nil {
@@ -1091,7 +1091,7 @@ func (mr *RunCommand) requestJob(
 		Token: jobData.Token,
 	}
 
-	trace, err := mr.networkJobManager.ProcessJob(*runner, jobCredentials)
+	trace, err := jobManager.ProcessJob(*runner, jobCredentials)
 	if err != nil {
 		jobInfo := common.UpdateJobInfo{
 			ID:            jobCredentials.ID,
@@ -1100,7 +1100,7 @@ func (mr *RunCommand) requestJob(
 		}
 
 		// send failure once
-		mr.networkJobManager.UpdateJob(*runner, jobCredentials, jobInfo)
+		jobManager.UpdateJob(*runner, jobCredentials, jobInfo)
 		return nil, nil, err
 	}
 
@@ -1515,12 +1515,9 @@ func (mr *RunCommand) Collect(ch chan<- prometheus.Metric) {
 func init() {
 	apiRequestsCollector := network.NewAPIRequestsCollector()
 
-	gitlabClient := network.NewGitLabClientWithAPIRequestsCollector(apiRequestsCollector)
-
 	cmd := &RunCommand{
 		ServiceName:          defaultServiceName,
-		network:              gitlabClient,
-		networkJobManager:    gitlabClient,
+		network:              network.NewGitLabClientWithAPIRequestsCollector(apiRequestsCollector),
 		apiRequestsCollector: apiRequestsCollector,
 		prometheusLogHook:    prometheus_helper.NewLogHook(),
 		failuresCollector:    prometheus_helper.NewFailuresCollector(),

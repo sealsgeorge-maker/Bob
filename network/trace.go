@@ -19,12 +19,13 @@ var (
 )
 
 type clientJobTrace struct {
-	client         common.NetworkJobManager
 	config         common.RunnerConfig
 	jobCredentials *common.JobCredentials
 	id             int64
 	cancelFunc     context.CancelFunc
 	abortFunc      context.CancelFunc
+	patchFunc      common.JobTracePatchFunc
+	updateJobFunc  common.JobTraceUpdateJobFunc
 
 	debugModeEnabled bool
 
@@ -320,7 +321,7 @@ func (c *clientJobTrace) sendPatch() common.PatchTraceResult {
 		return common.PatchTraceResult{State: common.PatchSucceeded}
 	}
 
-	result := c.client.PatchTrace(c.config, c.jobCredentials, content, sentTrace, c.debugModeEnabled)
+	result := c.patchFunc(c.config, c.jobCredentials, content, sentTrace, c.debugModeEnabled)
 
 	c.setUpdateInterval(result.NewUpdateInterval)
 
@@ -381,7 +382,7 @@ func (c *clientJobTrace) touchJob() common.UpdateJobResult {
 		},
 	}
 
-	result := c.client.UpdateJob(c.config, c.jobCredentials, jobInfo)
+	result := c.updateJobFunc(c.config, c.jobCredentials, jobInfo)
 
 	c.setUpdateInterval(result.NewUpdateInterval)
 
@@ -410,7 +411,7 @@ func (c *clientJobTrace) sendUpdate() common.UpdateState {
 		ExitCode: c.exitCode,
 	}
 
-	result := c.client.UpdateJob(c.config, c.jobCredentials, jobInfo)
+	result := c.updateJobFunc(c.config, c.jobCredentials, jobInfo)
 
 	c.setUpdateInterval(result.NewUpdateInterval)
 
@@ -482,8 +483,15 @@ func (c *clientJobTrace) Done() <-chan struct{} {
 	return c.finished
 }
 
+func (c *clientJobTrace) SetPatchFunc(fn common.JobTracePatchFunc) {
+	c.patchFunc = fn
+}
+
+func (c *clientJobTrace) SetUpdateJobFunc(fn common.JobTraceUpdateJobFunc) {
+	c.updateJobFunc = fn
+}
+
 func newJobTrace(
-	client common.NetworkJobManager,
 	config common.RunnerConfig,
 	jobCredentials *common.JobCredentials,
 ) (*clientJobTrace, error) {
@@ -493,7 +501,6 @@ func newJobTrace(
 	}
 
 	trace := &clientJobTrace{
-		client:                client,
 		config:                config,
 		buffer:                buffer,
 		jobCredentials:        jobCredentials,

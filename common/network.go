@@ -1166,6 +1166,11 @@ type SupportedFailureReasonMapper interface {
 	Map(fr JobFailureReason) JobFailureReason
 }
 
+type (
+	JobTracePatchFunc     func(config RunnerConfig, jobCredentials *JobCredentials, content []byte, startOffset int, debugModeEnabled bool) PatchTraceResult
+	JobTraceUpdateJobFunc func(config RunnerConfig, jobCredentials *JobCredentials, jobInfo UpdateJobInfo) UpdateJobResult
+)
+
 type JobTrace interface {
 	io.Writer
 	Success() error
@@ -1182,6 +1187,8 @@ type JobTrace interface {
 	Disable()
 	Enable()
 	Done() <-chan struct{}
+	SetPatchFunc(JobTracePatchFunc)
+	SetUpdateJobFunc(JobTraceUpdateJobFunc)
 }
 
 type UpdateJobResult struct {
