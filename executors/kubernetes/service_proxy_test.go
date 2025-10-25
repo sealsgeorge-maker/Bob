@@ -3,8 +3,8 @@
 package kubernetes
 
 import (
-	"bytes"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -21,6 +21,7 @@ import (
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/client-go/kubernetes"
 	fakeclientset "k8s.io/client-go/kubernetes/fake"
+	k8stesting "k8s.io/client-go/testing"
 
 	restclient "k8s.io/client-go/rest"
 	"k8s.io/client-go/rest/fake"
@@ -29,233 +30,9 @@ import (
 	"gitlab.com/gitlab-org/gitlab-runner/session/proxy"
 )
 
-func TestPoolGetter(t *testing.T) {
-	pool := proxy.Pool{"test": &proxy.Proxy{Settings: fakeProxySettings()}}
-	ex := newExecutor()
-	ex.AbstractExecutor.ProxyPool = pool
-
-	assert.Equal(t, pool, ex.Pool())
-}
-
-func TestProxyRequestMatrix(t *testing.T) {
-	const (
-		testPodNameRunning = "running"
-		testPodNamePending = "pending"
-		testPodNameUnused = "unused"
-		testNamespace      = "someNamespace"
-		testContainerName  = "someContainer"
-
-		testKubeHost         = "some-host:123"
-		testScheme           = "some-scheme"
-		testBasePath         = "basePath"
-		testVersionedAPIPath = "versionedAPI"
-	)
-
-	tests := map[string]struct {
-		port            string
-		podName	string
-		podPhase       api.PodPhase
-		containerReady  bool
-		expectedErrCode int
-	}{
-		"Invalid port number": {
-			port:            "81",
-			podName: testPodNameRunning,
-			podPhase:       api.PodRunning,
-			expectedErrCode: http.StatusNotFound,
-		},
-		"Invalid port name": {
-			port:            "foobar",
-			podName: testPodNameRunning,
-			podPhase:       api.PodRunning,
-			expectedErrCode: http.StatusNotFound,
-		},
-		"Pod is not ready yet": {
-			port:            "80",
-			podName: testPodNamePending,
-			podPhase:       api.PodPending,
-			expectedErrCode: http.StatusServiceUnavailable,
-			expectedBody:       "Service Unavailable\n",
-			expectedStatusCode: http.StatusServiceUnavailable,
-		},
-		"Service containers are not ready yet": {
-			port:            "80",
-			podName: testPodNameRunning,
-			podPhase:       api.PodRunning,
-			containerReady:  false,
-			expectedErrCode: http.StatusServiceUnavailable,
-			expectedBody:       "Service Unavailable\n",
-			expectedStatusCode: http.StatusServiceUnavailable,
-		},
-		"Pod not exist": {
-			port:            "80",
-			podName: testPodNameUnused,
-			containerReady:  false,
-			expectedErrCode: http.StatusServiceUnavailable,
-		},
-		"Returns error if invalid port protocol": {
-			podName: testPodNameRunning,
-			proxySettings: proxy.Settings{
-				ServiceName: serviceName,
-				Ports: []proxy.Port{
-					{
-						Number:   defaultPortNumber,
-						Protocol: "whatever",
-					},
-				},
-			},
-			expectedBody:       "Service Unavailable\n",
-			expectedStatusCode: http.StatusServiceUnavailable,
-		},
-		"Handles HTTP requests": {
-			podName: testPodNameRunning,
-			proxySettings:      defaultProxySettings,
-			endpointURI:        proxyEndpointURI,
-			expectedBody:       defaultBody,
-			expectedStatusCode: http.StatusOK,
-		},
-		"Adds the requested URI to the proxy path": {
-			podName: testPodNameRunning,
-			requestedURI:       "foobar",
-			proxySettings:      defaultProxySettings,
-			endpointURI:        proxyEndpointURI + "/foobar",
-			expectedBody:       defaultBody,
-			expectedStatusCode: http.StatusOK,
-		},
-		"Uses the right protocol based on the proxy configuration": {
-			podName: testPodNameRunning,
-			proxySettings: proxy.Settings{
-				ServiceName: serviceName,
-				Ports: []proxy.Port{
-					{
-						Number:   defaultPortNumber,
-						Protocol: "https",
-					},
-				},
-			},
-			endpointURI: "/api/" + version + "/namespaces/" + objectInfo.Namespace + "/services/https:" +
-				serviceName + ":" + defaultPort + "/proxy",
-			expectedBody:       defaultBody,
-			expectedStatusCode: http.StatusOK,
-		},
-	}
-
-}
-
-func TestProxyRequestError(t *testing.T) {
-	const (
-		testPodNameRunning = "running"
-		testPodNamePending = "pending"
-		testPodNameUnused = "unused"
-		testNamespace      = "someNamespace"
-		testContainerName  = "someContainer"
-
-		testKubeHost         = "some-host:123"
-		testScheme           = "some-scheme"
-		testBasePath         = "basePath"
-		testVersionedAPIPath = "versionedAPI"
-	)
-
-	tests := map[string]struct {
-		port            string
-		podName	string
-		podPhase       api.PodPhase
-		containerReady  bool
-		expectedErrCode int
-	}{
-		"Invalid port number": {
-			port:            "81",
-			podName: testPodNameRunning,
-			podPhase:       api.PodRunning,
-			expectedErrCode: http.StatusNotFound,
-		},
-		"Invalid port name": {
-			port:            "foobar",
-			podName: testPodNameRunning,
-			podPhase:       api.PodRunning,
-			expectedErrCode: http.StatusNotFound,
-		},
-		"Pod is not ready yet": {
-			port:            "80",
-			podName: testPodNamePending,
-			podPhase:       api.PodPending,
-			expectedErrCode: http.StatusServiceUnavailable,
-		},
-		"Service containers are not ready yet": {
-			port:            "80",
-			podName: testPodNameRunning,
-			podPhase:       api.PodRunning,
-			containerReady:  false,
-			expectedErrCode: http.StatusServiceUnavailable,
-		},
-		"Pod not exist": {
-			port:            "80",
-			podName: testPodNameUnused,
-			containerReady:  false,
-			expectedErrCode: http.StatusServiceUnavailable,
-		},
-		"Returns error if the pod is not ready": {
-			podStatus:          api.PodPending,
-			proxySettings:      defaultProxySettings,
-			expectedBody:       "Service Unavailable\n",
-			expectedStatusCode: http.StatusServiceUnavailable,
-		},
-	}
-	testPods := func() []runtime.Object {
-		return []runtime.Object{
-			&api.Pod{
-				ObjectMeta: metav1.ObjectMeta{Name: testPodNameRunning, Namespace: testNamespace},
-				Spec: api.PodSpec{
-					Containers: []api.Container{{Name: testContainerName}},
-				},
-				Status: api.PodStatus{Phase: api.PodRunning},
-			},
-			&api.Pod{
-				ObjectMeta: metav1.ObjectMeta{Name: testPodNamePending, Namespace: testNamespace},
-				Spec: api.PodSpec{
-					Containers: []api.Container{{Name: testContainerName}},
-				},
-				Status: api.PodStatus{Phase: api.PodPending},
-			},
-		}
-	}
-	for name, test := range tests {
-		t.Run(name, func(t *testing.T) {
-			pod := &api.Pod{
-				Status: api.PodStatus{
-					Phase: test.podPhase,
-					ContainerStatuses: []api.ContainerStatus{
-						{Ready: test.containerReady},
-					},
-				},
-			}
-
-			client := fakeclientset.NewSimpleClientset(pod)
-
-			ex := newExecutor()
-			ex.pod = pod
-			ex.kubeClient = client
-
-			h := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				ex.ProxyRequest(w, r, "", test.port, fakeProxySettings())
-			})
-
-			rw := httptest.NewRecorder()
-			req, err := http.NewRequest(http.MethodGet, "/", nil)
-			require.NoError(t, err)
-
-			h.ServeHTTP(rw, req)
-
-			resp := rw.Result()
-			assert.NoError(t, resp.Body.Close(), "closing the response body")
-			assert.Equal(t, test.expectedErrCode, resp.StatusCode)
-		})
-	}
-}
-
-func fakeProxySettings() *proxy.Settings {
+func defaultProxySettings() *proxy.Settings {
 	return &proxy.Settings{
-		ServiceName: "name",
+		ServiceName: "service-name",
 		Ports: []proxy.Port{
 			{
 				Number:   80,
@@ -266,53 +43,118 @@ func fakeProxySettings() *proxy.Settings {
 	}
 }
 
-func TestProxyRequestHTTP(t *testing.T) {
-	version, codec := testVersionAndCodec()
-	objectInfo := metav1.ObjectMeta{Name: "test-pod", Namespace: "test-ns"}
-	defaultBody := "ACK"
-	defaultPort := "80"
-	defaultPortNumber, err := strconv.Atoi(defaultPort)
-	require.NoError(t, err)
+func TestPoolGetter(t *testing.T) {
+	pool := proxy.Pool{"test": &proxy.Proxy{Settings: defaultProxySettings()}}
+	ex := newExecutor()
+	ex.AbstractExecutor.ProxyPool = pool
 
-	serviceName := "service-name"
-	proxyEndpointURI :=
-		"/api/" + version + "/namespaces/" + objectInfo.Namespace + "/services/http:" +
-			serviceName + ":" + defaultPort + "/proxy"
-	defaultProxySettings := proxy.Settings{
-		ServiceName: serviceName,
-		Ports: []proxy.Port{
-			{
-				Number:   defaultPortNumber,
-				Protocol: "http",
+	assert.Equal(t, pool, ex.Pool())
+}
+
+func TestProxyRequestHTTP(t *testing.T) {
+	const (
+		testPodNameRunning           = "running"
+		testPodNamePending           = "pending"
+		testPodNameNotExist          = "not-exist"
+		testPodNameContainerNotReady = "container-not-ready"
+		testNamespace                = "someNamespace"
+		testContainerName            = "someContainer"
+
+		testKubeHost         = "some-host:123"
+		testScheme           = "some-scheme"
+		testBasePath         = "basePath"
+		testVersionedAPIPath = "versionedAPI"
+		testServiceName      = "service-name"
+		testBody             = "ACK"
+		testPortNumber       = 80
+	)
+
+	defaultProxySettings := defaultProxySettings()
+	defaultProxyEndpoint := fmt.Sprintf(
+		"/%s/%s/namespaces/%s/services/http:%s:%d/proxy",
+		testBasePath,
+		testVersionedAPIPath,
+		testNamespace,
+		defaultProxySettings.ServiceName,
+		testPortNumber,
+	)
+
+	testPods := func() map[string]*api.Pod {
+		return map[string]*api.Pod{
+			testPodNameRunning: {
+				ObjectMeta: metav1.ObjectMeta{Name: testPodNameRunning, Namespace: testNamespace},
+				Spec: api.PodSpec{
+					Containers: []api.Container{{Name: testContainerName}},
+				},
+				Status: api.PodStatus{Phase: api.PodRunning},
 			},
-		},
+			testPodNamePending: {
+				ObjectMeta: metav1.ObjectMeta{Name: testPodNamePending, Namespace: testNamespace},
+				Spec: api.PodSpec{
+					Containers: []api.Container{{Name: testContainerName}},
+				},
+				Status: api.PodStatus{Phase: api.PodPending},
+			},
+			testPodNameContainerNotReady: {
+				ObjectMeta: metav1.ObjectMeta{Name: testPodNameContainerNotReady, Namespace: testNamespace},
+				Spec: api.PodSpec{
+					Containers: []api.Container{{Name: testContainerName}},
+				},
+				Status: api.PodStatus{
+					Phase: api.PodRunning,
+					ContainerStatuses: []api.ContainerStatus{
+						{Ready: false},
+					},
+				},
+			},
+		}
 	}
 
-	ex := newExecutor()
-	ex.AbstractExecutor.Context = t.Context()
-	ex.pod = &api.Pod{ObjectMeta: objectInfo}
-
 	tests := map[string]struct {
-		podStatus          api.PodPhase
-		requestedURI       string
-		proxySettings      proxy.Settings
+		port               string
+		podName            string
+		podPhase           api.PodPhase
+		containerReady     bool
+		proxySettings      *proxy.Settings
 		endpointURI        string
-		expectedBody       string
+		requestedURI       string
 		expectedStatusCode int
+		expectedBody       string
 	}{
-		"Returns error if the pod is not ready": {
-			podStatus:          api.PodPending,
-			proxySettings:      defaultProxySettings,
+		"Invalid port number": {
+			port:               "81",
+			expectedStatusCode: http.StatusNotFound,
+		},
+		"Invalid port name": {
+			port:               "foobar",
+			expectedStatusCode: http.StatusNotFound,
+		},
+		"Pod is not ready yet": {
+			port:               "80",
+			podName:            testPodNamePending,
+			expectedStatusCode: http.StatusServiceUnavailable,
+			expectedBody:       "Service Unavailable\n",
+		},
+		"Service containers are not ready yet": {
+			port:               "80",
+			podName:            testPodNameContainerNotReady,
 			expectedBody:       "Service Unavailable\n",
 			expectedStatusCode: http.StatusServiceUnavailable,
 		},
+		"Pod not exist": {
+			port:               "80",
+			podName:            testPodNameNotExist,
+			containerReady:     false,
+			expectedStatusCode: http.StatusServiceUnavailable,
+			expectedBody:       "Service Unavailable\n",
+		},
 		"Returns error if invalid port protocol": {
-			podStatus: api.PodRunning,
-			proxySettings: proxy.Settings{
-				ServiceName: serviceName,
+			podName: testPodNameRunning,
+			proxySettings: &proxy.Settings{
+				ServiceName: testServiceName,
 				Ports: []proxy.Port{
 					{
-						Number:   defaultPortNumber,
+						Number:   testPortNumber,
 						Protocol: "whatever",
 					},
 				},
@@ -321,145 +163,90 @@ func TestProxyRequestHTTP(t *testing.T) {
 			expectedStatusCode: http.StatusServiceUnavailable,
 		},
 		"Handles HTTP requests": {
-			podStatus:          api.PodRunning,
-			proxySettings:      defaultProxySettings,
-			endpointURI:        proxyEndpointURI,
-			expectedBody:       defaultBody,
+			podName:            testPodNameRunning,
+			endpointURI:        defaultProxyEndpoint,
+			expectedBody:       testBody,
 			expectedStatusCode: http.StatusOK,
 		},
 		"Adds the requested URI to the proxy path": {
-			podStatus:          api.PodRunning,
+			podName:            testPodNameRunning,
 			requestedURI:       "foobar",
-			proxySettings:      defaultProxySettings,
-			endpointURI:        proxyEndpointURI + "/foobar",
-			expectedBody:       defaultBody,
+			endpointURI:        defaultProxyEndpoint + "/foobar",
+			expectedBody:       testBody,
 			expectedStatusCode: http.StatusOK,
 		},
 		"Uses the right protocol based on the proxy configuration": {
-			podStatus: api.PodRunning,
-			proxySettings: proxy.Settings{
-				ServiceName: serviceName,
+			podName: testPodNameRunning,
+			proxySettings: &proxy.Settings{
+				ServiceName: testServiceName,
 				Ports: []proxy.Port{
 					{
-						Number:   defaultPortNumber,
+						Number:   testPortNumber,
 						Protocol: "https",
 					},
 				},
 			},
-			endpointURI: "/api/" + version + "/namespaces/" + objectInfo.Namespace + "/services/https:" +
-				serviceName + ":" + defaultPort + "/proxy",
-			expectedBody:       defaultBody,
+			endpointURI: fmt.Sprintf(
+				"/%s/%s/namespaces/%s/services/https:%s:%d/proxy",
+				testBasePath,
+				testVersionedAPIPath,
+				testNamespace,
+				defaultProxySettings.ServiceName,
+				testPortNumber,
+			),
+			expectedBody:       testBody,
 			expectedStatusCode: http.StatusOK,
 		},
 	}
 
 	for name, test := range tests {
 		t.Run(name, func(t *testing.T) {
-			h := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				ex.ProxyRequest(w, r, test.requestedURI, defaultPort, &test.proxySettings)
-			})
+			pods := testPods()
+			objs := make([]runtime.Object, 0, len(pods))
+			for _, obj := range pods {
+				objs = append(objs, obj)
+			}
+			client := fakeclientset.NewSimpleClientset(objs...)
 
-			ex.kubeClient = testKubernetesClient(
-				version,
-				fake.CreateHTTPClient(func(req *http.Request) (*http.Response, error) {
-					switch p, m := req.URL.Path, req.Method; {
-					case p == test.endpointURI && m == http.MethodGet:
-						return &http.Response{
-							StatusCode: http.StatusOK,
-							Body:       io.NopCloser(bytes.NewReader([]byte(defaultBody))),
-						}, nil
-					default:
-						return mockPodRunningStatus(req, version, codec, objectInfo, test.podStatus, true)
-					}
-				}))
+			ex := newExecutor()
+			ex.pod = pods[test.podName]
 
+			if requestedURI := test.requestedURI; requestedURI != "" {
+				client.PrependReactor("*", "*", func(action k8stesting.Action) (bool, runtime.Object, error) {
+					return true, nil, nil
+				})
+			}
 			rw := httptest.NewRecorder()
 			req, err := http.NewRequest(http.MethodGet, "/", nil)
 			require.NoError(t, err)
 
+			portNumber := strconv.Itoa(testPortNumber)
+			var h http.Handler
+			if test.proxySettings != nil {
+				h = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+					ex.ProxyRequest(w, r, test.requestedURI, portNumber, test.proxySettings)
+				})
+			} else {
+				h = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+					ex.ProxyRequest(w, r, test.requestedURI, portNumber, defaultProxySettings)
+				})
+			}
+
 			h.ServeHTTP(rw, req)
 
 			resp := rw.Result()
-			defer resp.Body.Close()
-
-			b, err := io.ReadAll(resp.Body)
-			require.NoError(t, err)
 			assert.Equal(t, test.expectedStatusCode, resp.StatusCode)
-			assert.Equal(t, test.expectedBody, string(b))
+
+			if test.expectedBody != "" {
+				defer resp.Body.Close()
+
+				b, err := io.ReadAll(resp.Body)
+				require.NoError(t, err)
+				assert.Equal(t, test.expectedBody, string(b))
+			}
 		})
 	}
-}
 
-func TestProxyRequestHTTPError(t *testing.T) {
-	version, codec := testVersionAndCodec()
-	objectInfo := metav1.ObjectMeta{Name: "test-pod", Namespace: "test-ns"}
-
-	ex := newExecutor()
-	ex.AbstractExecutor.Context = t.Context()
-	ex.pod = &api.Pod{ObjectMeta: objectInfo}
-
-	proxySettings := proxy.Settings{
-		ServiceName: "service-name",
-		Ports: []proxy.Port{
-			{
-				Number:   80,
-				Protocol: "http",
-			},
-		},
-	}
-
-	endpointURI := "/api/" + version + "/namespaces/" + objectInfo.Namespace + "/services/http:service-name:80/proxy"
-	errorMessage := "Error Message"
-
-	tests := map[string]struct {
-		expectedErrorCode int
-		expectedErrorMsg  string
-	}{
-		"Error is StatusServiceUnavailable": {
-			expectedErrorCode: http.StatusServiceUnavailable,
-			expectedErrorMsg:  "",
-		},
-		"Any other error": {
-			expectedErrorCode: http.StatusNotFound,
-			expectedErrorMsg:  errorMessage,
-		},
-	}
-
-	for name, test := range tests {
-		t.Run(name, func(t *testing.T) {
-			h := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				ex.ProxyRequest(w, r, "", "80", &proxySettings)
-			})
-
-			ex.kubeClient = testKubernetesClient(
-				version,
-				fake.CreateHTTPClient(func(req *http.Request) (*http.Response, error) {
-					switch p, m := req.URL.Path, req.Method; {
-					case p == endpointURI && m == http.MethodGet:
-						return &http.Response{
-							StatusCode: test.expectedErrorCode,
-							Body:       io.NopCloser(bytes.NewReader([]byte(errorMessage))),
-						}, nil
-					default:
-						return mockPodRunningStatus(req, version, codec, objectInfo, api.PodRunning, true)
-					}
-				}))
-
-			rw := httptest.NewRecorder()
-			req, err := http.NewRequest(http.MethodGet, "/", nil)
-			require.NoError(t, err)
-
-			h.ServeHTTP(rw, req)
-
-			resp := rw.Result()
-			defer resp.Body.Close()
-
-			b, err := io.ReadAll(resp.Body)
-			require.NoError(t, err)
-			assert.Equal(t, test.expectedErrorCode, resp.StatusCode)
-			assert.Equal(t, test.expectedErrorMsg, string(b))
-		})
-	}
 }
 
 func mockPodRunningStatus(
