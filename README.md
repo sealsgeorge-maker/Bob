@@ -77,6 +77,15 @@ Read the [FAQ](https://docs.gitlab.com/runner/faq/).
 
 See [https://docs.gitlab.com/runner/configuration/advanced-configuration/](https://docs.gitlab.com/runner/configuration/advanced-configuration/).
 
+## Security Fork Maintenance
+
+For maintainers working with the security fork (`gitlab-org/security/gitlab-runner`), see the [Security Fork Sync Workflow](docs/security-fork-sync-workflow.md) documentation for detailed procedures on keeping the security fork synchronized with the canonical repository.
+
+Key points for security fork maintenance:
+- Most security specialties have been moved to canonical as of [MR !5906](https://gitlab.com/gitlab-org/gitlab-runner/-/merge_requests/5906)
+- Hosted runners bridge configuration must remain security-specific and be manually applied after resyncs
+- Follow the documented validation procedures to ensure proper synchronization
+
 ## Building and development
 
 See [https://docs.gitlab.com/runner/development/](https://docs.gitlab.com/runner/development/).
