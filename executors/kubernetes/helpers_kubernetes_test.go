@@ -182,10 +182,24 @@ type FakeRESTClient struct {
 	rest.Interface
 
 	fakePostRequest *rest.Request
+	fakeGetRequest  *rest.Request
 }
 
 func (frc *FakeRESTClient) Post() *rest.Request {
 	return frc.fakePostRequest
+}
+
+func (frc *FakeRESTClient) Get() *rest.Request {
+	return frc.fakeGetRequest
+}
+
+func (frc *FakeRESTClient) Verb(verb string) *rest.Request {
+	if verb == "POST" {
+		return frc.fakePostRequest
+	} else if verb == "GET" {
+		return frc.fakeGetRequest
+	}
+	return nil
 }
 
 var _ rest.Interface = &FakeRESTClient{}
