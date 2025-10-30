@@ -471,3 +471,24 @@ over an extended period.
 To resolve this issue, consolidate any duplicate tags in the table with the
 [`gitlab:db:deduplicate_tags` Rake task](https://docs.gitlab.com/administration/raketasks/maintenance/#check-the-database-for-deduplicate-cicd-tags).
 For more information, see [Rake tasks](https://docs.gitlab.com/administration/raketasks/).
+
+## Runner manager logs show `Not authorized to perform sts:AssumeRoleWithWebIdentity`
+
+If you configured an IAM role for your runner's Kubernetes
+ServiceAccount resource, but runner logs show that it is not able to perform
+`sts:AssumeRoleWithWebIdentity`, you will see an error in your runner's logs similar to below:
+
+```json
+{"error":"Not authorized to perform sts:AssumeRoleWithWebIdentity","level":"error","msg":"error while generating S3 pre-signed URL","time":"2025-10-15T18:07:20Z"}
+```
+
+Make sure the `Condition` section of the **Trusted entities** section of your IAM role is correct. One of the common errors that causes this error is to include `https` in the `StringLike` or `StringEquals` section like below:
+
+```json
+"Action": "sts:AssumeRoleWithWebIdentity",
+"Condition": {
+  "StringLike": {
+    "https://oidc.eks.<AWS_REGION>.amazonaws.com/id/<OIDC_ID>:sub": "system:serviceaccount:<NAMESPACE>:<SERVICE_ACCOUNT>"
+  }
+}
+```
