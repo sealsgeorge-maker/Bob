@@ -127,7 +127,7 @@ func (m *machineProvider) createWithGrowthCapacity(
 		opts = append(opts, fmt.Sprintf(tpl, details.Name))
 	}
 
-	err := m.machine.Create(ctx, config.Machine.MachineDriver, details.Name, config.Machine.MachineOptions...)
+	err := m.machine.Create(ctx, config.Machine.MachineDriver, details.Name, opts...)
 	if err != nil {
 		logger.WithField("time", time.Since(started)).
 			WithError(err).
