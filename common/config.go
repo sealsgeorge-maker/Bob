@@ -2052,6 +2052,20 @@ func (c *DockerMachine) CompilePeriods() error {
 		}
 	}
 
+	err = c.validateMachineOptionsWithName()
+	if err != nil {
+		return err
+	}
+
+	return nil
+}
+
+func (c *DockerMachine) validateMachineOptionsWithName() error {
+	for _, opt := range c.MachineOptionsWithName {
+		if !strings.Contains(opt, "%s") {
+			return fmt.Errorf("machine option with name %q must contain %%s placeholder", opt)
+		}
+	}
 	return nil
 }
 
