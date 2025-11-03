@@ -2052,20 +2052,6 @@ func (c *DockerMachine) CompilePeriods() error {
 		}
 	}
 
-	err = c.validateMachineOptionsWithName()
-	if err != nil {
-		return err
-	}
-
-	return nil
-}
-
-func (c *DockerMachine) validateMachineOptionsWithName() error {
-	for _, opt := range c.MachineOptionsWithName {
-		if !strings.Contains(opt, "%s") {
-			return fmt.Errorf("machine option with name %q must contain %%s placeholder", opt)
-		}
-	}
 	return nil
 }
 
@@ -2479,9 +2465,10 @@ func (c *Config) validateLabels() error {
 
 func (c *RunnerConfig) Validate() error {
 	for vn, v := range map[string]func() error{
-		"labels":          c.validateLabels,
-		"computed labels": c.validateComputedLabels,
-		"slot cgroups":    c.validateSlotCgroups,
+		"labels":                    c.validateLabels,
+		"computed labels":           c.validateComputedLabels,
+		"slot cgroups":              c.validateSlotCgroups,
+		"machine options with name": c.validateMachineOptionsWithName,
 	} {
 		err := v()
 		if err != nil {
@@ -2517,6 +2504,19 @@ func (c *RunnerConfig) validateSlotCgroups() error {
 		validateSlotCgroupTemplate(c.Docker.ServiceSlotCgroupTemplate, "service_slot_cgroup_template")
 	}
 
+	return nil
+}
+
+func (c *RunnerConfig) validateMachineOptionsWithName() error {
+	if c.Machine == nil {
+		return nil
+	}
+
+	for _, opt := range c.Machine.MachineOptionsWithName {
+		if !strings.Contains(opt, "%s") {
+			return fmt.Errorf("machine option with name %q must contain %%s placeholder", opt)
+		}
+	}
 	return nil
 }
 

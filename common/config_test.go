@@ -3593,7 +3593,7 @@ func TestConfig_Validate(t *testing.T) {
 	}
 }
 
-func TestDockerMachine_ValidateMachineOptionsWithName(t *testing.T) {
+func TestRunnerConfig_ValidateMachineOptionsWithName(t *testing.T) {
 	tests := map[string]struct {
 		options      []string
 		expectError  bool
@@ -3611,6 +3611,10 @@ func TestDockerMachine_ValidateMachineOptionsWithName(t *testing.T) {
 			options:     nil,
 			expectError: false,
 		},
+		"nil machine config": {
+			options:     nil,
+			expectError: false,
+		},
 		"invalid option without %s": {
 			options:      []string{"--option=value"},
 			expectError:  true,
@@ -3625,11 +3629,15 @@ func TestDockerMachine_ValidateMachineOptionsWithName(t *testing.T) {
 
 	for name, tc := range tests {
 		t.Run(name, func(t *testing.T) {
-			dm := &DockerMachine{
-				MachineOptionsWithName: tc.options,
+			config := &RunnerConfig{
+				RunnerSettings: RunnerSettings{
+					Machine: &DockerMachine{
+						MachineOptionsWithName: tc.options,
+					},
+				},
 			}
 
-			err := dm.CompilePeriods()
+			err := config.Validate()
 
 			if tc.expectError {
 				require.Error(t, err)
