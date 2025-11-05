@@ -1,7 +1,11 @@
 ---
-# Base Markdownlint configuration
+# Base Markdownlint configuration for Japanese documentation
 # Extended Markdownlint configuration in docs/.markdownlint/
 # See https://github.com/DavidAnson/markdownlint/blob/main/doc/Rules.md for explanations of each rule
+customRules:
+  - rules/no-four-asterisks.js
+  - rules/no-fullwidth-asterisks.js
+
 noInlineConfig: true
 config:
   # First, set the default
@@ -29,3 +33,11 @@ config:
   ul-style:                         # MD004
     style: "dash"
   link-fragments: false             # MD051
+  no-space-in-emphasis: true        # MD037
+  
+  # CUSTOM JAPANESE RULES (warnings only)
+  MD-JA001:  # Four consecutive asterisks (****)
+    severity: "warning"
+    
+  MD-JA002:  # Fullwidth asterisks (＊ should be *)
+    severity: "warning"
