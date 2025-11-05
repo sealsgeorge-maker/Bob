@@ -168,7 +168,7 @@ Docker executorを使用する場合に、サーバーにインストールさ�
 
 ## オートスケールされたRunnerにAWSインスタンスプロファイルを追加する {#adding-an-aws-instance-profile-to-your-autoscaled-runners}
 
-AWS IAMロールを作成した後、IAMコンソールではそのロールに**ロールARN**と**インスタンスプロファイルARN**があります。**ロール名****ではなく****インスタンスプロファイル**名を使用する必要があります。
+AWS IAMロールを作成した後、IAMコンソールではそのロールに**ロールARN**と**インスタンスプロファイルARN**があります。**ロール名** **ではなく** **インスタンスプロファイル**名を使用する必要があります。
 
 `[runners.machine]`セクションに値`"amazonec2-iam-instance-profile=<instance-profile-name>",`を追加します。
 
