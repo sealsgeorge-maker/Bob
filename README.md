@@ -19,6 +19,27 @@ the [compatibility section](https://docs.gitlab.com/runner/#gitlab-runner-versio
 
 The description of the release process for the GitLab Runner project can be found in [`PROCESS.md`](PROCESS.md).
 
+## Testing with hello-fault-tolerance
+
+To test local changes with the [hello-fault-tolerance](https://gitlab.com/josephburnett/hello-fault-tolerance) project:
+
+```bash
+# Build and push runner images to hello-fault-tolerance registry
+./deploy-hello-fault-tolerance.sh
+```
+
+This script:
+1. Builds runner and helper images locally
+2. Tags them as `registry.gitlab.com/josephburnett/hello-fault-tolerance/runner:dev` and `helper:dev`
+3. Pushes them to the project registry
+
+After running this script, trigger a pipeline in hello-fault-tolerance to test your changes.
+
+**Note:** You must be logged in to GitLab Container Registry first:
+```bash
+docker login registry.gitlab.com
+```
+
 ## Contributing
 
 Contributions are welcome, see [`CONTRIBUTING.md`](CONTRIBUTING.md) for more details.
