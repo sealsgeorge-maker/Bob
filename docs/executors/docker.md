@@ -1332,11 +1332,13 @@ You can only run containers based on the same OS version that the Docker
 daemon is running on. For example, the following [`Windows Server Core`](https://hub.docker.com/r/microsoft/windows-servercore) images can
 be used:
 
+- `mcr.microsoft.com/windows/servercore:ltsc2025`
+- `mcr.microsoft.com/windows/servercore:ltsc2025-amd64`
 - `mcr.microsoft.com/windows/servercore:ltsc2022`
 - `mcr.microsoft.com/windows/servercore:ltsc2022-amd64`
+- `mcr.microsoft.com/windows/servercore:ltsc2019`
 - `mcr.microsoft.com/windows/servercore:1809`
 - `mcr.microsoft.com/windows/servercore:1809-amd64`
-- `mcr.microsoft.com/windows/servercore:ltsc2019`
 
 ### Supported Docker versions
 
