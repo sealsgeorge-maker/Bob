@@ -1321,7 +1321,7 @@ Docker executor:
 GitLab Runner only supports the following versions of Windows which
 follows our [support lifecycle for Windows](../install/support-policy.md#windows-version-support):
 
-- Windows Server 2025 LTSC (23H2)
+- Windows Server 2025 LTSC (24H2)
 - Windows Server 2022 LTSC (21H2)
 - Windows Server 2019 LTSC (1809)
 
