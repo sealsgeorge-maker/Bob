@@ -134,7 +134,7 @@ docs:lint i18n paths:
   needs: []
   script:
     # Run the i18n path verification script
-    - ./scripts/docs_i18n_verify_paths
+    - ./scripts/docs-i18n-verify-paths
 
 docs:check feature flags:
   stage: qa
