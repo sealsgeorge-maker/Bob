@@ -8,6 +8,7 @@ import (
 	"net"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"regexp"
 	"strings"
 	"time"
@@ -255,7 +256,30 @@ func Kill(ctx context.Context, vmName string) error {
 
 func Delete(ctx context.Context, vmName string) error {
 	_, err := VBoxManage(ctx, "unregistervm", vmName, "--delete")
-	return err
+	if err == nil {
+		return nil
+	}
+	// VM itself does not exist, but there are some dangling resources which need to be cleaned up
+	hdds, err := ListHDDForVM(ctx, vmName)
+	if err != nil {
+		return err
+	}
+	for _, hdd := range hdds {
+		err = DeleteHDD(ctx, hdd)
+		if err != nil {
+			return err
+		}
+	}
+	// If the default machine folder is changed after this VM is created,
+	// the location fetched would not match the actual location of the VM files.
+	// The alternative is to extract the location of the HDDs associated with this VM and delete its parent folder.
+	// That is hacky. Thus, we stick with the current default machine folder setting and accept the small possibility
+	// of this edge case which can only occur in a very small time frame.
+	folder, err := GetDefaultMachineFolder(ctx)
+	if err != nil {
+		return fmt.Errorf("failed to get machine folder: %w", err)
+	}
+	return os.RemoveAll(filepath.Join(folder, vmName))
 }
 
 func Status(ctx context.Context, vmName string) (StatusType, error) {
@@ -286,5 +310,53 @@ func WaitForStatus(ctx context.Context, vmName string, vmStatus StatusType, seco
 
 func Unregister(ctx context.Context, vmName string) error {
 	_, err := VBoxManage(ctx, "unregistervm", vmName)
+	return err
+}
+
+func GetDefaultMachineFolder(ctx context.Context) (string, error) {
+	output, err := VBoxManage(ctx, "list", "systemproperties")
+	if err != nil {
+		return "", err
+	}
+	folderRe := regexp.MustCompile(`Default machine folder:(.*)`)
+	folderResult := folderRe.FindStringSubmatch(output)
+	return strings.TrimSpace(folderResult[1]), nil
+}
+
+func extractHDDInfo(output string) [][]string {
+	hddsRe := regexp.MustCompile(`UUID:[[:space:]]*([a-f0-9\-]+)[\s|\S]*?Location:[[:space:]]*([a-zA-Z0-9 -/\\]*)`)
+	return hddsRe.FindAllStringSubmatch(output, -1)
+}
+
+func ListHDDForVM(ctx context.Context, vmName string) ([]string, error) {
+	output, err := VBoxManage(ctx, "list", "hdds")
+	if err != nil {
+		return nil, err
+	}
+	hddsResult := extractHDDInfo(output)
+
+	var hdds []string
+	for _, match := range hddsResult {
+		if len(match) >= 3 {
+			hdd := match[1]
+			location := match[2]
+
+			// Check if Location contains the VM name.
+			// Do not use the machine folder path since it can be overridden and any new value only affects new VMs.
+			// VM name is surrounded by path separator to prevent any possible substring matching.
+			vmPath := filepath.Join(string(filepath.Separator), vmName, string(filepath.Separator))
+			if regexp.MustCompile(regexp.QuoteMeta(vmPath)).MatchString(location) {
+				hdds = append(hdds, hdd)
+			}
+		} else {
+			return nil, errors.New("failed to find hdds for vm")
+		}
+	}
+
+	return hdds, nil
+}
+
+func DeleteHDD(ctx context.Context, identifier string) error {
+	_, err := VBoxManage(ctx, "closemedium", identifier, "--delete")
 	return err
 }
