@@ -58,7 +58,8 @@ distribute and the [Docker executor](../executors/docker.md#supported-windows-ve
 
 The Docker executor for Windows containers has strict version
 requirements, because containers have to match the version of the host
-OS. See the [list of supported Windows containers](../executors/docker.md#supported-windows-versions)
+OS before [Windows Server 2022](https://learn.microsoft.com/en-us/virtualization/windowscontainers/deploy-containers/version-compatibility).
+See the [list of supported Windows containers](../executors/docker.md#supported-windows-versions)
 for more information.
 
 {{< /alert >}}
