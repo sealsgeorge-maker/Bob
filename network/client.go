@@ -19,8 +19,10 @@ import (
 	"time"
 
 	"github.com/sirupsen/logrus"
+	"golang.org/x/net/http2"
 
 	"gitlab.com/gitlab-org/gitlab-runner/common"
+	"gitlab.com/gitlab-org/gitlab-runner/helpers/featureflags"
 	"gitlab.com/gitlab-org/gitlab-runner/helpers/tls/ca_chain"
 	url_helpers "gitlab.com/gitlab-org/gitlab-runner/helpers/url"
 )
@@ -191,7 +193,7 @@ func (n *client) createTransport() {
 	n.addTLSAuth(&tlsConfig)
 
 	// create transport
-	n.Transport = &http.Transport{
+	transport := &http.Transport{
 		Proxy: http.ProxyFromEnvironment,
 		Dial: func(network, addr string) (net.Conn, error) {
 			logrus.Debugln("Dialing:", network, addr, "...")
@@ -204,7 +206,15 @@ func (n *client) createTransport() {
 		ExpectContinueTimeout: 1 * time.Second,
 		ResponseHeaderTimeout: 10 * time.Minute,
 	}
+	n.Transport = transport
 	n.Timeout = common.DefaultNetworkClientTimeout
+
+	if featureflags.IsOn(logrus.StandardLogger(), os.Getenv(featureflags.UseHttp2ForAPIRequests)) {
+		err := http2.ConfigureTransport(transport)
+		if err != nil {
+			logrus.WithError(err).Error("failed to configure HTTP/2")
+		}
+	}
 }
 
 func (n *client) do(
