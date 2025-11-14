@@ -51,6 +51,7 @@ const (
 	UseAdaptiveRequestConcurrency        string = "FF_USE_ADAPTIVE_REQUEST_CONCURRENCY"
 	UseGitalyCorrelationId               string = "FF_USE_GITALY_CORRELATION_ID"
 	HashCacheKeys                        string = "FF_HASH_CACHE_KEYS"
+	UseHttp2ForAPIRequests               string = "FF_USE_HTTP2_API_REQUESTS"
 )
 
 type FeatureFlag struct {
@@ -421,6 +422,16 @@ var flags = []FeatureFlag{
 		Deprecated:   false,
 		Description: "When GitLab Runner creates or extracts caches, it hashes the cache keys (SHA256) before using them, both for local " +
 			"and distributed caches (for example, S3). For more information, see [cache key handling](advanced-configuration.md#cache-key-handling).",
+	},
+	{
+		Name:         UseHttp2ForAPIRequests,
+		DefaultValue: true,
+		Deprecated:   false,
+		Description: "Enables HTTP/2 for GitLab API requests when the server supports it. HTTP/2 multiplexes multiple requests over a single " +
+			"connection, reducing connection overhead and improving reliability for API requests. " +
+			"Automatically falls back to HTTP/1.1 if HTTP/2 is unsupported. " +
+			"Disable if experiencing issues with proxies or load balancers that don't support HTTP/2." +
+			" This feature flag can only be set as an environment variable.",
 	},
 }
 

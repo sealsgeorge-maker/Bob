@@ -1064,3 +1064,74 @@ func TestWithMaxAge(t *testing.T) {
 		assert.Equal(t, c.connectionMaxAge, tc.age)
 	}
 }
+
+func TestHTTP2WithServer(t *testing.T) {
+	testCases := []struct {
+		name             string
+		envValue         string
+		enableHTTP2      bool
+		expectedProtocol string
+	}{
+		{
+			name:             "uses HTTP/2 when enabled and server supports it",
+			envValue:         "true",
+			enableHTTP2:      true,
+			expectedProtocol: "HTTP/2.0",
+		},
+		{
+			name:             "falls back to HTTP/1.1 when disabled",
+			envValue:         "false",
+			enableHTTP2:      true,
+			expectedProtocol: "HTTP/1.1",
+		},
+		{
+			name:             "falls back to HTTP/1.1 when server doesn't support HTTP/2",
+			envValue:         "true",
+			enableHTTP2:      false,
+			expectedProtocol: "HTTP/1.1",
+		},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Setenv("FF_USE_HTTP2_API_REQUESTS", tc.envValue)
+
+			var s *httptest.Server
+			handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.WriteHeader(http.StatusOK)
+			})
+
+			if tc.enableHTTP2 {
+				s = httptest.NewUnstartedServer(handler)
+				s.EnableHTTP2 = true
+				s.StartTLS()
+			} else {
+				s = httptest.NewTLSServer(handler)
+			}
+			defer s.Close()
+
+			c, err := newClient(&RunnerCredentials{
+				URL: s.URL,
+			}, NewAPIRequestsCollector())
+			require.NoError(t, err)
+
+			c.createTransport()
+			transport := c.Transport.(*http.Transport)
+			transport.TLSClientConfig.InsecureSkipVerify = true
+
+			statusCode, statusText, resp := c.doJSON(
+				t.Context(),
+				"test",
+				http.MethodGet,
+				http.StatusOK,
+				nil,
+				nil,
+				nil,
+			)
+
+			assert.Equal(t, http.StatusOK, statusCode, statusText)
+			assert.NotNil(t, resp)
+			assert.Equal(t, tc.expectedProtocol, resp.Proto)
+		})
+	}
+}
