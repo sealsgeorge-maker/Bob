@@ -1,5 +1,14 @@
 #!/bin/sh
 
+# Check if service management is available by testing gitlab-runner status
+# This will fail if neither systemctl nor service commands are available
+error_output=$(gitlab-runner status 2>&1 || true)
+if echo "$error_output" | grep -q "executable file not found"; then
+  echo "GitLab Runner: Service management is not available on this system."
+  echo "GitLab Runner: Skipping service stop/uninstall commands."
+  exit 0
+fi
+
 gitlab-runner stop >/dev/null 2>/dev/null
 gitlab-runner uninstall >/dev/null 2>/dev/null
 exit 0
