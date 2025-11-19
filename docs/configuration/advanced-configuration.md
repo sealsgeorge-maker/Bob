@@ -1308,7 +1308,7 @@ The following parameters define S3 storage for cache.
 | `Insecure`                  | boolean | Set to `true` if the S3 service is available by `HTTP`. Default is `false`. |
 | `AuthenticationType`        | string  | Set to `iam` or `access-key`. Default is `access-key` if `ServerAddress`, `AccessKey`, and `SecretKey` are all provided. Defaults to `iam` if `ServerAddress`, `AccessKey`, or `SecretKey` are missing. |
 | `ServerSideEncryption`      | string  | The server-side encryption type to use with S3. In GitLab 15.3 and later, available types are `S3`, or `KMS`. In GitLab 17.5 and later, [`DSSE-KMS`](https://docs.aws.amazon.com/AmazonS3/latest/userguide/UsingDSSEncryption.html) is supported. |
-| `ServerSideEncryptionKeyID` | string  | The alias or ID of a `KMS` key used for encryption when using `KMS`. If you use an alias, prefix it with `alias/`. Available in GitLab 15.3 and later. |
+| `ServerSideEncryptionKeyID` | string  | The alias, ID, or ARN of a KMS key used for encryption when you use KMS. If you use an alias, prefix it with `alias/`. Use ARN format for cross-account scenarios. Available in GitLab 15.3 and later. |
 | `DualStack`                 | boolean | Enables IPv4 and IPv6 endpoints. Default is `true`. Disable this setting if you are using AWS S3 Express. GitLab ignores this setting if you set `ServerAddress`. Available in GitLab 17.5 and later. |
 | `Accelerate`                | boolean | Enables AWS S3 Transfer Acceleration. GitLab sets this to `true` automatically if `ServerAddress` is configured as an Accelerated endpoint. Available in GitLab 17.5 and later. |
 | `PathStyle`                 | boolean | Enables path-style access. By default, GitLab automatically detects this setting based on the `ServerAddress` value. Available in GitLab 17.5 and later. |
@@ -1385,6 +1385,7 @@ The IAM policy for this role must have permissions to do the following actions f
 - `s3:GetObjectVersion`
 - `s3:GetObject`
 - `s3:DeleteObject`
+- `s3:ListBucket`
 
 If you use `ServerSideEncryption` of type `KMS`, this role must also have permission to do the following actions for the specified AWS KMS Key:
 
@@ -1451,6 +1452,7 @@ permissions:
 
 - `s3:GetObject` access to the bucket specified in `BucketName`.
 - `s3:PutObject` access to the bucket specified in `BucketName`.
+- `s3:ListBucket` access to the bucket specified in `BucketName`.
 - `kms:Decrypt` and `kms:GenerateDataKey` if server side encryption with KMS or DSSE-KMS is enabled.
 
 For example, suppose you have an IAM role called `my-instance-role`
@@ -1795,7 +1797,7 @@ Example:
 When you use `docker`, `docker+machine`, or `kubernetes` executors, GitLab Runner uses a specific container
 to handle Git, artifacts, and cache operations. This container is created from an image named `helper image`.
 
-The helper image is available for amd64, arm, arm64, s390x, and ppc64le architectures. It contains
+The helper image is available for amd64, arm, arm64, s390x, ppc64le, and riscv64 architectures. It contains
 a `gitlab-runner-helper` binary, which is a special compilation of GitLab Runner binary. It contains only a subset
 of available commands, and Git, Git LFS, and SSL certificates store.
 

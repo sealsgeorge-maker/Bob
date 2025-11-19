@@ -776,7 +776,11 @@ func (s *executor) runWithAttach(cmd common.ExecutorCommand) error {
 		cmd.Script,
 	))
 
-	podStatusCh := s.watchPodStatus(ctx, &podContainerStatusChecker{shouldCheckContainerFilter: isNotServiceContainer})
+	podStatusCh := s.watchPodStatus(ctx, &podContainerStatusChecker{
+		shouldCheckContainerFilter: func(cs api.ContainerStatus) bool {
+			return isNotServiceContainerName(cs.Name)
+		},
+	})
 
 	select {
 	case err := <-s.runInContainer(ctx, cmd.Stage, containerName, containerCommand):
@@ -1075,8 +1079,9 @@ func (s *executor) buildPermissionsInitContainer(os string) (api.Container, erro
 func (s *executor) buildUiGidCollector(os string) (api.Container, error) {
 	const containerName = "init-build-uid-gid-collector"
 
+	kubernetesOptions := s.options.Image.ExecutorOptions.Kubernetes.Expand(s.Build.GetAllVariables())
 	securityContext := s.getSecurityContextWithUIDGID(
-		string(s.options.Image.ExecutorOptions.Kubernetes.User),
+		string(kubernetesOptions.User),
 		containerName,
 		s.Config.Kubernetes.BuildContainerSecurityContext,
 	)
@@ -2177,8 +2182,9 @@ func (s *executor) preparePodServices() ([]api.Container, error) {
 
 	for i, name := range s.options.getSortedServiceNames() {
 		service := s.options.Services[name]
+		kubernetesOptions := service.ExecutorOptions.Kubernetes.Expand(s.Build.GetAllVariables())
 		securityContext := s.getSecurityContextWithUIDGID(
-			string(service.ExecutorOptions.Kubernetes.User),
+			string(kubernetesOptions.User),
 			name,
 			s.Config.Kubernetes.ServiceContainerSecurityContext,
 		)
@@ -2299,8 +2305,9 @@ func (s *executor) createBuildAndHelperContainers() (api.Container, api.Containe
 		return api.Container{}, api.Container{}, err
 	}
 
+	kubernetesOptions := s.options.Image.ExecutorOptions.Kubernetes.Expand(s.Build.GetAllVariables())
 	securityContext := s.getSecurityContextWithUIDGID(
-		string(s.options.Image.ExecutorOptions.Kubernetes.User),
+		string(kubernetesOptions.User),
 		buildContainerName,
 		s.Config.Kubernetes.BuildContainerSecurityContext,
 	)
@@ -2864,8 +2871,8 @@ func (c *podContainerStatusChecker) check(ctx context.Context, pod *api.Pod) err
 	return nil
 }
 
-func isNotServiceContainer(containerStatus api.ContainerStatus) bool {
-	return containerStatus.Name == buildContainerName || containerStatus.Name == helperContainerName
+func isNotServiceContainerName(name string) bool {
+	return name == buildContainerName || name == helperContainerName
 }
 
 func (s *executor) checkPodStatus(ctx context.Context, extendedStatusCheck podStatusChecker) error {
@@ -3164,7 +3171,7 @@ func (s *executor) captureServiceContainersLogs(ctx context.Context, containers 
 	for _, name := range s.options.getSortedServiceNames() {
 		service := s.options.Services[name]
 		for _, container := range containers {
-			if service.Name != container.Image {
+			if service.Name != container.Image || isNotServiceContainerName(container.Name) {
 				continue
 			}
 
