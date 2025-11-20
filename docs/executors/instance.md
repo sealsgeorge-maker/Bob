@@ -60,11 +60,13 @@ To configure the instance executor for autoscaling, update the following section
 
 ## Preemptive mode
 
+`preemptive_mode` is a boolean that **must** be configured in the `runners.autoscaler.policy` section
+
 With fleeting and taskscaler:
 
-- When turned on, the runner manager does not request new CI/CD jobs until idle instances are available.
+- When `true`, the runner manager does not request new CI/CD jobs until idle instances are available.
   In this mode, CI/CD jobs run almost immediately.
-- If preemptive mode is turned off, the runner manager requests new CI/CD jobs regardless of whether idle instances are available to run those jobs.
+- When `false`, the runner manager requests new CI/CD jobs regardless of whether idle instances are available to run those jobs.
   The number of jobs is based on `max_instances` and `capacity_per_instance`.
   In this mode, start times for CI/CD jobs are slower.
   You might be unable to provision new instances and so CI/CD jobs might not run.
