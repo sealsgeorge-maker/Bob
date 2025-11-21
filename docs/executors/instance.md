@@ -13,7 +13,7 @@ title: Instance executor
 
 {{< /history >}}
 
-The instance executor is an [autoscale-enabled](../runner_autoscale/gitlab-runner-autoscaler/) executor that creates instances on demand to accommodate
+The instance executor is an [autoscale-enabled](../runner_autoscale/gitlab-runner-autoscaler.md) executor that creates instances on demand to accommodate
 the expected volume of jobs that the runner manager processes.
 
 You can use the instance executor when jobs need full access to the host instance, operating system, and
