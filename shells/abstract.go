@@ -770,25 +770,16 @@ func (b *AbstractShell) setupExternalGitConfig(w ShellWriter, build *common.Buil
 		b.writeGitSSLConfig(w, build, []string{"-f", extConfigFile})
 	}
 
-	urlWithCreds, err := build.GetRemoteURL()
+	// Get the full remote URL (with path) to use for git remote operations
+	remoteURLParsed, err := build.GetRemoteURL()
 	if err != nil {
 		return "", err
 	}
 
-	urlWithoutCreds := *urlWithCreds
-	urlWithoutCreds.User = nil
-
-	withCreds, withoutCreds := urlWithCreds.String(), urlWithoutCreds.String()
-	insteadOfs := [][2]string{}
-
-	if withoutCreds != withCreds {
-		insteadOfs = append(insteadOfs, [2]string{withCreds, withoutCreds})
-	}
-
-	if ios, err := build.GetInsteadOfs(); err != nil {
+	// Get insteadOf entries - these use base URLs only, not full repository paths
+	insteadOfs, err := build.GetInsteadOfs()
+	if err != nil {
 		return "", err
-	} else {
-		insteadOfs = append(insteadOfs, ios...)
 	}
 
 	for _, io := range insteadOfs {
@@ -806,7 +797,10 @@ func (b *AbstractShell) setupExternalGitConfig(w ShellWriter, build *common.Buil
 		w.SetupGitCredHelper(extConfigFile, "credential."+remoteHost, "gitlab-ci-token")
 	}
 
-	return withoutCreds, nil
+	// Return the remote URL without credentials for git remote operations
+	remoteURLWithoutCreds := *remoteURLParsed
+	remoteURLWithoutCreds.User = nil
+	return remoteURLWithoutCreds.String(), nil
 }
 
 //nolint:funlen
