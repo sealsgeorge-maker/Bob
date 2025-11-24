@@ -1054,7 +1054,7 @@ Consider the following information when enabling the state storage feature:
 | `periods`            | An array of unix-cron formatted strings to denote the period this policy is enabled for. Default: `* * * * *` | `no` |
 | `timezone`           | The time zone used when evaluating the unix-cron period. Default: The system's local time zone. | `no` |
 | `idle_count`         | The target idle capacity we want to be immediately available for jobs. | `no` |
-| `idle_time`          | The amount of time that an instance can be idle before it is terminated. |`no` |
+| `idle_time`          | The amount of time that an instance can be idle before it is terminated. | `no` |
 | `scale_factor`       | The target idle capacity we want to be immediately available for jobs, on top of the `idle_count`, as a factor of the current in use capacity. Defaults to `0.0`. | `no` |
 | `scale_factor_limit` | The maximum capacity the `scale_factor` calculation can yield. | `no` |
 
