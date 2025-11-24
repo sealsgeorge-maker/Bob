@@ -60,7 +60,7 @@ To configure the instance executor for autoscaling, update the following section
 
 ## Preemptive mode
 
-`preemptive_mode` is a boolean that **must** be configured in the `runners.autoscaler.policy` section
+The `preemptive_mode` boolean is required and must be configured in the `runners.autoscaler.policy` section.
 
 With fleeting and taskscaler:
 
