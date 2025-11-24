@@ -66,7 +66,7 @@ With fleeting and taskscaler:
 
 - When set to `true`, the runner manager does not request new CI/CD jobs until idle instances are available.
   In this mode, CI/CD jobs run almost immediately.
-- When `false`, the runner manager requests new CI/CD jobs regardless of whether idle instances are available to run those jobs.
+- When set to `false`, the runner manager requests new CI/CD jobs regardless of whether idle instances are available to run those jobs.
   The number of jobs is based on `max_instances` and `capacity_per_instance`.
   In this mode, start times for CI/CD jobs are slower.
   You might be unable to provision new instances and so CI/CD jobs might not run.
