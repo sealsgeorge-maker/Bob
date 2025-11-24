@@ -64,7 +64,7 @@ The `preemptive_mode` boolean is required and must be configured in the `runners
 
 With fleeting and taskscaler:
 
-- When `true`, the runner manager does not request new CI/CD jobs until idle instances are available.
+- When set to `true`, the runner manager does not request new CI/CD jobs until idle instances are available.
   In this mode, CI/CD jobs run almost immediately.
 - When `false`, the runner manager requests new CI/CD jobs regardless of whether idle instances are available to run those jobs.
   The number of jobs is based on `max_instances` and `capacity_per_instance`.
