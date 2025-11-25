@@ -1154,6 +1154,14 @@ func (b *AbstractShell) writeSubmoduleUpdateCmd(w ShellWriter, build *common.Bui
 
 	w.Command("git", append(foreachArgs, cleanCommand...)...)
 
+	// Configure each submodule to include the external git config.
+	// This allows git operations inside submodule directories (e.g., cd patches && git pull)
+	// to authenticate properly using the parent repo's credentials.
+	// This is done once at the end, after all submodule operations are complete.
+	// See: https://gitlab.com/gitlab-org/gitlab-runner/-/issues/39133
+	w.Noticef("Configuring submodules to use parent git credentials...")
+	b.configureSubmoduleCredentials(w, foreachArgs)
+
 	if !build.IsLFSSmudgeDisabled() {
 		w.IfCmd("git", "lfs", "version")
 		w.CommandArgExpand("git", withExplicitSubmoduleCreds(append(foreachArgs, "git lfs pull"))...)
@@ -1174,6 +1182,15 @@ func (b *AbstractShell) writeSubmoduleUpdateNoticeMsg(w ShellWriter, recursive b
 	default:
 		w.Noticef("Updating/initializing submodules...")
 	}
+}
+
+// configureSubmoduleCredentials configures each submodule to include the external git config
+// from the parent repository. This allows git operations inside submodule directories
+// (e.g., cd patches && git pull) to authenticate properly using the parent repo's credentials.
+func (b *AbstractShell) configureSubmoduleCredentials(w ShellWriter, foreachArgs []string) {
+	cmd := `git config include.path "$(git -C $toplevel config include.path)"`
+	args := append(foreachArgs, cmd)
+	w.Command("git", args...)
 }
 
 func (b *AbstractShell) writeRestoreCacheScript(
