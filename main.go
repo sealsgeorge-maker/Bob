@@ -17,6 +17,7 @@ import (
 	cli_helpers "gitlab.com/gitlab-org/gitlab-runner/helpers/cli"
 	"gitlab.com/gitlab-org/gitlab-runner/log"
 	"gitlab.com/gitlab-org/gitlab-runner/network"
+	"gitlab.com/gitlab-org/gitlab-runner/router"
 	"gitlab.com/gitlab-org/labkit/fips"
 
 	_ "gitlab.com/gitlab-org/gitlab-runner/cache/azure"
@@ -60,6 +61,19 @@ func main() {
 
 	fips.Check()
 
+	apiRequestsCollector := network.NewAPIRequestsCollector()
+	certDir := commands.GetDefaultCertificateDirectory()
+	gc := network.NewGitLabClient(
+		network.WithAPIRequestsCollector(apiRequestsCollector),
+		network.WithCertificateDirectory(certDir),
+	)
+	var n common.Network = gc
+	if os.Getenv("FF_USE_JOB_ROUTER") == "true" {
+		rc := router.NewClient(gc, certDir, common.AppVersion.UserAgent())
+		defer rc.Shutdown()
+		n = rc
+	}
+
 	app := cli.NewApp()
 	app.Name = filepath.Base(os.Args[0])
 	app.Usage = "a GitLab Runner"
@@ -71,7 +85,7 @@ func main() {
 			Email: "support@gitlab.com",
 		},
 	}
-	app.Commands = newCommands()
+	app.Commands = newCommands(n, apiRequestsCollector)
 	app.CommandNotFound = func(context *cli.Context, command string) {
 		logrus.Fatalln("Command", command, "not found.")
 	}
@@ -89,12 +103,7 @@ func main() {
 	}
 }
 
-func newCommands() []cli.Command {
-	apiRequestsCollector := network.NewAPIRequestsCollector()
-	n := network.NewGitLabClient(
-		network.WithAPIRequestsCollector(apiRequestsCollector),
-		network.WithCertificateDirectory(commands.GetDefaultCertificateDirectory()),
-	)
+func newCommands(n common.Network, apiRequestsCollector *network.APIRequestsCollector) []cli.Command {
 	cmds := []cli.Command{
 		commands.NewListCommand(),
 		commands.NewRegisterCommand(n),

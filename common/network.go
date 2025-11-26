@@ -1185,6 +1185,25 @@ type ArtifactsOptions struct {
 	LogResponseDetails bool
 }
 
+// Metadata represents a GitLab instance metadata.
+//
+// GitLab API docs: https://docs.gitlab.com/api/metadata/
+type Metadata struct {
+	Version    string      `json:"version"`
+	Revision   string      `json:"revision"`
+	KAS        MetadataKAS `json:"kas"`
+	Enterprise bool        `json:"enterprise"`
+
+	TLSData TLSData `json:"-"`
+}
+
+type MetadataKAS struct {
+	Enabled             bool   `json:"enabled"`
+	ExternalURL         string `json:"externalUrl"`
+	ExternalK8SProxyURL string `json:"externalK8sProxyUrl"`
+	Version             string `json:"version"`
+}
+
 type FailuresCollector interface {
 	RecordFailure(reason JobFailureReason, runnerConfig RunnerConfig)
 }

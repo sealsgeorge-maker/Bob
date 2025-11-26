@@ -15,6 +15,7 @@ import (
 	"gitlab.com/gitlab-org/gitlab-runner/common"
 	"gitlab.com/gitlab-org/gitlab-runner/log"
 	"gitlab.com/gitlab-org/gitlab-runner/network"
+	"gitlab.com/gitlab-org/gitlab-runner/router"
 )
 
 func init() {
@@ -33,6 +34,17 @@ func main() {
 		}
 	}()
 
+	certDir := commands.GetDefaultCertificateDirectory()
+	gc := network.NewGitLabClient(
+		network.WithCertificateDirectory(certDir),
+	)
+	var n common.Network = gc
+	if os.Getenv("FF_USE_JOB_ROUTER") == "true" {
+		rc := router.NewClient(gc, certDir, common.AppVersion.UserAgent())
+		defer rc.Shutdown()
+		n = rc
+	}
+
 	app := cli.NewApp()
 	app.Name = filepath.Base(os.Args[0])
 	app.Usage = "a GitLab Runner Helper"
@@ -44,7 +56,7 @@ func main() {
 			Email: "support@gitlab.com",
 		},
 	}
-	app.Commands = newCommands()
+	app.Commands = newCommands(n)
 	app.CommandNotFound = func(context *cli.Context, command string) {
 		logrus.Fatalln("Command", command, "not found")
 	}
@@ -56,10 +68,7 @@ func main() {
 	}
 }
 
-func newCommands() []cli.Command {
-	n := network.NewGitLabClient(
-		network.WithCertificateDirectory(commands.GetDefaultCertificateDirectory()),
-	)
+func newCommands(n common.Network) []cli.Command {
 	return []cli.Command{
 		helpers.NewArtifactsDownloaderCommand(n),
 		helpers.NewArtifactsUploaderCommand(n),
