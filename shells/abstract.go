@@ -1719,6 +1719,10 @@ func (b *AbstractShell) writeCleanupScript(_ context.Context, w ShellWriter, inf
 
 	w.RmFile(w.Join(info.Build.RootDir, BuildUidGidFile))
 
+	if info.PostCleanupScript != "" {
+		b.writeCommands(w, info, "post_cleanup_script", info.PostCleanupScript)
+	}
+
 	return nil
 }
 

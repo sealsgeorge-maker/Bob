@@ -41,6 +41,7 @@ type ShellScriptInfo struct {
 	PostGetSourcesScript string
 	PreBuildScript       string
 	PostBuildScript      string
+	PostCleanupScript    string
 }
 
 type Shell interface {
