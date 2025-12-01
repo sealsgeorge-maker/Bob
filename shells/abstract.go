@@ -823,6 +823,9 @@ func (b *AbstractShell) writeRefspecFetchCmd(w ShellWriter, info common.ShellScr
 
 	objectFormat := build.GetRepositoryObjectFormat()
 
+	// Get the external config file path before cd'ing into projectDir to avoid path duplication
+	extConfigFile := w.TmpFile(externalGitConfigFile)
+
 	if objectFormat != common.DefaultObjectFormat {
 		w.Command("git", "init", projectDir, "--template", templateDir, "--object-format", objectFormat)
 	} else {
@@ -838,7 +841,7 @@ func (b *AbstractShell) writeRefspecFetchCmd(w ShellWriter, info common.ShellScr
 	w.Command("git", "remote", "set-url", "origin", remoteURL)
 	// For existing repositories, the template isn't reapplied, so we need to explicitly
 	// configure the repository to use the external git config
-	b.setupExistingRepoConfig(w, projectDir)
+	b.setupExistingRepoConfig(w, extConfigFile)
 	w.EndIf()
 
 	v := common.AppVersion
@@ -936,9 +939,12 @@ func includeExternalGitConfig(w ShellWriter, targetFile, fileToInclude string) {
 
 // setupExistingRepoConfig configures an existing Git repository to use the external Git config.
 // This is needed because git init with a template doesn't re-apply the template to existing repositories.
-func (b *AbstractShell) setupExistingRepoConfig(w ShellWriter, projectDir string) {
-	extConfigFile := w.TmpFile(externalGitConfigFile)
-	gitConfigFile := w.Join(projectDir, gitDir, "config")
+// Note: This is called after we've already cd'd into projectDir, so we use relative paths.
+func (b *AbstractShell) setupExistingRepoConfig(w ShellWriter, extConfigFile string) {
+	gitConfigFile := w.Join(gitDir, "config")
+
+	// Note: extConfigFile is already absolute (TmpFile was called before cd'ing into projectDir)
+	// gitConfigFile is relative to the current directory (we're already in projectDir)
 	includeExternalGitConfig(w, gitConfigFile, extConfigFile)
 }
 
@@ -966,7 +972,7 @@ func (b *AbstractShell) setupTemplateDir(w ShellWriter, build *common.Build, pro
 		return "", "", fmt.Errorf("setting up external git config: %w", err)
 	}
 
-	// Note: We need to ensure that credConfigFile is rendered into the template with the absolute path!
+	// Note: extConfigFile is already absolute (TmpFile returns absolute paths)
 	includeExternalGitConfig(w, templateFile, extConfigFile)
 
 	return templateDir, remoteURL, nil

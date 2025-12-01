@@ -1320,7 +1320,7 @@ func TestGitFetchFlags(t *testing.T) {
 			mockWriter.EXPECT().Command("git", "remote", "set-url", "origin", mock.Anything).Once()
 			// For existing repositories, include external git config
 			mockWriter.EXPECT().TmpFile(externalGitConfigFile).Return(mock.Anything).Once()
-			mockWriter.EXPECT().Join(dummyProjectDir, gitDir, "config").Return(mock.Anything).Once()
+			mockWriter.EXPECT().Join(gitDir, "config").Return(mock.Anything).Once()
 			mockWriter.EXPECT().CommandArgExpand("git", "config", "--file", mock.Anything, "--replace-all", "include.path", mock.Anything, mock.Anything).Once()
 			mockWriter.EXPECT().ExportRaw("GLR_EXT_GIT_CONFIG_PATH", mock.Anything).Once()
 			mockWriter.EXPECT().EndIf().Once()
@@ -3593,7 +3593,7 @@ func expectSetupExistingRepoConfig(w *MockShellWriter, projectDir, extConfigFile
 	gitConfigFile := path.Join(projectDir, gitDir, "config")
 	calls := []*mock.Call{
 		w.EXPECT().TmpFile(externalGitConfigFile).Return(extConfigFile).Once(),
-		w.EXPECT().Join(projectDir, gitDir, "config").Return(gitConfigFile).Once(),
+		w.EXPECT().Join(gitDir, "config").Return(gitConfigFile).Once(),
 	}
 	calls = append(calls, expectIncludeExternalGitConfig(w, gitConfigFile, extConfigFile)...)
 
