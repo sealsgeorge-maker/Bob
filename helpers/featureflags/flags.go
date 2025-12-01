@@ -120,7 +120,7 @@ var flags = []FeatureFlag{
 		DefaultValue:    false,
 		Deprecated:      false,
 		ToBeRemovedWith: "",
-		Description:     "Fault tolerance allows for Runner managers to be shut down and resume ownershing of the running jobs when coming back online",
+		Description:     "Fault tolerance allows for Runner managers to be shut down and resume ownership of the running jobs when coming back online",
 	},
 	{
 		Name:            DisableUmaskForDockerExecutor,

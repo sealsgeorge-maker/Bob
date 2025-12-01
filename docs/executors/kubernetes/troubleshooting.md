@@ -398,27 +398,32 @@ The following issues are common when using [fault tolerance and job recovery](_i
 This error appears when the Runner cannot access the store directory.
 
 **Causes:**
+
 - Store directory doesn't exist
 - Insufficient permissions
 - Store path is on non-persistent storage
 - Variable interpolation resulted in invalid path
 
 **Solutions:**
+
 1. Create the store directory with proper permissions:
-   ```bash
+
+   ```shell
    sudo mkdir -p /var/lib/gitlab-runner/store
    sudo chown gitlab-runner:gitlab-runner /var/lib/gitlab-runner/store
    sudo chmod 700 /var/lib/gitlab-runner/store
    ```
 
-2. Verify the store path in `config.toml`:
+1. Verify the store path in `config.toml`:
+
    ```toml
    [runners.store.file]
      path = "/var/lib/gitlab-runner/store"  # Must be accessible
    ```
 
-3. If using variable interpolation, check the expanded path:
-   ```bash
+1. If using variable interpolation, check the expanded path:
+
+   ```shell
    # Debug variable expansion by checking the Runner logs
    grep "storePath" /var/log/gitlab-runner.log
    
@@ -436,42 +441,50 @@ This error appears when the Runner cannot access the store directory.
 Jobs don't resume after Runner restart despite fault tolerance being enabled.
 
 **Causes:**
+
 - Feature flag not set
 - Store configuration missing or incorrect
 - Jobs exceeded retry limits
 - Store directory not persistent
 
 **Debugging:**
+
 1. Check if fault tolerance is enabled:
-   ```bash
+
+   ```shell
    grep "FF_USE_FAULT_TOLERANCE" /var/log/gitlab-runner.log
    ```
 
-2. Look for store operations in logs:
-   ```bash
+1. Look for store operations in logs:
+
+   ```shell
    grep "component.*job_store" /var/log/gitlab-runner.log
    ```
 
-3. Check for resume-related messages:
-   ```bash
+1. Check for resume-related messages:
+
+   ```shell
    grep "is_resume.*true" /var/log/gitlab-runner.log
    ```
 
 **Solutions:**
+
 1. Ensure the environment variable is set:
-   ```bash
+
+   ```shell
    export FF_USE_FAULT_TOLERANCE=true
    ```
 
-2. Verify store configuration is present in `config.toml`
+1. Verify store configuration is present in `config.toml`
 
-3. Check if jobs exceeded retry limits and increase `max_retries` if needed
+1. Check if jobs exceeded retry limits and increase `max_retries` if needed
 
 ### `Range mismatch detected, not updating stored sentTrace`
 
 Log shows trace offset mismatches during job resumption.
 
 **Symptoms:**
+
 ```plaintext
 Range mismatch detected, not updating stored sentTrace until successful patch
 ```
@@ -480,11 +493,13 @@ Range mismatch detected, not updating stored sentTrace until successful patch
 This is normal behavior when GitLab's expected trace offset differs from Runner's stored offset. It indicates the system is properly handling trace synchronization.
 
 **What it means:**
+
 - GitLab expected trace at a different offset than stored
 - Runner will retry with the correct offset
 - Logs will be properly synchronized on next attempt
 
 **When to be concerned:**
+
 - If this message repeats many times for the same job
 - If job logs appear incomplete after resumption
 
@@ -493,18 +508,22 @@ This is normal behavior when GitLab's expected trace offset differs from Runner'
 Jobs repeatedly fail and restart, consuming retry attempts.
 
 **Symptoms:**
+
 ```plaintext
 High retry counts in logs
 Multiple "marking as resumed" messages for the same job
 ```
 
 **Causes:**
+
 - `health_timeout` too short for job characteristics
 - `max_retries` too high, causing excessive retry loops
 - Underlying infrastructure instability
 
 **Solutions:**
+
 1. Adjust timeout settings for your workload:
+
    ```toml
    [runners.store]
      health_timeout = 60        # Increase for complex jobs

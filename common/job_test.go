@@ -174,6 +174,9 @@ func TestStatefulJobManager_ProcessJob_Resumed(t *testing.T) {
 
 	healthCheck := time.Now()
 
+	// Small delay to ensure health check timestamp is different
+	time.Sleep(time.Millisecond)
+
 	job := NewJob(&response)
 	job.State.SetSentTrace(11)
 	job.State.SetBuildState(BuildRunRuntimeRunning)

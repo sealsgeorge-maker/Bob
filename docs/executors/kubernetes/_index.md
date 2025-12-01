@@ -2547,9 +2547,9 @@ GitLab Runner fault tolerance enables job execution to survive manager process i
 Fault tolerance works by:
 
 1. **Persisting job state** - Runner automatically saves execution state during job runtime
-2. **Resuming interrupted jobs** - On restart, Runner detects incomplete jobs and resumes from the last successful stage
-3. **Preserving logs** - Execution logs continue from the correct offset, maintaining complete visibility
-4. **Restoring resources** - Kubernetes pods, secrets, and services are reconnected seamlessly
+1. **Resuming interrupted jobs** - On restart, Runner detects incomplete jobs and resumes from the last successful stage
+1. **Preserving logs** - Execution logs continue from the correct offset, maintaining complete visibility
+1. **Restoring resources** - Kubernetes pods, secrets, and services are reconnected seamlessly
 
 ### Supported interruption scenarios
 
@@ -2570,7 +2570,7 @@ Fault tolerance handles these scenarios:
 
 Set the feature flag environment variable:
 
-```bash
+```shell
 export FF_USE_FAULT_TOLERANCE=true
 ```
 
@@ -2588,15 +2588,16 @@ Configure job state storage in your Runner's `config.toml`. The store path suppo
 Once configured, fault tolerance works automatically:
 
 1. **Start Runner** with fault tolerance enabled:
-   ```bash
+
+   ```shell
    FF_USE_FAULT_TOLERANCE=true gitlab-runner run
    ```
 
-2. **Run jobs** normally - state is saved automatically during execution
+1. **Run jobs** typically - state is saved automatically during execution
 
-3. **Handle interruptions** - Runner can be stopped gracefully or forcefully
+1. **Handle interruptions** - Runner can be stopped gracefully or forcefully
 
-4. **Resume on restart** - Incomplete jobs automatically resume from the last successful stage
+1. **Resume on restart** - Incomplete jobs automatically resume from the last successful stage
 
 ### Monitoring and troubleshooting
 
@@ -2604,7 +2605,7 @@ Once configured, fault tolerance works automatically:
 
 Filter logs for fault tolerance operations:
 
-```bash
+```shell
 # All fault tolerance activity
 grep "fault_tolerance.*true" /var/log/gitlab-runner.log
 
@@ -2645,21 +2646,22 @@ Monitor these log entries to understand fault tolerance behavior:
 
 Recommended directory setup:
 
-```bash
+```shell
 sudo mkdir -p /var/lib/gitlab-runner/store
 sudo chown gitlab-runner:gitlab-runner /var/lib/gitlab-runner/store
 sudo chmod 700 /var/lib/gitlab-runner/store
 ```
 
+### Known issues
 
-### Limitations
+Current known issues include:
 
 Current limitations include:
 
 - **Single executor support** - Only Kubernetes executor is fully supported
 - **Local storage only** - State must be stored on local persistent storage
 - **Single Runner per store** - Multiple Runners cannot share the same store path
-- **Recovery timing** - Jobs may timeout if recovery takes longer than GitLab's job timeout
+- **Recovery timing** - Jobs may timeout if recovery takes longer than GitLab job timeout
 
 ### Example configurations
 
