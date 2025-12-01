@@ -5,7 +5,9 @@ import (
 	"errors"
 	"fmt"
 	"sync"
+	"time"
 
+	"github.com/prometheus/client_golang/prometheus"
 	"github.com/sirupsen/logrus"
 	"gitlab.com/gitlab-org/gitlab-runner/common"
 	"gitlab.com/gitlab-org/gitlab-runner/helpers/featureflags"
@@ -14,6 +16,30 @@ import (
 	api "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 )
+
+var (
+	// Simple metrics for Kubernetes fault tolerance operations
+	kubernetesOpsTotal = prometheus.NewCounterVec(
+		prometheus.CounterOpts{
+			Name: "gitlab_runner_kubernetes_fault_tolerance_operations_total",
+			Help: "Total Kubernetes fault tolerance operations by type and result",
+		},
+		[]string{"operation", "result"},
+	)
+)
+
+// recordKubernetesOperation records a Kubernetes fault tolerance operation
+func recordKubernetesOperation(logger logrus.FieldLogger, operation, result string) {
+	counter, err := kubernetesOpsTotal.GetMetricWith(prometheus.Labels{
+		"operation": operation,
+		"result":    result,
+	})
+	if err != nil {
+		logger.WithError(err).Warning("Failed to record Kubernetes fault tolerance metric")
+		return
+	}
+	counter.Inc()
+}
 
 // executorStateMetadata is a struct that holds the metadata of the executor state.
 // the struct is transformed through the common.JobStateToEncoded and common.JobStateFromEncoded interfaces
@@ -224,6 +250,7 @@ func (s *executor) canRestore() bool {
 }
 
 func (s *executor) restore(ctx context.Context) error {
+	startTime := time.Now()
 	if !s.canRestore() {
 		return errors.New("cannot restore state: legacy kubernetes execution strategy is enabled")
 	}
@@ -312,7 +339,11 @@ func (s *executor) restore(ctx context.Context) error {
 	})
 
 	if err := eg.Wait(); err != nil {
-		logger.WithError(err).Error("Failed to restore Kubernetes executor state")
+		logger.WithError(err).WithField("duration_ms", time.Since(startTime).Milliseconds()).Error("Failed to restore Kubernetes executor state")
+
+		// Record failure metric
+		recordKubernetesOperation(logger, "restore", "failure")
+
 		return err
 	}
 
@@ -320,7 +351,35 @@ func (s *executor) restore(ctx context.Context) error {
 	s.state.setCredentials(credentials)
 	s.state.setServices(services)
 
-	logger.Info("Successfully restored all Kubernetes resources")
+	restoreDuration := time.Since(startTime)
+	logger.WithFields(logrus.Fields{
+		"pod_status":      pod.Status.Phase,
+		"has_credentials": credentials != nil,
+		"services_count":  len(services),
+		"duration_ms":     restoreDuration.Milliseconds(),
+	}).Info("Successfully restored all Kubernetes resources")
+
+	// Record success metric
+	recordKubernetesOperation(logger, "restore", "success")
+
+	logger.WithFields(logrus.Fields{
+		"resource_type": "pod",
+		"resource_name": pod.Name,
+	}).Debug("Restored pod successfully")
+
+	if credentials != nil {
+		logger.WithFields(logrus.Fields{
+			"resource_type": "credentials",
+			"resource_name": credentials.Name,
+		}).Debug("Restored credentials successfully")
+	}
+
+	for _, service := range services {
+		logger.WithFields(logrus.Fields{
+			"resource_type": "service",
+			"resource_name": service.Name,
+		}).Debug("Restored service successfully")
+	}
 
 	return nil
 }
