@@ -586,6 +586,152 @@ func TestJobFileStore_RequestWithCache(t *testing.T) {
 	assert.Same(t, firstRequest, secondRequest)
 }
 
+func TestValidateStorePath(t *testing.T) {
+	tests := []struct {
+		name    string
+		path    string
+		wantErr bool
+		errMsg  string
+	}{
+		{
+			name:    "valid absolute path",
+			path:    "/var/lib/gitlab-runner/store",
+			wantErr: false,
+		},
+		{
+			name:    "valid path with variables",
+			path:    "/var/lib/gitlab-runner/store-${CI_RUNNER_SHORT_TOKEN}",
+			wantErr: false,
+		},
+		{
+			name:    "empty path",
+			path:    "",
+			wantErr: true,
+			errMsg:  "file store path is required",
+		},
+		{
+			name:    "relative path",
+			path:    "./store",
+			wantErr: true,
+			errMsg:  "path must be absolute",
+		},
+		{
+			name:    "path with directory traversal",
+			path:    "/var/lib/../../../etc/passwd",
+			wantErr: true,
+			errMsg:  "path contains '..' traversal",
+		},
+		{
+			name:    "path with hidden traversal",
+			path:    "/var/lib/gitlab-runner/..hidden../store",
+			wantErr: true,
+			errMsg:  "path contains '..' traversal",
+		},
+		{
+			name:    "path with invalid characters",
+			path:    "/var/lib/gitlab-runner/store;rm -rf /",
+			wantErr: true,
+			errMsg:  "path contains invalid character",
+		},
+		{
+			name:    "path to sensitive directory etc",
+			path:    "/etc/gitlab-runner/store",
+			wantErr: true,
+			errMsg:  "path attempts to use sensitive directory",
+		},
+		{
+			name:    "path to sensitive directory proc",
+			path:    "/proc/self/environ",
+			wantErr: true,
+			errMsg:  "path attempts to use sensitive directory",
+		},
+		{
+			name:    "path to sensitive directory sys",
+			path:    "/sys/kernel/security",
+			wantErr: true,
+			errMsg:  "path attempts to use sensitive directory",
+		},
+		{
+			name:    "path to sensitive directory root",
+			path:    "/root/.ssh",
+			wantErr: true,
+			errMsg:  "path attempts to use sensitive directory",
+		},
+		{
+			name:    "valid path with dots in filename",
+			path:    "/var/lib/gitlab-runner/store.backup",
+			wantErr: false,
+		},
+		{
+			name:    "valid path with underscores and dashes",
+			path:    "/var/lib/gitlab-runner/store-prod_001",
+			wantErr: false,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			err := validateStorePath(tt.path)
+			if tt.wantErr {
+				require.Error(t, err)
+				assert.Contains(t, err.Error(), tt.errMsg)
+			} else {
+				require.NoError(t, err)
+			}
+		})
+	}
+}
+
+func TestFileProvider_GetWithPathValidation(t *testing.T) {
+	provider := FileProvider().(*fileStoreProvider)
+
+	tests := []struct {
+		name    string
+		path    string
+		wantErr bool
+		errMsg  string
+	}{
+		{
+			name:    "directory traversal attempt",
+			path:    "/var/lib/../../../etc/passwd",
+			wantErr: true,
+			errMsg:  "path contains '..' traversal",
+		},
+		{
+			name:    "invalid characters in path",
+			path:    "/tmp/store;echo hacked",
+			wantErr: true,
+			errMsg:  "path contains invalid character",
+		},
+		{
+			name:    "sensitive directory access",
+			path:    "/etc/sensitive",
+			wantErr: true,
+			errMsg:  "path attempts to use sensitive directory",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			config := &common.RunnerConfig{
+				RunnerSettings: common.RunnerSettings{
+					Store: &common.StoreConfig{
+						File: &common.FileStore{
+							Path: &tt.path,
+						},
+					},
+					Environment: []string{},
+				},
+			}
+
+			store, err := provider.Get(config)
+			require.Error(t, err)
+			assert.Contains(t, err.Error(), tt.errMsg)
+			assert.Nil(t, store)
+		})
+	}
+}
+
 func TestJobFileStore_GetWithCorruptedFiles(t *testing.T) {
 	tempDir := t.TempDir()
 	store := createTestStore(tempDir)

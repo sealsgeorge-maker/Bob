@@ -6,13 +6,46 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strings"
 	"sync"
+	"time"
 
+	"github.com/prometheus/client_golang/prometheus"
 	"github.com/sirupsen/logrus"
 	"gitlab.com/gitlab-org/gitlab-runner/common"
 )
 
-var errEmptyStorePath = fmt.Errorf("file store path is required")
+const (
+	fileStoreType = "file"
+)
+
+var (
+	errEmptyStorePath   = fmt.Errorf("file store path is required")
+	errInvalidStorePath = fmt.Errorf("file store path contains invalid characters or traversal sequences")
+	errUnsafeStorePath  = fmt.Errorf("file store path is outside allowed directories")
+
+	// Simple metrics for fault tolerance operations
+	faultToleranceOpsTotal = prometheus.NewCounterVec(
+		prometheus.CounterOpts{
+			Name: "gitlab_runner_fault_tolerance_operations_total",
+			Help: "Total fault tolerance operations by type and result",
+		},
+		[]string{"operation", "result"},
+	)
+)
+
+// recordOperation records a fault tolerance operation
+func recordOperation(logger logrus.FieldLogger, operation, result string) {
+	counter, err := faultToleranceOpsTotal.GetMetricWith(prometheus.Labels{
+		"operation": operation,
+		"result":    result,
+	})
+	if err != nil {
+		logger.WithError(err).Warning("Failed to record fault tolerance metric")
+		return
+	}
+	counter.Inc()
+}
 
 type fileStoreProvider struct {
 	sync.Mutex
@@ -27,7 +60,7 @@ func FileProvider() common.JobStoreProvider {
 }
 
 func (f *fileStoreProvider) Name() string {
-	return "file"
+	return fileStoreType
 }
 
 // Get returns a JobStore instance for the given RunnerConfig. One store instance is created per store path.
@@ -48,6 +81,12 @@ func (f *fileStoreProvider) Get(config *common.RunnerConfig) (common.JobStore, e
 	}
 
 	storePath := config.GetVariables().ExpandValue(*config.Store.File.Path)
+
+	// Validate the path for security
+	if err := validateStorePath(storePath); err != nil {
+		return nil, err
+	}
+
 	if store, ok := f.m[storePath]; ok {
 		return store, nil
 	}
@@ -110,6 +149,7 @@ func newJobFileStore(storePath string, storeConfig *common.StoreConfig, logger l
 
 // Request returns the next job that can be resumed.
 func (f *jobFileStore) Request() (*common.Job, error) {
+	startTime := time.Now()
 	f.logger.WithFields(logrus.Fields{
 		"operation":       "Request",
 		"fault_tolerance": true,
@@ -190,6 +230,16 @@ func (f *jobFileStore) Request() (*common.Job, error) {
 			f.jobCache[job.ID] = job
 			f.logger.WithField("job_id", job.ID).Debugln("Request: Cached job reference for future use")
 
+			// Record successful resume metric
+			recordOperation(f.logger, "request", "success")
+			f.logger.WithFields(logrus.Fields{
+				"job_id":          job.ID,
+				"operation":       "Request",
+				"fault_tolerance": true,
+				"duration_ms":     time.Since(startTime).Milliseconds(),
+				"scanned_jobs":    scannedJobs,
+			}).Info("Job resumed successfully")
+
 			return job, nil
 		default:
 			f.logger.WithFields(logrus.Fields{
@@ -201,10 +251,13 @@ func (f *jobFileStore) Request() (*common.Job, error) {
 		}
 	}
 
+	// Record no job found result
+	recordOperation(f.logger, "request", "no_job_found")
 	f.logger.WithFields(logrus.Fields{
 		"scanned_jobs":    scannedJobs,
 		"operation":       "Request",
 		"fault_tolerance": true,
+		"duration_ms":     time.Since(startTime).Milliseconds(),
 	}).Debugln("No resumable job found")
 	return nil, nil
 }
@@ -276,6 +329,7 @@ func (f *jobFileStore) List() ([]*common.Job, error) {
 // networked file systems. The method is used to prevent data corruption in case of a crash.
 // This is why the file store combines this technique with reading from both the actual and temporary file in the scanner.
 func (f *jobFileStore) Update(job *common.Job) error {
+	startTime := time.Now()
 	f.logger.WithFields(logrus.Fields{
 		"job_id":          job.ID,
 		"job_state":       job.State.String(),
@@ -303,6 +357,9 @@ func (f *jobFileStore) Update(job *common.Job) error {
 			"job_id":   job.ID,
 			"tmp_path": tmpPath,
 		}).Errorln("Update: Failed to open temporary file")
+
+		// Record failure metric
+		recordOperation(f.logger, "update", "failure")
 		return err
 	}
 	defer file.Close()
@@ -314,6 +371,9 @@ func (f *jobFileStore) Update(job *common.Job) error {
 			"operation":       "Update",
 			"fault_tolerance": true,
 		}).Errorln("Failed to encode job")
+
+		// Record failure metric
+		recordOperation(f.logger, "update", "failure")
 		return err
 	}
 
@@ -324,6 +384,9 @@ func (f *jobFileStore) Update(job *common.Job) error {
 			"operation":       "Update",
 			"fault_tolerance": true,
 		}).Errorln("Failed to sync file")
+
+		// Record failure metric
+		recordOperation(f.logger, "update", "failure")
 		return err
 	}
 
@@ -334,6 +397,9 @@ func (f *jobFileStore) Update(job *common.Job) error {
 			"operation":       "Update",
 			"fault_tolerance": true,
 		}).Errorln("Failed to close file")
+
+		// Record failure metric
+		recordOperation(f.logger, "update", "failure")
 		return err
 	}
 
@@ -349,21 +415,29 @@ func (f *jobFileStore) Update(job *common.Job) error {
 			"tmp_path":   tmpPath,
 			"final_path": finalPath,
 		}).Errorln("Update: Failed to rename file")
+
+		// Record failure metric
+		recordOperation(f.logger, "update", "failure")
 		return err
 	}
 
 	// Ensure cache has the updated job reference
 	f.jobCache[job.ID] = job
+
+	// Record success metric
+	recordOperation(f.logger, "update", "success")
 	f.logger.WithFields(logrus.Fields{
 		"job_id":          job.ID,
 		"operation":       "Update",
 		"fault_tolerance": true,
+		"duration_ms":     time.Since(startTime).Milliseconds(),
 	}).Debugln("Successfully updated job and refreshed cache")
 	return nil
 }
 
 // Remove removes a job from the store.
 func (f *jobFileStore) Remove(job *common.Job) error {
+	startTime := time.Now()
 	f.logger.WithFields(logrus.Fields{
 		"job_id":          job.ID,
 		"operation":       "Remove",
@@ -382,15 +456,22 @@ func (f *jobFileStore) Remove(job *common.Job) error {
 			"operation":       "Remove",
 			"fault_tolerance": true,
 		}).Errorln("Failed to remove job")
+
+		// Record failure metric
+		recordOperation(f.logger, "remove", "failure")
 		return err
 	}
 
 	// Remove from cache
 	delete(f.jobCache, job.ID)
+
+	// Record success metric
+	recordOperation(f.logger, "remove", "success")
 	f.logger.WithFields(logrus.Fields{
 		"job_id":          job.ID,
 		"operation":       "Remove",
 		"fault_tolerance": true,
+		"duration_ms":     time.Since(startTime).Milliseconds(),
 	}).Debugln("Removed job from cache and successfully removed job from disk")
 
 	return nil
@@ -582,4 +663,58 @@ func (f *fileStoreJobScanner) Job() (*common.Job, error) {
 	defer file.Close()
 
 	return f.decoder.Decode(file)
+}
+
+// validateStorePath validates a store path to prevent directory traversal attacks
+// and ensure the path is safe to use.
+func validateStorePath(path string) error {
+	// Check for empty path
+	if path == "" {
+		return errEmptyStorePath
+	}
+
+	// Clean the path to resolve any .. or . components
+	cleanPath := filepath.Clean(path)
+
+	// Check for directory traversal attempts
+	if strings.Contains(path, "..") {
+		return fmt.Errorf("%w: path contains '..' traversal: %s", errInvalidStorePath, path)
+	}
+
+	// Ensure the path is absolute
+	if !filepath.IsAbs(cleanPath) {
+		return fmt.Errorf("%w: path must be absolute: %s", errInvalidStorePath, path)
+	}
+
+	// Check for invalid characters that could be problematic
+	// Allow alphanumeric, dash, underscore, slash, and common variable syntax
+	for _, char := range path {
+		switch {
+		case char >= 'a' && char <= 'z':
+		case char >= 'A' && char <= 'Z':
+		case char >= '0' && char <= '9':
+		case char == '/' || char == '-' || char == '_' || char == '.':
+		case char == '$' || char == '{' || char == '}': // Allow variable syntax
+		default:
+			return fmt.Errorf("%w: path contains invalid character '%c': %s", errInvalidStorePath, char, path)
+		}
+	}
+
+	// Additional safety: ensure path doesn't try to access sensitive system directories
+	sensitiveDirectories := []string{
+		"/etc",
+		"/boot",
+		"/dev",
+		"/proc",
+		"/sys",
+		"/root",
+	}
+
+	for _, sensitive := range sensitiveDirectories {
+		if strings.HasPrefix(cleanPath, sensitive) {
+			return fmt.Errorf("%w: path attempts to use sensitive directory: %s", errUnsafeStorePath, path)
+		}
+	}
+
+	return nil
 }
