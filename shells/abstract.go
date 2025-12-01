@@ -71,6 +71,26 @@ func doubleQuote(s string) string {
 	return `"` + s + `"`
 }
 
+// ensureAbsolute ensures the given path is absolute. If it's already absolute,
+// it returns the path unchanged. If it's relative, it calls w.Absolute() to
+// make it absolute at script execution time.
+// It also checks if the path already starts with a shell variable (like $PWD or $CurrentDirectory)
+// to avoid double-processing paths that have already been made absolute.
+func ensureAbsolute(w ShellWriter, path string) string {
+	// Check if already an absolute path
+	if filepath.IsAbs(path) {
+		return path
+	}
+
+	// Check if path already starts with a shell variable that makes it absolute
+	// This handles cases like "$PWD/foo" or "$CurrentDirectory\foo"
+	if strings.HasPrefix(path, "$") {
+		return path
+	}
+
+	return w.Absolute(path)
+}
+
 type AbstractShell struct{}
 
 func (b *AbstractShell) GetFeatures(features *common.FeaturesInfo) {
@@ -838,7 +858,7 @@ func (b *AbstractShell) writeRefspecFetchCmd(w ShellWriter, info common.ShellScr
 	w.Command("git", "remote", "set-url", "origin", remoteURL)
 	// For existing repositories, the template isn't reapplied, so we need to explicitly
 	// configure the repository to use the external git config
-	b.setupExistingRepoConfig(w, projectDir)
+	b.setupExistingRepoConfig(w)
 	w.EndIf()
 
 	v := common.AppVersion
@@ -936,9 +956,17 @@ func includeExternalGitConfig(w ShellWriter, targetFile, fileToInclude string) {
 
 // setupExistingRepoConfig configures an existing Git repository to use the external Git config.
 // This is needed because git init with a template doesn't re-apply the template to existing repositories.
-func (b *AbstractShell) setupExistingRepoConfig(w ShellWriter, projectDir string) {
+// Note: We're already in projectDir (after cd) when this is called, so we use paths relative to the current directory.
+func (b *AbstractShell) setupExistingRepoConfig(w ShellWriter) {
 	extConfigFile := w.TmpFile(externalGitConfigFile)
-	gitConfigFile := w.Join(projectDir, gitDir, "config")
+
+	// We're already in projectDir (after cd), so use a relative path to .git/config
+	// and make it absolute so git config --file works correctly
+	gitConfigFile := ensureAbsolute(w, w.Join(gitDir, "config"))
+
+	// Ensure extConfigFile is absolute for the same reasons as in setupTemplateDir
+	extConfigFile = ensureAbsolute(w, extConfigFile)
+
 	includeExternalGitConfig(w, gitConfigFile, extConfigFile)
 }
 
@@ -966,7 +994,12 @@ func (b *AbstractShell) setupTemplateDir(w ShellWriter, build *common.Build, pro
 		return "", "", fmt.Errorf("setting up external git config: %w", err)
 	}
 
-	// Note: We need to ensure that credConfigFile is rendered into the template with the absolute path!
+	// Ensure the external config file path is absolute before including it in the template.
+	// The template will be used by git init, which may be called from different working directories,
+	// so the path must be absolute to work correctly.
+	extConfigFile = ensureAbsolute(w, extConfigFile)
+
+	// Note: We need to ensure that extConfigFile is rendered into the template with the absolute path!
 	includeExternalGitConfig(w, templateFile, extConfigFile)
 
 	return templateDir, remoteURL, nil
