@@ -936,10 +936,15 @@ func includeExternalGitConfig(w ShellWriter, targetFile, fileToInclude string) {
 
 // setupExistingRepoConfig configures an existing Git repository to use the external Git config.
 // This is needed because git init with a template doesn't re-apply the template to existing repositories.
+// Note: This function relies on the GLR_EXT_GIT_CONFIG_PATH environment variable being set by setupTemplateDir().
 func (b *AbstractShell) setupExistingRepoConfig(w ShellWriter, projectDir string) {
-	extConfigFile := w.TmpFile(externalGitConfigFile)
 	gitConfigFile := w.Join(projectDir, gitDir, "config")
-	includeExternalGitConfig(w, gitConfigFile, extConfigFile)
+	// Use the environment variable that was set in setupTemplateDir() to get the absolute path.
+	// This ensures the path is correct even when BuildDir is relative and we've already changed directories.
+	extConfigFile := w.EnvVariableKey(envVarExternalGitConfigFile)
+	baseName := path.Base(helpers.ToSlash(externalGitConfigFile))
+	pattern := regexp.QuoteMeta(baseName) + "$"
+	w.CommandArgExpand("git", "config", "--file", gitConfigFile, "--replace-all", "include.path", extConfigFile, pattern)
 }
 
 func (b *AbstractShell) setupTemplateDir(w ShellWriter, build *common.Build, projectDir string) (string, string, error) {
