@@ -131,6 +131,8 @@ func newJobFileStore(storePath string, storeConfig *common.StoreConfig, logger l
 	// we could introduce a setting in the config
 	// it could also be made a parameter to store constructors
 	codec := gobJobCodec{}
+	storeLogger := logger.WithField("store", FileProvider().Name())
+
 	return &jobFileStore{
 		codec:     codec,
 		storePath: storePath,
@@ -139,10 +141,10 @@ func newJobFileStore(storePath string, storeConfig *common.StoreConfig, logger l
 			return newFileStoreJobScanner(storePath, codec)
 		},
 
-		canResumeFilter: newCanResumeJobFilter(storeConfig),
-		canDeleteFilter: newCanDeleteJobFilter(storeConfig),
+		canResumeFilter: newCanResumeJobFilter(storeConfig, storeLogger),
+		canDeleteFilter: newCanDeleteJobFilter(storeConfig, storeLogger),
 
-		logger:   logger.WithField("store", FileProvider().Name()),
+		logger:   storeLogger,
 		jobCache: make(map[int64]*common.Job),
 	}
 }

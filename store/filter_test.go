@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/sirupsen/logrus"
 	"github.com/stretchr/testify/assert"
 	"gitlab.com/gitlab-org/gitlab-runner/common"
 )
@@ -166,7 +167,8 @@ func TestNewCanResumeJobFilter(t *testing.T) {
 
 	for name, tt := range tests {
 		t.Run(name, func(t *testing.T) {
-			filter := newCanResumeJobFilter(tt.config)
+			logger := logrus.New()
+			filter := newCanResumeJobFilter(tt.config, logger)
 			result := filter(tt.job)
 			assert.Equal(t, tt.expectedPass, result)
 		})
@@ -393,7 +395,8 @@ func TestNewCanDeleteJobFilter(t *testing.T) {
 
 	for name, tt := range tests {
 		t.Run(name, func(t *testing.T) {
-			filter := newCanDeleteJobFilter(tt.config)
+			logger := logrus.New()
+			filter := newCanDeleteJobFilter(tt.config, logger)
 			result := filter(tt.job)
 			assert.Equal(t, tt.expectedPass, result)
 		})
@@ -409,8 +412,9 @@ func TestCanResumeAndCanDeleteFilters_Mutually_Exclusive(t *testing.T) {
 		MaxRetries:    ptr(3),
 	}
 
-	resumeFilter := newCanResumeJobFilter(config)
-	deleteFilter := newCanDeleteJobFilter(config)
+	logger := logrus.New()
+	resumeFilter := newCanResumeJobFilter(config, logger)
+	deleteFilter := newCanDeleteJobFilter(config, logger)
 
 	tests := map[string]struct {
 		job            *common.Job
