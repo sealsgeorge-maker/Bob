@@ -39,8 +39,7 @@ type Buffer struct {
 	failedFlush bool
 }
 
-type options struct {
-}
+type options struct{}
 
 type Option func(*options) error
 
@@ -49,6 +48,21 @@ func (b *Buffer) SetLimit(size int) {
 	defer b.lock.Unlock()
 
 	b.lw.limit = int64(size)
+}
+
+func (b *Buffer) SetOffset(offset int64) error {
+	b.lock.Lock()
+	defer b.lock.Unlock()
+
+	b.lw.written = offset
+	if offset > 0 {
+		_, err := b.logFile.Seek(offset, 0)
+		if err != nil {
+			return fmt.Errorf("seeking buffer file with offset %q: %w", offset, err)
+		}
+	}
+
+	return nil
 }
 
 func (b *Buffer) Size() int {

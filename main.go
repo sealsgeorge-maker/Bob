@@ -104,6 +104,7 @@ func newCommands() []cli.Command {
 		commands.NewRunnerWrapperCommand(),
 		commands.NewUnregisterCommand(n),
 		commands.NewVerifyCommand(n),
+		commands.NewStoreListJobsCommand(),
 		fleeting.NewCommand(),
 		helpers.NewArtifactsDownloaderCommand(n),
 		helpers.NewArtifactsUploaderCommand(n),

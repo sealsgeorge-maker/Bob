@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/sirupsen/logrus"
@@ -27,6 +28,8 @@ type clientJobTrace struct {
 	id             int64
 	cancelFunc     context.CancelFunc
 	abortFunc      context.CancelFunc
+	patchFunc      common.JobTracePatchFunc
+	updateJobFunc  common.JobTraceUpdateJobFunc
 
 	debugModeEnabled bool
 
@@ -34,7 +37,7 @@ type clientJobTrace struct {
 
 	lock     sync.RWMutex
 	state    common.JobState
-	finished chan bool
+	finished chan struct{}
 
 	failureReason                common.JobFailureReason
 	supportedFailureReasonMapper common.SupportedFailureReasonMapper
@@ -51,6 +54,9 @@ type clientJobTrace struct {
 	exitCode          int
 
 	finalUpdateRetryLimit int
+
+	stopped atomic.Bool
+	enabled atomic.Bool
 }
 
 // Success marks the job as Success and cleans up the trace. Either Success, Fail or Finish must be called
@@ -60,6 +66,10 @@ func (c *clientJobTrace) Success() error {
 }
 
 func (c *clientJobTrace) complete(err error, failureData common.JobFailureData) error {
+	if c.stopped.Load() {
+		return nil
+	}
+
 	c.lock.Lock()
 
 	if c.state != common.Running {
@@ -84,6 +94,10 @@ func (c *clientJobTrace) Fail(err error, failureData common.JobFailureData) erro
 }
 
 func (c *clientJobTrace) Write(data []byte) (n int, err error) {
+	if !c.enabled.Load() {
+		return len(data), nil
+	}
+
 	return c.buffer.Write(data)
 }
 
@@ -191,7 +205,7 @@ func (c *clientJobTrace) ensureNonEmptyFailureReason(reason common.JobFailureRea
 }
 
 func (c *clientJobTrace) start() {
-	c.finished = make(chan bool)
+	c.finished = make(chan struct{})
 	c.state = common.Running
 	c.setupLogLimit()
 	go c.watch()
@@ -253,13 +267,13 @@ func (c *clientJobTrace) finalUpdate() error {
 // and only once.
 func (c *clientJobTrace) Finish() {
 	c.buffer.Finish()
-	c.finished <- true
+	close(c.finished)
 	c.buffer.Close()
 }
 
 func (c *clientJobTrace) finishWithFinalUpdate() error {
 	c.buffer.Finish()
-	c.finished <- true
+	close(c.finished)
 	err := retry.NewNoValue(
 		retry.New().
 			WithMaxTries(c.finalUpdateRetryLimit).
@@ -333,7 +347,7 @@ func (c *clientJobTrace) sendPatch() common.PatchTraceResult {
 		return common.PatchTraceResult{State: common.PatchSucceeded}
 	}
 
-	result := c.client.PatchTrace(c.config, c.jobCredentials, content, sentTrace, c.debugModeEnabled)
+	result := c.patchFunc(c.config, c.jobCredentials, content, sentTrace, c.debugModeEnabled)
 
 	c.setUpdateInterval(result.NewUpdateInterval)
 
@@ -394,7 +408,7 @@ func (c *clientJobTrace) touchJob() common.UpdateJobResult {
 		},
 	}
 
-	result := c.client.UpdateJob(c.config, c.jobCredentials, jobInfo)
+	result := c.updateJobFunc(c.config, c.jobCredentials, jobInfo)
 
 	c.setUpdateInterval(result.NewUpdateInterval)
 
@@ -423,7 +437,7 @@ func (c *clientJobTrace) sendUpdate() common.UpdateState {
 		ExitCode: c.exitCode,
 	}
 
-	result := c.client.UpdateJob(c.config, c.jobCredentials, jobInfo)
+	result := c.updateJobFunc(c.config, c.jobCredentials, jobInfo)
 
 	c.setUpdateInterval(result.NewUpdateInterval)
 
@@ -478,8 +492,41 @@ func (c *clientJobTrace) SetDebugModeEnabled(isEnabled bool) {
 	c.debugModeEnabled = isEnabled
 }
 
+func (c *clientJobTrace) Stop() error {
+	c.stopped.Store(true)
+
+	return c.finishWithFinalUpdate()
+}
+
+func (c *clientJobTrace) Disable() {
+	c.enabled.Store(false)
+}
+
+func (c *clientJobTrace) Enable() {
+	c.enabled.Store(true)
+}
+
+func (c *clientJobTrace) Done() <-chan struct{} {
+	return c.finished
+}
+
+func (c *clientJobTrace) SetPatchFunc(fn common.JobTracePatchFunc) {
+	c.patchFunc = fn
+}
+
+func (c *clientJobTrace) SetUpdateJobFunc(fn common.JobTraceUpdateJobFunc) {
+	c.updateJobFunc = fn
+}
+
+func (c *clientJobTrace) SetOffset(offset int64) error {
+	c.lock.Lock()
+	c.sentTrace = int(offset)
+	c.lock.Unlock()
+
+	return c.buffer.SetOffset(offset)
+}
+
 func newJobTrace(
-	client common.Network,
 	config common.RunnerConfig,
 	jobCredentials *common.JobCredentials,
 	log logrus.FieldLogger,
@@ -489,9 +536,8 @@ func newJobTrace(
 		return nil, err
 	}
 
-	return &clientJobTrace{
+	trace := &clientJobTrace{
 		log:                   log,
-		client:                client,
 		config:                config,
 		buffer:                buffer,
 		jobCredentials:        jobCredentials,
@@ -501,5 +547,9 @@ func newJobTrace(
 		forceSendInterval:     common.MinTraceForceSendInterval,
 		finalUpdateBackoffMax: common.DefaultfinalUpdateBackoffMax,
 		finalUpdateRetryLimit: config.GetJobStatusFinalUpdateRetryLimit(),
-	}, nil
+	}
+
+	trace.Enable()
+
+	return trace, nil
 }

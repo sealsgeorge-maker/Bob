@@ -195,7 +195,7 @@ func TestRunCommand_doJobRequest(t *testing.T) {
 
 			go tt.passSignal(c)
 
-			job, _ := c.doJobRequest(ctx, runner, nil)
+			job, _ := c.doJobRequest(ctx, network, runner, nil)
 
 			assert.Equal(t, returnedJob, job)
 
@@ -1446,7 +1446,7 @@ func TestRunCommand_requestJob_HandlesUpdateAbort(t *testing.T) {
 		network: network,
 	}
 
-	trace, response, err := cmd.requestJob(runner, nil)
+	trace, response, err := cmd.requestJob(runner, nil, network)
 
 	// When UpdateJob returns UpdateAbort, requestJob should return nil
 	assert.Nil(t, trace, "Should return nil trace when update is aborted")
@@ -1486,7 +1486,7 @@ func TestRunCommand_requestJob_HandlesCancelRequested(t *testing.T) {
 		network: network,
 	}
 
-	trace, response, err := cmd.requestJob(runner, nil)
+	trace, response, err := cmd.requestJob(runner, nil, network)
 
 	// When UpdateJob has CancelRequested=true, requestJob should return nil
 	assert.Nil(t, trace, "Should return nil trace when job is being canceled")
@@ -1525,7 +1525,7 @@ func TestRunCommand_requestJob_ContinuesWhenUpdateSucceeds(t *testing.T) {
 		network: network,
 	}
 
-	trace, response, err := cmd.requestJob(runner, nil)
+	trace, response, err := cmd.requestJob(runner, nil, network)
 
 	// When UpdateJob succeeds, requestJob should continue and return the job
 	assert.Equal(t, mockTrace, trace, "Should return the job trace when update succeeds")
@@ -1551,7 +1551,7 @@ func TestRunCommand_requestJob_ReturnsNilWhenNoJob(t *testing.T) {
 		network: network,
 	}
 
-	trace, response, err := cmd.requestJob(runner, nil)
+	trace, response, err := cmd.requestJob(runner, nil, network)
 
 	// When no job is available, requestJob should return nil without calling UpdateJob
 	assert.Nil(t, trace, "Should return nil trace when no job available")
@@ -1559,4 +1559,155 @@ func TestRunCommand_requestJob_ReturnsNilWhenNoJob(t *testing.T) {
 	assert.Nil(t, err, "Should return nil error when no job available")
 
 	network.AssertExpectations(t)
+}
+
+func TestRunCommand_setupNetworkJobManager(t *testing.T) {
+	tests := map[string]struct {
+		featureFlagValue      string
+		getStoreError         error
+		expectedNetworkReturn bool
+		expectedError         bool
+	}{
+		"feature flag disabled returns network directly": {
+			featureFlagValue:      "",
+			expectedNetworkReturn: true,
+			expectedError:         false,
+		},
+		"feature flag disabled with false value": {
+			featureFlagValue:      "false",
+			expectedNetworkReturn: true,
+			expectedError:         false,
+		},
+		"feature flag enabled creates job manager": {
+			featureFlagValue:      "true",
+			getStoreError:         nil,
+			expectedNetworkReturn: false,
+			expectedError:         false,
+		},
+		"feature flag enabled with GetStore error returns error": {
+			featureFlagValue:      "true",
+			getStoreError:         fmt.Errorf("store creation failed"),
+			expectedNetworkReturn: false,
+			expectedError:         true,
+		},
+	}
+
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			// Save original env value and restore after test
+			originalValue := os.Getenv("FF_USE_FAULT_TOLERANCE")
+			defer func() {
+				if originalValue == "" {
+					os.Unsetenv("FF_USE_FAULT_TOLERANCE")
+				} else {
+					os.Setenv("FF_USE_FAULT_TOLERANCE", originalValue)
+				}
+			}()
+
+			// Set feature flag
+			if tt.featureFlagValue == "" {
+				os.Unsetenv("FF_USE_FAULT_TOLERANCE")
+			} else {
+				os.Setenv("FF_USE_FAULT_TOLERANCE", tt.featureFlagValue)
+			}
+
+			runner := &common.RunnerConfig{
+				RunnerCredentials: common.RunnerCredentials{
+					Token: "test-token",
+				},
+			}
+
+			network := common.NewMockNetwork(t)
+
+			mockProvider := common.NewMockExecutorProvider(t)
+			if tt.featureFlagValue == "true" {
+				mockStore := common.NewMockJobStore(t)
+				if tt.getStoreError != nil {
+					mockProvider.On("GetStore", runner).Return(nil, tt.getStoreError)
+				} else {
+					mockProvider.On("GetStore", runner).Return(mockStore, nil)
+				}
+			}
+			// Note: When FF is off, we deliberately don't mock GetStore.
+			// If GetStore is called when FF is disabled, the test will fail,
+			// proving that fault tolerance is NOT active.
+
+			cmd := &RunCommand{
+				network: network,
+			}
+
+			jobManager, err := cmd.setupNetworkJobManager(runner, mockProvider)
+
+			if tt.expectedError {
+				assert.Error(t, err)
+				assert.Nil(t, jobManager)
+			} else {
+				assert.NoError(t, err)
+				assert.NotNil(t, jobManager)
+
+				if tt.expectedNetworkReturn {
+					// When feature flag is off, should return network directly (NO fault tolerance)
+					// assert.Same checks pointer equality - confirms it's the EXACT same object
+					assert.Same(t, network, jobManager, "Should return network directly when feature flag is off - no fault tolerance active")
+				} else {
+					// When feature flag is on, should return a DefaultJobManager wrapper (fault tolerance active)
+					assert.NotSame(t, network, jobManager, "Should return DefaultJobManager wrapper when feature flag is on - fault tolerance active")
+				}
+			}
+
+			// This assertion will fail if GetStore was called when FF was off,
+			// proving that fault tolerance initialization doesn't happen
+			mockProvider.AssertExpectations(t)
+		})
+	}
+}
+
+func TestRunCommand_setupNetworkJobManager_Integration(t *testing.T) {
+	// Save and restore env
+	originalValue := os.Getenv("FF_USE_FAULT_TOLERANCE")
+	defer func() {
+		if originalValue == "" {
+			os.Unsetenv("FF_USE_FAULT_TOLERANCE")
+		} else {
+			os.Setenv("FF_USE_FAULT_TOLERANCE", originalValue)
+		}
+	}()
+
+	os.Setenv("FF_USE_FAULT_TOLERANCE", "true")
+
+	tempDir := t.TempDir()
+
+	runner := &common.RunnerConfig{
+		RunnerCredentials: common.RunnerCredentials{
+			Token: "test-token",
+		},
+		RunnerSettings: common.RunnerSettings{
+			Executor: "test-executor",
+			Store: &common.StoreConfig{
+				File: &common.FileStore{
+					Path: &tempDir,
+				},
+			},
+		},
+	}
+
+	network := common.NewMockNetwork(t)
+
+	mockProvider := common.NewMockExecutorProvider(t)
+	mockStore := common.NewMockJobStore(t)
+	mockProvider.On("GetStore", runner).Return(mockStore, nil)
+
+	cmd := &RunCommand{
+		network: network,
+	}
+
+	jobManager, err := cmd.setupNetworkJobManager(runner, mockProvider)
+
+	require.NoError(t, err)
+	require.NotNil(t, jobManager)
+
+	// Verify we got a job manager (not the raw network)
+	assert.NotSame(t, network, jobManager, "Should wrap network in DefaultJobManager")
+
+	mockProvider.AssertExpectations(t)
 }
