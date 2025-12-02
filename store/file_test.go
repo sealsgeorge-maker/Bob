@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 	"time"
 
@@ -22,6 +23,8 @@ func TestFileProvider_Name(t *testing.T) {
 }
 
 func TestFileProvider_Get(t *testing.T) {
+	tempDir := t.TempDir()
+
 	tests := []struct {
 		name        string
 		config      *common.RunnerConfig
@@ -34,7 +37,7 @@ func TestFileProvider_Get(t *testing.T) {
 				RunnerSettings: common.RunnerSettings{
 					Store: &common.StoreConfig{
 						File: &common.FileStore{
-							Path: stringPtr("/tmp/test-store"),
+							Path: &tempDir,
 						},
 					},
 				},
@@ -587,6 +590,22 @@ func TestJobFileStore_RequestWithCache(t *testing.T) {
 }
 
 func TestValidateStorePath(t *testing.T) {
+	// Helper function to get platform-appropriate absolute paths
+	getAbsolutePath := func(suffix string) string {
+		if runtime.GOOS == windowsOS {
+			return `C:\gitlab-runner\store` + suffix
+		}
+		return "/var/lib/gitlab-runner/store" + suffix
+	}
+
+	// Helper function to get platform-appropriate traversal path
+	getTraversalPath := func() string {
+		if runtime.GOOS == windowsOS {
+			return `C:\var\lib\..\..\..\etc\passwd`
+		}
+		return "/var/lib/../../../etc/passwd"
+	}
+
 	tests := []struct {
 		name    string
 		path    string
@@ -595,12 +614,12 @@ func TestValidateStorePath(t *testing.T) {
 	}{
 		{
 			name:    "valid absolute path",
-			path:    "/var/lib/gitlab-runner/store",
+			path:    getAbsolutePath(""),
 			wantErr: false,
 		},
 		{
 			name:    "valid path with variables",
-			path:    "/var/lib/gitlab-runner/store-${CI_RUNNER_SHORT_TOKEN}",
+			path:    getAbsolutePath("-${CI_RUNNER_SHORT_TOKEN}"),
 			wantErr: false,
 		},
 		{
@@ -617,30 +636,30 @@ func TestValidateStorePath(t *testing.T) {
 		},
 		{
 			name:    "path with directory traversal",
-			path:    "/var/lib/../../../etc/passwd",
+			path:    getTraversalPath(),
 			wantErr: true,
 			errMsg:  "path contains '..' traversal",
 		},
 		{
 			name:    "path with hidden traversal",
-			path:    "/var/lib/gitlab-runner/..hidden../store",
+			path:    getAbsolutePath("/..hidden.."),
 			wantErr: true,
 			errMsg:  "path contains '..' traversal",
 		},
 		{
 			name:    "path with invalid characters",
-			path:    "/var/lib/gitlab-runner/store;rm -rf /",
+			path:    getAbsolutePath(";rm -rf /"),
 			wantErr: true,
 			errMsg:  "path contains invalid character",
 		},
 		{
 			name:    "valid path with dots in filename",
-			path:    "/var/lib/gitlab-runner/store.backup",
+			path:    getAbsolutePath(".backup"),
 			wantErr: false,
 		},
 		{
 			name:    "valid path with underscores and dashes",
-			path:    "/var/lib/gitlab-runner/store-prod_001",
+			path:    getAbsolutePath("-prod_001"),
 			wantErr: false,
 		},
 	}
@@ -661,6 +680,21 @@ func TestValidateStorePath(t *testing.T) {
 func TestFileProvider_GetWithPathValidation(t *testing.T) {
 	provider := FileProvider().(*fileStoreProvider)
 
+	// Helper function to get platform-appropriate invalid paths
+	getTraversalPath := func() string {
+		if runtime.GOOS == windowsOS {
+			return `C:\var\lib\..\..\..\etc\passwd`
+		}
+		return "/var/lib/../../../etc/passwd"
+	}
+
+	getInvalidCharPath := func() string {
+		if runtime.GOOS == windowsOS {
+			return `C:\tmp\store;echo hacked`
+		}
+		return "/tmp/store;echo hacked"
+	}
+
 	tests := []struct {
 		name    string
 		path    string
@@ -669,13 +703,13 @@ func TestFileProvider_GetWithPathValidation(t *testing.T) {
 	}{
 		{
 			name:    "directory traversal attempt",
-			path:    "/var/lib/../../../etc/passwd",
+			path:    getTraversalPath(),
 			wantErr: true,
 			errMsg:  "path contains '..' traversal",
 		},
 		{
 			name:    "invalid characters in path",
-			path:    "/tmp/store;echo hacked",
+			path:    getInvalidCharPath(),
 			wantErr: true,
 			errMsg:  "path contains invalid character",
 		},

@@ -18,6 +18,7 @@ import (
 
 const (
 	fileStoreType = "file"
+	windowsOS     = "windows"
 )
 
 var (
@@ -733,7 +734,7 @@ func isAllowedCharacter(char rune) bool {
 		return true
 	case char == '$' || char == '{' || char == '}': // Allow variable syntax
 		return true
-	case runtime.GOOS == "windows" && (char == ':' || char == '\\' || char == '~'): // Allow Windows path chars including 8.3 names
+	case runtime.GOOS == windowsOS && (char == ':' || char == '\\' || char == '~'): // Allow Windows path chars including 8.3 names
 		return true
 	default:
 		return false
