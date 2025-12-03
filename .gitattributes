@@ -1,3 +1,2 @@
 *.sh		text eol=lf
 ci/version	text eol=lf
-**/mocks.go   -diff
