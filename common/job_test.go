@@ -120,11 +120,10 @@ func TestStatefulJobManager_ProcessJob_Not_Resumed(t *testing.T) {
 
 	cfg := RunnerConfig{}
 
-	healthCheck := time.Now()
-
 	job := NewJob(&response)
 	job.State.SetSentTrace(11)
-	// Health check time will be set automatically
+	// Record initial health check time before any processing
+	initialHealthCheck := job.State.GetHealthCheckAt()
 
 	store := NewMockJobStore(t)
 	store.On("Update", job).Return(nil)
@@ -158,12 +157,20 @@ func TestStatefulJobManager_ProcessJob_Not_Resumed(t *testing.T) {
 
 	// Job is accessible via store mock
 
+	// Sleep a bit to ensure time difference on all platforms
+	time.Sleep(10 * time.Millisecond)
+
 	credentials := &JobCredentials{ID: job.ID}
 	newTrace, err := manager.ProcessJob(cfg, credentials)
 	time.Sleep(2 * time.Second)
 	require.NoError(t, err)
 	assert.Equal(t, newTrace, trace)
-	assert.NotEqual(t, healthCheck, job.State.GetHealthCheckAt())
+	
+	// Verify health check was updated
+	finalHealthCheck := job.State.GetHealthCheckAt()
+	assert.True(t, finalHealthCheck.After(initialHealthCheck), 
+		"Health check should be updated after processing, initial: %v, final: %v", 
+		initialHealthCheck, finalHealthCheck)
 }
 
 func TestStatefulJobManager_ProcessJob_Resumed(t *testing.T) {
@@ -172,16 +179,12 @@ func TestStatefulJobManager_ProcessJob_Resumed(t *testing.T) {
 
 	cfg := RunnerConfig{}
 
-	healthCheck := time.Now()
-
-	// Small delay to ensure health check timestamp is different
-	time.Sleep(time.Millisecond)
-
 	job := NewJob(&response)
 	job.State.SetSentTrace(11)
 	job.State.SetBuildState(BuildRunRuntimeRunning)
 	job.State.SetStage(BuildStageResolveSecrets)
-	// Health check time will be set automatically
+	// Record initial health check time before any processing
+	initialHealthCheck := job.State.GetHealthCheckAt()
 	job.State.Resume()
 
 	store := NewMockJobStore(t)
@@ -218,12 +221,20 @@ func TestStatefulJobManager_ProcessJob_Resumed(t *testing.T) {
 
 	// Job is accessible via store mock
 
+	// Sleep a bit to ensure time difference on all platforms
+	time.Sleep(10 * time.Millisecond)
+
 	credentials := &JobCredentials{ID: job.ID}
 	newTrace, err := manager.ProcessJob(cfg, credentials)
 	time.Sleep(2 * time.Second)
 	require.NoError(t, err)
 	assert.Equal(t, newTrace, trace)
-	assert.NotEqual(t, healthCheck, job.State.GetHealthCheckAt())
+	
+	// Verify health check was updated
+	finalHealthCheck := job.State.GetHealthCheckAt()
+	assert.True(t, finalHealthCheck.After(initialHealthCheck), 
+		"Health check should be updated after processing, initial: %v, final: %v", 
+		initialHealthCheck, finalHealthCheck)
 }
 
 // TestStatefulJobManager_RequestJobState removed - RequestJobState method no longer exists
