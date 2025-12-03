@@ -389,11 +389,21 @@ Services are implemented using `hostAlias` in Kubernetes executor, which is not 
 
 ## Fault tolerance troubleshooting
 
+{{< details >}}
+
+- Status: Experimental
+
+{{< /details >}}
+
 {{< history >}}
 
 - [Introduced](https://gitlab.com/gitlab-org/gitlab-runner/-/merge_requests/5901) in GitLab Runner 18.8.
 
 {{< /history >}}
+
+This feature is [experimental](https://docs.gitlab.com/policy/development_stages_support/#experimental). We strongly recommend that you use
+this feature on a test environment before you use it in production. To use this feature, you must
+enable the `FF_USE_FAULT_TOLERANCE` [feature flag](../../configuration/feature-flags.md).
 
 The following issues are common when using [fault tolerance and job recovery](_index.md#fault-tolerance-and-job-recovery).
 
@@ -434,7 +444,7 @@ This error appears when the Runner cannot access the store directory.
    # Verify variables are available
    echo $CI_RUNNER_SHORT_TOKEN
    ```
-   
+
    Common variable interpolation issues:
    - Variable not defined in `environment` section
    - Invalid characters in expanded path

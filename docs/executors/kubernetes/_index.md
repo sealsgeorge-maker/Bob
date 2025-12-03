@@ -362,6 +362,12 @@ This approach allows developers to optimize resource usage per job while maintai
 
 ### Store configuration for fault tolerance
 
+{{< details >}}
+
+- Status: Experimental
+
+{{< /details >}}
+
 {{< history >}}
 
 - [Introduced](https://gitlab.com/gitlab-org/gitlab-runner/-/merge_requests/5901) in GitLab Runner 18.8.
@@ -2542,11 +2548,21 @@ rules:
 
 ## Fault tolerance and job recovery
 
+{{< details >}}
+
+- Status: Experimental
+
+{{< /details >}}
+
 {{< history >}}
 
 - [Introduced](https://gitlab.com/gitlab-org/gitlab-runner/-/merge_requests/5901) in GitLab Runner 18.8.
 
 {{< /history >}}
+
+This feature is [experimental](https://docs.gitlab.com/policy/development_stages_support/#experimental). We strongly recommend that you use
+this feature on a test environment before you use it in production. To use this feature, you must
+enable the `FF_USE_FAULT_TOLERANCE` [feature flag](../../configuration/feature-flags.md).
 
 GitLab Runner fault tolerance enables job execution to survive manager process interruptions and resume seamlessly. When enabled, jobs can recover from infrastructure issues like spot instance terminations, pod evictions, or system restarts without losing progress.
 
