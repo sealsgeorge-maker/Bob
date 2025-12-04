@@ -226,6 +226,14 @@ func (l *kubernetesLogProcessor) processStream(ctx context.Context, outCh chan l
 	var gr errgroup.Group
 
 	logsOffset := l.logsOffset
+	
+	// Log when we start streaming from a specific offset
+	l.logger.WithFields(logrus.Fields{
+		"stream_offset": logsOffset,
+		"log_streamer":  l.logStreamer.String(),
+		"operation":     "processStream_start",
+	}).Debug("Starting to process log stream")
+	
 	gr.Go(func() error {
 		defer cancel()
 
@@ -255,9 +263,25 @@ func (l *kubernetesLogProcessor) readLogs(ctx context.Context, logs io.Reader, o
 	var previousLogsOffset int64 = -1
 	logsScanner, linesCh := l.scan(ctx, logs)
 
+	// Log the initial offset when starting to read logs
+	l.logger.WithFields(logrus.Fields{
+		"initial_log_offset": l.logsOffset,
+		"operation":          "readLogs_start",
+	}).Debug("Starting to read logs from offset")
+
+	linesProcessed := 0
 	for line := range linesCh {
 		newLogsOffset, logLine := l.parseLogLine(line)
 		if newLogsOffset != -1 {
+			// Log significant offset jumps
+			if previousLogsOffset != -1 && newLogsOffset-previousLogsOffset > 1000 {
+				l.logger.WithFields(logrus.Fields{
+					"previous_offset": previousLogsOffset,
+					"new_offset":      newLogsOffset,
+					"jump_size":       newLogsOffset - previousLogsOffset,
+					"line_preview":    logLine[:min(50, len(logLine))],
+				}).Warning("Large offset jump detected in log stream")
+			}
 			l.logsOffset = newLogsOffset
 		}
 
@@ -271,6 +295,7 @@ func (l *kubernetesLogProcessor) readLogs(ctx context.Context, logs io.Reader, o
 		}
 
 		previousLogsOffset = newLogsOffset
+		linesProcessed++
 
 		outCh <- logLineData{
 			line:   logLine,
@@ -278,8 +303,19 @@ func (l *kubernetesLogProcessor) readLogs(ctx context.Context, logs io.Reader, o
 		}
 	}
 
-	l.logger.Debug("No more data in linesCh")
+	l.logger.WithFields(logrus.Fields{
+		"final_log_offset": l.logsOffset,
+		"lines_processed":  linesProcessed,
+		"operation":        "readLogs_complete",
+	}).Debug("Finished reading logs")
 	return logsScanner.Err()
+}
+
+func min(a, b int) int {
+	if a < b {
+		return a
+	}
+	return b
 }
 
 func (l *kubernetesLogProcessor) scan(ctx context.Context, logs io.Reader) (*logScanner, <-chan string) {

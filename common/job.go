@@ -180,10 +180,24 @@ func updateJobStore(store JobStore, job *Job, config RunnerConfig, update JobSto
 	case JobStoreUpdateHealth:
 		logger.WithField("operation", "health_update").Debug("Updating job health check timestamp")
 	case JobStoreUpdateTrace:
+		previousTrace := job.State.GetSentTrace()
+		traceDiff := update.sentTrace - previousTrace
 		logger.WithFields(logrus.Fields{
-			"trace_offset": update.sentTrace,
-			"operation":    "trace_update",
+			"previous_trace_offset": previousTrace,
+			"new_trace_offset":      update.sentTrace,
+			"trace_diff":            traceDiff,
+			"operation":             "trace_update",
 		}).Debug("Updating sent trace offset for resume capability")
+		
+		// Log significant trace jumps that might indicate lost data
+		if previousTrace > 0 && traceDiff > 5000 {
+			logger.WithFields(logrus.Fields{
+				"previous_trace_offset": previousTrace,
+				"new_trace_offset":      update.sentTrace,
+				"trace_jump_size":       traceDiff,
+			}).Warning("Large trace offset jump detected - potential log gap")
+		}
+		
 		job.State.SetSentTrace(update.sentTrace)
 	case JobStoreUpdateResume:
 		logger.WithField("operation", "resume_job").Info("Marking job as resumed from previous run")

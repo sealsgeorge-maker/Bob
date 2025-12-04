@@ -121,12 +121,28 @@ func (e *executorStateMetadata) setOffset(offset int64) {
 	e.Lock()
 	defer e.Unlock()
 
+	previousOffset := e.offset
+	offsetDiff := offset - previousOffset
+
 	logrus.WithFields(logrus.Fields{
-		"log_offset":      offset,
+		"previous_offset": previousOffset,
+		"new_offset":      offset,
+		"offset_diff":     offsetDiff,
 		"fault_tolerance": true,
 		"component":       "kubernetes_executor",
 		"operation":       "set_log_offset",
 	}).Debug("Setting log offset in executor state")
+
+	// Log large offset jumps that might indicate missing data
+	if previousOffset > 0 && offsetDiff > 2000 {
+		logrus.WithFields(logrus.Fields{
+			"previous_offset":   previousOffset,
+			"new_offset":        offset,
+			"offset_jump_size":  offsetDiff,
+			"fault_tolerance":   true,
+			"component":         "kubernetes_executor",
+		}).Warning("Large offset jump detected in executor state - potential data gap")
+	}
 
 	e.offset = offset
 }

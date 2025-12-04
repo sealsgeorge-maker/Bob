@@ -1172,17 +1172,52 @@ func (s *executor) processLogs(ctx context.Context) {
 	logger := s.BuildLogger.Stream(buildlogger.StreamWorkLevel, buildlogger.Stdout)
 	defer logger.Close()
 
+	linesForwarded := 0
+	var lastForwardedOffset int64 = -1
+	
 	for {
 		select {
 		case <-ctx.Done():
+			s.Build.Log().WithFields(logrus.Fields{
+				"lines_forwarded":      linesForwarded,
+				"last_forwarded_offset": lastForwardedOffset,
+				"operation":            "processLogs_context_done",
+			}).Debug("Log processing context cancelled")
 			return
 		case line, ok := <-logsCh:
 			if !ok {
+				s.Build.Log().WithFields(logrus.Fields{
+					"lines_forwarded":      linesForwarded,
+					"last_forwarded_offset": lastForwardedOffset,
+					"operation":            "processLogs_channel_closed",
+				}).Debug("Log channel closed, stopping log processing")
 				return
+			}
+
+			// Log significant offset progression and potential gaps
+			if lastForwardedOffset != -1 && line.offset-lastForwardedOffset > 1000 {
+				s.Build.Log().WithFields(logrus.Fields{
+					"previous_forwarded_offset": lastForwardedOffset,
+					"new_line_offset":           line.offset,
+					"offset_gap":                line.offset - lastForwardedOffset,
+					"line_preview":              line.line[:min(50, len(line.line))],
+				}).Warning("Large offset gap detected in log forwarding - potential missing logs")
 			}
 
 			s.state.setOffset(line.offset)
 			s.forwardLogLine(logger, line.line)
+			
+			linesForwarded++
+			lastForwardedOffset = line.offset
+			
+			// Log periodic progress for debugging
+			if linesForwarded%100 == 0 {
+				s.Build.Log().WithFields(logrus.Fields{
+					"lines_forwarded":      linesForwarded,
+					"current_offset":       line.offset,
+					"operation":            "processLogs_progress",
+				}).Debug("Log forwarding progress update")
+			}
 		case err, ok := <-errCh:
 			if !ok {
 				continue
@@ -1222,8 +1257,21 @@ func (s *executor) listenForCommandExit() chan error {
 func (s *executor) forwardLogLine(w io.Writer, line string) {
 	var status shells.StageCommandStatus
 	if !status.TryUnmarshal(line) {
-		if _, err := w.Write([]byte(line)); err != nil {
-			s.BuildLogger.Warningln(fmt.Sprintf("Error writing log line to trace: %v", err))
+		bytesWritten, err := w.Write([]byte(line))
+		if err != nil {
+			s.BuildLogger.WithFields(logrus.Fields{
+				"line_length":   len(line),
+				"bytes_written": bytesWritten,
+				"line_preview":  line[:min(100, len(line))],
+				"operation":     "forwardLogLine_write_error",
+			}).Warningln(fmt.Sprintf("Error writing log line to trace: %v", err))
+		} else {
+			// Log successful writes for debugging (only for first few lines and periodically)
+			s.Build.Log().WithFields(logrus.Fields{
+				"line_length":   len(line),
+				"bytes_written": bytesWritten,
+				"operation":     "forwardLogLine_write_success",
+			}).Debug("Successfully wrote log line to BuildLogger")
 		}
 
 		return
