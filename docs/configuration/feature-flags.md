@@ -92,6 +92,7 @@ The flags are defined in `./helpers/featureflags/flags.go` file.
 | `FF_USE_ADAPTIVE_REQUEST_CONCURRENCY` | `true` | {{< icon name="dotted-circle" >}} No |  | When enabled, the `request_concurrency` setting becomes the maximum concurrency value, and the number of concurrent requests adjusts based on the rate of successful job requests. |
 | `FF_USE_GITALY_CORRELATION_ID` | `true` | {{< icon name="dotted-circle" >}} No |  | When enabled, the `X-Gitaly-Correlation-ID` header is added to all Git HTTP requests. When disabled, the Git operations execute without Gitaly Correlation ID headers. |
 | `FF_HASH_CACHE_KEYS` | `false` | {{< icon name="dotted-circle" >}} No |  | When GitLab Runner creates or extracts caches, it hashes the cache keys (SHA256) before using them, both for local and distributed caches (for example, S3). For more information, see [cache key handling](advanced-configuration.md#cache-key-handling). |
+| `FF_USE_HTTP2_API_REQUESTS` | `true` | {{< icon name="dotted-circle" >}} No |  | Enables HTTP/2 for GitLab API requests when the server supports it. HTTP/2 multiplexes multiple requests over a single connection, reducing connection overhead and improving reliability for API requests. Automatically falls back to HTTP/1.1 if HTTP/2 is unsupported. Disable if experiencing issues with proxies or load balancers that don't support HTTP/2. This feature flag can only be set as an environment variable. |
 
 <!-- feature_flags_list_end -->
 
