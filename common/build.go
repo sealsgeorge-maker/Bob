@@ -972,7 +972,7 @@ func (b *Build) run(ctx context.Context, trace JobTrace, executor Executor) (cle
 		err = b.handleError(context.Cause(ctx))
 
 	case signal := <-b.SystemInterrupt:
-		if b.IsResumable() {
+		if b.IsResumable() && signal == os.Interrupt {
 			// Configure the build to gracefully shutdown when interrupt signal is sent and the
 			// build is stateful. It will stop its execution without any cleanup
 			// allowing for the job to be picked up again later
@@ -981,7 +981,7 @@ func (b *Build) run(ctx context.Context, trace JobTrace, executor Executor) (cle
 				"job":           b.JobResponse.ID,
 				"current_stage": b.CurrentStage(),
 				"build_state":   b.CurrentState(),
-			}).Info("Received SIGQUIT for resumable job, initiating graceful shutdown without cleanup")
+			}).Info("Received SIGINT for resumable job, initiating graceful shutdown without cleanup")
 			runCancel(ErrInterruptSignal)
 			b.waitForBuildFinish(buildFinish, WaitForBuildFinishTimeout)
 			return false, nil
@@ -1323,7 +1323,6 @@ func (b *Build) Run(globalConfig *Config, trace JobTrace) (err error) {
 		defer cancel()
 	}
 
-	// Protect the State assignment with statusLock to prevent data race
 	b.statusLock.Lock()
 	b.State = state
 	b.statusLock.Unlock()

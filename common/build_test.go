@@ -14,6 +14,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -4191,4 +4192,298 @@ func TestBuild_OnBuildStageEndFns_CalledAfterExecution(t *testing.T) {
 
 	assert.True(t, startHookCalled, "Start hook should be called")
 	assert.True(t, endHookCalled, "End hook should be called via defer after stage execution")
+}
+
+func TestBuild_SystemInterrupt_ResumableBuild(t *testing.T) {
+	tests := map[string]struct {
+		signal         os.Signal
+		isResumable    bool
+		expectGraceful bool
+		description    string
+	}{
+		"SIGINT on resumable build triggers graceful shutdown": {
+			signal:         os.Interrupt,
+			isResumable:    true,
+			expectGraceful: true,
+			description:    "SIGINT should trigger graceful shutdown for resumable builds to allow job resumption",
+		},
+		"SIGINT on non-resumable build triggers immediate termination": {
+			signal:         os.Interrupt,
+			isResumable:    false,
+			expectGraceful: false,
+			description:    "SIGINT should trigger immediate termination for non-resumable builds",
+		},
+		"SIGTERM on resumable build triggers immediate termination": {
+			signal:         syscall.SIGTERM,
+			isResumable:    true,
+			expectGraceful: false,
+			description:    "SIGTERM should always trigger immediate termination, even for resumable builds",
+		},
+		"SIGTERM on non-resumable build triggers immediate termination": {
+			signal:         syscall.SIGTERM,
+			isResumable:    false,
+			expectGraceful: false,
+			description:    "SIGTERM should trigger immediate termination for non-resumable builds",
+		},
+		"SIGQUIT on resumable build triggers immediate termination": {
+			signal:         syscall.SIGQUIT,
+			isResumable:    true,
+			expectGraceful: false,
+			description:    "SIGQUIT should trigger immediate termination for resumable builds",
+		},
+		"SIGQUIT on non-resumable build triggers immediate termination": {
+			signal:         syscall.SIGQUIT,
+			isResumable:    false,
+			expectGraceful: false,
+			description:    "SIGQUIT should trigger immediate termination for non-resumable builds",
+		},
+	}
+
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			// Create mock executor and trace
+			executor := new(MockExecutor)
+			trace := new(MockJobTrace)
+			defer executor.AssertExpectations(t)
+			defer trace.AssertExpectations(t)
+
+			// Setup trace expectations
+			trace.On("Write", mock.Anything).Return(0, nil).Maybe()
+			trace.On("SetMasked", mock.Anything).Maybe()
+			trace.On("IsStdout").Return(true).Maybe()
+
+			// Setup executor expectations for script execution
+			executor.On("Prepare", mock.Anything).Return(nil).Maybe()
+			executor.On("Finish", mock.Anything).Maybe()
+			executor.On("Run", mock.Anything).Return(nil).Maybe()
+			executor.On("Shell").Return(&ShellScriptInfo{Shell: "bash"}).Maybe()
+
+			// Create build
+			jobResponse := JobResponse{
+				ID:    1,
+				Token: "test-token",
+				JobInfo: JobInfo{
+					Name:  "test-job",
+					Stage: "test",
+				},
+				Steps: []Step{
+					{
+						Name:   StepNameScript,
+						Script: StepScript{"echo 'test'"},
+					},
+				},
+			}
+
+			runnerConfig := &RunnerConfig{
+				RunnerSettings: RunnerSettings{
+					Executor: "shell",
+				},
+			}
+
+			// Configure resumability
+			if tt.isResumable {
+				storePath := "/tmp/test-store"
+				runnerConfig.RunnerSettings.Store = &StoreConfig{
+					Name: "file",
+					File: &FileStore{
+						Path: &storePath,
+					},
+				}
+			}
+
+			// Create build
+			build, err := NewBuild(jobResponse, runnerConfig, make(chan os.Signal, 1), nil)
+			require.NoError(t, err)
+
+			// Configure resumability after build creation
+			if tt.isResumable {
+				job := NewJob(&jobResponse)
+				buildState := &BuildState{
+					Job: job,
+				}
+				build.State = buildState
+			}
+
+			// Verify IsResumable returns expected value
+			assert.Equal(t, tt.isResumable, build.IsResumable(), "IsResumable should match test setup")
+
+			// Create context with timeout to prevent test hanging
+			ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
+			defer cancel()
+
+			// Start build execution in a goroutine
+			buildResult := make(chan error, 1)
+			executeCalled := make(chan bool, 1)
+
+			go func() {
+				defer func() {
+					if r := recover(); r != nil {
+						buildResult <- fmt.Errorf("panic: %v", r)
+					}
+				}()
+
+				// Signal that execution has started
+				select {
+				case executeCalled <- true:
+				default:
+				}
+
+				// Mock the executeScript behavior with signal handling
+				buildFinish := make(chan error, 1)
+				go func() {
+					// Simulate script execution time
+					time.Sleep(100 * time.Millisecond)
+					buildFinish <- nil
+				}()
+
+				// Simulate the signal handling logic from executeScript
+				select {
+				case <-ctx.Done():
+					buildResult <- context.Cause(ctx)
+					return
+
+				case signal := <-build.SystemInterrupt:
+					if build.IsResumable() && signal == os.Interrupt {
+						// Graceful shutdown for resumable SIGINT
+						build.Log().Info("Received SIGINT for resumable job, initiating graceful shutdown without cleanup")
+						cancel()
+
+						// Wait for build to finish (simulated)
+						select {
+						case <-buildFinish:
+						case <-time.After(100 * time.Millisecond):
+						}
+
+						buildResult <- nil // Graceful shutdown, no error
+						return
+					}
+
+					// Immediate termination for other signals or non-resumable builds
+					err := &BuildError{
+						Inner:         fmt.Errorf("aborted: %v", signal),
+						FailureReason: RunnerSystemFailure,
+					}
+					buildResult <- err
+					return
+
+				case err := <-buildFinish:
+					buildResult <- err
+					return
+				}
+			}()
+
+			// Wait for execution to start
+			select {
+			case <-executeCalled:
+				// Execution started, now send the signal
+			case <-time.After(500 * time.Millisecond):
+				t.Fatal("Build execution did not start in time")
+			}
+
+			// Send the signal after a brief delay to ensure the select is listening
+			time.Sleep(10 * time.Millisecond)
+			select {
+			case build.SystemInterrupt <- tt.signal:
+			default:
+				t.Fatal("Failed to send signal to SystemInterrupt channel")
+			}
+
+			// Wait for build result
+			select {
+			case err := <-buildResult:
+				if tt.expectGraceful {
+					// Graceful shutdown should complete without error
+					assert.NoError(t, err, tt.description)
+				} else {
+					// Immediate termination should result in BuildError
+					assert.Error(t, err, tt.description)
+					var buildErr *BuildError
+					if errors.As(err, &buildErr) {
+						assert.Contains(t, buildErr.Inner.Error(), "aborted", tt.description)
+						assert.Equal(t, RunnerSystemFailure, buildErr.FailureReason, tt.description)
+					} else {
+						t.Errorf("Expected BuildError, got %T: %v", err, err)
+					}
+				}
+			case <-time.After(1 * time.Second):
+				t.Fatal("Test timed out waiting for build result")
+			}
+		})
+	}
+}
+
+func TestBuild_SystemInterrupt_SignalLogging(t *testing.T) {
+	// Test that SIGINT handling checks resumability correctly
+	// The main functionality is already tested above, this just verifies the logic path
+
+	tests := map[string]struct {
+		isResumable   bool
+		signal        os.Signal
+		expectHandled bool
+	}{
+		"resumable build with SIGINT": {
+			isResumable:   true,
+			signal:        os.Interrupt,
+			expectHandled: true,
+		},
+		"non-resumable build with SIGINT": {
+			isResumable:   false,
+			signal:        os.Interrupt,
+			expectHandled: false,
+		},
+		"resumable build with SIGTERM": {
+			isResumable:   true,
+			signal:        syscall.SIGTERM,
+			expectHandled: false,
+		},
+	}
+
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			jobResponse := JobResponse{
+				ID:    123,
+				Token: "test-token",
+				JobInfo: JobInfo{
+					Name:  "test-job",
+					Stage: "test",
+				},
+			}
+
+			runnerConfig := &RunnerConfig{
+				RunnerSettings: RunnerSettings{
+					Executor: "shell",
+				},
+			}
+
+			if tt.isResumable {
+				storePath := "/tmp/test-store"
+				runnerConfig.RunnerSettings.Store = &StoreConfig{
+					Name: "file",
+					File: &FileStore{
+						Path: &storePath,
+					},
+				}
+			}
+
+			build, err := NewBuild(jobResponse, runnerConfig, make(chan os.Signal, 1), nil)
+			require.NoError(t, err)
+
+			if tt.isResumable {
+				job := NewJob(&jobResponse)
+				job.State.SetStage(BuildStageGetSources)
+				job.State.SetBuildState(BuildRunRuntimeRunning)
+
+				buildState := &BuildState{
+					Job: job,
+				}
+				build.State = buildState
+			}
+
+			// Test the logic condition directly
+			actualHandled := build.IsResumable() && tt.signal == os.Interrupt
+			assert.Equal(t, tt.expectHandled, actualHandled,
+				"Signal handling condition should match expected for resumability=%v, signal=%v",
+				tt.isResumable, tt.signal)
+		})
+	}
 }

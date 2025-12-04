@@ -165,11 +165,11 @@ func TestStatefulJobManager_ProcessJob_Not_Resumed(t *testing.T) {
 	time.Sleep(2 * time.Second)
 	require.NoError(t, err)
 	assert.Equal(t, newTrace, trace)
-	
+
 	// Verify health check was updated
 	finalHealthCheck := job.State.GetHealthCheckAt()
-	assert.True(t, finalHealthCheck.After(initialHealthCheck), 
-		"Health check should be updated after processing, initial: %v, final: %v", 
+	assert.True(t, finalHealthCheck.After(initialHealthCheck),
+		"Health check should be updated after processing, initial: %v, final: %v",
 		initialHealthCheck, finalHealthCheck)
 }
 
@@ -229,11 +229,11 @@ func TestStatefulJobManager_ProcessJob_Resumed(t *testing.T) {
 	time.Sleep(2 * time.Second)
 	require.NoError(t, err)
 	assert.Equal(t, newTrace, trace)
-	
+
 	// Verify health check was updated
 	finalHealthCheck := job.State.GetHealthCheckAt()
-	assert.True(t, finalHealthCheck.After(initialHealthCheck), 
-		"Health check should be updated after processing, initial: %v, final: %v", 
+	assert.True(t, finalHealthCheck.After(initialHealthCheck),
+		"Health check should be updated after processing, initial: %v, final: %v",
 		initialHealthCheck, finalHealthCheck)
 }
 
