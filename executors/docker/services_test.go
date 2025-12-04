@@ -114,6 +114,13 @@ func testServiceFromNamedImage(t *testing.T, description, imageName, serviceName
 		Return(nil).
 		Once()
 
+	c.On("ContainerInspect", e.Context, mock.Anything).
+		Return(container.InspectResponse{
+			NetworkSettings:   &container.NetworkSettings{},
+			Config:            &container.Config{},
+			ContainerJSONBase: &container.ContainerJSONBase{ID: realServiceContainerName, State: &container.State{Status: container.StateRunning}},
+		}, nil)
+
 	err = e.createVolumesManager()
 	require.NoError(t, err)
 
@@ -132,7 +139,7 @@ func testServiceFromNamedImage(t *testing.T, description, imageName, serviceName
 		})
 	}
 
-	linksMap := make(map[string]*container.Summary)
+	linksMap := make(map[string]*serviceInfo)
 	err = e.createFromServiceDefinition(0, imageConfig, linksMap)
 	assert.NoError(t, err)
 }
@@ -154,6 +161,13 @@ func testDockerConfigurationWithServiceContainer(
 
 	c.On("ContainerStart", mock.Anything, "abc", mock.Anything).
 		Return(nil).Once()
+
+	c.On("ContainerInspect", e.Context, "abc").
+		Return(container.InspectResponse{
+			NetworkSettings:   &container.NetworkSettings{},
+			Config:            &container.Config{},
+			ContainerJSONBase: &container.ContainerJSONBase{ID: "abc", State: &container.State{Status: container.StateRunning}},
+		}, nil)
 
 	err := e.createVolumesManager()
 	require.NoError(t, err)
@@ -829,9 +843,9 @@ func TestAddServiceHealthCheck(t *testing.T) {
 				dockerConn:  &dockerConnection{Client: client},
 			}
 
-			service := &container.Summary{
-				ID:    "0000000000000000000000000000000000000000000000000000000000000000",
-				Names: []string{"default"},
+			service := &serviceInfo{
+				ID:   "0000000000000000000000000000000000000000000000000000000000000000",
+				Name: "default",
 			}
 
 			environment, err := executor.addServiceHealthCheckEnvironment(service)
@@ -920,20 +934,18 @@ func Test_Executor_captureContainerLogs(t *testing.T) {
 }
 
 func Test_Executor_captureContainersLogs(t *testing.T) {
-	containers := []*container.Summary{
+	containers := []*serviceInfo{
 		{
-			ID:    "000000000000000000000000000000000",
-			Names: []string{"some container"},
-			Image: "some container",
+			ID:   "000000000000000000000000000000000",
+			Name: "some container",
 		},
 		{
-			ID:    "111111111111111111111111111111111",
-			Names: []string{"some other container"},
-			Image: "some other container",
+			ID:   "111111111111111111111111111111111",
+			Name: "some other container",
 		},
 	}
 
-	linksMap := map[string]*container.Summary{
+	linksMap := map[string]*serviceInfo{
 		"one":       containers[0],
 		"two":       containers[1],
 		"two-alias": containers[1],
@@ -971,7 +983,7 @@ func Test_Executor_captureContainersLogs(t *testing.T) {
 			assert: func(t *testing.T) {
 				for _, c := range containers {
 					assert.Contains(t, logs.String(), "WARNING: failed to open log stream for container "+
-						c.Names[0]+": "+stop.Error())
+						c.Name+": "+stop.Error())
 				}
 			},
 		},
