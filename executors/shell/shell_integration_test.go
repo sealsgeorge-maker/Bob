@@ -2276,7 +2276,8 @@ func TestCredSetup(t *testing.T) {
 	listGitConfig := func(t *testing.T, shell, prefix string) string {
 		switch shell {
 		case shells.Bash:
-			return fmt.Sprintf(`git config -l | sed 's/^/%s/g'`, prefix)
+			// Disable shell tracing (set +x) to prevent trace output from corrupting git config output
+			return fmt.Sprintf(`set +x; git config -l | sed 's/^/%s/g'`, prefix)
 		case shells.SNPwsh, shells.SNPowershell:
 			return fmt.Sprintf(`(git config -l) -replace '^','%s'`, prefix)
 		default:
