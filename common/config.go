@@ -2080,6 +2080,16 @@ func (c *RunnerCredentials) GetURL() string {
 	return c.URL
 }
 
+func (c *RunnerCredentials) WarnOnLegacyCIURL() {
+	if strings.HasSuffix(strings.TrimRight(c.URL, "/"), "/ci") {
+		c.Log().Warning("The runner URL contains a legacy '/ci' suffix. " +
+			"This suffix is deprecated and should be removed from the configuration. " +
+			"Git submodules may fail to clone with authentication errors if this suffix is present. " +
+			"Please update the 'url' field in your config.toml to remove the '/ci' suffix. " +
+			"See https://docs.gitlab.com/runner/configuration/advanced-configuration.html#legacy-ci-url-suffix for more information.")
+	}
+}
+
 func (c *RunnerCredentials) GetTLSCAFile() string {
 	return c.TLSCAFile
 }
@@ -2329,6 +2339,9 @@ func (c *Config) LoadConfig(configFile string) error {
 }
 
 func (c *RunnerConfig) loadConfig(globalCfg *Config) error {
+	// Warn about legacy /ci suffix in URL
+	c.WarnOnLegacyCIURL()
+
 	if c.Machine != nil {
 		err := c.Machine.CompilePeriods()
 		if err != nil {
