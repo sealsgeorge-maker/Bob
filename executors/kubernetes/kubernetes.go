@@ -2007,6 +2007,7 @@ func (s *executor) setupBuildPod(ctx context.Context, initContainers []api.Conta
 	}
 
 	s.Build.PodName = s.pod.GetName()
+	s.Build.ContainerName = buildContainerName
 
 	ownerReferences := s.buildPodReferences()
 	err = s.setOwnerReferencesForResources(ctx, ownerReferences)

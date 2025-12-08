@@ -216,7 +216,7 @@ func (s *commandExecutor) requestBuildContainer() (*container.InspectResponse, e
 		return nil, err
 	}
 
-	s.Build.PodName = s.buildContainer.Name
+	s.Build.ContainerName = s.buildContainer.Name
 
 	err = s.changeFilesOwnership()
 	if err != nil {

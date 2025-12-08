@@ -7,10 +7,11 @@ package api
 type ConfigExecOutput struct {
 	Driver *DriverInfo `json:"driver,omitempty"`
 
-	Hostname  *string `json:"hostname,omitempty"`
-	PodName   *string `json:"pod_name,omitempty"`
-	BuildsDir *string `json:"builds_dir,omitempty"`
-	CacheDir  *string `json:"cache_dir,omitempty"`
+	Hostname      *string `json:"hostname,omitempty"`
+	PodName       *string `json:"pod_name,omitempty"`
+	ContainerName *string `json:"container_name,omitempty"`
+	BuildsDir     *string `json:"builds_dir,omitempty"`
+	CacheDir      *string `json:"cache_dir,omitempty"`
 
 	BuildsDirIsShared *bool `json:"builds_dir_is_shared,omitempty"`
 

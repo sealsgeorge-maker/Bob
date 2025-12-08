@@ -13,7 +13,6 @@ import (
 
 type machineDetails struct {
 	Name       string
-	PodName    string
 	Created    time.Time `yaml:"-"`
 	Used       time.Time `yaml:"-"`
 	UsedCount  int

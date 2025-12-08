@@ -121,6 +121,7 @@ type Build struct {
 	CacheDir         string         `json:"-" yaml:"-"`
 	Hostname         string         `json:"-" yaml:"-"`
 	PodName          string         `json:"-" yaml:"-"`
+	ContainerName    string         `json:"-" yaml:"-"`
 	Runner           *RunnerConfig  `json:"runner"`
 	ExecutorData     ExecutorData
 	ExecutorFeatures FeaturesInfo `json:"-" yaml:"-"`
@@ -234,6 +235,10 @@ func (b *Build) Log() *logrus.Entry {
 	// this is only set after the script stage has run
 	if b.PodName != "" {
 		l = l.WithField("pod_name", b.PodName)
+	}
+
+	if b.ContainerName != "" {
+		l = l.WithField("container_name", b.ContainerName)
 	}
 
 	return l
