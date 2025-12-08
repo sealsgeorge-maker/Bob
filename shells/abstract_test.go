@@ -24,6 +24,7 @@ import (
 
 	_ "gitlab.com/gitlab-org/gitlab-runner/cache/test"
 	"gitlab.com/gitlab-org/gitlab-runner/common"
+	"gitlab.com/gitlab-org/gitlab-runner/helpers"
 	"gitlab.com/gitlab-org/gitlab-runner/helpers/featureflags"
 	"gitlab.com/gitlab-org/gitlab-runner/helpers/tls"
 	url_helpers "gitlab.com/gitlab-org/gitlab-runner/helpers/url"
@@ -106,9 +107,11 @@ func TestWriteGitSSLConfig(t *testing.T) {
 			GitInfo: common.GitInfo{
 				RepoURL: "https://gitlab-ci-token:xxx@example.com:3443/project/repo.git",
 			},
-			TLSAuthCert: "TLS_CERT",
-			TLSAuthKey:  "TLS_KEY",
-			TLSCAChain:  "CA_CHAIN",
+			TLSData: common.TLSData{
+				CAChain:  "CA_CHAIN",
+				AuthCert: "TLS_CERT",
+				AuthKey:  "TLS_KEY",
+			},
 		},
 	}
 
@@ -556,7 +559,7 @@ func TestAbstractShell_handleGetSourcesStrategy(t *testing.T) {
 	const (
 		// The jobResponse is always a http(s) URL. If it were a `git@example.com/...` URL, go's url.Parse() would fail. To
 		// make the runner pull via SSH, `clone_url` would need to be used, to change from a http(s) URL to an SSH URL.
-		repoURI        = "https://user:pass@example.com/project/repo.git"
+		repoURI        = "https://gitlab-ci-token:pass@example.com/project/repo.git"
 		cleanedRepoURI = "https://example.com/project/repo.git"
 		repoHostURI    = "https://example.com"
 	)
@@ -574,6 +577,8 @@ func TestAbstractShell_handleGetSourcesStrategy(t *testing.T) {
 		m.EXPECT().Noticef("Created fresh repository.").Once()
 		m.EXPECT().Else().Once()
 		m.EXPECT().Command("git", "remote", "set-url", "origin", repoURI).Once()
+		calls := expectSetupExistingRepoConfig(m, externalGitConfigFile)
+		require.NotNil(t, calls)
 		m.EXPECT().EndIf().Once()
 
 		m.EXPECT().IfFile(".git/shallow").Once()
@@ -590,7 +595,7 @@ func TestAbstractShell_handleGetSourcesStrategy(t *testing.T) {
 			return nil
 		}
 		return [][2]string{
-			{"https://user:pass@example.com/project/repo.git", "https://example.com/project/repo.git"},
+			{"https://gitlab-ci-token:pass@example.com/project/repo.git", "https://example.com/project/repo.git"},
 		}
 	}
 
@@ -708,6 +713,7 @@ func TestAbstractShell_handleGetSourcesStrategy(t *testing.T) {
 								{Key: "GIT_CLONE_EXTRA_FLAGS", Value: tc.cloneExtraArgs},
 							},
 							JobRequestCorrelationID: "foobar",
+							Token:                   "pass",
 						},
 						BuildDir: tc.buildDir,
 					}
@@ -829,6 +835,9 @@ func TestAbstractShell_writeGetSourcesScript(t *testing.T) {
 						msw.EXPECT().Noticef("Created fresh repository.").Once()
 						msw.EXPECT().Else().Once()
 						msw.EXPECT().Command("git", "remote", "set-url", "origin", "https://repo-url/some/repo").Once()
+						// For existing repositories, include external git config
+						extConfigFile := path.Join("git-temp-dir", "some-gitlab-runner.external.conf")
+						expectSetupExistingRepoConfig(msw, extConfigFile)
 						msw.EXPECT().EndIf().Once()
 
 						msw.EXPECT().IfFile(".git/shallow").Once()
@@ -883,6 +892,9 @@ func TestAbstractShell_writeGetSourcesScript(t *testing.T) {
 						msw.EXPECT().Noticef("Created fresh repository.").Once()
 						msw.EXPECT().Else().Once()
 						msw.EXPECT().Command("git", "remote", "set-url", "origin", "https://repo-url/some/repo").Once()
+						// For existing repositories, include external git config
+						extConfigFile := path.Join("git-temp-dir", "some-gitlab-runner.external.conf")
+						expectSetupExistingRepoConfig(msw, extConfigFile)
 						msw.EXPECT().EndIf().Once()
 						msw.EXPECT().IfFile(".git/shallow").Once()
 						msw.EXPECT().Command("git", "-c", mock.Anything, "fetch", "origin", "--no-recurse-submodules", "--prune", "--quiet", "--unshallow").Once()
@@ -1307,6 +1319,10 @@ func TestGitFetchFlags(t *testing.T) {
 			mockWriter.EXPECT().Noticef("Created fresh repository.").Once()
 			mockWriter.EXPECT().Else().Once()
 			mockWriter.EXPECT().Command("git", "remote", "set-url", "origin", mock.Anything).Once()
+			// For existing repositories, include external git config
+			mockWriter.EXPECT().Join(gitDir, "config").Return(mock.Anything).Once()
+			mockWriter.EXPECT().EnvVariableKey(envVarExternalGitConfigFile).Return(mock.Anything).Once()
+			mockWriter.EXPECT().CommandArgExpand("git", "config", "--file", mock.Anything, "--replace-all", "include.path", mock.Anything, mock.Anything).Once()
 			mockWriter.EXPECT().EndIf().Once()
 
 			v := common.AppVersion
@@ -1478,7 +1494,12 @@ func TestAbstractShell_writeSubmoduleUpdateCmd(t *testing.T) {
 
 					expectSubmoduleCleanCommand()
 
+					mockWriter.EXPECT().Noticef("Configuring submodules to use parent git credentials...").Once()
+					mockWriter.EXPECT().EnvVariableKey("GLR_EXT_GIT_CONFIG_PATH").Return("$GLR_EXT_GIT_CONFIG_PATH").Once()
+					mockWriter.EXPECT().CommandArgExpand("git", append(expectedGitForEachArgsFn(), `git config --replace-all include.path '$GLR_EXT_GIT_CONFIG_PATH'`)...).Once()
+
 					mockWriter.EXPECT().IfCmd("git", "lfs", "version").Once()
+					mockWriter.EXPECT().Noticef("Pulling LFS files...").Once()
 					mockWriter.EXPECT().CommandArgExpand("git", slices.Concat(withExplicitSubmoduleCreds(), expectedGitForEachArgsFn(), []any{"git lfs pull"})...).Once()
 					mockWriter.EXPECT().EndIf().Once()
 
@@ -2624,7 +2645,12 @@ func TestAbstractShell_writeSubmoduleUpdateCmdPath(t *testing.T) {
 						cleanCmd.Once()
 					}).Twice()
 
+					mockWriter.EXPECT().Noticef("Configuring submodules to use parent git credentials...").Once()
+					mockWriter.EXPECT().EnvVariableKey("GLR_EXT_GIT_CONFIG_PATH").Return("$GLR_EXT_GIT_CONFIG_PATH").Once()
+					mockWriter.EXPECT().CommandArgExpand("git", "submodule", "foreach", `git config --replace-all include.path '$GLR_EXT_GIT_CONFIG_PATH'`).Once()
+
 					mockWriter.EXPECT().IfCmd("git", "lfs", "version").Once()
+					mockWriter.EXPECT().Noticef("Pulling LFS files...").Once()
 					mockWriter.EXPECT().CommandArgExpand("git", withExplicitSubmoduleCreds([]any{"submodule", "foreach", "git lfs pull"})...).Once()
 					mockWriter.EXPECT().EndIf().Once()
 
@@ -3563,6 +3589,20 @@ func expectIncludeExternalGitConfig(w *MockShellWriter, target, toInclude string
 	return calls
 }
 
+func expectSetupExistingRepoConfig(w *MockShellWriter, extConfigFile string) []*mock.Call {
+	gitConfigFile := path.Join(gitDir, "config")
+	baseName := path.Base(helpers.ToSlash(externalGitConfigFile))
+	pattern := regexp.QuoteMeta(baseName) + "$"
+
+	calls := []*mock.Call{
+		w.EXPECT().Join(gitDir, "config").Return(gitConfigFile).Once(),
+		w.EXPECT().EnvVariableKey(envVarExternalGitConfigFile).Return(extConfigFile).Once(),
+		w.EXPECT().CommandArgExpand("git", "config", "--file", gitConfigFile, "--replace-all", "include.path", extConfigFile, pattern).Once(),
+	}
+
+	return calls
+}
+
 func expectSetupExternalGitConfig(w *MockShellWriter, extConfFile string, withCredHelper bool, url string, insteadOfs ...[2]string) []*mock.Call {
 	calls := []*mock.Call{
 		w.EXPECT().RmFile(extConfFile).Once(),
@@ -3785,6 +3825,9 @@ func TestAbstractShell_writeGitCleanup(t *testing.T) {
 								sw.EXPECT().Noticef("Created fresh repository.").Once()
 								sw.EXPECT().Else().Once()
 								sw.EXPECT().Command("git", "remote", "set-url", "origin", "https://repo-url/some/repo").Once()
+								// For existing repositories, include external git config
+								extConfigFile := path.Join("git-temp-dir", "some-gitlab-runner.external.conf")
+								expectSetupExistingRepoConfig(sw, extConfigFile)
 								sw.EXPECT().EndIf().Once()
 
 								sw.EXPECT().IfFile(".git/shallow").Once()

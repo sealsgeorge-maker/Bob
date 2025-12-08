@@ -24,21 +24,21 @@ GitLab provides packages for the following supported versions of Linux distribut
 
 | Distribution | Supported Versions |
 |--------------|--------------------|
-| Debian | 14 Forky, 13 Trixie, 12 Bookworm, 11 Bullseye |
+| Debian | 15 Duke, 14 Forky, 13 Trixie, 12 Bookworm, 11 Bullseye |
 | LinuxMint | 22.1 Xia, 22 Wilma, 21.3 Virginia, 21.2 Victoria, 21.1 Vera, 21 Vanessa, 20.3 Una, 20.2 Uma, 20.1 Ulyssa, 20 Ulyana |
-| Raspbian | 14 Forky, 13 Trixie, 12 Bookworm, 11 Bullseye |
-| Ubuntu | 24.10 Oracular Oriole, 24.04 Lts Noble Numbat, 22.04 Jammy Jellyfish, 20.04 Focal Fossa, 18.04 Lts Bionic Beaver, 16.04 Lts Xenial Xerus |
+| Raspbian | 15 Duke, 14 Forky, 13 Trixie, 12 Bookworm, 11 Bullseye |
+| Ubuntu | 25.04 Plucky Puffin, 24.10 Oracular Oriole, 24.04 Lts Noble Numbat, 22.04 Jammy Jellyfish, 20.04 Focal Fossa, 18.04 Lts Bionic Beaver, 16.04 Lts Xenial Xerus |
 
 ### Rpm-based Distributions
 
 | Distribution | Supported Versions |
 |--------------|--------------------|
 | Amazon Linux | 2025, 2023, 2022, 2 |
-| Red Hat Enterprise Linux | 9, 8, 7 |
+| Red Hat Enterprise Linux | 10, 9, 8, 7 |
 | Fedora | 43, 42, 41, 40 |
-| Oracle Linux | 9, 8, 7, 6 |
+| Oracle Linux | 10, 9, 8, 7, 6 |
 | openSUSE | 16.0, 15.6, 15.5, 15.4, 15.3, 15.2, 15.1, 15.0 |
-| SUSE Linux Enterprise Server | 15.6, 15.5, 15.4, 15.3, 15.2, 12.5 |
+| SUSE Linux Enterprise Server | 15.7, 15.6, 15.5, 15.4, 15.3, 15.2, 12.5 |
 
 <!-- supported_os_versions_list_end -->
 
@@ -168,6 +168,38 @@ After completing the above steps, a runner can be started and can be used with y
 
 Make sure that you read the [FAQ](../faq/_index.md) section which describes
 some of the most common problems with GitLab Runner.
+
+## Helper images package
+
+The `gitlab-runner-helper-images` package contains pre-built helper container images that GitLab Runner uses during job execution.
+These images provide the necessary tools and utilities to clone repositories, upload artifacts, and manage caches.
+
+The `gitlab-runner-helper-images` package includes helper images for the following operating systems and architectures:
+
+Alpine-based images (latest):
+
+- `alpine-arm`
+- `alpine-arm64`
+- `alpine-riscv64`
+- `alpine-s390x`
+- `alpine-x86_64`
+- `alpine-x86_64-pwsh`
+
+Ubuntu-based images (24.04):
+
+- `ubuntu-arm`
+- `ubuntu-arm64`
+- `ubuntu-ppc64le`
+- `ubuntu-s390x`
+- `ubuntu-x86_64`
+- `ubuntu-x86_64-pwsh`
+
+### Automatic helper image download
+
+If a helper image for a specific operating system and architecture combination is not available on the host system,
+GitLab Runner automatically downloads the required image when needed. Manual installation is not required for architectures
+that are not included in the `gitlab-runner-helper-images package`. This automatic download ensures that the runner can support
+additional architectures (such as `loong64`) without requiring manual intervention or separate package installations.
 
 ## Upgrade GitLab Runner
 
