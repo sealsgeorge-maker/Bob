@@ -255,24 +255,124 @@ We track a lot of metrics for GitLab.com. As a large provider of cloud-based CI/
 into the system so we can debug issues. In most cases, self-managed runner fleets don't need to track the volume
 of metrics that we track with GitLab.com.
 
-Here are a few essential dashboards that you should use to monitor your runner fleet.
+#### Dashboard generation process
+
+Grafana only accepts JSON format, so the jsonnet-to-JSON conversion is a required step. The scripts in the
+[runbooks repository](https://gitlab.com/gitlab-com/runbooks/-/tree/master/dashboards) automate this process for GitLab infrastructure.
+
+The dashboard generation process converts `jsonnet` configuration files into JSON format that Grafana can consume:
+
+1. Create dashboards using the `jsonnet` configuration language (`.dashboard.jsonnet` files).
+1. Process `jsonnet` files to produce JSON output using the `jsonnet` library.
+1. Upload the resulting JSON files to Grafana (using API or UI).
+
+#### Available runner dashboards
+
+Here are a few essential dashboards that you should use to monitor your runner fleet:
 
 **Jobs started on runners**:
 
 - View an overview of the total jobs executed on your runner fleet for a selected time interval.
 - View trends in usage. You should analyze this dashboard weekly at a minimum.
-
-Correlate this data with metrics like job duration to determine if you need configuration changes or
-capacity upgrades to meet your CI/CD job performance SLOs.
+- Correlate this data with metrics like job duration to determine if you need configuration changes or
+  capacity upgrades to meet your CI/CD job performance SLOs.
 
 **Job duration**:
 
 - Analyze the performance and scaling of your runner fleet.
+- Identify performance bottlenecks and optimization opportunities.
 
 **Runner capacity**:
 
 - View the number of jobs being executed divided by the value of limit or concurrent.
 - Determine if there is still capacity to execute additional jobs.
+- Plan for capacity upgrades based on utilization trends.
+
+**Additional dashboards**:
+
+Additional dashboards include:
+
+- **Main Dashboard** (`main.dashboard.jsonnet`) - Overview of runner infrastructure and HAProxy metrics.
+- **Business Metrics** (`business-stats.dashboard.jsonnet`) - Job statistics, finished job minutes, and runner saturation.
+- **Autoscaling Algorithm** (`autoscaling-algorithm.dashboard.jsonnet`) - Visualization of autoscaling behavior and machine states.
+- **Queuing Overview** (`queuing-overview.dashboard.jsonnet`) - Job queue depth and wait times.
+- **Request Concurrency** (`request-concurrency.dashboard.jsonnet`) - Concurrent request analysis.
+- **Deployment** (`deployment.dashboard.jsonnet`) - Deployment-related metrics.
+- **Incident Dashboards** - Specialized dashboards for troubleshooting autoscaling, database, application, and runner manager issues.
+
+Each dashboard includes descriptions and context in the source `jsonnet` files to explain what metrics are being displayed.
+
+### Generate dashboards for your environment
+
+To generate the JSON dashboards locally:
+
+1. Clone the runbooks repository:
+
+   ```shell
+   git clone https://gitlab.com/gitlab-com/runbooks.git
+   cd runbooks/dashboards
+   ```
+
+1. Install dependencies (required once):
+
+   ```shell
+   # Install asdf and required plugins (go-jsonnet, jsonnet-bundler)
+   # See: https://gitlab.com/gitlab-com/runbooks/-/blob/master/README.md#developing-in-this-repo
+   jb install
+   ```
+
+1. Run the generation script:
+
+   ```shell
+   ./generate-dashboards.sh
+   ```
+
+1. Find the generated JSON files in `/dashboards/generated/ci-runners/`.
+
+1. Import into your Grafana instance:
+
+   - Go to **Dashboards** > **Import**.
+   - Upload or paste the JSON content.
+   - Configure [template variables](#template-variables).
+
+### Template Variables
+
+Dashboards use Grafana template variables to create reusable dashboard templates across different contexts:
+
+- Environments: For example, `production`, `staging`, `development`.
+- Stage: For example, `main`, `canary`.
+- Type: Varies by use case (for example, `ci`, `verify`).
+- (Optional) Shard: For distributed runner deployments.
+
+Organizations implementing these dashboards must adjust these variables to match their own environment structure.
+Update these in Grafana dashboard settings after import.
+
+### Supported runners
+
+These dashboards work with all GitLab Runner executor types:
+
+- Kubernetes
+- Shell
+- VM (Docker Machine)
+- Windows
+
+The metrics collection is executor-inde and available across all runner fleet types.
+
+### Customizing Dashboards
+
+If you need to modify dashboards for your environment:
+
+1. Edit the `.dashboard.jsonnet` files in the `dashboards/ci-runners/` directory.
+1. Use [Grafonnet library](https://grafana.github.io/grafonnet-lib/) syntax (built on Jsonnet).
+1. Test changes using the playground:
+
+   ```shell
+   ./test-dashboard.sh dashboards/ci-runners/your-dashboard.dashboard.jsonnet
+   ```
+
+1. Regenerate and deploy using `./generate-dashboards.sh`.
+
+For more information, see the [video guide on extending dashboards](https://www.youtube.com/watch?v=yZ2RiY_Akz0).
 
 ### Considerations for monitoring runners on Kubernetes
 
