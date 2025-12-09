@@ -4373,6 +4373,7 @@ func TestBuild_attemptExecuteStage(t *testing.T) {
 				JobResponse: JobResponse{
 					Variables: JobVariables{},
 				},
+				logger: buildlogger.New(nil, logrus.NewEntry(logger), buildlogger.Options{}),
 			}
 
 			// Initialize settings
@@ -4436,7 +4437,7 @@ func TestBuild_attemptExecuteStageWithRetryCallback(t *testing.T) {
 			name:                 "retry callback fails - stage skipped",
 			attempts:             2,
 			retryCallbackError:   true,
-			expectedRetryMessage: false,
+			expectedRetryMessage: true, // First attempt fails and prints retry message before callback error on attempt 1
 		},
 	}
 
@@ -4450,9 +4451,12 @@ func TestBuild_attemptExecuteStageWithRetryCallback(t *testing.T) {
 			executor := NewMockExecutor(t)
 			executor.On("Shell").Return(&ShellScriptInfo{Shell: "script-shell"}).Maybe()
 
-			// If callback succeeds, executor will be called
+			// If callback succeeds, executor will be called for all attempts
+			// If callback fails, it only fails after attempt 0, so executor runs once
 			if !tt.retryCallbackError {
 				executor.On("Run", mock.Anything).Return(errors.New("simulated failure")).Times(tt.attempts)
+			} else {
+				executor.On("Run", mock.Anything).Return(errors.New("simulated failure")).Once()
 			}
 
 			// Create build
@@ -4465,6 +4469,7 @@ func TestBuild_attemptExecuteStageWithRetryCallback(t *testing.T) {
 				JobResponse: JobResponse{
 					Variables: JobVariables{},
 				},
+				logger: buildlogger.New(nil, logrus.NewEntry(logger), buildlogger.Options{}),
 			}
 
 			build.initSettings()
@@ -4527,6 +4532,7 @@ func TestBuild_attemptExecuteStageExponentialBackoff(t *testing.T) {
 		JobResponse: JobResponse{
 			Variables: JobVariables{},
 		},
+		logger: buildlogger.New(nil, logrus.NewEntry(logger), buildlogger.Options{}),
 	}
 
 	build.initSettings()
