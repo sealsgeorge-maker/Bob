@@ -815,7 +815,8 @@ func (b *Build) attemptExecuteStage(
 			return nil
 		}
 
-		if b.IsFeatureFlagOn(featureflags.UseExponentialBackoffStageRetry) {
+		// Only retry if there are more attempts remaining
+		if attempt < attempts-1 && b.IsFeatureFlagOn(featureflags.UseExponentialBackoffStageRetry) {
 			duration := retry.Duration()
 			b.logger.Infoln(fmt.Sprintf("Retrying in %v", duration))
 			time.Sleep(duration)
