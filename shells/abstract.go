@@ -814,6 +814,7 @@ func (b *AbstractShell) writeRefspecFetchCmd(w ShellWriter, info common.ShellScr
 	build := info.Build
 	projectDir := build.FullProjectDir()
 	depth := build.GitInfo.Depth
+	sparsePaths := build.GetSparseCheckoutPaths()
 
 	if depth > 0 {
 		w.Noticef("Fetching changes with git depth set to %d...", depth)
@@ -823,13 +824,18 @@ func (b *AbstractShell) writeRefspecFetchCmd(w ShellWriter, info common.ShellScr
 
 	objectFormat := build.GetRepositoryObjectFormat()
 
+	initArgs := []string{"init", projectDir, "--template", templateDir}
 	if objectFormat != common.DefaultObjectFormat {
-		w.Command("git", "init", projectDir, "--template", templateDir, "--object-format", objectFormat)
-	} else {
-		w.Command("git", "init", projectDir, "--template", templateDir)
+		initArgs = append(initArgs, "--object-format", objectFormat)
 	}
+	w.Command("git", initArgs...)
 
 	w.Cd(projectDir)
+
+	// Configure sparse checkout before adding remote if paths are specified
+	if len(sparsePaths) > 0 {
+		b.writeSparseCheckoutCmd(w, sparsePaths)
+	}
 
 	// Add `git remote` or update existing
 	w.IfCmd("git", "remote", "add", "origin", remoteURL)
@@ -848,6 +854,11 @@ func (b *AbstractShell) writeRefspecFetchCmd(w ShellWriter, info common.ShellScr
 	fetchArgs = append(fetchArgs, build.GitInfo.Refspecs...)
 	if depth > 0 {
 		fetchArgs = append(fetchArgs, "--depth", strconv.Itoa(depth))
+	}
+
+	// Add filter for sparse checkout
+	if len(sparsePaths) > 0 {
+		fetchArgs = append(fetchArgs, "--filter=blob:none")
 	}
 
 	fetchArgs = append(fetchArgs, build.GetGitFetchFlags()...) //nolint:gocritic
@@ -888,6 +899,7 @@ func (b *AbstractShell) writeCloneRevisionCmd(w ShellWriter, info common.ShellSc
 	build := info.Build
 	projectDir := build.FullProjectDir()
 	depth := build.GitInfo.Depth
+	sparsePaths := build.GetSparseCheckoutPaths()
 
 	switch {
 	case depth > 0:
@@ -907,6 +919,11 @@ func (b *AbstractShell) writeCloneRevisionCmd(w ShellWriter, info common.ShellSc
 		cloneArgs = append(cloneArgs, "--depth", strconv.Itoa(depth))
 	}
 
+	// Add sparse and filter flags for sparse checkout
+	if len(sparsePaths) > 0 {
+		cloneArgs = append(cloneArgs, "--filter=blob:none", "--sparse")
+	}
+
 	if strings.HasPrefix(build.GitInfo.Ref, "refs/") {
 		cloneArgs = append(cloneArgs, "--revision", build.GitInfo.Ref)
 	} else if build.GitInfo.Ref != "" {
@@ -918,6 +935,11 @@ func (b *AbstractShell) writeCloneRevisionCmd(w ShellWriter, info common.ShellSc
 	w.Command("git", cloneArgs...)
 
 	w.Cd(projectDir)
+
+	// Configure sparse checkout paths after clone
+	if len(sparsePaths) > 0 {
+		b.writeSparseCheckoutCmd(w, sparsePaths)
+	}
 }
 
 // includeExternalGitConfig runs the git config command, to add a include.path setting to targetFile to include fileToInclude.
@@ -1046,6 +1068,31 @@ func (b *AbstractShell) writeCheckoutCmd(w ShellWriter, build *common.Build) {
 		cleanArgs := append([]string{"clean"}, cleanFlags...)
 		w.Command("git", cleanArgs...)
 	}
+}
+
+func (b *AbstractShell) writeSparseCheckoutCmd(w ShellWriter, paths []string) {
+	w.Noticef("Configuring sparse checkout with %d path(s)...", len(paths))
+
+	// Set the sparse checkout paths
+	args := append([]string{"sparse-checkout", "set"}, paths...)
+	w.Command("git", args...)
+}
+
+func (b *AbstractShell) writeSparseCheckoutCleanup(w ShellWriter, build *common.Build) {
+	projectDir := build.FullProjectDir()
+
+	// Only clean up sparse checkout if WE configured it
+	sparsePaths := build.GetSparseCheckoutPaths()
+	if len(sparsePaths) == 0 {
+		// We didn't configure sparse checkout, so don't clean it up
+		return
+	}
+
+	// We configured sparse checkout, so clean it up
+	w.IfDirectory(projectDir)
+	w.Cd(projectDir)
+	w.Command("git", "sparse-checkout", "disable")
+	w.EndIf()
 }
 
 func (b *AbstractShell) writeSubmoduleUpdateCmds(w ShellWriter, info common.ShellScriptInfo) error {
@@ -1692,6 +1739,9 @@ func (b *AbstractShell) writeCleanupScript(_ context.Context, w ShellWriter, inf
 	}
 
 	b.writeGitCleanup(w, info.Build)
+
+	// Clean up sparse checkout if we configured it
+	b.writeSparseCheckoutCleanup(w, info.Build)
 
 	w.RmFile(w.Join(info.Build.RootDir, BuildUidGidFile))
 

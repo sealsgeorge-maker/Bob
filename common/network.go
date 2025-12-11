@@ -324,15 +324,20 @@ const (
 )
 
 type GitInfo struct {
-	RepoURL          string         `json:"repo_url"`
-	RepoObjectFormat string         `json:"repo_object_format"`
-	Ref              string         `json:"ref"`
-	Sha              string         `json:"sha"`
-	BeforeSha        string         `json:"before_sha"`
-	RefType          GitInfoRefType `json:"ref_type"`
-	Refspecs         []string       `json:"refspecs"`
-	Depth            int            `json:"depth"`
-	Protected        *bool          `json:"protected"`
+	RepoURL          string               `json:"repo_url"`
+	RepoObjectFormat string               `json:"repo_object_format"`
+	Ref              string               `json:"ref"`
+	Sha              string               `json:"sha"`
+	BeforeSha        string               `json:"before_sha"`
+	RefType          GitInfoRefType       `json:"ref_type"`
+	Refspecs         []string             `json:"refspecs"`
+	Depth            int                  `json:"depth"`
+	Protected        *bool                `json:"protected"`
+	SparseCheckout   *SparseCheckoutPaths `json:"sparse_checkout,omitempty"`
+}
+
+type SparseCheckoutPaths struct {
+	Paths []string `json:"paths"`
 }
 
 type RunnerInfo struct {

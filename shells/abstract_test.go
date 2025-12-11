@@ -1097,6 +1097,101 @@ func TestAbstractShell_writeCleanupBuildDirectoryScript(t *testing.T) {
 	}
 }
 
+func TestSparseCheckout(t *testing.T) {
+	tests := map[string]struct {
+		sparsePaths []string
+	}{
+		"no sparse paths": {
+			sparsePaths: nil,
+		},
+		"empty sparse paths": {
+			sparsePaths: []string{},
+		},
+		"single sparse path": {
+			sparsePaths: []string{"src/"},
+		},
+		"multiple sparse paths": {
+			sparsePaths: []string{"src/", "docs/", "tests/"},
+		},
+	}
+
+	for name, test := range tests {
+		t.Run(name, func(t *testing.T) {
+			shell := AbstractShell{}
+
+			if len(test.sparsePaths) > 0 {
+				mockWriter := NewMockShellWriter(t)
+				mockWriter.On("Noticef", "Configuring sparse checkout with %d path(s)...", len(test.sparsePaths)).Once()
+
+				args := []interface{}{"git", "sparse-checkout", "set"}
+				for _, path := range test.sparsePaths {
+					args = append(args, path)
+				}
+				mockWriter.On("Command", args...).Once()
+
+				shell.writeSparseCheckoutCmd(mockWriter, test.sparsePaths)
+			}
+		})
+	}
+}
+
+func TestSparseCheckoutCleanup(t *testing.T) {
+	tests := map[string]struct {
+		sparsePaths           []string
+		projectDir            string
+		expectCleanupCommands bool
+	}{
+		"no sparse paths configured - no cleanup": {
+			sparsePaths:           nil,
+			projectDir:            "build/dir",
+			expectCleanupCommands: false,
+		},
+		"empty sparse paths - no cleanup": {
+			sparsePaths:           []string{},
+			projectDir:            "build/dir",
+			expectCleanupCommands: false,
+		},
+		"sparse paths configured - cleanup happens": {
+			sparsePaths:           []string{"src/"},
+			projectDir:            "build/dir",
+			expectCleanupCommands: true,
+		},
+		"multiple sparse paths configured - cleanup happens": {
+			sparsePaths:           []string{"src/", "docs/", "tests/"},
+			projectDir:            "build/dir",
+			expectCleanupCommands: true,
+		},
+	}
+
+	for name, test := range tests {
+		t.Run(name, func(t *testing.T) {
+			shell := AbstractShell{}
+
+			build := &common.Build{
+				JobResponse: common.JobResponse{
+					GitInfo: common.GitInfo{
+						SparseCheckout: &common.SparseCheckoutPaths{
+							Paths: test.sparsePaths,
+						},
+					},
+				},
+				BuildDir: test.projectDir,
+			}
+
+			mockWriter := NewMockShellWriter(t)
+
+			if test.expectCleanupCommands {
+				mockWriter.On("IfDirectory", test.projectDir).Once()
+				mockWriter.On("Cd", test.projectDir).Once()
+				mockWriter.On("Command", "git", "sparse-checkout", "disable").Once()
+				mockWriter.On("EndIf").Once()
+			}
+
+			shell.writeSparseCheckoutCleanup(mockWriter, build)
+		})
+	}
+}
+
 func TestGitCleanFlags(t *testing.T) {
 	tests := map[string]struct {
 		value string
@@ -3200,6 +3295,7 @@ func TestAbstractShell_writeCleanupScript(t *testing.T) {
 		cleanGitConfig       *bool
 		gitStrategy          string
 		shouldCleanGitConfig bool
+		sparsePaths          []string
 	}{
 		"shell": {
 			"no clean-git-config set": {
@@ -3212,6 +3308,10 @@ func TestAbstractShell_writeCleanupScript(t *testing.T) {
 			"clean-git-config explicitly disabled": {
 				cleanGitConfig:       &someFalse,
 				shouldCleanGitConfig: false,
+			},
+			"with sparse checkout configured": {
+				shouldCleanGitConfig: false,
+				sparsePaths:          []string{"src/", "docs/"},
 			},
 		},
 		"not-shell": {
@@ -3231,6 +3331,10 @@ func TestAbstractShell_writeCleanupScript(t *testing.T) {
 				cleanGitConfig:       &someFalse,
 				shouldCleanGitConfig: false,
 			},
+			"with sparse checkout configured": {
+				shouldCleanGitConfig: true,
+				sparsePaths:          []string{"src/"},
+			},
 		},
 	}
 
@@ -3246,6 +3350,11 @@ func TestAbstractShell_writeCleanupScript(t *testing.T) {
 									{Key: testVar2, Value: "test", File: false},
 									{Key: testVar3, Value: "test", File: true},
 									{Key: testVar4, Value: "test", File: false},
+								},
+								GitInfo: common.GitInfo{
+									SparseCheckout: &common.SparseCheckoutPaths{
+										Paths: test.sparsePaths,
+									},
 								},
 							},
 							Runner: &common.RunnerConfig{
@@ -3278,6 +3387,14 @@ func TestAbstractShell_writeCleanupScript(t *testing.T) {
 
 					if test.shouldCleanGitConfig {
 						expectGitConfigCleanup(mockShellWriter, "", false)
+					}
+
+					// Expect sparse checkout cleanup if sparse paths are configured
+					if len(test.sparsePaths) > 0 {
+						mockShellWriter.On("IfDirectory", "").Once()
+						mockShellWriter.On("Cd", "").Once()
+						mockShellWriter.On("Command", "git", "sparse-checkout", "disable").Once()
+						mockShellWriter.On("EndIf").Once()
 					}
 
 					mockShellWriter.On("RmFile", "/.gitlab-build-uid-gid").Once()
