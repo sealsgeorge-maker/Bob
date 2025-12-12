@@ -10,6 +10,7 @@ import (
 	"path"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -60,6 +61,13 @@ const (
 )
 
 var errUnknownGitStrategy = errors.New("unknown GIT_STRATEGY")
+
+// isWindows is defined as a variable (not a plain function) so tests can
+// temporarily override the OS detection logic and exercise Windows-specific
+// behavior on non-Windows hosts.
+var isWindows = func() bool {
+	return runtime.GOOS == "windows"
+}
 
 type stringQuoter func(string) string
 
@@ -288,7 +296,8 @@ func (b *AbstractShell) extractCacheOrFallbackCachesWrapper(
 	// the fallback key from CACHE_FALLBACK_KEY
 	blockProtectedFallback := func(key string) bool {
 		const blockedSuffix = "-protected"
-		allowed := !strings.HasSuffix(key, blockedSuffix)
+		effectiveKey := normalizeCacheKeyForSecurity(key)
+		allowed := !strings.HasSuffix(effectiveKey, blockedSuffix)
 		if !allowed {
 			w.Warningf("CACHE_FALLBACK_KEY %q not allowed to end in %q", key, blockedSuffix)
 		}
@@ -362,6 +371,22 @@ func sanitizeCacheKey(cacheKey string) (sanitizedKey string, err error) {
 	}
 
 	return key, nil
+}
+
+// normalizeCacheKeyForSecurity mirrors Windows filesystem semantics so security
+// checks operate on the same effective cache key that the OS will use. Windows
+// silently strips trailing dots and spaces when accessing files or directories,
+// which previously allowed `*-protected.` fallback keys to reach protected
+// caches. By trimming those runes before we enforce suffix policies, we ensure
+// protected caches stay isolated even on Windows runners.
+func normalizeCacheKeyForSecurity(key string) string {
+	if key == "" || !isWindows() {
+		return key
+	}
+
+	return strings.TrimRightFunc(key, func(r rune) bool {
+		return r == '.' || unicode.IsSpace(r)
+	})
 }
 
 func (b *AbstractShell) addExtractCacheCommand(
