@@ -1596,6 +1596,7 @@ func TestAbstractShell_extractCacheWithDefaultFallbackKey(t *testing.T) {
 		cacheType                string
 		cacheKey                 string
 		cacheFallbackKeyVarValue string
+		isWindowsFunc            func() bool
 		expectations             map[hashMode]expectations
 	}{
 		"using allowed key value": {
@@ -1674,6 +1675,23 @@ func TestAbstractShell_extractCacheWithDefaultFallbackKey(t *testing.T) {
 				withHashing: {
 					cacheKeys:   []string{"test-cache-key"},
 					warning:     []any{"CACHE_FALLBACK_KEY %q not allowed to end in %q", "main-protected", "-protected"},
+					usesEnvFile: []bool{true},
+				},
+			},
+		},
+		"windows trailing dot reserved suffix": {
+			cacheType:                "test",
+			cacheKey:                 "test-cache-key",
+			cacheFallbackKeyVarValue: "main-protected.",
+			isWindowsFunc:            func() bool { return true },
+			expectations: map[hashMode]expectations{
+				withoutHashing: {
+					cacheKeys: []string{"test-cache-key"},
+					warning:   []any{"CACHE_FALLBACK_KEY %q not allowed to end in %q", "main-protected.", "-protected"},
+				},
+				withHashing: {
+					cacheKeys:   []string{"test-cache-key"},
+					warning:     []any{"CACHE_FALLBACK_KEY %q not allowed to end in %q", "main-protected.", "-protected"},
 					usesEnvFile: []bool{true},
 				},
 			},
@@ -1792,6 +1810,12 @@ func TestAbstractShell_extractCacheWithDefaultFallbackKey(t *testing.T) {
 		t.Run(fmt.Sprintf("%s:%t", featureflags.HashCacheKeys, hashCacheKeys), func(t *testing.T) {
 			for tn, tc := range tests {
 				t.Run(tn, func(t *testing.T) {
+					origIsWindows := isWindows
+					if tc.isWindowsFunc != nil {
+						isWindows = tc.isWindowsFunc
+					}
+					t.Cleanup(func() { isWindows = origIsWindows })
+
 					runnerConfig := &common.RunnerConfig{
 						RunnerSettings: common.RunnerSettings{
 							Cache: &common.CacheConfig{
