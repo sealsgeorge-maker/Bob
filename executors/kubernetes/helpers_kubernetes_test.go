@@ -3,6 +3,7 @@ package kubernetes
 import (
 	"context"
 	"fmt"
+	"io"
 	"math/rand"
 	"os"
 	"testing"
@@ -17,6 +18,7 @@ import (
 
 	"gitlab.com/gitlab-org/gitlab-runner/common"
 	"gitlab.com/gitlab-org/gitlab-runner/helpers"
+	"gitlab.com/gitlab-org/gitlab-runner/session/proxy"
 )
 
 // GetKubeClientConfig is used to export the getKubeClientConfig function for integration tests
@@ -203,3 +205,20 @@ func (frc *FakeRESTClient) Verb(verb string) *rest.Request {
 }
 
 var _ rest.Interface = &FakeRESTClient{}
+
+type FakeProxyExecutor struct {
+	proxy.Requester
+
+	fakeStreamRequest io.ReadCloser
+	fakeStreamError   error
+}
+
+func (fpe *FakeProxyExecutor) Stream(ctx context.Context, req *rest.Request) (io.ReadCloser, error) {
+	return fpe.fakeStreamRequest, fpe.fakeStreamError
+}
+
+var _ proxy.Requester = &FakeProxyExecutor{}
+
+type TestProxyExecutor struct {
+	executor
+}

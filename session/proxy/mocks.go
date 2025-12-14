@@ -5,9 +5,12 @@
 package proxy
 
 import (
+	"context"
+	"io"
 	"net/http"
 
 	mock "github.com/stretchr/testify/mock"
+	"k8s.io/client-go/rest"
 )
 
 // NewMockPooler creates a new instance of MockPooler. It also registers a testing interface on the mock and a cleanup function to assert the mocks expectations.
@@ -171,5 +174,73 @@ func (_c *MockRequester_ProxyRequest_Call) Return() *MockRequester_ProxyRequest_
 
 func (_c *MockRequester_ProxyRequest_Call) RunAndReturn(run func(w http.ResponseWriter, r *http.Request, requestedURI string, port string, settings *Settings)) *MockRequester_ProxyRequest_Call {
 	_c.Run(run)
+	return _c
+}
+
+// Stream provides a mock function for the type MockRequester
+func (_mock *MockRequester) Stream(ctx context.Context, req *rest.Request) (io.ReadCloser, error) {
+	ret := _mock.Called(ctx, req)
+
+	if len(ret) == 0 {
+		panic("no return value specified for Stream")
+	}
+
+	var r0 io.ReadCloser
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, *rest.Request) (io.ReadCloser, error)); ok {
+		return returnFunc(ctx, req)
+	}
+	if returnFunc, ok := ret.Get(0).(func(context.Context, *rest.Request) io.ReadCloser); ok {
+		r0 = returnFunc(ctx, req)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).(io.ReadCloser)
+		}
+	}
+	if returnFunc, ok := ret.Get(1).(func(context.Context, *rest.Request) error); ok {
+		r1 = returnFunc(ctx, req)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// MockRequester_Stream_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'Stream'
+type MockRequester_Stream_Call struct {
+	*mock.Call
+}
+
+// Stream is a helper method to define mock.On call
+//   - ctx context.Context
+//   - req *rest.Request
+func (_e *MockRequester_Expecter) Stream(ctx interface{}, req interface{}) *MockRequester_Stream_Call {
+	return &MockRequester_Stream_Call{Call: _e.mock.On("Stream", ctx, req)}
+}
+
+func (_c *MockRequester_Stream_Call) Run(run func(ctx context.Context, req *rest.Request)) *MockRequester_Stream_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 context.Context
+		if args[0] != nil {
+			arg0 = args[0].(context.Context)
+		}
+		var arg1 *rest.Request
+		if args[1] != nil {
+			arg1 = args[1].(*rest.Request)
+		}
+		run(
+			arg0,
+			arg1,
+		)
+	})
+	return _c
+}
+
+func (_c *MockRequester_Stream_Call) Return(readCloser io.ReadCloser, err error) *MockRequester_Stream_Call {
+	_c.Call.Return(readCloser, err)
+	return _c
+}
+
+func (_c *MockRequester_Stream_Call) RunAndReturn(run func(ctx context.Context, req *rest.Request) (io.ReadCloser, error)) *MockRequester_Stream_Call {
+	_c.Call.Return(run)
 	return _c
 }
