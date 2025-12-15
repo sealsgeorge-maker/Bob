@@ -4,9 +4,11 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"time"
 
 	"gitlab.com/gitlab-org/gitlab-runner/common"
+	"gitlab.com/gitlab-org/gitlab-runner/session/terminal"
 )
 
 type executor struct {
@@ -15,6 +17,22 @@ type executor struct {
 	provider *provider
 	build    *common.Build
 	config   common.RunnerConfig
+}
+
+func (s *executor) Connect(ctx context.Context) (io.ReadWriteCloser, error) {
+	if connector, ok := s.Executor.(common.Connector); ok {
+		return connector.Connect(ctx)
+	}
+
+	return nil, common.ExecutorStepRunnerConnectNotSupported
+}
+
+func (e *executor) TerminalConnect() (terminal.Conn, error) {
+	if connector, ok := e.Executor.(terminal.InteractiveTerminal); ok {
+		return connector.TerminalConnect()
+	}
+
+	return nil, errors.New("executor does not have terminal")
 }
 
 func (e *executor) Prepare(options common.ExecutorPrepareOptions) (err error) {
