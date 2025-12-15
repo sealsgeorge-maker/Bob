@@ -1,7 +1,9 @@
 package machine
 
 import (
+	"context"
 	"errors"
+	"io"
 	"time"
 
 	"github.com/sirupsen/logrus"
@@ -24,6 +26,10 @@ type machineExecutor struct {
 	config   common.RunnerConfig
 
 	currentStage common.ExecutorStage
+}
+
+func (s *machineExecutor) Connect(ctx context.Context) (io.ReadWriteCloser, error) {
+	return s.executor.(common.Connector).Connect(ctx)
 }
 
 func (e *machineExecutor) log() (log *logrus.Entry) {
