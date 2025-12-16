@@ -13,7 +13,6 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/fullsailor/pkcs7"
 	"github.com/sirupsen/logrus"
 )
 
@@ -59,16 +58,6 @@ func decodeCertificate(data []byte) (*x509.Certificate, error) {
 	cert, err := x509.ParseCertificate(data)
 	if err == nil {
 		return cert, nil
-	}
-
-	p, err := pkcs7.Parse(data)
-	if err == nil {
-		// pkcs7.Parse() can return a nil payload if no certs were decoded
-		if p == nil || len(p.Certificates) == 0 {
-			return nil, nil
-		}
-
-		return p.Certificates[0], nil
 	}
 
 	return nil, &ErrorInvalidCertificate{inner: err}

@@ -68,12 +68,6 @@ func TestDecodeCertificate(t *testing.T) {
 	testX509Certificate, err := x509.ParseCertificate(decodedPEMx509Data)
 	require.NoError(t, err)
 
-	block, _ = pem.Decode([]byte(testCertPKCS7))
-	decodedPEMPKCS7Data := block.Bytes
-
-	emptyBlock, _ := pem.Decode([]byte(testEmptyCertPKCS7))
-	emptyPEMPKCS7Data := emptyBlock.Bytes
-
 	tests := map[string]struct {
 		data                []byte
 		expectedError       string
@@ -81,7 +75,7 @@ func TestDecodeCertificate(t *testing.T) {
 	}{
 		"invalid data": {
 			data:                []byte("test"),
-			expectedError:       "invalid certificate: ber2der: BER tag length is more than available data",
+			expectedError:       "invalid certificate: x509: malformed certificate",
 			expectedCertificate: nil,
 		},
 		"invalid PEM type": {
@@ -98,16 +92,6 @@ func TestDecodeCertificate(t *testing.T) {
 			data:                decodedPEMx509Data,
 			expectedError:       "",
 			expectedCertificate: testX509Certificate,
-		},
-		"decoded PEM pkcs7 data": {
-			data:                decodedPEMPKCS7Data,
-			expectedError:       "",
-			expectedCertificate: testX509Certificate,
-		},
-		"empty PEM pkcs7 data": {
-			data:                emptyPEMPKCS7Data,
-			expectedError:       "",
-			expectedCertificate: nil,
 		},
 	}
 
