@@ -1284,6 +1284,7 @@ func (s *executor) forwardLogLine(w io.Writer, lineData logLineData) {
 	s.remoteStageStatus = status
 	s.remoteStageStatusMutex.Unlock()
 
+	s.state.setOffset(lineData.offset)
 	if status.IsExited() {
 		s.remoteProcessTerminated <- status
 	}
