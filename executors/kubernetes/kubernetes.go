@@ -817,6 +817,7 @@ func (s *executor) runWithAttach(cmd common.ExecutorCommand) error {
 			}).Info("Received quit signal for resumable job, skipping resource cleanup")
 			s.BuildLogger.Debugln("Terminating Kubernetes executor job without cancellation...")
 			s.skipResourcesCleanup = true
+			s.processLogs
 			return nil
 		}
 
@@ -1174,22 +1175,22 @@ func (s *executor) processLogs(ctx context.Context) {
 
 	linesForwarded := 0
 	var lastForwardedOffset int64 = -1
-	
+
 	for {
 		select {
 		case <-ctx.Done():
 			s.Build.Log().WithFields(logrus.Fields{
-				"lines_forwarded":      linesForwarded,
+				"lines_forwarded":       linesForwarded,
 				"last_forwarded_offset": lastForwardedOffset,
-				"operation":            "processLogs_context_done",
+				"operation":             "processLogs_context_done",
 			}).Debug("Log processing context cancelled")
 			return
 		case line, ok := <-logsCh:
 			if !ok {
 				s.Build.Log().WithFields(logrus.Fields{
-					"lines_forwarded":      linesForwarded,
+					"lines_forwarded":       linesForwarded,
 					"last_forwarded_offset": lastForwardedOffset,
-					"operation":            "processLogs_channel_closed",
+					"operation":             "processLogs_channel_closed",
 				}).Debug("Log channel closed, stopping log processing")
 				return
 			}
@@ -1204,18 +1205,17 @@ func (s *executor) processLogs(ctx context.Context) {
 				}).Warning("Large offset gap detected in log forwarding - potential missing logs")
 			}
 
-			s.state.setOffset(line.offset)
-			s.forwardLogLine(logger, line.line)
-			
+			s.forwardLogLine(logger, line)
+
 			linesForwarded++
 			lastForwardedOffset = line.offset
-			
+
 			// Log periodic progress for debugging
 			if linesForwarded%100 == 0 {
 				s.Build.Log().WithFields(logrus.Fields{
-					"lines_forwarded":      linesForwarded,
-					"current_offset":       line.offset,
-					"operation":            "processLogs_progress",
+					"lines_forwarded": linesForwarded,
+					"current_offset":  line.offset,
+					"operation":       "processLogs_progress",
 				}).Debug("Log forwarding progress update")
 			}
 		case err, ok := <-errCh:
@@ -1254,8 +1254,9 @@ func (s *executor) listenForCommandExit() chan error {
 	return errCh
 }
 
-func (s *executor) forwardLogLine(w io.Writer, line string) {
+func (s *executor) forwardLogLine(w io.Writer, lineData logLineData) {
 	var status shells.StageCommandStatus
+	line := lineData.line
 	if !status.TryUnmarshal(line) {
 		bytesWritten, err := w.Write([]byte(line))
 		if err != nil {
@@ -1274,6 +1275,7 @@ func (s *executor) forwardLogLine(w io.Writer, line string) {
 			}).Debug("Successfully wrote log line to BuildLogger")
 		}
 
+		s.state.setOffset(lineData.offset)
 		return
 	}
 
