@@ -277,8 +277,8 @@ func (m *manager) Binds() []string {
 }
 
 // withProtected returns a string with a specific suffix when the config states, we are running against a protected
-// ref. Main use is to build up volume names / mount sources, to keep cache volumes for protected & unprotected
-// separated.
+// ref, or when any of the cache keys includes the `-protected` suffix.
+// See https://gitlab.com/gitlab-org/gitlab/-/work_items/494478.
 func (m *manager) withProtected(s string) string {
 	if !m.config.Protected {
 		return s
