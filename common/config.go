@@ -909,6 +909,10 @@ func (c *KubernetesConfig) getCapabilities(defaultCapDrop []string) *api.Capabil
 }
 
 func buildCapabilities(enabled map[string]bool) *api.Capabilities {
+	if enabled == nil || len(enabled) < 1 {
+		return nil
+	}
+
 	capabilities := new(api.Capabilities)
 
 	for c, add := range enabled {
@@ -967,26 +971,22 @@ func (c *KubernetesConfig) GetContainerSecurityContext(
 }
 
 func mergeCapabilitiesAddDrop(capabilities ...*api.Capabilities) *api.Capabilities {
-	merged := &api.Capabilities{}
+	enabled := make(map[string]bool)
 	for _, c := range capabilities {
 		if c == nil {
 			continue
 		}
 
-		if c.Add != nil {
-			merged.Add = c.Add
+		for _, v := range c.Add {
+			enabled[string(v)] = true
 		}
 
-		if c.Drop != nil {
-			merged.Drop = c.Drop
+		for _, v := range c.Drop {
+			enabled[string(v)] = false
 		}
 	}
 
-	if merged.Add == nil && merged.Drop == nil {
-		return nil
-	}
-
-	return merged
+	return buildCapabilities(enabled)
 }
 
 func getContainerSecurityContextEffectiveFlagValue(containerValue, fallbackValue *bool) *bool {
