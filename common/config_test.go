@@ -3592,3 +3592,84 @@ func TestConfig_Validate(t *testing.T) {
 		})
 	}
 }
+
+func TestMergeCapabilitiesAddDrop(t *testing.T) {
+	const (
+		capA api.Capability = "A"
+		capB api.Capability = "B"
+		capC api.Capability = "C"
+		capD api.Capability = "D"
+		capE api.Capability = "E"
+	)
+
+	tests := map[string]struct {
+		input  []*api.Capabilities
+		assert func(t *testing.T, capabilities *api.Capabilities)
+	}{
+		"empty input": {
+			assert: func(t *testing.T, capabilities *api.Capabilities) {
+				assert.Nil(t, capabilities)
+			},
+		},
+		"single input": {
+			input: []*api.Capabilities{
+				{
+					Add:  []api.Capability{capA, capB},
+					Drop: []api.Capability{capC, capD},
+				},
+			},
+			assert: func(t *testing.T, capabilities *api.Capabilities) {
+				require.NotNil(t, capabilities)
+				assert.Contains(t, capabilities.Add, capA)
+				assert.Contains(t, capabilities.Add, capB)
+				assert.Contains(t, capabilities.Drop, capC)
+				assert.Contains(t, capabilities.Drop, capD)
+			},
+		},
+		"single input followed by empty input": {
+			input: []*api.Capabilities{
+				{
+					Add:  []api.Capability{capA, capB},
+					Drop: []api.Capability{capC, capD},
+				},
+				nil,
+			},
+			assert: func(t *testing.T, capabilities *api.Capabilities) {
+				require.NotNil(t, capabilities)
+				assert.Contains(t, capabilities.Add, capA)
+				assert.Contains(t, capabilities.Add, capB)
+				assert.Contains(t, capabilities.Drop, capC)
+				assert.Contains(t, capabilities.Drop, capD)
+			},
+		},
+		"conflicting definitions": {
+			input: []*api.Capabilities{
+				{
+					Add:  []api.Capability{capA, capB, capD},
+					Drop: []api.Capability{capC},
+				},
+				{
+					Add:  []api.Capability{capC, capE},
+					Drop: []api.Capability{capD},
+				},
+			},
+			assert: func(t *testing.T, capabilities *api.Capabilities) {
+				require.NotNil(t, capabilities)
+
+				assert.Contains(t, capabilities.Add, capA)
+				assert.Contains(t, capabilities.Add, capB)
+				assert.Contains(t, capabilities.Add, capC)
+				assert.Contains(t, capabilities.Add, capE)
+
+				assert.Contains(t, capabilities.Drop, capD)
+			},
+		},
+	}
+
+	for tn, tt := range tests {
+		t.Run(tn, func(t *testing.T) {
+			require.NotNil(t, tt.assert)
+			tt.assert(t, mergeCapabilitiesAddDrop(tt.input...))
+		})
+	}
+}
