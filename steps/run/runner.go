@@ -22,22 +22,15 @@ type Runner struct {
 type Option func(*Runner) error
 
 type Config struct {
-	WorkingDir         string
-	CacheDir           string
-	ArchiverStagingDir string
-	Shell              string
-	Timeout            time.Duration
-	ID                 int64
-	Token              string
-	BaseURL            string
-	Env                map[string]string
+	WorkingDir string
+	Shell      string
+	Timeout    time.Duration
+	ID         int64
+	Token      string
+	BaseURL    string
+	Env        map[string]string
 
-	GetSources       stages.GetSources
-	CacheExtract     []stages.CacheExtract
-	ArtifactExtract  []stages.ArtifactDownload
-	Steps            []stages.Step
-	CacheArchive     []stages.CacheArchive
-	ArtifactsArchive []stages.ArtifactUpload
+	Steps []stages.Step
 }
 
 func New(options ...Option) (*Runner, error) {
@@ -71,8 +64,6 @@ func New(options ...Option) (*Runner, error) {
 			BaseURL: config.BaseURL,
 		},
 		WorkingDir: config.WorkingDir,
-		CacheDir:   config.CacheDir,
-		StagingDir: config.ArchiverStagingDir,
 		Shell:      config.Shell,
 		Timeout:    config.Timeout,
 		Env:        config.Env,
@@ -86,56 +77,7 @@ func New(options ...Option) (*Runner, error) {
 	}, nil
 }
 
-func (r *Runner) section(ctx context.Context, name string, fn func(context.Context, *env.Env) error) error {
-	const clear = "\033[0K"
-
-	fmt.Fprintf(r.env.Stdout, "section_start:%d:%s\r\033[0K", time.Now().Unix(), name)
-	defer func() {
-		fmt.Fprintf(r.env.Stdout, "section_end:%d:%s\r\033[0K", time.Now().Unix(), name)
-	}()
-
-	return fn(ctx, r.env)
-}
-
 func (r *Runner) Run(ctx context.Context) error {
-	if err := r.Prepare(context.Background()); err != nil {
-		return err
-	}
-
-	if err := r.Steps(context.Background()); err != nil {
-		return err
-	}
-
-	if err := r.Finalize(context.Background()); err != nil {
-		return err
-	}
-
-	return nil
-}
-
-func (r *Runner) Prepare(ctx context.Context) error {
-	if err := r.section(ctx, "get_sources", r.config.GetSources.Run); err != nil {
-		return fmt.Errorf("fetching sources: %w", err)
-	}
-
-	for _, cache := range r.config.CacheExtract {
-		if err := r.section(ctx, "restore_cache", cache.Run); err != nil {
-			// only log err
-			_ = err
-		}
-	}
-
-	for _, artifact := range r.config.ArtifactExtract {
-		if err := r.section(ctx, "download_artifacts", artifact.Run); err != nil {
-			// only log err
-			_ = err
-		}
-	}
-
-	return nil
-}
-
-func (r *Runner) Steps(ctx context.Context) error {
 	successful := true
 
 	for idx, step := range r.config.Steps {
@@ -162,19 +104,11 @@ func (r *Runner) Steps(ctx context.Context) error {
 	return nil
 }
 
-func (r *Runner) Finalize(ctx context.Context) error {
-	for _, cache := range r.config.CacheArchive {
-		if err := r.section(ctx, "archive_cache", cache.Run); err != nil {
-			// only log err
-			_ = err
-		}
-	}
+func (r *Runner) section(ctx context.Context, name string, fn func(context.Context, *env.Env) error) error {
+	fmt.Fprintf(r.env.Stdout, "section_start:%d:%s\r\033[0K", time.Now().Unix(), name)
+	defer func() {
+		fmt.Fprintf(r.env.Stdout, "section_end:%d:%s\r\033[0K", time.Now().Unix(), name)
+	}()
 
-	for _, artifact := range r.config.ArtifactsArchive {
-		if err := r.section(ctx, "upload_artifacts", artifact.Run); err != nil {
-			return fmt.Errorf("archiving artifact: %w", err)
-		}
-	}
-
-	return nil
+	return fn(ctx, r.env)
 }

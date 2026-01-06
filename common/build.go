@@ -19,7 +19,6 @@ import (
 
 	"github.com/jpillora/backoff"
 	"github.com/sirupsen/logrus"
-
 	"gitlab.com/gitlab-org/gitlab-runner/common/buildlogger"
 	"gitlab.com/gitlab-org/gitlab-runner/helpers"
 	"gitlab.com/gitlab-org/gitlab-runner/helpers/dns"
@@ -29,6 +28,7 @@ import (
 	"gitlab.com/gitlab-org/gitlab-runner/session"
 	"gitlab.com/gitlab-org/gitlab-runner/session/proxy"
 	"gitlab.com/gitlab-org/gitlab-runner/session/terminal"
+	"gitlab.com/gitlab-org/gitlab-runner/steps/builder"
 )
 
 type BuildRuntimeState string
@@ -662,6 +662,7 @@ func (b *Build) executeUserScripts(ctx context.Context, trace JobTrace, executor
 		if s.Name == StepNameAfterScript {
 			continue
 		}
+
 		err = b.executeStage(scriptCtx, StepToBuildStage(s), executor)
 		if err != nil {
 			break

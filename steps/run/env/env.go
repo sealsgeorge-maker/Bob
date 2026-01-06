@@ -13,8 +13,6 @@ type Env struct {
 	Credentials cicdclient.Credentials
 
 	WorkingDir string
-	CacheDir   string
-	StagingDir string
 	Shell      string
 	Timeout    time.Duration
 
