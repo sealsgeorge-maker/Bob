@@ -603,6 +603,8 @@ github.com/yuin/goldmark v1.3.5/go.mod h1:mwnBkeHKe2W/ZEtQ+71ViKU8L12m81fl3OWwC1
 github.com/yuin/goldmark v1.4.13/go.mod h1:6yULJ656Px+3vBD8DxQVa3kxgyrAnzto9xy5taEt/CY=
 gitlab.com/ajwalker/phrasestream v0.0.0-20250306164532-3b0af7cb1452 h1:ZIGEFZTBq5+/3xCDOmgY7j/x+P3bDqwuM/dN7yHxLBU=
 gitlab.com/ajwalker/phrasestream v0.0.0-20250306164532-3b0af7cb1452/go.mod h1:VavCDRKaiqpuBytdiBVNw0+y7j3dw8Trt+96cj1A6uw=
+gitlab.com/fiveturns/cicdclient v0.0.0-20250926103103-463546f8632d h1:iGTGXmPacUGSF5A6QljgDXbnby0Qg14FJ8DQ1EfmZ+s=
+gitlab.com/fiveturns/cicdclient v0.0.0-20250926103103-463546f8632d/go.mod h1:zJMBT/XcSpzg7pSQuKmVNWnJkN2fLG4Qnrgy9eFkOsY=
 gitlab.com/gitlab-org/fleeting/fleeting v0.0.0-20250910083154-db769f38ab21 h1:1I1Z+GtN1n+PkxO149sIchgqp3g4UZyKjRM8bkTY/I0=
 gitlab.com/gitlab-org/fleeting/fleeting v0.0.0-20250910083154-db769f38ab21/go.mod h1:r7XJx6rZ+e2cZTvz8O9dsoDzF0Hf8mxP3+tmfNGMC3Q=
 gitlab.com/gitlab-org/fleeting/fleeting-artifact v0.0.0-20241018172108-3f6e6586dc5c h1:ID20OmwvHB4e/563Vqko57tgkp14yUw3aNs/C9WqBao=
