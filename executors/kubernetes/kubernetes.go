@@ -3276,20 +3276,46 @@ func IsKubernetesPodContainerError(err error) bool {
 }
 
 // Use 'gitlab-runner check-health' to wait until any/all configured services are healthy.
+// NOTE: Unlike the Docker executor, there is no WaitForServicesTimeout configuration.
+// The health check will continue indefinitely until either:
+//   - All services become healthy, OR
+//   - The build context is cancelled (e.g., job timeout)
 func (s *executor) waitForServices(ctx context.Context) error {
-	portArgs := ""
+	// Build command arguments as a slice for safety
+	args := []string{"gitlab-runner-helper", "health-check"}
+
+	hasHealthChecks := false
 	for _, name := range s.options.getSortedServiceNames() {
 		service := s.options.Services[name]
-		port := service.Variables.Get("HEALTHCHECK_TCP_PORT")
-		if port == "" {
-			continue
+		var ports []string
+
+		// Check if explicit HEALTHCHECK_TCP_PORT is set
+		if port := service.Variables.Get("HEALTHCHECK_TCP_PORT"); port != "" {
+			// Validate port is numeric
+			if _, err := strconv.ParseUint(port, 10, 16); err != nil {
+				s.BuildLogger.Warningln(fmt.Sprintf(
+					"Invalid HEALTHCHECK_TCP_PORT value '%s' for service %s: %v",
+					port, name, err))
+				continue
+			}
+			ports = []string{port}
+		} else if len(service.Ports) > 0 {
+			// No explicit port set, use all ports from service definition
+			for _, p := range service.Ports {
+				ports = append(ports, strconv.Itoa(p.Number))
+			}
 		}
-		portArgs += fmt.Sprintf("--port '%s' ", port)
+
+		// If this service has health check ports, add as a port-group
+		if len(ports) > 0 {
+			args = append(args, "--port-group", strings.Join(ports, ","))
+			hasHealthChecks = true
+		}
 	}
-	if portArgs == "" {
+
+	if !hasHealthChecks {
 		return nil
 	}
-	command := "gitlab-runner-helper health-check " + portArgs
 
 	var err error
 	if s.Build.IsFeatureFlagOn(featureflags.UseLegacyKubernetesExecutionStrategy) {
@@ -3307,8 +3333,9 @@ func (s *executor) waitForServices(ctx context.Context) error {
 	defer stdout.Close()
 	defer stderr.Close()
 
+	// Pass command directly as slice (no shell escaping needed)
 	select {
-	case err := <-s.runInContainerWithExec(ctx, helperContainerName, s.BuildShell.DockerCommand, command, stdout, stderr):
+	case err := <-s.runInContainerWithExec(ctx, helperContainerName, args, "", stdout, stderr):
 		s.BuildLogger.Debugln(fmt.Sprintf("Container helper exited with error: %v", err))
 		var exitError exec.CodeExitError
 		if err != nil && errors.As(err, &exitError) {
