@@ -3493,31 +3493,71 @@ func IsKubernetesPodContainerError(err error) bool {
 }
 
 // Use 'gitlab-runner check-health' to wait until any/all configured services are healthy.
+// NOTE: Unlike the Docker executor, there is no WaitForServicesTimeout configuration.
+// The health check will continue indefinitely until either:
+//   - All services become healthy, OR
+//   - The build context is cancelled (e.g., job timeout)
 func (s *executor) waitForServices(ctx context.Context) error {
-	portArgs := ""
-	for _, name := range s.options.getSortedServiceNames() {
-		service := s.options.Services[name]
-		port := service.Variables.Get("HEALTHCHECK_TCP_PORT")
-		if port == "" {
-			continue
-		}
-		portArgs += fmt.Sprintf("--port '%s' ", port)
-	}
-	if portArgs == "" {
+	args := s.buildHealthCheckArgs()
+	if args == nil {
 		return nil
 	}
-	command := "gitlab-runner-helper health-check " + portArgs
 
-	var err error
-	if s.Build.IsFeatureFlagOn(featureflags.UseLegacyKubernetesExecutionStrategy) {
-		err = s.setupPodLegacy(ctx)
-	} else {
-		err = s.ensurePodsConfigured(ctx)
-	}
-	if err != nil {
+	if err := s.ensurePodsReady(ctx); err != nil {
 		return err
 	}
 
+	return s.runHealthCheck(ctx, args)
+}
+
+func (s *executor) buildHealthCheckArgs() []string {
+	args := []string{"gitlab-runner-helper", "health-check"}
+	hasHealthChecks := false
+
+	for _, name := range s.options.getSortedServiceNames() {
+		ports := s.getServiceHealthCheckPorts(name)
+		if len(ports) > 0 {
+			args = append(args, "--port-group", strings.Join(ports, ","))
+			hasHealthChecks = true
+		}
+	}
+
+	if !hasHealthChecks {
+		return nil
+	}
+	return args
+}
+
+func (s *executor) getServiceHealthCheckPorts(name string) []string {
+	service := s.options.Services[name]
+
+	// Check if explicit HEALTHCHECK_TCP_PORT is set
+	if port := service.Variables.Get("HEALTHCHECK_TCP_PORT"); port != "" {
+		if _, err := strconv.ParseUint(port, 10, 16); err != nil {
+			s.BuildLogger.Warningln(fmt.Sprintf(
+				"Invalid HEALTHCHECK_TCP_PORT value '%s' for service %s: %v",
+				port, name, err))
+			return nil
+		}
+		return []string{port}
+	}
+
+	// No explicit port set, use all ports from service definition
+	var ports []string
+	for _, p := range service.Ports {
+		ports = append(ports, strconv.Itoa(p.Number))
+	}
+	return ports
+}
+
+func (s *executor) ensurePodsReady(ctx context.Context) error {
+	if s.Build.IsFeatureFlagOn(featureflags.UseLegacyKubernetesExecutionStrategy) {
+		return s.setupPodLegacy(ctx)
+	}
+	return s.ensurePodsConfigured(ctx)
+}
+
+func (s *executor) runHealthCheck(ctx context.Context, args []string) error {
 	podStatusCh := s.watchPodStatus(ctx, &podContainerStatusChecker{})
 
 	stdout, stderr := s.getExecutorIoWriters()
@@ -3525,21 +3565,19 @@ func (s *executor) waitForServices(ctx context.Context) error {
 	defer stderr.Close()
 
 	select {
-	case err := <-s.runInContainerWithExec(ctx, helperContainerName, s.BuildShell.DockerCommand, command, stdout, stderr):
+	case err := <-s.runInContainerWithExec(ctx, helperContainerName, args, "", stdout, stderr):
 		s.BuildLogger.Debugln(fmt.Sprintf("Container helper exited with error: %v", err))
 		var exitError exec.CodeExitError
 		if err != nil && errors.As(err, &exitError) {
 			return &common.BuildError{Inner: err, ExitCode: common.NormalizeExitCode(exitError.ExitStatus())}
 		}
+		return err
 	case err := <-podStatusCh:
 		s.BuildLogger.Println("Health check aborted due to error: ", err.Error())
 		return err
-
 	case <-ctx.Done():
 		return fmt.Errorf("health check aborted")
 	}
-
-	return nil
 }
 
 func (s *executor) getExecutorIoWriters() (io.WriteCloser, io.WriteCloser) {
