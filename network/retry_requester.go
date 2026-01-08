@@ -2,6 +2,7 @@ package network
 
 import (
 	"fmt"
+	"io"
 	"net/http"
 	"strconv"
 	"strings"
@@ -81,8 +82,13 @@ func (r *retryRequester) Do(req *http.Request) (res *http.Response, err error) {
 		}
 
 		if !shouldRetryRequest(res) {
+			// Caller is responsible for closing the final successful response body
 			return res, nil
 		}
+
+		// Close and drain the response body before retrying to prevent FD accumulation
+		_, _ = io.Copy(io.Discard, io.LimitReader(res.Body, 1025*1025))
+		_ = res.Body.Close()
 
 		waitTime := r.calculateWaitTime(res, bo)
 		logger.

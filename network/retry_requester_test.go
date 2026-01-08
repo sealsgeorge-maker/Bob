@@ -54,7 +54,10 @@ func TestRetryRequester_Do(t *testing.T) {
 			setup: func(tb testing.TB) requester {
 				tb.Helper()
 				mr := newMockRequester(t)
-				mr.On("Do", mock.Anything).Once().Return(&http.Response{StatusCode: http.StatusOK}, nil)
+				mr.On("Do", mock.Anything).Once().Return(&http.Response{
+					StatusCode: http.StatusOK,
+					Body:       io.NopCloser(strings.NewReader("ok")),
+				}, nil)
 				return mr
 			},
 			expectations: expectations{
@@ -80,7 +83,10 @@ func TestRetryRequester_Do(t *testing.T) {
 			setup: func(tb testing.TB) requester {
 				tb.Helper()
 				mr := newMockRequester(t)
-				mr.On("Do", mock.Anything).Once().Return(&http.Response{StatusCode: http.StatusBadRequest}, nil)
+				mr.On("Do", mock.Anything).Once().Return(&http.Response{
+					StatusCode: http.StatusBadRequest,
+					Body:       io.NopCloser(strings.NewReader("bad request")),
+				}, nil)
 				return mr
 			},
 			expectations: expectations{
@@ -93,12 +99,21 @@ func TestRetryRequester_Do(t *testing.T) {
 			setup: func(tb testing.TB) requester {
 				tb.Helper()
 				mr := newMockRequester(t)
-				res := &http.Response{StatusCode: http.StatusInternalServerError}
-				call1 := mr.On("Do", mock.Anything).Twice().Return(res, nil)
+				createRetryResponse := func() *http.Response {
+					return &http.Response{
+						StatusCode: http.StatusInternalServerError,
+						Body:       io.NopCloser(strings.NewReader("error")),
+						Header:     http.Header{},
+					}
+				}
+				call1 := mr.On("Do", mock.Anything).Twice().Return(createRetryResponse(), nil)
 				call2 := mr.On("Do", mock.MatchedBy(func(req *http.Request) bool {
 					rawBytes, _ := io.ReadAll(req.Body)
 					return string(rawBytes) == "somebody"
-				})).Once().Return(&http.Response{StatusCode: http.StatusOK}, nil)
+				})).Once().Return(&http.Response{
+					StatusCode: http.StatusOK,
+					Body:       io.NopCloser(strings.NewReader("ok")),
+				}, nil)
 				call2.NotBefore(call1)
 				return mr
 			},
@@ -113,13 +128,23 @@ func TestRetryRequester_Do(t *testing.T) {
 			setup: func(tb testing.TB) requester {
 				tb.Helper()
 				mr := newMockRequester(t)
-				res := &http.Response{StatusCode: http.StatusTooManyRequests, Header: http.Header{}}
-				res.Header.Set(rateLimitResetTimeHeader, time.Now().Add(2*time.Second).Format(time.RFC1123))
-				call1 := mr.On("Do", mock.Anything).Twice().Return(res, nil)
+				createRetryResponse := func() *http.Response {
+					res := &http.Response{
+						StatusCode: http.StatusTooManyRequests,
+						Header:     http.Header{},
+						Body:       io.NopCloser(strings.NewReader("rate limited")),
+					}
+					res.Header.Set(rateLimitResetTimeHeader, time.Now().Add(2*time.Second).Format(time.RFC1123))
+					return res
+				}
+				call1 := mr.On("Do", mock.Anything).Twice().Return(createRetryResponse(), nil)
 				call2 := mr.On("Do", mock.MatchedBy(func(req *http.Request) bool {
 					rawBytes, _ := io.ReadAll(req.Body)
 					return string(rawBytes) == "somebody"
-				})).Once().Return(&http.Response{StatusCode: http.StatusOK}, nil)
+				})).Once().Return(&http.Response{
+					StatusCode: http.StatusOK,
+					Body:       io.NopCloser(strings.NewReader("ok")),
+				}, nil)
 				call2.NotBefore(call1)
 				return mr
 			},
@@ -134,13 +159,23 @@ func TestRetryRequester_Do(t *testing.T) {
 			setup: func(tb testing.TB) requester {
 				tb.Helper()
 				mr := newMockRequester(t)
-				res := &http.Response{StatusCode: http.StatusTooManyRequests, Header: http.Header{}}
-				res.Header.Set(rateLimitResetTimeHeader, "invalid")
-				call1 := mr.On("Do", mock.Anything).Twice().Return(res, nil)
+				createRetryResponse := func() *http.Response {
+					res := &http.Response{
+						StatusCode: http.StatusTooManyRequests,
+						Header:     http.Header{},
+						Body:       io.NopCloser(strings.NewReader("rate limited")),
+					}
+					res.Header.Set(rateLimitResetTimeHeader, "invalid")
+					return res
+				}
+				call1 := mr.On("Do", mock.Anything).Twice().Return(createRetryResponse(), nil)
 				call2 := mr.On("Do", mock.MatchedBy(func(req *http.Request) bool {
 					rawBytes, _ := io.ReadAll(req.Body)
 					return string(rawBytes) == "somebody"
-				})).Once().Return(&http.Response{StatusCode: http.StatusOK}, nil)
+				})).Once().Return(&http.Response{
+					StatusCode: http.StatusOK,
+					Body:       io.NopCloser(strings.NewReader("ok")),
+				}, nil)
 				call2.NotBefore(call1)
 				return mr
 			},
@@ -155,13 +190,23 @@ func TestRetryRequester_Do(t *testing.T) {
 			setup: func(tb testing.TB) requester {
 				tb.Helper()
 				mr := newMockRequester(t)
-				res := &http.Response{StatusCode: http.StatusTooManyRequests, Header: http.Header{}}
-				res.Header.Set(retryAfterHeader, "1")
-				call1 := mr.On("Do", mock.Anything).Twice().Return(res, nil)
+				createRetryResponse := func() *http.Response {
+					res := &http.Response{
+						StatusCode: http.StatusTooManyRequests,
+						Header:     http.Header{},
+						Body:       io.NopCloser(strings.NewReader("rate limited")),
+					}
+					res.Header.Set(retryAfterHeader, "1")
+					return res
+				}
+				call1 := mr.On("Do", mock.Anything).Twice().Return(createRetryResponse(), nil)
 				call2 := mr.On("Do", mock.MatchedBy(func(req *http.Request) bool {
 					rawBytes, _ := io.ReadAll(req.Body)
 					return string(rawBytes) == "somebody"
-				})).Once().Return(&http.Response{StatusCode: http.StatusOK}, nil)
+				})).Once().Return(&http.Response{
+					StatusCode: http.StatusOK,
+					Body:       io.NopCloser(strings.NewReader("ok")),
+				}, nil)
 				call2.NotBefore(call1)
 				return mr
 			},
@@ -176,13 +221,23 @@ func TestRetryRequester_Do(t *testing.T) {
 			setup: func(tb testing.TB) requester {
 				tb.Helper()
 				mr := newMockRequester(t)
-				res := &http.Response{StatusCode: http.StatusTooManyRequests, Header: http.Header{}}
-				res.Header.Set(retryAfterHeader, "invalid")
-				call1 := mr.On("Do", mock.Anything).Twice().Return(res, nil)
+				createRetryResponse := func() *http.Response {
+					res := &http.Response{
+						StatusCode: http.StatusTooManyRequests,
+						Header:     http.Header{},
+						Body:       io.NopCloser(strings.NewReader("rate limited")),
+					}
+					res.Header.Set(retryAfterHeader, "invalid")
+					return res
+				}
+				call1 := mr.On("Do", mock.Anything).Twice().Return(createRetryResponse(), nil)
 				call2 := mr.On("Do", mock.MatchedBy(func(req *http.Request) bool {
 					rawBytes, _ := io.ReadAll(req.Body)
 					return string(rawBytes) == "somebody"
-				})).Once().Return(&http.Response{StatusCode: http.StatusOK}, nil)
+				})).Once().Return(&http.Response{
+					StatusCode: http.StatusOK,
+					Body:       io.NopCloser(strings.NewReader("ok")),
+				}, nil)
 				call2.NotBefore(call1)
 				return mr
 			},
@@ -197,7 +252,11 @@ func TestRetryRequester_Do(t *testing.T) {
 			setup: func(tb testing.TB) requester {
 				tb.Helper()
 				mr := newMockRequester(t)
-				res := &http.Response{StatusCode: http.StatusTooManyRequests}
+				res := &http.Response{
+					StatusCode: http.StatusTooManyRequests,
+					Body:       io.NopCloser(strings.NewReader("rate limited")),
+					Header:     http.Header{},
+				}
 				mr.On("Do", mock.Anything).Once().Return(res, nil)
 				return mr
 			},
@@ -210,8 +269,16 @@ func TestRetryRequester_Do(t *testing.T) {
 			request: httptest.NewRequest(http.MethodPost, "http://example.com", strings.NewReader("somebody")),
 			setup: func(tb testing.TB) requester {
 				mr := newMockRequester(t)
-				res := &http.Response{StatusCode: http.StatusTooManyRequests}
-				mr.On("Do", mock.Anything).Times(3).Return(res, nil)
+				// Create response bodies that can be closed multiple times
+				// Each retry attempt should close the previous response body
+				createResponse := func() *http.Response {
+					return &http.Response{
+						StatusCode: http.StatusTooManyRequests,
+						Body:       io.NopCloser(strings.NewReader("too many requests")),
+						Header:     http.Header{},
+					}
+				}
+				mr.On("Do", mock.Anything).Times(3).Return(createResponse(), nil)
 				return mr
 			},
 			expectations: expectations{
@@ -292,6 +359,113 @@ func TestRetryRequester_Do_BodyCopiedBetweenRequests(t *testing.T) {
 	assert.NoError(t, err)
 	assert.Equal(t, "somebody", string(body))
 	assert.Equal(t, 4, requestCount)
+}
+
+func TestRetryRequester_Do_ResponseBodyClosedOnRetry(t *testing.T) {
+	t.Parallel()
+
+	// Track how many times response bodies were read/closed
+	bodiesRead := 0
+	bodiesClosed := 0
+	requestCount := 0
+
+	testServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requestCount++
+		r.Body.Close()
+
+		if requestCount <= 3 {
+			// Return 429 for first 3 requests to trigger retries
+			w.WriteHeader(http.StatusTooManyRequests)
+			// Write some response body content
+			_, _ = w.Write([]byte("rate limited"))
+			return
+		}
+
+		// Final successful request
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte("success"))
+	}))
+	defer testServer.Close()
+
+	// Create a custom HTTP client that tracks body reads/closes
+	transport := &trackingTransport{
+		base:          http.DefaultTransport,
+		bodiesRead:    &bodiesRead,
+		bodiesClosed:  &bodiesClosed,
+	}
+	client := &http.Client{Transport: transport}
+
+	rlr := newRetryRequester(client, NewAPIRequestsCollector())
+	rlr.retriesCount = 5
+	logger, _ := test.NewNullLogger()
+	rlr.logger = logger
+
+	req, err := http.NewRequest(http.MethodGet, testServer.URL, nil)
+	assert.NoError(t, err)
+
+	res, err := rlr.Do(req)
+	assert.NoError(t, err)
+	assert.NotNil(t, res)
+	assert.Equal(t, http.StatusOK, res.StatusCode)
+
+	// Read and close the final response
+	body, err := io.ReadAll(res.Body)
+	res.Body.Close()
+	assert.NoError(t, err)
+	assert.Equal(t, "success", string(body))
+
+	// Verify we made 4 requests (3 retries + 1 success)
+	assert.Equal(t, 4, requestCount)
+
+	// Verify that intermediate response bodies were read (drained) and closed
+	// We should have 3 intermediate responses that were drained + 1 final response we read
+	assert.GreaterOrEqual(t, bodiesRead, 3, "intermediate response bodies should be drained")
+	assert.GreaterOrEqual(t, bodiesClosed, 3, "intermediate response bodies should be closed")
+}
+
+// trackingTransport wraps http.RoundTripper to track body operations
+type trackingTransport struct {
+	base         http.RoundTripper
+	bodiesRead   *int
+	bodiesClosed *int
+}
+
+func (t *trackingTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	resp, err := t.base.RoundTrip(req)
+	if err != nil {
+		return nil, err
+	}
+
+	// Wrap the response body to track reads and closes
+	resp.Body = &trackingReadCloser{
+		ReadCloser:   resp.Body,
+		bodiesRead:   t.bodiesRead,
+		bodiesClosed: t.bodiesClosed,
+	}
+
+	return resp, nil
+}
+
+// trackingReadCloser wraps io.ReadCloser to track operations
+type trackingReadCloser struct {
+	io.ReadCloser
+	bodiesRead   *int
+	bodiesClosed *int
+	hasRead      bool
+}
+
+func (t *trackingReadCloser) Read(p []byte) (n int, err error) {
+	n, err = t.ReadCloser.Read(p)
+	if n > 0 && !t.hasRead {
+		*t.bodiesRead++
+		t.hasRead = true
+	}
+	return n, err
+}
+
+func (t *trackingReadCloser) Close() error {
+	*t.bodiesClosed++
+	return t.ReadCloser.Close()
 }
 
 func TestRetryRequester_calculateWaitTime(t *testing.T) {
