@@ -29,24 +29,25 @@ type Config struct {
 	Token      string
 	BaseURL    string
 	Env        map[string]string
+	TLSCAFile  string
 
 	Steps []stages.Step
 }
 
 func New(options ...Option) (*Runner, error) {
-	cfgFile, ok := os.LookupEnv("CI_CONCRETE_CONFIG")
+	cfgFile, ok := os.LookupEnv("CONFIG")
 	if !ok {
-		return nil, fmt.Errorf("no concrete config found")
+		return nil, fmt.Errorf("no environment config found")
 	}
 
 	cfg, err := os.ReadFile(cfgFile)
 	if err != nil {
-		return nil, fmt.Errorf("reading concrete config: %w", err)
+		return nil, fmt.Errorf("reading config: %w", err)
 	}
 
 	var config *Config
 	if err := json.Unmarshal(cfg, &config); err != nil {
-		return nil, err
+		return nil, fmt.Errorf("unmarshaling config: %w", err)
 	}
 
 	// add program env vars only if they don't exist

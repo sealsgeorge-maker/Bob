@@ -14,6 +14,7 @@ import (
 	"syscall"
 
 	"github.com/urfave/cli"
+	"gitlab.com/gitlab-org/gitlab-runner/steps/run"
 	"golang.org/x/sync/errgroup"
 	"google.golang.org/grpc"
 
@@ -75,7 +76,9 @@ func Serve(ctx context.Context, sockPath string, ioStreams IOStreams, cmdAndArgs
 	}
 	defer listener.Close()
 
-	service, err := di.NewContainer().StepRunnerService()
+	service, err := di.NewContainer(
+		di.WithStepFunc("gitlab-runner/functions/script-stage", run.ScriptSpec(), run.ScriptRun),
+	).StepRunnerService()
 	if err != nil {
 		return fmt.Errorf("initializing step-runner: %w", err)
 	}

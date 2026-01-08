@@ -24,6 +24,15 @@ func NewRequest(build *common.Build) (*client.RunRequest, error) {
 		Steps:     steps,
 		Variables: addVariables(build.GetAllVariables()),
 	}, nil
+
+	`
+job:
+  env:
+   BARFOO: foo
+  run:
+    - name: my_step
+      step: ...
+`
 }
 
 var variablesToOmit = map[string]bool{

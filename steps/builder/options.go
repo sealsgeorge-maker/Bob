@@ -6,18 +6,15 @@ import (
 
 type buildOptions struct {
 	workingDir string
+	tlsCAFile  string
 	shell      string
 	variables  variables.Provider
 }
 
 type Option func(*buildOptions) error
 
-func newOptions(vars variables.Provider, options []Option) (buildOptions, error) {
-	opts := buildOptions{
-		workingDir: "work",
-		shell:      "sh",
-		variables:  vars,
-	}
+func newOptions(options []Option) (buildOptions, error) {
+	opts := buildOptions{}
 
 	for _, configure := range options {
 		err := configure(&opts)
@@ -32,6 +29,13 @@ func newOptions(vars variables.Provider, options []Option) (buildOptions, error)
 func WithWorkingDir(dir string) Option {
 	return func(o *buildOptions) error {
 		o.workingDir = dir
+		return nil
+	}
+}
+
+func WithTLSCAFile(tlsCAFile string) Option {
+	return func(o *buildOptions) error {
+		o.tlsCAFile = tlsCAFile
 		return nil
 	}
 }
