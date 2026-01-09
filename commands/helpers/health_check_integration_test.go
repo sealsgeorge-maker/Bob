@@ -4,6 +4,7 @@ package helpers
 
 import (
 	"context"
+	"flag"
 	"net"
 	"os"
 	"strconv"
@@ -13,9 +14,36 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"github.com/urfave/cli"
 
 	"gitlab.com/gitlab-org/gitlab-runner/helpers"
 )
+
+func newTestCliContext(t *testing.T, ports, portGroups []string) *cli.Context {
+	t.Helper()
+
+	app := cli.NewApp()
+	fs := flag.NewFlagSet("test", flag.ContinueOnError)
+
+	cli.StringSliceFlag{Name: "port"}.Apply(fs)
+	cli.StringSliceFlag{Name: "port-group"}.Apply(fs)
+
+	var args []string
+	for _, p := range ports {
+		args = append(args, "--port="+p)
+	}
+	for _, pg := range portGroups {
+		args = append(args, "--port-group="+pg)
+	}
+	require.NoError(t, fs.Parse(args))
+
+	return cli.NewContext(app, fs, nil)
+}
+
+func emptyTestCliContext(t *testing.T) *cli.Context {
+	t.Helper()
+	return newTestCliContext(t, nil, nil)
+}
 
 func TestServiceWaiterCommand_NoEnvironmentVariables(t *testing.T) {
 	removeHook := helpers.MakeFatalToPanic()
@@ -32,7 +60,7 @@ func TestServiceWaiterCommand_NoEnvironmentVariables(t *testing.T) {
 	cmd := HealthCheckCommand{}
 
 	assert.Panics(t, func() {
-		cmd.Execute(nil)
+		cmd.Execute(emptyTestCliContext(t))
 	})
 }
 
@@ -113,7 +141,7 @@ func TestHealthCheckCommand_Execute(t *testing.T) {
 			done := make(chan struct{})
 			go func() {
 				cmd := HealthCheckCommand{ctx: ctx}
-				cmd.Execute(nil)
+				cmd.Execute(emptyTestCliContext(t))
 				done <- struct{}{}
 			}()
 
@@ -191,11 +219,8 @@ func TestHealthCheckCommand_WaitAll(t *testing.T) {
 			defer cancelFn()
 			done := make(chan struct{})
 			go func() {
-				cmd := HealthCheckCommand{
-					ctx:   ctx,
-					Ports: ports,
-				}
-				cmd.Execute(nil)
+				cmd := HealthCheckCommand{ctx: ctx}
+				cmd.Execute(newTestCliContext(t, ports, nil))
 				done <- struct{}{}
 			}()
 
@@ -310,11 +335,8 @@ func TestHealthCheckCommand_PortGroups(t *testing.T) {
 
 			done := make(chan struct{})
 			go func() {
-				cmd := HealthCheckCommand{
-					ctx:        ctx,
-					PortGroups: portGroupStrings,
-				}
-				cmd.Execute(nil)
+				cmd := HealthCheckCommand{ctx: ctx}
+				cmd.Execute(newTestCliContext(t, nil, portGroupStrings))
 				done <- struct{}{}
 			}()
 
@@ -399,11 +421,8 @@ func TestHealthCheckCommand_BackwardCompatibility(t *testing.T) {
 
 		done := make(chan struct{})
 		go func() {
-			cmd := HealthCheckCommand{
-				ctx:   ctx,
-				Ports: ports,
-			}
-			cmd.Execute(nil)
+			cmd := HealthCheckCommand{ctx: ctx}
+			cmd.Execute(newTestCliContext(t, ports, nil))
 			done <- struct{}{}
 		}()
 
@@ -437,7 +456,7 @@ func TestHealthCheckCommand_BackwardCompatibility(t *testing.T) {
 		done := make(chan struct{})
 		go func() {
 			cmd := HealthCheckCommand{ctx: ctx}
-			cmd.Execute(nil)
+			cmd.Execute(emptyTestCliContext(t))
 			done <- struct{}{}
 		}()
 
