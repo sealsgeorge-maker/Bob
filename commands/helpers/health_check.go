@@ -18,18 +18,34 @@ import (
 type HealthCheckCommand struct {
 	ctx context.Context
 
-	Ports      []string `short:"p" long:"port" description:"Service port"`
-	PortGroups []string `long:"port-group" description:"Comma-separated ports (wait for ANY within group)"`
+	Ports      []string
+	PortGroups []string
 }
 
 func NewHealthCheckCommand() cli.Command {
-	return common.NewCommand("health-check", "check health for a specific address", &HealthCheckCommand{})
+	cmd := &HealthCheckCommand{}
+	return common.NewCommand(
+		"health-check",
+		"check health for a specific address",
+		cmd,
+		cli.StringSliceFlag{
+			Name:  "port, p",
+			Usage: "Service port",
+		},
+		cli.StringSliceFlag{
+			Name:  "port-group",
+			Usage: "Comma-separated ports (wait for ANY within group)",
+		},
+	)
 }
 
-func (c *HealthCheckCommand) Execute(_ *cli.Context) {
+func (c *HealthCheckCommand) Execute(cliCtx *cli.Context) {
 	if c.ctx == nil {
 		c.ctx = context.Background()
 	}
+
+	c.Ports = cliCtx.StringSlice("port")
+	c.PortGroups = cliCtx.StringSlice("port-group")
 
 	addr, portGroups := c.parsePortConfig()
 
@@ -62,12 +78,8 @@ func (c *HealthCheckCommand) parsePortConfig() (addr string, portGroups [][]stri
 }
 
 func (c *HealthCheckCommand) parsePortGroups() (string, [][]string) {
-	// The urfave/cli package gives us an unwanted trailing entry, which apparently contains the
-	// concatenation of all the --port-group arguments. Elide it.
-	portGroupArgs := c.PortGroups[:len(c.PortGroups)-1]
-
 	var portGroups [][]string
-	for _, groupStr := range portGroupArgs {
+	for _, groupStr := range c.PortGroups {
 		if ports := splitPorts(groupStr); len(ports) > 0 {
 			portGroups = append(portGroups, ports)
 		}
@@ -81,12 +93,9 @@ func (c *HealthCheckCommand) parsePortGroups() (string, [][]string) {
 }
 
 func (c *HealthCheckCommand) parseLegacyPorts() (string, [][]string) {
-	// The urfave/cli package gives us an unwanted trailing entry. Elide it.
-	ports := c.Ports[:len(c.Ports)-1]
-
 	// Treat all ports as separate single-port groups (wait for ALL services)
 	var portGroups [][]string
-	for _, port := range ports {
+	for _, port := range c.Ports {
 		portGroups = append(portGroups, []string{port})
 	}
 
