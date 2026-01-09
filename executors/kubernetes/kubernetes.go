@@ -3498,7 +3498,10 @@ func IsKubernetesPodContainerError(err error) bool {
 //   - All services become healthy, OR
 //   - The build context is cancelled (e.g., job timeout)
 func (s *executor) waitForServices(ctx context.Context) error {
-	args := s.buildHealthCheckArgs()
+	args, err := s.buildHealthCheckArgs()
+	if err != nil {
+		return err
+	}
 	if args == nil {
 		return nil
 	}
@@ -3510,12 +3513,15 @@ func (s *executor) waitForServices(ctx context.Context) error {
 	return s.runHealthCheck(ctx, args)
 }
 
-func (s *executor) buildHealthCheckArgs() []string {
+func (s *executor) buildHealthCheckArgs() ([]string, error) {
 	args := []string{"gitlab-runner-helper", "health-check"}
 	hasHealthChecks := false
 
 	for _, name := range s.options.getSortedServiceNames() {
-		ports := s.getServiceHealthCheckPorts(name)
+		ports, err := s.getServiceHealthCheckPorts(name)
+		if err != nil {
+			return nil, err
+		}
 		if len(ports) > 0 {
 			args = append(args, "--port-group", strings.Join(ports, ","))
 			hasHealthChecks = true
@@ -3523,23 +3529,20 @@ func (s *executor) buildHealthCheckArgs() []string {
 	}
 
 	if !hasHealthChecks {
-		return nil
+		return nil, nil
 	}
-	return args
+	return args, nil
 }
 
-func (s *executor) getServiceHealthCheckPorts(name string) []string {
+func (s *executor) getServiceHealthCheckPorts(name string) ([]string, error) {
 	service := s.options.Services[name]
 
 	// Check if explicit HEALTHCHECK_TCP_PORT is set
 	if port := service.Variables.Get("HEALTHCHECK_TCP_PORT"); port != "" {
 		if _, err := strconv.ParseUint(port, 10, 16); err != nil {
-			s.BuildLogger.Warningln(fmt.Sprintf(
-				"Invalid HEALTHCHECK_TCP_PORT value '%s' for service %s: %v",
-				port, name, err))
-			return nil
+			return nil, fmt.Errorf("invalid HEALTHCHECK_TCP_PORT value %q for service %s: %w", port, name, err)
 		}
-		return []string{port}
+		return []string{port}, nil
 	}
 
 	// No explicit port set, use all ports from service definition
@@ -3547,7 +3550,7 @@ func (s *executor) getServiceHealthCheckPorts(name string) []string {
 	for _, p := range service.Ports {
 		ports = append(ports, strconv.Itoa(p.Number))
 	}
-	return ports
+	return ports, nil
 }
 
 func (s *executor) ensurePodsReady(ctx context.Context) error {
