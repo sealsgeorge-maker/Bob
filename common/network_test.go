@@ -511,7 +511,7 @@ func Test_Image_ExecutorOptions_UnmarshalJSON(t *testing.T) {
 		},
 		"kubernetes, invalid options": {
 			json:           `{"executor_opts":{"kubernetes": {"foobar": 1234}}}`,
-			expectedErrMsg: []string{`Unsupported "image" options [foobar] for "kubernetes executor"; supported options are [user]`},
+			expectedErrMsg: []string{`Unsupported "image" options [foobar] for "kubernetes executor"; supported options are [platform user]`},
 			expected: func(t *testing.T, i spec.Image) {
 				assert.Equal(t, "", i.ExecutorOptions.Docker.Platform)
 				assert.Equal(t, emptyUser, i.ExecutorOptions.Docker.User)
@@ -542,7 +542,7 @@ func Test_Image_ExecutorOptions_UnmarshalJSON(t *testing.T) {
 			json: `{"executor_opts":{"dockers": {}, "kubernetes": {"user": "1000", "foobar": 1234}}}`,
 			expectedErrMsg: []string{
 				`Unsupported "image" options [dockers] for "executor_opts"; supported options are [docker kubernetes]`,
-				`Unsupported "image" options [foobar] for "kubernetes executor"; supported options are [user]`,
+				`Unsupported "image" options [foobar] for "kubernetes executor"; supported options are [platform user]`,
 			},
 			expected: func(t *testing.T, i spec.Image) {
 				assert.Equal(t, uid1000, i.ExecutorOptions.Kubernetes.User)
