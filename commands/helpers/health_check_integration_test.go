@@ -187,9 +187,6 @@ func TestHealthCheckCommand_WaitAll(t *testing.T) {
 				unusedPort++
 			}
 
-			// The cli package provides an extra value at end of the args array
-			ports = append(ports, "[unused value]")
-
 			ctx, cancelFn := context.WithTimeout(context.Background(), 4*time.Second)
 			defer cancelFn()
 			done := make(chan struct{})
@@ -308,9 +305,6 @@ func TestHealthCheckCommand_PortGroups(t *testing.T) {
 				}
 			}()
 
-			// Add urfave/cli trailing entry
-			portGroupStrings = append(portGroupStrings, "[unused]")
-
 			ctx, cancelFn := context.WithTimeout(context.Background(), 4*time.Second)
 			defer cancelFn()
 
@@ -398,7 +392,7 @@ func TestHealthCheckCommand_BackwardCompatibility(t *testing.T) {
 		defer listener2.Close()
 		port2 := listener2.Addr().(*net.TCPAddr).Port
 
-		ports := []string{strconv.Itoa(port1), strconv.Itoa(port2), "[unused]"}
+		ports := []string{strconv.Itoa(port1), strconv.Itoa(port2)}
 
 		ctx, cancelFn := context.WithTimeout(context.Background(), 4*time.Second)
 		defer cancelFn()
