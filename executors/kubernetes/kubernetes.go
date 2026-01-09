@@ -509,60 +509,79 @@ func (s *executor) setupDefaultExecutorOptions(os string) {
 }
 
 func (s *executor) prepareHelperImage() (helperimage.Info, error) {
-	config := s.retrieveHelperImageConfig()
+	os, arch, kernelVersion := s.getImagePlatform("")
 
-	// use node selector labels to better select the correct image
-	if s.Config.Kubernetes.NodeSelector != nil {
-		for label, option := range map[string]*string{
-			api.LabelArchStable:           &config.Architecture,
-			api.LabelOSStable:             &config.OSType,
-			nodeSelectorWindowsBuildLabel: &config.KernelVersion,
-		} {
-			value := s.Config.Kubernetes.NodeSelector[label]
-			if value != "" {
-				*option = value
-			}
-		}
-	}
-
-	// Also consider node selector overwrites as they may change arch or os
-	if s.configurationOverwrites.nodeSelector != nil {
-		for label, option := range map[string]*string{
-			api.LabelArchStable:           &config.Architecture,
-			api.LabelOSStable:             &config.OSType,
-			nodeSelectorWindowsBuildLabel: &config.KernelVersion,
-		} {
-			value := s.configurationOverwrites.nodeSelector[label]
-			if value != "" {
-				*option = value
-			}
-		}
+	config := helperimage.Config{
+		OSType:        os,
+		Architecture:  arch,
+		KernelVersion: kernelVersion,
+		Shell:         s.Config.Shell,
+		Flavor:        s.ExpandValue(s.Config.Kubernetes.HelperImageFlavor),
+		ProxyExec:     s.Config.IsProxyExec(),
+		DisableUmask:  s.Build.IsFeatureFlagOn(featureflags.DisableUmaskForKubernetesExecutor),
 	}
 
 	return helperimage.Get(common.AppVersion.Version, config)
 }
 
-func (s *executor) retrieveHelperImageConfig() helperimage.Config {
-	cfg := helperimage.Config{
-		OSType:       helperimage.OSTypeLinux,
-		Architecture: "amd64",
-		Shell:        s.Config.Shell,
-		Flavor:       s.ExpandValue(s.Config.Kubernetes.HelperImageFlavor),
-		ProxyExec:    s.Config.IsProxyExec(),
-		DisableUmask: s.Build.IsFeatureFlagOn(featureflags.DisableUmaskForKubernetesExecutor),
+// getImagePlatform determines the target OS, architecture, and kernel version for container images.
+// Priority (highest to lowest):
+// 1. Explicit platform override (e.g., from executor_opts.kubernetes.platform)
+// 2. Node selector overwrites from job variables (KUBERNETES_NODE_SELECTOR_*)
+// 3. Node selector from runner config (kubernetes.io/arch, kubernetes.io/os, node.kubernetes.io/windows-build)
+// 4. Runner's platform when HelperImageAutosetArchAndOS is enabled
+// 5. Default to linux/amd64
+//
+// The platformOverride parameter accepts "os/arch" format (e.g., "linux/arm64").
+func (s *executor) getImagePlatform(platformOverride string) (os, arch, kernelVersion string) {
+	os, arch = helperimage.OSTypeLinux, "amd64"
+
+	// Use runner's platform if HelperImageAutosetArchAndOS is enabled
+	if s.Config.Kubernetes.HelperImageAutosetArchAndOS {
+		os, arch, kernelVersion = s.getRunnerPlatform()
 	}
 
-	if !s.Config.Kubernetes.HelperImageAutosetArchAndOS {
-		return cfg
+	// Override with node selector from runner config
+	os, arch, kernelVersion = applyNodeSelectorPlatform(
+		s.Config.Kubernetes.NodeSelector, os, arch, kernelVersion)
+
+	// Override with node selector overwrites from job variables
+	os, arch, kernelVersion = applyNodeSelectorPlatform(
+		s.configurationOverwrites.nodeSelector, os, arch, kernelVersion)
+
+	// Explicit platform override takes highest priority
+	if platformOverride != "" {
+		if parts := strings.SplitN(platformOverride, "/", 2); len(parts) == 2 {
+			os, arch = parts[0], parts[1]
+		}
 	}
 
-	cfg.Architecture = common.AppVersion.Architecture
-	if helperimage.OSTypeWindows == common.AppVersion.OS {
-		cfg.OSType = helperimage.OSTypeWindows
-		cfg.KernelVersion = s.windowsKernelVersion()
-	}
+	return os, arch, kernelVersion
+}
 
-	return cfg
+func (s *executor) getRunnerPlatform() (os, arch, kernelVersion string) {
+	os, arch = helperimage.OSTypeLinux, common.AppVersion.Architecture
+	if common.AppVersion.OS == helperimage.OSTypeWindows {
+		os = helperimage.OSTypeWindows
+		kernelVersion = s.windowsKernelVersion()
+	}
+	return os, arch, kernelVersion
+}
+
+func applyNodeSelectorPlatform(nodeSelector map[string]string, os, arch, kernelVersion string) (string, string, string) {
+	if nodeSelector == nil {
+		return os, arch, kernelVersion
+	}
+	if v := nodeSelector[api.LabelOSStable]; v != "" {
+		os = v
+	}
+	if v := nodeSelector[api.LabelArchStable]; v != "" {
+		arch = v
+	}
+	if v := nodeSelector[nodeSelectorWindowsBuildLabel]; v != "" {
+		kernelVersion = v
+	}
+	return os, arch, kernelVersion
 }
 
 func (s *executor) Run(cmd common.ExecutorCommand) error {
@@ -3498,7 +3517,7 @@ func IsKubernetesPodContainerError(err error) bool {
 //   - All services become healthy, OR
 //   - The build context is cancelled (e.g., job timeout)
 func (s *executor) waitForServices(ctx context.Context) error {
-	args, err := s.buildHealthCheckArgs()
+	args, err := s.buildHealthCheckArgs(ctx)
 	if err != nil {
 		return err
 	}
@@ -3513,12 +3532,12 @@ func (s *executor) waitForServices(ctx context.Context) error {
 	return s.runHealthCheck(ctx, args)
 }
 
-func (s *executor) buildHealthCheckArgs() ([]string, error) {
+func (s *executor) buildHealthCheckArgs(ctx context.Context) ([]string, error) {
 	args := []string{"gitlab-runner-helper", "health-check"}
 	hasHealthChecks := false
 
 	for _, name := range s.options.getSortedServiceNames() {
-		ports, err := s.getServiceHealthCheckPorts(name)
+		ports, err := s.getServiceHealthCheckPorts(ctx, name)
 		if err != nil {
 			return nil, err
 		}
@@ -3534,7 +3553,7 @@ func (s *executor) buildHealthCheckArgs() ([]string, error) {
 	return args, nil
 }
 
-func (s *executor) getServiceHealthCheckPorts(name string) ([]string, error) {
+func (s *executor) getServiceHealthCheckPorts(ctx context.Context, name string) ([]string, error) {
 	service := s.options.Services[name]
 
 	// Check if explicit HEALTHCHECK_TCP_PORT is set
@@ -3545,12 +3564,52 @@ func (s *executor) getServiceHealthCheckPorts(name string) ([]string, error) {
 		return []string{port}, nil
 	}
 
-	// No explicit port set, use all ports from service definition
-	var ports []string
-	for _, p := range service.Ports {
-		ports = append(ports, strconv.Itoa(p.Number))
+	// Use ports from service definition if available
+	if len(service.Ports) > 0 {
+		var ports []string
+		for _, p := range service.Ports {
+			ports = append(ports, strconv.Itoa(p.Number))
+		}
+		return ports, nil
 	}
-	return ports, nil
+
+	// If feature flag is enabled, inspect the image to discover exposed ports
+	if s.Build.IsFeatureFlagOn(featureflags.K8sHealthCheckInspectImagePorts) {
+		return s.getExposedPortsFromImage(ctx, service)
+	}
+
+	return nil, nil
+}
+
+func (s *executor) getExposedPortsFromImage(ctx context.Context, service *spec.Image) ([]string, error) {
+	authConfigs, err := getAuthConfigs(s.Build, &s.BuildLogger)
+	if err != nil {
+		s.BuildLogger.Warningln("Failed to get auth configs for image inspection:", err)
+		return nil, nil
+	}
+
+	os, arch, _ := s.getImagePlatform(service.ExecutorOptions.Kubernetes.Platform)
+	inspector := newImageInspector(authConfigs, os, arch)
+	s.BuildLogger.Debugln("Inspecting image for exposed ports:", service.Name)
+
+	ports, err := inspector.GetExposedPorts(ctx, service.Name)
+	if err != nil {
+		s.BuildLogger.Warningln("Failed to inspect image for exposed ports:", err)
+		return nil, nil
+	}
+
+	if len(ports) == 0 {
+		s.BuildLogger.Debugln("No exposed ports found in image:", service.Name)
+		return nil, nil
+	}
+
+	s.BuildLogger.Println("Discovered exposed ports from image", service.Name+":", ports)
+
+	var portStrings []string
+	for _, p := range ports {
+		portStrings = append(portStrings, strconv.Itoa(p))
+	}
+	return portStrings, nil
 }
 
 func (s *executor) ensurePodsReady(ctx context.Context) error {
