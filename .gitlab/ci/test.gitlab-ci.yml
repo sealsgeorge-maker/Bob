@@ -206,6 +206,28 @@ fuzz variable mask:
     - go install gitlab.com/gitlab-org/fleeting/fleeting-plugin-static/cmd/fleeting-plugin-static@latest
     - splitic test -junit-report .splitic/junit_${WINDOWS_VERSION}_${CI_NODE_INDEX}.xml -quarantined ci/.test-failures.${WINDOWS_VERSION}.txt -cover-report .splitic/cover_windows_${CI_NODE_INDEX}.profile -cover -coverpkg gitlab.com/gitlab-org/gitlab-runner/... -env-passthrough ./scripts/envs/allowlist_common.env -env-passthrough ./scripts/envs/allowlist_windows.env -fail-exit-code 99 -tags integration ./... -- -timeout 55m
 
+.windows arm64 integration test:
+  extends:
+    - .windows test
+    - .with outer token
+  parallel: 4
+  needs:
+    - "clone test repo"
+    - "prepare done"
+  script:
+    # pre-pull windows images before starting tests
+    - choco install -y zstandard --version=$ZSTD_VERSION --checksum64=$ZSTD_CHECKSUM
+    - zstd -d out/helper-images/prebuilt-windows-${WINDOWS_PREBUILT}.docker.tar.zst
+    - $output = docker load --input "out/helper-images/prebuilt-windows-${WINDOWS_PREBUILT}.docker.tar" 2>&1
+    - $image_id = ($output | Select-String "Loaded image ID:").ToString().Split()[3]
+    - docker tag ${image_id} gitlab/gitlab-runner-helper:x86_64-bleeding-${WINDOWS_VERSION}
+    - docker tag ${image_id} registry.gitlab.com/gitlab-org/gitlab-runner/gitlab-runner-helper:x86_64-latest-${WINDOWS_VERSION}
+    - docker pull registry.gitlab.com/gitlab-org/ci-cd/tests/liveness:0.1.0
+    - docker network create -d "nat" test-network
+    - docker network rm test-network
+    - go install gitlab.com/gitlab-org/fleeting/fleeting-plugin-static/cmd/fleeting-plugin-static@latest
+    - splitic test -junit-report .splitic/junit_${WINDOWS_VERSION}_${CI_NODE_INDEX}.xml -quarantined ci/.test-failures.${WINDOWS_VERSION}.txt -cover-report .splitic/cover_windows_${CI_NODE_INDEX}.profile -cover -coverpkg gitlab.com/gitlab-org/gitlab-runner/... -env-passthrough ./scripts/envs/allowlist_common.env -env-passthrough ./scripts/envs/allowlist_windows.env -fail-exit-code 99 -tags integration ./... -- -timeout 55m
+
 windows 1809 compile tests:
   extends:
     - .windows unit test
@@ -222,18 +244,6 @@ windows 21H2 compile tests:
   extends:
     - .windows unit test
     - .windows21H2
-    - .rules:merge_request_pipelines:no_docs:no-community-mr
-  parallel: null
-  script:
-    - go test -count=1 --tags=integration,kubernetes -run=nope ./...
-    - go test -count=1 --tags=integration,steps -run=nope ./...
-    - go test -count=1 --tags=integration -run=nope ./...
-    - go test -count=1 -run=nope ./...
-
-windows 25H2 compile tests:
-  extends:
-    - .windows unit test
-    - .windows25H2
     - .rules:merge_request_pipelines:no_docs:no-community-mr
   parallel: null
   script:
@@ -266,12 +276,6 @@ windows 21H2 unit tests:
     - .windows21H2
     - .rules:merge_request_pipelines:no_docs:no-community-mr
 
-windows 25H2 unit tests:
-  extends:
-    - .windows unit test
-    - .windows25H2
-    - .rules:merge_request_pipelines:no_docs:no-community-mr
-
 windows 25H2 arm64 unit tests:
   extends:
     - .windows unit test
@@ -298,19 +302,9 @@ windows 21H2 integration tests:
     - "prepare done"
     - "prebuilt helper images windows 2022"
 
-windows 25H2 integration tests:
-  extends:
-    - .windows integration test
-    - .windows25H2
-    - .rules:merge_request_pipelines:no_docs:no-community-mr
-  needs:
-    - "clone test repo"
-    - "prepare done"
-    - "prebuilt helper images windows 2025"
-
 windows 25H2 arm64 integration tests:
   extends:
-    - .windows integration test
+    - .windows arm64 integration test
     - .windows25H2arm64
     - .rules:merge_request_pipelines:no_docs:no-community-mr
   needs:

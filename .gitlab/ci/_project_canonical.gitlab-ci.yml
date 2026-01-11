@@ -6,5 +6,4 @@
 
 .instance-windows-2019: windows-1809
 .instance-windows-2022: windows-21h1
-.instance-windows-2025: windows-25h1
-.instance-windows-2025-arm64: windows-25h1-arm64
+.instance-windows-2025-arm64: windows-25h2-arm64

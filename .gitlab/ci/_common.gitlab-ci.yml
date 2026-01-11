@@ -137,24 +137,6 @@ default:
     WINDOWS_VERSION: nanoserver21H2
     WINDOWS_PREBUILT: nanoserver-ltsc2022
 
-.windows25H2_variables:
-  variables:
-    WINDOWS_VERSION: servercore25H2
-    WINDOWS_PREBUILT: servercore-ltsc2025
-
-.windows25H2:
-  extends:
-    - .windows25H2_variables
-  tags:
-    - !reference [.instance-windows-2025]
-
-.windows25H2_nano:
-  extends:
-    - .windows25H2
-  variables:
-    WINDOWS_VERSION: nanoserver25H2
-    WINDOWS_PREBUILT: nanoserver-ltsc2025
-
 .windows25H2arm64_variables:
   variables:
     WINDOWS_VERSION: servercore25H2arm64
