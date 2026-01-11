@@ -147,7 +147,7 @@ target "windows" {
   }
 
   # Note: "arm64" is already in the name of version so "arm64" is not appended to the name of the tar
-  output = ["type=oci,dest=./../../out/helper-images/windows-${replace(item.version, ":", "-")}-${item.arch == "amd64" ? "x86_64" : ""}.tar,tar=true"]
+  output = ["type=oci,dest=./../../out/helper-images/windows-${replace(item.version, ":", "-")}${item.arch == "amd64" ? "-x86_64" : ""}.tar,tar=true"]
 }
 
 # Used for local testing, creates the gitlab-runner-helper:local image in the user's current docker context
