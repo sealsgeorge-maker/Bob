@@ -1766,6 +1766,13 @@ func (b *Build) GetSubmoduleDepth() int {
 	return b.Settings().GitSubmoduleDepth
 }
 
+func (b *Build) GetSparseCheckoutPaths() []string {
+	if b.GitInfo.SparseCheckout == nil {
+		return nil
+	}
+	return b.GitInfo.SparseCheckout.Paths
+}
+
 func (b *Build) GetGitCleanFlags() []string {
 	return b.Settings().GitCleanFlags
 }
