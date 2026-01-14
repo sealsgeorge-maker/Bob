@@ -7,6 +7,61 @@ title: Troubleshooting the Kubernetes executor
 
 The following errors are commonly encountered when using the Kubernetes executor.
 
+## Architecture mismatch errors
+
+When a job pod fails due to an architecture mismatch between the container image and the Kubernetes node, you might see errors like:
+
+- `container failed to start due to architecture mismatch: exec format error`
+- `container terminated due to architecture mismatch: exec user process caused: exec format error`
+- `container failed to start due to architecture mismatch: cannot execute binary file`
+
+These errors occur when:
+
+- A container image built for one architecture (for example, `arm64`) is scheduled on a node with a different architecture (for example, `amd64`).
+- The image does not support multi-architecture builds.
+
+### Resolution
+
+To resolve architecture mismatch errors:
+
+1. **Use multi-architecture images**: Build and push container images that support multiple architectures. Most official images on Docker Hub support both `amd64` and `arm64`.
+
+1. **Specify node selectors**: Configure the runner to schedule jobs on nodes with the correct architecture by setting `node_selector` in your `config.toml`:
+
+   ```toml
+   [[runners]]
+     [runners.kubernetes]
+       [runners.kubernetes.node_selector]
+         "kubernetes.io/arch" = "amd64"  # or "arm64" depending on your image
+   ```
+
+1. **Use node affinity**: For more complex scheduling requirements, use node affinity rules in your runner configuration:
+
+   ```toml
+   [[runners]]
+     [runners.kubernetes]
+       [runners.kubernetes.affinity]
+         [runners.kubernetes.affinity.node_affinity]
+           [runners.kubernetes.affinity.node_affinity.required_during_scheduling_ignored_during_execution]
+             [[runners.kubernetes.affinity.node_affinity.required_during_scheduling_ignored_during_execution.node_selector_terms]]
+               [[runners.kubernetes.affinity.node_affinity.required_during_scheduling_ignored_during_execution.node_selector_terms.match_expressions]]
+                 key = "kubernetes.io/arch"
+                 operator = "In"
+                 values = ["amd64"]
+   ```
+
+1. **Check your cluster nodes**: Verify the architecture of your Kubernetes nodes:
+
+   ```shell
+   kubectl get nodes -o wide
+   ```
+
+   Or get detailed architecture information:
+
+   ```shell
+   kubectl get nodes -o jsonpath='{range .items[*]}{.metadata.name}{"\t"}{.status.nodeInfo.architecture}{"\n"}{end}'
+   ```
+
 ## `Job failed (system failure): timed out waiting for pod to start`
 
 If the cluster cannot schedule the build pod before the timeout defined by `poll_timeout`, the build pod returns an error. The [Kubernetes Scheduler](https://kubernetes.io/docs/concepts/workloads/pods/pod-lifecycle/#pod-lifetime) should be able to delete it.
