@@ -432,11 +432,18 @@ func getCacheDownloadURLAndEnv(ctx context.Context, build *common.Build, cacheKe
 	return []string{}, nil, nil
 }
 
+func (b *AbstractShell) getArtifactsURL(info common.ShellScriptInfo) string {
+	if info.Build.Runner.ArtifactsURL != "" {
+		return info.Build.Runner.ArtifactsURL
+	}
+	return info.Build.Runner.URL
+}
+
 func (b *AbstractShell) downloadArtifacts(w ShellWriter, job common.Dependency, info common.ShellScriptInfo) {
 	args := []string{
 		"artifacts-downloader",
 		"--url",
-		info.Build.Runner.URL,
+		b.getArtifactsURL(info),
 		"--token",
 		job.Token,
 		"--id",
@@ -1508,7 +1515,7 @@ func (b *AbstractShell) writeUploadArtifact(w ShellWriter, info common.ShellScri
 	args := []string{
 		"artifacts-uploader",
 		"--url",
-		info.Build.Runner.URL,
+		b.getArtifactsURL(info),
 		"--token",
 		info.Build.Token,
 		"--id",

@@ -370,6 +370,98 @@ func TestWriteWritingArtifactsWithExcludedPaths(t *testing.T) {
 	require.NoError(t, err)
 }
 
+func TestWriteArtifactsWithCustomURL(t *testing.T) {
+	gitlabURL := "https://gitlab.example.com"
+	artifactsURL := "https://artifacts.example.com"
+
+	shell := AbstractShell{}
+	build := &common.Build{
+		JobResponse: common.JobResponse{
+			ID:    1000,
+			Token: "token",
+			Artifacts: common.Artifacts{
+				common.Artifact{
+					Paths:  []string{"test-artifact"},
+					When:   common.ArtifactWhenOnSuccess,
+					Format: common.ArtifactFormatZip,
+				},
+			},
+			Dependencies: []common.Dependency{
+				{
+					ID:    2000,
+					Token: "dep-token",
+					Name:  "dependency-job",
+					ArtifactsFile: common.DependencyArtifactsFile{
+						Filename: "artifact.zip",
+					},
+				},
+			},
+		},
+		Runner: &common.RunnerConfig{
+			RunnerCredentials: common.RunnerCredentials{
+				URL: gitlabURL,
+			},
+			RunnerSettings: common.RunnerSettings{
+				ArtifactsURL: artifactsURL,
+			},
+		},
+	}
+	info := common.ShellScriptInfo{
+		RunnerCommand: "gitlab-runner-helper",
+		Build:         build,
+	}
+
+	t.Run("upload uses artifacts_url", func(t *testing.T) {
+		mockWriter := NewMockShellWriter(t)
+		mockWriter.On("Variable", mock.Anything)
+		mockWriter.On("TmpFile", "gitlab_runner_env").Return("path/to/env/file").Once()
+		mockWriter.On("SourceEnv", "path/to/env/file").Once()
+		mockWriter.On("Cd", mock.Anything)
+		mockWriter.On("IfCmd", "gitlab-runner-helper", "--version")
+		mockWriter.On("Noticef", mock.Anything)
+		mockWriter.On(
+			"Command", "gitlab-runner-helper", "artifacts-uploader",
+			"--url", artifactsURL, // Should use artifacts_url, not gitlab URL
+			"--token", "token",
+			"--id", "1000",
+			"--path", "test-artifact",
+			"--artifact-format", "zip",
+		).Once()
+		mockWriter.On("Else")
+		mockWriter.On("Warningf", mock.Anything, mock.Anything, mock.Anything)
+		mockWriter.On("EndIf")
+
+		err := shell.writeScript(t.Context(), mockWriter, common.BuildStageUploadOnSuccessArtifacts, info)
+		require.NoError(t, err)
+		mockWriter.AssertExpectations(t)
+	})
+
+	t.Run("download uses artifacts_url", func(t *testing.T) {
+		mockWriter := NewMockShellWriter(t)
+		mockWriter.On("Variable", mock.Anything)
+		mockWriter.On("TmpFile", "gitlab_runner_env").Return("path/to/env/file").Once()
+		mockWriter.On("SourceEnv", "path/to/env/file").Once()
+		mockWriter.On("Cd", mock.Anything)
+		mockWriter.On("IfFile", mock.Anything) // For BuildUidGidFile check
+		mockWriter.On("EndIf").Maybe()         // May be called for IfFile
+		mockWriter.On("IfCmd", "gitlab-runner-helper", "--version")
+		mockWriter.On("Noticef", "Downloading artifacts for %s (%d)...", "dependency-job", int64(2000))
+		mockWriter.On(
+			"Command", "gitlab-runner-helper", "artifacts-downloader",
+			"--url", artifactsURL, // Should use artifacts_url, not gitlab URL
+			"--token", "dep-token",
+			"--id", "2000",
+		).Once()
+		mockWriter.On("Else")
+		mockWriter.On("Warningf", mock.Anything, mock.Anything, mock.Anything)
+		mockWriter.On("EndIf")
+
+		err := shell.writeScript(t.Context(), mockWriter, common.BuildStageDownloadArtifacts, info)
+		require.NoError(t, err)
+		mockWriter.AssertExpectations(t)
+	})
+}
+
 func getJobResponseWithCachePaths() common.JobResponse {
 	return common.JobResponse{
 		ID:    1000,

@@ -359,6 +359,7 @@ Each `[[runners]]` section defines one runner.
 | `pre_build_script`                    | Commands to be executed on the runner before executing the job. To insert multiple commands, use a (triple-quoted) multi-line string or `\n` character.                                                                                                                                                                                                                                                     |
 | `post_build_script`                   | Commands to be executed on the runner just after executing the job, but before executing `after_script`. To insert multiple commands, use a (triple-quoted) multi-line string or `\n` character.                                                                                                                                                                                                            |
 | `clone_url`                           | Overwrite the URL for the GitLab instance. Used only if the runner can't connect to the GitLab URL.                                                                                                                                                                                                                                                                                                         |
+| `artifacts_url`                       | Overwrite the URL for artifact operations. Used when artifact uploads and downloads need to use a different endpoint than the main GitLab URL.                                                                                                                                                                                                                                                               |
 | `debug_trace_disabled`                | Disables [debug tracing](https://docs.gitlab.com/ci/variables/#enable-debug-logging). When set to `true`, the debug log (trace) remains disabled even if `CI_DEBUG_TRACE` is set to `true`.                                                                                                                                                                                                                 |
 | `clean_git_config`                    | Cleans the Git configuration. For more information, see [Cleaning Git configuration](#cleaning-git-configuration).                                                                                                                                                                                                                                                                                          |
 | `referees`                            | Extra job monitoring workers that pass their results as job artifacts to GitLab.                                                                                                                                                                                                                                                                                                                            |
@@ -379,6 +380,7 @@ Example:
   shell = ""
   environment = ["ENV=value", "LC_ALL=en_US.UTF-8"]
   clone_url = "http://gitlab.example.local"
+  artifacts_url = "http://artifacts.example.local"
 ```
 
 ### Legacy `/ci` URL suffix
@@ -449,7 +451,7 @@ of `http://gitlab-ci-token:s3cr3tt0k3n@192.168.1.23/namespace/project.git`.
 
 {{< alert type="note" >}}
 
-`clone_url` does not affect Git LFS endpoints or artifact uploads or downloads.
+`clone_url` does not affect Git LFS endpoints or artifact uploads or downloads. To modify artifact endpoints, use `artifacts_url`.
 
 {{< /alert >}}
 
@@ -472,6 +474,40 @@ To modify [Git LFS](https://docs.gitlab.com/topics/git/lfs/) endpoints, set `pre
         - mkdir -p $RUNNER_TEMP_PROJECT_DIR/git-template
         - git config -f $RUNNER_TEMP_PROJECT_DIR/git-template/config lfs.url https://localhost
   ```
+
+### How `artifacts_url` works
+
+When artifact uploads and downloads need to use a different endpoint than the main
+GitLab URL, you can configure an `artifacts_url`.
+
+For example, you might have a separate load balancer or proxy specifically for artifact
+traffic, or you need to route artifact operations through a different network path.
+If artifacts should be accessed via `https://artifacts.gitlab.example.com`, set the
+`artifacts_url` to that URL.
+
+If the `artifacts_url` is set, the runner uses it for all artifact upload and download
+operations instead of the main `url` setting.
+
+**Example configuration**:
+
+```toml
+[[runners]]
+  name = "example-runner"
+  url = "https://gitlab.example.com"
+  token = "TOKEN"
+  executor = "docker"
+  artifacts_url = "https://artifacts.gitlab.example.com"
+```
+
+{{< alert type="note" >}}
+
+The `artifacts_url` only affects artifact uploads and downloads. It does not affect:
+
+- Git clone operations (use `clone_url` for that)
+- Git LFS endpoints (use `pre_get_sources_script` for that)
+- Other API operations
+
+{{< /alert >}}
 
 ### How `unhealthy_requests_limit` and `unhealthy_interval` works
 
