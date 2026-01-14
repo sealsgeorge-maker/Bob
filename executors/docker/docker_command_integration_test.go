@@ -24,10 +24,8 @@ import (
 
 	"gitlab.com/gitlab-org/gitlab-runner/shells/shellstest"
 
-	"github.com/docker/docker/api/types"
-	"github.com/docker/docker/api/types/container"
-	"github.com/docker/docker/api/types/filters"
-	"github.com/docker/docker/api/types/volume"
+	"github.com/moby/moby/api/types/container"
+	"github.com/moby/moby/client"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -231,11 +229,11 @@ func getDefaultWindowsImage(t *testing.T) string {
 }
 
 func getWindowsImage(t *testing.T, imageRef string, tagMap map[string]string) string {
-	client, err := docker.New(docker.Credentials{})
+	dockerClient, err := docker.New(docker.Credentials{})
 	require.NoError(t, err, "creating docker client")
-	defer client.Close()
+	defer dockerClient.Close()
 
-	info, err := client.Info(context.Background())
+	info, err := dockerClient.Info(context.Background())
 	require.NoError(t, err, "docker info")
 
 	dockerImageTag, err := windowsDockerImageTag(info.KernelVersion, tagMap)
@@ -608,7 +606,7 @@ func TestDockerCommandPullingImageNoHost(t *testing.T) {
 	helpers.SkipIntegrationTests(t, "docker", "info")
 
 	build := getBuildForOS(t, common.GetSuccessfulBuild)
-	build.Runner.RunnerSettings.Docker.Image = "docker.repo.example.com/docker:23-dind"
+	build.Runner.RunnerSettings.Docker.Image = "docker.repo.example.com/docker:29-dind"
 
 	var buildError *common.BuildError
 	err := build.Run(&common.Config{}, &common.Trace{Writer: os.Stdout})
@@ -1349,13 +1347,13 @@ func getDockerCredentials(id string) (credentials docker.Credentials, err error)
 }
 
 func waitForDocker(credentials docker.Credentials) error {
-	client, err := docker.New(credentials)
+	dockerClient, err := docker.New(credentials)
 	if err != nil {
 		return err
 	}
 
 	for i := 0; i < 20; i++ {
-		_, err = client.Info(context.Background())
+		_, err = dockerClient.Info(context.Background())
 		if err == nil {
 			break
 		}
@@ -1695,24 +1693,24 @@ func removeBuildContainer(t *testing.T) <-chan string {
 	removedContainer := make(chan string, 1)
 	defer close(removedContainer)
 
-	client, err := docker.New(docker.Credentials{})
+	dockerClient, err := docker.New(docker.Credentials{})
 	require.NoError(t, err, "creating docker client")
-	defer client.Close()
+	defer dockerClient.Close()
 
-	var list []types.Container
+	var list []container.Summary
 	// Keep checking containers until we get the container that we want.
 	for len(list) == 0 {
 		time.Sleep(time.Second)
-		nameFilter := filters.Arg("name", "misscont")
-		containerList := container.ListOptions{
-			Filters: filters.NewArgs(nameFilter),
+		nameFilters := make(client.Filters).Add("name", "misscont")
+		containerList := client.ContainerListOptions{
+			Filters: nameFilters,
 		}
-		list, err = client.ContainerList(context.Background(), containerList)
+		list, err = dockerClient.ContainerList(context.Background(), containerList)
 		require.NoError(t, err)
 	}
 
 	for _, ctr := range list {
-		err := client.ContainerRemove(context.Background(), ctr.ID, container.RemoveOptions{Force: true})
+		err := dockerClient.ContainerRemove(context.Background(), ctr.ID, client.ContainerRemoveOptions{Force: true})
 		require.NoError(t, err)
 	}
 
@@ -1750,7 +1748,7 @@ func TestDockerCommand_WriteToVolumeNonRootImage(t *testing.T) {
 	const volumeBind = "/test"
 	const helperImage = "gitlab/gitlab-runner-helper:x86_64-v16.9.1"
 
-	client, err := docker.New(docker.Credentials{})
+	dockerClient, err := docker.New(docker.Credentials{})
 	require.NoError(t, err, "creating docker client")
 
 	build := getBuildForOS(t, common.GetRemoteSuccessfulBuild)
@@ -1775,11 +1773,11 @@ func TestDockerCommand_WriteToVolumeNonRootImage(t *testing.T) {
 	defer func() {
 		volumeName := fmt.Sprintf("%s-cache-%x", build.ProjectUniqueName(), md5.Sum([]byte(volumeBind)))
 
-		err = client.VolumeRemove(context.Background(), volumeName, true)
+		err = dockerClient.VolumeRemove(context.Background(), volumeName, true)
 		require.NoError(t, err)
 	}()
 
-	defer client.Close()
+	defer dockerClient.Close()
 
 	err = buildtest.RunBuild(t, &build)
 	assert.NoError(t, err)
@@ -2461,9 +2459,9 @@ func Test_ServiceLabels(t *testing.T) {
 	test.SkipIfGitLabCIOn(t, test.OSWindows)
 	helpers.SkipIntegrationTests(t, "docker", "info")
 
-	client, err := docker.New(docker.Credentials{})
+	dockerClient, err := docker.New(docker.Credentials{})
 	require.NoError(t, err)
-	defer client.Close()
+	defer dockerClient.Close()
 
 	wg := sync.WaitGroup{}
 	wg.Add(1)
@@ -2499,12 +2497,12 @@ func Test_ServiceLabels(t *testing.T) {
 		defer wg.Done()
 
 		// wait for service container to appear and get its name
-		nameFilter := filters.NewArgs(filters.Arg("name", "redis-0"))
-		containerList := container.ListOptions{Filters: nameFilter}
+		nameFilters := make(client.Filters).Add("name", "redis-0")
+		containerList := client.ContainerListOptions{Filters: nameFilters}
 		var container string
 
 		require.Eventually(t, func() bool {
-			list, err := client.ContainerList(context.Background(), containerList)
+			list, err := dockerClient.ContainerList(context.Background(), containerList)
 			require.NoError(t, err)
 			if len(list) != 1 {
 				return false
@@ -2514,7 +2512,7 @@ func Test_ServiceLabels(t *testing.T) {
 		}, time.Second*10, time.Millisecond*500)
 
 		// inspect container and assert expected labels exist...
-		info, err := client.ContainerInspect(context.Background(), container)
+		info, err := dockerClient.ContainerInspect(context.Background(), container)
 		require.NoError(t, err)
 
 		assert.Equal(t, expectedLabels, info.Config.Labels)
@@ -2637,11 +2635,11 @@ func TestDockerCommandWithPlatform(t *testing.T) {
 		common.TestAlpineImage: runtime.GOARCH,
 	}
 
-	client, err := docker.New(docker.Credentials{})
+	dockerClient, err := docker.New(docker.Credentials{})
 	require.NoError(t, err)
-	defer client.Close()
+	defer dockerClient.Close()
 	for img, arch := range images {
-		info, _, err := client.ImageInspectWithRaw(context.Background(), img)
+		info, _, err := dockerClient.ImageInspectWithRaw(context.Background(), img)
 		require.NoError(t, err)
 		assert.Equal(t, arch, info.Architecture)
 	}
@@ -2845,60 +2843,79 @@ func TestDockerCommand_MacAddressConfig(t *testing.T) {
 	apiVersionAtLeast1_44, err := test.IsDockerDaemonAPIVersionAtLeast("1.44")
 	require.NoError(t, err)
 
+	// Helper function to get the effective MAC address from network settings
+	// In Docker v29, MacAddress was removed from the top-level NetworkSettings
+	// and is now only available per-network in EndpointSettings.
+	// This mimics the old v28 behavior where NetworkSettings.MacAddress was only
+	// set when using the default "bridge" network, and empty otherwise.
+	getEffectiveMacAddress := func(info container.InspectResponse) string {
+		if len(info.NetworkSettings.Networks) == 0 {
+			return ""
+		}
+		// In Docker v28, the top-level MacAddress was only populated for the bridge network
+		// For custom networks or host network, it was empty even if the network had a MAC
+		for networkName, network := range info.NetworkSettings.Networks {
+			if networkName == "bridge" {
+				return network.MacAddress.String()
+			}
+		}
+		return ""
+	}
+
 	type testCase struct {
 		networkMode     string
 		networkPerBuild bool
 		expectedRunErr  bool
-		validate        func(*testing.T, types.ContainerJSON)
+		validate        func(*testing.T, container.InspectResponse)
 	}
 
 	tests := map[string]testCase{
-		"empty (user defined), network per build enabled": {networkMode: "", networkPerBuild: true, validate: func(t *testing.T, info types.ContainerJSON) {
-			assert.Equal(t, "", info.NetworkSettings.MacAddress, "net settings")
+		"empty (user defined), network per build enabled": {networkMode: "", networkPerBuild: true, validate: func(t *testing.T, info container.InspectResponse) {
+			assert.Equal(t, "", getEffectiveMacAddress(info), "net settings")
 			assert.Len(t, info.NetworkSettings.Networks, 1)
 			for k, v := range info.NetworkSettings.Networks {
 				assert.Contains(t, k, "runner-")
-				assert.Equal(t, macAddress, v.MacAddress, k+" network")
+				assert.Equal(t, macAddress, v.MacAddress.String(), k+" network")
 			}
 		}},
-		"empty (user defined), network per build disabled": {networkMode: "", networkPerBuild: false, validate: func(t *testing.T, info types.ContainerJSON) {
-			assert.Equal(t, macAddress, info.NetworkSettings.MacAddress, "net settings")
+		"empty (user defined), network per build disabled": {networkMode: "", networkPerBuild: false, validate: func(t *testing.T, info container.InspectResponse) {
+			assert.Equal(t, macAddress, getEffectiveMacAddress(info), "net settings")
 			assert.Len(t, info.NetworkSettings.Networks, 1)
 			for k, v := range info.NetworkSettings.Networks {
 				assert.Equal(t, "bridge", k)
-				assert.Equal(t, macAddress, v.MacAddress, k+" network")
+				assert.Equal(t, macAddress, v.MacAddress.String(), k+" network")
 			}
 		}},
-		"default, network per build enabled": {networkMode: "default", networkPerBuild: true, validate: func(t *testing.T, info types.ContainerJSON) {
-			assert.Equal(t, macAddress, info.NetworkSettings.MacAddress, "net settings")
+		"default, network per build enabled": {networkMode: "default", networkPerBuild: true, validate: func(t *testing.T, info container.InspectResponse) {
+			assert.Equal(t, macAddress, getEffectiveMacAddress(info), "net settings")
 			assert.Len(t, info.NetworkSettings.Networks, 1)
 			for k, v := range info.NetworkSettings.Networks {
 				assert.Equal(t, "bridge", k)
-				assert.Equal(t, macAddress, v.MacAddress, k+" network")
+				assert.Equal(t, macAddress, v.MacAddress.String(), k+" network")
 			}
 		}},
-		"default, network per build disabled": {networkMode: "default", networkPerBuild: false, validate: func(t *testing.T, info types.ContainerJSON) {
-			assert.Equal(t, macAddress, info.NetworkSettings.MacAddress, "net settings")
+		"default, network per build disabled": {networkMode: "default", networkPerBuild: false, validate: func(t *testing.T, info container.InspectResponse) {
+			assert.Equal(t, macAddress, getEffectiveMacAddress(info), "net settings")
 			assert.Len(t, info.NetworkSettings.Networks, 1)
 			for k, v := range info.NetworkSettings.Networks {
 				assert.Equal(t, "bridge", k)
-				assert.Equal(t, macAddress, v.MacAddress, k+" network")
+				assert.Equal(t, macAddress, v.MacAddress.String(), k+" network")
 			}
 		}},
-		"bridge, network per build enabled": {networkMode: "bridge", networkPerBuild: true, validate: func(t *testing.T, info types.ContainerJSON) {
-			assert.Equal(t, macAddress, info.NetworkSettings.MacAddress, "net settings")
+		"bridge, network per build enabled": {networkMode: "bridge", networkPerBuild: true, validate: func(t *testing.T, info container.InspectResponse) {
+			assert.Equal(t, macAddress, getEffectiveMacAddress(info), "net settings")
 			assert.Len(t, info.NetworkSettings.Networks, 1)
 			for k, v := range info.NetworkSettings.Networks {
 				assert.Equal(t, "bridge", k)
-				assert.Equal(t, macAddress, v.MacAddress, k+" network")
+				assert.Equal(t, macAddress, v.MacAddress.String(), k+" network")
 			}
 		}},
-		"bridge, network per build disabled": {networkMode: "bridge", networkPerBuild: false, validate: func(t *testing.T, info types.ContainerJSON) {
-			assert.Equal(t, macAddress, info.NetworkSettings.MacAddress, "net settings")
+		"bridge, network per build disabled": {networkMode: "bridge", networkPerBuild: false, validate: func(t *testing.T, info container.InspectResponse) {
+			assert.Equal(t, macAddress, getEffectiveMacAddress(info), "net settings")
 			assert.Len(t, info.NetworkSettings.Networks, 1)
 			for k, v := range info.NetworkSettings.Networks {
 				assert.Equal(t, "bridge", k)
-				assert.Equal(t, macAddress, v.MacAddress, k+" network")
+				assert.Equal(t, macAddress, v.MacAddress.String(), k+" network")
 			}
 		}},
 		// the cases below fail with "exit code 1" when run in a CI pipeline, and "conflicting options: mac-address and
@@ -2908,32 +2925,32 @@ func TestDockerCommand_MacAddressConfig(t *testing.T) {
 
 		"host, network per build enabled": {
 			networkMode: "host", networkPerBuild: true, expectedRunErr: !apiVersionAtLeast1_44,
-			validate: func(t *testing.T, info types.ContainerJSON) {
-				assert.Equal(t, "", info.NetworkSettings.MacAddress, "net settings")
+			validate: func(t *testing.T, info container.InspectResponse) {
+				assert.Equal(t, "", getEffectiveMacAddress(info), "net settings")
 				assert.Len(t, info.NetworkSettings.Networks, 1)
 				for k, v := range info.NetworkSettings.Networks {
 					assert.Equal(t, "host", k)
-					assert.Equal(t, macAddress, v.MacAddress, k+" network")
+					assert.Equal(t, macAddress, v.MacAddress.String(), k+" network")
 				}
 			},
 		},
 		"host, network per build disabled": {
 			networkMode: "host", networkPerBuild: false, expectedRunErr: !apiVersionAtLeast1_44,
-			validate: func(t *testing.T, info types.ContainerJSON) {
-				assert.Equal(t, "", info.NetworkSettings.MacAddress, "net settings")
+			validate: func(t *testing.T, info container.InspectResponse) {
+				assert.Equal(t, "", getEffectiveMacAddress(info), "net settings")
 				assert.Len(t, info.NetworkSettings.Networks, 1)
 				for k, v := range info.NetworkSettings.Networks {
 					assert.Equal(t, "host", k)
-					assert.Equal(t, macAddress, v.MacAddress, k+" network")
+					assert.Equal(t, macAddress, v.MacAddress.String(), k+" network")
 				}
 			},
 		},
 	}
 
 	// we'll make some direct docker API calls in this tests...
-	client, err := docker.New(docker.Credentials{})
+	dockerClient, err := docker.New(docker.Credentials{})
 	require.NoError(t, err, "creating docker client")
-	defer client.Close()
+	defer dockerClient.Close()
 
 	ctx := context.Background()
 
@@ -2976,10 +2993,10 @@ func TestDockerCommand_MacAddressConfig(t *testing.T) {
 			}
 
 			re := regexp.MustCompile("runner-.*-project-0-concurrent-" + strconv.Itoa(runnerID) + "-.*-build")
-			var ctr types.Container
+			var ctr container.Summary
 			// wait for the build container to be created...
 			require.Eventually(t, func() bool {
-				list, err := client.ContainerList(ctx, container.ListOptions{})
+				list, err := dockerClient.ContainerList(ctx, client.ContainerListOptions{})
 				assert.NoError(t, err, "listing containers")
 
 				for _, l := range list {
@@ -2994,7 +3011,7 @@ func TestDockerCommand_MacAddressConfig(t *testing.T) {
 			}, time.Second*10, time.Millisecond*500)
 
 			// inspect the build container to examine the MacAddress configuration
-			info, err := client.ContainerInspect(ctx, ctr.ID)
+			info, err := dockerClient.ContainerInspect(ctx, ctr.ID)
 			assert.NoError(t, err, "inspecting container %q", ctr.ID)
 
 			tc.validate(t, info)
@@ -3052,13 +3069,13 @@ func Test_CacheVolumeProtected(t *testing.T) {
 			_, err = buildtest.RunBuildReturningOutput(t, build)
 			require.NoError(t, err)
 
-			client, err := docker.New(docker.Credentials{})
+			dockerClient, err := docker.New(docker.Credentials{})
 			require.NoError(t, err, "creating docker client")
-			defer client.Close()
+			defer dockerClient.Close()
 
 			// Inspect the created cache volume
-			vols, err := client.VolumeList(context.Background(), volume.ListOptions{
-				Filters: filters.NewArgs(filters.KeyValuePair{Key: "name", Value: build.ProjectRealUniqueName()}),
+			vols, err := dockerClient.VolumeList(context.Background(), client.VolumeListOptions{
+				Filters: make(client.Filters).Add("name", build.ProjectRealUniqueName()),
 			})
 			require.NoError(t, err)
 			assert.Len(t, vols.Volumes, 1)

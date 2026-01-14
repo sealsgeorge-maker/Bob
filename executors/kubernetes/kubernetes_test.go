@@ -3077,6 +3077,9 @@ func TestSetupCredentials(t *testing.T) {
 
 	for testName, test := range tests {
 		t.Run(testName, func(t *testing.T) {
+			// Isolate the test from real Docker credentials in the user's home directory
+			t.Setenv("HOME", t.TempDir())
+
 			fakeKubeClient := testclient.NewClientset()
 
 			createCount := 0

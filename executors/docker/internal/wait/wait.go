@@ -7,7 +7,8 @@ import (
 	"time"
 
 	"github.com/containerd/errdefs"
-	"github.com/docker/docker/api/types/container"
+	"github.com/moby/moby/api/types/container"
+	"github.com/moby/moby/client"
 
 	"gitlab.com/gitlab-org/gitlab-runner/common"
 	"gitlab.com/gitlab-org/gitlab-runner/helpers/docker"
@@ -59,7 +60,7 @@ func (d *dockerWaiter) StopKillWait(ctx context.Context, containerID string, tim
 		_ = graceGracefulExitFunc(ctx, containerID)
 	}
 	return d.retryWait(ctx, containerID, func() {
-		_ = d.client.ContainerStop(ctx, containerID, container.StopOptions{Timeout: timeout})
+		_ = d.client.ContainerStop(ctx, containerID, client.ContainerStopOptions{Timeout: timeout})
 	})
 }
 

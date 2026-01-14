@@ -14,7 +14,13 @@ import (
 )
 
 func TestRunnerWrapperCommand_createListener(t *testing.T) {
-	testSocketPath := filepath.Join(t.TempDir(), "test.sock")
+	// Use /tmp for Unix sockets to avoid path length issues on macOS (104 char limit) and liunx (108 char limit)
+	// t.TempDir() can create very long paths that exceed this limit
+	tmpDir := "/tmp"
+	if runtime.GOOS == "windows" {
+		tmpDir = t.TempDir()
+	}
+	testSocketPath := filepath.Join(tmpDir, "test.sock")
 
 	skipOnWindows := func(t *testing.T) {
 		if runtime.GOOS == "windows" {
@@ -49,12 +55,12 @@ func TestRunnerWrapperCommand_createListener(t *testing.T) {
 		},
 		"invalid unix socket": {
 			skip:        skipOnWindows,
-			grpcAddress: fmt.Sprintf("unix:/%s", testSocketPath),
+			grpcAddress: fmt.Sprintf("unix:/abc%s", testSocketPath),
 			assertError: func(t *testing.T, err error) {
 				var eerr *net.OpError
 				if assert.ErrorAs(t, err, &eerr) {
 					assert.Equal(t, "unix", eerr.Net)
-					assert.Contains(t, testSocketPath, eerr.Addr.String())
+					assert.Contains(t, "/abc" + testSocketPath, eerr.Addr.String())
 					var eeerr *os.SyscallError
 					if assert.ErrorAs(t, eerr, &eeerr) {
 						assert.Equal(t, "bind", eeerr.Syscall)
@@ -94,6 +100,12 @@ func TestRunnerWrapperCommand_createListener(t *testing.T) {
 		t.Run(tn, func(t *testing.T) {
 			if tc.skip != nil {
 				tc.skip(t)
+			}
+
+			// Clean up socket file if it exists
+			if runtime.GOOS != "windows" {
+				os.Remove(testSocketPath)
+				t.Cleanup(func() { os.Remove(testSocketPath) })
 			}
 
 			c := &RunnerWrapperCommand{

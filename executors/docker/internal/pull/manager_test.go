@@ -11,8 +11,7 @@ import (
 	"regexp"
 	"testing"
 
-	"github.com/docker/docker/api/types/image"
-	"github.com/docker/docker/errdefs"
+	"github.com/moby/moby/api/types/image"
 	logrustest "github.com/sirupsen/logrus/hooks/test"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
@@ -38,15 +37,15 @@ func TestDockerForNamedImage(t *testing.T) {
 
 	m := newDefaultTestManager(t, c, dockerConfig)
 
-	c.On("ImagePullBlocking", m.context, "test:latest", mock.AnythingOfType("image.PullOptions")).
+	c.On("ImagePullBlocking", m.context, "test:latest", mock.AnythingOfType("client.ImagePullOptions")).
 		Return(os.ErrNotExist).
 		Once()
 
-	c.On("ImagePullBlocking", m.context, "tagged:tag", mock.AnythingOfType("image.PullOptions")).
+	c.On("ImagePullBlocking", m.context, "tagged:tag", mock.AnythingOfType("client.ImagePullOptions")).
 		Return(os.ErrNotExist).
 		Once()
 
-	c.On("ImagePullBlocking", m.context, validSHA, mock.AnythingOfType("image.PullOptions")).
+	c.On("ImagePullBlocking", m.context, validSHA, mock.AnythingOfType("client.ImagePullOptions")).
 		Return(os.ErrNotExist).
 		Once()
 
@@ -79,8 +78,8 @@ func TestDockerForImagePullFailures(t *testing.T) {
 		"ImagePullBlocking unwrapped system failure": {
 			imageName: "unwrapped-system:failure",
 			initMock: func(c *docker.MockClient, imageName string) {
-				c.On("ImagePullBlocking", m.context, imageName, mock.AnythingOfType("image.PullOptions")).
-					Return(errdefs.System(errTest)).
+				c.On("ImagePullBlocking", m.context, imageName, mock.AnythingOfType("client.ImagePullOptions")).
+					Return(errTest).
 					Once()
 			},
 			assert: func(t *testing.T, m *manager, imageName string) {
@@ -95,8 +94,8 @@ func TestDockerForImagePullFailures(t *testing.T) {
 		"ImagePullBlocking wrapped system failure": {
 			imageName: "wrapped-system:failure",
 			initMock: func(c *docker.MockClient, imageName string) {
-				c.On("ImagePullBlocking", m.context, imageName, mock.AnythingOfType("image.PullOptions")).
-					Return(fmt.Errorf("wrapped error: %w", errdefs.System(errTest))).
+				c.On("ImagePullBlocking", m.context, imageName, mock.AnythingOfType("client.ImagePullOptions")).
+					Return(fmt.Errorf("wrapped error: %w", errTest)).
 					Once()
 			},
 			assert: func(t *testing.T, m *manager, imageName string) {
@@ -111,8 +110,8 @@ func TestDockerForImagePullFailures(t *testing.T) {
 		"ImagePullBlocking two level wrapped system failure": {
 			imageName: "two-level-wrapped-system:failure",
 			initMock: func(c *docker.MockClient, imageName string) {
-				c.On("ImagePullBlocking", m.context, imageName, mock.AnythingOfType("image.PullOptions")).
-					Return(fmt.Errorf("wrapped error: %w", fmt.Errorf("wrapped error: %w", errdefs.System(errTest)))).
+				c.On("ImagePullBlocking", m.context, imageName, mock.AnythingOfType("client.ImagePullOptions")).
+					Return(fmt.Errorf("wrapped error: %w", fmt.Errorf("wrapped error: %w", errTest))).
 					Once()
 			},
 			assert: func(t *testing.T, m *manager, imageName string) {
@@ -127,11 +126,11 @@ func TestDockerForImagePullFailures(t *testing.T) {
 		"ImagePullBlocking wrapped request timeout failure": {
 			imageName: "wrapped-request-timeout:failure",
 			initMock: func(c *docker.MockClient, imageName string) {
-				c.On("ImagePullBlocking", m.context, imageName, mock.AnythingOfType("image.PullOptions")).
+				c.On("ImagePullBlocking", m.context, imageName, mock.AnythingOfType("client.ImagePullOptions")).
 					Return(fmt.Errorf(
-						"wrapped error: %w", errdefs.System(errors.New(
+						"wrapped error: %w", errors.New(
 							"request canceled while waiting for connection",
-						)))).
+						))).
 					Once()
 			},
 			assert: func(t *testing.T, m *manager, imageName string) {
@@ -146,12 +145,12 @@ func TestDockerForImagePullFailures(t *testing.T) {
 		"ImagePullBlocking two level wrapped request timeout failure": {
 			imageName: "lwo-level-wrapped-request-timeout:failure",
 			initMock: func(c *docker.MockClient, imageName string) {
-				c.On("ImagePullBlocking", m.context, imageName, mock.AnythingOfType("image.PullOptions")).
+				c.On("ImagePullBlocking", m.context, imageName, mock.AnythingOfType("client.ImagePullOptions")).
 					Return(fmt.Errorf(
 						"wrapped error: %w", fmt.Errorf(
-							"wrapped error: %w", errdefs.System(errors.New(
+							"wrapped error: %w", errors.New(
 								"request canceled while waiting for connection",
-							))))).
+							)))).
 					Once()
 			},
 			assert: func(t *testing.T, m *manager, imageName string) {
@@ -166,8 +165,8 @@ func TestDockerForImagePullFailures(t *testing.T) {
 		"ImagePullBlocking unwrapped script failure": {
 			imageName: "unwrapped-script:failure",
 			initMock: func(c *docker.MockClient, imageName string) {
-				c.On("ImagePullBlocking", m.context, imageName, mock.AnythingOfType("image.PullOptions")).
-					Return(errdefs.NotFound(errTest)).
+				c.On("ImagePullBlocking", m.context, imageName, mock.AnythingOfType("client.ImagePullOptions")).
+					Return(errTest).
 					Once()
 			},
 			assert: func(t *testing.T, m *manager, imageName string) {
@@ -182,8 +181,8 @@ func TestDockerForImagePullFailures(t *testing.T) {
 		"ImagePullBlocking wrapped script failure": {
 			imageName: "wrapped-script:failure",
 			initMock: func(c *docker.MockClient, imageName string) {
-				c.On("ImagePullBlocking", m.context, imageName, mock.AnythingOfType("image.PullOptions")).
-					Return(fmt.Errorf("wrapped error: %w", errdefs.NotFound(errTest))).
+				c.On("ImagePullBlocking", m.context, imageName, mock.AnythingOfType("client.ImagePullOptions")).
+					Return(fmt.Errorf("wrapped error: %w", errTest)).
 					Once()
 			},
 			assert: func(t *testing.T, m *manager, imageName string) {
@@ -211,7 +210,7 @@ func TestDockerForExistingImage(t *testing.T) {
 	dockerConfig := &common.DockerConfig{}
 	dockerOptions := spec.ImageDockerOptions{}
 	m := newDefaultTestManager(t, c, dockerConfig)
-	c.On("ImagePullBlocking", m.context, "existing:latest", mock.AnythingOfType("image.PullOptions")).
+	c.On("ImagePullBlocking", m.context, "existing:latest", mock.AnythingOfType("client.ImagePullOptions")).
 		Return(nil).
 		Once()
 
@@ -309,7 +308,7 @@ func TestDockerPolicyModeIfNotPresentForNotExistingImage(t *testing.T) {
 		Return(image.InspectResponse{}, nil, os.ErrNotExist).
 		Once()
 
-	c.On("ImagePullBlocking", m.context, "not-existing:latest", mock.AnythingOfType("image.PullOptions")).
+	c.On("ImagePullBlocking", m.context, "not-existing:latest", mock.AnythingOfType("client.ImagePullOptions")).
 		Return(nil).
 		Once()
 
@@ -346,7 +345,7 @@ func TestDockerPolicyModeAlwaysForExistingImage(t *testing.T) {
 		Return(image.InspectResponse{ID: "image-id"}, nil, nil).
 		Once()
 
-	c.On("ImagePullBlocking", m.context, "existing:latest", mock.AnythingOfType("image.PullOptions")).
+	c.On("ImagePullBlocking", m.context, "existing:latest", mock.AnythingOfType("client.ImagePullOptions")).
 		Return(nil).
 		Once()
 
@@ -374,7 +373,7 @@ func TestDockerPolicyModeAlwaysForLocalOnlyImage(t *testing.T) {
 		Return(image.InspectResponse{ID: "image-id"}, nil, nil).
 		Once()
 
-	c.On("ImagePullBlocking", m.context, "existing:latest", mock.AnythingOfType("image.PullOptions")).
+	c.On("ImagePullBlocking", m.context, "existing:latest", mock.AnythingOfType("client.ImagePullOptions")).
 		Return(fmt.Errorf("not found")).
 		Once()
 
@@ -395,7 +394,7 @@ func TestDockerGetExistingDockerImageIfPullFails(t *testing.T) {
 		Return(image.InspectResponse{ID: "image-id"}, nil, nil).
 		Once()
 
-	c.On("ImagePullBlocking", m.context, "to-pull:latest", mock.AnythingOfType("image.PullOptions")).
+	c.On("ImagePullBlocking", m.context, "to-pull:latest", mock.AnythingOfType("client.ImagePullOptions")).
 		Return(os.ErrNotExist).
 		Once()
 
@@ -407,7 +406,7 @@ func TestDockerGetExistingDockerImageIfPullFails(t *testing.T) {
 		Return(image.InspectResponse{}, nil, os.ErrNotExist).
 		Once()
 
-	c.On("ImagePullBlocking", m.context, "not-existing:latest", mock.AnythingOfType("image.PullOptions")).
+	c.On("ImagePullBlocking", m.context, "not-existing:latest", mock.AnythingOfType("client.ImagePullOptions")).
 		Return(os.ErrNotExist).
 		Once()
 
@@ -432,7 +431,7 @@ func TestCombinedDockerPolicyModesAlwaysAndIfNotPresentForExistingImage(t *testi
 		Return(image.InspectResponse{ID: "image-id"}, nil, nil).
 		Once()
 
-	c.On("ImagePullBlocking", m.context, "existing:latest", mock.AnythingOfType("image.PullOptions")).
+	c.On("ImagePullBlocking", m.context, "existing:latest", mock.AnythingOfType("client.ImagePullOptions")).
 		Return(errors.New("received unexpected HTTP status: 502 Bad Gateway")).
 		Once()
 
@@ -461,7 +460,7 @@ func TestCombinedDockerPolicyModeAlwaysAndIfNotPresentForNonExistingImage(t *tes
 		Return(image.InspectResponse{}, nil, os.ErrNotExist).
 		Once()
 
-	c.On("ImagePullBlocking", m.context, "not-existing:latest", mock.AnythingOfType("image.PullOptions")).
+	c.On("ImagePullBlocking", m.context, "not-existing:latest", mock.AnythingOfType("client.ImagePullOptions")).
 		Return(os.ErrNotExist).
 		Twice()
 
@@ -539,7 +538,7 @@ func TestPullPolicyPassedAsIfNotPresentForNonExistingAndConfigAlways(t *testing.
 		Return(image.InspectResponse{}, nil, os.ErrNotExist).
 		Once()
 
-	c.On("ImagePullBlocking", m.context, "not-existing:latest", mock.AnythingOfType("image.PullOptions")).
+	c.On("ImagePullBlocking", m.context, "not-existing:latest", mock.AnythingOfType("client.ImagePullOptions")).
 		Return(nil).
 		Once()
 
@@ -764,7 +763,7 @@ func addPullsRemoteImageExpectations(c *docker.MockClient, imageName string) {
 		Return(image.InspectResponse{ID: "not-this-image"}, nil, nil).
 		Once()
 
-	c.On("ImagePullBlocking", mock.Anything, imageName, mock.AnythingOfType("image.PullOptions")).
+	c.On("ImagePullBlocking", mock.Anything, imageName, mock.AnythingOfType("client.ImagePullOptions")).
 		Return(nil).
 		Once()
 
@@ -778,7 +777,7 @@ func addDeniesPullExpectations(c *docker.MockClient, imageName string) {
 		Return(image.InspectResponse{ID: "image"}, nil, nil).
 		Once()
 
-	c.On("ImagePullBlocking", mock.Anything, imageName, mock.AnythingOfType("image.PullOptions")).
+	c.On("ImagePullBlocking", mock.Anything, imageName, mock.AnythingOfType("client.ImagePullOptions")).
 		Return(fmt.Errorf("deny pulling")).
 		Once()
 }
@@ -837,7 +836,7 @@ func TestDockerGetImagePlatformSuccess(t *testing.T) {
 
 	m := newDefaultTestManager(t, c, dockerConfig)
 
-	c.On("ImagePullBlocking", m.context, "test:latest", mock.AnythingOfType("image.PullOptions")).
+	c.On("ImagePullBlocking", m.context, "test:latest", mock.AnythingOfType("client.ImagePullOptions")).
 		Return(nil).
 		Once()
 

@@ -7,8 +7,9 @@ import (
 	"strconv"
 	"testing"
 
-	"github.com/docker/docker/api/types/container"
-	"github.com/docker/docker/api/types/network"
+	"github.com/moby/moby/api/types/container"
+	"github.com/moby/moby/api/types/network"
+	"github.com/moby/moby/client"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
@@ -51,11 +52,11 @@ func newDefaultManager(t *testing.T) *manager {
 	return m
 }
 
-func addClient(t *testing.T, manager *manager) *docker.MockClient {
-	client := docker.NewMockClient(t)
-	manager.client = client
+func addDockerClient(t *testing.T, manager *manager) *docker.MockClient {
+	dockerClient := docker.NewMockClient(t)
+	manager.client = dockerClient
 
-	return client
+	return dockerClient
 }
 
 func TestCreateNetwork(t *testing.T) {
@@ -91,14 +92,16 @@ func TestCreateNetwork(t *testing.T) {
 					"NetworkCreate",
 					mock.Anything,
 					mock.AnythingOfType("string"),
-					mock.AnythingOfType("network.CreateOptions"),
+					mock.AnythingOfType("client.NetworkCreateOptions"),
 				).
 					Return(network.CreateResponse{ID: "test-network"}, nil).
 					Once()
 				mc.On("NetworkInspect", mock.Anything, mock.AnythingOfType("string")).
 					Return(network.Inspect{
-						ID:   "test-network",
-						Name: "test-network",
+						Network: network.Network{
+							ID:   "test-network",
+							Name: "test-network",
+						},
 					}, nil).
 					Once()
 			},
@@ -113,7 +116,7 @@ func TestCreateNetwork(t *testing.T) {
 					"NetworkCreate",
 					mock.Anything,
 					mock.AnythingOfType("string"),
-					mock.AnythingOfType("network.CreateOptions"),
+					mock.AnythingOfType("client.NetworkCreateOptions"),
 				).
 					Return(network.CreateResponse{ID: "test-network"}, errors.New("test-network failed")).
 					Once()
@@ -129,7 +132,7 @@ func TestCreateNetwork(t *testing.T) {
 					"NetworkCreate",
 					mock.Anything,
 					mock.AnythingOfType("string"),
-					mock.AnythingOfType("network.CreateOptions"),
+					mock.AnythingOfType("client.NetworkCreateOptions"),
 				).
 					Return(network.CreateResponse{ID: "test-network"}, nil).
 					Once()
@@ -146,7 +149,9 @@ func TestCreateNetwork(t *testing.T) {
 			networkMode:     "",
 			networkPerBuild: "true",
 			buildNetwork: network.Inspect{
-				ID: "some-id",
+				Network: network.Network{
+					ID: "some-id",
+				},
 			},
 			expectedNetworkMode: "",
 			expectedErr:         errBuildNetworkExists,
@@ -161,15 +166,17 @@ func TestCreateNetwork(t *testing.T) {
 					"NetworkCreate",
 					mock.Anything,
 					mock.AnythingOfType("string"),
-					mock.AnythingOfType("network.CreateOptions"),
+					mock.AnythingOfType("client.NetworkCreateOptions"),
 				).
 					Return(network.CreateResponse{ID: "test-network"}, nil).
 					Once()
 				mc.On("NetworkInspect", mock.Anything, mock.AnythingOfType("string")).
 					Return(network.Inspect{
-						ID:         "test-network",
-						Name:       "test-network",
-						EnableIPv6: true,
+						Network: network.Network{
+							ID:         "test-network",
+							Name:       "test-network",
+							EnableIPv6: true,
+						},
 					}, nil).
 					Once()
 			},
@@ -182,7 +189,7 @@ func TestCreateNetwork(t *testing.T) {
 			m.build.ID = 0
 			m.buildNetwork = testCase.buildNetwork
 
-			client := addClient(t, m)
+			dockerClient := addDockerClient(t, m)
 
 			m.build.Variables = append(m.build.Variables, spec.Variable{
 				Key:   featureflags.NetworkPerBuild,
@@ -190,7 +197,7 @@ func TestCreateNetwork(t *testing.T) {
 			})
 
 			if testCase.clientAssertions != nil {
-				testCase.clientAssertions(client)
+				testCase.clientAssertions(dockerClient)
 			}
 
 			networkMode, err := m.Create(t.Context(), testCase.networkMode, testCase.enableIPv6)
@@ -225,7 +232,7 @@ func TestCreateNetworkWithCustomMTU(t *testing.T) {
 			m := newDefaultManager(t)
 			m.build.ID = 0
 
-			client := addClient(t, m)
+			dockerClient := addDockerClient(t, m)
 
 			m.build.Runner.Docker = &common.DockerConfig{NetworkMTU: testCase.mtu}
 
@@ -237,9 +244,9 @@ func TestCreateNetworkWithCustomMTU(t *testing.T) {
 					Value: "true",
 				})
 
-				client.On("NetworkCreate", mock.Anything, mock.AnythingOfType("string"), mock.AnythingOfType("network.CreateOptions")).
+				dockerClient.On("NetworkCreate", mock.Anything, mock.AnythingOfType("string"), mock.AnythingOfType("client.NetworkCreateOptions")).
 					Run(func(args mock.Arguments) {
-						arg, ok := args.Get(2).(network.CreateOptions)
+						arg, ok := args.Get(2).(client.NetworkCreateOptions)
 						require.True(t, ok)
 
 						if testCase.mtu != 0 {
@@ -256,10 +263,12 @@ func TestCreateNetworkWithCustomMTU(t *testing.T) {
 					Return(network.CreateResponse{ID: "test-network"}, nil).
 					Once()
 
-				client.On("NetworkInspect", mock.Anything, mock.AnythingOfType("string")).
+				dockerClient.On("NetworkInspect", mock.Anything, mock.AnythingOfType("string")).
 					Return(network.Inspect{
-						ID:   "test-network",
-						Name: "test-network",
+						Network: network.Network{
+							ID:   "test-network",
+							Name: "test-network",
+						},
 					}, nil).
 					Once()
 			}
@@ -292,14 +301,18 @@ func TestInspectNetwork(t *testing.T) {
 			clientAssertions: func(m *docker.MockClient) {
 				m.On("NetworkInspect", mock.Anything, mock.AnythingOfType("string")).
 					Return(network.Inspect{
-						ID:   networkName,
-						Name: networkName,
+						Network: network.Network{
+							ID:   networkName,
+							Name: networkName,
+						},
 					}, nil).
 					Once()
 			},
 			expectedResponse: network.Inspect{
-				ID:   networkName,
-				Name: networkName,
+				Network: network.Network{
+					ID:   networkName,
+					Name: networkName,
+				},
 			},
 			expectedErr: nil,
 		},
@@ -317,10 +330,10 @@ func TestInspectNetwork(t *testing.T) {
 		t.Run(testName, func(t *testing.T) {
 			m := newDefaultManager(t)
 			m.perBuild = testCase.perBuild
-			client := addClient(t, m)
+			dockerClient := addDockerClient(t, m)
 
 			if testCase.clientAssertions != nil {
-				testCase.clientAssertions(client)
+				testCase.clientAssertions(dockerClient)
 			}
 
 			inspectResponse, err := m.Inspect(t.Context())
@@ -371,7 +384,7 @@ func TestCleanupNetwork(t *testing.T) {
 			m := newDefaultManager(t)
 			m.build.ID = 0
 
-			client := addClient(t, m)
+			dockerClient := addDockerClient(t, m)
 
 			m.build.Variables = append(m.build.Variables, spec.Variable{
 				Key:   featureflags.NetworkPerBuild,
@@ -385,7 +398,7 @@ func TestCleanupNetwork(t *testing.T) {
 			}
 
 			if testCase.clientAssertions != nil {
-				testCase.clientAssertions(client)
+				testCase.clientAssertions(dockerClient)
 			}
 
 			err := m.Cleanup(t.Context())

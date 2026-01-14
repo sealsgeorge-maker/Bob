@@ -1311,7 +1311,7 @@ func (mr *RunCommand) Stop(_ service.Service) error {
 	//
 	// This handling has to be different as SIGQUIT is not a signal the os/signal package translates
 	// any Windows control concepts to.
-	if runtime.GOOS == "windows" {
+	if runtime.GOOS == osTypeWindows {
 		mr.stopSignal = syscall.SIGQUIT
 	}
 

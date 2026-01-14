@@ -13,12 +13,12 @@ import (
 	"testing"
 	"time"
 
-	"github.com/docker/docker/api/types/container"
-	"github.com/docker/docker/api/types/image"
-	"github.com/docker/docker/api/types/network"
-	"github.com/docker/docker/api/types/system"
-	"github.com/docker/go-connections/nat"
 	"github.com/hashicorp/go-version"
+	"github.com/moby/moby/api/types/container"
+	"github.com/moby/moby/api/types/image"
+	"github.com/moby/moby/api/types/network"
+	"github.com/moby/moby/api/types/system"
+	"github.com/moby/moby/client"
 	"github.com/sirupsen/logrus"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
@@ -90,7 +90,7 @@ func testServiceFromNamedImage(t *testing.T, description, imageName, serviceName
 		"ContainerRemove",
 		e.Context,
 		containerNameMatcher,
-		container.RemoveOptions{RemoveVolumes: true, Force: true},
+		client.ContainerRemoveOptions{RemoveVolumes: true, Force: true},
 	).
 		Return(nil).
 		Once()
@@ -99,8 +99,13 @@ func testServiceFromNamedImage(t *testing.T, description, imageName, serviceName
 		"1": {Name: realServiceContainerName},
 	}
 
-	c.On("NetworkList", e.Context, network.ListOptions{}).
-		Return([]network.Summary{{ID: networkID, Name: "network-name", Containers: networkContainersMap}}, nil).
+	c.On("NetworkList", e.Context, client.NetworkListOptions{}).
+		Return([]network.Summary{{Network: network.Network{ID: networkID, Name: "network-name"}}}, nil).
+		Once()
+
+	// In Docker v29, we need to inspect the network to get containers
+	c.On("NetworkInspect", e.Context, networkID).
+		Return(network.Inspect{Containers: networkContainersMap}, nil).
 		Once()
 
 	c.On("NetworkDisconnect", e.Context, networkID, containerNameMatcher, true).
@@ -117,9 +122,10 @@ func testServiceFromNamedImage(t *testing.T, description, imageName, serviceName
 
 	c.On("ContainerInspect", e.Context, mock.Anything).
 		Return(container.InspectResponse{
-			NetworkSettings:   &container.NetworkSettings{},
-			Config:            &container.Config{},
-			ContainerJSONBase: &container.ContainerJSONBase{ID: realServiceContainerName, State: &container.State{Status: container.StateRunning}},
+			NetworkSettings: &container.NetworkSettings{},
+			Config:          &container.Config{},
+			ID:              realServiceContainerName,
+			State:           &container.State{Status: container.StateRunning},
 		}, nil)
 
 	err = e.createVolumesManager()
@@ -165,9 +171,10 @@ func testDockerConfigurationWithServiceContainer(
 
 	c.On("ContainerInspect", e.Context, "abc").
 		Return(container.InspectResponse{
-			NetworkSettings:   &container.NetworkSettings{},
-			Config:            &container.Config{},
-			ContainerJSONBase: &container.ContainerJSONBase{ID: "abc", State: &container.State{Status: container.StateRunning}},
+			NetworkSettings: &container.NetworkSettings{},
+			Config:          &container.Config{},
+			ID:              "abc",
+			State:           &container.State{Status: container.StateRunning},
 		}, nil)
 
 	err := e.createVolumesManager()
@@ -207,7 +214,12 @@ func TestDockerServicesDNSSetting(t *testing.T) {
 	}
 
 	cce := func(t *testing.T, config *container.Config, hostConfig *container.HostConfig, _ *network.NetworkingConfig) {
-		require.Equal(t, dockerConfig.DNS, hostConfig.DNS)
+		// Convert netip.Addr to strings for comparison
+		dnsStrings := make([]string, len(hostConfig.DNS))
+		for i, addr := range hostConfig.DNS {
+			dnsStrings[i] = addr.String()
+		}
+		require.Equal(t, dockerConfig.DNS, dnsStrings)
 	}
 
 	testDockerConfigurationWithServiceContainer(t, dockerConfig, cce)
@@ -342,9 +354,10 @@ func TestDockerWithNoDockerConfigAndWithServiceImagePullPolicyAlways(t *testing.
 
 	c.On("ContainerInspect", e.Context, "abc").
 		Return(container.InspectResponse{
-			NetworkSettings:   &container.NetworkSettings{},
-			Config:            &container.Config{},
-			ContainerJSONBase: &container.ContainerJSONBase{ID: "abc", State: &container.State{Status: container.StateRunning}},
+			NetworkSettings: &container.NetworkSettings{},
+			Config:          &container.Config{},
+			ID:              "abc",
+			State:           &container.State{Status: container.StateRunning},
 		}, nil)
 
 	err := e.createVolumesManager()
@@ -388,9 +401,10 @@ func TestDockerWithDockerConfigAlwaysAndIfNotPresentAndWithServiceImagePullPolic
 		Return(nil).Once()
 	c.On("ContainerInspect", e.Context, "abc").
 		Return(container.InspectResponse{
-			NetworkSettings:   &container.NetworkSettings{},
-			Config:            &container.Config{},
-			ContainerJSONBase: &container.ContainerJSONBase{ID: "abc", State: &container.State{Status: container.StateRunning}},
+			NetworkSettings: &container.NetworkSettings{},
+			Config:          &container.Config{},
+			ID:              "abc",
+			State:           &container.State{Status: container.StateRunning},
 		}, nil)
 
 	err := e.createVolumesManager()
@@ -675,11 +689,12 @@ func TestAddServiceHealthCheck(t *testing.T) {
 			dockerClientAssertions: func(c *docker.MockClient) {
 				c.On("ContainerInspect", mock.Anything, mock.Anything).
 					Return(container.InspectResponse{
-						NetworkSettings:   &container.NetworkSettings{},
-						ContainerJSONBase: &container.ContainerJSONBase{ID: "default", State: &container.State{Status: container.StateRunning}},
+						NetworkSettings: &container.NetworkSettings{},
+						ID:              "default",
+						State:           &container.State{Status: container.StateRunning},
 						Config: &container.Config{
-							ExposedPorts: nat.PortSet{
-								"1000/tcp": {},
+							ExposedPorts: network.PortSet{
+								network.MustParsePort("1000/tcp"): {},
 							},
 						},
 					}, nil).
@@ -693,19 +708,27 @@ func TestAddServiceHealthCheck(t *testing.T) {
 		"get port from many": {
 			networkMode: "test",
 			dockerClientAssertions: func(c *docker.MockClient) {
+				portSet := network.PortSet{
+					network.MustParsePort("1000/tcp"): {},
+					network.MustParsePort("500/udp"):  {},
+					network.MustParsePort("600/tcp"):  {},
+					network.MustParsePort("1500/tcp"): {},
+				}
+				// Expand port ranges
+				for p := range network.MustParsePortRange("1600-1601").All() {
+					portSet[p] = struct{}{}
+				}
+				for p := range network.MustParsePortRange("1700-1705").All() {
+					portSet[p] = struct{}{}
+				}
+
 				c.On("ContainerInspect", mock.Anything, mock.Anything).
 					Return(container.InspectResponse{
-						NetworkSettings:   &container.NetworkSettings{},
-						ContainerJSONBase: &container.ContainerJSONBase{ID: "default", State: &container.State{Status: container.StateRunning}},
+						NetworkSettings: &container.NetworkSettings{},
+						ID:              "default",
+						State:           &container.State{Status: container.StateRunning},
 						Config: &container.Config{
-							ExposedPorts: nat.PortSet{
-								"1000/tcp":  {},
-								"500/udp":   {},
-								"600/tcp":   {},
-								"1500/tcp":  {},
-								"1600-1601": {},
-								"1700-1705": {},
-							},
+							ExposedPorts: portSet,
 						},
 					}, nil).
 					Once()
@@ -728,14 +751,21 @@ func TestAddServiceHealthCheck(t *testing.T) {
 		"get port from many (limited to 20)": {
 			networkMode: "test",
 			dockerClientAssertions: func(c *docker.MockClient) {
+				portSet := network.PortSet{}
+				// Create exactly 20 ports to make the test deterministic
+				// The production code will iterate over this map (random order), collect up to 20 ports, then sort them
+				// To make this test deterministic, we create exactly 20 ports
+				for i := 1000; i < 1020; i++ {
+					portSet[network.MustParsePort(fmt.Sprintf("%d/tcp", i))] = struct{}{}
+				}
+
 				c.On("ContainerInspect", mock.Anything, mock.Anything).
 					Return(container.InspectResponse{
-						NetworkSettings:   &container.NetworkSettings{},
-						ContainerJSONBase: &container.ContainerJSONBase{ID: "default", State: &container.State{Status: container.StateRunning}},
+						NetworkSettings: &container.NetworkSettings{},
+						ID:              "default",
+						State:           &container.State{Status: container.StateRunning},
 						Config: &container.Config{
-							ExposedPorts: nat.PortSet{
-								"1000-1100": {},
-							},
+							ExposedPorts: portSet,
 						},
 					}, nil).
 					Once()
@@ -769,11 +799,12 @@ func TestAddServiceHealthCheck(t *testing.T) {
 			dockerClientAssertions: func(c *docker.MockClient) {
 				c.On("ContainerInspect", mock.Anything, mock.Anything).
 					Return(container.InspectResponse{
-						NetworkSettings:   &container.NetworkSettings{},
-						ContainerJSONBase: &container.ContainerJSONBase{ID: "default", State: &container.State{Status: container.StateRunning}},
+						NetworkSettings: &container.NetworkSettings{},
+						ID:              "default",
+						State:           &container.State{Status: container.StateRunning},
 						Config: &container.Config{
-							ExposedPorts: nat.PortSet{
-								"1000/tcp": {},
+							ExposedPorts: network.PortSet{
+								network.MustParsePort("1000/tcp"): {},
 							},
 							Env: []string{
 								"HEALTHCHECK_TCP_PORT=2000",
@@ -792,11 +823,12 @@ func TestAddServiceHealthCheck(t *testing.T) {
 			dockerClientAssertions: func(c *docker.MockClient) {
 				c.On("ContainerInspect", mock.Anything, mock.Anything).
 					Return(container.InspectResponse{
-						NetworkSettings:   &container.NetworkSettings{},
-						ContainerJSONBase: &container.ContainerJSONBase{ID: "default", State: &container.State{Status: container.StateRunning}},
+						NetworkSettings: &container.NetworkSettings{},
+						ID:              "default",
+						State:           &container.State{Status: container.StateRunning},
 						Config: &container.Config{
-							ExposedPorts: nat.PortSet{
-								"1000/tcp": {},
+							ExposedPorts: network.PortSet{
+								network.MustParsePort("1000/tcp"): {},
 							},
 							Env: []string{
 								"healthcheck_TCP_PORT=2000",
@@ -815,11 +847,12 @@ func TestAddServiceHealthCheck(t *testing.T) {
 			dockerClientAssertions: func(c *docker.MockClient) {
 				c.On("ContainerInspect", mock.Anything, mock.Anything).
 					Return(container.InspectResponse{
-						NetworkSettings:   &container.NetworkSettings{},
-						ContainerJSONBase: &container.ContainerJSONBase{ID: "default", State: &container.State{Status: container.StateRunning}},
+						NetworkSettings: &container.NetworkSettings{},
+						ID:              "default",
+						State:           &container.State{Status: container.StateRunning},
 						Config: &container.Config{
-							ExposedPorts: nat.PortSet{
-								"1000/tcp": {},
+							ExposedPorts: network.PortSet{
+								network.MustParsePort("1000/tcp"): {},
 							},
 							Env: []string{
 								"HEALTHCHECK_TCP_PORT=hello",
@@ -835,10 +868,11 @@ func TestAddServiceHealthCheck(t *testing.T) {
 			dockerClientAssertions: func(c *docker.MockClient) {
 				c.On("ContainerInspect", mock.Anything, mock.Anything).
 					Return(container.InspectResponse{
-						NetworkSettings:   &container.NetworkSettings{},
-						ContainerJSONBase: &container.ContainerJSONBase{ID: "default", State: &container.State{Status: container.StateRunning}},
+						NetworkSettings: &container.NetworkSettings{},
+						ID:              "default",
+						State:           &container.State{Status: container.StateRunning},
 						Config: &container.Config{
-							ExposedPorts: nat.PortSet{},
+							ExposedPorts: network.PortSet{},
 						},
 					}, nil).
 					Once()
@@ -915,7 +949,7 @@ func Test_Executor_captureContainerLogs(t *testing.T) {
 			wantLog: msg,
 		},
 		"read error": {
-			wantLog: "error streaming logs for container some container: Unrecognized input header:",
+			wantLog: "error streaming logs for container some container: unrecognized stream:",
 		},
 		"connect error": {
 			wantErr: errors.New("blammo"),

@@ -9,10 +9,7 @@ import (
 	"strconv"
 	"testing"
 
-	"github.com/docker/docker/api/types/container"
-	"github.com/docker/docker/api/types/filters"
-	"github.com/docker/docker/api/types/network"
-	"github.com/docker/docker/client"
+	"github.com/moby/moby/client"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -138,22 +135,23 @@ func TestBuildTimeout(t *testing.T) {
 		require.ErrorContains(t, err, "execution took longer than 15s seconds")
 
 		// new docker client
-		client, err := docker.New(docker.Credentials{})
+		dockerClient, err := docker.New(docker.Credentials{})
 		require.NoError(t, err, "creating docker client")
-		defer client.Close()
+		defer dockerClient.Close()
 
-		nameFilter := filters.Arg("name", "-"+strconv.Itoa(runnerID)+"-")
+		nameFilter := "-" + strconv.Itoa(runnerID) + "-"
+		filters := make(client.Filters).Add("name", nameFilter)
 
 		// ensure no build/predefine containers for this job were left behind
-		containers, err := client.ContainerList(context.Background(), container.ListOptions{
-			Filters: filters.NewArgs(nameFilter),
+		containers, err := dockerClient.ContainerList(context.Background(), client.ContainerListOptions{
+			Filters: filters,
 		})
 		require.NoError(t, err)
 		assert.Empty(t, containers)
 
 		// ensure no networks for this job were left behind
-		networks, err := client.NetworkList(context.Background(), network.ListOptions{
-			Filters: filters.NewArgs(nameFilter),
+		networks, err := dockerClient.NetworkList(context.Background(), client.NetworkListOptions{
+			Filters: filters,
 		})
 		require.NoError(t, err)
 		assert.Empty(t, networks)

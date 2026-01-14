@@ -16,14 +16,14 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/docker/docker/api/types"
-	"github.com/docker/docker/api/types/container"
-	"github.com/docker/docker/api/types/image"
-	"github.com/docker/docker/api/types/network"
-	"github.com/docker/docker/api/types/system"
-	"github.com/docker/docker/api/types/volume"
 	"github.com/docker/go-units"
 	"github.com/hashicorp/go-version"
+	"github.com/moby/moby/api/types/container"
+	"github.com/moby/moby/api/types/image"
+	"github.com/moby/moby/api/types/network"
+	"github.com/moby/moby/api/types/system"
+	"github.com/moby/moby/api/types/volume"
+	"github.com/moby/moby/client"
 	v1 "github.com/opencontainers/image-spec/specs-go/v1"
 	"github.com/sirupsen/logrus"
 	logrustest "github.com/sirupsen/logrus/hooks/test"
@@ -2049,7 +2049,7 @@ func TestLocalHelperImage(t *testing.T) {
 					mock.Anything,
 					mock.Anything,
 					helperimage.GitLabRegistryName,
-					image.ImportOptions{
+					client.ImageImportOptions{
 						Tag: "x86_64-latest",
 						Changes: []string{
 							`ENTRYPOINT ["/usr/bin/dumb-init", "/entrypoint"]`,
@@ -2123,7 +2123,7 @@ func TestLocalHelperImage(t *testing.T) {
 				c.On(
 					"ImageImportBlocking",
 					mock.Anything,
-					mock.MatchedBy(func(source image.ImportSource) bool {
+					mock.MatchedBy(func(source client.ImageImportSource) bool {
 						return assert.IsType(t, new(os.File), source.Source) &&
 							assert.Equal(
 								t,
@@ -2164,7 +2164,7 @@ func TestLocalHelperImage(t *testing.T) {
 				c.On(
 					"ImageImportBlocking",
 					mock.Anything,
-					mock.MatchedBy(func(source image.ImportSource) bool {
+					mock.MatchedBy(func(source client.ImageImportSource) bool {
 						return assert.IsType(t, new(os.File), source.Source) &&
 							assert.Equal(
 								t,
@@ -2206,7 +2206,7 @@ func TestLocalHelperImage(t *testing.T) {
 					mock.Anything,
 					mock.Anything,
 					true,
-				).Return(image.LoadResponse{JSON: true, Body: io.NopCloser(strings.NewReader(`{"stream": "Loaded image ID: 1234"}`))}, nil)
+				).Return(io.NopCloser(strings.NewReader(`{"stream": "Loaded image ID: 1234"}`)), nil)
 
 				c.On(
 					"ImageTag",
@@ -2499,7 +2499,7 @@ func TestExpandingVolumeDestination(t *testing.T) {
 	assert.NoError(t, err, "creating volumes manager")
 
 	// for the cache volume we expect a volume creation call
-	expectedVolume := func(co volume.CreateOptions) bool {
+	expectedVolume := func(co client.VolumeCreateOptions) bool {
 		// name build from hashed runner/build stuff & the md5sum of the (expanded) destination ("/new/cache/vol-1-2-3-foo")
 		isExpected := assert.Equal(t, "runner-cb27ac1df55ad5c5857ef343b03639cf-cache-bffb7fe32becf1f1e4d6c9604d09f9d7", co.Name)
 
@@ -2769,7 +2769,7 @@ func Test_bootstrap(t *testing.T) {
 						NetworkDisabled: true,
 					}, mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return(container.CreateResponse{ID: "container-id"}, nil)
 
-					c.EXPECT().ContainerAttach(mock.Anything, "container-id", mock.Anything).Return(types.HijackedResponse{
+					c.EXPECT().ContainerAttach(mock.Anything, "container-id", mock.Anything).Return(client.HijackedResponse{
 						Reader: bufio.NewReader(strings.NewReader("")),
 						Conn:   &net.UnixConn{},
 					}, nil)

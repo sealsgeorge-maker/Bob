@@ -8,17 +8,17 @@ import (
 	"path"
 	"strings"
 
-	"github.com/docker/docker/api/types"
-	"github.com/docker/docker/api/types/container"
-	"github.com/docker/docker/api/types/network"
-	"github.com/docker/docker/pkg/stdcopy"
+	"github.com/moby/moby/api/pkg/stdcopy"
+	"github.com/moby/moby/api/types/container"
+	"github.com/moby/moby/api/types/network"
+	"github.com/moby/moby/client"
 	"gitlab.com/gitlab-org/gitlab-runner/executors/docker/internal/omitwriter"
 )
 
 const bootstrappedBinary = "/opt/gitlab-runner/gitlab-runner-helper"
 
 type conn struct {
-	resp    types.HijackedResponse
+	resp    client.HijackedResponse
 	reader  *io.PipeReader
 	cleanup func()
 }
@@ -45,11 +45,11 @@ func (s *commandExecutor) Connect(ctx context.Context) (io.ReadWriteCloser, erro
 		return nil, fmt.Errorf("creating build container for dialer: %w", err)
 	}
 
-	if err := s.dockerConn.ContainerStart(ctx, ctr.ID, container.StartOptions{}); err != nil {
+	if err := s.dockerConn.ContainerStart(ctx, ctr.ID, client.ContainerStartOptions{}); err != nil {
 		return nil, err
 	}
 
-	resp, err := s.dockerConn.ContainerExecCreate(ctx, ctr.ID, container.ExecOptions{
+	resp, err := s.dockerConn.ContainerExecCreate(ctx, ctr.ID, client.ExecCreateOptions{
 		Cmd:          []string{bootstrappedBinary, "steps", "proxy"},
 		AttachStdin:  true,
 		AttachStderr: true,
@@ -59,7 +59,7 @@ func (s *commandExecutor) Connect(ctx context.Context) (io.ReadWriteCloser, erro
 		return nil, fmt.Errorf("exec build container for dialer: %w", err)
 	}
 
-	hijacked, err := s.dockerConn.ContainerExecAttach(ctx, resp.ID, container.ExecAttachOptions{})
+	hijacked, err := s.dockerConn.ContainerExecAttach(ctx, resp.ID, client.ExecStartOptions{})
 	if err != nil {
 		return nil, fmt.Errorf("attach build container for dialer: %w", err)
 	}
@@ -78,7 +78,7 @@ func (s *commandExecutor) Connect(ctx context.Context) (io.ReadWriteCloser, erro
 		resp:   hijacked,
 		reader: r,
 		cleanup: func() {
-			if err := s.dockerConn.ContainerStop(s.Context, ctr.ID, container.StopOptions{}); err != nil {
+			if err := s.dockerConn.ContainerStop(s.Context, ctr.ID, client.ContainerStopOptions{}); err != nil {
 				s.BuildLogger.Errorln("Stopping steps container", err)
 			}
 		},
@@ -131,13 +131,13 @@ func (e *executor) bootstrap() error {
 		return fmt.Errorf("bootstrap container create: %w", err)
 	}
 	defer func() {
-		_ = e.dockerConn.ContainerRemove(ctx, bootstrapContainer.ID, container.RemoveOptions{
+		_ = e.dockerConn.ContainerRemove(ctx, bootstrapContainer.ID, client.ContainerRemoveOptions{
 			RemoveVolumes: true,
 			Force:         true,
 		})
 	}()
 
-	hijacked, err := e.dockerConn.ContainerAttach(ctx, bootstrapContainer.ID, container.AttachOptions{
+	hijacked, err := e.dockerConn.ContainerAttach(ctx, bootstrapContainer.ID, client.ContainerAttachOptions{
 		Stream: true,
 		Stdout: true,
 		Stderr: true,
@@ -149,7 +149,7 @@ func (e *executor) bootstrap() error {
 
 	okCh, errCh := e.dockerConn.ContainerWait(ctx, bootstrapContainer.ID, container.WaitConditionNextExit)
 
-	if err := e.dockerConn.ContainerStart(ctx, bootstrapContainer.ID, container.StartOptions{}); err != nil {
+	if err := e.dockerConn.ContainerStart(ctx, bootstrapContainer.ID, client.ContainerStartOptions{}); err != nil {
 		return fmt.Errorf("bootstrap container start: %w", err)
 	}
 

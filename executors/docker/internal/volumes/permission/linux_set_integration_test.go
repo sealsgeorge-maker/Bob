@@ -8,8 +8,8 @@ import (
 	"runtime"
 	"testing"
 
-	"github.com/docker/docker/api/types/container"
-	"github.com/docker/docker/api/types/image"
+	"github.com/moby/moby/api/types/container"
+	"github.com/moby/moby/client"
 	"github.com/sirupsen/logrus"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -28,7 +28,7 @@ func TestDockerLinuxSetter(t *testing.T) {
 
 	helpers.SkipIntegrationTests(t, "docker", "info")
 
-	volumeName, setter, client, cleanup := setupTestDockerLinuxSetter(t)
+	volumeName, setter, dockerClient, cleanup := setupTestDockerLinuxSetter(t)
 	defer cleanup()
 
 	err := setter.Set(context.Background(), volumeName, map[string]string{})
@@ -52,46 +52,46 @@ func TestDockerLinuxSetter(t *testing.T) {
 	require.NoError(t, err)
 
 	containerName := fmt.Sprintf("%s-set-permission-%s", volumeName, uuid)
-	testContainer, err := client.ContainerCreate(context.Background(), config, hostConfig, nil, nil, containerName)
+	testContainer, err := dockerClient.ContainerCreate(context.Background(), config, hostConfig, nil, nil, containerName)
 	require.NoError(t, err)
 
 	defer func() {
-		_ = client.ContainerRemove(context.Background(), testContainer.ID, container.RemoveOptions{Force: true})
+		_ = dockerClient.ContainerRemove(context.Background(), testContainer.ID, client.ContainerRemoveOptions{Force: true})
 	}()
 
-	err = client.ContainerStart(context.Background(), testContainer.ID, container.StartOptions{})
+	err = dockerClient.ContainerStart(context.Background(), testContainer.ID, client.ContainerStartOptions{})
 	require.NoError(t, err)
 
-	waiter := wait.NewDockerKillWaiter(client)
+	waiter := wait.NewDockerKillWaiter(dockerClient)
 
 	err = waiter.Wait(context.Background(), testContainer.ID)
 	assert.NoError(t, err)
 }
 
 func setupTestDockerLinuxSetter(t *testing.T) (string, permission.Setter, docker.Client, func()) {
-	client, err := docker.New(docker.Credentials{})
+	dockerClient, err := docker.New(docker.Credentials{})
 	require.NoError(t, err, "creating docker client")
 
 	const helperImageRef = "gitlab/gitlab-runner-helper:x86_64-4c96e5ad"
 
-	err = client.ImagePullBlocking(
+	err = dockerClient.ImagePullBlocking(
 		context.Background(),
 		helperImageRef,
-		image.PullOptions{},
+		client.ImagePullOptions{},
 	)
 	require.NoError(t, err)
 
-	imageInfo, _, err := client.ImageInspectWithRaw(context.Background(), helperImageRef)
+	imageInfo, _, err := dockerClient.ImageInspectWithRaw(context.Background(), helperImageRef)
 	require.NoError(t, err)
 
 	debugLogger := logrus.New()
 	debugLogger.Level = logrus.DebugLevel
-	setter := permission.NewDockerLinuxSetter(client, debugLogger, &imageInfo)
+	setter := permission.NewDockerLinuxSetter(dockerClient, debugLogger, &imageInfo)
 
-	err = client.ImagePullBlocking(
+	err = dockerClient.ImagePullBlocking(
 		context.Background(),
 		common.TestAlpineNoRootImage,
-		image.PullOptions{},
+		client.ImagePullOptions{},
 	)
 	require.NoError(t, err)
 
@@ -102,12 +102,12 @@ func setupTestDockerLinuxSetter(t *testing.T) (string, permission.Setter, docker
 
 	return volumeName,
 		setter,
-		client,
+		dockerClient,
 		func() {
-			err := client.VolumeRemove(context.Background(), volumeName, true)
+			err := dockerClient.VolumeRemove(context.Background(), volumeName, true)
 			require.NoError(t, err)
 
-			err = client.Close()
+			err = dockerClient.Close()
 			require.NoError(t, err)
 		}
 }

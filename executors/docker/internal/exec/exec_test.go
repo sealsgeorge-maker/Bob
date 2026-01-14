@@ -6,15 +6,13 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"encoding/binary"
 	"errors"
-	"fmt"
 	"io"
 	"sync"
 	"testing"
 
-	"github.com/docker/docker/api/types"
-	"github.com/docker/docker/api/types/container"
-	"github.com/docker/docker/pkg/stdcopy"
+	"github.com/moby/moby/client"
 	"github.com/sirupsen/logrus"
 	"github.com/sirupsen/logrus/hooks/test"
 	"github.com/stretchr/testify/assert"
@@ -47,7 +45,7 @@ func TestDefaultDocker_Exec(t *testing.T) {
 		conn.On("Close").Return(nil).Maybe()
 		conn.On("Write", mock.Anything).Return(0, nil).Maybe()
 
-		hijacked := types.HijackedResponse{
+		hijacked := client.HijackedResponse{
 			Conn:   conn,
 			Reader: bufio.NewReader(reader),
 		}
@@ -55,7 +53,7 @@ func TestDefaultDocker_Exec(t *testing.T) {
 		clientMock.On("ContainerAttach", expectedCtx, id, attachOptions()).
 			Return(hijacked, nil).
 			Once()
-		clientMock.On("ContainerStart", expectedCtx, id, container.StartOptions{}).
+		clientMock.On("ContainerStart", expectedCtx, id, client.ContainerStartOptions{}).
 			Return(nil).
 			Once()
 	}
@@ -74,7 +72,7 @@ func TestDefaultDocker_Exec(t *testing.T) {
 			cancelContext: false,
 			setupDockerClient: func(t *testing.T, clientMock *docker.MockClient, expectedCtx context.Context) {
 				clientMock.On("ContainerAttach", expectedCtx, id, attachOptions()).
-					Return(types.HijackedResponse{}, assert.AnError).
+					Return(client.HijackedResponse{}, assert.AnError).
 					Once()
 			},
 			setupKillWaiter: func(t *testing.T, waiterMock *wait.MockKillWaiter, expectedCtx context.Context) {},
@@ -87,14 +85,14 @@ func TestDefaultDocker_Exec(t *testing.T) {
 				conn := newMockConn(t)
 				conn.On("Close").Return(nil).Once()
 
-				hijacked := types.HijackedResponse{
+				hijacked := client.HijackedResponse{
 					Conn: conn,
 				}
 
 				clientMock.On("ContainerAttach", expectedCtx, id, attachOptions()).
 					Return(hijacked, nil).
 					Once()
-				clientMock.On("ContainerStart", expectedCtx, id, container.StartOptions{}).
+				clientMock.On("ContainerStart", expectedCtx, id, client.ContainerStartOptions{}).
 					Return(assert.AnError).
 					Once()
 			},
@@ -179,8 +177,20 @@ func TestDefaultDocker_Exec(t *testing.T) {
 			setupDockerClient: func(t *testing.T, clientMock *docker.MockClient, expectedCtx context.Context) {
 				pr, pw := io.Pipe()
 
-				outWriter := stdcopy.NewStdWriter(pw, stdcopy.Stdout)
-				errWriter := stdcopy.NewStdWriter(pw, stdcopy.Stderr)
+				// In Docker v29, stdcopy.NewStdWriter was removed
+				// We need to manually write Docker stream format:
+				// Header: [stream_type, 0, 0, 0, size (4 bytes big-endian)]
+				// where stream_type: 1=stdout, 2=stderr
+				writeDockerStream := func(w io.Writer, streamType byte, data string) error {
+					payload := []byte(data)
+					header := [8]byte{streamType} // bytes 1-3 are zero by default
+					binary.BigEndian.PutUint32(header[4:], uint32(len(payload)))
+					if _, err := w.Write(header[:]); err != nil {
+						return err
+					}
+					_, err := w.Write(payload)
+					return err
+				}
 
 				var wg sync.WaitGroup
 				t.Cleanup(wg.Wait)
@@ -189,13 +199,13 @@ func TestDefaultDocker_Exec(t *testing.T) {
 					defer wg.Done()
 
 					var err error
-					_, err = fmt.Fprintln(outWriter, "out line 1")
+					err = writeDockerStream(pw, 1, "out line 1\n")
 					require.NoError(t, err)
-					_, err = fmt.Fprintln(errWriter, "err line 1")
+					err = writeDockerStream(pw, 2, "err line 1\n")
 					require.NoError(t, err)
-					_, err = fmt.Fprintln(outWriter, "out line 2")
+					err = writeDockerStream(pw, 1, "out line 2\n")
 					require.NoError(t, err)
-					_, err = fmt.Fprintln(errWriter, "err line 2")
+					err = writeDockerStream(pw, 2, "err line 2\n")
 					require.NoError(t, err)
 					err = pw.Close()
 					require.NoError(t, err)

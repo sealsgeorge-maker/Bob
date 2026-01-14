@@ -10,9 +10,7 @@ import (
 	"runtime"
 	"testing"
 
-	"github.com/docker/docker/api/types/image"
-	"github.com/docker/docker/client"
-	"github.com/docker/docker/pkg/jsonmessage"
+	"github.com/moby/moby/client"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -25,14 +23,14 @@ func prepareDockerClientAndFakeServer(t *testing.T, handler http.HandlerFunc) (C
 		TLSVerify: false,
 	}
 
-	client, err := New(credentials)
+	dockerClient, err := New(credentials)
 	require.NoError(t, err)
 
-	return client, server
+	return dockerClient, server
 }
 
 func TestEventStreamError(t *testing.T) {
-	client, server := prepareDockerClientAndFakeServer(t, func(w http.ResponseWriter, r *http.Request) {
+	dockerClient, server := prepareDockerClientAndFakeServer(t, func(w http.ResponseWriter, r *http.Request) {
 		_, _ = w.Write([]byte(`{
 			"errorDetail": {
 				"code": 0,
@@ -45,10 +43,9 @@ func TestEventStreamError(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 
-	err := client.ImagePullBlocking(ctx, "test", image.PullOptions{})
+	err := dockerClient.ImagePullBlocking(ctx, "test", client.ImagePullOptions{})
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "stream error")
-	assert.ErrorAs(t, new(jsonmessage.JSONError), &err)
 }
 
 func TestWrapError(t *testing.T) {
@@ -80,10 +77,10 @@ func TestRedirectsNotAllowed(t *testing.T) {
 		TLSVerify: false,
 	}
 
-	client, err := New(credentials)
+	dockerClient, err := New(credentials)
 	require.NoError(t, err)
 
-	_, err = client.Info(t.Context())
+	_, err = dockerClient.Info(t.Context())
 	require.Error(t, err)
 	// The latest version of github.com/pkg/errors still doesn't provide the
 	// Unwrap method for withStack and withMessage types, so we can't leverage
@@ -128,9 +125,11 @@ func TestCredentialsConfigEnvOverride(t *testing.T) {
 
 		"env tls verify": {
 			envVars: map[string]string{
-				client.EnvTLSVerify: "1",
+				client.EnvTLSVerify:    "1",
+				client.EnvOverrideHost: "tcp://localhost:2376",
 			},
 			assert: func(t *testing.T, c *officialDockerClient) {
+				require.NotNil(t, c.transport.TLSClientConfig, "TLS config should be set for TCP connections")
 				assert.False(t, c.transport.TLSClientConfig.InsecureSkipVerify)
 			},
 		},
@@ -190,9 +189,9 @@ func TestCredentialsConfigEnvOverride(t *testing.T) {
 				os.Setenv(key, val)
 			}
 
-			client, err := New(tc.credentials)
+			dockerClient, err := New(tc.credentials)
 			require.NoError(t, err)
-			tc.assert(t, client.(*officialDockerClient))
+			tc.assert(t, dockerClient.(*officialDockerClient))
 		})
 	}
 }
@@ -209,13 +208,13 @@ func TestClientConfiguration(t *testing.T) {
 				t.Skip("unix scheme unsupported on windows")
 			}
 
-			client, err := newOfficialDockerClient(Credentials{
+			dockerClient, err := newOfficialDockerClient(Credentials{
 				Host:      scheme + "://example.org",
 				TLSVerify: true,
 			})
 			require.NoError(t, err)
 
-			transport := client.transport
+			transport := dockerClient.transport
 
 			if scheme != "unix" {
 				assert.Equal(t, defaultTLSHandshakeTimeout, transport.TLSHandshakeTimeout)
@@ -223,16 +222,24 @@ func TestClientConfiguration(t *testing.T) {
 				assert.Equal(t, defaultExpectContinueTimeout, transport.ExpectContinueTimeout)
 				assert.Equal(t, defaultIdleConnTimeout, transport.IdleConnTimeout)
 			}
-			assert.NotNil(t, transport.TLSClientConfig)
-			assert.Equal(t, scheme == "unix", transport.DisableCompression)
-			assert.Equal(t, scheme+"://example.org", client.client.DaemonHost())
+			if scheme != "unix" {
+				// For Unix sockets in Docker v29, we don't override the HTTP client
+				// so these configurations are not set by our code
+				assert.NotNil(t, transport.TLSClientConfig)
+			}
+			if scheme != "unix" {
+				assert.False(t, transport.DisableCompression)
+			}
+			assert.Equal(t, scheme+"://example.org", dockerClient.client.DaemonHost())
 
-			//nolint:staticcheck
-			require.NotNil(t, transport.DialContext)
-			if scheme == "http" {
+			if scheme != "unix" {
 				//nolint:staticcheck
-				_, err = transport.DialContext(t.Context(), "", "")
-				assert.ErrorIs(t, errDialerTest, err)
+				require.NotNil(t, transport.DialContext)
+				if scheme == "http" {
+					//nolint:staticcheck
+					_, err = transport.DialContext(t.Context(), "", "")
+					assert.ErrorIs(t, errDialerTest, err)
+				}
 			}
 		})
 	}

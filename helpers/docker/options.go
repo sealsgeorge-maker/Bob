@@ -8,8 +8,7 @@ import (
 	"path/filepath"
 	"time"
 
-	"github.com/docker/docker/client"
-	"github.com/docker/go-connections/sockets"
+	"github.com/moby/moby/client"
 )
 
 const (
@@ -30,58 +29,69 @@ var (
 )
 
 func WithCustomTLSClientConfig(c Credentials) client.Opt {
-	return func(cli *client.Client) error {
-		var cacertPath, certPath, keyPath string
-		if c.CertPath != "" {
-			cacertPath = filepath.Join(c.CertPath, "ca.pem")
-			certPath = filepath.Join(c.CertPath, "cert.pem")
-			keyPath = filepath.Join(c.CertPath, "key.pem")
-		}
-
-		if c.TLSVerify {
-			return client.WithTLSClientConfig(
-				cacertPath,
-				certPath,
-				keyPath,
-			)(cli)
-		}
-
-		return nil
+	var cacertPath, certPath, keyPath string
+	if c.CertPath != "" {
+		cacertPath = filepath.Join(c.CertPath, "ca.pem")
+		certPath = filepath.Join(c.CertPath, "cert.pem")
+		keyPath = filepath.Join(c.CertPath, "key.pem")
 	}
+
+	if c.TLSVerify {
+		return client.WithTLSClientConfig(cacertPath, certPath, keyPath)
+	}
+
+	// Return a no-op option that doesn't modify the client
+	// We can't create our own function literal here because clientConfig is unexported
+	return client.WithHTTPHeaders(nil)
 }
 
-func WithCustomHTTPClient(transport *http.Transport) client.Opt {
-	return func(c *client.Client) error {
-		url, err := client.ParseHostURL(c.DaemonHost())
-		if err != nil {
-			return err
+func WithCustomHTTPClient(transport *http.Transport, hostURL string) client.Opt {
+	// In Docker v29, WithHTTPClient replaces the entire transport including the Unix socket dialer
+	// For Unix sockets, we should NOT override the HTTP client to avoid breaking socket connections
+	// Instead, return a no-op and let Docker handle Unix sockets internally
+	if url, err := client.ParseHostURL(hostURL); err == nil {
+		if url.Scheme == "unix" {
+			// For Unix sockets, don't override the HTTP client
+			// Just return a no-op option
+			return client.WithHTTPHeaders(nil)
 		}
+	}
 
-		err = sockets.ConfigureTransport(transport, url.Scheme, url.Host)
-		if err != nil {
-			return err
-		}
+	// For non-Unix schemes (tcp, http, https), set up custom transport
+	transport.TLSHandshakeTimeout = defaultTLSHandshakeTimeout
+	transport.ResponseHeaderTimeout = defaultResponseHeaderTimeout
+	transport.ExpectContinueTimeout = defaultExpectContinueTimeout
+	transport.IdleConnTimeout = defaultIdleConnTimeout
 
-		// customize http client
-		if err := client.WithHTTPClient(&http.Client{
-			Transport: transport,
-			CheckRedirect: func(_ *http.Request, _ []*http.Request) error {
-				return ErrRedirectNotAllowed
-			},
-		})(c); err != nil {
-			return err
-		}
+	// Set up the dialer for network connections
+	dialer := &net.Dialer{
+		Timeout:   defaultTimeout,
+		KeepAlive: defaultKeepAlive,
+	}
 
-		switch url.Scheme {
-		case "tcp", "http", "https":
-			// only set timeouts for remote schemes
-			transport.TLSHandshakeTimeout = defaultTLSHandshakeTimeout
-			transport.ResponseHeaderTimeout = defaultResponseHeaderTimeout
-			transport.ExpectContinueTimeout = defaultExpectContinueTimeout
-			transport.IdleConnTimeout = defaultIdleConnTimeout
-		default:
-			return nil
-		}
+	if !useTestDialerFunc {
+		transport.DialContext = dialer.DialContext
+	} else {
+		transport.DialContext = testDialerFunc
+	}
+
+	// Set up the HTTP client with custom CheckRedirect
+	httpClient := &http.Client{
+		Transport: transport,
+		CheckRedirect: func(_ *http.Request, _ []*http.Request) error {
+			return ErrRedirectNotAllowed
+		},
+	}
+
+<<<<<<< Updated upstream
+=======
+	// For network schemes (tcp, http, https), set additional timeouts and custom dialer
+	switch url.Scheme {
+	case "tcp", "http", "https": //nolint:goconst
+		transport.TLSHandshakeTimeout = defaultTLSHandshakeTimeout
+		transport.ResponseHeaderTimeout = defaultResponseHeaderTimeout
+		transport.ExpectContinueTimeout = defaultExpectContinueTimeout
+		transport.IdleConnTimeout = defaultIdleConnTimeout
 
 		dialer := &net.Dialer{
 			Timeout:   defaultTimeout,
@@ -91,11 +101,11 @@ func WithCustomHTTPClient(transport *http.Transport) client.Opt {
 		if !useTestDialerFunc {
 			transport.DialContext = dialer.DialContext
 		} else {
-			// set the test dialer function, so we can test that
-			// our client setup works in the expected order
 			transport.DialContext = testDialerFunc
 		}
-
-		return nil
 	}
+
+>>>>>>> Stashed changes
+	// Return the WithHTTPClient option
+	return client.WithHTTPClient(httpClient)
 }
