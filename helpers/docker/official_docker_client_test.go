@@ -202,10 +202,13 @@ func TestClientConfiguration(t *testing.T) {
 		useTestDialerFunc = false
 	}()
 
-	for _, scheme := range []string{"http", "unix", "https"} {
+	for _, scheme := range []string{"http", "unix", "npipe", "https"} {
 		t.Run(scheme, func(t *testing.T) {
 			if runtime.GOOS == "windows" && scheme == "unix" {
 				t.Skip("unix scheme unsupported on windows")
+			}
+			if runtime.GOOS != "windows" && scheme == "npipe" {
+				t.Skip("npipe scheme only supported on windows")
 			}
 
 			dockerClient, err := newOfficialDockerClient(Credentials{
@@ -216,31 +219,29 @@ func TestClientConfiguration(t *testing.T) {
 
 			transport := dockerClient.transport
 
-			if scheme != "unix" {
+			// sockets.ConfigureTransport sets DisableCompression for unix/npipe
+			assert.Equal(t, scheme == "unix" || scheme == "npipe", transport.DisableCompression)
+
+			// sockets.ConfigureTransport sets up DialContext for all schemes
+			//nolint:staticcheck
+			require.NotNil(t, transport.DialContext)
+
+			// Our code only sets additional timeouts and custom dialer for network schemes
+			if scheme == "tcp" || scheme == "http" || scheme == "https" {
 				assert.Equal(t, defaultTLSHandshakeTimeout, transport.TLSHandshakeTimeout)
 				assert.Equal(t, defaultResponseHeaderTimeout, transport.ResponseHeaderTimeout)
 				assert.Equal(t, defaultExpectContinueTimeout, transport.ExpectContinueTimeout)
 				assert.Equal(t, defaultIdleConnTimeout, transport.IdleConnTimeout)
-			}
-			if scheme != "unix" {
-				// For Unix sockets in Docker v29, we don't override the HTTP client
-				// so these configurations are not set by our code
 				assert.NotNil(t, transport.TLSClientConfig)
-			}
-			if scheme != "unix" {
-				assert.False(t, transport.DisableCompression)
-			}
-			assert.Equal(t, scheme+"://example.org", dockerClient.client.DaemonHost())
 
-			if scheme != "unix" {
-				//nolint:staticcheck
-				require.NotNil(t, transport.DialContext)
 				if scheme == "http" {
 					//nolint:staticcheck
 					_, err = transport.DialContext(t.Context(), "", "")
 					assert.ErrorIs(t, errDialerTest, err)
 				}
 			}
+
+			assert.Equal(t, scheme+"://example.org", dockerClient.client.DaemonHost())
 		})
 	}
 }

@@ -208,7 +208,7 @@ func testKubernetesSuccessRunFeatureFlag(t *testing.T, featureFlagName string, f
 	kubernetes.SkipKubectlIntegrationTests(t, "kubectl", "cluster-info")
 
 	build := getTestBuild(t, common.GetRemoteSuccessfulBuild)
-	build.Image.Name = common.TestDockerGitImage
+	build.Image.Name = common.TestDockerAlpineImage
 	buildtest.SetBuildFeatureFlag(build, featureFlagName, featureFlagValue)
 
 	err := build.Run(&common.Config{}, &common.Trace{Writer: os.Stdout})
@@ -289,7 +289,7 @@ func testKubernetesDumbInitSuccessRun(t *testing.T, featureFlagName string, feat
 	kubernetes.SkipKubectlIntegrationTests(t, "kubectl", "cluster-info")
 
 	build := getTestBuild(t, common.GetRemoteSuccessfulBuild)
-	build.Image.Name = common.TestDockerGitImage
+	build.Image.Name = common.TestDockerAlpineImage
 	buildtest.SetBuildFeatureFlag(build, featureFlagName, featureFlagValue)
 	buildtest.SetBuildFeatureFlag(build, featureflags.UseDumbInitWithKubernetesExecutor, true)
 
@@ -654,9 +654,9 @@ func testKubernetesMultistepRunFeatureFlag(t *testing.T, featureFlagName string,
 	failingReleaseBuild, err := common.GetRemoteFailingMultistepBuild("release")
 	require.NoError(t, err)
 
-	successfulBuild.Image.Name = common.TestDockerGitImage
-	failingScriptBuild.Image.Name = common.TestDockerGitImage
-	failingReleaseBuild.Image.Name = common.TestDockerGitImage
+	successfulBuild.Image.Name = common.TestDockerAlpineImage
+	failingScriptBuild.Image.Name = common.TestDockerAlpineImage
+	failingReleaseBuild.Image.Name = common.TestDockerAlpineImage
 
 	tests := map[string]struct {
 		jobResponse    spec.Job
@@ -730,7 +730,7 @@ func testKubernetesTimeoutRunFeatureFlag(t *testing.T, featureFlagName string, f
 	kubernetes.SkipKubectlIntegrationTests(t, "kubectl", "cluster-info")
 
 	build := getTestBuild(t, common.GetRemoteLongRunningBuild)
-	build.Image.Name = common.TestDockerGitImage
+	build.Image.Name = common.TestDockerAlpineImage
 	build.RunnerInfo.Timeout = 10 // seconds
 	buildtest.SetBuildFeatureFlag(build, featureFlagName, featureFlagValue)
 
@@ -1158,7 +1158,7 @@ func testKubernetesBuildFailFeatureFlag(t *testing.T, featureFlagName string, fe
 	kubernetes.SkipKubectlIntegrationTests(t, "kubectl", "cluster-info")
 
 	build := getTestBuild(t, common.GetRemoteFailedBuild)
-	build.Image.Name = common.TestDockerGitImage
+	build.Image.Name = common.TestDockerAlpineImage
 	buildtest.SetBuildFeatureFlag(build, featureFlagName, featureFlagValue)
 
 	err := build.Run(&common.Config{}, &common.Trace{Writer: os.Stdout})
@@ -1372,7 +1372,7 @@ func testOverwriteNamespaceNotMatchFeatureFlag(t *testing.T, featureFlagName str
 	})
 	build.Runner.Kubernetes.NamespaceOverwriteAllowed = "^not_a_match$"
 	build.SystemInterrupt = make(chan os.Signal, 1)
-	build.Image.Name = common.TestDockerGitImage
+	build.Image.Name = common.TestDockerAlpineImage
 	buildtest.SetBuildFeatureFlag(build, featureFlagName, featureFlagValue)
 
 	err := build.Run(&common.Config{}, &common.Trace{Writer: os.Stdout})
@@ -1398,7 +1398,7 @@ func testOverwriteServiceAccountNotMatchFeatureFlag(t *testing.T, featureFlagNam
 	})
 	build.Runner.Kubernetes.ServiceAccountOverwriteAllowed = "^not_a_match$"
 	build.SystemInterrupt = make(chan os.Signal, 1)
-	build.Image.Name = common.TestDockerGitImage
+	build.Image.Name = common.TestDockerAlpineImage
 	buildtest.SetBuildFeatureFlag(build, featureFlagName, featureFlagValue)
 
 	err := build.Run(&common.Config{}, &common.Trace{Writer: os.Stdout})
@@ -1506,7 +1506,7 @@ func testBuildsDirDefaultVolumeFeatureFlag(t *testing.T, featureFlagName string,
 	kubernetes.SkipKubectlIntegrationTests(t, "kubectl", "cluster-info")
 
 	build := getTestBuild(t, common.GetRemoteSuccessfulBuild)
-	build.Image.Name = common.TestDockerGitImage
+	build.Image.Name = common.TestDockerAlpineImage
 	build.Runner.BuildsDir = "/path/to/builds/dir"
 	buildtest.SetBuildFeatureFlag(build, featureFlagName, featureFlagValue)
 
@@ -1562,7 +1562,7 @@ func testBuildsDirVolumeMountEmptyDirFeatureFlag(t *testing.T, featureFlagName s
 			t.Parallel()
 
 			build := getTestBuild(t, common.GetRemoteSuccessfulBuild)
-			build.Image.Name = common.TestDockerGitImage
+			build.Image.Name = common.TestDockerAlpineImage
 			buildtest.SetBuildFeatureFlag(build, featureFlagName, featureFlagValue)
 			build.Runner.BuildsDir = "/path/to/builds/dir"
 			build.Runner.Kubernetes.Volumes = common.KubernetesVolumes{
@@ -1588,7 +1588,7 @@ func testBuildsDirVolumeMountHostPathFeatureFlag(t *testing.T, featureFlagName s
 	kubernetes.SkipKubectlIntegrationTests(t, "kubectl", "cluster-info")
 
 	build := getTestBuild(t, common.GetRemoteSuccessfulBuild)
-	build.Image.Name = common.TestDockerGitImage
+	build.Image.Name = common.TestDockerAlpineImage
 	buildtest.SetBuildFeatureFlag(build, featureFlagName, featureFlagValue)
 	build.Runner.Kubernetes.Volumes = common.KubernetesVolumes{
 		HostPaths: []common.KubernetesHostPath{

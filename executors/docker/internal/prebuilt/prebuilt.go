@@ -12,7 +12,7 @@ import (
 	"strings"
 
 	"github.com/moby/moby/api/types/image"
-	dockerclient "github.com/moby/moby/client"
+	"github.com/moby/moby/client"
 	"github.com/sirupsen/logrus"
 
 	"gitlab.com/gitlab-org/gitlab-runner/helpers/container/helperimage"
@@ -163,25 +163,25 @@ func imageLoad(ctx context.Context, client docker.Client, path, ref, tag string)
 	return nil
 }
 
-func imageImport(ctx context.Context, client docker.Client, path, ref, tag string) error {
+func imageImport(ctx context.Context, dockerClient docker.Client, path, ref, tag string) error {
 	file, err := os.Open(path)
 	if err != nil {
 		return err
 	}
 	defer func() { _ = file.Close() }()
 
-	source := dockerclient.ImageImportSource{
+	source := client.ImageImportSource{
 		Source:     file,
 		SourceName: "-",
 	}
-	options := dockerclient.ImageImportOptions{
+	options := client.ImageImportOptions{
 		Tag: tag,
 		// NOTE: The ENTRYPOINT metadata is not preserved on export, so we need to reapply this metadata on import.
 		// See https://gitlab.com/gitlab-org/gitlab-runner/-/merge_requests/2058#note_388341301
 		Changes: []string{`ENTRYPOINT ["/usr/bin/dumb-init", "/entrypoint"]`},
 	}
 
-	if err = client.ImageImportBlocking(ctx, source, ref, options); err != nil {
+	if err = dockerClient.ImageImportBlocking(ctx, source, ref, options); err != nil {
 		return fmt.Errorf("failed to import image: %w", err)
 	}
 

@@ -571,7 +571,6 @@ func (e *executor) createHostConfigForService(imageIsPrivileged bool, devices []
 			Devices:           devices,
 			DeviceRequests:    deviceRequests,
 		},
-		// TODO: Fix this upstream
 		DNS:           convertDNSToNetIPAddrs(e.Config.Docker.DNS),
 		DNSSearch:     e.Config.Docker.DNSSearch,
 		RestartPolicy: neverRestartPolicy,
@@ -997,7 +996,6 @@ func (e *executor) createHostConfig(isBuildContainer, imageIsPrivileged bool) (*
 			DeviceCgroupRules: e.Config.Docker.DeviceCgroupRules,
 			Ulimits:           ulimits,
 		},
-		// TODO: fix this upstream
 		DNS:           convertDNSToNetIPAddrs(e.Config.Docker.DNS),
 		DNSSearch:     e.Config.Docker.DNSSearch,
 		Runtime:       e.Config.Docker.Runtime,

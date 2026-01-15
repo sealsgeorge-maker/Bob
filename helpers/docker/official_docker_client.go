@@ -16,7 +16,7 @@ import (
 	"github.com/moby/moby/api/types/container"
 	"github.com/moby/moby/api/types/image"
 	"github.com/moby/moby/api/types/network"
-	system "github.com/moby/moby/api/types/system"
+	"github.com/moby/moby/api/types/system"
 	"github.com/moby/moby/api/types/volume"
 	"github.com/moby/moby/client"
 	"github.com/moby/moby/client/pkg/jsonmessage"
@@ -108,7 +108,10 @@ func (c *officialDockerClient) ImageInspectWithRaw(
 	raw := &bytes.Buffer{}
 	inspectOpts := client.ImageInspectWithRawResponse(raw)
 	result, err := c.client.ImageInspect(ctx, imageID, inspectOpts)
-	return result.InspectResponse, raw.Bytes(), wrapError("ImageInspectWithRaw", err, started)
+	if err != nil {
+		return image.InspectResponse{}, nil, wrapError("ImageInspectWithRaw", err, started)
+	}
+	return result.InspectResponse, raw.Bytes(), nil
 }
 
 func (c *officialDockerClient) ContainerList(
@@ -117,7 +120,10 @@ func (c *officialDockerClient) ContainerList(
 ) ([]container.Summary, error) {
 	started := time.Now()
 	result, err := c.client.ContainerList(ctx, options)
-	return result.Items, wrapError("ContainerList", err, started)
+	if err != nil {
+		return nil, wrapError("ContainerList", err, started)
+	}
+	return result.Items, nil
 }
 
 func (c *officialDockerClient) ContainerCreate(
@@ -137,10 +143,13 @@ func (c *officialDockerClient) ContainerCreate(
 		Name:             containerName,
 	}
 	result, err := c.client.ContainerCreate(ctx, opts)
+	if err != nil {
+		return container.CreateResponse{}, wrapError("ContainerCreate", err, started)
+	}
 	return container.CreateResponse{
 		ID:       result.ID,
 		Warnings: result.Warnings,
-	}, wrapError("ContainerCreate", err, started)
+	}, nil
 }
 
 func (c *officialDockerClient) ContainerStart(
@@ -172,7 +181,10 @@ func (c *officialDockerClient) ContainerStop(
 func (c *officialDockerClient) ContainerInspect(ctx context.Context, containerID string) (container.InspectResponse, error) {
 	started := time.Now()
 	result, err := c.client.ContainerInspect(ctx, containerID, client.ContainerInspectOptions{})
-	return result.Container, wrapError("ContainerInspect", err, started)
+	if err != nil {
+		return container.InspectResponse{}, wrapError("ContainerInspect", err, started)
+	}
+	return result.Container, nil
 }
 
 func (c *officialDockerClient) ContainerAttach(
@@ -181,8 +193,11 @@ func (c *officialDockerClient) ContainerAttach(
 	options client.ContainerAttachOptions,
 ) (client.HijackedResponse, error) {
 	started := time.Now()
-	response, err := c.client.ContainerAttach(ctx, container, options)
-	return response.HijackedResponse, wrapError("ContainerAttach", err, started)
+	result, err := c.client.ContainerAttach(ctx, container, options)
+	if err != nil {
+		return client.HijackedResponse{}, wrapError("ContainerAttach", err, started)
+	}
+	return result.HijackedResponse, nil
 }
 
 func (c *officialDockerClient) ContainerRemove(
@@ -220,8 +235,11 @@ func (c *officialDockerClient) ContainerExecCreate(
 	config client.ExecCreateOptions,
 ) (container.ExecCreateResponse, error) {
 	started := time.Now()
-	resp, err := c.client.ExecCreate(ctx, containerID, config)
-	return common.IDResponse{ID: resp.ID}, wrapError("ContainerExecCreate", err, started)
+	result, err := c.client.ExecCreate(ctx, containerID, config)
+	if err != nil {
+		return container.ExecCreateResponse{}, wrapError("ContainerExecCreate", err, started)
+	}
+	return common.IDResponse{ID: result.ID}, nil
 }
 
 func (c *officialDockerClient) ContainerExecAttach(
@@ -230,8 +248,11 @@ func (c *officialDockerClient) ContainerExecAttach(
 	config client.ExecStartOptions,
 ) (client.HijackedResponse, error) {
 	started := time.Now()
-	resp, err := c.client.ExecAttach(ctx, execID, client.ExecAttachOptions{TTY: config.TTY, ConsoleSize: config.ConsoleSize})
-	return resp.HijackedResponse, wrapError("ContainerExecAttach", err, started)
+	result, err := c.client.ExecAttach(ctx, execID, client.ExecAttachOptions{TTY: config.TTY, ConsoleSize: config.ConsoleSize})
+	if err != nil {
+		return client.HijackedResponse{}, wrapError("ContainerExecAttach", err, started)
+	}
+	return result.HijackedResponse, nil
 }
 
 func (c *officialDockerClient) NetworkCreate(
@@ -240,16 +261,19 @@ func (c *officialDockerClient) NetworkCreate(
 	options client.NetworkCreateOptions,
 ) (network.CreateResponse, error) {
 	started := time.Now()
-	response, err := c.client.NetworkCreate(ctx, networkName, options)
+	result, err := c.client.NetworkCreate(ctx, networkName, options)
+	if err != nil {
+		return network.CreateResponse{}, wrapError("NetworkCreate", err, started)
+	}
 	// Convert []string warnings to single string
 	warning := ""
-	if len(response.Warning) > 0 {
-		warning = response.Warning[0]
+	if len(result.Warning) > 0 {
+		warning = result.Warning[0]
 	}
 	return network.CreateResponse{
-		ID:      response.ID,
+		ID:      result.ID,
 		Warning: warning,
-	}, wrapError("NetworkCreate", err, started)
+	}, nil
 }
 
 func (c *officialDockerClient) NetworkRemove(ctx context.Context, networkID string) error {
@@ -270,13 +294,19 @@ func (c *officialDockerClient) NetworkList(
 ) ([]network.Summary, error) {
 	started := time.Now()
 	result, err := c.client.NetworkList(ctx, options)
-	return result.Items, wrapError("NetworkList", err, started)
+	if err != nil {
+		return []network.Summary{}, wrapError("NetworkList", err, started)
+	}
+	return result.Items, nil
 }
 
 func (c *officialDockerClient) NetworkInspect(ctx context.Context, networkID string) (network.Inspect, error) {
 	started := time.Now()
 	result, err := c.client.NetworkInspect(ctx, networkID, client.NetworkInspectOptions{})
-	return result.Network, wrapError("NetworkInspect", err, started)
+	if err != nil {
+		return network.Inspect{}, wrapError("NetworkInspect", err, started)
+	}
+	return result.Network, nil
 }
 
 func (c *officialDockerClient) VolumeCreate(
@@ -285,7 +315,10 @@ func (c *officialDockerClient) VolumeCreate(
 ) (volume.Volume, error) {
 	started := time.Now()
 	result, err := c.client.VolumeCreate(ctx, options)
-	return result.Volume, wrapError("VolumeCreate", err, started)
+	if err != nil {
+		return volume.Volume{}, wrapError("VolumeCreate", err, started)
+	}
+	return result.Volume, nil
 }
 
 func (c *officialDockerClient) VolumeRemove(ctx context.Context, volumeID string, force bool) error {
@@ -297,7 +330,10 @@ func (c *officialDockerClient) VolumeRemove(ctx context.Context, volumeID string
 func (c *officialDockerClient) VolumeInspect(ctx context.Context, volumeID string) (volume.Volume, error) {
 	started := time.Now()
 	result, err := c.client.VolumeInspect(ctx, volumeID, client.VolumeInspectOptions{})
-	return result.Volume, wrapError("VolumeInspect", err, started)
+	if err != nil {
+		return volume.Volume{}, wrapError("VolumeInspect", err, started)
+	}
+	return result.Volume, nil
 }
 
 func (c *officialDockerClient) VolumeList(ctx context.Context, options client.VolumeListOptions) (volume.ListResponse, error) {
@@ -315,7 +351,10 @@ func (c *officialDockerClient) VolumeList(ctx context.Context, options client.Vo
 func (c *officialDockerClient) Info(ctx context.Context) (system.Info, error) {
 	started := time.Now()
 	result, err := c.client.Info(ctx, client.InfoOptions{})
-	return result.Info, wrapError("Info", err, started)
+	if err != nil {
+		return system.Info{}, wrapError("Info", err, started)
+	}
+	return result.Info, nil
 }
 
 func (c *officialDockerClient) ImageLoad(ctx context.Context, input io.Reader, quiet bool) (client.ImageLoadResult, error) {

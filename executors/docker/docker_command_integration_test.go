@@ -800,7 +800,7 @@ func TestDockerPrivilegedServiceAccessingBuildsFolder(t *testing.T) {
 		t.Log("Testing", strategy, "strategy...")
 
 		build := getTestDockerJob(t, job)
-		build.Image.Name = common.TestDockerGitImage
+		build.Image.Name = common.TestDockerAlpineImage
 		build.Services = spec.Services{
 			spec.Image{
 				Name: common.TestDockerDindImage,
@@ -871,7 +871,7 @@ func TestDockerExtendedConfigurationFromJob(t *testing.T) {
 			},
 			variables: spec.Variables{
 				{Key: "DOCKER_HOST", Value: "tcp://docker:2376"},
-				{Key: "IMAGE_NAME", Value: common.TestDockerGitImage},
+				{Key: "IMAGE_NAME", Value: common.TestDockerAlpineImage},
 				{Key: "SERVICE_NAME", Value: common.TestDockerDindImage},
 			},
 		},
@@ -886,7 +886,7 @@ func TestDockerExtendedConfigurationFromJob(t *testing.T) {
 			},
 			variables: spec.Variables{
 				{Key: "DOCKER_HOST", Value: "tcp://docker:2376"},
-				{Key: "IMAGE_NAME", Value: common.TestDockerGitImage},
+				{Key: "IMAGE_NAME", Value: common.TestDockerAlpineImage},
 				{Key: "SERVICE_NAME", Value: common.TestDockerDindImage},
 			},
 		},
@@ -1488,7 +1488,7 @@ func TestDockerCommandWithHelperImageConfig(t *testing.T) {
 	test.SkipIfGitLabCIOn(t, test.OSWindows)
 	helpers.SkipIntegrationTests(t, "docker", "info")
 
-	helperImageConfig := "gitlab/gitlab-runner-helper:x86_64-v16.9.1"
+	helperImageConfig := "gitlab/gitlab-runner-helper:x86_64-v18.8.0"
 
 	successfulBuild, err := common.GetRemoteSuccessfulBuild()
 	assert.NoError(t, err)
@@ -1516,9 +1516,9 @@ func TestDockerCommandWithHelperImageConfig(t *testing.T) {
 	assert.Contains(
 		t,
 		out,
-		"Using docker image sha256:be0a1939d88dbce6f18b0885662080a6aabc49d7e5e51c6021f36ce327614b13 for "+
-			"gitlab/gitlab-runner-helper:x86_64-v16.9.1 with digest "+
-			"gitlab/gitlab-runner-helper@sha256:24432bb8b93507e7bc4b87327c24317029f1ea0315abf1bc7f71148f2555d681 ...",
+		"Using docker image sha256:34b0f89f2c14d52a1417a420619c6802f6809c75a6c39e41103117e478465f8d for "+
+			"gitlab/gitlab-runner-helper:x86_64-v18.8.0 with digest "+
+			"gitlab/gitlab-runner-helper@sha256:17d5f2d0b1f87ee1bca4c8fcc744788c28a154e0b7c7a1784de44345efe70a8d ...",
 	)
 }
 
@@ -1543,7 +1543,7 @@ func TestDockerCommand_Pwsh(t *testing.T) {
 
 	out, err := buildtest.RunBuildReturningOutput(t, &build)
 	assert.NoError(t, err)
-	assert.Regexp(t, `PSVersion\s+7.1.1`, out)
+	assert.Regexp(t, `PSVersion\s+7.5.0`, out)
 	assert.Regexp(t, `PSEdition\s+Core`, out)
 }
 
@@ -1591,7 +1591,7 @@ func TestDockerCommandWithDoingPruneAndAfterScript(t *testing.T) {
 			RunnerSettings: common.RunnerSettings{
 				Executor: "docker",
 				Docker: &common.DockerConfig{
-					Image:      common.TestDockerGitImage,
+					Image:      common.TestDockerAlpineImage,
 					PullPolicy: common.StringOrArray{common.PullPolicyIfNotPresent},
 					Volumes: []string{
 						dockerSocket + ":/var/run/docker.sock",
@@ -1746,7 +1746,7 @@ func TestDockerCommand_WriteToVolumeNonRootImage(t *testing.T) {
 	helpers.SkipIntegrationTests(t, "docker", "info")
 
 	const volumeBind = "/test"
-	const helperImage = "gitlab/gitlab-runner-helper:x86_64-v16.9.1"
+	const helperImage = "gitlab/gitlab-runner-helper:x86_64-v18.8.0"
 
 	dockerClient, err := docker.New(docker.Credentials{})
 	require.NoError(t, err, "creating docker client")
@@ -2656,7 +2656,7 @@ func TestDockerCommandWithUser(t *testing.T) {
 	successfulBuild.Steps[0].Name = "wait"
 
 	successfulBuild.Image.Name = common.TestAlpineImage
-	successfulBuild.Image.ExecutorOptions.Docker.User = "squid"
+	successfulBuild.Image.ExecutorOptions.Docker.User = "sshd"
 
 	build := &common.Build{
 		Job: successfulBuild,
@@ -2671,7 +2671,7 @@ func TestDockerCommandWithUser(t *testing.T) {
 	var buffer bytes.Buffer
 	require.NoError(t, build.Run(&common.Config{}, &common.Trace{Writer: &buffer}))
 
-	assert.Regexp(t, "whoami.*\n.*squid", buffer.String())
+	assert.Regexp(t, "whoami.*\n.*sshd", buffer.String())
 }
 
 // TestGitCredHelper assert that the git cred helper works with the docker executor, with the container images we ship

@@ -60,7 +60,7 @@ func TestRunnerWrapperCommand_createListener(t *testing.T) {
 				var eerr *net.OpError
 				if assert.ErrorAs(t, err, &eerr) {
 					assert.Equal(t, "unix", eerr.Net)
-					assert.Contains(t, "/abc" + testSocketPath, eerr.Addr.String())
+					assert.Contains(t, "/abc"+testSocketPath, eerr.Addr.String())
 					var eeerr *os.SyscallError
 					if assert.ErrorAs(t, eerr, &eeerr) {
 						assert.Equal(t, "bind", eeerr.Syscall)

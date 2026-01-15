@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"time"
 
+	"github.com/docker/go-connections/sockets"
 	"github.com/moby/moby/client"
 )
 
@@ -46,33 +47,19 @@ func WithCustomTLSClientConfig(c Credentials) client.Opt {
 }
 
 func WithCustomHTTPClient(transport *http.Transport, hostURL string) client.Opt {
-	// In Docker v29, WithHTTPClient replaces the entire transport including the Unix socket dialer
-	// For Unix sockets, we should NOT override the HTTP client to avoid breaking socket connections
-	// Instead, return a no-op and let Docker handle Unix sockets internally
-	if url, err := client.ParseHostURL(hostURL); err == nil {
-		if url.Scheme == "unix" {
-			// For Unix sockets, don't override the HTTP client
-			// Just return a no-op option
-			return client.WithHTTPHeaders(nil)
-		}
+	url, err := client.ParseHostURL(hostURL)
+	if err != nil {
+		// Return a no-op if we can't parse the URL - let other validation catch it
+		return client.WithHTTPHeaders(nil)
 	}
 
-	// For non-Unix schemes (tcp, http, https), set up custom transport
-	transport.TLSHandshakeTimeout = defaultTLSHandshakeTimeout
-	transport.ResponseHeaderTimeout = defaultResponseHeaderTimeout
-	transport.ExpectContinueTimeout = defaultExpectContinueTimeout
-	transport.IdleConnTimeout = defaultIdleConnTimeout
-
-	// Set up the dialer for network connections
-	dialer := &net.Dialer{
-		Timeout:   defaultTimeout,
-		KeepAlive: defaultKeepAlive,
-	}
-
-	if !useTestDialerFunc {
-		transport.DialContext = dialer.DialContext
-	} else {
-		transport.DialContext = testDialerFunc
+	// Use sockets.ConfigureTransport to properly set up Unix/npipe dialers
+	// This sets DisableCompression for unix/npipe and configures the appropriate dialer
+	if err := sockets.ConfigureTransport(transport, url.Scheme, url.Host); err != nil {
+		// If ConfigureTransport fails, continue anyway - it only fails for unsupported schemes
+		// which will be caught later
+		// Return a no-op if we can't parse the URL - let other validation catch it
+		return client.WithHTTPHeaders(nil)
 	}
 
 	// Set up the HTTP client with custom CheckRedirect
@@ -83,8 +70,6 @@ func WithCustomHTTPClient(transport *http.Transport, hostURL string) client.Opt 
 		},
 	}
 
-<<<<<<< Updated upstream
-=======
 	// For network schemes (tcp, http, https), set additional timeouts and custom dialer
 	switch url.Scheme {
 	case "tcp", "http", "https": //nolint:goconst
@@ -105,7 +90,26 @@ func WithCustomHTTPClient(transport *http.Transport, hostURL string) client.Opt 
 		}
 	}
 
->>>>>>> Stashed changes
+	// For network schemes (tcp, http, https), set additional timeouts and custom dialer
+	switch url.Scheme {
+	case "tcp", "http", "https": //nolint:goconst
+		transport.TLSHandshakeTimeout = defaultTLSHandshakeTimeout
+		transport.ResponseHeaderTimeout = defaultResponseHeaderTimeout
+		transport.ExpectContinueTimeout = defaultExpectContinueTimeout
+		transport.IdleConnTimeout = defaultIdleConnTimeout
+
+		dialer := &net.Dialer{
+			Timeout:   defaultTimeout,
+			KeepAlive: defaultKeepAlive,
+		}
+
+		if !useTestDialerFunc {
+			transport.DialContext = dialer.DialContext
+		} else {
+			transport.DialContext = testDialerFunc
+		}
+	}
+
 	// Return the WithHTTPClient option
 	return client.WithHTTPClient(httpClient)
 }
