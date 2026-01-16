@@ -285,6 +285,12 @@ func waitForPodRunning(
 			return api.PodUnknown, ctx.Err()
 		}
 	}
+
+	// Before returning timeout error, check for architecture mismatch
+	if archErr := checkForArchitectureMismatch(ctx, c, pod); archErr != nil {
+		return api.PodUnknown, archErr
+	}
+
 	return api.PodUnknown, errors.New("timed out waiting for pod to start")
 }
 
@@ -452,4 +458,94 @@ func sanitizeLabel(value string) string {
 
 	// trim again if required after shortening
 	return strings.Trim(value, "-_.")
+}
+
+// checkForArchitectureMismatch analyzes pod events and status to detect architecture mismatch errors
+func checkForArchitectureMismatch(ctx context.Context, client kubernetes.Interface, pod *api.Pod) error {
+	var detailedInfo strings.Builder
+	var architectureMismatchFound bool
+	var suspiciousImage string
+
+	// First check the current pod status for immediate architecture errors
+	currentPod, err := client.CoreV1().Pods(pod.Namespace).Get(ctx, pod.Name, metav1.GetOptions{})
+	if err == nil {
+		containerStatuses := slices.Concat(currentPod.Status.ContainerStatuses, currentPod.Status.InitContainerStatuses)
+
+		for _, containerStatus := range containerStatuses {
+			// Check waiting state for architecture errors
+			if waiting := containerStatus.State.Waiting; waiting != nil {
+				if isArchitectureMismatchError(waiting.Message) {
+					architectureMismatchFound = true
+					suspiciousImage = containerStatus.Image
+					detailedInfo.WriteString(fmt.Sprintf("Container %q (image: %q) failed: %s", containerStatus.Name, containerStatus.Image, waiting.Message))
+				}
+			}
+
+			// Check terminated state for architecture errors
+			if terminated := containerStatus.State.Terminated; terminated != nil {
+				if terminated.ExitCode == 125 && isArchitectureMismatchError(terminated.Message) {
+					architectureMismatchFound = true
+					suspiciousImage = containerStatus.Image
+					detailedInfo.WriteString(fmt.Sprintf("Container %q (image: %q) terminated with exit code %d: %s", containerStatus.Name, containerStatus.Image, terminated.ExitCode, terminated.Message))
+				}
+			}
+		}
+	}
+
+	// Check events for architecture-related failures
+	eventList, err := client.CoreV1().Events(pod.Namespace).List(ctx, metav1.ListOptions{
+		FieldSelector: fmt.Sprintf("involvedObject.name=%s", pod.Name),
+	})
+	if err == nil {
+		for _, event := range eventList.Items {
+			if event.Type == "Warning" && isArchitectureMismatchError(event.Message) {
+				architectureMismatchFound = true
+				if detailedInfo.Len() > 0 {
+					detailedInfo.WriteString(". ")
+				}
+				detailedInfo.WriteString(fmt.Sprintf("Event: %s - %s", event.Reason, event.Message))
+			}
+		}
+	}
+
+	if architectureMismatchFound {
+		errorMsg := "could not start job because of wrong architecture in container image"
+		if suspiciousImage != "" {
+			errorMsg = fmt.Sprintf("could not start job because of wrong architecture in container image %q", suspiciousImage)
+		}
+		if detailedInfo.Len() > 0 {
+			errorMsg = fmt.Sprintf("%s. Details: %s", errorMsg, detailedInfo.String())
+		}
+		return errors.New(errorMsg)
+	}
+
+	return nil
+}
+
+// isArchitectureMismatchError checks if an error message indicates an architecture mismatch
+func isArchitectureMismatchError(message string) bool {
+	message = strings.ToLower(message)
+
+	// Common patterns for architecture mismatch errors
+	architectureErrors := []string{
+		"exec format error",
+		"cannot execute binary file",
+		"exec user process caused: exec format error",
+		"standard_init_linux.go",
+		"wrong architecture",
+		"unsupported architecture",
+		"platform mismatch",
+		"image architecture",
+		"architecture arm64", // when ARM image is used on x86
+		"architecture amd64", // when x86 image is used on ARM
+		"exec user process caused \"exec format error\"",
+	}
+
+	for _, pattern := range architectureErrors {
+		if strings.Contains(message, pattern) {
+			return true
+		}
+	}
+
+	return false
 }

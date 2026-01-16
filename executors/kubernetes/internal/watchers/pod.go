@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 	"sync/atomic"
 	"time"
 
@@ -209,6 +210,19 @@ func CheckTerminalContainerErrors(containerStatuses []v1.ContainerStatus) error 
 			msg := fmt.Sprintf("image pull failed: %s", waiting.Message)
 			imagePullErr := &pull.ImagePullError{Message: msg, Container: containerStatus.Name, Image: containerStatus.Image}
 			return &common.BuildError{Inner: imagePullErr, FailureReason: common.ImagePullFailure}
+		case "CreateContainerConfigError", "CreateContainerError":
+			if isArchitectureMismatchError(waiting.Message) {
+				return &common.BuildError{Inner: fmt.Errorf("could not start job because of wrong architecture in container image %q: %s", containerStatus.Image, waiting.Message)}
+			}
+		case "RunContainerError":
+			if isArchitectureMismatchError(waiting.Message) {
+				return &common.BuildError{Inner: fmt.Errorf("could not start job because of wrong architecture in container image %q: %s", containerStatus.Image, waiting.Message)}
+			}
+		}
+
+		terminated := containerStatus.State.Terminated
+		if terminated != nil && terminated.ExitCode == 125 && isArchitectureMismatchError(terminated.Message) {
+			return &common.BuildError{Inner: fmt.Errorf("could not start job because of wrong architecture in container image %q: %s", containerStatus.Image, terminated.Message)}
 		}
 	}
 
@@ -223,4 +237,32 @@ func getPodCondition(pod *v1.Pod, condition v1.PodConditionType) *v1.PodConditio
 		}
 	}
 	return nil
+}
+
+// isArchitectureMismatchError checks if an error message indicates an architecture mismatch
+func isArchitectureMismatchError(message string) bool {
+	message = strings.ToLower(message)
+
+	// Common patterns for architecture mismatch errors
+	architectureErrors := []string{
+		"exec format error",
+		"cannot execute binary file",
+		"exec user process caused: exec format error",
+		"standard_init_linux.go",
+		"wrong architecture",
+		"unsupported architecture",
+		"platform mismatch",
+		"image architecture",
+		"architecture arm64", // when ARM image is used on x86
+		"architecture amd64", // when x86 image is used on ARM
+		"exec user process caused \"exec format error\"",
+	}
+
+	for _, pattern := range architectureErrors {
+		if strings.Contains(message, pattern) {
+			return true
+		}
+	}
+
+	return false
 }
