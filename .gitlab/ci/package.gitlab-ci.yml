@@ -60,8 +60,14 @@ package-rpm:
 package-helpers:
   extends:
     - .packages
+  parallel:
+    matrix:
+      - PKG: [helpersDeb, helpersRpm]
   script:
     - mage package:prepare
     - mage package:verifyIterationVariable
-    - mage package:helpersDeb
-    - mage package:helpersRpm
+    - mage package:$PKG
+  artifacts:
+    paths:
+      - out/deb/gitlab-runner-helper-images.deb
+      - out/rpm/gitlab-runner-helper-images.rpm

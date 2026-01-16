@@ -29,19 +29,19 @@ func Create(blueprint Blueprint) error {
 			"--depends", "ca-certificates",
 			"--category", "admin",
 			"--deb-priority", "optional",
-			"--deb-compression", "bzip2",
+			"--deb-compression", "xz",
 			"--deb-suggests", "docker-engine",
 		}
 	case Rpm:
 		opts = []string{
-			"--rpm-compression", "bzip2",
+			"--rpm-compression", "xz",
 			"--rpm-os", "linux",
 			"--rpm-digest", "sha256",
 			"--conflicts", build.AppName + "-fips",
 		}
 	case RpmFips:
 		opts = []string{
-			"--rpm-compression", "bzip2",
+			"--rpm-compression", "xz",
 			"--rpm-os", "linux",
 			"--depends", "openssl",
 			"--rpm-digest", "sha256",
@@ -116,11 +116,11 @@ func CreateHelper(blueprint Blueprint) error {
 		opts = []string{
 			"--category", "admin",
 			"--deb-priority", "optional",
-			"--deb-compression", "bzip2",
+			"--deb-compression", "xz",
 		}
 	case Rpm:
 		opts = []string{
-			"--rpm-compression", "bzip2",
+			"--rpm-compression", "xz",
 			"--rpm-os", "linux",
 			"--rpm-digest", "sha256",
 		}
