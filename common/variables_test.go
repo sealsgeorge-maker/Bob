@@ -113,6 +113,7 @@ var predefinedServerJobVariables = []string{
 	"CI_REGISTRY_USER",
 	"CI_REPOSITORY_URL",
 	"CI_RUNNER_DESCRIPTION",
+	// "CI_RUNNER_ARCH",
 	// "CI_RUNNER_EXECUTABLE_ARCH",
 	"CI_RUNNER_ID",
 	// "CI_RUNNER_REVISION",
