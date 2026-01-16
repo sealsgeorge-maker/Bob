@@ -10,6 +10,8 @@ import (
 	"github.com/aws/aws-sdk-go-v2/credentials/stscreds"
 	"github.com/aws/aws-sdk-go-v2/service/secretsmanager"
 	"github.com/aws/aws-sdk-go-v2/service/sts"
+
+	"gitlab.com/gitlab-org/gitlab-runner/common"
 )
 
 type SecretsManagerAPI interface {
@@ -44,14 +46,18 @@ func NewAWSSecretsManager(ctx context.Context, region string, webIdentityProvide
 	var cfg aws.Config
 	var err error
 
+	appID := fmt.Sprintf("GitLab-Runner/%s", common.AppVersion.Version)
+
 	if webIdentityProvider != nil {
 		cfg = aws.Config{
 			Region:      region,
 			Credentials: webIdentityProvider,
+			AppID:       appID,
 		}
 	} else {
 		cfg, err = config.LoadDefaultConfig(ctx,
 			config.WithRegion(region),
+			config.WithAppID(appID),
 		)
 	}
 
