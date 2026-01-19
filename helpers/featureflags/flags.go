@@ -81,7 +81,7 @@ var flags = []FeatureFlag{
 		Deprecated:      false,
 		ToBeRemovedWith: "",
 		Description: "Enables creation of a Docker [network per build](../executors/docker.md#network-configurations) with " +
-			"the `docker` executor",
+			"the `docker` executor. Use `CI_BUILD_NETWORK_NAME` to get the network name.",
 	},
 	{
 		Name:            UseLegacyKubernetesExecutionStrategy,

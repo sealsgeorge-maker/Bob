@@ -1496,6 +1496,10 @@ func (b *Build) getBaseVariablesBeforeJob() JobVariables {
 	}
 	if b.Runner != nil {
 		variables = append(variables, b.Runner.GetVariables()...)
+		variables = append(
+			variables,
+			JobVariable{Key: "CI_BUILD_NETWORK_NAME", Value: b.ProjectUniqueShortName(), Public: true, Internal: true, File: false},
+		)
 	}
 	variables = append(variables, b.GetDefaultVariables()...)
 	variables = append(variables, b.GetCITLSVariables()...)

@@ -2135,6 +2135,12 @@ func TestDefaultVariables(t *testing.T) {
 			key:           "CI_PROJECT_DIR",
 			expectedValue: "/builds/go/src/gitlab.com/gitlab-org/gitlab-runner",
 		},
+		"get default CI_BUILD_NETWORK_NAME value": {
+			jobVariables:  JobVariables{},
+			rootDir:       "/builds",
+			key:           "CI_BUILD_NETWORK_NAME",
+			expectedValue: "runner-1234-0-0-0",
+		},
 	}
 
 	for name, test := range tests {

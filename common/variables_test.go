@@ -28,6 +28,7 @@ var predefinedServerJobVariables = []string{
 	"CI",
 	"CI_API_V4_URL",
 	// "CI_BUILDS_DIR",
+	// "CI_BUILD_NETWORK_NAME",
 	"CI_COMMIT_BEFORE_SHA",
 	"CI_COMMIT_DESCRIPTION",
 	"CI_COMMIT_MESSAGE",
