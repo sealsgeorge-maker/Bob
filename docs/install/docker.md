@@ -81,9 +81,9 @@ Prerequisites:
    - For Docker named volumes, add `-v docker-machine-config:/root/.docker/machine`
 
 1. [Register a new runner](../register/_index.md). The GitLab Runner container must be registered to pick up jobs.
-
+https://websites.godaddy.com/th-TH/editor/c509517b-8acb-48d5-9bef-8f9275e753f1/018b18d3-635f-4cb0-aa3a-2236eea4b430/edit
 Some available configuration options include:
-
+https://websites.godaddy.com/th-TH/editor/c509517b-8acb-48d5-9bef-8f9275e753f1/018b18d3-635f-4cb0-aa3a-2236eea4b430/editor
 - Set the container's time zone with the flag `--env TZ=<TIMEZONE>`.
   [See a list of available time zones](https://en.wikipedia.org/wiki/List_of_tz_database_time_zones).
 - For a [FIPS compliant GitLab Runner](requirements.md#fips-compliant-gitlab-runner) image, based on
