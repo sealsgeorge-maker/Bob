@@ -108,6 +108,14 @@ stable packagecloud:
 
 # Image Registry Releases
 #########################
+#
+.overwrite_security_docker_variables: &overwrite_security_docker_variables |
+  if [[ $CI_COMMIT_REF_NAME =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] && [[ $CI_PROJECT_PATH == "gitlab-org/security/gitlab-runner" ]]; then
+    export CI_REGISTRY="registry.gitlab.com"
+    export CI_REGISTRY_IMAGE="registry.gitlab.com/gitlab-org/gitlab-runner"
+    export CI_REGISTRY_USER=$CI_REGISTRY_USER_CANONICAL
+    export CI_REGISTRY_PASSWORD=$CI_REGISTRY_PASSWORD_CANONICAL
+  fi
 
 .overwrite_security_docker_variables: &overwrite_security_docker_variables |
   if [[ $CI_COMMIT_REF_NAME =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] && [[ $CI_PROJECT_PATH == "gitlab-org/security/gitlab-runner" ]]; then
