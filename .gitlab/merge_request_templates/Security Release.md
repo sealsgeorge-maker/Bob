@@ -44,6 +44,8 @@ See [the general developer security release guidelines](https://gitlab.com/gitla
 
 /label ~security ~"Category:Runner" ~"devops::verify" ~"group::runner"
 
+<!-- AppSec specific labels -->
+
 /label ~"Division::Security" ~"Department::Product Security" ~"Application Security Team"
 /label ~"AppSecWorkflow::planned" ~"AppSecWorkType::VulnFixVerification"
 /label ~"AppSecPriority::1" <!-- This is always a priority to review for us to ensure the fix is good and the release is done on time -->
