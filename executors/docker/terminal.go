@@ -93,7 +93,7 @@ func (t terminalConn) Start(w http.ResponseWriter, r *http.Request, timeoutCh, d
 		AttachStdin:  true,
 		AttachStderr: true,
 		AttachStdout: true,
-		Cmd:          t.shell,
+		Cmd:          t.shell, // if t.shell will be equal to `[]string{"powershell"}` when using image/shell with powershell this will work
 	}
 
 	exec, err := t.client.ContainerExecCreate(t.ctx, t.containerID, execConfig)
