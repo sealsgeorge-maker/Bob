@@ -438,7 +438,7 @@ func TestJobFailureOnExecutionTimeout(t *testing.T) {
 	trace.On("SetCancelFunc", mock.Anything).Twice()
 	trace.On("SetAbortFunc", mock.Anything).Once()
 	trace.On("SetSupportedFailureReasonMapper", mock.Anything).Once()
-	trace.On("Fail", mock.Anything, JobFailureData{Reason: JobExecutionTimeout}).Run(func(arguments mock.Arguments) {
+	trace.On("Fail", mock.Anything, JobFailureData{Reason: JobExecutionTimeout, ExitCode: 0}).Run(func(arguments mock.Arguments) {
 		assert.Error(t, arguments.Get(0).(error))
 	}).Return(nil).Once()
 
@@ -2658,8 +2658,9 @@ func TestSecretsResolving(t *testing.T) {
 
 func TestSetTraceStatus(t *testing.T) {
 	tests := map[string]struct {
-		err    error
-		assert func(*testing.T, *mockLightJobTrace, error)
+		err            error
+		returnExitCode bool
+		assert         func(*testing.T, *mockLightJobTrace, error)
 	}{
 		"nil error is successful": {
 			err: nil,
@@ -2670,19 +2671,47 @@ func TestSetTraceStatus(t *testing.T) {
 		"build error, script failure": {
 			err: &BuildError{FailureReason: ScriptFailure},
 			assert: func(t *testing.T, mt *mockLightJobTrace, err error) {
-				mt.On("Fail", err, JobFailureData{Reason: ScriptFailure}).Return(nil).Once()
+				mt.On("Fail", err, JobFailureData{Reason: ScriptFailure, ExitCode: 0}).Return(nil).Once()
 			},
 		},
 		"build error, wrapped script failure": {
 			err: fmt.Errorf("wrapped: %w", &BuildError{FailureReason: ScriptFailure}),
 			assert: func(t *testing.T, mt *mockLightJobTrace, err error) {
-				mt.On("Fail", err, JobFailureData{Reason: ScriptFailure}).Return(nil).Once()
+				mt.On("Fail", err, JobFailureData{Reason: ScriptFailure, ExitCode: 0}).Return(nil).Once()
 			},
 		},
 		"non-build error": {
 			err: fmt.Errorf("some error"),
 			assert: func(t *testing.T, mt *mockLightJobTrace, err error) {
-				mt.On("Fail", err, JobFailureData{Reason: RunnerSystemFailure}).Return(nil).Once()
+				mt.On("Fail", err, JobFailureData{Reason: RunnerSystemFailure, ExitCode: 0}).Return(nil).Once()
+			},
+		},
+		"build error with exit code 66, ReturnExitCode false - should normalize to 1": {
+			err:            &BuildError{FailureReason: ScriptFailure, ExitCode: 66},
+			returnExitCode: false,
+			assert: func(t *testing.T, mt *mockLightJobTrace, err error) {
+				mt.On("Fail", err, JobFailureData{Reason: ScriptFailure, ExitCode: 1}).Return(nil).Once()
+			},
+		},
+		"build error with exit code 66, ReturnExitCode true - should preserve exit code": {
+			err:            &BuildError{FailureReason: ScriptFailure, ExitCode: 66},
+			returnExitCode: true,
+			assert: func(t *testing.T, mt *mockLightJobTrace, err error) {
+				mt.On("Fail", err, JobFailureData{Reason: ScriptFailure, ExitCode: 66}).Return(nil).Once()
+			},
+		},
+		"build error with exit code 1, ReturnExitCode false - should keep as 1": {
+			err:            &BuildError{FailureReason: ScriptFailure, ExitCode: 1},
+			returnExitCode: false,
+			assert: func(t *testing.T, mt *mockLightJobTrace, err error) {
+				mt.On("Fail", err, JobFailureData{Reason: ScriptFailure, ExitCode: 1}).Return(nil).Once()
+			},
+		},
+		"build error with exit code 0, ReturnExitCode false - should keep as 0": {
+			err:            &BuildError{FailureReason: ScriptFailure, ExitCode: 0},
+			returnExitCode: false,
+			assert: func(t *testing.T, mt *mockLightJobTrace, err error) {
+				mt.On("Fail", err, JobFailureData{Reason: ScriptFailure, ExitCode: 0}).Return(nil).Once()
 			},
 		},
 	}
@@ -2690,7 +2719,8 @@ func TestSetTraceStatus(t *testing.T) {
 	for tn, tc := range tests {
 		t.Run(tn, func(t *testing.T) {
 			b := &Build{
-				Runner: &RunnerConfig{},
+				Runner:           &RunnerConfig{},
+				ExecutorFeatures: FeaturesInfo{ReturnExitCode: tc.returnExitCode},
 			}
 
 			trace := NewMockLightJobTrace(t)

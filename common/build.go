@@ -1102,9 +1102,16 @@ func (b *Build) setTraceStatus(trace JobTrace, err error) {
 		buildLogger.SoftErrorln(msg)
 
 		trace.SetSupportedFailureReasonMapper(newFailureReasonMapper(b.Features.FailureReasons))
+
+		// Normalize exit code if ReturnExitCode feature is disabled
+		exitCode := buildError.ExitCode
+		if !b.ExecutorFeatures.ReturnExitCode && exitCode != 0 {
+			exitCode = 1
+		}
+
 		err = trace.Fail(err, JobFailureData{
 			Reason:   buildError.FailureReason,
-			ExitCode: buildError.ExitCode,
+			ExitCode: exitCode,
 		})
 		logTerminationError(buildLogger, "Fail", err)
 
