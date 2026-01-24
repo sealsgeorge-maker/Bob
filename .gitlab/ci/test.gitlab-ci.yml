@@ -214,7 +214,7 @@ fuzz variable mask:
     - .windows integration test
   variables:
     TARGET_ARCH: "arm64"
-    TARGET_ARCH_WINDOWS_PREBUILT: ""  # WINDOWS_PREBUILT already includes "arm64" suffix
+    TARGET_ARCH_WINDOWS_PREBUILT: "" # WINDOWS_PREBUILT already includes "arm64" suffix
 
 windows 1809 compile tests:
   extends:
