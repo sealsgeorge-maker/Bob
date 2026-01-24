@@ -167,6 +167,29 @@ rpm verify fips:
       - logs/
     expire_in: 7d
 
+test container structure:
+  stage: build
+  extends:
+    - .rules:merge_request_pipelines:no_docs:no-community-mr
+    - .kubernetes runner
+  image: "gcr.io/gcp-runtimes/container-structure-test:latest"
+  needs:
+    - "runner images"
+    - "helper images: [alpine alpine-pwsh ubuntu ubuntu-pwsh ubi-fips]"
+    - "helper images: [windows-nanoserver-ltsc2019 windows-servercore-ltsc2019]"
+    - "helper images: [windows-nanoserver-ltsc2022 windows-servercore-ltsc2022]"
+  variables:
+    # VERBOSE: 1  # Uncomment for debug output
+  script:
+    - ci/test_container_structure
+  artifacts:
+    when: always
+    paths:
+      - test-results/
+    reports:
+      junit: test-results/*.xml
+    expire_in: 7d
+
 # prepare done is used as a sentinel for "Prepare" stage completion, so we can kick off builds in later stages
 # without waiting for the completion of the Prebuild stage
 prepare done:

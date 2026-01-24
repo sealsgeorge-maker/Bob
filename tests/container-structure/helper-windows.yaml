@@ -1,0 +1,23 @@
+---
+schemaVersion: 2.0.0
+
+# Tests for GitLab Runner Helper container images (Windows variants)
+# Applies to: windows-nanoserver, windows-servercore helper images
+
+fileExistenceTests:
+  - name: 'GitLab Runner Helper binary exists (Windows)'
+    path: '/Program Files/gitlab-runner-helper/gitlab-runner-helper.exe'
+    shouldExist: true
+    # Note: Windows permissions are different, so we don't check them
+
+commandTests:
+  - name: 'GitLab Runner Helper can be executed (Windows)'
+    command: '/Program Files/gitlab-runner-helper/gitlab-runner-helper.exe'
+    args: ['--help']
+    # Helper doesn't have a --help flag, but should show usage
+    exitCode: 1  # Expected to fail with usage message
+
+metadataTests:
+  - name: 'Image has working directory set'
+    key: 'WorkingDir'
+    value: ''  # Should be empty

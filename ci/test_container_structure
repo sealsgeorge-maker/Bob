@@ -1,0 +1,87 @@
+#!/usr/bin/env bash
+
+set -e
+set -u
+set -o pipefail
+
+: "${SCRATCH_DIR:=/tmp}"
+: "${RESULTS_DIR:=test-results}"
+: "${VERBOSE:=}"
+
+main() {
+    mkdir -p "${RESULTS_DIR}"
+    
+    echo "=== Testing Container Structure ==="
+    
+    # Test runner images
+    test_runner_images
+    
+    # Test helper images  
+    test_helper_images
+    
+    echo "=== Container Structure Tests Complete ==="
+}
+
+test_runner_images() {
+    echo "--- Testing Runner Images ---"
+    
+    for image_tar in out/runner-images/*.tar; do
+        if [[ ! -f "$image_tar" ]]; then
+            echo "No runner images found in out/runner-images/"
+            continue
+        fi
+        
+        local image_name=$(basename "$image_tar" .tar)
+        local config_file="tests/container-structure/runner.yaml"
+        
+        echo "Testing runner image: $image_name"
+        
+        # Use the common runner config for all variants
+        container-structure-test test \
+            --image "oci-archive:$image_tar" \
+            --config "$config_file" \
+            --output "${RESULTS_DIR}/runner-${image_name}.xml" \
+            ${VERBOSE:+--verbosity debug} || {
+                echo "FAILED: Runner image $image_name"
+                return 1
+            }
+        
+        echo "PASSED: Runner image $image_name"
+    done
+}
+
+test_helper_images() {
+    echo "--- Testing Helper Images ---"
+    
+    for image_tar in out/helper-images/*.tar; do
+        if [[ ! -f "$image_tar" ]]; then
+            echo "No helper images found in out/helper-images/"
+            continue
+        fi
+        
+        local image_name=$(basename "$image_tar" .tar)
+        local config_file
+        
+        # Choose config based on image type
+        if [[ "$image_name" == *"windows"* ]]; then
+            config_file="tests/container-structure/helper-windows.yaml"
+        else
+            config_file="tests/container-structure/helper-linux.yaml"
+        fi
+        
+        echo "Testing helper image: $image_name (config: $config_file)"
+        
+        container-structure-test test \
+            --image "oci-archive:$image_tar" \
+            --config "$config_file" \
+            --output "${RESULTS_DIR}/helper-${image_name}.xml" \
+            ${VERBOSE:+--verbosity debug} || {
+                echo "FAILED: Helper image $image_name"
+                return 1
+            }
+        
+        echo "PASSED: Helper image $image_name"
+    done
+}
+
+main "$@"
