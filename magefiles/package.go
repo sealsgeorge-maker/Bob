@@ -72,6 +72,10 @@ var packageBuilds = packages.Builds{
 		{"RpmLoong64", []string{"loong64"}, []string{"loongarch64"}, []string{"loongarch64"}},
 		{"RpmIbm", []string{"s390x", "ppc64le"}, []string{"s390x", "ppc64le"}, []string{"s390x", "ppc64le"}},
 	},
+	"apk": {
+		{"Apk64", []string{"amd64"}, []string{"x86_64"}, []string{"x86_64"}},
+		{"ApkArm64", []string{"arm64"}, []string{"aarch64"}, []string{"aarch64"}},
+	},
 }
 
 // Archs prints the list of architectures as they appear in the final package's filename

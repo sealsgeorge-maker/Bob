@@ -47,6 +47,15 @@ case $IMAGE in
 		docker exec $ID yum localinstall -y "/$(basename $INSTALL_FILE)"
 		;;
 
+	alpine:*)
+		docker exec $ID apk add --no-cache curl
+		if [[ -n "$UPGRADE" ]]; then
+			echo "@gitlab https://packages.gitlab.com/runner/gitlab-runner/alpine/v$(cut -d. -f1,2 /etc/alpine-release)" | docker exec -i $ID tee -a /etc/apk/repositories > /dev/null
+			docker exec $ID apk add --no-cache gitlab-runner
+		fi
+		docker exec $ID apk add --allow-untrusted "/$(basename $INSTALL_FILE)"
+		;;
+
 	*)
 		echo "ERROR: unsupported $IMAGE."
 esac

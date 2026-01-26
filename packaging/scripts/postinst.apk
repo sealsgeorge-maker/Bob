@@ -1,0 +1,12 @@
+#!/bin/sh
+set -e
+
+# Install OpenRC if not already installed
+if ! command -v rc-service >/dev/null 2>&1; then
+  echo "Installing OpenRC as a dependency for gitlab-runner..."
+  apk add --no-cache openrc
+fi
+
+/usr/share/gitlab-runner/post-install
+/usr/share/gitlab-runner/clear-docker-cache prune || :
+exit 0
