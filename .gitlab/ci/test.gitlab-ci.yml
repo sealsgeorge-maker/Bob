@@ -190,7 +190,7 @@ fuzz variable mask:
     - .with outer token
   variables:
     TARGET_ARCH: "x86_64"
-    TARGET_ARCH_WINDOWS_PREBUILT: "-x86-64"
+    TARGET_ARCH_WINDOWS_PREBUILT: "-x86_64"
   parallel: 4
   needs:
     - "clone test repo"
