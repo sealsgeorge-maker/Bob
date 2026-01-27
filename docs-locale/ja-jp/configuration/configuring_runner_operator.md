@@ -57,7 +57,7 @@ spec:
 | `s3`               | すべて      | S3キャッシュの設定に使用されるオプション。[キャッシュプロパティ](#cache-properties)を参照してください。 |
 | `gcs`              | すべて      | `gcs`キャッシュの設定に使用されるオプション。[キャッシュプロパティ](#cache-properties)を参照してください。 |
 | `azure`            | すべて      | Azureキャッシュの設定に使用されるオプション。[キャッシュプロパティ](#cache-properties)を参照してください。 |
-| `ca`               | すべて      | カスタム認証局 () 証明書を含むTLSシークレットの名前。 |
+| `ca`               | すべて      | カスタム認証局 (CA) 証明書を含むTLSシークレットの名前。 |
 | `serviceaccount`   | すべて      | Runnerポッドの実行に使用されるサービスアカウントをオーバーライドするために使用します。 |
 | `config`           | すべて      | [設定テンプレート](../register/_index.md#register-with-a-configuration-template)を使用して、カスタム`ConfigMap`を提供するために使用します。 |
 | `shutdownTimeout`  | 1.34     | [強制シャットダウン操作](../commands/_index.md#signals)がタイムアウトになりプロセスが終了するまでの秒数を示します。デフォルト値は`30`です。`0`以下に設定すると、デフォルト値が使用されます。 |
