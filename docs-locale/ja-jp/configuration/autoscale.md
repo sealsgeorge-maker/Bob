@@ -349,7 +349,7 @@ concurrent=200
 
 期間の`Timezone`を指定できます（`"Australia/Sydney"`など）。指定しない場合、すべてのRunnerのホストマシンのシステム設定が使用されます。このデフォルトは、`Timezone = "Local"`として明示的に記述できます。
 
-`[[runner.machine.autoscaling]]`セクションの構文の詳細については、[GitLab Runner - 詳細設定 - `[runners.machine]`セクション](advanced-configuration.md#the-runnersmachine-section)を参照してください。
+`[[runner.machine.autoscaling]]`セクションの構文の詳細については、[GitLab Runner - 高度な設定 - [runners.machine]セクション](advanced-configuration.md#the-runnersmachine-section)を参照してください。
 
 ## 分散Runnerキャッシュ {#distributed-runners-caching}
 
