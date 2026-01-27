@@ -61,7 +61,7 @@ Remember that even when you are a maintainer, you can still request help from ot
 that you feel is too complex or requires a second opinion.
 
 1. [ ] Create a merge request for [team page](https://gitlab.com/gitlab-com/www-gitlab-com/blob/master/data/team.yml) proposing yourself as a maintainer for the relevant application, assigned to your manager.
-1. [ ] Ask a maintainer to add you as an Owner to the relevant maintainers list in <https://gitlab.com/gitlab-com/runner-maintainers>
+1. [ ] Ask a maintainer to add you as an Owner to the relevant maintainers list in [the runner maintainers project](https://gitlab.com/gitlab-com/runner-maintainers).
 1. [ ] Keep reviewing, start merging :metal:
 
 /label ~"trainee maintainer" ~"devops::verify" ~"group::runner"
