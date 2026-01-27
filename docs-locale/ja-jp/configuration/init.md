@@ -16,7 +16,7 @@ GitLab Runnerは、基盤となるOSを検出し、最終的に初期化シス�
 
 {{< alert type="note" >}}
 
-パッケージ`service`は、プログラムをサービス（デーモン）としてインストール、アンインストール、起動、停止、および実行します。Windows XP +、Linux（systemd、Upstart、およびSystem V）、およびmacOS（`launchd`）がサポートされています。
+パッケージ`service`は、プログラムをサービス（デーモン）としてインストール、アンインストール、起動、停止、および実行します。Windows XP+、Linux（systemd、Upstart、およびSystem V）、およびmacOS（`launchd`）がサポートされています。
 
 {{< /alert >}}
 
