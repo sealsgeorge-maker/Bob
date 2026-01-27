@@ -74,7 +74,7 @@ Dockerが`cgroupfs`ドライバーを使用している場合は、raw `cgroup`�
 - `systemd`ドライバーの場合: スロット5の場合、`runner-slot-${slot}.slice`は`runner-slot-5.slice`になります
 - `cgroupfs`ドライバーの場合: スロット5の場合、`gitlab-runner/slot-${slot}`は`gitlab-runner/slot-5`になります
 
-`docker info | grep "Cgroup Driver"`を使用して、Docker cgroupドライバーを確認してください:
+`docker info | grep "Cgroup Driver"`を使用して、Docker cgroupドライバーを確認してください。
 
 ### Docker固有の設定 {#docker-specific-configuration}
 
