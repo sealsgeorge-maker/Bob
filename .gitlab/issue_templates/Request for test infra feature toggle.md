@@ -6,7 +6,7 @@
 
 # Feature source merge request
 
-<!-- The merge request that introduced said feature into GitLab Runner -->
+<!-- The merge request that introduced said feature into GitLab Runner. -->
 
 # Infra merge request
 
