@@ -23,7 +23,7 @@ OCIでのGitLab Runnerのパフォーマンスを最適化するには、次の�
 
 GitLab Runnerの設定用に空のディレクトリを定義するには、次のブロックを`values.yaml`ファイルのrunnersセクションに追加します:
 
-```yaml
+```toml
 [[runners.kubernetes.volumes.empty_dir]]
   mount_path = "/var/lib"
   name = "docker-data"
