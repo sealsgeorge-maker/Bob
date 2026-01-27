@@ -80,7 +80,7 @@ Unlike `osslsigncode`, `rcodesign` natively loads Google's PKCS#11 library. See 
 Note that we have to [compile our own binary with PKCS#11 support](https://gitlab.com/gitlab-org/ci-cd/runner-tools/base-images/-/merge_requests/54) because:
 
 - The stock `rcodesign` only provides a Linux musl build with a limited feature set.
-- `rcodesign` needs to run in an RedHat's Univeral Base Image (UBI) 8,
+- `rcodesign` needs to run in an Red Hat Univeral Base Image (UBI) 8,
   which ships an older glibc version than most current systems.
 
 Note that the service account needs two [Google KMS IAM roles](https://cloud.google.com/kms/docs/reference/permissions-and-roles#cloudkms.signerVerifier)
