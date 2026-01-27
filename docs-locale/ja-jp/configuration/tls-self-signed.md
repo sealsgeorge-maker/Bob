@@ -219,7 +219,7 @@ Kubernetesで実行されているジョブに証明書ファイルを提供す�
 
 1. `<SECRET_NAME>`と`<LOCATION>`を適切な値に置き換えて、Runnerでシークレットをボリュームとしてマウントします:
 
-   ```toml
+   ```yaml
    gitlab-runner:
      runners:
       config: |
