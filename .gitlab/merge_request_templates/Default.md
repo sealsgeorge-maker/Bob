@@ -1,6 +1,6 @@
 <!--
 This is a general Merge Request template.
-Consider choosing a template from the list above if it will match your case more.
+Consider choosing a template from the list above if it matches your case better.
 -->
 
 ## What does this MR do?
