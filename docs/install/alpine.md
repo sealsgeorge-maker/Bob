@@ -50,6 +50,22 @@ When using the binary installation method, you must manually ensure that OpenRC 
 apk add openrc
 ```
 
+### Register a Runner
+
+After installation, [register a runner](../register/_index.md) to connect it to your GitLab instance:
+
+```shell
+gitlab-runner register
+```
+
+You'll need the following information from your GitLab instance:
+
+- GitLab URL
+- Registration token (from your GitLab project or instance)
+- Executor type (shell, Docker, etc.)
+
+The GitLab Runner configuration file is located at `/etc/gitlab-runner/config.toml`.
+
 ### Service Management
 
 After installation, you can manage the GitLab Runner service using OpenRC:
@@ -74,9 +90,27 @@ To enable the runner to start automatically on system boot:
 rc-update add gitlab-runner
 ```
 
+### Configuration
+
+For advanced configuration options, see the [advanced configuration](../configuration/advanced-configuration.md) documentation.
+
+To configure the runner, edit `/etc/gitlab-runner/config.toml`:
+
+```shell
+vi /etc/gitlab-runner/config.toml
+```
+
+After making changes, restart the runner service:
+
+```shell
+rc-service gitlab-runner restart
+```
+
 ### Docker Containers
 
 When running GitLab Runner in a Docker container based on Alpine Linux, the `gitlab-runner` Docker image includes OpenRC as a dependency. No additional configuration is required.
+
+For more information about running GitLab Runner in Docker, see the [Docker installation documentation](docker.md).
 
 ### Troubleshooting
 
@@ -89,6 +123,7 @@ apk add openrc
 ```
 
 This error typically occurs when:
+
 - Using a custom Alpine Linux image that doesn't include OpenRC
 - Installing GitLab Runner binary without ensuring OpenRC is available
 - The OpenRC package was removed after installation
