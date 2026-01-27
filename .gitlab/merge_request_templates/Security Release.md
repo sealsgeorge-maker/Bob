@@ -4,7 +4,7 @@
 
 This MR should be created on `gitlab.com/gitlab-org/security/gitlab-runner`.
 
-See [the general developer security release guidelines](https://gitlab.com/gitlab-org/release/docs/blob/master/general/security/developer.md).
+See [the general developer security release guidelines](https://gitlab.com/gitlab-org/release/docs/blob/main/general/security/developer.md).
 
 -->
 
