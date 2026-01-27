@@ -273,7 +273,7 @@ check_interval = 10 # Value in seconds
 ```toml
 # Example `config.toml` file with session server configured
 
-concurrent = 100 # A global setting for job concurrency that applies to all runner sections defined in this `config.toml` file
+concurrent = 100 # A global setting for job concurrency that applies to all runner sections defined in this config.toml file
 log_level = "warning"
 log_format = "runner"
 check_interval = 3 # Value in seconds
