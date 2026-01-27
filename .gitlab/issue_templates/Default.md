@@ -2,7 +2,7 @@ If you experience a problem with CI/CD on GitLab.com, please raise an issue in h
 
 Before raising an issue here, please read through our guide to help determine the best place to post:
 
-* https://about.gitlab.com/getting-help/
+* [Getting Help](https://about.gitlab.com/getting-help/)
 
 Select the "Bug" or "Feature Proposal" template from the "Description" selector and provide as much information as possible.
 
