@@ -29,7 +29,7 @@ Runnerの設定は必要ありません。
 前提要件:
 
 - [NVIDIAドライバー](https://docs.nvidia.com/datacenter/tesla/driver-installation-guide/index.html)をインストールします。
-- [NVIDIAコンテナToolkit](https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/install-guide.html)をインストールします。
+- [NVIDIAコンテナツールキット](https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/install-guide.html)をインストールします。
 
 `gpus`または`service_gpus`設定オプションを[`runners.docker`セクション](advanced-configuration.md#the-runnersdocker-section)で使用します:
 
