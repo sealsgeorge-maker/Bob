@@ -323,7 +323,7 @@ AWS Fargateでカスタムexecutorをテストした後でクリーンアップ�
 1. パブリックサブネットと同じ構成で[プライベートサブネットを作成](https://docs.aws.amazon.com/vpc/latest/userguide/working-with-subnets.html#create-subnets)します。パブリックサブネット範囲とオーバーラップしない`cird`アドレス範囲（例：`10.0.1.0/24`）を使用します。
 1. [NATゲートウェイを作成](https://docs.aws.amazon.com/vpc/latest/userguide/vpc-nat-gateway.html)し、パブリックサブネット内に配置します。
 1. 宛先`0.0.0.0/0`がNATゲートウェイを指すように、プライベートサブルートテーブルを変更します。
-1. `farget.toml`の設定をタグ付けします:
+1. `fargate.toml`の設定をタグ付けします:
 
    ```toml
    Subnet = "private-subnet-id"
