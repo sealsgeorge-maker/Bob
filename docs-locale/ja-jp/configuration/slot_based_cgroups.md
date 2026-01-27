@@ -322,7 +322,7 @@ job:
 
 ### コンテナがcgroupエラーで起動に失敗する {#containers-fail-to-start-with-cgroup-errors}
 
-1. cgroupパスが`/sys/fs/cgroup/`の下に存在することを確認します:
+1. cgroupパスが`/sys/fs/cgroup/`の下に存在することを確認します。
 
    ```shell
    ls -la /sys/fs/cgroup/gitlab-runner/
