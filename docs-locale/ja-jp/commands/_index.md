@@ -424,7 +424,7 @@ gitlab-runners reset-token --all-runners
 | `--service`           | `gitlab-runner`                                   | 使用するサービス名を指定します |
 | `--config`            | [設定ファイル](#configuration-file)を参照 | 使用するカスタム設定ファイルを指定します |
 | `--syslog`            | `true`（systemd以外のシステムの場合）                  | サービスをシステムログ生成サービスと統合するかどうかを指定します |
-| `--working-directory` | 現在のディレクトリ                             | **shell**（Shell） executorを使用してビルドを実行するときにすべてのデータを保存するルートディレクトリを指定します |
+| `--working-directory` | 現在のディレクトリ                             | **shell** executorを使用してビルドを実行するときにすべてのデータを保存するルートディレクトリを指定します |
 | `--user`              | `root`                                            | ビルドを実行するユーザーを指定します |
 | `--password`          | なし                                              | ビルドを実行するユーザーのパスワードを指定します |
 
