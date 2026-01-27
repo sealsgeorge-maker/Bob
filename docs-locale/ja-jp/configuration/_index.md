@@ -2,7 +2,7 @@
 stage: Verify
 group: Runner Core
 info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments
-description: Config.toml、証明書、オートスケール、プロキシ設定
+description: config.toml、証明書、オートスケール、プロキシ設定
 title: GitLab Runnerを設定する
 ---
 
