@@ -27,7 +27,7 @@ See [the general developer security release guidelines](https://gitlab.com/gitla
   - [ ] Merge request _must_ close the corresponding security issue.
 - [ ] Ensure that a backport MR targeting a versioned stable branch (`X-Y-stable`) is approved by a maintainer.
 
-**Note:** Reviewer/maintainer should not be a Release Manager
+**Note:** Reviewer/maintainer should not be a Release Manager.
 
 ## Maintainer checklist
 
