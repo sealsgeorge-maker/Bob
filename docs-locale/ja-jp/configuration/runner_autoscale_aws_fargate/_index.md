@@ -316,7 +316,7 @@ AWS Fargateでカスタムexecutorをテストした後でクリーンアップ�
 
 プライベートAWS Fargateタスクを構成するには、次の手順に従ってAWSを構成し、プライベートサブネットでAWS Fargateタスクを実行します:
 
-1. 既存のパブリックサブネットが、VPCアドレス範囲内のすべてのIPアドレスを予約していないことを確認します。VPCとサブネットの`cird`アドレス範囲を調べます。サブネット`cird`アドレス範囲がVPC `cird`アドレス範囲のサブセットである場合は、手順2と4をスキップします。それ以外の場合、VPCに使用可能なアドレス範囲がないため、VPCとパブリックサブネットを削除して再作成する必要があります:
+1. 既存のパブリックサブネットが、VPCアドレス範囲内のすべてのIPアドレスを予約していないことを確認します。VPCとサブネットの`cird`アドレス範囲を調べます。サブネット`cird`アドレス範囲がVPC `CIRD`アドレス範囲のサブセットである場合は、手順2と4をスキップします。それ以外の場合、VPCに使用可能なアドレス範囲がないため、VPCとパブリックサブネットを削除して再作成する必要があります:
    1. 既存のサブネットとVPCを削除します。
    1. 削除したVPCと同じ構成で[VPCを作成](https://docs.aws.amazon.com/vpc/latest/privatelink/create-interface-endpoint.html#create-interface-endpoint)し、`cird`アドレス（例：`10.0.0.0/23`）を更新します。
    1. 削除したサブネットと同じ構成で[パブリックサブネットを作成](https://docs.aws.amazon.com/vpc/latest/privatelink/interface-endpoints.html)します。VPCアドレス範囲のサブセットである`cird`アドレス（例：`10.0.0.0/24`）を使用します。
