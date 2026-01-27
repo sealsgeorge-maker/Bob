@@ -471,7 +471,7 @@ gitlab-runners reset-token --all-runners
 | パラメータ             | デフォルト                                       | 説明 |
 |-----------------------|-----------------------------------------------|-------------|
 | `--config`            | [設定ファイル](#configuration-file)を参照 | 使用するカスタム設定ファイルを指定します |
-| `--working-directory` | 現在のディレクトリ                         | **shell**（Shell） executorを使用してビルドを実行するときにすべてのデータを保存するルートディレクトリを指定します |
+| `--working-directory` | 現在のディレクトリ                         | **shell** executorを使用してビルドを実行するときにすべてのデータを保存するルートディレクトリを指定します |
 | `--user`              | 現在のユーザー                              | ビルドを実行するユーザーを指定します |
 | `--syslog`            | `false`                                       | すべてのログをSysLog（Unix）またはEventLog（Windows）に送信します |
 | `--listen-address`    | 空                                         | PrometheusメトリクスHTTPサーバーがリッスンするアドレス（`<host>:<port>`） |
