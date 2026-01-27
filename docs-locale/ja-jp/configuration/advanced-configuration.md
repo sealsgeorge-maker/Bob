@@ -242,7 +242,7 @@ INFO[0000] [session_server].listen_address not defined, session endpoints disabl
 ```toml
 # Example `config.toml` file
 
-concurrent = 100 # A global setting for job concurrency that applies to all runner sections defined in this `config.toml` file.
+concurrent = 100 # A global setting for job concurrency that applies to all runner sections defined in this config.toml file.
 log_level = "warning"
 log_format = "json"
 check_interval = 10 # Value in seconds
