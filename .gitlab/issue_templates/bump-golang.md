@@ -6,7 +6,7 @@ These are the steps we should follow when we want to bump the golang version
 
 ### Steps
 
-1. [ ] bump golang in [goargs](https://gitlab.com/gitlab-org/language-tools/go/linters/goargs)
+1. [ ] bump Go in [goargs](https://gitlab.com/gitlab-org/language-tools/go/linters/goargs)
 
    example MR:
    - https://gitlab.com/gitlab-org/language-tools/go/linters/goargs/-/merge_requests/8
