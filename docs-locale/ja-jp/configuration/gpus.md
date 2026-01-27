@@ -45,7 +45,7 @@ Runnerの設定は必要ありません。
 
 ## Kubernetes executor {#kubernetes-executor}
 
-Runnerの設定は不要です。[ノードセレクターがGPUをサポートするノードを選択している](https://kubernetes.io/docs/tasks/manage-gpus/scheduling-gpus/)ことを確認してください。
+Runnerの設定は必要ありません。[ノードセレクターがGPUをサポートするノードを選択している](https://kubernetes.io/docs/tasks/manage-gpus/scheduling-gpus/)ことを確認してください。
 
 GitLab Runnerは、[Amazon Elastic Kubernetes Serviceでテスト](https://gitlab.com/gitlab-org/gitlab-runner/-/issues/4355)され、[GPU対応インスタンス](https://docs.aws.amazon.com/dlami/latest/devguide/gpu.html)でテストされています。
 
