@@ -50,7 +50,7 @@ After your merge request has been approved according to our [approval guidelines
 
 ### Details
 
-| Description | Details | Further details|
+| Description | Details | Further details |
 | -------- | -------- | -------- |
 | Versions affected | X.Y  | |
 | Upgrade notes | | |
