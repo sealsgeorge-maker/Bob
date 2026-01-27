@@ -152,7 +152,7 @@ concurrent = 4  # Adequate worker capacity
 
 # Example `config.toml` file
 
-concurrent = 100 # A global setting for job concurrency that applies to all runner sections defined in this `config.toml` file
+concurrent = 100 # A global setting for job concurrency that applies to all runner sections defined in this config.toml file
 log_level = "warning"
 log_format = "text"
 check_interval = 3 # Value in seconds
