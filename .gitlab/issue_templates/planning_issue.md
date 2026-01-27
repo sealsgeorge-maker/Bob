@@ -18,7 +18,7 @@ display: table
 fields: title, epic, assignees, healthStatus, state
 ---
 
-project="gitlab-org/gitlab-runner" and milestone = "%%.%" and label = ("type::bug", "Category:Runner Core")
+project="gitlab-org/gitlab-runner" and milestone = "%%.%" and label = "type::bug" and label = "Category:Runner Core"
 
 ```
 
