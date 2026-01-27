@@ -389,7 +389,7 @@ gitlab-runner reset-token --url "https://gitlab.example.com/" --id 12345 --pat P
 #### すべてのRunner {#all-runners-1}
 
 ```shell
-gitlab-runners reset-token --all-runners
+gitlab-runner reset-token --all-runners
 ```
 
 ## サービス関連コマンド {#service-related-commands}
