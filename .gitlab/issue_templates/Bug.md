@@ -73,7 +73,7 @@ Add your configuration here
 
 <!--
 Please run and paste the output of `gitlab-runner --version`. If you are using
-a Runner where you don't have access to, please paste at least the first lines
+a runner where you don't have access to, please paste at least the first lines
 the from build log, like:
 
 ```
