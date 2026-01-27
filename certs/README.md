@@ -18,7 +18,7 @@ Valid from 2025-08-18 to 2030-08-19.
 
 ### Windows signing process
 
-The private key for the certificates are stored in a Google Cloud
+The private key for the certificates is stored in a Google Cloud
 HSM. The following diagram shows how GitLab Runner binaries are signed:
 
 ```mermaid
