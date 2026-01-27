@@ -33,6 +33,11 @@ func (p Package) RpmFips() error {
 	return p.createPackage(packages.RpmFips, "amd64", "x86_64")
 }
 
+// Apk builds apk package
+func (p Package) Apk(arch, packageArch string) error {
+	return p.createPackage(packages.Apk, arch, packageArch)
+}
+
 func (p Package) createPackage(pkgType packages.Type, arch, packageArch string) error {
 	blueprint, err := build.PrintBlueprint(packages.Assemble(pkgType, arch, packageArch))
 	if err != nil {
