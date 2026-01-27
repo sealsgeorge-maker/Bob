@@ -334,7 +334,7 @@ job:
    ls -la /sys/fs/cgroup/gitlab-runner/slot-0/
    ```
 
-1. `slot_cgroup_template`が`${slot}`プレースホルダーで正しい形式を使用していることを確認します:
+1. `slot_cgroup_template`が`${slot}`プレースホルダーで正しい形式を使用していることを確認します。
 
 1. 特定のcgroup作成エラーについてGitLab Runnerログを確認してください:
 
