@@ -465,6 +465,16 @@ type DockerMachine struct {
 	OffPeakIdleTime  int      `toml:"OffPeakIdleTime,omitzero" description:"Minimum time after machine can be destroyed when the scheduler is in the OffPeak mode. DEPRECATED"` // DEPRECATED
 
 	AutoscalingConfigs []*DockerMachineAutoscaling `toml:"autoscaling" json:",omitempty" description:"Ordered list of configurations for autoscaling periods (last match wins)"`
+
+	ShutdownDrain *DockerMachineShutdownDrain `toml:"shutdown_drain,omitempty" json:"shutdown_drain,omitempty" description:"Configuration for draining idle machines on shutdown"`
+}
+
+type DockerMachineShutdownDrain struct {
+	Enabled      bool          `toml:"enabled,omitempty" json:"enabled,omitempty" description:"Enable draining idle machines on shutdown (default: false)"`
+	Concurrency  int           `toml:"concurrency,omitempty" json:"concurrency,omitempty" description:"Number of concurrent machines to remove during shutdown drain (default: 3)"`
+	Timeout      time.Duration `toml:"timeout,omitempty" json:"timeout,omitempty" description:"Maximum time to wait for idle machines to be drained on shutdown"`
+	MaxRetries   int           `toml:"max_retries,omitempty" json:"max_retries,omitempty" description:"Maximum number of retries for removing a machine during drain (default: 3)"`
+	RetryBackoff time.Duration `toml:"retry_backoff,omitempty" json:"retry_backoff,omitempty" description:"Base backoff duration between retries during drain (default: 5s)"`
 }
 
 type DockerMachineAutoscaling struct {
@@ -2076,6 +2086,44 @@ func (c *DockerMachine) logDeprecationWarning() {
 			"Please convert the setting into a [[docker.machine.autoscaling]] configuration instead: " +
 			"https://docs.gitlab.com/runner/configuration/autoscale/#off-peak-time-mode-configuration-deprecated")
 	}
+}
+
+const (
+	DefaultShutdownDrainConcurrency  = 3
+	DefaultShutdownDrainMaxRetries   = 3
+	DefaultShutdownDrainRetryBackoff = 5 * time.Second
+)
+
+func (c *DockerMachineShutdownDrain) IsEnabled() bool {
+	return c != nil && c.Enabled
+}
+
+func (c *DockerMachineShutdownDrain) GetConcurrency() int {
+	if c == nil || c.Concurrency <= 0 {
+		return DefaultShutdownDrainConcurrency
+	}
+	return c.Concurrency
+}
+
+func (c *DockerMachineShutdownDrain) GetMaxRetries() int {
+	if c == nil || c.MaxRetries <= 0 {
+		return DefaultShutdownDrainMaxRetries
+	}
+	return c.MaxRetries
+}
+
+func (c *DockerMachineShutdownDrain) GetRetryBackoff() time.Duration {
+	if c == nil || c.RetryBackoff <= 0 {
+		return DefaultShutdownDrainRetryBackoff
+	}
+	return c.RetryBackoff
+}
+
+func (c *DockerMachineShutdownDrain) GetTimeout() time.Duration {
+	if c == nil {
+		return 0
+	}
+	return c.Timeout
 }
 
 func (c *RunnerCredentials) GetURL() string {

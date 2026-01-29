@@ -14,6 +14,11 @@ import (
 	"gitlab.com/gitlab-org/gitlab-runner/helpers/docker"
 )
 
+var (
+	_ common.ExecutorProvider        = &machineProvider{}
+	_ common.ManagedExecutorProvider = &machineProvider{}
+)
+
 type machineProvider struct {
 	name        string
 	machine     docker.Machine
@@ -25,6 +30,9 @@ type machineProvider struct {
 	provider common.ExecutorProvider
 
 	stuckRemoveLock sync.Mutex
+
+	// drainConfigs stores drain configuration per runner token
+	drainConfigs map[string]*common.DockerMachineShutdownDrain
 
 	// metrics
 	totalActions            *prometheus.CounterVec
@@ -78,6 +86,10 @@ func (m *machineProvider) runnerMachinesCoordinator(config *common.RunnerConfig)
 	details, ok := m.runners[config.GetToken()]
 	if !ok {
 		details = newRunnerMachinesCoordinator()
+
+		if config.Machine != nil && config.Machine.ShutdownDrain != nil {
+			m.drainConfigs[config.GetToken()] = config.Machine.ShutdownDrain
+		}
 		m.runners[config.GetToken()] = details
 	}
 
@@ -659,11 +671,12 @@ func newMachineProvider() *machineProvider {
 	}
 
 	return &machineProvider{
-		name:     name,
-		details:  make(machinesDetails),
-		runners:  make(runnersDetails),
-		machine:  docker.NewMachineCommand(),
-		provider: provider,
+		name:         name,
+		details:      make(machinesDetails),
+		runners:      make(runnersDetails),
+		drainConfigs: make(map[string]*common.DockerMachineShutdownDrain),
+		machine:      docker.NewMachineCommand(),
+		provider:     provider,
 		totalActions: prometheus.NewCounterVec(
 			prometheus.CounterOpts{
 				Name: "gitlab_runner_autoscaling_actions_total",

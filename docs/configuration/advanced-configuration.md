@@ -886,6 +886,7 @@ The following parameters define the Docker Machine-based autoscaling feature. Fo
 | `MachineName`                     | Name of the machine. It **must** contain `%s`, which is replaced with a unique machine identifier. |
 | `MachineDriver`                   | Docker Machine `driver`. View details in the [Cloud Providers Section in the Docker Machine configuration](autoscale.md#supported-cloud-providers). |
 | `MachineOptions`                  | Docker Machine options for the MachineDriver. For more information, see [Supported Cloud Providers](autoscale.md#supported-cloud-providers). For more information about all options for AWS, see the [AWS](https://gitlab.com/gitlab-org/ci-cd/docker-machine/-/blob/main/docs/drivers/aws.md) and [GCP](https://gitlab.com/gitlab-org/ci-cd/docker-machine/-/blob/main/docs/drivers/gce.md) projects in the Docker Machine repository. |
+| `[runners.machine.shutdown_drain]` | Configuration for draining idle machines on shutdown. See [Shutdown drain configuration](#the-runnersmachineshutdown_drain-section). |
 
 ### The `[[runners.machine.autoscaling]]` sections
 
@@ -944,6 +945,36 @@ following fields:
 
 Like in the standard cron configuration file, the fields can contain single
 values, ranges, lists, and asterisks. View [a detailed description of the syntax](https://github.com/gorhill/cronexpr#implementation).
+
+### The `[runners.machine.shutdown_drain]` section
+
+When the runner process shuts down, idle machines in the pool are normally left running and must be cleaned up externally (for example, via a systemd post-stop hook). The `shutdown_drain` section allows the runner to remove idle machines during shutdown.
+
+| Parameter       | Type     | Description |
+|-----------------|----------|-------------|
+| `enabled`       | boolean  | Enable draining idle machines on shutdown. Default: `false`. |
+| `concurrency`   | integer  | Number of machines to remove concurrently. Default: `3`. |
+| `timeout`       | duration | Maximum time to wait for drain to complete. If not set, uses the global `shutdown_timeout`. |
+| `max_retries`   | integer  | Maximum retry attempts per machine. Default: `3`. |
+| `retry_backoff` | duration | Base backoff duration between retries (multiplied by attempt number). Default: `5s`. |
+
+Example:
+
+```toml
+[runners.machine]
+  IdleCount = 5
+  IdleTime = 600
+  MachineName = "auto-scale-%s"
+  MachineDriver = "google"
+  MachineOptions = ["google-project=my-project", "google-zone=us-central1-a"]
+
+  [runners.machine.shutdown_drain]
+    enabled = true
+    concurrency = 5
+    timeout = "10m"
+    max_retries = 3
+    retry_backoff = "5s"
+```
 
 ## The `[runners.instance]` section
 
