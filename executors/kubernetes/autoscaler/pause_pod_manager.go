@@ -127,7 +127,7 @@ func (m *PausePodManager) Stop(ctx context.Context) {
 	}
 }
 
-// SetActiveJobs updates the count of currently running jobs.
+// SetActiveJobs sets the number of currently running jobs.
 func (m *PausePodManager) SetActiveJobs(count int) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -164,14 +164,13 @@ func (m *PausePodManager) reconcile(ctx context.Context) {
 	log := m.log.WithField("operation", "reconcile")
 
 	if m.metrics != nil {
-		m.metrics.IncReconcileTotal(m.config.RunnerID, m.config.Namespace)
 	}
 
 	currentReplicas, deploymentExists, err := m.getCurrentReplicas(ctx)
 	if err != nil {
 		log.WithError(err).Error("Failed to get pause pod deployment")
 		if m.metrics != nil {
-			m.metrics.IncReconcileErrors(m.config.RunnerID, m.config.Namespace)
+			m.metrics.IncReconcileErrors(m.config.RunnerID)
 		}
 		return
 	}
@@ -186,15 +185,14 @@ func (m *PausePodManager) reconcile(ctx context.Context) {
 	}).Debug("Reconciling pause pod deployment")
 
 	if m.metrics != nil {
-		m.metrics.SetCurrentPods(m.config.RunnerID, m.config.Namespace, currentReplicas)
-		m.metrics.SetDesiredPods(m.config.RunnerID, m.config.Namespace, desiredReplicas)
-		m.metrics.SetActiveJobs(m.config.RunnerID, m.config.Namespace, activeJobs)
+		m.metrics.SetCurrentPods(m.config.RunnerID, currentReplicas)
+		m.metrics.SetDesiredPods(m.config.RunnerID, desiredReplicas)
 	}
 
 	if err := m.applyDesiredState(ctx, deploymentExists, currentReplicas, desiredReplicas); err != nil {
 		log.WithError(err).Error("Failed to apply desired deployment state")
 		if m.metrics != nil {
-			m.metrics.IncReconcileErrors(m.config.RunnerID, m.config.Namespace)
+			m.metrics.IncReconcileErrors(m.config.RunnerID)
 		}
 	}
 }
@@ -238,7 +236,7 @@ func (m *PausePodManager) applyDesiredState(ctx context.Context, exists bool, cu
 	if !exists {
 		if desired > 0 {
 			if m.metrics != nil {
-				m.metrics.IncScaleUp(m.config.RunnerID, m.config.Namespace)
+				m.metrics.IncScaleUp(m.config.RunnerID)
 			}
 			return m.createDeployment(ctx, desired)
 		}
@@ -247,14 +245,14 @@ func (m *PausePodManager) applyDesiredState(ctx context.Context, exists bool, cu
 
 	if current < desired {
 		if m.metrics != nil {
-			m.metrics.IncScaleUp(m.config.RunnerID, m.config.Namespace)
+			m.metrics.IncScaleUp(m.config.RunnerID)
 		}
 		return m.updateDeploymentReplicas(ctx, desired)
 	}
 
 	if current > desired {
 		if m.metrics != nil {
-			m.metrics.IncScaleDown(m.config.RunnerID, m.config.Namespace)
+			m.metrics.IncScaleDown(m.config.RunnerID)
 		}
 		return m.updateDeploymentReplicas(ctx, desired)
 	}
