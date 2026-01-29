@@ -170,7 +170,7 @@ func (m *PausePodManager) reconcile(ctx context.Context) {
 	if err != nil {
 		log.WithError(err).Error("Failed to get pause pod deployment")
 		if m.metrics != nil {
-			m.metrics.IncReconcileErrors(m.config.RunnerID)
+			m.metrics.IncReconcileErrors(m.config.RunnerID, "get_deployment")
 		}
 		return
 	}
@@ -192,7 +192,7 @@ func (m *PausePodManager) reconcile(ctx context.Context) {
 	if err := m.applyDesiredState(ctx, deploymentExists, currentReplicas, desiredReplicas); err != nil {
 		log.WithError(err).Error("Failed to apply desired deployment state")
 		if m.metrics != nil {
-			m.metrics.IncReconcileErrors(m.config.RunnerID)
+			m.metrics.IncReconcileErrors(m.config.RunnerID, "apply_state")
 		}
 	}
 }

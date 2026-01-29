@@ -32,7 +32,7 @@ func NewMetrics() *Metrics {
 				Name: "gitlab_runner_kubernetes_autoscaler_reconcile_errors_total",
 				Help: "Total number of reconciliation errors.",
 			},
-			[]string{"runner"},
+			[]string{"runner", "reason"},
 		),
 		scaleOperations: prometheus.NewCounterVec(
 			prometheus.CounterOpts{
@@ -71,8 +71,8 @@ func (m *Metrics) SetCurrentPods(runner string, count int32) {
 }
 
 // IncReconcileErrors increments the reconcile errors counter.
-func (m *Metrics) IncReconcileErrors(runner string) {
-	m.reconcileErrors.WithLabelValues(runner).Inc()
+func (m *Metrics) IncReconcileErrors(runner, reason string) {
+	m.reconcileErrors.WithLabelValues(runner, reason).Inc()
 }
 
 // IncScaleUp increments the scale up counter.
