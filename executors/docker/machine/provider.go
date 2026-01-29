@@ -86,14 +86,11 @@ func (m *machineProvider) runnerMachinesCoordinator(config *common.RunnerConfig)
 	details, ok := m.runners[config.GetToken()]
 	if !ok {
 		details = newRunnerMachinesCoordinator()
-		m.runners[config.GetToken()] = details
-	}
 
-	// Update drain config on every call to pick up config changes
-	if config.Machine != nil && config.Machine.ShutdownDrain != nil {
-		m.drainConfigs[config.GetToken()] = config.Machine.ShutdownDrain
-	} else {
-		delete(m.drainConfigs, config.GetToken())
+		if config.Machine != nil && config.Machine.ShutdownDrain != nil {
+			m.drainConfigs[config.GetToken()] = config.Machine.ShutdownDrain
+		}
+		m.runners[config.GetToken()] = details
 	}
 
 	return details, nil
