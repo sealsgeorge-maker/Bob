@@ -60,7 +60,7 @@ func TestNewPausePodManager(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			manager, err := NewPausePodManager(client, tt.config, log)
+			manager, err := NewPausePodManager(client, tt.config, log, nil)
 			if tt.wantErr {
 				assert.Error(t, err)
 				assert.Nil(t, manager)
@@ -79,7 +79,7 @@ func TestPausePodManager_ActiveJobs(t *testing.T) {
 	manager, err := NewPausePodManager(client, PausePodManagerConfig{
 		Namespace: "default",
 		RunnerID:  "test-runner",
-	}, log)
+	}, log, nil)
 	require.NoError(t, err)
 
 	// Initial state
@@ -113,7 +113,7 @@ func TestPausePodManager_DeploymentName(t *testing.T) {
 	manager, err := NewPausePodManager(client, PausePodManagerConfig{
 		Namespace: "default",
 		RunnerID:  "my-runner-123",
-	}, log)
+	}, log, nil)
 	require.NoError(t, err)
 
 	assert.Equal(t, "runner-pause-my-runner-123", manager.deploymentName())
@@ -141,7 +141,7 @@ func TestPausePodManager_BuildDeployment(t *testing.T) {
 		},
 	}
 
-	manager, err := NewPausePodManager(client, config, log)
+	manager, err := NewPausePodManager(client, config, log, nil)
 	require.NoError(t, err)
 
 	deployment := manager.buildDeployment(3)
@@ -187,7 +187,7 @@ func TestPausePodManager_BuildDeployment_DefaultImage(t *testing.T) {
 		// Image not set - should use default
 	}
 
-	manager, err := NewPausePodManager(client, config, log)
+	manager, err := NewPausePodManager(client, config, log, nil)
 	require.NoError(t, err)
 
 	deployment := manager.buildDeployment(1)
@@ -206,7 +206,7 @@ func TestPausePodManager_CreateDeployment(t *testing.T) {
 		},
 	}
 
-	manager, err := NewPausePodManager(client, config, log)
+	manager, err := NewPausePodManager(client, config, log, nil)
 	require.NoError(t, err)
 
 	ctx := t.Context()
@@ -264,7 +264,7 @@ func TestPausePodManager_UpdateDeploymentReplicas(t *testing.T) {
 		RunnerID:  "test-runner",
 	}
 
-	manager, err := NewPausePodManager(client, config, log)
+	manager, err := NewPausePodManager(client, config, log, nil)
 	require.NoError(t, err)
 
 	ctx := t.Context()
@@ -300,7 +300,7 @@ func TestPausePodManager_DeleteDeployment(t *testing.T) {
 		RunnerID:  "test-runner",
 	}
 
-	manager, err := NewPausePodManager(client, config, log)
+	manager, err := NewPausePodManager(client, config, log, nil)
 	require.NoError(t, err)
 
 	ctx := t.Context()
@@ -323,7 +323,7 @@ func TestPausePodManager_DeleteDeployment_NotFound(t *testing.T) {
 		RunnerID:  "test-runner",
 	}
 
-	manager, err := NewPausePodManager(client, config, log)
+	manager, err := NewPausePodManager(client, config, log, nil)
 	require.NoError(t, err)
 
 	ctx := t.Context()
@@ -345,7 +345,7 @@ func TestPausePodManager_Reconcile_CreatesDeployment(t *testing.T) {
 		},
 	}
 
-	manager, err := NewPausePodManager(client, config, log)
+	manager, err := NewPausePodManager(client, config, log, nil)
 	require.NoError(t, err)
 
 	ctx := t.Context()
@@ -403,7 +403,7 @@ func TestPausePodManager_Reconcile_UpdatesReplicas(t *testing.T) {
 		},
 	}
 
-	manager, err := NewPausePodManager(client, config, log)
+	manager, err := NewPausePodManager(client, config, log, nil)
 	require.NoError(t, err)
 
 	ctx := t.Context()
@@ -461,7 +461,7 @@ func TestPausePodManager_Reconcile_ScalesDown(t *testing.T) {
 		},
 	}
 
-	manager, err := NewPausePodManager(client, config, log)
+	manager, err := NewPausePodManager(client, config, log, nil)
 	require.NoError(t, err)
 
 	ctx := t.Context()
@@ -519,7 +519,7 @@ func TestPausePodManager_Reconcile_NoOpWhenAtTarget(t *testing.T) {
 		},
 	}
 
-	manager, err := NewPausePodManager(client, config, log)
+	manager, err := NewPausePodManager(client, config, log, nil)
 	require.NoError(t, err)
 
 	ctx := t.Context()
@@ -544,7 +544,7 @@ func TestPausePodManager_Reconcile_DoesNotCreateWhenZeroReplicas(t *testing.T) {
 		},
 	}
 
-	manager, err := NewPausePodManager(client, config, log)
+	manager, err := NewPausePodManager(client, config, log, nil)
 	require.NoError(t, err)
 
 	ctx := t.Context()
@@ -577,7 +577,7 @@ func TestPausePodManager_Stop(t *testing.T) {
 		RunnerID:  "test-runner",
 	}
 
-	manager, err := NewPausePodManager(client, config, log)
+	manager, err := NewPausePodManager(client, config, log, nil)
 	require.NoError(t, err)
 
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)

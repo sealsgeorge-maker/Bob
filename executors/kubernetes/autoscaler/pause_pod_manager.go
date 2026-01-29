@@ -59,9 +59,10 @@ type PausePodManagerConfig struct {
 
 // PausePodManager manages a Deployment of pause pods for pre-warming cluster capacity.
 type PausePodManager struct {
-	config PausePodManagerConfig
-	client kubernetes.Interface
-	log    logrus.FieldLogger
+	config  PausePodManagerConfig
+	client  kubernetes.Interface
+	log     logrus.FieldLogger
+	metrics *Metrics
 
 	mu         sync.RWMutex
 	activeJobs int
@@ -70,16 +71,17 @@ type PausePodManager struct {
 }
 
 // NewPausePodManager creates a new pause pod manager.
-func NewPausePodManager(client kubernetes.Interface, config PausePodManagerConfig, log logrus.FieldLogger) (*PausePodManager, error) {
+func NewPausePodManager(client kubernetes.Interface, config PausePodManagerConfig, log logrus.FieldLogger, metrics *Metrics) (*PausePodManager, error) {
 	if err := config.Policies.ParseAll(); err != nil {
 		return nil, fmt.Errorf("parsing policies: %w", err)
 	}
 
 	return &PausePodManager{
-		config: config,
-		client: client,
-		log:    log.WithField("component", "pause-pod-manager"),
-		stopCh: make(chan struct{}),
+		config:  config,
+		client:  client,
+		log:     log.WithField("component", "pause-pod-manager"),
+		metrics: metrics,
+		stopCh:  make(chan struct{}),
 	}, nil
 }
 
@@ -161,22 +163,39 @@ func (m *PausePodManager) deploymentName() string {
 func (m *PausePodManager) reconcile(ctx context.Context) {
 	log := m.log.WithField("operation", "reconcile")
 
+	if m.metrics != nil {
+		m.metrics.IncReconcileTotal(m.config.RunnerID, m.config.Namespace)
+	}
+
 	currentReplicas, deploymentExists, err := m.getCurrentReplicas(ctx)
 	if err != nil {
 		log.WithError(err).Error("Failed to get pause pod deployment")
+		if m.metrics != nil {
+			m.metrics.IncReconcileErrors(m.config.RunnerID, m.config.Namespace)
+		}
 		return
 	}
 
 	desiredReplicas := m.calculateDesiredReplicas()
+	activeJobs := m.getActiveJobs()
 
 	log.WithFields(logrus.Fields{
 		"current_replicas": currentReplicas,
 		"desired_replicas": desiredReplicas,
-		"active_jobs":      m.getActiveJobs(),
+		"active_jobs":      activeJobs,
 	}).Debug("Reconciling pause pod deployment")
+
+	if m.metrics != nil {
+		m.metrics.SetCurrentPods(m.config.RunnerID, m.config.Namespace, currentReplicas)
+		m.metrics.SetDesiredPods(m.config.RunnerID, m.config.Namespace, desiredReplicas)
+		m.metrics.SetActiveJobs(m.config.RunnerID, m.config.Namespace, activeJobs)
+	}
 
 	if err := m.applyDesiredState(ctx, deploymentExists, currentReplicas, desiredReplicas); err != nil {
 		log.WithError(err).Error("Failed to apply desired deployment state")
+		if m.metrics != nil {
+			m.metrics.IncReconcileErrors(m.config.RunnerID, m.config.Namespace)
+		}
 	}
 }
 
@@ -218,14 +237,28 @@ func (m *PausePodManager) calculateDesiredReplicas() int32 {
 func (m *PausePodManager) applyDesiredState(ctx context.Context, exists bool, current, desired int32) error {
 	if !exists {
 		if desired > 0 {
+			if m.metrics != nil {
+				m.metrics.IncScaleUp(m.config.RunnerID, m.config.Namespace)
+			}
 			return m.createDeployment(ctx, desired)
 		}
 		return nil
 	}
 
-	if current != desired {
+	if current < desired {
+		if m.metrics != nil {
+			m.metrics.IncScaleUp(m.config.RunnerID, m.config.Namespace)
+		}
 		return m.updateDeploymentReplicas(ctx, desired)
 	}
+
+	if current > desired {
+		if m.metrics != nil {
+			m.metrics.IncScaleDown(m.config.RunnerID, m.config.Namespace)
+		}
+		return m.updateDeploymentReplicas(ctx, desired)
+	}
+
 	return nil
 }
 

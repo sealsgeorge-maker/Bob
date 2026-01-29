@@ -4,6 +4,7 @@ import (
 	"context"
 	"sync"
 
+	"github.com/prometheus/client_golang/prometheus"
 	"github.com/sirupsen/logrus"
 	"k8s.io/client-go/kubernetes"
 	restclient "k8s.io/client-go/rest"
@@ -18,6 +19,7 @@ type Provider struct {
 
 	mu       sync.Mutex
 	managers map[string]*runnerManager // keyed by runner token
+	metrics  *Metrics
 
 	// For testing
 	newKubeClient func(*restclient.Config) (*kubernetes.Clientset, error)
@@ -36,9 +38,20 @@ func NewProvider(ep common.ExecutorProvider) *Provider {
 	return &Provider{
 		ExecutorProvider: ep,
 		managers:         make(map[string]*runnerManager),
+		metrics:          NewMetrics(),
 		newKubeClient:    kubernetes.NewForConfig,
 		getKubeConfig:    getKubeConfig,
 	}
+}
+
+// Describe implements prometheus.Collector.
+func (p *Provider) Describe(ch chan<- *prometheus.Desc) {
+	p.metrics.Describe(ch)
+}
+
+// Collect implements prometheus.Collector.
+func (p *Provider) Collect(ch chan<- prometheus.Metric) {
+	p.metrics.Collect(ch)
 }
 
 // Init implements ManagedExecutorProvider.
@@ -161,7 +174,7 @@ func (p *Provider) createManager(config *common.RunnerConfig) (*PausePodManager,
 		"namespace": k8sConfig.Namespace,
 	})
 
-	manager, err := NewPausePodManager(client, managerConfig, log)
+	manager, err := NewPausePodManager(client, managerConfig, log, p.metrics)
 	if err != nil {
 		return nil, nil, err
 	}
