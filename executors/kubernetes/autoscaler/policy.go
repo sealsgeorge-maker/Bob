@@ -2,6 +2,8 @@ package autoscaler
 
 import (
 	"time"
+
+	"gitlab.com/gitlab-org/fleeting/taskscaler/cron"
 )
 
 // Policy defines a scaling policy for idle capacity.
@@ -25,7 +27,7 @@ type Policy struct {
 	ScaleFactorLimit int
 
 	// parsed schedules for each period
-	schedules []Schedule
+	schedules []cron.Schedule
 }
 
 // Parse parses the cron periods for this policy.
@@ -35,9 +37,9 @@ func (p *Policy) Parse() error {
 		periods = []string{"* * * * *"}
 	}
 
-	p.schedules = make([]Schedule, 0, len(periods))
+	p.schedules = make([]cron.Schedule, 0, len(periods))
 	for _, period := range periods {
-		sched, err := ParseCron(period, p.Timezone)
+		sched, err := cron.Parse(period, p.Timezone)
 		if err != nil {
 			return err
 		}

@@ -6,9 +6,6 @@ import (
 
 // CapacityInfo contains information about current capacity state.
 type CapacityInfo struct {
-	// CurrentPods is the current number of pause pods.
-	CurrentPods int
-
 	// MaxPods is the maximum number of pause pods allowed.
 	// 0 means unlimited.
 	MaxPods int
@@ -20,10 +17,9 @@ type CapacityInfo struct {
 	Policy Policy
 }
 
-// RequiredPods calculates how many pause pods should exist based on the
-// current state and active policy. Returns positive number to scale up,
-// negative to scale down, or zero for no change.
-func RequiredPods(info CapacityInfo) int {
+// DesiredPods calculates how many pause pods should exist based on the
+// current state and active policy.
+func DesiredPods(info CapacityInfo) int {
 	// Calculate desired idle capacity
 	desired := info.Policy.IdleCount
 
@@ -36,14 +32,10 @@ func RequiredPods(info CapacityInfo) int {
 		desired = max(desired, scaled)
 	}
 
-	// Calculate required change
-	required := desired - info.CurrentPods
-
 	// Don't exceed max pods
-	if info.MaxPods > 0 && required > 0 {
-		maxIncrease := info.MaxPods - info.CurrentPods
-		required = min(required, maxIncrease)
+	if info.MaxPods > 0 {
+		desired = min(desired, info.MaxPods)
 	}
 
-	return required
+	return desired
 }

@@ -166,7 +166,7 @@ func (m *PausePodManager) reconcile(ctx context.Context) {
 		return
 	}
 
-	desiredReplicas := m.calculateDesiredReplicas(currentReplicas)
+	desiredReplicas := m.calculateDesiredReplicas()
 
 	log.WithFields(logrus.Fields{
 		"current_replicas": currentReplicas,
@@ -193,22 +193,16 @@ func (m *PausePodManager) getCurrentReplicas(ctx context.Context) (int32, bool, 
 	return *deployment.Spec.Replicas, true, nil
 }
 
-func (m *PausePodManager) calculateDesiredReplicas(currentReplicas int32) int32 {
+func (m *PausePodManager) calculateDesiredReplicas() int32 {
 	policy := m.config.Policies.Active(time.Now())
 
 	info := CapacityInfo{
-		CurrentPods: int(currentReplicas),
-		MaxPods:     m.config.MaxPausePods,
-		ActiveJobs:  m.getActiveJobs(),
-		Policy:      policy,
+		MaxPods:    m.config.MaxPausePods,
+		ActiveJobs: m.getActiveJobs(),
+		Policy:     policy,
 	}
 
-	required := RequiredPods(info)
-	desired := int32(int(currentReplicas) + required)
-	if desired < 0 {
-		return 0
-	}
-	return desired
+	return int32(DesiredPods(info))
 }
 
 func (m *PausePodManager) applyDesiredState(ctx context.Context, exists bool, current, desired int32) error {
