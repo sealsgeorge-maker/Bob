@@ -10,6 +10,7 @@ import (
 	"github.com/sirupsen/logrus"
 	appsv1 "k8s.io/api/apps/v1"
 	api "k8s.io/api/core/v1"
+	schedulingv1 "k8s.io/api/scheduling/v1"
 	"k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -19,6 +20,12 @@ import (
 const (
 	// DefaultPausePodImage is the standard Kubernetes pause container image.
 	DefaultPausePodImage = "registry.k8s.io/pause:3.10"
+
+	// DefaultPriorityClassName is the default PriorityClass for pause pods.
+	DefaultPriorityClassName = "gitlab-runner-idle-capacity"
+	// DefaultPriorityClassValue is the priority value for the default PriorityClass.
+	// Set to -1 so pause pods are preempted by any normal pods (priority 0).
+	DefaultPriorityClassValue = -1
 
 	// PausePodLabelKey is the label used to identify pause pods managed by this controller.
 	PausePodLabelKey = "gitlab.com/pause-pod"
@@ -88,6 +95,11 @@ func NewPausePodManager(client kubernetes.Interface, config PausePodManagerConfi
 // Start begins the pause pod reconciliation loop.
 func (m *PausePodManager) Start(ctx context.Context) {
 	m.log.Info("Starting pause pod manager")
+
+	// Ensure PriorityClass exists if using default
+	if err := m.ensurePriorityClass(ctx); err != nil {
+		m.log.WithError(err).Warn("Failed to ensure PriorityClass exists")
+	}
 
 	ticker := time.NewTicker(DefaultReconcileInterval)
 	defer ticker.Stop()
@@ -254,6 +266,46 @@ func (m *PausePodManager) applyDesiredState(ctx context.Context, exists bool, cu
 		return m.updateDeploymentReplicas(ctx, desired)
 	}
 
+	return nil
+}
+
+func (m *PausePodManager) ensurePriorityClass(ctx context.Context) error {
+	// Only create if using default priority class name (or none specified)
+	if m.config.PriorityClassName != "" && m.config.PriorityClassName != DefaultPriorityClassName {
+		return nil
+	}
+
+	// Check if it already exists
+	// kubeAPI: scheduling.k8s.io/priorityclasses, get, kubernetes.autoscaler
+	_, err := m.client.SchedulingV1().PriorityClasses().Get(ctx, DefaultPriorityClassName, metav1.GetOptions{})
+	if err == nil {
+		return nil
+	}
+	if !errors.IsNotFound(err) {
+		return err
+	}
+
+	// Create the PriorityClass
+	pc := &schedulingv1.PriorityClass{
+		ObjectMeta: metav1.ObjectMeta{
+			Name: DefaultPriorityClassName,
+		},
+		Value:         DefaultPriorityClassValue,
+		GlobalDefault: false,
+		Description:   "Low priority class for GitLab Runner pause pods. These pods reserve capacity and are preempted when job pods need resources.",
+	}
+
+	// kubeAPI: scheduling.k8s.io/priorityclasses, create, kubernetes.autoscaler
+	_, err = m.client.SchedulingV1().PriorityClasses().Create(ctx, pc, metav1.CreateOptions{})
+	if errors.IsAlreadyExists(err) {
+		// Race condition - another runner created it
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+
+	m.log.WithField("priority_class", DefaultPriorityClassName).Info("Created PriorityClass for pause pods")
 	return nil
 }
 

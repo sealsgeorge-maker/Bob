@@ -119,6 +119,7 @@ You can either:
 | pods/attach | create (`FF_USE_LEGACY_KUBERNETES_EXECUTION_STRATEGY=false`), delete (`FF_USE_LEGACY_KUBERNETES_EXECUTION_STRATEGY=false`), get (`FF_USE_LEGACY_KUBERNETES_EXECUTION_STRATEGY=false`), patch (`FF_USE_LEGACY_KUBERNETES_EXECUTION_STRATEGY=false`) |
 | pods/exec | create, delete, get, patch |
 | pods/log | get (`FF_KUBERNETES_HONOR_ENTRYPOINT=true`, `FF_USE_LEGACY_KUBERNETES_EXECUTION_STRATEGY=false`, `FF_WAIT_FOR_POD_TO_BE_REACHABLE=true`), list (`FF_KUBERNETES_HONOR_ENTRYPOINT=true`, `FF_USE_LEGACY_KUBERNETES_EXECUTION_STRATEGY=false`) |
+| scheduling.k8s.io/priorityclasses | create (`kubernetes.autoscaler`), get (`kubernetes.autoscaler`) |
 | secrets | create, delete, get, update |
 | serviceaccounts | get |
 | services | create, get |
@@ -179,6 +180,11 @@ rules:
   verbs:
   - "get" # Required when `FF_KUBERNETES_HONOR_ENTRYPOINT=true`, `FF_USE_LEGACY_KUBERNETES_EXECUTION_STRATEGY=false`, `FF_WAIT_FOR_POD_TO_BE_REACHABLE=true`
   - "list" # Required when `FF_KUBERNETES_HONOR_ENTRYPOINT=true`, `FF_USE_LEGACY_KUBERNETES_EXECUTION_STRATEGY=false`
+- apiGroups: ["scheduling.k8s.io"]
+  resources: ["priorityclasses"]
+  verbs:
+  - "create" # Required when `kubernetes.autoscaler`
+  - "get" # Required when `kubernetes.autoscaler`
 - apiGroups: [""]
   resources: ["secrets"]
   verbs:
@@ -467,34 +473,18 @@ To enable pause pods, add an `[runners.kubernetes.autoscaler]` section to your
 | `pause_pod_image` | Image for pause pods. Defaults to `registry.k8s.io/pause:3.10`. |
 | `pause_pod_priority_class_name` | Priority class for pause pods. Must be lower priority than job pods to enable preemption. |
 
-### Set up priority classes for preemption
+### Priority classes for preemption
 
-For pause pods to be preempted by job pods, you must create a PriorityClass with
-a lower priority value. Pods without a priority class use priority `0` by default.
+For pause pods to be preempted by job pods, they must have a lower priority.
+By default, the runner automatically creates a PriorityClass named
+`gitlab-runner-idle-capacity` with priority `-1`. Since pods without a priority
+class use priority `0`, job pods will preempt pause pods.
 
-Create a low-priority class for pause pods:
-
-```yaml
-apiVersion: scheduling.k8s.io/v1
-kind: PriorityClass
-metadata:
-  name: pause-pods
-value: -10
-globalDefault: false
-description: "Low priority class for pause pods. These pods are preempted when job pods need resources."
-```
-
-Apply this to your cluster:
-
-```shell
-kubectl apply -f pause-pod-priority-class.yaml
-```
-
-Then reference it in your runner configuration:
+To use a custom PriorityClass instead, specify it in your configuration:
 
 ```toml
 [runners.kubernetes.autoscaler]
-  pause_pod_priority_class_name = "pause-pods"
+  pause_pod_priority_class_name = "my-custom-priority-class"
 ```
 
 If your job pods use a custom priority class, ensure it has a higher value than

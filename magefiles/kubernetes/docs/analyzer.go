@@ -129,6 +129,7 @@ var knownAPIGroups = []string{
 	"rbac.authorization.k8s.io",
 	"networking.k8s.io",
 	"policy",
+	"scheduling.k8s.io",
 }
 
 // ParseResourceKey parses a resource key from format "apiGroup/resource" or "resource".

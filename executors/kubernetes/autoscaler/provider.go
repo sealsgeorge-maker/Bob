@@ -155,12 +155,17 @@ func (p *Provider) createManager(config *common.RunnerConfig) (*PausePodManager,
 		}
 	}
 
+	priorityClassName := autoscalerConfig.PausePodPriorityClassName
+	if priorityClassName == "" {
+		priorityClassName = DefaultPriorityClassName
+	}
+
 	managerConfig := PausePodManagerConfig{
 		Namespace:          k8sConfig.Namespace,
 		RunnerID:           config.ShortDescription(),
 		MaxPausePods:       autoscalerConfig.MaxPausePods,
 		Image:              autoscalerConfig.PausePodImage,
-		PriorityClassName:  autoscalerConfig.PausePodPriorityClassName,
+		PriorityClassName:  priorityClassName,
 		Policies:           policies,
 		ResourceRequests:   BuildResourceRequests(k8sConfig.CPURequest, k8sConfig.MemoryRequest),
 		NodeSelector:       k8sConfig.NodeSelector,
@@ -173,10 +178,6 @@ func (p *Provider) createManager(config *common.RunnerConfig) (*PausePodManager,
 		"runner":    config.ShortDescription(),
 		"namespace": k8sConfig.Namespace,
 	})
-
-	if autoscalerConfig.PausePodPriorityClassName == "" {
-		log.Warn("pause_pod_priority_class_name is not set. Pause pods will not be preempted by job pods unless job pods have a higher priority class.")
-	}
 
 	manager, err := NewPausePodManager(client, managerConfig, log, p.metrics)
 	if err != nil {
