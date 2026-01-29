@@ -19,14 +19,14 @@ func (m *machineProvider) Shutdown(ctx context.Context, config *common.Config) {
 	logger.Info("Shutting down docker+machine executor provider")
 
 	if config == nil || config.Machine == nil || config.Machine.ShutdownDrain == nil {
-		logger.Debug("No shutdown drain config, skipping idle pool drain")
+		logger.Info("No shutdown drain config, skipping idle pool drain")
 		return
 	}
 
 	drainConfig := config.Machine.ShutdownDrain
 
 	if !drainConfig.IsEnabled() {
-		logger.Debug("Shutdown drain is disabled, skipping idle pool drain")
+		logger.Info("Shutdown drain is disabled, skipping idle pool drain")
 		return
 	}
 
