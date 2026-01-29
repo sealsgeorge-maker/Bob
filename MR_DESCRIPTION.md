@@ -61,7 +61,7 @@ This checklist encourages us to confirm any changes have been analyzed to reduce
 
 * [x] I have evaluated the [MR acceptance checklist](https://docs.gitlab.com/ee/development/code_review.html#acceptance-checklist) for this MR.
 * [x] Tests added for new functionality
-* [ ] Documentation updated (docs MR needed)
+* [x] Documentation updated
 
 ## Related issues
 

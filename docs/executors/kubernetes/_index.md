@@ -114,7 +114,7 @@ You can either:
 |----------|-------------------------------|
 | events | list (`print_pod_warning_events=true`), watch (`FF_PRINT_POD_EVENTS=true`) |
 | namespaces | create (`kubernetes.NamespacePerJob=true`), delete (`kubernetes.NamespacePerJob=true`) |
-| poddisruptionbudgets | create (`pod_disruption_budget=true`), delete (`pod_disruption_budget=true`), get (`pod_disruption_budget=true`) |
+| poddisruptionbudgets | create (`pod_disruption_budget=true`), get (`pod_disruption_budget=true`) |
 | pods | create, delete, get, list ([using Informers](#informers)), watch ([using Informers](#informers), `FF_KUBERNETES_HONOR_ENTRYPOINT=true`, `FF_USE_LEGACY_KUBERNETES_EXECUTION_STRATEGY=false`) |
 | pods/attach | create (`FF_USE_LEGACY_KUBERNETES_EXECUTION_STRATEGY=false`), delete (`FF_USE_LEGACY_KUBERNETES_EXECUTION_STRATEGY=false`), get (`FF_USE_LEGACY_KUBERNETES_EXECUTION_STRATEGY=false`), patch (`FF_USE_LEGACY_KUBERNETES_EXECUTION_STRATEGY=false`) |
 | pods/exec | create, delete, get, patch |
@@ -149,7 +149,6 @@ rules:
   resources: ["poddisruptionbudgets"]
   verbs:
   - "create" # Required when `pod_disruption_budget=true`
-  - "delete" # Required when `pod_disruption_budget=true`
   - "get" # Required when `pod_disruption_budget=true`
 - apiGroups: [""]
   resources: ["pods"]
@@ -483,7 +482,11 @@ ensures the pod is terminated only when it expired.
 
 ### Protect job pods from eviction
 
-> - [Introduced](https://gitlab.com/gitlab-org/gitlab-runner/-/merge_requests/XXXX) in GitLab Runner 17.x.
+{{< history >}}
+
+- [Introduced](https://gitlab.com/gitlab-org/gitlab-runner/-/merge_requests/XXXX) in GitLab Runner 17.x.
+
+{{< /history >}}
 
 To protect job pods from [voluntary disruptions](https://kubernetes.io/docs/concepts/workloads/pods/disruptions/#voluntary-and-involuntary-disruptions)
 like node drains and cluster upgrades, enable the `pod_disruption_budget` option.

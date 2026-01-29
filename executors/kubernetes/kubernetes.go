@@ -1453,20 +1453,6 @@ func (s *executor) cleanupResources() {
 		}
 	}
 
-	if s.podDisruptionBudget != nil && len(s.podDisruptionBudget.OwnerReferences) == 0 {
-		kubeRequest := retry.WithFn(s, func() error {
-			// kubeAPI: poddisruptionbudgets, delete
-			return s.kubeClient.PolicyV1().
-				PodDisruptionBudgets(s.podDisruptionBudget.Namespace).
-				Delete(ctx, s.podDisruptionBudget.Name, metav1.DeleteOptions{
-					GracePeriodSeconds: s.Config.Kubernetes.CleanupGracePeriodSeconds,
-				})
-		})
-		if err := kubeRequest.Run(); err != nil {
-			s.BuildLogger.Errorln(fmt.Sprintf("Error cleaning up PodDisruptionBudget: %s", err.Error()))
-		}
-	}
-
 	err := s.teardownBuildNamespace(ctx)
 	if err != nil {
 		s.BuildLogger.Errorln(fmt.Sprintf("Error tearing down namespace: %s", err.Error()))
