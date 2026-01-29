@@ -3,6 +3,7 @@ package autoscaler
 import (
 	"context"
 	"fmt"
+	"math"
 	"sync"
 	"time"
 
@@ -195,14 +196,23 @@ func (m *PausePodManager) getCurrentReplicas(ctx context.Context) (int32, bool, 
 
 func (m *PausePodManager) calculateDesiredReplicas() int32 {
 	policy := m.config.Policies.Active(time.Now())
+	desired := policy.IdleCount
 
-	info := CapacityInfo{
-		MaxPods:    m.config.MaxPausePods,
-		ActiveJobs: m.getActiveJobs(),
-		Policy:     policy,
+	// Apply scale factor if configured
+	if policy.ScaleFactor > 0 {
+		scaled := int(math.Ceil(policy.ScaleFactor * float64(m.getActiveJobs())))
+		if policy.ScaleFactorLimit > 0 {
+			scaled = min(scaled, policy.ScaleFactorLimit)
+		}
+		desired = max(desired, scaled)
 	}
 
-	return int32(DesiredPods(info))
+	// Don't exceed max pods
+	if m.config.MaxPausePods > 0 {
+		desired = min(desired, m.config.MaxPausePods)
+	}
+
+	return int32(desired)
 }
 
 func (m *PausePodManager) applyDesiredState(ctx context.Context, exists bool, current, desired int32) error {
