@@ -1,0 +1,215 @@
+package autoscaler
+
+import (
+	"context"
+	"sync"
+
+	"github.com/sirupsen/logrus"
+	"k8s.io/client-go/kubernetes"
+	restclient "k8s.io/client-go/rest"
+	"k8s.io/client-go/tools/clientcmd"
+
+	"gitlab.com/gitlab-org/gitlab-runner/common"
+)
+
+// Provider wraps an ExecutorProvider to add pause pod management.
+type Provider struct {
+	common.ExecutorProvider
+
+	mu       sync.Mutex
+	managers map[string]*runnerManager // keyed by runner token
+
+	// For testing
+	newKubeClient func(*restclient.Config) (*kubernetes.Clientset, error)
+	getKubeConfig func(*common.KubernetesConfig) (*restclient.Config, error)
+}
+
+type runnerManager struct {
+	manager        *PausePodManager
+	cancel         context.CancelFunc
+	configLoadedAt string
+}
+
+// NewProvider creates a new provider that wraps the given executor provider
+// and adds pause pod management capabilities.
+func NewProvider(ep common.ExecutorProvider) *Provider {
+	return &Provider{
+		ExecutorProvider: ep,
+		managers:         make(map[string]*runnerManager),
+		newKubeClient:    kubernetes.NewForConfig,
+		getKubeConfig:    getKubeConfig,
+	}
+}
+
+// Init implements ManagedExecutorProvider.
+func (p *Provider) Init() {}
+
+// Shutdown implements ManagedExecutorProvider.
+func (p *Provider) Shutdown(ctx context.Context) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+
+	var wg sync.WaitGroup
+	for token, rm := range p.managers {
+		wg.Add(1)
+		go func(rm *runnerManager) {
+			defer wg.Done()
+			rm.manager.Stop(ctx)
+			rm.cancel()
+		}(rm)
+		delete(p.managers, token)
+	}
+	wg.Wait()
+}
+
+// Acquire acquires resources and ensures pause pod manager is running.
+func (p *Provider) Acquire(config *common.RunnerConfig) (common.ExecutorData, error) {
+	if err := p.ensureManager(config); err != nil {
+		logrus.WithError(err).Warn("Failed to start pause pod manager")
+		// Don't fail job acquisition if pause pod management fails
+	}
+
+	return p.ExecutorProvider.Acquire(config)
+}
+
+func (p *Provider) ensureManager(config *common.RunnerConfig) error {
+	if config.Kubernetes == nil || config.Kubernetes.Autoscaler == nil {
+		return nil
+	}
+
+	if len(config.Kubernetes.Autoscaler.Policy) == 0 {
+		return nil
+	}
+
+	p.mu.Lock()
+	defer p.mu.Unlock()
+
+	token := config.GetToken()
+	rm, exists := p.managers[token]
+
+	// Check if config changed
+	configKey := configLoadedKey(config)
+	if exists && rm.configLoadedAt == configKey {
+		return nil
+	}
+
+	// Stop existing manager if config changed
+	if exists {
+		rm.manager.Stop(context.Background())
+		rm.cancel()
+		delete(p.managers, token)
+	}
+
+	// Create new manager
+	manager, cancel, err := p.createManager(config)
+	if err != nil {
+		return err
+	}
+
+	p.managers[token] = &runnerManager{
+		manager:        manager,
+		cancel:         cancel,
+		configLoadedAt: configKey,
+	}
+
+	return nil
+}
+
+func (p *Provider) createManager(config *common.RunnerConfig) (*PausePodManager, context.CancelFunc, error) {
+	k8sConfig := config.Kubernetes
+	autoscalerConfig := k8sConfig.Autoscaler
+
+	kubeConfig, err := p.getKubeConfig(k8sConfig)
+	if err != nil {
+		return nil, nil, err
+	}
+
+	client, err := p.newKubeClient(kubeConfig)
+	if err != nil {
+		return nil, nil, err
+	}
+
+	// Build policy list from config
+	policies := make(PolicyList, len(autoscalerConfig.Policy))
+	for i, pc := range autoscalerConfig.Policy {
+		policies[i] = Policy{
+			Periods:          pc.Periods,
+			Timezone:         pc.Timezone,
+			IdleCount:        pc.IdleCount,
+			IdleTime:         pc.IdleTime,
+			ScaleFactor:      pc.ScaleFactor,
+			ScaleFactorLimit: pc.ScaleFactorLimit,
+		}
+	}
+
+	managerConfig := PausePodManagerConfig{
+		Namespace:          k8sConfig.Namespace,
+		RunnerID:           config.ShortDescription(),
+		MaxPausePods:       autoscalerConfig.MaxPausePods,
+		Image:              autoscalerConfig.PausePodImage,
+		PriorityClassName:  autoscalerConfig.PausePodPriorityClassName,
+		Policies:           policies,
+		ResourceRequests:   BuildResourceRequests(k8sConfig.CPURequest, k8sConfig.MemoryRequest),
+		NodeSelector:       k8sConfig.NodeSelector,
+		Tolerations:        k8sConfig.GetNodeTolerations(),
+		ServiceAccountName: k8sConfig.ServiceAccount,
+		RuntimeClassName:   k8sConfig.RuntimeClassName,
+	}
+
+	log := logrus.WithFields(logrus.Fields{
+		"runner":    config.ShortDescription(),
+		"namespace": k8sConfig.Namespace,
+	})
+
+	manager, err := NewPausePodManager(client, managerConfig, log)
+	if err != nil {
+		return nil, nil, err
+	}
+
+	ctx, cancel := context.WithCancel(context.Background())
+	go manager.Start(ctx)
+
+	return manager, cancel, nil
+}
+
+// GetManager returns the pause pod manager for a runner, if one exists.
+// This is used by the executor to update active job counts.
+func (p *Provider) GetManager(config *common.RunnerConfig) *PausePodManager {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+
+	rm, exists := p.managers[config.GetToken()]
+	if !exists {
+		return nil
+	}
+	return rm.manager
+}
+
+func configLoadedKey(config *common.RunnerConfig) string {
+	return config.ConfigLoadedAt.String()
+}
+
+func getKubeConfig(k8sConfig *common.KubernetesConfig) (*restclient.Config, error) {
+	if k8sConfig.Host != "" {
+		return &restclient.Config{
+			Host:        k8sConfig.Host,
+			BearerToken: k8sConfig.BearerToken,
+			TLSClientConfig: restclient.TLSClientConfig{
+				CAFile:   k8sConfig.CAFile,
+				CertFile: k8sConfig.CertFile,
+				KeyFile:  k8sConfig.KeyFile,
+			},
+		}, nil
+	}
+
+	// Use in-cluster config or kubeconfig
+	config, err := restclient.InClusterConfig()
+	if err != nil {
+		// Fall back to default kubeconfig
+		return clientcmd.NewNonInteractiveDeferredLoadingClientConfig(
+			clientcmd.NewDefaultClientConfigLoadingRules(),
+			&clientcmd.ConfigOverrides{CurrentContext: k8sConfig.Context},
+		).ClientConfig()
+	}
+	return config, nil
+}

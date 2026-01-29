@@ -1,0 +1,653 @@
+//go:build !integration
+
+package autoscaler
+
+import (
+	"context"
+	"testing"
+	"time"
+
+	"github.com/sirupsen/logrus"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+	appsv1 "k8s.io/api/apps/v1"
+	api "k8s.io/api/core/v1"
+	"k8s.io/apimachinery/pkg/api/resource"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/client-go/kubernetes/fake"
+)
+
+func TestNewPausePodManager(t *testing.T) {
+	client := fake.NewClientset()
+	log := logrus.NewEntry(logrus.New())
+
+	tests := []struct {
+		name    string
+		config  PausePodManagerConfig
+		wantErr bool
+	}{
+		{
+			name: "valid config with policies",
+			config: PausePodManagerConfig{
+				Namespace: "default",
+				RunnerID:  "test-runner",
+				Policies: PolicyList{
+					{Periods: []string{"* * * * *"}, IdleCount: 2},
+				},
+			},
+			wantErr: false,
+		},
+		{
+			name: "valid config without policies",
+			config: PausePodManagerConfig{
+				Namespace: "default",
+				RunnerID:  "test-runner",
+			},
+			wantErr: false,
+		},
+		{
+			name: "invalid policy period",
+			config: PausePodManagerConfig{
+				Namespace: "default",
+				RunnerID:  "test-runner",
+				Policies: PolicyList{
+					{Periods: []string{"invalid"}, IdleCount: 2},
+				},
+			},
+			wantErr: true,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			manager, err := NewPausePodManager(client, tt.config, log)
+			if tt.wantErr {
+				assert.Error(t, err)
+				assert.Nil(t, manager)
+			} else {
+				require.NoError(t, err)
+				assert.NotNil(t, manager)
+			}
+		})
+	}
+}
+
+func TestPausePodManager_ActiveJobs(t *testing.T) {
+	client := fake.NewClientset()
+	log := logrus.NewEntry(logrus.New())
+
+	manager, err := NewPausePodManager(client, PausePodManagerConfig{
+		Namespace: "default",
+		RunnerID:  "test-runner",
+	}, log)
+	require.NoError(t, err)
+
+	// Initial state
+	assert.Equal(t, 0, manager.getActiveJobs())
+
+	// Increment
+	manager.IncrementActiveJobs()
+	assert.Equal(t, 1, manager.getActiveJobs())
+
+	manager.IncrementActiveJobs()
+	assert.Equal(t, 2, manager.getActiveJobs())
+
+	// Decrement
+	manager.DecrementActiveJobs()
+	assert.Equal(t, 1, manager.getActiveJobs())
+
+	// Set directly
+	manager.SetActiveJobs(5)
+	assert.Equal(t, 5, manager.getActiveJobs())
+
+	// Decrement doesn't go negative
+	manager.SetActiveJobs(0)
+	manager.DecrementActiveJobs()
+	assert.Equal(t, 0, manager.getActiveJobs())
+}
+
+func TestPausePodManager_DeploymentName(t *testing.T) {
+	client := fake.NewClientset()
+	log := logrus.NewEntry(logrus.New())
+
+	manager, err := NewPausePodManager(client, PausePodManagerConfig{
+		Namespace: "default",
+		RunnerID:  "my-runner-123",
+	}, log)
+	require.NoError(t, err)
+
+	assert.Equal(t, "runner-pause-my-runner-123", manager.deploymentName())
+}
+
+func TestPausePodManager_BuildDeployment(t *testing.T) {
+	client := fake.NewClientset()
+	log := logrus.NewEntry(logrus.New())
+
+	runtimeClass := "gvisor"
+	config := PausePodManagerConfig{
+		Namespace:          "test-ns",
+		RunnerID:           "runner-123",
+		PriorityClassName:  "low-priority",
+		Image:              "custom-registry/pause:latest",
+		RuntimeClassName:   &runtimeClass,
+		ServiceAccountName: "runner-sa",
+		NodeSelector:       map[string]string{"node-type": "runner"},
+		Tolerations: []api.Toleration{
+			{Key: "dedicated", Operator: api.TolerationOpEqual, Value: "runner"},
+		},
+		ResourceRequests: api.ResourceList{
+			api.ResourceCPU:    resource.MustParse("100m"),
+			api.ResourceMemory: resource.MustParse("128Mi"),
+		},
+	}
+
+	manager, err := NewPausePodManager(client, config, log)
+	require.NoError(t, err)
+
+	deployment := manager.buildDeployment(3)
+
+	// Check metadata
+	assert.Equal(t, "test-ns", deployment.Namespace)
+	assert.Equal(t, "runner-pause-runner-123", deployment.Name)
+	assert.Equal(t, PausePodLabelValue, deployment.Labels[PausePodLabelKey])
+	assert.Equal(t, "runner-123", deployment.Labels[PausePodRunnerIDLabel])
+
+	// Check spec
+	assert.Equal(t, int32(3), *deployment.Spec.Replicas)
+
+	// Check selector
+	assert.Equal(t, PausePodLabelValue, deployment.Spec.Selector.MatchLabels[PausePodLabelKey])
+	assert.Equal(t, "runner-123", deployment.Spec.Selector.MatchLabels[PausePodRunnerIDLabel])
+
+	// Check pod template
+	podSpec := deployment.Spec.Template.Spec
+	assert.Equal(t, "low-priority", podSpec.PriorityClassName)
+	assert.Equal(t, &runtimeClass, podSpec.RuntimeClassName)
+	assert.Equal(t, "runner-sa", podSpec.ServiceAccountName)
+	assert.Equal(t, map[string]string{"node-type": "runner"}, podSpec.NodeSelector)
+	assert.Len(t, podSpec.Tolerations, 1)
+	assert.Equal(t, int64(0), *podSpec.TerminationGracePeriodSeconds)
+
+	// Check container
+	require.Len(t, podSpec.Containers, 1)
+	container := podSpec.Containers[0]
+	assert.Equal(t, "pause", container.Name)
+	assert.Equal(t, "custom-registry/pause:latest", container.Image)
+	assert.Equal(t, resource.MustParse("100m"), container.Resources.Requests[api.ResourceCPU])
+	assert.Equal(t, resource.MustParse("128Mi"), container.Resources.Requests[api.ResourceMemory])
+}
+
+func TestPausePodManager_BuildDeployment_DefaultImage(t *testing.T) {
+	client := fake.NewClientset()
+	log := logrus.NewEntry(logrus.New())
+
+	config := PausePodManagerConfig{
+		Namespace: "default",
+		RunnerID:  "runner-123",
+		// Image not set - should use default
+	}
+
+	manager, err := NewPausePodManager(client, config, log)
+	require.NoError(t, err)
+
+	deployment := manager.buildDeployment(1)
+	assert.Equal(t, DefaultPausePodImage, deployment.Spec.Template.Spec.Containers[0].Image)
+}
+
+func TestPausePodManager_CreateDeployment(t *testing.T) {
+	client := fake.NewClientset()
+	log := logrus.NewEntry(logrus.New())
+
+	config := PausePodManagerConfig{
+		Namespace: "default",
+		RunnerID:  "test-runner",
+		Policies: PolicyList{
+			{Periods: []string{"* * * * *"}, IdleCount: 3},
+		},
+	}
+
+	manager, err := NewPausePodManager(client, config, log)
+	require.NoError(t, err)
+
+	ctx := t.Context()
+
+	// Create deployment
+	err = manager.createDeployment(ctx, 3)
+	require.NoError(t, err)
+
+	// Verify deployment created
+	deployment, err := client.AppsV1().Deployments("default").Get(ctx, "runner-pause-test-runner", metav1.GetOptions{})
+	require.NoError(t, err)
+	assert.Equal(t, int32(3), *deployment.Spec.Replicas)
+	assert.Equal(t, PausePodLabelValue, deployment.Labels[PausePodLabelKey])
+}
+
+func TestPausePodManager_UpdateDeploymentReplicas(t *testing.T) {
+	// Create initial deployment
+	initialReplicas := int32(2)
+	existingDeployment := &appsv1.Deployment{
+		ObjectMeta: metav1.ObjectMeta{
+			Name:      "runner-pause-test-runner",
+			Namespace: "default",
+			Labels: map[string]string{
+				PausePodLabelKey:      PausePodLabelValue,
+				PausePodRunnerIDLabel: "test-runner",
+			},
+		},
+		Spec: appsv1.DeploymentSpec{
+			Replicas: &initialReplicas,
+			Selector: &metav1.LabelSelector{
+				MatchLabels: map[string]string{
+					PausePodLabelKey:      PausePodLabelValue,
+					PausePodRunnerIDLabel: "test-runner",
+				},
+			},
+			Template: api.PodTemplateSpec{
+				ObjectMeta: metav1.ObjectMeta{
+					Labels: map[string]string{
+						PausePodLabelKey:      PausePodLabelValue,
+						PausePodRunnerIDLabel: "test-runner",
+					},
+				},
+				Spec: api.PodSpec{
+					Containers: []api.Container{{Name: "pause", Image: DefaultPausePodImage}},
+				},
+			},
+		},
+	}
+
+	client := fake.NewClientset(existingDeployment)
+	log := logrus.NewEntry(logrus.New())
+
+	config := PausePodManagerConfig{
+		Namespace: "default",
+		RunnerID:  "test-runner",
+	}
+
+	manager, err := NewPausePodManager(client, config, log)
+	require.NoError(t, err)
+
+	ctx := t.Context()
+
+	// Update replicas
+	err = manager.updateDeploymentReplicas(ctx, 5)
+	require.NoError(t, err)
+
+	// Verify update
+	deployment, err := client.AppsV1().Deployments("default").Get(ctx, "runner-pause-test-runner", metav1.GetOptions{})
+	require.NoError(t, err)
+	assert.Equal(t, int32(5), *deployment.Spec.Replicas)
+}
+
+func TestPausePodManager_DeleteDeployment(t *testing.T) {
+	// Create initial deployment
+	replicas := int32(2)
+	existingDeployment := &appsv1.Deployment{
+		ObjectMeta: metav1.ObjectMeta{
+			Name:      "runner-pause-test-runner",
+			Namespace: "default",
+		},
+		Spec: appsv1.DeploymentSpec{
+			Replicas: &replicas,
+		},
+	}
+
+	client := fake.NewClientset(existingDeployment)
+	log := logrus.NewEntry(logrus.New())
+
+	config := PausePodManagerConfig{
+		Namespace: "default",
+		RunnerID:  "test-runner",
+	}
+
+	manager, err := NewPausePodManager(client, config, log)
+	require.NoError(t, err)
+
+	ctx := t.Context()
+
+	// Delete deployment
+	err = manager.deleteDeployment(ctx)
+	require.NoError(t, err)
+
+	// Verify deleted
+	_, err = client.AppsV1().Deployments("default").Get(ctx, "runner-pause-test-runner", metav1.GetOptions{})
+	assert.True(t, err != nil)
+}
+
+func TestPausePodManager_DeleteDeployment_NotFound(t *testing.T) {
+	client := fake.NewClientset()
+	log := logrus.NewEntry(logrus.New())
+
+	config := PausePodManagerConfig{
+		Namespace: "default",
+		RunnerID:  "test-runner",
+	}
+
+	manager, err := NewPausePodManager(client, config, log)
+	require.NoError(t, err)
+
+	ctx := t.Context()
+
+	// Delete non-existent deployment should not error
+	err = manager.deleteDeployment(ctx)
+	require.NoError(t, err)
+}
+
+func TestPausePodManager_Reconcile_CreatesDeployment(t *testing.T) {
+	client := fake.NewClientset()
+	log := logrus.NewEntry(logrus.New())
+
+	config := PausePodManagerConfig{
+		Namespace: "default",
+		RunnerID:  "test-runner",
+		Policies: PolicyList{
+			{Periods: []string{"* * * * *"}, IdleCount: 2},
+		},
+	}
+
+	manager, err := NewPausePodManager(client, config, log)
+	require.NoError(t, err)
+
+	ctx := t.Context()
+
+	// First reconcile should create deployment with 2 replicas
+	manager.reconcile(ctx)
+
+	deployment, err := client.AppsV1().Deployments("default").Get(ctx, "runner-pause-test-runner", metav1.GetOptions{})
+	require.NoError(t, err)
+	assert.Equal(t, int32(2), *deployment.Spec.Replicas)
+}
+
+func TestPausePodManager_Reconcile_UpdatesReplicas(t *testing.T) {
+	// Create initial deployment with 2 replicas
+	initialReplicas := int32(2)
+	existingDeployment := &appsv1.Deployment{
+		ObjectMeta: metav1.ObjectMeta{
+			Name:      "runner-pause-test-runner",
+			Namespace: "default",
+			Labels: map[string]string{
+				PausePodLabelKey:      PausePodLabelValue,
+				PausePodRunnerIDLabel: "test-runner",
+			},
+		},
+		Spec: appsv1.DeploymentSpec{
+			Replicas: &initialReplicas,
+			Selector: &metav1.LabelSelector{
+				MatchLabels: map[string]string{
+					PausePodLabelKey:      PausePodLabelValue,
+					PausePodRunnerIDLabel: "test-runner",
+				},
+			},
+			Template: api.PodTemplateSpec{
+				ObjectMeta: metav1.ObjectMeta{
+					Labels: map[string]string{
+						PausePodLabelKey:      PausePodLabelValue,
+						PausePodRunnerIDLabel: "test-runner",
+					},
+				},
+				Spec: api.PodSpec{
+					Containers: []api.Container{{Name: "pause", Image: DefaultPausePodImage}},
+				},
+			},
+		},
+	}
+
+	client := fake.NewClientset(existingDeployment)
+	log := logrus.NewEntry(logrus.New())
+
+	config := PausePodManagerConfig{
+		Namespace: "default",
+		RunnerID:  "test-runner",
+		Policies: PolicyList{
+			{Periods: []string{"* * * * *"}, IdleCount: 5},
+		},
+	}
+
+	manager, err := NewPausePodManager(client, config, log)
+	require.NoError(t, err)
+
+	ctx := t.Context()
+
+	// Reconcile should update to 5 replicas
+	manager.reconcile(ctx)
+
+	deployment, err := client.AppsV1().Deployments("default").Get(ctx, "runner-pause-test-runner", metav1.GetOptions{})
+	require.NoError(t, err)
+	assert.Equal(t, int32(5), *deployment.Spec.Replicas)
+}
+
+func TestPausePodManager_Reconcile_ScalesDown(t *testing.T) {
+	// Create initial deployment with 5 replicas
+	initialReplicas := int32(5)
+	existingDeployment := &appsv1.Deployment{
+		ObjectMeta: metav1.ObjectMeta{
+			Name:      "runner-pause-test-runner",
+			Namespace: "default",
+			Labels: map[string]string{
+				PausePodLabelKey:      PausePodLabelValue,
+				PausePodRunnerIDLabel: "test-runner",
+			},
+		},
+		Spec: appsv1.DeploymentSpec{
+			Replicas: &initialReplicas,
+			Selector: &metav1.LabelSelector{
+				MatchLabels: map[string]string{
+					PausePodLabelKey:      PausePodLabelValue,
+					PausePodRunnerIDLabel: "test-runner",
+				},
+			},
+			Template: api.PodTemplateSpec{
+				ObjectMeta: metav1.ObjectMeta{
+					Labels: map[string]string{
+						PausePodLabelKey:      PausePodLabelValue,
+						PausePodRunnerIDLabel: "test-runner",
+					},
+				},
+				Spec: api.PodSpec{
+					Containers: []api.Container{{Name: "pause", Image: DefaultPausePodImage}},
+				},
+			},
+		},
+	}
+
+	client := fake.NewClientset(existingDeployment)
+	log := logrus.NewEntry(logrus.New())
+
+	config := PausePodManagerConfig{
+		Namespace: "default",
+		RunnerID:  "test-runner",
+		Policies: PolicyList{
+			{Periods: []string{"* * * * *"}, IdleCount: 2},
+		},
+	}
+
+	manager, err := NewPausePodManager(client, config, log)
+	require.NoError(t, err)
+
+	ctx := t.Context()
+
+	// Reconcile should scale down to 2 replicas
+	manager.reconcile(ctx)
+
+	deployment, err := client.AppsV1().Deployments("default").Get(ctx, "runner-pause-test-runner", metav1.GetOptions{})
+	require.NoError(t, err)
+	assert.Equal(t, int32(2), *deployment.Spec.Replicas)
+}
+
+func TestPausePodManager_Reconcile_NoOpWhenAtTarget(t *testing.T) {
+	// Create initial deployment with correct replicas
+	initialReplicas := int32(3)
+	existingDeployment := &appsv1.Deployment{
+		ObjectMeta: metav1.ObjectMeta{
+			Name:      "runner-pause-test-runner",
+			Namespace: "default",
+			Labels: map[string]string{
+				PausePodLabelKey:      PausePodLabelValue,
+				PausePodRunnerIDLabel: "test-runner",
+			},
+		},
+		Spec: appsv1.DeploymentSpec{
+			Replicas: &initialReplicas,
+			Selector: &metav1.LabelSelector{
+				MatchLabels: map[string]string{
+					PausePodLabelKey:      PausePodLabelValue,
+					PausePodRunnerIDLabel: "test-runner",
+				},
+			},
+			Template: api.PodTemplateSpec{
+				ObjectMeta: metav1.ObjectMeta{
+					Labels: map[string]string{
+						PausePodLabelKey:      PausePodLabelValue,
+						PausePodRunnerIDLabel: "test-runner",
+					},
+				},
+				Spec: api.PodSpec{
+					Containers: []api.Container{{Name: "pause", Image: DefaultPausePodImage}},
+				},
+			},
+		},
+	}
+
+	client := fake.NewClientset(existingDeployment)
+	log := logrus.NewEntry(logrus.New())
+
+	config := PausePodManagerConfig{
+		Namespace: "default",
+		RunnerID:  "test-runner",
+		Policies: PolicyList{
+			{Periods: []string{"* * * * *"}, IdleCount: 3},
+		},
+	}
+
+	manager, err := NewPausePodManager(client, config, log)
+	require.NoError(t, err)
+
+	ctx := t.Context()
+
+	// Reconcile should not change anything
+	manager.reconcile(ctx)
+
+	deployment, err := client.AppsV1().Deployments("default").Get(ctx, "runner-pause-test-runner", metav1.GetOptions{})
+	require.NoError(t, err)
+	assert.Equal(t, int32(3), *deployment.Spec.Replicas)
+}
+
+func TestPausePodManager_Reconcile_DoesNotCreateWhenZeroReplicas(t *testing.T) {
+	client := fake.NewClientset()
+	log := logrus.NewEntry(logrus.New())
+
+	config := PausePodManagerConfig{
+		Namespace: "default",
+		RunnerID:  "test-runner",
+		Policies: PolicyList{
+			{Periods: []string{"* * * * *"}, IdleCount: 0},
+		},
+	}
+
+	manager, err := NewPausePodManager(client, config, log)
+	require.NoError(t, err)
+
+	ctx := t.Context()
+
+	// Reconcile should not create deployment when 0 replicas needed
+	manager.reconcile(ctx)
+
+	_, err = client.AppsV1().Deployments("default").Get(ctx, "runner-pause-test-runner", metav1.GetOptions{})
+	assert.True(t, err != nil) // Should not exist
+}
+
+func TestPausePodManager_Stop(t *testing.T) {
+	// Create initial deployment
+	replicas := int32(2)
+	existingDeployment := &appsv1.Deployment{
+		ObjectMeta: metav1.ObjectMeta{
+			Name:      "runner-pause-test-runner",
+			Namespace: "default",
+		},
+		Spec: appsv1.DeploymentSpec{
+			Replicas: &replicas,
+		},
+	}
+
+	client := fake.NewClientset(existingDeployment)
+	log := logrus.NewEntry(logrus.New())
+
+	config := PausePodManagerConfig{
+		Namespace: "default",
+		RunnerID:  "test-runner",
+	}
+
+	manager, err := NewPausePodManager(client, config, log)
+	require.NoError(t, err)
+
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+
+	// Stop should clean up deployment
+	manager.Stop(ctx)
+
+	_, err = client.AppsV1().Deployments("default").Get(ctx, "runner-pause-test-runner", metav1.GetOptions{})
+	assert.True(t, err != nil) // Should be deleted
+
+	// Double stop should be safe
+	manager.Stop(ctx)
+}
+
+func TestBuildResourceRequests(t *testing.T) {
+	tests := []struct {
+		name           string
+		cpuRequest     string
+		memoryRequest  string
+		expectedCPU    string
+		expectedMemory string
+	}{
+		{
+			name:           "both set",
+			cpuRequest:     "500m",
+			memoryRequest:  "256Mi",
+			expectedCPU:    "500m",
+			expectedMemory: "256Mi",
+		},
+		{
+			name:           "only cpu",
+			cpuRequest:     "1",
+			memoryRequest:  "",
+			expectedCPU:    "1",
+			expectedMemory: "",
+		},
+		{
+			name:           "only memory",
+			cpuRequest:     "",
+			memoryRequest:  "1Gi",
+			expectedCPU:    "",
+			expectedMemory: "1Gi",
+		},
+		{
+			name:           "neither set",
+			cpuRequest:     "",
+			memoryRequest:  "",
+			expectedCPU:    "",
+			expectedMemory: "",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			resources := BuildResourceRequests(tt.cpuRequest, tt.memoryRequest)
+
+			if tt.expectedCPU != "" {
+				assert.Equal(t, resource.MustParse(tt.expectedCPU), resources[api.ResourceCPU])
+			} else {
+				_, exists := resources[api.ResourceCPU]
+				assert.False(t, exists)
+			}
+
+			if tt.expectedMemory != "" {
+				assert.Equal(t, resource.MustParse(tt.expectedMemory), resources[api.ResourceMemory])
+			} else {
+				_, exists := resources[api.ResourceMemory]
+				assert.False(t, exists)
+			}
+		})
+	}
+}

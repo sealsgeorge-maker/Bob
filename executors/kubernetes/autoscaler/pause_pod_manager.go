@@ -1,0 +1,355 @@
+package autoscaler
+
+import (
+	"context"
+	"fmt"
+	"sync"
+	"time"
+
+	"github.com/sirupsen/logrus"
+	appsv1 "k8s.io/api/apps/v1"
+	api "k8s.io/api/core/v1"
+	"k8s.io/apimachinery/pkg/api/errors"
+	"k8s.io/apimachinery/pkg/api/resource"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/client-go/kubernetes"
+)
+
+const (
+	// DefaultPausePodImage is the standard Kubernetes pause container image.
+	DefaultPausePodImage = "registry.k8s.io/pause:3.10"
+
+	// PausePodLabelKey is the label used to identify pause pods managed by this controller.
+	PausePodLabelKey = "gitlab.com/pause-pod"
+	// PausePodLabelValue is the value for the pause pod label.
+	PausePodLabelValue = "true"
+	// PausePodRunnerIDLabel identifies which runner owns the pause pod.
+	PausePodRunnerIDLabel = "gitlab.com/runner-id"
+
+	// DefaultReconcileInterval is how often the manager reconciles pause pod count.
+	DefaultReconcileInterval = 10 * time.Second
+)
+
+// PausePodManagerConfig holds configuration for the pause pod manager.
+type PausePodManagerConfig struct {
+	// Namespace where pause pods are created.
+	Namespace string
+	// RunnerID uniquely identifies this runner instance.
+	RunnerID string
+	// MaxPausePods limits the number of pause pods. 0 means unlimited.
+	MaxPausePods int
+	// Image for pause pods. Defaults to DefaultPausePodImage.
+	Image string
+	// PriorityClassName for pause pods (should be lower than job pods).
+	PriorityClassName string
+	// Policies define when and how many pause pods to maintain.
+	Policies PolicyList
+	// ResourceRequests for pause pods (should match job pod requests).
+	ResourceRequests api.ResourceList
+	// NodeSelector for pause pods.
+	NodeSelector map[string]string
+	// Tolerations for pause pods.
+	Tolerations []api.Toleration
+	// ServiceAccountName for pause pods.
+	ServiceAccountName string
+	// RuntimeClassName for pause pods.
+	RuntimeClassName *string
+}
+
+// PausePodManager manages a Deployment of pause pods for pre-warming cluster capacity.
+type PausePodManager struct {
+	config PausePodManagerConfig
+	client kubernetes.Interface
+	log    logrus.FieldLogger
+
+	mu         sync.RWMutex
+	activeJobs int
+	stopCh     chan struct{}
+	stopped    bool
+}
+
+// NewPausePodManager creates a new pause pod manager.
+func NewPausePodManager(client kubernetes.Interface, config PausePodManagerConfig, log logrus.FieldLogger) (*PausePodManager, error) {
+	if err := config.Policies.ParseAll(); err != nil {
+		return nil, fmt.Errorf("parsing policies: %w", err)
+	}
+
+	return &PausePodManager{
+		config: config,
+		client: client,
+		log:    log.WithField("component", "pause-pod-manager"),
+		stopCh: make(chan struct{}),
+	}, nil
+}
+
+// Start begins the pause pod reconciliation loop.
+func (m *PausePodManager) Start(ctx context.Context) {
+	m.log.Info("Starting pause pod manager")
+
+	ticker := time.NewTicker(DefaultReconcileInterval)
+	defer ticker.Stop()
+
+	// Initial reconciliation
+	m.reconcile(ctx)
+
+	for {
+		select {
+		case <-ctx.Done():
+			m.log.Info("Pause pod manager stopping due to context cancellation")
+			return
+		case <-m.stopCh:
+			m.log.Info("Pause pod manager stopped")
+			return
+		case <-ticker.C:
+			m.reconcile(ctx)
+		}
+	}
+}
+
+// Stop stops the pause pod manager and cleans up the deployment.
+func (m *PausePodManager) Stop(ctx context.Context) {
+	m.mu.Lock()
+	if m.stopped {
+		m.mu.Unlock()
+		return
+	}
+	m.stopped = true
+	close(m.stopCh)
+	m.mu.Unlock()
+
+	// Clean up deployment on shutdown
+	m.log.Info("Cleaning up pause pod deployment on shutdown")
+	if err := m.deleteDeployment(ctx); err != nil {
+		m.log.WithError(err).Warn("Failed to clean up pause pod deployment")
+	}
+}
+
+// SetActiveJobs updates the count of currently running jobs.
+func (m *PausePodManager) SetActiveJobs(count int) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.activeJobs = count
+}
+
+// IncrementActiveJobs increments the active job count.
+func (m *PausePodManager) IncrementActiveJobs() {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.activeJobs++
+}
+
+// DecrementActiveJobs decrements the active job count.
+func (m *PausePodManager) DecrementActiveJobs() {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.activeJobs > 0 {
+		m.activeJobs--
+	}
+}
+
+func (m *PausePodManager) getActiveJobs() int {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	return m.activeJobs
+}
+
+func (m *PausePodManager) deploymentName() string {
+	return fmt.Sprintf("runner-pause-%s", m.config.RunnerID)
+}
+
+func (m *PausePodManager) reconcile(ctx context.Context) {
+	log := m.log.WithField("operation", "reconcile")
+
+	currentReplicas, deploymentExists, err := m.getCurrentReplicas(ctx)
+	if err != nil {
+		log.WithError(err).Error("Failed to get pause pod deployment")
+		return
+	}
+
+	desiredReplicas := m.calculateDesiredReplicas(currentReplicas)
+
+	log.WithFields(logrus.Fields{
+		"current_replicas": currentReplicas,
+		"desired_replicas": desiredReplicas,
+		"active_jobs":      m.getActiveJobs(),
+	}).Debug("Reconciling pause pod deployment")
+
+	if err := m.applyDesiredState(ctx, deploymentExists, currentReplicas, desiredReplicas); err != nil {
+		log.WithError(err).Error("Failed to apply desired deployment state")
+	}
+}
+
+func (m *PausePodManager) getCurrentReplicas(ctx context.Context) (int32, bool, error) {
+	deployment, err := m.getDeployment(ctx)
+	if errors.IsNotFound(err) {
+		return 0, false, nil
+	}
+	if err != nil {
+		return 0, false, err
+	}
+	if deployment.Spec.Replicas == nil {
+		return 0, true, nil
+	}
+	return *deployment.Spec.Replicas, true, nil
+}
+
+func (m *PausePodManager) calculateDesiredReplicas(currentReplicas int32) int32 {
+	policy := m.config.Policies.Active(time.Now())
+
+	info := CapacityInfo{
+		CurrentPods: int(currentReplicas),
+		MaxPods:     m.config.MaxPausePods,
+		ActiveJobs:  m.getActiveJobs(),
+		Policy:      policy,
+	}
+
+	required := RequiredPods(info)
+	desired := int32(int(currentReplicas) + required)
+	if desired < 0 {
+		return 0
+	}
+	return desired
+}
+
+func (m *PausePodManager) applyDesiredState(ctx context.Context, exists bool, current, desired int32) error {
+	if !exists {
+		if desired > 0 {
+			return m.createDeployment(ctx, desired)
+		}
+		return nil
+	}
+
+	if current != desired {
+		return m.updateDeploymentReplicas(ctx, desired)
+	}
+	return nil
+}
+
+func (m *PausePodManager) getDeployment(ctx context.Context) (*appsv1.Deployment, error) {
+	// kubeAPI: deployments, get, kubernetes.Autoscaler
+	return m.client.AppsV1().Deployments(m.config.Namespace).Get(ctx, m.deploymentName(), metav1.GetOptions{})
+}
+
+func (m *PausePodManager) createDeployment(ctx context.Context, replicas int32) error {
+	deployment := m.buildDeployment(replicas)
+
+	// kubeAPI: deployments, create, kubernetes.Autoscaler
+	_, err := m.client.AppsV1().Deployments(m.config.Namespace).Create(ctx, deployment, metav1.CreateOptions{})
+	if err != nil {
+		return err
+	}
+
+	m.log.WithFields(logrus.Fields{
+		"deployment": deployment.Name,
+		"replicas":   replicas,
+	}).Info("Created pause pod deployment")
+
+	return nil
+}
+
+func (m *PausePodManager) updateDeploymentReplicas(ctx context.Context, replicas int32) error {
+	deployment, err := m.getDeployment(ctx)
+	if err != nil {
+		return err
+	}
+
+	deployment.Spec.Replicas = &replicas
+
+	// kubeAPI: deployments, update, kubernetes.Autoscaler
+	_, err = m.client.AppsV1().Deployments(m.config.Namespace).Update(ctx, deployment, metav1.UpdateOptions{})
+	if err != nil {
+		return err
+	}
+
+	m.log.WithFields(logrus.Fields{
+		"deployment": deployment.Name,
+		"replicas":   replicas,
+	}).Info("Updated pause pod deployment replicas")
+
+	return nil
+}
+
+func (m *PausePodManager) deleteDeployment(ctx context.Context) error {
+	// kubeAPI: deployments, delete, kubernetes.Autoscaler
+	err := m.client.AppsV1().Deployments(m.config.Namespace).Delete(ctx, m.deploymentName(), metav1.DeleteOptions{})
+	if errors.IsNotFound(err) {
+		return nil
+	}
+	return err
+}
+
+func (m *PausePodManager) buildDeployment(replicas int32) *appsv1.Deployment {
+	image := m.config.Image
+	if image == "" {
+		image = DefaultPausePodImage
+	}
+
+	labels := map[string]string{
+		PausePodLabelKey:      PausePodLabelValue,
+		PausePodRunnerIDLabel: m.config.RunnerID,
+	}
+
+	deployment := &appsv1.Deployment{
+		ObjectMeta: metav1.ObjectMeta{
+			Name:      m.deploymentName(),
+			Namespace: m.config.Namespace,
+			Labels:    labels,
+		},
+		Spec: appsv1.DeploymentSpec{
+			Replicas: &replicas,
+			Selector: &metav1.LabelSelector{
+				MatchLabels: labels,
+			},
+			Template: api.PodTemplateSpec{
+				ObjectMeta: metav1.ObjectMeta{
+					Labels: labels,
+				},
+				Spec: api.PodSpec{
+					Containers: []api.Container{
+						{
+							Name:  "pause",
+							Image: image,
+							Resources: api.ResourceRequirements{
+								Requests: m.config.ResourceRequests,
+							},
+						},
+					},
+					TerminationGracePeriodSeconds: int64Ptr(0),
+					NodeSelector:                  m.config.NodeSelector,
+					Tolerations:                   m.config.Tolerations,
+					ServiceAccountName:            m.config.ServiceAccountName,
+					RuntimeClassName:              m.config.RuntimeClassName,
+				},
+			},
+		},
+	}
+
+	if m.config.PriorityClassName != "" {
+		deployment.Spec.Template.Spec.PriorityClassName = m.config.PriorityClassName
+	}
+
+	return deployment
+}
+
+// BuildResourceRequests creates resource requests matching typical job pod requirements.
+func BuildResourceRequests(cpuRequest, memoryRequest string) api.ResourceList {
+	resources := api.ResourceList{}
+
+	if cpuRequest != "" {
+		if q, err := resource.ParseQuantity(cpuRequest); err == nil {
+			resources[api.ResourceCPU] = q
+		}
+	}
+
+	if memoryRequest != "" {
+		if q, err := resource.ParseQuantity(memoryRequest); err == nil {
+			resources[api.ResourceMemory] = q
+		}
+	}
+
+	return resources
+}
+
+func int64Ptr(i int64) *int64 {
+	return &i
+}

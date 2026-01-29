@@ -135,7 +135,7 @@ func TestRequiredPodsWithDefaultPolicy(t *testing.T) {
 		CurrentPods: 5,
 		Policy:      DefaultPolicy,
 	}
-	
+
 	// DefaultPolicy has IdleCount=0, so should scale down to 0
 	result := RequiredPods(info)
 	assert.Equal(t, -5, result)
@@ -143,7 +143,7 @@ func TestRequiredPodsWithDefaultPolicy(t *testing.T) {
 
 func TestRequiredPodsIntegration(t *testing.T) {
 	// Simulate a realistic scenario with policy changes throughout the day
-	
+
 	policies := PolicyList{
 		{
 			Periods:   []string{"* * * * *"}, // default: no idle pods
@@ -167,12 +167,12 @@ func TestRequiredPodsIntegration(t *testing.T) {
 	earlyMorning := time.Date(2024, 1, 15, 6, 0, 0, 0, time.UTC)
 	policy := policies.Active(earlyMorning)
 	assert.Equal(t, 0, RequiredPods(CapacityInfo{CurrentPods: 0, Policy: policy}))
-	
+
 	// Monday 9am - business hours start
 	businessHours := time.Date(2024, 1, 15, 9, 0, 0, 0, time.UTC)
 	policy = policies.Active(businessHours)
 	assert.Equal(t, 5, RequiredPods(CapacityInfo{CurrentPods: 0, Policy: policy}))
-	
+
 	// Monday 6pm - after business hours
 	afterHours := time.Date(2024, 1, 15, 18, 0, 0, 0, time.UTC)
 	policy = policies.Active(afterHours)
