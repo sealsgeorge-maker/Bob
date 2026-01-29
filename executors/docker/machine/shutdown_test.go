@@ -23,39 +23,47 @@ func TestMachineProvider_Shutdown_NoDrainConfig(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
 
-	p.Shutdown(ctx)
+	p.Shutdown(ctx, nil)
 }
 
 func TestMachineProvider_Shutdown_DrainDisabled(t *testing.T) {
 	p := newMachineProvider()
 
-	p.drainConfigs["test-token"] = &common.DockerMachineShutdownDrain{
-		Enabled:      false,
-		Concurrency:  3,
-		MaxRetries:   3,
-		RetryBackoff: 5 * time.Second,
+	config := &common.Config{
+		Machine: &common.MachineConfig{
+			ShutdownDrain: &common.DockerMachineShutdownDrain{
+				Enabled:      false,
+				Concurrency:  3,
+				MaxRetries:   3,
+				RetryBackoff: 5 * time.Second,
+			},
+		},
 	}
 
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
 
-	p.Shutdown(ctx)
+	p.Shutdown(ctx, config)
 }
 
 func TestMachineProvider_Shutdown_NoIdleMachines(t *testing.T) {
 	p := newMachineProvider()
 
-	p.drainConfigs["test-token"] = &common.DockerMachineShutdownDrain{
-		Enabled:      true,
-		Concurrency:  3,
-		MaxRetries:   3,
-		RetryBackoff: 100 * time.Millisecond,
+	config := &common.Config{
+		Machine: &common.MachineConfig{
+			ShutdownDrain: &common.DockerMachineShutdownDrain{
+				Enabled:      true,
+				Concurrency:  3,
+				MaxRetries:   3,
+				RetryBackoff: 100 * time.Millisecond,
+			},
+		},
 	}
 
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
 
-	p.Shutdown(ctx)
+	p.Shutdown(ctx, config)
 }
 
 func TestMachineProvider_Shutdown_DrainsIdleMachines(t *testing.T) {
@@ -64,11 +72,15 @@ func TestMachineProvider_Shutdown_DrainsIdleMachines(t *testing.T) {
 	p := newMachineProvider()
 	p.machine = machine
 
-	p.drainConfigs["test-token"] = &common.DockerMachineShutdownDrain{
-		Enabled:      true,
-		Concurrency:  3,
-		MaxRetries:   3,
-		RetryBackoff: 100 * time.Millisecond,
+	config := &common.Config{
+		Machine: &common.MachineConfig{
+			ShutdownDrain: &common.DockerMachineShutdownDrain{
+				Enabled:      true,
+				Concurrency:  3,
+				MaxRetries:   3,
+				RetryBackoff: 100 * time.Millisecond,
+			},
+		},
 	}
 
 	for i := 0; i < 5; i++ {
@@ -86,7 +98,7 @@ func TestMachineProvider_Shutdown_DrainsIdleMachines(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 	defer cancel()
 
-	p.Shutdown(ctx)
+	p.Shutdown(ctx, config)
 
 	assert.Empty(t, p.details)
 	machine.AssertNumberOfCalls(t, "ForceRemove", 5)
@@ -100,11 +112,15 @@ func TestMachineProvider_Shutdown_ConcurrencyLimit(t *testing.T) {
 
 	concurrency := 2
 
-	p.drainConfigs["test-token"] = &common.DockerMachineShutdownDrain{
-		Enabled:      true,
-		Concurrency:  concurrency,
-		MaxRetries:   1,
-		RetryBackoff: 10 * time.Millisecond,
+	config := &common.Config{
+		Machine: &common.MachineConfig{
+			ShutdownDrain: &common.DockerMachineShutdownDrain{
+				Enabled:      true,
+				Concurrency:  concurrency,
+				MaxRetries:   1,
+				RetryBackoff: 10 * time.Millisecond,
+			},
+		},
 	}
 
 	numMachines := 10
@@ -138,7 +154,7 @@ func TestMachineProvider_Shutdown_ConcurrencyLimit(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
 	defer cancel()
 
-	p.Shutdown(ctx)
+	p.Shutdown(ctx, config)
 
 	assert.LessOrEqual(t, atomic.LoadInt32(&maxConcurrent), int32(concurrency))
 	machine.AssertNumberOfCalls(t, "ForceRemove", numMachines)
@@ -150,11 +166,15 @@ func TestMachineProvider_Shutdown_RetryOnFailure(t *testing.T) {
 	p := newMachineProvider()
 	p.machine = machine
 
-	p.drainConfigs["test-token"] = &common.DockerMachineShutdownDrain{
-		Enabled:      true,
-		Concurrency:  1,
-		MaxRetries:   3,
-		RetryBackoff: 10 * time.Millisecond,
+	config := &common.Config{
+		Machine: &common.MachineConfig{
+			ShutdownDrain: &common.DockerMachineShutdownDrain{
+				Enabled:      true,
+				Concurrency:  1,
+				MaxRetries:   3,
+				RetryBackoff: 10 * time.Millisecond,
+			},
+		},
 	}
 
 	p.details["test-machine"] = &machineDetails{
@@ -177,7 +197,7 @@ func TestMachineProvider_Shutdown_RetryOnFailure(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 	defer cancel()
 
-	p.Shutdown(ctx)
+	p.Shutdown(ctx, config)
 
 	// Initial attempt + up to 3 retries = max 4 calls
 	assert.GreaterOrEqual(t, atomic.LoadInt32(&callCount), int32(3))
@@ -189,12 +209,16 @@ func TestMachineProvider_Shutdown_Timeout(t *testing.T) {
 	p := newMachineProvider()
 	p.machine = machine
 
-	p.drainConfigs["test-token"] = &common.DockerMachineShutdownDrain{
-		Enabled:      true,
-		Concurrency:  1,
-		MaxRetries:   3,
-		RetryBackoff: 10 * time.Millisecond,
-		Timeout:      100 * time.Millisecond,
+	config := &common.Config{
+		Machine: &common.MachineConfig{
+			ShutdownDrain: &common.DockerMachineShutdownDrain{
+				Enabled:      true,
+				Concurrency:  1,
+				MaxRetries:   3,
+				RetryBackoff: 10 * time.Millisecond,
+				Timeout:      100 * time.Millisecond,
+			},
+		},
 	}
 
 	for i := 0; i < 10; i++ {
@@ -215,7 +239,7 @@ func TestMachineProvider_Shutdown_Timeout(t *testing.T) {
 	defer cancel()
 
 	start := time.Now()
-	p.Shutdown(ctx)
+	p.Shutdown(ctx, config)
 	elapsed := time.Since(start)
 
 	assert.Less(t, elapsed, 2*time.Second)
@@ -227,11 +251,15 @@ func TestMachineProvider_Shutdown_SkipsNonIdleMachines(t *testing.T) {
 	p := newMachineProvider()
 	p.machine = machine
 
-	p.drainConfigs["test-token"] = &common.DockerMachineShutdownDrain{
-		Enabled:      true,
-		Concurrency:  3,
-		MaxRetries:   3,
-		RetryBackoff: 10 * time.Millisecond,
+	config := &common.Config{
+		Machine: &common.MachineConfig{
+			ShutdownDrain: &common.DockerMachineShutdownDrain{
+				Enabled:      true,
+				Concurrency:  3,
+				MaxRetries:   3,
+				RetryBackoff: 10 * time.Millisecond,
+			},
+		},
 	}
 
 	p.details["idle-machine"] = &machineDetails{
@@ -256,46 +284,10 @@ func TestMachineProvider_Shutdown_SkipsNonIdleMachines(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 	defer cancel()
 
-	p.Shutdown(ctx)
+	p.Shutdown(ctx, config)
 
 	machine.AssertNumberOfCalls(t, "ForceRemove", 1)
 	assert.Len(t, p.details, 2)
-}
-
-func TestMachineProvider_MergeDrainConfigs(t *testing.T) {
-	p := newMachineProvider()
-
-	configs := []*common.DockerMachineShutdownDrain{
-		{
-			Enabled:      false,
-			Concurrency:  2,
-			MaxRetries:   1,
-			RetryBackoff: 1 * time.Second,
-			Timeout:      30 * time.Second,
-		},
-		{
-			Enabled:      true,
-			Concurrency:  5,
-			MaxRetries:   3,
-			RetryBackoff: 5 * time.Second,
-			Timeout:      60 * time.Second,
-		},
-		{
-			Enabled:      true,
-			Concurrency:  3,
-			MaxRetries:   2,
-			RetryBackoff: 10 * time.Second,
-			Timeout:      45 * time.Second,
-		},
-	}
-
-	result := p.mergeDrainConfigs(configs)
-
-	assert.True(t, result.Enabled)
-	assert.Equal(t, 5, result.Concurrency)
-	assert.Equal(t, 3, result.MaxRetries)
-	assert.Equal(t, 10*time.Second, result.RetryBackoff)
-	assert.Equal(t, 60*time.Second, result.Timeout)
 }
 
 func TestMachineProvider_CollectIdleMachines(t *testing.T) {

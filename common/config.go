@@ -465,8 +465,6 @@ type DockerMachine struct {
 	OffPeakIdleTime  int      `toml:"OffPeakIdleTime,omitzero" description:"Minimum time after machine can be destroyed when the scheduler is in the OffPeak mode. DEPRECATED"` // DEPRECATED
 
 	AutoscalingConfigs []*DockerMachineAutoscaling `toml:"autoscaling" json:",omitempty" description:"Ordered list of configurations for autoscaling periods (last match wins)"`
-
-	ShutdownDrain *DockerMachineShutdownDrain `toml:"shutdown_drain,omitempty" json:"shutdown_drain,omitempty" description:"Configuration for draining idle machines on shutdown"`
 }
 
 type DockerMachineShutdownDrain struct {
@@ -1349,11 +1347,18 @@ type Config struct {
 	ModTime          time.Time       `toml:"-"`
 	Loaded           bool            `toml:"-"`
 
+	Machine *MachineConfig `toml:"machine,omitempty" json:"machine,omitempty"`
+
 	Experimental *Experimental `toml:"experimental" json:"experimental,omitempty"`
 
 	ShutdownTimeout int `toml:"shutdown_timeout,omitempty" json:"shutdown_timeout" description:"Number of seconds until the forceful shutdown operation times out and exits the process"`
 
 	ConfigSaver ConfigSaver `toml:"-"`
+}
+
+// MachineConfig contains global configuration for the docker+machine executor provider.
+type MachineConfig struct {
+	ShutdownDrain *DockerMachineShutdownDrain `toml:"shutdown_drain,omitempty" json:"shutdown_drain,omitempty" description:"Configuration for draining idle machines on shutdown"`
 }
 
 type Experimental struct {

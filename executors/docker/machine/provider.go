@@ -31,9 +31,6 @@ type machineProvider struct {
 
 	stuckRemoveLock sync.Mutex
 
-	// drainConfigs stores drain configuration per runner token
-	drainConfigs map[string]*common.DockerMachineShutdownDrain
-
 	// metrics
 	totalActions            *prometheus.CounterVec
 	currentStatesDesc       *prometheus.Desc
@@ -86,10 +83,6 @@ func (m *machineProvider) runnerMachinesCoordinator(config *common.RunnerConfig)
 	details, ok := m.runners[config.GetToken()]
 	if !ok {
 		details = newRunnerMachinesCoordinator()
-
-		if config.Machine != nil && config.Machine.ShutdownDrain != nil {
-			m.drainConfigs[config.GetToken()] = config.Machine.ShutdownDrain
-		}
 		m.runners[config.GetToken()] = details
 	}
 
@@ -671,11 +664,10 @@ func newMachineProvider() *machineProvider {
 	}
 
 	return &machineProvider{
-		name:         name,
-		details:      make(machinesDetails),
-		runners:      make(runnersDetails),
-		drainConfigs: make(map[string]*common.DockerMachineShutdownDrain),
-		machine:      docker.NewMachineCommand(),
+		name:     name,
+		details:  make(machinesDetails),
+		runners:  make(runnersDetails),
+		machine:  docker.NewMachineCommand(),
 		provider:     provider,
 		totalActions: prometheus.NewCounterVec(
 			prometheus.CounterOpts{

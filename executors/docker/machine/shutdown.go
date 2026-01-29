@@ -14,73 +14,30 @@ func (m *machineProvider) Init() {
 	logrus.WithField("executor", m.name).Debug("Initializing docker+machine executor provider")
 }
 
-func (m *machineProvider) Shutdown(ctx context.Context) {
+func (m *machineProvider) Shutdown(ctx context.Context, config *common.Config) {
 	logger := logrus.WithField("executor", m.name)
 	logger.Info("Shutting down docker+machine executor provider")
 
-	m.lock.RLock()
-	configs := m.collectDrainConfigs()
-	m.lock.RUnlock()
-
-	if len(configs) == 0 {
-		logger.Debug("No runners configured, skipping idle pool drain")
+	if config == nil || config.Machine == nil || config.Machine.ShutdownDrain == nil {
+		logger.Debug("No shutdown drain config, skipping idle pool drain")
 		return
 	}
 
-	config := m.mergeDrainConfigs(configs)
+	drainConfig := config.Machine.ShutdownDrain
 
-	if !config.IsEnabled() {
+	if !drainConfig.IsEnabled() {
 		logger.Debug("Shutdown drain is disabled, skipping idle pool drain")
 		return
 	}
 
 	drainCtx := ctx
-	if config.GetTimeout() > 0 {
+	if drainConfig.GetTimeout() > 0 {
 		var cancelFn context.CancelFunc
-		drainCtx, cancelFn = context.WithTimeout(ctx, config.GetTimeout())
+		drainCtx, cancelFn = context.WithTimeout(ctx, drainConfig.GetTimeout())
 		defer cancelFn()
 	}
 
-	m.drainIdlePool(drainCtx, config, logger)
-}
-
-func (m *machineProvider) collectDrainConfigs() []*common.DockerMachineShutdownDrain {
-	var configs []*common.DockerMachineShutdownDrain
-	for _, cfg := range m.drainConfigs {
-		configs = append(configs, cfg)
-	}
-	return configs
-}
-
-func (m *machineProvider) mergeDrainConfigs(configs []*common.DockerMachineShutdownDrain) *common.DockerMachineShutdownDrain {
-	if len(configs) == 0 {
-		return &common.DockerMachineShutdownDrain{}
-	}
-
-	if len(configs) == 1 {
-		return configs[0]
-	}
-
-	result := &common.DockerMachineShutdownDrain{}
-	for _, c := range configs {
-		if c.IsEnabled() {
-			result.Enabled = true
-		}
-		if c.Concurrency > result.Concurrency {
-			result.Concurrency = c.Concurrency
-		}
-		if c.MaxRetries > result.MaxRetries {
-			result.MaxRetries = c.MaxRetries
-		}
-		if c.RetryBackoff > result.RetryBackoff {
-			result.RetryBackoff = c.RetryBackoff
-		}
-		if c.Timeout > result.Timeout {
-			result.Timeout = c.Timeout
-		}
-	}
-
-	return result
+	m.drainIdlePool(drainCtx, drainConfig, logger)
 }
 
 func (m *machineProvider) drainIdlePool(ctx context.Context, config *common.DockerMachineShutdownDrain, logger *logrus.Entry) {
