@@ -2094,40 +2094,37 @@ func (c *DockerMachine) logDeprecationWarning() {
 }
 
 const (
-	DefaultShutdownDrainConcurrency  = 3
-	DefaultShutdownDrainMaxRetries   = 3
-	DefaultShutdownDrainRetryBackoff = 5 * time.Second
+	defaultShutdownDrainConcurrency  = 3
+	defaultShutdownDrainMaxRetries   = 3
+	defaultShutdownDrainRetryBackoff = 5 * time.Second
 )
 
-func (c *DockerMachineShutdownDrain) IsEnabled() bool {
-	return c != nil && c.Enabled
+func (c DockerMachineShutdownDrain) IsEnabled() bool {
+	return c.Enabled
 }
 
-func (c *DockerMachineShutdownDrain) GetConcurrency() int {
-	if c == nil || c.Concurrency <= 0 {
-		return DefaultShutdownDrainConcurrency
+func (c DockerMachineShutdownDrain) GetConcurrency() int {
+	if c.Concurrency <= 0 {
+		return defaultShutdownDrainConcurrency
 	}
 	return c.Concurrency
 }
 
-func (c *DockerMachineShutdownDrain) GetMaxRetries() int {
-	if c == nil || c.MaxRetries <= 0 {
-		return DefaultShutdownDrainMaxRetries
+func (c DockerMachineShutdownDrain) GetMaxRetries() int {
+	if c.MaxRetries <= 0 {
+		return defaultShutdownDrainMaxRetries
 	}
 	return c.MaxRetries
 }
 
-func (c *DockerMachineShutdownDrain) GetRetryBackoff() time.Duration {
-	if c == nil || c.RetryBackoff <= 0 {
-		return DefaultShutdownDrainRetryBackoff
+func (c DockerMachineShutdownDrain) GetRetryBackoff() time.Duration {
+	if c.RetryBackoff <= 0 {
+		return defaultShutdownDrainRetryBackoff
 	}
 	return c.RetryBackoff
 }
 
-func (c *DockerMachineShutdownDrain) GetTimeout() time.Duration {
-	if c == nil {
-		return 0
-	}
+func (c DockerMachineShutdownDrain) GetTimeout() time.Duration {
 	return c.Timeout
 }
 

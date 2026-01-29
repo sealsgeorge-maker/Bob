@@ -323,22 +323,17 @@ func TestMachineProvider_CollectIdleMachines(t *testing.T) {
 func TestDockerMachineShutdownDrain_GetConcurrency(t *testing.T) {
 	tests := []struct {
 		name     string
-		config   *common.DockerMachineShutdownDrain
+		config   common.DockerMachineShutdownDrain
 		expected int
 	}{
 		{
-			name:     "nil config",
-			config:   nil,
-			expected: common.DefaultShutdownDrainConcurrency,
-		},
-		{
 			name:     "zero uses default",
-			config:   &common.DockerMachineShutdownDrain{Concurrency: 0},
-			expected: common.DefaultShutdownDrainConcurrency,
+			config:   common.DockerMachineShutdownDrain{Concurrency: 0},
+			expected: 3,
 		},
 		{
 			name:     "custom value",
-			config:   &common.DockerMachineShutdownDrain{Concurrency: 10},
+			config:   common.DockerMachineShutdownDrain{Concurrency: 10},
 			expected: 10,
 		},
 	}
@@ -353,17 +348,17 @@ func TestDockerMachineShutdownDrain_GetConcurrency(t *testing.T) {
 func TestDockerMachineShutdownDrain_GetMaxRetries(t *testing.T) {
 	tests := []struct {
 		name     string
-		config   *common.DockerMachineShutdownDrain
+		config   common.DockerMachineShutdownDrain
 		expected int
 	}{
 		{
-			name:     "nil config",
-			config:   nil,
-			expected: common.DefaultShutdownDrainMaxRetries,
+			name:     "zero uses default",
+			config:   common.DockerMachineShutdownDrain{MaxRetries: 0},
+			expected: 3,
 		},
 		{
 			name:     "custom value",
-			config:   &common.DockerMachineShutdownDrain{MaxRetries: 5},
+			config:   common.DockerMachineShutdownDrain{MaxRetries: 5},
 			expected: 5,
 		},
 	}
@@ -378,17 +373,17 @@ func TestDockerMachineShutdownDrain_GetMaxRetries(t *testing.T) {
 func TestDockerMachineShutdownDrain_GetRetryBackoff(t *testing.T) {
 	tests := []struct {
 		name     string
-		config   *common.DockerMachineShutdownDrain
+		config   common.DockerMachineShutdownDrain
 		expected time.Duration
 	}{
 		{
-			name:     "nil config",
-			config:   nil,
-			expected: common.DefaultShutdownDrainRetryBackoff,
+			name:     "zero uses default",
+			config:   common.DockerMachineShutdownDrain{RetryBackoff: 0},
+			expected: 5 * time.Second,
 		},
 		{
 			name:     "custom value",
-			config:   &common.DockerMachineShutdownDrain{RetryBackoff: 10 * time.Second},
+			config:   common.DockerMachineShutdownDrain{RetryBackoff: 10 * time.Second},
 			expected: 10 * time.Second,
 		},
 	}
@@ -403,22 +398,17 @@ func TestDockerMachineShutdownDrain_GetRetryBackoff(t *testing.T) {
 func TestDockerMachineShutdownDrain_IsEnabled(t *testing.T) {
 	tests := []struct {
 		name     string
-		config   *common.DockerMachineShutdownDrain
+		config   common.DockerMachineShutdownDrain
 		expected bool
 	}{
 		{
-			name:     "nil config",
-			config:   nil,
-			expected: false,
-		},
-		{
 			name:     "disabled",
-			config:   &common.DockerMachineShutdownDrain{Enabled: false},
+			config:   common.DockerMachineShutdownDrain{Enabled: false},
 			expected: false,
 		},
 		{
 			name:     "enabled",
-			config:   &common.DockerMachineShutdownDrain{Enabled: true},
+			config:   common.DockerMachineShutdownDrain{Enabled: true},
 			expected: true,
 		},
 	}
