@@ -2878,7 +2878,7 @@ func (s *executor) requestPodDisruptionBudgetCreation(
 	ctx context.Context,
 	pdb *policyv1.PodDisruptionBudget,
 ) (*policyv1.PodDisruptionBudget, error) {
-	// kubeAPI: poddisruptionbudgets, create
+	// kubeAPI: poddisruptionbudgets, create, pod_disruption_budget=true
 	createdPDB, err := s.kubeClient.PolicyV1().
 		PodDisruptionBudgets(pdb.Namespace).Create(ctx, pdb, metav1.CreateOptions{})
 	if isConflict(err) {
@@ -2889,7 +2889,7 @@ func (s *executor) requestPodDisruptionBudgetCreation(
 			),
 		)
 
-		// kubeAPI: poddisruptionbudgets, get
+		// kubeAPI: poddisruptionbudgets, get, pod_disruption_budget=true
 		createdPDB, err = s.kubeClient.PolicyV1().
 			PodDisruptionBudgets(pdb.Namespace).Get(ctx, pdb.Name, metav1.GetOptions{})
 	}
