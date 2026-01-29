@@ -668,7 +668,7 @@ func newMachineProvider() *machineProvider {
 		details:  make(machinesDetails),
 		runners:  make(runnersDetails),
 		machine:  docker.NewMachineCommand(),
-		provider:     provider,
+		provider: provider,
 		totalActions: prometheus.NewCounterVec(
 			prometheus.CounterOpts{
 				Name: "gitlab_runner_autoscaling_actions_total",

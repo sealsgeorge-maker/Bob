@@ -106,7 +106,7 @@ type ManagedExecutorProvider interface {
 	//
 	// First argument receives a context.Context object that will be canceled when shutting down will exceed
 	// configured timeout.
-	// Second argument receives the global configuration.
+	// Second argument receives the global configuration, which may be nil.
 	Shutdown(ctx context.Context, config *Config)
 }
 
