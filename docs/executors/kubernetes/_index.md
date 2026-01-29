@@ -470,7 +470,7 @@ To enable pause pods, add an `[runners.kubernetes.autoscaler]` section to your
 |---------|-------------|
 | `max_pause_pods` | Maximum number of pause pods to create. Set to `0` for unlimited. |
 | `pause_pod_image` | Image for pause pods. Defaults to `registry.k8s.io/pause:3.10`. |
-| `pause_pod_priority_class_name` | Priority class for pause pods. Defaults to `gitlab-runner-idle-capacity` (auto-created with priority `-1`). |
+| `pause_pod_priority_class_name` | Priority class for pause pods. Defaults to `gitlab-runner-idle-capacity` (auto-created with priority `-1`). If specified, auto-creation is skipped. |
 
 ### Priority classes for preemption
 
