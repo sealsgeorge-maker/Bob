@@ -873,15 +873,7 @@ func (e *executor) createContainerConfig(
 		OpenStdin:    true,
 		StdinOnce:    true,
 		Entrypoint:   e.overwriteEntrypoint(&imageDefinition),
-	}
-
-	// We should never really need to set the environment variables on the container,
-	// as these are exported via the abstract shell.
-	//
-	// Adding these variables interferes with steps. Given this situation, when native
-	// steps is enabled, we no longer add the env vars to the container.
-	if !e.Build.UseNativeSteps() {
-		config.Env = e.Build.GetAllVariables().StringList()
+		Env:          e.Build.GetAllVariables().StringList(),
 	}
 
 	// user config should only be set in build containers
