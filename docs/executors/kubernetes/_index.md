@@ -403,6 +403,123 @@ concurrent = 4
       "onlyKey" = ""
 ```
 
+## Pre-warm cluster capacity with pause pods
+
+{{< details >}}
+{{< history >}}
+
+- Introduced in GitLab Runner 18.9.
+
+{{< /history >}}
+{{< /details >}}
+
+You can configure the Kubernetes executor to maintain pause pods that pre-warm
+cluster capacity. When a job starts, these low-priority pause pods are preempted,
+allowing the job pod to be scheduled immediately on already-provisioned node
+capacity. This reduces job startup latency caused by waiting for the cluster
+autoscaler to provision new nodes.
+
+### How pause pods work
+
+1. The runner creates a Deployment of pause pods based on configured policies.
+2. Pause pods use a low priority class, so Kubernetes preempts them when higher-priority job pods need resources.
+3. When a pause pod is preempted, the job pod takes its place immediately.
+4. The Deployment recreates the preempted pause pod, potentially triggering the cluster autoscaler to add a new node.
+
+### Configure pause pods
+
+To enable pause pods, add an `[runners.kubernetes.autoscaler]` section to your
+`config.toml`:
+
+```toml
+[[runners]]
+  name = "kubernetes-runner"
+  executor = "kubernetes"
+  [runners.kubernetes]
+    namespace = "gitlab-runner"
+    cpu_request = "500m"
+    memory_request = "1Gi"
+    [runners.kubernetes.autoscaler]
+      max_pause_pods = 10
+      pause_pod_priority_class_name = "pause-pods"
+      [[runners.kubernetes.autoscaler.policy]]
+        idle_count = 5
+        periods = ["* 8-17 * * mon-fri"]
+        timezone = "UTC"
+      [[runners.kubernetes.autoscaler.policy]]
+        idle_count = 0
+        periods = ["* * * * *"]
+```
+
+### Autoscaler settings
+
+| Setting | Description |
+|---------|-------------|
+| `max_pause_pods` | Maximum number of pause pods to create. Set to `0` for unlimited. |
+| `pause_pod_image` | Image for pause pods. Defaults to `registry.k8s.io/pause:3.10`. |
+| `pause_pod_priority_class_name` | Priority class for pause pods. Must be lower priority than job pods to enable preemption. |
+
+### Policy settings
+
+You can define multiple policies. The last matching policy based on the current
+time is used.
+
+| Setting | Description |
+|---------|-------------|
+| `periods` | Array of cron expressions defining when this policy is active. Defaults to `* * * * *` (always). |
+| `timezone` | Timezone for evaluating cron expressions. Defaults to system local time. |
+| `idle_count` | Target number of pause pods to maintain. |
+| `idle_time` | How long a pause pod can be idle before removal. |
+| `scale_factor` | Scale pause pods based on active jobs: `max(idle_count, active_jobs * scale_factor)`. |
+| `scale_factor_limit` | Maximum pause pods when using `scale_factor`. |
+
+### Cron syntax
+
+The `periods` setting uses standard cron format with five fields:
+
+```plaintext
+ ┌────────── minute (0 - 59)
+ │ ┌──────── hour (0 - 23)
+ │ │ ┌────── day of month (1 - 31)
+ │ │ │ ┌──── month (1 - 12)
+ │ │ │ │ ┌── day of week (0 - 7, where 0 and 7 are Sunday, or MON-SUN)
+ * * * * *
+```
+
+Examples:
+
+| Period | Description |
+|--------|-------------|
+| `* * * * *` | Always active |
+| `* 8-17 * * mon-fri` | Weekdays 8:00-17:59 |
+| `* 0-12 * * *` | Midnight to 12:59 daily |
+
+### Create the priority class
+
+Pause pods require a priority class with lower priority than job pods. Create
+the priority class before configuring pause pods:
+
+```yaml
+apiVersion: scheduling.k8s.io/v1
+kind: PriorityClass
+metadata:
+  name: pause-pods
+value: -10
+globalDefault: false
+description: "Low priority class for runner pause pods"
+```
+
+### Required RBAC permissions
+
+When pause pods are configured, the runner service account requires additional
+permissions to manage Deployments:
+
+```yaml
+- apiGroups: ["apps"]
+  resources: ["deployments"]
+  verbs: ["get", "create", "update", "delete"]
+```
+
 ## Configure the executor service account
 
 To configure the executor service account, you can set the `KUBERNETES_SERVICE_ACCOUNT` environment variable or use the `--kubernetes-service-account` flag.
