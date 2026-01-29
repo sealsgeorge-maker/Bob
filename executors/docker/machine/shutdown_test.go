@@ -38,7 +38,7 @@ func TestMachineProvider_Shutdown_NoDrainConfig(t *testing.T) {
 
 	entry := hook.LastEntry()
 	if assert.NotNil(t, entry) {
-		assert.Equal(t, "No shutdown drain config, skipping idle pool drain", entry.Message)
+		assert.Equal(t, "No shutdown drain config, skipping machine pool drain", entry.Message)
 	}
 }
 
@@ -59,7 +59,7 @@ func TestMachineProvider_Shutdown_DrainDisabled(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
 
-	runWithLogCheck(t, "Shutdown drain is disabled, skipping idle pool drain", func() {
+	runWithLogCheck(t, "Shutdown drain is disabled, skipping machine pool drain", func() {
 		p.Shutdown(ctx, config)
 	})
 }
@@ -82,7 +82,7 @@ func runWithLogCheck(t *testing.T, expectedLastMessage string, fn func()) {
 	}
 }
 
-func TestMachineProvider_Shutdown_NoIdleMachines(t *testing.T) {
+func TestMachineProvider_Shutdown_NoMachines(t *testing.T) {
 	p := newMachineProvider()
 
 	config := &common.Config{
@@ -102,7 +102,7 @@ func TestMachineProvider_Shutdown_NoIdleMachines(t *testing.T) {
 	p.Shutdown(ctx, config)
 }
 
-func TestMachineProvider_Shutdown_DrainsIdleMachines(t *testing.T) {
+func TestMachineProvider_Shutdown_DrainsMachines(t *testing.T) {
 	machine := docker.NewMockMachine(t)
 
 	p := newMachineProvider()
@@ -285,7 +285,7 @@ func TestMachineProvider_Shutdown_Timeout(t *testing.T) {
 	assert.True(t, found, "missing log entry about canceling the drain operation")
 }
 
-func TestMachineProvider_Shutdown_SkipsNonIdleMachines(t *testing.T) {
+func TestMachineProvider_Shutdown_DrainsAllMachineStates(t *testing.T) {
 	machine := docker.NewMockMachine(t)
 
 	p := newMachineProvider()
@@ -318,16 +318,19 @@ func TestMachineProvider_Shutdown_SkipsNonIdleMachines(t *testing.T) {
 		Created: time.Now(),
 	}
 
-	machine.EXPECT().Exist(mock.Anything, "idle-machine").Return(true).Once()
-	machine.EXPECT().ForceRemove(mock.Anything, "idle-machine").Return(nil).Once()
+	// All machines should be removed regardless of state
+	machine.EXPECT().Exist(mock.Anything, mock.Anything).Return(true).Times(3)
+	machine.EXPECT().ForceRemove(mock.Anything, mock.Anything).Return(nil).Times(3)
 
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 	defer cancel()
 
 	p.Shutdown(ctx, config)
+
+	assert.Empty(t, p.details)
 }
 
-func TestMachineProvider_CollectIdleMachines(t *testing.T) {
+func TestMachineProvider_CollectAllMachines(t *testing.T) {
 	p := newMachineProvider()
 
 	states := []struct {
@@ -349,12 +352,9 @@ func TestMachineProvider_CollectIdleMachines(t *testing.T) {
 		}
 	}
 
-	idle := p.collectIdleMachines()
+	machines := p.collectAllMachines()
 
-	assert.Len(t, idle, 2)
-	for _, m := range idle {
-		assert.Equal(t, machineStateIdle, m.State)
-	}
+	assert.Len(t, machines, 6)
 }
 
 func TestDockerMachineShutdownDrain_GetConcurrency(t *testing.T) {

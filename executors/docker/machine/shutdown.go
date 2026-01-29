@@ -19,14 +19,14 @@ func (m *machineProvider) Shutdown(ctx context.Context, config *common.Config) {
 	logger.Info("Shutting down docker+machine executor provider")
 
 	if config == nil || config.Machine == nil || config.Machine.ShutdownDrain == nil {
-		logger.Info("No shutdown drain config, skipping idle pool drain")
+		logger.Info("No shutdown drain config, skipping machine pool drain")
 		return
 	}
 
 	drainConfig := config.Machine.ShutdownDrain
 
 	if !drainConfig.IsEnabled() {
-		logger.Info("Shutdown drain is disabled, skipping idle pool drain")
+		logger.Info("Shutdown drain is disabled, skipping machine pool drain")
 		return
 	}
 
@@ -37,18 +37,18 @@ func (m *machineProvider) Shutdown(ctx context.Context, config *common.Config) {
 		defer cancelFn()
 	}
 
-	m.drainIdlePool(drainCtx, drainConfig, logger)
+	m.drainMachinePool(drainCtx, drainConfig, logger)
 }
 
-func (m *machineProvider) drainIdlePool(ctx context.Context, config *common.DockerMachineShutdownDrain, logger *logrus.Entry) {
-	idleMachines := m.collectIdleMachines()
+func (m *machineProvider) drainMachinePool(ctx context.Context, config *common.DockerMachineShutdownDrain, logger *logrus.Entry) {
+	machines := m.collectAllMachines()
 
-	if len(idleMachines) == 0 {
-		logger.Info("No idle machines to drain")
+	if len(machines) == 0 {
+		logger.Info("No machines to drain")
 		return
 	}
 
-	logger.WithField("count", len(idleMachines)).Info("Draining idle machine pool")
+	logger.WithField("count", len(machines)).Info("Draining machine pool")
 
 	sem := make(chan struct{}, config.GetConcurrency())
 	var wg sync.WaitGroup
@@ -59,12 +59,12 @@ func (m *machineProvider) drainIdlePool(ctx context.Context, config *common.Dock
 		mu           sync.Mutex
 	)
 
-	for _, details := range idleMachines {
+	for _, details := range machines {
 		select {
 		case <-ctx.Done():
 			logger.Warn("Drain operation cancelled or timed out")
 			wg.Wait()
-			m.logDrainResults(logger, successCount, failCount, len(idleMachines))
+			m.logDrainResults(logger, successCount, failCount, len(machines))
 			return
 		case sem <- struct{}{}:
 			wg.Add(1)
@@ -86,25 +86,19 @@ func (m *machineProvider) drainIdlePool(ctx context.Context, config *common.Dock
 	}
 
 	wg.Wait()
-	m.logDrainResults(logger, successCount, failCount, len(idleMachines))
+	m.logDrainResults(logger, successCount, failCount, len(machines))
 }
 
-func (m *machineProvider) collectIdleMachines() []*machineDetails {
+func (m *machineProvider) collectAllMachines() []*machineDetails {
 	m.lock.RLock()
 	defer m.lock.RUnlock()
 
-	var idleMachines []*machineDetails
+	machines := make([]*machineDetails, 0, len(m.details))
 	for _, details := range m.details {
-		details.Lock()
-		state := details.State
-		details.Unlock()
-
-		if state == machineStateIdle {
-			idleMachines = append(idleMachines, details)
-		}
+		machines = append(machines, details)
 	}
 
-	return idleMachines
+	return machines
 }
 
 func (m *machineProvider) drainMachineWithRetry(
@@ -116,17 +110,17 @@ func (m *machineProvider) drainMachineWithRetry(
 	machineLogger := logger.WithField("machine", details.Name)
 	maxRetries := config.GetMaxRetries()
 
-	for attempt := 0; attempt <= maxRetries; attempt++ {
-		details.Lock()
-		if details.State != machineStateIdle {
-			details.Unlock()
-			machineLogger.Debug("Machine no longer idle, skipping")
-			return true
-		}
-		details.State = machineStateRemoving
-		details.Reason = "shutdown drain"
+	details.Lock()
+	if details.State == machineStateRemoving {
 		details.Unlock()
+		machineLogger.Debug("Machine already being removed, skipping")
+		return true
+	}
+	details.State = machineStateRemoving
+	details.Reason = "shutdown drain"
+	details.Unlock()
 
+	for attempt := 0; attempt <= maxRetries; attempt++ {
 		err := m.removeMachineForDrain(ctx, details)
 		if err == nil {
 			m.lock.Lock()
@@ -139,11 +133,6 @@ func (m *machineProvider) drainMachineWithRetry(
 		}
 
 		machineLogger.WithError(err).WithField("attempt", attempt+1).Warn("Failed to drain machine")
-
-		details.Lock()
-		details.State = machineStateIdle
-		details.RetryCount++
-		details.Unlock()
 
 		if attempt < maxRetries {
 			select {
@@ -178,5 +167,5 @@ func (m *machineProvider) logDrainResults(logger *logrus.Entry, success, failed,
 		"success": success,
 		"failed":  failed,
 		"total":   total,
-	}).Info("Idle machine pool drain completed")
+	}).Info("Machine pool drain completed")
 }
