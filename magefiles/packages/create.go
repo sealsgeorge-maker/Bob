@@ -49,7 +49,9 @@ func Create(blueprint Blueprint) error {
 			"--conflicts", build.AppName,
 		}
 	case Apk:
-		opts = []string{}
+		opts = []string{
+			"--depends", "openrc",
+		}
 	}
 
 	if err := createPackage(blueprint, opts); err != nil {
