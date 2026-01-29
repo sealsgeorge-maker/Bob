@@ -46,6 +46,9 @@ func NewAWSSecretsManager(ctx context.Context, region string, webIdentityProvide
 	var cfg aws.Config
 	var err error
 
+	// AppID is used by the AWS SDK to construct the User-Agent header sent with requests.
+	// The SDK automatically includes the Go version, OS, and architecture in the base user agent,
+	// and this AppID value appends the GitLab Runner version (e.g., "GitLab-Runner/18.8.0").
 	appID := fmt.Sprintf("GitLab-Runner/%s", common.AppVersion.Version)
 
 	if webIdentityProvider != nil {
