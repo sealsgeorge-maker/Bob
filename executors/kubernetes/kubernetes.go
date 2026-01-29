@@ -295,11 +295,11 @@ type executor struct {
 
 	windowsKernelVersion func() string
 
-	pod                   *api.Pod
-	podDisruptionBudget   *policyv1.PodDisruptionBudget
-	credentials           *api.Secret
-	options               *kubernetesOptions
-	services              []api.Service
+	pod                 *api.Pod
+	podDisruptionBudget *policyv1.PodDisruptionBudget
+	credentials         *api.Secret
+	options             *kubernetesOptions
+	services            []api.Service
 
 	configurationOverwrites *overwrites
 	pullManager             pull.Manager
@@ -2878,6 +2878,7 @@ func (s *executor) requestPodDisruptionBudgetCreation(
 	ctx context.Context,
 	pdb *policyv1.PodDisruptionBudget,
 ) (*policyv1.PodDisruptionBudget, error) {
+	//nolint:gocritic // kubeAPI annotation, not commented-out code
 	// kubeAPI: poddisruptionbudgets, create, pod_disruption_budget=true
 	createdPDB, err := s.kubeClient.PolicyV1().
 		PodDisruptionBudgets(pdb.Namespace).Create(ctx, pdb, metav1.CreateOptions{})
@@ -2889,6 +2890,7 @@ func (s *executor) requestPodDisruptionBudgetCreation(
 			),
 		)
 
+		//nolint:gocritic // kubeAPI annotation, not commented-out code
 		// kubeAPI: poddisruptionbudgets, get, pod_disruption_budget=true
 		createdPDB, err = s.kubeClient.PolicyV1().
 			PodDisruptionBudgets(pdb.Namespace).Get(ctx, pdb.Name, metav1.GetOptions{})
