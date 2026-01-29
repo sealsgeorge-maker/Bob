@@ -112,6 +112,7 @@ You can either:
 
 | Resource | Verb (Optional Feature/Config Flags) |
 |----------|-------------------------------|
+| apps/deployments | create (`kubernetes.autoscaler`), delete (`kubernetes.autoscaler`), get (`kubernetes.autoscaler`), update (`kubernetes.autoscaler`) |
 | events | list (`print_pod_warning_events=true`), watch (`FF_PRINT_POD_EVENTS=true`) |
 | namespaces | create (`kubernetes.NamespacePerJob=true`), delete (`kubernetes.NamespacePerJob=true`) |
 | pods | create, delete, get, list ([using Informers](#informers)), watch ([using Informers](#informers), `FF_KUBERNETES_HONOR_ENTRYPOINT=true`, `FF_USE_LEGACY_KUBERNETES_EXECUTION_STRATEGY=false`) |
@@ -134,6 +135,13 @@ metadata:
   name: gitlab-runner
   namespace: default
 rules:
+- apiGroups: ["apps"]
+  resources: ["deployments"]
+  verbs:
+  - "create" # Required when `kubernetes.autoscaler`
+  - "delete" # Required when `kubernetes.autoscaler`
+  - "get" # Required when `kubernetes.autoscaler`
+  - "update" # Required when `kubernetes.autoscaler`
 - apiGroups: [""]
   resources: ["events"]
   verbs:

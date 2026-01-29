@@ -230,14 +230,14 @@ func (m *PausePodManager) applyDesiredState(ctx context.Context, exists bool, cu
 }
 
 func (m *PausePodManager) getDeployment(ctx context.Context) (*appsv1.Deployment, error) {
-	// kubeAPI: deployments, get, kubernetes.Autoscaler
+	// kubeAPI: apps/deployments, get, kubernetes.autoscaler
 	return m.client.AppsV1().Deployments(m.config.Namespace).Get(ctx, m.deploymentName(), metav1.GetOptions{})
 }
 
 func (m *PausePodManager) createDeployment(ctx context.Context, replicas int32) error {
 	deployment := m.buildDeployment(replicas)
 
-	// kubeAPI: deployments, create, kubernetes.Autoscaler
+	// kubeAPI: apps/deployments, create, kubernetes.autoscaler
 	_, err := m.client.AppsV1().Deployments(m.config.Namespace).Create(ctx, deployment, metav1.CreateOptions{})
 	if err != nil {
 		return err
@@ -259,7 +259,7 @@ func (m *PausePodManager) updateDeploymentReplicas(ctx context.Context, replicas
 
 	deployment.Spec.Replicas = &replicas
 
-	// kubeAPI: deployments, update, kubernetes.Autoscaler
+	// kubeAPI: apps/deployments, update, kubernetes.autoscaler
 	_, err = m.client.AppsV1().Deployments(m.config.Namespace).Update(ctx, deployment, metav1.UpdateOptions{})
 	if err != nil {
 		return err
@@ -274,7 +274,7 @@ func (m *PausePodManager) updateDeploymentReplicas(ctx context.Context, replicas
 }
 
 func (m *PausePodManager) deleteDeployment(ctx context.Context) error {
-	// kubeAPI: deployments, delete, kubernetes.Autoscaler
+	// kubeAPI: apps/deployments, delete, kubernetes.autoscaler
 	err := m.client.AppsV1().Deployments(m.config.Namespace).Delete(ctx, m.deploymentName(), metav1.DeleteOptions{})
 	if errors.IsNotFound(err) {
 		return nil
