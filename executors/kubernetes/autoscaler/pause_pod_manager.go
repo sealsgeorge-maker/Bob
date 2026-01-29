@@ -163,9 +163,6 @@ func (m *PausePodManager) deploymentName() string {
 func (m *PausePodManager) reconcile(ctx context.Context) {
 	log := m.log.WithField("operation", "reconcile")
 
-	if m.metrics != nil {
-	}
-
 	currentReplicas, deploymentExists, err := m.getCurrentReplicas(ctx)
 	if err != nil {
 		log.WithError(err).Error("Failed to get pause pod deployment")
