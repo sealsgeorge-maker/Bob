@@ -157,24 +157,9 @@ func (m *machineProvider) drainMachineWithRetry(
 	logger *logrus.Entry,
 ) bool {
 	machineLogger := logger.WithField("machine", details.Name)
+	maxRetries := config.GetMaxRetries()
 
-	for attempt := 0; attempt <= config.GetMaxRetries(); attempt++ {
-		select {
-		case <-ctx.Done():
-			machineLogger.Warn("Machine drain cancelled")
-			return false
-		default:
-		}
-
-		if attempt > 0 {
-			machineLogger.WithField("attempt", attempt+1).Debug("Retrying machine removal")
-			select {
-			case <-ctx.Done():
-				return false
-			case <-time.After(config.GetRetryBackoff() * time.Duration(attempt)):
-			}
-		}
-
+	for attempt := 0; attempt <= maxRetries; attempt++ {
 		details.Lock()
 		if details.State != machineStateIdle {
 			details.Unlock()
@@ -202,6 +187,15 @@ func (m *machineProvider) drainMachineWithRetry(
 		details.State = machineStateIdle
 		details.RetryCount++
 		details.Unlock()
+
+		if attempt < maxRetries {
+			select {
+			case <-ctx.Done():
+				machineLogger.Warn("Machine drain cancelled")
+				return false
+			case <-time.After(config.GetRetryBackoff() * time.Duration(attempt+1)):
+			}
+		}
 	}
 
 	machineLogger.Error("Failed to drain machine after all retries")
