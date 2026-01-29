@@ -81,8 +81,7 @@ func TestMachineProvider_Shutdown_DrainsIdleMachines(t *testing.T) {
 	}
 
 	machine.On("Exist", mock.Anything, mock.Anything).Return(true)
-	machine.On("Stop", mock.Anything, mock.Anything).Return(nil)
-	machine.On("Remove", mock.Anything, mock.Anything).Return(nil)
+	machine.On("ForceRemove", mock.Anything, mock.Anything).Return(nil)
 
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 	defer cancel()
@@ -90,7 +89,7 @@ func TestMachineProvider_Shutdown_DrainsIdleMachines(t *testing.T) {
 	p.Shutdown(ctx)
 
 	assert.Empty(t, p.details)
-	machine.AssertNumberOfCalls(t, "Remove", 5)
+	machine.AssertNumberOfCalls(t, "ForceRemove", 5)
 }
 
 func TestMachineProvider_Shutdown_ConcurrencyLimit(t *testing.T) {
@@ -122,8 +121,7 @@ func TestMachineProvider_Shutdown_ConcurrencyLimit(t *testing.T) {
 	var currentConcurrent int32
 
 	machine.On("Exist", mock.Anything, mock.Anything).Return(true)
-	machine.On("Stop", mock.Anything, mock.Anything).Return(nil)
-	machine.On("Remove", mock.Anything, mock.Anything).Run(func(args mock.Arguments) {
+	machine.On("ForceRemove", mock.Anything, mock.Anything).Run(func(args mock.Arguments) {
 		current := atomic.AddInt32(&currentConcurrent, 1)
 		for {
 			old := atomic.LoadInt32(&maxConcurrent)
@@ -143,7 +141,7 @@ func TestMachineProvider_Shutdown_ConcurrencyLimit(t *testing.T) {
 	p.Shutdown(ctx)
 
 	assert.LessOrEqual(t, atomic.LoadInt32(&maxConcurrent), int32(concurrency))
-	machine.AssertNumberOfCalls(t, "Remove", numMachines)
+	machine.AssertNumberOfCalls(t, "ForceRemove", numMachines)
 }
 
 func TestMachineProvider_Shutdown_RetryOnFailure(t *testing.T) {
@@ -167,8 +165,7 @@ func TestMachineProvider_Shutdown_RetryOnFailure(t *testing.T) {
 
 	var callCount int32
 	machine.On("Exist", mock.Anything, mock.Anything).Return(true)
-	machine.On("Stop", mock.Anything, mock.Anything).Return(nil)
-	machine.On("Remove", mock.Anything, mock.Anything).Run(func(args mock.Arguments) {
+	machine.On("ForceRemove", mock.Anything, mock.Anything).Run(func(args mock.Arguments) {
 		atomic.AddInt32(&callCount, 1)
 	}).Return(func(ctx context.Context, name string) error {
 		if atomic.LoadInt32(&callCount) < 3 {
@@ -210,8 +207,7 @@ func TestMachineProvider_Shutdown_Timeout(t *testing.T) {
 	}
 
 	machine.On("Exist", mock.Anything, mock.Anything).Return(true)
-	machine.On("Stop", mock.Anything, mock.Anything).Return(nil)
-	machine.On("Remove", mock.Anything, mock.Anything).Run(func(args mock.Arguments) {
+	machine.On("ForceRemove", mock.Anything, mock.Anything).Run(func(args mock.Arguments) {
 		time.Sleep(50 * time.Millisecond)
 	}).Return(nil)
 
@@ -255,15 +251,14 @@ func TestMachineProvider_Shutdown_SkipsNonIdleMachines(t *testing.T) {
 	}
 
 	machine.On("Exist", mock.Anything, mock.Anything).Return(true)
-	machine.On("Stop", mock.Anything, mock.Anything).Return(nil)
-	machine.On("Remove", mock.Anything, mock.Anything).Return(nil)
+	machine.On("ForceRemove", mock.Anything, mock.Anything).Return(nil)
 
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 	defer cancel()
 
 	p.Shutdown(ctx)
 
-	machine.AssertNumberOfCalls(t, "Remove", 1)
+	machine.AssertNumberOfCalls(t, "ForceRemove", 1)
 	assert.Len(t, p.details, 2)
 }
 

@@ -150,6 +150,10 @@ func (m *testMachine) Remove(ctx context.Context, name string) error {
 	return nil
 }
 
+func (m *testMachine) ForceRemove(ctx context.Context, name string) error {
+	return m.Remove(ctx, name)
+}
+
 func (m *testMachine) Exist(ctx context.Context, name string) bool {
 	m.mutex.Lock()
 	defer m.mutex.Unlock()

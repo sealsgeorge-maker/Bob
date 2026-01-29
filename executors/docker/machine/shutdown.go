@@ -210,14 +210,10 @@ func (m *machineProvider) removeMachineForDrain(ctx context.Context, details *ma
 		return nil
 	}
 
-	stopCtx, stopCancel := context.WithTimeout(ctx, machineStopCommandTimeout)
-	defer stopCancel()
-	_ = m.machine.Stop(stopCtx, details.Name)
-
 	removeCtx, removeCancel := context.WithTimeout(ctx, machineRemoveCommandTimeout)
 	defer removeCancel()
 
-	return m.machine.Remove(removeCtx, details.Name)
+	return m.machine.ForceRemove(removeCtx, details.Name)
 }
 
 func (m *machineProvider) logDrainResults(logger *logrus.Entry, success, failed, total int) {
