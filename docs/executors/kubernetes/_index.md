@@ -467,6 +467,39 @@ To enable pause pods, add an `[runners.kubernetes.autoscaler]` section to your
 | `pause_pod_image` | Image for pause pods. Defaults to `registry.k8s.io/pause:3.10`. |
 | `pause_pod_priority_class_name` | Priority class for pause pods. Must be lower priority than job pods to enable preemption. |
 
+### Set up priority classes for preemption
+
+For pause pods to be preempted by job pods, you must create a PriorityClass with
+a lower priority value. Pods without a priority class use priority `0` by default.
+
+Create a low-priority class for pause pods:
+
+```yaml
+apiVersion: scheduling.k8s.io/v1
+kind: PriorityClass
+metadata:
+  name: pause-pods
+value: -10
+globalDefault: false
+description: "Low priority class for pause pods. These pods are preempted when job pods need resources."
+```
+
+Apply this to your cluster:
+
+```shell
+kubectl apply -f pause-pod-priority-class.yaml
+```
+
+Then reference it in your runner configuration:
+
+```toml
+[runners.kubernetes.autoscaler]
+  pause_pod_priority_class_name = "pause-pods"
+```
+
+If your job pods use a custom priority class, ensure it has a higher value than
+the pause pod priority class.
+
 ### Policy settings
 
 You can define multiple policies. The last matching policy based on the current

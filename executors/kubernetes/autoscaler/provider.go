@@ -174,6 +174,10 @@ func (p *Provider) createManager(config *common.RunnerConfig) (*PausePodManager,
 		"namespace": k8sConfig.Namespace,
 	})
 
+	if autoscalerConfig.PausePodPriorityClassName == "" {
+		log.Warn("pause_pod_priority_class_name is not set. Pause pods will not be preempted by job pods unless job pods have a higher priority class.")
+	}
+
 	manager, err := NewPausePodManager(client, managerConfig, log, p.metrics)
 	if err != nil {
 		return nil, nil, err
