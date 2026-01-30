@@ -71,12 +71,12 @@ type PausePodManager struct {
 	log     logrus.FieldLogger
 	metrics *Metrics
 
-	mu                   sync.RWMutex
-	activeJobs           int
-	lastDesiredReplicas  int32
-	scaleDownAllowedAt   time.Time
-	stopCh               chan struct{}
-	stopped              bool
+	mu                  sync.RWMutex
+	activeJobs          int
+	lastDesiredReplicas int32
+	scaleDownAllowedAt  time.Time
+	stopCh              chan struct{}
+	stopped             bool
 }
 
 // NewPausePodManager creates a new pause pod manager.
