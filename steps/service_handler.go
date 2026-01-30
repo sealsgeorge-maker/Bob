@@ -8,6 +8,8 @@ import (
 	"sync"
 
 	"gitlab.com/gitlab-org/step-runner/proto"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 )
 
 // ServiceHandler is the interface for handling platform service requests
@@ -50,6 +52,11 @@ func (h *ServiceCallHandler) Start(ctx context.Context) error {
 		if err != nil {
 			if err == io.EOF {
 				log.Println("ServiceCallHandler: stream closed (EOF)")
+				return nil
+			}
+			// Check if this is a normal cancellation (job finished)
+			if st, ok := status.FromError(err); ok && st.Code() == codes.Canceled {
+				log.Println("ServiceCallHandler: stream closed (context canceled)")
 				return nil
 			}
 			log.Printf("ServiceCallHandler: error receiving request: %v", err)
