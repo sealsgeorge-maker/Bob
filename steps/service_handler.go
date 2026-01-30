@@ -15,21 +15,24 @@ import (
 // ServiceHandler is the interface for handling platform service requests
 type ServiceHandler interface {
 	Handle(method string, payload []byte, metadata map[string]string) ([]byte, error)
+	GetFullyQualifiedServiceName() string
 }
 
 // ServiceCallHandler receives ServiceRequest messages from Step Runner
 // and routes them to appropriate service handlers
 type ServiceCallHandler struct {
-	stream   proto.StepRunner_HandleServiceCallsClient
-	handlers map[string]ServiceHandler
-	mu       sync.RWMutex
+	stream           proto.StepRunner_HandleServiceCallsClient
+	handlers         map[string]ServiceHandler
+	serviceNameMap   map[string]string // maps short names to fully qualified names
+	mu               sync.RWMutex
 }
 
 // NewServiceCallHandler creates a new service call handler
 func NewServiceCallHandler(stream proto.StepRunner_HandleServiceCallsClient) *ServiceCallHandler {
 	return &ServiceCallHandler{
-		stream:   stream,
-		handlers: make(map[string]ServiceHandler),
+		stream:         stream,
+		handlers:       make(map[string]ServiceHandler),
+		serviceNameMap: make(map[string]string),
 	}
 }
 
@@ -38,7 +41,20 @@ func (h *ServiceCallHandler) RegisterHandler(serviceName string, handler Service
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	h.handlers[serviceName] = handler
-	log.Printf("ServiceCallHandler: registered handler for service %q", serviceName)
+
+	// Build service name registry for reflection
+	fqName := handler.GetFullyQualifiedServiceName()
+	h.serviceNameMap[serviceName] = fqName
+
+	log.Printf("ServiceCallHandler: registered handler for service %q (fully qualified: %q)", serviceName, fqName)
+}
+
+// GetFullyQualifiedServiceName returns the fully qualified service name for a short name
+func (h *ServiceCallHandler) GetFullyQualifiedServiceName(serviceName string) (string, bool) {
+	h.mu.RLock()
+	defer h.mu.RUnlock()
+	fqName, exists := h.serviceNameMap[serviceName]
+	return fqName, exists
 }
 
 // Start begins processing ServiceRequest messages from the stream

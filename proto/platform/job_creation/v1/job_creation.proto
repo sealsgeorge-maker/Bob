@@ -1,0 +1,50 @@
+syntax = "proto3";
+
+package gitlab.job_creation.v1;
+
+option go_package = "gitlab.com/gitlab-org/gitlab-runner/proto/platform/job_creation/v1;job_creationv1";
+
+// JobCreation service for creating and managing CI jobs
+service JobCreation {
+  // CreateJobs creates one or more jobs
+  rpc CreateJobs(CreateJobsRequest) returns (CreateJobsResponse);
+
+  // GetJob retrieves a job by ID
+  rpc GetJob(GetJobRequest) returns (GetJobResponse);
+}
+
+// CreateJobsRequest is the request to create jobs
+message CreateJobsRequest {
+  // Name of the job(s) to create
+  string name = 1;
+}
+
+// CreateJobsResponse contains the created jobs
+message CreateJobsResponse {
+  // List of created jobs
+  repeated Job jobs = 1;
+}
+
+// GetJobRequest is the request to get a job by ID
+message GetJobRequest {
+  // ID of the job to retrieve
+  string id = 1;
+}
+
+// GetJobResponse contains the requested job
+message GetJobResponse {
+  // The requested job
+  Job job = 1;
+}
+
+// Job represents a CI job
+message Job {
+  // Unique identifier for the job
+  string id = 1;
+
+  // Current status of the job
+  string status = 2;
+
+  // Name of the job
+  string name = 3;
+}

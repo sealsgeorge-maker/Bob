@@ -1,0 +1,53 @@
+syntax = "proto3";
+
+package gitlab.signing.v1;
+
+option go_package = "gitlab.com/gitlab-org/gitlab-runner/proto/platform/signing/v1;signingv1";
+
+// Signing service for signing and verifying artifacts
+service Signing {
+  // SignArtifact signs a build artifact
+  rpc SignArtifact(SignArtifactRequest) returns (SignArtifactResponse);
+
+  // VerifySignature verifies an artifact signature
+  rpc VerifySignature(VerifySignatureRequest) returns (VerifySignatureResponse);
+}
+
+// SignArtifactRequest is the request to sign an artifact
+message SignArtifactRequest {
+  // Path to the artifact to sign
+  string artifact_path = 1;
+
+  // Signing key identifier
+  string signing_key = 2;
+}
+
+// SignArtifactResponse contains the signature
+message SignArtifactResponse {
+  // Base64-encoded signature
+  string signature = 1;
+
+  // Algorithm used for signing
+  string algorithm = 2;
+
+  // Whether signing was successful
+  bool success = 3;
+}
+
+// VerifySignatureRequest is the request to verify a signature
+message VerifySignatureRequest {
+  // Path to the artifact
+  string artifact_path = 1;
+
+  // Signature to verify
+  string signature = 2;
+}
+
+// VerifySignatureResponse contains verification result
+message VerifySignatureResponse {
+  // Whether the signature is valid
+  bool valid = 1;
+
+  // Verification message
+  string message = 2;
+}

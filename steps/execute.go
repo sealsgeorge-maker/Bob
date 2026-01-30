@@ -91,8 +91,20 @@ func Execute(ctx context.Context, connector Connector, jobInfo JobInfo, steps []
 
 		// Create and start service call handler
 		handler := NewServiceCallHandler(stream)
-		handler.RegisterHandler("job_creation", &MockJobCreationHandler{})
-		handler.RegisterHandler("signing", &MockSigningHandler{})
+
+		// Register job creation handler
+		jobCreationHandler, err := NewJobCreationHandler()
+		if err != nil {
+			return fmt.Errorf("creating job creation handler: %w", err)
+		}
+		handler.RegisterHandler("job_creation", jobCreationHandler)
+
+		// Register signing handler
+		signingHandler, err := NewSigningHandler()
+		if err != nil {
+			return fmt.Errorf("creating signing handler: %w", err)
+		}
+		handler.RegisterHandler("signing", signingHandler)
 
 		// Start handler in background
 		go func() {
@@ -101,7 +113,7 @@ func Execute(ctx context.Context, connector Connector, jobInfo JobInfo, steps []
 			}
 		}()
 
-		trace.Write([]byte("DEBUG: Service handler started, stream will be validated on server side\n"))
+		trace.Write([]byte("DEBUG: Service handler started\n"))
 	}
 
 	out := extended.FollowOutput{Logs: trace}
