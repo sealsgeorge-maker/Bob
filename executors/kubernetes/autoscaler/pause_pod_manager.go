@@ -71,10 +71,12 @@ type PausePodManager struct {
 	log     logrus.FieldLogger
 	metrics *Metrics
 
-	mu         sync.RWMutex
-	activeJobs int
-	stopCh     chan struct{}
-	stopped    bool
+	mu                   sync.RWMutex
+	activeJobs           int
+	lastDesiredReplicas  int32
+	scaleDownAllowedAt   time.Time
+	stopCh               chan struct{}
+	stopped              bool
 }
 
 // NewPausePodManager creates a new pause pod manager.
@@ -185,11 +187,13 @@ func (m *PausePodManager) reconcile(ctx context.Context) {
 	}
 
 	desiredReplicas := m.calculateDesiredReplicas()
+	targetReplicas := m.applyScaleDownCooldown(desiredReplicas)
 	activeJobs := m.getActiveJobs()
 
 	log.WithFields(logrus.Fields{
 		"current_replicas": currentReplicas,
 		"desired_replicas": desiredReplicas,
+		"target_replicas":  targetReplicas,
 		"active_jobs":      activeJobs,
 	}).Debug("Reconciling pause pod deployment")
 
@@ -198,7 +202,7 @@ func (m *PausePodManager) reconcile(ctx context.Context) {
 		m.metrics.SetDesiredPods(m.config.RunnerID, desiredReplicas)
 	}
 
-	if err := m.applyDesiredState(ctx, deploymentExists, currentReplicas, desiredReplicas); err != nil {
+	if err := m.applyDesiredState(ctx, deploymentExists, currentReplicas, targetReplicas); err != nil {
 		log.WithError(err).Error("Failed to apply desired deployment state")
 		if m.metrics != nil {
 			m.metrics.IncReconcileErrors(m.config.RunnerID, "apply_state")
@@ -239,6 +243,34 @@ func (m *PausePodManager) calculateDesiredReplicas() int32 {
 	}
 
 	return int32(desired)
+}
+
+// applyScaleDownCooldown applies the idle_time cooldown for scale-down operations.
+// Scale-up is immediate, but scale-down waits for idle_time to prevent thrashing.
+func (m *PausePodManager) applyScaleDownCooldown(desired int32) int32 {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	policy := m.config.Policies.Active(time.Now())
+	now := time.Now()
+
+	// Scale up is always immediate
+	if desired >= m.lastDesiredReplicas {
+		m.lastDesiredReplicas = desired
+		m.scaleDownAllowedAt = now.Add(policy.IdleTime)
+		return desired
+	}
+
+	// Scale down: check cooldown
+	if now.Before(m.scaleDownAllowedAt) {
+		// Still in cooldown, keep previous count
+		return m.lastDesiredReplicas
+	}
+
+	// Cooldown expired, allow scale down
+	m.lastDesiredReplicas = desired
+	m.scaleDownAllowedAt = now.Add(policy.IdleTime)
+	return desired
 }
 
 func (m *PausePodManager) applyDesiredState(ctx context.Context, exists bool, current, desired int32) error {

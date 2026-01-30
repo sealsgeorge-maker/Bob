@@ -651,3 +651,40 @@ func TestBuildResourceRequests(t *testing.T) {
 		})
 	}
 }
+
+func TestApplyScaleDownCooldown(t *testing.T) {
+	client := fake.NewClientset()
+	log := logrus.NewEntry(logrus.New())
+
+	config := PausePodManagerConfig{
+		Namespace: "default",
+		RunnerID:  "test-runner",
+		Policies: PolicyList{
+			{Periods: []string{"* * * * *"}, IdleCount: 5, IdleTime: 1 * time.Minute},
+		},
+	}
+
+	manager, err := NewPausePodManager(client, config, log, nil)
+	require.NoError(t, err)
+
+	// Initial scale up to 5
+	result := manager.applyScaleDownCooldown(5)
+	assert.Equal(t, int32(5), result)
+
+	// Scale up to 10 should be immediate
+	result = manager.applyScaleDownCooldown(10)
+	assert.Equal(t, int32(10), result)
+
+	// Scale down to 3 should be blocked (cooldown)
+	result = manager.applyScaleDownCooldown(3)
+	assert.Equal(t, int32(10), result, "scale down should be blocked during cooldown")
+
+	// Simulate cooldown expiry
+	manager.mu.Lock()
+	manager.scaleDownAllowedAt = time.Now().Add(-1 * time.Second)
+	manager.mu.Unlock()
+
+	// Now scale down should work
+	result = manager.applyScaleDownCooldown(3)
+	assert.Equal(t, int32(3), result, "scale down should work after cooldown")
+}
