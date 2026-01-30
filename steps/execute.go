@@ -89,11 +89,7 @@ func Execute(ctx context.Context, connector Connector, jobInfo JobInfo, steps []
 			}
 		}()
 
-		// Give the stream time to establish on server side before calling Run
-		// The server needs to receive the HandleServiceCalls RPC and set activeServiceStream
-		trace.Write([]byte("DEBUG: Waiting for stream to establish on server side\n"))
-		time.Sleep(500 * time.Millisecond)
-		trace.Write([]byte("DEBUG: Proceeding with Run\n"))
+		trace.Write([]byte("DEBUG: Service handler started, stream will be validated on server side\n"))
 	}
 
 	out := extended.FollowOutput{Logs: trace}
