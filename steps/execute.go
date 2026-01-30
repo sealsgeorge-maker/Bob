@@ -10,6 +10,7 @@ import (
 
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials/insecure"
+	"google.golang.org/grpc/metadata"
 
 	"gitlab.com/gitlab-org/gitlab-runner/common/spec"
 	"gitlab.com/gitlab-org/step-runner/pkg/api/client"
@@ -71,11 +72,22 @@ func Execute(ctx context.Context, connector Connector, jobInfo JobInfo, steps []
 	// Check if platform services are requested
 	if len(request.PlatformServices) > 0 {
 		trace.Write([]byte("DEBUG: Establishing HandleServiceCalls stream\n"))
-		// Establish bidirectional stream for platform services
-		stream, err := client.HandleServiceCalls(ctx)
+
+		// Create context with job ID in metadata
+		md := metadata.New(map[string]string{
+			"job-id": request.Id,
+		})
+		streamCtx := metadata.NewOutgoingContext(ctx, md)
+
+		trace.Write([]byte(fmt.Sprintf("DEBUG: Sending metadata with job-id: %s\n", request.Id)))
+
+		// Establish bidirectional stream for platform services with metadata
+		stream, err := client.HandleServiceCalls(streamCtx)
 		if err != nil {
 			return fmt.Errorf("establishing service calls stream: %w", err)
 		}
+
+		trace.Write([]byte(fmt.Sprintf("DEBUG: Stream established for job %s\n", request.Id)))
 
 		// Create and start service call handler
 		handler := NewServiceCallHandler(stream)
