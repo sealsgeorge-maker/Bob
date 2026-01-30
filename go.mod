@@ -305,3 +305,5 @@ require (
 )
 
 replace gitlab.com/gitlab-org/gitlab-runner/helpers/runner_wrapper/api => ./helpers/runner_wrapper/api
+
+replace gitlab.com/gitlab-org/step-runner => ../step-runner

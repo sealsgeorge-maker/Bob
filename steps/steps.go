@@ -18,13 +18,23 @@ func NewRequest(jobInfo JobInfo, steps []schema.Step) (*client.RunRequest, error
 	}
 
 	return &client.RunRequest{
-		Id:        strconv.FormatInt(jobInfo.ID, 10),
-		WorkDir:   jobInfo.ProjectDir,
-		BuildDir:  jobInfo.ProjectDir,
-		Env:       map[string]string{},
-		Steps:     preambleSteps,
-		Variables: addVariables(jobInfo.Variables),
+		Id:               strconv.FormatInt(jobInfo.ID, 10),
+		WorkDir:          jobInfo.ProjectDir,
+		BuildDir:         jobInfo.ProjectDir,
+		Env:              map[string]string{},
+		Steps:            preambleSteps,
+		Variables:        addVariables(jobInfo.Variables),
+		PlatformServices: getPlatformServicesFromBuild(build),
 	}, nil
+}
+
+// getPlatformServicesFromBuild returns the list of platform services to enable
+// For this spike, we hardcode the platform services
+func getPlatformServicesFromBuild(build *common.Build) []client.PlatformService {
+	return []client.PlatformService{
+		{Name: "job_creation", SocketPath: "/tmp/platform-service-job_creation.sock"},
+		{Name: "signing", SocketPath: "/tmp/platform-service-signing.sock"},
+	}
 }
 
 var variablesToOmit = map[string]bool{

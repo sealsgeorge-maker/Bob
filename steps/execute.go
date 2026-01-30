@@ -58,12 +58,45 @@ func Execute(ctx context.Context, connector Connector, jobInfo JobInfo, steps []
 	//nolint:errcheck
 	defer c.CloseConn()
 
-	out := extended.FollowOutput{Logs: trace}
-
 	request, err := NewRequest(jobInfo, steps)
 	if err != nil {
 		return fmt.Errorf("creating steps request: %w", err)
 	}
+
+	trace.Write([]byte(fmt.Sprintf("DEBUG: RunRequest has %d platform services\n", len(request.PlatformServices))))
+	for _, ps := range request.PlatformServices {
+		trace.Write([]byte(fmt.Sprintf("DEBUG: Platform service: %s at %s\n", ps.Name, ps.SocketPath)))
+	}
+
+	// Check if platform services are requested
+	if len(request.PlatformServices) > 0 {
+		trace.Write([]byte("DEBUG: Establishing HandleServiceCalls stream\n"))
+		// Establish bidirectional stream for platform services
+		stream, err := client.HandleServiceCalls(ctx)
+		if err != nil {
+			return fmt.Errorf("establishing service calls stream: %w", err)
+		}
+
+		// Create and start service call handler
+		handler := NewServiceCallHandler(stream)
+		handler.RegisterHandler("job_creation", &MockJobCreationHandler{})
+		handler.RegisterHandler("signing", &MockSigningHandler{})
+
+		// Start handler in background
+		go func() {
+			if err := handler.Start(ctx); err != nil {
+				trace.Write([]byte(fmt.Sprintf("Service handler error: %v\n", err)))
+			}
+		}()
+
+		// Give the stream time to establish on server side before calling Run
+		// The server needs to receive the HandleServiceCalls RPC and set activeServiceStream
+		trace.Write([]byte("DEBUG: Waiting for stream to establish on server side\n"))
+		time.Sleep(500 * time.Millisecond)
+		trace.Write([]byte("DEBUG: Proceeding with Run\n"))
+	}
+
+	out := extended.FollowOutput{Logs: trace}
 
 	status, err := c.RunAndFollow(ctx, request, &out)
 	if err != nil {
