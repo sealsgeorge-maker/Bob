@@ -498,10 +498,10 @@ time is used.
 |---------|-------------|
 | `periods` | Array of cron expressions defining when this policy is active. Defaults to `* * * * *` (always). |
 | `timezone` | Timezone for evaluating cron expressions. Defaults to system local time. |
-| `idle_count` | Target number of pause pods to maintain. |
+| `idle_count` | Target number of pause pods to maintain. Defaults to `0`. |
 | `idle_time` | Scale-down cooldown. When desired capacity decreases, wait this long before removing pause pods. Prevents thrashing when using `scale_factor`. Defaults to `5m`. |
-| `scale_factor` | Scale pause pods based on active jobs: `max(idle_count, active_jobs * scale_factor)`. |
-| `scale_factor_limit` | Maximum pause pods when using `scale_factor`. |
+| `scale_factor` | Scale pause pods based on active jobs: `max(idle_count, active_jobs * scale_factor)`. Defaults to `0` (disabled). |
+| `scale_factor_limit` | Maximum pause pods when using `scale_factor`. Defaults to `0` (no limit). |
 
 ### Cron syntax
 
