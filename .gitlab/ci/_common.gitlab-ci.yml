@@ -148,13 +148,6 @@ default:
   tags:
     - !reference [.instance-windows-2025-arm64]
 
-.windows25H2arm64_nano:
-  extends:
-    - .windows25H2arm64
-  variables:
-    WINDOWS_VERSION: nanoserver25H2arm64
-    WINDOWS_PREBUILT: nanoserver-ltsc2025-arm64
-
 # .stage_done is used as a sentinel at stage n for stage n-1 completion, so we can kick off builds in later stages
 # without explicitly waiting for the completion of the n-1 stage
 .stage_done:
