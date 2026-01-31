@@ -110,6 +110,9 @@
         ],
         "windows-servercore-ltsc2022-x86_64": [
             "x86_64-%-servercore21H2"
+        ],
+        "windows-servercore-ltsc2025-arm64": [
+            "x86_64-binary-arm64-platform-%-servercore25H2"
         ]
     }
 }
