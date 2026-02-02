@@ -82,7 +82,7 @@ func Execute(ctx context.Context, connector Connector, jobInfo JobInfo, steps []
 		trace.Write([]byte(fmt.Sprintf("DEBUG: Sending metadata with job-id: %s\n", request.Id)))
 
 		// Establish bidirectional stream for platform services with metadata
-		stream, err := client.HandleServiceCalls(streamCtx)
+		stream, err := c.StepRunnerClient.HandleServiceCalls(streamCtx)
 		if err != nil {
 			return fmt.Errorf("establishing service calls stream: %w", err)
 		}

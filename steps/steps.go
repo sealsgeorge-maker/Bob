@@ -24,13 +24,13 @@ func NewRequest(jobInfo JobInfo, steps []schema.Step) (*client.RunRequest, error
 		Env:              map[string]string{},
 		Steps:            preambleSteps,
 		Variables:        addVariables(jobInfo.Variables),
-		PlatformServices: getPlatformServicesFromBuild(build),
+		PlatformServices: getPlatformServicesFromBuild(),
 	}, nil
 }
 
 // getPlatformServicesFromBuild returns the list of platform services to enable
 // For this spike, we hardcode the platform services
-func getPlatformServicesFromBuild(build *common.Build) []client.PlatformService {
+func getPlatformServicesFromBuild() []client.PlatformService {
 	return []client.PlatformService{
 		{Name: "job_creation", SocketPath: "/tmp/platform-service-job_creation.sock"},
 		{Name: "signing", SocketPath: "/tmp/platform-service-signing.sock"},
