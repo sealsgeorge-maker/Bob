@@ -67,6 +67,11 @@ type PausePodManagerConfig struct {
 }
 
 // PausePodManager manages a Deployment of pause pods for pre-warming cluster capacity.
+//
+// Note: If the runner process dies unexpectedly, the pause pod Deployment will be
+// orphaned since we cannot use Kubernetes owner references (the runner may not be
+// in the same cluster). A future improvement could add a liveness mechanism, e.g.
+// an annotation with a heartbeat timestamp that a cleanup controller could monitor.
 type PausePodManager struct {
 	config  PausePodManagerConfig
 	client  kubernetes.Interface
