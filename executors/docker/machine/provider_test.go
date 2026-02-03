@@ -20,6 +20,11 @@ import (
 	"gitlab.com/gitlab-org/gitlab-runner/helpers/docker"
 )
 
+var (
+	_ common.ExecutorProvider        = (*machineProvider)(nil)
+	_ common.ManagedExecutorProvider = (*machineProvider)(nil)
+)
+
 var machineDefaultConfig = &common.RunnerConfig{
 	RunnerSettings: common.RunnerSettings{
 		Machine: &common.DockerMachine{

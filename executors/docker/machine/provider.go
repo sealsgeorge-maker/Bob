@@ -14,11 +14,6 @@ import (
 	"gitlab.com/gitlab-org/gitlab-runner/helpers/docker"
 )
 
-var (
-	_ common.ExecutorProvider        = &machineProvider{}
-	_ common.ManagedExecutorProvider = &machineProvider{}
-)
-
 type machineProvider struct {
 	name        string
 	machine     docker.Machine
