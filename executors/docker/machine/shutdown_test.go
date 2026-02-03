@@ -119,7 +119,7 @@ func TestMachineProvider_Shutdown_DrainsMachines(t *testing.T) {
 		},
 	}
 
-	for i := 0; i < 5; i++ {
+	for i := range 5 {
 		name := fmt.Sprintf("test-machine-%d", i)
 		p.details[name] = &machineDetails{
 			Name:    name,
@@ -161,7 +161,7 @@ func TestMachineProvider_Shutdown_ConcurrencyLimit(t *testing.T) {
 	}
 
 	numMachines := 10
-	for i := 0; i < numMachines; i++ {
+	for i := range numMachines {
 		name := fmt.Sprintf("test-machine-%d", i)
 		p.details[name] = &machineDetails{
 			Name:    name,
@@ -248,7 +248,7 @@ func TestMachineProvider_Shutdown_Timeout(t *testing.T) {
 		},
 	}
 
-	for i := 0; i < 10; i++ {
+	for i := range 10 {
 		name := fmt.Sprintf("test-machine-%d", i)
 		p.details[name] = &machineDetails{
 			Name:    name,

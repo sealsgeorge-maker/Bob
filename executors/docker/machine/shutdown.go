@@ -118,7 +118,7 @@ func (m *machineProvider) drainMachineWithRetry(
 	details.Reason = "shutdown drain"
 	details.Unlock()
 
-	for attempt := 0; attempt <= maxRetries; attempt++ {
+	for attempt := range maxRetries + 1 {
 		err := m.removeMachineForDrain(ctx, details)
 		if err == nil {
 			m.lock.Lock()
