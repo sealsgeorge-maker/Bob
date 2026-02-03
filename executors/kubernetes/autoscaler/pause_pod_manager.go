@@ -36,8 +36,18 @@ const (
 	// PausePodRunnerIDLabel identifies which runner owns the pause pod.
 	PausePodRunnerIDLabel = "gitlab.com/runner-id"
 
+	// HeartbeatAnnotation stores the last heartbeat timestamp for orphan detection.
+	HeartbeatAnnotation = "gitlab.com/heartbeat"
+
 	// DefaultReconcileInterval is how often the manager reconciles pause pod count.
 	DefaultReconcileInterval = 10 * time.Second
+
+	// HeartbeatInterval is how often we update the heartbeat annotation.
+	HeartbeatInterval = 1 * time.Minute
+
+	// OrphanThreshold is how long a deployment can go without a heartbeat before
+	// it's considered orphaned and eligible for cleanup.
+	OrphanThreshold = 1 * time.Hour
 )
 
 // PausePodManagerConfig holds configuration for the pause pod manager.
@@ -67,11 +77,6 @@ type PausePodManagerConfig struct {
 }
 
 // PausePodManager manages a Deployment of pause pods for pre-warming cluster capacity.
-//
-// Note: If the runner process dies unexpectedly, the pause pod Deployment will be
-// orphaned since we cannot use Kubernetes owner references (the runner may not be
-// in the same cluster). A future improvement could add a liveness mechanism, e.g.
-// an annotation with a heartbeat timestamp that a cleanup controller could monitor.
 type PausePodManager struct {
 	config  PausePodManagerConfig
 	client  kubernetes.Interface
@@ -82,6 +87,7 @@ type PausePodManager struct {
 	activeJobs          int
 	lastDesiredReplicas int32
 	scaleDownAllowedAt  time.Time
+	lastHeartbeat       time.Time
 	stopCh              chan struct{}
 	stopped             bool
 }
@@ -213,6 +219,13 @@ func (m *PausePodManager) reconcile(ctx context.Context) {
 		log.WithError(err).Error("Failed to apply desired deployment state")
 		if m.metrics != nil {
 			m.metrics.IncReconcileErrors(m.config.RunnerID, "apply_state")
+		}
+		return
+	}
+
+	if deploymentExists && time.Since(m.lastHeartbeat) >= HeartbeatInterval {
+		if err := m.updateHeartbeat(ctx); err != nil {
+			log.WithError(err).Warn("Failed to update heartbeat")
 		}
 	}
 }
@@ -362,6 +375,8 @@ func (m *PausePodManager) createDeployment(ctx context.Context, replicas int32) 
 		return err
 	}
 
+	m.lastHeartbeat = time.Now()
+
 	m.log.WithFields(logrus.Fields{
 		"deployment": deployment.Name,
 		"replicas":   replicas,
@@ -392,6 +407,26 @@ func (m *PausePodManager) updateDeploymentReplicas(ctx context.Context, replicas
 	return nil
 }
 
+func (m *PausePodManager) updateHeartbeat(ctx context.Context) error {
+	deployment, err := m.getDeployment(ctx)
+	if err != nil {
+		return err
+	}
+
+	if deployment.Annotations == nil {
+		deployment.Annotations = make(map[string]string)
+	}
+	deployment.Annotations[HeartbeatAnnotation] = time.Now().UTC().Format(time.RFC3339)
+
+	_, err = m.client.AppsV1().Deployments(m.config.Namespace).Update(ctx, deployment, metav1.UpdateOptions{})
+	if err != nil {
+		return err
+	}
+
+	m.lastHeartbeat = time.Now()
+	return nil
+}
+
 func (m *PausePodManager) deleteDeployment(ctx context.Context) error {
 	// kubeAPI: apps/deployments, delete, kubernetes.autoscaler
 	err := m.client.AppsV1().Deployments(m.config.Namespace).Delete(ctx, m.deploymentName(), metav1.DeleteOptions{})
@@ -417,6 +452,9 @@ func (m *PausePodManager) buildDeployment(replicas int32) *appsv1.Deployment {
 			Name:      m.deploymentName(),
 			Namespace: m.config.Namespace,
 			Labels:    labels,
+			Annotations: map[string]string{
+				HeartbeatAnnotation: time.Now().UTC().Format(time.RFC3339),
+			},
 		},
 		Spec: appsv1.DeploymentSpec{
 			Replicas: &replicas,
@@ -475,4 +513,44 @@ func BuildResourceRequests(cpuRequest, memoryRequest string) api.ResourceList {
 
 func int64Ptr(i int64) *int64 {
 	return &i
+}
+
+// CleanupOrphanedDeployments removes pause pod deployments that haven't received
+// a heartbeat within the OrphanThreshold. This handles the case where a runner
+// process dies without cleaning up its deployment.
+func CleanupOrphanedDeployments(ctx context.Context, client kubernetes.Interface, namespace string, log logrus.FieldLogger) error {
+	// kubeAPI: apps/deployments, list, kubernetes.autoscaler
+	deployments, err := client.AppsV1().Deployments(namespace).List(ctx, metav1.ListOptions{
+		LabelSelector: PausePodLabelKey + "=" + PausePodLabelValue,
+	})
+	if err != nil {
+		return err
+	}
+
+	for _, deployment := range deployments.Items {
+		heartbeat, ok := deployment.Annotations[HeartbeatAnnotation]
+		if !ok {
+			continue
+		}
+
+		heartbeatTime, err := time.Parse(time.RFC3339, heartbeat)
+		if err != nil {
+			log.WithError(err).WithField("deployment", deployment.Name).Warn("Failed to parse heartbeat annotation")
+			continue
+		}
+
+		if time.Since(heartbeatTime) > OrphanThreshold {
+			log.WithFields(logrus.Fields{
+				"deployment":     deployment.Name,
+				"last_heartbeat": heartbeat,
+			}).Info("Cleaning up orphaned pause pod deployment")
+
+			// kubeAPI: apps/deployments, delete, kubernetes.autoscaler
+			if err := client.AppsV1().Deployments(namespace).Delete(ctx, deployment.Name, metav1.DeleteOptions{}); err != nil && !errors.IsNotFound(err) {
+				log.WithError(err).WithField("deployment", deployment.Name).Warn("Failed to delete orphaned deployment")
+			}
+		}
+	}
+
+	return nil
 }

@@ -161,6 +161,16 @@ func (p *Provider) createManager(config *common.RunnerConfig) (*PausePodManager,
 		return nil, nil, err
 	}
 
+	log := logrus.WithFields(logrus.Fields{
+		"runner":    config.ShortDescription(),
+		"namespace": k8sConfig.Namespace,
+	})
+
+	// Clean up any orphaned deployments from previous runner instances
+	if err := CleanupOrphanedDeployments(context.Background(), client, k8sConfig.Namespace, log); err != nil {
+		log.WithError(err).Warn("Failed to cleanup orphaned deployments")
+	}
+
 	// Build policy list from config
 	policies := make(PolicyList, len(autoscalerConfig.Policy))
 	for i, pc := range autoscalerConfig.Policy {
@@ -192,11 +202,6 @@ func (p *Provider) createManager(config *common.RunnerConfig) (*PausePodManager,
 		ServiceAccountName: k8sConfig.ServiceAccount,
 		RuntimeClassName:   k8sConfig.RuntimeClassName,
 	}
-
-	log := logrus.WithFields(logrus.Fields{
-		"runner":    config.ShortDescription(),
-		"namespace": k8sConfig.Namespace,
-	})
 
 	manager, err := NewPausePodManager(client, managerConfig, log, p.metrics)
 	if err != nil {
