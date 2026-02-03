@@ -70,12 +70,10 @@ func (m *machineProvider) drainMachinePool(ctx context.Context, config *common.D
 			logger.Warn("Drain operation cancelled or timed out")
 			return
 		case sem <- struct{}{}:
-			wg.Add(1)
-			go func(d *machineDetails) {
-				defer wg.Done()
+			wg.Go(func() {
 				defer func() { <-sem }()
 
-				success := m.drainMachineWithRetry(ctx, d, config, logger)
+				success := m.drainMachineWithRetry(ctx, details, config, logger)
 
 				mu.Lock()
 				if success {
@@ -84,7 +82,7 @@ func (m *machineProvider) drainMachinePool(ctx context.Context, config *common.D
 					failCount++
 				}
 				mu.Unlock()
-			}(details)
+			})
 		}
 	}
 }
