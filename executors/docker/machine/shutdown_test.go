@@ -274,15 +274,13 @@ func TestMachineProvider_Shutdown_Timeout(t *testing.T) {
 
 	assert.Less(t, elapsed, 2*time.Second)
 
-	found := false
 	for _, entry := range hook.Entries {
 		if strings.Contains(entry.Message, "Drain operation cancelled or timed out") {
-			found = true
-			break
+			return
 		}
 	}
 
-	assert.True(t, found, "missing log entry about canceling the drain operation")
+	t.Error("missing log entry about canceling the drain operation")
 }
 
 func TestMachineProvider_Shutdown_DrainsAllMachineStates(t *testing.T) {
