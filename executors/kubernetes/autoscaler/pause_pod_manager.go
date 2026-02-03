@@ -524,6 +524,9 @@ func int64Ptr(i int64) *int64 {
 // CleanupOrphanedDeployments removes pause pod deployments that haven't received
 // a heartbeat within the OrphanThreshold. This handles the case where a runner
 // process dies without cleaning up its deployment.
+//
+// This function is called once at startup. Deployments orphaned less than
+// OrphanThreshold ago will not be cleaned up until the next runner restart.
 func CleanupOrphanedDeployments(ctx context.Context, client kubernetes.Interface, namespace string, log logrus.FieldLogger) error {
 	// kubeAPI: apps/deployments, list, kubernetes.autoscaler
 	deployments, err := client.AppsV1().Deployments(namespace).List(ctx, metav1.ListOptions{

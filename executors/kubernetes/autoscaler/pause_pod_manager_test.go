@@ -707,3 +707,163 @@ func TestApplyScaleDownCooldown(t *testing.T) {
 	result = manager.applyScaleDownCooldown(3)
 	assert.Equal(t, int32(3), result, "scale down should work after cooldown")
 }
+
+func TestCleanupOrphanedDeployments(t *testing.T) {
+	ctx := context.Background()
+	log := logrus.NewEntry(logrus.New())
+
+	tests := []struct {
+		name                string
+		deployments         []*appsv1.Deployment
+		expectedDeleted     []string
+		expectedRemaining   []string
+	}{
+		{
+			name:              "no deployments",
+			deployments:       nil,
+			expectedDeleted:   nil,
+			expectedRemaining: nil,
+		},
+		{
+			name: "deployment without heartbeat annotation is skipped",
+			deployments: []*appsv1.Deployment{
+				{
+					ObjectMeta: metav1.ObjectMeta{
+						Name:      "runner-pause-no-heartbeat",
+						Namespace: "default",
+						Labels: map[string]string{
+							PausePodLabel: PausePodLabelValue,
+						},
+					},
+				},
+			},
+			expectedDeleted:   nil,
+			expectedRemaining: []string{"runner-pause-no-heartbeat"},
+		},
+		{
+			name: "deployment with recent heartbeat is kept",
+			deployments: []*appsv1.Deployment{
+				{
+					ObjectMeta: metav1.ObjectMeta{
+						Name:      "runner-pause-recent",
+						Namespace: "default",
+						Labels: map[string]string{
+							PausePodLabel: PausePodLabelValue,
+						},
+						Annotations: map[string]string{
+							HeartbeatAnnotation: time.Now().UTC().Format(time.RFC3339),
+						},
+					},
+				},
+			},
+			expectedDeleted:   nil,
+			expectedRemaining: []string{"runner-pause-recent"},
+		},
+		{
+			name: "deployment with stale heartbeat is deleted",
+			deployments: []*appsv1.Deployment{
+				{
+					ObjectMeta: metav1.ObjectMeta{
+						Name:      "runner-pause-stale",
+						Namespace: "default",
+						Labels: map[string]string{
+							PausePodLabel: PausePodLabelValue,
+						},
+						Annotations: map[string]string{
+							HeartbeatAnnotation: time.Now().Add(-2 * time.Hour).UTC().Format(time.RFC3339),
+						},
+					},
+				},
+			},
+			expectedDeleted:   []string{"runner-pause-stale"},
+			expectedRemaining: nil,
+		},
+		{
+			name: "mixed deployments - only stale ones deleted",
+			deployments: []*appsv1.Deployment{
+				{
+					ObjectMeta: metav1.ObjectMeta{
+						Name:      "runner-pause-recent",
+						Namespace: "default",
+						Labels: map[string]string{
+							PausePodLabel: PausePodLabelValue,
+						},
+						Annotations: map[string]string{
+							HeartbeatAnnotation: time.Now().UTC().Format(time.RFC3339),
+						},
+					},
+				},
+				{
+					ObjectMeta: metav1.ObjectMeta{
+						Name:      "runner-pause-stale",
+						Namespace: "default",
+						Labels: map[string]string{
+							PausePodLabel: PausePodLabelValue,
+						},
+						Annotations: map[string]string{
+							HeartbeatAnnotation: time.Now().Add(-2 * time.Hour).UTC().Format(time.RFC3339),
+						},
+					},
+				},
+				{
+					ObjectMeta: metav1.ObjectMeta{
+						Name:      "runner-pause-no-annotation",
+						Namespace: "default",
+						Labels: map[string]string{
+							PausePodLabel: PausePodLabelValue,
+						},
+					},
+				},
+			},
+			expectedDeleted:   []string{"runner-pause-stale"},
+			expectedRemaining: []string{"runner-pause-recent", "runner-pause-no-annotation"},
+		},
+		{
+			name: "non-pause-pod deployment is ignored",
+			deployments: []*appsv1.Deployment{
+				{
+					ObjectMeta: metav1.ObjectMeta{
+						Name:      "other-deployment",
+						Namespace: "default",
+						Labels: map[string]string{
+							"app": "something-else",
+						},
+						Annotations: map[string]string{
+							HeartbeatAnnotation: time.Now().Add(-2 * time.Hour).UTC().Format(time.RFC3339),
+						},
+					},
+				},
+			},
+			expectedDeleted:   nil,
+			expectedRemaining: []string{"other-deployment"},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			client := fake.NewClientset()
+
+			// Create test deployments
+			for _, d := range tt.deployments {
+				_, err := client.AppsV1().Deployments("default").Create(ctx, d, metav1.CreateOptions{})
+				require.NoError(t, err)
+			}
+
+			// Run cleanup
+			err := CleanupOrphanedDeployments(ctx, client, "default", log)
+			require.NoError(t, err)
+
+			// Verify deleted deployments are gone
+			for _, name := range tt.expectedDeleted {
+				_, err := client.AppsV1().Deployments("default").Get(ctx, name, metav1.GetOptions{})
+				assert.True(t, err != nil, "deployment %s should have been deleted", name)
+			}
+
+			// Verify remaining deployments still exist
+			for _, name := range tt.expectedRemaining {
+				_, err := client.AppsV1().Deployments("default").Get(ctx, name, metav1.GetOptions{})
+				assert.NoError(t, err, "deployment %s should still exist", name)
+			}
+		})
+	}
+}
