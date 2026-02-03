@@ -709,7 +709,6 @@ func TestApplyScaleDownCooldown(t *testing.T) {
 }
 
 func TestCleanupOrphanedDeployments(t *testing.T) {
-	ctx := context.Background()
 	log := logrus.NewEntry(logrus.New())
 
 	tests := []struct {
@@ -845,23 +844,23 @@ func TestCleanupOrphanedDeployments(t *testing.T) {
 
 			// Create test deployments
 			for _, d := range tt.deployments {
-				_, err := client.AppsV1().Deployments("default").Create(ctx, d, metav1.CreateOptions{})
+				_, err := client.AppsV1().Deployments("default").Create(t.Context(), d, metav1.CreateOptions{})
 				require.NoError(t, err)
 			}
 
 			// Run cleanup
-			err := CleanupOrphanedDeployments(ctx, client, "default", log)
+			err := CleanupOrphanedDeployments(t.Context(), client, "default", log)
 			require.NoError(t, err)
 
 			// Verify deleted deployments are gone
 			for _, name := range tt.expectedDeleted {
-				_, err := client.AppsV1().Deployments("default").Get(ctx, name, metav1.GetOptions{})
+				_, err := client.AppsV1().Deployments("default").Get(t.Context(), name, metav1.GetOptions{})
 				assert.True(t, err != nil, "deployment %s should have been deleted", name)
 			}
 
 			// Verify remaining deployments still exist
 			for _, name := range tt.expectedRemaining {
-				_, err := client.AppsV1().Deployments("default").Get(ctx, name, metav1.GetOptions{})
+				_, err := client.AppsV1().Deployments("default").Get(t.Context(), name, metav1.GetOptions{})
 				assert.NoError(t, err, "deployment %s should still exist", name)
 			}
 		})
