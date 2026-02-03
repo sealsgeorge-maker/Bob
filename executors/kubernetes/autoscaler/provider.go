@@ -22,7 +22,7 @@ type Provider struct {
 	metrics  *Metrics
 
 	// For testing
-	newKubeClient func(*restclient.Config) (*kubernetes.Clientset, error)
+	newKubeClient func(*restclient.Config) (kubernetes.Interface, error)
 	getKubeConfig func(*common.KubernetesConfig) (*restclient.Config, error)
 }
 
@@ -39,7 +39,9 @@ func NewProvider(ep common.ExecutorProvider) *Provider {
 		ExecutorProvider: ep,
 		managers:         make(map[string]*runnerManager),
 		metrics:          NewMetrics(),
-		newKubeClient:    kubernetes.NewForConfig,
+		newKubeClient: func(c *restclient.Config) (kubernetes.Interface, error) {
+			return kubernetes.NewForConfig(c)
+		},
 		getKubeConfig:    getKubeConfig,
 	}
 }
@@ -79,10 +81,27 @@ func (p *Provider) Shutdown(ctx context.Context) {
 func (p *Provider) Acquire(config *common.RunnerConfig) (common.ExecutorData, error) {
 	if err := p.ensureManager(config); err != nil {
 		logrus.WithError(err).Warn("Failed to start pause pod manager")
-		// Don't fail job acquisition if pause pod management fails
 	}
 
-	return p.ExecutorProvider.Acquire(config)
+	data, err := p.ExecutorProvider.Acquire(config)
+	if err != nil {
+		return data, err
+	}
+
+	if manager := p.GetManager(config); manager != nil {
+		manager.IncrementActiveJobs()
+	}
+
+	return data, nil
+}
+
+// Release releases resources and decrements the active job count.
+func (p *Provider) Release(config *common.RunnerConfig, data common.ExecutorData) {
+	if manager := p.GetManager(config); manager != nil {
+		manager.DecrementActiveJobs()
+	}
+
+	p.ExecutorProvider.Release(config, data)
 }
 
 func (p *Provider) ensureManager(config *common.RunnerConfig) error {
