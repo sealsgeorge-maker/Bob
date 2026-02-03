@@ -31,7 +31,7 @@ func TestNewPausePodManager(t *testing.T) {
 			config: PausePodManagerConfig{
 				Namespace: "default",
 				RunnerID:  "test-runner",
-		SystemID:  "s_testsystem",
+				SystemID:  "s_testsystem",
 				Policies: PolicyList{
 					{Periods: []string{"* * * * *"}, IdleCount: 2},
 				},
@@ -43,7 +43,7 @@ func TestNewPausePodManager(t *testing.T) {
 			config: PausePodManagerConfig{
 				Namespace: "default",
 				RunnerID:  "test-runner",
-		SystemID:  "s_testsystem",
+				SystemID:  "s_testsystem",
 			},
 			wantErr: false,
 		},
@@ -52,7 +52,7 @@ func TestNewPausePodManager(t *testing.T) {
 			config: PausePodManagerConfig{
 				Namespace: "default",
 				RunnerID:  "test-runner",
-		SystemID:  "s_testsystem",
+				SystemID:  "s_testsystem",
 				Policies: PolicyList{
 					{Periods: []string{"invalid"}, IdleCount: 2},
 				},
@@ -239,7 +239,7 @@ func TestPausePodManager_UpdateDeploymentReplicas(t *testing.T) {
 			Name:      "runner-pause-test-runner-stestsystem",
 			Namespace: "default",
 			Labels: map[string]string{
-				PausePodLabel:      PausePodLabelValue,
+				PausePodLabel: PausePodLabelValue,
 				RunnerIDLabel: "test-runner",
 			},
 		},
@@ -247,14 +247,14 @@ func TestPausePodManager_UpdateDeploymentReplicas(t *testing.T) {
 			Replicas: &initialReplicas,
 			Selector: &metav1.LabelSelector{
 				MatchLabels: map[string]string{
-					PausePodLabel:      PausePodLabelValue,
+					PausePodLabel: PausePodLabelValue,
 					RunnerIDLabel: "test-runner",
 				},
 			},
 			Template: api.PodTemplateSpec{
 				ObjectMeta: metav1.ObjectMeta{
 					Labels: map[string]string{
-						PausePodLabel:      PausePodLabelValue,
+						PausePodLabel: PausePodLabelValue,
 						RunnerIDLabel: "test-runner",
 					},
 				},
@@ -379,7 +379,7 @@ func TestPausePodManager_Reconcile_UpdatesReplicas(t *testing.T) {
 			Name:      "runner-pause-test-runner-stestsystem",
 			Namespace: "default",
 			Labels: map[string]string{
-				PausePodLabel:      PausePodLabelValue,
+				PausePodLabel: PausePodLabelValue,
 				RunnerIDLabel: "test-runner",
 			},
 		},
@@ -387,14 +387,14 @@ func TestPausePodManager_Reconcile_UpdatesReplicas(t *testing.T) {
 			Replicas: &initialReplicas,
 			Selector: &metav1.LabelSelector{
 				MatchLabels: map[string]string{
-					PausePodLabel:      PausePodLabelValue,
+					PausePodLabel: PausePodLabelValue,
 					RunnerIDLabel: "test-runner",
 				},
 			},
 			Template: api.PodTemplateSpec{
 				ObjectMeta: metav1.ObjectMeta{
 					Labels: map[string]string{
-						PausePodLabel:      PausePodLabelValue,
+						PausePodLabel: PausePodLabelValue,
 						RunnerIDLabel: "test-runner",
 					},
 				},
@@ -438,7 +438,7 @@ func TestPausePodManager_Reconcile_ScalesDown(t *testing.T) {
 			Name:      "runner-pause-test-runner-stestsystem",
 			Namespace: "default",
 			Labels: map[string]string{
-				PausePodLabel:      PausePodLabelValue,
+				PausePodLabel: PausePodLabelValue,
 				RunnerIDLabel: "test-runner",
 			},
 		},
@@ -446,14 +446,14 @@ func TestPausePodManager_Reconcile_ScalesDown(t *testing.T) {
 			Replicas: &initialReplicas,
 			Selector: &metav1.LabelSelector{
 				MatchLabels: map[string]string{
-					PausePodLabel:      PausePodLabelValue,
+					PausePodLabel: PausePodLabelValue,
 					RunnerIDLabel: "test-runner",
 				},
 			},
 			Template: api.PodTemplateSpec{
 				ObjectMeta: metav1.ObjectMeta{
 					Labels: map[string]string{
-						PausePodLabel:      PausePodLabelValue,
+						PausePodLabel: PausePodLabelValue,
 						RunnerIDLabel: "test-runner",
 					},
 				},
@@ -497,7 +497,7 @@ func TestPausePodManager_Reconcile_NoOpWhenAtTarget(t *testing.T) {
 			Name:      "runner-pause-test-runner-stestsystem",
 			Namespace: "default",
 			Labels: map[string]string{
-				PausePodLabel:      PausePodLabelValue,
+				PausePodLabel: PausePodLabelValue,
 				RunnerIDLabel: "test-runner",
 			},
 		},
@@ -505,14 +505,14 @@ func TestPausePodManager_Reconcile_NoOpWhenAtTarget(t *testing.T) {
 			Replicas: &initialReplicas,
 			Selector: &metav1.LabelSelector{
 				MatchLabels: map[string]string{
-					PausePodLabel:      PausePodLabelValue,
+					PausePodLabel: PausePodLabelValue,
 					RunnerIDLabel: "test-runner",
 				},
 			},
 			Template: api.PodTemplateSpec{
 				ObjectMeta: metav1.ObjectMeta{
 					Labels: map[string]string{
-						PausePodLabel:      PausePodLabelValue,
+						PausePodLabel: PausePodLabelValue,
 						RunnerIDLabel: "test-runner",
 					},
 				},
@@ -713,10 +713,10 @@ func TestCleanupOrphanedDeployments(t *testing.T) {
 	log := logrus.NewEntry(logrus.New())
 
 	tests := []struct {
-		name                string
-		deployments         []*appsv1.Deployment
-		expectedDeleted     []string
-		expectedRemaining   []string
+		name              string
+		deployments       []*appsv1.Deployment
+		expectedDeleted   []string
+		expectedRemaining []string
 	}{
 		{
 			name:              "no deployments",

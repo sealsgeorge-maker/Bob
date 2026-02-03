@@ -449,8 +449,8 @@ func (m *PausePodManager) buildDeployment(replicas int32) *appsv1.Deployment {
 
 	labels := map[string]string{
 		PausePodLabel: PausePodLabelValue,
-		RunnerIDLabel:    m.config.RunnerID,
-		SystemIDLabel:    m.config.SystemID,
+		RunnerIDLabel: m.config.RunnerID,
+		SystemIDLabel: m.config.SystemID,
 	}
 
 	deployment := &appsv1.Deployment{

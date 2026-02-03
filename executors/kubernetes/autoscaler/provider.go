@@ -42,7 +42,7 @@ func NewProvider(ep common.ExecutorProvider) *Provider {
 		newKubeClient: func(c *restclient.Config) (kubernetes.Interface, error) {
 			return kubernetes.NewForConfig(c)
 		},
-		getKubeConfig:    getKubeConfig,
+		getKubeConfig: getKubeConfig,
 	}
 }
 
