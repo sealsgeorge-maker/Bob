@@ -356,6 +356,8 @@ func TestMachineProvider_CollectAllMachines(t *testing.T) {
 }
 
 func TestDockerMachineShutdownDrain_GetConcurrency(t *testing.T) {
+	t.Parallel()
+
 	tests := map[string]struct {
 		config   common.DockerMachineShutdownDrain
 		expected int
@@ -378,6 +380,8 @@ func TestDockerMachineShutdownDrain_GetConcurrency(t *testing.T) {
 }
 
 func TestDockerMachineShutdownDrain_GetMaxRetries(t *testing.T) {
+	t.Parallel()
+
 	tests := []struct {
 		name     string
 		config   common.DockerMachineShutdownDrain
@@ -403,6 +407,8 @@ func TestDockerMachineShutdownDrain_GetMaxRetries(t *testing.T) {
 }
 
 func TestDockerMachineShutdownDrain_GetRetryBackoff(t *testing.T) {
+	t.Parallel()
+
 	tests := []struct {
 		name     string
 		config   common.DockerMachineShutdownDrain
@@ -428,6 +434,8 @@ func TestDockerMachineShutdownDrain_GetRetryBackoff(t *testing.T) {
 }
 
 func TestDockerMachineShutdownDrain_IsEnabled(t *testing.T) {
+	t.Parallel()
+
 	tests := []struct {
 		name     string
 		config   common.DockerMachineShutdownDrain
