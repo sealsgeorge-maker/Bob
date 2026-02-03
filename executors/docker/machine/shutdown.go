@@ -59,12 +59,15 @@ func (m *machineProvider) drainMachinePool(ctx context.Context, config *common.D
 		mu           sync.Mutex
 	)
 
+	defer func() {
+		wg.Wait()
+		m.logDrainResults(logger, successCount, failCount, len(machines))
+	}()
+
 	for _, details := range machines {
 		select {
 		case <-ctx.Done():
 			logger.Warn("Drain operation cancelled or timed out")
-			wg.Wait()
-			m.logDrainResults(logger, successCount, failCount, len(machines))
 			return
 		case sem <- struct{}{}:
 			wg.Add(1)
@@ -84,9 +87,6 @@ func (m *machineProvider) drainMachinePool(ctx context.Context, config *common.D
 			}(details)
 		}
 	}
-
-	wg.Wait()
-	m.logDrainResults(logger, successCount, failCount, len(machines))
 }
 
 func (m *machineProvider) collectAllMachines() []*machineDetails {
