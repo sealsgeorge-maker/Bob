@@ -29,12 +29,14 @@ const (
 	// Set to -1 so pause pods are preempted by any normal pods (priority 0).
 	DefaultPriorityClassValue = -1
 
-	// PausePodLabelKey is the label used to identify pause pods managed by this controller.
-	PausePodLabelKey = "gitlab.com/pause-pod"
+	// PausePodLabel is the label used to identify pause pods managed by this controller.
+	PausePodLabel = "runner.gitlab.com/pause-pod"
 	// PausePodLabelValue is the value for the pause pod label.
 	PausePodLabelValue = "true"
-	// PausePodRunnerIDLabel identifies which runner owns the pause pod.
-	PausePodRunnerIDLabel = "gitlab.com/runner-id"
+	// RunnerIDLabel identifies which runner token owns the pause pod.
+	RunnerIDLabel = "runner.gitlab.com/id-short"
+	// SystemIDLabel identifies the runner instance (for multiple processes sharing a token).
+	SystemIDLabel = "runner.gitlab.com/system-id"
 
 	// HeartbeatAnnotation stores the last heartbeat timestamp for orphan detection.
 	HeartbeatAnnotation = "gitlab.com/heartbeat"
@@ -54,8 +56,10 @@ const (
 type PausePodManagerConfig struct {
 	// Namespace where pause pods are created.
 	Namespace string
-	// RunnerID uniquely identifies this runner instance.
+	// RunnerID is the short runner token identifier.
 	RunnerID string
+	// SystemID uniquely identifies this runner instance.
+	SystemID string
 	// MaxPausePods limits the number of pause pods. 0 means unlimited.
 	MaxPausePods int
 	// Image for pause pods. Defaults to DefaultPausePodImage.
@@ -184,7 +188,7 @@ func (m *PausePodManager) getActiveJobs() int {
 }
 
 func (m *PausePodManager) deploymentName() string {
-	return fmt.Sprintf("runner-pause-%s", dns.MakeRFC1123Compatible(m.config.RunnerID))
+	return fmt.Sprintf("runner-pause-%s", dns.MakeRFC1123Compatible(m.config.RunnerID+"-"+m.config.SystemID))
 }
 
 func (m *PausePodManager) reconcile(ctx context.Context) {
@@ -443,8 +447,9 @@ func (m *PausePodManager) buildDeployment(replicas int32) *appsv1.Deployment {
 	}
 
 	labels := map[string]string{
-		PausePodLabelKey:      PausePodLabelValue,
-		PausePodRunnerIDLabel: m.config.RunnerID,
+		PausePodLabel: PausePodLabelValue,
+		RunnerIDLabel:    m.config.RunnerID,
+		SystemIDLabel:    m.config.SystemID,
 	}
 
 	deployment := &appsv1.Deployment{
@@ -521,7 +526,7 @@ func int64Ptr(i int64) *int64 {
 func CleanupOrphanedDeployments(ctx context.Context, client kubernetes.Interface, namespace string, log logrus.FieldLogger) error {
 	// kubeAPI: apps/deployments, list, kubernetes.autoscaler
 	deployments, err := client.AppsV1().Deployments(namespace).List(ctx, metav1.ListOptions{
-		LabelSelector: PausePodLabelKey + "=" + PausePodLabelValue,
+		LabelSelector: PausePodLabel + "=" + PausePodLabelValue,
 	})
 	if err != nil {
 		return err

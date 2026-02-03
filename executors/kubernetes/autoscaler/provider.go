@@ -191,7 +191,8 @@ func (p *Provider) createManager(config *common.RunnerConfig) (*PausePodManager,
 
 	managerConfig := PausePodManagerConfig{
 		Namespace:          k8sConfig.Namespace,
-		RunnerID:           config.ShortDescription() + "-" + config.GetSystemID(),
+		RunnerID:           config.ShortDescription(),
+		SystemID:           config.GetSystemID(),
 		MaxPausePods:       autoscalerConfig.MaxPausePods,
 		Image:              autoscalerConfig.PausePodImage,
 		PriorityClassName:  priorityClassName,
