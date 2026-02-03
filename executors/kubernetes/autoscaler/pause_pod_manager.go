@@ -15,6 +15,8 @@ import (
 	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/client-go/kubernetes"
+
+	"gitlab.com/gitlab-org/gitlab-runner/helpers/dns"
 )
 
 const (
@@ -171,7 +173,7 @@ func (m *PausePodManager) getActiveJobs() int {
 }
 
 func (m *PausePodManager) deploymentName() string {
-	return fmt.Sprintf("runner-pause-%s", m.config.RunnerID)
+	return fmt.Sprintf("runner-pause-%s", dns.MakeRFC1123Compatible(m.config.RunnerID))
 }
 
 func (m *PausePodManager) reconcile(ctx context.Context) {

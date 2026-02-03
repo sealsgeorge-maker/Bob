@@ -112,11 +112,12 @@ func TestPausePodManager_DeploymentName(t *testing.T) {
 
 	manager, err := NewPausePodManager(client, PausePodManagerConfig{
 		Namespace: "default",
-		RunnerID:  "my-runner-123",
+		RunnerID:  "Wg8IWvTxZ",
 	}, log, nil)
 	require.NoError(t, err)
 
-	assert.Equal(t, "runner-pause-my-runner-123", manager.deploymentName())
+	// Runner IDs are lowercased to comply with RFC 1123
+	assert.Equal(t, "runner-pause-wg8iwvtxz", manager.deploymentName())
 }
 
 func TestPausePodManager_BuildDeployment(t *testing.T) {
