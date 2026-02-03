@@ -422,6 +422,7 @@ func (m *PausePodManager) updateHeartbeat(ctx context.Context) error {
 	}
 	deployment.Annotations[HeartbeatAnnotation] = time.Now().UTC().Format(time.RFC3339)
 
+	// kubeAPI: apps/deployments, update, kubernetes.autoscaler
 	_, err = m.client.AppsV1().Deployments(m.config.Namespace).Update(ctx, deployment, metav1.UpdateOptions{})
 	if err != nil {
 		return err

@@ -386,6 +386,10 @@ func groupPermissions(comment *ast.Comment, permissions PermissionsGroup) {
 
 		if verbIndex != -1 {
 			permissions[resource][verbIndex].ConfigFlags = append(permissions[resource][verbIndex].ConfigFlags, featureFlags...)
+			// Dedupe config flags
+			permissions[resource][verbIndex].ConfigFlags = lo.UniqBy(permissions[resource][verbIndex].ConfigFlags, func(cf configFlag) string {
+				return cf.String()
+			})
 		} else {
 			permissions[resource] = append(permissions[resource], verb{
 				Verb:        v,
