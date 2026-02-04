@@ -9,8 +9,6 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/secretsmanager"
 	"github.com/stretchr/testify/assert"
 	mock "github.com/stretchr/testify/mock"
-
-	"gitlab.com/gitlab-org/gitlab-runner/common"
 )
 
 // Helper function to create a string pointer
@@ -100,13 +98,10 @@ func TestNewAWSSecretsManager(t *testing.T) {
 	assert.NoError(t, err)
 	assert.NotNil(t, manager)
 	assert.NotNil(t, manager.client)
+	assert.NotEmpty(t, manager.client.(*secretsmanager.Client).Options().AppID)
 }
 
 func TestNewWebIdentityRoleProvider(t *testing.T) {
 	provider := NewWebIdentityRoleProvider("some-region", "arn:aws:iam::123456789012:role/test", "token", "sessionName")
 	assert.NotNil(t, provider)
-}
-
-func TestAWSSecretsVersion(t *testing.T) {
-	assert.NotEmpty(t, common.AppVersion.Version)
 }
