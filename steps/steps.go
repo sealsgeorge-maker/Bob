@@ -1,6 +1,7 @@
 package steps
 
 import (
+	"errors"
 	"fmt"
 	"strconv"
 
@@ -10,6 +11,14 @@ import (
 
 	"gitlab.com/gitlab-org/gitlab-runner/common/spec"
 )
+
+// ErrNoStepRunnerButOkay is returned from Connect() in a edge-case scenario
+// where we cannot establish a connection to the step-runner, but that's okay.
+//
+// This can occur with the Docker executor, where the container that we thought
+// was going to bring up the step-runner didn't do, but in fact executed code
+// in the container itself and then terminated.
+var ErrNoStepRunnerButOkay = errors.New("no step runner but okay")
 
 func NewRequest(jobInfo JobInfo, steps []schema.Step) (*client.RunRequest, error) {
 	preambleSteps, err := addStepsPreamble(steps)
