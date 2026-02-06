@@ -37,7 +37,6 @@ import (
 	"gitlab.com/gitlab-org/gitlab-runner/log"
 	"gitlab.com/gitlab-org/gitlab-runner/network"
 	"gitlab.com/gitlab-org/gitlab-runner/session"
-	"gitlab.com/gitlab-org/gitlab-runner/steps"
 )
 
 const (
@@ -971,7 +970,6 @@ func (mr *RunCommand) processBuildOnRunner(
 	}
 	build.Session = buildSession
 	build.ArtifactUploader = mr.network.UploadRawArtifacts
-	build.ExecuteStepFn = steps.Execute
 
 	trace.SetDebugModeEnabled(build.IsDebugModeEnabled())
 
@@ -1004,11 +1002,11 @@ func (mr *RunCommand) processBuildOnRunner(
 			mr.usageLoggerStore(common.UsageLogRecordFrom(runner, build))
 		}
 	}()
-
-	// Process the same runner by different worker again
-	// to speed up taking the builds
-	mr.requeueRunner(runner, runners)
-
+	if !runner.GetStrictCheckInterval() {
+		// Process the same runner by different worker again
+		// to speed up taking the builds
+		mr.requeueRunner(runner, runners)
+	}
 	// Process a build
 	return build.Run(mr.configfile.Config(), trace)
 }

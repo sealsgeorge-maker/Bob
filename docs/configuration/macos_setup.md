@@ -26,8 +26,8 @@ Before you begin:
 
 ## Change the system shell to Bash
 
-Newer versions of macOS ship with Zsh as the default shell.
-You must change it to Bash.
+Newer versions of macOS use Zsh as the default shell. However, the runner's shell executor requires
+Bash to ensure CI/CD scripts execute correctly because many use Bash-specific syntax and features.
 
 1. Connect to your machine and determine the default shell:
 
@@ -116,7 +116,7 @@ When you create and register the runner:
 After you register the runner, a success message displays in the command-line:
 
 ```shell
-> Runner registered successfully. Feel free to start it, but if it's running already the config should be automatically reloaded!
+Runner registered successfully. Feel free to start it, but if it's running already the config should be automatically reloaded!
 ```
 
 To view the runner:
