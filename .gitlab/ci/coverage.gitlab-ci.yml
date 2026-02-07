@@ -16,9 +16,13 @@ test coverage report:
       optional: true
     - job: windows 21H2 integration tests
       optional: true
+    - job: windows 25H2 arm64 integration tests
+      optional: true
     - job: windows 1809 unit tests
       optional: true
     - job: windows 21H2 unit tests
+      optional: true
+    - job: windows 25H2 arm64 unit tests
       optional: true
   script:
     - make cobertura_report
