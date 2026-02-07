@@ -17,9 +17,58 @@ import (
 
 	clihelpers "gitlab.com/gitlab-org/golang-cli-helpers"
 
+	"gitlab.com/gitlab-org/gitlab-runner/common/spec"
 	"gitlab.com/gitlab-org/gitlab-runner/helpers/featureflags"
 	"gitlab.com/gitlab-org/gitlab-runner/helpers/process"
 )
+
+func TestCacheGCSConfig_UniverseDomain(t *testing.T) {
+	tests := map[string]struct {
+		config         string
+		expectedDomain string
+		validateConfig func(t *testing.T, config *Config)
+	}{
+		"universe domain not set": {
+			config: `
+[[runners]]
+	[runners.cache.gcs]
+		BucketName = "test-bucket"
+`,
+			expectedDomain: "",
+		},
+		"universe domain set to googleapis.com": {
+			config: `
+[[runners]]
+	[runners.cache.gcs]
+		BucketName = "test-bucket"
+		UniverseDomain = "googleapis.com"
+`,
+			expectedDomain: "googleapis.com",
+		},
+		"universe domain set to custom universe": {
+			config: `
+[[runners]]
+	[runners.cache.gcs]
+		BucketName = "test-bucket"
+		UniverseDomain = "custom.universe.com"
+`,
+			expectedDomain: "custom.universe.com",
+		},
+	}
+
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			cfg := NewConfig()
+			_, err := toml.Decode(tt.config, cfg)
+			assert.NoError(t, err)
+
+			require.Len(t, cfg.Runners, 1)
+			require.NotNil(t, cfg.Runners[0].Cache)
+			require.NotNil(t, cfg.Runners[0].Cache.GCS)
+			assert.Equal(t, tt.expectedDomain, cfg.Runners[0].Cache.GCS.UniverseDomain)
+		})
+	}
+}
 
 func TestCacheS3Config_AuthType(t *testing.T) {
 	tests := map[string]struct {
@@ -1122,39 +1171,39 @@ func TestKubernetesHostAliases(t *testing.T) {
 func TestService_ToImageDefinition(t *testing.T) {
 	tests := map[string]struct {
 		service       Service
-		expectedImage Image
+		expectedImage spec.Image
 	}{
 		"empty service": {
 			service:       Service{},
-			expectedImage: Image{},
+			expectedImage: spec.Image{},
 		},
 		"only name": {
 			service:       Service{Name: "name"},
-			expectedImage: Image{Name: "name"},
+			expectedImage: spec.Image{Name: "name"},
 		},
 		"only alias": {
 			service:       Service{Alias: "alias"},
-			expectedImage: Image{Alias: "alias"},
+			expectedImage: spec.Image{Alias: "alias"},
 		},
 		"name and alias": {
 			service:       Service{Name: "name", Alias: "alias"},
-			expectedImage: Image{Name: "name", Alias: "alias"},
+			expectedImage: spec.Image{Name: "name", Alias: "alias"},
 		},
 		"only aliases": {
 			service:       Service{Alias: "alias-1 alias-2"},
-			expectedImage: Image{Alias: "alias-1 alias-2"},
+			expectedImage: spec.Image{Alias: "alias-1 alias-2"},
 		},
 		"name and aliases": {
 			service:       Service{Name: "name", Alias: "alias-1 alias-2"},
-			expectedImage: Image{Name: "name", Alias: "alias-1 alias-2"},
+			expectedImage: spec.Image{Name: "name", Alias: "alias-1 alias-2"},
 		},
 		"command specified": {
 			service:       Service{Name: "name", Command: []string{"executable", "param1", "param2"}},
-			expectedImage: Image{Name: "name", Command: []string{"executable", "param1", "param2"}},
+			expectedImage: spec.Image{Name: "name", Command: []string{"executable", "param1", "param2"}},
 		},
 		"entrypoint specified": {
 			service:       Service{Name: "name", Entrypoint: []string{"executable", "param3", "param4"}},
-			expectedImage: Image{Name: "name", Entrypoint: []string{"executable", "param3", "param4"}},
+			expectedImage: spec.Image{Name: "name", Entrypoint: []string{"executable", "param3", "param4"}},
 		},
 		"command and entrypoint specified": {
 			service: Service{
@@ -1162,7 +1211,7 @@ func TestService_ToImageDefinition(t *testing.T) {
 				Command:    []string{"executable", "param1", "param2"},
 				Entrypoint: []string{"executable", "param3", "param4"},
 			},
-			expectedImage: Image{
+			expectedImage: spec.Image{
 				Name:       "name",
 				Command:    []string{"executable", "param1", "param2"},
 				Entrypoint: []string{"executable", "param3", "param4"},
@@ -1170,7 +1219,7 @@ func TestService_ToImageDefinition(t *testing.T) {
 		},
 		"environment specified": {
 			service: Service{Name: "name", Environment: []string{"ENV1=value1", "ENV2=value2"}},
-			expectedImage: Image{Name: "name", Variables: JobVariables{
+			expectedImage: spec.Image{Name: "name", Variables: spec.Variables{
 				{Key: "ENV1", Value: "value1", Internal: true},
 				{Key: "ENV2", Value: "value2", Internal: true},
 			}},
@@ -2592,6 +2641,36 @@ func TestConfig_Masked(t *testing.T) {
 				},
 			},
 		},
+		"cache gcs universe domain": {
+			input: &Config{
+				Runners: []*RunnerConfig{
+					{
+						RunnerSettings: RunnerSettings{
+							Cache: &CacheConfig{
+								GCS: &CacheGCSConfig{
+									BucketName:     "test-bucket",
+									UniverseDomain: "googleapis.com",
+								},
+							},
+						},
+					},
+				},
+			},
+			expected: &Config{
+				Runners: []*RunnerConfig{
+					{
+						RunnerSettings: RunnerSettings{
+							Cache: &CacheConfig{
+								GCS: &CacheGCSConfig{
+									BucketName:     "test-bucket",
+									UniverseDomain: "googleapis.com",
+								},
+							},
+						},
+					},
+				},
+			},
+		},
 		"cache azure account key": {
 			input: &Config{
 				Runners: []*RunnerConfig{
@@ -3645,6 +3724,198 @@ func TestRunnerConfig_ValidateMachineOptionsWithName(t *testing.T) {
 			} else {
 				assert.NoError(t, err)
 			}
+		})
+	}
+}
+
+func TestParseVariable(t *testing.T) {
+	v, err := parseVariable("key=value=value2")
+	assert.NoError(t, err)
+	assert.Equal(t, spec.Variable{Key: "key", Value: "value=value2"}, v)
+}
+
+func TestInvalidParseVariable(t *testing.T) {
+	_, err := parseVariable("some_other_key")
+	assert.Error(t, err)
+}
+
+func TestRunnerCredentials_SameAs(t *testing.T) {
+	tests := map[string]struct {
+		c      *RunnerCredentials
+		other  *RunnerCredentials
+		result bool
+	}{
+		"same token and same URL": {
+			c: &RunnerCredentials{
+				URL:   "https://gitlab.com",
+				Token: "token123",
+			},
+			other: &RunnerCredentials{
+				URL:   "https://gitlab.com",
+				Token: "token123",
+			},
+			result: true,
+		},
+		"same token but different URL": {
+			c: &RunnerCredentials{
+				URL:   "https://gitlab.com",
+				Token: "token123",
+			},
+			other: &RunnerCredentials{
+				URL:   "https://gitlab.example.com",
+				Token: "token123",
+			},
+			result: false,
+		},
+		"different token but same URL": {
+			c: &RunnerCredentials{
+				URL:   "https://gitlab.com",
+				Token: "token123",
+			},
+			other: &RunnerCredentials{
+				URL:   "https://gitlab.com",
+				Token: "token456",
+			},
+			result: false,
+		},
+		"different token and different URL": {
+			c: &RunnerCredentials{
+				URL:   "https://gitlab.com",
+				Token: "token123",
+			},
+			other: &RunnerCredentials{
+				URL:   "https://gitlab.example.com",
+				Token: "token456",
+			},
+			result: false,
+		},
+		"same token, first URL is wildcard *": {
+			c: &RunnerCredentials{
+				URL:   "*",
+				Token: "token123",
+			},
+			other: &RunnerCredentials{
+				URL:   "https://gitlab.com",
+				Token: "token123",
+			},
+			result: true,
+		},
+		"same token, second URL is wildcard *": {
+			c: &RunnerCredentials{
+				URL:   "https://gitlab.com",
+				Token: "token123",
+			},
+			other: &RunnerCredentials{
+				URL:   "*",
+				Token: "token123",
+			},
+			result: true,
+		},
+		"same token, both URLs are wildcard *": {
+			c: &RunnerCredentials{
+				URL:   "*",
+				Token: "token123",
+			},
+			other: &RunnerCredentials{
+				URL:   "*",
+				Token: "token123",
+			},
+			result: true,
+		},
+		"same token, first URL is empty": {
+			c: &RunnerCredentials{
+				URL:   "",
+				Token: "token123",
+			},
+			other: &RunnerCredentials{
+				URL:   "https://gitlab.com",
+				Token: "token123",
+			},
+			result: true,
+		},
+		"same token, second URL is empty": {
+			c: &RunnerCredentials{
+				URL:   "https://gitlab.com",
+				Token: "token123",
+			},
+			other: &RunnerCredentials{
+				URL:   "",
+				Token: "token123",
+			},
+			result: true,
+		},
+		"same token, both URLs are empty": {
+			c: &RunnerCredentials{
+				URL:   "",
+				Token: "token123",
+			},
+			other: &RunnerCredentials{
+				URL:   "",
+				Token: "token123",
+			},
+			result: true,
+		},
+		"same token, empty and wildcard *": {
+			c: &RunnerCredentials{
+				URL:   "",
+				Token: "token123",
+			},
+			other: &RunnerCredentials{
+				URL:   "*",
+				Token: "token123",
+			},
+			result: true,
+		},
+		"different token, first URL is wildcard *": {
+			c: &RunnerCredentials{
+				URL:   "*",
+				Token: "token123",
+			},
+			other: &RunnerCredentials{
+				URL:   "https://gitlab.com",
+				Token: "token456",
+			},
+			result: false,
+		},
+		"different token, second URL is wildcard *": {
+			c: &RunnerCredentials{
+				URL:   "https://gitlab.com",
+				Token: "token123",
+			},
+			other: &RunnerCredentials{
+				URL:   "*",
+				Token: "token456",
+			},
+			result: false,
+		},
+		"same token, URLs differ only by trailing slash": {
+			c: &RunnerCredentials{
+				URL:   "https://gitlab.com",
+				Token: "token123",
+			},
+			other: &RunnerCredentials{
+				URL:   "https://gitlab.com/",
+				Token: "token123",
+			},
+			result: false,
+		},
+		"same token, URLs differ by protocol": {
+			c: &RunnerCredentials{
+				URL:   "http://gitlab.com",
+				Token: "token123",
+			},
+			other: &RunnerCredentials{
+				URL:   "https://gitlab.com",
+				Token: "token123",
+			},
+			result: false,
+		},
+	}
+
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			result := tt.c.SameAs(tt.other)
+			assert.Equal(t, tt.result, result, "SameAs should return %v for this case", tt.result)
 		})
 	}
 }

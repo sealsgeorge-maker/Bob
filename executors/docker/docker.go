@@ -29,6 +29,7 @@ import (
 
 	"gitlab.com/gitlab-org/gitlab-runner/common"
 	"gitlab.com/gitlab-org/gitlab-runner/common/buildlogger"
+	"gitlab.com/gitlab-org/gitlab-runner/common/spec"
 	"gitlab.com/gitlab-org/gitlab-runner/executors"
 	"gitlab.com/gitlab-org/gitlab-runner/executors/docker/internal/exec"
 	"gitlab.com/gitlab-org/gitlab-runner/executors/docker/internal/labels"
@@ -114,7 +115,19 @@ type executor struct {
 
 	projectUniqRandomizedName string
 
-	dockerConn *dockerConnection
+	dockerConn      *dockerConnection
+	dockerConnector dockerConnector
+
+	logConfig container.LogConfig
+}
+
+type dockerConnector func(ctx context.Context, options common.ExecutorPrepareOptions, executor *executor) error
+
+func (dc dockerConnector) Connect(ctx context.Context, options common.ExecutorPrepareOptions, executor *executor) error {
+	if dc == nil {
+		dc = connectDocker
+	}
+	return dc(ctx, options, executor)
 }
 
 type dockerTunnel struct {
@@ -242,7 +255,7 @@ func createDockerConnection(ctx context.Context, opts common.ExecutorPrepareOpti
 
 var version1_44 = version.Must(version.NewVersion("1.44"))
 
-func (e *executor) getServiceVariables(serviceDefinition common.Image) []string {
+func (e *executor) getServiceVariables(serviceDefinition spec.Image) []string {
 	variables := e.Build.GetAllVariables().PublicOrInternal()
 	variables = append(variables, serviceDefinition.Variables...)
 
@@ -252,7 +265,7 @@ func (e *executor) getServiceVariables(serviceDefinition common.Image) []string 
 func (e *executor) expandAndGetDockerImage(
 	imageName string,
 	allowedImages []string,
-	dockerOptions common.ImageDockerOptions,
+	dockerOptions spec.ImageDockerOptions,
 	imagePullPolicies []common.DockerPullPolicy,
 ) (*image.InspectResponse, error) {
 	imageName, err := e.expandImageName(imageName, allowedImages)
@@ -280,7 +293,7 @@ func (e *executor) getHelperImage() (*image.InspectResponse, error) {
 
 		e.BuildLogger.Println("Using helper image: ", imageNameFromConfig, " (overridden, default would be ", e.helperImageInfo, ")")
 
-		return e.pullManager.GetDockerImage(imageNameFromConfig, common.ImageDockerOptions{}, nil)
+		return e.pullManager.GetDockerImage(imageNameFromConfig, spec.ImageDockerOptions{}, nil)
 	}
 
 	e.BuildLogger.Debugln(fmt.Sprintf("Looking for prebuilt image %s...", e.helperImageInfo))
@@ -299,7 +312,7 @@ func (e *executor) getHelperImage() (*image.InspectResponse, error) {
 
 	// Fall back to getting image from registry
 	e.BuildLogger.Debugln(fmt.Sprintf("Loading image form registry: %s", e.helperImageInfo))
-	return e.pullManager.GetDockerImage(e.helperImageInfo.String(), common.ImageDockerOptions{}, nil)
+	return e.pullManager.GetDockerImage(e.helperImageInfo.String(), spec.ImageDockerOptions{}, nil)
 }
 
 func (e *executor) getLocalHelperImage() *image.InspectResponse {
@@ -418,14 +431,14 @@ func isInAllowedPrivilegedImages(image string, allowedPrivilegedImages []string)
 	return false
 }
 
-func (e *executor) isInPrivilegedServiceList(serviceDefinition common.Image) bool {
+func (e *executor) isInPrivilegedServiceList(serviceDefinition spec.Image) bool {
 	return isInAllowedPrivilegedImages(serviceDefinition.Name, e.Config.Docker.AllowedPrivilegedServices)
 }
 
 func (e *executor) createService(
 	serviceIndex int,
 	service, version, image string,
-	definition common.Image,
+	definition spec.Image,
 	linkNames []string,
 ) (*serviceInfo, error) {
 	if service == "" {
@@ -503,7 +516,7 @@ func (e *executor) createService(
 	}, nil
 }
 
-func platformForImage(image *image.InspectResponse, opts common.ImageExecutorOptions) *v1.Platform {
+func platformForImage(image *image.InspectResponse, opts spec.ImageExecutorOptions) *v1.Platform {
 	if image == nil || opts.Docker.Platform == "" {
 		return nil
 	}
@@ -558,16 +571,14 @@ func (e *executor) createHostConfigForService(imageIsPrivileged bool, devices []
 		Binds:         e.volumesManager.Binds(),
 		ShmSize:       e.Config.Docker.ShmSize,
 		Tmpfs:         e.Config.Docker.ServicesTmpfs,
-		LogConfig: container.LogConfig{
-			Type: "json-file",
-		},
-		Init: useInit,
+		LogConfig:     e.logConfig,
+		Init:          useInit,
 	}, nil
 }
 
 func (e *executor) createServiceContainerConfig(
 	service, version, serviceImageID string,
-	definition common.Image,
+	definition spec.Image,
 ) *container.Config {
 	labels := e.prepareContainerLabels(map[string]string{
 		"type":            labelServiceType,
@@ -731,7 +742,7 @@ func (e *executor) cleanupNetwork(ctx context.Context) error {
 	return e.networksManager.Cleanup(ctx)
 }
 
-func (e *executor) isInPrivilegedImageList(imageDefinition common.Image) bool {
+func (e *executor) isInPrivilegedImageList(imageDefinition spec.Image) bool {
 	return isInAllowedPrivilegedImages(imageDefinition.Name, e.Config.Docker.AllowedPrivilegedImages)
 }
 
@@ -744,7 +755,7 @@ type containerConfigurator interface {
 type defaultContainerConfigurator struct {
 	e                     *executor
 	containerType         string
-	imageDefinition       common.Image
+	imageDefinition       spec.Image
 	cmd                   []string
 	allowedInternalImages []string
 }
@@ -754,7 +765,7 @@ var _ containerConfigurator = &defaultContainerConfigurator{}
 func newDefaultContainerConfigurator(
 	e *executor,
 	containerType string,
-	imageDefinition common.Image,
+	imageDefinition spec.Image,
 	cmd,
 	allowedInternalImages []string,
 ) *defaultContainerConfigurator {
@@ -795,7 +806,7 @@ func (c *defaultContainerConfigurator) NetworkConfig(aliases []string) *network.
 
 func (e *executor) createContainer(
 	containerType string,
-	imageDefinition common.Image,
+	imageDefinition spec.Image,
 	allowedInternalImages []string,
 	cfgTor containerConfigurator,
 ) (*container.InspectResponse, error) {
@@ -854,7 +865,7 @@ func (e *executor) createContainer(
 
 func (e *executor) createContainerConfig(
 	containerType string,
-	imageDefinition common.Image,
+	imageDefinition spec.Image,
 	image *image.InspectResponse,
 	hostname string,
 	cmd []string,
@@ -901,7 +912,7 @@ func (e *executor) createContainerConfig(
 	return config, nil
 }
 
-func (e *executor) getBuildContainerUser(imageDefinition common.Image) (string, error) {
+func (e *executor) getBuildContainerUser(imageDefinition spec.Image) (string, error) {
 	// runner config takes precedence
 	user := e.Config.Docker.User
 	if user == "" {
@@ -991,12 +1002,10 @@ func (e *executor) createHostConfig(isBuildContainer, imageIsPrivileged bool) (*
 		Isolation:     isolation,
 		VolumeDriver:  e.Config.Docker.VolumeDriver,
 		VolumesFrom:   e.Config.Docker.VolumesFrom,
-		LogConfig: container.LogConfig{
-			Type: "json-file",
-		},
-		Tmpfs:   e.Config.Docker.Tmpfs,
-		Sysctls: e.Config.Docker.SysCtls,
-		Init:    useInit,
+		LogConfig:     e.logConfig,
+		Tmpfs:         e.Config.Docker.Tmpfs,
+		Sysctls:       e.Config.Docker.SysCtls,
+		Init:          useInit,
 	}, nil
 }
 
@@ -1129,7 +1138,7 @@ func (e *executor) expandImageName(imageName string, allowedInternalImages []str
 	return defaultDockerImage, nil
 }
 
-func (e *executor) overwriteEntrypoint(image *common.Image) []string {
+func (e *executor) overwriteEntrypoint(image *spec.Image) []string {
 	if len(image.Entrypoint) > 0 {
 		if !e.Config.Docker.DisableEntrypointOverwrite {
 			return image.Entrypoint
@@ -1141,7 +1150,7 @@ func (e *executor) overwriteEntrypoint(image *common.Image) []string {
 	return nil
 }
 
-func (e *executor) connectDocker(ctx context.Context, options common.ExecutorPrepareOptions) error {
+func connectDocker(ctx context.Context, options common.ExecutorPrepareOptions, e *executor) error {
 	_ = e.dockerConn.Close()
 
 	dockerConnection, err := createDockerConnection(ctx, options, e)
@@ -1340,7 +1349,16 @@ func (e *executor) Prepare(options common.ExecutorPrepareOptions) error {
 
 	e.AbstractExecutor.PrepareConfiguration(options)
 
-	err := e.connectDocker(e.Context, options)
+	var err error
+	e.logConfig, err = options.Config.Docker.GetLogConfig()
+	if err != nil {
+		return &common.BuildError{
+			Inner:         fmt.Errorf("creating docker log configuration: %w", err),
+			FailureReason: common.RunnerSystemFailure,
+		}
+	}
+
+	err = e.dockerConnector.Connect(e.Context, options, e)
 	if err != nil {
 		return err
 	}
@@ -1606,9 +1624,7 @@ func (e *executor) createHostConfigForServiceHealthCheck(service *serviceInfo) *
 		RestartPolicy: neverRestartPolicy,
 		ExtraHosts:    extraHosts,
 		NetworkMode:   e.networkMode,
-		LogConfig: container.LogConfig{
-			Type: "json-file",
-		},
+		LogConfig:     e.logConfig,
 	}
 }
 

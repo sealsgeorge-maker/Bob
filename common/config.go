@@ -23,6 +23,7 @@ import (
 	"sigs.k8s.io/yaml"
 
 	"github.com/BurntSushi/toml"
+	"github.com/docker/docker/api/types/container"
 	"github.com/docker/go-units"
 	"github.com/minio/minio-go/v7/pkg/s3utils"
 	"github.com/sirupsen/logrus"
@@ -32,6 +33,7 @@ import (
 	"k8s.io/apimachinery/pkg/util/intstr"
 
 	"gitlab.com/gitlab-org/gitlab-runner/common/config/runner"
+	"gitlab.com/gitlab-org/gitlab-runner/common/spec"
 	"gitlab.com/gitlab-org/gitlab-runner/helpers"
 	"gitlab.com/gitlab-org/gitlab-runner/helpers/docker"
 	"gitlab.com/gitlab-org/gitlab-runner/helpers/featureflags"
@@ -41,7 +43,7 @@ import (
 )
 
 type (
-	DockerPullPolicy string
+	DockerPullPolicy = spec.PullPolicy
 	DockerSysCtls    map[string]string
 )
 
@@ -309,6 +311,7 @@ type DockerConfig struct {
 	EnableIPv6                 bool                `toml:"enable_ipv6,omitempty" json:"enable_ipv6" long:"enable-ipv6" description:"Enable IPv6 for automatically created networks. This is only takes affect when the feature flag FF_NETWORK_PER_BUILD is enabled."`
 	Ulimit                     map[string]string   `toml:"ulimit,omitempty" json:"ulimit,omitempty" long:"ulimit" env:"DOCKER_ULIMIT" description:"Ulimit options for container"`
 	NetworkMTU                 int                 `toml:"network_mtu,omitempty" json:"network_mtu" long:"network-mtu" description:"MTU of the Docker network created for the job IFF the FF_NETWORK_PER_BUILD feature-flag was specified."`
+	LogOptions                 map[string]string   `toml:"log_options,omitempty" json:"log_options,omitempty" long:"log-options" env:"DOCKER_LOG_OPTIONS" description:"Log driver options for json-file logging"`
 }
 
 type InstanceConfig struct {
@@ -1154,8 +1157,8 @@ type Service struct {
 
 func (s *Service) Aliases() []string { return strings.Fields(strings.ReplaceAll(s.Alias, ",", " ")) }
 
-func (s *Service) ToImageDefinition() Image {
-	image := Image{
+func (s *Service) ToImageDefinition() spec.Image {
+	image := spec.Image{
 		Name:       s.Name,
 		Alias:      s.Alias,
 		Command:    s.Command,
@@ -1163,7 +1166,7 @@ func (s *Service) ToImageDefinition() Image {
 	}
 
 	for _, environment := range s.Environment {
-		if variable, err := ParseVariable(environment); err == nil {
+		if variable, err := parseVariable(environment); err == nil {
 			variable.Internal = true
 			image.Variables = append(image.Variables, variable)
 		}
@@ -1194,6 +1197,7 @@ type CacheGCSConfig struct {
 	CacheGCSCredentials
 	CredentialsFile string `toml:"CredentialsFile,omitempty" long:"credentials-file" env:"GOOGLE_APPLICATION_CREDENTIALS" description:"File with GCP credentials, containing AccessID and PrivateKey"`
 	BucketName      string `toml:"BucketName,omitempty" long:"bucket-name" env:"CACHE_GCS_BUCKET_NAME" description:"Name of the bucket where cache will be stored"`
+	UniverseDomain  string `toml:"UniverseDomain,omitempty" long:"universe-domain" env:"CACHE_GCS_UNIVERSE_DOMAIN" description:"Universe Domain for GCS requests (e.g., googleapis.com for public cloud, or a custom universe domain)"`
 }
 
 type CacheS3Config struct {
@@ -1298,13 +1302,14 @@ type RunnerSettings struct {
 }
 
 type RunnerConfig struct {
-	Name               string `toml:"name" json:"name" short:"name" long:"description" env:"RUNNER_NAME" description:"Runner name"`
-	Limit              int    `toml:"limit,omitzero" json:"limit" long:"limit" env:"RUNNER_LIMIT" description:"Maximum number of builds processed by this runner"`
-	OutputLimit        int    `toml:"output_limit,omitzero" long:"output-limit" env:"RUNNER_OUTPUT_LIMIT" description:"Maximum build trace size in kilobytes"`
-	RequestConcurrency int    `toml:"request_concurrency,omitzero" long:"request-concurrency" env:"RUNNER_REQUEST_CONCURRENCY" description:"Maximum concurrency for job requests" jsonschema:"min=1"`
+	Name                string `toml:"name" json:"name" short:"name" long:"description" env:"RUNNER_NAME" description:"Runner name"`
+	Limit               int    `toml:"limit,omitzero" json:"limit" long:"limit" env:"RUNNER_LIMIT" description:"Maximum number of builds processed by this runner"`
+	OutputLimit         int    `toml:"output_limit,omitzero" long:"output-limit" env:"RUNNER_OUTPUT_LIMIT" description:"Maximum build trace size in kilobytes"`
+	RequestConcurrency  int    `toml:"request_concurrency,omitzero" long:"request-concurrency" env:"RUNNER_REQUEST_CONCURRENCY" description:"Maximum concurrency for job requests" jsonschema:"min=1"`
+	StrictCheckInterval *bool  `toml:"strict_check_interval,omitzero" json:",omitempty" long:"strict-check-interval" env:"RUNNER_STRICT_CHECK_INTERVAL" description:"When you set StrictCheckInterval to true, the runner disables the faster-than-check_interval re-polling loop that occurs when a runner receives a job. Instead, the runner waits <check_interval> seconds before it polls again, even if additional jobs are available."`
 
-	UnhealthyRequestsLimit         int            `toml:"unhealthy_requests_limit,omitzero" long:"unhealthy-requests-limit" env:"RUNNER_UNHEALTHY_REQUESTS_LIMIT" description:"The number of 'unhealthy' responses to new job requests after which a runner worker will be disabled"`
-	UnhealthyInterval              *time.Duration `toml:"unhealthy_interval,omitzero" json:",omitempty" long:"unhealthy-interval" ENV:"RUNNER_UNHEALTHY_INTERVAL" description:"Duration for which a runner worker is disabled after exceeding the unhealthy requests limit. Supports syntax like '3600s', '1h30min' etc"`
+	UnhealthyRequestsLimit         int            `toml:"unhealthy_requests_limit,omitzero" long:"unhealthy-requests-limit" env:"RUNNER_UNHEALTHY_REQUESTS_LIMIT" description:"The number of unhealthy responses to new job requests after which a runner worker is turned off."`
+	UnhealthyInterval              *time.Duration `toml:"unhealthy_interval,omitzero" json:",omitempty" long:"unhealthy-interval" ENV:"RUNNER_UNHEALTHY_INTERVAL" description:"Duration that the runner worker is turned off after it exceeds the unhealthy requests limit. Supports syntax like '3600s' and '1h30min'."`
 	JobStatusFinalUpdateRetryLimit int            `toml:"job_status_final_update_retry_limit,omitzero" json:"job_status_final_update_retry_limit,omitzero" long:"job-status-final-update-retry-limit" env:"RUNNER_job_status_final_update_retry_limit" description:"The maximum number of times GitLab Runner can retry to push the final job status to the GitLab instance."`
 
 	SystemID       string    `toml:"-" json:",omitempty"`
@@ -1656,7 +1661,7 @@ func (c *DockerConfig) GetOomKillDisable() *bool {
 	return &c.OomKillDisable
 }
 
-func getExpandedServices(services []Service, vars JobVariables) []Service {
+func getExpandedServices(services []Service, vars spec.Variables) []Service {
 	result := []Service{}
 	for _, s := range services {
 		s.Name = vars.ExpandValue(s.Name)
@@ -1669,7 +1674,7 @@ func getExpandedServices(services []Service, vars JobVariables) []Service {
 // GetExpandedServices returns the executor-configured services, with the values expanded. This is necessary because
 // some of the values in service definition can point to job variables, so the final value is job-dependant.
 // See: https://gitlab.com/gitlab-org/gitlab-runner/-/issues/29499
-func (c *DockerConfig) GetExpandedServices(vars JobVariables) []Service {
+func (c *DockerConfig) GetExpandedServices(vars spec.Variables) []Service {
 	return getExpandedServices(c.Services, vars)
 }
 
@@ -1679,6 +1684,36 @@ func (c *DockerConfig) GetServicesLimit() int {
 	}
 
 	return *c.ServicesLimit
+}
+
+// GetLogConfig returns the LogConfig for build containers
+func (c *DockerConfig) GetLogConfig() (container.LogConfig, error) {
+	logConfig := container.LogConfig{
+		Type: "json-file",
+	}
+
+	if c == nil || len(c.LogOptions) == 0 {
+		return logConfig, nil
+	}
+
+	var invalidKeys []string
+	var allowedKeys = []string{"env", "labels"}
+
+	for key := range c.LogOptions {
+		if !slices.Contains(allowedKeys, key) {
+			invalidKeys = append(invalidKeys, key)
+		}
+	}
+
+	slices.Sort(invalidKeys) // to get stable error outputs
+
+	if len(invalidKeys) > 0 {
+		return logConfig, fmt.Errorf("invalid log options: only %q are allowed, but found: %q", allowedKeys, invalidKeys)
+	}
+
+	logConfig.Config = c.LogOptions
+
+	return logConfig, nil
 }
 
 func (c *KubernetesConfig) GetPollTimeout() int {
@@ -1981,7 +2016,7 @@ func (c *KubernetesConfig) GetHostAliases() []api.HostAlias {
 // GetExpandedServices returns the executor-configured services, with the values expanded. This is necessary because
 // some of the values in service definition can point to job variables, so the final value is job-dependant.
 // See: https://gitlab.com/gitlab-org/gitlab-runner/-/issues/29499
-func (c *KubernetesConfig) GetExpandedServices(vars JobVariables) []Service {
+func (c *KubernetesConfig) GetExpandedServices(vars spec.Variables) []Service {
 	return getExpandedServices(c.Services, vars)
 }
 
@@ -2130,7 +2165,13 @@ func (c *RunnerCredentials) Log() *logrus.Entry {
 }
 
 func (c *RunnerCredentials) SameAs(other *RunnerCredentials) bool {
-	return c.URL == other.URL && c.Token == other.Token
+	if c.Token != other.Token {
+		return false
+	}
+	if wildcardURL(c.URL) || wildcardURL(other.URL) {
+		return true
+	}
+	return c.URL == other.URL
 }
 
 func (c *RunnerConfig) String() string {
@@ -2173,13 +2214,21 @@ func (c *RunnerConfig) GetRequestConcurrency() int {
 	return max(1, c.RequestConcurrency)
 }
 
-func (c *RunnerConfig) GetVariables() JobVariables {
-	variables := JobVariables{
+func (c *RunnerConfig) GetStrictCheckInterval() bool {
+	if c.StrictCheckInterval == nil {
+		return false
+	}
+
+	return *c.StrictCheckInterval
+}
+
+func (c *RunnerConfig) GetVariables() spec.Variables {
+	variables := spec.Variables{
 		{Key: "CI_RUNNER_SHORT_TOKEN", Value: c.ShortDescription(), Public: true, Internal: true, File: false},
 	}
 
 	for _, environment := range c.Environment {
-		if variable, err := ParseVariable(environment); err == nil {
+		if variable, err := parseVariable(environment); err == nil {
 			variable.Internal = true
 			variables = append(variables, variable)
 		}
@@ -2607,4 +2656,27 @@ func expandSlotTemplate(template string, slot int) string {
 		}
 		return ""
 	})
+}
+
+func parseVariable(text string) (variable spec.Variable, err error) {
+	keyValue := strings.SplitN(text, "=", 2)
+	if len(keyValue) != 2 {
+		err = errors.New("missing =")
+		return
+	}
+	variable = spec.Variable{
+		Key:   keyValue[0],
+		Value: keyValue[1],
+	}
+	return
+}
+
+// wildcardURL checks if the URL is a wildcard URL
+func wildcardURL(url string) bool {
+	switch url {
+	case "", "*":
+		return true
+	default:
+		return false
+	}
 }

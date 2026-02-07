@@ -4,15 +4,31 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io"
 
 	"github.com/sirupsen/logrus"
+
 	"gitlab.com/gitlab-org/gitlab-runner/common/buildlogger"
+	"gitlab.com/gitlab-org/gitlab-runner/common/spec"
 )
 
 // ExecutorData is an empty interface representing free-form data
 // executor will use. Meant to be casted, e.g. virtual machine details.
 type ExecutorData interface{}
+
+// ExecutorDataLogger is an optional interface that ExecutorData implementations
+// can implement to provide executor-specific fields for structured logging.
+type ExecutorDataLogger interface {
+	LogFields() map[string]string
+}
+
+// GetExecutorLogFields extracts log fields from ExecutorData if it implements
+// ExecutorDataLogger, otherwise returns nil.
+func GetExecutorLogFields(data ExecutorData) map[string]string {
+	if l, ok := data.(ExecutorDataLogger); ok {
+		return l.LogFields()
+	}
+	return nil
+}
 
 // ExecutorCommand stores the script executor will run on a given stage.
 // If Predefined it will try to use already allocated resources.
@@ -77,10 +93,6 @@ type Executor interface {
 
 var ExecutorStepRunnerConnectNotSupported = fmt.Errorf("executor does not support step-runner connect")
 
-type Connector interface {
-	Connect(ctx context.Context) (io.ReadWriteCloser, error)
-}
-
 type ManagedExecutorProvider interface {
 	// Init initializes the executor provider.
 	//
@@ -131,7 +143,7 @@ type ExecutorProvider interface {
 // the job script, e.g. failed to create container, establish ssh connection.
 type BuildError struct {
 	Inner         error
-	FailureReason JobFailureReason
+	FailureReason spec.JobFailureReason
 	ExitCode      int
 }
 

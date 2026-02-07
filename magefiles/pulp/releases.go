@@ -6,15 +6,16 @@ import (
 	"net/http"
 	"os"
 	"slices"
-	"strings"
 	"time"
 
 	"github.com/samber/lo"
-	"gopkg.in/yaml.v3"
+	"go.yaml.in/yaml/v3"
 )
 
 const (
 	pulpReposURL = "https://gitlab.com/api/v4/projects/75880111/repository/files/repos%2Frunner.yaml/raw"
+	rpm          = "rpm"
+	deb          = "deb"
 )
 
 type (
@@ -43,19 +44,23 @@ type (
 )
 
 var (
-	dists    = []string{"rpm", "deb"}
+	dists    = []string{rpm, deb}
 	branches = []string{"stable", "unstable"}
 )
 
+var tokenHeaders = map[string]string{
+	"CI_JOB_TOKEN":  "JOB-TOKEN",
+	"PRIVATE_TOKEN": "PRIVATE-TOKEN",
+}
+
 func Releases(dist, branch string) ([]string, error) {
-	if !slices.Contains(dists, dist) {
-		return nil, fmt.Errorf("unsupported package type %q", dist)
+	if err := validateInputs(dist, branch); err != nil {
+		return nil, err
 	}
+	return releases(dist, branch)
+}
 
-	if !slices.Contains(branches, branch) {
-		return nil, fmt.Errorf("unsupported branch %q", branch)
-	}
-
+func releases(dist, branch string) ([]string, error) {
 	tokenType, tokenValue, err := getToken()
 	if err != nil {
 		return nil, err
@@ -67,6 +72,17 @@ func Releases(dist, branch string) ([]string, error) {
 	}
 
 	return releasesForDistBranch(dist, branch, config), nil
+}
+
+func validateInputs(pkgType, branch string) error {
+	if !slices.Contains(dists, pkgType) {
+		return fmt.Errorf("unsupported package type %q", pkgType)
+	}
+
+	if !slices.Contains(branches, branch) {
+		return fmt.Errorf("unsupported branch %q", branch)
+	}
+	return nil
 }
 
 func firstEnv(envs ...string) (string, string, bool) {
@@ -88,7 +104,8 @@ func getToken() (string, string, error) {
 		return "", "", fmt.Errorf("%s cannot be empty", tokenType)
 	}
 
-	tokenType = strings.ReplaceAll(tokenType, "_", "-")
+	// Translate token type to required headers
+	tokenType = tokenHeaders[tokenType]
 
 	return tokenType, tokenValue, nil
 }
@@ -104,9 +121,9 @@ func releasesForDistBranch(dist, branch string, config *pulpConfig) []string {
 
 	var repos []pulpRepository
 	switch dist {
-	case "deb":
+	case deb:
 		repos = release.Repositories.Deb
-	case "rpm":
+	case rpm:
 		repos = release.Repositories.Rpm
 	}
 
