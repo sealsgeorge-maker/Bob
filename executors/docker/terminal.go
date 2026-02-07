@@ -56,16 +56,20 @@ func (s *commandExecutor) TerminalConnect() (terminalsession.Conn, error) {
 	// look at https://gitlab.com/gitlab-org/gitlab-ce/issues/50384#proposal and
 	// https://gitlab.com/gitlab-org/gitlab-terminal/issues/4
 
-	// Due to issue number 3636, https://gitlab.com/gitlab-org/gitlab-runner/-/issues/3636
-	// I declared a new variable called shell_entrypoint that will the value of terminalConn.shell
-	// when the container will use Pwsh/PowerShell shell, we'll change shell_entrypoint
-	// var shell_entrypoint string;
-
 	timeout := s.terminalWaitForContainerTimeout
 	if timeout == 0 {
 		timeout = waitForContainerTimeout
 	}
 	containerID, err := s.watchForRunningBuildContainer(time.Now().Add(timeout))
+	if err != nil {
+		return nil, err
+	}
+
+	interactiveTerminalInfo := *s.Shell()
+	interactiveTerminalInfo.Type = common.InteractiveShell
+
+	interactiveShell, err := common.GetShellConfiguration(interactiveTerminalInfo)
+
 	if err != nil {
 		return nil, err
 	}
@@ -79,8 +83,7 @@ func (s *commandExecutor) TerminalConnect() (terminalsession.Conn, error) {
 		executor:    s,
 		client:      s.dockerConn,
 		containerID: containerID,
-		shell:       s.BuildShell.DockerCommand,
-		shellType:   common.InteractiveShell,
+		shell:       interactiveShell.DockerCommand,
 	}, nil
 }
 
@@ -93,7 +96,6 @@ type terminalConn struct {
 	client      docker.Client
 	containerID string
 	shell       []string
-	shellType   common.ShellType
 }
 
 func (t terminalConn) Start(w http.ResponseWriter, r *http.Request, timeoutCh, disconnectCh chan error) {

@@ -10,7 +10,6 @@ import (
 )
 
 type ShellConfiguration struct {
-	ShellType ShellType
 	Command   string
 	Arguments []string
 
