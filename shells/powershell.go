@@ -203,6 +203,7 @@ func PowershellDockerCmd(shell string, info common.ShellScriptInfo, preCmds ...s
 	if info.Type == common.InteractiveShell {
 		return []string{info.Shell}
 	}
+
 	return append([]string{shell}, stdinCmdArgs(shell, preCmds...)...)
 }
 

@@ -205,7 +205,7 @@ func (s *Session) newTerminalConn() (terminal.Conn, error) {
 		return nil, connectionInUseError{}
 	}
 
-	conn, err := s.interactiveTerminal.TerminalConnect() // This is when we are starting new interactive web terminal
+	conn, err := s.interactiveTerminal.TerminalConnect()
 	if err != nil {
 		return nil, err
 	}
