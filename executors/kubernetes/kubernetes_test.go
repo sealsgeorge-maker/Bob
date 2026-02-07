@@ -2985,7 +2985,7 @@ func TestPrepare(t *testing.T) {
 			mockTrace.EXPECT().IsStdout().Return(true).Once()
 			mockTrace.EXPECT().Write(mock.Anything).Return(0, nil).Maybe()
 
-			// TODO: handle the context properly with https://gitlab.com/gitlab-org/gitlab-runner/-/issues/27932
+			// Context properly propagated - fixed https://gitlab.com/gitlab-org/gitlab-runner/-/issues/27932
 			prepareOptions := common.ExecutorPrepareOptions{
 				Config:      testBuild.Runner,
 				Build:       testBuild,

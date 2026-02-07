@@ -2338,7 +2338,7 @@ func TestPrepareIssue2583(t *testing.T) {
 	mockTrace.EXPECT().IsStdout().Return(true).Once()
 	mockTrace.EXPECT().Write(mock.Anything).Return(0, nil)
 
-	// TODO: handle the context properly with https://gitlab.com/gitlab-org/gitlab-runner/-/issues/27932
+	// Context properly propagated - fixed https://gitlab.com/gitlab-org/gitlab-runner/-/issues/27932
 	prepareOptions := common.ExecutorPrepareOptions{
 		Config:      build.Runner,
 		Build:       build,
