@@ -82,22 +82,20 @@ For more information, see:
 - [Long polling for runners](https://docs.gitlab.com/ci/runners/long_polling/)
 - [Workhorse configuration](https://docs.gitlab.com/development/workhorse/configuration/)
 
-**Symptoms:**
+Symptoms:
 
 - Jobs from some projects experience delays before starting (duration matches your GitLab instance long polling timeout)
 - Jobs from other projects run immediately
 - Warning message in runner logs: `CONFIGURATION: Long polling issues detected`
 
-**Common problematic scenarios:**
+Common problematic scenarios:
 
 - Worker starvation bottleneck: The `concurrent` setting is less than the number of runners (severe bottleneck)
 - Request bottleneck: Runners with `request_concurrency=1` cause job delays during long polling
 - Build limit bottleneck: Runners with low `limit` settings (≤2) combined with `request_concurrency=1`
 
-**Solution options:**
-
-GitLab Runner automatically detects the problem scenarios and provides tailored solutions in the warning messages.
-Common solutions include:
+GitLab Runner automatically detects the problem scenarios and provides tailored solutions in the
+warning messages. Common solutions include:
 
 - Increase the `concurrent` setting to exceed the number of runners.
 - Set the `request_concurrency` value for high-volume runners to a value higher than 1 (default is 1).
@@ -107,9 +105,9 @@ Common solutions include:
   see the [feature flags documentation](feature-flags.md).
 - Balance `limit` settings with expected job volume.
 
-**Example problematic configurations:**
+##### Example problematic configurations
 
-**Scenario 1: Worker starvation bottleneck**
+Scenario 1: Worker starvation bottleneck:
 
 ```toml
 concurrent = 2  # Only 2 concurrent workers
@@ -122,7 +120,7 @@ concurrent = 2  # Only 2 concurrent workers
   name = "runner-3"  # 3 runners, only 2 workers - severe bottleneck
 ```
 
-**Scenario 2: Request bottleneck**
+Scenario 2: Request bottleneck:
 
 ```toml
 concurrent = 4  # 4 workers available
@@ -133,7 +131,7 @@ concurrent = 4  # 4 workers available
   limit = 10               # Can handle 10 jobs, but only 1 request slot
 ```
 
-**Scenario 3: Build limit bottleneck**
+Scenario 3: Build limit bottleneck:
 
 ```toml
 concurrent = 4
@@ -145,7 +143,7 @@ concurrent = 4
   # Creates severe bottleneck: builds at capacity + request slot blocked by long polling
 ```
 
-**Example corrected configuration:**
+##### Example corrected configuration
 
 ```toml
 concurrent = 4  # Adequate worker capacity
@@ -339,7 +337,7 @@ adding `-p 8093:8093` to your [`docker run` command](../install/docker.md).
 Each `[[runners]]` section defines one runner.
 
 | Setting                               | Description                                                                                                                                                                                                                                                                                                                                                                                                 |
-|---------------------------------------|-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| ------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `name`                                | The runner's description. Informational only.                                                                                                                                                                                                                                                                                                                                                               |
 | `url`                                 | GitLab instance URL.                                                                                                                                                                                                                                                                                                                                                                                        |
 | `token`                               | The runner's authentication token, which is obtained during runner registration. [Not the same as the registration token](https://docs.gitlab.com/api/runners/#registration-and-authentication-tokens).                                                                                                                                                                                                     |
@@ -352,7 +350,8 @@ Each `[[runners]]` section defines one runner.
 | `builds_dir`                          | Absolute path to a directory where builds are stored in the context of the selected executor. For example, locally, Docker, or SSH.                                                                                                                                                                                                                                                                         |
 | `cache_dir`                           | Absolute path to a directory where build caches are stored in context of selected executor. For example, locally, Docker, or SSH. If the `docker` executor is used, this directory needs to be included in its `volumes` parameter.                                                                                                                                                                         |
 | `environment`                         | Append or overwrite environment variables.                                                                                                                                                                                                                                                                                                                                                                  |
-| `request_concurrency`                 | Limit number of concurrent requests for new jobs from GitLab. Default is `1`. For more information about how `concurrency` , `limit`, and `request_concurrency` interact to control job flow, see the [KB article on GitLab Runner concurrency tuning](https://support.gitlab.com/hc/en-us/articles/21324350882076-GitLab-Runner-Concurrency-Tuning-Understanding-request-concurrency).                      |
+| `request_concurrency`                 | Limit number of concurrent requests for new jobs from GitLab. Default is `1`. For more information about how `concurrency` , `limit`, and `request_concurrency` interact to control job flow, see the [KB article on GitLab Runner concurrency tuning](https://support.gitlab.com/hc/en-us/articles/21324350882076-GitLab-Runner-Concurrency-Tuning-Understanding-request-concurrency).                     |
+| `strict_check_interval`               | Under normal operation, when a runner polls for jobs and receives a job, it immediately re-polls for jobs until the number of jobs being processed matches `concurrent` or `limit`, or until no jobs are available. When you turn on `strict_check_interval`, the runner disables this faster-than-`check_interval` re-polling loop and strictly respects `check_interval`. Default is `false`.                    |
 | `output_limit`                        | Maximum build log size in kilobytes. Default is `4096` (4 MB).                                                                                                                                                                                                                                                                                                                                              |
 | `pre_get_sources_script`              | Commands to be executed on the runner before updating the Git repository and updating submodules. Use it to adjust the Git client configuration first, for example. To insert multiple commands, use a (triple-quoted) multi-line string or `\n` character.                                                                                                                                                 |
 | `post_get_sources_script`             | Commands to be executed on the runner after updating the Git repository and updating submodules. To insert multiple commands, use a (triple-quoted) multi-line string or `\n` character.                                                                                                                                                                                                                    |
@@ -431,7 +430,7 @@ When GitLab Runner starts with a URL containing the `/ci` suffix, it logs a warn
 WARNING: The runner URL contains a legacy '/ci' suffix. This suffix is deprecated and should be
 removed from the configuration. Git submodules may fail to clone with authentication errors if this
 suffix is present. Please update the 'url' field in your config.toml to remove the '/ci' suffix.
-See https://docs.gitlab.com/runner/configuration/advanced-configuration.html#legacy-ci-url-suffix for more information.
+See https://docs.gitlab.com/runner/configuration/advanced-configuration/#legacy-ci-url-suffix for more information.
 ```
 
 To resolve this warning, edit your `config.toml` file and remove the `/ci` suffix from the `url` field.
@@ -560,6 +559,7 @@ The following settings define the Docker container parameters. These settings ar
 | `hostname`                         |                                                  | Custom hostname for the Docker container. |
 | `image`                            | `"ruby:3.3"`                                     | The image to run jobs with. |
 | `links`                            | `["mysql_container:mysql"]`                      | Containers that should be linked with container that runs the job. |
+| `log_options`                      | `{"env": "GITLAB_CI_JOB_ID,GITLAB_CI_JOB_NAME", "labels": "com.gitlab.gitlab-runner.type"}` | Log driver options for Docker containers that use the `json-file` log driver. Only `env` and `labels` options are allowed. For more information, see [Docker log options](#docker-log-options). |
 | `memory`                           | `"128m"`                                         | The memory limit. A string. |
 | `memory_swap`                      | `"256m"`                                         | The total memory limit. A string. |
 | `memory_reservation`               | `"64m"`                                          | The memory soft limit. A string. |
@@ -646,6 +646,7 @@ Example:
   links = ["mysql_container:mysql"]
   allowed_images = ["ruby:*", "python:*", "php:*"]
   allowed_services = ["postgres:9", "redis:*", "mysql:*"]
+  log_options = { env = "GITLAB_CI_JOB_ID,GITLAB_CI_JOB_NAME", labels = "com.gitlab.gitlab-runner.type" }
   [runners.docker.ulimit]
     "rtprio" = "99"
   [[runners.docker.services]]
@@ -712,6 +713,50 @@ GitLab Runner 11.11 and later [mount the host directory](https://gitlab.com/gitl
 for the defined [services](https://docs.gitlab.com/ci/services/) as
 well.
 
+### Docker log options
+
+The `log_options` parameter allows you to configure Docker container log options for the `json-file` log driver.
+For security and compatibility reasons, only the `env` and `labels` options are supported.
+
+#### Supported log options
+
+- `env`: Comma-separated list of environment variable names to include in log entries
+- `labels`: Comma-separated list of container label names to include in log entries
+
+#### Configuration examples
+
+The following are some configuration examples:
+
+```toml
+[[runners]]
+  [runners.docker]
+    # Include specific environment variables in logs
+    log_options = { env = "GITLAB_CI_JOB_ID,GITLAB_CI_JOB_NAME,CI_PIPELINE_ID" }
+```
+
+```toml
+[[runners]]
+  [runners.docker]
+    # Include container labels in logs
+    log_options = { labels = "com.gitlab.gitlab-runner.type" }
+```
+
+```toml
+[[runners]]
+  [runners.docker]
+    # Include both environment variables and labels
+    log_options = { env = "GITLAB_CI_JOB_ID,GITLAB_CI_JOB_NAME", labels = "com.gitlab.gitlab-runner.type" }
+```
+
+#### Validation and error handling
+
+GitLab Runner validates log options during executor preparation. If you specify unsupported options
+such as `max-size`, `max-file`, or `compress`, the job fails immediately with a configuration error.
+
+The log options apply to the main job container and any service containers defined in your CI/CD configuration.
+
+For more information about Docker logging, see the [Docker `json-file` log driver documentation](https://docs.docker.com/config/containers/logging/json-file/).
+
 ### Use a private container registry
 
 To use private registries as a source of images for your jobs, configure authorization
@@ -759,11 +804,11 @@ precedence is taken into account:
 1. Credentials configured with `DOCKER_AUTH_CONFIG`.
 1. Credentials configured locally on the GitLab Runner host with `~/.docker/config.json`
    or `~/.dockercfg` files (for example, by running `docker login` on the host).
-1. Credentials sent by default with a job's payload (for example, credentials for the *integrated
-   registry* described earlier).
+1. Credentials sent by default with a job's payload (for example, credentials for the integrated
+   registry described earlier).
 
 The first credentials found for the registry are used. So for example,
-if you add credentials for the *integrated registry* with the
+if you add credentials for the integrated registry with the
 `DOCKER_AUTH_CONFIG` variable, then the default credentials are overridden.
 
 ## The `[runners.parallels]` section
@@ -1637,7 +1682,7 @@ Example `config.toml`:
 
 The following parameters define native support for Google Cloud Storage. For more information
 about these values, see the
-[Google Cloud Storage (GCS) authentication documentation](https://cloud.google.com/storage/docs/authentication#service_accounts).
+[Google Cloud Storage (GCS) authentication documentation](https://docs.cloud.google.com/storage/docs/authentication#service_accounts).
 
 | Parameter         | Type   | Description |
 |-------------------|--------|-------------|
@@ -1686,7 +1731,7 @@ When you use GitLab Runner with Google Cloud ADC, you typically use the default 
     BucketName = "runners-cache"
 ```
 
-If you use ADC, be sure that the service account that you use has the `iam.serviceAccounts.signBlob` permission. Typically this is done by granting the [Service Account Token Creator role](https://cloud.google.com/iam/docs/service-account-permissions#token-creator-role) to the service account.
+If you use ADC, be sure that the service account that you use has the `iam.serviceAccounts.signBlob` permission. Typically this is done by granting the [Service Account Token Creator role](https://docs.cloud.google.com/iam/docs/service-account-permissions#token-creator-role) to the service account.
 
 #### Workload Identity Federation for GKE
 

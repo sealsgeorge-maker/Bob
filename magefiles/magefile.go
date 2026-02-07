@@ -3,6 +3,9 @@
 package main
 
 import (
+	"log/slog"
+	"os"
+
 	"github.com/kelseyhightower/envconfig"
 	"github.com/magefile/mage/sh"
 )
@@ -13,6 +16,8 @@ type mageConfig struct {
 	Concurrency int
 	// DryRun if supplied and if the target allows will not perform any destructive or creative actions but just log instead
 	DryRun bool
+	// Verbose if applied will enable additional/debug logging
+	Verbose bool
 }
 
 var config mageConfig
@@ -23,6 +28,12 @@ func init() {
 	if config.Concurrency < 1 {
 		config.Concurrency = 1
 	}
+
+	level := slog.LevelInfo
+	if config.Verbose {
+		level = slog.LevelDebug
+	}
+	slog.SetDefault(slog.New(slog.NewTextHandler(os.Stdout, &slog.HandlerOptions{Level: level})))
 }
 
 // Generate runs go generate for all files in the magefiles directory

@@ -25,6 +25,7 @@ import (
 
 	"gitlab.com/gitlab-org/gitlab-runner/commands/internal/configfile"
 	"gitlab.com/gitlab-org/gitlab-runner/common"
+	"gitlab.com/gitlab-org/gitlab-runner/common/spec"
 	"gitlab.com/gitlab-org/gitlab-runner/helpers"
 	"gitlab.com/gitlab-org/gitlab-runner/helpers/certificate"
 	"gitlab.com/gitlab-org/gitlab-runner/helpers/featureflags"
@@ -36,7 +37,6 @@ import (
 	"gitlab.com/gitlab-org/gitlab-runner/log"
 	"gitlab.com/gitlab-org/gitlab-runner/network"
 	"gitlab.com/gitlab-org/gitlab-runner/session"
-	"gitlab.com/gitlab-org/gitlab-runner/steps"
 )
 
 const (
@@ -110,8 +110,9 @@ type RunCommand struct {
 
 	prometheusLogHook prometheus_helper.LogHook
 
-	failuresCollector    *prometheus_helper.FailuresCollector
-	apiRequestsCollector prometheus.Collector
+	failuresCollector      *prometheus_helper.FailuresCollector
+	apiRequestsCollector   prometheus.Collector
+	inputsMetricsCollector *spec.JobInputsMetricsCollector
 
 	sessionServer *session.Server
 
@@ -154,15 +155,16 @@ type RunCommand struct {
 
 func NewRunCommand(n common.Network, apiRequestsCollector prometheus.Collector) cli.Command {
 	cmd := &RunCommand{
-		ServiceName:          defaultServiceName,
-		network:              n,
-		apiRequestsCollector: apiRequestsCollector,
-		prometheusLogHook:    prometheus_helper.NewLogHook(),
-		failuresCollector:    prometheus_helper.NewFailuresCollector(),
-		healthHelper:         newHealthHelper(),
-		buildsHelper:         newBuildsHelper(),
-		runAt:                runAt,
-		reloadConfigInterval: common.ReloadConfigInterval,
+		ServiceName:            defaultServiceName,
+		network:                n,
+		apiRequestsCollector:   apiRequestsCollector,
+		inputsMetricsCollector: spec.NewJobInputsMetricsCollector(),
+		prometheusLogHook:      prometheus_helper.NewLogHook(),
+		failuresCollector:      prometheus_helper.NewFailuresCollector(),
+		healthHelper:           newHealthHelper(),
+		buildsHelper:           newBuildsHelper(),
+		runAt:                  runAt,
+		reloadConfigInterval:   common.ReloadConfigInterval,
 	}
 
 	return common.NewCommand("run", "run multi runner service", cmd)
@@ -670,6 +672,8 @@ func (mr *RunCommand) serveMetrics(mux *http.ServeMux) {
 	// Metrics about configuration file accessing
 	registry.MustRegister(mr.configfile.AccessCollector())
 	registry.MustRegister(mr)
+	// Metrics about job inputs interpolation
+	registry.MustRegister(mr.inputsMetricsCollector)
 	// Metrics about API connections
 	registry.MustRegister(mr.apiRequestsCollector)
 	// Metrics about jobs failures
@@ -966,7 +970,6 @@ func (mr *RunCommand) processBuildOnRunner(
 	}
 	build.Session = buildSession
 	build.ArtifactUploader = mr.network.UploadRawArtifacts
-	build.ExecuteStepFn = steps.Execute
 
 	trace.SetDebugModeEnabled(build.IsDebugModeEnabled())
 
@@ -999,11 +1002,11 @@ func (mr *RunCommand) processBuildOnRunner(
 			mr.usageLoggerStore(common.UsageLogRecordFrom(runner, build))
 		}
 	}()
-
-	// Process the same runner by different worker again
-	// to speed up taking the builds
-	mr.requeueRunner(runner, runners)
-
+	if !runner.GetStrictCheckInterval() {
+		// Process the same runner by different worker again
+		// to speed up taking the builds
+		mr.requeueRunner(runner, runners)
+	}
 	// Process a build
 	return build.Run(mr.configfile.Config(), trace)
 }
@@ -1077,13 +1080,16 @@ func (mr *RunCommand) createSession(provider common.ExecutorProvider) (*session.
 func (mr *RunCommand) requestJob(
 	runner *common.RunnerConfig,
 	sessionInfo *common.SessionInfo,
-) (common.JobTrace, *common.JobResponse, error) {
+) (common.JobTrace, *spec.Job, error) {
 	jobData, healthy := mr.doJobRequest(context.Background(), runner, sessionInfo)
 	mr.healthHelper.markHealth(runner, healthy)
 
 	if jobData == nil {
 		return nil, nil, nil
 	}
+
+	// Inject metrics collector into JobInputs
+	jobData.Inputs.SetMetricsCollector(mr.inputsMetricsCollector)
 
 	// Make sure to always close output
 	jobCredentials := &common.JobCredentials{
@@ -1143,7 +1149,7 @@ func (mr *RunCommand) doJobRequest(
 	ctx context.Context,
 	runner *common.RunnerConfig,
 	sessionInfo *common.SessionInfo,
-) (*common.JobResponse, bool) {
+) (*spec.Job, bool) {
 	// Terminate opened requests to GitLab when interrupt signal
 	// is broadcast.
 	ctx, cancelFn := context.WithCancel(ctx)

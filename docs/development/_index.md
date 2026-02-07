@@ -467,7 +467,7 @@ your own credentials, override the username using environment variables:
 
 ```shell
 export GITLAB_TEST_USERNAME="your-username"
-export GITLAB_TOKEN="your-personal-access-token"
+export GITLAB_TEST_TOKEN="your-personal-access-token"
 ```
 
 For example, to run the `TestGitIncludePaths` test:
@@ -519,4 +519,4 @@ you can use `cd $Env:RUNNER_SRC`.
 
 1. [Reviewing GitLab Runner merge requests](reviewing-gitlab-runner.md)
 1. [Add support for new Windows Version](add-windows-version.md)
-1. [Runner Group - Team Resources](https://handbook.gitlab.com/handbook/engineering/devops/ops/verify/runner/team-resources/#overview)
+1. [Runner Group - Team Resources](https://handbook.gitlab.com/handbook/engineering/devops/runner/team-resources/#overview)
