@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/docker/docker/api/types/container"
+	"gitlab.com/gitlab-org/gitlab-runner/common"
 	"gitlab.com/gitlab-org/gitlab-runner/common/buildlogger"
 	"gitlab.com/gitlab-org/gitlab-runner/helpers/docker"
 	terminalsession "gitlab.com/gitlab-org/gitlab-runner/session/terminal"
@@ -58,8 +59,7 @@ func (s *commandExecutor) TerminalConnect() (terminalsession.Conn, error) {
 	// Due to issue number 3636, https://gitlab.com/gitlab-org/gitlab-runner/-/issues/3636
 	// I declared a new variable called shell_entrypoint that will the value of terminalConn.shell
 	// when the container will use Pwsh/PowerShell shell, we'll change shell_entrypoint
-	// var shell_entrypoint string; 
-
+	// var shell_entrypoint string;
 
 	timeout := s.terminalWaitForContainerTimeout
 	if timeout == 0 {
@@ -80,6 +80,7 @@ func (s *commandExecutor) TerminalConnect() (terminalsession.Conn, error) {
 		client:      s.dockerConn,
 		containerID: containerID,
 		shell:       s.BuildShell.DockerCommand,
+		shellType:   common.InteractiveShell,
 	}, nil
 }
 
@@ -92,6 +93,7 @@ type terminalConn struct {
 	client      docker.Client
 	containerID string
 	shell       []string
+	shellType   common.ShellType
 }
 
 func (t terminalConn) Start(w http.ResponseWriter, r *http.Request, timeoutCh, disconnectCh chan error) {
@@ -100,8 +102,7 @@ func (t terminalConn) Start(w http.ResponseWriter, r *http.Request, timeoutCh, d
 		AttachStdin:  true,
 		AttachStderr: true,
 		AttachStdout: true,
-		Cmd:          []string{"powershell"},  // t.shell 
-		                                      // if t.shell will be equal to `[]string{"powershell"}` when using image/shell with powershell this will work
+		Cmd:          t.shell,
 	}
 
 	exec, err := t.client.ContainerExecCreate(t.ctx, t.containerID, execConfig)

@@ -10,6 +10,7 @@ import (
 )
 
 type ShellConfiguration struct {
+	ShellType ShellType
 	Command   string
 	Arguments []string
 
@@ -25,6 +26,7 @@ type ShellType int
 const (
 	NormalShell ShellType = iota
 	LoginShell
+	InteractiveShell
 )
 
 func (s *ShellConfiguration) String() string {
