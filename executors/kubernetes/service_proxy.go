@@ -24,6 +24,10 @@ func (s *executor) Pool() proxy.Pool {
 	return s.ProxyPool
 }
 
+func (s *executor) Stream(ctx context.Context, req *rest.Request) (io.ReadCloser, error) {
+	return req.Stream(ctx)
+}
+
 func (s *executor) newProxy(serviceName string, ports []proxy.Port) *proxy.Proxy {
 	return &proxy.Proxy{
 		Settings:          proxy.NewProxySettings(serviceName, ports),
@@ -62,7 +66,6 @@ func (s *executor) ProxyRequest(
 		proxyWSRequest(s, w, r, requestedURI, portSettings, settings, logger)
 		return
 	}
-
 	proxyHTTPRequest(s, w, r, requestedURI, portSettings, settings, logger)
 }
 
@@ -86,11 +89,13 @@ func (s *executor) serviceEndpointRequest(
 	verb, serviceName, requestedURI string,
 	port proxy.Port,
 ) (*rest.Request, error) {
+	fmt.Println("before scheme")
 	scheme, err := port.Scheme()
 	if err != nil {
 		return nil, err
 	}
 
+	fmt.Println("before kubeAPI")
 	// kubeAPI: ignore
 	result := s.kubeClient.CoreV1().RESTClient().Verb(verb).
 		Namespace(s.pod.Namespace).
@@ -138,6 +143,27 @@ func proxyWSRequest(
 	terminal.ProxyWebSocket(w, r, settings, serviceProxy)
 }
 
+func (s *executor) ExecuteHTTPRequest(ctx context.Context, w http.ResponseWriter, req *rest.Request, logger *logrus.Entry) {
+	fmt.Println("before stream")
+	body, err := s.Stream(ctx, req)
+	fmt.Println("after stream")
+	fmt.Println("body:", body)
+	fmt.Println("err:", err)
+
+	if err != nil {
+		message, code := handleProxyHTTPErr(err, logger)
+		w.WriteHeader(code)
+
+		if message != "" {
+			_, _ = fmt.Fprint(w, message)
+		}
+		return
+	}
+
+	w.WriteHeader(http.StatusOK)
+	_, _ = io.Copy(w, body)
+}
+
 func proxyHTTPRequest(
 	s *executor,
 	w http.ResponseWriter,
@@ -153,20 +179,7 @@ func proxyHTTPRequest(
 		http.Error(w, http.StatusText(http.StatusServiceUnavailable), http.StatusServiceUnavailable)
 		return
 	}
-
-	body, err := req.Stream(s.Context)
-	if err != nil {
-		message, code := handleProxyHTTPErr(err, logger)
-		w.WriteHeader(code)
-
-		if message != "" {
-			_, _ = fmt.Fprint(w, message)
-		}
-		return
-	}
-
-	w.WriteHeader(http.StatusOK)
-	_, _ = io.Copy(w, body)
+	s.ExecuteHTTPRequest(s.Context, w, req, logger)
 }
 
 func handleProxyHTTPErr(err error, logger *logrus.Entry) (string, int) {

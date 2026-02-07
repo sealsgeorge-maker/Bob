@@ -1,9 +1,13 @@
 package proxy
 
 import (
+	"context"
 	"errors"
+	"io"
 	"net/http"
 	"strconv"
+
+	"k8s.io/client-go/rest"
 )
 
 type Pool map[string]*Proxy
@@ -30,6 +34,7 @@ type Port struct {
 
 type Requester interface {
 	ProxyRequest(w http.ResponseWriter, r *http.Request, requestedURI, port string, settings *Settings)
+	Stream(ctx context.Context, req *rest.Request) (io.ReadCloser, error)
 }
 
 func NewPool() Pool {
