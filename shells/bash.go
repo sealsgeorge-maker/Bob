@@ -438,9 +438,9 @@ func (b *BashShell) GetEntrypointCommand(info common.ShellScriptInfo, probeFile 
 	return []string{"sh", "-c", script}
 }
 
-func (b *BashShell) bashDetectScript(loginShell bool) string {
+func (b *BashShell) bashDetectScript(useLoginShell bool) string {
 	args := ""
-	if loginShell {
+	if useLoginShell {
 		args = "-l"
 	}
 
@@ -453,11 +453,11 @@ func (b *BashShell) GetConfiguration(info common.ShellScriptInfo) (*common.Shell
 		CmdLine: b.Shell,
 	}
 
-	if info.Type == common.LoginShell {
+	if info.Type == common.LoginShell || info.Type == common.InteractiveShell {
 		script.CmdLine += " -l"
 		script.Arguments = []string{"-l"}
 	}
-	script.DockerCommand = []string{"sh", "-c", b.bashDetectScript(info.Type == common.LoginShell)}
+	script.DockerCommand = []string{"sh", "-c", b.bashDetectScript(info.Type == common.LoginShell || info.Type == common.InteractiveShell)}
 
 	if info.User == "" {
 		return script, nil
