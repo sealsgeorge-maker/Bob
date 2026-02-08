@@ -328,7 +328,7 @@ func TestPowershell_GetConfiguration(t *testing.T) {
 			require.NoError(t, err)
 			assert.Equal(t, tc.getExpectedArguments(tc.shell), shellConfig.Arguments)
 			assert.Equal(t, tc.expectedCommand, shellConfig.Command)
-			assert.Equal(t, PowershellDockerCmd(tc.shell), shellConfig.DockerCommand)
+			assert.Equal(t, PowershellDockerCmd(tc.shell, common.LoginShell), shellConfig.DockerCommand)
 			assert.Equal(t, tc.expectedCmdLine, shellConfig.CmdLine)
 			assert.Equal(t, tc.expectedPassFile, shellConfig.PassFile)
 			assert.Equal(t, "ps1", shellConfig.Extension)
@@ -339,7 +339,7 @@ func TestPowershell_GetConfiguration(t *testing.T) {
 func TestPowershellCmdArgs(t *testing.T) {
 	for _, tc := range []string{SNPwsh, SNPowershell} {
 		t.Run(tc, func(t *testing.T) {
-			args := PowershellDockerCmd(tc)
+			args := PowershellDockerCmd(tc, common.LoginShell)
 			assert.Equal(t, append([]string{tc}, stdinCmdArgs(tc)...), args)
 		})
 	}

@@ -199,9 +199,9 @@ func PowershellStageProcessesKillerScript(processId string) string {
 	return fmt.Sprintf(powershellStageProcessesKillerScript, processId)
 }
 
-func PowershellDockerCmd(shell string, info common.ShellScriptInfo, preCmds ...string) []string {
-	if info.Type == common.InteractiveShell {
-		return []string{info.Shell}
+func PowershellDockerCmd(shell string, shellType common.ShellType, preCmds ...string) []string {
+	if shellType == common.InteractiveShell {
+		return []string{shell}
 	}
 
 	return append([]string{shell}, stdinCmdArgs(shell, preCmds...)...)
@@ -688,7 +688,7 @@ func (b *PowerShell) GetEntrypointCommand(info common.ShellScriptInfo, probeFile
 	if probeFile != "" {
 		preCmds = append(preCmds, fmt.Sprintf("Out-File -Force -FilePath '%s'", probeFile))
 	}
-	return PowershellDockerCmd(b.Shell, info, preCmds...)
+	return PowershellDockerCmd(b.Shell, info.Type, preCmds...)
 }
 
 func (b *PowerShell) GetConfiguration(info common.ShellScriptInfo) (*common.ShellConfiguration, error) {
@@ -696,7 +696,7 @@ func (b *PowerShell) GetConfiguration(info common.ShellScriptInfo) (*common.Shel
 		Command:       b.Shell,
 		PassFile:      b.passAsFile(info),
 		Extension:     "ps1",
-		DockerCommand: PowershellDockerCmd(b.Shell, info),
+		DockerCommand: PowershellDockerCmd(b.Shell, info.Type),
 	}
 
 	if info.User != "" {
