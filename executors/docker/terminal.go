@@ -65,11 +65,9 @@ func (s *commandExecutor) TerminalConnect() (terminalsession.Conn, error) {
 		return nil, err
 	}
 
-	interactiveTerminalInfo := *s.Shell()
+	interactiveTerminalInfo := s.Shell()
 	interactiveTerminalInfo.Type = common.InteractiveShell
-
-	interactiveShell, err := common.GetShellConfiguration(interactiveTerminalInfo)
-
+	interactiveShell, err := common.GetShellConfiguration(*interactiveTerminalInfo)
 	if err != nil {
 		return nil, err
 	}
