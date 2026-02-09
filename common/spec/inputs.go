@@ -7,6 +7,7 @@ import (
 	"iter"
 	"reflect"
 	"slices"
+	"strings"
 
 	"gitlab.com/gitlab-org/moa"
 	"gitlab.com/gitlab-org/moa/ast"
@@ -76,12 +77,12 @@ func (t JobInputContentTypeName) MoaKind() (value.Kind, error) {
 
 var (
 	ErrSensitiveUnsupported = errors.New("sensitive inputs are unsupported in interpolations yet")
-	// errInterpolationFound defines a sentinel error for when an interpolation was detected
+	// errInterpolationFound defines a sentinel error for when an interpolation was detected.
 	errInterpolationFound = errors.New("interpolation found")
 )
 
-// interpolationDetector is a visitor that detects if the AST contains an Interpolation
-// The visitor returns a sentinel error if as soon as it encounters the first Template.
+// interpolationDetector is a visitor that detects if the AST contains an Interpolation.
+// The visitor returns a sentinel error as soon as it encounters the first Template.
 type interpolationDetector struct{}
 
 func (v *interpolationDetector) Enter(expr ast.Expr) (ast.Visitor, error) {
@@ -249,6 +250,17 @@ func (i *Inputs) Expand(text string) (string, error) {
 	result, err := i.evaluator.Eval(text, expr)
 	if err != nil {
 		i.metricsCollector.recordEvalError()
+
+		// step-runner uses the same `${{ ... }}` syntax but with a different context. It's common to embed
+		// step YAML inside a job script, which can include identifiers unknown to the job-input interpolator
+		// (e.g. `${{ export_file }}`, `${{ env.FOO }}`, `${{ job.CI_PIPELINE_ID }}`).
+		//
+		// For texts that do not reference `job.inputs`, fall back to leaving the expression untouched so
+		// step-runner can evaluate it later.
+		if errors.Is(err, value.ErrAttributeNotFound) && !strings.Contains(text, "job.inputs") {
+			return text, nil
+		}
+
 		return "", &InputInterpolationError{err: err}
 	}
 
@@ -260,7 +272,7 @@ func (i *Inputs) Expand(text string) (string, error) {
 	resultString := result.String()
 
 	if _, walkErr := expr.Walk(&interpolationDetector{}); errors.Is(walkErr, errInterpolationFound) {
-		// Only count as an interpolation if at least one interpolation was actually present in the AST
+		// Only count as an interpolation if at least one interpolation was actually present in the AST.
 		i.metricsCollector.recordSuccess()
 	}
 
