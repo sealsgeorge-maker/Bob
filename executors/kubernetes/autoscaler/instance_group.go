@@ -258,6 +258,7 @@ func (g *instanceGroup) Heartbeat(_ context.Context, _ string) error {
 func (g *instanceGroup) Shutdown(ctx context.Context) error {
 	g.log.Info("Shutting down pause pod instance group")
 
+	// kubeAPI: apps/deployments, delete, kubernetes.autoscaler
 	err := g.client.AppsV1().Deployments(g.config.Namespace).Delete(
 		ctx, g.deploymentName(), metav1.DeleteOptions{})
 	if errors.IsNotFound(err) {
@@ -283,18 +284,21 @@ func (g *instanceGroup) ensureDeployment(ctx context.Context, replicas int32) er
 	}
 
 	deployment.Spec.Replicas = &replicas
+	// kubeAPI: apps/deployments, update, kubernetes.autoscaler
 	_, err = g.client.AppsV1().Deployments(g.config.Namespace).Update(
 		ctx, deployment, metav1.UpdateOptions{})
 	return err
 }
 
 func (g *instanceGroup) getDeployment(ctx context.Context) (*appsv1.Deployment, error) {
+	// kubeAPI: apps/deployments, get, kubernetes.autoscaler
 	return g.client.AppsV1().Deployments(g.config.Namespace).Get(
 		ctx, g.deploymentName(), metav1.GetOptions{})
 }
 
 func (g *instanceGroup) createDeployment(ctx context.Context, replicas int32) error {
 	deployment := g.buildDeployment(replicas)
+	// kubeAPI: apps/deployments, create, kubernetes.autoscaler
 	_, err := g.client.AppsV1().Deployments(g.config.Namespace).Create(
 		ctx, deployment, metav1.CreateOptions{})
 	g.lastHeartbeat = time.Now()
@@ -307,6 +311,7 @@ func (g *instanceGroup) updateHeartbeat(ctx context.Context, deployment *appsv1.
 	}
 	deployment.Annotations[HeartbeatAnnotation] = time.Now().UTC().Format(time.RFC3339)
 
+	// kubeAPI: apps/deployments, update, kubernetes.autoscaler
 	_, err := g.client.AppsV1().Deployments(g.config.Namespace).Update(
 		ctx, deployment, metav1.UpdateOptions{})
 	if err == nil {
@@ -320,6 +325,7 @@ func (g *instanceGroup) ensurePriorityClass(ctx context.Context) error {
 		return nil
 	}
 
+	// kubeAPI: scheduling.k8s.io/priorityclasses, get, kubernetes.autoscaler
 	_, err := g.client.SchedulingV1().PriorityClasses().Get(
 		ctx, DefaultPriorityClassName, metav1.GetOptions{})
 	if err == nil {
@@ -338,6 +344,7 @@ func (g *instanceGroup) ensurePriorityClass(ctx context.Context) error {
 		Description:   "Low priority class for GitLab Runner pause pods. These pods reserve capacity and are preempted when job pods need resources.",
 	}
 
+	// kubeAPI: scheduling.k8s.io/priorityclasses, create, kubernetes.autoscaler
 	_, err = g.client.SchedulingV1().PriorityClasses().Create(ctx, pc, metav1.CreateOptions{})
 	if errors.IsAlreadyExists(err) {
 		return nil
@@ -443,6 +450,7 @@ func int64Ptr(i int64) *int64 {
 // a heartbeat within the OrphanThreshold. This handles the case where a runner
 // process dies without cleaning up its deployment.
 func CleanupOrphanedDeployments(ctx context.Context, client kubernetes.Interface, namespace string, log logrus.FieldLogger) error {
+	// kubeAPI: apps/deployments, list, kubernetes.autoscaler
 	deployments, err := client.AppsV1().Deployments(namespace).List(ctx, metav1.ListOptions{
 		LabelSelector: PausePodLabel + "=" + PausePodLabelValue,
 	})
@@ -468,6 +476,7 @@ func CleanupOrphanedDeployments(ctx context.Context, client kubernetes.Interface
 				"last_heartbeat": heartbeat,
 			}).Info("Cleaning up orphaned pause pod deployment")
 
+			// kubeAPI: apps/deployments, delete, kubernetes.autoscaler
 			if err := client.AppsV1().Deployments(namespace).Delete(ctx, deployment.Name, metav1.DeleteOptions{}); err != nil && !errors.IsNotFound(err) {
 				log.WithError(err).WithField("deployment", deployment.Name).Warn("Failed to delete orphaned deployment")
 			}
