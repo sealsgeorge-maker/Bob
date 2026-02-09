@@ -47,18 +47,73 @@ func (m *mockExecutorProvider) GetDefaultShell() string {
 	return "bash"
 }
 
-func TestProvider_AcquireRelease_TracksActiveJobs(t *testing.T) {
+func TestProvider_Acquire_NoAutoscalerConfig(t *testing.T) {
 	mockProvider := &mockExecutorProvider{}
 	mockProvider.On("Acquire", mock.Anything).Return(nil, nil)
-	mockProvider.On("Release", mock.Anything, mock.Anything).Return()
 
 	provider := NewProvider(mockProvider)
 
-	// Stub out kube client creation
-	provider.newKubeClient = func(*restclient.Config) (kubernetes.Interface, error) {
+	config := &common.RunnerConfig{
+		RunnerCredentials: common.RunnerCredentials{
+			Token: "test-token",
+		},
+		RunnerSettings: common.RunnerSettings{
+			Kubernetes: &common.KubernetesConfig{
+				Namespace: "default",
+			},
+		},
+	}
+
+	_, err := provider.Acquire(config)
+	require.NoError(t, err)
+
+	// No scaler should be created
+	provider.mu.Lock()
+	assert.Empty(t, provider.scalers)
+	provider.mu.Unlock()
+
+	mockProvider.AssertExpectations(t)
+}
+
+func TestProvider_Acquire_NoPolicy(t *testing.T) {
+	mockProvider := &mockExecutorProvider{}
+	mockProvider.On("Acquire", mock.Anything).Return(nil, nil)
+
+	provider := NewProvider(mockProvider)
+
+	config := &common.RunnerConfig{
+		RunnerCredentials: common.RunnerCredentials{
+			Token: "test-token",
+		},
+		RunnerSettings: common.RunnerSettings{
+			Kubernetes: &common.KubernetesConfig{
+				Namespace: "default",
+				Autoscaler: &common.KubernetesAutoscalerConfig{
+					Policy: nil, // no policies
+				},
+			},
+		},
+	}
+
+	_, err := provider.Acquire(config)
+	require.NoError(t, err)
+
+	provider.mu.Lock()
+	assert.Empty(t, provider.scalers)
+	provider.mu.Unlock()
+
+	mockProvider.AssertExpectations(t)
+}
+
+func TestProvider_Acquire_WithPolicy(t *testing.T) {
+	mockProvider := &mockExecutorProvider{}
+	mockProvider.On("Acquire", mock.Anything).Return(nil, nil)
+
+	p := NewProvider(mockProvider)
+	p.newKubeClient = func(*restclient.Config) (kubernetes.Interface, error) {
 		return fake.NewClientset(), nil
 	}
-	provider.getKubeConfig = func(*common.KubernetesConfig) (*restclient.Config, error) {
+	p.getKubeConfig = func(*common.KubernetesConfig) (*restclient.Config, error) {
 		return &restclient.Config{}, nil
 	}
 
@@ -82,52 +137,13 @@ func TestProvider_AcquireRelease_TracksActiveJobs(t *testing.T) {
 		ConfigLoadedAt: time.Now(),
 	}
 
-	// First acquire - should create manager and increment
-	_, err := provider.Acquire(config)
+	_, err := p.Acquire(config)
 	require.NoError(t, err)
 
-	manager := provider.GetManager(config)
-	require.NotNil(t, manager)
-	assert.Equal(t, 1, manager.getActiveJobs())
-
-	// Second acquire - should increment again
-	_, err = provider.Acquire(config)
-	require.NoError(t, err)
-	assert.Equal(t, 2, manager.getActiveJobs())
-
-	// Release - should decrement
-	provider.Release(config, nil)
-	assert.Equal(t, 1, manager.getActiveJobs())
-
-	// Release again
-	provider.Release(config, nil)
-	assert.Equal(t, 0, manager.getActiveJobs())
-
-	mockProvider.AssertExpectations(t)
-}
-
-func TestProvider_Acquire_NoAutoscalerConfig(t *testing.T) {
-	mockProvider := &mockExecutorProvider{}
-	mockProvider.On("Acquire", mock.Anything).Return(nil, nil)
-
-	provider := NewProvider(mockProvider)
-
-	config := &common.RunnerConfig{
-		RunnerCredentials: common.RunnerCredentials{
-			Token: "test-token",
-		},
-		RunnerSettings: common.RunnerSettings{
-			Kubernetes: &common.KubernetesConfig{
-				Namespace: "default",
-			},
-		},
-	}
-
-	_, err := provider.Acquire(config)
-	require.NoError(t, err)
-
-	// No manager should be created
-	assert.Nil(t, provider.GetManager(config))
+	// Scaler should be created
+	p.mu.Lock()
+	assert.Len(t, p.scalers, 1)
+	p.mu.Unlock()
 
 	mockProvider.AssertExpectations(t)
 }
