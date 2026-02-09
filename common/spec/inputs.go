@@ -7,6 +7,7 @@ import (
 	"iter"
 	"reflect"
 	"slices"
+	"strings"
 
 	"gitlab.com/gitlab-org/moa"
 	"gitlab.com/gitlab-org/moa/ast"
@@ -249,6 +250,17 @@ func (i *Inputs) Expand(text string) (string, error) {
 	result, err := i.evaluator.Eval(text, expr)
 	if err != nil {
 		i.metricsCollector.recordEvalError()
+
+		// step-runner uses the same `${{ ... }}` syntax but with a different context. It's common to embed
+		// step YAML inside a job script, which can include identifiers unknown to the job-input interpolator
+		// (e.g. `${{ export_file }}`, `${{ env.FOO }}`, `${{ job.CI_PIPELINE_ID }}`).
+		//
+		// For texts that do not reference `job.inputs`, fall back to leaving the expression untouched so
+		// step-runner can evaluate it later.
+		if errors.Is(err, value.ErrAttributeNotFound) && !strings.Contains(text, "job.inputs") {
+			return text, nil
+		}
+
 		return "", &InputInterpolationError{err: err}
 	}
 
