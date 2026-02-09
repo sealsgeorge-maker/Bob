@@ -58,7 +58,7 @@ func newRunnerConfig(t *testing.T, shell string) *common.RunnerConfig {
 			BuildsDir: dir,
 			Executor:  "docker-autoscaler",
 			Shell:     shell,
-			Cache:     &common.CacheConfig{},
+			Cache:     &cacheconfig.Config{},
 			Docker: &common.DockerConfig{
 				Image: image,
 			},
