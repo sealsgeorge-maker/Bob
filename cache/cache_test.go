@@ -14,6 +14,7 @@ import (
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 
+	"gitlab.com/gitlab-org/gitlab-runner/cache/cacheconfig"
 	"gitlab.com/gitlab-org/gitlab-runner/common"
 	"gitlab.com/gitlab-org/gitlab-runner/common/spec"
 )
@@ -34,7 +35,7 @@ func prepareFakeCreateAdapter(t *testing.T, operationName string, tc cacheOperat
 
 	// override the adapter creator, reset after test run
 	oldCreateAdapter := createAdapter
-	createAdapter = func(_ *common.CacheConfig, _ time.Duration, _ string) (Adapter, error) {
+	createAdapter = func(_ *cacheconfig.Config, _ time.Duration, _ string) (Adapter, error) {
 		return adapter, tc.adapterCreateError
 	}
 	t.Cleanup(func() {
@@ -74,7 +75,7 @@ func prepareFakeBuild(tc cacheOperationTest) *common.Build {
 	}
 
 	if tc.configExists {
-		build.Runner.Cache = &common.CacheConfig{}
+		build.Runner.Cache = &cacheconfig.Config{}
 
 		if tc.adapterExists {
 			build.Runner.Cache.Type = "test"
@@ -184,13 +185,13 @@ func TestCacheOperations(t *testing.T) {
 	}
 }
 
-func defaultCacheConfig() *common.CacheConfig {
-	return &common.CacheConfig{
+func defaultCacheConfig() *cacheconfig.Config {
+	return &cacheconfig.Config{
 		Type: "test",
 	}
 }
 
-func defaultBuild(cacheConfig *common.CacheConfig) *common.Build {
+func defaultBuild(cacheConfig *cacheconfig.Config) *common.Build {
 	return &common.Build{
 		Job: spec.Job{
 			JobInfo: spec.JobInfo{
@@ -212,7 +213,7 @@ func defaultBuild(cacheConfig *common.CacheConfig) *common.Build {
 }
 
 type generateObjectNameTestCase struct {
-	cache *common.CacheConfig
+	cache *cacheconfig.Config
 	build *common.Build
 
 	key    string
