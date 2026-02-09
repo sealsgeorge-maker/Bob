@@ -351,6 +351,35 @@ func TestJobInputs_Expand_StructField(t *testing.T) {
 	assert.Equal(t, "Field is Streetname 1", expanded)
 }
 
+func TestJobInputs_Expand_falls_back_on_unknown_identifier(t *testing.T) {
+	t.Parallel()
+
+	inputData := []byte(complexExampleInputs)
+	inputs := Inputs{}
+	err := json.Unmarshal(inputData, &inputs)
+	require.NoError(t, err)
+
+	expanded, err := inputs.Expand("Hello > ${{ export_file }}")
+	require.NoError(t, err)
+
+	assert.Equal(t, "Hello > ${{ export_file }}", expanded)
+}
+
+func TestJobInputs_Expand_escaped_expression_is_literal(t *testing.T) {
+	t.Parallel()
+
+	inputData := []byte(complexExampleInputs)
+	inputs := Inputs{}
+	err := json.Unmarshal(inputData, &inputs)
+	require.NoError(t, err)
+
+	expanded, err := inputs.Expand(`hello \${{ job.inputs.username }}`)
+	require.NoError(t, err)
+
+	// In interoperability mode, `\${{` renders as a literal `${{` without evaluation.
+	assert.Equal(t, "hello ${{ job.inputs.username }}", expanded)
+}
+
 type customInputExpander string
 
 func (c *customInputExpander) Expand(inputs *Inputs) error {
