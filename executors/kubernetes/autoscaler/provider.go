@@ -15,6 +15,7 @@ import (
 	"k8s.io/client-go/tools/clientcmd"
 
 	"gitlab.com/gitlab-org/gitlab-runner/common"
+	"gitlab.com/gitlab-org/gitlab-runner/executors/internal/autoscaler/logger"
 )
 
 var (
@@ -214,6 +215,7 @@ func (p *Provider) createScaler(config *common.RunnerConfig) (*runnerScaler, err
 	ts, err := p.taskscalerNew(initCtx, ig,
 		taskscaler.WithMaxInstances(maxInstances),
 		taskscaler.WithCapacityPerInstance(1),
+		taskscaler.WithLogger(logger.New(log).Named("taskscaler")),
 	)
 	if err != nil {
 		cancel()
