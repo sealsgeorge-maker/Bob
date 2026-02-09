@@ -72,7 +72,7 @@ func newRunnerConfig(t *testing.T, shell string, opts ...ssh.Option) *common.Run
 			BuildsDir: dir,
 			Executor:  integrationTestInstanceExecutor,
 			Shell:     shell,
-			Cache:     &common.CacheConfig{},
+			Cache:     &cacheconfig.Config{},
 			Autoscaler: &common.AutoscalerConfig{
 				CapacityPerInstance: 10,
 				MaxInstances:        1,
