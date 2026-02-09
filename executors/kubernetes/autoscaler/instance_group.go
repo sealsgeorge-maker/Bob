@@ -183,7 +183,9 @@ func (g *instanceGroup) Update(ctx context.Context, fn func(instance string, sta
 		}
 	}
 
-	// Add/update instances up to desiredReplicas
+	// Report all instances up to desiredReplicas. We must call fn for every
+	// instance on every Update call — fleeting prunes instances that are not
+	// reported and treats them as removed.
 	for i := int32(0); i < desiredReplicas; i++ {
 		id := instanceID(int(i))
 		state := provider.StateCreating
@@ -191,12 +193,8 @@ func (g *instanceGroup) Update(ctx context.Context, fn func(instance string, sta
 			state = provider.StateRunning
 		}
 
-		prev, exists := g.instances[id]
 		g.instances[id] = state
-
-		if !exists || prev != state {
-			fn(id, state)
-		}
+		fn(id, state)
 	}
 
 	return nil
