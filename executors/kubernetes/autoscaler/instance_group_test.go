@@ -426,7 +426,7 @@ func TestCleanupOrphanedDeployments(t *testing.T) {
 				},
 				{
 					ObjectMeta: metav1.ObjectMeta{
-						Name:   "runner-pause-no-annotation",
+						Name:      "runner-pause-no-annotation",
 						Namespace: "default",
 						Labels: map[string]string{PausePodLabel: PausePodLabelValue},
 					},

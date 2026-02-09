@@ -48,7 +48,7 @@ type runnerScaler struct {
 func NewProvider(ep common.ExecutorProvider) *Provider {
 	return &Provider{
 		ExecutorProvider: ep,
-		scalers:         make(map[string]*runnerScaler),
+		scalers:          make(map[string]*runnerScaler),
 		newKubeClient: func(c *restclient.Config) (kubernetes.Interface, error) {
 			return kubernetes.NewForConfig(c)
 		},
@@ -131,7 +131,7 @@ func (p *Provider) ensureScaler(config *common.RunnerConfig) error {
 	token := config.GetToken()
 	existing, exists := p.scalers[token]
 
-	if exists && existing.configLoadedAt == config.ConfigLoadedAt {
+	if exists && existing.configLoadedAt.Equal(config.ConfigLoadedAt) {
 		return nil
 	}
 
