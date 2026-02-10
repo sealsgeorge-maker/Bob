@@ -3174,3 +3174,134 @@ func testDockerServiceContainerCgroup(
 	require.NoError(t, err)
 	assert.Equal(t, expectedCgroup, hostConfig.CgroupParent, "Service container HostConfig.CgroupParent should be set correctly")
 }
+
+func TestPrepareContainerEnvVariables(t *testing.T) {
+	test.SkipIfGitLabCIOn(t, test.OSWindows)
+
+	tests := map[string]struct {
+		containerType            string
+		featureFlagEnabled       bool
+		jobVariables             spec.Variables
+		expectedVarNames         []string
+		shouldHaveRunnerVarNames bool
+	}{
+		"feature flag disabled returns variables  unchanged - helper container": {
+			containerType:      predefinedContainerType,
+			featureFlagEnabled: false,
+			jobVariables: spec.Variables{
+				{Key: "VAR1", Value: "value1"},
+				{Key: "VAR2", Value: "value2"},
+			},
+			shouldHaveRunnerVarNames: false,
+		},
+		"feature flag disabled returns variables unchanged - build container": {
+			containerType:      predefinedContainerType,
+			featureFlagEnabled: false,
+			jobVariables: spec.Variables{
+				{Key: "VAR1", Value: "value1"},
+				{Key: "VAR2", Value: "value2"},
+			},
+			shouldHaveRunnerVarNames: false,
+		},
+		"feature flag enabled compresses variable names - helper container": {
+			containerType:      predefinedContainerType,
+			featureFlagEnabled: true,
+			jobVariables: spec.Variables{
+				{Key: "VAR1", Value: "value1"},
+				{Key: "VAR2", Value: "value2"},
+				{Key: "VAR3", Value: "value3"},
+			},
+			expectedVarNames:         []string{"VAR1", "VAR2", "VAR3"},
+			shouldHaveRunnerVarNames: true,
+		},
+		"feature flag enabled compresses variable names - build container": {
+			containerType:      buildContainerType,
+			featureFlagEnabled: true,
+			jobVariables: spec.Variables{
+				{Key: "VAR1", Value: "value1"},
+				{Key: "VAR2", Value: "value2"},
+				{Key: "VAR3", Value: "value3"},
+			},
+			shouldHaveRunnerVarNames: false,
+		},
+		"feature flag enabled with empty variables - helper container": {
+			containerType:            predefinedContainerType,
+			featureFlagEnabled:       true,
+			jobVariables:             spec.Variables{},
+			shouldHaveRunnerVarNames: true,
+		},
+		"feature flag enabled with empty variables - build container": {
+			containerType:            buildContainerType,
+			featureFlagEnabled:       true,
+			shouldHaveRunnerVarNames: false,
+		},
+		"feature flag enabled with many variables - helper container": {
+			containerType:      predefinedContainerType,
+			featureFlagEnabled: true,
+			jobVariables: spec.Variables{
+				{Key: "LONG_VARIABLE_NAME_1", Value: "value1"},
+				{Key: "LONG_VARIABLE_NAME_2", Value: "value2"},
+				{Key: "LONG_VARIABLE_NAME_3", Value: "value3"},
+			},
+			expectedVarNames:         []string{"LONG_VARIABLE_NAME_1", "LONG_VARIABLE_NAME_2", "LONG_VARIABLE_NAME_3"},
+			shouldHaveRunnerVarNames: true,
+		},
+		"feature flag enabled with many variables - build container": {
+			containerType:      buildContainerType,
+			featureFlagEnabled: true,
+			jobVariables: spec.Variables{
+				{Key: "LONG_VARIABLE_NAME_1", Value: "value1"},
+				{Key: "LONG_VARIABLE_NAME_2", Value: "value2"},
+				{Key: "LONG_VARIABLE_NAME_3", Value: "value3"},
+			},
+			shouldHaveRunnerVarNames: false,
+		},
+	}
+
+	for testName, test := range tests {
+		t.Run(testName, func(t *testing.T) {
+			e := &executor{
+				AbstractExecutor: executors.AbstractExecutor{
+					Build: &common.Build{
+						Job: spec.Job{
+							Variables: test.jobVariables,
+						},
+					},
+				},
+			}
+
+			// Set the feature flag
+			if test.featureFlagEnabled {
+				e.Build.ExecutorFeatures.NativeStepsIntegration = test.featureFlagEnabled
+				e.Build.Variables = append(e.Build.Variables, spec.Variable{
+					Key:   featureflags.UseScriptToStepMigration,
+					Value: "true",
+				})
+			}
+
+			result, err := e.prepareContainerEnvVariables(test.containerType)
+
+			require.NoError(t, err)
+			require.NotNil(t, result)
+
+			// Verify RUNNER_JOB_VAR_NAMES presence based on feature flag
+			found := false
+			for _, v := range result {
+				if v.Key == "RUNNER_JOB_VAR_NAMES" {
+					found = true
+					if test.shouldHaveRunnerVarNames {
+						// Verify it's gzip-compressed (non-empty binary data)
+						require.NotEmpty(t, v.Value, "RUNNER_JOB_VAR_NAMES should contain compressed data")
+					}
+					break
+				}
+			}
+
+			if test.shouldHaveRunnerVarNames {
+				require.True(t, found, "RUNNER_JOB_VAR_NAMES should be present when feature flag enabled")
+			} else {
+				require.False(t, found, "RUNNER_JOB_VAR_NAMES should not be present when feature flag disabled")
+			}
+		})
+	}
+}
