@@ -904,7 +904,7 @@ func (s *executor) runWithAttach(cmd common.ExecutorCommand) error {
 
 	podStatusCh := s.watchPodStatus(ctx, &podContainerStatusChecker{
 		shouldCheckContainerFilter: func(cs api.ContainerStatus) bool {
-			return isNotServiceContainerName(cs.Name)
+			return cs.Name == buildContainerName
 		},
 	})
 
