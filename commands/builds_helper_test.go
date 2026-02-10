@@ -402,6 +402,70 @@ func TestBuildsHelper_evaluateJobQueuingDuration(t *testing.T) {
 	}
 }
 
+func TestNativeStepsJobsTotal(t *testing.T) {
+	tests := map[string]struct {
+		run                    spec.Run
+		nativeStepsIntegration bool
+		expectedValue          float64
+	}{
+		"regular job": {
+			run:                    nil,
+			nativeStepsIntegration: false,
+			expectedValue:          0,
+		},
+		"native steps job": {
+			run:                    spec.Run{{}},
+			nativeStepsIntegration: true,
+			expectedValue:          1,
+		},
+		"run keyword but executor does not support native steps": {
+			run:                    spec.Run{{}},
+			nativeStepsIntegration: false,
+			expectedValue:          0,
+		},
+	}
+
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			build := &common.Build{
+				Runner: &common.RunnerConfig{
+					Name: testName,
+					RunnerCredentials: common.RunnerCredentials{
+						Token: testToken,
+					},
+					SystemID: "testSystemID",
+				},
+				Job: spec.Job{
+					ID:  1,
+					Run: tt.run,
+					JobInfo: spec.JobInfo{
+						ProjectID: 1,
+					},
+				},
+			}
+			build.ExecutorFeatures.NativeStepsIntegration = tt.nativeStepsIntegration
+
+			b := newBuildsHelper()
+			b.addBuild(build)
+
+			ch := make(chan prometheus.Metric, 1)
+			b.nativeStepsJobsTotal.Collect(ch)
+
+			if tt.expectedValue == 0 {
+				assert.Empty(t, ch)
+				return
+			}
+
+			m := <-ch
+
+			var mm dto.Metric
+			err := m.Write(&mm)
+			require.NoError(t, err)
+			assert.Equal(t, tt.expectedValue, mm.GetCounter().GetValue())
+		})
+	}
+}
+
 func TestPrepareStageMetrics(t *testing.T) {
 	build := &common.Build{
 		Runner: &common.RunnerConfig{
