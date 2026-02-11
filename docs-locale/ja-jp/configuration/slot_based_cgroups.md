@@ -328,7 +328,7 @@ job:
    ls -la /sys/fs/cgroup/gitlab-runner/
    ```
 
-1. GitLab Runnerユーザーにcgroupディレクトリへの書き込みアクセス権があることを確認します:
+1. GitLab Runnerユーザーにcgroupディレクトリへの書き込みアクセス権があることを確認します。
 
    ```shell
    ls -la /sys/fs/cgroup/gitlab-runner/slot-0/
