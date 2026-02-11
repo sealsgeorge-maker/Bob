@@ -316,11 +316,11 @@ AWS Fargateでカスタムexecutorをテストした後でクリーンアップ�
 
 プライベートAWS Fargateタスクを構成するには、次の手順に従ってAWSを構成し、プライベートサブネットでAWS Fargateタスクを実行します:
 
-1. 既存のパブリックサブネットが、VPCアドレス範囲内のすべてのIPアドレスを予約していないことを確認します。VPCとサブネットの`cird`アドレス範囲を調べます。サブネット`cird`アドレス範囲がVPC `cird`アドレス範囲のサブセットである場合は、手順2と4をスキップします。それ以外の場合、VPCに使用可能なアドレス範囲がないため、VPCとパブリックサブネットを削除して再作成する必要があります:
+1. 既存のパブリックサブネットが、VPCアドレス範囲内のすべてのIPアドレスを予約していないことを確認します。VPCとサブネットの`CIDR`アドレス範囲を調べます。サブネット`CIDR`アドレス範囲がVPC `CIDR`アドレス範囲のサブセットである場合は、手順2と4をスキップします。それ以外の場合、VPCに使用可能なアドレス範囲がないため、VPCとパブリックサブネットを削除して再作成する必要があります:
    1. 既存のサブネットとVPCを削除します。
-   1. 削除したVPCと同じ構成で[VPCを作成](https://docs.aws.amazon.com/vpc/latest/privatelink/create-interface-endpoint.html#create-interface-endpoint)し、`cird`アドレス（例：`10.0.0.0/23`）を更新します。
-   1. 削除したサブネットと同じ構成で[パブリックサブネットを作成](https://docs.aws.amazon.com/vpc/latest/privatelink/interface-endpoints.html)します。VPCアドレス範囲のサブセットである`cird`アドレス（例：`10.0.0.0/24`）を使用します。
-1. パブリックサブネットと同じ構成で[プライベートサブネットを作成](https://docs.aws.amazon.com/vpc/latest/userguide/working-with-subnets.html#create-subnets)します。パブリックサブネット範囲とオーバーラップしない`cird`アドレス範囲（例：`10.0.1.0/24`）を使用します。
+   1. 削除したVPCと同じ構成で[VPCを作成](https://docs.aws.amazon.com/vpc/latest/privatelink/create-interface-endpoint.html#create-interface-endpoint)し、`CIDR`アドレス（例：`10.0.0.0/23`）を更新します。
+   1. 削除したサブネットと同じ構成で[パブリックサブネットを作成](https://docs.aws.amazon.com/vpc/latest/privatelink/interface-endpoints.html)します。VPCアドレス範囲のサブセットである`CIDR`アドレス（例：`10.0.0.0/24`）を使用します。
+1. パブリックサブネットと同じ構成で[プライベートサブネットを作成](https://docs.aws.amazon.com/vpc/latest/userguide/working-with-subnets.html#create-subnets)します。パブリックサブネット範囲とオーバーラップしない`CIDR`アドレス範囲（例：`10.0.1.0/24`）を使用します。
 1. [NATゲートウェイを作成](https://docs.aws.amazon.com/vpc/latest/userguide/vpc-nat-gateway.html)し、パブリックサブネット内に配置します。
 1. 宛先`0.0.0.0/0`がNATゲートウェイを指すように、プライベートサブルートテーブルを変更します。
 1. `farget.toml`の設定をタグ付けします:
