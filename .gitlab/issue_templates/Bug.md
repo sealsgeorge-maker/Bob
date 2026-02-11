@@ -37,7 +37,7 @@ What you should see instead
 ## Relevant logs and/or screenshots
 
 <!--
-Paste the job logs inside of the code blocks (```) below so it would be
+Paste the job logs inside the code blocks (```) below so it would be
 easier to read.
 -->
 
