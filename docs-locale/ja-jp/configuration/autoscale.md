@@ -68,7 +68,7 @@ Docker Machine autoscalerは、`limit`と`concurrent`の設定に関係なく、
 
 ### `[runners.machine]`のオプション {#runnersmachine-options}
 
-設定パラメータの詳細については、[GitLab Runner - 高度な構成 - `[runners.machine]`セクション](advanced-configuration.md#the-runnersmachine-section)を参照してください。
+設定パラメータの詳細については、[GitLab Runner - 高度な設定 - [runners.machine]セクション](advanced-configuration.md#the-runnersmachine-section)を参照してください。
 
 ### `[runners.cache]`のオプション {#runnerscache-options}
 
