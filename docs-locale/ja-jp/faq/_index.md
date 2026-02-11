@@ -168,7 +168,7 @@ Docker executorを使用する場合に、サーバーにインストールさ�
 
 ## オートスケールされたRunnerにAWSインスタンスプロファイルを追加する {#adding-an-aws-instance-profile-to-your-autoscaled-runners}
 
-AWS IAMロールを作成した後、IAMコンソールではそのロールに**Role ARN**（ロールARN）と**Instance Profile ARNs**（インスタンスプロファイルARN）があります。**Role Name**（ロール名）**not**（ではなく）**Instance Profile**（インスタンスプロファイル）名を使用する必要があります。
+AWS IAMロールを作成した後、IAMコンソールではそのロールに**Role ARN**（ロールARN）と**Instance Profile ARNs**（インスタンスプロファイルARN）があります。**Instance Profile**（インスタンスプロファイル）名ではなく、**Role Name**（ロール名）を使用する必要があります。
 
 `[runners.machine]`セクションに値`"amazonec2-iam-instance-profile=<instance-profile-name>",`を追加します。
 
@@ -295,17 +295,17 @@ sudo apk add -U tzdata
 
 一部のプロジェクトのジョブで開始前に大幅な遅延が発生し、他のプロジェクトのジョブがすぐに実行される場合、longポーリングの問題が発生している可能性があります。
 
-**Symptoms:**（症状:）
+**症状:**
 
 - ジョブはキューに入れられていますが、実行の開始に異常に長い時間がかかります（通常、GitLabインスタンスのlongポーリングタイムアウトに一致します）。
 - 一部のRunnerは停止しているように見えますが、他のRunnerはジョブを正常に処理します。
 - GitLab Runnerのログに`CONFIGURATION: Long polling issues detected`と表示されます。
 
-**Cause:**（原因:）
+**原因:**
 
 このイシューは、GitLab RunnerワーカーがGitLabへのlongポーリングリクエストで停止し、他のジョブが迅速に処理されるのを妨げる場合に発生します。これらのイシューは、設定に応じて、パフォーマンスのボトルネックから完全なデッドロックまで多岐にわたります。このイシューは、GitLab Workhorse `apiCiLongPollingDuration`設定（デフォルト）によって制御されるGitLab CI/CD longポーリング機能に関連しています: 50秒）。
 
-**Solution:**（解決策:）
+**解決策:**
 
 これらのイシューは、いくつかの設定シナリオで発生する可能性があります。原因、設定例、および解決策に関する包括的な情報については、高度な設定ドキュメントの[Longポーリングのイシュー](../configuration/advanced-configuration.md#long-polling-issues)セクションを参照してください。
 
