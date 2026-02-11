@@ -57,7 +57,7 @@ After your merge request has been approved according to our [approval guidelines
 | GitLab Runner config updated | Yes/No| |
 | Thanks | | |
 
-[security process for developers]: https://gitlab.com/gitlab-org/release/docs/blob/master/general/security/developer.md
+[security process for developers]: https://gitlab.com/gitlab-org/release/docs/blob/main/general/security/developer.md
 [security Release merge request template]: https://gitlab.com/gitlab-org/security/gitlab-runner/blob/main/.gitlab/merge_request_templates/Security%20Release.md
 [approval guidelines]: https://docs.gitlab.com/development/code_review/#approval-guidelines
 [issue as related]: https://docs.gitlab.com/user/project/issues/related_issues/#add-a-linked-issue
