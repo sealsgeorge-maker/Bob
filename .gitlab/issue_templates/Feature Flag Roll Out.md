@@ -26,7 +26,7 @@ that is currently behind the `<feature-flag-name>` feature flag.
 
 ### Rollout on non-production environments
 
-- Verify the MR that adds the feature flag is merged to `main` and has been deployed after code freeze, for the GitLab Runner context, to the privately managed runners. This might require a synchronisation with the appropriate team to make sure that the `config.toml` used by those runners are updated to include the newly added feature flag.
+- Verify the MR that adds the feature flag is merged to `main` and has been deployed after code freeze, for the GitLab Runner context, to the privately managed runners. This might require a synchronization with the appropriate team to make sure that the `config.toml` used by those runners are updated to include the newly added feature flag.
     Some feature flags are executor specific and deploying them on the private runners would only make sense if these executors are used. A recommendation should be to make sure that there is an existing runner, using the relevant executor and actively running jobs (GitLab Runner pipeline jobs by example) that exists.
 <!-- Delete Incremental roll out if it is not relevant to this deploy -->
 - [ ] Deploy the feature flag at a percentage (recommended percentage: 50%) on the concerned private runners managed by the GitLab Runner team
