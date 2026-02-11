@@ -10,7 +10,7 @@
 
 # Infra merge request
 
-<!-- Ideally the requester will implement the feature toggle into the [Kubernetes Infra repository](https://gitlab.com/gitlab-org/ci-cd/runner-tools/runner-kubernetes-infra). If you're unable to so, request assistance. -->
+<!-- Ideally the requester will implement the feature toggle into the [Kubernetes Infra repository](https://gitlab.com/gitlab-org/ci-cd/runner-tools/runner-kubernetes-infra). If you're unable to do so, request assistance. -->
 
 <!-- The infra MR should close this issue -->
 
