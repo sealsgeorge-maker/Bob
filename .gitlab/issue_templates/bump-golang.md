@@ -16,7 +16,7 @@ These are the steps we should follow when we want to bump the golang version
    example MR:
    - https://gitlab.com/gitlab-org/ci-cd/runner-tools/runner-linters/-/merge_requests/7
 
-1. [ ] bump golang et al in [gitlab-runner](https://gitlab.com/gitlab-org/gitlab-runner)
+1. [ ] bump Go et al. in [gitlab-runner](https://gitlab.com/gitlab-org/gitlab-runner)
 
    Things we want to bump:
    - the golang version itself
