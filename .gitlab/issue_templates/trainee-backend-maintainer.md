@@ -1,5 +1,5 @@
 <!--
-  Update the title of this issue to: Trainee BE maintainer (GitLab Runner) - [full name]
+  Update the title of this issue to: Trainee Backend maintainer (GitLab Runner) - [full name]
 -->
 
 ## Basic setup
