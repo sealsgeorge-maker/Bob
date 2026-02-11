@@ -1810,7 +1810,7 @@ GitLab Runnerレフェリーを使用して、追加のジョブモニタリン�
 
 ### GitLab Runner用のMetrics Runnerレフェリーを設定する {#configure-the-metrics-runner-referee-for-gitlab-runner}
 
-`config.toml`ファイルの`[[runner]]`セクションで`[runner.referees]`と`[runner.referees.metrics]`を定義し、次のフィールドを追加します:
+`config.toml`ファイルの`[[runners]]`セクションで`[runner.referees]`と`[runner.referees.metrics]`を定義し、次のフィールドを追加します:
 
 | 設定              | 説明 |
 |----------------------|-------------|
