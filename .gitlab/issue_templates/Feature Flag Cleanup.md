@@ -43,7 +43,7 @@ In most the use case, removing a feature flag will always be a breaking change. 
 - [ ] Create a merge request to remove `<feature-flag-name>` feature flag. Ask for review and merge it.
   - [ ] Remove all references to the feature flag from the codebase.
   - [ ] Remove the documentations for the feature from the repository.
-  - [ ] Remove the documentations for the feature from related repository (GitLab, GitLab Runner Helm Chart, GitLab Runner Operator).
+  - [ ] Remove the documentations for the feature from related repositories (GitLab, GitLab Runner Helm Chart, GitLab Runner Operator).
 - [ ] Ensure that the cleanup MR has been deployed at the code cutoff.
 - [ ] Close [the feature issue](ISSUE LINK) to indicate the feature will be released in the current milestone.
 - [ ] Close this feature flag cleanup issue.
