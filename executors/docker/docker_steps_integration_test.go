@@ -69,7 +69,7 @@ func Test_StepsIntegration(t *testing.T) {
 			variables: spec.Variables{{Key: "FLIN_FLAN_FLON", Value: "flin, flan, flon"}},
 			wantOut: []string{
 				"ERROR: Job failed:",
-				`evaluating expression failed at ".FLIN_FLAN_FLON": attribute not found`,
+				`failed to load: expand input "script": env.FLIN_FLAN_FLON`,
 			},
 			wantErr: true,
 		},
