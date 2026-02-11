@@ -40,7 +40,7 @@ See [the general developer security release guidelines](https://gitlab.com/gitla
 
 ## AppSec checklist
 
-- [ ] Assign the right [AppSecWeight](https://handbook.gitlab.com/handbook/security/product-security/application-security/milestone-planning/#weight-labels) label
+- [ ] Assign the right [AppSecWeight](https://handbook.gitlab.com/handbook/security/product-security/application-security/milestone-planning/#weight-labels) label.
 
 /label ~security ~"Category:Runner" ~"devops::verify" ~"group::runner"
 
