@@ -36,7 +36,7 @@ Runnerの設定は必要ありません。
 ```toml
 [runners.docker]
     gpus = "all"
-    service_gpus = "all"
+  service_gpus = "all"
 ```
 
 ## Docker Machine executor {#docker-machine-executor}
