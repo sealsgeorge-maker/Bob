@@ -20,7 +20,7 @@ See [the general developer security release guidelines](https://gitlab.com/gitla
 - [ ] Title of this merge request is the same as for all backports.
 - [ ] For the MR targeting `main`:
   - [ ] Assign to a reviewer and maintainer, per our [Code Review process].
-  - [ ] Ensure it's approved according to our [Approval Guidelines].
+  - [ ] Ensure it is approved according to our [Approval Guidelines].
   - [ ] Ensure it's approved by an AppSec engineer.
     - If you're unsure who should approve, find the AppSec engineer associated to the issue in the [Canonical repository], or ask #sec-appsec on Slack.
     - [ ] When approving, the AppSec engineer should mention this MR on the [security release tracking issue] in the `gitlab-org/gitlab` project for awareness
