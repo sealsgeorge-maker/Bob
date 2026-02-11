@@ -12,7 +12,7 @@ Valid from 2025-03-18 to 2027-11-20.
 
 This certificate is issued by Apple and is used to sign macOS binaries.
 The certificate can also be [downloaded from the Apple Developer Certificates page (requires access to the GitLab group)](https://developer.apple.com/account/resources/certificates/list).
-Note that [Developer ID Application certificates](https://developer.apple.com/support/developer-id/) can only be uploaded by an owner.
+[Developer ID Application certificates](https://developer.apple.com/support/developer-id/) can only be uploaded by an owner.
 
 Valid from 2025-08-18 to 2030-08-19.
 
