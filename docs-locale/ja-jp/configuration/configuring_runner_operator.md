@@ -404,7 +404,7 @@ run_as_group = 1001
 Red Hat OpenShiftコンテナプラットフォーム（RHOCP）4.11以降を使用している場合は、次のエラーメッセージが表示されることがあります:
 
 ```shell
-error reading allowed ID mappings:error reading subuid mappings for user
+error reading allowed ID mappings: error reading subuid mappings for user
 ```
 
 一部のジョブ（`buildah`など）では、正しく実行するために`SETFCAP`機能が付与されている必要があります。このイシューを解決するには、次の手順に従います:
