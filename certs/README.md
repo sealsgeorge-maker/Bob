@@ -83,7 +83,7 @@ Note that we have to [compile our own binary with PKCS#11 support](https://gitla
 - `rcodesign` needs to run in an RedHat's Univeral Base Image (UBI) 8,
   which ships an older glibc version than most current systems.
 
-Note that the service account needs two [Google KMS IAM roles](https://cloud.google.com/kms/docs/reference/permissions-and-roles#cloudkms.signerVerifier)
+The service account needs two [Google KMS IAM roles](https://cloud.google.com/kms/docs/reference/permissions-and-roles#cloudkms.signerVerifier)
 for the Google PKCS11 library to work:
 
 - Cloud KMS CryptoKey Signer/Verifier (`roles/cloudkms.signerVerifier`)
