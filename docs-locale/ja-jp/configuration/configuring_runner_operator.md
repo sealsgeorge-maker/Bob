@@ -39,7 +39,7 @@ spec:
 | 設定            | オペレーター | 説明 |
 |--------------------|----------|-------------|
 | `gitlabUrl`        | すべて      | GitLabインスタンスの完全修飾ドメイン名（例：`https://gitlab.example.com`）。 |
-| `token`            | すべて      | Runnerの登録に使用される`Secret``runner-registration-token`キーを含むシークレットの名前。 |
+| `token`            | すべて      | Runnerの登録に使用される`Secret`の`runner-registration-token`キーを含むシークレットの名前。 |
 | `tags`             | すべて      | Runnerに適用されるコンマ区切りのトピックのリスト。 |
 | `concurrent`       | すべて      | 同時に実行できるジョブの数を制限します。最大数は、定義されているすべてのrunnerです。0は無制限を意味しません。デフォルトは`10`です。 |
 | `interval`         | すべて      | 新しいジョブのチェック間隔（秒数）を定義します。デフォルトは`30`です。 |
