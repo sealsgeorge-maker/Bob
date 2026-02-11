@@ -1,6 +1,6 @@
 <!--
 
-These are the steps we should follow when we want to bump the golang version
+These are the steps we should follow when we want to bump the Go version
 
 -->
 
