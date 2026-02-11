@@ -54,7 +54,7 @@ After your merge request has been approved according to our [approval guidelines
 | -------- | -------- | -------- |
 | Versions affected | X.Y  | |
 | Upgrade notes | | |
-| GitLab Runner config updated | Yes/No| |
+| GitLab Runner config updated | Yes/No | |
 | Thanks | | |
 
 [security process for developers]: https://gitlab.com/gitlab-org/release/docs/blob/master/general/security/developer.md
