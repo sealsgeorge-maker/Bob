@@ -78,7 +78,7 @@ check_interval = 0
 
 各ステージング（[prepare](#prepare) 、[run](#run) 、および[cleanup](#cleanup)）は、以下のベーススクリプトを使用して、他のスクリプト全体で使用される変数を生成します。
 
-このスクリプトは、他のスクリプトと同じディレクトリ（この場合は`/opt/libivirt-driver/`）に配置されていることが重要です。
+このスクリプトは、他のスクリプトと同じディレクトリ（この場合は`/opt/libvirt-driver/`）に配置されていることが重要です。
 
 ```shell
 #!/usr/bin/env bash
