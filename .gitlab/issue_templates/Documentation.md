@@ -29,7 +29,7 @@
 
 ### Proposal
 
-<!-- Further specifics for how can we solve the problem. -->
+<!-- Further specifics for how we can solve the problem. -->
 
 ### Who can address the issue
 
