@@ -331,7 +331,7 @@ OpenShift 4.3.8以前:
 ```shell
 oc adm policy add-scc-to-user anyuid -z gitlab-runner-app-sa -n <runner_namespace>
 
-# Check that the anyiud SCC is set:
+# Check that the anyuid SCC is set:
 oc get scc anyuid -o yaml
 ```
 
