@@ -32,7 +32,7 @@ Please list here all the steps that must be taken if something goes wrong:
 - Any MRs that need to be rolled back?
 - Communication that needs to happen?
 - What are some things you can think of that could go wrong in the context of GitLab Runner and the existing setups?
-- What settings needs to be changed back, e.g. Feature Flag, or `config.toml` settings ?
+- What settings needs to be changed back, e.g. Feature Flag, or `config.toml` settings?
 
 ### Cleaning up the feature flag
 
