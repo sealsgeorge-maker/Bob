@@ -52,7 +52,7 @@ Add the job log
 ## Environment description
 
 <!--
-Are you using shared Runners on GitLab.com? Or is it a custom installation?
+Are you using shared runners on GitLab.com? Or is it a custom installation?
 Which executors are used? Please also provide the versions of related tools
 like `docker info` if you are using the Docker executor.
 -->
