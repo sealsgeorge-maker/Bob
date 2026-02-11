@@ -1,4 +1,4 @@
-If you experience a problem with CI/CD on GitLab.com, please raise an issue in https://gitlab.com/gitlab-com/support-forum/issues
+If you experience a problem with CI/CD on GitLab.com, please raise an issue in [the support forum](https://gitlab.com/gitlab-com/support-forum/issues).
 
 Before raising an issue here, please read through our guide to help determine the best place to post:
 
