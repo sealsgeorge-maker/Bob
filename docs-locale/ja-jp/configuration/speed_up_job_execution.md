@@ -19,7 +19,7 @@ title: ジョブの実行を高速化する
 以下を使用すると、Dockerイメージをダウンロードする時間を短縮できます:
 
 - GitLab依存プロキシ、または
-- DockerHubレジストリのミラー
+- Docker Hubレジストリのミラー
 - その他のオープンソースソリューション
 
 ### GitLab Dependency Proxy {#gitlab-dependency-proxy}
