@@ -9,5 +9,3 @@ Select the "Bug" or "Feature Proposal" template from the "Description" selector 
 Thank you for helping to make GitLab Runner a better product! :heart: 
 
 /label ~"group::runner"
-
-<!-- template sourced from https://gitlab.com/gitlab-org/gitlab-runner/-/blob/main/.gitlab/issue_templates/Default.md -->
