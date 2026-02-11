@@ -47,7 +47,7 @@ For assistance with end-to-end test failures, please reach out via the [`#g_runn
 ## Rollback Steps
 
 <!-- As the time of creation, we don't have a process for the Rollout on production and Rollback steps. -->
-<!-- It is therefore recommended to sync with the author of the FeatureFlag to see the impact and necessary steps to disable the FF -->
+<!-- It is therefore recommended to sync with the author of the feature flag to see the impact and necessary steps to disable the FF -->
 
 /label <group-label>
 /label ~"feature flag" ~"section::ci" ~"group::runner" ~"DevOps::verify" ~"Category:Runner Core" ~"runner::core"
