@@ -53,7 +53,7 @@ reveal security issue details.
 
 ## When you're ready to make it official
 
-When reviews have accumulated, you can confidently address the majority of the MR's assigned to you,
+When reviews have accumulated, you can confidently address the majority of the MRs assigned to you,
 and recent reviews consistently fulfill maintainer responsibilities, then you can propose yourself as a new maintainer
 for the relevant application.
 
