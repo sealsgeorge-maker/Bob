@@ -58,7 +58,7 @@ like `docker info` if you are using the Docker executor.
 -->
 
 <!--
-Please add the contents of `config.toml` inside of the code blocks (```)
+Please add the contents of `config.toml` inside the code blocks (```)
 below, remember to remove any secret tokens!
 -->
 <details>
