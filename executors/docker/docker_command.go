@@ -178,6 +178,10 @@ func (s *commandExecutor) requestHelperContainer() (*container.InspectResponse, 
 		return nil, err
 	}
 
+	if data, ok := s.Build.ExecutorData.(*executorData); ok {
+		data.ContainerName = s.helperContainer.Name
+	}
+
 	return s.helperContainer, nil
 }
 
@@ -200,21 +204,19 @@ func (s *commandExecutor) requestBuildContainer() (*container.InspectResponse, e
 		return s.buildContainer, nil
 	}
 
-	// Overwrite the build container command if using steps
-	cmd := s.BuildShell.DockerCommand
-	if s.Build.UseNativeSteps() {
-		cmd = append([]string{bootstrappedBinary, "steps", "serve"}, s.BuildShell.DockerCommand...)
-	}
-
 	var err error
 	s.buildContainer, err = s.createContainer(
 		buildContainerType,
 		s.Build.Image,
 		[]string{},
-		newDefaultContainerConfigurator(&s.executor, buildContainerType, s.Build.Image, cmd, []string{}),
+		newDefaultContainerConfigurator(&s.executor, buildContainerType, s.Build.Image, s.BuildShell.DockerCommand, []string{}),
 	)
 	if err != nil {
 		return nil, err
+	}
+
+	if data, ok := s.Build.ExecutorData.(*executorData); ok {
+		data.ContainerName = s.buildContainer.Name
 	}
 
 	err = s.changeFilesOwnership()
@@ -388,11 +390,13 @@ func init() {
 		features.Variables = true
 	}
 
-	common.RegisterExecutorProvider("docker", executors.DefaultExecutorProvider{
-		Creator:          creator,
-		FeaturesUpdater:  featuresUpdater,
-		ConfigUpdater:    configUpdater,
-		DefaultShellName: options.Shell.Shell,
+	common.RegisterExecutorProvider("docker", executorProvider{
+		DefaultExecutorProvider: executors.DefaultExecutorProvider{
+			Creator:          creator,
+			FeaturesUpdater:  featuresUpdater,
+			ConfigUpdater:    configUpdater,
+			DefaultShellName: options.Shell.Shell,
+		},
 	})
 
 	windowsFeaturesUpdater := func(features *common.FeaturesInfo) {
@@ -400,10 +404,12 @@ func init() {
 		features.NativeStepsIntegration = false
 	}
 
-	common.RegisterExecutorProvider("docker-windows", executors.DefaultExecutorProvider{
-		Creator:          creator,
-		FeaturesUpdater:  windowsFeaturesUpdater,
-		ConfigUpdater:    configUpdater,
-		DefaultShellName: options.Shell.Shell,
+	common.RegisterExecutorProvider("docker-windows", executorProvider{
+		DefaultExecutorProvider: executors.DefaultExecutorProvider{
+			Creator:          creator,
+			FeaturesUpdater:  windowsFeaturesUpdater,
+			ConfigUpdater:    configUpdater,
+			DefaultShellName: options.Shell.Shell,
+		},
 	})
 }

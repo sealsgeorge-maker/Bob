@@ -39,23 +39,23 @@ func (_m *MockConnector) EXPECT() *MockConnector_Expecter {
 }
 
 // Connect provides a mock function for the type MockConnector
-func (_mock *MockConnector) Connect(ctx context.Context) (io.ReadWriteCloser, error) {
+func (_mock *MockConnector) Connect(ctx context.Context) (func() (io.ReadWriteCloser, error), error) {
 	ret := _mock.Called(ctx)
 
 	if len(ret) == 0 {
 		panic("no return value specified for Connect")
 	}
 
-	var r0 io.ReadWriteCloser
+	var r0 func() (io.ReadWriteCloser, error)
 	var r1 error
-	if returnFunc, ok := ret.Get(0).(func(context.Context) (io.ReadWriteCloser, error)); ok {
+	if returnFunc, ok := ret.Get(0).(func(context.Context) (func() (io.ReadWriteCloser, error), error)); ok {
 		return returnFunc(ctx)
 	}
-	if returnFunc, ok := ret.Get(0).(func(context.Context) io.ReadWriteCloser); ok {
+	if returnFunc, ok := ret.Get(0).(func(context.Context) func() (io.ReadWriteCloser, error)); ok {
 		r0 = returnFunc(ctx)
 	} else {
 		if ret.Get(0) != nil {
-			r0 = ret.Get(0).(io.ReadWriteCloser)
+			r0 = ret.Get(0).(func() (io.ReadWriteCloser, error))
 		}
 	}
 	if returnFunc, ok := ret.Get(1).(func(context.Context) error); ok {
@@ -90,12 +90,12 @@ func (_c *MockConnector_Connect_Call) Run(run func(ctx context.Context)) *MockCo
 	return _c
 }
 
-func (_c *MockConnector_Connect_Call) Return(readWriteCloser io.ReadWriteCloser, err error) *MockConnector_Connect_Call {
-	_c.Call.Return(readWriteCloser, err)
+func (_c *MockConnector_Connect_Call) Return(fn func() (io.ReadWriteCloser, error), err error) *MockConnector_Connect_Call {
+	_c.Call.Return(fn, err)
 	return _c
 }
 
-func (_c *MockConnector_Connect_Call) RunAndReturn(run func(ctx context.Context) (io.ReadWriteCloser, error)) *MockConnector_Connect_Call {
+func (_c *MockConnector_Connect_Call) RunAndReturn(run func(ctx context.Context) (func() (io.ReadWriteCloser, error), error)) *MockConnector_Connect_Call {
 	_c.Call.Return(run)
 	return _c
 }
