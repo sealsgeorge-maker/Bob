@@ -470,7 +470,6 @@ type DockerMachine struct {
 type DockerMachineShutdownDrain struct {
 	Enabled      bool          `toml:"enabled,omitempty" json:"enabled,omitempty" description:"Enable draining idle machines on shutdown (default: false)"`
 	Concurrency  int           `toml:"concurrency,omitempty" json:"concurrency,omitempty" description:"Number of concurrent machines to remove during shutdown drain (default: 3)"`
-	Timeout      time.Duration `toml:"timeout,omitempty" json:"timeout,omitempty" description:"Maximum time to wait for idle machines to be drained on shutdown"`
 	MaxRetries   int           `toml:"max_retries,omitempty" json:"max_retries,omitempty" description:"Maximum number of retries for removing a machine during drain (default: 3)"`
 	RetryBackoff time.Duration `toml:"retry_backoff,omitempty" json:"retry_backoff,omitempty" description:"Base backoff duration between retries during drain (default: 5s)"`
 }
@@ -2122,10 +2121,6 @@ func (c DockerMachineShutdownDrain) GetRetryBackoff() time.Duration {
 		return defaultShutdownDrainRetryBackoff
 	}
 	return c.RetryBackoff
-}
-
-func (c DockerMachineShutdownDrain) GetTimeout() time.Duration {
-	return c.Timeout
 }
 
 func (c *RunnerCredentials) GetURL() string {

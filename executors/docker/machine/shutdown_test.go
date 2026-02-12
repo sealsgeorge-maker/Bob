@@ -231,6 +231,8 @@ func TestMachineProvider_Shutdown_RetryOnFailure(t *testing.T) {
 }
 
 func TestMachineProvider_Shutdown_Timeout(t *testing.T) {
+	t.Parallel()
+
 	machine := docker.NewMockMachine(t)
 
 	p := newMachineProvider()
@@ -243,7 +245,6 @@ func TestMachineProvider_Shutdown_Timeout(t *testing.T) {
 				Concurrency:  1,
 				MaxRetries:   3,
 				RetryBackoff: 10 * time.Millisecond,
-				Timeout:      100 * time.Millisecond,
 			},
 		},
 	}
@@ -262,7 +263,8 @@ func TestMachineProvider_Shutdown_Timeout(t *testing.T) {
 		time.Sleep(50 * time.Millisecond)
 	}).Return(nil)
 
-	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	// Use context timeout to simulate global shutdown_timeout
+	ctx, cancel := context.WithTimeout(t.Context(), 100*time.Millisecond)
 	defer cancel()
 
 	hook, cleanup := test.NewHook()

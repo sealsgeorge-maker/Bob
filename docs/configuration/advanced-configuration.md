@@ -310,21 +310,28 @@ section allows the runner to automatically remove idle machines during shutdown.
 |-----------------|----------|-------------|
 | `enabled`       | boolean  | Enable draining idle machines on shutdown. Default: `false`. |
 | `concurrency`   | integer  | Number of machines to remove concurrently. Default: `3`. |
-| `timeout`       | duration | Maximum time to wait for drain to complete. If not set, uses the global `shutdown_timeout`. |
 | `max_retries`   | integer  | Maximum retry attempts per machine. Default: `3`. |
 | `retry_backoff` | duration | Base backoff duration between retries (multiplied by attempt number). Default: `5s`. |
+
+NOTE:
+The drain operation uses the global [`shutdown_timeout`](#the-global-section) setting.
+The default timeout of 30 seconds is usually too short for draining machines.
+When enabling shutdown drain, increase `shutdown_timeout` to allow enough time
+for all machines to be removed. A minimum of 5 minutes is recommended, but larger
+pools may require longer timeouts. The runner logs a warning if the timeout appears
+too short.
 
 Example:
 
 ```toml
 concurrent = 10
 check_interval = 0
+shutdown_timeout = 600  # 10 minutes - required for draining machines
 
 [machine]
   [machine.shutdown_drain]
     enabled = true
     concurrency = 5
-    timeout = "10m"
     max_retries = 3
     retry_backoff = "5s"
 

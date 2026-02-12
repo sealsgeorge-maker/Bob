@@ -14,6 +14,10 @@ func (m *machineProvider) Init() {
 	logrus.WithField("executor", m.name).Debug("Initializing docker+machine executor provider")
 }
 
+// minRecommendedDrainTimeout is the minimum recommended shutdown_timeout when drain is enabled.
+// With default concurrency of 3 and typical machine removal time, this allows draining ~15 machines.
+const minRecommendedDrainTimeout = 5 * time.Minute
+
 func (m *machineProvider) Shutdown(ctx context.Context, config *common.Config) {
 	logger := logrus.WithField("executor", m.name)
 	logger.Info("Shutting down docker+machine executor provider")
@@ -30,14 +34,17 @@ func (m *machineProvider) Shutdown(ctx context.Context, config *common.Config) {
 		return
 	}
 
-	drainCtx := ctx
-	if drainConfig.GetTimeout() > 0 {
-		var cancelFn context.CancelFunc
-		drainCtx, cancelFn = context.WithTimeout(ctx, drainConfig.GetTimeout())
-		defer cancelFn()
+	shutdownTimeout := config.GetShutdownTimeout()
+	logger.WithField("shutdown_timeout", shutdownTimeout).Info("Starting machine pool drain")
+
+	if shutdownTimeout < minRecommendedDrainTimeout {
+		logger.WithFields(logrus.Fields{
+			"current_timeout":     shutdownTimeout,
+			"recommended_minimum": minRecommendedDrainTimeout,
+		}).Warn("shutdown_timeout may be too short for draining machines; consider increasing it")
 	}
 
-	m.drainMachinePool(drainCtx, drainConfig, logger)
+	m.drainMachinePool(ctx, drainConfig, logger)
 }
 
 func (m *machineProvider) drainMachinePool(ctx context.Context, config *common.DockerMachineShutdownDrain, logger *logrus.Entry) {
