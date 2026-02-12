@@ -130,7 +130,7 @@ func TestMachineProvider_Shutdown_DrainsMachines(t *testing.T) {
 
 	machine.EXPECT().Exist(mock.Anything, mock.Anything).Return(true)
 	machine.EXPECT().ForceRemove(mock.Anything, mock.Anything).Return(nil)
-	machine.On("ForceRemove", mock.Anything, mock.Anything).Return(nil)
+	machine.EXPECT().ForceRemove(mock.Anything, mock.Anything).Return(nil).Times(5)
 
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 	defer cancel()
@@ -138,7 +138,6 @@ func TestMachineProvider_Shutdown_DrainsMachines(t *testing.T) {
 	p.Shutdown(ctx, config)
 
 	assert.Empty(t, p.details)
-	machine.AssertNumberOfCalls(t, "ForceRemove", 5)
 }
 
 func TestMachineProvider_Shutdown_ConcurrencyLimit(t *testing.T) {
