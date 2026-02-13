@@ -25,13 +25,9 @@ func TestMachineProvider_Shutdown_NoDrainConfig(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
 
-	hook, cleanup := test.NewHook()
-	defer cleanup()
-
 	runWithLogCheck(t, "No shutdown drain config, skipping machine pool drain", func() {
-		p.Shutdown(ctx, config)
+		p.Shutdown(ctx, nil)
 	})
-
 }
 
 func TestMachineProvider_Shutdown_DrainDisabled(t *testing.T) {
