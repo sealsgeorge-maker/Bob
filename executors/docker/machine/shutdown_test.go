@@ -28,18 +28,10 @@ func TestMachineProvider_Shutdown_NoDrainConfig(t *testing.T) {
 	hook, cleanup := test.NewHook()
 	defer cleanup()
 
-	oldLevel := logrus.GetLevel()
-	defer func() {
-		logrus.SetLevel(oldLevel)
-	}()
-	logrus.SetLevel(logrus.DebugLevel)
+	runWithLogCheck(t, "No shutdown drain config, skipping machine pool drain", func() {
+		p.Shutdown(ctx, config)
+	})
 
-	p.Shutdown(ctx, nil)
-
-	entry := hook.LastEntry()
-	if assert.NotNil(t, entry) {
-		assert.Equal(t, "No shutdown drain config, skipping machine pool drain", entry.Message)
-	}
 }
 
 func TestMachineProvider_Shutdown_DrainDisabled(t *testing.T) {
