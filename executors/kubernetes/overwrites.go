@@ -534,7 +534,7 @@ func (o *overwrites) evaluateMaxHelperResourcesOverwrite(
 
 func (o *overwrites) evaluateMaxPodResourcesOverwrite(
 	config *common.KubernetesConfig,
-	variables common.JobVariables,
+	variables spec.Variables,
 	logger buildlogger.Logger,
 ) (err error) {
 	o.podRequests, err = o.evaluateMaxResourceListOverwrite(
