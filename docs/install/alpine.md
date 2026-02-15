@@ -13,17 +13,18 @@ title: Install GitLab Runner on Alpine Linux
 
 {{< /details >}}
 
-## Alpine Linux Support
+You can install GitLab Runner on Alpine Linux. Alpine is a lightweight Linux distribution based on OpenRC, which is required for GitLab Runner's service management functionality.
 
-GitLab Runner can be installed on Alpine Linux. Alpine is a lightweight Linux distribution based on OpenRC, which is required for GitLab Runner's service management functionality.
+## Install GitLab Runner
 
-### Prerequisites
+You can install:
 
-Alpine Linux systems require the OpenRC service manager. The `gitlab-runner` package automatically installs OpenRC as a dependency if it is not already present on the system.
+- [GitLab Runner with a package manager](#with-a-package-manager-recommended).
+- [GitLab Runner with a binary file](#with-a-binary-file).
 
-### Installation Methods
+Alpine Linux systems require the OpenRC service manager. When using the package manager, the `gitlab-runner` package automatically installs OpenRC as a dependency if it is not already present on the system. When using the binary installation method, you must manually ensure that OpenRC is installed.
 
-#### Using the official GitLab repository
+### With a package manager (recommended)
 
 The `gitlab-runner` Alpine packages are available through the [official GitLab repository](https://packages.gitlab.com/runner/gitlab-runner).
 
@@ -40,7 +41,7 @@ wget -q https://packages.gitlab.com/gitlab-runner_gitlab-runner-$CI_JOB_TOKEN.ke
 apk add gitlab-runner
 ```
 
-#### Using binary installation
+### With a binary file
 
 You can also [install GitLab Runner as a binary](linux-manually.md#using-binary-file) on Alpine Linux.
 
@@ -50,25 +51,15 @@ When using the binary installation method, you must manually ensure that OpenRC 
 apk add openrc
 ```
 
-### Register a Runner
+## Register the runner
 
-After installation, [register a runner](../register/_index.md) to connect it to your GitLab instance:
-
-```shell
-gitlab-runner register
-```
-
-You'll need the following information from your GitLab instance:
-
-- GitLab URL
-- Registration token (from your GitLab project or instance)
-- Executor type (shell, Docker, etc.)
+After installation, [register a runner](../register/_index.md) to connect it to your GitLab instance.
 
 The GitLab Runner configuration file is located at `/etc/gitlab-runner/config.toml`.
 
-### Service Management
+## Manage the GitLab Runner service
 
-After installation, you can manage the GitLab Runner service using OpenRC:
+After installation, you can manage the GitLab Runner service with OpenRC:
 
 ```shell
 # Start the runner
@@ -90,44 +81,32 @@ To enable the runner to start automatically on system boot:
 rc-update add gitlab-runner
 ```
 
-### Configuration
+## Configure the runner
 
 For advanced configuration options, see the [advanced configuration](../configuration/advanced-configuration.md) documentation.
 
-To configure the runner, edit `/etc/gitlab-runner/config.toml`:
-
-```shell
-vi /etc/gitlab-runner/config.toml
-```
-
-After making changes, restart the runner service:
-
-```shell
-rc-service gitlab-runner restart
-```
-
-### Docker Containers
+## Run GitLab Runner in Docker Containers
 
 When running GitLab Runner in a Docker container based on Alpine Linux, the `gitlab-runner` Docker image includes OpenRC as a dependency. No additional configuration is required.
 
 For more information about running GitLab Runner in Docker, see the [Docker installation documentation](docker.md).
 
-### Troubleshooting
+## Troubleshooting
 
-#### rc-service: executable file not found in $PATH
+### Error: `rc-service: executable file not found in $PATH`
 
-If you encounter this error when using GitLab Runner on Alpine Linux, it means OpenRC is not installed. Install it using:
+This error means OpenRC is not installed.
 
-```shell
-apk add openrc
-```
+To resolve this issue:
 
-This error typically occurs when:
+1. Install OpenRC:
 
-- Using a custom Alpine Linux image that doesn't include OpenRC
-- Installing GitLab Runner binary without ensuring OpenRC is available
-- The OpenRC package was removed after installation
+   ```shell
+   apk add openrc
+   ```
 
-{{< alert type="note" >}}
-GitLab Runner requires OpenRC for proper service management on Alpine Linux systems. Ensure OpenRC is installed before starting the runner.
-{{< /alert >}}
+1. Restart the GitLab Runner service:
+
+   ```shell
+   rc-service gitlab-runner restart
+   ```
