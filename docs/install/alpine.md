@@ -19,6 +19,13 @@ You can install GitLab Runner on Alpine Linux. Alpine is a lightweight Linux dis
 
 You can install:
 
+- `gitlab-runner` Alpine packages through the [official GitLab repository](https://packages.gitlab.com/runner/gitlab-runner).
+- [GitLab Runner as a binary](linux-manually.md#using-binary-file) on Alpine Linux.
+
+Prerequisites:
+
+- OpenRC service manager
+
 {{< tabs >}}
 
 {{< tab title="Install from the official GitLab repository" >}}
@@ -43,7 +50,7 @@ To install GitLab Runner from the official GitLab repository:
    apk add gitlab-runner
    ```
 
-   The `gitlab-runner` package automatically installs OpenRC if it is not already present on your system.
+The `gitlab-runner` package automatically installs OpenRC if it is not already present on your system.
 
 {{< /tab >}}
 
