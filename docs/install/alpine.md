@@ -19,43 +19,71 @@ You can install GitLab Runner on Alpine Linux. Alpine is a lightweight Linux dis
 
 You can install:
 
-- [GitLab Runner with a package manager](#with-a-package-manager-recommended).
-- [GitLab Runner with a binary file](#with-a-binary-file).
+{{< tabs >}}
 
-Alpine Linux systems require the OpenRC service manager. When using the package manager, the `gitlab-runner` package automatically installs OpenRC as a dependency if it is not already present on the system. When using the binary installation method, you must manually ensure that OpenRC is installed.
+{{< tab title="Install from the official GitLab repository" >}}
 
-### With a package manager (recommended)
+To install GitLab Runner from the official GitLab repository:
 
-The `gitlab-runner` Alpine packages are available through the [official GitLab repository](https://packages.gitlab.com/runner/gitlab-runner).
+1. Add the GitLab repository:
 
-To install GitLab Runner on Alpine Linux:
+   ```shell
+   echo "@gitlab https://packages.gitlab.com/runner/gitlab-runner/alpine/v$(cut -d. -f1,2 /etc/alpine-release)" | tee -a /etc/apk/repositories
+   ```
 
-```shell
-# Add the GitLab repository
-echo "@gitlab https://packages.gitlab.com/runner/gitlab-runner/alpine/v$(cut -d. -f1,2 /etc/alpine-release)" | tee -a /etc/apk/repositories
+1. Import the GitLab GPG key:
 
-# Import the GitLab GPG key
-wget -q https://packages.gitlab.com/gitlab-runner_gitlab-runner-$CI_JOB_TOKEN.key -O /etc/apk/keys/gitlab-runner@gitlab.com.rsa.pub
+   ```shell
+   wget -q https://packages.gitlab.com/gitlab-runner_gitlab-runner-$CI_JOB_TOKEN.key -O /etc/apk/keys/gitlab-runner@gitlab.com.rsa.pub
+   ```
 
-# Install GitLab Runner
-apk add gitlab-runner
-```
+1. Install GitLab Runner:
 
-### With a binary file
+   ```shell
+   apk add gitlab-runner
+   ```
 
-You can also [install GitLab Runner as a binary](linux-manually.md#using-binary-file) on Alpine Linux.
+   The `gitlab-runner` package automatically installs OpenRC if it is not already present on your system.
 
-When using the binary installation method, you must manually ensure that OpenRC is installed on your system:
+{{< /tab >}}
 
-```shell
-apk add openrc
-```
+{{< tab title="Install from binary" >}}
 
-## Register the runner
+To install GitLab Runner from a binary:
 
-After installation, [register a runner](../register/_index.md) to connect it to your GitLab instance.
+1. Install OpenRC manually:
+
+   ```shell
+   apk add openrc
+   ```
+
+1. Follow the [binary installation instructions](linux-manually.md#using-binary-file).
+
+{{< /tab >}}
+
+{{< /tabs >}}
+
+## Register a runner
+
+To connect your runner to GitLab:
+
+1. Run the registration command:
+
+   ```shell
+   gitlab-runner register
+   ```
+
+1. When prompted, provide:
+
+   - GitLab URL
+   - Runner authentication token
+   - Runner description
+   - Runner tags
+   - Executor type (shell, Docker, or others)
 
 The GitLab Runner configuration file is located at `/etc/gitlab-runner/config.toml`.
+
+For more information, see [register a runner](../register/_index.md).
 
 ## Manage the GitLab Runner service
 
@@ -95,18 +123,14 @@ For more information about running GitLab Runner in Docker, see the [Docker inst
 
 ### Error: `rc-service: executable file not found in $PATH`
 
-This error means OpenRC is not installed.
+This error indicates that OpenRC is not installed. This error typically occurs when:
 
-To resolve this issue:
+- You use a custom Alpine Linux image that doesn't include OpenRC.
+- You install the GitLab Runner binary without installing OpenRC.
+- The OpenRC package was removed after installation.
 
-1. Install OpenRC:
+To resolve this error:
 
-   ```shell
-   apk add openrc
-   ```
-
-1. Restart the GitLab Runner service:
-
-   ```shell
-   rc-service gitlab-runner restart
-   ```
+```shell
+apk add openrc
+```
