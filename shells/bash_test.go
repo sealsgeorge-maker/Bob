@@ -434,3 +434,38 @@ func TestBash_CommandArgExpand(t *testing.T) {
 		})
 	}
 }
+
+func TestBash_InteractiveShell(t *testing.T) {
+	tests := map[string]struct {
+		shellType common.ShellType
+		expected  []string
+	}{
+		"bash login shell produces -l": {
+			shellType: common.LoginShell,
+			expected:  []string{"bash", "-l"},
+		},
+		"bash interactive shell produces -l": {
+			shellType: common.InteractiveShell,
+			expected:  []string{"bash", "-l"},
+		},
+	}
+
+	for tn, tc := range tests {
+		t.Run(tn, func(t *testing.T) {
+			shell := common.GetShell("bash")
+			require.NotNil(t, shell)
+
+			info := common.ShellScriptInfo{
+				Shell: "bash",
+				Type:  tc.shellType,
+				Build: &common.Build{
+					Runner: &common.RunnerConfig{},
+				},
+			}
+
+			config, err := shell.GetConfiguration(info)
+			require.NoError(t, err)
+			assert.Equal(t, tc.expected, config.CmdLine)
+		})
+	}
+}
