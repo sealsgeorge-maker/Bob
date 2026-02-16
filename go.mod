@@ -74,7 +74,7 @@ require (
 	gitlab.com/gitlab-org/fleeting/fleeting/metrics/prometheus v0.0.0-20260107152956-5ca76afe7ef3
 	gitlab.com/gitlab-org/fleeting/nesting v0.4.0
 	gitlab.com/gitlab-org/fleeting/taskscaler v0.0.0-20251222171709-fd7a3aca1450
-	gitlab.com/gitlab-org/fleeting/taskscaler/metrics/prometheus v0.0.0-20251222171709-fd7a3aca1450
+	gitlab.com/gitlab-org/fleeting/taskscaler/metrics/prometheus v0.0.0-20260213213319-fc5ff15db744
 	gitlab.com/gitlab-org/gitlab-runner/helpers/runner_wrapper/api v0.1.1
 	gitlab.com/gitlab-org/gitlab-terminal v0.0.0-20230425165333-62e9b619707c
 	gitlab.com/gitlab-org/golang-cli-helpers v0.0.0-20220124161940-198f30295e7e
