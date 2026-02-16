@@ -185,8 +185,8 @@ Supported systems by different shells:
 | Shells  | Bash  | PowerShell Desktop | PowerShell Core | Windows Batch (deprecated) |
 | :-----: | :---: | :----------------: | :-------------: | :------------------------: |
 | Windows | ✗ (4) |       ✓ (3)        |        ✓        |           ✓ (2)            |
-|  Linux  | ✓ (1) |         ✗          |        ✓        |             ✗              |
-|  macOS  | ✓ (1) |         ✗          |        ✓        |             ✗              |
+| Linux   | ✓ (1) |         ✗          |        ✓        |             ✗              |
+| macOS   | ✓ (1) |         ✗          |        ✓        |             ✗              |
 | FreeBSD | ✓ (1) |         ✗          |        ✗        |             ✗              |
 
 1. Default shell.
@@ -201,8 +201,8 @@ Supported systems for interactive web terminals by different shells:
 | Shells  | Bash | PowerShell Desktop | PowerShell Core | Windows Batch (deprecated) |
 | :-----: | :--: | :----------------: | :-------------: | :------------------------: |
 | Windows |  ✗   |         ✓          |        ✓        |             ✗              |
-|  Linux  |  ✓   |         ✗          |        ✓        |             ✗              |
-|  macOS  |  ✓   |         ✗          |        ✓        |             ✗              |
+| Linux   |  ✓   |         ✗          |        ✓        |             ✗              |
+| macOS   |  ✓   |         ✗          |        ✓        |             ✗              |
 | FreeBSD |  ✓   |         ✗          |        ✗        |             ✗              |
 
 ```mermaid

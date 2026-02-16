@@ -200,6 +200,8 @@ func PowershellStageProcessesKillerScript(processId string) string {
 }
 
 func PowershellDockerCmd(shell string, shellType common.ShellType, preCmds ...string) []string {
+	// Due to this error: https://gitlab.com/gitlab-org/gitlab-runner/-/issues/3636#note_1909677283
+	// We bypass adding stdin arguments for Pwsh/PowerShell in InteractiveShell.
 	if shellType == common.InteractiveShell {
 		return []string{shell}
 	}
