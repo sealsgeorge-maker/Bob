@@ -46,8 +46,8 @@ type CacheArchiverCommand struct {
 
 	// Transfer options (all backends: presigned S3, GoCloud S3/Azure/GCS).
 	TransferBufferSize int `long:"transfer-buffer-size" env:"CACHE_TRANSFER_BUFFER_SIZE" description:"Buffer size in bytes for streaming cache upload/download (default 4 MiB)"`
-	ChunkSize         int `long:"chunk-size" env:"CACHE_CHUNK_SIZE" description:"Chunk size in bytes for GoCloud upload (S3 RoleARN, Azure, GCS; default 16 MiB)"`
-	Concurrency       int `long:"concurrency" env:"CACHE_CONCURRENCY" description:"Number of concurrent chunks for GoCloud upload (default 16)"`
+	ChunkSize          int `long:"chunk-size" env:"CACHE_CHUNK_SIZE" description:"Chunk size in bytes for GoCloud upload (S3 RoleARN, Azure, GCS; default 16 MiB)"`
+	Concurrency        int `long:"concurrency" env:"CACHE_CONCURRENCY" description:"Number of concurrent chunks for GoCloud upload (default 16)"`
 
 	client *CacheClient
 	mux    *blob.URLMux
@@ -63,8 +63,8 @@ func NewCacheArchiverCommand() cli.Command {
 				RetryTime: time.Second,
 			},
 			TransferBufferSize: 4 * 1024 * 1024,  // 4 MiB
-			ChunkSize:         16 * 1024 * 1024, // 16 MiB
-			Concurrency:       16,
+			ChunkSize:          16 * 1024 * 1024, // 16 MiB
+			Concurrency:        16,
 		},
 	)
 }

@@ -57,9 +57,9 @@ func NewCacheExtractorCommand() cli.Command {
 				Retry:     2,
 				RetryTime: time.Second,
 			},
-			TransferBufferSize: 4 * 1024 * 1024, // 4 MiB
-			ChunkSize:         16 * 1024 * 1024, // 16 MiB
-			Concurrency:       16,
+			TransferBufferSize: 4 * 1024 * 1024,  // 4 MiB
+			ChunkSize:          16 * 1024 * 1024, // 16 MiB
+			Concurrency:        16,
 		},
 	)
 }
@@ -144,9 +144,10 @@ func (c *CacheExtractorCommand) gocloudSupportsRange(ctx context.Context, b *blo
 	return true
 }
 
+//nolint:gocognit // parallel presigned path has many branches for range support and fallback
 func (c *CacheExtractorCommand) handlePresignedURL() error {
 	// When Concurrency > 1, try HEAD then parallel range GETs if backend supports Range.
-	if c.Concurrency > 1 {
+	if c.Concurrency > 1 { //nolint:nestif
 		headResp, headErr := c.getClient().Head(c.URL)
 		if headErr == nil && headResp != nil {
 			_ = headResp.Body.Close()
@@ -208,6 +209,7 @@ func (c *CacheExtractorCommand) handlePresignedURL() error {
 	return c.downloadAndSaveCache(resp.Body, date, etag, cleanedURL, contentLength, headersToCacheMetadata(resp.Header))
 }
 
+//nolint:gocognit // setup and parallel vs sequential branches
 func (c *CacheExtractorCommand) handleGoCloudURL() error {
 	if c.mux == nil {
 		c.mux = blob.DefaultURLMux()
@@ -254,7 +256,7 @@ func (c *CacheExtractorCommand) handleGoCloudURL() error {
 	cleanedURL := url_helpers.CleanURL(c.GoCloudURL)
 
 	// Use parallel range reads when Concurrency > 1 and backend supports range (legacy sequential when 0 or 1 or no range support).
-	if c.Concurrency > 1 && attrs.Size > 0 {
+	if c.Concurrency > 1 && attrs.Size > 0 { //nolint:nestif
 		if c.gocloudSupportsRange(ctx, b, objectName) {
 			chunkSize := c.ChunkSize
 			if chunkSize <= 0 {
@@ -293,7 +295,7 @@ func (w *writeAtWriter) Write(p []byte) (n int, err error) {
 }
 
 // downloadParallel writes content via concurrent range fetches. fetchChunk returns a reader for the given byte range; caller closes it.
-func (c *CacheExtractorCommand) downloadParallel(contentLength int64, modTime time.Time, etag, cleanedURL string, metadata map[string]string, fetchChunk func(offset, length int64) (io.ReadCloser, error)) error {
+func (c *CacheExtractorCommand) downloadParallel(contentLength int64, modTime time.Time, etag, cleanedURL string, metadata map[string]string, fetchChunk func(offset, length int64) (io.ReadCloser, error)) error { //nolint:gocognit
 	file, err := os.CreateTemp(filepath.Dir(c.File), "cache")
 	if err != nil {
 		return err
