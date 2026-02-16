@@ -1008,3 +1008,41 @@ func TestPowershellEntrypointCommand(t *testing.T) {
 		})
 	}
 }
+
+func TestPowershellDockerCmd_InteractiveShell(t *testing.T) {
+	tests := []struct {
+		shell    string
+		expected []string
+	}{
+		{
+			shell:    SNPwsh,
+			expected: []string{SNPwsh},
+		},
+		{
+			shell:    SNPowershell,
+			expected: []string{SNPowershell},
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.shell, func(t *testing.T) {
+			result := PowershellDockerCmd(tc.shell, common.InteractiveShell)
+			assert.Equal(t, tc.expected, result)
+
+			shell := common.GetShell(tc.shell)
+			require.NotNil(t, shell)
+
+			info := common.ShellScriptInfo{
+				Shell: tc.shell,
+				Type:  common.InteractiveShell,
+				Build: &common.Build{
+					Runner: &common.RunnerConfig{},
+				},
+			}
+
+			config, err := shell.GetConfiguration(info)
+			require.NoError(t, err)
+			assert.Equal(t, tc.expected, config.DockerCommand)
+		})
+	}
+}
