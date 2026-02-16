@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/sirupsen/logrus"
@@ -37,6 +38,12 @@ type CacheExtractorCommand struct {
 	Timeout    int    `long:"timeout" description:"Overall timeout for cache downloading request (in minutes)"`
 	EnvFile    string `long:"env-file" description:"Filename containing environment variables to read"`
 
+	// Transfer options (all backends: presigned S3, GoCloud S3/Azure/GCS).
+	TransferBufferSize int `long:"transfer-buffer-size" env:"CACHE_TRANSFER_BUFFER_SIZE" description:"Buffer size in bytes for streaming cache download (default 4 MiB)"`
+	// Parallel download (presigned or GoCloud): 0 = legacy sequential; set Concurrency > 1 for parallel.
+	ChunkSize   int `long:"chunk-size" env:"CACHE_CHUNK_SIZE" description:"Chunk size in bytes for parallel download (default 16 MiB; 0 = legacy sequential)"`
+	Concurrency int `long:"concurrency" env:"CACHE_CONCURRENCY" description:"Concurrent chunks for parallel download (default 16; 0 or 1 = legacy sequential)"`
+
 	client *CacheClient
 	mux    *blob.URLMux
 }
@@ -50,6 +57,9 @@ func NewCacheExtractorCommand() cli.Command {
 				Retry:     2,
 				RetryTime: time.Second,
 			},
+			TransferBufferSize: 4 * 1024 * 1024, // 4 MiB
+			ChunkSize:         16 * 1024 * 1024, // 16 MiB
+			Concurrency:       16,
 		},
 	)
 }
@@ -88,9 +98,10 @@ func (c *CacheExtractorCommand) download(_ int) error {
 	}
 
 	if c.GoCloudURL != "" {
+		logrus.Infoln("Using GoCloud URL for cache download (e.g. RoleARN / parallel)")
 		return c.handleGoCloudURL()
 	}
-
+	logrus.Infoln("Using presigned URL for cache download")
 	return c.handlePresignedURL()
 }
 
@@ -108,13 +119,80 @@ func (c *CacheExtractorCommand) getCache() (*http.Response, error) {
 	return resp, retryOnServerError(resp)
 }
 
+// presignedSupportsRange probes the presigned URL with a single-byte range request; 206 = supported.
+func (c *CacheExtractorCommand) presignedSupportsRange() bool {
+	req, err := http.NewRequest(http.MethodGet, c.URL, nil)
+	if err != nil {
+		return false
+	}
+	req.Header.Set("Range", "bytes=0-0")
+	resp, err := c.getClient().Do(req)
+	if err != nil {
+		return false
+	}
+	_ = resp.Body.Close()
+	return resp.StatusCode == http.StatusPartialContent
+}
+
+// gocloudSupportsRange probes the bucket with a single-byte range read; success = supported.
+func (c *CacheExtractorCommand) gocloudSupportsRange(ctx context.Context, b *blob.Bucket, objectName string) bool {
+	rr, err := b.NewRangeReader(ctx, objectName, 0, 1, nil)
+	if err != nil {
+		return false
+	}
+	_ = rr.Close()
+	return true
+}
+
 func (c *CacheExtractorCommand) handlePresignedURL() error {
+	// When Concurrency > 1, try HEAD then parallel range GETs if backend supports Range.
+	if c.Concurrency > 1 {
+		headResp, headErr := c.getClient().Head(c.URL)
+		if headErr == nil && headResp != nil {
+			_ = headResp.Body.Close()
+			if headResp.StatusCode == http.StatusOK && headResp.ContentLength > 0 {
+				date, _ := time.Parse(http.TimeFormat, headResp.Header.Get("Last-Modified"))
+				if isLocalCacheFileUpToDate(c.File, date) {
+					logrus.Infoln(filepath.Base(c.File), "is up to date")
+					return nil
+				}
+				cleanedURL := url_helpers.CleanURL(c.URL)
+				chunkSize := c.ChunkSize
+				if chunkSize <= 0 {
+					chunkSize = 16 * 1024 * 1024 // 16 MiB default when using parallel
+				}
+				if headResp.ContentLength > int64(chunkSize) && c.presignedSupportsRange() {
+					// Backend supports Range; use parallel.
+					fetchChunk := func(offset, length int64) (io.ReadCloser, error) {
+						req, err := http.NewRequest(http.MethodGet, c.URL, nil)
+						if err != nil {
+							return nil, err
+						}
+						req.Header.Set("Range", fmt.Sprintf("bytes=%d-%d", offset, offset+length-1))
+						resp, err := c.getClient().Do(req)
+						if err != nil {
+							return nil, err
+						}
+						if resp.StatusCode != http.StatusOK && resp.StatusCode != http.StatusPartialContent {
+							_ = resp.Body.Close()
+							return nil, fmt.Errorf("range request failed: %s", resp.Status)
+						}
+						return resp.Body, nil
+					}
+					return c.downloadParallel(headResp.ContentLength, date, headResp.Header.Get("ETag"), cleanedURL, headersToCacheMetadata(headResp.Header), fetchChunk)
+				}
+				if chunkSize > 0 && headResp.ContentLength > int64(chunkSize) {
+					logrus.Infoln("Presigned URL does not support Range requests, using sequential download")
+				}
+			}
+		}
+	}
+
+	// Single GET and stream (no HEAD, or parallel not beneficial, or HEAD failed, or Range not supported).
 	resp, err := c.getCache()
 	if err != nil {
 		return err
 	}
-
-	// Close() is checked properly below, where the file handling is being finalized
 	defer func() { _ = resp.Body.Close() }()
 
 	upToDate, date := checkIfUpToDate(c.File, resp)
@@ -173,15 +251,120 @@ func (c *CacheExtractorCommand) handleGoCloudURL() error {
 		return nil
 	}
 
+	cleanedURL := url_helpers.CleanURL(c.GoCloudURL)
+
+	// Use parallel range reads when Concurrency > 1 and backend supports range (legacy sequential when 0 or 1 or no range support).
+	if c.Concurrency > 1 && attrs.Size > 0 {
+		if c.gocloudSupportsRange(ctx, b, objectName) {
+			chunkSize := c.ChunkSize
+			if chunkSize <= 0 {
+				chunkSize = 16 * 1024 * 1024 // 16 MiB default when using parallel
+			}
+			if attrs.Size > int64(chunkSize) {
+				fetchChunk := func(offset, length int64) (io.ReadCloser, error) {
+					return b.NewRangeReader(ctx, objectName, offset, length, nil)
+				}
+				return c.downloadParallel(attrs.Size, attrs.ModTime, attrs.ETag, cleanedURL, attrs.Metadata, fetchChunk)
+			}
+		} else {
+			logrus.Infoln("GoCloud backend does not support range reads, using sequential download")
+		}
+	}
+
 	reader, err := b.NewReader(ctx, objectName, nil)
 	if err != nil {
 		return err
 	}
 	defer reader.Close()
 
-	cleanedURL := url_helpers.CleanURL(c.GoCloudURL)
-
 	return c.downloadAndSaveCache(reader, attrs.ModTime, attrs.ETag, cleanedURL, attrs.Size, attrs.Metadata)
+}
+
+// writeAtWriter adapts io.WriterAt to io.Writer at a fixed offset.
+type writeAtWriter struct {
+	w   io.WriterAt
+	off int64
+}
+
+func (w *writeAtWriter) Write(p []byte) (n int, err error) {
+	n, err = w.w.WriteAt(p, w.off)
+	w.off += int64(n)
+	return n, err
+}
+
+// downloadParallel writes content via concurrent range fetches. fetchChunk returns a reader for the given byte range; caller closes it.
+func (c *CacheExtractorCommand) downloadParallel(contentLength int64, modTime time.Time, etag, cleanedURL string, metadata map[string]string, fetchChunk func(offset, length int64) (io.ReadCloser, error)) error {
+	file, err := os.CreateTemp(filepath.Dir(c.File), "cache")
+	if err != nil {
+		return err
+	}
+	defer func() {
+		_ = file.Close()
+		_ = os.Remove(file.Name())
+	}()
+
+	if err := file.Truncate(contentLength); err != nil {
+		return err
+	}
+
+	name := strings.TrimSuffix(filepath.Base(c.File), filepath.Ext(c.File))
+	if etag != "" {
+		logrus.WithField("ETag", etag).Infoln("Downloading", name, "from", cleanedURL, "(parallel)")
+	} else {
+		logrus.Infoln("Downloading", name, "from", cleanedURL, "(parallel)")
+	}
+
+	chunkSize := int64(c.ChunkSize)
+	if chunkSize <= 0 {
+		chunkSize = 16 * 1024 * 1024 // 16 MiB default
+	}
+	if chunkSize > contentLength {
+		chunkSize = contentLength
+	}
+	var firstErr error
+	var firstErrOnce sync.Once
+	sem := make(chan struct{}, c.Concurrency)
+	var wg sync.WaitGroup
+
+	for offset := int64(0); offset < contentLength; offset += chunkSize {
+		length := chunkSize
+		if offset+length > contentLength {
+			length = contentLength - offset
+		}
+		wg.Add(1)
+		sem <- struct{}{}
+		go func(offset, length int64) {
+			defer wg.Done()
+			defer func() { <-sem }()
+			reader, err := fetchChunk(offset, length)
+			if err != nil {
+				firstErrOnce.Do(func() { firstErr = err })
+				return
+			}
+			defer reader.Close()
+			buf := make([]byte, c.TransferBufferSize)
+			_, err = io.CopyBuffer(&writeAtWriter{w: file, off: offset}, reader, buf)
+			if err != nil {
+				firstErrOnce.Do(func() { firstErr = err })
+			}
+		}(offset, length)
+	}
+
+	wg.Wait()
+	if firstErr != nil {
+		return retryableErr{err: firstErr}
+	}
+
+	if err := os.Chtimes(file.Name(), time.Now(), modTime); err != nil {
+		return err
+	}
+	if err := file.Close(); err != nil {
+		return err
+	}
+	if err := os.Rename(file.Name(), c.File); err != nil {
+		return fmt.Errorf("renaming: %w", err)
+	}
+	return writeCacheMetadataFile(c.File, metadata)
 }
 
 func (c *CacheExtractorCommand) downloadAndSaveCache(reader io.Reader, date time.Time, etag, cleanedURL string, contentLength int64, metadata map[string]string) error {
@@ -214,7 +397,8 @@ func (c *CacheExtractorCommand) downloadAndSaveCache(reader io.Reader, date time
 
 	defer func() { _ = writer.Close() }()
 
-	_, err = io.Copy(writer, reader)
+	buf := make([]byte, c.TransferBufferSize)
+	_, err = io.CopyBuffer(writer, reader, buf)
 	if err != nil {
 		return retryableErr{err: err}
 	}
@@ -238,6 +422,10 @@ func (c *CacheExtractorCommand) downloadAndSaveCache(reader io.Reader, date time
 
 func (c *CacheExtractorCommand) Execute(cliContext *cli.Context) {
 	log.SetRunnerFormatter()
+
+	if c.TransferBufferSize == 0 {
+		c.TransferBufferSize = 4 * 1024 * 1024 // 4 MiB
+	}
 
 	wd, err := os.Getwd()
 	if err != nil {
