@@ -655,28 +655,40 @@ func (b *Build) executeScript(ctx context.Context, trace JobTrace, executor Exec
 	startTime := time.Now()
 	b.createReferees(executor)
 
-	// execute prepare scripts
-	err, cont := b.executePrepareScripts(ctx, executor)
-	if !cont {
-		return err
-	}
-
-	// execute user provided scripts
-	//nolint:nestif
-	if err == nil {
-		if b.UseNativeSteps() && len(b.Job.Run) > 0 {
-			if _, ok := executor.(steps.Connector); !ok {
-				return ExecutorStepRunnerConnectNotSupported
-			}
-			err = b.executeStage(ctx, stepRunBuildStage, executor)
-		} else {
-			err = b.executeUserScripts(ctx, trace, executor)
+	var err error
+	if b.UseNativeSteps() && len(b.Job.Run) == 0 {
+		concreteSteps, err := stagesToConcreteStep(ctx, executor)
+		if err != nil {
+			return err
 		}
+
+		err = b.executeStepStage(ctx, executor.(steps.Connector), "concrete", concreteSteps)
+	} else {
+		// execute prepare scripts
+		err, cont := b.executePrepareScripts(ctx, executor)
+		if !cont {
+			return err
+		}
+
+		// execute user provided scripts
+		//nolint:nestif
+		if err == nil {
+			if b.UseNativeSteps() && len(b.Job.Run) > 0 {
+				if _, ok := executor.(steps.Connector); !ok {
+					return ExecutorStepRunnerConnectNotSupported
+				}
+				err = b.executeStage(ctx, stepRunBuildStage, executor)
+			} else {
+				err = b.executeUserScripts(ctx, trace, executor)
+			}
+		}
+
+		archiveCacheErr := b.executeArchiveCache(ctx, err, executor)
+
+		artifactUploadErr := b.executeUploadArtifacts(ctx, err, executor)
+
+		err = b.pickPriorityError(err, archiveCacheErr, artifactUploadErr)
 	}
-
-	archiveCacheErr := b.executeArchiveCache(ctx, err, executor)
-
-	artifactUploadErr := b.executeUploadArtifacts(ctx, err, executor)
 
 	// track job end and execute referees
 	endTime := time.Now()
@@ -684,7 +696,7 @@ func (b *Build) executeScript(ctx context.Context, trace JobTrace, executor Exec
 
 	b.removeFileBasedVariables(ctx, executor)
 
-	return b.pickPriorityError(err, archiveCacheErr, artifactUploadErr)
+	return err
 }
 
 func (b *Build) executePrepareScripts(ctx context.Context, executor Executor) (error, bool) {
