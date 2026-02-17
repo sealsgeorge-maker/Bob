@@ -654,6 +654,13 @@ func (b *Build) executeScript(ctx context.Context, trace JobTrace, executor Exec
 	startTime := time.Now()
 	b.createReferees(executor)
 
+	concreteSteps, err := stagesToConcreteStep(ctx, executor)
+	if err != nil {
+		return err
+	}
+
+	return b.executeStepStage(ctx, executor.(steps.Connector), "concrete", concreteSteps)
+
 	// execute prepare scripts
 	err, cont := b.executePrepareScripts(ctx, executor)
 	if !cont {
