@@ -60,6 +60,7 @@ the official GitLab team.
 1. Download and import the GPG public key:
 
    ```shell
+   # All platforms (requires gpg installed: https://gnupg.org/download/)
    curl -o step-runner.pub.gpg "https://gitlab.com/gitlab-org/step-runner/-/package_files/257922684/download"
    gpg --import step-runner.pub.gpg
    gpg --fingerprint
@@ -67,23 +68,23 @@ the official GitLab team.
 
    Confirm the imported key matches the following:
 
-   | Key attribute | Value |
-         |---|---|
-   | Name | `GitLab, Inc.` |
-   | Email | `support@gitlab.com` |
-   | Fingerprint | `0FCD 59B1 6F4A 62D0 3839  27A5 42FF CA71 62A5 35F5` |
-   | Expiry | `2029-01-05` |
+   | Key attribute | Value                                                |
+   |---------------|------------------------------------------------------|
+   | Name          | `GitLab, Inc.`                                       |
+   | Email         | `support@gitlab.com`                                 |
+   | Fingerprint   | `0FCD 59B1 6F4A 62D0 3839  27A5 42FF CA71 62A5 35F5` |
+   | Expiry        | `2029-01-05`                                         |
 
-1. From the [releases page](https://gitlab.com/gitlab-org/step-runner/-/releases),
-   download the following files:
+1. From the [releases page](https://gitlab.com/gitlab-org/step-runner/-/releases), download the following files:
 
-    - The binary for your platform (for example, `step-runner-linux-amd64` or `step-runner-darwin-arm64`)
-    - `step-runner-release.sha256`
-    - `step-runner-release.sha256.asc`
+   - The binary for your platform (for example, `step-runner-linux-amd64` or `step-runner-darwin-arm64`)
+   - `step-runner-release.sha256`
+   - `step-runner-release.sha256.asc`
 
 1. Verify the GPG signature:
 
    ```shell
+   # All platforms (requires gpg)
    gpg --verify step-runner-release.sha256.asc step-runner-release.sha256
    ```
 
@@ -92,7 +93,21 @@ the official GitLab team.
 1. Verify the binary checksum:
 
    ```shell
+   # Linux
    sha256sum -c step-runner-release.sha256
+   ```
+
+   ```shell
+   # macOS
+   shasum -a 256 -c step-runner-release.sha256
+   ```
+
+   ```shell
+   # Windows (PowerShell) — replace 'step-runner-windows-amd64.exe' with your binary name
+   $binary = "step-runner-windows-amd64.exe"
+   $expected = (Select-String -Path "step-runner-release.sha256" -Pattern $binary).Line.Split(" ")[0]
+   $actual = (Get-FileHash -Algorithm SHA256 $binary).Hash.ToLower()
+   if ($actual -eq $expected) { "OK" } else { "FAILED: checksum mismatch" }
    ```
 
    The output should show `OK` for your binary.
@@ -102,3 +117,21 @@ the official GitLab team.
 After downloading and verifying the binary, make it available on the `PATH` of the
 instance where your jobs run. Depending on your executor, this may be the host
 machine or a container.
+
+1. Rename the binary to `step-runner` (or `step-runner.exe` on Windows):
+
+   ```shell
+   mv step-runner-<os>-<arch> step-runner
+   ```
+
+1. On Unix-like systems, make the binary executable:
+
+   ```shell
+   chmod +x step-runner
+   ```
+
+1. Move the binary to a directory on your `PATH`:
+
+   ```shell
+   mv step-runner /usr/local/bin/
+   ```
