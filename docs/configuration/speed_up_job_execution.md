@@ -176,26 +176,32 @@ Make sure the runner has a network path to the Azure endpoint.
 
 ### Speed up cache and artifact transfers
 
-You can improve cache and artifact upload/download performance with the following options.
+You can improve cache and artifact upload and download performance with the following options.
 
 #### Backend-specific runner config
 
 Each cache backend has its own `config.toml` section. Optimize for your backend:
 
-- **S3** ([config](advanced-configuration.md#the-runnerscaches3-section)): Set `BucketLocation` to the same region as your runners; use **`RoleARN`** for archives larger than 5 GB to enable multipart uploads (see [Enable multipart transfers with RoleARN](advanced-configuration.md#enable-multipart-transfers-with-rolearn)); use the default S3 v2 adapter (do not set `FF_USE_LEGACY_S3_CACHE_ADAPTER=true`). Optionally enable **`Accelerate = true`** for [AWS S3 Transfer Acceleration](https://docs.aws.amazon.com/AmazonS3/latest/userguide/transfer-acceleration.html) when runners are far from the bucket region. Using an [S3 VPC endpoint](https://docs.aws.amazon.com/AmazonS3/latest/userguide/creating-s3-vpc-endpoint.html) in the same region can reduce latency and cost.
-- **Google Cloud Storage** ([config](advanced-configuration.md#the-runnerscachegcs-section)): Use a bucket in the same region (or nearest) to your runners.
-- **Azure Blob** ([config](advanced-configuration.md#the-runnerscacheazure-section)): Use a storage account in the same region (or nearest) to your runners.
+- [S3 configuration](advanced-configuration.md#the-runnerscaches3-section)): Set `BucketLocation` to the same region as your runners.
+  Use `RoleARN` for archives larger than 5 GB to [enable multipart uploads](advanced-configuration.md#enable-multipart-transfers-with-rolearn).
+  Use the default S3 v2 adapter (do not set `FF_USE_LEGACY_S3_CACHE_ADAPTER=true`). Optionally enable `Accelerate = true` for
+  [AWS S3 Transfer Acceleration](https://docs.aws.amazon.com/AmazonS3/latest/userguide/transfer-acceleration.html) when runners are far
+  from the bucket region. An [S3 VPC endpoint](https://docs.aws.amazon.com/AmazonS3/latest/userguide/creating-s3-vpc-endpoint.html)
+  in the same region can reduce latency and cost.
+- [Google Cloud Storage configuration](advanced-configuration.md#the-runnerscachegcs-section)): Use a bucket in the same or nearest region to your runners.
+- [Azure Blob configuration](advanced-configuration.md#the-runnerscacheazure-section)): Use a storage account in the same or nearest region to your runners.
 
-#### Cache compression (job or project variables)
+#### Cache compression
 
-Cache archiving and download can be sped up by using faster compression at the cost of larger archives. Set in your job or in [CI/CD variables](https://docs.gitlab.com/ee/ci/variables/):
+Use faster compression to speed up cache archiving and download. This creates larger archives.
+Set compression options in your job or in [CI/CD variables](https://docs.gitlab.com/ee/ci/variables/):
 
 | Variable | Recommended for speed | Description |
 |----------|------------------------|-------------|
-| `CACHE_COMPRESSION_LEVEL` | `fastest` or `fast` | Less CPU and faster upload/download; archives are larger. Default is `default`. |
-| `CACHE_COMPRESSION_FORMAT` | `zip` | `zip` is often faster to create; `tarzstd` gives better ratio but can be slower. |
+| `CACHE_COMPRESSION_LEVEL` | `fastest` or `fast` | Less CPU and faster upload or download. Archives are larger. Default is `default`. |
+| `CACHE_COMPRESSION_FORMAT` | `zip` | `zip` is often faster to create. `tarzstd` gives better compression ratio but can be slower. |
 
-Example in `.gitlab-ci.yml`:
+Example configuration in `.gitlab-ci.yml`:
 
 ```yaml
 variables:
