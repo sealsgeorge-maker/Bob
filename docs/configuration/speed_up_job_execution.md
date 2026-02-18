@@ -211,7 +211,9 @@ variables:
 
 #### Cache request timeout
 
-If large caches hit timeouts, increase the limit (in minutes) via the `CACHE_REQUEST_TIMEOUT` [CI/CD variable](https://docs.gitlab.com/ee/ci/variables/). Default is `10`. This does not speed up transfers but avoids failures on slow or large uploads/downloads.
+If large caches hit timeouts, increase the limit (in minutes) with the `CACHE_REQUEST_TIMEOUT`
+[CI/CD variable](https://docs.gitlab.com/ee/ci/variables/). Default is `10`. This setting does
+not speed up transfers but prevents failures on slow or large uploads and downloads.
 
 #### Cache transfer buffer size (throughput)
 
