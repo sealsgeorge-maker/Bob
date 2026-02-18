@@ -60,7 +60,7 @@ the official GitLab team.
 1. Download and import the GPG public key:
 
    ```shell
-   curl -o step-runner.pub.gpg https://gitlab.com/gitlab-org/step-runner/-/package_files/257922684/download
+   curl -o step-runner.pub.gpg "https://gitlab.com/gitlab-org/step-runner/-/package_files/257922684/download"
    gpg --import step-runner.pub.gpg
    gpg --fingerprint
    ```
