@@ -590,8 +590,8 @@ gitlab.com/gitlab-org/fleeting/fleeting/metrics/prometheus v0.0.0-20260217110227
 gitlab.com/gitlab-org/fleeting/fleeting/metrics/prometheus v0.0.0-20260217110227-9c980c4be36f/go.mod h1:VOgqDOMvu9BGnj23WdPEsN+ZadeVPEK5TAYQX42HO0M=
 gitlab.com/gitlab-org/fleeting/nesting v0.4.0 h1:gqeIbzhtjsMtP9SW4lqxdt7Z+C63Yt+TzmLMrwIBEFc=
 gitlab.com/gitlab-org/fleeting/nesting v0.4.0/go.mod h1:JROcK3QwNP0vemtZ73GFHnPrvUm3Af1qOXJC3kUHUqg=
-gitlab.com/gitlab-org/fleeting/taskscaler v0.0.0-20251222171709-fd7a3aca1450 h1:JibHvXca/v31DP1tEyxWVqGy/9rRuxwWgVh3g7X3Rz8=
-gitlab.com/gitlab-org/fleeting/taskscaler v0.0.0-20251222171709-fd7a3aca1450/go.mod h1:vLyGnVMw/CQuUlIJyYweLG12Y2Kz+QOlu24hkrSqAMY=
+gitlab.com/gitlab-org/fleeting/taskscaler v0.0.0-20260129193628-7a1e7232b196 h1:3XQVZroR8uzeJ99iG3TTcpjRqyR36/mn5MXD1KM6n8k=
+gitlab.com/gitlab-org/fleeting/taskscaler v0.0.0-20260129193628-7a1e7232b196/go.mod h1:vLyGnVMw/CQuUlIJyYweLG12Y2Kz+QOlu24hkrSqAMY=
 gitlab.com/gitlab-org/fleeting/taskscaler/metrics/prometheus v0.0.0-20260217111900-3fd95b0fe7e9 h1:qQB7bKX1KPqqM2HACbpmjjTSdzL2/UJs8Qf/VX8kWdk=
 gitlab.com/gitlab-org/fleeting/taskscaler/metrics/prometheus v0.0.0-20260217111900-3fd95b0fe7e9/go.mod h1:4u0CggzWRaebv4DiDrevkEWtx7OoKQWmpUxjFWj13kw=
 gitlab.com/gitlab-org/gitlab-terminal v0.0.0-20230425165333-62e9b619707c h1:Rok2xcn1GeA8o0oMbzk3e4Fp9FWc+T4TvowjzeGGct4=

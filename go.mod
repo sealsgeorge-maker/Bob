@@ -304,3 +304,5 @@ require (
 )
 
 replace gitlab.com/gitlab-org/gitlab-runner/helpers/runner_wrapper/api => ./helpers/runner_wrapper/api
+
+replace gitlab.com/gitlab-org/fleeting/taskscaler => gitlab.com/gitlab-org/fleeting/taskscaler v0.0.0-20260129193628-7a1e7232b196
