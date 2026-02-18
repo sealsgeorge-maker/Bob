@@ -74,14 +74,14 @@ the official GitLab team.
    | Fingerprint | `0FCD 59B1 6F4A 62D0 3839  27A5 42FF CA71 62A5 35F5` |
    | Expiry | `2029-01-05` |
 
-2. From the [releases page](https://gitlab.com/gitlab-org/step-runner/-/releases),
+1. From the [releases page](https://gitlab.com/gitlab-org/step-runner/-/releases),
    download the following files:
 
     - The binary for your platform (for example, `step-runner-linux-amd64` or `step-runner-darwin-arm64`)
     - `step-runner-release.sha256`
     - `step-runner-release.sha256.asc`
 
-3. Verify the GPG signature:
+1. Verify the GPG signature:
 
    ```shell
    gpg --verify step-runner-release.sha256.asc step-runner-release.sha256
@@ -89,7 +89,7 @@ the official GitLab team.
 
    The output should include a `Good signature` message.
 
-4. Verify the binary checksum:
+1. Verify the binary checksum:
 
    ```shell
    sha256sum -c step-runner-release.sha256
