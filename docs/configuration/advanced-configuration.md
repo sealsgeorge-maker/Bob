@@ -293,33 +293,33 @@ repeated after all requests for the other runners and their sleep periods are ca
 
 {{< history >}}
 
-- Introduced in GitLab Runner 18.9.
+- Introduced in GitLab Runner 18.10.
 
 {{< /history >}}
 
 The `[machine]` section configures global settings for the `docker+machine` executor provider.
-These settings apply to all runners using the `docker+machine` executor.
+These settings apply to all runners that use the `docker+machine` executor.
 
 ### The `[machine.shutdown_drain]` section
 
-When the runner process shuts down, idle machines in the pool are normally left running and
-must be cleaned up externally (for example, via a systemd post-stop hook). The `shutdown_drain`
-section allows the runner to automatically remove idle machines during shutdown.
+When the runner process shuts down, idle machines in the pool are typically left to run.
+You must clean them up externally (for example, through a `systemd` post-stop hook).
+The `shutdown_drain` section configures the runner to automatically remove idle machines during shutdown.
 
 | Parameter       | Type     | Description |
 |-----------------|----------|-------------|
-| `enabled`       | boolean  | Enable draining idle machines on shutdown. Default: `false`. |
+| `enabled`       | boolean  | Turn on automatic removal of idle machines on shutdown. Default: `false`. |
 | `concurrency`   | integer  | Number of machines to remove concurrently. Default: `3`. |
 | `max_retries`   | integer  | Maximum retry attempts per machine. Default: `3`. |
 | `retry_backoff` | duration | Base backoff duration between retries (multiplied by attempt number). Default: `5s`. |
 
-NOTE:
-The drain operation uses the global [`shutdown_timeout`](#the-global-section) setting.
-The default timeout of 30 seconds is usually too short for draining machines.
-When enabling shutdown drain, increase `shutdown_timeout` to allow enough time
-for all machines to be removed. A minimum of 5 minutes is recommended, but larger
-pools may require longer timeouts. The runner logs a warning if the timeout appears
-too short.
+> [!note]
+> The drain operation uses the global [`shutdown_timeout`](#the-global-section) setting.
+> The default timeout of 30 seconds is usually too short for draining machines.
+> When you turn on shutdown drain, increase `shutdown_timeout` to allow enough time
+> for all machines to be removed. A minimum of 5 minutes is recommended, but larger
+> pools may require longer timeouts. The runner logs a warning if the timeout is
+> too short.
 
 Example:
 
