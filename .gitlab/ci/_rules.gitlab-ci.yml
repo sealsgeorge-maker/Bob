@@ -285,6 +285,8 @@
 
 .rules:release:bleeding-edge:
   rules:
+    - <<: *if-not-canonical-namespace
+      when: never
     - <<: *if-runner-default-branch
       changes: *code-backstage-patterns
     - <<: *if-runner-bleeding-edge-release-ref
@@ -296,6 +298,8 @@
 
 .rules:release-or-security:bleeding-edge-or-stable:
   rules:
+    - <<: *if-not-canonical-namespace
+      when: never
     - <<: *if-runner-or-security-runner-default-branch
       changes: *code-backstage-patterns
     - <<: *if-runner-or-security-bleeding-edge-release-ref
