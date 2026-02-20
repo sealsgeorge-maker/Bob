@@ -42,6 +42,8 @@
     - "package-deb"
     - "package-rpm"
     - "package-helpers"
+  variables:
+    RUNNER_MAGE_CONCURRENCY: "4"
   before_script:
     - ./ci/touch_git
     - mage pulp:createConfig

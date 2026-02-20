@@ -225,6 +225,17 @@ func TestRetryCommandRun(t *testing.T) {
 			expectedError:   false,
 			expectedAttempt: 2,
 		},
+		"successful on second attempt with transient pulp network error": {
+			execBehavior: func(attempt int) (bool, string, error) {
+				if attempt == 1 {
+					return false, "Request failed with status code', 429", fmt.Errorf("rate limited")
+				}
+				return true, "", nil
+			},
+			retryableErrs:   pulpRetryErrors,
+			expectedError:   false,
+			expectedAttempt: 2,
+		},
 		"successful on third attempt with retryable error": {
 			execBehavior: func(attempt int) (bool, string, error) {
 				if attempt <= 2 {

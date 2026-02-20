@@ -25,6 +25,13 @@ var (
 		"502 Bad Gateway",
 		"504 Gateway Timeout",
 		"HTTP status code 520",
+		"HTTP status code 429",
+		"Too Many Requests",
+		"Connection reset by peer",
+		"Errno::ECONNRESET",
+		"Net::OpenTimeout",
+		"Net::ReadTimeout",
+		"execution expired",
 	}
 
 	failedToRunPackageCloudCommandError = errors.New("failed to run PackageCloud command after 5 tries")

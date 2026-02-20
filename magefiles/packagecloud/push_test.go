@@ -32,6 +32,27 @@ func TestPackageCloudCommand(t *testing.T) {
 			expectedOutput: `Running PackageCloud upload command "package_cloud []" try #1
 success`,
 		},
+		"retryable network error with default retry list": {
+			execFunc: func() execFunc {
+				var counter int
+
+				return func(env map[string]string, stdout, stderr io.Writer, cmd string, args ...string) (ran bool, err error) {
+					counter++
+					if counter == 2 {
+						_, _ = fmt.Fprintln(stdout, "success")
+						return true, nil
+					}
+
+					_, _ = fmt.Fprintln(stderr, "Connection reset by peer")
+					return true, exitError
+				}
+			}(),
+			expectedOutput: `Running PackageCloud upload command "package_cloud []" try #1
+Connection reset by peer
+Running PackageCloud upload command "package_cloud []" try #2
+success
+`,
+		},
 		"retry error 5 times": {
 			execFunc: func() execFunc {
 				var counter int

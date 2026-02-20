@@ -118,6 +118,11 @@ func (p *basePusher) runPulpCmd(args ...string) error {
 
 var pulpRetryErrors = []*regexp.Regexp{
 	regexp.MustCompile(`Artifact with sha256 checksum of '.*' already exists`),
+	regexp.MustCompile(`RemoteDisconnected`),
+	regexp.MustCompile(`Connection aborted`),
+	regexp.MustCompile(`Request failed with status code', 429`),
+	regexp.MustCompile(`status code 429`),
+	regexp.MustCompile(`Timeout of [0-9.]+s exceeded`),
 }
 
 func (p *basePusher) retryPulpCmd(args []string, out io.Writer) error {
