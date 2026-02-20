@@ -70,10 +70,10 @@ To install GitLab Runner:
    sudo chmod +x /usr/local/bin/gitlab-runner
    ```
 
-1. [Register a runner](../register/index.md) configuration. Use the
-   [shell executor](../executors/shell/index.md) for iOS and macOS builds.
+1. [Register a runner](../register/_index.md) configuration. Use the
+   [shell executor](../executors/shell.md) for iOS and macOS builds.
    For security details, see
-   [security for shell executor](../security/index.md#usage-of-shell-executor).
+   [security for shell executor](../security/_index.md#usage-of-shell-executor).
 
 1. Install and start the GitLab Runner service:
 
