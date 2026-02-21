@@ -23,6 +23,7 @@ import (
 	"gitlab.com/gitlab-org/gitlab-runner/common/spec"
 	"gitlab.com/gitlab-org/gitlab-runner/helpers"
 	"gitlab.com/gitlab-org/gitlab-runner/helpers/featureflags"
+	"gitlab.com/gitlab-org/gitlab-runner/helpers/transfer"
 	url_helpers "gitlab.com/gitlab-org/gitlab-runner/helpers/url"
 )
 
@@ -1231,81 +1232,9 @@ func (n *GitLabClient) tryArtifactParallelDownload(
 	cleanedURL := url_helpers.CleanURL(locationURL)
 	log.WithField("url", cleanedURL).Infoln("Artifact download: parallel,", artifactParallelConcurrency, "streams,", artifactParallelChunkSize/(1024*1024), "MiB chunk size")
 
-	// Build chunk list (offset, length) and total count
-	var chunks []struct{ offset, length int64 }
-	for offset := int64(0); offset < contentLength; offset += chunkSize {
-		length := chunkSize
-		if offset+length > contentLength {
-			length = contentLength - offset
-		}
-		chunks = append(chunks, struct{ offset, length int64 }{offset, length})
-	}
-	numChunks := len(chunks)
-	ch := make(chan struct {
-		index int
-		data  []byte
-	}, numChunks)
-	doneWrite := make(chan error, 1)
-
-	// Single writer goroutine: receive completed chunks and write to dest in order so the meter sees a sequential stream.
-	go func() {
-		pending := make(map[int][]byte)
-		next := 0
-		for r := range ch {
-			pending[r.index] = r.data
-			for pending[next] != nil {
-				_, err := dest.Write(pending[next])
-				delete(pending, next)
-				next++
-				if err != nil {
-					doneWrite <- err
-					return
-				}
-			}
-		}
-		if next != numChunks {
-			doneWrite <- fmt.Errorf("incomplete: wrote %d of %d chunks", next, numChunks)
-			return
-		}
-		doneWrite <- nil
-	}()
-
-	var firstErr error
-	var firstErrOnce sync.Once
-	sem := make(chan struct{}, artifactParallelConcurrency)
-	var wg sync.WaitGroup
-	for i, c := range chunks {
-		wg.Add(1)
-		sem <- struct{}{}
-		go func(index int, offset, length int64) {
-			defer wg.Done()
-			defer func() { <-sem }()
-			reader, err := fetchChunk(offset, length)
-			if err != nil {
-				firstErrOnce.Do(func() { firstErr = err })
-				return
-			}
-			data, err := io.ReadAll(reader)
-			reader.Close()
-			if err != nil {
-				firstErrOnce.Do(func() { firstErr = err })
-				return
-			}
-			ch <- struct {
-				index int
-				data  []byte
-			}{index, data}
-		}(i, c.offset, c.length)
-	}
-	wg.Wait()
-	close(ch)
-	writeErr := <-doneWrite
-	if firstErr != nil {
-		log.WithError(firstErr).Infoln("Artifact download: parallel failed, using single download stream")
-		return false
-	}
-	if writeErr != nil {
-		log.WithError(writeErr).Errorln("Downloading artifacts from coordinator...", "error")
+	err = transfer.ParallelRangeDownload(contentLength, chunkSize, artifactParallelConcurrency, dest, fetchChunk)
+	if err != nil {
+		log.WithError(err).Infoln("Artifact download: parallel failed, using single download stream")
 		return false
 	}
 	log.Println("Downloading artifacts from coordinator...", "ok")
@@ -1393,9 +1322,7 @@ func (n *GitLabClient) DownloadArtifacts(
 				if locURL, err := url.Parse(location); err == nil && locURL.Host != "" {
 					log.Infoln("Direct download from", locURL.Host)
 				}
-				// S3 presigned URLs are method-specific: a URL signed for GET returns 403 for HEAD.
 				// Use GET with Range: bytes=0-0 to probe Range support and get size from Content-Range
-				// (same approach as cache extractor's presignedSupportsRange), so parallel download works.
 				probeHeaders := http.Header{"Range": []string{"bytes=0-0"}}
 				probeResp, probeErr := cli.do(ctx, location, http.MethodGet, nil, "", probeHeaders)
 				if probeErr != nil || probeResp == nil {
@@ -1502,9 +1429,6 @@ func (n *GitLabClient) downloadArtifactFile(
 		io.Closer
 	}{bufio.NewReaderSize(res.Body, artifactDownloadBufferSize), res.Body}
 	_, err := io.Copy(file, body)
-
-	closeWithLogging(log, file, "file writer")
-
 	if err != nil {
 		log.WithError(err).Errorln("Downloading artifacts from coordinator...", "error")
 		return common.DownloadFailed

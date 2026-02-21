@@ -10,7 +10,6 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/sirupsen/logrus"
@@ -19,6 +18,7 @@ import (
 	"gitlab.com/gitlab-org/gitlab-runner/commands/helpers/archive"
 	"gitlab.com/gitlab-org/gitlab-runner/commands/helpers/meter"
 	"gitlab.com/gitlab-org/gitlab-runner/common"
+	"gitlab.com/gitlab-org/gitlab-runner/helpers/transfer"
 	url_helpers "gitlab.com/gitlab-org/gitlab-runner/helpers/url"
 	"gitlab.com/gitlab-org/gitlab-runner/log"
 
@@ -98,7 +98,7 @@ func (c *CacheExtractorCommand) download(_ int) error {
 	}
 
 	if c.GoCloudURL != "" {
-		logrus.Infoln("Using GoCloud URL for cache download (e.g. RoleARN / parallel)")
+		logrus.Infoln("Using GoCloud URL for cache download")
 		return c.handleGoCloudURL()
 	}
 	logrus.Infoln("Using presigned URL for cache download")
@@ -290,7 +290,6 @@ func (c *CacheExtractorCommand) downloadParallel(contentLength int64, modTime ti
 	}
 	tmpName := file.Name()
 	defer func() {
-		_ = file.Close()
 		_ = os.Remove(tmpName)
 	}()
 
@@ -306,97 +305,27 @@ func (c *CacheExtractorCommand) downloadParallel(contentLength int64, modTime ti
 		c.TransferMeterFrequency,
 		meter.LabelledRateFormat(os.Stdout, "Downloading cache", contentLength),
 	)
-	defer func() { _ = writer.Close() }()
+	// writer.Close() closes the underlying file; we must not call file.Close() and we close writer only once (on each exit path below)
 
 	chunkSize := int64(c.ChunkSize)
 	if chunkSize <= 0 {
 		chunkSize = 16 * 1024 * 1024 // 16 MiB default
 	}
-	if chunkSize > contentLength {
-		chunkSize = contentLength
+	concurrency := c.Concurrency
+	if concurrency < 1 {
+		concurrency = 1
 	}
 
-	var chunks []struct{ offset, length int64 }
-	for offset := int64(0); offset < contentLength; offset += chunkSize {
-		length := chunkSize
-		if offset+length > contentLength {
-			length = contentLength - offset
-		}
-		chunks = append(chunks, struct{ offset, length int64 }{offset, length})
-	}
-	numChunks := len(chunks)
-	ch := make(chan struct {
-		index int
-		data  []byte
-	}, numChunks)
-	doneWrite := make(chan error, 1)
-
-	// Single writer goroutine: receive completed chunks and write to dest in order so the meter sees a sequential stream.
-	go func() {
-		pending := make(map[int][]byte)
-		next := 0
-		for r := range ch {
-			pending[r.index] = r.data
-			for pending[next] != nil {
-				_, err := writer.Write(pending[next])
-				delete(pending, next)
-				next++
-				if err != nil {
-					doneWrite <- err
-					return
-				}
-			}
-		}
-		if next != numChunks {
-			doneWrite <- fmt.Errorf("incomplete: wrote %d of %d chunks", next, numChunks)
-			return
-		}
-		doneWrite <- nil
-	}()
-
-	var firstErr error
-	var firstErrOnce sync.Once
-	sem := make(chan struct{}, c.Concurrency)
-	var wg sync.WaitGroup
-	for i, cnk := range chunks {
-		wg.Add(1)
-		sem <- struct{}{}
-		go func(index int, offset, length int64) {
-			defer wg.Done()
-			defer func() { <-sem }()
-			reader, err := fetchChunk(offset, length)
-			if err != nil {
-				firstErrOnce.Do(func() { firstErr = err })
-				return
-			}
-			data, err := io.ReadAll(reader)
-			reader.Close()
-			if err != nil {
-				firstErrOnce.Do(func() { firstErr = err })
-				return
-			}
-			ch <- struct {
-				index int
-				data  []byte
-			}{index, data}
-		}(i, cnk.offset, cnk.length)
-	}
-	wg.Wait()
-	close(ch)
-	writeErr := <-doneWrite
-	if firstErr != nil {
-		return retryableErr{err: firstErr}
-	}
-	if writeErr != nil {
-		return retryableErr{err: writeErr}
+	err = transfer.ParallelRangeDownload(contentLength, chunkSize, concurrency, writer, fetchChunk)
+	if err != nil {
+		_ = writer.Close()
+		return retryableErr{err: err}
 	}
 
 	if err := writer.Close(); err != nil {
 		return err
 	}
-	if err := file.Close(); err != nil {
-		return err
-	}
+	// file is closed by writer.Close(); do not call file.Close()
 	if err := os.Chtimes(tmpName, time.Now(), modTime); err != nil {
 		return err
 	}
