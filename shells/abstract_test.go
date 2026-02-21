@@ -584,9 +584,9 @@ func TestAbstractShell_handleGetSourcesStrategy(t *testing.T) {
 		m.EXPECT().EndIf().Once()
 
 		m.EXPECT().IfFile(".git/shallow").Once()
-		m.EXPECT().Command("git", "-c", userAgent, "fetch", "origin", "--no-recurse-submodules", "--prune", "--quiet", "--unshallow").Once()
+		m.EXPECT().Command("git", "-c", userAgent, "-c", "http.proactiveAuth=auto", "fetch", "origin", "--no-recurse-submodules", "--prune", "--quiet", "--unshallow").Once()
 		m.EXPECT().Else().Once()
-		m.EXPECT().Command("git", "-c", userAgent, "fetch", "origin", "--no-recurse-submodules", "--prune", "--quiet").Once()
+		m.EXPECT().Command("git", "-c", userAgent, "-c", "http.proactiveAuth=auto", "fetch", "origin", "--no-recurse-submodules", "--prune", "--quiet").Once()
 		m.EXPECT().EndIf().Once()
 	}
 
@@ -626,7 +626,7 @@ func TestAbstractShell_handleGetSourcesStrategy(t *testing.T) {
 				m.EXPECT().IfGitVersionIsAtLeast("2.49").Once()
 				m.EXPECT().Noticef("Cloning repository...").Once()
 
-				m.EXPECT().Command("git", "-c", userAgent, "clone", "--no-checkout", repoURI, buildDir, "--template", templateDir).Once()
+				m.EXPECT().Command("git", "-c", userAgent, "-c", "http.proactiveAuth=auto", "clone", "--no-checkout", repoURI, buildDir, "--template", templateDir).Once()
 				m.EXPECT().Cd("build/dir").Once()
 
 				m.EXPECT().Else().Once()
@@ -644,7 +644,7 @@ func TestAbstractShell_handleGetSourcesStrategy(t *testing.T) {
 				m.EXPECT().IfGitVersionIsAtLeast("2.49").Once()
 				m.EXPECT().Noticef("Cloning repository for %s...", "feature").Once()
 
-				m.EXPECT().Command("git", "-c", userAgent, "clone", "--no-checkout", repoURI, buildDir, "--template", templateDir, "--branch", "feature").Once()
+				m.EXPECT().Command("git", "-c", userAgent, "-c", "http.proactiveAuth=auto", "clone", "--no-checkout", repoURI, buildDir, "--template", templateDir, "--branch", "feature").Once()
 				m.EXPECT().Cd("build/dir").Once()
 
 				m.EXPECT().Else().Once()
@@ -662,7 +662,7 @@ func TestAbstractShell_handleGetSourcesStrategy(t *testing.T) {
 				m.EXPECT().IfGitVersionIsAtLeast("2.49").Once()
 				m.EXPECT().Noticef("Cloning repository for %s...", "refs/some/thing").Once()
 
-				m.EXPECT().Command("git", "-c", userAgent, "clone", "--no-checkout", repoURI, buildDir, "--template", templateDir, "--revision", "refs/some/thing").Once()
+				m.EXPECT().Command("git", "-c", userAgent, "-c", "http.proactiveAuth=auto", "clone", "--no-checkout", repoURI, buildDir, "--template", templateDir, "--revision", "refs/some/thing").Once()
 				m.EXPECT().Cd("build/dir").Once()
 
 				m.EXPECT().Else().Once()
@@ -681,7 +681,7 @@ func TestAbstractShell_handleGetSourcesStrategy(t *testing.T) {
 				m.EXPECT().IfGitVersionIsAtLeast("2.49").Once()
 				m.EXPECT().Noticef("Cloning repository for %s...", "refs/some/thing").Once()
 
-				m.EXPECT().Command("git", "-c", userAgent, "clone", "--no-checkout", repoURI, buildDir, "--template", templateDir, "--revision", "refs/some/thing", "--reference-if-available", "/tmp/test").Once()
+				m.EXPECT().Command("git", "-c", userAgent, "-c", "http.proactiveAuth=auto", "clone", "--no-checkout", repoURI, buildDir, "--template", templateDir, "--revision", "refs/some/thing", "--reference-if-available", "/tmp/test").Once()
 				m.EXPECT().Cd("build/dir").Once()
 
 				m.EXPECT().Else().Once()
@@ -843,9 +843,9 @@ func TestAbstractShell_writeGetSourcesScript(t *testing.T) {
 						msw.EXPECT().EndIf().Once()
 
 						msw.EXPECT().IfFile(".git/shallow").Once()
-						msw.EXPECT().Command("git", "-c", mock.Anything, "fetch", "origin", "--no-recurse-submodules", "--prune", "--quiet", "--unshallow").Once()
+						msw.EXPECT().Command("git", "-c", mock.Anything, "-c", "http.proactiveAuth=auto", "fetch", "origin", "--no-recurse-submodules", "--prune", "--quiet", "--unshallow").Once()
 						msw.EXPECT().Else().Once()
-						msw.EXPECT().Command("git", "-c", mock.Anything, "fetch", "origin", "--no-recurse-submodules", "--prune", "--quiet").Once()
+						msw.EXPECT().Command("git", "-c", mock.Anything, "-c", "http.proactiveAuth=auto", "fetch", "origin", "--no-recurse-submodules", "--prune", "--quiet").Once()
 						msw.EXPECT().EndIf().Once()
 
 						msw.EXPECT().Noticef("Skipping Git checkout").Once()
@@ -899,9 +899,9 @@ func TestAbstractShell_writeGetSourcesScript(t *testing.T) {
 						expectSetupExistingRepoConfig(msw, extConfigFile)
 						msw.EXPECT().EndIf().Once()
 						msw.EXPECT().IfFile(".git/shallow").Once()
-						msw.EXPECT().Command("git", "-c", mock.Anything, "fetch", "origin", "--no-recurse-submodules", "--prune", "--quiet", "--unshallow").Once()
+						msw.EXPECT().Command("git", "-c", mock.Anything, "-c", "http.proactiveAuth=auto", "fetch", "origin", "--no-recurse-submodules", "--prune", "--quiet", "--unshallow").Once()
 						msw.EXPECT().Else().Once()
-						msw.EXPECT().Command("git", "-c", mock.Anything, "fetch", "origin", "--no-recurse-submodules", "--prune", "--quiet").Once()
+						msw.EXPECT().Command("git", "-c", mock.Anything, "-c", "http.proactiveAuth=auto", "fetch", "origin", "--no-recurse-submodules", "--prune", "--quiet").Once()
 						msw.EXPECT().EndIf().Once()
 						msw.EXPECT().Noticef("Skipping Git checkout").Once()
 						msw.EXPECT().Noticef("Skipping Git submodules setup").Once()
@@ -1223,7 +1223,7 @@ func TestGitCloneFlags(t *testing.T) {
 
 			v := common.AppVersion
 			userAgent := fmt.Sprintf("http.userAgent=%s %s %s/%s", v.Name, v.Version, v.OS, v.Architecture)
-			command := []interface{}{"-c", userAgent, "clone", "--no-checkout", dummyRepoUrl, dummyProjectDir, "--template", templateDir}
+			command := []interface{}{"-c", userAgent, "-c", "http.proactiveAuth=auto", "clone", "--no-checkout", dummyRepoUrl, dummyProjectDir, "--template", templateDir}
 
 			if test.depth > 0 {
 				command = append(command, "--depth", strconv.Itoa(test.depth))
@@ -1329,7 +1329,7 @@ func TestGitFetchFlags(t *testing.T) {
 
 			v := common.AppVersion
 			userAgent := fmt.Sprintf("http.userAgent=%s %s %s/%s", v.Name, v.Version, v.OS, v.Architecture)
-			command := []interface{}{"-c", userAgent, "fetch", "origin", "--no-recurse-submodules"}
+			command := []interface{}{"-c", userAgent, "-c", "http.proactiveAuth=auto", "fetch", "origin", "--no-recurse-submodules"}
 			command = append(command, test.expectedGitFetchFlags...)
 
 			if test.depth == 0 {
@@ -3840,9 +3840,9 @@ func TestAbstractShell_writeGitCleanup(t *testing.T) {
 								sw.EXPECT().EndIf().Once()
 
 								sw.EXPECT().IfFile(".git/shallow").Once()
-								sw.EXPECT().Command("git", "-c", userAgent, "fetch", "origin", "--no-recurse-submodules", "--prune", "--quiet", "--unshallow").Once()
+								sw.EXPECT().Command("git", "-c", userAgent, "-c", "http.proactiveAuth=auto", "fetch", "origin", "--no-recurse-submodules", "--prune", "--quiet", "--unshallow").Once()
 								sw.EXPECT().Else().Once()
-								sw.EXPECT().Command("git", "-c", userAgent, "fetch", "origin", "--no-recurse-submodules", "--prune", "--quiet").Once()
+								sw.EXPECT().Command("git", "-c", userAgent, "-c", "http.proactiveAuth=auto", "fetch", "origin", "--no-recurse-submodules", "--prune", "--quiet").Once()
 								sw.EXPECT().EndIf().Once()
 
 								err := shell.handleGetSourcesStrategy(sw, info)
