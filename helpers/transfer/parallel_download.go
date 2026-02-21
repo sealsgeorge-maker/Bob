@@ -12,6 +12,8 @@ type FetchChunk func(offset, length int64) (io.ReadCloser, error)
 // ParallelRangeDownload fetches content in parallel via range requests and writes to dest in order.
 // fetchChunk is called for each chunk; the caller closes each returned reader. dest is never closed.
 // chunkSize and concurrency must be positive; use at least 1 for concurrency.
+//
+//nolint:gocognit // parallel writer + downloader loop and error aggregation
 func ParallelRangeDownload(contentLength, chunkSize int64, concurrency int, dest io.Writer, fetchChunk FetchChunk) error {
 	if chunkSize <= 0 {
 		chunkSize = 1

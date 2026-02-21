@@ -1262,6 +1262,7 @@ func artifactDownloadStateFromResponse(res *http.Response, log logrus.FieldLogge
 	}
 }
 
+//nolint:gocognit // artifact download has many paths: direct 302 vs standard, parallel vs single stream, fallbacks
 func (n *GitLabClient) DownloadArtifacts(
 	config common.JobCredentials,
 	artifactsFile io.WriteCloser,
@@ -1274,6 +1275,7 @@ func (n *GitLabClient) DownloadArtifacts(
 	})
 
 	// When direct_download=true, try no-redirect GET first to detect 302 → object storage and use parallel range GETs.
+	//nolint:nestif // direct-download path: 302 vs OK, range probe, parallel vs fallback, 4xx handling
 	if directDownload != nil && *directDownload {
 		query := url.Values{}
 		query.Set("direct_download", "true")
