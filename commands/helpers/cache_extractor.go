@@ -282,32 +282,17 @@ func (c *CacheExtractorCommand) handleGoCloudURL() error {
 	return c.downloadAndSaveCache(reader, attrs.ModTime, attrs.ETag, cleanedURL, attrs.Size, attrs.Metadata)
 }
 
-// writeAtWriter adapts io.WriterAt to io.Writer at a fixed offset.
-type writeAtWriter struct {
-	w   io.WriterAt
-	off int64
-}
-
-func (w *writeAtWriter) Write(p []byte) (n int, err error) {
-	n, err = w.w.WriteAt(p, w.off)
-	w.off += int64(n)
-	return n, err
-}
-
-// downloadParallel writes content via concurrent range fetches. fetchChunk returns a reader for the given byte range; caller closes it.
+// downloadParallel writes content via concurrent range fetches into dest in order (same as sequential) so the meter reports progress. fetchChunk returns a reader for the given byte range; caller closes it.
 func (c *CacheExtractorCommand) downloadParallel(contentLength int64, modTime time.Time, etag, cleanedURL string, metadata map[string]string, fetchChunk func(offset, length int64) (io.ReadCloser, error)) error { //nolint:gocognit
 	file, err := os.CreateTemp(filepath.Dir(c.File), "cache")
 	if err != nil {
 		return err
 	}
+	tmpName := file.Name()
 	defer func() {
 		_ = file.Close()
-		_ = os.Remove(file.Name())
+		_ = os.Remove(tmpName)
 	}()
-
-	if err := file.Truncate(contentLength); err != nil {
-		return err
-	}
 
 	name := strings.TrimSuffix(filepath.Base(c.File), filepath.Ext(c.File))
 	if etag != "" {
@@ -316,6 +301,13 @@ func (c *CacheExtractorCommand) downloadParallel(contentLength int64, modTime ti
 		logrus.Infoln("Downloading", name, "from", cleanedURL, "(parallel)")
 	}
 
+	writer := meter.NewWriter(
+		file,
+		c.TransferMeterFrequency,
+		meter.LabelledRateFormat(os.Stdout, "Downloading cache", contentLength),
+	)
+	defer func() { _ = writer.Close() }()
+
 	chunkSize := int64(c.ChunkSize)
 	if chunkSize <= 0 {
 		chunkSize = 16 * 1024 * 1024 // 16 MiB default
@@ -323,19 +315,53 @@ func (c *CacheExtractorCommand) downloadParallel(contentLength int64, modTime ti
 	if chunkSize > contentLength {
 		chunkSize = contentLength
 	}
-	var firstErr error
-	var firstErrOnce sync.Once
-	sem := make(chan struct{}, c.Concurrency)
-	var wg sync.WaitGroup
 
+	var chunks []struct{ offset, length int64 }
 	for offset := int64(0); offset < contentLength; offset += chunkSize {
 		length := chunkSize
 		if offset+length > contentLength {
 			length = contentLength - offset
 		}
+		chunks = append(chunks, struct{ offset, length int64 }{offset, length})
+	}
+	numChunks := len(chunks)
+	ch := make(chan struct {
+		index int
+		data  []byte
+	}, numChunks)
+	doneWrite := make(chan error, 1)
+
+	// Single writer goroutine: receive completed chunks and write to dest in order so the meter sees a sequential stream.
+	go func() {
+		pending := make(map[int][]byte)
+		next := 0
+		for r := range ch {
+			pending[r.index] = r.data
+			for pending[next] != nil {
+				_, err := writer.Write(pending[next])
+				delete(pending, next)
+				next++
+				if err != nil {
+					doneWrite <- err
+					return
+				}
+			}
+		}
+		if next != numChunks {
+			doneWrite <- fmt.Errorf("incomplete: wrote %d of %d chunks", next, numChunks)
+			return
+		}
+		doneWrite <- nil
+	}()
+
+	var firstErr error
+	var firstErrOnce sync.Once
+	sem := make(chan struct{}, c.Concurrency)
+	var wg sync.WaitGroup
+	for i, cnk := range chunks {
 		wg.Add(1)
 		sem <- struct{}{}
-		go func(offset, length int64) {
+		go func(index int, offset, length int64) {
 			defer wg.Done()
 			defer func() { <-sem }()
 			reader, err := fetchChunk(offset, length)
@@ -343,27 +369,38 @@ func (c *CacheExtractorCommand) downloadParallel(contentLength int64, modTime ti
 				firstErrOnce.Do(func() { firstErr = err })
 				return
 			}
-			defer reader.Close()
-			buf := make([]byte, c.TransferBufferSize)
-			_, err = io.CopyBuffer(&writeAtWriter{w: file, off: offset}, reader, buf)
+			data, err := io.ReadAll(reader)
+			reader.Close()
 			if err != nil {
 				firstErrOnce.Do(func() { firstErr = err })
+				return
 			}
-		}(offset, length)
+			ch <- struct {
+				index int
+				data  []byte
+			}{index, data}
+		}(i, cnk.offset, cnk.length)
 	}
-
 	wg.Wait()
+	close(ch)
+	writeErr := <-doneWrite
 	if firstErr != nil {
 		return retryableErr{err: firstErr}
 	}
+	if writeErr != nil {
+		return retryableErr{err: writeErr}
+	}
 
-	if err := os.Chtimes(file.Name(), time.Now(), modTime); err != nil {
+	if err := writer.Close(); err != nil {
 		return err
 	}
 	if err := file.Close(); err != nil {
 		return err
 	}
-	if err := os.Rename(file.Name(), c.File); err != nil {
+	if err := os.Chtimes(tmpName, time.Now(), modTime); err != nil {
+		return err
+	}
+	if err := os.Rename(tmpName, c.File); err != nil {
 		return fmt.Errorf("renaming: %w", err)
 	}
 	return writeCacheMetadataFile(c.File, metadata)
