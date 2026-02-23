@@ -783,6 +783,10 @@ func (b *AbstractShell) setupExternalGitConfig(w ShellWriter, build *common.Buil
 		w.CommandArgExpand("git", "config", "-f", extConfigFile, "transfer.bundleURI", "true")
 	}
 
+	if build.IsFeatureFlagOn(featureflags.UseGitProactiveAuth) {
+		w.CommandArgExpand("git", "config", "-f", extConfigFile, "http.proactiveAuth", "basic")
+	}
+
 	if build.IsSharedEnv() {
 		b.writeGitSSLConfig(w, build, []string{"-f", extConfigFile})
 	}

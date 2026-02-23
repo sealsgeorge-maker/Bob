@@ -3617,6 +3617,7 @@ func expectSetupExternalGitConfig(w *MockShellWriter, extConfFile string, withCr
 		w.EXPECT().RmFile(extConfFile).Once(),
 
 		w.EXPECT().CommandArgExpand("git", "config", "-f", extConfFile, "transfer.bundleURI", "true").Maybe(),
+		w.EXPECT().CommandArgExpand("git", "config", "-f", extConfFile, "http.proactiveAuth", "basic").Maybe(),
 		w.EXPECT().CommandArgExpand("git", "config", "-f", extConfFile, "http.extraHeader", "X-Gitaly-Correlation-ID: foobar").Maybe(),
 		w.EXPECT().Noticef("Gitaly correlation ID: %s", "foobar").Maybe(),
 	}
@@ -4285,6 +4286,57 @@ func TestSetupExternalConfigFile(t *testing.T) {
 					}
 				})
 			}
+		})
+	}
+}
+
+func TestSetupExternalGitConfig_ProactiveAuth(t *testing.T) {
+	tests := []struct {
+		name            string
+		proactiveAuthFF bool
+		expectConfig    bool
+	}{
+		{
+			name:            "proactive auth enabled",
+			proactiveAuthFF: true,
+			expectConfig:    true,
+		},
+		{
+			name:            "proactive auth disabled",
+			proactiveAuthFF: false,
+			expectConfig:    false,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			shell := AbstractShell{}
+			w := NewMockShellWriter(t)
+
+			build := &common.Build{Runner: &common.RunnerConfig{}}
+			build.GitInfo.RepoURL = "https://gitlab.example.com/group/project.git"
+			build.Token = "test-token"
+			build.Runner.FeatureFlags = map[string]bool{
+				featureflags.UseGitProactiveAuth: tt.proactiveAuthFF,
+			}
+
+			extConfigFile := "/tmp/ext-config"
+
+			// Expected calls
+			w.EXPECT().RmFile(extConfigFile).Once()
+
+			if tt.expectConfig {
+				w.EXPECT().CommandArgExpand("git", "config", "-f", extConfigFile, "http.proactiveAuth", "basic").Once()
+			}
+
+			// Allow other optional config calls
+			w.EXPECT().CommandArgExpand("git", "config", "-f", extConfigFile, "transfer.bundleURI", "true").Maybe()
+			w.EXPECT().CommandArgExpand("git", "config", "-f", extConfigFile, "http.extraHeader", mock.Anything).Maybe()
+			w.EXPECT().Noticef(mock.Anything, mock.Anything).Maybe()
+			w.EXPECT().CommandArgExpand("git", "config", "--file", extConfigFile, "--replace-all", mock.Anything, mock.Anything, mock.Anything).Maybe()
+
+			_, err := shell.setupExternalGitConfig(w, build, extConfigFile)
+			assert.NoError(t, err)
 		})
 	}
 }
