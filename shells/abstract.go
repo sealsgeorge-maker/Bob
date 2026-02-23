@@ -864,7 +864,11 @@ func (b *AbstractShell) writeRefspecFetchCmd(w ShellWriter, info common.ShellScr
 	v := common.AppVersion
 	userAgent := fmt.Sprintf("http.userAgent=%s %s %s/%s", v.Name, v.Version, v.OS, v.Architecture)
 
-	fetchArgs := []string{"-c", userAgent, "fetch", "origin", "--no-recurse-submodules"}
+	fetchArgs := []string{"-c", userAgent}
+	if urlWithCreds, err := build.GetRemoteURL(); err == nil && urlWithCreds.User != nil {
+		fetchArgs = append(fetchArgs, "-c", "http.proactiveAuth=auto")
+	}
+	fetchArgs = append(fetchArgs, "fetch", "origin", "--no-recurse-submodules")
 	fetchArgs = append(fetchArgs, build.GitInfo.Refspecs...)
 	if depth > 0 {
 		fetchArgs = append(fetchArgs, "--depth", strconv.Itoa(depth))
@@ -921,7 +925,11 @@ func (b *AbstractShell) writeCloneRevisionCmd(w ShellWriter, info common.ShellSc
 	v := common.AppVersion
 	userAgent := fmt.Sprintf("http.userAgent=%s %s %s/%s", v.Name, v.Version, v.OS, v.Architecture)
 
-	cloneArgs := []string{"-c", userAgent, "clone", "--no-checkout", remoteURL, projectDir, "--template", templateDir}
+	cloneArgs := []string{"-c", userAgent}
+	if urlWithCreds, err := build.GetRemoteURL(); err == nil && urlWithCreds.User != nil {
+		cloneArgs = append(cloneArgs, "-c", "http.proactiveAuth=auto")
+	}
+	cloneArgs = append(cloneArgs, "clone", "--no-checkout", remoteURL, projectDir, "--template", templateDir)
 
 	if depth > 0 {
 		cloneArgs = append(cloneArgs, "--depth", strconv.Itoa(depth))
