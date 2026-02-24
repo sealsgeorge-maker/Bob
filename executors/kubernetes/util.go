@@ -211,14 +211,15 @@ func getPodPhase(ctx context.Context, client kubernetes.Interface, pod *api.Pod,
 		return podPhaseResponse{true, api.PodUnknown, err}
 	}
 
-	ready, err := isRunning(pod, containers...)
-	if err != nil || ready {
-		return podPhaseResponse{true, pod.Status.Phase, err}
-	}
-
+	// Check for terminal container errors early, before checking if pod is running
 	containerStatuses := slices.Concat(pod.Status.ContainerStatuses, pod.Status.InitContainerStatuses)
 	if err := watchers.CheckTerminalContainerErrors(containerStatuses); err != nil {
 		return podPhaseResponse{true, api.PodUnknown, err}
+	}
+
+	ready, err := isRunning(pod, containers...)
+	if err != nil || ready {
+		return podPhaseResponse{true, pod.Status.Phase, err}
 	}
 
 	_, _ = fmt.Fprintf(
@@ -286,6 +287,17 @@ func waitForPodRunning(
 			return api.PodUnknown, ctx.Err()
 		}
 	}
+
+	// Before returning timeout error, check for terminal container errors
+	// kubeAPI: pods, get
+	latestPod, err := c.CoreV1().Pods(pod.Namespace).Get(ctx, pod.Name, metav1.GetOptions{})
+	if err == nil {
+		containerStatuses := slices.Concat(latestPod.Status.ContainerStatuses, latestPod.Status.InitContainerStatuses)
+		if containerErr := watchers.CheckTerminalContainerErrors(containerStatuses); containerErr != nil {
+			return api.PodUnknown, fmt.Errorf("timed out waiting for pod to start: %w", containerErr)
+		}
+	}
+
 	return api.PodUnknown, errors.New("timed out waiting for pod to start")
 }
 

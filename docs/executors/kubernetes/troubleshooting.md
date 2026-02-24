@@ -13,6 +13,37 @@ If the cluster cannot schedule the build pod before the timeout defined by `poll
 
 To fix this issue, increase the `poll_timeout` value in your `config.toml` file.
 
+### Architecture mismatch errors
+
+When a pod fails due to architecture mismatch (for example, using an arm64 image on an amd64 node), you might see an error like:
+
+```plaintext
+ERROR: Job failed (system failure): prepare environment: timed out waiting for pod to start: container failed to start due to architecture mismatch: exec format error (container: build, image: arm64v8/alpine:latest)
+```
+
+Or during the pod phase check:
+
+```plaintext
+ERROR: Job failed (system failure): prepare environment: waiting for pod running: pod "namespace/pod-name" failed: container failed to start due to architecture mismatch: exec format error (container: build, image: arm64v8/alpine:latest)
+```
+
+This error indicates that the container image architecture does not match the node architecture where the pod is scheduled.
+
+To resolve this issue:
+
+1. **Use multi-architecture images**: Use container images that support multiple architectures (for example, `alpine:latest` instead of `arm64v8/alpine:latest`).
+1. **Configure node selectors**: Add node selectors to ensure pods are scheduled on nodes with the correct architecture:
+
+   ```toml
+   [[runners]]
+     [runners.kubernetes]
+       [runners.kubernetes.node_selector]
+         "kubernetes.io/arch" = "amd64"
+   ```
+
+1. **Use node affinity**: Configure node affinity rules to match your image architecture requirements.
+1. **Verify image architecture**: Check the image architecture using `docker manifest inspect <image>` to ensure it matches your cluster's node architecture.
+
 ## `context deadline exceeded`
 
 The `context deadline exceeded` errors in job logs usually indicate that the Kubernetes API client hit a timeout for a given cluster API request.

@@ -53,6 +53,21 @@ func TestPodWatcher(t *testing.T) {
 			pod:            withContainerWaiting(defaultPod(), "some-container", "some-msg", "ImagePullBackOff"),
 			expectedErrMsg: "image pull failed: some-msg",
 		},
+		"architecture mismatch - exec format error": {
+			pod:            withContainerWaiting(defaultPod(), "some-container", "exec format error", "CrashLoopBackOff"),
+			expectedErrMsg: "architecture mismatch",
+		},
+		"architecture mismatch - CreateContainerError": {
+			pod:            withContainerWaiting(defaultPod(), "some-container", "exec user process caused: exec format error", "CreateContainerError"),
+			expectedErrMsg: "architecture mismatch",
+		},
+		"architecture mismatch - RunContainerError": {
+			pod:            withContainerWaiting(defaultPod(), "some-container", "cannot execute binary file", "RunContainerError"),
+			expectedErrMsg: "architecture mismatch",
+		},
+		"CrashLoopBackOff without architecture error": {
+			pod: withContainerWaiting(defaultPod(), "some-container", "application crashed", "CrashLoopBackOff"),
+		},
 		"healthy pod": {
 			pod: defaultPod(),
 		},
