@@ -423,9 +423,9 @@ var flags = []FeatureFlag{
 		Name:         UseGitProactiveAuth,
 		DefaultValue: false,
 		Deprecated:   false,
-		Description: "When enabled, the `http.proactiveAuth=basic` Git configuration option is passed to `git clone` " +
-			"and `git fetch` commands, which forces Git to send credentials proactively instead of waiting for " +
-			"a 401 response. This ensures the username is propagated to Gitaly for public projects.",
+		Description: "When enabled, the runner passes the `http.proactiveAuth=basic` Git configuration option to " +
+			"`git clone` and `git fetch` commands. As a result, Git sends credentials proactively instead of " +
+			"waiting for a `401` response. This behavior ensures the username is propagated to Gitaly for public projects.",
 	},
 	{
 		Name:         HashCacheKeys,
