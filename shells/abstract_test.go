@@ -1292,11 +1292,9 @@ func TestGitProactiveAuth(t *testing.T) {
 			v := common.AppVersion
 			userAgent := fmt.Sprintf("http.userAgent=%s %s %s/%s", v.Name, v.Version, v.OS, v.Architecture)
 
-			var command []interface{}
+			command = []interface{}{"-c", userAgent, "clone", "--no-checkout", dummyRepoUrl, dummyProjectDir, "--template", templateDir, "--branch", dummyRef}
 			if test.expectProactiveAuth {
 				command = []interface{}{"-c", userAgent, "-c", "http.proactiveAuth=basic", "clone", "--no-checkout", dummyRepoUrl, dummyProjectDir, "--template", templateDir, "--branch", dummyRef}
-			} else {
-				command = []interface{}{"-c", userAgent, "clone", "--no-checkout", dummyRepoUrl, dummyProjectDir, "--template", templateDir, "--branch", dummyRef}
 			}
 
 			mockWriter.EXPECT().Cd(mock.Anything).Once()
