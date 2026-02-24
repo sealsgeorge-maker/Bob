@@ -332,6 +332,56 @@ func TestWaitForPodRunning(t *testing.T) {
 			Error:        true,
 			ExactRetries: true,
 		},
+		{
+			Name: "timeout with architecture mismatch error",
+			Pod: &api.Pod{
+				ObjectMeta: metav1.ObjectMeta{
+					Name:      "test-pod",
+					Namespace: "test-ns",
+				},
+			},
+			Config: &common.KubernetesConfig{
+				PollInterval: 0,
+				PollTimeout:  3,
+			},
+			ClientFunc: func(req *http.Request) (*http.Response, error) {
+				switch p, m := req.URL.Path, req.Method; {
+				case p == "/api/"+version+"/namespaces/test-ns/pods/test-pod" && m == http.MethodGet:
+					pod := &api.Pod{
+						ObjectMeta: metav1.ObjectMeta{
+							Name:      "test-pod",
+							Namespace: "test-ns",
+						},
+						Status: api.PodStatus{
+							Phase: api.PodPending,
+							ContainerStatuses: []api.ContainerStatus{
+								{
+									Name:  "build",
+									Ready: false,
+									State: api.ContainerState{
+										Waiting: &api.ContainerStateWaiting{
+											Reason:  "CrashLoopBackOff",
+											Message: "exec format error",
+										},
+									},
+								},
+							},
+						},
+					}
+					retries++
+					return &http.Response{
+						StatusCode: http.StatusOK,
+						Body:       objBody(codec, pod),
+						Header:     map[string][]string{common.ContentType: {"application/json"}},
+					}, nil
+				default:
+					t.Errorf("unexpected request: %s %#v\n%#v", req.Method, req.URL, req)
+					return nil, fmt.Errorf("unexpected request")
+				}
+			},
+			PodEndPhase: api.PodUnknown,
+			Error:       true,
+		},
 	}
 
 	for _, test := range tests {
