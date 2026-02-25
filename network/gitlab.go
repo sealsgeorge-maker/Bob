@@ -23,6 +23,7 @@ import (
 	"gitlab.com/gitlab-org/gitlab-runner/common/spec"
 	"gitlab.com/gitlab-org/gitlab-runner/helpers"
 	"gitlab.com/gitlab-org/gitlab-runner/helpers/featureflags"
+	"gitlab.com/gitlab-org/labkit/fields"
 )
 
 const (
@@ -379,13 +380,13 @@ func (n *GitLabClient) RegisterRunner(
 		logger.Println("Registering runner...", "succeeded")
 		return &response
 	case http.StatusForbidden:
-		logger.WithField("status", statusText).Errorln("Registering runner...", "forbidden (check registration token)")
+		logger.WithField(fields.HTTPStatusCode, statusText).Errorln("Registering runner...", "forbidden (check registration token)")
 		return nil
 	case clientError:
-		logger.WithField("status", statusText).Errorln("Registering runner...", "client error")
+		logger.WithField(fields.HTTPStatusCode, statusText).Errorln("Registering runner...", "client error")
 		return nil
 	default:
-		logger.WithField("status", statusText).Errorln("Registering runner...", "failed")
+		logger.WithField(fields.HTTPStatusCode, statusText).Errorln("Registering runner...", "failed")
 		return nil
 	}
 }
@@ -443,14 +444,14 @@ func (n *GitLabClient) VerifyRunner(runner common.RunnerConfig, systemID string)
 		if TokenIsCreatedRunnerToken(runner.Token) {
 			logger.Println("Verifying runner...", "is not valid")
 		} else {
-			logger.WithField("status", statusText).Errorln("Verifying runner...", "is removed")
+			logger.WithField(fields.HTTPStatusCode, statusText).Errorln("Verifying runner...", "is removed")
 		}
 		return nil
 	case clientError:
-		logger.WithField("status", statusText).Errorln("Verifying runner...", "client error")
+		logger.WithField(fields.HTTPStatusCode, statusText).Errorln("Verifying runner...", "client error")
 		return &response
 	default:
-		logger.WithField("status", statusText).Errorln("Verifying runner...", "failed")
+		logger.WithField(fields.HTTPStatusCode, statusText).Errorln("Verifying runner...", "failed")
 		return &response
 	}
 }
@@ -482,13 +483,13 @@ func (n *GitLabClient) UnregisterRunner(runner common.RunnerConfig) bool {
 		logger.Println(baseLogText, "succeeded")
 		return true
 	case http.StatusForbidden:
-		logger.WithField("status", statusText).Errorln(baseLogText, "forbidden")
+		logger.WithField(fields.HTTPStatusCode, statusText).Errorln(baseLogText, "forbidden")
 		return false
 	case clientError:
-		logger.WithField("status", statusText).Errorln(baseLogText, "client error")
+		logger.WithField(fields.HTTPStatusCode, statusText).Errorln(baseLogText, "client error")
 		return false
 	default:
-		logger.WithField("status", statusText).Errorln(baseLogText, "failed")
+		logger.WithField(fields.HTTPStatusCode, statusText).Errorln(baseLogText, "failed")
 		return false
 	}
 }
@@ -521,13 +522,13 @@ func (n *GitLabClient) UnregisterRunnerManager(runner common.RunnerConfig, syste
 		logger.Println(baseLogText, "succeeded")
 		return true
 	case http.StatusForbidden:
-		logger.WithField("status", statusText).Errorln(baseLogText, "forbidden")
+		logger.WithField(fields.HTTPStatusCode, statusText).Errorln(baseLogText, "forbidden")
 		return false
 	case clientError:
-		logger.WithField("status", statusText).Errorln(baseLogText, "client error")
+		logger.WithField(fields.HTTPStatusCode, statusText).Errorln(baseLogText, "client error")
 		return false
 	default:
-		logger.WithField("status", statusText).Errorln(baseLogText, "failed")
+		logger.WithField(fields.HTTPStatusCode, statusText).Errorln(baseLogText, "failed")
 		return false
 	}
 }
@@ -588,13 +589,13 @@ func (n *GitLabClient) resetToken(
 		response.TokenObtainedAt = time.Now().UTC()
 		return &response
 	case http.StatusForbidden:
-		logger.WithField("status", statusText).Errorln(baseLogText, "failed (check used token)")
+		logger.WithField(fields.HTTPStatusCode, statusText).Errorln(baseLogText, "failed (check used token)")
 		return nil
 	case clientError:
-		logger.WithField("status", statusText).Errorln(baseLogText, "client error")
+		logger.WithField(fields.HTTPStatusCode, statusText).Errorln(baseLogText, "client error")
 		return nil
 	default:
-		logger.WithField("status", statusText).Errorln(baseLogText, "failed")
+		logger.WithField(fields.HTTPStatusCode, statusText).Errorln(baseLogText, "failed")
 		return nil
 	}
 }
@@ -679,19 +680,19 @@ func (n *GitLabClient) RequestJob(
 
 		return &response, true
 	case http.StatusForbidden:
-		logger.WithField("status", statusText).Errorln("Checking for jobs...", "forbidden")
+		logger.WithField(fields.HTTPStatusCode, statusText).Errorln("Checking for jobs...", "forbidden")
 		return nil, false
 	case http.StatusNoContent:
-		logger.WithField("status", statusText).Debug("Checking for jobs...", "no content")
+		logger.WithField(fields.HTTPStatusCode, statusText).Debug("Checking for jobs...", "no content")
 		return nil, true
 	case http.StatusServiceUnavailable:
-		logger.WithField("status", statusText).Warningln("Checking for jobs...", "GitLab instance currently unavailable")
+		logger.WithField(fields.HTTPStatusCode, statusText).Warningln("Checking for jobs...", "GitLab instance currently unavailable")
 		return nil, true
 	case clientError:
-		logger.WithField("status", statusText).Errorln("Checking for jobs...", "client error")
+		logger.WithField(fields.HTTPStatusCode, statusText).Errorln("Checking for jobs...", "client error")
 		return nil, false
 	default:
-		logger.WithField("status", statusText).Warningln("Checking for jobs...", "failed")
+		logger.WithField(fields.HTTPStatusCode, statusText).Warningln("Checking for jobs...", "failed")
 		return nil, true
 	}
 }
@@ -768,7 +769,7 @@ func (n *GitLabClient) createUpdateJobResult(
 
 	switch {
 	case remoteJobStateResponse.IsFailed():
-		log.WithField("status", statusText).Warningln("Submitting job to coordinator...", "job failed")
+		log.WithField(fields.HTTPStatusCode, statusText).Warningln("Submitting job to coordinator...", "job failed")
 		result.State = common.UpdateAbort
 	case statusCode == http.StatusOK:
 		log.Info("Submitting job to coordinator...", "ok")
@@ -780,16 +781,16 @@ func (n *GitLabClient) createUpdateJobResult(
 		log.Info("Submitting job to coordinator...", "trace validation failed")
 		result.State = common.UpdateTraceValidationFailed
 	case statusCode == http.StatusNotFound:
-		log.WithField("status", statusText).Warningln("Submitting job to coordinator...", "not found")
+		log.WithField(fields.HTTPStatusCode, statusText).Warningln("Submitting job to coordinator...", "not found")
 		result.State = common.UpdateAbort
 	case statusCode == http.StatusForbidden:
-		log.WithField("status", statusText).Errorln("Submitting job to coordinator...", "forbidden")
+		log.WithField(fields.HTTPStatusCode, statusText).Errorln("Submitting job to coordinator...", "forbidden")
 		result.State = common.UpdateAbort
 	case statusCode == clientError:
-		log.WithField("status", statusText).Errorln("Submitting job to coordinator...", "client error")
+		log.WithField(fields.HTTPStatusCode, statusText).Errorln("Submitting job to coordinator...", "client error")
 		result.State = common.UpdateAbort
 	default:
-		log.WithField("status", statusText).Warningln("Submitting job to coordinator...", "failed")
+		log.WithField(fields.HTTPStatusCode, statusText).Warningln("Submitting job to coordinator...", "failed")
 		result.State = common.UpdateFailed
 	}
 
@@ -848,7 +849,7 @@ func (n *GitLabClient) PatchTrace(
 		"job-log":             tracePatchResponse.RemoteRange,
 		"job-status":          tracePatchResponse.RemoteState,
 		"code":                response.StatusCode,
-		"status":              response.Status,
+		fields.HTTPStatusCode: response.Status,
 		"update-interval":     tracePatchResponse.RemoteUpdateInterval,
 		correlationIDLogField: getCorrelationID(response, correlationID),
 	})
@@ -1012,13 +1013,13 @@ func (n *GitLabClient) GetRouterDiscovery(
 
 		return &response
 	case http.StatusForbidden:
-		logger.WithField("status", statusText).Errorln(baseLogText, "failed (check used token)")
+		logger.WithField(fields.HTTPStatusCode, statusText).Errorln(baseLogText, "failed (check used token)")
 	case http.StatusNotImplemented:
-		logger.WithField("status", statusText).Errorln(baseLogText, "not configured/enabled")
+		logger.WithField(fields.HTTPStatusCode, statusText).Errorln(baseLogText, "not configured/enabled")
 	case clientError:
-		logger.WithField("status", statusText).Errorln(baseLogText, "client error")
+		logger.WithField(fields.HTTPStatusCode, statusText).Errorln(baseLogText, "client error")
 	default:
-		logger.WithField("status", statusText).Errorln(baseLogText, "failed")
+		logger.WithField(fields.HTTPStatusCode, statusText).Errorln(baseLogText, "failed")
 	}
 	return nil
 }
@@ -1141,16 +1142,16 @@ func (n *GitLabClient) determineUploadState(
 	case http.StatusTemporaryRedirect:
 		return handleUploadRedirectionState(resp, log, messagePrefix, statusText)
 	case http.StatusForbidden:
-		log.WithField("status", resp.StatusCode).Errorln(messagePrefix, statusText)
+		log.WithField(fields.HTTPStatusCode, resp.StatusCode).Errorln(messagePrefix, statusText)
 		return common.UploadForbidden, ""
 	case http.StatusRequestEntityTooLarge:
-		log.WithField("status", resp.StatusCode).Errorln(messagePrefix, statusText)
+		log.WithField(fields.HTTPStatusCode, resp.StatusCode).Errorln(messagePrefix, statusText)
 		return common.UploadTooLarge, ""
 	case http.StatusServiceUnavailable:
-		log.WithField("status", resp.StatusCode).Errorln(messagePrefix, statusText)
+		log.WithField(fields.HTTPStatusCode, resp.StatusCode).Errorln(messagePrefix, statusText)
 		return common.UploadServiceUnavailable, ""
 	default:
-		log.WithField("status", resp.StatusCode).Warningln(messagePrefix, statusText)
+		log.WithField(fields.HTTPStatusCode, resp.StatusCode).Warningln(messagePrefix, statusText)
 		return common.UploadFailed, ""
 	}
 }
@@ -1163,7 +1164,7 @@ func handleUploadRedirectionState(
 ) (common.UploadState, string) {
 	location := resp.Header.Get("Location")
 	if location == "" {
-		log.WithField("status", resp.StatusCode).Errorln(messagePrefix, statusText, "empty location")
+		log.WithField(fields.HTTPStatusCode, resp.StatusCode).Errorln(messagePrefix, statusText, "empty location")
 		return common.UploadFailed, ""
 	}
 
@@ -1223,16 +1224,16 @@ func (n *GitLabClient) DownloadArtifacts(
 		// response that might include important details why the request
 		// was rejected (e.g. Google VPC Service Controls).
 		statusText := getMessageFromJSONOrXMLResponse(res)
-		log.WithField("status", statusText).Errorln("Downloading artifacts from coordinator...", "forbidden")
+		log.WithField(fields.HTTPStatusCode, statusText).Errorln("Downloading artifacts from coordinator...", "forbidden")
 		return common.DownloadForbidden
 	case http.StatusUnauthorized:
-		log.WithField("status", res.Status).Errorln("Downloading artifacts from coordinator...", "unauthorized")
+		log.WithField(fields.HTTPStatusCode, res.Status).Errorln("Downloading artifacts from coordinator...", "unauthorized")
 		return common.DownloadUnauthorized
 	case http.StatusNotFound:
 		log.Errorln("Downloading artifacts from coordinator...", "not found")
 		return common.DownloadNotFound
 	default:
-		log.WithField("status", res.Status).Warningln("Downloading artifacts from coordinator...", "failed")
+		log.WithField(fields.HTTPStatusCode, res.Status).Warningln("Downloading artifacts from coordinator...", "failed")
 		return common.DownloadFailed
 	}
 }
