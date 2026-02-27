@@ -1240,6 +1240,71 @@ func TestGitCloneFlags(t *testing.T) {
 	}
 }
 
+func TestGitProactiveAuth(t *testing.T) {
+	const (
+		dummySha        = "01234567abcdef"
+		dummyRef        = "main"
+		dummyProjectDir = "./"
+		dummyRepoUrl    = "https://gitlab.com/my/repo.git"
+		templateDir     = "/some/template/dir"
+	)
+
+	tests := map[string]struct {
+		proactiveAuthEnabled bool
+		expectProactiveAuth  bool
+	}{
+		"proactive auth enabled": {
+			proactiveAuthEnabled: true,
+			expectProactiveAuth:  true,
+		},
+		"proactive auth disabled": {
+			proactiveAuthEnabled: false,
+			expectProactiveAuth:  false,
+		},
+	}
+
+	for name, test := range tests {
+		t.Run(name, func(t *testing.T) {
+			shell := AbstractShell{}
+
+			build := &common.Build{
+				Runner: &common.RunnerConfig{
+					RunnerSettings: common.RunnerSettings{
+						FeatureFlags: map[string]bool{
+							featureflags.UseGitProactiveAuth: test.proactiveAuthEnabled,
+						},
+					},
+				},
+				Job: spec.Job{
+					GitInfo: spec.GitInfo{Sha: dummySha, Ref: dummyRef, Depth: 0, RepoURL: dummyRepoUrl},
+				},
+				BuildDir: dummyProjectDir,
+			}
+			build.SafeDirectoryCheckout = true
+
+			mockWriter := NewMockShellWriter(t)
+			shellScriptInfo := common.ShellScriptInfo{
+				Build: build,
+			}
+
+			mockWriter.EXPECT().Noticef("Cloning repository for %s...", dummyRef).Once()
+
+			v := common.AppVersion
+			userAgent := fmt.Sprintf("http.userAgent=%s %s %s/%s", v.Name, v.Version, v.OS, v.Architecture)
+
+			command := []interface{}{"-c", userAgent, "clone", "--no-checkout", dummyRepoUrl, dummyProjectDir, "--template", templateDir, "--branch", dummyRef}
+			if test.expectProactiveAuth {
+				command = []interface{}{"-c", userAgent, "-c", "http.proactiveAuth=basic", "clone", "--no-checkout", dummyRepoUrl, dummyProjectDir, "--template", templateDir, "--branch", dummyRef}
+			}
+
+			mockWriter.EXPECT().Cd(mock.Anything).Once()
+			mockWriter.EXPECT().Command("git", command...).Once()
+
+			shell.writeCloneRevisionCmd(mockWriter, shellScriptInfo, templateDir, dummyRepoUrl)
+		})
+	}
+}
+
 func TestGitFetchFlags(t *testing.T) {
 	const (
 		dummySha        = "01234567abcdef"
@@ -1554,10 +1619,9 @@ func TestAbstractShell_extractCacheWithDefaultFallbackKey(t *testing.T) {
 	const cacheEnvFile = "/some/path/to/runner-cache-env"
 
 	type expectations struct {
-		cacheKeys   []string
-		usesEnvFile []bool
-		warning     []any
-		notices     [][]any
+		cacheKeys []string
+		warning   []any
+		notices   [][]any
 	}
 	type hashMode uint8
 	const (
@@ -1631,8 +1695,7 @@ func TestAbstractShell_extractCacheWithDefaultFallbackKey(t *testing.T) {
 					notices:   [][]any{{`Skipping cache extraction due to %v`, fmt.Errorf("empty cache key")}},
 				},
 				withHashing: {
-					cacheKeys:   []string{"test-cache-key", ".."},
-					usesEnvFile: []bool{true, false},
+					cacheKeys: []string{"test-cache-key", ".."},
 				},
 			},
 		},
@@ -1646,9 +1709,23 @@ func TestAbstractShell_extractCacheWithDefaultFallbackKey(t *testing.T) {
 					warning:   []any{"CACHE_FALLBACK_KEY %q not allowed to end in %q", "main-protected", "-protected"},
 				},
 				withHashing: {
-					cacheKeys:   []string{"test-cache-key"},
-					warning:     []any{"CACHE_FALLBACK_KEY %q not allowed to end in %q", "main-protected", "-protected"},
-					usesEnvFile: []bool{true},
+					cacheKeys: []string{"test-cache-key"},
+					warning:   []any{"CACHE_FALLBACK_KEY %q not allowed to end in %q", "main-protected", "-protected"},
+				},
+			},
+		},
+		"using trailing dot suffix": {
+			cacheType:                "test",
+			cacheKey:                 "test-cache-key",
+			cacheFallbackKeyVarValue: "main-protected.",
+			expectations: map[hashMode]expectations{
+				withoutHashing: {
+					cacheKeys: []string{"test-cache-key"},
+					warning:   []any{"CACHE_FALLBACK_KEY %q not allowed to end in %q", "main-protected.", "-protected"},
+				},
+				withHashing: {
+					cacheKeys: []string{"test-cache-key"},
+					warning:   []any{"CACHE_FALLBACK_KEY %q not allowed to end in %q", "main-protected.", "-protected"},
 				},
 			},
 		},
@@ -1679,8 +1756,7 @@ func TestAbstractShell_extractCacheWithDefaultFallbackKey(t *testing.T) {
 					notices:   [][]any{{`Skipping cache extraction due to %v`, fmt.Errorf("empty cache key")}},
 				},
 				withHashing: {
-					cacheKeys:   []string{"some-job-name/some-ref-name", "."},
-					usesEnvFile: []bool{true, false},
+					cacheKeys: []string{"some-job-name/some-ref-name", "."},
 				},
 			},
 		},
