@@ -165,6 +165,11 @@ func (c *CacheExtractorCommand) handleGoCloudURL() error {
 		if gcerrors.Code(err) == gcerrors.NotFound {
 			return nil
 		}
+		// GoCloud returns the Unknown code at the moment when Forbidden is returned until
+		// https://github.com/google/go-cloud/pull/3663 is merged.
+		if u.Scheme == "s3" && strings.Contains(err.Error(), "StatusCode: 403") {
+			return fmt.Errorf("%v (this 403 may be expected if the file doesn't exist; see the documentation on HeadObject without the s3:ListBucket permissions)", err)
+		}
 		return err
 	}
 
