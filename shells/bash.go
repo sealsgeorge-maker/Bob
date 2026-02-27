@@ -459,7 +459,7 @@ func (b *BashShell) GetConfiguration(info common.ShellScriptInfo) (*common.Shell
 	}
 	script.DockerCommand = []string{"sh", "-c", b.bashDetectScript(info.Type == common.LoginShell || info.Type == common.InteractiveShell)}
 
-	if info.User == "" || info.Type == common.InteractiveShell {
+	if info.User == "" {
 		return script, nil
 	}
 
