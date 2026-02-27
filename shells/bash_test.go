@@ -451,11 +451,11 @@ func TestBash_InteractiveShell(t *testing.T) {
 	}{
 		"bash login shell produces -l": {
 			shellType: common.LoginShell,
-			expected:  []string{"bash -l"},
+			expected:  "bash -l",
 		},
 		"bash interactive shell produces -l": {
 			shellType: common.InteractiveShell,
-			expected:  []string{"bash -l"},
+			expected:  "bash -l",
 		},
 	}
 
