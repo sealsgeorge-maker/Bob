@@ -1,7 +1,7 @@
 ---
 stage: Verify
 group: Runner Core
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
 title: The Custom executor
 ---
 
@@ -488,12 +488,9 @@ fi
 CI/CD jobs require this method to leverage the
 [`allow_failure`](https://docs.gitlab.com/ci/yaml/#allow_failure) syntax.
 
-{{< alert type="note" >}}
-
-Store only the integer exit code in this file. Additional information might
-result in an `unknown Custom executor executable exit code` error.
-
-{{< /alert >}}
+> [!note]
+> Store only the integer exit code in this file. Additional information might
+> result in an `unknown Custom executor executable exit code` error.
 
 ### System Failure
 

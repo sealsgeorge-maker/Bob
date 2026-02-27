@@ -1,7 +1,7 @@
 ---
 stage: Verify
 group: Runner Core
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
 title: Configure runner Docker Machine autoscaling on AWS EC2
 ---
 
@@ -117,12 +117,9 @@ it connects with your GitLab instance:
 
 You can now move on to the most important part, configuring the GitLab Runner.
 
-{{< alert type="note" >}}
-
-If you want every user in your instance to be able to use the autoscaled runners,
-register the runner as a shared one.
-
-{{< /alert >}}
+> [!note]
+> If you want every user in your instance to be able to use the autoscaled runners,
+> register the runner as a shared one.
 
 ## Configuring the runner
 
