@@ -410,6 +410,7 @@ func (n *GitLabClient) VerifyRunner(runner common.RunnerConfig, systemID string)
 	)
 	if result == -1 {
 		// if server is not able to return JSON, let's try plain text (the legacy response format)
+		runner.Log().Warningln("Verifying runner... server returned non-JSON response, falling back to legacy plain-text verification")
 		//nolint:bodyclose
 		// body is closed with closeResponseBody function call
 		result, statusText, resp = n.doJSON(
