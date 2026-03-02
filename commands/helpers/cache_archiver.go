@@ -1,6 +1,7 @@
 package helpers
 
 import (
+	"bufio"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -43,6 +44,11 @@ type CacheArchiverCommand struct {
 	MaxUploadedArchiveSize int64    `long:"max-uploaded-archive-size" env:"CACHE_MAX_UPLOADED_ARCHIVE_SIZE" description:"Limit the size of the cache archive being uploaded to cloud storage, in bytes."`
 	EnvFile                string   `long:"env-file" description:"Filename containing environment variables to read"`
 
+	// Transfer options (all backends: presigned S3, GoCloud S3/Azure/GCS).
+	TransferBufferSize int `long:"transfer-buffer-size" env:"CACHE_TRANSFER_BUFFER_SIZE" description:"Buffer size in bytes for streaming cache upload/download (default 4 MiB)"`
+	ChunkSize          int `long:"chunk-size" env:"CACHE_CHUNK_SIZE" description:"Chunk size in bytes for GoCloud upload (S3 RoleARN, Azure, GCS; default 16 MiB)"`
+	Concurrency        int `long:"concurrency" env:"CACHE_CONCURRENCY" description:"Number of concurrent chunks for GoCloud upload (default 16)"`
+
 	client *CacheClient
 	mux    *blob.URLMux
 }
@@ -56,6 +62,9 @@ func NewCacheArchiverCommand() cli.Command {
 				Retry:     2,
 				RetryTime: time.Second,
 			},
+			TransferBufferSize: 4 * 1024 * 1024,  // 4 MiB
+			ChunkSize:          16 * 1024 * 1024, // 16 MiB
+			Concurrency:        16,
 		},
 	)
 }
@@ -94,16 +103,22 @@ func (c *CacheArchiverCommand) upload(_ int) error {
 	defer rc.Close()
 
 	if c.GoCloudURL != "" {
+		logrus.Infoln("Using GoCloud URL for cache upload (e.g. RoleARN / multipart)")
 		return c.handleGoCloudURL(rc)
 	}
-
+	logrus.Infoln("Using presigned URL for cache upload")
 	return c.handlePresignedURL(fi, rc)
 }
 
-func (c *CacheArchiverCommand) handlePresignedURL(fi os.FileInfo, file io.Reader) error {
+func (c *CacheArchiverCommand) handlePresignedURL(fi os.FileInfo, file io.ReadCloser) error {
 	logrus.Infoln("Uploading", filepath.Base(c.File), "to", url_helpers.CleanURL(c.URL))
 
-	req, err := http.NewRequest(http.MethodPut, c.URL, file)
+	// Use a buffered body so the HTTP client reads in larger chunks (improves S3 upload throughput).
+	body := struct {
+		io.Reader
+		io.Closer
+	}{bufio.NewReaderSize(file, c.TransferBufferSize), file}
+	req, err := http.NewRequest(http.MethodPut, c.URL, body)
 	if err != nil {
 		return retryableErr{err: err}
 	}
@@ -151,16 +166,20 @@ func (c *CacheArchiverCommand) handleGoCloudURL(file io.Reader) error {
 	}
 	defer b.Close()
 
-	opts := &blob.WriterOptions{
+	writerOpts := &blob.WriterOptions{
 		Metadata: c.Metadata,
+		// Chunk size and concurrency (GoCloud: S3 RoleARN, Azure, GCS). Ignored for presigned URLs.
+		BufferSize:     c.ChunkSize,
+		MaxConcurrency: c.Concurrency,
 	}
 
-	writer, err := b.NewWriter(ctx, objectName, opts)
+	writer, err := b.NewWriter(ctx, objectName, writerOpts)
 	if err != nil {
 		return err
 	}
 
-	if _, err = io.Copy(writer, file); err != nil {
+	buf := make([]byte, c.TransferBufferSize)
+	if _, err = io.CopyBuffer(writer, file, buf); err != nil {
 		cancelWrite()
 		if writerErr := writer.Close(); writerErr != nil {
 			logrus.WithError(writerErr).Error("error closing Go cloud upload after copy failure")
@@ -256,6 +275,16 @@ func (c *CacheArchiverCommand) Execute(*cli.Context) {
 func (c *CacheArchiverCommand) normalizeArgs() {
 	if c.File == "" {
 		logrus.Fatalln("Missing --file")
+	}
+
+	if c.TransferBufferSize == 0 {
+		c.TransferBufferSize = 4 * 1024 * 1024 // 4 MiB
+	}
+	if c.ChunkSize == 0 {
+		c.ChunkSize = 16 * 1024 * 1024 // 16 MiB
+	}
+	if c.Concurrency == 0 {
+		c.Concurrency = 16
 	}
 
 	for idx := range c.Paths {
