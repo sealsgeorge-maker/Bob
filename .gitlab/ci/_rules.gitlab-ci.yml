@@ -390,7 +390,7 @@
     - <<: *if-not-canonical-namespace
       variables:
         # !reference doesn't work in variables
-        KUBERNETES_RUNNER_TAG: gitlab-org
+        KUBERNETES_RUNNER_TAG: functions-pilot-linux-amd64
     - when: always
 
 ########################
