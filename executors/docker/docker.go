@@ -1106,7 +1106,7 @@ func (e *executor) removeContainer(ctx context.Context, id string) error {
 	e.disconnectNetwork(ctx, id)
 
 	options := container.RemoveOptions{
-		RemoveVolumes: true,
+		RemoveVolumes: !e.Config.Docker.VolumeKeep,
 		Force:         true,
 	}
 
