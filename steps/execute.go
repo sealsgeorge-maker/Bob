@@ -50,7 +50,7 @@ func (cserr *ClientStatusError) Unwrap() error {
 	return cserr.Err
 }
 
-func Execute(ctx context.Context, connector Connector, jobInfo JobInfo, steps []schema.Step, trace io.Writer) error {
+func Execute(ctx context.Context, connector Connector, jobInfo JobInfo, steps []schema.Step, trace io.Writer, setCancelFn func(context.CancelFunc)) error {
 	dialFn, err := connector.Connect(ctx)
 	if err != nil {
 		return fmt.Errorf("creating connect dialer: %w", err)
@@ -70,6 +70,12 @@ func Execute(ctx context.Context, connector Connector, jobInfo JobInfo, steps []
 	if err != nil {
 		return fmt.Errorf("creating steps request: %w", err)
 	}
+
+	// setCancelFn to call client.Cancel()
+	setCancelFn(func() {
+		// todo: retry cancel?
+		c.Cancel(ctx, request.Id)
+	})
 
 	status, err := c.RunAndFollow(ctx, request, &out)
 	if err != nil {
