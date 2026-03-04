@@ -37,5 +37,10 @@ func Run(ctx context.Context, stepsCtx *runner.StepsContext) error {
 		return err
 	}
 
+	go func() {
+		<-stepsCtx.CancelRequested()
+		runner.Cancel()
+	}()
+
 	return runner.Run(ctx)
 }

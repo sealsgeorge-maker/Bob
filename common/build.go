@@ -156,6 +156,7 @@ type Build struct {
 	allVariables     spec.Variables
 	secretsVariables spec.Variables
 	buildSettings    *BuildSettings
+	setCancelFunc    func(context.CancelFunc)
 
 	startedAt  time.Time
 	finishedAt time.Time
@@ -466,7 +467,7 @@ func (b *Build) executeStepStage(ctx context.Context, connector steps.Connector,
 				Variables:  b.GetAllVariables(),
 			}
 
-			return wrapStepStageErr(steps.Execute(ctx, connector, info, req, stdout))
+			return wrapStepStageErr(steps.Execute(ctx, connector, info, req, stdout, b.setCancelFunc))
 		},
 	}
 
@@ -1374,6 +1375,7 @@ func (b *Build) logUsedImages() {
 }
 
 func (b *Build) configureTrace(trace JobTrace, cancel context.CancelFunc) {
+	b.setCancelFunc = trace.SetCancelFunc
 	trace.SetCancelFunc(cancel)
 	trace.SetAbortFunc(cancel)
 }
