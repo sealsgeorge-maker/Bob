@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/sirupsen/logrus"
+	"gitlab.com/gitlab-org/labkit/fields"
 )
 
 const (
@@ -112,6 +113,6 @@ func (s *defaultShutdownCallback) Run(ctx context.Context) {
 
 	s.log.
 		WithField("status-code", resp.StatusCode).
-		WithField("status", resp.Status).
+		WithField(fields.HTTPStatusCode, resp.Status).
 		Info("Received shutdown callback response")
 }
