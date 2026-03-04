@@ -112,6 +112,7 @@ func assignProcessToJobObject(pid int, jobObject windows.Handle) error {
 	if err != nil {
 		return fmt.Errorf("failed to retrieve handle for process: %w", err)
 	}
+	defer windows.CloseHandle(procHandle)
 
 	if err = windows.AssignProcessToJobObject(jobObject, procHandle); err != nil {
 		return fmt.Errorf("failed to assign process to job: %w", err)
