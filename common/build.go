@@ -53,6 +53,7 @@ const (
 )
 
 type BuildStage string
+type JobExecutionMode string
 
 // WithContext is an interface that some Executor's ExecutorData will implement as a
 // mechanism for extending the build context and canceling if the executor cannot
@@ -86,6 +87,19 @@ type OnBuildStageFn func(stage BuildStage)
 func (fn OnBuildStageFn) Call(stage BuildStage) {
 	if fn != nil {
 		fn(stage)
+	}
+}
+
+const (
+	JobExecutionModeSteps       JobExecutionMode = "steps"
+	JobExecutionModeTraditional JobExecutionMode = "traditional"
+)
+
+type OnJobExecutionModeDispatchedFn func(mode JobExecutionMode, executor string)
+
+func (fn OnJobExecutionModeDispatchedFn) Call(mode JobExecutionMode, executor string) {
+	if fn != nil {
+		fn(mode, executor)
 	}
 }
 
@@ -165,8 +179,9 @@ type Build struct {
 
 	urlHelper *url_helpers.GitAuthHelper
 
-	OnBuildStageStartFn OnBuildStageFn
-	OnBuildStageEndFn   OnBuildStageFn
+	OnBuildStageStartFn            OnBuildStageFn
+	OnBuildStageEndFn              OnBuildStageFn
+	OnJobExecutionModeDispatchedFn OnJobExecutionModeDispatchedFn
 }
 
 func (b *Build) setCurrentStage(stage BuildStage) {
@@ -664,7 +679,10 @@ func (b *Build) executeScript(ctx context.Context, trace JobTrace, executor Exec
 	// execute user provided scripts
 	//nolint:nestif
 	if err == nil {
-		if b.UseNativeSteps() && len(b.Job.Run) > 0 {
+		jobExecutionMode := b.jobExecutionMode()
+		b.OnJobExecutionModeDispatchedFn.Call(jobExecutionMode, b.Runner.Executor)
+
+		if jobExecutionMode == JobExecutionModeSteps {
 			if _, ok := executor.(steps.Connector); !ok {
 				return ExecutorStepRunnerConnectNotSupported
 			}
@@ -685,6 +703,14 @@ func (b *Build) executeScript(ctx context.Context, trace JobTrace, executor Exec
 	b.removeFileBasedVariables(ctx, executor)
 
 	return b.pickPriorityError(err, archiveCacheErr, artifactUploadErr)
+}
+
+func (b *Build) jobExecutionMode() JobExecutionMode {
+	if b.UseNativeSteps() && len(b.Job.Run) > 0 {
+		return JobExecutionModeSteps
+	}
+
+	return JobExecutionModeTraditional
 }
 
 func (b *Build) executePrepareScripts(ctx context.Context, executor Executor) (error, bool) {

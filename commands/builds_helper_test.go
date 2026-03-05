@@ -402,26 +402,26 @@ func TestBuildsHelper_evaluateJobQueuingDuration(t *testing.T) {
 	}
 }
 
-func TestNativeStepsJobsTotal(t *testing.T) {
+func TestJobExecutionModeTotal(t *testing.T) {
 	tests := map[string]struct {
-		run                    spec.Run
-		nativeStepsIntegration bool
-		expectedValue          float64
+		mode          common.JobExecutionMode
+		executor      string
+		expectedValue float64
 	}{
-		"regular job": {
-			run:                    nil,
-			nativeStepsIntegration: false,
-			expectedValue:          0,
+		"steps mode": {
+			mode:          common.JobExecutionModeSteps,
+			executor:      "docker",
+			expectedValue: 1,
 		},
-		"native steps job": {
-			run:                    spec.Run{{}},
-			nativeStepsIntegration: true,
-			expectedValue:          1,
+		"traditional mode": {
+			mode:          common.JobExecutionModeTraditional,
+			executor:      "docker+machine",
+			expectedValue: 1,
 		},
-		"run keyword but executor does not support native steps": {
-			run:                    spec.Run{{}},
-			nativeStepsIntegration: false,
-			expectedValue:          0,
+		"empty executor uses unknown label": {
+			mode:          common.JobExecutionModeTraditional,
+			executor:      "",
+			expectedValue: 1,
 		},
 	}
 
@@ -436,25 +436,19 @@ func TestNativeStepsJobsTotal(t *testing.T) {
 					SystemID: "testSystemID",
 				},
 				Job: spec.Job{
-					ID:  1,
-					Run: tt.run,
+					ID: 1,
 					JobInfo: spec.JobInfo{
 						ProjectID: 1,
 					},
 				},
 			}
-			build.ExecutorFeatures.NativeStepsIntegration = tt.nativeStepsIntegration
 
 			b := newBuildsHelper()
 			b.addBuild(build)
+			build.OnJobExecutionModeDispatchedFn.Call(tt.mode, tt.executor)
 
 			ch := make(chan prometheus.Metric, 1)
-			b.nativeStepsJobsTotal.Collect(ch)
-
-			if tt.expectedValue == 0 {
-				assert.Empty(t, ch)
-				return
-			}
+			b.jobExecutionModeTotal.Collect(ch)
 
 			m := <-ch
 
@@ -462,6 +456,20 @@ func TestNativeStepsJobsTotal(t *testing.T) {
 			err := m.Write(&mm)
 			require.NoError(t, err)
 			assert.Equal(t, tt.expectedValue, mm.GetCounter().GetValue())
+
+			labels := make(map[string]string)
+			for _, l := range mm.GetLabel() {
+				if l.Name != nil && l.Value != nil {
+					labels[*l.Name] = *l.Value
+				}
+			}
+
+			assert.Equal(t, string(tt.mode), labels["mode"])
+			expectedExecutor := tt.executor
+			if expectedExecutor == "" {
+				expectedExecutor = "unknown"
+			}
+			assert.Equal(t, expectedExecutor, labels["executor"])
 		})
 	}
 }

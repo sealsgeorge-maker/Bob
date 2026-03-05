@@ -104,7 +104,7 @@ type buildsHelper struct {
 	lock                  sync.Mutex
 
 	jobsTotal                  *prometheus.CounterVec
-	nativeStepsJobsTotal       *prometheus.CounterVec
+	jobExecutionModeTotal      *prometheus.CounterVec
 	jobDurationHistogram       *prometheus.HistogramVec
 	jobStagesDurationHistogram *prometheus.HistogramVec
 	jobQueueDurationHistogram  *prometheus.HistogramVec
@@ -264,9 +264,6 @@ func (b *buildsHelper) addBuild(build *common.Build) {
 
 	b.builds = append(b.builds, build)
 	b.jobsTotal.WithLabelValues(build.Runner.ShortDescription(), build.Runner.Name, build.Runner.GetSystemID()).Inc()
-	if build.UseNativeSteps() {
-		b.nativeStepsJobsTotal.WithLabelValues(build.Runner.ShortDescription(), build.Runner.Name, build.Runner.GetSystemID()).Inc()
-	}
 	b.jobQueueDurationHistogram.
 		WithLabelValues(
 			build.Runner.ShortDescription(),
@@ -291,6 +288,7 @@ func (b *buildsHelper) addBuild(build *common.Build) {
 		Set(float64(build.JobInfo.QueueDepth))
 
 	b.evaluateJobQueuingDuration(build.Runner, build.JobInfo)
+	build.OnJobExecutionModeDispatchedFn = b.handleOnJobExecutionModeDispatched
 	b.initializeBuildStageMetrics(build)
 }
 
@@ -454,6 +452,14 @@ func (b *buildsHelper) handleOnBuildStageEnd(build *common.Build, stage common.B
 		Observe(duration.Seconds())
 }
 
+func (b *buildsHelper) handleOnJobExecutionModeDispatched(mode common.JobExecutionMode, executor string) {
+	if executor == "" {
+		executor = "unknown"
+	}
+
+	b.jobExecutionModeTotal.WithLabelValues(string(mode), executor).Inc()
+}
+
 // Describe implements prometheus.Collector.
 func (b *buildsHelper) Describe(ch chan<- *prometheus.Desc) {
 	ch <- numBuildsDesc
@@ -464,7 +470,7 @@ func (b *buildsHelper) Describe(ch chan<- *prometheus.Desc) {
 	ch <- requestConcurrencyUsedLimitDesc
 
 	b.jobsTotal.Describe(ch)
-	b.nativeStepsJobsTotal.Describe(ch)
+	b.jobExecutionModeTotal.Describe(ch)
 	b.jobDurationHistogram.Describe(ch)
 	b.jobQueueDurationHistogram.Describe(ch)
 	b.jobQueueSize.Describe(ch)
@@ -534,7 +540,7 @@ func (b *buildsHelper) Collect(ch chan<- prometheus.Metric) {
 	}
 
 	b.jobsTotal.Collect(ch)
-	b.nativeStepsJobsTotal.Collect(ch)
+	b.jobExecutionModeTotal.Collect(ch)
 	b.jobDurationHistogram.Collect(ch)
 	b.jobQueueDurationHistogram.Collect(ch)
 	b.jobQueueSize.Collect(ch)
@@ -573,12 +579,12 @@ func newBuildsHelper() buildsHelper {
 			},
 			[]string{"runner", "runner_name", "system_id"},
 		),
-		nativeStepsJobsTotal: prometheus.NewCounterVec(
+		jobExecutionModeTotal: prometheus.NewCounterVec(
 			prometheus.CounterOpts{
-				Name: "gitlab_runner_native_steps_jobs_total",
-				Help: "Total number of handled jobs using native steps",
+				Name: "gitlab_runner_job_execution_mode_total",
+				Help: "Total number of jobs grouped by execution mode and executor",
 			},
-			[]string{"runner", "runner_name", "system_id"},
+			[]string{"mode", "executor"},
 		),
 		jobDurationHistogram: prometheus.NewHistogramVec(
 			prometheus.HistogramOpts{
