@@ -3093,57 +3093,27 @@ func TestBuildStageMetrics(t *testing.T) {
 	assert.Len(t, stagesMap, 0)
 }
 
-func TestBuild_jobExecutionMode(t *testing.T) {
-	tests := map[string]struct {
-		run                    spec.Run
-		nativeStepsIntegration bool
-		useScriptMigration     bool
-		expectedMode           JobExecutionMode
-	}{
-		"run keyword with native integration uses steps mode": {
-			run:                    spec.Run{{}},
-			nativeStepsIntegration: true,
-			expectedMode:           JobExecutionModeSteps,
-		},
-		"run keyword without native integration uses traditional mode": {
-			run:                    spec.Run{{}},
-			nativeStepsIntegration: false,
-			expectedMode:           JobExecutionModeTraditional,
-		},
-		"script job uses traditional mode": {
-			run:                    nil,
-			nativeStepsIntegration: true,
-			expectedMode:           JobExecutionModeTraditional,
-		},
-		"script to step migration still reports traditional mode": {
-			run:                    nil,
-			nativeStepsIntegration: true,
-			useScriptMigration:     true,
-			expectedMode:           JobExecutionModeTraditional,
-		},
-	}
-
-	for name, tt := range tests {
-		t.Run(name, func(t *testing.T) {
-			job := spec.Job{Run: tt.run}
-			if tt.useScriptMigration {
-				job.Variables = append(job.Variables, spec.Variable{
+func TestBuild_dispatchedJobExecutionMode(t *testing.T) {
+	build := Build{
+		Runner: &RunnerConfig{},
+		Job: spec.Job{
+			Run: spec.Run{{}},
+			Variables: spec.Variables{
+				{
 					Key:   featureflags.UseScriptToStepMigration,
 					Value: "true",
-				})
-			}
-
-			build := Build{
-				Runner: &RunnerConfig{},
-				Job:    job,
-				ExecutorFeatures: FeaturesInfo{
-					NativeStepsIntegration: tt.nativeStepsIntegration,
 				},
-			}
-
-			assert.Equal(t, tt.expectedMode, build.jobExecutionMode())
-		})
+			},
+		},
+		ExecutorFeatures: FeaturesInfo{
+			NativeStepsIntegration: false,
+		},
 	}
+
+	assert.Equal(t, JobExecutionModeTraditional, build.dispatchedJobExecutionMode())
+
+	build.markStepDispatchedInScript()
+	assert.Equal(t, JobExecutionModeSteps, build.dispatchedJobExecutionMode())
 }
 
 func TestBuildStageMetricsFailBuild(t *testing.T) {

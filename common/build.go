@@ -154,10 +154,11 @@ type Build struct {
 	// CurrentStage(), CurrentState() and CurrentExecutorStage() are called
 	// from the metrics go routine whilst a build is in-flight, so access
 	// to these variables requires a lock.
-	statusLock            sync.Mutex
-	currentStage          BuildStage
-	currentState          BuildRuntimeState
-	executorStageResolver func() ExecutorStage
+	statusLock             sync.Mutex
+	currentStage           BuildStage
+	currentState           BuildRuntimeState
+	executorStageResolver  func() ExecutorStage
+	stepDispatchedInScript bool
 
 	failureReason spec.JobFailureReason
 
@@ -214,6 +215,24 @@ func (b *Build) setCurrentStateIf(existingState BuildRuntimeState, newState Buil
 	}
 
 	b.currentState = newState
+}
+
+func (b *Build) markStepDispatchedInScript() {
+	b.statusLock.Lock()
+	defer b.statusLock.Unlock()
+
+	b.stepDispatchedInScript = true
+}
+
+func (b *Build) dispatchedJobExecutionMode() JobExecutionMode {
+	b.statusLock.Lock()
+	defer b.statusLock.Unlock()
+
+	if b.stepDispatchedInScript {
+		return JobExecutionModeSteps
+	}
+
+	return JobExecutionModeTraditional
 }
 
 func (b *Build) CurrentState() BuildRuntimeState {
@@ -527,6 +546,7 @@ func (b *Build) executeStage(ctx context.Context, buildStage BuildStage, executo
 		connector, ok := executor.(steps.Connector)
 		if ok {
 			if handled, steps := stepDispatch(b, executor, buildStage); handled {
+				b.markStepDispatchedInScript()
 				return b.executeStepStage(ctx, connector, buildStage, steps)
 			}
 		}
@@ -679,17 +699,17 @@ func (b *Build) executeScript(ctx context.Context, trace JobTrace, executor Exec
 	// execute user provided scripts
 	//nolint:nestif
 	if err == nil {
-		jobExecutionMode := b.jobExecutionMode()
-		b.OnJobExecutionModeDispatchedFn.Call(jobExecutionMode, b.Runner.Executor)
-
-		if jobExecutionMode == JobExecutionModeSteps {
+		if b.UseNativeSteps() && len(b.Job.Run) > 0 {
 			if _, ok := executor.(steps.Connector); !ok {
+				b.OnJobExecutionModeDispatchedFn.Call(b.dispatchedJobExecutionMode(), b.Runner.Executor)
 				return ExecutorStepRunnerConnectNotSupported
 			}
 			err = b.executeStage(ctx, stepRunBuildStage, executor)
 		} else {
 			err = b.executeUserScripts(ctx, trace, executor)
 		}
+
+		b.OnJobExecutionModeDispatchedFn.Call(b.dispatchedJobExecutionMode(), b.Runner.Executor)
 	}
 
 	archiveCacheErr := b.executeArchiveCache(ctx, err, executor)
@@ -703,14 +723,6 @@ func (b *Build) executeScript(ctx context.Context, trace JobTrace, executor Exec
 	b.removeFileBasedVariables(ctx, executor)
 
 	return b.pickPriorityError(err, archiveCacheErr, artifactUploadErr)
-}
-
-func (b *Build) jobExecutionMode() JobExecutionMode {
-	if b.UseNativeSteps() && len(b.Job.Run) > 0 {
-		return JobExecutionModeSteps
-	}
-
-	return JobExecutionModeTraditional
 }
 
 func (b *Build) executePrepareScripts(ctx context.Context, executor Executor) (error, bool) {
