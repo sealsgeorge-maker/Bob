@@ -40,7 +40,7 @@ func (c *osCmd) Start() error {
 
 	if c.options.UseWindowsJobObject {
 		// Any failures here are ignored, since we've already started the process running.
-		if err := assignPidToJobObject(c.internal.Process.Pid, c.jobObject); err != nil {
+		if err := AssignPidToJobObject(c.internal.Process.Pid, c.jobObject); err != nil {
 			c.options.Logger.Warn("assigning process to job object:", err)
 		}
 	}
@@ -117,7 +117,7 @@ func AssignProcessToJobObject(processHandle windows.Handle, jobObject windows.Ha
 
 // Assign the process with specified PID to the specified job object. Processes created as children of that one will
 // also be assigned to the job. When the last handle on the job is closed, all associated processes will be terminated.
-func assignPidToJobObject(pid int, jobObject windows.Handle) error {
+func AssignPidToJobObject(pid int, jobObject windows.Handle) error {
 	procHandle, err := FindProcessHandleFromPID(pid)
 	if err != nil {
 		return fmt.Errorf("failed to retrieve handle for process: %w", err)
