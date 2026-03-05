@@ -118,7 +118,7 @@ func AssignProcessToJobObject(processHandle windows.Handle, jobObject windows.Ha
 // Assign the process with specified PID to the specified job object. Processes created as children of that one will
 // also be assigned to the job. When the last handle on the job is closed, all associated processes will be terminated.
 func assignPidToJobObject(pid int, jobObject windows.Handle) error {
-	procHandle, err := findProcessHandleFromPID(pid)
+	procHandle, err := FindProcessHandleFromPID(pid)
 	if err != nil {
 		return fmt.Errorf("failed to retrieve handle for process: %w", err)
 	}
@@ -127,8 +127,8 @@ func assignPidToJobObject(pid int, jobObject windows.Handle) error {
 	return AssignProcessToJobObject(procHandle, jobObject)
 }
 
-func findProcessHandleFromPID(pid int) (windows.Handle, error) {
-	const desiredAccess = windows.PROCESS_TERMINATE | windows.PROCESS_SET_QUOTA
+func FindProcessHandleFromPID(pid int) (windows.Handle, error) {
+	const desiredAccess = windows.PROCESS_TERMINATE | windows.PROCESS_SET_QUOTA | windows.SYNCHRONIZE
 	handle, err := windows.OpenProcess(desiredAccess, false, uint32(pid))
 	if err != nil {
 		return 0, fmt.Errorf("calling OpenProcess: %w", err)
