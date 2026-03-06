@@ -444,7 +444,7 @@ func TestBash_CommandArgExpand(t *testing.T) {
 	}
 }
 
-func TestBash_InteractiveShell(t *testing.T) {
+func TestBash_InteractiveShellHasNoEffectInBash(t *testing.T) {
 	tests := map[string]struct {
 		shellType common.ShellType
 		expected  string
