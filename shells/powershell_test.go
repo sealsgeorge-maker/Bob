@@ -1009,7 +1009,7 @@ func TestPowershellEntrypointCommand(t *testing.T) {
 	}
 }
 
-func TestPowershellDockerCmd(t *testing.T) {
+func TestDockerCommand(t *testing.T) {
 	tests := map[string]map[string]struct {
 		shellType common.ShellType
 		expected  []string
