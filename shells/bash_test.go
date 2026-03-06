@@ -444,11 +444,11 @@ func TestBash_CommandArgExpand(t *testing.T) {
 	}
 }
 
-func TestBash_InteractiveShellHasNoEffectInBash(t *testing.T) {
+func TestBash_InteractiveShellHasNoEffectIn(t *testing.T) {
 	tests := map[string]struct {
 		shellType common.ShellType
 		expected  string
-		}{
+	}{
 		"bash login shell produces -l": {
 			shellType: common.LoginShell,
 			expected:  "bash -l",

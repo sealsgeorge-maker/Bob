@@ -69,18 +69,18 @@ func TestCommandExecutor_Connect(t *testing.T) {
 				executor: executor{
 					AbstractExecutor: executors.AbstractExecutor{
 						Context: t.Context(),
-                        ExecutorOptions: executors.ExecutorOptions{
-                            Shell: common.ShellScriptInfo{
-                                Shell: "bash",
-                                Build: &common.Build{
-                                    Runner: &common.RunnerConfig{},
-                                },
-                            },
-                        },
-                        BuildShell: &common.ShellConfiguration{
-                            DockerCommand: []string{"/bin/sh"},
-                        },
-                    },
+						ExecutorOptions: executors.ExecutorOptions{
+							Shell: common.ShellScriptInfo{
+								Shell: "bash",
+								Build: &common.Build{
+									Runner: &common.RunnerConfig{},
+								},
+							},
+						},
+						BuildShell: &common.ShellConfiguration{
+							DockerCommand: []string{"/bin/sh"},
+						},
+					},
 					dockerConn: &dockerConnection{Client: c},
 				},
 				terminalWaitForContainerTimeout: 1 * time.Second,
@@ -142,19 +142,19 @@ func TestTerminalConn_FailToStart(t *testing.T) {
 			s := commandExecutor{
 				executor: executor{
 					AbstractExecutor: executors.AbstractExecutor{
-                        Context: t.Context(),
-                        ExecutorOptions: executors.ExecutorOptions{
-                            Shell: common.ShellScriptInfo{
-                                Shell: "bash",
-                                Build: &common.Build{
-                                    Runner: &common.RunnerConfig{},
-                                },
-                            },
-                        },
-                        BuildShell: &common.ShellConfiguration{
-                            DockerCommand: []string{"/bin/sh"},
-                        },
-                    },
+						Context: t.Context(),
+						ExecutorOptions: executors.ExecutorOptions{
+							Shell: common.ShellScriptInfo{
+								Shell: "bash",
+								Build: &common.Build{
+									Runner: &common.RunnerConfig{},
+								},
+							},
+						},
+						BuildShell: &common.ShellConfiguration{
+							DockerCommand: []string{"/bin/sh"},
+						},
+					},
 					dockerConn: &dockerConnection{Client: c},
 				},
 				buildContainer: &container.InspectResponse{
@@ -247,20 +247,20 @@ func TestTerminalConn_Start(t *testing.T) {
 
 	s := commandExecutor{
 		executor: executor{
-				AbstractExecutor: executors.AbstractExecutor{
-					Context: t.Context(),
-					ExecutorOptions: executors.ExecutorOptions{
-						Shell: common.ShellScriptInfo{
-							Shell: "bash",
-							Build: &common.Build{
-								Runner: &common.RunnerConfig{},
-							},
+			AbstractExecutor: executors.AbstractExecutor{
+				Context: t.Context(),
+				ExecutorOptions: executors.ExecutorOptions{
+					Shell: common.ShellScriptInfo{
+						Shell: "bash",
+						Build: &common.Build{
+							Runner: &common.RunnerConfig{},
 						},
-					}
-					BuildShell: &common.ShellConfiguration{
-						DockerCommand: []string{"/bin/sh"},
 					},
 				},
+				BuildShell: &common.ShellConfiguration{
+					DockerCommand: []string{"/bin/sh"},
+				},
+			},
 			dockerConn: &dockerConnection{Client: c},
 			waiter:     wait.NewDockerKillWaiter(c),
 		},
