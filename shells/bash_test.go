@@ -446,19 +446,18 @@ func TestBash_CommandArgExpand(t *testing.T) {
 
 func TestBash_InteractiveShell(t *testing.T) {
 	tests := map[string]struct {
-        shellType common.ShellType
-        expected  string
-    }{
-        "bash login shell produces -l": {
-            shellType: common.LoginShell,
-            expected:  "bash -l",
-        },
-        "bash interactive shell produces -l": {
-            shellType: common.InteractiveShell,
-            expected:  "bash -l",
-        },
-    }
-
+		shellType common.ShellType
+		expected  string
+		}{
+		"bash login shell produces -l": {
+			shellType: common.LoginShell,
+			expected:  "bash -l",
+		},
+		"bash interactive shell produces -l": {
+			shellType: common.InteractiveShell,
+			expected:  "bash -l",
+		},
+	}
 
 	for tn, tc := range tests {
 		t.Run(tn, func(t *testing.T) {
