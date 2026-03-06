@@ -1009,40 +1009,56 @@ func TestPowershellEntrypointCommand(t *testing.T) {
 	}
 }
 
-func TestPowershellDockerCmd_InteractiveShell(t *testing.T) {
-	tests := []struct {
-		shell    string
-		expected []string
+func TestPowershellDockerCmd(t *testing.T) {
+	tests := map[string]map[string]struct {
+		shellType common.ShellType
+		expected  []string
 	}{
-		{
-			shell:    SNPwsh,
-			expected: []string{SNPwsh},
+		SNPwsh: {
+			"interactive shell": {
+				shellType: common.InteractiveShell,
+				expected:  []string{SNPwsh},
+			},
+			"login shell": {
+				shellType: common.LoginShell,
+				expected:  append([]string{SNPwsh}, stdinCmdArgs(SNPwsh)...),
+			},
 		},
-		{
-			shell:    SNPowershell,
-			expected: []string{SNPowershell},
+		SNPowershell: {
+			"interactive shell": {
+				shellType: common.InteractiveShell,
+				expected:  []string{SNPowershell},
+			},
+			"login shell": {
+				shellType: common.LoginShell,
+				expected:  append([]string{SNPowershell}, stdinCmdArgs(SNPowershell)...),
+			},
 		},
 	}
 
-	for _, tc := range tests {
-		t.Run(tc.shell, func(t *testing.T) {
-			result := PowershellDockerCmd(tc.shell, common.InteractiveShell)
-			assert.Equal(t, tc.expected, result)
+	for shellName, testCases := range tests {
+		t.Run(shellName, func(t *testing.T) {
+			for tn, tc := range testCases {
+				t.Run(tn, func(t *testing.T) {
+					result := PowershellDockerCmd(shellName, tc.shellType)
+					assert.Equal(t, tc.expected, result)
 
-			shell := common.GetShell(tc.shell)
-			require.NotNil(t, shell)
+					shell := common.GetShell(shellName)
+					require.NotNil(t, shell)
 
-			info := common.ShellScriptInfo{
-				Shell: tc.shell,
-				Type:  common.InteractiveShell,
-				Build: &common.Build{
-					Runner: &common.RunnerConfig{},
-				},
+					info := common.ShellScriptInfo{
+						Shell: shellName,
+						Type:  tc.shellType,
+						Build: &common.Build{
+							Runner: &common.RunnerConfig{},
+						},
+					}
+
+					config, err := shell.GetConfiguration(info)
+					require.NoError(t, err)
+					assert.Equal(t, tc.expected, config.DockerCommand)
+				})
 			}
-
-			config, err := shell.GetConfiguration(info)
-			require.NoError(t, err)
-			assert.Equal(t, tc.expected, config.DockerCommand)
 		})
 	}
 }
