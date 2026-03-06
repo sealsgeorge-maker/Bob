@@ -608,23 +608,26 @@ func TestVerifyRunnerOnLegacyServer(t *testing.T) {
 	defer s.Close()
 
 	testCases := []struct {
-		name        string
-		token       string
-		url         string
-		expectedNil bool
-		expectedLog string
+		name               string
+		token              string
+		url                string
+		expectedNil        bool
+		expectedLog        string
+		expectedWarningLog string
 	}{
 		{
-			name:        "valid token",
-			token:       validToken,
-			url:         s.URL,
-			expectedLog: `level=info msg="Verifying runner... is alive"`,
+			name:               "valid token",
+			token:              validToken,
+			url:                s.URL,
+			expectedLog:        `level=info msg="Verifying runner... is alive"`,
+			expectedWarningLog: "falling back to legacy plain-text verification",
 		},
 		{
-			name:        "valid glrt token",
-			token:       validGlrtToken,
-			url:         s.URL,
-			expectedLog: `level=info msg="Verifying runner... is valid"`,
+			name:               "valid glrt token",
+			token:              validGlrtToken,
+			url:                s.URL,
+			expectedLog:        `level=info msg="Verifying runner... is valid"`,
+			expectedWarningLog: "falling back to legacy plain-text verification",
 		},
 		{
 			name:  "invalid token",
@@ -673,6 +676,21 @@ func TestVerifyRunnerOnLegacyServer(t *testing.T) {
 			logMsg, err := hook.LastEntry().String()
 			require.NoError(t, err)
 			assert.Contains(t, logMsg, tc.expectedLog)
+
+			if tc.expectedWarningLog != "" {
+				var foundWarning bool
+				for _, entry := range hook.Entries {
+					if entry.Level == logrus.WarnLevel {
+						msg, err := entry.String()
+						require.NoError(t, err)
+						if strings.Contains(msg, tc.expectedWarningLog) {
+							foundWarning = true
+							break
+						}
+					}
+				}
+				assert.True(t, foundWarning, "expected warning log containing %q", tc.expectedWarningLog)
+			}
 		})
 	}
 }
