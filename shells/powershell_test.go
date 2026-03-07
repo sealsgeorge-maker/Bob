@@ -462,7 +462,7 @@ func TestPowershellPathResolveOperations(t *testing.T) {
 				w.TemporaryPath = path
 				w.Variable(spec.Variable{File: true, Key: "a key", Value: "foobar"})
 			},
-			template: "New-Item -ItemType directory -Force -Path $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath(\"%[1]v\") | out-null\n[System.IO.File]::WriteAllText($ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath(\"%[1]v/a key\"), \"foobar\")\n${env:a key}=$ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath(\"%[1]v/a key\")\n${env:a key}=${env:a key}\n",
+			template: "New-Item -ItemType directory -Force -Path $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath(\"%[1]v\") | out-null\n[System.IO.File]::WriteAllText($ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath(\"%[1]v/a key\"), \"foobar\")\n$a key=$ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath(\"%[1]v/a key\")\n${env:a key}=${env:a key}\n",
 			expected: map[string]func(string) string{
 				`path/name`:    templateReplacer(`path/name`),
 				`\\unc\file`:   templateReplacer(`\\unc\file`),
@@ -830,20 +830,20 @@ func Test_PsWriter_Variable(t *testing.T) {
 		"file var, relative path": {
 			variable:    spec.Variable{Key: "KEY", Value: "the secret", File: true},
 			writer:      PsWriter{TemporaryPath: "foo/bar"},
-			wantLinux:   "$CurrentDirectory = (Resolve-Path ./).PathNew-Item -ItemType directory -Force -Path \"foo/bar\" | out-null[System.IO.File]::WriteAllText(\"$CurrentDirectory/foo/bar/KEY\", \"the secret\")${env:KEY}=\"$CurrentDirectory/foo/bar/KEY\"${env:KEY}=${env:KEY}",
-			wantWindows: "$CurrentDirectory = (Resolve-Path .\\).PathNew-Item -ItemType directory -Force -Path \"foo\\bar\" | out-null[System.IO.File]::WriteAllText(\"$CurrentDirectory\\foo\\bar\\KEY\", \"the secret\")${env:KEY}=\"$CurrentDirectory\\foo\\bar\\KEY\"${env:KEY}=${env:KEY}",
+			wantLinux:   "$CurrentDirectory = (Resolve-Path ./).PathNew-Item -ItemType directory -Force -Path \"foo/bar\" | out-null[System.IO.File]::WriteAllText(\"$CurrentDirectory/foo/bar/KEY\", \"the secret\")$KEY=\"$CurrentDirectory/foo/bar/KEY\"${env:KEY}=${env:KEY}",
+			wantWindows: "$CurrentDirectory = (Resolve-Path .\\).PathNew-Item -ItemType directory -Force -Path \"foo\\bar\" | out-null[System.IO.File]::WriteAllText(\"$CurrentDirectory\\foo\\bar\\KEY\", \"the secret\")$KEY=\"$CurrentDirectory\\foo\\bar\\KEY\"${env:KEY}=${env:KEY}",
 		},
 		"file var, absolute path": {
 			variable:    spec.Variable{Key: "KEY", Value: "the secret", File: true},
 			writer:      PsWriter{TemporaryPath: "/foo/bar"},
-			wantLinux:   "New-Item -ItemType directory -Force -Path \"/foo/bar\" | out-null[System.IO.File]::WriteAllText(\"/foo/bar/KEY\", \"the secret\")${env:KEY}=\"/foo/bar/KEY\"${env:KEY}=${env:KEY}",
-			wantWindows: "$CurrentDirectory = (Resolve-Path .\\).PathNew-Item -ItemType directory -Force -Path \"\\foo\\bar\" | out-null[System.IO.File]::WriteAllText(\"$CurrentDirectory\\foo\\bar\\KEY\", \"the secret\")${env:KEY}=\"$CurrentDirectory\\foo\\bar\\KEY\"${env:KEY}=${env:KEY}",
+			wantLinux:   "New-Item -ItemType directory -Force -Path \"/foo/bar\" | out-null[System.IO.File]::WriteAllText(\"/foo/bar/KEY\", \"the secret\")$KEY=\"/foo/bar/KEY\"${env:KEY}=${env:KEY}",
+			wantWindows: "$CurrentDirectory = (Resolve-Path .\\).PathNew-Item -ItemType directory -Force -Path \"\\foo\\bar\" | out-null[System.IO.File]::WriteAllText(\"$CurrentDirectory\\foo\\bar\\KEY\", \"the secret\")$KEY=\"$CurrentDirectory\\foo\\bar\\KEY\"${env:KEY}=${env:KEY}",
 		},
 		"file var, absolute path with drive": {
 			variable:    spec.Variable{Key: "KEY", Value: "the secret", File: true},
 			writer:      PsWriter{TemporaryPath: "C:/foo/bar"},
-			wantLinux:   "$CurrentDirectory = (Resolve-Path ./).PathNew-Item -ItemType directory -Force -Path \"C:/foo/bar\" | out-null[System.IO.File]::WriteAllText(\"$CurrentDirectory/C:/foo/bar/KEY\", \"the secret\")${env:KEY}=\"$CurrentDirectory/C:/foo/bar/KEY\"${env:KEY}=${env:KEY}",
-			wantWindows: "New-Item -ItemType directory -Force -Path \"C:\\foo\\bar\" | out-null[System.IO.File]::WriteAllText(\"C:\\foo\\bar\\KEY\", \"the secret\")${env:KEY}=\"C:\\foo\\bar\\KEY\"${env:KEY}=${env:KEY}",
+			wantLinux:   "$CurrentDirectory = (Resolve-Path ./).PathNew-Item -ItemType directory -Force -Path \"C:/foo/bar\" | out-null[System.IO.File]::WriteAllText(\"$CurrentDirectory/C:/foo/bar/KEY\", \"the secret\")$KEY=\"$CurrentDirectory/C:/foo/bar/KEY\"${env:KEY}=${env:KEY}",
+			wantWindows: "New-Item -ItemType directory -Force -Path \"C:\\foo\\bar\" | out-null[System.IO.File]::WriteAllText(\"C:\\foo\\bar\\KEY\", \"the secret\")$KEY=\"C:\\foo\\bar\\KEY\"${env:KEY}=${env:KEY}",
 		},
 		"tmp file var, relative path": {
 			variable:    spec.Variable{Key: "KEY", Value: "foo/bar/KEY2"},
@@ -866,27 +866,27 @@ func Test_PsWriter_Variable(t *testing.T) {
 		"regular var with dashes": {
 			variable:    spec.Variable{Key: "Test-Variable", Value: "value"},
 			writer:      PsWriter{TemporaryPath: "C:/foo/bar"},
-			wantLinux:   "${env:Test-Variable}=\"value\"${env:Test-Variable}=${env:value}",
-			wantWindows: "${env:Test-Variable}=\"value\"${env:Test-Variable}=${env:value}",
+			wantLinux:   "${env:Test-Variable}=\"value\"${env:Test-Variable}=${env:Test-Variable}",
+			wantWindows: "${env:Test-Variable}=\"value\"${env:Test-Variable}=${env:Test-Variable}",
 		},
 
 		"file var, relative path, resolvePaths": {
 			variable:    spec.Variable{Key: "KEY", Value: "the secret", File: true},
 			writer:      PsWriter{TemporaryPath: "foo/bar", resolvePaths: true},
-			wantLinux:   "New-Item -ItemType directory -Force -Path $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath(\"foo/bar\") | out-null[System.IO.File]::WriteAllText($ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath(\"foo/bar/KEY\"), \"the secret\")${env:KEY}=$ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath(\"foo/bar/KEY\")${env:KEY}=${env:KEY}",
-			wantWindows: "New-Item -ItemType directory -Force -Path $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath(\"foo/bar\") | out-null[System.IO.File]::WriteAllText($ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath(\"foo/bar/KEY\"), \"the secret\")${env:KEY}=$ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath(\"foo/bar/KEY\")${env:KEY}=${env:KEY}",
+			wantLinux:   "New-Item -ItemType directory -Force -Path $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath(\"foo/bar\") | out-null[System.IO.File]::WriteAllText($ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath(\"foo/bar/KEY\"), \"the secret\")$KEY=$ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath(\"foo/bar/KEY\")${env:KEY}=${env:KEY}",
+			wantWindows: "New-Item -ItemType directory -Force -Path $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath(\"foo/bar\") | out-null[System.IO.File]::WriteAllText($ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath(\"foo/bar/KEY\"), \"the secret\")$KEY=$ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath(\"foo/bar/KEY\")${env:KEY}=${env:KEY}",
 		},
 		"file var, absolute path, resolvePaths": {
 			variable:    spec.Variable{Key: "KEY", Value: "the secret", File: true},
 			writer:      PsWriter{TemporaryPath: "/foo/bar", resolvePaths: true},
-			wantLinux:   "New-Item -ItemType directory -Force -Path $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath(\"/foo/bar\") | out-null[System.IO.File]::WriteAllText($ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath(\"/foo/bar/KEY\"), \"the secret\")${env:KEY}=$ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath(\"/foo/bar/KEY\")${env:KEY}=${env:KEY}",
-			wantWindows: "New-Item -ItemType directory -Force -Path $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath(\"/foo/bar\") | out-null[System.IO.File]::WriteAllText($ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath(\"/foo/bar/KEY\"), \"the secret\")${env:KEY}=$ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath(\"/foo/bar/KEY\")${env:KEY}=${env:KEY}",
+			wantLinux:   "New-Item -ItemType directory -Force -Path $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath(\"/foo/bar\") | out-null[System.IO.File]::WriteAllText($ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath(\"/foo/bar/KEY\"), \"the secret\")$KEY=$ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath(\"/foo/bar/KEY\")${env:KEY}=${env:KEY}",
+			wantWindows: "New-Item -ItemType directory -Force -Path $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath(\"/foo/bar\") | out-null[System.IO.File]::WriteAllText($ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath(\"/foo/bar/KEY\"), \"the secret\")$KEY=$ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath(\"/foo/bar/KEY\")${env:KEY}=${env:KEY}",
 		},
 		"file var, absolute path with drive, resolvePaths": {
 			variable:    spec.Variable{Key: "KEY", Value: "the secret", File: true},
 			writer:      PsWriter{TemporaryPath: "C:/foo/bar", resolvePaths: true},
-			wantLinux:   "New-Item -ItemType directory -Force -Path $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath(\"C:/foo/bar\") | out-null[System.IO.File]::WriteAllText($ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath(\"C:/foo/bar/KEY\"), \"the secret\")${env:KEY}=$ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath(\"C:/foo/bar/KEY\")${env:KEY}=${env:KEY}",
-			wantWindows: "New-Item -ItemType directory -Force -Path $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath(\"C:/foo/bar\") | out-null[System.IO.File]::WriteAllText($ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath(\"C:/foo/bar/KEY\"), \"the secret\")${env:KEY}=$ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath(\"C:/foo/bar/KEY\")${env:KEY}=${env:KEY}",
+			wantLinux:   "New-Item -ItemType directory -Force -Path $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath(\"C:/foo/bar\") | out-null[System.IO.File]::WriteAllText($ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath(\"C:/foo/bar/KEY\"), \"the secret\")$KEY=$ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath(\"C:/foo/bar/KEY\")${env:KEY}=${env:KEY}",
+			wantWindows: "New-Item -ItemType directory -Force -Path $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath(\"C:/foo/bar\") | out-null[System.IO.File]::WriteAllText($ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath(\"C:/foo/bar/KEY\"), \"the secret\")$KEY=$ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath(\"C:/foo/bar/KEY\")${env:KEY}=${env:KEY}",
 		},
 		"tmp file var, relative path, resolvePaths": {
 			variable:    spec.Variable{Key: "KEY", Value: "foo/bar/KEY2"},
@@ -1010,6 +1010,71 @@ func TestPowershellEntrypointCommand(t *testing.T) {
 					actualCommand := shell.GetEntrypointCommand(unusedShellScriptInfo, tc.probeFile)
 					assert.Equal(t, tc.expectedCommand, actualCommand)
 				})
+			}
+		})
+	}
+}
+
+func TestPowershell_ExportRaw(t *testing.T) {
+	testCases := map[string]struct {
+		name        string
+		value       string
+		wantLinux   string
+		wantWindows string
+	}{
+		"simple key": {
+			name:        "SIMPLE_VAR",
+			value:       "value",
+			wantLinux:   "${env:SIMPLE_VAR}=\"value\"${env:SIMPLE_VAR}=\"value\"",
+			wantWindows: "${env:SIMPLE_VAR}=\"value\"${env:SIMPLE_VAR}=\"value\"",
+		},
+		"key with dashes": {
+			name:        "Test-Variable",
+			value:       "value",
+			wantLinux:   "${env:Test-Variable}=\"value\"${env:Test-Variable}=\"value\"",
+			wantWindows: "${env:Test-Variable}=\"value\"${env:Test-Variable}=\"value\"",
+		},
+		"key with single quotes": {
+			name:        "VAR'WITH'QUOTES",
+			value:       "value",
+			wantLinux:   "${env:VAR'WITH'QUOTES}=\"value\"${env:VAR'WITH'QUOTES}=\"value\"",
+			wantWindows: "${env:VAR'WITH'QUOTES}=\"value\"${env:VAR'WITH'QUOTES}=\"value\"",
+		},
+		"key with dashes and single quotes": {
+			name:        "MY-VAR'NAME",
+			value:       "value",
+			wantLinux:   "${env:MY-VAR'NAME}=\"value\"${env:MY-VAR'NAME}=\"value\"",
+			wantWindows: "${env:MY-VAR'NAME}=\"value\"${env:MY-VAR'NAME}=\"value\"",
+		},
+		"key with multiple dashes": {
+			name:        "MY-VAR-NAME-HERE",
+			value:       "value",
+			wantLinux:   "${env:MY-VAR-NAME-HERE}=\"value\"${env:MY-VAR-NAME-HERE}=\"value\"",
+			wantWindows: "${env:MY-VAR-NAME-HERE}=\"value\"${env:MY-VAR-NAME-HERE}=\"value\"",
+		},
+		"key with single quote at end": {
+			name:        "QUOTED_VAR'",
+			value:       "value",
+			wantLinux:   "${env:QUOTED_VAR'}=\"value\"${env:QUOTED_VAR'}=\"value\"",
+			wantWindows: "${env:QUOTED_VAR'}=\"value\"${env:QUOTED_VAR'}=\"value\"",
+		},
+		"key with dash and single quote mixed": {
+			name:        "VAR-'MIX'ED-NAME",
+			value:       "value",
+			wantLinux:   "${env:VAR-'MIX'ED-NAME}=\"value\"${env:VAR-'MIX'ED-NAME}=\"value\"",
+			wantWindows: "${env:VAR-'MIX'ED-NAME}=\"value\"${env:VAR-'MIX'ED-NAME}=\"value\"",
+		},
+	}
+
+	for tn, tc := range testCases {
+		t.Run(tn, func(t *testing.T) {
+			writer := &PsWriter{TemporaryPath: "C:/foo/bar"}
+			writer.ExportRaw(tc.name, tc.value)
+
+			if runtime.GOOS == OSWindows {
+				assert.Equal(t, tc.wantWindows, writer.String())
+			} else {
+				assert.Equal(t, tc.wantLinux, writer.String())
 			}
 		})
 	}
