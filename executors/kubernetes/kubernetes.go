@@ -763,7 +763,12 @@ func (s *executor) logNewPodEvents(events []*api.Event) {
 	})
 
 	for _, ev := range events {
-		s.BuildLogger.Warningln(fmt.Sprintf("Event retrieved from the cluster: %s", ev.Message))
+		// Check if this is an architecture-related event and log with higher priority
+		if isArchitectureRelatedEvent(ev.Message) {
+			s.BuildLogger.Errorln(fmt.Sprintf("Architecture mismatch detected: %s", ev.Message))
+		} else {
+			s.BuildLogger.Warningln(fmt.Sprintf("Event retrieved from the cluster: %s", ev.Message))
+		}
 
 		timestamp := eventLastOccurredTimestamp(ev)
 		if timestamp.After(s.podEventState.lastFetched) {
@@ -772,6 +777,24 @@ func (s *executor) logNewPodEvents(events []*api.Event) {
 
 		s.podEventState.seen.Add(eventKey(ev), timestamp)
 	}
+}
+
+// isArchitectureRelatedEvent checks if an event message indicates an architecture mismatch
+func isArchitectureRelatedEvent(message string) bool {
+	archErrorIndicators := []string{
+		"exec format error",
+		"exec user process caused: exec format error",
+		"cannot execute binary file",
+		"wrong architecture",
+	}
+
+	lowerMessage := strings.ToLower(message)
+	for _, indicator := range archErrorIndicators {
+		if strings.Contains(lowerMessage, indicator) {
+			return true
+		}
+	}
+	return false
 }
 
 func (s *executor) runWithExecLegacy(cmd common.ExecutorCommand) error {

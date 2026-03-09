@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 	"sync/atomic"
 	"time"
 
@@ -198,21 +199,52 @@ func CheckTerminalContainerErrors(containerStatuses []v1.ContainerStatus) error 
 		}
 
 		waiting := containerStatus.State.Waiting
-		if waiting == nil {
-			continue
+		if waiting != nil {
+			switch waiting.Reason {
+			case "InvalidImageName":
+				return &common.BuildError{Inner: fmt.Errorf("image pull failed: %s", waiting.Message)}
+			case "ErrImagePull", "ImagePullBackOff":
+				msg := fmt.Sprintf("image pull failed: %s", waiting.Message)
+				imagePullErr := &pull.ImagePullError{Message: msg, Container: containerStatus.Name, Image: containerStatus.Image}
+				return &common.BuildError{Inner: imagePullErr, FailureReason: common.ImagePullFailure}
+			case "CreateContainerConfigError", "CrashLoopBackOff":
+				// Check if the message indicates an architecture mismatch
+				if isArchitectureMismatchMessage(waiting.Message) {
+					return &common.BuildError{
+						Inner: fmt.Errorf("container failed to start due to architecture mismatch: %s", waiting.Message),
+					}
+				}
+			}
 		}
 
-		switch waiting.Reason {
-		case "InvalidImageName":
-			return &common.BuildError{Inner: fmt.Errorf("image pull failed: %s", waiting.Message)}
-		case "ErrImagePull", "ImagePullBackOff":
-			msg := fmt.Sprintf("image pull failed: %s", waiting.Message)
-			imagePullErr := &pull.ImagePullError{Message: msg, Container: containerStatus.Name, Image: containerStatus.Image}
-			return &common.BuildError{Inner: imagePullErr, FailureReason: common.ImagePullFailure}
+		// Check terminated state for exec format errors
+		terminated := containerStatus.State.Terminated
+		if terminated != nil && isArchitectureMismatchMessage(terminated.Message) {
+			return &common.BuildError{
+				Inner: fmt.Errorf("container terminated due to architecture mismatch: %s", terminated.Message),
+			}
 		}
 	}
 
 	return nil
+}
+
+// isArchitectureMismatchMessage checks if an error message indicates an architecture mismatch
+func isArchitectureMismatchMessage(message string) bool {
+	archErrorIndicators := []string{
+		"exec format error",
+		"exec user process caused: exec format error",
+		"cannot execute binary file",
+		"wrong architecture",
+	}
+
+	lowerMessage := strings.ToLower(message)
+	for _, indicator := range archErrorIndicators {
+		if strings.Contains(lowerMessage, indicator) {
+			return true
+		}
+	}
+	return false
 }
 
 func getPodCondition(pod *v1.Pod, condition v1.PodConditionType) *v1.PodCondition {

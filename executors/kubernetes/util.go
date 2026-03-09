@@ -221,6 +221,21 @@ func getPodPhase(ctx context.Context, client kubernetes.Interface, pod *api.Pod,
 		return podPhaseResponse{true, api.PodUnknown, err}
 	}
 
+	// Check for architecture-related errors in container states before continuing to wait
+	for _, cs := range containerStatuses {
+		var stateMessage string
+		if cs.State.Waiting != nil {
+			stateMessage = cs.State.Waiting.Message
+		} else if cs.State.Terminated != nil {
+			stateMessage = cs.State.Terminated.Message
+		}
+
+		if stateMessage != "" && isArchitectureMismatch(stateMessage) {
+			archErr := fmt.Errorf("container %q failed due to architecture mismatch: %s", cs.Name, stateMessage)
+			return podPhaseResponse{true, api.PodUnknown, archErr}
+		}
+	}
+
 	_, _ = fmt.Fprintf(
 		out,
 		"Waiting for pod %s/%s to be running, status is %s\n",
@@ -244,6 +259,24 @@ func getPodPhase(ctx context.Context, client kubernetes.Interface, pod *api.Pod,
 	}
 
 	return podPhaseResponse{false, pod.Status.Phase, nil}
+}
+
+// isArchitectureMismatch checks if a message indicates an architecture mismatch error
+func isArchitectureMismatch(message string) bool {
+	archErrorIndicators := []string{
+		"exec format error",
+		"exec user process caused: exec format error",
+		"cannot execute binary file",
+		"wrong architecture",
+	}
+
+	lowerMessage := strings.ToLower(message)
+	for _, indicator := range archErrorIndicators {
+		if strings.Contains(lowerMessage, indicator) {
+			return true
+		}
+	}
+	return false
 }
 
 func triggerPodPhaseCheck(ctx context.Context, c kubernetes.Interface, pod *api.Pod, out io.Writer, containers ...string) <-chan podPhaseResponse {
@@ -286,6 +319,31 @@ func waitForPodRunning(
 			return api.PodUnknown, ctx.Err()
 		}
 	}
+
+	// Retrieve final pod state to provide detailed error context
+	finalPod, err := c.CoreV1().Pods(pod.Namespace).Get(ctx, pod.Name, metav1.GetOptions{})
+	if err != nil {
+		return api.PodUnknown, fmt.Errorf("timed out waiting for pod to start: %w", err)
+	}
+
+	// Check container statuses for more specific error information
+	containerStatuses := slices.Concat(finalPod.Status.ContainerStatuses, finalPod.Status.InitContainerStatuses)
+	var containerDetails []string
+	for _, cs := range containerStatuses {
+		if cs.State.Waiting != nil {
+			containerDetails = append(containerDetails, fmt.Sprintf("container %q: waiting (%s: %s)",
+				cs.Name, cs.State.Waiting.Reason, cs.State.Waiting.Message))
+		} else if cs.State.Terminated != nil {
+			containerDetails = append(containerDetails, fmt.Sprintf("container %q: terminated (exit code %d: %s)",
+				cs.Name, cs.State.Terminated.ExitCode, cs.State.Terminated.Message))
+		}
+	}
+
+	if len(containerDetails) > 0 {
+		return api.PodUnknown, fmt.Errorf("timed out waiting for pod to start. Container statuses: %s",
+			strings.Join(containerDetails, "; "))
+	}
+
 	return api.PodUnknown, errors.New("timed out waiting for pod to start")
 }
 

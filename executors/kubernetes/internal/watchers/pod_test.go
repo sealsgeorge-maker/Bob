@@ -22,6 +22,114 @@ var (
 	executorRetries  = 3
 )
 
+func TestCheckTerminalContainerErrors_ArchitectureMismatch(t *testing.T) {
+	tests := map[string]struct {
+		containerStatuses []v1.ContainerStatus
+		expectedError     string
+	}{
+		"CreateContainerConfigError with exec format error": {
+			containerStatuses: []v1.ContainerStatus{
+				{
+					Name:  "build",
+					Ready: false,
+					State: v1.ContainerState{
+						Waiting: &v1.ContainerStateWaiting{
+							Reason:  "CreateContainerConfigError",
+							Message: "failed to create containerd task: failed to create shim task: OCI runtime create failed: runc create failed: unable to start container process: exec format error: unknown",
+						},
+					},
+				},
+			},
+			expectedError: "container failed to start due to architecture mismatch",
+		},
+		"CrashLoopBackOff with exec format error": {
+			containerStatuses: []v1.ContainerStatus{
+				{
+					Name:  "build",
+					Ready: false,
+					State: v1.ContainerState{
+						Waiting: &v1.ContainerStateWaiting{
+							Reason:  "CrashLoopBackOff",
+							Message: "back-off 5m0s restarting failed container=build pod=runner-abc_default(12345): exec format error",
+						},
+					},
+				},
+			},
+			expectedError: "container failed to start due to architecture mismatch",
+		},
+		"Terminated with exec format error": {
+			containerStatuses: []v1.ContainerStatus{
+				{
+					Name:  "build",
+					Ready: false,
+					State: v1.ContainerState{
+						Terminated: &v1.ContainerStateTerminated{
+							ExitCode: 127,
+							Message:  "exec user process caused: exec format error",
+						},
+					},
+				},
+			},
+			expectedError: "container terminated due to architecture mismatch",
+		},
+		"Terminated with cannot execute binary file": {
+			containerStatuses: []v1.ContainerStatus{
+				{
+					Name:  "build",
+					Ready: false,
+					State: v1.ContainerState{
+						Terminated: &v1.ContainerStateTerminated{
+							ExitCode: 126,
+							Message:  "cannot execute binary file: Exec format error",
+						},
+					},
+				},
+			},
+			expectedError: "container terminated due to architecture mismatch",
+		},
+		"Ready container should not error": {
+			containerStatuses: []v1.ContainerStatus{
+				{
+					Name:  "build",
+					Ready: true,
+					State: v1.ContainerState{
+						Running: &v1.ContainerStateRunning{},
+					},
+				},
+			},
+			expectedError: "",
+		},
+		"Non-architecture error should not match": {
+			containerStatuses: []v1.ContainerStatus{
+				{
+					Name:  "build",
+					Ready: false,
+					State: v1.ContainerState{
+						Waiting: &v1.ContainerStateWaiting{
+							Reason:  "CreateContainerConfigError",
+							Message: "some other error",
+						},
+					},
+				},
+			},
+			expectedError: "",
+		},
+	}
+
+	for name, test := range tests {
+		t.Run(name, func(t *testing.T) {
+			err := CheckTerminalContainerErrors(test.containerStatuses)
+
+			if test.expectedError == "" {
+				assert.NoError(t, err)
+			} else {
+				assert.Error(t, err)
+				assert.Contains(t, err.Error(), test.expectedError)
+			}
+		})
+	}
+}
+
 func TestPodWatcher(t *testing.T) {
 	tests := map[string]struct {
 		pod            *v1.Pod
