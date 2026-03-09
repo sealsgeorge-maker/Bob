@@ -406,16 +406,16 @@ func (p *PsWriter) Variable(variable spec.Variable) {
 			variable.Value = p.cleanPath(variable.Value)
 		}
 
-		p.Linef("$%s=%s", variable.Key, psQuoteVariable(variable.Value))
+		p.Linef("${env:%s}=%s", variable.Key, psQuoteVariable(variable.Value))
 	}
 
-	p.Linef("$env:%s=$%s", variable.Key, variable.Key)
+	p.Linef("${env:%s}=${env:%s}", variable.Key, variable.Key)
 }
 
 func (p *PsWriter) ExportRaw(name, value string) {
 	quotedVal := psDoubleQuote(value)
-	p.Linef("$%s=%s", name, quotedVal)
-	p.Linef("$env:%s=%s", name, quotedVal)
+	p.Linef("${%s}=%s", name, quotedVal)
+	p.Linef("${env:%s}=%s", name, quotedVal)
 }
 
 func (p *PsWriter) DotEnvVariables(baseFilename string, variables map[string]string) string {
