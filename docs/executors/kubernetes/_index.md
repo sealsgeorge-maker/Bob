@@ -484,7 +484,7 @@ ensures the pod is terminated only when it expired.
 
 {{< history >}}
 
-- [Introduced](https://gitlab.com/gitlab-org/gitlab-runner/-/merge_requests/6331) in GitLab Runner 18.9.
+- [Introduced](https://gitlab.com/gitlab-org/gitlab-runner/-/merge_requests/6331) in GitLab Runner 18.10.
 
 {{< /history >}}
 
