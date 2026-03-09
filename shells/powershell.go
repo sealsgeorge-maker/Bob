@@ -414,7 +414,7 @@ func (p *PsWriter) Variable(variable spec.Variable) {
 
 func (p *PsWriter) ExportRaw(name, value string) {
 	quotedVal := psDoubleQuote(value)
-	p.Linef("${env:%s}=%s", name, quotedVal)
+	p.Linef("${%s}=%s", name, quotedVal)
 	p.Linef("${env:%s}=%s", name, quotedVal)
 }
 
