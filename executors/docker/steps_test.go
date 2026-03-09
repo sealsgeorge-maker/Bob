@@ -3,15 +3,87 @@
 package docker
 
 import (
+	"bufio"
 	"bytes"
 	"context"
+	"encoding/binary"
+	"io"
+	"math"
+	"net"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/docker/docker/api/types"
+	"github.com/docker/docker/api/types/container"
+	"github.com/sirupsen/logrus"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
+
+	"gitlab.com/gitlab-org/gitlab-runner/common"
+	"gitlab.com/gitlab-org/gitlab-runner/common/buildlogger"
+	"gitlab.com/gitlab-org/gitlab-runner/helpers/docker"
+	"gitlab.com/gitlab-org/gitlab-runner/helpers/trace"
 )
+
+// stdcopyFrame builds a Docker stdcopy multiplexed frame: an 8-byte header
+// (stream type, 3 padding bytes, payload size as big-endian uint32) followed
+// by the payload. Stream type 1 = stdout, 2 = stderr.
+// See https://pkg.go.dev/github.com/moby/moby/client#Client.ContainerLogs
+func stdcopyFrame(stream byte, data string) []byte {
+	hdr := make([]byte, 8)
+	hdr[0] = stream
+	binary.BigEndian.PutUint32(hdr[4:], uint32(len(data)))
+	return append(hdr, []byte(data)...)
+}
+
+func TestConnect_ContinuesStreamingAfterReady(t *testing.T) {
+	c := docker.NewMockClient(t)
+	e := &commandExecutor{}
+	e.dockerConn = &dockerConnection{Client: c}
+	e.buildContainer = &container.InspectResponse{
+		ContainerJSONBase: &container.ContainerJSONBase{ID: "container.id"},
+	}
+
+	buf, err := trace.New()
+	require.NoError(t, err)
+	defer buf.Close()
+
+	e.BuildLogger = buildlogger.New(&common.Trace{Writer: buf}, logrus.WithFields(logrus.Fields{}), buildlogger.Options{})
+
+	pr, pw := io.Pipe()
+
+	c.On("ContainerInspect", mock.Anything, "container.id").Return(container.InspectResponse{}, nil).Once()
+	c.On("ContainerAttach", mock.Anything, "container.id", mock.Anything).Return(types.HijackedResponse{
+		Conn:   &net.UnixConn{},
+		Reader: bufio.NewReader(pr),
+	}, nil).Once()
+
+	waitCh := make(chan container.WaitResponse, 1)
+	c.On("ContainerWait", mock.Anything, "container.id", container.WaitConditionNextExit).
+		Return((<-chan container.WaitResponse)(waitCh), (<-chan error)(nil))
+	c.On("ContainerStart", mock.Anything, "container.id", mock.Anything).Return(nil).Once()
+
+	go func() {
+		_, _ = pw.Write(stdcopyFrame(2, "step-runner is ready.\n"))
+	}()
+
+	dial, err := e.Connect(t.Context())
+	require.NoError(t, err)
+	require.NotNil(t, dial)
+
+	postReadyMsg := "error: step-runner crashed\n"
+	_, err = pw.Write(stdcopyFrame(2, postReadyMsg))
+	require.NoError(t, err)
+	pw.Close()
+
+	assert.EventuallyWithT(t, func(ct *assert.CollectT) {
+		contents, err := buf.Bytes(0, math.MaxInt64)
+		assert.NoError(ct, err)
+		assert.Contains(ct, string(contents), postReadyMsg)
+	}, time.Second, 10*time.Millisecond)
+}
 
 func TestReadyWriter(t *testing.T) {
 	tests := []struct {

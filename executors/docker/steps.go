@@ -58,10 +58,7 @@ func (s *commandExecutor) Connect(ctx context.Context) (func() (io.ReadWriteClos
 	defer cancel()
 
 	stdout := s.BuildLogger.Stream(buildlogger.StreamWorkLevel, buildlogger.Stdout)
-	defer stdout.Close()
-
 	stderr := s.BuildLogger.Stream(buildlogger.StreamWorkLevel, buildlogger.Stderr)
-	defer stderr.Close()
 
 	hijacked, err := s.dockerConn.ContainerAttach(initCtx, ctr.ID, container.AttachOptions{
 		Stream: true,
@@ -69,20 +66,26 @@ func (s *commandExecutor) Connect(ctx context.Context) (func() (io.ReadWriteClos
 		Stderr: true,
 	})
 	if err != nil {
+		stdout.Close()
+		stderr.Close()
 		return nil, fmt.Errorf("connect container attach: %w", err)
 	}
-	defer hijacked.Close()
 
 	okCh, errCh := s.dockerConn.ContainerWait(initCtx, ctr.ID, container.WaitConditionNextExit)
 
 	if err := s.dockerConn.ContainerStart(initCtx, ctr.ID, container.StartOptions{}); err != nil {
+		stdout.Close()
+		stderr.Close()
+		hijacked.Close()
 		return nil, fmt.Errorf("connect container start: %w", err)
 	}
 
-	readyWriter, readyCh := newReadyWriter(initCtx, stderr)
+	readyWriter, readyCh := newReadyWriter(ctx, stderr)
 
-	// stream container log to job
 	go func() {
+		defer stdout.Close()
+		defer stderr.Close()
+		defer hijacked.Close()
 		_, _ = stdcopy.StdCopy(stdout, readyWriter, hijacked.Reader)
 	}()
 
