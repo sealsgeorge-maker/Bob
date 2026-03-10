@@ -104,9 +104,17 @@ func (s *commandExecutor) Connect(ctx context.Context) (func() (io.ReadWriteClos
 	// - On exit, if there's a non-zero code, we return a BuildError. If it
 	//   was a clean exit, we tell step-runner to not bother connecting by
 	//   returning ErrNoStepRunnerButOkay.
+	var socketPath string
+	var readyChOk bool
+
 	select {
-	case <-readyCh:
-		// step-runner is ready
+	case socketPath, readyChOk = <-readyCh:
+		if !readyChOk {
+			return nil, fmt.Errorf("step-runner ready channel closed")
+		}
+		if socketPath == "" {
+			return nil, fmt.Errorf("step-runner ready message missing socket path")
+		}
 
 	case err := <-errCh:
 		return nil, fmt.Errorf("connect container wait: %w", err)
@@ -127,7 +135,7 @@ func (s *commandExecutor) Connect(ctx context.Context) (func() (io.ReadWriteClos
 
 	return func() (io.ReadWriteCloser, error) {
 		resp, err := s.dockerConn.ContainerExecCreate(ctx, ctr.ID, container.ExecOptions{
-			Cmd:          []string{bootstrappedBinary, "steps", "proxy"},
+			Cmd:          []string{bootstrappedBinary, "steps", "proxy", "--socket", socketPath},
 			AttachStdin:  true,
 			AttachStderr: true,
 			AttachStdout: true,
@@ -254,30 +262,36 @@ func (e *executor) bootstrap() error {
 	return nil
 }
 
-var readyMarker = []byte("step-runner is ready.\n")
+var readyMarker = []byte("step-runner is listening on socket ")
 
 // readyWriter signals on a channel when readyMarker has been written to the
 // writer and is used to detect that the step-runner is ready for connections.
 type readyWriter struct {
 	io.Writer
 	ctx     context.Context
-	ready   chan struct{}
+	ready   chan string
 	matched int
+	socket  bytes.Buffer
 	once    sync.Once
 }
 
-func newReadyWriter(ctx context.Context, w io.Writer) (io.Writer, <-chan struct{}) {
-	ch := make(chan struct{})
+func newReadyWriter(ctx context.Context, w io.Writer) (io.Writer, <-chan string) {
+	ch := make(chan string, 1)
 	rw := &readyWriter{Writer: w, ctx: ctx, ready: ch}
 	go func() {
 		<-ctx.Done()
-		rw.close()
+		rw.close(false)
 	}()
 	return rw, ch
 }
 
-func (rw *readyWriter) close() {
-	rw.once.Do(func() { close(rw.ready) })
+func (rw *readyWriter) close(sendSocket bool) {
+	rw.once.Do(func() {
+		if sendSocket {
+			rw.ready <- rw.socket.String()
+		}
+		close(rw.ready)
+	})
 }
 
 func (rw *readyWriter) Write(p []byte) (int, error) {
@@ -296,14 +310,19 @@ func (rw *readyWriter) Write(p []byte) (int, error) {
 	}
 
 	for _, b := range data {
-		switch b {
-		case readyMarker[rw.matched]:
-			rw.matched++
-			if rw.matched == len(readyMarker) {
-				rw.close()
+		if rw.matched == len(readyMarker) {
+			if b == '\n' {
+				rw.close(true)
 				rw.matched = -1
 				return n, err
 			}
+			rw.socket.WriteByte(b)
+			continue
+		}
+
+		switch b {
+		case readyMarker[rw.matched]:
+			rw.matched++
 		case readyMarker[0]:
 			rw.matched = 1
 		default:
