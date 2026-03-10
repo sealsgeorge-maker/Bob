@@ -236,16 +236,15 @@ func (n *GitLabClient) doMeasuredJSON(
 	systemID string,
 	endpoint apiEndpoint,
 	params doJSONParams,
-) (int, string, *http.Response) {
+) (int, *http.Response) {
 	var result int
-	var statusText string
 	var httpResponse *http.Response
 
 	fn := func() (int, string) {
 		// Response body is handled after doMeasuredJSON() decorator call
 		// Linting violation here is a false-positive.
 		// nolint:bodyclose
-		result, statusText, httpResponse = n.doJSON(
+		result, _, httpResponse = n.doJSON(
 			ctx,
 			params.credentials,
 			params.method,
@@ -267,7 +266,7 @@ func (n *GitLabClient) doMeasuredJSON(
 		fn,
 	)
 
-	return result, statusText, httpResponse
+	return result, httpResponse
 }
 
 // Create a PRIVATE-TOKEN http header for the specified private access token (pat).
@@ -561,7 +560,7 @@ func (n *GitLabClient) resetToken(
 	headers, correlationID := addCorrelationID(PrivateTokenHeader(pat))
 
 	var response common.ResetTokenResponse
-	result, _, resp := n.doMeasuredJSON(
+	result, resp := n.doMeasuredJSON(
 		context.Background(),
 		runner.Log(),
 		runner.ShortDescription(),
@@ -643,7 +642,7 @@ func (n *GitLabClient) RequestJob(
 
 	headers, correlationID := addCorrelationID(RunnerTokenHeader(config.Token))
 	//nolint:bodyclose
-	result, _, httpResponse := n.doMeasuredJSON(
+	result, httpResponse := n.doMeasuredJSON(
 		ctx,
 		config.Log(),
 		config.RunnerCredentials.ShortDescription(),
@@ -724,7 +723,7 @@ func (n *GitLabClient) UpdateJob(
 	log.Info("Updating job...")
 
 	//nolint:bodyclose
-	statusCode, _, response := n.doMeasuredJSON(
+	statusCode, response := n.doMeasuredJSON(
 		context.Background(),
 		config.Log(),
 		config.RunnerCredentials.ShortDescription(),
@@ -981,7 +980,7 @@ func (n *GitLabClient) GetRouterDiscovery(
 
 	headers, correlationID := addCorrelationID(RunnerTokenHeader(config.Token))
 	//nolint:bodyclose
-	result, _, httpResponse := n.doMeasuredJSON(
+	result, httpResponse := n.doMeasuredJSON(
 		ctx,
 		config.Log(),
 		config.RunnerCredentials.ShortDescription(),
