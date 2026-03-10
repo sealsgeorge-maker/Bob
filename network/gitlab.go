@@ -320,13 +320,14 @@ func (n *GitLabClient) doJSON(
 	headers http.Header,
 	request interface{},
 	response interface{},
-) (int, string, *http.Response) {
+) (int, *http.Response) {
 	c, err := n.getClient(credentials)
 	if err != nil {
 		return clientError, fmt.Errorf("get client: %w", err).Error(), nil
 	}
 
-	return c.doJSON(ctx, uri, method, statusCode, headers, request, response)
+	sc, _, r := c.doJSON(ctx, uri, method, statusCode, headers, request, response)
+	return sc, r
 }
 
 func (n *GitLabClient) getResponseTLSData(
@@ -360,7 +361,7 @@ func (n *GitLabClient) RegisterRunner(
 	headers, correlationID := addCorrelationID(RunnerTokenHeader(runner.Token))
 
 	var response common.RegisterRunnerResponse
-	result, _, resp := n.doJSON(
+	result, resp := n.doJSON(
 		context.Background(),
 		&runner,
 		http.MethodPost,
@@ -401,7 +402,7 @@ func (n *GitLabClient) VerifyRunner(runner common.RunnerConfig, systemID string)
 	var response common.VerifyRunnerResponse
 	//nolint:bodyclose
 	// body is closed with closeResponseBody function call
-	result, _, resp := n.doJSON(
+	result, resp := n.doJSON(
 		context.Background(),
 		&runner,
 		http.MethodPost,
@@ -415,7 +416,7 @@ func (n *GitLabClient) VerifyRunner(runner common.RunnerConfig, systemID string)
 		// if server is not able to return JSON, let's try plain text (the legacy response format)
 		//nolint:bodyclose
 		// body is closed with closeResponseBody function call
-		result, _, resp = n.doJSON(
+		result, resp = n.doJSON(
 			context.Background(),
 			&runner,
 			http.MethodPost,
@@ -462,7 +463,7 @@ func (n *GitLabClient) UnregisterRunner(runner common.RunnerConfig) bool {
 
 	headers, correlationID := addCorrelationID(RunnerTokenHeader(runner.Token))
 
-	result, _, resp := n.doJSON(
+	result, resp := n.doJSON(
 		context.Background(),
 		&runner,
 		http.MethodDelete,
@@ -501,7 +502,7 @@ func (n *GitLabClient) UnregisterRunnerManager(runner common.RunnerConfig, syste
 
 	headers, correlationID := addCorrelationID(RunnerTokenHeader(runner.Token))
 
-	result, _, resp := n.doJSON(
+	result, resp := n.doJSON(
 		context.Background(),
 		&runner,
 		http.MethodDelete,
