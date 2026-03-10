@@ -20,12 +20,20 @@ import (
 	"gitlab.com/gitlab-org/gitlab-runner/common"
 	"gitlab.com/gitlab-org/gitlab-runner/common/buildtest"
 	"gitlab.com/gitlab-org/gitlab-runner/common/spec"
+	docker_executor "gitlab.com/gitlab-org/gitlab-runner/executors/docker"
+	"gitlab.com/gitlab-org/gitlab-runner/executors/docker/autoscaler"
 	"gitlab.com/gitlab-org/gitlab-runner/helpers"
 	"gitlab.com/gitlab-org/gitlab-runner/helpers/docker"
 	"gitlab.com/gitlab-org/gitlab-runner/helpers/featureflags"
 	"gitlab.com/gitlab-org/gitlab-runner/helpers/ssh"
 	"gitlab.com/gitlab-org/gitlab-runner/shells/shellstest"
 )
+
+func init() {
+	dockerProvider := docker_executor.NewProvider()
+	common.RegisterExecutorProvider("docker", dockerProvider)
+	common.RegisterExecutorProvider("docker-autoscaler", autoscaler.NewProvider(dockerProvider))
+}
 
 func newRunnerConfig(t *testing.T, shell string) *common.RunnerConfig {
 	helpers.SkipIntegrationTests(t, "fleeting-plugin-static", "--version")

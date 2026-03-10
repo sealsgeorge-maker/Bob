@@ -23,12 +23,19 @@ import (
 
 	"gitlab.com/gitlab-org/gitlab-runner/commands"
 	"gitlab.com/gitlab-org/gitlab-runner/common"
-	_ "gitlab.com/gitlab-org/gitlab-runner/executors/docker"
-	_ "gitlab.com/gitlab-org/gitlab-runner/executors/docker/machine"
-	_ "gitlab.com/gitlab-org/gitlab-runner/executors/kubernetes"
+	"gitlab.com/gitlab-org/gitlab-runner/executors/docker"
+	"gitlab.com/gitlab-org/gitlab-runner/executors/docker/machine"
+	"gitlab.com/gitlab-org/gitlab-runner/executors/kubernetes"
 	"gitlab.com/gitlab-org/gitlab-runner/helpers"
 	"gitlab.com/gitlab-org/gitlab-runner/shells"
 )
+
+func init() {
+	dockerProvider := docker.NewProvider()
+	common.RegisterExecutorProvider("docker", dockerProvider)
+	common.RegisterExecutorProvider("docker+machine", machine.NewProvider(dockerProvider))
+	common.RegisterExecutorProvider(common.ExecutorKubernetes, kubernetes.NewProvider())
+}
 
 const osTypeWindows = "windows"
 

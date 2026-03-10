@@ -13,6 +13,16 @@ import (
 	"gitlab.com/gitlab-org/gitlab-runner/commands/helpers"
 	"gitlab.com/gitlab-org/gitlab-runner/commands/steps"
 	"gitlab.com/gitlab-org/gitlab-runner/common"
+	"gitlab.com/gitlab-org/gitlab-runner/executors/custom"
+	"gitlab.com/gitlab-org/gitlab-runner/executors/docker"
+	"gitlab.com/gitlab-org/gitlab-runner/executors/docker/autoscaler"
+	"gitlab.com/gitlab-org/gitlab-runner/executors/docker/machine"
+	"gitlab.com/gitlab-org/gitlab-runner/executors/instance"
+	"gitlab.com/gitlab-org/gitlab-runner/executors/kubernetes"
+	"gitlab.com/gitlab-org/gitlab-runner/executors/parallels"
+	"gitlab.com/gitlab-org/gitlab-runner/executors/shell"
+	"gitlab.com/gitlab-org/gitlab-runner/executors/ssh"
+	"gitlab.com/gitlab-org/gitlab-runner/executors/virtualbox"
 	cli_helpers "gitlab.com/gitlab-org/gitlab-runner/helpers/cli"
 	"gitlab.com/gitlab-org/gitlab-runner/helpers/featureflags"
 	"gitlab.com/gitlab-org/gitlab-runner/log"
@@ -25,16 +35,6 @@ import (
 	_ "gitlab.com/gitlab-org/gitlab-runner/cache/gcsv2"
 	_ "gitlab.com/gitlab-org/gitlab-runner/cache/s3"
 	_ "gitlab.com/gitlab-org/gitlab-runner/cache/s3v2"
-	_ "gitlab.com/gitlab-org/gitlab-runner/executors/custom"
-	_ "gitlab.com/gitlab-org/gitlab-runner/executors/docker"
-	_ "gitlab.com/gitlab-org/gitlab-runner/executors/docker/autoscaler"
-	_ "gitlab.com/gitlab-org/gitlab-runner/executors/docker/machine"
-	_ "gitlab.com/gitlab-org/gitlab-runner/executors/instance"
-	_ "gitlab.com/gitlab-org/gitlab-runner/executors/kubernetes"
-	_ "gitlab.com/gitlab-org/gitlab-runner/executors/parallels"
-	_ "gitlab.com/gitlab-org/gitlab-runner/executors/shell"
-	_ "gitlab.com/gitlab-org/gitlab-runner/executors/ssh"
-	_ "gitlab.com/gitlab-org/gitlab-runner/executors/virtualbox"
 	_ "gitlab.com/gitlab-org/gitlab-runner/helpers/secrets/resolvers/aws"
 	_ "gitlab.com/gitlab-org/gitlab-runner/helpers/secrets/resolvers/azure_key_vault"
 	_ "gitlab.com/gitlab-org/gitlab-runner/helpers/secrets/resolvers/gcp_secret_manager"
@@ -57,6 +57,10 @@ func main() {
 			panic(r)
 		}
 	}()
+
+	for name, provider := range newExecutorProviders() {
+		common.RegisterExecutorProvider(name, provider)
+	}
 
 	fips.Check()
 	gitLabClient, clientShutdown, apiRequestsCollector := newClient()
@@ -133,4 +137,22 @@ func newClient() (common.Network, func(), *network.APIRequestsCollector) {
 		common.AppVersion.UserAgent(),
 	)
 	return rc, rc.Shutdown, apiRequestsCollector
+}
+
+func newExecutorProviders() map[string]common.ExecutorProvider {
+	dockerProvider := docker.NewProvider()
+
+	return map[string]common.ExecutorProvider{
+		"shell":                   shell.NewProvider(),
+		"custom":                  custom.NewProvider(),
+		"instance":                instance.NewProvider(),
+		"docker":                  dockerProvider,
+		"docker-windows":          docker.NewWindowsProvider(),
+		"docker-autoscaler":       autoscaler.NewProvider(dockerProvider),
+		"docker+machine":          machine.NewProvider(dockerProvider),
+		common.ExecutorKubernetes: kubernetes.NewProvider(),
+		"ssh":                     ssh.NewProvider(),
+		"parallels":               parallels.NewProvider(),
+		"virtualbox":              virtualbox.NewProvider(),
+	}
 }
