@@ -63,6 +63,8 @@ var (
 )
 
 func init() {
+	common.RegisterExecutorProvider(common.ExecutorKubernetes, kubernetes.NewProvider())
+
 	rand.Seed(time.Now().UnixNano())
 	testFeatureFlag = os.Getenv("CI_RUNNER_TEST_FEATURE_FLAG")
 	if testFeatureFlag != "" {

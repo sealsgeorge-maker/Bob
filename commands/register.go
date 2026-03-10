@@ -21,14 +21,6 @@ import (
 	"gitlab.com/gitlab-org/gitlab-runner/network"
 	"gitlab.com/gitlab-org/gitlab-runner/shells"
 	"gitlab.com/gitlab-org/labkit/fips"
-
-	// Force to load shell executor, executes init() on them
-	_ "gitlab.com/gitlab-org/gitlab-runner/executors/custom"
-	_ "gitlab.com/gitlab-org/gitlab-runner/executors/docker"
-	_ "gitlab.com/gitlab-org/gitlab-runner/executors/parallels"
-	_ "gitlab.com/gitlab-org/gitlab-runner/executors/shell"
-	_ "gitlab.com/gitlab-org/gitlab-runner/executors/ssh"
-	_ "gitlab.com/gitlab-org/gitlab-runner/executors/virtualbox"
 )
 
 type configTemplate struct {

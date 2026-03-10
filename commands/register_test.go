@@ -14,9 +14,17 @@ import (
 	"github.com/urfave/cli"
 
 	"gitlab.com/gitlab-org/gitlab-runner/common"
-	_ "gitlab.com/gitlab-org/gitlab-runner/executors/docker/machine"
-	_ "gitlab.com/gitlab-org/gitlab-runner/executors/kubernetes"
+	"gitlab.com/gitlab-org/gitlab-runner/executors/docker"
+	"gitlab.com/gitlab-org/gitlab-runner/executors/docker/machine"
+	"gitlab.com/gitlab-org/gitlab-runner/executors/kubernetes"
 )
+
+func init() {
+	dockerProvider := docker.NewProvider()
+	common.RegisterExecutorProvider("docker", dockerProvider)
+	common.RegisterExecutorProvider("docker+machine", machine.NewProvider(dockerProvider))
+	common.RegisterExecutorProvider(common.ExecutorKubernetes, kubernetes.NewProvider())
+}
 
 func setupDockerRegisterCommand(dockerConfig *common.DockerConfig) *RegisterCommand {
 	fs := flag.NewFlagSet("", flag.ExitOnError)
