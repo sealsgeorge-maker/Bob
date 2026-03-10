@@ -244,7 +244,7 @@ func (n *GitLabClient) doMeasuredJSON(
 		// Response body is handled after doMeasuredJSON() decorator call
 		// Linting violation here is a false-positive.
 		// nolint:bodyclose
-		result, _, httpResponse = n.doJSON(
+		result, httpResponse = n.doJSON(
 			ctx,
 			params.credentials,
 			params.method,
@@ -323,7 +323,7 @@ func (n *GitLabClient) doJSON(
 ) (int, *http.Response) {
 	c, err := n.getClient(credentials)
 	if err != nil {
-		return clientError, fmt.Errorf("get client: %w", err).Error(), nil
+		return clientError, nil
 	}
 
 	sc, _, r := c.doJSON(ctx, uri, method, statusCode, headers, request, response)
