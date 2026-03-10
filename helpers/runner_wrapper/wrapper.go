@@ -47,13 +47,13 @@ type Wrapper struct {
 
 func New(log logrus.FieldLogger, path string, args []string) *Wrapper {
 	return &Wrapper{
-		log:                   log,
-		path:                  path,
-		args:                  args,
-		errCh:                 make(chan error),
-		terminationTimeout:    DefaultTerminationTimeout,
-		fields.HTTPStatusCode: api.StatusUnknown,
-		commanderFactory:      newDefaultCommander,
+		log:                log,
+		path:               path,
+		args:               args,
+		errCh:              make(chan error),
+		terminationTimeout: DefaultTerminationTimeout,
+		status:             api.StatusUnknown,
+		commanderFactory:   newDefaultCommander,
 	}
 }
 
@@ -189,7 +189,7 @@ func (w *Wrapper) Status() api.Status {
 	w.lock.RLock()
 	defer w.lock.RUnlock()
 
-	w.log.WithField("status", w.status.String()).Debug("Checking process status")
+	w.log.WithField(fields.HTTPStatusCode, w.status.String()).Debug("Checking process status")
 
 	return w.status
 }
