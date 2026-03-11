@@ -16,6 +16,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/client-go/kubernetes"
 
+	"gitlab.com/gitlab-org/gitlab-runner/executors/kubernetes/internal/labels"
 	"gitlab.com/gitlab-org/gitlab-runner/helpers/dns"
 )
 
@@ -30,16 +31,12 @@ const (
 	DefaultPriorityClassValue = -1
 
 	// PausePodLabel is the label used to identify pause pods managed by this controller.
-	PausePodLabel = "runner.gitlab.com/pause-pod"
+	PausePodLabel = "pause-pod"
 	// PausePodLabelValue is the value for the pause pod label.
 	PausePodLabelValue = "true"
-	// RunnerIDLabel identifies which runner token owns the pause pod.
-	RunnerIDLabel = "manager.runner.gitlab.com/id-short"
-	// SystemIDLabel identifies the runner instance (for multiple processes sharing a token).
-	SystemIDLabel = "manager.runner.gitlab.com/system-id"
 
 	// HeartbeatAnnotation stores the last heartbeat timestamp for orphan detection.
-	HeartbeatAnnotation = "runner.gitlab.com/pause-heartbeat"
+	HeartbeatAnnotation = "pause-heartbeat"
 
 	// DefaultReconcileInterval is how often the manager reconciles pause pod count.
 	DefaultReconcileInterval = 10 * time.Second
@@ -89,6 +86,8 @@ type PausePodManager struct {
 	log     logrus.FieldLogger
 	metrics *Metrics
 
+	runnerLabelsFactory *labels.RunnerFactory
+
 	mu                  sync.RWMutex
 	activeJobs          int
 	lastDesiredReplicas int
@@ -99,17 +98,24 @@ type PausePodManager struct {
 }
 
 // NewPausePodManager creates a new pause pod manager.
-func NewPausePodManager(client kubernetes.Interface, config PausePodManagerConfig, log logrus.FieldLogger, metrics *Metrics) (*PausePodManager, error) {
+func NewPausePodManager(
+	client kubernetes.Interface,
+	config PausePodManagerConfig,
+	log logrus.FieldLogger,
+	metrics *Metrics,
+	rlf *labels.RunnerFactory,
+) (*PausePodManager, error) {
 	if err := config.Policies.ParseAll(); err != nil {
 		return nil, fmt.Errorf("parsing policies: %w", err)
 	}
 
 	return &PausePodManager{
-		config:  config,
-		client:  client,
-		log:     log.WithField("component", "pause-pod-manager"),
-		metrics: metrics,
-		stopCh:  make(chan struct{}),
+		config:              config,
+		client:              client,
+		log:                 log.WithField("component", "pause-pod-manager"),
+		metrics:             metrics,
+		runnerLabelsFactory: rlf,
+		stopCh:              make(chan struct{}),
 	}, nil
 }
 
@@ -423,7 +429,7 @@ func (m *PausePodManager) updateHeartbeat(ctx context.Context) error {
 	if deployment.Annotations == nil {
 		deployment.Annotations = make(map[string]string)
 	}
-	deployment.Annotations[HeartbeatAnnotation] = time.Now().UTC().Format(time.RFC3339)
+	deployment.Annotations[labels.RunnerLabelKey("", HeartbeatAnnotation)] = time.Now().UTC().Format(time.RFC3339)
 
 	// kubeAPI: apps/deployments, update, kubernetes.autoscaler
 	_, err = m.client.AppsV1().Deployments(m.config.Namespace).Update(ctx, deployment, metav1.UpdateOptions{})
@@ -450,10 +456,11 @@ func (m *PausePodManager) buildDeployment(replicas int) *appsv1.Deployment {
 		image = DefaultPausePodImage
 	}
 
-	labels := map[string]string{
-		PausePodLabel: PausePodLabelValue,
-		RunnerIDLabel: m.config.RunnerShortToken,
-		SystemIDLabel: m.config.SystemID,
+	l := labels.Labels{
+		m.runnerLabelsFactory.ManagerShortID(),
+		m.runnerLabelsFactory.ManagerName(),
+		m.runnerLabelsFactory.ManagerSystemID(),
+		labels.NewLabel(labels.RunnerLabelKey("", PausePodLabel), PausePodLabelValue),
 	}
 
 	r := int32(replicas)
@@ -461,19 +468,19 @@ func (m *PausePodManager) buildDeployment(replicas int) *appsv1.Deployment {
 		ObjectMeta: metav1.ObjectMeta{
 			Name:      m.deploymentName(),
 			Namespace: m.config.Namespace,
-			Labels:    labels,
+			Labels:    l.Map(),
 			Annotations: map[string]string{
-				HeartbeatAnnotation: time.Now().UTC().Format(time.RFC3339),
+				labels.RunnerLabelKey("", HeartbeatAnnotation): time.Now().UTC().Format(time.RFC3339),
 			},
 		},
 		Spec: appsv1.DeploymentSpec{
 			Replicas: &r,
 			Selector: &metav1.LabelSelector{
-				MatchLabels: labels,
+				MatchLabels: l.Map(),
 			},
 			Template: api.PodTemplateSpec{
 				ObjectMeta: metav1.ObjectMeta{
-					Labels: labels,
+					Labels: l.Map(),
 				},
 				Spec: api.PodSpec{
 					Containers: []api.Container{
@@ -534,14 +541,15 @@ func int64Ptr(i int64) *int64 {
 func CleanupOrphanedDeployments(ctx context.Context, client kubernetes.Interface, namespace string, log logrus.FieldLogger) error {
 	// kubeAPI: apps/deployments, list, kubernetes.autoscaler
 	deployments, err := client.AppsV1().Deployments(namespace).List(ctx, metav1.ListOptions{
-		LabelSelector: PausePodLabel + "=" + PausePodLabelValue,
+		LabelSelector: labels.RunnerLabelKey("", PausePodLabel) + "=" + PausePodLabelValue,
 	})
+
 	if err != nil {
 		return err
 	}
 
 	for _, deployment := range deployments.Items {
-		heartbeat, ok := deployment.Annotations[HeartbeatAnnotation]
+		heartbeat, ok := deployment.Annotations[labels.RunnerLabelKey("", HeartbeatAnnotation)]
 		if !ok {
 			continue
 		}
