@@ -3747,6 +3747,19 @@ func (rt *setupBuildPodFakeRoundTripper) RoundTrip(req *http.Request) (*http.Res
 			rt.test.VerifyPDBFn(rt.t, rt.test, pdb)
 		}
 
+		pdb.SetUID("pdb-uid-1234")
+		dataBytes, err = json.Marshal(pdb)
+		if !assert.NoError(rt.t, err, "failed to marshal PDB response") {
+			return nil, err
+		}
+		resp = &http.Response{
+			StatusCode: http.StatusOK,
+			Body: FakeReadCloser{
+				Reader: bytes.NewBuffer(dataBytes),
+			},
+		}
+		resp.Header = make(http.Header)
+		resp.Header.Add(common.ContentType, "application/json")
 		return resp, nil
 	}
 
@@ -5838,7 +5851,12 @@ containers:
 				assert.Contains(t, pdb.Spec.Selector.MatchLabels, "job.runner.gitlab.com/pod")
 			},
 			VerifyExecutorFn: func(t *testing.T, test setupBuildPodTestDef, e *executor) {
-				assert.NotNil(t, e.podDisruptionBudget)
+				require.NotNil(t, e.podDisruptionBudget)
+				assert.Equal(t, types.UID("pdb-uid-1234"), e.podDisruptionBudget.UID)
+				assert.Contains(t, e.podDisruptionBudget.Name, "-pdb")
+				assert.Equal(t, "default", e.podDisruptionBudget.Namespace)
+				require.NotNil(t, e.podDisruptionBudget.Spec.MinAvailable)
+				assert.Equal(t, int32(1), e.podDisruptionBudget.Spec.MinAvailable.IntVal)
 			},
 		},
 		"does not create PodDisruptionBudget when disabled": {
