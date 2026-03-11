@@ -63,8 +63,6 @@ var (
 )
 
 func init() {
-	common.RegisterExecutorProvider(common.ExecutorKubernetes, kubernetes.NewProvider())
-
 	rand.Seed(time.Now().UnixNano())
 	testFeatureFlag = os.Getenv("CI_RUNNER_TEST_FEATURE_FLAG")
 	if testFeatureFlag != "" {
@@ -2330,7 +2328,7 @@ func TestPrepareIssue2583(t *testing.T) {
 		},
 	}
 
-	e := common.NewExecutor(common.ExecutorKubernetes)
+	e := kubernetes.NewProvider().Create()
 
 	mockTrace := buildlogger.NewMockTrace(t)
 	mockTrace.EXPECT().IsStdout().Return(true).Once()
@@ -2741,6 +2739,7 @@ func getTestBuildWithImage(t *testing.T, image string, getJobResponse func() (sp
 				},
 			},
 		},
+		ExecutorProvider: kubernetes.NewProvider(),
 	}
 }
 
@@ -3298,7 +3297,9 @@ func TestBuildExpandedFileVariable(t *testing.T) {
 
 	shellstest.OnEachShell(t, func(t *testing.T, shell string) {
 		build := getTestBuild(t, common.GetRemoteSuccessfulBuild)
-		buildtest.RunBuildWithExpandedFileVariable(t, build.Runner, nil)
+		buildtest.RunBuildWithExpandedFileVariable(t, build.Runner, func(t *testing.T, b *common.Build) {
+			b.ExecutorProvider = build.ExecutorProvider
+		})
 	})
 }
 

@@ -94,11 +94,7 @@ func (e *executor) Cleanup() {
 	e.AbstractExecutor.Cleanup()
 }
 
-func NewProvider() common.ExecutorProvider {
-	return newProvider("gitlab-runner")
-}
-
-func newProvider(runnerCommandPath string) common.ExecutorProvider {
+func NewProvider(runnerCommandPath string) common.ExecutorProvider {
 	options := executors.ExecutorOptions{
 		DefaultCustomBuildsDirEnabled: false,
 		DefaultBuildsDir:              "builds",
@@ -131,8 +127,4 @@ func newProvider(runnerCommandPath string) common.ExecutorProvider {
 	}, autoscaler.Config{
 		MapJobImageToVMImage: true,
 	})
-}
-
-func RegisterExecutor(executorName string, runnerCommandPath string) {
-	common.RegisterExecutorProvider(executorName, newProvider(runnerCommandPath))
 }
