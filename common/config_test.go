@@ -1810,8 +1810,8 @@ func TestContainerSecurityContext(t *testing.T) {
 
 func TestPodSecurityContextSeccompAppArmor(t *testing.T) {
 	tests := map[string]struct {
-		podSecurityContext              KubernetesPodSecurityContext
-		expectedPodSecurityContext      *api.PodSecurityContext
+		podSecurityContext         KubernetesPodSecurityContext
+		expectedPodSecurityContext *api.PodSecurityContext
 	}{
 		"no seccomp or apparmor set": {
 			podSecurityContext:         KubernetesPodSecurityContext{},
