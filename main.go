@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 
@@ -58,12 +59,16 @@ func main() {
 		}
 	}()
 
-	for name, provider := range newExecutorProviders() {
-		common.RegisterExecutorProvider(name, provider)
+	executorProviders := newExecutorProviders()
+	for name, provider := range executorProviders {
+		err := common.ValidateExecutorProvider(provider)
+		if err != nil {
+			panic(fmt.Sprintf("Executor %s cannot be registered: %v", name, err))
+		}
 	}
 
 	fips.Check()
-	gitLabClient, clientShutdown, apiRequestsCollector := newClient()
+	gitLabClient, clientShutdown, apiRequestsCollector := newClient(executorProviders)
 	defer clientShutdown()
 
 	app := cli.NewApp()
@@ -77,7 +82,7 @@ func main() {
 			Email: "support@gitlab.com",
 		},
 	}
-	app.Commands = newCommands(gitLabClient, apiRequestsCollector)
+	app.Commands = newCommands(gitLabClient, apiRequestsCollector, executorProviders)
 	app.CommandNotFound = func(context *cli.Context, command string) {
 		logrus.Fatalln("Command", command, "not found.")
 	}
@@ -95,13 +100,13 @@ func main() {
 	}
 }
 
-func newCommands(n common.Network, apiRequestsCollector *network.APIRequestsCollector) []cli.Command {
+func newCommands(n common.Network, apiRequestsCollector *network.APIRequestsCollector, executorProviders map[string]common.ExecutorProvider) []cli.Command {
 	cmds := []cli.Command{
 		commands.NewListCommand(),
-		commands.NewRegisterCommand(n),
+		commands.NewRegisterCommand(n, executorProviders),
 		commands.NewResetTokenCommand(n),
-		commands.NewRunCommand(n, apiRequestsCollector),
-		commands.NewRunSingleCommand(n),
+		commands.NewRunCommand(n, apiRequestsCollector, executorProviders),
+		commands.NewRunSingleCommand(n, executorProviders),
 		commands.NewRunnerWrapperCommand(),
 		commands.NewUnregisterCommand(n),
 		commands.NewVerifyCommand(n),
@@ -120,13 +125,16 @@ func newCommands(n common.Network, apiRequestsCollector *network.APIRequestsColl
 	return cmds
 }
 
-func newClient() (common.Network, func(), *network.APIRequestsCollector) {
+func newClient(executorProviders map[string]common.ExecutorProvider) (common.Network, func(), *network.APIRequestsCollector) {
 	apiRequestsCollector := network.NewAPIRequestsCollector()
 	certDir := commands.GetDefaultCertificateDirectory()
 
 	mainClient := network.NewGitLabClient(
 		network.WithAPIRequestsCollector(apiRequestsCollector),
 		network.WithCertificateDirectory(certDir),
+		network.WithExecutorProviderFunc(func(name string) common.ExecutorProvider {
+			return executorProviders[name]
+		}),
 	)
 	if os.Getenv(featureflags.UseJobRouter) != "true" {
 		return mainClient, func() {}, apiRequestsCollector
@@ -140,12 +148,16 @@ func newClient() (common.Network, func(), *network.APIRequestsCollector) {
 }
 
 func newExecutorProviders() map[string]common.ExecutorProvider {
+	runnerCommand, err := os.Executable()
+	if err != nil {
+		panic(err)
+	}
 	dockerProvider := docker.NewProvider()
 
 	return map[string]common.ExecutorProvider{
-		"shell":                   shell.NewProvider(),
-		"custom":                  custom.NewProvider(),
-		"instance":                instance.NewProvider(),
+		"shell":                   shell.NewProvider(runnerCommand),
+		"custom":                  custom.NewProvider(runnerCommand),
+		"instance":                instance.NewProvider(runnerCommand),
 		"docker":                  dockerProvider,
 		"docker-windows":          docker.NewWindowsProvider(),
 		"docker-autoscaler":       autoscaler.NewProvider(dockerProvider),

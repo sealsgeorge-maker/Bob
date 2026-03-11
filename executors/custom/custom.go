@@ -379,11 +379,7 @@ func (e *executor) Cleanup() {
 	}
 }
 
-func NewProvider() common.ExecutorProvider {
-	return newProvider("gitlab-runner")
-}
-
-func newProvider(runnerCommandPath string) common.ExecutorProvider {
+func NewProvider(runnerCommandPath string) common.ExecutorProvider {
 	options := executors.ExecutorOptions{
 		DefaultCustomBuildsDirEnabled: false,
 		DefaultSafeDirectoryCheckout:  false,
@@ -413,8 +409,4 @@ func newProvider(runnerCommandPath string) common.ExecutorProvider {
 		FeaturesUpdater:  featuresUpdater,
 		DefaultShellName: options.Shell.Shell,
 	}
-}
-
-func RegisterExecutor(executorName string, runnerCommandPath string) {
-	common.RegisterExecutorProvider(executorName, newProvider(runnerCommandPath))
 }

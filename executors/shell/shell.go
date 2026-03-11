@@ -10,8 +10,6 @@ import (
 	"runtime"
 	"strings"
 
-	"github.com/sirupsen/logrus"
-
 	"gitlab.com/gitlab-org/gitlab-runner/common"
 	"gitlab.com/gitlab-org/gitlab-runner/common/buildlogger"
 	"gitlab.com/gitlab-org/gitlab-runner/executors"
@@ -150,16 +148,7 @@ func (s *executor) shellScriptArgs(cmd common.ExecutorCommand, args []string) (i
 	return nil, append(args, scriptFile), cleanup, nil
 }
 
-func NewProvider() common.ExecutorProvider {
-	runnerCommand, err := os.Executable()
-	if err != nil {
-		logrus.Warningln(err)
-	}
-
-	return newProvider(runnerCommand)
-}
-
-func newProvider(runnerCommandPath string) common.ExecutorProvider {
+func NewProvider(runnerCommandPath string) common.ExecutorProvider {
 	options := executors.ExecutorOptions{
 		DefaultCustomBuildsDirEnabled: false,
 		DefaultSafeDirectoryCheckout:  false,
@@ -197,8 +186,4 @@ func newProvider(runnerCommandPath string) common.ExecutorProvider {
 		FeaturesUpdater:  featuresUpdater,
 		DefaultShellName: options.Shell.Shell,
 	}
-}
-
-func RegisterExecutor(executorName string, runnerCommandPath string) {
-	common.RegisterExecutorProvider(executorName, newProvider(runnerCommandPath))
 }
