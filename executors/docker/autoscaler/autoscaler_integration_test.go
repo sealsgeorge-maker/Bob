@@ -29,12 +29,6 @@ import (
 	"gitlab.com/gitlab-org/gitlab-runner/shells/shellstest"
 )
 
-func init() {
-	dockerProvider := docker_executor.NewProvider()
-	common.RegisterExecutorProvider("docker", dockerProvider)
-	common.RegisterExecutorProvider("docker-autoscaler", docker_autoscaler.NewProvider(dockerProvider))
-}
-
 func newRunnerConfig(t *testing.T, shell string) *common.RunnerConfig {
 	helpers.SkipIntegrationTests(t, "fleeting-plugin-static", "--version")
 
@@ -93,11 +87,13 @@ func newRunnerConfig(t *testing.T, shell string) *common.RunnerConfig {
 }
 
 func setupAcquireBuild(t *testing.T, build *common.Build) {
-	provider := common.GetExecutorProvider("docker-autoscaler")
+	dockerProvider := docker_executor.NewProvider()
+	provider := docker_autoscaler.NewProvider(dockerProvider)
 	data, err := provider.Acquire(build.Runner)
 	require.NoError(t, err)
 
 	build.ExecutorData = data
+	build.ExecutorProvider = provider
 	t.Cleanup(func() {
 		provider.Release(build.Runner, build.ExecutorData)
 
