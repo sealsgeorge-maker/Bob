@@ -23,12 +23,21 @@ import (
 
 	"gitlab.com/gitlab-org/gitlab-runner/commands"
 	"gitlab.com/gitlab-org/gitlab-runner/common"
-	_ "gitlab.com/gitlab-org/gitlab-runner/executors/docker"
-	_ "gitlab.com/gitlab-org/gitlab-runner/executors/docker/machine"
-	_ "gitlab.com/gitlab-org/gitlab-runner/executors/kubernetes"
+	"gitlab.com/gitlab-org/gitlab-runner/executors/docker"
+	"gitlab.com/gitlab-org/gitlab-runner/executors/docker/machine"
+	"gitlab.com/gitlab-org/gitlab-runner/executors/kubernetes"
 	"gitlab.com/gitlab-org/gitlab-runner/helpers"
 	"gitlab.com/gitlab-org/gitlab-runner/shells"
 )
+
+func testExecutorProviders() map[string]common.ExecutorProvider {
+	dockerProvider := docker.NewProvider()
+	return map[string]common.ExecutorProvider{
+		"docker":                  dockerProvider,
+		"docker+machine":          machine.NewProvider(dockerProvider),
+		common.ExecutorKubernetes: kubernetes.NewProvider(),
+	}
+}
 
 const osTypeWindows = "windows"
 
@@ -195,6 +204,7 @@ func TestAskRunnerUsingRunnerTokenOverrideDefaults(t *testing.T) {
 			cmd := commands.NewRegisterCommandForTest(
 				bufio.NewReader(strings.NewReader(strings.Join(tc.answers, "\n")+"\n")),
 				network,
+				testExecutorProviders(),
 			)
 
 			app := cli.NewApp()
@@ -251,6 +261,7 @@ func TestAskRunnerUsingRunnerTokenOnRegistrationTokenOverridingForbiddenDefaults
 			cmd := commands.NewRegisterCommandForTest(
 				bufio.NewReader(strings.NewReader(strings.Join(answers, "\n")+"\n")),
 				network,
+				testExecutorProviders(),
 			)
 
 			hook := test.NewGlobal()
@@ -301,6 +312,7 @@ func TestAskRunnerUsingRunnerTokenOverridingForbiddenDefaults(t *testing.T) {
 			cmd := commands.NewRegisterCommandForTest(
 				bufio.NewReader(strings.NewReader(strings.Join(answers, "\n")+"\n")),
 				network,
+				testExecutorProviders(),
 			)
 
 			hook := test.NewGlobal()
@@ -369,7 +381,7 @@ func testRegisterCommandRun(
 		}
 	}()
 
-	cmd := commands.NewRegisterCommandForTest(nil, network)
+	cmd := commands.NewRegisterCommandForTest(nil, network, testExecutorProviders())
 
 	app := cli.NewApp()
 	app.Commands = []cli.Command{
@@ -567,6 +579,7 @@ func testAskRunnerOverrideDefaultsForExecutor(t *testing.T, executor string) {
 			cmd := commands.NewRegisterCommandForTest(
 				bufio.NewReader(strings.NewReader(strings.Join(tc.answers, "\n")+"\n")),
 				network,
+				testExecutorProviders(),
 			)
 
 			app := cli.NewApp()
@@ -1018,6 +1031,7 @@ func TestUnregisterOnFailure(t *testing.T) {
 			cmd := commands.NewRegisterCommandForTest(
 				bufio.NewReader(strings.NewReader(strings.Join(answers, "\n")+"\n")),
 				network,
+				testExecutorProviders(),
 			)
 
 			app := cli.NewApp()
@@ -1076,6 +1090,7 @@ func TestNameIsNotRequestedOnServerFailureRegisterCommandWithAuthToken(t *testin
 	cmd := commands.NewRegisterCommandForTest(
 		bufio.NewReader(strings.NewReader(strings.Join(answers, "\n")+"\n")),
 		network,
+		testExecutorProviders(),
 	)
 
 	app := cli.NewApp()
