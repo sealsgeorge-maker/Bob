@@ -382,6 +382,7 @@ func TestDockerCommandNoRootImage(t *testing.T) {
 				},
 			},
 		},
+		ExecutorProvider: execDocker.NewProvider(),
 	}
 
 	err = build.Run(&common.Config{}, &common.Trace{Writer: os.Stdout})
@@ -409,6 +410,7 @@ func TestDockerCommandEntrypointWithStderrOutput(t *testing.T) {
 				},
 			},
 		},
+		ExecutorProvider: execDocker.NewProvider(),
 	}
 
 	err = build.Run(&common.Config{}, &common.Trace{Writer: os.Stdout})
@@ -436,6 +438,7 @@ func TestDockerCommandOwnershipOverflow(t *testing.T) {
 				},
 			},
 		},
+		ExecutorProvider: execDocker.NewProvider(),
 	}
 
 	trace := &common.Trace{Writer: os.Stdout}
@@ -480,6 +483,7 @@ func TestDockerCommandWithAllowedImagesRun(t *testing.T) {
 				},
 			},
 		},
+		ExecutorProvider: execDocker.NewProvider(),
 	}
 
 	err = build.Run(&common.Config{}, &common.Trace{Writer: os.Stdout})
@@ -542,6 +546,7 @@ func TestDockerCommandDisableEntrypointOverwrite(t *testing.T) {
 						},
 					},
 				},
+				ExecutorProvider: execDocker.NewProvider(),
 			}
 
 			var buffer bytes.Buffer
@@ -620,19 +625,19 @@ func TestDockerCommandPullingImageNoHost(t *testing.T) {
 func TestDockerCommandBuildCancel(t *testing.T) {
 	helpers.SkipIntegrationTests(t, "docker", "info")
 
-	buildtest.RunBuildWithCancel(t, getRunnerConfigForOS(t), nil)
+	buildtest.RunBuildWithCancel(t, getRunnerConfigForOS(t), setupExecutor)
 }
 
 func TestBuildMasking(t *testing.T) {
 	helpers.SkipIntegrationTests(t, "docker", "info")
 
-	buildtest.RunBuildWithMasking(t, getRunnerConfigForOS(t), nil)
+	buildtest.RunBuildWithMasking(t, getRunnerConfigForOS(t), setupExecutor)
 }
 
 func TestBuildMaskingProxyExec(t *testing.T) {
 	helpers.SkipIntegrationTests(t, "docker", "info")
 
-	buildtest.RunBuildWithMaskingProxyExec(t, getRunnerConfigForOS(t), nil)
+	buildtest.RunBuildWithMaskingProxyExec(t, getRunnerConfigForOS(t), setupExecutor)
 }
 
 func TestBuildExpandedFileVariable(t *testing.T) {
@@ -640,7 +645,7 @@ func TestBuildExpandedFileVariable(t *testing.T) {
 
 	shellstest.OnEachShell(t, func(t *testing.T, shell string) {
 		build := getBuildForOS(t, common.GetSuccessfulBuild)
-		buildtest.RunBuildWithExpandedFileVariable(t, build.Runner, nil)
+		buildtest.RunBuildWithExpandedFileVariable(t, build.Runner, setupExecutor)
 	})
 }
 
@@ -681,6 +686,7 @@ func TestDockerCommandTwoServicesFromOneImage(t *testing.T) {
 				},
 			},
 		},
+		ExecutorProvider: execDocker.NewProvider(),
 	}
 
 	for name, tt := range tests {
@@ -735,6 +741,7 @@ func TestDockerCommandServiceNameEmpty(t *testing.T) {
 				},
 			},
 		},
+		ExecutorProvider: execDocker.NewProvider(),
 	}
 
 	for name, tt := range tests {
@@ -771,6 +778,7 @@ func TestDockerCommandOutput(t *testing.T) {
 				},
 			},
 		},
+		ExecutorProvider: execDocker.NewProvider(),
 	}
 
 	var buffer bytes.Buffer
@@ -844,6 +852,7 @@ func getTestDockerJob(t *testing.T, job spec.Job) *common.Build {
 				},
 			},
 		},
+		ExecutorProvider: execDocker.NewProvider(),
 	}
 
 	return build
@@ -946,6 +955,7 @@ func TestCacheInContainer(t *testing.T) {
 				Cache: &cacheconfig.Config{},
 			},
 		},
+		ExecutorProvider: execDocker.NewProvider(),
 	}
 
 	cacheNotPresentRE := regexp.MustCompile(`(?m)^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d+Z\s+\w+\s+no cached directory`)
@@ -1035,6 +1045,7 @@ func TestDockerImageNameFromVariable(t *testing.T) {
 				},
 			},
 		},
+		ExecutorProvider: execDocker.NewProvider(),
 	}
 
 	re := regexp.MustCompile("(?m)^ERROR: The [^ ]+ is not present on list of allowed images")
@@ -1069,6 +1080,7 @@ func TestDockerServiceNameFromVariable(t *testing.T) {
 				},
 			},
 		},
+		ExecutorProvider: execDocker.NewProvider(),
 	}
 
 	re := regexp.MustCompile("(?m)^ERROR: The [^ ]+ is not present on list of allowed services")
@@ -1256,6 +1268,7 @@ func TestDockerServiceHealthcheckOverflow(t *testing.T) {
 				Docker:   &common.DockerConfig{},
 			},
 		},
+		ExecutorProvider: execDocker.NewProvider(),
 	}
 
 	build.Image = spec.Image{
@@ -1294,6 +1307,7 @@ func TestDockerHandlesAliasDuplicates(t *testing.T) {
 				Docker:   &common.DockerConfig{WaitForServicesTimeout: 5},
 			},
 		},
+		ExecutorProvider: execDocker.NewProvider(),
 	}
 
 	build.Image = spec.Image{
@@ -1407,6 +1421,7 @@ func testDockerVersion(t *testing.T, version string) {
 				},
 			},
 		},
+		ExecutorProvider: execDocker.NewProvider(),
 	}
 
 	err = build.Run(&common.Config{}, &common.Trace{Writer: os.Stdout})
@@ -1475,6 +1490,7 @@ func TestDockerCommandWithGitSSLCAInfo(t *testing.T) {
 				},
 			},
 		},
+		ExecutorProvider: execDocker.NewProvider(),
 	}
 
 	var buffer bytes.Buffer
@@ -1509,6 +1525,7 @@ func TestDockerCommandWithHelperImageConfig(t *testing.T) {
 				ProxyExec: func() *bool { v := false; return &v }(),
 			},
 		},
+		ExecutorProvider: execDocker.NewProvider(),
 	}
 
 	var buffer bytes.Buffer
@@ -1601,6 +1618,7 @@ func TestDockerCommandWithDoingPruneAndAfterScript(t *testing.T) {
 				},
 			},
 		},
+		ExecutorProvider: execDocker.NewProvider(),
 	}
 
 	err = build.Run(&common.Config{}, &common.Trace{Writer: os.Stdout})
@@ -1885,6 +1903,7 @@ func TestChownAndUmaskUsage(t *testing.T) {
 						},
 					},
 				},
+				ExecutorProvider: execDocker.NewProvider(),
 			}
 
 			output, err := buildtest.RunBuildReturningOutput(t, build)
@@ -2032,6 +2051,7 @@ func TestDockerCommandConflictingPullPolicies(t *testing.T) {
 				},
 			},
 		},
+		ExecutorProvider: execDocker.NewProvider(),
 	}
 
 	tests := map[string]struct {
@@ -2271,6 +2291,7 @@ func Test_ContainerOptionsExpansion(t *testing.T) {
 				},
 			},
 		},
+		ExecutorProvider: execDocker.NewProvider(),
 	}
 
 	out, err := buildtest.RunBuildReturningOutput(t, build)
@@ -2317,6 +2338,7 @@ func TestDockerCommandWithRunnerServiceEnvironmentVariables(t *testing.T) {
 				},
 			},
 		},
+		ExecutorProvider: execDocker.NewProvider(),
 	}
 
 	out := bytes.NewBuffer(nil)
@@ -2384,6 +2406,7 @@ func testDockerBuildContainerGracefulShutdown(t *testing.T, useInit bool) {
 						},
 					},
 				},
+				ExecutorProvider: execDocker.NewProvider(),
 			}
 
 			if useInit {
@@ -2436,6 +2459,7 @@ func Test_FF_USE_INIT_WITH_DOCKER_EXECUTOR(t *testing.T) {
 						},
 					},
 				},
+				ExecutorProvider: execDocker.NewProvider(),
 			}
 
 			if useInit {
@@ -2538,6 +2562,7 @@ func Test_ServiceLabels(t *testing.T) {
 				},
 			},
 		},
+		ExecutorProvider: execDocker.NewProvider(),
 	}
 
 	err = build.Run(&common.Config{}, &common.Trace{Writer: os.Stdout})
@@ -2625,6 +2650,7 @@ func TestDockerCommandWithPlatform(t *testing.T) {
 				Docker:   &common.DockerConfig{},
 			},
 		},
+		ExecutorProvider: execDocker.NewProvider(),
 	}
 
 	err = build.Run(&common.Config{}, &common.Trace{Writer: &bytes.Buffer{}})
@@ -2668,6 +2694,7 @@ func TestDockerCommandWithUser(t *testing.T) {
 				Docker:   &common.DockerConfig{},
 			},
 		},
+		ExecutorProvider: execDocker.NewProvider(),
 	}
 
 	var buffer bytes.Buffer
@@ -3046,6 +3073,7 @@ func Test_CacheVolumeProtected(t *testing.T) {
 						Cache: &cacheconfig.Config{},
 					},
 				},
+				ExecutorProvider: execDocker.NewProvider(),
 			}
 
 			// Run a job. We only care that the cache volume is created.
@@ -3076,4 +3104,8 @@ func Test_CacheVolumeProtected(t *testing.T) {
 			}
 		})
 	}
+}
+
+func setupExecutor(t *testing.T, build *common.Build) {
+	build.ExecutorProvider = execDocker.NewProvider()
 }
