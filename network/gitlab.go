@@ -1162,7 +1162,7 @@ func handleUploadRedirectionState(
 ) (common.UploadState, string) {
 	location := resp.Header.Get("Location")
 	if location == "" {
-		log.WithField(fields.HTTPStatusCode, resp.Status).Errorln(messagePrefix, statusText, "empty location")
+		log.WithField(fields.HTTPStatusCode, resp.StatusCode).Errorln(messagePrefix, statusText, "empty location")
 		return common.UploadFailed, ""
 	}
 

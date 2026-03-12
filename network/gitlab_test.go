@@ -322,7 +322,7 @@ func TestGitLabClient_RegisterRunner_OnRunnerLimitHit(t *testing.T) {
 			require.Len(t, h.entries, 1)
 			assert.Equal(t, "Registering runner... failed", h.entries[0].Message)
 			assert.Equal(t, "foobar", h.entries[0].Data["correlation_id"])
-			assert.Equal(t, h.entries[0].Data["status"], tc.expectedStatus)
+			assert.Equal(t, tc.expectedStatus, h.entries[0].Data["status"])
 		})
 	}
 }
@@ -3389,4 +3389,58 @@ func TestGitLabClient_getFeatures_JobInputs(t *testing.T) {
 
 	// Test that JobInputs is set to true by the network client
 	assert.True(t, features.JobInputs, "JobInputs should be set to true by getFeatures")
+}
+
+func TestHandleUploadRedirectionState(t *testing.T) {
+	tests := map[string]struct {
+		locationHeader string
+		expectedState  UploadState
+		expectedURL    string
+		expectLogEntry bool
+		expectedStatus int
+	}{
+		"redirect with location header": {
+			locationHeader: "https://storage.example.com/upload",
+			expectedState:  UploadRedirected,
+			expectedURL:    "https://storage.example.com/upload",
+			expectLogEntry: false,
+		},
+		"redirect with empty location header": {
+			locationHeader: "",
+			expectedState:  UploadFailed,
+			expectedURL:    "",
+			expectLogEntry: true,
+			expectedStatus: http.StatusTemporaryRedirect,
+		},
+	}
+
+	for name, tc := range tests {
+		t.Run(name, func(t *testing.T) {
+			logger, hook := test.NewNullLogger()
+			log := logrus.NewEntry(logger)
+
+			header := http.Header{}
+			if tc.locationHeader != "" {
+				header.Set("Location", tc.locationHeader)
+			}
+			resp := &http.Response{
+				StatusCode: http.StatusTemporaryRedirect,
+				Status:     "307 Temporary Redirect",
+				Header:     header,
+			}
+
+			state, url := handleUploadRedirectionState(resp, log, "Uploading artifacts to coordinator...", "307 Temporary Redirect")
+
+			assert.Equal(t, tc.expectedState, state)
+			assert.Equal(t, tc.expectedURL, url)
+
+			if tc.expectLogEntry {
+				require.Len(t, hook.Entries, 1)
+				assert.Equal(t, logrus.ErrorLevel, hook.Entries[0].Level)
+				assert.Equal(t, tc.expectedStatus, hook.Entries[0].Data["status"])
+			} else {
+				assert.Empty(t, hook.Entries)
+			}
+		})
+	}
 }
