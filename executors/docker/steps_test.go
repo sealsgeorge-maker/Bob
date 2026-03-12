@@ -15,39 +15,46 @@ import (
 
 func TestReadyWriter(t *testing.T) {
 	tests := []struct {
-		name        string
-		writes      []string
-		expectReady bool
+		name           string
+		writes         []string
+		expectReady    bool
+		expectedSocket string
 	}{
 		{
-			name:        "single write with marker",
-			writes:      []string{"step-runner is ready.\n"},
-			expectReady: true,
+			name:           "single write with marker",
+			writes:         []string{"step-runner is listening on socket /tmp/ready.sock\n"},
+			expectReady:    true,
+			expectedSocket: "/tmp/ready.sock",
 		},
 		{
-			name:        "split write",
-			writes:      []string{"step-runner is ", "ready.\n"},
-			expectReady: true,
+			name:           "split write",
+			writes:         []string{"step-runner is listening on socket ", "/tmp/split.sock", "\n"},
+			expectReady:    true,
+			expectedSocket: "/tmp/split.sock",
 		},
 		{
-			name:        "marker in middle",
-			writes:      []string{"prefix\nstep-runner is ready.\nsuffix"},
-			expectReady: true,
+			name:           "marker in middle",
+			writes:         []string{"prefix\nstep-runner is listening on socket /tmp/mid.sock\nsuffix"},
+			expectReady:    true,
+			expectedSocket: "/tmp/mid.sock",
 		},
 		{
-			name:        "byte by byte",
-			writes:      strings.Split("step-runner is ready.\n", ""),
-			expectReady: true,
+			name:           "byte by byte",
+			writes:         strings.Split("step-runner is listening on socket /tmp/bytes.sock\n", ""),
+			expectReady:    true,
+			expectedSocket: "/tmp/bytes.sock",
 		},
 		{
-			name:        "false start then match",
-			writes:      []string{"step-runner is not ready\nstep-runner is ready.\n"},
-			expectReady: true,
+			name:           "false start then match",
+			writes:         []string{"step-runner is not ready\nstep-runner is listening on socket /tmp/false.sock\n"},
+			expectReady:    true,
+			expectedSocket: "/tmp/false.sock",
 		},
 		{
-			name:        "multiple markers",
-			writes:      []string{"step-runner is ready.\nstep-runner is ready.\n"},
-			expectReady: true,
+			name:           "multiple markers",
+			writes:         []string{"step-runner is listening on socket /tmp/first.sock\nstep-runner is listening on socket /tmp/second.sock\n"},
+			expectReady:    true,
+			expectedSocket: "/tmp/first.sock",
 		},
 		{
 			name:        "no match",
@@ -56,7 +63,7 @@ func TestReadyWriter(t *testing.T) {
 		},
 		{
 			name:        "partial match only",
-			writes:      []string{"step-runner is"},
+			writes:      []string{"step-runner is ready. socket:"},
 			expectReady: false,
 		},
 		{
@@ -77,14 +84,20 @@ func TestReadyWriter(t *testing.T) {
 			}
 
 			select {
-			case <-ready:
+			case socket, ok := <-ready:
 				if !tt.expectReady {
-					t.Fatal("expected channel to be closed")
+					t.Fatal("expected channel to be open")
 				}
+				require.True(t, ok, "expected channel to be closed after write")
+				assert.Equal(t, tt.expectedSocket, socket)
 			default:
 				if tt.expectReady {
 					t.Fatal("expected channel to be closed")
 				}
+			}
+			if tt.expectReady {
+				_, ok := <-ready
+				require.False(t, ok, "expected channel to be closed after first read")
 			}
 
 			expected := strings.Join(tt.writes, "")
