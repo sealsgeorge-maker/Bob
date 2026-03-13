@@ -1144,5 +1144,3 @@ func TestPausePodManager_Heartbeat(t *testing.T) {
 	// Verify internal tracking was updated
 	assert.False(t, manager.lastHeartbeat.IsZero())
 }
-
-
