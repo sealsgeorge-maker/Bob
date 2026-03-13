@@ -545,13 +545,22 @@ description: "Low priority class for runner pause pods"
 ### Required RBAC permissions
 
 When pause pods are configured, the runner service account requires additional
-permissions to manage Deployments:
+permissions to manage Deployments and PriorityClasses:
 
 ```yaml
 - apiGroups: ["apps"]
   resources: ["deployments"]
   verbs: ["get", "list", "create", "update", "delete"]
+- apiGroups: ["scheduling.k8s.io"]
+  resources: ["priorityclasses"]
+  verbs: ["get", "create"]
 ```
+
+NOTE:
+`PriorityClass` is a cluster-scoped resource. A namespaced `Role` and
+`RoleBinding` are not sufficient — you must use a `ClusterRole` and
+`ClusterRoleBinding` to grant the `scheduling.k8s.io/priorityclasses`
+permissions.
 
 ## Configure the executor service account
 
