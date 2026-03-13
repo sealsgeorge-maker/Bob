@@ -365,7 +365,7 @@ This approach allows developers to optimize resource usage per job while maintai
 | `logs_base_dir`                               | Base directory to be prepended to the generated path to store build logs. For more information, see [Change the base directory for build logs and scripts](#change-the-base-directory-for-build-logs-and-scripts). |
 | `scripts_base_dir`                            | Base directory to be prepended to the generated path to store build scripts. For more information, see [Change the base directory for build logs and scripts](#change-the-base-directory-for-build-logs-and-scripts). |
 | `print_pod_warning_events`                    | When enabled, this feature retrieves all warning events associated with the pod when jobs fail. This functionality is enabled by default and requires a service account with at least [`events: list` permissions](#configure-runner-api-permissions). |
-| `pod_disruption_budget`                       | When enabled, a [PodDisruptionBudget](https://kubernetes.io/docs/tasks/run-application/configure-pdb/) is created for each job pod to prevent eviction during voluntary disruptions such as node drains and cluster upgrades. Disabled by default. Requires a service account with [`poddisruptionbudgets` permissions](#configure-runner-api-permissions). |
+| `pod_disruption_budget`                       | When enabled, a [`PodDisruptionBudget`](https://kubernetes.io/docs/tasks/run-application/configure-pdb/) is created for each job pod to prevent eviction during voluntary disruptions such as node drains and cluster upgrades. Disabled by default. Requires a service account with [`poddisruptionbudgets` permissions](#configure-runner-api-permissions). |
 
 ### Configuration example
 
@@ -489,10 +489,10 @@ ensures the pod is terminated only when it expired.
 {{< /history >}}
 
 To protect job pods from [voluntary disruptions](https://kubernetes.io/docs/concepts/workloads/pods/disruptions/#voluntary-and-involuntary-disruptions)
-like node drains and cluster upgrades, enable the `pod_disruption_budget` option.
+like node drains and cluster upgrades, turn on the `pod_disruption_budget` option.
 
-When enabled, a [PodDisruptionBudget](https://kubernetes.io/docs/tasks/run-application/configure-pdb/) (PDB)
-is created for each job pod with `minAvailable: 1`. This prevents the Kubernetes
+When turned on, this setting creates a [`PodDisruptionBudget`](https://kubernetes.io/docs/tasks/run-application/configure-pdb/)
+for each job pod with `minAvailable: 1`. This action prevents the Kubernetes
 eviction API from evicting the pod during voluntary disruptions.
 
 ```toml
@@ -500,19 +500,15 @@ eviction API from evicting the pod during voluntary disruptions.
   pod_disruption_budget = true
 ```
 
-The PDB:
+The `PodDisruptionBudget`:
 
-- Is automatically deleted when the job pod is deleted (via Kubernetes owner references).
-- Does not protect against involuntary disruptions (node failures, out-of-memory kills).
-- Requires additional RBAC permissions. See [Configure runner API permissions](#configure-runner-api-permissions).
+- Is automatically deleted when the job pod is deleted through Kubernetes owner references.
+- Does not protect against involuntary disruptions like node failures or out-of-memory kills.
+- Requires additional RBAC permissions. For detail, see [Configure runner API permissions](#configure-runner-api-permissions).
 
-{{< alert type="warning" >}}
-
-Enabling PDBs may cause node drains to hang if a job is running. Ensure your
-cluster upgrade strategy accounts for this, or use job timeouts to limit
-how long a job can run.
-
-{{< /alert >}}
+> [!warning]
+> Turning on `PodDisruptionBudget` may cause node drains to hang if a job is running. Ensure your cluster upgrade
+> strategy accounts for potential node drain delays, or use job timeouts to limit how long a job can run.
 
 ### Overwrite pod tolerations
 
