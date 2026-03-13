@@ -727,8 +727,8 @@ type KubernetesConfig struct {
 type KubernetesAutoscalerConfig struct {
 	// MaxPausePods is the maximum number of pause pods that can be created. 0 means unlimited.
 	MaxPausePods int `toml:"max_pause_pods,omitempty" json:"max_pause_pods,omitempty" description:"Maximum number of pause pods to create. 0 means unlimited."`
-	// PausePodImage is the image to use for pause pods. Defaults to registry.k8s.io/pause:3.9.
-	PausePodImage string `toml:"pause_pod_image,omitempty" json:"pause_pod_image,omitempty" description:"Image to use for pause pods. Defaults to registry.k8s.io/pause:3.9."`
+	// PausePodImage is the image to use for pause pods. Defaults to registry.k8s.io/pause:3.10.
+	PausePodImage string `toml:"pause_pod_image,omitempty" json:"pause_pod_image,omitempty" description:"Image to use for pause pods. Defaults to registry.k8s.io/pause:3.10."`
 	// PausePodPriorityClassName is the priority class for pause pods. Should be lower than job pods.
 	PausePodPriorityClassName string `toml:"pause_pod_priority_class_name,omitempty" json:"pause_pod_priority_class_name,omitempty" description:"Priority class for pause pods. Should be lower priority than job pods to enable preemption."`
 	// Policy defines the scaling policies for pause pods.
