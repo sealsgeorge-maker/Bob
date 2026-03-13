@@ -131,3 +131,82 @@ func TestProvider_Acquire_NoAutoscalerConfig(t *testing.T) {
 
 	mockProvider.AssertExpectations(t)
 }
+
+func TestProvider_ConfigReload_ReplacesManager(t *testing.T) {
+	mockProvider := &mockExecutorProvider{}
+	mockProvider.On("Acquire", mock.Anything).Return(nil, nil)
+
+	provider := NewProvider(mockProvider)
+
+	provider.newKubeClient = func(*restclient.Config) (kubernetes.Interface, error) {
+		return fake.NewClientset(), nil
+	}
+	provider.getKubeConfig = func(*common.KubernetesConfig) (*restclient.Config, error) {
+		return &restclient.Config{}, nil
+	}
+
+	configTime1 := time.Now()
+	config := &common.RunnerConfig{
+		RunnerCredentials: common.RunnerCredentials{
+			Token: "test-token",
+		},
+		RunnerSettings: common.RunnerSettings{
+			Kubernetes: &common.KubernetesConfig{
+				Namespace: "default",
+				Autoscaler: &common.KubernetesAutoscalerConfig{
+					Policy: []common.AutoscalerPolicyConfig{
+						{
+							IdleCount: 2,
+							Periods:   []string{"* * * * *"},
+						},
+					},
+				},
+			},
+		},
+		ConfigLoadedAt: configTime1,
+	}
+
+	// First acquire creates a manager
+	_, err := provider.Acquire(config)
+	require.NoError(t, err)
+
+	manager1 := provider.GetManager(config)
+	require.NotNil(t, manager1)
+
+	// Same config timestamp - should reuse same manager
+	_, err = provider.Acquire(config)
+	require.NoError(t, err)
+
+	manager1Again := provider.GetManager(config)
+	assert.Same(t, manager1, manager1Again, "same config should reuse manager")
+
+	// Simulate config reload with new timestamp
+	config2 := &common.RunnerConfig{
+		RunnerCredentials: common.RunnerCredentials{
+			Token: "test-token",
+		},
+		RunnerSettings: common.RunnerSettings{
+			Kubernetes: &common.KubernetesConfig{
+				Namespace: "default",
+				Autoscaler: &common.KubernetesAutoscalerConfig{
+					Policy: []common.AutoscalerPolicyConfig{
+						{
+							IdleCount: 5,
+							Periods:   []string{"* * * * *"},
+						},
+					},
+				},
+			},
+		},
+		ConfigLoadedAt: configTime1.Add(1 * time.Second),
+	}
+
+	_, err = provider.Acquire(config2)
+	require.NoError(t, err)
+
+	manager2 := provider.GetManager(config2)
+	require.NotNil(t, manager2)
+	assert.NotSame(t, manager1, manager2, "config reload should create new manager")
+
+	mockProvider.AssertExpectations(t)
+}
