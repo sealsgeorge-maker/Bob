@@ -2,6 +2,9 @@ package autoscaler
 
 import "github.com/prometheus/client_golang/prometheus"
 
+// Standard label names, consistent with other runner metrics.
+var metricLabels = []string{"runner", "runner_name", "system_id"}
+
 // Metrics for the Kubernetes pause pod autoscaler.
 type Metrics struct {
 	desiredPods     *prometheus.GaugeVec
@@ -18,28 +21,28 @@ func NewMetrics() *Metrics {
 				Name: "gitlab_runner_kubernetes_autoscaler_pause_pods_desired",
 				Help: "The desired number of pause pods based on current policy.",
 			},
-			[]string{"runner"},
+			metricLabels,
 		),
 		currentPods: prometheus.NewGaugeVec(
 			prometheus.GaugeOpts{
 				Name: "gitlab_runner_kubernetes_autoscaler_pause_pods_current",
 				Help: "The current number of pause pods.",
 			},
-			[]string{"runner"},
+			metricLabels,
 		),
 		reconcileErrors: prometheus.NewCounterVec(
 			prometheus.CounterOpts{
 				Name: "gitlab_runner_kubernetes_autoscaler_reconcile_errors_total",
 				Help: "Total number of reconciliation errors.",
 			},
-			[]string{"runner", "reason"},
+			append(append([]string{}, metricLabels...), "reason"),
 		),
 		scaleOperations: prometheus.NewCounterVec(
 			prometheus.CounterOpts{
 				Name: "gitlab_runner_kubernetes_autoscaler_scale_operations_total",
 				Help: "Total number of scale operations performed.",
 			},
-			[]string{"runner", "direction"}, // direction: up, down
+			append(append([]string{}, metricLabels...), "direction"), // direction: up, down
 		),
 	}
 }
@@ -61,26 +64,26 @@ func (m *Metrics) Collect(ch chan<- prometheus.Metric) {
 }
 
 // SetDesiredPods sets the desired pods gauge.
-func (m *Metrics) SetDesiredPods(runner string, count int32) {
-	m.desiredPods.WithLabelValues(runner).Set(float64(count))
+func (m *Metrics) SetDesiredPods(runner, runnerName, systemID string, count int32) {
+	m.desiredPods.WithLabelValues(runner, runnerName, systemID).Set(float64(count))
 }
 
 // SetCurrentPods sets the current pods gauge.
-func (m *Metrics) SetCurrentPods(runner string, count int32) {
-	m.currentPods.WithLabelValues(runner).Set(float64(count))
+func (m *Metrics) SetCurrentPods(runner, runnerName, systemID string, count int32) {
+	m.currentPods.WithLabelValues(runner, runnerName, systemID).Set(float64(count))
 }
 
 // IncReconcileErrors increments the reconcile errors counter.
-func (m *Metrics) IncReconcileErrors(runner, reason string) {
-	m.reconcileErrors.WithLabelValues(runner, reason).Inc()
+func (m *Metrics) IncReconcileErrors(runner, runnerName, systemID, reason string) {
+	m.reconcileErrors.WithLabelValues(runner, runnerName, systemID, reason).Inc()
 }
 
 // IncScaleUp increments the scale up counter.
-func (m *Metrics) IncScaleUp(runner string) {
-	m.scaleOperations.WithLabelValues(runner, "up").Inc()
+func (m *Metrics) IncScaleUp(runner, runnerName, systemID string) {
+	m.scaleOperations.WithLabelValues(runner, runnerName, systemID, "up").Inc()
 }
 
 // IncScaleDown increments the scale down counter.
-func (m *Metrics) IncScaleDown(runner string) {
-	m.scaleOperations.WithLabelValues(runner, "down").Inc()
+func (m *Metrics) IncScaleDown(runner, runnerName, systemID string) {
+	m.scaleOperations.WithLabelValues(runner, runnerName, systemID, "down").Inc()
 }

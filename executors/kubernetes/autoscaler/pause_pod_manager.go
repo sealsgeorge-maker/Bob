@@ -58,6 +58,8 @@ type PausePodManagerConfig struct {
 	Namespace string
 	// RunnerID is the short runner token identifier.
 	RunnerID string
+	// RunnerName is the human-readable name of the runner worker.
+	RunnerName string
 	// SystemID uniquely identifies this runner instance.
 	SystemID string
 	// MaxPausePods limits the number of pause pods. 0 means unlimited.
@@ -198,7 +200,7 @@ func (m *PausePodManager) reconcile(ctx context.Context) {
 	if err != nil {
 		log.WithError(err).Error("Failed to get pause pod deployment")
 		if m.metrics != nil {
-			m.metrics.IncReconcileErrors(m.config.RunnerID, "get_deployment")
+			m.metrics.IncReconcileErrors(m.config.RunnerID, m.config.RunnerName, m.config.SystemID, "get_deployment")
 		}
 		return
 	}
@@ -215,14 +217,14 @@ func (m *PausePodManager) reconcile(ctx context.Context) {
 	}).Debug("Reconciling pause pod deployment")
 
 	if m.metrics != nil {
-		m.metrics.SetCurrentPods(m.config.RunnerID, currentReplicas)
-		m.metrics.SetDesiredPods(m.config.RunnerID, desiredReplicas)
+		m.metrics.SetCurrentPods(m.config.RunnerID, m.config.RunnerName, m.config.SystemID, currentReplicas)
+		m.metrics.SetDesiredPods(m.config.RunnerID, m.config.RunnerName, m.config.SystemID, desiredReplicas)
 	}
 
 	if err := m.applyDesiredState(ctx, deploymentExists, currentReplicas, targetReplicas); err != nil {
 		log.WithError(err).Error("Failed to apply desired deployment state")
 		if m.metrics != nil {
-			m.metrics.IncReconcileErrors(m.config.RunnerID, "apply_state")
+			m.metrics.IncReconcileErrors(m.config.RunnerID, m.config.RunnerName, m.config.SystemID, "apply_state")
 		}
 		return
 	}
@@ -301,7 +303,7 @@ func (m *PausePodManager) applyDesiredState(ctx context.Context, exists bool, cu
 	if !exists {
 		if desired > 0 {
 			if m.metrics != nil {
-				m.metrics.IncScaleUp(m.config.RunnerID)
+				m.metrics.IncScaleUp(m.config.RunnerID, m.config.RunnerName, m.config.SystemID)
 			}
 			return m.createDeployment(ctx, desired)
 		}
@@ -310,14 +312,14 @@ func (m *PausePodManager) applyDesiredState(ctx context.Context, exists bool, cu
 
 	if current < desired {
 		if m.metrics != nil {
-			m.metrics.IncScaleUp(m.config.RunnerID)
+			m.metrics.IncScaleUp(m.config.RunnerID, m.config.RunnerName, m.config.SystemID)
 		}
 		return m.updateDeploymentReplicas(ctx, desired)
 	}
 
 	if current > desired {
 		if m.metrics != nil {
-			m.metrics.IncScaleDown(m.config.RunnerID)
+			m.metrics.IncScaleDown(m.config.RunnerID, m.config.RunnerName, m.config.SystemID)
 		}
 		return m.updateDeploymentReplicas(ctx, desired)
 	}
