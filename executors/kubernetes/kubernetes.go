@@ -1056,6 +1056,14 @@ func (s *executor) buildInitContainers() ([]api.Container, error) {
 		initContainers = append(initContainers, permissionsInitContainer)
 	}
 
+	if s.Build.UseNativeSteps() {
+		bootstrap, err := s.buildStepsBootstrapInitContainer()
+		if err != nil {
+			return nil, fmt.Errorf("building steps bootstrap init container: %w", err)
+		}
+		initContainers = append(initContainers, bootstrap)
+	}
+
 	return initContainers, nil
 }
 
@@ -2662,7 +2670,11 @@ func (s *executor) getContainerCommand(containerName string) ([]string, error) {
 			return nil, fmt.Errorf("retrieving shell: %w", err)
 		}
 
-		return shell.GetEntrypointCommand(*s.Shell(), s.getStartupProbeFile()), nil
+		command = shell.GetEntrypointCommand(*s.Shell(), s.getStartupProbeFile())
+	}
+
+	if s.Build.UseNativeSteps() && containerName == buildContainerName {
+		return append([]string{s.stepsRunnerBinaryPath(), "steps", "serve"}, command...), nil
 	}
 
 	if !s.Build.IsFeatureFlagOn(featureflags.UseDumbInitWithKubernetesExecutor) {
@@ -3504,7 +3516,14 @@ func (s *executor) waitForServices(ctx context.Context) error {
 	if portArgs == "" {
 		return nil
 	}
+
 	command := "gitlab-runner-helper health-check " + portArgs
+	containerName := helperContainerName
+
+	if s.Build.UseNativeSteps() {
+		command = s.stepsRunnerBinaryPath() + " health-check " + portArgs
+		containerName = buildContainerName
+	}
 
 	var err error
 	if s.Build.IsFeatureFlagOn(featureflags.UseLegacyKubernetesExecutionStrategy) {
@@ -3523,7 +3542,7 @@ func (s *executor) waitForServices(ctx context.Context) error {
 	defer stderr.Close()
 
 	select {
-	case err := <-s.runInContainerWithExec(ctx, helperContainerName, s.BuildShell.DockerCommand, command, stdout, stderr):
+	case err := <-s.runInContainerWithExec(ctx, containerName, s.BuildShell.DockerCommand, command, stdout, stderr):
 		s.BuildLogger.Debugln(fmt.Sprintf("Container helper exited with error: %v", err))
 		var exitError exec.CodeExitError
 		if err != nil && errors.As(err, &exitError) {
@@ -3622,6 +3641,7 @@ func featuresFn(features *common.FeaturesInfo) {
 	features.Session = true
 	features.Terminal = true
 	features.Variables = true
+	features.NativeStepsIntegration = true
 }
 
 func NewProvider() common.ExecutorProvider {
