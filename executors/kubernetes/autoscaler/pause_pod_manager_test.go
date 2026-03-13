@@ -12,6 +12,7 @@ import (
 	"github.com/stretchr/testify/require"
 	appsv1 "k8s.io/api/apps/v1"
 	api "k8s.io/api/core/v1"
+	schedulingv1 "k8s.io/api/scheduling/v1"
 	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/client-go/kubernetes/fake"
@@ -869,3 +870,279 @@ func TestCleanupOrphanedDeployments(t *testing.T) {
 		})
 	}
 }
+
+func TestPausePodManager_CalculateDesiredReplicas_ScaleFactor(t *testing.T) {
+	client := fake.NewClientset()
+	log := logrus.NewEntry(logrus.New())
+
+	config := PausePodManagerConfig{
+		Namespace: "default",
+		RunnerID:  "test-runner",
+		SystemID:  "s_testsystem",
+		Policies: PolicyList{
+			{Periods: []string{"* * * * *"}, IdleCount: 2, ScaleFactor: 0.5},
+		},
+	}
+
+	manager, err := NewPausePodManager(client, config, log, nil)
+	require.NoError(t, err)
+
+	policy := config.Policies[0]
+
+	// No active jobs: desired = max(idle_count=2, 0*0.5=0) = 2
+	manager.SetActiveJobs(0)
+	assert.Equal(t, int32(2), manager.calculateDesiredReplicas(policy))
+
+	// 3 active jobs: desired = max(2, ceil(3*0.5)=2) = 2
+	manager.SetActiveJobs(3)
+	assert.Equal(t, int32(2), manager.calculateDesiredReplicas(policy))
+
+	// 10 active jobs: desired = max(2, ceil(10*0.5)=5) = 5
+	manager.SetActiveJobs(10)
+	assert.Equal(t, int32(5), manager.calculateDesiredReplicas(policy))
+
+	// 1 active job: desired = max(2, ceil(1*0.5)=1) = 2
+	manager.SetActiveJobs(1)
+	assert.Equal(t, int32(2), manager.calculateDesiredReplicas(policy))
+}
+
+func TestPausePodManager_CalculateDesiredReplicas_ScaleFactorLimit(t *testing.T) {
+	client := fake.NewClientset()
+	log := logrus.NewEntry(logrus.New())
+
+	config := PausePodManagerConfig{
+		Namespace: "default",
+		RunnerID:  "test-runner",
+		SystemID:  "s_testsystem",
+		Policies: PolicyList{
+			{Periods: []string{"* * * * *"}, IdleCount: 2, ScaleFactor: 0.5, ScaleFactorLimit: 4},
+		},
+	}
+
+	manager, err := NewPausePodManager(client, config, log, nil)
+	require.NoError(t, err)
+
+	policy := config.Policies[0]
+
+	// 10 active jobs: scaled = ceil(10*0.5) = 5, capped at limit 4. desired = max(2, 4) = 4
+	manager.SetActiveJobs(10)
+	assert.Equal(t, int32(4), manager.calculateDesiredReplicas(policy))
+
+	// 100 active jobs: scaled = ceil(100*0.5) = 50, capped at 4. desired = max(2, 4) = 4
+	manager.SetActiveJobs(100)
+	assert.Equal(t, int32(4), manager.calculateDesiredReplicas(policy))
+
+	// 3 active jobs: scaled = ceil(3*0.5) = 2, under limit. desired = max(2, 2) = 2
+	manager.SetActiveJobs(3)
+	assert.Equal(t, int32(2), manager.calculateDesiredReplicas(policy))
+}
+
+func TestPausePodManager_CalculateDesiredReplicas_MaxPausePods(t *testing.T) {
+	client := fake.NewClientset()
+	log := logrus.NewEntry(logrus.New())
+
+	config := PausePodManagerConfig{
+		Namespace:    "default",
+		RunnerID:     "test-runner",
+		SystemID:     "s_testsystem",
+		MaxPausePods: 3,
+		Policies: PolicyList{
+			{Periods: []string{"* * * * *"}, IdleCount: 5},
+		},
+	}
+
+	manager, err := NewPausePodManager(client, config, log, nil)
+	require.NoError(t, err)
+
+	policy := config.Policies[0]
+
+	// idle_count=5 but max_pause_pods=3, should be capped
+	assert.Equal(t, int32(3), manager.calculateDesiredReplicas(policy))
+}
+
+func TestPausePodManager_CalculateDesiredReplicas_MaxPausePods_WithScaleFactor(t *testing.T) {
+	client := fake.NewClientset()
+	log := logrus.NewEntry(logrus.New())
+
+	config := PausePodManagerConfig{
+		Namespace:    "default",
+		RunnerID:     "test-runner",
+		SystemID:     "s_testsystem",
+		MaxPausePods: 6,
+		Policies: PolicyList{
+			{Periods: []string{"* * * * *"}, IdleCount: 2, ScaleFactor: 0.5},
+		},
+	}
+
+	manager, err := NewPausePodManager(client, config, log, nil)
+	require.NoError(t, err)
+
+	policy := config.Policies[0]
+
+	// 20 active jobs: scaled = ceil(20*0.5) = 10, capped by max_pause_pods=6
+	manager.SetActiveJobs(20)
+	assert.Equal(t, int32(6), manager.calculateDesiredReplicas(policy))
+
+	// 4 active jobs: scaled = ceil(4*0.5) = 2, desired = max(2,2) = 2, under max
+	manager.SetActiveJobs(4)
+	assert.Equal(t, int32(2), manager.calculateDesiredReplicas(policy))
+}
+
+func TestPausePodManager_EnsurePriorityClass_Creates(t *testing.T) {
+	client := fake.NewClientset()
+	log := logrus.NewEntry(logrus.New())
+
+	config := PausePodManagerConfig{
+		Namespace:         "default",
+		RunnerID:          "test-runner",
+		SystemID:          "s_testsystem",
+		PriorityClassName: DefaultPriorityClassName,
+	}
+
+	manager, err := NewPausePodManager(client, config, log, nil)
+	require.NoError(t, err)
+
+	ctx := t.Context()
+
+	// Should create the PriorityClass
+	err = manager.ensurePriorityClass(ctx)
+	require.NoError(t, err)
+
+	// Verify it was created
+	pc, err := client.SchedulingV1().PriorityClasses().Get(ctx, DefaultPriorityClassName, metav1.GetOptions{})
+	require.NoError(t, err)
+	assert.Equal(t, int32(DefaultPriorityClassValue), pc.Value)
+	assert.False(t, pc.GlobalDefault)
+}
+
+func TestPausePodManager_EnsurePriorityClass_AlreadyExists(t *testing.T) {
+	// Pre-create the PriorityClass
+	existingPC := &schedulingv1.PriorityClass{
+		ObjectMeta: metav1.ObjectMeta{
+			Name: DefaultPriorityClassName,
+		},
+		Value:         DefaultPriorityClassValue,
+		GlobalDefault: false,
+	}
+	client := fake.NewClientset(existingPC)
+	log := logrus.NewEntry(logrus.New())
+
+	config := PausePodManagerConfig{
+		Namespace:         "default",
+		RunnerID:          "test-runner",
+		SystemID:          "s_testsystem",
+		PriorityClassName: DefaultPriorityClassName,
+	}
+
+	manager, err := NewPausePodManager(client, config, log, nil)
+	require.NoError(t, err)
+
+	ctx := t.Context()
+
+	// Should succeed without error (no-op)
+	err = manager.ensurePriorityClass(ctx)
+	require.NoError(t, err)
+
+	// PriorityClass should still exist with original values
+	pc, err := client.SchedulingV1().PriorityClasses().Get(ctx, DefaultPriorityClassName, metav1.GetOptions{})
+	require.NoError(t, err)
+	assert.Equal(t, int32(DefaultPriorityClassValue), pc.Value)
+}
+
+func TestPausePodManager_EnsurePriorityClass_CustomNameSkipsCreation(t *testing.T) {
+	client := fake.NewClientset()
+	log := logrus.NewEntry(logrus.New())
+
+	config := PausePodManagerConfig{
+		Namespace:         "default",
+		RunnerID:          "test-runner",
+		SystemID:          "s_testsystem",
+		PriorityClassName: "my-custom-priority",
+	}
+
+	manager, err := NewPausePodManager(client, config, log, nil)
+	require.NoError(t, err)
+
+	ctx := t.Context()
+
+	// Should not create anything
+	err = manager.ensurePriorityClass(ctx)
+	require.NoError(t, err)
+
+	// Default PriorityClass should not exist
+	_, err = client.SchedulingV1().PriorityClasses().Get(ctx, DefaultPriorityClassName, metav1.GetOptions{})
+	assert.Error(t, err)
+}
+
+func TestPausePodManager_Heartbeat(t *testing.T) {
+	// Create a deployment so heartbeat has something to update
+	replicas := int32(2)
+	existingDeployment := &appsv1.Deployment{
+		ObjectMeta: metav1.ObjectMeta{
+			Name:      "runner-pause-test-runner-stestsystem",
+			Namespace: "default",
+			Labels: map[string]string{
+				PausePodLabel: PausePodLabelValue,
+				RunnerIDLabel: "test-runner",
+			},
+			Annotations: map[string]string{
+				HeartbeatAnnotation: time.Now().Add(-2 * time.Hour).UTC().Format(time.RFC3339),
+			},
+		},
+		Spec: appsv1.DeploymentSpec{
+			Replicas: &replicas,
+			Selector: &metav1.LabelSelector{
+				MatchLabels: map[string]string{
+					PausePodLabel: PausePodLabelValue,
+					RunnerIDLabel: "test-runner",
+				},
+			},
+			Template: api.PodTemplateSpec{
+				ObjectMeta: metav1.ObjectMeta{
+					Labels: map[string]string{
+						PausePodLabel: PausePodLabelValue,
+						RunnerIDLabel: "test-runner",
+					},
+				},
+				Spec: api.PodSpec{
+					Containers: []api.Container{{Name: "pause", Image: DefaultPausePodImage}},
+				},
+			},
+		},
+	}
+
+	client := fake.NewClientset(existingDeployment)
+	log := logrus.NewEntry(logrus.New())
+
+	config := PausePodManagerConfig{
+		Namespace: "default",
+		RunnerID:  "test-runner",
+		SystemID:  "s_testsystem",
+	}
+
+	manager, err := NewPausePodManager(client, config, log, nil)
+	require.NoError(t, err)
+
+	ctx := t.Context()
+
+	before := time.Now()
+	err = manager.updateHeartbeat(ctx)
+	require.NoError(t, err)
+
+	// Verify annotation was updated
+	deployment, err := client.AppsV1().Deployments("default").Get(ctx, "runner-pause-test-runner-stestsystem", metav1.GetOptions{})
+	require.NoError(t, err)
+
+	heartbeatStr := deployment.Annotations[HeartbeatAnnotation]
+	require.NotEmpty(t, heartbeatStr)
+
+	heartbeatTime, err := time.Parse(time.RFC3339, heartbeatStr)
+	require.NoError(t, err)
+	assert.False(t, heartbeatTime.Before(before.UTC().Truncate(time.Second)),
+		"heartbeat should be at or after test start")
+
+	// Verify internal tracking was updated
+	assert.False(t, manager.lastHeartbeat.IsZero())
+}
+
+
