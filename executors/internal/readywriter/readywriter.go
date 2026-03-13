@@ -7,6 +7,8 @@ import (
 	"sync"
 )
 
+const maxSocketLen = 4 * 1024
+
 var readyMarker = []byte("step-runner is listening on socket ")
 
 type readyWriter struct {
@@ -56,6 +58,11 @@ func (rw *readyWriter) Write(p []byte) (int, error) {
 		if rw.matched == len(readyMarker) {
 			if b == '\n' {
 				rw.close(true)
+				rw.matched = -1
+				return n, err
+			}
+			if rw.socket.Len() >= maxSocketLen {
+				rw.close(false)
 				rw.matched = -1
 				return n, err
 			}
