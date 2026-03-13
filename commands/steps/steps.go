@@ -134,7 +134,6 @@ func Serve(ctx context.Context, sockPath string, ioStreams IOStreams, cmdAndArgs
 			select {
 			case err := <-stdinCheck:
 				if errors.Is(err, io.EOF) {
-					<-ctx.Done()
 					return nil
 				}
 			case <-ctx.Done():
