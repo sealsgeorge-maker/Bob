@@ -7,7 +7,6 @@ import (
 	"io"
 	"path"
 	"strings"
-	"sync"
 
 	"github.com/docker/docker/api/types"
 	"github.com/docker/docker/api/types/container"
@@ -16,6 +15,7 @@ import (
 	"gitlab.com/gitlab-org/gitlab-runner/common"
 	"gitlab.com/gitlab-org/gitlab-runner/common/buildlogger"
 	"gitlab.com/gitlab-org/gitlab-runner/executors/docker/internal/omitwriter"
+	"gitlab.com/gitlab-org/gitlab-runner/executors/internal/readywriter"
 	"gitlab.com/gitlab-org/gitlab-runner/steps"
 )
 
@@ -79,7 +79,7 @@ func (s *commandExecutor) Connect(ctx context.Context) (func() (io.ReadWriteClos
 		return nil, fmt.Errorf("connect container start: %w", err)
 	}
 
-	readyWriter, readyCh := newReadyWriter(initCtx, stderr)
+	readyWriter, readyCh := readywriter.New(initCtx, stderr)
 
 	// stream container log to job
 	go func() {
@@ -257,74 +257,4 @@ func (e *executor) bootstrap() error {
 	}
 
 	return nil
-}
-
-var readyMarker = []byte("step-runner is listening on socket ")
-
-// readyWriter signals on a channel when readyMarker has been written to the
-// writer and is used to detect that the step-runner is ready for connections.
-type readyWriter struct {
-	io.Writer
-	ctx     context.Context
-	ready   chan string
-	matched int
-	socket  bytes.Buffer
-	once    sync.Once
-}
-
-func newReadyWriter(ctx context.Context, w io.Writer) (io.Writer, <-chan string) {
-	ch := make(chan string, 1)
-	rw := &readyWriter{Writer: w, ctx: ctx, ready: ch}
-	go func() {
-		<-ctx.Done()
-		rw.close(false)
-	}()
-	return rw, ch
-}
-
-func (rw *readyWriter) close(sendSocket bool) {
-	rw.once.Do(func() {
-		if sendSocket {
-			rw.ready <- rw.socket.String()
-		}
-		close(rw.ready)
-	})
-}
-
-func (rw *readyWriter) Write(p []byte) (int, error) {
-	n, err := rw.Writer.Write(p)
-	if rw.matched < 0 || n == 0 {
-		return n, err
-	}
-
-	data := p[:n]
-	if rw.matched == 0 {
-		if idx := bytes.IndexByte(data, readyMarker[0]); idx >= 0 {
-			data = data[idx:]
-		} else {
-			return n, err
-		}
-	}
-
-	for _, b := range data {
-		if rw.matched == len(readyMarker) {
-			if b == '\n' {
-				rw.close(true)
-				rw.matched = -1
-				return n, err
-			}
-			rw.socket.WriteByte(b)
-			continue
-		}
-
-		switch b {
-		case readyMarker[rw.matched]:
-			rw.matched++
-		case readyMarker[0]:
-			rw.matched = 1
-		default:
-			rw.matched = 0
-		}
-	}
-	return n, err
 }

@@ -1,6 +1,6 @@
 //go:build !integration
 
-package docker
+package readywriter_test
 
 import (
 	"bytes"
@@ -11,6 +11,7 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"gitlab.com/gitlab-org/gitlab-runner/executors/internal/readywriter"
 )
 
 func TestReadyWriter(t *testing.T) {
@@ -76,7 +77,7 @@ func TestReadyWriter(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			var buf bytes.Buffer
-			w, ready := newReadyWriter(t.Context(), &buf)
+			w, ready := readywriter.New(t.Context(), &buf)
 
 			for _, s := range tt.writes {
 				_, err := w.Write([]byte(s))
@@ -109,7 +110,7 @@ func TestReadyWriter(t *testing.T) {
 func TestReadyWriter_ContextCancellation(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	var buf bytes.Buffer
-	_, ready := newReadyWriter(ctx, &buf)
+	_, ready := readywriter.New(ctx, &buf)
 
 	cancel()
 
