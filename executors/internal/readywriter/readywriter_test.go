@@ -107,6 +107,27 @@ func TestReadyWriter(t *testing.T) {
 	}
 }
 
+func TestReadyWriter_SocketLengthLimit(t *testing.T) {
+	var buf bytes.Buffer
+	w, ready := readywriter.New(t.Context(), &buf)
+
+	marker := "step-runner is listening on socket "
+	_, err := w.Write([]byte(marker))
+	require.NoError(t, err)
+
+	longPath := strings.Repeat("a", 4*1024+1)
+	_, err = w.Write([]byte(longPath))
+	require.NoError(t, err)
+
+	select {
+	case socket, ok := <-ready:
+		assert.False(t, ok, "expected channel to be closed without sending")
+		assert.Empty(t, socket)
+	default:
+		t.Fatal("expected channel to be closed after exceeding max socket length")
+	}
+}
+
 func TestReadyWriter_ContextCancellation(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	var buf bytes.Buffer
