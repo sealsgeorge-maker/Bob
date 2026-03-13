@@ -76,6 +76,29 @@ func TestRegisterCustomMappedDockerCacheVolume(t *testing.T) {
 	assert.Equal(t, "/my/cache:/cache", s.Docker.Volumes[0])
 }
 
+func TestRegisterCustomMappedDockerCacheVolumeWithMode(t *testing.T) {
+	s := setupDockerRegisterCommand(&common.DockerConfig{
+		Volumes: []string{"/my/cache:/cache:rw"},
+	})
+
+	s.askDocker()
+
+	assert.Equal(t, 1, len(s.Docker.Volumes))
+	assert.Equal(t, "/my/cache:/cache:rw", s.Docker.Volumes[0])
+}
+
+func TestRegisterDestinationSimilarToCache(t *testing.T) {
+	s := setupDockerRegisterCommand(&common.DockerConfig{
+		Volumes: []string{"/my/cache:/cache_backup"},
+	})
+
+	s.askDocker()
+
+	assert.Equal(t, 2, len(s.Docker.Volumes))
+	assert.Equal(t, "/my/cache:/cache_backup", s.Docker.Volumes[0])
+	assert.Equal(t, "/cache", s.Docker.Volumes[1])
+}
+
 func TestConfigTemplate_Enabled(t *testing.T) {
 	tests := map[string]struct {
 		path          string
