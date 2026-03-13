@@ -578,11 +578,8 @@ restrict device access to trusted images in the `myregistry:5000/emulator/*` nam
     "myregistry:5000/emulator/*" = ["/dev/kvm", "/dev/dri"]
 ```
 
-{{< alert type="warning" >}}
-
-The image name `**/*` might expose devices to any image.
-
-{{< /alert >}}
+> [!warning]
+> The image name `**/*` might expose devices to any image.
 
 ## Configure directories for the container build and cache
 
@@ -671,7 +668,8 @@ The `volumes` directive supports the following types of storage:
 
   - `<short-token>`: The shortened version of the runner's token (first 8 letters)
   - `<project-id>`: The ID of the GitLab project
-  - `<concurrency-id>`: The index of the runner (from the list of all runners running a build for the same project concurrently)
+  - `<concurrency-id>`: The index of the runner from the list of all runners that run a build for the same project concurrently (accessible through the
+  `CI_CONCURRENT_PROJECT_ID` [pre-defined variable](https://docs.gitlab.com/ci/variables/predefined_variables/)).
   - `<md5-of-path>`: The MD5 sum of the path within the container
   - `<runner-id-hash>`: The hash for the following data:
     - Runner's token
@@ -703,8 +701,8 @@ If you make the `/builds` directory a host-bound storage, your builds are stored
 `/builds/<short-token>/<concurrent-id>/<namespace>/<project-name>`, where:
 
 - `<short-token>` is a shortened version of the Runner's token (first 8 letters).
-- `<concurrent-id>` is a unique number that identifies the local job ID of the
-  particular runner in context of the project.
+- `<concurrent-id>` is the index of the runner from the list of all runners that run a build for the same project concurrently (accessible through the
+  `CI_CONCURRENT_PROJECT_ID` [pre-defined variable](https://docs.gitlab.com/ci/variables/predefined_variables/)).
 
 ## IPC mode
 
@@ -1048,12 +1046,9 @@ To test whether a Podman runner issue is SELinux-related, temporarily add the fo
     security_opt = ["label:disable"]
 ```
 
-{{< alert type="warning" >}}
-
-This addition turns off SELinux enforcement in the container (which is Docker's default behavior).
-Use this configuration only for testing purposes and not as a permanent solution because it can have security implications.
-
-{{< /alert >}}
+> [!warning]
+> This addition turns off SELinux enforcement in the container (which is Docker's default behavior).
+> Use this configuration only for testing purposes and not as a permanent solution because it can have security implications.
 
 #### Configure SELinux MCS
 
@@ -1067,11 +1062,8 @@ If SELinux blocks some write operations (such as reinitializing an existing Git 
 
 This option does not disable SELinux, but sets the container's MCS level. This approach is more secure than using `label:disable`.
 
-{{< alert type="warning" >}}
-
-Multiple containers that use the same MCS category can access the same files tagged with that category.
-
-{{< /alert >}}
+> [!warning]
+> Multiple containers that use the same MCS category can access the same files tagged with that category.
 
 ## Specify which user runs the job
 
@@ -1303,7 +1295,6 @@ Docker executor:
 - Docker-in-Docker is not supported, because it's
   [not supported](https://github.com/docker-library/docker/issues/49) by
   Docker itself.
-- Interactive web terminals are not supported.
 - Host device mounting not supported.
 - When mounting a volume directory it has to exist, or Docker fails
   to start the container, see

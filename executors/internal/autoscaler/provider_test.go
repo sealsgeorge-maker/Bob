@@ -229,12 +229,12 @@ func TestAcquire(t *testing.T) {
 				// Init fails to create new taskscaler.
 				p.taskscalerNew = mockTaskscalerNew(nil /* wantErr */, true)
 			case afterConfigure:
-				ts.On("ConfigureSchedule", []taskscaler.Schedule{schedule}).Return(fmt.Errorf("test error"))
+				ts.EXPECT().ConfigureSchedule([]taskscaler.Schedule{schedule}).Return(fmt.Errorf("test error"))
 			case afterReserve:
-				ts.On("ConfigureSchedule", []taskscaler.Schedule{schedule}).Return(nil)
+				ts.EXPECT().ConfigureSchedule([]taskscaler.Schedule{schedule}).Return(nil)
 				ts.EXPECT().Reserve(acqRefKey).Return(taskscaler.ErrNoCapacity)
 			default:
-				ts.On("ConfigureSchedule", []taskscaler.Schedule{schedule}).Return(nil)
+				ts.EXPECT().ConfigureSchedule([]taskscaler.Schedule{schedule}).Return(nil)
 				ts.EXPECT().Reserve(acqRefKey).Return(nil)
 			}
 

@@ -63,7 +63,7 @@ func (p *Provider) Collect(ch chan<- prometheus.Metric) {
 func (p *Provider) Init() {}
 
 // Shutdown implements ManagedExecutorProvider.
-func (p *Provider) Shutdown(ctx context.Context) {
+func (p *Provider) Shutdown(ctx context.Context, _ *common.Config) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 
