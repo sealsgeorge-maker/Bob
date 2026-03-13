@@ -13,6 +13,9 @@ import (
 	"gitlab.com/gitlab-org/gitlab-runner/common"
 )
 
+// Compile-time interface assertion.
+var _ common.ManagedExecutorProvider = (*Provider)(nil)
+
 // Provider wraps an ExecutorProvider to add pause pod management.
 type Provider struct {
 	common.ExecutorProvider
