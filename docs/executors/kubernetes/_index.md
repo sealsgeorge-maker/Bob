@@ -425,7 +425,7 @@ concurrent = 4
 {{< details >}}
 {{< history >}}
 
-- Introduced in GitLab Runner 18.9.
+- Introduced in GitLab Runner 18.10.
 
 {{< /history >}}
 {{< /details >}}
