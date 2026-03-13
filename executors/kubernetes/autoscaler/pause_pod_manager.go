@@ -205,8 +205,10 @@ func (m *PausePodManager) reconcile(ctx context.Context) {
 		return
 	}
 
-	desiredReplicas := m.calculateDesiredReplicas()
-	targetReplicas := m.applyScaleDownCooldown(desiredReplicas)
+	now := time.Now()
+	policy := m.config.Policies.Active(now)
+	desiredReplicas := m.calculateDesiredReplicas(policy)
+	targetReplicas := m.applyScaleDownCooldown(desiredReplicas, policy, now)
 	activeJobs := m.getActiveJobs()
 
 	log.WithFields(logrus.Fields{
@@ -250,8 +252,7 @@ func (m *PausePodManager) getCurrentReplicas(ctx context.Context) (int32, bool, 
 	return *deployment.Spec.Replicas, true, nil
 }
 
-func (m *PausePodManager) calculateDesiredReplicas() int32 {
-	policy := m.config.Policies.Active(time.Now())
+func (m *PausePodManager) calculateDesiredReplicas(policy Policy) int32 {
 	desired := policy.IdleCount
 
 	// Apply scale factor if configured
@@ -273,12 +274,9 @@ func (m *PausePodManager) calculateDesiredReplicas() int32 {
 
 // applyScaleDownCooldown applies the idle_time cooldown for scale-down operations.
 // Scale-up is immediate, but scale-down waits for idle_time to prevent thrashing.
-func (m *PausePodManager) applyScaleDownCooldown(desired int32) int32 {
+func (m *PausePodManager) applyScaleDownCooldown(desired int32, policy Policy, now time.Time) int32 {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-
-	policy := m.config.Policies.Active(time.Now())
-	now := time.Now()
 
 	// Scale up is always immediate
 	if desired >= m.lastDesiredReplicas {
