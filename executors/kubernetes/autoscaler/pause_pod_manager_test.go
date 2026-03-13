@@ -686,16 +686,19 @@ func TestApplyScaleDownCooldown(t *testing.T) {
 	manager, err := NewPausePodManager(client, config, log, nil)
 	require.NoError(t, err)
 
+	policy := config.Policies[0]
+	now := time.Now()
+
 	// Initial scale up to 5
-	result := manager.applyScaleDownCooldown(5)
+	result := manager.applyScaleDownCooldown(5, policy, now)
 	assert.Equal(t, int32(5), result)
 
 	// Scale up to 10 should be immediate
-	result = manager.applyScaleDownCooldown(10)
+	result = manager.applyScaleDownCooldown(10, policy, now)
 	assert.Equal(t, int32(10), result)
 
 	// Scale down to 3 should be blocked (cooldown)
-	result = manager.applyScaleDownCooldown(3)
+	result = manager.applyScaleDownCooldown(3, policy, now)
 	assert.Equal(t, int32(10), result, "scale down should be blocked during cooldown")
 
 	// Simulate cooldown expiry
@@ -704,7 +707,7 @@ func TestApplyScaleDownCooldown(t *testing.T) {
 	manager.mu.Unlock()
 
 	// Now scale down should work
-	result = manager.applyScaleDownCooldown(3)
+	result = manager.applyScaleDownCooldown(3, policy, time.Now())
 	assert.Equal(t, int32(3), result, "scale down should work after cooldown")
 }
 
