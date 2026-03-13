@@ -1442,6 +1442,7 @@ func TestSkipBuildStageFeatureFlag(t *testing.T) {
 	s := NewMockShell(t)
 
 	s.On("GetName").Return("skip-build-stage-shell")
+	s.On("IsDefault").Return(false)
 	RegisterShell(s)
 
 	for _, value := range featureFlagValues {
