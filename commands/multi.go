@@ -22,7 +22,8 @@ import (
 	"github.com/prometheus/client_golang/prometheus/promhttp"
 	"github.com/sirupsen/logrus"
 	"github.com/urfave/cli"
-	"gitlab.com/gitlab-org/gitlab-runner/helpers/process"
+	oteltrace "go.opentelemetry.io/otel/trace"
+	"go.opentelemetry.io/otel/trace/noop"
 
 	"gitlab.com/gitlab-org/gitlab-runner/commands/internal/configfile"
 	"gitlab.com/gitlab-org/gitlab-runner/common"
@@ -30,6 +31,7 @@ import (
 	"gitlab.com/gitlab-org/gitlab-runner/helpers"
 	"gitlab.com/gitlab-org/gitlab-runner/helpers/certificate"
 	"gitlab.com/gitlab-org/gitlab-runner/helpers/featureflags"
+	"gitlab.com/gitlab-org/gitlab-runner/helpers/process"
 	prometheus_helper "gitlab.com/gitlab-org/gitlab-runner/helpers/prometheus"
 	"gitlab.com/gitlab-org/gitlab-runner/helpers/sentry"
 	service_helpers "gitlab.com/gitlab-org/gitlab-runner/helpers/service"
@@ -49,6 +51,11 @@ const (
 	workerProcessingFailureOther          = "other"
 	workerProcessingFailureNoFreeExecutor = "no_free_executor"
 	workerProcessingFailureJobFailure     = "job_failure"
+)
+
+const (
+	tracerName           = "gitlab-ci-runner"
+	spanNameJobExecution = "job_execution"
 )
 
 var (
@@ -978,6 +985,19 @@ func (mr *RunCommand) processBuildOnRunner(
 
 	trace.SetDebugModeEnabled(build.IsDebugModeEnabled())
 
+	tracingFeature := jobData.Features.Tracing
+	tracer, stop := mr.tracer(tracingFeature)
+	defer func() {
+		err = stop()
+		if err != nil {
+			mr.log().Log(logrus.WarnLevel, "Error stopping trace provider:", err)
+			fmt.Fprintf(trace, "Error stopping trace provider: %v\n", err)
+		}
+	}()
+	ctx := mr.tracerContext(context.Background(), tracingFeature)
+	ctx, span := tracer.Start(ctx, spanNameJobExecution)
+	defer span.End()
+
 	// Add build to list of builds to assign numbers
 	mr.buildsHelper.addBuild(build)
 
@@ -1015,6 +1035,56 @@ func (mr *RunCommand) processBuildOnRunner(
 	}
 	// Process a build
 	return build.Run(mr.configfile.Config(), trace)
+}
+
+func (mr *RunCommand) tracerContext(ctx context.Context, tracingFeature *spec.Tracing) context.Context {
+	if tracingFeature == nil {
+		return ctx
+	}
+	traceID, err := oteltrace.TraceIDFromHex(tracingFeature.TraceID)
+	if err != nil {
+		// TODO log
+		return ctx
+	}
+	var spanID oteltrace.SpanID
+	if tracingFeature.SpanParentID != "" {
+		spanID, err = oteltrace.SpanIDFromHex(tracingFeature.SpanParentID)
+		if err != nil {
+			// TODO log
+			// continue anyway
+		}
+	}
+	return oteltrace.ContextWithSpanContext(ctx, oteltrace.NewSpanContext(oteltrace.SpanContextConfig{
+		TraceID:    traceID,
+		SpanID:     spanID,
+		TraceFlags: oteltrace.FlagsSampled, // we got the trace feature set, so presumably the server wants the Runner to trace this job.
+		Remote:     true,
+	}))
+}
+
+func (mr *RunCommand) tracer(tracingFeature *spec.Tracing) (oteltrace.Tracer, func() error) {
+	if tracingFeature == nil || len(tracingFeature.OTELEndpoints) == 0 {
+		return noop.Tracer{}, nopStop
+	}
+	r, err := constructOTELResource()
+	if err != nil {
+		// TODO log
+		return noop.Tracer{}, nopStop
+	}
+	tp := traceProviderForURLs(r, tracingFeature.OTELEndpoints)
+	if tp == nil {
+		return noop.Tracer{}, nopStop
+	}
+	tpStop := func() error { //nolint:contextcheck
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		return tp.Shutdown(ctx)
+	}
+	return tp.Tracer(tracerName), tpStop
+}
+
+func nopStop() error {
+	return nil
 }
 
 func (mr *RunCommand) traceOutcome(trace common.JobTrace, err error) {
