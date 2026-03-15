@@ -1272,7 +1272,8 @@ func (b *Build) Run(globalConfig *Config, trace JobTrace) (err error) {
 	options := b.createExecutorPrepareOptions(ctx, globalConfig)
 	provider := b.ExecutorProvider
 	if provider == nil {
-		return errors.New("executor not found")
+		panic("executor not found")
+		//return errors.New("executor not found")
 	}
 
 	err = provider.GetFeatures(&b.ExecutorFeatures)
