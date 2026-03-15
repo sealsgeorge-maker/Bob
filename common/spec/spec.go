@@ -464,10 +464,17 @@ type Dependency struct {
 
 type Dependencies []Dependency
 
+type Tracing struct {
+	TraceID       string   `json:"trace_id"`
+	SpanParentID  string   `json:"span_parent_id"` // optional
+	OTELEndpoints []string `json:"otel_endpoints"`
+}
+
 type GitlabFeatures struct {
 	TraceSections     bool               `json:"trace_sections"`
 	TokenMaskPrefixes []string           `json:"token_mask_prefixes"`
 	FailureReasons    []JobFailureReason `json:"failure_reasons"`
+	Tracing           *Tracing           `json:"tracing"`
 }
 
 type Hooks []Hook

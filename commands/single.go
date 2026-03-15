@@ -131,6 +131,19 @@ func (r *RunSingleCommand) processBuild(data common.ExecutorData, abortSignal ch
 		logTerminationError(logrus.StandardLogger(), "Success", err)
 	}()
 
+	log := logrus.WithFields(nil)
+	tracingFeature := jobData.Features.Tracing
+	tr, stop := tracer(log, tracingFeature)
+	defer func() {
+		err = stop()
+		if err != nil {
+			log.WithError(err).Warn("Error stopping trace provider")
+		}
+	}()
+	ctx := tracerContext(context.Background(), log, tracingFeature)
+	ctx, span := tr.Start(ctx, spanNameJobExecution)
+	defer span.End()
+
 	err = newBuild.Run(config, trace)
 
 	r.postBuild()
