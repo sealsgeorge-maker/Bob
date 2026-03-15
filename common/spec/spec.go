@@ -464,10 +464,32 @@ type Dependency struct {
 
 type Dependencies []Dependency
 
+type Tracing struct {
+	TraceID       string         `json:"trace_id"`
+	SpanParentID  string         `json:"span_parent_id"` // optional
+	OTELEndpoints []OTELEndpoint `json:"otel_endpoints"`
+}
+
+type OTELEndpoint struct {
+	URL  string            `json:"url"`
+	Auth *OTELEndpointAuth `json:"auth"`
+}
+
+type OTELEndpointAuth struct {
+	Type       string          `json:"type"`
+	HTTPBearer *HTTPBearerAuth `json:"http_bearer"`
+}
+
+type HTTPBearerAuth struct {
+	TokenURL            string            `json:"token_url"`
+	TokenRequestHeaders map[string]string `json:"token_request_headers"`
+}
+
 type GitlabFeatures struct {
 	TraceSections     bool               `json:"trace_sections"`
 	TokenMaskPrefixes []string           `json:"token_mask_prefixes"`
 	FailureReasons    []JobFailureReason `json:"failure_reasons"`
+	Tracing           *Tracing           `json:"tracing"`
 }
 
 type Hooks []Hook
