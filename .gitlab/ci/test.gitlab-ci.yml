@@ -1,5 +1,5 @@
 include:
-  - component: $CI_SERVER_FQDN/components/dependency-scanning/main@1.1.1
+  - component: ${CI_SERVER_FQDN}/components/dependency-scanning/main@1.1.1
   - component: ${CI_SERVER_FQDN}/components/sast/sast@3.4.0
     inputs:
       run_advanced_sast: true
