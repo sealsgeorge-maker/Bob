@@ -651,40 +651,54 @@ func (b *Build) executeArchiveCache(ctx context.Context, state error, executor E
 }
 
 func (b *Build) executeScript(ctx context.Context, trace JobTrace, executor Executor) error {
-	// track job start and create referees
 	startTime := time.Now()
 	b.createReferees(executor)
 
-	// execute prepare scripts
+	_, hasStepRunnerConnector := executor.(steps.Connector)
+
+	if b.IsFeatureFlagOn(featureflags.UseConcrete) && len(b.Job.Run) == 0 && hasStepRunnerConnector {
+		concreteSteps, err := stagesToConcreteStep(ctx, executor)
+		if err != nil {
+			return err
+		}
+
+		//nolint:errcheck
+		err = b.executeStepStage(ctx, executor.(steps.Connector), "concrete", concreteSteps)
+
+		b.executeUploadReferees(ctx, startTime, time.Now())
+
+		return err
+	}
+
 	err, cont := b.executePrepareScripts(ctx, executor)
 	if !cont {
 		return err
 	}
 
-	// execute user provided scripts
-	//nolint:nestif
-	if err == nil {
-		if b.UseNativeSteps() && len(b.Job.Run) > 0 {
-			if _, ok := executor.(steps.Connector); !ok {
-				return ExecutorStepRunnerConnectNotSupported
-			}
-			err = b.executeStage(ctx, stepRunBuildStage, executor)
-		} else {
-			err = b.executeUserScripts(ctx, trace, executor)
+	switch {
+	case err != nil:
+		// skip
+	case b.UseNativeSteps() && len(b.Job.Run) > 0:
+		if !hasStepRunnerConnector {
+			return ExecutorStepRunnerConnectNotSupported
 		}
+		err = b.executeStage(ctx, stepRunBuildStage, executor)
+	default:
+		err = b.executeUserScripts(ctx, trace, executor)
 	}
 
-	archiveCacheErr := b.executeArchiveCache(ctx, err, executor)
-
-	artifactUploadErr := b.executeUploadArtifacts(ctx, err, executor)
+	// upload cache, upload artifacts, pick priority error
+	err = b.pickPriorityError(
+		err,
+		b.executeArchiveCache(ctx, err, executor),
+		b.executeUploadArtifacts(ctx, err, executor),
+	)
 
 	// track job end and execute referees
-	endTime := time.Now()
-	b.executeUploadReferees(ctx, startTime, endTime)
-
+	b.executeUploadReferees(ctx, startTime, time.Now())
 	b.removeFileBasedVariables(ctx, executor)
 
-	return b.pickPriorityError(err, archiveCacheErr, artifactUploadErr)
+	return err
 }
 
 func (b *Build) executePrepareScripts(ctx context.Context, executor Executor) (error, bool) {
