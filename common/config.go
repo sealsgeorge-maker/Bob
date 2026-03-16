@@ -968,28 +968,51 @@ func (c *KubernetesContainerSecurityContext) getProcMount() *api.ProcMountType {
 	}
 }
 
+func validateProfileType[T ~string](kind string, typ T, valid []T) bool {
+	if !slices.Contains(valid, typ) {
+		logrus.Errorf("invalid %s profile type value: %s", kind, typ)
+		return false
+	}
+	return true
+}
+
+func requireLocalhostProfile(kind string, localhostProfile string) *string {
+	if localhostProfile == "" {
+		logrus.Errorf("%s profile type is Localhost but localhost_profile is not set", kind)
+		return nil
+	}
+	lp := localhostProfile
+	return &lp
+}
+
+var validSeccompProfileTypes = []api.SeccompProfileType{
+	api.SeccompProfileTypeRuntimeDefault,
+	api.SeccompProfileTypeUnconfined,
+	api.SeccompProfileTypeLocalhost,
+}
+
+var validAppArmorProfileTypes = []api.AppArmorProfileType{
+	api.AppArmorProfileTypeRuntimeDefault,
+	api.AppArmorProfileTypeUnconfined,
+	api.AppArmorProfileTypeLocalhost,
+}
+
 func (p *KubernetesSeccompProfile) toAPI() *api.SeccompProfile {
 	if p == nil || p.Type == "" {
 		return nil
 	}
 
 	typ := api.SeccompProfileType(p.Type)
-	switch typ {
-	case api.SeccompProfileTypeRuntimeDefault,
-		api.SeccompProfileTypeUnconfined,
-		api.SeccompProfileTypeLocalhost:
-	default:
-		logrus.Errorf("invalid seccomp profile type value: %s", p.Type)
+	if !validateProfileType("seccomp", typ, validSeccompProfileTypes) {
 		return nil
 	}
 
 	profile := &api.SeccompProfile{Type: typ}
 	if typ == api.SeccompProfileTypeLocalhost {
-		if p.LocalhostProfile == "" {
-			logrus.Errorf("seccomp profile type is Localhost but localhost_profile is not set")
+		profile.LocalhostProfile = requireLocalhostProfile("seccomp", p.LocalhostProfile)
+		if profile.LocalhostProfile == nil {
 			return nil
 		}
-		profile.LocalhostProfile = &p.LocalhostProfile
 	}
 
 	return profile
@@ -1001,22 +1024,16 @@ func (p *KubernetesAppArmorProfile) toAPI() *api.AppArmorProfile {
 	}
 
 	typ := api.AppArmorProfileType(p.Type)
-	switch typ {
-	case api.AppArmorProfileTypeRuntimeDefault,
-		api.AppArmorProfileTypeUnconfined,
-		api.AppArmorProfileTypeLocalhost:
-	default:
-		logrus.Errorf("invalid apparmor profile type value: %s", p.Type)
+	if !validateProfileType("apparmor", typ, validAppArmorProfileTypes) {
 		return nil
 	}
 
 	profile := &api.AppArmorProfile{Type: typ}
 	if typ == api.AppArmorProfileTypeLocalhost {
-		if p.LocalhostProfile == "" {
-			logrus.Errorf("apparmor profile type is Localhost but localhost_profile is not set")
+		profile.LocalhostProfile = requireLocalhostProfile("apparmor", p.LocalhostProfile)
+		if profile.LocalhostProfile == nil {
 			return nil
 		}
-		profile.LocalhostProfile = &p.LocalhostProfile
 	}
 
 	return profile
