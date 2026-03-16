@@ -56,28 +56,38 @@ func (rw *readyWriter) Write(p []byte) (int, error) {
 
 	for _, b := range data {
 		if rw.matched == len(readyMarker) {
-			if b == '\n' {
-				rw.close(true)
-				rw.matched = -1
+			if rw.handleSocketByte(b) {
 				return n, err
 			}
-			if rw.socket.Len() >= maxSocketLen {
-				rw.close(false)
-				rw.matched = -1
-				return n, err
-			}
-			rw.socket.WriteByte(b)
 			continue
 		}
-
-		switch b {
-		case readyMarker[rw.matched]:
-			rw.matched++
-		case readyMarker[0]:
-			rw.matched = 1
-		default:
-			rw.matched = 0
-		}
+		rw.matchMarkerByte(b)
 	}
 	return n, err
+}
+
+func (rw *readyWriter) handleSocketByte(b byte) bool {
+	if b == '\n' {
+		rw.close(true)
+		rw.matched = -1
+		return true
+	}
+	if rw.socket.Len() >= maxSocketLen {
+		rw.close(false)
+		rw.matched = -1
+		return true
+	}
+	rw.socket.WriteByte(b)
+	return false
+}
+
+func (rw *readyWriter) matchMarkerByte(b byte) {
+	switch b {
+	case readyMarker[rw.matched]:
+		rw.matched++
+	case readyMarker[0]:
+		rw.matched = 1
+	default:
+		rw.matched = 0
+	}
 }
