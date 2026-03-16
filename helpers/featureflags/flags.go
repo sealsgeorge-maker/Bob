@@ -179,7 +179,7 @@ var flags = []FeatureFlag{
 		Deprecated:      false,
 		ToBeRemovedWith: "",
 		Description: "When enabled, multi-line script commands appear as collapsible sections in the job log, " +
-			"while single-line commands are printed directly with a `$` prefix. This is a known regression. " +
+			"while single-line commands are printed directly with a `$` prefix. This is a known issue. " +
 			"For more information, see [issue 39294](https://gitlab.com/gitlab-org/gitlab-runner/-/work_items/39294).",
 	},
 	{
