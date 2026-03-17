@@ -1277,8 +1277,8 @@ but only takes effect if specifically the Docker pull fails initially.
 ## Use Windows containers
 
 To use Windows containers with the Docker executor, note the following
-information about limitations, supported Windows versions, and
-configuring a Windows Docker executor.
+information about limitations, supported Windows versions, 
+configuring a Windows Docker executor, and Windows helper images.
 
 ### Supported Windows versions
 
@@ -1354,7 +1354,7 @@ GitLab Runner provides several helper images tailored for different Windows vers
 - `gitlab/gitlab-runner-helper:x86_64-vXYZ-nanoserver1809`
 - `gitlab/gitlab-runner-helper:x86_64-vXYZ-servercore1809`
 
-When choosing between the variants, use the `nanoserver` helper image if your CI/CD jobs run in containers that use PowerShell Core (`Pwsh`), And use the `servercore` helper image if your containers rely on Windows PowerShell (`PowerShell`).
+When choosing between the variants, use the `nanoserver` helper image if your CI/CD jobs run in containers that use PowerShell Core (`Pwsh`), and use the `servercore` helper image if your containers rely on Windows PowerShell (`PowerShell`).
 
 > **Note:** Due to Windows container down-level compatibility, Windows Server 2025 (24H2) can use the 21H2 (Windows Server 2022) helper images.
 
@@ -1397,7 +1397,7 @@ Docker executor:
   the `data-root` parameter in the `daemon.json` file of the Docker daemon.
 
   For more information, see [Configure Docker with a configuration file](https://learn.microsoft.com/en-us/virtualization/windowscontainers/manage-docker/configure-docker-daemon#configure-docker-with-a-configuration-file).
-  
+
 ## Native Step Runner Integration
 
 {{< history >}}

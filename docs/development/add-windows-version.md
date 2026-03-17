@@ -30,9 +30,9 @@ be able to run older helper images (down-level compatibility),
 or they might require a newly built helper image.
 
 If a new host OS environment or helper image is required,
-we must update the [windows-containers](https://gitlab.com/gitlab-org/ci-cd/shared-runners/images/gcp/windows-containers)repository to build a base image. 
+we must update the [windows-containers](https://gitlab.com/gitlab-org/ci-cd/shared-runners/images/gcp/windows-containers) repository to build a base image.
 The base image is used by the [autoscaler](https://gitlab.com/gitlab-org/ci-cd/custom-executor-drivers/autoscaler) for our CI. 
-The new base image is used to build the GitLab Runner  helper image.
+The new base image is used to build the GitLab Runner helper image.
 
 For example, when adding support for Windows Server 2025, 
 down-level compatibility allowed the reuse of the existing 2022 helper images, 
