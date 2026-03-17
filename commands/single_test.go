@@ -17,6 +17,7 @@ import (
 	"gitlab.com/gitlab-org/gitlab-runner/commands/internal/configfile"
 	"gitlab.com/gitlab-org/gitlab-runner/common"
 	"gitlab.com/gitlab-org/gitlab-runner/common/spec"
+	"gitlab.com/gitlab-org/gitlab-runner/executors"
 )
 
 func init() {
@@ -144,7 +145,7 @@ func mockingExecutionStack(
 	e.On("Run", mock.Anything).Return(nil)
 
 	single := newRunSingleCommand(executorName, mockNetwork)
-	single.executorProviders = map[string]common.ExecutorProvider{executorName: p}
+	single.executorProviders = executors.NewProviderRegistry(map[string]common.ExecutorProvider{executorName: p})
 	single.MaxBuilds = maxBuilds
 
 	t.Cleanup(cancel)

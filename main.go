@@ -14,6 +14,7 @@ import (
 	"gitlab.com/gitlab-org/gitlab-runner/commands/helpers"
 	"gitlab.com/gitlab-org/gitlab-runner/commands/steps"
 	"gitlab.com/gitlab-org/gitlab-runner/common"
+	"gitlab.com/gitlab-org/gitlab-runner/executors"
 	"gitlab.com/gitlab-org/gitlab-runner/executors/custom"
 	"gitlab.com/gitlab-org/gitlab-runner/executors/docker"
 	"gitlab.com/gitlab-org/gitlab-runner/executors/docker/autoscaler"
@@ -60,7 +61,7 @@ func main() {
 	}()
 
 	executorProviders := newExecutorProviders()
-	for name, provider := range executorProviders {
+	for name, provider := range executorProviders.All() {
 		err := common.ValidateExecutorProvider(provider)
 		if err != nil {
 			panic(fmt.Sprintf("Executor %s cannot be registered: %v", name, err))
@@ -100,7 +101,7 @@ func main() {
 	}
 }
 
-func newCommands(n common.Network, apiRequestsCollector *network.APIRequestsCollector, executorProviders map[string]common.ExecutorProvider) []cli.Command {
+func newCommands(n common.Network, apiRequestsCollector *network.APIRequestsCollector, executorProviders executors.Providers) []cli.Command {
 	cmds := []cli.Command{
 		commands.NewListCommand(),
 		commands.NewRegisterCommand(n, executorProviders),
@@ -125,16 +126,14 @@ func newCommands(n common.Network, apiRequestsCollector *network.APIRequestsColl
 	return cmds
 }
 
-func newClient(executorProviders map[string]common.ExecutorProvider) (common.Network, func(), *network.APIRequestsCollector) {
+func newClient(executorProviders executors.Providers) (common.Network, func(), *network.APIRequestsCollector) {
 	apiRequestsCollector := network.NewAPIRequestsCollector()
 	certDir := commands.GetDefaultCertificateDirectory()
 
 	mainClient := network.NewGitLabClient(
 		network.WithAPIRequestsCollector(apiRequestsCollector),
 		network.WithCertificateDirectory(certDir),
-		network.WithExecutorProviderFunc(func(name string) common.ExecutorProvider {
-			return executorProviders[name]
-		}),
+		network.WithExecutorProviderFunc(executorProviders.GetByName),
 	)
 	if os.Getenv(featureflags.UseJobRouter) != "true" {
 		return mainClient, func() {}, apiRequestsCollector
@@ -147,14 +146,14 @@ func newClient(executorProviders map[string]common.ExecutorProvider) (common.Net
 	return rc, rc.Shutdown, apiRequestsCollector
 }
 
-func newExecutorProviders() map[string]common.ExecutorProvider {
+func newExecutorProviders() *executors.ProviderRegistry {
 	runnerCommand, err := os.Executable()
 	if err != nil {
 		panic(err)
 	}
 	dockerProvider := docker.NewProvider()
 
-	return map[string]common.ExecutorProvider{
+	return executors.NewProviderRegistry(map[string]common.ExecutorProvider{
 		"shell":                   shell.NewProvider(runnerCommand),
 		"custom":                  custom.NewProvider(runnerCommand),
 		"instance":                instance.NewProvider(runnerCommand),
@@ -166,5 +165,5 @@ func newExecutorProviders() map[string]common.ExecutorProvider {
 		"ssh":                     ssh.NewProvider(),
 		"parallels":               parallels.NewProvider(),
 		"virtualbox":              virtualbox.NewProvider(),
-	}
+	})
 }

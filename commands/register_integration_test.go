@@ -22,6 +22,7 @@ import (
 
 	"gitlab.com/gitlab-org/gitlab-runner/commands"
 	"gitlab.com/gitlab-org/gitlab-runner/common"
+	"gitlab.com/gitlab-org/gitlab-runner/executors"
 	"gitlab.com/gitlab-org/gitlab-runner/executors/custom"
 	"gitlab.com/gitlab-org/gitlab-runner/executors/docker"
 	"gitlab.com/gitlab-org/gitlab-runner/executors/docker/machine"
@@ -1384,10 +1385,10 @@ func TestRegisterTokenExpiresAt(t *testing.T) {
 	}
 }
 
-func testExecutorProviders() map[string]common.ExecutorProvider {
+func testExecutorProviders() *executors.ProviderRegistry {
 	dockerProvider := docker.NewProvider()
 	runnerCommand := "gitlab-runner"
-	return map[string]common.ExecutorProvider{
+	return executors.NewProviderRegistry(map[string]common.ExecutorProvider{
 		"custom":                  custom.NewProvider(runnerCommand),
 		"docker":                  dockerProvider,
 		"docker+machine":          machine.NewProvider(dockerProvider),
@@ -1397,5 +1398,5 @@ func testExecutorProviders() map[string]common.ExecutorProvider {
 		"ssh":                     ssh.NewProvider(),
 		"virtualbox":              virtualbox.NewProvider(),
 		common.ExecutorKubernetes: kubernetes.NewProvider(),
-	}
+	})
 }

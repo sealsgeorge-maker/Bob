@@ -14,12 +14,13 @@ import (
 
 	"gitlab.com/gitlab-org/gitlab-runner/commands/internal/configfile"
 	"gitlab.com/gitlab-org/gitlab-runner/common"
+	"gitlab.com/gitlab-org/gitlab-runner/executors"
 )
 
 type RunSingleCommand struct {
 	common.RunnerConfig
 	network           common.Network
-	executorProviders map[string]common.ExecutorProvider
+	executorProviders executors.Providers
 	WaitTimeout       int `long:"wait-timeout" description:"How long to wait in seconds before receiving the first job"`
 	lastBuild         time.Time
 	runForever        bool
@@ -181,7 +182,7 @@ func (r *RunSingleCommand) Execute(c *cli.Context) {
 
 	r.HandleArgs()
 
-	executorProvider := r.executorProviders[r.Executor]
+	executorProvider := r.executorProviders.GetByName(r.Executor)
 	if executorProvider == nil {
 		logrus.Fatalln("Unknown executor:", r.Executor)
 	}
@@ -242,7 +243,7 @@ func (r *RunSingleCommand) getShutdownTimeout() time.Duration {
 	return common.DefaultShutdownTimeout
 }
 
-func NewRunSingleCommand(n common.Network, executorProviders map[string]common.ExecutorProvider) cli.Command {
+func NewRunSingleCommand(n common.Network, executorProviders executors.Providers) cli.Command {
 	return common.NewCommand("run-single", "start single runner", &RunSingleCommand{
 		network:           n,
 		executorProviders: executorProviders,

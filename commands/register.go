@@ -5,11 +5,9 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"maps"
 	"os"
 	"os/signal"
 	"runtime"
-	"slices"
 	"strings"
 	"time"
 
@@ -20,6 +18,7 @@ import (
 	"gitlab.com/gitlab-org/gitlab-runner/cache/cacheconfig"
 	"gitlab.com/gitlab-org/gitlab-runner/commands/internal/configfile"
 	"gitlab.com/gitlab-org/gitlab-runner/common"
+	"gitlab.com/gitlab-org/gitlab-runner/executors"
 	"gitlab.com/gitlab-org/gitlab-runner/network"
 	"gitlab.com/gitlab-org/gitlab-runner/shells"
 	"gitlab.com/gitlab-org/labkit/fips"
@@ -70,7 +69,7 @@ func (c *configTemplate) loadConfigTemplate() error {
 type RegisterCommand struct {
 	context           *cli.Context
 	network           common.Network
-	executorProviders map[string]common.ExecutorProvider
+	executorProviders executors.Providers
 	reader            *bufio.Reader
 	registered        bool
 	timeNowFn         func() time.Time
@@ -92,7 +91,7 @@ type RegisterCommand struct {
 	common.RunnerConfig
 }
 
-func NewRegisterCommand(n common.Network, executorProviders map[string]common.ExecutorProvider) cli.Command {
+func NewRegisterCommand(n common.Network, executorProviders executors.Providers) cli.Command {
 	return common.NewCommand("register", "register a new runner", newRegisterCommand(n, executorProviders))
 }
 
@@ -158,10 +157,14 @@ func (s *RegisterCommand) ask(key, prompt string, allowEmptyOptional ...bool) st
 }
 
 func (s *RegisterCommand) askExecutor() {
-	executors := strings.Join(slices.Collect(maps.Keys(s.executorProviders)), ", ")
+	var names []string
+	for name := range s.executorProviders.All() {
+		names = append(names, name)
+	}
+	executorNames := strings.Join(names, ", ")
 	for {
-		s.Executor = s.ask("executor", "Enter an executor: "+executors+":", true)
-		if _, ok := s.executorProviders[s.Executor]; ok {
+		s.Executor = s.ask("executor", "Enter an executor: "+executorNames+":", true)
+		if s.executorProviders.GetByName(s.Executor) != nil {
 			return
 		}
 
@@ -561,7 +564,7 @@ func getHostname() string {
 	return hostname
 }
 
-func newRegisterCommand(n common.Network, executorProviders map[string]common.ExecutorProvider) *RegisterCommand {
+func newRegisterCommand(n common.Network, executorProviders executors.Providers) *RegisterCommand {
 	return &RegisterCommand{
 		RunnerConfig: common.RunnerConfig{
 			Name: getHostname(),

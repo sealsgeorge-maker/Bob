@@ -22,6 +22,7 @@ import (
 	"gitlab.com/gitlab-org/gitlab-runner/commands/internal/configfile"
 	"gitlab.com/gitlab-org/gitlab-runner/common"
 	"gitlab.com/gitlab-org/gitlab-runner/common/spec"
+	"gitlab.com/gitlab-org/gitlab-runner/executors"
 	helper_test "gitlab.com/gitlab-org/gitlab-runner/helpers/test"
 	"gitlab.com/gitlab-org/gitlab-runner/log/test"
 )
@@ -88,7 +89,7 @@ func TestProcessRunner_BuildLimit(t *testing.T) {
 
 	cmd := RunCommand{
 		network:           mNetwork,
-		executorProviders: map[string]common.ExecutorProvider{"multi-runner-build-limit": p},
+		executorProviders: executors.NewProviderRegistry(map[string]common.ExecutorProvider{"multi-runner-build-limit": p}),
 		buildsHelper:      newBuildsHelper(),
 		configfile: configfile.New("", configfile.WithExistingConfig(
 			&common.Config{User: "git"},
