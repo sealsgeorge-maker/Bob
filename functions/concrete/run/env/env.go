@@ -6,9 +6,36 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"time"
 )
+
+var (
+	BundledGit     string
+	bundledCACerts string
+)
+
+func init() {
+	exe, err := os.Executable()
+	if err != nil {
+		return
+	}
+	exe, _ = filepath.EvalSymlinks(exe)
+	baseDir := filepath.Dir(exe)
+
+	candidate := filepath.Join(baseDir, "git", "bin", "git")
+	if _, err := os.Stat(candidate); err == nil {
+		BundledGit = candidate
+	} else {
+		BundledGit = "git"
+	}
+
+	candidate = filepath.Join(baseDir, "ssl-certs.pem")
+	if _, err := os.Stat(candidate); err == nil {
+		bundledCACerts = candidate
+	}
+}
 
 type JobStatus string
 
@@ -113,4 +140,32 @@ func (e *Env) Command(ctx context.Context, name string, env map[string]string, a
 	cmd.Stderr = e.Stderr
 
 	return cmd.Run()
+}
+
+// HelperEnvs returns environment variables needed for bundled TLS support.
+// It sets SSL_CERT_FILE to the bundled CA certs (if available and not
+// already set), and prepends the bundled git to PATH. Returns nil if
+// nothing needs to be added.
+func HelperEnvs(existing map[string]string) map[string]string {
+	env := make(map[string]string)
+	for k, v := range existing {
+		env[k] = v
+	}
+
+	if bundledCACerts != "" {
+		if _, ok := env["SSL_CERT_FILE"]; !ok {
+			env["SSL_CERT_FILE"] = bundledCACerts
+		}
+	}
+
+	if BundledGit != "git" {
+		gitBinDir := filepath.Dir(BundledGit)
+		if path, ok := env["PATH"]; ok {
+			env["PATH"] = gitBinDir + ":" + path
+		} else {
+			env["PATH"] = gitBinDir + ":" + os.Getenv("PATH")
+		}
+	}
+
+	return env
 }
