@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 	"sync/atomic"
 	"time"
 
@@ -209,10 +210,36 @@ func CheckTerminalContainerErrors(containerStatuses []v1.ContainerStatus) error 
 			msg := fmt.Sprintf("image pull failed: %s", waiting.Message)
 			imagePullErr := &pull.ImagePullError{Message: msg, Container: containerStatus.Name, Image: containerStatus.Image}
 			return &common.BuildError{Inner: imagePullErr, FailureReason: common.ImagePullFailure}
+		case "CrashLoopBackOff", "CreateContainerError", "RunContainerError":
+			// Check if the error message indicates an architecture mismatch
+			if isArchitectureMismatchError(waiting.Message) {
+				return &common.BuildError{
+					Inner: fmt.Errorf("container failed to start due to architecture mismatch: %s (container: %s, image: %s)",
+						waiting.Message, containerStatus.Name, containerStatus.Image),
+				}
+			}
 		}
 	}
 
 	return nil
+}
+
+// isArchitectureMismatchError checks if the error message indicates an architecture mismatch
+func isArchitectureMismatchError(message string) bool {
+	architectureErrorPatterns := []string{
+		"exec format error",
+		"exec user process caused: exec format error",
+		"cannot execute binary file",
+		"exec user process caused \"exec format error\"",
+	}
+
+	messageLower := strings.ToLower(message)
+	for _, pattern := range architectureErrorPatterns {
+		if strings.Contains(messageLower, pattern) {
+			return true
+		}
+	}
+	return false
 }
 
 func getPodCondition(pod *v1.Pod, condition v1.PodConditionType) *v1.PodCondition {
