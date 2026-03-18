@@ -1347,7 +1347,8 @@ section.
 
 ### Windows helper images
 
-GitLab Runner provides several helper images tailored for different Windows versions and shell requirements. Currently, the following variants are provided:
+GitLab Runner provides several helper images tailored for different Windows versions and PowerShell requirements.
+Available variants:
 
 - `gitlab/gitlab-runner-helper:x86_64-vXYZ-nanoserver21H2`
 - `gitlab/gitlab-runner-helper:x86_64-vXYZ-servercore21H2`
@@ -1356,7 +1357,8 @@ GitLab Runner provides several helper images tailored for different Windows vers
 
 When choosing between the variants, use the `nanoserver` helper image if your CI/CD jobs run in containers that use PowerShell Core (`Pwsh`), and use the `servercore` helper image if your containers rely on Windows PowerShell (`PowerShell`).
 
-> **Note:** Due to Windows container down-level compatibility, Windows Server 2025 (24H2) can use the 21H2 (Windows Server 2022) helper images.
+> [!note]
+> Due to Windows container backward compatibility, Windows Server 2025 (24H2) can use the 21H2 (Windows Server 2022) helper images.
 
 ### Services
 

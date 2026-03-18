@@ -23,31 +23,27 @@ We must build the helper image for it to be used for the user job.
 
 ### Create a base image for infrastructure to use
 
-When adding support for a new Windows version, 
-you may have to create a new helper image, depending on the 
-[Windows container version compatibility](https://learn.microsoft.com/en-us/virtualization/windowscontainers/deploy-containers/version-compatibility), sometimes Windows versions might 
-be able to run older helper images (down-level compatibility), 
-or they might require a newly built helper image.
+To add support for a new Windows version, you might need to create a new helper image.
+Windows versions can run older helper images (backward compatibility), 
+or might require a newly built helper image. For compatibility details, see
+[Windows container version compatibility](https://learn.microsoft.com/en-us/virtualization/windowscontainers/deploy-containers/version-compatibility)
 
-If a new host OS environment or helper image is required,
-we must update the [windows-containers](https://gitlab.com/gitlab-org/ci-cd/shared-runners/images/gcp/windows-containers) repository to build a base image.
-The base image is used by the [autoscaler](https://gitlab.com/gitlab-org/ci-cd/custom-executor-drivers/autoscaler) for our CI. 
-The new base image is used to build the GitLab Runner helper image.
+To support a new host OS environment or helper image, update the
+[windows-containers](https://gitlab.com/gitlab-org/ci-cd/shared-runners/images/gcp/windows-containers) repository to build a base image.
+The [autoscaler](https://gitlab.com/gitlab-org/ci-cd/custom-executor-drivers/autoscaler) uses the
+base image to build the GitLab Runner helper image.
 
 For example, when adding support for Windows Server 2025, 
-down-level compatibility allowed the reuse of the existing 2022 helper images, 
-but when adding support to Windows Server 2022, 
-we couldn't use Windows Server 2019 helper image 
-(because Windows Server 2019 helper image is not compatible with 
-Windows server 2022 when using process isolation), so we created a new helper image.
+backward compatibility allowed reuse of the existing 2022 helper images.
+However, when adding support to Windows Server 2022, 
+the Windows Server 2019 helper image was not compatible with process isolation,
+so a new image was required.
 
-Depending on the base image provided by GCP, we might have to install
-Docker as part of the build process or not. When updating the CI environment for a new image, we typically update the following files:
+Some GCP base images require Docker installation during the build process. To update the CI/CD 
+environment for a new image, update the following files:
 
 - `.gitlab-ci.yml`
 - `.gitlab/ci/build.gitlab-ci.yml`
-
-Finally, test the generated image.
 
 ### Test the image generated
 
