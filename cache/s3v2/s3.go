@@ -19,11 +19,32 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/s3"
 	"github.com/aws/aws-sdk-go-v2/service/s3/types"
 	"github.com/aws/aws-sdk-go-v2/service/sts"
+	"github.com/prometheus/client_golang/prometheus"
 	"github.com/sirupsen/logrus"
 )
 
 const DEFAULT_AWS_S3_ENDPOINT = "https://s3.amazonaws.com"
 const fallbackBucketLocation = "us-east-1"
+
+// assumeRoleSem limits concurrent AssumeRole calls to 5 to avoid AWS blackholing requests.
+var assumeRoleSem = make(chan struct{}, 5)
+
+var assumeRoleInFlight = prometheus.NewGauge(prometheus.GaugeOpts{
+	Name: "gitlab_runner_cache_s3_assume_role_requests_in_flight",
+	Help: "Number of AssumeRole requests to AWS STS currently in flight.",
+})
+
+var assumeRoleWaitDuration = prometheus.NewHistogram(prometheus.HistogramOpts{
+	Name:    "gitlab_runner_cache_s3_assume_role_wait_seconds",
+	Help:    "Time spent waiting to acquire a concurrency slot before issuing an AssumeRole request.",
+	Buckets: []float64{0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10},
+})
+
+var assumeRoleCallDuration = prometheus.NewHistogram(prometheus.HistogramOpts{
+	Name:    "gitlab_runner_cache_s3_assume_role_duration_seconds",
+	Help:    "Duration of AssumeRole API calls to AWS STS.",
+	Buckets: []float64{0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10, 30},
+})
 
 type s3Presigner interface {
 	PresignURL(
@@ -174,6 +195,19 @@ func (c *s3Client) FetchCredentialsForRole(ctx context.Context, roleARN, bucketN
 		duration = timeout
 	}
 
+	waitStart := time.Now()
+	select {
+	case assumeRoleSem <- struct{}{}:
+		assumeRoleWaitDuration.Observe(time.Since(waitStart).Seconds())
+		assumeRoleInFlight.Inc()
+		defer func() {
+			<-assumeRoleSem
+			assumeRoleInFlight.Dec()
+		}()
+	case <-ctx.Done():
+		return nil, fmt.Errorf("context cancelled waiting for AssumeRole semaphore: %w", ctx.Err())
+	}
+
 	startTime := time.Now()
 	roleCredentials, err := stsClient.AssumeRole(ctx, &sts.AssumeRoleInput{
 		RoleArn:         aws.String(roleARN),
@@ -182,6 +216,7 @@ func (c *s3Client) FetchCredentialsForRole(ctx context.Context, roleARN, bucketN
 		DurationSeconds: aws.Int32(int32(duration.Seconds())),
 	})
 	elapsed := time.Since(startTime).Seconds()
+	assumeRoleCallDuration.Observe(elapsed)
 
 	if err != nil {
 		logrus.WithError(err).WithFields(logrus.Fields{
