@@ -61,8 +61,6 @@ distribute and the [Docker executor](../executors/docker.md#supported-windows-ve
 > OS. See the [list of supported Windows containers](../executors/docker.md#supported-windows-versions)
 > for more information.
 
-{{< /alert >}}
-
 As a single source of truth, we use <https://learn.microsoft.com/en-us/lifecycle/products/>,
 which specifies the release, mainstream, and extended support dates.
 
