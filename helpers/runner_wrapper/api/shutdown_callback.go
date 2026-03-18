@@ -111,7 +111,6 @@ func (s *defaultShutdownCallback) Run(ctx context.Context) {
 	_, _ = io.Copy(io.Discard, resp.Body)
 
 	s.log.
-		WithField("status-code", resp.StatusCode).
-		WithField("status", resp.Status).
+		WithField("code", resp.StatusCode).
 		Info("Received shutdown callback response")
 }
