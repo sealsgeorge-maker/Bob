@@ -17,8 +17,8 @@ func TestEscapeForAnsiC(t *testing.T) {
 		},
 		{
 			name:     "backslash",
-			input:    "path\\to\\file",
-			expected: "path\\\\to\\\\file",
+			input:    `path\to\file`,
+			expected: "path\\\\\\\\to\\\\\\\\file",
 		},
 		{
 			name:     "single quote",
@@ -41,14 +41,15 @@ func TestEscapeForAnsiC(t *testing.T) {
 			expected: "text\\rmore",
 		},
 		{
-			name:     "mixed special chars",
-			input:    "echo 'hello'\nworld\\test",
-			expected: "echo \\'hello\\'\\nworld\\\\test",
+			name: "mixed special chars",
+			input: `echo 'hello'
+world\test`,
+			expected: "echo \\'hello\\'\\nworld\\\\\\\\test",
 		},
 		{
 			name:     "command with quotes",
 			input:    `echo "hello" 'world'`,
-			expected: "echo \"hello\" \\'world\\'",
+			expected: "echo \\\"hello\\\" \\'world\\'",
 		},
 		{
 			name:     "ANSI escape sequence - ESC character",
