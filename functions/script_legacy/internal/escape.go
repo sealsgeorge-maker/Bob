@@ -23,6 +23,8 @@ const hextable = "0123456789abcdef"
 //
 // For regular backslashes not followed by printf-interpreted sequences, we only need
 // two backslashes (\\) since printf won't interpret what follows.
+//
+//nolint:gocognit
 func EscapeForAnsiC(s string) string {
 	var buf strings.Builder
 
