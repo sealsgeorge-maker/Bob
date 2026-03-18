@@ -669,7 +669,7 @@ The `volumes` directive supports the following types of storage:
   - `<short-token>`: The shortened version of the runner's token (first 8 letters)
   - `<project-id>`: The ID of the GitLab project
   - `<concurrency-id>`: The index of the runner from the list of all runners that run a build for the same project concurrently (accessible through the
-  `CI_CONCURRENT_PROJECT_ID` [pre-defined variable](https://docs.gitlab.com/ci/variables/predefined_variables/)).
+    `CI_CONCURRENT_PROJECT_ID` [pre-defined variable](https://docs.gitlab.com/ci/variables/predefined_variables/)).
   - `<md5-of-path>`: The MD5 sum of the path within the container
   - `<runner-id-hash>`: The hash for the following data:
     - Runner's token
@@ -678,7 +678,6 @@ The `volumes` directive supports the following types of storage:
     - `<concurrency-id>`
   - `<protection>`: The value is empty for builds on unprotected branches, and `-protected` for protected branch builds
   - `<cache-dir>`: The configuration in `runners.docker.cache_dir`
-
 - For host-bound storage, use `<host-path>:<path>[:<mode>]`. GitLab Runner binds the `<path>`
   to `<host-path>` on the host system. The optional `<mode>` specifies whether this storage
   is read-only or read-write (default).
@@ -864,7 +863,6 @@ the build environment of the runner.
    ```
 
 1. Push the image to the Docker registry.
-
 1. Run Docker executor in `privileged` mode. In `config.toml` define:
 
    ```toml
@@ -1327,16 +1325,18 @@ Docker executor:
 GitLab Runner only supports the following versions of Windows which
 follows our [support lifecycle for Windows](../install/support-policy.md#windows-version-support):
 
+- Windows Server 2025 LTSC (24H2)
 - Windows Server 2022 LTSC (21H2)
 - Windows Server 2019 LTSC (1809)
 
-For future Windows Server versions, we have a
-[future version support policy](../install/support-policy.md#windows-version-support).
+Windows containers support backward compatibility based on the host OS and isolation mode. 
+Newer hosts can run older container images. For compatibility details, see 
+[Microsoft Windows container version compatibility guidelines](https://learn.microsoft.com/en-us/virtualization/windowscontainers/deploy-containers/version-compatibility).
 
-You can only run containers based on the same OS version that the Docker
-daemon is running on. For example, the following [`Windows Server Core`](https://hub.docker.com/r/microsoft/windows-servercore) images can
-be used:
+You can use various Windows base images, including `Server Core`, `Nano Server`, `Server`, and `Windows`. For example, use the [`Windows Server Core`](https://hub.docker.com/r/microsoft/windows-servercore) images with their compatible OS versions:
 
+- `mcr.microsoft.com/windows/servercore:ltsc2025`
+- `mcr.microsoft.com/windows/servercore:ltsc2025-amd64`
 - `mcr.microsoft.com/windows/servercore:ltsc2022`
 - `mcr.microsoft.com/windows/servercore:ltsc2022-amd64`
 - `mcr.microsoft.com/windows/servercore:1809`
