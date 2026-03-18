@@ -44,6 +44,7 @@ import (
 	"gitlab.com/gitlab-org/gitlab-runner/common/buildlogger"
 	"gitlab.com/gitlab-org/gitlab-runner/common/spec"
 	"gitlab.com/gitlab-org/gitlab-runner/executors"
+	"gitlab.com/gitlab-org/gitlab-runner/executors/kubernetes/autoscaler"
 	"gitlab.com/gitlab-org/gitlab-runner/executors/kubernetes/internal/pull"
 	"gitlab.com/gitlab-org/gitlab-runner/executors/kubernetes/internal/watchers"
 	"gitlab.com/gitlab-org/gitlab-runner/helpers/container/helperimage"
@@ -3625,7 +3626,7 @@ func featuresFn(features *common.FeaturesInfo) {
 }
 
 func NewProvider() common.ExecutorProvider {
-	return executorProvider{
+	baseProvider := executorProvider{
 		DefaultExecutorProvider: executors.DefaultExecutorProvider{
 			Creator: func() common.Executor {
 				return newExecutor()
@@ -3634,4 +3635,6 @@ func NewProvider() common.ExecutorProvider {
 			DefaultShellName: executorOptions.Shell.Shell,
 		},
 	}
+
+	return autoscaler.NewProvider(baseProvider)
 }
