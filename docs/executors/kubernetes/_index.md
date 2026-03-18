@@ -490,8 +490,6 @@ can be affected by:
 > is not terminated immediately. The pod `terminationGracePeriods`
 > ensures the pod is terminated only when it expired.
 
-{{< /alert >}}
-
 ### Protect job pods from eviction
 
 {{< history >}}
