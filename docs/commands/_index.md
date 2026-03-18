@@ -219,7 +219,7 @@ These commands support the following arguments:
 
 ### `gitlab-runner register`
 
-This command registers your runner in GitLab by using the GitLab [Runners API](https://docs.gitlab.com/api/runners/#register-a-new-runner).
+This command registers your runner in GitLab by using the GitLab [Runners API](https://docs.gitlab.com/api/runners/).
 
 The registered runner is
 added to the [configuration file](#configuration-file).
@@ -233,7 +233,7 @@ You can register a runner:
 - non-interactively.
 
 > [!note]
-> Runners can be registered directly by using the GitLab [Runners API](https://docs.gitlab.com/api/runners/#register-a-new-runner) but
+> Runners can be registered directly by using the GitLab [Runners API](https://docs.gitlab.com/api/runners/) but
 > configuration is not generated automatically.
 
 #### Interactive registration
@@ -603,7 +603,6 @@ Here are two ways to prevent this:
   ```
 
   - To apply the configuration change, after you create this file, reload `systemd` with `systemctl daemon-reload`.
-
 - Manually kill the process with `kill -SIGQUIT <pid>`. You have to find the `pid`
   of the main `gitlab-runner` process. You can find this by looking at logs, as
   it's displayed on startup:
