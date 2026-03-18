@@ -55,12 +55,11 @@ This means that we support:
 This support policy applies to the [Windows binaries](windows.md#installation) that we
 distribute and the [Docker executor](../executors/docker.md#supported-windows-versions).
 
-{{< alert type="note" >}}
-
-The Docker executor for Windows containers has strict version
-requirements, because containers have to match the version of the host
-OS. See the [list of supported Windows containers](../executors/docker.md#supported-windows-versions)
-for more information.
+> [!note]
+> The Docker executor for Windows containers has strict version
+> requirements, because containers have to match the version of the host
+> OS. See the [list of supported Windows containers](../executors/docker.md#supported-windows-versions)
+> for more information.
 
 {{< /alert >}}
 
