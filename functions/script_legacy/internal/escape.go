@@ -18,7 +18,13 @@ func EscapeForAnsiC(s string) string {
 		c := s[i]
 		switch c {
 		case '\\':
-			buf.WriteString("\\\\")
+			// Check if this backslash starts an ANSI escape sequence like \033
+			// We need to output \\\\ so printf %b outputs \033 literally
+			if i+1 < len(s) && s[i+1] == '0' {
+				buf.WriteString("\\\\\\\\")
+			} else {
+				buf.WriteString("\\\\")
+			}
 		case '\'':
 			buf.WriteString("\\'")
 		case '\n':
@@ -35,6 +41,10 @@ func EscapeForAnsiC(s string) string {
 			buf.WriteString("\\f")
 		case '\v':
 			buf.WriteString("\\v")
+		case '$':
+			buf.WriteString(`\$`)
+		case '"':
+			buf.WriteString(`\"`)
 		default:
 			// Hex-escape control characters (0x00-0x1F, 0x7F) and non-ASCII (>0x7F)
 			// This prevents ANSI escape sequences (ESC = 0x1B) from manipulating terminal

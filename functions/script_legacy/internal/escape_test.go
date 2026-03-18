@@ -48,7 +48,7 @@ func TestEscapeForAnsiC(t *testing.T) {
 		{
 			name:     "command with quotes",
 			input:    `echo "hello" 'world'`,
-			expected: "echo \"hello\" \\'world\\'",
+			expected: "echo \\\"hello\\\" \\'world\\'",
 		},
 		{
 			name:     "ANSI escape sequence - ESC character",
