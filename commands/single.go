@@ -60,7 +60,11 @@ func waitForInterrupts(
 
 	go func() {
 		for {
-			abortSignal <- interrupt
+			select {
+			case abortSignal <- interrupt:
+			default:
+				return
+			}
 		}
 	}()
 
