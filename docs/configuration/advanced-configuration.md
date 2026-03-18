@@ -1106,10 +1106,9 @@ The following parameters configure the autoscaler feature. You can only use thes
 | `log_internal_ip`                | Specifies whether the CI/CD output logs the internal IP address of the VM. Default: `false`. Introduced in [GitLab Runner 18.1](https://gitlab.com/gitlab-org/gitlab-runner/-/merge_requests/5519). |
 | `log_external_ip`                | Specifies whether the CI/CD output logs the external IP address of the VM. Default: `false`. Introduced in [GitLab Runner 18.1](https://gitlab.com/gitlab-org/gitlab-runner/-/merge_requests/5519). |
 
-> [!note]
-> If the `instance_ready_command` frequently fails with idle scale rules, instances might be removed and created
-> faster than the runner accepts jobs. To support scale throttling, an exponential backoff was added in
-> [GitLab 17.0](https://gitlab.com/gitlab-org/gitlab-runner/-/issues/37497).
+If the `instance_ready_command` frequently fails with idle scale rules, instances might be removed and created
+faster than the runner accepts jobs. To support scale throttling, an exponential backoff was added in
+[GitLab 17.0](https://gitlab.com/gitlab-org/gitlab-runner/-/issues/37497).
 
 > [!note]
 > Autoscaler configuration options don't reload with configuration changes. However, in
