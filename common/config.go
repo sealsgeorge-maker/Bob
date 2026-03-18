@@ -981,8 +981,7 @@ func requireLocalhostProfile(kind string, localhostProfile string) *string {
 		logrus.Errorf("%s profile type is Localhost but localhost_profile is not set", kind)
 		return nil
 	}
-	lp := localhostProfile
-	return &lp
+	return &localhostProfile
 }
 
 var validSeccompProfileTypes = []api.SeccompProfileType{
