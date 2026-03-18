@@ -47,15 +47,15 @@ Be sure to initialize Git LFS for the user that executes GitLab Runner commands 
 
 To authenticate Git interactions with the GitLab instance, GitLab Runner
 uses [`CI_JOB_TOKEN`](https://docs.gitlab.com/ci/jobs/ci_job_token/).
-Depending on the [FF_GIT_URLS_WITHOUT_TOKENS](../configuration/feature-flags.md) setting,
+Depending on the [`FF_GIT_URLS_WITHOUT_TOKENS`](../configuration/feature-flags.md) setting,
 the last used credential might be cached in a pre-installed Git credential helper (for
 example [Git credential manager](https://github.com/git-ecosystem/git-credential-manager))
 if such a helper is installed and configured to cache credentials:
 
-- When [FF_GIT_URLS_WITHOUT_TOKENS](../configuration/feature-flags.md) is
+- When [`FF_GIT_URLS_WITHOUT_TOKENS`](../configuration/feature-flags.md) is
   `false`, the last used [`CI_JOB_TOKEN`](https://docs.gitlab.com/ci/jobs/ci_job_token/)
   is stored in pre-installed Git credential helpers.
-- When [FF_GIT_URLS_WITHOUT_TOKENS](../configuration/feature-flags.md) is
+- When [`FF_GIT_URLS_WITHOUT_TOKENS`](../configuration/feature-flags.md) is
   `true`, the [`CI_JOB_TOKEN`](https://docs.gitlab.com/ci/jobs/ci_job_token/)
   is never stored or cached in any pre-installed Git credential helper.
 
@@ -163,28 +163,28 @@ it allows you to use custom executables to provision and clean up environments.
 
 Supported features by different executors:
 
-| Executor                                     | SSH            | Shell          | VirtualBox     | Parallels      | Docker  | Docker Autoscaler | Instance       | Kubernetes | Custom                                                       |
-|:---------------------------------------------|:--------------:|:--------------:|:--------------:|:--------------:|:-------:|:-----------------:|:--------------:| :---------:| :-----------------------------------------------------------:|
-| Secure Variables                             | ✓              | ✓              | ✓              | ✓              | ✓       | ✓                 | ✓              | ✓          | ✓                                                           |
-| `.gitlab-ci.yml`: image                      | ✗              | ✗              | ✓ (1)          | ✓ (1)          | ✓       | ✓                 | ✗              | ✓          | ✓ (by using [`$CUSTOM_ENV_CI_JOB_IMAGE`](custom.md#stages)) |
-| `.gitlab-ci.yml`: services                   | ✗              | ✗              | ✗              | ✗              | ✓       | ✓                 | ✗              | ✓          | ✓      |
-| `.gitlab-ci.yml`: cache                      | ✓              | ✓              | ✓              | ✓              | ✓       | ✓                 | ✓              | ✓          | ✓      |
-| `.gitlab-ci.yml`: artifacts                  | ✓              | ✓              | ✓              | ✓              | ✓       | ✓                 | ✓              | ✓          | ✓      |
-| Passing artifacts between stages             | ✓              | ✓              | ✓              | ✓              | ✓       | ✓                 | ✓              | ✓          | ✓      |
-| Use GitLab Container Registry private images | not applicable | not applicable | not applicable | not applicable | ✓       | ✓                 | not applicable | ✓          | not applicable |
-| Interactive Web terminal                     | ✗              | ✓ (UNIX)       | ✗              | ✗              | ✓       | ✗                 | ✗              | ✓          | ✗              |
+| Executor                                     |      SSH       |     Shell      |   VirtualBox   |   Parallels    | Docker | Docker Autoscaler |    Instance    | Kubernetes |                           Custom                            |
+| :------------------------------------------- | :------------: | :------------: | :------------: | :------------: | :----: | :---------------: | :------------: | :--------: | :---------------------------------------------------------: |
+| Secure Variables                             |       ✓        |       ✓        |       ✓        |       ✓        |   ✓    |         ✓         |       ✓        |     ✓      |                              ✓                              |
+| `.gitlab-ci.yml`: image                      |       ✗        |       ✗        |     ✓ (1)      |     ✓ (1)      |   ✓    |         ✓         |       ✗        |     ✓      | ✓ (by using [`$CUSTOM_ENV_CI_JOB_IMAGE`](custom.md#stages)) |
+| `.gitlab-ci.yml`: services                   |       ✗        |       ✗        |       ✗        |       ✗        |   ✓    |         ✓         |       ✗        |     ✓      |                              ✓                              |
+| `.gitlab-ci.yml`: cache                      |       ✓        |       ✓        |       ✓        |       ✓        |   ✓    |         ✓         |       ✓        |     ✓      |                              ✓                              |
+| `.gitlab-ci.yml`: artifacts                  |       ✓        |       ✓        |       ✓        |       ✓        |   ✓    |         ✓         |       ✓        |     ✓      |                              ✓                              |
+| Passing artifacts between stages             |       ✓        |       ✓        |       ✓        |       ✓        |   ✓    |         ✓         |       ✓        |     ✓      |                              ✓                              |
+| Use GitLab Container Registry private images | not applicable | not applicable | not applicable | not applicable |   ✓    |         ✓         | not applicable |     ✓      |                       not applicable                        |
+| Interactive Web terminal                     |       ✗        |       ✓        |       ✗        |       ✗        |   ✓    |         ✗         |       ✗        |     ✓      |                              ✗                              |
 
 1. Support [added](https://gitlab.com/gitlab-org/gitlab-runner/-/merge_requests/1257) in GitLab Runner 14.2.
    Refer to the [Overriding the base VM image](../configuration/advanced-configuration.md#overriding-the-base-vm-image) section for further details.
 
 Supported systems by different shells:
 
-| Shells  | Bash        | PowerShell Desktop | PowerShell Core | Windows Batch (deprecated) |
-|:-------:|:-----------:|:------------------:|:---------------:|:--------------------------:|
-| Windows | ✗ (4)       | ✓ (3)              | ✓               | ✓ (2)                      |
-| Linux   | ✓ (1)       | ✗                  | ✓               | ✗                          |
-| macOS   | ✓ (1)       | ✗                  | ✓               | ✗                          |
-| FreeBSD | ✓ (1)       | ✗                  | ✗               | ✗                          |
+| Shells  | Bash  | PowerShell Desktop | PowerShell Core | Windows Batch (deprecated) |
+| :-----: | :---: | :----------------: | :-------------: | :------------------------: |
+| Windows | ✗ (4) |       ✓ (3)        |        ✓        |           ✓ (2)            |
+| Linux   | ✓ (1) |         ✗          |        ✓        |             ✗              |
+| macOS   | ✓ (1) |         ✗          |        ✓        |             ✗              |
+| FreeBSD | ✓ (1) |         ✗          |        ✗        |             ✗              |
 
 1. Default shell.
 1. Deprecated. Default shell if no
@@ -195,12 +195,12 @@ Supported systems by different shells:
 
 Supported systems for interactive web terminals by different shells:
 
-| Shells  | Bash        | PowerShell Desktop    | PowerShell Core    | Windows Batch (deprecated) |
-|:-------:|:-----------:|:---------------------:|:------------------:|:--------------------------:|
-| Windows | ✗           | ✗                     | ✗                  | ✗                          |
-| Linux   | ✓           | ✗                     | ✗                  | ✗                          |
-| macOS   | ✓           | ✗                     | ✗                  | ✗                          |
-| FreeBSD | ✓           | ✗                     | ✗                  | ✗                          |
+| Shells  | Bash | PowerShell Desktop | PowerShell Core | Windows Batch (deprecated) |
+| :-----: | :--: | :----------------: | :-------------: | :------------------------: |
+| Windows |  ✗   |         ✓          |        ✓        |             ✗              |
+| Linux   |  ✓   |         ✗          |        ✓        |             ✗              |
+| macOS   |  ✓   |         ✗          |        ✓        |             ✗              |
+| FreeBSD |  ✓   |         ✗          |        ✗        |             ✗              |
 
 ```mermaid
 flowchart LR

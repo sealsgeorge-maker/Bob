@@ -53,6 +53,7 @@ const (
 )
 
 type BuildStage string
+type JobExecutionMode string
 
 // WithContext is an interface that some Executor's ExecutorData will implement as a
 // mechanism for extending the build context and canceling if the executor cannot
@@ -86,6 +87,19 @@ type OnBuildStageFn func(stage BuildStage)
 func (fn OnBuildStageFn) Call(stage BuildStage) {
 	if fn != nil {
 		fn(stage)
+	}
+}
+
+const (
+	JobExecutionModeSteps       JobExecutionMode = "steps"
+	JobExecutionModeTraditional JobExecutionMode = "traditional"
+)
+
+type OnJobExecutionModeDispatchedFn func(mode JobExecutionMode, executor string)
+
+func (fn OnJobExecutionModeDispatchedFn) Call(mode JobExecutionMode, executor string) {
+	if fn != nil {
+		fn(mode, executor)
 	}
 }
 
@@ -127,7 +141,8 @@ type Build struct {
 	Hostname         string         `json:"-" yaml:"-"`
 	Runner           *RunnerConfig  `json:"runner"`
 	ExecutorData     ExecutorData
-	ExecutorFeatures FeaturesInfo `json:"-" yaml:"-"`
+	ExecutorFeatures FeaturesInfo     `json:"-" yaml:"-"`
+	ExecutorProvider ExecutorProvider `json:"-" yaml:"-"`
 
 	SafeDirectoryCheckout bool `json:"-" yaml:"-"`
 
@@ -140,10 +155,11 @@ type Build struct {
 	// CurrentStage(), CurrentState() and CurrentExecutorStage() are called
 	// from the metrics go routine whilst a build is in-flight, so access
 	// to these variables requires a lock.
-	statusLock            sync.Mutex
-	currentStage          BuildStage
-	currentState          BuildRuntimeState
-	executorStageResolver func() ExecutorStage
+	statusLock             sync.Mutex
+	currentStage           BuildStage
+	currentState           BuildRuntimeState
+	executorStageResolver  func() ExecutorStage
+	stepDispatchedInScript bool
 
 	failureReason spec.JobFailureReason
 
@@ -165,8 +181,9 @@ type Build struct {
 
 	urlHelper *url_helpers.GitAuthHelper
 
-	OnBuildStageStartFn OnBuildStageFn
-	OnBuildStageEndFn   OnBuildStageFn
+	OnBuildStageStartFn            OnBuildStageFn
+	OnBuildStageEndFn              OnBuildStageFn
+	OnJobExecutionModeDispatchedFn OnJobExecutionModeDispatchedFn
 }
 
 func (b *Build) setCurrentStage(stage BuildStage) {
@@ -199,6 +216,24 @@ func (b *Build) setCurrentStateIf(existingState BuildRuntimeState, newState Buil
 	}
 
 	b.currentState = newState
+}
+
+func (b *Build) markStepDispatchedInScript() {
+	b.statusLock.Lock()
+	defer b.statusLock.Unlock()
+
+	b.stepDispatchedInScript = true
+}
+
+func (b *Build) dispatchedJobExecutionMode() JobExecutionMode {
+	b.statusLock.Lock()
+	defer b.statusLock.Unlock()
+
+	if b.stepDispatchedInScript {
+		return JobExecutionModeSteps
+	}
+
+	return JobExecutionModeTraditional
 }
 
 func (b *Build) CurrentState() BuildRuntimeState {
@@ -512,6 +547,7 @@ func (b *Build) executeStage(ctx context.Context, buildStage BuildStage, executo
 		connector, ok := executor.(steps.Connector)
 		if ok {
 			if handled, steps := stepDispatch(b, executor, buildStage); handled {
+				b.markStepDispatchedInScript()
 				return b.executeStepStage(ctx, connector, buildStage, steps)
 			}
 		}
@@ -664,6 +700,10 @@ func (b *Build) executeScript(ctx context.Context, trace JobTrace, executor Exec
 	// execute user provided scripts
 	//nolint:nestif
 	if err == nil {
+		defer func() {
+			b.OnJobExecutionModeDispatchedFn.Call(b.dispatchedJobExecutionMode(), b.Runner.Executor)
+		}()
+
 		if b.UseNativeSteps() && len(b.Job.Run) > 0 {
 			if _, ok := executor.(steps.Connector); !ok {
 				return ExecutorStepRunnerConnectNotSupported
@@ -1269,7 +1309,7 @@ func (b *Build) Run(globalConfig *Config, trace JobTrace) (err error) {
 	b.printSettingErrors()
 
 	options := b.createExecutorPrepareOptions(ctx, globalConfig)
-	provider := GetExecutorProvider(b.Runner.Executor)
+	provider := b.ExecutorProvider
 	if provider == nil {
 		return errors.New("executor not found")
 	}
@@ -1941,6 +1981,7 @@ func NewBuild(
 	runnerConfig *RunnerConfig,
 	systemInterrupt chan os.Signal,
 	executorData ExecutorData,
+	executorProvider ExecutorProvider,
 ) (*Build, error) {
 	// Attempt to perform a deep copy of the RunnerConfig
 	runnerConfigCopy, err := runnerConfig.DeepCopy()
@@ -1949,12 +1990,13 @@ func NewBuild(
 	}
 
 	return &Build{
-		Job:             jobData,
-		Runner:          runnerConfigCopy,
-		SystemInterrupt: systemInterrupt,
-		ExecutorData:    executorData,
-		startedAt:       time.Now(),
-		secretsResolver: newSecretsResolver,
+		Job:              jobData,
+		Runner:           runnerConfigCopy,
+		SystemInterrupt:  systemInterrupt,
+		ExecutorData:     executorData,
+		ExecutorProvider: executorProvider,
+		startedAt:        time.Now(),
+		secretsResolver:  newSecretsResolver,
 	}, nil
 }
 
