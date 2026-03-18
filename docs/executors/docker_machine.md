@@ -107,10 +107,9 @@ installed in the same machine:
      sudo killall -SIGQUIT gitlab-runner
      ```
 
-   > [!note]
-   > Sending the [`SIGQUIT` signal](../commands/_index.md#signals) makes the
-   > process stop gracefully. The process stops accepting new jobs, and exits
-   > as soon as the current jobs are finished.
+   Sending the [`SIGQUIT` signal](../commands/_index.md#signals) makes the
+   process stop gracefully. The process stops accepting new jobs, and exits
+   as soon as the current jobs are finished.
 
 1. Wait until GitLab Runner exits. You can check its status with `gitlab-runner status`
    or await a graceful shutdown for up to 30 minutes with:
