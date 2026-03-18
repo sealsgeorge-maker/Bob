@@ -10,8 +10,6 @@ title: Internal Executor Interface
 > documentation of configuration, behaviors or features that we expose to the users. This
 > page is accurate as for the date of creation: **2022-01-26**.
 
-{{< /alert >}}
-
 ## Interfaces
 
 GitLab Runner uses a concept of what we name `executors` to define a way of how a job may be
