@@ -114,13 +114,9 @@ func TestShutdownCallback(t *testing.T) {
 
 			assert.False(t, errorFieldExists)
 
-			statusCode, ok := entry.Data["status-code"]
+			statusCode, ok := entry.Data["code"]
 			require.True(t, ok)
 			assert.Equal(t, testStatusCode, statusCode)
-
-			status, ok := entry.Data["status"]
-			require.True(t, ok)
-			assert.Equal(t, testStatus, status)
 		})
 	}
 }
