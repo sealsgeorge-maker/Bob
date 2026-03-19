@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/hashicorp/golang-lru/v2/expirable"
 	"gitlab.com/gitlab-org/gitlab-runner/cache"
 	"gitlab.com/gitlab-org/gitlab-runner/cache/cacheconfig"
 	"gitlab.com/gitlab-org/gitlab-runner/helpers"
@@ -44,6 +45,64 @@ var assumeRoleCallDuration = prometheus.NewHistogram(prometheus.HistogramOpts{
 	Help:    "Duration of AssumeRole API calls to AWS STS.",
 	Buckets: []float64{0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10, 30},
 })
+
+var assumeRoleCredCacheHits = prometheus.NewCounter(prometheus.CounterOpts{
+	Name: "gitlab_runner_cache_s3_assume_role_cache_hits_total",
+	Help: "Number of AssumeRole credential cache hits.",
+})
+
+var assumeRoleCredCacheMisses = prometheus.NewCounter(prometheus.CounterOpts{
+	Name: "gitlab_runner_cache_s3_assume_role_cache_misses_total",
+	Help: "Number of AssumeRole credential cache misses (requests that reached STS).",
+})
+
+// assumeRoleCredCacheSize is the maximum number of AssumeRole credentials held
+// in the cache. Each entry is a small map of four env-var strings (~200 B).
+// 1 000 entries ≈ 200 KB — sufficient for instance runners serving hundreds
+// of projects with multiple cache keys each.
+const assumeRoleCredCacheSize = 1000
+
+// assumeRoleCredCacheTTL is the LRU eviction TTL. It matches the maximum
+// AssumeRole session duration (1 hour), so the LRU's built-in background
+// sweep (runs every TTL/100 ≈ 36 s) cleans up entries that were never
+// accessed again after their credential expired.
+const assumeRoleCredCacheTTL = time.Hour
+
+// assumeRoleCredCache caches AssumeRole credentials keyed by
+// (roleARN, bucketName, objectName, upload). The objectName is deterministic
+// (runner/<token>/project/<id>/<cacheKey>), so concurrent jobs sharing the
+// same cache key reuse the same credentials without extra STS calls.
+//
+// The expirable.LRU provides two independent eviction mechanisms:
+//   - LRU cap: evicts the least-recently-used entry when the cache is full.
+//   - TTL: evicts entries 1 hour after insertion via a background goroutine.
+//
+// A per-entry expiresAt field is still checked on read so that credentials
+// with less remaining validity than required are never returned.
+var assumeRoleCredCache = expirable.NewLRU[string, cachedCredential](
+	assumeRoleCredCacheSize, nil, assumeRoleCredCacheTTL,
+)
+
+type cachedCredential struct {
+	creds     map[string]string
+	expiresAt time.Time
+}
+
+// assumeRoleCacheKey returns a cache key for a set of AssumeRole parameters.
+func assumeRoleCacheKey(roleARN, bucketName, objectName string, upload bool) string {
+	uploadStr := "0"
+	if upload {
+		uploadStr = "1"
+	}
+	return roleARN + "\x00" + bucketName + "\x00" + objectName + "\x00" + uploadStr
+}
+
+// FlushCredentialCache evicts all cached AssumeRole credentials, forcing the
+// next call for each key to issue a fresh STS request. Use this when a
+// credential is known to be compromised or after a configuration change.
+func FlushCredentialCache() {
+	assumeRoleCredCache.Purge()
+}
 
 type s3Presigner interface {
 	PresignURL(
@@ -180,6 +239,20 @@ func (c *s3Client) generateSessionPolicy(bucketName, objectName string, upload b
 }
 
 func (c *s3Client) FetchCredentialsForRole(ctx context.Context, roleARN, bucketName, objectName string, upload bool, timeout time.Duration) (map[string]string, error) {
+	// minValidity is the minimum remaining lifetime a cached credential must
+	// have to be considered usable. For the GoCloud direct-transfer path,
+	// credentials must stay valid for the entire transfer, so we require at
+	// least `timeout` of remaining validity. We floor at 1 minute so that a
+	// zero/unset timeout still gets a small safety buffer.
+	minValidity := max(timeout, time.Minute)
+	credKey := assumeRoleCacheKey(roleARN, bucketName, objectName, upload)
+
+	// Fast path: return cached credentials without touching the semaphore.
+	if cached, ok := assumeRoleCredCache.Get(credKey); ok && time.Until(cached.expiresAt) >= minValidity {
+		assumeRoleCredCacheHits.Inc()
+		return cached.creds, nil
+	}
+
 	sessionPolicy := c.generateSessionPolicy(bucketName, objectName, upload)
 
 	stsClient := sts.NewFromConfig(*c.awsConfig, func(o *sts.Options) {
@@ -216,6 +289,15 @@ func (c *s3Client) FetchCredentialsForRole(ctx context.Context, roleARN, bucketN
 		}
 	}
 
+	// Double-check cache after acquiring the semaphore slot. A concurrent
+	// goroutine may have fetched and cached credentials for the same key
+	// while we were waiting.
+	if cached, ok := assumeRoleCredCache.Get(credKey); ok && time.Until(cached.expiresAt) >= minValidity {
+		assumeRoleCredCacheHits.Inc()
+		return cached.creds, nil
+	}
+
+	assumeRoleCredCacheMisses.Inc()
 	startTime := time.Now()
 	roleCredentials, err := stsClient.AssumeRole(ctx, &sts.AssumeRoleInput{
 		RoleArn:         aws.String(roleARN),
@@ -248,12 +330,24 @@ func (c *s3Client) FetchCredentialsForRole(ctx context.Context, roleARN, bucketN
 		"duration_s": elapsed,
 	}).Debug("Successfully assumed role for cache credentials")
 
-	return map[string]string{
+	creds := map[string]string{
 		"AWS_ACCESS_KEY_ID":     *roleCredentials.Credentials.AccessKeyId,
 		"AWS_SECRET_ACCESS_KEY": *roleCredentials.Credentials.SecretAccessKey,
 		"AWS_SESSION_TOKEN":     *roleCredentials.Credentials.SessionToken,
 		"AWS_PROFILE":           "", // Ignore user-defined values
-	}, nil
+	}
+
+	// Cache only when the response includes an expiration. This is always
+	// the case for AssumeRole, but we guard defensively to avoid storing
+	// credentials that we cannot expire correctly.
+	if roleCredentials.Credentials.Expiration != nil {
+		assumeRoleCredCache.Add(credKey, cachedCredential{
+			creds:     creds,
+			expiresAt: *roleCredentials.Credentials.Expiration,
+		})
+	}
+
+	return creds, nil
 }
 
 func (c *s3Client) ServerSideEncryptionType() string {
