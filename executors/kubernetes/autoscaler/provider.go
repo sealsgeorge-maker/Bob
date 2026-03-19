@@ -21,7 +21,7 @@ type Provider struct {
 	common.ExecutorProvider
 
 	mu       sync.Mutex
-	managers map[string]*runnerManager // keyed by runner token
+	managers map[string]*autoscalingManager // keyed by runner token
 	metrics  *Metrics
 
 	// For testing
@@ -29,7 +29,7 @@ type Provider struct {
 	getKubeConfig func(*common.KubernetesConfig) (*restclient.Config, error)
 }
 
-type runnerManager struct {
+type autoscalingManager struct {
 	manager        *PausePodManager
 	cancel         context.CancelFunc
 	configLoadedAt string
@@ -40,7 +40,7 @@ type runnerManager struct {
 func NewProvider(ep common.ExecutorProvider) *Provider {
 	return &Provider{
 		ExecutorProvider: ep,
-		managers:         make(map[string]*runnerManager),
+		managers:         make(map[string]*autoscalingManager),
 		metrics:          NewMetrics(),
 		newKubeClient: func(c *restclient.Config) (kubernetes.Interface, error) {
 			return kubernetes.NewForConfig(c)
@@ -70,7 +70,7 @@ func (p *Provider) Shutdown(ctx context.Context, _ *common.Config) {
 	var wg sync.WaitGroup
 	for token, rm := range p.managers {
 		wg.Add(1)
-		go func(rm *runnerManager) {
+		go func(rm *autoscalingManager) {
 			defer wg.Done()
 			rm.manager.Stop(ctx)
 			rm.cancel()
@@ -141,7 +141,7 @@ func (p *Provider) ensureManager(config *common.RunnerConfig) error {
 		return err
 	}
 
-	p.managers[token] = &runnerManager{
+	p.managers[token] = &autoscalingManager{
 		manager:        manager,
 		cancel:         cancel,
 		configLoadedAt: configKey,
