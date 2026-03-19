@@ -655,9 +655,7 @@ func TestFetchCredentialsForRole_ConcurrencyLimit(t *testing.T) {
 	const semSize = 5
 	const numRequests = 8
 
-	origSem := assumeRoleSem
-	assumeRoleSem = make(chan struct{}, semSize)
-	t.Cleanup(func() { assumeRoleSem = origSem })
+	testSem := make(chan struct{}, semSize)
 
 	var currentInFlight atomic.Int32
 	reached := make(chan struct{}, numRequests)
@@ -701,7 +699,7 @@ func TestFetchCredentialsForRole_ConcurrencyLimit(t *testing.T) {
 		BucketName:         bucketName,
 		BucketLocation:     "us-east-1",
 	}
-	client, err := newS3Client(s3Config, withSTSEndpoint(server.URL+"/sts"))
+	client, err := newS3Client(s3Config, withSTSEndpoint(server.URL+"/sts"), withAssumeRoleSem(testSem))
 	require.NoError(t, err)
 
 	var wg sync.WaitGroup
@@ -732,13 +730,10 @@ func TestFetchCredentialsForRole_ConcurrencyLimit(t *testing.T) {
 // that a cancelled context while waiting for a semaphore slot is returned
 // immediately as an error.
 func TestFetchCredentialsForRole_ContextCancelledWaitingForSemaphore(t *testing.T) {
-	origSem := assumeRoleSem
 	fullSem := make(chan struct{}, 5)
 	for range 5 {
 		fullSem <- struct{}{}
 	}
-	assumeRoleSem = fullSem
-	t.Cleanup(func() { assumeRoleSem = origSem })
 
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
@@ -750,7 +745,7 @@ func TestFetchCredentialsForRole_ContextCancelledWaitingForSemaphore(t *testing.
 		BucketName:         bucketName,
 		BucketLocation:     "us-east-1",
 	}
-	client, err := newS3Client(s3Config, withSTSEndpoint("http://127.0.0.1:0/sts"))
+	client, err := newS3Client(s3Config, withSTSEndpoint("http://127.0.0.1:0/sts"), withAssumeRoleSem(fullSem))
 	require.NoError(t, err)
 
 	_, err = client.FetchCredentialsForRole(ctx, "arn:aws:iam::123456789012:role/TestRole", bucketName, objectName, true, 0)

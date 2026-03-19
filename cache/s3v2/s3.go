@@ -75,6 +75,12 @@ func withSTSEndpoint(endpoint string) s3ClientOption {
 	}
 }
 
+func withAssumeRoleSem(sem chan struct{}) s3ClientOption {
+	return func(c *s3Client) {
+		c.assumeRoleSem = sem
+	}
+}
+
 func (c *s3Client) PresignURL(ctx context.Context,
 	method string,
 	bucketName string,
