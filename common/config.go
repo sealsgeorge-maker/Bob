@@ -976,7 +976,7 @@ func validateProfileType[T ~string](kind string, typ T, valid []T) bool {
 	return true
 }
 
-func requireLocalhostProfile(kind string, localhostProfile string) *string {
+func requireLocalhostProfile(kind, localhostProfile string) *string {
 	if localhostProfile == "" {
 		logrus.Errorf("%s profile type is Localhost but localhost_profile is not set", kind)
 		return nil
