@@ -692,15 +692,15 @@ func TestApplyScaleDownCooldown(t *testing.T) {
 
 	// Initial scale up to 5
 	result := manager.applyScaleDownCooldown(5, policy, now)
-	assert.Equal(t, int32(5), result)
+	assert.Equal(t, 5, result)
 
 	// Scale up to 10 should be immediate
 	result = manager.applyScaleDownCooldown(10, policy, now)
-	assert.Equal(t, int32(10), result)
+	assert.Equal(t, 10, result)
 
 	// Scale down to 3 should be blocked (cooldown)
 	result = manager.applyScaleDownCooldown(3, policy, now)
-	assert.Equal(t, int32(10), result, "scale down should be blocked during cooldown")
+	assert.Equal(t, 10, result, "scale down should be blocked during cooldown")
 
 	// Simulate cooldown expiry
 	manager.mu.Lock()
@@ -709,7 +709,7 @@ func TestApplyScaleDownCooldown(t *testing.T) {
 
 	// Now scale down should work
 	result = manager.applyScaleDownCooldown(3, policy, time.Now())
-	assert.Equal(t, int32(3), result, "scale down should work after cooldown")
+	assert.Equal(t, 3, result, "scale down should work after cooldown")
 }
 
 func TestCleanupOrphanedDeployments(t *testing.T) {
@@ -891,19 +891,19 @@ func TestPausePodManager_CalculateDesiredReplicas_ScaleFactor(t *testing.T) {
 
 	// No active jobs: desired = max(idle_count=2, 0*0.5=0) = 2
 	manager.SetActiveJobs(0)
-	assert.Equal(t, int32(2), manager.calculateDesiredReplicas(policy))
+	assert.Equal(t, 2, manager.calculateDesiredReplicas(policy))
 
 	// 3 active jobs: desired = max(2, ceil(3*0.5)=2) = 2
 	manager.SetActiveJobs(3)
-	assert.Equal(t, int32(2), manager.calculateDesiredReplicas(policy))
+	assert.Equal(t, 2, manager.calculateDesiredReplicas(policy))
 
 	// 10 active jobs: desired = max(2, ceil(10*0.5)=5) = 5
 	manager.SetActiveJobs(10)
-	assert.Equal(t, int32(5), manager.calculateDesiredReplicas(policy))
+	assert.Equal(t, 5, manager.calculateDesiredReplicas(policy))
 
 	// 1 active job: desired = max(2, ceil(1*0.5)=1) = 2
 	manager.SetActiveJobs(1)
-	assert.Equal(t, int32(2), manager.calculateDesiredReplicas(policy))
+	assert.Equal(t, 2, manager.calculateDesiredReplicas(policy))
 }
 
 func TestPausePodManager_CalculateDesiredReplicas_ScaleFactorLimit(t *testing.T) {
@@ -926,15 +926,15 @@ func TestPausePodManager_CalculateDesiredReplicas_ScaleFactorLimit(t *testing.T)
 
 	// 10 active jobs: scaled = ceil(10*0.5) = 5, capped at limit 4. desired = max(2, 4) = 4
 	manager.SetActiveJobs(10)
-	assert.Equal(t, int32(4), manager.calculateDesiredReplicas(policy))
+	assert.Equal(t, 4, manager.calculateDesiredReplicas(policy))
 
 	// 100 active jobs: scaled = ceil(100*0.5) = 50, capped at 4. desired = max(2, 4) = 4
 	manager.SetActiveJobs(100)
-	assert.Equal(t, int32(4), manager.calculateDesiredReplicas(policy))
+	assert.Equal(t, 4, manager.calculateDesiredReplicas(policy))
 
 	// 3 active jobs: scaled = ceil(3*0.5) = 2, under limit. desired = max(2, 2) = 2
 	manager.SetActiveJobs(3)
-	assert.Equal(t, int32(2), manager.calculateDesiredReplicas(policy))
+	assert.Equal(t, 2, manager.calculateDesiredReplicas(policy))
 }
 
 func TestPausePodManager_CalculateDesiredReplicas_MaxPausePods(t *testing.T) {
@@ -957,7 +957,7 @@ func TestPausePodManager_CalculateDesiredReplicas_MaxPausePods(t *testing.T) {
 	policy := config.Policies[0]
 
 	// idle_count=5 but max_pause_pods=3, should be capped
-	assert.Equal(t, int32(3), manager.calculateDesiredReplicas(policy))
+	assert.Equal(t, 3, manager.calculateDesiredReplicas(policy))
 }
 
 func TestPausePodManager_CalculateDesiredReplicas_MaxPausePods_WithScaleFactor(t *testing.T) {
@@ -981,11 +981,11 @@ func TestPausePodManager_CalculateDesiredReplicas_MaxPausePods_WithScaleFactor(t
 
 	// 20 active jobs: scaled = ceil(20*0.5) = 10, capped by max_pause_pods=6
 	manager.SetActiveJobs(20)
-	assert.Equal(t, int32(6), manager.calculateDesiredReplicas(policy))
+	assert.Equal(t, 6, manager.calculateDesiredReplicas(policy))
 
 	// 4 active jobs: scaled = ceil(4*0.5) = 2, desired = max(2,2) = 2, under max
 	manager.SetActiveJobs(4)
-	assert.Equal(t, int32(2), manager.calculateDesiredReplicas(policy))
+	assert.Equal(t, 2, manager.calculateDesiredReplicas(policy))
 }
 
 func TestPausePodManager_EnsurePriorityClass_Creates(t *testing.T) {

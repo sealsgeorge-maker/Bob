@@ -91,7 +91,7 @@ type PausePodManager struct {
 
 	mu                  sync.RWMutex
 	activeJobs          int
-	lastDesiredReplicas int32
+	lastDesiredReplicas int
 	scaleDownAllowedAt  time.Time
 	lastHeartbeat       time.Time
 	stopCh              chan struct{}
@@ -238,9 +238,9 @@ func (m *PausePodManager) reconcile(ctx context.Context) {
 	}
 }
 
-// getCurrentReplicas returns the number of current replicase of the pause deployment.
+// getCurrentReplicas returns the number of current replicas of the pause deployment.
 // Second value is set to false if the deployment doesn't exist.
-func (m *PausePodManager) getCurrentReplicas(ctx context.Context) (int32, bool, error) {
+func (m *PausePodManager) getCurrentReplicas(ctx context.Context) (int, bool, error) {
 	deployment, err := m.getDeployment(ctx)
 	if errors.IsNotFound(err) {
 		return 0, false, nil
@@ -251,10 +251,10 @@ func (m *PausePodManager) getCurrentReplicas(ctx context.Context) (int32, bool, 
 	if deployment.Spec.Replicas == nil {
 		return 0, true, nil
 	}
-	return *deployment.Spec.Replicas, true, nil
+	return int(*deployment.Spec.Replicas), true, nil
 }
 
-func (m *PausePodManager) calculateDesiredReplicas(policy Policy) int32 {
+func (m *PausePodManager) calculateDesiredReplicas(policy Policy) int {
 	desired := policy.IdleCount
 
 	// Apply scale factor if configured
@@ -271,12 +271,12 @@ func (m *PausePodManager) calculateDesiredReplicas(policy Policy) int32 {
 		desired = min(desired, m.config.MaxPausePods)
 	}
 
-	return int32(desired)
+	return desired
 }
 
 // applyScaleDownCooldown applies the idle_time cooldown for scale-down operations.
 // Scale-up is immediate, but scale-down waits for idle_time to prevent thrashing.
-func (m *PausePodManager) applyScaleDownCooldown(desired int32, policy Policy, now time.Time) int32 {
+func (m *PausePodManager) applyScaleDownCooldown(desired int, policy Policy, now time.Time) int {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -299,7 +299,7 @@ func (m *PausePodManager) applyScaleDownCooldown(desired int32, policy Policy, n
 	return desired
 }
 
-func (m *PausePodManager) applyDesiredState(ctx context.Context, exists bool, current, desired int32) error {
+func (m *PausePodManager) applyDesiredState(ctx context.Context, exists bool, current, desired int) error {
 	if !exists {
 		if desired > 0 {
 			if m.metrics != nil {
@@ -372,7 +372,7 @@ func (m *PausePodManager) getDeployment(ctx context.Context) (*appsv1.Deployment
 	return m.client.AppsV1().Deployments(m.config.Namespace).Get(ctx, m.deploymentName(), metav1.GetOptions{})
 }
 
-func (m *PausePodManager) createDeployment(ctx context.Context, replicas int32) error {
+func (m *PausePodManager) createDeployment(ctx context.Context, replicas int) error {
 	deployment := m.buildDeployment(replicas)
 
 	// kubeAPI: apps/deployments, create, kubernetes.autoscaler
@@ -391,13 +391,14 @@ func (m *PausePodManager) createDeployment(ctx context.Context, replicas int32) 
 	return nil
 }
 
-func (m *PausePodManager) updateDeploymentReplicas(ctx context.Context, replicas int32) error {
+func (m *PausePodManager) updateDeploymentReplicas(ctx context.Context, replicas int) error {
 	deployment, err := m.getDeployment(ctx)
 	if err != nil {
 		return err
 	}
 
-	deployment.Spec.Replicas = &replicas
+	r := int32(replicas)
+	deployment.Spec.Replicas = &r
 
 	// kubeAPI: apps/deployments, update, kubernetes.autoscaler
 	_, err = m.client.AppsV1().Deployments(m.config.Namespace).Update(ctx, deployment, metav1.UpdateOptions{})
@@ -443,7 +444,7 @@ func (m *PausePodManager) deleteDeployment(ctx context.Context) error {
 	return err
 }
 
-func (m *PausePodManager) buildDeployment(replicas int32) *appsv1.Deployment {
+func (m *PausePodManager) buildDeployment(replicas int) *appsv1.Deployment {
 	image := m.config.Image
 	if image == "" {
 		image = DefaultPausePodImage
@@ -455,6 +456,7 @@ func (m *PausePodManager) buildDeployment(replicas int32) *appsv1.Deployment {
 		SystemIDLabel: m.config.SystemID,
 	}
 
+	r := int32(replicas)
 	deployment := &appsv1.Deployment{
 		ObjectMeta: metav1.ObjectMeta{
 			Name:      m.deploymentName(),
@@ -465,7 +467,7 @@ func (m *PausePodManager) buildDeployment(replicas int32) *appsv1.Deployment {
 			},
 		},
 		Spec: appsv1.DeploymentSpec{
-			Replicas: &replicas,
+			Replicas: &r,
 			Selector: &metav1.LabelSelector{
 				MatchLabels: labels,
 			},

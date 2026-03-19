@@ -64,12 +64,12 @@ func (m *Metrics) Collect(ch chan<- prometheus.Metric) {
 }
 
 // SetDesiredPods sets the desired pods gauge.
-func (m *Metrics) SetDesiredPods(runner, runnerName, systemID string, count int32) {
+func (m *Metrics) SetDesiredPods(runner, runnerName, systemID string, count int) {
 	m.desiredPods.WithLabelValues(runner, runnerName, systemID).Set(float64(count))
 }
 
 // SetCurrentPods sets the current pods gauge.
-func (m *Metrics) SetCurrentPods(runner, runnerName, systemID string, count int32) {
+func (m *Metrics) SetCurrentPods(runner, runnerName, systemID string, count int) {
 	m.currentPods.WithLabelValues(runner, runnerName, systemID).Set(float64(count))
 }
 
