@@ -410,7 +410,7 @@ func TestJobFailureOnExecutionTimeout(t *testing.T) {
 
 	// Succeed a build script
 	executor.On("Shell").Return(&ShellScriptInfo{Shell: "script-shell"})
-	executor.On("Run", matchBuildStage("step_script")).Run(func(mock.Arguments) {
+	executor.On("Run", matchBuildStage(BuildStageScript)).Run(func(mock.Arguments) {
 		time.Sleep(2 * time.Second)
 	}).Return(nil)
 	executor.On("Run", mock.Anything).Return(nil)
@@ -446,7 +446,7 @@ func TestRunFailureRunsAfterScriptAndArtifactsOnFailure(t *testing.T) {
 	executor.On("Run", matchBuildStage(BuildStageGetSources)).Return(nil).Once()
 	executor.On("Run", matchBuildStage(BuildStageRestoreCache)).Return(nil).Once()
 	executor.On("Run", matchBuildStage(BuildStageDownloadArtifacts)).Return(nil).Once()
-	executor.On("Run", matchBuildStage("step_script")).Return(errors.New("build fail")).Once()
+	executor.On("Run", matchBuildStage(BuildStageScript)).Return(errors.New("build fail")).Once()
 	executor.On("Run", matchBuildStage(BuildStageAfterScript)).Return(nil).Once()
 	executor.On("Run", matchBuildStage(BuildStageUploadOnFailureArtifacts)).Return(nil).Once()
 	executor.On("Run", matchBuildStage(BuildStageArchiveOnFailureCache)).Return(nil).Once()
@@ -466,6 +466,40 @@ func TestRunFailureRunsAfterScriptAndArtifactsOnFailure(t *testing.T) {
 	}
 	err = build.Run(&Config{}, &Trace{Writer: os.Stdout})
 	assert.EqualError(t, err, "build fail")
+}
+
+func TestUserScriptsDisabled(t *testing.T) {
+	executor, provider := setupMockExecutorAndProvider(t)
+	executor.On("Prepare", mock.Anything, mock.Anything, mock.Anything).
+		Return(nil).Once()
+	executor.On("Cleanup").Once()
+
+	executor.On("Shell").Return(&ShellScriptInfo{Shell: "script-shell"})
+	executor.On("Run", matchBuildStage(BuildStagePrepare)).Return(nil).Once()
+	executor.On("Run", matchBuildStage(BuildStageGetSources)).Return(nil).Once()
+	executor.On("Run", matchBuildStage(BuildStageRestoreCache)).Return(nil).Once()
+	executor.On("Run", matchBuildStage(BuildStageDownloadArtifacts)).Return(nil).Once()
+	executor.On("Run", matchBuildStage(BuildStageScript)).Return(nil).Once()
+	executor.On("Run", matchBuildStage(BuildStageUploadOnSuccessArtifacts)).Return(nil).Once()
+	executor.On("Run", matchBuildStage(BuildStageArchiveOnSuccessCache)).Return(nil).Once()
+	executor.On("Run", matchBuildStage(BuildStageCleanup)).Return(nil).Once()
+	executor.On("Finish", nil).Once()
+
+	job, err := GetSuccessfulBuild()
+	assert.NoError(t, err)
+	build := &Build{
+		Job:              job,
+		ExecutorProvider: provider,
+		Runner: &RunnerConfig{
+			RunnerSettings: RunnerSettings{
+				Executor:            t.Name(),
+				UserScriptsDisabled: true,
+			},
+		},
+	}
+	err = build.Run(&Config{}, &Trace{Writer: os.Stdout})
+	assert.NoError(t, err)
+	executor.AssertNotCalled(t, "Run", matchBuildStage(BuildStageAfterScript))
 }
 
 func TestGetSourcesRunFailure(t *testing.T) {
@@ -529,7 +563,7 @@ func TestArtifactUploadRunFailure(t *testing.T) {
 	executor.On("Run", matchBuildStage(BuildStageGetSources)).Return(nil).Once()
 	executor.On("Run", matchBuildStage(BuildStageRestoreCache)).Return(nil).Once()
 	executor.On("Run", matchBuildStage(BuildStageDownloadArtifacts)).Return(nil).Once()
-	executor.On("Run", matchBuildStage("step_script")).Return(nil).Once()
+	executor.On("Run", matchBuildStage(BuildStageScript)).Return(nil).Once()
 	executor.On("Run", matchBuildStage(BuildStageAfterScript)).Return(nil).Once()
 	executor.On("Run", matchBuildStage(BuildStageArchiveOnSuccessCache)).Return(nil).Once()
 	executor.On("Run", matchBuildStage(BuildStageUploadOnSuccessArtifacts)).Return(errors.New("upload fail")).Once()
@@ -561,7 +595,7 @@ func TestArchiveCacheOnScriptFailure(t *testing.T) {
 	executor.On("Run", matchBuildStage(BuildStageGetSources)).Return(nil).Once()
 	executor.On("Run", matchBuildStage(BuildStageRestoreCache)).Return(nil).Once()
 	executor.On("Run", matchBuildStage(BuildStageDownloadArtifacts)).Return(nil).Once()
-	executor.On("Run", matchBuildStage("step_script")).Return(errors.New("script failure")).Once()
+	executor.On("Run", matchBuildStage(BuildStageScript)).Return(errors.New("script failure")).Once()
 	executor.On("Run", matchBuildStage(BuildStageAfterScript)).Return(nil).Once()
 	executor.On("Run", matchBuildStage(BuildStageArchiveOnFailureCache)).Return(nil).Once()
 	executor.On("Run", matchBuildStage(BuildStageUploadOnFailureArtifacts)).Return(nil).Once()
@@ -585,7 +619,7 @@ func TestUploadArtifactsOnArchiveCacheFailure(t *testing.T) {
 	executor.On("Run", matchBuildStage(BuildStageGetSources)).Return(nil).Once()
 	executor.On("Run", matchBuildStage(BuildStageRestoreCache)).Return(nil).Once()
 	executor.On("Run", matchBuildStage(BuildStageDownloadArtifacts)).Return(nil).Once()
-	executor.On("Run", matchBuildStage("step_script")).Return(nil).Once()
+	executor.On("Run", matchBuildStage(BuildStageScript)).Return(nil).Once()
 	executor.On("Run", matchBuildStage(BuildStageAfterScript)).Return(nil).Once()
 	executor.On("Run", matchBuildStage(BuildStageArchiveOnSuccessCache)).Return(errors.New("cache failure")).Once()
 	executor.On("Run", matchBuildStage(BuildStageUploadOnSuccessArtifacts)).Return(nil).Once()
@@ -2197,11 +2231,11 @@ func TestBuildStages(t *testing.T) {
 	}{
 		"script only build": {
 			jobResponse:    scriptOnlyBuild,
-			expectedStages: append(staticBuildStages, "step_script"),
+			expectedStages: append(staticBuildStages, BuildStageScript),
 		},
 		"multistep build": {
 			jobResponse:    multistepBuild,
-			expectedStages: append(staticBuildStages, "step_script", "step_release"),
+			expectedStages: append(staticBuildStages, BuildStageScript, "step_release"),
 		},
 	}
 
@@ -2320,7 +2354,7 @@ func setupSuccessfulMockExecutor(
 	executor.On("Run", matchBuildStage(BuildStageGetSources)).Return(nil).Once()
 	executor.On("Run", matchBuildStage(BuildStageRestoreCache)).Return(nil).Once()
 	executor.On("Run", matchBuildStage(BuildStageDownloadArtifacts)).Return(nil).Once()
-	executor.On("Run", matchBuildStage("step_script")).Return(nil).Once()
+	executor.On("Run", matchBuildStage(BuildStageScript)).Return(nil).Once()
 	executor.On("Run", matchBuildStage(BuildStageAfterScript)).Return(nil).Once()
 	executor.On("Run", matchBuildStage(BuildStageArchiveOnSuccessCache)).Return(nil).Once()
 	executor.On("Run", matchBuildStage(BuildStageUploadOnSuccessArtifacts)).
@@ -3056,7 +3090,7 @@ func TestBuildStageMetrics(t *testing.T) {
 	expectedStages := []BuildStage{
 		BuildStagePrepare, BuildStagePrepareExecutor, BuildStageRestoreCache, BuildStageUploadOnSuccessArtifacts,
 		BuildStageGetSources, BuildStageDownloadArtifacts, BuildStageCleanup, BuildStageAfterScript, BuildStageArchiveOnSuccessCache,
-		BuildStage("step_script"),
+		BuildStage(BuildStageScript),
 	}
 
 	for _, s := range expectedStages {

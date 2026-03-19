@@ -1268,15 +1268,17 @@ func (b *AbstractShell) writeUserScript(
 		b.writeCommands(w, info, "pre_build_script", info.PreBuildScript)
 	}
 
-	script := scriptStep.Script
-	// handles the release yaml field that gets converted to a step by the backend
-	if scriptStep.Name == "release" {
-		for i, s := range scriptStep.Script {
-			script[i] = info.Build.GetAllVariables().ExpandValue(s)
+	if !info.Build.Runner.UserScriptsDisabled {
+		script := scriptStep.Script
+		// handles the release yaml field that gets converted to a step by the backend
+		if scriptStep.Name == "release" {
+			for i, s := range scriptStep.Script {
+				script[i] = info.Build.GetAllVariables().ExpandValue(s)
+			}
 		}
-	}
 
-	b.writeCommands(w, info, "script_step", script...)
+		b.writeCommands(w, info, "script_step", script...)
+	}
 
 	if info.PostBuildScript != "" {
 		b.writeCommands(w, info, "post_build_script", info.PostBuildScript)

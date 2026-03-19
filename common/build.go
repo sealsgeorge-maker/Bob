@@ -71,6 +71,7 @@ const (
 	BuildStageClearWorktree            BuildStage = "clear_worktree"
 	BuildStageRestoreCache             BuildStage = "restore_cache"
 	BuildStageDownloadArtifacts        BuildStage = "download_artifacts"
+	BuildStageScript                   BuildStage = "step_script"
 	BuildStageAfterScript              BuildStage = "after_script"
 	BuildStageArchiveOnSuccessCache    BuildStage = "archive_cache"
 	BuildStageArchiveOnFailureCache    BuildStage = "archive_cache_on_failure"
@@ -594,6 +595,15 @@ func (b *Build) executeStage(ctx context.Context, buildStage BuildStage, executo
 	// Nothing to execute
 	if script == "" {
 		return nil
+	}
+
+	if b.Runner.UserScriptsDisabled {
+		switch buildStage {
+		case BuildStageScript:
+			b.logger.Warningln("Skipping user scripts: runner policy user_scripts_disabled is enabled")
+		case BuildStageAfterScript:
+			return nil
+		}
 	}
 
 	cmd := ExecutorCommand{
