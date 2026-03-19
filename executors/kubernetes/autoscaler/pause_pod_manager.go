@@ -238,6 +238,8 @@ func (m *PausePodManager) reconcile(ctx context.Context) {
 	}
 }
 
+// getCurrentReplicas returns the number of current replicase of the pause deployment.
+// Second value is set to false if the deployment doesn't exist.
 func (m *PausePodManager) getCurrentReplicas(ctx context.Context) (int32, bool, error) {
 	deployment, err := m.getDeployment(ctx)
 	if errors.IsNotFound(err) {
