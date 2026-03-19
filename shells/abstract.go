@@ -107,6 +107,17 @@ type cacheConfig struct {
 	AlternateArchiveFile string
 }
 
+// cacheAlternateKey returns the "other" archive key relative to the current FF_HASH_CACHE_KEYS setting.
+// When hashing is enabled, the alternate is the unhashed (human-readable) key.
+// When hashing is disabled, the alternate is the SHA256-hashed key.
+func cacheAlternateKey(humanKey string, hashEnabled bool) string {
+	sha256Key := fmt.Sprintf("%x", sha256.Sum256([]byte(humanKey)))
+	if hashEnabled {
+		return humanKey
+	}
+	return sha256Key
+}
+
 // newCacheConfig creates a cacheConfig for a provided build and userKey.
 // If the userKey is empty, it is defaulted to `${jobName}/${gitRef}`.
 // Based on the build configuration (ie. FFs), the cacheConfig provides either a sanitized/human-readable cache
@@ -172,13 +183,7 @@ func newCacheConfig(build *common.Build, userKey string, keyChecks ...func(strin
 	// alternateKey is always the "other" naming scheme relative to the current FF setting:
 	// - FF ON:  primary=hashed, alternate=unhashed → enables upgrade of old unhashed artifacts
 	// - FF OFF: primary=unhashed, alternate=hashed → enables downgrade of old hashed artifacts
-	sha256Key := fmt.Sprintf("%x", sha256.Sum256([]byte(humanKey)))
-	alternateKey := sha256Key
-	if build.IsFeatureFlagOn(featureflags.HashCacheKeys) {
-		alternateKey = humanKey
-	}
-
-	alternateArchiveFile, err := getArchivePath(alternateKey)
+	alternateArchiveFile, err := getArchivePath(cacheAlternateKey(humanKey, build.IsFeatureFlagOn(featureflags.HashCacheKeys)))
 	if err != nil {
 		return nil, warning, err
 	}
