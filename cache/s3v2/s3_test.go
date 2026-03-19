@@ -11,15 +11,20 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/s3"
+	dto "github.com/prometheus/client_model/go"
 	"gitlab.com/gitlab-org/gitlab-runner/cache/cacheconfig"
 
 	"github.com/johannesboyne/gofakes3"
 	"github.com/johannesboyne/gofakes3/backend/s3mem"
+	"github.com/prometheus/client_golang/prometheus"
+	"github.com/prometheus/client_golang/prometheus/testutil"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -613,6 +618,9 @@ func TestFetchCredentialsForRole(t *testing.T) {
 
 	for tn, tt := range tests {
 		t.Run(tn, func(t *testing.T) {
+			FlushCredentialCache()
+			t.Cleanup(FlushCredentialCache)
+
 			duration := 3600
 			if tt.duration > 0 {
 				duration = int(tt.expectedDuration.Seconds())
@@ -635,4 +643,360 @@ func TestFetchCredentialsForRole(t *testing.T) {
 			}
 		})
 	}
+}
+
+func histogramSampleCount(t *testing.T, h prometheus.Histogram) uint64 {
+	t.Helper()
+	var m dto.Metric
+	require.NoError(t, h.Write(&m))
+	return m.GetHistogram().GetSampleCount()
+}
+
+// TestFetchCredentialsForRole_ConcurrencyLimit verifies that at most 5
+// AssumeRole calls are in-flight at any time.
+func TestFetchCredentialsForRole_ConcurrencyLimit(t *testing.T) {
+	FlushCredentialCache()
+	t.Cleanup(FlushCredentialCache)
+
+	const semSize = 5
+	const numRequests = 8
+
+	testSem := make(chan struct{}, semSize)
+
+	var currentInFlight atomic.Int32
+	reached := make(chan struct{}, numRequests)
+	release := make(chan struct{})
+
+	successXML := `<?xml version="1.0" encoding="UTF-8"?>
+<AssumeRoleResponse xmlns="https://sts.amazonaws.com/doc/2011-06-15/">
+  <AssumeRoleResult>
+    <Credentials>
+      <AccessKeyId>mock-access-key</AccessKeyId>
+      <SecretAccessKey>mock-secret-key</SecretAccessKey>
+      <SessionToken>mock-session-token</SessionToken>
+      <Expiration>` + time.Now().Add(time.Hour).Format(time.RFC3339) + `</Expiration>
+    </Credentials>
+  </AssumeRoleResult>
+  <ResponseMetadata><RequestId>test</RequestId></ResponseMetadata>
+</AssumeRoleResponse>`
+
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/sts" {
+			http.NotFound(w, r)
+			return
+		}
+		_, _ = io.ReadAll(r.Body)
+		r.Body.Close()
+
+		currentInFlight.Add(1)
+		reached <- struct{}{}
+		<-release
+		currentInFlight.Add(-1)
+
+		w.Header().Set("Content-Type", "application/xml")
+		_, _ = w.Write([]byte(successXML))
+	}))
+	defer server.Close()
+
+	s3Config := &cacheconfig.CacheS3Config{
+		AccessKey:          "test-access-key",
+		SecretKey:          "test-secret-key",
+		AuthenticationType: "access-key",
+		BucketName:         bucketName,
+		BucketLocation:     "us-east-1",
+	}
+	client, err := newS3Client(s3Config, withSTSEndpoint(server.URL+"/sts"), withAssumeRoleSem(testSem))
+	require.NoError(t, err)
+
+	var wg sync.WaitGroup
+	for range numRequests {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			_, _ = client.FetchCredentialsForRole(t.Context(), "arn:aws:iam::123456789012:role/TestRole", bucketName, objectName, true, 0)
+		}()
+	}
+
+	// Wait for exactly semSize requests to be in-flight inside the handler.
+	for range semSize {
+		select {
+		case <-reached:
+		case <-time.After(5 * time.Second):
+			t.Fatal("timed out waiting for requests to reach server")
+		}
+	}
+
+	assert.EqualValues(t, semSize, currentInFlight.Load())
+
+	close(release)
+	wg.Wait()
+}
+
+// TestFetchCredentialsForRole_ContextCancelledWaitingForSemaphore verifies
+// that a cancelled context while waiting for a semaphore slot is returned
+// immediately as an error.
+func TestFetchCredentialsForRole_ContextCancelledWaitingForSemaphore(t *testing.T) {
+	FlushCredentialCache()
+	t.Cleanup(FlushCredentialCache)
+
+	fullSem := make(chan struct{}, 5)
+	for range 5 {
+		fullSem <- struct{}{}
+	}
+
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+
+	s3Config := &cacheconfig.CacheS3Config{
+		AccessKey:          "test-access-key",
+		SecretKey:          "test-secret-key",
+		AuthenticationType: "access-key",
+		BucketName:         bucketName,
+		BucketLocation:     "us-east-1",
+	}
+	client, err := newS3Client(s3Config, withSTSEndpoint("http://127.0.0.1:0/sts"), withAssumeRoleSem(fullSem))
+	require.NoError(t, err)
+
+	_, err = client.FetchCredentialsForRole(ctx, "arn:aws:iam::123456789012:role/TestRole", bucketName, objectName, true, 0)
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "context cancelled waiting for AssumeRole semaphore")
+}
+
+// TestFetchCredentialsForRole_Metrics verifies that a successful call updates
+// the in-flight gauge and records an observation in both duration histograms.
+func TestFetchCredentialsForRole_Metrics(t *testing.T) {
+	FlushCredentialCache()
+	t.Cleanup(FlushCredentialCache)
+
+	origInFlight := assumeRoleInFlight
+	origWait := assumeRoleWaitDuration
+	origCall := assumeRoleCallDuration
+	testInFlight := prometheus.NewGauge(prometheus.GaugeOpts{Name: "test_in_flight", Help: "test"})
+	testWait := prometheus.NewHistogram(prometheus.HistogramOpts{Name: "test_wait", Help: "test"})
+	testCall := prometheus.NewHistogram(prometheus.HistogramOpts{Name: "test_call", Help: "test"})
+	assumeRoleInFlight = testInFlight
+	assumeRoleWaitDuration = testWait
+	assumeRoleCallDuration = testCall
+	t.Cleanup(func() {
+		assumeRoleInFlight = origInFlight
+		assumeRoleWaitDuration = origWait
+		assumeRoleCallDuration = origCall
+	})
+
+	mockServer := httptest.NewServer(newMockSTSHandler(false, 3600, ""))
+	defer mockServer.Close()
+
+	s3Config := &cacheconfig.CacheS3Config{
+		AccessKey:          "test-access-key",
+		SecretKey:          "test-secret-key",
+		AuthenticationType: "access-key",
+		BucketName:         bucketName,
+	}
+	client, err := newS3Client(s3Config, withSTSEndpoint(mockServer.URL+"/sts"))
+	require.NoError(t, err)
+
+	_, err = client.FetchCredentialsForRole(t.Context(), "arn:aws:iam::123456789012:role/TestRole", bucketName, objectName, true, 0)
+	require.NoError(t, err)
+
+	// In-flight gauge must return to 0 after the call completes.
+	assert.EqualValues(t, 0, testutil.ToFloat64(testInFlight))
+	// Both histograms must have recorded exactly one observation.
+	assert.EqualValues(t, 1, histogramSampleCount(t, testWait))
+	assert.EqualValues(t, 1, histogramSampleCount(t, testCall))
+}
+
+// TestFetchCredentialsForRole_CacheHit verifies that a second call with the
+// same (roleARN, bucketName, objectName, upload) tuple returns the cached
+// credentials without issuing a new STS request.
+func TestFetchCredentialsForRole_CacheHit(t *testing.T) {
+	FlushCredentialCache()
+	t.Cleanup(FlushCredentialCache)
+
+	var callCount atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		callCount.Add(1)
+		w.Header().Set("Content-Type", "application/xml")
+		_, _ = fmt.Fprintf(w, `<?xml version="1.0" encoding="UTF-8"?>
+<AssumeRoleResponse xmlns="https://sts.amazonaws.com/doc/2011-06-15/">
+  <AssumeRoleResult>
+    <Credentials>
+      <AccessKeyId>cached-key</AccessKeyId>
+      <SecretAccessKey>cached-secret</SecretAccessKey>
+      <SessionToken>cached-token</SessionToken>
+      <Expiration>%s</Expiration>
+    </Credentials>
+  </AssumeRoleResult>
+  <ResponseMetadata><RequestId>test</RequestId></ResponseMetadata>
+</AssumeRoleResponse>`, time.Now().Add(time.Hour).Format(time.RFC3339))
+	}))
+	defer server.Close()
+
+	s3Config := &cacheconfig.CacheS3Config{
+		AccessKey:          "test-access-key",
+		SecretKey:          "test-secret-key",
+		AuthenticationType: "access-key",
+		BucketName:         bucketName,
+		BucketLocation:     "us-east-1",
+	}
+	roleARN := "arn:aws:iam::123456789012:role/CacheTestRole"
+
+	client, err := newS3Client(s3Config, withSTSEndpoint(server.URL))
+	require.NoError(t, err)
+
+	// First call: hits STS.
+	creds1, err := client.FetchCredentialsForRole(t.Context(), roleARN, bucketName, objectName, false, 0)
+	require.NoError(t, err)
+	assert.EqualValues(t, 1, callCount.Load(), "first call should reach STS")
+
+	// Second call with the same key: must return the cached creds, not call STS again.
+	creds2, err := client.FetchCredentialsForRole(t.Context(), roleARN, bucketName, objectName, false, 0)
+	require.NoError(t, err)
+	assert.EqualValues(t, 1, callCount.Load(), "second call must be served from cache")
+	assert.Equal(t, creds1, creds2)
+
+	// A call with a different key (upload=true) must reach STS.
+	_, err = client.FetchCredentialsForRole(t.Context(), roleARN, bucketName, objectName, true, 0)
+	require.NoError(t, err)
+	assert.EqualValues(t, 2, callCount.Load(), "different key must reach STS")
+}
+
+// TestFetchCredentialsForRole_CacheExpiry verifies that a cached credential
+// that does not have enough remaining validity is not reused.
+func TestFetchCredentialsForRole_CacheExpiry(t *testing.T) {
+	FlushCredentialCache()
+	t.Cleanup(FlushCredentialCache)
+
+	// Pre-populate the cache with credentials that expire in 30 seconds —
+	// less than the 1-minute minimum validity floor.
+	credKey := assumeRoleCacheKey("arn:aws:iam::123456789012:role/ExpiryRole", bucketName, objectName, false)
+	assumeRoleCredCache.Add(credKey, cachedCredential{
+		creds:     map[string]string{"AWS_ACCESS_KEY_ID": "stale-key"},
+		expiresAt: time.Now().Add(30 * time.Second),
+	})
+
+	var callCount atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		callCount.Add(1)
+		w.Header().Set("Content-Type", "application/xml")
+		_, _ = fmt.Fprintf(w, `<?xml version="1.0" encoding="UTF-8"?>
+<AssumeRoleResponse xmlns="https://sts.amazonaws.com/doc/2011-06-15/">
+  <AssumeRoleResult>
+    <Credentials>
+      <AccessKeyId>fresh-key</AccessKeyId>
+      <SecretAccessKey>fresh-secret</SecretAccessKey>
+      <SessionToken>fresh-token</SessionToken>
+      <Expiration>%s</Expiration>
+    </Credentials>
+  </AssumeRoleResult>
+  <ResponseMetadata><RequestId>test</RequestId></ResponseMetadata>
+</AssumeRoleResponse>`, time.Now().Add(time.Hour).Format(time.RFC3339))
+	}))
+	defer server.Close()
+
+	s3Config := &cacheconfig.CacheS3Config{
+		AccessKey:          "test-access-key",
+		SecretKey:          "test-secret-key",
+		AuthenticationType: "access-key",
+		BucketName:         bucketName,
+		BucketLocation:     "us-east-1",
+	}
+	client, err := newS3Client(s3Config, withSTSEndpoint(server.URL))
+	require.NoError(t, err)
+
+	creds, err := client.FetchCredentialsForRole(t.Context(), "arn:aws:iam::123456789012:role/ExpiryRole", bucketName, objectName, false, 0)
+	require.NoError(t, err)
+	assert.EqualValues(t, 1, callCount.Load(), "expired cache entry must not be reused")
+	assert.Equal(t, "fresh-key", creds["AWS_ACCESS_KEY_ID"])
+}
+
+// TestFetchCredentialsForRole_NoErrorCaching verifies that a failed AssumeRole
+// call does not populate the cache.
+func TestFetchCredentialsForRole_NoErrorCaching(t *testing.T) {
+	FlushCredentialCache()
+	t.Cleanup(FlushCredentialCache)
+
+	// Use an unreachable STS endpoint to force an error.
+	s3Config := &cacheconfig.CacheS3Config{
+		AccessKey:          "test-access-key",
+		SecretKey:          "test-secret-key",
+		AuthenticationType: "access-key",
+		BucketName:         bucketName,
+		BucketLocation:     "us-east-1",
+	}
+	roleARN := "arn:aws:iam::123456789012:role/ErrorRole"
+	client, err := newS3Client(s3Config, withSTSEndpoint("http://127.0.0.1:0"))
+	require.NoError(t, err)
+
+	_, err = client.FetchCredentialsForRole(t.Context(), roleARN, bucketName, objectName, false, 0)
+	require.Error(t, err)
+
+	// The cache must not contain an entry for the failed key.
+	credKey := assumeRoleCacheKey(roleARN, bucketName, objectName, false)
+	_, cached := assumeRoleCredCache.Get(credKey)
+	assert.False(t, cached, "failed AssumeRole call must not be cached")
+}
+
+// TestFlushCredentialCache verifies that FlushCredentialCache removes all
+// entries regardless of their validity.
+func TestFlushCredentialCache(t *testing.T) {
+	FlushCredentialCache()
+	t.Cleanup(FlushCredentialCache)
+
+	assumeRoleCredCache.Add("key-a", cachedCredential{
+		creds:     map[string]string{"k": "v"},
+		expiresAt: time.Now().Add(time.Hour),
+	})
+	assumeRoleCredCache.Add("key-b", cachedCredential{
+		creds:     map[string]string{"k": "v"},
+		expiresAt: time.Now().Add(time.Hour),
+	})
+	require.Equal(t, 2, assumeRoleCredCache.Len())
+
+	FlushCredentialCache()
+
+	assert.Equal(t, 0, assumeRoleCredCache.Len())
+}
+
+// TestFetchCredentialsForRole_CacheMetrics verifies that cache hits and misses
+// are counted correctly.
+func TestFetchCredentialsForRole_CacheMetrics(t *testing.T) {
+	FlushCredentialCache()
+	t.Cleanup(FlushCredentialCache)
+
+	origHits := assumeRoleCredCacheHits
+	origMisses := assumeRoleCredCacheMisses
+	testHits := prometheus.NewCounter(prometheus.CounterOpts{Name: "test_cache_hits", Help: "test"})
+	testMisses := prometheus.NewCounter(prometheus.CounterOpts{Name: "test_cache_misses", Help: "test"})
+	assumeRoleCredCacheHits = testHits
+	assumeRoleCredCacheMisses = testMisses
+	t.Cleanup(func() {
+		assumeRoleCredCacheHits = origHits
+		assumeRoleCredCacheMisses = origMisses
+	})
+
+	server := httptest.NewServer(newMockSTSHandler(false, 3600, ""))
+	defer server.Close()
+
+	s3Config := &cacheconfig.CacheS3Config{
+		AccessKey:          "test-access-key",
+		SecretKey:          "test-secret-key",
+		AuthenticationType: "access-key",
+		BucketName:         bucketName,
+		BucketLocation:     "us-east-1",
+	}
+	roleARN := "arn:aws:iam::123456789012:role/TestRole"
+	client, err := newS3Client(s3Config, withSTSEndpoint(server.URL+"/sts"))
+	require.NoError(t, err)
+
+	// First call: cache miss.
+	_, err = client.FetchCredentialsForRole(t.Context(), roleARN, bucketName, objectName, true, 0)
+	require.NoError(t, err)
+	assert.EqualValues(t, 0, testutil.ToFloat64(testHits))
+	assert.EqualValues(t, 1, testutil.ToFloat64(testMisses))
+
+	// Second call with the same key: cache hit.
+	_, err = client.FetchCredentialsForRole(t.Context(), roleARN, bucketName, objectName, true, 0)
+	require.NoError(t, err)
+	assert.EqualValues(t, 1, testutil.ToFloat64(testHits))
+	assert.EqualValues(t, 1, testutil.ToFloat64(testMisses))
 }
