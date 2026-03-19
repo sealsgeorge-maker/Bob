@@ -87,8 +87,8 @@ func TestTraceSectionWriter_ContainsSectionMarkers(t *testing.T) {
 	}
 
 	// Should have proper format with carriage return and clear line
-	if !strings.Contains(result, "\\r"+ansiClear) {
-		t.Errorf("Expected \\r and ANSI clear sequence")
+	if !strings.Contains(result, "\r"+ansiClear) {
+		t.Errorf("Expected \r and ANSI clear sequence")
 	}
 }
 
@@ -123,10 +123,10 @@ func TestTraceSectionWriter_ANSICodes(t *testing.T) {
 	if !strings.Contains(result, ansiClear) {
 		t.Errorf("Expected ANSI clear code")
 	}
-	if !strings.Contains(result, ansiBoldGreen) {
+	if !strings.Contains(result, EscapeForAnsiC(ansiBoldGreen)) {
 		t.Errorf("Expected ANSI bold green code")
 	}
-	if !strings.Contains(result, ansiResetTrace) {
+	if !strings.Contains(result, EscapeForAnsiC(ansiResetTrace)) {
 		t.Errorf("Expected ANSI reset code for trace sections")
 	}
 }
