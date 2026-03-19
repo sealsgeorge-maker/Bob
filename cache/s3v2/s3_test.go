@@ -1000,3 +1000,50 @@ func TestFetchCredentialsForRole_CacheMetrics(t *testing.T) {
 	assert.EqualValues(t, 1, testutil.ToFloat64(testHits))
 	assert.EqualValues(t, 1, testutil.ToFloat64(testMisses))
 }
+
+// TestFetchCredentialsForRole_CacheDisabled verifies that setting
+// DisableAssumeRoleCredentialsCaching causes every call to reach STS.
+func TestFetchCredentialsForRole_CacheDisabled(t *testing.T) {
+	FlushCredentialCache()
+	t.Cleanup(FlushCredentialCache)
+
+	var callCount atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		callCount.Add(1)
+		w.Header().Set("Content-Type", "application/xml")
+		_, _ = fmt.Fprintf(w, `<?xml version="1.0" encoding="UTF-8"?>
+<AssumeRoleResponse xmlns="https://sts.amazonaws.com/doc/2011-06-15/">
+  <AssumeRoleResult>
+    <Credentials>
+      <AccessKeyId>key</AccessKeyId>
+      <SecretAccessKey>secret</SecretAccessKey>
+      <SessionToken>token</SessionToken>
+      <Expiration>%s</Expiration>
+    </Credentials>
+  </AssumeRoleResult>
+  <ResponseMetadata><RequestId>test</RequestId></ResponseMetadata>
+</AssumeRoleResponse>`, time.Now().Add(time.Hour).Format(time.RFC3339))
+	}))
+	defer server.Close()
+
+	s3Config := &cacheconfig.CacheS3Config{
+		AccessKey:                           "test-access-key",
+		SecretKey:                           "test-secret-key",
+		AuthenticationType:                  "access-key",
+		BucketName:                          bucketName,
+		BucketLocation:                      "us-east-1",
+		DisableAssumeRoleCredentialsCaching: true,
+	}
+	roleARN := "arn:aws:iam::123456789012:role/TestRole"
+	client, err := newS3Client(s3Config, withSTSEndpoint(server.URL))
+	require.NoError(t, err)
+
+	for range 3 {
+		_, err = client.FetchCredentialsForRole(t.Context(), roleARN, bucketName, objectName, true, 0)
+		require.NoError(t, err)
+	}
+
+	assert.EqualValues(t, 3, callCount.Load(), "every call must reach STS when caching is disabled")
+	_, cached := assumeRoleCredCache.Get(assumeRoleCacheKey(roleARN, bucketName, objectName, true))
+	assert.False(t, cached, "disabled cache must not be populated")
+}

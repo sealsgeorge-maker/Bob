@@ -118,12 +118,13 @@ type s3Presigner interface {
 }
 
 type s3Client struct {
-	s3Config      *cacheconfig.CacheS3Config
-	awsConfig     *aws.Config
-	client        *s3.Client
-	presignClient *s3.PresignClient
-	stsEndpoint   string
-	assumeRoleSem chan struct{}
+	s3Config         *cacheconfig.CacheS3Config
+	awsConfig        *aws.Config
+	client           *s3.Client
+	presignClient    *s3.PresignClient
+	stsEndpoint      string
+	assumeRoleSem    chan struct{}
+	disableCredCache bool
 }
 
 type s3ClientOption func(*s3Client)
@@ -238,6 +239,42 @@ func (c *s3Client) generateSessionPolicy(bucketName, objectName string, upload b
 	return policy
 }
 
+// cachedCreds returns credentials from the cache if they have at least
+// minValidity of remaining lifetime. Returns (nil, false) on a cache miss,
+// a disabled cache, or insufficient remaining validity.
+func (c *s3Client) cachedCreds(credKey string, minValidity time.Duration) (map[string]string, bool) {
+	if c.disableCredCache {
+		return nil, false
+	}
+	cached, ok := assumeRoleCredCache.Get(credKey)
+	if !ok || time.Until(cached.expiresAt) < minValidity {
+		return nil, false
+	}
+	assumeRoleCredCacheHits.Inc()
+	return cached.creds, true
+}
+
+// acquireAssumeRoleSem acquires a slot in the concurrency semaphore and
+// returns a release function. If no semaphore is configured the release
+// function is a no-op. Returns an error if ctx is cancelled while waiting.
+func (c *s3Client) acquireAssumeRoleSem(ctx context.Context) (func(), error) {
+	if c.assumeRoleSem == nil {
+		return func() {}, nil
+	}
+	waitStart := time.Now()
+	select {
+	case c.assumeRoleSem <- struct{}{}:
+		assumeRoleWaitDuration.Observe(time.Since(waitStart).Seconds())
+		assumeRoleInFlight.Inc()
+		return func() {
+			<-c.assumeRoleSem
+			assumeRoleInFlight.Dec()
+		}, nil
+	case <-ctx.Done():
+		return nil, fmt.Errorf("context cancelled waiting for AssumeRole semaphore: %w", ctx.Err())
+	}
+}
+
 func (c *s3Client) FetchCredentialsForRole(ctx context.Context, roleARN, bucketName, objectName string, upload bool, timeout time.Duration) (map[string]string, error) {
 	// minValidity is the minimum remaining lifetime a cached credential must
 	// have to be considered usable. For the GoCloud direct-transfer path,
@@ -248,9 +285,8 @@ func (c *s3Client) FetchCredentialsForRole(ctx context.Context, roleARN, bucketN
 	credKey := assumeRoleCacheKey(roleARN, bucketName, objectName, upload)
 
 	// Fast path: return cached credentials without touching the semaphore.
-	if cached, ok := assumeRoleCredCache.Get(credKey); ok && time.Until(cached.expiresAt) >= minValidity {
-		assumeRoleCredCacheHits.Inc()
-		return cached.creds, nil
+	if creds, ok := c.cachedCreds(credKey, minValidity); ok {
+		return creds, nil
 	}
 
 	sessionPolicy := c.generateSessionPolicy(bucketName, objectName, upload)
@@ -274,27 +310,17 @@ func (c *s3Client) FetchCredentialsForRole(ctx context.Context, roleARN, bucketN
 		duration = timeout
 	}
 
-	if c.assumeRoleSem != nil {
-		waitStart := time.Now()
-		select {
-		case c.assumeRoleSem <- struct{}{}:
-			assumeRoleWaitDuration.Observe(time.Since(waitStart).Seconds())
-			assumeRoleInFlight.Inc()
-			defer func() {
-				<-c.assumeRoleSem
-				assumeRoleInFlight.Dec()
-			}()
-		case <-ctx.Done():
-			return nil, fmt.Errorf("context cancelled waiting for AssumeRole semaphore: %w", ctx.Err())
-		}
+	release, err := c.acquireAssumeRoleSem(ctx)
+	if err != nil {
+		return nil, err
 	}
+	defer release()
 
 	// Double-check cache after acquiring the semaphore slot. A concurrent
 	// goroutine may have fetched and cached credentials for the same key
 	// while we were waiting.
-	if cached, ok := assumeRoleCredCache.Get(credKey); ok && time.Until(cached.expiresAt) >= minValidity {
-		assumeRoleCredCacheHits.Inc()
-		return cached.creds, nil
+	if creds, ok := c.cachedCreds(credKey, minValidity); ok {
+		return creds, nil
 	}
 
 	assumeRoleCredCacheMisses.Inc()
@@ -340,7 +366,7 @@ func (c *s3Client) FetchCredentialsForRole(ctx context.Context, roleARN, bucketN
 	// Cache only when the response includes an expiration. This is always
 	// the case for AssumeRole, but we guard defensively to avoid storing
 	// credentials that we cannot expire correctly.
-	if roleCredentials.Credentials.Expiration != nil {
+	if !c.disableCredCache && roleCredentials.Credentials.Expiration != nil {
 		assumeRoleCredCache.Add(credKey, cachedCredential{
 			creds:     creds,
 			expiresAt: *roleCredentials.Credentials.Expiration,
@@ -469,11 +495,12 @@ var newS3Client = func(s3Config *cacheconfig.CacheS3Config, options ...s3ClientO
 	}
 
 	c := &s3Client{
-		s3Config:      s3Config,
-		awsConfig:     cfg,
-		client:        client,
-		presignClient: presignClient,
-		assumeRoleSem: assumeRoleSem,
+		s3Config:         s3Config,
+		awsConfig:        cfg,
+		client:           client,
+		presignClient:    presignClient,
+		assumeRoleSem:    assumeRoleSem,
+		disableCredCache: s3Config.DisableAssumeRoleCredentialsCaching,
 	}
 
 	for _, opt := range options {
