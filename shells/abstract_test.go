@@ -3092,7 +3092,7 @@ func TestScriptSections(t *testing.T) {
 				tt.setupExpectations(mockShellWriter)
 				shell := AbstractShell{}
 
-				assert.NoError(t, shell.writeUserScript(mockShellWriter, info, common.BuildStage(common.BuildStageScript)))
+				assert.NoError(t, shell.writeUserScript(mockShellWriter, info, common.BuildStageScript))
 			},
 		)
 	}

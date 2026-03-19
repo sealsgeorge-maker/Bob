@@ -3090,7 +3090,7 @@ func TestBuildStageMetrics(t *testing.T) {
 	expectedStages := []BuildStage{
 		BuildStagePrepare, BuildStagePrepareExecutor, BuildStageRestoreCache, BuildStageUploadOnSuccessArtifacts,
 		BuildStageGetSources, BuildStageDownloadArtifacts, BuildStageCleanup, BuildStageAfterScript, BuildStageArchiveOnSuccessCache,
-		BuildStage(BuildStageScript),
+		BuildStageScript,
 	}
 
 	for _, s := range expectedStages {
