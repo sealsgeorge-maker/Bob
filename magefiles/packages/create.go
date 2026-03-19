@@ -16,6 +16,7 @@ const (
 	Deb     Type = "deb"
 	Rpm     Type = "rpm"
 	RpmFips Type = "rpm-fips"
+	Apk     Type = "apk"
 
 	HelperImagesPackage = build.AppName + "-helper-images"
 )
@@ -46,6 +47,10 @@ func Create(blueprint Blueprint) error {
 			"--depends", "openssl",
 			"--rpm-digest", "sha256",
 			"--conflicts", build.AppName,
+		}
+	case Apk:
+		opts = []string{
+			"--depends", "openrc",
 		}
 	}
 

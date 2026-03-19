@@ -33,6 +33,11 @@ func (p Package) RpmFips() error {
 	return p.createPackage(packages.RpmFips, "amd64", "x86_64")
 }
 
+// Apk builds apk package
+func (p Package) Apk(arch, packageArch string) error {
+	return p.createPackage(packages.Apk, arch, packageArch)
+}
+
 func (p Package) createPackage(pkgType packages.Type, arch, packageArch string) error {
 	blueprint, err := build.PrintBlueprint(packages.Assemble(pkgType, arch, packageArch))
 	if err != nil {
@@ -71,6 +76,10 @@ var packageBuilds = packages.Builds{
 		{"RpmRiscv64", []string{"riscv64"}, []string{"riscv64"}, []string{"riscv64"}},
 		{"RpmLoong64", []string{"loong64"}, []string{"loongarch64"}, []string{"loongarch64"}},
 		{"RpmIbm", []string{"s390x", "ppc64le"}, []string{"s390x", "ppc64le"}, []string{"s390x", "ppc64le"}},
+	},
+	"apk": {
+		{"Apk64", []string{"amd64"}, []string{"x86_64"}, []string{"x86_64"}},
+		{"ApkArm64", []string{"arm64"}, []string{"aarch64"}, []string{"aarch64"}},
 	},
 }
 
