@@ -272,17 +272,17 @@ func TestGitLabClient_RegisterRunner_OnRunnerLimitHit(t *testing.T) {
 	type testCase struct {
 		response registerRunnerResponse
 
-		expectedStatus int
+		expectedCode int
 	}
 
 	testCases := map[string]testCase{
 		"namespace runner limit hit": {
-			response:       registerRunnerResponseRunnerNamespacesLimitHit,
-			expectedStatus: 400,
+			response:     registerRunnerResponseRunnerNamespacesLimitHit,
+			expectedCode: 400,
 		},
 		"project runner limit hit": {
-			response:       registerRunnerResponseRunnerProjectsLimitHit,
-			expectedStatus: 400,
+			response:     registerRunnerResponseRunnerProjectsLimitHit,
+			expectedCode: 400,
 		},
 	}
 
@@ -322,7 +322,7 @@ func TestGitLabClient_RegisterRunner_OnRunnerLimitHit(t *testing.T) {
 			require.Len(t, h.entries, 1)
 			assert.Equal(t, "Registering runner... failed", h.entries[0].Message)
 			assert.Equal(t, "foobar", h.entries[0].Data["correlation_id"])
-			assert.Equal(t, tc.expectedStatus, h.entries[0].Data["status"])
+			assert.Equal(t, tc.expectedCode, h.entries[0].Data["code"])
 		})
 	}
 }
@@ -1323,7 +1323,7 @@ func TestGitLabClient_RequestJob(t *testing.T) {
 			expected: expected{
 				responseNil: true,
 			},
-			expectedLog: `level=error msg="Checking for jobs... forbidden" correlation_id=foobar runner=invalid status=403`,
+			expectedLog: `level=error msg="Checking for jobs... forbidden" code=403 correlation_id=foobar runner=invalid`,
 		},
 		{
 			name:      "invalid url",
@@ -1332,7 +1332,7 @@ func TestGitLabClient_RequestJob(t *testing.T) {
 			expected: expected{
 				responseNil: true,
 			},
-			expectedLog: `level=error msg="Checking for jobs\.\.\. client error" correlation_id=\S* runner=valid status=-100`,
+			expectedLog: `level=error msg="Checking for jobs\.\.\. client error" code=-100 correlation_id=\S* runner=valid`,
 		},
 		{
 			name:                  "unsupported executor options",
@@ -1352,7 +1352,7 @@ func TestGitLabClient_RequestJob(t *testing.T) {
 				responseOK:  true,
 				responseNil: true,
 			},
-			expectedLog: `level=warning msg="Checking for jobs\.\.\. GitLab instance currently unavailable" correlation_id=\S* runner=valid status=503`,
+			expectedLog: `level=warning msg="Checking for jobs\.\.\. GitLab instance currently unavailable" code=503 correlation_id=\S* runner=valid`,
 		},
 		{
 			name:      "too many requests",
@@ -1362,7 +1362,7 @@ func TestGitLabClient_RequestJob(t *testing.T) {
 				responseOK:  true,
 				responseNil: true,
 			},
-			expectedLog: `level=warning msg="Checking for jobs\.\.\. failed" correlation_id=\S* runner=valid status=429`,
+			expectedLog: `level=warning msg="Checking for jobs\.\.\. failed" code=429 correlation_id=\S* runner=valid`,
 		},
 	}
 
@@ -1681,7 +1681,7 @@ func TestUpdateJobAsKeepAlive(t *testing.T) {
 					Data: logrus.Fields{
 						"bytesize":        0,
 						"checksum":        "",
-						"status":          200,
+						"code":            200,
 						"correlation_id":  "foobar",
 						"job":             int64(10),
 						"job-status":      "",
@@ -1704,7 +1704,7 @@ func TestUpdateJobAsKeepAlive(t *testing.T) {
 					Data: logrus.Fields{
 						"bytesize":        0,
 						"checksum":        "",
-						"status":          200,
+						"code":            200,
 						"correlation_id":  "foobar",
 						"job":             int64(11),
 						"job-status":      "canceled",
@@ -1727,7 +1727,7 @@ func TestUpdateJobAsKeepAlive(t *testing.T) {
 					Data: logrus.Fields{
 						"bytesize":        0,
 						"checksum":        "",
-						"status":          200,
+						"code":            200,
 						"correlation_id":  "foobar",
 						"job":             int64(12),
 						"job-status":      "failed",
@@ -1750,7 +1750,7 @@ func TestUpdateJobAsKeepAlive(t *testing.T) {
 					Data: logrus.Fields{
 						"bytesize":        0,
 						"checksum":        "",
-						"status":          200,
+						"code":            200,
 						"correlation_id":  "foobar",
 						"job":             int64(13),
 						"job-status":      "canceling",
@@ -3400,7 +3400,7 @@ func TestHandleUploadRedirectionState(t *testing.T) {
 		expectedState  UploadState
 		expectedURL    string
 		expectLogEntry bool
-		expectedStatus int
+		expectedCode   int
 	}{
 		"redirect with location header": {
 			locationHeader: "https://storage.example.com/upload",
@@ -3413,7 +3413,7 @@ func TestHandleUploadRedirectionState(t *testing.T) {
 			expectedState:  UploadFailed,
 			expectedURL:    "",
 			expectLogEntry: true,
-			expectedStatus: http.StatusTemporaryRedirect,
+			expectedCode:   http.StatusTemporaryRedirect,
 		},
 	}
 
@@ -3440,7 +3440,7 @@ func TestHandleUploadRedirectionState(t *testing.T) {
 			if tc.expectLogEntry {
 				require.Len(t, hook.Entries, 1)
 				assert.Equal(t, logrus.ErrorLevel, hook.Entries[0].Level)
-				assert.Equal(t, tc.expectedStatus, hook.Entries[0].Data["status"])
+				assert.Equal(t, tc.expectedCode, hook.Entries[0].Data["code"])
 			} else {
 				assert.Empty(t, hook.Entries)
 			}
