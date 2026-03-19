@@ -30,9 +30,9 @@ func TestNewPausePodManager(t *testing.T) {
 		{
 			name: "valid config with policies",
 			config: PausePodManagerConfig{
-				Namespace: "default",
-				RunnerShortToken:  "test-runner",
-				SystemID:  "s_testsystem",
+				Namespace:        "default",
+				RunnerShortToken: "test-runner",
+				SystemID:         "s_testsystem",
 				Policies: PolicyList{
 					{Periods: []string{"* * * * *"}, IdleCount: 2},
 				},
@@ -42,18 +42,18 @@ func TestNewPausePodManager(t *testing.T) {
 		{
 			name: "valid config without policies",
 			config: PausePodManagerConfig{
-				Namespace: "default",
-				RunnerShortToken:  "test-runner",
-				SystemID:  "s_testsystem",
+				Namespace:        "default",
+				RunnerShortToken: "test-runner",
+				SystemID:         "s_testsystem",
 			},
 			wantErr: false,
 		},
 		{
 			name: "invalid policy period",
 			config: PausePodManagerConfig{
-				Namespace: "default",
-				RunnerShortToken:  "test-runner",
-				SystemID:  "s_testsystem",
+				Namespace:        "default",
+				RunnerShortToken: "test-runner",
+				SystemID:         "s_testsystem",
 				Policies: PolicyList{
 					{Periods: []string{"invalid"}, IdleCount: 2},
 				},
@@ -81,9 +81,9 @@ func TestPausePodManager_ActiveJobs(t *testing.T) {
 	log := logrus.NewEntry(logrus.New())
 
 	manager, err := NewPausePodManager(client, PausePodManagerConfig{
-		Namespace: "default",
-		RunnerShortToken:  "test-runner",
-		SystemID:  "s_testsystem",
+		Namespace:        "default",
+		RunnerShortToken: "test-runner",
+		SystemID:         "s_testsystem",
 	}, log, nil)
 	require.NoError(t, err)
 
@@ -116,9 +116,9 @@ func TestPausePodManager_DeploymentName(t *testing.T) {
 	log := logrus.NewEntry(logrus.New())
 
 	manager, err := NewPausePodManager(client, PausePodManagerConfig{
-		Namespace: "default",
-		RunnerShortToken:  "Wg8IWvTxZ",
-		SystemID:  "s_testsystem",
+		Namespace:        "default",
+		RunnerShortToken: "Wg8IWvTxZ",
+		SystemID:         "s_testsystem",
 	}, log, nil)
 	require.NoError(t, err)
 
@@ -133,7 +133,7 @@ func TestPausePodManager_BuildDeployment(t *testing.T) {
 	runtimeClass := "gvisor"
 	config := PausePodManagerConfig{
 		Namespace:          "test-ns",
-		RunnerShortToken:           "runner-123",
+		RunnerShortToken:   "runner-123",
 		SystemID:           "s_testsystem",
 		PriorityClassName:  "low-priority",
 		Image:              "custom-registry/pause:latest",
@@ -190,9 +190,9 @@ func TestPausePodManager_BuildDeployment_DefaultImage(t *testing.T) {
 	log := logrus.NewEntry(logrus.New())
 
 	config := PausePodManagerConfig{
-		Namespace: "default",
-		RunnerShortToken:  "runner-123",
-		SystemID:  "s_testsystem",
+		Namespace:        "default",
+		RunnerShortToken: "runner-123",
+		SystemID:         "s_testsystem",
 		// Image not set - should use default
 	}
 
@@ -208,9 +208,9 @@ func TestPausePodManager_CreateDeployment(t *testing.T) {
 	log := logrus.NewEntry(logrus.New())
 
 	config := PausePodManagerConfig{
-		Namespace: "default",
-		RunnerShortToken:  "test-runner",
-		SystemID:  "s_testsystem",
+		Namespace:        "default",
+		RunnerShortToken: "test-runner",
+		SystemID:         "s_testsystem",
 		Policies: PolicyList{
 			{Periods: []string{"* * * * *"}, IdleCount: 3},
 		},
@@ -270,9 +270,9 @@ func TestPausePodManager_UpdateDeploymentReplicas(t *testing.T) {
 	log := logrus.NewEntry(logrus.New())
 
 	config := PausePodManagerConfig{
-		Namespace: "default",
-		RunnerShortToken:  "test-runner",
-		SystemID:  "s_testsystem",
+		Namespace:        "default",
+		RunnerShortToken: "test-runner",
+		SystemID:         "s_testsystem",
 	}
 
 	manager, err := NewPausePodManager(client, config, log, nil)
@@ -307,9 +307,9 @@ func TestPausePodManager_DeleteDeployment(t *testing.T) {
 	log := logrus.NewEntry(logrus.New())
 
 	config := PausePodManagerConfig{
-		Namespace: "default",
-		RunnerShortToken:  "test-runner",
-		SystemID:  "s_testsystem",
+		Namespace:        "default",
+		RunnerShortToken: "test-runner",
+		SystemID:         "s_testsystem",
 	}
 
 	manager, err := NewPausePodManager(client, config, log, nil)
@@ -331,9 +331,9 @@ func TestPausePodManager_DeleteDeployment_NotFound(t *testing.T) {
 	log := logrus.NewEntry(logrus.New())
 
 	config := PausePodManagerConfig{
-		Namespace: "default",
-		RunnerShortToken:  "test-runner",
-		SystemID:  "s_testsystem",
+		Namespace:        "default",
+		RunnerShortToken: "test-runner",
+		SystemID:         "s_testsystem",
 	}
 
 	manager, err := NewPausePodManager(client, config, log, nil)
@@ -351,9 +351,9 @@ func TestPausePodManager_Reconcile_CreatesDeployment(t *testing.T) {
 	log := logrus.NewEntry(logrus.New())
 
 	config := PausePodManagerConfig{
-		Namespace: "default",
-		RunnerShortToken:  "test-runner",
-		SystemID:  "s_testsystem",
+		Namespace:        "default",
+		RunnerShortToken: "test-runner",
+		SystemID:         "s_testsystem",
 		Policies: PolicyList{
 			{Periods: []string{"* * * * *"}, IdleCount: 2},
 		},
@@ -410,9 +410,9 @@ func TestPausePodManager_Reconcile_UpdatesReplicas(t *testing.T) {
 	log := logrus.NewEntry(logrus.New())
 
 	config := PausePodManagerConfig{
-		Namespace: "default",
-		RunnerShortToken:  "test-runner",
-		SystemID:  "s_testsystem",
+		Namespace:        "default",
+		RunnerShortToken: "test-runner",
+		SystemID:         "s_testsystem",
 		Policies: PolicyList{
 			{Periods: []string{"* * * * *"}, IdleCount: 5},
 		},
@@ -469,9 +469,9 @@ func TestPausePodManager_Reconcile_ScalesDown(t *testing.T) {
 	log := logrus.NewEntry(logrus.New())
 
 	config := PausePodManagerConfig{
-		Namespace: "default",
-		RunnerShortToken:  "test-runner",
-		SystemID:  "s_testsystem",
+		Namespace:        "default",
+		RunnerShortToken: "test-runner",
+		SystemID:         "s_testsystem",
 		Policies: PolicyList{
 			{Periods: []string{"* * * * *"}, IdleCount: 2},
 		},
@@ -528,9 +528,9 @@ func TestPausePodManager_Reconcile_NoOpWhenAtTarget(t *testing.T) {
 	log := logrus.NewEntry(logrus.New())
 
 	config := PausePodManagerConfig{
-		Namespace: "default",
-		RunnerShortToken:  "test-runner",
-		SystemID:  "s_testsystem",
+		Namespace:        "default",
+		RunnerShortToken: "test-runner",
+		SystemID:         "s_testsystem",
 		Policies: PolicyList{
 			{Periods: []string{"* * * * *"}, IdleCount: 3},
 		},
@@ -554,9 +554,9 @@ func TestPausePodManager_Reconcile_DoesNotCreateWhenZeroReplicas(t *testing.T) {
 	log := logrus.NewEntry(logrus.New())
 
 	config := PausePodManagerConfig{
-		Namespace: "default",
-		RunnerShortToken:  "test-runner",
-		SystemID:  "s_testsystem",
+		Namespace:        "default",
+		RunnerShortToken: "test-runner",
+		SystemID:         "s_testsystem",
 		Policies: PolicyList{
 			{Periods: []string{"* * * * *"}, IdleCount: 0},
 		},
@@ -591,9 +591,9 @@ func TestPausePodManager_Stop(t *testing.T) {
 	log := logrus.NewEntry(logrus.New())
 
 	config := PausePodManagerConfig{
-		Namespace: "default",
-		RunnerShortToken:  "test-runner",
-		SystemID:  "s_testsystem",
+		Namespace:        "default",
+		RunnerShortToken: "test-runner",
+		SystemID:         "s_testsystem",
 	}
 
 	manager, err := NewPausePodManager(client, config, log, nil)
@@ -676,9 +676,9 @@ func TestApplyScaleDownCooldown(t *testing.T) {
 	log := logrus.NewEntry(logrus.New())
 
 	config := PausePodManagerConfig{
-		Namespace: "default",
-		RunnerShortToken:  "test-runner",
-		SystemID:  "s_testsystem",
+		Namespace:        "default",
+		RunnerShortToken: "test-runner",
+		SystemID:         "s_testsystem",
 		Policies: PolicyList{
 			{Periods: []string{"* * * * *"}, IdleCount: 5, IdleTime: 1 * time.Minute},
 		},
@@ -876,9 +876,9 @@ func TestPausePodManager_CalculateDesiredReplicas_ScaleFactor(t *testing.T) {
 	log := logrus.NewEntry(logrus.New())
 
 	config := PausePodManagerConfig{
-		Namespace: "default",
-		RunnerShortToken:  "test-runner",
-		SystemID:  "s_testsystem",
+		Namespace:        "default",
+		RunnerShortToken: "test-runner",
+		SystemID:         "s_testsystem",
 		Policies: PolicyList{
 			{Periods: []string{"* * * * *"}, IdleCount: 2, ScaleFactor: 0.5},
 		},
@@ -911,9 +911,9 @@ func TestPausePodManager_CalculateDesiredReplicas_ScaleFactorLimit(t *testing.T)
 	log := logrus.NewEntry(logrus.New())
 
 	config := PausePodManagerConfig{
-		Namespace: "default",
-		RunnerShortToken:  "test-runner",
-		SystemID:  "s_testsystem",
+		Namespace:        "default",
+		RunnerShortToken: "test-runner",
+		SystemID:         "s_testsystem",
 		Policies: PolicyList{
 			{Periods: []string{"* * * * *"}, IdleCount: 2, ScaleFactor: 0.5, ScaleFactorLimit: 4},
 		},
@@ -942,10 +942,10 @@ func TestPausePodManager_CalculateDesiredReplicas_MaxPausePods(t *testing.T) {
 	log := logrus.NewEntry(logrus.New())
 
 	config := PausePodManagerConfig{
-		Namespace:    "default",
-		RunnerShortToken:     "test-runner",
-		SystemID:     "s_testsystem",
-		MaxPausePods: 3,
+		Namespace:        "default",
+		RunnerShortToken: "test-runner",
+		SystemID:         "s_testsystem",
+		MaxPausePods:     3,
 		Policies: PolicyList{
 			{Periods: []string{"* * * * *"}, IdleCount: 5},
 		},
@@ -965,10 +965,10 @@ func TestPausePodManager_CalculateDesiredReplicas_MaxPausePods_WithScaleFactor(t
 	log := logrus.NewEntry(logrus.New())
 
 	config := PausePodManagerConfig{
-		Namespace:    "default",
-		RunnerShortToken:     "test-runner",
-		SystemID:     "s_testsystem",
-		MaxPausePods: 6,
+		Namespace:        "default",
+		RunnerShortToken: "test-runner",
+		SystemID:         "s_testsystem",
+		MaxPausePods:     6,
 		Policies: PolicyList{
 			{Periods: []string{"* * * * *"}, IdleCount: 2, ScaleFactor: 0.5},
 		},
@@ -994,7 +994,7 @@ func TestPausePodManager_EnsurePriorityClass_Creates(t *testing.T) {
 
 	config := PausePodManagerConfig{
 		Namespace:         "default",
-		RunnerShortToken:          "test-runner",
+		RunnerShortToken:  "test-runner",
 		SystemID:          "s_testsystem",
 		PriorityClassName: DefaultPriorityClassName,
 	}
@@ -1029,7 +1029,7 @@ func TestPausePodManager_EnsurePriorityClass_AlreadyExists(t *testing.T) {
 
 	config := PausePodManagerConfig{
 		Namespace:         "default",
-		RunnerShortToken:          "test-runner",
+		RunnerShortToken:  "test-runner",
 		SystemID:          "s_testsystem",
 		PriorityClassName: DefaultPriorityClassName,
 	}
@@ -1055,7 +1055,7 @@ func TestPausePodManager_EnsurePriorityClass_CustomNameSkipsCreation(t *testing.
 
 	config := PausePodManagerConfig{
 		Namespace:         "default",
-		RunnerShortToken:          "test-runner",
+		RunnerShortToken:  "test-runner",
 		SystemID:          "s_testsystem",
 		PriorityClassName: "my-custom-priority",
 	}
@@ -1115,9 +1115,9 @@ func TestPausePodManager_Heartbeat(t *testing.T) {
 	log := logrus.NewEntry(logrus.New())
 
 	config := PausePodManagerConfig{
-		Namespace: "default",
-		RunnerShortToken:  "test-runner",
-		SystemID:  "s_testsystem",
+		Namespace:        "default",
+		RunnerShortToken: "test-runner",
+		SystemID:         "s_testsystem",
 	}
 
 	manager, err := NewPausePodManager(client, config, log, nil)
