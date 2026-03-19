@@ -69,12 +69,10 @@ func (p *Provider) Shutdown(ctx context.Context, _ *common.Config) {
 
 	var wg sync.WaitGroup
 	for token, rm := range p.managers {
-		wg.Add(1)
-		go func(rm *autoscalingManager) {
-			defer wg.Done()
+		wg.Go(func() {
 			rm.manager.Stop(ctx)
 			rm.cancel()
-		}(rm)
+		})
 		delete(p.managers, token)
 	}
 	wg.Wait()
