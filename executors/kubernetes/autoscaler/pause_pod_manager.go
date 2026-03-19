@@ -34,12 +34,12 @@ const (
 	// PausePodLabelValue is the value for the pause pod label.
 	PausePodLabelValue = "true"
 	// RunnerIDLabel identifies which runner token owns the pause pod.
-	RunnerIDLabel = "runner.gitlab.com/id-short"
+	RunnerIDLabel = "manager.runner.gitlab.com/id-short"
 	// SystemIDLabel identifies the runner instance (for multiple processes sharing a token).
-	SystemIDLabel = "runner.gitlab.com/system-id"
+	SystemIDLabel = "manager.runner.gitlab.com/system-id"
 
 	// HeartbeatAnnotation stores the last heartbeat timestamp for orphan detection.
-	HeartbeatAnnotation = "runner.gitlab.com/heartbeat"
+	HeartbeatAnnotation = "runner.gitlab.com/pause-heartbeat"
 
 	// DefaultReconcileInterval is how often the manager reconciles pause pod count.
 	DefaultReconcileInterval = 10 * time.Second
