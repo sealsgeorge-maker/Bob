@@ -1355,10 +1355,10 @@ Available variants:
 - `gitlab/gitlab-runner-helper:x86_64-vXYZ-nanoserver1809`
 - `gitlab/gitlab-runner-helper:x86_64-vXYZ-servercore1809`
 
-When choosing between the variants, use the `nanoserver` helper image if your CI/CD jobs run in containers that use PowerShell Core (`Pwsh`), and use the `servercore` helper image if your containers rely on Windows PowerShell (`PowerShell`).
-
 > [!note]
 > Due to Windows container backward compatibility, Windows Server 2025 (24H2) can use the 21H2 (Windows Server 2022) helper images.
+
+Choose your helper image based on your shell requirements. The `servercore` image is the default and supports both `PowerShell` and `Pwsh`. However, since the `nanoserver` image is lighter, we highly recommend this image whenever your containers only rely on `Pwsh`.
 
 ### Services
 
