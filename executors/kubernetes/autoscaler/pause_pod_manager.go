@@ -56,8 +56,8 @@ const (
 type PausePodManagerConfig struct {
 	// Namespace where pause pods are created.
 	Namespace string
-	// RunnerID is the short runner token identifier.
-	RunnerID string
+	// RunnerShortToken is the short runner token identifier.
+	RunnerShortToken string
 	// RunnerName is the human-readable name of the runner worker.
 	RunnerName string
 	// SystemID uniquely identifies this runner instance.
@@ -190,7 +190,7 @@ func (m *PausePodManager) getActiveJobs() int {
 }
 
 func (m *PausePodManager) deploymentName() string {
-	return fmt.Sprintf("runner-pause-%s", dns.MakeRFC1123Compatible(m.config.RunnerID+"-"+m.config.SystemID))
+	return fmt.Sprintf("runner-pause-%s", dns.MakeRFC1123Compatible(m.config.RunnerShortToken+"-"+m.config.SystemID))
 }
 
 func (m *PausePodManager) reconcile(ctx context.Context) {
@@ -200,7 +200,7 @@ func (m *PausePodManager) reconcile(ctx context.Context) {
 	if err != nil {
 		log.WithError(err).Error("Failed to get pause pod deployment")
 		if m.metrics != nil {
-			m.metrics.IncReconcileErrors(m.config.RunnerID, m.config.RunnerName, m.config.SystemID, "get_deployment")
+			m.metrics.IncReconcileErrors(m.config.RunnerShortToken, m.config.RunnerName, m.config.SystemID, "get_deployment")
 		}
 		return
 	}
@@ -219,14 +219,14 @@ func (m *PausePodManager) reconcile(ctx context.Context) {
 	}).Debug("Reconciling pause pod deployment")
 
 	if m.metrics != nil {
-		m.metrics.SetCurrentPods(m.config.RunnerID, m.config.RunnerName, m.config.SystemID, currentReplicas)
-		m.metrics.SetDesiredPods(m.config.RunnerID, m.config.RunnerName, m.config.SystemID, desiredReplicas)
+		m.metrics.SetCurrentPods(m.config.RunnerShortToken, m.config.RunnerName, m.config.SystemID, currentReplicas)
+		m.metrics.SetDesiredPods(m.config.RunnerShortToken, m.config.RunnerName, m.config.SystemID, desiredReplicas)
 	}
 
 	if err := m.applyDesiredState(ctx, deploymentExists, currentReplicas, targetReplicas); err != nil {
 		log.WithError(err).Error("Failed to apply desired deployment state")
 		if m.metrics != nil {
-			m.metrics.IncReconcileErrors(m.config.RunnerID, m.config.RunnerName, m.config.SystemID, "apply_state")
+			m.metrics.IncReconcileErrors(m.config.RunnerShortToken, m.config.RunnerName, m.config.SystemID, "apply_state")
 		}
 		return
 	}
@@ -303,7 +303,7 @@ func (m *PausePodManager) applyDesiredState(ctx context.Context, exists bool, cu
 	if !exists {
 		if desired > 0 {
 			if m.metrics != nil {
-				m.metrics.IncScaleUp(m.config.RunnerID, m.config.RunnerName, m.config.SystemID)
+				m.metrics.IncScaleUp(m.config.RunnerShortToken, m.config.RunnerName, m.config.SystemID)
 			}
 			return m.createDeployment(ctx, desired)
 		}
@@ -312,14 +312,14 @@ func (m *PausePodManager) applyDesiredState(ctx context.Context, exists bool, cu
 
 	if current < desired {
 		if m.metrics != nil {
-			m.metrics.IncScaleUp(m.config.RunnerID, m.config.RunnerName, m.config.SystemID)
+			m.metrics.IncScaleUp(m.config.RunnerShortToken, m.config.RunnerName, m.config.SystemID)
 		}
 		return m.updateDeploymentReplicas(ctx, desired)
 	}
 
 	if current > desired {
 		if m.metrics != nil {
-			m.metrics.IncScaleDown(m.config.RunnerID, m.config.RunnerName, m.config.SystemID)
+			m.metrics.IncScaleDown(m.config.RunnerShortToken, m.config.RunnerName, m.config.SystemID)
 		}
 		return m.updateDeploymentReplicas(ctx, desired)
 	}
@@ -451,7 +451,7 @@ func (m *PausePodManager) buildDeployment(replicas int32) *appsv1.Deployment {
 
 	labels := map[string]string{
 		PausePodLabel: PausePodLabelValue,
-		RunnerIDLabel: m.config.RunnerID,
+		RunnerIDLabel: m.config.RunnerShortToken,
 		SystemIDLabel: m.config.SystemID,
 	}
 
