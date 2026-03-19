@@ -838,6 +838,7 @@ type KubernetesVolumes struct {
 	Secrets    []KubernetesSecret    `toml:"secret" json:",omitempty" description:"The secret maps which will be mounted"`
 	EmptyDirs  []KubernetesEmptyDir  `toml:"empty_dir" json:",omitempty" description:"The empty dirs which will be mounted"`
 	CSIs       []KubernetesCSI       `toml:"csi" json:",omitempty" description:"The CSI volumes which will be mounted"`
+	NFSs       []KubernetesNFS       `toml:"nfs" json:",omitempty" description:"The CSI volumes which will be mounted"`
 }
 
 type KubernetesConfigMap struct {
@@ -890,6 +891,15 @@ type KubernetesCSI struct {
 	FSType           string            `toml:"fs_type" description:"Filesystem type to mount. If not provided, the empty value is passed to the associated CSI driver which will determine the default filesystem to apply."`
 	ReadOnly         bool              `toml:"read_only,omitempty" description:"If this volume should be mounted read only"`
 	VolumeAttributes map[string]string `toml:"volume_attributes,omitempty" json:",omitempty" description:"Key-value pair mapping for attributes of the CSI volume."`
+}
+
+type KubernetesNFS struct {
+	Name      string `toml:"name" json:"name" description:"The name of the NFS volume and volumeMount to use"`
+	MountPath string `toml:"mount_path" description:"Path where volume should be mounted inside of container"`
+	SubPath   string `toml:"sub_path,omitempty" description:"The sub-path of the volume to mount (defaults to volume root)"`
+	Server    string `toml:"server" description:"The NFS server that should be mounted"`
+	Path      string `toml:"path,omitempty" description:"The path of the NFS share to mount (defaults to volume root)"`
+	ReadOnly  bool   `toml:"read_only,omitempty" description:"If this volume should be mounted read only"`
 }
 
 type KubernetesSeccompProfile struct {
