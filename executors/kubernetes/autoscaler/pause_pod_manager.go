@@ -39,7 +39,7 @@ const (
 	SystemIDLabel = "runner.gitlab.com/system-id"
 
 	// HeartbeatAnnotation stores the last heartbeat timestamp for orphan detection.
-	HeartbeatAnnotation = "gitlab.com/heartbeat"
+	HeartbeatAnnotation = "runner.gitlab.com/heartbeat"
 
 	// DefaultReconcileInterval is how often the manager reconciles pause pod count.
 	DefaultReconcileInterval = 10 * time.Second
