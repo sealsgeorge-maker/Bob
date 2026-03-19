@@ -67,6 +67,7 @@ func TestCreateNetwork(t *testing.T) {
 		expectedNetworkMode container.NetworkMode
 		expectedErr         error
 		clientAssertions    func(*docker.MockClient)
+		verifyManager       func(*testing.T, *manager)
 	}{
 		"network specified": {
 			networkMode:         "default",
@@ -141,6 +142,10 @@ func TestCreateNetwork(t *testing.T) {
 					Return(network.Inspect{}, errors.New("network-inspect-failed")).
 					Once()
 			},
+			verifyManager: func(t *testing.T, m *manager) {
+				assert.True(t, m.perBuild, "perBuild should be true so Cleanup can remove the network")
+				assert.Equal(t, "test-network", m.buildNetwork.ID, "buildNetwork.ID should be set for cleanup")
+			},
 		},
 		"networkID already set": {
 			networkMode:     "",
@@ -197,6 +202,10 @@ func TestCreateNetwork(t *testing.T) {
 
 			assert.Equal(t, testCase.expectedNetworkMode, networkMode)
 			assert.Equal(t, testCase.expectedErr, err)
+
+			if testCase.verifyManager != nil {
+				testCase.verifyManager(t, m)
+			}
 		})
 	}
 }
@@ -392,4 +401,39 @@ func TestCleanupNetwork(t *testing.T) {
 			assert.ErrorIs(t, err, testCase.expectErr)
 		})
 	}
+}
+
+func TestCleanupAfterCreateInspectFailure(t *testing.T) {
+	// Simulate: NetworkCreate succeeds, NetworkInspect fails during Create.
+	// Cleanup should still remove the network.
+	m := newDefaultManager(t)
+	m.build.ID = 0
+
+	client := addClient(t, m)
+
+	m.build.Variables = append(m.build.Variables, spec.Variable{
+		Key:   featureflags.NetworkPerBuild,
+		Value: "true",
+	})
+
+	client.On("NetworkCreate", mock.Anything, mock.AnythingOfType("string"), mock.AnythingOfType("network.CreateOptions")).
+		Return(network.CreateResponse{ID: "leaked-network"}, nil).
+		Once()
+	client.On("NetworkInspect", mock.Anything, "leaked-network").
+		Return(network.Inspect{}, errors.New("inspect failed")).
+		Once()
+
+	_, err := m.Create(t.Context(), "", false)
+	require.Error(t, err)
+
+	// perBuild and buildNetwork.ID should be set so Cleanup works
+	assert.True(t, m.perBuild)
+	assert.Equal(t, "leaked-network", m.buildNetwork.ID)
+
+	client.On("NetworkRemove", mock.Anything, "leaked-network").
+		Return(nil).
+		Once()
+
+	err = m.Cleanup(t.Context())
+	assert.NoError(t, err)
 }

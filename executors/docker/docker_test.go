@@ -1796,6 +1796,9 @@ func TestDockerCreateNetwork(t *testing.T) {
 				nm.On("Create", mock.Anything, mock.Anything, mock.Anything).
 					Return(container.NetworkMode("fail"), testErr).
 					Once()
+				nm.On("Cleanup", mock.Anything).
+					Return(nil).
+					Once()
 			},
 			expectedBuildError: testErr,
 		},
@@ -1808,6 +1811,9 @@ func TestDockerCreateNetwork(t *testing.T) {
 					Once()
 				nm.On("Inspect", mock.Anything).
 					Return(network.Inspect{}, testErr).
+					Once()
+				nm.On("Cleanup", mock.Anything).
+					Return(nil).
 					Once()
 			},
 			expectedCleanError: nil,

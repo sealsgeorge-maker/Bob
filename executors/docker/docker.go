@@ -725,24 +725,24 @@ func (e *executor) cleanupNetwork(ctx context.Context) error {
 		return errNetworksManagerUndefined
 	}
 
-	if e.networkMode.UserDefined() == "" {
-		return nil
-	}
-
-	inspectResponse, err := e.networksManager.Inspect(ctx)
-	if err != nil {
-		e.BuildLogger.Errorln("network inspect returned error ", err)
-		return nil
-	}
-
-	for id := range inspectResponse.Containers {
-		e.BuildLogger.Debugln("Removing Container", id, "...")
-		err = e.removeContainer(ctx, id)
+	if e.networkMode.UserDefined() != "" {
+		inspectResponse, err := e.networksManager.Inspect(ctx)
 		if err != nil {
-			e.BuildLogger.Errorln("remove container returned error ", err)
+			e.BuildLogger.Errorln("network inspect returned error ", err)
+		} else {
+			for id := range inspectResponse.Containers {
+				e.BuildLogger.Debugln("Removing Container", id, "...")
+				err = e.removeContainer(ctx, id)
+				if err != nil {
+					e.BuildLogger.Errorln("remove container returned error ", err)
+				}
+			}
 		}
 	}
 
+	// Always attempt to clean up the network through the manager.
+	// The manager internally checks whether a per-build network was created
+	// and no-ops when there is nothing to remove.
 	return e.networksManager.Cleanup(ctx)
 }
 

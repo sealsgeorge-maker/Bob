@@ -76,14 +76,18 @@ func (m *manager) Create(ctx context.Context, networkMode string, enableIPv6 boo
 		return "", err
 	}
 
-	// Inspect the created network to save its details
-	m.buildNetwork, err = m.client.NetworkInspect(ctx, networkResponse.ID)
+	// Store network ID and mark as per-build immediately after creation so
+	// Cleanup can remove the network even if the inspect below fails.
+	m.buildNetwork = network.Inspect{ID: networkResponse.ID}
+	m.networkMode = container.NetworkMode(networkName)
+	m.perBuild = true
+
+	// Inspect the created network to save its full details
+	inspected, err := m.client.NetworkInspect(ctx, networkResponse.ID)
 	if err != nil {
 		return "", err
 	}
-
-	m.networkMode = container.NetworkMode(networkName)
-	m.perBuild = true
+	m.buildNetwork = inspected
 
 	return m.networkMode, nil
 }
