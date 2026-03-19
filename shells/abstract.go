@@ -101,6 +101,10 @@ type cacheConfig struct {
 	HashedKey string
 	// the archive file path, where the local cache is (to be) stored.
 	ArchiveFile string
+	// the alternate archive file path for the "other" naming scheme.
+	// When FF_HASH_CACHE_KEYS is enabled, this is the unhashed path (used to upgrade an existing unhashed artifact).
+	// When FF_HASH_CACHE_KEYS is disabled, this is the hashed path (used to downgrade an existing hashed artifact).
+	AlternateArchiveFile string
 }
 
 // newCacheConfig creates a cacheConfig for a provided build and userKey.
@@ -165,10 +169,25 @@ func newCacheConfig(build *common.Build, userKey string, keyChecks ...func(strin
 		return nil, warning, err
 	}
 
+	// alternateKey is always the "other" naming scheme relative to the current FF setting:
+	// - FF ON:  primary=hashed, alternate=unhashed → enables upgrade of old unhashed artifacts
+	// - FF OFF: primary=unhashed, alternate=hashed → enables downgrade of old hashed artifacts
+	sha256Key := fmt.Sprintf("%x", sha256.Sum256([]byte(humanKey)))
+	alternateKey := sha256Key
+	if build.IsFeatureFlagOn(featureflags.HashCacheKeys) {
+		alternateKey = humanKey
+	}
+
+	alternateArchiveFile, err := getArchivePath(alternateKey)
+	if err != nil {
+		return nil, warning, err
+	}
+
 	cacheConfig := &cacheConfig{
-		HumanKey:    humanKey,
-		HashedKey:   hashedKey,
-		ArchiveFile: archiveFile,
+		HumanKey:             humanKey,
+		HashedKey:            hashedKey,
+		ArchiveFile:          archiveFile,
+		AlternateArchiveFile: alternateArchiveFile,
 	}
 
 	return cacheConfig, warning, nil
@@ -1378,6 +1397,7 @@ func (b *AbstractShell) addCacheUploadCommand(
 	args := []string{
 		"cache-archiver",
 		"--file", cacheConfig.ArchiveFile,
+		"--alternate-file", cacheConfig.AlternateArchiveFile,
 		"--timeout", strconv.Itoa(info.Build.GetCacheRequestTimeout()),
 	}
 
