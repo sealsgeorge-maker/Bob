@@ -1144,3 +1144,156 @@ func TestPausePodManager_Heartbeat(t *testing.T) {
 	// Verify internal tracking was updated
 	assert.False(t, manager.lastHeartbeat.IsZero())
 }
+
+func TestPausePodManager_Start_InitialReconciliation(t *testing.T) {
+	client := fake.NewClientset()
+	log := logrus.NewEntry(logrus.New())
+
+	config := PausePodManagerConfig{
+		Namespace:        "default",
+		RunnerShortToken: "test-runner",
+		SystemID:         "s_testsystem",
+		Policies: PolicyList{
+			{Periods: []string{"* * * * *"}, IdleCount: 3},
+		},
+	}
+
+	manager, err := NewPausePodManager(client, config, log, nil)
+	require.NoError(t, err)
+
+	ctx, cancel := context.WithCancel(t.Context())
+
+	// Start in a goroutine and cancel immediately after initial reconciliation.
+	done := make(chan struct{})
+	go func() {
+		manager.Start(ctx)
+		close(done)
+	}()
+
+	// Wait for the deployment to be created by the initial reconciliation.
+	require.Eventually(t, func() bool {
+		deployment, err := client.AppsV1().Deployments("default").Get(
+			t.Context(), "runner-pause-test-runner-stestsystem", metav1.GetOptions{})
+		return err == nil && deployment.Spec.Replicas != nil && *deployment.Spec.Replicas == 3
+	}, 5*time.Second, 50*time.Millisecond, "deployment should be created with 3 replicas")
+
+	cancel()
+	<-done
+}
+
+func TestPausePodManager_Start_EnsuresPriorityClass(t *testing.T) {
+	client := fake.NewClientset()
+	log := logrus.NewEntry(logrus.New())
+
+	config := PausePodManagerConfig{
+		Namespace:        "default",
+		RunnerShortToken: "test-runner",
+		SystemID:         "s_testsystem",
+		Policies: PolicyList{
+			{Periods: []string{"* * * * *"}, IdleCount: 1},
+		},
+	}
+
+	manager, err := NewPausePodManager(client, config, log, nil)
+	require.NoError(t, err)
+
+	ctx, cancel := context.WithCancel(t.Context())
+
+	done := make(chan struct{})
+	go func() {
+		manager.Start(ctx)
+		close(done)
+	}()
+
+	// Wait for PriorityClass to be created.
+	require.Eventually(t, func() bool {
+		_, err := client.SchedulingV1().PriorityClasses().Get(
+			t.Context(), DefaultPriorityClassName, metav1.GetOptions{})
+		return err == nil
+	}, 5*time.Second, 50*time.Millisecond, "PriorityClass should be created")
+
+	cancel()
+	<-done
+}
+
+func TestPausePodManager_Start_StopsOnContextCancel(t *testing.T) {
+	client := fake.NewClientset()
+	log := logrus.NewEntry(logrus.New())
+
+	config := PausePodManagerConfig{
+		Namespace:        "default",
+		RunnerShortToken: "test-runner",
+		SystemID:         "s_testsystem",
+		Policies: PolicyList{
+			{Periods: []string{"* * * * *"}, IdleCount: 1},
+		},
+	}
+
+	manager, err := NewPausePodManager(client, config, log, nil)
+	require.NoError(t, err)
+
+	ctx, cancel := context.WithCancel(t.Context())
+
+	done := make(chan struct{})
+	go func() {
+		manager.Start(ctx)
+		close(done)
+	}()
+
+	// Let it start up, then cancel
+	cancel()
+
+	select {
+	case <-done:
+		// Start returned — success
+	case <-time.After(5 * time.Second):
+		t.Fatal("Start did not return after context cancellation")
+	}
+}
+
+func TestPausePodManager_Start_StopsViaStopMethod(t *testing.T) {
+	client := fake.NewClientset()
+	log := logrus.NewEntry(logrus.New())
+
+	config := PausePodManagerConfig{
+		Namespace:        "default",
+		RunnerShortToken: "test-runner",
+		SystemID:         "s_testsystem",
+		Policies: PolicyList{
+			{Periods: []string{"* * * * *"}, IdleCount: 2},
+		},
+	}
+
+	manager, err := NewPausePodManager(client, config, log, nil)
+	require.NoError(t, err)
+
+	ctx := t.Context()
+
+	done := make(chan struct{})
+	go func() {
+		manager.Start(ctx)
+		close(done)
+	}()
+
+	// Wait for initial reconciliation to create the deployment.
+	require.Eventually(t, func() bool {
+		_, err := client.AppsV1().Deployments("default").Get(
+			t.Context(), "runner-pause-test-runner-stestsystem", metav1.GetOptions{})
+		return err == nil
+	}, 5*time.Second, 50*time.Millisecond)
+
+	// Stop should cause Start to return and clean up the deployment.
+	manager.Stop(ctx)
+
+	select {
+	case <-done:
+		// Start returned — success
+	case <-time.After(5 * time.Second):
+		t.Fatal("Start did not return after Stop")
+	}
+
+	// Deployment should be deleted by Stop.
+	_, err = client.AppsV1().Deployments("default").Get(
+		t.Context(), "runner-pause-test-runner-stestsystem", metav1.GetOptions{})
+	assert.Error(t, err, "deployment should be deleted after Stop")
+}
