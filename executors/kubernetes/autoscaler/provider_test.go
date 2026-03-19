@@ -16,41 +16,10 @@ import (
 	"gitlab.com/gitlab-org/gitlab-runner/common"
 )
 
-type mockExecutorProvider struct {
-	mock.Mock
-}
-
-func (m *mockExecutorProvider) CanCreate() bool {
-	return true
-}
-
-func (m *mockExecutorProvider) Create() common.Executor {
-	return nil
-}
-
-func (m *mockExecutorProvider) Acquire(config *common.RunnerConfig) (common.ExecutorData, error) {
-	args := m.Called(config)
-	return args.Get(0), args.Error(1)
-}
-
-func (m *mockExecutorProvider) Release(config *common.RunnerConfig, data common.ExecutorData) {
-	m.Called(config, data)
-}
-
-func (m *mockExecutorProvider) GetFeatures(features *common.FeaturesInfo) error {
-	return nil
-}
-
-func (m *mockExecutorProvider) GetConfigInfo(input *common.RunnerConfig, output *common.ConfigInfo) {}
-
-func (m *mockExecutorProvider) GetDefaultShell() string {
-	return "bash"
-}
-
 func TestProvider_AcquireRelease_TracksActiveJobs(t *testing.T) {
-	mockProvider := &mockExecutorProvider{}
-	mockProvider.On("Acquire", mock.Anything).Return(nil, nil)
-	mockProvider.On("Release", mock.Anything, mock.Anything).Return()
+	mockProvider := common.NewMockExecutorProvider(t)
+	mockProvider.EXPECT().Acquire(mock.Anything).Return(nil, nil)
+	mockProvider.EXPECT().Release(mock.Anything, mock.Anything).Return()
 
 	provider := NewProvider(mockProvider)
 
@@ -102,13 +71,11 @@ func TestProvider_AcquireRelease_TracksActiveJobs(t *testing.T) {
 	// Release again
 	provider.Release(config, nil)
 	assert.Equal(t, 0, manager.getActiveJobs())
-
-	mockProvider.AssertExpectations(t)
 }
 
 func TestProvider_Acquire_NoAutoscalerConfig(t *testing.T) {
-	mockProvider := &mockExecutorProvider{}
-	mockProvider.On("Acquire", mock.Anything).Return(nil, nil)
+	mockProvider := common.NewMockExecutorProvider(t)
+	mockProvider.EXPECT().Acquire(mock.Anything).Return(nil, nil)
 
 	provider := NewProvider(mockProvider)
 
@@ -128,13 +95,11 @@ func TestProvider_Acquire_NoAutoscalerConfig(t *testing.T) {
 
 	// No manager should be created
 	assert.Nil(t, provider.GetManager(config))
-
-	mockProvider.AssertExpectations(t)
 }
 
 func TestProvider_ConfigReload_ReplacesManager(t *testing.T) {
-	mockProvider := &mockExecutorProvider{}
-	mockProvider.On("Acquire", mock.Anything).Return(nil, nil)
+	mockProvider := common.NewMockExecutorProvider(t)
+	mockProvider.EXPECT().Acquire(mock.Anything).Return(nil, nil)
 
 	provider := NewProvider(mockProvider)
 
@@ -207,6 +172,4 @@ func TestProvider_ConfigReload_ReplacesManager(t *testing.T) {
 	manager2 := provider.GetManager(config2)
 	require.NotNil(t, manager2)
 	assert.NotSame(t, manager1, manager2, "config reload should create new manager")
-
-	mockProvider.AssertExpectations(t)
 }
