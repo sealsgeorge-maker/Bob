@@ -55,6 +55,7 @@ const (
 	EnableJobInputsInterpolation         string = "FF_ENABLE_JOB_INPUTS_INTERPOLATION"
 	UseJobRouter                         string = "FF_USE_JOB_ROUTER"
 	UseScriptToStepMigration             string = "FF_SCRIPT_TO_STEP_MIGRATION"
+	UseParallelCacheTransfer             string = "FF_USE_PARALLEL_CACHE_TRANSFER"
 	UseConcrete                          string = "FF_CONCRETE"
 )
 
@@ -451,6 +452,14 @@ var flags = []FeatureFlag{
 		DefaultValue: false,
 		Deprecated:   false,
 		Description:  "When enabled, user scripts are migrated to steps and executed with the step-runner.",
+	},
+	{
+		Name:         UseParallelCacheTransfer,
+		DefaultValue: false,
+		Deprecated:   false,
+		Description: "When enabled, cache uploads and downloads use parallel object storage transfers: GoCloud writes use multipart with concurrent parts; downloads use concurrent HTTP Range or GoCloud range reads. " +
+			"When disabled, uploads use a single concurrent part stream and downloads use one stream. Improves throughput on high-bandwidth links when enabled. " +
+			"Tune with `CACHE_CONCURRENCY` and `CACHE_CHUNK_SIZE`.",
 	},
 	{
 		Name:         UseConcrete,

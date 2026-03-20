@@ -1354,6 +1354,37 @@ job:
     CACHE_COMPRESSION_LEVEL: fast
 ```
 
+### Parallel cache object storage transfers
+
+By default, cache downloads use a single HTTP GET or GoCloud read stream, and cache uploads
+that use the GoCloud path (for example S3 with `RoleARN`) use one concurrent multipart part at a time.
+
+You can enable higher throughput on fast links to object storage with the
+`FF_USE_PARALLEL_CACHE_TRANSFER` [feature flag](feature-flags.md). When it is enabled:
+
+- **Downloads** may use multiple concurrent range requests (presigned URL) or concurrent GoCloud range reads,
+  when the backend supports ranges and the cache object is larger than one chunk.
+- **Uploads** on the GoCloud path use multipart uploads with concurrent parts.
+
+When the feature flag is off, behavior is unchanged regardless of the variables below.
+You can tune parallelism with these job environment variables (they are read by the `cache-extractor` and `cache-archiver` helpers):
+
+| Variable                     | Description                                                                 | Default |
+|------------------------------|-----------------------------------------------------------------------------|---------|
+| `CACHE_CHUNK_SIZE`           | Chunk size in bytes for parallel range downloads and multipart part size for GoCloud uploads | `16777216` (16 MiB) |
+| `CACHE_CONCURRENCY`          | Number of concurrent range downloads or concurrent upload parts (GoCloud). Use `0` or `1` for sequential downloads. | `16` |
+| `CACHE_TRANSFER_BUFFER_SIZE` | Buffer size in bytes when streaming to or from the archive file           | `4194304` (4 MiB) |
+
+Example:
+
+```yaml
+job:
+  variables:
+    FF_USE_PARALLEL_CACHE_TRANSFER: "true"
+    CACHE_CONCURRENCY: "8"
+    CACHE_CHUNK_SIZE: "16777216"
+```
+
 The cache mechanism uses pre-signed URLs to upload and download cache. URLs are signed by GitLab Runner on its own instance.
 It does not matter if the job's script (including the cache upload/download script) are executed on local or external
 machines. For example, `shell` or `docker` executors run their scripts on the same

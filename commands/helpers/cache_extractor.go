@@ -18,6 +18,7 @@ import (
 	"gitlab.com/gitlab-org/gitlab-runner/commands/helpers/archive"
 	"gitlab.com/gitlab-org/gitlab-runner/commands/helpers/meter"
 	"gitlab.com/gitlab-org/gitlab-runner/common"
+	"gitlab.com/gitlab-org/gitlab-runner/helpers/featureflags"
 	"gitlab.com/gitlab-org/gitlab-runner/helpers/transfer"
 	url_helpers "gitlab.com/gitlab-org/gitlab-runner/helpers/url"
 	"gitlab.com/gitlab-org/gitlab-runner/log"
@@ -40,9 +41,9 @@ type CacheExtractorCommand struct {
 
 	// Transfer options (all backends: presigned S3, GoCloud S3/Azure/GCS).
 	TransferBufferSize int `long:"transfer-buffer-size" env:"CACHE_TRANSFER_BUFFER_SIZE" description:"Buffer size in bytes for streaming cache download (default 4 MiB)"`
-	// Parallel download (presigned or GoCloud): 0 = legacy sequential; set Concurrency > 1 for parallel.
-	ChunkSize   int `long:"chunk-size" env:"CACHE_CHUNK_SIZE" description:"Chunk size in bytes for parallel download (default 16 MiB; 0 = legacy sequential)"`
-	Concurrency int `long:"concurrency" env:"CACHE_CONCURRENCY" description:"Concurrent chunks for parallel download (default 16; 0 or 1 = legacy sequential)"`
+	// Parallel download (presigned or GoCloud) requires FF_USE_PARALLEL_CACHE_TRANSFER. Concurrency > 1 for parallel.
+	ChunkSize   int `long:"chunk-size" env:"CACHE_CHUNK_SIZE" description:"Chunk size in bytes for parallel cache download when FF_USE_PARALLEL_CACHE_TRANSFER is enabled (default 16 MiB; 0 falls back to default)"`
+	Concurrency int `long:"concurrency" env:"CACHE_CONCURRENCY" description:"Concurrent chunks for parallel cache transfer when FF_USE_PARALLEL_CACHE_TRANSFER is enabled (default 16; 0 or 1 = sequential for download)"`
 
 	client *CacheClient
 	mux    *blob.URLMux
@@ -146,8 +147,9 @@ func (c *CacheExtractorCommand) gocloudSupportsRange(ctx context.Context, b *blo
 
 //nolint:gocognit // parallel presigned path has many branches for range support and fallback
 func (c *CacheExtractorCommand) handlePresignedURL() error {
-	// When Concurrency > 1, try HEAD then parallel range GETs if backend supports Range.
-	if c.Concurrency > 1 { //nolint:nestif
+	// When FF_USE_PARALLEL_CACHE_TRANSFER is enabled and Concurrency > 1, try HEAD then parallel range GETs if backend supports Range.
+	logger := logrus.WithField("name", featureflags.UseParallelCacheTransfer)
+	if featureflags.IsOn(logger, os.Getenv(featureflags.UseParallelCacheTransfer)) && c.Concurrency > 1 { //nolint:nestif
 		headResp, headErr := c.getClient().Head(c.URL)
 		if headErr == nil && headResp != nil {
 			_ = headResp.Body.Close()
@@ -260,8 +262,9 @@ func (c *CacheExtractorCommand) handleGoCloudURL() error {
 
 	cleanedURL := url_helpers.CleanURL(c.GoCloudURL)
 
-	// Use parallel range reads when Concurrency > 1 and backend supports range (legacy sequential when 0 or 1 or no range support).
-	if c.Concurrency > 1 && attrs.Size > 0 { //nolint:nestif
+	// Use parallel range reads when FF_USE_PARALLEL_CACHE_TRANSFER is enabled, Concurrency > 1, and backend supports range.
+	logger := logrus.WithField("name", featureflags.UseParallelCacheTransfer)
+	if featureflags.IsOn(logger, os.Getenv(featureflags.UseParallelCacheTransfer)) && c.Concurrency > 1 && attrs.Size > 0 { //nolint:nestif
 		if c.gocloudSupportsRange(ctx, b, objectName) {
 			chunkSize := c.ChunkSize
 			if chunkSize <= 0 {

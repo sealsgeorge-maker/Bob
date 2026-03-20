@@ -24,6 +24,7 @@ import (
 	"gocloud.dev/blob/fileblob"
 
 	"gitlab.com/gitlab-org/gitlab-runner/helpers"
+	"gitlab.com/gitlab-org/gitlab-runner/helpers/featureflags"
 )
 
 const (
@@ -351,4 +352,20 @@ func cdTempDir(t *testing.T) string {
 	})
 
 	return d
+}
+
+func TestUseParallelCacheTransferEnv(t *testing.T) {
+	logger := logrus.WithField("name", featureflags.UseParallelCacheTransfer)
+	t.Run("unset", func(t *testing.T) {
+		t.Setenv(featureflags.UseParallelCacheTransfer, "")
+		assert.False(t, featureflags.IsOn(logger, os.Getenv(featureflags.UseParallelCacheTransfer)))
+	})
+	t.Run("false", func(t *testing.T) {
+		t.Setenv(featureflags.UseParallelCacheTransfer, "false")
+		assert.False(t, featureflags.IsOn(logger, os.Getenv(featureflags.UseParallelCacheTransfer)))
+	})
+	t.Run("true", func(t *testing.T) {
+		t.Setenv(featureflags.UseParallelCacheTransfer, "true")
+		assert.True(t, featureflags.IsOn(logger, os.Getenv(featureflags.UseParallelCacheTransfer)))
+	})
 }

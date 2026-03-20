@@ -24,6 +24,7 @@ import (
 	"gitlab.com/gitlab-org/gitlab-runner/commands/helpers/meter"
 	"gitlab.com/gitlab-org/gitlab-runner/common"
 	"gitlab.com/gitlab-org/gitlab-runner/common/spec"
+	"gitlab.com/gitlab-org/gitlab-runner/helpers/featureflags"
 	url_helpers "gitlab.com/gitlab-org/gitlab-runner/helpers/url"
 	"gitlab.com/gitlab-org/gitlab-runner/log"
 )
@@ -46,8 +47,8 @@ type CacheArchiverCommand struct {
 
 	// Transfer options (all backends: presigned S3, GoCloud S3/Azure/GCS).
 	TransferBufferSize int `long:"transfer-buffer-size" env:"CACHE_TRANSFER_BUFFER_SIZE" description:"Buffer size in bytes for streaming cache upload/download (default 4 MiB)"`
-	ChunkSize          int `long:"chunk-size" env:"CACHE_CHUNK_SIZE" description:"Chunk size in bytes for GoCloud upload (S3 RoleARN, Azure, GCS; default 16 MiB)"`
-	Concurrency        int `long:"concurrency" env:"CACHE_CONCURRENCY" description:"Number of concurrent chunks for GoCloud upload (default 16)"`
+	ChunkSize          int `long:"chunk-size" env:"CACHE_CHUNK_SIZE" description:"Part/chunk size in bytes for GoCloud upload when FF_USE_PARALLEL_CACHE_TRANSFER is enabled (default 16 MiB)"`
+	Concurrency        int `long:"concurrency" env:"CACHE_CONCURRENCY" description:"Concurrent parts for GoCloud multipart upload when FF_USE_PARALLEL_CACHE_TRANSFER is enabled (default 16; otherwise 1)"`
 
 	client *CacheClient
 	mux    *blob.URLMux
@@ -167,10 +168,13 @@ func (c *CacheArchiverCommand) handleGoCloudURL(file io.Reader) error {
 	defer b.Close()
 
 	writerOpts := &blob.WriterOptions{
-		Metadata: c.Metadata,
-		// Chunk size and concurrency (GoCloud: S3 RoleARN, Azure, GCS). Ignored for presigned URLs.
+		Metadata:       c.Metadata,
 		BufferSize:     c.ChunkSize,
 		MaxConcurrency: c.Concurrency,
+	}
+	ffLogger := logrus.WithField("name", featureflags.UseParallelCacheTransfer)
+	if !featureflags.IsOn(ffLogger, os.Getenv(featureflags.UseParallelCacheTransfer)) {
+		writerOpts.MaxConcurrency = 1
 	}
 
 	writer, err := b.NewWriter(ctx, objectName, writerOpts)
