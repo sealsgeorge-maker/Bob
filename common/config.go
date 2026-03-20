@@ -825,7 +825,7 @@ type KubernetesVolumes struct {
 	Secrets    []KubernetesSecret    `toml:"secret" json:",omitempty" description:"The secret maps which will be mounted"`
 	EmptyDirs  []KubernetesEmptyDir  `toml:"empty_dir" json:",omitempty" description:"The empty dirs which will be mounted"`
 	CSIs       []KubernetesCSI       `toml:"csi" json:",omitempty" description:"The CSI volumes which will be mounted"`
-	NFSs       []KubernetesNFS       `toml:"nfs" json:",omitempty" description:"The CSI volumes which will be mounted"`
+	NFSs       []KubernetesNFS       `toml:"nfs" json:",omitempty" description:"The NSF volumes which will be mounted"`
 }
 
 type KubernetesConfigMap struct {
