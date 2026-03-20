@@ -120,19 +120,26 @@ func (c *CacheExtractorCommand) getCache() (*http.Response, error) {
 	return resp, retryOnServerError(resp)
 }
 
-// presignedSupportsRange probes the presigned URL with a single-byte range request; 206 = supported.
-func (c *CacheExtractorCommand) presignedSupportsRange() bool {
-	req, err := http.NewRequest(http.MethodGet, c.URL, nil)
-	if err != nil {
-		return false
+// parseContentRangeTotal returns the full object size from a Content-Range header (e.g. "bytes 0-0/N" or "bytes */N").
+func parseContentRangeTotal(contentRange string) (total int64, ok bool) {
+	const prefix = "bytes "
+	if !strings.HasPrefix(contentRange, prefix) {
+		return 0, false
 	}
-	req.Header.Set("Range", "bytes=0-0")
-	resp, err := c.getClient().Do(req)
-	if err != nil {
-		return false
+	rest := strings.TrimSpace(contentRange[len(prefix):])
+	slash := strings.LastIndex(rest, "/")
+	if slash < 0 {
+		return 0, false
 	}
-	_ = resp.Body.Close()
-	return resp.StatusCode == http.StatusPartialContent
+	totalStr := strings.TrimSpace(rest[slash+1:])
+	if totalStr == "*" {
+		return 0, false
+	}
+	n, err := strconv.ParseInt(totalStr, 10, 64)
+	if err != nil || n <= 0 {
+		return 0, false
+	}
+	return n, true
 }
 
 // gocloudSupportsRange probes the bucket with a single-byte range read; success = supported.
@@ -163,38 +170,56 @@ func (c *CacheExtractorCommand) presignedParallelDownloadEligible() bool {
 	return featureflags.IsOn(logger, os.Getenv(featureflags.UseParallelCacheTransfer)) && c.Concurrency > 1
 }
 
-// tryPresignedParallelDownload uses HEAD + range GETs when beneficial. It returns done=true when the
-// download path finished (including up-to-date short-circuit or parallel download); err propagates
-// parallel download failures. done=false, err=nil means fall back to a single GET.
+// tryPresignedParallelDownload uses a single-byte Range GET (not HEAD: presigned S3 URLs are typically
+// signed for GET only). A 206 response yields Content-Length/Content-Range for parallel chunk GETs.
+// It returns done=true when the download path finished (including up-to-date short-circuit or parallel
+// download); err propagates parallel download failures. done=false, err=nil means fall back to a full GET.
 func (c *CacheExtractorCommand) tryPresignedParallelDownload() (done bool, err error) {
-	headResp, headErr := c.getClient().Head(c.URL)
-	if headErr != nil || headResp == nil {
+	req, reqErr := http.NewRequest(http.MethodGet, c.URL, nil)
+	if reqErr != nil {
 		return false, nil
 	}
-	defer func() { _ = headResp.Body.Close() }()
+	req.Header.Set("Range", "bytes=0-0")
 
-	if headResp.StatusCode != http.StatusOK || headResp.ContentLength <= 0 {
+	resp, doErr := c.getClient().Do(req)
+	if doErr != nil || resp == nil {
 		return false, nil
 	}
 
-	date, _ := time.Parse(http.TimeFormat, headResp.Header.Get("Last-Modified"))
+	if resp.StatusCode != http.StatusPartialContent {
+		if resp.StatusCode == http.StatusOK {
+			logrus.Infoln("Presigned URL did not honor Range request, using sequential download")
+		}
+		_ = resp.Body.Close()
+		return false, nil
+	}
+
+	contentLength, ok := parseContentRangeTotal(resp.Header.Get("Content-Range"))
+	if !ok {
+		_ = resp.Body.Close()
+		return false, nil
+	}
+
+	date, _ := time.Parse(http.TimeFormat, resp.Header.Get("Last-Modified"))
 	if isLocalCacheFileUpToDate(c.File, date) {
+		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 1))
+		_ = resp.Body.Close()
 		logrus.Infoln(filepath.Base(c.File), "is up to date")
 		return true, nil
 	}
 
 	chunkSize := c.effectiveParallelChunkSize()
-	if headResp.ContentLength <= int64(chunkSize) {
+	if contentLength <= int64(chunkSize) {
+		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 1))
+		_ = resp.Body.Close()
 		return false, nil
 	}
 
-	if !c.presignedSupportsRange() {
-		logrus.Infoln("Presigned URL does not support Range requests, using sequential download")
-		return false, nil
-	}
+	_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 1))
+	_ = resp.Body.Close()
 
 	cleanedURL := url_helpers.CleanURL(c.URL)
-	err = c.downloadParallel(headResp.ContentLength, date, headResp.Header.Get("ETag"), cleanedURL, headersToCacheMetadata(headResp.Header), c.presignedRangeFetchChunk())
+	err = c.downloadParallel(contentLength, date, resp.Header.Get("ETag"), cleanedURL, headersToCacheMetadata(resp.Header), c.presignedRangeFetchChunk())
 	return true, err
 }
 

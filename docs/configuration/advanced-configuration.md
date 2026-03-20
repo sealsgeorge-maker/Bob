@@ -1362,7 +1362,8 @@ that use the GoCloud path (for example S3 with `RoleARN`) use one concurrent mul
 You can enable higher throughput on fast links to object storage with the
 `FF_USE_PARALLEL_CACHE_TRANSFER` [feature flag](feature-flags.md). When it is enabled:
 
-- **Downloads** may use multiple concurrent range requests (presigned URL) or concurrent GoCloud range reads,
+- **Downloads** may use multiple concurrent range GETs (presigned URL; a small initial Range request is used
+  instead of HEAD, which often fails for GET-only presigned URLs such as S3) or concurrent GoCloud range reads,
   when the backend supports ranges and the cache object is larger than one chunk.
 - **Uploads** on the GoCloud path use multipart uploads with concurrent parts.
 
