@@ -20,36 +20,36 @@ import (
 )
 
 const (
-	// DefaultPausePodImage is the standard Kubernetes pause container image.
-	DefaultPausePodImage = "registry.k8s.io/pause:3.10"
+	// defaultPausePodImage is the standard Kubernetes pause container image.
+	defaultPausePodImage = "registry.k8s.io/pause:3.10"
 
-	// DefaultPriorityClassName is the default PriorityClass for pause pods.
-	DefaultPriorityClassName = "gitlab-runner-idle-capacity"
-	// DefaultPriorityClassValue is the priority value for the default PriorityClass.
+	// defaultPriorityClassName is the default PriorityClass for pause pods.
+	defaultPriorityClassName = "gitlab-runner-idle-capacity"
+	// defaultPriorityClassValue is the priority value for the default PriorityClass.
 	// Set to -1 so pause pods are preempted by any normal pods (priority 0).
-	DefaultPriorityClassValue = -1
+	defaultPriorityClassValue = -1
 
-	// PausePodLabel is the label used to identify pause pods managed by this controller.
-	PausePodLabel = "runner.gitlab.com/pause-pod"
-	// PausePodLabelValue is the value for the pause pod label.
-	PausePodLabelValue = "true"
-	// RunnerIDLabel identifies which runner token owns the pause pod.
-	RunnerIDLabel = "manager.runner.gitlab.com/id-short"
-	// SystemIDLabel identifies the runner instance (for multiple processes sharing a token).
-	SystemIDLabel = "manager.runner.gitlab.com/system-id"
+	// pausePodLabel is the label used to identify pause pods managed by this controller.
+	pausePodLabel = "runner.gitlab.com/pause-pod"
+	// pausePodLabelValue is the value for the pause pod label.
+	pausePodLabelValue = "true"
+	// runnerIDLabel identifies which runner token owns the pause pod.
+	runnerIDLabel = "manager.runner.gitlab.com/id-short"
+	// systemIDLabel identifies the runner instance (for multiple processes sharing a token).
+	systemIDLabel = "manager.runner.gitlab.com/system-id"
 
-	// HeartbeatAnnotation stores the last heartbeat timestamp for orphan detection.
-	HeartbeatAnnotation = "runner.gitlab.com/pause-heartbeat"
+	// heartbeatAnnotation stores the last heartbeat timestamp for orphan detection.
+	heartbeatAnnotation = "runner.gitlab.com/pause-heartbeat"
 
-	// DefaultReconcileInterval is how often the manager reconciles pause pod count.
-	DefaultReconcileInterval = 10 * time.Second
+	// defaultReconcileInterval is how often the manager reconciles pause pod count.
+	defaultReconcileInterval = 10 * time.Second
 
-	// HeartbeatInterval is how often we update the heartbeat annotation.
-	HeartbeatInterval = 1 * time.Minute
+	// heartbeatInterval is how often we update the heartbeat annotation.
+	heartbeatInterval = 1 * time.Minute
 
-	// OrphanThreshold is how long a deployment can go without a heartbeat before
+	// orphanThreshold is how long a deployment can go without a heartbeat before
 	// it's considered orphaned and eligible for cleanup.
-	OrphanThreshold = 1 * time.Hour
+	orphanThreshold = 1 * time.Hour
 )
 
 // PausePodManagerConfig holds configuration for the pause pod manager.
@@ -64,7 +64,7 @@ type PausePodManagerConfig struct {
 	SystemID string
 	// MaxPausePods limits the number of pause pods. 0 means unlimited.
 	MaxPausePods int
-	// Image for pause pods. Defaults to DefaultPausePodImage.
+	// Image for pause pods. Defaults to defaultPausePodImage.
 	Image string
 	// PriorityClassName for pause pods (should be lower than job pods).
 	PriorityClassName string
@@ -122,7 +122,7 @@ func (m *PausePodManager) Start(ctx context.Context) {
 		m.log.WithError(err).Warn("Failed to ensure PriorityClass exists")
 	}
 
-	ticker := time.NewTicker(DefaultReconcileInterval)
+	ticker := time.NewTicker(defaultReconcileInterval)
 	defer ticker.Stop()
 
 	// Initial reconciliation
@@ -231,7 +231,7 @@ func (m *PausePodManager) reconcile(ctx context.Context) {
 		return
 	}
 
-	if deploymentExists && time.Since(m.lastHeartbeat) >= HeartbeatInterval {
+	if deploymentExists && time.Since(m.lastHeartbeat) >= heartbeatInterval {
 		if err := m.updateHeartbeat(ctx); err != nil {
 			log.WithError(err).Warn("Failed to update heartbeat")
 		}
@@ -329,13 +329,13 @@ func (m *PausePodManager) applyDesiredState(ctx context.Context, exists bool, cu
 
 func (m *PausePodManager) ensurePriorityClass(ctx context.Context) error {
 	// Only create if using default priority class name (or none specified)
-	if m.config.PriorityClassName != "" && m.config.PriorityClassName != DefaultPriorityClassName {
+	if m.config.PriorityClassName != "" && m.config.PriorityClassName != defaultPriorityClassName {
 		return nil
 	}
 
 	// Check if it already exists
 	// kubeAPI: scheduling.k8s.io/priorityclasses, get, kubernetes.autoscaler
-	_, err := m.client.SchedulingV1().PriorityClasses().Get(ctx, DefaultPriorityClassName, metav1.GetOptions{})
+	_, err := m.client.SchedulingV1().PriorityClasses().Get(ctx, defaultPriorityClassName, metav1.GetOptions{})
 	if err == nil {
 		return nil
 	}
@@ -346,9 +346,9 @@ func (m *PausePodManager) ensurePriorityClass(ctx context.Context) error {
 	// Create the PriorityClass
 	pc := &schedulingv1.PriorityClass{
 		ObjectMeta: metav1.ObjectMeta{
-			Name: DefaultPriorityClassName,
+			Name: defaultPriorityClassName,
 		},
-		Value:         DefaultPriorityClassValue,
+		Value:         defaultPriorityClassValue,
 		GlobalDefault: false,
 		Description:   "Low priority class for GitLab Runner pause pods. These pods reserve capacity and are preempted when job pods need resources.",
 	}
@@ -363,7 +363,7 @@ func (m *PausePodManager) ensurePriorityClass(ctx context.Context) error {
 		return err
 	}
 
-	m.log.WithField("priority_class", DefaultPriorityClassName).Info("Created PriorityClass for pause pods")
+	m.log.WithField("priority_class", defaultPriorityClassName).Info("Created PriorityClass for pause pods")
 	return nil
 }
 
@@ -423,7 +423,7 @@ func (m *PausePodManager) updateHeartbeat(ctx context.Context) error {
 	if deployment.Annotations == nil {
 		deployment.Annotations = make(map[string]string)
 	}
-	deployment.Annotations[HeartbeatAnnotation] = time.Now().UTC().Format(time.RFC3339)
+	deployment.Annotations[heartbeatAnnotation] = time.Now().UTC().Format(time.RFC3339)
 
 	// kubeAPI: apps/deployments, update, kubernetes.autoscaler
 	_, err = m.client.AppsV1().Deployments(m.config.Namespace).Update(ctx, deployment, metav1.UpdateOptions{})
@@ -447,13 +447,13 @@ func (m *PausePodManager) deleteDeployment(ctx context.Context) error {
 func (m *PausePodManager) buildDeployment(replicas int) *appsv1.Deployment {
 	image := m.config.Image
 	if image == "" {
-		image = DefaultPausePodImage
+		image = defaultPausePodImage
 	}
 
 	labels := map[string]string{
-		PausePodLabel: PausePodLabelValue,
-		RunnerIDLabel: m.config.RunnerShortToken,
-		SystemIDLabel: m.config.SystemID,
+		pausePodLabel: pausePodLabelValue,
+		runnerIDLabel: m.config.RunnerShortToken,
+		systemIDLabel: m.config.SystemID,
 	}
 
 	r := int32(replicas)
@@ -463,7 +463,7 @@ func (m *PausePodManager) buildDeployment(replicas int) *appsv1.Deployment {
 			Namespace: m.config.Namespace,
 			Labels:    labels,
 			Annotations: map[string]string{
-				HeartbeatAnnotation: time.Now().UTC().Format(time.RFC3339),
+				heartbeatAnnotation: time.Now().UTC().Format(time.RFC3339),
 			},
 		},
 		Spec: appsv1.DeploymentSpec{
@@ -526,22 +526,22 @@ func int64Ptr(i int64) *int64 {
 }
 
 // CleanupOrphanedDeployments removes pause pod deployments that haven't received
-// a heartbeat within the OrphanThreshold. This handles the case where a runner
+// a heartbeat within the orphanThreshold. This handles the case where a runner
 // process dies without cleaning up its deployment.
 //
 // This function is called once at startup. Deployments orphaned less than
-// OrphanThreshold ago will not be cleaned up until the next runner restart.
+// orphanThreshold ago will not be cleaned up until the next runner restart.
 func CleanupOrphanedDeployments(ctx context.Context, client kubernetes.Interface, namespace string, log logrus.FieldLogger) error {
 	// kubeAPI: apps/deployments, list, kubernetes.autoscaler
 	deployments, err := client.AppsV1().Deployments(namespace).List(ctx, metav1.ListOptions{
-		LabelSelector: PausePodLabel + "=" + PausePodLabelValue,
+		LabelSelector: pausePodLabel + "=" + pausePodLabelValue,
 	})
 	if err != nil {
 		return err
 	}
 
 	for _, deployment := range deployments.Items {
-		heartbeat, ok := deployment.Annotations[HeartbeatAnnotation]
+		heartbeat, ok := deployment.Annotations[heartbeatAnnotation]
 		if !ok {
 			continue
 		}
@@ -552,7 +552,7 @@ func CleanupOrphanedDeployments(ctx context.Context, client kubernetes.Interface
 			continue
 		}
 
-		if time.Since(heartbeatTime) > OrphanThreshold {
+		if time.Since(heartbeatTime) > orphanThreshold {
 			log.WithFields(logrus.Fields{
 				"deployment":     deployment.Name,
 				"last_heartbeat": heartbeat,

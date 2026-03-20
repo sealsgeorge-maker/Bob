@@ -187,7 +187,7 @@ func (p *Provider) createManager(config *common.RunnerConfig) (*PausePodManager,
 
 	priorityClassName := autoscalerConfig.PausePodPriorityClassName
 	if priorityClassName == "" {
-		priorityClassName = DefaultPriorityClassName
+		priorityClassName = defaultPriorityClassName
 	}
 
 	managerConfig := PausePodManagerConfig{

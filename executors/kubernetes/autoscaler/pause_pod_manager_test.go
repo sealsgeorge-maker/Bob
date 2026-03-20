@@ -157,15 +157,15 @@ func TestPausePodManager_BuildDeployment(t *testing.T) {
 	// Check metadata
 	assert.Equal(t, "test-ns", deployment.Namespace)
 	assert.Equal(t, "runner-pause-runner-123-stestsystem", deployment.Name)
-	assert.Equal(t, PausePodLabelValue, deployment.Labels[PausePodLabel])
-	assert.Equal(t, "runner-123", deployment.Labels[RunnerIDLabel])
+	assert.Equal(t, pausePodLabelValue, deployment.Labels[pausePodLabel])
+	assert.Equal(t, "runner-123", deployment.Labels[runnerIDLabel])
 
 	// Check spec
 	assert.Equal(t, int32(3), *deployment.Spec.Replicas)
 
 	// Check selector
-	assert.Equal(t, PausePodLabelValue, deployment.Spec.Selector.MatchLabels[PausePodLabel])
-	assert.Equal(t, "runner-123", deployment.Spec.Selector.MatchLabels[RunnerIDLabel])
+	assert.Equal(t, pausePodLabelValue, deployment.Spec.Selector.MatchLabels[pausePodLabel])
+	assert.Equal(t, "runner-123", deployment.Spec.Selector.MatchLabels[runnerIDLabel])
 
 	// Check pod template
 	podSpec := deployment.Spec.Template.Spec
@@ -200,7 +200,7 @@ func TestPausePodManager_BuildDeployment_DefaultImage(t *testing.T) {
 	require.NoError(t, err)
 
 	deployment := manager.buildDeployment(1)
-	assert.Equal(t, DefaultPausePodImage, deployment.Spec.Template.Spec.Containers[0].Image)
+	assert.Equal(t, defaultPausePodImage, deployment.Spec.Template.Spec.Containers[0].Image)
 }
 
 func TestPausePodManager_CreateDeployment(t *testing.T) {
@@ -229,7 +229,7 @@ func TestPausePodManager_CreateDeployment(t *testing.T) {
 	deployment, err := client.AppsV1().Deployments("default").Get(ctx, "runner-pause-test-runner-stestsystem", metav1.GetOptions{})
 	require.NoError(t, err)
 	assert.Equal(t, int32(3), *deployment.Spec.Replicas)
-	assert.Equal(t, PausePodLabelValue, deployment.Labels[PausePodLabel])
+	assert.Equal(t, pausePodLabelValue, deployment.Labels[pausePodLabel])
 }
 
 func TestPausePodManager_UpdateDeploymentReplicas(t *testing.T) {
@@ -240,27 +240,27 @@ func TestPausePodManager_UpdateDeploymentReplicas(t *testing.T) {
 			Name:      "runner-pause-test-runner-stestsystem",
 			Namespace: "default",
 			Labels: map[string]string{
-				PausePodLabel: PausePodLabelValue,
-				RunnerIDLabel: "test-runner",
+				pausePodLabel: pausePodLabelValue,
+				runnerIDLabel: "test-runner",
 			},
 		},
 		Spec: appsv1.DeploymentSpec{
 			Replicas: &initialReplicas,
 			Selector: &metav1.LabelSelector{
 				MatchLabels: map[string]string{
-					PausePodLabel: PausePodLabelValue,
-					RunnerIDLabel: "test-runner",
+					pausePodLabel: pausePodLabelValue,
+					runnerIDLabel: "test-runner",
 				},
 			},
 			Template: api.PodTemplateSpec{
 				ObjectMeta: metav1.ObjectMeta{
 					Labels: map[string]string{
-						PausePodLabel: PausePodLabelValue,
-						RunnerIDLabel: "test-runner",
+						pausePodLabel: pausePodLabelValue,
+						runnerIDLabel: "test-runner",
 					},
 				},
 				Spec: api.PodSpec{
-					Containers: []api.Container{{Name: "pause", Image: DefaultPausePodImage}},
+					Containers: []api.Container{{Name: "pause", Image: defaultPausePodImage}},
 				},
 			},
 		},
@@ -380,27 +380,27 @@ func TestPausePodManager_Reconcile_UpdatesReplicas(t *testing.T) {
 			Name:      "runner-pause-test-runner-stestsystem",
 			Namespace: "default",
 			Labels: map[string]string{
-				PausePodLabel: PausePodLabelValue,
-				RunnerIDLabel: "test-runner",
+				pausePodLabel: pausePodLabelValue,
+				runnerIDLabel: "test-runner",
 			},
 		},
 		Spec: appsv1.DeploymentSpec{
 			Replicas: &initialReplicas,
 			Selector: &metav1.LabelSelector{
 				MatchLabels: map[string]string{
-					PausePodLabel: PausePodLabelValue,
-					RunnerIDLabel: "test-runner",
+					pausePodLabel: pausePodLabelValue,
+					runnerIDLabel: "test-runner",
 				},
 			},
 			Template: api.PodTemplateSpec{
 				ObjectMeta: metav1.ObjectMeta{
 					Labels: map[string]string{
-						PausePodLabel: PausePodLabelValue,
-						RunnerIDLabel: "test-runner",
+						pausePodLabel: pausePodLabelValue,
+						runnerIDLabel: "test-runner",
 					},
 				},
 				Spec: api.PodSpec{
-					Containers: []api.Container{{Name: "pause", Image: DefaultPausePodImage}},
+					Containers: []api.Container{{Name: "pause", Image: defaultPausePodImage}},
 				},
 			},
 		},
@@ -439,27 +439,27 @@ func TestPausePodManager_Reconcile_ScalesDown(t *testing.T) {
 			Name:      "runner-pause-test-runner-stestsystem",
 			Namespace: "default",
 			Labels: map[string]string{
-				PausePodLabel: PausePodLabelValue,
-				RunnerIDLabel: "test-runner",
+				pausePodLabel: pausePodLabelValue,
+				runnerIDLabel: "test-runner",
 			},
 		},
 		Spec: appsv1.DeploymentSpec{
 			Replicas: &initialReplicas,
 			Selector: &metav1.LabelSelector{
 				MatchLabels: map[string]string{
-					PausePodLabel: PausePodLabelValue,
-					RunnerIDLabel: "test-runner",
+					pausePodLabel: pausePodLabelValue,
+					runnerIDLabel: "test-runner",
 				},
 			},
 			Template: api.PodTemplateSpec{
 				ObjectMeta: metav1.ObjectMeta{
 					Labels: map[string]string{
-						PausePodLabel: PausePodLabelValue,
-						RunnerIDLabel: "test-runner",
+						pausePodLabel: pausePodLabelValue,
+						runnerIDLabel: "test-runner",
 					},
 				},
 				Spec: api.PodSpec{
-					Containers: []api.Container{{Name: "pause", Image: DefaultPausePodImage}},
+					Containers: []api.Container{{Name: "pause", Image: defaultPausePodImage}},
 				},
 			},
 		},
@@ -498,27 +498,27 @@ func TestPausePodManager_Reconcile_NoOpWhenAtTarget(t *testing.T) {
 			Name:      "runner-pause-test-runner-stestsystem",
 			Namespace: "default",
 			Labels: map[string]string{
-				PausePodLabel: PausePodLabelValue,
-				RunnerIDLabel: "test-runner",
+				pausePodLabel: pausePodLabelValue,
+				runnerIDLabel: "test-runner",
 			},
 		},
 		Spec: appsv1.DeploymentSpec{
 			Replicas: &initialReplicas,
 			Selector: &metav1.LabelSelector{
 				MatchLabels: map[string]string{
-					PausePodLabel: PausePodLabelValue,
-					RunnerIDLabel: "test-runner",
+					pausePodLabel: pausePodLabelValue,
+					runnerIDLabel: "test-runner",
 				},
 			},
 			Template: api.PodTemplateSpec{
 				ObjectMeta: metav1.ObjectMeta{
 					Labels: map[string]string{
-						PausePodLabel: PausePodLabelValue,
-						RunnerIDLabel: "test-runner",
+						pausePodLabel: pausePodLabelValue,
+						runnerIDLabel: "test-runner",
 					},
 				},
 				Spec: api.PodSpec{
-					Containers: []api.Container{{Name: "pause", Image: DefaultPausePodImage}},
+					Containers: []api.Container{{Name: "pause", Image: defaultPausePodImage}},
 				},
 			},
 		},
@@ -735,7 +735,7 @@ func TestCleanupOrphanedDeployments(t *testing.T) {
 						Name:      "runner-pause-no-heartbeat",
 						Namespace: "default",
 						Labels: map[string]string{
-							PausePodLabel: PausePodLabelValue,
+							pausePodLabel: pausePodLabelValue,
 						},
 					},
 				},
@@ -751,10 +751,10 @@ func TestCleanupOrphanedDeployments(t *testing.T) {
 						Name:      "runner-pause-recent",
 						Namespace: "default",
 						Labels: map[string]string{
-							PausePodLabel: PausePodLabelValue,
+							pausePodLabel: pausePodLabelValue,
 						},
 						Annotations: map[string]string{
-							HeartbeatAnnotation: time.Now().UTC().Format(time.RFC3339),
+							heartbeatAnnotation: time.Now().UTC().Format(time.RFC3339),
 						},
 					},
 				},
@@ -770,10 +770,10 @@ func TestCleanupOrphanedDeployments(t *testing.T) {
 						Name:      "runner-pause-stale",
 						Namespace: "default",
 						Labels: map[string]string{
-							PausePodLabel: PausePodLabelValue,
+							pausePodLabel: pausePodLabelValue,
 						},
 						Annotations: map[string]string{
-							HeartbeatAnnotation: time.Now().Add(-2 * time.Hour).UTC().Format(time.RFC3339),
+							heartbeatAnnotation: time.Now().Add(-2 * time.Hour).UTC().Format(time.RFC3339),
 						},
 					},
 				},
@@ -789,10 +789,10 @@ func TestCleanupOrphanedDeployments(t *testing.T) {
 						Name:      "runner-pause-recent",
 						Namespace: "default",
 						Labels: map[string]string{
-							PausePodLabel: PausePodLabelValue,
+							pausePodLabel: pausePodLabelValue,
 						},
 						Annotations: map[string]string{
-							HeartbeatAnnotation: time.Now().UTC().Format(time.RFC3339),
+							heartbeatAnnotation: time.Now().UTC().Format(time.RFC3339),
 						},
 					},
 				},
@@ -801,10 +801,10 @@ func TestCleanupOrphanedDeployments(t *testing.T) {
 						Name:      "runner-pause-stale",
 						Namespace: "default",
 						Labels: map[string]string{
-							PausePodLabel: PausePodLabelValue,
+							pausePodLabel: pausePodLabelValue,
 						},
 						Annotations: map[string]string{
-							HeartbeatAnnotation: time.Now().Add(-2 * time.Hour).UTC().Format(time.RFC3339),
+							heartbeatAnnotation: time.Now().Add(-2 * time.Hour).UTC().Format(time.RFC3339),
 						},
 					},
 				},
@@ -813,7 +813,7 @@ func TestCleanupOrphanedDeployments(t *testing.T) {
 						Name:      "runner-pause-no-annotation",
 						Namespace: "default",
 						Labels: map[string]string{
-							PausePodLabel: PausePodLabelValue,
+							pausePodLabel: pausePodLabelValue,
 						},
 					},
 				},
@@ -832,7 +832,7 @@ func TestCleanupOrphanedDeployments(t *testing.T) {
 							"app": "something-else",
 						},
 						Annotations: map[string]string{
-							HeartbeatAnnotation: time.Now().Add(-2 * time.Hour).UTC().Format(time.RFC3339),
+							heartbeatAnnotation: time.Now().Add(-2 * time.Hour).UTC().Format(time.RFC3339),
 						},
 					},
 				},
@@ -996,7 +996,7 @@ func TestPausePodManager_EnsurePriorityClass_Creates(t *testing.T) {
 		Namespace:         "default",
 		RunnerShortToken:  "test-runner",
 		SystemID:          "s_testsystem",
-		PriorityClassName: DefaultPriorityClassName,
+		PriorityClassName: defaultPriorityClassName,
 	}
 
 	manager, err := NewPausePodManager(client, config, log, nil)
@@ -1009,9 +1009,9 @@ func TestPausePodManager_EnsurePriorityClass_Creates(t *testing.T) {
 	require.NoError(t, err)
 
 	// Verify it was created
-	pc, err := client.SchedulingV1().PriorityClasses().Get(ctx, DefaultPriorityClassName, metav1.GetOptions{})
+	pc, err := client.SchedulingV1().PriorityClasses().Get(ctx, defaultPriorityClassName, metav1.GetOptions{})
 	require.NoError(t, err)
-	assert.Equal(t, int32(DefaultPriorityClassValue), pc.Value)
+	assert.Equal(t, int32(defaultPriorityClassValue), pc.Value)
 	assert.False(t, pc.GlobalDefault)
 }
 
@@ -1019,9 +1019,9 @@ func TestPausePodManager_EnsurePriorityClass_AlreadyExists(t *testing.T) {
 	// Pre-create the PriorityClass
 	existingPC := &schedulingv1.PriorityClass{
 		ObjectMeta: metav1.ObjectMeta{
-			Name: DefaultPriorityClassName,
+			Name: defaultPriorityClassName,
 		},
-		Value:         DefaultPriorityClassValue,
+		Value:         defaultPriorityClassValue,
 		GlobalDefault: false,
 	}
 	client := fake.NewClientset(existingPC)
@@ -1031,7 +1031,7 @@ func TestPausePodManager_EnsurePriorityClass_AlreadyExists(t *testing.T) {
 		Namespace:         "default",
 		RunnerShortToken:  "test-runner",
 		SystemID:          "s_testsystem",
-		PriorityClassName: DefaultPriorityClassName,
+		PriorityClassName: defaultPriorityClassName,
 	}
 
 	manager, err := NewPausePodManager(client, config, log, nil)
@@ -1044,9 +1044,9 @@ func TestPausePodManager_EnsurePriorityClass_AlreadyExists(t *testing.T) {
 	require.NoError(t, err)
 
 	// PriorityClass should still exist with original values
-	pc, err := client.SchedulingV1().PriorityClasses().Get(ctx, DefaultPriorityClassName, metav1.GetOptions{})
+	pc, err := client.SchedulingV1().PriorityClasses().Get(ctx, defaultPriorityClassName, metav1.GetOptions{})
 	require.NoError(t, err)
-	assert.Equal(t, int32(DefaultPriorityClassValue), pc.Value)
+	assert.Equal(t, int32(defaultPriorityClassValue), pc.Value)
 }
 
 func TestPausePodManager_EnsurePriorityClass_CustomNameSkipsCreation(t *testing.T) {
@@ -1070,7 +1070,7 @@ func TestPausePodManager_EnsurePriorityClass_CustomNameSkipsCreation(t *testing.
 	require.NoError(t, err)
 
 	// Default PriorityClass should not exist
-	_, err = client.SchedulingV1().PriorityClasses().Get(ctx, DefaultPriorityClassName, metav1.GetOptions{})
+	_, err = client.SchedulingV1().PriorityClasses().Get(ctx, defaultPriorityClassName, metav1.GetOptions{})
 	assert.Error(t, err)
 }
 
@@ -1082,30 +1082,30 @@ func TestPausePodManager_Heartbeat(t *testing.T) {
 			Name:      "runner-pause-test-runner-stestsystem",
 			Namespace: "default",
 			Labels: map[string]string{
-				PausePodLabel: PausePodLabelValue,
-				RunnerIDLabel: "test-runner",
+				pausePodLabel: pausePodLabelValue,
+				runnerIDLabel: "test-runner",
 			},
 			Annotations: map[string]string{
-				HeartbeatAnnotation: time.Now().Add(-2 * time.Hour).UTC().Format(time.RFC3339),
+				heartbeatAnnotation: time.Now().Add(-2 * time.Hour).UTC().Format(time.RFC3339),
 			},
 		},
 		Spec: appsv1.DeploymentSpec{
 			Replicas: &replicas,
 			Selector: &metav1.LabelSelector{
 				MatchLabels: map[string]string{
-					PausePodLabel: PausePodLabelValue,
-					RunnerIDLabel: "test-runner",
+					pausePodLabel: pausePodLabelValue,
+					runnerIDLabel: "test-runner",
 				},
 			},
 			Template: api.PodTemplateSpec{
 				ObjectMeta: metav1.ObjectMeta{
 					Labels: map[string]string{
-						PausePodLabel: PausePodLabelValue,
-						RunnerIDLabel: "test-runner",
+						pausePodLabel: pausePodLabelValue,
+						runnerIDLabel: "test-runner",
 					},
 				},
 				Spec: api.PodSpec{
-					Containers: []api.Container{{Name: "pause", Image: DefaultPausePodImage}},
+					Containers: []api.Container{{Name: "pause", Image: defaultPausePodImage}},
 				},
 			},
 		},
@@ -1133,7 +1133,7 @@ func TestPausePodManager_Heartbeat(t *testing.T) {
 	deployment, err := client.AppsV1().Deployments("default").Get(ctx, "runner-pause-test-runner-stestsystem", metav1.GetOptions{})
 	require.NoError(t, err)
 
-	heartbeatStr := deployment.Annotations[HeartbeatAnnotation]
+	heartbeatStr := deployment.Annotations[heartbeatAnnotation]
 	require.NotEmpty(t, heartbeatStr)
 
 	heartbeatTime, err := time.Parse(time.RFC3339, heartbeatStr)
@@ -1208,7 +1208,7 @@ func TestPausePodManager_Start_EnsuresPriorityClass(t *testing.T) {
 	// Wait for PriorityClass to be created.
 	require.Eventually(t, func() bool {
 		_, err := client.SchedulingV1().PriorityClasses().Get(
-			t.Context(), DefaultPriorityClassName, metav1.GetOptions{})
+			t.Context(), defaultPriorityClassName, metav1.GetOptions{})
 		return err == nil
 	}, 5*time.Second, 50*time.Millisecond, "PriorityClass should be created")
 
