@@ -212,6 +212,8 @@ func TestWriteWritingArtifactsOnSuccess(t *testing.T) {
 		"--url", gitlabURL,
 		"--token", "token",
 		"--id", "1000",
+		"--timeout", "1h0m0s",
+		"--response-header-timeout", "10m0s",
 		"--path", "default",
 	).Once()
 	mockWriter.On(
@@ -219,6 +221,8 @@ func TestWriteWritingArtifactsOnSuccess(t *testing.T) {
 		"--url", gitlabURL,
 		"--token", "token",
 		"--id", "1000",
+		"--timeout", "1h0m0s",
+		"--response-header-timeout", "10m0s",
 		"--path", "on-success",
 	).Once()
 	mockWriter.On(
@@ -226,6 +230,8 @@ func TestWriteWritingArtifactsOnSuccess(t *testing.T) {
 		"--url", gitlabURL,
 		"--token", "token",
 		"--id", "1000",
+		"--timeout", "1h0m0s",
+		"--response-header-timeout", "10m0s",
 		"--path", "always",
 	).Once()
 	mockWriter.On(
@@ -233,6 +239,8 @@ func TestWriteWritingArtifactsOnSuccess(t *testing.T) {
 		"--url", gitlabURL,
 		"--token", "token",
 		"--id", "1000",
+		"--timeout", "1h0m0s",
+		"--response-header-timeout", "10m0s",
 		"--path", "zip-archive",
 		"--artifact-format", "zip",
 		"--artifact-type", "archive",
@@ -242,6 +250,8 @@ func TestWriteWritingArtifactsOnSuccess(t *testing.T) {
 		"--url", gitlabURL,
 		"--token", "token",
 		"--id", "1000",
+		"--timeout", "1h0m0s",
+		"--response-header-timeout", "10m0s",
 		"--path", "gzip-junit",
 		"--artifact-format", "gzip",
 		"--artifact-type", "junit",
@@ -283,6 +293,8 @@ func TestWriteWritingArtifactsOnFailure(t *testing.T) {
 		"--url", gitlabURL,
 		"--token", "token",
 		"--id", "1000",
+		"--timeout", "1h0m0s",
+		"--response-header-timeout", "10m0s",
 		"--path", "on-failure",
 	).Once()
 	mockWriter.On(
@@ -290,6 +302,8 @@ func TestWriteWritingArtifactsOnFailure(t *testing.T) {
 		"--url", gitlabURL,
 		"--token", "token",
 		"--id", "1000",
+		"--timeout", "1h0m0s",
+		"--response-header-timeout", "10m0s",
 		"--path", "always",
 	).Once()
 	mockWriter.On(
@@ -297,6 +311,8 @@ func TestWriteWritingArtifactsOnFailure(t *testing.T) {
 		"--url", gitlabURL,
 		"--token", "token",
 		"--id", "1000",
+		"--timeout", "1h0m0s",
+		"--response-header-timeout", "10m0s",
 		"--path", "zip-archive",
 		"--artifact-format", "zip",
 		"--artifact-type", "archive",
@@ -306,6 +322,8 @@ func TestWriteWritingArtifactsOnFailure(t *testing.T) {
 		"--url", gitlabURL,
 		"--token", "token",
 		"--id", "1000",
+		"--timeout", "1h0m0s",
+		"--response-header-timeout", "10m0s",
 		"--path", "gzip-junit",
 		"--artifact-format", "gzip",
 		"--artifact-type", "junit",
@@ -359,6 +377,8 @@ func TestWriteWritingArtifactsWithExcludedPaths(t *testing.T) {
 		"--url", "https://gitlab.example.com",
 		"--token", "token",
 		"--id", "1001",
+		"--timeout", "1h0m0s",
+		"--response-header-timeout", "10m0s",
 		"--path", "include/**",
 		"--exclude", "include/exclude/*",
 		"--artifact-format", "zip",
@@ -1240,6 +1260,71 @@ func TestGitCloneFlags(t *testing.T) {
 	}
 }
 
+func TestGitProactiveAuth(t *testing.T) {
+	const (
+		dummySha        = "01234567abcdef"
+		dummyRef        = "main"
+		dummyProjectDir = "./"
+		dummyRepoUrl    = "https://gitlab.com/my/repo.git"
+		templateDir     = "/some/template/dir"
+	)
+
+	tests := map[string]struct {
+		proactiveAuthEnabled bool
+		expectProactiveAuth  bool
+	}{
+		"proactive auth enabled": {
+			proactiveAuthEnabled: true,
+			expectProactiveAuth:  true,
+		},
+		"proactive auth disabled": {
+			proactiveAuthEnabled: false,
+			expectProactiveAuth:  false,
+		},
+	}
+
+	for name, test := range tests {
+		t.Run(name, func(t *testing.T) {
+			shell := AbstractShell{}
+
+			build := &common.Build{
+				Runner: &common.RunnerConfig{
+					RunnerSettings: common.RunnerSettings{
+						FeatureFlags: map[string]bool{
+							featureflags.UseGitProactiveAuth: test.proactiveAuthEnabled,
+						},
+					},
+				},
+				Job: spec.Job{
+					GitInfo: spec.GitInfo{Sha: dummySha, Ref: dummyRef, Depth: 0, RepoURL: dummyRepoUrl},
+				},
+				BuildDir: dummyProjectDir,
+			}
+			build.SafeDirectoryCheckout = true
+
+			mockWriter := NewMockShellWriter(t)
+			shellScriptInfo := common.ShellScriptInfo{
+				Build: build,
+			}
+
+			mockWriter.EXPECT().Noticef("Cloning repository for %s...", dummyRef).Once()
+
+			v := common.AppVersion
+			userAgent := fmt.Sprintf("http.userAgent=%s %s %s/%s", v.Name, v.Version, v.OS, v.Architecture)
+
+			command := []interface{}{"-c", userAgent, "clone", "--no-checkout", dummyRepoUrl, dummyProjectDir, "--template", templateDir, "--branch", dummyRef}
+			if test.expectProactiveAuth {
+				command = []interface{}{"-c", userAgent, "-c", "http.proactiveAuth=basic", "clone", "--no-checkout", dummyRepoUrl, dummyProjectDir, "--template", templateDir, "--branch", dummyRef}
+			}
+
+			mockWriter.EXPECT().Cd(mock.Anything).Once()
+			mockWriter.EXPECT().Command("git", command...).Once()
+
+			shell.writeCloneRevisionCmd(mockWriter, shellScriptInfo, templateDir, dummyRepoUrl)
+		})
+	}
+}
+
 func TestGitFetchFlags(t *testing.T) {
 	const (
 		dummySha        = "01234567abcdef"
@@ -1554,10 +1639,9 @@ func TestAbstractShell_extractCacheWithDefaultFallbackKey(t *testing.T) {
 	const cacheEnvFile = "/some/path/to/runner-cache-env"
 
 	type expectations struct {
-		cacheKeys   []string
-		usesEnvFile []bool
-		warning     []any
-		notices     [][]any
+		cacheKeys []string
+		warning   []any
+		notices   [][]any
 	}
 	type hashMode uint8
 	const (
@@ -1631,8 +1715,7 @@ func TestAbstractShell_extractCacheWithDefaultFallbackKey(t *testing.T) {
 					notices:   [][]any{{`Skipping cache extraction due to %v`, fmt.Errorf("empty cache key")}},
 				},
 				withHashing: {
-					cacheKeys:   []string{"test-cache-key", ".."},
-					usesEnvFile: []bool{true, false},
+					cacheKeys: []string{"test-cache-key", ".."},
 				},
 			},
 		},
@@ -1646,9 +1729,23 @@ func TestAbstractShell_extractCacheWithDefaultFallbackKey(t *testing.T) {
 					warning:   []any{"CACHE_FALLBACK_KEY %q not allowed to end in %q", "main-protected", "-protected"},
 				},
 				withHashing: {
-					cacheKeys:   []string{"test-cache-key"},
-					warning:     []any{"CACHE_FALLBACK_KEY %q not allowed to end in %q", "main-protected", "-protected"},
-					usesEnvFile: []bool{true},
+					cacheKeys: []string{"test-cache-key"},
+					warning:   []any{"CACHE_FALLBACK_KEY %q not allowed to end in %q", "main-protected", "-protected"},
+				},
+			},
+		},
+		"using trailing dot suffix": {
+			cacheType:                "test",
+			cacheKey:                 "test-cache-key",
+			cacheFallbackKeyVarValue: "main-protected.",
+			expectations: map[hashMode]expectations{
+				withoutHashing: {
+					cacheKeys: []string{"test-cache-key"},
+					warning:   []any{"CACHE_FALLBACK_KEY %q not allowed to end in %q", "main-protected.", "-protected"},
+				},
+				withHashing: {
+					cacheKeys: []string{"test-cache-key"},
+					warning:   []any{"CACHE_FALLBACK_KEY %q not allowed to end in %q", "main-protected.", "-protected"},
 				},
 			},
 		},
@@ -1679,8 +1776,7 @@ func TestAbstractShell_extractCacheWithDefaultFallbackKey(t *testing.T) {
 					notices:   [][]any{{`Skipping cache extraction due to %v`, fmt.Errorf("empty cache key")}},
 				},
 				withHashing: {
-					cacheKeys:   []string{"some-job-name/some-ref-name", "."},
-					usesEnvFile: []bool{true, false},
+					cacheKeys: []string{"some-job-name/some-ref-name", "."},
 				},
 			},
 		},
@@ -3386,6 +3482,10 @@ func TestWriteUploadArtifactIncludesGenerateArtifactsMetadataArgs(t *testing.T) 
 		"testtoken",
 		"--id",
 		"1000",
+		"--timeout",
+		"1h0m0s",
+		"--response-header-timeout",
+		"10m0s",
 	}
 
 	for _, f := range []spec.ArtifactFormat{
@@ -3653,96 +3753,6 @@ func expectFileCleanup(shellWriter *MockShellWriter, dir string, withSubmodules 
 	}
 
 	shellWriter.EXPECT().RmFilesRecursive(dir+"/refs", "*.lock").Once()
-}
-
-func TestSanitizeCacheKey(t *testing.T) {
-	tests := []struct {
-		rawKey          string
-		jobNameOverride *string
-		gitRefOverride  *string
-		expectedKey     string
-		errMsg          string
-	}{
-		{rawKey: "fallback_key", expectedKey: "fallback_key"},
-		{rawKey: "fallback_key/", expectedKey: "fallback_key", errMsg: "sanitized to"},
-		{rawKey: "fallback_key ", expectedKey: "fallback_key", errMsg: "sanitized to"},
-		{rawKey: "fallback_key\\", expectedKey: "fallback_key", errMsg: "sanitized to"},
-		{rawKey: "fallback_key/ \\", expectedKey: "fallback_key", errMsg: "sanitized to"},
-		{rawKey: "fallback_key/ / \\  \\", expectedKey: "fallback_key", errMsg: "sanitized to"},
-		{rawKey: "fallback_key/o", expectedKey: "fallback_key/o"},
-		{rawKey: "fallback_key / \\o", expectedKey: "fallback_key / /o", errMsg: "sanitized to"},
-
-		{rawKey: ""},
-		{rawKey: "\\", errMsg: "could not be sanitized"},
-		{rawKey: "\\.", errMsg: "could not be sanitized"},
-		{rawKey: "/", errMsg: "could not be sanitized"},
-		{rawKey: " ", errMsg: "could not be sanitized"},
-		{rawKey: ".", errMsg: "could not be sanitized"},
-		{rawKey: "..", errMsg: "could not be sanitized"},
-		{rawKey: "...", expectedKey: "..."},
-
-		// %2F == '/', %2E == '.', %5C == `\`
-		{rawKey: "something %2F something", expectedKey: "something / something", errMsg: "sanitized to"},
-		{rawKey: "something %2f something", expectedKey: "something / something", errMsg: "sanitized to"},
-		{rawKey: "%2E", errMsg: "could not be sanitized"},
-		{rawKey: "%2E%2E", errMsg: "could not be sanitized"},
-		{rawKey: "%2E%2E%2E", expectedKey: "...", errMsg: "sanitized to"},
-		{rawKey: "%2e", errMsg: "could not be sanitized"},
-		{rawKey: "%2e%2E", errMsg: "could not be sanitized"},
-		{rawKey: ".%2E", errMsg: "could not be sanitized"},
-		{rawKey: "%2e.", errMsg: "could not be sanitized"},
-		{rawKey: "%2E%2e%2E", expectedKey: "...", errMsg: "sanitized to"},
-		// This is allowed, we don't know of any problem with this neither on local storage nor on remote/cloud.
-		{rawKey: "%5C", expectedKey: "%5C"},
-		{rawKey: "%5c", expectedKey: "%5c"},
-
-		{rawKey: "\t foo bar \t\r", expectedKey: "\t foo bar", errMsg: "sanitized to"},
-
-		{rawKey: "some-job/some-ref", expectedKey: "some-job/some-ref"},
-		{rawKey: "some%2f../job/some/ref/.", expectedKey: "job/some/ref", errMsg: "sanitized to"},
-		{rawKey: ".../....", expectedKey: ".../...."},
-		{rawKey: "../.", errMsg: "could not be sanitized"},
-		{rawKey: `job\name/git\ref`, expectedKey: "job/name/git/ref", errMsg: "sanitized to"},
-		{rawKey: ` / `, errMsg: "could not be sanitized"},
-		{rawKey: ` foo / bar `, expectedKey: " foo / bar", errMsg: "sanitized to"},
-		{rawKey: `//`, errMsg: "could not be sanitized"},
-		{rawKey: `//\`, errMsg: "could not be sanitized"},
-
-		{rawKey: "foo/./bar", expectedKey: "foo/bar", errMsg: "sanitized to"},
-		{rawKey: "foo/blipp/../bar", expectedKey: "foo/bar", errMsg: "sanitized to"},
-		{rawKey: "/foo/bar", expectedKey: "foo/bar", errMsg: "sanitized to"},
-		{rawKey: "//foo/bar", expectedKey: "foo/bar", errMsg: "sanitized to"},
-		{rawKey: "./foo/bar", expectedKey: "foo/bar", errMsg: "sanitized to"},
-		{rawKey: "../foo/bar", expectedKey: "foo/bar", errMsg: "sanitized to"},
-		{rawKey: ".../foo/bar", expectedKey: ".../foo/bar"},
-		{rawKey: "foo/bar/..", expectedKey: "foo", errMsg: "sanitized to"},
-		{rawKey: "foo/bar/../..", errMsg: "could not be sanitized"},
-		{rawKey: "foo/bar/../../../.././blerp", expectedKey: "blerp", errMsg: "sanitized to"},
-
-		{rawKey: "foo\\.\\bar", expectedKey: "foo/bar", errMsg: "sanitized to"},
-		{rawKey: "foo\\blipp\\..\\bar", expectedKey: "foo/bar", errMsg: "sanitized to"},
-		{rawKey: "\\foo\\bar", expectedKey: "foo/bar", errMsg: "sanitized to"},
-		{rawKey: "\\\\foo\\bar", expectedKey: "foo/bar", errMsg: "sanitized to"},
-		{rawKey: ".\\foo\\bar", expectedKey: "foo/bar", errMsg: "sanitized to"},
-		{rawKey: "..\\foo\\bar", expectedKey: "foo/bar", errMsg: "sanitized to"},
-		{rawKey: "...\\foo\\bar", expectedKey: ".../foo/bar", errMsg: "sanitized to"},
-		{rawKey: "foo\\bar\\..", expectedKey: "foo", errMsg: "sanitized to"},
-		{rawKey: "foo\\bar\\..\\..", errMsg: "could not be sanitized"},
-		{rawKey: "foo\\bar\\..\\..\\..\\..\\.\\blerp", expectedKey: "blerp", errMsg: "sanitized to"},
-	}
-
-	for i, test := range tests {
-		name := fmt.Sprintf("%d: %s", i, test.rawKey)
-		t.Run(name, func(t *testing.T) {
-			actual, err := sanitizeCacheKey(test.rawKey)
-			if test.errMsg == "" {
-				assert.NoError(t, err)
-			} else {
-				assert.ErrorContains(t, err, test.errMsg)
-			}
-			assert.Equal(t, test.expectedKey, actual)
-		})
-	}
 }
 
 func TestAbstractShell_writeGitCleanup(t *testing.T) {

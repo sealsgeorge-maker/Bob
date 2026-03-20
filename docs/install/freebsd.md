@@ -1,7 +1,7 @@
 ---
 stage: Verify
 group: Runner Core
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
 description: Install GitLab Runner on FreeBSD systems.
 title: Install GitLab Runner on FreeBSD
 ---
@@ -13,13 +13,10 @@ title: Install GitLab Runner on FreeBSD
 
 {{< /details >}}
 
-{{< alert type="note" >}}
-
-The FreeBSD version is also available as a [bleeding edge](bleeding-edge.md)
-release. Make sure that you read the [FAQ](../faq/_index.md) section which
-describes some of the most common problems with GitLab Runner.
-
-{{< /alert >}}
+> [!note]
+> The FreeBSD version is also available as a [bleeding edge](bleeding-edge.md)
+> release. Make sure that you read the [FAQ](../faq/_index.md) section which
+> describes some of the most common problems with GitLab Runner.
 
 ## Installing GitLab Runner
 

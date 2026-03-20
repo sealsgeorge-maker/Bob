@@ -1,7 +1,7 @@
 ---
 stage: Verify
 group: Runner Core
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
 title: Docker executor
 ---
 
@@ -72,17 +72,14 @@ These configurations are **not** supported:
 | Windows                 | `docker`         | Windows               |
 | Windows                 | `docker-windows` | Linux                 |
 
-{{< alert type="note" >}}
-
-GitLab Runner uses Docker Engine API
-[v1.25](https://docs.docker.com/reference/api/engine/version/v1.25/) to talk to the Docker
-Engine. This means the
-[minimum supported version](https://docs.docker.com/reference/api/engine/#api-version-matrix)
-of Docker on a Linux server is `1.13.0`.
-On Windows Server, [it needs to be more recent](#supported-docker-versions)
-to identify the Windows Server version.
-
-{{< /alert >}}
+> [!note]
+> GitLab Runner uses Docker Engine API
+> [v1.25](https://docs.docker.com/reference/api/engine/version/v1.25/) to talk to the Docker
+> Engine. This means the
+> [minimum supported version](https://docs.docker.com/reference/api/engine/#api-version-matrix)
+> of Docker on a Linux server is `1.13.0`.
+> On Windows Server, [it needs to be more recent](#supported-docker-versions)
+> to identify the Windows Server version.
 
 ## Use the Docker executor
 
@@ -279,8 +276,6 @@ For more information, see the [Docker documentation](https://docs.docker.com/eng
 
 The runner uses the `build` alias to resolve the job container.
 
-{{< alert type="note" >}}
-
 DNS might not work correctly with a Docker-in-Docker (`dind`) service when you use this feature.
 
 This behavior is due to an issue with [Docker/Moby](https://github.com/moby/moby/issues/20037#issuecomment-181659049),
@@ -296,8 +291,6 @@ if your custom DNS server is `1.1.1.1`, you can use `127.0.0.11`, which is Docke
 ```
 
 This approach also allows containers to resolve services on the same network.
-
-{{< /alert >}}
 
 #### How the runner creates a network for each job
 
@@ -315,14 +308,10 @@ resolve each other's hostnames and aliases. This functionality is
 
 GitLab Runner before 18.7.0 uses the default Docker `bridge` along with [legacy container links](https://docs.docker.com/engine/network/links/) to link the job container with the services. Because Docker deprecated the links functionality, in GitLab Runner 18.7.0 and later, the legacy container link behavior is emulated by allowing service aliases to be resolved using Docker's `extra_hosts` functionality. This network mode is the default if [`FF_NETWORK_PER_BUILD`](#create-a-network-for-each-job) is disabled.
 
-{{< alert type="note" >}}
-
-GitLab Runner's emulated links behavior differs slightly from [legacy container links](https://docs.docker.com/engine/network/links/):
+The GitLab Runner emulated link behavior differs slightly from [legacy container links](https://docs.docker.com/engine/network/links/):
 
 - Disabling `icc` disables inter-container communication and containers cannot communicate with each other.
 - Environment variables for the linked containers are no longer present (`<name>_PORT_<port>_<protocol>`).
-
-{{< /alert >}}
 
 To configure the network, specify the [networking mode](https://docs.docker.com/engine/containers/run/#network-settings) in the `config.toml` file:
 
@@ -578,11 +567,8 @@ restrict device access to trusted images in the `myregistry:5000/emulator/*` nam
     "myregistry:5000/emulator/*" = ["/dev/kvm", "/dev/dri"]
 ```
 
-{{< alert type="warning" >}}
-
-The image name `**/*` might expose devices to any image.
-
-{{< /alert >}}
+> [!warning]
+> The image name `**/*` might expose devices to any image.
 
 ## Configure directories for the container build and cache
 
@@ -671,7 +657,8 @@ The `volumes` directive supports the following types of storage:
 
   - `<short-token>`: The shortened version of the runner's token (first 8 letters)
   - `<project-id>`: The ID of the GitLab project
-  - `<concurrency-id>`: The index of the runner (from the list of all runners running a build for the same project concurrently)
+  - `<concurrency-id>`: The index of the runner from the list of all runners that run a build for the same project concurrently (accessible through the
+    `CI_CONCURRENT_PROJECT_ID` [pre-defined variable](https://docs.gitlab.com/ci/variables/predefined_variables/)).
   - `<md5-of-path>`: The MD5 sum of the path within the container
   - `<runner-id-hash>`: The hash for the following data:
     - Runner's token
@@ -680,22 +667,18 @@ The `volumes` directive supports the following types of storage:
     - `<concurrency-id>`
   - `<protection>`: The value is empty for builds on unprotected branches, and `-protected` for protected branch builds
   - `<cache-dir>`: The configuration in `runners.docker.cache_dir`
-
 - For host-bound storage, use `<host-path>:<path>[:<mode>]`. GitLab Runner binds the `<path>`
   to `<host-path>` on the host system. The optional `<mode>` specifies whether this storage
   is read-only or read-write (default).
 
-{{< alert type="warning" >}}
-
-With GitLab Runner 18.4.0, the naming of sources for dynamic storage (see above) changed
-for both Docker volume-based and host directory-based persistent storage. When you upgrade
-to 18.4.0, GitLab Runner ignores the cached data from previous runner versions and creates
-new dynamic storage on-demand, either through new Docker volumes or new host directories.
-
-Host-bound storage (with a `<host-path>` configuration), in contrast to dynamic
-storage, is not affected.
-
-{{< /alert >}}
+> [!warning]
+> In GitLab Runner 18.4 and later, the naming of sources for dynamic storage (see above) changed
+> for both Docker volume-based and host directory-based persistent storage. When you upgrade
+> to 18.4.0, GitLab Runner ignores the cached data from previous runner versions and creates
+> new dynamic storage on-demand, either through new Docker volumes or new host directories.
+>
+> Host-bound storage (with a `<host-path>` configuration), in contrast to dynamic
+> storage, is not affected.
 
 ### Persistent storage for builds
 
@@ -703,8 +686,8 @@ If you make the `/builds` directory a host-bound storage, your builds are stored
 `/builds/<short-token>/<concurrent-id>/<namespace>/<project-name>`, where:
 
 - `<short-token>` is a shortened version of the Runner's token (first 8 letters).
-- `<concurrent-id>` is a unique number that identifies the local job ID of the
-  particular runner in context of the project.
+- `<concurrent-id>` is the index of the runner from the list of all runners that run a build for the same project concurrently (accessible through the
+  `CI_CONCURRENT_PROJECT_ID` [pre-defined variable](https://docs.gitlab.com/ci/variables/predefined_variables/)).
 
 ## IPC mode
 
@@ -745,16 +728,13 @@ build:
   - docker push my-image
 ```
 
-{{< alert type="warning" >}}
-
-Containers that run in privileged mode have security risks.
-When your containers run in privileged mode, you disable the
-container security mechanisms and expose your host to privilege escalation.
-Running containers in privileged mode can lead to container breakout. For more information,
-see the Docker documentation about
-[runtime privilege and Linux capabilities](https://docs.docker.com/engine/containers/run/#runtime-privilege-and-linux-capabilities).
-
-{{< /alert >}}
+> [!warning]
+> Containers that run in privileged mode have security risks.
+> When your containers run in privileged mode, you disable the
+> container security mechanisms and expose your host to privilege escalation.
+> Running containers in privileged mode can lead to container breakout. For more information,
+> see the Docker documentation about
+> [runtime privilege and Linux capabilities](https://docs.docker.com/engine/containers/run/#runtime-privilege-and-linux-capabilities).
 
 You might need to
 [configure Docker in Docker with TLS, or disable TLS](https://docs.gitlab.com/ci/docker/using_docker_build/#use-the-docker-executor-with-docker-in-docker)
@@ -866,7 +846,6 @@ the build environment of the runner.
    ```
 
 1. Push the image to the Docker registry.
-
 1. Run Docker executor in `privileged` mode. In `config.toml` define:
 
    ```toml
@@ -907,14 +886,11 @@ Prerequisites:
   and are not supported by [Podman](https://podman.io/). For services that
   create a network alias, you must install the `podman-plugins` package.
 
-{{< alert type="note" >}}
-
-Podman uses `aardvark-dns` as the DNS server for containers.
-The `aardvark-dns` versions 1.10.0 and earlier cause sporadic DNS resolution failures in CI/CD jobs.
-Make sure that you have installed a newer version.
-For more information, see [GitHub issue 389](https://github.com/containers/aardvark-dns/issues/389).
-
-{{< /alert >}}
+> [!note]
+> Podman uses `aardvark-dns` as the DNS server for containers.
+> The `aardvark-dns` versions 1.10.0 and earlier cause sporadic DNS resolution failures in CI/CD jobs.
+> Make sure that you have installed a newer version.
+> For more information, see [GitHub issue 389](https://github.com/containers/aardvark-dns/issues/389).
 
 1. On your Linux host, install GitLab Runner. If you installed GitLab Runner
    by using your system's package manager, it automatically creates a `gitlab-runner` user.
@@ -961,12 +937,9 @@ For more information, see [GitHub issue 389](https://github.com/containers/aardv
        privileged = false
    ```
 
-   {{< alert type="note" >}}
-
-   Set `privileged = false` for standard Podman usage. Set `privileged = true` only if you need to run
-   [Docker-in-Docker services](#use-docker-in-docker-with-privileged-mode) within your jobs.
-
-   {{< /alert >}}
+   > [!note]
+   > Set `privileged = false` for standard Podman usage. Set `privileged = true` only if you need to run
+   > [Docker-in-Docker services](#use-docker-in-docker-with-privileged-mode) within your jobs.
 
 ### Use Podman to build container images from a Dockerfile
 
@@ -1048,12 +1021,9 @@ To test whether a Podman runner issue is SELinux-related, temporarily add the fo
     security_opt = ["label:disable"]
 ```
 
-{{< alert type="warning" >}}
-
-This addition turns off SELinux enforcement in the container (which is Docker's default behavior).
-Use this configuration only for testing purposes and not as a permanent solution because it can have security implications.
-
-{{< /alert >}}
+> [!warning]
+> This addition turns off SELinux enforcement in the container (which is Docker's default behavior).
+> Use this configuration only for testing purposes and not as a permanent solution because it can have security implications.
 
 #### Configure SELinux MCS
 
@@ -1067,11 +1037,8 @@ If SELinux blocks some write operations (such as reinitializing an existing Git 
 
 This option does not disable SELinux, but sets the container's MCS level. This approach is more secure than using `label:disable`.
 
-{{< alert type="warning" >}}
-
-Multiple containers that use the same MCS category can access the same files tagged with that category.
-
-{{< /alert >}}
+> [!warning]
+> Multiple containers that use the same MCS category can access the same files tagged with that category.
 
 ## Specify which user runs the job
 
@@ -1303,7 +1270,6 @@ Docker executor:
 - Docker-in-Docker is not supported, because it's
   [not supported](https://github.com/docker-library/docker/issues/49) by
   Docker itself.
-- Interactive web terminals are not supported.
 - Host device mounting not supported.
 - When mounting a volume directory it has to exist, or Docker fails
   to start the container, see
@@ -1336,16 +1302,18 @@ Docker executor:
 GitLab Runner only supports the following versions of Windows which
 follows our [support lifecycle for Windows](../install/support-policy.md#windows-version-support):
 
+- Windows Server 2025 LTSC (24H2)
 - Windows Server 2022 LTSC (21H2)
 - Windows Server 2019 LTSC (1809)
 
-For future Windows Server versions, we have a
-[future version support policy](../install/support-policy.md#windows-version-support).
+Windows containers support backward compatibility based on the host OS and isolation mode. 
+Newer hosts can run older container images. For compatibility details, see 
+[Microsoft Windows container version compatibility guidelines](https://learn.microsoft.com/en-us/virtualization/windowscontainers/deploy-containers/version-compatibility).
 
-You can only run containers based on the same OS version that the Docker
-daemon is running on. For example, the following [`Windows Server Core`](https://hub.docker.com/r/microsoft/windows-servercore) images can
-be used:
+You can use various Windows base images, including `Server Core`, `Nano Server`, `Server`, and `Windows`. For example, use the [`Windows Server Core`](https://hub.docker.com/r/microsoft/windows-servercore) images with their compatible OS versions:
 
+- `mcr.microsoft.com/windows/servercore:ltsc2025`
+- `mcr.microsoft.com/windows/servercore:ltsc2025-amd64`
 - `mcr.microsoft.com/windows/servercore:ltsc2022`
 - `mcr.microsoft.com/windows/servercore:ltsc2022-amd64`
 - `mcr.microsoft.com/windows/servercore:1809`
@@ -1369,14 +1337,11 @@ unsupported Windows Version: Windows Server Datacenter
 
 ### Configure a Windows Docker executor
 
-{{< alert type="note" >}}
-
-When a runner is registered with `c:\\cache`
-as a source directory when passing the `--docker-volumes` or
-`DOCKER_VOLUMES` environment variable, there is a
-[known issue](https://gitlab.com/gitlab-org/gitlab-runner/-/issues/4312).
-
-{{< /alert >}}
+> [!note]
+> When a runner is registered with `c:\\cache`
+> as a source directory when passing the `--docker-volumes` or
+> `DOCKER_VOLUMES` environment variable, there is a
+> [known issue](https://gitlab.com/gitlab-org/gitlab-runner/-/issues/4312).
 
 Below is an example of the configuration for a Docker
 executor running Windows.

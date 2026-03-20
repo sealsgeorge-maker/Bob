@@ -22,10 +22,12 @@ import (
 	"github.com/prometheus/client_golang/prometheus/promhttp"
 	"github.com/sirupsen/logrus"
 	"github.com/urfave/cli"
+	"gitlab.com/gitlab-org/gitlab-runner/helpers/process"
 
 	"gitlab.com/gitlab-org/gitlab-runner/commands/internal/configfile"
 	"gitlab.com/gitlab-org/gitlab-runner/common"
 	"gitlab.com/gitlab-org/gitlab-runner/common/spec"
+	"gitlab.com/gitlab-org/gitlab-runner/executors"
 	"gitlab.com/gitlab-org/gitlab-runner/helpers"
 	"gitlab.com/gitlab-org/gitlab-runner/helpers/certificate"
 	"gitlab.com/gitlab-org/gitlab-runner/helpers/featureflags"
@@ -87,7 +89,8 @@ func runAt(t time.Time, f func()) runAtTask {
 }
 
 type RunCommand struct {
-	network common.Network
+	network           common.Network
+	executorProviders executors.Providers
 
 	healthHelper healthHelper
 	buildsHelper buildsHelper
@@ -153,10 +156,11 @@ type RunCommand struct {
 	runnerWorkerProcessingFailure *prometheus.CounterVec
 }
 
-func NewRunCommand(n common.Network, apiRequestsCollector prometheus.Collector) cli.Command {
+func NewRunCommand(n common.Network, apiRequestsCollector prometheus.Collector, executorProviders executors.Providers) cli.Command {
 	cmd := &RunCommand{
 		ServiceName:            defaultServiceName,
 		network:                n,
+		executorProviders:      executorProviders,
 		apiRequestsCollector:   apiRequestsCollector,
 		inputsMetricsCollector: spec.NewJobInputsMetricsCollector(),
 		prometheusLogHook:      prometheus_helper.NewLogHook(),
@@ -571,7 +575,7 @@ func (mr *RunCommand) run() {
 func (mr *RunCommand) initUsedExecutorProviders() {
 	mr.log().Info("Initializing executor providers")
 
-	for _, provider := range common.GetExecutorProviders() {
+	for _, provider := range mr.executorProviders.All() {
 		managedProvider, ok := provider.(common.ManagedExecutorProvider)
 		if ok {
 			managedProvider.Init()
@@ -580,7 +584,8 @@ func (mr *RunCommand) initUsedExecutorProviders() {
 }
 
 func (mr *RunCommand) shutdownUsedExecutorProviders() {
-	shutdownTimeout := mr.configfile.Config().GetShutdownTimeout()
+	config := mr.configfile.Config()
+	shutdownTimeout := config.GetShutdownTimeout()
 
 	logger := mr.log().WithField("shutdown-timeout", shutdownTimeout)
 	logger.Info("Shutting down executor providers")
@@ -589,13 +594,13 @@ func (mr *RunCommand) shutdownUsedExecutorProviders() {
 	defer cancelFn()
 
 	wg := new(sync.WaitGroup)
-	for _, provider := range common.GetExecutorProviders() {
+	for _, provider := range mr.executorProviders.All() {
 		managedProvider, ok := provider.(common.ManagedExecutorProvider)
 		if ok {
 			wg.Add(1)
 			go func(_ common.ManagedExecutorProvider) {
 				defer wg.Done()
-				managedProvider.Shutdown(ctx)
+				managedProvider.Shutdown(ctx, config)
 			}(managedProvider)
 		}
 	}
@@ -688,7 +693,7 @@ func (mr *RunCommand) serveMetrics(mux *http.ServeMux) {
 	registry.MustRegister(collectors.NewProcessCollector(collectors.ProcessCollectorOpts{}))
 
 	// Register all executor provider collectors
-	for _, provider := range common.GetExecutorProviders() {
+	for _, provider := range mr.executorProviders.All() {
 		if collector, ok := provider.(prometheus.Collector); ok && collector != nil {
 			registry.MustRegister(collector)
 		}
@@ -903,7 +908,7 @@ func (mr *RunCommand) processRunner(id int, runner *common.RunnerConfig, runners
 
 	mr.log().WithFields(runnerFields).Debugln("Processing runner")
 
-	provider := common.GetExecutorProvider(runner.Executor)
+	provider := mr.executorProviders.GetByName(runner.Executor)
 	if provider == nil {
 		mr.log().
 			WithFields(runnerFields).
@@ -967,7 +972,7 @@ func (mr *RunCommand) processBuildOnRunner(
 	defer func() { mr.traceOutcome(trace, err) }()
 
 	// Create a new build
-	build, err := common.NewBuild(*jobData, runner, mr.abortBuilds, executorData)
+	build, err := common.NewBuild(*jobData, runner, mr.abortBuilds, executorData, provider)
 	if err != nil {
 		return err
 	}
@@ -1443,6 +1448,11 @@ func (mr *RunCommand) usageLoggerClose() {
 }
 
 func (mr *RunCommand) Execute(_ *cli.Context) {
+	err := process.EnsureSubprocessTerminationOnExit()
+	if err != nil {
+		logrus.WithError(err).Warn("Failed to wrap process in job object")
+	}
+
 	mr.configfile = configfile.New(mr.ConfigFile, configfile.WithAccessCollector())
 
 	svcConfig := &service.Config{

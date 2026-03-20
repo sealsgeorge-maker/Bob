@@ -1,7 +1,7 @@
 ---
 stage: Verify
 group: Runner Core
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
 title: Kubernetes executor
 ---
 
@@ -108,12 +108,13 @@ You can either:
 - Specify a service account `serviceAccount.name: <service_account_name>` with the following
   permissions in the `values.yml` file.
 
-<!-- k8s_api_permissions_list_start -->
+<!-- `k8s_api_permissions_list_start` -->
 
 | Resource | Verb (Optional Feature/Config Flags) |
 |----------|-------------------------------|
 | events | list (`print_pod_warning_events=true`), watch (`FF_PRINT_POD_EVENTS=true`) |
 | namespaces | create (`kubernetes.NamespacePerJob=true`), delete (`kubernetes.NamespacePerJob=true`) |
+| poddisruptionbudgets | create (`pod_disruption_budget=true`), get (`pod_disruption_budget=true`) |
 | pods | create, delete, get, list ([using Informers](#informers)), watch ([using Informers](#informers), `FF_KUBERNETES_HONOR_ENTRYPOINT=true`, `FF_USE_LEGACY_KUBERNETES_EXECUTION_STRATEGY=false`) |
 | pods/attach | create (`FF_USE_LEGACY_KUBERNETES_EXECUTION_STRATEGY=false`), delete (`FF_USE_LEGACY_KUBERNETES_EXECUTION_STRATEGY=false`), get (`FF_USE_LEGACY_KUBERNETES_EXECUTION_STRATEGY=false`), patch (`FF_USE_LEGACY_KUBERNETES_EXECUTION_STRATEGY=false`) |
 | pods/exec | create, delete, get, patch |
@@ -122,11 +123,11 @@ You can either:
 | serviceaccounts | get |
 | services | create, get |
 
-<!-- k8s_api_permissions_list_end -->
+<!-- `k8s_api_permissions_list_end` -->
 
 You can use the following YAML role definition to create a role with the required permissions.
 
-<!-- k8s_api_permissions_role_yaml_start -->
+<!-- `k8s_api_permissions_role_yaml_start` -->
 
 ```yaml
 apiVersion: rbac.authorization.k8s.io/v1
@@ -145,6 +146,11 @@ rules:
   verbs:
   - "create" # Required when `kubernetes.NamespacePerJob=true`
   - "delete" # Required when `kubernetes.NamespacePerJob=true`
+- apiGroups: ["policy"]
+  resources: ["poddisruptionbudgets"]
+  verbs:
+  - "create" # Required when `pod_disruption_budget=true`
+  - "get" # Required when `pod_disruption_budget=true`
 - apiGroups: [""]
   resources: ["pods"]
   verbs:
@@ -190,7 +196,7 @@ rules:
   - "get"
 ```
 
-<!-- k8s_api_permissions_role_yaml_end -->
+<!-- `k8s_api_permissions_role_yaml_end` -->
 
 Additional details:
 
@@ -234,6 +240,13 @@ Use the following settings in the `config.toml` file to configure the Kubernetes
 | `service_cpu_limit_overwrite_max_allowed`   | The maximum amount that the CPU allocation can be written to for service containers. When empty, it disables the CPU limit overwrite feature. |
 | `service_cpu_request`                       | The CPU allocation requested for build service containers. |
 | `service_cpu_request_overwrite_max_allowed` | The maximum amount that the CPU allocation request can be written to for service containers. When empty, it disables the CPU request overwrite feature. |
+| `pod_cpu_limit`                             | The CPU allocation given to build pod. |
+| `pod_cpu_limit_overwrite_max_allowed`       | The maximum amount that the CPU allocation can be written to for build pod. When empty, it disables the CPU limit overwrite feature. |
+| `pod_cpu_request`                           | The CPU allocation requested for build pod. |
+| `pod_cpu_request_overwrite_max_allowed`     | The maximum amount that the CPU allocation request can be written to for build pod. When empty, it disables the CPU request overwrite feature. |
+
+> [!note]
+> Pod-level resource specifications have been introduced as alpha features in [Kubernetes v1.32](https://v1-32.docs.kubernetes.io/blog/2024/12/11/kubernetes-v1-32-release/#pod-level-resource-specifications) and graduated to beta in [Kubernetes v1.34](https://kubernetes.io/blog/2025/09/22/kubernetes-v1-34-pod-level-resources/).
 
 ### Memory requests and limits
 
@@ -251,6 +264,10 @@ Use the following settings in the `config.toml` file to configure the Kubernetes
 | `service_memory_limit_overwrite_max_allowed`   | The maximum amount that the memory allocation can be written to for service containers. When empty, it disables the memory limit overwrite feature. |
 | `service_memory_request`                       | The amount of memory requested for build service containers. |
 | `service_memory_request_overwrite_max_allowed` | The maximum amount that the memory allocation request can be written to for service containers. When empty, it disables the memory request overwrite feature. |
+| `pod_memory_limit`                             | The amount of memory allocated to build pod. |
+| `pod_memory_limit_overwrite_max_allowed`       | The maximum amount that the memory allocation can be written to for build pod. When empty, it disables the memory limit overwrite feature. |
+| `pod_memory_request`                           | The amount of memory requested for build pod. |
+| `pod_memory_request_overwrite_max_allowed`     | The maximum amount that the memory allocation request can be written to for build pod. When empty, it disables the memory request overwrite feature. |
 
 #### Helper container memory sizing recommendations
 
@@ -361,6 +378,7 @@ This approach allows developers to optimize resource usage per job while maintai
 | `logs_base_dir`                               | Base directory to be prepended to the generated path to store build logs. For more information, see [Change the base directory for build logs and scripts](#change-the-base-directory-for-build-logs-and-scripts). |
 | `scripts_base_dir`                            | Base directory to be prepended to the generated path to store build scripts. For more information, see [Change the base directory for build logs and scripts](#change-the-base-directory-for-build-logs-and-scripts). |
 | `print_pod_warning_events`                    | When enabled, this feature retrieves all warning events associated with the pod when jobs fail. This functionality is enabled by default and requires a service account with at least [`events: list` permissions](#configure-runner-api-permissions). |
+| `pod_disruption_budget`                       | When enabled, a [`PodDisruptionBudget`](https://kubernetes.io/docs/tasks/run-application/configure-pdb/) is created for each job pod to prevent eviction during voluntary disruptions such as node drains and cluster upgrades. Disabled by default. Requires a service account with [`poddisruptionbudgets` permissions](#configure-runner-api-permissions). |
 
 ### Configuration example
 
@@ -415,14 +433,10 @@ You can configure pods and containers to control how jobs are executed.
 
 ### Default labels for job pods
 
-{{< alert type="warning" >}}
-
-You cannot override these labels through runner configuration or
-`.gitlab-ci.yml` files.
-Any attempts to set or modify labels in the `runner.gitlab.com` namespace
-are ignored and logged as debug messages.
-
-{{< /alert >}}
+> [!warning]
+> You cannot override these labels through runner configuration or `.gitlab-ci.yml` files.
+> Any attempts to set or modify labels in the `runner.gitlab.com` namespace
+> are ignored and logged as debug messages.
 
 | Key                                        | Description |
 |--------------------------------------------|-------------|
@@ -466,14 +480,41 @@ can be affected by:
   failed and all associated containers are killed. To have the job time out on GitLab first,
   `activeDeadlineSeconds` is set to `configured timeout + 1 second`.
 
-{{< alert type="note" >}}
+> [!note]
+> If you enable the `FF_USE_POD_ACTIVE_DEADLINE_SECONDS` feature flag and set
+> `pod_termination_grace_period_seconds` to a non-zero value, the CI/CD job pod
+> is not terminated immediately. The pod `terminationGracePeriods`
+> ensures the pod is terminated only when it expired.
 
-If you enable the `FF_USE_POD_ACTIVE_DEADLINE_SECONDS` feature flag and set
-`pod_termination_grace_period_seconds` to a non-zero value, the CI/CD job pod
-is not terminated immediately. The pod `terminationGracePeriods`
-ensures the pod is terminated only when it expired.
+### Protect job pods from eviction
 
-{{< /alert >}}
+{{< history >}}
+
+- [Introduced](https://gitlab.com/gitlab-org/gitlab-runner/-/merge_requests/6331) in GitLab Runner 18.10.
+
+{{< /history >}}
+
+To protect job pods from [voluntary disruptions](https://kubernetes.io/docs/concepts/workloads/pods/disruptions/#voluntary-and-involuntary-disruptions)
+like node drains and cluster upgrades, turn on the `pod_disruption_budget` option.
+
+When turned on, this setting creates a [`PodDisruptionBudget`](https://kubernetes.io/docs/tasks/run-application/configure-pdb/)
+for each job pod with `minAvailable: 1`. This action prevents the Kubernetes
+eviction API from evicting the pod during voluntary disruptions.
+
+```toml
+[runners.kubernetes]
+  pod_disruption_budget = true
+```
+
+The `PodDisruptionBudget`:
+
+- Is automatically deleted when the job pod is deleted through Kubernetes owner references.
+- Does not protect against involuntary disruptions like node failures or out-of-memory kills.
+- Requires additional RBAC permissions. For detail, see [Configure runner API permissions](#configure-runner-api-permissions).
+
+> [!warning]
+> Turning on `PodDisruptionBudget` may cause node drains to hang if a job is running. Ensure your cluster upgrade
+> strategy accounts for potential node drain delays, or use job timeouts to limit how long a job can run.
 
 ### Overwrite pod tolerations
 
@@ -517,11 +558,8 @@ To overwrite Kubernetes pod labels for each CI/CD job:
       KUBERNETES_POD_LABELS_3: "Key3=Val3"
     ```
 
-{{< alert type="warning" >}}
-
-Labels in the `runner.gitlab.com` namespace are read-only. GitLab ignores any attempts to add, modify, or remove these GitLab-internal labels.
-
-{{< /alert >}}
+> [!warning]
+> Labels in the `runner.gitlab.com` namespace are read-only. GitLab ignores any attempts to add, modify, or remove these GitLab-internal labels.
 
 ### Overwrite pod annotations
 
@@ -1012,12 +1050,9 @@ When you specify the capabilities:
 Configure users and groups run by containers with the Kubernetes security context configuration.
 Administrators can control container security and allow jobs to specify users for specific container types.
 
-{{< alert type="note" >}}
-
-Setting `runAsUser`, `runAsGroup` or `image:user` in job definition for Windows is not supported.
-Setting [runAsUserName](https://kubernetes.io/docs/tasks/configure-pod-container/configure-runasusername/) through [FF_USE_ADVANCED_POD_SPEC_CONFIGURATION](#overwrite-generated-pod-specifications) is recommended instead.
-
-{{< /alert >}}
+> [!note]
+> Setting `runAsUser`, `runAsGroup` or `image:user` in job definition for Windows is not supported.
+> Setting [runAsUserName](https://kubernetes.io/docs/tasks/configure-pod-container/configure-runasusername/) through [FF_USE_ADVANCED_POD_SPEC_CONFIGURATION](#overwrite-generated-pod-specifications) is recommended instead.
 
 #### Configuration precedence
 
@@ -1630,12 +1665,9 @@ job:
 Define a list of [node affinities](https://kubernetes.io/docs/concepts/scheduling-eviction/assign-pod-node/#node-affinity)
 to add to a pod specification at build time.
 
-{{< alert type="note" >}}
-
-`node_affinities` does not determine which operating system a build should run with, only `node_selectors`. For more information, see [Operating system, architecture, and Windows kernel version](#operating-system-architecture-and-windows-kernel-version).
-Example configuration in the `config.toml`:
-
-{{< /alert >}}
+> [!note]
+> `node_affinities` does not determine which operating system a build should run with, only `node_selectors`. For more information, see [Operating system, architecture, and Windows kernel version](#operating-system-architecture-and-windows-kernel-version).
+> Example configuration in the `config.toml`:
 
 ```toml
 concurrent = 1
@@ -1870,10 +1902,10 @@ GitLab Runner drops the following capabilities by default.
 User-defined `cap_add` has priority over the default list of dropped capabilities.
 If you want to add the capability that is dropped by default, add it to `cap_add`.
 
-<!-- kubernetes_default_cap_drop_list_start -->
+<!-- `kubernetes_default_cap_drop_list_start` -->
 - `NET_RAW`
 
-<!-- kubernetes_default_cap_drop_list_end -->
+<!-- `kubernetes_default_cap_drop_list_end` -->
 
 ### Add extra host aliases
 
@@ -2038,11 +2070,8 @@ Each key from the `configMap` is changed into a file and stored in the mount pat
 To change the default key and value storage, use the `items` option. If you use the `items` option, **only specified keys**
 are added to the volumes and all other keys are skipped.
 
-{{< alert type="note" >}}
-
-If you use a key that doesn't exist, the job fails on the pod creation stage.
-
-{{< /alert >}}
+> [!note]
+> If you use a key that doesn't exist, the job fails on the pod creation stage.
 
 #### `secret` volume
 
@@ -2068,11 +2097,8 @@ Each key from selected `secret` is changed into a file stored in the selected mo
 To change default key and value storage, use the `items` option. If you use the `items` option, **only specified keys**
 are added to the volumes and all other keys are skipped.
 
-{{< alert type="note" >}}
-
-If you use a key that doesn't exist, the job fails on the pod creation stage.
-
-{{< /alert >}}
+> [!note]
+> If you use a key that doesn't exist, the job fails on the pod creation stage.
 
 #### `emptyDir` volume
 
@@ -2108,7 +2134,7 @@ Use the following options in the `config.toml`:
 
 ### Mount volumes on service containers
 
-Volumes defined for the build container are also automatically mounted for all services containers. You can use this functionality as an alternative to [`services_tmpfs`](../../executors/docker.md#mount-a-directory-in-ram) (available only to Docker executor), to mount database storage in RAM to speed up tests.
+Volumes defined for the build container are also automatically mounted for all services containers. You can use this functionality as an alternative to [`services_tmpfs`](../docker.md#mount-a-directory-in-ram) (available only to Docker executor), to mount database storage in RAM to speed up tests.
 
 Example configuration in the `config.toml` file:
 
@@ -2186,13 +2212,10 @@ Create as many as the runner's `concurrent` setting dictates.
 After you set the security policy, the [helper image](../../configuration/advanced-configuration.md#helper-image) must conform to the policy.
 The image does not receive privileges from the root group, so you must ensure that the user ID is part of the root group.
 
-{{< alert type="note" >}}
-
-If you only need the `nonroot` environment, you can use the [GitLab Runner UBI](https://gitlab.com/gitlab-org/ci-cd/gitlab-runner-ubi-images/container_registry/1766421)
-OpenShift Container Platform images instead of a helper image. You can also use the [GitLab Runner Helper UBI](https://gitlab.com/gitlab-org/ci-cd/gitlab-runner-ubi-images/container_registry/1766433)
-OpenShift Container Platform images.
-
-{{< /alert >}}
+> [!note]
+> If you only need the `nonroot` environment, you can use the [GitLab Runner UBI](https://gitlab.com/gitlab-org/ci-cd/gitlab-runner-ubi-images/container_registry/1766421)
+> OpenShift Container Platform images instead of a helper image. You can also use the [GitLab Runner Helper UBI](https://gitlab.com/gitlab-org/ci-cd/gitlab-runner-ubi-images/container_registry/1766433)
+> OpenShift Container Platform images.
 
 The following example creates a user and group called `nonroot` and sets the helper image to run as that user.
 
@@ -2386,11 +2409,8 @@ To retry an entirely different error, such as `exceeded quota` 20 times:
 
 ### Container entrypoint known issues
 
-{{< alert type="note" >}}
-
-In GitLab 15.1 and later, the entrypoint defined in a Docker image is used with the Kubernetes executor when `FF_KUBERNETES_HONOR_ENTRYPOINT` is set.
-
-{{< /alert >}}
+> [!note]
+> In GitLab 15.1 and later, the entrypoint defined in a Docker image is used with the Kubernetes executor when `FF_KUBERNETES_HONOR_ENTRYPOINT` is set.
 
 The container entry point has the following known issues:
 
@@ -2498,11 +2518,8 @@ variables:
   KUBERNETES_NAMESPACE_OVERWRITE: ci-${CI_COMMIT_REF_SLUG}
 ```
 
-{{< alert type="note" >}}
-
-This variable does not create a namespace on your cluster. Ensure that the namespace exists before you run the job.
-
-{{< /alert >}}
+> [!note]
+> This variable does not create a namespace on your cluster. Ensure that the namespace exists before you run the job.
 
 To use only designated namespaces during CI runs, in the `config.toml` file, define a regular expression for `namespace_overwrite_allowed`:
 

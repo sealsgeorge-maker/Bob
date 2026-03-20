@@ -1,7 +1,7 @@
 ---
 stage: Verify
 group: Runner Core
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
 title: Advanced configuration
 ---
 
@@ -287,6 +287,66 @@ The same applies for `runner-2`.
 If you define more runners, the sleep interval is smaller. However, a request for a runner is
 repeated after all requests for the other runners and their sleep periods are called.
 
+## The `[machine]` section
+
+{{< history >}}
+
+- Introduced in GitLab Runner 18.10.
+
+{{< /history >}}
+
+The `[machine]` section configures global settings for the `docker+machine` executor provider.
+These settings apply to all runners that use the `docker+machine` executor.
+
+### The `[machine.shutdown_drain]` section
+
+When the runner process shuts down, idle machines in the pool are typically left to run.
+You must clean them up externally (for example, through a `systemd` post-stop hook).
+The `shutdown_drain` section configures the runner to automatically remove idle machines during shutdown.
+
+| Parameter       | Type     | Description |
+|-----------------|----------|-------------|
+| `enabled`       | boolean  | Turn on automatic removal of idle machines on shutdown. Default: `false`. |
+| `concurrency`   | integer  | Number of machines to remove concurrently. Default: `3`. |
+| `max_retries`   | integer  | Maximum retry attempts per machine. Default: `3`. |
+| `retry_backoff` | duration | Base backoff duration between retries (multiplied by attempt number). Default: `5s`. |
+
+> [!note]
+> The drain operation uses the global [`shutdown_timeout`](#the-global-section) setting.
+> The default timeout of 30 seconds is usually too short for draining machines.
+> When you turn on shutdown drain, increase `shutdown_timeout` to allow enough time
+> for all machines to be removed. A minimum of 5 minutes is recommended, but larger
+> pools may require longer timeouts. The runner logs a warning if the timeout is
+> too short.
+
+Example:
+
+```toml
+concurrent = 10
+check_interval = 0
+shutdown_timeout = 600  # 10 minutes - required for draining machines
+
+[machine]
+  [machine.shutdown_drain]
+    enabled = true
+    concurrency = 5
+    max_retries = 3
+    retry_backoff = "5s"
+
+[[runners]]
+  name = "my-runner"
+  url = "https://gitlab.example.com/"
+  token = "xxx"
+  executor = "docker+machine"
+
+  [runners.machine]
+    IdleCount = 5
+    IdleTime = 600
+    MachineName = "auto-scale-%s"
+    MachineDriver = "google"
+    MachineOptions = ["google-project=my-project", "google-zone=us-central1-a"]
+```
+
 ## The `[session_server]` section
 
 To interact with jobs, specify the `[session_server]` section
@@ -323,11 +383,8 @@ When you configure the `[session_server]` section:
 
 To disable the session server and terminal support, delete the `[session_server]` section.
 
-{{< alert type="note" >}}
-
-When your runner instance is already running, you might need to execute `gitlab-runner restart` for the changes in the `[session_server]` section to be take effect.
-
-{{< /alert >}}
+> [!note]
+> When your runner instance is already running, you might need to execute `gitlab-runner restart` for the changes in the `[session_server]` section to be take effect.
 
 If you are using the GitLab Runner Docker image, you must expose port `8093` by
 adding `-p 8093:8093` to your [`docker run` command](../install/docker.md).
@@ -339,8 +396,8 @@ Each `[[runners]]` section defines one runner.
 | Setting                               | Description                                                                                                                                                                                                                                                                                                                                                                                                 |
 | ------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `name`                                | The runner's description. Informational only.                                                                                                                                                                                                                                                                                                                                                               |
-| `url`                                 | GitLab instance URL.                                                                                                                                                                                                                                                                                                                                                                                        |
-| `token`                               | The runner's authentication token, which is obtained during runner registration. [Not the same as the registration token](https://docs.gitlab.com/api/runners/#registration-and-authentication-tokens).                                                                                                                                                                                                     |
+| `url`                                 | GitLab instance URL. Supports environment variable expansion (for example, `$GITLAB_URL` or `${GITLAB_URL}`).                                                                                                                                                                                                                                                                                               |
+| `token`                               | The runner's authentication token, which is obtained during runner registration. [Not the same as the registration token](https://docs.gitlab.com/api/runners/#registration-and-authentication-tokens). Supports environment variable expansion (for example, `$RUNNER_TOKEN` or `${RUNNER_TOKEN}`).                                                                                                        |
 | `tls-ca-file`                         | When using HTTPS, file that contains the certificates to verify the peer. See [Self-signed certificates or custom Certification Authorities documentation](tls-self-signed.md).                                                                                                                                                                                                                             |
 | `tls-cert-file`                       | When using HTTPS, file that contains the certificate to authenticate with the peer.                                                                                                                                                                                                                                                                                                                         |
 | `tls-key-file`                        | When using HTTPS, file that contains the private key to authenticate with the peer.                                                                                                                                                                                                                                                                                                                         |
@@ -379,6 +436,32 @@ Example:
   environment = ["ENV=value", "LC_ALL=en_US.UTF-8"]
   clone_url = "http://gitlab.example.local"
 ```
+
+### Use environment variables for sensitive values
+
+You can use environment variables in the `token` and `url` fields to avoid
+storing sensitive values directly in the configuration file. Both `$VAR` and
+`${VAR}` syntax are supported.
+
+```toml
+[[runners]]
+  name = "runner-1"
+  url = "$GITLAB_URL"
+  token = "${RUNNER_TOKEN_1}"
+  executor = "docker"
+
+[[runners]]
+  name = "runner-2"
+  url = "$GITLAB_URL"
+  token = "${RUNNER_TOKEN_2}"
+  executor = "docker"
+```
+
+This is useful for:
+
+- Kubernetes deployments where tokens are mounted from secrets
+- Docker deployments where tokens are passed as environment variables
+- Avoiding secrets in version-controlled configuration files
 
 ### Legacy `/ci` URL suffix
 
@@ -446,11 +529,8 @@ If the runner can reach the node on `192.168.1.23`, set the `clone_url` to `http
 If the `clone_url` is set, the runner constructs a clone URL in the form
 of `http://gitlab-ci-token:s3cr3tt0k3n@192.168.1.23/namespace/project.git`.
 
-{{< alert type="note" >}}
-
-`clone_url` does not affect Git LFS endpoints or artifact uploads or downloads.
-
-{{< /alert >}}
+> [!note]
+> `clone_url` does not affect Git LFS endpoints or artifact uploads or downloads.
 
 #### Modify Git LFS endpoints
 
@@ -580,6 +660,7 @@ The following settings define the Docker container parameters. These settings ar
 | `user`                             |                                                  | Run all commands in the container as the specified user. |
 | `userns_mode`                      |                                                  | The user namespace mode for the container and Docker services when user namespace remapping option is enabled. Available in Docker 1.10 or later. For details, see [Docker documentation](https://docs.docker.com/engine/security/userns-remap/#disable-namespace-remapping-for-a-container). |
 | `ulimit`                           |                                                  | Ulimit values that are passed to the container. Uses the same syntax as the Docker `--ulimit` flag. |
+| `volume_keep`                      |                                                  | When `true`, Docker volumes are not deleted when the runner cleans up a container after a job. Volumes accumulate on disk. The operator is responsible for periodic cleanup (for example, `docker volume prune` in a cron job). Use this setting in high-concurrency environments where volume removal blocks the Docker daemon. Default is `false`. |
 | `volumes`                          | `["/data", "/home/project/cache"]`               | Additional volumes that should be mounted. Same syntax as the Docker `-v` flag. |
 | `volumes_from`                     | `["storage_container:ro"]`                       | A list of volumes to inherit from another container in the form `<container name>[:<access_level>]`. Access level defaults to read-write, but can be manually set to `ro` (read-only) or `rw` (read-write). |
 | `volume_driver`                    |                                                  | The volume driver to use for the container. |
@@ -1025,20 +1106,13 @@ The following parameters configure the autoscaler feature. You can only use thes
 | `log_internal_ip`                | Specifies whether the CI/CD output logs the internal IP address of the VM. Default: `false`. Introduced in [GitLab Runner 18.1](https://gitlab.com/gitlab-org/gitlab-runner/-/merge_requests/5519). |
 | `log_external_ip`                | Specifies whether the CI/CD output logs the external IP address of the VM. Default: `false`. Introduced in [GitLab Runner 18.1](https://gitlab.com/gitlab-org/gitlab-runner/-/merge_requests/5519). |
 
-{{< alert type="note" >}}
-
 If the `instance_ready_command` frequently fails with idle scale rules, instances might be removed and created
 faster than the runner accepts jobs. To support scale throttling, an exponential backoff was added in
 [GitLab 17.0](https://gitlab.com/gitlab-org/gitlab-runner/-/issues/37497).
 
-{{< /alert >}}
-
-{{< alert type="note" >}}
-
-Autoscaler configuration options don't reload with configuration changes. However, in
-GitLab 17.5.0 or later, `[[runners.autoscaler.policy]]` entries reload when configurations change.
-
-{{< /alert >}}
+> [!note]
+> Autoscaler configuration options don't reload with configuration changes. However, in
+> GitLab 17.5.0 or later, `[[runners.autoscaler.policy]]` entries reload when configurations change.
 
 ## The `[runners.autoscaler.plugin_config]` section
 
@@ -1364,8 +1438,6 @@ cache key created a specific cache artifact, GitLab Runner attaches metadata to 
   [user-defined object metadata](https://docs.aws.amazon.com/AmazonS3/latest/userguide/UsingMetadata.html#UserMetadata)
   for AWS S3.
 
-{{< alert type="warning" >}}
-
 When you change `FF_HASH_CACHE_KEYS`, GitLab Runner ignores existing cache artifacts
 because hashing the cache key changes the cache artifact's name and location.
 This change applies in both directions, from `FF_HASH_CACHE_KEYS=true` to
@@ -1382,16 +1454,11 @@ Therefore, best practice is:
 - Expect cache misses, cache artifacts rebuild, and longer first job runs after
   you change `FF_HASH_CACHE_KEYS`.
 
-{{< /alert >}}
-
-{{< alert type="warning" >}}
-
-If you turn on `FF_HASH_CACHE_KEYS` but run an older version of the helper binary
-(for example, because you pinned the helper image to an older version), hashing the
-cache key and uploading or downloading caches still works. However, GitLab Runner
-does not maintain the metadata of cache artifacts.
-
-{{< /alert >}}
+> [!warning]
+> If you turn on `FF_HASH_CACHE_KEYS` but run an older version of the helper binary
+> (for example, because you pinned the helper image to an older version), hashing the
+> cache key and uploading or downloading caches still works. However, GitLab Runner
+> does not maintain the metadata of cache artifacts.
 
 ### The `[runners.cache.s3]` section
 
@@ -1500,12 +1567,9 @@ If you use `ServerSideEncryption` of type `KMS`, this role must also have permis
 This would mean passing the key material to the job, where the key can't be kept safe. This does have the potential to leak the decryption key.
 A discussion about this issue is in [this merge request](https://gitlab.com/gitlab-org/gitlab-runner/-/merge_requests/3295).
 
-{{< alert type="note" >}}
-
-The maximum size of a single file that can be uploaded to AWS S3 cache is 5 GB.
-A discussion about potential workarounds for this behavior is in [this issue](https://gitlab.com/gitlab-org/gitlab-runner/-/issues/26921).
-
-{{< /alert >}}
+> [!note]
+> The maximum size of a single file that can be uploaded to AWS S3 cache is 5 GB.
+> A discussion about potential workarounds for this behavior is in [this issue](https://gitlab.com/gitlab-org/gitlab-runner/-/issues/26921).
 
 #### Use KMS key encryption in S3 bucket for runner cache
 
@@ -1657,11 +1721,8 @@ To use IAM roles for service accounts, an IAM OIDC provider [must exist for your
 
 {{< /history >}}
 
-{{< alert type="note" >}}
-
-[S3 Express One Zone directory buckets do not work with `RoleARN`](https://gitlab.com/gitlab-org/gitlab-runner/-/issues/38484#note_2313111840) because the runner manager cannot restrict access to one specific object.
-
-{{< /alert >}}
+> [!note]
+> [S3 Express One Zone directory buckets do not work with `RoleARN`](https://gitlab.com/gitlab-org/gitlab-runner/-/issues/38484#note_2313111840) because the runner manager cannot restrict access to one specific object.
 
 1. Set up an S3 Express One Zone bucket by following the [Amazon tutorial](https://docs.aws.amazon.com/AmazonS3/latest/userguide/s3-express-getting-started.html).
 1. Configure `config.toml` with `BucketName` and `BucketLocation`.
@@ -1985,12 +2046,9 @@ In some cases, you might need to override the helper image for the following rea
 1. **Speed up jobs execution**: In environments with slower internet connection, downloading the
    same image multiple times can increase the time it takes to execute a job. Downloading the helper image from
    a local registry, where the exact copy of `registry.gitlab.com/gitlab-org/gitlab-runner/gitlab-runner-helper:XYZ` is stored, can speed things up.
-
 1. **Security concerns**: You may not want to download external dependencies that were not checked before. There
    might be a business rule to use only dependencies that were reviewed and stored in local repositories.
-
 1. **Build environments without internet access**: If you have [Kubernetes clusters installed in an offline environment](../install/operator.md#install-gitlab-runner-operator-on-kubernetes-clusters-in-offline-environments), you can use a local image registry or package repository to pull images used in CI/CD jobs.
-
 1. **Additional software**: You may want to install some additional software to the helper image, like
    `openssh` to support submodules accessible with `git+ssh` instead of `git+http`.
 
@@ -2107,14 +2165,11 @@ The used _Builds Directory_ may be defined explicitly by the user with the
 [`builds_dir`](#the-runners-section)
 setting.
 
-{{< alert type="note" >}}
-
-You can also specify
-[`GIT_CLONE_PATH`](https://docs.gitlab.com/ci/runners/configure_runners/#custom-build-directories)
-if you want to clone to a custom directory, and the guideline below
-doesn't apply.
-
-{{< /alert >}}
+> [!note]
+> You can also specify
+> [`GIT_CLONE_PATH`](https://docs.gitlab.com/ci/runners/configure_runners/#custom-build-directories)
+> if you want to clone to a custom directory, and the guideline below
+> doesn't apply.
 
 GitLab Runner uses the _Builds Directory_ for all the jobs that it
 runs, but nests them using a specific pattern
