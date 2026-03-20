@@ -256,8 +256,8 @@ func testVolumeMountsFeatureFlag(t *testing.T, featureFlagName string, featureFl
 					{Name: "emptyDir-mountprop", MountPath: "/mnt/prop", MountPropagation: &emptyDirMountPropagationWant},
 					{Name: "csi", MountPath: "/path/to/csi/volume"},
 					{Name: "csi-subpath", MountPath: "/path/to/csi/volume", SubPath: "subpath"},
-					{Name: "nfs", MountPath: "/path/to/whatever"},
-					{Name: "nfs-subpath", MountPath: "/path/to/whatever", SubPath: "nfs-subpath"},
+					{Name: "NFS", MountPath: "/path/to/whatever"},
+					{Name: "NFS-subpath", MountPath: "/path/to/whatever", SubPath: "nfs-subpath"},
 					{Name: "repo", MountPath: "/builds"},
 				}
 
