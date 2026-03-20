@@ -46,8 +46,8 @@ variables:
   RUNNER_TAG_DOCKER: "functions-pilot-linux-amd64"
   RUNNER_TAG_2XLARGE: "functions-pilot-linux-amd64"
   RUNNER_TAG_MEDIUM: "functions-pilot-linux-amd64"
-  RUNNER_TAG_WINDOWS_2019: "functions-pilot-windows-amd64"
-  RUNNER_TAG_WINDOWS_2022: "functions-pilot-windows-amd64"
+  RUNNER_TAG_WINDOWS_2019: "windows-1809"
+  RUNNER_TAG_WINDOWS_2022: "windows-21h1"
 
 workflow:
   rules: !reference [".rules:kubernetes:tag:if-not-canonical", rules]
