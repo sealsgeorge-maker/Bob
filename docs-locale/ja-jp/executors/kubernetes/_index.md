@@ -1947,13 +1947,14 @@ Kubernetesクラスターで定義されている`secret`を使用してコン�
 
 `config.toml`ファイルで次のオプションを使用します:
 
-| オプション       | 型   | 必須 | 説明 |
-|--------------|--------|----------|-------------|
-| `name`       | 文字列 | はい      | ボリュームの名前。 |
-| `mount_path` | 文字列 | はい      | ボリュームをマウントするコンテナ内のパス。 |
-| `sub_path`   | 文字列 | いいえ       | ルートの代わりにボリューム内の[サブパス](https://kubernetes.io/docs/concepts/storage/volumes/#using-subpath)をマウントします。 |
-| `medium`     | 文字列 | いいえ       | "Memory"を指定すると`tmpfs`が提供されます。それ以外の場合は、デフォルトでノードディスクストレージにデフォルト設定されます（デフォルトは""）。 |
-| `size_limit` | 文字列 | いいえ       | `emptyDir`ボリュームに必要なローカルストレージの合計量。 |
+| オプション              | 型   | 必須 | 説明 |
+|---------------------|--------|----------|-------------|
+| `name`              | 文字列 | はい      | ボリュームの名前。 |
+| `mount_path`        | 文字列 | はい      | ボリュームをマウントするコンテナ内のパス。 |
+| `sub_path`          | 文字列 | いいえ       | ルートの代わりにボリューム内の[サブパス](https://kubernetes.io/docs/concepts/storage/volumes/#using-subpath)をマウントします。 |
+| `medium`            | 文字列 | いいえ       | "Memory"を指定すると`tmpfs`が提供されます。それ以外の場合は、デフォルトでノードディスクストレージにデフォルト設定されます（デフォルトは""）。 |
+| `size_limit`        | 文字列 | いいえ       | `emptyDir`ボリュームに必要なローカルストレージの合計量。 |
+| `mount_propagation` | 文字列 | いいえ       | ボリュームのマウント伝播モードを設定します。詳細については、[Kubernetesのマウント伝播](https://kubernetes.io/docs/concepts/storage/volumes/#mount-propagation)を参照してください。 |
 
 #### `csi`ボリューム {#csi-volume}
 
