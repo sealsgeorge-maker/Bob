@@ -145,53 +145,60 @@ func (c *CacheExtractorCommand) gocloudSupportsRange(ctx context.Context, b *blo
 	return true
 }
 
-//nolint:gocognit // parallel presigned path has many branches for range support and fallback
 func (c *CacheExtractorCommand) handlePresignedURL() error {
-	// When FF_USE_PARALLEL_CACHE_TRANSFER is enabled and Concurrency > 1, try HEAD then parallel range GETs if backend supports Range.
-	logger := logrus.WithField("name", featureflags.UseParallelCacheTransfer)
-	if featureflags.IsOn(logger, os.Getenv(featureflags.UseParallelCacheTransfer)) && c.Concurrency > 1 { //nolint:nestif
-		headResp, headErr := c.getClient().Head(c.URL)
-		if headErr == nil && headResp != nil {
-			_ = headResp.Body.Close()
-			if headResp.StatusCode == http.StatusOK && headResp.ContentLength > 0 {
-				date, _ := time.Parse(http.TimeFormat, headResp.Header.Get("Last-Modified"))
-				if isLocalCacheFileUpToDate(c.File, date) {
-					logrus.Infoln(filepath.Base(c.File), "is up to date")
-					return nil
-				}
-				cleanedURL := url_helpers.CleanURL(c.URL)
-				chunkSize := c.ChunkSize
-				if chunkSize <= 0 {
-					chunkSize = defaultCacheChunkSize
-				}
-				if headResp.ContentLength > int64(chunkSize) && c.presignedSupportsRange() {
-					// Backend supports Range; use parallel.
-					fetchChunk := func(offset, length int64) (io.ReadCloser, error) {
-						req, err := http.NewRequest(http.MethodGet, c.URL, nil)
-						if err != nil {
-							return nil, err
-						}
-						req.Header.Set("Range", fmt.Sprintf("bytes=%d-%d", offset, offset+length-1))
-						resp, err := c.getClient().Do(req)
-						if err != nil {
-							return nil, err
-						}
-						if resp.StatusCode != http.StatusOK && resp.StatusCode != http.StatusPartialContent {
-							_ = resp.Body.Close()
-							return nil, fmt.Errorf("range request failed: %s", resp.Status)
-						}
-						return resp.Body, nil
-					}
-					return c.downloadParallel(headResp.ContentLength, date, headResp.Header.Get("ETag"), cleanedURL, headersToCacheMetadata(headResp.Header), fetchChunk)
-				}
-				if chunkSize > 0 && headResp.ContentLength > int64(chunkSize) {
-					logrus.Infoln("Presigned URL does not support Range requests, using sequential download")
-				}
-			}
+	if c.presignedParallelDownloadEligible() {
+		done, err := c.tryPresignedParallelDownload()
+		if err != nil {
+			return err
+		}
+		if done {
+			return nil
 		}
 	}
+	return c.downloadPresignedSequential()
+}
 
-	// Single GET and stream (no HEAD, or parallel not beneficial, or HEAD failed, or Range not supported).
+func (c *CacheExtractorCommand) presignedParallelDownloadEligible() bool {
+	logger := logrus.WithField("name", featureflags.UseParallelCacheTransfer)
+	return featureflags.IsOn(logger, os.Getenv(featureflags.UseParallelCacheTransfer)) && c.Concurrency > 1
+}
+
+// tryPresignedParallelDownload uses HEAD + range GETs when beneficial. It returns done=true when the
+// download path finished (including up-to-date short-circuit or parallel download); err propagates
+// parallel download failures. done=false, err=nil means fall back to a single GET.
+func (c *CacheExtractorCommand) tryPresignedParallelDownload() (done bool, err error) {
+	headResp, headErr := c.getClient().Head(c.URL)
+	if headErr != nil || headResp == nil {
+		return false, nil
+	}
+	defer func() { _ = headResp.Body.Close() }()
+
+	if headResp.StatusCode != http.StatusOK || headResp.ContentLength <= 0 {
+		return false, nil
+	}
+
+	date, _ := time.Parse(http.TimeFormat, headResp.Header.Get("Last-Modified"))
+	if isLocalCacheFileUpToDate(c.File, date) {
+		logrus.Infoln(filepath.Base(c.File), "is up to date")
+		return true, nil
+	}
+
+	chunkSize := c.effectiveParallelChunkSize()
+	if headResp.ContentLength <= int64(chunkSize) {
+		return false, nil
+	}
+
+	if !c.presignedSupportsRange() {
+		logrus.Infoln("Presigned URL does not support Range requests, using sequential download")
+		return false, nil
+	}
+
+	cleanedURL := url_helpers.CleanURL(c.URL)
+	err = c.downloadParallel(headResp.ContentLength, date, headResp.Header.Get("ETag"), cleanedURL, headersToCacheMetadata(headResp.Header), c.presignedRangeFetchChunk())
+	return true, err
+}
+
+func (c *CacheExtractorCommand) downloadPresignedSequential() error {
 	resp, err := c.getCache()
 	if err != nil {
 		return err
@@ -209,6 +216,32 @@ func (c *CacheExtractorCommand) handlePresignedURL() error {
 	contentLength := getRemoteCacheSize(resp)
 
 	return c.downloadAndSaveCache(resp.Body, date, etag, cleanedURL, contentLength, headersToCacheMetadata(resp.Header))
+}
+
+func (c *CacheExtractorCommand) effectiveParallelChunkSize() int {
+	if c.ChunkSize <= 0 {
+		return defaultCacheChunkSize
+	}
+	return c.ChunkSize
+}
+
+func (c *CacheExtractorCommand) presignedRangeFetchChunk() func(offset, length int64) (io.ReadCloser, error) {
+	return func(offset, length int64) (io.ReadCloser, error) {
+		req, err := http.NewRequest(http.MethodGet, c.URL, nil)
+		if err != nil {
+			return nil, err
+		}
+		req.Header.Set("Range", fmt.Sprintf("bytes=%d-%d", offset, offset+length-1))
+		resp, err := c.getClient().Do(req)
+		if err != nil {
+			return nil, err
+		}
+		if resp.StatusCode != http.StatusOK && resp.StatusCode != http.StatusPartialContent {
+			_ = resp.Body.Close()
+			return nil, fmt.Errorf("range request failed: %s", resp.Status)
+		}
+		return resp.Body, nil
+	}
 }
 
 //nolint:gocognit // setup and parallel vs sequential branches
