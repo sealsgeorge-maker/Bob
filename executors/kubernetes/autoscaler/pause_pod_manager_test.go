@@ -10,6 +10,8 @@ import (
 	"github.com/sirupsen/logrus"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"gitlab.com/gitlab-org/gitlab-runner/common"
+	"gitlab.com/gitlab-org/gitlab-runner/executors/kubernetes/internal/labels"
 	appsv1 "k8s.io/api/apps/v1"
 	api "k8s.io/api/core/v1"
 	schedulingv1 "k8s.io/api/scheduling/v1"
@@ -17,6 +19,25 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/client-go/kubernetes/fake"
 )
+
+var (
+	testRunnerConfig = &common.RunnerConfig{
+		Name: "test-runner",
+		RunnerCredentials: common.RunnerCredentials{
+			Token: "test-Wg8IWvTxZ",
+		},
+		SystemID: "s_testsystem",
+	}
+)
+
+func newTestRunnerLabelsFactory(t *testing.T) *labels.RunnerFactory {
+	t.Helper()
+
+	rlf, err := labels.NewRunnerFactory(testRunnerConfig)
+	require.NoError(t, err)
+
+	return rlf
+}
 
 func TestNewPausePodManager(t *testing.T) {
 	client := fake.NewClientset()
@@ -31,8 +52,8 @@ func TestNewPausePodManager(t *testing.T) {
 			name: "valid config with policies",
 			config: PausePodManagerConfig{
 				Namespace:        "default",
-				RunnerShortToken: "test-runner",
-				SystemID:         "s_testsystem",
+				RunnerShortToken: testRunnerConfig.ShortDescription(),
+				SystemID:         testRunnerConfig.SystemID,
 				Policies: PolicyList{
 					{Periods: []string{"* * * * *"}, IdleCount: 2},
 				},
@@ -43,8 +64,8 @@ func TestNewPausePodManager(t *testing.T) {
 			name: "valid config without policies",
 			config: PausePodManagerConfig{
 				Namespace:        "default",
-				RunnerShortToken: "test-runner",
-				SystemID:         "s_testsystem",
+				RunnerShortToken: testRunnerConfig.ShortDescription(),
+				SystemID:         testRunnerConfig.SystemID,
 			},
 			wantErr: false,
 		},
@@ -52,8 +73,8 @@ func TestNewPausePodManager(t *testing.T) {
 			name: "invalid policy period",
 			config: PausePodManagerConfig{
 				Namespace:        "default",
-				RunnerShortToken: "test-runner",
-				SystemID:         "s_testsystem",
+				RunnerShortToken: testRunnerConfig.ShortDescription(),
+				SystemID:         testRunnerConfig.SystemID,
 				Policies: PolicyList{
 					{Periods: []string{"invalid"}, IdleCount: 2},
 				},
@@ -64,7 +85,7 @@ func TestNewPausePodManager(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			manager, err := NewPausePodManager(client, tt.config, log, nil)
+			manager, err := NewPausePodManager(client, tt.config, log, nil, newTestRunnerLabelsFactory(t))
 			if tt.wantErr {
 				assert.Error(t, err)
 				assert.Nil(t, manager)
@@ -82,9 +103,9 @@ func TestPausePodManager_ActiveJobs(t *testing.T) {
 
 	manager, err := NewPausePodManager(client, PausePodManagerConfig{
 		Namespace:        "default",
-		RunnerShortToken: "test-runner",
-		SystemID:         "s_testsystem",
-	}, log, nil)
+		RunnerShortToken: testRunnerConfig.ShortDescription(),
+		SystemID:         testRunnerConfig.SystemID,
+	}, log, nil, newTestRunnerLabelsFactory(t))
 	require.NoError(t, err)
 
 	// Initial state
@@ -117,13 +138,13 @@ func TestPausePodManager_DeploymentName(t *testing.T) {
 
 	manager, err := NewPausePodManager(client, PausePodManagerConfig{
 		Namespace:        "default",
-		RunnerShortToken: "Wg8IWvTxZ",
-		SystemID:         "s_testsystem",
-	}, log, nil)
+		RunnerShortToken: testRunnerConfig.ShortDescription(),
+		SystemID:         testRunnerConfig.SystemID,
+	}, log, nil, nil)
 	require.NoError(t, err)
 
 	// Runner IDs are lowercased to comply with RFC 1123
-	assert.Equal(t, "runner-pause-wg8iwvtxz-stestsystem", manager.deploymentName())
+	assert.Equal(t, "runner-pause-test-wg8i-stestsystem", manager.deploymentName())
 }
 
 func TestPausePodManager_BuildDeployment(t *testing.T) {
@@ -133,8 +154,8 @@ func TestPausePodManager_BuildDeployment(t *testing.T) {
 	runtimeClass := "gvisor"
 	config := PausePodManagerConfig{
 		Namespace:          "test-ns",
-		RunnerShortToken:   "runner-123",
-		SystemID:           "s_testsystem",
+		RunnerShortToken:   testRunnerConfig.ShortDescription(),
+		SystemID:           testRunnerConfig.SystemID,
 		PriorityClassName:  "low-priority",
 		Image:              "custom-registry/pause:latest",
 		RuntimeClassName:   &runtimeClass,
@@ -149,23 +170,25 @@ func TestPausePodManager_BuildDeployment(t *testing.T) {
 		},
 	}
 
-	manager, err := NewPausePodManager(client, config, log, nil)
+	rlf := newTestRunnerLabelsFactory(t)
+
+	manager, err := NewPausePodManager(client, config, log, nil, rlf)
 	require.NoError(t, err)
 
 	deployment := manager.buildDeployment(3)
 
 	// Check metadata
 	assert.Equal(t, "test-ns", deployment.Namespace)
-	assert.Equal(t, "runner-pause-runner-123-stestsystem", deployment.Name)
-	assert.Equal(t, PausePodLabelValue, deployment.Labels[PausePodLabel])
-	assert.Equal(t, "runner-123", deployment.Labels[RunnerIDLabel])
+	assert.Equal(t, "runner-pause-test-wg8i-stestsystem", deployment.Name)
+	assert.Equal(t, PausePodLabelValue, deployment.Labels[labels.RunnerLabelKey("", PausePodLabel)])
+	assert.Equal(t, rlf.ManagerShortID().Value, deployment.Labels[rlf.ManagerShortID().Key])
 
 	// Check spec
 	assert.Equal(t, int32(3), *deployment.Spec.Replicas)
 
 	// Check selector
-	assert.Equal(t, PausePodLabelValue, deployment.Spec.Selector.MatchLabels[PausePodLabel])
-	assert.Equal(t, "runner-123", deployment.Spec.Selector.MatchLabels[RunnerIDLabel])
+	assert.Equal(t, PausePodLabelValue, deployment.Spec.Selector.MatchLabels[labels.RunnerLabelKey("", PausePodLabel)])
+	assert.Equal(t, rlf.ManagerShortID().Value, deployment.Spec.Selector.MatchLabels[rlf.ManagerShortID().Key])
 
 	// Check pod template
 	podSpec := deployment.Spec.Template.Spec
@@ -191,12 +214,12 @@ func TestPausePodManager_BuildDeployment_DefaultImage(t *testing.T) {
 
 	config := PausePodManagerConfig{
 		Namespace:        "default",
-		RunnerShortToken: "runner-123",
-		SystemID:         "s_testsystem",
+		RunnerShortToken: testRunnerConfig.ShortDescription(),
+		SystemID:         testRunnerConfig.SystemID,
 		// Image not set - should use default
 	}
 
-	manager, err := NewPausePodManager(client, config, log, nil)
+	manager, err := NewPausePodManager(client, config, log, nil, newTestRunnerLabelsFactory(t))
 	require.NoError(t, err)
 
 	deployment := manager.buildDeployment(1)
@@ -209,14 +232,14 @@ func TestPausePodManager_CreateDeployment(t *testing.T) {
 
 	config := PausePodManagerConfig{
 		Namespace:        "default",
-		RunnerShortToken: "test-runner",
-		SystemID:         "s_testsystem",
+		RunnerShortToken: testRunnerConfig.ShortDescription(),
+		SystemID:         testRunnerConfig.SystemID,
 		Policies: PolicyList{
 			{Periods: []string{"* * * * *"}, IdleCount: 3},
 		},
 	}
 
-	manager, err := NewPausePodManager(client, config, log, nil)
+	manager, err := NewPausePodManager(client, config, log, nil, newTestRunnerLabelsFactory(t))
 	require.NoError(t, err)
 
 	ctx := t.Context()
@@ -226,38 +249,40 @@ func TestPausePodManager_CreateDeployment(t *testing.T) {
 	require.NoError(t, err)
 
 	// Verify deployment created
-	deployment, err := client.AppsV1().Deployments("default").Get(ctx, "runner-pause-test-runner-stestsystem", metav1.GetOptions{})
+	deployment, err := client.AppsV1().Deployments("default").Get(ctx, "runner-pause-test-wg8i-stestsystem", metav1.GetOptions{})
 	require.NoError(t, err)
 	assert.Equal(t, int32(3), *deployment.Spec.Replicas)
-	assert.Equal(t, PausePodLabelValue, deployment.Labels[PausePodLabel])
+	assert.Equal(t, PausePodLabelValue, deployment.Labels[labels.RunnerLabelKey("", PausePodLabel)])
 }
 
 func TestPausePodManager_UpdateDeploymentReplicas(t *testing.T) {
+	rlf := newTestRunnerLabelsFactory(t)
+
 	// Create initial deployment
 	initialReplicas := int32(2)
 	existingDeployment := &appsv1.Deployment{
 		ObjectMeta: metav1.ObjectMeta{
-			Name:      "runner-pause-test-runner-stestsystem",
+			Name:      "runner-pause-test-wg8i-stestsystem",
 			Namespace: "default",
-			Labels: map[string]string{
-				PausePodLabel: PausePodLabelValue,
-				RunnerIDLabel: "test-runner",
-			},
+			Labels: labels.Labels{
+				labels.NewLabel(labels.RunnerLabelKey("", PausePodLabel), PausePodLabelValue),
+				rlf.ManagerShortID(),
+			}.Map(),
 		},
 		Spec: appsv1.DeploymentSpec{
 			Replicas: &initialReplicas,
 			Selector: &metav1.LabelSelector{
-				MatchLabels: map[string]string{
-					PausePodLabel: PausePodLabelValue,
-					RunnerIDLabel: "test-runner",
-				},
+				MatchLabels: labels.Labels{
+					labels.NewLabel(labels.RunnerLabelKey("", PausePodLabel), PausePodLabelValue),
+					rlf.ManagerShortID(),
+				}.Map(),
 			},
 			Template: api.PodTemplateSpec{
 				ObjectMeta: metav1.ObjectMeta{
-					Labels: map[string]string{
-						PausePodLabel: PausePodLabelValue,
-						RunnerIDLabel: "test-runner",
-					},
+					Labels: labels.Labels{
+						labels.NewLabel(labels.RunnerLabelKey("", PausePodLabel), PausePodLabelValue),
+						rlf.ManagerShortID(),
+					}.Map(),
 				},
 				Spec: api.PodSpec{
 					Containers: []api.Container{{Name: "pause", Image: DefaultPausePodImage}},
@@ -271,11 +296,11 @@ func TestPausePodManager_UpdateDeploymentReplicas(t *testing.T) {
 
 	config := PausePodManagerConfig{
 		Namespace:        "default",
-		RunnerShortToken: "test-runner",
-		SystemID:         "s_testsystem",
+		RunnerShortToken: testRunnerConfig.ShortDescription(),
+		SystemID:         testRunnerConfig.SystemID,
 	}
 
-	manager, err := NewPausePodManager(client, config, log, nil)
+	manager, err := NewPausePodManager(client, config, log, nil, rlf)
 	require.NoError(t, err)
 
 	ctx := t.Context()
@@ -285,7 +310,7 @@ func TestPausePodManager_UpdateDeploymentReplicas(t *testing.T) {
 	require.NoError(t, err)
 
 	// Verify update
-	deployment, err := client.AppsV1().Deployments("default").Get(ctx, "runner-pause-test-runner-stestsystem", metav1.GetOptions{})
+	deployment, err := client.AppsV1().Deployments("default").Get(ctx, "runner-pause-test-wg8i-stestsystem", metav1.GetOptions{})
 	require.NoError(t, err)
 	assert.Equal(t, int32(5), *deployment.Spec.Replicas)
 }
@@ -295,7 +320,7 @@ func TestPausePodManager_DeleteDeployment(t *testing.T) {
 	replicas := int32(2)
 	existingDeployment := &appsv1.Deployment{
 		ObjectMeta: metav1.ObjectMeta{
-			Name:      "runner-pause-test-runner-stestsystem",
+			Name:      "runner-pause-test-wg8i-stestsystem",
 			Namespace: "default",
 		},
 		Spec: appsv1.DeploymentSpec{
@@ -308,11 +333,11 @@ func TestPausePodManager_DeleteDeployment(t *testing.T) {
 
 	config := PausePodManagerConfig{
 		Namespace:        "default",
-		RunnerShortToken: "test-runner",
-		SystemID:         "s_testsystem",
+		RunnerShortToken: testRunnerConfig.ShortDescription(),
+		SystemID:         testRunnerConfig.SystemID,
 	}
 
-	manager, err := NewPausePodManager(client, config, log, nil)
+	manager, err := NewPausePodManager(client, config, log, nil, newTestRunnerLabelsFactory(t))
 	require.NoError(t, err)
 
 	ctx := t.Context()
@@ -322,7 +347,7 @@ func TestPausePodManager_DeleteDeployment(t *testing.T) {
 	require.NoError(t, err)
 
 	// Verify deleted
-	_, err = client.AppsV1().Deployments("default").Get(ctx, "runner-pause-test-runner-stestsystem", metav1.GetOptions{})
+	_, err = client.AppsV1().Deployments("default").Get(ctx, "runner-pause-test-wg8i-stestsystem", metav1.GetOptions{})
 	assert.True(t, err != nil)
 }
 
@@ -332,11 +357,11 @@ func TestPausePodManager_DeleteDeployment_NotFound(t *testing.T) {
 
 	config := PausePodManagerConfig{
 		Namespace:        "default",
-		RunnerShortToken: "test-runner",
-		SystemID:         "s_testsystem",
+		RunnerShortToken: testRunnerConfig.ShortDescription(),
+		SystemID:         testRunnerConfig.SystemID,
 	}
 
-	manager, err := NewPausePodManager(client, config, log, nil)
+	manager, err := NewPausePodManager(client, config, log, nil, newTestRunnerLabelsFactory(t))
 	require.NoError(t, err)
 
 	ctx := t.Context()
@@ -352,14 +377,14 @@ func TestPausePodManager_Reconcile_CreatesDeployment(t *testing.T) {
 
 	config := PausePodManagerConfig{
 		Namespace:        "default",
-		RunnerShortToken: "test-runner",
-		SystemID:         "s_testsystem",
+		RunnerShortToken: testRunnerConfig.ShortDescription(),
+		SystemID:         testRunnerConfig.SystemID,
 		Policies: PolicyList{
 			{Periods: []string{"* * * * *"}, IdleCount: 2},
 		},
 	}
 
-	manager, err := NewPausePodManager(client, config, log, nil)
+	manager, err := NewPausePodManager(client, config, log, nil, newTestRunnerLabelsFactory(t))
 	require.NoError(t, err)
 
 	ctx := t.Context()
@@ -367,37 +392,39 @@ func TestPausePodManager_Reconcile_CreatesDeployment(t *testing.T) {
 	// First reconcile should create deployment with 2 replicas
 	manager.reconcile(ctx)
 
-	deployment, err := client.AppsV1().Deployments("default").Get(ctx, "runner-pause-test-runner-stestsystem", metav1.GetOptions{})
+	deployment, err := client.AppsV1().Deployments("default").Get(ctx, "runner-pause-test-wg8i-stestsystem", metav1.GetOptions{})
 	require.NoError(t, err)
 	assert.Equal(t, int32(2), *deployment.Spec.Replicas)
 }
 
 func TestPausePodManager_Reconcile_UpdatesReplicas(t *testing.T) {
+	rlf := newTestRunnerLabelsFactory(t)
+
 	// Create initial deployment with 2 replicas
 	initialReplicas := int32(2)
 	existingDeployment := &appsv1.Deployment{
 		ObjectMeta: metav1.ObjectMeta{
 			Name:      "runner-pause-test-runner-stestsystem",
 			Namespace: "default",
-			Labels: map[string]string{
-				PausePodLabel: PausePodLabelValue,
-				RunnerIDLabel: "test-runner",
-			},
+			Labels: labels.Labels{
+				labels.NewLabel(labels.RunnerLabelKey("", PausePodLabel), PausePodLabelValue),
+				rlf.ManagerShortID(),
+			}.Map(),
 		},
 		Spec: appsv1.DeploymentSpec{
 			Replicas: &initialReplicas,
 			Selector: &metav1.LabelSelector{
-				MatchLabels: map[string]string{
-					PausePodLabel: PausePodLabelValue,
-					RunnerIDLabel: "test-runner",
-				},
+				MatchLabels: labels.Labels{
+					labels.NewLabel(labels.RunnerLabelKey("", PausePodLabel), PausePodLabelValue),
+					rlf.ManagerShortID(),
+				}.Map(),
 			},
 			Template: api.PodTemplateSpec{
 				ObjectMeta: metav1.ObjectMeta{
-					Labels: map[string]string{
-						PausePodLabel: PausePodLabelValue,
-						RunnerIDLabel: "test-runner",
-					},
+					Labels: labels.Labels{
+						labels.NewLabel(labels.RunnerLabelKey("", PausePodLabel), PausePodLabelValue),
+						rlf.ManagerShortID(),
+					}.Map(),
 				},
 				Spec: api.PodSpec{
 					Containers: []api.Container{{Name: "pause", Image: DefaultPausePodImage}},
@@ -411,14 +438,14 @@ func TestPausePodManager_Reconcile_UpdatesReplicas(t *testing.T) {
 
 	config := PausePodManagerConfig{
 		Namespace:        "default",
-		RunnerShortToken: "test-runner",
-		SystemID:         "s_testsystem",
+		RunnerShortToken: testRunnerConfig.ShortDescription(),
+		SystemID:         testRunnerConfig.SystemID,
 		Policies: PolicyList{
 			{Periods: []string{"* * * * *"}, IdleCount: 5},
 		},
 	}
 
-	manager, err := NewPausePodManager(client, config, log, nil)
+	manager, err := NewPausePodManager(client, config, log, nil, rlf)
 	require.NoError(t, err)
 
 	ctx := t.Context()
@@ -426,37 +453,39 @@ func TestPausePodManager_Reconcile_UpdatesReplicas(t *testing.T) {
 	// Reconcile should update to 5 replicas
 	manager.reconcile(ctx)
 
-	deployment, err := client.AppsV1().Deployments("default").Get(ctx, "runner-pause-test-runner-stestsystem", metav1.GetOptions{})
+	deployment, err := client.AppsV1().Deployments("default").Get(ctx, "runner-pause-test-wg8i-stestsystem", metav1.GetOptions{})
 	require.NoError(t, err)
 	assert.Equal(t, int32(5), *deployment.Spec.Replicas)
 }
 
 func TestPausePodManager_Reconcile_ScalesDown(t *testing.T) {
+	rlf := newTestRunnerLabelsFactory(t)
+
 	// Create initial deployment with 5 replicas
 	initialReplicas := int32(5)
 	existingDeployment := &appsv1.Deployment{
 		ObjectMeta: metav1.ObjectMeta{
 			Name:      "runner-pause-test-runner-stestsystem",
 			Namespace: "default",
-			Labels: map[string]string{
-				PausePodLabel: PausePodLabelValue,
-				RunnerIDLabel: "test-runner",
-			},
+			Labels: labels.Labels{
+				labels.NewLabel(labels.RunnerLabelKey("", PausePodLabel), PausePodLabelValue),
+				rlf.ManagerShortID(),
+			}.Map(),
 		},
 		Spec: appsv1.DeploymentSpec{
 			Replicas: &initialReplicas,
 			Selector: &metav1.LabelSelector{
-				MatchLabels: map[string]string{
-					PausePodLabel: PausePodLabelValue,
-					RunnerIDLabel: "test-runner",
-				},
+				MatchLabels: labels.Labels{
+					labels.NewLabel(labels.RunnerLabelKey("", PausePodLabel), PausePodLabelValue),
+					rlf.ManagerShortID(),
+				}.Map(),
 			},
 			Template: api.PodTemplateSpec{
 				ObjectMeta: metav1.ObjectMeta{
-					Labels: map[string]string{
-						PausePodLabel: PausePodLabelValue,
-						RunnerIDLabel: "test-runner",
-					},
+					Labels: labels.Labels{
+						labels.NewLabel(labels.RunnerLabelKey("", PausePodLabel), PausePodLabelValue),
+						rlf.ManagerShortID(),
+					}.Map(),
 				},
 				Spec: api.PodSpec{
 					Containers: []api.Container{{Name: "pause", Image: DefaultPausePodImage}},
@@ -470,14 +499,14 @@ func TestPausePodManager_Reconcile_ScalesDown(t *testing.T) {
 
 	config := PausePodManagerConfig{
 		Namespace:        "default",
-		RunnerShortToken: "test-runner",
-		SystemID:         "s_testsystem",
+		RunnerShortToken: testRunnerConfig.ShortDescription(),
+		SystemID:         testRunnerConfig.SystemID,
 		Policies: PolicyList{
 			{Periods: []string{"* * * * *"}, IdleCount: 2},
 		},
 	}
 
-	manager, err := NewPausePodManager(client, config, log, nil)
+	manager, err := NewPausePodManager(client, config, log, nil, rlf)
 	require.NoError(t, err)
 
 	ctx := t.Context()
@@ -485,37 +514,39 @@ func TestPausePodManager_Reconcile_ScalesDown(t *testing.T) {
 	// Reconcile should scale down to 2 replicas
 	manager.reconcile(ctx)
 
-	deployment, err := client.AppsV1().Deployments("default").Get(ctx, "runner-pause-test-runner-stestsystem", metav1.GetOptions{})
+	deployment, err := client.AppsV1().Deployments("default").Get(ctx, "runner-pause-test-wg8i-stestsystem", metav1.GetOptions{})
 	require.NoError(t, err)
 	assert.Equal(t, int32(2), *deployment.Spec.Replicas)
 }
 
 func TestPausePodManager_Reconcile_NoOpWhenAtTarget(t *testing.T) {
+	rlf := newTestRunnerLabelsFactory(t)
+
 	// Create initial deployment with correct replicas
 	initialReplicas := int32(3)
 	existingDeployment := &appsv1.Deployment{
 		ObjectMeta: metav1.ObjectMeta{
 			Name:      "runner-pause-test-runner-stestsystem",
 			Namespace: "default",
-			Labels: map[string]string{
-				PausePodLabel: PausePodLabelValue,
-				RunnerIDLabel: "test-runner",
-			},
+			Labels: labels.Labels{
+				labels.NewLabel(labels.RunnerLabelKey("", PausePodLabel), PausePodLabelValue),
+				rlf.ManagerShortID(),
+			}.Map(),
 		},
 		Spec: appsv1.DeploymentSpec{
 			Replicas: &initialReplicas,
 			Selector: &metav1.LabelSelector{
-				MatchLabels: map[string]string{
-					PausePodLabel: PausePodLabelValue,
-					RunnerIDLabel: "test-runner",
-				},
+				MatchLabels: labels.Labels{
+					labels.NewLabel(labels.RunnerLabelKey("", PausePodLabel), PausePodLabelValue),
+					rlf.ManagerShortID(),
+				}.Map(),
 			},
 			Template: api.PodTemplateSpec{
 				ObjectMeta: metav1.ObjectMeta{
-					Labels: map[string]string{
-						PausePodLabel: PausePodLabelValue,
-						RunnerIDLabel: "test-runner",
-					},
+					Labels: labels.Labels{
+						labels.NewLabel(labels.RunnerLabelKey("", PausePodLabel), PausePodLabelValue),
+						rlf.ManagerShortID(),
+					}.Map(),
 				},
 				Spec: api.PodSpec{
 					Containers: []api.Container{{Name: "pause", Image: DefaultPausePodImage}},
@@ -529,14 +560,14 @@ func TestPausePodManager_Reconcile_NoOpWhenAtTarget(t *testing.T) {
 
 	config := PausePodManagerConfig{
 		Namespace:        "default",
-		RunnerShortToken: "test-runner",
-		SystemID:         "s_testsystem",
+		RunnerShortToken: testRunnerConfig.ShortDescription(),
+		SystemID:         testRunnerConfig.SystemID,
 		Policies: PolicyList{
 			{Periods: []string{"* * * * *"}, IdleCount: 3},
 		},
 	}
 
-	manager, err := NewPausePodManager(client, config, log, nil)
+	manager, err := NewPausePodManager(client, config, log, nil, rlf)
 	require.NoError(t, err)
 
 	ctx := t.Context()
@@ -544,7 +575,7 @@ func TestPausePodManager_Reconcile_NoOpWhenAtTarget(t *testing.T) {
 	// Reconcile should not change anything
 	manager.reconcile(ctx)
 
-	deployment, err := client.AppsV1().Deployments("default").Get(ctx, "runner-pause-test-runner-stestsystem", metav1.GetOptions{})
+	deployment, err := client.AppsV1().Deployments("default").Get(ctx, "runner-pause-test-wg8i-stestsystem", metav1.GetOptions{})
 	require.NoError(t, err)
 	assert.Equal(t, int32(3), *deployment.Spec.Replicas)
 }
@@ -555,14 +586,14 @@ func TestPausePodManager_Reconcile_DoesNotCreateWhenZeroReplicas(t *testing.T) {
 
 	config := PausePodManagerConfig{
 		Namespace:        "default",
-		RunnerShortToken: "test-runner",
-		SystemID:         "s_testsystem",
+		RunnerShortToken: testRunnerConfig.ShortDescription(),
+		SystemID:         testRunnerConfig.SystemID,
 		Policies: PolicyList{
 			{Periods: []string{"* * * * *"}, IdleCount: 0},
 		},
 	}
 
-	manager, err := NewPausePodManager(client, config, log, nil)
+	manager, err := NewPausePodManager(client, config, log, nil, newTestRunnerLabelsFactory(t))
 	require.NoError(t, err)
 
 	ctx := t.Context()
@@ -570,7 +601,7 @@ func TestPausePodManager_Reconcile_DoesNotCreateWhenZeroReplicas(t *testing.T) {
 	// Reconcile should not create deployment when 0 replicas needed
 	manager.reconcile(ctx)
 
-	_, err = client.AppsV1().Deployments("default").Get(ctx, "runner-pause-test-runner-stestsystem", metav1.GetOptions{})
+	_, err = client.AppsV1().Deployments("default").Get(ctx, "runner-pause-test-wg8i-stestsystem", metav1.GetOptions{})
 	assert.True(t, err != nil) // Should not exist
 }
 
@@ -579,7 +610,7 @@ func TestPausePodManager_Stop(t *testing.T) {
 	replicas := int32(2)
 	existingDeployment := &appsv1.Deployment{
 		ObjectMeta: metav1.ObjectMeta{
-			Name:      "runner-pause-test-runner-stestsystem",
+			Name:      "runner-pause-test-wg8i-stestsystem",
 			Namespace: "default",
 		},
 		Spec: appsv1.DeploymentSpec{
@@ -592,11 +623,11 @@ func TestPausePodManager_Stop(t *testing.T) {
 
 	config := PausePodManagerConfig{
 		Namespace:        "default",
-		RunnerShortToken: "test-runner",
-		SystemID:         "s_testsystem",
+		RunnerShortToken: testRunnerConfig.ShortDescription(),
+		SystemID:         testRunnerConfig.SystemID,
 	}
 
-	manager, err := NewPausePodManager(client, config, log, nil)
+	manager, err := NewPausePodManager(client, config, log, nil, newTestRunnerLabelsFactory(t))
 	require.NoError(t, err)
 
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
@@ -605,7 +636,7 @@ func TestPausePodManager_Stop(t *testing.T) {
 	// Stop should clean up deployment
 	manager.Stop(ctx)
 
-	_, err = client.AppsV1().Deployments("default").Get(ctx, "runner-pause-test-runner-stestsystem", metav1.GetOptions{})
+	_, err = client.AppsV1().Deployments("default").Get(ctx, "runner-pause-test-wg8i-stestsystem", metav1.GetOptions{})
 	assert.True(t, err != nil) // Should be deleted
 
 	// Double stop should be safe
@@ -677,14 +708,14 @@ func TestApplyScaleDownCooldown(t *testing.T) {
 
 	config := PausePodManagerConfig{
 		Namespace:        "default",
-		RunnerShortToken: "test-runner",
-		SystemID:         "s_testsystem",
+		RunnerShortToken: testRunnerConfig.ShortDescription(),
+		SystemID:         testRunnerConfig.SystemID,
 		Policies: PolicyList{
 			{Periods: []string{"* * * * *"}, IdleCount: 5, IdleTime: 1 * time.Minute},
 		},
 	}
 
-	manager, err := NewPausePodManager(client, config, log, nil)
+	manager, err := NewPausePodManager(client, config, log, nil, newTestRunnerLabelsFactory(t))
 	require.NoError(t, err)
 
 	policy := config.Policies[0]
@@ -735,7 +766,7 @@ func TestCleanupOrphanedDeployments(t *testing.T) {
 						Name:      "runner-pause-no-heartbeat",
 						Namespace: "default",
 						Labels: map[string]string{
-							PausePodLabel: PausePodLabelValue,
+							labels.RunnerLabelKey("", PausePodLabel): PausePodLabelValue,
 						},
 					},
 				},
@@ -751,10 +782,10 @@ func TestCleanupOrphanedDeployments(t *testing.T) {
 						Name:      "runner-pause-recent",
 						Namespace: "default",
 						Labels: map[string]string{
-							PausePodLabel: PausePodLabelValue,
+							labels.RunnerLabelKey("", PausePodLabel): PausePodLabelValue,
 						},
 						Annotations: map[string]string{
-							HeartbeatAnnotation: time.Now().UTC().Format(time.RFC3339),
+							labels.RunnerLabelKey("", HeartbeatAnnotation): time.Now().UTC().Format(time.RFC3339),
 						},
 					},
 				},
@@ -770,10 +801,10 @@ func TestCleanupOrphanedDeployments(t *testing.T) {
 						Name:      "runner-pause-stale",
 						Namespace: "default",
 						Labels: map[string]string{
-							PausePodLabel: PausePodLabelValue,
+							labels.RunnerLabelKey("", PausePodLabel): PausePodLabelValue,
 						},
 						Annotations: map[string]string{
-							HeartbeatAnnotation: time.Now().Add(-2 * time.Hour).UTC().Format(time.RFC3339),
+							labels.RunnerLabelKey("", HeartbeatAnnotation): time.Now().Add(-2 * time.Hour).UTC().Format(time.RFC3339),
 						},
 					},
 				},
@@ -789,10 +820,10 @@ func TestCleanupOrphanedDeployments(t *testing.T) {
 						Name:      "runner-pause-recent",
 						Namespace: "default",
 						Labels: map[string]string{
-							PausePodLabel: PausePodLabelValue,
+							labels.RunnerLabelKey("", PausePodLabel): PausePodLabelValue,
 						},
 						Annotations: map[string]string{
-							HeartbeatAnnotation: time.Now().UTC().Format(time.RFC3339),
+							labels.RunnerLabelKey("", HeartbeatAnnotation): time.Now().UTC().Format(time.RFC3339),
 						},
 					},
 				},
@@ -801,10 +832,10 @@ func TestCleanupOrphanedDeployments(t *testing.T) {
 						Name:      "runner-pause-stale",
 						Namespace: "default",
 						Labels: map[string]string{
-							PausePodLabel: PausePodLabelValue,
+							labels.RunnerLabelKey("", PausePodLabel): PausePodLabelValue,
 						},
 						Annotations: map[string]string{
-							HeartbeatAnnotation: time.Now().Add(-2 * time.Hour).UTC().Format(time.RFC3339),
+							labels.RunnerLabelKey("", HeartbeatAnnotation): time.Now().Add(-2 * time.Hour).UTC().Format(time.RFC3339),
 						},
 					},
 				},
@@ -813,7 +844,7 @@ func TestCleanupOrphanedDeployments(t *testing.T) {
 						Name:      "runner-pause-no-annotation",
 						Namespace: "default",
 						Labels: map[string]string{
-							PausePodLabel: PausePodLabelValue,
+							labels.RunnerLabelKey("", PausePodLabel): PausePodLabelValue,
 						},
 					},
 				},
@@ -832,7 +863,7 @@ func TestCleanupOrphanedDeployments(t *testing.T) {
 							"app": "something-else",
 						},
 						Annotations: map[string]string{
-							HeartbeatAnnotation: time.Now().Add(-2 * time.Hour).UTC().Format(time.RFC3339),
+							labels.RunnerLabelKey("", HeartbeatAnnotation): time.Now().Add(-2 * time.Hour).UTC().Format(time.RFC3339),
 						},
 					},
 				},
@@ -877,14 +908,14 @@ func TestPausePodManager_CalculateDesiredReplicas_ScaleFactor(t *testing.T) {
 
 	config := PausePodManagerConfig{
 		Namespace:        "default",
-		RunnerShortToken: "test-runner",
-		SystemID:         "s_testsystem",
+		RunnerShortToken: testRunnerConfig.ShortDescription(),
+		SystemID:         testRunnerConfig.SystemID,
 		Policies: PolicyList{
 			{Periods: []string{"* * * * *"}, IdleCount: 2, ScaleFactor: 0.5},
 		},
 	}
 
-	manager, err := NewPausePodManager(client, config, log, nil)
+	manager, err := NewPausePodManager(client, config, log, nil, newTestRunnerLabelsFactory(t))
 	require.NoError(t, err)
 
 	policy := config.Policies[0]
@@ -912,14 +943,14 @@ func TestPausePodManager_CalculateDesiredReplicas_ScaleFactorLimit(t *testing.T)
 
 	config := PausePodManagerConfig{
 		Namespace:        "default",
-		RunnerShortToken: "test-runner",
-		SystemID:         "s_testsystem",
+		RunnerShortToken: testRunnerConfig.ShortDescription(),
+		SystemID:         testRunnerConfig.SystemID,
 		Policies: PolicyList{
 			{Periods: []string{"* * * * *"}, IdleCount: 2, ScaleFactor: 0.5, ScaleFactorLimit: 4},
 		},
 	}
 
-	manager, err := NewPausePodManager(client, config, log, nil)
+	manager, err := NewPausePodManager(client, config, log, nil, newTestRunnerLabelsFactory(t))
 	require.NoError(t, err)
 
 	policy := config.Policies[0]
@@ -943,15 +974,15 @@ func TestPausePodManager_CalculateDesiredReplicas_MaxPausePods(t *testing.T) {
 
 	config := PausePodManagerConfig{
 		Namespace:        "default",
-		RunnerShortToken: "test-runner",
-		SystemID:         "s_testsystem",
+		RunnerShortToken: testRunnerConfig.ShortDescription(),
+		SystemID:         testRunnerConfig.SystemID,
 		MaxPausePods:     3,
 		Policies: PolicyList{
 			{Periods: []string{"* * * * *"}, IdleCount: 5},
 		},
 	}
 
-	manager, err := NewPausePodManager(client, config, log, nil)
+	manager, err := NewPausePodManager(client, config, log, nil, newTestRunnerLabelsFactory(t))
 	require.NoError(t, err)
 
 	policy := config.Policies[0]
@@ -966,15 +997,15 @@ func TestPausePodManager_CalculateDesiredReplicas_MaxPausePods_WithScaleFactor(t
 
 	config := PausePodManagerConfig{
 		Namespace:        "default",
-		RunnerShortToken: "test-runner",
-		SystemID:         "s_testsystem",
+		RunnerShortToken: testRunnerConfig.ShortDescription(),
+		SystemID:         testRunnerConfig.SystemID,
 		MaxPausePods:     6,
 		Policies: PolicyList{
 			{Periods: []string{"* * * * *"}, IdleCount: 2, ScaleFactor: 0.5},
 		},
 	}
 
-	manager, err := NewPausePodManager(client, config, log, nil)
+	manager, err := NewPausePodManager(client, config, log, nil, newTestRunnerLabelsFactory(t))
 	require.NoError(t, err)
 
 	policy := config.Policies[0]
@@ -994,12 +1025,12 @@ func TestPausePodManager_EnsurePriorityClass_Creates(t *testing.T) {
 
 	config := PausePodManagerConfig{
 		Namespace:         "default",
-		RunnerShortToken:  "test-runner",
-		SystemID:          "s_testsystem",
+		RunnerShortToken:  testRunnerConfig.ShortDescription(),
+		SystemID:          testRunnerConfig.SystemID,
 		PriorityClassName: DefaultPriorityClassName,
 	}
 
-	manager, err := NewPausePodManager(client, config, log, nil)
+	manager, err := NewPausePodManager(client, config, log, nil, newTestRunnerLabelsFactory(t))
 	require.NoError(t, err)
 
 	ctx := t.Context()
@@ -1029,12 +1060,12 @@ func TestPausePodManager_EnsurePriorityClass_AlreadyExists(t *testing.T) {
 
 	config := PausePodManagerConfig{
 		Namespace:         "default",
-		RunnerShortToken:  "test-runner",
-		SystemID:          "s_testsystem",
+		RunnerShortToken:  testRunnerConfig.ShortDescription(),
+		SystemID:          testRunnerConfig.SystemID,
 		PriorityClassName: DefaultPriorityClassName,
 	}
 
-	manager, err := NewPausePodManager(client, config, log, nil)
+	manager, err := NewPausePodManager(client, config, log, nil, newTestRunnerLabelsFactory(t))
 	require.NoError(t, err)
 
 	ctx := t.Context()
@@ -1055,12 +1086,12 @@ func TestPausePodManager_EnsurePriorityClass_CustomNameSkipsCreation(t *testing.
 
 	config := PausePodManagerConfig{
 		Namespace:         "default",
-		RunnerShortToken:  "test-runner",
-		SystemID:          "s_testsystem",
+		RunnerShortToken:  testRunnerConfig.ShortDescription(),
+		SystemID:          testRunnerConfig.SystemID,
 		PriorityClassName: "my-custom-priority",
 	}
 
-	manager, err := NewPausePodManager(client, config, log, nil)
+	manager, err := NewPausePodManager(client, config, log, nil, newTestRunnerLabelsFactory(t))
 	require.NoError(t, err)
 
 	ctx := t.Context()
@@ -1075,34 +1106,36 @@ func TestPausePodManager_EnsurePriorityClass_CustomNameSkipsCreation(t *testing.
 }
 
 func TestPausePodManager_Heartbeat(t *testing.T) {
+	rlf := newTestRunnerLabelsFactory(t)
+
 	// Create a deployment so heartbeat has something to update
 	replicas := int32(2)
 	existingDeployment := &appsv1.Deployment{
 		ObjectMeta: metav1.ObjectMeta{
-			Name:      "runner-pause-test-runner-stestsystem",
+			Name:      "runner-pause-test-wg8i-stestsystem",
 			Namespace: "default",
-			Labels: map[string]string{
-				PausePodLabel: PausePodLabelValue,
-				RunnerIDLabel: "test-runner",
-			},
+			Labels: labels.Labels{
+				labels.NewLabel(labels.RunnerLabelKey("", PausePodLabel), PausePodLabelValue),
+				rlf.ManagerShortID(),
+			}.Map(),
 			Annotations: map[string]string{
-				HeartbeatAnnotation: time.Now().Add(-2 * time.Hour).UTC().Format(time.RFC3339),
+				labels.RunnerLabelKey("", HeartbeatAnnotation): time.Now().Add(-2 * time.Hour).UTC().Format(time.RFC3339),
 			},
 		},
 		Spec: appsv1.DeploymentSpec{
 			Replicas: &replicas,
 			Selector: &metav1.LabelSelector{
-				MatchLabels: map[string]string{
-					PausePodLabel: PausePodLabelValue,
-					RunnerIDLabel: "test-runner",
-				},
+				MatchLabels: labels.Labels{
+					labels.NewLabel(labels.RunnerLabelKey("", PausePodLabel), PausePodLabelValue),
+					rlf.ManagerShortID(),
+				}.Map(),
 			},
 			Template: api.PodTemplateSpec{
 				ObjectMeta: metav1.ObjectMeta{
-					Labels: map[string]string{
-						PausePodLabel: PausePodLabelValue,
-						RunnerIDLabel: "test-runner",
-					},
+					Labels: labels.Labels{
+						labels.NewLabel(labels.RunnerLabelKey("", PausePodLabel), PausePodLabelValue),
+						rlf.ManagerShortID(),
+					}.Map(),
 				},
 				Spec: api.PodSpec{
 					Containers: []api.Container{{Name: "pause", Image: DefaultPausePodImage}},
@@ -1116,11 +1149,11 @@ func TestPausePodManager_Heartbeat(t *testing.T) {
 
 	config := PausePodManagerConfig{
 		Namespace:        "default",
-		RunnerShortToken: "test-runner",
-		SystemID:         "s_testsystem",
+		RunnerShortToken: testRunnerConfig.ShortDescription(),
+		SystemID:         testRunnerConfig.SystemID,
 	}
 
-	manager, err := NewPausePodManager(client, config, log, nil)
+	manager, err := NewPausePodManager(client, config, log, nil, rlf)
 	require.NoError(t, err)
 
 	ctx := t.Context()
@@ -1130,10 +1163,10 @@ func TestPausePodManager_Heartbeat(t *testing.T) {
 	require.NoError(t, err)
 
 	// Verify annotation was updated
-	deployment, err := client.AppsV1().Deployments("default").Get(ctx, "runner-pause-test-runner-stestsystem", metav1.GetOptions{})
+	deployment, err := client.AppsV1().Deployments("default").Get(ctx, "runner-pause-test-wg8i-stestsystem", metav1.GetOptions{})
 	require.NoError(t, err)
 
-	heartbeatStr := deployment.Annotations[HeartbeatAnnotation]
+	heartbeatStr := deployment.Annotations[labels.RunnerLabelKey("", HeartbeatAnnotation)]
 	require.NotEmpty(t, heartbeatStr)
 
 	heartbeatTime, err := time.Parse(time.RFC3339, heartbeatStr)
@@ -1151,14 +1184,14 @@ func TestPausePodManager_Start_InitialReconciliation(t *testing.T) {
 
 	config := PausePodManagerConfig{
 		Namespace:        "default",
-		RunnerShortToken: "test-runner",
-		SystemID:         "s_testsystem",
+		RunnerShortToken: testRunnerConfig.ShortDescription(),
+		SystemID:         testRunnerConfig.SystemID,
 		Policies: PolicyList{
 			{Periods: []string{"* * * * *"}, IdleCount: 3},
 		},
 	}
 
-	manager, err := NewPausePodManager(client, config, log, nil)
+	manager, err := NewPausePodManager(client, config, log, nil, newTestRunnerLabelsFactory(t))
 	require.NoError(t, err)
 
 	ctx, cancel := context.WithCancel(t.Context())
@@ -1173,7 +1206,7 @@ func TestPausePodManager_Start_InitialReconciliation(t *testing.T) {
 	// Wait for the deployment to be created by the initial reconciliation.
 	require.Eventually(t, func() bool {
 		deployment, err := client.AppsV1().Deployments("default").Get(
-			t.Context(), "runner-pause-test-runner-stestsystem", metav1.GetOptions{})
+			t.Context(), "runner-pause-test-wg8i-stestsystem", metav1.GetOptions{})
 		return err == nil && deployment.Spec.Replicas != nil && *deployment.Spec.Replicas == 3
 	}, 5*time.Second, 50*time.Millisecond, "deployment should be created with 3 replicas")
 
@@ -1187,14 +1220,14 @@ func TestPausePodManager_Start_EnsuresPriorityClass(t *testing.T) {
 
 	config := PausePodManagerConfig{
 		Namespace:        "default",
-		RunnerShortToken: "test-runner",
-		SystemID:         "s_testsystem",
+		RunnerShortToken: testRunnerConfig.ShortDescription(),
+		SystemID:         testRunnerConfig.SystemID,
 		Policies: PolicyList{
 			{Periods: []string{"* * * * *"}, IdleCount: 1},
 		},
 	}
 
-	manager, err := NewPausePodManager(client, config, log, nil)
+	manager, err := NewPausePodManager(client, config, log, nil, newTestRunnerLabelsFactory(t))
 	require.NoError(t, err)
 
 	ctx, cancel := context.WithCancel(t.Context())
@@ -1222,14 +1255,14 @@ func TestPausePodManager_Start_StopsOnContextCancel(t *testing.T) {
 
 	config := PausePodManagerConfig{
 		Namespace:        "default",
-		RunnerShortToken: "test-runner",
-		SystemID:         "s_testsystem",
+		RunnerShortToken: testRunnerConfig.ShortDescription(),
+		SystemID:         testRunnerConfig.SystemID,
 		Policies: PolicyList{
 			{Periods: []string{"* * * * *"}, IdleCount: 1},
 		},
 	}
 
-	manager, err := NewPausePodManager(client, config, log, nil)
+	manager, err := NewPausePodManager(client, config, log, nil, newTestRunnerLabelsFactory(t))
 	require.NoError(t, err)
 
 	ctx, cancel := context.WithCancel(t.Context())
@@ -1257,14 +1290,14 @@ func TestPausePodManager_Start_StopsViaStopMethod(t *testing.T) {
 
 	config := PausePodManagerConfig{
 		Namespace:        "default",
-		RunnerShortToken: "test-runner",
-		SystemID:         "s_testsystem",
+		RunnerShortToken: testRunnerConfig.ShortDescription(),
+		SystemID:         testRunnerConfig.SystemID,
 		Policies: PolicyList{
 			{Periods: []string{"* * * * *"}, IdleCount: 2},
 		},
 	}
 
-	manager, err := NewPausePodManager(client, config, log, nil)
+	manager, err := NewPausePodManager(client, config, log, nil, newTestRunnerLabelsFactory(t))
 	require.NoError(t, err)
 
 	ctx := t.Context()
@@ -1278,7 +1311,7 @@ func TestPausePodManager_Start_StopsViaStopMethod(t *testing.T) {
 	// Wait for initial reconciliation to create the deployment.
 	require.Eventually(t, func() bool {
 		_, err := client.AppsV1().Deployments("default").Get(
-			t.Context(), "runner-pause-test-runner-stestsystem", metav1.GetOptions{})
+			t.Context(), "runner-pause-test-wg8i-stestsystem", metav1.GetOptions{})
 		return err == nil
 	}, 5*time.Second, 50*time.Millisecond)
 
@@ -1294,6 +1327,6 @@ func TestPausePodManager_Start_StopsViaStopMethod(t *testing.T) {
 
 	// Deployment should be deleted by Stop.
 	_, err = client.AppsV1().Deployments("default").Get(
-		t.Context(), "runner-pause-test-runner-stestsystem", metav1.GetOptions{})
+		t.Context(), "runner-pause-test-wg8i-stestsystem", metav1.GetOptions{})
 	assert.Error(t, err, "deployment should be deleted after Stop")
 }

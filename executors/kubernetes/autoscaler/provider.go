@@ -6,6 +6,7 @@ import (
 
 	"github.com/prometheus/client_golang/prometheus"
 	"github.com/sirupsen/logrus"
+	"gitlab.com/gitlab-org/gitlab-runner/executors/kubernetes/internal/labels"
 	"k8s.io/client-go/kubernetes"
 	restclient "k8s.io/client-go/rest"
 	"k8s.io/client-go/tools/clientcmd"
@@ -162,6 +163,11 @@ func (p *Provider) createManager(config *common.RunnerConfig) (*PausePodManager,
 		return nil, nil, err
 	}
 
+	rlf, err := labels.NewRunnerFactory(config)
+	if err != nil {
+		return nil, nil, err
+	}
+
 	log := logrus.WithFields(logrus.Fields{
 		"runner":    config.ShortDescription(),
 		"namespace": k8sConfig.Namespace,
@@ -206,7 +212,7 @@ func (p *Provider) createManager(config *common.RunnerConfig) (*PausePodManager,
 		RuntimeClassName:   k8sConfig.RuntimeClassName,
 	}
 
-	manager, err := NewPausePodManager(client, managerConfig, log, p.metrics)
+	manager, err := NewPausePodManager(client, managerConfig, log, p.metrics, rlf)
 	if err != nil {
 		return nil, nil, err
 	}

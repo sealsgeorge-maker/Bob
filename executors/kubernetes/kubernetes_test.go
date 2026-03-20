@@ -50,6 +50,7 @@ import (
 	"gitlab.com/gitlab-org/gitlab-runner/common/buildtest"
 	"gitlab.com/gitlab-org/gitlab-runner/common/spec"
 	"gitlab.com/gitlab-org/gitlab-runner/executors"
+	"gitlab.com/gitlab-org/gitlab-runner/executors/kubernetes/internal/labels"
 	"gitlab.com/gitlab-org/gitlab-runner/executors/kubernetes/internal/pull"
 	"gitlab.com/gitlab-org/gitlab-runner/executors/kubernetes/internal/watchers"
 	"gitlab.com/gitlab-org/gitlab-runner/helpers/container/helperimage"
@@ -789,6 +790,10 @@ func testSetupBuildPodServiceCreationErrorFeatureFlag(t *testing.T, featureFlagN
 	ex.featureChecker = mockFc
 	ex.pullManager = mockPullManager
 
+	var err error
+	ex.labelsFactory, err = labels.NewFactory(ex.Build, &runnerConfig)
+	require.NoError(t, err)
+
 	buildtest.SetBuildFeatureFlag(ex.Build, featureFlagName, featureFlagValue)
 
 	mockPullManager.On("GetPullPolicyFor", "test-service").
@@ -801,7 +806,7 @@ func testSetupBuildPodServiceCreationErrorFeatureFlag(t *testing.T, featureFlagN
 		Return(api.PullAlways, nil).
 		Once()
 
-	err := ex.prepareOverwrites(make(spec.Variables, 0))
+	err = ex.prepareOverwrites(make(spec.Variables, 0))
 	assert.NoError(t, err)
 
 	err = ex.setupBuildPod(t.Context(), nil)
@@ -849,6 +854,10 @@ func testSetupBuildPodFailureGetPullPolicyFeatureFlag(t *testing.T, featureFlagN
 			e.featureChecker = mockFc
 			e.pullManager = mockPullManager
 
+			var err error
+			e.labelsFactory, err = labels.NewFactory(e.Build, &runnerConfig)
+			require.NoError(t, err)
+
 			buildtest.SetBuildFeatureFlag(e.Build, featureFlagName, featureFlagValue)
 
 			mockPullManager.On("GetPullPolicyFor", failOnContainer).
@@ -859,7 +868,7 @@ func testSetupBuildPodFailureGetPullPolicyFeatureFlag(t *testing.T, featureFlagN
 				Return(api.PullAlways, nil).
 				Maybe()
 
-			err := e.prepareOverwrites(make(spec.Variables, 0))
+			err = e.prepareOverwrites(make(spec.Variables, 0))
 			assert.NoError(t, err)
 
 			err = e.setupBuildPod(t.Context(), nil)
@@ -3031,6 +3040,7 @@ func TestPrepare(t *testing.T) {
 			e.options.Image.PullPolicies = nil
 			e.newPodWatcher = nil
 			e.podWatcher = nil
+			e.labelsFactory = nil
 
 			if test.Expected.Config.IsProxyExec() {
 				test.Expected.helperImageInfo.Cmd = append(
@@ -4097,19 +4107,23 @@ func TestSetupBuildPod(t *testing.T) {
 			PrepareFn: func(t *testing.T, _ setupBuildPodTestDef, e *executor) {
 				e.Build.JobInfo.ProjectName = "some-project-name"
 				e.Build.JobInfo.ProjectID = 42
+				e.Build.JobInfo.NamespaceID = 123
+				e.Build.JobInfo.RootNamespaceID = 456
+				e.Build.JobInfo.OrganizationID = 987
 			},
 			Variables: []spec.Variable{
-				{Key: "CI_PROJECT_NAMESPACE_ID", Value: "123"},
 				{Key: "CI_PROJECT_NAMESPACE", Value: "some-namespace"},
 				{Key: "CI_PROJECT_ROOT_NAMESPACE", Value: "some-root-namespace"},
 			},
 			VerifyFn: func(t *testing.T, _ setupBuildPodTestDef, pod *api.Pod) {
 				expectedLabels := map[string]string{
-					"project.runner.gitlab.com/id":             "42",
-					"project.runner.gitlab.com/namespace-id":   "123",
-					"project.runner.gitlab.com/name":           "some-project-name",
-					"project.runner.gitlab.com/namespace":      "some-namespace",
-					"project.runner.gitlab.com/root-namespace": "some-root-namespace",
+					"project.runner.gitlab.com/id":                "42",
+					"project.runner.gitlab.com/name":              "some-project-name",
+					"project.runner.gitlab.com/namespace-id":      "123",
+					"project.runner.gitlab.com/namespace":         "some-namespace",
+					"project.runner.gitlab.com/root-namespace-id": "456",
+					"project.runner.gitlab.com/root-namespace":    "some-root-namespace",
+					"project.runner.gitlab.com/organization-id":   "987",
 
 					"manager.runner.gitlab.com/name":     "some-runner-name",
 					"manager.runner.gitlab.com/id-short": "aaa_cccbb",
@@ -5987,6 +6001,10 @@ containers:
 			ex.pullManager = mockPullManager
 			ex.podWatcher = mockPodWatcher
 
+			var err error
+			ex.labelsFactory, err = labels.NewFactory(ex.Build, &test.RunnerConfig)
+			require.NoError(t, err)
+
 			if ex.options.Image.Name == "" {
 				// Ensure we have a valid Docker image name in the configuration,
 				// if nothing is specified in the test case
@@ -6012,7 +6030,7 @@ containers:
 				Return(api.PullAlways, nil).
 				Maybe()
 
-			err := ex.prepareOverwrites(test.Variables)
+			err = ex.prepareOverwrites(test.Variables)
 			assert.NoError(t, err, "error preparing overwrites")
 
 			if test.Credentials != nil {
