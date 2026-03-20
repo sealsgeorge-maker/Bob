@@ -1358,7 +1358,7 @@ Available variants:
 > [!note]
 > Due to Windows container backward compatibility, Windows Server 2025 (24H2) can use the 21H2 (Windows Server 2022) helper images.
 
-Choose your helper image based on your shell requirements. The `servercore` image is the default and supports both `PowerShell` and `Pwsh`. However, since the `nanoserver` image is lighter, we highly recommend this image whenever your containers only rely on `Pwsh`.
+Choose your helper image based on your shell requirements. The `servercore` image is the default and supports both `PowerShell` and `Pwsh`. For containers that only use `pwsh`, use the lighter `nanoserver` image..
 
 ### Services
 
