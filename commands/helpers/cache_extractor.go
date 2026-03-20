@@ -57,9 +57,9 @@ func NewCacheExtractorCommand() cli.Command {
 				Retry:     2,
 				RetryTime: time.Second,
 			},
-			TransferBufferSize: 4 * 1024 * 1024,  // 4 MiB
-			ChunkSize:          16 * 1024 * 1024, // 16 MiB
-			Concurrency:        16,
+			TransferBufferSize: defaultCacheTransferBufferSize,
+			ChunkSize:          defaultCacheChunkSize,
+			Concurrency:        defaultCacheConcurrency,
 		},
 	)
 }
@@ -160,7 +160,7 @@ func (c *CacheExtractorCommand) handlePresignedURL() error {
 				cleanedURL := url_helpers.CleanURL(c.URL)
 				chunkSize := c.ChunkSize
 				if chunkSize <= 0 {
-					chunkSize = 16 * 1024 * 1024 // 16 MiB default when using parallel
+					chunkSize = defaultCacheChunkSize
 				}
 				if headResp.ContentLength > int64(chunkSize) && c.presignedSupportsRange() {
 					// Backend supports Range; use parallel.
@@ -265,7 +265,7 @@ func (c *CacheExtractorCommand) handleGoCloudURL() error {
 		if c.gocloudSupportsRange(ctx, b, objectName) {
 			chunkSize := c.ChunkSize
 			if chunkSize <= 0 {
-				chunkSize = 16 * 1024 * 1024 // 16 MiB default when using parallel
+				chunkSize = defaultCacheChunkSize
 			}
 			if attrs.Size > int64(chunkSize) {
 				fetchChunk := func(offset, length int64) (io.ReadCloser, error) {
@@ -314,7 +314,7 @@ func (c *CacheExtractorCommand) downloadParallel(contentLength int64, modTime ti
 
 	chunkSize := int64(c.ChunkSize)
 	if chunkSize <= 0 {
-		chunkSize = 16 * 1024 * 1024 // 16 MiB default
+		chunkSize = defaultCacheChunkSize
 	}
 	concurrency := c.Concurrency
 	if concurrency < 1 {
@@ -397,7 +397,7 @@ func (c *CacheExtractorCommand) Execute(cliContext *cli.Context) {
 	log.SetRunnerFormatter()
 
 	if c.TransferBufferSize == 0 {
-		c.TransferBufferSize = 4 * 1024 * 1024 // 4 MiB
+		c.TransferBufferSize = defaultCacheTransferBufferSize
 	}
 
 	wd, err := os.Getwd()

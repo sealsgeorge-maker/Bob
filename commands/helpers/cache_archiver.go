@@ -62,9 +62,9 @@ func NewCacheArchiverCommand() cli.Command {
 				Retry:     2,
 				RetryTime: time.Second,
 			},
-			TransferBufferSize: 4 * 1024 * 1024,  // 4 MiB
-			ChunkSize:          16 * 1024 * 1024, // 16 MiB
-			Concurrency:        16,
+			TransferBufferSize: defaultCacheTransferBufferSize,
+			ChunkSize:          defaultCacheChunkSize,
+			Concurrency:        defaultCacheConcurrency,
 		},
 	)
 }
@@ -278,13 +278,13 @@ func (c *CacheArchiverCommand) normalizeArgs() {
 	}
 
 	if c.TransferBufferSize == 0 {
-		c.TransferBufferSize = 4 * 1024 * 1024 // 4 MiB
+		c.TransferBufferSize = defaultCacheTransferBufferSize
 	}
 	if c.ChunkSize == 0 {
-		c.ChunkSize = 16 * 1024 * 1024 // 16 MiB
+		c.ChunkSize = defaultCacheChunkSize
 	}
 	if c.Concurrency == 0 {
-		c.Concurrency = 16
+		c.Concurrency = defaultCacheConcurrency
 	}
 
 	for idx := range c.Paths {
