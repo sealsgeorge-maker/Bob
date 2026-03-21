@@ -5781,6 +5781,39 @@ func TestSetupBuildPod(t *testing.T) {
 				)
 			},
 		},
+		"default pod does not set HostUsers": {
+			VerifyFn: func(t *testing.T, test setupBuildPodTestDef, pod *api.Pod) {
+				assert.Nil(
+					t,
+					pod.Spec.HostUsers,
+					"Pod HostUsers should be empty",
+				)
+			},
+		},
+		"configure to enable HostUsers": {
+			RunnerConfig: common.RunnerConfig{
+				RunnerSettings: common.RunnerSettings{
+					Kubernetes: &common.KubernetesConfig{
+						HostUsers: func(b bool) *bool { return &b }(true),
+					},
+				},
+			},
+			VerifyFn: func(t *testing.T, test setupBuildPodTestDef, pod *api.Pod) {
+				assert.True(t, *pod.Spec.HostUsers)
+			},
+		},
+		"configure to disable HostUsers": {
+			RunnerConfig: common.RunnerConfig{
+				RunnerSettings: common.RunnerSettings{
+					Kubernetes: &common.KubernetesConfig{
+						HostUsers: func(b bool) *bool { return &b }(false),
+					},
+				},
+			},
+			VerifyFn: func(t *testing.T, test setupBuildPodTestDef, pod *api.Pod) {
+				assert.False(t, *pod.Spec.HostUsers)
+			},
+		},
 		"no runtimeClass when not specified": {
 			RunnerConfig: common.RunnerConfig{
 				RunnerSettings: common.RunnerSettings{
