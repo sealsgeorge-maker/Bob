@@ -42,10 +42,11 @@ type ConfigExecOutput struct {
 }
 
 type jsonService struct {
-	Name       string   `json:"name"`
-	Alias      string   `json:"alias"`
-	Entrypoint []string `json:"entrypoint"`
-	Command    []string `json:"command"`
+	Name       string            `json:"name"`
+	Alias      string            `json:"alias"`
+	Entrypoint []string          `json:"entrypoint"`
+	Command    []string          `json:"command"`
+	Variables  map[string]string `json:"variables,omitempty"`
 }
 
 func (c *ConfigExecOutput) InjectInto(executor *executor) {
@@ -280,11 +281,19 @@ func (e *executor) getCIJobServicesEnv() spec.Variable {
 
 	var services []jsonService
 	for _, service := range e.Build.Services {
+		var variables map[string]string
+		if len(service.Variables) > 0 {
+			variables = make(map[string]string, len(service.Variables))
+			for _, v := range service.Variables {
+				variables[v.Key] = v.Value
+			}
+		}
 		services = append(services, jsonService{
 			Name:       service.Name,
 			Alias:      append(service.Aliases(), "")[0],
 			Entrypoint: service.Entrypoint,
 			Command:    service.Command,
+			Variables:  variables,
 		})
 	}
 
