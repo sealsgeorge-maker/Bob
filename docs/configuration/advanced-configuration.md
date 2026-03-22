@@ -1106,13 +1106,9 @@ The following parameters configure the autoscaler feature. You can only use thes
 | `log_internal_ip`                | Specifies whether the CI/CD output logs the internal IP address of the VM. Default: `false`. Introduced in [GitLab Runner 18.1](https://gitlab.com/gitlab-org/gitlab-runner/-/merge_requests/5519). |
 | `log_external_ip`                | Specifies whether the CI/CD output logs the external IP address of the VM. Default: `false`. Introduced in [GitLab Runner 18.1](https://gitlab.com/gitlab-org/gitlab-runner/-/merge_requests/5519). |
 
-{{< alert type="note" >}}
-
 If the `instance_ready_command` frequently fails with idle scale rules, instances might be removed and created
 faster than the runner accepts jobs. To support scale throttling, an exponential backoff was added in
 [GitLab 17.0](https://gitlab.com/gitlab-org/gitlab-runner/-/issues/37497).
-
-{{< /alert >}}
 
 > [!note]
 > Autoscaler configuration options don't reload with configuration changes. However, in
@@ -1442,8 +1438,6 @@ cache key created a specific cache artifact, GitLab Runner attaches metadata to 
   [user-defined object metadata](https://docs.aws.amazon.com/AmazonS3/latest/userguide/UsingMetadata.html#UserMetadata)
   for AWS S3.
 
-{{< alert type="warning" >}}
-
 When you change `FF_HASH_CACHE_KEYS`, GitLab Runner ignores existing cache artifacts
 because hashing the cache key changes the cache artifact's name and location.
 This change applies in both directions, from `FF_HASH_CACHE_KEYS=true` to
@@ -1460,16 +1454,11 @@ Therefore, best practice is:
 - Expect cache misses, cache artifacts rebuild, and longer first job runs after
   you change `FF_HASH_CACHE_KEYS`.
 
-{{< /alert >}}
-
-{{< alert type="warning" >}}
-
-If you turn on `FF_HASH_CACHE_KEYS` but run an older version of the helper binary
-(for example, because you pinned the helper image to an older version), hashing the
-cache key and uploading or downloading caches still works. However, GitLab Runner
-does not maintain the metadata of cache artifacts.
-
-{{< /alert >}}
+> [!warning]
+> If you turn on `FF_HASH_CACHE_KEYS` but run an older version of the helper binary
+> (for example, because you pinned the helper image to an older version), hashing the
+> cache key and uploading or downloading caches still works. However, GitLab Runner
+> does not maintain the metadata of cache artifacts.
 
 ### The `[runners.cache.s3]` section
 
@@ -2176,14 +2165,11 @@ The used _Builds Directory_ may be defined explicitly by the user with the
 [`builds_dir`](#the-runners-section)
 setting.
 
-{{< alert type="note" >}}
-
-You can also specify
-[`GIT_CLONE_PATH`](https://docs.gitlab.com/ci/runners/configure_runners/#custom-build-directories)
-if you want to clone to a custom directory, and the guideline below
-doesn't apply.
-
-{{< /alert >}}
+> [!note]
+> You can also specify
+> [`GIT_CLONE_PATH`](https://docs.gitlab.com/ci/runners/configure_runners/#custom-build-directories)
+> if you want to clone to a custom directory, and the guideline below
+> doesn't apply.
 
 GitLab Runner uses the _Builds Directory_ for all the jobs that it
 runs, but nests them using a specific pattern
