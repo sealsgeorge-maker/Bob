@@ -140,6 +140,31 @@ TimeCreated                     Id LevelDisplayName Message
 2/4/2025 6:20:14 AM              1 Information      Starting multi-runner from C:\config.toml...        builds=0...
 ```
 
+### GUI tests and interactive desktop sessions
+
+Some Windows GUI test tools (for example, Ranorex or other desktop automation frameworks) require an interactive user session with access to the visible desktop.
+
+When GitLab Runner runs only as a Windows service:
+
+- Jobs execute in a non-interactive session.
+- The job cannot access the visible desktop.
+- GUI tests are likely to fail or hang.
+
+To run GUI or desktop automation tests:
+
+1. Sign in to Windows with the user account that should own the interactive session.
+1. Start GitLab Runner as a foreground process in that session, instead of relying only on the service:
+
+   ```powershell
+   cd C:\GitLab-Runner
+   .\gitlab-runner.exe run
+   ```
+
+1. Keep the user session active for as long as GUI tests need to run.
+1. Use tags in your `.gitlab-ci.yml` file to send only GUI test jobs to these runners.
+
+Autoscaled or ephemeral Windows runners are generally not suitable for GUI or desktop tests, because they do not keep a stable interactive session available for the job.
+
 ### I get a `PathTooLongException` during my builds on Windows
 
 This error is caused by tools like `npm` which sometimes generate directory structures
