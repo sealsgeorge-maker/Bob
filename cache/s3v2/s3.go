@@ -57,6 +57,11 @@ var assumeRoleCredCacheMisses = prometheus.NewCounter(prometheus.CounterOpts{
 	Help: "Number of AssumeRole credential cache misses (requests that reached STS).",
 })
 
+var assumeRoleCredCacheEntries = prometheus.NewGaugeFunc(prometheus.GaugeOpts{
+	Name: "gitlab_runner_cache_s3_assume_role_cached_credentials",
+	Help: "Current number of AssumeRole credentials held in the LRU cache.",
+}, func() float64 { return float64(assumeRoleCredCache.Len()) })
+
 // assumeRoleCredCacheSize is the maximum number of AssumeRole credentials held
 // in the cache. Each entry is a small map of four env-var strings (~200 B).
 // 1 000 entries ≈ 200 KB — sufficient for instance runners serving hundreds

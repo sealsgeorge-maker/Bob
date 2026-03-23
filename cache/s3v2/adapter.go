@@ -181,4 +181,5 @@ func init() {
 	cache.RegisterCollector(assumeRoleCallDuration)
 	cache.RegisterCollector(assumeRoleCredCacheHits)
 	cache.RegisterCollector(assumeRoleCredCacheMisses)
+	cache.RegisterCollector(assumeRoleCredCacheEntries)
 }
