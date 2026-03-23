@@ -30,12 +30,12 @@ const defaultAssumeRoleMaxConcurrency = 5
 
 var assumeRoleInFlight = prometheus.NewGauge(prometheus.GaugeOpts{
 	Name: "gitlab_runner_cache_s3_assume_role_requests_in_flight",
-	Help: "Number of AssumeRole requests to AWS STS currently in flight.",
+	Help: "Number of AssumeRole requests to AWS STS in progress.",
 })
 
 var assumeRoleWaitDuration = prometheus.NewHistogram(prometheus.HistogramOpts{
 	Name:    "gitlab_runner_cache_s3_assume_role_wait_seconds",
-	Help:    "Time spent waiting to acquire a concurrency slot before issuing an AssumeRole request.",
+	Help:    "Wait time to acquire a concurrency slot before an AssumeRole request.",
 	Buckets: []float64{0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10},
 })
 
