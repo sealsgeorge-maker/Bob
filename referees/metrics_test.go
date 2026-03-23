@@ -4,6 +4,7 @@ package referees
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -266,4 +267,19 @@ func TestMetricsRefereeExecute(t *testing.T) {
 
 	// confirm length of elements
 	assert.Len(t, metrics, len(config.Metrics.Queries))
+}
+
+func TestMetricsRefereeExecuteContextCancel(t *testing.T) {
+	mockExecutor := NewMockMetricsExecutor(t)
+
+	mockExecutor.On("GetMetricsSelector").Return(`name="value"`).Once()
+
+	mr := newDefaultTestMetricsReferee(t, mockExecutor)
+
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+
+	_, err := mr.Execute(ctx, time.Now(), time.Now())
+
+	require.Error(t, err)
 }
