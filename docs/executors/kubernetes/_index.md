@@ -440,30 +440,28 @@ concurrent = 4
 
 ## Pre-warm cluster capacity with pause pods
 
-{{< details >}}
 {{< history >}}
 
 - Introduced in GitLab Runner 18.10.
 
 {{< /history >}}
-{{< /details >}}
 
 You can configure the Kubernetes executor to maintain pause pods that pre-warm
-cluster capacity. When a job starts, these low-priority pause pods are preempted,
-allowing the job pod to be scheduled immediately on already-provisioned node
-capacity. This reduces job startup latency caused by waiting for the cluster
+cluster capacity. When a job starts, the low-priority pause pods are preempted,
+and the job pod is scheduled immediately on existing nodes.
+This configuration reduces job startup latency from waiting for the cluster
 autoscaler to provision new nodes.
 
 ### How pause pods work
 
-1. The runner creates a Deployment of pause pods based on configured policies.
++1. The runner creates a `Deployment` of pause pods based on configured policies.
 1. Pause pods use a low priority class, so Kubernetes preempts them when higher-priority job pods need resources.
 1. When a pause pod is preempted, the job pod takes its place immediately.
-1. The Deployment recreates the preempted pause pod, potentially triggering the cluster autoscaler to add a new node.
++1. The `Deployment` recreates the preempted pause pod, potentially triggering the cluster autoscaler to add a new node.
 
 ### Configure pause pods
 
-To enable pause pods, add an `[runners.kubernetes.autoscaler]` section to your
+To enable pause pods, add a `[runners.kubernetes.autoscaler]` section to your
 `config.toml`:
 
 ```toml
@@ -496,11 +494,11 @@ To enable pause pods, add an `[runners.kubernetes.autoscaler]` section to your
 ### Priority classes for preemption
 
 For pause pods to be preempted by job pods, they must have a lower priority.
-By default, the runner automatically creates a PriorityClass named
-`gitlab-runner-idle-capacity` with priority `-1`. Since pods without a priority
+By default, the runner automatically creates a `PriorityClass` named
+`gitlab-runner-idle-capacity` with priority `-1`. Because pods without a priority
 class use priority `0`, job pods will preempt pause pods.
 
-To use a custom PriorityClass instead, specify it in your configuration:
+To use a custom `PriorityClass` instead, specify it in your configuration:
 
 ```toml
 [runners.kubernetes.autoscaler]
@@ -520,7 +518,7 @@ time is used.
 | `periods` | Array of cron expressions defining when this policy is active. Defaults to `* * * * *` (always). |
 | `timezone` | Timezone for evaluating cron expressions. Defaults to system local time. |
 | `idle_count` | Target number of pause pods to maintain. Defaults to `0`. |
-| `idle_time` | Scale-down cooldown. When desired capacity decreases, wait this long before removing pause pods. Prevents thrashing when using `scale_factor`. Defaults to `5m`. |
+| `idle_time` | Scale-down cooldown. When desired capacity decreases, pause pods are removed after this wait time. Prevents thrashing when using `scale_factor`. Defaults to `5m`. |
 | `scale_factor` | Scale pause pods based on active jobs: `max(idle_count, active_jobs * scale_factor)`. Defaults to `0` (disabled). |
 | `scale_factor_limit` | Maximum pause pods when using `scale_factor`. Defaults to `0` (no limit). |
 
@@ -562,8 +560,8 @@ description: "Low priority class for runner pause pods"
 
 ### Required RBAC permissions
 
-When pause pods are configured, the runner service account requires additional
-permissions to manage Deployments and PriorityClasses:
+To use pause pods, configure additional permissions for the runner service account to manage 
+`Deployments` and `PriorityClasses`:
 
 ```yaml
 - apiGroups: ["apps"]
@@ -574,11 +572,10 @@ permissions to manage Deployments and PriorityClasses:
   verbs: ["get", "create"]
 ```
 
-NOTE:
-`PriorityClass` is a cluster-scoped resource. A namespaced `Role` and
-`RoleBinding` are not sufficient — you must use a `ClusterRole` and
-`ClusterRoleBinding` to grant the `scheduling.k8s.io/priorityclasses`
-permissions.
+> [!note]
+> `PriorityClass` is a cluster-scoped resource. A namespaced `Role` and
+> `RoleBinding` cannot grant the `scheduling.k8s.io/priorityclasses` permissions.
+> Use `ClusterRole` and `ClusterRoleBinding` instead.
 
 ## Configure the executor service account
 
