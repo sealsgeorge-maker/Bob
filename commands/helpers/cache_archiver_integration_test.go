@@ -430,3 +430,35 @@ func TestCacheArchiverUploadedSize(t *testing.T) {
 		})
 	}
 }
+
+func TestCacheArchiverSkipsEmptyCache(t *testing.T) {
+    ts := httptest.NewServer(http.HandlerFunc(testCacheUploadHandler))
+    defer ts.Close()
+
+    defer logrus.SetOutput(logrus.StandardLogger().Out)
+    var buf bytes.Buffer
+    logrus.SetOutput(&buf)
+
+    defer os.Remove(cacheArchiverArchive)
+    defer os.Remove(cacheArchiverMetadata)
+
+    cmd := helpers.CacheArchiverCommand{
+        File:    cacheArchiverArchive,
+        URL:     ts.URL + "/cache.zip",
+        Timeout: 0,
+    }
+    cmd.Paths = []string{"/nonexistent/path/that/does/not/exist"}
+
+		assert.NotPanics(t, func() {
+			cmd.Execute(nil)
+		})
+
+    _, err := os.Stat(cacheArchiverArchive)
+    assert.Error(t, err, "archive file should not be created for empty cache")
+    assert.True(t, os.IsNotExist(err), "archive file should not exist")
+
+    _, err = os.Stat(cacheArchiverMetadata)
+    assert.Error(t, err, "metadata file should not be created for empty cache")
+    assert.True(t, os.IsNotExist(err), "metadata file should not exist")
+    assert.Contains(t, buf.String(), "No files to caches.")
+}
