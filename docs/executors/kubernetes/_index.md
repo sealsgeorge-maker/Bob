@@ -454,10 +454,10 @@ autoscaler to provision new nodes.
 
 ### How pause pods work
 
-+1. The runner creates a `Deployment` of pause pods based on configured policies.
+1. The runner creates a `Deployment` of pause pods based on configured policies.
 1. Pause pods use a low priority class, so Kubernetes preempts them when higher-priority job pods need resources.
 1. When a pause pod is preempted, the job pod takes its place immediately.
-+1. The `Deployment` recreates the preempted pause pod, potentially triggering the cluster autoscaler to add a new node.
+1. The `Deployment` recreates the preempted pause pod, potentially triggering the cluster autoscaler to add a new node.
 
 ### Configure pause pods
 
