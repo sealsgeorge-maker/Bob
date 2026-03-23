@@ -140,9 +140,14 @@ func (m *manager) addCacheVolume(ctx context.Context, volume *parser.Volume) err
 	if m.config.DisableCache {
 		m.logger.Debugln("Cache containers feature is disabled, creating non-reusable volume")
 
-		_, err := m.createCacheVolume(ctx, volume.Destination, false)
+		volumeName, err := m.createCacheVolume(ctx, volume.Destination, false)
+		if err != nil {
+			return err
+		}
 
-		return err
+		m.temporaryVolumes = append(m.temporaryVolumes, volumeName)
+
+		return nil
 	}
 
 	if m.config.CacheDir != "" {
