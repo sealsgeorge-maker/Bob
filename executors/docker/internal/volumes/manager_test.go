@@ -157,6 +157,7 @@ func TestDefaultManager_CreateUserVolumes_CacheVolume_Disabled(t *testing.T) {
 
 		expectedVolumeCreateOpts *volume.CreateOptions
 		expectedBindings         []string
+		expectedTemporary        []string
 		expectedError            error
 	}{
 		"no volumes specified": {
@@ -175,6 +176,7 @@ func TestDefaultManager_CreateUserVolumes_CacheVolume_Disabled(t *testing.T) {
 				existingBinding,
 				"temporary-cache-14331bf18c8e434c4b3f48a8c5cc79aa:/volume",
 			},
+			expectedTemporary: []string{"temporary-cache-14331bf18c8e434c4b3f48a8c5cc79aa"},
 		},
 		"volume with absolute path, with basePath and with disableCache": {
 			volume:        "/volume",
@@ -188,6 +190,7 @@ func TestDefaultManager_CreateUserVolumes_CacheVolume_Disabled(t *testing.T) {
 				existingBinding,
 				"temporary-cache-14331bf18c8e434c4b3f48a8c5cc79aa:/volume",
 			},
+			expectedTemporary: []string{"temporary-cache-14331bf18c8e434c4b3f48a8c5cc79aa"},
 		},
 		"volume without absolute path, without basePath and with disableCache": {
 			volume:        "volume",
@@ -200,6 +203,7 @@ func TestDefaultManager_CreateUserVolumes_CacheVolume_Disabled(t *testing.T) {
 				existingBinding,
 				"temporary-cache-210ab9e731c9c36c2c38db15c28a8d1c:volume",
 			},
+			expectedTemporary: []string{"temporary-cache-210ab9e731c9c36c2c38db15c28a8d1c"},
 		},
 		"volume without absolute path, with basePath and with disableCache": {
 			volume:        "volume",
@@ -213,6 +217,7 @@ func TestDefaultManager_CreateUserVolumes_CacheVolume_Disabled(t *testing.T) {
 				existingBinding,
 				"temporary-cache-f69aef9fb01e88e6213362a04877452d:/builds/project/volume",
 			},
+			expectedTemporary: []string{"temporary-cache-f69aef9fb01e88e6213362a04877452d"},
 		},
 		"duplicated volume definition": {
 			volume:           "/duplicated",
@@ -265,6 +270,7 @@ func TestDefaultManager_CreateUserVolumes_CacheVolume_Disabled(t *testing.T) {
 
 			assert.NoError(t, err)
 			assert.Equal(t, testCase.expectedBindings, m.Binds())
+			assert.Equal(t, testCase.expectedTemporary, m.temporaryVolumes)
 		})
 	}
 }
