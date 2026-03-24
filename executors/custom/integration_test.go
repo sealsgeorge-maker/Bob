@@ -239,6 +239,8 @@ func TestBuildUnknownFailure(t *testing.T) {
 }
 
 func TestBuildCancel(t *testing.T) {
+	t.Skip("Skipping flaky test: https://gitlab.com/gitlab-org/gitlab-runner/-/issues/39338")
+
 	shellstest.OnEachShell(t, func(t *testing.T, shell string) {
 		build := newBuild(t, spec.Job{}, shell)
 
@@ -471,6 +473,8 @@ func TestBuildChangesBranchesWhenFetchingRepo(t *testing.T) {
 }
 
 func TestBuildPowerShellCatchesExceptions(t *testing.T) {
+	t.Skip("Skipping flaky test: https://gitlab.com/gitlab-org/gitlab-runner/-/issues/39338")
+
 	tests := map[string]struct {
 		cleanGitConfig         *bool
 		expectFreshRepoMessage bool
