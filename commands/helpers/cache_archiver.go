@@ -3,8 +3,10 @@ package helpers
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"net/http"
 	"net/url"
 	"os"
@@ -33,7 +35,7 @@ type CacheArchiverCommand struct {
 	meter.TransferMeterCommand
 
 	File                   string   `long:"file" description:"The path to file"`
-	AlternateFile          string   `long:"alternate-file" description:"Alternate local cache file path (e.g. unhashed name) to rename to --file if --file does not exist"`
+	AlternateFile          string   `long:"alternate-file" description:"(temporary) Alternate local cache file path (e.g. unhashed name) to rename to --file if --file does not exist"`
 	URL                    string   `long:"url" description:"URL of remote cache resource (pre-signed URL)"`
 	GoCloudURL             string   `long:"gocloud-url" description:"Go Cloud URL of remote cache resource (requires credentials)"`
 	Timeout                int      `long:"timeout" description:"Overall timeout for cache uploading request (in minutes)"`
@@ -227,8 +229,13 @@ func (c *CacheArchiverCommand) tryRenameAlternateFile() {
 		return
 	}
 
-	if _, err := os.Stat(c.File); !os.IsNotExist(err) {
+	_, err := os.Stat(c.File)
+	if err == nil {
 		// primary file already exists, no rename needed
+		return
+	}
+	if !errors.Is(err, fs.ErrNotExist) {
+		logrus.WithError(err).Warningln("Failed to stat primary cache file")
 		return
 	}
 
