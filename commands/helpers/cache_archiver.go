@@ -3,8 +3,10 @@ package helpers
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"net/http"
 	"net/url"
 	"os"
@@ -33,6 +35,7 @@ type CacheArchiverCommand struct {
 	meter.TransferMeterCommand
 
 	File                   string   `long:"file" description:"The path to file"`
+	AlternateFile          string   `long:"alternate-file" description:"(temporary) Alternate local cache file path (e.g. unhashed name) to rename to --file if --file does not exist"`
 	URL                    string   `long:"url" description:"URL of remote cache resource (pre-signed URL)"`
 	GoCloudURL             string   `long:"gocloud-url" description:"Go Cloud URL of remote cache resource (requires credentials)"`
 	Timeout                int      `long:"timeout" description:"Overall timeout for cache uploading request (in minutes)"`
@@ -221,10 +224,44 @@ func (c *CacheArchiverCommand) createZipFile(filename string) (int64, error) {
 	return info.Size(), os.Rename(f.Name(), filename)
 }
 
+func (c *CacheArchiverCommand) tryRenameAlternateFile() {
+	if c.AlternateFile == "" || c.AlternateFile == c.File {
+		return
+	}
+
+	_, err := os.Stat(c.File)
+	if err == nil {
+		// primary file already exists, no rename needed
+		return
+	}
+	if !errors.Is(err, fs.ErrNotExist) {
+		logrus.WithError(err).Warningln("Failed to stat primary cache file")
+		return
+	}
+
+	if _, err := os.Stat(c.AlternateFile); err != nil {
+		// alternate file does not exist either
+		return
+	}
+
+	if err := os.MkdirAll(filepath.Dir(c.File), 0o700); err != nil {
+		logrus.WithError(err).Warningln("Failed to create directory for cache file rename")
+		return
+	}
+
+	if err := os.Rename(c.AlternateFile, c.File); err != nil {
+		logrus.WithError(err).Warningln("Failed to rename alternate cache file to primary")
+		return
+	}
+
+	logrus.Infoln("Renamed", c.AlternateFile, "to", c.File)
+}
+
 func (c *CacheArchiverCommand) Execute(*cli.Context) {
 	log.SetRunnerFormatter()
 
 	c.normalizeArgs()
+	c.tryRenameAlternateFile()
 
 	// Enumerate files
 	err := c.enumerate()
