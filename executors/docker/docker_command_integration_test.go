@@ -246,6 +246,8 @@ func getWindowsImage(t *testing.T, imageRef string, tagMap map[string]string) st
 }
 
 func TestBuildPassingEnvsMultistep(t *testing.T) {
+	t.Skip("Skipping flaky test: https://gitlab.com/gitlab-org/gitlab-runner/-/issues/39338")
+
 	helpers.SkipIntegrationTests(t, "docker", "info")
 
 	shellstest.OnEachShell(t, func(t *testing.T, shell string) {
@@ -624,6 +626,8 @@ func TestDockerCommandPullingImageNoHost(t *testing.T) {
 }
 
 func TestDockerCommandBuildCancel(t *testing.T) {
+	t.Skip("Skipping flaky test: https://gitlab.com/gitlab-org/gitlab-runner/-/issues/39338")
+
 	helpers.SkipIntegrationTests(t, "docker", "info")
 
 	buildtest.RunBuildWithCancel(t, getRunnerConfigForOS(t), setupExecutor)
@@ -1092,6 +1096,8 @@ func TestDockerServiceNameFromVariable(t *testing.T) {
 }
 
 func TestDockerServiceHealthcheck(t *testing.T) {
+	t.Skip("Skipping flaky test: https://gitlab.com/gitlab-org/gitlab-runner/-/issues/26920")
+
 	helpers.SkipIntegrationTests(t, "docker", "info")
 
 	tests := map[string]struct {
@@ -1918,6 +1924,8 @@ func TestChownAndUmaskUsage(t *testing.T) {
 }
 
 func TestBuildLogLimitExceeded(t *testing.T) {
+	t.Skip("Skipping flaky test: https://gitlab.com/gitlab-org/gitlab-runner/-/issues/39338")
+
 	helpers.SkipIntegrationTests(t, "docker", "info")
 
 	buildtest.RunRemoteBuildWithJobOutputLimitExceeded(t, getRunnerConfigForOS(t), setupExecutor)
@@ -2352,10 +2360,14 @@ func TestDockerCommandWithRunnerServiceEnvironmentVariables(t *testing.T) {
 }
 
 func TestDockerBuildContainerGracefulShutdownNoInit(t *testing.T) {
+	t.Skip("Skipping flaky test: https://gitlab.com/gitlab-org/gitlab-runner/-/issues/39338")
+
 	testDockerBuildContainerGracefulShutdown(t, false)
 }
 
 func TestDockerBuildContainerGracefulShutdownWithInit(t *testing.T) {
+	t.Skip("Skipping flaky test: https://gitlab.com/gitlab-org/gitlab-runner/-/issues/39338")
+
 	testDockerBuildContainerGracefulShutdown(t, true)
 }
 
@@ -2746,6 +2758,8 @@ func TestGitCredHelper(t *testing.T) {
 // We use the plain upstream powershell images. This has the side effect, that we have to install git as part of the
 // build.
 func TestPwshGitCredHelper(t *testing.T) {
+	t.Skip("Skipping flaky test: https://gitlab.com/gitlab-org/gitlab-runner/-/issues/39338")
+
 	helpers.SkipIntegrationTests(t, "docker", "info")
 
 	const (

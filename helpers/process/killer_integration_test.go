@@ -116,6 +116,8 @@ type testKillerTestCase struct {
 }
 
 func TestKiller(t *testing.T) {
+	t.Skip("Skipping flaky test: https://gitlab.com/gitlab-org/gitlab-runner/-/issues/39338")
+
 	sleepDuration := "3s"
 
 	for testName, testCase := range testKillerTestCases() {

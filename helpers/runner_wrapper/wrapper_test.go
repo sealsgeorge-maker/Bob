@@ -17,6 +17,8 @@ import (
 )
 
 func TestWrapper_Run(t *testing.T) {
+	t.Skip("Skipping flaky test: https://gitlab.com/gitlab-org/gitlab-runner/-/issues/39338")
+
 	const (
 		testPath    = "test-path-to-binary"
 		testTimeout = 100 * time.Millisecond

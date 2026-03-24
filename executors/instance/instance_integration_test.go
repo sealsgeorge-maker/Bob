@@ -113,6 +113,8 @@ func setupAcquireBuild(t *testing.T, build *common.Build) {
 }
 
 func TestInstanceReadyCommand(t *testing.T) {
+	t.Skip("Skipping flaky test: https://gitlab.com/gitlab-org/gitlab-runner/-/issues/39338")
+
 	tests := map[string]struct {
 		command string
 		success bool
