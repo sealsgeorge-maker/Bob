@@ -271,8 +271,21 @@ func (c *CacheArchiverCommand) Execute(*cli.Context) {
 
 	// Check if list of files changed
 	if !c.isFileChanged(c.File) {
+		if c.AlternateFile != c.File {
+			// AlternateFile is set (FF_HASH_CACHE_KEYS compatibility mode): the primary
+			// archive may have been downloaded from the alternate URL by the extractor,
+			// meaning the primary remote URL does not yet have an object. Upload the
+			// existing archive to ensure the primary URL is populated.
+			// This handles both transition directions:
+			//   FF false→true: primary=hashed, alternate=unhashed
+			//   FF true→false: primary=unhashed, alternate=hashed
+			fi, statErr := os.Stat(c.File)
+			if statErr == nil && !c.primaryRemoteExists() {
+				c.uploadArchiveIfNeeded(fi.Size())
+			}
+			return
+		}
 		logrus.Infoln("Archive is up to date!")
-
 		return
 	}
 
@@ -310,6 +323,58 @@ func (c *CacheArchiverCommand) normalizeArgs() {
 			c.Exclude[idx] = path
 		}
 	}
+}
+
+// primaryRemoteExists reports whether the primary remote cache object already exists.
+// Returns true only when the object is confirmed present; returns false on any error or absence.
+func (c *CacheArchiverCommand) primaryRemoteExists() bool {
+	if c.GoCloudURL != "" {
+		return c.primaryGoCloudExists()
+	}
+	if c.URL != "" {
+		return c.primaryPresignedExists()
+	}
+	return false
+}
+
+func (c *CacheArchiverCommand) primaryPresignedExists() bool {
+	resp, err := c.getClient().Head(c.URL)
+	if err != nil {
+		return false
+	}
+	defer func() { _ = resp.Body.Close() }()
+	return resp.StatusCode == http.StatusOK
+}
+
+func (c *CacheArchiverCommand) primaryGoCloudExists() bool {
+	if c.mux == nil {
+		c.mux = blob.DefaultURLMux()
+	}
+
+	ctx := context.Background()
+
+	if err := loadEnvFile(c.EnvFile); err != nil {
+		return false
+	}
+
+	u, err := url.Parse(c.GoCloudURL)
+	if err != nil {
+		return false
+	}
+
+	objectName := strings.TrimLeft(u.Path, "/")
+	if objectName == "" {
+		return false
+	}
+
+	b, err := c.mux.OpenBucket(ctx, c.GoCloudURL)
+	if err != nil {
+		return false
+	}
+	defer b.Close()
+
+	_, err = b.Attributes(ctx, objectName)
+	return err == nil
 }
 
 func (c *CacheArchiverCommand) uploadArchiveIfNeeded(size int64) {
