@@ -1,4 +1,6 @@
 .kubernetes runner:
+  extends:
+    - .retry
   interruptible: true
   timeout: 30m
   tags:
