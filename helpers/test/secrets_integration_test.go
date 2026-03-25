@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"gitlab.com/gitlab-org/gitlab-runner/common"
+	"gitlab.com/gitlab-org/gitlab-runner/common/spec"
 	_ "gitlab.com/gitlab-org/gitlab-runner/helpers/secrets/resolvers/gitlab_secrets_manager"
 	_ "gitlab.com/gitlab-org/gitlab-runner/helpers/secrets/resolvers/vault"
 
@@ -223,7 +224,7 @@ func testSecretsIntegrationVault(t *testing.T, repo string, args ...string) {
 	//
 	// This is a workaround until https://github.com/openbao/openbao/pull/1738
 	// is merged and is updated in our go.mod.
-	ctx, cancel := context.WithTimeout(context.Background(), 120*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 
 	cluster, err := docker.NewDockerCluster(ctx, opts)
@@ -248,20 +249,20 @@ func testSecretsIntegrationVault(t *testing.T, repo string, args ...string) {
 
 func assertSecretFetch(t *testing.T, url string, jwt string, name string, value string, expectFailure bool) {
 	registry := common.GetSecretResolverRegistry()
-	resolver, err := registry.GetFor(common.Secret{
-		Vault: &common.VaultSecret{
-			Server: common.VaultServer{
+	resolver, err := registry.GetFor(spec.Secret{
+		Vault: &spec.VaultSecret{
+			Server: spec.VaultServer{
 				URL: url,
-				Auth: common.VaultAuth{
+				Auth: spec.VaultAuth{
 					Name: "jwt",
 					Path: jwtAuthMountPath,
-					Data: common.VaultAuthData{
+					Data: spec.VaultAuthData{
 						"jwt":  jwt,
 						"role": jwtAuthRole,
 					},
 				},
 			},
-			Engine: common.VaultEngine{
+			Engine: spec.VaultEngine{
 				Name: "kv-v2",
 				Path: secretMount,
 			},
