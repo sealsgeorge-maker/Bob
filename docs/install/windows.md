@@ -145,27 +145,32 @@ TimeCreated                     Id LevelDisplayName Message
 
 ### GUI tests and interactive desktop sessions
 
-Some Windows GUI test tools (for example, Ranorex or other desktop automation frameworks) require an interactive user session with access to the visible desktop. This is a known, long-standing platform limitation. For background, see [issue 1046](https://gitlab.com/gitlab-org/gitlab-runner/-/issues/1046).
+Windows GUI test tools (like Ranorex and desktop automation frameworks) require an interactive
+user session with access to the visible desktop. This is a known platform limitation. For details,
+see [issue 1046](https://gitlab.com/gitlab-org/gitlab-runner/-/issues/1046).
 
 When GitLab Runner runs only as a Windows service:
 
 - Jobs execute in a non-interactive session.
-- The job cannot access the visible desktop.
+- Jobs cannot access the visible desktop.
 - GUI tests fail or hang.
 
 To run GUI or desktop automation tests:
 
-1. Use the `shell` executor. Docker and Kubernetes executors on Windows do not provide an interactive desktop session.
-1. Sign in to Windows with the user account that should own the interactive session.
-1. Start GitLab Runner as a foreground process in that session, instead of relying only on the service:
+1. Use the `shell` executor.
+
+   Docker and Kubernetes executors on Windows do not provide an interactive desktop session.
+
+1. Sign in to Windows with the user account for the interactive session.
+1. Start GitLab Runner as a foreground process in that session instead of using the service:
 
    ```powershell
    cd C:\GitLab-Runner
    .\gitlab-runner.exe run
    ```
 
-1. Keep the user session active for as long as GUI tests need to run.
-1. Use tags in your `.gitlab-ci.yml` file to send only GUI test jobs to this runner:
+1. Keep the user session active for as long as GUI tests run.
+1. Use tags in your `.gitlab-ci.yml` file to send GUI test jobs to this runner:
 
    ```yaml
    gui_tests:
@@ -176,7 +181,9 @@ To run GUI or desktop automation tests:
        - .\run-gui-tests.ps1
    ```
 
-Autoscaled or ephemeral Windows runners do not support interactive desktop sessions and cannot run GUI tests. Each job runs on a freshly provisioned VM with no logged-in user, so there is no visible desktop for GUI automation to target.
+Autoscaled or ephemeral Windows runners cannot run GUI tests because they do not support
+interactive desktop sessions. Each job runs on a freshly provisioned VM with no logged-in user,
+so there is no visible desktop for GUI automation to target.
 
 ### I get a `PathTooLongException` during my builds on Windows
 
