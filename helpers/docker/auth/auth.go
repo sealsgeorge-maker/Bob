@@ -68,8 +68,9 @@ func (ri *RegistryInfos) Append(newInfo RegistryInfo) error {
 	return nil
 }
 
-type DebugLogger interface {
+type Logger interface {
 	Debugln(args ...interface{})
+	Warningln(args ...interface{})
 }
 
 // the parent directory of a path or ""
@@ -101,7 +102,7 @@ type Resolver struct {
 // It returns nil when no matching config can be found.
 func (r Resolver) ConfigForImage(
 	imageName, dockerAuthConfig, username string,
-	credentials []spec.Credentials, logger DebugLogger,
+	credentials []spec.Credentials, logger Logger,
 ) (*RegistryInfo, error) {
 	authConfigs, err := r.AllConfigs(dockerAuthConfig, username, credentials, logger)
 	if len(authConfigs) == 0 || err != nil {
@@ -126,7 +127,7 @@ func (r Resolver) ConfigForImage(
 // Returns a list of RegistryInfos, in the order of discovery.
 func (r Resolver) AllConfigs(
 	dockerAuthConfig, username string,
-	credentials []spec.Credentials, logger DebugLogger,
+	credentials []spec.Credentials, logger Logger,
 ) (RegistryInfos, error) {
 	resolvers := []func() (string, []types.AuthConfig, error){
 		func() (string, []types.AuthConfig, error) {
@@ -143,8 +144,15 @@ func (r Resolver) AllConfigs(
 
 	for _, r := range resolvers {
 		source, configs, err := r()
-		if errors.Is(err, errPathTraversal) {
-			return nil, err
+		if err != nil {
+			if errors.Is(err, errPathTraversal) {
+				return nil, err
+			}
+			logger.Warningln(fmt.Sprintf(
+				"Failed to resolve credentials from %v: %v. Credentials from this source will not be used.",
+				source, err,
+			))
+			continue
 		}
 
 		if len(configs) == 0 {
@@ -179,8 +187,8 @@ func (r Resolver) AllConfigs(
 
 func getUserConfiguration(dockerAuthConfig string) (string, []types.AuthConfig, error) {
 	authConfigs, err := readConfigsFromReader(bytes.NewBufferString(dockerAuthConfig))
-	if errors.Is(err, errPathTraversal) {
-		return "", nil, err
+	if err != nil {
+		return ConfigSourceNameUserVariable, nil, err
 	}
 	if authConfigs == nil {
 		return "", nil, nil
