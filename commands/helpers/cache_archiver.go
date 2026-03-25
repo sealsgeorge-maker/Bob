@@ -280,15 +280,7 @@ func (c *CacheArchiverCommand) Execute(*cli.Context) {
 			// This handles both transition directions:
 			//   FF false→true: primary=hashed, alternate=unhashed
 			//   FF true→false: primary=unhashed, alternate=hashed
-			fi, statErr := os.Stat(c.File)
-			if statErr == nil {
-				if c.primaryRemoteExists() {
-					logrus.Infoln("Primary cache already exists remotely, skipping upload")
-				} else {
-					logrus.Infoln("Primary cache does not exist remotely, uploading existing archive")
-					c.uploadArchiveIfNeeded(fi.Size())
-				}
-			}
+			c.uploadExistingArchiveIfNeeded()
 			return
 		}
 		logrus.Infoln("Archive is up to date!")
@@ -328,6 +320,21 @@ func (c *CacheArchiverCommand) normalizeArgs() {
 		} else {
 			c.Exclude[idx] = path
 		}
+	}
+}
+
+// uploadExistingArchiveIfNeeded uploads the local cache archive to the primary remote URL
+// if the archive exists locally and the primary remote does not yet have an object.
+func (c *CacheArchiverCommand) uploadExistingArchiveIfNeeded() {
+	fi, err := os.Stat(c.File)
+	if err != nil {
+		return
+	}
+	if c.primaryRemoteExists() {
+		logrus.Infoln("Primary cache already exists remotely, skipping upload")
+	} else {
+		logrus.Infoln("Primary cache does not exist remotely, uploading existing archive")
+		c.uploadArchiveIfNeeded(fi.Size())
 	}
 }
 
