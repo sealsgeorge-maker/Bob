@@ -489,6 +489,7 @@ func TestWriteWritingArchiveCache(t *testing.T) {
 				"--url", mock.Anything,
 				"--header", headerMatcher,
 				"--header", headerMatcher,
+				"--check-url", mock.Anything,
 			},
 		},
 		"GoCloud cache": {

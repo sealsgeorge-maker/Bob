@@ -1480,6 +1480,10 @@ func getCacheUploadURLAndEnv(ctx context.Context, build *common.Build, cacheKey 
 		}
 	}
 
+	if headURL := adapter.GetHeadURL(ctx); headURL.URL != nil {
+		uploadArgs = append(uploadArgs, "--check-url", headURL.URL.String())
+	}
+
 	return uploadArgs, nil, err
 }
 

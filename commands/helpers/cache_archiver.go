@@ -37,6 +37,7 @@ type CacheArchiverCommand struct {
 	File                   string   `long:"file" description:"The path to file"`
 	AlternateFile          string   `long:"alternate-file" description:"(temporary) Alternate local cache file path (e.g. unhashed name) to rename to --file if --file does not exist"`
 	URL                    string   `long:"url" description:"URL of remote cache resource (pre-signed URL)"`
+	CheckURL               string   `long:"check-url" description:"(temporary) Pre-signed HEAD URL to check whether the primary cache object already exists"`
 	GoCloudURL             string   `long:"gocloud-url" description:"Go Cloud URL of remote cache resource (requires credentials)"`
 	Timeout                int      `long:"timeout" description:"Overall timeout for cache uploading request (in minutes)"`
 	Headers                []string `long:"header" description:"HTTP headers to send with PUT request (in form of 'key:value')"`
@@ -231,7 +232,7 @@ func (c *CacheArchiverCommand) tryRenameAlternateFile() {
 
 	_, err := os.Stat(c.File)
 	if err == nil {
-		// primary file already exists, no rename needed
+		logrus.Debugln("Primary cache file already exists locally, skipping rename from alternate")
 		return
 	}
 	if !errors.Is(err, fs.ErrNotExist) {
@@ -240,7 +241,7 @@ func (c *CacheArchiverCommand) tryRenameAlternateFile() {
 	}
 
 	if _, err := os.Stat(c.AlternateFile); err != nil {
-		// alternate file does not exist either
+		logrus.Debugln("Alternate cache file not found locally, nothing to rename")
 		return
 	}
 
@@ -254,7 +255,7 @@ func (c *CacheArchiverCommand) tryRenameAlternateFile() {
 		return
 	}
 
-	logrus.Infoln("Renamed", c.AlternateFile, "to", c.File)
+	logrus.Infoln("Renamed alternate cache file to primary")
 }
 
 func (c *CacheArchiverCommand) Execute(*cli.Context) {
@@ -280,8 +281,13 @@ func (c *CacheArchiverCommand) Execute(*cli.Context) {
 			//   FF false→true: primary=hashed, alternate=unhashed
 			//   FF true→false: primary=unhashed, alternate=hashed
 			fi, statErr := os.Stat(c.File)
-			if statErr == nil && !c.primaryRemoteExists() {
-				c.uploadArchiveIfNeeded(fi.Size())
+			if statErr == nil {
+				if c.primaryRemoteExists() {
+					logrus.Infoln("Primary cache already exists remotely, skipping upload")
+				} else {
+					logrus.Infoln("Primary cache does not exist remotely, uploading existing archive")
+					c.uploadArchiveIfNeeded(fi.Size())
+				}
 			}
 			return
 		}
@@ -331,19 +337,22 @@ func (c *CacheArchiverCommand) primaryRemoteExists() bool {
 	if c.GoCloudURL != "" {
 		return c.primaryGoCloudExists()
 	}
-	if c.URL != "" {
+	if c.CheckURL != "" {
 		return c.primaryPresignedExists()
 	}
 	return false
 }
 
 func (c *CacheArchiverCommand) primaryPresignedExists() bool {
-	resp, err := c.getClient().Head(c.URL)
+	resp, err := c.getClient().Head(c.CheckURL)
 	if err != nil {
+		logrus.WithError(err).Warningln("Failed to check primary cache existence via HEAD request, assuming absent")
 		return false
 	}
 	defer func() { _ = resp.Body.Close() }()
-	return resp.StatusCode == http.StatusOK
+	exists := resp.StatusCode == http.StatusOK
+	logrus.WithField("status", resp.StatusCode).Debugln("Primary cache HEAD request completed")
+	return exists
 }
 
 func (c *CacheArchiverCommand) primaryGoCloudExists() bool {
@@ -374,7 +383,12 @@ func (c *CacheArchiverCommand) primaryGoCloudExists() bool {
 	defer b.Close()
 
 	_, err = b.Attributes(ctx, objectName)
-	return err == nil
+	if err != nil {
+		logrus.WithField("object", objectName).Debugln("Primary cache object not found in remote storage")
+		return false
+	}
+	logrus.WithField("object", objectName).Debugln("Primary cache object found in remote storage")
+	return true
 }
 
 func (c *CacheArchiverCommand) uploadArchiveIfNeeded(size int64) {
