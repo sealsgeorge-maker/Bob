@@ -38,7 +38,7 @@ run:
 			Run(stepYml)
 		require.NoError(t, err)
 		assert.Equal(t, proto.StepResult_success, res.Status)
-		require.Contains(t, logs, `Running step "hello_script_legacy"`)
+		require.Contains(t, logs, `Running step name=hello_script_legacy`)
 		require.Contains(t, logs, "Hello from script_legacy")
 		require.Contains(t, logs, "Second command")
 	})
@@ -240,9 +240,9 @@ run:
 			Run(stepYml)
 		require.NoError(t, err)
 		assert.Equal(t, proto.StepResult_success, res.Status)
-		require.Contains(t, logs, `Running step "step1"`)
+		require.Contains(t, logs, `Running step name=step1`)
 		require.Contains(t, logs, "First step")
-		require.Contains(t, logs, `Running step "step2"`)
+		require.Contains(t, logs, `Running step name=step2`)
 		require.Contains(t, logs, "Second step")
 		assert.Len(t, res.SubStepResults, 2)
 	})
@@ -626,7 +626,9 @@ run:
 		assert.Equal(t, proto.StepResult_failure, res.Status)
 		require.Contains(t, logs, "before failure")
 		// exit 42 should cause errexit to trigger
-		require.NotContains(t, logs, "after failure - should not execute")
+		// `after failure - should not execute` is still display as part of the bloc of commands to run
+		// we therefore check that the whole line is the string we don't expect
+		require.NotRegexp(t, `(?m)^after failure - should not execute$`, logs)
 		// Section markers should still be present
 		require.Contains(t, logs, "section_start:")
 	})

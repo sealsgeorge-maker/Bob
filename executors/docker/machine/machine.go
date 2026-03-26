@@ -9,7 +9,6 @@ import (
 	"github.com/sirupsen/logrus"
 
 	"gitlab.com/gitlab-org/gitlab-runner/common"
-	_ "gitlab.com/gitlab-org/gitlab-runner/executors/docker" // Force to load docker executor
 	"gitlab.com/gitlab-org/gitlab-runner/referees"
 	"gitlab.com/gitlab-org/gitlab-runner/session/terminal"
 	"gitlab.com/gitlab-org/gitlab-runner/steps"
@@ -171,7 +170,7 @@ func (e *machineExecutor) GetMetricsSelector() string {
 	return refereed.GetMetricsSelector()
 }
 
-func (s *machineExecutor) Connect(ctx context.Context) (io.ReadWriteCloser, error) {
+func (s *machineExecutor) Connect(ctx context.Context) (func() (io.ReadWriteCloser, error), error) {
 	if connector, ok := s.executor.(steps.Connector); ok {
 		return connector.Connect(ctx)
 	}
@@ -187,6 +186,6 @@ func (e *machineExecutor) TerminalConnect() (terminal.Conn, error) {
 	return nil, errors.New("executor does not have terminal")
 }
 
-func init() {
-	common.RegisterExecutorProvider("docker+machine", newMachineProvider())
+func NewProvider(dockerProvider common.ExecutorProvider) common.ExecutorProvider {
+	return newMachineProvider(dockerProvider)
 }

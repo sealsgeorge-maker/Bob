@@ -1,7 +1,7 @@
 ---
 stage: Verify
 group: Runner Core
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
 title: Autoscaling GitLab CI on AWS Fargate
 ---
 
@@ -12,11 +12,8 @@ title: Autoscaling GitLab CI on AWS Fargate
 
 {{< /details >}}
 
-{{< alert type="warning" >}}
-
-The Fargate driver is community supported. GitLab Support will try to help debug problems, but offers no guarantees.
-
-{{< /alert >}}
+> [!warning]
+> The Fargate driver is community supported. GitLab Support will try to help debug problems, but offers no guarantees.
 
 The GitLab [custom executor](../../executors/custom.md) driver for
 [AWS Fargate](https://gitlab.com/gitlab-org/ci-cd/custom-executor-drivers/fargate)
@@ -44,8 +41,6 @@ For any non-public container registry, your ECS task requires either [IAM permis
 
 You can use CloudFormation or Terraform to automate the provisioning and setup of your AWS infrastructure.
 
-{{< alert type="warning" >}}
-
 CI/CD jobs use the image defined in the ECS task, rather than the value of the
 `image:` keyword in your `.gitlab-ci.yml` file. ECS doesn't allow you to
 override the image used for an ECS task.
@@ -58,13 +53,8 @@ To work around this limitation, you can:
 
 For more information, see [Get started with GitLab EKS Fargate runners in 1 hour and zero code](https://about.gitlab.com/blog/eks-fargate-runner/).
 
-{{< /alert >}}
-
-{{< alert type="warning" >}}
-
-Fargate abstracts container hosts, which limits configurability for container host properties. This affects runner workloads that require high IO to disk or network, because these properties have limited or no configurability with Fargate. Before you use GitLab Runner on Fargate, ensure runner workloads with high compute characteristics on CPU, memory, disk IO, or network IO are suitable for Fargate.
-
-{{< /alert >}}
+> [!warning]
+> Fargate abstracts container hosts, which limits configurability for container host properties. This affects runner workloads that require high IO to disk or network, because these properties have limited or no configurability with Fargate. Before you use GitLab Runner on Fargate, ensure runner workloads with high compute characteristics on CPU, memory, disk IO, or network IO are suitable for Fargate.
 
 ## Prerequisites
 
@@ -109,7 +99,7 @@ use in the ECS task definition.
 
 Now create an AWS EC2 instance. In the next step you will install GitLab Runner on it.
 
-1. Go to [https://console.aws.amazon.com/ec2/v2/home#LaunchInstanceWizard](https://console.aws.amazon.com/ec2/v2/home#LaunchInstanceWizard).
+1. Go to <https://console.aws.amazon.com/ec2/v2/home#LaunchInstanceWizard>.
 1. For the instance, select the Ubuntu Server 18.04 LTS AMI.
    The name may be different depending on the AWS region you selected.
 1. For the instance type, choose t2.micro. Select **Next: Configure Instance Details**.
@@ -256,9 +246,9 @@ Now install GitLab Runner on the Ubuntu instance.
    - If `EnablePublicIP` is set to true, the public IP of the task container is gathered to perform the SSH connection.
    - If `EnablePublicIP` is set to false:
      - The Fargate driver uses the task container's private IP. To set up a connection when set to `false`, the VPC Security Group must
-     have an inbound rule for Port 22 (SSH), where the source is the VPC CIDR.
+       have an inbound rule for Port 22 (SSH), where the source is the VPC CIDR.
      - To fetch external dependencies, provisioned AWS Fargate containers must have access to the public internet. To provide
-     public internet access for AWS Fargate containers, you can use a NAT Gateway in the VPC.
+       public internet access for AWS Fargate containers, you can use a NAT Gateway in the VPC.
 
    - The port number of the SSH server is optional. If omitted, the default SSH port (22) is used.
    - For more information about the section settings, see the [Fargate driver documentation](https://gitlab.com/gitlab-org/ci-cd/custom-executor-drivers/fargate/-/tree/master/docs#configuration).
@@ -306,17 +296,13 @@ the container image that you might use for your CI builds.
 1. Select **Create**.
 1. Select **View task definition**.
 
-{{< alert type="warning" >}}
-
-A single Fargate task may launch one or more containers.
-The Fargate driver injects the `SSH_PUBLIC_KEY` environment variable
-in containers with the `ci-coordinator` name only. You must
-have a container with this name in all task definitions used by the Fargate
-driver. The container with this name should be the one that has the
-SSH server and all GitLab Runner requirements installed, as described
-above.
-
-{{< /alert >}}
+> [!warning]
+> A single Fargate task may launch one or more containers.
+> The Fargate driver injects the `SSH_PUBLIC_KEY` environment variable
+> in containers with the `ci-coordinator` name only. You must
+> have a container with this name in all task definitions used by the Fargate
+> driver. The container with this name should be the one that has the
+> SSH server and all GitLab Runner requirements installed, as described above.
 
 Refer to the AWS [documentation](https://docs.aws.amazon.com/AmazonECS/latest/developerguide/create-task-definition.html)
 for detailed instructions on setting up and working with task definitions.
@@ -345,12 +331,9 @@ Your configuration should now be ready to use.
 1. Select **Run Pipeline**.
 1. Update the branch and any variables and select **Run Pipeline**.
 
-{{< alert type="note" >}}
-
-The `image` and `service` keywords in your `.gitlab-ci.yml` file are ignored.
-The runner only uses the values specified in the task definition.
-
-{{< /alert >}}
+> [!note]
+> The `image` and `service` keywords in your `.gitlab-ci.yml` file are ignored.
+> The runner only uses the values specified in the task definition.
 
 ## Clean up
 
@@ -423,11 +406,8 @@ the private subnet:
    - Select the security group.
    - Remove the exiting inbound rule that allows SSH access from any host.
 
-{{< alert type="warning" >}}
-
-When you remove the exiting inbound rule, you cannot use SSH to connect to the Amazon Elastic Compute Cloud instance.
-
-{{< /alert >}}
+> [!warning]
+> When you remove the exiting inbound rule, you cannot use SSH to connect to the Amazon Elastic Compute Cloud instance.
 
 For more information, see the following AWS documentation:
 

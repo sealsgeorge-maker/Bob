@@ -13,6 +13,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"gitlab.com/gitlab-org/gitlab-runner/cache/cacheconfig"
 	"gitlab.com/gitlab-org/gitlab-runner/common"
 	"gitlab.com/gitlab-org/gitlab-runner/common/buildtest"
 	"gitlab.com/gitlab-org/gitlab-runner/executors/instance"
@@ -22,6 +23,8 @@ import (
 )
 
 const integrationTestInstanceExecutor = "instance-integration-test"
+
+var runnerPath string
 
 func TestMain(m *testing.M) {
 	code := 1
@@ -37,9 +40,7 @@ func TestMain(m *testing.M) {
 	}
 	defer os.RemoveAll(targetDir)
 
-	path := buildtest.MustBuildBinary("../..", filepath.Join(targetDir, "gitlab-runner-integration"))
-
-	instance.RegisterExecutor(integrationTestInstanceExecutor, path)
+	runnerPath = buildtest.MustBuildBinary("../..", filepath.Join(targetDir, "gitlab-runner-integration"))
 
 	code = m.Run()
 }
@@ -72,7 +73,7 @@ func newRunnerConfig(t *testing.T, shell string, opts ...ssh.Option) *common.Run
 			BuildsDir: dir,
 			Executor:  integrationTestInstanceExecutor,
 			Shell:     shell,
-			Cache:     &common.CacheConfig{},
+			Cache:     &cacheconfig.Config{},
 			Autoscaler: &common.AutoscalerConfig{
 				CapacityPerInstance: 10,
 				MaxInstances:        1,
@@ -96,16 +97,17 @@ func newRunnerConfig(t *testing.T, shell string, opts ...ssh.Option) *common.Run
 }
 
 func setupAcquireBuild(t *testing.T, build *common.Build) {
-	provider := common.GetExecutorProvider(integrationTestInstanceExecutor)
+	provider := instance.NewProvider(runnerPath)
 	data, err := provider.Acquire(build.Runner)
 	require.NoError(t, err)
 
 	build.ExecutorData = data
+	build.ExecutorProvider = provider
 	t.Cleanup(func() {
 		provider.Release(build.Runner, build.ExecutorData)
 
 		if shutdownable, ok := provider.(common.ManagedExecutorProvider); ok {
-			shutdownable.Shutdown(context.Background())
+			shutdownable.Shutdown(context.Background(), nil)
 		}
 	})
 }

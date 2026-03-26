@@ -1,7 +1,7 @@
 ---
 stage: Verify
 group: Runner Core
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
 title: Security for self-managed runners
 ---
 
@@ -48,13 +48,10 @@ containers with disabled `sudo` or dropped `SETUID` and `SETGID` capabilities.
 More granular permissions can be configured in non-privileged mode via the
 `cap_add`/`cap_drop` settings.
 
-{{< alert type="warning" >}}
-
-Privileged containers in Docker have all the root capabilities of the host VM.
-For more information, check out the official Docker documentation
-on [Runtime privilege and Linux capabilities](https://docs.docker.com/engine/containers/run/#runtime-privilege-and-linux-capabilities)
-
-{{< /alert >}}
+> [!warning]
+> Privileged containers in Docker have all the root capabilities of the host VM.
+> For more information, check out the official Docker documentation
+> on [Runtime privilege and Linux capabilities](https://docs.docker.com/engine/containers/run/#runtime-privilege-and-linux-capabilities)
 
 It is **not advised** to run containers in privileged mode.
 
@@ -158,14 +155,11 @@ All needs are unique, but for a cloud environment, this could include:
 - Restricting traffic between runner virtual machines
 - Filtering access to cloud provider metadata endpoints
 
-{{< alert type="note" >}}
-
-All runners will need outbound network connectivity to
-GitLab.com or your GitLab instance.
-Most jobs will also require outbound network connectivity to
-the Internet - for dependency pulling etc.
-
-{{< /alert >}}
+> [!note]
+> All runners will need outbound network connectivity to
+> GitLab.com or your GitLab instance.
+> Most jobs will also require outbound network connectivity to
+> the Internet - for dependency pulling etc.
 
 ### Secure the runner host
 

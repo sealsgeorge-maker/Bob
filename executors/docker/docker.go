@@ -2,7 +2,9 @@ package docker
 
 import (
 	"bytes"
+	"compress/gzip"
 	"context"
+	"encoding/base64"
 	"errors"
 	"fmt"
 	"io"
@@ -58,20 +60,22 @@ const (
 	ExecutorStageCreatingServices     common.ExecutorStage = "docker_creating_services"
 	ExecutorStageCreatingUserVolumes  common.ExecutorStage = "docker_creating_user_volumes"
 	ExecutorStagePullingImage         common.ExecutorStage = "docker_pulling_image"
-)
 
-const ServiceLogOutputLimit = 64 * 1024
+	ServiceLogOutputLimit = 64 * 1024
 
-const (
 	labelServiceType = "service"
 	labelWaitType    = "wait"
-)
 
-// internalFakeTunnelHostname is an internal hostname we provide the Docker client
-// when we provide a tunnelled dialer implementation. Because we're overriding
-// the dialer, this domain should never be used by the client, but we use the
-// reserved TLD ".invalid" for safety.
-const internalFakeTunnelHostname = "http://internal.tunnel.invalid"
+	// internalFakeTunnelHostname is an internal hostname we provide the Docker client
+	// when we provide a tunnelled dialer implementation. Because we're overriding
+	// the dialer, this domain should never be used by the client, but we use the
+	// reserved TLD ".invalid" for safety.
+	internalFakeTunnelHostname = "http://internal.tunnel.invalid"
+
+	// runnerJobVarsNames is the name used to identify the all the job variables names.
+	// It is used to allow step-runner to filter these variables once the gRPC service is started
+	runnerJobVarsNames = "RUNNER_JOB_VAR_NAMES"
+)
 
 var neverRestartPolicy = container.RestartPolicy{Name: "no"}
 
@@ -115,7 +119,19 @@ type executor struct {
 
 	projectUniqRandomizedName string
 
-	dockerConn *dockerConnection
+	dockerConn      *dockerConnection
+	dockerConnector dockerConnector
+
+	logConfig container.LogConfig
+}
+
+type dockerConnector func(ctx context.Context, options common.ExecutorPrepareOptions, executor *executor) error
+
+func (dc dockerConnector) Connect(ctx context.Context, options common.ExecutorPrepareOptions, executor *executor) error {
+	if dc == nil {
+		dc = connectDocker
+	}
+	return dc(ctx, options, executor)
 }
 
 type dockerTunnel struct {
@@ -559,10 +575,8 @@ func (e *executor) createHostConfigForService(imageIsPrivileged bool, devices []
 		Binds:         e.volumesManager.Binds(),
 		ShmSize:       e.Config.Docker.ShmSize,
 		Tmpfs:         e.Config.Docker.ServicesTmpfs,
-		LogConfig: container.LogConfig{
-			Type: "json-file",
-		},
-		Init: useInit,
+		LogConfig:     e.logConfig,
+		Init:          useInit,
 	}, nil
 }
 
@@ -861,6 +875,11 @@ func (e *executor) createContainerConfig(
 	cmd []string,
 ) (*container.Config, error) {
 	labels := e.prepareContainerLabels(map[string]string{"type": containerType})
+	jobVars, err := e.prepareContainerEnvVariables()
+	if err != nil {
+		return nil, fmt.Errorf("setting job variables: %w", err)
+	}
+
 	config := &container.Config{
 		Image:        image.ID,
 		Hostname:     hostname,
@@ -873,19 +892,20 @@ func (e *executor) createContainerConfig(
 		OpenStdin:    true,
 		StdinOnce:    true,
 		Entrypoint:   e.overwriteEntrypoint(&imageDefinition),
+		Env:          jobVars.StringList(),
 	}
 
-	// We should never really need to set the environment variables on the container,
-	// as these are exported via the abstract shell.
-	//
-	// Adding these variables interferes with steps. Given this situation, when native
-	// steps is enabled, we no longer add the env vars to the container.
-	if !e.Build.UseNativeSteps() {
-		config.Env = e.Build.GetAllVariables().StringList()
-	}
-
-	// user config should only be set in build containers
+	//nolint:nestif
 	if containerType == buildContainerType {
+		if e.Build.UseNativeSteps() {
+			config.Cmd = append([]string{bootstrappedBinary, "steps", "serve"}, config.Cmd...)
+
+			// Environment variables interferes with steps. Given this situation, when
+			// native steps are enabled, we no longer add the env vars to the container.
+			config.Env = nil
+		}
+
+		// user config should only be set in build containers
 		if user, err := e.getBuildContainerUser(imageDefinition); err != nil {
 			return nil, err
 		} else {
@@ -900,6 +920,53 @@ func (e *executor) createContainerConfig(
 	}
 
 	return config, nil
+}
+
+// prepareContainerEnvVariables prepares the environment variables for the build container.
+// When native steps are enabled, it compresses the list of job variable names and adds them
+// to the environment as RUNNER_JOB_VAR_NAMES. This allows step-runner to identify and filter
+// out job variables from the OS environment, preventing environment variable size limit issues.
+//
+// The variable names are gzip-compressed to minimize the size of the RUNNER_JOB_VAR_NAMES
+// environment variable itself, which is important on systems with strict environment limits
+// (particularly Windows).
+//
+// For non-native step builds, the function returns the variables unchanged since step-runner
+// filtering is not needed.
+func (e *executor) prepareContainerEnvVariables() (spec.Variables, error) {
+	vars := e.Build.GetAllVariables()
+
+	if !e.Build.UseNativeSteps() {
+		return vars, nil
+	}
+
+	names := vars.GetAllVariableNames()
+	compressedVarNames, err := gzipString(names)
+	if err != nil {
+		return nil, fmt.Errorf("job variables names compression failed: %w", err)
+	}
+
+	v := append([]spec.Variable{}, vars...)
+	v = append(v, spec.Variable{
+		Key:   runnerJobVarsNames,
+		Value: compressedVarNames,
+	})
+
+	return v, nil
+}
+
+// gzipString compresses a string and returns the compressed string.
+func gzipString(src string) (string, error) {
+	var b bytes.Buffer
+	gz := gzip.NewWriter(&b)
+	if _, err := gz.Write([]byte(src)); err != nil {
+		return "", fmt.Errorf("writing to gzip writer: %w", err)
+	}
+	if err := gz.Close(); err != nil {
+		return "", fmt.Errorf("closing gzip writer: %w", err)
+	}
+
+	return base64.StdEncoding.EncodeToString(b.Bytes()), nil
 }
 
 func (e *executor) getBuildContainerUser(imageDefinition spec.Image) (string, error) {
@@ -992,12 +1059,10 @@ func (e *executor) createHostConfig(isBuildContainer, imageIsPrivileged bool) (*
 		Isolation:     isolation,
 		VolumeDriver:  e.Config.Docker.VolumeDriver,
 		VolumesFrom:   e.Config.Docker.VolumesFrom,
-		LogConfig: container.LogConfig{
-			Type: "json-file",
-		},
-		Tmpfs:   e.Config.Docker.Tmpfs,
-		Sysctls: e.Config.Docker.SysCtls,
-		Init:    useInit,
+		LogConfig:     e.logConfig,
+		Tmpfs:         e.Config.Docker.Tmpfs,
+		Sysctls:       e.Config.Docker.SysCtls,
+		Init:          useInit,
 	}, nil
 }
 
@@ -1041,7 +1106,7 @@ func (e *executor) removeContainer(ctx context.Context, id string) error {
 	e.disconnectNetwork(ctx, id)
 
 	options := container.RemoveOptions{
-		RemoveVolumes: true,
+		RemoveVolumes: !e.Config.Docker.VolumeKeep,
 		Force:         true,
 	}
 
@@ -1142,7 +1207,7 @@ func (e *executor) overwriteEntrypoint(image *spec.Image) []string {
 	return nil
 }
 
-func (e *executor) connectDocker(ctx context.Context, options common.ExecutorPrepareOptions) error {
+func connectDocker(ctx context.Context, options common.ExecutorPrepareOptions, e *executor) error {
 	_ = e.dockerConn.Close()
 
 	dockerConnection, err := createDockerConnection(ctx, options, e)
@@ -1341,7 +1406,16 @@ func (e *executor) Prepare(options common.ExecutorPrepareOptions) error {
 
 	e.AbstractExecutor.PrepareConfiguration(options)
 
-	err := e.connectDocker(e.Context, options)
+	var err error
+	e.logConfig, err = options.Config.Docker.GetLogConfig()
+	if err != nil {
+		return &common.BuildError{
+			Inner:         fmt.Errorf("creating docker log configuration: %w", err),
+			FailureReason: common.RunnerSystemFailure,
+		}
+	}
+
+	err = e.dockerConnector.Connect(e.Context, options, e)
 	if err != nil {
 		return err
 	}
@@ -1374,6 +1448,10 @@ func (e *executor) Prepare(options common.ExecutorPrepareOptions) error {
 	}
 
 	e.BuildLogger.Println("Using Docker executor with image", imageName, "...")
+
+	if e.Config.Docker.VolumeKeep {
+		e.BuildLogger.Warningln("volume_keep is enabled: Docker volumes will not be removed after job completion and may accumulate on disk")
+	}
 
 	err = e.createDependencies()
 	if err != nil {
@@ -1433,6 +1511,7 @@ func (e *executor) prepareHelperImage() (helperimage.Info, error) {
 		Shell:         e.Config.Shell,
 		Flavor:        e.ExpandValue(e.Config.Docker.HelperImageFlavor),
 		ProxyExec:     e.Config.IsProxyExec(),
+		Concrete:      e.Build.IsFeatureFlagOn(featureflags.UseConcrete),
 	})
 }
 
@@ -1607,9 +1686,7 @@ func (e *executor) createHostConfigForServiceHealthCheck(service *serviceInfo) *
 		RestartPolicy: neverRestartPolicy,
 		ExtraHosts:    extraHosts,
 		NetworkMode:   e.networkMode,
-		LogConfig: container.LogConfig{
-			Type: "json-file",
-		},
+		LogConfig:     e.logConfig,
 	}
 }
 

@@ -17,311 +17,11 @@ import (
 
 	clihelpers "gitlab.com/gitlab-org/golang-cli-helpers"
 
+	"gitlab.com/gitlab-org/gitlab-runner/cache/cacheconfig"
 	"gitlab.com/gitlab-org/gitlab-runner/common/spec"
 	"gitlab.com/gitlab-org/gitlab-runner/helpers/featureflags"
 	"gitlab.com/gitlab-org/gitlab-runner/helpers/process"
 )
-
-func TestCacheS3Config_AuthType(t *testing.T) {
-	tests := map[string]struct {
-		s3       CacheS3Config
-		authType S3AuthType
-	}{
-		"Everything is empty": {
-			s3: CacheS3Config{
-				ServerAddress:  "",
-				AccessKey:      "",
-				SecretKey:      "",
-				BucketName:     "name",
-				BucketLocation: "us-east-1a",
-			},
-			authType: S3AuthTypeIAM,
-		},
-		"Both AccessKey & SecretKey are empty": {
-			s3: CacheS3Config{
-				ServerAddress:  "s3.amazonaws.com",
-				AccessKey:      "",
-				SecretKey:      "",
-				BucketName:     "name",
-				BucketLocation: "us-east-1a",
-			},
-			authType: S3AuthTypeIAM,
-		},
-		"SecretKey is empty": {
-			s3: CacheS3Config{
-				ServerAddress:  "s3.amazonaws.com",
-				AccessKey:      "TOKEN",
-				SecretKey:      "",
-				BucketName:     "name",
-				BucketLocation: "us-east-1a",
-			},
-			authType: S3AuthTypeIAM,
-		},
-		"AccessKey is empty": {
-			s3: CacheS3Config{
-				ServerAddress:  "s3.amazonaws.com",
-				AccessKey:      "",
-				SecretKey:      "TOKEN",
-				BucketName:     "name",
-				BucketLocation: "us-east-1a",
-			},
-			authType: S3AuthTypeIAM,
-		},
-		"ServerAddress is empty": {
-			s3: CacheS3Config{
-				ServerAddress:  "",
-				AccessKey:      "TOKEN",
-				SecretKey:      "TOKEN",
-				BucketName:     "name",
-				BucketLocation: "us-east-1a",
-			},
-			authType: S3AuthTypeIAM,
-		},
-		"ServerAddress & AccessKey are empty": {
-			s3: CacheS3Config{
-				ServerAddress:  "",
-				AccessKey:      "",
-				SecretKey:      "TOKEN",
-				BucketName:     "name",
-				BucketLocation: "us-east-1a",
-			},
-			authType: S3AuthTypeIAM,
-		},
-		"ServerAddress & SecretKey are empty": {
-			s3: CacheS3Config{
-				ServerAddress:  "",
-				AccessKey:      "TOKEN",
-				SecretKey:      "",
-				BucketName:     "name",
-				BucketLocation: "us-east-1a",
-			},
-			authType: S3AuthTypeIAM,
-		},
-		"Nothing is empty": {
-			s3: CacheS3Config{
-				ServerAddress:  "s3.amazonaws.com",
-				AccessKey:      "TOKEN",
-				SecretKey:      "TOKEN",
-				BucketName:     "name",
-				BucketLocation: "us-east-1a",
-			},
-			authType: S3AuthTypeAccessKey,
-		},
-		"IAM set as auth type": {
-			s3: CacheS3Config{
-				ServerAddress:      "s3.amazonaws.com",
-				AccessKey:          "TOKEN",
-				SecretKey:          "TOKEN",
-				AuthenticationType: S3AuthTypeIAM,
-				BucketName:         "name",
-				BucketLocation:     "us-east-1a",
-			},
-			authType: S3AuthTypeIAM,
-		},
-		"Root credentials set as auth type": {
-			s3: CacheS3Config{
-				AccessKey:          "TOKEN",
-				SecretKey:          "TOKEN",
-				AuthenticationType: S3AuthTypeAccessKey,
-				BucketName:         "name",
-				BucketLocation:     "us-east-1a",
-			},
-			authType: S3AuthTypeAccessKey,
-		},
-		"Explicitly set but lowercase auth type": {
-			s3: CacheS3Config{
-				AccessKey:          "TOKEN",
-				SecretKey:          "TOKEN",
-				AuthenticationType: "access-key",
-				BucketName:         "name",
-				BucketLocation:     "us-east-1a",
-			},
-			authType: S3AuthTypeAccessKey,
-		},
-		"Explicitly set invalid auth type": {
-			s3: CacheS3Config{
-				AccessKey:          "TOKEN",
-				SecretKey:          "TOKEN",
-				AuthenticationType: "invalid",
-				BucketName:         "name",
-				BucketLocation:     "us-east-1a",
-			},
-			authType: "",
-		},
-	}
-
-	for name, tt := range tests {
-		t.Run(name, func(t *testing.T) {
-			assert.Equal(t, tt.s3.AuthType(), tt.authType)
-		})
-	}
-}
-
-func TestCacheS3Config_DualStack(t *testing.T) {
-	useDualStack := true
-	disableDualStack := false
-
-	tests := map[string]struct {
-		s3       CacheS3Config
-		expected bool
-	}{
-		"Dual Stack omitted": {
-			s3:       CacheS3Config{},
-			expected: true,
-		},
-		"Dual Stack set to true": {
-			s3:       CacheS3Config{DualStack: &useDualStack},
-			expected: true,
-		},
-		"Dual Stack set to false": {
-			s3:       CacheS3Config{DualStack: &disableDualStack},
-			expected: false,
-		},
-	}
-
-	for name, tt := range tests {
-		t.Run(name, func(t *testing.T) {
-			assert.Equal(t, tt.expected, tt.s3.DualStackEnabled())
-		})
-	}
-}
-
-func TestCacheS3Config_Encryption(t *testing.T) {
-	testARN := "aws:arn:::1234"
-
-	tests := map[string]struct {
-		s3                     CacheS3Config
-		expectedEncryptionType S3EncryptionType
-		expectedKeyID          string
-	}{
-		"no encryption": {
-			s3:                     CacheS3Config{},
-			expectedEncryptionType: S3EncryptionTypeNone,
-		},
-		"S3 encryption": {
-			s3:                     CacheS3Config{ServerSideEncryption: "S3"},
-			expectedEncryptionType: S3EncryptionTypeAes256,
-		},
-		"unknown encryption": {
-			s3:                     CacheS3Config{ServerSideEncryption: "BLAH"},
-			expectedEncryptionType: S3EncryptionTypeNone,
-		},
-		"AES256 encryption": {
-			s3:                     CacheS3Config{ServerSideEncryption: "aes256"},
-			expectedEncryptionType: S3EncryptionTypeAes256,
-		},
-		"KMS encryption": {
-			s3:                     CacheS3Config{ServerSideEncryption: "kms", ServerSideEncryptionKeyID: testARN},
-			expectedEncryptionType: S3EncryptionTypeKms,
-			expectedKeyID:          testARN,
-		},
-		"AWS:KMS encryption": {
-			s3:                     CacheS3Config{ServerSideEncryption: "aws:kms", ServerSideEncryptionKeyID: testARN},
-			expectedEncryptionType: S3EncryptionTypeKms,
-			expectedKeyID:          testARN,
-		},
-		"DSSE-KMS encryption": {
-			s3:                     CacheS3Config{ServerSideEncryption: "DSSE-KMS", ServerSideEncryptionKeyID: testARN},
-			expectedEncryptionType: S3EncryptionTypeDsseKms,
-			expectedKeyID:          testARN,
-		},
-		"aws:kms:dsse encryption": {
-			s3:                     CacheS3Config{ServerSideEncryption: "aws:kms:dsse", ServerSideEncryptionKeyID: testARN},
-			expectedEncryptionType: S3EncryptionTypeDsseKms,
-			expectedKeyID:          testARN,
-		},
-	}
-
-	for name, tt := range tests {
-		t.Run(name, func(t *testing.T) {
-			assert.Equal(t, tt.expectedEncryptionType, tt.s3.EncryptionType())
-			assert.Equal(t, tt.expectedKeyID, tt.s3.ServerSideEncryptionKeyID)
-		})
-	}
-}
-
-func TestCacheS3Config_Endpoint(t *testing.T) {
-	disabled := false
-
-	tests := map[string]struct {
-		s3                CacheS3Config
-		expected          string
-		expectedPathStyle bool
-	}{
-		"no server address": {
-			s3:                CacheS3Config{},
-			expected:          "",
-			expectedPathStyle: false,
-		},
-		"bad hostname": {
-			s3:                CacheS3Config{ServerAddress: "local\x00host:8080"},
-			expected:          "",
-			expectedPathStyle: false,
-		},
-		"HTTPS server address": {
-			s3:                CacheS3Config{ServerAddress: "minio.example.com:8080"},
-			expected:          "https://minio.example.com:8080",
-			expectedPathStyle: true,
-		},
-		"HTTP server address": {
-			s3:                CacheS3Config{ServerAddress: "minio.example.com:8080", Insecure: true},
-			expected:          "http://minio.example.com:8080",
-			expectedPathStyle: true,
-		},
-		"AWS us-east-2 endpoint": {
-			s3:                CacheS3Config{ServerAddress: "s3.us-east-2.amazonaws.com"},
-			expected:          "https://s3.us-east-2.amazonaws.com",
-			expectedPathStyle: false,
-		},
-		"AWS us-east-2 endpoint with bucket": {
-			s3:                CacheS3Config{ServerAddress: "my-bucket.s3.us-east-2.amazonaws.com", BucketName: "my-bucket", BucketLocation: "us-east-2"},
-			expected:          "https://my-bucket.s3.us-east-2.amazonaws.com",
-			expectedPathStyle: true,
-		},
-		"AWS FIPS endpoint": {
-			s3:                CacheS3Config{ServerAddress: "s3-fips.us-west-1.amazonaws.com"},
-			expected:          "https://s3-fips.us-west-1.amazonaws.com",
-			expectedPathStyle: false,
-		},
-		"Google endpoint": {
-			s3:                CacheS3Config{ServerAddress: "storage.googleapis.com"},
-			expected:          "https://storage.googleapis.com",
-			expectedPathStyle: false,
-		},
-		"Custom HTTPS server on standard port": {
-			s3:                CacheS3Config{ServerAddress: "minio.example.com:443", PathStyle: &disabled},
-			expected:          "https://minio.example.com",
-			expectedPathStyle: false,
-		},
-		"Custom HTTP server on standard port": {
-			s3:                CacheS3Config{ServerAddress: "minio.example.com:80", Insecure: true, PathStyle: &disabled},
-			expected:          "http://minio.example.com",
-			expectedPathStyle: false,
-		},
-		"Custom HTTPS server on HTTP port": {
-			s3:                CacheS3Config{ServerAddress: "minio.example.com:80", PathStyle: &disabled},
-			expected:          "https://minio.example.com:80",
-			expectedPathStyle: false,
-		},
-		"Custom HTTPS server with path style disabled": {
-			s3:                CacheS3Config{ServerAddress: "minio.example.com:8080", PathStyle: &disabled},
-			expected:          "https://minio.example.com:8080",
-			expectedPathStyle: false,
-		},
-	}
-
-	for name, tt := range tests {
-		t.Run(name, func(t *testing.T) {
-			assert.Equal(t, tt.expectedPathStyle, tt.s3.PathStyleEnabled())
-			if tt.expected != "" {
-				assert.Equal(t, tt.expected, tt.s3.GetEndpoint())
-				assert.Equal(t, tt.expected, tt.s3.GetEndpointURL().String())
-			} else {
-				assert.Nil(t, tt.s3.GetEndpointURL())
-			}
-		})
-	}
-}
 
 func TestConfigParse(t *testing.T) {
 	httpHeaders := []KubernetesLifecycleHTTPGetHeader{
@@ -2384,15 +2084,15 @@ func TestConfig_Masked(t *testing.T) {
 					},
 					{
 						RunnerSettings: RunnerSettings{
-							Cache: &CacheConfig{
+							Cache: &cacheconfig.Config{
 								S3: nil,
 							},
 						},
 					},
 					{
 						RunnerSettings: RunnerSettings{
-							Cache: &CacheConfig{
-								S3: &CacheS3Config{
+							Cache: &cacheconfig.Config{
+								S3: &cacheconfig.CacheS3Config{
 									AccessKey: "some access key",
 								},
 							},
@@ -2410,15 +2110,15 @@ func TestConfig_Masked(t *testing.T) {
 					},
 					{
 						RunnerSettings: RunnerSettings{
-							Cache: &CacheConfig{
+							Cache: &cacheconfig.Config{
 								S3: nil,
 							},
 						},
 					},
 					{
 						RunnerSettings: RunnerSettings{
-							Cache: &CacheConfig{
-								S3: &CacheS3Config{
+							Cache: &cacheconfig.Config{
+								S3: &cacheconfig.CacheS3Config{
 									AccessKey: "[MASKED]",
 								},
 							},
@@ -2438,15 +2138,15 @@ func TestConfig_Masked(t *testing.T) {
 					},
 					{
 						RunnerSettings: RunnerSettings{
-							Cache: &CacheConfig{
+							Cache: &cacheconfig.Config{
 								S3: nil,
 							},
 						},
 					},
 					{
 						RunnerSettings: RunnerSettings{
-							Cache: &CacheConfig{
-								S3: &CacheS3Config{
+							Cache: &cacheconfig.Config{
+								S3: &cacheconfig.CacheS3Config{
 									SecretKey: "some secret key",
 								},
 							},
@@ -2464,15 +2164,15 @@ func TestConfig_Masked(t *testing.T) {
 					},
 					{
 						RunnerSettings: RunnerSettings{
-							Cache: &CacheConfig{
+							Cache: &cacheconfig.Config{
 								S3: nil,
 							},
 						},
 					},
 					{
 						RunnerSettings: RunnerSettings{
-							Cache: &CacheConfig{
-								S3: &CacheS3Config{
+							Cache: &cacheconfig.Config{
+								S3: &cacheconfig.CacheS3Config{
 									SecretKey: "[MASKED]",
 								},
 							},
@@ -2492,15 +2192,15 @@ func TestConfig_Masked(t *testing.T) {
 					},
 					{
 						RunnerSettings: RunnerSettings{
-							Cache: &CacheConfig{
+							Cache: &cacheconfig.Config{
 								S3: nil,
 							},
 						},
 					},
 					{
 						RunnerSettings: RunnerSettings{
-							Cache: &CacheConfig{
-								S3: &CacheS3Config{
+							Cache: &cacheconfig.Config{
+								S3: &cacheconfig.CacheS3Config{
 									SessionToken: "some session token",
 								},
 							},
@@ -2518,15 +2218,15 @@ func TestConfig_Masked(t *testing.T) {
 					},
 					{
 						RunnerSettings: RunnerSettings{
-							Cache: &CacheConfig{
+							Cache: &cacheconfig.Config{
 								S3: nil,
 							},
 						},
 					},
 					{
 						RunnerSettings: RunnerSettings{
-							Cache: &CacheConfig{
-								S3: &CacheS3Config{
+							Cache: &cacheconfig.Config{
+								S3: &cacheconfig.CacheS3Config{
 									SessionToken: "[MASKED]",
 								},
 							},
@@ -2546,16 +2246,16 @@ func TestConfig_Masked(t *testing.T) {
 					},
 					{
 						RunnerSettings: RunnerSettings{
-							Cache: &CacheConfig{
+							Cache: &cacheconfig.Config{
 								GCS: nil,
 							},
 						},
 					},
 					{
 						RunnerSettings: RunnerSettings{
-							Cache: &CacheConfig{
-								GCS: &CacheGCSConfig{
-									CacheGCSCredentials: CacheGCSCredentials{
+							Cache: &cacheconfig.Config{
+								GCS: &cacheconfig.CacheGCSConfig{
+									CacheGCSCredentials: cacheconfig.CacheGCSCredentials{
 										PrivateKey: "some private key",
 									},
 								},
@@ -2574,18 +2274,48 @@ func TestConfig_Masked(t *testing.T) {
 					},
 					{
 						RunnerSettings: RunnerSettings{
-							Cache: &CacheConfig{
+							Cache: &cacheconfig.Config{
 								S3: nil,
 							},
 						},
 					},
 					{
 						RunnerSettings: RunnerSettings{
-							Cache: &CacheConfig{
-								GCS: &CacheGCSConfig{
-									CacheGCSCredentials: CacheGCSCredentials{
+							Cache: &cacheconfig.Config{
+								GCS: &cacheconfig.CacheGCSConfig{
+									CacheGCSCredentials: cacheconfig.CacheGCSCredentials{
 										PrivateKey: "[MASKED]",
 									},
+								},
+							},
+						},
+					},
+				},
+			},
+		},
+		"cache gcs universe domain": {
+			input: &Config{
+				Runners: []*RunnerConfig{
+					{
+						RunnerSettings: RunnerSettings{
+							Cache: &cacheconfig.Config{
+								GCS: &cacheconfig.CacheGCSConfig{
+									BucketName:     "test-bucket",
+									UniverseDomain: "googleapis.com",
+								},
+							},
+						},
+					},
+				},
+			},
+			expected: &Config{
+				Runners: []*RunnerConfig{
+					{
+						RunnerSettings: RunnerSettings{
+							Cache: &cacheconfig.Config{
+								GCS: &cacheconfig.CacheGCSConfig{
+									BucketName:     "test-bucket",
+									UniverseDomain: "googleapis.com",
 								},
 							},
 						},
@@ -2604,16 +2334,16 @@ func TestConfig_Masked(t *testing.T) {
 					},
 					{
 						RunnerSettings: RunnerSettings{
-							Cache: &CacheConfig{
+							Cache: &cacheconfig.Config{
 								S3: nil,
 							},
 						},
 					},
 					{
 						RunnerSettings: RunnerSettings{
-							Cache: &CacheConfig{
-								Azure: &CacheAzureConfig{
-									CacheAzureCredentials: CacheAzureCredentials{
+							Cache: &cacheconfig.Config{
+								Azure: &cacheconfig.CacheAzureConfig{
+									CacheAzureCredentials: cacheconfig.CacheAzureCredentials{
 										AccountKey: "some account key",
 									},
 								},
@@ -2632,16 +2362,16 @@ func TestConfig_Masked(t *testing.T) {
 					},
 					{
 						RunnerSettings: RunnerSettings{
-							Cache: &CacheConfig{
+							Cache: &cacheconfig.Config{
 								S3: nil,
 							},
 						},
 					},
 					{
 						RunnerSettings: RunnerSettings{
-							Cache: &CacheConfig{
-								Azure: &CacheAzureConfig{
-									CacheAzureCredentials: CacheAzureCredentials{
+							Cache: &cacheconfig.Config{
+								Azure: &cacheconfig.CacheAzureConfig{
+									CacheAzureCredentials: cacheconfig.CacheAzureCredentials{
 										AccountKey: "[MASKED]",
 									},
 								},
@@ -2937,6 +2667,54 @@ concurrent = 1
 			}
 		})
 	}
+}
+
+func TestLoadConfig_ExpandsEnvironmentVariables(t *testing.T) {
+	t.Setenv("TEST_RUNNER_URL", "https://gitlab.example.com")
+	t.Setenv("TEST_RUNNER_TOKEN_1", "glrt-token-one")
+	t.Setenv("TEST_RUNNER_TOKEN_2", "glrt-token-two")
+
+	configContent := `
+[[runners]]
+  name = "runner-1"
+  url = "$TEST_RUNNER_URL"
+  token = "${TEST_RUNNER_TOKEN_1}"
+
+[[runners]]
+  name = "runner-2"
+  url = "${TEST_RUNNER_URL}"
+  token = "$TEST_RUNNER_TOKEN_2"
+
+[[runners]]
+  name = "runner-literal"
+  url = "https://literal.example.com"
+  token = "glrt-literal-token"
+`
+
+	tempFile, err := os.CreateTemp(t.TempDir(), "test_config")
+	require.NoError(t, err)
+	defer tempFile.Close()
+
+	_, err = tempFile.WriteString(configContent)
+	require.NoError(t, err)
+
+	cfg := NewConfig()
+	err = cfg.LoadConfig(tempFile.Name())
+	require.NoError(t, err)
+
+	require.Len(t, cfg.Runners, 3)
+
+	// runner-1: both $VAR and ${VAR} syntax should work
+	assert.Equal(t, "https://gitlab.example.com", cfg.Runners[0].URL)
+	assert.Equal(t, "glrt-token-one", cfg.Runners[0].Token)
+
+	// runner-2: same expansion
+	assert.Equal(t, "https://gitlab.example.com", cfg.Runners[1].URL)
+	assert.Equal(t, "glrt-token-two", cfg.Runners[1].Token)
+
+	// runner-literal: literal values should remain unchanged
+	assert.Equal(t, "https://literal.example.com", cfg.Runners[2].URL)
+	assert.Equal(t, "glrt-literal-token", cfg.Runners[2].Token)
 }
 
 func Test_CommandLineFlags(t *testing.T) {
@@ -3594,6 +3372,140 @@ func TestConfig_Validate(t *testing.T) {
 	}
 }
 
+func TestArtifactConfig_GetUploadTimeout(t *testing.T) {
+	tests := []struct {
+		name     string
+		config   ArtifactConfig
+		expected time.Duration
+	}{
+		{
+			name:     "default timeout when nil",
+			config:   ArtifactConfig{UploadTimeout: nil},
+			expected: time.Hour,
+		},
+		{
+			name:     "custom timeout when set",
+			config:   ArtifactConfig{UploadTimeout: &[]time.Duration{30 * time.Minute}[0]},
+			expected: 30 * time.Minute,
+		},
+		{
+			name:     "zero timeout when set to zero",
+			config:   ArtifactConfig{UploadTimeout: &[]time.Duration{0}[0]},
+			expected: 0,
+		},
+		{
+			name:     "very large timeout",
+			config:   ArtifactConfig{UploadTimeout: &[]time.Duration{24 * time.Hour}[0]},
+			expected: 24 * time.Hour,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			result := tt.config.GetUploadTimeout()
+			assert.Equal(t, tt.expected, result)
+		})
+	}
+}
+
+func TestArtifactConfig_GetResponseHeaderTimeout(t *testing.T) {
+	tests := []struct {
+		name     string
+		config   ArtifactConfig
+		expected time.Duration
+	}{
+		{
+			name:     "default timeout when nil",
+			config:   ArtifactConfig{ResponseHeaderTimeout: nil},
+			expected: 10 * time.Minute,
+		},
+		{
+			name:     "custom timeout when set",
+			config:   ArtifactConfig{ResponseHeaderTimeout: &[]time.Duration{5 * time.Minute}[0]},
+			expected: 5 * time.Minute,
+		},
+		{
+			name:     "zero timeout when set to zero",
+			config:   ArtifactConfig{ResponseHeaderTimeout: &[]time.Duration{0}[0]},
+			expected: 0,
+		},
+		{
+			name:     "very large timeout",
+			config:   ArtifactConfig{ResponseHeaderTimeout: &[]time.Duration{time.Hour}[0]},
+			expected: time.Hour,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			result := tt.config.GetResponseHeaderTimeout()
+			assert.Equal(t, tt.expected, result)
+		})
+	}
+}
+
+func TestRunnerSettings_ArtifactConfig_Integration(t *testing.T) {
+	tests := []struct {
+		name           string
+		tomlConfig     string
+		expectedUpload time.Duration
+		expectedHeader time.Duration
+	}{
+		{
+			name: "default values when not specified",
+			tomlConfig: `
+				[[runners]]
+				name = "test"
+				url = "https://gitlab.example.com"
+				token = "test-token"
+			`,
+			expectedUpload: time.Hour,
+			expectedHeader: 10 * time.Minute,
+		},
+		{
+			name: "custom values when specified",
+			tomlConfig: `
+				[[runners]]
+				name = "test"
+				url = "https://gitlab.example.com"
+				token = "test-token"
+				[runners.artifact]
+				upload_timeout = "30m"
+				response_header_timeout = "5m"
+			`,
+			expectedUpload: 30 * time.Minute,
+			expectedHeader: 5 * time.Minute,
+		},
+		{
+			name: "zero values",
+			tomlConfig: `
+				[[runners]]
+				name = "test"
+				url = "https://gitlab.example.com"
+				token = "test-token"
+				[runners.artifact]
+				upload_timeout = "0s"
+				response_header_timeout = "0s"
+			`,
+			expectedUpload: 0,
+			expectedHeader: 0,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var config Config
+			err := toml.Unmarshal([]byte(tt.tomlConfig), &config)
+			require.NoError(t, err)
+			require.Len(t, config.Runners, 1)
+
+			runner := config.Runners[0]
+			assert.Equal(t, tt.expectedUpload, runner.Artifact.GetUploadTimeout())
+			assert.Equal(t, tt.expectedHeader, runner.Artifact.GetResponseHeaderTimeout())
+		})
+	}
+}
+
 func TestRunnerConfig_ValidateMachineOptionsWithName(t *testing.T) {
 	tests := map[string]struct {
 		options      []string
@@ -3659,4 +3571,185 @@ func TestParseVariable(t *testing.T) {
 func TestInvalidParseVariable(t *testing.T) {
 	_, err := parseVariable("some_other_key")
 	assert.Error(t, err)
+}
+
+func TestRunnerCredentials_SameAs(t *testing.T) {
+	tests := map[string]struct {
+		c      *RunnerCredentials
+		other  *RunnerCredentials
+		result bool
+	}{
+		"same token and same URL": {
+			c: &RunnerCredentials{
+				URL:   "https://gitlab.com",
+				Token: "token123",
+			},
+			other: &RunnerCredentials{
+				URL:   "https://gitlab.com",
+				Token: "token123",
+			},
+			result: true,
+		},
+		"same token but different URL": {
+			c: &RunnerCredentials{
+				URL:   "https://gitlab.com",
+				Token: "token123",
+			},
+			other: &RunnerCredentials{
+				URL:   "https://gitlab.example.com",
+				Token: "token123",
+			},
+			result: false,
+		},
+		"different token but same URL": {
+			c: &RunnerCredentials{
+				URL:   "https://gitlab.com",
+				Token: "token123",
+			},
+			other: &RunnerCredentials{
+				URL:   "https://gitlab.com",
+				Token: "token456",
+			},
+			result: false,
+		},
+		"different token and different URL": {
+			c: &RunnerCredentials{
+				URL:   "https://gitlab.com",
+				Token: "token123",
+			},
+			other: &RunnerCredentials{
+				URL:   "https://gitlab.example.com",
+				Token: "token456",
+			},
+			result: false,
+		},
+		"same token, first URL is wildcard *": {
+			c: &RunnerCredentials{
+				URL:   "*",
+				Token: "token123",
+			},
+			other: &RunnerCredentials{
+				URL:   "https://gitlab.com",
+				Token: "token123",
+			},
+			result: true,
+		},
+		"same token, second URL is wildcard *": {
+			c: &RunnerCredentials{
+				URL:   "https://gitlab.com",
+				Token: "token123",
+			},
+			other: &RunnerCredentials{
+				URL:   "*",
+				Token: "token123",
+			},
+			result: true,
+		},
+		"same token, both URLs are wildcard *": {
+			c: &RunnerCredentials{
+				URL:   "*",
+				Token: "token123",
+			},
+			other: &RunnerCredentials{
+				URL:   "*",
+				Token: "token123",
+			},
+			result: true,
+		},
+		"same token, first URL is empty": {
+			c: &RunnerCredentials{
+				URL:   "",
+				Token: "token123",
+			},
+			other: &RunnerCredentials{
+				URL:   "https://gitlab.com",
+				Token: "token123",
+			},
+			result: true,
+		},
+		"same token, second URL is empty": {
+			c: &RunnerCredentials{
+				URL:   "https://gitlab.com",
+				Token: "token123",
+			},
+			other: &RunnerCredentials{
+				URL:   "",
+				Token: "token123",
+			},
+			result: true,
+		},
+		"same token, both URLs are empty": {
+			c: &RunnerCredentials{
+				URL:   "",
+				Token: "token123",
+			},
+			other: &RunnerCredentials{
+				URL:   "",
+				Token: "token123",
+			},
+			result: true,
+		},
+		"same token, empty and wildcard *": {
+			c: &RunnerCredentials{
+				URL:   "",
+				Token: "token123",
+			},
+			other: &RunnerCredentials{
+				URL:   "*",
+				Token: "token123",
+			},
+			result: true,
+		},
+		"different token, first URL is wildcard *": {
+			c: &RunnerCredentials{
+				URL:   "*",
+				Token: "token123",
+			},
+			other: &RunnerCredentials{
+				URL:   "https://gitlab.com",
+				Token: "token456",
+			},
+			result: false,
+		},
+		"different token, second URL is wildcard *": {
+			c: &RunnerCredentials{
+				URL:   "https://gitlab.com",
+				Token: "token123",
+			},
+			other: &RunnerCredentials{
+				URL:   "*",
+				Token: "token456",
+			},
+			result: false,
+		},
+		"same token, URLs differ only by trailing slash": {
+			c: &RunnerCredentials{
+				URL:   "https://gitlab.com",
+				Token: "token123",
+			},
+			other: &RunnerCredentials{
+				URL:   "https://gitlab.com/",
+				Token: "token123",
+			},
+			result: false,
+		},
+		"same token, URLs differ by protocol": {
+			c: &RunnerCredentials{
+				URL:   "http://gitlab.com",
+				Token: "token123",
+			},
+			other: &RunnerCredentials{
+				URL:   "https://gitlab.com",
+				Token: "token123",
+			},
+			result: false,
+		},
+	}
+
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			result := tt.c.SameAs(tt.other)
+			assert.Equal(t, tt.result, result, "SameAs should return %v for this case", tt.result)
+		})
+	}
 }
