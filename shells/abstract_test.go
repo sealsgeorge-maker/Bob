@@ -444,6 +444,11 @@ var headerMatcher = mock.MatchedBy(func(arg string) bool {
 		MatchString(arg)
 })
 
+var checkURLMatcher = mock.MatchedBy(func(arg string) bool {
+	u, err := url.Parse(arg)
+	return err == nil && u.Scheme == "test" && u.Host == "head"
+})
+
 func localCacheFileMatcher(t *testing.T, expectedCacheDir string) any {
 	expectedCacheDir = regexp.QuoteMeta(expectedCacheDir)
 	sep := regexp.QuoteMeta(string(filepath.Separator))
@@ -489,7 +494,7 @@ func TestWriteWritingArchiveCache(t *testing.T) {
 				"--url", mock.Anything,
 				"--header", headerMatcher,
 				"--header", headerMatcher,
-				"--check-url", mock.Anything,
+				"--check-url", checkURLMatcher,
 			},
 		},
 		"GoCloud cache": {
