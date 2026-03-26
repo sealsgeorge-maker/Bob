@@ -193,10 +193,11 @@ func testSecretsIntegrationVault(t *testing.T, repo string, args ...string) {
 	}
 
 	opts := &docker.DockerClusterOptions{
-		ImageRepo: repo,
-		ImageTag:  "latest",
-		Args:      args,
-		Storage:   &inmemTestStorage{},
+		ImageRepo:  repo,
+		ImageTag:   "latest",
+		Args:       args,
+		Storage:    &inmemTestStorage{},
+		HADisabled: true,
 
 		ClusterOptions: testcluster.ClusterOptions{
 			ClusterName: strings.ReplaceAll(t.Name(), "/", "-"),
@@ -217,13 +218,6 @@ func testSecretsIntegrationVault(t *testing.T, repo string, args ...string) {
 		},
 	}
 
-	// We set a very short timeout here: this context is only used for
-	// leadership checks, which will always fail if the cluster is not
-	// HA-enabled. This lets us skip out early without waiting for the
-	// cluster to elect a leader.
-	//
-	// This is a workaround until https://github.com/openbao/openbao/pull/1738
-	// is merged and is updated in our go.mod.
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 
