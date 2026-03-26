@@ -185,6 +185,27 @@ func (c *CacheExtractorCommand) handlePresignedURL() error {
 	return c.downloadAndSaveCache(resp.Body, date, etag, cleanedURL, contentLength, headersToCacheMetadata(resp.Header))
 }
 
+// resolveGoCloudSource opens the alternate GoCloud bucket (if configured) and selects between
+// primary and alternate based on availability and timestamp. Returns the selected bucket,
+// object name, GoCloud URL, and a cleanup function to close the alternate bucket if opened.
+func (c *CacheExtractorCommand) resolveGoCloudSource(ctx context.Context, primaryBucket *blob.Bucket, objectName string) (*blob.Bucket, string, string, func()) {
+	altB, altObjectName, altErr := c.openAlternateGoCloudBucket(ctx)
+	if altErr != nil {
+		logrus.WithError(altErr).Warningln("Failed to open alternate GoCloud cache bucket")
+		return primaryBucket, objectName, c.GoCloudURL, func() {}
+	}
+	if altB == nil {
+		return primaryBucket, objectName, c.GoCloudURL, func() {}
+	}
+
+	selectedBucket, selectedObjectName := c.selectGoCloudSource(ctx, primaryBucket, objectName, altB, altObjectName)
+	selectedGoCloudURL := c.GoCloudURL
+	if selectedBucket != primaryBucket {
+		selectedGoCloudURL = c.AlternateGoCloudURL
+	}
+	return selectedBucket, selectedObjectName, selectedGoCloudURL, func() { _ = altB.Close() }
+}
+
 // openAlternateGoCloudBucket parses c.AlternateGoCloudURL, opens the bucket, and returns the bucket
 // and object name. Returns nil bucket (and no error) when AlternateGoCloudURL is not set.
 func (c *CacheExtractorCommand) openAlternateGoCloudBucket(ctx context.Context) (*blob.Bucket, string, error) {
@@ -265,19 +286,8 @@ func (c *CacheExtractorCommand) handleGoCloudURL() error {
 	}
 	defer b.Close()
 
-	selectedBucket := b
-	selectedObjectName := objectName
-	selectedGoCloudURL := c.GoCloudURL
-
-	if altB, altObjectName, altErr := c.openAlternateGoCloudBucket(ctx); altErr != nil {
-		logrus.WithError(altErr).Warningln("Failed to open alternate GoCloud cache bucket")
-	} else if altB != nil {
-		defer altB.Close()
-		selectedBucket, selectedObjectName = c.selectGoCloudSource(ctx, b, objectName, altB, altObjectName)
-		if selectedBucket != b {
-			selectedGoCloudURL = c.AlternateGoCloudURL
-		}
-	}
+	selectedBucket, selectedObjectName, selectedGoCloudURL, cleanup := c.resolveGoCloudSource(ctx, b, objectName)
+	defer cleanup()
 
 	attrs, err := selectedBucket.Attributes(ctx, selectedObjectName)
 	if err != nil {
