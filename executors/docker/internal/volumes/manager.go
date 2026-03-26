@@ -138,7 +138,7 @@ func (m *manager) addCacheVolume(ctx context.Context, volume *parser.Volume) err
 	// disable cache for automatic container cache,
 	// but leave it for host volumes (they are shared on purpose)
 	if m.config.DisableCache {
-		m.logger.Debugln("Cache containers feature is disabled, creating non-reusable volume")
+		m.logger.Debugln(fmt.Sprintf("Cache containers feature is disabled, creating non-reusable volume for %q", volume.Destination))
 
 		volumeName, err := m.createCacheVolume(ctx, volume.Destination, false)
 		if err != nil {
