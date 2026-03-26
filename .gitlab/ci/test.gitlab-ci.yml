@@ -285,3 +285,11 @@ windows 21H2 integration tests:
     - "clone test repo"
     - "prepare done"
     - "prebuilt helper images windows 2022"
+
+logging-field-validator:
+  stage: test
+  extends:
+    - .no_dependencies
+    - .rules:merge_request_pipelines:no_docs
+  script:
+    - go run gitlab.com/gitlab-org/labkit/v2/cmd/validate-log-fields .
