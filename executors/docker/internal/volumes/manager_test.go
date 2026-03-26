@@ -154,6 +154,7 @@ func TestDefaultManager_CreateUserVolumes_CacheVolume_Disabled(t *testing.T) {
 		parsedVolume  *parser.Volume
 		basePath      string
 		temporaryName string
+		protected     bool
 
 		expectedVolumeCreateOpts *volume.CreateOptions
 		expectedBindings         []string
@@ -227,6 +228,29 @@ func TestDefaultManager_CreateUserVolumes_CacheVolume_Disabled(t *testing.T) {
 			expectedBindings: []string{existingBinding},
 			expectedError:    NewErrVolumeAlreadyDefined("/duplicated"),
 		},
+		"volume is root": {
+			volume:           "/",
+			parsedVolume:     &parser.Volume{Destination: "/"},
+			temporaryName:    "temporary",
+			expectedBindings: []string{existingBinding},
+			expectedError:    errDirectoryIsRootPath,
+		},
+		"protected": {
+			volume:        "some-volume",
+			parsedVolume:  &parser.Volume{Destination: "some-volume"},
+			basePath:      "/some/base/path",
+			temporaryName: "some-temporary",
+			protected:     true,
+			expectedVolumeCreateOpts: testVolumeCreatOpts("some-temporary-cache-804b0f6b0d757899a37145f9d7f3848e-protected", map[string]string{
+				"destination": "/some/base/path/some-volume",
+				"protected":   "true",
+			}),
+			expectedBindings: []string{
+				existingBinding,
+				"some-temporary-cache-804b0f6b0d757899a37145f9d7f3848e-protected:/some/base/path/some-volume",
+			},
+			expectedTemporary: []string{"some-temporary-cache-804b0f6b0d757899a37145f9d7f3848e-protected"},
+		},
 	}
 
 	for testName, testCase := range testCases {
@@ -235,6 +259,7 @@ func TestDefaultManager_CreateUserVolumes_CacheVolume_Disabled(t *testing.T) {
 				BasePath:      testCase.basePath,
 				DisableCache:  true,
 				TemporaryName: testCase.temporaryName,
+				Protected:     testCase.protected,
 			}
 
 			m := newDefaultManager(t, config)
@@ -265,10 +290,10 @@ func TestDefaultManager_CreateUserVolumes_CacheVolume_Disabled(t *testing.T) {
 			err = m.Create(t.Context(), testCase.volume)
 			if testCase.expectedError != nil {
 				assert.ErrorIs(t, err, testCase.expectedError)
-				return
+			} else {
+				assert.NoError(t, err)
 			}
 
-			assert.NoError(t, err)
 			assert.Equal(t, testCase.expectedBindings, m.Binds())
 			assert.Equal(t, testCase.expectedTemporary, m.temporaryVolumes)
 		})
@@ -509,6 +534,73 @@ func TestDefaultManager_CreateUserVolumes_CacheVolume_VolumeBased_WithError(t *t
 
 	err := m.Create(t.Context(), "volume")
 	assert.ErrorIs(t, err, testErr)
+}
+
+func TestDefaultManager_CreateUserVolumes_CacheVolume_Disabled_WithError(t *testing.T) {
+	testErr := errors.New("test-error")
+	config := ManagerConfig{
+		BasePath:      "/builds/project",
+		TemporaryName: "temporary",
+		DisableCache:  true,
+	}
+
+	m := newDefaultManager(t, config)
+	volumeParser := addUnixParser(t, m)
+	mClient := docker.NewMockClient(t)
+	m.client = mClient
+
+	expectedCreateOpts := testVolumeCreatOpts("temporary-cache-f69aef9fb01e88e6213362a04877452d", map[string]string{
+		"destination": "/builds/project/volume",
+	})
+	mClient.
+		On("VolumeCreate", mock.Anything, *expectedCreateOpts).
+		Return(volume.Volume{}, testErr).
+		Once()
+
+	volumeParser.On("ParseVolume", "volume").
+		Return(&parser.Volume{Destination: "volume"}, nil).
+		Once()
+
+	err := m.Create(t.Context(), "volume")
+	assert.ErrorIs(t, err, testErr)
+	assert.Empty(t, m.Binds())
+	assert.Empty(t, m.temporaryVolumes)
+}
+
+func TestDefaultManager_CreateUserVolumes_CacheVolume_Disabled_TracksTemporaryVolumesForCleanup(t *testing.T) {
+	config := ManagerConfig{
+		BasePath:      "/builds/project",
+		TemporaryName: "temporary",
+		DisableCache:  true,
+	}
+
+	m := newDefaultManager(t, config)
+	volumeParser := addUnixParser(t, m)
+	mClient := docker.NewMockClient(t)
+	m.client = mClient
+
+	createOpts := testVolumeCreatOpts("temporary-cache-f69aef9fb01e88e6213362a04877452d", map[string]string{
+		"destination": "/builds/project/volume",
+	})
+
+	volumeParser.On("ParseVolume", "volume").
+		Return(&parser.Volume{Destination: "volume"}, nil).Once()
+
+	mClient.On("VolumeCreate", mock.Anything, *createOpts).
+		Return(volume.Volume{Name: createOpts.Name}, nil).Once()
+	mClient.On("VolumeRemove", mock.Anything, createOpts.Name, true).
+		Return(nil).Once()
+
+	err := m.Create(t.Context(), "volume")
+	require.NoError(t, err)
+
+	assert.Equal(t, []string{createOpts.Name}, m.temporaryVolumes)
+	assert.Equal(t, []string{
+		createOpts.Name + ":/builds/project/volume",
+	}, m.Binds())
+
+	err = m.RemoveTemporary(t.Context())
+	assert.NoError(t, err)
 }
 
 func TestDefaultManager_CreateUserVolumes_ParserError(t *testing.T) {
