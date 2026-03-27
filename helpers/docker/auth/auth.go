@@ -27,8 +27,8 @@ import (
 const (
 	// DefaultDockerRegistry is the name of the index
 	DefaultDockerRegistry        = "docker.io"
-	ConfigSourceNameUserVariable = "$DOCKER_AUTH_CONFIG"
-	ConfigSourceNameJobPayload   = "job payload (GitLab Registry)"
+	configSourceNameUserVariable = "$DOCKER_AUTH_CONFIG"
+	configSourceNameJobPayload   = "job payload (GitLab Registry)"
 )
 
 var (
@@ -188,13 +188,13 @@ func (r Resolver) AllConfigs(
 func getUserConfiguration(dockerAuthConfig string) (string, []types.AuthConfig, error) {
 	authConfigs, err := readConfigsFromReader(bytes.NewBufferString(dockerAuthConfig))
 	if err != nil {
-		return ConfigSourceNameUserVariable, nil, err
+		return configSourceNameUserVariable, nil, err
 	}
 	if authConfigs == nil {
 		return "", nil, nil
 	}
 
-	return ConfigSourceNameUserVariable, authConfigs, nil
+	return configSourceNameUserVariable, authConfigs, nil
 }
 
 func (r Resolver) getHomeDirConfiguration(username string) (string, []types.AuthConfig, error) {
@@ -239,7 +239,7 @@ func getBuildConfiguration(credentials []spec.Credentials) (string, []types.Auth
 		})
 	}
 
-	return ConfigSourceNameJobPayload, authConfigs, nil
+	return configSourceNameJobPayload, authConfigs, nil
 }
 
 // normalizeImageRef takes a raw image reference and normalizes it:

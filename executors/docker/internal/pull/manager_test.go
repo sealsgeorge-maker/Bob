@@ -23,7 +23,6 @@ import (
 	"gitlab.com/gitlab-org/gitlab-runner/common/buildlogger"
 	"gitlab.com/gitlab-org/gitlab-runner/common/spec"
 	"gitlab.com/gitlab-org/gitlab-runner/helpers/docker"
-	"gitlab.com/gitlab-org/gitlab-runner/helpers/docker/auth"
 )
 
 func TestNewDefaultManager(t *testing.T) {
@@ -885,7 +884,7 @@ func TestResolveAuthConfigForImageWarnsMissingCredentialHelper(t *testing.T) {
 	loggerMock := newMockPullLogger(t)
 	loggerMock.On("Debugln", mock.Anything, mock.Anything, mock.Anything).Maybe()
 	loggerMock.On("Warningln", mock.MatchedBy(func(msg string) bool {
-		return strings.Contains(msg, auth.ConfigSourceNameUserVariable) &&
+		return strings.Contains(msg, "$DOCKER_AUTH_CONFIG") &&
 			strings.Contains(msg, "Credentials from this source will not be used")
 	})).Once()
 

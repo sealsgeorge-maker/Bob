@@ -158,7 +158,7 @@ func TestGetConfigForImage(t *testing.T) {
 			checks: func(t *testing.T, result *RegistryInfo, err error, homeDir string, logger *fakeLogger) {
 				expectedResult := &RegistryInfo{
 					Path:       "registry.gitlab.tld:1234",
-					Source:     ConfigSourceNameJobPayload,
+					Source:     configSourceNameJobPayload,
 					AuthConfig: registryGitlabConfig,
 				}
 				assert.NoError(t, err)
@@ -176,7 +176,7 @@ func TestGetConfigForImage(t *testing.T) {
 			checks: func(t *testing.T, result *RegistryInfo, err error, homeDir string, logger *fakeLogger) {
 				expectedResult := &RegistryInfo{
 					Path:       "registry.gitlab.tld:1234",
-					Source:     ConfigSourceNameJobPayload,
+					Source:     configSourceNameJobPayload,
 					AuthConfig: registryGitlabConfig,
 				}
 				assert.NoError(t, err)
@@ -195,7 +195,7 @@ func TestGetConfigForImage(t *testing.T) {
 			checks: func(t *testing.T, result *RegistryInfo, err error, homeDir string, logger *fakeLogger) {
 				expectedResult := &RegistryInfo{
 					Path:       "registry.domain.tld:5005",
-					Source:     ConfigSourceNameUserVariable,
+					Source:     configSourceNameUserVariable,
 					AuthConfig: registryDomain1Config,
 				}
 				assert.NoError(t, err)
@@ -213,7 +213,7 @@ func TestGetConfigForImage(t *testing.T) {
 			checks: func(t *testing.T, result *RegistryInfo, err error, homeDir string, logger *fakeLogger) {
 				expectedResult := &RegistryInfo{
 					Path:       "registry.domain.tld:5005",
-					Source:     ConfigSourceNameUserVariable,
+					Source:     configSourceNameUserVariable,
 					AuthConfig: registryDomain1Config,
 				}
 				assert.NoError(t, err)
@@ -236,7 +236,7 @@ func TestGetConfigForImage(t *testing.T) {
 
 				expectedResult := &RegistryInfo{
 					Path:       "registry2.domain.tld:5005",
-					Source:     ConfigSourceNameUserVariable,
+					Source:     configSourceNameUserVariable,
 					AuthConfig: authConfig,
 				}
 				assert.NoError(t, err)
@@ -255,7 +255,7 @@ func TestGetConfigForImage(t *testing.T) {
 				authConfig.ServerAddress = "registry2.domain.tld:5005/image/name:version"
 				expectedResult := &RegistryInfo{
 					Path:       "registry2.domain.tld:5005/image/name",
-					Source:     ConfigSourceNameUserVariable,
+					Source:     configSourceNameUserVariable,
 					AuthConfig: authConfig,
 				}
 				assert.NoError(t, err)
@@ -326,7 +326,7 @@ func TestGetConfigForImage(t *testing.T) {
 				logger.ExpectLogs(t, nil)
 				require.Len(t, logger.warningLogs, 1)
 				warnMsg := fmt.Sprint(logger.warningLogs[0]...)
-				assert.Contains(t, warnMsg, ConfigSourceNameUserVariable)
+				assert.Contains(t, warnMsg, configSourceNameUserVariable)
 				assert.Contains(t, warnMsg, "nonexistent-helper")
 			},
 		},
@@ -339,7 +339,7 @@ func TestGetConfigForImage(t *testing.T) {
 				logger.ExpectLogs(t, nil)
 				require.Len(t, logger.warningLogs, 1)
 				warnMsg := fmt.Sprint(logger.warningLogs[0]...)
-				assert.Contains(t, warnMsg, ConfigSourceNameUserVariable)
+				assert.Contains(t, warnMsg, configSourceNameUserVariable)
 				assert.Contains(t, warnMsg, "nonexistent-helper")
 			},
 		},
@@ -504,7 +504,7 @@ func TestResolver_AllConfigs(t *testing.T) {
 	assert.Equal(t, RegistryInfos{
 		{
 			Path:   "registry.domain.tld:5005",
-			Source: ConfigSourceNameUserVariable,
+			Source: configSourceNameUserVariable,
 			AuthConfig: types.AuthConfig{
 				Username:      "test_user_1",
 				Password:      "test_password_1",
@@ -522,7 +522,7 @@ func TestResolver_AllConfigs(t *testing.T) {
 		},
 		{
 			Path:   "registry.gitlab.tld:1234",
-			Source: ConfigSourceNameJobPayload,
+			Source: configSourceNameJobPayload,
 			AuthConfig: types.AuthConfig{
 				Username:      "test_user_3",
 				Password:      "test_password_3",
