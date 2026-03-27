@@ -403,12 +403,13 @@ job:
     WSL_UTF8: "1"
 ```
 
-### The display resolution is limited to 1024x768
+### Display resolution is limited to 1024x768
 
-When you run CI/CD Jobs on Windows with Runner executed as a system service, the display resolution is limited to 1024x768.
-This is due to the "Session 0 isolation" feature of Windows. [Read more about Session 0 Isolation](https://learn.microsoft.com/en-us/previous-versions/bb756986(v=msdn.10)?redirectedfrom=MSDN)
+When you run CI/CD Jobs on Windows with GitLab Runner as a system service, the display resolution is limited to 1024x768.
+This issue is due to Windows Session 0 isolation. For more information, see
+[Session 0 Isolation](https://learn.microsoft.com/en-us/previous-versions/bb756986(v=msdn.10)?redirectedfrom=MSDN).
 
-To verify this is the case for you, run the following PowerShell script in a job:
+To verify session and display resolution, run the following PowerShell script in a job:
 
 ```powershell
 echo "Current session:"
