@@ -69,8 +69,8 @@ func (ri *RegistryInfos) Append(newInfo RegistryInfo) error {
 }
 
 type Logger interface {
-	Debugln(args ...interface{})
-	Warningln(args ...interface{})
+	Debugln(args ...any)
+	Warningln(args ...any)
 }
 
 // the parent directory of a path or ""
