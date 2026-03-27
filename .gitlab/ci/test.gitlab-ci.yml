@@ -292,4 +292,6 @@ logging-field-validator:
     - .no_dependencies
     - .rules:merge_request_pipelines:no_docs
   script:
+    # Required because validate-log-fields is not used anywhere else in the project
+    - go get gitlab.com/gitlab-org/labkit/v2/cmd/validate-log-fields
     - go run gitlab.com/gitlab-org/labkit/v2/cmd/validate-log-fields .
