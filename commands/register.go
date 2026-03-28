@@ -250,7 +250,7 @@ func (s *RegisterCommand) verifyRunner() {
 	// an authentication token. This allows for an easier transition for users by simply replacing the
 	// registration token with the new authentication token.
 	result := s.network.VerifyRunner(s.RunnerConfig, s.SystemID)
-	if result == nil {
+	if result == nil || result.ID == 0 {
 		logrus.Panicln("Failed to verify the runner.")
 	}
 	s.ID = result.ID

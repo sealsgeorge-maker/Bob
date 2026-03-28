@@ -408,9 +408,11 @@ func (n *GitLabClient) VerifyRunner(runner common.RunnerConfig, systemID string)
 		&request,
 		&response,
 	)
+	usedLegacyPath := false
 	if result == -1 {
 		// if server is not able to return JSON, let's try plain text (the legacy response format)
 		runner.Log().Warningln("Verifying runner... server returned non-JSON response, falling back to legacy plain-text verification")
+		usedLegacyPath = true
 		//nolint:bodyclose
 		// body is closed with closeResponseBody function call
 		result, statusText, resp = n.doJSON(
@@ -436,6 +438,15 @@ func (n *GitLabClient) VerifyRunner(runner common.RunnerConfig, systemID string)
 		} else {
 			logger.Println("Verifying runner...", "is alive")
 		}
+
+		// When the legacy path was used the response struct is not populated (ID=0).
+		// For runner authentication tokens (glrt-*) the caller needs a valid ID,
+		// so treat this as a failed verification and let the caller retry.
+		if usedLegacyPath && response.ID == 0 && TokenIsCreatedRunnerToken(runner.Token) {
+			logger.Warningln("Verifying runner... legacy fallback did not return a runner ID; verification cannot be completed")
+			return nil
+		}
+
 		return &response
 	case http.StatusForbidden:
 		if TokenIsCreatedRunnerToken(runner.Token) {

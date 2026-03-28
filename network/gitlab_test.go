@@ -626,7 +626,8 @@ func TestVerifyRunnerOnLegacyServer(t *testing.T) {
 			name:               "valid glrt token",
 			token:              validGlrtToken,
 			url:                s.URL,
-			expectedLog:        `level=info msg="Verifying runner... is valid"`,
+			expectedNil:        true,
+			expectedLog:        "legacy fallback did not return a runner ID",
 			expectedWarningLog: "falling back to legacy plain-text verification",
 		},
 		{
