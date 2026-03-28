@@ -283,9 +283,13 @@ func (e *executor) getCIJobServicesEnv() spec.Variable {
 	for _, service := range e.Build.Services {
 		var variables map[string]string
 		if len(service.Variables) > 0 {
+			allVars := append(spec.Variables(nil), e.Build.GetAllVariables()...)
+			allVars = append(allVars, service.Variables...)
+			expanded := allVars.Expand()
+
 			variables = make(map[string]string, len(service.Variables))
 			for _, v := range service.Variables {
-				variables[v.Key] = v.Value
+				variables[v.Key] = expanded.Value(v.Key)
 			}
 		}
 		services = append(services, jsonService{
@@ -411,6 +415,7 @@ func NewProvider(runnerCommandPath string) common.ExecutorProvider {
 	featuresUpdater := func(features *common.FeaturesInfo) {
 		features.Variables = true
 		features.Shared = true
+		features.ServiceVariables = true
 	}
 
 	return executors.DefaultExecutorProvider{

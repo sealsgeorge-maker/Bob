@@ -1148,6 +1148,26 @@ func TestExecutor_ServicesEnv(t *testing.T) {
 				},
 			),
 		},
+		"exposes masked variable value in plain text": {
+			config: runnerConfig,
+			adjustExecutor: adjustExecutorServices(spec.Services{
+				{
+					Name: "redis:latest",
+					Variables: spec.Variables{
+						{Key: "REDIS_PASSWORD", Value: "supersecret", Masked: true},
+					},
+				},
+			}),
+			assertCommandFactory: assertEnvValue(
+				[]jsonService{
+					{
+						Name:      "redis:latest",
+						Alias:     "",
+						Variables: map[string]string{"REDIS_PASSWORD": "supersecret"},
+					},
+				},
+			),
+		},
 		"does not create env CI_JOB_SERVICES": {
 			config:               runnerConfig,
 			adjustExecutor:       adjustExecutorServices(spec.Services{}),
