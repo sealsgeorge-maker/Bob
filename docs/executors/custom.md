@@ -140,13 +140,13 @@ The example above sets the `CUSTOM_ENV_CI_JOB_SERVICES` environment variable wit
 
 Each service object in the JSON array has the following fields:
 
-| Field | Type | Description |
-|-------|------|-------------|
-| `name` | string | The image name of the service. |
-| `alias` | string | The first alias defined for the service, or an empty string if none. |
-| `entrypoint` | array or null | Override for the container entrypoint, or `null` if not set. |
-| `command` | array or null | Override for the container command, or `null` if not set. |
-| `variables` | object | Key-value map of variables defined for the service. Omitted if no variables are defined. |
+| Field        | Type          | Description                                                                              |
+|--------------|---------------|------------------------------------------------------------------------------------------|
+| `name`       | string        | Service image name.                                                                      |
+| `alias`      | string        | First alias defined for the service. Empty string if none.                               |
+| `entrypoint` | array or null | Container entrypoint override. `null` if not set.                                        |
+| `command`    | array or null | Container command override. `null` if not set.                                           |
+| `variables`  | object        | Key-value map of variables defined for the service. Omitted if no variables are defined. |
 
 ### Config
 
