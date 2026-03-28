@@ -25,7 +25,7 @@ builds in different environments. The following executors receive active develop
 > and Instance executors use fleeting. We recommend migrating to one of these executors to take advantage
 > of the full range of GitLab Runner capabilities.
 
-If you are not sure about which executor to select, see [Selecting the executor](#selecting-the-executor).
+If you are not sure about which executor to select, see [selecting the executor](#selecting-the-executor).
 
 For more information about features supported by each executor, see the [compatibility chart](#compatibility-chart).
 
@@ -41,7 +41,7 @@ feature development.
 
 These executors are locked and we are no longer developing or accepting
 new ones. For more information, see
-[Contributing new executors](https://gitlab.com/gitlab-org/gitlab-runner/blob/main/CONTRIBUTING.md#contributing-new-executors).
+[contributing new executors](https://gitlab.com/gitlab-org/gitlab-runner/blob/main/CONTRIBUTING.md#contributing-new-executors).
 
 ## Prerequisites for non-Docker executors
 
