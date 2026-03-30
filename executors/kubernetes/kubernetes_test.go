@@ -216,7 +216,7 @@ func testVolumeMountsFeatureFlag(t *testing.T, featureFlagName string, featureFl
 									SubPath:   "subpath",
 								},
 							},
-							NFSs: []common.KubernetesNFS{
+							NFSVolumes: []common.KubernetesNFS{
 								{Name: "NFS", MountPath: "/path/to/whatever"},
 								{
 									Name:      "NFS-subpath",
@@ -589,7 +589,7 @@ func testVolumesFeatureFlag(t *testing.T, featureFlagName string, featureFlagVal
 									VolumeAttributes: map[string]string{"key": "value"},
 								},
 							},
-							NFSs: []common.KubernetesNFS{
+							NFSVolumes: []common.KubernetesNFS{
 								{Name: "nfs", MountPath: "/path/to/nfs", Path: "/path/in/nfs", ReadOnly: false, Server: "foo.bar.com"},
 								{
 									Name:      "nfs-subpath",
