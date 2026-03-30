@@ -1,0 +1,61 @@
+# CI image: ships Go 1.25.7 + golangci-lint 2.7.2 pre-baked — the two
+# heaviest setup dependencies are already in the image, so setup_script
+# only needs to handle Node.js.
+#
+# Update this tag when go.mod or GOLANGLINT_VERSION in the Makefile changes.
+image: registry.gitlab.com/gitlab-org/ci-cd/runner-tools/runner-linters:2.7.2-go1.25.7
+
+setup_script:
+  # Prevent Go from auto-downloading a newer toolchain even if go.mod requests one.
+  - export GOTOOLCHAIN=local
+
+  # Route Go module downloads into the project directory so the cache archiver
+  # can reach them. The default $GOPATH/pkg/mod is outside the build dir and is
+  # silently skipped by the runner cache archiver (paths must be relative to the
+  # project directory to be archived).
+  - export GOMODCACHE="${CI_PROJECT_DIR}/.cache/gomod"
+
+  # Install Node.js into .cache/node/ — a project-relative path the cache
+  # archiver can reach. The version check skips the download on a cache hit.
+  - NODE_VERSION=20.20.0
+  - NODE_SHA256=92dfd59fb4837230abba5d6dd717b882ca897e22fde2f9268e1aac2c4bde0f5b
+  - NODE_DIR="${CI_PROJECT_DIR}/.cache/node"
+  - |
+    if ! "${NODE_DIR}/bin/node" --version 2>/dev/null | grep -qF "v${NODE_VERSION}"; then
+      echo "Installing Node.js ${NODE_VERSION}..."
+      curl -fsSL "https://nodejs.org/dist/v${NODE_VERSION}/node-v${NODE_VERSION}-linux-x64.tar.gz" -o /tmp/node.tar.gz
+      echo "${NODE_SHA256}  /tmp/node.tar.gz" | sha256sum -c -
+      rm -rf "${NODE_DIR}"
+      mkdir -p "${NODE_DIR}"
+      tar -xzf /tmp/node.tar.gz -C "${NODE_DIR}" --strip-components=1
+      rm /tmp/node.tar.gz
+    fi
+  - export PATH="${NODE_DIR}/bin:${PATH}"
+  - node --version && npm --version
+
+  # Route npm global installs (duo-cli) into the project cache dir.
+  - npm config set prefix "${CI_PROJECT_DIR}/.cache/npm-global"
+  - export PATH="${CI_PROJECT_DIR}/.cache/npm-global/bin:${PATH}"
+
+cache:
+  key:
+    files:
+      - go.sum
+    prefix: gitlab-runner-duo-v2
+  paths:
+    - .cache/node/        # Node.js runtime — version-checked, skips download on hit
+    - .cache/gomod/       # Go module cache (GOMODCACHE redirected here)
+    - .cache/npm-global/  # duo-cli and other global npm packages
+    - .tmp/               # make tools: golangci-lint, mockery, etc.
+    - tmp/                # make development_setup: test git fixtures
+
+network_policy:
+  include_recommended_allowed: true  # allows access to gitlab.com (needed for make development_setup)
+  allowed_domains:
+    - proxy.golang.org
+    - sum.golang.org
+    - storage.googleapis.com
+    - github.com
+    - objects.githubusercontent.com
+    - nodejs.org
+    - registry.npmjs.org  # required for duo-cli npm package installation
