@@ -148,6 +148,53 @@ func setupProcessMocks(t *testing.T) (*process.MockKillWaiter, *process.MockComm
 	}
 }
 
+// TestExecutor_Run_ExitCodeWiring verifies that when a process exits with a
+// non-zero code, both ExitCode and the Inner error message on the returned
+// BuildError reflect the normalized exit code — not the raw unsigned value.
+func TestExecutor_Run_ExitCodeWiring(t *testing.T) {
+	mProcessKillWaiter, mCmd, cleanup := setupProcessMocks(t)
+	defer cleanup()
+
+	// &exec.ExitError{} has a nil ProcessState, so ExitCode() returns -1.
+	// NormalizeExitCode(-1) is also -1, so Inner must read "exit status -1".
+	exitErr := &exec.ExitError{}
+	waitCalled := make(chan time.Time)
+	mCmd.On("Start").Return(nil).Once()
+	mCmd.On("Wait").Run(func(args mock.Arguments) {
+		close(waitCalled)
+	}).Return(exitErr).Once()
+	_ = mProcessKillWaiter
+
+	shellstest.OnEachShell(t, func(t *testing.T, shell string) {
+		executor := executor{
+			AbstractExecutor: executors.AbstractExecutor{
+				Build: &common.Build{
+					Job:    spec.Job{},
+					Runner: &common.RunnerConfig{},
+				},
+				BuildShell: &common.ShellConfiguration{
+					Command: shell,
+				},
+			},
+		}
+
+		cmd := common.ExecutorCommand{
+			Script:     "echo hello",
+			Predefined: false,
+			Context:    t.Context(),
+		}
+
+		err := executor.Run(cmd)
+
+		var buildErr *common.BuildError
+		require.ErrorAs(t, err, &buildErr)
+		assert.Equal(t, -1, buildErr.ExitCode,
+			"ExitCode must be the normalized exit code")
+		assert.Equal(t, "exit status -1", buildErr.Inner.Error(),
+			"Inner error message must use normalized exit code")
+	})
+}
+
 func TestExecutor_Prepare_MakesPathsAbsolute(t *testing.T) {
 	tests := map[string]struct {
 		defaultBuildsDir string

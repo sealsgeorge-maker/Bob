@@ -106,7 +106,11 @@ func (s *executor) Run(cmd common.ExecutorCommand) error {
 		waitErr := c.Wait()
 		var exitErr *exec.ExitError
 		if errors.As(waitErr, &exitErr) {
-			waitErr = &common.BuildError{Inner: waitErr, ExitCode: exitErr.ExitCode()}
+			normalizedCode := common.NormalizeExitCode(exitErr.ExitCode())
+			waitErr = &common.BuildError{
+				Inner:    fmt.Errorf("exit status %d", normalizedCode),
+				ExitCode: normalizedCode,
+			}
 		}
 		waitCh <- waitErr
 	}()
