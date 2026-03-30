@@ -17,7 +17,7 @@ To install GitLab Runner, you can use a package from [the GitLab repository](htt
 
 ## Supported distributions
 
-GitLab provides packages for the following supported versions of Linux distributions with our package hosting system. New runner `deb` or `rpm` packages for new OS distribution releases are added automatically when supported by our package hosting system.
+GitLab provides packages for the following supported versions of Linux distributions. New runner `deb` or `rpm` packages for new OS distribution releases are added automatically when supported by our package hosting system.
 
 <!-- supported_os_versions_list_start -->
 
