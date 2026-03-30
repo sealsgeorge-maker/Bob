@@ -898,7 +898,7 @@ type KubernetesNFS struct {
 	MountPath string `toml:"mount_path" description:"Path where volume should be mounted inside of container"`
 	SubPath   string `toml:"sub_path,omitempty" description:"The sub-path of the volume to mount (defaults to volume root)"`
 	Server    string `toml:"server" description:"The NFS server that should be mounted"`
-	Path      string `toml:"path,omitempty" description:"The path of the NFS share to mount (defaults to volume root)"`
+	Path      string `toml:"path" description:"The path of the NFS share to mount"`
 	ReadOnly  bool   `toml:"read_only,omitempty" description:"If this volume should be mounted read only"`
 }
 
