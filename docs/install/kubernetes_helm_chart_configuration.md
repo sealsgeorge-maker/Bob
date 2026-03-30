@@ -185,6 +185,30 @@ To configure your cache to use a PVC:
            mount_path = "/cache"
    ```
 
+### Network File System
+
+You can use a Network File System (NFS) for caching if none of the object storage options work for you.
+
+To configure your cache to use NFS:
+
+1. Ensure that NFS works on your k8s cluster
+
+1. Mount the NFS to the `/cache` directory:
+
+   ```yaml
+   runners:
+     config: |
+       [[runners]]
+         [runners.kubernetes]
+           image = "ubuntu:22.04"
+         [[runners.kubernetes.volumes.nfs]]
+           name = "nfs"
+           mount_path = "/cache"
+           read_only = false
+           server = "foo.bar.com"
+           path = "/path/on/nfs-share"
+   ```
+
 ## Enable RBAC support
 
 If your cluster has RBAC (role-based access controls) enabled, the chart can create
