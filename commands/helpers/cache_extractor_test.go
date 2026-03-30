@@ -439,7 +439,7 @@ func TestSelectGoCloudSource(t *testing.T) {
 		writeBlob(t, dir, "primary.zip", now)
 		writeBlob(t, dir, "alternate.zip", older)
 
-		ctx := context.Background()
+		ctx := t.Context()
 		primaryB, err := mux.OpenBucket(ctx, scheme+"://bucket/primary.zip")
 		require.NoError(t, err)
 		defer primaryB.Close()
@@ -461,7 +461,7 @@ func TestSelectGoCloudSource(t *testing.T) {
 		writeBlob(t, dir, "primary.zip", older)
 		writeBlob(t, dir, "alternate.zip", now)
 
-		ctx := context.Background()
+		ctx := t.Context()
 		primaryB, err := mux.OpenBucket(ctx, scheme+"://bucket/primary.zip")
 		require.NoError(t, err)
 		defer primaryB.Close()
@@ -483,7 +483,7 @@ func TestSelectGoCloudSource(t *testing.T) {
 		writeBlob(t, dir, "alternate.zip", now)
 		// primary.zip does not exist
 
-		ctx := context.Background()
+		ctx := t.Context()
 		primaryB, err := mux.OpenBucket(ctx, scheme+"://bucket/primary.zip")
 		require.NoError(t, err)
 		defer primaryB.Close()
@@ -505,7 +505,7 @@ func TestSelectGoCloudSource(t *testing.T) {
 		writeBlob(t, dir, "primary.zip", now)
 		// alternate.zip does not exist
 
-		ctx := context.Background()
+		ctx := t.Context()
 		primaryB, err := mux.OpenBucket(ctx, scheme+"://bucket/primary.zip")
 		require.NoError(t, err)
 		defer primaryB.Close()
