@@ -308,9 +308,10 @@ func (c *client) Run(ctx context.Context, opts executors.RunOptions) error {
 
 	var exitErr *connector.ExitError
 	if errors.As(err, &exitErr) {
+		normalizedCode := common.NormalizeExitCode(exitErr.ExitCode())
 		return &common.BuildError{
-			Inner:    err,
-			ExitCode: exitErr.ExitCode(),
+			Inner:    fmt.Errorf("exit status %d", normalizedCode),
+			ExitCode: normalizedCode,
 		}
 	}
 
