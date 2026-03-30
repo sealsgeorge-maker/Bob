@@ -395,11 +395,11 @@ func getAlternateCacheDownloadURL(ctx context.Context, build *common.Build, cach
 	adapter := cache.GetAdapter(build.Runner.Cache, build.GetBuildTimeout(), build.Runner.ShortDescription(), fmt.Sprintf("%d", build.JobInfo.ProjectID), cacheKey)
 
 	goCloudURL, err := adapter.GetGoCloudURL(ctx, false)
-	if goCloudURL.URL != nil {
-		return []string{"--alternate-gocloud-url", goCloudURL.URL.String()}, nil
-	}
 	if err != nil {
 		return nil, err
+	}
+	if goCloudURL.URL != nil {
+		return []string{"--alternate-gocloud-url", goCloudURL.URL.String()}, nil
 	}
 
 	if url := adapter.GetDownloadURL(ctx); url.URL != nil {

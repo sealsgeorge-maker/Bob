@@ -436,7 +436,7 @@ func TestSelectGoCloudSource(t *testing.T) {
 		writeBlob(t, dir, "primary.zip", now)
 		writeBlob(t, dir, "alternate.zip", older)
 
-		ctx := context.Background()
+		ctx := t.Context()
 		primaryB, err := mux.OpenBucket(ctx, scheme+"://bucket/primary.zip")
 		require.NoError(t, err)
 		defer primaryB.Close()
@@ -458,7 +458,7 @@ func TestSelectGoCloudSource(t *testing.T) {
 		writeBlob(t, dir, "primary.zip", older)
 		writeBlob(t, dir, "alternate.zip", now)
 
-		ctx := context.Background()
+		ctx := t.Context()
 		primaryB, err := mux.OpenBucket(ctx, scheme+"://bucket/primary.zip")
 		require.NoError(t, err)
 		defer primaryB.Close()
@@ -480,7 +480,7 @@ func TestSelectGoCloudSource(t *testing.T) {
 		writeBlob(t, dir, "alternate.zip", now)
 		// primary.zip does not exist
 
-		ctx := context.Background()
+		ctx := t.Context()
 		primaryB, err := mux.OpenBucket(ctx, scheme+"://bucket/primary.zip")
 		require.NoError(t, err)
 		defer primaryB.Close()
@@ -502,7 +502,7 @@ func TestSelectGoCloudSource(t *testing.T) {
 		writeBlob(t, dir, "primary.zip", now)
 		// alternate.zip does not exist
 
-		ctx := context.Background()
+		ctx := t.Context()
 		primaryB, err := mux.OpenBucket(ctx, scheme+"://bucket/primary.zip")
 		require.NoError(t, err)
 		defer primaryB.Close()
@@ -541,7 +541,7 @@ func TestIsLocalCacheFileUpToDate(t *testing.T) {
 }
 
 // cdTempDir creates a temp dir and changes into it; after the test this directory is cleaned up automatically.
-func cdTempDir(t *testing.T) string {
+func cdTempDir(t *testing.T) {
 	t.Helper()
 
 	pwd, err := os.Getwd()
@@ -553,6 +553,4 @@ func cdTempDir(t *testing.T) string {
 	t.Cleanup(func() {
 		require.NoError(t, os.Chdir(pwd), "changing back into previous PWD")
 	})
-
-	return d
 }
