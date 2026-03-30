@@ -617,7 +617,6 @@ func (s *executor) watchPodEvents() error {
 	// This strategy can be revised in the future if needed.
 	var err error
 	s.eventsStream, err = retry.WithValueFn(s, func() (watch.Interface, error) {
-		// Context properly propagated - fixed https://gitlab.com/gitlab-org/gitlab-runner/-/issues/27932
 		// kubeAPI: events, watch, FF_PRINT_POD_EVENTS=true
 		return s.kubeClient.CoreV1().Events(s.pod.Namespace).Watch(s.Context, metav1.ListOptions{
 			FieldSelector: fmt.Sprintf("involvedObject.name=%s", s.pod.Name),

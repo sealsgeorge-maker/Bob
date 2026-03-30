@@ -92,7 +92,6 @@ type AttachOptions struct {
 
 // Run executes a validated remote execution against a pod.
 func (p *AttachOptions) Run() error {
-	// Context properly propagated - fixed https://gitlab.com/gitlab-org/gitlab-runner/-/issues/27932
 	// kubeAPI: pods, get
 	pod, err := p.KubeClient.CoreV1().Pods(p.Namespace).Get(p.Context, p.PodName, metav1.GetOptions{})
 	if err != nil {
@@ -148,7 +147,6 @@ type ExecOptions struct {
 
 // Run executes a validated remote execution against a pod.
 func (p *ExecOptions) Run() error {
-	// Context properly propagated - fixed https://gitlab.com/gitlab-org/gitlab-runner/-/issues/27932
 	// kubeAPI: pods, get
 	pod, err := p.KubeClient.CoreV1().Pods(p.Namespace).Get(p.Context, p.PodName, metav1.GetOptions{})
 	if err != nil {
