@@ -1168,6 +1168,31 @@ func TestExecutor_ServicesEnv(t *testing.T) {
 				},
 			),
 		},
+		"expands service variable value referencing a build variable": {
+			config: runnerConfig,
+			adjustExecutor: func(t *testing.T, e *executor) {
+				e.Build.Variables = append(e.Build.Variables, spec.Variable{
+					Key: "BUILD_VAR", Value: "resolved-value", Public: true,
+				})
+				e.Build.Services = spec.Services{
+					{
+						Name: "postgres:latest",
+						Variables: spec.Variables{
+							{Key: "DB_URL", Value: "postgres://$BUILD_VAR/db"},
+						},
+					},
+				}
+			},
+			assertCommandFactory: assertEnvValue(
+				[]jsonService{
+					{
+						Name:      "postgres:latest",
+						Alias:     "",
+						Variables: map[string]string{"DB_URL": "postgres://resolved-value/db"},
+					},
+				},
+			),
+		},
 		"does not create env CI_JOB_SERVICES": {
 			config:               runnerConfig,
 			adjustExecutor:       adjustExecutorServices(spec.Services{}),

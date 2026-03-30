@@ -279,11 +279,14 @@ func (e *executor) getCIJobServicesEnv() spec.Variable {
 		return spec.Variable{Key: "CI_JOB_SERVICES"}
 	}
 
+	buildVars := e.Build.GetAllVariables()
+
 	var services []jsonService
 	for _, service := range e.Build.Services {
 		var variables map[string]string
 		if len(service.Variables) > 0 {
-			allVars := append(spec.Variables(nil), e.Build.GetAllVariables()...)
+			allVars := make(spec.Variables, 0, len(buildVars)+len(service.Variables))
+			allVars = append(allVars, buildVars...)
 			allVars = append(allVars, service.Variables...)
 			expanded := allVars.Expand()
 
