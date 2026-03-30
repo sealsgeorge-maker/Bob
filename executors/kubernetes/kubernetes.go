@@ -1735,7 +1735,7 @@ func (s *executor) getVolumeMountsForConfig() []api.VolumeMount {
 		})
 	}
 
-	for _, mount := range s.Config.Kubernetes.Volumes.NFSs {
+	for _, mount := range s.Config.Kubernetes.Volumes.NFSVolumes {
 		mounts = append(mounts, api.VolumeMount{
 			Name:      mount.Name,
 			MountPath: s.Build.GetAllVariables().ExpandValue(mount.MountPath),
@@ -1954,7 +1954,7 @@ func (s *executor) getVolumesForCSIs() []api.Volume {
 func (s *executor) getVolumesForNFSs() []api.Volume {
 	var volumes []api.Volume
 
-	for _, volume := range s.Config.Kubernetes.Volumes.NFSs {
+	for _, volume := range s.Config.Kubernetes.Volumes.NFSVolumes {
 		volumes = append(volumes, api.Volume{
 			Name: volume.Name,
 			VolumeSource: api.VolumeSource{
