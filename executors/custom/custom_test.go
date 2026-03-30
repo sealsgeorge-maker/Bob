@@ -1168,6 +1168,26 @@ func TestExecutor_ServicesEnv(t *testing.T) {
 				},
 			),
 		},
+		"resolves file-type service variable to its contents": {
+			config: runnerConfig,
+			adjustExecutor: adjustExecutorServices(spec.Services{
+				{
+					Name: "postgres:latest",
+					Variables: spec.Variables{
+						{Key: "DB_PASSWORD", Value: "secret-file-content", File: true},
+					},
+				},
+			}),
+			assertCommandFactory: assertEnvValue(
+				[]jsonService{
+					{
+						Name:      "postgres:latest",
+						Alias:     "",
+						Variables: map[string]string{"DB_PASSWORD": "secret-file-content"},
+					},
+				},
+			),
+		},
 		"expands service variable value referencing a build variable": {
 			config: runnerConfig,
 			adjustExecutor: func(t *testing.T, e *executor) {
