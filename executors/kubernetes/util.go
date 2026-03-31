@@ -401,6 +401,15 @@ func createResourceList(cpu, memory, ephemeralStorage string) (api.ResourceList,
 // kubernetes EnvVar objects
 // The order of keys is preserved, but duplicate elements (with the same name/key) will be deduped, the last one in
 // the list wins.
+//
+// Variable values are sanitized to contain only valid UTF-8 sequences before
+// being passed to the Kubernetes API. The Kubernetes API communicates over
+// gRPC/protobuf, which requires all string fields to be valid UTF-8. Job
+// variables such as CI_MERGE_REQUEST_DESCRIPTION may contain bytes that are
+// not valid UTF-8 (e.g. a bare 0xA0 byte from a latin-1 encoded source),
+// causing the gRPC marshal step to fail with "string field contains invalid
+// UTF-8". Invalid bytes are stripped rather than replaced so that the value
+// remains usable without introducing unexpected replacement characters.
 func buildVariables(bv spec.Variables) []api.EnvVar {
 	idx := map[string]int{}
 	envs := make([]api.EnvVar, 0, len(bv))
@@ -413,8 +422,10 @@ func buildVariables(bv spec.Variables) []api.EnvVar {
 			b.Value = bv.Get(b.Key)
 		}
 		e := api.EnvVar{
-			Name:  b.Key,
-			Value: b.Value,
+			Name: b.Key,
+			// Strip any invalid UTF-8 bytes so that the Kubernetes API (which
+			// uses gRPC/protobuf) can marshal the value without error.
+			Value: strings.ToValidUTF8(b.Value, ""),
 		}
 		if j, ok := idx[e.Name]; ok {
 			envs[j] = e

@@ -199,6 +199,14 @@ Use this section during research to recognise familiar bug classes before diving
   reject paths that escape the root (i.e. `strings.HasPrefix(rel, "..")`). This
   guards against path-traversal via a malicious or misconfigured pre-clone script.
 
+### Kubernetes environment variables and gRPC UTF-8 requirement
+- Variable values passed to the Kubernetes API via `buildVariables` must be valid
+  UTF-8. The Kubernetes API communicates over gRPC/protobuf, which rejects strings
+  containing invalid UTF-8 bytes with "string field contains invalid UTF-8", causing
+  job containers to fail to start. Apply `strings.ToValidUTF8(value, "")` to strip
+  invalid bytes before constructing `api.EnvVar` objects. This affects any job
+  variable that may originate from user-supplied content (e.g. `CI_MERGE_REQUEST_DESCRIPTION`).
+
 ### Scope of a typical fix
 Most merged bug fixes change 1–3 files and under 30 lines net. If your proposed
 fix is larger than this, re-examine whether you are solving the right problem or
