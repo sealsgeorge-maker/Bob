@@ -1,27 +1,14 @@
-# CI image: ships Go 1.25.7 + golangci-lint 2.7.2 pre-baked — the two
-# heaviest setup dependencies are already in the image, so setup_script
-# only needs to handle Node.js.
-#
 # Update this tag when go.mod or GOLANGLINT_VERSION in the Makefile changes.
 image: registry.gitlab.com/gitlab-org/ci-cd/runner-tools/runner-linters:2.7.2-go1.25.7
 
 setup_script:
-  # Prevent Go from auto-downloading a newer toolchain even if go.mod requests one.
   - export GOTOOLCHAIN=local
-
-  # Route Go module downloads into the project directory so the cache archiver
-  # can reach them. The default $GOPATH/pkg/mod is outside the build dir and is
-  # silently skipped by the runner cache archiver (paths must be relative to the
-  # project directory to be archived).
+  # GOMODCACHE must be project-relative so the cache archiver can reach it.
   - export GOMODCACHE="${CI_PROJECT_DIR}/.cache/gomod"
 
-  # Remove the image's pre-installed node (nvm v12.6.0) and all dependent
-  # tools (markdownlint etc.) to avoid version conflicts with the pinned
-  # version installed below.
+  # Remove image's pre-installed node to avoid version conflicts.
   - rm -rf /root/.nvm/versions/node/
 
-  # Install Node.js into .cache/node/ — a project-relative path the cache
-  # archiver can reach. The version check skips the download on a cache hit.
   - NODE_VERSION=20.20.0
   - NODE_SHA256=92dfd59fb4837230abba5d6dd717b882ca897e22fde2f9268e1aac2c4bde0f5b
   - NODE_DIR="${CI_PROJECT_DIR}/.cache/node"
@@ -38,7 +25,6 @@ setup_script:
   - export PATH="${NODE_DIR}/bin:${PATH}"
   - node --version && npm --version
 
-  # Route npm global installs (duo-cli) into the project cache dir.
   - npm config set prefix "${CI_PROJECT_DIR}/.cache/npm-global"
   - export PATH="${CI_PROJECT_DIR}/.cache/npm-global/bin:${PATH}"
 
@@ -48,8 +34,8 @@ cache:
       - go.sum
     prefix: gitlab-runner-duo-v2
   paths:
-    - .cache/node/        # Node.js runtime — version-checked, skips download on hit
-    - .cache/gomod/       # Go module cache (GOMODCACHE redirected here)
-    - .cache/npm-global/  # duo-cli and other global npm packages
-    - .tmp/               # make tools: golangci-lint, mockery, etc.
-    - tmp/                # make development_setup: test git fixtures
+    - .cache/node/
+    - .cache/gomod/
+    - .cache/npm-global/
+    - .tmp/
+    - tmp/
