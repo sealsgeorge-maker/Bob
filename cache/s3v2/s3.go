@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+	"sync"
 	"time"
 
 	"gitlab.com/gitlab-org/gitlab-runner/cache"
@@ -19,11 +20,31 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/s3"
 	"github.com/aws/aws-sdk-go-v2/service/s3/types"
 	"github.com/aws/aws-sdk-go-v2/service/sts"
+	"github.com/prometheus/client_golang/prometheus"
 	"github.com/sirupsen/logrus"
 )
 
 const DEFAULT_AWS_S3_ENDPOINT = "https://s3.amazonaws.com"
 const fallbackBucketLocation = "us-east-1"
+
+const defaultAssumeRoleMaxConcurrency = 5
+
+var assumeRoleInFlight = prometheus.NewGauge(prometheus.GaugeOpts{
+	Name: "gitlab_runner_cache_s3_assume_role_requests_in_flight",
+	Help: "Number of AssumeRole requests to AWS STS in progress.",
+})
+
+var assumeRoleWaitDuration = prometheus.NewHistogram(prometheus.HistogramOpts{
+	Name:    "gitlab_runner_cache_s3_assume_role_wait_seconds",
+	Help:    "Wait time to acquire a concurrency slot before an AssumeRole request.",
+	Buckets: []float64{0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10},
+})
+
+var assumeRoleCallDuration = prometheus.NewHistogram(prometheus.HistogramOpts{
+	Name:    "gitlab_runner_cache_s3_assume_role_duration_seconds",
+	Help:    "Duration of AssumeRole API calls to AWS STS.",
+	Buckets: []float64{0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10, 30},
+})
 
 type s3Presigner interface {
 	PresignURL(
@@ -44,6 +65,7 @@ type s3Client struct {
 	client        *s3.Client
 	presignClient *s3.PresignClient
 	stsEndpoint   string
+	assumeRoleSem chan struct{}
 }
 
 type s3ClientOption func(*s3Client)
@@ -51,6 +73,12 @@ type s3ClientOption func(*s3Client)
 func withSTSEndpoint(endpoint string) s3ClientOption {
 	return func(c *s3Client) {
 		c.stsEndpoint = endpoint
+	}
+}
+
+func withAssumeRoleSem(sem chan struct{}) s3ClientOption {
+	return func(c *s3Client) {
+		c.assumeRoleSem = sem
 	}
 }
 
@@ -174,6 +202,21 @@ func (c *s3Client) FetchCredentialsForRole(ctx context.Context, roleARN, bucketN
 		duration = timeout
 	}
 
+	if c.assumeRoleSem != nil {
+		waitStart := time.Now()
+		select {
+		case c.assumeRoleSem <- struct{}{}:
+			assumeRoleWaitDuration.Observe(time.Since(waitStart).Seconds())
+			assumeRoleInFlight.Inc()
+			defer func() {
+				<-c.assumeRoleSem
+				assumeRoleInFlight.Dec()
+			}()
+		case <-ctx.Done():
+			return nil, fmt.Errorf("context cancelled waiting for AssumeRole semaphore: %w", ctx.Err())
+		}
+	}
+
 	startTime := time.Now()
 	roleCredentials, err := stsClient.AssumeRole(ctx, &sts.AssumeRoleInput{
 		RoleArn:         aws.String(roleARN),
@@ -182,6 +225,7 @@ func (c *s3Client) FetchCredentialsForRole(ctx context.Context, roleARN, bucketN
 		DurationSeconds: aws.Int32(int32(duration.Seconds())),
 	})
 	elapsed := time.Since(startTime).Seconds()
+	assumeRoleCallDuration.Observe(elapsed)
 
 	if err != nil {
 		logrus.WithError(err).WithFields(logrus.Fields{
@@ -248,7 +292,7 @@ func newRawS3Client(s3Config *cacheconfig.CacheS3Config) (*aws.Config, *s3.Clien
 
 	bucketLocation := s3Config.BucketLocation
 	if bucketLocation == "" {
-		bucketLocation = detectBucketLocation(s3Config.BucketName, options...)
+		bucketLocation = detectBucketLocation(s3Config, options...)
 	}
 
 	options = append(options, config.WithRegion(bucketLocation))
@@ -279,7 +323,7 @@ func newRawS3Client(s3Config *cacheconfig.CacheS3Config) (*aws.Config, *s3.Clien
 	return &cfg, client, nil
 }
 
-func detectBucketLocation(bucketName string, optFuncs ...func(*config.LoadOptions) error) string {
+func detectBucketLocation(s3Config *cacheconfig.CacheS3Config, optFuncs ...func(*config.LoadOptions) error) string {
 	// The 30 seconds timeout here is arbritrary
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
@@ -298,22 +342,54 @@ func detectBucketLocation(bucketName string, optFuncs ...func(*config.LoadOption
 		return fallbackBucketLocation
 	}
 
-	client := s3.NewFromConfig(cfg)
+	endpoint := s3Config.GetEndpoint()
+	effectiveEndpoint := DEFAULT_AWS_S3_ENDPOINT
+	client := s3.NewFromConfig(cfg, func(o *s3.Options) {
+		if endpoint != "" && endpoint != DEFAULT_AWS_S3_ENDPOINT {
+			o.BaseEndpoint = aws.String(endpoint)
+			effectiveEndpoint = endpoint
+		}
+		o.UsePathStyle = s3Config.PathStyleEnabled()
+	})
 	output, err := client.GetBucketLocation(ctx, &s3.GetBucketLocationInput{
-		Bucket: aws.String(bucketName),
+		Bucket: aws.String(s3Config.BucketName),
 	})
 
-	switch {
-	case err != nil || output.LocationConstraint == "":
+	logEntry := logrus.WithFields(logrus.Fields{
+		"endpoint": effectiveEndpoint,
+		"bucket":   s3Config.BucketName,
+	})
+
+	if err != nil {
+		logEntry.WithError(err).Warning("Failed to detect S3 bucket location, falling back to default region")
 		return fallbackBucketLocation
-	case output.LocationConstraint == types.BucketLocationConstraintEu:
-		return string(types.BucketLocationConstraintEuWest1)
 	}
 
-	return string(output.LocationConstraint)
+	location := string(output.LocationConstraint)
+	switch output.LocationConstraint {
+	case "":
+		location = fallbackBucketLocation
+	case types.BucketLocationConstraintEu:
+		location = string(types.BucketLocationConstraintEuWest1)
+	}
+
+	logEntry.WithField("location", location).Debug("Successfully detected S3 bucket location")
+	return location
 }
 
-var newS3Client = func(s3Config *cacheconfig.CacheS3Config, options ...s3ClientOption) (s3Presigner, error) {
+// clientInit holds a lazily-built s3Client. sync.Once ensures that concurrent
+// callers for the same s3Config pointer share a single buildS3Client call.
+type clientInit struct {
+	once   sync.Once
+	client s3Presigner
+	err    error
+}
+
+// s3ClientCache maps *cacheconfig.CacheS3Config → *clientInit.
+var s3ClientCache sync.Map
+
+// buildS3Client constructs a new s3Client without any caching.
+func buildS3Client(s3Config *cacheconfig.CacheS3Config, options ...s3ClientOption) (s3Presigner, error) {
 	cfg, client, err := newRawS3Client(s3Config)
 	if err != nil {
 		return nil, err
@@ -321,11 +397,22 @@ var newS3Client = func(s3Config *cacheconfig.CacheS3Config, options ...s3ClientO
 
 	presignClient := s3.NewPresignClient(client)
 
+	concurrency := s3Config.AssumeRoleMaxConcurrency
+	var assumeRoleSem chan struct{}
+	switch {
+	case concurrency == 0:
+		assumeRoleSem = make(chan struct{}, defaultAssumeRoleMaxConcurrency)
+	case concurrency > 0:
+		assumeRoleSem = make(chan struct{}, concurrency)
+		// concurrency < 0: nil channel, semaphore disabled
+	}
+
 	c := &s3Client{
 		s3Config:      s3Config,
 		awsConfig:     cfg,
 		client:        client,
 		presignClient: presignClient,
+		assumeRoleSem: assumeRoleSem,
 	}
 
 	for _, opt := range options {
@@ -333,4 +420,37 @@ var newS3Client = func(s3Config *cacheconfig.CacheS3Config, options ...s3ClientO
 	}
 
 	return c, nil
+}
+
+// newS3Client returns a cached s3Client for the given config when possible.
+//
+// The s3Config pointer is used as the cache key. Each config load allocates a
+// fresh CacheS3Config (TOML unmarshal creates new objects), so pointer identity
+// naturally captures both "which runner" and "which load": after a config
+// reload the pointer changes and the old entry is never matched again.
+//
+// Caching is skipped when options are provided (options such as withSTSEndpoint
+// mutate the client and must not be shared across callers).
+//
+// sync.Once inside clientInit ensures that concurrent callers sharing the same
+// s3Config pointer issue only one newRawS3Client call (and therefore one IMDS
+// request) even during the initial population or after a reload.
+var newS3Client = func(s3Config *cacheconfig.CacheS3Config, options ...s3ClientOption) (s3Presigner, error) {
+	if len(options) > 0 {
+		return buildS3Client(s3Config, options...)
+	}
+
+	init := &clientInit{}
+	actual, _ := s3ClientCache.LoadOrStore(s3Config, init)
+	ci, ok := actual.(*clientInit)
+	if !ok {
+		return buildS3Client(s3Config)
+	}
+	ci.once.Do(func() {
+		ci.client, ci.err = buildS3Client(s3Config)
+		if ci.err != nil {
+			s3ClientCache.CompareAndDelete(s3Config, ci)
+		}
+	})
+	return ci.client, ci.err
 }
