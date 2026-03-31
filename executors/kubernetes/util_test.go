@@ -11,6 +11,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -566,6 +567,42 @@ func TestBuildVariables(t *testing.T) {
 
 	envVars := buildVariables(bv)
 	validate(t, envVars)
+}
+
+func TestBuildVariables_InvalidUTF8(t *testing.T) {
+	// U+00A0 (non-breaking space) is valid UTF-8 when encoded as 0xC2 0xA0.
+	// However, if the byte 0xA0 appears alone (as in latin-1 encoding), it is
+	// invalid UTF-8. The Kubernetes API uses gRPC/protobuf which requires valid
+	// UTF-8 strings, so invalid sequences must be stripped before passing
+	// variables to the API.
+	invalidUTF8Value := "hello\xA0world"   // 0xA0 alone is not valid UTF-8
+	validUTF8Value := "hello\xC2\xA0world" // proper UTF-8 encoding of U+00A0
+
+	bv := []spec.Variable{
+		{Key: "CI_MERGE_REQUEST_DESCRIPTION", Value: invalidUTF8Value},
+		{Key: "VALID_VAR", Value: validUTF8Value},
+		{Key: "RUNNER_TEMP_PROJECT_DIR", Value: "/tmp", Public: true, Internal: true},
+	}
+
+	envVars := buildVariables(bv)
+
+	require.Len(t, envVars, 3)
+
+	got := make(map[string]string, len(envVars))
+	for _, e := range envVars {
+		got[e.Name] = e.Value
+	}
+
+	// Invalid UTF-8 bytes must be stripped so the value is valid UTF-8
+	assert.Equal(t, "helloworld", got["CI_MERGE_REQUEST_DESCRIPTION"],
+		"invalid UTF-8 bytes should be stripped from variable values")
+	assert.True(t, utf8.ValidString(got["CI_MERGE_REQUEST_DESCRIPTION"]),
+		"sanitized value must be valid UTF-8")
+	// Valid UTF-8 (including multi-byte sequences like U+00A0) must be preserved
+	assert.Equal(t, validUTF8Value, got["VALID_VAR"],
+		"valid UTF-8 multi-byte sequences should be preserved")
+	assert.True(t, utf8.ValidString(got["VALID_VAR"]),
+		"valid UTF-8 value must remain valid UTF-8 after sanitization")
 }
 
 func TestGetContainerStatus(t *testing.T) {
