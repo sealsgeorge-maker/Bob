@@ -412,7 +412,7 @@ func (p *PsWriter) Variable(variable spec.Variable) {
 			variable.Value = p.cleanPath(variable.Value)
 		}
 
-		p.Linef("${env:%s}=%s", variable.Key, psQuoteVariable(variable.Value))
+		p.Linef("${%s}=%s", variable.Key, psQuoteVariable(variable.Value))
 	}
 
 	p.Linef("${env:%s}=${env:%s}", variable.Key, variable.Key)
