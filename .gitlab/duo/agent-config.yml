@@ -7,7 +7,9 @@ setup_script:
   - export GOMODCACHE="${CI_PROJECT_DIR}/.cache/gomod"
 
   # Remove image's pre-installed node to avoid version conflicts.
+  - ls /root/.nvm/versions/node/ 2>/dev/null && echo "nvm node present, removing..." || echo "nvm node already absent"
   - rm -rf /root/.nvm/versions/node/ || true
+  - ls /root/.nvm/versions/node/ 2>/dev/null && echo "nvm node still present (unexpected)" || echo "nvm node removed ok"
 
   - NODE_VERSION=20.20.0
   - NODE_SHA256=92dfd59fb4837230abba5d6dd717b882ca897e22fde2f9268e1aac2c4bde0f5b
