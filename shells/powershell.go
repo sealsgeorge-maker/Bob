@@ -415,7 +415,7 @@ func (p *PsWriter) Variable(variable spec.Variable) {
 		p.Linef("${%s}=%s", variable.Key, psQuoteVariable(variable.Value))
 	}
 
-	p.Linef("${env:%s}=${env:%s}", variable.Key, variable.Key)
+	p.Linef("${env:%s}=${%s}", variable.Key, variable.Key)
 }
 
 func (p *PsWriter) ExportRaw(name, value string) {
