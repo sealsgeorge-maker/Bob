@@ -848,26 +848,26 @@ func Test_PsWriter_Variable(t *testing.T) {
 		"tmp file var, relative path": {
 			variable:    spec.Variable{Key: "KEY", Value: "foo/bar/KEY2"},
 			writer:      PsWriter{TemporaryPath: "foo/bar"},
-			wantLinux:   "$CurrentDirectory = (Resolve-Path ./).Path${env:KEY}=\"`$CurrentDirectory/foo/bar/KEY2\"${env:KEY}=${env:KEY}",
-			wantWindows: "$CurrentDirectory = (Resolve-Path .\\).Path${env:KEY}=\"`$CurrentDirectory\\foo\\bar\\KEY2\"${env:KEY}=${env:KEY}",
+			wantLinux:   "$CurrentDirectory = (Resolve-Path ./).Path${KEY}=\"`$CurrentDirectory/foo/bar/KEY2\"${env:KEY}=${env:KEY}",
+			wantWindows: "$CurrentDirectory = (Resolve-Path .\\).Path${KEY}=\"`$CurrentDirectory\\foo\\bar\\KEY2\"${env:KEY}=${env:KEY}",
 		},
 		"tmp file var, absolute path": {
 			variable:    spec.Variable{Key: "KEY", Value: "/foo/bar/KEY2"},
 			writer:      PsWriter{TemporaryPath: "/foo/bar"},
-			wantLinux:   "${env:KEY}=\"/foo/bar/KEY2\"${env:KEY}=${env:KEY}",
-			wantWindows: "$CurrentDirectory = (Resolve-Path .\\).Path${env:KEY}=\"`$CurrentDirectory\\foo\\bar\\KEY2\"${env:KEY}=${env:KEY}",
+			wantLinux:   "${KEY}=\"/foo/bar/KEY2\"${env:KEY}=${env:KEY}",
+			wantWindows: "$CurrentDirectory = (Resolve-Path .\\).Path${KEY}=\"`$CurrentDirectory\\foo\\bar\\KEY2\"${env:KEY}=${env:KEY}",
 		},
 		"regular var": {
 			variable:    spec.Variable{Key: "KEY", Value: "VALUE"},
 			writer:      PsWriter{TemporaryPath: "C:/foo/bar"},
-			wantLinux:   "${env:KEY}=\"VALUE\"${env:KEY}=${env:KEY}",
-			wantWindows: "${env:KEY}=\"VALUE\"${env:KEY}=${env:KEY}",
+			wantLinux:   "${KEY}=\"VALUE\"${env:KEY}=${env:KEY}",
+			wantWindows: "${KEY}=\"VALUE\"${env:KEY}=${env:KEY}",
 		},
 		"regular var with dashes": {
 			variable:    spec.Variable{Key: "Test-Variable", Value: "value"},
 			writer:      PsWriter{TemporaryPath: "C:/foo/bar"},
-			wantLinux:   "${env:Test-Variable}=\"value\"${env:Test-Variable}=${env:Test-Variable}",
-			wantWindows: "${env:Test-Variable}=\"value\"${env:Test-Variable}=${env:Test-Variable}",
+			wantLinux:   "${Test-Variable}=\"value\"${env:Test-Variable}=${env:Test-Variable}",
+			wantWindows: "${Test-Variable}=\"value\"${env:Test-Variable}=${env:Test-Variable}",
 		},
 
 		"file var, relative path, resolvePaths": {
@@ -891,20 +891,20 @@ func Test_PsWriter_Variable(t *testing.T) {
 		"tmp file var, relative path, resolvePaths": {
 			variable:    spec.Variable{Key: "KEY", Value: "foo/bar/KEY2"},
 			writer:      PsWriter{TemporaryPath: "foo/bar", resolvePaths: true},
-			wantLinux:   "${env:KEY}=\"foo/bar/KEY2\"${env:KEY}=${env:KEY}",
-			wantWindows: "${env:KEY}=\"foo/bar/KEY2\"${env:KEY}=${env:KEY}",
+			wantLinux:   "${KEY}=\"foo/bar/KEY2\"${env:KEY}=${env:KEY}",
+			wantWindows: "${KEY}=\"foo/bar/KEY2\"${env:KEY}=${env:KEY}",
 		},
 		"tmp file var, absolute path, resolvePaths": {
 			variable:    spec.Variable{Key: "KEY", Value: "/foo/bar/KEY2"},
 			writer:      PsWriter{TemporaryPath: "/foo/bar", resolvePaths: true},
-			wantLinux:   "${env:KEY}=\"/foo/bar/KEY2\"${env:KEY}=${env:KEY}",
-			wantWindows: "${env:KEY}=\"/foo/bar/KEY2\"${env:KEY}=${env:KEY}",
+			wantLinux:   "${KEY}=\"/foo/bar/KEY2\"${env:KEY}=${env:KEY}",
+			wantWindows: "${KEY}=\"/foo/bar/KEY2\"${env:KEY}=${env:KEY}",
 		},
 		"tmp file var, absolute path with drive, resolvePaths": {
 			variable:    spec.Variable{Key: "KEY", Value: "C:/foo/bar/KEY2"},
 			writer:      PsWriter{TemporaryPath: "C:/foo/bar", resolvePaths: true},
-			wantLinux:   "${env:KEY}=\"C:/foo/bar/KEY2\"${env:KEY}=${env:KEY}",
-			wantWindows: "${env:KEY}=\"C:/foo/bar/KEY2\"${env:KEY}=${env:KEY}",
+			wantLinux:   "${KEY}=\"C:/foo/bar/KEY2\"${env:KEY}=${env:KEY}",
+			wantWindows: "${KEY}=\"C:/foo/bar/KEY2\"${env:KEY}=${env:KEY}",
 		},
 	}
 
