@@ -15,6 +15,10 @@ setup_script:
   # project directory to be archived).
   - export GOMODCACHE="${CI_PROJECT_DIR}/.cache/gomod"
 
+  # Remove any system-installed node/npm to avoid version conflicts with the
+  # pinned version installed below.
+  - for bin in node npm npx; do p=$(command -v "$bin" 2>/dev/null) && rm -f "$p" || true; done
+
   # Install Node.js into .cache/node/ — a project-relative path the cache
   # archiver can reach. The version check skips the download on a cache hit.
   - NODE_VERSION=20.20.0
@@ -48,14 +52,3 @@ cache:
     - .cache/npm-global/  # duo-cli and other global npm packages
     - .tmp/               # make tools: golangci-lint, mockery, etc.
     - tmp/                # make development_setup: test git fixtures
-
-network_policy:
-  include_recommended_allowed: true  # allows access to gitlab.com (needed for make development_setup)
-  allowed_domains:
-    - proxy.golang.org
-    - sum.golang.org
-    - storage.googleapis.com
-    - github.com
-    - objects.githubusercontent.com
-    - nodejs.org
-    - registry.npmjs.org  # required for duo-cli npm package installation

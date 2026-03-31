@@ -227,8 +227,3 @@ After completing a fix, before pushing your branch, do the following:
 This loop ensures that each fix makes future fixes cheaper. Agents reading this
 file in future conversations will inherit the accumulated knowledge of all prior
 fixes without needing to rediscover the same root causes.
-
-## Team
-
-- `@adebayo_a` — Engineering Manager, Runner Core. Flag blockers to him.
-- `@timofurrer`, `@takax`, `@ash2k`, `@ajwalker`, `@vtak`, `@ashvins` — Runner Core engineers.
