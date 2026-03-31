@@ -594,8 +594,6 @@ func TestBuildVariables_InvalidUTF8(t *testing.T) {
 		"sanitized value must be valid UTF-8")
 	assert.Equal(t, validUTF8Value, got["VALID_VAR"],
 		"valid UTF-8 multi-byte sequences should be preserved")
-	assert.True(t, utf8.ValidString(got["VALID_VAR"]),
-		"valid UTF-8 value must remain valid UTF-8 after sanitization")
 }
 
 func TestGetContainerStatus(t *testing.T) {
