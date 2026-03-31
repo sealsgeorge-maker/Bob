@@ -7,7 +7,7 @@ setup_script:
   - export GOMODCACHE="${CI_PROJECT_DIR}/.cache/gomod"
 
   # Remove image's pre-installed node to avoid version conflicts.
-  - rm -rf /root/.nvm/versions/node/
+  - rm -rf /root/.nvm/versions/node/ || true
 
   - NODE_VERSION=20.20.0
   - NODE_SHA256=92dfd59fb4837230abba5d6dd717b882ca897e22fde2f9268e1aac2c4bde0f5b
@@ -32,10 +32,10 @@ cache:
   key:
     files:
       - go.sum
-    prefix: gitlab-runner-duo-v2
+    prefix: gitlab-runner-duo-v2-no-cache
   paths:
-    - .cache/node/
-    - .cache/gomod/
-    - .cache/npm-global/
-    - .tmp/
-    - tmp/
+    - .cache/node/        # Node.js runtime — version-checked, skips download on hit
+    - .cache/gomod/       # Go module cache (GOMODCACHE redirected here)
+    - .cache/npm-global/  # duo-cli and other global npm packages
+    - .tmp/               # make tools: golangci-lint, mockery, etc.
+    - tmp/                # make development_setup: test git fixtures
