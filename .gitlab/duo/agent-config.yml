@@ -31,7 +31,7 @@ setup_script:
       echo "${NODE_SHA256}  /tmp/node.tar.gz" | sha256sum -c -
       rm -rf "${NODE_DIR}"
       mkdir -p "${NODE_DIR}"
-      tar -xzf /tmp/node.tar.gz -C "${NODE_DIR}" --strip-components=1
+      tar -xzf /tmp/node.tar.gz -C "${NODE_DIR}" --strip-components=1 --no-same-owner
       rm /tmp/node.tar.gz
     fi
   - export PATH="${NODE_DIR}/bin:${PATH}"
