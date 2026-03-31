@@ -16,6 +16,9 @@ func prepareCmd(cmd *exec.Cmd) {
 		CreationFlags: syscall.CREATE_NEW_PROCESS_GROUP,
 	}
 	cmd.Cancel = func() error {
+		if cmd.Process == nil {
+			return nil
+		}
 		return exec.Command("taskkill", "/F", "/T", "/PID",
 			strconv.Itoa(cmd.Process.Pid)).Run()
 	}
