@@ -89,6 +89,30 @@ Do not treat pre-existing infrastructure-dependent failures as blockers.
 - Commit message: `fix: imperative description (closes #{IID})`
 - MR description must explain root cause and the fix, not just what changed
 
+### Commit message guidelines
+
+Follow the GitLab commit message guidelines at
+https://docs.gitlab.com/development/contributing/merge_request_workflow/#commit-messages-guidelines:
+
+- The commit subject and body must be separated by a blank line
+- The commit subject must start with a capital letter
+- The commit subject must not be longer than 72 characters
+- The commit subject must not end with a period
+- The commit subject should contain at least 3 words
+- The commit body must not contain more than 72 characters per line
+- The commit subject or body must not contain emojis
+- Use issues, milestones, and merge requests' full URLs instead of short
+  references (e.g. `#123`), as they are displayed as plain text outside
+  of GitLab
+- Commits that change 30 or more lines across at least 3 files should
+  describe these changes in the commit body
+- The MR should not contain more than 10 commit messages; use
+  `git reset --soft` to squash and force-push with `--force-with-lease`
+- Do **not** add multi-line block comments to source code to explain the
+  commit; put that context in the commit message body instead
+- Danger bot will flag commits that do not follow these rules; fix them
+  before requesting review
+
 ## Bug triage — when to stop
 
 Stop and log reasoning without creating an MR when:
