@@ -152,20 +152,18 @@ func setupProcessMocks(t *testing.T) (*process.MockKillWaiter, *process.MockComm
 // non-zero code, both ExitCode and the Inner error message on the returned
 // BuildError reflect the normalized exit code — not the raw unsigned value.
 func TestExecutor_Run_ExitCodeWiring(t *testing.T) {
-	mProcessKillWaiter, mCmd, cleanup := setupProcessMocks(t)
-	defer cleanup()
-
 	// &exec.ExitError{} has a nil ProcessState, so ExitCode() returns -1.
 	// NormalizeExitCode(-1) is also -1, so Inner must read "exit status -1".
 	exitErr := &exec.ExitError{}
-	waitCalled := make(chan time.Time)
-	mCmd.On("Start").Return(nil).Once()
-	mCmd.On("Wait").Run(func(args mock.Arguments) {
-		close(waitCalled)
-	}).Return(exitErr).Once()
-	_ = mProcessKillWaiter
 
 	shellstest.OnEachShell(t, func(t *testing.T, shell string) {
+		mProcessKillWaiter, mCmd, cleanup := setupProcessMocks(t)
+		defer cleanup()
+		_ = mProcessKillWaiter
+
+		mCmd.On("Start").Return(nil).Once()
+		mCmd.On("Wait").Return(exitErr).Once()
+
 		executor := executor{
 			AbstractExecutor: executors.AbstractExecutor{
 				Build: &common.Build{
