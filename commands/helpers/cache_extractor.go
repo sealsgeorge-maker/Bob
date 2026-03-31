@@ -31,11 +31,13 @@ type CacheExtractorCommand struct {
 	retryHelper
 	meter.TransferMeterCommand
 
-	File       string `long:"file" description:"The file containing your cache artifacts"`
-	URL        string `long:"url" description:"URL of remote cache resource"`
-	GoCloudURL string `long:"gocloud-url" description:"Go Cloud URL of remote cache resource (requires credentials)"`
-	Timeout    int    `long:"timeout" description:"Overall timeout for cache downloading request (in minutes)"`
-	EnvFile    string `long:"env-file" description:"Filename containing environment variables to read"`
+	File                string `long:"file" description:"The file containing your cache artifacts"`
+	URL                 string `long:"url" description:"URL of remote cache resource"`
+	GoCloudURL          string `long:"gocloud-url" description:"Go Cloud URL of remote cache resource (requires credentials)"`
+	AlternateURL        string `long:"alternate-url" description:"(temporary) Alternate pre-signed URL of remote cache resource"`
+	AlternateGoCloudURL string `long:"alternate-gocloud-url" description:"(temporary) Alternate Go Cloud URL of remote cache resource"`
+	Timeout             int    `long:"timeout" description:"Overall timeout for cache downloading request (in minutes)"`
+	EnvFile             string `long:"env-file" description:"Filename containing environment variables to read"`
 
 	client *CacheClient
 	mux    *blob.URLMux
@@ -60,6 +62,57 @@ func (c *CacheExtractorCommand) getClient() *CacheClient {
 	}
 
 	return c.client
+}
+
+// fetchPresignedTimestamp issues a HEAD request to retrieve the Last-Modified timestamp of a presigned URL.
+// Returns time.Time{} and an error if the request fails or the resource is not found.
+func (c *CacheExtractorCommand) fetchPresignedTimestamp(rawURL string) (time.Time, error) {
+	resp, err := c.getClient().Head(rawURL)
+	if err != nil {
+		return time.Time{}, err
+	}
+	defer func() { _ = resp.Body.Close() }()
+
+	if resp.StatusCode == http.StatusNotFound {
+		return time.Time{}, os.ErrNotExist
+	}
+
+	if resp.StatusCode != http.StatusOK {
+		return time.Time{}, fmt.Errorf("unexpected HTTP status %d", resp.StatusCode)
+	}
+
+	t, _ := time.Parse(http.TimeFormat, resp.Header.Get("Last-Modified"))
+	return t, nil
+}
+
+// selectPresignedURL compares the Last-Modified timestamps of the primary and alternate presigned URLs
+// and returns whichever refers to the newer blob. Falls back to the primary URL on any error.
+func (c *CacheExtractorCommand) selectPresignedURL() string {
+	if c.AlternateURL == "" {
+		return c.URL
+	}
+
+	primaryTime, primaryErr := c.fetchPresignedTimestamp(c.URL)
+	alternateTime, alternateErr := c.fetchPresignedTimestamp(c.AlternateURL)
+
+	fields := logrus.Fields{
+		"primary_url":        url_helpers.CleanURL(c.URL),
+		"alternate_url":      url_helpers.CleanURL(c.AlternateURL),
+		"primary_modified":   primaryTime,
+		"alternate_modified": alternateTime,
+	}
+
+	switch {
+	case primaryErr != nil && alternateErr == nil:
+		logrus.WithFields(fields).Infoln("Selecting alternate cache URL: primary not available")
+		return c.AlternateURL
+	case primaryErr == nil && alternateErr == nil && alternateTime.After(primaryTime):
+		logrus.WithFields(fields).Infoln("Selecting alternate cache URL: newer timestamp")
+		return c.AlternateURL
+	default:
+		logrus.WithFields(fields).Infoln("Selecting primary cache URL")
+		return c.URL
+	}
 }
 
 func checkIfUpToDate(path string, resp *http.Response) (bool, time.Time) {
@@ -94,8 +147,8 @@ func (c *CacheExtractorCommand) download(_ int) error {
 	return c.handlePresignedURL()
 }
 
-func (c *CacheExtractorCommand) getCache() (*http.Response, error) {
-	resp, err := c.getClient().Get(c.URL)
+func (c *CacheExtractorCommand) getCache(rawURL string) (*http.Response, error) {
+	resp, err := c.getClient().Get(rawURL)
 	if err != nil {
 		return nil, retryableErr{err: err}
 	}
@@ -109,7 +162,9 @@ func (c *CacheExtractorCommand) getCache() (*http.Response, error) {
 }
 
 func (c *CacheExtractorCommand) handlePresignedURL() error {
-	resp, err := c.getCache()
+	selectedURL := c.selectPresignedURL()
+
+	resp, err := c.getCache(selectedURL)
 	if err != nil {
 		return err
 	}
@@ -124,10 +179,82 @@ func (c *CacheExtractorCommand) handlePresignedURL() error {
 	}
 
 	etag := resp.Header.Get("ETag")
-	cleanedURL := url_helpers.CleanURL(c.URL)
+	cleanedURL := url_helpers.CleanURL(selectedURL)
 	contentLength := getRemoteCacheSize(resp)
 
 	return c.downloadAndSaveCache(resp.Body, date, etag, cleanedURL, contentLength, headersToCacheMetadata(resp.Header))
+}
+
+// resolveGoCloudSource opens the alternate GoCloud bucket (if configured) and selects between
+// primary and alternate based on availability and timestamp. Returns the selected bucket,
+// object name, GoCloud URL, and a cleanup function to close the alternate bucket if opened.
+func (c *CacheExtractorCommand) resolveGoCloudSource(ctx context.Context, primaryBucket *blob.Bucket, objectName string) (*blob.Bucket, string, string, func()) {
+	altB, altObjectName, altErr := c.openAlternateGoCloudBucket(ctx)
+	if altErr != nil {
+		logrus.WithError(altErr).Warningln("Failed to open alternate GoCloud cache bucket")
+		return primaryBucket, objectName, c.GoCloudURL, func() {}
+	}
+	if altB == nil {
+		return primaryBucket, objectName, c.GoCloudURL, func() {}
+	}
+
+	selectedBucket, selectedObjectName := c.selectGoCloudSource(ctx, primaryBucket, objectName, altB, altObjectName)
+	selectedGoCloudURL := c.GoCloudURL
+	if selectedBucket != primaryBucket {
+		selectedGoCloudURL = c.AlternateGoCloudURL
+	}
+	return selectedBucket, selectedObjectName, selectedGoCloudURL, func() { _ = altB.Close() }
+}
+
+// openAlternateGoCloudBucket parses c.AlternateGoCloudURL, opens the bucket, and returns the bucket
+// and object name. Returns nil bucket (and no error) when AlternateGoCloudURL is not set.
+func (c *CacheExtractorCommand) openAlternateGoCloudBucket(ctx context.Context) (*blob.Bucket, string, error) {
+	if c.AlternateGoCloudURL == "" {
+		return nil, "", nil
+	}
+	altU, err := url.Parse(c.AlternateGoCloudURL)
+	if err != nil {
+		return nil, "", err
+	}
+	altObjectName := strings.TrimLeft(altU.Path, "/")
+	if altObjectName == "" {
+		return nil, "", fmt.Errorf("no object name in alternate GoCloud URL")
+	}
+	altB, err := c.mux.OpenBucket(ctx, c.AlternateGoCloudURL)
+	return altB, altObjectName, err
+}
+
+// selectGoCloudSource compares the ModTime of the primary and alternate GoCloud objects and returns
+// the bucket and object name for the newer blob. Falls back to the primary on any error.
+func (c *CacheExtractorCommand) selectGoCloudSource(
+	ctx context.Context,
+	primaryBucket *blob.Bucket, primaryObject string,
+	alternateBucket *blob.Bucket, alternateObject string,
+) (*blob.Bucket, string) {
+	primaryAttrs, primaryErr := primaryBucket.Attributes(ctx, primaryObject)
+	alternateAttrs, alternateErr := alternateBucket.Attributes(ctx, alternateObject)
+
+	fields := logrus.Fields{
+		"primary_object":   primaryObject,
+		"alternate_object": alternateObject,
+	}
+
+	switch {
+	case primaryErr != nil && alternateErr == nil:
+		logrus.WithFields(fields).Infoln("Selecting alternate GoCloud cache: primary not available")
+		return alternateBucket, alternateObject
+	case primaryErr == nil && alternateErr == nil && alternateAttrs.ModTime.After(primaryAttrs.ModTime):
+		logrus.WithFields(logrus.Fields{
+			"primary_object":     primaryObject,
+			"alternate_object":   alternateObject,
+			"primary_modified":   primaryAttrs.ModTime,
+			"alternate_modified": alternateAttrs.ModTime,
+		}).Infoln("Selecting alternate GoCloud cache: newer timestamp")
+		return alternateBucket, alternateObject
+	default:
+		logrus.WithFields(fields).Infoln("Selecting primary GoCloud cache")
+		return primaryBucket, primaryObject
+	}
 }
 
 func (c *CacheExtractorCommand) handleGoCloudURL() error {
@@ -159,7 +286,10 @@ func (c *CacheExtractorCommand) handleGoCloudURL() error {
 	}
 	defer b.Close()
 
-	attrs, err := b.Attributes(ctx, objectName)
+	selectedBucket, selectedObjectName, selectedGoCloudURL, cleanup := c.resolveGoCloudSource(ctx, b, objectName)
+	defer cleanup()
+
+	attrs, err := selectedBucket.Attributes(ctx, selectedObjectName)
 	if err != nil {
 		// Ignore 404 errors
 		if gcerrors.Code(err) == gcerrors.NotFound {
@@ -178,13 +308,13 @@ func (c *CacheExtractorCommand) handleGoCloudURL() error {
 		return nil
 	}
 
-	reader, err := b.NewReader(ctx, objectName, nil)
+	reader, err := selectedBucket.NewReader(ctx, selectedObjectName, nil)
 	if err != nil {
 		return err
 	}
 	defer reader.Close()
 
-	cleanedURL := url_helpers.CleanURL(c.GoCloudURL)
+	cleanedURL := url_helpers.CleanURL(selectedGoCloudURL)
 
 	return c.downloadAndSaveCache(reader, attrs.ModTime, attrs.ETag, cleanedURL, attrs.Size, attrs.Metadata)
 }

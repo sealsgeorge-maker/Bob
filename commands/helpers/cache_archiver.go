@@ -239,6 +239,10 @@ func (c *CacheArchiverCommand) tryRenameAlternateFile() {
 		logrus.WithError(err).Warningln("Failed to stat primary cache file")
 		return
 	}
+	if !errors.Is(err, fs.ErrNotExist) {
+		logrus.WithError(err).Warningln("Failed to stat primary cache file")
+		return
+	}
 
 	if _, err := os.Stat(c.AlternateFile); err != nil {
 		logrus.Debugln("Alternate cache file not found locally, nothing to rename")
