@@ -144,10 +144,10 @@ func (r Resolver) AllConfigs(
 
 	for _, r := range resolvers {
 		source, configs, err := r()
+		if errors.Is(err, errPathTraversal) {
+			return nil, err
+		}
 		if err != nil {
-			if errors.Is(err, errPathTraversal) {
-				return nil, err
-			}
 			logger.Warningln(fmt.Sprintf(
 				"Failed to resolve credentials from %v: %v. Credentials from this source will not be used.",
 				source, err,
