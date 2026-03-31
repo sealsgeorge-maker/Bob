@@ -15,9 +15,10 @@ setup_script:
   # project directory to be archived).
   - export GOMODCACHE="${CI_PROJECT_DIR}/.cache/gomod"
 
-  # Remove any system-installed node/npm to avoid version conflicts with the
-  # pinned version installed below.
-  - for bin in node npm npx; do p=$(command -v "$bin" 2>/dev/null) && rm -f "$p" || true; done
+  # Remove the image's pre-installed node (nvm v12.6.0) and all dependent
+  # tools (markdownlint etc.) to avoid version conflicts with the pinned
+  # version installed below.
+  - rm -rf /root/.nvm/versions/node/
 
   # Install Node.js into .cache/node/ — a project-relative path the cache
   # archiver can reach. The version check skips the download on a cache hit.
