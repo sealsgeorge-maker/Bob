@@ -236,13 +236,29 @@ func (r *Runner) runAfterScriptSteps(jobCtx context.Context, steps []stages.Step
 		r.loadGitlabEnv()
 
 		afterErr := r.section(afterCtx, fmt.Sprintf("after_script_%d", i), step.Run)
-		if afterErr == nil {
-			continue
-		}
 
 		// If the overall job deadline expired, stop immediately.
 		if errors.Is(jobCtx.Err(), context.DeadlineExceeded) {
 			break
+		}
+
+		// If the after_script timeout fired, log both warnings in the same
+		// order as the legacy build.go path and stop running further steps.
+		// Note: these checks must come before the afterErr == nil guard because
+		// AllowFailure=true (set by the builder for all after_script steps) causes
+		// step.Run to swallow the error and return nil, hiding the timeout.
+		if errors.Is(afterCtx.Err(), context.DeadlineExceeded) {
+			r.logWarningf("after_script could not run to completion because the timeout was exceeded. " +
+				"For more control over job and script timeouts see: " +
+				"https://docs.gitlab.com/ci/runners/configure_runners/#set-script-and-after_script-timeouts")
+			if r.config.AfterScriptIgnoreErrors {
+				r.logWarningf("after_script failed, but job will continue unaffected: %v", afterCtx.Err())
+			}
+			break
+		}
+
+		if afterErr == nil {
+			continue
 		}
 
 		if r.config.AfterScriptIgnoreErrors {
