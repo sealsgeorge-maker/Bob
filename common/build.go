@@ -532,9 +532,26 @@ func wrapStepStageErr(err error) error {
 	// hack: for now, we parse the exit code from the error response
 	// later we might want to introduce a proper exit code from the step-runner
 	// https://gitlab.com/gitlab-org/step-runner/-/work_items/349
-	if _, code, ok := strings.Cut(err.Error(), "exit status"); ok {
+	if before, code, ok := strings.Cut(err.Error(), "exit status"); ok {
 		if exitCode, err := strconv.Atoi(strings.TrimSpace(code)); err == nil {
 			berr.ExitCode = exitCode
+			// Normalize "exit status N" (Go's exec.ExitError format) to "exit code N"
+			// to match the legacy Docker executor format (wait.go uses
+			// fmt.Errorf("exit code %d", statusCode)). The prefix (e.g. "step release: ")
+			// is preserved so the trace message retains the failing step name.
+			berr.Inner = fmt.Errorf("%sexit code %d", before, exitCode)
+		}
+	}
+
+	// If no exit code was found via "exit status" parsing, propagate the exit
+	// code from an inner BuildError if one exists. This handles the case where
+	// Docker's Connect() returns BuildError{ExitCode: N} (container exits before
+	// step-runner is ready) — that path already uses "exit code N" format so the
+	// string-cut above does not match.
+	if berr.ExitCode == 0 {
+		var innerBuildErr *BuildError
+		if errors.As(err, &innerBuildErr) && innerBuildErr.ExitCode != 0 {
+			berr.ExitCode = innerBuildErr.ExitCode
 		}
 	}
 
@@ -701,6 +718,32 @@ func (b *Build) executeScript(ctx context.Context, trace JobTrace, executor Exec
 
 		//nolint:errcheck
 		err = b.executeStepStage(ctx, executor.(steps.Connector), "concrete", concreteSteps)
+
+		// The step-runner SDK promotes any error wrapping context.DeadlineExceeded to
+		// StateCancelled (jobs.go). wrapStepStageErr does not handle StateCancelled, so
+		// FailureReason is left empty and runtimeStateAndError cannot re-classify it:
+		// the error identity is lost behind ClientStatusError.Err = errors.New(message).
+		//
+		// When the job context is still alive, StateCancelled must have come from an
+		// internal timeout (script timeout or step-runner job timeout), not from an
+		// external user cancellation. Re-classify it as JobExecutionTimeout here.
+		if err != nil && ctx.Err() == nil {
+			var berr *BuildError
+			var cserr *steps.ClientStatusError
+			if errors.As(err, &berr) && errors.As(err, &cserr) {
+				switch cserr.Status.State {
+				case client.StateCancelled:
+					// SDK promotes context.DeadlineExceeded to StateCancelled (jobs.go).
+					// With the job context still alive this must be an internal timeout.
+					berr.FailureReason = JobExecutionTimeout
+				case client.StateUnspecified:
+					// Connection dropped unexpectedly (e.g. container killed).
+					// Re-classify to ScriptFailure to match the legacy Docker path
+					// (wait.go returns BuildError with no FailureReason → ScriptFailure).
+					berr.FailureReason = ScriptFailure
+				}
+			}
+		}
 
 		b.executeUploadReferees(ctx, startTime, time.Now())
 
