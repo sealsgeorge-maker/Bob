@@ -213,7 +213,20 @@ func (r *Runner) runScriptSteps(jobCtx context.Context, steps []stages.Step) err
 		}
 	}
 
-	return r.classifyScriptContextError(jobCtx, scriptCtx, firstErr)
+	err := r.classifyScriptContextError(jobCtx, scriptCtx, firstErr)
+
+	// Mirror the legacy build.go executeStage defer: log the "could not run to
+	// completion" warning to the trace when the script phase timed out.
+	// The job-timeout case (jobCtx expired) is checked separately because
+	// classifyScriptContextError returns the raw context error in that path,
+	// not ErrJobScriptTimeout.
+	if errors.Is(err, ErrJobScriptTimeout) || errors.Is(jobCtx.Err(), context.DeadlineExceeded) {
+		r.logWarningf("step_script could not run to completion because the timeout was exceeded. " +
+			"For more control over job and script timeouts see: " +
+			"https://docs.gitlab.com/ci/runners/configure_runners/#set-script-and-after_script-timeouts")
+	}
+
+	return err
 }
 
 // runAfterScriptSteps executes after_script steps under their own timeout.
@@ -236,13 +249,29 @@ func (r *Runner) runAfterScriptSteps(jobCtx context.Context, steps []stages.Step
 		r.loadGitlabEnv()
 
 		afterErr := r.section(afterCtx, fmt.Sprintf("after_script_%d", i), step.Run)
-		if afterErr == nil {
-			continue
-		}
 
 		// If the overall job deadline expired, stop immediately.
 		if errors.Is(jobCtx.Err(), context.DeadlineExceeded) {
 			break
+		}
+
+		// If the after_script timeout fired, log both warnings in the same
+		// order as the legacy build.go path and stop running further steps.
+		// Note: these checks must come before the afterErr == nil guard because
+		// AllowFailure=true (set by the builder for all after_script steps) causes
+		// step.Run to swallow the error and return nil, hiding the timeout.
+		if errors.Is(afterCtx.Err(), context.DeadlineExceeded) {
+			r.logWarningf("after_script could not run to completion because the timeout was exceeded. " +
+				"For more control over job and script timeouts see: " +
+				"https://docs.gitlab.com/ci/runners/configure_runners/#set-script-and-after_script-timeouts")
+			if r.config.AfterScriptIgnoreErrors {
+				r.logWarningf("after_script failed, but job will continue unaffected: %v", afterCtx.Err())
+			}
+			break
+		}
+
+		if afterErr == nil {
+			continue
 		}
 
 		if r.config.AfterScriptIgnoreErrors {
