@@ -737,6 +737,22 @@ func (b *Build) executeScript(ctx context.Context, trace JobTrace, executor Exec
 		//nolint:errcheck
 		err = b.executeStepStage(ctx, executor.(steps.Connector), "concrete", concreteSteps)
 
+		// The step-runner SDK promotes any error wrapping context.DeadlineExceeded to
+		// StateCancelled (jobs.go). wrapStepStageErr does not handle StateCancelled, so
+		// FailureReason is left empty and runtimeStateAndError cannot re-classify it:
+		// the error identity is lost behind ClientStatusError.Err = errors.New(message).
+		//
+		// When the job context is still alive, StateCancelled must have come from an
+		// internal timeout (script timeout or step-runner job timeout), not from an
+		// external user cancellation. Re-classify it as JobExecutionTimeout here.
+		if err != nil && ctx.Err() == nil {
+			var berr *BuildError
+			var cserr *steps.ClientStatusError
+			if errors.As(err, &berr) && errors.As(err, &cserr) && cserr.Status.State == client.StateCancelled {
+				berr.FailureReason = JobExecutionTimeout
+			}
+		}
+
 		b.executeUploadReferees(ctx, startTime, time.Now())
 
 		return err
