@@ -1,4 +1,4 @@
-concurrent = 4
+concurrent = 6
 
 [[runners]]
   name = "shell"
