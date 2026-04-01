@@ -543,6 +543,18 @@ func wrapStepStageErr(err error) error {
 		}
 	}
 
+	// If no exit code was found via "exit status" parsing, propagate the exit
+	// code from an inner BuildError if one exists. This handles the case where
+	// Docker's Connect() returns BuildError{ExitCode: N} (container exits before
+	// step-runner is ready) — that path already uses "exit code N" format so the
+	// string-cut above does not match.
+	if berr.ExitCode == 0 {
+		var innerBuildErr *BuildError
+		if errors.As(err, &innerBuildErr) && innerBuildErr.ExitCode != 0 {
+			berr.ExitCode = innerBuildErr.ExitCode
+		}
+	}
+
 	return berr
 }
 
@@ -718,8 +730,18 @@ func (b *Build) executeScript(ctx context.Context, trace JobTrace, executor Exec
 		if err != nil && ctx.Err() == nil {
 			var berr *BuildError
 			var cserr *steps.ClientStatusError
-			if errors.As(err, &berr) && errors.As(err, &cserr) && cserr.Status.State == client.StateCancelled {
-				berr.FailureReason = JobExecutionTimeout
+			if errors.As(err, &berr) && errors.As(err, &cserr) {
+				switch cserr.Status.State {
+				case client.StateCancelled:
+					// SDK promotes context.DeadlineExceeded to StateCancelled (jobs.go).
+					// With the job context still alive this must be an internal timeout.
+					berr.FailureReason = JobExecutionTimeout
+				case client.StateUnspecified:
+					// Connection dropped unexpectedly (e.g. container killed).
+					// Re-classify to ScriptFailure to match the legacy Docker path
+					// (wait.go returns BuildError with no FailureReason → ScriptFailure).
+					berr.FailureReason = ScriptFailure
+				}
 			}
 		}
 
