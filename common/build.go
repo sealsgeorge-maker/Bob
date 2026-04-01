@@ -749,6 +749,19 @@ func (b *Build) executeScript(ctx context.Context, trace JobTrace, executor Exec
 		//nolint:errcheck
 		err = b.executeStepStage(ctx, executor.(steps.Connector), "concrete", concreteSteps)
 
+		// Mirror the legacy executeStage defer: log the timeout warning when the job
+		// context expires during script execution. The concrete runner binary cannot
+		// log this reliably — the gRPC stream is already closed when ctx expires, so
+		// any write from inside the container is lost. Script timeout is handled by
+		// the concrete runner binary itself (gRPC stream still alive at that point);
+		// for that path errors.Is returns false because ClientStatusError.Err is
+		// created via errors.New, breaking the DeadlineExceeded identity chain.
+		if errors.Is(err, context.DeadlineExceeded) {
+			b.logger.Warningln("step_script could not run to completion because the timeout was exceeded. " +
+				"For more control over job and script timeouts see: " +
+				"https://docs.gitlab.com/ci/runners/configure_runners/#set-script-and-after_script-timeouts")
+		}
+
 		// The step-runner SDK promotes any error wrapping context.DeadlineExceeded to
 		// StateCancelled (jobs.go). wrapStepStageErr does not handle StateCancelled, so
 		// FailureReason is left empty and runtimeStateAndError cannot re-classify it:
