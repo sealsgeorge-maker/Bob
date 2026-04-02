@@ -14,6 +14,7 @@ import (
 	"runtime/debug"
 	"strconv"
 	"strings"
+	"unicode"
 	"sync"
 	"time"
 
@@ -539,7 +540,7 @@ func wrapStepStageErr(err error) error {
 			// to match the legacy Docker executor format (wait.go uses
 			// fmt.Errorf("exit code %d", statusCode)). The prefix (e.g. "step release: ")
 			// is preserved so the trace message retains the failing step name.
-			berr.Inner = fmt.Errorf("%sexit code %d", before, exitCode)
+			berr.Inner = fmt.Errorf("%sexit code %d", strings.TrimRightFunc(before, unicode.IsSpace), exitCode)
 		}
 	}
 
