@@ -93,7 +93,6 @@ type BashWriter struct {
 	indent        int
 
 	checkForErrors                   bool
-	useNewEval                       bool
 	usePosixEscape                   bool
 	useJSONInitializationTermination bool
 
@@ -105,7 +104,6 @@ func NewBashWriter(build *common.Build, shell string) *BashWriter {
 		TemporaryPath:  build.TmpProjectDir(),
 		Shell:          shell,
 		checkForErrors: build.IsFeatureFlagOn(featureflags.EnableBashExitCodeCheck),
-		useNewEval:     build.IsFeatureFlagOn(featureflags.UseNewEvalStrategy),
 		usePosixEscape: build.IsFeatureFlagOn(featureflags.PosixlyCorrectEscapes),
 		// useJSONInitializationTermination is only used for kubernetes executor when
 		// the feature flag FF_USE_LEGACY_KUBERNETES_EXECUTION_STRATEGY is set to false
@@ -405,13 +403,8 @@ func (b *BashWriter) Finish(trace bool) string {
 
 	buf.WriteString("if set -o | grep pipefail > /dev/null; then set -o pipefail; fi; set -o errexit\n")
 	buf.WriteString("set +o noclobber\n")
-
-	if b.useNewEval {
-		buf.WriteString(": | (eval " + b.escape(b.String()) + ")\n")
-	} else {
-		buf.WriteString(": | eval " + b.escape(b.String()) + "\n")
-	}
-
+	buf.WriteString("exec < /dev/null\n")
+	buf.WriteString("eval " + b.escape(b.String()) + "\n")
 	buf.WriteString("exit 0\n")
 
 	return buf.String()

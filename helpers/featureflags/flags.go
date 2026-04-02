@@ -148,8 +148,8 @@ var flags = []FeatureFlag{
 	{
 		Name:            UseNewEvalStrategy,
 		DefaultValue:    false,
-		Deprecated:      false,
-		ToBeRemovedWith: "",
+		Deprecated:      true,
+		ToBeRemovedWith: "19.0",
 		Description: "When set to `true`, the Bash `eval` call is executed in a subshell to help with proper exit " +
 			"code detection of the script executed.",
 	},
