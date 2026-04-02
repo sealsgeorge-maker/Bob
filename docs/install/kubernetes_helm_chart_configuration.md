@@ -187,13 +187,15 @@ To configure your cache to use a PVC:
 
 ### Network File System
 
-You can use a Network File System (NFS) for caching if none of the object storage options work for you.
+Use a Network File System (NFS) for caching when object storage is not available.
+
+Prerequisites:
+
+- NFS is configured and accessible in your Kubernetes cluster. For more information, see [`nfs` volume](https://kubernetes.io/docs/concepts/storage/volumes/#nfs) in Kubernetes documentation.
 
 To configure your cache to use NFS:
 
-1. Ensure that NFS works on your k8s cluster
-
-1. Mount the NFS to the `/cache` directory:
+1. Mount the NFS volume to the `/cache` directory:
 
    ```yaml
    runners:
