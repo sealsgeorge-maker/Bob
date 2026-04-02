@@ -65,7 +65,7 @@ func (c *CacheExtractorCommand) getClient() *CacheClient {
 }
 
 // fetchPresignedTimestamp issues a HEAD request to retrieve the Last-Modified timestamp of a presigned URL.
-// Returns time.Time{} and an error if the request fails or the resource is not found.
+// Returns time.Time{} and an error if the request fails, the resource is not found, or the Last-Modified header is missing or malformed.
 func (c *CacheExtractorCommand) fetchPresignedTimestamp(rawURL string) (time.Time, error) {
 	resp, err := c.getClient().Head(rawURL)
 	if err != nil {
@@ -81,7 +81,10 @@ func (c *CacheExtractorCommand) fetchPresignedTimestamp(rawURL string) (time.Tim
 		return time.Time{}, fmt.Errorf("unexpected HTTP status %d", resp.StatusCode)
 	}
 
-	t, _ := time.Parse(http.TimeFormat, resp.Header.Get("Last-Modified"))
+	t, err := time.Parse(http.TimeFormat, resp.Header.Get("Last-Modified"))
+	if err != nil {
+		return time.Time{}, fmt.Errorf("failed to parse Last-Modified header: %w", err)
+	}
 	return t, nil
 }
 
