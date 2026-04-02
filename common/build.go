@@ -543,30 +543,39 @@ func wrapStepStageErr(err error) error {
 		}
 	}
 
+	// If no exit code was found via "exit status" parsing, propagate the exit
+	// code from an inner BuildError if one exists. This handles the case where
+	// Docker's Connect() returns BuildError{ExitCode: N} (container exits before
+	// step-runner is ready) — that path already uses "exit code N" format so the
+	// string-cut above does not match.
+	if berr.ExitCode == 0 {
+		var innerBuildErr *BuildError
+		if errors.As(err, &innerBuildErr) && innerBuildErr.ExitCode != 0 {
+			berr.ExitCode = innerBuildErr.ExitCode
+		}
+	}
+
 	return berr
 }
 
 //nolint:gocognit
 func (b *Build) executeStage(ctx context.Context, buildStage BuildStage, executor Executor) error {
-	if b.UseNativeSteps() {
-		connector, ok := executor.(steps.Connector)
-		if ok {
-			if handled, steps := stepDispatch(b, executor, buildStage); handled {
-				b.markStepDispatchedInScript()
-				err := b.executeStepStage(ctx, connector, buildStage, steps)
-				// The defer below is never reached for the step-dispatch path,
-				// so we replicate its timeout warning here. We check ctx.Err()
-				// rather than the returned error because gRPC wraps deadline
-				// exceeded as a status error that does not unwrap to
-				// context.DeadlineExceeded.
-				if errors.Is(ctx.Err(), context.DeadlineExceeded) {
-					b.logger.Warningln(
-						string(buildStage) + " could not run to completion because the timeout was exceeded. " +
-							"For more control over job and script timeouts see: " +
-							"https://docs.gitlab.com/ci/runners/configure_runners/#set-script-and-after_script-timeouts")
-				}
-				return err
+	if connector, ok := executor.(steps.Connector); b.UseNativeSteps() && ok {
+		if handled, steps := stepDispatch(b, executor, buildStage); handled {
+			b.markStepDispatchedInScript()
+			err := b.executeStepStage(ctx, connector, buildStage, steps)
+			// The defer below is never reached for the step-dispatch path,
+			// so we replicate its timeout warning here. We check ctx.Err()
+			// rather than the returned error because gRPC wraps deadline
+			// exceeded as a status error that does not unwrap to
+			// context.DeadlineExceeded.
+			if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+				b.logger.Warningln(
+					string(buildStage) + " could not run to completion because the timeout was exceeded. " +
+						"For more control over job and script timeouts see: " +
+						"https://docs.gitlab.com/ci/runners/configure_runners/#set-script-and-after_script-timeouts")
 			}
+			return err
 		}
 	}
 
