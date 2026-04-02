@@ -48,7 +48,17 @@ func (g *ScriptGenerator) GenerateScript(commands []string) string {
 		// then source any variables written by previous stages. This mirrors
 		// what AbstractShell.writeExports does for the legacy shell path.
 		fmt.Fprintf(&buf, "export GITLAB_ENV=%q\n", g.gitLabEnvFile)
-		fmt.Fprintf(&buf, "if [ -f %q ]; then while read -r line; do export \"$line\" || true; done < %q; fi\n\n", g.gitLabEnvFile, g.gitLabEnvFile)
+		// Source KEY=VALUE lines from the env file written by previous stages.
+		// The case pattern skips blank lines and comments; without || true,
+		// malformed lines surface as errors rather than being silently ignored.
+		fmt.Fprintf(&buf,
+			"if [ -f %q ]; then"+
+				" while IFS= read -r line; do"+
+				" case \"$line\" in [A-Za-z_]*=*) export \"$line\" ;; esac;"+
+				" done < %q;"+
+				" fi\n\n",
+			g.gitLabEnvFile, g.gitLabEnvFile,
+		)
 	}
 
 	for i, cmd := range commands {
