@@ -473,3 +473,55 @@ func TestGenerateScript_TraceSections_MultipleCommands(t *testing.T) {
 		t.Errorf("Script should contain third command")
 	}
 }
+
+func TestGenerateScript_GitLabEnvFile_NotSet(t *testing.T) {
+	gen := NewScriptGenerator(ScriptGeneratorConfig{ShellPath: "/bin/bash"})
+
+	script := gen.GenerateScript([]string{"echo hello"})
+
+	if strings.Contains(script, "GITLAB_ENV") {
+		t.Error("Script should not reference GITLAB_ENV when GitLabEnvFile is not set")
+	}
+}
+
+func TestGenerateScript_GitLabEnvFile_Set(t *testing.T) {
+	envFile := "/builds/project.tmp/gitlab_runner_env"
+	gen := NewScriptGenerator(ScriptGeneratorConfig{
+		ShellPath:     "/bin/bash",
+		GitLabEnvFile: envFile,
+	})
+
+	script := gen.GenerateScript([]string{"echo hello"})
+
+	if !strings.Contains(script, `export GITLAB_ENV="`+envFile+`"`) {
+		t.Errorf("Script should export GITLAB_ENV=%q", envFile)
+	}
+
+	if !strings.Contains(script, `while read -r line; do export "$line" || true; done`) {
+		t.Error("Script should source the GITLAB_ENV file using a read loop")
+	}
+
+	// Preamble must come before user commands.
+	preamblePos := strings.Index(script, "GITLAB_ENV")
+	cmdPos := strings.Index(script, "echo hello")
+	if preamblePos > cmdPos {
+		t.Error("GITLAB_ENV preamble should appear before user commands in the script")
+	}
+}
+
+func TestGenerateScript_GitLabEnvFile_PreambleAfterHeader(t *testing.T) {
+	envFile := "/tmp/gitlab_runner_env"
+	gen := NewScriptGenerator(ScriptGeneratorConfig{
+		ShellPath:     "/bin/bash",
+		GitLabEnvFile: envFile,
+	})
+
+	script := gen.GenerateScript([]string{"echo test"})
+
+	// Header options must come before the preamble.
+	headerPos := strings.Index(script, "set -o errexit")
+	preamblePos := strings.Index(script, "export GITLAB_ENV")
+	if headerPos > preamblePos {
+		t.Error("Shell header options should appear before the GITLAB_ENV preamble")
+	}
+}
