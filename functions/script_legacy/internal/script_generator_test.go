@@ -497,8 +497,8 @@ func TestGenerateScript_GitLabEnvFile_Set(t *testing.T) {
 		t.Errorf("Script should export GITLAB_ENV=%q", envFile)
 	}
 
-	if !strings.Contains(script, `while read -r line; do export "$line" || true; done`) {
-		t.Error("Script should source the GITLAB_ENV file using a read loop")
+	if !strings.Contains(script, `while IFS= read -r line; do case "$line" in [A-Za-z_]*=*) export "$line" ;; esac; done`) {
+		t.Error("Script should source the GITLAB_ENV file using a filtered read loop")
 	}
 
 	// Preamble must come before user commands.
