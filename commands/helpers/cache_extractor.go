@@ -95,22 +95,22 @@ func (c *CacheExtractorCommand) selectPresignedURL() string {
 	primaryTime, primaryErr := c.fetchPresignedTimestamp(c.URL)
 	alternateTime, alternateErr := c.fetchPresignedTimestamp(c.AlternateURL)
 
-	fields := logrus.Fields{
+	log := logrus.WithFields(logrus.Fields{
 		"primary_url":        url_helpers.CleanURL(c.URL),
 		"alternate_url":      url_helpers.CleanURL(c.AlternateURL),
 		"primary_modified":   primaryTime,
 		"alternate_modified": alternateTime,
-	}
+	})
 
 	switch {
 	case primaryErr != nil && alternateErr == nil:
-		logrus.WithFields(fields).Infoln("Selecting alternate cache URL: primary not available")
+		log.Infoln("Selecting alternate cache URL: primary not available")
 		return c.AlternateURL
 	case primaryErr == nil && alternateErr == nil && alternateTime.After(primaryTime):
-		logrus.WithFields(fields).Infoln("Selecting alternate cache URL: newer timestamp")
+		log.Infoln("Selecting alternate cache URL: newer timestamp")
 		return c.AlternateURL
 	default:
-		logrus.WithFields(fields).Infoln("Selecting primary cache URL")
+		log.Infoln("Selecting primary cache URL")
 		return c.URL
 	}
 }
@@ -234,25 +234,23 @@ func (c *CacheExtractorCommand) selectGoCloudSource(
 	primaryAttrs, primaryErr := primaryBucket.Attributes(ctx, primaryObject)
 	alternateAttrs, alternateErr := alternateBucket.Attributes(ctx, alternateObject)
 
-	fields := logrus.Fields{
+	log := logrus.WithFields(logrus.Fields{
 		"primary_object":   primaryObject,
 		"alternate_object": alternateObject,
-	}
+	})
 
 	switch {
 	case primaryErr != nil && alternateErr == nil:
-		logrus.WithFields(fields).Infoln("Selecting alternate GoCloud cache: primary not available")
+		log.Infoln("Selecting alternate GoCloud cache: primary not available")
 		return alternateBucket, alternateObject
 	case primaryErr == nil && alternateErr == nil && alternateAttrs.ModTime.After(primaryAttrs.ModTime):
-		logrus.WithFields(logrus.Fields{
-			"primary_object":     primaryObject,
-			"alternate_object":   alternateObject,
+		log.WithFields(logrus.Fields{
 			"primary_modified":   primaryAttrs.ModTime,
 			"alternate_modified": alternateAttrs.ModTime,
 		}).Infoln("Selecting alternate GoCloud cache: newer timestamp")
 		return alternateBucket, alternateObject
 	default:
-		logrus.WithFields(fields).Infoln("Selecting primary GoCloud cache")
+		log.Infoln("Selecting primary GoCloud cache")
 		return primaryBucket, primaryObject
 	}
 }
