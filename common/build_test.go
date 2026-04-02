@@ -23,6 +23,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 
 	"gitlab.com/gitlab-org/gitlab-runner/common/buildlogger"
 	"gitlab.com/gitlab-org/gitlab-runner/common/spec"
@@ -30,7 +32,9 @@ import (
 	"gitlab.com/gitlab-org/gitlab-runner/helpers/featureflags"
 	"gitlab.com/gitlab-org/gitlab-runner/session"
 	"gitlab.com/gitlab-org/gitlab-runner/session/terminal"
+	"gitlab.com/gitlab-org/gitlab-runner/steps"
 	"gitlab.com/gitlab-org/moa/value"
+	"gitlab.com/gitlab-org/step-runner/pkg/api/client"
 )
 
 func init() {
@@ -4642,5 +4646,62 @@ func TestPredefinedServerVariables(t *testing.T) {
 				predefined,
 			)
 		}
+	}
+}
+
+func Test_wrapStepStageErr(t *testing.T) {
+	tests := map[string]struct {
+		err            error
+		expectedNil    bool
+		expectedReason spec.JobFailureReason
+	}{
+		"nil error": {
+			err:         nil,
+			expectedNil: true,
+		},
+		"ErrNoStepRunnerButOkay": {
+			err:         steps.ErrNoStepRunnerButOkay,
+			expectedNil: true,
+		},
+		"client status error with StateFailure": {
+			err: fmt.Errorf("executing steps request: %w", &steps.ClientStatusError{
+				Status: client.Status{State: client.StateFailure},
+				Err:    errors.New("step failed"),
+			}),
+			expectedReason: ScriptFailure,
+		},
+		"client status error with StateUnspecified": {
+			err: fmt.Errorf("executing steps request: %w", &steps.ClientStatusError{
+				Status: client.Status{State: client.StateUnspecified},
+				Err:    errors.New("unspecified"),
+			}),
+			expectedReason: UnknownFailure,
+		},
+		"plain error": {
+			err:            fmt.Errorf("executing steps request: %w", errors.New("something broke")),
+			expectedReason: "",
+		},
+		"grpc codes.Internal error": {
+			err: fmt.Errorf("executing steps request: %w",
+				fmt.Errorf("run request failed for job %q: %w", "123",
+					status.Error(codes.Internal, "panic in /step.StepRunner/Run: something went wrong"))),
+			expectedReason: RunnerSystemFailure,
+		},
+	}
+
+	for tn, tc := range tests {
+		t.Run(tn, func(t *testing.T) {
+			result := wrapStepStageErr(tc.err)
+
+			if tc.expectedNil {
+				assert.Nil(t, result)
+				return
+			}
+
+			require.NotNil(t, result)
+			var berr *BuildError
+			require.ErrorAs(t, result, &berr)
+			assert.Equal(t, tc.expectedReason, berr.FailureReason)
+		})
 	}
 }

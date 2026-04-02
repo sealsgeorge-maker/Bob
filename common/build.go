@@ -20,6 +20,9 @@ import (
 	"github.com/jpillora/backoff"
 	"github.com/sirupsen/logrus"
 
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
+
 	"gitlab.com/gitlab-org/gitlab-runner/common/buildlogger"
 	"gitlab.com/gitlab-org/gitlab-runner/common/spec"
 	"gitlab.com/gitlab-org/gitlab-runner/helpers"
@@ -527,6 +530,12 @@ func wrapStepStageErr(err error) error {
 		case client.StateFailure:
 			berr.FailureReason = ScriptFailure
 		}
+	}
+
+	// codes.Internal from the step-runner indicates a recovered panic.
+	// Treat it as a runner system failure rather than a user script error.
+	if status.Code(err) == codes.Internal {
+		berr.FailureReason = RunnerSystemFailure
 	}
 
 	// hack: for now, we parse the exit code from the error response
