@@ -29,8 +29,7 @@ If you are not sure about which executor to select, see [selecting the executor]
 
 For more information about features supported by each executor, see the [compatibility chart](#compatibility-chart).
 
-These executors are in maintenance mode. They receive bug fixes and updates but no new 
-feature development.
+These executors are not under active feature development. They'll receive critical security updates but no new feature development.
 
 - [SSH](ssh.md)
 - [Shell](shell.md)
