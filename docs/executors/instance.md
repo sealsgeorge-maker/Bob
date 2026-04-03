@@ -13,7 +13,7 @@ title: Instance executor
 
 {{< /history >}}
 
-The instance executor is an autoscale-enabled executor that creates instances on demand to accommodate
+The instance executor is an [autoscale-enabled](../runner_autoscale/gitlab-runner-autoscaler.md) executor that creates instances on demand to accommodate
 the expected volume of jobs that the runner manager processes.
 
 You can use the instance executor when jobs need full access to the host instance, operating system, and
@@ -58,11 +58,13 @@ To configure the instance executor for autoscaling, update the following section
 
 ## Preemptive mode
 
+The `preemptive_mode` boolean is required and must be configured in the `runners.autoscaler.policy` section.
+
 With fleeting and taskscaler:
 
-- When turned on, the runner manager does not request new CI/CD jobs until idle instances are available.
+- When set to `true`, the runner manager does not request new CI/CD jobs until idle instances are available.
   In this mode, CI/CD jobs run almost immediately.
-- If preemptive mode is turned off, the runner manager requests new CI/CD jobs regardless of whether idle instances are available to run those jobs.
+- When set to `false`, the runner manager requests new CI/CD jobs regardless of whether idle instances are available to run those jobs.
   The number of jobs is based on `max_instances` and `capacity_per_instance`.
   In this mode, start times for CI/CD jobs are slower.
   You might be unable to provision new instances and so CI/CD jobs might not run.
