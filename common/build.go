@@ -1645,6 +1645,17 @@ func (b *Build) getBaseVariablesBeforeJob() spec.Variables {
 	}
 	if b.Runner != nil {
 		variables = append(variables, b.Runner.GetVariables()...)
+
+		// We set CI_BUILD_NETWORK_NAME to b.ProjectUniqueShortName(),
+		// since `networkName := m.build.ProjectUniqueShortName()`.
+		// for more information, see:
+		// executors/docker/internal/networks/manager.go
+		if b.IsFeatureFlagOn(featureflags.NetworkPerBuild) {
+			variables = append(
+				variables,
+				spec.Variable{Key: "CI_BUILD_NETWORK_NAME", Value: b.ProjectUniqueShortName(), Public: true, Internal: true, File: false},
+			)
+		}
 	}
 	variables = append(variables, b.GetDefaultVariables()...)
 	variables = append(variables, b.GetCITLSVariables()...)
