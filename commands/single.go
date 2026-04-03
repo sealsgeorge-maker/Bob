@@ -11,6 +11,7 @@ import (
 	"github.com/sirupsen/logrus"
 	"github.com/urfave/cli"
 	"gitlab.com/gitlab-org/gitlab-runner/helpers/process"
+	"go.opentelemetry.io/otel/attribute"
 
 	"gitlab.com/gitlab-org/gitlab-runner/commands/internal/configfile"
 	"gitlab.com/gitlab-org/gitlab-runner/common"
@@ -145,6 +146,10 @@ func (r *RunSingleCommand) processBuild(data common.ExecutorData, abortSignal ch
 	ctx := tracerContext(context.Background(), log, tracingFeature)
 	ctx, span := tr.Start(ctx, spanNameJobExecution)
 	defer span.End()
+	defer func() {
+		span.SetAttributes(attribute.String("ci.job.status", newBuild.CurrentState().String()))
+	}()
+	setJobSpanAttributes(span, newBuild, &r.RunnerConfig)
 	_ = ctx // we'll need it later
 
 	err = newBuild.Run(config, trace)

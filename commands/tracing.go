@@ -10,6 +10,7 @@ import (
 	"gitlab.com/gitlab-org/gitlab-runner/common"
 	"gitlab.com/gitlab-org/gitlab-runner/common/spec"
 	"gitlab.com/gitlab-org/gitlab-runner/helpers/observability"
+	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/exporters/otlp/otlptrace"
 	"go.opentelemetry.io/otel/exporters/otlp/otlptrace/otlptracegrpc"
 	"go.opentelemetry.io/otel/exporters/otlp/otlptrace/otlptracehttp"
@@ -73,6 +74,17 @@ func tracer(log *logrus.Entry, tracingFeature *spec.Tracing) (oteltrace.Tracer, 
 
 func nopStop() error {
 	return nil
+}
+
+func setJobSpanAttributes(span oteltrace.Span, build *common.Build, runner *common.RunnerConfig) {
+	span.SetAttributes(
+		attribute.Int64("ci.job.id", build.ID),
+		attribute.Int64("ci.project.id", build.JobInfo.ProjectID),
+		attribute.String("ci.pipeline.id", build.Variables.Value("CI_PIPELINE_ID")),
+		attribute.String("ci.pipeline.source", build.Variables.Value("CI_PIPELINE_SOURCE")),
+		attribute.Int64("ci.runner.id", runner.ID),
+		attribute.String("ci.runner.executor", runner.Executor),
+	)
 }
 
 //nolint:gocognit

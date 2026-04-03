@@ -22,6 +22,7 @@ import (
 	"github.com/prometheus/client_golang/prometheus/promhttp"
 	"github.com/sirupsen/logrus"
 	"github.com/urfave/cli"
+	"go.opentelemetry.io/otel/attribute"
 
 	"gitlab.com/gitlab-org/gitlab-runner/cache"
 	"gitlab.com/gitlab-org/gitlab-runner/commands/internal/configfile"
@@ -998,6 +999,10 @@ func (mr *RunCommand) processBuildOnRunner(
 	ctx := tracerContext(context.Background(), mr.log(), tracingFeature)
 	ctx, span := tr.Start(ctx, spanNameJobExecution)
 	defer span.End()
+	defer func() {
+		span.SetAttributes(attribute.String("ci.job.status", build.CurrentState().String()))
+	}()
+	setJobSpanAttributes(span, build, runner)
 	_ = ctx // we'll need it later
 
 	// Add build to list of builds to assign numbers
