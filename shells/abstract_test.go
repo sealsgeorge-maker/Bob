@@ -3688,8 +3688,12 @@ func expectSetupTemplate(shellWriter *MockShellWriter, dir string, withCredHelpe
 		shellWriter.EXPECT().Command("git", "config", "-f", mock.Anything, "gc.autoDetach", "false").Once(),
 	}
 
+	credHelperUser := ""
+	if withCredHelper {
+		credHelperUser = "gitlab-ci-token"
+	}
 	calls = append(calls,
-		expectSetupExternalGitConfig(shellWriter, extConfig, withCredHelper, url, insteadOfs...)...,
+		expectSetupExternalGitConfig(shellWriter, extConfig, true, credHelperUser, url, insteadOfs...)...,
 	)
 
 	calls = append(calls,
@@ -3724,7 +3728,7 @@ func expectSetupExistingRepoConfig(w *MockShellWriter, extConfigFile string) []*
 	return calls
 }
 
-func expectSetupExternalGitConfig(w *MockShellWriter, extConfFile string, withCredHelper bool, url string, insteadOfs ...[2]string) []*mock.Call {
+func expectSetupExternalGitConfig(w *MockShellWriter, extConfFile string, withCredHelper bool, credHelperUser string, url string, insteadOfs ...[2]string) []*mock.Call {
 	calls := []*mock.Call{
 		w.EXPECT().RmFile(extConfFile).Once(),
 
@@ -3744,7 +3748,7 @@ func expectSetupExternalGitConfig(w *MockShellWriter, extConfFile string, withCr
 
 	if withCredHelper {
 		calls = append(calls,
-			w.EXPECT().SetupGitCredHelper(extConfFile, "credential."+url, "gitlab-ci-token").Once(),
+			w.EXPECT().SetupGitCredHelper(extConfFile, "credential."+url, credHelperUser).Once(),
 		)
 	}
 
@@ -4305,11 +4309,11 @@ func TestSetupExternalConfigFile(t *testing.T) {
 						require.NoError(t, err)
 						return url_helpers.OnlySchemeAndHost(u).String()
 					}(test.expectedRemoteURL)
-					expectCredHelper := gitURLsWithoutTokens
-					if test.expectedError {
-						expectCredHelper = false
+					credHelperUser := ""
+					if gitURLsWithoutTokens {
+						credHelperUser = "gitlab-ci-token"
 					}
-					expectSetupExternalGitConfig(w, extConfigFile, expectCredHelper, expectedHost, test.expectedInsteadOfs[gitURLsWithoutTokens]...)
+					expectSetupExternalGitConfig(w, extConfigFile, !test.expectedError, credHelperUser, expectedHost, test.expectedInsteadOfs[gitURLsWithoutTokens]...)
 
 					remoteURL, err := shell.setupExternalGitConfig(w, build, extConfigFile)
 					if test.expectedError {

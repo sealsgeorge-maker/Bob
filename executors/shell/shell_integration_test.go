@@ -2292,7 +2292,7 @@ func TestCredSetup(t *testing.T) {
 
 		switch shell {
 		case shells.Bash:
-			return fmt.Sprintf(`echo -e "protocol=https\nhost=gitlab.com\nusername=%s" | git -c credential.interactive=never credential fill | sed 's/^/#%s# /g';`, username, prefix)
+			return fmt.Sprintf(`echo -e "protocol=https\nhost=gitlab.com\nusername=%s" | git -c credential.interactive=never credential fill | sed 's/^/#%s# /g' || true;`, username, prefix)
 		case shells.SNPwsh, shells.SNPowershell:
 			return fmt.Sprintf("$GitStdin = \"protocol=https`nhost=gitlab.com`nusername=%s\"; "+
 				"$GitStdinFile = Join-Path ${CI_BUILDS_DIR} 'git_get_cred_stdin.txt' ; "+
@@ -2382,7 +2382,7 @@ func TestCredSetup(t *testing.T) {
 					gitConfig := extractGitConfig(out, marker)
 					assert.NotContains(t, gitConfig, "credential."+remoteHost+".username=gitlab-ci-token", "should not contain a username setting")
 					assert.NotContains(t, gitConfig, "credential."+remoteHost+".helper=!", "should not contain a credential helper")
-					assert.NotContains(t, gitConfig, "remote.origin.url=https://gitlab-ci-token:", "should contain the origin URL including auth data")
+					assert.NotContains(t, gitConfig, "remote.origin.url=https://gitlab-ci-token:", "should not contain the origin URL including auth data")
 					assert.Contains(t, gitConfig, "url."+withMaskedPassword(t, remoteURL)+".insteadof="+remoteHost, "should have an insteadOf URL with auth data")
 					assert.Contains(t, gitConfig, "include.path=", "should include config file with creds")
 				}
@@ -2391,10 +2391,10 @@ func TestCredSetup(t *testing.T) {
 				// post get-source: we can fetch creds from the global helpers, because we didn't set the local empty cred helper: feature flag is OFF
 				// the CI_JOB_TOKEN is expected to be cached
 				assert.Contains(t, out, "#pre_get_source# password=fake_password", "before getting sources, previously used creds are used")
-				assert.Contains(t, out, "#post_get_source# password=[MASKED]", "after getting sources, the token is cached")
+				assert.NotContains(t, out, "#post_get_source# password=", "should not contain cred helpers")
 				content, err := os.ReadFile(cachedGitCreds)
 				require.NoError(t, err)
-				assert.Contains(t, fmt.Sprintf("https://gitlab-ci-token:%s@gitlab.com\n", token), string(content), "per-build cred helper caches the most recently used creds")
+				assert.Contains(t, "https://gitlab-ci-token:fake_password@gitlab.com\n", string(content), "per-build cred helper caches creds from before getting source (& setting up the local cred helper)")
 			},
 		},
 	}

@@ -778,13 +778,15 @@ func (b *AbstractShell) setupExternalGitConfig(w ShellWriter, build *common.Buil
 		w.CommandArgExpand("git", "config", "--file", extConfigFile, "--replace-all", replaceStanza, orgURL, pattern)
 	}
 
+	var user string
 	if build.IsFeatureFlagOn(featureflags.GitURLsWithoutTokens) {
-		remoteHost, err := b.getRemoteHost(build)
-		if err != nil {
-			return "", err
-		}
-		w.SetupGitCredHelper(extConfigFile, "credential."+remoteHost, "gitlab-ci-token")
+		user = "gitlab-ci-token"
 	}
+	remoteHost, err := b.getRemoteHost(build)
+	if err != nil {
+		return "", err
+	}
+	w.SetupGitCredHelper(extConfigFile, "credential."+remoteHost, user)
 
 	return withoutCreds, nil
 }
