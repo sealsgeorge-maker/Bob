@@ -152,12 +152,15 @@ func (b *BashWriter) Command(command string, arguments ...string) {
 // SetupGitCredHelper is the bash implementation of setting up the runner's default cred helper, which pulls out the job
 // token from the environment.
 func (b *BashWriter) SetupGitCredHelper(confFile, section, user string) {
+	hasUser := user != ""
+
 	helperSection := b.escape(section + ".helper")
 	userSection := b.escape(section + ".username")
 	emptyArg := `""`
 
-	b.Line(
-		fmt.Sprintf(
+	var line string
+	if hasUser {
+		line = fmt.Sprintf(
 			`git config -f %[1]s --replace-all %[2]s %[3]s && `+
 				`git config -f %[1]s --add %[2]s %[4]s && `+
 				`git config -f %[1]s %[5]s %[6]s`,
@@ -167,8 +170,16 @@ func (b *BashWriter) SetupGitCredHelper(confFile, section, user string) {
 			b.escape(credHelperCommand),
 			userSection,
 			user,
-		),
-	)
+		)
+	} else {
+		line = fmt.Sprintf(
+			`git config -f %[1]s --replace-all %[2]s %[3]s`,
+			doubleQuote(confFile),
+			helperSection,
+			emptyArg,
+		)
+	}
+	b.Line(line)
 	b.CheckForErrors()
 }
 

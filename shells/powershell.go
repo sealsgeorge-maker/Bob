@@ -285,6 +285,8 @@ func (p *PsWriter) Command(command string, arguments ...string) {
 // For different editions/versions of powershell, we need to pass args differently, however we only have the version
 // information at runtime.
 func (p *PsWriter) SetupGitCredHelper(confFile, section, user string) {
+	hasUser := user != ""
+
 	helperSection := psSingleQuote(section + ".helper")
 	userSection := psSingleQuote(section + ".username")
 	confFile = p.resolvePath(confFile)
@@ -301,7 +303,7 @@ func (p *PsWriter) SetupGitCredHelper(confFile, section, user string) {
 	//		- if it's enabled, we need to accept that; we can control exact behavior but we have to use it
 	// We run all that in a script block, so that setting PSNativeCommandArgumentPassing only effects this (and child)
 	// scopes.
-	p.lines(
+	lines := []string{
 		`& {`,
 		`$psVer = [Version]$PSVersionTable.PSVersion`,
 		`$needsSpecialArgQuoting = ($psVer -lt [Version]"7.3")`,
@@ -310,15 +312,31 @@ func (p *PsWriter) SetupGitCredHelper(confFile, section, user string) {
 		`  $needsSpecialArgQuoting = $False`,
 		`}`,
 		`if ($needsSpecialArgQuoting) {`,
-		clearCmd+" "+`'""'`,
-		setCmd+" "+psSingleQuote(strings.ReplaceAll(credHelperCommand, `"`, `\"`)),
+		clearCmd + " " + `'""'`,
+	}
+
+	if hasUser {
+		lines = append(lines, setCmd+" "+psSingleQuote(strings.ReplaceAll(credHelperCommand, `"`, `\"`)))
+	}
+
+	lines = append(lines,
 		`} else {`,
 		clearCmd+" "+`''`,
-		setCmd+" "+psSingleQuote(credHelperCommand),
-		`}`,
-		userCmd,
-		`}`,
 	)
+
+	if hasUser {
+		lines = append(lines, setCmd+" "+psSingleQuote(credHelperCommand))
+	}
+
+	lines = append(lines, `}`)
+
+	if hasUser {
+		lines = append(lines, userCmd)
+	}
+
+	lines = append(lines, `}`)
+
+	p.lines(lines...)
 	p.CheckForErrors()
 }
 
