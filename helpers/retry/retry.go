@@ -201,8 +201,6 @@ func retryRun[T any](retry *Retry, fn RunValueFunc[T]) (T, error) {
 			timer.Stop()
 			return value, retry.ctx.Err()
 		}
-
-		timer.Stop()
 	}
 
 	return value, err
