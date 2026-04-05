@@ -78,7 +78,11 @@ func (d *dockerWaiter) retryWait(ctx context.Context, containerID string, stopFn
 		}
 		retries++
 
-		time.Sleep(time.Second)
+		select {
+		case <-time.After(time.Second):
+		case <-ctx.Done():
+			return ctx.Err()
+		}
 	}
 
 	return ctx.Err()
@@ -101,6 +105,9 @@ func (d *dockerWaiter) wait(ctx context.Context, containerID string, stopFn func
 			if stopFn != nil {
 				stopFn()
 			}
+
+		case <-ctx.Done():
+			return ctx.Err()
 
 		case err := <-errCh:
 			if err == nil || errdefs.IsNotFound(err) {
