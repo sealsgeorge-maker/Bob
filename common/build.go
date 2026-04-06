@@ -1128,7 +1128,7 @@ func (b *Build) retryCreateExecutor(
 		select {
 		case <-time.After(PreparationRetryInterval):
 		case <-options.Context.Done():
-    		return nil, b.handleError(context.Cause(options.Context))
+		return nil, b.handleError(context.Cause(options.Context))
 		}
 	}
 
