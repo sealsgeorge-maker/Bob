@@ -29,6 +29,14 @@ import (
 const (
 	tracerName           = "gitlab-ci-runner"
 	spanNameJobExecution = "job_execution"
+
+	spanAttrJobID          attribute.Key = "ci.job.id"
+	spanAttrProjectID      attribute.Key = "ci.project.id"
+	spanAttrPipelineID     attribute.Key = "ci.pipeline.id"
+	spanAttrPipelineSource attribute.Key = "ci.pipeline.source"
+	spanAttrRunnerID       attribute.Key = "ci.runner.id"
+	spanAttrRunnerExecutor attribute.Key = "ci.runner.executor"
+	spanAttrJobStatus      attribute.Key = "ci.job.status"
 )
 
 func tracerContext(ctx context.Context, log *logrus.Entry, tracingFeature *spec.Tracing) context.Context {
@@ -78,12 +86,12 @@ func nopStop() error {
 
 func setJobSpanAttributes(span oteltrace.Span, build *common.Build, runner *common.RunnerConfig) {
 	span.SetAttributes(
-		attribute.Int64("ci.job.id", build.ID),
-		attribute.Int64("ci.project.id", build.JobInfo.ProjectID),
-		attribute.String("ci.pipeline.id", build.Variables.Value("CI_PIPELINE_ID")),
-		attribute.String("ci.pipeline.source", build.Variables.Value("CI_PIPELINE_SOURCE")),
-		attribute.Int64("ci.runner.id", runner.ID),
-		attribute.String("ci.runner.executor", runner.Executor),
+		spanAttrJobID.Int64(build.ID),
+		spanAttrProjectID.Int64(build.JobInfo.ProjectID),
+		spanAttrPipelineID.String(build.Variables.Value("CI_PIPELINE_ID")),
+		spanAttrPipelineSource.String(build.Variables.Value("CI_PIPELINE_SOURCE")),
+		spanAttrRunnerID.Int64(runner.ID),
+		spanAttrRunnerExecutor.String(runner.Executor),
 	)
 }
 
