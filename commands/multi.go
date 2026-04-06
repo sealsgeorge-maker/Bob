@@ -1000,7 +1000,7 @@ func (mr *RunCommand) processBuildOnRunner(
 	ctx, span := tr.Start(ctx, spanNameJobExecution)
 	defer span.End()
 	defer func() {
-		span.SetAttributes(attribute.String("ci.job.status", build.CurrentState().String()))
+		span.SetAttributes(attribute.String(spanAttrJobStatus, build.CurrentState().String()))
 	}()
 	setJobSpanAttributes(span, build, runner)
 	_ = ctx // we'll need it later
