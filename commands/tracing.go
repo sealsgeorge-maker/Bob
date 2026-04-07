@@ -37,6 +37,10 @@ const (
 	spanAttrRunnerID       attribute.Key = "ci.runner.id"
 	spanAttrRunnerExecutor attribute.Key = "ci.runner.executor"
 	spanAttrJobStatus      attribute.Key = "ci.job.status"
+	spanAttrStageStatus    attribute.Key = "ci.stage.status"
+
+	stageStatusSuccess = "success"
+	stageStatusFailed  = "failed"
 )
 
 func tracerContext(ctx context.Context, log *logrus.Entry, tracingFeature *spec.Tracing) context.Context {

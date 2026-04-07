@@ -3,6 +3,8 @@
 package commands
 
 import (
+	"context"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -14,6 +16,9 @@ import (
 	dto "github.com/prometheus/client_model/go"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	otelcodes "go.opentelemetry.io/otel/codes"
+	tracesdk "go.opentelemetry.io/otel/sdk/trace"
+	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 
 	"gitlab.com/gitlab-org/gitlab-runner/common"
 	"gitlab.com/gitlab-org/gitlab-runner/common/config/runner"
@@ -569,4 +574,159 @@ func TestEnsureJobsTotalIsZero(t *testing.T) {
 	assert.Equal(t, runner.ShortDescription(), labels["runner"])
 	assert.Equal(t, runner.Name, labels["runner_name"])
 	assert.Equal(t, runner.GetSystemID(), labels["system_id"])
+}
+
+func newTestBuild() *common.Build {
+	return &common.Build{
+		Runner: &common.RunnerConfig{
+			RunnerCredentials: common.RunnerCredentials{
+				Token: testToken,
+			},
+		},
+		Job: spec.Job{
+			ID: 1,
+			JobInfo: spec.JobInfo{ProjectID: 1},
+		},
+	}
+}
+
+func newTestTracerProvider() (*tracesdk.TracerProvider, *tracetest.SpanRecorder) {
+	recorder := tracetest.NewSpanRecorder()
+	tp := tracesdk.NewTracerProvider(
+		tracesdk.WithSpanProcessor(recorder),
+		tracesdk.WithSampler(tracesdk.AlwaysSample()),
+	)
+	return tp, recorder
+}
+
+func TestBuildStageTracing_SpanCreatedForEachStage(t *testing.T) {
+	tp, recorder := newTestTracerProvider()
+	ctx, rootSpan := tp.Tracer(tracerName).Start(context.Background(), spanNameJobExecution)
+	defer rootSpan.End()
+
+	build := newTestBuild()
+	build.SetTracingCtx(ctx)
+
+	bh := newBuildsHelper()
+	bh.addBuild(build)
+
+	stages := []common.BuildStage{
+		common.BuildStageGetSources,
+		common.BuildStageRestoreCache,
+		common.BuildStage("step_script"),
+	}
+	for _, stage := range stages {
+		build.OnBuildStageStartFn(stage)
+		build.OnBuildStageEndFn(stage, nil)
+	}
+
+	rootSpan.End()
+
+	ended := recorder.Ended()
+	endedNames := make(map[string]bool, len(ended))
+	for _, s := range ended {
+		endedNames[s.Name()] = true
+	}
+
+	for _, stage := range stages {
+		assert.True(t, endedNames[string(stage)], "expected span for stage %q", stage)
+	}
+}
+
+func TestBuildStageTracing_NoSpanWithoutValidParent(t *testing.T) {
+	// No SetTracingCtx call → TracingCtx() returns context.Background() (no valid span)
+	build := newTestBuild()
+
+	bh := newBuildsHelper()
+	bh.addBuild(build)
+
+	build.OnBuildStageStartFn(common.BuildStageGetSources)
+	build.OnBuildStageEndFn(common.BuildStageGetSources, nil)
+
+	assert.Empty(t, bh.buildStageSpans)
+}
+
+func TestBuildStageTracing_SuccessStatus(t *testing.T) {
+	tp, recorder := newTestTracerProvider()
+	ctx, rootSpan := tp.Tracer(tracerName).Start(context.Background(), spanNameJobExecution)
+	defer rootSpan.End()
+
+	build := newTestBuild()
+	build.SetTracingCtx(ctx)
+
+	bh := newBuildsHelper()
+	bh.addBuild(build)
+
+	build.OnBuildStageStartFn(common.BuildStageGetSources)
+	build.OnBuildStageEndFn(common.BuildStageGetSources, nil)
+
+	rootSpan.End()
+
+	require.Len(t, recorder.Ended(), 2)
+	// recorder.Ended() returns spans in the order they were ended.
+	// The child stage span ends before the root span.
+	span := recorder.Ended()[0]
+	assert.Equal(t, string(common.BuildStageGetSources), span.Name())
+	assert.Equal(t, otelcodes.Ok, span.Status().Code)
+	assert.Equal(t, stageStatusSuccess, attributeValue(span, string(spanAttrStageStatus)))
+}
+
+func TestBuildStageTracing_ErrorStatus(t *testing.T) {
+	tp, recorder := newTestTracerProvider()
+	ctx, rootSpan := tp.Tracer(tracerName).Start(context.Background(), spanNameJobExecution)
+	defer rootSpan.End()
+
+	build := newTestBuild()
+	build.SetTracingCtx(ctx)
+
+	bh := newBuildsHelper()
+	bh.addBuild(build)
+
+	stageErr := errors.New("git clone failed")
+	build.OnBuildStageStartFn(common.BuildStageGetSources)
+	build.OnBuildStageEndFn(common.BuildStageGetSources, stageErr)
+
+	rootSpan.End()
+
+	require.Len(t, recorder.Ended(), 2)
+	// The child stage span ends before the root span.
+	span := recorder.Ended()[0]
+	assert.Equal(t, string(common.BuildStageGetSources), span.Name())
+	assert.Equal(t, otelcodes.Error, span.Status().Code)
+	assert.Equal(t, stageErr.Error(), span.Status().Description)
+	assert.Equal(t, stageStatusFailed, attributeValue(span, string(spanAttrStageStatus)))
+}
+
+func TestBuildStageTracing_MetricsHooksStillCalledWhenTracingEnabled(t *testing.T) {
+	tp, _ := newTestTracerProvider()
+	ctx, rootSpan := tp.Tracer(tracerName).Start(context.Background(), spanNameJobExecution)
+	defer rootSpan.End()
+
+	build := newTestBuild()
+	build.Runner.Environment = append(build.Runner.Environment, fmt.Sprintf("%s=true", featureflags.ExportHighCardinalityMetrics))
+	build.SetTracingCtx(ctx)
+
+	bh := newBuildsHelper()
+	bh.addBuild(build)
+
+	build.OnBuildStageStartFn(common.BuildStagePrepare)
+	build.OnBuildStageEndFn(common.BuildStagePrepare, nil)
+
+	ch := make(chan prometheus.Metric, 1)
+	bh.jobStagesDurationHistogram.Collect(ch)
+
+	var mm dto.Metric
+	err := (<-ch).Write(&mm)
+	require.NoError(t, err)
+	assert.Equal(t, 1, int(*mm.Histogram.SampleCount), "metrics hook should still be called when tracing is enabled")
+}
+
+// attributeValue returns the string value of a span attribute by key name.
+func attributeValue(span tracesdk.ReadOnlySpan, key string) string {
+	for _, attr := range span.Attributes() {
+		if string(attr.Key) == key {
+			return attr.Value.AsString()
+		}
+	}
+	return ""
 }

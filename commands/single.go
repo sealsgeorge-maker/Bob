@@ -149,8 +149,7 @@ func (r *RunSingleCommand) processBuild(data common.ExecutorData, abortSignal ch
 		span.SetAttributes(spanAttrJobStatus.String(newBuild.CurrentState().String()))
 	}()
 	setJobSpanAttributes(span, newBuild, &r.RunnerConfig)
-	_ = ctx // we'll need it later
-
+	newBuild.SetTracingCtx(ctx)
 	err = newBuild.Run(config, trace)
 
 	r.postBuild()

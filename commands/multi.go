@@ -1002,7 +1002,7 @@ func (mr *RunCommand) processBuildOnRunner(
 		span.SetAttributes(spanAttrJobStatus.String(build.CurrentState().String()))
 	}()
 	setJobSpanAttributes(span, build, runner)
-	_ = ctx // we'll need it later
+	build.SetTracingCtx(ctx)
 
 	// Add build to list of builds to assign numbers
 	mr.buildsHelper.addBuild(build)
