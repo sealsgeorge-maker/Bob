@@ -104,7 +104,7 @@ func (c *CacheExtractorCommand) fetchPresignedTimestamp(rawURL string) (time.Tim
 		return time.Time{}, fmt.Errorf("unexpected HTTP status %d", resp.StatusCode)
 	}
 
-	t, err := time.Parse(http.TimeFormat, resp.Header.Get("Last-Modified"))
+	t, err := http.ParseTime(resp.Header.Get("Last-Modified"))
 	if err != nil {
 		return time.Time{}, fmt.Errorf("failed to parse Last-Modified header: %w", err)
 	}
@@ -336,25 +336,44 @@ func (c *CacheExtractorCommand) presignedRangeFetchChunk() func(offset, length i
 	}
 }
 
-// resolveGoCloudSource opens the alternate GoCloud bucket (if configured) and selects between
-// primary and alternate based on availability and timestamp. Returns the selected bucket,
-// object name, GoCloud URL, and a cleanup function to close the alternate bucket if opened.
-func (c *CacheExtractorCommand) resolveGoCloudSource(ctx context.Context, primaryBucket *blob.Bucket, objectName string) (*blob.Bucket, string, string, func()) {
+// resolveGoCloudSource opens the primary GoCloud bucket and the alternate bucket (if configured),
+// selects between them based on availability and timestamp, and returns the selected bucket,
+// object name, GoCloud URL, and a cleanup function to close all opened buckets.
+func (c *CacheExtractorCommand) resolveGoCloudSource(ctx context.Context) (*blob.Bucket, string, string, func(), error) {
+	u, err := url.Parse(c.GoCloudURL)
+	if err != nil {
+		return nil, "", "", func() {}, err
+	}
+
+	objectName := strings.TrimLeft(u.Path, "/")
+	if objectName == "" {
+		return nil, "", "", func() {}, fmt.Errorf("no object name provided")
+	}
+
+	b, err := c.mux.OpenBucket(ctx, c.GoCloudURL)
+	if err != nil {
+		return nil, "", "", func() {}, err
+	}
+
+
 	altB, altObjectName, altErr := c.openAlternateGoCloudBucket(ctx)
 	if altErr != nil {
 		logrus.WithError(altErr).Warningln("Failed to open alternate GoCloud cache bucket")
-		return primaryBucket, objectName, c.GoCloudURL, func() {}
+		return b, objectName, c.GoCloudURL, func() { _ = b.Close() }, nil
 	}
 	if altB == nil {
-		return primaryBucket, objectName, c.GoCloudURL, func() {}
+		return b, objectName, c.GoCloudURL, func() { _ = b.Close() }, nil
 	}
 
-	selectedBucket, selectedObjectName := c.selectGoCloudSource(ctx, primaryBucket, objectName, altB, altObjectName)
+	selectedBucket, selectedObjectName := c.selectGoCloudSource(ctx, b, objectName, altB, altObjectName)
 	selectedGoCloudURL := c.GoCloudURL
-	if selectedBucket != primaryBucket {
+	if selectedBucket != b {
 		selectedGoCloudURL = c.AlternateGoCloudURL
 	}
-	return selectedBucket, selectedObjectName, selectedGoCloudURL, func() { _ = altB.Close() }
+	return selectedBucket, selectedObjectName, selectedGoCloudURL, func() {
+		_ = b.Close()
+		_ = altB.Close()
+	}, nil
 }
 
 // openAlternateGoCloudBucket parses c.AlternateGoCloudURL, opens the bucket, and returns the bucket
@@ -415,28 +434,14 @@ func (c *CacheExtractorCommand) handleGoCloudURL() error {
 	ctx, cancelWrite := context.WithCancel(context.Background())
 	defer cancelWrite()
 
-	u, err := url.Parse(c.GoCloudURL)
-	if err != nil {
+	if err := loadEnvFile(c.EnvFile); err != nil {
 		return err
 	}
 
-	err = loadEnvFile(c.EnvFile)
+	selectedBucket, selectedObjectName, selectedGoCloudURL, cleanup, err := c.resolveGoCloudSource(ctx)
 	if err != nil {
 		return err
 	}
-
-	objectName := strings.TrimLeft(u.Path, "/")
-	if objectName == "" {
-		return fmt.Errorf("no object name provided")
-	}
-
-	b, err := c.mux.OpenBucket(ctx, c.GoCloudURL)
-	if err != nil {
-		return err
-	}
-	defer b.Close()
-
-	selectedBucket, selectedObjectName, selectedGoCloudURL, cleanup := c.resolveGoCloudSource(ctx, b, objectName)
 	defer cleanup()
 
 	attrs, err := selectedBucket.Attributes(ctx, selectedObjectName)
@@ -447,7 +452,7 @@ func (c *CacheExtractorCommand) handleGoCloudURL() error {
 		}
 		// GoCloud returns the Unknown code at the moment when Forbidden is returned until
 		// https://github.com/google/go-cloud/pull/3663 is merged.
-		if u.Scheme == "s3" && strings.Contains(err.Error(), "StatusCode: 403") {
+		if strings.HasPrefix(c.GoCloudURL, "s3") && strings.Contains(err.Error(), "StatusCode: 403") {
 			return fmt.Errorf("%w: This 403 is expected if the file doesn't exist. See the behavior of HeadObject without s3::ListBucket permissions (https://docs.aws.amazon.com/AmazonS3/latest/API/API_HeadObject.html).", err)
 		}
 		return err
@@ -461,9 +466,10 @@ func (c *CacheExtractorCommand) handleGoCloudURL() error {
 	cleanedURL := url_helpers.CleanURL(selectedGoCloudURL)
 
 	// Use parallel range reads when FF_USE_PARALLEL_CACHE_TRANSFER is enabled, Concurrency > 1, and backend supports range.
+	scheme := strings.SplitN(c.GoCloudURL, ":", 2)[0]
 	logger := logrus.WithField("name", featureflags.UseParallelCacheTransfer)
 	if featureflags.IsOn(logger, os.Getenv(featureflags.UseParallelCacheTransfer)) && c.Concurrency > 1 && attrs.Size > 0 { //nolint:nestif
-		if c.gocloudParallelRangeSupported(ctx, u.Scheme, selectedBucket, selectedObjectName) {
+		if c.gocloudParallelRangeSupported(ctx, scheme, selectedBucket, selectedObjectName) {
 			if attrs.Size > int64(c.effectiveParallelChunkSize()) {
 				fetchChunk := func(offset, length int64) (io.ReadCloser, error) {
 					return selectedBucket.NewRangeReader(ctx, selectedObjectName, offset, length, nil)
