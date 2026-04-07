@@ -1386,6 +1386,23 @@ job:
     CACHE_CHUNK_SIZE: "16777216"
 ```
 
+### Parallel artifact downloads (direct download)
+
+By default, when [`direct_download`](https://docs.gitlab.com/ci/jobs/job_artifacts/#download-artifacts-from-a-job)
+returns a redirect to object storage, the runner downloads artifacts with a single HTTP GET stream.
+
+Enable the `FF_USE_PARALLEL_ARTIFACT_TRANSFER` [feature flag](feature-flags.md) to allow parallel HTTP Range GETs when the
+object storage backend supports `206 Partial Content` with a `Content-Range` total. Chunk size and concurrency are fixed
+in the runner (not `CACHE_*` variables). This flag is independent of `FF_USE_PARALLEL_CACHE_TRANSFER`.
+
+Example:
+
+```yaml
+job:
+  variables:
+    FF_USE_PARALLEL_ARTIFACT_TRANSFER: "true"
+```
+
 The cache mechanism uses pre-signed URLs to upload and download cache. URLs are signed by GitLab Runner on its own instance.
 It does not matter if the job's script (including the cache upload/download script) are executed on local or external
 machines. For example, `shell` or `docker` executors run their scripts on the same

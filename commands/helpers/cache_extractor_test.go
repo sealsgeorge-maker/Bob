@@ -370,21 +370,3 @@ func TestUseParallelCacheTransferEnv(t *testing.T) {
 	})
 }
 
-func TestParseContentRangeTotal(t *testing.T) {
-	n, ok := parseContentRangeTotal("bytes 0-0/69712157")
-	require.True(t, ok)
-	assert.EqualValues(t, 69712157, n)
-
-	n, ok = parseContentRangeTotal("bytes */69712157")
-	require.True(t, ok)
-	assert.EqualValues(t, 69712157, n)
-
-	_, ok = parseContentRangeTotal("bytes 0-0/*")
-	assert.False(t, ok)
-
-	_, ok = parseContentRangeTotal("")
-	assert.False(t, ok)
-
-	_, ok = parseContentRangeTotal("invalid")
-	assert.False(t, ok)
-}

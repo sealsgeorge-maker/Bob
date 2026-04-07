@@ -41,8 +41,11 @@ const (
 	artifactDownloadBufferSize = 4 * 1024 * 1024 // 4 MiB
 
 	// Parallel artifact download when coordinator returns 302 to object storage (e.g. S3).
+	// Requires FF_USE_PARALLEL_ARTIFACT_TRANSFER.
 	artifactParallelChunkSize   = 16 * 1024 * 1024 // 16 MiB
 	artifactParallelConcurrency = 16
+	// Range probe uses bytes=0-0; a 206 response body is 1 byte (see cache_extractor tryPresignedParallelDownload).
+	artifactRangeProbeBodyMaxDiscard = int64(2)
 )
 
 func TokenIsCreatedRunnerToken(token string) bool {
@@ -1181,26 +1184,9 @@ func handleUploadRedirectionState(
 	return common.UploadRedirected, location
 }
 
-// parseContentRangeTotal parses the total length from a Content-Range response header.
-// Format: "bytes 0-0/12345" or "bytes 0-0/*". Returns (total, true) or (0, false) if unknown/parse error.
-func parseContentRangeTotal(contentRange string) (int64, bool) {
-	// Content-Range: bytes <range-start>-<range-end>/<size>
-	slash := strings.LastIndex(contentRange, "/")
-	if slash < 0 {
-		return 0, false
-	}
-	s := strings.TrimSpace(contentRange[slash+1:])
-	if s == "*" {
-		return 0, false
-	}
-	n, err := strconv.ParseInt(s, 10, 64)
-	if err != nil || n < 0 {
-		return 0, false
-	}
-	return n, true
-}
-
-// tryArtifactParallelDownload attempts parallel range GETs to locationURL (e.g. S3 after 302). On success writes to dest in order (same as single stream) and returns true.
+// tryArtifactParallelDownload attempts parallel range GETs to locationURL (e.g. S3 after 302).
+// Call only when FF_USE_PARALLEL_ARTIFACT_TRANSFER is enabled (see DownloadArtifacts).
+// On success writes via io.WriterAt at each chunk offset (bounded memory). Returns false if dest does not implement io.WriterAt.
 // locationURL may be a presigned URL (auth in query string); it is used as-is for HEAD and all GETs (including Range), which is correct.
 func (n *GitLabClient) tryArtifactParallelDownload(
 	ctx context.Context,
@@ -1233,10 +1219,16 @@ func (n *GitLabClient) tryArtifactParallelDownload(
 		return resp.Body, nil
 	}
 
+	destAt, ok := dest.(io.WriterAt)
+	if !ok {
+		log.Infoln("Artifact download: parallel download requires io.WriterAt destination, using single download stream")
+		return false
+	}
+
 	cleanedURL := url_helpers.CleanURL(locationURL)
 	log.WithField("url", cleanedURL).Infoln("Artifact download: parallel,", artifactParallelConcurrency, "streams,", artifactParallelChunkSize/(1024*1024), "MiB chunk size")
 
-	err = transfer.ParallelRangeDownload(contentLength, chunkSize, artifactParallelConcurrency, dest, fetchChunk)
+	err = transfer.ParallelRangeDownload(contentLength, chunkSize, artifactParallelConcurrency, destAt, fetchChunk)
 	if err != nil {
 		log.WithError(err).Infoln("Artifact download: parallel failed, using single download stream")
 		return false
@@ -1328,27 +1320,34 @@ func (n *GitLabClient) DownloadArtifacts(
 				if locURL, err := url.Parse(location); err == nil && locURL.Host != "" {
 					log.Infoln("Direct download from", locURL.Host)
 				}
-				// Use GET with Range: bytes=0-0 to probe Range support and get size from Content-Range
-				probeHeaders := http.Header{"Range": []string{"bytes=0-0"}}
-				probeResp, probeErr := cli.do(ctx, location, http.MethodGet, nil, "", probeHeaders)
-				if probeErr != nil || probeResp == nil {
-					log.Infoln("Artifact download: cannot probe size (Range request failed), using single download stream")
-					goto fallback
+				parallelFF := logrus.WithField("name", featureflags.UseParallelArtifactTransfer)
+				if featureflags.IsOn(parallelFF, os.Getenv(featureflags.UseParallelArtifactTransfer)) {
+					// Use GET with Range: bytes=0-0 to probe Range support and get size from Content-Range
+					probeHeaders := http.Header{"Range": []string{"bytes=0-0"}}
+					probeResp, probeErr := cli.do(ctx, location, http.MethodGet, nil, "", probeHeaders)
+					if probeErr != nil || probeResp == nil {
+						log.Infoln("Artifact download: cannot probe size (Range request failed), using single download stream")
+						goto fallback
+					}
+					if probeResp.StatusCode != http.StatusPartialContent {
+						log.Infoln("Artifact download: remote host does not support Range, using single download stream")
+						closeResponseBody(probeResp, true)
+						goto fallback
+					}
+					contentLength, ok := transfer.ParseContentRangeTotal(probeResp.Header.Get("Content-Range"))
+					if !ok || contentLength <= 0 {
+						log.Infoln("Artifact download: unknown size (no Content-Range total), using single download stream")
+						closeResponseBody(probeResp, true)
+						goto fallback
+					}
+					// Drain probe body (1 byte for bytes=0-0) before Close so the connection can be reused (cache_extractor pattern).
+					_, _ = io.Copy(io.Discard, io.LimitReader(probeResp.Body, artifactRangeProbeBodyMaxDiscard))
+					_ = probeResp.Body.Close()
+					if n.tryArtifactParallelDownload(ctx, &config, location, contentLength, log, artifactsFile) {
+						return common.DownloadSucceeded
+					}
+					log.Infoln("Artifact download: using single download stream")
 				}
-				_ = probeResp.Body.Close()
-				if probeResp.StatusCode != http.StatusPartialContent {
-					log.Infoln("Artifact download: remote host does not support Range, using single download stream")
-					goto fallback
-				}
-				contentLength, ok := parseContentRangeTotal(probeResp.Header.Get("Content-Range"))
-				if !ok || contentLength <= 0 {
-					log.Infoln("Artifact download: unknown size (no Content-Range total), using single download stream")
-					goto fallback
-				}
-				if n.tryArtifactParallelDownload(ctx, &config, location, contentLength, log, artifactsFile) {
-					return common.DownloadSucceeded
-				}
-				log.Infoln("Artifact download: using single download stream")
 			}
 		fallback:
 			// Fall back to normal GET (follow redirect) and stream.

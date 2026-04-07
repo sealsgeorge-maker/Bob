@@ -65,6 +65,18 @@ func NewCacheExtractorCommand() cli.Command {
 	)
 }
 
+// normalizeExtractorArgs applies defaults for transfer buffer and chunk size when unset (0), matching
+// CacheArchiverCommand.normalizeArgs for those fields. Concurrency is intentionally not normalized to the
+// default here: 0 or 1 mean sequential download (see presignedParallelDownloadEligible).
+func (c *CacheExtractorCommand) normalizeExtractorArgs() {
+	if c.TransferBufferSize == 0 {
+		c.TransferBufferSize = defaultCacheTransferBufferSize
+	}
+	if c.ChunkSize == 0 {
+		c.ChunkSize = defaultCacheChunkSize
+	}
+}
+
 func (c *CacheExtractorCommand) getClient() *CacheClient {
 	if c.client == nil {
 		c.client = NewCacheClient(c.Timeout)
@@ -120,28 +132,6 @@ func (c *CacheExtractorCommand) getCache() (*http.Response, error) {
 	return resp, retryOnServerError(resp)
 }
 
-// parseContentRangeTotal returns the full object size from a Content-Range header (e.g. "bytes 0-0/N" or "bytes */N").
-func parseContentRangeTotal(contentRange string) (total int64, ok bool) {
-	const prefix = "bytes "
-	if !strings.HasPrefix(contentRange, prefix) {
-		return 0, false
-	}
-	rest := strings.TrimSpace(contentRange[len(prefix):])
-	slash := strings.LastIndex(rest, "/")
-	if slash < 0 {
-		return 0, false
-	}
-	totalStr := strings.TrimSpace(rest[slash+1:])
-	if totalStr == "*" {
-		return 0, false
-	}
-	n, err := strconv.ParseInt(totalStr, 10, 64)
-	if err != nil || n <= 0 {
-		return 0, false
-	}
-	return n, true
-}
-
 // gocloudSupportsRange probes the bucket with a single-byte range read; success = supported.
 func (c *CacheExtractorCommand) gocloudSupportsRange(ctx context.Context, b *blob.Bucket, objectName string) bool {
 	rr, err := b.NewRangeReader(ctx, objectName, 0, 1, nil)
@@ -194,7 +184,7 @@ func (c *CacheExtractorCommand) tryPresignedParallelDownload() (done bool, err e
 		return false, nil
 	}
 
-	contentLength, ok := parseContentRangeTotal(resp.Header.Get("Content-Range"))
+	contentLength, ok := transfer.ParseContentRangeTotal(resp.Header.Get("Content-Range"))
 	if !ok {
 		_ = resp.Body.Close()
 		return false, nil
@@ -324,11 +314,7 @@ func (c *CacheExtractorCommand) handleGoCloudURL() error {
 	logger := logrus.WithField("name", featureflags.UseParallelCacheTransfer)
 	if featureflags.IsOn(logger, os.Getenv(featureflags.UseParallelCacheTransfer)) && c.Concurrency > 1 && attrs.Size > 0 { //nolint:nestif
 		if c.gocloudSupportsRange(ctx, b, objectName) {
-			chunkSize := c.ChunkSize
-			if chunkSize <= 0 {
-				chunkSize = defaultCacheChunkSize
-			}
-			if attrs.Size > int64(chunkSize) {
+			if attrs.Size > int64(c.effectiveParallelChunkSize()) {
 				fetchChunk := func(offset, length int64) (io.ReadCloser, error) {
 					return b.NewRangeReader(ctx, objectName, offset, length, nil)
 				}
@@ -348,7 +334,7 @@ func (c *CacheExtractorCommand) handleGoCloudURL() error {
 	return c.downloadAndSaveCache(reader, attrs.ModTime, attrs.ETag, cleanedURL, attrs.Size, attrs.Metadata)
 }
 
-// downloadParallel writes content via concurrent range fetches into dest in order (same as sequential) so the meter reports progress. fetchChunk returns a reader for the given byte range; caller closes it.
+// downloadParallel writes content via concurrent range fetches using WriteAt at chunk offsets (bounded memory); the meter counts bytes via WriteAt. fetchChunk returns a reader for the given byte range; caller closes it.
 func (c *CacheExtractorCommand) downloadParallel(contentLength int64, modTime time.Time, etag, cleanedURL string, metadata map[string]string, fetchChunk func(offset, length int64) (io.ReadCloser, error)) error { //nolint:gocognit
 	file, err := os.CreateTemp(filepath.Dir(c.File), "cache")
 	if err != nil {
@@ -373,16 +359,19 @@ func (c *CacheExtractorCommand) downloadParallel(contentLength int64, modTime ti
 	)
 	// writer.Close() closes the underlying file; we must not call file.Close() and we close writer only once (on each exit path below)
 
-	chunkSize := int64(c.ChunkSize)
-	if chunkSize <= 0 {
-		chunkSize = defaultCacheChunkSize
-	}
+	chunkSize := int64(c.effectiveParallelChunkSize())
 	concurrency := c.Concurrency
 	if concurrency < 1 {
 		concurrency = 1
 	}
 
-	err = transfer.ParallelRangeDownload(contentLength, chunkSize, concurrency, writer, fetchChunk)
+	destAt, ok := writer.(io.WriterAt)
+	if !ok {
+		_ = writer.Close()
+		return fmt.Errorf("parallel cache download requires destination that implements io.WriterAt")
+	}
+
+	err = transfer.ParallelRangeDownload(contentLength, chunkSize, concurrency, destAt, fetchChunk)
 	if err != nil {
 		_ = writer.Close()
 		return retryableErr{err: err}
@@ -457,9 +446,7 @@ func (c *CacheExtractorCommand) downloadAndSaveCache(reader io.Reader, date time
 func (c *CacheExtractorCommand) Execute(cliContext *cli.Context) {
 	log.SetRunnerFormatter()
 
-	if c.TransferBufferSize == 0 {
-		c.TransferBufferSize = defaultCacheTransferBufferSize
-	}
+	c.normalizeExtractorArgs()
 
 	wd, err := os.Getwd()
 	if err != nil {

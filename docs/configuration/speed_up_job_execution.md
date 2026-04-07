@@ -262,3 +262,9 @@ Set compression options in your job or in CI/CD variables, for example:
 variables:
   ARTIFACT_COMPRESSION_LEVEL: fastest
 ```
+
+#### Artifact downloads from object storage
+
+When the coordinator redirects artifact downloads to object storage (`direct_download`), you can enable parallel range downloads
+with the `FF_USE_PARALLEL_ARTIFACT_TRANSFER` [feature flag](feature-flags.md). This is separate from parallel cache transfers
+(`FF_USE_PARALLEL_CACHE_TRANSFER`). See [Parallel artifact downloads (direct download)](advanced-configuration.md#parallel-artifact-downloads-direct-download).
