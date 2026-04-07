@@ -21,10 +21,6 @@ These are the steps we should follow when we want to bump the golang version
    Things we want to bump:
    - the golang version itself
    - the version of the runner-linters image
-   - Poke some files to force rebuild of images:
-     ```
-     find . -name '*.rebuild' | xargs -r -n1 "$SHELL" -c 'date -u > "$1"' --
-     ```
 
    example MRs:
    - https://gitlab.com/gitlab-org/gitlab-runner/-/merge_requests/4838/
