@@ -13,7 +13,7 @@ title: Executors
 {{< /details >}}
 
 GitLab Runner implements different executors that can be used to run your
-builds in different environments. The following executors receive active development and new features:
+builds in different environments. The following executors are under active feature development:
 
 - [Kubernetes](kubernetes/_index.md)
 - [Docker](docker.md)
@@ -22,14 +22,14 @@ builds in different environments. The following executors receive active develop
 
 > [!note]
 > Some features require a runner that uses [fleeting](../fleet_scaling/fleeting.md). The Docker Autoscaler
-> and Instance executors use fleeting. We recommend migrating to one of these executors to take advantage
+> and instance executors use fleeting. You should migrate to one of these executors to take advantage
 > of the full range of GitLab Runner capabilities.
 
 If you are not sure about which executor to select, see [selecting the executor](#selecting-the-executor).
 
 For more information about features supported by each executor, see the [compatibility chart](#compatibility-chart).
 
-These executors are not under active feature development. They'll receive critical security updates but no new feature development.
+These executors are not under active feature development. They receive critical security updates but no new features.
 
 - [SSH](ssh.md)
 - [Shell](shell.md)
