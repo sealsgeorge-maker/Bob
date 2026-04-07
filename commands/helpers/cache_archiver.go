@@ -104,7 +104,7 @@ func (c *CacheArchiverCommand) upload(_ int) error {
 	defer rc.Close()
 
 	if c.GoCloudURL != "" {
-		logrus.Infoln("Using GoCloud URL for cache upload (e.g. RoleARN / multipart)")
+		logrus.Infoln("Using GoCloud URL for cache upload")
 		return c.handleGoCloudURL(rc)
 	}
 	logrus.Infoln("Using presigned URL for cache upload")
