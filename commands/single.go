@@ -61,10 +61,14 @@ func waitForInterrupts(
 	go func() {
 		for {
 			select {
-			case abortSignal <- interrupt:
-			default:
+			case abortSignal &lt;- interrupt:
 				return
+			case &lt;-doneSignal:
+				return
+			case &lt;-time.After(100 * time.Millisecond):
+				// keep trying without busy-spinning
 			}
+
 		}
 	}()
 
