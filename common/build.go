@@ -570,7 +570,7 @@ func (b *Build) executeStage(ctx context.Context, buildStage BuildStage, executo
 			// rather than the returned error because gRPC wraps deadline
 			// exceeded as a status error that does not unwrap to
 			// context.DeadlineExceeded.
-			if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+			if err != nil && errors.Is(ctx.Err(), context.DeadlineExceeded) {
 				b.logger.Warningln(
 					string(buildStage) + " could not run to completion because the timeout was exceeded. " +
 						"For more control over job and script timeouts see: " +
