@@ -369,4 +369,3 @@ func TestUseParallelCacheTransferEnv(t *testing.T) {
 		assert.True(t, featureflags.IsOn(logger, os.Getenv(featureflags.UseParallelCacheTransfer)))
 	})
 }
-
