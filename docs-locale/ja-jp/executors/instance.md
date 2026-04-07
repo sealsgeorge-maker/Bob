@@ -497,6 +497,18 @@ concurrent = 50
       idle_time = "20m0s"
 ```
 
+## スロットベースのcgroupサポート {#slot-based-cgroup-support}
+
+インスタンスexecutorは、同時ジョブ間のリソース分離を改善するためにスロットベースのcgroupをサポートします。有効にすると、`GITLAB_RUNNER_SLOT_CGROUP`環境変数がジョブに自動的に提供され、スロット固有のcgroupでプロセスを実行できます。
+
+メリット、前提条件、構成、セットアップ手順を含むスロットベースのcgroupの詳細については、[スロットベースのcgroupのサポート](../configuration/slot_based_cgroups.md)を参照してください。
+
+### GitLab Runnerのスロットcgroup環境変数の使用 {#using-the-gitlab-runner-slot-cgroup-environment-variable}
+
+インスタンスexecutorは、ジョブに`GITLAB_RUNNER_SLOT_CGROUP`環境変数を提供します。この変数を`systemd-run`や`cgexec`などのツールと組み合わせて、スロット固有のcgroupでプロセスを実行できます。
+
+使用例とトラブルシューティングについては、スロットベースのcgroupドキュメントの[インスタンスexecutorセクション](../configuration/slot_based_cgroups.md#instance-executor)を参照してください。
+
 ## トラブルシューティング {#troubleshooting}
 
 インスタンスexecutorを使用するときに次の問題が発生する可能性があります:
