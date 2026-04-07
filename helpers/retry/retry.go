@@ -193,10 +193,12 @@ func retryRun[T any](retry *Retry, fn RunValueFunc[T]) (T, error) {
 		}
 
 		backoffDuration := retry.backoff.Duration()
+		timer := time.NewTimer(backoffDuration)
 
 		select {
-		case <-time.After(backoffDuration):
+		case <-timer.C:
 		case <-retry.ctx.Done():
+			timer.Stop()
 			return value, retry.ctx.Err()
 		}
 	}
