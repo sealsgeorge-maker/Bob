@@ -21,7 +21,6 @@ These are the steps we should follow when we want to bump the golang version
    Things we want to bump:
    - the golang version itself
    - the version of the runner-linters image
-   - Update `GO_FIPS_VERSION_SUFFIX`, get the suffix from [here](https://github.com/golang-fips/go/releases)
    - Poke some files to force rebuild of images:
      ```
      find . -name '*.rebuild' | xargs -r -n1 "$SHELL" -c 'date -u > "$1"' --
