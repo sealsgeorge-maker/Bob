@@ -158,7 +158,7 @@ In this example, the runner process handles:
 
 - Across all `[[runners]]` workers, up to 100 concurrent jobs.
 - For the `first` worker, no more than 40 jobs, which are executed with the `shell` executor.
-- For the `second` worker, no more than 30 jobs, which are executed with the `docker+machine` executor. Additionally, the runner maintains VMs based on the autoscaling configuration in `[runners.machine]`, but no more than 30 VMs in all states (idle, in-use, in-creation, in-removal).
+- For the `second` worker, no more than 30 jobs, which are executed with the `docker+machine` executor. Additionally, GitLab Runner maintains VMs based on the autoscaling configuration in `[runners.machine]`, but no more than 30 VMs in all states (idle, in-use, in-creation, in-removal).
 - For the `third` worker, no more than 10 jobs, executed with the `ssh` executor.
 - For the `fourth` worker, no more than 20 jobs, executed with the `virtualbox` executor.
 
@@ -443,7 +443,7 @@ The rest of the time, the values are taken from the defaults in the root - `Idle
 
 > [!note]
 > The 59th second of the last
-> minute in any period that you specify is not considered as part of the period.
+> minute in any period that you specify is not considered part of the period.
 > For more information, see [issue #2170](https://gitlab.com/gitlab-org/gitlab-runner/-/issues/2170).
 
 You can specify the `Timezone` of a period, for example `"Australia/Sydney"`. If you don't,
