@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/aws/aws-sdk-go-v2/credentials/stscreds"
+	"github.com/sirupsen/logrus"
 
 	"gitlab.com/gitlab-org/gitlab-runner/common"
 	"gitlab.com/gitlab-org/gitlab-runner/common/spec"
@@ -95,21 +96,45 @@ func (v *resolver) Resolve() (string, error) {
 		return "", fmt.Errorf("Role ARN is required when using JWT for AWS authentication")
 	}
 
+	ctx, cancel := context.WithTimeout(context.Background(), contextTimeout)
+	defer cancel()
+
+	result, err := v.resolveWithRoleArn(ctx, region, roleArn, roleSessionName)
+	if err != nil {
+		// If a per-secret RoleARN was used and resolution failed, fall back to the server
+		// RoleArn for backwards compatibility. Previously the server RoleArn took priority
+		// over the per-secret RoleARN (a bug), so some configurations may depend on that
+		// behavior. This fallback is deprecated and will be removed in a future release.
+		perSecretArn := v.secret.AWSSecretsManager.RoleARN
+		serverArn := v.secret.AWSSecretsManager.Server.RoleArn
+		if perSecretArn != "" && serverArn != "" && perSecretArn != serverArn {
+			logrus.WithError(err).Warnf(
+				"Secret resolution: per-secret role_arn %q failed, "+
+					"retrying with server role_arn %q. "+
+					"This fallback is deprecated and will be removed in GitLab Runner 19.0. "+
+					"To silence this warning, either remove the per-secret role_arn or ensure it has the correct IAM permissions.",
+				perSecretArn, serverArn,
+			)
+			return v.resolveWithRoleArn(ctx, region, serverArn, v.secret.AWSSecretsManager.Server.RoleSessionName)
+		}
+		return "", err
+	}
+
+	return result, nil
+}
+
+func (v *resolver) resolveWithRoleArn(ctx context.Context, region, roleArn, roleSessionName string) (string, error) {
 	var identity *stscreds.WebIdentityRoleProvider
 	if roleArn != "" {
 		identity = service.NewWebIdentityRoleProvider(region, roleArn, v.secret.AWSSecretsManager.Server.JWT, roleSessionName)
 	}
-
-	ctx, cancel := context.WithTimeout(context.Background(), contextTimeout)
-	defer cancel()
-
-	secret := v.secret.AWSSecretsManager
 
 	s, err := newAWSSecretsManagerService(ctx, region, identity)
 	if err != nil {
 		return "", err
 	}
 
+	secret := v.secret.AWSSecretsManager
 	data, err := s.GetSecretString(ctx, secret.SecretId, v.getVersionId(), v.getVersionStage())
 	if err != nil {
 		return "", err
