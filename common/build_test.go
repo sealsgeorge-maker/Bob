@@ -3043,12 +3043,12 @@ func TestBuildStageMetrics(t *testing.T) {
 	// each expected build stage should be called twice, for start and for end
 	stagesMap := make(map[BuildStage]int)
 
-	stageFn := func(stage BuildStage) {
+	build.OnBuildStageStartFn = func(stage BuildStage) {
 		stagesMap[stage]++
 	}
-
-	build.OnBuildStageStartFn = stageFn
-	build.OnBuildStageEndFn = stageFn
+	build.OnBuildStageEndFn = func(stage BuildStage, _ error) {
+		stagesMap[stage]++
+	}
 
 	err := build.Run(&Config{}, &Trace{Writer: os.Stdout})
 	assert.NoError(t, err)
@@ -3121,12 +3121,12 @@ func TestBuildStageMetricsFailBuild(t *testing.T) {
 	// each expected build stage should be called twice, for start and for end
 	stagesMap := make(map[BuildStage]int)
 
-	stageFn := func(stage BuildStage) {
+	build.OnBuildStageStartFn = func(stage BuildStage) {
 		stagesMap[stage]++
 	}
-
-	build.OnBuildStageStartFn = stageFn
-	build.OnBuildStageEndFn = stageFn
+	build.OnBuildStageEndFn = func(stage BuildStage, _ error) {
+		stagesMap[stage]++
+	}
 
 	err = build.Run(&Config{}, &Trace{Writer: os.Stdout})
 	expectedErr := new(BuildError)

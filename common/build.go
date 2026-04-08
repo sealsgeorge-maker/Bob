@@ -90,6 +90,14 @@ func (fn OnBuildStageFn) Call(stage BuildStage) {
 	}
 }
 
+type OnBuildStageEndFn func(stage BuildStage, err error)
+
+func (fn OnBuildStageEndFn) Call(stage BuildStage, err error) {
+	if fn != nil {
+		fn(stage, err)
+	}
+}
+
 const (
 	JobExecutionModeSteps       JobExecutionMode = "steps"
 	JobExecutionModeTraditional JobExecutionMode = "traditional"
@@ -182,8 +190,26 @@ type Build struct {
 	urlHelper *url_helpers.GitAuthHelper
 
 	OnBuildStageStartFn            OnBuildStageFn
-	OnBuildStageEndFn              OnBuildStageFn
+	OnBuildStageEndFn              OnBuildStageEndFn
 	OnJobExecutionModeDispatchedFn OnJobExecutionModeDispatchedFn
+
+	// tracingCtx holds the context carrying the job_execution trace span.
+	// It is set before Run() is called and used as the parent for the build timeout context.
+	tracingCtx context.Context
+}
+
+// SetTracingCtx sets the context that carries the job_execution trace span.
+// It must be called before Run().
+func (b *Build) SetTracingCtx(ctx context.Context) {
+	b.tracingCtx = ctx
+}
+
+// TracingCtx returns the context carrying the job_execution trace span.
+func (b *Build) TracingCtx() context.Context {
+	if b.tracingCtx == nil {
+		return context.Background()
+	}
+	return b.tracingCtx
 }
 
 func (b *Build) setCurrentStage(stage BuildStage) {
@@ -465,13 +491,15 @@ func (b *Build) StartBuild(
 }
 
 //nolint:gocognit
-func (b *Build) executeStepStage(ctx context.Context, connector steps.Connector, buildStage BuildStage, req []schema.Step) error {
+func (b *Build) executeStepStage(ctx context.Context, connector steps.Connector, buildStage BuildStage, req []schema.Step) (stageErr error) {
 	if ctx.Err() != nil {
 		return ctx.Err()
 	}
 
 	b.OnBuildStageStartFn.Call(buildStage)
-	defer b.OnBuildStageEndFn.Call(buildStage)
+	defer func() {
+		b.OnBuildStageEndFn.Call(buildStage, stageErr)
+	}()
 
 	b.setCurrentStage(buildStage)
 	b.Log().WithField("build_stage", buildStage).Debug("Executing build stage")
@@ -542,7 +570,7 @@ func wrapStepStageErr(err error) error {
 }
 
 //nolint:gocognit
-func (b *Build) executeStage(ctx context.Context, buildStage BuildStage, executor Executor) error {
+func (b *Build) executeStage(ctx context.Context, buildStage BuildStage, executor Executor) (stageErr error) {
 	if b.UseNativeSteps() {
 		connector, ok := executor.(steps.Connector)
 		if ok {
@@ -558,7 +586,9 @@ func (b *Build) executeStage(ctx context.Context, buildStage BuildStage, executo
 	}
 
 	b.OnBuildStageStartFn.Call(buildStage)
-	defer b.OnBuildStageEndFn.Call(buildStage)
+	defer func() {
+		b.OnBuildStageEndFn.Call(buildStage, stageErr)
+	}()
 
 	b.setCurrentStage(buildStage)
 	b.Log().WithField("build_stage", buildStage).Debug("Executing build stage")
@@ -1317,7 +1347,7 @@ func (b *Build) Run(globalConfig *Config, trace JobTrace) (err error) {
 	b.logger = b.getNewLogger(trace, b.Log(), false)
 	defer b.logger.Close()
 
-	ctx, cancel := context.WithTimeout(context.Background(), b.GetBuildTimeout())
+	ctx, cancel := context.WithTimeout(b.TracingCtx(), b.GetBuildTimeout())
 	defer cancel()
 
 	b.configureTrace(trace, cancel)
@@ -1432,7 +1462,7 @@ func (b *Build) createExecutorPrepareOptions(ctx context.Context, globalConfig *
 	}
 }
 
-func (b *Build) resolveSecrets(trace JobTrace) error {
+func (b *Build) resolveSecrets(trace JobTrace) (stageErr error) {
 	if b.Secrets == nil {
 		return nil
 	}
@@ -1440,7 +1470,9 @@ func (b *Build) resolveSecrets(trace JobTrace) error {
 	b.Secrets.ExpandVariables(b.GetAllVariables())
 
 	b.OnBuildStageStartFn.Call(BuildStageResolveSecrets)
-	defer b.OnBuildStageEndFn.Call(BuildStageResolveSecrets)
+	defer func() {
+		b.OnBuildStageEndFn.Call(BuildStageResolveSecrets, stageErr)
+	}()
 
 	section := helpers.BuildSection{
 		Name:        string(BuildStageResolveSecrets),
@@ -1469,12 +1501,11 @@ func (b *Build) resolveSecrets(trace JobTrace) error {
 	return section.Execute(&b.logger)
 }
 
-func (b *Build) executeBuildSection(options ExecutorPrepareOptions, provider ExecutorProvider) (Executor, error) {
-	var executor Executor
-	var err error
-
+func (b *Build) executeBuildSection(options ExecutorPrepareOptions, provider ExecutorProvider) (executor Executor, stageErr error) {
 	b.OnBuildStageStartFn.Call(BuildStagePrepareExecutor)
-	defer b.OnBuildStageEndFn.Call(BuildStagePrepareExecutor)
+	defer func() {
+		b.OnBuildStageEndFn.Call(BuildStagePrepareExecutor, stageErr)
+	}()
 
 	section := helpers.BuildSection{
 		Name:        string(BuildStagePrepareExecutor),
@@ -1487,12 +1518,13 @@ func (b *Build) executeBuildSection(options ExecutorPrepareOptions, provider Exe
 				helpers.ANSI_RESET,
 			)
 			b.logger.Println(msg)
+			var err error
 			executor, err = b.retryCreateExecutor(options, provider, b.logger)
 			return err
 		},
 	}
-	err = section.Execute(&b.logger)
-	return executor, err
+	stageErr = section.Execute(&b.logger)
+	return executor, stageErr
 }
 
 func (b *Build) String() string {
