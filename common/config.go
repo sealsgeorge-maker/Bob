@@ -1241,7 +1241,7 @@ type RunnerSettings struct {
 
 	PreBuildScript      string `toml:"pre_build_script,omitempty" json:"pre_build_script" long:"pre-build-script" env:"RUNNER_PRE_BUILD_SCRIPT" description:"Runner-specific command script executed just before build executes"`
 	PostBuildScript     string `toml:"post_build_script,omitempty" json:"post_build_script" long:"post-build-script" env:"RUNNER_POST_BUILD_SCRIPT" description:"Runner-specific command script executed just after build executes"`
-	UserScriptsDisabled bool   `toml:"user_scripts_disabled,omitempty" json:"user_scripts_disabled,omitempty" long:"user-scripts-disabled" env:"RUNNER_USER_SCRIPTS_DISABLED" description:"When set to true, Runner ignores all user-defined scripts (script, after_script)."`
+	UserScriptsDisabled bool   `toml:"user_scripts_disabled,omitempty" json:"user_scripts_disabled,omitempty" long:"user-scripts-disabled" env:"RUNNER_USER_SCRIPTS_DISABLED" description:"When set to true, the runner ignores all user-defined scripts (script, after_script)."`
 
 	DebugTraceDisabled bool `toml:"debug_trace_disabled,omitempty" json:"debug_trace_disabled" long:"debug-trace-disabled" env:"RUNNER_DEBUG_TRACE_DISABLED" description:"When set to true Runner will disable the possibility of using the CI_DEBUG_TRACE feature"`
 
