@@ -1,7 +1,8 @@
 ---
 stage: Verify
 group: Runner Core
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+description: パッケージマネージャーを使用して、GitLabリポジトリからGitLab Runnerをインストールします。
 title: 公式のGitLabリポジトリを使用してGitLab Runnerをインストールする
 ---
 
@@ -24,31 +25,28 @@ GitLabでは、[Packagecloud](https://packages.gitlab.com/runner/gitlab-runner/)
 
 | ディストリビューション | サポート対象バージョン |
 |--------------|--------------------|
-| Debian | 14 Forky、13 Trixie、12 Bookworm、11 Bullseye |
-| LinuxMint | 22.1 Xia、22 Wilma、21.3 Virginia、21.2 Victoria、21.1 Vera、21 Vanessa、20.3 Una、20.2 Uma、20.1 Ulyssa、20 Ulyana |
-| Raspbian | 14 Forky、13 Trixie、12 Bookworm、11 Bullseye |
-| Ubuntu | 24.10 Oracular Oriole、24.04 Lts Noble Numbat、22.04 Jammy Jellyfish、20.04 Focal Fossa、18.04 Lts Bionic Beaver、16.04 Lts Xenial Xerus |
+| Debian | Duke, Forky, Trixie, Bookworm, Bullseye |
+| LinuxMint | Xia, Wilma, Virginia, Victoria, Vera, Vanessa |
+| Raspbian | Duke, Forky, Trixie, Bookworm, Bullseye |
+| Ubuntu | Questing, Noble, Jammy, Focal, Bionic |
 
 ### RPMベースのディストリビューション {#rpm-based-distributions}
 
 | ディストリビューション | サポート対象バージョン |
 |--------------|--------------------|
-| Amazon Linux | 2025、2023、2022、2 |
-| Red Hat Enterprise Linux | 9、8、7 |
-| Fedora | 43、42、41、40 |
-| Oracle Linux | 9、8、7、6 |
-| openSUSE | 16.0、15.6、15.5、15.4、15.3、15.2、15.1、15.0 |
-| SUSE Linux Enterprise Server | 15.6、15.5、15.4、15.3、15.2、12.5 |
+| Amazon Linux | 2025, 2023, 2 |
+| Red Hat Enterprise Linux | 10、9、8、7 |
+| Fedora | 43, 42 |
+| Oracle Linux | 10、9、8、7 |
+| openSUSE | 16.0、15.6 |
+| SUSE Linux Enterprise Server | 15.7、15.6、15.5、15.4、12.5 |
 
 <!-- supported_os_versions_list_end -->
 
 セットアップによっては、他のDebianまたはRPMベースのディストリビューションもサポートされている場合があります。これは、サポートされているGitLab Runnerディストリビューションからの派生であり、互換性のあるパッケージリポジトリを持つディストリビューションを指します。たとえば、DeepinはDebianの派生ディストリビューションです。そのため、Runnerの`deb`パッケージはDeepinにインストールして実行できるはずです。他のLinuxディストリビューションでも[GitLab Runnerをバイナリとしてインストール](linux-manually.md#using-binary-file)できる場合があります。
 
-{{< alert type="note" >}}
-
-リストにないディストリビューションのパッケージは、パッケージリポジトリから入手できません。これらは、S3バケットからRPMまたはDEBパッケージをダウンロードして、手動で[インストール](linux-manually.md#using-debrpm-package)できます。
-
-{{< /alert >}}
+> [!note]
+> リストにないディストリビューションのパッケージは、当社のパッケージリポジトリからは入手できません。これらは、S3バケットからRPMまたはDEBパッケージをダウンロードして、手動で[インストール](linux-manually.md#using-debrpm-package)できます。
 
 ## GitLab Runnerをインストールする {#install-gitlab-runner}
 
@@ -60,17 +58,45 @@ GitLab Runnerをインストールするには、次の手順に従います:
 
    {{< tab title="Debian/Ubuntu/Mint" >}}
 
-   ```shell
-   curl -L "https://packages.gitlab.com/install/repositories/runner/gitlab-runner/script.deb.sh" | sudo bash
-   ```
+   1. リポジトリ設定スクリプトをダウンロードします:
+
+      ```shell
+      curl -L "https://packages.gitlab.com/install/repositories/runner/gitlab-runner/script.deb.sh" -o script.deb.sh
+      ```
+
+   1. 実行する前にスクリプトを検査します:
+
+      ```shell
+      less script.deb.sh
+      ```
+
+   1. スクリプトを実行します:
+
+      ```shell
+      sudo bash script.deb.sh
+      ```
 
    {{< /tab >}}
 
    {{< tab title="RHEL/CentOS/Fedora/Amazon Linux" >}}
 
-   ```shell
-   curl -L "https://packages.gitlab.com/install/repositories/runner/gitlab-runner/script.rpm.sh" | sudo bash
-   ```
+   1. リポジトリ設定スクリプトをダウンロードします:
+
+      ```shell
+      curl -L "https://packages.gitlab.com/install/repositories/runner/gitlab-runner/script.rpm.sh" -o script.rpm.sh
+      ```
+
+   1. 実行する前にスクリプトを検査します:
+
+      ```shell
+      less script.rpm.sh
+      ```
+
+   1. スクリプトを実行します:
+
+      ```shell
+      sudo bash script.rpm.sh
+      ```
 
    {{< /tab >}}
 
@@ -78,11 +104,7 @@ GitLab Runnerをインストールするには、次の手順に従います:
 
 1. 最新バージョンのGitLab Runnerをインストールするか、次のステップに進んで特定のバージョンをインストールします:
 
-   {{< alert type="note" >}}
-
-   [`No such file or directory`ジョブの失敗](#error-no-such-file-or-directory-job-failures)を防ぐために、`skel`ディレクトリの使用はデフォルトで無効になっています。
-
-   {{< /alert >}}
+   > [!note] `skel`ディレクトリの使用は、[`No such file or directory`ジョブの失敗](#error-no-such-file-or-directory-job-failures)を防ぐために、デフォルトで無効になっています。
 
    {{< tabs >}}
 
@@ -108,11 +130,7 @@ GitLab Runnerをインストールするには、次の手順に従います:
 
    {{< /tabs >}}
 
-   {{< alert type="note" >}}
-
-   RHELディストリビューション向けに、FIPS 140-2準拠バージョンのGitLab Runnerが利用可能です。このバージョンをインストールするには、パッケージ名として`gitlab-runner`の代わりに`gitlab-runner-fips`を使用します。
-
-   {{< /alert >}}
+   > [!note] FIPS 140-2に準拠したGitLab Runnerのバージョンは、RHELディストリビューションで利用可能です。このバージョンをインストールするには、パッケージ名として`gitlab-runner`の代わりに`gitlab-runner-fips`を使用します。
 
 1. 特定のバージョンのGitLab Runnerをインストールするには、次のようにします:
 
@@ -120,11 +138,7 @@ GitLab Runnerをインストールするには、次の手順に従います:
 
    {{< tab title="Debian/Ubuntu/Mint" >}}
 
-   {{< alert type="note" >}}
-
-   `gitlab-runner`バージョン`v17.7.1`の時点では、最新バージョンではない特定のバージョンの`gitlab-runner`をインストールする場合、そのバージョンに必要な`gitlab-runner-helper-packages`を明示的にインストールする必要があります。この要件は、`apt`/`apt-get`の制限により存在しています。
-
-   {{< /alert >}}
+   > [!note] `gitlab-runner`バージョン`v17.7.1`以降では、最新のバージョンではない特定の`gitlab-runner`のバージョンをインストールする場合、そのバージョンに必要な`gitlab-runner-helper-packages`を明示的にインストールする必要があります。この要件は、`apt`/`apt-get`の制限により存在しています。
 
    ```shell
    apt-cache madison gitlab-runner
@@ -160,6 +174,34 @@ GitLab Runnerをインストールするには、次の手順に従います:
 
 [FAQ](../faq/_index.md)セクションを参照してください。このセクションでは、GitLab Runnerに関する最も一般的な問題について説明しています。
 
+## ヘルパーイメージパッケージ {#helper-images-package}
+
+`gitlab-runner-helper-images`パッケージには、GitLab Runnerがジョブの実行中に使用する、構築済みのヘルパーコンテナイメージが含まれています。これらのイメージは、リポジトリのクローンを作成し、アーティファクトをアップロードし、キャッシュを管理するために必要なツールとユーティリティを提供します。
+
+`gitlab-runner-helper-images`パッケージには、次のオペレーティングシステムとアーキテクチャ用のヘルパーイメージが含まれています:
+
+Alpineベースのイメージ（最新）:
+
+- `alpine-arm`
+- `alpine-arm64`
+- `alpine-riscv64`
+- `alpine-s390x`
+- `alpine-x86_64`
+- `alpine-x86_64-pwsh`
+
+Ubuntuベースのイメージ（24.04）:
+
+- `ubuntu-arm`
+- `ubuntu-arm64`
+- `ubuntu-ppc64le`
+- `ubuntu-s390x`
+- `ubuntu-x86_64`
+- `ubuntu-x86_64-pwsh`
+
+### ヘルパーイメージの自動ダウンロード {#automatic-helper-image-download}
+
+特定のオペレーティングシステムとアーキテクチャの組み合わせ用のヘルパーイメージがホストシステムで使用できない場合、GitLab Runnerは必要に応じて必要なイメージを自動的にダウンロードします。`gitlab-runner-helper-images package`に含まれていないアーキテクチャの場合、手動インストールは必要ありません。この自動ダウンロードにより、手動での操作や個別のパッケージインストールを行わなくても、Runnerは`loong64`などの追加アーキテクチャをサポートできます。
+
 ## GitLab Runnerをアップグレードする {#upgrade-gitlab-runner}
 
 最新バージョンのGitLab Runnerをインストールするには、次のようにします:
@@ -186,7 +228,7 @@ sudo yum install gitlab-runner
 
 {{< /tabs >}}
 
-## PackageインストールのGPG署名 {#gpg-signatures-for-package-installation}
+## パッケージインストールのGPG署名 {#gpg-signatures-for-package-installation}
 
 GitLab Runnerプロジェクトは、パッケージインストール方法に対して2種類のGPG署名を提供しています:
 
@@ -201,7 +243,7 @@ GitLab Runnerプロジェクトは、パッケージインストール方法に�
 
 パッケージメタデータ署名の検証に使用されるGPG公開キーは、上記の手順で最初に行われたインストール時に自動的にインストールされます。今後のキーの更新では、既存のユーザーが新しいキーを手動でダウンロードしてインストールする必要があります。
 
-<https://packages.gitlab.com>でホストされているすべてのプロジェクトに対して1つのキーを使用します。使用されているキーの詳細は、[Linuxパッケージのドキュメント](https://docs.gitlab.com/omnibus/update/package_signatures/#package-repository-metadata-signing-keys)で確認できます。このドキュメントページには、[過去に使用されたすべてのキー](https://docs.gitlab.com/omnibus/update/package_signatures/#previous-keys)も記載されています。
+<https://packages.gitlab.com>でホストされているすべてのプロジェクトに対して1つのキーを使用します。使用されているキーの詳細は、[Linuxパッケージのドキュメント](https://docs.gitlab.com/omnibus/update/package_signatures/#package-repository-metadata-signing-key)で確認できます。このドキュメントページには、[過去に使用されたすべてのキー](https://docs.gitlab.com/omnibus/update/package_signatures/#previous-package-signing-keys)も記載されています。
 
 ### パッケージの署名 {#package-signing}
 
@@ -215,7 +257,7 @@ GitLab Runnerプロジェクトは、パッケージインストール方法に�
 
 #### RPMベースのディストリビューション {#rpm-based-distributions-1}
 
-RPM形式には、GPG署名機能の完全な実装が含まれており、この形式に基づくパッケージ管理システムと完全に統合されています。
+RPM形式には、GPG署名機能の完全な実装が含まれており、この形式に基づくパッケージマネージャーと完全に統合されています。
 
 [Linuxパッケージのドキュメント](https://docs.gitlab.com/omnibus/update/package_signatures/#rpm-based-distributions)に、RPMベースのディストリビューションのパッケージ署名検証を設定する方法に関する技術的な説明があります。GitLab Runnerでの違いは次のとおりです:
 
@@ -277,11 +319,8 @@ RPM形式には、GPG署名機能の完全な実装が含まれており、こ�
 | フィンガープリント   | `931D A69C FA3A FEBB C97D  AA8C 6C57 C29C 6BA7 5A4E` |
 | 有効期限        | `2026-04-28` |
 
-{{< alert type="note" >}}
-
-GitLab Runnerプロジェクトは、`<https://gitlab-runner-downloads.s3.dualstack.us-east-1.amazonaws.com>`バケットで利用可能なS3リリースの`release.sha256`ファイルに署名するために、同じキーを使用します。
-
-{{< /alert >}}
+> [!note]
+> GitLab Runnerプロジェクトでは、`<https://gitlab-runner-downloads.s3.dualstack.us-east-1.amazonaws.com>`バケットで利用可能なS3リリース用の`release.sha256`ファイルに署名するために、同じキーを使用します。
 
 #### 過去のGPG公開キー {#previous-gpg-public-keys}
 

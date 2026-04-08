@@ -17,7 +17,13 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"gitlab.com/gitlab-org/gitlab-runner/common"
+	docker_executor "gitlab.com/gitlab-org/gitlab-runner/executors/docker"
 	"gitlab.com/gitlab-org/gitlab-runner/helpers/docker"
+)
+
+var (
+	_ common.ExecutorProvider        = (*machineProvider)(nil)
+	_ common.ManagedExecutorProvider = (*machineProvider)(nil)
 )
 
 var machineDefaultConfig = &common.RunnerConfig{
@@ -150,6 +156,10 @@ func (m *testMachine) Remove(ctx context.Context, name string) error {
 	return nil
 }
 
+func (m *testMachine) ForceRemove(ctx context.Context, name string) error {
+	return m.Remove(ctx, name)
+}
+
 func (m *testMachine) Exist(ctx context.Context, name string) bool {
 	m.mutex.Lock()
 	defer m.mutex.Unlock()
@@ -245,7 +255,7 @@ func testMachineProvider(machine ...string) (*machineProvider, *testMachine) {
 		Removed:  make(chan bool, 10),
 		Stopped:  make(chan bool, 10),
 	}
-	p := newMachineProvider()
+	p := newMachineProvider(docker_executor.NewProvider())
 	p.machine = t
 	return p, t
 }
@@ -352,7 +362,7 @@ func TestMachineReuse(t *testing.T) {
 		},
 	}
 
-	p := newMachineProvider()
+	p := newMachineProvider(docker_executor.NewProvider())
 
 	machineMock := docker.NewMockMachine(t)
 	p.machine = machineMock
@@ -410,7 +420,7 @@ func TestMachineReuseWithContention(t *testing.T) {
 		},
 	}
 
-	p := newMachineProvider()
+	p := newMachineProvider(docker_executor.NewProvider())
 
 	machineMock := docker.NewMockMachine(t)
 	p.machine = machineMock
@@ -797,7 +807,7 @@ func TestIntermediateMachineList(t *testing.T) {
 func TestMachineOptionsWithName(t *testing.T) {
 	provisionRetryInterval = 0
 
-	p := newMachineProvider()
+	p := newMachineProvider(docker_executor.NewProvider())
 	machineMock := docker.NewMockMachine(t)
 	p.machine = machineMock
 
@@ -838,7 +848,7 @@ func TestMachineOptionsWithName(t *testing.T) {
 func TestMachineOptionsWithNameEmpty(t *testing.T) {
 	provisionRetryInterval = 0
 
-	p := newMachineProvider()
+	p := newMachineProvider(docker_executor.NewProvider())
 	machineMock := docker.NewMockMachine(t)
 	p.machine = machineMock
 

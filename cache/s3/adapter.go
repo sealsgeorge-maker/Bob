@@ -11,12 +11,12 @@ import (
 	"github.com/sirupsen/logrus"
 
 	"gitlab.com/gitlab-org/gitlab-runner/cache"
-	"gitlab.com/gitlab-org/gitlab-runner/common"
+	"gitlab.com/gitlab-org/gitlab-runner/cache/cacheconfig"
 )
 
 type s3Adapter struct {
 	timeout    time.Duration
-	config     *common.CacheS3Config
+	config     *cacheconfig.CacheS3Config
 	objectName string
 	client     minioClient
 	metadata   map[string]string
@@ -25,6 +25,19 @@ type s3Adapter struct {
 func (a *s3Adapter) GetDownloadURL(ctx context.Context) cache.PresignedURL {
 	URL, err := a.client.PresignHeader(
 		ctx, http.MethodGet, a.config.BucketName,
+		a.objectName, a.timeout, nil, nil,
+	)
+	if err != nil {
+		logrus.WithError(err).Error("error while generating S3 pre-signed URL")
+		return cache.PresignedURL{}
+	}
+
+	return cache.PresignedURL{URL: URL}
+}
+
+func (a *s3Adapter) GetHeadURL(ctx context.Context) cache.PresignedURL {
+	URL, err := a.client.PresignHeader(
+		ctx, http.MethodHead, a.config.BucketName,
 		a.objectName, a.timeout, nil, nil,
 	)
 	if err != nil {
@@ -101,7 +114,7 @@ func (a *s3Adapter) WithMetadata(metadata map[string]string) {
 	a.metadata = metadata
 }
 
-func New(config *common.CacheConfig, timeout time.Duration, objectName string) (cache.Adapter, error) {
+func New(config *cacheconfig.Config, timeout time.Duration, objectName string) (cache.Adapter, error) {
 	s3 := config.S3
 	if s3 == nil {
 		return nil, fmt.Errorf("missing S3 configuration")

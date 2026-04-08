@@ -1,7 +1,7 @@
 ---
 stage: Verify
 group: Runner Core
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
 title: Slot-based cgroup support
 ---
 
@@ -336,9 +336,7 @@ job:
    ```
 
 1. Confirm `slot_cgroup_template` uses the correct format with `${slot}` placeholder:
-
 1. Check GitLab Runner logs for specific cgroup creation errors:
-
 1. Test manually:
 
    For Docker Autoscaler executor:

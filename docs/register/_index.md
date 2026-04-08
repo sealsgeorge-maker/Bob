@@ -1,7 +1,7 @@
 ---
 stage: Verify
 group: Runner Core
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
 title: Registering runners
 ---
 
@@ -216,23 +216,20 @@ docker run --rm -v /srv/gitlab-runner/config:/etc/gitlab-runner gitlab/gitlab-ru
 
 ## Register with a runner registration token (deprecated)
 
-{{< alert type="warning" >}}
-
-Runner registration tokens and several runner configuration arguments were
-[deprecated](https://gitlab.com/gitlab-org/gitlab/-/issues/380872). They are scheduled for removal
-in GitLab 20.0. Use runner authentication tokens instead. For more information, see
-[Migrating to the new runner registration workflow](https://docs.gitlab.com/ci/runners/new_creation_workflow/).
-
-{{< /alert >}}
+> [!warning]
+> Runner registration tokens and several runner configuration arguments were
+> [deprecated](https://gitlab.com/gitlab-org/gitlab/-/issues/380872). They are scheduled for removal
+> in GitLab 20.0. Use runner authentication tokens instead. For more information, see
+> [Migrating to the new runner registration workflow](https://docs.gitlab.com/ci/runners/new_creation_workflow/).
 
 Prerequisites:
 
-- Runner registration tokens must be [enabled](https://docs.gitlab.com/administration/settings/continuous_integration/#allow-runner-registrations-tokens) in the Admin Area.
+- Runner registration tokens must be [enabled](https://docs.gitlab.com/administration/settings/continuous_integration/#control-runner-registration) in the Admin Area.
 - Obtain a runner registration token at the desired instance, group, or project. For instructions, see [manage runners](https://docs.gitlab.com/ci/runners/runners_scope).
 
 After you register the runner, the configuration is saved to the `config.toml`.
 
-To register the runner with a [runner registration token](https://docs.gitlab.com/security/tokens/#runner-registration-tokens-deprecated):
+To register the runner with a [runner registration token](https://docs.gitlab.com/security/tokens/#runner-registration-tokens-legacy):
 
 1. Run the register command:
 
@@ -466,12 +463,9 @@ in the `register` command due to:
 - Size limits on environment variables based on the environment.
 - Command-line options that are not available for executor volumes for Kubernetes.
 
-{{< alert type="warning" >}}
-
-The configuration template supports only a single [`[[runners]]`](../configuration/advanced-configuration.md#the-runners-section)
-section and does not support global options.
-
-{{< /alert >}}
+> [!warning]
+> The configuration template supports only a single [`[[runners]]`](../configuration/advanced-configuration.md#the-runners-section)
+> section and does not support global options.
 
 To register a runner:
 
@@ -665,12 +659,9 @@ After you register the runner with a Docker container:
 - The configuration is written to your configuration volume. For example, `/srv/gitlab-runner/config`.
 - The container uses the configuration volume to load the runner.
 
-{{< alert type="note" >}}
-
-If `gitlab-runner restart` runs in a Docker container, GitLab Runner starts a new process instead of restarting the existing process.
-To apply configuration changes, restart the Docker container instead.
-
-{{< /alert >}}
+> [!note]
+> If `gitlab-runner restart` runs in a Docker container, GitLab Runner starts a new process instead of restarting the existing process.
+> To apply configuration changes, restart the Docker container instead.
 
 ## Troubleshooting
 
@@ -685,7 +676,7 @@ the runner registration token entered during registration. This issue can occur 
 When this error occurs, you can ask a GitLab administrator to:
 
 - Verify that the runner registration token is valid.
-- Confirm that runner registration in the project or group is [permitted](https://docs.gitlab.com/administration/settings/continuous_integration/#restrict-runner-registration-by-all-members-in-a-group).
+- Confirm that runner registration in the project or group is [permitted](https://docs.gitlab.com/administration/settings/continuous_integration/#restrict-runner-registration-for-a-specific-group).
 
 ### Error: `410 Gone - runner registration disallowed`
 
@@ -695,6 +686,6 @@ registration tokens has been disabled.
 When this error occurs, you can ask a GitLab administrator to:
 
 - Verify that the runner registration token is valid.
-- Confirm that runner registration in the instance is [permitted](https://docs.gitlab.com/administration/settings/continuous_integration/#allow-runner-registrations-tokens).
+- Confirm that runner registration in the instance is [permitted](https://docs.gitlab.com/administration/settings/continuous_integration/#control-runner-registration).
 - In the case of a group or project runner registration token, verify that runner registration in the respective group
   and/or project [is allowed](https://docs.gitlab.com/ci/runners/runners_scope/#enable-use-of-runner-registration-tokens-in-projects-and-groups).

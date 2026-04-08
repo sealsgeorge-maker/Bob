@@ -1,7 +1,7 @@
 ---
 stage: Verify
 group: Runner Core
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
 title: GitLab Runner support policy
 ---
 
@@ -55,14 +55,11 @@ This means that we support:
 This support policy applies to the [Windows binaries](windows.md#installation) that we
 distribute and the [Docker executor](../executors/docker.md#supported-windows-versions).
 
-{{< alert type="note" >}}
-
-The Docker executor for Windows containers has strict version
-requirements, because containers have to match the version of the host
-OS. See the [list of supported Windows containers](../executors/docker.md#supported-windows-versions)
-for more information.
-
-{{< /alert >}}
+> [!note]
+> The Docker executor for Windows containers has strict version
+> requirements, because containers have to match the version of the host
+> OS. See the [list of supported Windows containers](../executors/docker.md#supported-windows-versions)
+> for more information.
 
 As a single source of truth, we use <https://learn.microsoft.com/en-us/lifecycle/products/>,
 which specifies the release, mainstream, and extended support dates.

@@ -1,7 +1,7 @@
 ---
 stage: Verify
 group: Runner Core
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
 title: Configuring GitLab Runner on OpenShift
 ---
 
@@ -338,11 +338,8 @@ Read more about security context constraints in [Red Hat Container Platform docu
 
 #### Run as `anyuid` security context constraints
 
-{{< alert type="warning" >}}
-
-Running jobs as root or writing to root filesystems can expose your system to security risks.
-
-{{< /alert >}}
+> [!warning]
+> Running jobs as root or writing to root filesystems can expose your system to security risks.
 
 To run a CI/CD job as the root user or write to root filesystems,
 set the `anyuid` security context constraints on the `gitlab-runner-app-sa` service account.
@@ -407,9 +404,7 @@ fatal: detected dubious ownership in repository at '/builds/gitlab-org/gitlab-ru
 
 This error indicates that the repository was cloned by user ID `1001` (helper container), but a different user ID in the build container is attempting to access it.
 
-**Solution**
-
-Configure your build container's security context to match the helper container's user ID and group ID:
+Solution: configure your build container's security context to match the helper container's user ID and group ID:
 
 ```toml
 [runners.kubernetes.build_container_security_context]
@@ -417,7 +412,7 @@ run_as_user = 1001
 run_as_group = 1001
 ```
 
-**Additional notes**
+Additional notes:
 
 - These settings ensure consistent file ownership between the container that clones the repository and the container that builds it.
 - If you've customized your helper image with different user ID or group IDs, adjust these values accordingly.
@@ -466,12 +461,9 @@ For more information, see the [Red Hat documentation](https://access.redhat.com/
 
 ### Using FIPS Compliant GitLab Runner
 
-{{< alert type="note" >}}
-
-For Operator, you can change only the helper image. You can't change the GitLab Runner image yet.
-[Issue 28814](https://gitlab.com/gitlab-org/gitlab-runner/-/issues/28814) tracks this feature.
-
-{{< /alert >}}
+> [!note]
+> For Operator, you can change only the helper image. You can't change the GitLab Runner image yet.
+> [Issue 28814](https://gitlab.com/gitlab-org/gitlab-runner/-/issues/28814) tracks this feature.
 
 To use a [FIPS compliant GitLab Runner helper](../install/requirements.md#fips-compliant-gitlab-runner), change the helper image as follows:
 

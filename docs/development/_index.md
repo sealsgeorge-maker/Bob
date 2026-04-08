@@ -1,7 +1,7 @@
 ---
 stage: Verify
 group: Runner Core
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
 title: Contribute to GitLab Runner development
 ---
 
@@ -74,7 +74,7 @@ mise install
 
 ```shell
 sudo apt-get install -y mercurial git-core wget make build-essential
-wget https://storage.googleapis.com/golang/go1.25.5.linux-amd64.tar.gz
+wget https://storage.googleapis.com/golang/go1.25.7.linux-amd64.tar.gz
 sudo tar -C /usr/local -xzf go*-*.tar.gz
 export PATH="$(go env GOBIN):$PATH"
 YQ_BINARY="yq_$(go env GOHOSTOS)_$(go env GOHOSTARCH).tar.gz"
@@ -89,7 +89,7 @@ sudo tar -C /usr/local -xzf ${YQ_BINARY}.tar.gz
 ```shell
 sudo yum install mercurial wget make
 sudo yum groupinstall 'Development Tools'
-wget https://storage.googleapis.com/golang/go1.25.5.linux-amd64.tar.gz
+wget https://storage.googleapis.com/golang/go1.25.7.linux-amd64.tar.gz
 sudo tar -C /usr/local -xzf go*-*.tar.gz
 export PATH="$(go env GOBIN):$PATH"
 YQ_BINARY="yq_$(go env GOHOSTOS)_$(go env GOHOSTARCH).tar.gz"
@@ -104,7 +104,7 @@ sudo tar -C /usr/local -xzf ${YQ_BINARY}.tar.gz
 Using binary package:
 
 ```shell
-wget https://storage.googleapis.com/golang/go1.25.5.darwin-amd64.tar.gz
+wget https://storage.googleapis.com/golang/go1.25.7.darwin-amd64.tar.gz
 sudo tar -C /usr/local -xzf go*-*.tar.gz
 export PATH="$(go env GOBIN):$PATH"
 YQ_BINARY="yq_$(go env GOHOSTOS)_$(go env GOHOSTARCH).tar.gz"
@@ -115,7 +115,7 @@ sudo tar -C /usr/local -xzf ${YQ_BINARY}.tar.gz
 Using installation package:
 
 ```shell
-wget https://storage.googleapis.com/golang/go1.25.5.darwin-amd64.pkg
+wget https://storage.googleapis.com/golang/go1.25.7.darwin-amd64.pkg
 open go*-*.pkg
 export PATH="$(go env GOBIN):$PATH"
 YQ_BINARY="yq_$(go env GOHOSTOS)_$(go env GOHOSTARCH).tar.gz"
@@ -128,7 +128,7 @@ sudo tar -C /usr/local -xzf ${YQ_BINARY}.tar.gz
 {{< tab title="FreeBSD" >}}
 
 ```shell
-pkg install go-1.25.5 gmake git mercurial
+pkg install go-1.25.7 gmake git mercurial
 export PATH="$(go env GOBIN):$PATH"
 YQ_BINARY="yq_$(go env GOHOSTOS)_$(go env GOHOSTARCH).tar.gz"
 wget https://github.com/mikefarah/yq/releases/download/latest/${YQ_BINARY}.tar.gz
@@ -348,11 +348,8 @@ go test -ldflags "$(make print_test_ldflags)" -run TestDockerCommandBuildCancel 
 Currently, GoLand doesn't support dynamic Go tool arguments, so you'll need to run `make print_ldflags` first
 and then paste it in the configuration.
 
-{{< alert type="note" >}}
-
-To use the debugger, make sure to remove the last two flags (`-s -w`).
-
-{{< /alert >}}
+> [!note]
+> To use the debugger, make sure to remove the last two flags (`-s -w`).
 
 ### Local Docker images for runner and helper
 
@@ -519,4 +516,4 @@ you can use `cd $Env:RUNNER_SRC`.
 
 1. [Reviewing GitLab Runner merge requests](reviewing-gitlab-runner.md)
 1. [Add support for new Windows Version](add-windows-version.md)
-1. [Runner Group - Team Resources](https://handbook.gitlab.com/handbook/engineering/devops/ops/verify/runner/team-resources/#overview)
+1. [Runner Group - Team Resources](https://handbook.gitlab.com/handbook/engineering/devops/runner/team-resources/#overview)
