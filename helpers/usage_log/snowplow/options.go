@@ -1,31 +1,41 @@
 package snowplow
 
 import (
-	"github.com/snowplow/snowplow-golang-tracker/v3/pkg/storage/memory"
-	"github.com/snowplow/snowplow-golang-tracker/v3/pkg/storage/storageiface"
+	labkitsnowplow "gitlab.com/gitlab-org/labkit/v2/events/snowplow"
+	"gitlab.com/gitlab-org/labkit/v2/events/snowplow/oidc"
 )
 
 type options struct {
 	CollectorURI string
 	AppID        string
-	Namespace    string
-	Storage      storageiface.Storage
-	RequestType  string
-	Protocol     string
-	SendLimit    int
-	Base64Encode bool
+
+	// Category is the Snowplow structured event category for billing events.
+	// Required by the labkit billing API.
+	Category string
+
+	// Realm identifies the deployment type: "SaaS", "Dedicated", or "SM"
+	Realm string
+
+	// DeploymentType is the deployment_type field in the billing schema.
+	// Valid values: "dedicated", ".com", "self-managed"
+	DeploymentType string
+
+	EmitterOptions []labkitsnowplow.EmitterOption
+	OIDCOptions    []oidc.Option
+	EnableOIDC     bool
+
+	// Callback is called after each send loop with aggregated results.
+	Callback labkitsnowplow.SendCallback
 }
 
 type Option func(*options)
 
 func setupOptions(collectorURI string, o ...Option) options {
 	opts := options{
-		CollectorURI: collectorURI,
-		Storage:      *memory.Init(),
-		RequestType:  "POST",
-		Protocol:     "http",
-		SendLimit:    4,
-		Base64Encode: false, // Use plain JSON for POST requests
+		CollectorURI:   collectorURI,
+		Category:       "runner_compute_usage",
+		Realm:          "Dedicated",
+		DeploymentType: "dedicated",
 	}
 
 	for _, opt := range o {
@@ -41,38 +51,36 @@ func WithAppID(appID string) Option {
 	}
 }
 
-func WithNamespace(namespace string) Option {
+func WithCategory(category string) Option {
 	return func(o *options) {
-		o.Namespace = namespace
+		o.Category = category
 	}
 }
 
-func WithStorage(storage storageiface.Storage) Option {
+func WithRealm(realm string) Option {
 	return func(o *options) {
-		o.Storage = storage
+		o.Realm = realm
 	}
 }
 
-func WithRequestType(requestType string) Option {
+func WithDeploymentType(deploymentType string) Option {
 	return func(o *options) {
-		o.RequestType = requestType
+		o.DeploymentType = deploymentType
 	}
 }
 
-func WithProtocol(protocol string) Option {
+// WithOIDC enables OIDC-based authentication for requests to the Snowplow collector.
+// The OIDC token source auto-detects the cloud provider (AWS or GCP) and generates
+// ID tokens accordingly.
+func WithOIDC(oidcOpts ...oidc.Option) Option {
 	return func(o *options) {
-		o.Protocol = protocol
+		o.EnableOIDC = true
+		o.OIDCOptions = oidcOpts
 	}
 }
 
-func WithSendLimit(sendLimit int) Option {
+func WithCallback(cb labkitsnowplow.SendCallback) Option {
 	return func(o *options) {
-		o.SendLimit = sendLimit
-	}
-}
-
-func WithBase64Encode(base64Encode bool) Option {
-	return func(o *options) {
-		o.Base64Encode = base64Encode
+		o.Callback = cb
 	}
 }
