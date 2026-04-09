@@ -13,6 +13,7 @@ import (
 	"runtime"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -37,6 +38,8 @@ import (
 	service_helpers "gitlab.com/gitlab-org/gitlab-runner/helpers/service"
 	"gitlab.com/gitlab-org/gitlab-runner/helpers/usage_log"
 	"gitlab.com/gitlab-org/gitlab-runner/helpers/usage_log/logrotate"
+	"gitlab.com/gitlab-org/gitlab-runner/helpers/usage_log/snowplow"
+	"gitlab.com/gitlab-org/labkit/v2/events/snowplow/oidc"
 	"gitlab.com/gitlab-org/gitlab-runner/log"
 	"gitlab.com/gitlab-org/gitlab-runner/network"
 	"gitlab.com/gitlab-org/gitlab-runner/session"
@@ -120,7 +123,7 @@ type RunCommand struct {
 
 	sessionServer *session.Server
 
-	usageLogger *usage_log.Storage
+	usageLoggerState atomic.Pointer[usageLoggerSnapshot]
 
 	// abortBuilds is used to abort running builds
 	abortBuilds chan os.Signal
@@ -471,53 +474,154 @@ func (mr *RunCommand) updateLoggingConfiguration() error {
 	return nil
 }
 
+type usageLoggerSnapshot struct {
+	logger usage_log.Storage
+}
+
 func (mr *RunCommand) reloadUsageLogger() {
-	if mr.usageLogger != nil {
+	// Close previous logger, if any.
+	if prev := mr.usageLoggerState.Swap(nil); prev != nil && prev.logger != nil {
 		mr.log().Debug("Closing existing usage logger storage")
-		err := mr.usageLogger.Close()
-		if err != nil {
+		if err := prev.logger.Close(); err != nil {
 			mr.log().WithError(err).Error("Failed to close existing usage logger storage")
 		}
 	}
 
 	config := mr.configfile.Config()
 	if config.Experimental == nil || !config.Experimental.UsageLogger.Enabled {
-		mr.usageLogger = nil
 		mr.log().Info("Usage logger disabled")
-
 		return
 	}
 
 	ulConfig := config.Experimental.UsageLogger
-	logDir := ulConfig.LogDir
+	writerNames := ulConfig.GetWriters()
+
+	mr.log().WithField("writers", writerNames).Info("Usage logger enabled")
+
+	var writers []usage_log.Storage
+	for _, name := range writerNames {
+		var w usage_log.Storage
+		switch name {
+		case "logrotate":
+			w = mr.createLogrotateWriter(ulConfig)
+		case "snowplow":
+			w = mr.createSnowplowWriter(ulConfig)
+		default:
+			mr.log().WithField("writer", name).Error("Unknown usage logger writer, skipping")
+			continue
+		}
+		if w != nil {
+			writers = append(writers, w)
+		}
+	}
+
+	var logger usage_log.Storage
+	switch len(writers) {
+	case 0:
+		return
+	case 1:
+		logger = writers[0]
+	default:
+		logger = usage_log.NewMultiWriter(writers...)
+	}
+
+	mr.usageLoggerState.Store(&usageLoggerSnapshot{
+		logger: logger,
+	})
+}
+
+func (mr *RunCommand) createLogrotateWriter(ulConfig common.UsageLogger) usage_log.Storage {
+	// Support both new and old (deprecated) config format
+	logDir := ulConfig.Logrotate.LogDir
+	if logDir == "" {
+		logDir = ulConfig.LogDir // Fallback to deprecated field
+	}
 	if logDir == "" {
 		logDir = filepath.Join(filepath.Dir(mr.ConfigFile), "usage-log")
+	}
+
+	maxBackupFiles := ulConfig.Logrotate.MaxBackupFiles
+	if maxBackupFiles == nil {
+		maxBackupFiles = ulConfig.MaxBackupFiles // Fallback to deprecated field
+	}
+
+	maxRotationAge := ulConfig.Logrotate.MaxRotationAge
+	if maxRotationAge == nil {
+		maxRotationAge = ulConfig.MaxRotationAge // Fallback to deprecated field
 	}
 
 	options := []logrotate.Option{
 		logrotate.WithLogDirectory(logDir),
 	}
 
-	storageOptions := []usage_log.Option{
-		usage_log.WithLabels(ulConfig.Labels),
-	}
-
 	logFields := logrus.Fields{
 		"log_dir": logDir,
 	}
 
-	if ulConfig.MaxBackupFiles != nil && *ulConfig.MaxBackupFiles > 0 {
-		options = append(options, logrotate.WithMaxBackupFiles(*ulConfig.MaxBackupFiles))
-		logFields["max_backup_files"] = *ulConfig.MaxBackupFiles
+	if maxBackupFiles != nil && *maxBackupFiles > 0 {
+		options = append(options, logrotate.WithMaxBackupFiles(*maxBackupFiles))
+		logFields["max_backup_files"] = *maxBackupFiles
 	}
 
-	if ulConfig.MaxRotationAge != nil && ulConfig.MaxRotationAge.Nanoseconds() > 0 {
-		options = append(options, logrotate.WithMaxRotationAge(*ulConfig.MaxRotationAge))
-		logFields["max_rotation_age"] = *ulConfig.MaxRotationAge
+	if maxRotationAge != nil && maxRotationAge.Nanoseconds() > 0 {
+		options = append(options, logrotate.WithMaxRotationAge(*maxRotationAge))
+		logFields["max_rotation_age"] = *maxRotationAge
 	}
 
-	mr.log().WithFields(logFields).Info("Usage logger enabled")
-	mr.usageLogger = usage_log.NewStorage(logrotate.New(options...), storageOptions...)
+	mr.log().WithFields(logFields).Debug("Logrotate configuration loaded")
+	return logrotate.New(options...)
+}
+
+func (mr *RunCommand) createSnowplowWriter(ulConfig common.UsageLogger) usage_log.Storage {
+	collectorURI := ulConfig.Snowplow.CollectorURI
+	if collectorURI == "" {
+		mr.log().Error("Snowplow collector_uri not configured, disabling usage logger")
+		return nil
+	}
+
+	logFields := logrus.Fields{
+		"collector_uri": collectorURI,
+	}
+
+	var options []snowplow.Option
+
+	if ulConfig.Snowplow.AppID != "" {
+		options = append(options, snowplow.WithAppID(ulConfig.Snowplow.AppID))
+		logFields["app_id"] = ulConfig.Snowplow.AppID
+	}
+	if ulConfig.Snowplow.Category != "" {
+		options = append(options, snowplow.WithCategory(ulConfig.Snowplow.Category))
+		logFields["category"] = ulConfig.Snowplow.Category
+	}
+	if ulConfig.Snowplow.Realm != "" {
+		options = append(options, snowplow.WithRealm(ulConfig.Snowplow.Realm))
+		logFields["realm"] = ulConfig.Snowplow.Realm
+	}
+	if ulConfig.Snowplow.DeploymentType != "" {
+		options = append(options, snowplow.WithDeploymentType(ulConfig.Snowplow.DeploymentType))
+		logFields["deployment_type"] = ulConfig.Snowplow.DeploymentType
+	}
+	if len(ulConfig.Snowplow.Metadata) > 0 {
+		options = append(options, snowplow.WithMetadata(ulConfig.Snowplow.Metadata))
+	}
+	if ulConfig.Snowplow.EnableOIDC {
+		oidcOpts := snowplow.WithOIDC()
+		if ulConfig.Snowplow.SkipOIDCIfUnsupportedCloud != nil && *ulConfig.Snowplow.SkipOIDCIfUnsupportedCloud {
+			oidcOpts = snowplow.WithOIDC(oidc.WithSkipIfUnsupportedCloud(true))
+		}
+		options = append(options, oidcOpts)
+		logFields["oidc_enabled"] = true
+	}
+
+	mr.log().WithFields(logFields).Debug("Snowplow configuration loaded")
+
+	writer, err := snowplow.New(collectorURI, options...)
+	if err != nil {
+		mr.log().WithError(err).Error("Failed to create snowplow writer, disabling usage logger")
+		return nil
+	}
+
+	return writer
 }
 
 // run is the main method of RunCommand. It's started asynchronously by services support
@@ -1014,7 +1118,13 @@ func (mr *RunCommand) processBuildOnRunner(
 	defer func() {
 		if mr.buildsHelper.removeBuild(build) {
 			mr.log().WithFields(fields).Infoln("Removed job from processing list")
-			mr.usageLoggerStore(common.UsageLogRecordFrom(runner, build))
+
+			record, err := common.UsageLogRecordFrom(runner, build, time.Now())
+			if err != nil {
+				mr.log().WithError(err).Error("Failed to create usage log record")
+			} else {
+				mr.usageLoggerStore(record)
+			}
 		}
 	}()
 	if !runner.GetStrictCheckInterval() {
@@ -1049,14 +1159,15 @@ func logTerminationError(logger logrus.FieldLogger, name string, err error) {
 }
 
 func (mr *RunCommand) usageLoggerStore(record usage_log.Record) {
-	if mr.usageLogger == nil {
+	snap := mr.usageLoggerState.Load()
+	if snap == nil || snap.logger == nil {
 		return
 	}
 
 	l := mr.log().WithField("job_url", record.Job.URL)
 	l.Info("Storing usage log information")
 
-	err := mr.usageLogger.Store(record)
+	err := snap.logger.Store(record)
 	if err != nil {
 		l.WithError(err).Error("Failed to store usage log information")
 	}
@@ -1307,6 +1418,8 @@ func (mr *RunCommand) Stop(_ service.Service) error {
 
 	go mr.interruptRun()
 
+	defer mr.usageLoggerClose()
+
 	defer func() {
 		if mr.sessionServer != nil {
 			mr.sessionServer.Close()
@@ -1345,8 +1458,6 @@ func (mr *RunCommand) Stop(_ service.Service) error {
 	mr.log().
 		WithError(err).
 		Warning("Forceful shutdown not finished properly")
-
-	mr.usageLoggerClose()
 
 	return err
 }
@@ -1446,10 +1557,10 @@ func (mr *RunCommand) abortAllBuilds() {
 }
 
 func (mr *RunCommand) usageLoggerClose() {
-	if mr.usageLogger != nil {
-		err := mr.usageLogger.Close()
-		mr.usageLogger = nil
-		mr.log().WithError(err).Error("Closing usage logger")
+	if snap := mr.usageLoggerState.Swap(nil); snap != nil && snap.logger != nil {
+		if err := snap.logger.Close(); err != nil {
+			mr.log().WithError(err).Error("Closing usage logger")
+		}
 	}
 }
 
