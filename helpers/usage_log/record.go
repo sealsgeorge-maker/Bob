@@ -9,7 +9,8 @@ type Record struct {
 	Timestamp time.Time         `json:"timestamp"`
 	Runner    Runner            `json:"runner"`
 	Job       Job               `json:"job"`
-	Labels    map[string]string `json:"labels"`
+	Labels           map[string]string `json:"labels"`
+	SnowplowMetadata map[string]any    `json:"-"` // billing event metadata for snowplow writer; not serialized to logrotate
 }
 
 type Runner struct {
