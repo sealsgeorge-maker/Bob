@@ -2484,19 +2484,19 @@ func TestSetTraceStatus(t *testing.T) {
 		"build error, script failure": {
 			err: &BuildError{FailureReason: ScriptFailure},
 			assert: func(t *testing.T, mt *mockLightJobTrace, err error) {
-				mt.On("Fail", err, JobFailureData{Reason: ScriptFailure}).Return(nil).Once()
+				mt.On("Fail", err, JobFailureData{Reason: ScriptFailure, Mode: JobExecutionModeTraditional}).Return(nil).Once()
 			},
 		},
 		"build error, wrapped script failure": {
 			err: fmt.Errorf("wrapped: %w", &BuildError{FailureReason: ScriptFailure}),
 			assert: func(t *testing.T, mt *mockLightJobTrace, err error) {
-				mt.On("Fail", err, JobFailureData{Reason: ScriptFailure}).Return(nil).Once()
+				mt.On("Fail", err, JobFailureData{Reason: ScriptFailure, Mode: JobExecutionModeTraditional}).Return(nil).Once()
 			},
 		},
 		"non-build error": {
 			err: fmt.Errorf("some error"),
 			assert: func(t *testing.T, mt *mockLightJobTrace, err error) {
-				mt.On("Fail", err, JobFailureData{Reason: RunnerSystemFailure}).Return(nil).Once()
+				mt.On("Fail", err, JobFailureData{Reason: RunnerSystemFailure, Mode: JobExecutionModeTraditional}).Return(nil).Once()
 			},
 		},
 	}
