@@ -3067,7 +3067,7 @@ func TestBuildStageMetrics(t *testing.T) {
 	assert.Len(t, stagesMap, 0)
 }
 
-func TestBuild_dispatchedJobExecutionMode(t *testing.T) {
+func TestBuild_DispatchedJobExecutionMode(t *testing.T) {
 	build := Build{
 		Runner: &RunnerConfig{},
 		Job: spec.Job{
@@ -3084,10 +3084,10 @@ func TestBuild_dispatchedJobExecutionMode(t *testing.T) {
 		},
 	}
 
-	assert.Equal(t, JobExecutionModeTraditional, build.dispatchedJobExecutionMode())
+	assert.Equal(t, JobExecutionModeTraditional, build.DispatchedJobExecutionMode())
 
 	build.markStepDispatchedInScript()
-	assert.Equal(t, JobExecutionModeSteps, build.dispatchedJobExecutionMode())
+	assert.Equal(t, JobExecutionModeSteps, build.DispatchedJobExecutionMode())
 }
 
 func TestBuildStageMetricsFailBuild(t *testing.T) {
