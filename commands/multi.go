@@ -521,7 +521,7 @@ func (mr *RunCommand) createLogrotateWriter(ulConfig common.UsageLogger) usage_l
 	// Support both new and old (deprecated) config format
 	logDir := ulConfig.Logrotate.LogDir
 	if logDir == "" {
-		logDir = ulConfig.LogDir // Fallback to deprecated field
+		logDir = ulConfig.LogDir //nolint:staticcheck // Fallback to deprecated field
 	}
 	if logDir == "" {
 		logDir = filepath.Join(filepath.Dir(mr.ConfigFile), "usage-log")
@@ -529,12 +529,12 @@ func (mr *RunCommand) createLogrotateWriter(ulConfig common.UsageLogger) usage_l
 
 	maxBackupFiles := ulConfig.Logrotate.MaxBackupFiles
 	if maxBackupFiles == nil {
-		maxBackupFiles = ulConfig.MaxBackupFiles // Fallback to deprecated field
+		maxBackupFiles = ulConfig.MaxBackupFiles //nolint:staticcheck // Fallback to deprecated field
 	}
 
 	maxRotationAge := ulConfig.Logrotate.MaxRotationAge
 	if maxRotationAge == nil {
-		maxRotationAge = ulConfig.MaxRotationAge // Fallback to deprecated field
+		maxRotationAge = ulConfig.MaxRotationAge //nolint:staticcheck // Fallback to deprecated field
 	}
 
 	options := []logrotate.Option{
@@ -557,7 +557,7 @@ func (mr *RunCommand) createLogrotateWriter(ulConfig common.UsageLogger) usage_l
 
 	labels := ulConfig.Logrotate.Labels
 	if len(labels) == 0 {
-		labels = ulConfig.Labels // Fallback to deprecated field
+		labels = ulConfig.Labels //nolint:staticcheck // Fallback to deprecated field
 	}
 	if len(labels) > 0 {
 		options = append(options, logrotate.WithLabels(labels))
