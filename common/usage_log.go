@@ -58,6 +58,12 @@ func UsageLogRecordFrom(runner *RunnerConfig, build *Build, timestamp time.Time)
 
 	record.UUID = uid.String()
 	record.Timestamp = timestamp
+	record.SnowplowMetadata = map[string]any{
+		"job_status":  record.Job.Status,
+		"started_at":  record.Job.StartedAt.Format(time.RFC3339Nano),
+		"finished_at": record.Job.FinishedAt.Format(time.RFC3339Nano),
+		"executor":    record.Runner.Executor,
+	}
 
 	return record, nil
 }

@@ -3,7 +3,6 @@ package snowplow
 import (
 	"fmt"
 	"sync"
-	"time"
 
 	"github.com/sirupsen/logrus"
 	"gitlab.com/gitlab-org/gitlab-runner/helpers/usage_log"
@@ -87,19 +86,14 @@ func (w *Writer) buildBillingInputs(record usage_log.Record) (labkitsnowplow.Bil
 		Quantity:      record.Job.DurationSeconds,
 	}
 
-	// Build metadata: config metadata (static) < labels (per-runner) < job fields.
-	metadata := make(map[string]any, len(w.options.Metadata)+len(record.Labels)+4)
+	// Build metadata: config metadata (static) < record metadata (per-job).
+	metadata := make(map[string]any, len(w.options.Metadata)+len(record.SnowplowMetadata))
 	for k, v := range w.options.Metadata {
 		metadata[k] = v
 	}
-	for k, v := range record.Labels {
+	for k, v := range record.SnowplowMetadata {
 		metadata[k] = v
 	}
-
-	metadata["job_status"] = record.Job.Status
-	metadata["started_at"] = formatTimestamp(record.Job.StartedAt)
-	metadata["finished_at"] = formatTimestamp(record.Job.FinishedAt)
-	metadata["executor"] = record.Runner.Executor
 
 	optional := labkitsnowplow.BillingEventOptionalInput{
 		Subject:        record.Runner.ID,
@@ -127,11 +121,6 @@ func (w *Writer) buildBillingInputs(record usage_log.Record) (labkitsnowplow.Bil
 	}
 
 	return required, optional
-}
-
-// formatTimestamp formats a time.Time to ISO 8601 format with milliseconds
-func formatTimestamp(t time.Time) string {
-	return t.Format("2006-01-02T15:04:05.000Z07:00")
 }
 
 func (w *Writer) Close() error {
