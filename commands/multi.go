@@ -38,6 +38,7 @@ import (
 	"gitlab.com/gitlab-org/gitlab-runner/helpers/usage_log"
 	"gitlab.com/gitlab-org/gitlab-runner/helpers/usage_log/logrotate"
 	"gitlab.com/gitlab-org/gitlab-runner/helpers/usage_log/snowplow"
+	"gitlab.com/gitlab-org/labkit/v2/events/snowplow/oidc"
 	"gitlab.com/gitlab-org/gitlab-runner/log"
 	"gitlab.com/gitlab-org/gitlab-runner/network"
 	"gitlab.com/gitlab-org/gitlab-runner/session"
@@ -577,25 +578,39 @@ func (mr *RunCommand) createSnowplowWriter(ulConfig common.UsageLogger) usage_lo
 		options = append(options, snowplow.WithAppID(ulConfig.Snowplow.AppID))
 		logFields["app_id"] = ulConfig.Snowplow.AppID
 	}
-	if ulConfig.Snowplow.Namespace != "" {
-		options = append(options, snowplow.WithNamespace(ulConfig.Snowplow.Namespace))
-		logFields["namespace"] = ulConfig.Snowplow.Namespace
+	if ulConfig.Snowplow.Category != "" {
+		options = append(options, snowplow.WithCategory(ulConfig.Snowplow.Category))
+		logFields["category"] = ulConfig.Snowplow.Category
 	}
-	if ulConfig.Snowplow.Protocol != "" {
-		options = append(options, snowplow.WithProtocol(ulConfig.Snowplow.Protocol))
-		logFields["protocol"] = ulConfig.Snowplow.Protocol
+	if ulConfig.Snowplow.Realm != "" {
+		options = append(options, snowplow.WithRealm(ulConfig.Snowplow.Realm))
+		logFields["realm"] = ulConfig.Snowplow.Realm
 	}
-	if ulConfig.Snowplow.RequestType != "" {
-		options = append(options, snowplow.WithRequestType(ulConfig.Snowplow.RequestType))
-		logFields["request_type"] = ulConfig.Snowplow.RequestType
+	if ulConfig.Snowplow.DeploymentType != "" {
+		options = append(options, snowplow.WithDeploymentType(ulConfig.Snowplow.DeploymentType))
+		logFields["deployment_type"] = ulConfig.Snowplow.DeploymentType
 	}
-	if ulConfig.Snowplow.Base64Encode != nil {
-		options = append(options, snowplow.WithBase64Encode(*ulConfig.Snowplow.Base64Encode))
-		logFields["base64_encode"] = *ulConfig.Snowplow.Base64Encode
+	if len(ulConfig.Snowplow.Metadata) > 0 {
+		options = append(options, snowplow.WithMetadata(ulConfig.Snowplow.Metadata))
+	}
+	if ulConfig.Snowplow.EnableOIDC {
+		oidcOpts := snowplow.WithOIDC()
+		if ulConfig.Snowplow.SkipOIDCIfUnsupportedCloud != nil && *ulConfig.Snowplow.SkipOIDCIfUnsupportedCloud {
+			oidcOpts = snowplow.WithOIDC(oidc.WithSkipIfUnsupportedCloud(true))
+		}
+		options = append(options, oidcOpts)
+		logFields["oidc_enabled"] = true
 	}
 
 	mr.log().WithFields(logFields).Debug("Snowplow configuration loaded")
-	return snowplow.New(collectorURI, options...)
+
+	writer, err := snowplow.New(collectorURI, options...)
+	if err != nil {
+		mr.log().WithError(err).Error("Failed to create snowplow writer, disabling usage logger")
+		return nil
+	}
+
+	return writer
 }
 
 // run is the main method of RunCommand. It's started asynchronously by services support

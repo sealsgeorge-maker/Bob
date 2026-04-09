@@ -1467,12 +1467,18 @@ type LogrotateConfig struct {
 }
 
 type SnowplowConfig struct {
-	CollectorURI string `toml:"collector_uri,omitempty" json:"collector_uri,omitempty"`
-	AppID        string `toml:"app_id,omitempty" json:"app_id,omitempty"`
-	Namespace    string `toml:"namespace,omitempty" json:"namespace,omitempty"`
-	Protocol     string `toml:"protocol,omitempty" json:"protocol,omitempty"`           // http or https
-	RequestType  string `toml:"request_type,omitempty" json:"request_type,omitempty"`   // GET or POST
-	Base64Encode *bool  `toml:"base64_encode,omitempty" json:"base64_encode,omitempty"` // Encode events with base64
+	CollectorURI   string            `toml:"collector_uri,omitempty" json:"collector_uri,omitempty"`
+	AppID          string            `toml:"app_id,omitempty" json:"app_id,omitempty"`
+	Category       string            `toml:"category,omitempty" json:"category,omitempty"`
+	Realm          string            `toml:"realm,omitempty" json:"realm,omitempty"`                     // SaaS, Dedicated, or SM
+	DeploymentType string            `toml:"deployment_type,omitempty" json:"deployment_type,omitempty"` // dedicated, .com, or self-managed
+	Metadata       map[string]string `toml:"metadata,omitempty" json:"metadata,omitempty"`
+	EnableOIDC     bool              `toml:"enable_oidc,omitempty" json:"enable_oidc,omitempty"`
+
+	// SkipOIDCIfUnsupportedCloud allows the emitter to run even when not
+	// on a supported cloud provider (AWS/GCP). The OIDC token source will
+	// silently skip auth header injection instead of failing.
+	SkipOIDCIfUnsupportedCloud *bool `toml:"skip_oidc_if_unsupported_cloud,omitempty" json:"skip_oidc_if_unsupported_cloud,omitempty"`
 }
 
 type ConfigSaver interface {
