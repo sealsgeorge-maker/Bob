@@ -1,0 +1,32 @@
+.test coverage report:
+  stage: coverage
+  coverage: /regular total:\s+\(statements\)\s+\d+.\d+\%/
+  image: golang:${GO_VERSION}
+  run:
+    - name: cobertura_report
+      script: make cobertura_report
+      env:
+        COVERAGE_OS: ${{ vars.COVERAGE_OS }}
+  artifacts:
+    reports:
+      coverage_report:
+        coverage_format: cobertura
+        path: out/cobertura/coverage.$COVERAGE_OS.xml
+    paths:
+      - out/cobertura/
+    expire_in: 7d
+    expose_as: "Code Coverage"
+
+test coverage report linux:
+  extends: .test coverage report
+  needs:
+    - job: go-test
+  variables:
+    COVERAGE_OS: linux
+
+test coverage report windows:
+  extends: .test coverage report
+  needs:
+    - job: go-test-windows
+  variables:
+    COVERAGE_OS: windows

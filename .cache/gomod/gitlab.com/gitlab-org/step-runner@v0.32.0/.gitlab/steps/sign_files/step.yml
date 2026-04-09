@@ -1,0 +1,25 @@
+spec:
+  inputs:
+    dir:
+      type: string
+    gpg_key_file:
+      type: string
+    gpg_passphrase:
+      type: string
+    checksum_filename:
+      type: string
+    signed_checksum_filename:
+      type: string
+---
+run:
+  - name: download_and_run
+    script: >
+        apk add curl &&
+        cd "${{inputs.dir}}" &&
+        curl -fsSL https://storage.googleapis.com/gitlab-runner-tools/release-index-generator/v0.5.0/release-index-gen-linux-amd64 -o release-index-gen &&
+        chmod +x ./release-index-gen &&
+        export GPG_KEY=$(cat "${{inputs.gpg_key_file}}") &&
+        export GPG_PASSPHRASE="${{inputs.gpg_passphrase}}" &&
+        ./release-index-gen -project-version "ignore" -project-git-ref "ignore" -project-git-revision "ignore" -project-name "ignore" -project-repo-url "ignore" -gpg-key-env "GPG_KEY" -gpg-password-env "GPG_PASSPHRASE" &&
+        mv release.sha256 "${{inputs.checksum_filename}}" &&
+        mv release.sha256.asc "${{inputs.signed_checksum_filename}}"

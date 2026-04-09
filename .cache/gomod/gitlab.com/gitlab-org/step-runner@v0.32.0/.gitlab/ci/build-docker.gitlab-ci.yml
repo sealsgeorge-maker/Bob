@@ -1,0 +1,17 @@
+
+docker image legacy:
+  tags: [gitlab-org-docker]
+  stage: build
+  image: docker:${DOCKER_VERSION}
+  needs:
+    - job: binaries
+      parallel:
+        matrix:
+          - BUILD_OS_ARCH: linux/amd64 linux/arm64
+  services:
+    - docker:${DOCKER_VERSION}-dind
+  before_script:
+    - docker login -u $CI_REGISTRY_USER -p $CI_REGISTRY_PASSWORD $CI_REGISTRY
+  script:
+    - docker build -t $LEGACY_IMAGE_TAG -f Dockerfile.legacy .
+    - docker push $LEGACY_IMAGE_TAG

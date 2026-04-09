@@ -1,0 +1,15 @@
+filename: "{{.InterfaceName}}.go"
+pkgname: mocks
+structname: "{{.InterfaceName}}"
+packages:
+  gitlab.com/gitlab-org/fleeting/taskscaler:
+    config:
+      dir: "mocks"
+    interfaces:
+      Taskscaler:
+      Acquisition:
+  gitlab.com/gitlab-org/fleeting/taskscaler/metrics:
+    config:
+      dir: "mocks/metrics"
+    interfaces:
+      Collector:

@@ -1,0 +1,10 @@
+spec:
+  inputs:
+    echo:
+      type: string
+  outputs:
+    echo:
+      type: string
+---
+exec:
+  command: [ "${{ func_dir }}/run", "${{ output_file }}", "echo", "${{inputs.echo}}" ]
