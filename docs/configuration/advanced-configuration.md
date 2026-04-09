@@ -1483,6 +1483,7 @@ The following parameters define S3 storage for cache.
 | `UploadRoleARN`             | string  | Deprecated. Use `RoleARN` instead. Specifies an AWS role ARN that can be used with `AssumeRole` to generate time-limited `PutObject` S3 requests. Enables S3 multipart uploads. Available in GitLab 17.5 and later. |
 | `RoleARN`                   | string  | Specifies an AWS role ARN that can be used with `AssumeRole` to generate time-limited `GetObject` and `PutObject` S3 requests. Enables S3 multipart transfers. Available in GitLab 17.8 and later. |
 | `AssumeRoleMaxConcurrency`  | integer | Maximum concurrent `AssumeRole` requests to AWS STS when `RoleARN` is set. Defaults to `5`. Set to `-1` to remove the limit. |
+| `DisableAssumeRoleCredentialsCaching` | boolean | When `true`, disables in-process caching of `AssumeRole` credentials. By default, credentials obtained via `AssumeRole` are cached and reused until they expire. Set this to `true` if you need every cache operation to issue a fresh STS request. Default is `false`. |
 
 Example:
 
