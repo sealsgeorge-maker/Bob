@@ -127,7 +127,6 @@ func TestWriter_Store(t *testing.T) {
 	assert.Equal(t, "docker", metadata["executor"])
 	assert.NotEmpty(t, metadata["started_at"])
 	assert.NotEmpty(t, metadata["finished_at"])
-	assert.Equal(t, "test-value", metadata["test-label"])
 }
 
 func TestWriter_Store_ClosedStorage(t *testing.T) {
@@ -143,7 +142,7 @@ func TestWriter_Store_ClosedStorage(t *testing.T) {
 
 	record := testRecord()
 	err = w.Store(record)
-	assert.ErrorIs(t, err, usage_log.ErrStorageIsClosed)
+	assert.Error(t, err) // labkit returns ErrEmitterStopped
 }
 
 func TestWriter_Close_Idempotent(t *testing.T) {
@@ -192,15 +191,12 @@ func TestWriter_BuildBillingInputs(t *testing.T) {
 	assert.Equal(t, int64(100), optional.RootNamespaceID)
 	assert.Equal(t, int64(1), optional.OrganizationID)
 
-	// Verify metadata
+	// Verify metadata from SnowplowMetadata
 	require.NotNil(t, optional.Metadata)
 	assert.Equal(t, "success", optional.Metadata["job_status"])
 	assert.Equal(t, "docker", optional.Metadata["executor"])
 	assert.NotEmpty(t, optional.Metadata["started_at"])
 	assert.NotEmpty(t, optional.Metadata["finished_at"])
-
-	// Verify labels merged into metadata
-	assert.Equal(t, "test-value", optional.Metadata["test-label"])
 }
 
 func TestWriter_Store_Concurrent(t *testing.T) {
@@ -267,11 +263,6 @@ func TestWriter_Store_Concurrent(t *testing.T) {
 	mu.Unlock()
 }
 
-func TestFormatTimestamp(t *testing.T) {
-	ts := time.Date(2024, 9, 23, 14, 30, 45, 123000000, time.UTC)
-	formatted := formatTimestamp(ts)
-	assert.Equal(t, "2024-09-23T14:30:45.123Z", formatted)
-}
 
 func TestWriter_CustomRealm(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -383,6 +374,12 @@ func testRecord() usage_log.Record {
 		},
 		Labels: map[string]string{
 			"test-label": "test-value",
+		},
+		SnowplowMetadata: map[string]any{
+			"job_status":  "success",
+			"started_at":  "2024-09-23T14:27:45.123Z",
+			"finished_at": "2024-09-23T14:30:45.123Z",
+			"executor":    "docker",
 		},
 	}
 }

@@ -2,8 +2,6 @@ package snowplow
 
 import (
 	"fmt"
-	"sync"
-	"time"
 
 	"github.com/sirupsen/logrus"
 	"gitlab.com/gitlab-org/gitlab-runner/helpers/usage_log"
@@ -18,11 +16,7 @@ const (
 
 type Writer struct {
 	options options
-
 	tracker *labkitsnowplow.Tracker
-
-	mu     sync.Mutex
-	closed bool
 }
 
 func New(collectorURI string, o ...Option) (*Writer, error) {
@@ -61,14 +55,9 @@ func New(collectorURI string, o ...Option) (*Writer, error) {
 	}, nil
 }
 
+// Store queues a billing event for async delivery to the Snowplow collector.
+// Returns an error if the writer has been closed (emitter stopped).
 func (w *Writer) Store(record usage_log.Record) error {
-	w.mu.Lock()
-	if w.closed {
-		w.mu.Unlock()
-		return usage_log.ErrStorageIsClosed
-	}
-	w.mu.Unlock()
-
 	requiredInput, optionalInput := w.buildBillingInputs(record)
 
 	if err := w.tracker.TrackBillingEventWithOptionalInput(requiredInput, optionalInput); err != nil {
@@ -87,19 +76,14 @@ func (w *Writer) buildBillingInputs(record usage_log.Record) (labkitsnowplow.Bil
 		Quantity:      record.Job.DurationSeconds,
 	}
 
-	// Build metadata: config metadata (static) < labels (per-runner) < job fields.
-	metadata := make(map[string]any, len(w.options.Metadata)+len(record.Labels)+4)
+	// Build metadata: config metadata (static) < record metadata (per-job).
+	metadata := make(map[string]any, len(w.options.Metadata)+len(record.SnowplowMetadata))
 	for k, v := range w.options.Metadata {
 		metadata[k] = v
 	}
-	for k, v := range record.Labels {
+	for k, v := range record.SnowplowMetadata {
 		metadata[k] = v
 	}
-
-	metadata["job_status"] = record.Job.Status
-	metadata["started_at"] = formatTimestamp(record.Job.StartedAt)
-	metadata["finished_at"] = formatTimestamp(record.Job.FinishedAt)
-	metadata["executor"] = record.Runner.Executor
 
 	optional := labkitsnowplow.BillingEventOptionalInput{
 		Subject:        record.Runner.ID,
@@ -129,21 +113,9 @@ func (w *Writer) buildBillingInputs(record usage_log.Record) (labkitsnowplow.Bil
 	return required, optional
 }
 
-// formatTimestamp formats a time.Time to ISO 8601 format with milliseconds
-func formatTimestamp(t time.Time) string {
-	return t.Format("2006-01-02T15:04:05.000Z07:00")
-}
-
+// Close flushes pending events and stops the emitter.
+// Safe to call multiple times (labkit Emitter.Stop is idempotent).
 func (w *Writer) Close() error {
-	w.mu.Lock()
-	defer w.mu.Unlock()
-
-	if w.closed {
-		return nil
-	}
-
-	w.closed = true
-
 	logrus.Debug("Stopping snowplow tracker")
 	w.tracker.Stop()
 
