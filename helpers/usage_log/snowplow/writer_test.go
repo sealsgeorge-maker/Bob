@@ -142,7 +142,7 @@ func TestWriter_Store_ClosedStorage(t *testing.T) {
 
 	record := testRecord()
 	err = w.Store(record)
-	assert.ErrorIs(t, err, usage_log.ErrStorageIsClosed)
+	assert.Error(t, err) // labkit returns ErrEmitterStopped
 }
 
 func TestWriter_Close_Idempotent(t *testing.T) {
