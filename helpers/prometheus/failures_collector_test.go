@@ -63,3 +63,30 @@ func TestFailuresCollector_Collect_MetricsValues(t *testing.T) {
 	assert.Equal(t, "qwerty123", labels["runner_name"])
 	assert.Equal(t, string(common.JobExecutionModeSteps), labels["mode"])
 }
+
+func TestFailuresCollector_Collect_UnknownModeWhenEmpty(t *testing.T) {
+	ch := make(chan prometheus.Metric, 50)
+
+	rc := common.RunnerConfig{
+		Name: "test",
+		RunnerCredentials: common.RunnerCredentials{
+			Token: "tok123",
+		},
+	}
+
+	fc := NewFailuresCollector()
+	fc.RecordFailure(common.ScriptFailure, rc, "")
+
+	fc.Collect(ch)
+
+	metric := &prometheus_go.Metric{}
+	m := <-ch
+	_ = m.Write(metric)
+
+	labels := make(map[string]string)
+	for _, labelPair := range metric.Label {
+		labels[*labelPair.Name] = *labelPair.Value
+	}
+
+	assert.Equal(t, "unknown", labels["mode"])
+}

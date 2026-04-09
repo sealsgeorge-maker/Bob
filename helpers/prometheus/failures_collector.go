@@ -30,6 +30,10 @@ type FailuresCollector struct {
 }
 
 func (fc *FailuresCollector) RecordFailure(reason spec.JobFailureReason, runnerConfig common.RunnerConfig, mode common.JobExecutionMode) {
+	if mode == "" {
+		mode = "unknown"
+	}
+
 	failure := failurePermutation{
 		runnerDescription: runnerConfig.ShortDescription(),
 		runnerName:        runnerConfig.Name,
