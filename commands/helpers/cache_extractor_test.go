@@ -340,7 +340,7 @@ func TestIsLocalCacheFileUpToDate(t *testing.T) {
 }
 
 // cdTempDir creates a temp dir and changes into it; after the test this directory is cleaned up automatically.
-func cdTempDir(t *testing.T) string {
+func cdTempDir(t *testing.T) {
 	t.Helper()
 
 	pwd, err := os.Getwd()
@@ -352,8 +352,6 @@ func cdTempDir(t *testing.T) string {
 	t.Cleanup(func() {
 		require.NoError(t, os.Chdir(pwd), "changing back into previous PWD")
 	})
-
-	return d
 }
 
 // parallelTestZipBytes returns the same archive bytes as writeZipFile (small zip > default parallel chunk for tests that set a tiny ChunkSize).
