@@ -55,6 +55,13 @@ func New(o ...Option) *Writer {
 }
 
 func (w *Writer) Store(record usage_log.Record) error {
+	for k, v := range w.options.Labels {
+		if record.Labels == nil {
+			record.Labels = make(map[string]string, len(w.options.Labels))
+		}
+		record.Labels[k] = v
+	}
+
 	data, err := json.Marshal(record)
 	if err != nil {
 		return fmt.Errorf("%w: %w", ErrEncodingJSON, err)
