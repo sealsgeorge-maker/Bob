@@ -1446,8 +1446,8 @@ type Experimental struct {
 }
 
 type UsageLogger struct {
-	Enabled   bool     `toml:"enabled" json:"enabled"`
-	Writers   []string `toml:"writers,omitempty" json:"writers,omitempty"` // logrotate, snowplow
+	Enabled   bool            `toml:"enabled" json:"enabled"`
+	Writers   []string        `toml:"writers,omitempty" json:"writers,omitempty"` // logrotate, snowplow
 	Logrotate LogrotateConfig `toml:"logrotate,omitempty" json:"logrotate,omitempty"`
 	Snowplow  SnowplowConfig  `toml:"snowplow,omitempty" json:"snowplow,omitempty"`
 

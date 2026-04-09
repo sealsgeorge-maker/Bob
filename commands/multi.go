@@ -39,10 +39,10 @@ import (
 	"gitlab.com/gitlab-org/gitlab-runner/helpers/usage_log"
 	"gitlab.com/gitlab-org/gitlab-runner/helpers/usage_log/logrotate"
 	"gitlab.com/gitlab-org/gitlab-runner/helpers/usage_log/snowplow"
-	"gitlab.com/gitlab-org/labkit/v2/events/snowplow/oidc"
 	"gitlab.com/gitlab-org/gitlab-runner/log"
 	"gitlab.com/gitlab-org/gitlab-runner/network"
 	"gitlab.com/gitlab-org/gitlab-runner/session"
+	"gitlab.com/gitlab-org/labkit/v2/events/snowplow/oidc"
 )
 
 const (
