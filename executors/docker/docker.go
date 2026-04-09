@@ -1346,14 +1346,6 @@ func (e *executor) createVolumes() error {
 
 	for _, volume := range e.Config.Docker.Volumes {
 		err := e.volumesManager.Create(e.Context, volume)
-		if errors.Is(err, volumes.ErrCacheVolumesDisabled) {
-			e.BuildLogger.Warningln(fmt.Sprintf(
-				"Container based cache volumes creation is disabled. Will not create volume for %q",
-				volume,
-			))
-			continue
-		}
-
 		if err != nil {
 			return err
 		}
@@ -1378,10 +1370,6 @@ func (e *executor) createBuildVolume() error {
 		err = e.volumesManager.Create(e.Context, jobsDir)
 		if err == nil {
 			return nil
-		}
-
-		if errors.Is(err, volumes.ErrCacheVolumesDisabled) {
-			err = e.volumesManager.CreateTemporary(e.Context, jobsDir)
 		}
 	} else {
 		err = e.volumesManager.CreateTemporary(e.Context, jobsDir)
@@ -1511,6 +1499,7 @@ func (e *executor) prepareHelperImage() (helperimage.Info, error) {
 		Shell:         e.Config.Shell,
 		Flavor:        e.ExpandValue(e.Config.Docker.HelperImageFlavor),
 		ProxyExec:     e.Config.IsProxyExec(),
+		Concrete:      e.Build.IsFeatureFlagOn(featureflags.UseConcrete),
 	})
 }
 
