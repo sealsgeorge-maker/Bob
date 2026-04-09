@@ -150,6 +150,13 @@ func TestNewClient(t *testing.T) {
 			},
 			expectedErr: "only http or https scheme supported",
 		},
+		{
+			name: "empty netloc",
+			creds: &RunnerCredentials{
+				URL: "https://",
+			},
+			expectedErr: "URL netloc is empty",
+		},
 	}
 
 	for _, tc := range testCases {

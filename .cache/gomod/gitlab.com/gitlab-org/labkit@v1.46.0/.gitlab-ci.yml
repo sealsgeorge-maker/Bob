@@ -1,0 +1,105 @@
+default:
+  image: golang:${GL_ASDF_GOLANG_VERSION}
+  tags:
+    - gitlab-org
+
+workflow:
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+    - if: $CI_COMMIT_BRANCH && $CI_OPEN_MERGE_REQUESTS
+      when: never
+    - if: $CI_COMMIT_BRANCH
+    - if: $CI_COMMIT_TAG
+
+# Requires stages validate, release and renovate_bot
+stages:
+  - validate
+  - release
+  - renovate_bot
+
+include:
+  - local: .gitlab-ci-asdf-versions.yml
+  # This template should be included in all Infrastructure projects.
+  # It includes standard checks, gitlab-scanners, validations and release processes
+  # common to all projects using this template library.
+  # see https://gitlab.com/gitlab-com/gl-infra/common-ci-tasks/-/blob/main/templates/standard.md
+  - project: "gitlab-com/gl-infra/common-ci-tasks"
+    ref: v3.8  # renovate:managed
+    file: templates/standard.yml
+
+  # Runs golang standard tests, including tests, goreleaser, golangci-lint and go-mod-tidy
+  # see https://gitlab.com/gitlab-com/gl-infra/common-ci-tasks/-/blob/main/templates/golang.md
+  - project: 'gitlab-com/gl-infra/common-ci-tasks'
+    ref: v3.8  # renovate:managed
+    file: templates/golang.yml
+
+  - component: "gitlab.com/gitlab-com/gl-infra/common-ci-tasks/danger@v3.8"
+
+
+variables:
+  REPO_NAME: gitlab.com/gitlab-org/labkit
+  SAST_EXCLUDED_ANALYZERS: "eslint,gosec,nodejs-scan"
+
+.go-build-cache:
+  cache:
+    key:
+      files:
+        - go.sum
+      prefix: $GO_VERSION
+    paths:
+      - $GOPATH/pkg/mod
+      - $GOCACHE
+
+# NOTE: before changing the `GO_VERSION` matrix,
+# have you reviewed
+# https://docs.gitlab.com/ee/development/go_guide/go_upgrade.html#testing-against-shipped-go-versions?
+# Generally, we should always support the latest 3 minor Go versions
+.go-versions: &go-versions ["1.24", "1.25", "1.26"]
+
+# Separate FIPS version list — update once FIPS images are available for new Go versions.
+.go-fips-versions: &go-fips-versions ["1.24", "1.25"]
+
+build:
+  extends: .go-build-cache
+  image: golang:${GO_VERSION}
+  stage: validate
+  parallel:
+    matrix:
+      - GO_VERSION: *go-versions
+        BUILD_TAGS:
+          - "tracer_static tracer_static_jaeger"
+          - "tracer_static tracer_static_lightstep"
+          - "tracer_static tracer_static_datadog"
+          - "tracer_static tracer_static_stackdriver"
+          - "tracer_static tracer_static_jaeger tracer_static_lightstep tracer_static_datadog tracer_static_stackdriver"
+          - "continuous_profiler_stackdriver"
+  script:
+    - ./scripts/compile.sh
+
+test:
+  extends: .go-build-cache
+  image: golang:${GO_VERSION}
+  stage: validate
+  parallel:
+    matrix:
+      - GO_VERSION: *go-versions
+        BUILD_TAGS:
+          - ""
+          - "tracer_static tracer_static_jaeger tracer_static_lightstep tracer_static_datadog tracer_static_stackdriver"
+          - "continuous_profiler_stackdriver"
+  script:
+    - ./scripts/test.sh
+
+test-fips:
+  image: registry.gitlab.com/gitlab-com/gl-infra/common-ci-tasks-images/golang-fips:${GO_FIPS_VERSION}
+  stage: validate
+  parallel:
+    matrix:
+      - GO_FIPS_VERSION: *go-fips-versions
+  variables:
+    REQUIRED_BUILD_TAGS: fips
+    # https://go.googlesource.com/go/+/refs/heads/dev.boringcrypto/README.boringcrypto.md
+    GOEXPERIMENT: boringcrypto
+    CGO_ENABLED: 1
+  script:
+    - ./scripts/test.sh

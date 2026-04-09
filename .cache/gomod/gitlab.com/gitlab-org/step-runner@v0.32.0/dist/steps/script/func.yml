@@ -1,0 +1,17 @@
+spec:
+  inputs:
+    script:
+      type: string
+    parent_export_file:
+      type: string
+      default: "__gitlab_steps_parent_export_file__"  # setting a default makes the step backwards compatible
+---
+exec:
+  command:
+    - "${{step_dir}}/run"
+    - "--parent-export-file"
+    - "${{inputs.parent_export_file}}"
+    - "--export-file"
+    - "${{export_file}}"
+    - "--script"
+    - "${{inputs.script}}"

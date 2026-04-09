@@ -1,0 +1,7 @@
+spec:
+  inputs:
+    seconds:
+      type: number
+---
+exec:
+  command: ["${{ func_dir }}/run", "${{ inputs.seconds }}"]

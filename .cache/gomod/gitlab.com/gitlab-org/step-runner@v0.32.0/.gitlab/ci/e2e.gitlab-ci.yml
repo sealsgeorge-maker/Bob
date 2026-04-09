@@ -1,0 +1,26 @@
+e2e:image-version:
+  stage: e2e
+  image: alpine:${ALPINE_VERSION}
+  tags: ["saas-${OS}-medium-${ARCH}"]
+  parallel:
+    matrix:
+      - OS: linux
+        ARCH: amd64
+      - OS: linux
+        ARCH: arm64
+  script:
+    - STEP_RUNNER_VERSION=$(./out/bin/step-runner-${OS}-${ARCH} --version)
+    - echo "$STEP_RUNNER_VERSION"
+    - echo "$STEP_RUNNER_VERSION" | grep -q "step-runner version " # expect version to be printed
+    - echo "$STEP_RUNNER_VERSION" | grep -q -v "UNKNOWN" # version should be known
+
+e2e:legacy:
+  stage: e2e
+  image: $LEGACY_IMAGE_TAG
+  run:
+    - name: echo_pipeline_id
+      step: gitlab.com/gitlab-org/ci-cd/runner-tools/echo-step@main
+      inputs:
+        echo: "${{job.CI_PIPELINE_ID}}"
+    - name: verify_pipeline_id
+      script: "[ ${{steps.echo_pipeline_id.outputs.echo}} == ${{job.CI_PIPELINE_ID}} ]"

@@ -568,6 +568,11 @@ func newClient(requestCredentials requestCredentials, collector *APIRequestsColl
 		return nil, errors.New("only http or https scheme supported")
 	}
 
+	// Validate that the URL has a non-empty host
+	if err := url_helpers.ValidateURL(url.String(), ""); err != nil {
+		return nil, err
+	}
+
 	c := &client{
 		url:      url,
 		caFile:   requestCredentials.GetTLSCAFile(),

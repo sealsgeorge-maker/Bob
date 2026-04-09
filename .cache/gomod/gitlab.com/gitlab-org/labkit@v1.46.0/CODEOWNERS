@@ -1,0 +1,4 @@
+# CODEOWNERS is used to lookup assignees for
+# Renovate Bot dependency change Merge Requests.
+# https://docs.renovatebot.com/configuration-options/#assigneesfromcodeowners
+* @andrewn @igorwwwwwwwwwwwwwwwwwwww @jdrpereira @sxuereb @e_forbes @reprazent @ayufan @splattael @d.barrett

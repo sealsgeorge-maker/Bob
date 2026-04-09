@@ -1,0 +1,13 @@
+spec:
+  inputs:
+    secret_override:
+      type: string
+      default: "random-secret-12345"
+      sensitive: true
+  outputs:
+    secret:
+      type: string
+      sensitive: true
+---
+exec:
+  command: ["${{ step_dir }}/run", "${{ output_file }}", "secret", "${{ inputs.secret_override }}"]
