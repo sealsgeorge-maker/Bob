@@ -61,7 +61,7 @@ package test variables:
     - .rules:release:bleeding-edge
     - .kubernetes runner
   needs:
-    - "bleeding edge packagecloud"
+    - "unstable pulp"
   image: alpine:latest
   artifacts:
     paths:
@@ -91,7 +91,7 @@ static QA:
     - .no_cache
     - .kubernetes runner
   stage: postrelease
-  image: alpine:3.14.2
+  image: alpine:latest
   needs:
     - code_quality
   script: |
@@ -185,6 +185,9 @@ stable gitlab release:
         - name: "binary: Linux riscv64"
           url: "$S3/binaries/gitlab-runner-linux-riscv64"
           filepath: "/binaries/gitlab-runner-linux-riscv64"
+        - name: "binary: Linux loong64"
+          url: "$S3/binaries/gitlab-runner-linux-loong64"
+          filepath: "/binaries/gitlab-runner-linux-loong64"
 
         - name: "binary: macOS amd64"
           url: "$S3/binaries/gitlab-runner-darwin-amd64"
@@ -206,6 +209,9 @@ stable gitlab release:
         - name: "binary: Windows amd64"
           url: "$S3/binaries/gitlab-runner-windows-amd64.zip"
           filepath: "/binaries/gitlab-runner-windows-amd64.zip"
+        - name: "binary: Windows arm64"
+          url: "$S3/binaries/gitlab-runner-windows-arm64.zip"
+          filepath: "/binaries/gitlab-runner-windows-arm64.zip"
         - name: "binary: Windows i386"
           url: "$S3/binaries/gitlab-runner-windows-386.zip"
           filepath: "/binaries/gitlab-runner-windows-386.zip"

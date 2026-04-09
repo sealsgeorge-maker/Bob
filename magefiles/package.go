@@ -30,7 +30,7 @@ func (p Package) Rpm(arch, packageArch string) error {
 
 // RpmFips builds rpm package for fips
 func (p Package) RpmFips() error {
-	return p.createPackage(packages.RpmFips, "amd64", "amd64")
+	return p.createPackage(packages.RpmFips, "amd64", "x86_64")
 }
 
 func (p Package) createPackage(pkgType packages.Type, arch, packageArch string) error {
@@ -56,18 +56,20 @@ func (p Package) createPackage(pkgType packages.Type, arch, packageArch string) 
 var packageBuilds = packages.Builds{
 	"deb": {
 		{"Deb64", []string{"amd64"}, []string{"amd64"}, []string{"amd64"}},
-		{"Deb32", []string{"386"}, []string{"i686"}, []string{"i686"}},
-		{"DebArm64", []string{"arm64", "arm64"}, []string{"aarch64", "arm64"}, []string{"aarch64", "arm64"}},
-		{"DebArm32", []string{"arm", "arm"}, []string{"armel", "armhf"}, []string{"armel", "armhf"}},
+		{"Deb32", []string{"386"}, []string{"i386"}, []string{"i386"}},
+		{"DebArm64", []string{"arm64"}, []string{"arm64"}, []string{"arm64"}},
+		{"DebArm32", []string{"arm"}, []string{"armhf"}, []string{"armhf"}},
 		{"DebRiscv64", []string{"riscv64"}, []string{"riscv64"}, []string{"riscv64"}},
-		{"DebIbm", []string{"s390x", "ppc64le"}, []string{"s390x", "ppc64el"}, []string{"s390x", "ppc64le"}},
+		{"DebLoong64", []string{"loong64"}, []string{"loong64"}, []string{"loong64"}},
+		{"DebIbm", []string{"s390x", "ppc64le"}, []string{"s390x", "ppc64el"}, []string{"s390x", "ppc64el"}},
 	},
 	"rpm": {
-		{"Rpm64", []string{"amd64"}, []string{"amd64"}, []string{"x86_64"}},
+		{"Rpm64", []string{"amd64"}, []string{"x86_64"}, []string{"x86_64"}},
 		{"Rpm32", []string{"386"}, []string{"i686"}, []string{"i686"}},
-		{"RpmArm64", []string{"arm64", "arm64"}, []string{"aarch64", "arm64"}, []string{"aarch64", "arm64"}},
-		{"RpmArm32", []string{"arm", "arm"}, []string{"arm", "armhf"}, []string{"arm", "armhf"}},
+		{"RpmArm64", []string{"arm64"}, []string{"aarch64"}, []string{"aarch64"}},
+		{"RpmArm32", []string{"arm"}, []string{"armhfp"}, []string{"armhfp"}},
 		{"RpmRiscv64", []string{"riscv64"}, []string{"riscv64"}, []string{"riscv64"}},
+		{"RpmLoong64", []string{"loong64"}, []string{"loongarch64"}, []string{"loongarch64"}},
 		{"RpmIbm", []string{"s390x", "ppc64le"}, []string{"s390x", "ppc64le"}, []string{"s390x", "ppc64le"}},
 	},
 }
@@ -75,11 +77,13 @@ var packageBuilds = packages.Builds{
 // Archs prints the list of architectures as they appear in the final package's filename
 // for either "deb" or "rpm"
 func (p Package) Archs(dist string) {
-	archs := lo.Flatten(lo.Map(packageBuilds[dist], func(p packages.Build, index int) []string {
+	fmt.Println(strings.Join(p.archs(dist), " "))
+}
+
+func (p Package) archs(dist string) []string {
+	return lo.Flatten(lo.Map(packageBuilds[dist], func(p packages.Build, index int) []string {
 		return p.PackageFileArchs
 	}))
-
-	fmt.Println(strings.Join(archs, " "))
 }
 
 // Filenames prints the final names of the packages for all supported architectures for a version and a distribution
@@ -152,7 +156,7 @@ func (p Package) {{ .Name }}() error {
 	}
 
 	for dist, b := range packageBuilds {
-		f, err := os.OpenFile(fmt.Sprintf("package_%s.go", dist), os.O_RDWR|os.O_TRUNC|os.O_CREATE, 0666)
+		f, err := os.OpenFile(fmt.Sprintf("package_%s.go", dist), os.O_RDWR|os.O_TRUNC|os.O_CREATE, 0o666)
 		if err != nil {
 			return err
 		}
@@ -206,5 +210,5 @@ func (Package) VerifyIterationVariable() error {
 // Docs generates user documentation listing the linux distribution/versions for which runner packages are published for
 // the stable branch.
 func (p Package) Docs() error {
-	return packages.GenerateSupportedOSDocs(supportedOSVersions)
+	return packages.GenerateSupportedOSDocs()
 }

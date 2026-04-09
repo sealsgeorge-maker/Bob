@@ -9,8 +9,9 @@ import (
 
 	"gitlab.com/gitlab-org/gitlab-runner/common"
 	"gitlab.com/gitlab-org/gitlab-runner/common/buildtest"
+	"gitlab.com/gitlab-org/gitlab-runner/common/spec"
+	docker_executor "gitlab.com/gitlab-org/gitlab-runner/executors/docker"
 	"gitlab.com/gitlab-org/gitlab-runner/helpers"
-	"gitlab.com/gitlab-org/gitlab-runner/helpers/featureflags"
 	"gitlab.com/gitlab-org/gitlab-runner/helpers/test"
 )
 
@@ -26,8 +27,8 @@ func Test_StepsIntegration(t *testing.T) {
 
 	tests := map[string]struct {
 		steps     string
-		variables common.JobVariables
-		services  common.Services
+		variables spec.Variables
+		services  spec.Services
 		wantOut   []string
 		wantErr   bool
 	}{
@@ -60,16 +61,16 @@ func Test_StepsIntegration(t *testing.T) {
 		"file variable": {
 			steps: `- name: cat
   script: cat ${{ job.A_FILE_VAR }}`,
-			variables: common.JobVariables{{Key: "A_FILE_VAR", Value: "oh this is soo secret", File: true}},
+			variables: spec.Variables{{Key: "A_FILE_VAR", Value: "oh this is soo secret", File: true}},
 			wantOut:   []string{"oh this is soo secret"},
 		},
 		"job variables should not appear in environment": {
 			steps: `- name: echo
   script: echo ${{ env.FLIN_FLAN_FLON }}`,
-			variables: common.JobVariables{{Key: "FLIN_FLAN_FLON", Value: "flin, flan, flon"}},
+			variables: spec.Variables{{Key: "FLIN_FLAN_FLON", Value: "flin, flan, flon"}},
 			wantOut: []string{
-				"ERROR: Job failed: container",
-				`env.FLIN_FLAN_FLON: the "FLIN_FLAN_FLON" was not found`,
+				"ERROR: Job failed:",
+				`evaluating expression failed at ".FLIN_FLAN_FLON": attribute not found`,
 			},
 			wantErr: true,
 		},
@@ -81,10 +82,9 @@ func Test_StepsIntegration(t *testing.T) {
 			assert.NoError(t, err)
 
 			successfulBuild.Services = tt.services
-			successfulBuild.Variables = append(successfulBuild.Variables, common.JobVariable{Key: featureflags.UseNativeSteps, Value: "true", Public: true})
 			successfulBuild.Variables = append(successfulBuild.Variables, tt.variables...)
 			build := &common.Build{
-				JobResponse: successfulBuild,
+				Job: successfulBuild,
 				Runner: &common.RunnerConfig{
 					RunnerSettings: common.RunnerSettings{
 						Executor: "docker",
@@ -95,6 +95,7 @@ func Test_StepsIntegration(t *testing.T) {
 						},
 					},
 				},
+				ExecutorProvider: docker_executor.NewProvider(),
 			}
 
 			wantOut := tt.wantOut

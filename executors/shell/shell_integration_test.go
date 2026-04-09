@@ -4,6 +4,7 @@ package shell_test
 
 import (
 	"bytes"
+	"cmp"
 	"errors"
 	"fmt"
 	"io"
@@ -14,6 +15,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"slices"
 	"strings"
@@ -24,9 +26,11 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"gitlab.com/gitlab-org/gitlab-runner/cache/cacheconfig"
 	"gitlab.com/gitlab-org/gitlab-runner/common"
 	"gitlab.com/gitlab-org/gitlab-runner/common/buildtest"
-	"gitlab.com/gitlab-org/gitlab-runner/executors/shell"
+	"gitlab.com/gitlab-org/gitlab-runner/common/spec"
+	shell_executor "gitlab.com/gitlab-org/gitlab-runner/executors/shell"
 	"gitlab.com/gitlab-org/gitlab-runner/helpers"
 	"gitlab.com/gitlab-org/gitlab-runner/helpers/featureflags"
 	"gitlab.com/gitlab-org/gitlab-runner/helpers/test"
@@ -37,6 +41,8 @@ import (
 )
 
 const integrationTestShellExecutor = "shell-integration-test"
+
+var runnerPath string
 
 func TestMain(m *testing.M) {
 	code := 1
@@ -52,9 +58,7 @@ func TestMain(m *testing.M) {
 	}
 	defer os.RemoveAll(targetDir)
 
-	path := buildtest.MustBuildBinary("../..", filepath.Join(targetDir, "gitlab-runner-integration"))
-
-	shell.RegisterExecutor(integrationTestShellExecutor, path)
+	runnerPath = buildtest.MustBuildBinary("../..", filepath.Join(targetDir, "gitlab-runner-integration"))
 
 	code = m.Run()
 }
@@ -114,13 +118,13 @@ func tempDir(t *testing.T) string {
 	return dir
 }
 
-func newBuild(t *testing.T, getBuildResponse common.JobResponse, shell string) *common.Build {
+func newBuild(t *testing.T, getBuildResponse spec.Job, shell string) *common.Build {
 	dir := tempDir(t)
 
-	t.Log("Build directory:", dir)
+	t.Logf("setting 'builds_dir' to %q", dir)
 
 	build := &common.Build{
-		JobResponse: getBuildResponse,
+		Job: getBuildResponse,
 		Runner: &common.RunnerConfig{
 			RunnerSettings: common.RunnerSettings{
 				BuildsDir:           dir,
@@ -128,10 +132,11 @@ func newBuild(t *testing.T, getBuildResponse common.JobResponse, shell string) *
 				Shell:               shell,
 				GracefulKillTimeout: func(i int) *int { return &i }(5),
 				ForceKillTimeout:    func(i int) *int { return &i }(1),
-				Cache:               &common.CacheConfig{},
+				Cache:               &cacheconfig.Config{},
 			},
 		},
-		SystemInterrupt: make(chan os.Signal, 1),
+		ExecutorProvider: shell_executor.NewProvider(runnerPath),
+		SystemInterrupt:  make(chan os.Signal, 1),
 		Session: &session.Session{
 			DisconnectCh: make(chan error),
 			TimeoutCh:    make(chan error),
@@ -158,17 +163,17 @@ func TestBuildSuccess(t *testing.T) {
 
 func TestBuildPassingEnvsMultistep(t *testing.T) {
 	shellstest.OnEachShell(t, func(t *testing.T, shell string) {
-		build := newBuild(t, common.JobResponse{}, shell)
+		build := newBuild(t, spec.Job{}, shell)
 
-		buildtest.RunBuildWithPassingEnvsMultistep(t, build.Runner, nil)
+		buildtest.RunBuildWithPassingEnvsMultistep(t, build.Runner, copyExecProvider(build))
 	})
 }
 
 func TestBuildPassingEnvsJobIsolation(t *testing.T) {
 	shellstest.OnEachShell(t, func(t *testing.T, shell string) {
-		build := newBuild(t, common.JobResponse{}, shell)
+		build := newBuild(t, spec.Job{}, shell)
 
-		buildtest.RunBuildWithPassingEnvsJobIsolation(t, build.Runner, nil)
+		buildtest.RunBuildWithPassingEnvsJobIsolation(t, build.Runner, copyExecProvider(build))
 	})
 }
 
@@ -176,17 +181,17 @@ func TestMultistepBuild(t *testing.T) {
 	successfulBuild, err := common.GetRemoteSuccessfulMultistepBuild()
 	require.NoError(t, err)
 
-	failingScriptBuild, err := common.GetRemoteFailingMultistepBuild(common.StepNameScript)
+	failingScriptBuild, err := common.GetRemoteFailingMultistepBuild(spec.StepNameScript)
 	require.NoError(t, err)
 
 	failingReleaseBuild, err := common.GetRemoteFailingMultistepBuild("release")
 	require.NoError(t, err)
 
-	failingAfterScriptBuild, err := common.GetRemoteFailingMultistepBuild(common.StepNameAfterScript)
+	failingAfterScriptBuild, err := common.GetRemoteFailingMultistepBuild(spec.StepNameAfterScript)
 	require.NoError(t, err)
 
 	tests := map[string]struct {
-		jobResponse             common.JobResponse
+		jobResponse             spec.Job
 		afterScriptIgnoreErrors bool
 		expectedOutput          []string
 		unwantedOutput          []string
@@ -251,7 +256,7 @@ func TestMultistepBuild(t *testing.T) {
 			shellstest.OnEachShell(t, func(t *testing.T, shell string) {
 				build := newBuild(t, tt.jobResponse, shell)
 				if !tt.afterScriptIgnoreErrors {
-					build.Variables = append(build.Variables, common.JobVariable{
+					build.Variables = append(build.Variables, spec.Variable{
 						Key:   "AFTER_SCRIPT_IGNORE_ERRORS",
 						Value: "false",
 					})
@@ -356,7 +361,7 @@ func TestRawVariableOutput(t *testing.T) {
 		build := newBuild(t, successfulBuild, shell)
 
 		value := "$VARIABLE$WITH$DOLLARS$$"
-		build.Variables = append(build.Variables, common.JobVariable{
+		build.Variables = append(build.Variables, spec.Variable{
 			Key:   "TEST",
 			Value: value,
 			Raw:   true,
@@ -370,25 +375,25 @@ func TestRawVariableOutput(t *testing.T) {
 
 func TestBuildCancel(t *testing.T) {
 	shellstest.OnEachShell(t, func(t *testing.T, shell string) {
-		build := newBuild(t, common.JobResponse{}, shell)
+		build := newBuild(t, spec.Job{}, shell)
 
-		buildtest.RunBuildWithCancel(t, build.Runner, nil)
+		buildtest.RunBuildWithCancel(t, build.Runner, copyExecProvider(build))
 	})
 }
 
 func TestBuildWithExecutorCancel(t *testing.T) {
 	shellstest.OnEachShell(t, func(t *testing.T, shell string) {
-		build := newBuild(t, common.JobResponse{}, shell)
+		build := newBuild(t, spec.Job{}, shell)
 
-		buildtest.RunBuildWithExecutorCancel(t, build.Runner, nil)
+		buildtest.RunBuildWithExecutorCancel(t, build.Runner, copyExecProvider(build))
 	})
 }
 
 func TestBuildMasking(t *testing.T) {
 	shellstest.OnEachShell(t, func(t *testing.T, shell string) {
-		build := newBuild(t, common.JobResponse{}, shell)
+		build := newBuild(t, spec.Job{}, shell)
 
-		buildtest.RunBuildWithMasking(t, build.Runner, nil)
+		buildtest.RunBuildWithMasking(t, build.Runner, copyExecProvider(build))
 	})
 }
 
@@ -396,16 +401,16 @@ func TestBuildMaskingProxyExec(t *testing.T) {
 	test.SkipIfGitLabCIOn(t, test.OSWindows)
 
 	shellstest.OnEachShell(t, func(t *testing.T, shell string) {
-		build := newBuild(t, common.JobResponse{}, shell)
+		build := newBuild(t, spec.Job{}, shell)
 
-		buildtest.RunBuildWithMaskingProxyExec(t, build.Runner, nil)
+		buildtest.RunBuildWithMaskingProxyExec(t, build.Runner, copyExecProvider(build))
 	})
 }
 
 func TestBuildExpandedFileVariable(t *testing.T) {
 	shellstest.OnEachShell(t, func(t *testing.T, shell string) {
-		build := newBuild(t, common.JobResponse{}, shell)
-		buildtest.RunBuildWithExpandedFileVariable(t, build.Runner, nil)
+		build := newBuild(t, spec.Job{}, shell)
+		buildtest.RunBuildWithExpandedFileVariable(t, build.Runner, copyExecProvider(build))
 	})
 }
 
@@ -418,7 +423,7 @@ func TestBuildWithIndexLock(t *testing.T) {
 		err = buildtest.RunBuild(t, build)
 		assert.NoError(t, err)
 
-		build.JobResponse.AllowGitFetch = true
+		build.Job.AllowGitFetch = true
 		err = os.WriteFile(build.BuildDir+"/.git/index.lock", []byte{}, os.ModeSticky)
 		require.NoError(t, err)
 
@@ -435,7 +440,7 @@ func TestBuildWithShallowLock(t *testing.T) {
 
 		build.Variables = append(
 			build.Variables,
-			common.JobVariable{Key: "GIT_STRATEGY", Value: "fetch"},
+			spec.Variable{Key: "GIT_STRATEGY", Value: "fetch"},
 		)
 
 		err = buildtest.RunBuild(t, build)
@@ -458,7 +463,7 @@ func TestBuildWithHeadLock(t *testing.T) {
 		err = buildtest.RunBuild(t, build)
 		assert.NoError(t, err)
 
-		build.JobResponse.AllowGitFetch = true
+		build.Job.AllowGitFetch = true
 		err = os.WriteFile(build.BuildDir+"/.git/HEAD.lock", []byte{}, os.ModeSticky)
 		require.NoError(t, err)
 
@@ -476,7 +481,7 @@ func TestBuildWithLeftoverConfigLock(t *testing.T) {
 		err = buildtest.RunBuild(t, build)
 		assert.NoError(t, err)
 
-		build.JobResponse.AllowGitFetch = true
+		build.Job.AllowGitFetch = true
 		err = os.WriteFile(build.BuildDir+"/.git/config.lock", []byte{}, os.ModeSticky)
 		require.NoError(t, err)
 
@@ -500,7 +505,7 @@ func TestBuildWithGitLFSHook(t *testing.T) {
 		require.NoError(t, err)
 		err = os.WriteFile(build.BuildDir+"/.git/hooks/post-checkout", []byte(gitLFSPostCheckoutHook), 0777)
 		require.NoError(t, err)
-		build.JobResponse.AllowGitFetch = true
+		build.Job.AllowGitFetch = true
 
 		err = buildtest.RunBuild(t, build)
 		assert.NoError(t, err)
@@ -518,7 +523,7 @@ func TestBuildWithRefLock(t *testing.T) {
 
 		refDir := build.BuildDir + "/.git/refs/remotes/origin/"
 		lockfile := "main.lock"
-		build.JobResponse.AllowGitFetch = true
+		build.Job.AllowGitFetch = true
 		err = os.MkdirAll(refDir, 0755)
 		require.NoError(t, err)
 		err = os.WriteFile(refDir+lockfile, []byte{}, os.ModeSticky)
@@ -564,7 +569,7 @@ func TestBuildWithGitStrategyNoneWithoutLFS(t *testing.T) {
 
 		build.Runner.PreGetSourcesScript = "echo pre-clone-script"
 		build.Runner.PostGetSourcesScript = "echo post-clone-script"
-		build.Variables = append(build.Variables, common.JobVariable{Key: "GIT_STRATEGY", Value: "none"})
+		build.Variables = append(build.Variables, spec.Variable{Key: "GIT_STRATEGY", Value: "none"})
 
 		out, err := buildtest.RunBuildReturningOutput(t, build)
 		assert.NoError(t, err)
@@ -582,7 +587,7 @@ func TestBuildWithGitStrategyNoneWithLFS(t *testing.T) {
 		assert.NoError(t, err)
 		build := newBuild(t, successfulBuild, shell)
 
-		build.Variables = append(build.Variables, common.JobVariable{Key: "GIT_STRATEGY", Value: "none"})
+		build.Variables = append(build.Variables, spec.Variable{Key: "GIT_STRATEGY", Value: "none"})
 
 		out, err := buildtest.RunBuildReturningOutput(t, build)
 		assert.NoError(t, err)
@@ -601,7 +606,7 @@ func TestBuildWithGitStrategyEmptyWithoutLFS(t *testing.T) {
 
 		build.Runner.PreGetSourcesScript = "echo pre-clone-script"
 		build.Runner.PostGetSourcesScript = "echo post-clone-script"
-		build.Variables = append(build.Variables, common.JobVariable{Key: "GIT_STRATEGY", Value: "empty"})
+		build.Variables = append(build.Variables, spec.Variable{Key: "GIT_STRATEGY", Value: "empty"})
 
 		out, err := buildtest.RunBuildReturningOutput(t, build)
 		assert.NoError(t, err)
@@ -633,7 +638,7 @@ func TestBuildWithGitStrategyEmptyWithLFS(t *testing.T) {
 		assert.NoError(t, err)
 		build := newBuild(t, successfulBuild, shell)
 
-		build.Variables = append(build.Variables, common.JobVariable{Key: "GIT_STRATEGY", Value: "empty"})
+		build.Variables = append(build.Variables, spec.Variable{Key: "GIT_STRATEGY", Value: "empty"})
 
 		out, err := buildtest.RunBuildReturningOutput(t, build)
 		assert.NoError(t, err)
@@ -669,7 +674,7 @@ func TestBuildWithGitStrategyFetchWithoutLFS(t *testing.T) {
 
 		build.Runner.PreGetSourcesScript = "echo pre-clone-script"
 		build.Runner.PostGetSourcesScript = "echo post-clone-script"
-		build.Variables = append(build.Variables, common.JobVariable{Key: "GIT_STRATEGY", Value: "fetch"})
+		build.Variables = append(build.Variables, spec.Variable{Key: "GIT_STRATEGY", Value: "fetch"})
 
 		out, err := buildtest.RunBuildReturningOutput(t, build)
 		assert.NoError(t, err)
@@ -691,7 +696,7 @@ func TestBuildWithGitStrategyFetchWithLFS(t *testing.T) {
 		assert.NoError(t, err)
 		build := newBuild(t, successfulBuild, shell)
 
-		build.Variables = append(build.Variables, common.JobVariable{Key: "GIT_STRATEGY", Value: "fetch"})
+		build.Variables = append(build.Variables, spec.Variable{Key: "GIT_STRATEGY", Value: "fetch"})
 
 		out, err := buildtest.RunBuildReturningOutput(t, build)
 		assert.NoError(t, err)
@@ -717,8 +722,8 @@ func TestBuildWithGitStrategyFetchWithUserDisabledLFS(t *testing.T) {
 
 		build.Variables = append(
 			build.Variables,
-			common.JobVariable{Key: "GIT_LFS_SKIP_SMUDGE", Value: "1", Public: true},
-			common.JobVariable{Key: "GIT_STRATEGY", Value: "fetch"},
+			spec.Variable{Key: "GIT_LFS_SKIP_SMUDGE", Value: "1", Public: true},
+			spec.Variable{Key: "GIT_STRATEGY", Value: "fetch"},
 		)
 
 		out, err := buildtest.RunBuildReturningOutput(t, build)
@@ -730,7 +735,7 @@ func TestBuildWithGitStrategyFetchWithUserDisabledLFS(t *testing.T) {
 		build.GitInfo = common.GetLFSGitInfo(build.GitInfo.RepoURL)
 		build.Variables = append(
 			build.Variables,
-			common.JobVariable{Key: "GIT_LFS_SKIP_SMUDGE", Value: "1", Public: true},
+			spec.Variable{Key: "GIT_LFS_SKIP_SMUDGE", Value: "1", Public: true},
 		)
 
 		out, err = buildtest.RunBuildReturningOutput(t, build)
@@ -751,8 +756,8 @@ func TestBuildWithGitStrategyFetchNoCheckoutWithoutLFS(t *testing.T) {
 		build.Runner.PostGetSourcesScript = "echo post-clone-script"
 		build.Variables = append(
 			build.Variables,
-			common.JobVariable{Key: "GIT_STRATEGY", Value: "fetch"},
-			common.JobVariable{Key: "GIT_CHECKOUT", Value: "false"},
+			spec.Variable{Key: "GIT_STRATEGY", Value: "fetch"},
+			spec.Variable{Key: "GIT_CHECKOUT", Value: "false"},
 		)
 
 		out, err := buildtest.RunBuildReturningOutput(t, build)
@@ -777,8 +782,8 @@ func TestBuildWithGitStrategyFetchNoCheckoutWithLFS(t *testing.T) {
 
 		build.Variables = append(
 			build.Variables,
-			common.JobVariable{Key: "GIT_STRATEGY", Value: "fetch"},
-			common.JobVariable{Key: "GIT_CHECKOUT", Value: "false"},
+			spec.Variable{Key: "GIT_STRATEGY", Value: "fetch"},
+			spec.Variable{Key: "GIT_CHECKOUT", Value: "false"},
 		)
 
 		out, err := buildtest.RunBuildReturningOutput(t, build)
@@ -805,7 +810,7 @@ func TestBuildWithGitStrategyCloneWithoutLFS(t *testing.T) {
 
 		build.Runner.PreGetSourcesScript = "echo pre-clone-script"
 		build.Runner.PostGetSourcesScript = "echo post-clone-script"
-		build.Variables = append(build.Variables, common.JobVariable{Key: "GIT_STRATEGY", Value: "clone"})
+		build.Variables = append(build.Variables, spec.Variable{Key: "GIT_STRATEGY", Value: "clone"})
 
 		out, err := buildtest.RunBuildReturningOutput(t, build)
 		assert.NoError(t, err)
@@ -826,7 +831,7 @@ func TestBuildWithGitStrategyCloneWithLFS(t *testing.T) {
 		assert.NoError(t, err)
 		build := newBuild(t, successfulBuild, shell)
 
-		build.Variables = append(build.Variables, common.JobVariable{Key: "GIT_STRATEGY", Value: "clone"})
+		build.Variables = append(build.Variables, spec.Variable{Key: "GIT_STRATEGY", Value: "clone"})
 
 		out, err := buildtest.RunBuildReturningOutput(t, build)
 		assert.NoError(t, err)
@@ -843,8 +848,8 @@ func TestBuildWithGitStrategyCloneWithUserDisabledLFS(t *testing.T) {
 
 		build.Variables = append(
 			build.Variables,
-			common.JobVariable{Key: "GIT_STRATEGY", Value: "clone"},
-			common.JobVariable{Key: "GIT_LFS_SKIP_SMUDGE", Value: "1", Public: true},
+			spec.Variable{Key: "GIT_STRATEGY", Value: "clone"},
+			spec.Variable{Key: "GIT_LFS_SKIP_SMUDGE", Value: "1", Public: true},
 		)
 
 		out, err := buildtest.RunBuildReturningOutput(t, build)
@@ -864,8 +869,8 @@ func TestBuildWithGitStrategyCloneNoCheckoutWithoutLFS(t *testing.T) {
 		build.Runner.PostGetSourcesScript = "echo post-clone-script"
 		build.Variables = append(
 			build.Variables,
-			common.JobVariable{Key: "GIT_STRATEGY", Value: "clone"},
-			common.JobVariable{Key: "GIT_CHECKOUT", Value: "false"},
+			spec.Variable{Key: "GIT_STRATEGY", Value: "clone"},
+			spec.Variable{Key: "GIT_CHECKOUT", Value: "false"},
 		)
 
 		out, err := buildtest.RunBuildReturningOutput(t, build)
@@ -889,8 +894,8 @@ func TestBuildWithGitStrategyCloneNoCheckoutWithLFS(t *testing.T) {
 
 		build.Variables = append(
 			build.Variables,
-			common.JobVariable{Key: "GIT_STRATEGY", Value: "clone"},
-			common.JobVariable{Key: "GIT_CHECKOUT", Value: "false"},
+			spec.Variable{Key: "GIT_STRATEGY", Value: "clone"},
+			spec.Variable{Key: "GIT_CHECKOUT", Value: "false"},
 		)
 
 		out, err := buildtest.RunBuildReturningOutput(t, build)
@@ -908,8 +913,8 @@ func TestBuildWithSubmoduleLFSPullsLFSObject(t *testing.T) {
 		build := newBuild(t, successfulBuild, shell)
 		build.Variables = append(
 			build.Variables,
-			common.JobVariable{Key: "GIT_STRATEGY", Value: "fetch"},
-			common.JobVariable{Key: "GIT_SUBMODULE_STRATEGY", Value: "normal"},
+			spec.Variable{Key: "GIT_STRATEGY", Value: "fetch"},
+			spec.Variable{Key: "GIT_SUBMODULE_STRATEGY", Value: "normal"},
 		)
 		build.GitInfo = common.GetSubmoduleLFSGitInfo(build.GitInfo.RepoURL)
 
@@ -930,9 +935,9 @@ func TestBuildWithSubmoduleLFSDisabledSmudging(t *testing.T) {
 		build := newBuild(t, successfulBuild, shell)
 		build.Variables = append(
 			build.Variables,
-			common.JobVariable{Key: "GIT_STRATEGY", Value: "fetch"},
-			common.JobVariable{Key: "GIT_SUBMODULE_STRATEGY", Value: "normal"},
-			common.JobVariable{Key: "GIT_LFS_SKIP_SMUDGE", Value: "1", Public: true},
+			spec.Variable{Key: "GIT_STRATEGY", Value: "fetch"},
+			spec.Variable{Key: "GIT_SUBMODULE_STRATEGY", Value: "normal"},
+			spec.Variable{Key: "GIT_LFS_SKIP_SMUDGE", Value: "1", Public: true},
 		)
 		build.GitInfo = common.GetSubmoduleLFSGitInfo(build.GitInfo.RepoURL)
 
@@ -956,7 +961,7 @@ func TestBuildWithGitSubmoduleStrategyNone(t *testing.T) {
 
 				build.Variables = append(
 					build.Variables,
-					common.JobVariable{Key: "GIT_SUBMODULE_STRATEGY", Value: "none"},
+					spec.Variable{Key: "GIT_SUBMODULE_STRATEGY", Value: "none"},
 				)
 
 				out, err := buildtest.RunBuildReturningOutput(t, build)
@@ -1047,8 +1052,8 @@ func TestBuildWithGitSubmodulePaths(t *testing.T) {
 
 				build.Variables = append(
 					build.Variables,
-					common.JobVariable{Key: "GIT_SUBMODULE_STRATEGY", Value: "normal"},
-					common.JobVariable{Key: "GIT_SUBMODULE_PATHS", Value: tt.paths},
+					spec.Variable{Key: "GIT_SUBMODULE_STRATEGY", Value: "normal"},
+					spec.Variable{Key: "GIT_SUBMODULE_PATHS", Value: tt.paths},
 				)
 
 				out, err := buildtest.RunBuildReturningOutput(t, build)
@@ -1081,7 +1086,7 @@ func TestBuildWithGitSubmoduleStrategyNormal(t *testing.T) {
 		assert.NoError(t, err)
 		build := newBuild(t, successfulBuild, shell)
 
-		build.Variables = append(build.Variables, common.JobVariable{Key: "GIT_SUBMODULE_STRATEGY", Value: "normal"})
+		build.Variables = append(build.Variables, spec.Variable{Key: "GIT_SUBMODULE_STRATEGY", Value: "normal"})
 
 		out, err := buildtest.RunBuildReturningOutput(t, build)
 		assert.NoError(t, err)
@@ -1110,8 +1115,8 @@ func TestBuildWithGitSubmoduleStrategyNormalAndGitSubmoduleDepth(t *testing.T) {
 
 		build.Variables = append(
 			build.Variables,
-			common.JobVariable{Key: "GIT_SUBMODULE_STRATEGY", Value: "normal"},
-			common.JobVariable{Key: "GIT_SUBMODULE_DEPTH", Value: "1"},
+			spec.Variable{Key: "GIT_SUBMODULE_STRATEGY", Value: "normal"},
+			spec.Variable{Key: "GIT_SUBMODULE_DEPTH", Value: "1"},
 		)
 
 		out, err := buildtest.RunBuildReturningOutput(t, build)
@@ -1139,7 +1144,7 @@ func TestBuildWithGitSubmoduleStrategyRecursive(t *testing.T) {
 		assert.NoError(t, err)
 		build := newBuild(t, successfulBuild, shell)
 
-		build.Variables = append(build.Variables, common.JobVariable{Key: "GIT_SUBMODULE_STRATEGY", Value: "recursive"})
+		build.Variables = append(build.Variables, spec.Variable{Key: "GIT_SUBMODULE_STRATEGY", Value: "recursive"})
 
 		out, err := buildtest.RunBuildReturningOutput(t, build)
 		assert.NoError(t, err)
@@ -1171,8 +1176,8 @@ func TestBuildWithGitSubmoduleStrategyRecursiveAndGitSubmoduleDepth(t *testing.T
 
 		build.Variables = append(
 			build.Variables,
-			common.JobVariable{Key: "GIT_SUBMODULE_STRATEGY", Value: "recursive"},
-			common.JobVariable{Key: "GIT_SUBMODULE_DEPTH", Value: "1"},
+			spec.Variable{Key: "GIT_SUBMODULE_STRATEGY", Value: "recursive"},
+			spec.Variable{Key: "GIT_SUBMODULE_DEPTH", Value: "1"},
 		)
 
 		out, err := buildtest.RunBuildReturningOutput(t, build)
@@ -1225,8 +1230,8 @@ func TestBuildWithGitFetchSubmoduleStrategyRecursive(t *testing.T) {
 
 				build.Variables = append(
 					build.Variables,
-					common.JobVariable{Key: "GIT_STRATEGY", Value: "fetch"},
-					common.JobVariable{Key: "GIT_SUBMODULE_STRATEGY", Value: "recursive"},
+					spec.Variable{Key: "GIT_STRATEGY", Value: "fetch"},
+					spec.Variable{Key: "GIT_SUBMODULE_STRATEGY", Value: "recursive"},
 				)
 				build.Runner.RunnerSettings.CleanGitConfig = test.cleanGitConfig
 
@@ -1362,7 +1367,7 @@ func TestBuildGitFetchStrategyFallback(t *testing.T) {
 		// Perform a successful build that doesn't fetch submodules.
 		build.Variables = append(
 			build.Variables,
-			common.JobVariable{Key: "GIT_STRATEGY", Value: "fetch"},
+			spec.Variable{Key: "GIT_STRATEGY", Value: "fetch"},
 		)
 		_, err = buildtest.RunBuildReturningOutput(t, build)
 		require.NoError(t, err)
@@ -1384,8 +1389,8 @@ func TestBuildGitFetchStrategyFallback(t *testing.T) {
 		// so the second attempt will succeed.
 		build.Variables = append(
 			build.Variables,
-			common.JobVariable{Key: "GET_SOURCES_ATTEMPTS", Value: "2"},
-			common.JobVariable{Key: "GIT_SUBMODULE_STRATEGY", Value: "recursive"},
+			spec.Variable{Key: "GET_SOURCES_ATTEMPTS", Value: "2"},
+			spec.Variable{Key: "GIT_SUBMODULE_STRATEGY", Value: "recursive"},
 		)
 		out, err := buildtest.RunBuildReturningOutput(t, build)
 		err = buildtest.RunBuild(t, build)
@@ -1406,7 +1411,7 @@ func TestBuildWithGitSubmoduleStrategyInvalid(t *testing.T) {
 		assert.NoError(t, err)
 		build := newBuild(t, successfulBuild, shell)
 
-		build.Variables = append(build.Variables, common.JobVariable{Key: "GIT_SUBMODULE_STRATEGY", Value: "invalid"})
+		build.Variables = append(build.Variables, spec.Variable{Key: "GIT_SUBMODULE_STRATEGY", Value: "invalid"})
 
 		out, err := buildtest.RunBuildReturningOutput(t, build)
 		assert.EqualError(t, err, "unknown GIT_SUBMODULE_STRATEGY")
@@ -1424,8 +1429,8 @@ func TestBuildWithGitSubmoduleStrategyRecursiveAndGitStrategyNone(t *testing.T) 
 
 		build.Variables = append(
 			build.Variables,
-			common.JobVariable{Key: "GIT_STRATEGY", Value: "none"},
-			common.JobVariable{Key: "GIT_SUBMODULE_STRATEGY", Value: "recursive"},
+			spec.Variable{Key: "GIT_STRATEGY", Value: "none"},
+			spec.Variable{Key: "GIT_SUBMODULE_STRATEGY", Value: "recursive"},
 		)
 
 		out, err := buildtest.RunBuildReturningOutput(t, build)
@@ -1447,8 +1452,8 @@ func TestBuildWithGitSubmoduleStrategyRecursiveAndGitStrategyEmpty(t *testing.T)
 
 		build.Variables = append(
 			build.Variables,
-			common.JobVariable{Key: "GIT_STRATEGY", Value: "empty"},
-			common.JobVariable{Key: "GIT_SUBMODULE_STRATEGY", Value: "recursive"},
+			spec.Variable{Key: "GIT_STRATEGY", Value: "empty"},
+			spec.Variable{Key: "GIT_SUBMODULE_STRATEGY", Value: "recursive"},
 		)
 
 		out, err := buildtest.RunBuildReturningOutput(t, build)
@@ -1468,7 +1473,7 @@ func TestBuildWithGitSubmoduleModified(t *testing.T) {
 		assert.NoError(t, err)
 		build := newBuild(t, successfulBuild, shell)
 
-		build.Variables = append(build.Variables, common.JobVariable{Key: "GIT_SUBMODULE_STRATEGY", Value: "normal"})
+		build.Variables = append(build.Variables, spec.Variable{Key: "GIT_SUBMODULE_STRATEGY", Value: "normal"})
 
 		out, err := buildtest.RunBuildReturningOutput(t, build)
 		assert.NoError(t, err)
@@ -1504,7 +1509,7 @@ func TestBuildWithGitSubmoduleModified(t *testing.T) {
 		err = os.WriteFile(submoduleReadme, []byte(modifySubmoduleAfterCommit), os.ModeSticky)
 		require.NoError(t, err)
 
-		build.JobResponse.AllowGitFetch = true
+		build.Job.AllowGitFetch = true
 		out, err = buildtest.RunBuildReturningOutput(t, build)
 		assert.NoError(t, err)
 		assert.NotContains(t, out, "Your local changes to the following files would be overwritten by checkout")
@@ -1539,7 +1544,7 @@ func TestBuildWithDebugTrace(t *testing.T) {
 		assert.NoError(t, err)
 		build := newBuild(t, successfulBuild, shell)
 
-		build.Variables = append(build.Variables, common.JobVariable{Key: "CI_DEBUG_TRACE", Value: "true"})
+		build.Variables = append(build.Variables, spec.Variable{Key: "CI_DEBUG_TRACE", Value: "true"})
 
 		out, err := buildtest.RunBuildReturningOutput(t, build)
 		assert.NoError(t, err)
@@ -1590,7 +1595,7 @@ func TestBuildWithGitSSLAndStrategyFetch(t *testing.T) {
 
 		build.Runner.PreGetSourcesScript = "echo pre-clone-script"
 		build.Runner.PostGetSourcesScript = "echo post-clone-script"
-		build.Variables = append(build.Variables, common.JobVariable{Key: "GIT_STRATEGY", Value: "fetch"})
+		build.Variables = append(build.Variables, spec.Variable{Key: "GIT_STRATEGY", Value: "fetch"})
 
 		out, err := buildtest.RunBuildReturningOutput(t, build)
 		assert.NoError(t, err)
@@ -1611,7 +1616,7 @@ func TestBuildWithUntrackedDirFromPreviousBuild(t *testing.T) {
 		successfulBuild, err := common.GetRemoteSuccessfulBuild()
 		assert.NoError(t, err)
 		build := newBuild(t, successfulBuild, shell)
-		build.Variables = append(build.Variables, common.JobVariable{Key: "GIT_STRATEGY", Value: "fetch"})
+		build.Variables = append(build.Variables, spec.Variable{Key: "GIT_STRATEGY", Value: "fetch"})
 
 		out, err := buildtest.RunBuildReturningOutput(t, build)
 		assert.NoError(t, err)
@@ -1631,7 +1636,7 @@ func TestBuildChangesBranchesWhenFetchingRepo(t *testing.T) {
 		successfulBuild, err := common.GetRemoteSuccessfulBuild()
 		assert.NoError(t, err)
 		build := newBuild(t, successfulBuild, shell)
-		build.Variables = append(build.Variables, common.JobVariable{Key: "GIT_STRATEGY", Value: "fetch"})
+		build.Variables = append(build.Variables, spec.Variable{Key: "GIT_STRATEGY", Value: "fetch"})
 
 		out, err := buildtest.RunBuildReturningOutput(t, build)
 		assert.NoError(t, err)
@@ -1675,8 +1680,8 @@ func TestBuildPowerShellCatchesExceptions(t *testing.T) {
 					build := newBuild(t, successfulBuild, shell)
 					build.Variables = append(
 						build.Variables,
-						common.JobVariable{Key: "ErrorActionPreference", Value: "Stop"},
-						common.JobVariable{Key: "GIT_STRATEGY", Value: "fetch"},
+						spec.Variable{Key: "ErrorActionPreference", Value: "Stop"},
+						spec.Variable{Key: "GIT_STRATEGY", Value: "fetch"},
 					)
 					build.Runner.RunnerSettings.CleanGitConfig = test.cleanGitConfig
 
@@ -1696,7 +1701,7 @@ func TestBuildPowerShellCatchesExceptions(t *testing.T) {
 
 					build.Variables = append(
 						build.Variables,
-						common.JobVariable{Key: "ErrorActionPreference", Value: "Continue"},
+						spec.Variable{Key: "ErrorActionPreference", Value: "Continue"},
 					)
 					out, err = buildtest.RunBuildReturningOutput(t, build)
 					assert.NoError(t, err)
@@ -1705,7 +1710,7 @@ func TestBuildPowerShellCatchesExceptions(t *testing.T) {
 
 					build.Variables = append(
 						build.Variables,
-						common.JobVariable{Key: "ErrorActionPreference", Value: "SilentlyContinue"},
+						spec.Variable{Key: "ErrorActionPreference", Value: "SilentlyContinue"},
 					)
 					out, err = buildtest.RunBuildReturningOutput(t, build)
 					assert.NoError(t, err)
@@ -1816,8 +1821,8 @@ func TestBuildWithGitCleanFlags(t *testing.T) {
 
 		build.Variables = append(
 			build.Variables,
-			common.JobVariable{Key: "GIT_STRATEGY", Value: "fetch"},
-			common.JobVariable{Key: "GIT_CLEAN_FLAGS", Value: "-ffdx cleanup_file"},
+			spec.Variable{Key: "GIT_STRATEGY", Value: "fetch"},
+			spec.Variable{Key: "GIT_CLEAN_FLAGS", Value: "-ffdx cleanup_file"},
 		)
 
 		// Run build and save file
@@ -1856,8 +1861,8 @@ func TestSanitizeGitDirectory(t *testing.T) {
 
 		build.Variables = append(
 			build.Variables,
-			common.JobVariable{Key: "GIT_STRATEGY", Value: "fetch"},
-			common.JobVariable{Key: featureflags.EnableJobCleanup, Value: "true"},
+			spec.Variable{Key: "GIT_STRATEGY", Value: "fetch"},
+			spec.Variable{Key: featureflags.EnableJobCleanup, Value: "true"},
 		)
 
 		build.Runner.RunnerSettings.CleanGitConfig = &[]bool{true}[0]
@@ -1878,7 +1883,7 @@ func TestSanitizeGitDirectory(t *testing.T) {
 }
 
 func TestBuildFileVariablesRemoval(t *testing.T) {
-	getJobResponse := func(t *testing.T, jobResponseRequester func() (common.JobResponse, error)) common.JobResponse {
+	getJobResponse := func(t *testing.T, jobResponseRequester func() (spec.Job, error)) spec.Job {
 		jobResponse, err := jobResponseRequester()
 		require.NoError(t, err)
 
@@ -1886,7 +1891,7 @@ func TestBuildFileVariablesRemoval(t *testing.T) {
 	}
 
 	tests := map[string]struct {
-		jobResponse common.JobResponse
+		jobResponse spec.Job
 	}{
 		"succeeded job": {
 			jobResponse: getJobResponse(t, common.GetSuccessfulBuild),
@@ -1906,7 +1911,7 @@ func TestBuildFileVariablesRemoval(t *testing.T) {
 
 					build.Variables = append(
 						build.Variables,
-						common.JobVariable{Key: testVariableName, Value: "test", File: true},
+						spec.Variable{Key: testVariableName, Value: "test", File: true},
 					)
 
 					setup(t, build)
@@ -1927,9 +1932,9 @@ func TestBuildFileVariablesRemoval(t *testing.T) {
 
 func TestBuildLogLimitExceeded(t *testing.T) {
 	shellstest.OnEachShell(t, func(t *testing.T, shell string) {
-		build := newBuild(t, common.JobResponse{}, shell)
+		build := newBuild(t, spec.Job{}, shell)
 
-		buildtest.RunBuildWithJobOutputLimitExceeded(t, build.Runner, nil)
+		buildtest.RunBuildWithJobOutputLimitExceeded(t, build.Runner, copyExecProvider(build))
 	})
 }
 
@@ -1948,10 +1953,10 @@ func TestBuildInvokeBinaryHelper(t *testing.T) {
 			build.Runner.RunnerSettings.BuildsDir = filepath.Join(dir, "build")
 			build.Runner.RunnerSettings.CacheDir = filepath.Join(dir, "cache")
 
-			build.Cache = append(build.Cache, common.Cache{
+			build.Cache = append(build.Cache, spec.Cache{
 				Key:    "cache",
 				Paths:  []string{"*"},
-				Policy: common.CachePolicyPullPush,
+				Policy: spec.CachePolicyPullPush,
 			})
 
 			out, err := buildtest.RunBuildReturningOutput(t, build)
@@ -2063,7 +2068,7 @@ func TestBuildPwshHandlesScriptEncodingCorrectly(t *testing.T) {
 
 	build := newBuild(t, successfulBuild, shells.SNPwsh)
 
-	build.Variables = append(build.Variables, common.JobVariable{
+	build.Variables = append(build.Variables, spec.Variable{
 		Key:   "GL_Test1",
 		Value: "∅",
 		Raw:   true,
@@ -2080,11 +2085,11 @@ func TestBuildScriptSections(t *testing.T) {
 			// support for pwsh and powershell tracked in https://gitlab.com/gitlab-org/gitlab-runner/-/issues/28119
 			t.Skip("pwsh and powershell not supported")
 		}
-		build := newBuild(t, common.JobResponse{}, shell)
+		build := newBuild(t, spec.Job{}, shell)
 
 		successfulBuild, err := common.GetSuccessfulMultilineCommandBuild()
 		require.NoError(t, err)
-		build.JobResponse = successfulBuild
+		build.Job = successfulBuild
 		build.Runner.RunnerSettings.Shell = shell
 		buildtest.RunBuildWithSections(t, build)
 	})
@@ -2099,12 +2104,12 @@ func TestCloneBranchExpansion(t *testing.T) {
 	}()
 
 	shellstest.OnEachShell(t, func(t *testing.T, shell string) {
-		build := newBuild(t, common.JobResponse{}, shell)
+		build := newBuild(t, spec.Job{}, shell)
 
 		successfulBuild, err := common.GetLocalBuildResponse()
 		require.NoError(t, err)
 
-		build.JobResponse = successfulBuild
+		build.Job = successfulBuild
 		build.GitInfo.Ref = branch
 		build.Runner.RunnerSettings.Shell = shell
 
@@ -2127,11 +2132,11 @@ func TestBuildCacheHelper(t *testing.T) {
 		{
 			name: "cache settings provided, job cache provided",
 			buildFn: func(dir string, build *common.Build) {
-				build.Runner.RunnerSettings.Cache = &common.CacheConfig{}
-				build.Cache = append(build.Cache, common.Cache{
+				build.Runner.RunnerSettings.Cache = &cacheconfig.Config{}
+				build.Cache = append(build.Cache, spec.Cache{
 					Key:    "cache",
 					Paths:  []string{"*"},
-					Policy: common.CachePolicyPullPush,
+					Policy: spec.CachePolicyPullPush,
 				})
 			},
 			expectedCacheCreated: true,
@@ -2140,10 +2145,10 @@ func TestBuildCacheHelper(t *testing.T) {
 			name: "no cache settings defined, job cache provided",
 			buildFn: func(dir string, build *common.Build) {
 				build.Runner.RunnerSettings.Cache = nil
-				build.Cache = append(build.Cache, common.Cache{
+				build.Cache = append(build.Cache, spec.Cache{
 					Key:    "cache",
 					Paths:  []string{"*"},
-					Policy: common.CachePolicyPullPush,
+					Policy: spec.CachePolicyPullPush,
 				})
 			},
 			expectedCacheCreated: true,
@@ -2151,7 +2156,7 @@ func TestBuildCacheHelper(t *testing.T) {
 		{
 			name: "cache settings provided, no job cache provided",
 			buildFn: func(dir string, build *common.Build) {
-				build.Runner.RunnerSettings.Cache = &common.CacheConfig{}
+				build.Runner.RunnerSettings.Cache = &cacheconfig.Config{}
 				build.Cache = nil
 			},
 		},
@@ -2238,7 +2243,7 @@ func TestBuildWithCustomClonePath(t *testing.T) {
 
 				build.Variables = append(
 					build.Variables,
-					common.JobVariable{
+					spec.Variable{
 						Key:   "GIT_CLONE_PATH",
 						Value: gitClonePath,
 					},
@@ -2283,7 +2288,7 @@ func TestCredSetup(t *testing.T) {
 		return ""
 	}
 	getGitCred := func(t *testing.T, shell, prefix string) string {
-		const username = "gitlab-ci-token"
+		username := cmp.Or(os.Getenv("GITLAB_TEST_USERNAME"), "gitlab-ci-token")
 
 		switch shell {
 		case shells.Bash:
@@ -2302,7 +2307,7 @@ func TestCredSetup(t *testing.T) {
 		return ""
 	}
 	setGitCred := func(t *testing.T, shell string) string {
-		const username = "gitlab-ci-token"
+		username := cmp.Or(os.Getenv("GITLAB_TEST_USERNAME"), "gitlab-ci-token")
 		const password = "fake_password"
 
 		switch shell {
@@ -2320,8 +2325,13 @@ func TestCredSetup(t *testing.T) {
 	}
 	extractGitConfig := func(blob, prefix string) string {
 		out := []string{}
+		// Regex to match timestamp format + prefix: YYYY-MM-DDTHH:MM:SS.microsZ WORD prefix
+		pattern := fmt.Sprintf(`^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d+Z\s+\w+\s+%s`, regexp.QuoteMeta(prefix))
+		timestampPattern := regexp.MustCompile(pattern)
+
 		for _, line := range strings.Split(blob, "\n") {
-			if l, ok := strings.CutPrefix(line, prefix); ok {
+			if timestampPattern.MatchString(line) {
+				l := timestampPattern.ReplaceAllString(line, "")
 				out = append(out, l)
 			}
 		}
@@ -2346,6 +2356,8 @@ func TestCredSetup(t *testing.T) {
 					assert.Contains(t, gitConfig, "credential."+remoteHost+".username=gitlab-ci-token", "should contain a username setting")
 					assert.Contains(t, gitConfig, "credential."+remoteHost+".helper=!", "should contain a credential helper")
 					assert.NotContains(t, gitConfig, "remote.origin.url=https://gitlab-ci-token:", "the origin URL should not contain any auth data")
+					assert.NotContains(t, gitConfig, "url."+withMaskedPassword(t, remoteURL)+".insteadof="+remoteHost, "should not have an insteadOf URL with auth data")
+					assert.Contains(t, gitConfig, "include.path=", "should include config file with creds")
 				}
 
 				// pre get-source: gitlab-ci-token password comes from the 1st global credential helper
@@ -2370,7 +2382,9 @@ func TestCredSetup(t *testing.T) {
 					gitConfig := extractGitConfig(out, marker)
 					assert.NotContains(t, gitConfig, "credential."+remoteHost+".username=gitlab-ci-token", "should not contain a username setting")
 					assert.NotContains(t, gitConfig, "credential."+remoteHost+".helper=!", "should not contain a credential helper")
-					assert.Contains(t, gitConfig, "remote.origin.url=https://gitlab-ci-token:", "should contain the origin URL including auth data")
+					assert.NotContains(t, gitConfig, "remote.origin.url=https://gitlab-ci-token:", "should contain the origin URL including auth data")
+					assert.Contains(t, gitConfig, "url."+withMaskedPassword(t, remoteURL)+".insteadof="+remoteHost, "should have an insteadOf URL with auth data")
+					assert.Contains(t, gitConfig, "include.path=", "should include config file with creds")
 				}
 
 				// pre get-source: gitlab-ci-token password comes from the 1st global credential helper
@@ -2392,15 +2406,15 @@ func TestCredSetup(t *testing.T) {
 
 	gitStrategies := map[string]struct {
 		featureFlags map[string]bool
-		jobVariables common.JobVariables
+		jobVariables spec.Variables
 	}{
 		"fetch": {},
 		"clone": {
-			jobVariables: common.JobVariables{{Key: "GIT_STRATEGY", Value: "clone"}},
+			jobVariables: spec.Variables{{Key: "GIT_STRATEGY", Value: "clone"}},
 		},
 		"nativeClone": {
 			featureFlags: map[string]bool{featureflags.UseGitNativeClone: true},
-			jobVariables: common.JobVariables{{Key: "GIT_STRATEGY", Value: "clone"}},
+			jobVariables: spec.Variables{{Key: "GIT_STRATEGY", Value: "clone"}},
 		},
 	}
 
@@ -2424,24 +2438,25 @@ func TestCredSetup(t *testing.T) {
 						jobResponse.GitInfo.Sha = repoShaWithSubmodules
 						token, _ := buildtest.InjectJobTokenFromEnv(t, &jobResponse)
 
-						jobResponse.Hooks = append(jobResponse.Hooks, common.Hook{
-							Name:   common.HookPreGetSourcesScript,
-							Script: common.StepScript{setGitCred(t, shell), getGitCred(t, shell, markerPreGetSource)},
+						jobResponse.Hooks = append(jobResponse.Hooks, spec.Hook{
+							Name:   spec.HookPreGetSourcesScript,
+							Script: spec.StepScript{setGitCred(t, shell), getGitCred(t, shell, markerPreGetSource)},
 						})
 
-						jobResponse.Hooks = append(jobResponse.Hooks, common.Hook{
-							Name:   common.HookPostGetSourcesScript,
-							Script: common.StepScript{listGitConfig(t, shell, markerForHelper), getGitCred(t, shell, markerPostGetSource)},
+						jobResponse.Hooks = append(jobResponse.Hooks, spec.Hook{
+							Name:   spec.HookPostGetSourcesScript,
+							Script: spec.StepScript{listGitConfig(t, shell, markerForHelper), getGitCred(t, shell, markerPostGetSource)},
 						})
 
 						jobResponse.Variables = append(jobResponse.Variables,
-							common.JobVariable{Key: "GIT_TRACE", Value: "1"},
-							common.JobVariable{Key: "GIT_CURL_VERBOSE", Value: "1"},
-							common.JobVariable{Key: "GIT_TRANSFER_TRACE", Value: "1"},
-							common.JobVariable{Key: "CI_DEBUG_TRACE", Value: "1"},
-							common.JobVariable{Key: "GIT_SUBMODULE_STRATEGY", Value: "recursive"},
-							common.JobVariable{Key: "GIT_SUBMODULE_FORCE_HTTPS", Value: "1"},
-							common.JobVariable{Key: "CI_SERVER_HOST", Value: "gitlab.com"},
+							spec.Variable{Key: "GIT_TRACE", Value: "1"},
+							spec.Variable{Key: "GIT_CURL_VERBOSE", Value: "1"},
+							spec.Variable{Key: "GIT_TRANSFER_TRACE", Value: "1"},
+							// CI_DEBUG_TRACE causes shell tracing which can corrupt git config output with -race
+							// spec.Variable{Key: "CI_DEBUG_TRACE", Value: "1"},
+							spec.Variable{Key: "GIT_SUBMODULE_STRATEGY", Value: "recursive"},
+							spec.Variable{Key: "GIT_SUBMODULE_FORCE_HTTPS", Value: "1"},
+							spec.Variable{Key: "CI_SERVER_HOST", Value: "gitlab.com"},
 						)
 						jobResponse.Variables = append(jobResponse.Variables, gitStrategy.jobVariables...)
 
@@ -2464,7 +2479,7 @@ func TestCredSetup(t *testing.T) {
 
 						// cached creds from the 1st helper created in setupTestCredHelpers
 						cachedCreds := filepath.Join(build.Runner.BuildsDir, "git-credentials")
-						test.validator(t, out, remoteURL, cachedCreds, token)
+						test.validator(t, out, remoteURL.String(), cachedCreds, token)
 					})
 				})
 			}
@@ -2528,15 +2543,15 @@ func TestSubmoduleAutoBump(t *testing.T) {
 				buildtest.InjectJobTokenFromEnv(t, &jobResponse)
 
 				jobResponse.Variables = append(jobResponse.Variables,
-					common.JobVariable{Key: "GIT_SUBMODULE_STRATEGY", Value: "recursive"},
-					common.JobVariable{Key: "GIT_SUBMODULE_UPDATE_FLAGS", Value: "--remote"},
-					common.JobVariable{Key: "GIT_SUBMODULE_PATHS", Value: strings.Join(submodules, " ")},
-					common.JobVariable{Key: "GIT_SUBMODULE_FORCE_HTTPS", Value: "1"},
-					common.JobVariable{Key: "CI_SERVER_HOST", Value: "gitlab.com"},
+					spec.Variable{Key: "GIT_SUBMODULE_STRATEGY", Value: "recursive"},
+					spec.Variable{Key: "GIT_SUBMODULE_UPDATE_FLAGS", Value: "--remote"},
+					spec.Variable{Key: "GIT_SUBMODULE_PATHS", Value: strings.Join(submodules, " ")},
+					spec.Variable{Key: "GIT_SUBMODULE_FORCE_HTTPS", Value: "1"},
+					spec.Variable{Key: "CI_SERVER_HOST", Value: "gitlab.com"},
 				)
-				jobResponse.Hooks = append(jobResponse.Hooks, common.Hook{
+				jobResponse.Hooks = append(jobResponse.Hooks, spec.Hook{
 					Name:   "pre_get_sources_script",
-					Script: common.StepScript{"git version"},
+					Script: spec.StepScript{"git version"},
 				})
 
 				build := newBuild(t, jobResponse, shell)
@@ -2601,10 +2616,10 @@ func TestBuildWithCleanGitConfig(t *testing.T) {
 		assert.NoError(t, err)
 
 		jobResponse.Variables = append(jobResponse.Variables,
-			common.JobVariable{Key: "GIT_SUBMODULE_PATHS", Value: strings.Join(submodules, " ")},
-			common.JobVariable{Key: "GIT_SUBMODULE_STRATEGY", Value: string(common.SubmoduleRecursive)},
-			common.JobVariable{Key: "GIT_SUBMODULE_FORCE_HTTPS", Value: "1"},
-			common.JobVariable{Key: "CI_SERVER_HOST", Value: "gitlab.com"},
+			spec.Variable{Key: "GIT_SUBMODULE_PATHS", Value: strings.Join(submodules, " ")},
+			spec.Variable{Key: "GIT_SUBMODULE_STRATEGY", Value: string(common.SubmoduleRecursive)},
+			spec.Variable{Key: "GIT_SUBMODULE_FORCE_HTTPS", Value: "1"},
+			spec.Variable{Key: "CI_SERVER_HOST", Value: "gitlab.com"},
 		)
 		jobResponse.GitInfo.RepoURL = repoURLWithSubmodules
 		jobResponse.GitInfo.Sha = repoShaWithSubmodules
@@ -2623,6 +2638,197 @@ func TestBuildWithCleanGitConfig(t *testing.T) {
 		assert.NoError(t, err)
 		assertFilesAreCleaned(t, build.BuildDir)
 	})
+}
+
+func TestGitIncludePaths(t *testing.T) {
+	th := testOSHelper(runtime.GOOS)
+
+	th.Parallel(t)
+
+	const (
+		repoURL = "https://gitlab.com/gitlab-org/ci-cd/gitlab-runner-pipeline-tests/submodules/mixed-submodules-branches"
+		repoSha = "b557eadceba20d40c6e10b274a1437e88051a4fd"
+	)
+
+	submodules := []string{
+		"private-repo-git",
+		"private-repo-relative",
+	}
+
+	assertIncludePaths := func(t *testing.T, expectedIncludes []string, buildDir string) {
+		gitConfig := filepath.Join(buildDir, ".git", "config")
+
+		stdout, stderr := &bytes.Buffer{}, &bytes.Buffer{}
+		cmd := exec.Command("git", "config", "--file", gitConfig, "--get-all", "include.path")
+		cmd.Stdout = stdout
+		cmd.Stderr = stderr
+		err := cmd.Run()
+		require.NoError(t, err, "getting git 'include.path' settings\nstdout:\n%s\nstderr:\n%s", stdout.String(), stderr.String())
+
+		actualIncludes := strings.FieldsFunc(stdout.String(), func(r rune) bool {
+			return r == '\n' || r == '\r'
+		})
+
+		for i, p := range actualIncludes {
+			actualIncludes[i] = test.NormalizePath(p)
+		}
+
+		assert.Equal(t, expectedIncludes, actualIncludes, `unexpected "include.path"s`)
+	}
+
+	expectedIncludes := func(build *common.Build, pwd string, addIncludes ...string) []string {
+		tmpProjectDir := test.NormalizePath(filepath.Join(pwd, build.BuildDir, "..", "mixed-submodules-branches.tmp"))
+
+		// the main config, with insteadOfs
+		includes := []string{filepath.Join(tmpProjectDir, ".gitlab-runner.ext.conf")}
+
+		return append(includes, addIncludes...)
+	}
+
+	buildsDirPathOverrides := map[string]*string{
+		"absolute": nil,
+		"relative": &[]string{""}[0],
+		// "relative-var": &[]string{"$PWD"}[0], // This is not supported
+	}
+
+	for name, buildsDirOverride := range buildsDirPathOverrides {
+		t.Run("builds_dir:"+name, func(t *testing.T) {
+			th.Parallel(t)
+
+			for _, tokenFromEnv := range []bool{false, true} {
+				t.Run(fmt.Sprintf("%s:%t", featureflags.GitURLsWithoutTokens, tokenFromEnv), func(t *testing.T) {
+					th.Parallel(t)
+
+					shellstest.OnEachShell(t, func(t *testing.T, shell string) {
+						buildtest.WithEachFeatureFlag(t, func(t *testing.T, setup buildtest.BuildSetupFn) {
+							th.Parallel(t)
+
+							jobResponse, err := common.GetSuccessfulBuild()
+							require.NoError(t, err)
+
+							jobResponse.GitInfo.RepoURL = repoURL
+							jobResponse.GitInfo.Sha = repoSha
+							buildtest.InjectJobTokenFromEnv(t, &jobResponse)
+
+							build := newBuild(t, jobResponse, shell)
+							buildtest.SetBuildFeatureFlag(build, featureflags.GitURLsWithoutTokens, tokenFromEnv)
+							build.Runner.RunnerSettings.CleanGitConfig = &[]bool{false}[0]
+							build.Variables.Set(spec.Variables{
+								// {Key: "GIT_TRACE", Value: "2"},
+								// {Key: "CI_DEBUG_TRACE", Value: "true"},
+								{Key: "GIT_STRATEGY", Value: "fetch"},
+							}...)
+							setupForSubmoduleClone(build, "gitlab.com", submodules)
+
+							var pwd string
+							if buildsDirOverride != nil {
+								var relBuildsDir string
+								pwd, relBuildsDir = th.RelativeTempDir(t, "builds dir *")
+								relBuildsDir = filepath.Join(*buildsDirOverride, relBuildsDir)
+								t.Logf("overwriting 'builds_dir' to %q (in %q)", relBuildsDir, pwd)
+								build.Runner.BuildsDir = relBuildsDir
+							}
+
+							randomInclude := "/some/random\\include/file"
+							build.Runner.PostGetSourcesScript = fmt.Sprintf("git config --local --add include.path '%s'", randomInclude)
+
+							for i := range 2 {
+								name := fmt.Sprintf("run:%d", i)
+								t.Run(name, func(t *testing.T) {
+									_, err = buildtest.RunBuildReturningOutput(t, build)
+									assert.NoError(t, err)
+									expectedIncludes := expectedIncludes(build, pwd, slices.Repeat([]string{randomInclude}, i+1)...)
+									assertIncludePaths(t, expectedIncludes, build.BuildDir)
+								})
+							}
+						}, featureflags.UsePowershellPathResolver)
+					})
+				})
+			}
+		})
+	}
+}
+
+func setupForSubmoduleClone(build *common.Build, serverHostname string, submodules []string) {
+	build.Variables.Set(spec.Variables{
+		{Key: "GIT_SUBMODULE_STRATEGY", Value: "recursive"},
+		{Key: "GIT_SUBMODULE_FORCE_HTTPS", Value: "1"},
+		{Key: "CI_SERVER_HOST", Value: serverHostname},
+	}...)
+
+	if len(submodules) > 0 {
+		build.Variables.Set(spec.Variable{
+			Key: "GIT_SUBMODULE_PATHS", Value: strings.Join(submodules, " "),
+		})
+	}
+
+	build.Runner.RunnerCredentials.URL = fmt.Sprintf("https://%s/", serverHostname)
+}
+
+// testOSHelper abstracts away some differences on how we want to run the tests on different OSs.
+type testOSHelper string
+
+// Parallel runs tests in Parallel, if not running on windows.
+// We can't run in parallel on windows, because of the difference in [RelativeTempDir].
+func (th testOSHelper) Parallel(t *testing.T) {
+	switch th {
+	case "windows":
+		t.Logf("not using t.Parallel() because OS is %s", th)
+	default:
+		t.Parallel()
+	}
+}
+
+// RelativeTempDir creates a temporary directory in $PWD, and returns $PWD and the relative path from there to this
+// temporary directory.
+//
+// Default approach:
+//
+//	Nothing really special:
+//	- get $PWD
+//	- create a temporary directory there
+//	- return $PWD and the relative path to the temporary directory
+//
+// Special case for windows:
+//
+//	Because there are file path length limitations, creating the temporary directory in $PWD and dropping the git repo
+//	with submodules in there might exceed that limit.
+//	Thus we use a different approach:
+//	- create a temporary in the system's $TEMP
+//	- cd to $TEMP
+//	- return $TEMP (which is no $PWD) and the relative path to the temporary directory
+//	Because we did the cd, test can't run in parallel anymore.
+func (th testOSHelper) RelativeTempDir(t *testing.T, pattern string) (outerDir, dir string) {
+	switch th {
+	case "windows":
+		fullPath, err := os.MkdirTemp("", cmp.Or(pattern, "local-tmp-dir-*"))
+		require.NoError(t, err, "creating local temp dir")
+
+		t.Cleanup(func() {
+			err := os.RemoveAll(fullPath)
+			require.NoError(t, err, "removing local tmp dir")
+		})
+
+		pwd, rel := filepath.Split(fullPath)
+		t.Chdir(pwd) // t.Parallel() can't be used when using t.Chdir()
+		return pwd, rel
+	default:
+		pwd, err := os.Getwd()
+		require.NoError(t, err, "getting PWD")
+
+		fullPath, err := os.MkdirTemp(pwd, cmp.Or(pattern, "local-tmp-dir-*"))
+		require.NoError(t, err, "creating local tmp dir")
+
+		t.Cleanup(func() {
+			err := os.RemoveAll(fullPath)
+			require.NoError(t, err, "removing local tmp dir")
+		})
+
+		rel, err := filepath.Rel(pwd, fullPath)
+		require.NoError(t, err, "getting local tmp dir's relative path")
+
+		return pwd, rel
+	}
 }
 
 // setupCachingCredHelpers sets up a (global) git cred helpers
@@ -2705,4 +2911,20 @@ func onlyHost(t *testing.T, remoteURL string) string {
 	require.NoError(t, err, "parsing URL")
 
 	return url_helpers.OnlySchemeAndHost(u).String()
+}
+
+func withMaskedPassword(t *testing.T, orgURL string) string {
+	t.Helper()
+
+	pattern := `(//[^:]*:)([^@]+?)(@)`
+	re, err := regexp.Compile(pattern)
+	require.NoError(t, err, "compiling RE %q", pattern)
+
+	return re.ReplaceAllString(orgURL, "${1}[MASKED]${3}")
+}
+
+func copyExecProvider(build *common.Build) func(*testing.T, *common.Build) {
+	return func(t *testing.T, b *common.Build) {
+		b.ExecutorProvider = build.ExecutorProvider
+	}
 }

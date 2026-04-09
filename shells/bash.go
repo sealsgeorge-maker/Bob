@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"gitlab.com/gitlab-org/gitlab-runner/common"
+	"gitlab.com/gitlab-org/gitlab-runner/common/spec"
 	"gitlab.com/gitlab-org/gitlab-runner/helpers"
 	"gitlab.com/gitlab-org/gitlab-runner/helpers/featureflags"
 )
@@ -160,7 +161,7 @@ func (b *BashWriter) SetupGitCredHelper(confFile, section, user string) {
 			`git config -f %[1]s --replace-all %[2]s %[3]s && `+
 				`git config -f %[1]s --add %[2]s %[4]s && `+
 				`git config -f %[1]s %[5]s %[6]s`,
-			b.escape(confFile),
+			doubleQuote(confFile),
 			helperSection,
 			emptyArg,
 			b.escape(credHelperCommand),
@@ -206,7 +207,7 @@ func (b *BashWriter) isTmpFile(path string) bool {
 	return strings.HasPrefix(path, b.TemporaryPath)
 }
 
-func (b *BashWriter) Variable(variable common.JobVariable) {
+func (b *BashWriter) Variable(variable spec.Variable) {
 	if variable.File {
 		variableFile := b.TmpFile(variable.Key)
 		b.Linef("mkdir -p %q", helpers.ToSlash(b.TemporaryPath))
@@ -218,6 +219,10 @@ func (b *BashWriter) Variable(variable common.JobVariable) {
 		}
 		b.Linef("export %s=%s", b.escape(variable.Key), b.escape(variable.Value))
 	}
+}
+
+func (b *BashWriter) ExportRaw(name, value string) {
+	b.Linef(`export %s=%s`, b.escape(name), doubleQuote(value))
 }
 
 func (b *BashWriter) DotEnvVariables(baseFilename string, variables map[string]string) string {
@@ -250,21 +255,26 @@ func (b *BashWriter) IfFile(path string) {
 }
 
 func (b *BashWriter) IfCmd(cmd string, arguments ...string) {
-	cmdline := b.buildCommand(b.escape, cmd, arguments...)
-	b.Linef("if %s >/dev/null 2>&1; then", cmdline)
-	b.Indent()
+	b.ifCmd(b.buildCommand(b.escape, cmd, arguments...) + " >/dev/null 2>&1")
 }
 
 func (b *BashWriter) IfCmdWithOutput(cmd string, arguments ...string) {
-	cmdline := b.buildCommand(b.escape, cmd, arguments...)
-	b.Linef("if %s; then", cmdline)
+	b.ifCmd(b.buildCommand(b.escape, cmd, arguments...))
+}
+
+func (b *BashWriter) IfCmdWithOutputArgExpand(cmd string, arguments ...string) {
+	b.ifCmd(b.buildCommand(doubleQuote, cmd, arguments...))
+}
+
+func (b *BashWriter) ifCmd(cmdline string) {
+	b.Linef("if %s ; then", cmdline)
 	b.Indent()
 }
 
 func (b *BashWriter) IfGitVersionIsAtLeast(version string) {
 	b.Linef(`current_ver="$(git version|cut -d ' ' -f 3)"`)
 	b.Linef(`required_ver=%q`, version)
-	b.Line(`minimum_ver="$(printf '%s\n%s' "$required_ver" "$current_ver" | sort --version-sort | head -n1)"`)
+	b.Line(`minimum_ver="$(printf '%s\n%s' "$required_ver" "$current_ver" | sort -t '.' -k 1,1n -k 2,2n -k 3,3n | head -n1)"`)
 	b.Linef(`if [ "$minimum_ver" = "$required_ver" ]; then`)
 	b.Printf("Git version at least %q", version)
 	b.Indent()
@@ -299,27 +309,33 @@ func (b *BashWriter) MkTmpDir(name string) string {
 func (b *BashWriter) RmDir(path string) {
 	if b.setPermissionsBeforeCleanup {
 		b.IfDirectory(path)
-		b.Command("chmod", "-R", "u+rwX", path)
+		b.CommandArgExpand("chmod", "-R", "u+rwX", path)
 		b.EndIf()
 	}
-	b.Command("rm", "-r", "-f", path)
+	b.CommandArgExpand("rm", "-r", "-f", path)
 }
 
 func (b *BashWriter) RmFile(path string) {
-	b.Command("rm", "-f", path)
+	b.CommandArgExpand("rm", "-f", path)
 }
 
 func (b *BashWriter) RmFilesRecursive(path string, name string) {
 	b.IfDirectory(path)
 	// `find -delete` is not portable; https://unix.stackexchange.com/a/194348
-	b.Linef("find %q -name %q -type f -exec rm -f {} +", path, name)
+	// The '+' `find -exec` terminator is the default as it performs less invocations on supported systems.
+	//   Other systems (e.g. z/OS) will use the ';' terminator when the initial 'test find' command fails, causing `$et` to be updated.
+	//   The intitial `test find` command is used to prevent undesirable stderr output from a failed execution using the `+` terminator.
+	b.Linef(`et='+' ; find /dev/null -exec true {} + 2>/dev/null || et=';' ; find %q -name %q -type f -exec rm -f {} "${et}"`, path, name)
 	b.EndIf()
 }
 
 func (b *BashWriter) RmDirsRecursive(path string, name string) {
 	b.IfDirectory(path)
 	// `find -delete` is not portable; https://unix.stackexchange.com/a/194348
-	b.Linef("find %q -name %q -type d -depth -exec rm -rf -- {} +", path, name)
+	// The '+' `find -exec` terminator is the default as it performs less invocations on supported systems.
+	//   Other systems (e.g. z/OS) will use the ';' terminator when the initial 'test find' command fails, causing `$et` to be updated.
+	//   The intitial `test find` command is used to prevent undesirable stderr output from a failed execution using the `+` terminator.
+	b.Linef(`et='+' ; find /dev/null -exec true {} + 2>/dev/null || et=';' ; find %q -name %q -type d -depth -exec rm -rf -- {} "${et}"`, path, name)
 	b.EndIf()
 }
 
@@ -415,16 +431,17 @@ func (b *BashShell) GetName() string {
 }
 
 func (b *BashShell) GetEntrypointCommand(info common.ShellScriptInfo, probeFile string) []string {
-	script := b.bashDetectScript(info.Type == common.LoginShell)
+	script := b.bashDetectScript(info.Type == common.LoginShell || info.Type == common.InteractiveShell)
+
 	if probeFile != "" {
 		script = fmt.Sprintf(">'%s'", probeFile) + "; " + script
 	}
 	return []string{"sh", "-c", script}
 }
 
-func (b *BashShell) bashDetectScript(loginShell bool) string {
+func (b *BashShell) bashDetectScript(useLoginOrInteractiveShell bool) string {
 	args := ""
-	if loginShell {
+	if useLoginOrInteractiveShell {
 		args = "-l"
 	}
 
@@ -437,11 +454,11 @@ func (b *BashShell) GetConfiguration(info common.ShellScriptInfo) (*common.Shell
 		CmdLine: b.Shell,
 	}
 
-	if info.Type == common.LoginShell {
+	if info.Type == common.LoginShell || info.Type == common.InteractiveShell {
 		script.CmdLine += " -l"
 		script.Arguments = []string{"-l"}
 	}
-	script.DockerCommand = []string{"sh", "-c", b.bashDetectScript(info.Type == common.LoginShell)}
+	script.DockerCommand = []string{"sh", "-c", b.bashDetectScript(info.Type == common.LoginShell || info.Type == common.InteractiveShell)}
 
 	if info.User == "" {
 		return script, nil

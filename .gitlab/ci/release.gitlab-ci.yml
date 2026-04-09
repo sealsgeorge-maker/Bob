@@ -24,7 +24,7 @@
   tags:
     - !reference [.instance-medium]
 
-.release_packagecloud:
+.release_pulp:
   stage: release
   dependencies:
     - "package-deb"
@@ -32,9 +32,10 @@
     - "package-helpers"
   before_script:
     - ./ci/touch_git
+    - mage pulp:createConfig
   script:
-    - mage packagecloud:push deb "$CI_JOB_NAME" "$DIST_FLAVOR"
-    - mage packagecloud:push rpm "$CI_JOB_NAME" "$DIST_FLAVOR"
+    - mage pulp:push deb "$CI_JOB_NAME" "$DIST_FLAVOR"
+    - mage pulp:push rpm "$CI_JOB_NAME" "$DIST_FLAVOR"
 
 .release_artifacts:
   artifacts:
@@ -65,15 +66,13 @@ stable S3:
     name: stable/s3
     url: https://gitlab-runner-downloads.s3.amazonaws.com/${CI_COMMIT_REF_NAME}/index.html
 
-bleeding edge packagecloud:
+unstable pulp:
   extends:
-    - .release_packagecloud
+    - .release_pulp
     - .rules:release:bleeding-edge
   environment:
-    name: bleeding_edge/packagecloud
-    url: https://packages.gitlab.com/runner/unstable
-  variables:
-    PACKAGE_CLOUD_NAMESPACE: runner/unstable
+    name: bleeding_edge/pulp
+    url: https://pulp.gitlab.com/runner/unstable
   parallel:
     matrix:
       - DIST_FLAVOR:
@@ -85,13 +84,13 @@ bleeding edge packagecloud:
           - sles
           - opensuse
 
-stable packagecloud:
+stable pulp:
   extends:
-    - .release_packagecloud
+    - .release_pulp
     - .rules:release:stable:branch
   environment:
-    name: stable/packagecloud
-    url: https://packages.gitlab.com/runner/gitlab-runner
+    name: stable/pulp
+    url: https://pulp.gitlab.com/runner/gitlab-runner
   parallel:
     matrix:
       - DIST_FLAVOR:
@@ -109,6 +108,14 @@ stable packagecloud:
 # Image Registry Releases
 #########################
 
+.overwrite_security_docker_variables: &overwrite_security_docker_variables |
+  if [[ $CI_COMMIT_REF_NAME =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] && [[ $CI_PROJECT_PATH == "gitlab-org/security/gitlab-runner" ]]; then
+    export CI_REGISTRY="registry.gitlab.com"
+    export CI_REGISTRY_IMAGE="registry.gitlab.com/gitlab-org/gitlab-runner"
+    export CI_REGISTRY_USER=$CI_REGISTRY_USER_CANONICAL
+    export CI_REGISTRY_PASSWORD=$CI_REGISTRY_PASSWORD_CANONICAL
+  fi
+
 development docker images:
   stage: release
   extends:
@@ -122,6 +129,7 @@ development docker images:
     paths:
       - out/release_artifacts/*
   script:
+    - *overwrite_security_docker_variables
     - echo "${CI_REGISTRY_PASSWORD}" | docker login --username "${CI_REGISTRY_USER}" --password-stdin "${CI_REGISTRY}"
     - (cd scripts/pusher && go build)
     - tags=$(make print_image_tags)
@@ -145,6 +153,7 @@ bleeding edge docker images:
     paths:
       - out/release_artifacts/*
   script:
+    - *overwrite_security_docker_variables
     - echo "${CI_REGISTRY_PASSWORD}" | docker login --username "${CI_REGISTRY_USER}" --password-stdin "${CI_REGISTRY}"
     - echo "${DOCKER_HUB_PASSWORD}" | docker login --username "${DOCKER_HUB_USER}" --password-stdin "registry.hub.docker.com/gitlab"
     - (cd scripts/pusher && go build)
@@ -171,13 +180,14 @@ stable docker images:
   environment:
     name: stable/docker_images/linux
     url: https://hub.docker.com/r/gitlab/gitlab-runner/tags/
-  needs:
+  dependencies:
     - "helper images"
     - "runner images"
   artifacts:
     paths:
       - out/release_artifacts/*
   script:
+    - *overwrite_security_docker_variables
     - echo "${CI_REGISTRY_PASSWORD}" | docker login --username "${CI_REGISTRY_USER}" --password-stdin "${CI_REGISTRY}"
     - echo "${DOCKER_HUB_PASSWORD}" | docker login --username "${DOCKER_HUB_USER}" --password-stdin "registry.hub.docker.com/gitlab"
     - aws --region us-east-1 ecr-public get-login-password | docker login --username "AWS" --password-stdin "public.ecr.aws/gitlab"

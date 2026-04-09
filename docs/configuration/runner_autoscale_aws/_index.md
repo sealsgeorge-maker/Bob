@@ -1,7 +1,7 @@
 ---
 stage: Verify
 group: Runner Core
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
 title: Configure runner Docker Machine autoscaling on AWS EC2
 ---
 
@@ -59,7 +59,7 @@ You have to make sure that ports `2376` and `22` are accessible by the [Runner M
 
 ### AWS credentials
 
-You'll need an [AWS Access Key](https://docs.aws.amazon.com/general/latest/gr/managing-aws-access-keys.html)
+You'll need an [AWS Access Key](https://docs.aws.amazon.com/IAM/latest/UserGuide/security-creds.html)
 tied to a user with permission to scale (EC2) and update the cache (via S3).
 Create a new user with [policies](https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/iam-policies-for-amazon-ec2.html)
 for EC2 (AmazonEC2FullAccess) and S3. For more information about the
@@ -117,12 +117,9 @@ it connects with your GitLab instance:
 
 You can now move on to the most important part, configuring the GitLab Runner.
 
-{{< alert type="note" >}}
-
-If you want every user in your instance to be able to use the autoscaled runners,
-register the runner as a shared one.
-
-{{< /alert >}}
+> [!note]
+> If you want every user in your instance to be able to use the autoscaled runners,
+> register the runner as a shared one.
 
 ## Configuring the runner
 
@@ -449,16 +446,13 @@ machine to see the Docker Machine's state:
 docker-machine ls -q --filter state=Error --format "{{.NAME}}"
 ```
 
-{{< alert type="note" >}}
-
-There are some issues regarding making GitLab Runner gracefully handle Spot
-price changes, and there are reports of `docker-machine` attempting to
-continually remove a Docker Machine. GitLab has provided patches for both cases
-in the upstream project. For more information, see issues
-[#2771](https://gitlab.com/gitlab-org/gitlab-runner/-/issues/2771) and
-[#2772](https://gitlab.com/gitlab-org/gitlab-runner/-/issues/2772).
-
-{{< /alert >}}
+> [!note]
+> There are some issues regarding making GitLab Runner gracefully handle Spot
+> price changes, and there are reports of `docker-machine` attempting to
+> continually remove a Docker Machine. GitLab has provided patches for both cases
+> in the upstream project. For more information, see
+> [issue 2771](https://gitlab.com/gitlab-org/gitlab-runner/-/issues/2771) and
+> [issue 2772](https://gitlab.com/gitlab-org/gitlab-runner/-/issues/2772).
 
 The GitLab fork does not support AWS EC2 fleets and their use with spot instances.
 As an alternative, you can use the
@@ -477,5 +471,5 @@ be an issue.
 You can read the following use cases from which this tutorial was (heavily)
 influenced:
 
-- [HumanGeo switched from Jenkins to GitLab](https://about.gitlab.com/blog/2017/11/14/humangeo-switches-jenkins-gitlab-ci/)
-- [Substrakt Health - Autoscale GitLab CI/CD runners and save 90% on EC2 costs](https://about.gitlab.com/blog/2017/11/23/autoscale-ci-runners/)
+- [HumanGeo switched from Jenkins to GitLab](https://about.gitlab.com/blog/humangeo-switches-jenkins-gitlab-ci/)
+- [Substrakt Health - Autoscale GitLab CI/CD runners and save 90% on EC2 costs](https://about.gitlab.com/blog/autoscale-ci-runners/)

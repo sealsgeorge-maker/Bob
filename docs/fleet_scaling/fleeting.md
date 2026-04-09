@@ -1,7 +1,7 @@
 ---
 stage: Verify
 group: Runner Core
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
 title: Fleeting
 ---
 
@@ -18,7 +18,7 @@ GitLab maintains these official plugins:
 
 | Cloud provider                                                             | Notes |
 |----------------------------------------------------------------------------|-------|
-| [Google Cloud](https://gitlab.com/gitlab-org/fleeting/plugins/googlecloud) | Uses [Google Cloud instance groups](https://cloud.google.com/compute/docs/instance-groups) |
+| [Google Cloud](https://gitlab.com/gitlab-org/fleeting/plugins/googlecloud) | Uses [Google Cloud instance groups](https://docs.cloud.google.com/compute/docs/instance-groups) |
 | [AWS](https://gitlab.com/gitlab-org/fleeting/plugins/aws)                  | Uses [AWS Auto Scaling groups](https://docs.aws.amazon.com/autoscaling/ec2/userguide/auto-scaling-groups.html) |
 | [Azure](https://gitlab.com/gitlab-org/fleeting/plugins/azure)              | Uses Azure [Virtual Machine Scale Sets](https://learn.microsoft.com/en-us/azure/virtual-machine-scale-sets/overview). Only [Uniform orchestration](https://learn.microsoft.com/en-us/azure/virtual-machine-scale-sets/virtual-machine-scale-sets-orchestration-modes#scale-sets-with-uniform-orchestration) mode is supported. |
 
@@ -28,7 +28,7 @@ The following plugins are community maintained:
 |----------------|---------------|-------|
 | [VMware vSphere](https://gitlab.com/santhanuv/fleeting-plugin-vmware-vsphere) | `registry.gitlab.com/santhanuv/fleeting-plugin-vmware-vsphere:latest` | Uses VMware vSphere to create and manage virtual machines by cloning from an existing template. Tested with [`govmomi vcsim`](https://github.com/vmware/govmomi/tree/main/vcsim) simulator and validated by community members against basic use cases. It might have limitations with restricted vSphere permissions. You can create related issues in the [Fleeting Plugin VMware vSphere project](https://gitlab.com/santhanuv/fleeting-plugin-vmware-vsphere/-/issues).|
 
-Community maintained plugins are owned, built, hosted and maintained by contributors outside of GitLab (the community).
+Community maintained plugins are owned, built, hosted, and maintained by contributors outside of GitLab (the community).
 GitLab owns and maintains the Fleeting library and API to provide static code review.
 GitLab cannot test community plugins because we don't have access to all the necessary computing environments.
 Community members should build, test, and publish plugins to an OCI repository and provide the reference on this page through merge requests.
@@ -39,11 +39,8 @@ The OCI reference should be accompanied by notes on the where to report issues, 
 To configure fleeting, in the `config.toml`, use the [`[runners.autoscaler]`](../configuration/advanced-configuration.md#the-runnersautoscaler-section)
 configuration section.
 
-{{< alert type="note" >}}
-
-The README.md file for each plugin contains important information regarding installation and configuration.
-
-{{< /alert >}}
+> [!note]
+> The README.md file for each plugin contains important information regarding installation and configuration.
 
 ## Install a fleeting plugin
 

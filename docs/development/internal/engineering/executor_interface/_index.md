@@ -1,17 +1,14 @@
 ---
 stage: Verify
 group: Runner Core
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
 title: Internal Executor Interface
 ---
 
-{{< alert type="note" >}}
-
-As this is a documentation of the code internals, it's easier to get it outdated than
-documentation of configuration, behaviors or features that we expose to the users. This
-page is accurate as for the date of creation: **2022-01-26**.
-
-{{< /alert >}}
+> [!note]
+> As this is a documentation of the code internals, it's easier to get it outdated than
+> documentation of configuration, behaviors or features that we expose to the users. This
+> page is accurate as for the date of creation: **2022-01-26**.
 
 ## Interfaces
 
@@ -96,7 +93,7 @@ The `Executor` interface is responsible for the job execution management.
 
 The described methods are managing preparation of the job environment (`Prepare()`), job script
 executions (`Run()` and `Finish()`; note: subsequent job steps are executed with a separate `Run()` calls)
-and job environment cleanup (`Finish()`).
+and job environment cleanup (`Cleanup()`).
 
 It also provides integration for internal Prometheus metrics exporter to label some relevant metrics
 with information about the current executor usage stage (`GetCurrentStage()`, `SetCurrentStage()`).
@@ -310,7 +307,7 @@ configure access credentials of the Docker Engine API. With that the Docker Mach
 manages the VMs, chooses a VM for a job and instantiates the Docker executor, automatically configuring
 it to use the credentials and API endpoint of the VM. With that jobs are executed like with the normal
 Docker executor (supporting all the different features available for it in `.gitlab-ci.yml` syntax), but
-doest that on an external host, independent for each job.
+does that on an external host, independent for each job.
 
 #### ExecutorProvider
 

@@ -1,7 +1,7 @@
 ---
 stage: Verify
 group: Runner Core
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
 title: Set environment variables in GitLab Runner Helm chart
 ---
 
@@ -65,7 +65,7 @@ These variables only affect the GitLab Runner Manager container.
 - `extraEnvFrom`
 
   ```yaml
-  extraEnvFrom: {}
+  extraEnvFrom:
     CACHE_S3_ACCESS_KEY:
       secretKeyRef:
         name: s3access

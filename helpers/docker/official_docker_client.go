@@ -1,6 +1,7 @@
 package docker
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -10,6 +11,7 @@ import (
 	"runtime"
 	"time"
 
+	"github.com/containerd/errdefs"
 	"github.com/docker/docker/api/types"
 	"github.com/docker/docker/api/types/container"
 	"github.com/docker/docker/api/types/image"
@@ -33,7 +35,7 @@ func IsErrNotFound(err error) bool {
 	if unwrapped != nil {
 		err = unwrapped
 	}
-	return client.IsErrNotFound(err)
+	return errdefs.IsNotFound(err)
 }
 
 // type officialDockerClient wraps a "github.com/docker/docker/client".Client,
@@ -102,16 +104,18 @@ func (c *officialDockerClient) ServerVersion(ctx context.Context) (types.Version
 func (c *officialDockerClient) ImageInspectWithRaw(
 	ctx context.Context,
 	imageID string,
-) (types.ImageInspect, []byte, error) {
+) (image.InspectResponse, []byte, error) {
 	started := time.Now()
-	image, data, err := c.client.ImageInspectWithRaw(ctx, imageID)
-	return image, data, wrapError("ImageInspectWithRaw", err, started)
+	raw := &bytes.Buffer{}
+	inspectOpts := client.ImageInspectWithRawResponse(raw)
+	image, err := c.client.ImageInspect(ctx, imageID, inspectOpts)
+	return image, raw.Bytes(), wrapError("ImageInspectWithRaw", err, started)
 }
 
 func (c *officialDockerClient) ContainerList(
 	ctx context.Context,
 	options container.ListOptions,
-) ([]types.Container, error) {
+) ([]container.Summary, error) {
 	started := time.Now()
 	containers, err := c.client.ContainerList(ctx, options)
 	return containers, wrapError("ContainerList", err, started)
@@ -156,7 +160,7 @@ func (c *officialDockerClient) ContainerStop(
 	return wrapError("ContainerStop", err, started)
 }
 
-func (c *officialDockerClient) ContainerInspect(ctx context.Context, containerID string) (types.ContainerJSON, error) {
+func (c *officialDockerClient) ContainerInspect(ctx context.Context, containerID string) (container.InspectResponse, error) {
 	started := time.Now()
 	data, err := c.client.ContainerInspect(ctx, containerID)
 	return data, wrapError("ContainerInspect", err, started)
@@ -204,7 +208,7 @@ func (c *officialDockerClient) ContainerExecCreate(
 	ctx context.Context,
 	container string,
 	config container.ExecOptions,
-) (types.IDResponse, error) {
+) (container.ExecCreateResponse, error) {
 	started := time.Now()
 	resp, err := c.client.ContainerExecCreate(ctx, container, config)
 	return resp, wrapError("ContainerExecCreate", err, started)
@@ -278,6 +282,12 @@ func (c *officialDockerClient) VolumeInspect(ctx context.Context, volumeID strin
 	return v, wrapError("VolumeInspect", err, started)
 }
 
+func (c *officialDockerClient) VolumeList(ctx context.Context, options volume.ListOptions) (volume.ListResponse, error) {
+	started := time.Now()
+	v, err := c.client.VolumeList(ctx, options)
+	return v, wrapError("VolumeList", err, started)
+}
+
 func (c *officialDockerClient) Info(ctx context.Context) (system.Info, error) {
 	started := time.Now()
 	info, err := c.client.Info(ctx)
@@ -286,7 +296,7 @@ func (c *officialDockerClient) Info(ctx context.Context) (system.Info, error) {
 
 func (c *officialDockerClient) ImageLoad(ctx context.Context, input io.Reader, quiet bool) (image.LoadResponse, error) {
 	started := time.Now()
-	resp, err := c.client.ImageLoad(ctx, input, quiet)
+	resp, err := c.client.ImageLoad(ctx, input, client.ImageLoadWithQuiet(quiet))
 	return resp, wrapError("ImageLoad", err, started)
 }
 

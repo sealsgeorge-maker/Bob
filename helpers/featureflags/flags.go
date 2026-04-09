@@ -44,14 +44,18 @@ const (
 	UseLegacyS3CacheAdapter              string = "FF_USE_LEGACY_S3_CACHE_ADAPTER"
 	GitURLsWithoutTokens                 string = "FF_GIT_URLS_WITHOUT_TOKENS"
 	WaitForPodReachable                  string = "FF_WAIT_FOR_POD_TO_BE_REACHABLE"
-	UseNativeSteps                       string = "FF_USE_NATIVE_STEPS"
 	MaskAllDefaultTokens                 string = "FF_MASK_ALL_DEFAULT_TOKENS"
 	ExportHighCardinalityMetrics         string = "FF_EXPORT_HIGH_CARDINALITY_METRICS"
 	UseFleetingAcquireHeartbeats         string = "FF_USE_FLEETING_ACQUIRE_HEARTBEATS"
 	UseExponentialBackoffStageRetry      string = "FF_USE_EXPONENTIAL_BACKOFF_STAGE_RETRY"
 	UseAdaptiveRequestConcurrency        string = "FF_USE_ADAPTIVE_REQUEST_CONCURRENCY"
 	UseGitalyCorrelationId               string = "FF_USE_GITALY_CORRELATION_ID"
+	UseGitProactiveAuth                  string = "FF_USE_GIT_PROACTIVE_AUTH"
 	HashCacheKeys                        string = "FF_HASH_CACHE_KEYS"
+	EnableJobInputsInterpolation         string = "FF_ENABLE_JOB_INPUTS_INTERPOLATION"
+	UseJobRouter                         string = "FF_USE_JOB_ROUTER"
+	UseScriptToStepMigration             string = "FF_SCRIPT_TO_STEP_MIGRATION"
+	UseConcrete                          string = "FF_CONCRETE"
 )
 
 type FeatureFlag struct {
@@ -175,10 +179,9 @@ var flags = []FeatureFlag{
 		DefaultValue:    false,
 		Deprecated:      false,
 		ToBeRemovedWith: "",
-		Description: "When enabled, each script line from the `.gitlab-ci.yml` file is in a collapsible " +
-			"section in the job output, and shows the duration of each line. " +
-			"When the command spans multiple lines, the complete command is " +
-			"displayed within the job log output terminal.",
+		Description: "When enabled, multi-line script commands appear as collapsible sections in the job log, " +
+			"while single-line commands are printed directly with a `$` prefix. This is a known issue. " +
+			"For more information, see [issue 39294](https://gitlab.com/gitlab-org/gitlab-runner/-/work_items/39294).",
 	},
 	{
 		Name:            EnableJobCleanup,
@@ -327,9 +330,9 @@ var flags = []FeatureFlag{
 	},
 	{
 		Name:         UseTimestamps,
-		DefaultValue: false,
+		DefaultValue: true,
 		Deprecated:   false,
-		Description:  "When enabled timestamps are added to the beginning of each log trace line.",
+		Description:  "When disabled timestamps are not added to the beginning of each log trace line.",
 	},
 	{
 		Name:         DisableAutomaticTokenRotation,
@@ -377,14 +380,6 @@ var flags = []FeatureFlag{
 		Description:  "When enabled, the runner waits for the Pod status to be 'Running', and for the Pod to be ready with its certificates attached.",
 	},
 	{
-		Name:         UseNativeSteps,
-		DefaultValue: true,
-		Deprecated:   false,
-		Description: "When enabled and when a job is specified using the 'run' keyword, steps are executed using " +
-			"[Native Step Runner Integration](../executors/docker.md#native-step-runner-integration). " +
-			"This applies only to executors that support native steps integration like Docker, Docker Autoscaler, Docker for Windows.",
-	},
-	{
 		Name:         MaskAllDefaultTokens,
 		DefaultValue: true,
 		Deprecated:   false,
@@ -425,11 +420,43 @@ var flags = []FeatureFlag{
 			"When disabled, the Git operations execute without Gitaly Correlation ID headers.",
 	},
 	{
+		Name:         UseGitProactiveAuth,
+		DefaultValue: false,
+		Deprecated:   false,
+		Description: "When enabled, the runner passes the `http.proactiveAuth=basic` Git configuration option to " +
+			"`git clone` and `git fetch` commands. As a result, Git sends credentials proactively instead of " +
+			"waiting for a `401` response. This behavior ensures the username is propagated to Gitaly for public projects.",
+	},
+	{
 		Name:         HashCacheKeys,
 		DefaultValue: false,
 		Deprecated:   false,
 		Description: "When GitLab Runner creates or extracts caches, it hashes the cache keys (SHA256) before using them, both for local " +
 			"and distributed caches (for example, S3). For more information, see [cache key handling](advanced-configuration.md#cache-key-handling).",
+	},
+	{
+		Name:         EnableJobInputsInterpolation,
+		DefaultValue: true,
+		Deprecated:   false,
+		Description:  "When enabled, job inputs are interpolated. For more information, see [&17833](https://gitlab.com/groups/gitlab-org/-/epics/17833).",
+	},
+	{
+		Name:         UseJobRouter,
+		DefaultValue: false,
+		Deprecated:   false,
+		Description:  "Makes GitLab Runner fetch jobs by connecting to Job Router rather than GitLab directly.",
+	},
+	{
+		Name:         UseScriptToStepMigration,
+		DefaultValue: false,
+		Deprecated:   false,
+		Description:  "When enabled, user scripts are migrated to steps and executed with the step-runner.",
+	},
+	{
+		Name:         UseConcrete,
+		DefaultValue: false,
+		Deprecated:   false,
+		Description:  "When enabled, traditional script execution is migrated to and executed with the step-runner.",
 	},
 }
 

@@ -87,7 +87,7 @@ type streamLogOutputWriter struct {
 }
 
 func (s *streamLogOutputWriter) Write(data string) {
-	_, _ = fmt.Fprint(s.stream, data)
+	_, _ = io.WriteString(s.stream, data)
 }
 
 type ReadLogsCommand struct {
@@ -98,6 +98,14 @@ type ReadLogsCommand struct {
 	logStreamProvider logStreamProvider
 	logOutputWriter   logOutputWriter
 	readerBufferSize  int
+}
+
+func NewReadLogsCommand() cli.Command {
+	return common.NewCommand(
+		"read-logs",
+		"reads job logs from a file, used by kubernetes executor (internal)",
+		newReadLogsCommand(),
+	)
 }
 
 func newReadLogsCommand() *ReadLogsCommand {
@@ -115,7 +123,7 @@ func (c *ReadLogsCommand) Execute(*cli.Context) {
 	case os.IsNotExist(err):
 		os.Exit(outputLogFileNotExistsExitCode)
 	case err != nil:
-		c.logOutputWriter.Write(fmt.Sprintf("error reading logs %v\n", err))
+		c.logOutputWriter.Write(fmt.Sprintf("error reading logs from %s: %v\n", c.Path, err))
 		os.Exit(1)
 	}
 }
@@ -170,19 +178,11 @@ func (c *ReadLogsCommand) openFileReader() (readSeekCloser, *bufio.Reader, error
 		return nil, nil, err
 	}
 
-	_, err = s.Seek(c.Offset, 0)
+	_, err = s.Seek(c.Offset, io.SeekStart)
 	if err != nil {
 		_ = s.Close()
 		return nil, nil, err
 	}
 
 	return s, bufio.NewReaderSize(s, c.readerBufferSize), nil
-}
-
-func init() {
-	common.RegisterCommand(
-		"read-logs",
-		"reads job logs from a file, used by kubernetes executor (internal)",
-		newReadLogsCommand(),
-	)
 }

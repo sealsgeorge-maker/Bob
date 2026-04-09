@@ -1,7 +1,7 @@
 ---
 stage: Verify
 group: Runner Core
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
 title: Configuring GitLab Runner on OpenShift
 ---
 
@@ -338,11 +338,8 @@ Read more about security context constraints in [Red Hat Container Platform docu
 
 #### Run as `anyuid` security context constraints
 
-{{< alert type="warning" >}}
-
-Running jobs as root or writing to root filesystems can expose your system to security risks.
-
-{{< /alert >}}
+> [!warning]
+> Running jobs as root or writing to root filesystems can expose your system to security risks.
 
 To run a CI/CD job as the root user or write to root filesystems,
 set the `anyuid` security context constraints on the `gitlab-runner-app-sa` service account.
@@ -407,9 +404,7 @@ fatal: detected dubious ownership in repository at '/builds/gitlab-org/gitlab-ru
 
 This error indicates that the repository was cloned by user ID `1001` (helper container), but a different user ID in the build container is attempting to access it.
 
-**Solution**
-
-Configure your build container's security context to match the helper container's user ID and group ID:
+Solution: configure your build container's security context to match the helper container's user ID and group ID:
 
 ```toml
 [runners.kubernetes.build_container_security_context]
@@ -417,7 +412,7 @@ run_as_user = 1001
 run_as_group = 1001
 ```
 
-**Additional notes***
+Additional notes:
 
 - These settings ensure consistent file ownership between the container that clones the repository and the container that builds it.
 - If you've customized your helper image with different user ID or group IDs, adjust these values accordingly.
@@ -466,14 +461,11 @@ For more information, see the [Red Hat documentation](https://access.redhat.com/
 
 ### Using FIPS Compliant GitLab Runner
 
-{{< alert type="note" >}}
+> [!note]
+> For Operator, you can change only the helper image. You can't change the GitLab Runner image yet.
+> [Issue 28814](https://gitlab.com/gitlab-org/gitlab-runner/-/issues/28814) tracks this feature.
 
-For Operator, you can change only the helper image. You can't change the GitLab Runner image yet.
-[Issue 28814](https://gitlab.com/gitlab-org/gitlab-runner/-/issues/28814) tracks this feature.
-
-{{< /alert >}}
-
-To use a [FIPS compliant GitLab Runner helper](../install/_index.md#fips-compliant-gitlab-runner), change the helper image as follows:
+To use a [FIPS compliant GitLab Runner helper](../install/requirements.md#fips-compliant-gitlab-runner), change the helper image as follows:
 
 ```yaml
 apiVersion: apps.gitlab.com/v1beta2
@@ -514,7 +506,7 @@ oc create secret generic mySecret --from-file=tls.crt=myCert.pem -o yaml
 #### Register GitLab Runner with an external URL that points to an IP address
 
 If the runner cannot match the self-signed certificate with the hostname, you might get an error message.
-This issue occurs when you configure GitLab Self-Managed to use an IP address (like ###.##.##.##) instead of a hostname:
+This issue occurs when you configure GitLab Self-Managed to use an IP address (like `###.##.##.##`) instead of a hostname:
 
 ```shell
 [31;1mERROR: Registering runner... failed               [0;m  [31;1mrunner[0;m=A5abcdEF [31;1mstatus[0;m=couldn't execute POST against https://###.##.##.##/api/v4/runners:
@@ -531,7 +523,7 @@ To fix this issue:
 
    [ v3_ca ]
    subjectAltName=IP:169.57.64.36 <---- Add this line. 169.57.64.36 is your GitLab server IP.
-    ```
+   ```
 
 1. Then re-generate a self-signed CA with the commands below:
 
@@ -548,12 +540,12 @@ To fix this issue:
 
 Each specification patch consists of the following properties:
 
-| Setting     | Description                                                                                                                                     |
-|-------------|-------------------------------------------------------------------------------------------------------------------------------------------------|
-| `name`      | Name of the custom specification patch.                                                                                                     |
+| Setting     | Description |
+|-------------|-------------|
+| `name`      | Name of the custom specification patch. |
 | `patchFile` | Path to the file that defines the changes to apply to the final specification before it is generated. The file must be a JSON or YAML file. |
-| `patch`     | A JSON or YAML format string that describes the changes to apply to the final specification before it is generated.                         |
-| `patchType` | The strategy used to apply the specified changes to the specification. The accepted values are `merge`, `json`, and `strategic` (default).  |
+| `patch`     | A JSON or YAML format string that describes the changes to apply to the final specification before it is generated. |
+| `patchType` | The strategy used to apply the specified changes to the specification. The accepted values are `merge`, `json`, and `strategic` (default). |
 
 You cannot set both `patchFile` and `patch` in the same specification configuration.
 

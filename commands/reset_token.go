@@ -8,7 +8,6 @@ import (
 
 	"gitlab.com/gitlab-org/gitlab-runner/commands/internal/configfile"
 	"gitlab.com/gitlab-org/gitlab-runner/common"
-	"gitlab.com/gitlab-org/gitlab-runner/network"
 )
 
 type ResetTokenCommand struct {
@@ -23,10 +22,16 @@ type ResetTokenCommand struct {
 	PAT        string `long:"pat" description:"Personal access token to use in lieu of runner's old authentication token"`
 }
 
+func NewResetTokenCommand(n common.Network) cli.Command {
+	return common.NewCommand("reset-token", "reset a runner's token", &ResetTokenCommand{
+		network: n,
+	})
+}
+
 func (c *ResetTokenCommand) resetAllRunnerTokens(cfg *common.Config) {
 	logrus.Warningln("Resetting all runner authentication tokens")
 	for _, r := range cfg.Runners {
-		if !common.ResetToken(c.network, &r.RunnerCredentials, "", c.PAT) {
+		if !common.ResetToken(c.network, r, "", c.PAT) {
 			logrus.WithField("name", r.Name).Errorln("Failed to reset runner authentication token")
 		}
 	}
@@ -55,14 +60,14 @@ func (c *ResetTokenCommand) resetSingleRunnerToken(cfg *common.Config) bool {
 	return true
 }
 
-func (c *ResetTokenCommand) getRunnerCredentials(cfg *common.Config) (*common.RunnerCredentials, error) {
+func (c *ResetTokenCommand) getRunnerCredentials(cfg *common.Config) (*common.RunnerConfig, error) {
 	if c.Name != "" {
 		runnerConfig, err := cfg.RunnerByName(c.Name)
 		if err != nil {
 			return nil, err
 		}
 
-		return &runnerConfig.RunnerCredentials, nil
+		return runnerConfig, nil
 	}
 
 	runnerConfig, err := cfg.RunnerByURLAndID(c.URL, c.ID)
@@ -70,7 +75,7 @@ func (c *ResetTokenCommand) getRunnerCredentials(cfg *common.Config) (*common.Ru
 		return nil, err
 	}
 
-	return &runnerConfig.RunnerCredentials, nil
+	return runnerConfig, nil
 }
 
 func (c *ResetTokenCommand) Execute(_context *cli.Context) {
@@ -94,10 +99,4 @@ func (c *ResetTokenCommand) Execute(_context *cli.Context) {
 	}
 
 	log.Println("Updated")
-}
-
-func init() {
-	common.RegisterCommand("reset-token", "reset a runner's token", &ResetTokenCommand{
-		network: network.NewGitLabClient(),
-	})
 }

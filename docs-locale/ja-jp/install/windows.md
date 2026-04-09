@@ -1,7 +1,8 @@
 ---
 stage: Verify
-group: Runner
+group: Runner Core
 info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments
+description: WindowsシステムにGitLab Runnerをインストールします。
 title: WindowsにGitLab Runnerをインストールする
 ---
 
@@ -91,7 +92,7 @@ _アカウント名が無効です_のようなエラーが発生した場合は
 .\gitlab-runner.exe install --user ".\ENTER-YOUR-USERNAME" --password "ENTER-YOUR-PASSWORD"
 ```
 
-サービスの開始中に`The service did not start due to a logon failure`エラーが発生した場合は、[FAQセクション](#the-service-did-not-start-due-to-a-logon-failure-error-when-starting-service)を参照して、問題を解決する方法を確認してください。
+サービスの開始中に`The service did not start due to a logon failure`エラーが発生した場合は、[FAQセクション](#error-the-service-did-not-start-due-to-a-logon-failure)を参照して、問題を解決する方法を確認してください。
 
 Windowsパスワードがない場合は、GitLab Runnerサービスを開始できませんが、組み込みのシステムアカウントを使用できます。
 
@@ -129,7 +130,7 @@ TimeCreated                     Id LevelDisplayName Message
 
 - PowerShell用のNTFSSecurityツールを使用します。
 
-  [NTFSSecurity](https://github.com/raandree/NTFSSecurity) PowerShellモジュールには、長いパスをサポートする「Remove-Item2」メソッドが含まれています。このモジュールが利用可能な場合は、GitLab Runnerによってそれが検出され、自動的にそれが利用されます。
+  [NTFSSecurity](https://github.com/raandree/NTFSSecurity) PowerShellモジュールは、長いパスをサポートする`Remove-Item2`メソッドを提供します。このモジュールが利用可能な場合は、GitLab Runnerによってそれが検出され、自動的にそれが利用されます。
 
 > GitLab Runner 16.9.1で導入されたリグレッションは、GitLab Runner 17.10.0で修正されています。リグレッションのあるGitLab Runnerバージョンを使用する場合は、次のいずれかの回避策を使用してください。
 >
@@ -149,11 +150,9 @@ TimeCreated                     Id LevelDisplayName Message
 >   ENV GIT_CONFIG_NOSYSTEM=
 >   ```
 
-<!-- markdownlint-disable line-length -->
+### Windowsバッチスクリプトのエラー: `The system cannot find the batch label specified - buildscript` {#error-with-windows-batch-scripts-the-system-cannot-find-the-batch-label-specified---buildscript}
 
-### Windows bashスクリプトを実行できません。`The system cannot find the batch label specified - buildscript`と表示されます。 {#i-cant-run-windows-bash-scripts-im-getting-the-system-cannot-find-the-batch-label-specified---buildscript}
-
-`.gitlab-ci.yml`のBatchファイル行の先頭に`call`を追加して、`call C:\path\to\test.bat`のように記述する必要があります。サンプルの全体を次に示します。
+`.gitlab-ci.yml`のBatchファイル行の先頭に`call`を追加して、`call C:\path\to\test.bat`のように記述する必要があります。下記は例です: 
 
 ```yaml
 before_script:
@@ -162,9 +161,7 @@ before_script:
 
 詳細については、[イシュー1025](https://gitlab.com/gitlab-org/gitlab-runner/-/issues/1025)を参照してください。
 
-<!-- markdownlint-enable line-length -->
-
-### ウェブターミナルで色付きの出力を得るにはどうすればよいですか？ {#how-can-i-get-colored-output-on-the-web-terminal}
+### Webターミナルで色付きの出力を得るにはどうすればよいですか？ {#how-can-i-get-colored-output-on-the-web-terminal}
 
 **簡単な説明**: 
 
@@ -180,7 +177,7 @@ GitLab CIのウェブインターフェースは、UNIX ANSIターミナルを�
 
 詳細については、[GitLab CI YAMLドキュメント](https://docs.gitlab.com/ci/yaml/#coloring-script-output)でPowerShellを使用する例を参照し、[イシュー332](https://gitlab.com/gitlab-org/gitlab-runner/-/issues/332)を参照してください。
 
-### サービスの開始時に`The service did not start due to a logon failure`エラーが発生する {#the-service-did-not-start-due-to-a-logon-failure-error-when-starting-service}
+### エラー: `The service did not start due to a logon failure` {#error-the-service-did-not-start-due-to-a-logon-failure}
 
 WindowsにGitLab Runnerサービスをインストールして開始するときに、このエラーが発生する可能性があります。
 
@@ -197,7 +194,7 @@ FATA[0000] Failed to start GitLab Runner: The service did not start due to a log
 1. 左側のリストで**Security Settings > Local Policies > User Rights Assignment**を選択します。
 1. 右側のリストで**Log on as a service**を開きます。
 1. **Add User or Group...**を選択します。
-1. （手動で、または**Advanced...**を使用して）ユーザーを追加し、設定を適用します。
+1. （「手動」で、または**Advanced...**を使用して）ユーザーを追加し、設定を適用します。
 
 [Microsoftドキュメント](https://learn.microsoft.com/en-us/previous-versions/windows/it-pro/windows-server-2012-R2-and-2012/dn221981(v=ws.11))によると、これは次のWindowsバージョンで機能します。
 

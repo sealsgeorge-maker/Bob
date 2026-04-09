@@ -21,6 +21,8 @@ import (
 
 	"gitlab.com/gitlab-org/gitlab-runner/commands/internal/configfile"
 	"gitlab.com/gitlab-org/gitlab-runner/common"
+	"gitlab.com/gitlab-org/gitlab-runner/common/spec"
+	"gitlab.com/gitlab-org/gitlab-runner/executors"
 	helper_test "gitlab.com/gitlab-org/gitlab-runner/helpers/test"
 	"gitlab.com/gitlab-org/gitlab-runner/log/test"
 )
@@ -40,22 +42,8 @@ func TestProcessRunner_BuildLimit(t *testing.T) {
 		},
 	}
 
-	jobData := common.JobResponse{
-		ID: 1,
-		Steps: []common.Step{
-			{
-				Name:         "sleep",
-				Script:       common.StepScript{"sleep 10"},
-				Timeout:      15,
-				When:         "",
-				AllowFailure: false,
-			},
-		},
-	}
-
-	mJobTrace := common.NewMockJobTrace(t)
+	mJobTrace := common.NewMockLightJobTrace(t)
 	mJobTrace.On("SetFailuresCollector", mock.Anything)
-	mJobTrace.On("Write", mock.Anything).Return(0, nil)
 	mJobTrace.On("IsStdout").Return(false)
 	mJobTrace.On("SetCancelFunc", mock.Anything)
 	mJobTrace.On("SetAbortFunc", mock.Anything)
@@ -63,7 +51,20 @@ func TestProcessRunner_BuildLimit(t *testing.T) {
 	mJobTrace.On("Success").Return(nil)
 
 	mNetwork := common.NewMockNetwork(t)
-	mNetwork.On("RequestJob", mock.Anything, mock.Anything, mock.Anything).Return(&jobData, true)
+	mNetwork.On("RequestJob", mock.Anything, mock.Anything, mock.Anything).Return(func(ctx context.Context, config common.RunnerConfig, sessionInfo *common.SessionInfo) (*spec.Job, bool) {
+		return &spec.Job{
+			ID: 1,
+			Steps: []spec.Step{
+				{
+					Name:         "sleep",
+					Script:       spec.StepScript{"sleep 10"},
+					Timeout:      15,
+					When:         "",
+					AllowFailure: false,
+				},
+			},
+		}, true
+	})
 	mNetwork.On("UpdateJob", mock.Anything, mock.Anything, mock.Anything).Return(common.UpdateJobResult{State: common.UpdateSucceeded})
 	mNetwork.On("ProcessJob", mock.Anything, mock.Anything).Return(mJobTrace, nil)
 
@@ -83,16 +84,13 @@ func TestProcessRunner_BuildLimit(t *testing.T) {
 	p := common.NewMockExecutorProvider(t)
 	p.On("Acquire", mock.Anything).Return(nil, nil)
 	p.On("Release", mock.Anything, mock.Anything).Return(nil).Maybe()
-	p.On("CanCreate").Return(true).Once()
-	p.On("GetDefaultShell").Return("bash").Once()
 	p.On("GetFeatures", mock.Anything).Return(nil)
 	p.On("Create").Return(e)
 
-	common.RegisterExecutorProviderForTest(t, "multi-runner-build-limit", p)
-
 	cmd := RunCommand{
-		network:      mNetwork,
-		buildsHelper: newBuildsHelper(),
+		network:           mNetwork,
+		executorProviders: executors.NewProviderRegistry(map[string]common.ExecutorProvider{"multi-runner-build-limit": p}),
+		buildsHelper:      newBuildsHelper(),
 		configfile: configfile.New("", configfile.WithExistingConfig(
 			&common.Config{User: "git"},
 		), configfile.WithSystemID(common.UnknownSystemID)),
@@ -133,7 +131,7 @@ func TestProcessRunner_BuildLimit(t *testing.T) {
 }
 
 func TestRunCommand_doJobRequest(t *testing.T) {
-	returnedJob := new(common.JobResponse)
+	returnedJob := new(spec.Job)
 
 	waitForContext := func(ctx context.Context) {
 		<-ctx.Done()
@@ -324,7 +322,7 @@ type runAtCall struct {
 }
 
 type resetTokenRequest struct {
-	runner   common.RunnerCredentials
+	runner   common.RunnerConfig
 	systemID string
 }
 
@@ -395,12 +393,12 @@ func (c *resetRunnerTokenTestController) mockResetToken(runnerID int64, response
 	c.networkMock.
 		On(
 			"ResetToken",
-			mock.MatchedBy(func(runner common.RunnerCredentials) bool {
+			mock.MatchedBy(func(runner common.RunnerConfig) bool {
 				return runnerID == runner.ID
 			}),
 			common.UnknownSystemID,
 		).
-		Return(func(runner common.RunnerCredentials, systemID string) *common.ResetTokenResponse {
+		Return(func(runner common.RunnerConfig, systemID string) *common.ResetTokenResponse {
 			// Sending is a blocking operation, so this blocks until the other thread receives it.
 			c.eventChan <- resetTokenRequest{
 				runner:   runner,
@@ -1425,7 +1423,7 @@ func TestRunCommand_requestJob_HandlesUpdateAbort(t *testing.T) {
 		},
 	}
 
-	jobData := &common.JobResponse{
+	jobData := &spec.Job{
 		ID:    123,
 		Token: "job-token",
 	}
@@ -1465,7 +1463,7 @@ func TestRunCommand_requestJob_HandlesCancelRequested(t *testing.T) {
 		},
 	}
 
-	jobData := &common.JobResponse{
+	jobData := &spec.Job{
 		ID:    123,
 		Token: "job-token",
 	}
@@ -1505,7 +1503,7 @@ func TestRunCommand_requestJob_ContinuesWhenUpdateSucceeds(t *testing.T) {
 		},
 	}
 
-	jobData := &common.JobResponse{
+	jobData := &spec.Job{
 		ID:    123,
 		Token: "job-token",
 	}

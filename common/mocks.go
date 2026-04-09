@@ -7,10 +7,12 @@ package common
 import (
 	"context"
 	"io"
+	"net/url"
 	"time"
 
 	mock "github.com/stretchr/testify/mock"
 	"github.com/urfave/cli"
+	"gitlab.com/gitlab-org/gitlab-runner/common/spec"
 )
 
 // NewMockWithContext creates a new instance of MockWithContext. It also registers a testing interface on the mock and a cleanup function to assert the mocks expectations.
@@ -131,23 +133,80 @@ func (_m *mockUrlHelper) EXPECT() *mockUrlHelper_Expecter {
 	return &mockUrlHelper_Expecter{mock: &_m.Mock}
 }
 
+// GetInsteadOfs provides a mock function for the type mockUrlHelper
+func (_mock *mockUrlHelper) GetInsteadOfs() ([][2]string, error) {
+	ret := _mock.Called()
+
+	if len(ret) == 0 {
+		panic("no return value specified for GetInsteadOfs")
+	}
+
+	var r0 [][2]string
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func() ([][2]string, error)); ok {
+		return returnFunc()
+	}
+	if returnFunc, ok := ret.Get(0).(func() [][2]string); ok {
+		r0 = returnFunc()
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).([][2]string)
+		}
+	}
+	if returnFunc, ok := ret.Get(1).(func() error); ok {
+		r1 = returnFunc()
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// mockUrlHelper_GetInsteadOfs_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'GetInsteadOfs'
+type mockUrlHelper_GetInsteadOfs_Call struct {
+	*mock.Call
+}
+
+// GetInsteadOfs is a helper method to define mock.On call
+func (_e *mockUrlHelper_Expecter) GetInsteadOfs() *mockUrlHelper_GetInsteadOfs_Call {
+	return &mockUrlHelper_GetInsteadOfs_Call{Call: _e.mock.On("GetInsteadOfs")}
+}
+
+func (_c *mockUrlHelper_GetInsteadOfs_Call) Run(run func()) *mockUrlHelper_GetInsteadOfs_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		run()
+	})
+	return _c
+}
+
+func (_c *mockUrlHelper_GetInsteadOfs_Call) Return(stringss [][2]string, err error) *mockUrlHelper_GetInsteadOfs_Call {
+	_c.Call.Return(stringss, err)
+	return _c
+}
+
+func (_c *mockUrlHelper_GetInsteadOfs_Call) RunAndReturn(run func() ([][2]string, error)) *mockUrlHelper_GetInsteadOfs_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
 // GetRemoteURL provides a mock function for the type mockUrlHelper
-func (_mock *mockUrlHelper) GetRemoteURL() (string, error) {
+func (_mock *mockUrlHelper) GetRemoteURL() (*url.URL, error) {
 	ret := _mock.Called()
 
 	if len(ret) == 0 {
 		panic("no return value specified for GetRemoteURL")
 	}
 
-	var r0 string
+	var r0 *url.URL
 	var r1 error
-	if returnFunc, ok := ret.Get(0).(func() (string, error)); ok {
+	if returnFunc, ok := ret.Get(0).(func() (*url.URL, error)); ok {
 		return returnFunc()
 	}
-	if returnFunc, ok := ret.Get(0).(func() string); ok {
+	if returnFunc, ok := ret.Get(0).(func() *url.URL); ok {
 		r0 = returnFunc()
 	} else {
-		r0 = ret.Get(0).(string)
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).(*url.URL)
+		}
 	}
 	if returnFunc, ok := ret.Get(1).(func() error); ok {
 		r1 = returnFunc()
@@ -174,67 +233,12 @@ func (_c *mockUrlHelper_GetRemoteURL_Call) Run(run func()) *mockUrlHelper_GetRem
 	return _c
 }
 
-func (_c *mockUrlHelper_GetRemoteURL_Call) Return(s string, err error) *mockUrlHelper_GetRemoteURL_Call {
-	_c.Call.Return(s, err)
+func (_c *mockUrlHelper_GetRemoteURL_Call) Return(uRL *url.URL, err error) *mockUrlHelper_GetRemoteURL_Call {
+	_c.Call.Return(uRL, err)
 	return _c
 }
 
-func (_c *mockUrlHelper_GetRemoteURL_Call) RunAndReturn(run func() (string, error)) *mockUrlHelper_GetRemoteURL_Call {
-	_c.Call.Return(run)
-	return _c
-}
-
-// GetURLInsteadOfArgs provides a mock function for the type mockUrlHelper
-func (_mock *mockUrlHelper) GetURLInsteadOfArgs() ([]string, error) {
-	ret := _mock.Called()
-
-	if len(ret) == 0 {
-		panic("no return value specified for GetURLInsteadOfArgs")
-	}
-
-	var r0 []string
-	var r1 error
-	if returnFunc, ok := ret.Get(0).(func() ([]string, error)); ok {
-		return returnFunc()
-	}
-	if returnFunc, ok := ret.Get(0).(func() []string); ok {
-		r0 = returnFunc()
-	} else {
-		if ret.Get(0) != nil {
-			r0 = ret.Get(0).([]string)
-		}
-	}
-	if returnFunc, ok := ret.Get(1).(func() error); ok {
-		r1 = returnFunc()
-	} else {
-		r1 = ret.Error(1)
-	}
-	return r0, r1
-}
-
-// mockUrlHelper_GetURLInsteadOfArgs_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'GetURLInsteadOfArgs'
-type mockUrlHelper_GetURLInsteadOfArgs_Call struct {
-	*mock.Call
-}
-
-// GetURLInsteadOfArgs is a helper method to define mock.On call
-func (_e *mockUrlHelper_Expecter) GetURLInsteadOfArgs() *mockUrlHelper_GetURLInsteadOfArgs_Call {
-	return &mockUrlHelper_GetURLInsteadOfArgs_Call{Call: _e.mock.On("GetURLInsteadOfArgs")}
-}
-
-func (_c *mockUrlHelper_GetURLInsteadOfArgs_Call) Run(run func()) *mockUrlHelper_GetURLInsteadOfArgs_Call {
-	_c.Call.Run(func(args mock.Arguments) {
-		run()
-	})
-	return _c
-}
-
-func (_c *mockUrlHelper_GetURLInsteadOfArgs_Call) Return(strings []string, err error) *mockUrlHelper_GetURLInsteadOfArgs_Call {
-	_c.Call.Return(strings, err)
-	return _c
-}
-
-func (_c *mockUrlHelper_GetURLInsteadOfArgs_Call) RunAndReturn(run func() ([]string, error)) *mockUrlHelper_GetURLInsteadOfArgs_Call {
+func (_c *mockUrlHelper_GetRemoteURL_Call) RunAndReturn(run func() (*url.URL, error)) *mockUrlHelper_GetRemoteURL_Call {
 	_c.Call.Return(run)
 	return _c
 }
@@ -415,6 +419,79 @@ type MockExecutorData_Expecter struct {
 
 func (_m *MockExecutorData) EXPECT() *MockExecutorData_Expecter {
 	return &MockExecutorData_Expecter{mock: &_m.Mock}
+}
+
+// NewMockExecutorDataLogger creates a new instance of MockExecutorDataLogger. It also registers a testing interface on the mock and a cleanup function to assert the mocks expectations.
+// The first argument is typically a *testing.T value.
+func NewMockExecutorDataLogger(t interface {
+	mock.TestingT
+	Cleanup(func())
+}) *MockExecutorDataLogger {
+	mock := &MockExecutorDataLogger{}
+	mock.Mock.Test(t)
+
+	t.Cleanup(func() { mock.AssertExpectations(t) })
+
+	return mock
+}
+
+// MockExecutorDataLogger is an autogenerated mock type for the ExecutorDataLogger type
+type MockExecutorDataLogger struct {
+	mock.Mock
+}
+
+type MockExecutorDataLogger_Expecter struct {
+	mock *mock.Mock
+}
+
+func (_m *MockExecutorDataLogger) EXPECT() *MockExecutorDataLogger_Expecter {
+	return &MockExecutorDataLogger_Expecter{mock: &_m.Mock}
+}
+
+// LogFields provides a mock function for the type MockExecutorDataLogger
+func (_mock *MockExecutorDataLogger) LogFields() map[string]string {
+	ret := _mock.Called()
+
+	if len(ret) == 0 {
+		panic("no return value specified for LogFields")
+	}
+
+	var r0 map[string]string
+	if returnFunc, ok := ret.Get(0).(func() map[string]string); ok {
+		r0 = returnFunc()
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).(map[string]string)
+		}
+	}
+	return r0
+}
+
+// MockExecutorDataLogger_LogFields_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'LogFields'
+type MockExecutorDataLogger_LogFields_Call struct {
+	*mock.Call
+}
+
+// LogFields is a helper method to define mock.On call
+func (_e *MockExecutorDataLogger_Expecter) LogFields() *MockExecutorDataLogger_LogFields_Call {
+	return &MockExecutorDataLogger_LogFields_Call{Call: _e.mock.On("LogFields")}
+}
+
+func (_c *MockExecutorDataLogger_LogFields_Call) Run(run func()) *MockExecutorDataLogger_LogFields_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		run()
+	})
+	return _c
+}
+
+func (_c *MockExecutorDataLogger_LogFields_Call) Return(stringToString map[string]string) *MockExecutorDataLogger_LogFields_Call {
+	_c.Call.Return(stringToString)
+	return _c
+}
+
+func (_c *MockExecutorDataLogger_LogFields_Call) RunAndReturn(run func() map[string]string) *MockExecutorDataLogger_LogFields_Call {
+	_c.Call.Return(run)
+	return _c
 }
 
 // NewMockExecutor creates a new instance of MockExecutor. It also registers a testing interface on the mock and a cleanup function to assert the mocks expectations.
@@ -810,8 +887,8 @@ func (_c *MockManagedExecutorProvider_Init_Call) RunAndReturn(run func()) *MockM
 }
 
 // Shutdown provides a mock function for the type MockManagedExecutorProvider
-func (_mock *MockManagedExecutorProvider) Shutdown(ctx context.Context) {
-	_mock.Called(ctx)
+func (_mock *MockManagedExecutorProvider) Shutdown(ctx context.Context, config *Config) {
+	_mock.Called(ctx, config)
 	return
 }
 
@@ -822,18 +899,24 @@ type MockManagedExecutorProvider_Shutdown_Call struct {
 
 // Shutdown is a helper method to define mock.On call
 //   - ctx context.Context
-func (_e *MockManagedExecutorProvider_Expecter) Shutdown(ctx interface{}) *MockManagedExecutorProvider_Shutdown_Call {
-	return &MockManagedExecutorProvider_Shutdown_Call{Call: _e.mock.On("Shutdown", ctx)}
+//   - config *Config
+func (_e *MockManagedExecutorProvider_Expecter) Shutdown(ctx interface{}, config interface{}) *MockManagedExecutorProvider_Shutdown_Call {
+	return &MockManagedExecutorProvider_Shutdown_Call{Call: _e.mock.On("Shutdown", ctx, config)}
 }
 
-func (_c *MockManagedExecutorProvider_Shutdown_Call) Run(run func(ctx context.Context)) *MockManagedExecutorProvider_Shutdown_Call {
+func (_c *MockManagedExecutorProvider_Shutdown_Call) Run(run func(ctx context.Context, config *Config)) *MockManagedExecutorProvider_Shutdown_Call {
 	_c.Call.Run(func(args mock.Arguments) {
 		var arg0 context.Context
 		if args[0] != nil {
 			arg0 = args[0].(context.Context)
 		}
+		var arg1 *Config
+		if args[1] != nil {
+			arg1 = args[1].(*Config)
+		}
 		run(
 			arg0,
+			arg1,
 		)
 	})
 	return _c
@@ -844,7 +927,7 @@ func (_c *MockManagedExecutorProvider_Shutdown_Call) Return() *MockManagedExecut
 	return _c
 }
 
-func (_c *MockManagedExecutorProvider_Shutdown_Call) RunAndReturn(run func(ctx context.Context)) *MockManagedExecutorProvider_Shutdown_Call {
+func (_c *MockManagedExecutorProvider_Shutdown_Call) RunAndReturn(run func(ctx context.Context, config *Config)) *MockManagedExecutorProvider_Shutdown_Call {
 	_c.Run(run)
 	return _c
 }
@@ -1378,7 +1461,7 @@ func (_m *MockFailuresCollector) EXPECT() *MockFailuresCollector_Expecter {
 }
 
 // RecordFailure provides a mock function for the type MockFailuresCollector
-func (_mock *MockFailuresCollector) RecordFailure(reason JobFailureReason, runnerConfig RunnerConfig) {
+func (_mock *MockFailuresCollector) RecordFailure(reason spec.JobFailureReason, runnerConfig RunnerConfig) {
 	_mock.Called(reason, runnerConfig)
 	return
 }
@@ -1389,17 +1472,17 @@ type MockFailuresCollector_RecordFailure_Call struct {
 }
 
 // RecordFailure is a helper method to define mock.On call
-//   - reason JobFailureReason
+//   - reason spec.JobFailureReason
 //   - runnerConfig RunnerConfig
 func (_e *MockFailuresCollector_Expecter) RecordFailure(reason interface{}, runnerConfig interface{}) *MockFailuresCollector_RecordFailure_Call {
 	return &MockFailuresCollector_RecordFailure_Call{Call: _e.mock.On("RecordFailure", reason, runnerConfig)}
 }
 
-func (_c *MockFailuresCollector_RecordFailure_Call) Run(run func(reason JobFailureReason, runnerConfig RunnerConfig)) *MockFailuresCollector_RecordFailure_Call {
+func (_c *MockFailuresCollector_RecordFailure_Call) Run(run func(reason spec.JobFailureReason, runnerConfig RunnerConfig)) *MockFailuresCollector_RecordFailure_Call {
 	_c.Call.Run(func(args mock.Arguments) {
-		var arg0 JobFailureReason
+		var arg0 spec.JobFailureReason
 		if args[0] != nil {
-			arg0 = args[0].(JobFailureReason)
+			arg0 = args[0].(spec.JobFailureReason)
 		}
 		var arg1 RunnerConfig
 		if args[1] != nil {
@@ -1418,7 +1501,7 @@ func (_c *MockFailuresCollector_RecordFailure_Call) Return() *MockFailuresCollec
 	return _c
 }
 
-func (_c *MockFailuresCollector_RecordFailure_Call) RunAndReturn(run func(reason JobFailureReason, runnerConfig RunnerConfig)) *MockFailuresCollector_RecordFailure_Call {
+func (_c *MockFailuresCollector_RecordFailure_Call) RunAndReturn(run func(reason spec.JobFailureReason, runnerConfig RunnerConfig)) *MockFailuresCollector_RecordFailure_Call {
 	_c.Run(run)
 	return _c
 }
@@ -1451,18 +1534,18 @@ func (_m *MockSupportedFailureReasonMapper) EXPECT() *MockSupportedFailureReason
 }
 
 // Map provides a mock function for the type MockSupportedFailureReasonMapper
-func (_mock *MockSupportedFailureReasonMapper) Map(fr JobFailureReason) JobFailureReason {
+func (_mock *MockSupportedFailureReasonMapper) Map(fr spec.JobFailureReason) spec.JobFailureReason {
 	ret := _mock.Called(fr)
 
 	if len(ret) == 0 {
 		panic("no return value specified for Map")
 	}
 
-	var r0 JobFailureReason
-	if returnFunc, ok := ret.Get(0).(func(JobFailureReason) JobFailureReason); ok {
+	var r0 spec.JobFailureReason
+	if returnFunc, ok := ret.Get(0).(func(spec.JobFailureReason) spec.JobFailureReason); ok {
 		r0 = returnFunc(fr)
 	} else {
-		r0 = ret.Get(0).(JobFailureReason)
+		r0 = ret.Get(0).(spec.JobFailureReason)
 	}
 	return r0
 }
@@ -1473,16 +1556,16 @@ type MockSupportedFailureReasonMapper_Map_Call struct {
 }
 
 // Map is a helper method to define mock.On call
-//   - fr JobFailureReason
+//   - fr spec.JobFailureReason
 func (_e *MockSupportedFailureReasonMapper_Expecter) Map(fr interface{}) *MockSupportedFailureReasonMapper_Map_Call {
 	return &MockSupportedFailureReasonMapper_Map_Call{Call: _e.mock.On("Map", fr)}
 }
 
-func (_c *MockSupportedFailureReasonMapper_Map_Call) Run(run func(fr JobFailureReason)) *MockSupportedFailureReasonMapper_Map_Call {
+func (_c *MockSupportedFailureReasonMapper_Map_Call) Run(run func(fr spec.JobFailureReason)) *MockSupportedFailureReasonMapper_Map_Call {
 	_c.Call.Run(func(args mock.Arguments) {
-		var arg0 JobFailureReason
+		var arg0 spec.JobFailureReason
 		if args[0] != nil {
-			arg0 = args[0].(JobFailureReason)
+			arg0 = args[0].(spec.JobFailureReason)
 		}
 		run(
 			arg0,
@@ -1491,12 +1574,12 @@ func (_c *MockSupportedFailureReasonMapper_Map_Call) Run(run func(fr JobFailureR
 	return _c
 }
 
-func (_c *MockSupportedFailureReasonMapper_Map_Call) Return(jobFailureReason JobFailureReason) *MockSupportedFailureReasonMapper_Map_Call {
+func (_c *MockSupportedFailureReasonMapper_Map_Call) Return(jobFailureReason spec.JobFailureReason) *MockSupportedFailureReasonMapper_Map_Call {
 	_c.Call.Return(jobFailureReason)
 	return _c
 }
 
-func (_c *MockSupportedFailureReasonMapper_Map_Call) RunAndReturn(run func(fr JobFailureReason) JobFailureReason) *MockSupportedFailureReasonMapper_Map_Call {
+func (_c *MockSupportedFailureReasonMapper_Map_Call) RunAndReturn(run func(fr spec.JobFailureReason) spec.JobFailureReason) *MockSupportedFailureReasonMapper_Map_Call {
 	_c.Call.Return(run)
 	return _c
 }
@@ -2288,7 +2371,7 @@ func (_c *MockNetwork_ProcessJob_Call) RunAndReturn(run func(config RunnerConfig
 }
 
 // RegisterRunner provides a mock function for the type MockNetwork
-func (_mock *MockNetwork) RegisterRunner(config RunnerCredentials, parameters RegisterRunnerParameters) *RegisterRunnerResponse {
+func (_mock *MockNetwork) RegisterRunner(config RunnerConfig, parameters RegisterRunnerParameters) *RegisterRunnerResponse {
 	ret := _mock.Called(config, parameters)
 
 	if len(ret) == 0 {
@@ -2296,7 +2379,7 @@ func (_mock *MockNetwork) RegisterRunner(config RunnerCredentials, parameters Re
 	}
 
 	var r0 *RegisterRunnerResponse
-	if returnFunc, ok := ret.Get(0).(func(RunnerCredentials, RegisterRunnerParameters) *RegisterRunnerResponse); ok {
+	if returnFunc, ok := ret.Get(0).(func(RunnerConfig, RegisterRunnerParameters) *RegisterRunnerResponse); ok {
 		r0 = returnFunc(config, parameters)
 	} else {
 		if ret.Get(0) != nil {
@@ -2312,17 +2395,17 @@ type MockNetwork_RegisterRunner_Call struct {
 }
 
 // RegisterRunner is a helper method to define mock.On call
-//   - config RunnerCredentials
+//   - config RunnerConfig
 //   - parameters RegisterRunnerParameters
 func (_e *MockNetwork_Expecter) RegisterRunner(config interface{}, parameters interface{}) *MockNetwork_RegisterRunner_Call {
 	return &MockNetwork_RegisterRunner_Call{Call: _e.mock.On("RegisterRunner", config, parameters)}
 }
 
-func (_c *MockNetwork_RegisterRunner_Call) Run(run func(config RunnerCredentials, parameters RegisterRunnerParameters)) *MockNetwork_RegisterRunner_Call {
+func (_c *MockNetwork_RegisterRunner_Call) Run(run func(config RunnerConfig, parameters RegisterRunnerParameters)) *MockNetwork_RegisterRunner_Call {
 	_c.Call.Run(func(args mock.Arguments) {
-		var arg0 RunnerCredentials
+		var arg0 RunnerConfig
 		if args[0] != nil {
-			arg0 = args[0].(RunnerCredentials)
+			arg0 = args[0].(RunnerConfig)
 		}
 		var arg1 RegisterRunnerParameters
 		if args[1] != nil {
@@ -2341,29 +2424,29 @@ func (_c *MockNetwork_RegisterRunner_Call) Return(registerRunnerResponse *Regist
 	return _c
 }
 
-func (_c *MockNetwork_RegisterRunner_Call) RunAndReturn(run func(config RunnerCredentials, parameters RegisterRunnerParameters) *RegisterRunnerResponse) *MockNetwork_RegisterRunner_Call {
+func (_c *MockNetwork_RegisterRunner_Call) RunAndReturn(run func(config RunnerConfig, parameters RegisterRunnerParameters) *RegisterRunnerResponse) *MockNetwork_RegisterRunner_Call {
 	_c.Call.Return(run)
 	return _c
 }
 
 // RequestJob provides a mock function for the type MockNetwork
-func (_mock *MockNetwork) RequestJob(ctx context.Context, config RunnerConfig, sessionInfo *SessionInfo) (*JobResponse, bool) {
+func (_mock *MockNetwork) RequestJob(ctx context.Context, config RunnerConfig, sessionInfo *SessionInfo) (*spec.Job, bool) {
 	ret := _mock.Called(ctx, config, sessionInfo)
 
 	if len(ret) == 0 {
 		panic("no return value specified for RequestJob")
 	}
 
-	var r0 *JobResponse
+	var r0 *spec.Job
 	var r1 bool
-	if returnFunc, ok := ret.Get(0).(func(context.Context, RunnerConfig, *SessionInfo) (*JobResponse, bool)); ok {
+	if returnFunc, ok := ret.Get(0).(func(context.Context, RunnerConfig, *SessionInfo) (*spec.Job, bool)); ok {
 		return returnFunc(ctx, config, sessionInfo)
 	}
-	if returnFunc, ok := ret.Get(0).(func(context.Context, RunnerConfig, *SessionInfo) *JobResponse); ok {
+	if returnFunc, ok := ret.Get(0).(func(context.Context, RunnerConfig, *SessionInfo) *spec.Job); ok {
 		r0 = returnFunc(ctx, config, sessionInfo)
 	} else {
 		if ret.Get(0) != nil {
-			r0 = ret.Get(0).(*JobResponse)
+			r0 = ret.Get(0).(*spec.Job)
 		}
 	}
 	if returnFunc, ok := ret.Get(1).(func(context.Context, RunnerConfig, *SessionInfo) bool); ok {
@@ -2410,18 +2493,18 @@ func (_c *MockNetwork_RequestJob_Call) Run(run func(ctx context.Context, config 
 	return _c
 }
 
-func (_c *MockNetwork_RequestJob_Call) Return(jobResponse *JobResponse, b bool) *MockNetwork_RequestJob_Call {
-	_c.Call.Return(jobResponse, b)
+func (_c *MockNetwork_RequestJob_Call) Return(job *spec.Job, b bool) *MockNetwork_RequestJob_Call {
+	_c.Call.Return(job, b)
 	return _c
 }
 
-func (_c *MockNetwork_RequestJob_Call) RunAndReturn(run func(ctx context.Context, config RunnerConfig, sessionInfo *SessionInfo) (*JobResponse, bool)) *MockNetwork_RequestJob_Call {
+func (_c *MockNetwork_RequestJob_Call) RunAndReturn(run func(ctx context.Context, config RunnerConfig, sessionInfo *SessionInfo) (*spec.Job, bool)) *MockNetwork_RequestJob_Call {
 	_c.Call.Return(run)
 	return _c
 }
 
 // ResetToken provides a mock function for the type MockNetwork
-func (_mock *MockNetwork) ResetToken(runner RunnerCredentials, systemID string) *ResetTokenResponse {
+func (_mock *MockNetwork) ResetToken(runner RunnerConfig, systemID string) *ResetTokenResponse {
 	ret := _mock.Called(runner, systemID)
 
 	if len(ret) == 0 {
@@ -2429,7 +2512,7 @@ func (_mock *MockNetwork) ResetToken(runner RunnerCredentials, systemID string) 
 	}
 
 	var r0 *ResetTokenResponse
-	if returnFunc, ok := ret.Get(0).(func(RunnerCredentials, string) *ResetTokenResponse); ok {
+	if returnFunc, ok := ret.Get(0).(func(RunnerConfig, string) *ResetTokenResponse); ok {
 		r0 = returnFunc(runner, systemID)
 	} else {
 		if ret.Get(0) != nil {
@@ -2445,17 +2528,17 @@ type MockNetwork_ResetToken_Call struct {
 }
 
 // ResetToken is a helper method to define mock.On call
-//   - runner RunnerCredentials
+//   - runner RunnerConfig
 //   - systemID string
 func (_e *MockNetwork_Expecter) ResetToken(runner interface{}, systemID interface{}) *MockNetwork_ResetToken_Call {
 	return &MockNetwork_ResetToken_Call{Call: _e.mock.On("ResetToken", runner, systemID)}
 }
 
-func (_c *MockNetwork_ResetToken_Call) Run(run func(runner RunnerCredentials, systemID string)) *MockNetwork_ResetToken_Call {
+func (_c *MockNetwork_ResetToken_Call) Run(run func(runner RunnerConfig, systemID string)) *MockNetwork_ResetToken_Call {
 	_c.Call.Run(func(args mock.Arguments) {
-		var arg0 RunnerCredentials
+		var arg0 RunnerConfig
 		if args[0] != nil {
-			arg0 = args[0].(RunnerCredentials)
+			arg0 = args[0].(RunnerConfig)
 		}
 		var arg1 string
 		if args[1] != nil {
@@ -2474,13 +2557,13 @@ func (_c *MockNetwork_ResetToken_Call) Return(resetTokenResponse *ResetTokenResp
 	return _c
 }
 
-func (_c *MockNetwork_ResetToken_Call) RunAndReturn(run func(runner RunnerCredentials, systemID string) *ResetTokenResponse) *MockNetwork_ResetToken_Call {
+func (_c *MockNetwork_ResetToken_Call) RunAndReturn(run func(runner RunnerConfig, systemID string) *ResetTokenResponse) *MockNetwork_ResetToken_Call {
 	_c.Call.Return(run)
 	return _c
 }
 
 // ResetTokenWithPAT provides a mock function for the type MockNetwork
-func (_mock *MockNetwork) ResetTokenWithPAT(runner RunnerCredentials, systemID string, pat string) *ResetTokenResponse {
+func (_mock *MockNetwork) ResetTokenWithPAT(runner RunnerConfig, systemID string, pat string) *ResetTokenResponse {
 	ret := _mock.Called(runner, systemID, pat)
 
 	if len(ret) == 0 {
@@ -2488,7 +2571,7 @@ func (_mock *MockNetwork) ResetTokenWithPAT(runner RunnerCredentials, systemID s
 	}
 
 	var r0 *ResetTokenResponse
-	if returnFunc, ok := ret.Get(0).(func(RunnerCredentials, string, string) *ResetTokenResponse); ok {
+	if returnFunc, ok := ret.Get(0).(func(RunnerConfig, string, string) *ResetTokenResponse); ok {
 		r0 = returnFunc(runner, systemID, pat)
 	} else {
 		if ret.Get(0) != nil {
@@ -2504,18 +2587,18 @@ type MockNetwork_ResetTokenWithPAT_Call struct {
 }
 
 // ResetTokenWithPAT is a helper method to define mock.On call
-//   - runner RunnerCredentials
+//   - runner RunnerConfig
 //   - systemID string
 //   - pat string
 func (_e *MockNetwork_Expecter) ResetTokenWithPAT(runner interface{}, systemID interface{}, pat interface{}) *MockNetwork_ResetTokenWithPAT_Call {
 	return &MockNetwork_ResetTokenWithPAT_Call{Call: _e.mock.On("ResetTokenWithPAT", runner, systemID, pat)}
 }
 
-func (_c *MockNetwork_ResetTokenWithPAT_Call) Run(run func(runner RunnerCredentials, systemID string, pat string)) *MockNetwork_ResetTokenWithPAT_Call {
+func (_c *MockNetwork_ResetTokenWithPAT_Call) Run(run func(runner RunnerConfig, systemID string, pat string)) *MockNetwork_ResetTokenWithPAT_Call {
 	_c.Call.Run(func(args mock.Arguments) {
-		var arg0 RunnerCredentials
+		var arg0 RunnerConfig
 		if args[0] != nil {
-			arg0 = args[0].(RunnerCredentials)
+			arg0 = args[0].(RunnerConfig)
 		}
 		var arg1 string
 		if args[1] != nil {
@@ -2539,7 +2622,7 @@ func (_c *MockNetwork_ResetTokenWithPAT_Call) Return(resetTokenResponse *ResetTo
 	return _c
 }
 
-func (_c *MockNetwork_ResetTokenWithPAT_Call) RunAndReturn(run func(runner RunnerCredentials, systemID string, pat string) *ResetTokenResponse) *MockNetwork_ResetTokenWithPAT_Call {
+func (_c *MockNetwork_ResetTokenWithPAT_Call) RunAndReturn(run func(runner RunnerConfig, systemID string, pat string) *ResetTokenResponse) *MockNetwork_ResetTokenWithPAT_Call {
 	_c.Call.Return(run)
 	return _c
 }
@@ -2585,7 +2668,7 @@ func (_c *MockNetwork_SetConnectionMaxAge_Call) RunAndReturn(run func(duration t
 }
 
 // UnregisterRunner provides a mock function for the type MockNetwork
-func (_mock *MockNetwork) UnregisterRunner(config RunnerCredentials) bool {
+func (_mock *MockNetwork) UnregisterRunner(config RunnerConfig) bool {
 	ret := _mock.Called(config)
 
 	if len(ret) == 0 {
@@ -2593,7 +2676,7 @@ func (_mock *MockNetwork) UnregisterRunner(config RunnerCredentials) bool {
 	}
 
 	var r0 bool
-	if returnFunc, ok := ret.Get(0).(func(RunnerCredentials) bool); ok {
+	if returnFunc, ok := ret.Get(0).(func(RunnerConfig) bool); ok {
 		r0 = returnFunc(config)
 	} else {
 		r0 = ret.Get(0).(bool)
@@ -2607,16 +2690,16 @@ type MockNetwork_UnregisterRunner_Call struct {
 }
 
 // UnregisterRunner is a helper method to define mock.On call
-//   - config RunnerCredentials
+//   - config RunnerConfig
 func (_e *MockNetwork_Expecter) UnregisterRunner(config interface{}) *MockNetwork_UnregisterRunner_Call {
 	return &MockNetwork_UnregisterRunner_Call{Call: _e.mock.On("UnregisterRunner", config)}
 }
 
-func (_c *MockNetwork_UnregisterRunner_Call) Run(run func(config RunnerCredentials)) *MockNetwork_UnregisterRunner_Call {
+func (_c *MockNetwork_UnregisterRunner_Call) Run(run func(config RunnerConfig)) *MockNetwork_UnregisterRunner_Call {
 	_c.Call.Run(func(args mock.Arguments) {
-		var arg0 RunnerCredentials
+		var arg0 RunnerConfig
 		if args[0] != nil {
-			arg0 = args[0].(RunnerCredentials)
+			arg0 = args[0].(RunnerConfig)
 		}
 		run(
 			arg0,
@@ -2630,13 +2713,13 @@ func (_c *MockNetwork_UnregisterRunner_Call) Return(b bool) *MockNetwork_Unregis
 	return _c
 }
 
-func (_c *MockNetwork_UnregisterRunner_Call) RunAndReturn(run func(config RunnerCredentials) bool) *MockNetwork_UnregisterRunner_Call {
+func (_c *MockNetwork_UnregisterRunner_Call) RunAndReturn(run func(config RunnerConfig) bool) *MockNetwork_UnregisterRunner_Call {
 	_c.Call.Return(run)
 	return _c
 }
 
 // UnregisterRunnerManager provides a mock function for the type MockNetwork
-func (_mock *MockNetwork) UnregisterRunnerManager(config RunnerCredentials, systemID string) bool {
+func (_mock *MockNetwork) UnregisterRunnerManager(config RunnerConfig, systemID string) bool {
 	ret := _mock.Called(config, systemID)
 
 	if len(ret) == 0 {
@@ -2644,7 +2727,7 @@ func (_mock *MockNetwork) UnregisterRunnerManager(config RunnerCredentials, syst
 	}
 
 	var r0 bool
-	if returnFunc, ok := ret.Get(0).(func(RunnerCredentials, string) bool); ok {
+	if returnFunc, ok := ret.Get(0).(func(RunnerConfig, string) bool); ok {
 		r0 = returnFunc(config, systemID)
 	} else {
 		r0 = ret.Get(0).(bool)
@@ -2658,17 +2741,17 @@ type MockNetwork_UnregisterRunnerManager_Call struct {
 }
 
 // UnregisterRunnerManager is a helper method to define mock.On call
-//   - config RunnerCredentials
+//   - config RunnerConfig
 //   - systemID string
 func (_e *MockNetwork_Expecter) UnregisterRunnerManager(config interface{}, systemID interface{}) *MockNetwork_UnregisterRunnerManager_Call {
 	return &MockNetwork_UnregisterRunnerManager_Call{Call: _e.mock.On("UnregisterRunnerManager", config, systemID)}
 }
 
-func (_c *MockNetwork_UnregisterRunnerManager_Call) Run(run func(config RunnerCredentials, systemID string)) *MockNetwork_UnregisterRunnerManager_Call {
+func (_c *MockNetwork_UnregisterRunnerManager_Call) Run(run func(config RunnerConfig, systemID string)) *MockNetwork_UnregisterRunnerManager_Call {
 	_c.Call.Run(func(args mock.Arguments) {
-		var arg0 RunnerCredentials
+		var arg0 RunnerConfig
 		if args[0] != nil {
-			arg0 = args[0].(RunnerCredentials)
+			arg0 = args[0].(RunnerConfig)
 		}
 		var arg1 string
 		if args[1] != nil {
@@ -2687,7 +2770,7 @@ func (_c *MockNetwork_UnregisterRunnerManager_Call) Return(b bool) *MockNetwork_
 	return _c
 }
 
-func (_c *MockNetwork_UnregisterRunnerManager_Call) RunAndReturn(run func(config RunnerCredentials, systemID string) bool) *MockNetwork_UnregisterRunnerManager_Call {
+func (_c *MockNetwork_UnregisterRunnerManager_Call) RunAndReturn(run func(config RunnerConfig, systemID string) bool) *MockNetwork_UnregisterRunnerManager_Call {
 	_c.Call.Return(run)
 	return _c
 }
@@ -2828,7 +2911,7 @@ func (_c *MockNetwork_UploadRawArtifacts_Call) RunAndReturn(run func(config JobC
 }
 
 // VerifyRunner provides a mock function for the type MockNetwork
-func (_mock *MockNetwork) VerifyRunner(config RunnerCredentials, systemID string) *VerifyRunnerResponse {
+func (_mock *MockNetwork) VerifyRunner(config RunnerConfig, systemID string) *VerifyRunnerResponse {
 	ret := _mock.Called(config, systemID)
 
 	if len(ret) == 0 {
@@ -2836,7 +2919,7 @@ func (_mock *MockNetwork) VerifyRunner(config RunnerCredentials, systemID string
 	}
 
 	var r0 *VerifyRunnerResponse
-	if returnFunc, ok := ret.Get(0).(func(RunnerCredentials, string) *VerifyRunnerResponse); ok {
+	if returnFunc, ok := ret.Get(0).(func(RunnerConfig, string) *VerifyRunnerResponse); ok {
 		r0 = returnFunc(config, systemID)
 	} else {
 		if ret.Get(0) != nil {
@@ -2852,17 +2935,17 @@ type MockNetwork_VerifyRunner_Call struct {
 }
 
 // VerifyRunner is a helper method to define mock.On call
-//   - config RunnerCredentials
+//   - config RunnerConfig
 //   - systemID string
 func (_e *MockNetwork_Expecter) VerifyRunner(config interface{}, systemID interface{}) *MockNetwork_VerifyRunner_Call {
 	return &MockNetwork_VerifyRunner_Call{Call: _e.mock.On("VerifyRunner", config, systemID)}
 }
 
-func (_c *MockNetwork_VerifyRunner_Call) Run(run func(config RunnerCredentials, systemID string)) *MockNetwork_VerifyRunner_Call {
+func (_c *MockNetwork_VerifyRunner_Call) Run(run func(config RunnerConfig, systemID string)) *MockNetwork_VerifyRunner_Call {
 	_c.Call.Run(func(args mock.Arguments) {
-		var arg0 RunnerCredentials
+		var arg0 RunnerConfig
 		if args[0] != nil {
-			arg0 = args[0].(RunnerCredentials)
+			arg0 = args[0].(RunnerConfig)
 		}
 		var arg1 string
 		if args[1] != nil {
@@ -2881,7 +2964,7 @@ func (_c *MockNetwork_VerifyRunner_Call) Return(verifyRunnerResponse *VerifyRunn
 	return _c
 }
 
-func (_c *MockNetwork_VerifyRunner_Call) RunAndReturn(run func(config RunnerCredentials, systemID string) *VerifyRunnerResponse) *MockNetwork_VerifyRunner_Call {
+func (_c *MockNetwork_VerifyRunner_Call) RunAndReturn(run func(config RunnerConfig, systemID string) *VerifyRunnerResponse) *MockNetwork_VerifyRunner_Call {
 	_c.Call.Return(run)
 	return _c
 }
@@ -3035,26 +3118,26 @@ func (_m *MockSecretsResolver) EXPECT() *MockSecretsResolver_Expecter {
 }
 
 // Resolve provides a mock function for the type MockSecretsResolver
-func (_mock *MockSecretsResolver) Resolve(secrets Secrets) (JobVariables, error) {
+func (_mock *MockSecretsResolver) Resolve(secrets spec.Secrets) (spec.Variables, error) {
 	ret := _mock.Called(secrets)
 
 	if len(ret) == 0 {
 		panic("no return value specified for Resolve")
 	}
 
-	var r0 JobVariables
+	var r0 spec.Variables
 	var r1 error
-	if returnFunc, ok := ret.Get(0).(func(Secrets) (JobVariables, error)); ok {
+	if returnFunc, ok := ret.Get(0).(func(spec.Secrets) (spec.Variables, error)); ok {
 		return returnFunc(secrets)
 	}
-	if returnFunc, ok := ret.Get(0).(func(Secrets) JobVariables); ok {
+	if returnFunc, ok := ret.Get(0).(func(spec.Secrets) spec.Variables); ok {
 		r0 = returnFunc(secrets)
 	} else {
 		if ret.Get(0) != nil {
-			r0 = ret.Get(0).(JobVariables)
+			r0 = ret.Get(0).(spec.Variables)
 		}
 	}
-	if returnFunc, ok := ret.Get(1).(func(Secrets) error); ok {
+	if returnFunc, ok := ret.Get(1).(func(spec.Secrets) error); ok {
 		r1 = returnFunc(secrets)
 	} else {
 		r1 = ret.Error(1)
@@ -3068,16 +3151,16 @@ type MockSecretsResolver_Resolve_Call struct {
 }
 
 // Resolve is a helper method to define mock.On call
-//   - secrets Secrets
+//   - secrets spec.Secrets
 func (_e *MockSecretsResolver_Expecter) Resolve(secrets interface{}) *MockSecretsResolver_Resolve_Call {
 	return &MockSecretsResolver_Resolve_Call{Call: _e.mock.On("Resolve", secrets)}
 }
 
-func (_c *MockSecretsResolver_Resolve_Call) Run(run func(secrets Secrets)) *MockSecretsResolver_Resolve_Call {
+func (_c *MockSecretsResolver_Resolve_Call) Run(run func(secrets spec.Secrets)) *MockSecretsResolver_Resolve_Call {
 	_c.Call.Run(func(args mock.Arguments) {
-		var arg0 Secrets
+		var arg0 spec.Secrets
 		if args[0] != nil {
-			arg0 = args[0].(Secrets)
+			arg0 = args[0].(spec.Secrets)
 		}
 		run(
 			arg0,
@@ -3086,12 +3169,12 @@ func (_c *MockSecretsResolver_Resolve_Call) Run(run func(secrets Secrets)) *Mock
 	return _c
 }
 
-func (_c *MockSecretsResolver_Resolve_Call) Return(jobVariables JobVariables, err error) *MockSecretsResolver_Resolve_Call {
-	_c.Call.Return(jobVariables, err)
+func (_c *MockSecretsResolver_Resolve_Call) Return(variables spec.Variables, err error) *MockSecretsResolver_Resolve_Call {
+	_c.Call.Return(variables, err)
 	return _c
 }
 
-func (_c *MockSecretsResolver_Resolve_Call) RunAndReturn(run func(secrets Secrets) (JobVariables, error)) *MockSecretsResolver_Resolve_Call {
+func (_c *MockSecretsResolver_Resolve_Call) RunAndReturn(run func(secrets spec.Secrets) (spec.Variables, error)) *MockSecretsResolver_Resolve_Call {
 	_c.Call.Return(run)
 	return _c
 }
@@ -3124,7 +3207,7 @@ func (_m *MockSecretResolverRegistry) EXPECT() *MockSecretResolverRegistry_Expec
 }
 
 // GetFor provides a mock function for the type MockSecretResolverRegistry
-func (_mock *MockSecretResolverRegistry) GetFor(secret Secret) (SecretResolver, error) {
+func (_mock *MockSecretResolverRegistry) GetFor(secret spec.Secret) (SecretResolver, error) {
 	ret := _mock.Called(secret)
 
 	if len(ret) == 0 {
@@ -3133,17 +3216,17 @@ func (_mock *MockSecretResolverRegistry) GetFor(secret Secret) (SecretResolver, 
 
 	var r0 SecretResolver
 	var r1 error
-	if returnFunc, ok := ret.Get(0).(func(Secret) (SecretResolver, error)); ok {
+	if returnFunc, ok := ret.Get(0).(func(spec.Secret) (SecretResolver, error)); ok {
 		return returnFunc(secret)
 	}
-	if returnFunc, ok := ret.Get(0).(func(Secret) SecretResolver); ok {
+	if returnFunc, ok := ret.Get(0).(func(spec.Secret) SecretResolver); ok {
 		r0 = returnFunc(secret)
 	} else {
 		if ret.Get(0) != nil {
 			r0 = ret.Get(0).(SecretResolver)
 		}
 	}
-	if returnFunc, ok := ret.Get(1).(func(Secret) error); ok {
+	if returnFunc, ok := ret.Get(1).(func(spec.Secret) error); ok {
 		r1 = returnFunc(secret)
 	} else {
 		r1 = ret.Error(1)
@@ -3157,16 +3240,16 @@ type MockSecretResolverRegistry_GetFor_Call struct {
 }
 
 // GetFor is a helper method to define mock.On call
-//   - secret Secret
+//   - secret spec.Secret
 func (_e *MockSecretResolverRegistry_Expecter) GetFor(secret interface{}) *MockSecretResolverRegistry_GetFor_Call {
 	return &MockSecretResolverRegistry_GetFor_Call{Call: _e.mock.On("GetFor", secret)}
 }
 
-func (_c *MockSecretResolverRegistry_GetFor_Call) Run(run func(secret Secret)) *MockSecretResolverRegistry_GetFor_Call {
+func (_c *MockSecretResolverRegistry_GetFor_Call) Run(run func(secret spec.Secret)) *MockSecretResolverRegistry_GetFor_Call {
 	_c.Call.Run(func(args mock.Arguments) {
-		var arg0 Secret
+		var arg0 spec.Secret
 		if args[0] != nil {
-			arg0 = args[0].(Secret)
+			arg0 = args[0].(spec.Secret)
 		}
 		run(
 			arg0,
@@ -3180,7 +3263,7 @@ func (_c *MockSecretResolverRegistry_GetFor_Call) Return(secretResolver SecretRe
 	return _c
 }
 
-func (_c *MockSecretResolverRegistry_GetFor_Call) RunAndReturn(run func(secret Secret) (SecretResolver, error)) *MockSecretResolverRegistry_GetFor_Call {
+func (_c *MockSecretResolverRegistry_GetFor_Call) RunAndReturn(run func(secret spec.Secret) (SecretResolver, error)) *MockSecretResolverRegistry_GetFor_Call {
 	_c.Call.Return(run)
 	return _c
 }

@@ -171,36 +171,34 @@ func (p *ExecOptions) Run() error {
 }
 
 func (p *ExecOptions) executeRequest() error {
+	var stdin io.Reader
+	if p.Stdin {
+		stdin = p.In
+	}
 	// kubeAPI: pods/exec, get, create, patch, delete
 	req := p.KubeClient.CoreV1().RESTClient().Post().
 		Resource("pods").
 		Name(p.PodName).
 		Namespace(p.Namespace).
 		SubResource("exec").
-		Param("container", p.ContainerName)
-
-	var stdin io.Reader
-	if p.Stdin {
-		stdin = p.In
-	}
-
-	req.VersionedParams(&api.PodExecOptions{
-		Container: p.ContainerName,
-		Command:   p.Command,
-		Stdin:     stdin != nil,
-		Stdout:    p.Out != nil,
-		Stderr:    p.Err != nil,
-	}, scheme.ParameterCodec)
+		Param("container", p.ContainerName).
+		VersionedParams(&api.PodExecOptions{
+			Container: p.ContainerName,
+			Command:   p.Command,
+			Stdin:     stdin != nil,
+			Stdout:    p.Out != nil,
+			Stderr:    p.Err != nil,
+		}, scheme.ParameterCodec)
 
 	return p.Executor.Execute(p.Context, http.MethodPost, req.URL(), p.Config, stdin, p.Out, p.Err, false)
 }
 
 func init() {
-	runtime.ErrorHandlers = append(runtime.ErrorHandlers, func(err error) {
+	runtime.ErrorHandlers = append(runtime.ErrorHandlers, func(_ context.Context, err error, _ string, _ ...interface{}) {
 		logrus.WithError(err).Error("K8S stream error")
 	})
 
-	runtime.PanicHandlers = append(runtime.PanicHandlers, func(r interface{}) {
+	runtime.PanicHandlers = append(runtime.PanicHandlers, func(_ context.Context, r interface{}) {
 		logrus.Errorf("K8S stream panic: %v", r)
 	})
 }

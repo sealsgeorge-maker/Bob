@@ -18,6 +18,7 @@ const (
 	apiEndpointRequestJob apiEndpoint = "request_job"
 	apiEndpointUpdateJob  apiEndpoint = "update_job"
 	apiEndpointPatchTrace apiEndpoint = "patch_trace"
+	apiEndpointDiscovery  apiEndpoint = "discovery"
 )
 
 var (
@@ -171,6 +172,8 @@ func (rc *APIRequestsCollector) Collect(ch chan<- prometheus.Metric) {
 
 func statusClass(status int) string {
 	switch {
+	case status >= 600:
+		return "unknown"
 	case status >= 500:
 		return "5xx"
 	case status >= 400:

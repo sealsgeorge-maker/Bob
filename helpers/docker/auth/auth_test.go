@@ -18,7 +18,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"gitlab.com/gitlab-org/gitlab-runner/common"
+	"gitlab.com/gitlab-org/gitlab-runner/common/spec"
 )
 
 const (
@@ -38,7 +38,7 @@ var (
 	testFileAuthConfigsWithPathTraversalFormat = `{"auths":{` +
 		`"https://registry.domain.tld:5005/v1/":{"auth":"dGVzdF91c2VyXzE6dGVzdF9wYXNzd29yZF8x"},` +
 		`"registry2.domain.tld:5005":{"auth":"dGVzdF91c2VyXzI6dGVzdF9wYXNzd29yZF8y"}},%s}`
-	gitlabRegistryCredentials = []common.Credentials{
+	gitlabRegistryCredentials = []spec.Credentials{
 		{
 			Type:     "registry",
 			URL:      "registry.gitlab.tld:1234",
@@ -71,7 +71,7 @@ func TestGetConfigForImage(t *testing.T) {
 	tests := map[string]struct {
 		configFileContents string
 		dockerAuthValue    string
-		jobCredentials     []common.Credentials
+		jobCredentials     []spec.Credentials
 		image              string
 		checks             func(*testing.T, *RegistryInfo, error, string, *fakeLogger)
 	}{
@@ -158,7 +158,7 @@ func TestGetConfigForImage(t *testing.T) {
 			checks: func(t *testing.T, result *RegistryInfo, err error, homeDir string, logger *fakeLogger) {
 				expectedResult := &RegistryInfo{
 					Path:       "registry.gitlab.tld:1234",
-					Source:     authConfigSourceNameJobPayload,
+					Source:     configSourceNameJobPayload,
 					AuthConfig: registryGitlabConfig,
 				}
 				assert.NoError(t, err)
@@ -176,7 +176,7 @@ func TestGetConfigForImage(t *testing.T) {
 			checks: func(t *testing.T, result *RegistryInfo, err error, homeDir string, logger *fakeLogger) {
 				expectedResult := &RegistryInfo{
 					Path:       "registry.gitlab.tld:1234",
-					Source:     authConfigSourceNameJobPayload,
+					Source:     configSourceNameJobPayload,
 					AuthConfig: registryGitlabConfig,
 				}
 				assert.NoError(t, err)
@@ -195,7 +195,7 @@ func TestGetConfigForImage(t *testing.T) {
 			checks: func(t *testing.T, result *RegistryInfo, err error, homeDir string, logger *fakeLogger) {
 				expectedResult := &RegistryInfo{
 					Path:       "registry.domain.tld:5005",
-					Source:     authConfigSourceNameUserVariable,
+					Source:     configSourceNameUserVariable,
 					AuthConfig: registryDomain1Config,
 				}
 				assert.NoError(t, err)
@@ -213,7 +213,7 @@ func TestGetConfigForImage(t *testing.T) {
 			checks: func(t *testing.T, result *RegistryInfo, err error, homeDir string, logger *fakeLogger) {
 				expectedResult := &RegistryInfo{
 					Path:       "registry.domain.tld:5005",
-					Source:     authConfigSourceNameUserVariable,
+					Source:     configSourceNameUserVariable,
 					AuthConfig: registryDomain1Config,
 				}
 				assert.NoError(t, err)
@@ -236,7 +236,7 @@ func TestGetConfigForImage(t *testing.T) {
 
 				expectedResult := &RegistryInfo{
 					Path:       "registry2.domain.tld:5005",
-					Source:     authConfigSourceNameUserVariable,
+					Source:     configSourceNameUserVariable,
 					AuthConfig: authConfig,
 				}
 				assert.NoError(t, err)
@@ -255,7 +255,7 @@ func TestGetConfigForImage(t *testing.T) {
 				authConfig.ServerAddress = "registry2.domain.tld:5005/image/name:version"
 				expectedResult := &RegistryInfo{
 					Path:       "registry2.domain.tld:5005/image/name",
-					Source:     authConfigSourceNameUserVariable,
+					Source:     configSourceNameUserVariable,
 					AuthConfig: authConfig,
 				}
 				assert.NoError(t, err)
@@ -317,6 +317,32 @@ func TestGetConfigForImage(t *testing.T) {
 				logger.ExpectLogs(t, nil)
 			},
 		},
+		"DOCKER_AUTH_CONFIG with missing credsStore binary logs warning and continues": {
+			dockerAuthValue: `{"credsStore": "nonexistent-helper"}`,
+			image:           imageRegistryDomain1,
+			checks: func(t *testing.T, result *RegistryInfo, err error, homeDir string, logger *fakeLogger) {
+				assert.Nil(t, result)
+				assert.NoError(t, err)
+				logger.ExpectLogs(t, nil)
+				require.Len(t, logger.warningLogs, 1)
+				warnMsg := fmt.Sprint(logger.warningLogs[0]...)
+				assert.Contains(t, warnMsg, configSourceNameUserVariable)
+				assert.Contains(t, warnMsg, "nonexistent-helper")
+			},
+		},
+		"DOCKER_AUTH_CONFIG with missing credHelpers binary logs warning and continues": {
+			dockerAuthValue: fmt.Sprintf(`{"credHelpers": {%q: "nonexistent-helper"}}`, registryDomain1Config.ServerAddress),
+			image:           imageRegistryDomain1,
+			checks: func(t *testing.T, result *RegistryInfo, err error, homeDir string, logger *fakeLogger) {
+				assert.Nil(t, result)
+				assert.NoError(t, err)
+				logger.ExpectLogs(t, nil)
+				require.Len(t, logger.warningLogs, 1)
+				warnMsg := fmt.Sprint(logger.warningLogs[0]...)
+				assert.Contains(t, warnMsg, configSourceNameUserVariable)
+				assert.Contains(t, warnMsg, "nonexistent-helper")
+			},
+		},
 	}
 
 	dir, err := os.Getwd()
@@ -370,7 +396,7 @@ func TestCredsForImagesWithDifferentPaths(t *testing.T) {
 	})
 
 	tests := map[string]struct {
-		jobCreds         []common.Credentials
+		jobCreds         []spec.Credentials
 		expectNoResult   bool
 		expectedSource   string
 		expectedUsername string
@@ -409,7 +435,7 @@ func TestCredsForImagesWithDifferentPaths(t *testing.T) {
 		},
 		"registry.local/ns/blipp/image:foo": {
 			// there are job creds, but for the same path we already have a $DOCKER_AUTH_CONFIG, $DOCKER_AUTH_CONFIG wins
-			jobCreds: []common.Credentials{{
+			jobCreds: []spec.Credentials{{
 				Type:     "registry",
 				Username: "job-cred-user",
 				Password: "job-cred-pass",
@@ -426,7 +452,7 @@ func TestCredsForImagesWithDifferentPaths(t *testing.T) {
 		},
 		"registry.local/ns/blipp/image:bar": {
 			// there are job creds which have a more specific match for the image ref than auths in $DOCKER_AUTH_CONFIG
-			jobCreds: []common.Credentials{{
+			jobCreds: []spec.Credentials{{
 				Type:     "registry",
 				Username: "job-cred-user",
 				Password: "job-cred-pass",
@@ -478,7 +504,7 @@ func TestResolver_AllConfigs(t *testing.T) {
 	assert.Equal(t, RegistryInfos{
 		{
 			Path:   "registry.domain.tld:5005",
-			Source: authConfigSourceNameUserVariable,
+			Source: configSourceNameUserVariable,
 			AuthConfig: types.AuthConfig{
 				Username:      "test_user_1",
 				Password:      "test_password_1",
@@ -496,7 +522,7 @@ func TestResolver_AllConfigs(t *testing.T) {
 		},
 		{
 			Path:   "registry.gitlab.tld:1234",
-			Source: authConfigSourceNameJobPayload,
+			Source: configSourceNameJobPayload,
 			AuthConfig: types.AuthConfig{
 				Username:      "test_user_3",
 				Password:      "test_password_3",
@@ -515,7 +541,7 @@ func TestResolver_AllConfigs(t *testing.T) {
 }
 
 func TestGetConfigs_DuplicatedRegistryCredentials(t *testing.T) {
-	registryCredentials := []common.Credentials{
+	registryCredentials := []spec.Credentials{
 		{
 			Type:     "registry",
 			URL:      "registry.domain.tld:5005",
@@ -766,7 +792,7 @@ type testRegistryConfig struct {
 
 func createTestDockerConfig(regs []testRegistryConfig) string {
 	config := map[string]map[string]map[string]string{
-		"auths": map[string]map[string]string{},
+		"auths": {},
 	}
 
 	for _, creds := range regs {
@@ -784,21 +810,28 @@ func createTestDockerConfig(regs []testRegistryConfig) string {
 	return string(json)
 }
 
-type fakeLogger [][]any
-
-func (l *fakeLogger) Debugln(args ...any) {
-	*l = append(*l, args)
+type fakeLogger struct {
+	debugLogs   [][]any
+	warningLogs [][]any
 }
 
-func (l fakeLogger) ExpectLogs(t *testing.T, expectedLogs [][]any) {
+func (l *fakeLogger) Debugln(args ...any) {
+	l.debugLogs = append(l.debugLogs, args)
+}
+
+func (l *fakeLogger) Warningln(args ...any) {
+	l.warningLogs = append(l.warningLogs, args)
+}
+
+func (l *fakeLogger) ExpectLogs(t *testing.T, expectedLogs [][]any) {
 	t.Helper()
 
 	le := len(expectedLogs)
-	la := len(l)
+	la := len(l.debugLogs)
 
-	assert.Len(t, l, le, "expected %d logs, got %d", le, la)
+	assert.Len(t, l.debugLogs, le, "expected %d debug logs, got %d", le, la)
 
 	for i := 0; i < min(le, la); i++ {
-		assert.Equal(t, expectedLogs[i], l[i], "log line %d", i)
+		assert.Equal(t, expectedLogs[i], l.debugLogs[i], "debug log line %d", i)
 	}
 }

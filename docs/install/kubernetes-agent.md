@@ -1,7 +1,8 @@
 ---
-stage: Deploy
-group: Environments
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments
+stage: Verify
+group: Runner Core
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+description: Install GitLab Runner using the GitLab agent for Kubernetes.
 title: Use the agent to install GitLab Runner
 ---
 
@@ -19,15 +20,12 @@ With this [GitOps workflow](https://docs.gitlab.com/user/clusters/agent/gitops/)
 your repository contains the GitLab Runner configuration file and
 your cluster is automatically updated.
 
-{{< alert type="warning" >}}
-
-Adding an unencrypted GitLab Runner secret to `runner-manifest.yaml`
-can expose the secret in your repository files. To manage Kubernetes
-secrets securely in a GitOps workflow, use
-[Sealed Secrets](https://fluxcd.io/flux/guides/sealed-secrets/)
-or [SOPS](https://fluxcd.io/flux/guides/mozilla-sops/).
-
-{{< /alert >}}
+> [!warning]
+> Adding an unencrypted GitLab Runner secret to `runner-manifest.yaml`
+> can expose the secret in your repository files. To manage Kubernetes
+> secrets securely in a GitOps workflow, use
+> [Sealed Secrets](https://fluxcd.io/flux/guides/sealed-secrets/)
+> or [SOPS](https://fluxcd.io/flux/guides/mozilla-sops/).
 
 1. Review the Helm chart values for [GitLab Runner](https://gitlab.com/gitlab-org/charts/gitlab-runner/blob/main/values.yaml).
 1. Create a `runner-chart-values.yaml` file. For example:

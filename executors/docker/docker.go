@@ -2,7 +2,9 @@ package docker
 
 import (
 	"bytes"
+	"compress/gzip"
 	"context"
+	"encoding/base64"
 	"errors"
 	"fmt"
 	"io"
@@ -15,13 +17,13 @@ import (
 	"time"
 
 	"github.com/bmatcuk/doublestar/v4"
+	"github.com/containerd/errdefs"
 	"github.com/docker/cli/opts"
-	"github.com/docker/docker/api/types"
 	"github.com/docker/docker/api/types/container"
+	"github.com/docker/docker/api/types/image"
 	"github.com/docker/docker/api/types/network"
 	"github.com/docker/docker/api/types/system"
 	"github.com/docker/docker/client"
-	"github.com/docker/docker/errdefs"
 	"github.com/docker/docker/pkg/stdcopy"
 	"github.com/hashicorp/go-version"
 	v1 "github.com/opencontainers/image-spec/specs-go/v1"
@@ -29,6 +31,7 @@ import (
 
 	"gitlab.com/gitlab-org/gitlab-runner/common"
 	"gitlab.com/gitlab-org/gitlab-runner/common/buildlogger"
+	"gitlab.com/gitlab-org/gitlab-runner/common/spec"
 	"gitlab.com/gitlab-org/gitlab-runner/executors"
 	"gitlab.com/gitlab-org/gitlab-runner/executors/docker/internal/exec"
 	"gitlab.com/gitlab-org/gitlab-runner/executors/docker/internal/labels"
@@ -45,7 +48,6 @@ import (
 	"gitlab.com/gitlab-org/gitlab-runner/helpers/featureflags"
 	"gitlab.com/gitlab-org/gitlab-runner/helpers/limitwriter"
 	"gitlab.com/gitlab-org/gitlab-runner/shells"
-	"gitlab.com/gitlab-org/gitlab-runner/steps"
 )
 
 const (
@@ -53,25 +55,27 @@ const (
 	ExecutorStageRun     common.ExecutorStage = "docker_run"
 	ExecutorStageCleanup common.ExecutorStage = "docker_cleanup"
 
-	ExecutorStageCreatingBuildVolumes     common.ExecutorStage = "docker_creating_build_volumes"
-	ExecutorStageCreatingStepRunnerVolume common.ExecutorStage = "docker_creating_step_runner_volume"
-	ExecutorStageCreatingServices         common.ExecutorStage = "docker_creating_services"
-	ExecutorStageCreatingUserVolumes      common.ExecutorStage = "docker_creating_user_volumes"
-	ExecutorStagePullingImage             common.ExecutorStage = "docker_pulling_image"
-)
+	ExecutorStageBootstrap            common.ExecutorStage = "docker_bootstrap"
+	ExecutorStageCreatingBuildVolumes common.ExecutorStage = "docker_creating_build_volumes"
+	ExecutorStageCreatingServices     common.ExecutorStage = "docker_creating_services"
+	ExecutorStageCreatingUserVolumes  common.ExecutorStage = "docker_creating_user_volumes"
+	ExecutorStagePullingImage         common.ExecutorStage = "docker_pulling_image"
 
-const ServiceLogOutputLimit = 64 * 1024
+	ServiceLogOutputLimit = 64 * 1024
 
-const (
 	labelServiceType = "service"
 	labelWaitType    = "wait"
-)
 
-// internalFakeTunnelHostname is an internal hostname we provide the Docker client
-// when we provide a tunnelled dialer implementation. Because we're overriding
-// the dialer, this domain should never be used by the client, but we use the
-// reserved TLD ".invalid" for safety.
-const internalFakeTunnelHostname = "http://internal.tunnel.invalid"
+	// internalFakeTunnelHostname is an internal hostname we provide the Docker client
+	// when we provide a tunnelled dialer implementation. Because we're overriding
+	// the dialer, this domain should never be used by the client, but we use the
+	// reserved TLD ".invalid" for safety.
+	internalFakeTunnelHostname = "http://internal.tunnel.invalid"
+
+	// runnerJobVarsNames is the name used to identify the all the job variables names.
+	// It is used to allow step-runner to filter these variables once the gRPC service is started
+	runnerJobVarsNames = "RUNNER_JOB_VAR_NAMES"
+)
 
 var neverRestartPolicy = container.RestartPolicy{Name: "no"}
 
@@ -91,8 +95,14 @@ type executor struct {
 	temporary        []string // IDs of containers that should be removed
 	buildContainerID string
 
-	services []*types.Container
+	services []*serviceInfo
 
+	// links used to use docker 'links' feature, which tied containers together
+	// so that their hosts would resolve.
+	//
+	// This feature is now deprecated, but we emulate it using ExtraHosts, and
+	// therefore links is now an array of "<service name>:<service ip>" that
+	// is provided to every container.
 	links []string
 
 	devices        []container.DeviceMapping
@@ -109,7 +119,19 @@ type executor struct {
 
 	projectUniqRandomizedName string
 
-	dockerConn *dockerConnection
+	dockerConn      *dockerConnection
+	dockerConnector dockerConnector
+
+	logConfig container.LogConfig
+}
+
+type dockerConnector func(ctx context.Context, options common.ExecutorPrepareOptions, executor *executor) error
+
+func (dc dockerConnector) Connect(ctx context.Context, options common.ExecutorPrepareOptions, executor *executor) error {
+	if dc == nil {
+		dc = connectDocker
+	}
+	return dc(ctx, options, executor)
 }
 
 type dockerTunnel struct {
@@ -237,7 +259,7 @@ func createDockerConnection(ctx context.Context, opts common.ExecutorPrepareOpti
 
 var version1_44 = version.Must(version.NewVersion("1.44"))
 
-func (e *executor) getServiceVariables(serviceDefinition common.Image) []string {
+func (e *executor) getServiceVariables(serviceDefinition spec.Image) []string {
 	variables := e.Build.GetAllVariables().PublicOrInternal()
 	variables = append(variables, serviceDefinition.Variables...)
 
@@ -247,15 +269,15 @@ func (e *executor) getServiceVariables(serviceDefinition common.Image) []string 
 func (e *executor) expandAndGetDockerImage(
 	imageName string,
 	allowedImages []string,
-	dockerOptions common.ImageDockerOptions,
+	dockerOptions spec.ImageDockerOptions,
 	imagePullPolicies []common.DockerPullPolicy,
-) (*types.ImageInspect, error) {
+) (*image.InspectResponse, error) {
 	imageName, err := e.expandImageName(imageName, allowedImages)
 	if err != nil {
 		return nil, err
 	}
 
-	dockerOptions.Platform = e.ExpandValue(dockerOptions.Platform)
+	dockerOptions = dockerOptions.Expand(e.Build.GetAllVariables())
 
 	image, err := e.pullManager.GetDockerImage(imageName, dockerOptions, imagePullPolicies)
 	if err != nil {
@@ -265,7 +287,7 @@ func (e *executor) expandAndGetDockerImage(
 	return image, nil
 }
 
-func (e *executor) getHelperImage() (*types.ImageInspect, error) {
+func (e *executor) getHelperImage() (*image.InspectResponse, error) {
 	if imageNameFromConfig := e.ExpandValue(e.Config.Docker.HelperImage); imageNameFromConfig != "" {
 		e.BuildLogger.Debugln(
 			"Pull configured helper_image for predefined container instead of import bundled image",
@@ -275,7 +297,7 @@ func (e *executor) getHelperImage() (*types.ImageInspect, error) {
 
 		e.BuildLogger.Println("Using helper image: ", imageNameFromConfig, " (overridden, default would be ", e.helperImageInfo, ")")
 
-		return e.pullManager.GetDockerImage(imageNameFromConfig, common.ImageDockerOptions{}, nil)
+		return e.pullManager.GetDockerImage(imageNameFromConfig, spec.ImageDockerOptions{}, nil)
 	}
 
 	e.BuildLogger.Debugln(fmt.Sprintf("Looking for prebuilt image %s...", e.helperImageInfo))
@@ -294,10 +316,10 @@ func (e *executor) getHelperImage() (*types.ImageInspect, error) {
 
 	// Fall back to getting image from registry
 	e.BuildLogger.Debugln(fmt.Sprintf("Loading image form registry: %s", e.helperImageInfo))
-	return e.pullManager.GetDockerImage(e.helperImageInfo.String(), common.ImageDockerOptions{}, nil)
+	return e.pullManager.GetDockerImage(e.helperImageInfo.String(), spec.ImageDockerOptions{}, nil)
 }
 
-func (e *executor) getLocalHelperImage() *types.ImageInspect {
+func (e *executor) getLocalHelperImage() *image.InspectResponse {
 	if e.helperImageInfo.Prebuilt == "" {
 		return nil
 	}
@@ -310,16 +332,17 @@ func (e *executor) getLocalHelperImage() *types.ImageInspect {
 	return image
 }
 
-func (e *executor) getBuildImage() (*types.ImageInspect, error) {
+func (e *executor) getBuildImage() (*image.InspectResponse, error) {
 	imageName, err := e.expandImageName(e.Build.Image.Name, []string{})
 	if err != nil {
 		return nil, err
 	}
 
+	dockerOptions := e.Build.Image.ExecutorOptions.Docker.Expand(e.Build.GetAllVariables())
 	imagePullPolicies := e.Build.Image.PullPolicies
 
 	// Fetch image
-	image, err := e.pullManager.GetDockerImage(imageName, e.Build.Image.ExecutorOptions.Docker, imagePullPolicies)
+	image, err := e.pullManager.GetDockerImage(imageName, dockerOptions, imagePullPolicies)
 	if err != nil {
 		return nil, err
 	}
@@ -327,8 +350,8 @@ func (e *executor) getBuildImage() (*types.ImageInspect, error) {
 	return image, nil
 }
 
-func fakeContainer(id string, names ...string) *types.Container {
-	return &types.Container{ID: id, Names: names}
+func fakeContainer(id string, names ...string) *container.Summary {
+	return &container.Summary{ID: id, Names: names}
 }
 
 func (e *executor) parseDeviceString(deviceString string) (device container.DeviceMapping, err error) {
@@ -336,8 +359,7 @@ func (e *executor) parseDeviceString(deviceString string) (device container.Devi
 	parts := strings.Split(deviceString, ":")
 
 	if len(parts) > 3 {
-		err = fmt.Errorf("too many colons")
-		return
+		return device, fmt.Errorf("too many colons")
 	}
 
 	device.PathOnHost = parts[0]
@@ -358,7 +380,7 @@ func (e *executor) parseDeviceString(deviceString string) (device container.Devi
 		device.CgroupPermissions = "rwm"
 	}
 
-	return
+	return device, err
 }
 
 func (e *executor) bindDevices() (err error) {
@@ -413,16 +435,16 @@ func isInAllowedPrivilegedImages(image string, allowedPrivilegedImages []string)
 	return false
 }
 
-func (e *executor) isInPrivilegedServiceList(serviceDefinition common.Image) bool {
+func (e *executor) isInPrivilegedServiceList(serviceDefinition spec.Image) bool {
 	return isInAllowedPrivilegedImages(serviceDefinition.Name, e.Config.Docker.AllowedPrivilegedServices)
 }
 
 func (e *executor) createService(
 	serviceIndex int,
 	service, version, image string,
-	definition common.Image,
+	definition spec.Image,
 	linkNames []string,
-) (*types.Container, error) {
+) (*serviceInfo, error) {
 	if service == "" {
 		return nil, common.MakeBuildError("invalid service image name: %s", definition.Name)
 	}
@@ -438,8 +460,10 @@ func (e *executor) createService(
 		serviceName = fmt.Sprintf("%s:%s...", service, version) // service:version
 	}
 
+	dockerOptions := definition.ExecutorOptions.Docker.Expand(e.Build.GetAllVariables())
+
 	e.BuildLogger.Println("Starting service", serviceName)
-	serviceImage, err := e.pullManager.GetDockerImage(image, definition.ExecutorOptions.Docker, definition.PullPolicies)
+	serviceImage, err := e.pullManager.GetDockerImage(image, dockerOptions, definition.PullPolicies)
 	if err != nil {
 		return nil, err
 	}
@@ -483,10 +507,20 @@ func (e *executor) createService(
 		return nil, err
 	}
 
-	return fakeContainer(resp.ID, containerName), nil
+	ip, ports, err := e.getContainerIPAndExposedPorts(resp.ID)
+	if err != nil {
+		return nil, fmt.Errorf("getting exposed ports: %w", err)
+	}
+
+	return &serviceInfo{
+		ID:    resp.ID,
+		Name:  containerName,
+		IP:    ip,
+		Ports: ports,
+	}, nil
 }
 
-func platformForImage(image *types.ImageInspect, opts common.ImageExecutorOptions) *v1.Platform {
+func platformForImage(image *image.InspectResponse, opts spec.ImageExecutorOptions) *v1.Platform {
 	if image == nil || opts.Docker.Platform == "" {
 		return nil
 	}
@@ -522,7 +556,7 @@ func (e *executor) createHostConfigForService(imageIsPrivileged bool, devices []
 			Memory:            e.Config.Docker.GetServiceMemory(),
 			MemorySwap:        e.Config.Docker.GetServiceMemorySwap(),
 			MemoryReservation: e.Config.Docker.GetServiceMemoryReservation(),
-			CgroupParent:      e.Config.Docker.ServiceCgroupParent,
+			CgroupParent:      e.getServiceCgroupParent(),
 			CpusetCpus:        e.Config.Docker.ServiceCPUSetCPUs,
 			CPUShares:         e.Config.Docker.ServiceCPUShares,
 			NanoCPUs:          nanoCPUs,
@@ -541,16 +575,14 @@ func (e *executor) createHostConfigForService(imageIsPrivileged bool, devices []
 		Binds:         e.volumesManager.Binds(),
 		ShmSize:       e.Config.Docker.ShmSize,
 		Tmpfs:         e.Config.Docker.ServicesTmpfs,
-		LogConfig: container.LogConfig{
-			Type: "json-file",
-		},
-		Init: useInit,
+		LogConfig:     e.logConfig,
+		Init:          useInit,
 	}, nil
 }
 
 func (e *executor) createServiceContainerConfig(
 	service, version, serviceImageID string,
-	definition common.Image,
+	definition spec.Image,
 ) *container.Config {
 	labels := e.prepareContainerLabels(map[string]string{
 		"type":            labelServiceType,
@@ -579,7 +611,7 @@ func (e *executor) createServiceContainerConfig(
 		config.Cmd = definition.Command
 	}
 	config.Entrypoint = e.overwriteEntrypoint(&definition)
-	config.User = string(definition.ExecutorOptions.Docker.User)
+	config.User = string(definition.ExecutorOptions.Docker.Expand(e.Build.GetAllVariables()).User)
 
 	return config
 }
@@ -714,12 +746,12 @@ func (e *executor) cleanupNetwork(ctx context.Context) error {
 	return e.networksManager.Cleanup(ctx)
 }
 
-func (e *executor) isInPrivilegedImageList(imageDefinition common.Image) bool {
+func (e *executor) isInPrivilegedImageList(imageDefinition spec.Image) bool {
 	return isInAllowedPrivilegedImages(imageDefinition.Name, e.Config.Docker.AllowedPrivilegedImages)
 }
 
 type containerConfigurator interface {
-	ContainerConfig(image *types.ImageInspect) (*container.Config, error)
+	ContainerConfig(image *image.InspectResponse) (*container.Config, error)
 	HostConfig() (*container.HostConfig, error)
 	NetworkConfig(aliases []string) *network.NetworkingConfig
 }
@@ -727,7 +759,7 @@ type containerConfigurator interface {
 type defaultContainerConfigurator struct {
 	e                     *executor
 	containerType         string
-	imageDefinition       common.Image
+	imageDefinition       spec.Image
 	cmd                   []string
 	allowedInternalImages []string
 }
@@ -737,7 +769,7 @@ var _ containerConfigurator = &defaultContainerConfigurator{}
 func newDefaultContainerConfigurator(
 	e *executor,
 	containerType string,
-	imageDefinition common.Image,
+	imageDefinition spec.Image,
 	cmd,
 	allowedInternalImages []string,
 ) *defaultContainerConfigurator {
@@ -750,7 +782,7 @@ func newDefaultContainerConfigurator(
 	}
 }
 
-func (c *defaultContainerConfigurator) ContainerConfig(image *types.ImageInspect) (*container.Config, error) {
+func (c *defaultContainerConfigurator) ContainerConfig(image *image.InspectResponse) (*container.Config, error) {
 	hostname := c.e.Config.Docker.Hostname
 	if hostname == "" {
 		hostname = c.e.Build.ProjectUniqueName()
@@ -778,10 +810,10 @@ func (c *defaultContainerConfigurator) NetworkConfig(aliases []string) *network.
 
 func (e *executor) createContainer(
 	containerType string,
-	imageDefinition common.Image,
+	imageDefinition spec.Image,
 	allowedInternalImages []string,
 	cfgTor containerConfigurator,
-) (*types.ContainerJSON, error) {
+) (*container.InspectResponse, error) {
 	if e.volumesManager == nil {
 		return nil, errVolumesManagerUndefined
 	}
@@ -835,27 +867,19 @@ func (e *executor) createContainer(
 	return &inspect, err
 }
 
-// addStepRunnerToPath adds the step-runner's path (stepRunnerBinaryPath) to the specific environment's PATH variable.
-func addStepRunnerToPath(env []string) []string {
-	res := []string{}
-	for _, e := range env {
-		if strings.HasPrefix(e, "PATH=") {
-			res = append(res, e+":"+stepRunnerBinaryPath)
-		} else {
-			res = append(res, e)
-		}
-	}
-	return res
-}
-
 func (e *executor) createContainerConfig(
 	containerType string,
-	imageDefinition common.Image,
-	image *types.ImageInspect,
+	imageDefinition spec.Image,
+	image *image.InspectResponse,
 	hostname string,
 	cmd []string,
 ) (*container.Config, error) {
 	labels := e.prepareContainerLabels(map[string]string{"type": containerType})
+	jobVars, err := e.prepareContainerEnvVariables()
+	if err != nil {
+		return nil, fmt.Errorf("setting job variables: %w", err)
+	}
+
 	config := &container.Config{
 		Image:        image.ID,
 		Hostname:     hostname,
@@ -867,27 +891,26 @@ func (e *executor) createContainerConfig(
 		AttachStderr: true,
 		OpenStdin:    true,
 		StdinOnce:    true,
-		Env:          e.Build.GetAllVariables().StringList(),
+		Entrypoint:   e.overwriteEntrypoint(&imageDefinition),
+		Env:          jobVars.StringList(),
 	}
 
-	// user config should only be set in build containers
+	//nolint:nestif
 	if containerType == buildContainerType {
+		if e.Build.UseNativeSteps() {
+			config.Cmd = append([]string{bootstrappedBinary, "steps", "serve"}, config.Cmd...)
+
+			// Environment variables interferes with steps. Given this situation, when
+			// native steps are enabled, we no longer add the env vars to the container.
+			config.Env = nil
+		}
+
+		// user config should only be set in build containers
 		if user, err := e.getBuildContainerUser(imageDefinition); err != nil {
 			return nil, err
 		} else {
 			config.User = user
 		}
-	}
-
-	// only allow entrypoint overwriting if steps is not enabled OR this is the helper container.
-	if containerType == predefinedContainerType || !e.Build.UseNativeSteps() {
-		config.Entrypoint = e.overwriteEntrypoint(&imageDefinition)
-	}
-
-	if containerType == buildContainerType && e.Build.UseNativeSteps() {
-		// Set the build container's environment to the build IMAGE's environment with the step-runner binary path
-		// appended to PATH.
-		config.Env = addStepRunnerToPath(image.Config.Env)
 	}
 
 	// setting a container's mac-address changed in API version 1.44
@@ -899,11 +922,58 @@ func (e *executor) createContainerConfig(
 	return config, nil
 }
 
-func (e *executor) getBuildContainerUser(imageDefinition common.Image) (string, error) {
+// prepareContainerEnvVariables prepares the environment variables for the build container.
+// When native steps are enabled, it compresses the list of job variable names and adds them
+// to the environment as RUNNER_JOB_VAR_NAMES. This allows step-runner to identify and filter
+// out job variables from the OS environment, preventing environment variable size limit issues.
+//
+// The variable names are gzip-compressed to minimize the size of the RUNNER_JOB_VAR_NAMES
+// environment variable itself, which is important on systems with strict environment limits
+// (particularly Windows).
+//
+// For non-native step builds, the function returns the variables unchanged since step-runner
+// filtering is not needed.
+func (e *executor) prepareContainerEnvVariables() (spec.Variables, error) {
+	vars := e.Build.GetAllVariables()
+
+	if !e.Build.UseNativeSteps() {
+		return vars, nil
+	}
+
+	names := vars.GetAllVariableNames()
+	compressedVarNames, err := gzipString(names)
+	if err != nil {
+		return nil, fmt.Errorf("job variables names compression failed: %w", err)
+	}
+
+	v := append([]spec.Variable{}, vars...)
+	v = append(v, spec.Variable{
+		Key:   runnerJobVarsNames,
+		Value: compressedVarNames,
+	})
+
+	return v, nil
+}
+
+// gzipString compresses a string and returns the compressed string.
+func gzipString(src string) (string, error) {
+	var b bytes.Buffer
+	gz := gzip.NewWriter(&b)
+	if _, err := gz.Write([]byte(src)); err != nil {
+		return "", fmt.Errorf("writing to gzip writer: %w", err)
+	}
+	if err := gz.Close(); err != nil {
+		return "", fmt.Errorf("closing gzip writer: %w", err)
+	}
+
+	return base64.StdEncoding.EncodeToString(b.Bytes()), nil
+}
+
+func (e *executor) getBuildContainerUser(imageDefinition spec.Image) (string, error) {
 	// runner config takes precedence
 	user := e.Config.Docker.User
 	if user == "" {
-		user = string(imageDefinition.ExecutorOptions.Docker.User)
+		user = string(imageDefinition.ExecutorOptions.Docker.Expand(e.Build.GetAllVariables()).User)
 	}
 
 	if !e.Config.Docker.IsUserAllowed(user) {
@@ -912,6 +982,22 @@ func (e *executor) getBuildContainerUser(imageDefinition common.Image) (string, 
 	}
 
 	return user, nil
+}
+
+// getCgroupParent returns the cgroup parent for build containers
+func (e *executor) getCgroupParent() string {
+	if path := e.Config.GetSlotCgroupPath(e.Build.ExecutorData); path != "" {
+		return path
+	}
+	return e.Config.Docker.CgroupParent
+}
+
+// getServiceCgroupParent returns the cgroup parent for service containers
+func (e *executor) getServiceCgroupParent() string {
+	if path := e.Config.GetServiceSlotCgroupPath(e.Build.ExecutorData); path != "" {
+		return path
+	}
+	return e.Config.Docker.ServiceCgroupParent
 }
 
 func (e *executor) createHostConfig(isBuildContainer, imageIsPrivileged bool) (*container.HostConfig, error) {
@@ -942,7 +1028,7 @@ func (e *executor) createHostConfig(isBuildContainer, imageIsPrivileged bool) (*
 			Memory:            e.Config.Docker.GetMemory(),
 			MemorySwap:        e.Config.Docker.GetMemorySwap(),
 			MemoryReservation: e.Config.Docker.GetMemoryReservation(),
-			CgroupParent:      e.Config.Docker.CgroupParent,
+			CgroupParent:      e.getCgroupParent(),
 			CpusetCpus:        e.Config.Docker.CPUSetCPUs,
 			CpusetMems:        e.Config.Docker.CPUSetMems,
 			CPUShares:         e.Config.Docker.CPUShares,
@@ -963,36 +1049,25 @@ func (e *executor) createHostConfig(isBuildContainer, imageIsPrivileged bool) (*
 		CapDrop:       e.Config.Docker.CapDrop,
 		SecurityOpt:   e.Config.Docker.SecurityOpt,
 		RestartPolicy: neverRestartPolicy,
-		ExtraHosts:    e.Config.Docker.ExtraHosts,
+		ExtraHosts:    append(e.Config.Docker.ExtraHosts, e.links...),
 		NetworkMode:   e.networkMode,
 		IpcMode:       container.IpcMode(e.Config.Docker.IpcMode),
-		Links:         append(e.Config.Docker.Links, e.links...),
+		Links:         e.Config.Docker.Links,
 		Binds:         e.volumesManager.Binds(),
 		OomScoreAdj:   e.Config.Docker.OomScoreAdjust,
 		ShmSize:       e.Config.Docker.ShmSize,
 		Isolation:     isolation,
 		VolumeDriver:  e.Config.Docker.VolumeDriver,
 		VolumesFrom:   e.Config.Docker.VolumesFrom,
-		LogConfig: container.LogConfig{
-			Type: "json-file",
-		},
-		Tmpfs:   e.Config.Docker.Tmpfs,
-		Sysctls: e.Config.Docker.SysCtls,
-		Init:    useInit,
+		LogConfig:     e.logConfig,
+		Tmpfs:         e.Config.Docker.Tmpfs,
+		Sysctls:       e.Config.Docker.SysCtls,
+		Init:          useInit,
 	}, nil
 }
 
 func (e *executor) startAndWatchContainer(ctx context.Context, id string, input io.Reader) error {
 	dockerExec := exec.NewDocker(e.Context, e.dockerConn, e.waiter, e.Build.Log())
-
-	// Use stepsDocker exec implementation if steps is enabled and this is the build container.
-	if id == e.buildContainerID && e.Build.UseNativeSteps() {
-		request, err := steps.NewRequest(e.Build)
-		if err != nil {
-			return common.MakeBuildError("creating steps request: %w", err)
-		}
-		dockerExec = exec.NewStepsDocker(e.Context, e.dockerConn, e.waiter, e.Build.Log(), request)
-	}
 
 	stdout := e.BuildLogger.Stream(buildlogger.StreamWorkLevel, buildlogger.Stdout)
 	defer stdout.Close()
@@ -1031,7 +1106,7 @@ func (e *executor) removeContainer(ctx context.Context, id string) error {
 	e.disconnectNetwork(ctx, id)
 
 	options := container.RemoveOptions{
-		RemoveVolumes: true,
+		RemoveVolumes: !e.Config.Docker.VolumeKeep,
 		Force:         true,
 	}
 
@@ -1120,7 +1195,7 @@ func (e *executor) expandImageName(imageName string, allowedInternalImages []str
 	return defaultDockerImage, nil
 }
 
-func (e *executor) overwriteEntrypoint(image *common.Image) []string {
+func (e *executor) overwriteEntrypoint(image *spec.Image) []string {
 	if len(image.Entrypoint) > 0 {
 		if !e.Config.Docker.DisableEntrypointOverwrite {
 			return image.Entrypoint
@@ -1132,7 +1207,7 @@ func (e *executor) overwriteEntrypoint(image *common.Image) []string {
 	return nil
 }
 
-func (e *executor) connectDocker(ctx context.Context, options common.ExecutorPrepareOptions) error {
+func connectDocker(ctx context.Context, options common.ExecutorPrepareOptions, e *executor) error {
 	_ = e.dockerConn.Close()
 
 	dockerConnection, err := createDockerConnection(ctx, options, e)
@@ -1247,7 +1322,7 @@ func (e *executor) createDependencies() error {
 		e.createVolumesManager,
 		e.createVolumes,
 		e.createBuildVolume,
-		e.createStepRunnerVolume,
+		e.bootstrap,
 		e.createServices,
 	}
 
@@ -1271,14 +1346,6 @@ func (e *executor) createVolumes() error {
 
 	for _, volume := range e.Config.Docker.Volumes {
 		err := e.volumesManager.Create(e.Context, volume)
-		if errors.Is(err, volumes.ErrCacheVolumesDisabled) {
-			e.BuildLogger.Warningln(fmt.Sprintf(
-				"Container based cache volumes creation is disabled. Will not create volume for %q",
-				volume,
-			))
-			continue
-		}
-
 		if err != nil {
 			return err
 		}
@@ -1304,10 +1371,6 @@ func (e *executor) createBuildVolume() error {
 		if err == nil {
 			return nil
 		}
-
-		if errors.Is(err, volumes.ErrCacheVolumesDisabled) {
-			err = e.volumesManager.CreateTemporary(e.Context, jobsDir)
-		}
 	} else {
 		err = e.volumesManager.CreateTemporary(e.Context, jobsDir)
 	}
@@ -1322,21 +1385,6 @@ func (e *executor) createBuildVolume() error {
 	return nil
 }
 
-func (e *executor) createStepRunnerVolume() error {
-	if !e.Build.UseNativeSteps() {
-		return nil
-	}
-
-	e.SetCurrentStage(ExecutorStageCreatingStepRunnerVolume)
-	e.BuildLogger.Debugln("Creating step-runner volume...")
-
-	if e.volumesManager == nil {
-		return errVolumesManagerUndefined
-	}
-
-	return e.volumesManager.CreateTemporary(e.Context, stepRunnerBinaryPath)
-}
-
 func (e *executor) Prepare(options common.ExecutorPrepareOptions) error {
 	e.SetCurrentStage(ExecutorStagePrepare)
 
@@ -1346,7 +1394,16 @@ func (e *executor) Prepare(options common.ExecutorPrepareOptions) error {
 
 	e.AbstractExecutor.PrepareConfiguration(options)
 
-	err := e.connectDocker(e.Context, options)
+	var err error
+	e.logConfig, err = options.Config.Docker.GetLogConfig()
+	if err != nil {
+		return &common.BuildError{
+			Inner:         fmt.Errorf("creating docker log configuration: %w", err),
+			FailureReason: common.RunnerSystemFailure,
+		}
+	}
+
+	err = e.dockerConnector.Connect(e.Context, options, e)
 	if err != nil {
 		return err
 	}
@@ -1379,6 +1436,10 @@ func (e *executor) Prepare(options common.ExecutorPrepareOptions) error {
 	}
 
 	e.BuildLogger.Println("Using Docker executor with image", imageName, "...")
+
+	if e.Config.Docker.VolumeKeep {
+		e.BuildLogger.Warningln("volume_keep is enabled: Docker volumes will not be removed after job completion and may accumulate on disk")
+	}
 
 	err = e.createDependencies()
 	if err != nil {
@@ -1438,6 +1499,7 @@ func (e *executor) prepareHelperImage() (helperimage.Info, error) {
 		Shell:         e.Config.Shell,
 		Flavor:        e.ExpandValue(e.Config.Docker.HelperImageFlavor),
 		ProxyExec:     e.Config.IsProxyExec(),
+		Concrete:      e.Build.IsFeatureFlagOn(featureflags.UseConcrete),
 	})
 }
 
@@ -1599,19 +1661,20 @@ func (e *executor) cleanupVolume(ctx context.Context) error {
 	return nil
 }
 
-func (e *executor) createHostConfigForServiceHealthCheck(service *types.Container) *container.HostConfig {
-	var legacyLinks []string
-	if e.networkMode.UserDefined() == "" {
-		legacyLinks = append(legacyLinks, service.Names[0]+":service")
+func (e *executor) createHostConfigForServiceHealthCheck(service *serviceInfo) *container.HostConfig {
+	var extraHosts []string
+
+	// we only get a service IP from the default network, for other networks, Docker
+	// already provides DNS entries
+	for _, ip := range service.IP {
+		extraHosts = []string{service.ID[:min(12, len(service.ID))] + ":" + ip}
 	}
 
 	return &container.HostConfig{
 		RestartPolicy: neverRestartPolicy,
-		Links:         legacyLinks,
+		ExtraHosts:    extraHosts,
 		NetworkMode:   e.networkMode,
-		LogConfig: container.LogConfig{
-			Type: "json-file",
-		},
+		LogConfig:     e.logConfig,
 	}
 }
 
@@ -1628,32 +1691,55 @@ func (e *executor) createHostConfigForServiceHealthCheck(service *types.Containe
 // The legacy container links (https://docs.docker.com/network/links/) network
 // feature is deprecated. When we remove support for links, the healthcheck
 // system can be updated to no longer rely on environment variables
-func (e *executor) addServiceHealthCheckEnvironment(service *types.Container) ([]string, error) {
+func (e *executor) addServiceHealthCheckEnvironment(service *serviceInfo) ([]string, error) {
 	environment := []string{}
 
-	if e.networkMode.UserDefined() != "" {
-		environment = append(environment, "WAIT_FOR_SERVICE_TCP_ADDR="+service.ID[:12])
-		ports, err := e.getContainerExposedPorts(service)
-		if err != nil {
-			return nil, fmt.Errorf("get container exposed ports: %w", err)
-		}
-		if len(ports) == 0 {
-			return nil, fmt.Errorf("service %q has no exposed ports", service.Names[0])
-		}
+	if len(service.Ports) == 0 {
+		return environment, fmt.Errorf("service %q has no exposed ports", service.Name)
+	}
 
-		for _, port := range ports {
-			environment = append(environment, fmt.Sprintf("WAIT_FOR_SERVICE_%d_TCP_PORT=%d", port, port))
-		}
+	environment = append(environment, "WAIT_FOR_SERVICE_TCP_ADDR="+service.ID[:12])
+	for _, port := range service.Ports {
+		environment = append(environment, fmt.Sprintf("WAIT_FOR_SERVICE_%d_TCP_PORT=%d", port, port))
 	}
 
 	return environment, nil
 }
 
 //nolint:gocognit
-func (e *executor) getContainerExposedPorts(container *types.Container) ([]int, error) {
-	inspect, err := e.dockerConn.ContainerInspect(e.Context, container.ID)
-	if err != nil {
-		return nil, err
+func (e *executor) getContainerIPAndExposedPorts(id string) ([]string, []int, error) {
+	// We either wait for the user's provided timeout, or our default, whichever is larger.
+	//
+	// The reason we don't wait for the smaller timeout is because users often set WaitForServicesTimeout=-1,
+	// or a low number, to indicate they want to skip the healthcheck. In this scenario, we're not using
+	// it for the healthcheck, but the wait for the container to come up.
+	timeout := max(e.Config.Docker.WaitForServicesTimeout, common.DefaultWaitForServicesTimeout)
+
+	var inspect container.InspectResponse
+	start := time.Now()
+	for {
+		if time.Since(start) > time.Duration(timeout)*time.Second {
+			return nil, nil, fmt.Errorf("service failed to start after %v", time.Since(start))
+		}
+
+		var err error
+		inspect, err = e.dockerConn.ContainerInspect(e.Context, id)
+		if err != nil {
+			return nil, nil, err
+		}
+
+		if inspect.State.Status != container.StateCreated {
+			break
+		}
+		time.Sleep(time.Second)
+	}
+
+	var ip []string
+	if inspect.NetworkSettings.IPAddress != "" { //nolint:staticcheck
+		ip = append(ip, inspect.NetworkSettings.IPAddress) //nolint:staticcheck
+	}
+	if inspect.NetworkSettings.GlobalIPv6Address != "" { //nolint:staticcheck
+		ip = append(ip, inspect.NetworkSettings.GlobalIPv6Address) //nolint:staticcheck
 	}
 
 	for _, env := range inspect.Config.Env {
@@ -1665,10 +1751,10 @@ func (e *executor) getContainerExposedPorts(container *types.Container) ([]int, 
 		if strings.EqualFold(key, "HEALTHCHECK_TCP_PORT") {
 			port, err := strconv.ParseInt(val, 10, 32)
 			if err != nil {
-				return nil, fmt.Errorf("invalid health check tcp port: %v", val)
+				return nil, nil, fmt.Errorf("invalid health check tcp port: %v", val)
 			}
 
-			return []int{int(port)}, nil
+			return ip, []int{int(port)}, nil
 		}
 	}
 
@@ -1688,7 +1774,7 @@ func (e *executor) getContainerExposedPorts(container *types.Container) ([]int, 
 
 	sort.Ints(ports)
 
-	return ports, nil
+	return ip, ports, nil
 }
 
 func (e *executor) readContainerLogs(containerID string) string {

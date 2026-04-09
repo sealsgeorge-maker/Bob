@@ -1,7 +1,7 @@
 ---
 stage: Verify
 group: Runner Core
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
 title: Contribute to GitLab Runner development
 ---
 
@@ -14,7 +14,7 @@ For developing GitLab Runner in instance executor mode (1), the only setup requi
 For developing GitLab Runner in Manager and Helper mode (2), setup also requires a Docker build environment.
 Additionally, running the Manager or Helper in Kubernetes requires a working cluster.
 
-The following instructions setup your Go environment using `asdf` to manage the Go version. If you already have this or otherwise know what you're doing, you can skip step 2 ("Install dependencies and Go runtime").
+The following instructions setup your Go environment using `mise` to manage the Go version. If you already have this or otherwise know what you're doing, you can skip step 2 ("Install dependencies and Go runtime").
 
 In order to provide Docker and Kubernetes locally Step 3 has you setting Rancher Desktop. If you don't need one or both you can skip step 3 ("Install Rancher Desktop") or just disable `k3s` (Kubernetes) in Rancher Desktop.
 
@@ -56,19 +56,16 @@ go work use fleeting-plugin-googlecompute
 
 ## 2. Install dependencies and Go runtime
 
-The GitLab Runner project uses [`asdf`](https://asdf-vm.com/) to manage dependencies.
-The simplest way to get your development environment setup is to use `asdf`.
+The GitLab Runner project uses [`mise`](https://mise.jdx.dev/) to manage dependencies.
+The simplest way to get your development environment setup is to use `mise`.
 
 {{< tabs >}}
 
-{{< tab title="asdf" >}}
+{{< tab title="mise" >}}
 
 ```shell
 cd gitlab-runner
-asdf plugin add golang
-asdf plugin add vale
-asdf plugin add yq
-asdf install
+mise install
 ```
 
 {{< /tab >}}
@@ -77,7 +74,7 @@ asdf install
 
 ```shell
 sudo apt-get install -y mercurial git-core wget make build-essential
-wget https://storage.googleapis.com/golang/go1.24.6.linux-amd64.tar.gz
+wget https://storage.googleapis.com/golang/go1.25.7.linux-amd64.tar.gz
 sudo tar -C /usr/local -xzf go*-*.tar.gz
 export PATH="$(go env GOBIN):$PATH"
 YQ_BINARY="yq_$(go env GOHOSTOS)_$(go env GOHOSTARCH).tar.gz"
@@ -92,7 +89,7 @@ sudo tar -C /usr/local -xzf ${YQ_BINARY}.tar.gz
 ```shell
 sudo yum install mercurial wget make
 sudo yum groupinstall 'Development Tools'
-wget https://storage.googleapis.com/golang/go1.24.6.linux-amd64.tar.gz
+wget https://storage.googleapis.com/golang/go1.25.7.linux-amd64.tar.gz
 sudo tar -C /usr/local -xzf go*-*.tar.gz
 export PATH="$(go env GOBIN):$PATH"
 YQ_BINARY="yq_$(go env GOHOSTOS)_$(go env GOHOSTARCH).tar.gz"
@@ -107,7 +104,7 @@ sudo tar -C /usr/local -xzf ${YQ_BINARY}.tar.gz
 Using binary package:
 
 ```shell
-wget https://storage.googleapis.com/golang/go1.24.6.darwin-amd64.tar.gz
+wget https://storage.googleapis.com/golang/go1.25.7.darwin-amd64.tar.gz
 sudo tar -C /usr/local -xzf go*-*.tar.gz
 export PATH="$(go env GOBIN):$PATH"
 YQ_BINARY="yq_$(go env GOHOSTOS)_$(go env GOHOSTARCH).tar.gz"
@@ -118,7 +115,7 @@ sudo tar -C /usr/local -xzf ${YQ_BINARY}.tar.gz
 Using installation package:
 
 ```shell
-wget https://storage.googleapis.com/golang/go1.24.6.darwin-amd64.pkg
+wget https://storage.googleapis.com/golang/go1.25.7.darwin-amd64.pkg
 open go*-*.pkg
 export PATH="$(go env GOBIN):$PATH"
 YQ_BINARY="yq_$(go env GOHOSTOS)_$(go env GOHOSTARCH).tar.gz"
@@ -131,7 +128,7 @@ sudo tar -C /usr/local -xzf ${YQ_BINARY}.tar.gz
 {{< tab title="FreeBSD" >}}
 
 ```shell
-pkg install go-1.24.4 gmake git mercurial
+pkg install go-1.25.7 gmake git mercurial
 export PATH="$(go env GOBIN):$PATH"
 YQ_BINARY="yq_$(go env GOHOSTOS)_$(go env GOHOSTARCH).tar.gz"
 wget https://github.com/mikefarah/yq/releases/download/latest/${YQ_BINARY}.tar.gz
@@ -157,7 +154,7 @@ To install Rancher Desktop, follow the
 
 ```shell
 make deps
-asdf reshim
+mise reshim
 ```
 
 **For FreeBSD use `gmake deps`**
@@ -227,10 +224,10 @@ cd cmd/fleeting-plugin-aws/
 go install
 ```
 
-If you manage go versions with asdf, run this command after the binary generates:
+If you manage go versions with mise, run this command after the binary generates:
 
 ```shell
-asdf reshim
+mise reshim
 ```
 
 #### Use the plugin
@@ -351,11 +348,8 @@ go test -ldflags "$(make print_test_ldflags)" -run TestDockerCommandBuildCancel 
 Currently, GoLand doesn't support dynamic Go tool arguments, so you'll need to run `make print_ldflags` first
 and then paste it in the configuration.
 
-{{< alert type="note" >}}
-
-To use the debugger, make sure to remove the last two flags (`-s -w`).
-
-{{< /alert >}}
+> [!note]
+> To use the debugger, make sure to remove the last two flags (`-s -w`).
 
 ### Local Docker images for runner and helper
 
@@ -462,6 +456,26 @@ and [integration tests](https://en.wikipedia.org/wiki/Integration_testing) in th
 
 To test the state of the build directives in test files, `make check_test_directives` can be used.
 
+### Running shell integration tests with custom credentials
+
+Some shell integration tests interact with GitLab.com repositories and require authentication.
+By default, these tests use `gitlab-ci-token` as the username. To run these tests locally with
+your own credentials, override the username using environment variables:
+
+```shell
+export GITLAB_TEST_USERNAME="your-username"
+export GITLAB_TEST_TOKEN="your-personal-access-token"
+```
+
+For example, to run the `TestGitIncludePaths` test:
+
+```shell
+go test -count=1 -v -run TestGitIncludePaths --tags=integration ./executors/shell
+```
+
+If you don't set the environment variables, the tests default to `gitlab-ci-token`,
+maintaining backward compatibility with CI/CD pipelines.
+
 ## Developing for Windows on a non-windows environment
 
 We provide a [Vagrantfile](https://gitlab.com/gitlab-org/gitlab-runner/-/blob/main/Vagrantfile)
@@ -502,4 +516,4 @@ you can use `cd $Env:RUNNER_SRC`.
 
 1. [Reviewing GitLab Runner merge requests](reviewing-gitlab-runner.md)
 1. [Add support for new Windows Version](add-windows-version.md)
-1. [Runner Group - Team Resources](https://handbook.gitlab.com/handbook/engineering/devops/ops/verify/runner/team-resources/#overview)
+1. [Runner Group - Team Resources](https://handbook.gitlab.com/handbook/engineering/devops/runner/team-resources/#overview)

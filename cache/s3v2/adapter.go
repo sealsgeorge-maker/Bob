@@ -11,12 +11,12 @@ import (
 	"github.com/sirupsen/logrus"
 
 	"gitlab.com/gitlab-org/gitlab-runner/cache"
-	"gitlab.com/gitlab-org/gitlab-runner/common"
+	"gitlab.com/gitlab-org/gitlab-runner/cache/cacheconfig"
 )
 
 type s3Adapter struct {
 	timeout    time.Duration
-	config     *common.CacheS3Config
+	config     *cacheconfig.CacheS3Config
 	objectName string
 	client     s3Presigner
 	metadata   map[string]string
@@ -24,6 +24,16 @@ type s3Adapter struct {
 
 func (a *s3Adapter) GetDownloadURL(ctx context.Context) cache.PresignedURL {
 	presignedURL, err := a.presignURL(ctx, http.MethodGet)
+	if err != nil {
+		logrus.WithError(err).Error("error while generating S3 pre-signed URL")
+		return cache.PresignedURL{}
+	}
+
+	return presignedURL
+}
+
+func (a *s3Adapter) GetHeadURL(ctx context.Context) cache.PresignedURL {
+	presignedURL, err := a.presignURL(ctx, http.MethodHead)
 	if err != nil {
 		logrus.WithError(err).Error("error while generating S3 pre-signed URL")
 		return cache.PresignedURL{}
@@ -150,7 +160,7 @@ func (a *s3Adapter) presignURL(ctx context.Context, method string) (cache.Presig
 	return a.client.PresignURL(ctx, method, a.config.BucketName, a.objectName, a.metadata, a.timeout)
 }
 
-func New(config *common.CacheConfig, timeout time.Duration, objectName string) (cache.Adapter, error) {
+func New(config *cacheconfig.Config, timeout time.Duration, objectName string) (cache.Adapter, error) {
 	s3Config := config.S3
 	if s3Config == nil {
 		return nil, fmt.Errorf("missing S3 configuration")
@@ -176,4 +186,10 @@ func init() {
 	if err != nil {
 		panic(err)
 	}
+	cache.RegisterCollector(assumeRoleInFlight)
+	cache.RegisterCollector(assumeRoleWaitDuration)
+	cache.RegisterCollector(assumeRoleCallDuration)
+	cache.RegisterCollector(assumeRoleCredCacheHits)
+	cache.RegisterCollector(assumeRoleCredCacheMisses)
+	cache.RegisterCollector(assumeRoleCredCacheEntries)
 }

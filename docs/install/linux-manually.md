@@ -1,7 +1,8 @@
 ---
 stage: Verify
 group: Runner Core
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+description: Manually download and install the GitLab Runner binary on Linux.
 title: Install GitLab Runner manually on GNU/Linux
 ---
 
@@ -52,7 +53,7 @@ curl -LJO "https://s3.dualstack.us-east-1.amazonaws.com/gitlab-runner-downloads/
 For example, for CentOS or Red Hat Enterprise Linux:
 
 ```shell
-# Replace ${arch} with any of the supported architectures, e.g. amd64, arm, arm64
+# Replace ${arch} with any of the supported architectures, e.g. x86_64, arm, arm64
 # A full list of architectures can be found here https://s3.dualstack.us-east-1.amazonaws.com/gitlab-runner-downloads/latest/index.html
 curl -LJO "https://s3.dualstack.us-east-1.amazonaws.com/gitlab-runner-downloads/latest/rpm/gitlab-runner-helper-images.rpm"
 curl -LJO "https://s3.dualstack.us-east-1.amazonaws.com/gitlab-runner-downloads/latest/rpm/gitlab-runner_${arch}.rpm"
@@ -61,10 +62,10 @@ curl -LJO "https://s3.dualstack.us-east-1.amazonaws.com/gitlab-runner-downloads/
 For example, for FIPS compliant GitLab Runner on RHEL:
 
 ```shell
-# Currently only amd64 is a supported arch
+# Currently only x86_64 is a supported arch
 # The FIPS compliant GitLab Runner version continues to include the helper images in one package.
 # A full list of architectures can be found here https://s3.dualstack.us-east-1.amazonaws.com/gitlab-runner-downloads/latest/index.html
-curl -LJO "https://s3.dualstack.us-east-1.amazonaws.com/gitlab-runner-downloads/latest/rpm/gitlab-runner_amd64-fips.rpm"
+curl -LJO "https://s3.dualstack.us-east-1.amazonaws.com/gitlab-runner-downloads/latest/rpm/gitlab-runner_x86_64-fips.rpm"
 ```
 
 ### Install
@@ -129,6 +130,9 @@ You can download and install GitLab Runner by using a binary file.
    # Linux riscv64
    sudo curl -L --output /usr/local/bin/gitlab-runner "https://s3.dualstack.us-east-1.amazonaws.com/gitlab-runner-downloads/latest/binaries/gitlab-runner-linux-riscv64"
 
+   # Linux loong64
+   sudo curl -L --output /usr/local/bin/gitlab-runner "https://s3.dualstack.us-east-1.amazonaws.com/gitlab-runner-downloads/latest/binaries/gitlab-runner-linux-loong64"
+
    # Linux x86-64 FIPS Compliant
    sudo curl -L --output /usr/local/bin/gitlab-runner "https://s3.dualstack.us-east-1.amazonaws.com/gitlab-runner-downloads/latest/binaries/gitlab-runner-linux-amd64-fips"
    ```
@@ -158,15 +162,12 @@ You can download and install GitLab Runner by using a binary file.
    Ensure you have `/usr/local/bin/` in `$PATH` for root or you might get a `command not found` error.
    Alternately, you can install `gitlab-runner` in a different location, like `/usr/bin/`.
 
-{{< alert type="note" >}}
-
-If `gitlab-runner` is installed and run as a service, it runs as root,
-but executes jobs as a user specified by the `install` command.
-This means that some of the job functions like cache and
-artifacts must execute the `/usr/local/bin/gitlab-runner` command.
-Therefore, the user under which jobs are run needs to have access to the executable.
-
-{{< /alert >}}
+> [!note]
+> If `gitlab-runner` is installed and run as a service, it runs as root,
+> but executes jobs as a user specified by the `install` command.
+> This means that some of the job functions like cache and
+> artifacts must execute the `/usr/local/bin/gitlab-runner` command.
+> Therefore, the user under which jobs are run needs to have access to the executable.
 
 ### Upgrade
 
@@ -268,6 +269,6 @@ wget https://s3.dualstack.us-east-1.amazonaws.com/gitlab-runner-downloads/latest
 - [Docker executor documentation](../executors/docker.md)
 - [Install Docker](https://docs.docker.com/engine/install/centos/#install-docker-ce)
 - [Download other GitLab Runner versions](bleeding-edge.md#download-any-other-tagged-release)
-- [FIPS compliant GitLab Runner information](_index.md#fips-compliant-gitlab-runner)
+- [FIPS compliant GitLab Runner information](requirements.md#fips-compliant-gitlab-runner)
 - [GitLab Runner FAQ](../faq/_index.md)
 - [deb/rpm repository installation](linux-repository.md)

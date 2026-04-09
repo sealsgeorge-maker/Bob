@@ -10,8 +10,6 @@ import (
 	"runtime"
 	"strings"
 
-	"github.com/sirupsen/logrus"
-
 	"gitlab.com/gitlab-org/gitlab-runner/common"
 	"gitlab.com/gitlab-org/gitlab-runner/common/buildlogger"
 	"gitlab.com/gitlab-org/gitlab-runner/executors"
@@ -48,6 +46,14 @@ func (s *executor) Prepare(options common.ExecutorPrepareOptions) error {
 
 	s.DefaultBuildsDir = os.Expand(s.DefaultBuildsDir, mapping)
 	s.DefaultCacheDir = os.Expand(s.DefaultCacheDir, mapping)
+
+	// Make paths absolute if they are relative
+	if !filepath.IsAbs(s.DefaultBuildsDir) {
+		s.DefaultBuildsDir = filepath.Join(wd, s.DefaultBuildsDir)
+	}
+	if !filepath.IsAbs(s.DefaultCacheDir) {
+		s.DefaultCacheDir = filepath.Join(wd, s.DefaultCacheDir)
+	}
 
 	// Pass control to executor
 	err = s.AbstractExecutor.Prepare(options)
@@ -142,22 +148,12 @@ func (s *executor) shellScriptArgs(cmd common.ExecutorCommand, args []string) (i
 	return nil, append(args, scriptFile), cleanup, nil
 }
 
-func init() {
-	// Look for self
-	runnerCommand, err := os.Executable()
-	if err != nil {
-		logrus.Warningln(err)
-	}
-
-	RegisterExecutor("shell", runnerCommand)
-}
-
-func RegisterExecutor(executorName string, runnerCommandPath string) {
+func NewProvider(runnerCommandPath string) common.ExecutorProvider {
 	options := executors.ExecutorOptions{
 		DefaultCustomBuildsDirEnabled: false,
 		DefaultSafeDirectoryCheckout:  false,
-		DefaultBuildsDir:              "$PWD/builds",
-		DefaultCacheDir:               "$PWD/cache",
+		DefaultBuildsDir:              "builds",
+		DefaultCacheDir:               "cache",
 		SharedBuildsDir:               true,
 		Shell: common.ShellScriptInfo{
 			Shell:         common.GetDefaultShell(),
@@ -185,9 +181,9 @@ func RegisterExecutor(executorName string, runnerCommandPath string) {
 		}
 	}
 
-	common.RegisterExecutorProvider(executorName, executors.DefaultExecutorProvider{
+	return executors.DefaultExecutorProvider{
 		Creator:          creator,
 		FeaturesUpdater:  featuresUpdater,
 		DefaultShellName: options.Shell.Shell,
-	})
+	}
 }

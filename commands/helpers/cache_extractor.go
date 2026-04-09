@@ -41,6 +41,19 @@ type CacheExtractorCommand struct {
 	mux    *blob.URLMux
 }
 
+func NewCacheExtractorCommand() cli.Command {
+	return common.NewCommand(
+		"cache-extractor",
+		"download and extract cache artifacts (internal)",
+		&CacheExtractorCommand{
+			retryHelper: retryHelper{
+				Retry:     2,
+				RetryTime: time.Second,
+			},
+		},
+	)
+}
+
 func (c *CacheExtractorCommand) getClient() *CacheClient {
 	if c.client == nil {
 		c.client = NewCacheClient(c.Timeout)
@@ -151,6 +164,11 @@ func (c *CacheExtractorCommand) handleGoCloudURL() error {
 		// Ignore 404 errors
 		if gcerrors.Code(err) == gcerrors.NotFound {
 			return nil
+		}
+		// GoCloud returns the Unknown code at the moment when Forbidden is returned until
+		// https://github.com/google/go-cloud/pull/3663 is merged.
+		if u.Scheme == "s3" && strings.Contains(err.Error(), "StatusCode: 403") {
+			return fmt.Errorf("%w: This 403 is expected if the file doesn't exist. See the behavior of HeadObject without s3::ListBucket permissions (https://docs.aws.amazon.com/AmazonS3/latest/API/API_HeadObject.html).", err)
 		}
 		return err
 	}
@@ -269,17 +287,4 @@ func (c *CacheExtractorCommand) Execute(cliContext *cli.Context) {
 func warningln(args interface{}) {
 	logrus.Warningln(args)
 	logrus.Exit(1)
-}
-
-func init() {
-	common.RegisterCommand(
-		"cache-extractor",
-		"download and extract cache artifacts (internal)",
-		&CacheExtractorCommand{
-			retryHelper: retryHelper{
-				Retry:     2,
-				RetryTime: time.Second,
-			},
-		},
-	)
 }

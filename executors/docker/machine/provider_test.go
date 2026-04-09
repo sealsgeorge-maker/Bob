@@ -17,7 +17,13 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"gitlab.com/gitlab-org/gitlab-runner/common"
+	docker_executor "gitlab.com/gitlab-org/gitlab-runner/executors/docker"
 	"gitlab.com/gitlab-org/gitlab-runner/helpers/docker"
+)
+
+var (
+	_ common.ExecutorProvider        = (*machineProvider)(nil)
+	_ common.ManagedExecutorProvider = (*machineProvider)(nil)
 )
 
 var machineDefaultConfig = &common.RunnerConfig{
@@ -150,6 +156,10 @@ func (m *testMachine) Remove(ctx context.Context, name string) error {
 	return nil
 }
 
+func (m *testMachine) ForceRemove(ctx context.Context, name string) error {
+	return m.Remove(ctx, name)
+}
+
 func (m *testMachine) Exist(ctx context.Context, name string) bool {
 	m.mutex.Lock()
 	defer m.mutex.Unlock()
@@ -245,7 +255,7 @@ func testMachineProvider(machine ...string) (*machineProvider, *testMachine) {
 		Removed:  make(chan bool, 10),
 		Stopped:  make(chan bool, 10),
 	}
-	p := newMachineProvider()
+	p := newMachineProvider(docker_executor.NewProvider())
 	p.machine = t
 	return p, t
 }
@@ -352,7 +362,7 @@ func TestMachineReuse(t *testing.T) {
 		},
 	}
 
-	p := newMachineProvider()
+	p := newMachineProvider(docker_executor.NewProvider())
 
 	machineMock := docker.NewMockMachine(t)
 	p.machine = machineMock
@@ -410,7 +420,7 @@ func TestMachineReuseWithContention(t *testing.T) {
 		},
 	}
 
-	p := newMachineProvider()
+	p := newMachineProvider(docker_executor.NewProvider())
 
 	machineMock := docker.NewMockMachine(t)
 	p.machine = machineMock
@@ -792,4 +802,80 @@ func TestIntermediateMachineList(t *testing.T) {
 
 	intermediateMachine := p.intermediateMachineList([]string{"machine1", "machine2"})
 	assert.Equal(t, expectedIntermediateMachines, intermediateMachine)
+}
+
+func TestMachineOptionsWithName(t *testing.T) {
+	provisionRetryInterval = 0
+
+	p := newMachineProvider(docker_executor.NewProvider())
+	machineMock := docker.NewMockMachine(t)
+	p.machine = machineMock
+
+	config := &common.RunnerConfig{
+		RunnerSettings: common.RunnerSettings{
+			Machine: &common.DockerMachine{
+				MachineName:            "test-machine-%s",
+				IdleTime:               5,
+				MachineOptions:         []string{"--option1=value1", "--option2=value2"},
+				MachineOptionsWithName: []string{"--name-option=%s", "--another-name-option=%s-suffix"},
+			},
+		},
+	}
+
+	var capturedOpts []string
+	machineMock.On("Create", mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything).
+		Run(func(args mock.Arguments) {
+			for i := 3; i < len(args); i++ {
+				capturedOpts = append(capturedOpts, args.String(i))
+			}
+		}).
+		Return(nil).
+		Once()
+
+	d, errCh := p.create(config, machineStateIdle)
+	require.NotNil(t, d)
+	require.NoError(t, <-errCh)
+
+	expectedOpts := []string{
+		"--option1=value1",
+		"--option2=value2",
+		fmt.Sprintf("--name-option=%s", d.Name),
+		fmt.Sprintf("--another-name-option=%s-suffix", d.Name),
+	}
+	assert.Equal(t, expectedOpts, capturedOpts)
+}
+
+func TestMachineOptionsWithNameEmpty(t *testing.T) {
+	provisionRetryInterval = 0
+
+	p := newMachineProvider(docker_executor.NewProvider())
+	machineMock := docker.NewMockMachine(t)
+	p.machine = machineMock
+
+	config := &common.RunnerConfig{
+		RunnerSettings: common.RunnerSettings{
+			Machine: &common.DockerMachine{
+				MachineName:    "test-machine-%s",
+				IdleTime:       5,
+				MachineOptions: []string{"--option1=value1"},
+			},
+		},
+	}
+
+	var capturedOpts []string
+	machineMock.On("Create", mock.Anything, mock.Anything, mock.Anything, mock.Anything).
+		Run(func(args mock.Arguments) {
+			for i := 3; i < len(args); i++ {
+				capturedOpts = append(capturedOpts, args.String(i))
+			}
+		}).
+		Return(nil).
+		Once()
+
+	d, errCh := p.create(config, machineStateIdle)
+	require.NotNil(t, d)
+	require.NoError(t, <-errCh)
+
+	expectedOpts := []string{"--option1=value1"}
+	assert.Equal(t, expectedOpts, capturedOpts)
 }

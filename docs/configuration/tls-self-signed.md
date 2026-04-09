@@ -1,7 +1,7 @@
 ---
 stage: Verify
 group: Runner Core
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
 title: Self-signed certificates or custom Certification Authorities
 ---
 
@@ -284,10 +284,10 @@ To provide a certificate file to jobs running in Kubernetes:
      - update-ca-certificates
    ```
 
-  The Kubernetes executor's handling of the helper image's `ENTRYPOINT` has a
-  [known issue](https://gitlab.com/gitlab-org/gitlab-runner/-/issues/28484).
-  When a certificate file is mapped, it isn't automatically installed
-  to the system certificate store.
+   The Kubernetes executor's handling of the helper image's `ENTRYPOINT` has a
+   [known issue](https://gitlab.com/gitlab-org/gitlab-runner/-/issues/28484).
+   When a certificate file is mapped, it isn't automatically installed
+   to the system certificate store.
 
 ## Troubleshooting
 
@@ -296,13 +296,12 @@ documentation.
 
 In addition, you can use the [`tlsctl`](https://gitlab.com/gitlab-org/ci-cd/runner-tools/tlsctl) tool to debug GitLab certificates from the Runner's end.
 
-<!-- markdownlint-disable line-length -->
+### Error: `x509: certificate signed by unknown authority`
 
-### `x509: certificate signed by unknown authority` while trying to pull executor images from private registry
+This error can occur while trying to pull executor images from private registry when the Docker host
+or Kubernetes node where the runner schedules the executors does not trust the private registry's certificate.
 
-This error occurs when the Docker host or Kubernetes node where the runner schedules the
-executors does not trust the private registry's certificate. To fix the error,
-add the relevant root certificate authority or certificate chain to the system's trust store
+To fix the error, add the relevant root certificate authority or certificate chain to the system's trust store
 and restart the container service.
 
 If you're on Ubuntu or Alpine, run the following commands:
@@ -319,8 +318,6 @@ the trusted certificate.
 
 Depending on your version of GitLab Runner and the Docker host environment,
 you might also have to disable the `FF_RESOLVE_FULL_TLS_CHAIN` feature flag.
-
-<!-- markdownlint-enable line-length -->
 
 ### `apt-get: not found` errors in jobs
 

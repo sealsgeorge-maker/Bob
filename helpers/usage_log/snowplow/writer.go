@@ -1,81 +1,69 @@
 package snowplow
 
 import (
+	"fmt"
 	"sync"
 	"time"
 
-	"github.com/snowplow/snowplow-golang-tracker/v3/tracker"
+	"github.com/sirupsen/logrus"
 	"gitlab.com/gitlab-org/gitlab-runner/helpers/usage_log"
+	labkitsnowplow "gitlab.com/gitlab-org/labkit/v2/events/snowplow"
+	"gitlab.com/gitlab-org/labkit/v2/events/snowplow/oidc"
 )
 
 const (
 	eventType     = "runner_compute_usage"
 	unitOfMeasure = "second"
-	igluSchemaURI = "iglu:com.gitlab/billable_usage/jsonschema/1-0-1"
 )
-
-// BillingEvent represents the billable usage event structure
-// This conforms to com.gitlab/billable_usage/jsonschema/1-0-1
-type BillingEvent struct {
-	EventID          string                 `json:"event_id"`
-	EventType        string                 `json:"event_type"`
-	UnitOfMeasure    string                 `json:"unit_of_measure"`
-	Quantity         *int64                 `json:"quantity,omitempty"`
-	Realm            string                 `json:"realm"`
-	Timestamp        string                 `json:"timestamp"`
-	InstanceID       *string                `json:"instance_id,omitempty"`
-	UniqueInstanceID *string                `json:"unique_instance_id,omitempty"`
-	ProjectID        *int64                 `json:"project_id,omitempty"`
-	NamespaceID      *int64                 `json:"namespace_id,omitempty"`
-	RootNamespaceID  *int64                 `json:"root_namespace_id,omitempty"`
-	Subject          *string                `json:"subject,omitempty"` // runner_id
-	Metadata         map[string]interface{} `json:"metadata,omitempty"`
-}
 
 type Writer struct {
 	options options
 
-	tracker *tracker.Tracker
-	emitter *tracker.Emitter
+	tracker *labkitsnowplow.Tracker
 
-	mu      sync.Mutex
-	closed  bool
-
-	// trackMu protects concurrent calls to tracker methods
-	// The snowplow library's emitter is not concurrency-safe
-	trackMu sync.Mutex
+	mu     sync.Mutex
+	closed bool
 }
 
-func New(collectorURI string, o ...Option) *Writer {
-	w := &Writer{
-		options: setupOptions(collectorURI, o...),
+func New(collectorURI string, o ...Option) (*Writer, error) {
+	opts := setupOptions(collectorURI, o...)
+
+	emitterOpts := make([]labkitsnowplow.EmitterOption, 0, len(opts.EmitterOptions)+2)
+	emitterOpts = append(emitterOpts, opts.EmitterOptions...)
+
+	if opts.Callback != nil {
+		emitterOpts = append(emitterOpts, labkitsnowplow.WithCallback(opts.Callback))
 	}
 
-	// Initialize emitter once
-	w.emitter = tracker.InitEmitter(
-		tracker.RequireCollectorUri(w.options.CollectorURI),
-		tracker.RequireStorage(w.options.Storage),
-		tracker.OptionRequestType(w.options.RequestType),
-		tracker.OptionProtocol(w.options.Protocol),
-		tracker.OptionSendLimit(w.options.SendLimit),
-	)
-
-	// Initialize tracker once
-	trackerOptions := []func(*tracker.Tracker){
-		tracker.RequireEmitter(w.emitter),
-		tracker.OptionBase64Encode(w.options.Base64Encode),
+	if opts.EnableOIDC {
+		oidcOpts := opts.OIDCOptions
+		if len(oidcOpts) == 0 {
+			// Default: skip if not running on a supported cloud provider
+			oidcOpts = []oidc.Option{oidc.WithSkipIfUnsupportedCloud(true)}
+		}
+		ts := oidc.NewSource(oidcOpts...)
+		emitterOpts = append(emitterOpts, labkitsnowplow.WithTokenSource(ts))
 	}
 
-	if w.options.AppID != "" {
-		trackerOptions = append(trackerOptions, tracker.OptionAppId(w.options.AppID))
-	}
-	if w.options.Namespace != "" {
-		trackerOptions = append(trackerOptions, tracker.OptionNamespace(w.options.Namespace))
+	emitter, err := labkitsnowplow.NewEmitter(collectorURI, emitterOpts...)
+	if err != nil {
+		return nil, fmt.Errorf("creating snowplow emitter: %w", err)
 	}
 
-	w.tracker = tracker.InitTracker(trackerOptions...)
+	appID := opts.AppID
+	if appID == "" {
+		appID = "gitlab-runner"
+	}
 
-	return w
+	tracker, err := labkitsnowplow.NewTracker(appID, emitter)
+	if err != nil {
+		return nil, fmt.Errorf("creating snowplow tracker: %w", err)
+	}
+
+	return &Writer{
+		options: opts,
+		tracker: tracker,
+	}, nil
 }
 
 func (w *Writer) Store(record usage_log.Record) error {
@@ -86,92 +74,88 @@ func (w *Writer) Store(record usage_log.Record) error {
 	}
 	w.mu.Unlock()
 
-	// Construct the billing event from the record
-	event := w.buildBillingEvent(record)
+	requiredInput, optionalInput := w.buildBillingInputs(record)
 
-	// Create self-describing event
-	sdj := tracker.InitSelfDescribingJson(igluSchemaURI, event)
-	sde := tracker.SelfDescribingEvent{Event: sdj}
-
-	// Protect tracker access with mutex since the snowplow library's
-	// emitter.start() has race conditions with concurrent calls
-	w.trackMu.Lock()
-	w.tracker.TrackSelfDescribingEvent(sde)
-	w.trackMu.Unlock()
+	if err := w.tracker.TrackBillingEventWithOptionalInput(requiredInput, optionalInput); err != nil {
+		return fmt.Errorf("tracking billing event: %w", err)
+	}
 
 	return nil
 }
 
-func (w *Writer) buildBillingEvent(record usage_log.Record) BillingEvent {
-	quantity := int64(record.Job.DurationSeconds)
-
-	event := BillingEvent{
-		EventID:       record.UUID,
-		EventType:     eventType,
-		UnitOfMeasure: unitOfMeasure,
-		Quantity:      &quantity,
-		Realm:         "SM", // Self-Managed
-		Timestamp:     formatTimestamp(record.Timestamp),
+func (w *Writer) buildBillingInputs(record usage_log.Record) (labkitsnowplow.BillingEventRequiredInput, labkitsnowplow.BillingEventOptionalInput) {
+	category := w.options.Category
+	if category == "" {
+		category = eventType
 	}
 
-	// Set optional fields with pointers
+	realm := w.options.Realm
+	if realm == "" {
+		realm = "Dedicated"
+	}
+
+	required := labkitsnowplow.BillingEventRequiredInput{
+		Category:      category,
+		EventType:     eventType,
+		Realm:         realm,
+		UnitOfMeasure: unitOfMeasure,
+		Quantity:      record.Job.DurationSeconds,
+	}
+
+	// Build metadata map with job details and labels
+	metadata := map[string]any{
+		"job_status":    record.Job.Status,
+		"failure_reason": record.Job.FailureReason,
+		"started_at":   formatTimestamp(record.Job.StartedAt),
+		"finished_at":  formatTimestamp(record.Job.FinishedAt),
+		"runner_name":  record.Runner.Name,
+		"runner_system_id": record.Runner.SystemID,
+		"runner_executor":  record.Runner.Executor,
+		"job_url":      record.Job.URL,
+	}
+
+	if record.Job.Project.Name != "" {
+		metadata["project_name"] = record.Job.Project.Name
+	}
+	if record.Job.Project.FullPath != "" {
+		metadata["project_full_path"] = record.Job.Project.FullPath
+	}
+
+	// Add labels to metadata
+	for key, value := range record.Labels {
+		metadata[key] = value
+	}
+
+	optional := labkitsnowplow.BillingEventOptionalInput{
+		Subject: record.Runner.ID,
+		Metadata: metadata,
+	}
+
 	if record.Job.Instance.ID != "" {
-		event.InstanceID = &record.Job.Instance.ID
+		optional.InstanceID = record.Job.Instance.ID
 	}
 	if record.Job.Instance.UniqueID != "" {
-		event.UniqueInstanceID = &record.Job.Instance.UniqueID
+		optional.UniqueInstanceID = record.Job.Instance.UniqueID
 	}
 	if record.Job.Project.ID != 0 {
-		event.ProjectID = &record.Job.Project.ID
+		optional.ProjectID = record.Job.Project.ID
 	}
 	if record.Job.Namespace.ID != 0 {
-		event.NamespaceID = &record.Job.Namespace.ID
+		optional.NamespaceID = record.Job.Namespace.ID
 	}
 	if record.Job.RootNamespace.ID != 0 {
-		event.RootNamespaceID = &record.Job.RootNamespace.ID
+		optional.RootNamespaceID = record.Job.RootNamespace.ID
 	}
-	if record.Runner.ID != "" {
-		event.Subject = &record.Runner.ID
-	}
-
-	// Build metadata map with job details
-	metadata := map[string]interface{}{
-		"job_status":  record.Job.Status,
-		"started_at":  formatTimestamp(record.Job.StartedAt),
-		"finished_at": formatTimestamp(record.Job.FinishedAt),
+	if record.Job.Organization.ID != 0 {
+		optional.OrganizationID = record.Job.Organization.ID
 	}
 
-	jobID := extractJobID(record.Job.URL)
-	if jobID != "" {
-		metadata["job_id"] = jobID
-	}
-
-	// Add runner metadata from labels if available
-	if len(record.Labels) > 0 {
-		for key, value := range record.Labels {
-			metadata[key] = value
-		}
-	}
-
-	event.Metadata = metadata
-
-	return event
+	return required, optional
 }
 
 // formatTimestamp formats a time.Time to ISO 8601 format with milliseconds
 func formatTimestamp(t time.Time) string {
 	return t.Format("2006-01-02T15:04:05.000Z07:00")
-}
-
-// extractJobID extracts the job ID from the job URL
-// TODO: Improve this extraction logic based on actual URL format
-func extractJobID(jobURL string) string {
-	// Placeholder implementation - extract from URL or return empty
-	if jobURL == "" {
-		return ""
-	}
-	// For now, return the URL itself or implement proper parsing
-	return jobURL
 }
 
 func (w *Writer) Close() error {
@@ -184,15 +168,8 @@ func (w *Writer) Close() error {
 
 	w.closed = true
 
-	if w.tracker.Emitter != nil {
-		// Flush any pending events
-		w.tracker.Emitter.Flush()
-
-		// Wait for sends to complete (only if events were queued)
-		if w.tracker.Emitter.SendChannel != nil {
-			w.tracker.Emitter.Stop()
-		}
-	}
+	logrus.Debug("Stopping snowplow tracker")
+	w.tracker.Stop()
 
 	return nil
 }

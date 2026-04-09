@@ -13,12 +13,12 @@ import (
 	"google.golang.org/api/option"
 
 	"gitlab.com/gitlab-org/gitlab-runner/cache"
-	"gitlab.com/gitlab-org/gitlab-runner/common"
+	"gitlab.com/gitlab-org/gitlab-runner/cache/cacheconfig"
 )
 
 type gcsAdapter struct {
 	timeout                time.Duration
-	config                 *common.CacheGCSConfig
+	config                 *cacheconfig.CacheGCSConfig
 	objectName             string
 	maxUploadedArchiveSize int64
 	metadata               map[string]string
@@ -26,6 +26,15 @@ type gcsAdapter struct {
 
 func (a *gcsAdapter) GetDownloadURL(ctx context.Context) cache.PresignedURL {
 	u, err := a.presignURL(ctx, http.MethodGet, "")
+	if err != nil {
+		logrus.Error(err)
+	}
+
+	return cache.PresignedURL{URL: u}
+}
+
+func (a *gcsAdapter) GetHeadURL(ctx context.Context) cache.PresignedURL {
+	u, err := a.presignURL(ctx, http.MethodHead, "")
 	if err != nil {
 		logrus.Error(err)
 	}
@@ -72,11 +81,15 @@ func (a *gcsAdapter) presignURL(ctx context.Context, method string, contentType 
 	var options []option.ClientOption
 	switch {
 	case a.config.CredentialsFile != "":
-		options = append(options, option.WithCredentialsFile(a.config.CredentialsFile))
+		options = append(options, option.WithCredentialsFile(a.config.CredentialsFile)) // nolint:staticcheck
 	case a.config.AccessID != "" || a.config.PrivateKey != "":
 		// if providing accessID / privateKey for signing, then we don't need the
 		// storage client to authenticate
 		options = append(options, option.WithoutAuthentication())
+	}
+
+	if a.config.UniverseDomain != "" {
+		options = append(options, option.WithUniverseDomain(a.config.UniverseDomain))
 	}
 
 	client, err := storage.NewClient(ctx, options...)
@@ -118,7 +131,7 @@ func (a *gcsAdapter) presignURL(ctx context.Context, method string, contentType 
 	return u, nil
 }
 
-func New(config *common.CacheConfig, timeout time.Duration, objectName string) (cache.Adapter, error) {
+func New(config *cacheconfig.Config, timeout time.Duration, objectName string) (cache.Adapter, error) {
 	gcs := config.GCS
 	if gcs == nil {
 		return nil, fmt.Errorf("missing GCS configuration")

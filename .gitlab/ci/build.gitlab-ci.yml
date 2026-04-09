@@ -1,6 +1,6 @@
 helper images:
   tags:
-    - saas-linux-2xlarge-amd64
+    - !reference [.instance-2xlarge]
   extends:
     - .docker
     - .rules:merge_request_pipelines:no_docs:no-community-mr
@@ -19,7 +19,7 @@ helper images:
   parallel:
     matrix:
       - TARGETS:
-          - alpine alpine-pwsh ubuntu ubuntu-pwsh ubi-fips
+          - alpine alpine-pwsh ubuntu ubuntu-pwsh ubi-fips concrete
           - windows-nanoserver-ltsc2019 windows-servercore-ltsc2019
           - windows-nanoserver-ltsc2022 windows-servercore-ltsc2022
 
@@ -32,7 +32,7 @@ prebuilt helper images:
   stage: build
   image: "${RUNNER_IMAGES_REGISTRY}/ci:${RUNNER_IMAGES_VERSION}-prebuilt-images"
   needs:
-    - "helper images: [alpine alpine-pwsh ubuntu ubuntu-pwsh ubi-fips]"
+    - "helper images: [alpine alpine-pwsh ubuntu ubuntu-pwsh ubi-fips concrete]"
   script:
     - make prebuilt-helper-images
     - ls -alh out/helper-images/
@@ -154,12 +154,15 @@ rpm verify fips:
   image: "registry.gitlab.com/gitlab-org/cloud-native/container-dependencies-finder/cdf:main"
   needs:
     - "runner images"
-    - "helper images: [alpine alpine-pwsh ubuntu ubuntu-pwsh ubi-fips]"
+    - "helper images: [alpine alpine-pwsh ubuntu ubuntu-pwsh ubi-fips concrete]"
   variables:
     # VERBOSE: 1
     OCI_TARS: |-
       runner=out/runner-images/ubi-fips.tar
       helper=out/helper-images/ubi-fips-x86_64.tar
+    # See https://gitlab.com/gitlab-org/gitlab-runner/-/merge_requests/6370
+    # Disable mtime checks within `rpm --verify`
+    RPM_VERIFY_NOMTIME: "true"
   script:
     - ci/rpm_verify_fips
   artifacts:
