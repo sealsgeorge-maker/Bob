@@ -1,3 +1,5 @@
+//go:build !integration
+
 package usage_log
 
 import (

@@ -86,6 +86,9 @@ func (w *Writer) buildBillingInputs(record usage_log.Record) (labkitsnowplow.Bil
 	}
 
 	optional := labkitsnowplow.BillingEventOptionalInput{
+		// TODO: subject should be a globally unique runner identifier (UUID)
+		// provided by Rails. Using the short runner token for now.
+		// See: https://gitlab.com/gitlab-org/customers-gitlab-com/-/work_items/15803
 		Subject:        record.Runner.ID,
 		DeploymentType: w.options.DeploymentType,
 		Metadata:       metadata,
