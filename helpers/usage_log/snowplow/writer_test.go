@@ -263,7 +263,6 @@ func TestWriter_Store_Concurrent(t *testing.T) {
 	mu.Unlock()
 }
 
-
 func TestWriter_CustomRealm(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusOK)

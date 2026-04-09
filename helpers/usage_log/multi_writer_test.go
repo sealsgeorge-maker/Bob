@@ -11,8 +11,8 @@ import (
 )
 
 type mockStorage struct {
-	records []Record
-	closed  bool
+	records  []Record
+	closed   bool
 	storeErr error
 	closeErr error
 }
