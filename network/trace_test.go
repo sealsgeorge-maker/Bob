@@ -11,11 +11,13 @@ import (
 	"testing"
 	"time"
 
+	"github.com/sirupsen/logrus"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 
 	"gitlab.com/gitlab-org/gitlab-runner/common"
+	"gitlab.com/gitlab-org/gitlab-runner/common/spec"
 	"gitlab.com/gitlab-org/gitlab-runner/helpers/featureflags"
 )
 
@@ -29,7 +31,7 @@ func matchJobState(
 	jobInfo common.UpdateJobInfo,
 	id int64,
 	state common.JobState,
-	failureReason common.JobFailureReason,
+	failureReason spec.JobFailureReason,
 ) bool {
 	if jobInfo.ID != id {
 		return false
@@ -44,7 +46,7 @@ func matchJobState(
 }
 
 // nolint:unparam
-func generateJobInfoMatcher(id int64, state common.JobState, failureReason common.JobFailureReason) interface{} {
+func generateJobInfoMatcher(id int64, state common.JobState, failureReason spec.JobFailureReason) interface{} {
 	return mock.MatchedBy(func(jobInfo common.UpdateJobInfo) bool {
 		return matchJobState(jobInfo, id, state, failureReason)
 	})
@@ -59,7 +61,7 @@ func ignoreOptionalTouchJob(mockNetwork *common.MockNetwork) {
 }
 
 func newTestJobTrace(network *common.MockNetwork, config common.RunnerConfig) (*clientJobTrace, error) {
-	trace, err := newJobTrace(network, config, jobCredentials)
+	trace, err := newJobTrace(network, config, jobCredentials, logrus.New())
 	if err != nil {
 		return nil, err
 	}
@@ -833,7 +835,7 @@ func TestDynamicForceSendUpdate(t *testing.T) {
 				},
 			}
 
-			trace, err := newJobTrace(nil, config, jobCredentials)
+			trace, err := newJobTrace(nil, config, jobCredentials, logrus.New())
 			require.NoError(t, err)
 
 			for updateInterval, forceInterval := range intervals {

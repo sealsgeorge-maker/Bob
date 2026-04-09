@@ -349,19 +349,13 @@ func testRecord() usage_log.Record {
 				FullPath: "group/test-project",
 			},
 			Namespace: usage_log.Namespace{
-				ID:       123,
-				Name:     "test-namespace",
-				FullPath: "group",
+				ID: 123,
 			},
 			RootNamespace: usage_log.Namespace{
-				ID:       100,
-				Name:     "root-namespace",
-				FullPath: "group",
+				ID: 100,
 			},
 			Organization: usage_log.Organization{
-				ID:       1,
-				Name:     "test-org",
-				FullPath: "test-org",
+				ID: 1,
 			},
 			Instance: usage_log.Instance{
 				ID:       "dedicated-instance-abc123",

@@ -10,15 +10,23 @@ import (
 	"sync"
 	"time"
 
-	"github.com/docker/docker/api/types"
 	"github.com/docker/docker/api/types/container"
+	"github.com/docker/docker/api/types/image"
 	"github.com/docker/docker/pkg/stdcopy"
 	"gitlab.com/gitlab-org/gitlab-runner/common"
 	"gitlab.com/gitlab-org/gitlab-runner/common/buildlogger"
+	"gitlab.com/gitlab-org/gitlab-runner/common/spec"
 	"gitlab.com/gitlab-org/gitlab-runner/helpers"
 	"gitlab.com/gitlab-org/gitlab-runner/helpers/container/services"
 	service_helpers "gitlab.com/gitlab-org/gitlab-runner/helpers/service"
 )
+
+type serviceInfo struct {
+	ID    string
+	Name  string
+	IP    []string
+	Ports []int
+}
 
 type tooManyServicesRequestedError struct {
 	requested int
@@ -47,7 +55,7 @@ func (e *executor) createServices() error {
 		return err
 	}
 
-	linksMap := make(map[string]*types.Container)
+	linksMap := make(map[string]*serviceInfo)
 
 	for index, serviceDefinition := range servicesDefinitions {
 		if err := e.createFromServiceDefinition(index, serviceDefinition, linksMap); err != nil {
@@ -59,21 +67,18 @@ func (e *executor) createServices() error {
 
 	e.waitForServices()
 
-	if e.networkMode.UserDefined() != "" {
-		return nil
-	}
-
-	if e.networkMode.IsBridge() || e.networkMode.NetworkName() == "" {
-		e.BuildLogger.Debugln("Building service links...")
-		e.links = e.buildServiceLinks(linksMap)
+	for linkName, linkee := range linksMap {
+		for _, ip := range linkee.IP {
+			e.links = append(e.links, linkName+":"+ip)
+		}
 	}
 
 	return nil
 }
 
-func (e *executor) getServicesDefinitions() (common.Services, error) {
+func (e *executor) getServicesDefinitions() (spec.Services, error) {
 	var internalServiceImages []string
-	serviceDefinitions := common.Services{}
+	serviceDefinitions := spec.Services{}
 
 	for _, service := range e.Config.Docker.GetExpandedServices(e.Build.GetAllVariables()) {
 		internalServiceImages = append(internalServiceImages, service.Name)
@@ -109,8 +114,8 @@ func (e *executor) waitForServices() {
 		wg := sync.WaitGroup{}
 		for _, service := range e.services {
 			wg.Add(1)
-			go func(service *types.Container) {
-				_ = e.waitForServiceContainer(service, time.Duration(timeout)*time.Second)
+			go func(service *serviceInfo) {
+				e.waitForServiceContainer(service, time.Duration(timeout)*time.Second)
 				wg.Done()
 			}(service)
 		}
@@ -118,25 +123,12 @@ func (e *executor) waitForServices() {
 	}
 }
 
-func (e *executor) buildServiceLinks(linksMap map[string]*types.Container) (links []string) {
-	for linkName, linkee := range linksMap {
-		newContainer, err := e.dockerConn.ContainerInspect(e.Context, linkee.ID)
-		if err != nil {
-			continue
-		}
-		if newContainer.State.Running {
-			links = append(links, linkee.ID+":"+linkName)
-		}
-	}
-	return
-}
-
 func (e *executor) createFromServiceDefinition(
 	serviceIndex int,
-	serviceDefinition common.Image,
-	linksMap map[string]*types.Container,
+	serviceDefinition spec.Image,
+	linksMap map[string]*serviceInfo,
 ) error {
-	var container *types.Container
+	var container *serviceInfo
 
 	serviceMeta := services.SplitNameAndVersion(serviceDefinition.Name)
 	if len(serviceDefinition.Aliases()) != 0 {
@@ -167,6 +159,9 @@ func (e *executor) createFromServiceDefinition(
 			e.BuildLogger.Debugln("Created service", serviceDefinition.Name, "as", container.ID)
 			e.services = append(e.services, container)
 			e.temporary = append(e.temporary, container.ID)
+
+			// add 12-character container ID as hostname
+			linksMap[container.ID[:min(12, len(container.ID))]] = container
 		}
 		linksMap[linkName] = container
 	}
@@ -186,13 +181,13 @@ func (e *serviceHealthCheckError) Error() string {
 	return e.Inner.Error()
 }
 
-func (e *executor) runServiceHealthCheckContainer(service *types.Container, timeout time.Duration) error {
+func (e *executor) runServiceHealthCheckContainer(service *serviceInfo, timeout time.Duration) error {
 	waitImage, err := e.getHelperImage()
 	if err != nil {
 		return fmt.Errorf("getPrebuiltImage: %w", err)
 	}
 
-	containerName := service.Names[0] + "-wait-for-service"
+	containerName := service.Name + "-wait-for-service"
 
 	environment, err := e.addServiceHealthCheckEnvironment(service)
 	if err != nil {
@@ -238,9 +233,9 @@ func (e *executor) runServiceHealthCheckContainer(service *types.Container, time
 }
 
 func (e *executor) createConfigForServiceHealthCheckContainer(
-	service *types.Container,
+	service *serviceInfo,
 	cmd []string,
-	waitImage *types.ImageInspect,
+	waitImage *image.InspectResponse,
 	environment []string,
 ) *container.Config {
 	return &container.Config{
@@ -251,16 +246,18 @@ func (e *executor) createConfigForServiceHealthCheckContainer(
 	}
 }
 
-func (e *executor) waitForServiceContainer(service *types.Container, timeout time.Duration) error {
+func (e *executor) waitForServiceContainer(service *serviceInfo, timeout time.Duration) {
+	start := time.Now()
+
 	err := e.runServiceHealthCheckContainer(service, timeout)
 	if err == nil {
-		return nil
+		return
 	}
 
 	var buffer bytes.Buffer
 	buffer.WriteString("\n")
 	buffer.WriteString(
-		helpers.ANSI_YELLOW + "*** WARNING:" + helpers.ANSI_RESET + " Service " + service.Names[0] +
+		helpers.ANSI_YELLOW + "*** WARNING:" + helpers.ANSI_RESET + " Service " + service.Name +
 			" probably didn't start properly.\n")
 	buffer.WriteString("\n")
 	buffer.WriteString("Health check error:\n")
@@ -273,6 +270,12 @@ func (e *executor) waitForServiceContainer(service *types.Container, timeout tim
 		buffer.WriteString(healtCheckErr.Logs)
 		buffer.WriteString("\n")
 	}
+
+	// The service health checker will keep checking ports for up to the timeout
+	// specified above, this gives the container chance to output some logs.
+	// However, in the scenario where there is no ports, or some other problem,
+	// we need to give the container a little time to emit something of use.
+	time.Sleep(min(timeout-time.Since(start), 10*time.Second))
 
 	buffer.WriteString("\n")
 	buffer.WriteString("Service container logs:\n")
@@ -287,8 +290,6 @@ func (e *executor) waitForServiceContainer(service *types.Container, timeout tim
 	defer wc.Close()
 
 	_, _ = wc.Write(buffer.Bytes())
-
-	return err
 }
 
 // captureContainersLogs initiates capturing logs for the specified containers
@@ -296,7 +297,7 @@ func (e *executor) waitForServiceContainer(service *types.Container, timeout tim
 // sink is the jobs main trace, which is wrapped in an inlineServiceLogWriter
 // instance to add additional context to logs. In the future this could be
 // separate file.
-func (e *executor) captureContainersLogs(ctx context.Context, linksMap map[string]*types.Container) {
+func (e *executor) captureContainersLogs(ctx context.Context, linksMap map[string]*serviceInfo) {
 	if !e.Build.IsCIDebugServiceEnabled() {
 		return
 	}
@@ -305,6 +306,12 @@ func (e *executor) captureContainersLogs(ctx context.Context, linksMap map[strin
 		aliases := []string{}
 
 		for alias, container := range linksMap {
+			if alias == container.ID[:min(12, len(container.ID))] {
+				// skip if the alias is the container ID:
+				// we're only interested in aliases the user provided,
+				// not the container ID docker provides.
+				continue
+			}
 			if container == service {
 				aliases = append(aliases, alias)
 			}
@@ -314,7 +321,7 @@ func (e *executor) captureContainersLogs(ctx context.Context, linksMap map[strin
 		defer logger.Close()
 
 		sink := service_helpers.NewInlineServiceLogWriter(strings.Join(aliases, "-"), logger)
-		if err := e.captureContainerLogs(ctx, service.ID, service.Names[0], sink); err != nil {
+		if err := e.captureContainerLogs(ctx, service.ID, service.Name, sink); err != nil {
 			e.BuildLogger.Warningln(err.Error())
 		}
 		logger.Close()

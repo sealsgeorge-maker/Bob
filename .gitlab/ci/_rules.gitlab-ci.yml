@@ -42,6 +42,9 @@
 .if-not-canonical-namespace: &if-not-canonical-namespace
   if: '$CI_PROJECT_NAMESPACE !~ /^gitlab-org($|\/)/'
 
+.if-security-project-path: &if-security-project-path
+  if: '$CI_PROJECT_PATH == "gitlab-org/security/gitlab-runner"'
+
 .if-default-branch: &if-default-branch
   if: "$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH"
 
@@ -95,6 +98,9 @@
 
 .if-runner-or-security-bleeding-edge-release-ref: &if-runner-or-security-bleeding-edge-release-ref
   if: $CI_COMMIT_REF_NAME =~ /\Av[0-9]+\.[0-9]+\.[0-9]+-rc[0-9]+\z/ && ($CI_PROJECT_PATH == "gitlab-org/gitlab-runner" || $CI_PROJECT_PATH == "gitlab-org/security/gitlab-runner")
+
+.if-not-gitlab-runner-community-path: &if-not-gitlab-runner-community-path
+  if: $CI_MERGE_REQUEST_SOURCE_PROJECT_PATH != null && $CI_MERGE_REQUEST_SOURCE_PROJECT_PATH !~ /^gitlab-org($|\/)/
 
 ########################
 # Default branch rules #
@@ -201,6 +207,23 @@
     - <<: *if-security-runner-release-ref
       changes: *code-backstage-patterns
 
+.rules:merge_request_pipelines:no_docs:no-community-mr:no-security-mr:
+  rules:
+    - <<: *if-not-canonical-namespace
+      when: never
+    - <<: *if-security-project-path
+      when: never
+    - <<: *if-merge-request-pipeline
+      changes: *code-backstage-patterns
+    - <<: *if-runner-or-security-runner-default-branch
+      changes: *code-backstage-patterns
+    - <<: *if-runner-or-security-runner-stable-ref
+      changes: *code-backstage-patterns
+    - <<: *if-runner-release-ref
+      changes: *code-backstage-patterns
+    - <<: *if-security-runner-release-ref
+      changes: *code-backstage-patterns
+
 # Rules cannot be merged, instead of opt for creating a new rule like this one
 .rules:merge_request_pipelines:no_docs:only_canonical:
   rules:
@@ -265,6 +288,8 @@
 
 .rules:release:bleeding-edge:
   rules:
+    - <<: *if-not-gitlab-runner-community-path
+      when: never
     - <<: *if-runner-default-branch
       changes: *code-backstage-patterns
     - <<: *if-runner-bleeding-edge-release-ref
@@ -276,6 +301,8 @@
 
 .rules:release-or-security:bleeding-edge-or-stable:
   rules:
+    - <<: *if-not-gitlab-runner-community-path
+      when: never
     - <<: *if-runner-or-security-runner-default-branch
       changes: *code-backstage-patterns
     - <<: *if-runner-or-security-bleeding-edge-release-ref
@@ -364,6 +391,14 @@
       variables:
         # !reference doesn't work in variables
         KUBERNETES_RUNNER_TAG: gitlab-org
+    - if: '$USE_PILOT_RUNNERS == "false"'
+      variables:
+        RUNNER_TAG_DEFAULT: "gitlab-org"
+        RUNNER_TAG_DOCKER: "gitlab-org-docker"
+        RUNNER_TAG_2XLARGE: "saas-linux-2xlarge-amd64"
+        RUNNER_TAG_MEDIUM: "saas-linux-medium-amd64"
+        RUNNER_TAG_WINDOWS_2019: "windows-1809"
+        RUNNER_TAG_WINDOWS_2022: "windows-21h1"
     - when: always
 
 ########################

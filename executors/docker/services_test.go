@@ -13,8 +13,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/docker/docker/api/types"
 	"github.com/docker/docker/api/types/container"
+	"github.com/docker/docker/api/types/image"
 	"github.com/docker/docker/api/types/network"
 	"github.com/docker/docker/api/types/system"
 	"github.com/docker/go-connections/nat"
@@ -26,6 +26,7 @@ import (
 
 	"gitlab.com/gitlab-org/gitlab-runner/common"
 	"gitlab.com/gitlab-org/gitlab-runner/common/buildlogger"
+	"gitlab.com/gitlab-org/gitlab-runner/common/spec"
 	"gitlab.com/gitlab-org/gitlab-runner/executors/docker/internal/pull"
 	"gitlab.com/gitlab-org/gitlab-runner/helpers/container/helperimage"
 	service_test "gitlab.com/gitlab-org/gitlab-runner/helpers/container/services/test"
@@ -34,7 +35,7 @@ import (
 	"gitlab.com/gitlab-org/gitlab-runner/helpers/trace"
 )
 
-func testServiceFromNamedImage(t *testing.T, description, imageName, serviceName string) {
+func testServiceFromNamedImage(t *testing.T, description, imageName, serviceName, platform string) {
 	c := docker.NewMockClient(t)
 	p := pull.NewMockManager(t)
 
@@ -79,10 +80,10 @@ func testServiceFromNamedImage(t *testing.T, description, imageName, serviceName
 	e.BuildShell = &common.ShellConfiguration{}
 
 	realServiceContainerName := e.getProjectUniqRandomizedName() + servicePart
-	options := common.ImageDockerOptions{}
+	options := spec.ImageDockerOptions{}
 
 	p.On("GetDockerImage", imageName, options, []common.DockerPullPolicy(nil)).
-		Return(&types.ImageInspect{ID: "helper-image"}, nil).
+		Return(&image.InspectResponse{ID: "helper-image"}, nil).
 		Once()
 
 	c.On(
@@ -114,18 +115,40 @@ func testServiceFromNamedImage(t *testing.T, description, imageName, serviceName
 		Return(nil).
 		Once()
 
+	c.On("ContainerInspect", e.Context, mock.Anything).
+		Return(container.InspectResponse{
+			NetworkSettings:   &container.NetworkSettings{},
+			Config:            &container.Config{},
+			ContainerJSONBase: &container.ContainerJSONBase{ID: realServiceContainerName, State: &container.State{Status: container.StateRunning}},
+		}, nil)
+
 	err = e.createVolumesManager()
 	require.NoError(t, err)
 
-	linksMap := make(map[string]*types.Container)
-	err = e.createFromServiceDefinition(0, common.Image{Name: description}, linksMap)
+	imageConfig := spec.Image{
+		Name: description,
+	}
+	if platform != "" {
+		imageConfig.ExecutorOptions = spec.ImageExecutorOptions{
+			Docker: spec.ImageDockerOptions{
+				Platform: "${PLATFORM}",
+			},
+		}
+		e.Build.Variables = append(e.Build.Variables, spec.Variable{
+			Key:   "PLATFORM",
+			Value: platform,
+		})
+	}
+
+	linksMap := make(map[string]*serviceInfo)
+	err = e.createFromServiceDefinition(0, imageConfig, linksMap)
 	assert.NoError(t, err)
 }
 
 func TestServiceFromNamedImage(t *testing.T) {
 	for _, test := range service_test.Services {
 		t.Run(test.Description, func(t *testing.T) {
-			testServiceFromNamedImage(t, test.Description, test.Image, test.Service)
+			testServiceFromNamedImage(t, test.Description, test.Image, test.Service, test.Platform)
 		})
 	}
 }
@@ -140,6 +163,13 @@ func testDockerConfigurationWithServiceContainer(
 	c.On("ContainerStart", mock.Anything, "abc", mock.Anything).
 		Return(nil).Once()
 
+	c.On("ContainerInspect", e.Context, "abc").
+		Return(container.InspectResponse{
+			NetworkSettings:   &container.NetworkSettings{},
+			Config:            &container.Config{},
+			ContainerJSONBase: &container.ContainerJSONBase{ID: "abc", State: &container.State{Status: container.StateRunning}},
+		}, nil)
+
 	err := e.createVolumesManager()
 	require.NoError(t, err)
 
@@ -151,7 +181,7 @@ func testDockerConfigurationWithServiceContainer(
 		"alpine",
 		"latest",
 		"alpine:latest",
-		common.Image{Name: "alpine", Command: []string{"/bin/sh"}},
+		spec.Image{Name: "alpine", Command: []string{"/bin/sh"}},
 		nil,
 	)
 	assert.NoError(t, err, "Should create service container without errors")
@@ -297,7 +327,7 @@ func TestDockerServicePrivilegedSetting(t *testing.T) {
 
 func TestDockerWithNoDockerConfigAndWithServiceImagePullPolicyAlways(t *testing.T) {
 	dockerConfig := &common.DockerConfig{}
-	serviceConfig := common.Image{
+	serviceConfig := spec.Image{
 		Name:         "alpine",
 		PullPolicies: []common.DockerPullPolicy{common.PullPolicyAlways},
 	}
@@ -309,6 +339,13 @@ func TestDockerWithNoDockerConfigAndWithServiceImagePullPolicyAlways(t *testing.
 
 	c.On("ContainerStart", mock.Anything, "abc", mock.Anything).
 		Return(nil).Once()
+
+	c.On("ContainerInspect", e.Context, "abc").
+		Return(container.InspectResponse{
+			NetworkSettings:   &container.NetworkSettings{},
+			Config:            &container.Config{},
+			ContainerJSONBase: &container.ContainerJSONBase{ID: "abc", State: &container.State{Status: container.StateRunning}},
+		}, nil)
 
 	err := e.createVolumesManager()
 	require.NoError(t, err)
@@ -331,7 +368,7 @@ func TestDockerWithDockerConfigAlwaysAndIfNotPresentAndWithServiceImagePullPolic
 	dockerConfig := &common.DockerConfig{
 		PullPolicy: common.StringOrArray{common.PullPolicyAlways, common.PullPolicyIfNotPresent},
 	}
-	serviceConfig := common.Image{
+	serviceConfig := spec.Image{
 		Name:         "alpine",
 		PullPolicies: []common.DockerPullPolicy{common.PullPolicyIfNotPresent},
 	}
@@ -342,13 +379,19 @@ func TestDockerWithDockerConfigAlwaysAndIfNotPresentAndWithServiceImagePullPolic
 	c, e := createExecutorForTestDockerConfiguration(t, dockerConfig, cce)
 
 	c.On("ImageInspectWithRaw", mock.Anything, "alpine:latest").
-		Return(types.ImageInspect{ID: "123"}, []byte{}, nil).Once()
+		Return(image.InspectResponse{ID: "123"}, []byte{}, nil).Once()
 	c.On("NetworkList", mock.Anything, mock.Anything).
 		Return([]network.Summary{}, nil).Once()
 	c.On("ContainerRemove", mock.Anything, mock.Anything, mock.Anything).
 		Return(nil).Once()
 	c.On("ContainerStart", mock.Anything, "abc", mock.Anything).
 		Return(nil).Once()
+	c.On("ContainerInspect", e.Context, "abc").
+		Return(container.InspectResponse{
+			NetworkSettings:   &container.NetworkSettings{},
+			Config:            &container.Config{},
+			ContainerJSONBase: &container.ContainerJSONBase{ID: "abc", State: &container.State{Status: container.StateRunning}},
+		}, nil)
 
 	err := e.createVolumesManager()
 	require.NoError(t, err)
@@ -372,7 +415,7 @@ func TestDockerWithDockerConfigAlwaysButNotAllowedAndWithNoServiceImagePullPolic
 		PullPolicy:          common.StringOrArray{common.PullPolicyAlways},
 		AllowedPullPolicies: []common.DockerPullPolicy{common.PullPolicyIfNotPresent},
 	}
-	serviceConfig := common.Image{Name: "alpine"}
+	serviceConfig := spec.Image{Name: "alpine"}
 
 	cce := func(t *testing.T, config *container.Config, hostConfig *container.HostConfig, _ *network.NetworkingConfig) {
 	}
@@ -405,7 +448,7 @@ func TestDockerWithDockerConfigAlwaysAndWithServiceImagePullPolicyIfNotPresent(t
 		PullPolicy:          common.StringOrArray{common.PullPolicyAlways},
 		AllowedPullPolicies: []common.DockerPullPolicy{common.PullPolicyAlways},
 	}
-	serviceConfig := common.Image{
+	serviceConfig := spec.Image{
 		Name:         "alpine",
 		PullPolicies: []common.DockerPullPolicy{common.PullPolicyIfNotPresent},
 	}
@@ -451,9 +494,9 @@ func TestGetServiceDefinitions(t *testing.T) {
 	tests := map[string]struct {
 		services         []common.Service
 		servicesLimit    *int
-		buildServices    []common.Image
+		buildServices    []spec.Image
 		allowedServices  []string
-		expectedServices common.Services
+		expectedServices spec.Services
 		expectedErr      string
 	}{
 		"all services with proper name and alias": {
@@ -475,7 +518,7 @@ func TestGetServiceDefinitions(t *testing.T) {
 					Entrypoint: []string{"executable", "param3", "param4"},
 				},
 			},
-			expectedServices: common.Services{
+			expectedServices: spec.Services{
 				{
 					Name:       "name",
 					Alias:      "alias",
@@ -501,12 +544,12 @@ func TestGetServiceDefinitions(t *testing.T) {
 					Alias: "alias",
 				},
 			},
-			buildServices: []common.Image{
+			buildServices: []spec.Image{
 				{
 					Name: "name_not_in_internal",
 				},
 			},
-			expectedServices: common.Services{
+			expectedServices: spec.Services{
 				{
 					Name:  "name",
 					Alias: "alias",
@@ -522,7 +565,7 @@ func TestGetServiceDefinitions(t *testing.T) {
 					Name: "name",
 				},
 			},
-			buildServices: []common.Image{
+			buildServices: []spec.Image{
 				{
 					Name: "name_not_in_internal",
 				},
@@ -536,13 +579,13 @@ func TestGetServiceDefinitions(t *testing.T) {
 					Name: "name",
 				},
 			},
-			buildServices: []common.Image{
+			buildServices: []spec.Image{
 				{
 					Name: "name",
 				},
 			},
 			allowedServices: []string{"allowed_name"},
-			expectedServices: common.Services{
+			expectedServices: spec.Services{
 				{
 					Name: "name",
 				},
@@ -557,8 +600,8 @@ func TestGetServiceDefinitions(t *testing.T) {
 					Name: "",
 				},
 			},
-			buildServices: []common.Image{},
-			expectedServices: common.Services{
+			buildServices: []spec.Image{},
+			expectedServices: spec.Services{
 				{
 					Name: "",
 				},
@@ -580,7 +623,7 @@ func TestGetServiceDefinitions(t *testing.T) {
 				},
 			},
 			servicesLimit: testServicesLimit(1),
-			expectedServices: common.Services{
+			expectedServices: spec.Services{
 				{
 					Name: "name",
 				},
@@ -624,16 +667,16 @@ func TestAddServiceHealthCheck(t *testing.T) {
 		networkMode            string
 		dockerClientAssertions func(*docker.MockClient)
 		expectedEnvironment    []string
-		expectedErr            string
+		expectedExposePortsErr string
+		expectedHealthcheckErr string
 	}{
-		"network mode not defined": {
-			expectedEnvironment: []string{},
-		},
 		"get ports via environment": {
 			networkMode: "test",
 			dockerClientAssertions: func(c *docker.MockClient) {
 				c.On("ContainerInspect", mock.Anything, mock.Anything).
-					Return(types.ContainerJSON{
+					Return(container.InspectResponse{
+						NetworkSettings:   &container.NetworkSettings{},
+						ContainerJSONBase: &container.ContainerJSONBase{ID: "default", State: &container.State{Status: container.StateRunning}},
 						Config: &container.Config{
 							ExposedPorts: nat.PortSet{
 								"1000/tcp": {},
@@ -651,7 +694,9 @@ func TestAddServiceHealthCheck(t *testing.T) {
 			networkMode: "test",
 			dockerClientAssertions: func(c *docker.MockClient) {
 				c.On("ContainerInspect", mock.Anything, mock.Anything).
-					Return(types.ContainerJSON{
+					Return(container.InspectResponse{
+						NetworkSettings:   &container.NetworkSettings{},
+						ContainerJSONBase: &container.ContainerJSONBase{ID: "default", State: &container.State{Status: container.StateRunning}},
 						Config: &container.Config{
 							ExposedPorts: nat.PortSet{
 								"1000/tcp":  {},
@@ -684,7 +729,9 @@ func TestAddServiceHealthCheck(t *testing.T) {
 			networkMode: "test",
 			dockerClientAssertions: func(c *docker.MockClient) {
 				c.On("ContainerInspect", mock.Anything, mock.Anything).
-					Return(types.ContainerJSON{
+					Return(container.InspectResponse{
+						NetworkSettings:   &container.NetworkSettings{},
+						ContainerJSONBase: &container.ContainerJSONBase{ID: "default", State: &container.State{Status: container.StateRunning}},
 						Config: &container.Config{
 							ExposedPorts: nat.PortSet{
 								"1000-1100": {},
@@ -721,7 +768,9 @@ func TestAddServiceHealthCheck(t *testing.T) {
 			networkMode: "test",
 			dockerClientAssertions: func(c *docker.MockClient) {
 				c.On("ContainerInspect", mock.Anything, mock.Anything).
-					Return(types.ContainerJSON{
+					Return(container.InspectResponse{
+						NetworkSettings:   &container.NetworkSettings{},
+						ContainerJSONBase: &container.ContainerJSONBase{ID: "default", State: &container.State{Status: container.StateRunning}},
 						Config: &container.Config{
 							ExposedPorts: nat.PortSet{
 								"1000/tcp": {},
@@ -742,7 +791,9 @@ func TestAddServiceHealthCheck(t *testing.T) {
 			networkMode: "test",
 			dockerClientAssertions: func(c *docker.MockClient) {
 				c.On("ContainerInspect", mock.Anything, mock.Anything).
-					Return(types.ContainerJSON{
+					Return(container.InspectResponse{
+						NetworkSettings:   &container.NetworkSettings{},
+						ContainerJSONBase: &container.ContainerJSONBase{ID: "default", State: &container.State{Status: container.StateRunning}},
 						Config: &container.Config{
 							ExposedPorts: nat.PortSet{
 								"1000/tcp": {},
@@ -763,7 +814,9 @@ func TestAddServiceHealthCheck(t *testing.T) {
 			networkMode: "test",
 			dockerClientAssertions: func(c *docker.MockClient) {
 				c.On("ContainerInspect", mock.Anything, mock.Anything).
-					Return(types.ContainerJSON{
+					Return(container.InspectResponse{
+						NetworkSettings:   &container.NetworkSettings{},
+						ContainerJSONBase: &container.ContainerJSONBase{ID: "default", State: &container.State{Status: container.StateRunning}},
 						Config: &container.Config{
 							ExposedPorts: nat.PortSet{
 								"1000/tcp": {},
@@ -775,29 +828,31 @@ func TestAddServiceHealthCheck(t *testing.T) {
 					}, nil).
 					Once()
 			},
-			expectedErr: fmt.Sprintf("get container exposed ports: invalid health check tcp port: %v", "hello"),
+			expectedExposePortsErr: fmt.Sprintf("invalid health check tcp port: %v", "hello"),
 		},
 		"no ports defined": {
 			networkMode: "test",
 			dockerClientAssertions: func(c *docker.MockClient) {
 				c.On("ContainerInspect", mock.Anything, mock.Anything).
-					Return(types.ContainerJSON{
+					Return(container.InspectResponse{
+						NetworkSettings:   &container.NetworkSettings{},
+						ContainerJSONBase: &container.ContainerJSONBase{ID: "default", State: &container.State{Status: container.StateRunning}},
 						Config: &container.Config{
 							ExposedPorts: nat.PortSet{},
 						},
 					}, nil).
 					Once()
 			},
-			expectedErr: fmt.Sprintf("service %q has no exposed ports", "default"),
+			expectedHealthcheckErr: fmt.Sprintf("service %q has no exposed ports", "default"),
 		},
 		"container inspect error": {
 			networkMode: "test",
 			dockerClientAssertions: func(c *docker.MockClient) {
 				c.On("ContainerInspect", mock.Anything, mock.Anything).
-					Return(types.ContainerJSON{}, fmt.Errorf("%v", "test error")).
+					Return(container.InspectResponse{}, fmt.Errorf("%v", "test error")).
 					Once()
 			},
-			expectedErr: fmt.Sprintf("get container exposed ports: %v", "test error"),
+			expectedExposePortsErr: "test error",
 		},
 	}
 
@@ -813,17 +868,27 @@ func TestAddServiceHealthCheck(t *testing.T) {
 				networkMode: container.NetworkMode(test.networkMode),
 				dockerConn:  &dockerConnection{Client: client},
 			}
+			executor.Config.Docker = &common.DockerConfig{}
 
-			service := &types.Container{
+			ip, ports, err := executor.getContainerIPAndExposedPorts("0000000000000000000000000000000000000000000000000000000000000000")
+			if test.expectedExposePortsErr != "" {
+				assert.ErrorContains(t, err, test.expectedExposePortsErr)
+				return
+			} else {
+				assert.NoError(t, err)
+			}
+
+			service := &serviceInfo{
 				ID:    "0000000000000000000000000000000000000000000000000000000000000000",
-				Names: []string{"default"},
+				Name:  "default",
+				IP:    ip,
+				Ports: ports,
 			}
 
 			environment, err := executor.addServiceHealthCheckEnvironment(service)
 
-			if test.expectedErr != "" {
-				assert.Error(t, err)
-				assert.ErrorContains(t, err, test.expectedErr)
+			if test.expectedHealthcheckErr != "" {
+				assert.ErrorContains(t, err, test.expectedExposePortsErr)
 			} else {
 				assert.NoError(t, err)
 				assert.Equal(t, test.expectedEnvironment, environment)
@@ -905,20 +970,18 @@ func Test_Executor_captureContainerLogs(t *testing.T) {
 }
 
 func Test_Executor_captureContainersLogs(t *testing.T) {
-	containers := []*types.Container{
+	containers := []*serviceInfo{
 		{
-			ID:    "000000000000000000000000000000000",
-			Names: []string{"some container"},
-			Image: "some container",
+			ID:   "000000000000000000000000000000000",
+			Name: "some container",
 		},
 		{
-			ID:    "111111111111111111111111111111111",
-			Names: []string{"some other container"},
-			Image: "some other container",
+			ID:   "111111111111111111111111111111111",
+			Name: "some other container",
 		},
 	}
 
-	linksMap := map[string]*types.Container{
+	linksMap := map[string]*serviceInfo{
 		"one":       containers[0],
 		"two":       containers[1],
 		"two-alias": containers[1],
@@ -956,7 +1019,7 @@ func Test_Executor_captureContainersLogs(t *testing.T) {
 			assert: func(t *testing.T) {
 				for _, c := range containers {
 					assert.Contains(t, logs.String(), "WARNING: failed to open log stream for container "+
-						c.Names[0]+": "+stop.Error())
+						c.Name+": "+stop.Error())
 				}
 			},
 		},
@@ -976,7 +1039,7 @@ func Test_Executor_captureContainersLogs(t *testing.T) {
 		logs.Reset()
 		t.Run(name, func(t *testing.T) {
 			e.Build = &common.Build{}
-			e.Build.Variables = common.JobVariables{
+			e.Build.Variables = spec.Variables{
 				{Key: "CI_DEBUG_SERVICES", Value: tt.debugServicePolicy, Public: true},
 			}
 

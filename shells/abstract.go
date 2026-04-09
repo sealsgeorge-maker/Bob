@@ -7,17 +7,19 @@ import (
 	"errors"
 	"fmt"
 	"maps"
-	"net/url"
 	"path"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
 	"time"
-	"unicode"
 
 	"gitlab.com/gitlab-org/gitlab-runner/cache"
+	"gitlab.com/gitlab-org/gitlab-runner/cache/cachekey"
 	"gitlab.com/gitlab-org/gitlab-runner/common"
+	"gitlab.com/gitlab-org/gitlab-runner/common/spec"
+	"gitlab.com/gitlab-org/gitlab-runner/helpers"
 	"gitlab.com/gitlab-org/gitlab-runner/helpers/featureflags"
 	"gitlab.com/gitlab-org/gitlab-runner/helpers/tls"
 	url_helpers "gitlab.com/gitlab-org/gitlab-runner/helpers/url"
@@ -28,18 +30,34 @@ const (
 	// a hidden file, .gitlab-build-uid-gid, is created in the `builds_dir` directory to assist the helper container
 	// in retrieving the build image's configured `uid:gid`.
 	// This information is then applied to the working directories to prevent them from being writable by anyone.
-	BuildUidGidFile        = ".gitlab-build-uid-gid"
-	StartupProbeFile       = ".gitlab-startup-marker"
-	gitlabEnvFileName      = "gitlab_runner_env"
-	gitlabCacheEnvFileName = "gitlab_runner_cache_env"
-	// credHelperConfFile is the base path used for the cred helper config file within the jobs temp directory
-	credHelperConfFile = "cred-helper.conf"
-	// credHelperCommand is the command to use as a git credential helper to pull credentials from the environment.
-	// git always comes (or depends) on a POSIX shell, so any helper can rely on that, regardless of the OS, git distribution, ...
-	credHelperCommand         = `!f(){ if [ "$1" = "get" ] ; then echo "password=${CI_JOB_TOKEN}" ; fi ; } ; f`
+	BuildUidGidFile           = ".gitlab-build-uid-gid"
+	StartupProbeFile          = ".gitlab-startup-marker"
+	gitlabEnvFileName         = "gitlab_runner_env"
+	gitlabCacheEnvFileName    = "gitlab_runner_cache_env"
 	gitDir                    = ".git"
 	gitTemplateDir            = "git-template"
 	gitMinVersionCloneWithRef = "2.49"
+)
+
+const (
+	// externalGitConfigFile is the base name for externalized git config.
+	// The externalized config file holds
+	//	- config specific for the repo
+	//	- insteadOf configs
+	// so that we can
+	//	- drop creds in there, without exposing them inside the build dir
+	//	- support alternative URL formats (git+ssh, ...) for repo
+	externalGitConfigFile = ".gitlab-runner.ext.conf"
+
+	// credHelperCommand is the command to use as a git credential helper to pull credentials from the environment.
+	// git always comes (or depends) on a POSIX shell, so any helper can rely on that, regardless of the OS, git distribution, ...
+	credHelperCommand = `!f(){ if [ "$1" = "get" ] ; then echo "password=${CI_JOB_TOKEN}" ; fi ; } ; f`
+
+	// envVarExternalGitConfigFile is the environment variable name for the variable holding the **absolute** path to the
+	// externalized git configuration. This can only be known at runtime (e.g. see: relative builds_dir), and therefore
+	// needs to be set up when the main repo is configured/pulled, so that it can then be used explicitly for submodule
+	// operations with auth.
+	envVarExternalGitConfigFile = "GLR_EXT_GIT_CONFIG_PATH"
 )
 
 var errUnknownGitStrategy = errors.New("unknown GIT_STRATEGY")
@@ -83,6 +101,21 @@ type cacheConfig struct {
 	HashedKey string
 	// the archive file path, where the local cache is (to be) stored.
 	ArchiveFile string
+	// the alternate archive file path for the "other" naming scheme.
+	// When FF_HASH_CACHE_KEYS is enabled, this is the unhashed path (used to upgrade an existing unhashed artifact).
+	// When FF_HASH_CACHE_KEYS is disabled, this is the hashed path (used to downgrade an existing hashed artifact).
+	AlternateArchiveFile string
+}
+
+// cacheAlternateKey returns the "other" archive key relative to the current FF_HASH_CACHE_KEYS setting.
+// When hashing is enabled, the alternate is the unhashed (human-readable) key.
+// When hashing is disabled, the alternate is the SHA256-hashed key.
+func cacheAlternateKey(humanKey string, hashEnabled bool) string {
+	sha256Key := fmt.Sprintf("%x", sha256.Sum256([]byte(humanKey)))
+	if hashEnabled {
+		return humanKey
+	}
+	return sha256Key
 }
 
 // newCacheConfig creates a cacheConfig for a provided build and userKey.
@@ -100,24 +133,21 @@ func newCacheConfig(build *common.Build, userKey string, keyChecks ...func(strin
 		rawKey = build.GetAllVariables().ExpandValue(userKey)
 	}
 
-	// hashers per mode: nop in unhashed mode, sha256sum in hashed mode
-	hashers := map[bool]func(string) string{
-		false: func(s string) string { return s },
-		true:  func(s string) string { return fmt.Sprintf("%x", sha256.Sum256([]byte(s))) },
+	hasher := func(s string) string { return s }
+	sanitizer := cachekey.Sanitize
+	// if hash key support is enabled, we don't need to sanitize keys anymore
+	if build.IsFeatureFlagOn(featureflags.HashCacheKeys) {
+		hasher = func(s string) string { return fmt.Sprintf("%x", sha256.Sum256([]byte(s))) }
+		sanitizer = func(s string) (string, error) { return s, nil }
 	}
-	// sanitizers per mode: real sanitizer in unhashed mode, nop sanitizer in hashed mode
-	sanitizers := map[bool]func(string) (string, error){
-		false: sanitizeCacheKey,
-		true:  func(s string) (string, error) { return s, nil },
-	}
-
-	hashCacheKeys := build.IsFeatureFlagOn(featureflags.HashCacheKeys)
-	hasher, sanitizer := hashers[hashCacheKeys], sanitizers[hashCacheKeys]
 
 	var warning string
 	humanKey, err := sanitizer(rawKey)
-	if err != nil {
+	switch {
+	case err != nil:
 		warning = err.Error()
+	case humanKey != rawKey:
+		warning = fmt.Sprintf("cache key %q sanitized to %q", rawKey, humanKey)
 	}
 
 	for _, check := range keyChecks {
@@ -150,10 +180,19 @@ func newCacheConfig(build *common.Build, userKey string, keyChecks ...func(strin
 		return nil, warning, err
 	}
 
+	// alternateKey is always the "other" naming scheme relative to the current FF setting:
+	// - FF ON:  primary=hashed, alternate=unhashed → enables upgrade of old unhashed artifacts
+	// - FF OFF: primary=unhashed, alternate=hashed → enables downgrade of old hashed artifacts
+	alternateArchiveFile, err := getArchivePath(cacheAlternateKey(humanKey, build.IsFeatureFlagOn(featureflags.HashCacheKeys)))
+	if err != nil {
+		return nil, warning, err
+	}
+
 	cacheConfig := &cacheConfig{
-		HumanKey:    humanKey,
-		HashedKey:   hashedKey,
-		ArchiveFile: archiveFile,
+		HumanKey:             humanKey,
+		HashedKey:            hashedKey,
+		ArchiveFile:          archiveFile,
+		AlternateArchiveFile: alternateArchiveFile,
 	}
 
 	return cacheConfig, warning, nil
@@ -203,9 +242,9 @@ func (b *AbstractShell) cacheExtractor(ctx context.Context, w ShellWriter, info 
 			continue
 		}
 
-		cacheOptions.Policy = common.CachePolicy(info.Build.GetAllVariables().ExpandValue(string(cacheOptions.Policy)))
+		cacheOptions.Policy = spec.CachePolicy(info.Build.GetAllVariables().ExpandValue(string(cacheOptions.Policy)))
 
-		if ok, err := cacheOptions.CheckPolicy(common.CachePolicyPull); err != nil {
+		if ok, err := cacheOptions.CheckPolicy(spec.CachePolicyPull); err != nil {
 			return fmt.Errorf("%w for %s", err, cacheConfig.HumanKey)
 		} else if !ok {
 			w.Noticef("Not downloading cache %s due to policy", cacheConfig.HumanKey)
@@ -239,7 +278,7 @@ func (b *AbstractShell) extractCacheOrFallbackCachesWrapper(
 	w ShellWriter,
 	info common.ShellScriptInfo,
 	initialCacheConfig cacheConfig,
-	cacheOptions common.Cache,
+	cacheOptions spec.Cache,
 ) {
 	// the "default" cache key
 	cacheConfigs := []cacheConfig{initialCacheConfig}
@@ -271,7 +310,8 @@ func (b *AbstractShell) extractCacheOrFallbackCachesWrapper(
 	// the fallback key from CACHE_FALLBACK_KEY
 	blockProtectedFallback := func(key string) bool {
 		const blockedSuffix = "-protected"
-		allowed := !strings.HasSuffix(key, blockedSuffix)
+		trimmedKey := strings.TrimRight(key, ". ")
+		allowed := !strings.HasSuffix(trimmedKey, blockedSuffix)
 		if !allowed {
 			w.Warningf("CACHE_FALLBACK_KEY %q not allowed to end in %q", key, blockedSuffix)
 		}
@@ -283,68 +323,6 @@ func (b *AbstractShell) extractCacheOrFallbackCachesWrapper(
 	b.guardRunnerCommand(w, info.RunnerCommand, "Extracting cache", func() {
 		b.addExtractCacheCommand(ctx, w, info, cacheConfigs, cacheOptions.Paths)
 	})
-}
-
-// sanitizeCacheKey replicates some cache key rules from GitLab and adds additional validations for known-bad cache
-// keys.
-// It accepts that the cache keys can be paths and:
-//   - replaces the URL encoded version of `/` & `.` with their ASCII ones
-//   - replaces all `\` with `/`
-//   - ensures there are no path traversals possible "outside of the base path"
-//   - ensures the last path element is not empty or ends in a space
-func sanitizeCacheKey(cacheKey string) (sanitizedKey string, err error) {
-	if cacheKey == "" {
-		return "", nil
-	}
-
-	replaceEncodedSlashes := func(s string) string {
-		for _, slash := range []string{"%2f", "%2F"} {
-			s = strings.ReplaceAll(s, slash, "/")
-		}
-		return s
-	}
-	replaceEncodedDots := func(s string) string {
-		for _, dot := range []string{"%2e", "%2E"} {
-			s = strings.ReplaceAll(s, dot, ".")
-		}
-		return s
-	}
-	toSlash := func(s string) string {
-		return strings.ReplaceAll(s, `\`, `/`)
-	}
-	trimSpaceRight := func(s string) string {
-		return strings.TrimRightFunc(s, unicode.IsSpace)
-	}
-
-	// We root the path, so that path traversals outside of the base path, e.g. resulting in a key like `../../foo/bar`,
-	// aren't possible
-	// Note: path.Join calls path.Clean internally
-	cleaned := path.Join(
-		"/", toSlash(replaceEncodedSlashes(replaceEncodedDots(cacheKey))),
-	)
-
-	var key string
-	for cleaned != "" {
-		dir, file := path.Split(cleaned)
-		file = trimSpaceRight(file)
-
-		if file == "" {
-			cleaned = dir[:len(dir)-1] // cut off the trailing `/` from dir and continue with that
-			continue
-		}
-
-		key = path.Join(dir[1:], file) // cut off the leading `/` from dir, because we rooted the path initially
-		break
-	}
-
-	if key == "" {
-		return "", fmt.Errorf("cache key %q could not be sanitized", cacheKey)
-	}
-	if key != cacheKey {
-		return key, fmt.Errorf("cache key %q sanitized to %q", cacheKey, key)
-	}
-
-	return key, nil
 }
 
 func (b *AbstractShell) addExtractCacheCommand(
@@ -401,21 +379,23 @@ func (b *AbstractShell) addExtractCacheCommand(
 // getCacheDownloadURLAndEnv will first try to generate the GoCloud URL if it's
 // available then fallback to a pre-signed URL.
 func getCacheDownloadURLAndEnv(ctx context.Context, build *common.Build, cacheKey string) ([]string, map[string]string, error) {
+	adapter := cache.GetAdapter(build.Runner.Cache, build.GetBuildTimeout(), build.Runner.ShortDescription(), fmt.Sprintf("%d", build.JobInfo.ProjectID), cacheKey)
+
 	// Prefer Go Cloud URL if supported
-	goCloudURL, err := cache.GetCacheGoCloudURL(ctx, build, cacheKey, false)
+	goCloudURL, err := adapter.GetGoCloudURL(ctx, false)
 
 	if goCloudURL.URL != nil {
 		return []string{"--gocloud-url", goCloudURL.URL.String()}, goCloudURL.Environment, err
 	}
 
-	if url := cache.GetCacheDownloadURL(ctx, build, cacheKey); url.URL != nil {
+	if url := adapter.GetDownloadURL(ctx); url.URL != nil {
 		return []string{"--url", url.URL.String()}, nil, nil
 	}
 
 	return []string{}, nil, nil
 }
 
-func (b *AbstractShell) downloadArtifacts(w ShellWriter, job common.Dependency, info common.ShellScriptInfo) {
+func (b *AbstractShell) downloadArtifacts(w ShellWriter, job spec.Dependency, info common.ShellScriptInfo) {
 	args := []string{
 		"artifacts-downloader",
 		"--url",
@@ -430,7 +410,7 @@ func (b *AbstractShell) downloadArtifacts(w ShellWriter, job common.Dependency, 
 	w.Command(info.RunnerCommand, args...)
 }
 
-func (b *AbstractShell) jobArtifacts(info common.ShellScriptInfo) (otherJobs []common.Dependency) {
+func (b *AbstractShell) jobArtifacts(info common.ShellScriptInfo) (otherJobs []spec.Dependency) {
 	for _, otherJob := range info.Build.Dependencies {
 		if otherJob.ArtifactsFile.Filename == "" {
 			continue
@@ -477,8 +457,8 @@ func (b *AbstractShell) writePrepareScript(_ context.Context, w ShellWriter, _ c
 func (b *AbstractShell) writeGetSourcesScript(_ context.Context, w ShellWriter, info common.ShellScriptInfo) error {
 	b.writeExports(w, info)
 
-	w.Variable(common.JobVariable{Key: "GIT_TERMINAL_PROMPT", Value: "0"})
-	w.Variable(common.JobVariable{Key: "GCM_INTERACTIVE", Value: "Never"})
+	w.Variable(spec.Variable{Key: "GIT_TERMINAL_PROMPT", Value: "0"})
+	w.Variable(spec.Variable{Key: "GCM_INTERACTIVE", Value: "Never"})
 
 	if !info.Build.IsSharedEnv() {
 		b.writeGitSSLConfig(w, info.Build, []string{"--global"})
@@ -491,7 +471,7 @@ func (b *AbstractShell) writeGetSourcesScript(_ context.Context, w ShellWriter, 
 			s = append(s, info.PreGetSourcesScript)
 		}
 
-		h := info.Build.Hooks.Get(common.HookPreGetSourcesScript)
+		h := info.Build.Hooks.Get(spec.HookPreGetSourcesScript)
 		if len(h.Script) > 0 {
 			s = append(s, h.Script...)
 		}
@@ -510,7 +490,7 @@ func (b *AbstractShell) writeGetSourcesScript(_ context.Context, w ShellWriter, 
 	b.guardGetSourcesScriptHooks(w, info, "post_clone_script", func() []string {
 		var s []string
 
-		h := info.Build.Hooks.Get(common.HookPostGetSourcesScript)
+		h := info.Build.Hooks.Get(spec.HookPostGetSourcesScript)
 		if len(h.Script) > 0 {
 			s = append(s, h.Script...)
 		}
@@ -525,16 +505,6 @@ func (b *AbstractShell) writeGetSourcesScript(_ context.Context, w ShellWriter, 
 	b.changeFilesOwnership(w, info, info.Build.RootDir)
 
 	return nil
-}
-
-// credConfigFile returns the file path were we expect configuration for a credential helper setup. If an empty string
-// is returned, we are not expected to neither setup a cred helper nor use one.
-func (b *AbstractShell) credConfigFile(build *common.Build, w ShellWriter) string {
-	if !build.IsFeatureFlagOn(featureflags.GitURLsWithoutTokens) {
-		return ""
-	}
-
-	return w.TmpFile(credHelperConfFile)
 }
 
 func (b *AbstractShell) writeClearWorktreeScript(_ context.Context, w ShellWriter, info common.ShellScriptInfo) error {
@@ -576,7 +546,7 @@ func (b *AbstractShell) writeExports(w ShellWriter, info common.ShellScriptInfo)
 
 	gitlabEnvFile := w.TmpFile(gitlabEnvFileName)
 
-	w.Variable(common.JobVariable{
+	w.Variable(spec.Variable{
 		Key:   "GITLAB_ENV",
 		Value: gitlabEnvFile,
 	})
@@ -620,12 +590,7 @@ func (b *AbstractShell) getRemoteHost(build *common.Build) (string, error) {
 		return "", fmt.Errorf("getting remote URL: %w", err)
 	}
 
-	u, err := url.Parse(remoteURL)
-	if err != nil {
-		return "", fmt.Errorf("parsing remote URL: %w", err)
-	}
-
-	return url_helpers.OnlySchemeAndHost(u).String(), nil
+	return url_helpers.OnlySchemeAndHost(remoteURL).String(), nil
 }
 
 func (b *AbstractShell) writeCloneFetchCmds(w ShellWriter, info common.ShellScriptInfo) error {
@@ -640,7 +605,7 @@ func (b *AbstractShell) writeCloneFetchCmds(w ShellWriter, info common.ShellScri
 	// Please read https://gitlab.com/gitlab-org/gitlab-runner/issues/3366 and
 	// https://github.com/git-lfs/git-lfs/issues/3524 for context.
 	if !build.IsLFSSmudgeDisabled() {
-		w.Variable(common.JobVariable{Key: "GIT_LFS_SKIP_SMUDGE", Value: "1"})
+		w.Variable(spec.Variable{Key: "GIT_LFS_SKIP_SMUDGE", Value: "1"})
 	}
 
 	err := b.handleGetSourcesStrategy(w, info)
@@ -720,16 +685,9 @@ func (b *AbstractShell) handleGetSourcesStrategy(w ShellWriter, info common.Shel
 	case common.GitFetch, common.GitClone:
 		b.writeGitCleanup(w, build)
 
-		templateDir := b.setupTemplateDir(w, build, projectDir)
-
-		credConfigFile := b.credConfigFile(build, w)
-		if credConfigFile != "" {
-			remoteHost, err := b.getRemoteHost(build)
-			if err != nil {
-				return fmt.Errorf("getting remote host: %w", err)
-			}
-			w.RmFile(credConfigFile)
-			w.SetupGitCredHelper(credConfigFile, "credential."+remoteHost, "gitlab-ci-token")
+		templateDir, remoteURL, err := b.setupTemplateDir(w, build, projectDir)
+		if err != nil {
+			return err
 		}
 
 		getCmdWriter := b.writeRefspecFetchCmd
@@ -737,7 +695,8 @@ func (b *AbstractShell) handleGetSourcesStrategy(w ShellWriter, info common.Shel
 			getCmdWriter = b.writeCloneCmdIfPossible
 		}
 
-		return getCmdWriter(w, info, templateDir, credConfigFile)
+		getCmdWriter(w, info, templateDir, remoteURL)
+		return nil
 	case common.GitNone:
 		w.Noticef("Skipping Git repository setup")
 		w.MkDir(projectDir)
@@ -752,8 +711,86 @@ func (b *AbstractShell) handleGetSourcesStrategy(w ShellWriter, info common.Shel
 	}
 }
 
+// deduplicateInsteadOfs removes duplicate insteadOf entries, keeping the first occurrence.
+// This prevents redundant git config rules when the same URL rewrite appears multiple times.
+func deduplicateInsteadOfs(insteadOfs [][2]string) [][2]string {
+	seen := make(map[[2]string]bool)
+	result := make([][2]string, 0, len(insteadOfs))
+	for _, io := range insteadOfs {
+		if !seen[io] {
+			seen[io] = true
+			result = append(result, io)
+		}
+	}
+	return result
+}
+
+// setupExternalGitConfig sets up a git config file, holding the externalized config for the git repo.
+// This file is meant to be "included" (either via CLI flag or via include from another git config).
+// It holds some configuration specific to the main repo.
+// It holds insteadOf stanzas, which allows git to replace a repo URL without credentials by one with credentials, on
+// the fly. With this we can avoid dumping creds into the build directory.
+// It also has the configuration for the git credential helper, if enabled.
+func (b *AbstractShell) setupExternalGitConfig(w ShellWriter, build *common.Build, extConfigFile string) (remoteURL string, err error) {
+	w.RmFile(extConfigFile)
+
+	if build.IsFeatureFlagOn(featureflags.UseGitalyCorrelationId) {
+		w.CommandArgExpand("git", "config", "-f", extConfigFile, "http.extraHeader", "X-Gitaly-Correlation-ID: "+build.JobRequestCorrelationID)
+		w.Noticef("Gitaly correlation ID: %s", build.JobRequestCorrelationID)
+	}
+
+	if build.IsFeatureFlagOn(featureflags.UseGitBundleURIs) {
+		w.CommandArgExpand("git", "config", "-f", extConfigFile, "transfer.bundleURI", "true")
+	}
+
+	if build.IsSharedEnv() {
+		b.writeGitSSLConfig(w, build, []string{"-f", extConfigFile})
+	}
+
+	urlWithCreds, err := build.GetRemoteURL()
+	if err != nil {
+		return "", err
+	}
+
+	urlWithoutCreds := *urlWithCreds
+	urlWithoutCreds.User = nil
+
+	withCreds, withoutCreds := urlWithCreds.String(), urlWithoutCreds.String()
+	insteadOfs := [][2]string{}
+
+	if withoutCreds != withCreds {
+		insteadOfs = append(insteadOfs, [2]string{withCreds, withoutCreds})
+	}
+
+	if ios, err := build.GetInsteadOfs(); err != nil {
+		return "", err
+	} else {
+		insteadOfs = append(insteadOfs, ios...)
+	}
+
+	// De-duplicate insteadOfs entries to avoid redundant git config rules
+	insteadOfs = deduplicateInsteadOfs(insteadOfs)
+
+	for _, io := range insteadOfs {
+		replaceStanza := "url." + io[0] + ".insteadOf"
+		orgURL := io[1]
+		pattern := "^" + regexp.QuoteMeta(orgURL) + "$"
+		w.CommandArgExpand("git", "config", "--file", extConfigFile, "--replace-all", replaceStanza, orgURL, pattern)
+	}
+
+	if build.IsFeatureFlagOn(featureflags.GitURLsWithoutTokens) {
+		remoteHost, err := b.getRemoteHost(build)
+		if err != nil {
+			return "", err
+		}
+		w.SetupGitCredHelper(extConfigFile, "credential."+remoteHost, "gitlab-ci-token")
+	}
+
+	return withoutCreds, nil
+}
+
 //nolint:funlen
-func (b *AbstractShell) writeRefspecFetchCmd(w ShellWriter, info common.ShellScriptInfo, templateDir, credConfigFile string) error {
+func (b *AbstractShell) writeRefspecFetchCmd(w ShellWriter, info common.ShellScriptInfo, templateDir, remoteURL string) {
 	build := info.Build
 	projectDir := build.FullProjectDir()
 	depth := build.GitInfo.Depth
@@ -774,26 +811,26 @@ func (b *AbstractShell) writeRefspecFetchCmd(w ShellWriter, info common.ShellScr
 
 	w.Cd(projectDir)
 
-	remoteURL, err := build.GetRemoteURL()
-	if err != nil {
-		return fmt.Errorf("writing fetch commands: %w", err)
-	}
-
-	if credConfigFile != "" {
-		w.Command("git", "config", "include.path", credConfigFile)
-	}
-
 	// Add `git remote` or update existing
 	w.IfCmd("git", "remote", "add", "origin", remoteURL)
 	w.Noticef("Created fresh repository.")
 	w.Else()
 	w.Command("git", "remote", "set-url", "origin", remoteURL)
+	// For existing repositories, the template isn't reapplied, so we need to explicitly
+	// configure the repository to use the external git config
+	b.setupExistingRepoConfig(w)
 	w.EndIf()
 
 	v := common.AppVersion
 	userAgent := fmt.Sprintf("http.userAgent=%s %s %s/%s", v.Name, v.Version, v.OS, v.Architecture)
 
-	fetchArgs := []string{"-c", userAgent, "fetch", "origin", "--no-recurse-submodules"}
+	fetchArgs := []string{"-c", userAgent}
+	// Force Git to send credentials proactively instead of waiting for a 401.
+	// This ensures the username is propagated to Gitaly for public projects.
+	if build.IsFeatureFlagOn(featureflags.UseGitProactiveAuth) {
+		fetchArgs = append(fetchArgs, "-c", "http.proactiveAuth=basic")
+	}
+	fetchArgs = append(fetchArgs, "fetch", "origin", "--no-recurse-submodules")
 	fetchArgs = append(fetchArgs, build.GitInfo.Refspecs...)
 	if depth > 0 {
 		fetchArgs = append(fetchArgs, "--depth", strconv.Itoa(depth))
@@ -812,11 +849,9 @@ func (b *AbstractShell) writeRefspecFetchCmd(w ShellWriter, info common.ShellScr
 	} else {
 		w.Command("git", fetchArgs...)
 	}
-
-	return nil
 }
 
-func (b *AbstractShell) writeCloneCmdIfPossible(w ShellWriter, info common.ShellScriptInfo, templateDir, credConfigFile string) error {
+func (b *AbstractShell) writeCloneCmdIfPossible(w ShellWriter, info common.ShellScriptInfo, templateDir, remoteURL string) {
 	build := info.Build
 	projectDir := build.FullProjectDir()
 
@@ -824,26 +859,18 @@ func (b *AbstractShell) writeCloneCmdIfPossible(w ShellWriter, info common.Shell
 	w.RmDir(projectDir)
 
 	if !build.IsFeatureFlagOn(featureflags.UseGitNativeClone) {
-		return b.writeRefspecFetchCmd(w, info, templateDir, credConfigFile)
+		b.writeRefspecFetchCmd(w, info, templateDir, remoteURL)
+		return
 	}
 
 	w.IfGitVersionIsAtLeast(gitMinVersionCloneWithRef)
-	defer w.EndIf()
-
-	if err := b.writeCloneRevisionCmd(w, info, templateDir, credConfigFile); err != nil {
-		return err
-	}
-
+	b.writeCloneRevisionCmd(w, info, templateDir, remoteURL)
 	w.Else()
-
-	if err := b.writeRefspecFetchCmd(w, info, templateDir, credConfigFile); err != nil {
-		return err
-	}
-
-	return nil
+	b.writeRefspecFetchCmd(w, info, templateDir, remoteURL)
+	w.EndIf()
 }
 
-func (b *AbstractShell) writeCloneRevisionCmd(w ShellWriter, info common.ShellScriptInfo, templateDir, credConfigFile string) error {
+func (b *AbstractShell) writeCloneRevisionCmd(w ShellWriter, info common.ShellScriptInfo, templateDir, remoteURL string) {
 	build := info.Build
 	projectDir := build.FullProjectDir()
 	depth := build.GitInfo.Depth
@@ -857,15 +884,16 @@ func (b *AbstractShell) writeCloneRevisionCmd(w ShellWriter, info common.ShellSc
 		w.Noticef("Cloning repository...")
 	}
 
-	remoteURL, err := build.GetRemoteURL()
-	if err != nil {
-		return fmt.Errorf("writing clone command: %w", err)
-	}
-
 	v := common.AppVersion
 	userAgent := fmt.Sprintf("http.userAgent=%s %s %s/%s", v.Name, v.Version, v.OS, v.Architecture)
 
-	cloneArgs := []string{"-c", userAgent, "clone", "--no-checkout", remoteURL, projectDir, "--template", templateDir}
+	cloneArgs := []string{"-c", userAgent}
+	// Force Git to send credentials proactively instead of waiting for a 401.
+	// This ensures the username is propagated to Gitaly for public projects.
+	if build.IsFeatureFlagOn(featureflags.UseGitProactiveAuth) {
+		cloneArgs = append(cloneArgs, "-c", "http.proactiveAuth=basic")
+	}
+	cloneArgs = append(cloneArgs, "clone", "--no-checkout", remoteURL, projectDir, "--template", templateDir)
 
 	if depth > 0 {
 		cloneArgs = append(cloneArgs, "--depth", strconv.Itoa(depth))
@@ -879,25 +907,41 @@ func (b *AbstractShell) writeCloneRevisionCmd(w ShellWriter, info common.ShellSc
 
 	cloneArgs = append(cloneArgs, build.GetGitCloneFlags()...)
 
-	if credConfigFile != "" {
-		// we don't have a git repo / config yet, thus adding cred helper explicitly as an arg.
-		cloneArgs = append(cloneArgs, "-c", "include.path="+credConfigFile)
-	}
-
 	w.Command("git", cloneArgs...)
+
 	w.Cd(projectDir)
-
-	if credConfigFile != "" {
-		// now that we have a git repo / config, we persist the cred helper.
-		w.Command("git", "config", "include.path", credConfigFile)
-	}
-
-	return nil
 }
 
-func (b *AbstractShell) setupTemplateDir(w ShellWriter, build *common.Build, projectDir string) string {
+// includeExternalGitConfig runs the git config command, to add a include.path setting to targetFile to include fileToInclude.
+// The path to fileToInclude must be absolute, so that it does not matter where git is eventually called from.
+// It will replace all existing include.path settings which point to the same base name. This ensures that we only have
+// one include to the same file, do not mess with user-/pre-defined includes, and support the buildsDir to change.
+// It also sets a env variable with the **absolute** path to the included file for later use.
+func includeExternalGitConfig(w ShellWriter, targetFile, fileToInclude string) {
+	baseName := path.Base(helpers.ToSlash(fileToInclude))
+	pattern := regexp.QuoteMeta(baseName) + "$"
+	w.CommandArgExpand("git", "config", "--file", targetFile, "--replace-all", "include.path", fileToInclude, pattern)
+	w.ExportRaw(envVarExternalGitConfigFile, fileToInclude)
+}
+
+// setupExistingRepoConfig configures an existing Git repository to use the external Git config.
+// This is needed because git init with a template doesn't re-apply the template to existing repositories.
+// Note: This function relies on the GLR_EXT_GIT_CONFIG_PATH environment variable being set by setupTemplateDir().
+func (b *AbstractShell) setupExistingRepoConfig(w ShellWriter) {
+	// We're already in projectDir (after cd), so .git/config is relative to current directory
+	gitConfigFile := w.Join(gitDir, "config")
+	// Use the environment variable that was set in setupTemplateDir() to get the absolute path.
+	// This ensures the path is correct even when BuildDir is relative and we've already changed directories.
+	extConfigFile := w.EnvVariableKey(envVarExternalGitConfigFile)
+	baseName := path.Base(helpers.ToSlash(externalGitConfigFile))
+	pattern := regexp.QuoteMeta(baseName) + "$"
+	w.CommandArgExpand("git", "config", "--file", gitConfigFile, "--replace-all", "include.path", extConfigFile, pattern)
+}
+
+func (b *AbstractShell) setupTemplateDir(w ShellWriter, build *common.Build, projectDir string) (string, string, error) {
 	templateDir := w.MkTmpDir(gitTemplateDir)
 	templateFile := w.Join(templateDir, "config")
+	extConfigFile := w.TmpFile(externalGitConfigFile)
 
 	if build.SafeDirectoryCheckout {
 		// Solves problem with newer Git versions when files existing in the working directory
@@ -912,20 +956,16 @@ func (b *AbstractShell) setupTemplateDir(w ShellWriter, build *common.Build, pro
 	w.Command("git", "config", "-f", templateFile, "credential.interactive", "never")
 	w.Command("git", "config", "-f", templateFile, "gc.autoDetach", "false")
 
-	if build.IsFeatureFlagOn(featureflags.UseGitalyCorrelationId) {
-		w.Command("git", "config", "-f", templateFile, "http.extraHeader", "X-Gitaly-Correlation-ID: "+build.JobRequestCorrelationID)
-		w.Noticef("Gitaly correlation ID: %s", build.JobRequestCorrelationID)
+	// for externalized configs & creds
+	remoteURL, err := b.setupExternalGitConfig(w, build, extConfigFile)
+	if err != nil {
+		return "", "", fmt.Errorf("setting up external git config: %w", err)
 	}
 
-	if build.IsFeatureFlagOn(featureflags.UseGitBundleURIs) {
-		w.Command("git", "config", "-f", templateFile, "transfer.bundleURI", "true")
-	}
+	// Note: We need to ensure that credConfigFile is rendered into the template with the absolute path!
+	includeExternalGitConfig(w, templateFile, extConfigFile)
 
-	if build.IsSharedEnv() {
-		b.writeGitSSLConfig(w, build, []string{"-f", templateFile})
-	}
-
-	return templateDir
+	return templateDir, remoteURL, nil
 }
 
 func (b *AbstractShell) writeGitCleanup(w ShellWriter, build *common.Build) {
@@ -1048,17 +1088,7 @@ func (b *AbstractShell) writeSubmoduleUpdateCmd(w ShellWriter, build *common.Bui
 	syncArgs = append(syncArgs, pathArgs...)
 	w.Command("git", syncArgs...)
 
-	// Update / initialize submodules
-	gitURLArgs, err := build.GetURLInsteadOfArgs()
-	if err != nil {
-		return fmt.Errorf("writing submodule update commands: %w", err)
-	}
-
-	if credConfigFile := b.credConfigFile(build, w); credConfigFile != "" {
-		gitURLArgs = append(gitURLArgs, "-c", "include.path="+credConfigFile)
-	}
-
-	updateArgs := append(gitURLArgs, "submodule", "update", "--init") //nolint:gocritic
+	updateArgs := []string{"submodule", "update", "--init"}
 	foreachArgs := []string{"submodule", "foreach"}
 	if recursive {
 		updateArgs = append(updateArgs, "--recursive")
@@ -1081,7 +1111,17 @@ func (b *AbstractShell) writeSubmoduleUpdateCmd(w ShellWriter, build *common.Bui
 	w.Command("git", append(foreachArgs, cleanCommand...)...)
 	w.Command("git", append(foreachArgs, "git reset --hard")...)
 
-	w.IfCmdWithOutput("git", updateArgs...)
+	// Some submodule operations need creds configured, but don't pick up config from the main repo. For those, we
+	// explicitly "include.path" the externalized git config. For the "include.path" value, we use an env var, thus we
+	// need to ensure that those commands run with arg expansion.
+	withExplicitSubmoduleCreds := func(orgArgs []string) []string {
+		return slices.Concat(
+			[]string{"-c", "include.path=" + w.EnvVariableKey(envVarExternalGitConfigFile)},
+			orgArgs,
+		)
+	}
+
+	w.IfCmdWithOutputArgExpand("git", withExplicitSubmoduleCreds(updateArgs)...)
 	w.Noticef("Updated submodules")
 	w.Command("git", syncArgs...)
 	w.Else()
@@ -1099,25 +1139,31 @@ func (b *AbstractShell) writeSubmoduleUpdateCmd(w ShellWriter, build *common.Bui
 		// We only do this as a fallback / on retry *and* when the `--remote` update flag is used, so that we don't
 		// unnecessarily pull in a ton of remote heads.
 		// This renders a command similar to:
-		//	git \
-		//		-c url.https://test.local.insteadOf=ssh://git@test.local \
-		//		-c include.path=blipp/blarp/blarz.conf \
-		//		submodule foreach 'git fetch origin +refs/heads/*:refs/remotes/origin/*'
-		w.Command("git", slices.Concat(
-			gitURLArgs, foreachArgs, []string{"git fetch origin +refs/heads/*:refs/remotes/origin/*"},
-		)...)
+		//	git submodule foreach 'git fetch origin +refs/heads/*:refs/remotes/origin/*'
+		w.CommandArgExpand("git", withExplicitSubmoduleCreds(slices.Concat(
+			foreachArgs, []string{"git fetch origin +refs/heads/*:refs/remotes/origin/*"},
+		))...)
 	}
 
 	w.Command("git", syncArgs...)
-	w.Command("git", updateArgs...)
+	w.CommandArgExpand("git", withExplicitSubmoduleCreds(updateArgs)...)
 	w.Command("git", append(foreachArgs, "git reset --hard")...)
 	w.EndIf()
 
 	w.Command("git", append(foreachArgs, cleanCommand...)...)
 
+	// Configure each submodule to include the external git config.
+	// This allows git operations inside submodule directories (e.g., cd patches && git pull)
+	// to authenticate properly using the parent repo's credentials.
+	// This is done once at the end, after all submodule operations are complete.
+	// See: https://gitlab.com/gitlab-org/gitlab-runner/-/issues/39133
+	w.Noticef("Configuring submodules to use parent git credentials...")
+	b.configureSubmoduleCredentials(w, foreachArgs, recursive)
+
 	if !build.IsLFSSmudgeDisabled() {
 		w.IfCmd("git", "lfs", "version")
-		w.Command("git", append(append(gitURLArgs, foreachArgs...), "git lfs pull")...)
+		w.Noticef("Pulling LFS files...")
+		w.CommandArgExpand("git", withExplicitSubmoduleCreds(append(foreachArgs, "git lfs pull"))...)
 		w.EndIf()
 	}
 
@@ -1135,6 +1181,23 @@ func (b *AbstractShell) writeSubmoduleUpdateNoticeMsg(w ShellWriter, recursive b
 	default:
 		w.Noticef("Updating/initializing submodules...")
 	}
+}
+
+// configureSubmoduleCredentials configures each submodule to include the external git config
+// from the parent repository. This allows git operations inside submodule directories
+// (e.g., cd patches && git pull) to authenticate properly using the parent repo's credentials.
+func (b *AbstractShell) configureSubmoduleCredentials(w ShellWriter, foreachArgs []string, recursive bool) {
+	// Use the GLR_EXT_GIT_CONFIG_PATH environment variable that was set earlier.
+	// We need to quote the variable expansion to handle paths with spaces.
+	cmd := fmt.Sprintf(`git config --replace-all include.path '%s'`, w.EnvVariableKey(envVarExternalGitConfigFile))
+	args := foreachArgs
+	// Even if `GIT_SUBMODULE_STRATEGY: normal` is used, we should set up the credentials
+	// for all the Git submodules to preserve existing workflows.
+	if !recursive {
+		args = append(args, "--recursive")
+	}
+	args = append(args, cmd)
+	w.CommandArgExpand("git", args...)
 }
 
 func (b *AbstractShell) writeRestoreCacheScript(
@@ -1181,7 +1244,7 @@ func (b *AbstractShell) writeCommands(w ShellWriter, info common.ShellScriptInfo
 		}
 
 		if info.Build.IsFeatureFlagOn(featureflags.ScriptSections) &&
-			info.Build.JobResponse.Features.TraceSections {
+			info.Build.Job.Features.TraceSections {
 			b.writeMultilineCommand(w, fmt.Sprintf("%s_%d", prefix, i), command)
 		} else {
 			w.Noticef("$ %s # collapsed multi-line command", command[:nlIndex])
@@ -1210,7 +1273,7 @@ func (b *AbstractShell) writeUserScript(
 	info common.ShellScriptInfo,
 	buildStage common.BuildStage,
 ) error {
-	var scriptStep *common.Step
+	var scriptStep *spec.Step
 	for _, step := range info.Build.Steps {
 		if common.StepToBuildStage(step) == buildStage {
 			scriptStep = &step
@@ -1300,9 +1363,9 @@ func (b *AbstractShell) archiveCache(
 			continue
 		}
 
-		cacheOptions.Policy = common.CachePolicy(info.Build.GetAllVariables().ExpandValue(string(cacheOptions.Policy)))
+		cacheOptions.Policy = spec.CachePolicy(info.Build.GetAllVariables().ExpandValue(string(cacheOptions.Policy)))
 
-		if ok, err := cacheOptions.CheckPolicy(common.CachePolicyPush); err != nil {
+		if ok, err := cacheOptions.CheckPolicy(spec.CachePolicyPush); err != nil {
 			return false, fmt.Errorf("%w for %s", err, cacheConfig.HumanKey)
 		} else if !ok {
 			w.Noticef("Not uploading cache %s due to policy", cacheConfig.HumanKey)
@@ -1315,7 +1378,7 @@ func (b *AbstractShell) archiveCache(
 	return skipArchiveCache, nil
 }
 
-func (b *AbstractShell) getArchiverArgs(cacheOptions common.Cache, _ common.ShellScriptInfo) []string {
+func (b *AbstractShell) getArchiverArgs(cacheOptions spec.Cache, _ common.ShellScriptInfo) []string {
 	var archiverArgs []string
 	for _, path := range cacheOptions.Paths {
 		archiverArgs = append(archiverArgs, "--path", path)
@@ -1339,6 +1402,7 @@ func (b *AbstractShell) addCacheUploadCommand(
 	args := []string{
 		"cache-archiver",
 		"--file", cacheConfig.ArchiveFile,
+		"--alternate-file", cacheConfig.AlternateArchiveFile,
 		"--timeout", strconv.Itoa(info.Build.GetCacheRequestTimeout()),
 	}
 
@@ -1393,15 +1457,18 @@ func (b *AbstractShell) addCacheUploadCommand(
 
 // getCacheUploadURLAndEnv will first try to generate the GoCloud URL if it's
 // available then fallback to a pre-signed URL.
-func getCacheUploadURLAndEnv(ctx context.Context, build *common.Build, hashedCacheKey string, metadata map[string]string) ([]string, map[string]string, error) {
+func getCacheUploadURLAndEnv(ctx context.Context, build *common.Build, cacheKey string, metadata map[string]string) ([]string, map[string]string, error) {
+	adapter := cache.GetAdapter(build.Runner.Cache, build.GetBuildTimeout(), build.Runner.ShortDescription(), fmt.Sprintf("%d", build.JobInfo.ProjectID), cacheKey)
+
 	// Prefer Go Cloud URL if supported
-	goCloudURL, err := cache.GetCacheGoCloudURL(ctx, build, hashedCacheKey, true)
+	goCloudURL, err := adapter.GetGoCloudURL(ctx, true)
 	if goCloudURL.URL != nil {
 		uploadArgs := []string{"--gocloud-url", goCloudURL.URL.String()}
 		return uploadArgs, goCloudURL.Environment, err
 	}
 
-	uploadURL := cache.GetCacheUploadURL(ctx, build, hashedCacheKey, metadata)
+	adapter.WithMetadata(metadata)
+	uploadURL := adapter.GetUploadURL(ctx)
 	if uploadURL.URL == nil {
 		return []string{}, nil, nil
 	}
@@ -1413,10 +1480,14 @@ func getCacheUploadURLAndEnv(ctx context.Context, build *common.Build, hashedCac
 		}
 	}
 
+	if headURL := adapter.GetHeadURL(ctx); headURL.URL != nil {
+		uploadArgs = append(uploadArgs, "--check-url", headURL.URL.String())
+	}
+
 	return uploadArgs, nil, err
 }
 
-func (b *AbstractShell) writeUploadArtifact(w ShellWriter, info common.ShellScriptInfo, artifact common.Artifact) bool {
+func (b *AbstractShell) writeUploadArtifact(w ShellWriter, info common.ShellScriptInfo, artifact spec.Artifact) bool {
 	args := []string{
 		"artifacts-uploader",
 		"--url",
@@ -1425,6 +1496,10 @@ func (b *AbstractShell) writeUploadArtifact(w ShellWriter, info common.ShellScri
 		info.Build.Token,
 		"--id",
 		strconv.FormatInt(info.Build.ID, 10),
+		"--timeout",
+		info.Build.Runner.Artifact.GetUploadTimeout().String(),
+		"--response-header-timeout",
+		info.Build.Runner.Artifact.GetResponseHeaderTimeout().String(),
 	}
 
 	if b.shouldGenerateArtifactsMetadata(info, artifact) {
@@ -1477,11 +1552,11 @@ func (b *AbstractShell) writeUploadArtifact(w ShellWriter, info common.ShellScri
 	return true
 }
 
-func (b *AbstractShell) shouldGenerateArtifactsMetadata(info common.ShellScriptInfo, artifact common.Artifact) bool {
+func (b *AbstractShell) shouldGenerateArtifactsMetadata(info common.ShellScriptInfo, artifact spec.Artifact) bool {
 	generateArtifactsMetadata := info.Build.Variables.Bool(common.GenerateArtifactsMetadataVariable)
 	// Currently only zip artifacts are supported as artifact metadata effectively adds another file to the archive
 	// https://gitlab.com/gitlab-org/gitlab/-/issues/367203#note_1059841610
-	metadataArtifactsFormatSupported := artifact.Format == common.ArtifactFormatZip
+	metadataArtifactsFormatSupported := artifact.Format == spec.ArtifactFormatZip
 	return generateArtifactsMetadata && metadataArtifactsFormatSupported
 }
 
@@ -1554,9 +1629,9 @@ func (b *AbstractShell) writeUploadArtifacts(w ShellWriter, info common.ShellScr
 }
 
 func (b *AbstractShell) writeAfterScript(_ context.Context, w ShellWriter, info common.ShellScriptInfo) error {
-	var afterScriptStep *common.Step
+	var afterScriptStep *spec.Step
 	for _, step := range info.Build.Steps {
-		if step.Name == common.StepNameAfterScript {
+		if step.Name == spec.StepNameAfterScript {
 			afterScriptStep = &step
 			break
 		}
@@ -1611,6 +1686,7 @@ func (b *AbstractShell) writeArchiveCacheOnFailureScript(
 func (b *AbstractShell) writeCleanupScript(_ context.Context, w ShellWriter, info common.ShellScriptInfo) error {
 	w.RmFile(w.TmpFile(gitlabEnvFileName))
 	w.RmFile(w.TmpFile("masking.db"))
+	w.RmFile(w.TmpFile(externalGitConfigFile))
 
 	for _, variable := range info.Build.GetAllVariables() {
 		if !variable.File {

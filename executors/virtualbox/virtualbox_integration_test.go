@@ -6,14 +6,15 @@ import (
 	"os"
 	"testing"
 
-	"gitlab.com/gitlab-org/gitlab-runner/shells/shellstest"
-
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"gitlab.com/gitlab-org/gitlab-runner/common"
 	"gitlab.com/gitlab-org/gitlab-runner/common/buildtest"
+	"gitlab.com/gitlab-org/gitlab-runner/common/spec"
+	"gitlab.com/gitlab-org/gitlab-runner/executors/virtualbox"
 	"gitlab.com/gitlab-org/gitlab-runner/helpers"
+	"gitlab.com/gitlab-org/gitlab-runner/shells/shellstest"
 )
 
 const (
@@ -32,7 +33,7 @@ func TestVirtualBoxSuccessRun(t *testing.T) {
 	successfulBuild, err := common.GetRemoteSuccessfulBuild()
 	assert.NoError(t, err)
 	build := &common.Build{
-		JobResponse: successfulBuild,
+		Job: successfulBuild,
 		Runner: &common.RunnerConfig{
 			RunnerSettings: common.RunnerSettings{
 				Executor: "virtualbox",
@@ -43,6 +44,7 @@ func TestVirtualBoxSuccessRun(t *testing.T) {
 				SSH: vboxSSHConfig,
 			},
 		},
+		ExecutorProvider: virtualbox.NewProvider(),
 	}
 
 	err = build.Run(&common.Config{}, &common.Trace{Writer: os.Stdout})
@@ -62,7 +64,7 @@ func TestBuildScriptSections(t *testing.T) {
 World"`)
 		assert.NoError(t, err)
 		build := &common.Build{
-			JobResponse: successfulBuild,
+			Job: successfulBuild,
 			Runner: &common.RunnerConfig{
 				RunnerSettings: common.RunnerSettings{
 					Executor: "virtualbox",
@@ -74,6 +76,7 @@ World"`)
 					Shell: shell,
 				},
 			},
+			ExecutorProvider: virtualbox.NewProvider(),
 		}
 
 		require.NoError(t, err)
@@ -87,7 +90,7 @@ func TestVirtualBoxSuccessRunRawVariable(t *testing.T) {
 	successfulBuild, err := common.GetRemoteBuildResponse("echo $TEST")
 	assert.NoError(t, err)
 	build := &common.Build{
-		JobResponse: successfulBuild,
+		Job: successfulBuild,
 		Runner: &common.RunnerConfig{
 			RunnerSettings: common.RunnerSettings{
 				Executor: "virtualbox",
@@ -98,10 +101,11 @@ func TestVirtualBoxSuccessRunRawVariable(t *testing.T) {
 				SSH: vboxSSHConfig,
 			},
 		},
+		ExecutorProvider: virtualbox.NewProvider(),
 	}
 
 	value := "$VARIABLE$WITH$DOLLARS$$"
-	build.Variables = append(build.Variables, common.JobVariable{
+	build.Variables = append(build.Variables, spec.Variable{
 		Key:   "TEST",
 		Value: value,
 		Raw:   true,
@@ -118,7 +122,7 @@ func TestVirtualBoxBuildFail(t *testing.T) {
 	failedBuild, err := common.GetRemoteFailedBuild()
 	assert.NoError(t, err)
 	build := &common.Build{
-		JobResponse: failedBuild,
+		Job: failedBuild,
 		Runner: &common.RunnerConfig{
 			RunnerSettings: common.RunnerSettings{
 				Executor: "virtualbox",
@@ -129,6 +133,7 @@ func TestVirtualBoxBuildFail(t *testing.T) {
 				SSH: vboxSSHConfig,
 			},
 		},
+		ExecutorProvider: virtualbox.NewProvider(),
 	}
 
 	err = build.Run(&common.Config{}, &common.Trace{Writer: os.Stdout})
@@ -153,6 +158,7 @@ func TestVirtualBoxMissingImage(t *testing.T) {
 				SSH: vboxSSHConfig,
 			},
 		},
+		ExecutorProvider: virtualbox.NewProvider(),
 	}
 
 	err := build.Run(&common.Config{}, &common.Trace{Writer: os.Stdout})
@@ -173,6 +179,7 @@ func TestVirtualBoxMissingSSHCredentials(t *testing.T) {
 				},
 			},
 		},
+		ExecutorProvider: virtualbox.NewProvider(),
 	}
 
 	err := build.Run(&common.Config{}, &common.Trace{Writer: os.Stdout})
@@ -194,7 +201,7 @@ func TestVirtualBoxBuildCancel(t *testing.T) {
 		},
 	}
 
-	buildtest.RunBuildWithCancel(t, config, nil)
+	buildtest.RunBuildWithCancel(t, config, setupExecutor)
 }
 
 func TestBuildLogLimitExceeded(t *testing.T) {
@@ -211,7 +218,7 @@ func TestBuildLogLimitExceeded(t *testing.T) {
 		},
 	}
 
-	buildtest.RunRemoteBuildWithJobOutputLimitExceeded(t, config, nil)
+	buildtest.RunRemoteBuildWithJobOutputLimitExceeded(t, config, setupExecutor)
 }
 
 func TestVirtualBoxBuildMasking(t *testing.T) {
@@ -228,15 +235,15 @@ func TestVirtualBoxBuildMasking(t *testing.T) {
 		},
 	}
 
-	buildtest.RunBuildWithMasking(t, config, nil)
+	buildtest.RunBuildWithMasking(t, config, setupExecutor)
 }
 
-func getTestBuild(t *testing.T, getJobResp func() (common.JobResponse, error)) *common.Build {
+func getTestBuild(t *testing.T, getJobResp func() (spec.Job, error)) *common.Build {
 	jobResponse, err := getJobResp()
 	require.NoError(t, err)
 
 	return &common.Build{
-		JobResponse: jobResponse,
+		Job: jobResponse,
 		Runner: &common.RunnerConfig{
 			RunnerSettings: common.RunnerSettings{
 				Executor: "virtualbox",
@@ -247,6 +254,7 @@ func getTestBuild(t *testing.T, getJobResp func() (common.JobResponse, error)) *
 				SSH: vboxSSHConfig,
 			},
 		},
+		ExecutorProvider: virtualbox.NewProvider(),
 	}
 }
 
@@ -261,7 +269,7 @@ func TestCleanupProjectGitFetch(t *testing.T) {
 
 	untrackedFilename := "untracked"
 
-	build := getTestBuild(t, func() (common.JobResponse, error) {
+	build := getTestBuild(t, func() (spec.Job, error) {
 		return common.GetRemoteBuildResponse(
 			buildtest.GetNewUntrackedFileIntoSubmodulesCommands(untrackedFilename, "", "")...,
 		)
@@ -276,7 +284,7 @@ func TestCleanupProjectGitSubmoduleNormal(t *testing.T) {
 	untrackedFile := "untracked"
 	untrackedSubmoduleFile := "untracked_submodule"
 
-	build := getTestBuild(t, func() (common.JobResponse, error) {
+	build := getTestBuild(t, func() (spec.Job, error) {
 		return common.GetRemoteBuildResponse(
 			buildtest.GetNewUntrackedFileIntoSubmodulesCommands(untrackedFile, untrackedSubmoduleFile, "")...,
 		)
@@ -292,7 +300,7 @@ func TestCleanupProjectGitSubmoduleRecursive(t *testing.T) {
 	untrackedSubmoduleFile := "untracked_submodule"
 	untrackedSubSubmoduleFile := "untracked_submodule_submodule"
 
-	build := getTestBuild(t, func() (common.JobResponse, error) {
+	build := getTestBuild(t, func() (spec.Job, error) {
 		return common.GetRemoteBuildResponse(
 			buildtest.GetNewUntrackedFileIntoSubmodulesCommands(
 				untrackedFile,
@@ -315,6 +323,12 @@ func TestBuildExpandedFileVariable(t *testing.T) {
 
 	shellstest.OnEachShell(t, func(t *testing.T, shell string) {
 		build := getTestBuild(t, common.GetRemoteSuccessfulBuild)
-		buildtest.RunBuildWithExpandedFileVariable(t, build.Runner, nil)
+		buildtest.RunBuildWithExpandedFileVariable(t, build.Runner, func(t *testing.T, b *common.Build) {
+			b.ExecutorProvider = build.ExecutorProvider
+		})
 	})
+}
+
+func setupExecutor(t *testing.T, build *common.Build) {
+	build.ExecutorProvider = virtualbox.NewProvider()
 }

@@ -29,10 +29,12 @@ import (
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 	api "k8s.io/api/core/v1"
+	policyv1 "k8s.io/api/policy/v1"
 	kubeerrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	kuberuntime "k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/apimachinery/pkg/util/intstr"
 	"k8s.io/client-go/kubernetes"
 	testclient "k8s.io/client-go/kubernetes/fake"
@@ -46,6 +48,7 @@ import (
 	"gitlab.com/gitlab-org/gitlab-runner/common"
 	"gitlab.com/gitlab-org/gitlab-runner/common/buildlogger"
 	"gitlab.com/gitlab-org/gitlab-runner/common/buildtest"
+	"gitlab.com/gitlab-org/gitlab-runner/common/spec"
 	"gitlab.com/gitlab-org/gitlab-runner/executors"
 	"gitlab.com/gitlab-org/gitlab-runner/executors/kubernetes/internal/pull"
 	"gitlab.com/gitlab-org/gitlab-runner/executors/kubernetes/internal/watchers"
@@ -406,8 +409,8 @@ func testVolumeMountsFeatureFlag(t *testing.T, featureFlagName string, featureFl
 				},
 			},
 			Build: &common.Build{
-				JobResponse: common.JobResponse{
-					Variables: []common.JobVariable{
+				Job: spec.Job{
+					Variables: []spec.Variable{
 						{Key: "DOCKER_SOCKET", Value: "/var/run/docker.sock"},
 						{Key: "PATH_TWO", Value: "/path/two"},
 						{Key: "SUB_PATH", Value: "subpath"},
@@ -759,15 +762,15 @@ func testSetupBuildPodServiceCreationErrorFeatureFlag(t *testing.T, featureFlagN
 	ex.podWatcher = mockPodWatcher
 
 	ex.options = &kubernetesOptions{
-		Image: common.Image{
+		Image: spec.Image{
 			Name:  "test-image",
-			Ports: []common.Port{{Number: 80}},
+			Ports: []spec.Port{{Number: 80}},
 		},
-		Services: map[string]*common.Image{
+		Services: map[string]*spec.Image{
 			"test-service": {
 				Name:  "test-service",
 				Alias: "custom_name",
-				Ports: []common.Port{
+				Ports: []spec.Port{
 					{
 						Number:   81,
 						Name:     "custom_port_name",
@@ -798,7 +801,7 @@ func testSetupBuildPodServiceCreationErrorFeatureFlag(t *testing.T, featureFlagN
 		Return(api.PullAlways, nil).
 		Once()
 
-	err := ex.prepareOverwrites(make(common.JobVariables, 0))
+	err := ex.prepareOverwrites(make(spec.Variables, 0))
 	assert.NoError(t, err)
 
 	err = ex.setupBuildPod(t.Context(), nil)
@@ -828,10 +831,10 @@ func testSetupBuildPodFailureGetPullPolicyFeatureFlag(t *testing.T, featureFlagN
 
 			e := newExecutor()
 			e.options = &kubernetesOptions{
-				Image: common.Image{
+				Image: spec.Image{
 					Name: "test-build",
 				},
-				Services: map[string]*common.Image{
+				Services: map[string]*spec.Image{
 					"svc-0": {
 						Name: "test-service",
 					},
@@ -840,8 +843,8 @@ func testSetupBuildPodFailureGetPullPolicyFeatureFlag(t *testing.T, featureFlagN
 			e.AbstractExecutor.Config = runnerConfig
 			e.AbstractExecutor.BuildShell = &common.ShellConfiguration{}
 			e.AbstractExecutor.Build = &common.Build{
-				JobResponse: common.JobResponse{},
-				Runner:      &runnerConfig,
+				Job:    spec.Job{},
+				Runner: &runnerConfig,
 			}
 			e.featureChecker = mockFc
 			e.pullManager = mockPullManager
@@ -856,7 +859,7 @@ func testSetupBuildPodFailureGetPullPolicyFeatureFlag(t *testing.T, featureFlagN
 				Return(api.PullAlways, nil).
 				Maybe()
 
-			err := e.prepareOverwrites(make(common.JobVariables, 0))
+			err := e.prepareOverwrites(make(spec.Variables, 0))
 			assert.NoError(t, err)
 
 			err = e.setupBuildPod(t.Context(), nil)
@@ -889,8 +892,8 @@ func testGetPodActiveDeadlineSecondsFeatureFlag(t *testing.T, featureFlagName st
 		t.Run(tn, func(t *testing.T) {
 			e := newExecutor()
 			e.AbstractExecutor.Build = &common.Build{
-				JobResponse: common.JobResponse{
-					RunnerInfo: common.RunnerInfo{
+				Job: spec.Job{
+					RunnerInfo: spec.RunnerInfo{
 						Timeout: tc.timeoutSeconds,
 					},
 				},
@@ -1141,6 +1144,8 @@ func TestPrepare(t *testing.T) {
 		serviceRequests: api.ResourceList{},
 		buildRequests:   api.ResourceList{},
 		helperRequests:  api.ResourceList{},
+		podRequests:     api.ResourceList{},
+		podLimits:       api.ResourceList{},
 	}
 
 	defaultHelperImage := helperimage.Info{
@@ -1199,10 +1204,10 @@ func TestPrepare(t *testing.T) {
 
 		return &executor{
 			options: &kubernetesOptions{
-				Image: common.Image{
+				Image: spec.Image{
 					Name: "test-image",
 				},
-				Services: map[string]*common.Image{},
+				Services: map[string]*spec.Image{},
 			},
 			configurationOverwrites: defaultOverwrites,
 			helperImageInfo:         hi,
@@ -1241,39 +1246,43 @@ func TestPrepare(t *testing.T) {
 						HelperCPULimit:               "50m",
 						HelperMemoryLimit:            "100Mi",
 						HelperEphemeralStorageLimit:  "200Mi",
+						PodCPULimit:                  "1.8",
+						PodMemoryLimit:               "5Gi",
 						Privileged:                   func(b bool) *bool { return &b }(true),
 						PullPolicy:                   common.StringOrArray{common.PullPolicyIfNotPresent},
 					},
 				},
 			},
 			Build: &common.Build{
-				JobResponse: common.JobResponse{
-					GitInfo: common.GitInfo{
+				Job: spec.Job{
+					GitInfo: spec.GitInfo{
 						Sha: "1234567890",
 					},
-					Image: common.Image{
+					Image: spec.Image{
 						Name: "test-image",
 					},
-					Variables: []common.JobVariable{
+					Variables: []spec.Variable{
 						{Key: "privileged", Value: "true"},
 					},
 				},
 			},
 			Expected: &executor{
 				options: &kubernetesOptions{
-					Image: common.Image{
+					Image: spec.Image{
 						Name: "test-image",
 					},
-					Services: map[string]*common.Image{},
+					Services: map[string]*spec.Image{},
 				},
 				configurationOverwrites: &overwrites{
 					namespace:       "default",
 					buildLimits:     mustCreateResourceList(t, "1.5", "4Gi", "6Gi"),
 					serviceLimits:   mustCreateResourceList(t, "100m", "200Mi", "1Gi"),
 					helperLimits:    mustCreateResourceList(t, "50m", "100Mi", "200Mi"),
+					podLimits:       mustCreateResourceList(t, "1.8", "5Gi", ""),
 					buildRequests:   api.ResourceList{},
 					serviceRequests: api.ResourceList{},
 					helperRequests:  api.ResourceList{},
+					podRequests:     api.ResourceList{},
 				},
 				helperImageInfo: defaultHelperImage,
 			},
@@ -1297,6 +1306,8 @@ func TestPrepare(t *testing.T) {
 						HelperCPULimit:                 "50m",
 						HelperMemoryLimit:              "100Mi",
 						HelperEphemeralStorageLimit:    "300Mi",
+						PodCPULimit:                    "1.8",
+						PodMemoryLimit:                 "5Gi",
 						ServiceCPURequest:              "99m",
 						ServiceMemoryRequest:           "5Mi",
 						ServiceEphemeralStorageRequest: "200Mi",
@@ -1306,29 +1317,31 @@ func TestPrepare(t *testing.T) {
 						HelperCPURequest:               "0.5m",
 						HelperMemoryRequest:            "42Mi",
 						HelperEphemeralStorageRequest:  "99Mi",
+						PodCPURequest:                  "1.5",
+						PodMemoryRequest:               "2Gi",
 						Privileged:                     func(b bool) *bool { return &b }(false),
 					},
 				},
 			},
 			Build: &common.Build{
-				JobResponse: common.JobResponse{
-					GitInfo: common.GitInfo{
+				Job: spec.Job{
+					GitInfo: spec.GitInfo{
 						Sha: "1234567890",
 					},
-					Image: common.Image{
+					Image: spec.Image{
 						Name: "test-image",
 					},
-					Variables: []common.JobVariable{
+					Variables: []spec.Variable{
 						{Key: ServiceAccountOverwriteVariableName, Value: "not-default"},
 					},
 				},
 			},
 			Expected: &executor{
 				options: &kubernetesOptions{
-					Image: common.Image{
+					Image: spec.Image{
 						Name: "test-image",
 					},
-					Services: map[string]*common.Image{},
+					Services: map[string]*spec.Image{},
 				},
 				configurationOverwrites: &overwrites{
 					namespace:       "default",
@@ -1339,6 +1352,8 @@ func TestPrepare(t *testing.T) {
 					serviceRequests: mustCreateResourceList(t, "99m", "5Mi", "200Mi"),
 					helperLimits:    mustCreateResourceList(t, "50m", "100Mi", "300Mi"),
 					helperRequests:  mustCreateResourceList(t, "0.5m", "42Mi", "99Mi"),
+					podLimits:       mustCreateResourceList(t, "1.8", "5Gi", ""),
+					podRequests:     mustCreateResourceList(t, "1.5", "2Gi", ""),
 				},
 				helperImageInfo: defaultHelperImage,
 			},
@@ -1363,6 +1378,8 @@ func TestPrepare(t *testing.T) {
 						HelperCPULimit:                 "50m",
 						HelperMemoryLimit:              "100Mi",
 						HelperEphemeralStorageLimit:    "200Mi",
+						PodCPULimit:                    "1.8",
+						PodMemoryLimit:                 "5Gi",
 						ServiceCPURequest:              "99m",
 						ServiceMemoryRequest:           "5Mi",
 						ServiceEphemeralStorageRequest: "50Mi",
@@ -1372,19 +1389,21 @@ func TestPrepare(t *testing.T) {
 						HelperCPURequest:               "0.5m",
 						HelperMemoryRequest:            "42Mi",
 						HelperEphemeralStorageRequest:  "52Mi",
+						PodCPURequest:                  "1.5",
+						PodMemoryRequest:               "2Gi",
 						Privileged:                     func(b bool) *bool { return &b }(false),
 					},
 				},
 			},
 			Build: &common.Build{
-				JobResponse: common.JobResponse{
-					GitInfo: common.GitInfo{
+				Job: spec.Job{
+					GitInfo: spec.GitInfo{
 						Sha: "1234567890",
 					},
-					Image: common.Image{
+					Image: spec.Image{
 						Name: "test-image",
 					},
-					Variables: []common.JobVariable{
+					Variables: []spec.Variable{
 						{Key: ServiceAccountOverwriteVariableName, Value: "not-default"},
 					},
 				},
@@ -1409,6 +1428,8 @@ func TestPrepare(t *testing.T) {
 						HelperCPULimit:                 "50m",
 						HelperMemoryLimit:              "100Mi",
 						HelperEphemeralStorageLimit:    "300Mi",
+						PodCPULimit:                    "1.8",
+						PodMemoryLimit:                 "5Gi",
 						ServiceCPURequest:              "99m",
 						ServiceMemoryRequest:           "5Mi",
 						ServiceEphemeralStorageRequest: "15Mi",
@@ -1418,29 +1439,31 @@ func TestPrepare(t *testing.T) {
 						HelperCPURequest:               "0.5m",
 						HelperMemoryRequest:            "42Mi",
 						HelperEphemeralStorageRequest:  "32Mi",
+						PodCPURequest:                  "1.5",
+						PodMemoryRequest:               "2Gi",
 						Privileged:                     func(b bool) *bool { return &b }(false),
 					},
 				},
 			},
 			Build: &common.Build{
-				JobResponse: common.JobResponse{
-					GitInfo: common.GitInfo{
+				Job: spec.Job{
+					GitInfo: spec.GitInfo{
 						Sha: "1234567890",
 					},
-					Image: common.Image{
+					Image: spec.Image{
 						Name: "test-image",
 					},
-					Variables: []common.JobVariable{
+					Variables: []spec.Variable{
 						{Key: NamespaceOverwriteVariableName, Value: "new-namespace-name"},
 					},
 				},
 			},
 			Expected: &executor{
 				options: &kubernetesOptions{
-					Image: common.Image{
+					Image: spec.Image{
 						Name: "test-image",
 					},
-					Services: map[string]*common.Image{},
+					Services: map[string]*spec.Image{},
 				},
 				configurationOverwrites: &overwrites{
 					namespace:       "new-namespace-name",
@@ -1451,6 +1474,8 @@ func TestPrepare(t *testing.T) {
 					serviceRequests: mustCreateResourceList(t, "99m", "5Mi", "15Mi"),
 					helperLimits:    mustCreateResourceList(t, "50m", "100Mi", "300Mi"),
 					helperRequests:  mustCreateResourceList(t, "0.5m", "42Mi", "32Mi"),
+					podLimits:       mustCreateResourceList(t, "1.8", "5Gi", ""),
+					podRequests:     mustCreateResourceList(t, "1.5", "2Gi", ""),
 				},
 				helperImageInfo: defaultHelperImage,
 			},
@@ -1467,24 +1492,24 @@ func TestPrepare(t *testing.T) {
 				},
 			},
 			Build: &common.Build{
-				JobResponse: common.JobResponse{
-					GitInfo: common.GitInfo{
+				Job: spec.Job{
+					GitInfo: spec.GitInfo{
 						Sha: "1234567890",
 					},
-					Image: common.Image{
+					Image: spec.Image{
 						Name: "test-image",
 					},
-					Variables: []common.JobVariable{
+					Variables: []spec.Variable{
 						{Key: NamespaceOverwriteVariableName, Value: "namespace-$CI_CONCURRENT_ID"},
 					},
 				},
 			},
 			Expected: &executor{
 				options: &kubernetesOptions{
-					Image: common.Image{
+					Image: spec.Image{
 						Name: "test-image",
 					},
-					Services: map[string]*common.Image{},
+					Services: map[string]*spec.Image{},
 				},
 				configurationOverwrites: &overwrites{
 					namespace:       "namespace-0",
@@ -1494,6 +1519,8 @@ func TestPrepare(t *testing.T) {
 					serviceRequests: api.ResourceList{},
 					buildRequests:   api.ResourceList{},
 					helperRequests:  api.ResourceList{},
+					podRequests:     api.ResourceList{},
+					podLimits:       api.ResourceList{},
 				},
 				helperImageInfo: defaultHelperImage,
 			},
@@ -1509,18 +1536,18 @@ func TestPrepare(t *testing.T) {
 				},
 			},
 			Build: &common.Build{
-				JobResponse: common.JobResponse{
-					GitInfo: common.GitInfo{
+				Job: spec.Job{
+					GitInfo: spec.GitInfo{
 						Sha: "1234567890",
 					},
 				},
 			},
 			Expected: &executor{
 				options: &kubernetesOptions{
-					Image: common.Image{
+					Image: spec.Image{
 						Name: "test-image",
 					},
-					Services: map[string]*common.Image{},
+					Services: map[string]*spec.Image{},
 				},
 				configurationOverwrites: defaultOverwrites,
 				helperImageInfo:         defaultHelperImage,
@@ -1538,11 +1565,11 @@ func TestPrepare(t *testing.T) {
 				},
 			},
 			Build: &common.Build{
-				JobResponse: common.JobResponse{
-					GitInfo: common.GitInfo{
+				Job: spec.Job{
+					GitInfo: spec.GitInfo{
 						Sha: "1234567890",
 					},
-					Variables: []common.JobVariable{
+					Variables: []spec.Variable{
 						// Try to bypass namespace isolation
 						{Key: NamespaceOverwriteVariableName, Value: "ci-job-42"},
 					},
@@ -1550,10 +1577,10 @@ func TestPrepare(t *testing.T) {
 			},
 			Expected: &executor{
 				options: &kubernetesOptions{
-					Image: common.Image{
+					Image: spec.Image{
 						Name: "test-image",
 					},
-					Services: map[string]*common.Image{},
+					Services: map[string]*spec.Image{},
 				},
 				configurationOverwrites: &overwrites{
 					namespace:       "ci-job-0",
@@ -1563,6 +1590,8 @@ func TestPrepare(t *testing.T) {
 					serviceRequests: api.ResourceList{},
 					buildRequests:   api.ResourceList{},
 					helperRequests:  api.ResourceList{},
+					podRequests:     api.ResourceList{},
+					podLimits:       api.ResourceList{},
 				},
 				helperImageInfo: defaultHelperImage,
 			},
@@ -1580,18 +1609,18 @@ func TestPrepare(t *testing.T) {
 				},
 			},
 			Build: &common.Build{
-				JobResponse: common.JobResponse{
-					GitInfo: common.GitInfo{
+				Job: spec.Job{
+					GitInfo: spec.GitInfo{
 						Sha: "1234567890",
 					},
 				},
 			},
 			Expected: &executor{
 				options: &kubernetesOptions{
-					Image: common.Image{
+					Image: spec.Image{
 						Name: "test-image",
 					},
-					Services: map[string]*common.Image{},
+					Services: map[string]*spec.Image{},
 				},
 				configurationOverwrites: &overwrites{
 					namespace:       "default",
@@ -1602,6 +1631,8 @@ func TestPrepare(t *testing.T) {
 					serviceRequests: api.ResourceList{},
 					buildRequests:   api.ResourceList{},
 					helperRequests:  api.ResourceList{},
+					podRequests:     api.ResourceList{},
+					podLimits:       api.ResourceList{},
 				},
 				helperImageInfo: pwshHelperImage,
 			},
@@ -1616,15 +1647,15 @@ func TestPrepare(t *testing.T) {
 				},
 			},
 			Build: &common.Build{
-				JobResponse: common.JobResponse{
-					GitInfo: common.GitInfo{
+				Job: spec.Job{
+					GitInfo: spec.GitInfo{
 						Sha: "1234567890",
 					},
-					Image: common.Image{
+					Image: spec.Image{
 						Name:       "test-image",
 						Entrypoint: []string{"/init", "run"},
 					},
-					Services: common.Services{
+					Services: spec.Services{
 						{
 							Name:       "test-service",
 							Entrypoint: []string{"/init", "run"},
@@ -1635,11 +1666,11 @@ func TestPrepare(t *testing.T) {
 			},
 			Expected: &executor{
 				options: &kubernetesOptions{
-					Image: common.Image{
+					Image: spec.Image{
 						Name:       "test-image",
 						Entrypoint: []string{"/init", "run"},
 					},
-					Services: map[string]*common.Image{
+					Services: map[string]*spec.Image{
 						"svc-0": {
 							Name:       "test-service",
 							Entrypoint: []string{"/init", "run"},
@@ -1655,6 +1686,8 @@ func TestPrepare(t *testing.T) {
 					serviceRequests: api.ResourceList{},
 					buildRequests:   api.ResourceList{},
 					helperRequests:  api.ResourceList{},
+					podRequests:     api.ResourceList{},
+					podLimits:       api.ResourceList{},
 					explicitServiceLimits: map[string]api.ResourceList{
 						"svc-0": {},
 					},
@@ -1694,15 +1727,15 @@ func TestPrepare(t *testing.T) {
 				},
 			},
 			Build: &common.Build{
-				JobResponse: common.JobResponse{
-					GitInfo: common.GitInfo{
+				Job: spec.Job{
+					GitInfo: spec.GitInfo{
 						Sha: "1234567890",
 					},
-					Image: common.Image{
+					Image: spec.Image{
 						Name:       "test-image",
 						Entrypoint: []string{"/init", "run"},
 					},
-					Services: common.Services{
+					Services: spec.Services{
 						{
 							Name:       "test-service",
 							Alias:      "test-alias",
@@ -1717,11 +1750,11 @@ func TestPrepare(t *testing.T) {
 			},
 			Expected: &executor{
 				options: &kubernetesOptions{
-					Image: common.Image{
+					Image: spec.Image{
 						Name:       "test-image",
 						Entrypoint: []string{"/init", "run"},
 					},
-					Services: map[string]*common.Image{
+					Services: map[string]*spec.Image{
 						"alias": {
 							Name:  "test-service-k8s",
 							Alias: "alias",
@@ -1759,6 +1792,8 @@ func TestPrepare(t *testing.T) {
 					serviceRequests: api.ResourceList{},
 					buildRequests:   api.ResourceList{},
 					helperRequests:  api.ResourceList{},
+					podRequests:     api.ResourceList{},
+					podLimits:       api.ResourceList{},
 					explicitServiceLimits: map[string]api.ResourceList{
 						"alias":      {},
 						"svc-0":      {},
@@ -1801,21 +1836,21 @@ func TestPrepare(t *testing.T) {
 				},
 			},
 			Build: &common.Build{
-				JobResponse: common.JobResponse{
-					GitInfo: common.GitInfo{
+				Job: spec.Job{
+					GitInfo: spec.GitInfo{
 						Sha: "1234567890",
 					},
-					Image: common.Image{
+					Image: spec.Image{
 						Name:       "test-image",
 						Entrypoint: []string{"/init", "run"},
 					},
-					Services: common.Services{
+					Services: spec.Services{
 						{
 							Name:       "test-service-explicit-overrides",
 							Alias:      "test-alias-0",
 							Entrypoint: []string{"/init", "run"},
 							Command:    []string{"application", "--debug"},
-							Variables: []common.JobVariable{
+							Variables: []spec.Variable{
 								{
 									Key:   ServiceCPULimitOverwriteVariableValue,
 									Value: "200m",
@@ -1853,17 +1888,17 @@ func TestPrepare(t *testing.T) {
 			},
 			Expected: &executor{
 				options: &kubernetesOptions{
-					Image: common.Image{
+					Image: spec.Image{
 						Name:       "test-image",
 						Entrypoint: []string{"/init", "run"},
 					},
-					Services: map[string]*common.Image{
+					Services: map[string]*spec.Image{
 						"test-alias-0": {
 							Name:       "test-service-explicit-overrides",
 							Alias:      "test-alias-0",
 							Entrypoint: []string{"/init", "run"},
 							Command:    []string{"application", "--debug"},
-							Variables: []common.JobVariable{
+							Variables: []spec.Variable{
 								{
 									Key:   ServiceCPULimitOverwriteVariableValue,
 									Value: "200m",
@@ -1906,6 +1941,8 @@ func TestPrepare(t *testing.T) {
 					serviceRequests: mustCreateResourceList(t, "50m", "100Mi", "500Mi"),
 					buildRequests:   api.ResourceList{},
 					helperRequests:  api.ResourceList{},
+					podRequests:     api.ResourceList{},
+					podLimits:       api.ResourceList{},
 					explicitServiceLimits: map[string]api.ResourceList{
 						"test-alias-0": mustCreateResourceList(t, "200m", "300Mi", "2Gi"),
 						"test-alias-1": mustCreateResourceList(t, "100m", "200Mi", "1Gi"),
@@ -1934,21 +1971,21 @@ func TestPrepare(t *testing.T) {
 				},
 			},
 			Build: &common.Build{
-				JobResponse: common.JobResponse{
-					GitInfo: common.GitInfo{
+				Job: spec.Job{
+					GitInfo: spec.GitInfo{
 						Sha: "1234567890",
 					},
-					Image: common.Image{
+					Image: spec.Image{
 						Name:       "test-image",
 						Entrypoint: []string{"/init", "run"},
 					},
-					Services: common.Services{
+					Services: spec.Services{
 						{
 							Name:       "test-service-explicit-overrides",
 							Alias:      "test-alias-0",
 							Entrypoint: []string{"/init", "run"},
 							Command:    []string{"application", "--debug"},
-							Variables: []common.JobVariable{
+							Variables: []spec.Variable{
 								{
 									Key:   ServiceCPULimitOverwriteVariableValue,
 									Value: "200m",
@@ -1986,17 +2023,17 @@ func TestPrepare(t *testing.T) {
 			},
 			Expected: &executor{
 				options: &kubernetesOptions{
-					Image: common.Image{
+					Image: spec.Image{
 						Name:       "test-image",
 						Entrypoint: []string{"/init", "run"},
 					},
-					Services: map[string]*common.Image{
+					Services: map[string]*spec.Image{
 						"test-alias-0": {
 							Name:       "test-service-explicit-overrides",
 							Alias:      "test-alias-0",
 							Entrypoint: []string{"/init", "run"},
 							Command:    []string{"application", "--debug"},
-							Variables: []common.JobVariable{
+							Variables: []spec.Variable{
 								{
 									Key:   ServiceCPULimitOverwriteVariableValue,
 									Value: "200m",
@@ -2039,6 +2076,8 @@ func TestPrepare(t *testing.T) {
 					serviceRequests: mustCreateResourceList(t, "50m", "100Mi", "500Mi"),
 					buildRequests:   api.ResourceList{},
 					helperRequests:  api.ResourceList{},
+					podRequests:     api.ResourceList{},
+					podLimits:       api.ResourceList{},
 					// Explicit service limits and requests are not set because the max override is not set.
 					// Default is used.
 					explicitServiceLimits: map[string]api.ResourceList{
@@ -2063,21 +2102,21 @@ func TestPrepare(t *testing.T) {
 				},
 			},
 			Build: &common.Build{
-				JobResponse: common.JobResponse{
-					GitInfo: common.GitInfo{
+				Job: spec.Job{
+					GitInfo: spec.GitInfo{
 						Sha: "1234567890",
 					},
-					Image: common.Image{
+					Image: spec.Image{
 						Name:       "test-image",
 						Entrypoint: []string{"/init", "run"},
 					},
-					Services: common.Services{
+					Services: spec.Services{
 						{
 							Name:       "test-service-explicit-overrides",
 							Alias:      "test-alias-0",
 							Entrypoint: []string{"/init", "run"},
 							Command:    []string{"application", "--debug"},
-							Variables: []common.JobVariable{
+							Variables: []spec.Variable{
 								{
 									Key:   ServiceCPULimitOverwriteVariableValue,
 									Value: "200m",
@@ -2115,17 +2154,17 @@ func TestPrepare(t *testing.T) {
 			},
 			Expected: &executor{
 				options: &kubernetesOptions{
-					Image: common.Image{
+					Image: spec.Image{
 						Name:       "test-image",
 						Entrypoint: []string{"/init", "run"},
 					},
-					Services: map[string]*common.Image{
+					Services: map[string]*spec.Image{
 						"test-alias-0": {
 							Name:       "test-service-explicit-overrides",
 							Alias:      "test-alias-0",
 							Entrypoint: []string{"/init", "run"},
 							Command:    []string{"application", "--debug"},
-							Variables: []common.JobVariable{
+							Variables: []spec.Variable{
 								{
 									Key:   ServiceCPULimitOverwriteVariableValue,
 									Value: "200m",
@@ -2168,6 +2207,8 @@ func TestPrepare(t *testing.T) {
 					serviceRequests: api.ResourceList{},
 					buildRequests:   api.ResourceList{},
 					helperRequests:  api.ResourceList{},
+					podRequests:     api.ResourceList{},
+					podLimits:       api.ResourceList{},
 					// Explicit service limits and requests are not set because the max override is not set
 					// nil is used since default is not defined
 					explicitServiceLimits: map[string]api.ResourceList{
@@ -2192,18 +2233,18 @@ func TestPrepare(t *testing.T) {
 				},
 			},
 			Build: &common.Build{
-				JobResponse: common.JobResponse{
-					Image: common.Image{
+				Job: spec.Job{
+					Image: spec.Image{
 						Name: "test-image",
 					},
 				},
 			},
 			Expected: &executor{
 				options: &kubernetesOptions{
-					Image: common.Image{
+					Image: spec.Image{
 						Name: "test-image",
 					},
-					Services: map[string]*common.Image{},
+					Services: map[string]*spec.Image{},
 				},
 				helperImageInfo:         defaultHelperImage,
 				configurationOverwrites: defaultOverwrites,
@@ -2220,18 +2261,18 @@ func TestPrepare(t *testing.T) {
 				},
 			},
 			Build: &common.Build{
-				JobResponse: common.JobResponse{
-					Image: common.Image{
+				Job: spec.Job{
+					Image: spec.Image{
 						Name: "test-image",
 					},
 				},
 			},
 			Expected: &executor{
 				options: &kubernetesOptions{
-					Image: common.Image{
+					Image: spec.Image{
 						Name: "test-image",
 					},
-					Services: map[string]*common.Image{},
+					Services: map[string]*spec.Image{},
 				},
 				configurationOverwrites: defaultOverwrites,
 				helperImageInfo: helperimage.Info{
@@ -2258,18 +2299,18 @@ func TestPrepare(t *testing.T) {
 				},
 			},
 			Build: &common.Build{
-				JobResponse: common.JobResponse{
-					Image: common.Image{
+				Job: spec.Job{
+					Image: spec.Image{
 						Name: "test-image",
 					},
 				},
 			},
 			Expected: &executor{
 				options: &kubernetesOptions{
-					Image: common.Image{
+					Image: spec.Image{
 						Name: "test-image",
 					},
-					Services: map[string]*common.Image{},
+					Services: map[string]*spec.Image{},
 				},
 				configurationOverwrites: &overwrites{
 					namespace: "default",
@@ -2283,6 +2324,8 @@ func TestPrepare(t *testing.T) {
 					serviceRequests: api.ResourceList{},
 					buildRequests:   api.ResourceList{},
 					helperRequests:  api.ResourceList{},
+					podRequests:     api.ResourceList{},
+					podLimits:       api.ResourceList{},
 				},
 				helperImageInfo: helperimage.Info{
 					OSType:       "linux",
@@ -2310,18 +2353,18 @@ func TestPrepare(t *testing.T) {
 				},
 			},
 			Build: &common.Build{
-				JobResponse: common.JobResponse{
-					Image: common.Image{
+				Job: spec.Job{
+					Image: spec.Image{
 						Name: "test-image",
 					},
 				},
 			},
 			Expected: &executor{
 				options: &kubernetesOptions{
-					Image: common.Image{
+					Image: spec.Image{
 						Name: "test-image",
 					},
-					Services: map[string]*common.Image{},
+					Services: map[string]*spec.Image{},
 				},
 				configurationOverwrites: &overwrites{
 					namespace: "default",
@@ -2336,6 +2379,8 @@ func TestPrepare(t *testing.T) {
 					serviceRequests: api.ResourceList{},
 					buildRequests:   api.ResourceList{},
 					helperRequests:  api.ResourceList{},
+					podRequests:     api.ResourceList{},
+					podLimits:       api.ResourceList{},
 				},
 				helperImageInfo: helperimage.Info{
 					OSType:       "windows",
@@ -2374,18 +2419,18 @@ func TestPrepare(t *testing.T) {
 				},
 			},
 			Build: &common.Build{
-				JobResponse: common.JobResponse{
-					Image: common.Image{
+				Job: spec.Job{
+					Image: spec.Image{
 						Name: "test-image",
 					},
 				},
 			},
 			Expected: &executor{
 				options: &kubernetesOptions{
-					Image: common.Image{
+					Image: spec.Image{
 						Name: "test-image",
 					},
-					Services: map[string]*common.Image{},
+					Services: map[string]*spec.Image{},
 				},
 				configurationOverwrites: defaultOverwrites,
 				helperImageInfo:         helperimage.Info{},
@@ -2409,21 +2454,21 @@ func TestPrepare(t *testing.T) {
 				},
 			},
 			Build: &common.Build{
-				JobResponse: common.JobResponse{
-					Image: common.Image{
+				Job: spec.Job{
+					Image: spec.Image{
 						Name: "test-image",
 					},
-					Variables: []common.JobVariable{
+					Variables: []spec.Variable{
 						{Key: NodeSelectorOverwriteVariablePrefix + "ARCH", Value: api.LabelArchStable + "=arm64"},
 					},
 				},
 			},
 			Expected: &executor{
 				options: &kubernetesOptions{
-					Image: common.Image{
+					Image: spec.Image{
 						Name: "test-image",
 					},
-					Services: map[string]*common.Image{},
+					Services: map[string]*spec.Image{},
 				},
 				configurationOverwrites: &overwrites{
 					namespace: "default",
@@ -2437,6 +2482,8 @@ func TestPrepare(t *testing.T) {
 					serviceRequests: api.ResourceList{},
 					buildRequests:   api.ResourceList{},
 					helperRequests:  api.ResourceList{},
+					podRequests:     api.ResourceList{},
+					podLimits:       api.ResourceList{},
 				},
 				helperImageInfo: helperimage.Info{
 					OSType:       "linux",
@@ -2460,10 +2507,10 @@ func TestPrepare(t *testing.T) {
 			},
 			Expected: &executor{
 				options: &kubernetesOptions{
-					Image: common.Image{
+					Image: spec.Image{
 						Name: "test-image",
 					},
-					Services: map[string]*common.Image{},
+					Services: map[string]*spec.Image{},
 				},
 				configurationOverwrites: defaultOverwrites,
 				helperImageInfo:         defaultHelperImage,
@@ -2492,10 +2539,10 @@ func TestPrepare(t *testing.T) {
 			},
 			Expected: &executor{
 				options: &kubernetesOptions{
-					Image: common.Image{
+					Image: spec.Image{
 						Name: "test-image",
 					},
-					Services: map[string]*common.Image{},
+					Services: map[string]*spec.Image{},
 				},
 				configurationOverwrites: defaultOverwrites,
 				helperImageInfo:         defaultHelperImage,
@@ -2523,10 +2570,10 @@ func TestPrepare(t *testing.T) {
 			},
 			Expected: &executor{
 				options: &kubernetesOptions{
-					Image: common.Image{
+					Image: spec.Image{
 						Name: "test-image",
 					},
-					Services: map[string]*common.Image{},
+					Services: map[string]*spec.Image{},
 				},
 				configurationOverwrites: defaultOverwrites,
 				helperImageInfo:         defaultHelperImage,
@@ -2553,10 +2600,10 @@ func TestPrepare(t *testing.T) {
 			},
 			Expected: &executor{
 				options: &kubernetesOptions{
-					Image: common.Image{
+					Image: spec.Image{
 						Name: "test-image",
 					},
-					Services: map[string]*common.Image{},
+					Services: map[string]*spec.Image{},
 				},
 				configurationOverwrites: defaultOverwrites,
 				helperImageInfo:         defaultHelperImage,
@@ -2576,18 +2623,18 @@ func TestPrepare(t *testing.T) {
 				},
 			},
 			Build: &common.Build{
-				JobResponse: common.JobResponse{
-					GitInfo: common.GitInfo{
+				Job: spec.Job{
+					GitInfo: spec.GitInfo{
 						Sha: "1234567890",
 					},
 				},
 			},
 			Expected: &executor{
 				options: &kubernetesOptions{
-					Image: common.Image{
+					Image: spec.Image{
 						Name: "test-image",
 					},
-					Services: map[string]*common.Image{},
+					Services: map[string]*spec.Image{},
 				},
 				configurationOverwrites: defaultOverwrites,
 				helperImageInfo:         defaultHelperImage,
@@ -2607,11 +2654,11 @@ func TestPrepare(t *testing.T) {
 				},
 			},
 			Build: &common.Build{
-				JobResponse: common.JobResponse{
-					Image: common.Image{
+				Job: spec.Job{
+					Image: spec.Image{
 						Name: "test-image",
 					},
-					GitInfo: common.GitInfo{
+					GitInfo: spec.GitInfo{
 						Sha: "1234567890",
 					},
 				},
@@ -2637,21 +2684,21 @@ func TestPrepare(t *testing.T) {
 				},
 			},
 			Build: &common.Build{
-				JobResponse: common.JobResponse{
-					GitInfo: common.GitInfo{
+				Job: spec.Job{
+					GitInfo: spec.GitInfo{
 						Sha: "1234567890",
 					},
-					Image: common.Image{
-						PullPolicies: []common.DockerPullPolicy{common.PullPolicyNever},
+					Image: spec.Image{
+						PullPolicies: []spec.PullPolicy{common.PullPolicyNever},
 					},
 				},
 			},
 			Expected: &executor{
 				options: &kubernetesOptions{
-					Image: common.Image{
+					Image: spec.Image{
 						Name: "test-image",
 					},
-					Services: map[string]*common.Image{},
+					Services: map[string]*spec.Image{},
 				},
 				configurationOverwrites: defaultOverwrites,
 				helperImageInfo:         defaultHelperImage,
@@ -2670,13 +2717,13 @@ func TestPrepare(t *testing.T) {
 				},
 			},
 			Build: &common.Build{
-				JobResponse: common.JobResponse{
-					GitInfo: common.GitInfo{
+				Job: spec.Job{
+					GitInfo: spec.GitInfo{
 						Sha: "1234567890",
 					},
-					Image: common.Image{
+					Image: spec.Image{
 						Name:         "test-image",
-						PullPolicies: []common.DockerPullPolicy{common.PullPolicyIfNotPresent},
+						PullPolicies: []spec.PullPolicy{common.PullPolicyIfNotPresent},
 					},
 				},
 			},
@@ -2706,21 +2753,21 @@ func TestPrepare(t *testing.T) {
 				},
 			},
 			Build: &common.Build{
-				JobResponse: common.JobResponse{
-					GitInfo: common.GitInfo{
+				Job: spec.Job{
+					GitInfo: spec.GitInfo{
 						Sha: "1234567890",
 					},
-					Image: common.Image{
-						PullPolicies: []common.DockerPullPolicy{common.PullPolicyIfNotPresent},
+					Image: spec.Image{
+						PullPolicies: []spec.PullPolicy{common.PullPolicyIfNotPresent},
 					},
 				},
 			},
 			Expected: &executor{
 				options: &kubernetesOptions{
-					Image: common.Image{
+					Image: spec.Image{
 						Name: "test-image",
 					},
-					Services: map[string]*common.Image{},
+					Services: map[string]*spec.Image{},
 				},
 				configurationOverwrites: defaultOverwrites,
 				helperImageInfo:         defaultHelperImage,
@@ -2740,18 +2787,18 @@ func TestPrepare(t *testing.T) {
 				},
 			},
 			Build: &common.Build{
-				JobResponse: common.JobResponse{
-					GitInfo: common.GitInfo{
+				Job: spec.Job{
+					GitInfo: spec.GitInfo{
 						Sha: "1234567890",
 					},
 				},
 			},
 			Expected: &executor{
 				options: &kubernetesOptions{
-					Image: common.Image{
+					Image: spec.Image{
 						Name: "test-image",
 					},
-					Services: map[string]*common.Image{},
+					Services: map[string]*spec.Image{},
 				},
 				configurationOverwrites: defaultOverwrites,
 				helperImageInfo:         defaultHelperImage,
@@ -2773,18 +2820,18 @@ func TestPrepare(t *testing.T) {
 				},
 			},
 			Build: &common.Build{
-				JobResponse: common.JobResponse{
-					GitInfo: common.GitInfo{
+				Job: spec.Job{
+					GitInfo: spec.GitInfo{
 						Sha: "1234567890",
 					},
 				},
 			},
 			Expected: &executor{
 				options: &kubernetesOptions{
-					Image: common.Image{
+					Image: spec.Image{
 						Name: "test-image",
 					},
-					Services: map[string]*common.Image{},
+					Services: map[string]*spec.Image{},
 				},
 				configurationOverwrites: defaultOverwrites,
 				helperImageInfo:         defaultHelperImage,
@@ -2806,22 +2853,22 @@ func TestPrepare(t *testing.T) {
 				},
 			},
 			Build: &common.Build{
-				JobResponse: common.JobResponse{
-					GitInfo: common.GitInfo{
+				Job: spec.Job{
+					GitInfo: spec.GitInfo{
 						Sha: "1234567890",
 					},
-					Image: common.Image{
+					Image: spec.Image{
 						Name:         "test-image",
-						PullPolicies: []common.DockerPullPolicy{common.PullPolicyAlways, "invalid"},
+						PullPolicies: []spec.PullPolicy{common.PullPolicyAlways, "invalid"},
 					},
 				},
 			},
 			Expected: &executor{
 				options: &kubernetesOptions{
-					Image: common.Image{
+					Image: spec.Image{
 						Name: "test-image",
 					},
-					Services: map[string]*common.Image{},
+					Services: map[string]*spec.Image{},
 				},
 				configurationOverwrites: defaultOverwrites,
 				helperImageInfo:         defaultHelperImage,
@@ -2846,11 +2893,11 @@ func TestPrepare(t *testing.T) {
 				return "10.0.17763"
 			},
 			Build: &common.Build{
-				JobResponse: common.JobResponse{
-					GitInfo: common.GitInfo{
+				Job: spec.Job{
+					GitInfo: spec.GitInfo{
 						Sha: "1234567890",
 					},
-					Image: common.Image{
+					Image: spec.Image{
 						Name: "test-image",
 					},
 				},
@@ -2901,10 +2948,10 @@ func TestPrepare(t *testing.T) {
 			},
 			Expected: &executor{
 				options: &kubernetesOptions{
-					Image: common.Image{
+					Image: spec.Image{
 						Name: "test-image",
 					},
-					Services: map[string]*common.Image{},
+					Services: map[string]*spec.Image{},
 				},
 				configurationOverwrites: defaultOverwrites,
 				helperImageInfo:         defaultHelperImage,
@@ -3022,7 +3069,7 @@ func TestSetupDefaultExecutorOptions(t *testing.T) {
 func TestSetupCredentials(t *testing.T) {
 	tests := map[string]struct {
 		RunnerCredentials *common.RunnerCredentials
-		Credentials       []common.Credentials
+		Credentials       []spec.Credentials
 		VerifyFn          func(*testing.T, *api.Secret)
 	}{
 		"no credentials": {
@@ -3030,7 +3077,7 @@ func TestSetupCredentials(t *testing.T) {
 			VerifyFn: nil,
 		},
 		"registry credentials": {
-			Credentials: []common.Credentials{
+			Credentials: []spec.Credentials{
 				{
 					Type:     "registry",
 					URL:      "http://example.com",
@@ -3044,7 +3091,7 @@ func TestSetupCredentials(t *testing.T) {
 			},
 		},
 		"other credentials": {
-			Credentials: []common.Credentials{
+			Credentials: []spec.Credentials{
 				{
 					Type:     "other",
 					URL:      "http://example.com",
@@ -3059,7 +3106,7 @@ func TestSetupCredentials(t *testing.T) {
 			RunnerCredentials: &common.RunnerCredentials{
 				Token: "ToK3_?OF",
 			},
-			Credentials: []common.Credentials{
+			Credentials: []spec.Credentials{
 				{
 					Type:     "registry",
 					URL:      "http://example.com",
@@ -3075,7 +3122,7 @@ func TestSetupCredentials(t *testing.T) {
 
 	for testName, test := range tests {
 		t.Run(testName, func(t *testing.T) {
-			fakeKubeClient := testclient.NewSimpleClientset()
+			fakeKubeClient := testclient.NewClientset()
 
 			createCount := 0
 			fakeKubeClient.PrependReactor("create", "secrets", func(action k8stesting.Action) (handled bool, ret kuberuntime.Object, err error) {
@@ -3099,7 +3146,7 @@ func TestSetupCredentials(t *testing.T) {
 			ex.kubeClient = fakeKubeClient
 			ex.AbstractExecutor.Config.RunnerSettings.Kubernetes.Namespace = "default"
 			ex.AbstractExecutor.Build = &common.Build{
-				JobResponse: common.JobResponse{
+				Job: spec.Job{
 					Credentials: test.Credentials,
 				},
 				Runner: &common.RunnerConfig{},
@@ -3197,7 +3244,7 @@ func TestSetupBuildNamespace(t *testing.T) {
 
 			executed = false
 
-			err := ex.prepareOverwrites(common.JobVariables{})
+			err := ex.prepareOverwrites(spec.Variables{})
 			assert.NoError(t, err)
 			err = ex.checkDefaults()
 			assert.NoError(t, err)
@@ -3271,7 +3318,7 @@ func TestTeardownBuildNamespace(t *testing.T) {
 
 			executed = false
 
-			err := ex.prepareOverwrites(common.JobVariables{})
+			err := ex.prepareOverwrites(spec.Variables{})
 			assert.NoError(t, err)
 			err = ex.checkDefaults()
 			assert.NoError(t, err)
@@ -3347,7 +3394,7 @@ func TestServiceAccountExists(t *testing.T) {
 			ctx, cancel := context.WithTimeout(t.Context(), time.Second*30)
 			defer cancel()
 
-			err := ex.prepareOverwrites(make(common.JobVariables, 0))
+			err := ex.prepareOverwrites(make(spec.Variables, 0))
 			assert.NoError(t, err)
 			assert.Equal(t, tc.found, ex.serviceAccountExists()(ctx, tc.name))
 		})
@@ -3412,7 +3459,7 @@ func TestSecretExists(t *testing.T) {
 			ctx, cancel := context.WithTimeout(t.Context(), time.Second*30)
 			defer cancel()
 
-			err := ex.prepareOverwrites(make(common.JobVariables, 0))
+			err := ex.prepareOverwrites(make(spec.Variables, 0))
 			assert.NoError(t, err)
 			assert.Equal(t, tc.found, ex.secretExists()(ctx, tc.name))
 		})
@@ -3624,7 +3671,7 @@ func TestWaitForResources(t *testing.T) {
 			ctx, cancel := context.WithTimeout(t.Context(), tc.ctxTimeout)
 			defer cancel()
 
-			err = ex.prepareOverwrites(make(common.JobVariables, 0))
+			err = ex.prepareOverwrites(make(spec.Variables, 0))
 			assert.NoError(t, err)
 
 			switch tc.resourceType {
@@ -3648,13 +3695,14 @@ func TestWaitForResources(t *testing.T) {
 
 type setupBuildPodTestDef struct {
 	RunnerConfig             common.RunnerConfig
-	Variables                []common.JobVariable
-	Credentials              []common.Credentials
+	Variables                []spec.Variable
+	Credentials              []spec.Credentials
 	Options                  *kubernetesOptions
 	InitContainers           []api.Container
 	SetHTTPPutResponse       func() (*http.Response, error)
 	PrepareFn                func(*testing.T, setupBuildPodTestDef, *executor)
 	VerifyFn                 func(*testing.T, setupBuildPodTestDef, *api.Pod)
+	VerifyPDBFn              func(*testing.T, setupBuildPodTestDef, *policyv1.PodDisruptionBudget)
 	VerifyExecutorFn         func(*testing.T, setupBuildPodTestDef, *executor)
 	VerifySetupBuildPodErrFn func(*testing.T, error)
 }
@@ -3719,6 +3767,33 @@ func (rt *setupBuildPodFakeRoundTripper) RoundTrip(req *http.Request) (*http.Res
 		s.SetName("secret-name")
 		dataBytes, err = json.Marshal(s)
 		if !assert.NoError(rt.t, err, "failed to marshal secret named") {
+			return nil, err
+		}
+		resp = &http.Response{
+			StatusCode: http.StatusOK,
+			Body: FakeReadCloser{
+				Reader: bytes.NewBuffer(dataBytes),
+			},
+		}
+		resp.Header = make(http.Header)
+		resp.Header.Add(common.ContentType, "application/json")
+		return resp, nil
+	}
+
+	if req.Method == http.MethodPost && strings.Contains(req.URL.Path, "poddisruptionbudgets") {
+		pdb := new(policyv1.PodDisruptionBudget)
+		err = json.Unmarshal(dataBytes, pdb)
+		if !assert.NoError(rt.t, err, "failed to read PDB request body") {
+			return nil, err
+		}
+
+		if rt.test.VerifyPDBFn != nil {
+			rt.test.VerifyPDBFn(rt.t, rt.test, pdb)
+		}
+
+		pdb.SetUID("pdb-uid-1234")
+		dataBytes, err = json.Marshal(pdb)
+		if !assert.NoError(rt.t, err, "failed to marshal PDB response") {
 			return nil, err
 		}
 		resp = &http.Response{
@@ -3947,7 +4022,7 @@ func TestSetupBuildPod(t *testing.T) {
 				}
 				containsLabels(t, pod.ObjectMeta.Labels, expectedLabels)
 			},
-			Variables: []common.JobVariable{
+			Variables: []spec.Variable{
 				{Key: "test", Value: "sometestvar"},
 			},
 		},
@@ -3974,7 +4049,7 @@ func TestSetupBuildPod(t *testing.T) {
 				}
 				containsLabels(t, pod.ObjectMeta.Labels, expectedLabels)
 			},
-			Variables: []common.JobVariable{
+			Variables: []spec.Variable{
 				{Key: "test", Value: "sometestvar"},
 				{Key: "KUBERNETES_POD_LABELS_1", Value: "another=newlabel"},
 				{Key: "KUBERNETES_POD_LABELS_2", Value: "another2=$test"},
@@ -3994,7 +4069,7 @@ func TestSetupBuildPod(t *testing.T) {
 					},
 				},
 			},
-			Variables: []common.JobVariable{
+			Variables: []spec.Variable{
 				{Key: "KUBERNETES_POD_LABELS_1", Value: "manager.runner.gitlab.com/bar=bar"},
 				{Key: "KUBERNETES_POD_LABELS_2", Value: "manager.runner.gitlab.com=ohno"},
 			},
@@ -4023,7 +4098,7 @@ func TestSetupBuildPod(t *testing.T) {
 				e.Build.JobInfo.ProjectName = "some-project-name"
 				e.Build.JobInfo.ProjectID = 42
 			},
-			Variables: []common.JobVariable{
+			Variables: []spec.Variable{
 				{Key: "CI_PROJECT_NAMESPACE_ID", Value: "123"},
 				{Key: "CI_PROJECT_NAMESPACE", Value: "some-namespace"},
 				{Key: "CI_PROJECT_ROOT_NAMESPACE", Value: "some-root-namespace"},
@@ -4070,7 +4145,7 @@ func TestSetupBuildPod(t *testing.T) {
 					"project.runner.gitlab.com/id":     "0",
 				}, pod.ObjectMeta.Annotations)
 			},
-			Variables: []common.JobVariable{
+			Variables: []spec.Variable{
 				{Key: "test", Value: "sometestvar"},
 			},
 		},
@@ -4187,7 +4262,7 @@ func TestSetupBuildPod(t *testing.T) {
 					},
 				},
 			},
-			Variables: []common.JobVariable{
+			Variables: []spec.Variable{
 				{Key: "KUBERNETES_NODE_TOLERATIONS_1", Value: "node-role.kubernetes.io/master:NoSchedule", Public: true},
 				{Key: "KUBERNETES_NODE_TOLERATIONS_2", Value: "custom.toleration=value:NoSchedule", Public: true},
 				{Key: "KUBERNETES_NODE_TOLERATIONS_3", Value: "empty.value=:PreferNoSchedule", Public: true},
@@ -4234,11 +4309,11 @@ func TestSetupBuildPod(t *testing.T) {
 				},
 			},
 			Options: &kubernetesOptions{
-				Image: common.Image{
+				Image: spec.Image{
 					Name:       "test-image",
 					Entrypoint: []string{"/init", "run"},
 				},
-				Services: map[string]*common.Image{
+				Services: map[string]*spec.Image{
 					"svc-0": {
 						Name:       "test-service",
 						Entrypoint: []string{"/init", "run"},
@@ -4251,7 +4326,7 @@ func TestSetupBuildPod(t *testing.T) {
 					"svc-2": {
 						Name:    "test-service-3",
 						Command: []string{"application", "--debug"},
-						Variables: []common.JobVariable{
+						Variables: []spec.Variable{
 							{
 								Key:   "SERVICE_VAR",
 								Value: "SERVICE_VAR_VALUE",
@@ -4264,7 +4339,7 @@ func TestSetupBuildPod(t *testing.T) {
 					},
 				},
 			},
-			Variables: []common.JobVariable{
+			Variables: []spec.Variable{
 				{Key: "BUILD_VAR", Value: "BUILD_VAR_VALUE", Public: true},
 				{Key: "FF_USE_DUMB_INIT_WITH_KUBERNETES_EXECUTOR", Value: "true", Public: true},
 			},
@@ -4322,11 +4397,11 @@ func TestSetupBuildPod(t *testing.T) {
 				},
 			},
 			Options: &kubernetesOptions{
-				Image: common.Image{
+				Image: spec.Image{
 					Name:       "test-image",
 					Entrypoint: []string{"/init", "run"},
 				},
-				Services: map[string]*common.Image{
+				Services: map[string]*spec.Image{
 					"svc-0": {
 						Name:       "test-service",
 						Entrypoint: []string{"/init", "run"},
@@ -4339,7 +4414,7 @@ func TestSetupBuildPod(t *testing.T) {
 					"svc-2": {
 						Name:    "test-service-3",
 						Command: []string{"application", "--debug"},
-						Variables: []common.JobVariable{
+						Variables: []spec.Variable{
 							{
 								Key:   "SERVICE_VAR",
 								Value: "SERVICE_VAR_VALUE",
@@ -4352,7 +4427,7 @@ func TestSetupBuildPod(t *testing.T) {
 					},
 				},
 			},
-			Variables: []common.JobVariable{
+			Variables: []spec.Variable{
 				{Key: "BUILD_VAR", Value: "BUILD_VAR_VALUE", Public: true},
 			},
 			VerifyFn: func(t *testing.T, test setupBuildPodTestDef, pod *api.Pod) {
@@ -4409,18 +4484,18 @@ func TestSetupBuildPod(t *testing.T) {
 				},
 			},
 			Options: &kubernetesOptions{
-				Image: common.Image{
+				Image: spec.Image{
 					Name: "test-image",
-					Ports: []common.Port{
+					Ports: []spec.Port{
 						{
 							Number: 80,
 						},
 					},
 				},
-				Services: map[string]*common.Image{
+				Services: map[string]*spec.Image{
 					"svc-0": {
 						Name: "test-service",
-						Ports: []common.Port{
+						Ports: []spec.Port{
 							{
 								Number: 82,
 							},
@@ -4431,7 +4506,7 @@ func TestSetupBuildPod(t *testing.T) {
 					},
 					"svc-1": {
 						Name: "test-service2",
-						Ports: []common.Port{
+						Ports: []spec.Port{
 							{
 								Number: 85,
 							},
@@ -4455,7 +4530,7 @@ func TestSetupBuildPod(t *testing.T) {
 							Ports: []api.ServicePort{
 								{
 									Port:       80,
-									TargetPort: intstr.FromInt(80),
+									TargetPort: intstr.FromInt32(80),
 									Name:       "build-80",
 								},
 							},
@@ -4473,12 +4548,12 @@ func TestSetupBuildPod(t *testing.T) {
 							Ports: []api.ServicePort{
 								{
 									Port:       82,
-									TargetPort: intstr.FromInt(82),
+									TargetPort: intstr.FromInt32(82),
 									Name:       "proxy-svc-0-82",
 								},
 								{
 									Port:       84,
-									TargetPort: intstr.FromInt(84),
+									TargetPort: intstr.FromInt32(84),
 									Name:       "proxy-svc-0-84",
 								},
 							},
@@ -4496,7 +4571,7 @@ func TestSetupBuildPod(t *testing.T) {
 							Ports: []api.ServicePort{
 								{
 									Port:       85,
-									TargetPort: intstr.FromInt(85),
+									TargetPort: intstr.FromInt32(85),
 									Name:       "proxy-svc-1-85",
 								},
 							},
@@ -4527,9 +4602,9 @@ func TestSetupBuildPod(t *testing.T) {
 				},
 			},
 			Options: &kubernetesOptions{
-				Image: common.Image{
+				Image: spec.Image{
 					Name: "test-image",
-					Ports: []common.Port{
+					Ports: []spec.Port{
 						{
 							Number: 80,
 						},
@@ -4552,18 +4627,18 @@ func TestSetupBuildPod(t *testing.T) {
 				},
 			},
 			Options: &kubernetesOptions{
-				Image: common.Image{
+				Image: spec.Image{
 					Name: "test-image",
-					Ports: []common.Port{
+					Ports: []spec.Port{
 						{
 							Number: 80,
 						},
 					},
 				},
-				Services: map[string]*common.Image{
+				Services: map[string]*spec.Image{
 					"svc-0": {
 						Name: "test-service",
-						Ports: []common.Port{
+						Ports: []spec.Port{
 							{
 								Number: 82,
 							},
@@ -4586,14 +4661,14 @@ func TestSetupBuildPod(t *testing.T) {
 				},
 			},
 			Options: &kubernetesOptions{
-				Image: common.Image{
+				Image: spec.Image{
 					Name: "test-image",
 				},
-				Services: map[string]*common.Image{
+				Services: map[string]*spec.Image{
 					"custom-name": {
 						Name:  "test-service",
 						Alias: "custom-name",
-						Ports: []common.Port{
+						Ports: []spec.Port{
 							{
 								Number: 82,
 							},
@@ -4617,19 +4692,19 @@ func TestSetupBuildPod(t *testing.T) {
 				},
 			},
 			Options: &kubernetesOptions{
-				Image: common.Image{
+				Image: spec.Image{
 					Name: "test-image",
-					Ports: []common.Port{
+					Ports: []spec.Port{
 						{
 							Number: 80,
 						},
 					},
 				},
-				Services: map[string]*common.Image{
+				Services: map[string]*spec.Image{
 					"svc-0": {
 						Name:  "test-service",
 						Alias: "custom_name",
-						Ports: []common.Port{
+						Ports: []spec.Port{
 							{
 								Number:   81,
 								Name:     "custom_port_name",
@@ -4639,7 +4714,7 @@ func TestSetupBuildPod(t *testing.T) {
 					},
 					"svc-1": {
 						Name: "test-service2",
-						Ports: []common.Port{
+						Ports: []spec.Port{
 							{
 								Number: 82,
 							},
@@ -4675,14 +4750,14 @@ func TestSetupBuildPod(t *testing.T) {
 				},
 			},
 			Options: &kubernetesOptions{
-				Image: common.Image{
+				Image: spec.Image{
 					Name: "test-image",
 				},
-				Services: map[string]*common.Image{
+				Services: map[string]*spec.Image{
 					"service": {
 						Name:  "test-service",
 						Alias: "service,name-.non-compat!ble",
-						Ports: []common.Port{
+						Ports: []spec.Port{
 							{
 								Number:   81,
 								Name:     "port,name-.non-compat!ble",
@@ -4729,10 +4804,10 @@ func TestSetupBuildPod(t *testing.T) {
 				},
 			},
 			Options: &kubernetesOptions{
-				Image: common.Image{
+				Image: spec.Image{
 					Name: "test-image",
 				},
-				Services: map[string]*common.Image{
+				Services: map[string]*spec.Image{
 					"svc-0": {
 						Name:    "test-service-0",
 						Command: []string{"application", "--debug"},
@@ -4776,7 +4851,7 @@ func TestSetupBuildPod(t *testing.T) {
 				assert.Equal(t, []string{"application", "--debug"}, pod.Spec.Containers[4].Command)
 				assert.Equal(t, []string{"argument1", "argument2"}, pod.Spec.Containers[4].Args)
 			},
-			Variables: []common.JobVariable{
+			Variables: []spec.Variable{
 				{Key: "FF_USE_DUMB_INIT_WITH_KUBERNETES_EXECUTOR", Value: "true", Public: true},
 			},
 		},
@@ -4789,10 +4864,10 @@ func TestSetupBuildPod(t *testing.T) {
 				},
 			},
 			Options: &kubernetesOptions{
-				Image: common.Image{
+				Image: spec.Image{
 					Name: "test-image",
 				},
-				Services: map[string]*common.Image{
+				Services: map[string]*spec.Image{
 					"svc-0": {
 						Name:    "test-service-0",
 						Command: []string{"application", "--debug"},
@@ -4854,7 +4929,7 @@ func TestSetupBuildPod(t *testing.T) {
 						PodSecurityContext: common.KubernetesPodSecurityContext{
 							FSGroup:            func() *int64 { i := int64(200); return &i }(),
 							RunAsGroup:         func() *int64 { i := int64(200); return &i }(),
-							RunAsNonRoot:       func() *bool { i := bool(true); return &i }(),
+							RunAsNonRoot:       func() *bool { i := true; return &i }(),
 							RunAsUser:          func() *int64 { i := int64(200); return &i }(),
 							SupplementalGroups: []int64{200},
 							SELinuxType:        "spc_t",
@@ -5126,7 +5201,7 @@ func TestSetupBuildPod(t *testing.T) {
 				},
 			},
 			Options: &kubernetesOptions{
-				Services: map[string]*common.Image{
+				Services: map[string]*spec.Image{
 					"svc-alias": {
 						Name:  "test-service",
 						Alias: "svc-alias",
@@ -5136,7 +5211,7 @@ func TestSetupBuildPod(t *testing.T) {
 					},
 					"svc-1": {
 						Name: "service-with-port:dind",
-						Ports: []common.Port{{
+						Ports: []spec.Port{{
 							Number:   0,
 							Protocol: "",
 							Name:     "",
@@ -5169,7 +5244,7 @@ func TestSetupBuildPod(t *testing.T) {
 		},
 		"ignores non RFC1123 aliases": {
 			Options: &kubernetesOptions{
-				Services: map[string]*common.Image{
+				Services: map[string]*spec.Image{
 					"svc-0": {
 						Name:  "test-service",
 						Alias: "INVALID_ALIAS",
@@ -5207,7 +5282,7 @@ func TestSetupBuildPod(t *testing.T) {
 				},
 			},
 			Options: &kubernetesOptions{
-				Services: map[string]*common.Image{
+				Services: map[string]*spec.Image{
 					"svc-0": {
 						Name:  "test-service",
 						Alias: "alias",
@@ -5226,7 +5301,7 @@ func TestSetupBuildPod(t *testing.T) {
 		},
 		"check host aliases with non kubernetes version error": {
 			Options: &kubernetesOptions{
-				Services: map[string]*common.Image{
+				Services: map[string]*spec.Image{
 					"svc-0": {
 						Name:  "test-service",
 						Alias: "alias",
@@ -5244,7 +5319,7 @@ func TestSetupBuildPod(t *testing.T) {
 		},
 		"check host aliases with kubernetes version error": {
 			Options: &kubernetesOptions{
-				Services: map[string]*common.Image{
+				Services: map[string]*spec.Image{
 					"svc-0": {
 						Name:  "test-service",
 						Alias: "alias",
@@ -5346,7 +5421,7 @@ func TestSetupBuildPod(t *testing.T) {
 				},
 			},
 			Options: &kubernetesOptions{
-				Services: map[string]*common.Image{
+				Services: map[string]*spec.Image{
 					"svc-0": {
 						Name:    "test-service-0",
 						Command: []string{"application", "--debug"},
@@ -5517,18 +5592,18 @@ func TestSetupBuildPod(t *testing.T) {
 				},
 			},
 			Options: &kubernetesOptions{
-				Image: common.Image{
+				Image: spec.Image{
 					Name: "test-image",
-					Ports: []common.Port{
+					Ports: []spec.Port{
 						{
 							Number: 80,
 						},
 					},
 				},
-				Services: map[string]*common.Image{
+				Services: map[string]*spec.Image{
 					"svc-0": {
 						Name: "test-service",
-						Ports: []common.Port{
+						Ports: []spec.Port{
 							{
 								Number: 82,
 							},
@@ -5539,7 +5614,7 @@ func TestSetupBuildPod(t *testing.T) {
 					},
 					"svc-1": {
 						Name: "test-service2",
-						Ports: []common.Port{
+						Ports: []spec.Port{
 							{
 								Number: 85,
 							},
@@ -5568,7 +5643,7 @@ func TestSetupBuildPod(t *testing.T) {
 					},
 				},
 			},
-			Credentials: []common.Credentials{
+			Credentials: []spec.Credentials{
 				{
 					Type:     "registry",
 					URL:      "http://example.com",
@@ -5577,9 +5652,9 @@ func TestSetupBuildPod(t *testing.T) {
 				},
 			},
 			Options: &kubernetesOptions{
-				Image: common.Image{
+				Image: spec.Image{
 					Name: "test-image",
-					Ports: []common.Port{
+					Ports: []spec.Port{
 						{
 							Number: 80,
 						},
@@ -5604,7 +5679,7 @@ func TestSetupBuildPod(t *testing.T) {
 					},
 				},
 			},
-			Credentials: []common.Credentials{
+			Credentials: []spec.Credentials{
 				{
 					Type:     "registry",
 					URL:      "http://example.com",
@@ -5613,9 +5688,9 @@ func TestSetupBuildPod(t *testing.T) {
 				},
 			},
 			Options: &kubernetesOptions{
-				Image: common.Image{
+				Image: spec.Image{
 					Name: "test-image",
-					Ports: []common.Port{
+					Ports: []spec.Port{
 						{
 							Number: 80,
 						},
@@ -5801,6 +5876,58 @@ containers:
 				assert.False(t, *pod.Spec.AutomountServiceAccountToken)
 			},
 		},
+		"creates PodDisruptionBudget when enabled": {
+			RunnerConfig: common.RunnerConfig{
+				RunnerSettings: common.RunnerSettings{
+					Kubernetes: &common.KubernetesConfig{
+						Namespace:           "default",
+						PodDisruptionBudget: func(b bool) *bool { return &b }(true),
+					},
+				},
+			},
+			VerifyPDBFn: func(t *testing.T, test setupBuildPodTestDef, pdb *policyv1.PodDisruptionBudget) {
+				assert.NotNil(t, pdb)
+				assert.Contains(t, pdb.Name, "-pdb")
+				assert.Equal(t, "default", pdb.Namespace)
+				require.NotNil(t, pdb.Spec.MinAvailable)
+				assert.Equal(t, int32(1), pdb.Spec.MinAvailable.IntVal)
+				assert.NotNil(t, pdb.Spec.Selector)
+				assert.Contains(t, pdb.Spec.Selector.MatchLabels, "job.runner.gitlab.com/pod")
+			},
+			VerifyExecutorFn: func(t *testing.T, test setupBuildPodTestDef, e *executor) {
+				require.NotNil(t, e.podDisruptionBudget)
+				assert.Equal(t, types.UID("pdb-uid-1234"), e.podDisruptionBudget.UID)
+				assert.Contains(t, e.podDisruptionBudget.Name, "-pdb")
+				assert.Equal(t, "default", e.podDisruptionBudget.Namespace)
+				require.NotNil(t, e.podDisruptionBudget.Spec.MinAvailable)
+				assert.Equal(t, int32(1), e.podDisruptionBudget.Spec.MinAvailable.IntVal)
+			},
+		},
+		"does not create PodDisruptionBudget when disabled": {
+			RunnerConfig: common.RunnerConfig{
+				RunnerSettings: common.RunnerSettings{
+					Kubernetes: &common.KubernetesConfig{
+						Namespace:           "default",
+						PodDisruptionBudget: func(b bool) *bool { return &b }(false),
+					},
+				},
+			},
+			VerifyExecutorFn: func(t *testing.T, test setupBuildPodTestDef, e *executor) {
+				assert.Nil(t, e.podDisruptionBudget)
+			},
+		},
+		"does not create PodDisruptionBudget by default": {
+			RunnerConfig: common.RunnerConfig{
+				RunnerSettings: common.RunnerSettings{
+					Kubernetes: &common.KubernetesConfig{
+						Namespace: "default",
+					},
+				},
+			},
+			VerifyExecutorFn: func(t *testing.T, test setupBuildPodTestDef, e *executor) {
+				assert.Nil(t, e.podDisruptionBudget)
+			},
+		},
 	}
 
 	for testName, test := range tests {
@@ -5809,12 +5936,12 @@ containers:
 
 			vars := test.Variables
 			if vars == nil {
-				vars = []common.JobVariable{}
+				vars = []spec.Variable{}
 			}
 
 			creds := test.Credentials
 			if creds == nil {
-				creds = []common.Credentials{}
+				creds = []spec.Credentials{}
 			}
 
 			options := test.Options
@@ -5849,7 +5976,7 @@ containers:
 			ex.AbstractExecutor.Config = test.RunnerConfig
 			ex.AbstractExecutor.BuildShell = &common.ShellConfiguration{}
 			ex.AbstractExecutor.Build = &common.Build{
-				JobResponse: common.JobResponse{
+				Job: spec.Job{
 					Variables:   vars,
 					Credentials: creds,
 				},
@@ -5917,7 +6044,7 @@ func TestPodWatcherSetup(t *testing.T) {
 	}
 
 	build := &common.Build{
-		JobResponse: common.JobResponse{},
+		Job: spec.Job{},
 		Runner: &common.RunnerConfig{
 			RunnerSettings: common.RunnerSettings{
 				Kubernetes: &common.KubernetesConfig{
@@ -5930,7 +6057,7 @@ func TestPodWatcherSetup(t *testing.T) {
 		},
 	}
 
-	fakeKubeClient := testclient.NewSimpleClientset()
+	fakeKubeClient := testclient.NewClientset()
 	mockPodWatcher := newMockPodWatcher(t)
 
 	ex := newExecutor()
@@ -6760,9 +6887,9 @@ func TestGetContainerInfo(t *testing.T) {
 	}
 }
 
-func setupExecutor(shell string, successfulResponse common.JobResponse) *executor {
+func setupExecutor(shell string, successfulResponse spec.Job) *executor {
 	build := &common.Build{
-		JobResponse: successfulResponse,
+		Job: successfulResponse,
 		Runner: &common.RunnerConfig{
 			RunnerSettings: common.RunnerSettings{
 				Executor: common.ExecutorKubernetes,
@@ -6799,14 +6926,14 @@ func TestLifecyclePrepare(t *testing.T) {
 	}
 
 	httpGetHandler := &api.HTTPGetAction{
-		Port:        intstr.FromInt(8080),
+		Port:        intstr.FromInt32(8080),
 		Path:        "/test",
 		Host:        "localhost",
 		HTTPHeaders: []api.HTTPHeader{},
 	}
 
 	tcpSocketHander := &api.TCPSocketAction{
-		Port: intstr.FromInt(8080),
+		Port: intstr.FromInt32(8080),
 		Host: "localhost",
 	}
 
@@ -7367,6 +7494,8 @@ func TestInitBuildUidGidCollectorSecurityContext(t *testing.T) {
 				serviceRequests: api.ResourceList{},
 				buildRequests:   api.ResourceList{},
 				helperRequests:  api.ResourceList{},
+				podRequests:     api.ResourceList{},
+				podLimits:       api.ResourceList{},
 			}
 			executor.helperImageInfo = helperimage.Info{
 				Architecture: "x86_64",
@@ -7382,10 +7511,10 @@ func TestInitBuildUidGidCollectorSecurityContext(t *testing.T) {
 			executor.Config.Kubernetes.AllowedUsers = tt.allowedUsers
 			executor.Config.Kubernetes.AllowedGroups = tt.allowedGroups
 			executor.options = &kubernetesOptions{
-				Image: common.Image{
-					ExecutorOptions: common.ImageExecutorOptions{
-						Kubernetes: common.ImageKubernetesOptions{
-							User: common.StringOrInt64(tt.jobUser),
+				Image: spec.Image{
+					ExecutorOptions: spec.ImageExecutorOptions{
+						Kubernetes: spec.ImageKubernetesOptions{
+							User: spec.StringOrInt64(tt.jobUser),
 						},
 					},
 				},
@@ -7594,11 +7723,11 @@ func Test_Executor_captureServiceContainersLogs(t *testing.T) {
 		logs.Reset()
 		t.Run(name, func(t *testing.T) {
 			e.Build = &common.Build{}
-			e.Build.Services = common.Services{
+			e.Build.Services = spec.Services{
 				{Name: "postgres", Alias: "db"},
 				{Name: "redis:latest", Alias: "cache"},
 			}
-			e.Build.Variables = common.JobVariables{
+			e.Build.Variables = spec.Variables{
 				{Key: "CI_DEBUG_SERVICES", Value: tt.debugServicePolicy, Public: true},
 			}
 
@@ -7704,6 +7833,34 @@ containers:
 				}
 				assert.Contains(t, names, "first-container")
 				assert.Contains(t, names, "second-container")
+			},
+		},
+		"successful pod-level resources strategic patch type on pod": {
+			getOriginal: func() *api.PodSpec {
+				return &api.PodSpec{
+					NodeName: "my-node-name",
+				}
+			},
+			podSpec: common.KubernetesPodSpec{
+				Patch: `
+resources:
+  requests:
+    cpu: "1.5"
+    memory: "3Gi"
+  limits:
+    cpu: "2"
+    memory: "5Gi"
+`,
+				PatchType: common.PatchTypeStrategicMergePatchType,
+			},
+			verifyFn: func(t *testing.T, patchedPodSpec *api.PodSpec) {
+				assert.NotNil(t, patchedPodSpec)
+				resources := patchedPodSpec.Resources
+				expectedRequests := mustCreateResourceList(t, "1.5", "3Gi", "")
+				expectedLimits := mustCreateResourceList(t, "2", "5Gi", "")
+				assert.NotNil(t, resources)
+				assert.Equal(t, expectedRequests, resources.Requests)
+				assert.Equal(t, expectedLimits, resources.Limits)
 			},
 		},
 		"unsupported patch type": {
@@ -7841,6 +7998,14 @@ func TestRetryLimits(t *testing.T) {
 			expectedRetryCount:       3,
 			expectedLastRetryBackoff: 1100 * time.Millisecond,
 		},
+		"etcd request timeout": {
+			config: common.KubernetesConfig{
+				RequestRetryLimit: 5,
+			},
+			err:                      errors.New("etcdserver: request timed out"),
+			expectedRetryCount:       5,
+			expectedLastRetryBackoff: common.DefaultRequestRetryBackoffMax,
+		},
 	}
 
 	for tn, tt := range tests {
@@ -7880,7 +8045,7 @@ func TestContainerPullPolicies(t *testing.T) {
 	}
 
 	testCases := map[string]struct {
-		Services            common.Services
+		Services            spec.Services
 		ServicesFromConfig  []common.Service
 		AllowedPullPolicies []common.DockerPullPolicy
 		DefaultPullPolicies common.StringOrArray
@@ -7889,11 +8054,11 @@ func TestContainerPullPolicies(t *testing.T) {
 	}{
 		"with explicitly all pull policies enabled and services": {
 			AllowedPullPolicies: allPullPolicies,
-			Services: common.Services{
+			Services: spec.Services{
 				{Name: "withNone"},
-				{Name: "withAlways", PullPolicies: []common.DockerPullPolicy{common.PullPolicyAlways}},
-				{Name: "withINP", PullPolicies: []common.DockerPullPolicy{common.PullPolicyIfNotPresent}},
-				{Name: "withNever", PullPolicies: []common.DockerPullPolicy{common.PullPolicyNever}},
+				{Name: "withAlways", PullPolicies: []spec.PullPolicy{common.PullPolicyAlways}},
+				{Name: "withINP", PullPolicies: []spec.PullPolicy{common.PullPolicyIfNotPresent}},
+				{Name: "withNever", PullPolicies: []spec.PullPolicy{common.PullPolicyNever}},
 			},
 			ExpectedPullPolicyPerContainer: map[string]api.PullPolicy{
 				"build":  api.PullPolicy(""),
@@ -7913,9 +8078,9 @@ func TestContainerPullPolicies(t *testing.T) {
 		},
 		"with allowed pull policies from build container pull policy": {
 			DefaultPullPolicies: common.StringOrArray{"never", "always"},
-			Services: common.Services{
+			Services: spec.Services{
 				{Name: "foo"},
-				{Name: "bar", PullPolicies: []common.DockerPullPolicy{"always"}},
+				{Name: "bar", PullPolicies: []spec.PullPolicy{"always"}},
 			},
 			ExpectedPullPolicyPerContainer: map[string]api.PullPolicy{
 				"build":  api.PullNever,
@@ -7925,7 +8090,7 @@ func TestContainerPullPolicies(t *testing.T) {
 			},
 		},
 		"with nothing re pull policies set": {
-			Services: common.Services{
+			Services: spec.Services{
 				{Name: "foo"},
 			},
 			ExpectedPullPolicyPerContainer: map[string]api.PullPolicy{
@@ -7939,8 +8104,8 @@ func TestContainerPullPolicies(t *testing.T) {
 			ServicesFromConfig: []common.Service{
 				{Name: "from-toml"},
 			},
-			Services: common.Services{
-				{Name: "from-yaml-0", PullPolicies: []common.DockerPullPolicy{"if-not-present"}},
+			Services: spec.Services{
+				{Name: "from-yaml-0", PullPolicies: []spec.PullPolicy{"if-not-present"}},
 				{Name: "from-yaml-1"},
 			},
 			ExpectedPullPolicyPerContainer: map[string]api.PullPolicy{
@@ -7957,7 +8122,7 @@ func TestContainerPullPolicies(t *testing.T) {
 
 	for tn, tc := range testCases {
 		t.Run(tn, func(t *testing.T) {
-			fakeKubeClient := testclient.NewSimpleClientset()
+			fakeKubeClient := testclient.NewClientset()
 
 			runnerConfig := &common.RunnerConfig{
 				RunnerSettings: common.RunnerSettings{
@@ -7971,7 +8136,7 @@ func TestContainerPullPolicies(t *testing.T) {
 			}
 
 			build := &common.Build{
-				JobResponse: common.JobResponse{
+				Job: spec.Job{
 					Services: tc.Services,
 				},
 				Runner: &common.RunnerConfig{
@@ -8034,12 +8199,12 @@ func TestNoContainerEnvDups(t *testing.T) {
 		varValPipeline = ".gitlab-ci.yaml"
 	)
 
-	fakeKubeClient := testclient.NewSimpleClientset()
+	fakeKubeClient := testclient.NewClientset()
 
 	build := &common.Build{
-		JobResponse: common.JobResponse{
-			Variables: common.JobVariables{
-				common.JobVariable{Key: varName, Value: varValPipeline, Public: true},
+		Job: spec.Job{
+			Variables: spec.Variables{
+				spec.Variable{Key: varName, Value: varValPipeline, Public: true},
 			},
 		},
 		Runner: &common.RunnerConfig{
@@ -9093,4 +9258,238 @@ func TestGetSecurityContextWithUidGid(t *testing.T) {
 			}
 		})
 	}
+}
+
+type podWarningEventsScenario struct {
+	logs     string
+	executor *executor
+	logged   []*api.Event
+	ignored  []*api.Event
+}
+
+func preparePodWarningEventsScenario(t *testing.T) podWarningEventsScenario {
+	t.Helper()
+
+	newEvent := func(uid, message string, ts time.Time, count int32) *api.Event {
+		return &api.Event{
+			ObjectMeta: metav1.ObjectMeta{
+				UID:               types.UID(uid),
+				Name:              uid,
+				Namespace:         "default",
+				CreationTimestamp: metav1.NewTime(ts),
+			},
+			InvolvedObject: api.ObjectReference{Name: "test-pod"},
+			Type:           "Warning",
+			Message:        message,
+			LastTimestamp:  metav1.NewTime(ts),
+			Count:          count,
+		}
+	}
+
+	now := time.Now()
+	eventOld := newEvent("old", "should skip old but its not in the cache", now.Add(-25*time.Minute), 1)
+	eventSeen := newEvent("seen", "already seen which means it is in the cache", now.Add(-10*time.Minute), 1)
+	dupFirst := newEvent("dup", "duplicate allowed", now.Add(-6*time.Minute), 1)
+	firstNew := newEvent("new-1", "first new", now.Add(-5*time.Minute), 1)
+	dupAggregated := newEvent("dup", "duplicate aggregated update should also log", now.Add(-4*time.Minute), 2)
+	secondNew := newEvent("new-2", "second new", now.Add(-3*time.Minute), 1)
+
+	pageOne := &api.EventList{
+		Items: []api.Event{*eventOld, *eventSeen, *dupFirst, *dupAggregated},
+		ListMeta: metav1.ListMeta{
+			Continue: "page-2",
+		},
+	}
+	pageTwo := &api.EventList{Items: []api.Event{*firstNew, *secondNew}}
+
+	fakeClient := testclient.NewClientset()
+	listCall := 0
+	fakeClient.Fake.PrependReactor("list", "events", func(action k8stesting.Action) (bool, kuberuntime.Object, error) {
+		listCall++
+		switch listCall {
+		case 1:
+			return true, pageOne, nil
+		case 2:
+			return true, pageTwo, nil
+		default:
+			return true, &api.EventList{}, nil
+		}
+	})
+
+	executor := newExecutor()
+	executor.options = &kubernetesOptions{}
+	executor.pod = &api.Pod{
+		ObjectMeta: metav1.ObjectMeta{
+			Name:      "test-pod",
+			Namespace: "default",
+		},
+	}
+	executor.kubeClient = fakeClient
+
+	var logOutput strings.Builder
+	buildTrace := FakeBuildTrace{
+		testWriter: testWriter{
+			call: func(b []byte) (int, error) {
+				logOutput.Write(b)
+				return len(b), nil
+			},
+		},
+	}
+	executor.BuildLogger = buildlogger.New(buildTrace, logrus.WithFields(logrus.Fields{}), buildlogger.Options{})
+
+	executor.initPodEventState()
+	executor.podEventState.lastFetched = now.Add(-15 * time.Minute)
+	executor.podEventState.seen.Add(eventKey(eventSeen), eventLastOccurredTimestamp(eventSeen))
+
+	executor.logPodWarningEvents(t.Context(), "Warning")
+
+	return podWarningEventsScenario{
+		logs:     logOutput.String(),
+		executor: executor,
+		logged: []*api.Event{
+			dupFirst,
+			firstNew,
+			dupAggregated,
+			secondNew,
+		},
+		ignored: []*api.Event{
+			eventOld,
+			eventSeen,
+		},
+	}
+}
+
+func TestExecutor_logPodWarningEvents(t *testing.T) {
+	t.Run("pod state is not initialized when no pod is present", func(t *testing.T) {
+		executor := newExecutor()
+
+		executor.logPodWarningEvents(t.Context(), "Warning")
+		assert.Nil(t, executor.podEventState)
+	})
+
+	t.Run("initializes pod event state when missing", func(t *testing.T) {
+		fakeClient := testclient.NewClientset()
+
+		executor := newExecutor()
+		executor.options = &kubernetesOptions{}
+		executor.pod = &api.Pod{
+			ObjectMeta: metav1.ObjectMeta{
+				Name:      "test-pod",
+				Namespace: "default",
+			},
+		}
+		executor.kubeClient = fakeClient
+
+		var logOutput strings.Builder
+		buildTrace := FakeBuildTrace{
+			testWriter: testWriter{
+				call: func(b []byte) (int, error) {
+					logOutput.Write(b)
+					return len(b), nil
+				},
+			},
+		}
+
+		executor.BuildLogger = buildlogger.New(buildTrace, logrus.WithFields(logrus.Fields{}), buildlogger.Options{})
+
+		executor.logPodWarningEvents(t.Context(), "Warning")
+
+		assert.NotNil(t, executor.podEventState)
+		assert.Empty(t, logOutput.String())
+	})
+
+	t.Run("filters paginated events and updates state", func(t *testing.T) {
+		scenario := preparePodWarningEventsScenario(t)
+
+		t.Run("logs only relevant warning events", func(t *testing.T) {
+			logs := scenario.logs
+			for _, ev := range scenario.logged {
+				assert.Contains(t, logs, fmt.Sprintf("Event retrieved from the cluster: %s", ev.Message))
+			}
+		})
+
+		t.Run("logs events in chronological order", func(t *testing.T) {
+			logs := scenario.logs
+			previous := -1
+			for _, ev := range scenario.logged {
+				idx := strings.Index(logs, ev.Message)
+				require.NotEqual(t, -1, idx)
+				assert.Greater(t, idx, previous, "event %s logged out of order", ev.Message)
+				previous = idx
+			}
+		})
+
+		t.Run("does not log old and already logged events", func(t *testing.T) {
+			logs := scenario.logs
+			for _, ev := range scenario.ignored {
+				assert.NotContains(t, logs, ev.Message)
+			}
+		})
+
+		t.Run("updates executor pod event state", func(t *testing.T) {
+			for _, ev := range scenario.logged {
+				assert.True(t, scenario.executor.podEventState.seen.Contains(eventKey(ev)), "event %s not marked as seen", ev.Message)
+			}
+			lastLogged := scenario.logged[len(scenario.logged)-1]
+			assert.Equal(t, eventLastOccurredTimestamp(lastLogged), scenario.executor.podEventState.lastFetched)
+		})
+	})
+}
+
+func TestExecutor_logNewPodEvents(t *testing.T) {
+	t.Run("sorts events and updates state", func(t *testing.T) {
+		executor := newExecutor()
+
+		var logOutput strings.Builder
+		buildTrace := FakeBuildTrace{
+			testWriter: testWriter{
+				call: func(b []byte) (int, error) {
+					logOutput.Write(b)
+					return len(b), nil
+				},
+			},
+		}
+
+		executor.BuildLogger = buildlogger.New(buildTrace, logrus.WithFields(logrus.Fields{}), buildlogger.Options{})
+		executor.initPodEventState()
+
+		now := time.Now()
+		earlier := &api.Event{
+			ObjectMeta: metav1.ObjectMeta{
+				UID:       "early",
+				Name:      "early",
+				Namespace: "default",
+			},
+			InvolvedObject: api.ObjectReference{Name: "test-pod"},
+			Type:           "Warning",
+			Message:        "earlier",
+			LastTimestamp:  metav1.NewTime(now.Add(-2 * time.Minute)),
+			Count:          1,
+		}
+		later := &api.Event{
+			ObjectMeta: metav1.ObjectMeta{
+				UID:       "later",
+				Name:      "later",
+				Namespace: "default",
+			},
+			InvolvedObject: api.ObjectReference{Name: "test-pod"},
+			Type:           "Warning",
+			Message:        "later",
+			LastTimestamp:  metav1.NewTime(now.Add(-1 * time.Minute)),
+			Count:          1,
+		}
+
+		executor.logNewPodEvents([]*api.Event{later, earlier})
+
+		logs := logOutput.String()
+		idxEarlier := strings.Index(logs, "earlier")
+		idxLater := strings.Index(logs, "later")
+		require.NotEqual(t, -1, idxEarlier)
+		require.NotEqual(t, -1, idxLater)
+		assert.Less(t, idxEarlier, idxLater)
+
+		assert.True(t, executor.podEventState.seen.Contains(eventKey(earlier)))
+		assert.True(t, executor.podEventState.seen.Contains(eventKey(later)))
+		assert.Equal(t, eventLastOccurredTimestamp(later), executor.podEventState.lastFetched)
+	})
 }

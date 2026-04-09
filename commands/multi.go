@@ -22,9 +22,13 @@ import (
 	"github.com/prometheus/client_golang/prometheus/promhttp"
 	"github.com/sirupsen/logrus"
 	"github.com/urfave/cli"
+	"gitlab.com/gitlab-org/gitlab-runner/helpers/process"
 
+	"gitlab.com/gitlab-org/gitlab-runner/cache"
 	"gitlab.com/gitlab-org/gitlab-runner/commands/internal/configfile"
 	"gitlab.com/gitlab-org/gitlab-runner/common"
+	"gitlab.com/gitlab-org/gitlab-runner/common/spec"
+	"gitlab.com/gitlab-org/gitlab-runner/executors"
 	"gitlab.com/gitlab-org/gitlab-runner/helpers"
 	"gitlab.com/gitlab-org/gitlab-runner/helpers/certificate"
 	"gitlab.com/gitlab-org/gitlab-runner/helpers/featureflags"
@@ -87,7 +91,8 @@ func runAt(t time.Time, f func()) runAtTask {
 }
 
 type RunCommand struct {
-	network common.Network
+	network           common.Network
+	executorProviders executors.Providers
 
 	healthHelper healthHelper
 	buildsHelper buildsHelper
@@ -110,8 +115,9 @@ type RunCommand struct {
 
 	prometheusLogHook prometheus_helper.LogHook
 
-	failuresCollector    *prometheus_helper.FailuresCollector
-	apiRequestsCollector prometheus.Collector
+	failuresCollector      *prometheus_helper.FailuresCollector
+	apiRequestsCollector   prometheus.Collector
+	inputsMetricsCollector *spec.JobInputsMetricsCollector
 
 	sessionServer *session.Server
 
@@ -152,6 +158,24 @@ type RunCommand struct {
 	runnerWorkersFeedFailures     *prometheus.CounterVec
 	runnerWorkerSlotOperations    *prometheus.CounterVec
 	runnerWorkerProcessingFailure *prometheus.CounterVec
+}
+
+func NewRunCommand(n common.Network, apiRequestsCollector prometheus.Collector, executorProviders executors.Providers) cli.Command {
+	cmd := &RunCommand{
+		ServiceName:            defaultServiceName,
+		network:                n,
+		executorProviders:      executorProviders,
+		apiRequestsCollector:   apiRequestsCollector,
+		inputsMetricsCollector: spec.NewJobInputsMetricsCollector(),
+		prometheusLogHook:      prometheus_helper.NewLogHook(),
+		failuresCollector:      prometheus_helper.NewFailuresCollector(),
+		healthHelper:           newHealthHelper(),
+		buildsHelper:           newBuildsHelper(),
+		runAt:                  runAt,
+		reloadConfigInterval:   common.ReloadConfigInterval,
+	}
+
+	return common.NewCommand("run", "run multi runner service", cmd)
 }
 
 func (mr *RunCommand) log() *logrus.Entry {
@@ -333,7 +357,7 @@ func (mr *RunCommand) resetOneRunnerToken() bool {
 				return fmt.Errorf("resetting token for runner: %w", err)
 			}
 
-			updated = common.ResetToken(mr.network, &runnerCfg.RunnerCredentials, runnerCfg.GetSystemID(), "")
+			updated = common.ResetToken(mr.network, runnerCfg, runnerCfg.GetSystemID(), "")
 			return nil
 		})); err != nil {
 			mr.log().WithError(err).Errorln("Failed to load config (token reset)")
@@ -377,6 +401,12 @@ func (mr *RunCommand) reloadConfig() error {
 	config := mr.configfile.Config()
 	mr.healthHelper.healthy = nil
 	mr.log().Println("Configuration loaded")
+
+	// Warn about legacy /ci URL suffix in runner configurations
+	for _, runner := range config.Runners {
+		runner.WarnOnLegacyCIURL()
+	}
+
 	mr.checkConfigConcurrency(config)
 	if c, err := config.Masked(); err == nil {
 		mr.log().Debugln(helpers.ToYAML(c))
@@ -624,7 +654,7 @@ func (mr *RunCommand) run() {
 func (mr *RunCommand) initUsedExecutorProviders() {
 	mr.log().Info("Initializing executor providers")
 
-	for _, provider := range common.GetExecutorProviders() {
+	for _, provider := range mr.executorProviders.All() {
 		managedProvider, ok := provider.(common.ManagedExecutorProvider)
 		if ok {
 			managedProvider.Init()
@@ -633,7 +663,8 @@ func (mr *RunCommand) initUsedExecutorProviders() {
 }
 
 func (mr *RunCommand) shutdownUsedExecutorProviders() {
-	shutdownTimeout := mr.configfile.Config().GetShutdownTimeout()
+	config := mr.configfile.Config()
+	shutdownTimeout := config.GetShutdownTimeout()
 
 	logger := mr.log().WithField("shutdown-timeout", shutdownTimeout)
 	logger.Info("Shutting down executor providers")
@@ -642,13 +673,13 @@ func (mr *RunCommand) shutdownUsedExecutorProviders() {
 	defer cancelFn()
 
 	wg := new(sync.WaitGroup)
-	for _, provider := range common.GetExecutorProviders() {
+	for _, provider := range mr.executorProviders.All() {
 		managedProvider, ok := provider.(common.ManagedExecutorProvider)
 		if ok {
 			wg.Add(1)
 			go func(_ common.ManagedExecutorProvider) {
 				defer wg.Done()
-				managedProvider.Shutdown(ctx)
+				managedProvider.Shutdown(ctx, config)
 			}(managedProvider)
 		}
 	}
@@ -725,6 +756,8 @@ func (mr *RunCommand) serveMetrics(mux *http.ServeMux) {
 	// Metrics about configuration file accessing
 	registry.MustRegister(mr.configfile.AccessCollector())
 	registry.MustRegister(mr)
+	// Metrics about job inputs interpolation
+	registry.MustRegister(mr.inputsMetricsCollector)
 	// Metrics about API connections
 	registry.MustRegister(mr.apiRequestsCollector)
 	// Metrics about jobs failures
@@ -739,10 +772,15 @@ func (mr *RunCommand) serveMetrics(mux *http.ServeMux) {
 	registry.MustRegister(collectors.NewProcessCollector(collectors.ProcessCollectorOpts{}))
 
 	// Register all executor provider collectors
-	for _, provider := range common.GetExecutorProviders() {
+	for _, provider := range mr.executorProviders.All() {
 		if collector, ok := provider.(prometheus.Collector); ok && collector != nil {
 			registry.MustRegister(collector)
 		}
+	}
+
+	// Register all cache adapter collectors
+	for _, collector := range cache.Collectors() {
+		registry.MustRegister(collector)
 	}
 
 	// restrictHTTPMethods should be used on all promhttp handlers
@@ -901,8 +939,9 @@ func (mr *RunCommand) processRunners(id int, stopWorker chan bool, runners chan 
 			if err != nil {
 				logger := mr.log().
 					WithFields(logrus.Fields{
-						"runner":   runner.ShortDescription(),
-						"executor": runner.Executor,
+						"runner":      runner.ShortDescription(),
+						"runner_name": runner.Name,
+						"executor":    runner.Executor,
 					}).WithError(err)
 
 				l, failureType := loggerAndFailureTypeFromError(logger, err)
@@ -946,12 +985,17 @@ func loggerAndFailureTypeFromError(logger logrus.FieldLogger, err error) (func(a
 // To speed-up jobs handling before starting the job this method "requeues" the runner to another
 // worker (by feeding the channel normally handled by feedRunners).
 func (mr *RunCommand) processRunner(id int, runner *common.RunnerConfig, runners chan *common.RunnerConfig) error {
-	mr.log().WithField("runner", runner.ShortDescription()).Debugln("Processing runner")
+	runnerFields := logrus.Fields{
+		"runner":      runner.ShortDescription(),
+		"runner_name": runner.Name,
+	}
 
-	provider := common.GetExecutorProvider(runner.Executor)
+	mr.log().WithFields(runnerFields).Debugln("Processing runner")
+
+	provider := mr.executorProviders.GetByName(runner.Executor)
 	if provider == nil {
 		mr.log().
-			WithField("runner", runner.ShortDescription()).
+			WithFields(runnerFields).
 			Errorf("Executor %q is not known; marking Runner as unhealthy", runner.Executor)
 		mr.healthHelper.markHealth(runner, false)
 
@@ -960,10 +1004,7 @@ func (mr *RunCommand) processRunner(id int, runner *common.RunnerConfig, runners
 
 	mr.log().WithField("runner", runner.ShortDescription()).Debug("Acquiring job slot")
 	if !mr.buildsHelper.acquireBuild(runner) {
-		logrus.WithFields(logrus.Fields{
-			"runner": runner.ShortDescription(),
-			"worker": id,
-		}).Debug("Failed to request job, runner limit met")
+		logrus.WithFields(runnerFields).WithField("worker", id).Debug("Failed to request job, runner limit met")
 
 		return nil
 	}
@@ -972,14 +1013,14 @@ func (mr *RunCommand) processRunner(id int, runner *common.RunnerConfig, runners
 	// Acquire request for job
 	// We must ensure that this is released after the job request, or earlier if there's an
 	// error before the job request is made.
-	mr.log().WithField("runner", runner.ShortDescription()).Debug("Acquiring request slot")
+	mr.log().WithFields(runnerFields).Debug("Acquiring request slot")
 	if !mr.buildsHelper.acquireRequest(runner) {
-		mr.log().WithField("runner", runner.ShortDescription()).
+		mr.log().WithFields(runnerFields).
 			Debugln("Failed to request job: 'request_concurrency' already reached, see https://docs.gitlab.com/runner/configuration/advanced-configuration.html#the-runners-section")
 		return nil
 	}
 
-	mr.log().WithField("runner", runner.ShortDescription()).Debug("Acquiring executor from provider")
+	mr.log().WithFields(runnerFields).Debug("Acquiring executor from provider")
 	executorData, err := provider.Acquire(runner)
 	if err != nil {
 		// Release job request
@@ -1015,7 +1056,7 @@ func (mr *RunCommand) processBuildOnRunner(
 	defer func() { mr.traceOutcome(trace, err) }()
 
 	// Create a new build
-	build, err := common.NewBuild(*jobData, runner, mr.abortBuilds, executorData)
+	build, err := common.NewBuild(*jobData, runner, mr.abortBuilds, executorData, provider)
 	if err != nil {
 		return err
 	}
@@ -1028,7 +1069,8 @@ func (mr *RunCommand) processBuildOnRunner(
 	mr.buildsHelper.addBuild(build)
 
 	fields := logrus.Fields{
-		"runner":                runner.Name,
+		"runner":                runner.ShortDescription(),
+		"runner_name":           runner.Name,
 		"job":                   build.ID,
 		"project":               build.JobInfo.ProjectID,
 		"project_full_path":     build.JobInfo.ProjectFullPath,
@@ -1064,11 +1106,11 @@ func (mr *RunCommand) processBuildOnRunner(
 			}
 		}
 	}()
-
-	// Process the same runner by different worker again
-	// to speed up taking the builds
-	mr.requeueRunner(runner, runners)
-
+	if !runner.GetStrictCheckInterval() {
+		// Process the same runner by different worker again
+		// to speed up taking the builds
+		mr.requeueRunner(runner, runners)
+	}
 	// Process a build
 	return build.Run(mr.configfile.Config(), trace)
 }
@@ -1146,13 +1188,16 @@ func (mr *RunCommand) createSession(provider common.ExecutorProvider) (*session.
 func (mr *RunCommand) requestJob(
 	runner *common.RunnerConfig,
 	sessionInfo *common.SessionInfo,
-) (common.JobTrace, *common.JobResponse, error) {
+) (common.JobTrace, *spec.Job, error) {
 	jobData, healthy := mr.doJobRequest(context.Background(), runner, sessionInfo)
 	mr.healthHelper.markHealth(runner, healthy)
 
 	if jobData == nil {
 		return nil, nil, nil
 	}
+
+	// Inject metrics collector into JobInputs
+	jobData.Inputs.SetMetricsCollector(mr.inputsMetricsCollector)
 
 	// Make sure to always close output
 	jobCredentials := &common.JobCredentials{
@@ -1212,7 +1257,7 @@ func (mr *RunCommand) doJobRequest(
 	ctx context.Context,
 	runner *common.RunnerConfig,
 	sessionInfo *common.SessionInfo,
-) (*common.JobResponse, bool) {
+) (*spec.Job, bool) {
 	// Terminate opened requests to GitLab when interrupt signal
 	// is broadcast.
 	ctx, cancelFn := context.WithCancel(ctx)
@@ -1235,7 +1280,7 @@ func (mr *RunCommand) doJobRequest(
 // behavior of feedRunners and speeds-up jobs handling. But if the channel is full, the
 // method just exits without blocking.
 func (mr *RunCommand) requeueRunner(runner *common.RunnerConfig, runners chan *common.RunnerConfig) {
-	runnerLog := mr.log().WithField("runner", runner.ShortDescription())
+	runnerLog := mr.log().WithField("runner", runner.ShortDescription()).WithField("runner_name", runner.Name)
 
 	select {
 	case runners <- runner:
@@ -1505,6 +1550,11 @@ func (mr *RunCommand) usageLoggerClose() {
 }
 
 func (mr *RunCommand) Execute(_ *cli.Context) {
+	err := process.EnsureSubprocessTerminationOnExit()
+	if err != nil {
+		logrus.WithError(err).Warn("Failed to wrap process in job object")
+	}
+
 	mr.configfile = configfile.New(mr.ConfigFile, configfile.WithAccessCollector())
 
 	svcConfig := &service.Config{
@@ -1592,24 +1642,6 @@ func (mr *RunCommand) Collect(ch chan<- prometheus.Metric) {
 	mr.runnerWorkerSlots.Collect(ch)
 	mr.runnerWorkerSlotOperations.Collect(ch)
 	mr.runnerWorkerProcessingFailure.Collect(ch)
-}
-
-func init() {
-	apiRequestsCollector := network.NewAPIRequestsCollector()
-
-	cmd := &RunCommand{
-		ServiceName:          defaultServiceName,
-		network:              network.NewGitLabClientWithAPIRequestsCollector(apiRequestsCollector),
-		apiRequestsCollector: apiRequestsCollector,
-		prometheusLogHook:    prometheus_helper.NewLogHook(),
-		failuresCollector:    prometheus_helper.NewFailuresCollector(),
-		healthHelper:         newHealthHelper(),
-		buildsHelper:         newBuildsHelper(),
-		runAt:                runAt,
-		reloadConfigInterval: common.ReloadConfigInterval,
-	}
-
-	common.RegisterCommand("run", "run multi runner service", cmd)
 }
 
 func (mr *RunCommand) checkConfigConcurrency(config *common.Config) {

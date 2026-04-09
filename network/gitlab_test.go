@@ -26,6 +26,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	. "gitlab.com/gitlab-org/gitlab-runner/common"
+	"gitlab.com/gitlab-org/gitlab-runner/common/spec"
 )
 
 const (
@@ -244,10 +245,12 @@ func TestGitLabClient_RegisterRunner(t *testing.T) {
 
 			// Act
 			res := glc.RegisterRunner(
-				RunnerCredentials{
-					URL:            tc.gitlabURL,
-					Token:          tc.token,
-					TokenExpiresAt: tc.tokenExpiresAt,
+				RunnerConfig{
+					RunnerCredentials: RunnerCredentials{
+						URL:            tc.gitlabURL,
+						Token:          tc.token,
+						TokenExpiresAt: tc.tokenExpiresAt,
+					},
 				},
 				RegisterRunnerParameters{
 					AccessLevel: tc.runnerAccessLevel,
@@ -303,7 +306,9 @@ func TestGitLabClient_RegisterRunner_OnRunnerLimitHit(t *testing.T) {
 
 			// Act
 			res := c.RegisterRunner(
-				validToken,
+				RunnerConfig{
+					RunnerCredentials: validToken,
+				},
 				RegisterRunnerParameters{
 					Description: "test",
 					Tags:        "tags",
@@ -420,9 +425,11 @@ func TestGitLabClient_UnregisterRunner(t *testing.T) {
 			glc := NewGitLabClient()
 
 			// Act
-			state := glc.UnregisterRunner(RunnerCredentials{
-				URL:   tc.gitlabURL,
-				Token: tc.token,
+			state := glc.UnregisterRunner(RunnerConfig{
+				RunnerCredentials: RunnerCredentials{
+					URL:   tc.gitlabURL,
+					Token: tc.token,
+				},
 			})
 
 			// Assert
@@ -518,9 +525,11 @@ func TestUnregisterRunnerManager(t *testing.T) {
 			glc := NewGitLabClient()
 
 			// Act
-			state := glc.UnregisterRunnerManager(RunnerCredentials{
-				URL:   tc.gitlabURL,
-				Token: tc.token,
+			state := glc.UnregisterRunnerManager(RunnerConfig{
+				RunnerCredentials: RunnerCredentials{
+					URL:   tc.gitlabURL,
+					Token: tc.token,
+				},
 			}, "s_some_system_id")
 
 			// Assert
@@ -647,7 +656,12 @@ func TestVerifyRunnerOnLegacyServer(t *testing.T) {
 			logger, hook := test.NewNullLogger()
 			logger.SetLevel(logrus.InfoLevel)
 
-			res := c.VerifyRunner(RunnerCredentials{URL: tc.url, Token: tc.token, Logger: logger}, "")
+			res := c.VerifyRunner(
+				RunnerConfig{
+					RunnerCredentials: RunnerCredentials{URL: tc.url, Token: tc.token, Logger: logger},
+				},
+				"",
+			)
 
 			if tc.expectedNil {
 				assert.Nil(t, res)
@@ -726,7 +740,12 @@ func TestVerifyRunner(t *testing.T) {
 			logger, hook := test.NewNullLogger()
 			logger.SetLevel(logrus.InfoLevel)
 
-			res := c.VerifyRunner(RunnerCredentials{URL: tc.url, Token: tc.token, Logger: logger}, "")
+			res := c.VerifyRunner(
+				RunnerConfig{
+					RunnerCredentials: RunnerCredentials{URL: tc.url, Token: tc.token, Logger: logger},
+				},
+				"",
+			)
 
 			if tc.expectedNil {
 				assert.Nil(t, res)
@@ -857,11 +876,13 @@ func TestGitlabClient_ResetToken(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			logger, hook := test.NewNullLogger()
 			logger.SetLevel(logrus.InfoLevel)
-			res := c.ResetToken(RunnerCredentials{
-				Token:          tc.token,
-				URL:            s.URL,
-				TokenExpiresAt: tc.expiresAt,
-				Logger:         logger,
+			res := c.ResetToken(RunnerConfig{
+				RunnerCredentials: RunnerCredentials{
+					Token:          tc.token,
+					URL:            s.URL,
+					TokenExpiresAt: tc.expiresAt,
+					Logger:         logger,
+				},
 			}, "system-id-1")
 
 			if tc.expectations.isNil {
@@ -1031,12 +1052,14 @@ func TestGitLabClient_ResetTokenWithPAT(t *testing.T) {
 			logger, hook := test.NewNullLogger()
 			logger.SetLevel(logrus.InfoLevel)
 
-			res := c.ResetTokenWithPAT(RunnerCredentials{
-				ID:             tc.runnerCreds.ID,
-				URL:            tc.runnerCreds.URL,
-				Token:          tc.runnerCreds.Token,
-				TokenExpiresAt: tc.runnerCreds.TokenExpiresAt,
-				Logger:         logger,
+			res := c.ResetTokenWithPAT(RunnerConfig{
+				RunnerCredentials: RunnerCredentials{
+					ID:             tc.runnerCreds.ID,
+					URL:            tc.runnerCreds.URL,
+					Token:          tc.runnerCreds.Token,
+					TokenExpiresAt: tc.runnerCreds.TokenExpiresAt,
+					Logger:         logger,
+				},
 			}, "system-id-1", tc.pat)
 
 			if tc.expectedRes != nil {
@@ -1346,7 +1369,7 @@ func TestGitLabClient_RequestJob(t *testing.T) {
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
 			outBuffer := new(bytes.Buffer)
-			logger := logrus.StandardLogger()
+			logger := logrus.New()
 			logger.SetLevel(logrus.InfoLevel)
 			logger.SetOutput(outBuffer)
 
@@ -1385,7 +1408,7 @@ func TestGitLabClient_RequestJob(t *testing.T) {
 	}
 }
 
-func assertOnJobResponse(tb testing.TB, res *JobResponse, assertUnsupportedOpts bool) {
+func assertOnJobResponse(tb testing.TB, res *spec.Job, assertUnsupportedOpts bool) {
 	tb.Helper()
 	assert.NotNil(tb, res)
 	assert.NotEmpty(tb, res.ID)
@@ -1425,8 +1448,8 @@ func setStateForUpdateJobHandlerResponse(w http.ResponseWriter, req map[string]i
 		w.WriteHeader(http.StatusOK)
 	case "failed":
 		failureReason, ok := req["failure_reason"].(string)
-		if ok && (JobFailureReason(failureReason) == ScriptFailure ||
-			JobFailureReason(failureReason) == RunnerSystemFailure) {
+		if ok && (spec.JobFailureReason(failureReason) == ScriptFailure ||
+			spec.JobFailureReason(failureReason) == RunnerSystemFailure) {
 			w.WriteHeader(http.StatusOK)
 		} else {
 			w.WriteHeader(http.StatusBadRequest)
@@ -2556,7 +2579,7 @@ func uploadArtifacts(
 	config JobCredentials,
 	artifactsFile,
 	artifactType string,
-	artifactFormat ArtifactFormat,
+	artifactFormat spec.ArtifactFormat,
 	logResponseDetails bool,
 ) (UploadState, string) {
 	file, err := os.Open(artifactsFile)
@@ -2614,7 +2637,7 @@ func TestArtifactsUpload(t *testing.T) {
 		content           []byte
 		config            JobCredentials
 		artifactType      string
-		artifactFormat    ArtifactFormat
+		artifactFormat    spec.ArtifactFormat
 		overwriteFileName string
 
 		expectedUploadState UploadState
@@ -2649,7 +2672,7 @@ func TestArtifactsUpload(t *testing.T) {
 		"zip": {
 			content:        []byte("zip"),
 			config:         defaultConfig,
-			artifactFormat: ArtifactFormatZip,
+			artifactFormat: spec.ArtifactFormatZip,
 			verifyLogs: func(t *testing.T, logResponseDetail bool, logs *logHook) {
 				i := 0
 				if logResponseDetail {
@@ -2662,7 +2685,7 @@ func TestArtifactsUpload(t *testing.T) {
 		"gzip": {
 			content:        []byte("gzip"),
 			config:         defaultConfig,
-			artifactFormat: ArtifactFormatGzip,
+			artifactFormat: spec.ArtifactFormatGzip,
 			verifyLogs: func(t *testing.T, logResponseDetail bool, logs *logHook) {
 				i := 0
 				if logResponseDetail {
@@ -2676,7 +2699,7 @@ func TestArtifactsUpload(t *testing.T) {
 			content:        []byte("junit"),
 			config:         defaultConfig,
 			artifactType:   "junit",
-			artifactFormat: ArtifactFormatGzip,
+			artifactFormat: spec.ArtifactFormatGzip,
 			verifyLogs: func(t *testing.T, logResponseDetail bool, logs *logHook) {
 				i := 0
 				if logResponseDetail {
@@ -2713,7 +2736,7 @@ func TestArtifactsUpload(t *testing.T) {
 			expectedUploadState: UploadServiceUnavailable,
 			verifyLogs: func(t *testing.T, logResponseDetail bool, logs *logHook) {
 				// Prior log entries are part of retry logic.
-				i := 5
+				i := 4
 				if logResponseDetail {
 					isResponseBodyLog(t, logs.entries[i])
 					i += 1
@@ -2752,7 +2775,7 @@ func TestArtifactsUpload(t *testing.T) {
 			content:             []byte("content"),
 			config:              redirectToken,
 			expectedUploadState: UploadSucceeded,
-			artifactFormat:      ArtifactFormatZip,
+			artifactFormat:      spec.ArtifactFormatZip,
 			verifyLogs: func(t *testing.T, logResponseDetail bool, logs *logHook) {
 				i := 0
 				if logResponseDetail {
@@ -3088,8 +3111,7 @@ func TestRunnerVersion(t *testing.T) {
 
 func TestRunnerVersionToGetExecutorAndShellFeaturesWithTheDefaultShell(t *testing.T) {
 	executorProvider := NewMockExecutorProvider(t)
-	executorProvider.On("GetDefaultShell").Return("my-default-executor-shell").Twice()
-	executorProvider.On("CanCreate").Return(true).Once()
+	executorProvider.On("GetDefaultShell").Return("my-default-executor-shell").Once()
 	executorProvider.On("GetFeatures", mock.Anything).Return(nil).Run(func(args mock.Arguments) {
 		features := args[0].(*FeaturesInfo)
 		features.Shared = true
@@ -3098,17 +3120,21 @@ func TestRunnerVersionToGetExecutorAndShellFeaturesWithTheDefaultShell(t *testin
 		info := args[1].(*ConfigInfo)
 		info.Gpus = "all"
 	})
-	RegisterExecutorProviderForTest(t, "my-test-executor", executorProvider)
-
 	shell := NewMockShell(t)
 	shell.On("GetName").Return("my-default-executor-shell")
+	shell.On("IsDefault").Return(false).Maybe()
 	shell.On("GetFeatures", mock.Anything).Return(nil).Run(func(args mock.Arguments) {
 		features := args[0].(*FeaturesInfo)
 		features.Variables = true
 	})
 	RegisterShell(shell)
 
-	c := NewGitLabClient()
+	providers := map[string]ExecutorProvider{"my-test-executor": executorProvider}
+	c := NewGitLabClient(
+		WithExecutorProviderFunc(func(name string) ExecutorProvider {
+			return providers[name]
+		}),
+	)
 	config := RunnerConfig{
 		RunnerSettings: RunnerSettings{
 			Executor: "my-test-executor",
@@ -3302,7 +3328,7 @@ func TestGitLabClient_RegisterRunner_TransmitsTwoPhaseJobCommit(t *testing.T) {
 	}
 
 	client := NewGitLabClient()
-	response := client.RegisterRunner(credentials, parameters)
+	response := client.RegisterRunner(RunnerConfig{RunnerCredentials: credentials}, parameters)
 
 	assert.NotNil(t, response, "Registration should succeed")
 	assert.Equal(t, int64(12345), response.ID)
@@ -3358,4 +3384,14 @@ func TestGitLabClient_UpdateJob_TransmitsTwoPhaseJobCommit(t *testing.T) {
 	result := client.UpdateJob(config, jobCredentials, jobInfo)
 
 	assert.Equal(t, UpdateSucceeded, result.State, "Job update should succeed")
+}
+
+func TestGitLabClient_getFeatures_JobInputs(t *testing.T) {
+	client := NewGitLabClient()
+	features := &FeaturesInfo{}
+
+	client.getFeatures(features)
+
+	// Test that JobInputs is set to true by the network client
+	assert.True(t, features.JobInputs, "JobInputs should be set to true by getFeatures")
 }

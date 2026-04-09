@@ -1,7 +1,8 @@
 ---
 stage: Verify
-group: Runner
+group: Runner Core
 info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments
+description: macOSにGitLab Runnerをインストールします。
 title: macOSにGitLab Runnerをインストールする
 ---
 
@@ -226,11 +227,11 @@ Apple Siliconベースのシステムでは、`gitlab-runner install`、`gitlab-
 
 ```
 
-### `"launchctl" failed: exit status 112, Could not find domain for` {#launchctl-failed-exit-status-112-could-not-find-domain-for}
+### エラー: `"launchctl" failed: exit status 112, Could not find domain for` {#error-launchctl-failed-exit-status-112-could-not-find-domain-for}
 
 このメッセージは、macOSにGitLab Runnerをインストールしようとしたときに表示される場合があります。SSH接続ではなく、GUIターミナルアプリケーションからGitLab Runnerサービスを管理していることを確認してください。
 
-### `Failed to authorize rights (0x1) with status: -60007.` {#failed-to-authorize-rights-0x1-with-status--60007}
+### メッセージ: `Failed to authorize rights (0x1) with status: -60007.` {#message-failed-to-authorize-rights-0x1-with-status--60007}
 
 macOSを使用しているときにGitLab Runnerが上記のメッセージでブロックされた場合、この状況が発生する原因は2つあります。
 
@@ -255,9 +256,7 @@ macOSを使用しているときにGitLab Runnerが上記のメッセージで�
 
    これで、`~/Library/LaunchAgents/gitlab-runner.plist`で`SessionCreate`が`false`に設定されていることを検証できます。
 
-<!-- markdownlint-disable line-length -->
-
-### ジョブのエラー`fatal: unable to access 'https://path:3000/user/repo.git/': Failed to connect to path port 3000: Operation timed out` {#fatal-unable-to-access-httpspath3000userrepogit-failed-to-connect-to-path-port-3000-operation-timed-out-error-in-the-job}
+### ジョブエラー: `Failed to connect to path port 3000: Operation timed out` {#job-error-failed-to-connect-to-path-port-3000-operation-timed-out}
 
 ジョブの1つがこのエラーで失敗した場合は、RunnerがGitLabインスタンスに接続できることを確認してください。接続は、次のような原因によってブロックされる可能性があります。
 
@@ -266,7 +265,7 @@ macOSを使用しているときにGitLab Runnerが上記のメッセージで�
 - 権限
 - ルーティング設定
 
-### `gitlab-runner start`コマンドでの`FATAL: Failed to start gitlab-runner: exit status 134` {#fatal-failed-to-start-gitlab-runner-exit-status-134-on-gitlab-runner-start-command}
+### エラー: `gitlab-runner start`コマンドで`FATAL: Failed to start gitlab-runner: exit status 134` {#error-fatal-failed-to-start-gitlab-runner-exit-status-134-on-gitlab-runner-start-command}
 
 このエラーは、GitLab Runnerサービスが正しくインストールされていないことを示しています。このエラーを解決するには、次のコマンドを実行します。
 
@@ -280,9 +279,15 @@ gitlab-runner start
 
 AWSでホストされているmacOSインスタンスは、インスタンスのGUIに接続するために[追加の手順](https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/connect-to-mac-instance.html)を実行する必要があります。`ssh -L`オプションを使用してSSHポート転送を有効にし、`vnc`などのリモートデスクトップクライアントがリモートインスタンスに接続できるようにします。また、AWSでホストされているmacOSインスタンスの`/private/etc/ssh/sshd_config`で`AllowTcpForwarding yes`を設定する必要があります。インスタンスを再起動して、`sshd`設定への変更を適用します。エラーを解決するため、GUIにサインインした後、GUIのターミナルからGitLab Runnerのトラブルシューティングの手順を繰り返し行います。
 
-### `gitlab-runner start`コマンドでの`FATAL: Failed to start gitlab-runner: "launchctl" failed with stderr: Load failed: 5: Input/output error` {#fatal-failed-to-start-gitlab-runner-launchctl-failed-with-stderr-load-failed-5-inputoutput-error-on-gitlab-runner-start-command}
+### エラー: `"launchctl" failed with stderr: Load failed: 5: Input/output error` {#error-launchctl-failed-with-stderr-load-failed-5-inputoutput-error}
 
-`gitlab-runner start`コマンドの実行時にこのエラーが発生した場合は、`~/Library/LaunchAgents/gitlab-runner.plist`の`StandardOutPath`と`StandardErrorPath`の値として指定されたディレクトリが存在することを確認してください。
+`gitlab-runner start`コマンドの実行時にこのエラーが発生した場合は、まず、Runnerがすでに実行中かどうかを確認してください:
+
+```shell
+gitlab-runner status
+```
+
+Runnerがすでに実行中の場合は、再度開始する必要はありません。実行されておらず、それでもこのエラーが発生する場合は、`~/Library/LaunchAgents/gitlab-runner.plist`の値`StandardOutPath`と`StandardErrorPath`で指定されたディレクトリが存在することを確認してください:
 
 ```xml
 <key>StandardOutPath</key>
@@ -291,11 +296,13 @@ AWSでホストされているmacOSインスタンスは、インスタンスの
 <string>/usr/local/var/log/gitlab-runner.err.log</string>
 ```
 
-ディレクトリが存在しない場合はディレクトリを作成し、それらに対する読み取りおよび書き込みを行うための適切な権限がRunnerサービス ユーザーにあることを確認します。
+ディレクトリが存在しない場合はディレクトリを作成し、それらに対する読み取りおよび書き込みを行うための適切な権限がRunnerサービスユーザーにあることを確認します。次に、Runnerを起動します:
 
-<!-- markdownlint-enable line-length -->
+```shell
+gitlab-runner start
+```
 
-### `ERROR: Error on fetching TLS Data from API response... error  error=couldn't build CA Chain` {#error-error-on-fetching-tls-data-from-api-response-error--errorcouldnt-build-ca-chain}
+### エラー: `Error on fetching TLS Data from API response... error  error=couldn't build CA Chain` {#error-error-on-fetching-tls-data-from-api-response-error--errorcouldnt-build-ca-chain}
 
 GitLab Runner v15.5.0以降にアップグレードすると、次のエラーが発生することがあります。
 
@@ -308,7 +315,7 @@ ERROR: Error on fetching TLS Data from API response... error  error=couldn't bui
 このエラーが発生した場合は、次の操作を行う必要があります。
 
 1. GitLab Runner v15.5.1以降にアップグレードします。
-1. [`[runners.feature_flags]`設定](../configuration/feature-flags.md#enable-feature-flag-in-runner-configuration)で`FF_RESOLVE_FULL_TLS_CHAIN`を`false`に設定します。次に例を示します。
+1. [`[runners.feature_flags]`設定](../configuration/feature-flags.md#enable-feature-flag-in-runner-configuration)で`FF_RESOLVE_FULL_TLS_CHAIN`を`false`に設定します。下記は例です: 
 
 ```toml
 [[runners]]

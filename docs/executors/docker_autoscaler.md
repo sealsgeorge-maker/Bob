@@ -1,7 +1,7 @@
 ---
 stage: Verify
 group: Runner Core
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
 title: Docker Autoscaler executor
 ---
 
@@ -66,13 +66,10 @@ Prerequisites:
 
 - An AMI with [Docker Engine](https://docs.docker.com/engine/) installed. To enable Runner Manager's access to the Docker socket on the AMI, the user must be part of the `docker` group.
 
-  {{< alert type="note" >}}
+  > [!note]
+  > The AMI does not require GitLab Runner to be installed. The instances launched using the AMI must not register themselves as runners in GitLab.
 
-  The AMI does not require GitLab Runner to be installed. The instances launched using the AMI must not register themselves as runners in GitLab.
-
-  {{< /alert >}}
-
-- An AWS autoscaling group. For the scaling policy use "none", as runner handles the scaling. Enable instance scale-in protection.
+- An AWS autoscaling group. The runner directly manages all scaling behavior. For the scaling policy, use `none` and turn on instance scale-in protection. If you have configured multiple availability zones, turn off the `AZRebalance` process.
 - An IAM policy with the [correct permissions](https://gitlab.com/gitlab-org/fleeting/plugins/aws#recommended-iam-policy).
 
 This configuration supports:
@@ -139,23 +136,17 @@ concurrent = 10
 
 Prerequisites:
 
-- A VM image with [Docker Engine](https://docs.docker.com/engine/) installed, such as [`COS`](https://cloud.google.com/container-optimized-os/docs).
+- A VM image with [Docker Engine](https://docs.docker.com/engine/) installed, such as [`COS`](https://docs.cloud.google.com/container-optimized-os/docs).
 
-  {{< alert type="note" >}}
-
-  The VM image does not require GitLab Runner to be installed. The instances launched using the VM image must not register themselves as runners in GitLab.
-
-  {{< /alert >}}
+  > [!note]
+  > The VM image does not require GitLab Runner to be installed. The instances launched using the VM image must not register themselves as runners in GitLab.
 
 - A single-zone Google Cloud instance group. For **Autoscaling mode**, select **Do not autoscale**. The runner handles autoscaling, not
   the Google Cloud instance group.
 
-  {{< alert type="note" >}}
-
-  Multi-zone instance groups are not currently supported. An [issue](https://gitlab.com/gitlab-org/fleeting/plugins/googlecloud/-/issues/20)
-  exists to support multi-zone instance groups in the future.
-
-  {{< /alert >}}
+  > [!note]
+  > Multi-zone instance groups are not currently supported. An [issue](https://gitlab.com/gitlab-org/fleeting/plugins/googlecloud/-/issues/20)
+  > exists to support multi-zone instance groups in the future.
 
 - An IAM policy with the [correct permissions](https://gitlab.com/gitlab-org/fleeting/plugins/googlecloud#required-permissions).
   If you're deploying your runner in a GKE cluster, you can add an IAM binding
@@ -229,11 +220,8 @@ Prerequisites:
 
 - An Azure VM image with [Docker Engine](https://docs.docker.com/engine/) installed.
 
-  {{< alert type="note" >}}
-
-  The VM image does not require GitLab Runner to be installed. The instances launched using the VM image must not register themselves as runners in GitLab.
-
-  {{< /alert >}}
+  > [!note]
+  > The VM image does not require GitLab Runner to be installed. The instances launched using the VM image must not register themselves as runners in GitLab.
 
 - An Azure scale set where the autoscaling policy is set to `manual`. The runner handles the scaling.
 
@@ -299,6 +287,29 @@ concurrent = 10
       idle_time = "20m0s"
 ```
 
+## Slot-based cgroup support
+
+The Docker Autoscaler executor supports slot-based cgroups for improved resource isolation between concurrent jobs. Cgroup paths are automatically applied to Docker containers using the `--cgroup-parent` flag.
+
+For detailed information about slot-based cgroups, including benefits, prerequisites, and setup instructions,
+see [slot-based cgroup support](../configuration/slot_based_cgroups.md).
+
+### Docker-specific configuration
+
+In addition to the standard slot cgroup configuration, you can specify a separate cgroup template for service containers:
+
+```toml
+[[runners]]
+  executor = "docker+autoscaler"
+  use_slot_cgroups = true
+  slot_cgroup_template = "gitlab-runner/slot-${slot}"
+
+  [runners.docker]
+    service_slot_cgroup_template = "gitlab-runner/service-slot-${slot}"
+```
+
+For all available options, see the [slot-based cgroup configuration documentation](../configuration/slot_based_cgroups.md#docker-specific-configuration).
+
 ## Troubleshooting
 
 ### `ERROR: error during connect: ssh tunnel: EOF ()`
@@ -340,3 +351,9 @@ This often shows up in the AWS CloudWatch logs because the `reserved` instance c
 ```
 
 To resolve this error, ensure that the `AZRebalance` process is disabled for your autoscaling group in AWS.
+
+### `Job failures when scaling from zero instances on Azure VMSS`
+
+Microsoft Azure Virtual Machine Scale Sets have an [overprovisioning feature](https://learn.microsoft.com/en-us/azure/virtual-machine-scale-sets/virtual-machine-scale-sets-design-overview#overprovisioning), which can cause job failures. When Azure scales up, it creates extra VMs to ensure capacity and then terminates them after it meets the requested capacity. This behavior conflicts with GitLab Runner's instance tracking, which causes the autoscaler to assign jobs to instances that Azure is about to terminate.
+
+Disable overprovisioning by setting `overprovision` to `false` in your VMSS configuration.

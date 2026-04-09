@@ -1,7 +1,8 @@
 ---
 stage: Verify
 group: Runner Core
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+description: Install GitLab Runner on Windows systems.
 title: Install GitLab Runner on Windows
 ---
 
@@ -23,7 +24,7 @@ To install and run GitLab Runner on Windows you need:
 ## Installation
 
 1. Create a folder somewhere in your system, for example, `C:\GitLab-Runner`.
-1. Download the binary for [64-bit](https://s3.dualstack.us-east-1.amazonaws.com/gitlab-runner-downloads/latest/binaries/gitlab-runner-windows-amd64.exe) or [32-bit](https://s3.dualstack.us-east-1.amazonaws.com/gitlab-runner-downloads/latest/binaries/gitlab-runner-windows-386.exe) and put it into the folder you
+1. Download the binary for [x86 64-bit](https://s3.dualstack.us-east-1.amazonaws.com/gitlab-runner-downloads/latest/binaries/gitlab-runner-windows-amd64.exe), [ARM 64-bit](https://s3.dualstack.us-east-1.amazonaws.com/gitlab-runner-downloads/latest/binaries/gitlab-runner-windows-arm64.exe) or [x86 32-bit](https://s3.dualstack.us-east-1.amazonaws.com/gitlab-runner-downloads/latest/binaries/gitlab-runner-windows-386.exe) and put it into the folder you
    created. The following assumes you have renamed the binary to `gitlab-runner.exe` (optional).
    You can download a binary for every available version as described in
    [Bleeding Edge - download any other tagged release](bleeding-edge.md#download-any-other-tagged-release).
@@ -33,6 +34,10 @@ To install and run GitLab Runner on Windows you need:
 1. [Register a runner](../register/_index.md).
 1. Install GitLab Runner as a service and start it. You can either run the service
    using the Built-in System Account (recommended) or using a user account.
+
+   > [!note]
+   > Windows services do not provide interactive desktop sessions. To run GUI or desktop automation 
+   > tests, see [GUI tests and interactive desktop sessions](#gui-tests-and-interactive-desktop-sessions).
 
    **Run service using Built-in System Account** (under the example directory created in step 1, `C:\GitLab-Runner`)
 
@@ -73,7 +78,7 @@ Logs are stored in Windows Event Log.
    .\gitlab-runner.exe stop
    ```
 
-1. Download the binary for [64-bit](https://s3.dualstack.us-east-1.amazonaws.com/gitlab-runner-downloads/latest/binaries/gitlab-runner-windows-amd64.exe) or [32-bit](https://s3.dualstack.us-east-1.amazonaws.com/gitlab-runner-downloads/latest/binaries/gitlab-runner-windows-386.exe) and replace runner's executable.
+1. Download the binary for [x86 64-bit](https://s3.dualstack.us-east-1.amazonaws.com/gitlab-runner-downloads/latest/binaries/gitlab-runner-windows-amd64.exe), [ARM 64-bit](https://s3.dualstack.us-east-1.amazonaws.com/gitlab-runner-downloads/latest/binaries/gitlab-runner-windows-arm64.exe) or [x86 32-bit](https://s3.dualstack.us-east-1.amazonaws.com/gitlab-runner-downloads/latest/binaries/gitlab-runner-windows-386.exe) and replace runner's executable.
    You can download a binary for every available version as described in
    [Bleeding Edge - download any other tagged release](bleeding-edge.md#download-any-other-tagged-release).
 
@@ -139,6 +144,48 @@ TimeCreated                     Id LevelDisplayName Message
 2/4/2025 6:20:14 AM              1 Information      Starting multi-runner from C:\config.toml...        builds=0...
 ```
 
+### GUI tests and interactive desktop sessions
+
+Windows GUI test tools (like Ranorex and desktop automation frameworks) require an interactive
+user session with access to the visible desktop. This is a known platform limitation. For details,
+see [issue 1046](https://gitlab.com/gitlab-org/gitlab-runner/-/issues/1046).
+
+When GitLab Runner runs only as a Windows service:
+
+- Jobs execute in a non-interactive session.
+- Jobs cannot access the visible desktop.
+- GUI tests fail or hang.
+
+To run GUI or desktop automation tests:
+
+1. Use the `shell` executor.
+
+   Docker and Kubernetes executors on Windows do not provide an interactive desktop session.
+
+1. Sign in to Windows with the user account for the interactive session.
+1. Start GitLab Runner as a foreground process in that session instead of using the service:
+
+   ```powershell
+   cd C:\GitLab-Runner
+   .\gitlab-runner.exe run
+   ```
+
+1. Keep the user session active for as long as GUI tests run.
+1. Use tags in your `.gitlab-ci.yml` file to send GUI test jobs to this runner:
+
+   ```yaml
+   gui_tests:
+     stage: test
+     tags:
+       - windows-gui
+     script:
+       - .\run-gui-tests.ps1
+   ```
+
+Autoscaled or ephemeral Windows runners cannot run GUI tests because they do not support
+interactive desktop sessions. Each job runs on a freshly provisioned VM with no logged-in user,
+so there is no visible desktop for GUI automation to target.
+
 ### I get a `PathTooLongException` during my builds on Windows
 
 This error is caused by tools like `npm` which sometimes generate directory structures
@@ -178,12 +225,10 @@ following solutions.
 >   ENV GIT_CONFIG_NOSYSTEM=
 >   ```
 
-<!-- markdownlint-disable line-length -->
+### Error with Windows batch scripts: `The system cannot find the batch label specified - buildscript`
 
-### I can't run Windows bash scripts; I'm getting `The system cannot find the batch label specified - buildscript`
-
-You need to prepend `call` to your Batch file line in `.gitlab-ci.yml` so that it looks like `call C:\path\to\test.bat`. Here
-is a more complete example:
+You need to prepend `call` to your Batch file line in `.gitlab-ci.yml` so that it looks like `call C:\path\to\test.bat`.
+For example:
 
 ```yaml
 before_script:
@@ -191,8 +236,6 @@ before_script:
 ```
 
 For more information, see [issue 1025](https://gitlab.com/gitlab-org/gitlab-runner/-/issues/1025).
-
-<!-- markdownlint-enable line-length -->
 
 ### How can I get colored output on the web terminal?
 
@@ -213,7 +256,7 @@ to win32 calls when running on a Windows system, for example, [Colorama](https:/
 
 If your program is doing the above, you must disable that conversion for the CI builds so that the ANSI codes remain in the string.
 
-For more information, see [GitLab CI YAML documentation](https://docs.gitlab.com/ci/yaml/#coloring-script-output)
+For more information, see [GitLab CI YAML documentation](https://docs.gitlab.com/ci/yaml/script/#add-color-codes-to-script-output)
 for an example using PowerShell and [issue 332](https://gitlab.com/gitlab-org/gitlab-runner/-/issues/332).
 
 ### Error: `The service did not start due to a logon failure`
@@ -404,4 +447,32 @@ By default the STDOUT output for the Windows Subsystem for Linux (WSL) is not UT
 job:
   variables:
     WSL_UTF8: "1"
+```
+
+### Display resolution is limited to 1024x768
+
+When you run CI/CD Jobs on Windows with GitLab Runner as a system service, the display resolution is limited to 1024x768.
+This issue is due to Windows Session 0 isolation. For more information, see
+[Session 0 Isolation](https://learn.microsoft.com/en-us/previous-versions/bb756986(v=msdn.10)?redirectedfrom=MSDN).
+
+To verify session and display resolution, run the following PowerShell script in a job:
+
+```powershell
+echo "Current session:"
+[System.Diagnostics.Process]::GetCurrentProcess().SessionId
+
+Add-Type -AssemblyName System.Windows.Forms
+[System.Windows.Forms.Screen]::AllScreens
+```
+
+Here's the output of the script when running in the isolates session 0:
+
+```plaintext
+Current session:
+0
+BitsPerPixel : 0
+Bounds       : {X=0,Y=0,Width=1024,Height=768}
+DeviceName   : WinDisc
+Primary      : True
+WorkingArea  : {X=0,Y=0,Width=1024,Height=768}
 ```

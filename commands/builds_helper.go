@@ -8,12 +8,13 @@ import (
 	"sync"
 	"time"
 
+	"github.com/prometheus/client_golang/prometheus"
+
 	"gitlab.com/gitlab-org/gitlab-runner/common"
+	"gitlab.com/gitlab-org/gitlab-runner/common/spec"
 	"gitlab.com/gitlab-org/gitlab-runner/helpers"
 	"gitlab.com/gitlab-org/gitlab-runner/helpers/featureflags"
 	"gitlab.com/gitlab-org/gitlab-runner/session"
-
-	"github.com/prometheus/client_golang/prometheus"
 )
 
 const (
@@ -103,6 +104,7 @@ type buildsHelper struct {
 	lock                  sync.Mutex
 
 	jobsTotal                  *prometheus.CounterVec
+	jobExecutionModeTotal      *prometheus.CounterVec
 	jobDurationHistogram       *prometheus.HistogramVec
 	jobStagesDurationHistogram *prometheus.HistogramVec
 	jobQueueDurationHistogram  *prometheus.HistogramVec
@@ -121,6 +123,7 @@ func (b *buildsHelper) getRunnerCounter(runner *common.RunnerConfig) *runnerCoun
 	if counter == nil {
 		counter = &runnerCounter{systemID: runner.GetSystemID(), runnerName: runner.Name}
 		b.counters[runner.Token] = counter
+		b.jobsTotal.WithLabelValues(runner.ShortDescription(), runner.Name, runner.GetSystemID()).Add(0)
 	}
 	return counter
 }
@@ -285,10 +288,11 @@ func (b *buildsHelper) addBuild(build *common.Build) {
 		Set(float64(build.JobInfo.QueueDepth))
 
 	b.evaluateJobQueuingDuration(build.Runner, build.JobInfo)
+	build.OnJobExecutionModeDispatchedFn = b.handleOnJobExecutionModeDispatched
 	b.initializeBuildStageMetrics(build)
 }
 
-func (b *buildsHelper) evaluateJobQueuingDuration(runner *common.RunnerConfig, jobInfo common.JobInfo) {
+func (b *buildsHelper) evaluateJobQueuingDuration(runner *common.RunnerConfig, jobInfo spec.JobInfo) {
 	counterForRunner := b.acceptableJobQueuingDurationExceeded.
 		WithLabelValues(
 			runner.ShortDescription(),
@@ -448,6 +452,14 @@ func (b *buildsHelper) handleOnBuildStageEnd(build *common.Build, stage common.B
 		Observe(duration.Seconds())
 }
 
+func (b *buildsHelper) handleOnJobExecutionModeDispatched(mode common.JobExecutionMode, executor string) {
+	if executor == "" {
+		executor = "unknown"
+	}
+
+	b.jobExecutionModeTotal.WithLabelValues(string(mode), executor).Inc()
+}
+
 // Describe implements prometheus.Collector.
 func (b *buildsHelper) Describe(ch chan<- *prometheus.Desc) {
 	ch <- numBuildsDesc
@@ -458,6 +470,7 @@ func (b *buildsHelper) Describe(ch chan<- *prometheus.Desc) {
 	ch <- requestConcurrencyUsedLimitDesc
 
 	b.jobsTotal.Describe(ch)
+	b.jobExecutionModeTotal.Describe(ch)
 	b.jobDurationHistogram.Describe(ch)
 	b.jobQueueDurationHistogram.Describe(ch)
 	b.jobQueueSize.Describe(ch)
@@ -527,6 +540,7 @@ func (b *buildsHelper) Collect(ch chan<- prometheus.Metric) {
 	}
 
 	b.jobsTotal.Collect(ch)
+	b.jobExecutionModeTotal.Collect(ch)
 	b.jobDurationHistogram.Collect(ch)
 	b.jobQueueDurationHistogram.Collect(ch)
 	b.jobQueueSize.Collect(ch)
@@ -564,6 +578,13 @@ func newBuildsHelper() buildsHelper {
 				Help: "Total number of handled jobs",
 			},
 			[]string{"runner", "runner_name", "system_id"},
+		),
+		jobExecutionModeTotal: prometheus.NewCounterVec(
+			prometheus.CounterOpts{
+				Name: "gitlab_runner_job_execution_mode_total",
+				Help: "Total number of jobs grouped by execution mode and executor",
+			},
+			[]string{"mode", "executor"},
 		),
 		jobDurationHistogram: prometheus.NewHistogramVec(
 			prometheus.HistogramOpts{

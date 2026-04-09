@@ -1,7 +1,7 @@
 ---
 stage: Verify
 group: Runner Core
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
 title: Packages Iteration
 ---
 
@@ -28,5 +28,5 @@ The workflow is as follows:
 
 ## Future iterations
 
-We could make the iteration check automatic by checking the package cloud packages, but technically we need to check all of them to make sure we know
+We could make the iteration check automatic by checking the published packages, but technically we need to check all of them to make sure we know
 the highest iteration, so we can increment off of that. This sounds time-consuming in terms of CI time. For now we'll stick to the manual approach.

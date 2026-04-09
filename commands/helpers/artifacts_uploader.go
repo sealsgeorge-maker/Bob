@@ -8,14 +8,17 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"time"
 
 	"github.com/sirupsen/logrus"
 	"github.com/urfave/cli"
 	"mvdan.cc/sh/v3/shell"
 
+	"gitlab.com/gitlab-org/gitlab-runner/commands"
 	"gitlab.com/gitlab-org/gitlab-runner/commands/helpers/archive"
 	"gitlab.com/gitlab-org/gitlab-runner/commands/helpers/meter"
 	"gitlab.com/gitlab-org/gitlab-runner/common"
+	"gitlab.com/gitlab-org/gitlab-runner/common/spec"
 	"gitlab.com/gitlab-org/gitlab-runner/helpers/retry"
 	"gitlab.com/gitlab-org/gitlab-runner/log"
 	"gitlab.com/gitlab-org/gitlab-runner/network"
@@ -38,30 +41,55 @@ type ArtifactsUploaderCommand struct {
 	meter.TransferMeterCommand
 	artifactStatementGenerator
 
-	network common.Network
+	newNetwork func() common.Network
 
-	Name             string                `long:"name" description:"The name of the archive"`
-	ExpireIn         string                `long:"expire-in" description:"When to expire artifacts"`
-	Format           common.ArtifactFormat `long:"artifact-format" description:"Format of generated artifacts"`
-	Type             string                `long:"artifact-type" description:"Type of generated artifacts"`
-	CompressionLevel string                `long:"compression-level" env:"ARTIFACT_COMPRESSION_LEVEL" description:"Compression level (fastest, fast, default, slow, slowest)"`
-	CiDebugTrace     bool                  `long:"ci-debug-trace" env:"CI_DEBUG_TRACE" description:"enable debug trace logging"`
+	Name                  string              `long:"name" description:"The name of the archive"`
+	ExpireIn              string              `long:"expire-in" description:"When to expire artifacts"`
+	Format                spec.ArtifactFormat `long:"artifact-format" description:"Format of generated artifacts"`
+	Type                  string              `long:"artifact-type" description:"Type of generated artifacts"`
+	CompressionLevel      string              `long:"compression-level" env:"ARTIFACT_COMPRESSION_LEVEL" description:"Compression level (fastest, fast, default, slow, slowest)"`
+	Timeout               time.Duration       `long:"timeout" description:"Timeout for the upload operation"`
+	ResponseHeaderTimeout time.Duration       `long:"response-header-timeout" description:"Timeout for response headers"`
+	CiDebugTrace          bool                `long:"ci-debug-trace" env:"CI_DEBUG_TRACE" description:"enable debug trace logging"`
 }
 
-func (c *ArtifactsUploaderCommand) artifactFilename(name string, format common.ArtifactFormat) string {
+func NewArtifactsUploaderCommand() cli.Command {
+	cmd := &ArtifactsUploaderCommand{
+		Name:                  "artifacts",
+		Timeout:               common.DefaultArtifactUploadTimeout,
+		ResponseHeaderTimeout: common.DefaultArtifactResponseHeaderTimeout,
+	}
+	cmd.newNetwork = func() common.Network {
+		return network.NewGitLabClient(
+			network.WithCertificateDirectory(commands.GetDefaultCertificateDirectory()),
+			network.WithHttpClientOptions(network.HttpClientOptions{
+				Timeout:               &cmd.Timeout,
+				ResponseHeaderTimeout: &cmd.ResponseHeaderTimeout,
+			}),
+		)
+	}
+
+	return common.NewCommand(
+		"artifacts-uploader",
+		"create and upload build artifacts (internal)",
+		cmd,
+	)
+}
+
+func (c *ArtifactsUploaderCommand) artifactFilename(name string, format spec.ArtifactFormat) string {
 	name = filepath.Base(name)
 	if name == "" || name == "." {
 		name = DefaultUploadName
 	}
 
 	switch format {
-	case common.ArtifactFormatZip, common.ArtifactFormatZipZstd:
+	case spec.ArtifactFormatZip, spec.ArtifactFormatZipZstd:
 		return name + ".zip"
 
-	case common.ArtifactFormatGzip:
+	case spec.ArtifactFormatGzip:
 		return name + ".gz"
 
-	case common.ArtifactFormatTarZstd:
+	case spec.ArtifactFormatTarZstd:
 		return name + ".tar.zst"
 	}
 	return name
@@ -74,8 +102,8 @@ func (c *ArtifactsUploaderCommand) createBodyProvider() (string, common.ContentP
 	}
 
 	format := c.Format
-	if format == common.ArtifactFormatDefault {
-		format = common.ArtifactFormatZip
+	if format == spec.ArtifactFormatDefault {
+		format = spec.ArtifactFormatZip
 	}
 
 	filename := c.artifactFilename(c.Name, format)
@@ -127,7 +155,7 @@ func (c *ArtifactsUploaderCommand) Run() error {
 	}
 
 	// Upload the data
-	resp, location := c.network.UploadRawArtifacts(c.JobCredentials, bodyProvider, options)
+	resp, location := c.newNetwork().UploadRawArtifacts(c.JobCredentials, bodyProvider, options)
 	switch resp {
 	case common.UploadSucceeded:
 		return nil
@@ -250,15 +278,4 @@ func (c *ArtifactsUploaderCommand) normalizeArgs() {
 			c.Exclude[idx] = path
 		}
 	}
-}
-
-func init() {
-	common.RegisterCommand(
-		"artifacts-uploader",
-		"create and upload build artifacts (internal)",
-		&ArtifactsUploaderCommand{
-			network: network.NewGitLabClient(),
-			Name:    "artifacts",
-		},
-	)
 }

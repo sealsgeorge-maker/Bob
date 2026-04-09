@@ -1,6 +1,8 @@
 package kubernetes
 
 import (
+	"cmp"
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -9,7 +11,6 @@ import (
 	"strings"
 	"time"
 
-	"golang.org/x/net/context"
 	api "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -18,6 +19,7 @@ import (
 	"k8s.io/client-go/tools/clientcmd"
 
 	"gitlab.com/gitlab-org/gitlab-runner/common"
+	"gitlab.com/gitlab-org/gitlab-runner/common/spec"
 	"gitlab.com/gitlab-org/gitlab-runner/executors/kubernetes/internal/watchers"
 )
 
@@ -220,11 +222,14 @@ func getPodPhase(ctx context.Context, client kubernetes.Interface, pod *api.Pod,
 		return podPhaseResponse{true, api.PodUnknown, err}
 	}
 
+	nodeName := cmp.Or(pod.Spec.NodeName, "<unknown>")
+
 	_, _ = fmt.Fprintf(
 		out,
-		"Waiting for pod %s/%s to be running, status is %s\n",
+		"Waiting for pod %s/%s to be running on the node %s, status is %s\n",
 		pod.Namespace,
 		pod.Name,
+		nodeName,
 		pod.Status.Phase,
 	)
 
@@ -392,11 +397,11 @@ func createResourceList(cpu, memory, ephemeralStorage string) (api.ResourceList,
 	return l, nil
 }
 
-// buildVariables converts a common.JobVariables into a list of
+// buildVariables converts a spec.Variables into a list of
 // kubernetes EnvVar objects
 // The order of keys is preserved, but duplicate elements (with the same name/key) will be deduped, the last one in
 // the list wins.
-func buildVariables(bv common.JobVariables) []api.EnvVar {
+func buildVariables(bv spec.Variables) []api.EnvVar {
 	idx := map[string]int{}
 	envs := make([]api.EnvVar, 0, len(bv))
 

@@ -1,7 +1,7 @@
 ---
 stage: Verify
 group: Runner Core
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
 title: Troubleshooting GitLab Runner Helm chart
 ---
 
@@ -51,7 +51,7 @@ net/http: invalid header field for "Private-Token"
 ```
 
 To resolve this issue, ensure a newline (`\n`) is not appended to the token value.
-For example: `echo -n glrt-A5sFGybkt0pY8AdVLnx4 | base64`.
+For example: `echo -n <gitlab-runner-token> | base64`.
 
 ## Error: `FATAL: Runner configuration is reserved`
 

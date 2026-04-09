@@ -95,7 +95,7 @@ func New(ep common.ExecutorProvider, cfg Config) common.ExecutorProvider {
 
 func (p *provider) Init() {}
 
-func (p *provider) Shutdown(ctx context.Context) {
+func (p *provider) Shutdown(ctx context.Context, _ *common.Config) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 
@@ -135,7 +135,7 @@ func (p *provider) init(config *common.RunnerConfig) (taskscaler.Taskscaler, boo
 		return nil, false, fmt.Errorf("marshaling plugin config: %w", err)
 	}
 
-	logger := logger.New(config.RunnerCredentials.Log())
+	logger := logger.New(config.Log())
 
 	var store storage.Storage
 	if config.Autoscaler.StateStorage.Enabled {
@@ -216,6 +216,10 @@ func (p *provider) init(config *common.RunnerConfig) (taskscaler.Taskscaler, boo
 		taskscaler.WithFailureThreshold(config.Autoscaler.FailureThreshold),
 		taskscaler.WithLogger(logger.Named("taskscaler")),
 		taskscaler.WithScaleThrottle(config.Autoscaler.ScaleThrottle.Limit, config.Autoscaler.ScaleThrottle.Burst),
+	}
+
+	if config.Autoscaler.ReservationThrottling == nil || *config.Autoscaler.ReservationThrottling {
+		options = append(options, taskscaler.WithReservationThrottling())
 	}
 
 	if config.IsFeatureFlagOn(featureflags.UseFleetingAcquireHeartbeats) {

@@ -6,7 +6,10 @@ import (
 	"sync"
 	"time"
 
+	"github.com/sirupsen/logrus"
+
 	"gitlab.com/gitlab-org/gitlab-runner/common"
+	"gitlab.com/gitlab-org/gitlab-runner/common/spec"
 	"gitlab.com/gitlab-org/gitlab-runner/helpers/featureflags"
 	"gitlab.com/gitlab-org/gitlab-runner/helpers/retry"
 	"gitlab.com/gitlab-org/gitlab-runner/helpers/trace"
@@ -18,6 +21,7 @@ var (
 )
 
 type clientJobTrace struct {
+	log            logrus.FieldLogger
 	client         common.Network
 	config         common.RunnerConfig
 	jobCredentials *common.JobCredentials
@@ -33,7 +37,7 @@ type clientJobTrace struct {
 	state    common.JobState
 	finished chan bool
 
-	failureReason                common.JobFailureReason
+	failureReason                spec.JobFailureReason
 	supportedFailureReasonMapper common.SupportedFailureReasonMapper
 
 	sentTrace int
@@ -169,7 +173,7 @@ func (c *clientJobTrace) setFailure(data common.JobFailureData) {
 	}
 }
 
-func (c *clientJobTrace) ensureSupportedFailureReason(reason common.JobFailureReason) common.JobFailureReason {
+func (c *clientJobTrace) ensureSupportedFailureReason(reason spec.JobFailureReason) spec.JobFailureReason {
 	if c.supportedFailureReasonMapper == nil {
 		return reason
 	}
@@ -177,7 +181,7 @@ func (c *clientJobTrace) ensureSupportedFailureReason(reason common.JobFailureRe
 	return c.supportedFailureReasonMapper.Map(reason)
 }
 
-func (c *clientJobTrace) ensureNonEmptyFailureReason(reason common.JobFailureReason) common.JobFailureReason {
+func (c *clientJobTrace) ensureNonEmptyFailureReason(reason spec.JobFailureReason) spec.JobFailureReason {
 	// No specific reason means it's a script failure
 	// (or Runner doesn't yet detect that it's something else)
 	if reason == "" {
@@ -313,6 +317,16 @@ func (c *clientJobTrace) sendPatch() common.PatchTraceResult {
 	c.lock.RUnlock()
 
 	if err != nil {
+		fields := make(logrus.Fields)
+		var eerr *trace.ErrInvalidOffset
+		if errors.As(err, &eerr) {
+			fields["offset"] = eerr.Offset
+			fields["written"] = eerr.Written
+			fields["n_value"] = eerr.N
+		}
+
+		c.log.WithError(err).WithFields(fields).Error("Failed to read trace buffer bytes")
+
 		return common.PatchTraceResult{State: common.PatchFailed}
 	}
 
@@ -469,6 +483,7 @@ func newJobTrace(
 	client common.Network,
 	config common.RunnerConfig,
 	jobCredentials *common.JobCredentials,
+	log logrus.FieldLogger,
 ) (*clientJobTrace, error) {
 	buffer, err := trace.New()
 	if err != nil {
@@ -476,6 +491,7 @@ func newJobTrace(
 	}
 
 	return &clientJobTrace{
+		log:                   log,
 		client:                client,
 		config:                config,
 		buffer:                buffer,

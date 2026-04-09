@@ -368,22 +368,22 @@ func (_c *MockClient_ContainerExecAttach_Call) RunAndReturn(run func(ctx context
 }
 
 // ContainerExecCreate provides a mock function for the type MockClient
-func (_mock *MockClient) ContainerExecCreate(ctx context.Context, container1 string, config container.ExecOptions) (types.IDResponse, error) {
+func (_mock *MockClient) ContainerExecCreate(ctx context.Context, container1 string, config container.ExecOptions) (container.ExecCreateResponse, error) {
 	ret := _mock.Called(ctx, container1, config)
 
 	if len(ret) == 0 {
 		panic("no return value specified for ContainerExecCreate")
 	}
 
-	var r0 types.IDResponse
+	var r0 container.ExecCreateResponse
 	var r1 error
-	if returnFunc, ok := ret.Get(0).(func(context.Context, string, container.ExecOptions) (types.IDResponse, error)); ok {
+	if returnFunc, ok := ret.Get(0).(func(context.Context, string, container.ExecOptions) (container.ExecCreateResponse, error)); ok {
 		return returnFunc(ctx, container1, config)
 	}
-	if returnFunc, ok := ret.Get(0).(func(context.Context, string, container.ExecOptions) types.IDResponse); ok {
+	if returnFunc, ok := ret.Get(0).(func(context.Context, string, container.ExecOptions) container.ExecCreateResponse); ok {
 		r0 = returnFunc(ctx, container1, config)
 	} else {
-		r0 = ret.Get(0).(types.IDResponse)
+		r0 = ret.Get(0).(container.ExecCreateResponse)
 	}
 	if returnFunc, ok := ret.Get(1).(func(context.Context, string, container.ExecOptions) error); ok {
 		r1 = returnFunc(ctx, container1, config)
@@ -429,33 +429,33 @@ func (_c *MockClient_ContainerExecCreate_Call) Run(run func(ctx context.Context,
 	return _c
 }
 
-func (_c *MockClient_ContainerExecCreate_Call) Return(iDResponse types.IDResponse, err error) *MockClient_ContainerExecCreate_Call {
-	_c.Call.Return(iDResponse, err)
+func (_c *MockClient_ContainerExecCreate_Call) Return(v container.ExecCreateResponse, err error) *MockClient_ContainerExecCreate_Call {
+	_c.Call.Return(v, err)
 	return _c
 }
 
-func (_c *MockClient_ContainerExecCreate_Call) RunAndReturn(run func(ctx context.Context, container1 string, config container.ExecOptions) (types.IDResponse, error)) *MockClient_ContainerExecCreate_Call {
+func (_c *MockClient_ContainerExecCreate_Call) RunAndReturn(run func(ctx context.Context, container1 string, config container.ExecOptions) (container.ExecCreateResponse, error)) *MockClient_ContainerExecCreate_Call {
 	_c.Call.Return(run)
 	return _c
 }
 
 // ContainerInspect provides a mock function for the type MockClient
-func (_mock *MockClient) ContainerInspect(ctx context.Context, containerID string) (types.ContainerJSON, error) {
+func (_mock *MockClient) ContainerInspect(ctx context.Context, containerID string) (container.InspectResponse, error) {
 	ret := _mock.Called(ctx, containerID)
 
 	if len(ret) == 0 {
 		panic("no return value specified for ContainerInspect")
 	}
 
-	var r0 types.ContainerJSON
+	var r0 container.InspectResponse
 	var r1 error
-	if returnFunc, ok := ret.Get(0).(func(context.Context, string) (types.ContainerJSON, error)); ok {
+	if returnFunc, ok := ret.Get(0).(func(context.Context, string) (container.InspectResponse, error)); ok {
 		return returnFunc(ctx, containerID)
 	}
-	if returnFunc, ok := ret.Get(0).(func(context.Context, string) types.ContainerJSON); ok {
+	if returnFunc, ok := ret.Get(0).(func(context.Context, string) container.InspectResponse); ok {
 		r0 = returnFunc(ctx, containerID)
 	} else {
-		r0 = ret.Get(0).(types.ContainerJSON)
+		r0 = ret.Get(0).(container.InspectResponse)
 	}
 	if returnFunc, ok := ret.Get(1).(func(context.Context, string) error); ok {
 		r1 = returnFunc(ctx, containerID)
@@ -495,12 +495,12 @@ func (_c *MockClient_ContainerInspect_Call) Run(run func(ctx context.Context, co
 	return _c
 }
 
-func (_c *MockClient_ContainerInspect_Call) Return(containerJSON types.ContainerJSON, err error) *MockClient_ContainerInspect_Call {
-	_c.Call.Return(containerJSON, err)
+func (_c *MockClient_ContainerInspect_Call) Return(inspectResponse container.InspectResponse, err error) *MockClient_ContainerInspect_Call {
+	_c.Call.Return(inspectResponse, err)
 	return _c
 }
 
-func (_c *MockClient_ContainerInspect_Call) RunAndReturn(run func(ctx context.Context, containerID string) (types.ContainerJSON, error)) *MockClient_ContainerInspect_Call {
+func (_c *MockClient_ContainerInspect_Call) RunAndReturn(run func(ctx context.Context, containerID string) (container.InspectResponse, error)) *MockClient_ContainerInspect_Call {
 	_c.Call.Return(run)
 	return _c
 }
@@ -569,23 +569,23 @@ func (_c *MockClient_ContainerKill_Call) RunAndReturn(run func(ctx context.Conte
 }
 
 // ContainerList provides a mock function for the type MockClient
-func (_mock *MockClient) ContainerList(ctx context.Context, options container.ListOptions) ([]types.Container, error) {
+func (_mock *MockClient) ContainerList(ctx context.Context, options container.ListOptions) ([]container.Summary, error) {
 	ret := _mock.Called(ctx, options)
 
 	if len(ret) == 0 {
 		panic("no return value specified for ContainerList")
 	}
 
-	var r0 []types.Container
+	var r0 []container.Summary
 	var r1 error
-	if returnFunc, ok := ret.Get(0).(func(context.Context, container.ListOptions) ([]types.Container, error)); ok {
+	if returnFunc, ok := ret.Get(0).(func(context.Context, container.ListOptions) ([]container.Summary, error)); ok {
 		return returnFunc(ctx, options)
 	}
-	if returnFunc, ok := ret.Get(0).(func(context.Context, container.ListOptions) []types.Container); ok {
+	if returnFunc, ok := ret.Get(0).(func(context.Context, container.ListOptions) []container.Summary); ok {
 		r0 = returnFunc(ctx, options)
 	} else {
 		if ret.Get(0) != nil {
-			r0 = ret.Get(0).([]types.Container)
+			r0 = ret.Get(0).([]container.Summary)
 		}
 	}
 	if returnFunc, ok := ret.Get(1).(func(context.Context, container.ListOptions) error); ok {
@@ -626,12 +626,12 @@ func (_c *MockClient_ContainerList_Call) Run(run func(ctx context.Context, optio
 	return _c
 }
 
-func (_c *MockClient_ContainerList_Call) Return(containers []types.Container, err error) *MockClient_ContainerList_Call {
-	_c.Call.Return(containers, err)
+func (_c *MockClient_ContainerList_Call) Return(summarys []container.Summary, err error) *MockClient_ContainerList_Call {
+	_c.Call.Return(summarys, err)
 	return _c
 }
 
-func (_c *MockClient_ContainerList_Call) RunAndReturn(run func(ctx context.Context, options container.ListOptions) ([]types.Container, error)) *MockClient_ContainerList_Call {
+func (_c *MockClient_ContainerList_Call) RunAndReturn(run func(ctx context.Context, options container.ListOptions) ([]container.Summary, error)) *MockClient_ContainerList_Call {
 	_c.Call.Return(run)
 	return _c
 }
@@ -1045,23 +1045,23 @@ func (_c *MockClient_ImageImportBlocking_Call) RunAndReturn(run func(ctx context
 }
 
 // ImageInspectWithRaw provides a mock function for the type MockClient
-func (_mock *MockClient) ImageInspectWithRaw(ctx context.Context, imageID string) (types.ImageInspect, []byte, error) {
+func (_mock *MockClient) ImageInspectWithRaw(ctx context.Context, imageID string) (image.InspectResponse, []byte, error) {
 	ret := _mock.Called(ctx, imageID)
 
 	if len(ret) == 0 {
 		panic("no return value specified for ImageInspectWithRaw")
 	}
 
-	var r0 types.ImageInspect
+	var r0 image.InspectResponse
 	var r1 []byte
 	var r2 error
-	if returnFunc, ok := ret.Get(0).(func(context.Context, string) (types.ImageInspect, []byte, error)); ok {
+	if returnFunc, ok := ret.Get(0).(func(context.Context, string) (image.InspectResponse, []byte, error)); ok {
 		return returnFunc(ctx, imageID)
 	}
-	if returnFunc, ok := ret.Get(0).(func(context.Context, string) types.ImageInspect); ok {
+	if returnFunc, ok := ret.Get(0).(func(context.Context, string) image.InspectResponse); ok {
 		r0 = returnFunc(ctx, imageID)
 	} else {
-		r0 = ret.Get(0).(types.ImageInspect)
+		r0 = ret.Get(0).(image.InspectResponse)
 	}
 	if returnFunc, ok := ret.Get(1).(func(context.Context, string) []byte); ok {
 		r1 = returnFunc(ctx, imageID)
@@ -1108,12 +1108,12 @@ func (_c *MockClient_ImageInspectWithRaw_Call) Run(run func(ctx context.Context,
 	return _c
 }
 
-func (_c *MockClient_ImageInspectWithRaw_Call) Return(imageInspect types.ImageInspect, bytes []byte, err error) *MockClient_ImageInspectWithRaw_Call {
-	_c.Call.Return(imageInspect, bytes, err)
+func (_c *MockClient_ImageInspectWithRaw_Call) Return(inspectResponse image.InspectResponse, bytes []byte, err error) *MockClient_ImageInspectWithRaw_Call {
+	_c.Call.Return(inspectResponse, bytes, err)
 	return _c
 }
 
-func (_c *MockClient_ImageInspectWithRaw_Call) RunAndReturn(run func(ctx context.Context, imageID string) (types.ImageInspect, []byte, error)) *MockClient_ImageInspectWithRaw_Call {
+func (_c *MockClient_ImageInspectWithRaw_Call) RunAndReturn(run func(ctx context.Context, imageID string) (image.InspectResponse, []byte, error)) *MockClient_ImageInspectWithRaw_Call {
 	_c.Call.Return(run)
 	return _c
 }
@@ -1900,6 +1900,72 @@ func (_c *MockClient_VolumeInspect_Call) RunAndReturn(run func(ctx context.Conte
 	return _c
 }
 
+// VolumeList provides a mock function for the type MockClient
+func (_mock *MockClient) VolumeList(ctx context.Context, options volume.ListOptions) (volume.ListResponse, error) {
+	ret := _mock.Called(ctx, options)
+
+	if len(ret) == 0 {
+		panic("no return value specified for VolumeList")
+	}
+
+	var r0 volume.ListResponse
+	var r1 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, volume.ListOptions) (volume.ListResponse, error)); ok {
+		return returnFunc(ctx, options)
+	}
+	if returnFunc, ok := ret.Get(0).(func(context.Context, volume.ListOptions) volume.ListResponse); ok {
+		r0 = returnFunc(ctx, options)
+	} else {
+		r0 = ret.Get(0).(volume.ListResponse)
+	}
+	if returnFunc, ok := ret.Get(1).(func(context.Context, volume.ListOptions) error); ok {
+		r1 = returnFunc(ctx, options)
+	} else {
+		r1 = ret.Error(1)
+	}
+	return r0, r1
+}
+
+// MockClient_VolumeList_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'VolumeList'
+type MockClient_VolumeList_Call struct {
+	*mock.Call
+}
+
+// VolumeList is a helper method to define mock.On call
+//   - ctx context.Context
+//   - options volume.ListOptions
+func (_e *MockClient_Expecter) VolumeList(ctx interface{}, options interface{}) *MockClient_VolumeList_Call {
+	return &MockClient_VolumeList_Call{Call: _e.mock.On("VolumeList", ctx, options)}
+}
+
+func (_c *MockClient_VolumeList_Call) Run(run func(ctx context.Context, options volume.ListOptions)) *MockClient_VolumeList_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 context.Context
+		if args[0] != nil {
+			arg0 = args[0].(context.Context)
+		}
+		var arg1 volume.ListOptions
+		if args[1] != nil {
+			arg1 = args[1].(volume.ListOptions)
+		}
+		run(
+			arg0,
+			arg1,
+		)
+	})
+	return _c
+}
+
+func (_c *MockClient_VolumeList_Call) Return(listResponse volume.ListResponse, err error) *MockClient_VolumeList_Call {
+	_c.Call.Return(listResponse, err)
+	return _c
+}
+
+func (_c *MockClient_VolumeList_Call) RunAndReturn(run func(ctx context.Context, options volume.ListOptions) (volume.ListResponse, error)) *MockClient_VolumeList_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
 // VolumeRemove provides a mock function for the type MockClient
 func (_mock *MockClient) VolumeRemove(ctx context.Context, volumeID string, force bool) error {
 	ret := _mock.Called(ctx, volumeID, force)
@@ -2254,6 +2320,63 @@ func (_c *MockMachine_Exist_Call) Return(b bool) *MockMachine_Exist_Call {
 }
 
 func (_c *MockMachine_Exist_Call) RunAndReturn(run func(ctx context.Context, name string) bool) *MockMachine_Exist_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
+// ForceRemove provides a mock function for the type MockMachine
+func (_mock *MockMachine) ForceRemove(ctx context.Context, name string) error {
+	ret := _mock.Called(ctx, name)
+
+	if len(ret) == 0 {
+		panic("no return value specified for ForceRemove")
+	}
+
+	var r0 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, string) error); ok {
+		r0 = returnFunc(ctx, name)
+	} else {
+		r0 = ret.Error(0)
+	}
+	return r0
+}
+
+// MockMachine_ForceRemove_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'ForceRemove'
+type MockMachine_ForceRemove_Call struct {
+	*mock.Call
+}
+
+// ForceRemove is a helper method to define mock.On call
+//   - ctx context.Context
+//   - name string
+func (_e *MockMachine_Expecter) ForceRemove(ctx interface{}, name interface{}) *MockMachine_ForceRemove_Call {
+	return &MockMachine_ForceRemove_Call{Call: _e.mock.On("ForceRemove", ctx, name)}
+}
+
+func (_c *MockMachine_ForceRemove_Call) Run(run func(ctx context.Context, name string)) *MockMachine_ForceRemove_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 context.Context
+		if args[0] != nil {
+			arg0 = args[0].(context.Context)
+		}
+		var arg1 string
+		if args[1] != nil {
+			arg1 = args[1].(string)
+		}
+		run(
+			arg0,
+			arg1,
+		)
+	})
+	return _c
+}
+
+func (_c *MockMachine_ForceRemove_Call) Return(err error) *MockMachine_ForceRemove_Call {
+	_c.Call.Return(err)
+	return _c
+}
+
+func (_c *MockMachine_ForceRemove_Call) RunAndReturn(run func(ctx context.Context, name string) error) *MockMachine_ForceRemove_Call {
 	_c.Call.Return(run)
 	return _c
 }

@@ -2,7 +2,6 @@ package volumes
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"strconv"
 
@@ -14,9 +13,7 @@ import (
 	"gitlab.com/gitlab-org/gitlab-runner/helpers/docker"
 )
 
-var ErrCacheVolumesDisabled = errors.New("cache volumes feature disabled")
-
-const protectedPostfix = "-protected"
+const protectedSuffix = "-protected"
 
 type Manager interface {
 	Create(ctx context.Context, volume string) error
@@ -141,9 +138,16 @@ func (m *manager) addCacheVolume(ctx context.Context, volume *parser.Volume) err
 	// disable cache for automatic container cache,
 	// but leave it for host volumes (they are shared on purpose)
 	if m.config.DisableCache {
-		m.logger.Debugln("Cache containers feature is disabled")
+		m.logger.Debugln(fmt.Sprintf("Cache containers feature is disabled, creating non-reusable volume for %q", volume.Destination))
 
-		return ErrCacheVolumesDisabled
+		volumeName, err := m.createCacheVolume(ctx, volume.Destination, false)
+		if err != nil {
+			return err
+		}
+
+		m.temporaryVolumes = append(m.temporaryVolumes, volumeName)
+
+		return nil
 	}
 
 	if m.config.CacheDir != "" {
@@ -276,12 +280,12 @@ func (m *manager) Binds() []string {
 	return m.volumeBindings
 }
 
-// withProtected returns a string with a specific postfix when the config states, we are running against a protected
-// ref. Main use is to build up volume names / mount sources, to keep cache volumes for protected & unprotected
-// separated.
+// withProtected returns a string with a specific suffix when the config states, we are running against a protected
+// ref, or when any of the cache keys includes the `-protected` suffix.
+// See https://gitlab.com/gitlab-org/gitlab/-/work_items/494478.
 func (m *manager) withProtected(s string) string {
 	if !m.config.Protected {
 		return s
 	}
-	return s + protectedPostfix
+	return s + protectedSuffix
 }

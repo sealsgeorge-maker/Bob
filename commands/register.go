@@ -15,19 +15,13 @@ import (
 	"github.com/sirupsen/logrus"
 	"github.com/urfave/cli"
 
+	"gitlab.com/gitlab-org/gitlab-runner/cache/cacheconfig"
 	"gitlab.com/gitlab-org/gitlab-runner/commands/internal/configfile"
 	"gitlab.com/gitlab-org/gitlab-runner/common"
+	"gitlab.com/gitlab-org/gitlab-runner/executors"
 	"gitlab.com/gitlab-org/gitlab-runner/network"
 	"gitlab.com/gitlab-org/gitlab-runner/shells"
 	"gitlab.com/gitlab-org/labkit/fips"
-
-	// Force to load shell executor, executes init() on them
-	_ "gitlab.com/gitlab-org/gitlab-runner/executors/custom"
-	_ "gitlab.com/gitlab-org/gitlab-runner/executors/docker"
-	_ "gitlab.com/gitlab-org/gitlab-runner/executors/parallels"
-	_ "gitlab.com/gitlab-org/gitlab-runner/executors/shell"
-	_ "gitlab.com/gitlab-org/gitlab-runner/executors/ssh"
-	_ "gitlab.com/gitlab-org/gitlab-runner/executors/virtualbox"
 )
 
 type configTemplate struct {
@@ -73,11 +67,12 @@ func (c *configTemplate) loadConfigTemplate() error {
 }
 
 type RegisterCommand struct {
-	context    *cli.Context
-	network    common.Network
-	reader     *bufio.Reader
-	registered bool
-	timeNowFn  func() time.Time
+	context           *cli.Context
+	network           common.Network
+	executorProviders executors.Providers
+	reader            *bufio.Reader
+	registered        bool
+	timeNowFn         func() time.Time
 
 	ConfigTemplate configTemplate `namespace:"template"`
 
@@ -94,6 +89,10 @@ type RegisterCommand struct {
 	MaintenanceNote   string `long:"maintenance-note" env:"REGISTER_MAINTENANCE_NOTE" description:"Runner's maintenance note"`
 
 	common.RunnerConfig
+}
+
+func NewRegisterCommand(n common.Network, executorProviders executors.Providers) cli.Command {
+	return common.NewCommand("register", "register a new runner", newRegisterCommand(n, executorProviders))
 }
 
 type AccessLevel string
@@ -158,11 +157,14 @@ func (s *RegisterCommand) ask(key, prompt string, allowEmptyOptional ...bool) st
 }
 
 func (s *RegisterCommand) askExecutor() {
+	var names []string
+	for name := range s.executorProviders.All() {
+		names = append(names, name)
+	}
+	executorNames := strings.Join(names, ", ")
 	for {
-		names := common.GetExecutorNames()
-		executors := strings.Join(names, ", ")
-		s.Executor = s.ask("executor", "Enter an executor: "+executors+":", true)
-		if common.GetExecutorProvider(s.Executor) != nil {
+		s.Executor = s.ask("executor", "Enter an executor: "+executorNames+":", true)
+		if s.executorProviders.GetByName(s.Executor) != nil {
 			return
 		}
 
@@ -244,7 +246,7 @@ func (s *RegisterCommand) verifyRunner() {
 	// If a runner authentication token is specified in place of a registration token, let's accept it and process it as
 	// an authentication token. This allows for an easier transition for users by simply replacing the
 	// registration token with the new authentication token.
-	result := s.network.VerifyRunner(s.RunnerCredentials, s.SystemID)
+	result := s.network.VerifyRunner(s.RunnerConfig, s.SystemID)
 	if result == nil || result.ID == 0 {
 		logrus.Panicln("Failed to verify the runner.")
 	}
@@ -260,7 +262,7 @@ func (s *RegisterCommand) askRunner(cfg *common.Config) {
 	if s.Token != "" && !s.tokenIsRunnerToken() {
 		logrus.Infoln("Token specified trying to verify runner...")
 		logrus.Warningln("If you want to register use the '-r' instead of '-t'.")
-		if s.network.VerifyRunner(s.RunnerCredentials, s.SystemID) == nil {
+		if s.network.VerifyRunner(s.RunnerConfig, s.SystemID) == nil {
 			logrus.Panicln("Failed to verify the runner. You may be having network problems.")
 		}
 		return
@@ -314,7 +316,7 @@ func (s *RegisterCommand) doLegacyRegisterRunner() {
 		)
 	}
 
-	result := s.network.RegisterRunner(s.RunnerCredentials, parameters)
+	result := s.network.RegisterRunner(s.RunnerConfig, parameters)
 	// golangci-lint doesn't recognize logrus.Panicln() call as breaking the execution
 	// flow which causes the following assignment to throw false-positive report for
 	// 'SA5011: possible nil pointer dereference'
@@ -505,9 +507,9 @@ func (s *RegisterCommand) unregisterRunnerFunc() func() {
 
 func (s *RegisterCommand) unregisterRunner() {
 	if s.tokenIsRunnerToken() {
-		s.network.UnregisterRunnerManager(s.RunnerCredentials, s.SystemID)
+		s.network.UnregisterRunnerManager(s.RunnerConfig, s.SystemID)
 	} else {
-		s.network.UnregisterRunner(s.RunnerCredentials)
+		s.network.UnregisterRunner(s.RunnerConfig)
 	}
 }
 
@@ -562,13 +564,13 @@ func getHostname() string {
 	return hostname
 }
 
-func newRegisterCommand() *RegisterCommand {
+func newRegisterCommand(n common.Network, executorProviders executors.Providers) *RegisterCommand {
 	return &RegisterCommand{
 		RunnerConfig: common.RunnerConfig{
 			Name: getHostname(),
 			RunnerSettings: common.RunnerSettings{
 				Kubernetes: &common.KubernetesConfig{},
-				Cache:      &common.CacheConfig{},
+				Cache:      &cacheconfig.Config{},
 				Machine:    &common.DockerMachine{},
 				Docker:     &common.DockerConfig{},
 				SSH:        &common.SshConfig{},
@@ -576,10 +578,11 @@ func newRegisterCommand() *RegisterCommand {
 				VirtualBox: &common.VirtualBoxConfig{},
 			},
 		},
-		Locked:    true,
-		Paused:    false,
-		network:   network.NewGitLabClient(),
-		timeNowFn: time.Now,
+		Locked:            true,
+		Paused:            false,
+		network:           n,
+		executorProviders: executorProviders,
+		timeNowFn:         time.Now,
 	}
 }
 
@@ -595,8 +598,4 @@ func accessLevelValid(levels []AccessLevel, givenLevel AccessLevel) bool {
 	}
 
 	return false
-}
-
-func init() {
-	common.RegisterCommand("register", "register a new runner", newRegisterCommand())
 }

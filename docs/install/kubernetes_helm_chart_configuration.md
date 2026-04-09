@@ -1,7 +1,7 @@
 ---
 stage: Verify
 group: Runner Core
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
 title: Configure the GitLab Runner Helm chart
 ---
 
@@ -169,11 +169,8 @@ To configure your cache to use a PVC:
 
 1. [Create a PVC](https://kubernetes.io/docs/concepts/storage/persistent-volumes/#persistentvolumeclaims) in the namespace where job pods will run.
 
-   {{< alert type="note" >}}
-
-   If you want multiple job pods to access the same cache PVC, it must have the `ReadWriteMany` access mode.
-
-   {{< /alert >}}
+   > [!note]
+   > If you want multiple job pods to access the same cache PVC, it must have the `ReadWriteMany` access mode.
 
 1. Mount the PVC to the `/cache` directory:
 
@@ -302,18 +299,13 @@ To use an image from a private registry, configure `imagePullSecrets`.
      imagePullSecrets: [your-image-pull-secret]
    ```
 
-{{< alert type="note" >}}
-
-The value of `imagePullSecrets` is not prefixed by a `name` tag, as is the convention in Kubernetes resources. This value requires
-an array of one or more secret names, even if you use only one registry credential.
-
-{{< /alert >}}
+> [!note]
+> The value of `imagePullSecrets` is not prefixed by a `name` tag, as is the convention in Kubernetes resources. This value requires
+> an array of one or more secret names, even if you use only one registry credential.
 
 For more details on how to create `imagePullSecrets`, see
 [Pull an Image from a Private Registry](https://kubernetes.io/docs/tasks/configure-pod-container/pull-image-private-registry/)
 in the Kubernetes documentation.
-
-{{< alert type="note" >}}
 
 When a job Pod is being created, GitLab Runner automatically handles image access in two steps:
 
@@ -325,8 +317,6 @@ When a job Pod is being created, GitLab Runner automatically handles image acces
    the `imagePullSecrets` and the converted Docker credentials, in that order.
 
 When Kubernetes needs to pull the container image, it tries the credentials one by one until it finds the one that works.
-
-{{< /alert >}}
 
 ## Access GitLab with a custom certificate
 
@@ -368,7 +358,6 @@ These commands store your certificate as a secret in Kubernetes, and present it 
   - `<NAMESPACE>`: The Kubernetes namespace where you want to install the GitLab Runner.
   - `<SECRET_NAME>`: The Kubernetes Secret resource name, like `gitlab-domain-cert`.
   - `<CERTIFICATE_FILENAME>`: The filename for the certificate in your current directory to import into the secret.
-
 - If your certificate is in another directory, or doesn't follow the format `<gitlab.hostname.crt>`, you must
   specify the filename to use as the target:
 
@@ -455,7 +444,7 @@ It's important that this user ID is part of the root group. Being part of the ro
 
 ## Use a FIPS-compliant GitLab Runner
 
-To use a [FIPS-compliant GitLab Runner](_index.md#fips-compliant-gitlab-runner), change the GitLab Runner image
+To use a [FIPS-compliant GitLab Runner](requirements.md#fips-compliant-gitlab-runner), change the GitLab Runner image
 and the Helper image in `values.yaml`:
 
 ```yaml

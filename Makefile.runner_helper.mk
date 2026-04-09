@@ -21,6 +21,7 @@ BINARIES += ${BASE_BINARY_PATH}.linux-arm64
 BINARIES += ${BASE_BINARY_PATH}.linux-s390x
 BINARIES += ${BASE_BINARY_PATH}.linux-ppc64le
 BINARIES += ${BASE_BINARY_PATH}.linux-riscv64
+BINARIES += ${BASE_BINARY_PATH}.linux-loong64
 BINARIES += ${BASE_BINARY_PATH}.linux-amd64-fips
 
 # Go files that are used to create the helper binary.
@@ -57,7 +58,7 @@ helper-local-image: export LOCAL_ARCH ?= $(shell go env GOARCH)
 helper-local-image: export LOCAL_FLAVOR ?= alpine-latest
 helper-local-image: export RUNNER_IMAGES_VERSION ?= $(shell grep "RUNNER_IMAGES_VERSION:" .gitlab/ci/_common.gitlab-ci.yml | awk -F': ' '{ print $$2 }' | tr -d '"')
 helper-local-image: helper-bin-linux
-	cd dockerfiles/runner-helper && docker buildx bake --progress plain local-image
+	cd dockerfiles/runner-helper && docker buildx bake --progress plain local-image local-image-concrete
 
 # Make sure the fips target is first since it's less general
 ${BASE_BINARY_PATH}.linux-amd64-fips: GOOS=linux
