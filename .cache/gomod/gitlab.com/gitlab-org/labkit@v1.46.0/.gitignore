@@ -1,0 +1,9 @@
+gl-sast-report.json
+gl-code-quality-report.json
+*.so
+.env
+router
+node_modules
+vendor/
+
+v2/log/test.out

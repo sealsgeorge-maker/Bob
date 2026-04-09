@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"math/big"
+	"net/url"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -2138,6 +2139,14 @@ func (c *RunnerCredentials) GetTLSKeyFile() string {
 
 func (c *RunnerCredentials) GetToken() string {
 	return c.Token
+}
+
+func (c *RunnerCredentials) GetGitLabHost() string {
+	parsedURL, err := url.Parse(c.URL)
+	if err != nil {
+		return ""
+	}
+	return parsedURL.Host
 }
 
 func (c *RunnerCredentials) ShortDescription() string {

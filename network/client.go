@@ -37,6 +37,7 @@ type requestCredentials interface {
 	GetTLSCAFile() string
 	GetTLSCertFile() string
 	GetTLSKeyFile() string
+	GetGitLabHost() string
 }
 
 var dialer = net.Dialer{
@@ -566,6 +567,13 @@ func newClient(requestCredentials requestCredentials, collector *APIRequestsColl
 
 	if url.Scheme != "http" && url.Scheme != "https" {
 		return nil, errors.New("only http or https scheme supported")
+	}
+
+	gitlabHost := requestCredentials.GetGitLabHost()
+	if gitlabHost != "" {
+		if err := url_helpers.ValidateURL(fixCIURL(requestCredentials.GetURL()), gitlabHost); err != nil {
+			return nil, err
+		}
 	}
 
 	c := &client{

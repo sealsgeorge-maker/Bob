@@ -1,0 +1,11 @@
+stages:
+  - test
+
+variables:
+  GO_VERSION: "1.25.7"
+
+test:
+  stage: test
+  image: golang:${GO_VERSION}-trixie
+  script:
+    - make test

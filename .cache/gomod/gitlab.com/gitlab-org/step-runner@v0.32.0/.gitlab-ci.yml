@@ -1,0 +1,26 @@
+default:
+  tags:
+    - gitlab-org
+
+stages:
+  - test
+  - build
+  - e2e
+  - coverage
+  - deploy
+
+workflow:
+  rules:
+    - if: $CI_MERGE_REQUEST_IID
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+
+include:
+  - local: /.gitlab/ci/variables.gitlab-ci.yml
+  - local: /.gitlab/ci/security.gitlab-ci.yml
+  - local: /.gitlab/ci/test.gitlab-ci.yml
+  - local: /.gitlab/ci/build-binaries.gitlab-ci.yml
+  - local: /.gitlab/ci/build-docker.gitlab-ci.yml
+  - local: /.gitlab/ci/e2e.gitlab-ci.yml
+  - local: /.gitlab/ci/e2e-examples.gitlab-ci.yml
+  - local: /.gitlab/ci/coverage.gitlab-ci.yml
+  - local: /.gitlab/ci/deploy.gitlab-ci.yml

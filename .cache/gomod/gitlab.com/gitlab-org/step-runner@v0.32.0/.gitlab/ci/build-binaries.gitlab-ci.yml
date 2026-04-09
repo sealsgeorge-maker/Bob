@@ -1,0 +1,43 @@
+.go-cache:
+  variables:
+    GOCACHE: $CI_PROJECT_DIR/.gocache
+  cache:
+    paths:
+      - $CI_PROJECT_DIR/.gocache/
+    key: "${CI_JOB_NAME_SLUG}"
+
+binaries:
+  stage: build
+  image: golang:${GO_VERSION}-alpine
+  extends:
+    - .go-cache
+  run:
+    - name: make_cache_dir
+      script: mkdir -p ${{job.GOCACHE}}
+    - name: install_build_deps
+      script: echo "🔧 Installing build dependencies..." && apk add git make curl unzip
+    - name: get_version
+      step: registry.gitlab.com/gitlab-org/ci-cd/runner-tools/step-runner-internal/changelog:0.0.14
+      inputs:
+        changelog: "${{job.CI_PROJECT_DIR}}/CHANGELOG.md"
+    - name: set_build_env
+      script: echo -e '{"name":"BUILD_OS_ARCH","value":"${{job.BUILD_OS_ARCH}}"}\n{"name":"STEP_RUNNER_VERSION","value":"${{ steps.get_version.outputs.major_minor_patch }}"}' > ${{ export_file }}
+    - name: build_binaries
+      script: echo "📦 Building binaries for platforms $BUILD_OS_ARCH" && make build
+    - name: list_binaries
+      script: ls -la out/bin/step-runner-* || echo "No binaries found"
+  artifacts:
+    paths:
+      - out/bin/step-runner-*
+    expire_in: 1 day
+  parallel:
+    matrix:
+      - BUILD_OS_ARCH:
+          - darwin/amd64 darwin/arm64
+          - freebsd/amd64 freebsd/arm64
+          - freebsd/386 freebsd/arm
+          - linux/amd64 linux/arm64
+          - linux/arm linux/s390x
+          - linux/ppc64le linux/386
+          - windows/amd64 windows/386
+  needs: []
