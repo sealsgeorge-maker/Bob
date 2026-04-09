@@ -3,92 +3,63 @@
 package snowplow
 
 import (
-	"bytes"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
+	"net/http/httptest"
 	"sync"
 	"testing"
 	"time"
 
-	"github.com/snowplow/snowplow-golang-tracker/v3/tracker"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"gitlab.com/gitlab-org/gitlab-runner/helpers/usage_log"
+	labkitsnowplow "gitlab.com/gitlab-org/labkit/v2/events/snowplow"
 )
 
-// mockHTTPClient captures HTTP requests for testing
-type mockHTTPClient struct {
-	mu       sync.Mutex
-	requests []*http.Request
-	bodies   []string
-}
-
-func (m *mockHTTPClient) Do(req *http.Request) (*http.Response, error) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-
-	m.requests = append(m.requests, req)
-
-	// Read and store the body
-	if req.Body != nil {
-		bodyBytes, _ := io.ReadAll(req.Body)
-		m.bodies = append(m.bodies, string(bodyBytes))
-		// Reset body so it can be read again if needed
-		req.Body = io.NopCloser(bytes.NewBuffer(bodyBytes))
-	}
-
-	// Return success response
-	return &http.Response{
-		StatusCode: 200,
-		Body:       io.NopCloser(bytes.NewBufferString("OK")),
-		Header:     make(http.Header),
-	}, nil
-}
-
-func (m *mockHTTPClient) getRequests() []*http.Request {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	return m.requests
-}
-
-func (m *mockHTTPClient) getBodies() []string {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	return m.bodies
-}
-
 func TestWriter_Store(t *testing.T) {
-	mockClient := &mockHTTPClient{}
-	w := newTestWriterWithHTTPClient(mockClient)
+	bodyCh := make(chan string, 10)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		bodyBytes, _ := io.ReadAll(r.Body)
+		bodyCh <- string(bodyBytes)
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer server.Close()
+
+	doneCh := make(chan struct{})
+	w := newTestWriter(t, server.URL, labkitsnowplow.WithCallback(func(successes, failures []labkitsnowplow.SendResult) {
+		if len(successes) > 0 {
+			close(doneCh)
+		}
+	}))
 	defer func() {
-		err := w.Close()
-		assert.NoError(t, err)
+		assert.NoError(t, w.Close())
 	}()
 
 	record := testRecord()
 	err := w.Store(record)
-	assert.NoError(t, err)
+	require.NoError(t, err)
 
-	// Wait for async send to complete
-	time.Sleep(100 * time.Millisecond)
+	// Wait for async send
+	select {
+	case <-doneCh:
+	case <-time.After(5 * time.Second):
+		t.Fatal("Timed out waiting for event send")
+	}
 
-	// Verify HTTP request was made
-	requests := mockClient.getRequests()
-	require.Len(t, requests, 1, "Expected exactly one HTTP request")
-
-	req := requests[0]
-	assert.Equal(t, "POST", req.Method)
-	assert.Contains(t, req.URL.String(), "localhost:9090")
-
-	// Verify the request body contains our event data
-	bodies := mockClient.getBodies()
-	require.Len(t, bodies, 1)
+	// Read and verify the body
+	var body string
+	select {
+	case body = <-bodyCh:
+	default:
+		t.Fatal("Expected a request body")
+	}
 
 	var payload map[string]interface{}
-	err = json.Unmarshal([]byte(bodies[0]), &payload)
+	err = json.Unmarshal([]byte(body), &payload)
 	require.NoError(t, err)
 
 	// The payload should have a "data" array with our event
@@ -96,105 +67,89 @@ func TestWriter_Store(t *testing.T) {
 	require.True(t, ok, "Expected 'data' array in payload")
 	require.Greater(t, len(data), 0, "Expected at least one event in data array")
 
-	// Check that the event contains our custom data
 	event := data[0].(map[string]interface{})
 
-	// Verify core snowplow envelope fields
-	assert.Equal(t, "ue", event["e"], "Expected event type to be 'ue' (unstructured event)")
-	assert.NotEmpty(t, event["eid"], "Expected event ID to be present")
-	assert.NotEmpty(t, event["dtm"], "Expected device timestamp to be present")
+	// Verify this is a structured event (billing events use "se" type)
+	assert.Equal(t, "se", event["e"], "Expected structured event type")
+	assert.NotEmpty(t, event["eid"], "Expected event ID")
+	assert.NotEmpty(t, event["dtm"], "Expected device timestamp")
+	assert.Equal(t, "gitlab-runner", event["aid"], "Expected app ID")
 
-	// We disabled base64 encoding, so verify ue_pr contains plain JSON
-	require.NotNil(t, event["ue_pr"], "Expected ue_pr field (plain JSON)")
-	ueData := event["ue_pr"].(string)
+	// Verify structured event fields
+	assert.Equal(t, "runner_compute_usage", event["se_ca"], "Expected category")
+	assert.Equal(t, "runner_compute_usage", event["se_ac"], "Expected action/event type")
+	assert.NotEmpty(t, event["se_la"], "Expected label (event ID)")
+	assert.NotEmpty(t, event["se_va"], "Expected value (quantity)")
 
-	var outerWrapper map[string]interface{}
-	err = json.Unmarshal([]byte(ueData), &outerWrapper)
+	// Verify billing context is present (base64 encoded)
+	cx, ok := event["cx"].(string)
+	require.True(t, ok, "Expected cx (contexts) field")
+
+	cxBytes, err := base64.StdEncoding.DecodeString(cx)
 	require.NoError(t, err)
 
-	// Verify outer wrapper schema (Snowplow unstructured event schema)
-	assert.Equal(t, "iglu:com.snowplowanalytics.snowplow/unstruct_event/jsonschema/1-0-0", outerWrapper["schema"])
+	var contextsWrapper map[string]interface{}
+	err = json.Unmarshal(cxBytes, &contextsWrapper)
+	require.NoError(t, err)
 
-	// Get inner self-describing event (our billing event)
-	innerData, ok := outerWrapper["data"].(map[string]interface{})
-	require.True(t, ok, "Expected inner data object")
+	// Verify schema
+	assert.Equal(t, "iglu:com.snowplowanalytics.snowplow/contexts/jsonschema/1-0-1", contextsWrapper["schema"])
 
-	// Verify our billing event schema
-	assert.Equal(t, igluSchemaURI, innerData["schema"])
+	// Get billing context from array
+	contextData, ok := contextsWrapper["data"].([]interface{})
+	require.True(t, ok, "Expected contexts data array")
+	require.Greater(t, len(contextData), 0)
 
-	// Get our actual billing event data
-	billingData, ok := innerData["data"].(map[string]interface{})
+	billingCtxWrapper, ok := contextData[0].(map[string]interface{})
+	require.True(t, ok)
+	assert.Equal(t, "iglu:com.gitlab/billable_usage/jsonschema/1-0-2", billingCtxWrapper["schema"])
+
+	billingData, ok := billingCtxWrapper["data"].(map[string]interface{})
 	require.True(t, ok, "Expected billing event data")
 
-	// Spot check some billing event fields
-	assert.Equal(t, "test-uuid", billingData["event_id"])
+	// Verify billing fields
 	assert.Equal(t, "runner_compute_usage", billingData["event_type"])
 	assert.Equal(t, "second", billingData["unit_of_measure"])
-	assert.Equal(t, float64(123), billingData["quantity"])
+	assert.Equal(t, "Dedicated", billingData["realm"])
+	assert.Equal(t, float64(123.45), billingData["quantity"])
 	assert.Equal(t, "runner-id", billingData["subject"])
+	assert.Equal(t, "dedicated-instance-abc123", billingData["instance_id"])
+	assert.Equal(t, "unique-dedicated-instance-abc123", billingData["unique_instance_id"])
+	assert.Equal(t, float64(42), billingData["project_id"])
+	assert.Equal(t, float64(123), billingData["namespace_id"])
+	assert.Equal(t, float64(100), billingData["root_namespace_id"])
+	assert.Equal(t, float64(1), billingData["organization_id"])
 
-	// Verify metadata is nested correctly
+	// Verify metadata
 	metadata, ok := billingData["metadata"].(map[string]interface{})
 	require.True(t, ok, "Expected metadata object")
 	assert.Equal(t, "success", metadata["job_status"])
-
-	t.Logf("Event successfully sent to collector with %d fields", len(event))
-
-	// Verify that storage is empty after successful send
-	eventRows := w.emitter.Storage.GetAllEventRows()
-	assert.Len(t, eventRows, 0, "Expected storage to be empty after successful send")
-}
-
-// newTestWriter creates a writer with a memory storage backend for testing
-func newTestWriter() *Writer {
-	// Uses in-memory storage by default to avoid network calls during tests
-	// Note: Don't include protocol in URI, it's added automatically
-	return New("localhost:9090")
-}
-
-// newTestWriterWithHTTPClient creates a writer with a custom HTTP client for testing
-func newTestWriterWithHTTPClient(httpClient *mockHTTPClient) *Writer {
-	w := New("localhost:9090")
-
-	// Replace the emitter's HTTP client with our mock
-	// We need to wrap it in an http.Client
-	w.emitter.HttpClient = &http.Client{
-		Transport: &mockRoundTripper{client: httpClient},
-	}
-
-	// Recreate the tracker with the updated emitter, preserving options
-	w.tracker = tracker.InitTracker(
-		tracker.RequireEmitter(w.emitter),
-		tracker.OptionBase64Encode(w.options.Base64Encode),
-	)
-
-	return w
-}
-
-// mockRoundTripper implements http.RoundTripper to use our mock client
-type mockRoundTripper struct {
-	client *mockHTTPClient
-}
-
-func (m *mockRoundTripper) RoundTrip(req *http.Request) (*http.Response, error) {
-	return m.client.Do(req)
+	assert.Equal(t, "test-value", metadata["test-label"])
 }
 
 func TestWriter_Store_ClosedStorage(t *testing.T) {
-	w := newTestWriter()
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer server.Close()
 
-	// Close the storage
+	w := newTestWriter(t, server.URL)
+
 	err := w.Close()
 	require.NoError(t, err)
 
-	// Try to store after close
 	record := testRecord()
 	err = w.Store(record)
 	assert.ErrorIs(t, err, usage_log.ErrStorageIsClosed)
 }
 
 func TestWriter_Close_Idempotent(t *testing.T) {
-	w := newTestWriter()
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer server.Close()
+
+	w := newTestWriter(t, server.URL)
 
 	err := w.Close()
 	assert.NoError(t, err)
@@ -204,99 +159,84 @@ func TestWriter_Close_Idempotent(t *testing.T) {
 	assert.NoError(t, err)
 }
 
-func TestWriter_BuildBillingEvent(t *testing.T) {
-	w := newTestWriter()
+func TestWriter_BuildBillingInputs(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer server.Close()
+
+	w := newTestWriter(t, server.URL)
 	defer func() {
-		err := w.Close()
-		assert.NoError(t, err)
+		assert.NoError(t, w.Close())
 	}()
 
 	record := testRecord()
-	event := w.buildBillingEvent(record)
+	required, optional := w.buildBillingInputs(record)
 
-	// Verify top-level required fields
-	assert.Equal(t, "test-uuid", event.EventID)
-	assert.Equal(t, "runner_compute_usage", event.EventType)
-	assert.Equal(t, "second", event.UnitOfMeasure)
-	assert.Equal(t, "SM", event.Realm) // Self-Managed
-	assert.NotEmpty(t, event.Timestamp)
+	// Verify required fields
+	assert.Equal(t, "runner_compute_usage", required.Category)
+	assert.Equal(t, "runner_compute_usage", required.EventType)
+	assert.Equal(t, "Dedicated", required.Realm)
+	assert.Equal(t, "second", required.UnitOfMeasure)
+	assert.Equal(t, 123.45, required.Quantity)
 
-	// Verify optional pointer fields
-	require.NotNil(t, event.Quantity)
-	assert.Equal(t, int64(123), *event.Quantity) // 123.45 -> 123 seconds
+	// Verify optional fields
+	assert.Equal(t, "runner-id", optional.Subject)
+	assert.Equal(t, "dedicated-instance-abc123", optional.InstanceID)
+	assert.Equal(t, "unique-dedicated-instance-abc123", optional.UniqueInstanceID)
+	assert.Equal(t, int64(42), optional.ProjectID)
+	assert.Equal(t, int64(123), optional.NamespaceID)
+	assert.Equal(t, int64(100), optional.RootNamespaceID)
+	assert.Equal(t, int64(1), optional.OrganizationID)
 
-	require.NotNil(t, event.InstanceID)
-	assert.Equal(t, "dedicated-instance-abc123", *event.InstanceID)
+	// Verify metadata
+	require.NotNil(t, optional.Metadata)
+	assert.Equal(t, "success", optional.Metadata["job_status"])
+	assert.Equal(t, "runner-name", optional.Metadata["runner_name"])
+	assert.Equal(t, "system-id", optional.Metadata["runner_system_id"])
+	assert.Equal(t, "docker", optional.Metadata["runner_executor"])
+	assert.Equal(t, "https://example.com/job/1", optional.Metadata["job_url"])
 
-	require.NotNil(t, event.UniqueInstanceID)
-	assert.Equal(t, "unique-dedicated-instance-abc123", *event.UniqueInstanceID)
-
-	require.NotNil(t, event.ProjectID)
-	assert.Equal(t, int64(42), *event.ProjectID)
-
-	require.NotNil(t, event.NamespaceID)
-	assert.Equal(t, int64(123), *event.NamespaceID)
-
-	require.NotNil(t, event.RootNamespaceID)
-	assert.Equal(t, int64(100), *event.RootNamespaceID)
-
-	require.NotNil(t, event.Subject)
-	assert.Equal(t, "runner-id", *event.Subject)
-
-	// Verify metadata fields
-	require.NotNil(t, event.Metadata)
-	assert.Equal(t, "success", event.Metadata["job_status"])
-	assert.Equal(t, "https://example.com/job/1", event.Metadata["job_id"])
-	assert.NotEmpty(t, event.Metadata["started_at"])
-	assert.NotEmpty(t, event.Metadata["finished_at"])
-
-	// Verify labels are included in metadata
-	assert.Equal(t, "test-value", event.Metadata["test-label"])
-}
-
-func TestFormatTimestamp(t *testing.T) {
-	ts := time.Date(2024, 9, 23, 14, 30, 45, 123000000, time.UTC)
-	formatted := formatTimestamp(ts)
-
-	// Should be in ISO 8601 format with milliseconds
-	assert.Equal(t, "2024-09-23T14:30:45.123Z", formatted)
-}
-
-func TestExtractJobID(t *testing.T) {
-	tests := []struct {
-		name     string
-		jobURL   string
-		expected string
-	}{
-		{
-			name:     "empty URL",
-			jobURL:   "",
-			expected: "",
-		},
-		{
-			name:     "valid URL",
-			jobURL:   "https://example.com/job/12345",
-			expected: "https://example.com/job/12345", // TODO: Will be improved to extract just "12345"
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			result := extractJobID(tt.jobURL)
-			assert.Equal(t, tt.expected, result)
-		})
-	}
+	// Verify labels merged into metadata
+	assert.Equal(t, "test-value", optional.Metadata["test-label"])
 }
 
 func TestWriter_Store_Concurrent(t *testing.T) {
-	mockClient := &mockHTTPClient{}
-	w := newTestWriterWithHTTPClient(mockClient)
+	requestCount := 0
+	mu := sync.Mutex{}
+
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		requestCount++
+		mu.Unlock()
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer server.Close()
+
+	doneCh := make(chan struct{})
+	eventsSent := 0
+	eventsMu := sync.Mutex{}
+
+	w := newTestWriter(t, server.URL, labkitsnowplow.WithCallback(func(successes, failures []labkitsnowplow.SendResult) {
+		eventsMu.Lock()
+		for _, s := range successes {
+			eventsSent += s.EventCount
+		}
+		total := eventsSent
+		eventsMu.Unlock()
+
+		if total >= 10 {
+			select {
+			case <-doneCh:
+			default:
+				close(doneCh)
+			}
+		}
+	}))
 	defer func() {
-		err := w.Close()
-		assert.NoError(t, err)
+		assert.NoError(t, w.Close())
 	}()
 
-	// Store multiple records concurrently
 	const numRecords = 10
 	var wg sync.WaitGroup
 	wg.Add(numRecords)
@@ -313,16 +253,91 @@ func TestWriter_Store_Concurrent(t *testing.T) {
 
 	wg.Wait()
 
-	// Wait for async sends to complete
-	time.Sleep(200 * time.Millisecond)
+	// Wait for all events to be sent
+	select {
+	case <-doneCh:
+	case <-time.After(5 * time.Second):
+		t.Fatal("Timed out waiting for concurrent events to be sent")
+	}
 
-	// Verify all events were sent
-	requests := mockClient.getRequests()
-	assert.Greater(t, len(requests), 0, "Expected at least one HTTP request")
+	mu.Lock()
+	assert.Greater(t, requestCount, 0, "Expected at least one HTTP request")
+	mu.Unlock()
+}
 
-	// Verify storage is empty after all sends
-	eventRows := w.emitter.Storage.GetAllEventRows()
-	assert.Len(t, eventRows, 0, "Expected storage to be empty after concurrent sends")
+func TestFormatTimestamp(t *testing.T) {
+	ts := time.Date(2024, 9, 23, 14, 30, 45, 123000000, time.UTC)
+	formatted := formatTimestamp(ts)
+	assert.Equal(t, "2024-09-23T14:30:45.123Z", formatted)
+}
+
+func TestWriter_CustomRealm(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer server.Close()
+
+	w, err := New(server.URL, WithRealm("SaaS"), WithAppID("test-app"))
+	require.NoError(t, err)
+	defer func() {
+		assert.NoError(t, w.Close())
+	}()
+
+	record := testRecord()
+	required, _ := w.buildBillingInputs(record)
+	assert.Equal(t, "SaaS", required.Realm)
+}
+
+func TestWriter_CustomCategory(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer server.Close()
+
+	w, err := New(server.URL, WithCategory("custom_usage"), WithAppID("test-app"))
+	require.NoError(t, err)
+	defer func() {
+		assert.NoError(t, w.Close())
+	}()
+
+	record := testRecord()
+	required, _ := w.buildBillingInputs(record)
+	assert.Equal(t, "custom_usage", required.Category)
+}
+
+// newTestWriter creates a writer for testing, using the provided test server URL.
+func newTestWriter(t *testing.T, serverURL string, emitterOpts ...labkitsnowplow.EmitterOption) *Writer {
+	t.Helper()
+
+	if len(emitterOpts) > 0 {
+		w, err := newWithEmitterOpts(serverURL, emitterOpts...)
+		require.NoError(t, err)
+		return w
+	}
+
+	w, err := New(serverURL, WithAppID("gitlab-runner"))
+	require.NoError(t, err)
+	return w
+}
+
+// newWithEmitterOpts creates a Writer with custom emitter options for testing.
+func newWithEmitterOpts(collectorURI string, emitterOpts ...labkitsnowplow.EmitterOption) (*Writer, error) {
+	opts := setupOptions(collectorURI, WithAppID("gitlab-runner"))
+
+	emitter, err := labkitsnowplow.NewEmitter(collectorURI, emitterOpts...)
+	if err != nil {
+		return nil, fmt.Errorf("creating snowplow emitter: %w", err)
+	}
+
+	tracker, err := labkitsnowplow.NewTracker(opts.AppID, emitter)
+	if err != nil {
+		return nil, fmt.Errorf("creating snowplow tracker: %w", err)
+	}
+
+	return &Writer{
+		options: opts,
+		tracker: tracker,
+	}, nil
 }
 
 func testRecord() usage_log.Record {
@@ -336,11 +351,13 @@ func testRecord() usage_log.Record {
 			ID:       "runner-id",
 			Name:     "runner-name",
 			SystemID: "system-id",
+			Executor: "docker",
 		},
 		Job: usage_log.Job{
 			URL:             "https://example.com/job/1",
 			DurationSeconds: 123.45,
 			Status:          "success",
+			FailureReason:   "",
 			StartedAt:       startedAt,
 			FinishedAt:      finishedAt,
 			Project: usage_log.Project{
