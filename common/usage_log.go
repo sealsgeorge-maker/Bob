@@ -1,10 +1,13 @@
 package common
 
 import (
+	"time"
+
+	"github.com/google/uuid"
 	"gitlab.com/gitlab-org/gitlab-runner/helpers/usage_log"
 )
 
-func UsageLogRecordFrom(runner *RunnerConfig, build *Build) usage_log.Record {
+func UsageLogRecordFrom(runner *RunnerConfig, build *Build, timestamp time.Time, extraLabels map[string]string) (usage_log.Record, error) {
 	record := usage_log.Record{
 		Runner: usage_log.Runner{
 			ID:       runner.ShortDescription(),
@@ -48,5 +51,22 @@ func UsageLogRecordFrom(runner *RunnerConfig, build *Build) usage_log.Record {
 		record.Job.ScopedUser.ID = *build.JobInfo.ScopedUserID
 	}
 
-	return record
+	uid, err := uuid.NewV7()
+	if err != nil {
+		return record, err
+	}
+
+	record.UUID = uid.String()
+	record.Timestamp = timestamp
+
+	if len(extraLabels) > 0 {
+		if record.Labels == nil {
+			record.Labels = make(map[string]string, len(extraLabels))
+		}
+		for k, v := range extraLabels {
+			record.Labels[k] = v
+		}
+	}
+
+	return record, nil
 }
