@@ -1,0 +1,126 @@
+package snowplow
+
+import (
+	"fmt"
+
+	"github.com/sirupsen/logrus"
+	"gitlab.com/gitlab-org/gitlab-runner/helpers/usage_log"
+	labkitsnowplow "gitlab.com/gitlab-org/labkit/v2/events/snowplow"
+	"gitlab.com/gitlab-org/labkit/v2/events/snowplow/oidc"
+)
+
+const (
+	eventType     = "runner_compute_usage"
+	unitOfMeasure = "seconds"
+)
+
+type Writer struct {
+	options options
+	tracker *labkitsnowplow.Tracker
+}
+
+func New(collectorURI string, o ...Option) (*Writer, error) {
+	opts := setupOptions(collectorURI, o...)
+
+	emitterOpts := make([]labkitsnowplow.EmitterOption, 0, len(opts.EmitterOptions)+2)
+	emitterOpts = append(emitterOpts, opts.EmitterOptions...)
+
+	if opts.Callback != nil {
+		emitterOpts = append(emitterOpts, labkitsnowplow.WithCallback(opts.Callback))
+	}
+
+	if opts.EnableOIDC {
+		oidcOpts := opts.OIDCOptions
+		if len(oidcOpts) == 0 {
+			// Default: skip if not running on a supported cloud provider
+			oidcOpts = []oidc.Option{oidc.WithSkipIfUnsupportedCloud(true)}
+		}
+		ts := oidc.NewSource(oidcOpts...)
+		emitterOpts = append(emitterOpts, labkitsnowplow.WithTokenSource(ts))
+	}
+
+	emitter, err := labkitsnowplow.NewEmitter(collectorURI, emitterOpts...)
+	if err != nil {
+		return nil, fmt.Errorf("creating snowplow emitter: %w", err)
+	}
+
+	tracker, err := labkitsnowplow.NewTracker(opts.AppID, emitter)
+	if err != nil {
+		return nil, fmt.Errorf("creating snowplow tracker: %w", err)
+	}
+
+	return &Writer{
+		options: opts,
+		tracker: tracker,
+	}, nil
+}
+
+// Store queues a billing event for async delivery to the Snowplow collector.
+// Returns an error if the writer has been closed (emitter stopped).
+func (w *Writer) Store(record usage_log.Record) error {
+	requiredInput, optionalInput := w.buildBillingInputs(record)
+
+	if err := w.tracker.TrackBillingEventWithOptionalInput(requiredInput, optionalInput); err != nil {
+		return fmt.Errorf("tracking billing event: %w", err)
+	}
+
+	return nil
+}
+
+func (w *Writer) buildBillingInputs(record usage_log.Record) (labkitsnowplow.BillingEventRequiredInput, labkitsnowplow.BillingEventOptionalInput) {
+	required := labkitsnowplow.BillingEventRequiredInput{
+		Category:      w.options.Category,
+		EventType:     eventType,
+		Realm:         w.options.Realm,
+		UnitOfMeasure: unitOfMeasure,
+		Quantity:      record.Job.DurationSeconds,
+	}
+
+	// Build metadata: config metadata (static) < record metadata (per-job).
+	metadata := make(map[string]any, len(w.options.Metadata)+len(record.SnowplowMetadata))
+	for k, v := range w.options.Metadata {
+		metadata[k] = v
+	}
+	for k, v := range record.SnowplowMetadata {
+		metadata[k] = v
+	}
+
+	optional := labkitsnowplow.BillingEventOptionalInput{
+		// TODO: subject should be a globally unique runner identifier (UUID)
+		// provided by Rails. Using the short runner token for now.
+		// See: https://gitlab.com/gitlab-org/customers-gitlab-com/-/work_items/15803
+		Subject:        record.Runner.ID,
+		DeploymentType: w.options.DeploymentType,
+		Metadata:       metadata,
+	}
+
+	if record.Job.Instance.ID != "" {
+		optional.InstanceID = record.Job.Instance.ID
+	}
+	if record.Job.Instance.UniqueID != "" {
+		optional.UniqueInstanceID = record.Job.Instance.UniqueID
+	}
+	if record.Job.Project.ID != 0 {
+		optional.ProjectID = record.Job.Project.ID
+	}
+	if record.Job.Namespace.ID != 0 {
+		optional.NamespaceID = record.Job.Namespace.ID
+	}
+	if record.Job.RootNamespace.ID != 0 {
+		optional.RootNamespaceID = record.Job.RootNamespace.ID
+	}
+	if record.Job.Organization.ID != 0 {
+		optional.OrganizationID = record.Job.Organization.ID
+	}
+
+	return required, optional
+}
+
+// Close flushes pending events and stops the emitter.
+// Safe to call multiple times (labkit Emitter.Stop is idempotent via sync.Once).
+func (w *Writer) Close() error {
+	logrus.Debug("Stopping snowplow tracker")
+	w.tracker.Stop()
+
+	return nil
+}
