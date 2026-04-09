@@ -16,6 +16,10 @@ type MultiSpanExporter struct {
 func (e *MultiSpanExporter) ExportSpans(ctx context.Context, spans []tracesdk.ReadOnlySpan) error {
 	var errs []error
 	for _, exporter := range e.Exporters {
+		if err := ctx.Err(); err != nil {
+			errs = append(errs, err)
+			break
+		}
 		err := exporter.ExportSpans(ctx, spans)
 		if err != nil {
 			errs = append(errs, err)
@@ -27,6 +31,10 @@ func (e *MultiSpanExporter) ExportSpans(ctx context.Context, spans []tracesdk.Re
 func (e *MultiSpanExporter) Shutdown(ctx context.Context) error {
 	var errs []error
 	for _, exporter := range e.Exporters {
+		if err := ctx.Err(); err != nil {
+			errs = append(errs, err)
+			break
+		}
 		err := exporter.Shutdown(ctx)
 		if err != nil {
 			errs = append(errs, err)
