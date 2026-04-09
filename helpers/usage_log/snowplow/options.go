@@ -37,6 +37,7 @@ type Option func(*options)
 func setupOptions(collectorURI string, o ...Option) options {
 	opts := options{
 		CollectorURI:   collectorURI,
+		AppID:          "gitlab-runner",
 		Category:       "runner_compute_usage",
 		Realm:          "Dedicated",
 		DeploymentType: "dedicated",

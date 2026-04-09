@@ -50,12 +50,7 @@ func New(collectorURI string, o ...Option) (*Writer, error) {
 		return nil, fmt.Errorf("creating snowplow emitter: %w", err)
 	}
 
-	appID := opts.AppID
-	if appID == "" {
-		appID = "gitlab-runner"
-	}
-
-	tracker, err := labkitsnowplow.NewTracker(appID, emitter)
+	tracker, err := labkitsnowplow.NewTracker(opts.AppID, emitter)
 	if err != nil {
 		return nil, fmt.Errorf("creating snowplow tracker: %w", err)
 	}
@@ -84,20 +79,10 @@ func (w *Writer) Store(record usage_log.Record) error {
 }
 
 func (w *Writer) buildBillingInputs(record usage_log.Record) (labkitsnowplow.BillingEventRequiredInput, labkitsnowplow.BillingEventOptionalInput) {
-	category := w.options.Category
-	if category == "" {
-		category = eventType
-	}
-
-	realm := w.options.Realm
-	if realm == "" {
-		realm = "Dedicated"
-	}
-
 	required := labkitsnowplow.BillingEventRequiredInput{
-		Category:      category,
+		Category:      w.options.Category,
 		EventType:     eventType,
-		Realm:         realm,
+		Realm:         w.options.Realm,
 		UnitOfMeasure: unitOfMeasure,
 		Quantity:      record.Job.DurationSeconds,
 	}
