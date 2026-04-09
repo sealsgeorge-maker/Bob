@@ -286,6 +286,9 @@ func (c *CacheArchiverCommand) Execute(*cli.Context) {
 
 	c.normalizeArgs()
 	c.tryRenameAlternateFile()
+	if err := validateCacheTransferTuning(c.TransferBufferSize, c.ChunkSize, c.Concurrency); err != nil {
+		logrus.Fatalln(err)
+	}
 
 	// Enumerate files
 	err := c.enumerate()

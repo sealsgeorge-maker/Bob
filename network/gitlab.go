@@ -18,6 +18,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/sirupsen/logrus"
+	"gitlab.com/gitlab-org/labkit/fields"
 
 	"gitlab.com/gitlab-org/gitlab-runner/common"
 	"gitlab.com/gitlab-org/gitlab-runner/common/spec"
@@ -44,8 +45,6 @@ const (
 	// Requires FF_USE_PARALLEL_ARTIFACT_TRANSFER.
 	artifactParallelChunkSize   = 16 * 1024 * 1024 // 16 MiB
 	artifactParallelConcurrency = 16
-	// Range probe uses bytes=0-0; a 206 response body is 1 byte (see cache_extractor tryPresignedParallelDownload).
-	artifactRangeProbeBodyMaxDiscard = int64(2)
 )
 
 func TokenIsCreatedRunnerToken(token string) bool {
@@ -1089,7 +1088,7 @@ func (n *GitLabClient) UploadRawArtifacts(
 	}
 
 	if res != nil {
-		log = log.WithField("responseStatus", res.Status)
+		log = log.WithField(fields.HTTPStatusCode, res.StatusCode)
 	}
 
 	messagePrefix := "Uploading artifacts to coordinator..."
@@ -1305,7 +1304,7 @@ func (n *GitLabClient) DownloadArtifacts(
 		}
 		log = log.WithField(correlationIDLogField, getCorrelationID(res, correlationID))
 		if res != nil {
-			log = log.WithField("responseStatus", res.Status)
+			log = log.WithField(fields.HTTPStatusCode, res.StatusCode)
 		}
 
 		if res.StatusCode == http.StatusOK {
@@ -1340,8 +1339,8 @@ func (n *GitLabClient) DownloadArtifacts(
 						closeResponseBody(probeResp, true)
 						goto fallback
 					}
-					// Drain probe body (1 byte for bytes=0-0) before Close so the connection can be reused (cache_extractor pattern).
-					_, _ = io.Copy(io.Discard, io.LimitReader(probeResp.Body, artifactRangeProbeBodyMaxDiscard))
+					// Drain probe body before Close so the connection can be reused (see transfer.RangeProbeBodyMaxDiscard).
+					_, _ = io.Copy(io.Discard, io.LimitReader(probeResp.Body, transfer.RangeProbeBodyMaxDiscard))
 					_ = probeResp.Body.Close()
 					if n.tryArtifactParallelDownload(ctx, &config, location, contentLength, log, artifactsFile) {
 						return common.DownloadSucceeded
@@ -1389,7 +1388,7 @@ func (n *GitLabClient) DownloadArtifacts(
 	res, err := n.doRaw(ctx, &config, http.MethodGet, uri, nil, "", headers)
 	log = log.WithField(correlationIDLogField, getCorrelationID(res, correlationID))
 	if res != nil {
-		log = log.WithField("responseStatus", res.Status)
+		log = log.WithField(fields.HTTPStatusCode, res.StatusCode)
 		if res.Request != nil && res.Request.URL != nil {
 			log = log.WithField("host", res.Request.URL.Host)
 		}

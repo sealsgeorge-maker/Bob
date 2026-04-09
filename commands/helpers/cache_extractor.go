@@ -132,6 +132,18 @@ func (c *CacheExtractorCommand) getCache() (*http.Response, error) {
 	return resp, retryOnServerError(resp)
 }
 
+// goCloudURLSchemeAssumesRangeSupport reports whether the Go CDK blob driver for this URL scheme
+// is expected to support NewRangeReader without a per-download probe (S3, GCS, Azure Blob).
+// Custom or test schemes (e.g. fileblob behind a custom name) still use gocloudSupportsRange.
+func goCloudURLSchemeAssumesRangeSupport(scheme string) bool {
+	switch strings.ToLower(scheme) {
+	case "s3", "gs", "azblob":
+		return true
+	default:
+		return false
+	}
+}
+
 // gocloudSupportsRange probes the bucket with a single-byte range read; success = supported.
 func (c *CacheExtractorCommand) gocloudSupportsRange(ctx context.Context, b *blob.Bucket, objectName string) bool {
 	rr, err := b.NewRangeReader(ctx, objectName, 0, 1, nil)
@@ -140,6 +152,13 @@ func (c *CacheExtractorCommand) gocloudSupportsRange(ctx context.Context, b *blo
 	}
 	_ = rr.Close()
 	return true
+}
+
+func (c *CacheExtractorCommand) gocloudParallelRangeSupported(ctx context.Context, scheme string, b *blob.Bucket, objectName string) bool {
+	if goCloudURLSchemeAssumesRangeSupport(scheme) {
+		return true
+	}
+	return c.gocloudSupportsRange(ctx, b, objectName)
 }
 
 func (c *CacheExtractorCommand) handlePresignedURL() error {
@@ -192,7 +211,7 @@ func (c *CacheExtractorCommand) tryPresignedParallelDownload() (done bool, err e
 
 	date, _ := time.Parse(http.TimeFormat, resp.Header.Get("Last-Modified"))
 	if isLocalCacheFileUpToDate(c.File, date) {
-		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 1))
+		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, transfer.RangeProbeBodyMaxDiscard))
 		_ = resp.Body.Close()
 		logrus.Infoln(filepath.Base(c.File), "is up to date")
 		return true, nil
@@ -200,12 +219,12 @@ func (c *CacheExtractorCommand) tryPresignedParallelDownload() (done bool, err e
 
 	chunkSize := c.effectiveParallelChunkSize()
 	if contentLength <= int64(chunkSize) {
-		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 1))
+		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, transfer.RangeProbeBodyMaxDiscard))
 		_ = resp.Body.Close()
 		return false, nil
 	}
 
-	_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 1))
+	_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, transfer.RangeProbeBodyMaxDiscard))
 	_ = resp.Body.Close()
 
 	cleanedURL := url_helpers.CleanURL(c.URL)
@@ -313,7 +332,7 @@ func (c *CacheExtractorCommand) handleGoCloudURL() error {
 	// Use parallel range reads when FF_USE_PARALLEL_CACHE_TRANSFER is enabled, Concurrency > 1, and backend supports range.
 	logger := logrus.WithField("name", featureflags.UseParallelCacheTransfer)
 	if featureflags.IsOn(logger, os.Getenv(featureflags.UseParallelCacheTransfer)) && c.Concurrency > 1 && attrs.Size > 0 { //nolint:nestif
-		if c.gocloudSupportsRange(ctx, b, objectName) {
+		if c.gocloudParallelRangeSupported(ctx, u.Scheme, b, objectName) {
 			if attrs.Size > int64(c.effectiveParallelChunkSize()) {
 				fetchChunk := func(offset, length int64) (io.ReadCloser, error) {
 					return b.NewRangeReader(ctx, objectName, offset, length, nil)
@@ -347,7 +366,7 @@ func (c *CacheExtractorCommand) downloadParallel(contentLength int64, modTime ti
 
 	name := strings.TrimSuffix(filepath.Base(c.File), filepath.Ext(c.File))
 	if etag != "" {
-		logrus.WithField("ETag", etag).Infoln("Downloading", name, "from", cleanedURL, "(parallel)")
+		logrus.WithField(logFieldHTTPETag, etag).Infoln("Downloading", name, "from", cleanedURL, "(parallel)")
 	} else {
 		logrus.Infoln("Downloading", name, "from", cleanedURL, "(parallel)")
 	}
@@ -395,10 +414,9 @@ func (c *CacheExtractorCommand) downloadAndSaveCache(reader io.Reader, date time
 	if err != nil {
 		return err
 	}
-
+	tmpName := file.Name()
 	defer func() {
-		_ = file.Close()
-		_ = os.Remove(file.Name())
+		_ = os.Remove(tmpName)
 	}()
 
 	// For legacy purposes, caches written to disk use the extension `.zip`
@@ -407,7 +425,7 @@ func (c *CacheExtractorCommand) downloadAndSaveCache(reader io.Reader, date time
 	name := strings.TrimSuffix(filepath.Base(c.File), filepath.Ext(c.File))
 
 	if etag != "" {
-		logrus.WithField("ETag", etag).Infoln("Downloading", name, "from", cleanedURL)
+		logrus.WithField(logFieldHTTPETag, etag).Infoln("Downloading", name, "from", cleanedURL)
 	} else {
 		logrus.Infoln("Downloading", name, "from", cleanedURL)
 	}
@@ -417,26 +435,26 @@ func (c *CacheExtractorCommand) downloadAndSaveCache(reader io.Reader, date time
 		c.TransferMeterFrequency,
 		meter.LabelledRateFormat(os.Stdout, "Downloading cache", contentLength),
 	)
-
-	defer func() { _ = writer.Close() }()
+	// writer.Close() closes the underlying file; close writer only once per exit path (same as downloadParallel).
 
 	buf := make([]byte, c.TransferBufferSize)
 	_, err = io.CopyBuffer(writer, reader, buf)
 	if err != nil {
+		_ = writer.Close()
 		return retryableErr{err: err}
 	}
 
-	err = os.Chtimes(file.Name(), time.Now(), date)
+	err = os.Chtimes(tmpName, time.Now(), date)
 	if err != nil {
+		_ = writer.Close()
 		return err
 	}
 
-	err = writer.Close()
-	if err != nil {
+	if err := writer.Close(); err != nil {
 		return err
 	}
 
-	if err := os.Rename(file.Name(), c.File); err != nil {
+	if err := os.Rename(tmpName, c.File); err != nil {
 		return fmt.Errorf("renaming: %w", err)
 	}
 
@@ -447,6 +465,9 @@ func (c *CacheExtractorCommand) Execute(cliContext *cli.Context) {
 	log.SetRunnerFormatter()
 
 	c.normalizeExtractorArgs()
+	if err := validateCacheTransferTuning(c.TransferBufferSize, c.ChunkSize, c.Concurrency); err != nil {
+		logrus.Fatalln(err)
+	}
 
 	wd, err := os.Getwd()
 	if err != nil {

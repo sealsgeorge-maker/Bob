@@ -13,9 +13,9 @@ type byteRange struct {
 	offset, length int64
 }
 
-func normalizeParallelDownloadInputs(contentLength int64, chunkSize int64, concurrency int) (int64, int) {
+func normalizeParallelDownloadInputs(contentLength int64, chunkSize int64, concurrency int) (int64, int, error) {
 	if chunkSize <= 0 {
-		chunkSize = 1
+		return 0, 0, fmt.Errorf("transfer: chunk size must be positive")
 	}
 	if chunkSize > contentLength {
 		chunkSize = contentLength
@@ -23,7 +23,7 @@ func normalizeParallelDownloadInputs(contentLength int64, chunkSize int64, concu
 	if concurrency < 1 {
 		concurrency = 1
 	}
-	return chunkSize, concurrency
+	return chunkSize, concurrency, nil
 }
 
 func parallelDownloadRanges(contentLength, chunkSize int64) []byteRange {
@@ -55,17 +55,20 @@ func (w *parallelRangeWorker) downloadChunk(offset, length int64) {
 		w.recordFirstErr(err)
 		return
 	}
-	data, err := io.ReadAll(reader)
-	_ = reader.Close()
+	defer func() { _ = reader.Close() }()
+
+	chunkLen := int(length)
+	if int64(chunkLen) != length {
+		w.recordFirstErr(fmt.Errorf("chunk length overflows int: %d", length))
+		return
+	}
+	buf := make([]byte, chunkLen)
+	_, err = io.ReadFull(io.LimitReader(reader, length), buf)
 	if err != nil {
-		w.recordFirstErr(err)
+		w.recordFirstErr(fmt.Errorf("chunk read at offset %d: %w", offset, err))
 		return
 	}
-	if int64(len(data)) != length {
-		w.recordFirstErr(fmt.Errorf("chunk read size mismatch at offset %d: got %d bytes, want %d", offset, len(data), length))
-		return
-	}
-	n, err := w.dest.WriteAt(data, offset)
+	n, err := w.dest.WriteAt(buf, offset)
 	if err != nil {
 		w.recordFirstErr(err)
 		return
@@ -78,12 +81,18 @@ func (w *parallelRangeWorker) downloadChunk(offset, length int64) {
 // ParallelRangeDownload fetches content in parallel via range requests and writes each chunk at its
 // byte offset using dest.WriteAt. Memory use stays on the order of concurrency×chunkSize because a
 // chunk buffer is released as soon as it is written, unlike a full-file reordering buffer.
+// Each chunk read is capped with io.LimitReader so a server that ignores Range length cannot cause
+// unbounded buffering; io.ReadFull requires exactly length bytes (short reads fail).
 //
 // dest must support concurrent non-overlapping WriteAt calls (for example *os.File on Unix).
 // fetchChunk is called for each chunk; the caller closes each returned reader. dest is never closed.
-// chunkSize and concurrency must be positive; use at least 1 for concurrency.
+// chunkSize must be positive (callers that treat 0 as "default" must substitute a default before calling).
+// concurrency is raised to at least 1 if lower.
 func ParallelRangeDownload(contentLength, chunkSize int64, concurrency int, dest io.WriterAt, fetchChunk FetchChunk) error {
-	chunkSize, concurrency = normalizeParallelDownloadInputs(contentLength, chunkSize, concurrency)
+	chunkSize, concurrency, err := normalizeParallelDownloadInputs(contentLength, chunkSize, concurrency)
+	if err != nil {
+		return err
+	}
 	chunks := parallelDownloadRanges(contentLength, chunkSize)
 
 	worker := &parallelRangeWorker{dest: dest, fetchChunk: fetchChunk}
