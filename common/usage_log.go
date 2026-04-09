@@ -7,7 +7,7 @@ import (
 	"gitlab.com/gitlab-org/gitlab-runner/helpers/usage_log"
 )
 
-func UsageLogRecordFrom(runner *RunnerConfig, build *Build, timestamp time.Time, labels map[string]string) (usage_log.Record, error) {
+func UsageLogRecordFrom(runner *RunnerConfig, build *Build, timestamp time.Time) (usage_log.Record, error) {
 	record := usage_log.Record{
 		Runner: usage_log.Runner{
 			ID:       runner.ShortDescription(),
@@ -58,14 +58,6 @@ func UsageLogRecordFrom(runner *RunnerConfig, build *Build, timestamp time.Time,
 
 	record.UUID = uid.String()
 	record.Timestamp = timestamp
-
-	if record.Labels == nil {
-		record.Labels = make(map[string]string)
-	}
-
-	for key, value := range labels {
-		record.Labels[key] = value
-	}
 
 	return record, nil
 }
