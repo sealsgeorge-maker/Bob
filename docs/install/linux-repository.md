@@ -323,7 +323,7 @@ To verify a `deb` package:
 
    ```shell
    curl -JLO "https://packages.gitlab.com/gpgkey/runner/49F16C5CC3A0F81F.pub.gpg"
-   gpg --import runner-gitlab-runner-49F16C5CC3A0F81F.pub.gpg
+   gpg --import 49F16C5CC3A0F81F.pub.gpg
    ```
 
 1. Verify downloaded package with `dpkg-sig`:
