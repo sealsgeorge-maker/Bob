@@ -288,6 +288,7 @@ windows 21H2 integration tests:
 
 logging-field-validator:
   stage: test
+  image: golang:latest
   extends:
     - .no_dependencies
     - .rules:merge_request_pipelines:no_docs
