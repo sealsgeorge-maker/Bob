@@ -496,24 +496,34 @@ func (mr *RunCommand) reloadUsageLogger() {
 	}
 
 	ulConfig := config.Experimental.UsageLogger
+	writerNames := ulConfig.GetWriters()
 
-	// Default to logrotate if not specified
-	writer := ulConfig.Writer
-	if writer == "" {
-		writer = "logrotate"
+	mr.log().WithField("writers", writerNames).Info("Usage logger enabled")
+
+	var writers []usage_log.Storage
+	for _, name := range writerNames {
+		var w usage_log.Storage
+		switch name {
+		case "logrotate":
+			w = mr.createLogrotateWriter(ulConfig)
+		case "snowplow":
+			w = mr.createSnowplowWriter(ulConfig)
+		default:
+			mr.log().WithField("writer", name).Error("Unknown usage logger writer, skipping")
+			continue
+		}
+		if w != nil {
+			writers = append(writers, w)
+		}
 	}
 
-	mr.log().WithField("writer", writer).Info("Usage logger enabled")
-
-	switch writer {
-	case "logrotate":
-		mr.usageLogger = mr.createLogrotateWriter(ulConfig)
-	case "snowplow":
-		mr.usageLogger = mr.createSnowplowWriter(ulConfig)
-	default:
-		mr.log().WithField("writer", writer).Error("Unknown usage logger writer, disabling usage logger")
+	switch len(writers) {
+	case 0:
 		mr.usageLogger = nil
-		return
+	case 1:
+		mr.usageLogger = writers[0]
+	default:
+		mr.usageLogger = usage_log.NewMultiWriter(writers...)
 	}
 
 	mr.usageLoggerLabels = ulConfig.Labels
