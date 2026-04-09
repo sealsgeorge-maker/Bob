@@ -1446,11 +1446,12 @@ type Experimental struct {
 }
 
 type UsageLogger struct {
-	Enabled   bool              `toml:"enabled" json:"enabled"`
-	Writer    string            `toml:"writer,omitempty" json:"writer,omitempty"` // logrotate, snowplow, etc
-	Logrotate LogrotateConfig   `toml:"logrotate,omitempty" json:"logrotate,omitempty"`
-	Snowplow  SnowplowConfig    `toml:"snowplow,omitempty" json:"snowplow,omitempty"`
-	Labels    map[string]string `toml:"labels,omitempty" json:"labels,omitempty"`
+	Enabled bool              `toml:"enabled" json:"enabled"`
+	Labels  map[string]string `toml:"labels,omitempty" json:"labels,omitempty"`
+	Writers []string          `toml:"writers,omitempty" json:"writers,omitempty"` // logrotate, snowplow
+
+	Logrotate LogrotateConfig `toml:"logrotate,omitempty" json:"logrotate,omitempty"`
+	Snowplow  SnowplowConfig  `toml:"snowplow,omitempty" json:"snowplow,omitempty"`
 
 	// Deprecated: Use Logrotate.LogDir instead
 	LogDir string `toml:"log_dir,omitempty" json:"log_dir,omitempty"`
@@ -1458,6 +1459,15 @@ type UsageLogger struct {
 	MaxBackupFiles *int64 `toml:"max_backup_files,omitempty" json:"max_backup_files,omitempty"`
 	// Deprecated: Use Logrotate.MaxRotationAge instead
 	MaxRotationAge *time.Duration `toml:"max_rotation_age,omitempty" json:"max_rotation_age,omitempty"`
+}
+
+// GetWriters returns the list of configured writers.
+// Defaults to ["logrotate"] when none are specified.
+func (ul UsageLogger) GetWriters() []string {
+	if len(ul.Writers) > 0 {
+		return ul.Writers
+	}
+	return []string{"logrotate"}
 }
 
 type LogrotateConfig struct {
