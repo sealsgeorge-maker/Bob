@@ -13,6 +13,7 @@ import (
 	"runtime"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -122,9 +123,7 @@ type RunCommand struct {
 
 	sessionServer *session.Server
 
-	usageLoggerMu     sync.RWMutex
-	usageLogger       usage_log.Storage
-	usageLoggerLabels map[string]string
+	usageLogger atomic.Pointer[usage_log.Logger]
 
 	// abortBuilds is used to abort running builds
 	abortBuilds chan os.Signal
@@ -476,47 +475,46 @@ func (mr *RunCommand) updateLoggingConfiguration() error {
 }
 
 func (mr *RunCommand) reloadUsageLogger() {
-	mr.usageLoggerMu.Lock()
-	defer mr.usageLoggerMu.Unlock()
-
-	if mr.usageLogger != nil {
+	// Close previous logger, if any.
+	if prev := mr.usageLogger.Swap(nil); prev != nil {
 		mr.log().Debug("Closing existing usage logger storage")
-		err := mr.usageLogger.Close()
-		if err != nil {
+		if err := prev.Close(); err != nil {
 			mr.log().WithError(err).Error("Failed to close existing usage logger storage")
 		}
 	}
 
 	config := mr.configfile.Config()
 	if config.Experimental == nil || !config.Experimental.UsageLogger.Enabled {
-		mr.usageLogger = nil
 		mr.log().Info("Usage logger disabled")
-
 		return
 	}
 
 	ulConfig := config.Experimental.UsageLogger
+	writerNames := ulConfig.GetWriters()
 
-	// Default to logrotate if not specified
-	writer := ulConfig.Writer
-	if writer == "" {
-		writer = "logrotate"
+	mr.log().WithField("writers", writerNames).Info("Usage logger enabled")
+
+	var writers []usage_log.Storage
+	for _, name := range writerNames {
+		var w usage_log.Storage
+		switch name {
+		case "logrotate":
+			w = mr.createLogrotateWriter(ulConfig)
+		case "snowplow":
+			w = mr.createSnowplowWriter(ulConfig)
+		default:
+			mr.log().WithField("writer", name).Error("Unknown usage logger writer, skipping")
+			continue
+		}
+		if w != nil {
+			writers = append(writers, w)
+		}
 	}
 
-	mr.log().WithField("writer", writer).Info("Usage logger enabled")
-
-	switch writer {
-	case "logrotate":
-		mr.usageLogger = mr.createLogrotateWriter(ulConfig)
-	case "snowplow":
-		mr.usageLogger = mr.createSnowplowWriter(ulConfig)
-	default:
-		mr.log().WithField("writer", writer).Error("Unknown usage logger writer, disabling usage logger")
-		mr.usageLogger = nil
-		return
+	logger := usage_log.NewLogger(ulConfig.Labels, writers...)
+	if logger != nil {
+		mr.usageLogger.Store(logger)
 	}
-
-	mr.usageLoggerLabels = ulConfig.Labels
 }
 
 func (mr *RunCommand) createLogrotateWriter(ulConfig common.UsageLogger) usage_log.Storage {
@@ -1108,12 +1106,12 @@ func (mr *RunCommand) processBuildOnRunner(
 		if mr.buildsHelper.removeBuild(build) {
 			mr.log().WithFields(fields).Infoln("Removed job from processing list")
 
-			// Capture labels while holding read lock
-			mr.usageLoggerMu.RLock()
-			labels := mr.usageLoggerLabels
-			mr.usageLoggerMu.RUnlock()
+			var extraLabels map[string]string
+			if ul := mr.usageLogger.Load(); ul != nil {
+				extraLabels = ul.Labels()
+			}
 
-			record, err := common.UsageLogRecordFrom(runner, build, time.Now(), labels)
+			record, err := common.UsageLogRecordFrom(runner, build, time.Now(), extraLabels)
 			if err != nil {
 				mr.log().WithError(err).Error("Failed to create usage log record")
 			} else {
@@ -1153,10 +1151,7 @@ func logTerminationError(logger logrus.FieldLogger, name string, err error) {
 }
 
 func (mr *RunCommand) usageLoggerStore(record usage_log.Record) {
-	mr.usageLoggerMu.RLock()
-	logger := mr.usageLogger
-	mr.usageLoggerMu.RUnlock()
-
+	logger := mr.usageLogger.Load()
 	if logger == nil {
 		return
 	}
@@ -1554,13 +1549,10 @@ func (mr *RunCommand) abortAllBuilds() {
 }
 
 func (mr *RunCommand) usageLoggerClose() {
-	mr.usageLoggerMu.Lock()
-	defer mr.usageLoggerMu.Unlock()
-
-	if mr.usageLogger != nil {
-		err := mr.usageLogger.Close()
-		mr.usageLogger = nil
-		mr.log().WithError(err).Error("Closing usage logger")
+	if prev := mr.usageLogger.Swap(nil); prev != nil {
+		if err := prev.Close(); err != nil {
+			mr.log().WithError(err).Error("Closing usage logger")
+		}
 	}
 }
 
