@@ -5,6 +5,7 @@ package shell
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -148,12 +149,7 @@ func setupProcessMocks(t *testing.T) (*process.MockKillWaiter, *process.MockComm
 	}
 }
 
-// TestExecutor_Run_ExitCodeWiring verifies that when a process exits with a
-// non-zero code, both ExitCode and the Inner error message on the returned
-// BuildError reflect the normalized exit code — not the raw unsigned value.
 func TestExecutor_Run_ExitCodeWiring(t *testing.T) {
-	// &exec.ExitError{} has a nil ProcessState, so ExitCode() returns -1.
-	// NormalizeExitCode(-1) is also -1, so Inner must read "exit status -1".
 	exitErr := &exec.ExitError{}
 
 	shellstest.OnEachShell(t, func(t *testing.T, shell string) {
@@ -188,9 +184,22 @@ func TestExecutor_Run_ExitCodeWiring(t *testing.T) {
 		require.ErrorAs(t, err, &buildErr)
 		assert.Equal(t, -1, buildErr.ExitCode,
 			"ExitCode must be the normalized exit code")
-		assert.Equal(t, "exit status -1", buildErr.Inner.Error(),
-			"Inner error message must use normalized exit code")
+		assert.Equal(t, exitErr, buildErr.Inner,
+			"Inner must be the original error, preserving messages like 'signal: killed'")
 	})
+}
+
+func TestExitCodeNormalization_WindowsDWORD(t *testing.T) {
+	const windowsDWORD = 4294967295 // "exit -1" on Windows stored as uint32 0xFFFFFFFF
+
+	rawErr := fmt.Errorf("exit status %d", windowsDWORD)
+	buildErr := &common.BuildError{
+		Inner:    rawErr,
+		ExitCode: common.NormalizeExitCode(windowsDWORD),
+	}
+
+	assert.Equal(t, -1, buildErr.ExitCode)
+	assert.Equal(t, "exit status 4294967295", buildErr.Inner.Error())
 }
 
 func TestExecutor_Prepare_MakesPathsAbsolute(t *testing.T) {
