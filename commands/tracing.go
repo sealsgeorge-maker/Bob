@@ -99,96 +99,10 @@ func setJobSpanAttributes(span oteltrace.Span, build *common.Build, runner *comm
 func traceProviderForURLs(log *logrus.Entry, endpoints []spec.OTELEndpoint) *tracesdk.TracerProvider {
 	var exporters []tracesdk.SpanExporter
 	for _, e := range endpoints {
-		u, err := url.Parse(e.URL)
-		if err != nil {
-			log.WithError(err).Warn("Error parsing OTEL URL")
-			continue
+		exp := exporterForEndpoint(log, &e)
+		if exp != nil {
+			exporters = append(exporters, exp)
 		}
-
-		var otlpHTTPOptions []otlptracehttp.Option
-		var otlpGRPCOptions []otlptracegrpc.Option
-
-		switch u.Scheme {
-		case "http":
-			otlpHTTPOptions = []otlptracehttp.Option{
-				otlptracehttp.WithEndpoint(u.Host),
-				otlptracehttp.WithURLPath(u.Path),
-				otlptracehttp.WithInsecure(),
-			}
-		case "https":
-			otlpHTTPOptions = []otlptracehttp.Option{
-				otlptracehttp.WithEndpoint(u.Host),
-				otlptracehttp.WithURLPath(u.Path),
-			}
-		case "grpc":
-			otlpGRPCOptions = []otlptracegrpc.Option{
-				otlptracegrpc.WithEndpoint(u.Host), // gRPC ignores the URL path, don't bother setting it.
-				otlptracegrpc.WithInsecure(),
-			}
-		case "grpcs":
-			otlpGRPCOptions = []otlptracegrpc.Option{
-				otlptracegrpc.WithEndpoint(u.Host), // gRPC ignores the URL path, don't bother setting it.
-			}
-		default:
-			log.Warn("Unsupported scheme in URL: ", u.Scheme)
-			continue
-		}
-		if e.Auth != nil {
-			switch e.Auth.Type {
-			case "http_bearer_gcp_oidc":
-				oidcCfg := e.Auth.HTTPBearerGCPOIDC
-				if oidcCfg == nil {
-					log.Warn("Missing http_bearer_gcp_oidc field for tracing URL: ", e.URL)
-					continue
-				}
-				credentials, err := google.FindDefaultCredentials(context.Background())
-				if err != nil {
-					log.WithError(err).Warn("Error finding default GCP credentials for tracing URL: ", e.URL)
-					continue
-				}
-				ts, err := idtoken.NewTokenSource(context.Background(), oidcCfg.Audience, option.WithCredentials(credentials))
-				if err != nil {
-					log.WithError(err).Warn("Error creating token source")
-					continue
-				}
-				ts = oauth2.ReuseTokenSource(nil, ts)
-				switch u.Scheme {
-				case "http", "https":
-					otlpHTTPOptions = append(otlpHTTPOptions,
-						otlptracehttp.WithHTTPClient(&http.Client{
-							Transport: &oauth2.Transport{
-								Base:   http.DefaultTransport,
-								Source: ts,
-							},
-							CheckRedirect: func(req *http.Request, via []*http.Request) error {
-								return http.ErrUseLastResponse
-							},
-						}),
-					)
-				default: // gRPC
-					otlpGRPCOptions = append(otlpGRPCOptions,
-						otlptracegrpc.WithDialOption(grpc.WithPerRPCCredentials(&perRPCCredentialsFromTokenSource{
-							src: ts,
-						})),
-					)
-				}
-			default:
-				log.Warnf("Unsupported authentication type %q for OTLP endpoint: %s", e.Auth.Type, e.URL)
-				continue
-			}
-		}
-		var c otlptrace.Client
-		if len(otlpHTTPOptions) > 0 {
-			c = otlptracehttp.NewClient(otlpHTTPOptions...)
-		} else {
-			c = otlptracegrpc.NewClient(otlpGRPCOptions...)
-		}
-		exporter, err := otlptrace.New(context.Background(), c)
-		if err != nil {
-			log.WithError(err).Warn("Error constructing OTLP exporter")
-			continue
-		}
-		exporters = append(exporters, exporter)
 	}
 	var exporter tracesdk.SpanExporter
 	switch len(exporters) {
@@ -206,6 +120,99 @@ func traceProviderForURLs(log *logrus.Entry, endpoints []spec.OTELEndpoint) *tra
 		tracesdk.WithBatcher(exporter),
 		tracesdk.WithSampler(tracesdk.AlwaysSample()), // we got the tracing configuration - we must trace!
 	)
+}
+
+func exporterForEndpoint(log *logrus.Entry, e *spec.OTELEndpoint) tracesdk.SpanExporter {
+	u, err := url.Parse(e.URL)
+	if err != nil {
+		log.WithError(err).Warn("Error parsing OTEL URL")
+		return nil
+	}
+
+	var otlpHTTPOptions []otlptracehttp.Option
+	var otlpGRPCOptions []otlptracegrpc.Option
+
+	switch u.Scheme {
+	case "http":
+		otlpHTTPOptions = []otlptracehttp.Option{
+			otlptracehttp.WithEndpoint(u.Host),
+			otlptracehttp.WithURLPath(u.Path),
+			otlptracehttp.WithInsecure(),
+		}
+	case "https":
+		otlpHTTPOptions = []otlptracehttp.Option{
+			otlptracehttp.WithEndpoint(u.Host),
+			otlptracehttp.WithURLPath(u.Path),
+		}
+	case "grpc":
+		otlpGRPCOptions = []otlptracegrpc.Option{
+			otlptracegrpc.WithEndpoint(u.Host), // gRPC ignores the URL path, don't bother setting it.
+			otlptracegrpc.WithInsecure(),
+		}
+	case "grpcs":
+		otlpGRPCOptions = []otlptracegrpc.Option{
+			otlptracegrpc.WithEndpoint(u.Host), // gRPC ignores the URL path, don't bother setting it.
+		}
+	default:
+		log.Warn("Unsupported scheme in URL: ", u.Scheme)
+		return nil
+	}
+	if e.Auth != nil {
+		switch e.Auth.Type {
+		case "http_bearer_gcp_oidc":
+			oidcCfg := e.Auth.HTTPBearerGCPOIDC
+			if oidcCfg == nil {
+				log.Warn("Missing http_bearer_gcp_oidc field for tracing URL: ", e.URL)
+				return nil
+			}
+			credentials, err := google.FindDefaultCredentials(context.Background())
+			if err != nil {
+				log.WithError(err).Warn("Error finding default GCP credentials for tracing URL: ", e.URL)
+				return nil
+			}
+			ts, err := idtoken.NewTokenSource(context.Background(), oidcCfg.Audience, option.WithCredentials(credentials))
+			if err != nil {
+				log.WithError(err).Warn("Error creating token source")
+				return nil
+			}
+			ts = oauth2.ReuseTokenSource(nil, ts)
+			switch u.Scheme {
+			case "http", "https":
+				otlpHTTPOptions = append(otlpHTTPOptions,
+					otlptracehttp.WithHTTPClient(&http.Client{
+						Transport: &oauth2.Transport{
+							Base:   http.DefaultTransport,
+							Source: ts,
+						},
+						CheckRedirect: func(req *http.Request, via []*http.Request) error {
+							return http.ErrUseLastResponse
+						},
+					}),
+				)
+			default: // gRPC
+				otlpGRPCOptions = append(otlpGRPCOptions,
+					otlptracegrpc.WithDialOption(grpc.WithPerRPCCredentials(&perRPCCredentialsFromTokenSource{
+						src: ts,
+					})),
+				)
+			}
+		default:
+			log.Warnf("Unsupported authentication type %q for OTLP endpoint: %s", e.Auth.Type, e.URL)
+			return nil
+		}
+	}
+	var c otlptrace.Client
+	if len(otlpHTTPOptions) > 0 {
+		c = otlptracehttp.NewClient(otlpHTTPOptions...)
+	} else {
+		c = otlptracegrpc.NewClient(otlpGRPCOptions...)
+	}
+	exporter, err := otlptrace.New(context.Background(), c)
+	if err != nil {
+		log.WithError(err).Warn("Error constructing OTLP exporter")
+		return nil
+	}
+	return exporter
 }
 
 func constructOTELResource() *resource.Resource {
