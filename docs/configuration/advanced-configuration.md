@@ -250,7 +250,8 @@ The following example has `check_interval` of 10 seconds and two `[[runners]]` s
    1. Sleep for `5s`.
    1. Request a job for `runner-2`.
    1. Sleep for `5s`.
-   1. Repeat.
+
+By default, when the request is answered positively, GitLab Runner will request more jobs immediately until there are no jobs to request. Alternatively, you can set `strict_check_interval` to `true` and then GitLab Runner will always send one request every 5 seconds (in this example) no matter what.
 
 Here's a `check_interval` configuration example:
 
