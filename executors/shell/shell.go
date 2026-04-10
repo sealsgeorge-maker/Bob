@@ -106,10 +106,11 @@ func (s *executor) Run(cmd common.ExecutorCommand) error {
 		waitErr := c.Wait()
 		var exitErr *exec.ExitError
 		if errors.As(waitErr, &exitErr) {
-			normalizedCode := common.NormalizeExitCode(exitErr.ExitCode())
+			// ExitCode is normalized for API and allow_failure matching.
+			// Inner is left as-is so the original message (e.g. "signal: killed") is preserved in the job log.
 			waitErr = &common.BuildError{
-				Inner:    fmt.Errorf("exit status %d", normalizedCode),
-				ExitCode: normalizedCode,
+				Inner:    waitErr,
+				ExitCode: common.NormalizeExitCode(exitErr.ExitCode()),
 			}
 		}
 		waitCh <- waitErr
