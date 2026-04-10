@@ -16,6 +16,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode"
 
 	"github.com/jpillora/backoff"
 	"github.com/sirupsen/logrus"
@@ -26,10 +27,14 @@ import (
 	"gitlab.com/gitlab-org/gitlab-runner/helpers/dns"
 	"gitlab.com/gitlab-org/gitlab-runner/helpers/featureflags"
 	"gitlab.com/gitlab-org/gitlab-runner/helpers/tls"
+	url_helpers "gitlab.com/gitlab-org/gitlab-runner/helpers/url"
 	"gitlab.com/gitlab-org/gitlab-runner/referees"
 	"gitlab.com/gitlab-org/gitlab-runner/session"
 	"gitlab.com/gitlab-org/gitlab-runner/session/proxy"
 	"gitlab.com/gitlab-org/gitlab-runner/session/terminal"
+	"gitlab.com/gitlab-org/gitlab-runner/steps"
+	"gitlab.com/gitlab-org/step-runner/pkg/api/client"
+	"gitlab.com/gitlab-org/step-runner/schema/v1"
 )
 
 type BuildRuntimeState string
@@ -49,6 +54,7 @@ const (
 )
 
 type BuildStage string
+type JobExecutionMode string
 
 // WithContext is an interface that some Executor's ExecutorData will implement as a
 // mechanism for extending the build context and canceling if the executor cannot
@@ -82,6 +88,19 @@ type OnBuildStageFn func(stage BuildStage)
 func (fn OnBuildStageFn) Call(stage BuildStage) {
 	if fn != nil {
 		fn(stage)
+	}
+}
+
+const (
+	JobExecutionModeSteps       JobExecutionMode = "steps"
+	JobExecutionModeTraditional JobExecutionMode = "traditional"
+)
+
+type OnJobExecutionModeDispatchedFn func(mode JobExecutionMode, executor string)
+
+func (fn OnJobExecutionModeDispatchedFn) Call(mode JobExecutionMode, executor string) {
+	if fn != nil {
+		fn(mode, executor)
 	}
 }
 
@@ -123,7 +142,8 @@ type Build struct {
 	Hostname         string         `json:"-" yaml:"-"`
 	Runner           *RunnerConfig  `json:"runner"`
 	ExecutorData     ExecutorData
-	ExecutorFeatures FeaturesInfo `json:"-" yaml:"-"`
+	ExecutorFeatures FeaturesInfo     `json:"-" yaml:"-"`
+	ExecutorProvider ExecutorProvider `json:"-" yaml:"-"`
 
 	SafeDirectoryCheckout bool `json:"-" yaml:"-"`
 
@@ -136,10 +156,11 @@ type Build struct {
 	// CurrentStage(), CurrentState() and CurrentExecutorStage() are called
 	// from the metrics go routine whilst a build is in-flight, so access
 	// to these variables requires a lock.
-	statusLock            sync.Mutex
-	currentStage          BuildStage
-	currentState          BuildRuntimeState
-	executorStageResolver func() ExecutorStage
+	statusLock             sync.Mutex
+	currentStage           BuildStage
+	currentState           BuildRuntimeState
+	executorStageResolver  func() ExecutorStage
+	stepDispatchedInScript bool
 
 	failureReason spec.JobFailureReason
 
@@ -159,12 +180,11 @@ type Build struct {
 	Referees         []referees.Referee
 	ArtifactUploader func(config JobCredentials, bodyProvider ContentProvider, options ArtifactsOptions) (UploadState, string)
 
-	ExecuteStepFn func(ctx context.Context, connector Connector, build *Build, trace JobTrace) error
+	urlHelper *url_helpers.GitAuthHelper
 
-	urlHelper urlHelper
-
-	OnBuildStageStartFn OnBuildStageFn
-	OnBuildStageEndFn   OnBuildStageFn
+	OnBuildStageStartFn            OnBuildStageFn
+	OnBuildStageEndFn              OnBuildStageFn
+	OnJobExecutionModeDispatchedFn OnJobExecutionModeDispatchedFn
 }
 
 func (b *Build) setCurrentStage(stage BuildStage) {
@@ -199,6 +219,24 @@ func (b *Build) setCurrentStateIf(existingState BuildRuntimeState, newState Buil
 	b.currentState = newState
 }
 
+func (b *Build) markStepDispatchedInScript() {
+	b.statusLock.Lock()
+	defer b.statusLock.Unlock()
+
+	b.stepDispatchedInScript = true
+}
+
+func (b *Build) dispatchedJobExecutionMode() JobExecutionMode {
+	b.statusLock.Lock()
+	defer b.statusLock.Unlock()
+
+	if b.stepDispatchedInScript {
+		return JobExecutionModeSteps
+	}
+
+	return JobExecutionModeTraditional
+}
+
 func (b *Build) CurrentState() BuildRuntimeState {
 	b.statusLock.Lock()
 	defer b.statusLock.Unlock()
@@ -224,6 +262,16 @@ func (b *Build) Log() *logrus.Entry {
 
 	if b.JobInfo.ScopedUserID != nil {
 		l = l.WithField("gitlab_scoped_user_id", *b.JobInfo.ScopedUserID)
+	}
+
+	// this is only set after the prepare stage has run
+	if b.Hostname != "" {
+		l = l.WithField("name", b.Hostname)
+	}
+
+	// executor-specific log fields
+	for k, v := range GetExecutorLogFields(b.ExecutorData) {
+		l = l.WithField(k, v)
 	}
 
 	return l
@@ -401,13 +449,24 @@ func (b *Build) StartBuild(
 		return err
 	}
 
+	// modify copied config for any feature flag
+	if b.Runner.Cache != nil {
+		switch {
+		case b.Runner.Cache.Type == "gcs" && !b.IsFeatureFlagOn(featureflags.UseLegacyGCSCacheAdapter):
+			b.Runner.Cache.Type = "gcsv2"
+		case b.Runner.Cache.Type == "s3" && !b.IsFeatureFlagOn(featureflags.UseLegacyS3CacheAdapter):
+			b.Runner.Cache.Type = "s3v2"
+		}
+	}
+
 	// We invalidate variables to be able to use
 	// CI_CACHE_DIR and CI_PROJECT_DIR
 	b.RefreshAllVariables()
 	return nil
 }
 
-func (b *Build) executeStepStage(ctx context.Context, connector Connector, buildStage BuildStage, trace JobTrace) error {
+//nolint:gocognit
+func (b *Build) executeStepStage(ctx context.Context, connector steps.Connector, buildStage BuildStage, req []schema.Step) error {
 	if ctx.Err() != nil {
 		return ctx.Err()
 	}
@@ -430,14 +489,97 @@ func (b *Build) executeStepStage(ctx context.Context, connector Connector, build
 			)
 			b.logger.Println(msg)
 
-			return b.ExecuteStepFn(ctx, connector, b, trace)
+			// todo: step-runner should eventually:
+			// - format its own logs to the Runner log spec
+			// - provides its own timestamps and mask its own secrets
+			// for now though, we wrap its logs providing this, and treat everything as stdout
+			stdout := b.logger.Stream(buildlogger.StreamWorkLevel, buildlogger.Stdout)
+
+			info := steps.JobInfo{
+				ID:         b.ID,
+				Timeout:    b.GetBuildTimeout(),
+				ProjectDir: b.FullProjectDir(),
+				Variables:  b.GetAllVariables(),
+			}
+
+			return wrapStepStageErr(steps.Execute(ctx, connector, info, req, stdout))
 		},
 	}
 
 	return section.Execute(&b.logger)
 }
 
+func wrapStepStageErr(err error) error {
+	if err == nil {
+		return nil
+	}
+
+	if errors.Is(err, steps.ErrNoStepRunnerButOkay) {
+		return nil
+	}
+
+	berr := &BuildError{Inner: err}
+
+	var cserr *steps.ClientStatusError
+	if errors.As(err, &cserr) {
+		switch cserr.Status.State {
+		case client.StateUnspecified:
+			berr.FailureReason = UnknownFailure
+		case client.StateFailure:
+			berr.FailureReason = ScriptFailure
+		}
+	}
+
+	// hack: for now, we parse the exit code from the error response
+	// later we might want to introduce a proper exit code from the step-runner
+	// https://gitlab.com/gitlab-org/step-runner/-/work_items/349
+	if before, code, ok := strings.Cut(err.Error(), "exit status"); ok {
+		if exitCode, err := strconv.Atoi(strings.TrimSpace(code)); err == nil {
+			berr.ExitCode = exitCode
+			// Normalize "exit status N" (Go's exec.ExitError format) to "exit code N"
+			// to match the legacy Docker executor format (wait.go uses
+			// fmt.Errorf("exit code %d", statusCode)). The prefix (e.g. "step release: ")
+			// is preserved so the trace message retains the failing step name.
+			berr.Inner = fmt.Errorf("%sexit code %d", strings.TrimRightFunc(before, unicode.IsSpace), exitCode)
+		}
+	}
+
+	// If no exit code was found via "exit status" parsing, propagate the exit
+	// code from an inner BuildError if one exists. This handles the case where
+	// Docker's Connect() returns BuildError{ExitCode: N} (container exits before
+	// step-runner is ready) — that path already uses "exit code N" format so the
+	// string-cut above does not match.
+	if berr.ExitCode == 0 {
+		var innerBuildErr *BuildError
+		if errors.As(err, &innerBuildErr) && innerBuildErr.ExitCode != 0 {
+			berr.ExitCode = innerBuildErr.ExitCode
+		}
+	}
+
+	return berr
+}
+
+//nolint:gocognit
 func (b *Build) executeStage(ctx context.Context, buildStage BuildStage, executor Executor) error {
+	if connector, ok := executor.(steps.Connector); b.UseNativeSteps() && ok {
+		if handled, steps := stepDispatch(b, executor, buildStage); handled {
+			b.markStepDispatchedInScript()
+			err := b.executeStepStage(ctx, connector, buildStage, steps)
+			// The defer below is never reached for the step-dispatch path,
+			// so we replicate its timeout warning here. We check ctx.Err()
+			// rather than the returned error because gRPC wraps deadline
+			// exceeded as a status error that does not unwrap to
+			// context.DeadlineExceeded.
+			if err != nil && errors.Is(ctx.Err(), context.DeadlineExceeded) {
+				b.logger.Warningln(
+					string(buildStage) + " could not run to completion because the timeout was exceeded. " +
+						"For more control over job and script timeouts see: " +
+						"https://docs.gitlab.com/ci/runners/configure_runners/#set-script-and-after_script-timeouts")
+			}
+			return err
+		}
+	}
+
 	if ctx.Err() != nil {
 		return ctx.Err()
 	}
@@ -576,7 +718,22 @@ func (b *Build) executeScript(ctx context.Context, trace JobTrace, executor Exec
 	startTime := time.Now()
 	b.createReferees(executor)
 
-	// execute prepare scripts
+	_, hasStepRunnerConnector := executor.(steps.Connector)
+
+	if b.IsFeatureFlagOn(featureflags.UseConcrete) && len(b.Job.Run) == 0 && hasStepRunnerConnector {
+		concreteSteps, err := stagesToConcreteStep(ctx, executor)
+		if err != nil {
+			return err
+		}
+
+		//nolint:errcheck
+		err = b.executeStepStage(ctx, executor.(steps.Connector), "concrete", concreteSteps)
+
+		b.executeUploadReferees(ctx, startTime, time.Now())
+
+		return err
+	}
+
 	err, cont := b.executePrepareScripts(ctx, executor)
 	if !cont {
 		return err
@@ -585,29 +742,32 @@ func (b *Build) executeScript(ctx context.Context, trace JobTrace, executor Exec
 	// execute user provided scripts
 	//nolint:nestif
 	if err == nil {
-		if b.UseNativeSteps() && b.ExecuteStepFn != nil {
-			connector, ok := executor.(Connector)
-			if ok {
-				err = b.executeStepStage(ctx, connector, BuildStage("step_"+spec.StepNameRun), trace)
-			} else {
+		defer func() {
+			b.OnJobExecutionModeDispatchedFn.Call(b.dispatchedJobExecutionMode(), b.Runner.Executor)
+		}()
+
+		if b.UseNativeSteps() && len(b.Job.Run) > 0 {
+			if !hasStepRunnerConnector {
 				return ExecutorStepRunnerConnectNotSupported
 			}
+			err = b.executeStage(ctx, stepRunBuildStage, executor)
 		} else {
 			err = b.executeUserScripts(ctx, trace, executor)
 		}
 	}
 
-	archiveCacheErr := b.executeArchiveCache(ctx, err, executor)
-
-	artifactUploadErr := b.executeUploadArtifacts(ctx, err, executor)
+	// upload cache, upload artifacts, pick priority error
+	err = b.pickPriorityError(
+		err,
+		b.executeArchiveCache(ctx, err, executor),
+		b.executeUploadArtifacts(ctx, err, executor),
+	)
 
 	// track job end and execute referees
-	endTime := time.Now()
-	b.executeUploadReferees(ctx, startTime, endTime)
-
+	b.executeUploadReferees(ctx, startTime, time.Now())
 	b.removeFileBasedVariables(ctx, executor)
 
-	return b.pickPriorityError(err, archiveCacheErr, artifactUploadErr)
+	return err
 }
 
 func (b *Build) executePrepareScripts(ctx context.Context, executor Executor) (error, bool) {
@@ -1192,7 +1352,7 @@ func (b *Build) Run(globalConfig *Config, trace JobTrace) (err error) {
 	b.printSettingErrors()
 
 	options := b.createExecutorPrepareOptions(ctx, globalConfig)
-	provider := GetExecutorProvider(b.Runner.Executor)
+	provider := b.ExecutorProvider
 	if provider == nil {
 		return errors.New("executor not found")
 	}
@@ -1645,29 +1805,26 @@ func (b *Build) expandContainerOptions() {
 
 // withUrlHelper lazyly sets up the correct url helper, stores it for the rest of the lifetime of the build, and returns
 // the appropriate url helper.
-func (b *Build) withUrlHelper() urlHelper {
+func (b *Build) withUrlHelper() *url_helpers.GitAuthHelper {
 	if b.urlHelper != nil {
 		return b.urlHelper
 	}
 
-	urlHelperConfig := urlHelperConfig{
+	vars := b.GetAllVariables()
+
+	b.urlHelper = url_helpers.NewGitAuthHelper(url_helpers.GitAuthConfig{
 		CloneURL:               b.Runner.CloneURL,
 		CredentialsURL:         b.Runner.RunnerCredentials.URL,
 		RepoURL:                b.GitInfo.RepoURL,
 		GitSubmoduleForceHTTPS: b.Settings().GitSubmoduleForceHTTPS,
 		Token:                  b.Token,
-		CiProjectPath:          b.GetAllVariables().Value("CI_PROJECT_PATH"),
-		CiServerShellSshPort:   b.GetAllVariables().Value("CI_SERVER_SHELL_SSH_PORT"),
-		CiServerShellSshHost:   b.GetAllVariables().Value("CI_SERVER_SHELL_SSH_HOST"),
-		CiServerHost:           b.GetAllVariables().Value("CI_SERVER_HOST"),
-	}
-
-	urlHelper := &authenticatedURLHelper{&urlHelperConfig}
-	b.urlHelper = urlHelper
-
-	if b.IsFeatureFlagOn(featureflags.GitURLsWithoutTokens) {
-		b.urlHelper = &unauthenticatedURLHelper{urlHelper}
-	}
+		ProjectPath:            vars.Value("CI_PROJECT_PATH"),
+		Server: url_helpers.GitAuthServerConfig{
+			Host:    vars.Value("CI_SERVER_HOST"),
+			SSHHost: vars.Value("CI_SERVER_SHELL_SSH_HOST"),
+			SSHPort: vars.Value("CI_SERVER_SHELL_SSH_PORT"),
+		},
+	}, !b.IsFeatureFlagOn(featureflags.GitURLsWithoutTokens))
 
 	return b.urlHelper
 }
@@ -1867,6 +2024,7 @@ func NewBuild(
 	runnerConfig *RunnerConfig,
 	systemInterrupt chan os.Signal,
 	executorData ExecutorData,
+	executorProvider ExecutorProvider,
 ) (*Build, error) {
 	// Attempt to perform a deep copy of the RunnerConfig
 	runnerConfigCopy, err := runnerConfig.DeepCopy()
@@ -1875,12 +2033,13 @@ func NewBuild(
 	}
 
 	return &Build{
-		Job:             jobData,
-		Runner:          runnerConfigCopy,
-		SystemInterrupt: systemInterrupt,
-		ExecutorData:    executorData,
-		startedAt:       time.Now(),
-		secretsResolver: newSecretsResolver,
+		Job:              jobData,
+		Runner:           runnerConfigCopy,
+		SystemInterrupt:  systemInterrupt,
+		ExecutorData:     executorData,
+		ExecutorProvider: executorProvider,
+		startedAt:        time.Now(),
+		secretsResolver:  newSecretsResolver,
 	}, nil
 }
 
@@ -1953,7 +2112,7 @@ func (b *Build) printPolicyOptions() {
 	if b.Job.PolicyOptions.VariableOverrideExceptions != nil {
 		message += fmt.Sprintf(" (except for %s)", strings.Join(b.Job.PolicyOptions.VariableOverrideExceptions, ", "))
 	}
-	message += " according to the pipeline execution policy."
+	message += " according to the policy."
 	b.logger.Infoln(message)
 }
 

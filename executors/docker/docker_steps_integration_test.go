@@ -10,9 +10,9 @@ import (
 	"gitlab.com/gitlab-org/gitlab-runner/common"
 	"gitlab.com/gitlab-org/gitlab-runner/common/buildtest"
 	"gitlab.com/gitlab-org/gitlab-runner/common/spec"
+	docker_executor "gitlab.com/gitlab-org/gitlab-runner/executors/docker"
 	"gitlab.com/gitlab-org/gitlab-runner/helpers"
 	"gitlab.com/gitlab-org/gitlab-runner/helpers/test"
-	"gitlab.com/gitlab-org/gitlab-runner/steps"
 )
 
 var successAlwaysWantOut = []string{
@@ -84,8 +84,7 @@ func Test_StepsIntegration(t *testing.T) {
 			successfulBuild.Services = tt.services
 			successfulBuild.Variables = append(successfulBuild.Variables, tt.variables...)
 			build := &common.Build{
-				ExecuteStepFn: steps.Execute,
-				Job:           successfulBuild,
+				Job: successfulBuild,
 				Runner: &common.RunnerConfig{
 					RunnerSettings: common.RunnerSettings{
 						Executor: "docker",
@@ -96,6 +95,7 @@ func Test_StepsIntegration(t *testing.T) {
 						},
 					},
 				},
+				ExecutorProvider: docker_executor.NewProvider(),
 			}
 
 			wantOut := tt.wantOut

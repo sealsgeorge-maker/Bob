@@ -1,7 +1,7 @@
 ---
 stage: Verify
 group: Runner Core
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
 title: Self-signed certificates or custom Certification Authorities
 ---
 
@@ -284,10 +284,10 @@ To provide a certificate file to jobs running in Kubernetes:
      - update-ca-certificates
    ```
 
-  The Kubernetes executor's handling of the helper image's `ENTRYPOINT` has a
-  [known issue](https://gitlab.com/gitlab-org/gitlab-runner/-/issues/28484).
-  When a certificate file is mapped, it isn't automatically installed
-  to the system certificate store.
+   The Kubernetes executor's handling of the helper image's `ENTRYPOINT` has a
+   [known issue](https://gitlab.com/gitlab-org/gitlab-runner/-/issues/28484).
+   When a certificate file is mapped, it isn't automatically installed
+   to the system certificate store.
 
 ## Troubleshooting
 

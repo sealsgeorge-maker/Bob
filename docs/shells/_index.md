@@ -1,7 +1,7 @@
 ---
 stage: Verify
 group: Runner Core
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
 title: Types of shells supported by GitLab Runner
 ---
 
@@ -80,9 +80,9 @@ fi
 Executors that load shell profiles:
 
 - [`shell`](../executors/shell.md)
-- [`parallels`](../executors/parallels.md)  (The shell profile of the *target* virtual machine is loaded)
-- [`virtualbox`](../executors/virtualbox.md)  (The shell profile of the *target* virtual machine is loaded)
-- [`ssh`](../executors/ssh.md) (The shell profile of the *target* machine is loaded)
+- [`parallels`](../executors/parallels.md) (The shell profile of the target virtual machine is loaded)
+- [`virtualbox`](../executors/virtualbox.md) (The shell profile of the target virtual machine is loaded)
+- [`ssh`](../executors/ssh.md) (The shell profile of the target machine is loaded)
 
 ## PowerShell
 

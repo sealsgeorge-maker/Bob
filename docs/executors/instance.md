@@ -1,7 +1,7 @@
 ---
 stage: Verify
 group: Runner Core
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
 title: Instance executor
 ---
 
@@ -37,13 +37,11 @@ To prepare the environment for autoscaling:
    - Git
    - GitLab Runner binary
 
-    {{< alert type="note" >}}
-
-    To process job artifacts and cache, install the GitLab Runner binary on the virtual machine and keep the
-    runner executable in the default path.
-    The VM image does not require GitLab Runner to run. The instances launched using the VM image must not register themselves as runners in GitLab.
-
-    {{< /alert >}}
+     > [!note]
+     > To process job artifacts and cache, install the GitLab Runner binary on the virtual machine and keep the
+     > runner executable in the default path.
+     > The VM image does not require GitLab Runner to run. The instances launched using the VM image must not register
+     > themselves as runners in GitLab.
 
    - Dependencies required by the jobs you plan to run
 

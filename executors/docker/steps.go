@@ -12,7 +12,11 @@ import (
 	"github.com/docker/docker/api/types/container"
 	"github.com/docker/docker/api/types/network"
 	"github.com/docker/docker/pkg/stdcopy"
+	"gitlab.com/gitlab-org/gitlab-runner/common"
+	"gitlab.com/gitlab-org/gitlab-runner/common/buildlogger"
 	"gitlab.com/gitlab-org/gitlab-runner/executors/docker/internal/omitwriter"
+	"gitlab.com/gitlab-org/gitlab-runner/executors/internal/readywriter"
+	"gitlab.com/gitlab-org/gitlab-runner/steps"
 )
 
 const bootstrappedBinary = "/opt/gitlab-runner/gitlab-runner-helper"
@@ -39,49 +43,128 @@ func (c *conn) Close() error {
 	return err
 }
 
-func (s *commandExecutor) Connect(ctx context.Context) (io.ReadWriteCloser, error) {
+//nolint:gocognit
+func (s *commandExecutor) Connect(ctx context.Context) (func() (io.ReadWriteCloser, error), error) {
 	ctr, err := s.requestBuildContainer()
 	if err != nil {
 		return nil, fmt.Errorf("creating build container for dialer: %w", err)
 	}
 
-	if err := s.dockerConn.ContainerStart(ctx, ctr.ID, container.StartOptions{}); err != nil {
-		return nil, err
-	}
+	// initCtx is used for starting the container and waiting until it is ready, we're okay
+	// to cancel on defer, because the closure returned does not rely on it. The closure only
+	// relies on the container having started, and if that changes between now and the closure
+	// being executed, that will safely result in a timeout during the connection.
+	initCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
 
-	resp, err := s.dockerConn.ContainerExecCreate(ctx, ctr.ID, container.ExecOptions{
-		Cmd:          []string{bootstrappedBinary, "steps", "proxy"},
-		AttachStdin:  true,
-		AttachStderr: true,
-		AttachStdout: true,
+	stdout := s.BuildLogger.Stream(buildlogger.StreamWorkLevel, buildlogger.Stdout)
+	defer stdout.Close()
+
+	stderr := s.BuildLogger.Stream(buildlogger.StreamWorkLevel, buildlogger.Stderr)
+	defer stderr.Close()
+
+	hijacked, err := s.dockerConn.ContainerAttach(initCtx, ctr.ID, container.AttachOptions{
+		Stream: true,
+		Stdout: true,
+		Stderr: true,
 	})
 	if err != nil {
-		return nil, fmt.Errorf("exec build container for dialer: %w", err)
+		return nil, fmt.Errorf("connect container attach: %w", err)
+	}
+	defer hijacked.Close()
+
+	okCh, errCh := s.dockerConn.ContainerWait(initCtx, ctr.ID, container.WaitConditionNextExit)
+
+	if err := s.dockerConn.ContainerStart(initCtx, ctr.ID, container.StartOptions{}); err != nil {
+		return nil, fmt.Errorf("connect container start: %w", err)
 	}
 
-	hijacked, err := s.dockerConn.ContainerExecAttach(ctx, resp.ID, container.ExecAttachOptions{})
-	if err != nil {
-		return nil, fmt.Errorf("attach build container for dialer: %w", err)
-	}
+	readyWriter, readyCh := readywriter.New(initCtx, stderr)
 
-	r, w := io.Pipe()
+	// stream container log to job
 	go func() {
-		stderr := omitwriter.New()
-		_, err := stdcopy.StdCopy(w, stderr, hijacked.Reader)
-		if err != nil {
-			err = fmt.Errorf("%w: %w", err, stderr.Error())
-		}
-		w.CloseWithError(err)
+		_, _ = stdcopy.StdCopy(stdout, readyWriter, hijacked.Reader)
 	}()
 
-	return &conn{
-		resp:   hijacked,
-		reader: r,
-		cleanup: func() {
-			if err := s.dockerConn.ContainerStop(s.Context, ctr.ID, container.StopOptions{}); err != nil {
-				s.BuildLogger.Errorln("Stopping steps container", err)
+	// Build containers usually have to provide a shell to execute scripts on,
+	// for Functions, we continue to make use of this to execute the step-runner.
+	//
+	// However, Docker executors supports a mode called "job script as entrypoint":
+	//
+	// The build container does all of the work, and any script provided may
+	// or may not be executed. Because this happens implicitly, we cannot determine
+	// if that's going to be the case or not. So the solution is:
+	//
+	// - We wait indefinitely for the step-runner to return its ready message.
+	//   There's no other timeout here, other than the job timeout. So if the
+	//   step-runner just silently doesn't arrive, we'll never know.
+	// - On exit, if there's a non-zero code, we return a BuildError. If it
+	//   was a clean exit, we tell step-runner to not bother connecting by
+	//   returning ErrNoStepRunnerButOkay.
+	var socketPath string
+	var readyChOk bool
+
+	select {
+	case socketPath, readyChOk = <-readyCh:
+		if !readyChOk {
+			return nil, fmt.Errorf("step-runner ready channel closed")
+		}
+		if socketPath == "" {
+			return nil, fmt.Errorf("step-runner ready message missing socket path")
+		}
+
+	case err := <-errCh:
+		return nil, fmt.Errorf("connect container wait: %w", err)
+
+	case result := <-okCh:
+		if result.StatusCode != 0 {
+			return nil, &common.BuildError{
+				Inner:    fmt.Errorf("exit code %d", result.StatusCode),
+				ExitCode: int(result.StatusCode),
 			}
-		},
+		}
+
+		return nil, steps.ErrNoStepRunnerButOkay
+
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+
+	return func() (io.ReadWriteCloser, error) {
+		resp, err := s.dockerConn.ContainerExecCreate(ctx, ctr.ID, container.ExecOptions{
+			Cmd:          []string{bootstrappedBinary, "steps", "proxy", "--socket", socketPath},
+			AttachStdin:  true,
+			AttachStderr: true,
+			AttachStdout: true,
+		})
+		if err != nil {
+			return nil, err
+		}
+
+		hijacked, err := s.dockerConn.ContainerExecAttach(ctx, resp.ID, container.ExecAttachOptions{})
+		if err != nil {
+			return nil, err
+		}
+
+		r, w := io.Pipe()
+		go func() {
+			stderr := omitwriter.New()
+			_, err := stdcopy.StdCopy(w, stderr, hijacked.Reader)
+			if err != nil {
+				err = fmt.Errorf("%w: %w", err, stderr.Error())
+			}
+			w.CloseWithError(err)
+		}()
+
+		return &conn{
+			resp:   hijacked,
+			reader: r,
+			cleanup: func() {
+				if err := s.dockerConn.ContainerStop(s.Context, ctr.ID, container.StopOptions{}); err != nil {
+					s.BuildLogger.Errorln("Stopping steps container", err)
+				}
+			},
+		}, nil
 	}, nil
 }
 

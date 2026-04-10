@@ -1,16 +1,17 @@
 include:
-  - template: Jobs/Dependency-Scanning.latest.gitlab-ci.yml
-  - template: Jobs/SAST.latest.gitlab-ci.yml
+  - component: ${CI_SERVER_FQDN}/components/dependency-scanning/main@1.1.1
+  - component: ${CI_SERVER_FQDN}/components/sast/sast@3.4.0
+    inputs:
+      run_advanced_sast: true
   - template: Security/Coverage-Fuzzing.latest.gitlab-ci.yml
-
-variables:
-  GITLAB_ADVANCED_SAST_ENABLED: "true"
 
 # Overriding security scanning jobs from templates, because
 # we need to replace the rules with our own, the same
 # as in `.merge_request_pipelines` template.
-gemnasium-dependency_scanning:
+dependency-scanning:
   rules: !reference [".rules:merge_request_pipelines:no_docs", rules]
+  variables:
+    FF_SCRIPT_TO_STEP_MIGRATION: "false" # Disable the FF because it breaks the component
 
 gitlab-advanced-sast:
   rules: !reference [".rules:merge_request_pipelines:no_docs", rules]
@@ -76,6 +77,48 @@ integration test:
         ./... \
         -- -ldflags "$(make print_test_ldflags)" -timeout 25m
   parallel: 4
+
+integration test (docker, steps):
+  extends:
+    - integration test
+  variables:
+    RUNNER_TEST_FEATURE_FLAGS: "FF_SCRIPT_TO_STEP_MIGRATION"
+  script:
+    - docker import out/helper-images/prebuilt-alpine-latest-x86_64.tar.xz registry.gitlab.com/gitlab-org/gitlab-runner/gitlab-runner-helper:x86_64-latest
+    - go install gitlab.com/gitlab-org/fleeting/fleeting-plugin-static/cmd/fleeting-plugin-static@latest
+    - make splitic
+    - >
+      .tmp/bin/splitic test \
+        -junit-report .splitic/junit_${CI_NODE_INDEX}_docker_steps.xml \
+        -cover-report .splitic/cover_${CI_NODE_INDEX}_docker_steps.profile -cover -coverpkg gitlab.com/gitlab-org/gitlab-runner/... \
+        -env-passthrough ./scripts/envs/allowlist_common.env -env-passthrough ./scripts/envs/allowlist_unix.env \
+        -tags integration \
+        ./executors/docker \
+        -- -ldflags "$(make print_test_ldflags)" -timeout 1h
+  parallel: 1
+  when: manual
+  allow_failure: true
+
+integration test (docker, concrete, steps):
+  extends:
+    - integration test
+  variables:
+    RUNNER_TEST_FEATURE_FLAGS: "FF_CONCRETE"
+  script:
+    - docker import out/helper-images/prebuilt-alpine-latest-x86_64.tar.xz registry.gitlab.com/gitlab-org/gitlab-runner/gitlab-runner-helper:x86_64-latest
+    - go install gitlab.com/gitlab-org/fleeting/fleeting-plugin-static/cmd/fleeting-plugin-static@latest
+    - make splitic
+    - >
+      .tmp/bin/splitic test \
+        -junit-report .splitic/junit_${CI_NODE_INDEX}_docker_concrete_steps.xml \
+        -cover-report .splitic/cover_${CI_NODE_INDEX}_docker_concrete_steps.profile -cover -coverpkg gitlab.com/gitlab-org/gitlab-runner/... \
+        -env-passthrough ./scripts/envs/allowlist_common.env -env-passthrough ./scripts/envs/allowlist_unix.env \
+        -tags integration \
+        ./executors/docker \
+        -- -ldflags "$(make print_test_ldflags)" -timeout 1h
+  parallel: 1
+  when: manual
+  allow_failure: true
 
 integration test with race:
   extends:
@@ -242,3 +285,13 @@ windows 21H2 integration tests:
     - "clone test repo"
     - "prepare done"
     - "prebuilt helper images windows 2022"
+
+logging-field-validator:
+  stage: test
+  image: golang:latest
+  extends:
+    - .no_dependencies
+    - .rules:merge_request_pipelines:no_docs
+    - .go-cache
+  script:
+    - make validate-log-fields

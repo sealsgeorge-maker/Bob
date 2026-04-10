@@ -1,7 +1,7 @@
 ---
 stage: Verify
 group: Runner Core
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
 description: Install the latest development builds of GitLab Runner.
 title: GitLab Runner bleeding edge releases
 ---
@@ -13,12 +13,9 @@ title: GitLab Runner bleeding edge releases
 
 {{< /details >}}
 
-{{< alert type="warning" >}}
-
-These GitLab Runner releases are latest and built directly from the `main` branch and may be untested.
-Use at your own risk.
-
-{{< /alert >}}
+> [!warning]
+> These GitLab Runner releases are latest and built directly from the `main` branch and may be untested.
+> Use at your own risk.
 
 ## Download the standalone binaries
 
@@ -31,6 +28,7 @@ Use at your own risk.
 - <https://s3.dualstack.us-east-1.amazonaws.com/gitlab-runner-downloads/main/binaries/gitlab-runner-darwin-amd64>
 - <https://s3.dualstack.us-east-1.amazonaws.com/gitlab-runner-downloads/main/binaries/gitlab-runner-windows-386.exe>
 - <https://s3.dualstack.us-east-1.amazonaws.com/gitlab-runner-downloads/main/binaries/gitlab-runner-windows-amd64.exe>
+- <https://s3.dualstack.us-east-1.amazonaws.com/gitlab-runner-downloads/main/binaries/gitlab-runner-windows-arm64.exe>
 - <https://s3.dualstack.us-east-1.amazonaws.com/gitlab-runner-downloads/main/binaries/gitlab-runner-freebsd-386>
 - <https://s3.dualstack.us-east-1.amazonaws.com/gitlab-runner-downloads/main/binaries/gitlab-runner-freebsd-amd64>
 - <https://s3.dualstack.us-east-1.amazonaws.com/gitlab-runner-downloads/main/binaries/gitlab-runner-freebsd-arm>

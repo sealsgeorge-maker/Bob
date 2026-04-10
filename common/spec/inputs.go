@@ -78,6 +78,8 @@ var (
 	ErrSensitiveUnsupported = errors.New("sensitive inputs are unsupported in interpolations yet")
 	// errInterpolationFound defines a sentinel error for when an interpolation was detected
 	errInterpolationFound = errors.New("interpolation found")
+	// errJobInputAccessFound defines a sentinel error for when a job input access pattern is detected
+	errJobInputAccessFound = errors.New("job input access found")
 )
 
 // interpolationDetector is a visitor that detects if the AST contains an Interpolation
@@ -237,6 +239,19 @@ func (i *Inputs) SetMetricsCollector(collector *JobInputsMetricsCollector) {
 
 func (i *Inputs) Expand(text string) (string, error) {
 	if i == nil || i.evaluator == nil {
+		return text, nil
+	}
+
+	// NOTE: check if we don't have any inputs defined to interpolate
+	// We do this to avoid a breaking change when a user already uses
+	// job input interpolation syntax (`${{ .. }}`) but doesn't actually
+	// want to use them. This hides potential errors when a user forgets
+	// to define inputs - but that's easier to debug and not a breaking
+	// change once GitLab enables job inputs but rather at the point in
+	// time when the user wants to use job inputs.
+	// For context see:
+	// https://gitlab.com/gitlab-org/step-runner/-/work_items/369
+	if len(i.inputs) == 0 {
 		return text, nil
 	}
 
