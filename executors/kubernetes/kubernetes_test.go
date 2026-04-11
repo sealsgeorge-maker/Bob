@@ -4095,6 +4095,22 @@ func TestSetupBuildPod(t *testing.T) {
 				{Key: "KUBERNETES_POD_LABELS_2", Value: "another2=$test"},
 			},
 		},
+		"uses global resource naming when resource_naming_strategy is global": {
+			RunnerConfig: common.RunnerConfig{
+				RunnerSettings: common.RunnerSettings{
+					Kubernetes: &common.KubernetesConfig{
+						ResourceNamingStrategy: "global",
+					},
+				},
+			},
+			VerifyFn: func(t *testing.T, test setupBuildPodTestDef, pod *api.Pod) {
+				expectedLabels := map[string]string{
+					"job.runner.gitlab.com/pod": "runner--concurrent-0",
+				}
+				containsLabels(t, pod.ObjectMeta.Labels, expectedLabels)
+				assert.Contains(t, pod.Name, "runner--concurrent-0")
+			},
+		},
 		"fails to set or overwrite gitlab-internal labels": {
 			RunnerConfig: common.RunnerConfig{
 				RunnerSettings: common.RunnerSettings{

@@ -2043,7 +2043,7 @@ func (s *executor) setupCredentials(ctx context.Context) error {
 	}
 
 	secret := api.Secret{}
-	secret.Name = generateNameForK8sResources(s.Build.ProjectUniqueName())
+	secret.Name = generateNameForK8sResources(s.resourceName())
 	secret.Namespace = s.configurationOverwrites.namespace
 	secret.Type = api.SecretTypeDockercfg
 	secret.Data = map[string][]byte{}
@@ -2244,11 +2244,21 @@ func (s *executor) checkDependantResources(ctx context.Context) error {
 	return nil
 }
 
+// resourceName returns the name to use for K8s resources (pods, PVCs, secrets).
+// When resource_naming_strategy is "global", it uses RunnerUniqueName which
+// excludes the project ID, making concurrent slots shared across all projects.
+func (s *executor) resourceName() string {
+	if s.Config.Kubernetes.ResourceNamingStrategy == "global" {
+		return s.Build.RunnerUniqueName()
+	}
+	return s.Build.ProjectUniqueName()
+}
+
 func (s *executor) buildLabels() map[string]string {
 	// We set default pod labels. These are not allowed to be overwritten.
 	labels := map[string]string{
 		// Retained for backwards compatibility, may be removed in future release!
-		"pod": sanitizeLabel(s.Build.ProjectUniqueName()),
+		"pod": sanitizeLabel(s.resourceName()),
 
 		"project." + runnerLabelNamespace + "/id":             strconv.FormatInt(s.Build.JobInfo.ProjectID, 10),
 		"project." + runnerLabelNamespace + "/namespace-id":   sanitizeLabel(s.Build.Variables.Value("CI_PROJECT_NAMESPACE_ID")),
@@ -2257,7 +2267,7 @@ func (s *executor) buildLabels() map[string]string {
 		"project." + runnerLabelNamespace + "/root-namespace": sanitizeLabel(s.Build.Variables.Value("CI_PROJECT_ROOT_NAMESPACE")),
 
 		// Used for setting up services for the build pod
-		"job." + runnerLabelNamespace + "/pod": sanitizeLabel(s.Build.ProjectUniqueName()),
+		"job." + runnerLabelNamespace + "/pod": sanitizeLabel(s.resourceName()),
 
 		"manager." + runnerLabelNamespace + "/name":     sanitizeLabel(s.Config.Name),
 		"manager." + runnerLabelNamespace + "/id-short": sanitizeLabel(s.Config.ShortDescription()),
@@ -2390,7 +2400,7 @@ func (s *executor) preparePodConfig(opts podConfigPrepareOpts) (api.Pod, error) 
 
 	pod := api.Pod{
 		ObjectMeta: metav1.ObjectMeta{
-			Name:        generateNameForK8sResources(s.Build.ProjectUniqueName()),
+			Name:        generateNameForK8sResources(s.resourceName()),
 			Namespace:   s.configurationOverwrites.namespace,
 			Labels:      opts.labels,
 			Annotations: opts.annotations,
@@ -3005,7 +3015,7 @@ func (s *executor) prepareServiceConfig(
 		},
 		Spec: api.ServiceSpec{
 			Ports:    ports,
-			Selector: map[string]string{"job." + runnerLabelNamespace + "/pod": sanitizeLabel(s.Build.ProjectUniqueName())},
+			Selector: map[string]string{"job." + runnerLabelNamespace + "/pod": sanitizeLabel(s.resourceName())},
 			Type:     api.ServiceTypeClusterIP,
 		},
 	}

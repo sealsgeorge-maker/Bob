@@ -345,6 +345,19 @@ func (b *Build) GetNetworkName() string {
 	return b.ProjectUniqueShortName()
 }
 
+// RunnerUniqueName returns a unique name for a runner using the global RunnerID.
+// Unlike ProjectUniqueName, it does not include the project ID, so all projects
+// share the same concurrent slot pool.
+func (b *Build) RunnerUniqueName() string {
+	name := fmt.Sprintf(
+		"runner-%s-concurrent-%d",
+		b.Runner.ShortDescription(),
+		b.RunnerID,
+	)
+
+	return dns.MakeRFC1123Compatible(name)
+}
+
 func (b *Build) ProjectSlug() (string, error) {
 	url, err := url.Parse(b.GitInfo.RepoURL)
 	if err != nil {
