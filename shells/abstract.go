@@ -504,6 +504,10 @@ func (b *AbstractShell) writeGetSourcesScript(_ context.Context, w ShellWriter, 
 
 	b.changeFilesOwnership(w, info, info.Build.RootDir)
 
+	if remoteHost, err := b.getRemoteHost(info.Build); err == nil && remoteHost != "" {
+		w.CommandWithStdin("url="+remoteHost+"\nusername=gitlab-ci-token", "git", "credential", "reject")
+	}
+
 	return nil
 }
 
@@ -993,6 +997,10 @@ func (b *AbstractShell) writeGitCleanup(w ShellWriter, build *common.Build) {
 	}
 
 	w.RmFilesRecursive(path.Join(projectDir, gitDir, "refs"), "*.lock")
+
+	if remoteHost, err := b.getRemoteHost(build); err == nil && remoteHost != "" {
+		w.CommandWithStdin("url="+remoteHost+"\nusername=gitlab-ci-token", "git", "credential", "reject")
+	}
 
 	b.writeGitCleanupAllConfigs(w, build, cleanForSubmodules)
 }

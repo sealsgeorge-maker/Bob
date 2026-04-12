@@ -2359,7 +2359,7 @@ func TestCredSetup(t *testing.T) {
 						assert.Contains(t, out, fmt.Sprintf("%s username=%s password=[MASKED]", marker, username), "per-build helper should return the masked CI token for any username")
 					}
 				}
-				assert.Contains(t, string(content), fmt.Sprintf("%s://gitlab-ci-token:fake_password@%s", remoteSchemeHost.Scheme, remoteSchemeHost.Host), "after cleanup, previously stored creds should be available")
+				assert.NotContains(t, string(content), fmt.Sprintf("%s://gitlab-ci-token:", remoteSchemeHost.Scheme), "after cleanup, gitlab-ci-token is removed from credential helpers")
 				assert.Contains(t, string(content), fmt.Sprintf("%s://%s:fake_password@%s", remoteSchemeHost.Scheme, myTokenUsername, remoteSchemeHost.Host), "after cleanup, previously stored creds should be available")
 			},
 		},
@@ -2385,12 +2385,12 @@ func TestCredSetup(t *testing.T) {
 				}
 				assert.Contains(t, out, fmt.Sprintf("%s username=gitlab-ci-token password=fake_password", markerPreGetSource), "previously stored creds should be available")
 				assert.Contains(t, out, fmt.Sprintf("%s username=gitlab-ci-token password=[MASKED]", markerPostGetSource), "per-build cred helper caches the most recently used creds")
-				assert.Contains(t, out, fmt.Sprintf("%s username=gitlab-ci-token password=[MASKED]", markerForBuild), "per-build cred helper caches the most recently used creds")
+				assert.NotContains(t, out, fmt.Sprintf("%s username=gitlab-ci-token password=[MASKED]", markerForBuild), "per-build cred helper caches the most recently used creds")
 
 				content, err := os.ReadFile(cachedGitCreds)
 				require.NoError(t, err)
 
-				assert.Contains(t, string(content), fmt.Sprintf("%s://gitlab-ci-token:%s@%s", remoteSchemeHost.Scheme, token, remoteSchemeHost.Host), "after cleanup, gitlab-ci-token is exported to credential helpers")
+				assert.NotContains(t, string(content), fmt.Sprintf("%s://gitlab-ci-token:", remoteSchemeHost.Scheme), "after cleanup, gitlab-ci-token is removed from credential helpers")
 				assert.Contains(t, string(content), fmt.Sprintf("%s://%s:fake_password@%s", remoteSchemeHost.Scheme, myTokenUsername, remoteSchemeHost.Host), "after cleanup, previously stored creds should be available")
 			},
 		},

@@ -583,6 +583,17 @@ func TestPowershell_GenerateScript(t *testing.T) {
 		`  Remove-Item -Force ".gitlab-build-uid-gid"` + eol +
 		`}`
 
+	clearGitCredentials := `` +
+		`try {` + eol +
+		`$tmpFile = Get-Item ([System.IO.Path]::GetTempFilename())` + eol +
+		"[System.IO.File]::WriteAllText($tmpFile, 'url=https://test-hostname\nusername=gitlab-ci-token')" + eol +
+		`$CommandWithStdin = Start-Process -NoNewWindow -RedirectStandardInput $tmpFile -PassThru -Wait -FilePath 'git' -ArgumentList 'credential','reject'` + eol +
+		`if ($CommandWithStdin.ExitCode -ne 0) { Exit $CommandWithStdin.ExitCode }` + eol +
+		`} finally {` + eol +
+		`if ($tmpFile) { Remove-Item -Force -Path $tmpFile }` + eol +
+		`}` + eol +
+		`if(!$?) { Exit &{if($LASTEXITCODE) {$LASTEXITCODE} else {1}} }` + eol
+
 	if eol == "\n" {
 		shebang = "#!/usr/bin/env pwsh\n"
 	} else {
@@ -628,6 +639,8 @@ func TestPowershell_GenerateScript(t *testing.T) {
 					rmGitLabEnvScript +
 					eol + eol +
 					cleanGitFiles +
+					clearGitCredentials +
+					eol +
 					cleanUidGidFiles +
 					eol + eol + eol +
 					"}" + eol + eol
@@ -645,6 +658,8 @@ func TestPowershell_GenerateScript(t *testing.T) {
 					rmGitLabEnvScript +
 					eol + eol +
 					cleanGitFiles +
+					clearGitCredentials +
+					eol +
 					cleanGitConfigs +
 					eol + eol +
 					cleanUidGidFiles +
@@ -668,6 +683,7 @@ func TestPowershell_GenerateScript(t *testing.T) {
 					Runner: &common.RunnerConfig{
 						RunnerSettings: common.RunnerSettings{
 							Executor: "kubernetes",
+							CloneURL: "https://test-hostname",
 						},
 					},
 					Hostname: "Test Hostname",
