@@ -68,7 +68,6 @@ func waitForInterrupts(
 			case <-time.After(100 * time.Millisecond):
 				// keep trying without busy-spinning
 			}
-
 		}
 	}()
 
