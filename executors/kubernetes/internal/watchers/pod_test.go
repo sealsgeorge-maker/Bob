@@ -95,6 +95,13 @@ func TestPodWatcher(t *testing.T) {
 				testPod := withName(test.pod, actualPodNameForThisTry)
 				podWatcher.UpdatePodName(expectedPodNameForThisTry)
 
+				// Start listening before Create so that a receiver is already present when
+				// emitError fires. emitError only waits emitErrorTimeout (1ms) for a receiver;
+				// on Windows the test goroutine may not be rescheduled within that window,
+				// causing the error to be dropped before waitForError is even called.
+				errC := make(chan error)
+				go func() { errC <- waitForError(podErrors) }()
+
 				_, err = fakeKubeClient.CoreV1().Pods(testPod.GetNamespace()).Create(ctx, testPod, metav1.CreateOptions{})
 				assert.NoError(t, err, "(try %d) creating pod")
 
@@ -103,7 +110,7 @@ func TestPodWatcher(t *testing.T) {
 					assert.NoError(t, err, "(try %d) deleting pod")
 				}
 
-				podErr := waitForError(podErrors)
+				podErr := <-errC
 				if test.expectedErrMsg == "" {
 					assert.NoError(t, podErr, "(try %d) not to receive an error from the pod watcher", try)
 				} else {
