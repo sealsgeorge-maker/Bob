@@ -98,8 +98,7 @@ func setJobSpanAttributes(span oteltrace.Span, build *common.Build, runner *comm
 func traceProviderForURLs(log *logrus.Entry, endpoints []spec.OTELEndpoint) *tracesdk.TracerProvider {
 	var exporters []tracesdk.SpanExporter
 	for _, e := range endpoints {
-		exp := exporterForEndpoint(log, &e)
-		if exp != nil {
+		if exp := exporterForEndpoint(log, &e); exp != nil {
 			exporters = append(exporters, exp)
 		}
 	}
