@@ -331,6 +331,10 @@ This approach allows developers to optimize resource usage per job while maintai
 | `service_ephemeral_storage_limit_overwrite_max_allowed`   | The maximum amount that the ephemeral storage limit can be overwritten by for service containers. When empty, it disables the ephemeral storage request overwrite feature. |
 | `service_ephemeral_storage_request`                       | The ephemeral storage request given to service containers. |
 | `service_ephemeral_storage_request_overwrite_max_allowed` | The maximum amount that the ephemeral storage request can be overwritten by for service containers. When empty, it disables the ephemeral storage request overwrite feature. |
+| `pod_ephemeral_storage_limit`                             | The ephemeral storage limit for the build pod. |
+| `pod_ephemeral_storage_limit_overwrite_max_allowed`       | The maximum amount that the ephemeral storage limit for the build pod can be overwritten. When empty, it disables the ephemeral storage limit overwrite feature. |
+| `pod_ephemeral_storage_request`                           | The ephemeral storage request given to the build pod. |
+| `pod_ephemeral_storage_request_overwrite_max_allowed`     | The maximum amount that the ephemeral storage request can be overwritten by for the build pod. When empty, it disables the ephemeral storage request overwrite feature. |
 
 ### Other `config.toml` settings
 
@@ -1516,6 +1520,13 @@ setting for that resource. If the maximum overwrite has not been set for a resou
    KUBERNETES_SERVICE_MEMORY_LIMIT: "4Gi"
    KUBERNETES_SERVICE_EPHEMERAL_STORAGE_REQUEST: "512Mi"
    KUBERNETES_SERVICE_EPHEMERAL_STORAGE_LIMIT: "1Gi"
+
+   KUBERNETES_POD_CPU_REQUEST: "4"
+   KUBERNETES_POD_CPU_LIMIT: "8"
+   KUBERNETES_POD_MEMORY_REQUEST: "8Gi"
+   KUBERNETES_POD_MEMORY_LIMIT: "16Gi"
+   KUBERNETES_POD_EPHEMERAL_STORAGE_REQUEST: "1Gi"
+   KUBERNETES_POD_EPHEMERAL_STORAGE_LIMIT: "2Gi"
 ```
 
 ### Define a list of services

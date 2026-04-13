@@ -91,6 +91,12 @@ const (
 	// PodMemoryRequestOverwriteVariableValue is the key for the JobVariable containing user overwritten pod memory
 	// request
 	PodMemoryRequestOverwriteVariableValue = "KUBERNETES_POD_MEMORY_REQUEST"
+	// PodEphemeralStorageLimitOverwriteVariableValue is the key for the JobVariable containing user overwritten pod
+	// ephemeral storage limit
+	PodEphemeralStorageLimitOverwriteVariableValue = "KUBERNETES_POD_EPHEMERAL_STORAGE_LIMIT"
+	// PodEphemeralStorageRequestOverwriteVariableValue is the key for the JobVariable containing user overwritten pod
+	// ephemeral storage request
+	PodEphemeralStorageRequestOverwriteVariableValue = "KUBERNETES_POD_EPHEMERAL_STORAGE_REQUEST"
 )
 
 type overwriteTooHighError struct {
@@ -543,13 +549,13 @@ func (o *overwrites) evaluateMaxPodResourcesOverwrite(
 		"PodEphemeralStorageRequest",
 		config.PodCPURequest,
 		config.PodMemoryRequest,
-		"",
+		config.PodEphemeralStorageRequest,
 		config.PodCPURequestOverwriteMaxAllowed,
 		config.PodMemoryRequestOverwriteMaxAllowed,
-		"",
+		config.PodEphemeralStorageRequestOverwriteMaxAllowed,
 		variables.Value(PodCPURequestOverwriteVariableValue),
 		variables.Value(PodMemoryRequestOverwriteVariableValue),
-		"",
+		variables.Value(PodEphemeralStorageRequestOverwriteVariableValue),
 		logger,
 	)
 	if err != nil {
@@ -562,13 +568,13 @@ func (o *overwrites) evaluateMaxPodResourcesOverwrite(
 		"PodEphemeralStorageLimit",
 		config.PodCPULimit,
 		config.PodMemoryLimit,
-		"",
+		config.PodEphemeralStorageLimit,
 		config.PodCPULimitOverwriteMaxAllowed,
 		config.PodMemoryLimitOverwriteMaxAllowed,
-		"",
+		config.PodEphemeralStorageLimitOverwriteMaxAllowed,
 		variables.Value(PodCPULimitOverwriteVariableValue),
 		variables.Value(PodMemoryLimitOverwriteVariableValue),
-		"",
+		variables.Value(PodEphemeralStorageLimitOverwriteVariableValue),
 		logger,
 	)
 	if err != nil {

@@ -81,10 +81,12 @@ func TestOverwrites(t *testing.T) {
 		HelperMemoryRequestOverwriteVariableValue           string
 		HelperEphemeralStorageRequestOverwriteVariableValue string
 
-		PodCPULimitOverwriteVariableValue      string
-		PodMemoryLimitOverwriteVariableValue   string
-		PodCPURequestOverwriteVariableValue    string
-		PodMemoryRequestOverwriteVariableValue string
+		PodCPULimitOverwriteVariableValue                string
+		PodMemoryLimitOverwriteVariableValue              string
+		PodEphemeralStorageLimitOverwriteVariableValue    string
+		PodCPURequestOverwriteVariableValue               string
+		PodMemoryRequestOverwriteVariableValue            string
+		PodEphemeralStorageRequestOverwriteVariableValue  string
 	}{
 		{
 			Name:   "Empty Configuration",
@@ -171,10 +173,14 @@ func TestOverwrites(t *testing.T) {
 				PodCPULimitOverwriteMaxAllowed:                    "6",
 				PodMemoryLimit:                                    "6Gi",
 				PodMemoryLimitOverwriteMaxAllowed:                 "15Gi",
+				PodEphemeralStorageLimit:                          "10Gi",
+				PodEphemeralStorageLimitOverwriteMaxAllowed:       "50Gi",
 				PodCPURequest:                                     "2",
 				PodCPURequestOverwriteMaxAllowed:                  "3.5",
 				PodMemoryRequest:                                  "3.5Gi",
 				PodMemoryRequestOverwriteMaxAllowed:               "9Gi",
+				PodEphemeralStorageRequest:                        "8Gi",
+				PodEphemeralStorageRequestOverwriteMaxAllowed:     "40Gi",
 			},
 			NamespaceOverwriteVariableValue:      "my_namespace",
 			ServiceAccountOverwriteVariableValue: "my_service_account",
@@ -220,8 +226,10 @@ func TestOverwrites(t *testing.T) {
 			HelperEphemeralStorageRequestOverwriteVariableValue:  "96Mi",
 			PodCPULimitOverwriteVariableValue:                    "4.5",
 			PodMemoryLimitOverwriteVariableValue:                 "14Gi",
+			PodEphemeralStorageLimitOverwriteVariableValue:       "20Gi",
 			PodCPURequestOverwriteVariableValue:                  "3",
 			PodMemoryRequestOverwriteVariableValue:               "6Gi",
+			PodEphemeralStorageRequestOverwriteVariableValue:     "15Gi",
 			Expected: &overwrites{
 				namespace:      "my_namespace",
 				serviceAccount: "my_service_account",
@@ -262,8 +270,8 @@ func TestOverwrites(t *testing.T) {
 				serviceRequests: mustCreateResourceList(t, "198m", "10Mi", "110Mi"),
 				helperLimits:    mustCreateResourceList(t, "105m", "202Mi", "303Mi"),
 				helperRequests:  mustCreateResourceList(t, "4.5m", "84Mi", "96Mi"),
-				podLimits:       mustCreateResourceList(t, "4.5", "14Gi", ""),
-				podRequests:     mustCreateResourceList(t, "3", "6Gi", ""),
+				podLimits:       mustCreateResourceList(t, "4.5", "14Gi", "20Gi"),
+				podRequests:     mustCreateResourceList(t, "3", "6Gi", "15Gi"),
 			},
 		},
 		{
@@ -309,8 +317,10 @@ func TestOverwrites(t *testing.T) {
 				HelperEphemeralStorageRequest:  "38Mi",
 				PodCPULimit:                    "2",
 				PodMemoryLimit:                 "6Gi",
+				PodEphemeralStorageLimit:       "5Gi",
 				PodCPURequest:                  "1.5",
 				PodMemoryRequest:               "4Gi",
+				PodEphemeralStorageRequest:     "3Gi",
 			},
 			NamespaceOverwriteVariableValue:      "another_namespace",
 			ServiceAccountOverwriteVariableValue: "another_service_account",
@@ -352,8 +362,10 @@ func TestOverwrites(t *testing.T) {
 			HelperEphemeralStorageRequestOverwriteVariableValue:  "13Gi",
 			PodCPULimitOverwriteVariableValue:                    "4.5",
 			PodMemoryLimitOverwriteVariableValue:                 "14Gi",
+			PodEphemeralStorageLimitOverwriteVariableValue:       "10Gi",
 			PodCPURequestOverwriteVariableValue:                  "3",
 			PodMemoryRequestOverwriteVariableValue:               "6Gi",
+			PodEphemeralStorageRequestOverwriteVariableValue:     "8Gi",
 			Expected: &overwrites{
 				namespace:      "my_namespace",
 				serviceAccount: "my_service_account",
@@ -381,8 +393,8 @@ func TestOverwrites(t *testing.T) {
 				serviceRequests: mustCreateResourceList(t, "99m", "5Mi", "10Mi"),
 				helperLimits:    mustCreateResourceList(t, "50m", "100Mi", "200Mi"),
 				helperRequests:  mustCreateResourceList(t, "0.5m", "42Mi", "38Mi"),
-				podLimits:       mustCreateResourceList(t, "2", "6Gi", ""),
-				podRequests:     mustCreateResourceList(t, "1.5", "4Gi", ""),
+				podLimits:       mustCreateResourceList(t, "2", "6Gi", "5Gi"),
+				podRequests:     mustCreateResourceList(t, "1.5", "4Gi", "3Gi"),
 			},
 		},
 		{
@@ -632,6 +644,8 @@ func TestOverwrites(t *testing.T) {
 					PodCPURequestOverwriteVariableValue:                  test.PodCPURequestOverwriteVariableValue,
 					PodMemoryLimitOverwriteVariableValue:                 test.PodMemoryLimitOverwriteVariableValue,
 					PodMemoryRequestOverwriteVariableValue:               test.PodMemoryRequestOverwriteVariableValue,
+					PodEphemeralStorageLimitOverwriteVariableValue:       test.PodEphemeralStorageLimitOverwriteVariableValue,
+					PodEphemeralStorageRequestOverwriteVariableValue:     test.PodEphemeralStorageRequestOverwriteVariableValue,
 				},
 				test.NodeSelectorOverwriteValues,
 				test.NodeTolerationsOverwriteValues,
