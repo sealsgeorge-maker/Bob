@@ -369,7 +369,7 @@ var flags = []FeatureFlag{
 	},
 	{
 		Name:         GitURLsWithoutTokens,
-		DefaultValue: false,
+		DefaultValue: true,
 		Deprecated:   false,
 		Description: "When enabled, GitLab Runner doesn't embed the job token anywhere during Git configuration or command " +
 			"execution. Instead, it sets up a Git credential helper that uses the environment variable to obtain the job token. " +
