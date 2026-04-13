@@ -902,6 +902,50 @@ type KubernetesNFS struct {
 	ReadOnly  bool   `toml:"read_only,omitempty" description:"If this volume should be mounted read only"`
 }
 
+func (n *KubernetesNFS) UnmarshalTOML(data any) error {
+	m, ok := data.(map[string]interface{})
+	if !ok {
+		return fmt.Errorf("nfs volume: expected a table, got %T", data)
+	}
+
+	if v, ok := m["name"].(string); ok {
+		n.Name = v
+	}
+	if v, ok := m["mount_path"].(string); ok {
+		n.MountPath = v
+	}
+	if v, ok := m["sub_path"].(string); ok {
+		n.SubPath = v
+	}
+	if v, ok := m["server"].(string); ok {
+		n.Server = v
+	}
+	if v, ok := m["path"].(string); ok {
+		n.Path = v
+	}
+	if v, ok := m["read_only"].(bool); ok {
+		n.ReadOnly = v
+	}
+
+	var missing []string
+	if n.Name == "" {
+		missing = append(missing, "name")
+	}
+	if n.MountPath == "" {
+		missing = append(missing, "mount_path")
+	}
+	if n.Server == "" {
+		missing = append(missing, "server")
+	}
+	if n.Path == "" {
+		missing = append(missing, "path")
+	}
+	if len(missing) > 0 {
+		return fmt.Errorf("nfs volume: missing required fields: %s", strings.Join(missing, ", "))
+	}
+	return nil
+}
+
 type KubernetesSeccompProfile struct {
 	Type             string `toml:"type,omitempty" json:",omitempty" long:"type" env:"@TYPE" description:"The seccomp profile type. Valid values: RuntimeDefault, Localhost, Unconfined"`
 	LocalhostProfile string `toml:"localhost_profile,omitempty" json:",omitempty" long:"localhost-profile" env:"@LOCALHOST_PROFILE" description:"The path to a seccomp profile on the node. Required when type is Localhost"`
