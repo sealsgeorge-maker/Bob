@@ -103,6 +103,7 @@ func TestPodWatcher(t *testing.T) {
 					assert.NoError(t, err, "(try %d) deleting pod")
 				}
 
+				time.Sleep(5 *time.Second)
 				podErr := waitForError(podErrors)
 				if test.expectedErrMsg == "" {
 					assert.NoError(t, podErr, "(try %d) not to receive an error from the pod watcher", try)
