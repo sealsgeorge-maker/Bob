@@ -60,7 +60,7 @@ code_quality:
     # Use GOCACHE instead of GOLANGCI_LINT_CACHE
     # to avoid [false lint positives](https://gitlab.com/gitlab-org/gitlab-runner/-/merge_requests/2187#note_373008672)
     - .go-cache
-  image: registry.gitlab.com/gitlab-org/ci-cd/runner-tools/runner-linters:${GOLANGLINT_VERSION}-go${GO_VERSION}
+  image: $RUNNER_LINTERS_IMAGE
   needs: []
   allow_failure: true
   variables:
@@ -90,7 +90,7 @@ shell:lint:
     - .rules:merge_request_pipelines:no_docs
     - .no_cache_and_dependencies
     - .kubernetes runner
-  image: registry.gitlab.com/gitlab-org/ci-cd/runner-tools/runner-linters:${GOLANGLINT_VERSION}-go${GO_VERSION}
+  image: $RUNNER_LINTERS_IMAGE
   needs: []
   allow_failure: true
   script:
