@@ -100,6 +100,7 @@ help:
 	# make test - run project tests
 	# make lint - run code quality analysis
 	# make lint-docs - run documentation linting
+	# make lint-shell - run shell script linting
 	#
 	# Deployment commands:
 	# make deps - install all dependencies
