@@ -2033,6 +2033,39 @@ func (_c *MockJobTrace_SetSupportedFailureReasonMapper_Call) RunAndReturn(run fu
 	return _c
 }
 
+// Suspend provides a mock function for the type MockJobTrace
+func (_mock *MockJobTrace) Suspend(resumeKey string) {
+	_mock.Called(resumeKey)
+}
+
+// MockJobTrace_Suspend_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'Suspend'
+type MockJobTrace_Suspend_Call struct {
+	*mock.Call
+}
+
+// Suspend is a helper method to define mock.On call
+//   - resumeKey string
+func (_e *MockJobTrace_Expecter) Suspend(resumeKey interface{}) *MockJobTrace_Suspend_Call {
+	return &MockJobTrace_Suspend_Call{Call: _e.mock.On("Suspend", resumeKey)}
+}
+
+func (_c *MockJobTrace_Suspend_Call) Run(run func(resumeKey string)) *MockJobTrace_Suspend_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		run(args[0].(string))
+	})
+	return _c
+}
+
+func (_c *MockJobTrace_Suspend_Call) Return() *MockJobTrace_Suspend_Call {
+	_c.Call.Return()
+	return _c
+}
+
+func (_c *MockJobTrace_Suspend_Call) RunAndReturn(run func(string)) *MockJobTrace_Suspend_Call {
+	_c.Run(run)
+	return _c
+}
+
 // Success provides a mock function for the type MockJobTrace
 func (_mock *MockJobTrace) Success() error {
 	ret := _mock.Called()

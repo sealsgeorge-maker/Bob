@@ -394,6 +394,12 @@ type PolicyOptions struct {
 	VariableOverrideExceptions []string `json:"policy_variables_override_exceptions,omitempty"`
 }
 
+type SuspendOptions struct {
+	SuspendOnSuccess bool   `json:"suspend_on_success,omitempty"`
+	SuspendOnFailure bool   `json:"suspend_on_failure,omitempty"`
+	EnvironmentKey   string `json:"environment_key,omitempty"`
+}
+
 type Cache struct {
 	Key          string            `json:"key" inputs:"expand"`
 	Untracked    bool              `json:"untracked"`
@@ -520,7 +526,8 @@ type Job struct {
 	Secrets       Secrets        `json:"secrets,omitempty"`
 	Hooks         Hooks          `json:"hooks,omitempty"`
 	Run           Run            `json:"run,omitempty"`
-	PolicyOptions PolicyOptions  `json:"policy_options,omitempty"`
+	PolicyOptions  PolicyOptions  `json:"policy_options,omitempty"`
+	SuspendOptions SuspendOptions `json:"suspend_options,omitempty"`
 
 	TLSData TLSData `json:"-"`
 

@@ -475,6 +475,10 @@ func (c *clientJobTrace) setupLogLimit() {
 	c.buffer.SetLimit(bytesLimit)
 }
 
+func (c *clientJobTrace) Suspend(resumeKey string) {
+	c.log.WithField("resume_key", resumeKey).Info("Job environment suspended")
+}
+
 func (c *clientJobTrace) SetDebugModeEnabled(isEnabled bool) {
 	c.debugModeEnabled = isEnabled
 }

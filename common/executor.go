@@ -89,6 +89,38 @@ type Executor interface {
 	SetCurrentStage(stage ExecutorStage)
 }
 
+// BuildContainerIDProvider is an optional interface for executors that run
+// jobs in a Docker container and can provide the container ID.
+type BuildContainerIDProvider interface {
+	GetBuildContainerID() string
+}
+
+// ExecutorResumeData carries inner executor state across a suspend/resume cycle.
+// Implemented by each executor that supports suspension (Docker, Instance, etc.).
+type ExecutorResumeData interface {
+	Marshal() map[string]string
+}
+
+// ResumeKey is the full resume key composed by a provider (autoscaler, kubernetes, etc.).
+type ResumeKey interface {
+	String() string
+}
+
+// SuspendableExecutor is implemented by inner executors that need to
+// prepare their workload for suspension and restore it after resume.
+type SuspendableExecutor interface {
+	// Suspend prepares the executor's workload for instance suspension.
+	// Returns ExecutorResumeData carrying state needed to restore the workload.
+	Suspend(ctx context.Context) (ExecutorResumeData, error)
+
+	// UnmarshalResumeData reconstructs typed resume data from parsed key-value fields.
+	UnmarshalResumeData(fields map[string]string) (ExecutorResumeData, error)
+
+	// Resume restores the executor's workload after instance resumption.
+	Resume(ctx context.Context, data ExecutorResumeData) error
+}
+
+
 var ExecutorStepRunnerConnectNotSupported = fmt.Errorf("executor does not support step-runner connect")
 
 type ManagedExecutorProvider interface {

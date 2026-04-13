@@ -145,7 +145,18 @@ type Build struct {
 	ExecutorFeatures FeaturesInfo     `json:"-" yaml:"-"`
 	ExecutorProvider ExecutorProvider `json:"-" yaml:"-"`
 
+	// Trace is the job trace used for this build, set during Run().
+	// It is accessible to executor providers (e.g. for suspend/resume).
+	Trace JobTrace `json:"-" yaml:"-"`
+
 	SafeDirectoryCheckout bool `json:"-" yaml:"-"`
+
+	// SkipGitFetch is set by executors that resume a suspended environment.
+	// When true, executePrepareScripts skips BuildStageGetSources to preserve
+	// the working directory from the previous job. This field is specific to
+	// the autoscaler executor's suspend/resume flow but lives on Build because
+	// the git-fetch decision is made in the common build pipeline, not the executor.
+	SkipGitFetch bool `json:"-" yaml:"-"`
 
 	// Unique ID for all running builds on this runner
 	RunnerID int `json:"runner_id"`
@@ -781,16 +792,24 @@ func (b *Build) executePrepareScripts(ctx context.Context, executor Executor) (e
 		), false
 	}
 
-	err = b.attemptExecuteStage(ctx, BuildStageGetSources, executor, b.GetGetSourcesAttempts(), func(attempt int) error {
-		if attempt == 1 {
-			// If GetSources fails we delete all tracked and untracked files. This is
-			// because Git's submodule support has various bugs that cause fetches to
-			// fail if submodules have changed.
-			return b.executeStage(ctx, BuildStageClearWorktree, executor)
-		}
+	// Skip source fetching when resuming a suspended environment. The executor sets
+	// SkipGitFetch during Prepare (e.g. autoscaler's prepareResume). The working
+	// directory is preserved on disk from the previous job. Running git checkout
+	// would remove untracked files and defeat the purpose of suspend/resume.
+	if b.SkipGitFetch {
+		b.Log().Infoln("Skipping source fetching — resuming suspended environment")
+	} else {
+		err = b.attemptExecuteStage(ctx, BuildStageGetSources, executor, b.GetGetSourcesAttempts(), func(attempt int) error {
+			if attempt == 1 {
+				// If GetSources fails we delete all tracked and untracked files. This is
+				// because Git's submodule support has various bugs that cause fetches to
+				// fail if submodules have changed.
+				return b.executeStage(ctx, BuildStageClearWorktree, executor)
+			}
 
-		return nil
-	})
+			return nil
+		})
+	}
 
 	if err == nil {
 		err = b.attemptExecuteStage(ctx, BuildStageRestoreCache, executor, b.GetRestoreCacheAttempts(), nil)
@@ -1309,6 +1328,7 @@ func (b *Build) CurrentExecutorStage() ExecutorStage {
 }
 
 func (b *Build) Run(globalConfig *Config, trace JobTrace) (err error) {
+	b.Trace = trace
 	b.setCurrentState(BuildRunStatePending)
 
 	// These defers are ordered because runBuild could panic and the recover needs to handle that panic.
