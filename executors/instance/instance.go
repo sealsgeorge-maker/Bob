@@ -1,6 +1,7 @@
 package instance
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"strings"
@@ -10,6 +11,8 @@ import (
 	"gitlab.com/gitlab-org/gitlab-runner/executors"
 	"gitlab.com/gitlab-org/gitlab-runner/executors/internal/autoscaler"
 )
+
+var _ common.SuspendableExecutor = (*executor)(nil)
 
 type executor struct {
 	executors.AbstractExecutor
@@ -85,6 +88,26 @@ func (e *executor) Run(cmd common.ExecutorCommand) error {
 		Stdout:  stdout,
 		Stderr:  stderr,
 	})
+}
+
+// InstanceResumeData carries Instance executor state across suspend/resume.
+// TODO: When nesting support is added, include the nested VM ID.
+type InstanceResumeData struct{}
+
+func (d *InstanceResumeData) Marshal() map[string]string {
+	return map[string]string{}
+}
+
+func (e *executor) Suspend(_ context.Context) (common.ExecutorResumeData, error) {
+	return &InstanceResumeData{}, nil
+}
+
+func (e *executor) UnmarshalResumeData(_ map[string]string) (common.ExecutorResumeData, error) {
+	return &InstanceResumeData{}, nil
+}
+
+func (e *executor) Resume(_ context.Context, _ common.ExecutorResumeData) error {
+	return nil
 }
 
 func (e *executor) Cleanup() {

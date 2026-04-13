@@ -306,20 +306,73 @@ func (p *provider) Acquire(config *common.RunnerConfig) (common.ExecutorData, er
 	return newAcquisitionRef(key, p.cfg.MapJobImageToVMImage), nil
 }
 
+func shouldSuspend(build *common.Build, jobState common.BuildRuntimeState) bool {
+	if !build.IsFeatureFlagOn(featureflags.SuspendableEnvironments) {
+		return false
+	}
+	switch jobState {
+	case common.BuildRunRuntimeSuccess:
+		return build.Job.SuspendOptions.SuspendOnSuccess
+	case common.BuildRunRuntimeFailed:
+		return build.Job.SuspendOptions.SuspendOnFailure
+	default:
+		return false // Canceled, Timedout, Terminated — never suspend
+	}
+}
+
+func getResumeKey(build *common.Build) string {
+	if !build.IsFeatureFlagOn(featureflags.SuspendableEnvironments) {
+		return ""
+	}
+	return build.Job.SuspendOptions.EnvironmentKey
+}
+
+func (p *provider) Suspend(config *common.RunnerConfig, ref *acquisitionRef, trace common.JobTrace, execData common.ExecutorResumeData) {
+	buildLog := logrus.NewEntry(logrus.StandardLogger())
+	if ref.build != nil {
+		buildLog = ref.build.Log()
+	}
+
+	scaler := p.getRunnerTaskscaler(config)
+	if scaler == nil {
+		buildLog.Error("Cannot suspend: taskscaler not initialized")
+		return
+	}
+
+	if err := scaler.Suspend(ref.key); err != nil {
+		buildLog.WithError(err).Error("Failed to suspend acquisition, releasing instead")
+		fmt.Fprintf(trace, "\nWARNING: Failed to suspend environment: %v — instance released\n", err)
+		scaler.Release(ref.key)
+		return
+	}
+
+	rk := &AutoscalerResumeKey{
+		RunnerID:       helpers.ShortenToken(config.Token),
+		AcquisitionKey: ref.key,
+		ExecutorData:   execData,
+	}
+	trace.Suspend(rk.String())
+}
+
 func (p *provider) Release(config *common.RunnerConfig, data common.ExecutorData) {
 	acqRef, ok := data.(*acquisitionRef)
 	if !ok {
 		return
 	}
 
-	if acqRef.acq != nil {
-		p.getRunnerTaskscaler(config).Release(acqRef.key)
-		logrus.WithField("key", acqRef.key).Trace("Released capacity...")
-		acqRef.acq = nil
+	scaler := p.getRunnerTaskscaler(config)
+	if scaler == nil {
+		logrus.WithField("key", acqRef.key).Warn("Cannot release/unreserve: taskscaler not initialized")
 		return
 	}
 
-	p.getRunnerTaskscaler(config).Unreserve(acqRef.key)
+	if acqRef.acq != nil {
+		scaler.Release(acqRef.key)
+		logrus.WithField("key", acqRef.key).Trace("Released capacity...")
+		return
+	}
+
+	scaler.Unreserve(acqRef.key)
 	logrus.WithField("key", acqRef.key).Trace("Unreserved capacity...")
 }
 

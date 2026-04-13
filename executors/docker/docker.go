@@ -125,6 +125,54 @@ type executor struct {
 	logConfig container.LogConfig
 }
 
+// GetBuildContainerID implements common.BuildContainerIDProvider.
+func (e *executor) GetBuildContainerID() string {
+	return e.buildContainerID
+}
+
+var _ common.SuspendableExecutor = (*executor)(nil)
+
+// DockerResumeData carries Docker-specific state across suspend/resume.
+type DockerResumeData struct {
+	ContainerID string
+}
+
+func (d *DockerResumeData) Marshal() map[string]string {
+	return map[string]string{"container-id": d.ContainerID}
+}
+
+func (e *executor) Suspend(ctx context.Context) (common.ExecutorResumeData, error) {
+	if e.buildContainerID == "" {
+		return nil, fmt.Errorf("no build container ID captured")
+	}
+
+	timeout := 30
+	if err := e.dockerConn.ContainerStop(ctx, e.buildContainerID, container.StopOptions{Timeout: &timeout}); err != nil {
+		return nil, fmt.Errorf("stopping container %s: %w", e.buildContainerID, err)
+	}
+
+	return &DockerResumeData{ContainerID: e.buildContainerID}, nil
+}
+
+func (e *executor) UnmarshalResumeData(fields map[string]string) (common.ExecutorResumeData, error) {
+	id := fields["container-id"]
+	if id == "" {
+		return nil, fmt.Errorf("resume data missing container-id")
+	}
+	return &DockerResumeData{ContainerID: id}, nil
+}
+
+func (e *executor) Resume(ctx context.Context, data common.ExecutorResumeData) error {
+	if data == nil {
+		return fmt.Errorf("resume data is nil")
+	}
+	d, ok := data.(*DockerResumeData)
+	if !ok {
+		return fmt.Errorf("unexpected resume data type: %T", data)
+	}
+	return e.dockerConn.ContainerStart(ctx, d.ContainerID, container.StartOptions{})
+}
+
 type dockerConnector func(ctx context.Context, options common.ExecutorPrepareOptions, executor *executor) error
 
 func (dc dockerConnector) Connect(ctx context.Context, options common.ExecutorPrepareOptions, executor *executor) error {

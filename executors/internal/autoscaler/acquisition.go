@@ -39,6 +39,8 @@ type acquisitionRef struct {
 
 	mapJobImageToVMImage bool
 
+	build *common.Build
+
 	// test hooks
 	dialAcquisitionInstance connector.DialFn
 	dialTunnel              connector.DialFn
