@@ -100,6 +100,7 @@ help:
 	# make test - run project tests
 	# make lint - run code quality analysis
 	# make lint-docs - run documentation linting
+	# make lint-shell - run shell script linting
 	#
 	# Deployment commands:
 	# make deps - install all dependencies
@@ -155,6 +156,14 @@ format-ci-yaml:
 .PHONY: lint-ci-yaml
 lint-ci-yaml:
 	prettier --check ".gitlab/ci/**/*.{yml,yaml}" --log-level warn
+
+.PHONY: lint-shell
+lint-shell:
+	@# Find all shell scripts by checking the shebang on the first line of each
+	@# tracked file, then execute shellcheck against them.
+	@git ls-files | while IFS= read -r f; do \
+		head -1 "$$f" 2>/dev/null | grep -qE '^#!.*(bash|[^a-z]sh)' && echo "$$f"; \
+	done | xargs shellcheck -x
 
 .PHONY: test
 test: development_setup simple-test
