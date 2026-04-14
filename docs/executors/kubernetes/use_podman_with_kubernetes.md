@@ -90,6 +90,9 @@ To run Podman as a non-root user with non-root container processes:
          run_as_user = 1000
    ```
 
+You can also enable feature flags to adjust runner behavior for your environment. For more information,
+see [available feature flags](../../configuration/feature-flags.md#available-feature-flags).
+
 If the jobs pass as expected, the job log should look like in the following example:
 
 ```shell
