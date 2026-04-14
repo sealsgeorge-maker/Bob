@@ -37,6 +37,9 @@ To run Podman as a non-root user with non-root container processes:
        - podman build . -t playground-bis:testing
    ```
 
+   You can also enable feature flags to adjust runner behavior for your environment. For more information,
+   see [available feature flags](../../configuration/feature-flags.md#available-feature-flags).
+
 1. Set the default `user_id` to `1000` by adding the following configurations to your `config.toml` file:
 
    ```ini
@@ -89,9 +92,6 @@ To run Podman as a non-root user with non-root container processes:
        [runners.kubernetes.build_container_security_context]
          run_as_user = 1000
    ```
-
-You can also enable feature flags to adjust runner behavior for your environment. For more information,
-see [available feature flags](../../configuration/feature-flags.md#available-feature-flags).
 
 If the jobs pass as expected, the job log should look like in the following example:
 
@@ -248,6 +248,9 @@ To achieve this:
              hostPath:
                path: /var/lib/kubelet/device-plugins
    ```
+
+   You can also enable feature flags to adjust runner behavior for your environment. For more information,
+   see [available feature flags](../../configuration/feature-flags.md#available-feature-flags).
 
 1. Configure the `config.toml` to install GitLab Runner on the cluster.
 
