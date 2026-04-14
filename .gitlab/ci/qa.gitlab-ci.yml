@@ -93,8 +93,17 @@ shell:lint:
   image: $RUNNER_LINTERS_IMAGE
   needs: []
   allow_failure: true
+  variables:
+    SHELLCHECK_REPORT_FILE: gl-shellcheck-report.json
   script:
-    - make lint-shell
+    - make lint-shell-report
+  artifacts:
+    reports:
+      codequality: ${SHELLCHECK_REPORT_FILE}
+    paths:
+      - ${SHELLCHECK_REPORT_FILE}
+    when: always
+    expire_in: 7d
 
 mage tests:
   extends:
