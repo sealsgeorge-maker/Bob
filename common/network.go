@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"io"
+	"net/url"
 	"time"
 
 	"gitlab.com/gitlab-org/gitlab-runner/common/spec"
@@ -319,6 +320,14 @@ func (j *JobCredentials) GetTLSKeyFile() string {
 
 func (j *JobCredentials) GetToken() string {
 	return j.Token
+}
+
+func (j *JobCredentials) GetGitLabHost() string {
+	parsedURL, err := url.Parse(j.URL)
+	if err != nil {
+		return ""
+	}
+	return parsedURL.Host
 }
 
 type UpdateJobInfo struct {

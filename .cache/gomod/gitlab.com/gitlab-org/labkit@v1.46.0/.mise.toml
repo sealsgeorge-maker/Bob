@@ -1,0 +1,26 @@
+[settings]
+legacy_version_file = false
+
+[tools]
+# Please continue to use `.tool-versions` to specify tool versions, rather than adding them directly here.
+
+[plugins]
+# Use this section to configure the source of any custom mise/asdf plugin
+
+[tasks.lint]
+description = "runs golangci-lint"
+run = '''
+golangci-lint run --timeout 5m
+'''
+
+[tasks.tidy]
+description = "runs go mod tidy"
+run = "go mod tidy"
+
+[tasks.test]
+description = "runs all tests"
+run = "go test -race -v ./..."
+
+[tasks.run-test]
+description = "runs a single test by name - mise run-test TestName"
+run = 'go test -v ./... -run ^{{arg(name="test")}}$'

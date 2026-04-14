@@ -1,0 +1,8 @@
+go 1.25.0
+
+use (
+	.
+	./.gitlab/steps/create_gitlab_release
+	./.gitlab/steps/upload_to_package_registry
+	./pkg/testutil/oci
+)
