@@ -249,9 +249,6 @@ To achieve this:
                path: /var/lib/kubelet/device-plugins
    ```
 
-   You can also enable feature flags to adjust runner behavior for your environment. For more information,
-   see [available feature flags](../../configuration/feature-flags.md#available-feature-flags).
-
 1. Configure the `config.toml` to install GitLab Runner on the cluster.
 
    - Set the job Pod to run as a `root` user with the `--privileged` flag set to `false`:
@@ -327,6 +324,9 @@ To achieve this:
      script:
        - podman build . -t playground-bis:testing
    ```
+
+   You can also enable feature flags to adjust runner behavior for your environment. For more information,
+   see [available feature flags](../../configuration/feature-flags.md#available-feature-flags).
 
 The job runs `podman build`, which should complete successfully.
 
