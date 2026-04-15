@@ -154,11 +154,7 @@ func newDockerTunnel(
 	env common.ExecutorData,
 	logger buildlogger.Logger,
 ) (*dockerTunnel, error) {
-	// Start with TLS options if TLS verification is enabled
 	opts := []client.Opt{}
-	if creds.TLSVerify {
-		opts = append(opts, docker.WithCustomTLSClientConfig(creds))
-	}
 
 	if environment, ok := env.(executors.Environment); ok {
 		tc, err := environment.Prepare(ctx, logger, options)
@@ -176,6 +172,12 @@ func newDockerTunnel(
 			creds.Host = internalFakeTunnelHostname
 		}
 
+		// ONLY apply TLS for TCP-based connections where it makes sense
+		// Skip TLS for local socket tunnels (unix, npipe, dial-stdio)
+		if creds.TLSVerify && scheme != "unix" && scheme != "npipe" && scheme != "dial-stdio" {
+			opts = append(opts, docker.WithCustomTLSClientConfig(creds))
+		}
+
 		opts = append(opts, client.WithDialContext(dialer))
 
 		return &dockerTunnel{
@@ -183,6 +185,11 @@ func newDockerTunnel(
 			opts:   opts,
 			creds:  creds,
 		}, nil
+	}
+
+	// For local (non-tunneled) connections, apply TLS if enabled
+	if creds.TLSVerify {
+		opts = append(opts, docker.WithCustomTLSClientConfig(creds))
 	}
 
 	return &dockerTunnel{client: nil, opts: opts, creds: creds}, nil
