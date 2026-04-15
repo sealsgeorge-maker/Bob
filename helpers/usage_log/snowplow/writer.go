@@ -24,8 +24,7 @@ type Writer struct {
 func New(collectorURI string, o ...Option) (*Writer, error) {
 	opts := setupOptions(collectorURI, o...)
 
-	emitterOpts := make([]labkitsnowplow.EmitterOption, 0, len(opts.EmitterOptions)+2)
-	emitterOpts = append(emitterOpts, opts.EmitterOptions...)
+	var emitterOpts []labkitsnowplow.EmitterOption
 
 	if opts.Callback != nil {
 		emitterOpts = append(emitterOpts, labkitsnowplow.WithCallback(opts.Callback))

@@ -24,8 +24,7 @@ type options struct {
 	// Useful for static fields like runner_type, job_environment_*, etc.
 	Metadata map[string]string
 
-	EmitterOptions []labkitsnowplow.EmitterOption
-	OIDCOptions    []oidc.Option
+	OIDCOptions []oidc.Option
 	EnableOIDC     bool
 
 	// Callback is called after each send loop with aggregated results.
