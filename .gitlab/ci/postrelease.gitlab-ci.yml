@@ -72,7 +72,7 @@ package test variables:
     - rm -f package_test_vars.env
     - echo "export RUNNER_FROM_VERSION=\"$(git tag | sort -rV | sed "1q;d" | cut -c2-)\"" >> package_test_vars.env
     - echo "export RUNNER_FROM_BRANCH=\"gitlab-runner\"" >> package_test_vars.env
-    - echo "export RUNNER_TO_VERSION=\"$(ci/version)\"" >> package_test_vars.env
+    - echo "export RUNNER_TO_VERSION=\"$(ci/version.sh)\"" >> package_test_vars.env
     - echo "export RUNNER_TO_BRANCH=\"unstable\"" >> package_test_vars.env
 
 trigger runner package tests:

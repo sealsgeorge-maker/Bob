@@ -82,7 +82,7 @@ out/helper-images:
 .PHONY: prebuilt-helper-images
 prebuilt-helper-images: ALPINE_DEFAULT_VERSION="-latest"
 prebuilt-helper-images:
-	@find out/helper-images -maxdepth 1 -name "*.tar" | parallel -j$(shell nproc) './ci/prebuilt_helper_image {}'
+	@find out/helper-images -maxdepth 1 -name "*.tar" | parallel -j$(shell nproc) './ci/prebuilt_helper_image.sh {}'
 
 	@for file in out/helper-images/prebuilt-alpine$(ALPINE_DEFAULT_VERSION)-*.tar.xz; do \
 		if [ -e "$${file}" ]; then \
