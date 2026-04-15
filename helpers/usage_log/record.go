@@ -5,12 +5,11 @@ import (
 )
 
 type Record struct {
-	UUID             string            `json:"uuid"`
-	Timestamp        time.Time         `json:"timestamp"`
-	Runner           Runner            `json:"runner"`
-	Job              Job               `json:"job"`
-	Labels           map[string]string `json:"labels"`
-	SnowplowMetadata map[string]any    `json:"-"` // billing event metadata for snowplow writer; not serialized to logrotate
+	UUID      string            `json:"uuid"`
+	Timestamp time.Time         `json:"timestamp"`
+	Runner    Runner            `json:"runner"`
+	Job       Job               `json:"job"`
+	Labels    map[string]string `json:"labels"`
 }
 
 type Runner struct {
@@ -21,6 +20,8 @@ type Runner struct {
 }
 
 type Job struct {
+	ID              int64     `json:"id"`
+	Ref             string    `json:"ref"`
 	URL             string    `json:"url"`
 	DurationSeconds float64   `json:"duration_seconds"`
 	Status          string    `json:"status"`

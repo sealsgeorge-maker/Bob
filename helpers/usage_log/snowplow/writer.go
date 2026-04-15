@@ -2,6 +2,7 @@ package snowplow
 
 import (
 	"fmt"
+	"time"
 
 	"github.com/sirupsen/logrus"
 	labkitsnowplow "gitlab.com/gitlab-org/labkit/v2/events/snowplow"
@@ -77,14 +78,18 @@ func (w *Writer) buildBillingInputs(record usage_log.Record) (labkitsnowplow.Bil
 		Quantity:      record.Job.DurationSeconds,
 	}
 
-	// Build metadata: config metadata (static) < record metadata (per-job).
-	metadata := make(map[string]any, len(w.options.Metadata)+len(record.SnowplowMetadata))
+	// Build metadata: config metadata (static), then per-job fields.
+	// TODO: add pipeline_id when it becomes a first-class field on the job payload.
+	metadata := make(map[string]any, len(w.options.Metadata)+6)
 	for k, v := range w.options.Metadata {
 		metadata[k] = v
 	}
-	for k, v := range record.SnowplowMetadata {
-		metadata[k] = v
-	}
+	metadata["job_id"] = record.Job.ID
+	metadata["job_status"] = record.Job.Status
+	metadata["ref"] = record.Job.Ref
+	metadata["started_at"] = record.Job.StartedAt.Format(time.RFC3339Nano)
+	metadata["finished_at"] = record.Job.FinishedAt.Format(time.RFC3339Nano)
+	metadata["executor"] = record.Runner.Executor
 
 	optional := labkitsnowplow.BillingEventOptionalInput{
 		// TODO: subject should be a globally unique runner identifier (UUID)

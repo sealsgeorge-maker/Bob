@@ -112,7 +112,7 @@ func TestWriter_Store(t *testing.T) {
 	assert.Equal(t, "seconds", billingData["unit_of_measure"])
 	assert.Equal(t, "Dedicated", billingData["realm"])
 	assert.Equal(t, float64(123.45), billingData["quantity"])
-	assert.Equal(t, "runner-id", billingData["subject"])
+	assert.Equal(t, "0", billingData["subject"])
 	assert.Equal(t, "dedicated-instance-abc123", billingData["instance_id"])
 	assert.Equal(t, "unique-dedicated-instance-abc123", billingData["unique_instance_id"])
 	assert.Equal(t, float64(42), billingData["project_id"])
@@ -183,7 +183,7 @@ func TestWriter_BuildBillingInputs(t *testing.T) {
 	assert.Equal(t, 123.45, required.Quantity)
 
 	// Verify optional fields
-	assert.Equal(t, "runner-id", optional.Subject)
+	assert.Equal(t, "0", optional.Subject)
 	assert.Equal(t, "dedicated-instance-abc123", optional.InstanceID)
 	assert.Equal(t, "unique-dedicated-instance-abc123", optional.UniqueInstanceID)
 	assert.Equal(t, int64(42), optional.ProjectID)
@@ -191,7 +191,7 @@ func TestWriter_BuildBillingInputs(t *testing.T) {
 	assert.Equal(t, int64(100), optional.RootNamespaceID)
 	assert.Equal(t, int64(1), optional.OrganizationID)
 
-	// Verify metadata from SnowplowMetadata
+	// Verify metadata built by snowplow writer from record fields
 	require.NotNil(t, optional.Metadata)
 	assert.Equal(t, "success", optional.Metadata["job_status"])
 	assert.Equal(t, "docker", optional.Metadata["executor"])
@@ -346,6 +346,8 @@ func testRecord() usage_log.Record {
 			Executor: "docker",
 		},
 		Job: usage_log.Job{
+			ID:              7890123,
+			Ref:             "main",
 			URL:             "https://example.com/job/1",
 			DurationSeconds: 123.45,
 			Status:          "success",
@@ -373,12 +375,6 @@ func testRecord() usage_log.Record {
 		},
 		Labels: map[string]string{
 			"test-label": "test-value",
-		},
-		SnowplowMetadata: map[string]any{
-			"job_status":  "success",
-			"started_at":  "2024-09-23T14:27:45.123Z",
-			"finished_at": "2024-09-23T14:30:45.123Z",
-			"executor":    "docker",
 		},
 	}
 }
