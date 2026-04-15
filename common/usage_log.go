@@ -4,6 +4,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+
 	"gitlab.com/gitlab-org/gitlab-runner/helpers/usage_log"
 )
 

@@ -4,9 +4,10 @@ import (
 	"fmt"
 
 	"github.com/sirupsen/logrus"
-	"gitlab.com/gitlab-org/gitlab-runner/helpers/usage_log"
 	labkitsnowplow "gitlab.com/gitlab-org/labkit/v2/events/snowplow"
 	"gitlab.com/gitlab-org/labkit/v2/events/snowplow/oidc"
+
+	"gitlab.com/gitlab-org/gitlab-runner/helpers/usage_log"
 )
 
 const (
