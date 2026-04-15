@@ -37,6 +37,7 @@
 
 .shell-patterns: &shell-patterns
   - "**/*.sh"
+  - "Makefile*"
   - "packaging/root/usr/share/gitlab-runner/clear-docker-cache"
   - "packaging/root/usr/share/gitlab-runner/post-install"
   - "packaging/root/usr/share/gitlab-runner/pre-remove"
