@@ -88,15 +88,20 @@ func (w *Writer) Store(record usage_log.Record) error {
 		}
 	}
 
-	// TODO: check if we wrote everything
-	_, err = w.f.Write(data)
+	defer func() {
+		go w.cleanup()
+	}()
+
+	n, err := w.f.Write(data)
 	if err != nil {
-		err = fmt.Errorf("%w: %w", usage_log.ErrStoringLog, err)
+		return fmt.Errorf("%w: %w", usage_log.ErrStoringLog, err)
 	}
 
-	go w.cleanup()
+	if n != len(data) {
+		return fmt.Errorf("%w: record partially written: expected %d bytes, wrote %d bytes", usage_log.ErrStoringLog, len(data), n)
+	}
 
-	return err
+	return nil
 }
 
 func (w *Writer) reCreateFile() error {
