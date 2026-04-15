@@ -551,6 +551,11 @@ func (mr *RunCommand) createLogrotateWriter(ulConfig common.UsageLogger) usage_l
 		maxRotationAge = ulConfig.MaxRotationAge //nolint:staticcheck // Fallback to deprecated field
 	}
 
+	labels := ulConfig.Logrotate.Labels
+	if len(labels) == 0 {
+		labels = ulConfig.Labels //nolint:staticcheck // Fallback to deprecated field
+	}
+
 	options := []logrotate.Option{
 		logrotate.WithLogDirectory(logDir),
 	}
@@ -569,10 +574,6 @@ func (mr *RunCommand) createLogrotateWriter(ulConfig common.UsageLogger) usage_l
 		logFields["max_rotation_age"] = *maxRotationAge
 	}
 
-	labels := ulConfig.Logrotate.Labels
-	if len(labels) == 0 {
-		labels = ulConfig.Labels //nolint:staticcheck // Fallback to deprecated field
-	}
 	if len(labels) > 0 {
 		options = append(options, logrotate.WithLabels(labels))
 	}
