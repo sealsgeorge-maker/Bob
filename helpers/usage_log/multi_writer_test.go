@@ -53,9 +53,9 @@ func TestMultiWriter_Store_PartialFailure(t *testing.T) {
 	record := Record{UUID: "test-1"}
 	err := mw.Store(record)
 
-	// First error returned, but w2 still got the record
+	// Error from w1, but w2 still got the record
 	assert.Error(t, err)
-	assert.ErrorIs(t, err, ErrStoringLog)
+	assert.ErrorContains(t, err, "w1 failed")
 	assert.Len(t, w2.records, 1)
 }
 

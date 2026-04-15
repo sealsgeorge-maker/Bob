@@ -1,9 +1,9 @@
 package usage_log
 
-import "fmt"
+import "errors"
 
 // MultiWriter fans out Store calls to multiple writers.
-// Close closes all writers; the first error is returned.
+// Close closes all writers. Errors from all writers are joined.
 type MultiWriter struct {
 	writers []Storage
 }
@@ -13,21 +13,21 @@ func NewMultiWriter(writers ...Storage) *MultiWriter {
 }
 
 func (mw *MultiWriter) Store(record Record) error {
-	var firstErr error
+	var errs []error
 	for _, w := range mw.writers {
-		if err := w.Store(record); err != nil && firstErr == nil {
-			firstErr = fmt.Errorf("%w: %w", ErrStoringLog, err)
+		if err := w.Store(record); err != nil {
+			errs = append(errs, err)
 		}
 	}
-	return firstErr
+	return errors.Join(errs...)
 }
 
 func (mw *MultiWriter) Close() error {
-	var firstErr error
+	var errs []error
 	for _, w := range mw.writers {
-		if err := w.Close(); err != nil && firstErr == nil {
-			firstErr = err
+		if err := w.Close(); err != nil {
+			errs = append(errs, err)
 		}
 	}
-	return firstErr
+	return errors.Join(errs...)
 }
