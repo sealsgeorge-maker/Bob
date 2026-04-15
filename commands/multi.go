@@ -1116,9 +1116,10 @@ func (mr *RunCommand) processBuildOnRunner(
 			record, err := common.UsageLogRecordFrom(runner, build, time.Now())
 			if err != nil {
 				mr.log().WithError(err).Error("Failed to create usage log record")
-			} else {
-				mr.usageLoggerStore(record)
+				return
 			}
+
+			mr.usageLoggerStore(record)
 		}
 	}()
 	if !runner.GetStrictCheckInterval() {
