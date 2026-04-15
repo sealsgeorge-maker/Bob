@@ -20,6 +20,8 @@ type Runner struct {
 }
 
 type Job struct {
+	ID              int64     `json:"id"`
+	Ref             string    `json:"ref"`
 	URL             string    `json:"url"`
 	DurationSeconds float64   `json:"duration_seconds"`
 	Status          string    `json:"status"`
