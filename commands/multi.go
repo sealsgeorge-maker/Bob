@@ -123,7 +123,7 @@ type RunCommand struct {
 
 	sessionServer *session.Server
 
-	usageLogger atomic.Pointer[usage_log.Logger]
+	usageLogger atomic.Value // stores usage_log.Storage
 
 	// abortBuilds is used to abort running builds
 	abortBuilds chan os.Signal
@@ -476,7 +476,8 @@ func (mr *RunCommand) updateLoggingConfiguration() error {
 
 func (mr *RunCommand) reloadUsageLogger() {
 	// Close previous logger, if any.
-	if prev := mr.usageLogger.Swap(nil); prev != nil {
+	if prev, _ := mr.usageLogger.Load().(usage_log.Storage); prev != nil {
+		mr.usageLogger.Store(usage_log.Storage(nil))
 		mr.log().Debug("Closing existing usage logger storage")
 		if err := prev.Close(); err != nil {
 			mr.log().WithError(err).Error("Failed to close existing usage logger storage")
@@ -510,8 +511,7 @@ func (mr *RunCommand) reloadUsageLogger() {
 		writers = append(writers, wf(ulConfig))
 	}
 
-	logger := usage_log.NewLogger(writers...)
-	if logger != nil {
+	if logger := usage_log.NewLogger(writers...); logger != nil {
 		mr.usageLogger.Store(logger)
 	}
 }
@@ -1154,7 +1154,7 @@ func logTerminationError(logger logrus.FieldLogger, name string, err error) {
 }
 
 func (mr *RunCommand) usageLoggerStore(record usage_log.Record) {
-	logger := mr.usageLogger.Load()
+	logger, _ := mr.usageLogger.Load().(usage_log.Storage)
 	if logger == nil {
 		return
 	}
@@ -1552,7 +1552,8 @@ func (mr *RunCommand) abortAllBuilds() {
 }
 
 func (mr *RunCommand) usageLoggerClose() {
-	if prev := mr.usageLogger.Swap(nil); prev != nil {
+	if prev, _ := mr.usageLogger.Load().(usage_log.Storage); prev != nil {
+		mr.usageLogger.Store(usage_log.Storage(nil))
 		if err := prev.Close(); err != nil {
 			mr.log().WithError(err).Error("Closing usage logger")
 		}

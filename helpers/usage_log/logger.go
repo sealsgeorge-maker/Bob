@@ -1,28 +1,15 @@
 package usage_log
 
-// Logger holds one or more writers, selected by config.
-type Logger struct {
-	storage Storage
-}
-
-func NewLogger(writers ...Storage) *Logger {
-	var storage Storage
+// NewLogger returns a Storage that fans out to the given writers.
+// Returns nil if no writers are provided. If only one writer is
+// given, it is returned directly without wrapping.
+func NewLogger(writers ...Storage) Storage {
 	switch len(writers) {
 	case 0:
 		return nil
 	case 1:
-		storage = writers[0]
+		return writers[0]
 	default:
-		storage = NewMultiWriter(writers...)
+		return NewMultiWriter(writers...)
 	}
-
-	return &Logger{storage: storage}
-}
-
-func (l *Logger) Store(record Record) error {
-	return l.storage.Store(record)
-}
-
-func (l *Logger) Close() error {
-	return l.storage.Close()
 }
