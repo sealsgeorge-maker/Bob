@@ -494,21 +494,20 @@ func (mr *RunCommand) reloadUsageLogger() {
 
 	mr.log().WithField("writers", writerNames).Info("Usage logger enabled")
 
+	availableWriters := map[string]func(conf common.UsageLogger) usage_log.Storage{
+		"logrotate": mr.createLogrotateWriter,
+		"snowplow":  mr.createSnowplowWriter,
+	}
+
 	var writers []usage_log.Storage
 	for _, name := range writerNames {
-		var w usage_log.Storage
-		switch name {
-		case "logrotate":
-			w = mr.createLogrotateWriter(ulConfig)
-		case "snowplow":
-			w = mr.createSnowplowWriter(ulConfig)
-		default:
+		wf, ok := availableWriters[name]
+		if !ok {
 			mr.log().WithField("writer", name).Error("Unknown usage logger writer, skipping")
 			continue
 		}
-		if w != nil {
-			writers = append(writers, w)
-		}
+
+		writers = append(writers, wf(ulConfig))
 	}
 
 	logger := usage_log.NewLogger(writers...)
