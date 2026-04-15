@@ -97,7 +97,7 @@ shell:lint:
     SHELLCHECK_REPORT_FILE: gl-shellcheck-report.json
   script:
     - make lint-shell-report
-    - if [ "$(cat ${SHELLCHECK_REPORT_FILE})" != "[]" ]; then exit 1; fi
+    - if [ "$(cat "${SHELLCHECK_REPORT_FILE}")" != "[]" ]; then exit 1; fi
   artifacts:
     reports:
       codequality: ${SHELLCHECK_REPORT_FILE}
