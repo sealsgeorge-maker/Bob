@@ -25,7 +25,7 @@ type options struct {
 	Metadata map[string]string
 
 	OIDCOptions []oidc.Option
-	EnableOIDC     bool
+	EnableOIDC  bool
 
 	// Callback is called after each send loop with aggregated results.
 	Callback labkitsnowplow.SendCallback
