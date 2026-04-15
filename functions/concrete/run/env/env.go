@@ -117,6 +117,7 @@ func (e *Env) Command(ctx context.Context, name string, env map[string]string, a
 	cmd.Env = environ
 	cmd.Stdout = e.Stdout
 	cmd.Stderr = e.Stderr
+	prepareCmd(cmd)
 
 	return cmd.Run()
 }
