@@ -160,21 +160,27 @@ lint-ci-yaml:
 
 SHELLCHECK_REPORT_FILE ?= gl-shellcheck-report.json
 
+# Shell scripts that do not use the .sh extension are listed explicitly here.
+# When adding a new such script, add it to this list AND to .shell-patterns in
+# .gitlab/ci/_rules.gitlab-ci.yml.
+NON_SH_SHELL_SCRIPTS := \
+    packaging/root/usr/share/gitlab-runner/clear-docker-cache \
+    packaging/root/usr/share/gitlab-runner/post-install \
+    packaging/root/usr/share/gitlab-runner/pre-remove \
+    packaging/scripts/postinst.deb \
+    packaging/scripts/postinst.rpm \
+    packaging/scripts/prerm.deb \
+    packaging/scripts/prerm.rpm
+
 .PHONY: lint-shell
 lint-shell:
-	@# Find all shell scripts by checking the shebang on the first line of each
-	@# tracked file, then execute shellcheck against them.
-	@git ls-files | while IFS= read -r f; do \
-		head -1 "$$f" 2>/dev/null | grep -qE '^#!.*(bash|[^a-z]sh)' && echo "$$f"; \
-	done | xargs shellcheck -x
+	@git ls-files -- '*.sh' $(NON_SH_SHELL_SCRIPTS) | xargs shellcheck -x
 
 .PHONY: lint-shell-report
 lint-shell-report:
 	@# Execute the functionality of lint-shell and generate a Code Climate report.
 	@# Mainly for use in CI; requires https://gitlab.com/gitlab-org/language-tools/go/linters/linter2cc.
-	@git ls-files | while IFS= read -r f; do \
-		head -1 "$$f" 2>/dev/null | grep -qE '^#!.*(bash|[^a-z]sh)' && echo "$$f"; \
-	done | xargs linter2cc shellcheck -x > $(SHELLCHECK_REPORT_FILE)
+	@git ls-files -- '*.sh' $(NON_SH_SHELL_SCRIPTS) | xargs linter2cc shellcheck -x > $(SHELLCHECK_REPORT_FILE)
 
 .PHONY: test
 test: development_setup simple-test
