@@ -19,9 +19,10 @@ const (
 type Writer struct {
 	options options
 	tracker *labkitsnowplow.Tracker
+	log     logrus.FieldLogger
 }
 
-func New(collectorURI string, o ...Option) (*Writer, error) {
+func New(log logrus.FieldLogger, collectorURI string, o ...Option) (*Writer, error) {
 	opts := setupOptions(collectorURI, o...)
 
 	var emitterOpts []labkitsnowplow.EmitterOption
@@ -53,6 +54,7 @@ func New(collectorURI string, o ...Option) (*Writer, error) {
 	return &Writer{
 		options: opts,
 		tracker: tracker,
+		log:     log,
 	}, nil
 }
 
@@ -124,7 +126,7 @@ func (w *Writer) buildBillingInputs(record usage_log.Record) (labkitsnowplow.Bil
 // Close flushes pending events and stops the emitter.
 // Safe to call multiple times (labkit Emitter.Stop is idempotent via sync.Once).
 func (w *Writer) Close() error {
-	logrus.Debug("Stopping snowplow tracker")
+	w.log.Debug("Stopping snowplow tracker")
 	w.tracker.Stop()
 
 	return nil

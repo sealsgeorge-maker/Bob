@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/sirupsen/logrus"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -269,7 +270,7 @@ func TestWriter_CustomRealm(t *testing.T) {
 	}))
 	defer server.Close()
 
-	w, err := New(server.URL, WithRealm("SaaS"), WithAppID("test-app"))
+	w, err := New(logrus.New(), server.URL, WithRealm("SaaS"), WithAppID("test-app"))
 	require.NoError(t, err)
 	defer func() {
 		assert.NoError(t, w.Close())
@@ -286,7 +287,7 @@ func TestWriter_CustomCategory(t *testing.T) {
 	}))
 	defer server.Close()
 
-	w, err := New(server.URL, WithCategory("custom_usage"), WithAppID("test-app"))
+	w, err := New(logrus.New(), server.URL, WithCategory("custom_usage"), WithAppID("test-app"))
 	require.NoError(t, err)
 	defer func() {
 		assert.NoError(t, w.Close())
@@ -307,7 +308,7 @@ func newTestWriter(t *testing.T, serverURL string, emitterOpts ...labkitsnowplow
 		return w
 	}
 
-	w, err := New(serverURL, WithAppID("gitlab-runner"))
+	w, err := New(logrus.New(), serverURL, WithAppID("gitlab-runner"))
 	require.NoError(t, err)
 	return w
 }
@@ -329,6 +330,7 @@ func newWithEmitterOpts(collectorURI string, emitterOpts ...labkitsnowplow.Emitt
 	return &Writer{
 		options: opts,
 		tracker: tracker,
+		log:     logrus.New(),
 	}, nil
 }
 

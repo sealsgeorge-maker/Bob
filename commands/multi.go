@@ -609,7 +609,7 @@ func (mr *RunCommand) createSnowplowWriter(ulConfig common.UsageLogger) usage_lo
 
 	mr.log().WithFields(logFields).Debug("Snowplow configuration loaded")
 
-	writer, err := snowplow.New(collectorURI, options...)
+	writer, err := snowplow.New(mr.log().WithFields(logFields), collectorURI, options...)
 	if err != nil {
 		mr.log().WithError(err).Error("Failed to create snowplow writer, disabling usage logger")
 		return nil
