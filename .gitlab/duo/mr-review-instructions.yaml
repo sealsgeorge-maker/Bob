@@ -32,6 +32,7 @@ instructions:
       - "packaging/scripts/postinst.rpm"
       - "packaging/scripts/prerm.deb"
       - "packaging/scripts/prerm.rpm"
+      - "tests/dockerfiles/gitlab-runner-helper-entrypoint/scripts/gitlab-runner-build"
     instructions: |
       When reviewing shell script changes:
       1. New internal shell scripts must use the .sh file extension.

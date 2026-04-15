@@ -157,7 +157,7 @@ docs:lint i18n paths:
   allow_failure: true
   script:
     # Run the i18n path verification script
-    - ./scripts/docs-i18n-verify-paths
+    - ./scripts/docs-i18n-verify-paths.sh
 
 docs:check feature flags:
   stage: qa

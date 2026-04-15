@@ -19,21 +19,21 @@
   - ".vale.ini"
   - ".markdownlint.yml"
   - "docs/**/*"
-  - "scripts/lint-docs"
+  - "scripts/lint-docs.sh"
 
 .docs-i18n-patterns: &docs-i18n-patterns
   - ".vale.ini"
   - ".markdownlint.yml"
   - "docs-locale/**/*"
-  - "scripts/lint-i18n-docs"
+  - "scripts/lint-i18n-docs.sh"
 
 .docs-all-patterns: &docs-all-patterns
   - ".vale.ini"
   - ".markdownlint.yml"
   - "docs/**/*"
   - "docs-locale/**/*"
-  - "scripts/lint-docs"
-  - "scripts/lint-i18n-docs"
+  - "scripts/lint-docs.sh"
+  - "scripts/lint-i18n-docs.sh"
 
 .shell-patterns: &shell-patterns
   - "**/*.sh"
@@ -44,6 +44,7 @@
   - "packaging/scripts/postinst.rpm"
   - "packaging/scripts/prerm.deb"
   - "packaging/scripts/prerm.rpm"
+  - "tests/dockerfiles/gitlab-runner-helper-entrypoint/scripts/gitlab-runner-build"
 
 ##############
 # Conditions #

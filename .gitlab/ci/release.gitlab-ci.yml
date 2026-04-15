@@ -10,7 +10,7 @@
     - "package-rpm"
     - "package-helpers"
   before_script:
-    - ./ci/touch_git
+    - ./ci/touch_git.sh
     - |
       # checking GPG signing support
       if [ -f "$GPG_KEY_PATH" ]; then
@@ -31,7 +31,7 @@
     - "package-rpm"
     - "package-helpers"
   before_script:
-    - ./ci/touch_git
+    - ./ci/touch_git.sh
     - mage pulp:createConfig
   script:
     - mage pulp:push deb "$CI_JOB_NAME" "$DIST_FLAVOR"

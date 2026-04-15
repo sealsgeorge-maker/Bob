@@ -1,7 +1,7 @@
 NAME ?= gitlab-runner
 APP_NAME ?= $(NAME)
 export PACKAGE_NAME ?= $(NAME)
-export VERSION := $(shell ./ci/version)
+export VERSION := $(shell ./ci/version.sh)
 REVISION := $(shell git rev-parse --short=8 HEAD || echo unknown)
 BRANCH := $(shell git show-ref | grep "$(REVISION)" | grep -v HEAD | awk '{print $$2}' | sed 's|refs/remotes/origin/||' | sed 's|refs/heads/||' | sort | head -n 1)
 export TESTFLAGS ?= -cover
@@ -144,11 +144,11 @@ lint: $(GOLANGLINT)
 
 .PHONY: lint-docs
 lint-docs:
-	@scripts/lint-docs
+	@scripts/lint-docs.sh
 
 .PHONY: lint-i18n-docs
 lint-i18n-docs:
-	@scripts/lint-i18n-docs
+	@scripts/lint-i18n-docs.sh
 
 .PHONY: format-ci-yaml
 format-ci-yaml:
@@ -170,7 +170,8 @@ NON_SH_SHELL_SCRIPTS := \
     packaging/scripts/postinst.deb \
     packaging/scripts/postinst.rpm \
     packaging/scripts/prerm.deb \
-    packaging/scripts/prerm.rpm
+    packaging/scripts/prerm.rpm \
+    tests/dockerfiles/gitlab-runner-helper-entrypoint/scripts/gitlab-runner-build
 
 .PHONY: lint-shell
 lint-shell:
@@ -280,10 +281,10 @@ build-and-deploy-binary:
 
 release_s3: prepare_windows_zip prepare_zoneinfo release_dir prepare_index
 	# Releasing to S3
-	@./ci/release_s3
+	@./ci/release_s3.sh
 
 release_dir:
-	@./ci/release_dir
+	@./ci/release_dir.sh
 
 prepare_windows_zip: out/binaries/gitlab-runner-windows-386.zip out/binaries/gitlab-runner-windows-amd64.zip out/binaries/gitlab-runner-windows-arm64.zip
 
