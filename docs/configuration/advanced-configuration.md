@@ -1409,8 +1409,8 @@ credentials from the environment, you can define `AWS_ACCESS_KEY_ID` and
 
 {{< history >}}
 
-- [Introduced](https://gitlab.com/gitlab-org/gitlab-runner/-/merge_requests/5751) in GitLab Runner v18.4.0.
-- Object path in distributed caches [changed](https://gitlab.com/gitlab-org/gitlab-runner/-/merge_requests/6628) in GitLab Runner v18.11.0 to include a shard prefix when `FF_HASH_CACHE_KEYS` is enabled.
+- [Introduced](https://gitlab.com/gitlab-org/gitlab-runner/-/merge_requests/5751) in GitLab Runner 18.4.0.
+- Object path in distributed caches [changed](https://gitlab.com/gitlab-org/gitlab-runner/-/merge_requests/6628) in GitLab Runner 18.11.0 to include a shard prefix when `FF_HASH_CACHE_KEYS` is enabled.
 
 {{< /history >}}
 
@@ -1458,16 +1458,16 @@ runner/abc123/project/42/d0/d03a852ba491ba611e907b1ef60ad5c4516a05b8f3aae6abb77f
 ```
 
 This distributes cache objects across 256 distinct object prefixes per project,
-preventing [S3 503 Slow Down responses](https://docs.aws.amazon.com/AmazonS3/latest/userguide/optimizing-performance.html)
+which prevents [Amazon S3 503 (Slow Down) responses](https://docs.aws.amazon.com/AmazonS3/latest/userguide/optimizing-performance.html)
 when many parallel jobs access the cache at high request rates.
 
 > [!warning]
-> **Breaking change in GitLab Runner v18.11.0 for existing `FF_HASH_CACHE_KEYS` users.**
+> Upgrading to GitLab Runner 18.11.0 is a breaking change if you use `FF_HASH_CACHE_KEYS`.
 > If you already have `FF_HASH_CACHE_KEYS` enabled and upgrade to GitLab Runner 18.11.0
 > or later, the shard prefix changes the object path for all cache artifacts in
 > distributed storage. Existing objects stored at the old path
 > (`.../<hash>/cache.zip`) become unreachable. Expect cache misses and cache
-> artifacts to rebuild on the first job run after upgrading.
+> artifacts rebuild on the first job run after upgrade.
 
 #### Cache key handling behavior summary
 
