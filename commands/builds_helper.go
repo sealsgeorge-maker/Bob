@@ -9,6 +9,8 @@ import (
 	"time"
 
 	"github.com/prometheus/client_golang/prometheus"
+	otelcodes "go.opentelemetry.io/otel/codes"
+	oteltrace "go.opentelemetry.io/otel/trace"
 
 	"gitlab.com/gitlab-org/gitlab-runner/common"
 	"gitlab.com/gitlab-org/gitlab-runner/common/spec"
@@ -100,6 +102,7 @@ type runnerCounter struct {
 type buildsHelper struct {
 	counters              map[string]*runnerCounter
 	buildStagesStartTimes map[*common.Build]map[common.BuildStage]time.Time
+	buildStageSpans       map[*common.Build]map[common.BuildStage]oteltrace.Span
 	builds                []*common.Build
 	lock                  sync.Mutex
 
@@ -290,6 +293,7 @@ func (b *buildsHelper) addBuild(build *common.Build) {
 	b.evaluateJobQueuingDuration(build.Runner, build.JobInfo)
 	build.OnJobExecutionModeDispatchedFn = b.handleOnJobExecutionModeDispatched
 	b.initializeBuildStageMetrics(build)
+	b.initializeBuildStageTracing(build)
 }
 
 func (b *buildsHelper) evaluateJobQueuingDuration(runner *common.RunnerConfig, jobInfo spec.JobInfo) {
@@ -353,6 +357,7 @@ func (b *buildsHelper) removeBuild(deleteBuild *common.Build) bool {
 		if build == deleteBuild {
 			b.builds = append(b.builds[0:idx], b.builds[idx+1:]...)
 			delete(b.buildStagesStartTimes, deleteBuild)
+			delete(b.buildStageSpans, deleteBuild)
 
 			return true
 		}
@@ -426,7 +431,7 @@ func (b *buildsHelper) initializeBuildStageMetrics(build *common.Build) {
 		b.handleOnBuildStageStart(build, stage)
 	}
 
-	build.OnBuildStageEndFn = func(stage common.BuildStage) {
+	build.OnBuildStageEndFn = func(stage common.BuildStage, _ error) {
 		b.handleOnBuildStageEnd(build, stage)
 	}
 }
@@ -450,6 +455,70 @@ func (b *buildsHelper) handleOnBuildStageEnd(build *common.Build, stage common.B
 			"stage":       string(stage),
 		}).
 		Observe(duration.Seconds())
+}
+
+func (b *buildsHelper) initializeBuildStageTracing(build *common.Build) {
+	// Chain with any existing hooks (e.g. metrics hooks set by initializeBuildStageMetrics).
+	prevStart := build.OnBuildStageStartFn
+	prevEnd := build.OnBuildStageEndFn
+
+	build.OnBuildStageStartFn = func(stage common.BuildStage) {
+		if prevStart != nil {
+			prevStart(stage)
+		}
+		b.handleOnBuildStageStartTrace(build, stage)
+	}
+
+	build.OnBuildStageEndFn = func(stage common.BuildStage, err error) {
+		if prevEnd != nil {
+			prevEnd(stage, err)
+		}
+		b.handleOnBuildStageEndTrace(build, stage, err)
+	}
+}
+
+func (b *buildsHelper) handleOnBuildStageStartTrace(build *common.Build, stage common.BuildStage) {
+	ctx := build.TracingCtx()
+	parentSpan := oteltrace.SpanFromContext(ctx)
+	if !parentSpan.SpanContext().IsValid() {
+		return
+	}
+
+	_, span := parentSpan.TracerProvider().Tracer(tracerName).Start(ctx, string(stage))
+
+	b.lock.Lock()
+	defer b.lock.Unlock()
+
+	if b.buildStageSpans == nil {
+		b.buildStageSpans = make(map[*common.Build]map[common.BuildStage]oteltrace.Span)
+	}
+	if b.buildStageSpans[build] == nil {
+		b.buildStageSpans[build] = make(map[common.BuildStage]oteltrace.Span)
+	}
+	b.buildStageSpans[build][stage] = span
+}
+
+func (b *buildsHelper) handleOnBuildStageEndTrace(build *common.Build, stage common.BuildStage, stageErr error) {
+	b.lock.Lock()
+	var span oteltrace.Span
+	if spans := b.buildStageSpans[build]; spans != nil {
+		span = spans[stage]
+		delete(spans, stage)
+	}
+	b.lock.Unlock()
+
+	if span == nil {
+		return
+	}
+
+	if stageErr != nil {
+		span.SetAttributes(spanAttrStageStatus.String(stageStatusFailed))
+		span.SetStatus(otelcodes.Error, stageErr.Error())
+	} else {
+		span.SetAttributes(spanAttrStageStatus.String(stageStatusSuccess))
+		span.SetStatus(otelcodes.Ok, "")
+	}
+	span.End()
 }
 
 func (b *buildsHelper) handleOnJobExecutionModeDispatched(mode common.JobExecutionMode, executor string) {
