@@ -156,6 +156,18 @@ format-ci-yaml:
 lint-ci-yaml:
 	prettier --check ".gitlab/ci/**/*.{yml,yaml}" --log-level warn
 
+HADOLINT_REPORT_FILE ?= gl-hadolint-report.json
+
+.PHONY: lint-dockerfiles
+lint-dockerfiles:
+	@git ls-files -- '*Dockerfile*' '*dockerfile*' | xargs hadolint
+
+.PHONY: lint-dockerfiles-report
+lint-dockerfiles-report:
+	@# Execute the functionality of lint-dockerfiles and generate a Code Climate report.
+	@# Mainly for use in CI; requires https://gitlab.com/gitlab-org/language-tools/go/linters/linter2cc.
+	@git ls-files -- '*Dockerfile*' '*dockerfile*' | xargs linter2cc hadolint > $(HADOLINT_REPORT_FILE)
+
 .PHONY: test
 test: development_setup simple-test
 
