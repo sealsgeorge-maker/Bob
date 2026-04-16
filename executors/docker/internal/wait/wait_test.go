@@ -105,6 +105,45 @@ func TestDockerWaiter_StopKillWait(t *testing.T) {
 	assert.NoError(t, err)
 }
 
+// TestDockerWaiter_StopKillWait_CancelledContext verifies that ContainerStop is
+// still called even when the build context is already cancelled before
+// StopKillWait is invoked. This is the race that occurs when Abort() fires and
+// cancels the build context before the cleanup path reaches StopKillWait.
+func TestDockerWaiter_StopKillWait_CancelledContext(t *testing.T) {
+	mClient := docker.NewMockClient(t)
+
+	bodyCh := make(chan container.WaitResponse)
+	mClient.On("ContainerWait", mock.Anything, mock.Anything, container.WaitConditionNotRunning).
+		Return((<-chan container.WaitResponse)(bodyCh), nil).
+		Once()
+
+	var wg sync.WaitGroup
+
+	wg.Add(2)
+	mClient.On("ContainerStop", mock.Anything, mock.Anything, mock.Anything).
+		Run(func(mock.Arguments) {
+			wg.Done()
+		}).
+		Return(nil).
+		Twice()
+
+	waiter := NewDockerKillWaiter(mClient)
+
+	go func() {
+		wg.Wait()
+		bodyCh <- container.WaitResponse{StatusCode: 0}
+	}()
+
+	// Simulate the build context already being cancelled (Abort() fired).
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+
+	err := waiter.StopKillWait(ctx, "id", nil, nil)
+	assert.NoError(t, err)
+	// ContainerStop must have been called despite the cancelled context.
+	mClient.AssertExpectations(t)
+}
+
 func TestDockerWaiter_WaitContextCanceled(t *testing.T) {
 	mClient := docker.NewMockClient(t)
 
