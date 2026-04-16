@@ -51,15 +51,29 @@ func (d *dockerWaiter) Wait(ctx context.Context, containerID string) error {
 func (d *dockerWaiter) StopKillWait(ctx context.Context, containerID string, timeout *int,
 	graceGracefulExitFunc GracefulExitFunc,
 ) error {
-	// if the job timed out or was cancelled, the ctx will already have expired, so just use context.Background()
+	// If the job timed out or was cancelled, ctx will already have expired.
+	// Both the graceful-exit func and ContainerStop must use a fresh context
+	// derived from context.Background() so they are not skipped when the build
+	// context is cancelled before StopKillWait is called.
+	//
+	// Without this, retryWait's `ctx.Err() == nil` loop condition exits
+	// immediately, ContainerStop is never issued, and PID 1 never receives
+	// SIGTERM — it only gets SIGKILL after the network is already disconnected.
 	if graceGracefulExitFunc != nil {
-		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-		defer cancel()
+		gCtx, gCancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer gCancel()
 
-		_ = graceGracefulExitFunc(ctx, containerID)
+		_ = graceGracefulExitFunc(gCtx, containerID)
 	}
-	return d.retryWait(ctx, containerID, func() {
-		_ = d.client.ContainerStop(ctx, containerID, container.StopOptions{Timeout: timeout})
+
+	// Use a fresh context so ContainerStop is always attempted regardless of
+	// whether the build context has been cancelled. 30 seconds is generous;
+	// Docker's own SIGTERM→SIGKILL grace period is controlled by `timeout`.
+	stopCtx, stopCancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer stopCancel()
+
+	return d.retryWait(stopCtx, containerID, func() {
+		_ = d.client.ContainerStop(stopCtx, containerID, container.StopOptions{Timeout: timeout})
 	})
 }
 
