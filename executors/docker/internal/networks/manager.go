@@ -59,6 +59,7 @@ func (m *manager) Create(ctx context.Context, networkMode string, enableIPv6 boo
 		return "", errBuildNetworkExists
 	}
 
+    // NOTE: Remember to change CI_BUILD_NETWORK_NAME value in case you change the networkName value.
 	networkName := m.build.ProjectUniqueShortName()
 
 	m.logger.Debugln("Creating build network ", networkName)
