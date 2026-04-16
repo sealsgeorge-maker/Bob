@@ -99,6 +99,8 @@ func TestPrepare(t *testing.T) {
 		t.Run(tn, func(t *testing.T) {
 			runnerCfg := &common.RunnerConfig{}
 			runnerCfg.Token = runnerToken
+			runnerCfg.ID = 101
+			runnerCfg.SystemID = "sys-1"
 			if tc.setupFn != nil {
 				tc.setupFn(t, runnerCfg)
 			}
@@ -494,6 +496,8 @@ func TestGetResumeKeyEmptyValue(t *testing.T) {
 
 func TestProviderSuspend(t *testing.T) {
 	const runnerToken = "suspend-tok"
+	const runnerID = int64(101)
+	const systemID = "sys-1"
 
 	ts := mocks.NewTaskscaler(t)
 	ep := common.NewMockExecutorProvider(t)
@@ -506,6 +510,8 @@ func TestProviderSuspend(t *testing.T) {
 
 	runnerCfg := &common.RunnerConfig{}
 	runnerCfg.Token = runnerToken
+	runnerCfg.ID = runnerID
+	runnerCfg.SystemID = systemID
 
 	acqKey := "acq-key-12345"
 	ref := &acquisitionRef{key: acqKey}
@@ -516,13 +522,12 @@ func TestProviderSuspend(t *testing.T) {
 	ts.EXPECT().Suspend(acqKey).Return(nil).Once()
 
 	// Expect trace.Suspend to be called with a resume key containing the runner ID and acquisition key
-	expectedRunnerID := "suspend-t" // helpers.ShortenToken takes first 9 chars
 	trace.EXPECT().Suspend(mock.MatchedBy(func(resumeKey string) bool {
 		rk, _, err := ParseAutoscalerResumeKey(resumeKey)
 		if err != nil {
 			return false
 		}
-		return rk.RunnerID == expectedRunnerID && rk.AcquisitionKey == acqKey
+		return rk.RunnerID == runnerID && rk.AcquisitionKey == acqKey
 	})).Once()
 
 	p.Suspend(runnerCfg, ref, trace, nil)
@@ -530,6 +535,8 @@ func TestProviderSuspend(t *testing.T) {
 
 func TestProviderSuspend_ScalerError(t *testing.T) {
 	const runnerToken = "suspend-err"
+	const runnerID = int64(101)
+	const systemID = "sys-1"
 
 	ts := mocks.NewTaskscaler(t)
 	ep := common.NewMockExecutorProvider(t)
@@ -542,6 +549,8 @@ func TestProviderSuspend_ScalerError(t *testing.T) {
 
 	runnerCfg := &common.RunnerConfig{}
 	runnerCfg.Token = runnerToken
+	runnerCfg.ID = runnerID
+	runnerCfg.SystemID = systemID
 
 	acqKey := "acq-key-fail"
 	ref := &acquisitionRef{key: acqKey}
@@ -563,6 +572,8 @@ func TestProviderSuspend_ScalerError(t *testing.T) {
 
 func TestProviderSuspend_WithContainerID(t *testing.T) {
 	const runnerToken = "suspend-cid"
+	const runnerID = int64(101)
+	const systemID = "sys-1"
 
 	ts := mocks.NewTaskscaler(t)
 	ep := common.NewMockExecutorProvider(t)
@@ -575,6 +586,8 @@ func TestProviderSuspend_WithContainerID(t *testing.T) {
 
 	runnerCfg := &common.RunnerConfig{}
 	runnerCfg.Token = runnerToken
+	runnerCfg.ID = runnerID
+	runnerCfg.SystemID = systemID
 
 	acqKey := "acq-key-container"
 	containerID := "abc123def456"
@@ -586,13 +599,12 @@ func TestProviderSuspend_WithContainerID(t *testing.T) {
 
 	ts.EXPECT().Suspend(acqKey).Return(nil).Once()
 
-	expectedRunnerID := "suspend-c" // helpers.ShortenToken takes first 9 chars
 	trace.EXPECT().Suspend(mock.MatchedBy(func(resumeKey string) bool {
 		rk, execFields, err := ParseAutoscalerResumeKey(resumeKey)
 		if err != nil {
 			return false
 		}
-		return rk.RunnerID == expectedRunnerID && rk.AcquisitionKey == acqKey && execFields["container-id"] == containerID
+		return rk.RunnerID == runnerID && rk.AcquisitionKey == acqKey && execFields["container-id"] == containerID
 	})).Once()
 
 	execData := &testResumeData{fields: map[string]string{"container-id": containerID}}
@@ -667,6 +679,8 @@ func TestReleaseCallsSuspend_NonSuspendPath(t *testing.T) {
 // which is the code path executor.Finish() delegates to via handleSuspend().
 func TestReleaseCallsSuspend_SuspendPath(t *testing.T) {
 	const runnerToken = "release-sp"
+	const runnerID = int64(101)
+	const systemID = "sys-1"
 
 	ts := mocks.NewTaskscaler(t)
 	ep := common.NewMockExecutorProvider(t)
@@ -679,6 +693,8 @@ func TestReleaseCallsSuspend_SuspendPath(t *testing.T) {
 
 	runnerCfg := &common.RunnerConfig{}
 	runnerCfg.Token = runnerToken
+	runnerCfg.ID = runnerID
+	runnerCfg.SystemID = systemID
 
 	acqKey := "acq-key-suspend-path"
 	trace := common.NewMockJobTrace(t)
@@ -696,14 +712,13 @@ func TestReleaseCallsSuspend_SuspendPath(t *testing.T) {
 		build: build,
 	}
 
-	expectedRunnerID := "release-s" // helpers.ShortenToken takes first 9 chars
 	ts.EXPECT().Suspend(acqKey).Return(nil).Once()
 	trace.EXPECT().Suspend(mock.MatchedBy(func(resumeKey string) bool {
 		rk, _, err := ParseAutoscalerResumeKey(resumeKey)
 		if err != nil {
 			return false
 		}
-		return rk.RunnerID == expectedRunnerID && rk.AcquisitionKey == acqKey
+		return rk.RunnerID == runnerID && rk.AcquisitionKey == acqKey
 	})).Once()
 
 	p.Suspend(runnerCfg, ref, trace, nil)
@@ -712,9 +727,11 @@ func TestReleaseCallsSuspend_SuspendPath(t *testing.T) {
 func TestPrepareResume_UnreservesNewKey(t *testing.T) {
 	const (
 		runnerToken    = "test-token-resume"
+		runnerID       = int64(101)
+		systemID       = "sys-1"
 		newKey         = "test-token-new-key-123"
 		suspendedKey   = "test-token-suspended-key-456"
-		resumeKeyValue = "test-toke/acquisition-key=\"test-token-suspended-key-456\""
+		resumeKeyValue = "101/sys-1/acquisition-key=\"test-token-suspended-key-456\""
 	)
 
 	ts := mocks.NewTaskscaler(t)
@@ -744,6 +761,8 @@ func TestPrepareResume_UnreservesNewKey(t *testing.T) {
 	})
 	runnerCfg := build.Runner
 	runnerCfg.Token = runnerToken
+	runnerCfg.ID = runnerID
+	runnerCfg.SystemID = systemID
 	build.ExecutorData = &acquisitionRef{key: newKey}
 
 	e := &executor{

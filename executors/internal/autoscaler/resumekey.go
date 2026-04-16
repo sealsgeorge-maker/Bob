@@ -13,7 +13,8 @@ var _ common.ResumeKey = (*AutoscalerResumeKey)(nil)
 
 // AutoscalerResumeKey is the full resume key for the autoscaler provider.
 type AutoscalerResumeKey struct {
-	RunnerID       string
+	RunnerID       int64
+	SystemID       string
 	AcquisitionKey string
 	ExecutorData   common.ExecutorResumeData
 }
@@ -26,13 +27,13 @@ func (k *AutoscalerResumeKey) String() string {
 			fields[key] = val
 		}
 	}
-	return composeResumeKey(k.RunnerID, fields)
+	return composeResumeKey(k.RunnerID, k.SystemID, fields)
 }
 
 // ParseAutoscalerResumeKey parses a resume key string into typed components.
 // Returns the autoscaler key and remaining executor-specific fields.
 func ParseAutoscalerResumeKey(raw string) (*AutoscalerResumeKey, map[string]string, error) {
-	runnerID, fields, err := parseResumeKeyFields(raw)
+	runnerID, systemID, fields, err := parseResumeKeyFields(raw)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -43,34 +44,47 @@ func ParseAutoscalerResumeKey(raw string) (*AutoscalerResumeKey, map[string]stri
 	delete(fields, "acquisition-key")
 	return &AutoscalerResumeKey{
 		RunnerID:       runnerID,
+		SystemID:       systemID,
 		AcquisitionKey: acqKey,
 	}, fields, nil
 }
 
 // composeResumeKey serializes fields into the resume key wire format.
-// Format: <runner-id>/<key>="<value>",<key>="<value>",...
-func composeResumeKey(runnerID string, fields map[string]string) string {
+// Format: <runner-id>/<system-id>/<key>="<value>",<key>="<value>",...
+func composeResumeKey(runnerID int64, systemID string, fields map[string]string) string {
 	pairs := make([]string, 0, len(fields))
 	for k, v := range fields {
 		pairs = append(pairs, fmt.Sprintf("%s=%q", k, v))
 	}
 	sort.Strings(pairs)
-	return runnerID + "/" + strings.Join(pairs, ",")
+	return strconv.FormatInt(runnerID, 10) + "/" + systemID + "/" + strings.Join(pairs, ",")
 }
 
-// parseResumeKeyFields splits a raw resume key into runner ID and key-value fields.
-func parseResumeKeyFields(key string) (runnerID string, fields map[string]string, err error) {
-	idx := strings.Index(key, "/")
-	if idx < 0 || idx == 0 {
-		return "", nil, fmt.Errorf("invalid resume key: missing runner ID prefix")
+// parseResumeKeyFields splits a raw resume key into runner ID, system ID, and key-value fields.
+func parseResumeKeyFields(key string) (runnerID int64, systemID string, fields map[string]string, err error) {
+	// Format: <runner-id>/<system-id>/<fields>
+	firstSlash := strings.Index(key, "/")
+	if firstSlash < 0 || firstSlash == 0 {
+		return 0, "", nil, fmt.Errorf("invalid resume key: missing runner ID prefix")
 	}
 
-	runnerID = key[:idx]
-	rest := key[idx+1:]
+	runnerID, err = strconv.ParseInt(key[:firstSlash], 10, 64)
+	if err != nil {
+		return 0, "", nil, fmt.Errorf("invalid runner ID in resume key: %w", err)
+	}
+
+	afterRunnerID := key[firstSlash+1:]
+	secondSlash := strings.Index(afterRunnerID, "/")
+	if secondSlash < 0 {
+		return 0, "", nil, fmt.Errorf("invalid resume key: missing system ID")
+	}
+
+	systemID = afterRunnerID[:secondSlash]
+	rest := afterRunnerID[secondSlash+1:]
 	fields = make(map[string]string)
 
 	if rest == "" {
-		return runnerID, fields, nil
+		return runnerID, systemID, fields, nil
 	}
 
 	for _, pair := range splitPairs(rest) {
@@ -88,7 +102,7 @@ func parseResumeKeyFields(key string) (runnerID string, fields map[string]string
 		fields[k] = v
 	}
 
-	return runnerID, fields, nil
+	return runnerID, systemID, fields, nil
 }
 
 func splitPairs(s string) []string {

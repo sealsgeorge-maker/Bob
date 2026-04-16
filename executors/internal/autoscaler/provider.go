@@ -347,7 +347,8 @@ func (p *provider) Suspend(config *common.RunnerConfig, ref *acquisitionRef, tra
 	}
 
 	rk := &AutoscalerResumeKey{
-		RunnerID:       helpers.ShortenToken(config.Token),
+		RunnerID:       config.ID,
+		SystemID:       config.GetSystemID(),
 		AcquisitionKey: ref.key,
 		ExecutorData:   execData,
 	}

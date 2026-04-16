@@ -10,7 +10,6 @@ import (
 	fleetingprovider "gitlab.com/gitlab-org/fleeting/fleeting/provider"
 
 	"gitlab.com/gitlab-org/gitlab-runner/common"
-	"gitlab.com/gitlab-org/gitlab-runner/helpers"
 	"gitlab.com/gitlab-org/gitlab-runner/helpers/featureflags"
 	"gitlab.com/gitlab-org/gitlab-runner/session/terminal"
 	"gitlab.com/gitlab-org/gitlab-runner/steps"
@@ -91,9 +90,11 @@ func (e *executor) prepareResume(options common.ExecutorPrepareOptions, acqRef *
 		return fmt.Errorf("parsing resume key: %w", err)
 	}
 
-	expectedRunnerID := helpers.ShortenToken(options.Config.Token)
-	if rk.RunnerID != expectedRunnerID {
+	if rk.RunnerID != options.Config.ID {
 		return fmt.Errorf("resume key was not issued by this runner")
+	}
+	if rk.SystemID != options.Config.GetSystemID() {
+		return fmt.Errorf("resume key was not issued by this machine")
 	}
 
 	scaler := e.provider.getRunnerTaskscaler(options.Config)
