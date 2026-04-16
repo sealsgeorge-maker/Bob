@@ -251,7 +251,7 @@ The following example has `check_interval` of 10 seconds and two `[[runners]]` s
    1. Request a job for `runner-2`.
    1. Sleep for `5s`.
 
-By default, when a job request is answered positively, GitLab Runner immediately re-polls for more jobs until no jobs are available or the number of running jobs reaches `concurrent` or `limit`. The loop then repeats from the beginning. Alternatively, you can set `strict_check_interval` to `true` to disable this faster re-polling and strictly respect the `check_interval` (one request every 5 seconds in this example).
+By default, when a runner receives a job, GitLab Runner immediately re-polls for more jobs until no jobs are available or the number of running jobs reaches `concurrent` or `limit`. To disable this behavior, set `strict_check_interval` to `true`. When enabled, GitLab Runner strictly respects the check interval and sends one request every 5 seconds (in this example), regardless of whether a job was received.
 
 Here's a `check_interval` configuration example:
 
