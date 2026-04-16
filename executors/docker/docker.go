@@ -558,7 +558,7 @@ func (e *executor) processSecurityOpt(securityOpts []string) ([]string, error) {
 			}
 
 			// Create inline seccomp option with the file contents
-			processed = append(processed, fmt.Sprintf("seccomp=%s", string(profileJSON)))
+			processed = append(processed, fmt.Sprintf("seccomp=%s", profileJSON))
 			e.BuildLogger.Debugln("Loaded seccomp profile from", value)
 		} else {
 			// Pass through non-seccomp options or inline seccomp profiles as-is
