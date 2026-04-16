@@ -3274,6 +3274,10 @@ func TestProcessSecurityOpt(t *testing.T) {
 			securityOpts: []string{"seccomp=builtin"},
 			expectedOpts: []string{"seccomp=builtin"},
 		},
+		"bare seccomp without value passes through": {
+			securityOpts: []string{"seccomp"},
+			expectedOpts: []string{"seccomp"},
+		},
 		"inline seccomp JSON passes through": {
 			securityOpts: []string{`seccomp={"defaultAction":"SCMP_ACT_ERRNO"}`},
 			expectedOpts: []string{`seccomp={"defaultAction":"SCMP_ACT_ERRNO"}`},
