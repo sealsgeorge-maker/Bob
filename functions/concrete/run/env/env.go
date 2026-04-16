@@ -10,6 +10,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"gitlab.com/gitlab-org/step-runner/pkg/runner/gracefulexitcmd"
 )
 
 type JobStatus string
@@ -100,6 +102,10 @@ func (e *Env) RunnerCommand(ctx context.Context, extra map[string]string, args .
 	return e.Command(ctx, e.getRunnerBinaryPath(), extra, args...)
 }
 
+// For now, fix the graceful process termination timeout to 30 seconds.
+// Eventually this value will come from the client.
+const processGracefulExitDelay = time.Second * 30
+
 func (e *Env) Command(ctx context.Context, name string, env map[string]string, args ...string) error {
 	environ := os.Environ()
 	for k, v := range e.Env {
@@ -112,11 +118,13 @@ func (e *Env) Command(ctx context.Context, name string, env map[string]string, a
 		environ = append(environ, k+"="+v)
 	}
 
-	cmd := exec.CommandContext(ctx, name, args...)
+	// cmd := exec.CommandContext(ctx, name, args...)
+	cmd := gracefulexitcmd.New(ctx, processGracefulExitDelay, args[0], args[1:]...)
 	cmd.Dir = e.WorkingDir
 	cmd.Env = environ
 	cmd.Stdout = e.Stdout
 	cmd.Stderr = e.Stderr
+	// prepareCmd(cmd)
 
 	return cmd.Run()
 }
