@@ -5,6 +5,7 @@ import (
 	"compress/gzip"
 	"context"
 	"encoding/base64"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -550,6 +551,10 @@ func (e *executor) processSecurityOpt(securityOpts []string) ([]string, error) {
 			profileJSON, err := os.ReadFile(value)
 			if err != nil {
 				return nil, fmt.Errorf("failed to read seccomp profile from %s: %w", value, err)
+			}
+
+			if !json.Valid(profileJSON) {
+				return nil, fmt.Errorf("seccomp profile %s is not valid JSON", value)
 			}
 
 			// Create inline seccomp option with the file contents
