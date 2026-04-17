@@ -78,11 +78,11 @@ func (d *dockerWaiter) retryWait(ctx context.Context, containerID string, stopFn
 		}
 		retries++
 
-        	select {
-        	case <-time.After(time.Second):
-        	case <-ctx.Done():
-            		return ctx.Err()
-        	}
+		select {
+		case <-time.After(time.Second):
+		case <-ctx.Done():
+			return ctx.Err()
+		}
 	}
 }
 
