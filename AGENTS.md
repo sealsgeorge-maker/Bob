@@ -199,6 +199,13 @@ Use this section during research to recognise familiar bug classes before diving
   reject paths that escape the root (i.e. `strings.HasPrefix(rel, "..")`). This
   guards against path-traversal via a malicious or misconfigured pre-clone script.
 
+### Kubernetes env var value escaping
+- When writing CI/CD variable values into `api.EnvVar.Value` for a Kubernetes pod spec,
+  escape every `$` as `$$` using `strings.ReplaceAll(value, "$", "$$")`. Kubernetes
+  applies `$(VAR_NAME)` substitution to env var values in the pod spec, so unescaped
+  `$` signs cause silent value corruption for secrets, tokens, and any variable with
+  shell-like content. (MR !18000)
+
 ### Scope of a typical fix
 Most merged bug fixes change 1–3 files and under 30 lines net. If your proposed
 fix is larger than this, re-examine whether you are solving the right problem or
