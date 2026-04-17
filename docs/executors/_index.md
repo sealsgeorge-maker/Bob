@@ -13,12 +13,22 @@ title: Executors
 {{< /details >}}
 
 GitLab Runner implements different executors that can be used to run your
-builds in different environments. The following executors are under active feature development:
+builds in different environments.
+
+These executors are under active feature development:
 
 - [Kubernetes](kubernetes/_index.md)
 - [Docker](docker.md)
 - [Docker Autoscaler](docker_autoscaler.md)
 - [Instance](instance.md)
+
+These executors are not under active feature development. They receive critical security updates but no new features.
+
+- [SSH](ssh.md)
+- [Shell](shell.md)
+- [Parallels](parallels.md)
+- [VirtualBox](virtualbox.md)
+- [Custom](custom.md)
 
 > [!note]
 > Some features require a runner that uses [fleeting](../fleet_scaling/fleeting.md). The Docker Autoscaler
@@ -28,15 +38,6 @@ builds in different environments. The following executors are under active featu
 If you are not sure about which executor to select, see [selecting the executor](#selecting-the-executor).
 
 For more information about features supported by each executor, see the [compatibility chart](#compatibility-chart).
-
-These executors are not under active feature development. They receive critical security updates but no new features.
-
-- [SSH](ssh.md)
-- [Shell](shell.md)
-- [Parallels](parallels.md)
-- [VirtualBox](virtualbox.md)
-- [Docker Machine (auto-scaling)](docker_machine.md)
-- [Custom](custom.md)
 
 These executors are locked and we are no longer developing or accepting
 new ones. For more information, see
@@ -95,7 +96,7 @@ flowchart LR
     OS3 -->|Linux| L3[Bash<br/>Zsh]
     OS3 -->|macOS| M3[Bash<br/>Zsh]
     OS3 -->|Windows| W3[PowerShell 5.1<br/>PowerShell 7.x]
-    OS3 -->|Remote| R3[SSH]
+    OS3 -->|Remote| R3[SSH<br/>#40;maintenance mode#41;]
 
     classDef question fill:#e1f3fe,stroke:#333,stroke-width:2px,color:#000
     classDef result fill:#dcffe4,stroke:#333,stroke-width:2px,color:#000
@@ -106,8 +107,17 @@ flowchart LR
     class K8s,L1,M1,W1,L2,M2,W2,L3,M3,W3,R3 result;
 ```
 
+> [!warning]
+> SSH executor is in maintenance mode. It receives critical security updates but no new features
+> are planned. Also, it's among the least supported executors. For local shell-based builds,
+> consider using the Shell executor instead.
+
 The table below shows the key facts for each executor which helps
 you decide which executor to use:
+
+> [!note]
+> SSH, Shell, VirtualBox, Parallels, and Custom executors are in maintenance mode.
+> They receive critical security updates but no new features are planned.
 
 | Executor                                         | Docker | Docker Autoscaler |                 Instance |   Kubernetes   | SSH  |     Shell      |   VirtualBox   |   Parallels    |          Custom          |
 |:-------------------------------------------------|:------:|:-----------------:|-------------------------:|:--------------:|:----:|:--------------:|:--------------:|:--------------:|:------------------------:|
@@ -131,6 +141,8 @@ you decide which executor to use:
    However, security flaws or certain configurations could allow jobs
    to break out of their container and access the file system hosting the runner.
 1. Requires [persistent per-concurrency build volumes](kubernetes/_index.md#persistent-per-concurrency-build-volumes) configuration.
+
+## Actively developed executors
 
 ### Docker executor
 
@@ -170,6 +182,10 @@ You can use the Kubernetes executor to use an existing Kubernetes cluster for yo
 Kubernetes cluster API and creates a new Pod (with a build container and services containers) for each GitLab CI/CD job.
 This executor particularly suits cloud-native environments, offering superior scalability and resource utilization.
 
+## Executors in maintenance mode
+
+These executors receive critical security updates but no new features are planned.
+
 ### Shell executor
 
 The Shell executor is simplest configuration option for GitLab Runner. It executes jobs locally on
@@ -206,6 +222,10 @@ in cloud environments like AWS EC2, offering excellent isolation and scalability
 ## Compatibility chart
 
 Supported features by different executors.
+
+> [!note]
+> SSH, Shell, VirtualBox, Parallels, and Custom executors are in maintenance mode.
+> They receive critical security updates but no new features are planned.
 
 | Executor                                     | Docker | Docker Autoscaler |    Instance    | Kubernetes |      SSH       |     Shell      |   VirtualBox   |   Parallels    |                           Custom                            |
 |:---------------------------------------------|:------:|:-----------------:|:--------------:|:----------:|:--------------:|:--------------:|:--------------:|:--------------:|:-----------------------------------------------------------:|
