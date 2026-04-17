@@ -3966,21 +3966,24 @@ func TestRunnerCredentials_SameAs(t *testing.T) {
 	}
 }
 
-func intPtr(i int) *int { return &i }
-
 func TestDockerConfig_ExceedsServicesLimit(t *testing.T) {
+	unlimited := -1
+	limitOne := 1
+	limitTwo := 2
+	limitZero := 0
+
 	tests := map[string]struct {
 		limit   *int
 		count   int
 		exceeds bool
 	}{
 		"no limit set (nil)":        {limit: nil, count: 10, exceeds: false},
-		"limit -1 (unlimited)":      {limit: intPtr(-1), count: 10, exceeds: false},
-		"count equals limit":        {limit: intPtr(2), count: 2, exceeds: false},
-		"count below limit":         {limit: intPtr(2), count: 1, exceeds: false},
-		"count exceeds limit":       {limit: intPtr(1), count: 2, exceeds: true},
-		"limit zero, one service":   {limit: intPtr(0), count: 1, exceeds: true},
-		"limit zero, zero services": {limit: intPtr(0), count: 0, exceeds: false},
+		"limit -1 (unlimited)":      {limit: &unlimited, count: 10, exceeds: false},
+		"count equals limit":        {limit: &limitTwo, count: 2, exceeds: false},
+		"count below limit":         {limit: &limitTwo, count: 1, exceeds: false},
+		"count exceeds limit":       {limit: &limitOne, count: 2, exceeds: true},
+		"limit zero, one service":   {limit: &limitZero, count: 1, exceeds: true},
+		"limit zero, zero services": {limit: &limitZero, count: 0, exceeds: false},
 	}
 
 	for name, tt := range tests {
