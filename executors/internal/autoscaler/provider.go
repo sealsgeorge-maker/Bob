@@ -352,7 +352,12 @@ func (p *provider) Suspend(config *common.RunnerConfig, ref *acquisitionRef, tra
 		AcquisitionKey: ref.key,
 		ExecutorData:   execData,
 	}
-	trace.Suspend(rk.String())
+	if err := trace.Suspend(rk.String()); err != nil {
+		buildLog.WithError(err).Error("Failed to persist environment key, releasing suspended acquisition")
+		fmt.Fprintf(trace, "\nWARNING: Failed to persist resume key — environment released\n")
+		scaler.Release(ref.key)
+		return
+	}
 }
 
 func (p *provider) Release(config *common.RunnerConfig, data common.ExecutorData) {

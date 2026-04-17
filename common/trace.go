@@ -92,7 +92,7 @@ func (s *Trace) SetFailuresCollector(fc FailuresCollector) {}
 
 func (s *Trace) SetSupportedFailureReasonMapper(f SupportedFailureReasonMapper) {}
 
-func (s *Trace) Suspend(resumeKey string) {}
+func (s *Trace) Suspend(_ string) error { return nil }
 
 func (s *Trace) IsStdout() bool {
 	return true
