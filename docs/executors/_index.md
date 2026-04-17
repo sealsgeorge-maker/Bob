@@ -98,26 +98,26 @@ you decide which executor to use:
 
 | Executor                                         | Docker | Docker Autoscaler |                 Instance |   Kubernetes   | SSH  |     Shell      |   VirtualBox   |   Parallels    |          Custom          |
 |:-------------------------------------------------|:------:|:-----------------:|-------------------------:|:--------------:|:----:|:--------------:|:--------------:|:--------------:|:------------------------:|
-| Clean build environment for every build          |   ✓    |         ✓         | conditional <sup>4</sup> |       ✓        |  ✗   |       ✗        |       ✓        |       ✓        | conditional <sup>4</sup> |
-| Reuse previous clone if it exists                |   ✓    |         ✓         | conditional <sup>4</sup> | ✓ <sup>6</sup> |  ✓   |       ✓        |       ✗        |       ✗        | conditional <sup>4</sup> |
-| Runner file system access protected <sup>5</sup> |   ✓    |         ✓         |                        ✗ |       ✓        |  ✓   |       ✗        |       ✓        |       ✓        |       conditional        |
+| Clean build environment for every build          |   ✓    |         ✓         | conditional <sup>1</sup> |       ✓        |  ✗   |       ✗        |       ✓        |       ✓        | conditional <sup>1</sup> |
+| Reuse previous clone if it exists                |   ✓    |         ✓         | conditional <sup>1</sup> | ✓ <sup>2</sup> |  ✓   |       ✓        |       ✗        |       ✗        | conditional <sup>1</sup> |
+| Runner file system access protected <sup>3</sup> |   ✓    |         ✓         |                        ✗ |       ✓        |  ✓   |       ✗        |       ✓        |       ✓        |       conditional        |
 | Migrate runner machine                           |   ✓    |         ✓         |                        ✓ |       ✓        |  ✗   |       ✗        |    partial     |    partial     |            ✓             |
-| Zero-configuration support for concurrent builds |   ✓    |         ✓         |                        ✓ |       ✓        |  ✗   | ✗ <sup>1</sup> |       ✓        |       ✓        | conditional <sup>4</sup> |
-| Complicated build environments                   |   ✓    |         ✓         |           ✗ <sup>2</sup> |       ✓        |  ✗   | ✗ <sup>2</sup> | ✓ <sup>3</sup> | ✓ <sup>3</sup> |            ✓             |
+| Zero-configuration support for concurrent builds |   ✓    |         ✓         |                        ✓ |       ✓        |  ✗   | ✗ <sup>4</sup> |       ✓        |       ✓        | conditional <sup>1</sup> |
+| Complicated build environments                   |   ✓    |         ✓         |           ✗ <sup>5</sup> |       ✓        |  ✗   | ✗ <sup>5</sup> | ✓ <sup>6</sup> | ✓ <sup>6</sup> |            ✓             |
 | Debugging build problems                         | medium |      medium       |                   medium |     medium     | easy |      easy      |      hard      |      hard      |          medium          |
 
 **Footnotes**:
 
-1. If the builds use services installed on the build machine, selecting executors is possible but problematic.
-1. Requires manual dependency installation.
-1. For example, using [Vagrant](https://developer.hashicorp.com/vagrant/docs/providers/virtualbox "Vagrant documentation for VirtualBox").
 1. Depends on the environment you are provisioning. Can be completely isolated or shared between builds.
+1. Requires [persistent per-concurrency build volumes](kubernetes/_index.md#persistent-per-concurrency-build-volumes) configuration.
 1. When a runner's file system access is not protected, jobs can access the entire system,
    including the runner's token and other jobs' cache and code.
    Executors marked ✓ don't allow the runner to access the file system by default.
    However, security flaws or certain configurations could allow jobs
    to break out of their container and access the file system hosting the runner.
-1. Requires [persistent per-concurrency build volumes](kubernetes/_index.md#persistent-per-concurrency-build-volumes) configuration.
+1. If the builds use services installed on the build machine, selecting executors is possible but problematic.
+1. Requires manual dependency installation.
+1. For example, using [Vagrant](https://developer.hashicorp.com/vagrant/docs/providers/virtualbox "Vagrant documentation for VirtualBox").
 
 ## Actively developed executors
 
@@ -224,19 +224,19 @@ Supported systems by different shells:
 
 | Shells  | Bash  | PowerShell Desktop | PowerShell Core | Windows Batch (deprecated) |
 | :-----: | :---: | :----------------: | :-------------: | :------------------------: |
-| Windows | ✗ (4) |       ✓ (3)        |        ✓        |           ✓ (2)            |
-| Linux   | ✓ (1) |         ✗          |        ✓        |             ✗              |
-| macOS   | ✓ (1) |         ✗          |        ✓        |             ✗              |
-| FreeBSD | ✓ (1) |         ✗          |        ✗        |             ✗              |
+| Windows | ✗ (1) |       ✓ (2)        |        ✓        |           ✓ (3)            |
+| Linux   | ✓ (4) |         ✗          |        ✓        |             ✗              |
+| macOS   | ✓ (4) |         ✗          |        ✓        |             ✗              |
+| FreeBSD | ✓ (4) |         ✗          |        ✗        |             ✗              |
 
 **Footnotes**:
 
-1. Default shell.
+1. Bash shell on Windows is not supported.
+1. Default shell when a new runner is registered.
 1. Deprecated. Default shell if no
    [`shell`](../configuration/advanced-configuration.md#the-runners-section)
    is specified.
-1. Default shell when a new runner is registered.
-1. Bash shell on Windows is not supported.
+1. Default shell.
 
 Supported systems for interactive web terminals by different shells:
 
