@@ -32,8 +32,8 @@ The supported shells are:
 |--------------|-----------------|-------------|
 | `bash`       | Fully Supported | Bash (Bourne Again Shell). All commands executed in Bash context (default for all Unix systems). |
 | `sh`         | Fully Supported | Sh (Bourne shell). All commands executed in Sh context (fallback for `bash` for all Unix systems). |
-| `powershell` | Fully Supported | Generate PowerShell script. All commands are executed in PowerShell Desktop context. This is the default job if no when executing job in Windows in Kubernetes and Docker-Windows executors. |
-| `pwsh`       | Fully Supported | Generate PowerShell script. All commands are executed in PowerShell Core context. This is the default shell when registering new runner in Windows, And when running job on Shell executor.  |
+| `powershell` | Fully Supported | PowerShell script. All commands are executed in PowerShell Desktop context. This is the default shell when executing a job on Windows with the `kubernetes` and `docker-windows` executors. |
+| `pwsh`       | Fully Supported | PowerShell script. All commands are executed in PowerShell Core context. This is the default shell when registering a new runner on Windows, and when running a job on the `shell` executor. |
 
 If you want to select a particular shell to use other than the default, you must [specify the shell](../executors/shell.md#selecting-your-shell) in your `config.toml` file.
 
@@ -88,10 +88,9 @@ Executors that load shell profiles:
 
 PowerShell Core Edition is the default shell when a new runner is registered on Windows using GitLab Runner.
 
-However, the registration default only applies when a `shell` value 
-is explicitly set in `config.toml`. When no `shell` is configured, 
-the `docker-windows` and `kubernetes` executors default to PowerShell Desktop Edition 
-at runtime, and the `shell` executor is the default to PowerShell Core. 
+However, this registration default is only used when a `shell` value is explicitly set in `config.toml`.
+When no `shell` is configured, the `docker-windows` and `kubernetes` executors default to
+PowerShell Desktop Edition at runtime, while the `shell` executor defaults to PowerShell Core.
 
 PowerShell doesn't support executing the build in context of another user.
 
