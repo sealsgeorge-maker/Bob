@@ -1143,7 +1143,7 @@ func (mr *RunCommand) requestJob(
 			"job":            jobData.ID,
 			"services_count": len(jobData.Services),
 			"services_limit": runner.Docker.GetServicesLimit(),
-		}).Warningln("Job exceeds services_limit, releasing back to queue")
+		}).Infoln("Job exceeds services_limit, releasing back to queue")
 		trace.Finish()
 		return nil, nil, nil
 	}
