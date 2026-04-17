@@ -1126,9 +1126,11 @@ func (b *Build) retryCreateExecutor(
 		logger.Infoln("Will be retried in", PreparationRetryInterval, "...")
 
 		// Wait for retry interval or context cancellation
+		timer := time.NewTimer(PreparationRetryInterval)
 		select {
-		case <-time.After(PreparationRetryInterval):
+		case <-timer.C:
 		case <-options.Context.Done():
+			timer.Stop()
 			return nil, b.handleError(context.Cause(options.Context))
 		}
 	}
