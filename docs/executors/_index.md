@@ -194,9 +194,9 @@ Supported systems by different shells:
 | FreeBSD | ✓ (1) |         ✗          |        ✗        |             ✗              |
 
 1. Default shell when registering a runner.
-2. Bash shell on Windows is not supported.
-3. Default shell when running a job in `docker-windows` and `kubernetes` executors.
-4. Default shell when running a job in the `shell` executor.
+1. Bash shell on Windows is not supported.
+1. Default shell when running a job in `docker-windows` and `kubernetes` executors.
+1. Default shell when running a job in the `shell` executor.
 
 Supported systems for interactive web terminals by different shells:
 
