@@ -29,6 +29,7 @@ These executors are not under active feature development. They receive critical 
 - [Parallels](parallels.md)
 - [VirtualBox](virtualbox.md)
 - [Custom](custom.md)
+- [Docker Machine](docker_machine.md) (deprecated)
 
 > [!note]
 > Some features require a runner that uses [fleeting](../fleet_scaling/fleeting.md). The Docker Autoscaler
