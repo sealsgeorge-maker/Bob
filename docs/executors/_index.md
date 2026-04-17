@@ -195,8 +195,8 @@ Supported systems by different shells:
 
 1. Default shell when registering a runner.
 2. Bash shell on Windows is not supported.
-3. Default shell when running  job in `docker-windows` and `kubernetes` executors
-4. Default shell when running job in `shell` executor
+3. Default shell when running a job in `docker-windows` and `kubernetes` executors.
+4. Default shell when running a job in the `shell` executor.
 
 Supported systems for interactive web terminals by different shells:
 
