@@ -1125,6 +1125,7 @@ func (b *Build) retryCreateExecutor(
 		logger.SoftErrorln("Preparation failed:", err)
 		logger.Infoln("Will be retried in", PreparationRetryInterval, "...")
 
+		// Wait for retry interval or context cancellation
 		select {
 		case <-time.After(PreparationRetryInterval):
 		case <-options.Context.Done():
