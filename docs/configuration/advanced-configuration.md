@@ -255,8 +255,9 @@ By default, when a runner receives a job, it immediately re-polls for more jobs 
 jobs are available or the number of running jobs reaches `concurrent` or `limit`. To change
 this behavior, set `strict_check_interval` to `true`. When enabled, the runner strictly
 respects the check interval and sends one request every `check_interval` seconds (5 seconds
-in this example), regardless of whether a job was received, 
-this setting is good for preventing race between fleet of runners and enable load-balancing.
+in this example), regardless of whether a job was received.
+This setting is good for preventing a race between a fleet of runners 
+and for enabling more even distribution.
 
 Here's a `check_interval` configuration example:
 
