@@ -1559,3 +1559,43 @@ func TestRunCommand_requestJob_ReturnsNilWhenNoJob(t *testing.T) {
 
 	network.AssertExpectations(t)
 }
+
+func TestRunCommand_requestJob_DropsJobWhenServicesLimitExceeded(t *testing.T) {
+	limit := 0
+	runner := &common.RunnerConfig{
+		RunnerCredentials: common.RunnerCredentials{
+			Token: "test-token",
+		},
+		RunnerSettings: common.RunnerSettings{
+			Docker: &common.DockerConfig{ServicesLimit: &limit},
+		},
+	}
+
+	jobData := &spec.Job{
+		ID:    123,
+		Token: "job-token",
+		Services: spec.Services{
+			{Name: "mysql:8.0"},
+		},
+	}
+
+	mockTrace := common.NewMockJobTrace(t)
+	mockTrace.On("Finish").Return()
+
+	network := common.NewMockNetwork(t)
+	network.On("RequestJob", mock.Anything, *runner, mock.Anything).Return(jobData, true)
+	network.On("ProcessJob", *runner, mock.AnythingOfType("*common.JobCredentials")).Return(mockTrace, nil)
+	// UpdateJob must NOT be called — the job should be dropped before being marked Running
+
+	cmd := &RunCommand{network: network}
+
+	trace, response, err := cmd.requestJob(runner, nil)
+
+	assert.Nil(t, trace, "Should return nil trace when services limit is exceeded")
+	assert.Nil(t, response, "Should return nil response when services limit is exceeded")
+	assert.Nil(t, err, "Should return nil error when services limit is exceeded")
+
+	network.AssertNotCalled(t, "UpdateJob")
+	network.AssertExpectations(t)
+	mockTrace.AssertExpectations(t)
+}
