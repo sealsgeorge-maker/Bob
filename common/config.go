@@ -2228,7 +2228,7 @@ func (c *RunnerConfig) ExceedsServicesLimit(job *spec.Job) bool {
 	if c.Docker == nil || job == nil {
 		return false
 	}
-	return c.Docker.ExceedsServicesLimit(len(job.Services))
+	return c.Docker.ExceedsServicesLimit(len(job.Services) + len(c.Docker.Services))
 }
 
 func (c *RunnerConfig) GetVariables() spec.Variables {
