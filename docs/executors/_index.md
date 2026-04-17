@@ -188,14 +188,15 @@ Supported systems by different shells:
 
 | Shells  | Bash  | PowerShell Desktop | PowerShell Core | Windows Batch (deprecated) |
 | :-----: | :---: | :----------------: | :-------------: | :------------------------: |
-| Windows | ✗ (3) |         ✓          |      ✓ (1)      |           ✓ (2)            |
+| Windows | ✗ (2) |       ✓ (3)        |     ✓ (1,4)     |           ✓ (2)            |
 |  Linux  | ✓ (1) |         ✗          |        ✓        |             ✗              |
 |  macOS  | ✓ (1) |         ✗          |        ✓        |             ✗              |
 | FreeBSD | ✓ (1) |         ✗          |        ✗        |             ✗              |
 
-1. Default shell.
-2. Deprecated.
-3. Bash shell on Windows is not supported.
+1. Default shell when registering a runner.
+2. Bash shell on Windows is not supported.
+3. Default shell when running  job in `docker-windows` and `kubernetes` executors
+4. Default shell when running job in `shell` executor
 
 Supported systems for interactive web terminals by different shells:
 
