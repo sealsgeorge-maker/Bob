@@ -44,30 +44,6 @@ These executors are locked and we are no longer developing or accepting
 new ones. For more information, see
 [contributing new executors](https://gitlab.com/gitlab-org/gitlab-runner/blob/main/CONTRIBUTING.md#contributing-new-executors).
 
-## Prerequisites for non-Docker executors
-
-Executors that do not [rely on a helper image](../configuration/advanced-configuration.md#helper-image) require a Git
-installation on the target machine and in the `PATH`. Always use the [latest available version of Git](https://git-scm.com/downloads/).
-
-GitLab Runner uses the `git lfs` command if [Git LFS](https://git-lfs.com/) is installed
-on the target machine. Ensure Git LFS is up to date on any systems where GitLab Runner uses these executors.
-
-Be sure to initialize Git LFS for the user that executes GitLab Runner commands with `git lfs install`. You can initialize Git LFS on an entire system with `git lfs install --system`.
-
-To authenticate Git interactions with the GitLab instance, GitLab Runner
-uses [`CI_JOB_TOKEN`](https://docs.gitlab.com/ci/jobs/ci_job_token/).
-Depending on the [`FF_GIT_URLS_WITHOUT_TOKENS`](../configuration/feature-flags.md) setting,
-the last used credential might be cached in a pre-installed Git credential helper (for
-example [Git credential manager](https://github.com/git-ecosystem/git-credential-manager))
-if such a helper is installed and configured to cache credentials:
-
-- When [`FF_GIT_URLS_WITHOUT_TOKENS`](../configuration/feature-flags.md) is
-  `false`, the last used [`CI_JOB_TOKEN`](https://docs.gitlab.com/ci/jobs/ci_job_token/)
-  is stored in pre-installed Git credential helpers.
-- When [`FF_GIT_URLS_WITHOUT_TOKENS`](../configuration/feature-flags.md) is
-  `true`, the [`CI_JOB_TOKEN`](https://docs.gitlab.com/ci/jobs/ci_job_token/)
-  is never stored or cached in any pre-installed Git credential helper.
-
 ## Selecting the executor
 
 The executors support different platforms and methodologies for building a
@@ -270,3 +246,27 @@ Supported systems for interactive web terminals by different shells:
 | Linux   |  ✓   |         ✗          |        ✓        |             ✗              |
 | macOS   |  ✓   |         ✗          |        ✓        |             ✗              |
 | FreeBSD |  ✓   |         ✗          |        ✗        |             ✗              |
+
+## Git requirements for non-Docker executors
+
+Executors that do not [rely on a helper image](../configuration/advanced-configuration.md#helper-image) require a Git
+installation on the target machine and in the `PATH`. Always use the [latest available version of Git](https://git-scm.com/downloads/).
+
+GitLab Runner uses the `git lfs` command if [Git LFS](https://git-lfs.com/) is installed
+on the target machine. Ensure Git LFS is up to date on any systems where GitLab Runner uses these executors.
+
+Be sure to initialize Git LFS for the user that executes GitLab Runner commands with `git lfs install`. You can initialize Git LFS on an entire system with `git lfs install --system`.
+
+To authenticate Git interactions with the GitLab instance, GitLab Runner
+uses [`CI_JOB_TOKEN`](https://docs.gitlab.com/ci/jobs/ci_job_token/).
+Depending on the [`FF_GIT_URLS_WITHOUT_TOKENS`](../configuration/feature-flags.md) setting,
+the last used credential might be cached in a pre-installed Git credential helper (for
+example [Git credential manager](https://github.com/git-ecosystem/git-credential-manager))
+if such a helper is installed and configured to cache credentials:
+
+- When [`FF_GIT_URLS_WITHOUT_TOKENS`](../configuration/feature-flags.md) is
+  `false`, the last used [`CI_JOB_TOKEN`](https://docs.gitlab.com/ci/jobs/ci_job_token/)
+  is stored in pre-installed Git credential helpers.
+- When [`FF_GIT_URLS_WITHOUT_TOKENS`](../configuration/feature-flags.md) is
+  `true`, the [`CI_JOB_TOKEN`](https://docs.gitlab.com/ci/jobs/ci_job_token/)
+  is never stored or cached in any pre-installed Git credential helper.
