@@ -94,7 +94,15 @@ func (fn OnBuildStageFn) Call(stage BuildStage) {
 const (
 	JobExecutionModeSteps       JobExecutionMode = "steps"
 	JobExecutionModeTraditional JobExecutionMode = "traditional"
+	JobExecutionModeUnknown     JobExecutionMode = "unknown"
 )
+
+func (m JobExecutionMode) OrUnknown() JobExecutionMode {
+	if m == "" {
+		return JobExecutionModeUnknown
+	}
+	return m
+}
 
 type OnJobExecutionModeDispatchedFn func(mode JobExecutionMode, executor string)
 
@@ -226,7 +234,7 @@ func (b *Build) markStepDispatchedInScript() {
 	b.stepDispatchedInScript = true
 }
 
-func (b *Build) dispatchedJobExecutionMode() JobExecutionMode {
+func (b *Build) DispatchedJobExecutionMode() JobExecutionMode {
 	b.statusLock.Lock()
 	defer b.statusLock.Unlock()
 
@@ -535,7 +543,7 @@ func wrapStepStageErr(err error) error {
 	// https://gitlab.com/gitlab-org/step-runner/-/work_items/349
 	if before, code, ok := strings.Cut(err.Error(), "exit status"); ok {
 		if exitCode, err := strconv.Atoi(strings.TrimSpace(code)); err == nil {
-			berr.ExitCode = exitCode
+			berr.ExitCode = NormalizeExitCode(exitCode)
 			// Normalize "exit status N" (Go's exec.ExitError format) to "exit code N"
 			// to match the legacy Docker executor format (wait.go uses
 			// fmt.Errorf("exit code %d", statusCode)). The prefix (e.g. "step release: ")
@@ -743,7 +751,7 @@ func (b *Build) executeScript(ctx context.Context, trace JobTrace, executor Exec
 	//nolint:nestif
 	if err == nil {
 		defer func() {
-			b.OnJobExecutionModeDispatchedFn.Call(b.dispatchedJobExecutionMode(), b.Runner.Executor)
+			b.OnJobExecutionModeDispatchedFn.Call(b.DispatchedJobExecutionMode(), b.Runner.Executor)
 		}()
 
 		if b.UseNativeSteps() && len(b.Job.Run) > 0 {
@@ -1265,6 +1273,7 @@ func (b *Build) setTraceStatus(trace JobTrace, err error) {
 		err = trace.Fail(err, JobFailureData{
 			Reason:   buildError.FailureReason,
 			ExitCode: buildError.ExitCode,
+			Mode:     b.DispatchedJobExecutionMode(),
 		})
 		logTerminationError(buildLogger, "Fail", err)
 
@@ -1279,7 +1288,7 @@ func (b *Build) setTraceStatus(trace JobTrace, err error) {
 		}).
 		Errorln("Job failed (system failure):", err)
 	buildLogger.Errorln("Job failed (system failure):", err)
-	logTerminationError(buildLogger, "Fail", trace.Fail(err, JobFailureData{Reason: RunnerSystemFailure}))
+	logTerminationError(buildLogger, "Fail", trace.Fail(err, JobFailureData{Reason: RunnerSystemFailure, Mode: b.DispatchedJobExecutionMode()}))
 }
 
 func logTerminationError(logger buildlogger.Logger, name string, err error) {
