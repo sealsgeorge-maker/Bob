@@ -10,8 +10,6 @@ import (
 	"strings"
 	"sync"
 	"time"
-
-	"gitlab.com/gitlab-org/step-runner/pkg/runner/gracefulexitcmd"
 )
 
 type JobStatus string
@@ -118,13 +116,13 @@ func (e *Env) Command(ctx context.Context, name string, env map[string]string, a
 		environ = append(environ, k+"="+v)
 	}
 
-	// cmd := exec.CommandContext(ctx, name, args...)
-	cmd := gracefulexitcmd.New(ctx, processGracefulExitDelay, args[0], args[1:]...)
+	cmd := exec.CommandContext(ctx, name, args...)
+	// cmd := gracefulexitcmd.New(ctx, processGracefulExitDelay, args[0], args[1:]...)
 	cmd.Dir = e.WorkingDir
 	cmd.Env = environ
 	cmd.Stdout = e.Stdout
 	cmd.Stderr = e.Stderr
-	// prepareCmd(cmd)
+	prepareCmd(cmd)
 
 	return cmd.Run()
 }
