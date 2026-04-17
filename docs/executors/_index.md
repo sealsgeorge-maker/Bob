@@ -188,17 +188,14 @@ Supported systems by different shells:
 
 | Shells  | Bash  | PowerShell Desktop | PowerShell Core | Windows Batch (deprecated) |
 | :-----: | :---: | :----------------: | :-------------: | :------------------------: |
-| Windows | ✗ (4) |       ✓ (3)        |        ✓        |           ✓ (2)            |
-| Linux   | ✓ (1) |         ✗          |        ✓        |             ✗              |
-| macOS   | ✓ (1) |         ✗          |        ✓        |             ✗              |
+| Windows | ✗ (3) |         ✓          |      ✓ (1)      |           ✓ (2)            |
+|  Linux  | ✓ (1) |         ✗          |        ✓        |             ✗              |
+|  macOS  | ✓ (1) |         ✗          |        ✓        |             ✗              |
 | FreeBSD | ✓ (1) |         ✗          |        ✗        |             ✗              |
 
 1. Default shell.
-1. Deprecated. Default shell if no
-   [`shell`](../configuration/advanced-configuration.md#the-runners-section)
-   is specified.
-1. Default shell when a new runner is registered.
-1. Bash shell on Windows is not supported.
+2. Deprecated.
+3. Bash shell on Windows is not supported.
 
 Supported systems for interactive web terminals by different shells:
 
