@@ -3997,16 +3997,21 @@ func TestDockerConfig_ExceedsServicesLimit(t *testing.T) {
 func TestRunnerConfig_ExceedsServicesLimit(t *testing.T) {
 	limit := 1
 	twoServices := &spec.Job{Services: spec.Services{{Name: "mysql"}, {Name: "redis"}}}
+	oneService := &spec.Job{Services: spec.Services{{Name: "mysql"}}}
+	noServices := &spec.Job{}
 
 	tests := map[string]struct {
 		docker  *DockerConfig
 		job     *spec.Job
 		exceeds bool
 	}{
-		"no docker config (non-docker executor)": {docker: nil, job: twoServices, exceeds: false},
-		"nil job":                                {docker: &DockerConfig{ServicesLimit: &limit}, job: nil, exceeds: false},
-		"docker with no limit":                   {docker: &DockerConfig{}, job: twoServices, exceeds: false},
-		"docker limit exceeded":                  {docker: &DockerConfig{ServicesLimit: &limit}, job: twoServices, exceeds: true},
+		"no docker config (non-docker executor)":        {docker: nil, job: twoServices, exceeds: false},
+		"nil job":                                       {docker: &DockerConfig{ServicesLimit: &limit}, job: nil, exceeds: false},
+		"docker with no limit":                          {docker: &DockerConfig{}, job: twoServices, exceeds: false},
+		"docker limit exceeded by job services":         {docker: &DockerConfig{ServicesLimit: &limit}, job: twoServices, exceeds: true},
+		"runner service + job service exceeds limit":    {docker: &DockerConfig{ServicesLimit: &limit, Services: []Service{{Name: "postgres"}}}, job: oneService, exceeds: true},
+		"runner service alone does not exceed limit":    {docker: &DockerConfig{ServicesLimit: &limit, Services: []Service{{Name: "postgres"}}}, job: noServices, exceeds: false},
+		"runner service + no job services within limit": {docker: &DockerConfig{ServicesLimit: &limit}, job: noServices, exceeds: false},
 	}
 
 	for name, tt := range tests {
