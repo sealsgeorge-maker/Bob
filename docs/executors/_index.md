@@ -13,12 +13,22 @@ title: Executors
 {{< /details >}}
 
 GitLab Runner implements different executors that can be used to run your
-builds in different environments. The following executors are under active feature development:
+builds in different environments.
+
+These executors are under active feature development:
 
 - [Kubernetes](kubernetes/_index.md)
 - [Docker](docker.md)
 - [Docker Autoscaler](docker_autoscaler.md)
 - [Instance](instance.md)
+
+These executors are not under active feature development. They receive critical security updates but no new features.
+
+- [SSH](ssh.md)
+- [Shell](shell.md)
+- [Parallels](parallels.md)
+- [VirtualBox](virtualbox.md)
+- [Custom](custom.md)
 
 > [!note]
 > Some features require a runner that uses [fleeting](../fleet_scaling/fleeting.md). The Docker Autoscaler
@@ -28,15 +38,6 @@ builds in different environments. The following executors are under active featu
 If you are not sure about which executor to select, see [selecting the executor](#selecting-the-executor).
 
 For more information about features supported by each executor, see the [compatibility chart](#compatibility-chart).
-
-These executors are not under active feature development. They receive critical security updates but no new features.
-
-- [SSH](ssh.md)
-- [Shell](shell.md)
-- [Parallels](parallels.md)
-- [VirtualBox](virtualbox.md)
-- [Docker Machine (auto-scaling)](docker_machine.md)
-- [Custom](custom.md)
 
 These executors are locked and we are no longer developing or accepting
 new ones. For more information, see
@@ -69,18 +70,64 @@ if such a helper is installed and configured to cache credentials:
 ## Selecting the executor
 
 The executors support different platforms and methodologies for building a
-project. The table below shows the key facts for each executor which helps
-you decide which executor to use.
+project. The following diagram shows which executor to choose based on your operating system and platform:
 
-| Executor                                         | SSH  |     Shell      |   VirtualBox   |   Parallels    | Docker | Docker Autoscaler |                 Instance |   Kubernetes   |          Custom          |
-|:-------------------------------------------------|:----:|:--------------:|:--------------:|:--------------:|:------:|:-----------------:|-------------------------:|:--------------:|:------------------------:|
-| Clean build environment for every build          |  ✗   |       ✗        |       ✓        |       ✓        |   ✓    |         ✓         | conditional <sup>4</sup> |       ✓        | conditional <sup>4</sup> |
-| Reuse previous clone if it exists                |  ✓   |       ✓        |       ✗        |       ✗        |   ✓    |         ✓         | conditional <sup>4</sup> | ✓ <sup>6</sup> | conditional <sup>4</sup> |
-| Runner file system access protected <sup>5</sup> |  ✓   |       ✗        |       ✓        |       ✓        |   ✓    |         ✓         |                        ✗ |       ✓        |       conditional        |
-| Migrate runner machine                           |  ✗   |       ✗        |    partial     |    partial     |   ✓    |         ✓         |                        ✓ |       ✓        |            ✓             |
-| Zero-configuration support for concurrent builds |  ✗   | ✗ <sup>1</sup> |       ✓        |       ✓        |   ✓    |         ✓         |                        ✓ |       ✓        | conditional <sup>4</sup> |
-| Complicated build environments                   |  ✗   | ✗ <sup>2</sup> | ✓ <sup>3</sup> | ✓ <sup>3</sup> |   ✓    |         ✓         |           ✗ <sup>2</sup> |       ✓        |            ✓             |
-| Debugging build problems                         | easy |      easy      |      hard      |      hard      | medium |      medium       |                   medium |     medium     |          medium          |
+```mermaid
+flowchart LR
+    Start([Executor<br/>Selection]) --> Auto{Autoscaling?}
+
+    Auto -->|YES| Platform{Platform?}
+    Auto -->|NO| BuildType{Build<br/>Type?}
+
+    Platform -->|Cloud<br/>Native| K8s[Kubernetes]
+    Platform -->|Cloud<br/>VMs| OS1{OS?}
+
+    OS1 -->|Linux| L1[Fleeting:<br/>Docker Autoscaler<br/>or Instance]
+    OS1 -->|macOS| M1[Fleeting:<br/>Docker Autoscaler<br/>or Instance]
+    OS1 -->|Windows| W1[Fleeting:<br/>Docker Autoscaler<br/>or Instance]
+
+    BuildType -->|Container| OS2{OS?}
+    BuildType -->|Shell| OS3{OS?}
+
+    OS2 -->|Linux| L2[Docker<br/>Podman]
+    OS2 -->|macOS| M2[Docker]
+    OS2 -->|Windows| W2[Docker]
+
+    OS3 -->|Linux| L3[Bash<br/>Zsh]
+    OS3 -->|macOS| M3[Bash<br/>Zsh]
+    OS3 -->|Windows| W3[PowerShell 5.1<br/>PowerShell 7.x]
+    OS3 -->|Remote| R3[SSH<br/>#40;maintenance mode#41;]
+
+    classDef question fill:#e1f3fe,stroke:#333,stroke-width:2px,color:#000
+    classDef result fill:#dcffe4,stroke:#333,stroke-width:2px,color:#000
+    classDef start fill:#f9f9f9,stroke:#fff,stroke-width:2px,color:#000
+
+    class Start start;
+    class Auto,Platform,BuildType,OS1,OS2,OS3 question;
+    class K8s,L1,M1,W1,L2,M2,W2,L3,M3,W3,R3 result;
+```
+
+> [!warning]
+> SSH executor is in maintenance mode. It receives critical security updates but no new features
+> are planned. Also, it's among the least supported executors. For local shell-based builds,
+> consider using the Shell executor instead.
+
+The table below shows the key facts for each executor which helps
+you decide which executor to use:
+
+> [!note]
+> SSH, Shell, VirtualBox, Parallels, and Custom executors are in maintenance mode.
+> They receive critical security updates but no new features are planned.
+
+| Executor                                         | Docker | Docker Autoscaler |                 Instance |   Kubernetes   | SSH  |     Shell      |   VirtualBox   |   Parallels    |          Custom          |
+|:-------------------------------------------------|:------:|:-----------------:|-------------------------:|:--------------:|:----:|:--------------:|:--------------:|:--------------:|:------------------------:|
+| Clean build environment for every build          |   ✓    |         ✓         | conditional <sup>4</sup> |       ✓        |  ✗   |       ✗        |       ✓        |       ✓        | conditional <sup>4</sup> |
+| Reuse previous clone if it exists                |   ✓    |         ✓         | conditional <sup>4</sup> | ✓ <sup>6</sup> |  ✓   |       ✓        |       ✗        |       ✗        | conditional <sup>4</sup> |
+| Runner file system access protected <sup>5</sup> |   ✓    |         ✓         |                        ✗ |       ✓        |  ✓   |       ✗        |       ✓        |       ✓        |       conditional        |
+| Migrate runner machine                           |   ✓    |         ✓         |                        ✓ |       ✓        |  ✗   |       ✗        |    partial     |    partial     |            ✓             |
+| Zero-configuration support for concurrent builds |   ✓    |         ✓         |                        ✓ |       ✓        |  ✗   | ✗ <sup>1</sup> |       ✓        |       ✓        | conditional <sup>4</sup> |
+| Complicated build environments                   |   ✓    |         ✓         |           ✗ <sup>2</sup> |       ✓        |  ✗   | ✗ <sup>2</sup> | ✓ <sup>3</sup> | ✓ <sup>3</sup> |            ✓             |
+| Debugging build problems                         | medium |      medium       |                   medium |     medium     | easy |      easy      |      hard      |      hard      |          medium          |
 
 **Footnotes**:
 
@@ -95,16 +142,7 @@ you decide which executor to use.
    to break out of their container and access the file system hosting the runner.
 1. Requires [persistent per-concurrency build volumes](kubernetes/_index.md#persistent-per-concurrency-build-volumes) configuration.
 
-### Shell executor
-
-The Shell executor is simplest configuration option for GitLab Runner. It executes jobs locally on
-the system where GitLab Runner is installed, requiring all dependencies to be manually installed on the same
-machine.
-
-This executor supports Bash for Linux, macOS, and FreeBSD operating systems, while offering PowerShell
-support for Windows environments.
-
-While ideal for builds with minimal dependencies, it only provides limited isolation between jobs.
+## Actively developed executors
 
 ### Docker executor
 
@@ -115,16 +153,6 @@ This executor supports additional [services](https://docs.gitlab.com/ci/services
 It also accommodates Podman as an alternative container runtime.
 
 This executor maintains consistent, isolated build environments.
-
-### Docker Machine executor (deprecated)
-
-> [!warning]
-> This feature was [deprecated](https://gitlab.com/gitlab-org/gitlab/-/issues/498268) in GitLab 17.5
-> and is planned for removal in 20.0. Use [GitLab Runner Autoscaler](../runner_autoscale/_index.md) instead.
-
-The Docker Machine executor is a special version of the Docker executor with support for auto-scaling. It works like the typical
-Docker executor but with build hosts created on demand by Docker Machine. This capability makes it particularly effective
-in cloud environments like AWS EC2, offering excellent isolation and scalability for variable workloads.
 
 ### Docker Autoscaler executor
 
@@ -154,6 +182,21 @@ You can use the Kubernetes executor to use an existing Kubernetes cluster for yo
 Kubernetes cluster API and creates a new Pod (with a build container and services containers) for each GitLab CI/CD job.
 This executor particularly suits cloud-native environments, offering superior scalability and resource utilization.
 
+## Executors in maintenance mode
+
+These executors receive critical security updates but no new features are planned.
+
+### Shell executor
+
+The Shell executor is simplest configuration option for GitLab Runner. It executes jobs locally on
+the system where GitLab Runner is installed, requiring all dependencies to be manually installed on the same
+machine.
+
+This executor supports Bash for Linux, macOS, and FreeBSD operating systems, while offering PowerShell
+support for Windows environments.
+
+While ideal for builds with minimal dependencies, it only provides limited isolation between jobs.
+
 ### SSH executor
 
 The SSH executor is added for completeness, but it's among the least supported executors.
@@ -166,20 +209,36 @@ You can use the Custom executor to specify your own execution environments.
 When GitLab Runner does not provide an executor (for example, Linux containers),
 it allows you to use custom executables to provision and clean up environments.
 
+### Docker Machine executor (deprecated)
+
+> [!warning]
+> This feature was [deprecated](https://gitlab.com/gitlab-org/gitlab/-/issues/498268) in GitLab 17.5
+> and is planned for removal in 20.0. Use [GitLab Runner Autoscaler](../runner_autoscale/_index.md) instead.
+
+The Docker Machine executor is a special version of the Docker executor with support for auto-scaling. It works like the typical
+Docker executor but with build hosts created on demand by Docker Machine. This capability makes it particularly effective
+in cloud environments like AWS EC2, offering excellent isolation and scalability for variable workloads.
+
 ## Compatibility chart
 
-Supported features by different executors:
+Supported features by different executors.
 
-| Executor                                     |      SSH       |     Shell      |   VirtualBox   |   Parallels    | Docker | Docker Autoscaler |    Instance    | Kubernetes |                           Custom                            |
-| :------------------------------------------- | :------------: | :------------: | :------------: | :------------: | :----: | :---------------: | :------------: | :--------: | :---------------------------------------------------------: |
-| Secure Variables                             |       ✓        |       ✓        |       ✓        |       ✓        |   ✓    |         ✓         |       ✓        |     ✓      |                              ✓                              |
-| `.gitlab-ci.yml`: image                      |       ✗        |       ✗        |     ✓ (1)      |     ✓ (1)      |   ✓    |         ✓         |       ✗        |     ✓      | ✓ (by using [`$CUSTOM_ENV_CI_JOB_IMAGE`](custom.md#stages)) |
-| `.gitlab-ci.yml`: services                   |       ✗        |       ✗        |       ✗        |       ✗        |   ✓    |         ✓         |       ✗        |     ✓      |                              ✓                              |
-| `.gitlab-ci.yml`: cache                      |       ✓        |       ✓        |       ✓        |       ✓        |   ✓    |         ✓         |       ✓        |     ✓      |                              ✓                              |
-| `.gitlab-ci.yml`: artifacts                  |       ✓        |       ✓        |       ✓        |       ✓        |   ✓    |         ✓         |       ✓        |     ✓      |                              ✓                              |
-| Passing artifacts between stages             |       ✓        |       ✓        |       ✓        |       ✓        |   ✓    |         ✓         |       ✓        |     ✓      |                              ✓                              |
-| Use GitLab Container Registry private images | not applicable | not applicable | not applicable | not applicable |   ✓    |         ✓         | not applicable |     ✓      |                       not applicable                        |
-| Interactive Web terminal                     |       ✗        |       ✓        |       ✗        |       ✗        |   ✓    |         ✗         |       ✗        |     ✓      |                              ✗                              |
+> [!note]
+> SSH, Shell, VirtualBox, Parallels, and Custom executors are in maintenance mode.
+> They receive critical security updates but no new features are planned.
+
+| Executor                                     | Docker | Docker Autoscaler |    Instance    | Kubernetes |      SSH       |     Shell      |   VirtualBox   |   Parallels    |                           Custom                            |
+|:---------------------------------------------|:------:|:-----------------:|:--------------:|:----------:|:--------------:|:--------------:|:--------------:|:--------------:|:-----------------------------------------------------------:|
+| Secure Variables                             |   ✓    |         ✓         |       ✓        |     ✓      |       ✓        |       ✓        |       ✓        |       ✓        |                              ✓                              |
+| `.gitlab-ci.yml`: image                      |   ✓    |         ✓         |       ✗        |     ✓      |       ✗        |       ✗        |     ✓ (1)      |     ✓ (1)      | ✓ (by using [`$CUSTOM_ENV_CI_JOB_IMAGE`](custom.md#stages)) |
+| `.gitlab-ci.yml`: services                   |   ✓    |         ✓         |       ✗        |     ✓      |       ✗        |       ✗        |       ✗        |       ✗        |                              ✓                              |
+| `.gitlab-ci.yml`: cache                      |   ✓    |         ✓         |       ✓        |     ✓      |       ✓        |       ✓        |       ✓        |       ✓        |                              ✓                              |
+| `.gitlab-ci.yml`: artifacts                  |   ✓    |         ✓         |       ✓        |     ✓      |       ✓        |       ✓        |       ✓        |       ✓        |                              ✓                              |
+| Passing artifacts between stages             |   ✓    |         ✓         |       ✓        |     ✓      |       ✓        |       ✓        |       ✓        |       ✓        |                              ✓                              |
+| Use GitLab Container Registry private images |   ✓    |         ✓         | not applicable |     ✓      | not applicable | not applicable | not applicable | not applicable |                       not applicable                        |
+| Interactive Web terminal                     |   ✓    |         ✗         |       ✗        |     ✓      |       ✗        |       ✓        |       ✗        |       ✗        |                              ✗                              |
+
+**Footnotes**:
 
 1. Support [added](https://gitlab.com/gitlab-org/gitlab-runner/-/merge_requests/1257) in GitLab Runner 14.2.
    Refer to the [Overriding the base VM image](../configuration/advanced-configuration.md#overriding-the-base-vm-image) section for further details.
@@ -192,6 +251,8 @@ Supported systems by different shells:
 | Linux   | ✓ (1) |         ✗          |        ✓        |             ✗              |
 | macOS   | ✓ (1) |         ✗          |        ✓        |             ✗              |
 | FreeBSD | ✓ (1) |         ✗          |        ✗        |             ✗              |
+
+**Footnotes**:
 
 1. Default shell.
 1. Deprecated. Default shell if no
@@ -208,38 +269,3 @@ Supported systems for interactive web terminals by different shells:
 | Linux   |  ✓   |         ✗          |        ✓        |             ✗              |
 | macOS   |  ✓   |         ✗          |        ✓        |             ✗              |
 | FreeBSD |  ✓   |         ✗          |        ✗        |             ✗              |
-
-```mermaid
-flowchart LR
-    Start([Executor<br/>Selection]) --> Auto{Autoscaling?}
-
-    Auto -->|YES| Platform{Platform?}
-    Auto -->|NO| BuildType{Build<br/>Type?}
-
-    Platform -->|Cloud<br/>Native| K8s[Kubernetes]
-    Platform -->|Cloud<br/>VMs| OS1{OS?}
-
-    OS1 -->|Linux| L1[Fleeting:<br/>Docker Autoscaler<br/>or Instance]
-    OS1 -->|macOS| M1[Fleeting:<br/>Docker Autoscaler<br/>or Instance]
-    OS1 -->|Windows| W1[Fleeting:<br/>Docker Autoscaler<br/>or Instance]
-
-    BuildType -->|Container| OS2{OS?}
-    BuildType -->|Shell| OS3{OS?}
-
-    OS2 -->|Linux| L2[Docker<br/>Podman]
-    OS2 -->|macOS| M2[Docker]
-    OS2 -->|Windows| W2[Docker]
-
-    OS3 -->|Linux| L3[Bash<br/>Zsh]
-    OS3 -->|macOS| M3[Bash<br/>Zsh]
-    OS3 -->|Windows| W3[PowerShell 5.1<br/>PowerShell 7.x]
-    OS3 -->|Remote| R3[SSH]
-
-    classDef question fill:#e1f3fe,stroke:#333,stroke-width:2px,color:#000
-    classDef result fill:#dcffe4,stroke:#333,stroke-width:2px,color:#000
-    classDef start fill:#f9f9f9,stroke:#fff,stroke-width:2px,color:#000
-
-    class Start start;
-    class Auto,Platform,BuildType,OS1,OS2,OS3 question;
-    class K8s,L1,M1,W1,L2,M2,W2,L3,M3,W3,R3 result;
-```
