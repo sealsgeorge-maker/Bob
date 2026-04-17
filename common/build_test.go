@@ -1979,6 +1979,15 @@ func TestDefaultVariables(t *testing.T) {
 			key:           "CI_BUILD_NETWORK_NAME",
 			expectedValue: "",
 		},
+		"CI_BUILD_NETWORK_NAME cannot be overridden by job variables": {
+			jobVariables: spec.Variables{
+				{Key: featureflags.NetworkPerBuild, Value: "true"},
+				{Key: "CI_BUILD_NETWORK_NAME", Value: "user-override"},
+			},
+			rootDir:       "/builds",
+			key:           "CI_BUILD_NETWORK_NAME",
+			expectedValue: "runner-1234-0-0-0",
+		},
 	}
 
 	for name, test := range tests {
