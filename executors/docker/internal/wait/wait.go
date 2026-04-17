@@ -66,7 +66,7 @@ func (d *dockerWaiter) StopKillWait(ctx context.Context, containerID string, tim
 func (d *dockerWaiter) retryWait(ctx context.Context, containerID string, stopFn func()) error {
 	retries := 0
 
-	for ctx.Err() == nil {
+	for {
 		err := d.wait(ctx, containerID, stopFn)
 		if err == nil {
 			return nil
@@ -78,14 +78,12 @@ func (d *dockerWaiter) retryWait(ctx context.Context, containerID string, stopFn
 		}
 		retries++
 
-		select {
-		case <-time.After(time.Second):
-		case <-ctx.Done():
-			return ctx.Err()
-		}
+        	select {
+        	case <-time.After(time.Second):
+        	case <-ctx.Done():
+            		return ctx.Err()
+        	}
 	}
-
-	return ctx.Err()
 }
 
 // wait waits until the container has stopped.
