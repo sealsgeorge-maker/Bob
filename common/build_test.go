@@ -1317,6 +1317,38 @@ func TestStartBuild(t *testing.T) {
 			expectedSafeDirectoryCheckout: true,
 			expectedError:                 false,
 		},
+		"GIT_STRATEGY=empty does not affect build dir": {
+			args: startBuildArgs{
+				rootDir:               "/build",
+				cacheDir:              "/cache",
+				customBuildDirEnabled: true,
+				sharedDir:             false,
+				safeDirectoryCheckout: false,
+			},
+			jobVariables: spec.Variables{
+				{Key: "GIT_STRATEGY", Value: "empty"},
+			},
+			expectedBuildDir:              "/build/test-namespace/test-repo",
+			expectedCacheDir:              "/cache/test-namespace/test-repo",
+			expectedSafeDirectoryCheckout: false,
+			expectedError:                 false,
+		},
+		"GIT_STRATEGY=empty does not affect cache dir with shared dir": {
+			args: startBuildArgs{
+				rootDir:               "/builds",
+				cacheDir:              "/cache",
+				customBuildDirEnabled: true,
+				sharedDir:             true,
+				safeDirectoryCheckout: false,
+			},
+			jobVariables: spec.Variables{
+				{Key: "GIT_STRATEGY", Value: "empty"},
+			},
+			expectedBuildDir:              "/builds/1234/0/test-namespace/test-repo",
+			expectedCacheDir:              "/cache/test-namespace/test-repo",
+			expectedSafeDirectoryCheckout: false,
+			expectedError:                 false,
+		},
 	}
 
 	for name, test := range tests {
