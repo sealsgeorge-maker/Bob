@@ -54,8 +54,8 @@ func TestPodWatcher(t *testing.T) {
 			expectedErrMsg: "image pull failed: some-msg",
 		},
 		"container config error": {
-			pod: 			withContainerWaiting(defaultPod(), "some-container", "some-msg", "CreateContainerConfigError"),
-			expectedErrMsg: "container start failed: some-msg",		
+			pod:            withContainerWaiting(defaultPod(), "some-container", "some-msg", "CreateContainerConfigError"),
+			expectedErrMsg: "container start failed: some-msg",
 		},
 		"healthy pod": {
 			pod: defaultPod(),
