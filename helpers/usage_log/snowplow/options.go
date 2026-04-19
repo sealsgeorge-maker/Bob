@@ -1,6 +1,7 @@
 package snowplow
 
 import (
+	"github.com/prometheus/client_golang/prometheus"
 	labkitsnowplow "gitlab.com/gitlab-org/labkit/v2/events/snowplow"
 	"gitlab.com/gitlab-org/labkit/v2/events/snowplow/oidc"
 )
@@ -29,17 +30,22 @@ type options struct {
 
 	// Callback is called after each send loop with aggregated results.
 	Callback labkitsnowplow.SendCallback
+
+	promRegistry *prometheus.Registry
+
+	batchDeliveryDurationBuckets []float64
 }
 
 type Option func(*options)
 
 func setupOptions(collectorURI string, o ...Option) options {
 	opts := options{
-		CollectorURI:   collectorURI,
-		AppID:          "gitlab-runner",
-		Category:       "runner_compute_usage",
-		Realm:          "Dedicated",
-		DeploymentType: "dedicated",
+		CollectorURI:                 collectorURI,
+		AppID:                        "gitlab-runner",
+		Category:                     "runner_compute_usage",
+		Realm:                        "Dedicated",
+		DeploymentType:               "dedicated",
+		batchDeliveryDurationBuckets: nil,
 	}
 
 	for _, opt := range o {
@@ -92,5 +98,17 @@ func WithOIDC(oidcOpts ...oidc.Option) Option {
 func WithCallback(cb labkitsnowplow.SendCallback) Option {
 	return func(o *options) {
 		o.Callback = cb
+	}
+}
+
+func WithPrometheusRegistry(r *prometheus.Registry) Option {
+	return func(o *options) {
+		o.promRegistry = r
+	}
+}
+
+func WithBatchDeliveryDurationBuckets(buckets []float64) Option {
+	return func(o *options) {
+		o.batchDeliveryDurationBuckets = buckets
 	}
 }
