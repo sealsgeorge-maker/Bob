@@ -488,14 +488,7 @@ func (mr *RunCommand) storeUsageLogger(s usage_log.Storage) {
 }
 
 func (mr *RunCommand) reloadUsageLogger() {
-	// Close previous logger, if any.
-	if prev := mr.loadUsageLogger(); prev != nil {
-		mr.storeUsageLogger(nil)
-		mr.log().Debug("Closing existing usage logger storage")
-		if err := prev.Close(); err != nil {
-			mr.log().WithError(err).Error("Failed to close existing usage logger storage")
-		}
-	}
+	mr.usageLoggerClose()
 
 	config := mr.configfile.Config()
 	if config.Experimental == nil || !config.Experimental.UsageLogger.Enabled {
