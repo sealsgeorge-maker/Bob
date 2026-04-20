@@ -502,7 +502,7 @@ func (mr *RunCommand) reloadUsageLogger() {
 	mr.log().WithField("writers", writerNames).Info("Usage logger enabled")
 
 	availableWriters := map[string]func(conf common.UsageLogger) usage_log.Storage{
-		"logrotate": mr.createLogrotateWriter,
+		"logrotate":        mr.createLogrotateWriter,
 		"snowplow_billing": mr.createSnowplowWriter,
 	}
 
@@ -1136,24 +1136,7 @@ func (mr *RunCommand) processBuildOnRunner(
 	}
 
 	mr.log().WithFields(fields).Infoln("Added job to processing list")
-	defer func() {
-		if mr.buildsHelper.removeBuild(build) {
-			mr.log().WithFields(fields).Infoln("Removed job from processing list")
-
-			if build.FailureReason() == common.RunnerSystemFailure {
-				mr.log().Debug("Skipping usage log for runner system failure")
-				return
-			}
-
-			record, err := common.UsageLogRecordFrom(runner, build)
-			if err != nil {
-				mr.log().WithError(err).Error("Failed to create usage log record")
-				return
-			}
-
-			mr.usageLoggerStore(record)
-		}
-	}()
+	defer mr.finishBuild(runner, build, fields)
 	if !runner.GetStrictCheckInterval() {
 		// Process the same runner by different worker again
 		// to speed up taking the builds
@@ -1183,6 +1166,30 @@ func logTerminationError(logger logrus.FieldLogger, name string, err error) {
 	if err != nil {
 		logger.WithError(err).Errorf("Job trace termination %q failed", name)
 	}
+}
+
+// finishBuild is invoked via defer from processBuildOnRunner when a build
+// finishes. It removes the build from the active list and stores a usage
+// log record (skipping jobs that failed due to runner system failures).
+func (mr *RunCommand) finishBuild(runner *common.RunnerConfig, build *common.Build, fields logrus.Fields) {
+	if !mr.buildsHelper.removeBuild(build) {
+		return
+	}
+
+	mr.log().WithFields(fields).Infoln("Removed job from processing list")
+
+	if build.FailureReason() == common.RunnerSystemFailure {
+		mr.log().Debug("Skipping usage log for runner system failure")
+		return
+	}
+
+	record, err := common.UsageLogRecordFrom(runner, build)
+	if err != nil {
+		mr.log().WithError(err).Error("Failed to create usage log record")
+		return
+	}
+
+	mr.usageLoggerStore(record)
 }
 
 func (mr *RunCommand) usageLoggerStore(record usage_log.Record) {
