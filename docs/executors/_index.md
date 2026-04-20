@@ -186,17 +186,19 @@ Supported features by different executors:
 
 Supported systems by different shells:
 
-| Shells  | Bash  | PowerShell Desktop | PowerShell Core | Windows Batch (deprecated) |
-| :-----: | :---: | :----------------: | :-------------: | :------------------------: |
-| Windows | ✗ (2) |       ✓ (3)        |     ✓ (1,4)     |             ✓              |
-|  Linux  | ✓ (1) |         ✗          |        ✓        |             ✗              |
-|  macOS  | ✓ (1) |         ✗          |        ✓        |             ✗              |
-| FreeBSD | ✓ (1) |         ✗          |        ✗        |             ✗              |
+| Shells  |      Bash      | PowerShell Desktop | PowerShell Core  | Windows Batch (deprecated) |
+|:-------:|:--------------:|:------------------:|:----------------:|:--------------------------:|
+| Windows | ✗ <sup>2</sup> |   ✓ <sup>3</sup>   | ✓ <sup>1,4</sup> |             ✓              |
+| Linux   | ✓ <sup>1</sup> |         ✗          |        ✓         |             ✗              |
+| macOS   | ✓ <sup>1</sup> |         ✗          |        ✓         |             ✗              |
+| FreeBSD | ✓ <sup>1</sup> |         ✗          |        ✗         |             ✗              |
 
-1. Default shell when registering a runner.
-1. Bash shell on Windows is not supported.
-1. Default shell when running a job in `docker-windows` and `kubernetes` executors.
-1. Default shell when running a job in the `shell` executor.
+**Footnotes:**
+
+1. Default shell for runner registration and for jobs with the `shell` executor.
+1. Bash shell is not supported on Windows.
+1. Default shell for jobs with the `docker-windows` and `kubernetes` executors.
+1. Default shell for jobs with the `shell` executor on Windows.
 
 Supported systems for interactive web terminals by different shells:
 
