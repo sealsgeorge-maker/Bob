@@ -8,7 +8,7 @@ import (
 	"gitlab.com/gitlab-org/gitlab-runner/helpers/usage_log"
 )
 
-func UsageLogRecordFrom(runner *RunnerConfig, build *Build, timestamp time.Time) (usage_log.Record, error) {
+func UsageLogRecordFrom(runner *RunnerConfig, build *Build) (usage_log.Record, error) {
 	record := usage_log.Record{
 		Runner: usage_log.Runner{
 			ID:       runner.ShortDescription(),
@@ -60,7 +60,7 @@ func UsageLogRecordFrom(runner *RunnerConfig, build *Build, timestamp time.Time)
 	}
 
 	record.UUID = uid.String()
-	record.Timestamp = timestamp
+	record.Timestamp = time.Now().UTC()
 
 	return record, nil
 }
