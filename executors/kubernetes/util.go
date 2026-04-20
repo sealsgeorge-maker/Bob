@@ -414,7 +414,7 @@ func buildVariables(bv spec.Variables) []api.EnvVar {
 		}
 		e := api.EnvVar{
 			Name:  b.Key,
-			Value: b.Value,
+			Value: strings.ReplaceAll(b.Value, "$", "$$"),
 		}
 		if j, ok := idx[e.Name]; ok {
 			envs[j] = e
