@@ -1353,6 +1353,8 @@ func (a ArtifactConfig) GetResponseHeaderTimeout() time.Duration {
 	return *a.ResponseHeaderTimeout
 }
 
+// RunnerSettings contains the configuration for a runner worker,
+// corresponding to one [[runners]] entry in config.toml.
 type RunnerSettings struct {
 	Labels Labels `toml:"labels,omitempty" json:"labels,omitempty" description:"Custom labels for the runner worker. Duplicate keys will override any global defaults in this scope."`
 
