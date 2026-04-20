@@ -1477,9 +1477,9 @@ type Experimental struct {
 
 type UsageLogger struct {
 	Enabled   bool            `toml:"enabled" json:"enabled"`
-	Writers   []string        `toml:"writers,omitempty" json:"writers,omitempty"` // logrotate, snowplow
+	Writers   []string        `toml:"writers,omitempty" json:"writers,omitempty"` // logrotate, snowplow_billing
 	Logrotate LogrotateConfig `toml:"logrotate,omitempty" json:"logrotate,omitempty"`
-	Snowplow  SnowplowConfig  `toml:"snowplow,omitempty" json:"snowplow,omitempty"`
+	Snowplow  SnowplowConfig  `toml:"snowplow_billing,omitempty" json:"snowplow_billing,omitempty"`
 
 	// Deprecated: Use Logrotate.LogDir instead
 	LogDir string `toml:"log_dir,omitempty" json:"log_dir,omitempty"`
