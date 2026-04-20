@@ -99,7 +99,7 @@ func TestPodWatcher(t *testing.T) {
 				// emitError fires. emitError only waits emitErrorTimeout (1ms) for a receiver;
 				// on Windows the test goroutine may not be rescheduled within that window,
 				// causing the error to be dropped before waitForError is even called.
-				errC := make(chan error)
+				errC := make(chan error, 1)
 				go func() { errC <- waitForError(podErrors) }()
 
 				_, err = fakeKubeClient.CoreV1().Pods(testPod.GetNamespace()).Create(ctx, testPod, metav1.CreateOptions{})
