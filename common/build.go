@@ -529,6 +529,11 @@ func wrapStepStageErr(err error) error {
 
 	berr := &BuildError{Inner: err}
 
+	var cierr *steps.ClientInternalError
+	if errors.As(err, &cierr) {
+		berr.FailureReason = RunnerSystemFailure
+	}
+
 	var cserr *steps.ClientStatusError
 	if errors.As(err, &cserr) {
 		switch cserr.Status.ErrorKind {
