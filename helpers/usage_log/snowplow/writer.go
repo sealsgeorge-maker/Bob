@@ -80,12 +80,12 @@ func (w *Writer) buildBillingInputs(record usage_log.Record) (labkitsnowplow.Bil
 	}
 
 	// Build metadata: config metadata (static), then per-job fields.
-	// TODO: add pipeline_id when it becomes a first-class field on the job payload.
-	metadata := make(map[string]any, len(w.options.metadata)+6)
+	metadata := make(map[string]any, len(w.options.metadata)+7)
 	for k, v := range w.options.metadata {
 		metadata[k] = v
 	}
 	metadata["job_id"] = record.Job.ID
+	metadata["pipeline_id"] = record.Job.PipelineID
 	metadata["job_status"] = record.Job.Status
 	metadata["ref"] = record.Job.Ref
 	metadata["started_at"] = record.Job.StartedAt.Format(time.RFC3339Nano)

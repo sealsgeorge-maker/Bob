@@ -349,6 +349,7 @@ func testRecord() usage_log.Record {
 		},
 		Job: usage_log.Job{
 			ID:              7890123,
+			PipelineID:      456789,
 			Ref:             "main",
 			URL:             "https://example.com/job/1",
 			DurationSeconds: 123.45,
