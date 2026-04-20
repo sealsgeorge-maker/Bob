@@ -87,6 +87,45 @@ func TestBuildTimeoutExposed(t *testing.T) {
 	}
 }
 
+func TestGetPrepareTimeout(t *testing.T) {
+	tests := map[string]struct {
+		runnerConfig    *RunnerConfig
+		jobTimeout      int
+		expectedTimeout time.Duration
+	}{
+		"nil runner config": {
+			runnerConfig:    nil,
+			jobTimeout:      600,
+			expectedTimeout: time.Duration(600) * time.Second,
+		},
+		"nil prepare_timeout": {
+			runnerConfig:    &RunnerConfig{},
+			jobTimeout:      600,
+			expectedTimeout: time.Duration(600) * time.Second,
+		},
+		"prepare_timeout is valid": {
+			runnerConfig: &RunnerConfig{
+				RunnerSettings: RunnerSettings{
+					PrepareTimeout: func() *int { i := 300; return &i }(),
+				},
+			},
+			jobTimeout:      600,
+			expectedTimeout: time.Duration(300) * time.Second,
+		},
+	}
+
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			build := &Build{
+				Runner: tt.runnerConfig,
+			}
+			build.RunnerInfo.Timeout = tt.jobTimeout
+
+			assert.Equal(t, tt.expectedTimeout, build.GetPrepareTimeout())
+		})
+	}
+}
+
 func matchBuildStage(buildStage BuildStage) interface{} {
 	return mock.MatchedBy(func(cmd ExecutorCommand) bool {
 		return cmd.Stage == buildStage
