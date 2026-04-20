@@ -18,6 +18,7 @@ func UsageLogRecordFrom(runner *RunnerConfig, build *Build) (usage_log.Record, e
 		},
 		Job: usage_log.Job{
 			ID:              build.ID,
+			PipelineID:      build.JobInfo.PipelineID,
 			Ref:             build.GitInfo.Ref,
 			URL:             build.JobURL(),
 			DurationSeconds: build.FinalDuration().Seconds(),
@@ -25,7 +26,6 @@ func UsageLogRecordFrom(runner *RunnerConfig, build *Build) (usage_log.Record, e
 			FailureReason:   build.FailureReason().String(),
 			StartedAt:       build.StartedAt().UTC(),
 			FinishedAt:      build.FinishedAt().UTC(),
-			PipelineID:      build.JobInfo.PipelineID,
 			Project: usage_log.Project{
 				ID:       build.JobInfo.ProjectID,
 				Name:     build.JobInfo.ProjectName,
