@@ -13,27 +13,34 @@ title: Executors
 {{< /details >}}
 
 GitLab Runner implements different executors that can be used to run your
-builds in different environments.
+builds in different environments. The following executors are under active feature development:
 
-If you are not sure about which executor to select, see [Selecting the executor](#selecting-the-executor).
+- [Kubernetes](kubernetes/_index.md)
+- [Docker](docker.md)
+- [Docker Autoscaler](docker_autoscaler.md)
+- [Instance](instance.md)
+
+> [!note]
+> Some features require a runner that uses [fleeting](../fleet_scaling/fleeting.md). The Docker Autoscaler
+> and instance executors use fleeting. You should migrate to one of these executors to take advantage
+> of the full range of GitLab Runner capabilities.
+
+If you are not sure about which executor to select, see [selecting the executor](#selecting-the-executor).
 
 For more information about features supported by each executor, see the [compatibility chart](#compatibility-chart).
 
-GitLab Runner provides the following executors:
+These executors are not under active feature development. They receive critical security updates but no new features.
 
 - [SSH](ssh.md)
 - [Shell](shell.md)
 - [Parallels](parallels.md)
 - [VirtualBox](virtualbox.md)
-- [Docker](docker.md)
-- [Docker Autoscaler](docker_autoscaler.md)
 - [Docker Machine (auto-scaling)](docker_machine.md)
-- [Kubernetes](kubernetes/_index.md)
-- [Instance](instance.md)
 - [Custom](custom.md)
 
 These executors are locked and we are no longer developing or accepting
-new ones. For more information, see [Contributing new executors](https://gitlab.com/gitlab-org/gitlab-runner/blob/main/CONTRIBUTING.md#contributing-new-executors).
+new ones. For more information, see
+[contributing new executors](https://gitlab.com/gitlab-org/gitlab-runner/blob/main/CONTRIBUTING.md#contributing-new-executors).
 
 ## Prerequisites for non-Docker executors
 
@@ -179,19 +186,19 @@ Supported features by different executors:
 
 Supported systems by different shells:
 
-| Shells  | Bash  | PowerShell Desktop | PowerShell Core | Windows Batch (deprecated) |
-| :-----: | :---: | :----------------: | :-------------: | :------------------------: |
-| Windows | ✗ (4) |       ✓ (3)        |        ✓        |           ✓ (2)            |
-| Linux   | ✓ (1) |         ✗          |        ✓        |             ✗              |
-| macOS   | ✓ (1) |         ✗          |        ✓        |             ✗              |
-| FreeBSD | ✓ (1) |         ✗          |        ✗        |             ✗              |
+| Shells  |      Bash      | PowerShell Desktop | PowerShell Core  | Windows Batch (deprecated) |
+|:-------:|:--------------:|:------------------:|:----------------:|:--------------------------:|
+| Windows | ✗ <sup>2</sup> |   ✓ <sup>3</sup>   | ✓ <sup>1,4</sup> |             ✓              |
+| Linux   | ✓ <sup>1</sup> |         ✗          |        ✓         |             ✗              |
+| macOS   | ✓ <sup>1</sup> |         ✗          |        ✓         |             ✗              |
+| FreeBSD | ✓ <sup>1</sup> |         ✗          |        ✗         |             ✗              |
 
-1. Default shell.
-1. Deprecated. Default shell if no
-   [`shell`](../configuration/advanced-configuration.md#the-runners-section)
-   is specified.
-1. Default shell when a new runner is registered.
-1. Bash shell on Windows is not supported.
+**Footnotes:**
+
+1. Default shell for runner registration and for jobs with the `shell` executor.
+1. Bash shell is not supported on Windows.
+1. Default shell for jobs with the `docker-windows` and `kubernetes` executors.
+1. Default shell for jobs with the `shell` executor on Windows.
 
 Supported systems for interactive web terminals by different shells:
 

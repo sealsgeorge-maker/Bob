@@ -18,12 +18,14 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/sirupsen/logrus"
+	"gitlab.com/gitlab-org/labkit/fields"
 
 	"gitlab.com/gitlab-org/gitlab-runner/common"
 	"gitlab.com/gitlab-org/gitlab-runner/common/spec"
 	"gitlab.com/gitlab-org/gitlab-runner/helpers"
 	"gitlab.com/gitlab-org/gitlab-runner/helpers/featureflags"
-	"gitlab.com/gitlab-org/labkit/fields"
+	"gitlab.com/gitlab-org/gitlab-runner/helpers/transfer"
+	url_helpers "gitlab.com/gitlab-org/gitlab-runner/helpers/url"
 )
 
 const (
@@ -34,6 +36,15 @@ const (
 
 	correlationIDHeader   = "X-Request-Id"
 	correlationIDLogField = "correlation_id"
+
+	// artifactDownloadBufferSize is the buffer size when streaming artifact response body (e.g. from S3 after redirect).
+	// Larger buffers improve throughput when downloading from object storage; matches cache default.
+	artifactDownloadBufferSize = 4 * 1024 * 1024 // 4 MiB
+
+	// Parallel artifact download when coordinator returns 302 to object storage (e.g. S3).
+	// Requires FF_USE_PARALLEL_ARTIFACT_TRANSFER.
+	artifactParallelChunkSize   = 16 * 1024 * 1024 // 16 MiB
+	artifactParallelConcurrency = 16
 )
 
 func TokenIsCreatedRunnerToken(token string) bool {
@@ -237,15 +248,16 @@ func (n *GitLabClient) doMeasuredJSON(
 	systemID string,
 	endpoint apiEndpoint,
 	params doJSONParams,
-) (int, *http.Response) {
+) (int, string, *http.Response) {
 	var result int
+	var statusText string
 	var httpResponse *http.Response
 
 	fn := func() (int, string) {
 		// Response body is handled after doMeasuredJSON() decorator call
 		// Linting violation here is a false-positive.
 		// nolint:bodyclose
-		result, httpResponse = n.doJSON(
+		result, statusText, httpResponse = n.doJSON(
 			ctx,
 			params.credentials,
 			params.method,
@@ -267,7 +279,7 @@ func (n *GitLabClient) doMeasuredJSON(
 		fn,
 	)
 
-	return result, httpResponse
+	return result, statusText, httpResponse
 }
 
 // Create a PRIVATE-TOKEN http header for the specified private access token (pat).
@@ -321,14 +333,13 @@ func (n *GitLabClient) doJSON(
 	headers http.Header,
 	request interface{},
 	response interface{},
-) (int, *http.Response) {
+) (int, string, *http.Response) {
 	c, err := n.getClient(credentials)
 	if err != nil {
-		return clientError, nil
+		return clientError, fmt.Errorf("get client: %w", err).Error(), nil
 	}
 
-	sc, _, r := c.doJSON(ctx, uri, method, statusCode, headers, request, response)
-	return sc, r
+	return c.doJSON(ctx, uri, method, statusCode, headers, request, response)
 }
 
 func (n *GitLabClient) getResponseTLSData(
@@ -362,7 +373,7 @@ func (n *GitLabClient) RegisterRunner(
 	headers, correlationID := addCorrelationID(RunnerTokenHeader(runner.Token))
 
 	var response common.RegisterRunnerResponse
-	result, resp := n.doJSON(
+	result, statusText, resp := n.doJSON(
 		context.Background(),
 		&runner,
 		http.MethodPost,
@@ -381,13 +392,13 @@ func (n *GitLabClient) RegisterRunner(
 		logger.Println("Registering runner...", "succeeded")
 		return &response
 	case http.StatusForbidden:
-		logger.WithField(fields.HTTPStatusCode, result).Errorln("Registering runner...", "forbidden (check registration token)")
+		logger.WithField("status", statusText).Errorln("Registering runner...", "forbidden (check registration token)")
 		return nil
 	case clientError:
-		logger.WithField(fields.HTTPStatusCode, result).Errorln("Registering runner...", "client error")
+		logger.WithField("status", statusText).Errorln("Registering runner...", "client error")
 		return nil
 	default:
-		logger.WithField(fields.HTTPStatusCode, result).Errorln("Registering runner...", "failed")
+		logger.WithField("status", statusText).Errorln("Registering runner...", "failed")
 		return nil
 	}
 }
@@ -403,7 +414,7 @@ func (n *GitLabClient) VerifyRunner(runner common.RunnerConfig, systemID string)
 	var response common.VerifyRunnerResponse
 	//nolint:bodyclose
 	// body is closed with closeResponseBody function call
-	result, resp := n.doJSON(
+	result, statusText, resp := n.doJSON(
 		context.Background(),
 		&runner,
 		http.MethodPost,
@@ -417,7 +428,7 @@ func (n *GitLabClient) VerifyRunner(runner common.RunnerConfig, systemID string)
 		// if server is not able to return JSON, let's try plain text (the legacy response format)
 		//nolint:bodyclose
 		// body is closed with closeResponseBody function call
-		result, resp = n.doJSON(
+		result, statusText, resp = n.doJSON(
 			context.Background(),
 			&runner,
 			http.MethodPost,
@@ -445,14 +456,14 @@ func (n *GitLabClient) VerifyRunner(runner common.RunnerConfig, systemID string)
 		if TokenIsCreatedRunnerToken(runner.Token) {
 			logger.Println("Verifying runner...", "is not valid")
 		} else {
-			logger.WithField(fields.HTTPStatusCode, result).Errorln("Verifying runner...", "is removed")
+			logger.WithField("status", statusText).Errorln("Verifying runner...", "is removed")
 		}
 		return nil
 	case clientError:
-		logger.WithField(fields.HTTPStatusCode, result).Errorln("Verifying runner...", "client error")
+		logger.WithField("status", statusText).Errorln("Verifying runner...", "client error")
 		return &response
 	default:
-		logger.WithField(fields.HTTPStatusCode, result).Errorln("Verifying runner...", "failed")
+		logger.WithField("status", statusText).Errorln("Verifying runner...", "failed")
 		return &response
 	}
 }
@@ -464,7 +475,7 @@ func (n *GitLabClient) UnregisterRunner(runner common.RunnerConfig) bool {
 
 	headers, correlationID := addCorrelationID(RunnerTokenHeader(runner.Token))
 
-	result, resp := n.doJSON(
+	result, statusText, resp := n.doJSON(
 		context.Background(),
 		&runner,
 		http.MethodDelete,
@@ -484,13 +495,13 @@ func (n *GitLabClient) UnregisterRunner(runner common.RunnerConfig) bool {
 		logger.Println(baseLogText, "succeeded")
 		return true
 	case http.StatusForbidden:
-		logger.WithField(fields.HTTPStatusCode, result).Errorln(baseLogText, "forbidden")
+		logger.WithField("status", statusText).Errorln(baseLogText, "forbidden")
 		return false
 	case clientError:
-		logger.WithField(fields.HTTPStatusCode, result).Errorln(baseLogText, "client error")
+		logger.WithField("status", statusText).Errorln(baseLogText, "client error")
 		return false
 	default:
-		logger.WithField(fields.HTTPStatusCode, result).Errorln(baseLogText, "failed")
+		logger.WithField("status", statusText).Errorln(baseLogText, "failed")
 		return false
 	}
 }
@@ -503,7 +514,7 @@ func (n *GitLabClient) UnregisterRunnerManager(runner common.RunnerConfig, syste
 
 	headers, correlationID := addCorrelationID(RunnerTokenHeader(runner.Token))
 
-	result, resp := n.doJSON(
+	result, statusText, resp := n.doJSON(
 		context.Background(),
 		&runner,
 		http.MethodDelete,
@@ -523,13 +534,13 @@ func (n *GitLabClient) UnregisterRunnerManager(runner common.RunnerConfig, syste
 		logger.Println(baseLogText, "succeeded")
 		return true
 	case http.StatusForbidden:
-		logger.WithField(fields.HTTPStatusCode, result).Errorln(baseLogText, "forbidden")
+		logger.WithField("status", statusText).Errorln(baseLogText, "forbidden")
 		return false
 	case clientError:
-		logger.WithField(fields.HTTPStatusCode, result).Errorln(baseLogText, "client error")
+		logger.WithField("status", statusText).Errorln(baseLogText, "client error")
 		return false
 	default:
-		logger.WithField(fields.HTTPStatusCode, result).Errorln(baseLogText, "failed")
+		logger.WithField("status", statusText).Errorln(baseLogText, "failed")
 		return false
 	}
 }
@@ -562,7 +573,7 @@ func (n *GitLabClient) resetToken(
 	headers, correlationID := addCorrelationID(PrivateTokenHeader(pat))
 
 	var response common.ResetTokenResponse
-	result, resp := n.doMeasuredJSON(
+	result, statusText, resp := n.doMeasuredJSON(
 		context.Background(),
 		runner.Log(),
 		runner.ShortDescription(),
@@ -590,13 +601,13 @@ func (n *GitLabClient) resetToken(
 		response.TokenObtainedAt = time.Now().UTC()
 		return &response
 	case http.StatusForbidden:
-		logger.WithField(fields.HTTPStatusCode, result).Errorln(baseLogText, "failed (check used token)")
+		logger.WithField("status", statusText).Errorln(baseLogText, "failed (check used token)")
 		return nil
 	case clientError:
-		logger.WithField(fields.HTTPStatusCode, result).Errorln(baseLogText, "client error")
+		logger.WithField("status", statusText).Errorln(baseLogText, "client error")
 		return nil
 	default:
-		logger.WithField(fields.HTTPStatusCode, result).Errorln(baseLogText, "failed")
+		logger.WithField("status", statusText).Errorln(baseLogText, "failed")
 		return nil
 	}
 }
@@ -644,7 +655,7 @@ func (n *GitLabClient) RequestJob(
 
 	headers, correlationID := addCorrelationID(RunnerTokenHeader(config.Token))
 	//nolint:bodyclose
-	result, httpResponse := n.doMeasuredJSON(
+	result, statusText, httpResponse := n.doMeasuredJSON(
 		ctx,
 		config.Log(),
 		config.RunnerCredentials.ShortDescription(),
@@ -681,19 +692,19 @@ func (n *GitLabClient) RequestJob(
 
 		return &response, true
 	case http.StatusForbidden:
-		logger.WithField(fields.HTTPStatusCode, result).Errorln("Checking for jobs...", "forbidden")
+		logger.WithField("status", statusText).Errorln("Checking for jobs...", "forbidden")
 		return nil, false
 	case http.StatusNoContent:
-		logger.WithField(fields.HTTPStatusCode, result).Debug("Checking for jobs...", "no content")
+		logger.WithField("status", statusText).Debug("Checking for jobs...", "no content")
 		return nil, true
 	case http.StatusServiceUnavailable:
-		logger.WithField(fields.HTTPStatusCode, result).Warningln("Checking for jobs...", "GitLab instance currently unavailable")
+		logger.WithField("status", statusText).Warningln("Checking for jobs...", "GitLab instance currently unavailable")
 		return nil, true
 	case clientError:
-		logger.WithField(fields.HTTPStatusCode, result).Errorln("Checking for jobs...", "client error")
+		logger.WithField("status", statusText).Errorln("Checking for jobs...", "client error")
 		return nil, false
 	default:
-		logger.WithField(fields.HTTPStatusCode, result).Warningln("Checking for jobs...", "failed")
+		logger.WithField("status", statusText).Warningln("Checking for jobs...", "failed")
 		return nil, true
 	}
 }
@@ -725,7 +736,7 @@ func (n *GitLabClient) UpdateJob(
 	log.Info("Updating job...")
 
 	//nolint:bodyclose
-	statusCode, response := n.doMeasuredJSON(
+	statusCode, statusText, response := n.doMeasuredJSON(
 		context.Background(),
 		config.Log(),
 		config.RunnerCredentials.ShortDescription(),
@@ -742,12 +753,13 @@ func (n *GitLabClient) UpdateJob(
 		},
 	)
 
-	return n.createUpdateJobResult(log, statusCode, response, correlationID)
+	return n.createUpdateJobResult(log, statusCode, statusText, response, correlationID)
 }
 
 func (n *GitLabClient) createUpdateJobResult(
 	log *logrus.Entry,
 	statusCode int,
+	statusText string,
 	response *http.Response,
 	fallbackCorrelationID string,
 ) common.UpdateJobResult {
@@ -761,7 +773,7 @@ func (n *GitLabClient) createUpdateJobResult(
 	}
 
 	log = log.WithFields(logrus.Fields{
-		fields.HTTPStatusCode: statusCode,
+		"code":                statusCode,
 		"job-status":          remoteJobStateResponse.RemoteState,
 		"update-interval":     remoteJobStateResponse.RemoteUpdateInterval,
 		correlationIDLogField: getCorrelationID(response, fallbackCorrelationID),
@@ -769,7 +781,7 @@ func (n *GitLabClient) createUpdateJobResult(
 
 	switch {
 	case remoteJobStateResponse.IsFailed():
-		log.WithField(fields.HTTPStatusCode, statusCode).Warningln("Submitting job to coordinator...", "job failed")
+		log.WithField("status", statusText).Warningln("Submitting job to coordinator...", "job failed")
 		result.State = common.UpdateAbort
 	case statusCode == http.StatusOK:
 		log.Info("Submitting job to coordinator...", "ok")
@@ -781,16 +793,16 @@ func (n *GitLabClient) createUpdateJobResult(
 		log.Info("Submitting job to coordinator...", "trace validation failed")
 		result.State = common.UpdateTraceValidationFailed
 	case statusCode == http.StatusNotFound:
-		log.WithField(fields.HTTPStatusCode, statusCode).Warningln("Submitting job to coordinator...", "not found")
+		log.WithField("status", statusText).Warningln("Submitting job to coordinator...", "not found")
 		result.State = common.UpdateAbort
 	case statusCode == http.StatusForbidden:
-		log.WithField(fields.HTTPStatusCode, statusCode).Errorln("Submitting job to coordinator...", "forbidden")
+		log.WithField("status", statusText).Errorln("Submitting job to coordinator...", "forbidden")
 		result.State = common.UpdateAbort
 	case statusCode == clientError:
-		log.WithField(fields.HTTPStatusCode, statusCode).Errorln("Submitting job to coordinator...", "client error")
+		log.WithField("status", statusText).Errorln("Submitting job to coordinator...", "client error")
 		result.State = common.UpdateAbort
 	default:
-		log.WithField(fields.HTTPStatusCode, statusCode).Warningln("Submitting job to coordinator...", "failed")
+		log.WithField("status", statusText).Warningln("Submitting job to coordinator...", "failed")
 		result.State = common.UpdateFailed
 	}
 
@@ -848,7 +860,8 @@ func (n *GitLabClient) PatchTrace(
 		"sent-log":            contentRange,
 		"job-log":             tracePatchResponse.RemoteRange,
 		"job-status":          tracePatchResponse.RemoteState,
-		fields.HTTPStatusCode: response.StatusCode,
+		"code":                response.StatusCode,
+		"status":              response.Status,
 		"update-interval":     tracePatchResponse.RemoteUpdateInterval,
 		correlationIDLogField: getCorrelationID(response, correlationID),
 	})
@@ -982,7 +995,7 @@ func (n *GitLabClient) GetRouterDiscovery(
 
 	headers, correlationID := addCorrelationID(RunnerTokenHeader(config.Token))
 	//nolint:bodyclose
-	result, httpResponse := n.doMeasuredJSON(
+	result, statusText, httpResponse := n.doMeasuredJSON(
 		ctx,
 		config.Log(),
 		config.RunnerCredentials.ShortDescription(),
@@ -1012,13 +1025,13 @@ func (n *GitLabClient) GetRouterDiscovery(
 
 		return &response
 	case http.StatusForbidden:
-		logger.WithField(fields.HTTPStatusCode, result).Errorln(baseLogText, "failed (check used token)")
+		logger.WithField("status", statusText).Errorln(baseLogText, "failed (check used token)")
 	case http.StatusNotImplemented:
-		logger.WithField(fields.HTTPStatusCode, result).Errorln(baseLogText, "not configured/enabled")
+		logger.WithField("status", statusText).Errorln(baseLogText, "not configured/enabled")
 	case clientError:
-		logger.WithField(fields.HTTPStatusCode, result).Errorln(baseLogText, "client error")
+		logger.WithField("status", statusText).Errorln(baseLogText, "client error")
 	default:
-		logger.WithField(fields.HTTPStatusCode, result).Errorln(baseLogText, "failed")
+		logger.WithField("status", statusText).Errorln(baseLogText, "failed")
 	}
 	return nil
 }
@@ -1141,16 +1154,16 @@ func (n *GitLabClient) determineUploadState(
 	case http.StatusTemporaryRedirect:
 		return handleUploadRedirectionState(resp, log, messagePrefix, statusText)
 	case http.StatusForbidden:
-		log.WithField(fields.HTTPStatusCode, resp.StatusCode).Errorln(messagePrefix, statusText)
+		log.WithField("status", resp.StatusCode).Errorln(messagePrefix, statusText)
 		return common.UploadForbidden, ""
 	case http.StatusRequestEntityTooLarge:
-		log.WithField(fields.HTTPStatusCode, resp.StatusCode).Errorln(messagePrefix, statusText)
+		log.WithField("status", resp.StatusCode).Errorln(messagePrefix, statusText)
 		return common.UploadTooLarge, ""
 	case http.StatusServiceUnavailable:
-		log.WithField(fields.HTTPStatusCode, resp.StatusCode).Errorln(messagePrefix, statusText)
+		log.WithField("status", resp.StatusCode).Errorln(messagePrefix, statusText)
 		return common.UploadServiceUnavailable, ""
 	default:
-		log.WithField(fields.HTTPStatusCode, resp.StatusCode).Warningln(messagePrefix, statusText)
+		log.WithField("status", resp.StatusCode).Warningln(messagePrefix, statusText)
 		return common.UploadFailed, ""
 	}
 }
@@ -1163,51 +1176,223 @@ func handleUploadRedirectionState(
 ) (common.UploadState, string) {
 	location := resp.Header.Get("Location")
 	if location == "" {
-		log.WithField(fields.HTTPStatusCode, resp.StatusCode).Errorln(messagePrefix, statusText, "empty location")
+		log.WithField("status", resp.StatusCode).Errorln(messagePrefix, statusText, "empty location")
 		return common.UploadFailed, ""
 	}
 
 	return common.UploadRedirected, location
 }
 
+// tryArtifactParallelDownload attempts parallel range GETs to locationURL (e.g. S3 after 302).
+// Call only when FF_USE_PARALLEL_ARTIFACT_TRANSFER is enabled (see DownloadArtifacts).
+// On success writes via io.WriterAt at each chunk offset (bounded memory). Returns false if dest does not implement io.WriterAt.
+// locationURL may be a presigned URL (auth in query string); it is used as-is for HEAD and all GETs (including Range), which is correct.
+func (n *GitLabClient) tryArtifactParallelDownload(
+	ctx context.Context,
+	config requestCredentials,
+	locationURL string,
+	contentLength int64,
+	log logrus.FieldLogger,
+	dest io.WriteCloser,
+) bool {
+	cli, err := n.getClient(config)
+	if err != nil {
+		return false
+	}
+	// Caller has already verified Range support (e.g. via GET Range bytes=0-0) and provided contentLength.
+	chunkSize := int64(artifactParallelChunkSize)
+	if contentLength <= chunkSize {
+		log.Infoln("Artifact download: file size <=", artifactParallelChunkSize/(1024*1024), "MiB (chunk size), using single download stream")
+		return false
+	}
+	fetchChunk := func(offset, length int64) (io.ReadCloser, error) {
+		rangeHeaders := http.Header{"Range": []string{fmt.Sprintf("bytes=%d-%d", offset, offset+length-1)}}
+		resp, err := cli.do(ctx, locationURL, http.MethodGet, nil, "", rangeHeaders)
+		if err != nil {
+			return nil, err
+		}
+		if resp.StatusCode != http.StatusOK && resp.StatusCode != http.StatusPartialContent {
+			_ = resp.Body.Close()
+			return nil, fmt.Errorf("range request failed: %s", resp.Status)
+		}
+		return resp.Body, nil
+	}
+
+	destAt, ok := dest.(io.WriterAt)
+	if !ok {
+		log.Infoln("Artifact download: parallel download requires io.WriterAt destination, using single download stream")
+		return false
+	}
+
+	cleanedURL := url_helpers.CleanURL(locationURL)
+	log.WithField("url", cleanedURL).Infoln("Artifact download: parallel,", artifactParallelConcurrency, "streams,", artifactParallelChunkSize/(1024*1024), "MiB chunk size")
+
+	err = transfer.ParallelRangeDownload(contentLength, chunkSize, artifactParallelConcurrency, destAt, fetchChunk)
+	if err != nil {
+		log.WithError(err).Infoln("Artifact download: parallel failed, using single download stream")
+		return false
+	}
+	log.Println("Downloading artifacts from coordinator...", "ok")
+	return true
+}
+
+// artifactDownloadStateFromResponse returns the DownloadState for 403/401/404 responses, or (0, false) if not handled. Caller must close res.
+func artifactDownloadStateFromResponse(res *http.Response, log logrus.FieldLogger) (common.DownloadState, bool) {
+	if res == nil {
+		return 0, false
+	}
+	switch res.StatusCode {
+	case http.StatusForbidden:
+		statusText := getMessageFromJSONOrXMLResponse(res)
+		log.WithField("status", statusText).Errorln("Downloading artifacts from coordinator...", "forbidden")
+		return common.DownloadForbidden, true
+	case http.StatusUnauthorized:
+		log.WithField("status", res.Status).Errorln("Downloading artifacts from coordinator...", "unauthorized")
+		return common.DownloadUnauthorized, true
+	case http.StatusNotFound:
+		log.Errorln("Downloading artifacts from coordinator...", "not found")
+		return common.DownloadNotFound, true
+	default:
+		return 0, false
+	}
+}
+
+//nolint:gocognit // artifact download has many paths: direct 302 vs standard, parallel vs single stream, fallbacks
 func (n *GitLabClient) DownloadArtifacts(
 	config common.JobCredentials,
 	artifactsFile io.WriteCloser,
 	directDownload *bool,
 ) common.DownloadState {
-	query := url.Values{}
+	ctx := context.Background()
+	log := logrus.WithFields(logrus.Fields{
+		"id":    config.ID,
+		"token": helpers.ShortenToken(config.Token),
+	})
 
+	// When direct_download=true, try no-redirect GET first to detect 302 → object storage and use parallel range GETs.
+	//nolint:nestif // direct-download path: 302 vs OK, range probe, parallel vs fallback, 4xx handling
+	if directDownload != nil && *directDownload {
+		query := url.Values{}
+		query.Set("direct_download", "true")
+		uri := fmt.Sprintf("jobs/%d/artifacts?%s", config.ID, query.Encode())
+		headers, correlationID := addCorrelationID(JobTokenHeader(config.Token))
+		cli, err := n.getClient(&config)
+		if err != nil {
+			log.WithError(err).Errorln("Downloading artifacts from coordinator...", "error")
+			return common.DownloadFailed
+		}
+		resolved := cli.url.ResolveReference(&url.URL{Path: fmt.Sprintf("jobs/%d/artifacts", config.ID), RawQuery: query.Encode()})
+		req, err := http.NewRequestWithContext(ctx, http.MethodGet, resolved.String(), nil)
+		if err != nil {
+			log.WithError(err).Errorln("Downloading artifacts from coordinator...", "error")
+			return common.DownloadFailed
+		}
+		req.Header = headers
+		cli.ensureTLSConfig()
+		cli.ensureTransportMaxAge()
+		noRedirectClient := &http.Client{
+			Transport: cli.Transport,
+			Timeout:   cli.Timeout,
+			CheckRedirect: func(*http.Request, []*http.Request) error {
+				return http.ErrUseLastResponse
+			},
+		}
+		res, err := noRedirectClient.Do(req)
+		if err != nil {
+			log.WithError(err).Errorln("Downloading artifacts from coordinator...", "error")
+			return common.DownloadFailed
+		}
+		log = log.WithField(correlationIDLogField, getCorrelationID(res, correlationID))
+		if res != nil {
+			log = log.WithField(fields.HTTPStatusCode, res.StatusCode)
+		}
+
+		if res.StatusCode == http.StatusOK {
+			defer closeResponseBody(res, true)
+			return n.downloadArtifactFile(log, artifactsFile, res)
+		}
+		if res.StatusCode == http.StatusFound || res.StatusCode == http.StatusTemporaryRedirect {
+			// 302 Found and 307 Temporary Redirect both supply Location (e.g. to object storage).
+			location := res.Header.Get("Location")
+			closeResponseBody(res, true)
+			if location != "" {
+				if locURL, err := url.Parse(location); err == nil && locURL.Host != "" {
+					log.Infoln("Direct download from", locURL.Host)
+				}
+				parallelFF := logrus.WithField("name", featureflags.UseParallelArtifactTransfer)
+				if featureflags.IsOn(parallelFF, os.Getenv(featureflags.UseParallelArtifactTransfer)) {
+					// Use GET with Range: bytes=0-0 to probe Range support and get size from Content-Range
+					probeHeaders := http.Header{"Range": []string{"bytes=0-0"}}
+					probeResp, probeErr := cli.do(ctx, location, http.MethodGet, nil, "", probeHeaders)
+					if probeErr != nil || probeResp == nil {
+						log.Infoln("Artifact download: cannot probe size (Range request failed), using single download stream")
+						goto fallback
+					}
+					if probeResp.StatusCode != http.StatusPartialContent {
+						log.Infoln("Artifact download: remote host does not support Range, using single download stream")
+						closeResponseBody(probeResp, true)
+						goto fallback
+					}
+					contentLength, ok := transfer.ParseContentRangeTotal(probeResp.Header.Get("Content-Range"))
+					if !ok || contentLength <= 0 {
+						log.Infoln("Artifact download: unknown size (no Content-Range total), using single download stream")
+						closeResponseBody(probeResp, true)
+						goto fallback
+					}
+					// Drain probe body before Close so the connection can be reused (see transfer.RangeProbeBodyMaxDiscard).
+					_, _ = io.Copy(io.Discard, io.LimitReader(probeResp.Body, transfer.RangeProbeBodyMaxDiscard))
+					_ = probeResp.Body.Close()
+					if n.tryArtifactParallelDownload(ctx, &config, location, contentLength, log, artifactsFile) {
+						return common.DownloadSucceeded
+					}
+					log.Infoln("Artifact download: using single download stream")
+				}
+			}
+		fallback:
+			// Fall back to normal GET (follow redirect) and stream.
+			headers2, _ := addCorrelationID(JobTokenHeader(config.Token))
+			res2, err := n.doRaw(ctx, &config, http.MethodGet, uri, nil, "", headers2)
+			if err != nil {
+				log.WithError(err).Errorln("Downloading artifacts from coordinator...", "error")
+				return common.DownloadFailed
+			}
+			defer closeResponseBody(res2, true)
+			if res2.StatusCode == http.StatusOK {
+				return n.downloadArtifactFile(log, artifactsFile, res2)
+			}
+			res = res2
+		} else {
+			// 4xx on initial no-redirect request
+			if state, ok := artifactDownloadStateFromResponse(res, log); ok {
+				closeResponseBody(res, true)
+				return state
+			}
+			closeResponseBody(res, true)
+			res = nil
+		}
+		// 4xx from fallback response (res2)
+		if state, ok := artifactDownloadStateFromResponse(res, log); ok {
+			return state
+		}
+		log.Warningln("Downloading artifacts from coordinator...", "failed")
+		return common.DownloadFailed
+	}
+
+	// Standard path: single GET (may follow redirect), stream body.
+	query := url.Values{}
 	if directDownload != nil {
 		query.Set("direct_download", strconv.FormatBool(*directDownload))
 	}
-
 	uri := fmt.Sprintf("jobs/%d/artifacts?%s", config.ID, query.Encode())
-
 	headers, correlationID := addCorrelationID(JobTokenHeader(config.Token))
-	res, err := n.doRaw(
-		context.Background(),
-		&config,
-		http.MethodGet,
-		uri,
-		nil,
-		"",
-		headers,
-	)
-
-	log := logrus.WithFields(logrus.Fields{
-		"id":                  config.ID,
-		"token":               helpers.ShortenToken(config.Token),
-		correlationIDLogField: getCorrelationID(res, correlationID),
-	})
-
+	res, err := n.doRaw(ctx, &config, http.MethodGet, uri, nil, "", headers)
+	log = log.WithField(correlationIDLogField, getCorrelationID(res, correlationID))
 	if res != nil {
 		log = log.WithField(fields.HTTPStatusCode, res.StatusCode)
-
 		if res.Request != nil && res.Request.URL != nil {
 			log = log.WithField("host", res.Request.URL.Host)
 		}
 	}
-
 	if err != nil {
 		log.Errorln("Downloading artifacts from coordinator...", "error", err.Error())
 		return common.DownloadFailed
@@ -1222,16 +1407,17 @@ func (n *GitLabClient) DownloadArtifacts(
 		// 302 redirection to object storage may result in an XML
 		// response that might include important details why the request
 		// was rejected (e.g. Google VPC Service Controls).
-		log.WithField(fields.HTTPStatusCode, res.StatusCode).Errorln("Downloading artifacts from coordinator...", "forbidden")
+		statusText := getMessageFromJSONOrXMLResponse(res)
+		log.WithField("status", statusText).Errorln("Downloading artifacts from coordinator...", "forbidden")
 		return common.DownloadForbidden
 	case http.StatusUnauthorized:
-		log.WithField(fields.HTTPStatusCode, res.StatusCode).Errorln("Downloading artifacts from coordinator...", "unauthorized")
+		log.WithField("status", res.Status).Errorln("Downloading artifacts from coordinator...", "unauthorized")
 		return common.DownloadUnauthorized
 	case http.StatusNotFound:
 		log.Errorln("Downloading artifacts from coordinator...", "not found")
 		return common.DownloadNotFound
 	default:
-		log.WithField(fields.HTTPStatusCode, res.StatusCode).Warningln("Downloading artifacts from coordinator...", "failed")
+		log.WithField("status", res.Status).Warningln("Downloading artifacts from coordinator...", "failed")
 		return common.DownloadFailed
 	}
 }
@@ -1241,10 +1427,12 @@ func (n *GitLabClient) downloadArtifactFile(
 	file io.WriteCloser,
 	res *http.Response,
 ) common.DownloadState {
-	_, err := io.Copy(file, res.Body)
-
-	closeWithLogging(log, file, "file writer")
-
+	// Use a buffered reader so streaming from object storage (e.g. S3 after redirect) has good throughput.
+	body := struct {
+		io.Reader
+		io.Closer
+	}{bufio.NewReaderSize(res.Body, artifactDownloadBufferSize), res.Body}
+	_, err := io.Copy(file, body)
 	if err != nil {
 		log.WithError(err).Errorln("Downloading artifacts from coordinator...", "error")
 		return common.DownloadFailed

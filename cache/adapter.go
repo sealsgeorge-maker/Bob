@@ -8,6 +8,8 @@ import (
 	"sync"
 	"time"
 
+	"github.com/prometheus/client_golang/prometheus"
+
 	"gitlab.com/gitlab-org/gitlab-runner/cache/cacheconfig"
 )
 
@@ -24,6 +26,7 @@ type GoCloudURL struct {
 
 type Adapter interface {
 	GetDownloadURL(context.Context) PresignedURL
+	GetHeadURL(context.Context) PresignedURL
 	WithMetadata(map[string]string)
 	GetUploadURL(context.Context) PresignedURL
 	GetGoCloudURL(ctx context.Context, upload bool) (GoCloudURL, error)
@@ -70,6 +73,26 @@ var factories = &FactoriesMap{}
 
 func Factories() *FactoriesMap {
 	return factories
+}
+
+var (
+	collectorsMu sync.Mutex
+	collectors   []prometheus.Collector
+)
+
+// RegisterCollector registers a prometheus.Collector for a cache adapter.
+// It is intended to be called from init() functions in cache adapter packages.
+func RegisterCollector(c prometheus.Collector) {
+	collectorsMu.Lock()
+	defer collectorsMu.Unlock()
+	collectors = append(collectors, c)
+}
+
+// Collectors returns all prometheus.Collectors registered by cache adapters.
+func Collectors() []prometheus.Collector {
+	collectorsMu.Lock()
+	defer collectorsMu.Unlock()
+	return collectors
 }
 
 func getCreateAdapter(cacheConfig *cacheconfig.Config, timeout time.Duration, objectName string) (Adapter, error) {

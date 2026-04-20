@@ -44,6 +44,7 @@ import (
 	"gitlab.com/gitlab-org/gitlab-runner/common/buildlogger"
 	"gitlab.com/gitlab-org/gitlab-runner/common/spec"
 	"gitlab.com/gitlab-org/gitlab-runner/executors"
+	"gitlab.com/gitlab-org/gitlab-runner/executors/kubernetes/autoscaler"
 	"gitlab.com/gitlab-org/gitlab-runner/executors/kubernetes/internal/pull"
 	"gitlab.com/gitlab-org/gitlab-runner/executors/kubernetes/internal/watchers"
 	"gitlab.com/gitlab-org/gitlab-runner/helpers/container/helperimage"
@@ -809,7 +810,7 @@ func (s *executor) runWithExecLegacy(cmd common.ExecutorCommand) error {
 		s.BuildLogger.Debugln(fmt.Sprintf("Container %q exited with error: %v", containerName, err))
 		var exitError exec.CodeExitError
 		if err != nil && errors.As(err, &exitError) {
-			return &common.BuildError{Inner: err, ExitCode: exitError.ExitStatus()}
+			return &common.BuildError{Inner: err, ExitCode: common.NormalizeExitCode(exitError.ExitStatus())}
 		}
 		return err
 
@@ -912,7 +913,7 @@ func (s *executor) runWithAttach(cmd common.ExecutorCommand) error {
 		s.BuildLogger.Debugln(fmt.Sprintf("Container %q exited with error: %v", containerName, err))
 		var terminatedError *commandTerminatedError
 		if err != nil && errors.As(err, &terminatedError) {
-			return &common.BuildError{Inner: err, ExitCode: terminatedError.exitCode}
+			return &common.BuildError{Inner: err, ExitCode: common.NormalizeExitCode(terminatedError.exitCode)}
 		}
 
 		return err
@@ -1293,7 +1294,7 @@ func (s *executor) processLogs(ctx context.Context) {
 				s.BuildLogger.Warningln(fmt.Sprintf("Error processing the log file: %v", err))
 			}
 
-			exitCode := getExitCode(err)
+			exitCode := common.NormalizeExitCode(getExitCode(err))
 			// Script can be kept to nil as not being used after the exitStatus is received
 			s.remoteProcessTerminated <- shells.StageCommandStatus{CommandExitCode: &exitCode}
 		}
@@ -1377,7 +1378,7 @@ func (s *executor) saveScriptOnEmptyDir(ctx context.Context, scriptName, contain
 		s.BuildLogger.Debugln(fmt.Sprintf("Container %q exited with error: %v", containerName, err))
 		var exitError exec.CodeExitError
 		if err != nil && errors.As(err, &exitError) {
-			return &common.BuildError{Inner: err, ExitCode: exitError.ExitStatus()}
+			return &common.BuildError{Inner: err, ExitCode: common.NormalizeExitCode(exitError.ExitStatus())}
 		}
 		return err
 
@@ -1718,9 +1719,10 @@ func (s *executor) getVolumeMountsForConfig() []api.VolumeMount {
 
 	for _, mount := range s.Config.Kubernetes.Volumes.EmptyDirs {
 		mounts = append(mounts, api.VolumeMount{
-			Name:      mount.Name,
-			MountPath: s.Build.GetAllVariables().ExpandValue(mount.MountPath),
-			SubPath:   s.Build.GetAllVariables().ExpandValue(mount.SubPath),
+			Name:             mount.Name,
+			MountPath:        s.Build.GetAllVariables().ExpandValue(mount.MountPath),
+			SubPath:          s.Build.GetAllVariables().ExpandValue(mount.SubPath),
+			MountPropagation: (*api.MountPropagationMode)(mount.MountPropagation),
 		})
 	}
 
@@ -2895,7 +2897,7 @@ func (s *executor) requestPodDisruptionBudgetCreation(
 	pdb *policyv1.PodDisruptionBudget,
 ) (*policyv1.PodDisruptionBudget, error) {
 	//nolint:gocritic // kubeAPI annotation, not commented-out code
-	// kubeAPI: poddisruptionbudgets, create, pod_disruption_budget=true
+	// kubeAPI: policy/poddisruptionbudgets, create, pod_disruption_budget=true
 	createdPDB, err := s.kubeClient.PolicyV1().
 		PodDisruptionBudgets(pdb.Namespace).Create(ctx, pdb, metav1.CreateOptions{})
 	if isConflict(err) {
@@ -2907,7 +2909,7 @@ func (s *executor) requestPodDisruptionBudgetCreation(
 		)
 
 		//nolint:gocritic // kubeAPI annotation, not commented-out code
-		// kubeAPI: poddisruptionbudgets, get, pod_disruption_budget=true
+		// kubeAPI: policy/poddisruptionbudgets, get, pod_disruption_budget=true
 		createdPDB, err = s.kubeClient.PolicyV1().
 			PodDisruptionBudgets(pdb.Namespace).Get(ctx, pdb.Name, metav1.GetOptions{})
 	}
@@ -3527,7 +3529,7 @@ func (s *executor) waitForServices(ctx context.Context) error {
 		s.BuildLogger.Debugln(fmt.Sprintf("Container helper exited with error: %v", err))
 		var exitError exec.CodeExitError
 		if err != nil && errors.As(err, &exitError) {
-			return &common.BuildError{Inner: err, ExitCode: exitError.ExitStatus()}
+			return &common.BuildError{Inner: err, ExitCode: common.NormalizeExitCode(exitError.ExitStatus())}
 		}
 	case err := <-podStatusCh:
 		s.BuildLogger.Println("Health check aborted due to error: ", err.Error())
@@ -3625,7 +3627,7 @@ func featuresFn(features *common.FeaturesInfo) {
 }
 
 func NewProvider() common.ExecutorProvider {
-	return executorProvider{
+	baseProvider := executorProvider{
 		DefaultExecutorProvider: executors.DefaultExecutorProvider{
 			Creator: func() common.Executor {
 				return newExecutor()
@@ -3634,4 +3636,6 @@ func NewProvider() common.ExecutorProvider {
 			DefaultShellName: executorOptions.Shell.Shell,
 		},
 	}
+
+	return autoscaler.NewProvider(baseProvider)
 }

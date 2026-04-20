@@ -55,6 +55,8 @@ const (
 	EnableJobInputsInterpolation         string = "FF_ENABLE_JOB_INPUTS_INTERPOLATION"
 	UseJobRouter                         string = "FF_USE_JOB_ROUTER"
 	UseScriptToStepMigration             string = "FF_SCRIPT_TO_STEP_MIGRATION"
+	UseParallelCacheTransfer             string = "FF_USE_PARALLEL_CACHE_TRANSFER"
+	UseParallelArtifactTransfer          string = "FF_USE_PARALLEL_ARTIFACT_TRANSFER"
 	UseConcrete                          string = "FF_CONCRETE"
 )
 
@@ -179,10 +181,9 @@ var flags = []FeatureFlag{
 		DefaultValue:    false,
 		Deprecated:      false,
 		ToBeRemovedWith: "",
-		Description: "When enabled, each script line from the `.gitlab-ci.yml` file is in a collapsible " +
-			"section in the job output, and shows the duration of each line. " +
-			"When the command spans multiple lines, the complete command is " +
-			"displayed within the job log output terminal.",
+		Description: "When enabled, multi-line script commands appear as collapsible sections in the job log, " +
+			"while single-line commands are printed directly with a `$` prefix. This is a known issue. " +
+			"For more information, see [issue 39294](https://gitlab.com/gitlab-org/gitlab-runner/-/work_items/39294).",
 	},
 	{
 		Name:            EnableJobCleanup,
@@ -452,6 +453,21 @@ var flags = []FeatureFlag{
 		DefaultValue: false,
 		Deprecated:   false,
 		Description:  "When enabled, user scripts are migrated to steps and executed with the step-runner.",
+	},
+	{
+		Name:         UseParallelCacheTransfer,
+		DefaultValue: false,
+		Deprecated:   false,
+		Description: "When enabled, cache uploads and downloads use parallel object storage transfers: GoCloud writes use multipart with concurrent parts; downloads use concurrent HTTP Range or GoCloud range reads. " +
+			"When disabled, uploads use a single concurrent part stream and downloads use one stream. Improves throughput on high-bandwidth links when enabled. " +
+			"Tune with `CACHE_CONCURRENCY` and `CACHE_CHUNK_SIZE`.",
+	},
+	{
+		Name:         UseParallelArtifactTransfer,
+		DefaultValue: false,
+		Deprecated:   false,
+		Description: "When enabled, artifact downloads that use `direct_download` and receive a redirect to object storage may use parallel HTTP Range GETs when the backend supports `206 Partial Content` with a `Content-Range` total. " +
+			"When disabled, a single download stream is used. Chunk size and concurrency are fixed in the runner (not `CACHE_*` variables).",
 	},
 	{
 		Name:         UseConcrete,
