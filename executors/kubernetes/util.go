@@ -412,11 +412,11 @@ func buildVariables(bv spec.Variables) []api.EnvVar {
 		if b.File {
 			b.Value = bv.Get(b.Key)
 		}
+		// Escape "$" as "$$" so Kubernetes does not apply $(VAR_NAME) substitution
+		// to the value before it reaches the container. Kubernetes treats "$$" as a
+		// literal "$". See: https://kubernetes.io/docs/tasks/inject-data-application/define-interdependent-environment-variables/
 		e := api.EnvVar{
 			Name:  b.Key,
-			// Escape "$" as "$$" so Kubernetes does not apply $(VAR_NAME) substitution
-			// to the value before it reaches the container. Kubernetes treats "$$" as a
-			// literal "$". See: https://kubernetes.io/docs/tasks/inject-data-application/define-interdependent-environment-variables/
 			Value: strings.ReplaceAll(b.Value, "$", "$$"),
 		}
 		if j, ok := idx[e.Name]; ok {
