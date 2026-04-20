@@ -503,7 +503,7 @@ func (mr *RunCommand) reloadUsageLogger() {
 
 	availableWriters := map[string]func(conf common.UsageLogger) usage_log.Storage{
 		"logrotate": mr.createLogrotateWriter,
-		"snowplow":  mr.createSnowplowWriter,
+		"snowplow_billing": mr.createSnowplowWriter,
 	}
 
 	var writers []usage_log.Storage
