@@ -124,6 +124,54 @@ func TestGetPrepareTimeout(t *testing.T) {
 			assert.Equal(t, tt.expectedTimeout, build.GetPrepareTimeout())
 		})
 	}
+
+	warningTests := map[string]struct {
+		prepareTimeout  int
+		jobTimeout      int
+		expectedTimeout time.Duration
+		expectedWarning string
+	}{
+		"prepare_timeout is zero": {
+			prepareTimeout:  0,
+			jobTimeout:      600,
+			expectedTimeout: time.Duration(600) * time.Second,
+			expectedWarning: "prepare_timeout (0s) must be greater than 0; using job timeout (10m0s)",
+		},
+		"prepare_timeout is negative": {
+			prepareTimeout:  -1,
+			jobTimeout:      600,
+			expectedTimeout: time.Duration(600) * time.Second,
+			expectedWarning: "prepare_timeout (-1s) must be greater than 0; using job timeout (10m0s)",
+		},
+		"prepare_timeout exceeds job timeout": {
+			prepareTimeout:  601,
+			jobTimeout:      600,
+			expectedTimeout: time.Duration(600) * time.Second,
+			expectedWarning: "prepare_timeout (10m1s) exceeds job timeout (10m0s); using job timeout",
+		},
+	}
+
+	for name, tt := range warningTests {
+		t.Run(name, func(t *testing.T) {
+			logger, hook := test.NewNullLogger()
+
+			build := &Build{
+				Runner: &RunnerConfig{
+					RunnerCredentials: RunnerCredentials{
+						Logger: logger,
+					},
+					RunnerSettings: RunnerSettings{
+						PrepareTimeout: &tt.prepareTimeout,
+					},
+				},
+			}
+			build.RunnerInfo.Timeout = tt.jobTimeout
+
+			assert.Equal(t, tt.expectedTimeout, build.GetPrepareTimeout())
+			require.NotNil(t, hook.LastEntry())
+			assert.Equal(t, tt.expectedWarning, hook.LastEntry().Message)
+		})
+	}
 }
 
 func matchBuildStage(buildStage BuildStage) interface{} {
