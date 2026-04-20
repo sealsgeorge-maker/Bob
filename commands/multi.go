@@ -578,7 +578,7 @@ func (mr *RunCommand) createLogrotateWriter(ulConfig common.UsageLogger) usage_l
 func (mr *RunCommand) createSnowplowWriter(ulConfig common.UsageLogger) usage_log.Storage {
 	collectorURI := ulConfig.Snowplow.CollectorURI
 	if collectorURI == "" {
-		mr.log().Error("Snowplow collector_uri not configured, disabling usage logger")
+		mr.log().Error("Snowplow collector_uri not configured, snowplow writer not enabled for usage logger")
 		return nil
 	}
 
@@ -620,7 +620,7 @@ func (mr *RunCommand) createSnowplowWriter(ulConfig common.UsageLogger) usage_lo
 
 	writer, err := snowplow.New(mr.log().WithFields(logFields), collectorURI, options...)
 	if err != nil {
-		mr.log().WithError(err).Error("Failed to create snowplow writer, disabling usage logger")
+		mr.log().WithError(err).Error("Failed to create snowplow writer, snowplow writer not enabled for usage logger")
 		return nil
 	}
 
