@@ -111,7 +111,7 @@ func TestWriter_Store(t *testing.T) {
 	// Verify billing fields
 	assert.Equal(t, "runner_compute_usage", billingData["event_type"])
 	assert.Equal(t, "seconds", billingData["unit_of_measure"])
-	assert.Equal(t, "Dedicated", billingData["realm"])
+	assert.Equal(t, "SM", billingData["realm"])
 	assert.Equal(t, float64(123.45), billingData["quantity"])
 	assert.Equal(t, "0", billingData["subject"])
 	assert.Equal(t, "dedicated-instance-abc123", billingData["instance_id"])
@@ -179,7 +179,7 @@ func TestWriter_BuildBillingInputs(t *testing.T) {
 	// Verify required fields
 	assert.Equal(t, "runner_compute_usage", required.Category)
 	assert.Equal(t, "runner_compute_usage", required.EventType)
-	assert.Equal(t, "Dedicated", required.Realm)
+	assert.Equal(t, "SM", required.Realm)
 	assert.Equal(t, "seconds", required.UnitOfMeasure)
 	assert.Equal(t, 123.45, required.Quantity)
 

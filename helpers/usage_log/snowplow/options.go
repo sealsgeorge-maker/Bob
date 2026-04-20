@@ -38,8 +38,8 @@ func setupOptions(collectorURI string, o ...Option) options {
 		CollectorURI:   collectorURI,
 		AppID:          "gitlab-runner",
 		Category:       "runner_compute_usage",
-		Realm:          "Dedicated",
-		DeploymentType: "dedicated",
+		Realm:          "SM",
+		DeploymentType: "self-managed",
 	}
 
 	for _, opt := range o {
