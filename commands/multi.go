@@ -1094,6 +1094,23 @@ func (mr *RunCommand) processBuildOnRunner(
 
 	trace.SetDebugModeEnabled(build.IsDebugModeEnabled())
 
+	tracingFeature := jobData.Features.Tracing
+	tr, stop := tracer(mr.log(), tracingFeature)
+	defer func() {
+		stopErr := stop()
+		if stopErr != nil {
+			mr.log().WithError(stopErr).Warn("Error stopping trace provider")
+		}
+	}()
+	ctx := tracerContext(context.Background(), mr.log(), tracingFeature)
+	ctx, span := tr.Start(ctx, spanNameJobExecution)
+	defer span.End()
+	defer func() {
+		span.SetAttributes(spanAttrJobStatus.String(build.CurrentState().String()))
+	}()
+	setJobSpanAttributes(span, build, runner)
+	_ = ctx // we'll need it later
+
 	// Add build to list of builds to assign numbers
 	mr.buildsHelper.addBuild(build)
 
@@ -1101,6 +1118,7 @@ func (mr *RunCommand) processBuildOnRunner(
 		"runner":                runner.ShortDescription(),
 		"runner_name":           runner.Name,
 		"job":                   build.ID,
+		"pipeline_id":           build.JobInfo.PipelineID,
 		"project":               build.JobInfo.ProjectID,
 		"project_full_path":     build.JobInfo.ProjectFullPath,
 		"namespace_id":          build.JobInfo.NamespaceID,
