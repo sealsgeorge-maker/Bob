@@ -322,7 +322,7 @@ func newWithEmitterOpts(collectorURI string, emitterOpts ...labkitsnowplow.Emitt
 		return nil, fmt.Errorf("creating snowplow emitter: %w", err)
 	}
 
-	tracker, err := labkitsnowplow.NewTracker(opts.AppID, emitter)
+	tracker, err := labkitsnowplow.NewTracker(opts.appID, emitter)
 	if err != nil {
 		return nil, fmt.Errorf("creating snowplow tracker: %w", err)
 	}

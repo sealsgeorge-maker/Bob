@@ -27,12 +27,12 @@ func New(log logrus.FieldLogger, collectorURI string, o ...Option) (*Writer, err
 
 	var emitterOpts []labkitsnowplow.EmitterOption
 
-	if opts.Callback != nil {
-		emitterOpts = append(emitterOpts, labkitsnowplow.WithCallback(opts.Callback))
+	if opts.callback != nil {
+		emitterOpts = append(emitterOpts, labkitsnowplow.WithCallback(opts.callback))
 	}
 
-	if opts.EnableOIDC {
-		oidcOpts := opts.OIDCOptions
+	if opts.enableOIDC {
+		oidcOpts := opts.oidcOptions
 		if len(oidcOpts) == 0 {
 			// Default: skip if not running on a supported cloud provider
 			oidcOpts = []oidc.Option{oidc.WithSkipIfUnsupportedCloud(true)}
@@ -46,7 +46,7 @@ func New(log logrus.FieldLogger, collectorURI string, o ...Option) (*Writer, err
 		return nil, fmt.Errorf("creating snowplow emitter: %w", err)
 	}
 
-	tracker, err := labkitsnowplow.NewTracker(opts.AppID, emitter)
+	tracker, err := labkitsnowplow.NewTracker(opts.appID, emitter)
 	if err != nil {
 		return nil, fmt.Errorf("creating snowplow tracker: %w", err)
 	}
@@ -72,17 +72,17 @@ func (w *Writer) Store(record usage_log.Record) error {
 
 func (w *Writer) buildBillingInputs(record usage_log.Record) (labkitsnowplow.BillingEventRequiredInput, labkitsnowplow.BillingEventOptionalInput) {
 	required := labkitsnowplow.BillingEventRequiredInput{
-		Category:      w.options.Category,
+		Category:      w.options.category,
 		EventType:     eventType,
-		Realm:         w.options.Realm,
+		Realm:         w.options.realm,
 		UnitOfMeasure: unitOfMeasure,
 		Quantity:      record.Job.DurationSeconds,
 	}
 
 	// Build metadata: config metadata (static), then per-job fields.
 	// TODO: add pipeline_id when it becomes a first-class field on the job payload.
-	metadata := make(map[string]any, len(w.options.Metadata)+6)
-	for k, v := range w.options.Metadata {
+	metadata := make(map[string]any, len(w.options.metadata)+6)
+	for k, v := range w.options.metadata {
 		metadata[k] = v
 	}
 	metadata["job_id"] = record.Job.ID
@@ -98,7 +98,7 @@ func (w *Writer) buildBillingInputs(record usage_log.Record) (labkitsnowplow.Bil
 		// See: https://gitlab.com/gitlab-org/customers-gitlab-com/-/work_items/15803
 		// and https://gitlab.com/gitlab-org/gitlab/-/work_items/594605
 		Subject:        "0",
-		DeploymentType: w.options.DeploymentType,
+		DeploymentType: w.options.deploymentType,
 		Metadata:       metadata,
 	}
 

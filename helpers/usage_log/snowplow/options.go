@@ -6,40 +6,40 @@ import (
 )
 
 type options struct {
-	CollectorURI string
-	AppID        string
+	collectorURI string
+	appID        string
 
-	// Category is the Snowplow structured event category for billing events.
+	// category is the Snowplow structured event category for billing events.
 	// Required by the labkit billing API.
-	Category string
+	category string
 
-	// Realm identifies the deployment type: "SaaS", "Dedicated", or "SM"
-	Realm string
+	// realm identifies the deployment type: "SaaS", "Dedicated", or "SM"
+	realm string
 
-	// DeploymentType is the deployment_type field in the billing schema.
+	// deploymentType is the deployment_type field in the billing schema.
 	// Valid values: "dedicated", ".com", "self-managed"
-	DeploymentType string
+	deploymentType string
 
-	// Metadata is merged into every event's metadata map.
+	// metadata is merged into every event's metadata map.
 	// Useful for static fields like runner_type, job_environment_*, etc.
-	Metadata map[string]string
+	metadata map[string]string
 
-	OIDCOptions []oidc.Option
-	EnableOIDC  bool
+	oidcOptions []oidc.Option
+	enableOIDC  bool
 
-	// Callback is called after each send loop with aggregated results.
-	Callback labkitsnowplow.SendCallback
+	// callback is called after each send loop with aggregated results.
+	callback labkitsnowplow.SendCallback
 }
 
 type Option func(*options)
 
 func setupOptions(collectorURI string, o ...Option) options {
 	opts := options{
-		CollectorURI:   collectorURI,
-		AppID:          "gitlab-runner",
-		Category:       "runner_compute_usage",
-		Realm:          "SM",
-		DeploymentType: "self-managed",
+		collectorURI:   collectorURI,
+		appID:          "gitlab-runner",
+		category:       "runner_compute_usage",
+		realm:          "SM",
+		deploymentType: "self-managed",
 	}
 
 	for _, opt := range o {
@@ -51,31 +51,31 @@ func setupOptions(collectorURI string, o ...Option) options {
 
 func WithAppID(appID string) Option {
 	return func(o *options) {
-		o.AppID = appID
+		o.appID = appID
 	}
 }
 
 func WithCategory(category string) Option {
 	return func(o *options) {
-		o.Category = category
+		o.category = category
 	}
 }
 
 func WithRealm(realm string) Option {
 	return func(o *options) {
-		o.Realm = realm
+		o.realm = realm
 	}
 }
 
 func WithDeploymentType(deploymentType string) Option {
 	return func(o *options) {
-		o.DeploymentType = deploymentType
+		o.deploymentType = deploymentType
 	}
 }
 
 func WithMetadata(metadata map[string]string) Option {
 	return func(o *options) {
-		o.Metadata = metadata
+		o.metadata = metadata
 	}
 }
 
@@ -84,13 +84,13 @@ func WithMetadata(metadata map[string]string) Option {
 // ID tokens accordingly.
 func WithOIDC(oidcOpts ...oidc.Option) Option {
 	return func(o *options) {
-		o.EnableOIDC = true
-		o.OIDCOptions = oidcOpts
+		o.enableOIDC = true
+		o.oidcOptions = oidcOpts
 	}
 }
 
 func WithCallback(cb labkitsnowplow.SendCallback) Option {
 	return func(o *options) {
-		o.Callback = cb
+		o.callback = cb
 	}
 }
