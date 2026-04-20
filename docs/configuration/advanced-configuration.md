@@ -256,10 +256,9 @@ jobs are available or the number of running jobs reaches `concurrent` or `limit`
 this behavior, set `strict_check_interval` to `true`. When enabled, the runner strictly
 respects the check interval and sends one request every `check_interval` seconds (5 seconds
 in this example), regardless of whether a job was received.
-Enable this setting to improve job distribution across
-a fleet of runners by preventing one runner from taking
-most jobs while others stay idle. Note that this may
-result in longer job queue times.
+Turn on this setting to improve job distribution across a fleet of runners
+and prevent one runner from handling most jobs while others remain idle.
+However, jobs might wait longer in the queue.
 
 Here's a `check_interval` configuration example:
 
