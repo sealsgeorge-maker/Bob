@@ -528,7 +528,7 @@ func TestProviderSuspend(t *testing.T) {
 			return false
 		}
 		return rk.RunnerID == runnerID && rk.AcquisitionKey == acqKey
-	})).Once()
+	})).Return(nil).Once()
 
 	p.Suspend(runnerCfg, ref, trace, nil)
 }
@@ -605,7 +605,7 @@ func TestProviderSuspend_WithContainerID(t *testing.T) {
 			return false
 		}
 		return rk.RunnerID == runnerID && rk.AcquisitionKey == acqKey && execFields["container-id"] == containerID
-	})).Once()
+	})).Return(nil).Once()
 
 	execData := &testResumeData{fields: map[string]string{"container-id": containerID}}
 	p.Suspend(runnerCfg, ref, trace, execData)
@@ -719,7 +719,7 @@ func TestReleaseCallsSuspend_SuspendPath(t *testing.T) {
 			return false
 		}
 		return rk.RunnerID == runnerID && rk.AcquisitionKey == acqKey
-	})).Once()
+	})).Return(nil).Once()
 
 	p.Suspend(runnerCfg, ref, trace, nil)
 }

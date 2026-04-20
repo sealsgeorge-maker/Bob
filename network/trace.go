@@ -3,6 +3,7 @@ package network
 import (
 	"context"
 	"errors"
+	"fmt"
 	"sync"
 	"time"
 
@@ -19,6 +20,8 @@ var (
 	ErrInvalidPatchTraceResponse = errors.New("received invalid patch trace response")
 	ErrInvalidUpdateJobResponse  = errors.New("received invalid job update response")
 )
+
+const environmentKeyArtifactName = "environment_key"
 
 type clientJobTrace struct {
 	log            logrus.FieldLogger
@@ -475,8 +478,25 @@ func (c *clientJobTrace) setupLogLimit() {
 	c.buffer.SetLimit(bytesLimit)
 }
 
-func (c *clientJobTrace) Suspend(resumeKey string) {
+func (c *clientJobTrace) Suspend(resumeKey string) error {
+	creds := *c.jobCredentials
+	creds.URL = c.config.URL
+	opts := common.ArtifactsOptions{
+		BaseName: environmentKeyArtifactName,
+		Format:   spec.ArtifactFormatRaw,
+		Type:     environmentKeyArtifactName,
+	}
+	state, _ := c.client.UploadRawArtifacts(
+		creds,
+		common.BytesProvider{Data: []byte(resumeKey)},
+		opts,
+	)
+	if state != common.UploadSucceeded {
+		return fmt.Errorf("failed to upload environment key artifact: upload_state=%d", state)
+	}
+
 	c.log.WithField("resume_key", resumeKey).Info("Job environment suspended")
+	return nil
 }
 
 func (c *clientJobTrace) SetDebugModeEnabled(isEnabled bool) {

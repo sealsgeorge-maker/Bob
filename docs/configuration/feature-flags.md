@@ -94,6 +94,7 @@ The flags are defined in `./helpers/featureflags/flags.go` file.
 | `FF_USE_JOB_ROUTER` | `false` | {{< icon name="dotted-circle" >}} No |  | Makes GitLab Runner fetch jobs by connecting to Job Router rather than GitLab directly. |
 | `FF_SCRIPT_TO_STEP_MIGRATION` | `false` | {{< icon name="dotted-circle" >}} No |  | When enabled, user scripts are migrated to steps and executed with the step-runner. |
 | `FF_CONCRETE` | `false` | {{< icon name="dotted-circle" >}} No |  | When enabled, traditional script execution is migrated to and executed with the step-runner. |
+| `FF_SUSPENDABLE_ENVIRONMENTS` | `false` | {{< icon name="dotted-circle" >}} No |  | Enable suspend/resume capability for job environments. When enabled, jobs with suspend_on_success or suspend_on_failure set in build.options will preserve the instance state across sessions. |
 
 <!-- feature_flags_list_end -->
 
