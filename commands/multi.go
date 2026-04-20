@@ -1122,6 +1122,11 @@ func (mr *RunCommand) processBuildOnRunner(
 		if mr.buildsHelper.removeBuild(build) {
 			mr.log().WithFields(fields).Infoln("Removed job from processing list")
 
+			if build.FailureReason() == common.RunnerSystemFailure {
+				mr.log().Debug("Skipping usage log for runner system failure")
+				return
+			}
+
 			record, err := common.UsageLogRecordFrom(runner, build)
 			if err != nil {
 				mr.log().WithError(err).Error("Failed to create usage log record")
