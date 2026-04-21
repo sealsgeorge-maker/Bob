@@ -248,6 +248,40 @@ func (_c *MockManager_RemoveTemporary_Call) RunAndReturn(run func(ctx context.Co
 	return _c
 }
 
+// SetBindPropagation provides a mock function for the type MockManager
+func (_mock *MockManager) SetBindPropagation(destination string, propagation string) {
+	_mock.Called(destination, propagation)
+}
+
+// MockManager_SetBindPropagation_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'SetBindPropagation'
+type MockManager_SetBindPropagation_Call struct {
+	*mock.Call
+}
+
+// SetBindPropagation is a helper method to define mock.On call
+//   - destination string
+//   - propagation string
+func (_e *MockManager_Expecter) SetBindPropagation(destination interface{}, propagation interface{}) *MockManager_SetBindPropagation_Call {
+	return &MockManager_SetBindPropagation_Call{Call: _e.mock.On("SetBindPropagation", destination, propagation)}
+}
+
+func (_c *MockManager_SetBindPropagation_Call) Run(run func(destination string, propagation string)) *MockManager_SetBindPropagation_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		run(args[0].(string), args[1].(string))
+	})
+	return _c
+}
+
+func (_c *MockManager_SetBindPropagation_Call) Return() *MockManager_SetBindPropagation_Call {
+	_c.Call.Return()
+	return _c
+}
+
+func (_c *MockManager_SetBindPropagation_Call) RunAndReturn(run func(string, string)) *MockManager_SetBindPropagation_Call {
+	_c.Run(run)
+	return _c
+}
+
 // newMockDebugLogger creates a new instance of mockDebugLogger. It also registers a testing interface on the mock and a cleanup function to assert the mocks expectations.
 // The first argument is typically a *testing.T value.
 func newMockDebugLogger(t interface {

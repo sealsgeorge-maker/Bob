@@ -1430,6 +1430,10 @@ func (e *executor) createBuildVolume() error {
 		}
 	}
 
+	if e.Build.GetGitStrategy() == common.GitLazy {
+		e.volumesManager.SetBindPropagation(jobsDir, "rshared")
+	}
+
 	return nil
 }
 

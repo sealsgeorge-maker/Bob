@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"strconv"
+	"strings"
 
 	"github.com/docker/docker/api/types/volume"
 
@@ -20,6 +21,7 @@ type Manager interface {
 	CreateTemporary(ctx context.Context, destination string) error
 	RemoveTemporary(ctx context.Context) error
 	Binds() []string
+	SetBindPropagation(destination, propagation string)
 }
 
 type ManagerConfig struct {
@@ -278,6 +280,31 @@ func (m *manager) RemoveTemporary(ctx context.Context) error {
 // Binds returns all the bindings that the volume manager is aware of.
 func (m *manager) Binds() []string {
 	return m.volumeBindings
+}
+
+// SetBindPropagation adds a bind propagation option (e.g. "rshared") to the
+// volume binding whose destination matches the given path. If no matching
+// binding exists, the call is a no-op.
+func (m *manager) SetBindPropagation(destination, propagation string) {
+	for i, bind := range m.volumeBindings {
+		// Bindings are "source:destination" or "source:destination:opts".
+		parts := strings.SplitN(bind, ":", 3)
+		var dest string
+		if len(parts) >= 2 {
+			dest = parts[1]
+		} else {
+			dest = parts[0]
+		}
+		if dest != destination {
+			continue
+		}
+		if len(parts) < 3 {
+			m.volumeBindings[i] = bind + ":" + propagation
+		} else {
+			m.volumeBindings[i] = bind + "," + propagation
+		}
+		return
+	}
 }
 
 // withProtected returns a string with a specific suffix when the config states, we are running against a protected
