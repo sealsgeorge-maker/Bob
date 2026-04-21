@@ -1113,7 +1113,7 @@ func (e *executor) createHostConfig(isBuildContainer, imageIsPrivileged bool) (*
 		Init:          useInit,
 	}
 
-	if !isBuildContainer && e.Build.GetGitStrategy() == common.GitLazy {
+	if !isBuildContainer && e.Build.GetGitStrategy() == common.GitLazy && e.Build.IsFeatureFlagOn(featureflags.UseArtifactFS) {
 		hostConfig.CapAdd = append(hostConfig.CapAdd, "SYS_ADMIN")
 		hostConfig.Resources.Devices = append(hostConfig.Resources.Devices, container.DeviceMapping{
 			PathOnHost:        "/dev/fuse",
@@ -1441,7 +1441,7 @@ func (e *executor) createBuildVolume() error {
 		}
 	}
 
-	if e.Build.GetGitStrategy() == common.GitLazy {
+	if e.Build.GetGitStrategy() == common.GitLazy && e.Build.IsFeatureFlagOn(featureflags.UseArtifactFS) {
 		e.volumesManager.SetBindPropagation(jobsDir, "rshared")
 	}
 
