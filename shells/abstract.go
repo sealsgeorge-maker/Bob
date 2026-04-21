@@ -392,7 +392,9 @@ func (b *AbstractShell) addExtractCacheCommand(
 // "--alternate-gocloud-url". The alternate blob shares the same backend credentials as the primary, so no
 // additional env is returned.
 func getAlternateCacheDownloadURL(ctx context.Context, build *common.Build, cacheKey string) ([]string, error) {
-	adapter := cache.GetAdapter(build.Runner.Cache, build.GetBuildTimeout(), build.Runner.ShortDescription(), fmt.Sprintf("%d", build.JobInfo.ProjectID), cacheKey, !build.IsFeatureFlagOn(featureflags.HashCacheKeys))
+	// The alternate key was uploaded under the opposite FF setting, so its object path uses the opposite sharding scheme.
+	alternateSharded := !build.IsFeatureFlagOn(featureflags.HashCacheKeys)
+	adapter := cache.GetAdapter(build.Runner.Cache, build.GetBuildTimeout(), build.Runner.ShortDescription(), fmt.Sprintf("%d", build.JobInfo.ProjectID), cacheKey, alternateSharded)
 
 	goCloudURL, err := adapter.GetGoCloudURL(ctx, false)
 	if err != nil {
