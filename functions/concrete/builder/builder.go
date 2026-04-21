@@ -116,11 +116,11 @@ func (b *builder) buildGetSources() (stages.GetSources, error) {
 		SubmoduleStrategy: variables.Default(b.variables, "GIT_SUBMODULE_STRATEGY", "none", "none", "normal", "recursive"),
 		LFSDisabled:       variables.DefaultBool(b.variables, "GIT_LFS_SKIP_SMUDGE", false),
 		Depth:             b.meta.GitInfo.Depth,
-		RepoURL:           b.meta.GitInfo.RepoURL,
+		RepoURL:           remoteURL.String(),
 		Refspecs:          b.meta.GitInfo.Refspecs,
 		SHA:               b.meta.GitInfo.Sha,
 		Ref:               b.meta.GitInfo.Ref,
-		GitStrategy:       variables.Default(b.variables, "GIT_STRATEGY", defaultGitStrategy, "empty", "none", "fetch", "clone"),
+		GitStrategy:       variables.Default(b.variables, "GIT_STRATEGY", defaultGitStrategy, "empty", "none", "fetch", "clone", "lazy"),
 		GitCloneFlags:     b.splitVarFlagsDefault("GIT_CLONE_FLAGS", nil),
 		GitFetchFlags:     b.splitVarFlagsDefault("GIT_FETCH_FLAGS", gitFetchFlagsDefault),
 		GitCleanFlags:     b.splitVarFlagsDefault("GIT_CLEAN_FLAGS", gitCleanFlagsDefault),
@@ -157,6 +157,8 @@ func (b *builder) buildGetSources() (stages.GetSources, error) {
 		InsteadOfs:            insteadOfs,
 		GitalyCorrelationID:   b.opts.gitalyCorrelationID,
 		UserAgent:             b.opts.userAgent,
+
+		HydrationConcurrency: variables.DefaultIntClamp(b.variables, "ARTIFACT_FS_HYDRATION_CONCURRENCY", 4, 1, 32),
 	}, nil
 }
 

@@ -11,6 +11,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"time"
 
 	"gitlab.com/gitlab-org/gitlab-runner/functions/concrete/run/env"
 )
@@ -20,10 +21,11 @@ const (
 	gitMinVersionCloneWithRef = "2.49"
 	templateDirName           = "git-template"
 
-	gitStrategyNone  = "none"
-	gitStrategyEmpty = "empty"
-	gitStrategyFetch = "fetch"
-	gitStrategyClone = "clone"
+	gitStrategyNone       = "none"
+	gitStrategyEmpty      = "empty"
+	gitStrategyFetch      = "fetch"
+	gitStrategyClone      = "clone"
+	gitStrategyLazy       = "lazy"
 
 	submoduleStrategyNone      = "none"
 	submoduleStrategyNormal    = "normal"
@@ -75,6 +77,8 @@ type GetSources struct {
 	InsteadOfs       [][2]string `json:"instead_ofs,omitempty"`
 	CleanGitConfig   bool        `json:"clean_git_config,omitempty"`
 	UseProactiveAuth bool        `json:"use_proactive_auth,omitempty"`
+
+	HydrationConcurrency int `json:"hydration_concurrency,omitempty"`
 }
 
 func (s GetSources) hasSubmodules() bool {
@@ -94,6 +98,15 @@ func (s GetSources) Run(ctx context.Context, e *env.Env) error {
 			return fmt.Errorf("removing project dir: %w", err)
 		}
 		return os.MkdirAll(e.WorkingDir, 0o755)
+
+	case gitStrategyLazy:
+		if err := s.PreCloneStep.Run(ctx, e); err != nil {
+			return fmt.Errorf("pre_clone_script: %w", err)
+		}
+		if err := s.getSourcesArtifactFS(ctx, e); err != nil {
+			return err
+		}
+		return s.PostCloneStep.Run(ctx, e)
 
 	case gitStrategyFetch, gitStrategyClone:
 		// handled below
@@ -557,6 +570,98 @@ func (s GetSources) gitLFSPull(ctx context.Context, e *env.Env, extraEnv map[str
 		return nil
 	}
 	return git(ctx, e, extraEnv, "lfs", "pull")
+}
+
+func (s GetSources) getSourcesArtifactFS(ctx context.Context, e *env.Env) error {
+	afsBin := e.ArtifactFS()
+	if _, err := exec.LookPath(afsBin); err != nil {
+		return fmt.Errorf("artifact-fs binary not found: %w", err)
+	}
+
+	mountRoot := filepath.Dir(e.WorkingDir)
+	repoName := filepath.Base(e.WorkingDir)
+
+	afsRoot := filepath.Join(e.WorkingDir+".tmp", "artifact-fs")
+	if err := os.MkdirAll(afsRoot, 0o755); err != nil {
+		return fmt.Errorf("creating artifact-fs root: %w", err)
+	}
+
+	helperEnvs := e.HelperEnvs(e.Env)
+	afsEnv := os.Environ()
+	for k, v := range helperEnvs {
+		afsEnv = append(afsEnv, k+"="+v)
+	}
+	afsEnv = append(afsEnv, "ARTIFACT_FS_ROOT="+afsRoot)
+
+	branch := s.Ref
+	if strings.HasPrefix(branch, "refs/") {
+		branch = strings.TrimPrefix(branch, "refs/heads/")
+	}
+
+	e.Noticef("Registering repository with ArtifactFS (blobless clone)...")
+	addRepoArgs := []string{
+		"add-repo",
+		"--name", repoName,
+		"--remote", s.RepoURL,
+		"--branch", branch,
+		"--mount-root", mountRoot,
+	}
+	addRepo := exec.CommandContext(ctx, afsBin, addRepoArgs...)
+	addRepo.Env = afsEnv
+	addRepo.Stdout = e.Stdout
+	addRepo.Stderr = e.Stderr
+	if err := addRepo.Run(); err != nil {
+		return fmt.Errorf("artifact-fs add-repo: %w", err)
+	}
+
+	e.Noticef("Starting ArtifactFS daemon...")
+	daemonArgs := []string{"daemon", "--root", mountRoot}
+	if s.HydrationConcurrency > 0 {
+		daemonArgs = append(daemonArgs, "--hydration-concurrency", strconv.Itoa(s.HydrationConcurrency))
+	}
+	daemon := exec.CommandContext(ctx, afsBin, daemonArgs...)
+	daemon.Env = afsEnv
+	daemon.Stdout = e.Stdout
+	daemon.Stderr = e.Stderr
+	if err := daemon.Start(); err != nil {
+		return fmt.Errorf("artifact-fs daemon start: %w", err)
+	}
+	e.SetArtifactFSProcess(daemon.Process)
+
+	e.Noticef("Waiting for FUSE mount at %s...", e.WorkingDir)
+	mountTimeout := 120 * time.Second
+	pollInterval := 250 * time.Millisecond
+	deadline := time.Now().Add(mountTimeout)
+	for {
+		if info, err := os.Stat(e.WorkingDir); err == nil && info.IsDir() {
+			if _, err := os.ReadDir(e.WorkingDir); err == nil {
+				break
+			}
+		}
+		if time.Now().After(deadline) {
+			e.StopArtifactFS()
+			return fmt.Errorf("timed out waiting for ArtifactFS mount at %s", e.WorkingDir)
+		}
+		select {
+		case <-ctx.Done():
+			e.StopArtifactFS()
+			return ctx.Err()
+		case <-time.After(pollInterval):
+		}
+	}
+
+	e.Noticef("ArtifactFS mount ready.")
+
+	statusArgs := []string{"status", "--name", repoName}
+	status := exec.CommandContext(ctx, afsBin, statusArgs...)
+	status.Env = afsEnv
+	status.Stdout = e.Stdout
+	status.Stderr = e.Stderr
+	if err := status.Run(); err != nil {
+		e.Warningf("artifact-fs status check failed: %v", err)
+	}
+
+	return nil
 }
 
 func (s GetSources) updateSubmodules(ctx context.Context, e *env.Env, extConfigFile string, extraEnv map[string]string) error {

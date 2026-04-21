@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 )
 
@@ -47,6 +48,12 @@ type Env struct {
 	resolveBundleOnce sync.Once
 	bundledGit        string
 	bundledCACerts    string
+
+	resolveArtifactFSOnce sync.Once
+	artifactFSBinary      string
+
+	artifactFSMu      sync.Mutex
+	artifactFSProcess  *os.Process
 }
 
 func (e *Env) IsSuccessful() bool {
@@ -179,4 +186,55 @@ func (e *Env) resolveBundle() {
 			e.bundledCACerts = candidate
 		}
 	})
+}
+
+func (e *Env) ArtifactFS() string {
+	e.resolveArtifactFSOnce.Do(func() {
+		e.artifactFSBinary = "artifact-fs"
+
+		exe, err := os.Executable()
+		if err != nil {
+			return
+		}
+
+		exe, _ = filepath.EvalSymlinks(exe)
+		candidate := filepath.Join(filepath.Dir(exe), "artifact-fs")
+		if _, err := os.Stat(candidate); err == nil {
+			e.artifactFSBinary = candidate
+		}
+	})
+
+	return e.artifactFSBinary
+}
+
+func (e *Env) SetArtifactFSProcess(p *os.Process) {
+	e.artifactFSMu.Lock()
+	defer e.artifactFSMu.Unlock()
+	e.artifactFSProcess = p
+}
+
+func (e *Env) StopArtifactFS() {
+	e.artifactFSMu.Lock()
+	p := e.artifactFSProcess
+	e.artifactFSProcess = nil
+	e.artifactFSMu.Unlock()
+
+	if p == nil {
+		return
+	}
+
+	_ = p.Signal(syscall.SIGTERM)
+
+	done := make(chan struct{})
+	go func() {
+		_, _ = p.Wait()
+		close(done)
+	}()
+
+	select {
+	case <-done:
+	case <-time.After(10 * time.Second):
+		_ = p.Kill()
+		<-done
+	}
 }

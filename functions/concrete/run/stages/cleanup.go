@@ -31,6 +31,10 @@ func (s Cleanup) cleanBuildDirectory(ctx context.Context, e *env.Env) {
 	projectDir := e.WorkingDir
 
 	switch s.GitStrategy {
+	case gitStrategyLazy:
+		e.StopArtifactFS()
+		_ = os.RemoveAll(projectDir)
+
 	case gitStrategyClone, gitStrategyEmpty:
 		_ = os.RemoveAll(projectDir)
 
