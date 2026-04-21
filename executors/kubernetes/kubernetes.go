@@ -327,6 +327,19 @@ type executor struct {
 	newPodWatcher func(podWatcherConfig) podWatcher
 
 	podEventState *podEventState
+
+	// serviceInspectionCache holds per-service results of inspecting the
+	// service image (see FF_K8S_HEALTH_CHECK_INSPECT_IMAGE_PORTS). It is
+	// populated once, before the pod is created, so that:
+	//   - we do not re-fetch the manifest at health-check time, and
+	//   - Kubernetes and the health-check see the exact same image (the image
+	//     reference gets pinned to the manifest digest we inspected).
+	// Keyed by service name (as in options.Services).
+	serviceInspectionCache map[string]*serviceInspection
+}
+
+type serviceInspection struct {
+	ports []string
 }
 
 type podEventState struct {
@@ -2355,10 +2368,23 @@ func (s *executor) preparePodServices() ([]api.Container, error) {
 			s.Config.Kubernetes.ServiceContainerSecurityContext,
 		)
 
+		// If image inspection for health checks is enabled, inspect the
+		// image now, cache the exposed ports, and pin the image reference
+		// to the manifest digest we just saw. This is what the kubelet will
+		// pull, eliminating any TOCTOU drift (e.g. a mutable tag being
+		// repointed between inspection and pull).
+		image := service.Name
+		if s.Build.IsFeatureFlagOn(featureflags.K8sHealthCheckInspectImagePorts) &&
+			s.getCachedServicePorts(name) == nil {
+			if pinned := s.inspectServiceImage(s.Context, name, service); pinned != "" {
+				image = pinned
+			}
+		}
+
 		var err error
 		podServices[i], err = s.buildContainer(containerBuildOpts{
 			name:               name,
-			image:              service.Name,
+			image:              image,
 			imageDefinition:    *service,
 			isServiceContainer: true,
 			requests:           s.configurationOverwrites.getServiceResourceRequests(name),
@@ -3573,43 +3599,75 @@ func (s *executor) getServiceHealthCheckPorts(ctx context.Context, name string) 
 		return ports, nil
 	}
 
-	// If feature flag is enabled, inspect the image to discover exposed ports
+	// If feature flag is enabled, use ports discovered by inspecting the
+	// service image. Inspection happens eagerly, before the pod is created,
+	// in preparePodServices. That both caches the ports and pins the image
+	// to a manifest digest, so gitlab-runner and the kubelet agree on
+	// exactly which image is running.
 	if s.Build.IsFeatureFlagOn(featureflags.K8sHealthCheckInspectImagePorts) {
-		return s.getExposedPortsFromImage(ctx, service)
+		return s.getCachedServicePorts(name), nil
 	}
 
 	return nil, nil
 }
 
-func (s *executor) getExposedPortsFromImage(ctx context.Context, service *spec.Image) ([]string, error) {
+func (s *executor) getCachedServicePorts(name string) []string {
+	if s.serviceInspectionCache == nil {
+		return nil
+	}
+	entry, ok := s.serviceInspectionCache[name]
+	if !ok {
+		return nil
+	}
+	return entry.ports
+}
+
+// inspectServiceImage inspects the service's image and, on success, caches
+// the exposed ports and returns the image reference pinned to the manifest
+// digest that was observed. When inspection fails the job must not be
+// blocked: the original (unpinned) reference is returned by the caller and
+// no ports are cached, which means the health check falls back to no-op for
+// this service (same behaviour as before this feature flag existed).
+func (s *executor) inspectServiceImage(ctx context.Context, name string, service *spec.Image) string {
 	authConfigs, err := getAuthConfigs(s.Build, &s.BuildLogger)
 	if err != nil {
 		s.BuildLogger.Warningln("Failed to get auth configs for image inspection:", err)
-		return nil, nil
+		return ""
 	}
 
 	os, arch, _ := s.getImagePlatform(service.ExecutorOptions.Kubernetes.Platform)
 	inspector := newImageInspector(authConfigs, os, arch)
-	s.BuildLogger.Debugln("Inspecting image for exposed ports:", service.Name)
+	s.BuildLogger.Debugln("Inspecting service image:", service.Name)
 
-	ports, err := inspector.GetExposedPorts(ctx, service.Name)
+	result, err := inspector.Inspect(ctx, service.Name)
 	if err != nil {
-		s.BuildLogger.Warningln("Failed to inspect image for exposed ports:", err)
-		return nil, nil
+		s.BuildLogger.Warningln("Failed to inspect service image:", err)
+		return ""
 	}
-
-	if len(ports) == 0 {
-		s.BuildLogger.Debugln("No exposed ports found in image:", service.Name)
-		return nil, nil
-	}
-
-	s.BuildLogger.Println("Discovered exposed ports from image", service.Name+":", ports)
 
 	var portStrings []string
-	for _, p := range ports {
+	for _, p := range result.Ports {
 		portStrings = append(portStrings, strconv.Itoa(p))
 	}
-	return portStrings, nil
+
+	if s.serviceInspectionCache == nil {
+		s.serviceInspectionCache = map[string]*serviceInspection{}
+	}
+	s.serviceInspectionCache[name] = &serviceInspection{ports: portStrings}
+
+	if len(portStrings) > 0 {
+		s.BuildLogger.Println("Discovered exposed ports from image", service.Name+":", portStrings)
+	} else {
+		s.BuildLogger.Debugln("No exposed ports found in image:", service.Name)
+	}
+
+	if result.PinnedReference != "" && result.PinnedReference != service.Name {
+		s.BuildLogger.Println(
+			"Pinning service image to inspected digest:",
+			service.Name, "->", result.PinnedReference,
+		)
+	}
+	return result.PinnedReference
 }
 
 func (s *executor) ensurePodsReady(ctx context.Context) error {

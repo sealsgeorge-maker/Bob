@@ -5,7 +5,9 @@ package kubernetes
 import (
 	"testing"
 
+	"github.com/opencontainers/go-digest"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func TestExtractRegistry(t *testing.T) {
@@ -133,6 +135,56 @@ func TestMatchesRegistry(t *testing.T) {
 			assert.Equal(t, tt.expected, result)
 		})
 	}
+}
+
+func TestPinImageReference(t *testing.T) {
+	const sha = "sha256:1ff6c18fbef2045af6b9c16bf034cc421a29027b800e4f9b68ae9b1cb3e9ae07"
+	dgst := digest.Digest(sha)
+
+	tests := []struct {
+		name     string
+		image    string
+		expected string
+	}{
+		{
+			name:     "Official image with tag",
+			image:    "redis:7",
+			expected: "docker.io/library/redis:7@" + sha,
+		},
+		{
+			name:     "Official image without tag",
+			image:    "redis",
+			expected: "docker.io/library/redis@" + sha,
+		},
+		{
+			name:     "Registry image with tag",
+			image:    "registry.k8s.io/pause:3.5",
+			expected: "registry.k8s.io/pause:3.5@" + sha,
+		},
+		{
+			name:     "Registry image already digested is preserved",
+			image:    "registry.k8s.io/pause@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+			expected: "registry.k8s.io/pause@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+		},
+		{
+			name:     "Registry with port",
+			image:    "registry.example.com:5000/team/app:v1",
+			expected: "registry.example.com:5000/team/app:v1@" + sha,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := pinImageReference(tt.image, dgst)
+			require.NoError(t, err)
+			assert.Equal(t, tt.expected, got)
+		})
+	}
+}
+
+func TestPinImageReference_InvalidReference(t *testing.T) {
+	_, err := pinImageReference("???not a ref???", digest.Digest("sha256:1ff6c18fbef2045af6b9c16bf034cc421a29027b800e4f9b68ae9b1cb3e9ae07"))
+	assert.Error(t, err)
 }
 
 func TestParseExposedPorts(t *testing.T) {
