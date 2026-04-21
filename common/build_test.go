@@ -106,7 +106,7 @@ func TestGetPrepareTimeout(t *testing.T) {
 		"prepare_timeout is valid": {
 			runnerConfig: &RunnerConfig{
 				RunnerSettings: RunnerSettings{
-					PrepareTimeout: func() *int { i := 300; return &i }(),
+					PrepareTimeout: func() *time.Duration { d := time.Duration(300) * time.Second; return &d }(),
 				},
 			},
 			jobTimeout:      600,
@@ -115,7 +115,7 @@ func TestGetPrepareTimeout(t *testing.T) {
 		"prepare_timeout equals job timeout": {
 			runnerConfig: &RunnerConfig{
 				RunnerSettings: RunnerSettings{
-					PrepareTimeout: func() *int { i := 600; return &i }(),
+					PrepareTimeout: func() *time.Duration { d := time.Duration(600) * time.Second; return &d }(),
 				},
 			},
 			jobTimeout:      600,
@@ -135,7 +135,7 @@ func TestGetPrepareTimeout(t *testing.T) {
 	}
 
 	warningTests := map[string]struct {
-		prepareTimeout  int
+		prepareTimeout  time.Duration
 		jobTimeout      int
 		expectedTimeout time.Duration
 		expectedWarning string
@@ -147,13 +147,13 @@ func TestGetPrepareTimeout(t *testing.T) {
 			expectedWarning: "prepare_timeout (0s) must be greater than 0; using job timeout (10m0s)",
 		},
 		"prepare_timeout is negative": {
-			prepareTimeout:  -1,
+			prepareTimeout:  time.Duration(-1) * time.Second,
 			jobTimeout:      600,
 			expectedTimeout: time.Duration(600) * time.Second,
 			expectedWarning: "prepare_timeout (-1s) must be greater than 0; using job timeout (10m0s)",
 		},
 		"prepare_timeout exceeds job timeout": {
-			prepareTimeout:  601,
+			prepareTimeout:  time.Duration(601) * time.Second,
 			jobTimeout:      600,
 			expectedTimeout: time.Duration(600) * time.Second,
 			expectedWarning: "prepare_timeout (10m1s) exceeds job timeout (10m0s); using job timeout",

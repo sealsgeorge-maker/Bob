@@ -1021,7 +1021,7 @@ func (b *Build) GetPrepareTimeout() time.Duration {
 		return buildTimeout
 	}
 
-	prepareTimeout := time.Duration(*b.Runner.PrepareTimeout) * time.Second
+	prepareTimeout := *b.Runner.PrepareTimeout
 
 	if prepareTimeout <= 0 {
 		b.Log().Warningf("prepare_timeout (%s) must be greater than 0; using job timeout (%s)",
