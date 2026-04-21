@@ -466,10 +466,10 @@ func (c *CacheExtractorCommand) handleGoCloudURL() error {
 	cleanedURL := url_helpers.CleanURL(selectedGoCloudURL)
 
 	// Use parallel range reads when FF_USE_PARALLEL_CACHE_TRANSFER is enabled, Concurrency > 1, and backend supports range.
-	scheme := strings.SplitN(c.GoCloudURL, ":", 2)[0]
+	u, _ := url.Parse(c.GoCloudURL)
 	logger := logrus.WithField("name", featureflags.UseParallelCacheTransfer)
 	if featureflags.IsOn(logger, os.Getenv(featureflags.UseParallelCacheTransfer)) && c.Concurrency > 1 && attrs.Size > 0 { //nolint:nestif
-		if c.gocloudParallelRangeSupported(ctx, scheme, selectedBucket, selectedObjectName) {
+		if c.gocloudParallelRangeSupported(ctx, u.Scheme, selectedBucket, selectedObjectName) {
 			if attrs.Size > int64(c.effectiveParallelChunkSize()) {
 				fetchChunk := func(offset, length int64) (io.ReadCloser, error) {
 					return selectedBucket.NewRangeReader(ctx, selectedObjectName, offset, length, nil)
