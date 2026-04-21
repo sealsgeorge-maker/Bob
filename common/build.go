@@ -260,6 +260,7 @@ func (b *Build) Log() *logrus.Entry {
 	l := b.Runner.Log().
 		WithFields(logrus.Fields{
 			"job":               b.ID,
+			"pipeline_id":       b.JobInfo.PipelineID,
 			"project":           b.JobInfo.ProjectID,
 			"project_full_path": b.JobInfo.ProjectFullPath,
 			"namespace_id":      b.JobInfo.NamespaceID,
@@ -1159,7 +1160,15 @@ func (b *Build) retryCreateExecutor(
 
 		logger.SoftErrorln("Preparation failed:", err)
 		logger.Infoln("Will be retried in", PreparationRetryInterval, "...")
-		time.Sleep(PreparationRetryInterval)
+
+		// Wait for retry interval or context cancellation
+		timer := time.NewTimer(PreparationRetryInterval)
+		select {
+		case <-timer.C:
+		case <-options.Context.Done():
+			timer.Stop()
+			return nil, b.handleError(context.Cause(options.Context))
+		}
 	}
 
 	return nil, err
