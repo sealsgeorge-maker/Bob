@@ -96,30 +96,30 @@ func TestGetPrepareTimeout(t *testing.T) {
 		"nil runner config": {
 			runnerConfig:    nil,
 			jobTimeout:      600,
-			expectedTimeout: time.Duration(600) * time.Second,
+			expectedTimeout: 600 * time.Second,
 		},
 		"nil prepare_timeout": {
 			runnerConfig:    &RunnerConfig{},
 			jobTimeout:      600,
-			expectedTimeout: time.Duration(600) * time.Second,
+			expectedTimeout: 600 * time.Second,
 		},
 		"prepare_timeout is valid": {
 			runnerConfig: &RunnerConfig{
 				RunnerSettings: RunnerSettings{
-					PrepareTimeout: func() *time.Duration { d := time.Duration(300) * time.Second; return &d }(),
+					PrepareTimeout: func() *time.Duration { d := 300 * time.Second; return &d }(),
 				},
 			},
 			jobTimeout:      600,
-			expectedTimeout: time.Duration(300) * time.Second,
+			expectedTimeout: 300 * time.Second,
 		},
 		"prepare_timeout equals job timeout": {
 			runnerConfig: &RunnerConfig{
 				RunnerSettings: RunnerSettings{
-					PrepareTimeout: func() *time.Duration { d := time.Duration(600) * time.Second; return &d }(),
+					PrepareTimeout: func() *time.Duration { d := 600 * time.Second; return &d }(),
 				},
 			},
 			jobTimeout:      600,
-			expectedTimeout: time.Duration(600) * time.Second,
+			expectedTimeout: 600 * time.Second,
 		},
 	}
 
@@ -143,19 +143,19 @@ func TestGetPrepareTimeout(t *testing.T) {
 		"prepare_timeout is zero": {
 			prepareTimeout:  0,
 			jobTimeout:      600,
-			expectedTimeout: time.Duration(600) * time.Second,
+			expectedTimeout: 600 * time.Second,
 			expectedWarning: "prepare_timeout (0s) must be greater than 0; using job timeout (10m0s)",
 		},
 		"prepare_timeout is negative": {
-			prepareTimeout:  time.Duration(-1) * time.Second,
+			prepareTimeout:  -1 * time.Second,
 			jobTimeout:      600,
-			expectedTimeout: time.Duration(600) * time.Second,
+			expectedTimeout: 600 * time.Second,
 			expectedWarning: "prepare_timeout (-1s) must be greater than 0; using job timeout (10m0s)",
 		},
 		"prepare_timeout exceeds job timeout": {
-			prepareTimeout:  time.Duration(601) * time.Second,
+			prepareTimeout:  601 * time.Second,
 			jobTimeout:      600,
-			expectedTimeout: time.Duration(600) * time.Second,
+			expectedTimeout: 600 * time.Second,
 			expectedWarning: "prepare_timeout (10m1s) exceeds job timeout (10m0s); using job timeout",
 		},
 	}
