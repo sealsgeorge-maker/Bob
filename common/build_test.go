@@ -112,6 +112,15 @@ func TestGetPrepareTimeout(t *testing.T) {
 			jobTimeout:      600,
 			expectedTimeout: time.Duration(300) * time.Second,
 		},
+		"prepare_timeout equals job timeout": {
+			runnerConfig: &RunnerConfig{
+				RunnerSettings: RunnerSettings{
+					PrepareTimeout: func() *int { i := 600; return &i }(),
+				},
+			},
+			jobTimeout:      600,
+			expectedTimeout: time.Duration(600) * time.Second,
+		},
 	}
 
 	for name, tt := range tests {
