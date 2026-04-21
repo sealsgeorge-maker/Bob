@@ -54,7 +54,7 @@ var assumeRoleCredCacheHits = prometheus.NewCounter(prometheus.CounterOpts{
 
 var assumeRoleCredCacheMisses = prometheus.NewCounter(prometheus.CounterOpts{
 	Name: "gitlab_runner_cache_s3_assume_role_cache_misses_total",
-	Help: "Number of AssumeRole credential cache misses (requests that reached STS).",
+	Help: "Number of AssumeRole credential cache misses (This is also a count of the STS calls for cache credentials that were made).",
 })
 
 var assumeRoleCredCacheEntries = prometheus.NewGaugeFunc(prometheus.GaugeOpts{
@@ -63,7 +63,7 @@ var assumeRoleCredCacheEntries = prometheus.NewGaugeFunc(prometheus.GaugeOpts{
 }, func() float64 { return float64(assumeRoleCredCache.Len()) })
 
 var assumeRoleFailures = prometheus.NewCounter(prometheus.CounterOpts{
-	Name: "gitlab_runner_cache_s3_assume_role_failures",
+	Name: "gitlab_runner_cache_s3_assume_role_failures_total",
 	Help: "Number of AssumeRole requests which failed.",
 })
 
