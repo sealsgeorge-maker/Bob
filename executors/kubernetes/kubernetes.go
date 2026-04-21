@@ -3543,7 +3543,7 @@ func IsKubernetesPodContainerError(err error) bool {
 //   - All services become healthy, OR
 //   - The build context is cancelled (e.g., job timeout)
 func (s *executor) waitForServices(ctx context.Context) error {
-	args, err := s.buildHealthCheckArgs(ctx)
+	args, err := s.buildHealthCheckArgs()
 	if err != nil {
 		return err
 	}
@@ -3558,12 +3558,12 @@ func (s *executor) waitForServices(ctx context.Context) error {
 	return s.runHealthCheck(ctx, args)
 }
 
-func (s *executor) buildHealthCheckArgs(ctx context.Context) ([]string, error) {
+func (s *executor) buildHealthCheckArgs() ([]string, error) {
 	args := []string{"gitlab-runner-helper", "health-check"}
 	hasHealthChecks := false
 
 	for _, name := range s.options.getSortedServiceNames() {
-		ports, err := s.getServiceHealthCheckPorts(ctx, name)
+		ports, err := s.getServiceHealthCheckPorts(name)
 		if err != nil {
 			return nil, err
 		}
@@ -3579,7 +3579,7 @@ func (s *executor) buildHealthCheckArgs(ctx context.Context) ([]string, error) {
 	return args, nil
 }
 
-func (s *executor) getServiceHealthCheckPorts(ctx context.Context, name string) ([]string, error) {
+func (s *executor) getServiceHealthCheckPorts(name string) ([]string, error) {
 	service := s.options.Services[name]
 
 	// Check if explicit HEALTHCHECK_TCP_PORT is set
