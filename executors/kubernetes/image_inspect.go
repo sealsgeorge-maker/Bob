@@ -9,7 +9,9 @@ import (
 	"github.com/containers/image/v5/docker"
 	"github.com/containers/image/v5/docker/reference"
 	"github.com/containers/image/v5/image"
+	"github.com/containers/image/v5/manifest"
 	"github.com/containers/image/v5/types"
+	"github.com/opencontainers/go-digest"
 
 	"gitlab.com/gitlab-org/gitlab-runner/common"
 	"gitlab.com/gitlab-org/gitlab-runner/helpers/docker/auth"
@@ -46,9 +48,29 @@ func newImageInspector(authConfigs auth.RegistryInfos, os, arch string) *imageIn
 	}
 }
 
-// GetExposedPorts inspects a container image and returns its exposed TCP ports.
-// It connects to the registry, fetches the image config, and extracts the EXPOSE directives.
-func (i *imageInspector) GetExposedPorts(ctx context.Context, imageName string) ([]int, error) {
+// InspectResult contains the information extracted from a container image by Inspect.
+type InspectResult struct {
+	// Ports are the exposed TCP ports discovered from the image's EXPOSE directives.
+	Ports []int
+	// PinnedReference is the image reference pinned to the exact manifest digest
+	// that was inspected, e.g. "redis:7@sha256:abc...". Callers should use this
+	// reference (instead of the original one) when starting a container so that
+	// Kubernetes pulls the exact same image that was inspected, avoiding any
+	// time-of-check / time-of-use discrepancy caused by a tag being repointed
+	// between the inspection and the pull.
+	PinnedReference string
+}
+
+// Inspect inspects a container image and returns its exposed TCP ports together
+// with a reference pinned to the manifest digest that was inspected.
+//
+// Pinning the digest is critical for consistency between what gitlab-runner
+// sees and what Kubernetes ends up running: a tag such as `:latest` (or any
+// mutable tag) could be repointed between the moment we fetch the image's
+// exposed ports and the moment the kubelet pulls the image. By inspecting once
+// here and rewriting the image reference to `name@sha256:<digest>`, the
+// kubelet is forced to pull the exact same image we inspected.
+func (i *imageInspector) Inspect(ctx context.Context, imageName string) (*InspectResult, error) {
 	ref, err := docker.ParseReference("//" + imageName)
 	if err != nil {
 		return nil, fmt.Errorf("parsing image reference %q: %w", imageName, err)
@@ -62,6 +84,19 @@ func (i *imageInspector) GetExposedPorts(ctx context.Context, imageName string) 
 	}
 	defer src.Close()
 
+	// Fetch the raw manifest first so we can compute its digest. This is the
+	// same digest the registry (and therefore the kubelet on pull) will
+	// resolve the tag to, so pinning it makes the subsequent kubelet pull
+	// deterministic.
+	rawManifest, _, err := src.GetManifest(ctx, nil)
+	if err != nil {
+		return nil, fmt.Errorf("fetching manifest for %q: %w", imageName, err)
+	}
+	manifestDigest, err := manifest.Digest(rawManifest)
+	if err != nil {
+		return nil, fmt.Errorf("computing manifest digest for %q: %w", imageName, err)
+	}
+
 	img, err := image.FromUnparsedImage(ctx, sys, image.UnparsedInstance(src, nil))
 	if err != nil {
 		return nil, fmt.Errorf("parsing image %q: %w", imageName, err)
@@ -72,7 +107,41 @@ func (i *imageInspector) GetExposedPorts(ctx context.Context, imageName string) 
 		return nil, fmt.Errorf("getting OCI config for %q: %w", imageName, err)
 	}
 
-	return parseExposedPorts(config.Config.ExposedPorts), nil
+	pinned, err := pinImageReference(imageName, manifestDigest)
+	if err != nil {
+		return nil, fmt.Errorf("pinning digest for %q: %w", imageName, err)
+	}
+
+	return &InspectResult{
+		Ports:           parseExposedPorts(config.Config.ExposedPorts),
+		PinnedReference: pinned,
+	}, nil
+}
+
+// pinImageReference rewrites imageName so that it carries the given manifest
+// digest. If the reference already has a digest it is returned unchanged (after
+// normalization). Examples:
+//
+//	redis:7                 -> docker.io/library/redis:7@sha256:...
+//	registry.k8s.io/pause:3.5 -> registry.k8s.io/pause:3.5@sha256:...
+//	foo@sha256:abc...       -> foo@sha256:abc... (unchanged)
+func pinImageReference(imageName string, dgst digest.Digest) (string, error) {
+	named, err := reference.ParseNormalizedNamed(imageName)
+	if err != nil {
+		return "", err
+	}
+
+	// If the reference is already digested, trust the caller's pin and do not
+	// override it.
+	if _, ok := named.(reference.Digested); ok {
+		return named.String(), nil
+	}
+
+	digested, err := reference.WithDigest(named, dgst)
+	if err != nil {
+		return "", err
+	}
+	return digested.String(), nil
 }
 
 func (i *imageInspector) buildSystemContext(imageName string) *types.SystemContext {
