@@ -9,3 +9,4 @@ ARG DST_SUFFIX=""
 ARG DST_DIR="/usr/bin"
 
 COPY --from=binary_dir gitlab-runner-helper.${TARGETOS}-${TARGETARCH}${SRC_SUFFIX} ${DST_DIR}/gitlab-runner-helper${DST_SUFFIX}
+COPY --from=binary_dir artifact-fs.${TARGETOS}-${TARGETARCH} ${DST_DIR}/artifact-fs

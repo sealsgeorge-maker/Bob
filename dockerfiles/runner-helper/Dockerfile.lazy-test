@@ -1,0 +1,4 @@
+FROM alpine:latest
+RUN apk add --no-cache fuse3 git
+COPY artifact-fs.linux-arm64 /usr/bin/artifact-fs
+RUN chmod +x /usr/bin/artifact-fs

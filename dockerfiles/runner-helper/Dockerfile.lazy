@@ -1,0 +1,8 @@
+FROM alpine:latest AS fuse
+RUN apk add --no-cache fuse3
+
+FROM gitlab-runner-helper:concrete
+COPY --from=fuse /usr/lib/libfuse3.so* /usr/lib/
+COPY --from=fuse /usr/bin/fusermount3 /usr/bin/
+COPY --from=fuse /usr/sbin/mount.fuse3 /usr/sbin/
+COPY --from=binary_dir artifact-fs.linux-arm64 /usr/bin/artifact-fs

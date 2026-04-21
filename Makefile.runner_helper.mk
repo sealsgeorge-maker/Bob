@@ -24,6 +24,17 @@ BINARIES += ${BASE_BINARY_PATH}.linux-riscv64
 BINARIES += ${BASE_BINARY_PATH}.linux-loong64
 BINARIES += ${BASE_BINARY_PATH}.linux-amd64-fips
 
+# ArtifactFS binaries (Linux only — FUSE is not available on Windows).
+ARTIFACT_FS_BASE := out/binaries/gitlab-runner-helper/artifact-fs
+ARTIFACT_FS_MODULE := github.com/cloudflare/artifact-fs/cmd/artifact-fs
+ARTIFACT_FS_VERSION := v0.0.0-20260416194337-a2f9374c34d9
+ARTIFACT_FS_BINARIES := $(ARTIFACT_FS_BASE).linux-amd64
+ARTIFACT_FS_BINARIES += $(ARTIFACT_FS_BASE).linux-arm
+ARTIFACT_FS_BINARIES += $(ARTIFACT_FS_BASE).linux-arm64
+ARTIFACT_FS_BINARIES += $(ARTIFACT_FS_BASE).linux-s390x
+ARTIFACT_FS_BINARIES += $(ARTIFACT_FS_BASE).linux-ppc64le
+ARTIFACT_FS_BINARIES += $(ARTIFACT_FS_BASE).linux-riscv64
+
 # Go files that are used to create the helper binary.
 HELPER_GO_FILES ?= $(shell find apps/gitlab-runner-helper commands common log network -name '*.go')
 
@@ -49,15 +60,30 @@ helper-bin: $(BINARIES)
 .PHONY: helper-bin-fips
 helper-bin-fips: ${BASE_BINARY_PATH}.linux-amd64-fips
 
+.PHONY: artifact-fs-bin
+artifact-fs-bin: $(ARTIFACT_FS_BINARIES)
+
+.PHONY: artifact-fs-bin-linux
+artifact-fs-bin-linux: $(ARTIFACT_FS_BASE).linux-$(LOCAL_ARCH)
+
+$(ARTIFACT_FS_BASE).linux-%:
+	@mkdir -p $(dir $@)
+	@tmpdir=$$(mktemp -d) && \
+	cd $$tmpdir && \
+	go mod init artifact-fs-build && \
+	go get $(ARTIFACT_FS_MODULE)@$(ARTIFACT_FS_VERSION) && \
+	GOOS=linux GOARCH=$* CGO_ENABLED=0 go build -trimpath -o $(CURDIR)/$@ $(ARTIFACT_FS_MODULE) && \
+	rm -rf $$tmpdir
+
 .PHONY: helper-images
-helper-images: $(BINARIES)
+helper-images: $(BINARIES) $(ARTIFACT_FS_BINARIES)
 helper-images: out/helper-images
 
 .PHONY: helper-local-image
 helper-local-image: export LOCAL_ARCH ?= $(shell go env GOARCH)
 helper-local-image: export LOCAL_FLAVOR ?= alpine-latest
 helper-local-image: export RUNNER_IMAGES_VERSION ?= $(shell grep "RUNNER_IMAGES_VERSION:" .gitlab/ci/_common.gitlab-ci.yml | awk -F': ' '{ print $$2 }' | tr -d '"')
-helper-local-image: helper-bin-linux
+helper-local-image: helper-bin-linux artifact-fs-bin-linux
 	cd dockerfiles/runner-helper && docker buildx bake --progress plain local-image local-image-concrete
 
 # Make sure the fips target is first since it's less general

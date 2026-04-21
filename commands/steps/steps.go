@@ -71,6 +71,14 @@ func Bootstrap(destination string) error {
 		}
 	}
 
+	afsSource := filepath.Join(filepath.Dir(source), "artifact-fs")
+	if _, err := os.Stat(afsSource); err == nil {
+		afsDest := filepath.Join(filepath.Dir(destination), "artifact-fs")
+		if err := copyFile(afsSource, afsDest, 0o755); err != nil {
+			return fmt.Errorf("failed to copy artifact-fs binary: %w", err)
+		}
+	}
+
 	return nil
 }
 
