@@ -108,8 +108,7 @@ releases.
 ### Usage of Parallels executor
 
 **Parallels executor is the safest possible option** because it uses full system
-virtualization and with VM machines that are configured to run in the isolated
-virtualization and VM machines that are configured to run in isolated
+virtualization and with VM machines that are configured to run in isolated
 mode. It blocks access to all peripherals and shared folders.
 
 ## Cloning a runner
