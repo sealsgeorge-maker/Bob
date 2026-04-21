@@ -1013,7 +1013,7 @@ func (b *Build) GetBuildTimeout() time.Duration {
 }
 
 // GetPrepareTimeout returns the timeout for the prepare stage.
-// If prepare_timeout is not set or invalid, the job timeout is returned.
+// If prepare_timeout is not set or invalid, it defaults to the build timeout.
 func (b *Build) GetPrepareTimeout() time.Duration {
 	buildTimeout := b.GetBuildTimeout()
 
