@@ -16,10 +16,11 @@ import (
 type GitStrategy string
 
 const (
-	GitClone GitStrategy = "clone"
-	GitFetch GitStrategy = "fetch"
-	GitNone  GitStrategy = "none"
-	GitEmpty GitStrategy = "empty"
+	GitClone      GitStrategy = "clone"
+	GitFetch      GitStrategy = "fetch"
+	GitNone       GitStrategy = "none"
+	GitEmpty      GitStrategy = "empty"
+	GitLazy       GitStrategy = "lazy"
 )
 
 type cmdFlags []string
@@ -170,13 +171,13 @@ func validate[T any](variables spec.Variables, name string, value *T, def T) err
 
 	case *GitStrategy:
 		switch strategy := GitStrategy(raw); strategy {
-		case GitClone, GitFetch, GitNone, GitEmpty:
+		case GitClone, GitFetch, GitNone, GitEmpty, GitLazy:
 			*v = strategy
 		case "":
 			*value = def
 		default:
 			*value = def
-			return fmt.Errorf("%s: expected either 'clone', 'fetch', 'none' or 'empty' got %q, using default value '%v'", name, raw, def)
+			return fmt.Errorf("%s: expected either 'clone', 'fetch', 'none', 'empty' or 'lazy' got %q, using default value '%v'", name, raw, def)
 		}
 		return nil
 	}

@@ -57,6 +57,7 @@ const (
 	UseScriptToStepMigration             string = "FF_SCRIPT_TO_STEP_MIGRATION"
 	UseParallelCacheTransfer             string = "FF_USE_PARALLEL_CACHE_TRANSFER"
 	UseParallelArtifactTransfer          string = "FF_USE_PARALLEL_ARTIFACT_TRANSFER"
+	UseArtifactFS                        string = "FF_USE_ARTIFACT_FS"
 	UseConcrete                          string = "FF_CONCRETE"
 )
 
@@ -468,6 +469,15 @@ var flags = []FeatureFlag{
 		Deprecated:   false,
 		Description: "When enabled, artifact downloads that use `direct_download` and receive a redirect to object storage may use parallel HTTP Range GETs when the backend supports `206 Partial Content` with a `Content-Range` total. " +
 			"When disabled, a single download stream is used. Chunk size and concurrency are fixed in the runner (not `CACHE_*` variables).",
+	},
+	{
+		Name:         UseArtifactFS,
+		DefaultValue: false,
+		Deprecated:   false,
+		Description: "When enabled, the `lazy` Git strategy becomes available. This strategy uses ArtifactFS " +
+			"(a FUSE-based Git filesystem) to mount the repository instead of performing a full clone or fetch. " +
+			"The tree is visible immediately and file contents are hydrated on demand. " +
+			"Requires FUSE support in the container (`SYS_ADMIN` capability and `/dev/fuse` device).",
 	},
 	{
 		Name:         UseConcrete,
