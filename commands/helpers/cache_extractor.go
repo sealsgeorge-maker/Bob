@@ -101,6 +101,10 @@ func (c *CacheExtractorCommand) fetchPresignedTimestamp(rawURL string) (time.Tim
 	}
 
 	if resp.StatusCode != http.StatusOK {
+		// Any non-OK status (including 403, which S3 may return instead of 404 when
+		// s3:ListBucket is absent) is treated as "unavailable" by the caller (selectPresignedURL).
+		// The caller checks only nil vs non-nil and prefers whichever URL did not error,
+		// so the error message is never surfaced to the user.
 		return time.Time{}, fmt.Errorf("unexpected HTTP status %d", resp.StatusCode)
 	}
 
@@ -355,7 +359,6 @@ func (c *CacheExtractorCommand) resolveGoCloudSource(ctx context.Context) (*blob
 		return nil, "", "", func() {}, err
 	}
 
-
 	altB, altObjectName, altErr := c.openAlternateGoCloudBucket(ctx)
 	if altErr != nil {
 		logrus.WithError(altErr).Warningln("Failed to open alternate GoCloud cache bucket")
@@ -444,6 +447,11 @@ func (c *CacheExtractorCommand) handleGoCloudURL() error {
 	}
 	defer cleanup()
 
+	u, err := url.Parse(c.GoCloudURL)
+	if err != nil {
+		return err
+	}
+
 	attrs, err := selectedBucket.Attributes(ctx, selectedObjectName)
 	if err != nil {
 		// Ignore 404 errors
@@ -452,7 +460,7 @@ func (c *CacheExtractorCommand) handleGoCloudURL() error {
 		}
 		// GoCloud returns the Unknown code at the moment when Forbidden is returned until
 		// https://github.com/google/go-cloud/pull/3663 is merged.
-		if strings.HasPrefix(c.GoCloudURL, "s3") && strings.Contains(err.Error(), "StatusCode: 403") {
+		if u.Scheme == "s3" && strings.Contains(err.Error(), "StatusCode: 403") {
 			return fmt.Errorf("%w: This 403 is expected if the file doesn't exist. See the behavior of HeadObject without s3::ListBucket permissions (https://docs.aws.amazon.com/AmazonS3/latest/API/API_HeadObject.html).", err)
 		}
 		return err
@@ -466,7 +474,6 @@ func (c *CacheExtractorCommand) handleGoCloudURL() error {
 	cleanedURL := url_helpers.CleanURL(selectedGoCloudURL)
 
 	// Use parallel range reads when FF_USE_PARALLEL_CACHE_TRANSFER is enabled, Concurrency > 1, and backend supports range.
-	u, _ := url.Parse(c.GoCloudURL)
 	logger := logrus.WithField("name", featureflags.UseParallelCacheTransfer)
 	if featureflags.IsOn(logger, os.Getenv(featureflags.UseParallelCacheTransfer)) && c.Concurrency > 1 && attrs.Size > 0 { //nolint:nestif
 		if c.gocloudParallelRangeSupported(ctx, u.Scheme, selectedBucket, selectedObjectName) {
