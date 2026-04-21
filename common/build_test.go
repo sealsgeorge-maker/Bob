@@ -90,7 +90,7 @@ func TestBuildTimeoutExposed(t *testing.T) {
 func TestGetPrepareTimeout(t *testing.T) {
 	tests := map[string]struct {
 		runnerConfig    *RunnerConfig
-		jobTimeout      int
+		jobTimeout      int // in seconds, matching RunnerInfo.Timeout
 		expectedTimeout time.Duration
 	}{
 		"nil runner config": {
@@ -136,7 +136,7 @@ func TestGetPrepareTimeout(t *testing.T) {
 
 	warningTests := map[string]struct {
 		prepareTimeout  time.Duration
-		jobTimeout      int
+		jobTimeout      int // in seconds, matching RunnerInfo.Timeout
 		expectedTimeout time.Duration
 		expectedWarning string
 	}{
