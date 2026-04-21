@@ -251,6 +251,7 @@ func withDisruption(pod *v1.Pod, msg, reason string) *v1.Pod {
 	return p
 }
 
+//nolint:unparam
 func withContainerWaiting(pod *v1.Pod, containerName, msg, reason string) *v1.Pod {
 	p := pod.DeepCopy()
 	p.Status.ContainerStatuses = append(p.Status.ContainerStatuses, v1.ContainerStatus{
