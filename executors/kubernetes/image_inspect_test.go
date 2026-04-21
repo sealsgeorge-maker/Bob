@@ -167,6 +167,14 @@ func TestPinImageReference(t *testing.T) {
 			expected: "registry.k8s.io/pause@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
 		},
 		{
+			// Tag + digest: the caller has already pinned a specific
+			// manifest, so we must not overwrite it with the digest we
+			// happened to see, even if they differ.
+			name:     "Tag and digest combined is preserved",
+			image:    "redis:7@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+			expected: "docker.io/library/redis:7@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+		},
+		{
 			name:     "Registry with port",
 			image:    "registry.example.com:5000/team/app:v1",
 			expected: "registry.example.com:5000/team/app:v1@" + sha,
