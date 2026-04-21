@@ -1071,7 +1071,7 @@ func (e *executor) createHostConfig(isBuildContainer, imageIsPrivileged bool) (*
 		return nil, fmt.Errorf("processing security options: %w", err)
 	}
 
-	return &container.HostConfig{
+	hostConfig := &container.HostConfig{
 		Resources: container.Resources{
 			Memory:            e.Config.Docker.GetMemory(),
 			MemorySwap:        e.Config.Docker.GetMemorySwap(),
@@ -1111,7 +1111,18 @@ func (e *executor) createHostConfig(isBuildContainer, imageIsPrivileged bool) (*
 		Tmpfs:         e.Config.Docker.Tmpfs,
 		Sysctls:       e.Config.Docker.SysCtls,
 		Init:          useInit,
-	}, nil
+	}
+
+	if !isBuildContainer && e.Build.GetGitStrategy() == common.GitLazy {
+		hostConfig.CapAdd = append(hostConfig.CapAdd, "SYS_ADMIN")
+		hostConfig.Resources.Devices = append(hostConfig.Resources.Devices, container.DeviceMapping{
+			PathOnHost:        "/dev/fuse",
+			PathInContainer:   "/dev/fuse",
+			CgroupPermissions: "rwm",
+		})
+	}
+
+	return hostConfig, nil
 }
 
 func (e *executor) startAndWatchContainer(ctx context.Context, id string, input io.Reader) error {
