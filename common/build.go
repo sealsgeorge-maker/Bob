@@ -452,8 +452,14 @@ func (b *Build) StartBuild(
 	b.CacheDir = path.Join(cacheDir, b.ProjectUniqueDir(false))
 	b.RefreshAllVariables()
 
+	// Expand GIT_CLONE_PATH with the full variable set so that references
+	// such as CI_BUILDS_DIR resolve correctly even when initSettings was
+	// called before RootDir was set (e.g. when
+	// hooks:pre_get_sources_script is configured)
+	clonePath := b.GetAllVariables().ExpandValue(b.Settings().GitClonePath)
+
 	var err error
-	b.BuildDir, err = b.getCustomBuildDir(b.RootDir, b.Settings().GitClonePath, customBuildDirEnabled, sharedDir)
+	b.BuildDir, err = b.getCustomBuildDir(b.RootDir, clonePath, customBuildDirEnabled, sharedDir)
 	if err != nil {
 		return err
 	}
