@@ -13,23 +13,14 @@ title: Executors
 {{< /details >}}
 
 GitLab Runner implements different executors that can be used to run your
-builds in different environments.
-
-These executors are under active feature development:
+builds in different environments:
 
 - [Kubernetes](kubernetes/_index.md)
 - [Docker](docker.md)
 - [Docker Autoscaler](docker_autoscaler.md)
 - [Instance](instance.md)
 
-These executors are not under active feature development. They receive critical security updates but no new features.
-
-- [SSH](ssh.md)
-- [Shell](shell.md)
-- [Parallels](parallels.md)
-- [VirtualBox](virtualbox.md)
-- [Custom](custom.md)
-- [Docker Machine](docker_machine.md) (deprecated)
+[Other executors](#executors-in-maintenance-mode) are available that are not under active feature development. They receive critical security updates but no new features.
 
 > [!note]
 > Some features require a runner that uses [fleeting](../fleet_scaling/fleeting.md). The Docker Autoscaler
@@ -119,7 +110,6 @@ you decide which executor to use:
 1. Requires manual dependency installation.
 1. For example, using [Vagrant](https://developer.hashicorp.com/vagrant/docs/providers/virtualbox "Vagrant documentation for VirtualBox").
 
-## Actively developed executors
 
 ### Docker executor
 
@@ -161,7 +151,14 @@ This executor particularly suits cloud-native environments, offering superior sc
 
 ## Executors in maintenance mode
 
-These executors receive critical security updates but no new features are planned.
+These executors receive critical security updates but no new features are planned:
+
+- [SSH](ssh.md)
+- [Shell](shell.md)
+- [Parallels](parallels.md)
+- [VirtualBox](virtualbox.md)
+- [Custom](custom.md)
+- [Docker Machine](docker_machine.md) (deprecated)
 
 ### Shell executor
 
