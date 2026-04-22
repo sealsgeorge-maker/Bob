@@ -110,7 +110,6 @@ you decide which executor to use:
 1. Requires manual dependency installation.
 1. For example, using [Vagrant](https://developer.hashicorp.com/vagrant/docs/providers/virtualbox "Vagrant documentation for VirtualBox").
 
-
 ### Docker executor
 
 Docker executor provides clean build environments through containers. Dependency management is straightforward,
