@@ -503,6 +503,7 @@ func (b *Build) executeStepStage(ctx context.Context, connector steps.Connector,
 			// - provides its own timestamps and mask its own secrets
 			// for now though, we wrap its logs providing this, and treat everything as stdout
 			stdout := b.logger.Stream(buildlogger.StreamWorkLevel, buildlogger.Stdout)
+			defer stdout.Close()
 
 			info := steps.JobInfo{
 				ID:         b.ID,
@@ -529,13 +530,20 @@ func wrapStepStageErr(err error) error {
 
 	berr := &BuildError{Inner: err}
 
+	var cierr *steps.ClientInternalError
+	if errors.As(err, &cierr) {
+		berr.FailureReason = RunnerSystemFailure
+	}
+
 	var cserr *steps.ClientStatusError
 	if errors.As(err, &cserr) {
-		switch cserr.Status.State {
-		case client.StateUnspecified:
-			berr.FailureReason = UnknownFailure
-		case client.StateFailure:
+		switch cserr.Status.ErrorKind {
+		case client.ErrorInternal:
+			berr.FailureReason = RunnerSystemFailure
+		case client.ErrorStepFailure:
 			berr.FailureReason = ScriptFailure
+		case client.ErrorUnknown:
+			berr.FailureReason = UnknownFailure
 		}
 	}
 
