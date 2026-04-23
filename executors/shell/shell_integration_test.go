@@ -2372,6 +2372,7 @@ func TestCredSetup(t *testing.T) {
 	}{
 		{
 			gitUrlsWithoutTokens: true,
+			gitConfigLocalOnly:   false,
 			validator: func(t *testing.T, lines []string, remoteURL string, cachedGitCreds string, token string, myTokenUsername string) {
 				assert.NotContains(t, remoteURL, "@", "remote URL should not embed auth data")
 				assert.NotContains(t, remoteURL, "gitlab-ci-token", "remote URL should not embed the token user")
@@ -2409,7 +2410,41 @@ func TestCredSetup(t *testing.T) {
 			},
 		},
 		{
+			gitUrlsWithoutTokens: true,
+			gitConfigLocalOnly:   true,
+			validator: func(t *testing.T, lines []string, remoteURL string, cachedGitCreds string, token string, myTokenUsername string) {
+				urlLines := []string{remoteURL}
+				noLineMatches(t, urlLines, regexp.QuoteMeta("@"), "remote URL should not embed auth data")
+				noLineMatches(t, urlLines, regexp.QuoteMeta("gitlab-ci-token"), "remote URL should not embed the token user")
+
+				remoteHost := onlyHost(t, remoteURL)
+				qRemoteHost := regexp.QuoteMeta(remoteHost)
+
+				for _, marker := range []string{markerForHelper, markerForBuild} {
+					if runtime.GOOS != "linux" {
+						noLineMatches(t, lines, marker+gitConfigSystem)
+					}
+					anyLineMatches(t, lines, marker+gitConfigGlobalExtFile)
+
+					anyLineMatches(t, lines, marker+fromExtConf+`credential\.`+qRemoteHost+`\.username=gitlab-ci-token`, "gitlab-ci-token should be the default username for the remote host")
+					anyLineMatches(t, lines, marker+fromExtConf+`credential\.`+qRemoteHost+`\.helper=$`, "an empty credential helper should be declared for the remote host")
+					noLineMatches(t, lines, marker+remoteOriginWithCreds, "origin URL should not embed gitlab-ci-token creds")
+					anyLineMatches(t, lines, marker+`.*\sremote\.origin\.url=`+qRemoteHost, "origin URL should be the remote host")
+					noLineMatches(t, lines, marker+insteadOfWithMasked, "should not have an insteadOf URL with auth data")
+					anyLineMatches(t, lines, marker+fromExtConf+`url\.`+qRemoteHost+`\.insteadof=`, "an insteadOf rule should rewrite to the remote host")
+					anyLineMatches(t, lines, marker+fromGitConfig+`.*include\.path=.*\.gitlab-runner\.ext\.conf`, "should include an external config file")
+				}
+
+				for _, username := range []string{"gitlab-ci-token", myTokenUsername} {
+					for _, m := range []string{markerPostGetSource, markerForBuild} {
+						anyLineMatches(t, lines, m+` username=`+regexp.QuoteMeta(username)+` password=\[MASKED\]`, "per-build helper should return the masked CI token for any username")
+					}
+				}
+			},
+		},
+		{
 			gitUrlsWithoutTokens: false,
+			gitConfigLocalOnly:   false,
 			validator: func(t *testing.T, lines []string, remoteURL string, cachedGitCreds string, token string, myTokenUsername string) {
 				assert.Contains(t, remoteURL, "@", "remote URL should embed auth data")
 				assert.Contains(t, remoteURL, "gitlab-ci-token", "remote URL should embed the gitlab-ci-token user")
@@ -2441,6 +2476,30 @@ func TestCredSetup(t *testing.T) {
 
 				assert.NotContains(t, string(content), fmt.Sprintf("%s://gitlab-ci-token:", remoteSchemeHost.Scheme), "after cleanup, gitlab-ci-token is removed from credential helpers")
 				assert.Contains(t, string(content), fmt.Sprintf("%s://%s:fake_password@%s", remoteSchemeHost.Scheme, myTokenUsername, remoteSchemeHost.Host), "after cleanup, previously stored creds should be available")
+			},
+		},
+		{
+			gitUrlsWithoutTokens: false,
+			gitConfigLocalOnly:   true,
+			validator: func(t *testing.T, lines []string, remoteURL string, cachedGitCreds string, token string, myTokenUsername string) {
+				urlLines := []string{remoteURL}
+				anyLineMatches(t, urlLines, regexp.QuoteMeta("@"), "remote URL should embed auth data")
+				anyLineMatches(t, urlLines, regexp.QuoteMeta("gitlab-ci-token"), "remote URL should embed the gitlab-ci-token user")
+
+				qMaskedURL := regexp.QuoteMeta(withMaskedPassword(t, remoteURL))
+
+				for _, marker := range []string{markerForHelper, markerForBuild} {
+					if runtime.GOOS != "linux" {
+						noLineMatches(t, lines, marker+gitConfigSystem)
+					}
+					anyLineMatches(t, lines, marker+gitConfigGlobalExtFile)
+
+					noLineMatches(t, lines, marker+`.*\scredential\..*\.username=`, "no default username should be declared for the remote host")
+					noLineMatches(t, lines, marker+fromExtConf+`credential\..*\.helper=`, "no per-build inline credential helper should be declared")
+					noLineMatches(t, lines, marker+remoteOriginWithCreds, "origin URL should not embed gitlab-ci-token creds")
+					anyLineMatches(t, lines, marker+fromExtConf+`url\.`+qMaskedURL+`\.insteadof=`, "an insteadOf rule should rewrite to the remote host")
+					anyLineMatches(t, lines, marker+fromGitConfig+`.*include\.path=.*\.gitlab-runner\.ext\.conf`, "should include an external config file")
+				}
 			},
 		},
 		{
