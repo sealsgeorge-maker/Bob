@@ -52,6 +52,7 @@ func (e *AbstractExecutor) generateShellConfiguration() error {
 	info.PostGetSourcesScript = e.Config.PostGetSourcesScript
 	info.PreBuildScript = e.Config.PreBuildScript
 	info.PostBuildScript = e.Config.PostBuildScript
+	info.PostCleanupScript = e.Config.PostCleanupScript
 	shellConfiguration, err := common.GetShellConfiguration(*info)
 	if err != nil {
 		return err
