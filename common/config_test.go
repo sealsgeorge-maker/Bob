@@ -3981,3 +3981,59 @@ func TestRunnerCredentials_SameAs(t *testing.T) {
 		})
 	}
 }
+
+func TestDockerConfig_ExceedsServicesLimit(t *testing.T) {
+	unlimited := -1
+	limitOne := 1
+	limitTwo := 2
+	limitZero := 0
+
+	tests := map[string]struct {
+		limit   *int
+		count   int
+		exceeds bool
+	}{
+		"no limit set (nil)":        {limit: nil, count: 10, exceeds: false},
+		"limit -1 (unlimited)":      {limit: &unlimited, count: 10, exceeds: false},
+		"count equals limit":        {limit: &limitTwo, count: 2, exceeds: false},
+		"count below limit":         {limit: &limitTwo, count: 1, exceeds: false},
+		"count exceeds limit":       {limit: &limitOne, count: 2, exceeds: true},
+		"limit zero, one service":   {limit: &limitZero, count: 1, exceeds: true},
+		"limit zero, zero services": {limit: &limitZero, count: 0, exceeds: false},
+	}
+
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			c := &DockerConfig{ServicesLimit: tt.limit}
+			assert.Equal(t, tt.exceeds, c.ExceedsServicesLimit(tt.count))
+		})
+	}
+}
+
+func TestRunnerConfig_ExceedsServicesLimit(t *testing.T) {
+	limit := 1
+	twoServices := &spec.Job{Services: spec.Services{{Name: "mysql"}, {Name: "redis"}}}
+	oneService := &spec.Job{Services: spec.Services{{Name: "mysql"}}}
+	noServices := &spec.Job{}
+
+	tests := map[string]struct {
+		docker  *DockerConfig
+		job     *spec.Job
+		exceeds bool
+	}{
+		"no docker config (non-docker executor)":        {docker: nil, job: twoServices, exceeds: false},
+		"nil job":                                       {docker: &DockerConfig{ServicesLimit: &limit}, job: nil, exceeds: false},
+		"docker with no limit":                          {docker: &DockerConfig{}, job: twoServices, exceeds: false},
+		"docker limit exceeded by job services":         {docker: &DockerConfig{ServicesLimit: &limit}, job: twoServices, exceeds: true},
+		"runner service + job service exceeds limit":    {docker: &DockerConfig{ServicesLimit: &limit, Services: []Service{{Name: "postgres"}}}, job: oneService, exceeds: true},
+		"runner service alone does not exceed limit":    {docker: &DockerConfig{ServicesLimit: &limit, Services: []Service{{Name: "postgres"}}}, job: noServices, exceeds: false},
+		"runner service + no job services within limit": {docker: &DockerConfig{ServicesLimit: &limit}, job: noServices, exceeds: false},
+	}
+
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			c := &RunnerConfig{RunnerSettings: RunnerSettings{Docker: tt.docker}}
+			assert.Equal(t, tt.exceeds, c.ExceedsServicesLimit(tt.job))
+		})
+	}
+}

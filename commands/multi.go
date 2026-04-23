@@ -1156,6 +1156,16 @@ func (mr *RunCommand) requestJob(
 		return nil, nil, err
 	}
 
+	if runner.ExceedsServicesLimit(jobData) {
+		runner.Log().WithFields(logrus.Fields{
+			"job":            jobData.ID,
+			"services_count": len(jobData.Services),
+			"services_limit": runner.Docker.GetServicesLimit(),
+		}).Infoln("Job exceeds services_limit, releasing back to queue")
+		trace.Finish()
+		return nil, nil, nil
+	}
+
 	trace.SetFailuresCollector(mr.failuresCollector)
 
 	updateResult := mr.network.UpdateJob(*runner, jobCredentials, common.UpdateJobInfo{

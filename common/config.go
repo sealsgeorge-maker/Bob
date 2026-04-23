@@ -1681,6 +1681,11 @@ func (c *DockerConfig) GetServicesLimit() int {
 	return *c.ServicesLimit
 }
 
+func (c *DockerConfig) ExceedsServicesLimit(jobServiceCount int) bool {
+	limit := c.GetServicesLimit()
+	return limit >= 0 && jobServiceCount > limit
+}
+
 // GetLogConfig returns the LogConfig for build containers
 func (c *DockerConfig) GetLogConfig() (container.LogConfig, error) {
 	logConfig := container.LogConfig{
@@ -2246,6 +2251,13 @@ func (c *RunnerConfig) GetStrictCheckInterval() bool {
 	}
 
 	return *c.StrictCheckInterval
+}
+
+func (c *RunnerConfig) ExceedsServicesLimit(job *spec.Job) bool {
+	if c.Docker == nil || job == nil {
+		return false
+	}
+	return c.Docker.ExceedsServicesLimit(len(job.Services) + len(c.Docker.Services))
 }
 
 func (c *RunnerConfig) GetVariables() spec.Variables {
