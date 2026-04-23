@@ -71,6 +71,7 @@ const (
 	// the dialer, this domain should never be used by the client, but we use the
 	// reserved TLD ".invalid" for safety.
 	internalFakeTunnelHostname = "http://internal.tunnel.invalid"
+	schemeDialStdio            = "dial-stdio"
 
 	// runnerJobVarsNames is the name used to identify the all the job variables names.
 	// It is used to allow step-runner to filter these variables once the gRPC service is started
@@ -168,13 +169,13 @@ func newDockerTunnel(
 		}
 
 		switch scheme {
-		case "unix", "npipe", "dial-stdio":
+		case "unix", "npipe", schemeDialStdio:
 			creds.Host = internalFakeTunnelHostname
 		}
 
 		// ONLY apply TLS for TCP-based connections where it makes sense
-		// Skip TLS for local socket tunnels (unix, npipe, dial-stdio)
-		if creds.TLSVerify && scheme != "unix" && scheme != "npipe" && scheme != "dial-stdio" {
+		// Skip TLS for local socket tunnels (unix, npipe, schemeDialStdio)
+		if creds.TLSVerify && scheme != "unix" && scheme != "npipe" && scheme != schemeDialStdio {
 			opts = append(opts, docker.WithCustomTLSClientConfig(creds))
 		}
 
