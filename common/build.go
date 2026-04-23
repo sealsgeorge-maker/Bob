@@ -379,10 +379,6 @@ func (b *Build) ProjectUniqueDir(sharedDir bool) string {
 		)
 	}
 
-	if b.GetGitStrategy() == GitEmpty {
-		dir += "-empty"
-	}
-
 	return dir
 }
 
