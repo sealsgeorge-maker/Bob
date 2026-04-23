@@ -548,6 +548,15 @@ func (b *AbstractShell) writeExports(w ShellWriter, info common.ShellScriptInfo)
 		w.Variable(variable)
 	}
 
+	// Isolate git from the runner user's ~/.gitconfig and /etc/gitconfig so
+	// that credential helpers, insteadOf rules, etc. are scoped to this build
+	// via the externalized config file. Exported in every stage so the
+	// guarantee holds for user build scripts, not just get_sources.
+	if info.Build.IsFeatureFlagOn(featureflags.GitConfigLocalOnly) {
+		w.Variable(spec.Variable{Key: "GIT_CONFIG_NOSYSTEM", Value: "1"})
+		w.ExportRaw("GIT_CONFIG_GLOBAL", w.TmpFile(externalGitConfigFile))
+	}
+
 	gitlabEnvFile := w.TmpFile(gitlabEnvFileName)
 
 	w.Variable(spec.Variable{

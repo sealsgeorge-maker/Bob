@@ -94,6 +94,7 @@ The flags are defined in `./helpers/featureflags/flags.go` file.
 | `FF_USE_JOB_ROUTER` | `false` | {{< icon name="dotted-circle" >}} No |  | Makes GitLab Runner fetch jobs by connecting to Job Router rather than GitLab directly. |
 | `FF_SCRIPT_TO_STEP_MIGRATION` | `false` | {{< icon name="dotted-circle" >}} No |  | When enabled, user scripts are migrated to steps and executed with the step-runner. |
 | `FF_CONCRETE` | `false` | {{< icon name="dotted-circle" >}} No |  | When enabled, traditional script execution is migrated to and executed with the step-runner. |
+| `FF_GIT_CONFIG_LOCAL_ONLY` | `false` | {{< icon name="dotted-circle" >}} No |  | When enabled, Git runs with `GIT_CONFIG_NOSYSTEM=1` and `GIT_CONFIG_GLOBAL` pointing to the build's external config file, so credential helpers, `insteadOf` rules, and other settings from the runner user's `~/.gitconfig` or `/etc/gitconfig` cannot leak into the build. |
 
 <!-- feature_flags_list_end -->
 

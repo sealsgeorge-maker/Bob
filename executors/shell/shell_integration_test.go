@@ -2270,6 +2270,15 @@ const (
 )
 
 func TestCredSetup(t *testing.T) {
+	// Strip any GIT_CONFIG_* vars from the caller's shell
+	for _, k := range []string{"GIT_CONFIG_GLOBAL", "GIT_CONFIG_SYSTEM", "GIT_CONFIG_NOSYSTEM"} {
+		if v, ok := os.LookupEnv(k); ok {
+			require.NoError(t, os.Unsetenv(k))
+			k, v := k, v
+			t.Cleanup(func() { _ = os.Setenv(k, v) })
+		}
+	}
+
 	const (
 		markerForBuild      = "#build#"
 		markerForHelper     = "#helper#"
@@ -2357,6 +2366,8 @@ func TestCredSetup(t *testing.T) {
 
 	tests := []struct {
 		gitUrlsWithoutTokens bool
+		gitConfigLocalOnly   bool
+		gitSubmoduleBuild    bool
 		validator            func(t *testing.T, lines []string, remoteURL string, cachedGitCreds string, token string, myTokenUsername string)
 	}{
 		{
@@ -2432,6 +2443,32 @@ func TestCredSetup(t *testing.T) {
 				assert.Contains(t, string(content), fmt.Sprintf("%s://%s:fake_password@%s", remoteSchemeHost.Scheme, myTokenUsername, remoteSchemeHost.Host), "after cleanup, previously stored creds should be available")
 			},
 		},
+		{
+			gitSubmoduleBuild:  true,
+			gitConfigLocalOnly: true,
+			validator: func(t *testing.T, lines []string, remoteURL string, cachedGitCreds string, token string, myTokenUsername string) {
+				for _, marker := range []string{markerForHelper, markerForBuild} {
+					if runtime.GOOS != "linux" {
+						noLineMatches(t, lines, marker+gitConfigSystem)
+					}
+					anyLineMatches(t, lines, marker+gitConfigGlobalExtFile)
+				}
+				anyLineMatches(t, lines, `\sgit submodule update OK$`, "'git submodule update' should be OK")
+			},
+		},
+		{
+			gitSubmoduleBuild:  true,
+			gitConfigLocalOnly: false,
+			validator: func(t *testing.T, lines []string, remoteURL string, cachedGitCreds string, token string, myTokenUsername string) {
+				for _, marker := range []string{markerForHelper, markerForBuild} {
+					if runtime.GOOS != "linux" {
+						anyLineMatches(t, lines, marker+gitConfigSystem)
+					}
+					noLineMatches(t, lines, marker+gitConfigGlobalExtFile)
+				}
+				anyLineMatches(t, lines, `\sgit submodule update KO$`, "'git submodule update' should be KO")
+			},
+		},
 	}
 
 	setupCachingCredHelpers(t)
@@ -2451,19 +2488,19 @@ func TestCredSetup(t *testing.T) {
 	}
 
 	for _, test := range tests {
-		t.Run(fmt.Sprintf("%s:%t", featureflags.GitURLsWithoutTokens, test.gitUrlsWithoutTokens), func(t *testing.T) {
-			if test.gitUrlsWithoutTokens {
+		t.Run(fmt.Sprintf("%s:%t_%s:%t_gitSubmoduleBuild:%t", featureflags.GitURLsWithoutTokens, test.gitUrlsWithoutTokens, featureflags.GitConfigLocalOnly, test.gitConfigLocalOnly, test.gitSubmoduleBuild), func(t *testing.T) {
+			if test.gitUrlsWithoutTokens || test.gitConfigLocalOnly {
 				t.Parallel()
 			}
 
 			for gitStrategyName, gitStrategy := range gitStrategies {
 				t.Run("GIT_STRATEGY:"+gitStrategyName, func(t *testing.T) {
-					if test.gitUrlsWithoutTokens {
+					if test.gitUrlsWithoutTokens || test.gitConfigLocalOnly {
 						t.Parallel()
 					}
 
 					shellstest.OnEachShell(t, func(t *testing.T, shell string) {
-						if test.gitUrlsWithoutTokens {
+						if test.gitUrlsWithoutTokens || test.gitConfigLocalOnly {
 							t.Parallel()
 						}
 
@@ -2472,26 +2509,39 @@ func TestCredSetup(t *testing.T) {
 						n := buildCounter.Add(1)
 						myTokenUsername := fmt.Sprintf("my-personal-token-%d", n)
 
-						jobResponse, err := common.GetRemoteBuildResponse(
+						buildCmds := []string{
 							listGitConfig(t, shell, markerForBuild),
+						}
+						if test.gitSubmoduleBuild {
+							if shell == "powershell" {
+								buildCmds = append(buildCmds, `git -c credential.interactive=never submodule update --init ; if($?) { echo 'git submodule update OK' } else { echo 'git submodule update KO' }`)
+							} else {
+								buildCmds = append(buildCmds, `git -c credential.interactive=never submodule update --init && echo "git submodule update OK" || echo "git submodule update KO"`)
+							}
+
+						}
+						buildCmds = append(buildCmds,
 							getGitCred(t, shell, markerForBuild, "gitlab-ci-token"),
 							getGitCred(t, shell, markerForBuild, myTokenUsername),
 						)
+						jobResponse, err := common.GetRemoteBuildResponse(buildCmds...)
 						require.NoError(t, err)
 
 						jobResponse.GitInfo.RepoURL = repoURLWithSubmodules
 						jobResponse.GitInfo.Sha = repoShaWithSubmodules
 						token, _ := buildtest.InjectJobTokenFromEnv(t, &jobResponse)
 
-						jobResponse.Hooks = append(jobResponse.Hooks, spec.Hook{
-							Name: spec.HookPreGetSourcesScript,
-							Script: spec.StepScript{
-								setGitCred(t, shell, "gitlab-ci-token"),
-								setGitCred(t, shell, myTokenUsername),
-								getGitCred(t, shell, markerPreGetSource, "gitlab-ci-token"),
-								getGitCred(t, shell, markerPreGetSource, myTokenUsername),
-							},
-						})
+						if !test.gitConfigLocalOnly {
+							jobResponse.Hooks = append(jobResponse.Hooks, spec.Hook{
+								Name: spec.HookPreGetSourcesScript,
+								Script: spec.StepScript{
+									setGitCred(t, shell, "gitlab-ci-token"),
+									setGitCred(t, shell, myTokenUsername),
+									getGitCred(t, shell, markerPreGetSource, "gitlab-ci-token"),
+									getGitCred(t, shell, markerPreGetSource, myTokenUsername),
+								},
+							})
+						}
 
 						jobResponse.Hooks = append(jobResponse.Hooks, spec.Hook{
 							Name: spec.HookPostGetSourcesScript,
@@ -2502,6 +2552,10 @@ func TestCredSetup(t *testing.T) {
 							},
 						})
 
+						gitSubmoduleStrategy := "recursive"
+						if test.gitSubmoduleBuild {
+							gitSubmoduleStrategy = "none"
+						}
 						jobResponse.Variables = append(jobResponse.Variables,
 							// GIT_* env var are not asserted and only used to debug
 							// spec.Variable{Key: "GIT_TRACE", Value: "1"},
@@ -2509,7 +2563,7 @@ func TestCredSetup(t *testing.T) {
 							// spec.Variable{Key: "GIT_TRANSFER_TRACE", Value: "1"},
 							// CI_DEBUG_TRACE causes shell tracing which can corrupt git config output with -race
 							// spec.Variable{Key: "CI_DEBUG_TRACE", Value: "1"},
-							spec.Variable{Key: "GIT_SUBMODULE_STRATEGY", Value: "recursive"},
+							spec.Variable{Key: "GIT_SUBMODULE_STRATEGY", Value: gitSubmoduleStrategy},
 							spec.Variable{Key: "GIT_SUBMODULE_FORCE_HTTPS", Value: "1"},
 							spec.Variable{Key: "CI_SERVER_HOST", Value: "gitlab.com"},
 						)
@@ -2520,6 +2574,7 @@ func TestCredSetup(t *testing.T) {
 						build.Runner.RunnerCredentials.URL = "https://gitlab.com/"
 
 						buildtest.SetBuildFeatureFlag(build, featureflags.GitURLsWithoutTokens, test.gitUrlsWithoutTokens)
+						buildtest.SetBuildFeatureFlag(build, featureflags.GitConfigLocalOnly, test.gitConfigLocalOnly)
 						for k, v := range gitStrategy.featureFlags {
 							buildtest.SetBuildFeatureFlag(build, k, v)
 						}

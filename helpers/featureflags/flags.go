@@ -56,6 +56,7 @@ const (
 	UseJobRouter                         string = "FF_USE_JOB_ROUTER"
 	UseScriptToStepMigration             string = "FF_SCRIPT_TO_STEP_MIGRATION"
 	UseConcrete                          string = "FF_CONCRETE"
+	GitConfigLocalOnly                   string = "FF_GIT_CONFIG_LOCAL_ONLY"
 )
 
 type FeatureFlag struct {
@@ -457,6 +458,14 @@ var flags = []FeatureFlag{
 		DefaultValue: false,
 		Deprecated:   false,
 		Description:  "When enabled, traditional script execution is migrated to and executed with the step-runner.",
+	},
+	{
+		Name:         GitConfigLocalOnly,
+		DefaultValue: false,
+		Deprecated:   false,
+		Description: "When enabled, Git runs with `GIT_CONFIG_NOSYSTEM=1` and `GIT_CONFIG_GLOBAL` pointing to the " +
+			"build's external config file, so credential helpers, `insteadOf` rules, and other settings from the " +
+			"runner user's `~/.gitconfig` or `/etc/gitconfig` cannot leak into the build.",
 	},
 }
 
