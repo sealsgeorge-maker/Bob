@@ -2503,9 +2503,10 @@ func TestCredSetup(t *testing.T) {
 						})
 
 						jobResponse.Variables = append(jobResponse.Variables,
-							spec.Variable{Key: "GIT_TRACE", Value: "1"},
-							spec.Variable{Key: "GIT_CURL_VERBOSE", Value: "1"},
-							spec.Variable{Key: "GIT_TRANSFER_TRACE", Value: "1"},
+							// GIT_* env var are not asserted and only used to debug
+							// spec.Variable{Key: "GIT_TRACE", Value: "1"},
+							// spec.Variable{Key: "GIT_CURL_VERBOSE", Value: "1"},
+							// spec.Variable{Key: "GIT_TRANSFER_TRACE", Value: "1"},
 							// CI_DEBUG_TRACE causes shell tracing which can corrupt git config output with -race
 							// spec.Variable{Key: "CI_DEBUG_TRACE", Value: "1"},
 							spec.Variable{Key: "GIT_SUBMODULE_STRATEGY", Value: "recursive"},
