@@ -69,7 +69,7 @@ require (
 	github.com/sourcegraph/conc v0.3.0
 	github.com/stretchr/testify v1.11.1
 	github.com/urfave/cli v1.22.17
-	gitlab.com/ajwalker/phrasestream v0.0.0-20250306164532-3b0af7cb1452
+	gitlab.com/ajwalker/phrasestream v0.0.0-20260409195751-bf2bcace9f92
 	gitlab.com/gitlab-org/fleeting/fleeting v0.0.0-20260304132817-7f6dd45d4237
 	gitlab.com/gitlab-org/fleeting/fleeting-artifact v0.0.0-20241018172108-3f6e6586dc5c
 	gitlab.com/gitlab-org/fleeting/fleeting/metrics/prometheus v0.0.0-20260219212929-1389ec067d0d
