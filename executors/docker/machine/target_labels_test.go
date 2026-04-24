@@ -4,83 +4,50 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+
+	"gitlab.com/gitlab-org/gitlab-runner/common"
 )
 
-func TestExtractTargetLabels(t *testing.T) {
+func TestTargetLabelsFromConfig(t *testing.T) {
 	tests := map[string]struct {
-		driver string
-		opts   []string
-		want   targetLabels
+		in   common.DockerMachineTarget
+		want targetLabels
 	}{
-		"google driver with zone, project, and machine-type": {
-			driver: "google",
-			opts: []string{
-				"google-project=gitlab-r-saas-l-s-amd64-2",
-				"google-zone=us-east1-d",
-				"google-machine-type=n2d-standard-2",
-				"google-disk-size=30",
+		"all fields populated": {
+			in: common.DockerMachineTarget{
+				Zone:         "us-east1-d",
+				Region:       "us-east1",
+				Project:      "gitlab-r-saas-l-s-amd64-2",
+				Architecture: "amd64",
+				MachineType:  "n2d-standard-2",
 			},
 			want: targetLabels{
 				zone:         "us-east1-d",
 				region:       "us-east1",
 				project:      "gitlab-r-saas-l-s-amd64-2",
-				machineType:  "n2d-standard-2",
 				architecture: "amd64",
+				machineType:  "n2d-standard-2",
 			},
 		},
-		"google driver with arm64 sku": {
-			driver: "google",
-			opts: []string{
-				"google-zone=us-central1-a",
-				"google-machine-type=t2a-standard-8",
-				"google-project=gitlab-r-saas-l-l-arm64-1",
-			},
-			want: targetLabels{
-				zone:         "us-central1-a",
-				region:       "us-central1",
-				project:      "gitlab-r-saas-l-l-arm64-1",
-				machineType:  "t2a-standard-8",
-				architecture: "arm64",
-			},
-		},
-		"google driver with unknown SKU family leaves architecture empty": {
-			driver: "google",
-			opts: []string{
-				"google-zone=us-east1-b",
-				"google-machine-type=weird-future-standard-1",
-			},
-			want: targetLabels{
-				zone:        "us-east1-b",
-				region:      "us-east1",
-				machineType: "weird-future-standard-1",
-			},
-		},
-		"google driver with no location opts returns empty struct": {
-			driver: "google",
-			opts:   []string{"google-label=foo:bar"},
-			want:   targetLabels{},
-		},
-		"non-google driver returns empty struct even with matching-looking opts": {
-			driver: "amazonec2",
-			opts: []string{
-				"amazonec2-region=us-east-1",
-				"amazonec2-instance-type=t3.small",
-			},
+		"empty config yields empty labels": {
+			in:   common.DockerMachineTarget{},
 			want: targetLabels{},
 		},
-		"zone without dash leaves region empty (no guessing)": {
-			driver: "google",
-			opts:   []string{"google-zone=weirdzone"},
+		"partial config carries only what's set": {
+			in: common.DockerMachineTarget{
+				Zone:   "us-central1-a",
+				Region: "us-central1",
+			},
 			want: targetLabels{
-				zone: "weirdzone",
+				zone:   "us-central1-a",
+				region: "us-central1",
 			},
 		},
 	}
 
 	for name, tc := range tests {
 		t.Run(name, func(t *testing.T) {
-			got := extractTargetLabels(tc.driver, tc.opts)
-			assert.Equal(t, tc.want, got)
+			assert.Equal(t, tc.want, targetLabelsFromConfig(tc.in))
 		})
 	}
 }

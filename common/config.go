@@ -489,12 +489,34 @@ type DockerMachine struct {
 
 	MachineOptionsWithName []string `long:"machine-options-with-name" json:",omitempty" env:"MACHINE_OPTIONS_WITH_NAME" description:"Template for additional options that may reference the machine name (need to include %s)"`
 
+	// Target exposes operator-supplied static labels attached to the
+	// gitlab_runner_autoscaling_* metrics for this runner. Values are
+	// read verbatim; nothing here is cross-checked against MachineOptions,
+	// so drift between Target.Zone and e.g. a google-zone option would
+	// produce labelled metrics that disagree with reality. Keep them in
+	// sync via the operator's config templating layer (chef, ansible, etc).
+	Target DockerMachineTarget `toml:"Target,omitempty" json:",omitempty" description:"Static labels attached to the autoscaling metrics. Keys are fixed; operator supplies values."`
+
 	OffPeakPeriods   []string `toml:"OffPeakPeriods,omitempty" json:",omitempty" description:"Time periods when the scheduler is in the OffPeak mode. DEPRECATED"`              // DEPRECATED
 	OffPeakTimezone  string   `toml:"OffPeakTimezone,omitempty" description:"Timezone for the OffPeak periods (defaults to Local). DEPRECATED"`                                 // DEPRECATED
 	OffPeakIdleCount int      `toml:"OffPeakIdleCount,omitzero" description:"Maximum idle machines when the scheduler is in the OffPeak mode. DEPRECATED"`                      // DEPRECATED
 	OffPeakIdleTime  int      `toml:"OffPeakIdleTime,omitzero" description:"Minimum time after machine can be destroyed when the scheduler is in the OffPeak mode. DEPRECATED"` // DEPRECATED
 
 	AutoscalingConfigs []*DockerMachineAutoscaling `toml:"autoscaling" json:",omitempty" description:"Ordered list of configurations for autoscaling periods (last match wins)"`
+}
+
+// DockerMachineTarget holds operator-supplied values for the target_*
+// labels emitted on gitlab_runner_autoscaling_* metrics. All fields are
+// optional; missing values produce empty Prometheus label values, which
+// is valid. The fields are deliberately a closed set — operators who
+// want to attach other dimensions should use Prometheus scrape-time
+// relabelling or an external info-metric join.
+type DockerMachineTarget struct {
+	Zone         string `toml:"Zone,omitempty" json:",omitempty" description:"Zone VMs are created in (e.g. us-east1-d)"`
+	Region       string `toml:"Region,omitempty" json:",omitempty" description:"Region containing Zone (e.g. us-east1)"`
+	Project      string `toml:"Project,omitempty" json:",omitempty" description:"Cloud project VMs are created in"`
+	Architecture string `toml:"Architecture,omitempty" json:",omitempty" description:"CPU architecture of the target machine type (e.g. amd64, arm64)"`
+	MachineType  string `toml:"MachineType,omitempty" json:",omitempty" description:"Provider-native machine-type identifier (e.g. n2d-standard-2)"`
 }
 
 type DockerMachineShutdownDrain struct {
