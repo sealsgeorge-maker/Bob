@@ -1488,6 +1488,7 @@ func getCacheUploadURLAndEnv(ctx context.Context, build *common.Build, cacheKey 
 }
 
 func (b *AbstractShell) writeUploadArtifact(w ShellWriter, info common.ShellScriptInfo, artifact spec.Artifact) bool {
+	fmt.Println("RUNNER URL:\n\n\n\n", info.Build.Runner.URL)
 	args := []string{
 		"artifacts-uploader",
 		"--url",

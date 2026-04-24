@@ -3,6 +3,7 @@ package concrete
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 
 	"gitlab.com/gitlab-org/gitlab-runner/functions/concrete/run"
 	"gitlab.com/gitlab-org/step-runner/pkg/runner"
@@ -36,6 +37,19 @@ func Run(ctx context.Context, builtinCtx runner.BuiltinContext) error {
 	if err != nil {
 		return err
 	}
+
+	cancelCtx, cancel := builtinCtx.JobCtrl().ListenCancel(ctx)
+	defer cancel()
+
+	go func() {
+		stdout, _ := builtinCtx.Pipe()
+
+		<-cancelCtx.Done()
+
+		fmt.Fprintf(stdout, "!!!!!CANCEL CALLED DETECTED!!!!!!!\n")
+
+		runner.Cancel()
+	}()
 
 	return runner.Run(ctx)
 }

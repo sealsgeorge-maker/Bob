@@ -181,6 +181,7 @@ type Build struct {
 	allVariables     spec.Variables
 	secretsVariables spec.Variables
 	buildSettings    *BuildSettings
+	setCancelFunc    func(context.CancelFunc)
 
 	startedAt  time.Time
 	finishedAt time.Time
@@ -512,7 +513,19 @@ func (b *Build) executeStepStage(ctx context.Context, connector steps.Connector,
 				Variables:  b.GetAllVariables(),
 			}
 
-			return wrapStepStageErr(steps.Execute(ctx, connector, info, req, stdout))
+			exec, err := steps.Prepare(ctx, connector, info, req)
+			if err != nil {
+				return wrapStepStageErr(err)
+			}
+			defer exec.Close() //nolint:errcheck
+
+			b.setCancelFunc(func() {
+				if err := exec.Cancel(ctx); err != nil {
+					b.Log().WithError(err).Warn("Failed to cancel step-runner job")
+				}
+			})
+
+			return wrapStepStageErr(exec.Run(ctx, stdout))
 		},
 	}
 
@@ -1499,6 +1512,7 @@ func (b *Build) logUsedImages() {
 }
 
 func (b *Build) configureTrace(trace JobTrace, cancel context.CancelFunc) {
+	b.setCancelFunc = trace.SetCancelFunc
 	trace.SetCancelFunc(cancel)
 	trace.SetAbortFunc(cancel)
 }
