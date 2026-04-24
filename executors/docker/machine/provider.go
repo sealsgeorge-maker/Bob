@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"sync"
 	"time"
 
@@ -13,6 +14,83 @@ import (
 	"gitlab.com/gitlab-org/gitlab-runner/common"
 	"gitlab.com/gitlab-org/gitlab-runner/helpers/docker"
 )
+
+// targetLabelNames is the fixed schema of dynamic labels attached to the
+// gitlab_runner_autoscaling_actions_total counter. The values are extracted
+// from the `docker+machine` config's MachineOptions (see extractTargetLabels)
+// so that metric series reflect the location of the VMs being created, not
+// the location of the runner-manager emitting the metric. Labels are left
+// empty for non-google drivers.
+var targetLabelNames = []string{
+	"target_zone",
+	"target_region",
+	"target_project",
+	"target_architecture",
+	"machine_type",
+}
+
+// targetLabels holds the values for targetLabelNames in the same order.
+// Cached on machineDetails so metric emissions after the create path
+// (used/removed) don't need to re-parse MachineOptions or carry a
+// *RunnerConfig reference around.
+type targetLabels struct {
+	zone, region, project, architecture, machineType string
+}
+
+// values returns the label values in targetLabelNames order.
+func (t targetLabels) values() []string {
+	return []string{t.zone, t.region, t.project, t.architecture, t.machineType}
+}
+
+// extractTargetLabels parses docker-machine options for the subset of
+// provider-native flags we want on the autoscaling metrics. It supports
+// the `google` driver today; other drivers produce empty strings, which
+// are a valid Prometheus label value.
+func extractTargetLabels(driver string, opts []string) targetLabels {
+	if driver != "google" {
+		return targetLabels{}
+	}
+	var t targetLabels
+	for _, opt := range opts {
+		switch {
+		case strings.HasPrefix(opt, "google-zone="):
+			t.zone = strings.TrimPrefix(opt, "google-zone=")
+		case strings.HasPrefix(opt, "google-project="):
+			t.project = strings.TrimPrefix(opt, "google-project=")
+		case strings.HasPrefix(opt, "google-machine-type="):
+			t.machineType = strings.TrimPrefix(opt, "google-machine-type=")
+		}
+	}
+	// Derive the region from the zone (`us-east1-d` -> `us-east1`). GCE
+	// zones are always `<region>-<letter>`; if the format is unexpected,
+	// leave target_region empty rather than guess.
+	if i := strings.LastIndex(t.zone, "-"); i > 0 {
+		t.region = t.zone[:i]
+	}
+	// Derive architecture from the machine-type family prefix. Current GCE
+	// families in use: n1/n2/n2d/c2/c2d/e2 are amd64; t2a is arm64. Keep
+	// this list narrow — unrecognised families produce empty values, which
+	// is better than a silently-wrong guess.
+	switch {
+	case strings.HasPrefix(t.machineType, "t2a-"):
+		t.architecture = "arm64"
+	case strings.HasPrefix(t.machineType, "n1-"),
+		strings.HasPrefix(t.machineType, "n2-"),
+		strings.HasPrefix(t.machineType, "n2d-"),
+		strings.HasPrefix(t.machineType, "c2-"),
+		strings.HasPrefix(t.machineType, "c2d-"),
+		strings.HasPrefix(t.machineType, "e2-"):
+		t.architecture = "amd64"
+	}
+	return t
+}
+
+// actionLabels combines the action value with cached target labels to
+// produce the full label-values slice for WithLabelValues, in the order
+// matching newMachineProvider's CounterVec schema.
+func actionLabels(action string, t targetLabels) []string {
+	return append([]string{action}, t.values()...)
+}
 
 type machineProvider struct {
 	name        string
@@ -92,6 +170,7 @@ func (m *machineProvider) create(config *common.RunnerConfig, state machineState
 	details.UsedCount = 0
 	details.RetryCount = 0
 	details.LastSeen = time.Now()
+	details.targets = extractTargetLabels(config.Machine.MachineDriver, config.Machine.MachineOptions)
 	details.Unlock()
 	errCh := make(chan error, 1)
 
@@ -132,7 +211,7 @@ func (m *machineProvider) createWithGrowthCapacity(
 		logger.WithField("time", time.Since(started)).
 			WithError(err).
 			Errorln("Machine creation failed")
-		m.totalActions.WithLabelValues("creation-failed").Inc()
+		m.totalActions.WithLabelValues(actionLabels("creation-failed", details.targets)...).Inc()
 		m.failedCreationHistogram.Observe(time.Since(started).Seconds())
 		_ = m.remove(details.Name, "Failed to create")
 	} else {
@@ -148,7 +227,7 @@ func (m *machineProvider) createWithGrowthCapacity(
 			WithField("retries", retryCount).
 			Infoln("Machine created")
 
-		m.totalActions.WithLabelValues("created").Inc()
+		m.totalActions.WithLabelValues(actionLabels("created", details.targets)...).Inc()
 		m.creationHistogram.Observe(creationTime.Seconds())
 
 		// Signal that a new machine is available. When there's contention, there's no guarantee between the
@@ -350,7 +429,7 @@ func (m *machineProvider) finalizeRemoval(details *machineDetails) {
 		WithField("retries", retryCount).
 		Infoln("Machine removed")
 
-	m.totalActions.WithLabelValues("removed").Inc()
+	m.totalActions.WithLabelValues(actionLabels("removed", details.targets)...).Inc()
 }
 
 func (m *machineProvider) remove(machineName string, reason ...interface{}) error {
@@ -579,7 +658,7 @@ func (m *machineProvider) Use(
 	details.UsedCount++
 	details.Unlock()
 
-	m.totalActions.WithLabelValues("used").Inc()
+	m.totalActions.WithLabelValues(actionLabels("used", details.targets)...).Inc()
 	return
 }
 
@@ -668,7 +747,7 @@ func newMachineProvider(provider common.ExecutorProvider) *machineProvider {
 					"executor": name,
 				},
 			},
-			[]string{"action"},
+			append([]string{"action"}, targetLabelNames...),
 		),
 		currentStatesDesc: prometheus.NewDesc(
 			"gitlab_runner_autoscaling_machine_states",
