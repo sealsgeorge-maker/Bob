@@ -790,3 +790,64 @@ func TestExecuteSteps_CancelSetsCIJobStatusCanceled(t *testing.T) {
 
 	assert.Equal(t, "canceled", r.env.Env["CI_JOB_STATUS"])
 }
+
+func TestRun_GetSourcesFailure_RemovesWorkDir(t *testing.T) {
+	workDir := filepath.Join(t.TempDir(), "work")
+	require.NoError(t, os.MkdirAll(workDir, 0o755))
+
+	modulesDir := filepath.Join(workDir, ".git", "modules", "mysubmodule")
+	require.NoError(t, os.MkdirAll(modulesDir, 0o755))
+
+	r := testRunner(t, &Config{
+		GetSources: stages.GetSources{
+			GitStrategy: "fetch",
+			MaxAttempts: 1,
+		},
+		Cleanup: stages.Cleanup{
+			GitStrategy:       "fetch",
+			SubmoduleStrategy: "recursive",
+		},
+	})
+	r.env.WorkingDir = workDir
+
+	err := r.Run(t.Context())
+	require.Error(t, err)
+
+	assert.NoDirExists(t, workDir)
+}
+
+func TestRun_ScriptCancelled_PreservesWorkDir(t *testing.T) {
+	cancelWaitTime := 100 * time.Millisecond
+	workDir := filepath.Join(t.TempDir(), "work")
+	require.NoError(t, os.MkdirAll(workDir, 0o755))
+
+	modulesDir := filepath.Join(workDir, ".git", "modules", "mysubmodule")
+	require.NoError(t, os.MkdirAll(modulesDir, 0o755))
+
+	r := testRunner(t, &Config{
+		GetSources: stages.GetSources{
+			GitStrategy: "none",
+			MaxAttempts: 1,
+		},
+		Cleanup: stages.Cleanup{
+			GitStrategy:       "fetch",
+			SubmoduleStrategy: "recursive",
+		},
+		Steps: []stages.Step{
+			{Step: "script", Script: []string{"sleep 60"}, OnSuccess: true},
+		},
+	})
+	r.env.WorkingDir = workDir
+
+	done := make(chan error, 1)
+	go func() { done <- r.Run(t.Context()) }()
+
+	time.Sleep(cancelWaitTime)
+	r.Cancel()
+
+	err := <-done
+	require.Error(t, err)
+
+	assert.DirExists(t, workDir)
+	assert.DirExists(t, modulesDir)
+}
