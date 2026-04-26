@@ -125,6 +125,7 @@ func (r *Runner) Run(ctx context.Context) error {
 	}
 
 	if err := r.prepare(jobCtx); err != nil {
+		r.config.Cleanup.GetSourcesFailed = true
 		return err
 	}
 

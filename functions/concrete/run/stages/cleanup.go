@@ -15,9 +15,15 @@ type Cleanup struct {
 	GitCleanFlags     []string `json:"git_clean_flags,omitempty"`
 	EnableJobCleanup  bool     `json:"enable_job_cleanup,omitempty"`
 	CleanGitConfig    bool     `json:"clean_git_config,omitempty"`
+	GetSourcesFailed  bool     `json:"-"`
 }
 
 func (s Cleanup) Run(ctx context.Context, e *env.Env) error {
+	if s.GetSourcesFailed {
+		_ = os.RemoveAll(e.WorkingDir)
+		return nil
+	}
+
 	if s.EnableJobCleanup {
 		s.cleanBuildDirectory(ctx, e)
 	}
