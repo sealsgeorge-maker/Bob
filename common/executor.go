@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/url"
 
 	"gitlab.com/gitlab-org/gitlab-runner/common/buildlogger"
 	"gitlab.com/gitlab-org/gitlab-runner/common/spec"
@@ -88,6 +89,16 @@ type Executor interface {
 	// SetCurrentStage sets the current stage of build execution.
 	SetCurrentStage(stage ExecutorStage)
 }
+
+// SuspendableExecutor is implemented by inner executors that need to
+// prepare their workload for suspension and restore it after resume.
+type SuspendableExecutor interface {
+	// Suspend prepares the workload and returns executor-owned key-value fields.
+	Suspend(ctx context.Context) (url.Values, error)
+	// Resume restores the workload from the executor-owned fields produced earlier.
+	Resume(ctx context.Context, fields url.Values) error
+}
+
 
 var ExecutorStepRunnerConnectNotSupported = fmt.Errorf("executor does not support step-runner connect")
 

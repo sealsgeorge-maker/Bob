@@ -355,6 +355,7 @@ type JobTrace interface {
 	SetSupportedFailureReasonMapper(f SupportedFailureReasonMapper)
 	SetDebugModeEnabled(isEnabled bool)
 	IsStdout() bool
+	Suspend(resumeKey string) error
 }
 
 type UpdateJobResult struct {
