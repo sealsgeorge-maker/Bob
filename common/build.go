@@ -53,8 +53,10 @@ const (
 	BuildRunRuntimeTimedout   BuildRuntimeState = "timedout"
 )
 
-type BuildStage string
-type JobExecutionMode string
+type (
+	BuildStage       string
+	JobExecutionMode string
+)
 
 // WithContext is an interface that some Executor's ExecutorData will implement as a
 // mechanism for extending the build context and canceling if the executor cannot
@@ -505,14 +507,17 @@ func (b *Build) executeStepStage(ctx context.Context, connector steps.Connector,
 			stdout := b.logger.Stream(buildlogger.StreamWorkLevel, buildlogger.Stdout)
 			defer stdout.Close()
 
-			info := steps.JobInfo{
-				ID:         b.ID,
-				Timeout:    b.GetBuildTimeout(),
-				ProjectDir: b.FullProjectDir(),
-				Variables:  b.GetAllVariables(),
-			}
-
-			return wrapStepStageErr(steps.Execute(ctx, connector, info, req, stdout))
+			return wrapStepStageErr(steps.Execute(ctx, steps.Options{
+				Connector: connector,
+				JobInfo: steps.JobInfo{
+					ID:         b.ID,
+					Timeout:    b.GetBuildTimeout(),
+					ProjectDir: b.FullProjectDir(),
+					Variables:  b.GetAllVariables(),
+				},
+				Steps: req,
+				Trace: stdout,
+			}))
 		},
 	}
 
@@ -2155,7 +2160,7 @@ func (b *Build) printPolicyOptions() {
 		return
 	}
 
-	var message = "User-defined CI/CD variables are "
+	message := "User-defined CI/CD variables are "
 	if *b.Job.PolicyOptions.VariableOverrideAllowed {
 		message += "allowed in this job"
 	} else {

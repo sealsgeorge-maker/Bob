@@ -63,8 +63,16 @@ type ClientInternalError struct {
 func (e *ClientInternalError) Error() string { return e.Err.Error() }
 func (e *ClientInternalError) Unwrap() error { return e.Err }
 
-func Execute(ctx context.Context, connector Connector, jobInfo JobInfo, steps []schema.Step, trace io.Writer) error {
-	dialFn, err := connector.Connect(ctx)
+// Options bundles the parameters Execute needs to run a step-runner job.
+type Options struct {
+	Connector Connector
+	JobInfo   JobInfo
+	Steps     []schema.Step
+	Trace     io.Writer
+}
+
+func Execute(ctx context.Context, opts Options) error {
+	dialFn, err := opts.Connector.Connect(ctx)
 	if err != nil {
 		return fmt.Errorf("creating connect dialer: %w", err)
 	}
@@ -77,9 +85,9 @@ func Execute(ctx context.Context, connector Connector, jobInfo JobInfo, steps []
 	//nolint:errcheck
 	defer c.CloseConn()
 
-	out := extended.FollowOutput{Logs: trace}
+	out := extended.FollowOutput{Logs: opts.Trace}
 
-	request, err := NewRequest(jobInfo, steps)
+	request, err := NewRequest(opts.JobInfo, opts.Steps)
 	if err != nil {
 		return fmt.Errorf("creating steps request: %w", err)
 	}
