@@ -549,6 +549,9 @@ func wrapStepStageErr(err error) error {
 		switch cserr.Status.ErrorKind {
 		case client.ErrorInternal, client.ErrorStepFailure:
 			berr.FailureReason = ScriptFailure
+		case client.ErrorCancelled:
+			berr.FailureReason = JobCanceled
+			berr.Inner = ErrJobCanceled
 		case client.ErrorUnknown:
 			berr.FailureReason = UnknownFailure
 		}
