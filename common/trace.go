@@ -2,6 +2,7 @@ package common
 
 import (
 	"context"
+	"fmt"
 	"io"
 	"os"
 	"sync"
@@ -92,6 +93,10 @@ func (s *Trace) Abort() bool {
 func (s *Trace) SetFailuresCollector(fc FailuresCollector) {}
 
 func (s *Trace) SetSupportedFailureReasonMapper(f SupportedFailureReasonMapper) {}
+
+func (s *Trace) Suspend(_ string) error {
+	return fmt.Errorf("environment suspension is not supported by this trace")
+}
 
 func (s *Trace) IsStdout() bool {
 	return true

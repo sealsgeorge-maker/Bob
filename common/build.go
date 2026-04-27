@@ -153,6 +153,10 @@ type Build struct {
 	ExecutorFeatures FeaturesInfo     `json:"-" yaml:"-"`
 	ExecutorProvider ExecutorProvider `json:"-" yaml:"-"`
 
+	// Trace is the job trace used for this build, set during Run().
+	// It is accessible to executor providers (e.g. for suspend/resume).
+	Trace JobTrace `json:"-" yaml:"-"`
+
 	SafeDirectoryCheckout bool `json:"-" yaml:"-"`
 
 	// Unique ID for all running builds on this runner
@@ -250,6 +254,13 @@ func (b *Build) CurrentState() BuildRuntimeState {
 	defer b.statusLock.Unlock()
 
 	return b.currentState
+}
+
+// SetCurrentState is intended for tests that drive build lifecycle hooks
+// (e.g. an executor's Finish path) without invoking the full Run pipeline.
+// Production code transitions state via setCurrentState during run().
+func (b *Build) SetCurrentState(state BuildRuntimeState) {
+	b.setCurrentState(state)
 }
 
 func (b *Build) FailureReason() spec.JobFailureReason {
@@ -580,6 +591,17 @@ func wrapStepStageErr(err error) error {
 
 //nolint:gocognit
 func (b *Build) executeStage(ctx context.Context, buildStage BuildStage, executor Executor) error {
+	if s, ok := executor.(StageSkipper); ok {
+		if skip, reason := s.ShouldSkipStage(buildStage); skip {
+			if reason != "" {
+				b.Log().Infof("Skipping stage %s: %s", buildStage, reason)
+			} else {
+				b.Log().Infof("Skipping stage %s", buildStage)
+			}
+			return nil
+		}
+	}
+
 	if connector, ok := executor.(steps.Connector); b.UseNativeSteps() && ok {
 		if handled, steps := stepDispatch(b, executor, buildStage); handled {
 			b.markStepDispatchedInScript()
@@ -1363,6 +1385,7 @@ func (b *Build) CurrentExecutorStage() ExecutorStage {
 }
 
 func (b *Build) Run(globalConfig *Config, trace JobTrace) (err error) {
+	b.Trace = trace
 	b.setCurrentState(BuildRunStatePending)
 
 	// These defers are ordered because runBuild could panic and the recover needs to handle that panic.

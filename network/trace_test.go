@@ -19,6 +19,7 @@ import (
 	"gitlab.com/gitlab-org/gitlab-runner/common"
 	"gitlab.com/gitlab-org/gitlab-runner/common/spec"
 	"gitlab.com/gitlab-org/gitlab-runner/helpers/featureflags"
+	"gitlab.com/gitlab-org/gitlab-runner/helpers/trace"
 )
 
 var (
@@ -851,4 +852,112 @@ func TestDynamicForceSendUpdate(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestSuspendUploadsEnvironmentKeyArtifact(t *testing.T) {
+	envKey := "123/sys-abc/acquisition-key=slot-42"
+
+	mockNetwork := common.NewMockNetwork(t)
+
+	expectedOpts := common.ArtifactsOptions{
+		BaseName: "environment_key",
+		Format:   spec.ArtifactFormatRaw,
+		Type:     "environment_key",
+	}
+	expectedProvider := common.BytesProvider{Data: []byte(envKey)}
+	configWithURL := jobConfig
+	configWithURL.URL = "https://gitlab.example.com"
+
+	expectedCredentials := *jobCredentials
+	expectedCredentials.URL = configWithURL.URL
+
+	mockNetwork.EXPECT().
+		UploadRawArtifacts(expectedCredentials, expectedProvider, expectedOpts).
+		Return(common.UploadSucceeded, "").
+		Once()
+
+	trace, err := newTestJobTrace(mockNetwork, configWithURL)
+	require.NoError(t, err)
+
+	require.NoError(t, trace.Suspend(envKey))
+}
+
+func TestSuspendReturnsErrorWhenArtifactUploadFails(t *testing.T) {
+	envKey := "123/sys-abc/acquisition-key=slot-42"
+
+	mockNetwork := common.NewMockNetwork(t)
+
+	mockNetwork.EXPECT().
+		UploadRawArtifacts(mock.Anything, mock.Anything, mock.Anything).
+		Return(common.UploadFailed, "upload error").
+		Once()
+
+	buf, err := trace.New()
+	require.NoError(t, err)
+
+	tr := &clientJobTrace{
+		log:            logrus.New(),
+		client:         mockNetwork,
+		jobCredentials: jobCredentials,
+		buffer:         buf,
+	}
+
+	err = tr.Suspend(envKey)
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "failed to upload environment key artifact")
+	assert.Contains(t, err.Error(), "upload error")
+	assert.Contains(t, err.Error(), "upload_state=")
+}
+
+func TestSuspendUploadFailureIncludesMessage(t *testing.T) {
+	envKey := "123/sys-abc/acquisition-key=slot-42"
+
+	mockNetwork := common.NewMockNetwork(t)
+
+	mockNetwork.EXPECT().
+		UploadRawArtifacts(mock.Anything, mock.Anything, mock.Anything).
+		Return(common.UploadFailed, "server message here").
+		Once()
+
+	buf, err := trace.New()
+	require.NoError(t, err)
+
+	tr := &clientJobTrace{
+		log:            logrus.New(),
+		client:         mockNetwork,
+		jobCredentials: jobCredentials,
+		buffer:         buf,
+	}
+
+	err = tr.Suspend(envKey)
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "server message here")
+	assert.Contains(t, err.Error(), "upload_state=")
+}
+
+func TestSuspendUploadFailureWithoutMessage(t *testing.T) {
+	envKey := "123/sys-abc/acquisition-key=slot-42"
+
+	mockNetwork := common.NewMockNetwork(t)
+
+	mockNetwork.EXPECT().
+		UploadRawArtifacts(mock.Anything, mock.Anything, mock.Anything).
+		Return(common.UploadFailed, "").
+		Once()
+
+	buf, err := trace.New()
+	require.NoError(t, err)
+
+	tr := &clientJobTrace{
+		log:            logrus.New(),
+		client:         mockNetwork,
+		jobCredentials: jobCredentials,
+		buffer:         buf,
+	}
+
+	err = tr.Suspend(envKey)
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "upload_state=")
+	assert.NotContains(t, err.Error(), "()")
+	assert.NotContains(t, err.Error(), `""`)
 }
