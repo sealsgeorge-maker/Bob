@@ -18,8 +18,9 @@ import (
 )
 
 const (
-	concurrencyIncreaseFactor = 1.1  // +10%
-	concurrencyDecreaseFactor = 0.95 // -5%
+	concurrencyIncreaseFactor        = 1.1  // +10% on a confirmed clean job pickup
+	concurrencyDecreaseFactor        = 0.95 // -5% on an empty/failed clean response
+	concurrencyRetriedDecreaseFactor = 0.5  // -50% on a retried request: explicit "the server pushed back" signal
 )
 
 var numBuildsDesc = prometheus.NewDesc(
@@ -207,20 +208,26 @@ func (b *buildsHelper) acquireRequest(runner *common.RunnerConfig) bool {
 	return true
 }
 
-func (b *buildsHelper) releaseRequest(runner *common.RunnerConfig, hasJob bool) bool {
+func (b *buildsHelper) releaseRequest(runner *common.RunnerConfig, hasJob bool, retried bool) bool {
 	b.lock.Lock()
 	defer b.lock.Unlock()
 
 	counter := b.getRunnerCounter(runner)
 
 	if runner.IsFeatureFlagOn(featureflags.UseAdaptiveRequestConcurrency) {
-		// if the request returned a job, increase the concurrency by 10%, if not, decrease by 5%
-		if hasJob {
+		// A retried request (429, 5xx, etc.) is an explicit signal from the
+		// server that we should slow down. Apply multiplicative decrease
+		// (AIMD) so a runner that's already at a high concurrency limit
+		// drops back quickly, rather than taking dozens of -5% steps to
+		// recover.
+		switch {
+		case retried:
+			counter.adaptiveConcurrencyLimit *= concurrencyRetriedDecreaseFactor
+		case hasJob:
 			counter.adaptiveConcurrencyLimit *= concurrencyIncreaseFactor
-		} else {
+		default:
 			counter.adaptiveConcurrencyLimit *= concurrencyDecreaseFactor
 		}
-		// adjust adaptive concurrency between 1 and max request concurrency
 		counter.adaptiveConcurrencyLimit = min(max(1, counter.adaptiveConcurrencyLimit), float64(runner.GetRequestConcurrency()))
 	}
 
