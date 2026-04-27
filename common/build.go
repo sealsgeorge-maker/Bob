@@ -481,7 +481,7 @@ func (b *Build) StartBuild(
 }
 
 //nolint:gocognit
-func (b *Build) executeStepStage(ctx context.Context, connector steps.Connector, buildStage BuildStage, req []schema.Step) error {
+func (b *Build) executeStepStage(ctx context.Context, connector steps.Connector, buildStage BuildStage, req []schema.Step, registerCancel func(context.CancelFunc)) error {
 	if ctx.Err() != nil {
 		return ctx.Err()
 	}
@@ -519,8 +519,10 @@ func (b *Build) executeStepStage(ctx context.Context, connector steps.Connector,
 					ProjectDir: b.FullProjectDir(),
 					Variables:  b.GetAllVariables(),
 				},
-				Steps: req,
-				Trace: stdout,
+				Steps:          req,
+				Trace:          stdout,
+				RegisterCancel: registerCancel,
+				Log:            b.Log(),
 			}))
 		},
 	}
@@ -595,7 +597,7 @@ func (b *Build) executeStage(ctx context.Context, buildStage BuildStage, executo
 	if connector, ok := executor.(steps.Connector); b.UseNativeSteps() && ok {
 		if handled, steps := stepDispatch(b, executor, buildStage); handled {
 			b.markStepDispatchedInScript()
-			err := b.executeStepStage(ctx, connector, buildStage, steps)
+			err := b.executeStepStage(ctx, connector, buildStage, steps, nil)
 			// The defer below is never reached for the step-dispatch path,
 			// so we replicate its timeout warning here. We check ctx.Err()
 			// rather than the returned error because gRPC wraps deadline
@@ -757,8 +759,14 @@ func (b *Build) executeScript(ctx context.Context, trace JobTrace, executor Exec
 			return err
 		}
 
+		// Route user cancellation through step-runner's Cancel API so the
+		// concrete step's post-cancel phases (e.g. cache/artifact upload)
+		// can run. This intentionally replaces the build-ctx cancel
+		// configureTrace installed: we want step-runner to drive the
+		// graceful shutdown, and the resulting cancelled status maps to
+		// JobCanceled via wrapStepStageErr.
 		//nolint:errcheck
-		err = b.executeStepStage(ctx, executor.(steps.Connector), "concrete", concreteSteps)
+		err = b.executeStepStage(ctx, executor.(steps.Connector), "concrete", concreteSteps, trace.SetCancelFunc)
 
 		b.executeUploadReferees(ctx, startTime, time.Now())
 
