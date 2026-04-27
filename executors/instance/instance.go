@@ -1,8 +1,10 @@
 package instance
 
 import (
+	"context"
 	"errors"
 	"fmt"
+	"net/url"
 	"strings"
 
 	"gitlab.com/gitlab-org/gitlab-runner/common"
@@ -10,6 +12,8 @@ import (
 	"gitlab.com/gitlab-org/gitlab-runner/executors"
 	"gitlab.com/gitlab-org/gitlab-runner/executors/internal/autoscaler"
 )
+
+var _ common.SuspendableExecutor = (*executor)(nil)
 
 type executor struct {
 	executors.AbstractExecutor
@@ -85,6 +89,27 @@ func (e *executor) Run(cmd common.ExecutorCommand) error {
 		Stdout:  stdout,
 		Stderr:  stderr,
 	})
+}
+
+type instanceEnvironmentKeyFields struct{}
+
+func (instanceEnvironmentKeyFields) toFields() url.Values {
+	return url.Values{}
+}
+
+func parseInstanceEnvironmentKeyFields(_ url.Values) (instanceEnvironmentKeyFields, error) {
+	return instanceEnvironmentKeyFields{}, nil
+}
+
+func (e *executor) Suspend(_ context.Context) (url.Values, error) {
+	return instanceEnvironmentKeyFields{}.toFields(), nil
+}
+
+func (e *executor) Resume(_ context.Context, fields url.Values) error {
+	if _, err := parseInstanceEnvironmentKeyFields(fields); err != nil {
+		return err
+	}
+	return nil
 }
 
 func (e *executor) Cleanup() {

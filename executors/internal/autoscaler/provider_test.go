@@ -5,10 +5,12 @@ package autoscaler
 import (
 	"context"
 	"fmt"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/mock"
 	"gitlab.com/gitlab-org/fleeting/fleeting"
 	fleetingprovider "gitlab.com/gitlab-org/fleeting/fleeting/provider"
 	"gitlab.com/gitlab-org/fleeting/taskscaler"
@@ -276,6 +278,36 @@ func mockFleetingRunPlugin(wantErr bool) func(string, []byte, ...fleeting.Plugin
 
 		return new(fakeFleetingPlugin), nil
 	}
+}
+
+// TestSuspendReleasesAcquisitionWhenTraceUploadFails verifies that when
+// scaler.Suspend succeeds but trace.Suspend fails (e.g. artifact upload
+// failure), the suspended acquisition is released to avoid a zombie hold.
+func TestSuspendReleasesAcquisitionWhenTraceUploadFails(t *testing.T) {
+	const acqKey = "test-acq-key"
+
+	config := common.NewTestRunnerConfig().
+		WithAutoscalerConfig(
+			common.NewTestAutoscalerConfig().AutoscalerConfig,
+		).
+		RunnerConfig
+
+	ts := mocks.NewTaskscaler(t)
+	ts.EXPECT().Suspend(acqKey).Return(nil).Once()
+	ts.EXPECT().Release(acqKey).Once()
+
+	trace := common.NewMockJobTrace(t)
+	trace.EXPECT().Suspend(mock.Anything).Return(fmt.Errorf("artifact upload failed")).Once()
+	trace.EXPECT().Write(mock.MatchedBy(func(p []byte) bool {
+		return strings.Contains(string(p), "WARNING") && strings.Contains(string(p), "environment released")
+	})).Return(0, nil).Once()
+
+	ep := common.NewMockExecutorProvider(t)
+	p := New(ep, Config{}).(*provider)
+	p.scalers[config.GetToken()] = scaler{internal: ts}
+
+	ref := &acquisitionRef{key: acqKey}
+	p.Suspend(config, ref, trace, nil)
 }
 
 type fakeFleetingPlugin struct{}
