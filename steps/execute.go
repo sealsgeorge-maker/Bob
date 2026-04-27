@@ -99,6 +99,14 @@ func Execute(ctx context.Context, opts Options) error {
 		return fmt.Errorf("creating steps request: %w", err)
 	}
 
+	if opts.RegisterCancel != nil {
+		opts.RegisterCancel(func() {
+			cancelCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
+			_ = c.Cancel(cancelCtx, request.Id)
+		})
+	}
+
 	status, err := c.RunAndFollow(ctx, request, &out)
 	if err != nil {
 		wrapped := fmt.Errorf("executing steps request: %w", err)
