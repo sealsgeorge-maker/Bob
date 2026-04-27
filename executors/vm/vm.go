@@ -11,7 +11,8 @@ import (
 type Executor struct {
 	executors.AbstractExecutor
 
-	allowedImages []*regexp.Regexp
+	allowedImages      []*regexp.Regexp
+	customErrorMessage string
 }
 
 func (e *Executor) GetBaseName(defaultBaseName string) (string, error) {
@@ -47,10 +48,16 @@ func (e *Executor) GetBaseName(defaultBaseName string) (string, error) {
 	e.BuildLogger.Println()
 	e.BuildLogger.Println("Please check runner's configuration")
 
+	if e.customErrorMessage != "" {
+		e.BuildLogger.Println()
+		e.BuildLogger.Println(e.customErrorMessage)
+	}
+
 	return "", errors.New("invalid image")
 }
 
-func (e *Executor) ValidateAllowedImages(allowedImages []string) error {
+func (e *Executor) ValidateAllowedImages(allowedImages []string, customErrorMessage string) error {
+	e.customErrorMessage = customErrorMessage
 	for _, allowedImage := range allowedImages {
 		re, err := regexp.Compile(allowedImage)
 		if err != nil {

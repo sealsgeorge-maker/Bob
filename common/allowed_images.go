@@ -9,10 +9,11 @@ import (
 )
 
 type VerifyAllowedImageOptions struct {
-	Image          string
-	OptionName     string
-	AllowedImages  []string
-	InternalImages []string
+	Image              string
+	OptionName         string
+	AllowedImages      []string
+	InternalImages     []string
+	CustomErrorMessage string
 }
 
 var ErrDisallowedImage = errors.New("disallowed image")
@@ -49,6 +50,11 @@ func VerifyAllowedImage(options VerifyAllowedImageOptions, logger buildlogger.Lo
 		`Please check runner's allowed_images configuration: ` +
 			`https://docs.gitlab.com/runner/configuration/advanced-configuration/`,
 	)
+
+	if options.CustomErrorMessage != "" {
+		logger.Println()
+		logger.Println(options.CustomErrorMessage)
+	}
 
 	return ErrDisallowedImage
 }

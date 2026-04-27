@@ -92,7 +92,7 @@ func TestGetBaseName(t *testing.T) {
 			e.Build.Image.Name = tc.image
 			e.Build.Variables = append(e.Build.Variables, tc.buildVariables...)
 
-			assert.NoError(t, e.ValidateAllowedImages(tc.allowedImages))
+			assert.NoError(t, e.ValidateAllowedImages(tc.allowedImages, ""))
 
 			baseName, err := e.GetBaseName("default")
 			if tc.expectedErr != "" {
@@ -128,7 +128,7 @@ func TestValidateAllowedImages(t *testing.T) {
 	for tn, tc := range tests {
 		t.Run(tn, func(t *testing.T) {
 			executor := vm.Executor{}
-			err := executor.ValidateAllowedImages(tc.allowed)
+			err := executor.ValidateAllowedImages(tc.allowed, "")
 			if tc.expectedErr != "" {
 				assert.EqualError(t, err, tc.expectedErr)
 			} else {
@@ -136,4 +136,15 @@ func TestValidateAllowedImages(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestGetBaseName_CustomErrorMessage(t *testing.T) {
+	e := new(vm.Executor)
+	e.Build = new(common.Build)
+	e.Build.Image.Name = "disallowed-image"
+
+	assert.NoError(t, e.ValidateAllowedImages([]string{"^allowed-image$"}, "Contact admin at https://example.com/docs"))
+
+	_, err := e.GetBaseName("default")
+	assert.EqualError(t, err, "invalid image")
 }

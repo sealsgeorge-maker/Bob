@@ -77,3 +77,31 @@ func TestVerifyAllowedImage(t *testing.T) {
 		})
 	}
 }
+
+func TestVerifyAllowedImage_CustomErrorMessage(t *testing.T) {
+	logger := buildlogger.New(nil, logrus.WithFields(logrus.Fields{}), buildlogger.Options{})
+
+	tests := map[string]struct {
+		customErrorMessage string
+	}{
+		"without custom error message": {
+			customErrorMessage: "",
+		},
+		"with custom error message": {
+			customErrorMessage: "Please contact your administrator. See https://example.com/docs for approved images.",
+		},
+	}
+
+	for tn, tc := range tests {
+		t.Run(tn, func(t *testing.T) {
+			options := VerifyAllowedImageOptions{
+				Image:              "disallowed-image:latest",
+				OptionName:         "images",
+				AllowedImages:      []string{"alpine"},
+				CustomErrorMessage: tc.customErrorMessage,
+			}
+			err := VerifyAllowedImage(options, logger)
+			assert.ErrorIs(t, err, ErrDisallowedImage)
+		})
+	}
+}

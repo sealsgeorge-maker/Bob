@@ -1209,10 +1209,11 @@ func (e *executor) disconnectNetwork(ctx context.Context, id string) {
 
 func (e *executor) verifyAllowedImage(image, optionName string, allowedImages, internalImages []string) error {
 	options := common.VerifyAllowedImageOptions{
-		Image:          image,
-		OptionName:     optionName,
-		AllowedImages:  allowedImages,
-		InternalImages: internalImages,
+		Image:              image,
+		OptionName:         optionName,
+		AllowedImages:      allowedImages,
+		InternalImages:     internalImages,
+		CustomErrorMessage: e.Config.AllowedImagesCustomErrorMessage,
 	}
 	return common.VerifyAllowedImage(options, e.BuildLogger)
 }

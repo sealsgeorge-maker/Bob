@@ -1553,10 +1553,11 @@ func (s *executor) verifyAllowedImages(opts containerBuildOpts) error {
 	}
 
 	verifyAllowedImageOptions := common.VerifyAllowedImageOptions{
-		Image:          opts.image,
-		OptionName:     optionName,
-		AllowedImages:  allowedImages,
-		InternalImages: internalImages,
+		Image:              opts.image,
+		OptionName:         optionName,
+		AllowedImages:      allowedImages,
+		InternalImages:     internalImages,
+		CustomErrorMessage: s.Config.AllowedImagesCustomErrorMessage,
 	}
 
 	return common.VerifyAllowedImage(verifyAllowedImageOptions, s.BuildLogger)

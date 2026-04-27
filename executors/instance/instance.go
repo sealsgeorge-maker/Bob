@@ -50,9 +50,10 @@ func (e *executor) Prepare(options common.ExecutorPrepareOptions) error {
 
 		// verify image is allowed
 		if err := common.VerifyAllowedImage(common.VerifyAllowedImageOptions{
-			Image:         options.Build.Image.Name,
-			OptionName:    "images",
-			AllowedImages: allowed,
+			Image:              options.Build.Image.Name,
+			OptionName:         "images",
+			AllowedImages:      allowed,
+			CustomErrorMessage: options.Config.AllowedImagesCustomErrorMessage,
 		}, e.BuildLogger); err != nil {
 			return err
 		}

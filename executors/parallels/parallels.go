@@ -277,7 +277,7 @@ func (s *executor) validateConfig() error {
 		return errors.New("missing Parallels configuration")
 	}
 
-	return s.ValidateAllowedImages(s.Config.Parallels.AllowedImages)
+	return s.ValidateAllowedImages(s.Config.Parallels.AllowedImages, s.Config.AllowedImagesCustomErrorMessage)
 }
 
 func (s *executor) tryRestoreFromSnapshot() {
