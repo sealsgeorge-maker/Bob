@@ -14,6 +14,49 @@ import (
 	"gitlab.com/gitlab-org/gitlab-runner/helpers/docker"
 )
 
+// targetLabelNames is the fixed schema of dynamic labels attached to the
+// gitlab_runner_autoscaling_actions_total counter. Values come directly
+// from the operator-supplied common.DockerMachineTarget config; this
+// package does not infer them from MachineOptions.
+var targetLabelNames = []string{
+	"target_zone",
+	"target_region",
+	"target_project",
+	"target_architecture",
+	"machine_type",
+}
+
+// targetLabels holds the values for targetLabelNames in the same order.
+// Cached on machineDetails so metric emissions after the create path
+// (used/removed) don't need to carry a *RunnerConfig reference around.
+type targetLabels struct {
+	zone, region, project, architecture, machineType string
+}
+
+// targetLabelsFromConfig copies the operator-supplied target fields off
+// the runner config into the compact struct cached on machineDetails.
+func targetLabelsFromConfig(t common.DockerMachineTarget) targetLabels {
+	return targetLabels{
+		zone:         t.Zone,
+		region:       t.Region,
+		project:      t.Project,
+		architecture: t.Architecture,
+		machineType:  t.MachineType,
+	}
+}
+
+// values returns the label values in targetLabelNames order.
+func (t targetLabels) values() []string {
+	return []string{t.zone, t.region, t.project, t.architecture, t.machineType}
+}
+
+// actionLabels combines the action value with cached target labels to
+// produce the full label-values slice for WithLabelValues, in the order
+// matching newMachineProvider's CounterVec schema.
+func actionLabels(action string, t targetLabels) []string {
+	return append([]string{action}, t.values()...)
+}
+
 type machineProvider struct {
 	name        string
 	machine     docker.Machine
@@ -92,6 +135,7 @@ func (m *machineProvider) create(config *common.RunnerConfig, state machineState
 	details.UsedCount = 0
 	details.RetryCount = 0
 	details.LastSeen = time.Now()
+	details.targets = targetLabelsFromConfig(config.Machine.Target)
 	details.Unlock()
 	errCh := make(chan error, 1)
 
@@ -132,7 +176,7 @@ func (m *machineProvider) createWithGrowthCapacity(
 		logger.WithField("time", time.Since(started)).
 			WithError(err).
 			Errorln("Machine creation failed")
-		m.totalActions.WithLabelValues("creation-failed").Inc()
+		m.totalActions.WithLabelValues(actionLabels("creation-failed", details.targets)...).Inc()
 		m.failedCreationHistogram.Observe(time.Since(started).Seconds())
 		_ = m.remove(details.Name, "Failed to create")
 	} else {
@@ -148,7 +192,7 @@ func (m *machineProvider) createWithGrowthCapacity(
 			WithField("retries", retryCount).
 			Infoln("Machine created")
 
-		m.totalActions.WithLabelValues("created").Inc()
+		m.totalActions.WithLabelValues(actionLabels("created", details.targets)...).Inc()
 		m.creationHistogram.Observe(creationTime.Seconds())
 
 		// Signal that a new machine is available. When there's contention, there's no guarantee between the
@@ -350,7 +394,7 @@ func (m *machineProvider) finalizeRemoval(details *machineDetails) {
 		WithField("retries", retryCount).
 		Infoln("Machine removed")
 
-	m.totalActions.WithLabelValues("removed").Inc()
+	m.totalActions.WithLabelValues(actionLabels("removed", details.targets)...).Inc()
 }
 
 func (m *machineProvider) remove(machineName string, reason ...interface{}) error {
@@ -579,7 +623,7 @@ func (m *machineProvider) Use(
 	details.UsedCount++
 	details.Unlock()
 
-	m.totalActions.WithLabelValues("used").Inc()
+	m.totalActions.WithLabelValues(actionLabels("used", details.targets)...).Inc()
 	return
 }
 
@@ -668,7 +712,7 @@ func newMachineProvider(provider common.ExecutorProvider) *machineProvider {
 					"executor": name,
 				},
 			},
-			[]string{"action"},
+			append([]string{"action"}, targetLabelNames...),
 		),
 		currentStatesDesc: prometheus.NewDesc(
 			"gitlab_runner_autoscaling_machine_states",

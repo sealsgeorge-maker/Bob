@@ -21,6 +21,14 @@ type machineDetails struct {
 	RetryCount int
 	LastSeen   time.Time
 
+	// targets caches the provider-specific target-location labels extracted
+	// from the runner config at create time so the used/removed metric
+	// emission paths can tag their counters without carrying a
+	// *RunnerConfig reference. Not persisted; rehydrated-from-disk machines
+	// emit empty target_* label values, which is acceptable for the
+	// remove path that runs once per rehydrated machine at shutdown.
+	targets targetLabels `yaml:"-"`
+
 	lock sync.Mutex
 }
 
