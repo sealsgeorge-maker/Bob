@@ -8,6 +8,7 @@ import (
 	"net"
 	"time"
 
+	"github.com/sirupsen/logrus"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/credentials/insecure"
@@ -64,11 +65,19 @@ func (e *ClientInternalError) Error() string { return e.Err.Error() }
 func (e *ClientInternalError) Unwrap() error { return e.Err }
 
 // Options bundles the parameters Execute needs to run a step-runner job.
+// RegisterCancel is optional; when set, Execute invokes it with a callback
+// that issues a graceful Cancel to step-runner. The signature matches
+// common.JobTrace.SetCancelFunc so callers can pass it directly. When the
+// callback fires, step-runner runs its post-cancel phases (e.g.
+// cache/artifact upload) before exiting, and the resulting cancelled status
+// flows back as the build outcome.
 type Options struct {
-	Connector Connector
-	JobInfo   JobInfo
-	Steps     []schema.Step
-	Trace     io.Writer
+	Connector      Connector
+	JobInfo        JobInfo
+	Steps          []schema.Step
+	Trace          io.Writer
+	RegisterCancel func(context.CancelFunc)
+	Log            *logrus.Entry
 }
 
 func Execute(ctx context.Context, opts Options) error {
