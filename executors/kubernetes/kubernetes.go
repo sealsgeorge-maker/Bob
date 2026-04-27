@@ -327,6 +327,19 @@ type executor struct {
 	newPodWatcher func(podWatcherConfig) podWatcher
 
 	podEventState *podEventState
+
+	// serviceInspectionCache holds per-service results of inspecting the
+	// service image (see FF_K8S_HEALTH_CHECK_INSPECT_IMAGE_PORTS). It is
+	// populated once, before the pod is created, so that:
+	//   - we do not re-fetch the manifest at health-check time, and
+	//   - Kubernetes and the health-check see the exact same image (the image
+	//     reference gets pinned to the manifest digest we inspected).
+	// Keyed by service name (as in options.Services).
+	serviceInspectionCache map[string]*serviceInspection
+}
+
+type serviceInspection struct {
+	ports []string
 }
 
 type podEventState struct {
@@ -509,60 +522,79 @@ func (s *executor) setupDefaultExecutorOptions(os string) {
 }
 
 func (s *executor) prepareHelperImage() (helperimage.Info, error) {
-	config := s.retrieveHelperImageConfig()
+	os, arch, kernelVersion := s.getImagePlatform("")
 
-	// use node selector labels to better select the correct image
-	if s.Config.Kubernetes.NodeSelector != nil {
-		for label, option := range map[string]*string{
-			api.LabelArchStable:           &config.Architecture,
-			api.LabelOSStable:             &config.OSType,
-			nodeSelectorWindowsBuildLabel: &config.KernelVersion,
-		} {
-			value := s.Config.Kubernetes.NodeSelector[label]
-			if value != "" {
-				*option = value
-			}
-		}
-	}
-
-	// Also consider node selector overwrites as they may change arch or os
-	if s.configurationOverwrites.nodeSelector != nil {
-		for label, option := range map[string]*string{
-			api.LabelArchStable:           &config.Architecture,
-			api.LabelOSStable:             &config.OSType,
-			nodeSelectorWindowsBuildLabel: &config.KernelVersion,
-		} {
-			value := s.configurationOverwrites.nodeSelector[label]
-			if value != "" {
-				*option = value
-			}
-		}
+	config := helperimage.Config{
+		OSType:        os,
+		Architecture:  arch,
+		KernelVersion: kernelVersion,
+		Shell:         s.Config.Shell,
+		Flavor:        s.ExpandValue(s.Config.Kubernetes.HelperImageFlavor),
+		ProxyExec:     s.Config.IsProxyExec(),
+		DisableUmask:  s.Build.IsFeatureFlagOn(featureflags.DisableUmaskForKubernetesExecutor),
 	}
 
 	return helperimage.Get(common.AppVersion.Version, config)
 }
 
-func (s *executor) retrieveHelperImageConfig() helperimage.Config {
-	cfg := helperimage.Config{
-		OSType:       helperimage.OSTypeLinux,
-		Architecture: "amd64",
-		Shell:        s.Config.Shell,
-		Flavor:       s.ExpandValue(s.Config.Kubernetes.HelperImageFlavor),
-		ProxyExec:    s.Config.IsProxyExec(),
-		DisableUmask: s.Build.IsFeatureFlagOn(featureflags.DisableUmaskForKubernetesExecutor),
+// getImagePlatform determines the target OS, architecture, and kernel version for container images.
+// Priority (highest to lowest):
+// 1. Explicit platform override (e.g., from executor_opts.kubernetes.platform)
+// 2. Node selector overwrites from job variables (KUBERNETES_NODE_SELECTOR_*)
+// 3. Node selector from runner config (kubernetes.io/arch, kubernetes.io/os, node.kubernetes.io/windows-build)
+// 4. Runner's platform when HelperImageAutosetArchAndOS is enabled
+// 5. Default to linux/amd64
+//
+// The platformOverride parameter accepts "os/arch" format (e.g., "linux/arm64").
+func (s *executor) getImagePlatform(platformOverride string) (os, arch, kernelVersion string) {
+	os, arch = helperimage.OSTypeLinux, "amd64"
+
+	// Use runner's platform if HelperImageAutosetArchAndOS is enabled
+	if s.Config.Kubernetes.HelperImageAutosetArchAndOS {
+		os, arch, kernelVersion = s.getRunnerPlatform()
 	}
 
-	if !s.Config.Kubernetes.HelperImageAutosetArchAndOS {
-		return cfg
+	// Override with node selector from runner config
+	os, arch, kernelVersion = applyNodeSelectorPlatform(
+		s.Config.Kubernetes.NodeSelector, os, arch, kernelVersion)
+
+	// Override with node selector overwrites from job variables
+	os, arch, kernelVersion = applyNodeSelectorPlatform(
+		s.configurationOverwrites.nodeSelector, os, arch, kernelVersion)
+
+	// Explicit platform override takes highest priority
+	if platformOverride != "" {
+		if parts := strings.SplitN(platformOverride, "/", 2); len(parts) == 2 {
+			os, arch = parts[0], parts[1]
+		}
 	}
 
-	cfg.Architecture = common.AppVersion.Architecture
-	if helperimage.OSTypeWindows == common.AppVersion.OS {
-		cfg.OSType = helperimage.OSTypeWindows
-		cfg.KernelVersion = s.windowsKernelVersion()
-	}
+	return os, arch, kernelVersion
+}
 
-	return cfg
+func (s *executor) getRunnerPlatform() (os, arch, kernelVersion string) {
+	os, arch = helperimage.OSTypeLinux, common.AppVersion.Architecture
+	if common.AppVersion.OS == helperimage.OSTypeWindows {
+		os = helperimage.OSTypeWindows
+		kernelVersion = s.windowsKernelVersion()
+	}
+	return os, arch, kernelVersion
+}
+
+func applyNodeSelectorPlatform(nodeSelector map[string]string, os, arch, kernelVersion string) (string, string, string) {
+	if nodeSelector == nil {
+		return os, arch, kernelVersion
+	}
+	if v := nodeSelector[api.LabelOSStable]; v != "" {
+		os = v
+	}
+	if v := nodeSelector[api.LabelArchStable]; v != "" {
+		arch = v
+	}
+	if v := nodeSelector[nodeSelectorWindowsBuildLabel]; v != "" {
+		kernelVersion = v
+	}
+	return os, arch, kernelVersion
 }
 
 func (s *executor) Run(cmd common.ExecutorCommand) error {
@@ -2336,10 +2368,23 @@ func (s *executor) preparePodServices() ([]api.Container, error) {
 			s.Config.Kubernetes.ServiceContainerSecurityContext,
 		)
 
+		// If image inspection for health checks is enabled, inspect the
+		// image now, cache the exposed ports, and pin the image reference
+		// to the manifest digest we just saw. This is what the kubelet will
+		// pull, eliminating any TOCTOU drift (e.g. a mutable tag being
+		// repointed between inspection and pull).
+		image := service.Name
+		if s.Build.IsFeatureFlagOn(featureflags.K8sHealthCheckInspectImagePorts) &&
+			s.getCachedServicePorts(name) == nil {
+			if pinned := s.inspectServiceImage(s.Context, name, service); pinned != "" {
+				image = pinned
+			}
+		}
+
 		var err error
 		podServices[i], err = s.buildContainer(containerBuildOpts{
 			name:               name,
-			image:              service.Name,
+			image:              image,
 			imageDefinition:    *service,
 			isServiceContainer: true,
 			requests:           s.configurationOverwrites.getServiceResourceRequests(name),
@@ -3493,31 +3538,146 @@ func IsKubernetesPodContainerError(err error) bool {
 }
 
 // Use 'gitlab-runner check-health' to wait until any/all configured services are healthy.
+// NOTE: Unlike the Docker executor, there is no WaitForServicesTimeout configuration.
+// The health check will continue indefinitely until either:
+//   - All services become healthy, OR
+//   - The build context is cancelled (e.g., job timeout)
 func (s *executor) waitForServices(ctx context.Context) error {
-	portArgs := ""
-	for _, name := range s.options.getSortedServiceNames() {
-		service := s.options.Services[name]
-		port := service.Variables.Get("HEALTHCHECK_TCP_PORT")
-		if port == "" {
-			continue
-		}
-		portArgs += fmt.Sprintf("--port '%s' ", port)
-	}
-	if portArgs == "" {
-		return nil
-	}
-	command := "gitlab-runner-helper health-check " + portArgs
-
-	var err error
-	if s.Build.IsFeatureFlagOn(featureflags.UseLegacyKubernetesExecutionStrategy) {
-		err = s.setupPodLegacy(ctx)
-	} else {
-		err = s.ensurePodsConfigured(ctx)
-	}
+	args, err := s.buildHealthCheckArgs()
 	if err != nil {
 		return err
 	}
+	if args == nil {
+		return nil
+	}
 
+	if err := s.ensurePodsReady(ctx); err != nil {
+		return err
+	}
+
+	return s.runHealthCheck(ctx, args)
+}
+
+func (s *executor) buildHealthCheckArgs() ([]string, error) {
+	args := []string{"gitlab-runner-helper", "health-check"}
+	hasHealthChecks := false
+
+	for _, name := range s.options.getSortedServiceNames() {
+		ports, err := s.getServiceHealthCheckPorts(name)
+		if err != nil {
+			return nil, err
+		}
+		if len(ports) > 0 {
+			args = append(args, "--port-group", strings.Join(ports, ","))
+			hasHealthChecks = true
+		}
+	}
+
+	if !hasHealthChecks {
+		return nil, nil
+	}
+	return args, nil
+}
+
+func (s *executor) getServiceHealthCheckPorts(name string) ([]string, error) {
+	service := s.options.Services[name]
+
+	// Check if explicit HEALTHCHECK_TCP_PORT is set
+	if port := service.Variables.Get("HEALTHCHECK_TCP_PORT"); port != "" {
+		if _, err := strconv.ParseUint(port, 10, 16); err != nil {
+			return nil, fmt.Errorf("invalid HEALTHCHECK_TCP_PORT value %q for service %s: %w", port, name, err)
+		}
+		return []string{port}, nil
+	}
+
+	// Use ports from service definition if available
+	if len(service.Ports) > 0 {
+		var ports []string
+		for _, p := range service.Ports {
+			ports = append(ports, strconv.Itoa(p.Number))
+		}
+		return ports, nil
+	}
+
+	// If feature flag is enabled, use ports discovered by inspecting the
+	// service image. Inspection happens eagerly, before the pod is created,
+	// in preparePodServices. That both caches the ports and pins the image
+	// to a manifest digest, so gitlab-runner and the kubelet agree on
+	// exactly which image is running.
+	if s.Build.IsFeatureFlagOn(featureflags.K8sHealthCheckInspectImagePorts) {
+		return s.getCachedServicePorts(name), nil
+	}
+
+	return nil, nil
+}
+
+func (s *executor) getCachedServicePorts(name string) []string {
+	if s.serviceInspectionCache == nil {
+		return nil
+	}
+	entry, ok := s.serviceInspectionCache[name]
+	if !ok {
+		return nil
+	}
+	return entry.ports
+}
+
+// inspectServiceImage inspects the service's image and, on success, caches
+// the exposed ports and returns the image reference pinned to the manifest
+// digest that was observed. When inspection fails the job must not be
+// blocked: the original (unpinned) reference is returned by the caller and
+// no ports are cached, which means the health check falls back to no-op for
+// this service (same behaviour as before this feature flag existed).
+func (s *executor) inspectServiceImage(ctx context.Context, name string, service *spec.Image) string {
+	authConfigs, err := getAuthConfigs(s.Build, &s.BuildLogger)
+	if err != nil {
+		s.BuildLogger.Warningln("Failed to get auth configs for image inspection:", err)
+		return ""
+	}
+
+	os, arch, _ := s.getImagePlatform(service.ExecutorOptions.Kubernetes.Platform)
+	inspector := newImageInspector(authConfigs, os, arch)
+	s.BuildLogger.Debugln("Inspecting service image:", service.Name)
+
+	result, err := inspector.Inspect(ctx, service.Name)
+	if err != nil {
+		s.BuildLogger.Warningln("Failed to inspect service image:", err)
+		return ""
+	}
+
+	var portStrings []string
+	for _, p := range result.Ports {
+		portStrings = append(portStrings, strconv.Itoa(p))
+	}
+
+	if s.serviceInspectionCache == nil {
+		s.serviceInspectionCache = map[string]*serviceInspection{}
+	}
+	s.serviceInspectionCache[name] = &serviceInspection{ports: portStrings}
+
+	if len(portStrings) > 0 {
+		s.BuildLogger.Println("Discovered exposed ports from image", service.Name+":", portStrings)
+	} else {
+		s.BuildLogger.Debugln("No exposed ports found in image:", service.Name)
+	}
+
+	if result.PinnedReference != "" && result.PinnedReference != service.Name {
+		s.BuildLogger.Println(
+			"Pinning service image to inspected digest:",
+			service.Name, "->", result.PinnedReference,
+		)
+	}
+	return result.PinnedReference
+}
+
+func (s *executor) ensurePodsReady(ctx context.Context) error {
+	if s.Build.IsFeatureFlagOn(featureflags.UseLegacyKubernetesExecutionStrategy) {
+		return s.setupPodLegacy(ctx)
+	}
+	return s.ensurePodsConfigured(ctx)
+}
+
+func (s *executor) runHealthCheck(ctx context.Context, args []string) error {
 	podStatusCh := s.watchPodStatus(ctx, &podContainerStatusChecker{})
 
 	stdout, stderr := s.getExecutorIoWriters()
@@ -3525,21 +3685,19 @@ func (s *executor) waitForServices(ctx context.Context) error {
 	defer stderr.Close()
 
 	select {
-	case err := <-s.runInContainerWithExec(ctx, helperContainerName, s.BuildShell.DockerCommand, command, stdout, stderr):
+	case err := <-s.runInContainerWithExec(ctx, helperContainerName, args, "", stdout, stderr):
 		s.BuildLogger.Debugln(fmt.Sprintf("Container helper exited with error: %v", err))
 		var exitError exec.CodeExitError
 		if err != nil && errors.As(err, &exitError) {
 			return &common.BuildError{Inner: err, ExitCode: common.NormalizeExitCode(exitError.ExitStatus())}
 		}
+		return err
 	case err := <-podStatusCh:
 		s.BuildLogger.Println("Health check aborted due to error: ", err.Error())
 		return err
-
 	case <-ctx.Done():
 		return fmt.Errorf("health check aborted")
 	}
-
-	return nil
 }
 
 func (s *executor) getExecutorIoWriters() (io.WriteCloser, io.WriteCloser) {
