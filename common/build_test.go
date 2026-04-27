@@ -4817,12 +4817,12 @@ func Test_wrapStepStageErr(t *testing.T) {
 			}),
 			expectedReason: UnknownFailure,
 		},
-		"client status error with ErrorCancelled leaves reason unset": {
+		"client status error with ErrorCancelled maps to JobCanceled": {
 			err: fmt.Errorf("executing steps request: %w", &steps.ClientStatusError{
 				Status: client.Status{State: client.StateCancelled, ErrorKind: client.ErrorCancelled},
 				Err:    errors.New("cancelled"),
 			}),
-			expectedReason: "",
+			expectedReason: JobCanceled,
 		},
 		"plain error": {
 			err:            fmt.Errorf("executing steps request: %w", errors.New("something broke")),
