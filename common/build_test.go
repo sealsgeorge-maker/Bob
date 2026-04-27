@@ -592,6 +592,117 @@ func TestGetSourcesRunFailure(t *testing.T) {
 	assert.EqualError(t, err, "build fail")
 }
 
+// stageSkipperExecutor wraps a *MockExecutor and reports a fixed set of stages
+// to skip via the StageSkipper capability. It is used to drive executePrepareScripts
+// through the public Build.Run entry point.
+type stageSkipperExecutor struct {
+	*MockExecutor
+	skip map[BuildStage]bool
+}
+
+func (s *stageSkipperExecutor) ShouldSkipStage(stage BuildStage) (bool, string) {
+	if s.skip[stage] {
+		return true, "test reason"
+	}
+	return false, ""
+}
+
+// TestExecutePrepareScripts_StageSkipper_SkipsGetSources verifies that an
+// executor implementing StageSkipper and returning true for BuildStageGetSources
+// causes the build pipeline to skip the GetSources stage entirely. The
+// MockExecutor would fail the test if Run is called with BuildStageGetSources
+// without a registered expectation.
+func TestExecutePrepareScripts_StageSkipper_SkipsGetSources(t *testing.T) {
+	mockExec := NewMockExecutor(t)
+	provider := NewMockExecutorProvider(t)
+	provider.On("GetFeatures", mock.Anything).Return(nil).Once()
+
+	skipper := &stageSkipperExecutor{
+		MockExecutor: mockExec,
+		skip:         map[BuildStage]bool{BuildStageGetSources: true},
+	}
+	provider.On("Create").Return(skipper).Once()
+
+	mockExec.On("Prepare", mock.Anything).Return(nil).Once()
+	mockExec.On("Finish", nil).Once()
+	mockExec.On("Cleanup").Once()
+
+	mockExec.On("Shell").Return(&ShellScriptInfo{Shell: "script-shell"})
+	mockExec.On("Run", matchBuildStage(BuildStagePrepare)).Return(nil).Once()
+	// NOTE: no expectation for BuildStageGetSources or BuildStageClearWorktree.
+	mockExec.On("Run", matchBuildStage(BuildStageRestoreCache)).Return(nil).Once()
+	mockExec.On("Run", matchBuildStage(BuildStageDownloadArtifacts)).Return(nil).Once()
+	mockExec.On("Run", matchBuildStage("step_script")).Return(nil).Once()
+	mockExec.On("Run", matchBuildStage(BuildStageAfterScript)).Return(nil).Once()
+	mockExec.On("Run", matchBuildStage(BuildStageArchiveOnSuccessCache)).Return(nil).Once()
+	mockExec.On("Run", matchBuildStage(BuildStageUploadOnSuccessArtifacts)).Return(nil).Once()
+	mockExec.On("Run", matchBuildStage(BuildStageCleanup)).Return(nil).Once()
+
+	build := registerExecutorWithSuccessfulBuild(t, provider, new(RunnerConfig))
+	err := build.Run(&Config{}, &Trace{Writer: os.Stdout})
+	assert.NoError(t, err)
+}
+
+// TestExecutePrepareScripts_NoStageSkipper_RunsGetSources verifies that an
+// executor that does NOT implement StageSkipper runs the standard pipeline,
+// i.e. BuildStageGetSources is executed. This locks in the no-behavior-change
+// guarantee for executors that don't opt in to the new capability.
+func TestExecutePrepareScripts_NoStageSkipper_RunsGetSources(t *testing.T) {
+	provider := setupSuccessfulMockExecutor(t, func(options ExecutorPrepareOptions) error {
+		return nil
+	})
+	build := registerExecutorWithSuccessfulBuild(t, provider, new(RunnerConfig))
+	err := build.Run(&Config{}, &Trace{Writer: os.Stdout})
+	assert.NoError(t, err)
+}
+
+// TestExecuteStage_StageSkipper_SkipsAndDoesNotFireCallbacks exercises
+// executeStage directly with a skipping executor. It asserts that:
+//   - The skip short-circuits before any executor work, so Run is never called.
+//   - Neither OnBuildStageStartFn nor OnBuildStageEndFn fire — skipped stages
+//     produce zero events so telemetry stays honest.
+//   - The supplied reason is logged.
+func TestExecuteStage_StageSkipper_SkipsAndDoesNotFireCallbacks(t *testing.T) {
+	logger, hook := test.NewNullLogger()
+
+	mockExec := NewMockExecutor(t)
+	skipper := &stageSkipperExecutor{
+		MockExecutor: mockExec,
+		skip:         map[BuildStage]bool{BuildStageGetSources: true},
+	}
+
+	build := &Build{
+		Runner: &RunnerConfig{
+			RunnerCredentials: RunnerCredentials{
+				Logger: logger,
+			},
+		},
+	}
+
+	startCalls := 0
+	endCalls := 0
+	build.OnBuildStageStartFn = func(stage BuildStage) { startCalls++ }
+	build.OnBuildStageEndFn = func(stage BuildStage) { endCalls++ }
+
+	err := build.executeStage(context.Background(), BuildStageGetSources, skipper)
+	assert.NoError(t, err)
+
+	// Run must not have been called for the skipped stage. testify's mock
+	// will fail the test on Cleanup if any unexpected Run call occurred —
+	// we did not register a Run expectation, so absence is enforced.
+	assert.Equal(t, 0, startCalls, "OnBuildStageStartFn must not fire for skipped stages")
+	assert.Equal(t, 0, endCalls, "OnBuildStageEndFn must not fire for skipped stages")
+
+	var found bool
+	for _, e := range hook.AllEntries() {
+		if strings.Contains(e.Message, "test reason") {
+			found = true
+			break
+		}
+	}
+	assert.True(t, found, "expected reason to be logged, got entries: %v", hook.AllEntries())
+}
+
 func TestArtifactDownloadRunFailure(t *testing.T) {
 	executor, provider := setupMockExecutorAndProvider(t)
 	executor.On("Prepare", mock.Anything, mock.Anything, mock.Anything).
