@@ -946,7 +946,7 @@ func (mr *RunCommand) processRunner(id int, runner *common.RunnerConfig, runners
 	executorData, err := provider.Acquire(runner)
 	if err != nil {
 		// Release job request
-		mr.buildsHelper.releaseRequest(runner, false)
+		mr.buildsHelper.releaseRequest(runner, false, false)
 
 		return fmt.Errorf("failed to update executor: %w", err)
 	}
@@ -964,14 +964,27 @@ func (mr *RunCommand) processBuildOnRunner(
 	buildSession, sessionInfo, err := mr.createSession(provider)
 	if err != nil {
 		// Release job request
-		mr.buildsHelper.releaseRequest(runner, false)
+		mr.buildsHelper.releaseRequest(runner, false, false)
 		return err
 	}
 
+	// Install a retry tracker on the request context so the network retry
+	// layer can report back if any retries happened (429, 5xx, etc.). A
+	// request that only succeeded after retries is not evidence of server
+	// capacity, so the adaptive concurrency controller must not treat it as
+	// one.
+	//
+	// reqCtx is scoped specifically to this RequestJob call. Do not reuse it
+	// for post-pickup network calls (UpdateJob, PatchTrace, ProcessJob, etc.)
+	// because those would spuriously flip the retried flag and cause the
+	// controller to back off on retries that have nothing to do with the
+	// initial pickup signal.
+	reqCtx, retried := network.WithRetryTracker(context.Background())
+
 	// Receive a new build
-	trace, jobData, err := mr.requestJob(runner, sessionInfo)
+	trace, jobData, err := mr.requestJob(reqCtx, runner, sessionInfo)
 	// Release job request
-	mr.buildsHelper.releaseRequest(runner, jobData != nil)
+	mr.buildsHelper.releaseRequest(runner, jobData != nil, retried.Load())
 	if err != nil || jobData == nil {
 		return err
 	}
@@ -1111,10 +1124,11 @@ func (mr *RunCommand) createSession(provider common.ExecutorProvider) (*session.
 // requestJob will check if the runner can send another concurrent request to
 // GitLab, if not the return value is nil.
 func (mr *RunCommand) requestJob(
+	ctx context.Context,
 	runner *common.RunnerConfig,
 	sessionInfo *common.SessionInfo,
 ) (common.JobTrace, *spec.Job, error) {
-	jobData, healthy := mr.doJobRequest(context.Background(), runner, sessionInfo)
+	jobData, healthy := mr.doJobRequest(ctx, runner, sessionInfo)
 	mr.healthHelper.markHealth(runner, healthy)
 
 	if jobData == nil {

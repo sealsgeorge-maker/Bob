@@ -94,6 +94,19 @@ func (r *retryRequester) executeRequestWithRetries(req *http.Request, bo *backof
 			return nil, attempts, fmt.Errorf("couldn't execute %s against %s: %w", req.Method, req.URL, err)
 		}
 
+		// If the response itself is retriable (429, 5xx, etc.), signal to any
+		// attached tracker that this request was not a clean first-try
+		// success, regardless of whether we actually go on to retry. The
+		// server declined our initial attempt; the eventual outcome (success
+		// or exhausted retries) is not evidence of capacity. This is set
+		// before the maxAttempts check so the signal is robust even if
+		// maxAttempts is ever reduced to 1.
+		if shouldRetryRequest(resp) {
+			if t := retryTrackerFromContext(req.Context()); t != nil {
+				t.Store(true)
+			}
+		}
+
 		if !shouldRetryRequest(resp) || attempts >= r.maxAttempts {
 			success = true
 			return resp, attempts, nil
