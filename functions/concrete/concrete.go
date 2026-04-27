@@ -37,5 +37,8 @@ func Run(ctx context.Context, builtinCtx runner.BuiltinContext) error {
 		return err
 	}
 
-	return runner.Run(ctx)
+	cancelCtx, cancel := builtinCtx.ListenCancel(ctx)
+	defer cancel()
+
+	return runner.Run(cancelCtx)
 }
