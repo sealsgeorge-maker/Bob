@@ -96,3 +96,5 @@ func (s *Trace) SetSupportedFailureReasonMapper(f SupportedFailureReasonMapper) 
 func (s *Trace) IsStdout() bool {
 	return true
 }
+
+func (s *Trace) UploadEnvironmentKey(_ context.Context, _ string) error { return nil }
