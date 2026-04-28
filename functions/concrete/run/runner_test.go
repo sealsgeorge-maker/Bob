@@ -454,6 +454,7 @@ func TestSectionNames_MatchAbstractShell(t *testing.T) {
 			{ArtifactName: "a1", Paths: []string{"x"}, OnSuccess: true},
 		},
 	})
+	r.env.BaseURL = "https://gitlab.example.com"
 
 	_ = r.Run(t.Context())
 	out := runnerStdout(r)
@@ -485,6 +486,32 @@ func TestSectionNames_MatchAbstractShell(t *testing.T) {
 		assert.NotContains(t, out, ":"+name+"\r",
 			"legacy or wrong-state section %q should not be emitted", name)
 	}
+}
+
+// TestFinalize_EmptyBaseURLSkipsArtifactUpload mirrors abstract.go's
+// writeUploadArtifacts ErrSkipBuildStage guard: when there is no server
+// URL to upload to, the upload section must not be emitted at all rather
+// than invoking artifacts-uploader with --url "". The cache-archive
+// section is independent of BaseURL and should still emit.
+func TestFinalize_EmptyBaseURLSkipsArtifactUpload(t *testing.T) {
+	r := testRunner(t, &Config{
+		CacheArchive: []stages.CacheArchive{
+			{Key: "k1", Paths: []string{"x"}, OnSuccess: true},
+		},
+		ArtifactsArchive: []stages.ArtifactUpload{
+			{ArtifactName: "a1", Paths: []string{"x"}, OnSuccess: true},
+		},
+	})
+	// BaseURL deliberately left empty.
+
+	r.finalize(t.Context())
+	out := runnerStdout(r)
+
+	assert.NotContains(t, out, ":upload_artifacts_on_success\r",
+		"upload section must be skipped when BaseURL is empty")
+	assert.NotContains(t, out, ":upload_artifacts_on_failure\r")
+	assert.Contains(t, out, ":archive_cache\r",
+		"cache archive should still emit independent of BaseURL")
 }
 
 func TestSection_PropagatesError(t *testing.T) {
