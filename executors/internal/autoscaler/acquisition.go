@@ -295,13 +295,14 @@ func (ref *acquisitionRef) createTunneledDialer(
 // timeouts are distinguished from autoscaler-internal failures so that
 // Rails receives an accurate failure attribution.
 func buildErrorFromContextCause(cause error) *common.BuildError {
-	reason := common.RunnerSystemFailure
-	if errors.Is(cause, context.Canceled) {
-		reason = common.JobCanceled
-	} else if errors.Is(cause, context.DeadlineExceeded) {
-		reason = common.JobExecutionTimeout
+	switch {
+	case errors.Is(cause, context.Canceled):
+		return &common.BuildError{Inner: cause, FailureReason: common.JobCanceled}
+	case errors.Is(cause, context.DeadlineExceeded):
+		return &common.BuildError{Inner: cause, FailureReason: common.JobExecutionTimeout}
+	default:
+		return &common.BuildError{Inner: cause, FailureReason: common.RunnerSystemFailure}
 	}
-	return &common.BuildError{Inner: cause, FailureReason: reason}
 }
 
 type client struct {
