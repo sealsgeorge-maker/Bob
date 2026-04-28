@@ -97,7 +97,7 @@ var flags = []FeatureFlag{
 			"favor of `attach` to solve problems like " +
 			"[#4119](https://gitlab.com/gitlab-org/gitlab-runner/-/issues/4119). " +
 			"This feature flag requires the Service Account to have specific permissions. " +
-			"See [configure runner API permissions](../executors/kubernetes/_index.md#configure-runner-api-permissions).",
+			"For more information, see [configure runner API permissions](../executors/kubernetes/_index.md#configure-runner-api-permissions).",
 	},
 	{
 		Name:            UseDirectDownload,
