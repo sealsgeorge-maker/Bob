@@ -98,7 +98,6 @@ type PausePodManager struct {
 	lastHeartbeat       time.Time
 	stopCh              chan struct{}
 	stopped             bool
-	ImagePullSecrets    []api.LocalObjectReference
 }
 
 // NewPausePodManager creates a new pause pod manager.
