@@ -867,6 +867,7 @@ type KubernetesVolumes struct {
 	Secrets    []KubernetesSecret    `toml:"secret" json:",omitempty" description:"The secret maps which will be mounted"`
 	EmptyDirs  []KubernetesEmptyDir  `toml:"empty_dir" json:",omitempty" description:"The empty dirs which will be mounted"`
 	CSIs       []KubernetesCSI       `toml:"csi" json:",omitempty" description:"The CSI volumes which will be mounted"`
+	NFSVolumes []KubernetesNFS       `toml:"nfs" json:",omitempty" description:"The NSF volumes which will be mounted"`
 }
 
 type KubernetesConfigMap struct {
@@ -919,6 +920,59 @@ type KubernetesCSI struct {
 	FSType           string            `toml:"fs_type" description:"Filesystem type to mount. If not provided, the empty value is passed to the associated CSI driver which will determine the default filesystem to apply."`
 	ReadOnly         bool              `toml:"read_only,omitempty" description:"If this volume should be mounted read only"`
 	VolumeAttributes map[string]string `toml:"volume_attributes,omitempty" json:",omitempty" description:"Key-value pair mapping for attributes of the CSI volume."`
+}
+
+type KubernetesNFS struct {
+	Name      string `toml:"name" json:"name" description:"The name of the NFS volume and volumeMount to use"`
+	MountPath string `toml:"mount_path" description:"Path where volume should be mounted inside of container"`
+	SubPath   string `toml:"sub_path,omitempty" description:"The sub-path of the volume to mount (defaults to volume root)"`
+	Server    string `toml:"server" description:"The NFS server that should be mounted"`
+	Path      string `toml:"path" description:"The path of the NFS share to mount"`
+	ReadOnly  bool   `toml:"read_only,omitempty" description:"If this volume should be mounted read only"`
+}
+
+func (n *KubernetesNFS) UnmarshalTOML(data any) error {
+	m, ok := data.(map[string]interface{})
+	if !ok {
+		return fmt.Errorf("nfs volume: expected a table, got %T", data)
+	}
+
+	if v, ok := m["name"].(string); ok {
+		n.Name = v
+	}
+	if v, ok := m["mount_path"].(string); ok {
+		n.MountPath = v
+	}
+	if v, ok := m["sub_path"].(string); ok {
+		n.SubPath = v
+	}
+	if v, ok := m["server"].(string); ok {
+		n.Server = v
+	}
+	if v, ok := m["path"].(string); ok {
+		n.Path = v
+	}
+	if v, ok := m["read_only"].(bool); ok {
+		n.ReadOnly = v
+	}
+
+	var missing []string
+	if n.Name == "" {
+		missing = append(missing, "name")
+	}
+	if n.MountPath == "" {
+		missing = append(missing, "mount_path")
+	}
+	if n.Server == "" {
+		missing = append(missing, "server")
+	}
+	if n.Path == "" {
+		missing = append(missing, "path")
+	}
+	if len(missing) > 0 {
+		return fmt.Errorf("nfs volume: missing required fields: %s", strings.Join(missing, ", "))
+	}
+	return nil
 }
 
 type KubernetesSeccompProfile struct {
@@ -1353,6 +1407,7 @@ func (a ArtifactConfig) GetResponseHeaderTimeout() time.Duration {
 	return *a.ResponseHeaderTimeout
 }
 
+// RunnerSettings contains the configuration fields for a runner worker.
 type RunnerSettings struct {
 	Labels Labels `toml:"labels,omitempty" json:"labels,omitempty" description:"Custom labels for the runner worker. Duplicate keys will override any global defaults in this scope."`
 
@@ -1371,7 +1426,8 @@ type RunnerSettings struct {
 	PreBuildScript  string `toml:"pre_build_script,omitempty" json:"pre_build_script" long:"pre-build-script" env:"RUNNER_PRE_BUILD_SCRIPT" description:"Runner-specific command script executed just before build executes"`
 	PostBuildScript string `toml:"post_build_script,omitempty" json:"post_build_script" long:"post-build-script" env:"RUNNER_POST_BUILD_SCRIPT" description:"Runner-specific command script executed just after build executes"`
 
-	DebugTraceDisabled bool `toml:"debug_trace_disabled,omitempty" json:"debug_trace_disabled" long:"debug-trace-disabled" env:"RUNNER_DEBUG_TRACE_DISABLED" description:"When set to true Runner will disable the possibility of using the CI_DEBUG_TRACE feature"`
+	PrepareTimeout     *time.Duration `toml:"prepare_timeout,omitempty" json:"prepare_timeout,omitempty" long:"prepare-timeout" env:"RUNNER_PREPARE_TIMEOUT" description:"Timeout for the prepare stage of a job. Accepts duration strings like \"30s\" and \"1h30m\". Must not exceed the job timeout. Defaults to the job timeout."`
+	DebugTraceDisabled bool           `toml:"debug_trace_disabled,omitempty" json:"debug_trace_disabled" long:"debug-trace-disabled" env:"RUNNER_DEBUG_TRACE_DISABLED" description:"When set to true Runner will disable the possibility of using the CI_DEBUG_TRACE feature"`
 
 	SafeDirectoryCheckout *bool `toml:"safe_directory_checkout,omitempty" json:"safe_directory_checkout,omitempty" long:"safe-directory-checkout" env:"RUNNER_SAFE_DIRECTORY_CHECKOUT" description:"When set to true, Git global configuration will get a safe.directory directive pointing the job's working directory'"`
 	CleanGitConfig        *bool `toml:"clean_git_config,omitempty" json:"clean_git_config,omitempty" long:"clean-git-config" env:"RUNNER_CLEAN_GIT_CONFIG" description:"Clean git configuration before and after the build. Defaults to true, except the shell executor is used or the git strategy is \"none\""`
@@ -1415,6 +1471,8 @@ type RunnerSettings struct {
 	labels Labels
 }
 
+// RunnerConfig is the complete runtime representation of a runner worker,
+// loaded from one [[runners]] entry in config.toml.
 type RunnerConfig struct {
 	Name                string `toml:"name" json:"name" short:"name" long:"description" env:"RUNNER_NAME" description:"Runner name"`
 	Limit               int    `toml:"limit,omitzero" json:"limit" long:"limit" env:"RUNNER_LIMIT" description:"Maximum number of builds processed by this runner"`

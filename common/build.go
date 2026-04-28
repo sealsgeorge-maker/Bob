@@ -341,6 +341,10 @@ func (b *Build) ProjectRealUniqueName() string {
 	return "runner-" + hex.EncodeToString(sum[:byteLen])
 }
 
+func (b *Build) GetNetworkName() string {
+	return b.ProjectUniqueShortName()
+}
+
 func (b *Build) ProjectSlug() (string, error) {
 	url, err := url.Parse(b.GitInfo.RepoURL)
 	if err != nil {
@@ -503,6 +507,7 @@ func (b *Build) executeStepStage(ctx context.Context, connector steps.Connector,
 			// - provides its own timestamps and mask its own secrets
 			// for now though, we wrap its logs providing this, and treat everything as stdout
 			stdout := b.logger.Stream(buildlogger.StreamWorkLevel, buildlogger.Stdout)
+			defer stdout.Close()
 
 			info := steps.JobInfo{
 				ID:         b.ID,
@@ -529,13 +534,22 @@ func wrapStepStageErr(err error) error {
 
 	berr := &BuildError{Inner: err}
 
+	// Classify step-runner internal failures (gRPC handler panics and
+	// ErrorInternal job statuses) as ScriptFailure rather than
+	// RunnerSystemFailure: a malicious job could deliberately trigger either
+	// path to forge a RunnerSystemFailure and evade job-failure accounting.
+	var cierr *steps.ClientInternalError
+	if errors.As(err, &cierr) {
+		berr.FailureReason = ScriptFailure
+	}
+
 	var cserr *steps.ClientStatusError
 	if errors.As(err, &cserr) {
-		switch cserr.Status.State {
-		case client.StateUnspecified:
-			berr.FailureReason = UnknownFailure
-		case client.StateFailure:
+		switch cserr.Status.ErrorKind {
+		case client.ErrorInternal, client.ErrorStepFailure:
 			berr.FailureReason = ScriptFailure
+		case client.ErrorUnknown:
+			berr.FailureReason = UnknownFailure
 		}
 	}
 
@@ -1012,6 +1026,32 @@ func (b *Build) GetBuildTimeout() time.Duration {
 	return time.Duration(buildTimeout) * time.Second
 }
 
+// GetPrepareTimeout returns the timeout for the prepare stage.
+// If prepare_timeout is not set or invalid, it defaults to the build timeout.
+func (b *Build) GetPrepareTimeout() time.Duration {
+	buildTimeout := b.GetBuildTimeout()
+
+	if b.Runner == nil || b.Runner.PrepareTimeout == nil {
+		return buildTimeout
+	}
+
+	prepareTimeout := *b.Runner.PrepareTimeout
+
+	if prepareTimeout <= 0 {
+		b.Log().Warningf("prepare_timeout (%s) must be greater than 0; using job timeout (%s)",
+			prepareTimeout, buildTimeout)
+		return buildTimeout
+	}
+
+	if prepareTimeout > buildTimeout {
+		b.Log().Warningf("prepare_timeout (%s) exceeds job timeout (%s); using job timeout",
+			prepareTimeout, buildTimeout)
+		return buildTimeout
+	}
+
+	return prepareTimeout
+}
+
 func (b *Build) handleError(err error) error {
 	state, err := b.runtimeStateAndError(err)
 	b.setCurrentState(state)
@@ -1216,7 +1256,7 @@ func (b *Build) waitForTerminal(ctx context.Context, timeout time.Duration) erro
 	}
 }
 
-// getTerminalTimeout checks if the the job timeout comes before the
+// getTerminalTimeout checks if the job timeout comes before the
 // configured terminal timeout.
 func (b *Build) getTerminalTimeout(ctx context.Context, timeout time.Duration) time.Duration {
 	expiryTime, _ := ctx.Deadline()
@@ -1708,6 +1748,13 @@ func (b *Build) getBaseVariablesAfterJob() spec.Variables {
 	variables = append(variables, spec.Variable{
 		Key: spec.TempProjectDirVariableKey, Value: b.TmpProjectDir(), Public: true, Internal: true,
 	})
+
+	if b.IsFeatureFlagOn(featureflags.NetworkPerBuild) {
+		variables = append(
+			variables,
+			spec.Variable{Key: "CI_BUILD_NETWORK_NAME", Value: b.ProjectUniqueShortName(), Public: true, Internal: true, File: false},
+		)
+	}
 
 	return variables
 }
