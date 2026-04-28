@@ -252,6 +252,20 @@ func (b *Build) CurrentState() BuildRuntimeState {
 	return b.currentState
 }
 
+func (b *Build) ShouldSuspend() bool {
+	if !b.IsFeatureFlagOn(featureflags.SuspendableEnvironments) {
+		return false
+	}
+	switch b.CurrentState() {
+	case BuildRunRuntimeSuccess:
+		return b.Job.SuspendOptions.SuspendOnSuccess
+	case BuildRunRuntimeFailed:
+		return b.Job.SuspendOptions.SuspendOnFailure
+	default:
+		return false
+	}
+}
+
 func (b *Build) FailureReason() spec.JobFailureReason {
 	return b.failureReason
 }
@@ -580,6 +594,17 @@ func wrapStepStageErr(err error) error {
 
 //nolint:gocognit
 func (b *Build) executeStage(ctx context.Context, buildStage BuildStage, executor Executor) error {
+	if s, ok := executor.(StageSkipper); ok {
+		if skip, reason := s.ShouldSkipStage(buildStage); skip {
+			if reason != "" {
+				b.Log().Infof("Skipping stage %s: %s", buildStage, reason)
+			} else {
+				b.Log().Infof("Skipping stage %s", buildStage)
+			}
+			return nil
+		}
+	}
+
 	if connector, ok := executor.(steps.Connector); b.UseNativeSteps() && ok {
 		if handled, steps := stepDispatch(b, executor, buildStage); handled {
 			b.markStepDispatchedInScript()
@@ -1431,6 +1456,23 @@ func (b *Build) Run(globalConfig *Config, trace JobTrace) (err error) {
 	err = b.run(ctx, trace, executor)
 	if errWait := b.waitForTerminal(ctx, globalConfig.SessionServer.GetSessionTimeout()); errWait != nil {
 		b.Log().WithError(errWait).Debug("Stopped waiting for terminal")
+	}
+	if b.ShouldSuspend() {
+		if se, ok := executor.(SuspendableExecutor); ok {
+			suspendCtx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+			fields, suspendErr := se.Suspend(suspendCtx)
+			cancel()
+			if suspendErr != nil {
+				b.logger.Warningln("Suspend failed:", suspendErr.Error())
+			} else {
+				envKey := EnvironmentKey{
+					RunnerID: b.Runner.ID,
+					SystemID: b.Runner.GetSystemID(),
+					Fields:   fields,
+				}
+				b.logger.Infoln("Job environment suspended:", envKey.String())
+			}
+		}
 	}
 	executor.Finish(err)
 
