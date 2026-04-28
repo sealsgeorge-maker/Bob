@@ -745,6 +745,13 @@ func (b *Build) executeScript(ctx context.Context, trace JobTrace, executor Exec
 			return err
 		}
 
+		// Concrete dispatches the whole job through step-runner; record it
+		// as the "steps" execution mode so jobs flowing through this path
+		// show up in the gitlab_runner_job_execution_mode_total counter
+		// and in trace.Fail data sent to GitLab.
+		b.markStepDispatchedInScript()
+		defer b.OnJobExecutionModeDispatchedFn.Call(b.DispatchedJobExecutionMode(), b.Runner.Executor)
+
 		//nolint:errcheck
 		err = b.executeStepStage(ctx, executor.(steps.Connector), "concrete", concreteSteps)
 
