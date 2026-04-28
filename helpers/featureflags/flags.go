@@ -58,6 +58,7 @@ const (
 	UseParallelCacheTransfer             string = "FF_USE_PARALLEL_CACHE_TRANSFER"
 	UseParallelArtifactTransfer          string = "FF_USE_PARALLEL_ARTIFACT_TRANSFER"
 	UseConcrete                          string = "FF_CONCRETE"
+	SuspendableEnvironments              string = "FF_SUSPENDABLE_ENVIRONMENTS"
 )
 
 type FeatureFlag struct {
@@ -475,6 +476,12 @@ var flags = []FeatureFlag{
 		DefaultValue: false,
 		Deprecated:   false,
 		Description:  "When enabled, traditional script execution is migrated to and executed with the step-runner.",
+	},
+	{
+		Name:         SuspendableEnvironments,
+		DefaultValue: false,
+		// ToBeRemovedWith will be set when the feature graduates from beta
+		Description: "Enable suspend/resume capability for job environments. When enabled, jobs with suspend_on_success or suspend_on_failure set in build.options will preserve the instance state across sessions.",
 	},
 }
 
