@@ -1407,14 +1407,33 @@ func (a ArtifactConfig) GetResponseHeaderTimeout() time.Duration {
 	return *a.ResponseHeaderTimeout
 }
 
+// GitCredentialMode controls how GitLab Runner provides the CI job token to git.
+//
+//   - GitCredentialModeEmbed (default): the token is embedded in the remote URL
+//     and in url.<base>.insteadOf rewrites. Backwards compatible behaviour.
+//   - GitCredentialModeHelper: the token is never embedded; instead the runner
+//     installs a git credential.helper that reads CI_JOB_TOKEN from the
+//     environment on demand. This is the same behaviour previously gated
+//     behind FF_GIT_URLS_WITHOUT_TOKENS and is the recommended mode for
+//     workloads where the job script needs to use a different token (e.g.
+//     Duo Agent Platform OAuth tokens) without fighting runner-managed
+//     insteadOf rules. See gitlab-org/gitlab#593467.
+type GitCredentialMode string
+
+const (
+	GitCredentialModeEmbed  GitCredentialMode = "embed"
+	GitCredentialModeHelper GitCredentialMode = "helper"
+)
+
 // RunnerSettings contains the configuration fields for a runner worker.
 type RunnerSettings struct {
 	Labels Labels `toml:"labels,omitempty" json:"labels,omitempty" description:"Custom labels for the runner worker. Duplicate keys will override any global defaults in this scope."`
 
-	Executor  string `toml:"executor" json:"executor" long:"executor" env:"RUNNER_EXECUTOR" required:"true" description:"Select executor, eg. shell, docker, etc."`
-	BuildsDir string `toml:"builds_dir,omitempty" json:"builds_dir" long:"builds-dir" env:"RUNNER_BUILDS_DIR" description:"Directory where builds are stored"`
-	CacheDir  string `toml:"cache_dir,omitempty" json:"cache_dir" long:"cache-dir" env:"RUNNER_CACHE_DIR" description:"Directory where build cache is stored"`
-	CloneURL  string `toml:"clone_url,omitempty" json:"clone_url" long:"clone-url" env:"CLONE_URL" description:"Overwrite the default URL used to clone or fetch the git ref"`
+	Executor          string            `toml:"executor" json:"executor" long:"executor" env:"RUNNER_EXECUTOR" required:"true" description:"Select executor, eg. shell, docker, etc."`
+	BuildsDir         string            `toml:"builds_dir,omitempty" json:"builds_dir" long:"builds-dir" env:"RUNNER_BUILDS_DIR" description:"Directory where builds are stored"`
+	CacheDir          string            `toml:"cache_dir,omitempty" json:"cache_dir" long:"cache-dir" env:"RUNNER_CACHE_DIR" description:"Directory where build cache is stored"`
+	CloneURL          string            `toml:"clone_url,omitempty" json:"clone_url" long:"clone-url" env:"CLONE_URL" description:"Overwrite the default URL used to clone or fetch the git ref"`
+	GitCredentialMode GitCredentialMode `toml:"git_credential_mode,omitempty" json:"git_credential_mode,omitempty" long:"git-credential-mode" env:"RUNNER_GIT_CREDENTIAL_MODE" description:"How to provide the CI job token to git: 'embed' (default, embed token in URLs) or 'helper' (use a git credential helper, never embed the token). Can be overridden per-job with the GIT_CREDENTIAL_MODE CI variable. Replaces FF_GIT_URLS_WITHOUT_TOKENS."`
 
 	Environment []string `toml:"environment,omitempty" json:"environment,omitempty" long:"env" env:"RUNNER_ENV" description:"Custom environment variables injected to build environment"`
 

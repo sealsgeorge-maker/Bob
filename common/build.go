@@ -1889,7 +1889,7 @@ func (b *Build) withUrlHelper() *url_helpers.GitAuthHelper {
 			SSHHost: vars.Value("CI_SERVER_SHELL_SSH_HOST"),
 			SSHPort: vars.Value("CI_SERVER_SHELL_SSH_PORT"),
 		},
-	}, !b.IsFeatureFlagOn(featureflags.GitURLsWithoutTokens))
+	}, !b.UseGitCredentialHelper())
 
 	return b.urlHelper
 }

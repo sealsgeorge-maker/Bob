@@ -371,10 +371,11 @@ var flags = []FeatureFlag{
 	{
 		Name:         GitURLsWithoutTokens,
 		DefaultValue: false,
-		Deprecated:   false,
-		Description: "When enabled, GitLab Runner doesn't embed the job token anywhere during Git configuration or command " +
+		Deprecated:   true,
+		Description: "DEPRECATED: use the `git_credential_mode` setting under `[[runners]]` (or the `GIT_CREDENTIAL_MODE` CI variable) instead. " +
+			"When enabled, GitLab Runner doesn't embed the job token anywhere during Git configuration or command " +
 			"execution. Instead, it sets up a Git credential helper that uses the environment variable to obtain the job token. " +
-			"This approach limits token storage and reduces the risk of token leaks.",
+			"This approach limits token storage and reduces the risk of token leaks. Equivalent to `git_credential_mode = \"helper\"`.",
 	},
 	{
 		Name:         WaitForPodReachable,

@@ -49,9 +49,41 @@ const (
 	//	- support alternative URL formats (git+ssh, ...) for repo
 	externalGitConfigFile = ".gitlab-runner.ext.conf"
 
-	// credHelperCommand is the command to use as a git credential helper to pull credentials from the environment.
+	// credHelperCommand is the command to use as a git credential helper to pull
+	// credentials from the environment.
+	//
+	// The helper supports two scenarios:
+	//
+	//  1. Main repo on the CI server host: git invokes the helper with
+	//     `host=<CI_SERVER_HOST>` on stdin. We respond with the CI job token.
+	//  2. Submodules on a *different* path on the same GitLab instance, or on
+	//     a different host that nonetheless equals CI_SERVER_HOST (e.g.
+	//     cross-group submodules). The helper reads `host=` from stdin and,
+	//     if it matches CI_SERVER_HOST, returns the job token too. This
+	//     replaces the previous host-scoped `credential.<host>.helper`
+	//     registration which left submodules unauthenticated
+	//     (gitlab-org/gitlab-runner#38801).
+	//
+	// The helper is intentionally a tiny POSIX-shell snippet so it works on
+	// every executor without depending on coreutils-specific behaviour.
 	// git always comes (or depends) on a POSIX shell, so any helper can rely on that, regardless of the OS, git distribution, ...
-	credHelperCommand = `!f(){ if [ "$1" = "get" ] ; then echo "password=${CI_JOB_TOKEN}" ; fi ; } ; f`
+	// NOTE: the helper now reads stdin so it can decide whether to answer for
+	// the host being requested. git always sends `host=<value>` on stdin for
+	// `get` operations, so we grep for the line and only emit credentials when
+	// the requested host matches CI_SERVER_HOST. Anything else gets an empty
+	// response, letting git fall through to the next helper or fail loudly.
+	credHelperCommand = `!f(){ ` +
+		`if [ "$1" = "get" ] ; then ` +
+		`  h="" ; ` +
+		`  while IFS='=' read -r k v ; do ` +
+		`    [ "$k" = "host" ] && h="$v" ; ` +
+		`  done ; ` +
+		`  if [ -z "$h" ] || [ "$h" = "${CI_SERVER_HOST}" ] ; then ` +
+		`    echo "username=gitlab-ci-token" ; ` +
+		`    echo "password=${CI_JOB_TOKEN}" ; ` +
+		`  fi ; ` +
+		`fi ; ` +
+		`} ; f`
 
 	// envVarExternalGitConfigFile is the environment variable name for the variable holding the **absolute** path to the
 	// externalized git configuration. This can only be known at runtime (e.g. see: relative builds_dir), and therefore
