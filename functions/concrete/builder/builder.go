@@ -183,13 +183,12 @@ func (b *builder) buildCacheExtract() ([]stages.CacheExtract, error) {
 		}
 
 		extracts = append(extracts, stages.CacheExtract{
-			Sources:              sources,
-			Warnings:             warnings,
-			Timeout:              variables.DefaultIntClamp(b.variables, "CACHE_REQUEST_TIMEOUT", 10, 1, 120),
-			Concurrency:          variables.DefaultIntClamp(b.variables, "FASTZIP_EXTRACTOR_CONCURRENCY", 0, 0, 128),
-			Paths:                cache.Paths,
-			CleanupFailedExtract: b.isFeatureFlagOn(featureflags.CleanUpFailedCacheExtract),
-			MaxAttempts:          variables.DefaultIntClamp(b.variables, "RESTORE_CACHE_ATTEMPTS", 1, 1, 10),
+			Sources:     sources,
+			Warnings:    warnings,
+			Timeout:     variables.DefaultIntClamp(b.variables, "CACHE_REQUEST_TIMEOUT", 10, 1, 120),
+			Concurrency: variables.DefaultIntClamp(b.variables, "FASTZIP_EXTRACTOR_CONCURRENCY", 0, 0, 128),
+			Paths:       cache.Paths,
+			MaxAttempts: variables.DefaultIntClamp(b.variables, "RESTORE_CACHE_ATTEMPTS", 1, 1, 10),
 		})
 	}
 
@@ -329,12 +328,6 @@ func (b *builder) buildSteps() []stages.Step {
 		return step
 	}
 
-	steps = append(steps, configure(stages.Step{
-		Step:      "pre_build_script",
-		Script:    b.opts.preBuildScript,
-		OnSuccess: true,
-	}))
-
 	for _, step := range b.meta.Steps {
 		script := step.Script
 
@@ -362,14 +355,14 @@ func (b *builder) buildSteps() []stages.Step {
 			continue
 		}
 
+		// Match abstract shell semantics: pre_build_script and post_build_script
+		// run inside the user step's shell, so shell-only state (exports, set
+		// options, function definitions, cd) carries over to the user script.
+		s.Script = slices.Concat(b.opts.preBuildScript, s.Script, b.opts.postBuildScript)
+
 		steps = append(steps, s)
 	}
 
-	steps = append(steps, configure(stages.Step{
-		Step:      "post_build_script",
-		Script:    b.opts.postBuildScript,
-		OnSuccess: true,
-	}))
 	steps = append(steps, afterScript...)
 
 	return steps
