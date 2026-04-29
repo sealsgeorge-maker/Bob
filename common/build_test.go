@@ -43,6 +43,20 @@ func init() {
 	RegisterShell(&s)
 }
 
+// mockStageSkippingExecutor composes a MockExecutor with a MockStageSkipper
+// so tests can drive the StageSkipper capability via testify expectations.
+type mockStageSkippingExecutor struct {
+	*MockExecutor
+	*MockStageSkipper
+}
+
+// mockSuspendableExecutor composes a MockExecutor with a MockSuspendableExecutor
+// so tests can drive the SuspendableExecutor capability via testify expectations.
+type mockSuspendableExecutor struct {
+	*MockExecutor
+	*MockSuspendableExecutor
+}
+
 func TestBuildPredefinedVariables(t *testing.T) {
 	for _, rootDir := range []string{"/root/dir1", "/root/dir2"} {
 		t.Run(rootDir, func(t *testing.T) {
@@ -590,6 +604,106 @@ func TestGetSourcesRunFailure(t *testing.T) {
 	build.Variables = append(build.Variables, spec.Variable{Key: "GET_SOURCES_ATTEMPTS", Value: "3"})
 	err := build.Run(&Config{}, &Trace{Writer: os.Stdout})
 	assert.EqualError(t, err, "build fail")
+}
+
+// TestExecutePrepareScripts_StageSkipper_SkipsGetSources verifies that an
+// executor implementing StageSkipper and returning true for BuildStageGetSources
+// causes the build pipeline to skip the GetSources stage entirely. The
+// MockExecutor would fail the test if Run is called with BuildStageGetSources
+// without a registered expectation.
+func TestExecutePrepareScripts_StageSkipper_SkipsGetSources(t *testing.T) {
+	// Compose a MockExecutor with a MockStageSkipper so the build pipeline's
+	// type assertion to StageSkipper succeeds and the strict
+	// ShouldSkipStage(BuildStageGetSources) expectation is satisfied.
+	exec := &mockStageSkippingExecutor{
+		MockExecutor:     NewMockExecutor(t),
+		MockStageSkipper: NewMockStageSkipper(t),
+	}
+	provider := NewMockExecutorProvider(t)
+	provider.On("GetFeatures", mock.Anything).Return(nil).Once()
+	provider.On("Create").Return(exec).Once()
+
+	exec.MockStageSkipper.On("ShouldSkipStage", BuildStageGetSources).Return(true, "test reason").Maybe()
+	exec.MockStageSkipper.On("ShouldSkipStage", mock.Anything).Return(false, "").Maybe()
+
+	exec.MockExecutor.On("Prepare", mock.Anything).Return(nil).Once()
+	exec.MockExecutor.On("Finish", nil).Once()
+	exec.MockExecutor.On("Cleanup").Once()
+
+	exec.MockExecutor.On("Shell").Return(&ShellScriptInfo{Shell: "script-shell"})
+	exec.MockExecutor.On("Run", matchBuildStage(BuildStagePrepare)).Return(nil).Once()
+	// NOTE: no expectation for BuildStageGetSources or BuildStageClearWorktree.
+	exec.MockExecutor.On("Run", matchBuildStage(BuildStageRestoreCache)).Return(nil).Once()
+	exec.MockExecutor.On("Run", matchBuildStage(BuildStageDownloadArtifacts)).Return(nil).Once()
+	exec.MockExecutor.On("Run", matchBuildStage("step_script")).Return(nil).Once()
+	exec.MockExecutor.On("Run", matchBuildStage(BuildStageAfterScript)).Return(nil).Once()
+	exec.MockExecutor.On("Run", matchBuildStage(BuildStageArchiveOnSuccessCache)).Return(nil).Once()
+	exec.MockExecutor.On("Run", matchBuildStage(BuildStageUploadOnSuccessArtifacts)).Return(nil).Once()
+	exec.MockExecutor.On("Run", matchBuildStage(BuildStageCleanup)).Return(nil).Once()
+
+	build := registerExecutorWithSuccessfulBuild(t, provider, new(RunnerConfig))
+	err := build.Run(&Config{}, &Trace{Writer: os.Stdout})
+	assert.NoError(t, err)
+}
+
+// TestExecutePrepareScripts_NoStageSkipper_RunsGetSources verifies that an
+// executor that does NOT implement StageSkipper runs the standard pipeline,
+// i.e. BuildStageGetSources is executed. This locks in the no-behavior-change
+// guarantee for executors that don't opt in to the new capability.
+func TestExecutePrepareScripts_NoStageSkipper_RunsGetSources(t *testing.T) {
+	provider := setupSuccessfulMockExecutor(t, func(options ExecutorPrepareOptions) error {
+		return nil
+	})
+	build := registerExecutorWithSuccessfulBuild(t, provider, new(RunnerConfig))
+	err := build.Run(&Config{}, &Trace{Writer: os.Stdout})
+	assert.NoError(t, err)
+}
+
+// TestExecuteStage_StageSkipper_SkipsAndDoesNotFireCallbacks exercises
+// executeStage directly with a skipping executor. It asserts that:
+//   - The skip short-circuits before any executor work, so Run is never called.
+//   - Neither OnBuildStageStartFn nor OnBuildStageEndFn fire — skipped stages
+//     produce zero events so telemetry stays honest.
+//   - The supplied reason is logged.
+func TestExecuteStage_StageSkipper_SkipsAndDoesNotFireCallbacks(t *testing.T) {
+	logger, hook := test.NewNullLogger()
+
+	exec := &mockStageSkippingExecutor{
+		MockExecutor:     NewMockExecutor(t),
+		MockStageSkipper: NewMockStageSkipper(t),
+	}
+	exec.MockStageSkipper.On("ShouldSkipStage", BuildStageGetSources).Return(true, "test reason").Once()
+
+	build := &Build{
+		Runner: &RunnerConfig{
+			RunnerCredentials: RunnerCredentials{
+				Logger: logger,
+			},
+		},
+	}
+
+	startCalls := 0
+	endCalls := 0
+	build.OnBuildStageStartFn = func(stage BuildStage) { startCalls++ }
+	build.OnBuildStageEndFn = func(stage BuildStage) { endCalls++ }
+
+	err := build.executeStage(t.Context(), BuildStageGetSources, exec)
+	assert.NoError(t, err)
+
+	// Run must not have been called for the skipped stage. testify's mock
+	// will fail the test on Cleanup if any unexpected Run call occurred —
+	// we did not register a Run expectation, so absence is enforced.
+	assert.Equal(t, 0, startCalls, "OnBuildStageStartFn must not fire for skipped stages")
+	assert.Equal(t, 0, endCalls, "OnBuildStageEndFn must not fire for skipped stages")
+
+	var found bool
+	for _, e := range hook.AllEntries() {
+		if strings.Contains(e.Message, "test reason") {
+			found = true
+			break
+		}
+	}
+	assert.True(t, found, "expected reason to be logged, got entries: %v", hook.AllEntries())
 }
 
 func TestArtifactDownloadRunFailure(t *testing.T) {
@@ -4843,6 +4957,184 @@ func Test_wrapStepStageErr(t *testing.T) {
 			var berr *BuildError
 			require.ErrorAs(t, result, &berr)
 			assert.Equal(t, tc.expectedReason, berr.FailureReason)
+		})
+	}
+}
+
+// TestRun_ShouldSuspend_TriggersExecutorSuspendAndLogs drives Build.Run end-to-end
+// with a SuspendableExecutor. With FF on, suspend_on_failure=true, and the
+// build failing, the new suspend block in Build.run() must call the
+// executor's Suspend and log the env-key.
+func TestRun_ShouldSuspend_TriggersExecutorSuspendAndLogs(t *testing.T) {
+	exec := &mockSuspendableExecutor{
+		MockExecutor:            NewMockExecutor(t),
+		MockSuspendableExecutor: NewMockSuspendableExecutor(t),
+	}
+	provider := NewMockExecutorProvider(t)
+	provider.On("GetFeatures", mock.Anything).Return(nil).Once()
+	provider.On("Create").Return(exec).Once()
+
+	exec.MockSuspendableExecutor.On("Suspend", mock.Anything).
+		Return(url.Values{"acquisition-key": []string{"abc"}}, nil).Once()
+
+	exec.MockExecutor.On("Prepare", mock.Anything, mock.Anything, mock.Anything).Return(nil).Once()
+	exec.MockExecutor.On("Cleanup").Once()
+	exec.MockExecutor.On("Shell").Return(&ShellScriptInfo{Shell: "script-shell"})
+
+	// Fail a build script: the build state becomes BuildRunRuntimeFailed.
+	thrownErr := &BuildError{Inner: errors.New("test error"), ExitCode: 1}
+	exec.MockExecutor.On("Run", matchBuildStage(BuildStagePrepare)).Return(nil).Once()
+	exec.MockExecutor.On("Run", mock.Anything).Return(thrownErr).Times(3)
+	exec.MockExecutor.On("Run", matchBuildStage(BuildStageCleanup)).Return(nil).Once()
+	exec.MockExecutor.On("Finish", thrownErr).Once()
+
+	failedBuild, err := GetFailedBuild()
+	require.NoError(t, err)
+	build := &Build{
+		Job: failedBuild,
+		Runner: &RunnerConfig{
+			RunnerCredentials: RunnerCredentials{
+				ID: 7,
+			},
+			RunnerSettings: RunnerSettings{
+				Executor: "build-run-suspend-on-failure",
+				FeatureFlags: map[string]bool{
+					featureflags.SuspendableEnvironments: true,
+				},
+			},
+		},
+		ExecutorProvider: provider,
+	}
+	build.Job.SuspendOptions = spec.SuspendOptions{SuspendOnFailure: true}
+
+	var traceBuf bytes.Buffer
+	err = build.Run(&Config{}, &Trace{Writer: &traceBuf})
+	require.Error(t, err)
+	assert.Contains(t, traceBuf.String(), "Job environment suspended")
+	assert.Contains(t, traceBuf.String(), "acquisition-key=abc")
+}
+
+// TestRun_ShouldSuspend_FF_Off_NoSuspend verifies that with the feature flag
+// off, Build.run() must NOT call the executor's Suspend even when
+// suspend_on_failure is true.
+func TestRun_ShouldSuspend_FF_Off_NoSuspend(t *testing.T) {
+	mockExec, provider := setupMockExecutorAndProvider(t)
+
+	mockExec.On("Prepare", mock.Anything, mock.Anything, mock.Anything).Return(nil).Once()
+	mockExec.On("Cleanup").Once()
+	mockExec.On("Shell").Return(&ShellScriptInfo{Shell: "script-shell"})
+
+	thrownErr := &BuildError{Inner: errors.New("test error"), ExitCode: 1}
+	mockExec.On("Run", matchBuildStage(BuildStagePrepare)).Return(nil).Once()
+	mockExec.On("Run", mock.Anything).Return(thrownErr).Times(3)
+	mockExec.On("Run", matchBuildStage(BuildStageCleanup)).Return(nil).Once()
+	mockExec.On("Finish", thrownErr).Once()
+
+	failedBuild, err := GetFailedBuild()
+	require.NoError(t, err)
+	build := &Build{
+		Job: failedBuild,
+		Runner: &RunnerConfig{
+			RunnerSettings: RunnerSettings{
+				Executor: "build-run-suspend-ff-off",
+				FeatureFlags: map[string]bool{
+					featureflags.SuspendableEnvironments: false,
+				},
+			},
+		},
+		ExecutorProvider: provider,
+	}
+	build.Job.SuspendOptions = spec.SuspendOptions{SuspendOnFailure: true}
+
+	var traceBuf bytes.Buffer
+	err = build.Run(&Config{}, &Trace{Writer: &traceBuf})
+	require.Error(t, err)
+	// No Suspend expectation is registered: the helper does not register a
+	// default and the test does not add one either. The strict mock would
+	// fail this test if Suspend were called. ShouldSuspend() returns false
+	// when the FF is off, so the trace must omit the suspend log line.
+	assert.NotContains(t, traceBuf.String(), "Job environment suspended")
+}
+
+// TestRun_ShouldSuspend_NotImplemented_LogsAndContinues verifies that when
+// the executor does NOT implement SuspendableExecutor but ShouldSuspend
+// returns true, Build.run() silently skips the suspend block and proceeds
+// to executor.Finish. A bare MockExecutor doesn't satisfy SuspendableExecutor,
+// so it directly drives the "type assertion fails" branch in Build.run().
+func TestRun_ShouldSuspend_NotImplemented_LogsAndContinues(t *testing.T) {
+	mockExec, provider := setupMockExecutorAndProvider(t)
+
+	mockExec.On("Prepare", mock.Anything, mock.Anything, mock.Anything).Return(nil).Once()
+	mockExec.On("Cleanup").Once()
+	mockExec.On("Shell").Return(&ShellScriptInfo{Shell: "script-shell"})
+
+	thrownErr := &BuildError{Inner: errors.New("test error"), ExitCode: 1}
+	mockExec.On("Run", matchBuildStage(BuildStagePrepare)).Return(nil).Once()
+	mockExec.On("Run", mock.Anything).Return(thrownErr).Times(3)
+	mockExec.On("Run", matchBuildStage(BuildStageCleanup)).Return(nil).Once()
+	mockExec.On("Finish", thrownErr).Once()
+
+	failedBuild, err := GetFailedBuild()
+	require.NoError(t, err)
+	build := &Build{
+		Job: failedBuild,
+		Runner: &RunnerConfig{
+			RunnerSettings: RunnerSettings{
+				Executor: "build-run-suspend-no-iface",
+				FeatureFlags: map[string]bool{
+					featureflags.SuspendableEnvironments: true,
+				},
+			},
+		},
+		ExecutorProvider: provider,
+	}
+	build.Job.SuspendOptions = spec.SuspendOptions{SuspendOnFailure: true}
+
+	var traceBuf bytes.Buffer
+	err = build.Run(&Config{}, &Trace{Writer: &traceBuf})
+	require.Error(t, err)
+	// MockExecutor's Finish was reached (assert.expectations via t.Cleanup)
+	assert.NotContains(t, traceBuf.String(), "Job environment suspended")
+}
+
+// TestBuild_ShouldSuspend_StateMatrix is a direct unit test on
+// (*Build).ShouldSuspend covering the relevant FF / state /
+// suspend_on_success / suspend_on_failure combinations.
+func TestBuild_ShouldSuspend_StateMatrix(t *testing.T) {
+	tests := []struct {
+		name      string
+		ffEnabled bool
+		opts      spec.SuspendOptions
+		state     BuildRuntimeState
+		expected  bool
+	}{
+		{"FF off, success+SuspendOnSuccess", false, spec.SuspendOptions{SuspendOnSuccess: true}, BuildRunRuntimeSuccess, false},
+		{"FF on, success+SuspendOnSuccess", true, spec.SuspendOptions{SuspendOnSuccess: true}, BuildRunRuntimeSuccess, true},
+		{"FF on, success+SuspendOnFailure", true, spec.SuspendOptions{SuspendOnFailure: true}, BuildRunRuntimeSuccess, false},
+		{"FF on, failed+SuspendOnFailure", true, spec.SuspendOptions{SuspendOnFailure: true}, BuildRunRuntimeFailed, true},
+		{"FF on, failed+SuspendOnSuccess", true, spec.SuspendOptions{SuspendOnSuccess: true}, BuildRunRuntimeFailed, false},
+		{"FF on, both, success", true, spec.SuspendOptions{SuspendOnSuccess: true, SuspendOnFailure: true}, BuildRunRuntimeSuccess, true},
+		{"FF on, both, failed", true, spec.SuspendOptions{SuspendOnSuccess: true, SuspendOnFailure: true}, BuildRunRuntimeFailed, true},
+		{"FF on, neither, success", true, spec.SuspendOptions{}, BuildRunRuntimeSuccess, false},
+		{"FF on, both, cancelled", true, spec.SuspendOptions{SuspendOnSuccess: true, SuspendOnFailure: true}, BuildRunRuntimeCanceled, false},
+		{"FF on, both, timedout", true, spec.SuspendOptions{SuspendOnSuccess: true, SuspendOnFailure: true}, BuildRunRuntimeTimedout, false},
+		{"FF on, both, terminated", true, spec.SuspendOptions{SuspendOnSuccess: true, SuspendOnFailure: true}, BuildRunRuntimeTerminated, false},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			b := &Build{
+				Runner: &RunnerConfig{
+					RunnerSettings: RunnerSettings{
+						FeatureFlags: map[string]bool{
+							featureflags.SuspendableEnvironments: tc.ffEnabled,
+						},
+					},
+				},
+			}
+			b.Job.SuspendOptions = tc.opts
+			b.setCurrentState(tc.state)
+			assert.Equal(t, tc.expected, b.ShouldSuspend())
 		})
 	}
 }
