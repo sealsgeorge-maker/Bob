@@ -312,14 +312,19 @@ func (p *provider) Release(config *common.RunnerConfig, data common.ExecutorData
 		return
 	}
 
-	if acqRef.acq != nil {
-		p.getRunnerTaskscaler(config).Release(acqRef.key)
-		logrus.WithField("key", acqRef.key).Trace("Released capacity...")
-		acqRef.acq = nil
+	scaler := p.getRunnerTaskscaler(config)
+	if scaler == nil {
+		logrus.WithField("key", acqRef.key).Warn("Cannot release/unreserve: taskscaler not initialized")
 		return
 	}
 
-	p.getRunnerTaskscaler(config).Unreserve(acqRef.key)
+	if acqRef.acq != nil {
+		scaler.Release(acqRef.key)
+		logrus.WithField("key", acqRef.key).Trace("Released capacity...")
+		return
+	}
+
+	scaler.Unreserve(acqRef.key)
 	logrus.WithField("key", acqRef.key).Trace("Unreserved capacity...")
 }
 
