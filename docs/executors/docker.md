@@ -689,11 +689,17 @@ If you make the `/builds` directory a host-bound storage, your builds are stored
 - `<concurrent-id>` is the index of the runner from the list of all runners that run a build for the same project concurrently (accessible through the
   `CI_CONCURRENT_PROJECT_ID` [pre-defined variable](https://docs.gitlab.com/ci/variables/predefined_variables/)).
 
+## PID mode
+
+The Docker executor supports specifying the PID Namespace mode of the container.
+This maps to the `docker run --pid` flag.
+More details on [PID settings in Docker documentation](https://docs.docker.com/reference/cli/docker/container/run/#pid)
+
 ## IPC mode
 
 The Docker executor supports sharing the IPC namespace of containers with other
 locations. This maps to the `docker run --ipc` flag.
-More details on [IPC settings in Docker documentation](https://docs.docker.com/engine/containers/run/#ipc-settings---ipc)
+More details on [IPC settings in Docker documentation](https://docs.docker.com/reference/cli/docker/container/run/#ipc)
 
 ## Privileged mode
 

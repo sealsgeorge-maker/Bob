@@ -1099,6 +1099,7 @@ func (e *executor) createHostConfig(isBuildContainer, imageIsPrivileged bool) (*
 		RestartPolicy: neverRestartPolicy,
 		ExtraHosts:    append(e.Config.Docker.ExtraHosts, e.links...),
 		NetworkMode:   e.networkMode,
+		PidMode:       container.PidMode(e.Config.Docker.PidMode),
 		IpcMode:       container.IpcMode(e.Config.Docker.IpcMode),
 		Links:         e.Config.Docker.Links,
 		Binds:         e.volumesManager.Binds(),
