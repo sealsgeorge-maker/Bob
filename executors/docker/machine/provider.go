@@ -23,7 +23,7 @@ var targetLabelNames = []string{
 	"target_region",
 	"target_project",
 	"target_architecture",
-	"machine_type",
+	"target_machine_type",
 }
 
 // targetLabels holds the values for targetLabelNames in the same order.

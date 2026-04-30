@@ -514,7 +514,7 @@ type DockerMachine struct {
 type DockerMachineTarget struct {
 	Zone         string `toml:"Zone,omitempty" json:",omitempty" description:"Zone VMs are created in (e.g. us-east1-d)"`
 	Region       string `toml:"Region,omitempty" json:",omitempty" description:"Region containing Zone (e.g. us-east1)"`
-	Project      string `toml:"Project,omitempty" json:",omitempty" description:"Cloud project VMs are created in"`
+	Project      string `toml:"Project,omitempty" json:",omitempty" description:"Cloud project VMs are created in (in some clouds represented by Account, Tenant etc.)"`
 	Architecture string `toml:"Architecture,omitempty" json:",omitempty" description:"CPU architecture of the target machine type (e.g. amd64, arm64)"`
 	MachineType  string `toml:"MachineType,omitempty" json:",omitempty" description:"Provider-native machine-type identifier (e.g. n2d-standard-2)"`
 }
