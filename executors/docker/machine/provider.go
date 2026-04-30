@@ -717,7 +717,7 @@ func newMachineProvider(provider common.ExecutorProvider) *machineProvider {
 		currentStatesDesc: prometheus.NewDesc(
 			"gitlab_runner_autoscaling_machine_states",
 			"The current number of machines per state in this provider.",
-			[]string{"state"},
+			append([]string{"state"}, targetLabelNames...),
 			prometheus.Labels{
 				"executor": name,
 			},
