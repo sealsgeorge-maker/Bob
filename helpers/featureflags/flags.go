@@ -58,6 +58,7 @@ const (
 	UseParallelCacheTransfer             string = "FF_USE_PARALLEL_CACHE_TRANSFER"
 	UseParallelArtifactTransfer          string = "FF_USE_PARALLEL_ARTIFACT_TRANSFER"
 	UseConcrete                          string = "FF_CONCRETE"
+	K8sHealthCheckInspectImagePorts      string = "FF_K8S_HEALTH_CHECK_INSPECT_IMAGE_PORTS"
 )
 
 type FeatureFlag struct {
@@ -475,6 +476,14 @@ var flags = []FeatureFlag{
 		DefaultValue: false,
 		Deprecated:   false,
 		Description:  "When enabled, traditional script execution is migrated to and executed with the step-runner.",
+	},
+	{
+		Name:         K8sHealthCheckInspectImagePorts,
+		DefaultValue: false,
+		Deprecated:   false,
+		Description: "When enabled, the Kubernetes executor inspects service container images to discover " +
+			"exposed ports for health checks. This allows health checks to work without explicitly defining " +
+			"ports in the service definition or using HEALTHCHECK_TCP_PORT.",
 	},
 }
 

@@ -181,7 +181,7 @@ func (eo *executorOptions) UnsupportedOptions() error {
 
 var supportedExecutorOptions = map[string][]string{
 	"docker":     {"platform", "user"},
-	"kubernetes": {"user"},
+	"kubernetes": {"platform", "user"},
 }
 
 type (
@@ -195,7 +195,8 @@ type (
 
 	ImageKubernetesOptions struct {
 		executorOptions
-		User StringOrInt64 `json:"user" inputs:"expand"`
+		Platform string        `json:"platform" inputs:"expand"`
+		User     StringOrInt64 `json:"user" inputs:"expand"`
 	}
 	ImageExecutorOptions struct {
 		executorOptions
@@ -247,7 +248,8 @@ func (iko *ImageKubernetesOptions) UnmarshalJSON(data []byte) error {
 
 func (iko *ImageKubernetesOptions) Expand(vars Variables) ImageKubernetesOptions {
 	return ImageKubernetesOptions{
-		User: StringOrInt64(vars.ExpandValue(string(iko.User))),
+		Platform: vars.ExpandValue(iko.Platform),
+		User:     StringOrInt64(vars.ExpandValue(string(iko.User))),
 	}
 }
 
