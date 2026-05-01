@@ -117,6 +117,10 @@ func (e *Env) Command(ctx context.Context, name string, env map[string]string, a
 	cmd.Env = environ
 	cmd.Stdout = e.Stdout
 	cmd.Stderr = e.Stderr
+	configureProcessGroup(cmd)
+	// WaitDelay forces pipe teardown if any descendant survives the kill and
+	// keeps stdout/stderr open, so cmd.Run() does not hang on pipe EOF.
+	cmd.WaitDelay = 5 * time.Second
 
 	return cmd.Run()
 }

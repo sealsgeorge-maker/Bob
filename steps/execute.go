@@ -63,28 +63,42 @@ type ClientInternalError struct {
 func (e *ClientInternalError) Error() string { return e.Err.Error() }
 func (e *ClientInternalError) Unwrap() error { return e.Err }
 
-func Execute(ctx context.Context, connector Connector, jobInfo JobInfo, steps []schema.Step, trace io.Writer) error {
+// Execution is a prepared step-runner job. Call Run to execute it and Close to
+// release resources. Cancel is safe to call concurrently with Run.
+type Execution struct {
+	client  *extended.StepRunnerClient
+	request *client.RunRequest
+}
+
+// Prepare dials the step-runner over the connector and builds the run request,
+// but does not start execution. The caller must call Close on the returned
+// Execution.
+func Prepare(ctx context.Context, connector Connector, jobInfo JobInfo, steps []schema.Step) (*Execution, error) {
 	dialFn, err := connector.Connect(ctx)
 	if err != nil {
-		return fmt.Errorf("creating connect dialer: %w", err)
+		return nil, fmt.Errorf("creating connect dialer: %w", err)
 	}
 
 	dialer := &stdioDialer{dialFn: dialFn}
 	c, err := extended.New(dialer)
 	if err != nil {
-		return fmt.Errorf("creating steps client: %w", err)
+		return nil, fmt.Errorf("creating steps client: %w", err)
 	}
-	//nolint:errcheck
-	defer c.CloseConn()
-
-	out := extended.FollowOutput{Logs: trace}
 
 	request, err := NewRequest(jobInfo, steps)
 	if err != nil {
-		return fmt.Errorf("creating steps request: %w", err)
+		c.CloseConn() //nolint:errcheck
+		return nil, fmt.Errorf("creating steps request: %w", err)
 	}
 
-	status, err := c.RunAndFollow(ctx, request, &out)
+	return &Execution{client: c, request: request}, nil
+}
+
+// Run executes the prepared job and follows its output until completion.
+func (e *Execution) Run(ctx context.Context, trace io.Writer) error {
+	out := extended.FollowOutput{Logs: trace}
+
+	status, err := e.client.RunAndFollow(ctx, e.request, &out)
 	if err != nil {
 		wrapped := fmt.Errorf("executing steps request: %w", err)
 		if grpcstatus.Code(err) == codes.Internal {
@@ -98,6 +112,16 @@ func Execute(ctx context.Context, connector Connector, jobInfo JobInfo, steps []
 	}
 
 	return &ClientStatusError{Status: status, Err: errors.New(status.Message)}
+}
+
+// Cancel issues a cancel RPC for the prepared job.
+func (e *Execution) Cancel(ctx context.Context) error {
+	return e.client.Cancel(ctx, e.request.Id)
+}
+
+// Close releases the step-runner connection.
+func (e *Execution) Close() error {
+	return e.client.CloseConn()
 }
 
 type stdioDialer struct {
