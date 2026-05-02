@@ -107,7 +107,7 @@ type ManagedExecutorProvider interface {
 	// As noted above, some executor providers may require to maintain a long-running state and management
 	// layer.
 	//
-	// Shutdown method is a hook that allows to inform the executor provider that it should terminate
+	// Shutdown method is a hook that informs the executor provider that it should terminate
 	// itself.
 	//
 	// Shutdown MUST BE BLOCKING until termination is done or provided context is canceled.

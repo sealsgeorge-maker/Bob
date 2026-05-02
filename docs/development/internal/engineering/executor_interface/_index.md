@@ -182,7 +182,7 @@ of the executors. It's required to be implemented.
 The interface's `CanCreate()` method will fail if the `Creator` is left empty. Call to
 provider's `Create()` is proxied to the `Creator` function.
 
-`FeaturesUpdater` and `ConfigUpdater` are functions that allow to request the feature
+`FeaturesUpdater` and `ConfigUpdater` are functions that allow callers to request the feature
 and config information. All executors are using these functions to expose information
 about supported features or config details. The `FeaturesUpdater` is optional and every
 executor have to report which features from the list are supported. `ConfigUpdater` is
