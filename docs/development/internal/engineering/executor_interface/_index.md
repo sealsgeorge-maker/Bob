@@ -84,7 +84,7 @@ decide to implement its _provider_ independently (which in fact is currently don
 Docker Machine executor).
 
 What's important, because both `Executor` and `ExecutorProvider` are interfaces, the implementation
-allows to "stack" different structs. The usage of this possibility will be shown with one of the
+allows you to "stack" different structs. The usage of this possibility will be shown with one of the
 examples.
 
 ### `Executor` interface
@@ -150,9 +150,9 @@ Usage of the interface, in very simplification, goes as follows:
    by Runner can be sent back with different API requests to GitLab. One of the calls is made when
    preparing the initial request for a job.
 1. Same goes for the `GetConfigInfo()` which is called only once, when preparing the initial request
-   for a job. It allows to send some information about used configuration to GitLab.
+   for a job. It allows you to send some information about used configuration to GitLab.
 1. Same goes for the `GetDefaultShall()` which is also called only once, when preparing the initial
-   request for a job. It allows to send information about used shell to GitLab.
+   request for a job. It allows you to send information about used shell to GitLab.
 1. If the job was received, it's preparation is started and at some moment `Create()` is called
    to create a new instance of the executor.
 1. When the job execution is fully done, `Release()` is called. This is a place where the provider
@@ -230,7 +230,7 @@ steps in `AbstractExecutor.`
 ### Docker
 
 _Docker executor_ is probably the most powerful and mature of GitLab Runner executors. It supports
-most of the features available in `.gitlab-ci.yml`. It allows to run every job in an environment
+most of the features available in `.gitlab-ci.yml`. It allows you to run every job in an environment
 separated from other jobs. All jobs are however executed on one host and the capacity of the runner
 is limited by that host's available resources.
 

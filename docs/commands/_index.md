@@ -485,7 +485,7 @@ a user service, specify the `--user-service` flag when you run service-related c
 
 ## Run-related commands
 
-This command allows to fetch and process builds from GitLab.
+This command allows you to fetch and process builds from GitLab.
 
 ### `gitlab-runner run`
 
