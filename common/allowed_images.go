@@ -41,7 +41,7 @@ func VerifyAllowedImage(options VerifyAllowedImageOptions, logger buildlogger.Lo
 		}
 		logger.Println()
 	} else {
-		// by default allow to override the image name
+		// by default, allow overriding the image name
 		return nil
 	}
 
