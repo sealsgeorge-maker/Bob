@@ -616,7 +616,7 @@ func (mr *RunCommand) createSnowplowBillingWriter(ulConfig common.UsageLogger) u
 		logFields["oidc_enabled"] = true
 	}
 
-	mr.log().WithFields(logFields).Debug("Snowplow_billing configuration loaded")
+	mr.log().WithFields(logFields).Debug("snowplow_billing configuration loaded")
 
 	writer, err := snowplow.New(mr.log().WithFields(logFields), collectorURI, options...)
 	if err != nil {
