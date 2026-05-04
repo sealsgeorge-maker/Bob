@@ -250,7 +250,15 @@ The following example has `check_interval` of 10 seconds and two `[[runners]]` s
    1. Sleep for `5s`.
    1. Request a job for `runner-2`.
    1. Sleep for `5s`.
-   1. Repeat.
+
+By default, when a runner receives a job, it immediately re-polls for more jobs until no
+jobs are available or the number of running jobs reaches `concurrent` or `limit`. To change
+this behavior, set `strict_check_interval` to `true`. When enabled, the runner strictly
+respects the check interval and sends one request every `check_interval` seconds (5 seconds
+in this example), regardless of whether a job was received.
+Turn on this setting to improve job distribution across a fleet of runners
+and prevent one runner from handling most jobs while others remain idle.
+However, jobs might wait longer in the queue.
 
 Here's a `check_interval` configuration example:
 
@@ -590,8 +598,8 @@ CI/CD jobs run locally on the host machine when configured to use the shell exec
 |--------------|-------------|
 | `bash`       | Generate Bash (Bourne-shell) script. All commands executed in Bash context. Default for all Unix systems. |
 | `sh`         | Generate Sh (Bourne-shell) script. All commands executed in Sh context. The fallback for `bash` for all Unix systems. |
-| `powershell` | Generate PowerShell script. All commands are executed in PowerShell Desktop context. |
-| `pwsh`       | Generate PowerShell script. All commands are executed in PowerShell Core context. This is the default shell for Windows. |
+| `powershell` | Generate PowerShell script. All commands are executed in PowerShell Desktop context. Default shell for jobs on Windows with the `kubernetes` and `docker-windows` executors. |
+| `pwsh`       | Generate PowerShell script. All commands are executed in PowerShell Core context. Default shell for new runner registration on Windows, and for jobs with the `shell` executor. |
 
 When the `shell` option is set to `bash` or `sh`, Bash's [ANSI-C quoting](https://www.gnu.org/software/bash/manual/html_node/ANSI_002dC-Quoting.html) is used
 to shell escape job scripts.
@@ -1354,6 +1362,55 @@ job:
     CACHE_COMPRESSION_LEVEL: fast
 ```
 
+### Parallel cache object storage transfers
+
+By default, cache downloads use a single HTTP GET or GoCloud read stream, and cache uploads
+that use the GoCloud path (for example S3 with `RoleARN`) use one concurrent multipart part at a time.
+
+You can enable higher throughput on fast links to object storage with the
+`FF_USE_PARALLEL_CACHE_TRANSFER` [feature flag](feature-flags.md). When it is enabled:
+
+- **Downloads** may use multiple concurrent range GETs (presigned URL; a small initial Range request is used
+  instead of HEAD, which often fails for GET-only presigned URLs such as S3) or concurrent GoCloud range reads,
+  when the backend supports ranges and the cache object is larger than one chunk.
+- **Uploads** on the GoCloud path use multipart uploads with concurrent parts.
+
+When the feature flag is off, behavior is unchanged regardless of the variables below.
+You can tune parallelism with these job environment variables (they are read by the `cache-extractor` and `cache-archiver` helpers):
+
+| Variable                     | Description                                                                 | Default |
+|------------------------------|-----------------------------------------------------------------------------|---------|
+| `CACHE_CHUNK_SIZE`           | Chunk size in bytes for parallel range downloads and multipart part size for GoCloud uploads | `16777216` (16 MiB) |
+| `CACHE_CONCURRENCY`          | Number of concurrent range downloads or concurrent upload parts (GoCloud). Use `0` or `1` for sequential downloads. | `16` |
+| `CACHE_TRANSFER_BUFFER_SIZE` | Buffer size in bytes when streaming to or from the archive file           | `4194304` (4 MiB) |
+
+Example:
+
+```yaml
+job:
+  variables:
+    FF_USE_PARALLEL_CACHE_TRANSFER: "true"
+    CACHE_CONCURRENCY: "8"
+    CACHE_CHUNK_SIZE: "16777216"
+```
+
+### Parallel artifact downloads (direct download)
+
+By default, when [`direct_download`](https://docs.gitlab.com/ci/jobs/job_artifacts/#download-artifacts-from-a-job)
+returns a redirect to object storage, the runner downloads artifacts with a single HTTP GET stream.
+
+Enable the `FF_USE_PARALLEL_ARTIFACT_TRANSFER` [feature flag](feature-flags.md) to allow parallel HTTP Range GETs when the
+object storage backend supports `206 Partial Content` with a `Content-Range` total. Chunk size and concurrency are fixed
+in the runner (not `CACHE_*` variables). This flag is independent of `FF_USE_PARALLEL_CACHE_TRANSFER`.
+
+Example:
+
+```yaml
+job:
+  variables:
+    FF_USE_PARALLEL_ARTIFACT_TRANSFER: "true"
+```
+
 The cache mechanism uses pre-signed URLs to upload and download cache. URLs are signed by GitLab Runner on its own instance.
 It does not matter if the job's script (including the cache upload/download script) are executed on local or external
 machines. For example, `shell` or `docker` executors run their scripts on the same
@@ -1409,7 +1466,8 @@ credentials from the environment, you can define `AWS_ACCESS_KEY_ID` and
 
 {{< history >}}
 
-- [Introduced](https://gitlab.com/gitlab-org/gitlab-runner/-/merge_requests/5751) in GitLab Runner v18.4.0.
+- [Introduced](https://gitlab.com/gitlab-org/gitlab-runner/-/merge_requests/5751) in GitLab Runner 18.4.0.
+- Object path in distributed caches [changed](https://gitlab.com/gitlab-org/gitlab-runner/-/merge_requests/6628) in GitLab Runner 19.0 to include a shard prefix when `FF_HASH_CACHE_KEYS` is enabled.
 
 {{< /history >}}
 
@@ -1422,10 +1480,11 @@ the object in the storage bucket. If the sanitization changes the cache key,
 GitLab Runner logs this change. If GitLab Runner cannot sanitize the cache key,
 it also logs this, and does not use this specific cache.
 
-When you turn on this feature flag, GitLab Runner hashes the cache key before using
-it to build the path for the local cache artifact and the object in the remote storage
-bucket. GitLab Runner does not sanitize the cache key. To help you understand which
-cache key created a specific cache artifact, GitLab Runner attaches metadata to it:
+When you turn on this feature flag, GitLab Runner hashes the cache key (SHA-256)
+before using it to build the path for the local cache artifact and the object in
+the remote storage bucket. GitLab Runner does not sanitize the cache key. To help
+you understand which cache key created a specific cache artifact, GitLab Runner
+attaches metadata to it:
 
 - For local cache artifacts, GitLab Runner places a `metadata.json` file next to
   the cache artifact `cache.zip`, with the following content:
@@ -1438,6 +1497,36 @@ cache key created a specific cache artifact, GitLab Runner attaches metadata to 
   with the key `cachekey`. You can query it using the cloud provider's mechanisms. For an example, see the
   [user-defined object metadata](https://docs.aws.amazon.com/AmazonS3/latest/userguide/UsingMetadata.html#UserMetadata)
   for AWS S3.
+
+#### Distributed cache object path with `FF_HASH_CACHE_KEYS`
+
+In GitLab Runner 19.0 and later, when `FF_HASH_CACHE_KEYS` is enabled,
+GitLab Runner inserts the first two hexadecimal characters of the SHA-256 hash
+as a shard prefix in the distributed cache object path:
+
+```plaintext
+[path/][runner/<token>/]project/<project_id>/<shard>/<hash>/cache.zip
+```
+
+For example:
+
+```plaintext
+runner/abc123/project/42/d0/d03a852ba491ba611e907b1ef60ad5c4516a05b8f3aae6abb77f42bc60325aed/cache.zip
+```
+
+This distributes cache objects across 256 distinct object prefixes per project,
+which prevents [Amazon S3 503 (Slow Down) responses](https://docs.aws.amazon.com/AmazonS3/latest/userguide/optimizing-performance.html)
+when many parallel jobs access the cache at high request rates.
+
+> [!warning]
+> Upgrading to GitLab Runner 19.0 is a breaking change if you use `FF_HASH_CACHE_KEYS`.
+> If you already have `FF_HASH_CACHE_KEYS` enabled and upgrade to GitLab Runner 19.0
+> or later, the shard prefix changes the object path for all cache artifacts in
+> distributed storage. Existing objects stored at the old path
+> (`.../<hash>/cache.zip`) become unreachable. Expect cache misses and cache
+> artifacts rebuild on the first job run after upgrade.
+
+#### Cache key handling behavior summary
 
 When you change `FF_HASH_CACHE_KEYS`, GitLab Runner ignores existing cache artifacts
 because hashing the cache key changes the cache artifact's name and location.
@@ -1707,8 +1796,9 @@ request behavior:
 | `gitlab_runner_cache_s3_assume_role_wait_seconds` | Histogram | Wait time to acquire a concurrency slot before issuing an `AssumeRole` request. |
 | `gitlab_runner_cache_s3_assume_role_duration_seconds` | Histogram | Duration of `AssumeRole` API calls to AWS STS. |
 | `gitlab_runner_cache_s3_assume_role_cache_hits_total` | Counter | Number of `AssumeRole` credential cache hits (STS call avoided). |
-| `gitlab_runner_cache_s3_assume_role_cache_misses_total` | Counter | Number of `AssumeRole` credential cache misses (STS call was made). |
+| `gitlab_runner_cache_s3_assume_role_cache_misses_total` | Counter | Number of `AssumeRole` credential cache misses (STS call made). |
 | `gitlab_runner_cache_s3_assume_role_cached_credentials` | Gauge | Number of `AssumeRole` credentials held in the in-memory LRU cache. |
+| `gitlab_runner_cache_s3_assume_role_failures_total` | Counter | Number of failed `AssumeRole` requests. |
 
 #### Enable IAM roles for Kubernetes ServiceAccount resources
 

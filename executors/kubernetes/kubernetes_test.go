@@ -129,6 +129,9 @@ func testVolumeMountsFeatureFlag(t *testing.T, featureFlagName string, featureFl
 		)
 	}
 
+	emptyDirMountPropagationCfg := string(api.MountPropagationBidirectional)
+	emptyDirMountPropagationWant := api.MountPropagationBidirectional
+
 	tests := map[string]struct {
 		GlobalConfig *common.Config
 		RunnerConfig common.RunnerConfig
@@ -206,6 +209,11 @@ func testVolumeMountsFeatureFlag(t *testing.T, featureFlagName string, featureFl
 									MountPath: "/subpath",
 									SubPath:   "empty-subpath",
 								},
+								{
+									Name:             "emptyDir-mountprop",
+									MountPath:        "/mnt/prop",
+									MountPropagation: &emptyDirMountPropagationCfg,
+								},
 							},
 							CSIs: []common.KubernetesCSI{
 								{Name: "csi", MountPath: "/path/to/csi/volume", Driver: "some-driver"},
@@ -214,6 +222,14 @@ func testVolumeMountsFeatureFlag(t *testing.T, featureFlagName string, featureFl
 									MountPath: "/path/to/csi/volume",
 									Driver:    "some-driver",
 									SubPath:   "subpath",
+								},
+							},
+							NFSVolumes: []common.KubernetesNFS{
+								{Name: "NFS", MountPath: "/path/to/whatever"},
+								{
+									Name:      "NFS-subpath",
+									MountPath: "/path/to/whatever",
+									SubPath:   "nfs-subpath",
 								},
 							},
 						},
@@ -237,8 +253,11 @@ func testVolumeMountsFeatureFlag(t *testing.T, featureFlagName string, featureFl
 					{Name: "ConfigMap-subpath", MountPath: "/path/to/whatever", SubPath: "ConfigMap-subpath"},
 					{Name: "emptyDir", MountPath: "/path/to/empty/dir"},
 					{Name: "emptyDir-subpath", MountPath: "/subpath", SubPath: "empty-subpath"},
+					{Name: "emptyDir-mountprop", MountPath: "/mnt/prop", MountPropagation: &emptyDirMountPropagationWant},
 					{Name: "csi", MountPath: "/path/to/csi/volume"},
 					{Name: "csi-subpath", MountPath: "/path/to/csi/volume", SubPath: "subpath"},
+					{Name: "NFS", MountPath: "/path/to/whatever"},
+					{Name: "NFS-subpath", MountPath: "/path/to/whatever", SubPath: "nfs-subpath"},
 					{Name: "repo", MountPath: "/builds"},
 				}
 
@@ -579,6 +598,17 @@ func testVolumesFeatureFlag(t *testing.T, featureFlagName string, featureFlagVal
 									VolumeAttributes: map[string]string{"key": "value"},
 								},
 							},
+							NFSVolumes: []common.KubernetesNFS{
+								{Name: "nfs", MountPath: "/path/to/nfs", Path: "/path/in/nfs", ReadOnly: false, Server: "foo.bar.com"},
+								{
+									Name:      "nfs-subpath",
+									MountPath: "/path/to/nfs",
+									Path:      "/path/in/nfs",
+									Server:    "foo.bar.com",
+									ReadOnly:  true,
+									SubPath:   "subpath",
+								},
+							},
 						},
 					},
 				},
@@ -644,6 +674,16 @@ func testVolumesFeatureFlag(t *testing.T, featureFlagName string, featureFlagVal
 							},
 						},
 					},
+					{Name: "nfs", VolumeSource: api.VolumeSource{NFS: &api.NFSVolumeSource{
+						Server:   "foo.bar.com",
+						Path:     "/path/in/nfs",
+						ReadOnly: false,
+					}}},
+					{Name: "nfs-subpath", VolumeSource: api.VolumeSource{NFS: &api.NFSVolumeSource{
+						Server:   "foo.bar.com",
+						Path:     "/path/in/nfs",
+						ReadOnly: true,
+					}}},
 					{Name: "repo", VolumeSource: api.VolumeSource{EmptyDir: &api.EmptyDirVolumeSource{}}},
 				}
 

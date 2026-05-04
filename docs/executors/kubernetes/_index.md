@@ -560,7 +560,7 @@ description: "Low priority class for runner pause pods"
 
 ### Required RBAC permissions
 
-To use pause pods, configure additional permissions for the runner service account to manage 
+To use pause pods, configure additional permissions for the runner service account to manage
 `Deployments` and `PriorityClasses`:
 
 ```yaml
@@ -2232,6 +2232,12 @@ concurrent = 4
       driver = "my-csi-driver"
       [runners.kubernetes.volumes.csi.volume_attributes]
         size = "2Gi"
+      [[runners.kubernetes.volumes.nfs]]
+        name = "nfs"
+        mount_path = "/path/to/mount/point"
+        read_only = false
+        server = "foo.bar.com"
+        path = "/path/on/nfs-share"
 ```
 
 #### `hostPath` volume
@@ -2326,13 +2332,14 @@ to instruct Kubernetes to mount an empty directory in the container.
 
 Use the following options in the `config.toml` file:
 
-| Option       | Type   | Required | Description |
-|--------------|--------|----------|-------------|
-| `name`       | string | Yes      | The name of the volume. |
-| `mount_path` | string | Yes      | Path inside of container where the volume should be mounted. |
-| `sub_path`   | string | No       | Mount a [sub-path](https://kubernetes.io/docs/concepts/storage/volumes/#using-subpath) in the volume instead of the root. |
-| `medium`     | string | No       | "Memory" provides a `tmpfs`, otherwise it defaults to the node disk storage (defaults to ""). |
-| `size_limit` | string | No       | The total amount of local storage required for the `emptyDir` volume. |
+| Option              | Type   | Required | Description |
+|---------------------|--------|----------|-------------|
+| `name`              | string | Yes      | The name of the volume. |
+| `mount_path`        | string | Yes      | Path inside of container where the volume should be mounted. |
+| `sub_path`          | string | No       | Mount a [sub-path](https://kubernetes.io/docs/concepts/storage/volumes/#using-subpath) in the volume instead of the root. |
+| `medium`            | string | No       | "Memory" provides a `tmpfs`, otherwise it defaults to the node disk storage (defaults to ""). |
+| `size_limit`        | string | No       | The total amount of local storage required for the `emptyDir` volume. |
+| `mount_propagation` | string | No       | Set the mount propagation mode for the volume. For more details, see [Kubernetes mount propagation](https://kubernetes.io/docs/concepts/storage/volumes/#mount-propagation). |
 
 #### `csi` volume
 

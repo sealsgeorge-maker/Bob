@@ -55,6 +55,8 @@ const (
 	EnableJobInputsInterpolation         string = "FF_ENABLE_JOB_INPUTS_INTERPOLATION"
 	UseJobRouter                         string = "FF_USE_JOB_ROUTER"
 	UseScriptToStepMigration             string = "FF_SCRIPT_TO_STEP_MIGRATION"
+	UseParallelCacheTransfer             string = "FF_USE_PARALLEL_CACHE_TRANSFER"
+	UseParallelArtifactTransfer          string = "FF_USE_PARALLEL_ARTIFACT_TRANSFER"
 	UseConcrete                          string = "FF_CONCRETE"
 )
 
@@ -83,8 +85,9 @@ var flags = []FeatureFlag{
 		DefaultValue:    false,
 		Deprecated:      false,
 		ToBeRemovedWith: "",
-		Description: "Enables creation of a Docker [network per build](../executors/docker.md#network-configurations) with " +
-			"the `docker` executor",
+		Description: "Enables creation of a Docker [network per build](../executors/docker.md#network-configurations) " +
+			"with the `docker` executor. Use the " +
+			"`CI_BUILD_NETWORK_NAME` variable to get the network name.",
 	},
 	{
 		Name:            UseLegacyKubernetesExecutionStrategy,
@@ -93,7 +96,9 @@ var flags = []FeatureFlag{
 		ToBeRemovedWith: "",
 		Description: "When set to `false` disables execution of remote Kubernetes commands through `exec` in " +
 			"favor of `attach` to solve problems like " +
-			"[#4119](https://gitlab.com/gitlab-org/gitlab-runner/-/issues/4119)",
+			"[#4119](https://gitlab.com/gitlab-org/gitlab-runner/-/issues/4119). " +
+			"This feature flag requires the Service Account to have specific permissions. " +
+			"For more information, see [configure runner API permissions](../executors/kubernetes/_index.md#configure-runner-api-permissions).",
 	},
 	{
 		Name:            UseDirectDownload,
@@ -198,7 +203,9 @@ var flags = []FeatureFlag{
 		Deprecated:      false,
 		ToBeRemovedWith: "",
 		Description: "When enabled, the Docker entrypoint of an image will be honored if " +
-			"`FF_USE_LEGACY_KUBERNETES_EXECUTION_STRATEGY` is not set to true",
+			"`FF_USE_LEGACY_KUBERNETES_EXECUTION_STRATEGY` is not set to true. " +
+			"This feature flag requires the service account to have specific permissions. " +
+			"For more information, see [configure runner API permissions](../executors/kubernetes/_index.md#configure-runner-api-permissions).",
 	},
 	{
 		Name:            PosixlyCorrectEscapes,
@@ -377,7 +384,8 @@ var flags = []FeatureFlag{
 		Name:         WaitForPodReachable,
 		DefaultValue: false,
 		Deprecated:   false,
-		Description:  "When enabled, the runner waits for the Pod status to be 'Running', and for the Pod to be ready with its certificates attached.",
+		Description: "When enabled, the runner waits for the Pod status to be 'Running', and for the Pod to be ready with its certificates attached. " +
+			"For more information, see [configure runner API permissions](../executors/kubernetes/_index.md#configure-runner-api-permissions).",
 	},
 	{
 		Name:         MaskAllDefaultTokens,
@@ -451,6 +459,21 @@ var flags = []FeatureFlag{
 		DefaultValue: false,
 		Deprecated:   false,
 		Description:  "When enabled, user scripts are migrated to steps and executed with the step-runner.",
+	},
+	{
+		Name:         UseParallelCacheTransfer,
+		DefaultValue: false,
+		Deprecated:   false,
+		Description: "When enabled, cache uploads and downloads use parallel object storage transfers: GoCloud writes use multipart with concurrent parts; downloads use concurrent HTTP Range or GoCloud range reads. " +
+			"When disabled, uploads use a single concurrent part stream and downloads use one stream. Improves throughput on high-bandwidth links when enabled. " +
+			"Tune with `CACHE_CONCURRENCY` and `CACHE_CHUNK_SIZE`.",
+	},
+	{
+		Name:         UseParallelArtifactTransfer,
+		DefaultValue: false,
+		Deprecated:   false,
+		Description: "When enabled, artifact downloads that use `direct_download` and receive a redirect to object storage may use parallel HTTP Range GETs when the backend supports `206 Partial Content` with a `Content-Range` total. " +
+			"When disabled, a single download stream is used. Chunk size and concurrency are fixed in the runner (not `CACHE_*` variables).",
 	},
 	{
 		Name:         UseConcrete,
