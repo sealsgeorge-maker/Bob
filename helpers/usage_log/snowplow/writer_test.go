@@ -146,6 +146,82 @@ func TestWriter_Store_ClosedStorage(t *testing.T) {
 	assert.ErrorIs(t, err, labkitsnowplow.ErrEmitterStopped)
 }
 
+func TestWriter_Store_SkipsConfiguredFailureReason(t *testing.T) {
+	requestCh := make(chan struct{}, 1)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		select {
+		case requestCh <- struct{}{}:
+		default:
+		}
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer server.Close()
+
+	w, err := New(
+		logrus.New(),
+		server.URL,
+		WithAppID("gitlab-runner"),
+		WithSkipFailureReason("runner_system_failure"),
+	)
+	require.NoError(t, err)
+	defer func() {
+		assert.NoError(t, w.Close())
+	}()
+
+	record := testRecord()
+	record.Job.Status = "failed"
+	record.Job.FailureReason = "runner_system_failure"
+
+	err = w.Store(record)
+	require.NoError(t, err)
+
+	select {
+	case <-requestCh:
+		t.Fatal("Expected matching failure_reason record to be dropped, but a request was sent")
+	case <-time.After(500 * time.Millisecond):
+	}
+}
+
+func TestWriter_Store_ForwardsByDefault(t *testing.T) {
+	doneCh := make(chan struct{})
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer server.Close()
+
+	w, err := New(
+		logrus.New(),
+		server.URL,
+		WithAppID("gitlab-runner"),
+		WithCallback(func(successes, failures []labkitsnowplow.SendResult) {
+			if len(successes) > 0 {
+				select {
+				case <-doneCh:
+				default:
+					close(doneCh)
+				}
+			}
+		}),
+	)
+	require.NoError(t, err)
+	defer func() {
+		assert.NoError(t, w.Close())
+	}()
+
+	record := testRecord()
+	record.Job.Status = "failed"
+	record.Job.FailureReason = "runner_system_failure"
+
+	err = w.Store(record)
+	require.NoError(t, err)
+
+	select {
+	case <-doneCh:
+	case <-time.After(5 * time.Second):
+		t.Fatal("Timed out waiting for event send")
+	}
+}
+
 func TestWriter_Close_Idempotent(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusOK)

@@ -60,7 +60,21 @@ func New(log logrus.FieldLogger, collectorURI string, o ...Option) (*Writer, err
 
 // Store queues a billing event for async delivery to the Snowplow collector.
 // Returns an error if the writer has been closed (emitter stopped).
+//
+// Records whose Job.FailureReason matches the value configured via
+// WithSkipFailureReason are dropped silently. The caller decides which
+// reason (if any) to filter on; this is typically used to drop
+// runner_system_failure jobs that are not billable.
 func (w *Writer) Store(record usage_log.Record) error {
+	if w.options.skipFailureReason != "" && record.Job.FailureReason == w.options.skipFailureReason {
+		w.log.WithFields(logrus.Fields{
+			"job_id":         record.Job.ID,
+			"job_url":        record.Job.URL,
+			"failure_reason": record.Job.FailureReason,
+		}).Debug("Skipping billing event")
+		return nil
+	}
+
 	requiredInput, optionalInput := w.buildBillingInputs(record)
 
 	if err := w.tracker.TrackBillingEventWithOptionalInput(requiredInput, optionalInput); err != nil {
