@@ -560,7 +560,7 @@ description: "Low priority class for runner pause pods"
 
 ### Required RBAC permissions
 
-To use pause pods, configure additional permissions for the runner service account to manage 
+To use pause pods, configure additional permissions for the runner service account to manage
 `Deployments` and `PriorityClasses`:
 
 ```yaml
@@ -2232,6 +2232,12 @@ concurrent = 4
       driver = "my-csi-driver"
       [runners.kubernetes.volumes.csi.volume_attributes]
         size = "2Gi"
+      [[runners.kubernetes.volumes.nfs]]
+        name = "nfs"
+        mount_path = "/path/to/mount/point"
+        read_only = false
+        server = "foo.bar.com"
+        path = "/path/on/nfs-share"
 ```
 
 #### `hostPath` volume
