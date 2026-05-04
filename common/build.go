@@ -341,6 +341,10 @@ func (b *Build) ProjectRealUniqueName() string {
 	return "runner-" + hex.EncodeToString(sum[:byteLen])
 }
 
+func (b *Build) GetNetworkName() string {
+	return b.ProjectUniqueShortName()
+}
+
 func (b *Build) ProjectSlug() (string, error) {
 	url, err := url.Parse(b.GitInfo.RepoURL)
 	if err != nil {
@@ -1252,7 +1256,7 @@ func (b *Build) waitForTerminal(ctx context.Context, timeout time.Duration) erro
 	}
 }
 
-// getTerminalTimeout checks if the the job timeout comes before the
+// getTerminalTimeout checks if the job timeout comes before the
 // configured terminal timeout.
 func (b *Build) getTerminalTimeout(ctx context.Context, timeout time.Duration) time.Duration {
 	expiryTime, _ := ctx.Deadline()
@@ -1744,6 +1748,13 @@ func (b *Build) getBaseVariablesAfterJob() spec.Variables {
 	variables = append(variables, spec.Variable{
 		Key: spec.TempProjectDirVariableKey, Value: b.TmpProjectDir(), Public: true, Internal: true,
 	})
+
+	if b.IsFeatureFlagOn(featureflags.NetworkPerBuild) {
+		variables = append(
+			variables,
+			spec.Variable{Key: "CI_BUILD_NETWORK_NAME", Value: b.ProjectUniqueShortName(), Public: true, Internal: true, File: false},
+		)
+	}
 
 	return variables
 }
