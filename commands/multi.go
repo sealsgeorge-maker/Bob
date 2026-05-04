@@ -503,7 +503,7 @@ func (mr *RunCommand) reloadUsageLogger() {
 
 	availableWriters := map[string]func(conf common.UsageLogger) usage_log.Storage{
 		"logrotate":        mr.createLogrotateWriter,
-		"snowplow_billing": mr.createSnowplowWriter,
+		"snowplow_billing": mr.createSnowplowBillingWriter,
 	}
 
 	var writers []usage_log.Storage
@@ -575,10 +575,10 @@ func (mr *RunCommand) createLogrotateWriter(ulConfig common.UsageLogger) usage_l
 	return logrotate.New(options...)
 }
 
-func (mr *RunCommand) createSnowplowWriter(ulConfig common.UsageLogger) usage_log.Storage {
+func (mr *RunCommand) createSnowplowBillingWriter(ulConfig common.UsageLogger) usage_log.Storage {
 	collectorURI := ulConfig.Snowplow.CollectorURI
 	if collectorURI == "" {
-		mr.log().Error("Snowplow collector_uri not configured, snowplow writer not enabled for usage logger")
+		mr.log().Error("Snowplow collector_uri not configured, snowplow_billing writer not enabled for usage logger")
 		return nil
 	}
 
@@ -616,11 +616,11 @@ func (mr *RunCommand) createSnowplowWriter(ulConfig common.UsageLogger) usage_lo
 		logFields["oidc_enabled"] = true
 	}
 
-	mr.log().WithFields(logFields).Debug("Snowplow configuration loaded")
+	mr.log().WithFields(logFields).Debug("Snowplow_billing configuration loaded")
 
 	writer, err := snowplow.New(mr.log().WithFields(logFields), collectorURI, options...)
 	if err != nil {
-		mr.log().WithError(err).Error("Failed to create snowplow writer, snowplow writer not enabled for usage logger")
+		mr.log().WithError(err).Error("Failed to create snowplow_billing writer, snowplow_billing writer not enabled for usage logger")
 		return nil
 	}
 
