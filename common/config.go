@@ -1578,6 +1578,15 @@ type SnowplowConfig struct {
 	// on a supported cloud provider (AWS/GCP). The OIDC token source will
 	// silently skip auth header injection instead of failing.
 	SkipOIDCIfUnsupportedCloud *bool `toml:"skip_oidc_if_unsupported_cloud,omitempty" json:"skip_oidc_if_unsupported_cloud,omitempty"`
+
+	// SkipRunnerSystemFailure controls whether jobs that failed due to a
+	// runner system failure are emitted to the billing platform.
+	//
+	// Defaults to true: runner_system_failure jobs are not billable, so the
+	// runner filters them out before sending. Once the billing platform
+	// implements equivalent filtering this can be set to false to forward
+	// every job and let the consumer decide.
+	SkipRunnerSystemFailure *bool `toml:"skip_runner_system_failure,omitempty" json:"skip_runner_system_failure,omitempty"`
 }
 
 type ConfigSaver interface {

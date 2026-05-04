@@ -615,6 +615,13 @@ func (mr *RunCommand) createSnowplowBillingWriter(ulConfig common.UsageLogger) u
 		options = append(options, oidcOpts)
 		logFields["oidc_enabled"] = true
 	}
+	// Default to true: runner_system_failure jobs are not billable.
+	// The reason is passed in to avoid an import cycle
+	// (helpers/usage_log/snowplow -> common -> helpers/usage_log).
+	if ulConfig.Snowplow.SkipRunnerSystemFailure == nil || *ulConfig.Snowplow.SkipRunnerSystemFailure {
+		options = append(options, snowplow.WithSkipFailureReason(string(common.RunnerSystemFailure)))
+		logFields["skip_runner_system_failure"] = true
+	}
 
 	mr.log().WithFields(logFields).Debug("snowplow_billing configuration loaded")
 
@@ -1169,19 +1176,16 @@ func logTerminationError(logger logrus.FieldLogger, name string, err error) {
 }
 
 // finishBuild is invoked via defer from processBuildOnRunner when a build
-// finishes. It removes the build from the active list and stores a usage
-// log record (skipping jobs that failed due to runner system failures).
+// finishes. It removes the build from the active list and forwards a usage
+// log record to all configured writers. Per-writer filtering (e.g. dropping
+// runner_system_failure jobs from billing events) is handled inside the
+// individual writers.
 func (mr *RunCommand) finishBuild(runner *common.RunnerConfig, build *common.Build, fields logrus.Fields) {
 	if !mr.buildsHelper.removeBuild(build) {
 		return
 	}
 
 	mr.log().WithFields(fields).Infoln("Removed job from processing list")
-
-	if build.FailureReason() == common.RunnerSystemFailure {
-		mr.log().Debug("Skipping usage log for runner system failure")
-		return
-	}
 
 	record, err := common.UsageLogRecordFrom(runner, build)
 	if err != nil {

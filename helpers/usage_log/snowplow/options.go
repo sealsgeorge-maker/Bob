@@ -27,6 +27,12 @@ type options struct {
 	oidcOptions []oidc.Option
 	enableOIDC  bool
 
+	// skipFailureReason, when non-empty, causes records whose
+	// Job.FailureReason matches this value to be dropped before being sent
+	// to the collector. The caller decides which reason to filter on so
+	// the writer stays decoupled from runner-specific failure constants.
+	skipFailureReason string
+
 	// callback is called after each send loop with aggregated results.
 	callback labkitsnowplow.SendCallback
 }
@@ -92,5 +98,15 @@ func WithOIDC(oidcOpts ...oidc.Option) Option {
 func WithCallback(cb labkitsnowplow.SendCallback) Option {
 	return func(o *options) {
 		o.callback = cb
+	}
+}
+
+// WithSkipFailureReason causes records whose Job.FailureReason equals the
+// given value to be dropped before they are sent to the collector. Useful
+// for filtering out non-billable jobs (e.g. runner_system_failure). An
+// empty value disables the filter.
+func WithSkipFailureReason(reason string) Option {
+	return func(o *options) {
+		o.skipFailureReason = reason
 	}
 }
