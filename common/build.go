@@ -822,9 +822,14 @@ func (b *Build) executeScript(ctx context.Context, trace JobTrace, executor Exec
 }
 
 func (b *Build) executePrepareScripts(ctx context.Context, executor Executor) (error, bool) {
-	// Prepare stage
-	err := b.executeStage(ctx, BuildStagePrepare, executor)
+	prepareCtx, prepareCancel := context.WithTimeout(ctx, b.GetPrepareTimeout())
+	defer prepareCancel()
+
+	err := b.executeStage(prepareCtx, BuildStagePrepare, executor)
 	if err != nil {
+		if !errors.Is(ctx.Err(), context.DeadlineExceeded) && errors.Is(prepareCtx.Err(), context.DeadlineExceeded) {
+			return &BuildError{Inner: ErrJobPrepareTimeout, FailureReason: RunnerSystemFailure}, false
+		}
 		return fmt.Errorf(
 			"prepare environment: %w. "+
 				"Check https://docs.gitlab.com/runner/shells/#shell-profile-loading for more information",
@@ -1437,7 +1442,10 @@ func (b *Build) Run(globalConfig *Config, trace JobTrace) (err error) {
 
 	b.printSettingErrors()
 
-	options := b.createExecutorPrepareOptions(ctx, globalConfig)
+	prepareCtx, prepareCancel := context.WithTimeout(ctx, b.GetPrepareTimeout())
+	defer prepareCancel()
+
+	options := b.createExecutorPrepareOptions(prepareCtx, globalConfig)
 	provider := b.ExecutorProvider
 	if provider == nil {
 		return errors.New("executor not found")
@@ -1450,6 +1458,9 @@ func (b *Build) Run(globalConfig *Config, trace JobTrace) (err error) {
 
 	executor, err := b.executeBuildSection(options, provider)
 	if err != nil {
+		if !errors.Is(ctx.Err(), context.DeadlineExceeded) && errors.Is(prepareCtx.Err(), context.DeadlineExceeded) {
+			return &BuildError{Inner: ErrJobPrepareTimeout, FailureReason: RunnerSystemFailure}
+		}
 		return err
 	}
 	defer executor.Cleanup()
