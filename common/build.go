@@ -753,7 +753,7 @@ func (b *Build) executeArchiveCache(ctx context.Context, state error, executor E
 	return b.executeStage(ctx, BuildStageArchiveOnFailureCache, executor)
 }
 
-func (b *Build) executeScript(ctx context.Context, trace JobTrace, executor Executor) error {
+func (b *Build) executeScript(ctx context.Context, prepareCtx context.Context, trace JobTrace, executor Executor) error {
 	// track job start and create referees
 	startTime := time.Now()
 	b.createReferees(executor)
@@ -787,7 +787,7 @@ func (b *Build) executeScript(ctx context.Context, trace JobTrace, executor Exec
 		return err
 	}
 
-	err, cont := b.executePrepareScripts(ctx, executor)
+	err, cont := b.executePrepareScripts(ctx, prepareCtx, executor)
 	if !cont {
 		return err
 	}
@@ -821,10 +821,7 @@ func (b *Build) executeScript(ctx context.Context, trace JobTrace, executor Exec
 	return err
 }
 
-func (b *Build) executePrepareScripts(ctx context.Context, executor Executor) (error, bool) {
-	prepareCtx, prepareCancel := context.WithTimeout(ctx, b.GetPrepareTimeout())
-	defer prepareCancel()
-
+func (b *Build) executePrepareScripts(ctx context.Context, prepareCtx context.Context, executor Executor) (error, bool) {
 	err := b.executeStage(prepareCtx, BuildStagePrepare, executor)
 	if err != nil {
 		if !errors.Is(ctx.Err(), context.DeadlineExceeded) && errors.Is(prepareCtx.Err(), context.DeadlineExceeded) {
@@ -1114,7 +1111,7 @@ func (b *Build) runtimeStateAndError(err error) (BuildRuntimeState, error) {
 	}
 }
 
-func (b *Build) run(ctx context.Context, trace JobTrace, executor Executor) (err error) {
+func (b *Build) run(ctx context.Context, prepareCtx context.Context, trace JobTrace, executor Executor) (err error) {
 	b.setCurrentState(BuildRunRuntimeRunning)
 
 	buildFinish := make(chan error, 1)
@@ -1142,7 +1139,7 @@ func (b *Build) run(ctx context.Context, trace JobTrace, executor Executor) (err
 			}
 		}()
 
-		buildFinish <- b.executeScript(runContext, trace, executor)
+		buildFinish <- b.executeScript(runContext, prepareCtx, trace, executor)
 	}()
 
 	// Wait for signals: cancel, timeout, abort or finish
@@ -1471,7 +1468,7 @@ func (b *Build) Run(globalConfig *Config, trace JobTrace) (err error) {
 		defer cancel()
 	}
 
-	err = b.run(ctx, trace, executor)
+	err = b.run(ctx, prepareCtx, trace, executor)
 	if errWait := b.waitForTerminal(ctx, globalConfig.SessionServer.GetSessionTimeout()); errWait != nil {
 		b.Log().WithError(errWait).Debug("Stopped waiting for terminal")
 	}
