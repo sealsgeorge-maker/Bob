@@ -767,6 +767,77 @@ type KubernetesConfig struct {
 	PrintPodWarningEvents                             *bool                              `toml:"print_pod_warning_events,omitempty" json:"print_pod_warning_events,omitempty" long:"print-pod-warning-events" env:"KUBERNETES_PRINT_POD_WARNING_EVENTS" description:"When enabled, all warning events associated with the pod are retrieved when the job fails. Enabled by default."`
 	PodDisruptionBudget                               *bool                              `toml:"pod_disruption_budget,omitzero" json:"pod_disruption_budget,omitempty" long:"pod-disruption-budget" env:"KUBERNETES_POD_DISRUPTION_BUDGET" description:"When enabled, a PodDisruptionBudget is created for each job pod to prevent eviction during node drains. Disabled by default."`
 	Autoscaler                                        *KubernetesAutoscalerConfig        `toml:"autoscaler,omitempty" json:"autoscaler,omitempty" description:"Autoscaler configuration for pause pods"`
+	VPA                                               *KubernetesVPAConfig               `toml:"vpa,omitempty" json:"vpa,omitempty" description:"VerticalPodAutoscaler integration: cluster-side JobGroup-Deployments + per-job recommendations"`
+}
+
+// KubernetesVPAConfig configures the VerticalPodAutoscaler integration.
+//
+// When enabled, the runner ensures a per-(project, job-name) Deployment
+// ("JobGroup") and a VerticalPodAutoscaler exist in `Namespace`, links every
+// build pod to that Deployment via a controller ownerRef + matching label,
+// and applies the VPA's recommendation to the build/helper container resources
+// at pod-create time.
+//
+// See the package-level doc on executors/kubernetes/internal/vpa for the full
+// architecture and trade-offs.
+type KubernetesVPAConfig struct {
+	// Enabled is the master switch. Default false (preserves current behaviour).
+	Enabled bool `toml:"enabled" json:"enabled" long:"vpa-enabled" env:"KUBERNETES_VPA_ENABLED" description:"Enable VerticalPodAutoscaler-driven sizing for build pods."`
+
+	// Namespace is where JobGroup-Deployments + VPAs are created. Defaults to
+	// the build pod's namespace (KubernetesConfig.Namespace).
+	Namespace string `toml:"namespace,omitempty" json:"namespace,omitempty" long:"vpa-namespace" env:"KUBERNETES_VPA_NAMESPACE" description:"Namespace for JobGroup-Deployments and their VPAs. Defaults to the build pod namespace."`
+
+	// MinCPU / MinMemory / MaxCPU / MaxMemory bound the VPA recommender
+	// (containerPolicies.minAllowed / maxAllowed). They are used at JobGroup
+	// creation time only; existing VPAs are not retroactively updated.
+	MinCPU    string `toml:"min_cpu,omitempty" json:"min_cpu,omitempty" long:"vpa-min-cpu" env:"KUBERNETES_VPA_MIN_CPU" description:"VPA containerPolicies.minAllowed.cpu. Default 50m."`
+	MinMemory string `toml:"min_memory,omitempty" json:"min_memory,omitempty" long:"vpa-min-memory" env:"KUBERNETES_VPA_MIN_MEMORY" description:"VPA containerPolicies.minAllowed.memory. Default 64Mi."`
+	MaxCPU    string `toml:"max_cpu,omitempty" json:"max_cpu,omitempty" long:"vpa-max-cpu" env:"KUBERNETES_VPA_MAX_CPU" description:"VPA containerPolicies.maxAllowed.cpu. Default 8."`
+	MaxMemory string `toml:"max_memory,omitempty" json:"max_memory,omitempty" long:"vpa-max-memory" env:"KUBERNETES_VPA_MAX_MEMORY" description:"VPA containerPolicies.maxAllowed.memory. Default 16Gi."`
+
+	// ApplyRecommendation governs whether the runner mutates pod resource
+	// requests/limits using the recommendation. When false, the JobGroup +
+	// VPA are still created (so history accumulates), but pods are sized by
+	// the existing config / per-job overrides only. Useful for shadow-mode
+	// rollouts.
+	ApplyRecommendation *bool `toml:"apply_recommendation,omitzero" json:"apply_recommendation,omitempty" long:"vpa-apply-recommendation" env:"KUBERNETES_VPA_APPLY_RECOMMENDATION" description:"When true (default), apply VPA recommendations to pod resources. When false, only collect history."`
+
+	// AppliedContainers limits which build-pod containers receive
+	// recommendations. Default: ["build", "helper"]. Service containers are
+	// not VPA-managed by default since their resource use is dominated by
+	// the user's image, not the runner.
+	AppliedContainers []string `toml:"applied_containers,omitempty" json:"applied_containers,omitempty" long:"vpa-applied-containers" env:"KUBERNETES_VPA_APPLIED_CONTAINERS" description:"Container names to apply recommendations to. Default: build,helper."`
+
+	// PodAggregation chooses how per-container recommendations are projected
+	// onto pod-level resources (pod.spec.resources.requests). VPA's API only
+	// exposes per-container recommendations; whatever we write to pod-level
+	// is necessarily a heuristic over those.
+	//
+	//   "sum" (default): conservative. Pods always work — pod-level requests
+	//     are guaranteed ≥ sum of container requests, dodging the documented
+	//     upstream incompatibility (apiserver rejects pods where container
+	//     request sum > pod-level request). Over-allocates when containers
+	//     run sequentially or near-sequentially (e.g. CI build vs. helper),
+	//     because each container's `target` reflects its own busy window,
+	//     not the cross-container concurrent peak.
+	//
+	//   "max": aggressive. Uses the per-resource max across containers as
+	//     pod-level. Correct for workloads where containers never peak
+	//     concurrently, undersized when they do. The runner still emits
+	//     correct per-container requests, so the pod will be REJECTED by the
+	//     apiserver if max < sum-of-container-requests — we therefore floor
+	//     "max" at the sum-of-container-requests anyway as a correctness
+	//     guard. "max" is only useful when the user has set
+	//     applied_containers to a single container so that sum == max.
+	//
+	// When AEP-7571 (https://github.com/kubernetes/autoscaler/pull/8586)
+	// lands and GKE adopts it, the runner can read VPA's own pod-level
+	// recommendation directly. Note: AEP-7571 itself only sums per-container
+	// targets to produce the pod-level number, so adopting it changes the
+	// integration surface but not the underlying heuristic. A true
+	// pod-aggregate-histogram recommender is not on the upstream roadmap.
+	PodAggregation string `toml:"pod_aggregation,omitempty" json:"pod_aggregation,omitempty" long:"vpa-pod-aggregation" env:"KUBERNETES_VPA_POD_AGGREGATION" description:"How to project per-container recommendations to pod-level: sum (default, safe) or max."`
 }
 
 // KubernetesAutoscalerConfig defines autoscaling configuration for pause pods in the Kubernetes executor.

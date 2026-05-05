@@ -46,6 +46,7 @@ import (
 	"gitlab.com/gitlab-org/gitlab-runner/executors"
 	"gitlab.com/gitlab-org/gitlab-runner/executors/kubernetes/autoscaler"
 	"gitlab.com/gitlab-org/gitlab-runner/executors/kubernetes/internal/pull"
+	"gitlab.com/gitlab-org/gitlab-runner/executors/kubernetes/internal/vpa"
 	"gitlab.com/gitlab-org/gitlab-runner/executors/kubernetes/internal/watchers"
 	"gitlab.com/gitlab-org/gitlab-runner/helpers/container/helperimage"
 	"gitlab.com/gitlab-org/gitlab-runner/helpers/dns"
@@ -327,6 +328,13 @@ type executor struct {
 	newPodWatcher func(podWatcherConfig) podWatcher
 
 	podEventState *podEventState
+
+	// vpaManager and vpaTarget are populated when the
+	// [runners.kubernetes.vpa] block is enabled. vpaTarget is the resolved
+	// JobGroup-Deployment for this build's (project_id, job_name); pods get a
+	// label and ownerRef referencing it.
+	vpaManager *vpa.Manager
+	vpaTarget  vpa.Target
 }
 
 type podEventState struct {
@@ -387,6 +395,14 @@ func (s *executor) Prepare(options common.ExecutorPrepareOptions) (err error) {
 	s.kubeClient, err = s.newKubeClient(s.kubeConfig)
 	if err != nil {
 		return fmt.Errorf("connecting to Kubernetes: %w", err)
+	}
+
+	// VPA is best-effort: a misconfigured block logs and proceeds without it,
+	// rather than turning into a build failure. newVPAManager returns
+	// (nil, err) on error so the field stays nil.
+	s.vpaManager, err = s.newVPAManager()
+	if err != nil {
+		s.BuildLogger.Warningln(fmt.Sprintf("VPA integration disabled: %v", err))
 	}
 
 	s.helperImageInfo, err = s.prepareHelperImage()
@@ -2134,6 +2150,12 @@ func (s *executor) teardownBuildNamespace(ctx context.Context) error {
 func (s *executor) setupBuildPod(ctx context.Context, initContainers []api.Container) error {
 	s.BuildLogger.Debugln("Setting up build pod")
 
+	// Resolve the JobGroup-Deployment for this (project_id, job_name) and
+	// optionally apply the VPA recommendation to configurationOverwrites.
+	// MUST run before createPodConfigPrepareOpts, which reads the resource
+	// requests/limits from configurationOverwrites into the pod template.
+	s.ensureVPATarget(ctx)
+
 	prepareOpts, err := s.createPodConfigPrepareOpts(initContainers)
 	if err != nil {
 		return err
@@ -2143,6 +2165,11 @@ func (s *executor) setupBuildPod(ctx context.Context, initContainers []api.Conta
 	if err != nil {
 		return err
 	}
+
+	// Add the JobGroup label + controller ownerRef. Must run after
+	// preparePodConfig (which sets the labels map) but before pod creation
+	// so the apiserver sees them on the initial POST.
+	s.applyVPAPodMetadata(&podConfig)
 
 	s.BuildLogger.Debugln("Checking for ImagePullSecrets or ServiceAccount existence")
 	err = s.checkDependantResources(ctx)
