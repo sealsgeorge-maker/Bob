@@ -25,10 +25,6 @@ Core, Windows PowerShell, and Windows Batch (deprecated).
 While ideal for builds with minimal dependencies, the Shell executor provides limited
 isolation between jobs.
 
-The SSH executor is included for completeness, but it's among the least supported executors.
-GitLab Runner connects to an external server and runs builds there over SSH.
-While some organizations use this executor successfully, it's generally better to use a different executor type.
-
 > [!note]
 > Ensure you meet [common prerequisites](_index.md#git-requirements-for-non-docker-executors)
 > on the machine where GitLab Runner uses the shell executor.
