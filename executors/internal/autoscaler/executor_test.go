@@ -357,6 +357,19 @@ func TestExecutor_Suspend_TaskscalerError(t *testing.T) {
 	assert.ErrorIs(t, err, tsErr)
 }
 
+func TestExecutor_Suspend_InnerReturnsReservedField(t *testing.T) {
+	e, ts, me := setupSuspendTest(t, "exec-suspend-collision", "acq-key-collision")
+	me.MockSuspendableExecutor.On("Suspend", mock.Anything).
+		Return(url.Values{"acquisition-key": []string{"inner-thinks-this-is-mine"}}, nil).Once()
+	// Deliberately no ts.EXPECT().Suspend: a call would fail the test.
+	_ = ts
+
+	fields, err := e.Suspend(t.Context())
+	require.Error(t, err)
+	assert.Nil(t, fields)
+	assert.Contains(t, err.Error(), "inner executor returned reserved field")
+}
+
 func TestExecutor_Suspend_InnerNotSuspendable(t *testing.T) {
 	e, _, _ := setupSuspendTest(t, "exec-suspend-not-suspendable", "acq-key-not-suspendable")
 	// Override with a plain MockExecutor that does NOT implement SuspendableExecutor.

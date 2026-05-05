@@ -45,12 +45,9 @@ func ParseEnvironmentKey(s string) (EnvironmentKey, error) {
 		return EnvironmentKey{}, fmt.Errorf("environment key: system ID is empty")
 	}
 
-	fields := url.Values{}
-	if parts[2] != "" {
-		fields, err = url.ParseQuery(parts[2])
-		if err != nil {
-			return EnvironmentKey{}, fmt.Errorf("environment key: invalid fields: %w", err)
-		}
+	fields, err := url.ParseQuery(parts[2])
+	if err != nil {
+		return EnvironmentKey{}, fmt.Errorf("environment key: invalid fields: %w", err)
 	}
 
 	return EnvironmentKey{

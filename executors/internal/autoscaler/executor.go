@@ -134,6 +134,10 @@ func (e *executor) Suspend(ctx context.Context) (url.Values, error) {
 		return nil, err
 	}
 
+	if _, collision := fields[acqKeyField]; collision {
+		return nil, fmt.Errorf("inner executor returned reserved field %q", acqKeyField)
+	}
+
 	scaler := e.provider.getRunnerTaskscaler(&e.config)
 
 	if err := scaler.Suspend(acqRef.key); err != nil {
@@ -147,6 +151,12 @@ func (e *executor) Suspend(ctx context.Context) (url.Values, error) {
 	return fields, nil
 }
 
+// Resume restores only the inner executor's workload state. It satisfies the
+// common.SuspendableExecutor interface but is not a complete resume of the
+// autoscaler-managed environment - it does not touch the taskscaler slot,
+// run inner Prepare, or update the acquisition ref. The full resume flow is
+// driven from (*executor).Prepare when the build supplies an EnvironmentKey;
+// do not call this method directly from outside that flow.
 func (e *executor) Resume(ctx context.Context, fields url.Values) error {
 	if se, ok := e.Executor.(common.SuspendableExecutor); ok {
 		return se.Resume(ctx, fields)

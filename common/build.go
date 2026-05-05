@@ -1517,6 +1517,10 @@ func (b *Build) Run(globalConfig *Config, trace JobTrace) (err error) {
 	if b.ShouldSuspend() {
 		envKey, suspErr := b.suspendEnvironment(ctx, executor)
 		if suspErr != nil && err == nil {
+			// Suspension failure on a successful job is reported as a system
+			// failure: the user opted into preserving environment state, and
+			// silently dropping the failure would leave them without the
+			// environment they expected to resume from.
 			err = &BuildError{Inner: suspErr, FailureReason: RunnerSystemFailure}
 		}
 		// TODO: persist envKey as an artifact.
