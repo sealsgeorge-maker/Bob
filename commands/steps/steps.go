@@ -131,6 +131,11 @@ func copyFile(src, dst string, mode os.FileMode) error {
 	return os.Chmod(dst, mode)
 }
 
+// EnvSocketPath is the env var the serving process advertises its socket
+// path under, so in-process builtins (e.g. concrete) can dial back into
+// step-runner to dispatch nested jobs.
+const EnvSocketPath = "STEP_RUNNER_SOCKET"
+
 //nolint:gocognit
 func Serve(ctx context.Context, sockPath string, ioStreams IOStreams, cmdAndArgs ...string) error {
 	listener, err := net.ListenUnix("unix", api.SocketAddr(sockPath))
@@ -138,6 +143,9 @@ func Serve(ctx context.Context, sockPath string, ioStreams IOStreams, cmdAndArgs
 		return fmt.Errorf("opening socket: %w", err)
 	}
 	defer listener.Close()
+
+	// Advertise the socket path so in-process builtins can dial back in.
+	_ = os.Setenv(EnvSocketPath, sockPath)
 
 	service, err := di.NewContainer(
 		di.WithStepFunc("script_legacy", script_legacy.Spec(), script_legacy.Run),
