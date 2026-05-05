@@ -130,8 +130,9 @@ var staticBuildStages = []BuildStage{
 }
 
 var (
-	ErrJobCanceled      = errors.New("canceled")
-	ErrJobScriptTimeout = errors.New("script timeout")
+	ErrJobCanceled       = errors.New("canceled")
+	ErrJobScriptTimeout  = errors.New("script timeout")
+	ErrJobPrepareTimeout = errors.New("prepare timeout")
 )
 
 const (
