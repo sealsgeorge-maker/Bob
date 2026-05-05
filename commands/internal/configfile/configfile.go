@@ -84,7 +84,11 @@ func (cf *ConfigFile) Load(opts ...LoadOption) error {
 
 	cf.cfg = config
 	for _, runnerCfg := range cf.cfg.Runners {
-		runnerCfg.SystemID = cf.systemID
+		systemID, err := resolveRunnerSystemID(cf.systemID, runnerCfg, cf.cfg.SystemIDDerivation)
+		if err != nil {
+			return fmt.Errorf("deriving system_id for runner %q: %w", runnerCfg.Name, err)
+		}
+		runnerCfg.SystemID = systemID
 		runnerCfg.ConfigLoadedAt = time.Now()
 		runnerCfg.ConfigDir = filepath.Dir(cf.pathname)
 	}

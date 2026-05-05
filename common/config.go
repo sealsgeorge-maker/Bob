@@ -61,6 +61,23 @@ const (
 
 	UnknownSystemID = "unknown"
 
+	// SystemIDDerivationStatic preserves the historical behaviour: every
+	// RunnerConfig in a process inherits the single seed loaded from
+	// .runner_system_id (or generated and persisted there).
+	SystemIDDerivationStatic = "static"
+
+	// SystemIDDerivationConfigHash derives a per-RunnerConfig system_id
+	// by hashing the on-disk seed together with a curated fingerprint of
+	// the runner's identity-defining configuration. Two RunnerConfig
+	// entries that share the seed but differ in fingerprint inputs
+	// (executor, labels, autoscaler plugin/target, ...) resolve to
+	// distinct Ci::RunnerManager rows on the GitLab side, instead of
+	// collapsing onto one shared row whose contents flap.
+	//
+	// See commands/internal/configfile/system_id_derivation.go for the
+	// exact list of fingerprint inputs.
+	SystemIDDerivationConfigHash = "config_hash"
+
 	DefaultConnectionMaxAge = 15 * time.Minute
 )
 
@@ -1520,6 +1537,13 @@ type Config struct {
 	Experimental *Experimental `toml:"experimental" json:"experimental,omitempty"`
 
 	ShutdownTimeout int `toml:"shutdown_timeout,omitempty" json:"shutdown_timeout" description:"Number of seconds until the forceful shutdown operation times out and exits the process"`
+
+	// SystemIDDerivation controls how the system_id sent on /jobs/request
+	// (and other runner-manager endpoints) is computed from the on-disk
+	// seed. Valid values are "static" (default, historical behaviour) and
+	// "config_hash" (per-RunnerConfig derivation, see the matching
+	// constants).
+	SystemIDDerivation string `toml:"system_id_derivation,omitempty" json:"system_id_derivation,omitempty" description:"How the system_id sent to GitLab is derived from the on-disk seed. One of: static (default), config_hash."`
 
 	ConfigSaver ConfigSaver `toml:"-"`
 }
