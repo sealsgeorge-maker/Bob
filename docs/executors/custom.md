@@ -14,7 +14,7 @@ title: The Custom executor
 
 > [!note]
 > This executor is in maintenance mode. It receives critical security updates but no new features are planned.
-> For new projects, consider using one of the [actively developed executors](../_index.md#selecting-the-executor).
+> For new projects, consider using one of the [actively developed executors](_index.md#selecting-the-executor).
 
 You can use the Custom executor to specify your own execution environments.
 When GitLab Runner does not natively support an executor (for example, `LXD` or `Libvirt`),

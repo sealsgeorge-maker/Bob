@@ -20,10 +20,6 @@ title: Install and register GitLab Runner for autoscaling with Docker Machine
 > Microsoft Azure Compute, or Google Compute Engine (GCE), you should migrate to the
 > [GitLab Runner Autoscaler](../runner_autoscale/_index.md).
 
-> [!note]
-> This executor is in maintenance mode. It receives critical security updates but no new features are planned.
-> For new projects, consider using one of the [actively developed executors](../_index.md#selecting-the-executor).
-
 The Docker Machine executor is a special version of the Docker executor with support for auto-scaling.
 It works like the typical Docker executor, but build hosts are created on demand by Docker Machine.
 This makes it effective in cloud environments like AWS EC2, where it offers good isolation
@@ -31,6 +27,10 @@ and scalability for variable workloads.
 
 For an overview of the autoscale architecture, take a look at the
 [comprehensive documentation on autoscaling](../configuration/autoscale.md).
+
+> [!note]
+> This executor is in maintenance mode. It receives critical security updates but no new features are planned.
+> For new projects, consider using one of the [actively developed executors](_index.md#selecting-the-executor).
 
 ## Forked version of Docker machine
 

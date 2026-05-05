@@ -14,7 +14,7 @@ title: The Shell executor
 
 > [!note]
 > This executor is in maintenance mode. It receives critical security updates but no new features are planned.
-> For new projects, consider using one of the [actively developed executors](../_index.md#selecting-the-executor).
+> For new projects, consider using one of the [actively developed executors](_index.md#selecting-the-executor).
 
 The Shell executor is the simplest executor configuration for GitLab Runner. It executes
 builds locally on the machine where GitLab Runner is installed, so all dependencies must

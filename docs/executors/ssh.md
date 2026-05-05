@@ -14,7 +14,7 @@ title: SSH
 
 > [!note]
 > This executor is in maintenance mode. It receives critical security updates but no new features are planned.
-> For new projects, consider using one of the [actively developed executors](../_index.md#selecting-the-executor).
+> For new projects, consider using one of the [actively developed executors](_index.md#selecting-the-executor).
 
 The SSH executor is included for completeness, but it's among the least supported executors.
 GitLab Runner connects to an external server and runs builds there over SSH.
