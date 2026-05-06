@@ -12,13 +12,18 @@ title: Install and register GitLab Runner for autoscaling with Docker Machine
 
 {{< /details >}}
 
-> [!note]
+> [!warning]
 > The Docker Machine executor was deprecated in GitLab 17.5 and is scheduled for removal in GitLab 20.0 (May 2027).
 > While we continue to support the Docker Machine executor till GitLab 20.0, we do not plan to add new features.
 > We will address only critical bugs that could prevent CI/CD job execution or affect running costs.
 > If you're using the Docker Machine executor on Amazon Web Services (AWS) EC2,
 > Microsoft Azure Compute, or Google Compute Engine (GCE), you should migrate to the
 > [GitLab Runner Autoscaler](../runner_autoscale/_index.md).
+
+The Docker Machine executor is a special version of the Docker executor with support for auto-scaling.
+It works like the typical Docker executor, but build hosts are created on demand by Docker Machine.
+This makes it effective in cloud environments like AWS EC2, where it offers good isolation
+and scalability for variable workloads.
 
 For an overview of the autoscale architecture, take a look at the
 [comprehensive documentation on autoscaling](../configuration/autoscale.md).
@@ -129,10 +134,10 @@ installed in the same machine:
 
 1. Download the [appropriate `docker-machine` binary](https://gitlab.com/gitlab-org/ci-cd/docker-machine/-/releases).
    Copy the binary to a location accessible to `PATH` and make it
-   executable. For example, to download and install `v0.16.2-gitlab.44`:
+   executable. For example, to download and install `v0.16.2-gitlab.46`:
 
    ```shell
-   curl -O "https://gitlab-docker-machine-downloads.s3.amazonaws.com/v0.16.2-gitlab.44/docker-machine-Linux-x86_64"
+   curl -O "https://gitlab-docker-machine-downloads.s3.amazonaws.com/v0.16.2-gitlab.46/docker-machine-Linux-x86_64"
    cp docker-machine-Linux-x86_64 /usr/local/bin/docker-machine
    chmod +x /usr/local/bin/docker-machine
    ```

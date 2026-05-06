@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"os"
 	"strings"
 	"sync"
 	"time"
@@ -54,13 +55,18 @@ var assumeRoleCredCacheHits = prometheus.NewCounter(prometheus.CounterOpts{
 
 var assumeRoleCredCacheMisses = prometheus.NewCounter(prometheus.CounterOpts{
 	Name: "gitlab_runner_cache_s3_assume_role_cache_misses_total",
-	Help: "Number of AssumeRole credential cache misses (requests that reached STS).",
+	Help: "Number of AssumeRole credential cache misses (This is also a count of the STS calls for cache credentials that were made).",
 })
 
 var assumeRoleCredCacheEntries = prometheus.NewGaugeFunc(prometheus.GaugeOpts{
 	Name: "gitlab_runner_cache_s3_assume_role_cached_credentials",
 	Help: "Current number of AssumeRole credentials held in the LRU cache.",
 }, func() float64 { return float64(assumeRoleCredCache.Len()) })
+
+var assumeRoleFailures = prometheus.NewCounter(prometheus.CounterOpts{
+	Name: "gitlab_runner_cache_s3_assume_role_failures_total",
+	Help: "Number of AssumeRole requests which failed.",
+})
 
 // assumeRoleCredCacheSize is the maximum number of AssumeRole credentials held
 // in the cache. Each entry is a small map of four env-var strings (~200 B).
@@ -163,6 +169,12 @@ func (c *s3Client) PresignURL(ctx context.Context,
 			Key:    aws.String(objectName),
 		}
 		presignedReq, err = c.presignClient.PresignGetObject(ctx, getObjectInput, s3.WithPresignExpires(expires))
+	case http.MethodHead:
+		headObjectInput := &s3.HeadObjectInput{
+			Bucket: aws.String(bucketName),
+			Key:    aws.String(objectName),
+		}
+		presignedReq, err = c.presignClient.PresignHeadObject(ctx, headObjectInput, s3.WithPresignExpires(expires))
 	case http.MethodPut:
 		putObjectInput := &s3.PutObjectInput{
 			Bucket: aws.String(bucketName),
@@ -340,6 +352,7 @@ func (c *s3Client) FetchCredentialsForRole(ctx context.Context, roleARN, bucketN
 	assumeRoleCallDuration.Observe(elapsed)
 
 	if err != nil {
+		assumeRoleFailures.Inc()
 		logrus.WithError(err).WithFields(logrus.Fields{
 			"role_arn":   roleARN,
 			"duration_s": elapsed,
@@ -349,6 +362,7 @@ func (c *s3Client) FetchCredentialsForRole(ctx context.Context, roleARN, bucketN
 	// AssumeRole should always return credentials if successful, but
 	// just in case it doesn't let's check this.
 	if roleCredentials.Credentials == nil {
+		assumeRoleFailures.Inc()
 		logrus.WithFields(logrus.Fields{
 			"role_arn":   roleARN,
 			"duration_s": elapsed,
@@ -420,6 +434,24 @@ func newRawS3Client(s3Config *cacheconfig.CacheS3Config) (*aws.Config, *s3.Clien
 	}
 
 	options = append(options, config.WithRegion(bucketLocation))
+
+	// AWS SDK Go v2 service/s3 v1.73.0 changed the defaults for both
+	// RequestChecksumCalculation and ResponseChecksumValidation from
+	// WhenRequired to WhenSupported. ResponseChecksumValidation=WhenSupported
+	// causes the SDK to inject "X-Amz-Checksum-Mode: ENABLED" as a signed
+	// header into every GetObject request. Third-party S3-compatible providers
+	// that don't recognize this header compute a different signature, causing
+	// SignatureDoesNotMatch errors on downloads and on presigned GET URLs.
+	// For custom (non-AWS) endpoints, apply WhenRequired defaults unless the
+	// user has explicitly configured the env vars to override this behavior.
+	if endpoint != "" && endpoint != DEFAULT_AWS_S3_ENDPOINT {
+		if os.Getenv("AWS_RESPONSE_CHECKSUM_VALIDATION") == "" {
+			options = append(options, config.WithResponseChecksumValidation(aws.ResponseChecksumValidationWhenRequired))
+		}
+		if os.Getenv("AWS_REQUEST_CHECKSUM_CALCULATION") == "" {
+			options = append(options, config.WithRequestChecksumCalculation(aws.RequestChecksumCalculationWhenRequired))
+		}
+	}
 
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
