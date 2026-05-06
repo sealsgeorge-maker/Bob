@@ -443,7 +443,7 @@ func TestBuildPrepareExecutorTimeout(t *testing.T) {
 	cfg := &RunnerConfig{
 		RunnerSettings: RunnerSettings{
 			Executor:       t.Name(),
-			PrepareTimeout: new(50 * time.Millisecond),
+			PrepareTimeout: new(1 * time.Millisecond),
 		},
 	}
 
@@ -474,7 +474,7 @@ func TestBuildPrepareScriptTimeout(t *testing.T) {
 	cfg := &RunnerConfig{
 		RunnerSettings: RunnerSettings{
 			Executor:       t.Name(),
-			PrepareTimeout: new(50 * time.Millisecond),
+			PrepareTimeout: new(1 * time.Millisecond),
 		},
 	}
 
