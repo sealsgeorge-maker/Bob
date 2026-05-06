@@ -28,10 +28,6 @@ and scalability for variable workloads.
 For an overview of the autoscale architecture, take a look at the
 [comprehensive documentation on autoscaling](../configuration/autoscale.md).
 
-> [!note]
-> This executor is in maintenance mode. It receives critical security updates but no new features are planned.
-> For new projects, consider using one of the [actively developed executors](_index.md#selecting-the-executor).
-
 ## Forked version of Docker machine
 
 Docker has [deprecated Docker Machine](https://gitlab.com/gitlab-org/gitlab/-/issues/341856). However,
