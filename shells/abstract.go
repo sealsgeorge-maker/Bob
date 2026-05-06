@@ -471,9 +471,11 @@ func (b *AbstractShell) writeGetSourcesScript(_ context.Context, w ShellWriter, 
 			s = append(s, info.PreGetSourcesScript)
 		}
 
-		h := info.Build.Hooks.Get(spec.HookPreGetSourcesScript)
-		if len(h.Script) > 0 {
-			s = append(s, h.Script...)
+		if !info.Build.Runner.UserScriptsDisabled {
+			h := info.Build.Hooks.Get(spec.HookPreGetSourcesScript)
+			if len(h.Script) > 0 {
+				s = append(s, h.Script...)
+			}
 		}
 
 		return s
@@ -490,9 +492,11 @@ func (b *AbstractShell) writeGetSourcesScript(_ context.Context, w ShellWriter, 
 	b.guardGetSourcesScriptHooks(w, info, "post_clone_script", func() []string {
 		var s []string
 
-		h := info.Build.Hooks.Get(spec.HookPostGetSourcesScript)
-		if len(h.Script) > 0 {
-			s = append(s, h.Script...)
+		if !info.Build.Runner.UserScriptsDisabled {
+			h := info.Build.Hooks.Get(spec.HookPostGetSourcesScript)
+			if len(h.Script) > 0 {
+				s = append(s, h.Script...)
+			}
 		}
 
 		if info.PostGetSourcesScript != "" {

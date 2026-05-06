@@ -791,9 +791,10 @@ func TestAbstractShell_writeGetSourcesScript(t *testing.T) {
 	for _, shell := range []string{bash, pwsh, powershell} {
 		for _, useJobTokenFromEnv := range []bool{true, false} {
 			testCases := []struct {
-				name     string
-				strategy common.GitStrategy
-				setup    func(t *testing.T) ShellWriter
+				name                string
+				strategy            common.GitStrategy
+				userScriptsDisabled bool
+				setup               func(t *testing.T) ShellWriter
 			}{
 				{
 					name:     "strategy none",
@@ -807,6 +808,53 @@ func TestAbstractShell_writeGetSourcesScript(t *testing.T) {
 						msw.EXPECT().MkDir("build-dir").Once()
 						msw.EXPECT().Noticef("Skipping Git checkout").Once()
 						msw.EXPECT().Noticef("Skipping Git submodules setup").Once()
+						if shell == bash {
+							msw.EXPECT().IfFile("/.gitlab-build-uid-gid").Once()
+							msw.EXPECT().EndIf().Once()
+						}
+						return msw
+					},
+				},
+				{
+					name:                "disabled user hooks",
+					userScriptsDisabled: true,
+					strategy:            common.GitFetch,
+					setup: func(t *testing.T) ShellWriter {
+						msw := NewMockShellWriter(t)
+						msw.EXPECT().Variable(mock.Anything)
+						msw.EXPECT().TmpFile("gitlab_runner_env").Return("path/to/env/file").Once()
+						msw.EXPECT().SourceEnv("path/to/env/file").Once()
+						msw.EXPECT().Noticef("$ %s", "config pre_get_sources").Once()
+						msw.EXPECT().Line("config pre_get_sources").Once()
+						msw.EXPECT().CheckForErrors()
+						msw.EXPECT().Noticef("Fetching changes...").Once()
+
+						templateDir, templateSetupCommands := expectSetupTemplate(msw, "build-dir", useJobTokenFromEnv, "https://repo-url")
+						expectFileCleanup(msw, "build-dir/.git", false)
+						gitCleanupCommands := expectGitConfigCleanup(msw, "build-dir", false)
+						// Ensure, cleanup happens before template dir setup
+						mock.InOrder(slices.Concat(gitCleanupCommands, templateSetupCommands)...)
+
+						msw.EXPECT().Command("git", "init", "build-dir", "--template", templateDir).Once()
+						msw.EXPECT().Cd("build-dir").Once()
+						msw.EXPECT().IfCmd("git", "remote", "add", "origin", "https://repo-url/some/repo").Once()
+						msw.EXPECT().Noticef("Created fresh repository.").Once()
+						msw.EXPECT().Else().Once()
+						msw.EXPECT().Command("git", "remote", "set-url", "origin", "https://repo-url/some/repo").Once()
+						// For existing repositories, include external git config
+						extConfigFile := path.Join("git-temp-dir", "some-gitlab-runner.external.conf")
+						expectSetupExistingRepoConfig(msw, extConfigFile)
+						msw.EXPECT().EndIf().Once()
+						msw.EXPECT().IfFile(".git/shallow").Once()
+						msw.EXPECT().Command("git", "-c", mock.Anything, "fetch", "origin", "--no-recurse-submodules", "--prune", "--quiet", "--unshallow").Once()
+						msw.EXPECT().Else().Once()
+						msw.EXPECT().Command("git", "-c", mock.Anything, "fetch", "origin", "--no-recurse-submodules", "--prune", "--quiet").Once()
+						msw.EXPECT().EndIf().Once()
+						msw.EXPECT().Noticef("Skipping Git checkout").Once()
+						msw.EXPECT().Noticef("Skipping Git submodules setup").Once()
+
+						msw.EXPECT().Noticef("$ %s", "config post_get_sources").Once()
+						msw.EXPECT().Line("config post_get_sources").Once()
 						if shell == bash {
 							msw.EXPECT().IfFile("/.gitlab-build-uid-gid").Once()
 							msw.EXPECT().EndIf().Once()
@@ -982,6 +1030,7 @@ func TestAbstractShell_writeGetSourcesScript(t *testing.T) {
 									FeatureFlags: map[string]bool{
 										featureflags.GitURLsWithoutTokens: useJobTokenFromEnv,
 									},
+									UserScriptsDisabled: tc.userScriptsDisabled,
 								},
 							},
 							BuildDir: "build-dir",
