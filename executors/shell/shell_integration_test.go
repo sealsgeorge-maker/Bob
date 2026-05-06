@@ -2270,6 +2270,15 @@ const (
 )
 
 func TestCredSetup(t *testing.T) {
+	// Strip any GIT_CONFIG_* vars from the caller's shell
+	for _, k := range []string{"GIT_CONFIG_GLOBAL", "GIT_CONFIG_SYSTEM", "GIT_CONFIG_NOSYSTEM"} {
+		if v, ok := os.LookupEnv(k); ok {
+			require.NoError(t, os.Unsetenv(k))
+			k, v := k, v
+			t.Cleanup(func() { _ = os.Setenv(k, v) })
+		}
+	}
+
 	const (
 		markerForBuild      = "#build#"
 		markerForHelper     = "#helper#"
@@ -2278,11 +2287,12 @@ func TestCredSetup(t *testing.T) {
 	)
 
 	listGitConfig := func(t *testing.T, shell, prefix string) string {
+		cmd := "git config --list --show-origin --show-scope"
 		switch shell {
 		case shells.Bash:
-			return fmt.Sprintf(`git config -l | sed 's/^/%s /g'`, prefix)
+			return fmt.Sprintf(`%s | sed 's/^/%s /g'`, cmd, prefix)
 		case shells.SNPwsh, shells.SNPowershell:
-			return fmt.Sprintf(`(git config -l) -replace '^','%s '`, prefix)
+			return fmt.Sprintf(`(%s) -replace '^','%s '`, cmd, prefix)
 		default:
 			t.Fatalf("shell %s not supported", shell)
 		}
@@ -2324,74 +2334,198 @@ func TestCredSetup(t *testing.T) {
 		}
 		return ""
 	}
+	anyLineMatches := func(t *testing.T, lines []string, pattern string, msgAndArgs ...interface{}) {
+		t.Helper()
+		re := regexp.MustCompile(pattern)
+		for _, line := range lines {
+			if re.MatchString(line) {
+				return
+			}
+		}
+		assert.Fail(t, fmt.Sprintf("no line matches /%s/", pattern), msgAndArgs...)
+	}
+	noLineMatches := func(t *testing.T, lines []string, pattern string, msgAndArgs ...interface{}) {
+		t.Helper()
+		re := regexp.MustCompile(pattern)
+		for _, line := range lines {
+			if re.MatchString(line) {
+				assert.Fail(t, fmt.Sprintf("line should not match /%s/: %s", pattern, line), msgAndArgs...)
+				return
+			}
+		}
+	}
 
 	var buildCounter atomic.Int64
 
+	gitConfigGlobalExtFile := `\s+global\s+file:.*\.gitlab-runner\.ext\.conf`
+	gitConfigSystem := `\s+system\s`
+	fromExtConf := `.*\.gitlab-runner\.ext\.conf.*\s`
+	fromGitConfig := `.*\.git/config\s`
+	remoteOriginWithCreds := `.*\sremote\.origin\.url=.*://gitlab-ci-token:`
+	insteadOfWithMasked := `.*\surl\..*\[MASKED\].*\.insteadof=`
+
 	tests := []struct {
 		gitUrlsWithoutTokens bool
-		validator            func(t *testing.T, out string, remoteURL string, cachedGitCreds string, token string, myTokenUsername string)
+		gitConfigLocalOnly   bool
+		gitSubmoduleBuild    bool
+		validator            func(t *testing.T, lines []string, remoteURL string, cachedGitCreds string, token string, myTokenUsername string)
 	}{
 		{
 			gitUrlsWithoutTokens: true,
-			validator: func(t *testing.T, out string, remoteURL string, cachedGitCreds string, token string, myTokenUsername string) {
+			gitConfigLocalOnly:   false,
+			validator: func(t *testing.T, lines []string, remoteURL string, cachedGitCreds string, token string, myTokenUsername string) {
 				assert.NotContains(t, remoteURL, "@", "remote URL should not embed auth data")
 				assert.NotContains(t, remoteURL, "gitlab-ci-token", "remote URL should not embed the token user")
 
 				remoteHost := onlyHost(t, remoteURL)
+				qRemoteHost := regexp.QuoteMeta(remoteHost)
 				remoteSchemeHost := onlySchemeAndHost(t, remoteURL)
 
 				for _, marker := range []string{markerForHelper, markerForBuild} {
-					assert.Contains(t, out, fmt.Sprintf("%s credential.%s.username=gitlab-ci-token", marker, remoteHost), "gitlab-ci-token should be the default username for the remote host")
-					assert.Contains(t, out, fmt.Sprintf("%s credential.%s.helper=", marker, remoteHost), "a credential helper should be declared for the remote host")
-					assert.NotContains(t, out, fmt.Sprintf("%s remote.origin.url=%s://gitlab-ci-token:", marker, remoteSchemeHost.Scheme), "origin URL should not embed gitlab-ci-token creds")
-					assert.Contains(t, out, fmt.Sprintf("%s remote.origin.url=%s", marker, remoteHost), "origin URL should be the remote host")
-					assert.NotContains(t, out, fmt.Sprintf("%s url.%s.insteadof=", marker, withMaskedPassword(t, remoteURL)), "should not have an insteadOf URL with auth data")
-					assert.Contains(t, out, fmt.Sprintf("%s url.%s.insteadof=", marker, remoteHost), "an insteadOf rule should rewrite to the remote host")
-					assert.Contains(t, out, fmt.Sprintf("%s include.path=", marker), "should include an external config file")
+					noLineMatches(t, lines, marker+gitConfigGlobalExtFile)
+					if runtime.GOOS != "linux" {
+						anyLineMatches(t, lines, marker+gitConfigSystem)
+					}
+
+					anyLineMatches(t, lines, marker+fromExtConf+`credential\.`+qRemoteHost+`\.username=gitlab-ci-token`, "gitlab-ci-token should be the default username for the remote host")
+					anyLineMatches(t, lines, marker+fromExtConf+`credential\.`+qRemoteHost+`\.helper=$`, "an empty credential helper should be declared for the remote host")
+					noLineMatches(t, lines, marker+remoteOriginWithCreds, "origin URL should not embed gitlab-ci-token creds")
+					anyLineMatches(t, lines, marker+`.*\sremote\.origin\.url=`+qRemoteHost, "origin URL should be the remote host")
+					noLineMatches(t, lines, marker+insteadOfWithMasked, "should not have an insteadOf URL with auth data")
+					anyLineMatches(t, lines, marker+fromExtConf+`url\.`+qRemoteHost+`\.insteadof=`, "an insteadOf rule should rewrite to the remote host")
+					anyLineMatches(t, lines, marker+fromGitConfig+`include\.path=.*\.gitlab-runner\.ext\.conf`, "should include an external config file")
 				}
 
 				content, err := os.ReadFile(cachedGitCreds)
 				require.NoError(t, err)
 
 				for _, username := range []string{"gitlab-ci-token", myTokenUsername} {
-					assert.Contains(t, out, fmt.Sprintf("%s username=%s password=fake_password", markerPreGetSource, username), "pre_get_source, previously stored creds should be available")
-					for _, marker := range []string{markerPostGetSource, markerForBuild} {
-						assert.Contains(t, out, fmt.Sprintf("%s username=%s password=[MASKED]", marker, username), "per-build helper should return the masked CI token for any username")
+					anyLineMatches(t, lines, markerPreGetSource+` username=`+regexp.QuoteMeta(username)+` password=fake_password`, "pre_get_source, previously stored creds should be available")
+					for _, m := range []string{markerPostGetSource, markerForBuild} {
+						anyLineMatches(t, lines, m+` username=`+regexp.QuoteMeta(username)+` password=\[MASKED\]`, "per-build helper should return the masked CI token for any username")
 					}
 				}
-				assert.Contains(t, string(content), fmt.Sprintf("%s://gitlab-ci-token:fake_password@%s", remoteSchemeHost.Scheme, remoteSchemeHost.Host), "after cleanup, previously stored creds should be available")
+				assert.NotContains(t, string(content), fmt.Sprintf("%s://gitlab-ci-token:", remoteSchemeHost.Scheme), "after cleanup, gitlab-ci-token is removed from credential helpers")
+				assert.Contains(t, string(content), fmt.Sprintf("%s://%s:fake_password@%s", remoteSchemeHost.Scheme, myTokenUsername, remoteSchemeHost.Host), "after cleanup, previously stored creds should be available")
+			},
+		},
+		{
+			gitUrlsWithoutTokens: true,
+			gitConfigLocalOnly:   true,
+			validator: func(t *testing.T, lines []string, remoteURL string, cachedGitCreds string, token string, myTokenUsername string) {
+				urlLines := []string{remoteURL}
+				noLineMatches(t, urlLines, regexp.QuoteMeta("@"), "remote URL should not embed auth data")
+				noLineMatches(t, urlLines, regexp.QuoteMeta("gitlab-ci-token"), "remote URL should not embed the token user")
+
+				remoteHost := onlyHost(t, remoteURL)
+				qRemoteHost := regexp.QuoteMeta(remoteHost)
+
+				for _, marker := range []string{markerForHelper, markerForBuild} {
+					if runtime.GOOS != "linux" {
+						noLineMatches(t, lines, marker+gitConfigSystem)
+					}
+					anyLineMatches(t, lines, marker+gitConfigGlobalExtFile)
+
+					anyLineMatches(t, lines, marker+fromExtConf+`credential\.`+qRemoteHost+`\.username=gitlab-ci-token`, "gitlab-ci-token should be the default username for the remote host")
+					anyLineMatches(t, lines, marker+fromExtConf+`credential\.`+qRemoteHost+`\.helper=$`, "an empty credential helper should be declared for the remote host")
+					noLineMatches(t, lines, marker+remoteOriginWithCreds, "origin URL should not embed gitlab-ci-token creds")
+					anyLineMatches(t, lines, marker+`.*\sremote\.origin\.url=`+qRemoteHost, "origin URL should be the remote host")
+					noLineMatches(t, lines, marker+insteadOfWithMasked, "should not have an insteadOf URL with auth data")
+					anyLineMatches(t, lines, marker+fromExtConf+`url\.`+qRemoteHost+`\.insteadof=`, "an insteadOf rule should rewrite to the remote host")
+					anyLineMatches(t, lines, marker+fromGitConfig+`.*include\.path=.*\.gitlab-runner\.ext\.conf`, "should include an external config file")
+				}
+
+				for _, username := range []string{"gitlab-ci-token", myTokenUsername} {
+					for _, m := range []string{markerPostGetSource, markerForBuild} {
+						anyLineMatches(t, lines, m+` username=`+regexp.QuoteMeta(username)+` password=\[MASKED\]`, "per-build helper should return the masked CI token for any username")
+					}
+				}
+			},
+		},
+		{
+			gitUrlsWithoutTokens: false,
+			gitConfigLocalOnly:   false,
+			validator: func(t *testing.T, lines []string, remoteURL string, cachedGitCreds string, token string, myTokenUsername string) {
+				assert.Contains(t, remoteURL, "@", "remote URL should embed auth data")
+				assert.Contains(t, remoteURL, "gitlab-ci-token", "remote URL should embed the gitlab-ci-token user")
+
+				remoteSchemeHost := onlySchemeAndHost(t, remoteURL)
+
+				for _, marker := range []string{markerForHelper, markerForBuild} {
+					noLineMatches(t, lines, marker+gitConfigGlobalExtFile)
+					if runtime.GOOS != "linux" {
+						anyLineMatches(t, lines, marker+gitConfigSystem)
+					}
+
+					noLineMatches(t, lines, marker+`.*\scredential\..*username=`, "no default username should be declared for the remote host")
+					noLineMatches(t, lines, marker+fromExtConf+`credential\..*helper=`, "no per-build inline credential helper should be declared")
+					noLineMatches(t, lines, marker+remoteOriginWithCreds, "origin URL should not embed gitlab-ci-token creds")
+					anyLineMatches(t, lines, marker+fromExtConf+`url\.`+regexp.QuoteMeta(withMaskedPassword(t, remoteURL))+`\.insteadof=`, "an insteadOf rule should rewrite to the remote host")
+					anyLineMatches(t, lines, marker+fromGitConfig+`include\.path=`, "should include an external config file")
+				}
+
+				for _, m := range []string{markerPreGetSource, markerPostGetSource, markerForBuild} {
+					anyLineMatches(t, lines, m+` username=`+regexp.QuoteMeta(myTokenUsername)+` password=fake_password`, "previously stored creds should be available")
+				}
+				anyLineMatches(t, lines, markerPreGetSource+` username=gitlab-ci-token password=fake_password`, "previously stored creds should be available")
+				anyLineMatches(t, lines, markerPostGetSource+` username=gitlab-ci-token password=\[MASKED\]`, "per-build cred helper caches the most recently used creds")
+				noLineMatches(t, lines, markerForBuild+` username=gitlab-ci-token password=\[MASKED\]`, "per-build cred helper caches the most recently used creds")
+
+				content, err := os.ReadFile(cachedGitCreds)
+				require.NoError(t, err)
+
+				assert.NotContains(t, string(content), fmt.Sprintf("%s://gitlab-ci-token:", remoteSchemeHost.Scheme), "after cleanup, gitlab-ci-token is removed from credential helpers")
 				assert.Contains(t, string(content), fmt.Sprintf("%s://%s:fake_password@%s", remoteSchemeHost.Scheme, myTokenUsername, remoteSchemeHost.Host), "after cleanup, previously stored creds should be available")
 			},
 		},
 		{
 			gitUrlsWithoutTokens: false,
-			validator: func(t *testing.T, out string, remoteURL string, cachedGitCreds string, token string, myTokenUsername string) {
-				assert.Contains(t, remoteURL, "@", "remote URL should embed auth data")
-				assert.Contains(t, remoteURL, "gitlab-ci-token", "remote URL should embed the gitlab-ci-token user")
+			gitConfigLocalOnly:   true,
+			validator: func(t *testing.T, lines []string, remoteURL string, cachedGitCreds string, token string, myTokenUsername string) {
+				urlLines := []string{remoteURL}
+				anyLineMatches(t, urlLines, regexp.QuoteMeta("@"), "remote URL should embed auth data")
+				anyLineMatches(t, urlLines, regexp.QuoteMeta("gitlab-ci-token"), "remote URL should embed the gitlab-ci-token user")
 
-				remoteHost := onlyHost(t, remoteURL)
-				remoteSchemeHost := onlySchemeAndHost(t, remoteURL)
+				qMaskedURL := regexp.QuoteMeta(withMaskedPassword(t, remoteURL))
 
 				for _, marker := range []string{markerForHelper, markerForBuild} {
-					assert.NotContains(t, out, fmt.Sprintf("%s credential.%s.username=", marker, remoteHost), "no default username should be declared for the remote host")
-					assert.NotContains(t, out, fmt.Sprintf("%s credential.%s.helper=", marker, remoteHost), "no per-build inline credential helper should be declared")
-					assert.NotContains(t, out, fmt.Sprintf("%s remote.origin.url=%s://gitlab-ci-token:", marker, remoteSchemeHost.Scheme), "origin URL should not embed gitlab-ci-token creds")
-					assert.Contains(t, out, fmt.Sprintf("%s url.%s.insteadof=", marker, withMaskedPassword(t, remoteURL)), "an insteadOf rule should rewrite to the remote host")
-					assert.Contains(t, out, fmt.Sprintf("%s include.path=", marker), "should include an external config file")
+					if runtime.GOOS != "linux" {
+						noLineMatches(t, lines, marker+gitConfigSystem)
+					}
+					anyLineMatches(t, lines, marker+gitConfigGlobalExtFile)
+
+					noLineMatches(t, lines, marker+`.*\scredential\..*\.username=`, "no default username should be declared for the remote host")
+					noLineMatches(t, lines, marker+fromExtConf+`credential\..*\.helper=`, "no per-build inline credential helper should be declared")
+					noLineMatches(t, lines, marker+remoteOriginWithCreds, "origin URL should not embed gitlab-ci-token creds")
+					anyLineMatches(t, lines, marker+fromExtConf+`url\.`+qMaskedURL+`\.insteadof=`, "an insteadOf rule should rewrite to the remote host")
+					anyLineMatches(t, lines, marker+fromGitConfig+`.*include\.path=.*\.gitlab-runner\.ext\.conf`, "should include an external config file")
 				}
-
-				for _, marker := range []string{markerPreGetSource, markerPostGetSource, markerForBuild} {
-					assert.Contains(t, out, fmt.Sprintf("%s username=%s password=fake_password", marker, myTokenUsername), "previously stored creds should be available")
+			},
+		},
+		{
+			gitSubmoduleBuild:  true,
+			gitConfigLocalOnly: true,
+			validator: func(t *testing.T, lines []string, remoteURL string, cachedGitCreds string, token string, myTokenUsername string) {
+				for _, marker := range []string{markerForHelper, markerForBuild} {
+					if runtime.GOOS != "linux" {
+						noLineMatches(t, lines, marker+gitConfigSystem)
+					}
+					anyLineMatches(t, lines, marker+gitConfigGlobalExtFile)
 				}
-				assert.Contains(t, out, fmt.Sprintf("%s username=gitlab-ci-token password=fake_password", markerPreGetSource), "previously stored creds should be available")
-				assert.Contains(t, out, fmt.Sprintf("%s username=gitlab-ci-token password=[MASKED]", markerPostGetSource), "per-build cred helper caches the most recently used creds")
-				assert.Contains(t, out, fmt.Sprintf("%s username=gitlab-ci-token password=[MASKED]", markerForBuild), "per-build cred helper caches the most recently used creds")
-
-				content, err := os.ReadFile(cachedGitCreds)
-				require.NoError(t, err)
-
-				assert.Contains(t, string(content), fmt.Sprintf("%s://gitlab-ci-token:%s@%s", remoteSchemeHost.Scheme, token, remoteSchemeHost.Host), "after cleanup, gitlab-ci-token is exported to credential helpers")
-				assert.Contains(t, string(content), fmt.Sprintf("%s://%s:fake_password@%s", remoteSchemeHost.Scheme, myTokenUsername, remoteSchemeHost.Host), "after cleanup, previously stored creds should be available")
+				anyLineMatches(t, lines, `\sgit submodule update OK$`, "'git submodule update' should be OK")
+			},
+		},
+		{
+			gitSubmoduleBuild:  true,
+			gitConfigLocalOnly: false,
+			validator: func(t *testing.T, lines []string, remoteURL string, cachedGitCreds string, token string, myTokenUsername string) {
+				for _, marker := range []string{markerForHelper, markerForBuild} {
+					if runtime.GOOS != "linux" {
+						anyLineMatches(t, lines, marker+gitConfigSystem)
+					}
+					noLineMatches(t, lines, marker+gitConfigGlobalExtFile)
+				}
+				anyLineMatches(t, lines, `\sgit submodule update KO$`, "'git submodule update' should be KO")
 			},
 		},
 	}
@@ -2413,19 +2547,19 @@ func TestCredSetup(t *testing.T) {
 	}
 
 	for _, test := range tests {
-		t.Run(fmt.Sprintf("%s:%t", featureflags.GitURLsWithoutTokens, test.gitUrlsWithoutTokens), func(t *testing.T) {
-			if test.gitUrlsWithoutTokens {
+		t.Run(fmt.Sprintf("%s:%t_%s:%t_gitSubmoduleBuild:%t", featureflags.GitURLsWithoutTokens, test.gitUrlsWithoutTokens, featureflags.GitConfigLocalOnly, test.gitConfigLocalOnly, test.gitSubmoduleBuild), func(t *testing.T) {
+			if test.gitUrlsWithoutTokens || test.gitConfigLocalOnly {
 				t.Parallel()
 			}
 
 			for gitStrategyName, gitStrategy := range gitStrategies {
 				t.Run("GIT_STRATEGY:"+gitStrategyName, func(t *testing.T) {
-					if test.gitUrlsWithoutTokens {
+					if test.gitUrlsWithoutTokens || test.gitConfigLocalOnly {
 						t.Parallel()
 					}
 
 					shellstest.OnEachShell(t, func(t *testing.T, shell string) {
-						if test.gitUrlsWithoutTokens {
+						if test.gitUrlsWithoutTokens || test.gitConfigLocalOnly {
 							t.Parallel()
 						}
 
@@ -2434,26 +2568,39 @@ func TestCredSetup(t *testing.T) {
 						n := buildCounter.Add(1)
 						myTokenUsername := fmt.Sprintf("my-personal-token-%d", n)
 
-						jobResponse, err := common.GetRemoteBuildResponse(
+						buildCmds := []string{
 							listGitConfig(t, shell, markerForBuild),
+						}
+						if test.gitSubmoduleBuild {
+							if shell == "powershell" {
+								buildCmds = append(buildCmds, `git -c credential.interactive=never submodule update --init ; if($?) { echo 'git submodule update OK' } else { echo 'git submodule update KO' }`)
+							} else {
+								buildCmds = append(buildCmds, `git -c credential.interactive=never submodule update --init && echo "git submodule update OK" || echo "git submodule update KO"`)
+							}
+
+						}
+						buildCmds = append(buildCmds,
 							getGitCred(t, shell, markerForBuild, "gitlab-ci-token"),
 							getGitCred(t, shell, markerForBuild, myTokenUsername),
 						)
+						jobResponse, err := common.GetRemoteBuildResponse(buildCmds...)
 						require.NoError(t, err)
 
 						jobResponse.GitInfo.RepoURL = repoURLWithSubmodules
 						jobResponse.GitInfo.Sha = repoShaWithSubmodules
 						token, _ := buildtest.InjectJobTokenFromEnv(t, &jobResponse)
 
-						jobResponse.Hooks = append(jobResponse.Hooks, spec.Hook{
-							Name: spec.HookPreGetSourcesScript,
-							Script: spec.StepScript{
-								setGitCred(t, shell, "gitlab-ci-token"),
-								setGitCred(t, shell, myTokenUsername),
-								getGitCred(t, shell, markerPreGetSource, "gitlab-ci-token"),
-								getGitCred(t, shell, markerPreGetSource, myTokenUsername),
-							},
-						})
+						if !test.gitConfigLocalOnly {
+							jobResponse.Hooks = append(jobResponse.Hooks, spec.Hook{
+								Name: spec.HookPreGetSourcesScript,
+								Script: spec.StepScript{
+									setGitCred(t, shell, "gitlab-ci-token"),
+									setGitCred(t, shell, myTokenUsername),
+									getGitCred(t, shell, markerPreGetSource, "gitlab-ci-token"),
+									getGitCred(t, shell, markerPreGetSource, myTokenUsername),
+								},
+							})
+						}
 
 						jobResponse.Hooks = append(jobResponse.Hooks, spec.Hook{
 							Name: spec.HookPostGetSourcesScript,
@@ -2464,13 +2611,18 @@ func TestCredSetup(t *testing.T) {
 							},
 						})
 
+						gitSubmoduleStrategy := "recursive"
+						if test.gitSubmoduleBuild {
+							gitSubmoduleStrategy = "none"
+						}
 						jobResponse.Variables = append(jobResponse.Variables,
-							spec.Variable{Key: "GIT_TRACE", Value: "1"},
-							spec.Variable{Key: "GIT_CURL_VERBOSE", Value: "1"},
-							spec.Variable{Key: "GIT_TRANSFER_TRACE", Value: "1"},
+							// GIT_* env var are not asserted and only used to debug
+							// spec.Variable{Key: "GIT_TRACE", Value: "1"},
+							// spec.Variable{Key: "GIT_CURL_VERBOSE", Value: "1"},
+							// spec.Variable{Key: "GIT_TRANSFER_TRACE", Value: "1"},
 							// CI_DEBUG_TRACE causes shell tracing which can corrupt git config output with -race
 							// spec.Variable{Key: "CI_DEBUG_TRACE", Value: "1"},
-							spec.Variable{Key: "GIT_SUBMODULE_STRATEGY", Value: "recursive"},
+							spec.Variable{Key: "GIT_SUBMODULE_STRATEGY", Value: gitSubmoduleStrategy},
 							spec.Variable{Key: "GIT_SUBMODULE_FORCE_HTTPS", Value: "1"},
 							spec.Variable{Key: "CI_SERVER_HOST", Value: "gitlab.com"},
 						)
@@ -2481,12 +2633,14 @@ func TestCredSetup(t *testing.T) {
 						build.Runner.RunnerCredentials.URL = "https://gitlab.com/"
 
 						buildtest.SetBuildFeatureFlag(build, featureflags.GitURLsWithoutTokens, test.gitUrlsWithoutTokens)
+						buildtest.SetBuildFeatureFlag(build, featureflags.GitConfigLocalOnly, test.gitConfigLocalOnly)
 						for k, v := range gitStrategy.featureFlags {
 							buildtest.SetBuildFeatureFlag(build, k, v)
 						}
 
 						out, err := buildtest.RunBuildReturningOutput(t, build)
 						assert.NoError(t, err)
+						lines := strings.Split(strings.ReplaceAll(out, "\r\n", "\n"), "\n")
 
 						assert.NotContains(t, out, token, "should not contain the token")
 
@@ -2494,7 +2648,7 @@ func TestCredSetup(t *testing.T) {
 						assert.NoError(t, err, "getting build's remote URL")
 
 						cachedCreds := filepath.Join(build.Runner.BuildsDir, "git-credentials")
-						test.validator(t, out, remoteURL.String(), cachedCreds, token, myTokenUsername)
+						test.validator(t, lines, remoteURL.String(), cachedCreds, token, myTokenUsername)
 					})
 				})
 			}

@@ -504,6 +504,10 @@ func (b *AbstractShell) writeGetSourcesScript(_ context.Context, w ShellWriter, 
 
 	b.changeFilesOwnership(w, info, info.Build.RootDir)
 
+	if remoteHost, err := b.getRemoteHost(info.Build); err == nil && remoteHost != "" {
+		w.CommandWithStdin("url="+remoteHost+"\nusername=gitlab-ci-token", "git", "credential", "reject")
+	}
+
 	return nil
 }
 
@@ -542,6 +546,15 @@ func (b *AbstractShell) guardGetSourcesScriptHooks(
 func (b *AbstractShell) writeExports(w ShellWriter, info common.ShellScriptInfo) {
 	for _, variable := range info.Build.GetAllVariables() {
 		w.Variable(variable)
+	}
+
+	// Isolate git from the runner user's ~/.gitconfig and /etc/gitconfig so
+	// that credential helpers, insteadOf rules, etc. are scoped to this build
+	// via the externalized config file. Exported in every stage so the
+	// guarantee holds for user build scripts, not just get_sources.
+	if info.Build.IsFeatureFlagOn(featureflags.GitConfigLocalOnly) {
+		w.Variable(spec.Variable{Key: "GIT_CONFIG_NOSYSTEM", Value: "1"})
+		w.ExportRaw("GIT_CONFIG_GLOBAL", w.TmpFile(externalGitConfigFile))
 	}
 
 	gitlabEnvFile := w.TmpFile(gitlabEnvFileName)
@@ -993,6 +1006,10 @@ func (b *AbstractShell) writeGitCleanup(w ShellWriter, build *common.Build) {
 	}
 
 	w.RmFilesRecursive(path.Join(projectDir, gitDir, "refs"), "*.lock")
+
+	if remoteHost, err := b.getRemoteHost(build); err == nil && remoteHost != "" {
+		w.CommandWithStdin("url="+remoteHost+"\nusername=gitlab-ci-token", "git", "credential", "reject")
+	}
 
 	b.writeGitCleanupAllConfigs(w, build, cleanForSubmodules)
 }

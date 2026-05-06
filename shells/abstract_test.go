@@ -758,6 +758,7 @@ func TestAbstractShell_handleGetSourcesStrategy(t *testing.T) {
 					mockShellWriter.EXPECT().RmDir("build/dir").Once()
 
 					expectFileCleanup(mockShellWriter, "build/dir/.git", false)
+					expectClearGitCredentials(mockShellWriter, repoHostURI)
 					expectGitConfigCleanup(mockShellWriter, "build/dir", false)
 
 					templateDir, _ := expectSetupTemplate(mockShellWriter,
@@ -810,6 +811,7 @@ func TestAbstractShell_writeGetSourcesScript(t *testing.T) {
 							msw.EXPECT().IfFile("/.gitlab-build-uid-gid").Once()
 							msw.EXPECT().EndIf().Once()
 						}
+						expectClearGitCredentials(msw, "https://repo-url")
 						return msw
 					},
 				},
@@ -830,6 +832,7 @@ func TestAbstractShell_writeGetSourcesScript(t *testing.T) {
 							msw.EXPECT().IfFile("/.gitlab-build-uid-gid").Once()
 							msw.EXPECT().EndIf().Once()
 						}
+						expectClearGitCredentials(msw, "https://repo-url")
 						return msw
 					},
 				},
@@ -853,6 +856,7 @@ func TestAbstractShell_writeGetSourcesScript(t *testing.T) {
 
 						templateDir, templateSetupCommands := expectSetupTemplate(msw, "build-dir", useJobTokenFromEnv, "https://repo-url")
 						expectFileCleanup(msw, "build-dir/.git", false)
+						expectClearGitCredentials(msw, "https://repo-url")
 						gitCleanupCommands := expectGitConfigCleanup(msw, "build-dir", false)
 						// Ensure, cleanup happens before template dir setup
 						mock.InOrder(slices.Concat(gitCleanupCommands, templateSetupCommands)...)
@@ -889,6 +893,7 @@ func TestAbstractShell_writeGetSourcesScript(t *testing.T) {
 							msw.EXPECT().IfFile("/.gitlab-build-uid-gid").Once()
 							msw.EXPECT().EndIf().Once()
 						}
+						expectClearGitCredentials(msw, "https://repo-url")
 						return msw
 					},
 				},
@@ -911,6 +916,7 @@ func TestAbstractShell_writeGetSourcesScript(t *testing.T) {
 
 						templateDir, templateSetupCommands := expectSetupTemplate(msw, "build-dir", useJobTokenFromEnv, "https://repo-url")
 						expectFileCleanup(msw, "build-dir/.git", false)
+						expectClearGitCredentials(msw, "https://repo-url")
 						gitCleanupCommands := expectGitConfigCleanup(msw, "build-dir", false)
 						// Ensure, cleanup happens before template dir setup
 						mock.InOrder(slices.Concat(gitCleanupCommands, templateSetupCommands)...)
@@ -944,6 +950,7 @@ func TestAbstractShell_writeGetSourcesScript(t *testing.T) {
 							msw.EXPECT().IfFile("/.gitlab-build-uid-gid").Once()
 							msw.EXPECT().EndIf().Once()
 						}
+						expectClearGitCredentials(msw, "https://repo-url")
 						return msw
 					},
 				},
@@ -3333,9 +3340,11 @@ func TestAbstractShell_writeCleanupScript(t *testing.T) {
 	type executorName = string
 
 	tests := map[executorName]map[string]struct {
-		cleanGitConfig       *bool
-		gitStrategy          string
-		shouldCleanGitConfig bool
+		cleanGitConfig         *bool
+		gitStrategy            string
+		cloneURL               string
+		shouldCleanGitConfig   bool
+		shouldClearCredentials bool
 	}{
 		"shell": {
 			"no clean-git-config set": {
@@ -3348,6 +3357,10 @@ func TestAbstractShell_writeCleanupScript(t *testing.T) {
 			"clean-git-config explicitly disabled": {
 				cleanGitConfig:       &someFalse,
 				shouldCleanGitConfig: false,
+			},
+			"with clone URL": {
+				cloneURL:               "https://test-hostname",
+				shouldClearCredentials: true,
 			},
 		},
 		"not-shell": {
@@ -3366,6 +3379,11 @@ func TestAbstractShell_writeCleanupScript(t *testing.T) {
 			"clean-git-config explicitly disabled": {
 				cleanGitConfig:       &someFalse,
 				shouldCleanGitConfig: false,
+			},
+			"with clone URL": {
+				cloneURL:               "https://test-hostname",
+				shouldCleanGitConfig:   true,
+				shouldClearCredentials: true,
 			},
 		},
 	}
@@ -3388,6 +3406,7 @@ func TestAbstractShell_writeCleanupScript(t *testing.T) {
 								RunnerSettings: common.RunnerSettings{
 									CleanGitConfig: test.cleanGitConfig,
 									Executor:       executorName,
+									CloneURL:       test.cloneURL,
 									Environment:    []string{"GIT_STRATEGY=" + test.gitStrategy},
 								},
 							},
@@ -3411,6 +3430,10 @@ func TestAbstractShell_writeCleanupScript(t *testing.T) {
 					mockShellWriter.On("RmFile", testPath3).Once()
 
 					expectFileCleanup(mockShellWriter, ".git", false)
+
+					if test.shouldClearCredentials {
+						expectClearGitCredentials(mockShellWriter, test.cloneURL)
+					}
 
 					if test.shouldCleanGitConfig {
 						expectGitConfigCleanup(mockShellWriter, "", false)
@@ -3786,6 +3809,13 @@ func expectFileCleanup(shellWriter *MockShellWriter, dir string, withSubmodules 
 	shellWriter.EXPECT().RmFilesRecursive(dir+"/refs", "*.lock").Once()
 }
 
+func expectClearGitCredentials(shellWriter *MockShellWriter, remoteHost string) {
+	shellWriter.EXPECT().CommandWithStdin(
+		"url="+remoteHost+"\nusername=gitlab-ci-token",
+		"git", "credential", "reject",
+	).Once()
+}
+
 func TestAbstractShell_writeGitCleanup(t *testing.T) {
 	v := common.AppVersion
 	userAgent := fmt.Sprintf("http.userAgent=%s %s %s/%s", v.Name, v.Version, v.OS, v.Architecture)
@@ -3856,6 +3886,7 @@ func TestAbstractShell_writeGitCleanup(t *testing.T) {
 
 								// ---- from handleGetSourcesStrategy
 								expectFileCleanup(sw, ".git", expectSubmoduleCleanupCalls)
+								expectClearGitCredentials(sw, "https://repo-url")
 
 								templateDir, templateSetupCommands := expectSetupTemplate(sw, "", gitURLsWithoutTokens, "https://repo-url", expectedInsteadOfs(gitURLsWithoutTokens)...)
 
@@ -3904,6 +3935,7 @@ func TestAbstractShell_writeGitCleanup(t *testing.T) {
 								sw.EXPECT().RmFile("someRunnerEnv").Once()
 
 								expectFileCleanup(sw, ".git", expectSubmoduleCleanupCalls)
+								expectClearGitCredentials(sw, "https://repo-url")
 								if cleanGitConfig.expectGitConfigsToBeCleaned {
 									expectGitConfigCleanup(sw, "", expectSubmoduleCleanupCalls)
 								}
