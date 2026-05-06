@@ -235,6 +235,13 @@ func (r *Runner) runScriptSteps(jobCtx context.Context, steps []stages.Step) err
 		}
 	}
 
+	if errors.Is(scriptCtx.Err(), context.DeadlineExceeded) {
+		r.logWarningf(
+			"step_script could not run to completion because the timeout was exceeded. " +
+				"For more control over job and script timeouts see: " +
+				"https://docs.gitlab.com/ci/runners/configure_runners/#set-script-and-after_script-timeouts")
+	}
+
 	return r.classifyScriptContextError(jobCtx, scriptCtx, firstErr)
 }
 
@@ -276,6 +283,13 @@ func (r *Runner) runAfterScriptSteps(jobCtx context.Context, steps []stages.Step
 		}
 		return nil
 	})
+
+	if errors.Is(afterCtx.Err(), context.DeadlineExceeded) {
+		r.logWarningf(
+			"after_script could not run to completion because the timeout was exceeded. " +
+				"For more control over job and script timeouts see: " +
+				"https://docs.gitlab.com/ci/runners/configure_runners/#set-script-and-after_script-timeouts")
+	}
 
 	return err
 }
