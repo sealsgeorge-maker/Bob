@@ -4,7 +4,6 @@ package shells
 
 import (
 	"cmp"
-	"context"
 	"crypto/sha256"
 	"encoding/json"
 	"fmt"
@@ -3056,7 +3055,7 @@ func TestWriteAfterScript(t *testing.T) {
 			tt.setupExpectations(mockShellWriter)
 			shell := AbstractShell{}
 
-			err := shell.writeAfterScript(context.Background(), mockShellWriter, info)
+			err := shell.writeAfterScript(t.Context(), mockShellWriter, info)
 			assert.ErrorIs(t, err, tt.expectedErr)
 		})
 	}
