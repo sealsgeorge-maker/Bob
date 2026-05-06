@@ -58,6 +58,7 @@ const (
 	UseParallelCacheTransfer             string = "FF_USE_PARALLEL_CACHE_TRANSFER"
 	UseParallelArtifactTransfer          string = "FF_USE_PARALLEL_ARTIFACT_TRANSFER"
 	UseConcrete                          string = "FF_CONCRETE"
+	SkipDockerKillScript                 string = "FF_SKIP_DOCKER_KILL_SCRIPT"
 )
 
 type FeatureFlag struct {
@@ -480,6 +481,17 @@ var flags = []FeatureFlag{
 		DefaultValue: false,
 		Deprecated:   false,
 		Description:  "When enabled, traditional script execution is migrated to and executed with the step-runner.",
+	},
+	{
+		Name:         SkipDockerKillScript,
+		DefaultValue: false,
+		Deprecated:   false,
+		Description: "When enabled, the Docker executor does not exec the SIGTERM kill script into the build " +
+			"container on job cancellation. Instead, it relies solely on `ContainerStop` to send SIGTERM " +
+			"to PID 1, allowing PID 1 to orchestrate its own graceful shutdown. This is useful when PID 1 " +
+			"is an init process or an application that handles SIGTERM and propagates it to child processes. " +
+			"Without this flag, the runner kills child processes before PID 1 receives SIGTERM, which can " +
+			"tear down resources (such as WebSocket connections) before PID 1 has a chance to shut down gracefully.",
 	},
 }
 
