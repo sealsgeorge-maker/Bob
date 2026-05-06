@@ -1643,6 +1643,10 @@ func (b *AbstractShell) writeAfterScript(_ context.Context, w ShellWriter, info 
 		return common.ErrSkipBuildStage
 	}
 
+	if info.Build.Runner.UserScriptsDisabled {
+		return common.ErrSkipBuildStage
+	}
+
 	b.writeExports(w, info)
 	b.writeCdBuildDir(w, info)
 

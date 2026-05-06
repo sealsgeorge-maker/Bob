@@ -468,40 +468,6 @@ func TestRunFailureRunsAfterScriptAndArtifactsOnFailure(t *testing.T) {
 	assert.EqualError(t, err, "build fail")
 }
 
-func TestUserScriptsDisabled(t *testing.T) {
-	executor, provider := setupMockExecutorAndProvider(t)
-	executor.On("Prepare", mock.Anything, mock.Anything, mock.Anything).
-		Return(nil).Once()
-	executor.On("Cleanup").Once()
-
-	executor.On("Shell").Return(&ShellScriptInfo{Shell: "script-shell"})
-	executor.On("Run", matchBuildStage(BuildStagePrepare)).Return(nil).Once()
-	executor.On("Run", matchBuildStage(BuildStageGetSources)).Return(nil).Once()
-	executor.On("Run", matchBuildStage(BuildStageRestoreCache)).Return(nil).Once()
-	executor.On("Run", matchBuildStage(BuildStageDownloadArtifacts)).Return(nil).Once()
-	executor.On("Run", matchBuildStage(BuildStageScript)).Return(nil).Once()
-	executor.On("Run", matchBuildStage(BuildStageUploadOnSuccessArtifacts)).Return(nil).Once()
-	executor.On("Run", matchBuildStage(BuildStageArchiveOnSuccessCache)).Return(nil).Once()
-	executor.On("Run", matchBuildStage(BuildStageCleanup)).Return(nil).Once()
-	executor.On("Finish", nil).Once()
-
-	job, err := GetSuccessfulBuild()
-	assert.NoError(t, err)
-	build := &Build{
-		Job:              job,
-		ExecutorProvider: provider,
-		Runner: &RunnerConfig{
-			RunnerSettings: RunnerSettings{
-				Executor:            t.Name(),
-				UserScriptsDisabled: true,
-			},
-		},
-	}
-	err = build.Run(&Config{}, &Trace{Writer: os.Stdout})
-	assert.NoError(t, err)
-	executor.AssertNotCalled(t, "Run", matchBuildStage(BuildStageAfterScript))
-}
-
 func TestGetSourcesRunFailure(t *testing.T) {
 	executor, provider := setupMockExecutorAndProvider(t)
 	executor.On("Prepare", mock.Anything, mock.Anything, mock.Anything).

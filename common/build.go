@@ -632,15 +632,6 @@ func (b *Build) executeStage(ctx context.Context, buildStage BuildStage, executo
 		return nil
 	}
 
-	if b.Runner.UserScriptsDisabled {
-		switch buildStage {
-		case BuildStageScript:
-			b.logger.Warningln("Skipping user scripts: runner policy user_scripts_disabled is enabled")
-		case BuildStageAfterScript:
-			return nil
-		}
-	}
-
 	cmd := ExecutorCommand{
 		Context:    ctx,
 		Script:     script,

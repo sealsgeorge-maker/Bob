@@ -4,6 +4,7 @@ package shells
 
 import (
 	"cmp"
+	"context"
 	"crypto/sha256"
 	"encoding/json"
 	"fmt"
@@ -2929,6 +2930,84 @@ func TestWriteUserScript(t *testing.T) {
 			shell := AbstractShell{}
 
 			err := shell.writeUserScript(mockShellWriter, info, tt.buildStage)
+			assert.ErrorIs(t, err, tt.expectedErr)
+		})
+	}
+}
+
+func TestWriteAfterScript(t *testing.T) {
+	tests := map[string]struct {
+		inputSteps          spec.Steps
+		userScriptsDisabled bool
+		setupExpectations   func(*MockShellWriter)
+		expectedErr         error
+	}{
+		"no after script step": {
+			inputSteps:        spec.Steps{},
+			setupExpectations: func(*MockShellWriter) {},
+			expectedErr:       common.ErrSkipBuildStage,
+		},
+		"empty after script": {
+			inputSteps: spec.Steps{
+				spec.Step{
+					Name:   spec.StepNameAfterScript,
+					Script: spec.StepScript{},
+				},
+			},
+			setupExpectations: func(*MockShellWriter) {},
+			expectedErr:       common.ErrSkipBuildStage,
+		},
+		"user scripts disabled": {
+			inputSteps: spec.Steps{
+				spec.Step{
+					Name:   spec.StepNameAfterScript,
+					Script: spec.StepScript{"echo after"},
+				},
+			},
+			userScriptsDisabled: true,
+			setupExpectations:   func(*MockShellWriter) {},
+			expectedErr:         common.ErrSkipBuildStage,
+		},
+		"normal after script": {
+			inputSteps: spec.Steps{
+				spec.Step{
+					Name:   spec.StepNameAfterScript,
+					Script: spec.StepScript{"echo after"},
+				},
+			},
+			setupExpectations: func(m *MockShellWriter) {
+				m.On("Variable", mock.Anything)
+				m.On("TmpFile", "gitlab_runner_env").Return("path/to/env/file").Once()
+				m.On("SourceEnv", "path/to/env/file").Once()
+				m.On("Cd", mock.AnythingOfType("string"))
+				m.On("Noticef", "Running after script...").Once()
+				m.On("Noticef", "$ %s", "echo after").Once()
+				m.On("Line", "echo after").Once()
+				m.On("CheckForErrors").Once()
+			},
+			expectedErr: nil,
+		},
+	}
+
+	for tn, tt := range tests {
+		t.Run(tn, func(t *testing.T) {
+			info := common.ShellScriptInfo{
+				Build: &common.Build{
+					Job: spec.Job{
+						Steps: tt.inputSteps,
+					},
+					Runner: &common.RunnerConfig{
+						RunnerSettings: common.RunnerSettings{
+							UserScriptsDisabled: tt.userScriptsDisabled,
+						},
+					},
+				},
+			}
+			mockShellWriter := NewMockShellWriter(t)
+			tt.setupExpectations(mockShellWriter)
+			shell := AbstractShell{}
+
+			err := shell.writeAfterScript(context.Background(), mockShellWriter, info)
 			assert.ErrorIs(t, err, tt.expectedErr)
 		})
 	}
