@@ -691,9 +691,10 @@ If you make the `/builds` directory a host-bound storage, your builds are stored
 
 ## PID mode
 
-The Docker executor supports specifying the PID Namespace mode of the container.
-This maps to the `docker run --pid` flag.
-More details on [PID settings in Docker documentation](https://docs.docker.com/reference/cli/docker/container/run/#pid)
+The Docker executor supports specifying the PID namespace mode of the container,
+which maps to the `docker run --pid` flag.
+For more information, see [PID settings](https://docs.docker.com/reference/cli/docker/container/run/#pid)
+in Docker documentation.
 
 ## IPC mode
 
