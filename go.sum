@@ -606,8 +606,8 @@ gitlab.com/gitlab-org/labkit v1.46.0 h1:peXJAf3ru+zT4iH/jfkA8ZNcQ5zFo7JNGsUug+ld
 gitlab.com/gitlab-org/labkit v1.46.0/go.mod h1:TSgFzQbzLZdtFLhqyFEzDBJrfwD3cfZp+zxsqx6UJac=
 gitlab.com/gitlab-org/moa v0.0.0-20260423130817-a0fd335eb250 h1:Uv7uodeNaJaBtqOOw7nUJRGH9J5VugvgMFSpt43VTJ8=
 gitlab.com/gitlab-org/moa v0.0.0-20260423130817-a0fd335eb250/go.mod h1:024490ksS75/Bi9UoJTu59qY44JuFBAfi5bzGsLIhtY=
-gitlab.com/gitlab-org/step-runner v0.36.0 h1:VMlskpP53Ufannv2vR0/lSiGrj3j3IaGfw/ELgDrqW8=
-gitlab.com/gitlab-org/step-runner v0.36.0/go.mod h1:rBfixQ9r4o2KaRvE1LD5kyskNzzb71Tpu1xH5YV2hqk=
+gitlab.com/gitlab-org/step-runner v0.36.1-0.20260504223443-9bb726422481 h1:XOLTZb+duIZ41MFL3q6l3F+gKNKInJfO80z6tJWEhak=
+gitlab.com/gitlab-org/step-runner v0.36.1-0.20260504223443-9bb726422481/go.mod h1:rBfixQ9r4o2KaRvE1LD5kyskNzzb71Tpu1xH5YV2hqk=
 go.etcd.io/bbolt v1.3.5 h1:XAzx9gjCb0Rxj7EoqcClPD1d5ZBxZJk0jbuoPHenBt0=
 go.etcd.io/bbolt v1.3.5/go.mod h1:G5EMThwa9y8QZGBClrRx5EY+Yw9kAhnjy3bSjsnlVTQ=
 go.mozilla.org/pkcs7 v0.9.0 h1:yM4/HS9dYv7ri2biPtxt8ikvB37a980dg69/pKmS+eI=
