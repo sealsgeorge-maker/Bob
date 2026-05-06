@@ -90,6 +90,7 @@ func TestPowershell_LineBreaks(t *testing.T) {
 					eol
 			if tc.shell == SNPwsh {
 				out := tc.shebang + "& {" + eol + eol
+				out += psSetUTF8Encoding + eol
 				if tc.useJSONInitializationTermination {
 					out += fmt.Sprintf(pwshJSONInitializationScript, tc.shell) + eol + eol
 				}
@@ -97,6 +98,7 @@ func TestPowershell_LineBreaks(t *testing.T) {
 				expectedOutput = out
 			} else {
 				out := "& {" + eol + eol
+				out += psSetUTF8Encoding + eol
 				if tc.useJSONInitializationTermination {
 					out += fmt.Sprintf(pwshJSONInitializationScript, tc.shell) + eol + eol
 				}
@@ -639,6 +641,7 @@ func TestPowershell_GenerateScript(t *testing.T) {
 			expectedScript: func(shellInfo common.ShellScriptInfo) string {
 				return shebang + "& {" +
 					eol + eol +
+					psSetUTF8Encoding + eol +
 					fmt.Sprintf(pwshJSONInitializationScript, shellInfo.Shell) +
 					eol + eol +
 					`$ErrorActionPreference = "Stop"` + eol +
@@ -658,6 +661,7 @@ func TestPowershell_GenerateScript(t *testing.T) {
 			expectedScript: func(shellInfo common.ShellScriptInfo) string {
 				return shebang + "& {" +
 					eol + eol +
+					psSetUTF8Encoding + eol +
 					fmt.Sprintf(pwshJSONInitializationScript, shellInfo.Shell) +
 					eol + eol +
 					`$ErrorActionPreference = "Stop"` + eol +
@@ -675,6 +679,7 @@ func TestPowershell_GenerateScript(t *testing.T) {
 			expectedScript: func(shellInfo common.ShellScriptInfo) string {
 				return shebang + "& {" +
 					eol + eol +
+					psSetUTF8Encoding + eol +
 					fmt.Sprintf(pwshJSONInitializationScript, shellInfo.Shell) +
 					eol + eol +
 					`$ErrorActionPreference = "Stop"` + eol +

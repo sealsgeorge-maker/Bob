@@ -78,6 +78,14 @@ $processId=%s; List-Children $processId
 	// wrapper; see powershellStdinCmdArgs for that constraint and for how
 	// the console assignment reaches the inner powershell.
 	psSetUTF8Console = "[console]::InputEncoding = [console]::OutputEncoding = New-Object System.Text.UTF8Encoding"
+
+	// psSetUTF8Encoding is psSetUTF8Console plus the $OutputEncoding
+	// assignment. finishPwsh/finishPowerShell inject it into the INNER
+	// generated script body so output from Write-Output, Write-Host and
+	// native commands reaches the runner trace as UTF-8 even on a non-UTF-8
+	// OEM locale. Its position in the script is load-bearing; see the
+	// in-function comment in finishPwsh.
+	psSetUTF8Encoding = "$OutputEncoding = [console]::InputEncoding = [console]::OutputEncoding = New-Object System.Text.UTF8Encoding"
 )
 
 type powershellChangeUserError struct {
@@ -705,6 +713,13 @@ func (p *PsWriter) finishPwsh(buf *strings.Builder, trace bool) {
 	// allows us to bypass file permissions when changing the current user.
 	buf.WriteString("& {" + p.EOL + p.EOL)
 
+	// Run psSetUTF8Encoding before any pipeline output: the pipeline
+	// writer (pwsh's OutputSerializer, ConsoleHost.cs:1449) is created at
+	// the first emission and locked to the then-current encoding. The two
+	// `echo` lines of pwshJSONInitializationScript below would otherwise
+	// lock output to the entry codepage even after the preamble runs.
+	buf.WriteString(psSetUTF8Encoding + p.EOL)
+
 	if p.useJSONInitializationTermination {
 		buf.WriteString(fmt.Sprintf(pwshJSONInitializationScript, p.Shell) + p.EOL + p.EOL)
 	}
@@ -726,6 +741,10 @@ func (p *PsWriter) finishPowerShell(buf *strings.Builder, trace bool) {
 	} else {
 		buf.WriteString("& {" + p.EOL + p.EOL)
 	}
+
+	// Same as finishPwsh: the preamble must precede the `echo` lines of
+	// pwshJSONInitializationScript, which would lock the pipeline writer.
+	buf.WriteString(psSetUTF8Encoding + p.EOL)
 
 	if p.useJSONInitializationTermination {
 		buf.WriteString(fmt.Sprintf(pwshJSONInitializationScript, p.Shell) + p.EOL + p.EOL)
