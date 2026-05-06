@@ -781,6 +781,23 @@ func (b *Build) executeScript(ctx context.Context, trace JobTrace, executor Exec
 		//nolint:errcheck
 		err = b.executeStepStage(ctx, executor.(steps.Connector), "concrete", concreteSteps, trace.SetCancelFunc)
 
+		// Concrete is a single monolithic dispatch, so the per-stage
+		// "<stage> could not run to completion" warnings emitted by
+		// executeStage's defer (line 632-639) and stepDispatch's
+		// post-call check (line 612-616) for legacy mode are not
+		// reachable here. Emit a phase-agnostic equivalent so the
+		// trace tells the user the job timed out — concrete's own
+		// per-phase warnings can still land for inner-context (script /
+		// after-script) timeouts but are lost when the container is
+		// force-killed on a job-level deadline.
+		if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+			b.logger.Warningln(
+				"Job could not run to completion because the timeout was exceeded. " +
+					"Some scripts may not have completed. " +
+					"For more control over job and script timeouts see: " +
+					"https://docs.gitlab.com/ci/runners/configure_runners/#set-script-and-after_script-timeouts")
+		}
+
 		b.executeUploadReferees(ctx, startTime, time.Now())
 
 		return err
