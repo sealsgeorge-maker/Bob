@@ -94,6 +94,7 @@ The flags are defined in `./helpers/featureflags/flags.go` file.
 | `FF_USE_JOB_ROUTER` | `false` | {{< icon name="dotted-circle" >}} No |  | Makes GitLab Runner fetch jobs by connecting to Job Router rather than GitLab directly. |
 | `FF_SCRIPT_TO_STEP_MIGRATION` | `false` | {{< icon name="dotted-circle" >}} No |  | When enabled, user scripts are migrated to steps and executed with the step-runner. |
 | `FF_CONCRETE` | `false` | {{< icon name="dotted-circle" >}} No |  | When enabled, traditional script execution is migrated to and executed with the step-runner. |
+| `FF_SKIP_DOCKER_KILL_SCRIPT` | `false` | {{< icon name="dotted-circle" >}} No |  | When enabled, the Docker executor does not exec the SIGTERM kill script into the build container on job cancellation. Instead, it relies solely on `ContainerStop` to send SIGTERM to PID 1, allowing PID 1 to orchestrate its own graceful shutdown. This is useful when PID 1 is an init process or an application that handles SIGTERM and propagates it to child processes. Without this flag, the runner kills child processes before PID 1 receives SIGTERM, which can tear down resources (such as WebSocket connections) before PID 1 has a chance to shut down gracefully. |
 
 <!-- feature_flags_list_end -->
 
