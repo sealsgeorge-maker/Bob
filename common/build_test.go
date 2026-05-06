@@ -491,6 +491,36 @@ func TestBuildPrepareScriptTimeout(t *testing.T) {
 	assert.ErrorIs(t, err, ErrJobPrepareTimeout)
 }
 
+func TestBuildPrepareErrorNotMistakenForTimeout(t *testing.T) {
+	PreparationRetryInterval = 0
+
+	e := NewMockExecutor(t)
+	p := NewMockExecutorProvider(t)
+	p.On("GetFeatures", mock.Anything).Return(nil).Once()
+	p.On("Create").Return(e).Times(3)
+
+	prepareErr := errors.New("prepare failed")
+	e.On("Prepare", mock.Anything).Return(prepareErr).Times(3)
+	e.On("Cleanup").Times(3)
+
+	cfg := &RunnerConfig{
+		RunnerSettings: RunnerSettings{
+			Executor:       t.Name(),
+			PrepareTimeout: new(5 * time.Second),
+		},
+	}
+
+	res, err := GetSuccessfulBuild()
+	require.NoError(t, err)
+	build, err := NewBuild(res, cfg, nil, nil, p)
+	require.NoError(t, err)
+
+	err = build.Run(&Config{}, &Trace{Writer: os.Stdout})
+
+	assert.ErrorIs(t, err, prepareErr)
+	assert.NotErrorIs(t, err, ErrJobPrepareTimeout)
+}
+
 func TestPrepareEnvironmentFailure(t *testing.T) {
 	testErr := errors.New("test-err")
 
