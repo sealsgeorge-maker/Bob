@@ -159,7 +159,7 @@ func TestServe(t *testing.T) {
 				if runtime.GOOS == "windows" {
 					return "exit status 1"
 				}
-				return "signal: killed"
+				return "signal: terminated"
 			}(),
 		},
 		{
