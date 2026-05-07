@@ -2289,6 +2289,52 @@ func (_c *MockJobTrace_Write_Call) RunAndReturn(run func(p []byte) (int, error))
 	return _c
 }
 
+// UploadEnvironmentKey provides a mock function for the type MockJobTrace
+func (_mock *MockJobTrace) UploadEnvironmentKey(ctx context.Context, envKey string) error {
+	ret := _mock.Called(ctx, envKey)
+
+	if len(ret) == 0 {
+		panic("no return value specified for UploadEnvironmentKey")
+	}
+
+	var r0 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, string) error); ok {
+		r0 = returnFunc(ctx, envKey)
+	} else {
+		r0 = ret.Error(0)
+	}
+	return r0
+}
+
+// MockJobTrace_UploadEnvironmentKey_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'UploadEnvironmentKey'
+type MockJobTrace_UploadEnvironmentKey_Call struct {
+	*mock.Call
+}
+
+// UploadEnvironmentKey is a helper method to define mock.On call
+//   - ctx context.Context
+//   - envKey string
+func (_e *MockJobTrace_Expecter) UploadEnvironmentKey(ctx interface{}, envKey interface{}) *MockJobTrace_UploadEnvironmentKey_Call {
+	return &MockJobTrace_UploadEnvironmentKey_Call{Call: _e.mock.On("UploadEnvironmentKey", ctx, envKey)}
+}
+
+func (_c *MockJobTrace_UploadEnvironmentKey_Call) Run(run func(ctx context.Context, envKey string)) *MockJobTrace_UploadEnvironmentKey_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		run(args[0].(context.Context), args[1].(string))
+	})
+	return _c
+}
+
+func (_c *MockJobTrace_UploadEnvironmentKey_Call) Return(err error) *MockJobTrace_UploadEnvironmentKey_Call {
+	_c.Call.Return(err)
+	return _c
+}
+
+func (_c *MockJobTrace_UploadEnvironmentKey_Call) RunAndReturn(run func(context.Context, string) error) *MockJobTrace_UploadEnvironmentKey_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
 // NewMockNetwork creates a new instance of MockNetwork. It also registers a testing interface on the mock and a cleanup function to assert the mocks expectations.
 // The first argument is typically a *testing.T value.
 func NewMockNetwork(t interface {
