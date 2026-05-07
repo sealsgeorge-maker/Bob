@@ -295,9 +295,7 @@ func (b *Build) suspendEnvironment(ctx context.Context, executor Executor) (stri
 		SystemID: b.Runner.GetSystemID(),
 		Fields:   fields,
 	}
-	s := envKey.String()
-	b.logger.Infoln("Job environment suspended:", s)
-	return s, nil
+	return envKey.String(), nil
 }
 
 func (b *Build) FailureReason() spec.JobFailureReason {
@@ -1510,21 +1508,34 @@ func (b *Build) Run(globalConfig *Config, trace JobTrace) (err error) {
 	if errWait := b.waitForTerminal(ctx, globalConfig.SessionServer.GetSessionTimeout()); errWait != nil {
 		b.Log().WithError(errWait).Debug("Stopped waiting for terminal")
 	}
-	if b.ShouldSuspend() {
-		envKey, suspErr := b.suspendEnvironment(ctx, executor)
-		if suspErr != nil && err == nil {
-			// Suspension failure on a successful job is reported as a system
-			// failure: the user opted into preserving environment state, and
-			// silently dropping the failure would leave them without the
-			// environment they expected to resume from.
-			err = &BuildError{Inner: suspErr, FailureReason: RunnerSystemFailure}
-		}
-		// TODO: persist envKey as an artifact.
-		_ = envKey
-	}
+	err = b.handleSuspend(ctx, trace, executor, err)
 	executor.Finish(err)
 
 	return err
+}
+
+func (b *Build) handleSuspend(ctx context.Context, trace JobTrace, executor Executor, runErr error) error {
+	if !b.ShouldSuspend() {
+		return runErr
+	}
+
+	envKey, suspErr := b.suspendEnvironment(ctx, executor)
+	if suspErr == nil {
+		suspErr = trace.UploadEnvironmentKey(ctx, envKey)
+	}
+	if suspErr != nil {
+		// Suspension failure on a successful job is reported as a system
+		// failure: the user opted into preserving environment state, and
+		// silently dropping the failure would leave them without the
+		// environment they expected to resume from.
+		if runErr == nil {
+			return &BuildError{Inner: suspErr, FailureReason: RunnerSystemFailure}
+		}
+		return runErr
+	}
+
+	b.logger.Infoln("Job environment suspended")
+	return runErr
 }
 
 // expandInputs expands inputs in various build configuration settings.
