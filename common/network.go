@@ -355,6 +355,7 @@ type JobTrace interface {
 	SetSupportedFailureReasonMapper(f SupportedFailureReasonMapper)
 	SetDebugModeEnabled(isEnabled bool)
 	IsStdout() bool
+	UploadEnvironmentKey(ctx context.Context, envKey string) error
 }
 
 type UpdateJobResult struct {
