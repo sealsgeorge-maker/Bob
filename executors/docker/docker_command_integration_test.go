@@ -2485,7 +2485,7 @@ func Test_FF_SKIP_DOCKER_KILL_SCRIPT(t *testing.T) {
 			t.Run(initName+"/"+triggerName, func(t *testing.T) {
 				// The script traps SIGTERM, prints a marker, and exits.
 				// `sleep 30 & wait` keeps the shell alive and interruptible.
-				successfulBuild, err := common.GetLocalBuildResponse(
+				successfulBuild, err := common.GetRemoteBuildResponse(
 					`trap 'echo PID1_SIGTERM_RECEIVED; exit 0' TERM; sleep 30 & wait`,
 				)
 				require.NoError(t, err)
