@@ -3,6 +3,7 @@ package network
 import (
 	"context"
 	"errors"
+	"fmt"
 	"sync"
 	"time"
 
@@ -18,6 +19,11 @@ import (
 var (
 	ErrInvalidPatchTraceResponse = errors.New("received invalid patch trace response")
 	ErrInvalidUpdateJobResponse  = errors.New("received invalid job update response")
+)
+
+const (
+	environmentKeyArtifactName     = "environment_key"
+	environmentKeyUploadBackoffMax = 10 * time.Minute
 )
 
 type clientJobTrace struct {
@@ -473,6 +479,44 @@ func (c *clientJobTrace) setupLogLimit() {
 	}
 
 	c.buffer.SetLimit(bytesLimit)
+}
+
+func (c *clientJobTrace) UploadEnvironmentKey(ctx context.Context, environmentKey string) error {
+	creds := *c.jobCredentials
+	creds.URL = c.config.URL
+
+	opts := common.ArtifactsOptions{
+		BaseName: environmentKeyArtifactName,
+		Format:   spec.ArtifactFormatRaw,
+		Type:     environmentKeyArtifactName,
+	}
+
+	var uploadState common.UploadState
+	return retry.NewNoValue(
+		retry.New().
+			WithContext(ctx).
+			WithBackoff(time.Second, environmentKeyUploadBackoffMax).
+			WithCheck(func(_ int, _ error) bool {
+				return uploadState == common.UploadFailed ||
+					uploadState == common.UploadServiceUnavailable
+			}).
+			WithLogrus(c.log.WithField("artifact", environmentKeyArtifactName)),
+		func() error {
+			var msg string
+			uploadState, msg = c.client.UploadRawArtifacts(
+				creds,
+				common.BytesProvider{Data: []byte(environmentKey)},
+				opts,
+			)
+			if uploadState == common.UploadSucceeded {
+				return nil
+			}
+			if msg != "" {
+				return fmt.Errorf("failed to upload environment key artifact: %s (upload_state=%d)", msg, uploadState)
+			}
+			return fmt.Errorf("failed to upload environment key artifact: upload_state=%d", uploadState)
+		},
+	).Run()
 }
 
 func (c *clientJobTrace) SetDebugModeEnabled(isEnabled bool) {
