@@ -38,6 +38,8 @@ type CacheExtractorCommand struct {
 	GoCloudURL          string `long:"gocloud-url" description:"Go Cloud URL of remote cache resource (requires credentials)"`
 	AlternateURL        string `long:"alternate-url" description:"(temporary) Alternate pre-signed URL of remote cache resource"`
 	AlternateGoCloudURL string `long:"alternate-gocloud-url" description:"(temporary) Alternate Go Cloud URL of remote cache resource"`
+	HeadURL             string `long:"head-url" description:"(temporary) HEAD pre-signed URL for primary cache existence check"`
+	AlternateHeadURL    string `long:"alternate-head-url" description:"(temporary) HEAD pre-signed URL for alternate cache existence check"`
 	Timeout             int    `long:"timeout" description:"Overall timeout for cache downloading request (in minutes)"`
 	EnvFile             string `long:"env-file" description:"Filename containing environment variables to read"`
 
@@ -122,8 +124,17 @@ func (c *CacheExtractorCommand) selectPresignedURL() string {
 		return c.URL
 	}
 
-	primaryTime, primaryErr := c.fetchPresignedTimestamp(c.URL)
-	alternateTime, alternateErr := c.fetchPresignedTimestamp(c.AlternateURL)
+	primaryHeadURL := c.URL
+	if c.HeadURL != "" {
+		primaryHeadURL = c.HeadURL
+	}
+	alternateHeadURL := c.AlternateURL
+	if c.AlternateHeadURL != "" {
+		alternateHeadURL = c.AlternateHeadURL
+	}
+
+	primaryTime, primaryErr := c.fetchPresignedTimestamp(primaryHeadURL)
+	alternateTime, alternateErr := c.fetchPresignedTimestamp(alternateHeadURL)
 
 	log := logrus.WithFields(logrus.Fields{
 		"primary_url":        url_helpers.CleanURL(c.URL),
@@ -447,7 +458,7 @@ func (c *CacheExtractorCommand) handleGoCloudURL() error {
 	}
 	defer cleanup()
 
-	u, err := url.Parse(c.GoCloudURL)
+	u, err := url.Parse(selectedGoCloudURL)
 	if err != nil {
 		return err
 	}

@@ -409,6 +409,44 @@ func TestSelectPresignedURL(t *testing.T) {
 		cmd := &CacheExtractorCommand{URL: primary.URL + "/", AlternateURL: alternate.URL + "/"}
 		assert.Equal(t, primary.URL+"/", cmd.selectPresignedURL())
 	})
+
+	// Verifies that HeadURL is used for HEAD requests instead of URL.
+	// Mirrors S3 behavior where GET presigned URLs reject HEAD requests with 403.
+	t.Run("uses HeadURL when set, even if URL would fail HEAD", func(t *testing.T) {
+		primaryGet := makeServer(t, now, http.StatusForbidden)
+		primaryHead := makeServer(t, now, http.StatusOK)
+		alternate := makeServer(t, older, http.StatusOK)
+		defer primaryGet.Close()
+		defer primaryHead.Close()
+		defer alternate.Close()
+
+		cmd := &CacheExtractorCommand{
+			URL:          primaryGet.URL + "/",
+			HeadURL:      primaryHead.URL + "/",
+			AlternateURL: alternate.URL + "/",
+		}
+		// If HeadURL is used, primary HEAD succeeds and is newer than alternate, so primary is selected.
+		// If URL were (incorrectly) used for HEAD, primary would 403 and alternate would be selected.
+		assert.Equal(t, primaryGet.URL+"/", cmd.selectPresignedURL())
+	})
+
+	t.Run("uses AlternateHeadURL when set, even if AlternateURL would fail HEAD", func(t *testing.T) {
+		primary := makeServer(t, older, http.StatusOK)
+		alternateGet := makeServer(t, now, http.StatusForbidden)
+		alternateHead := makeServer(t, now, http.StatusOK)
+		defer primary.Close()
+		defer alternateGet.Close()
+		defer alternateHead.Close()
+
+		cmd := &CacheExtractorCommand{
+			URL:              primary.URL + "/",
+			AlternateURL:     alternateGet.URL + "/",
+			AlternateHeadURL: alternateHead.URL + "/",
+		}
+		// If AlternateHeadURL is used, alternate HEAD succeeds with a newer timestamp, so alternate is selected.
+		// If AlternateURL were (incorrectly) used for HEAD, alternate would 403 and primary would be selected.
+		assert.Equal(t, alternateGet.URL+"/", cmd.selectPresignedURL())
+	})
 }
 
 func TestSelectGoCloudSource(t *testing.T) {

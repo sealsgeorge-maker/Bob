@@ -1963,9 +1963,13 @@ func TestAbstractShell_extractCacheWithDefaultFallbackKey(t *testing.T) {
 								"--file", filepath.Join("..", build.CacheDir, expectedHashedCacheKey, "cache.zip"),
 								"--timeout", "10",
 								"--url", fmt.Sprintf("test://download/project/1000/%s", shardedObjectPath(expectedHashedCacheKey)),
+								"--head-url", fmt.Sprintf("test://head/project/1000/%s", shardedObjectPath(expectedHashedCacheKey)),
 							}
 							if alternateURLValid {
-								extractArgs = append(extractArgs, "--alternate-url", mock.AnythingOfType("string"))
+								extractArgs = append(extractArgs,
+									"--alternate-url", mock.AnythingOfType("string"),
+									"--alternate-head-url", mock.AnythingOfType("string"),
+								)
 							}
 							mockWriter.On("IfCmdWithOutput", extractArgs...).Once()
 						} else {
@@ -2173,9 +2177,13 @@ func TestAbstractShell_extractCacheWithMultipleFallbackKeys(t *testing.T) {
 							"--file", filepath.Join("..", build.CacheDir, hashedKey, "cache.zip"),
 							"--timeout", "10",
 							"--url", fmt.Sprintf("test://download/project/1000/%s", shardedObjectPath(hashedKey)),
+							"--head-url", fmt.Sprintf("test://head/project/1000/%s", shardedObjectPath(hashedKey)),
 						}
 						if alternateURLValid {
-							extractArgs = append(extractArgs, "--alternate-url", mock.AnythingOfType("string"))
+							extractArgs = append(extractArgs,
+								"--alternate-url", mock.AnythingOfType("string"),
+								"--alternate-head-url", mock.AnythingOfType("string"),
+							)
 						}
 						mockWriter.On("IfCmdWithOutput", extractArgs...).Once()
 						mockWriter.On("Noticef", "Successfully extracted cache").Once()
@@ -2365,9 +2373,13 @@ func TestAbstractShell_extractCacheWithMultipleFallbackKeysWithCleanup(t *testin
 							"--file", filepath.Join("..", build.CacheDir, hashedKey, "cache.zip"),
 							"--timeout", "10",
 							"--url", fmt.Sprintf("test://download/project/1000/%s", shardedObjectPath(hashedKey)),
+							"--head-url", fmt.Sprintf("test://head/project/1000/%s", shardedObjectPath(hashedKey)),
 						}
 						if alternateURLValid {
-							extractArgs = append(extractArgs, "--alternate-url", mock.AnythingOfType("string"))
+							extractArgs = append(extractArgs,
+								"--alternate-url", mock.AnythingOfType("string"),
+								"--alternate-head-url", mock.AnythingOfType("string"),
+							)
 						}
 						mockWriter.On("IfCmdWithOutput", extractArgs...).Once()
 						mockWriter.On("Noticef", "Successfully extracted cache").Once()

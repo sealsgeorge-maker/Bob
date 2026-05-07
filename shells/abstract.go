@@ -405,7 +405,11 @@ func getAlternateCacheDownloadURL(ctx context.Context, build *common.Build, cach
 	}
 
 	if url := adapter.GetDownloadURL(ctx); url.URL != nil {
-		return []string{"--alternate-url", url.URL.String()}, nil
+		args := []string{"--alternate-url", url.URL.String()}
+		if headURL := adapter.GetHeadURL(ctx); headURL.URL != nil {
+			args = append(args, "--alternate-head-url", headURL.URL.String())
+		}
+		return args, nil
 	}
 
 	return nil, nil
@@ -424,7 +428,11 @@ func getCacheDownloadURLAndEnv(ctx context.Context, build *common.Build, cacheKe
 	}
 
 	if url := adapter.GetDownloadURL(ctx); url.URL != nil {
-		return []string{"--url", url.URL.String()}, nil, nil
+		args := []string{"--url", url.URL.String()}
+		if headURL := adapter.GetHeadURL(ctx); headURL.URL != nil {
+			args = append(args, "--head-url", headURL.URL.String())
+		}
+		return args, nil, nil
 	}
 
 	return []string{}, nil, nil
