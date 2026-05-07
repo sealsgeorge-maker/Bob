@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/sirupsen/logrus"
@@ -849,6 +850,195 @@ func TestDynamicForceSendUpdate(t *testing.T) {
 					}
 				})
 			}
+		})
+	}
+}
+
+func TestUploadEnvironmentKeyUploadsEnvKey(t *testing.T) {
+	envKey := "123/sys-abc/acquisition-key=slot-42"
+
+	mockNetwork := common.NewMockNetwork(t)
+
+	expectedOpts := common.ArtifactsOptions{
+		BaseName: "environment_key",
+		Format:   spec.ArtifactFormatRaw,
+		Type:     "environment_key",
+	}
+	expectedProvider := common.BytesProvider{Data: []byte(envKey)}
+	configWithURL := jobConfig
+	configWithURL.URL = "https://gitlab.example.com"
+
+	expectedCredentials := *jobCredentials
+	expectedCredentials.URL = configWithURL.URL
+
+	mockNetwork.EXPECT().
+		UploadRawArtifacts(expectedCredentials, expectedProvider, expectedOpts).
+		Return(common.UploadSucceeded, "").
+		Once()
+
+	trace, err := newTestJobTrace(mockNetwork, configWithURL)
+	require.NoError(t, err)
+
+	require.NoError(t, trace.UploadEnvironmentKey(envKey))
+}
+
+func TestUploadEnvironmentKeyEnvKeyUploadError(t *testing.T) {
+	envKey := "123/sys-abc/acquisition-key=slot-42"
+
+	mockNetwork := common.NewMockNetwork(t)
+
+	mockNetwork.EXPECT().
+		UploadRawArtifacts(mock.Anything, mock.Anything, mock.Anything).
+		Return(common.UploadForbidden, "upload error").
+		Once()
+
+	tr, err := newTestJobTrace(mockNetwork, jobConfig)
+	require.NoError(t, err)
+
+	err = tr.UploadEnvironmentKey(envKey)
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "failed to upload environment key artifact")
+	assert.Contains(t, err.Error(), "upload error")
+	assert.Contains(t, err.Error(), "upload_state=")
+}
+
+func TestUploadEnvironmentKeyEnvKeyUploadErrorServerMessage(t *testing.T) {
+	envKey := "123/sys-abc/acquisition-key=slot-42"
+
+	mockNetwork := common.NewMockNetwork(t)
+
+	mockNetwork.EXPECT().
+		UploadRawArtifacts(mock.Anything, mock.Anything, mock.Anything).
+		Return(common.UploadForbidden, "server message here").
+		Once()
+
+	tr, err := newTestJobTrace(mockNetwork, jobConfig)
+	require.NoError(t, err)
+
+	err = tr.UploadEnvironmentKey(envKey)
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "server message here")
+	assert.Contains(t, err.Error(), "upload_state=")
+}
+
+func TestUploadEnvironmentKeyEnvKeyUploadErrorEmptyMessageOmitted(t *testing.T) {
+	envKey := "123/sys-abc/acquisition-key=slot-42"
+
+	mockNetwork := common.NewMockNetwork(t)
+
+	mockNetwork.EXPECT().
+		UploadRawArtifacts(mock.Anything, mock.Anything, mock.Anything).
+		Return(common.UploadForbidden, "").
+		Once()
+
+	tr, err := newTestJobTrace(mockNetwork, jobConfig)
+	require.NoError(t, err)
+
+	err = tr.UploadEnvironmentKey(envKey)
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "upload_state=")
+	assert.NotContains(t, err.Error(), "()")
+	assert.NotContains(t, err.Error(), `""`)
+}
+
+
+func TestUploadEnvironmentKeyRetryDurationAndCount(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		var callCount int
+		mockNetwork := common.NewMockNetwork(t)
+		mockNetwork.EXPECT().
+			UploadRawArtifacts(mock.Anything, mock.Anything, mock.Anything).
+			Run(func(_ common.JobCredentials, _ common.ContentProvider, _ common.ArtifactsOptions) {
+				callCount++
+			}).
+			Return(common.UploadFailed, "service unavailable").
+			Maybe()
+
+		tr, err := newTestJobTrace(mockNetwork, jobConfig)
+		require.NoError(t, err)
+
+		start := time.Now()
+		err = tr.UploadEnvironmentKey("123/sys-abc/acquisition-key=slot-42")
+		elapsed := time.Since(start)
+
+		require.Error(t, err)
+		assert.Equal(t, environmentKeyUploadTimeout, elapsed)
+		assert.Equal(t, 15, callCount)
+	})
+}
+
+func TestUploadEnvironmentKeyEnvKeyUploadRetry(t *testing.T) {
+	type uploadCall struct {
+		state common.UploadState
+		msg   string
+		times int
+	}
+
+	tests := map[string]struct {
+		calls          []uploadCall
+		suspendTimeout time.Duration
+		expectError    bool
+	}{
+		"retries on UploadFailed and eventually succeeds": {
+			calls: []uploadCall{
+				{state: common.UploadFailed, msg: "service unavailable", times: 2},
+				{state: common.UploadSucceeded, times: 1},
+			},
+		},
+		"retries on UploadServiceUnavailable and eventually succeeds": {
+			calls: []uploadCall{
+				{state: common.UploadServiceUnavailable, times: 2},
+				{state: common.UploadSucceeded, times: 1},
+			},
+		},
+		"does not retry on UploadForbidden": {
+			calls:       []uploadCall{{state: common.UploadForbidden, times: 1}},
+			expectError: true,
+		},
+		"does not retry on UploadTooLarge": {
+			calls:       []uploadCall{{state: common.UploadTooLarge, times: 1}},
+			expectError: true,
+		},
+		"does not retry on UploadRedirected": {
+			calls:       []uploadCall{{state: common.UploadRedirected, times: 1}},
+			expectError: true,
+		},
+		"stops retrying when context deadline exceeded": {
+			calls:          []uploadCall{{state: common.UploadFailed, msg: "gitlab is down", times: -1}},
+			suspendTimeout: 3 * time.Second,
+			expectError:    true,
+		},
+	}
+
+	for name, tc := range tests {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				mockNetwork := common.NewMockNetwork(t)
+
+				tr, err := newTestJobTrace(mockNetwork, jobConfig)
+				require.NoError(t, err)
+				if tc.suspendTimeout > 0 {
+					tr.environmentKeyUploadTimeout = tc.suspendTimeout
+				}
+
+				for _, call := range tc.calls {
+					exp := mockNetwork.EXPECT().
+						UploadRawArtifacts(mock.Anything, mock.Anything, mock.Anything).
+						Return(call.state, call.msg)
+					if call.times == -1 {
+						exp.Maybe()
+					} else {
+						exp.Times(call.times)
+					}
+				}
+
+				err = tr.UploadEnvironmentKey("123/sys-abc/acquisition-key=slot-42")
+				if tc.expectError {
+					require.Error(t, err)
+				} else {
+					require.NoError(t, err)
+				}
+			})
 		})
 	}
 }

@@ -295,9 +295,7 @@ func (b *Build) suspendEnvironment(ctx context.Context, executor Executor) (stri
 		SystemID: b.Runner.GetSystemID(),
 		Fields:   fields,
 	}
-	s := envKey.String()
-	b.logger.Infoln("Job environment suspended:", s)
-	return s, nil
+	return envKey.String(), nil
 }
 
 func (b *Build) FailureReason() spec.JobFailureReason {
@@ -1512,15 +1510,20 @@ func (b *Build) Run(globalConfig *Config, trace JobTrace) (err error) {
 	}
 	if b.ShouldSuspend() {
 		envKey, suspErr := b.suspendEnvironment(ctx, executor)
-		if suspErr != nil && err == nil {
+		if suspErr == nil {
+			suspErr = trace.UploadEnvironmentKey(envKey)
+		}
+		if suspErr != nil {
 			// Suspension failure on a successful job is reported as a system
 			// failure: the user opted into preserving environment state, and
 			// silently dropping the failure would leave them without the
 			// environment they expected to resume from.
-			err = &BuildError{Inner: suspErr, FailureReason: RunnerSystemFailure}
+			if err == nil {
+				err = &BuildError{Inner: suspErr, FailureReason: RunnerSystemFailure}
+			}
+		} else {
+			b.logger.Infoln("Job environment suspended")
 		}
-		// TODO: persist envKey as an artifact.
-		_ = envKey
 	}
 	executor.Finish(err)
 
