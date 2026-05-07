@@ -473,8 +473,10 @@ func TestBuildPrepareScriptTimeout(t *testing.T) {
 
 	cfg := &RunnerConfig{
 		RunnerSettings: RunnerSettings{
-			Executor:       t.Name(),
-			PrepareTimeout: new(1 * time.Millisecond),
+			Executor: t.Name(),
+			// 50ms: long enough for setup to complete so the timeout fires inside executor.Run,
+			// rather than at executeStage's context check
+			PrepareTimeout: new(50 * time.Millisecond),
 		},
 	}
 
