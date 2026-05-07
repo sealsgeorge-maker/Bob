@@ -96,6 +96,49 @@ func (l *Logger) Stream(streamID int, streamType StreamType) io.WriteCloser {
 	return l.wrap(l.base, streamID, streamType)
 }
 
+// StepRunnerStream returns a writer for output produced by step-runner. When
+// step-runner emits lines already pre-stamped in the runner's timestamper
+// format, the data flows straight through to the base trace; otherwise the
+// full wrap chain is applied. This is the single hook for any future
+// step-runner-specific stream behavior.
+func (l *Logger) StepRunnerStream(streamID int, streamType StreamType) io.WriteCloser {
+	if l.base == nil {
+		return internal.NewNopCloser(io.Discard)
+	}
+
+	return &stepRunnerStream{
+		passthrough: internal.NewSync(l.base),
+		wrapped:     l.wrap(l.base, streamID, streamType),
+	}
+}
+
+// stepRunnerStream picks between two writers on its first write. The runner's
+// timestamper emits a fixed-width header ending with 'Z' at byte 26
+// (RFC3339-nano in UTC), so a single byte check is enough to spot upstream
+// pre-formatting.
+type stepRunnerStream struct {
+	once        sync.Once
+	chosen      io.WriteCloser
+	passthrough io.WriteCloser
+	wrapped     io.WriteCloser
+}
+
+func (s *stepRunnerStream) Write(p []byte) (int, error) {
+	s.once.Do(func() {
+		if len(p) > 26 && p[26] == 'Z' {
+			s.chosen = s.passthrough
+		} else {
+			s.chosen = s.wrapped
+		}
+	})
+	return s.chosen.Write(p)
+}
+
+func (s *stepRunnerStream) Close() error {
+	s.once.Do(func() { s.chosen = s.wrapped })
+	return s.chosen.Close()
+}
+
 // wrap wraps the underlying writer with "filters". Order here somewhat
 // matters, and the order they're instantiated in is the reverse order in which
 // writes are processed, e.g. last added filter is the first to process data.
