@@ -317,6 +317,248 @@ func TestCacheExtractorRemoteServerFailOnInvalidServer(t *testing.T) {
 	assert.Error(t, err)
 }
 
+func TestSelectPresignedURL(t *testing.T) {
+	now := time.Now().UTC().Truncate(time.Second)
+	older := now.Add(-1 * time.Hour)
+
+	makeServer := func(t *testing.T, lastModified time.Time, statusCode int) *httptest.Server {
+		t.Helper()
+		return httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if statusCode != http.StatusOK {
+				http.Error(w, "not found", statusCode)
+				return
+			}
+			w.Header().Set("Last-Modified", lastModified.UTC().Format(http.TimeFormat))
+		}))
+	}
+
+	t.Run("no alternate URL, uses primary", func(t *testing.T) {
+		primary := makeServer(t, now, http.StatusOK)
+		defer primary.Close()
+
+		cmd := &CacheExtractorCommand{URL: primary.URL + "/"}
+		assert.Equal(t, primary.URL+"/", cmd.selectPresignedURL())
+	})
+
+	t.Run("primary newer, uses primary", func(t *testing.T) {
+		primary := makeServer(t, now, http.StatusOK)
+		alternate := makeServer(t, older, http.StatusOK)
+		defer primary.Close()
+		defer alternate.Close()
+
+		cmd := &CacheExtractorCommand{URL: primary.URL + "/", AlternateURL: alternate.URL + "/"}
+		assert.Equal(t, primary.URL+"/", cmd.selectPresignedURL())
+	})
+
+	t.Run("alternate newer, uses alternate", func(t *testing.T) {
+		primary := makeServer(t, older, http.StatusOK)
+		alternate := makeServer(t, now, http.StatusOK)
+		defer primary.Close()
+		defer alternate.Close()
+
+		cmd := &CacheExtractorCommand{URL: primary.URL + "/", AlternateURL: alternate.URL + "/"}
+		assert.Equal(t, alternate.URL+"/", cmd.selectPresignedURL())
+	})
+
+	t.Run("primary not found, uses alternate", func(t *testing.T) {
+		primary := makeServer(t, now, http.StatusNotFound)
+		alternate := makeServer(t, now, http.StatusOK)
+		defer primary.Close()
+		defer alternate.Close()
+
+		cmd := &CacheExtractorCommand{URL: primary.URL + "/", AlternateURL: alternate.URL + "/"}
+		assert.Equal(t, alternate.URL+"/", cmd.selectPresignedURL())
+	})
+
+	t.Run("alternate not found, uses primary", func(t *testing.T) {
+		primary := makeServer(t, now, http.StatusOK)
+		alternate := makeServer(t, now, http.StatusNotFound)
+		defer primary.Close()
+		defer alternate.Close()
+
+		cmd := &CacheExtractorCommand{URL: primary.URL + "/", AlternateURL: alternate.URL + "/"}
+		assert.Equal(t, primary.URL+"/", cmd.selectPresignedURL())
+	})
+
+	t.Run("both not found, uses primary", func(t *testing.T) {
+		primary := makeServer(t, now, http.StatusNotFound)
+		alternate := makeServer(t, now, http.StatusNotFound)
+		defer primary.Close()
+		defer alternate.Close()
+
+		cmd := &CacheExtractorCommand{URL: primary.URL + "/", AlternateURL: alternate.URL + "/"}
+		assert.Equal(t, primary.URL+"/", cmd.selectPresignedURL())
+	})
+
+	t.Run("primary returns unexpected status, uses alternate", func(t *testing.T) {
+		primary := makeServer(t, now, http.StatusForbidden)
+		alternate := makeServer(t, now, http.StatusOK)
+		defer primary.Close()
+		defer alternate.Close()
+
+		cmd := &CacheExtractorCommand{URL: primary.URL + "/", AlternateURL: alternate.URL + "/"}
+		assert.Equal(t, alternate.URL+"/", cmd.selectPresignedURL())
+	})
+
+	t.Run("both return unexpected status, uses primary", func(t *testing.T) {
+		primary := makeServer(t, now, http.StatusForbidden)
+		alternate := makeServer(t, now, http.StatusForbidden)
+		defer primary.Close()
+		defer alternate.Close()
+
+		cmd := &CacheExtractorCommand{URL: primary.URL + "/", AlternateURL: alternate.URL + "/"}
+		assert.Equal(t, primary.URL+"/", cmd.selectPresignedURL())
+	})
+
+	// Verifies that HeadURL is used for HEAD requests instead of URL.
+	// Mirrors S3 behavior where GET presigned URLs reject HEAD requests with 403.
+	t.Run("uses HeadURL when set, even if URL would fail HEAD", func(t *testing.T) {
+		primaryGet := makeServer(t, now, http.StatusForbidden)
+		primaryHead := makeServer(t, now, http.StatusOK)
+		alternate := makeServer(t, older, http.StatusOK)
+		defer primaryGet.Close()
+		defer primaryHead.Close()
+		defer alternate.Close()
+
+		cmd := &CacheExtractorCommand{
+			URL:          primaryGet.URL + "/",
+			HeadURL:      primaryHead.URL + "/",
+			AlternateURL: alternate.URL + "/",
+		}
+		// If HeadURL is used, primary HEAD succeeds and is newer than alternate, so primary is selected.
+		// If URL were (incorrectly) used for HEAD, primary would 403 and alternate would be selected.
+		assert.Equal(t, primaryGet.URL+"/", cmd.selectPresignedURL())
+	})
+
+	t.Run("uses AlternateHeadURL when set, even if AlternateURL would fail HEAD", func(t *testing.T) {
+		primary := makeServer(t, older, http.StatusOK)
+		alternateGet := makeServer(t, now, http.StatusForbidden)
+		alternateHead := makeServer(t, now, http.StatusOK)
+		defer primary.Close()
+		defer alternateGet.Close()
+		defer alternateHead.Close()
+
+		cmd := &CacheExtractorCommand{
+			URL:              primary.URL + "/",
+			AlternateURL:     alternateGet.URL + "/",
+			AlternateHeadURL: alternateHead.URL + "/",
+		}
+		// If AlternateHeadURL is used, alternate HEAD succeeds with a newer timestamp, so alternate is selected.
+		// If AlternateURL were (incorrectly) used for HEAD, alternate would 403 and primary would be selected.
+		assert.Equal(t, alternateGet.URL+"/", cmd.selectPresignedURL())
+	})
+}
+
+func TestSelectGoCloudSource(t *testing.T) {
+	now := time.Now().UTC().Truncate(time.Second)
+	older := now.Add(-1 * time.Hour)
+
+	const scheme = "testblob2"
+
+	setupBucket := func(t *testing.T) (*blob.URLMux, string) {
+		t.Helper()
+		mux, dir := setupGoCloudFileBucket(t, scheme)
+		return mux, dir
+	}
+
+	writeBlob := func(t *testing.T, dir, name string, modTime time.Time) {
+		t.Helper()
+		writeZipFile(t, path.Join(dir, name))
+		require.NoError(t, os.Chtimes(path.Join(dir, name), modTime, modTime))
+		// write empty attrs sidecar so fileblob returns modTime correctly
+		attrFile := path.Join(dir, name+".attrs")
+		require.NoError(t, os.WriteFile(attrFile, []byte("{}"), 0o640))
+	}
+
+	t.Run("primary newer, uses primary", func(t *testing.T) {
+		cdTempDir(t)
+		mux, dir := setupBucket(t)
+
+		writeBlob(t, dir, "primary.zip", now)
+		writeBlob(t, dir, "alternate.zip", older)
+
+		ctx := t.Context()
+		primaryB, err := mux.OpenBucket(ctx, scheme+"://bucket/primary.zip")
+		require.NoError(t, err)
+		defer primaryB.Close()
+
+		altB, err := mux.OpenBucket(ctx, scheme+"://bucket/alternate.zip")
+		require.NoError(t, err)
+		defer altB.Close()
+
+		cmd := &CacheExtractorCommand{}
+		gotBucket, gotObject := cmd.selectGoCloudSource(ctx, primaryB, "primary.zip", altB, "alternate.zip")
+		assert.Equal(t, primaryB, gotBucket)
+		assert.Equal(t, "primary.zip", gotObject)
+	})
+
+	t.Run("alternate newer, uses alternate", func(t *testing.T) {
+		cdTempDir(t)
+		mux, dir := setupBucket(t)
+
+		writeBlob(t, dir, "primary.zip", older)
+		writeBlob(t, dir, "alternate.zip", now)
+
+		ctx := t.Context()
+		primaryB, err := mux.OpenBucket(ctx, scheme+"://bucket/primary.zip")
+		require.NoError(t, err)
+		defer primaryB.Close()
+
+		altB, err := mux.OpenBucket(ctx, scheme+"://bucket/alternate.zip")
+		require.NoError(t, err)
+		defer altB.Close()
+
+		cmd := &CacheExtractorCommand{}
+		gotBucket, gotObject := cmd.selectGoCloudSource(ctx, primaryB, "primary.zip", altB, "alternate.zip")
+		assert.Equal(t, altB, gotBucket)
+		assert.Equal(t, "alternate.zip", gotObject)
+	})
+
+	t.Run("primary not found, uses alternate", func(t *testing.T) {
+		cdTempDir(t)
+		mux, dir := setupBucket(t)
+
+		writeBlob(t, dir, "alternate.zip", now)
+		// primary.zip does not exist
+
+		ctx := t.Context()
+		primaryB, err := mux.OpenBucket(ctx, scheme+"://bucket/primary.zip")
+		require.NoError(t, err)
+		defer primaryB.Close()
+
+		altB, err := mux.OpenBucket(ctx, scheme+"://bucket/alternate.zip")
+		require.NoError(t, err)
+		defer altB.Close()
+
+		cmd := &CacheExtractorCommand{}
+		gotBucket, gotObject := cmd.selectGoCloudSource(ctx, primaryB, "primary.zip", altB, "alternate.zip")
+		assert.Equal(t, altB, gotBucket)
+		assert.Equal(t, "alternate.zip", gotObject)
+	})
+
+	t.Run("alternate not found, uses primary", func(t *testing.T) {
+		cdTempDir(t)
+		mux, dir := setupBucket(t)
+
+		writeBlob(t, dir, "primary.zip", now)
+		// alternate.zip does not exist
+
+		ctx := t.Context()
+		primaryB, err := mux.OpenBucket(ctx, scheme+"://bucket/primary.zip")
+		require.NoError(t, err)
+		defer primaryB.Close()
+
+		altB, err := mux.OpenBucket(ctx, scheme+"://bucket/alternate.zip")
+		require.NoError(t, err)
+		defer altB.Close()
+
+		cmd := &CacheExtractorCommand{}
+		gotBucket, gotObject := cmd.selectGoCloudSource(ctx, primaryB, "primary.zip", altB, "alternate.zip")
+		assert.Equal(t, primaryB, gotBucket)
+		assert.Equal(t, "primary.zip", gotObject)
+	})
+}
+
 func TestIsLocalCacheFileUpToDate(t *testing.T) {
 	tmpDir := t.TempDir()
 	cacheFile := path.Join(tmpDir, "cache-file")
