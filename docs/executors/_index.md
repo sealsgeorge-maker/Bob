@@ -202,12 +202,12 @@ Supported systems by different shells:
 
 Supported systems for interactive web terminals by different shells:
 
-| Shells  | Bash | PowerShell Desktop | PowerShell Core |
-| :-----: | :--: | :----------------: | :-------------: |
-| Windows |  ✗   |         ✓          |        ✓        |
-| Linux   |  ✓   |         ✗          |        ✓        |
-| macOS   |  ✓   |         ✗          |        ✓        |
-| FreeBSD |  ✓   |         ✗          |        ✗        |
+| Shells  | Bash | PowerShell Desktop | PowerShell Core | sh  |
+| :-----: | :--: | :----------------: | :-------------: | :-: |
+| Windows |  ✗   |         ✓          |        ✓        |  ✗  |
+|  Linux  |  ✓   |         ✗          |        ✓        |  ✓  |
+|  macOS  |  ✓   |         ✗          |        ✓        |  ✓  |
+| FreeBSD |  ✓   |         ✗          |        ✗        |  ✓  |
 
 ## Git requirements for non-Docker executors
 
