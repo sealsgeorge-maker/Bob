@@ -35,7 +35,6 @@
   - "scripts/lint-docs"
   - "scripts/lint-i18n-docs"
 
-
 ##############
 # Conditions #
 ##############
@@ -190,7 +189,6 @@
       changes: *docs-all-patterns
     - <<: *if-security-runner-release-ref
       changes: *docs-all-patterns
-
 
 .rules:merge_request_pipelines:no_docs:no-community-mr:
   rules:
