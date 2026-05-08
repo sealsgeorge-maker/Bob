@@ -87,7 +87,7 @@ code_quality:
 shell:lint:
   stage: qa
   extends:
-    - .rules:merge_request_pipelines:shell
+    - .rules:merge_request_pipelines
     - .no_cache_and_dependencies
     - .kubernetes runner
   image: $RUNNER_LINTERS_IMAGE
