@@ -255,7 +255,9 @@ func (c *CacheExtractorCommand) presignedParallelDownloadEligible() bool {
 // It returns done=true when the download path finished (including up-to-date short-circuit or parallel
 // download); err propagates parallel download failures. done=false, err=nil means fall back to a full GET.
 func (c *CacheExtractorCommand) tryPresignedParallelDownload() (done bool, err error) {
-	req, reqErr := http.NewRequest(http.MethodGet, c.URL, nil)
+	selectedURL := c.selectPresignedURL()
+
+	req, reqErr := http.NewRequest(http.MethodGet, selectedURL, nil)
 	if reqErr != nil {
 		return false, nil
 	}
@@ -298,8 +300,8 @@ func (c *CacheExtractorCommand) tryPresignedParallelDownload() (done bool, err e
 	_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, transfer.RangeProbeBodyMaxDiscard))
 	_ = resp.Body.Close()
 
-	cleanedURL := url_helpers.CleanURL(c.URL)
-	err = c.downloadParallel(contentLength, date, resp.Header.Get("ETag"), cleanedURL, headersToCacheMetadata(resp.Header), c.presignedRangeFetchChunk())
+	cleanedURL := url_helpers.CleanURL(selectedURL)
+	err = c.downloadParallel(contentLength, date, resp.Header.Get("ETag"), cleanedURL, headersToCacheMetadata(resp.Header), c.presignedRangeFetchChunk(selectedURL))
 	return true, err
 }
 
@@ -332,9 +334,9 @@ func (c *CacheExtractorCommand) effectiveParallelChunkSize() int {
 	return c.ChunkSize
 }
 
-func (c *CacheExtractorCommand) presignedRangeFetchChunk() func(offset, length int64) (io.ReadCloser, error) {
+func (c *CacheExtractorCommand) presignedRangeFetchChunk(rawURL string) func(offset, length int64) (io.ReadCloser, error) {
 	return func(offset, length int64) (io.ReadCloser, error) {
-		req, err := http.NewRequest(http.MethodGet, c.URL, nil)
+		req, err := http.NewRequest(http.MethodGet, rawURL, nil)
 		if err != nil {
 			return nil, err
 		}

@@ -16,6 +16,7 @@ import (
 	"path"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -657,6 +658,91 @@ func testParallelPresignedCacheHandler(t *testing.T, payload []byte, lastModifie
 		w.WriteHeader(http.StatusPartialContent)
 		_, _ = w.Write(seg)
 	}
+}
+
+// testParallelPresignedCacheHandlerWithHEAD is like testParallelPresignedCacheHandler but also handles HEAD requests
+// (returning Last-Modified) and counts the number of Range GETs via the supplied atomic counter.
+func testParallelPresignedCacheHandlerWithHEAD(t *testing.T, payload []byte, lastModified string, getCount *atomic.Int64) http.HandlerFunc {
+	t.Helper()
+	return func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/cache.zip" {
+			http.NotFound(w, r)
+			return
+		}
+		if r.Method == http.MethodHead {
+			w.Header().Set("Last-Modified", lastModified)
+			w.WriteHeader(http.StatusOK)
+			return
+		}
+		if r.Method != http.MethodGet {
+			http.NotFound(w, r)
+			return
+		}
+		getCount.Add(1)
+		rangeHdr := r.Header.Get("Range")
+		start, end, ok := parseBytesRangeHeader(rangeHdr)
+		if !ok {
+			http.Error(w, "missing or invalid Range", http.StatusBadRequest)
+			return
+		}
+		if start < 0 || end < start || start >= int64(len(payload)) {
+			http.Error(w, "range not satisfiable", http.StatusRequestedRangeNotSatisfiable)
+			return
+		}
+		if end >= int64(len(payload)) {
+			end = int64(len(payload)) - 1
+		}
+		seg := payload[start : end+1]
+		w.Header().Set("Content-Type", "application/zip")
+		w.Header().Set("Last-Modified", lastModified)
+		w.Header().Set("x-fakeCloud-meta-foo", "some foo")
+		w.Header().Set("x-fakeCloud-meta-blank", "")
+		w.Header().Set("Content-Range", fmt.Sprintf("bytes %d-%d/%d", start, end, len(payload)))
+		w.WriteHeader(http.StatusPartialContent)
+		_, _ = w.Write(seg)
+	}
+}
+
+// TestCacheExtractorPresignedParallelTransferAlternate verifies that when an alternate URL is configured
+// and selectPresignedURL picks it (alternate is newer), the parallel download path fetches chunks from
+// the alternate URL and not from the primary.
+func TestCacheExtractorPresignedParallelTransferAlternate(t *testing.T) {
+	t.Setenv(featureflags.UseParallelCacheTransfer, "true")
+
+	cdTempDir(t)
+	removeHook := helpers.MakeWarningToPanic()
+	t.Cleanup(removeHook)
+
+	payload := parallelTestZipBytes(t)
+	require.Greater(t, len(payload), 32, "payload should span multiple parallel chunks")
+
+	primaryLM := time.Date(2020, 5, 1, 12, 0, 0, 0, time.UTC).Format(http.TimeFormat)
+	alternateLM := time.Date(2021, 5, 1, 12, 0, 0, 0, time.UTC).Format(http.TimeFormat)
+
+	var primaryGetCount, alternateGetCount atomic.Int64
+
+	primaryTS := httptest.NewServer(testParallelPresignedCacheHandlerWithHEAD(t, payload, primaryLM, &primaryGetCount))
+	t.Cleanup(primaryTS.Close)
+
+	alternateTS := httptest.NewServer(testParallelPresignedCacheHandlerWithHEAD(t, payload, alternateLM, &alternateGetCount))
+	t.Cleanup(alternateTS.Close)
+
+	cmd := CacheExtractorCommand{
+		File:         cacheExtractorArchive,
+		URL:          primaryTS.URL + "/cache.zip",
+		AlternateURL: alternateTS.URL + "/cache.zip",
+		Timeout:      0,
+		ChunkSize:    7,
+		Concurrency:  4,
+	}
+	assert.NotPanics(t, func() { cmd.Execute(nil) })
+
+	assert.FileExists(t, cacheExtractorTestArchivedFile)
+
+	// selectPresignedURL picks alternate (newer Last-Modified). All Range GETs (probe + chunks) must hit alternate.
+	// Before the fix, parallel download used c.URL directly and would have hit primary.
+	assert.Zero(t, primaryGetCount.Load(), "primary Range GETs should not happen when alternate is newer")
+	assert.Greater(t, alternateGetCount.Load(), int64(0), "alternate Range GETs should happen")
 }
 
 // TestCacheExtractorPresignedParallelTransfer exercises tryPresignedParallelDownload: Range probe, parallel chunk GETs, and WriteAt via the meter writer.
