@@ -643,9 +643,14 @@ func TestAfterScriptTimeout_IndependentOfScriptTimeout(t *testing.T) {
 	// After-script should have run under its own timeout.
 	assert.Contains(t, runnerStdout(r), "after_script")
 
-	// Script timed out, so the script-phase warning must be emitted.
-	assert.Contains(t, runnerStderr(r),
+	// Script timed out, so the script-phase warning must be emitted; the
+	// after-script ran under its own (longer) deadline so no after-script
+	// warning is expected here.
+	stderr := runnerStderr(r)
+	assert.Contains(t, stderr,
 		"step_script could not run to completion because the timeout was exceeded")
+	assert.NotContains(t, stderr,
+		"after_script could not run to completion because the timeout was exceeded")
 }
 
 func TestJobTimeout(t *testing.T) {
@@ -666,6 +671,34 @@ func TestJobTimeout(t *testing.T) {
 	// Job-level deadline propagates into scriptCtx, so the script-phase
 	// warning must be emitted to mirror legacy executeStage's defer.
 	assert.Contains(t, runnerStderr(r),
+		"step_script could not run to completion because the timeout was exceeded")
+}
+
+func TestJobTimeout_DuringAfterScript_EmitsAfterScriptWarning(t *testing.T) {
+	r := testRunner(t, &Config{
+		Timeout: 500 * time.Millisecond,
+		GetSources: stages.GetSources{
+			GitStrategy: "none",
+			MaxAttempts: 1,
+		},
+		Steps: []stages.Step{
+			{Step: "script", Script: []string{"echo hi"}, OnSuccess: true},
+			{Step: afterScriptStepName, Script: []string{"sleep 10"}, OnSuccess: true, OnFailure: true},
+		},
+	})
+
+	// Run() may return nil here: the script succeeded, and the after-script
+	// error triggered by the jobCtx deadline is intentionally swallowed by
+	// the early break in runAfterScriptSteps (matching legacy semantics in
+	// common/build.go:905-919, where parent-ctx DeadlineExceeded suppresses
+	// the after-script error). The job-level timeout is reported by the
+	// harness layer above, not by Runner.Run.
+	_ = r.Run(t.Context())
+
+	stderr := runnerStderr(r)
+	assert.Contains(t, stderr,
+		"after_script could not run to completion because the timeout was exceeded")
+	assert.NotContains(t, stderr,
 		"step_script could not run to completion because the timeout was exceeded")
 }
 
