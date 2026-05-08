@@ -97,6 +97,7 @@ The flags are defined in `./helpers/featureflags/flags.go` file.
 | `FF_USE_PARALLEL_ARTIFACT_TRANSFER` | `false` | {{< icon name="dotted-circle" >}} No |  | When enabled, artifact downloads that use `direct_download` and receive a redirect to object storage may use parallel HTTP Range GETs when the backend supports `206 Partial Content` with a `Content-Range` total. When disabled, a single download stream is used. Chunk size and concurrency are fixed in the runner (not `CACHE_*` variables). |
 | `FF_CONCRETE` | `false` | {{< icon name="dotted-circle" >}} No |  | When enabled, traditional script execution is migrated to and executed with the step-runner. |
 | `FF_SUSPENDABLE_ENVIRONMENTS` | `false` | {{< icon name="dotted-circle" >}} No |  | When enabled, you can suspend or resume job environments. |
+| `FF_SKIP_DOCKER_KILL_SCRIPT` | `false` | {{< icon name="dotted-circle" >}} No |  | When enabled, the Docker executor does not exec the SIGTERM kill script into the build container on job cancellation. Instead, it relies solely on `ContainerStop` to send SIGTERM to PID 1, allowing PID 1 to orchestrate its own graceful shutdown. This is useful when PID 1 is an init process or an application that handles SIGTERM and propagates it to child processes. Without this flag, the runner kills child processes before PID 1 receives SIGTERM, which can tear down resources (such as WebSocket connections) before PID 1 has a chance to shut down gracefully. |
 
 <!-- feature_flags_list_end -->
 
