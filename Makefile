@@ -162,7 +162,7 @@ SHELLCHECK_REPORT_FILE ?= gl-shellcheck-report.json
 
 .PHONY: lint-shell
 lint-shell:
-	@git ls-files -- '*.sh' $(NON_SH_SHELL_SCRIPTS) | xargs shellcheck -x
+	@git grep -Pl '\A#\!.*(bash|[^a-z]sh)' | xargs shellcheck -x
 
 .PHONY: lint-shell-report
 lint-shell-report:
