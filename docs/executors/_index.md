@@ -192,7 +192,6 @@ Supported systems by different shells:
 |  macOS  | ✓ <sup>1</sup> |         ✗          |        ✓        |  ✓  |
 | FreeBSD | ✓ <sup>1</sup> |         ✗          |        ✗        |  ✓  |
 
-
 **Footnotes:**
 
 1. Default shell for runner registration and for jobs with the `shell` executor.
