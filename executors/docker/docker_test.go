@@ -864,6 +864,23 @@ func testDockerConfigurationWithPredefinedContainer(
 	assert.NoError(t, err, "Should create container without errors")
 }
 
+func TestDockerPIDMode(t *testing.T) {
+	dockerConfig := &common.DockerConfig{
+		PidMode: "host",
+	}
+
+	expectPidMode := func(t *testing.T, config *container.Config, hostConfig *container.HostConfig, _ *network.NetworkingConfig) {
+		assert.Equal(t, container.PidMode("host"), hostConfig.PidMode)
+	}
+	expectNoPidMode := func(t *testing.T, config *container.Config, hostConfig *container.HostConfig, _ *network.NetworkingConfig) {
+		assert.Zero(t, hostConfig.PidMode)
+	}
+
+	testDockerConfigurationWithJobContainer(t, dockerConfig, expectPidMode)
+	testDockerConfigurationWithPredefinedContainer(t, dockerConfig, expectNoPidMode)
+	testDockerConfigurationWithServiceContainer(t, dockerConfig, expectNoPidMode)
+}
+
 func TestDockerMemorySetting(t *testing.T) {
 	dockerConfig := &common.DockerConfig{
 		Memory: "42m",
