@@ -1,7 +1,7 @@
 NAME ?= gitlab-runner
 APP_NAME ?= $(NAME)
 export PACKAGE_NAME ?= $(NAME)
-export VERSION := $(shell ./ci/version.sh)
+export VERSION := $(shell ./ci/version)
 REVISION := $(shell git rev-parse --short=8 HEAD || echo unknown)
 BRANCH := $(shell git show-ref | grep "$(REVISION)" | grep -v HEAD | awk '{print $$2}' | sed 's|refs/remotes/origin/||' | sed 's|refs/heads/||' | sort | head -n 1)
 export TESTFLAGS ?= -cover
@@ -144,11 +144,11 @@ lint: $(GOLANGLINT)
 
 .PHONY: lint-docs
 lint-docs:
-	@scripts/lint-docs.sh
+	@scripts/lint-docs
 
 .PHONY: lint-i18n-docs
 lint-i18n-docs:
-	@scripts/lint-i18n-docs.sh
+	@scripts/lint-i18n-docs
 
 .PHONY: format-ci-yaml
 format-ci-yaml:
@@ -160,19 +160,6 @@ lint-ci-yaml:
 
 SHELLCHECK_REPORT_FILE ?= gl-shellcheck-report.json
 
-# Shell scripts that do not use the .sh extension are listed explicitly here.
-# When adding a new such script, add it to this list AND to .shell-patterns in
-# .gitlab/ci/_rules.gitlab-ci.yml.
-NON_SH_SHELL_SCRIPTS := \
-    packaging/root/usr/share/gitlab-runner/clear-docker-cache \
-    packaging/root/usr/share/gitlab-runner/post-install \
-    packaging/root/usr/share/gitlab-runner/pre-remove \
-    packaging/scripts/postinst.deb \
-    packaging/scripts/postinst.rpm \
-    packaging/scripts/prerm.deb \
-    packaging/scripts/prerm.rpm \
-    tests/dockerfiles/gitlab-runner-helper-entrypoint/scripts/gitlab-runner-build
-
 .PHONY: lint-shell
 lint-shell:
 	@git ls-files -- '*.sh' $(NON_SH_SHELL_SCRIPTS) | xargs shellcheck -x
@@ -181,7 +168,7 @@ lint-shell:
 lint-shell-report:
 	@# Execute the functionality of lint-shell and generate a Code Climate report.
 	@# Mainly for use in CI; requires https://gitlab.com/gitlab-org/language-tools/go/linters/linter2cc.
-	@git ls-files -- '*.sh' $(NON_SH_SHELL_SCRIPTS) | xargs linter2cc shellcheck -x > $(SHELLCHECK_REPORT_FILE)
+	@git grep -Pl '\A#\!.*(bash|[^a-z]sh)' | xargs linter2cc shellcheck -x > $(SHELLCHECK_REPORT_FILE)
 
 .PHONY: test
 test: development_setup simple-test
@@ -281,10 +268,10 @@ build-and-deploy-binary:
 
 release_s3: prepare_windows_zip prepare_zoneinfo release_dir prepare_index
 	# Releasing to S3
-	@./ci/release_s3.sh
+	@./ci/release_s3
 
 release_dir:
-	@./ci/release_dir.sh
+	@./ci/release_dir
 
 prepare_windows_zip: out/binaries/gitlab-runner-windows-386.zip out/binaries/gitlab-runner-windows-amd64.zip out/binaries/gitlab-runner-windows-arm64.zip
 

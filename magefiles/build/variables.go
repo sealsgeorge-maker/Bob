@@ -16,7 +16,7 @@ var versionOnce mageutils.Once[string]
 
 func Version() string {
 	return versionOnce.Do(func() (string, error) {
-		return sh.Output("sh", "-c", "./ci/version.sh")
+		return sh.Output("sh", "-c", "./ci/version")
 	})
 }
 

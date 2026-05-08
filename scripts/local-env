@@ -1,6 +1,6 @@
 #!/bin/bash
 
-# local-env.sh,  to be used with `source scripts/local-env.sh`
+# local-env,  to be used with `source scripts/local-env`
 
 ## Source the CI variables, via YQ trick
 # omitting "problem strings" via `omit([x,y,z])`

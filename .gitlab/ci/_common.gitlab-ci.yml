@@ -88,7 +88,7 @@ default:
     GOCACHE: $CI_PROJECT_DIR/.gocache-$CI_COMMIT_REF_PROTECTED
   before_script:
     - mkdir -p "$GOCACHE"
-    - ./ci/touch_git.sh
+    - ./ci/touch_git
   cache:
     paths:
       - $CI_PROJECT_DIR/.gocache-false/
