@@ -627,10 +627,14 @@ func TestScriptTimeout(t *testing.T) {
 }
 
 func TestAfterScriptTimeout_IndependentOfScriptTimeout(t *testing.T) {
+	// AfterScriptTimeout is generous so the after-script has plenty of
+	// headroom to start, run echo, and return on slower shells (notably
+	// PowerShell on Windows, where shell startup alone can exceed
+	// 500ms). The script timeout stays tight to keep the test fast.
 	r := testRunner(t, &Config{
 		TraceSections:      true,
 		ScriptTimeout:      50 * time.Millisecond,
-		AfterScriptTimeout: 500 * time.Millisecond,
+		AfterScriptTimeout: 30 * time.Second,
 		Steps: []stages.Step{
 			{Step: "script", Script: []string{"sleep 10"}, OnSuccess: true},
 			{Step: afterScriptStepName, Script: []string{"echo after_ran"}, OnSuccess: true, OnFailure: true},
