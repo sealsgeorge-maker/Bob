@@ -1950,6 +1950,8 @@ concurrent = 1
         [[runners.kubernetes.affinity.pod_affinity.required_during_scheduling_ignored_during_execution]]
           topology_key = "failure-domain.beta.kubernetes.io/zone"
           namespaces = ["namespace_1", "namespace_2"]
+          match_label_keys = ["pod-template-hash"]
+          mismatch_label_keys = ["tenant"]
           [runners.kubernetes.affinity.pod_affinity.required_during_scheduling_ignored_during_execution.label_selector]
             [[runners.kubernetes.affinity.pod_affinity.required_during_scheduling_ignored_during_execution.label_selector.match_expressions]]
               key = "security"
