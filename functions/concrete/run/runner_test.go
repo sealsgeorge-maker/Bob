@@ -621,6 +621,9 @@ func TestScriptTimeout(t *testing.T) {
 	if errors.As(err, &exitErr) {
 		assert.ErrorIs(t, exitErr.Inner, ErrJobScriptTimeout)
 	}
+
+	assert.Contains(t, runnerStderr(r),
+		"step_script could not run to completion because the timeout was exceeded")
 }
 
 func TestAfterScriptTimeout_IndependentOfScriptTimeout(t *testing.T) {
@@ -639,6 +642,10 @@ func TestAfterScriptTimeout_IndependentOfScriptTimeout(t *testing.T) {
 
 	// After-script should have run under its own timeout.
 	assert.Contains(t, runnerStdout(r), "after_script")
+
+	// Script timed out, so the script-phase warning must be emitted.
+	assert.Contains(t, runnerStderr(r),
+		"step_script could not run to completion because the timeout was exceeded")
 }
 
 func TestJobTimeout(t *testing.T) {
@@ -655,6 +662,11 @@ func TestJobTimeout(t *testing.T) {
 
 	err := r.Run(t.Context())
 	assert.Error(t, err)
+
+	// Job-level deadline propagates into scriptCtx, so the script-phase
+	// warning must be emitted to mirror legacy executeStage's defer.
+	assert.Contains(t, runnerStderr(r),
+		"step_script could not run to completion because the timeout was exceeded")
 }
 
 func TestCancel_DuringScripts(t *testing.T) {
