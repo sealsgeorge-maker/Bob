@@ -627,10 +627,14 @@ func TestScriptTimeout(t *testing.T) {
 }
 
 func TestAfterScriptTimeout_IndependentOfScriptTimeout(t *testing.T) {
+	// AfterScriptTimeout is generous so the after-script has plenty of
+	// headroom to start, run echo, and return on slower shells (notably
+	// PowerShell on Windows, where shell startup alone can exceed
+	// 500ms). The script timeout stays tight to keep the test fast.
 	r := testRunner(t, &Config{
 		TraceSections:      true,
 		ScriptTimeout:      50 * time.Millisecond,
-		AfterScriptTimeout: 500 * time.Millisecond,
+		AfterScriptTimeout: 30 * time.Second,
 		Steps: []stages.Step{
 			{Step: "script", Script: []string{"sleep 10"}, OnSuccess: true},
 			{Step: afterScriptStepName, Script: []string{"echo after_ran"}, OnSuccess: true, OnFailure: true},
@@ -675,8 +679,13 @@ func TestJobTimeout(t *testing.T) {
 }
 
 func TestJobTimeout_DuringAfterScript_EmitsAfterScriptWarning(t *testing.T) {
+	// Job timeout must comfortably exceed shell startup so the script
+	// step finishes before jobCtx fires; otherwise scriptCtx itself
+	// trips DeadlineExceeded and emits a spurious step_script warning
+	// that the NotContains assertion below would catch. PowerShell
+	// startup on Windows can take >500ms, so 3s is the safe floor.
 	r := testRunner(t, &Config{
-		Timeout: 500 * time.Millisecond,
+		Timeout: 3 * time.Second,
 		GetSources: stages.GetSources{
 			GitStrategy: "none",
 			MaxAttempts: 1,
