@@ -98,12 +98,10 @@ func writeZipFileAndMetadata(t *testing.T, filename string) {
 func TestCacheExtractorValidArchive(t *testing.T) {
 	expectedContents := bytes.Repeat([]byte("198273qhnjbqwdjbqwe2109u3abcdef3"), 1024*1024)
 	OnEachZipExtractor(t, func(t *testing.T) {
+		cdTempDir(t)
+
 		file, err := os.Create(cacheExtractorArchive)
-		assert.NoError(t, err)
-		defer file.Close()
-		defer os.Remove(file.Name())
-		defer os.Remove(cacheExtractorTestArchivedFile)
-		defer os.Remove(cacheExtractorTestFile)
+		require.NoError(t, err)
 
 		archive := zip.NewWriter(file)
 		_, err = archive.Create(cacheExtractorTestArchivedFile)
@@ -115,6 +113,7 @@ func TestCacheExtractorValidArchive(t *testing.T) {
 		require.NoError(t, err)
 
 		archive.Close()
+		file.Close()
 
 		_, err = os.Stat(cacheExtractorTestArchivedFile)
 		require.Error(t, err)
@@ -137,10 +136,11 @@ func TestCacheExtractorValidArchive(t *testing.T) {
 
 func TestCacheExtractorForInvalidArchive(t *testing.T) {
 	OnEachZipExtractor(t, func(t *testing.T) {
+		cdTempDir(t)
+
 		removeHook := helpers.MakeFatalToPanic()
 		defer removeHook()
 		writeTestFile(t, cacheExtractorArchive)
-		defer os.Remove(cacheExtractorArchive)
 
 		cmd := CacheExtractorCommand{
 			File: cacheExtractorArchive,
