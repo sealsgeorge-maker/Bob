@@ -1384,6 +1384,103 @@ func TestStringOrArray_UnmarshalTOML(t *testing.T) {
 	}
 }
 
+func TestKubernetesNFS_UnmarshalTOML(t *testing.T) {
+	tests := map[string]struct {
+		toml           string
+		expectedResult KubernetesNFS
+		expectedErr    string
+	}{
+		"all required fields present": {
+			toml: `
+				name       = "nfs-vol"
+				mount_path = "/mnt/data"
+				server     = "nfs.example.com"
+				path       = "/exports/data"
+			`,
+			expectedResult: KubernetesNFS{
+				Name:      "nfs-vol",
+				MountPath: "/mnt/data",
+				Server:    "nfs.example.com",
+				Path:      "/exports/data",
+			},
+		},
+		"optional fields set": {
+			toml: `
+				name       = "nfs-vol"
+				mount_path = "/mnt/data"
+				server     = "nfs.example.com"
+				path       = "/exports/data"
+				sub_path   = "subdir"
+				read_only  = true
+			`,
+			expectedResult: KubernetesNFS{
+				Name:      "nfs-vol",
+				MountPath: "/mnt/data",
+				Server:    "nfs.example.com",
+				Path:      "/exports/data",
+				SubPath:   "subdir",
+				ReadOnly:  true,
+			},
+		},
+		"missing name": {
+			toml: `
+				mount_path = "/mnt/data"
+				server     = "nfs.example.com"
+				path       = "/exports/data"
+			`,
+			expectedErr: "name",
+		},
+		"missing mount_path": {
+			toml: `
+				name   = "nfs-vol"
+				server = "nfs.example.com"
+				path   = "/exports/data"
+			`,
+			expectedErr: "mount_path",
+		},
+		"missing server": {
+			toml: `
+				name       = "nfs-vol"
+				mount_path = "/mnt/data"
+				path       = "/exports/data"
+			`,
+			expectedErr: "server",
+		},
+		"missing path": {
+			toml: `
+				name       = "nfs-vol"
+				mount_path = "/mnt/data"
+				server     = "nfs.example.com"
+			`,
+			expectedErr: "path",
+		},
+		"all required fields missing": {
+			toml:        `read_only = true`,
+			expectedErr: "name, mount_path, server, path",
+		},
+	}
+
+	for tn, tt := range tests {
+		t.Run(tn, func(t *testing.T) {
+			type Config struct {
+				NFS KubernetesNFS `toml:"nfs"`
+			}
+
+			var result Config
+			_, err := toml.Decode("[nfs]\n"+tt.toml, &result)
+
+			if tt.expectedErr != "" {
+				require.Error(t, err)
+				assert.Contains(t, err.Error(), tt.expectedErr)
+				return
+			}
+
+			require.NoError(t, err)
+			assert.Equal(t, tt.expectedResult, result.NFS)
+		})
+	}
+}
+
 func TestAutoscalerPolicyConfig_PreemptiveModeEnabled(t *testing.T) {
 	tests := map[string]struct {
 		internalValue *bool
@@ -2705,16 +2802,23 @@ func Test_Kubernetes_GroupIsAllowed(t *testing.T) {
 		allowedGroups []string
 		expectError   bool
 	}{
-		"no allowed groups":             {group: "1000", allowedGroups: nil, expectError: false},
-		"exact match":                   {group: "1000", allowedGroups: []string{"1000"}, expectError: false},
-		"exact match fails":             {group: "1000", allowedGroups: []string{"1001"}, expectError: true},
-		"multiple groups":               {group: "1000", allowedGroups: []string{"1000", "1001"}, expectError: false},
-		"string group exact match":      {group: "wheel", allowedGroups: []string{"wheel"}, expectError: false},
-		"string group fails":            {group: "wheel", allowedGroups: []string{"docker"}, expectError: true},
-		"empty group allowed":           {group: "", allowedGroups: []string{"1000"}, expectError: false},
-		"root group blocked by default": {group: "0", expectError: true},
-		"root group explicitly allowed": {group: "0", allowedGroups: []string{"0", "1000"}, expectError: false},
-		"root group explicitly blocked": {group: "0", allowedGroups: []string{"1000", "1001"}, expectError: true},
+		"no allowed groups":                           {group: "1000", allowedGroups: nil, expectError: false},
+		"exact match":                                 {group: "1000", allowedGroups: []string{"1000"}, expectError: false},
+		"exact match fails":                           {group: "1000", allowedGroups: []string{"1001"}, expectError: true},
+		"multiple groups":                             {group: "1000", allowedGroups: []string{"1000", "1001"}, expectError: false},
+		"empty group allowed":                         {group: "", allowedGroups: []string{"1000"}, expectError: false},
+		"non-numeric group rejected":                  {group: "wheel", expectError: true},
+		"root group blocked by default":               {group: "0", expectError: true},
+		"root group explicitly allowed":               {group: "0", allowedGroups: []string{"0", "1000"}, expectError: false},
+		"root group explicitly blocked":               {group: "0", allowedGroups: []string{"1000", "1001"}, expectError: true},
+		"root group bypass via 00":                    {group: "00", expectError: true},
+		"root group bypass via 000":                   {group: "000", expectError: true},
+		"root group bypass via -0":                    {group: "-0", expectError: true},
+		"root group via 00 explicitly allowed":        {group: "00", allowedGroups: []string{"0"}, expectError: false},
+		"root group via 000 explicitly allowed":       {group: "000", allowedGroups: []string{"0"}, expectError: false},
+		"root group via 0 with 00 in allowlist":       {group: "0", allowedGroups: []string{"00"}, expectError: false},
+		"numeric group with mixed allowlist match":    {group: "1000", allowedGroups: []string{"wheel", "1000"}, expectError: false},
+		"numeric group with mixed allowlist no match": {group: "1000", allowedGroups: []string{"wheel", "1001"}, expectError: true},
 	}
 
 	for name, tt := range tests {
@@ -2739,15 +2843,24 @@ func Test_Kubernetes_UserIsAllowed(t *testing.T) {
 		allowedUsers []string
 		expectError  bool
 	}{
-		"empty user":                   {user: "", expectError: false},
-		"no allowed users specified":   {user: "1000", expectError: false},
-		"user in allowed list":         {user: "1000", allowedUsers: []string{"1000", "1001"}, expectError: false},
-		"user not in allowed list":     {user: "1002", allowedUsers: []string{"1000", "1001"}, expectError: true},
-		"single user allowed list":     {user: "1000", allowedUsers: []string{"1000"}, expectError: false},
-		"single user not in list":      {user: "1001", allowedUsers: []string{"1000"}, expectError: true},
-		"root user blocked by default": {user: "0", expectError: true},
-		"root user explicitly allowed": {user: "0", allowedUsers: []string{"0", "1000"}, expectError: false},
-		"root user explicitly blocked": {user: "0", allowedUsers: []string{"1000", "1001"}, expectError: true},
+		"empty user":                                 {user: "", expectError: false},
+		"no allowed users specified":                 {user: "1000", expectError: false},
+		"user in allowed list":                       {user: "1000", allowedUsers: []string{"1000", "1001"}, expectError: false},
+		"user not in allowed list":                   {user: "1002", allowedUsers: []string{"1000", "1001"}, expectError: true},
+		"single user allowed list":                   {user: "1000", allowedUsers: []string{"1000"}, expectError: false},
+		"single user not in list":                    {user: "1001", allowedUsers: []string{"1000"}, expectError: true},
+		"non-numeric user rejected":                  {user: "nobody", expectError: true},
+		"root user blocked by default":               {user: "0", expectError: true},
+		"root user explicitly allowed":               {user: "0", allowedUsers: []string{"0", "1000"}, expectError: false},
+		"root user explicitly blocked":               {user: "0", allowedUsers: []string{"1000", "1001"}, expectError: true},
+		"root user bypass via 00":                    {user: "00", expectError: true},
+		"root user bypass via 000":                   {user: "000", expectError: true},
+		"root user bypass via -0":                    {user: "-0", expectError: true},
+		"root user via 00 explicitly allowed":        {user: "00", allowedUsers: []string{"0"}, expectError: false},
+		"root user via 000 explicitly allowed":       {user: "000", allowedUsers: []string{"0"}, expectError: false},
+		"root user via 0 with 00 in allowlist":       {user: "0", allowedUsers: []string{"00"}, expectError: false},
+		"numeric user with mixed allowlist match":    {user: "1000", allowedUsers: []string{"wheel", "1000"}, expectError: false},
+		"numeric user with mixed allowlist no match": {user: "1000", allowedUsers: []string{"wheel", "1001"}, expectError: true},
 	}
 
 	for name, tt := range tests {

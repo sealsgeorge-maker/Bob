@@ -58,6 +58,7 @@ const (
 	UseParallelCacheTransfer             string = "FF_USE_PARALLEL_CACHE_TRANSFER"
 	UseParallelArtifactTransfer          string = "FF_USE_PARALLEL_ARTIFACT_TRANSFER"
 	UseConcrete                          string = "FF_CONCRETE"
+	SuspendableEnvironments              string = "FF_SUSPENDABLE_ENVIRONMENTS"
 )
 
 type FeatureFlag struct {
@@ -85,8 +86,9 @@ var flags = []FeatureFlag{
 		DefaultValue:    false,
 		Deprecated:      false,
 		ToBeRemovedWith: "",
-		Description: "Enables creation of a Docker [network per build](../executors/docker.md#network-configurations) with " +
-			"the `docker` executor",
+		Description: "Enables creation of a Docker [network per build](../executors/docker.md#network-configurations) " +
+			"with the `docker` executor. Use the " +
+			"`CI_BUILD_NETWORK_NAME` variable to get the network name.",
 	},
 	{
 		Name:            UseLegacyKubernetesExecutionStrategy,
@@ -95,7 +97,9 @@ var flags = []FeatureFlag{
 		ToBeRemovedWith: "",
 		Description: "When set to `false` disables execution of remote Kubernetes commands through `exec` in " +
 			"favor of `attach` to solve problems like " +
-			"[#4119](https://gitlab.com/gitlab-org/gitlab-runner/-/issues/4119)",
+			"[#4119](https://gitlab.com/gitlab-org/gitlab-runner/-/issues/4119). " +
+			"This feature flag requires the Service Account to have specific permissions. " +
+			"For more information, see [configure runner API permissions](../executors/kubernetes/_index.md#configure-runner-api-permissions).",
 	},
 	{
 		Name:            UseDirectDownload,
@@ -200,7 +204,9 @@ var flags = []FeatureFlag{
 		Deprecated:      false,
 		ToBeRemovedWith: "",
 		Description: "When enabled, the Docker entrypoint of an image will be honored if " +
-			"`FF_USE_LEGACY_KUBERNETES_EXECUTION_STRATEGY` is not set to true",
+			"`FF_USE_LEGACY_KUBERNETES_EXECUTION_STRATEGY` is not set to true. " +
+			"This feature flag requires the service account to have specific permissions. " +
+			"For more information, see [configure runner API permissions](../executors/kubernetes/_index.md#configure-runner-api-permissions).",
 	},
 	{
 		Name:            PosixlyCorrectEscapes,
@@ -379,7 +385,8 @@ var flags = []FeatureFlag{
 		Name:         WaitForPodReachable,
 		DefaultValue: false,
 		Deprecated:   false,
-		Description:  "When enabled, the runner waits for the Pod status to be 'Running', and for the Pod to be ready with its certificates attached.",
+		Description: "When enabled, the runner waits for the Pod status to be 'Running', and for the Pod to be ready with its certificates attached. " +
+			"For more information, see [configure runner API permissions](../executors/kubernetes/_index.md#configure-runner-api-permissions).",
 	},
 	{
 		Name:         MaskAllDefaultTokens,
@@ -474,6 +481,11 @@ var flags = []FeatureFlag{
 		DefaultValue: false,
 		Deprecated:   false,
 		Description:  "When enabled, traditional script execution is migrated to and executed with the step-runner.",
+	},
+	{
+		Name:         SuspendableEnvironments,
+		DefaultValue: false,
+		Description:  "When enabled, you can suspend or resume job environments.",
 	},
 }
 

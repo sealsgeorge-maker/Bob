@@ -30,7 +30,11 @@ import (
 	"gitlab.com/gitlab-org/gitlab-runner/helpers/featureflags"
 	"gitlab.com/gitlab-org/gitlab-runner/session"
 	"gitlab.com/gitlab-org/gitlab-runner/session/terminal"
+	"gitlab.com/gitlab-org/gitlab-runner/steps"
+	"gitlab.com/gitlab-org/gitlab-runner/steps/stepstest"
 	"gitlab.com/gitlab-org/moa/value"
+	"gitlab.com/gitlab-org/step-runner/pkg/api/client"
+	"gitlab.com/gitlab-org/step-runner/schema/v1"
 )
 
 func init() {
@@ -39,6 +43,13 @@ func init() {
 	s.On("IsDefault").Return(false).Maybe()
 	s.On("GenerateScript", mock.Anything, mock.Anything, mock.Anything).Return("script", nil)
 	RegisterShell(&s)
+}
+
+// mockSuspendableExecutor composes a MockExecutor with a MockSuspendableExecutor
+// so tests can drive the SuspendableExecutor capability via testify expectations.
+type mockSuspendableExecutor struct {
+	*MockExecutor
+	*MockSuspendableExecutor
 }
 
 func TestBuildPredefinedVariables(t *testing.T) {
@@ -83,6 +94,102 @@ func TestBuildTimeoutExposed(t *testing.T) {
 			exposedTimeout, err := strconv.Atoi(build.GetAllVariables().Value("CI_JOB_TIMEOUT"))
 			require.NoError(t, err)
 			assert.Equal(t, exposedTimeout, tt.expectedTimeout)
+		})
+	}
+}
+
+func TestGetPrepareTimeout(t *testing.T) {
+	tests := map[string]struct {
+		runnerConfig    *RunnerConfig
+		jobTimeout      int // in seconds, matching RunnerInfo.Timeout
+		expectedTimeout time.Duration
+	}{
+		"nil runner config": {
+			runnerConfig:    nil,
+			jobTimeout:      600,
+			expectedTimeout: 600 * time.Second,
+		},
+		"nil prepare_timeout": {
+			runnerConfig:    &RunnerConfig{},
+			jobTimeout:      600,
+			expectedTimeout: 600 * time.Second,
+		},
+		"prepare_timeout is valid": {
+			runnerConfig: &RunnerConfig{
+				RunnerSettings: RunnerSettings{
+					PrepareTimeout: func() *time.Duration { d := 300 * time.Second; return &d }(),
+				},
+			},
+			jobTimeout:      600,
+			expectedTimeout: 300 * time.Second,
+		},
+		"prepare_timeout equals job timeout": {
+			runnerConfig: &RunnerConfig{
+				RunnerSettings: RunnerSettings{
+					PrepareTimeout: func() *time.Duration { d := 600 * time.Second; return &d }(),
+				},
+			},
+			jobTimeout:      600,
+			expectedTimeout: 600 * time.Second,
+		},
+	}
+
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			build := &Build{
+				Runner: tt.runnerConfig,
+			}
+			build.RunnerInfo.Timeout = tt.jobTimeout
+
+			assert.Equal(t, tt.expectedTimeout, build.GetPrepareTimeout())
+		})
+	}
+
+	warningTests := map[string]struct {
+		prepareTimeout  time.Duration
+		jobTimeout      int // in seconds, matching RunnerInfo.Timeout
+		expectedTimeout time.Duration
+		expectedWarning string
+	}{
+		"prepare_timeout is zero": {
+			prepareTimeout:  0,
+			jobTimeout:      600,
+			expectedTimeout: 600 * time.Second,
+			expectedWarning: "prepare_timeout (0s) must be greater than 0; using job timeout (10m0s)",
+		},
+		"prepare_timeout is negative": {
+			prepareTimeout:  -1 * time.Second,
+			jobTimeout:      600,
+			expectedTimeout: 600 * time.Second,
+			expectedWarning: "prepare_timeout (-1s) must be greater than 0; using job timeout (10m0s)",
+		},
+		"prepare_timeout exceeds job timeout": {
+			prepareTimeout:  601 * time.Second,
+			jobTimeout:      600,
+			expectedTimeout: 600 * time.Second,
+			expectedWarning: "prepare_timeout (10m1s) exceeds job timeout (10m0s); using job timeout",
+		},
+	}
+
+	for name, tt := range warningTests {
+		t.Run(name, func(t *testing.T) {
+			logger, hook := test.NewNullLogger()
+
+			build := &Build{
+				Runner: &RunnerConfig{
+					RunnerCredentials: RunnerCredentials{
+						Logger: logger,
+					},
+					RunnerSettings: RunnerSettings{
+						PrepareTimeout: &tt.prepareTimeout,
+					},
+				},
+			}
+			build.RunnerInfo.Timeout = tt.jobTimeout
+
+			assert.Equal(t, tt.expectedTimeout, build.GetPrepareTimeout())
+			require.NotNil(t, hook.LastEntry())
+			assert.Equal(t, tt.expectedWarning, hook.LastEntry().Message)
 		})
 	}
 }
@@ -492,6 +599,41 @@ func TestGetSourcesRunFailure(t *testing.T) {
 	build.Variables = append(build.Variables, spec.Variable{Key: "GET_SOURCES_ATTEMPTS", Value: "3"})
 	err := build.Run(&Config{}, &Trace{Writer: os.Stdout})
 	assert.EqualError(t, err, "build fail")
+}
+
+func TestExecutePrepareScripts_SkipsGetSourcesOnResume(t *testing.T) {
+	exec := NewMockExecutor(t)
+	provider := NewMockExecutorProvider(t)
+	provider.On("GetFeatures", mock.Anything).Return(nil).Once()
+	provider.On("Create").Return(exec).Once()
+
+	exec.On("Prepare", mock.Anything).Return(nil).Once()
+	exec.On("Finish", nil).Once()
+	exec.On("Cleanup").Once()
+
+	exec.On("Shell").Return(&ShellScriptInfo{Shell: "script-shell"})
+	exec.On("Run", matchBuildStage(BuildStagePrepare)).Return(nil).Once()
+	// Strict mock would fail if GetSources/ClearWorktree were called; no expectations registered.
+	exec.On("Run", matchBuildStage(BuildStageRestoreCache)).Return(nil).Once()
+	exec.On("Run", matchBuildStage(BuildStageDownloadArtifacts)).Return(nil).Once()
+	exec.On("Run", matchBuildStage("step_script")).Return(nil).Once()
+	exec.On("Run", matchBuildStage(BuildStageAfterScript)).Return(nil).Once()
+	exec.On("Run", matchBuildStage(BuildStageArchiveOnSuccessCache)).Return(nil).Once()
+	exec.On("Run", matchBuildStage(BuildStageUploadOnSuccessArtifacts)).Return(nil).Once()
+	exec.On("Run", matchBuildStage(BuildStageCleanup)).Return(nil).Once()
+
+	rc := &RunnerConfig{
+		RunnerSettings: RunnerSettings{
+			FeatureFlags: map[string]bool{
+				featureflags.SuspendableEnvironments: true,
+			},
+		},
+	}
+	build := registerExecutorWithSuccessfulBuild(t, provider, rc)
+	build.Job.SuspendOptions = spec.SuspendOptions{EnvironmentKey: "1/sys-1/acquisition-key=abc"}
+
+	err := build.Run(&Config{}, &Trace{Writer: os.Stdout})
+	assert.NoError(t, err)
 }
 
 func TestArtifactDownloadRunFailure(t *testing.T) {
@@ -1961,6 +2103,32 @@ func TestDefaultVariables(t *testing.T) {
 			rootDir:       "/builds",
 			key:           "CI_PROJECT_DIR",
 			expectedValue: "/builds/go/src/gitlab.com/gitlab-org/gitlab-runner",
+		},
+
+		"CI_BUILD_NETWORK_NAME added when FF_NETWORK_PER_BUILD is enabled": {
+			jobVariables: spec.Variables{
+				{Key: featureflags.NetworkPerBuild, Value: "true"},
+			},
+			rootDir:       "/builds",
+			key:           "CI_BUILD_NETWORK_NAME",
+			expectedValue: "runner-1234-0-0-0",
+		},
+		"CI_BUILD_NETWORK_NAME not added when FF_NETWORK_PER_BUILD is disabled": {
+			jobVariables: spec.Variables{
+				{Key: featureflags.NetworkPerBuild, Value: "false"},
+			},
+			rootDir:       "/builds",
+			key:           "CI_BUILD_NETWORK_NAME",
+			expectedValue: "",
+		},
+		"CI_BUILD_NETWORK_NAME cannot be overridden by job variables": {
+			jobVariables: spec.Variables{
+				{Key: featureflags.NetworkPerBuild, Value: "true"},
+				{Key: "CI_BUILD_NETWORK_NAME", Value: "user-override"},
+			},
+			rootDir:       "/builds",
+			key:           "CI_BUILD_NETWORK_NAME",
+			expectedValue: "runner-1234-0-0-0",
 		},
 	}
 
@@ -4650,4 +4818,474 @@ func TestWrapStepStageErr_NormalizesWindowsExitCode(t *testing.T) {
 	berr, ok := wrapStepStageErr(err).(*BuildError)
 	require.True(t, ok, "expected *BuildError")
 	assert.Equal(t, -1, berr.ExitCode)
+}
+
+func Test_wrapStepStageErr(t *testing.T) {
+	tests := map[string]struct {
+		err            error
+		expectedNil    bool
+		expectedReason spec.JobFailureReason
+	}{
+		"nil error": {
+			err:         nil,
+			expectedNil: true,
+		},
+		"ErrNoStepRunnerButOkay": {
+			err:         steps.ErrNoStepRunnerButOkay,
+			expectedNil: true,
+		},
+		"client internal error": {
+			err: fmt.Errorf("wrapping: %w", &steps.ClientInternalError{
+				Err: errors.New("run request failed for job \"123\": rpc error: code = Internal desc = panic in /step.StepRunner/Run"),
+			}),
+			expectedReason: ScriptFailure,
+		},
+		"client status error with ErrorStepFailure": {
+			err: fmt.Errorf("executing steps request: %w", &steps.ClientStatusError{
+				Status: client.Status{State: client.StateFailure, ErrorKind: client.ErrorStepFailure},
+				Err:    errors.New("step failed"),
+			}),
+			expectedReason: ScriptFailure,
+		},
+		"client status error with ErrorInternal": {
+			err: fmt.Errorf("executing steps request: %w", &steps.ClientStatusError{
+				Status: client.Status{State: client.StateFailure, ErrorKind: client.ErrorInternal},
+				Err:    errors.New("panic in step function"),
+			}),
+			expectedReason: ScriptFailure,
+		},
+		"client status error with ErrorUnknown": {
+			err: fmt.Errorf("executing steps request: %w", &steps.ClientStatusError{
+				Status: client.Status{State: client.StateUnspecified, ErrorKind: client.ErrorUnknown},
+				Err:    errors.New("unspecified"),
+			}),
+			expectedReason: UnknownFailure,
+		},
+		"client status error with ErrorCancelled maps to JobCanceled": {
+			err: fmt.Errorf("executing steps request: %w", &steps.ClientStatusError{
+				Status: client.Status{State: client.StateCancelled, ErrorKind: client.ErrorCancelled},
+				Err:    errors.New("cancelled"),
+			}),
+			expectedReason: JobCanceled,
+		},
+		"plain error": {
+			err:            fmt.Errorf("executing steps request: %w", errors.New("something broke")),
+			expectedReason: "",
+		},
+	}
+
+	for tn, tc := range tests {
+		t.Run(tn, func(t *testing.T) {
+			result := wrapStepStageErr(tc.err)
+
+			if tc.expectedNil {
+				assert.Nil(t, result)
+				return
+			}
+
+			require.NotNil(t, result)
+			var berr *BuildError
+			require.ErrorAs(t, result, &berr)
+			assert.Equal(t, tc.expectedReason, berr.FailureReason)
+		})
+	}
+}
+
+// TestBuild_executeStepStage_ForwardsRegisterCancel asserts the wiring this
+// branch introduces: the registerCancel parameter on executeStepStage is
+// handed through to steps.Options.RegisterCancel, and the callback that
+// Execute then registers is the same one a JobTrace would receive via
+// SetCancelFunc. A regression here (e.g. dropping the field while plumbing
+// Options) would silently disable user-cancellation for the concrete path,
+// so guard it explicitly rather than rely on integration coverage.
+func TestBuild_executeStepStage_ForwardsRegisterCancel(t *testing.T) {
+	server := stepstest.New(t)
+
+	logger, _ := test.NewNullLogger()
+	build := &Build{
+		Job:    spec.Job{ID: 4242},
+		Runner: &RunnerConfig{},
+		// Pre-populate variables so GetAllVariables short-circuits and
+		// doesn't depend on Settings()/feature-flag resolution that the
+		// test isn't exercising.
+		allVariables: spec.Variables{},
+		BuildDir:     t.TempDir(),
+		logger:       buildlogger.New(nil, logrus.NewEntry(logger), buildlogger.Options{}),
+	}
+
+	registered := make(chan context.CancelFunc, 1)
+	registerCancel := func(cb context.CancelFunc) {
+		registered <- cb
+	}
+
+	// Execute blocks on the fake server's FollowLogs until Cancel arrives,
+	// so trigger the registered callback as soon as it appears. This proves
+	// (a) registerCancel was invoked at all, and (b) the callback it
+	// received drives the Cancel RPC end-to-end.
+	go func() {
+		cb, ok := <-registered
+		if !ok {
+			return
+		}
+		cb()
+	}()
+
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+
+	err := build.executeStepStage(ctx, server.Connector(), "test_stage", []schema.Step{}, registerCancel)
+	close(registered)
+
+	var berr *BuildError
+	require.ErrorAs(t, err, &berr, "cancelled step-runner status must surface as a BuildError")
+	assert.Equal(t, JobCanceled, berr.FailureReason,
+		"executeStepStage must produce JobCanceled when the step-runner reports cancelled")
+	assert.ErrorIs(t, berr.Inner, ErrJobCanceled)
+
+	assert.Equal(t,
+		[]string{strconv.FormatInt(build.ID, 10)},
+		server.Cancels(),
+		"the registered callback must call Cancel with the build's job ID",
+	)
+}
+
+// TestBuild_executeStepStage_NilRegisterCancel verifies that the
+// dispatched-step path (which passes nil) still completes cleanly: no panic
+// from a nil callback, and steps.Execute exits via context cancellation.
+func TestBuild_executeStepStage_NilRegisterCancel(t *testing.T) {
+	server := stepstest.New(t)
+
+	logger, _ := test.NewNullLogger()
+	build := &Build{
+		Job:          spec.Job{ID: 9},
+		Runner:       &RunnerConfig{},
+		allVariables: spec.Variables{},
+		BuildDir:     t.TempDir(),
+		logger:       buildlogger.New(nil, logrus.NewEntry(logger), buildlogger.Options{}),
+	}
+
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+
+	// Drive shutdown via context cancel rather than a registered callback.
+	time.AfterFunc(200*time.Millisecond, cancel)
+
+	err := build.executeStepStage(ctx, server.Connector(), "test_stage", []schema.Step{}, nil)
+
+	// We don't assert a specific error shape here — context cancellation
+	// during gRPC streaming can surface as several wrapped forms. The
+	// assertion that matters is that the call returned at all without
+	// panicking on the nil registerCancel.
+	_ = err
+	assert.Empty(t, server.Cancels(), "no Cancel RPC should fire when registerCancel is nil")
+}
+
+func TestRun_ShouldSuspend_TriggersExecutorSuspendAndLogs(t *testing.T) {
+	exec := &mockSuspendableExecutor{
+		MockExecutor:            NewMockExecutor(t),
+		MockSuspendableExecutor: NewMockSuspendableExecutor(t),
+	}
+	provider := NewMockExecutorProvider(t)
+	provider.On("GetFeatures", mock.Anything).Return(nil).Once()
+	provider.On("Create").Return(exec).Once()
+
+	exec.MockSuspendableExecutor.On("Suspend", mock.Anything).
+		Return(url.Values{"x": []string{"val"}}, nil).Once()
+
+	exec.MockExecutor.On("Prepare", mock.Anything, mock.Anything, mock.Anything).Return(nil).Once()
+	exec.MockExecutor.On("Cleanup").Once()
+	exec.MockExecutor.On("Shell").Return(&ShellScriptInfo{Shell: "script-shell"})
+
+	thrownErr := &BuildError{Inner: errors.New("test error"), ExitCode: 1}
+	exec.MockExecutor.On("Run", matchBuildStage(BuildStagePrepare)).Return(nil).Once()
+	exec.MockExecutor.On("Run", mock.Anything).Return(thrownErr).Times(3)
+	exec.MockExecutor.On("Run", matchBuildStage(BuildStageCleanup)).Return(nil).Once()
+	exec.MockExecutor.On("Finish", thrownErr).Once()
+
+	failedBuild, err := GetFailedBuild()
+	require.NoError(t, err)
+	build := &Build{
+		Job: failedBuild,
+		Runner: &RunnerConfig{
+			RunnerCredentials: RunnerCredentials{
+				ID: 7,
+			},
+			SystemID: "sys-1",
+			RunnerSettings: RunnerSettings{
+				Executor: "build-run-suspend-on-failure",
+				FeatureFlags: map[string]bool{
+					featureflags.SuspendableEnvironments: true,
+				},
+			},
+		},
+		ExecutorProvider: provider,
+	}
+	build.Job.SuspendOptions = spec.SuspendOptions{SuspendOnFailure: true}
+
+	var traceBuf bytes.Buffer
+	err = build.Run(&Config{}, &Trace{Writer: &traceBuf})
+	require.Error(t, err)
+	assert.Contains(t, traceBuf.String(), "Job environment suspended: 7/sys-1/x=val")
+}
+
+func TestRun_ShouldSuspend_FF_Off_NoSuspend(t *testing.T) {
+	mockExec, provider := setupMockExecutorAndProvider(t)
+
+	mockExec.On("Prepare", mock.Anything, mock.Anything, mock.Anything).Return(nil).Once()
+	mockExec.On("Cleanup").Once()
+	mockExec.On("Shell").Return(&ShellScriptInfo{Shell: "script-shell"})
+
+	thrownErr := &BuildError{Inner: errors.New("test error"), ExitCode: 1}
+	mockExec.On("Run", matchBuildStage(BuildStagePrepare)).Return(nil).Once()
+	mockExec.On("Run", mock.Anything).Return(thrownErr).Times(3)
+	mockExec.On("Run", matchBuildStage(BuildStageCleanup)).Return(nil).Once()
+	mockExec.On("Finish", thrownErr).Once()
+
+	failedBuild, err := GetFailedBuild()
+	require.NoError(t, err)
+	build := &Build{
+		Job: failedBuild,
+		Runner: &RunnerConfig{
+			RunnerSettings: RunnerSettings{
+				Executor: "build-run-suspend-ff-off",
+				FeatureFlags: map[string]bool{
+					featureflags.SuspendableEnvironments: false,
+				},
+			},
+		},
+		ExecutorProvider: provider,
+	}
+	build.Job.SuspendOptions = spec.SuspendOptions{SuspendOnFailure: true}
+
+	var traceBuf bytes.Buffer
+	err = build.Run(&Config{}, &Trace{Writer: &traceBuf})
+	require.Error(t, err)
+	// Strict mock would fail if Suspend were called; no expectation registered.
+	assert.NotContains(t, traceBuf.String(), "Job environment suspended")
+}
+
+func TestRun_ShouldSuspend_NotImplemented_FailsBuild(t *testing.T) {
+	mockExec, provider := setupMockExecutorAndProvider(t)
+
+	mockExec.On("Prepare", mock.Anything, mock.Anything, mock.Anything).Return(nil).Once()
+	mockExec.On("Cleanup").Once()
+	mockExec.On("Shell").Return(&ShellScriptInfo{Shell: "script-shell"})
+	mockExec.On("Run", matchBuildStage(BuildStagePrepare)).Return(nil).Once()
+	mockExec.On("Run", matchBuildStage(BuildStageGetSources)).Return(nil).Once()
+	mockExec.On("Run", matchBuildStage(BuildStageRestoreCache)).Return(nil).Once()
+	mockExec.On("Run", matchBuildStage(BuildStageDownloadArtifacts)).Return(nil).Once()
+	mockExec.On("Run", matchBuildStage("step_script")).Return(nil).Once()
+	mockExec.On("Run", matchBuildStage(BuildStageAfterScript)).Return(nil).Once()
+	mockExec.On("Run", matchBuildStage(BuildStageArchiveOnSuccessCache)).Return(nil).Once()
+	mockExec.On("Run", matchBuildStage(BuildStageUploadOnSuccessArtifacts)).Return(nil).Once()
+	mockExec.On("Run", matchBuildStage(BuildStageCleanup)).Return(nil).Once()
+	// Script succeeded, so the suspend error is the only error reaching Finish.
+	mockExec.On("Finish", mock.MatchedBy(func(err error) bool {
+		var buildErr *BuildError
+		return errors.As(err, &buildErr) && buildErr.FailureReason == RunnerSystemFailure
+	})).Once()
+
+	successfulBuild, err := GetSuccessfulBuild()
+	require.NoError(t, err)
+	build := &Build{
+		Job: successfulBuild,
+		Runner: &RunnerConfig{
+			RunnerSettings: RunnerSettings{
+				Executor: "build-run-suspend-no-iface",
+				FeatureFlags: map[string]bool{
+					featureflags.SuspendableEnvironments: true,
+				},
+			},
+		},
+		ExecutorProvider: provider,
+	}
+	build.Job.SuspendOptions = spec.SuspendOptions{SuspendOnSuccess: true}
+
+	var traceBuf bytes.Buffer
+	err = build.Run(&Config{}, &Trace{Writer: &traceBuf})
+	require.Error(t, err)
+	var buildErr *BuildError
+	require.ErrorAs(t, err, &buildErr)
+	assert.Equal(t, RunnerSystemFailure, buildErr.FailureReason)
+	assert.Contains(t, traceBuf.String(), "Job environment suspension not supported by executor")
+	assert.NotContains(t, traceBuf.String(), "Job environment suspended")
+}
+
+func TestRun_ShouldSuspend_SuspendErrorFailsBuild(t *testing.T) {
+	exec := &mockSuspendableExecutor{
+		MockExecutor:            NewMockExecutor(t),
+		MockSuspendableExecutor: NewMockSuspendableExecutor(t),
+	}
+	provider := NewMockExecutorProvider(t)
+	provider.On("GetFeatures", mock.Anything).Return(nil).Once()
+	provider.On("Create").Return(exec).Once()
+
+	suspErr := errors.New("suspend boom")
+	exec.MockSuspendableExecutor.On("Suspend", mock.Anything).
+		Return(nil, suspErr).Once()
+
+	exec.MockExecutor.On("Prepare", mock.Anything, mock.Anything, mock.Anything).Return(nil).Once()
+	exec.MockExecutor.On("Cleanup").Once()
+	exec.MockExecutor.On("Shell").Return(&ShellScriptInfo{Shell: "script-shell"})
+	exec.MockExecutor.On("Run", matchBuildStage(BuildStagePrepare)).Return(nil).Once()
+	exec.MockExecutor.On("Run", matchBuildStage(BuildStageGetSources)).Return(nil).Once()
+	exec.MockExecutor.On("Run", matchBuildStage(BuildStageRestoreCache)).Return(nil).Once()
+	exec.MockExecutor.On("Run", matchBuildStage(BuildStageDownloadArtifacts)).Return(nil).Once()
+	exec.MockExecutor.On("Run", matchBuildStage("step_script")).Return(nil).Once()
+	exec.MockExecutor.On("Run", matchBuildStage(BuildStageAfterScript)).Return(nil).Once()
+	exec.MockExecutor.On("Run", matchBuildStage(BuildStageArchiveOnSuccessCache)).Return(nil).Once()
+	exec.MockExecutor.On("Run", matchBuildStage(BuildStageUploadOnSuccessArtifacts)).Return(nil).Once()
+	exec.MockExecutor.On("Run", matchBuildStage(BuildStageCleanup)).Return(nil).Once()
+	exec.MockExecutor.On("Finish", mock.MatchedBy(func(err error) bool {
+		var buildErr *BuildError
+		return errors.As(err, &buildErr) && buildErr.FailureReason == RunnerSystemFailure && errors.Is(err, suspErr)
+	})).Once()
+
+	successfulBuild, err := GetSuccessfulBuild()
+	require.NoError(t, err)
+	build := &Build{
+		Job: successfulBuild,
+		Runner: &RunnerConfig{
+			RunnerCredentials: RunnerCredentials{ID: 7},
+			RunnerSettings: RunnerSettings{
+				Executor: "build-run-suspend-error-fails",
+				FeatureFlags: map[string]bool{
+					featureflags.SuspendableEnvironments: true,
+				},
+			},
+		},
+		ExecutorProvider: provider,
+	}
+	build.Job.SuspendOptions = spec.SuspendOptions{SuspendOnSuccess: true}
+
+	var traceBuf bytes.Buffer
+	err = build.Run(&Config{}, &Trace{Writer: &traceBuf})
+	require.Error(t, err)
+	var buildErr *BuildError
+	require.ErrorAs(t, err, &buildErr)
+	assert.Equal(t, RunnerSystemFailure, buildErr.FailureReason)
+	assert.ErrorIs(t, err, suspErr)
+	assert.Contains(t, traceBuf.String(), "Job environment suspension failed")
+	assert.NotContains(t, traceBuf.String(), "Job environment suspended:")
+}
+
+func TestRun_ShouldSuspend_ScriptFailureWinsOverSuspendFailure(t *testing.T) {
+	exec := &mockSuspendableExecutor{
+		MockExecutor:            NewMockExecutor(t),
+		MockSuspendableExecutor: NewMockSuspendableExecutor(t),
+	}
+	provider := NewMockExecutorProvider(t)
+	provider.On("GetFeatures", mock.Anything).Return(nil).Once()
+	provider.On("Create").Return(exec).Once()
+
+	suspErr := errors.New("suspend boom")
+	exec.MockSuspendableExecutor.On("Suspend", mock.Anything).
+		Return(nil, suspErr).Once()
+
+	scriptErr := &BuildError{Inner: errors.New("script error"), ExitCode: 1}
+	exec.MockExecutor.On("Prepare", mock.Anything, mock.Anything, mock.Anything).Return(nil).Once()
+	exec.MockExecutor.On("Cleanup").Once()
+	exec.MockExecutor.On("Shell").Return(&ShellScriptInfo{Shell: "script-shell"})
+	exec.MockExecutor.On("Run", matchBuildStage(BuildStagePrepare)).Return(nil).Once()
+	exec.MockExecutor.On("Run", mock.Anything).Return(scriptErr).Times(3)
+	exec.MockExecutor.On("Run", matchBuildStage(BuildStageCleanup)).Return(nil).Once()
+	exec.MockExecutor.On("Finish", scriptErr).Once()
+
+	failedBuild, err := GetFailedBuild()
+	require.NoError(t, err)
+	build := &Build{
+		Job: failedBuild,
+		Runner: &RunnerConfig{
+			RunnerCredentials: RunnerCredentials{ID: 7},
+			RunnerSettings: RunnerSettings{
+				Executor: "build-run-suspend-script-wins",
+				FeatureFlags: map[string]bool{
+					featureflags.SuspendableEnvironments: true,
+				},
+			},
+		},
+		ExecutorProvider: provider,
+	}
+	build.Job.SuspendOptions = spec.SuspendOptions{SuspendOnFailure: true}
+
+	var traceBuf bytes.Buffer
+	err = build.Run(&Config{}, &Trace{Writer: &traceBuf})
+	require.Error(t, err)
+	// Script error has priority over the suspend error.
+	assert.ErrorIs(t, err, scriptErr)
+	assert.NotErrorIs(t, err, suspErr)
+	// Suspend was still attempted and logged its failure.
+	assert.Contains(t, traceBuf.String(), "Job environment suspension failed")
+	assert.NotContains(t, traceBuf.String(), "Job environment suspended:")
+}
+
+func TestBuild_ShouldSuspend(t *testing.T) {
+	tests := []struct {
+		name      string
+		ffEnabled bool
+		opts      spec.SuspendOptions
+		state     BuildRuntimeState
+		expected  bool
+	}{
+		{"FF off, success+SuspendOnSuccess", false, spec.SuspendOptions{SuspendOnSuccess: true}, BuildRunRuntimeSuccess, false},
+		{"FF on, success+SuspendOnSuccess", true, spec.SuspendOptions{SuspendOnSuccess: true}, BuildRunRuntimeSuccess, true},
+		{"FF on, success+SuspendOnFailure", true, spec.SuspendOptions{SuspendOnFailure: true}, BuildRunRuntimeSuccess, false},
+		{"FF on, failed+SuspendOnFailure", true, spec.SuspendOptions{SuspendOnFailure: true}, BuildRunRuntimeFailed, true},
+		{"FF on, failed+SuspendOnSuccess", true, spec.SuspendOptions{SuspendOnSuccess: true}, BuildRunRuntimeFailed, false},
+		{"FF on, both, success", true, spec.SuspendOptions{SuspendOnSuccess: true, SuspendOnFailure: true}, BuildRunRuntimeSuccess, true},
+		{"FF on, both, failed", true, spec.SuspendOptions{SuspendOnSuccess: true, SuspendOnFailure: true}, BuildRunRuntimeFailed, true},
+		{"FF on, neither, success", true, spec.SuspendOptions{}, BuildRunRuntimeSuccess, false},
+		{"FF on, both, cancelled", true, spec.SuspendOptions{SuspendOnSuccess: true, SuspendOnFailure: true}, BuildRunRuntimeCanceled, false},
+		{"FF on, both, timedout", true, spec.SuspendOptions{SuspendOnSuccess: true, SuspendOnFailure: true}, BuildRunRuntimeTimedout, false},
+		{"FF on, both, terminated", true, spec.SuspendOptions{SuspendOnSuccess: true, SuspendOnFailure: true}, BuildRunRuntimeTerminated, false},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			b := &Build{
+				Runner: &RunnerConfig{
+					RunnerSettings: RunnerSettings{
+						FeatureFlags: map[string]bool{
+							featureflags.SuspendableEnvironments: tc.ffEnabled,
+						},
+					},
+				},
+			}
+			b.Job.SuspendOptions = tc.opts
+			b.setCurrentState(tc.state)
+			assert.Equal(t, tc.expected, b.ShouldSuspend())
+		})
+	}
+}
+
+func TestBuild_EnvironmentKey(t *testing.T) {
+	const envKeyValue = "1/sys-1/acquisition-key=abc"
+
+	tests := []struct {
+		name       string
+		ffEnabled  bool
+		envKey     string
+		wantEnvKey string
+	}{
+		{"FF off + env-key set", false, envKeyValue, ""},
+		{"FF on + env-key empty", true, "", ""},
+		{"FF on + env-key set", true, envKeyValue, envKeyValue},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			b := &Build{
+				Runner: &RunnerConfig{
+					RunnerSettings: RunnerSettings{
+						FeatureFlags: map[string]bool{
+							featureflags.SuspendableEnvironments: tc.ffEnabled,
+						},
+					},
+				},
+			}
+			b.Job.SuspendOptions = spec.SuspendOptions{EnvironmentKey: tc.envKey}
+
+			assert.Equal(t, tc.wantEnvKey, b.EnvironmentKey())
+		})
+	}
 }

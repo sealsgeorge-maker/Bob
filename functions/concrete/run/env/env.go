@@ -10,6 +10,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"gitlab.com/gitlab-org/step-runner/pkg/runner/gracefulexitcmd"
 )
 
 type JobStatus string
@@ -34,6 +36,10 @@ type Env struct {
 	Timeout    time.Duration
 	LoginShell bool
 
+	// GracefulExitDelay bounds the time between cancellation and forced
+	// pipe-close when a script is terminated. See gracefulexitcmd.New.
+	GracefulExitDelay time.Duration
+
 	Env map[string]string
 
 	GitLabEnvFile string
@@ -47,6 +53,20 @@ type Env struct {
 	resolveBundleOnce sync.Once
 	bundledGit        string
 	bundledCACerts    string
+}
+
+// ExpandValue expands $VAR / ${VAR} against Env + GitLabEnv overlay.
+// Used for fields the helper subprocess does not expand itself.
+func (e *Env) ExpandValue(s string) string {
+	if s == "" {
+		return s
+	}
+	return os.Expand(s, func(key string) string {
+		if v, ok := e.GitLabEnv[key]; ok {
+			return v
+		}
+		return e.Env[key]
+	})
 }
 
 func (e *Env) IsSuccessful() bool {
@@ -112,7 +132,7 @@ func (e *Env) Command(ctx context.Context, name string, env map[string]string, a
 		environ = append(environ, k+"="+v)
 	}
 
-	cmd := exec.CommandContext(ctx, name, args...)
+	cmd := gracefulexitcmd.New(ctx, e.GracefulExitDelay, name, args...)
 	cmd.Dir = e.WorkingDir
 	cmd.Env = environ
 	cmd.Stdout = e.Stdout
@@ -142,6 +162,12 @@ func (e *Env) HelperEnvs(existing map[string]string) map[string]string {
 	if e.bundledCACerts != "" {
 		if _, ok := env["SSL_CERT_FILE"]; !ok {
 			env["SSL_CERT_FILE"] = e.bundledCACerts
+		}
+		// libcurl (used by bundled git) ignores SSL_CERT_FILE; GIT_SSL_CAINFO
+		// is what it honors. Per-host http.<host>.sslCAInfo from
+		// CI_SERVER_TLS_CA_FILE still takes precedence.
+		if _, ok := env["GIT_SSL_CAINFO"]; !ok {
+			env["GIT_SSL_CAINFO"] = e.bundledCACerts
 		}
 	}
 

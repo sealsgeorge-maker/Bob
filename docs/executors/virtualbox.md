@@ -22,7 +22,7 @@ be run on VirtualBox. The only requirement is that the virtual machine exposes
 an SSH server and provides a shell compatible with Bash or PowerShell.
 
 > [!note]
-> Ensure you meet [common prerequisites](_index.md#prerequisites-for-non-docker-executors)
+> Ensure you meet [common prerequisites](_index.md#git-requirements-for-non-docker-executors)
 > on any virtual machine where GitLab Runner uses the VirtualBox executor.
 
 ## Overview
@@ -98,7 +98,7 @@ To use VirtualBox with Windows, you can install Cygwin or PowerShell.
 - Install Git LFS
 - Configure `sshd` and set it up as a service (see [Cygwin wiki](https://cygwin.fandom.com/wiki/Sshd))
 - Create a rule for the Windows Firewall to allow incoming TCP traffic on port 22
-- Add the GitLab server(s) to `~/.ssh/known_hosts`
+- Add the GitLab servers to `~/.ssh/known_hosts`
 - To convert paths between Cygwin and Windows, use [the `cygpath` utility](https://cygwin.fandom.com/wiki/Cygpath_utility)
 
 ### Use native OpenSSH and PowerShell

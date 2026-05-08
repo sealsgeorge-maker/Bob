@@ -392,8 +392,31 @@ func TestS3Client_PresignURL(t *testing.T) {
 			resp.Body.Close()
 
 			assert.Equal(t, content, body)
+
+			// Presign a HEAD request to verify object existence
+			url, err = s3Client.PresignURL(t.Context(), http.MethodHead, s3Config.BucketName, objectName, nil, 5*time.Minute)
+			require.NoError(t, err)
+
+			req, err = http.NewRequest(http.MethodHead, url.URL.String(), nil)
+			require.NoError(t, err)
+
+			resp, err = client.Do(req)
+			require.NoError(t, err)
+			resp.Body.Close()
+			assert.Equal(t, http.StatusOK, resp.StatusCode)
 		})
 	}
+}
+
+func TestS3Client_PresignURL_UnknownMethodError(t *testing.T) {
+	s3Config := setupMockS3Server(t)
+
+	s3Client, err := newS3Client(s3Config)
+	require.NoError(t, err)
+
+	_, err = s3Client.PresignURL(t.Context(), "INVALID", s3Config.BucketName, "some-object", nil, 5*time.Minute)
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "unsupported method: INVALID")
 }
 
 func newMockSTSHandler(expectedKms bool, expectedDurationSecs int, s3Partition string) http.Handler {
@@ -1145,4 +1168,139 @@ func TestFetchCredentialsForRole_CacheDisabled(t *testing.T) {
 	assert.EqualValues(t, 3, callCount.Load(), "every call must reach STS when caching is disabled")
 	_, cached := assumeRoleCredCache.Get(assumeRoleCacheKey(roleARN, bucketName, objectName, true))
 	assert.False(t, cached, "disabled cache must not be populated")
+}
+
+func TestChecksumDefaults(t *testing.T) {
+	tests := map[string]struct {
+		serverAddress string
+		envResponse   string
+		envRequest    string
+		wantResponse  aws.ResponseChecksumValidation
+		wantRequest   aws.RequestChecksumCalculation
+	}{
+		"custom endpoint defaults to WhenRequired": {
+			serverAddress: "minio.example.com:9000",
+			wantResponse:  aws.ResponseChecksumValidationWhenRequired,
+			wantRequest:   aws.RequestChecksumCalculationWhenRequired,
+		},
+		"AWS endpoint uses SDK default WhenSupported": {
+			serverAddress: "",
+			wantResponse:  aws.ResponseChecksumValidationWhenSupported,
+			wantRequest:   aws.RequestChecksumCalculationWhenSupported,
+		},
+		"explicit AWS default endpoint uses SDK default WhenSupported": {
+			serverAddress: "s3.amazonaws.com",
+			wantResponse:  aws.ResponseChecksumValidationWhenSupported,
+			wantRequest:   aws.RequestChecksumCalculationWhenSupported,
+		},
+		"custom endpoint: env var overrides response checksum validation": {
+			serverAddress: "minio.example.com:9000",
+			envResponse:   "when_supported",
+			wantResponse:  aws.ResponseChecksumValidationWhenSupported,
+			wantRequest:   aws.RequestChecksumCalculationWhenRequired,
+		},
+		"custom endpoint: env var overrides request checksum calculation": {
+			serverAddress: "minio.example.com:9000",
+			envRequest:    "when_supported",
+			wantResponse:  aws.ResponseChecksumValidationWhenRequired,
+			wantRequest:   aws.RequestChecksumCalculationWhenSupported,
+		},
+		"custom endpoint: both env vars override defaults": {
+			serverAddress: "minio.example.com:9000",
+			envResponse:   "when_supported",
+			envRequest:    "when_supported",
+			wantResponse:  aws.ResponseChecksumValidationWhenSupported,
+			wantRequest:   aws.RequestChecksumCalculationWhenSupported,
+		},
+		"AWS endpoint: env var can still set WhenRequired": {
+			serverAddress: "",
+			envResponse:   "when_required",
+			envRequest:    "when_required",
+			wantResponse:  aws.ResponseChecksumValidationWhenRequired,
+			wantRequest:   aws.RequestChecksumCalculationWhenRequired,
+		},
+	}
+
+	for tn, tt := range tests {
+		t.Run(tn, func(t *testing.T) {
+			// Neutralize any ambient env vars; set the test-specific values.
+			t.Setenv("AWS_RESPONSE_CHECKSUM_VALIDATION", tt.envResponse)
+			t.Setenv("AWS_REQUEST_CHECKSUM_CALCULATION", tt.envRequest)
+
+			s3Config := &cacheconfig.CacheS3Config{
+				ServerAddress:  tt.serverAddress,
+				AccessKey:      "test-access-key",
+				SecretKey:      "test-secret-key",
+				BucketName:     "test-bucket",
+				BucketLocation: "us-east-1",
+			}
+
+			cfg, _, err := newRawS3Client(s3Config)
+			require.NoError(t, err)
+			assert.Equal(t, tt.wantResponse, cfg.ResponseChecksumValidation)
+			assert.Equal(t, tt.wantRequest, cfg.RequestChecksumCalculation)
+		})
+	}
+}
+
+func TestFetchCredentialsForRole_FailureMetric(t *testing.T) {
+	FlushCredentialCache()
+	t.Cleanup(FlushCredentialCache)
+
+	origFailures := assumeRoleFailures
+	t.Cleanup(func() { assumeRoleFailures = origFailures })
+
+	t.Run("STS error increments counter", func(t *testing.T) {
+		testFailures := prometheus.NewCounter(prometheus.CounterOpts{Name: "test_failures_sts", Help: "test"})
+		assumeRoleFailures = testFailures
+
+		s3Config := &cacheconfig.CacheS3Config{
+			AccessKey:          "test-access-key",
+			SecretKey:          "test-secret-key",
+			AuthenticationType: "access-key",
+			BucketName:         bucketName,
+			BucketLocation:     "us-east-1",
+		}
+		client, err := newS3Client(s3Config, withSTSEndpoint("http://127.0.0.1:0"))
+		require.NoError(t, err)
+
+		_, err = client.FetchCredentialsForRole(t.Context(), "arn:aws:iam::123456789012:role/TestRole", bucketName, objectName, true, 0)
+		require.Error(t, err)
+		assert.EqualValues(t, 1, testutil.ToFloat64(testFailures))
+	})
+
+	t.Run("nil credentials increments counter", func(t *testing.T) {
+		testFailures := prometheus.NewCounter(prometheus.CounterOpts{Name: "test_failures_nil", Help: "test"})
+		assumeRoleFailures = testFailures
+
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "application/xml")
+			w.WriteHeader(http.StatusOK)
+			_, _ = w.Write([]byte(`<?xml version="1.0" encoding="UTF-8"?>
+<AssumeRoleResponse xmlns="https://sts.amazonaws.com/doc/2011-06-15/">
+  <AssumeRoleResult>
+    <AssumedRoleUser>
+      <AssumedRoleId>AROATEST123:TestSession</AssumedRoleId>
+      <Arn>arn:aws:sts::123456789012:assumed-role/TestRole/TestSession</Arn>
+    </AssumedRoleUser>
+  </AssumeRoleResult>
+  <ResponseMetadata><RequestId>test</RequestId></ResponseMetadata>
+</AssumeRoleResponse>`))
+		}))
+		defer server.Close()
+
+		s3Config := &cacheconfig.CacheS3Config{
+			AccessKey:          "test-access-key",
+			SecretKey:          "test-secret-key",
+			AuthenticationType: "access-key",
+			BucketName:         bucketName,
+			BucketLocation:     "us-east-1",
+		}
+		client, err := newS3Client(s3Config, withSTSEndpoint(server.URL+"/sts"))
+		require.NoError(t, err)
+
+		_, err = client.FetchCredentialsForRole(t.Context(), "arn:aws:iam::123456789012:role/TestRole", bucketName, objectName, true, 0)
+		require.Error(t, err)
+		assert.EqualValues(t, 1, testutil.ToFloat64(testFailures))
+	})
 }
