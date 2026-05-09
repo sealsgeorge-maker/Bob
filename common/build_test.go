@@ -1325,6 +1325,7 @@ func TestStartBuild(t *testing.T) {
 		customBuildDirEnabled bool
 		sharedDir             bool
 		safeDirectoryCheckout bool
+		runnerEnvironment     []string
 	}
 
 	tests := map[string]struct {
@@ -1459,6 +1460,36 @@ func TestStartBuild(t *testing.T) {
 			expectedSafeDirectoryCheckout: true,
 			expectedError:                 false,
 		},
+		"GIT_CLONE_PATH from runner environment is applied": {
+			args: startBuildArgs{
+				rootDir:               "/builds",
+				cacheDir:              "/cache",
+				customBuildDirEnabled: true,
+				sharedDir:             false,
+				safeDirectoryCheckout: false,
+				runnerEnvironment:     []string{"GIT_CLONE_PATH=/builds/custom/path"},
+			},
+			jobVariables:                  spec.Variables{},
+			expectedBuildDir:              "/builds/custom/path",
+			expectedCacheDir:              "/cache/test-namespace/test-repo",
+			expectedSafeDirectoryCheckout: false,
+			expectedError:                 false,
+		},
+		"GIT_CLONE_PATH using $CI_BUILDS_DIR from runner environment is expanded": {
+			args: startBuildArgs{
+				rootDir:               "/builds",
+				cacheDir:              "/cache",
+				customBuildDirEnabled: true,
+				sharedDir:             false,
+				safeDirectoryCheckout: false,
+				runnerEnvironment:     []string{"GIT_CLONE_PATH=$CI_BUILDS_DIR/custom/path"},
+			},
+			jobVariables:                  spec.Variables{},
+			expectedBuildDir:              "/builds/custom/path",
+			expectedCacheDir:              "/cache/test-namespace/test-repo",
+			expectedSafeDirectoryCheckout: false,
+			expectedError:                 false,
+		},
 	}
 
 	for name, test := range tests {
@@ -1473,6 +1504,9 @@ func TestStartBuild(t *testing.T) {
 				Runner: &RunnerConfig{
 					RunnerCredentials: RunnerCredentials{
 						Token: "1234",
+					},
+					RunnerSettings: RunnerSettings{
+						Environment: test.args.runnerEnvironment,
 					},
 				},
 			}
