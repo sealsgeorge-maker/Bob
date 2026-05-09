@@ -383,7 +383,9 @@ func TestConfigParse(t *testing.T) {
 				required := config.Runners[0].Kubernetes.Affinity.PodAffinity.RequiredDuringSchedulingIgnoredDuringExecution
 				require.Len(t, required, 1)
 				assert.Equal(t, []string{"pod-template-hash"}, required[0].MatchLabelKeys)
+				assert.Equal(t, []string{"pod-template-hash"}, required[0].GetPodAffinityTerm().MatchLabelKeys)
 				assert.Equal(t, []string{"tenant"}, required[0].MismatchLabelKeys)
+				assert.Equal(t, []string{"tenant"}, required[0].GetPodAffinityTerm().MismatchLabelKeys)
 			},
 		},
 		"check pod anti affinities": {
