@@ -32,6 +32,7 @@ type ManagerConfig struct {
 	Driver           string
 	DriverOpts       map[string]string
 	Protected        bool
+	IsResuming       bool
 }
 
 type manager struct {
@@ -209,6 +210,25 @@ func (m *manager) createCacheVolume(
 	// that volume names are treated like DNS labels, and thus only allow a length of 63 chars, however that does not hold
 	// true. In fact, we already create way longer names, and would catch those issues in various integration tests.
 	volumeName := m.withProtected(fmt.Sprintf("%s-cache-%s", name, hashedDestination))
+
+	// On resume, the volume must already exist with its preserved contents.
+	// Skip VolumeCreate (silently idempotent on a missing volume, which
+	// would produce an empty one) and the permission init (re-running it
+	// would clobber any ownership the suspended job changed).
+	if m.config.IsResuming {
+		if _, err := m.client.VolumeInspect(ctx, volumeName); err != nil {
+			if docker.IsErrNotFound(err) {
+				return "", fmt.Errorf("resume: cache volume %q is missing on the VM", volumeName)
+			}
+			return "", fmt.Errorf("inspecting cache volume %q: %w", volumeName, err)
+		}
+		m.appendVolumeBind(&parser.Volume{
+			Source:      volumeName,
+			Destination: destination,
+		})
+		m.logger.Debugln(fmt.Sprintf("Adopting existing cache volume %q for %q (resume)", volumeName, destination))
+		return volumeName, nil
+	}
 
 	vBody := volume.CreateOptions{
 		Name:       volumeName,
