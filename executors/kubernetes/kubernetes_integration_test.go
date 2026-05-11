@@ -2449,9 +2449,16 @@ func testDeletedPodSystemFailureDuringExecution(t *testing.T, ff string, ffValue
 				"evict now":         evictPodNow,
 			},
 			outputAssertions: func(t *testing.T, err error, out string, pod string) {
-				assert.True(t, kubernetes.IsKubernetesPodNotFoundError(err), "expected err NotFound, but got %T", err)
-				assert.Contains(t, out, "ERROR: Job failed (system failure):")
-				assert.Contains(t, out, fmt.Sprintf("pods %q not found", pod))
+				// The pod may be terminated before or after it enters the Running state.
+				// If terminated before running, waitForPod returns a NotFound error.
+				// If terminated after running (e.g. graceful eviction sets DisruptionTarget
+				// before the pod is deleted), the pod watcher may surface a disruption or
+				// deletion error instead. Accept any of these as a valid system failure.
+				assertSystemFailure(t, err, out,
+					fmt.Sprintf("pod %q is disrupted", ciNamespace+"/"+pod),
+					fmt.Sprintf("pod %q is being deleted", ciNamespace+"/"+pod),
+					fmt.Sprintf("pods %q not found", pod),
+				)
 			},
 		},
 	}
