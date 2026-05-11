@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"net/url"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -815,8 +816,9 @@ func prepareTestDockerConfiguration(
 		Return(nil).Once()
 	c.On("NetworkList", mock.Anything, mock.Anything).
 		Return([]network.Summary{}, nil).Once()
-	c.On("ContainerRemove", mock.Anything, mock.Anything, mock.Anything).
-		Return(nil).Once()
+	c.On("ContainerRemove", mock.Anything, mock.MatchedBy(func(name string) bool {
+		return strings.HasPrefix(name, "runner-")
+	}), mock.Anything).Return(nil).Once()
 
 	return c, e
 }
@@ -3373,4 +3375,158 @@ func TestDockerServicesSecurityOptSetting(t *testing.T) {
 	}
 
 	testDockerConfigurationWithServiceContainer(t, dockerConfig, cce)
+}
+
+func TestSuspend_emptyBuildContainerID_errors(t *testing.T) {
+	c := docker.NewMockClient(t)
+	s := &commandExecutor{executor: *executorWithMockClient(c)}
+
+	fields, err := s.Suspend(context.Background())
+
+	assert.Error(t, err)
+	assert.Contains(t, err.Error(), "build container")
+	assert.Nil(t, fields)
+	assert.False(t, s.suspended)
+}
+
+func TestSuspend_stopsBuildContainer(t *testing.T) {
+	c := docker.NewMockClient(t)
+	s := &commandExecutor{executor: *executorWithMockClient(c)}
+	require.NoError(t, s.dockerConnector.Connect(t.Context(), common.ExecutorPrepareOptions{}, &s.executor))
+	s.buildContainerID = "build-cid"
+
+	c.On("ContainerStop", mock.Anything, "build-cid", container.StopOptions{}).
+		Return(nil).Once()
+
+	fields, err := s.Suspend(context.Background())
+
+	assert.NoError(t, err)
+	assert.Equal(t, "build-cid", fields.Get("container-id"))
+	assert.True(t, s.suspended)
+}
+
+func TestSuspend_buildContainerStopErrorFails(t *testing.T) {
+	c := docker.NewMockClient(t)
+	s := &commandExecutor{executor: *executorWithMockClient(c)}
+	require.NoError(t, s.dockerConnector.Connect(t.Context(), common.ExecutorPrepareOptions{}, &s.executor))
+	s.buildContainerID = "build-cid"
+
+	c.On("ContainerStop", mock.Anything, "build-cid", container.StopOptions{}).
+		Return(errors.New("dockerd boom")).Once()
+
+	fields, err := s.Suspend(context.Background())
+
+	assert.Error(t, err)
+	assert.Contains(t, err.Error(), "build-cid")
+	assert.Nil(t, fields)
+	assert.False(t, s.suspended)
+}
+
+func TestSuspend_stopsServicesConcurrently(t *testing.T) {
+	c := docker.NewMockClient(t)
+	s := &commandExecutor{executor: *executorWithMockClient(c)}
+	require.NoError(t, s.dockerConnector.Connect(t.Context(), common.ExecutorPrepareOptions{}, &s.executor))
+	s.buildContainerID = "build-cid"
+	s.services = []*serviceInfo{
+		{ID: "svc-a"},
+		{ID: "svc-b"},
+	}
+
+	c.On("ContainerStop", mock.Anything, "build-cid", container.StopOptions{}).
+		Return(nil).Once()
+	c.On("ContainerStop", mock.Anything, "svc-a", container.StopOptions{}).
+		Return(nil).Once()
+	c.On("ContainerStop", mock.Anything, "svc-b", container.StopOptions{}).
+		Return(nil).Once()
+
+	fields, err := s.Suspend(context.Background())
+
+	assert.NoError(t, err)
+	assert.Equal(t, "build-cid", fields.Get("container-id"))
+	assert.True(t, s.suspended)
+}
+
+func TestSuspend_serviceStopErrorFails(t *testing.T) {
+	c := docker.NewMockClient(t)
+	s := &commandExecutor{executor: *executorWithMockClient(c)}
+	require.NoError(t, s.dockerConnector.Connect(t.Context(), common.ExecutorPrepareOptions{}, &s.executor))
+	s.buildContainerID = "build-cid"
+	s.services = []*serviceInfo{
+		{ID: "svc-a"},
+	}
+
+	c.On("ContainerStop", mock.Anything, "build-cid", container.StopOptions{}).
+		Return(nil).Maybe()
+	c.On("ContainerStop", mock.Anything, "svc-a", container.StopOptions{}).
+		Return(errors.New("dockerd boom")).Once()
+
+	fields, err := s.Suspend(context.Background())
+
+	assert.Error(t, err)
+	assert.Contains(t, err.Error(), "svc-a")
+	assert.Nil(t, fields)
+	assert.False(t, s.suspended)
+}
+
+func TestCleanup_whenSuspended_preservesEverythingOnVM(t *testing.T) {
+	c := docker.NewMockClient(t)
+	e := executorWithMockClient(c)
+	err := e.dockerConnector.Connect(t.Context(), common.ExecutorPrepareOptions{}, e)
+	require.NoError(t, err, "connecting mock client")
+	e.suspended = true
+	e.buildContainerID = "build-cid"
+	e.services = []*serviceInfo{{ID: "svc-a"}, {ID: "svc-b"}}
+	e.temporary = []string{"build-cid", "svc-a", "svc-b", "helper-cid"}
+	e.Config = common.RunnerConfig{}
+	e.Config.Docker = &common.DockerConfig{}
+
+	c.On("Close").Return(nil).Maybe()
+
+	e.Cleanup()
+
+	// No ContainerRemove / NetworkRemove / VolumeRemove expectations are
+	// set; testify mock will fail if any of them fires.
+}
+
+func TestResume_missingContainerID_errors(t *testing.T) {
+	c := docker.NewMockClient(t)
+	s := &commandExecutor{executor: *executorWithMockClient(c)}
+
+	err := s.Resume(context.Background(), url.Values{})
+
+	assert.Error(t, err)
+	assert.Contains(t, err.Error(), "container-id")
+}
+
+func TestResume_buildContainerNotFound_errors(t *testing.T) {
+	c := docker.NewMockClient(t)
+	s := &commandExecutor{executor: *executorWithMockClient(c)}
+	require.NoError(t, s.executor.dockerConnector.Connect(t.Context(), common.ExecutorPrepareOptions{}, &s.executor))
+
+	c.On("ContainerInspect", mock.Anything, "missing-cid").
+		Return(container.InspectResponse{}, errors.New("No such container: missing-cid")).Once()
+
+	err := s.Resume(context.Background(), url.Values{"container-id": []string{"missing-cid"}})
+
+	assert.Error(t, err)
+	assert.Contains(t, err.Error(), "missing-cid")
+}
+
+func TestResume_populatesBuildContainerState(t *testing.T) {
+	c := docker.NewMockClient(t)
+	s := &commandExecutor{executor: *executorWithMockClient(c)}
+	require.NoError(t, s.executor.dockerConnector.Connect(t.Context(), common.ExecutorPrepareOptions{}, &s.executor))
+
+	c.On("ContainerInspect", mock.Anything, "build-cid").
+		Return(container.InspectResponse{
+			ContainerJSONBase: &container.ContainerJSONBase{ID: "build-cid", Name: "/build-cont"},
+		}, nil).Once()
+
+	err := s.Resume(context.Background(), url.Values{"container-id": []string{"build-cid"}})
+	assert.NoError(t, err)
+
+	assert.NotNil(t, s.buildContainer)
+	assert.Equal(t, "build-cid", s.buildContainer.ID)
+	assert.Equal(t, "build-cid", s.executor.buildContainerID)
+	assert.Contains(t, s.executor.temporary, "build-cid")
 }
