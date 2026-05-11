@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/url"
 	"strings"
 	"sync"
 	"time"
@@ -34,6 +35,8 @@ type commandExecutor struct {
 	lock                            sync.Mutex
 	terminalWaitForContainerTimeout time.Duration
 }
+
+var _ common.SuspendableExecutor = (*commandExecutor)(nil)
 
 func (s *commandExecutor) getBuildContainer() *container.InspectResponse {
 	s.lock.Lock()
@@ -159,6 +162,21 @@ func (s *commandExecutor) requestHelperContainer() (*container.InspectResponse, 
 		return s.helperContainer, nil
 	}
 
+	if s.Build.EnvironmentKey() != "" {
+		helperName := s.makeContainerName(predefinedContainerType)
+		existing, err := s.dockerConn.ContainerInspect(s.Context, helperName)
+		if docker.IsErrNotFound(err) {
+			return nil, fmt.Errorf("resume: helper container %q is missing on the VM", helperName)
+		}
+		if err != nil {
+			return nil, fmt.Errorf("inspecting helper container %q: %w", helperName, err)
+		}
+		s.BuildLogger.Debugln("Adopting existing helper container", fmt.Sprintf("%s (id=%s)", helperName, existing.ID))
+		s.helperContainer = &existing
+		s.executor.temporary = append(s.executor.temporary, existing.ID)
+		return s.helperContainer, nil
+	}
+
 	prebuildImage, err := s.getHelperImage()
 	if err != nil {
 		return nil, err
@@ -229,6 +247,26 @@ func (s *commandExecutor) requestBuildContainer() (*container.InspectResponse, e
 	}
 
 	return s.buildContainer, nil
+}
+
+func (s *commandExecutor) Resume(ctx context.Context, fields url.Values) error {
+	containerID := fields.Get(envKeyContainerIDField)
+	if containerID == "" {
+		return errors.New("resume: missing container-id in env-key fields")
+	}
+
+	inspect, err := s.dockerConn.ContainerInspect(ctx, containerID)
+	if err != nil {
+		return fmt.Errorf("resume: inspecting build container %q: %w", containerID, err)
+	}
+
+	s.lock.Lock()
+	s.buildContainer = &inspect
+	s.lock.Unlock()
+
+	s.executor.buildContainerID = inspect.ID
+	s.executor.temporary = append(s.executor.temporary, inspect.ID)
+	return nil
 }
 
 func (s *commandExecutor) changeFilesOwnership() error {

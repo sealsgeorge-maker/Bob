@@ -3,9 +3,11 @@
 package volumes
 
 import (
+	"context"
 	"errors"
 	"testing"
 
+	"github.com/containerd/errdefs"
 	"github.com/docker/docker/api/types/volume"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
@@ -806,4 +808,82 @@ func testVolumeCreatOpts(name string, additionalLabels map[string]string) *volum
 		Name:   name,
 		Labels: labels,
 	}
+}
+
+func TestCreateCacheVolume_onResume_adoptsWithoutPermissionInit(t *testing.T) {
+	const expectedName = "temporary-cache-14331bf18c8e434c4b3f48a8c5cc79aa"
+
+	m := newDefaultManager(t, ManagerConfig{
+		BasePath:      "",
+		DisableCache:  true,
+		TemporaryName: "temporary",
+		IsResuming:    true,
+	})
+	volumeParser := addUnixParser(t, m)
+	mClient := docker.NewMockClient(t)
+	m.client = mClient
+	m.permissionSetter = &failOnSetPermissionSetter{t: t}
+
+	volumeParser.On("ParseVolume", "/volume").
+		Return(&parser.Volume{Destination: "/volume"}, nil).Once()
+	mClient.On("VolumeInspect", mock.Anything, expectedName).
+		Return(volume.Volume{Name: expectedName}, nil).Once()
+
+	require.NoError(t, m.Create(t.Context(), "/volume"))
+
+	mClient.AssertNotCalled(t, "VolumeCreate", mock.Anything, mock.Anything)
+	assert.Contains(t, m.Binds(), expectedName+":/volume")
+}
+
+// failOnSetPermissionSetter fails the test if Set is called.
+type failOnSetPermissionSetter struct{ t *testing.T }
+
+func (f *failOnSetPermissionSetter) Set(ctx context.Context, volumeName string, labels map[string]string) error {
+	f.t.Fatalf("permissionSetter.Set must not be called on resume (volume=%s)", volumeName)
+	return nil
+}
+
+func TestCreateCacheVolume_failsOnResumeWhenMissing(t *testing.T) {
+	const expectedName = "temporary-cache-14331bf18c8e434c4b3f48a8c5cc79aa"
+
+	m := newDefaultManager(t, ManagerConfig{
+		BasePath:      "",
+		DisableCache:  true,
+		TemporaryName: "temporary",
+		IsResuming:    true,
+	})
+	volumeParser := addUnixParser(t, m)
+
+	mClient := docker.NewMockClient(t)
+	m.client = mClient
+
+	volumeParser.On("ParseVolume", "/volume").
+		Return(&parser.Volume{Destination: "/volume"}, nil).Once()
+	mClient.On("VolumeInspect", mock.Anything, expectedName).
+		Return(volume.Volume{}, errdefs.ErrNotFound).Once()
+
+	err := m.Create(t.Context(), "/volume")
+	assert.Error(t, err)
+	assert.Contains(t, err.Error(), "missing on the VM")
+	mClient.AssertNotCalled(t, "VolumeCreate", mock.Anything, mock.Anything)
+}
+
+// TestVolumeCreate_sameName_returnsExisting documents the assumption that
+// Docker's VolumeCreate is idempotent for the same name. The companion
+// integration test verifies this against a real daemon.
+func TestVolumeCreate_sameName_returnsExisting(t *testing.T) {
+	mockClient := docker.NewMockClient(t)
+
+	const name = "runner-abc-project-1-concurrent-0-cache-deadbeef"
+	mockClient.On("VolumeCreate", mock.Anything, mock.MatchedBy(func(opts volume.CreateOptions) bool {
+		return opts.Name == name
+	})).Return(volume.Volume{Name: name}, nil).Twice()
+
+	v1, err := mockClient.VolumeCreate(t.Context(), volume.CreateOptions{Name: name})
+	assert.NoError(t, err)
+	assert.Equal(t, name, v1.Name)
+
+	v2, err := mockClient.VolumeCreate(t.Context(), volume.CreateOptions{Name: name})
+	assert.NoError(t, err)
+	assert.Equal(t, name, v2.Name)
 }

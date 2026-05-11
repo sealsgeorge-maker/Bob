@@ -25,7 +25,8 @@ var createVolumesManager = func(e *executor) (volumes.Manager, error) {
 		DriverOpts:    e.Config.Docker.VolumeDriverOps,
 		// the volume should be protected if the ref is protected OR if any of the cache volumes have the protected
 		// suffix. See https://gitlab.com/gitlab-org/gitlab/-/work_items/494478.
-		Protected: e.Build.IsProtected() || protectedKeyIdx >= 0,
+		Protected:  e.Build.IsProtected() || protectedKeyIdx >= 0,
+		IsResuming: e.Build.EnvironmentKey() != "",
 	}
 
 	if e.newVolumePermissionSetter != nil {
