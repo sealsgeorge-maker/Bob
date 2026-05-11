@@ -1015,6 +1015,69 @@ func TestDockerMacAddress(t *testing.T) {
 	testDockerConfigurationWithJobContainer(t, dockerConfig, cce)
 }
 
+func TestDockerBuildContainerNativeStepsClearsEntrypoint(t *testing.T) {
+	tests := map[string]struct {
+		nativeSteps       bool
+		expectedCmd       []string
+		expectedEntrypoint []string
+		expectedEnvNil    bool
+	}{
+		"native steps enabled": {
+			nativeSteps:        true,
+			expectedCmd:        []string{bootstrappedBinary, "steps", "serve"},
+			expectedEntrypoint: []string{},
+			expectedEnvNil:     true,
+		},
+		"native steps disabled": {
+			nativeSteps:        false,
+			expectedEntrypoint: nil,
+			expectedEnvNil:     false,
+		},
+	}
+
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			dockerConfig := &common.DockerConfig{}
+
+			cce := func(t *testing.T, config *container.Config, _ *container.HostConfig, _ *network.NetworkingConfig) {
+				assert.EqualValues(t, tt.expectedEntrypoint, config.Entrypoint)
+				if tt.nativeSteps {
+					require.GreaterOrEqual(t, len(config.Cmd), 3)
+					assert.EqualValues(t, tt.expectedCmd, config.Cmd[:3])
+				}
+				if tt.expectedEnvNil {
+					assert.Nil(t, config.Env)
+				} else {
+					assert.NotNil(t, config.Env)
+				}
+			}
+
+			c, e := prepareTestDockerConfiguration(t, dockerConfig, cce, "alpine", "alpine:latest")
+			c.On("ContainerInspect", mock.Anything, "abc").
+				Return(container.InspectResponse{}, nil).Once()
+
+			if tt.nativeSteps {
+				e.Build.ExecutorFeatures.NativeStepsIntegration = true
+				e.Build.Variables = append(e.Build.Variables, spec.Variable{
+					Key:   featureflags.UseScriptToStepMigration,
+					Value: "true",
+				})
+			}
+
+			err := e.createVolumesManager()
+			require.NoError(t, err)
+
+			err = e.createPullManager()
+			require.NoError(t, err)
+
+			imageConfig := spec.Image{Name: "alpine"}
+			cfgTor := newDefaultContainerConfigurator(e, buildContainerType, imageConfig, []string{"/bin/sh"}, []string{})
+			_, err = e.createContainer(buildContainerType, imageConfig, []string{}, cfgTor)
+			assert.NoError(t, err)
+		})
+	}
+}
+
 func TestDockerCgroupParentSetting(t *testing.T) {
 	dockerConfig := &common.DockerConfig{
 		CgroupParent: "test-docker-cgroup",
