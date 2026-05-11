@@ -61,6 +61,21 @@ func (m *manager) Create(ctx context.Context, networkMode string, enableIPv6 boo
 
 	networkName := m.build.GetNetworkName()
 
+	if m.build.EnvironmentKey() != "" {
+		existing, err := m.client.NetworkInspect(ctx, networkName)
+		if docker.IsErrNotFound(err) {
+			return "", fmt.Errorf("resume: build network %q is missing on the VM", networkName)
+		}
+		if err != nil {
+			return "", fmt.Errorf("inspecting build network %q: %w", networkName, err)
+		}
+		m.logger.Debugln("Adopting existing build network ", fmt.Sprintf("%s (id=%s)", networkName, existing.ID))
+		m.buildNetwork = existing
+		m.networkMode = container.NetworkMode(networkName)
+		m.perBuild = true
+		return m.networkMode, nil
+	}
+
 	m.logger.Debugln("Creating build network ", networkName)
 
 	networkResponse, err := m.client.NetworkCreate(

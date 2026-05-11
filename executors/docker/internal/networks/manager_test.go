@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"testing"
 
+	"github.com/containerd/errdefs"
 	"github.com/docker/docker/api/types/container"
 	"github.com/docker/docker/api/types/network"
 	"github.com/stretchr/testify/assert"
@@ -95,7 +96,7 @@ func TestCreateNetwork(t *testing.T) {
 				).
 					Return(network.CreateResponse{ID: "test-network"}, nil).
 					Once()
-				mc.On("NetworkInspect", mock.Anything, mock.AnythingOfType("string")).
+				mc.On("NetworkInspect", mock.Anything, "test-network").
 					Return(network.Inspect{
 						ID:   "test-network",
 						Name: "test-network",
@@ -136,7 +137,7 @@ func TestCreateNetwork(t *testing.T) {
 				mc.On(
 					"NetworkInspect",
 					mock.Anything,
-					mock.AnythingOfType("string"),
+					"test-network",
 				).
 					Return(network.Inspect{}, errors.New("network-inspect-failed")).
 					Once()
@@ -165,7 +166,7 @@ func TestCreateNetwork(t *testing.T) {
 				).
 					Return(network.CreateResponse{ID: "test-network"}, nil).
 					Once()
-				mc.On("NetworkInspect", mock.Anything, mock.AnythingOfType("string")).
+				mc.On("NetworkInspect", mock.Anything, "test-network").
 					Return(network.Inspect{
 						ID:         "test-network",
 						Name:       "test-network",
@@ -256,7 +257,7 @@ func TestCreateNetworkWithCustomMTU(t *testing.T) {
 					Return(network.CreateResponse{ID: "test-network"}, nil).
 					Once()
 
-				client.On("NetworkInspect", mock.Anything, mock.AnythingOfType("string")).
+				client.On("NetworkInspect", mock.Anything, "test-network").
 					Return(network.Inspect{
 						ID:   "test-network",
 						Name: "test-network",
@@ -392,4 +393,49 @@ func TestCleanupNetwork(t *testing.T) {
 			assert.ErrorIs(t, err, testCase.expectErr)
 		})
 	}
+}
+
+func TestCreate_adoptsExistingNetworkOnResume(t *testing.T) {
+	const (
+		networkName = "runner-test-toke-0-0-0"
+		networkID   = "net-existing"
+	)
+
+	m := newDefaultManager(t)
+	m.build.Variables = append(m.build.Variables,
+		spec.Variable{Key: featureflags.NetworkPerBuild, Value: "true"},
+		spec.Variable{Key: featureflags.SuspendableEnvironments, Value: "true"},
+	)
+	m.build.Job.SuspendOptions.EnvironmentKey = "1/system-id/acquisition-key=uuid"
+	c := addClient(t, m)
+
+	c.On("NetworkInspect", mock.Anything, networkName).
+		Return(network.Inspect{ID: networkID, Name: networkName}, nil).Once()
+
+	mode, err := m.Create(t.Context(), "", false)
+
+	assert.NoError(t, err)
+	assert.Equal(t, container.NetworkMode(networkName), mode)
+	c.AssertNotCalled(t, "NetworkCreate", mock.Anything, mock.Anything, mock.Anything)
+}
+
+func TestCreate_failsOnResumeWhenNetworkMissing(t *testing.T) {
+	const networkName = "runner-test-toke-0-0-0"
+
+	m := newDefaultManager(t)
+	m.build.Variables = append(m.build.Variables,
+		spec.Variable{Key: featureflags.NetworkPerBuild, Value: "true"},
+		spec.Variable{Key: featureflags.SuspendableEnvironments, Value: "true"},
+	)
+	m.build.Job.SuspendOptions.EnvironmentKey = "1/system-id/acquisition-key=uuid"
+	c := addClient(t, m)
+
+	c.On("NetworkInspect", mock.Anything, networkName).
+		Return(network.Inspect{}, errdefs.ErrNotFound).Once()
+
+	mode, err := m.Create(t.Context(), "", false)
+	assert.Error(t, err)
+	assert.Contains(t, err.Error(), "missing on the VM")
+	assert.Equal(t, container.NetworkMode(""), mode)
+	c.AssertNotCalled(t, "NetworkCreate", mock.Anything, mock.Anything, mock.Anything)
 }
