@@ -456,7 +456,7 @@ func TestBuildPrepareExecutorTimeout(t *testing.T) {
 
 	var buildErr *BuildError
 	require.ErrorAs(t, err, &buildErr)
-	assert.Equal(t, RunnerSystemFailure, buildErr.FailureReason)
+	assert.Equal(t, JobExecutionTimeout, buildErr.FailureReason)
 	assert.ErrorIs(t, err, ErrJobPrepareTimeout)
 }
 
@@ -489,7 +489,7 @@ func TestBuildPrepareScriptTimeout(t *testing.T) {
 
 	var buildErr *BuildError
 	require.ErrorAs(t, err, &buildErr)
-	assert.Equal(t, RunnerSystemFailure, buildErr.FailureReason)
+	assert.Equal(t, JobExecutionTimeout, buildErr.FailureReason)
 	assert.ErrorIs(t, err, ErrJobPrepareTimeout)
 }
 

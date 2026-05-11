@@ -825,7 +825,7 @@ func (b *Build) executePrepareScripts(ctx context.Context, prepareCtx context.Co
 	err := b.executeStage(prepareCtx, BuildStagePrepare, executor)
 	if err != nil {
 		if !errors.Is(ctx.Err(), context.DeadlineExceeded) && errors.Is(prepareCtx.Err(), context.DeadlineExceeded) {
-			return &BuildError{Inner: ErrJobPrepareTimeout, FailureReason: RunnerSystemFailure}, false
+			return &BuildError{Inner: ErrJobPrepareTimeout, FailureReason: JobExecutionTimeout}, false
 		}
 		return fmt.Errorf(
 			"prepare environment: %w. "+
@@ -1456,7 +1456,7 @@ func (b *Build) Run(globalConfig *Config, trace JobTrace) (err error) {
 	executor, err := b.executeBuildSection(options, provider)
 	if err != nil {
 		if !errors.Is(ctx.Err(), context.DeadlineExceeded) && errors.Is(prepareCtx.Err(), context.DeadlineExceeded) {
-			return &BuildError{Inner: ErrJobPrepareTimeout, FailureReason: RunnerSystemFailure}
+			return &BuildError{Inner: ErrJobPrepareTimeout, FailureReason: JobExecutionTimeout}
 		}
 		return err
 	}
