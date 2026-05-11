@@ -125,6 +125,7 @@ func TestWriter_Store(t *testing.T) {
 	metadata, ok := billingData["metadata"].(map[string]interface{})
 	require.True(t, ok, "Expected metadata object")
 	assert.Equal(t, "success", metadata["job_status"])
+	assert.Equal(t, "", metadata["job_failure_reason"])
 	assert.Equal(t, "docker", metadata["executor"])
 	assert.NotEmpty(t, metadata["started_at"])
 	assert.NotEmpty(t, metadata["finished_at"])
@@ -271,6 +272,7 @@ func TestWriter_BuildBillingInputs(t *testing.T) {
 	// Verify metadata built by snowplow writer from record fields
 	require.NotNil(t, optional.Metadata)
 	assert.Equal(t, "success", optional.Metadata["job_status"])
+	assert.Equal(t, "", optional.Metadata["job_failure_reason"])
 	assert.Equal(t, "docker", optional.Metadata["executor"])
 	assert.NotEmpty(t, optional.Metadata["started_at"])
 	assert.NotEmpty(t, optional.Metadata["finished_at"])
