@@ -821,7 +821,7 @@ func (b *Build) executeScript(ctx, prepareCtx context.Context, trace JobTrace, e
 	return err
 }
 
-func (b *Build) executePrepareScripts(ctx context.Context, prepareCtx context.Context, executor Executor) (error, bool) {
+func (b *Build) executePrepareScripts(ctx, prepareCtx context.Context, executor Executor) (error, bool) {
 	err := b.executeStage(prepareCtx, BuildStagePrepare, executor)
 	if err != nil {
 		if !errors.Is(ctx.Err(), context.DeadlineExceeded) && errors.Is(prepareCtx.Err(), context.DeadlineExceeded) {
