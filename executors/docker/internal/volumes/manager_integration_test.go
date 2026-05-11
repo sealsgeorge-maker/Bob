@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"testing"
 
+	"github.com/docker/docker/api/types/volume"
 	logrustest "github.com/sirupsen/logrus/hooks/test"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -148,4 +149,24 @@ func TestCreateVolumesDriverOpts(t *testing.T) {
 	require.NoError(t, err)
 
 	assert.Equal(t, map[string]string{"device": "tmpfs", "o": "size=100m,uid=1000", "type": "tmpfs"}, volume.Options)
+}
+
+func TestVolumeCreate_sameName_realDocker_returnsExisting(t *testing.T) {
+	helpers.SkipIntegrationTests(t, "docker", "info")
+
+	client, err := docker.New(docker.Credentials{})
+	require.NoError(t, err, "should be able to connect to docker")
+	defer client.Close()
+
+	const name = "runner-suspend-resume-idempotency-test"
+	ctx := context.Background()
+	defer func() { _ = client.VolumeRemove(ctx, name, true) }()
+
+	v1, err := client.VolumeCreate(ctx, volume.CreateOptions{Name: name})
+	require.NoError(t, err)
+	assert.Equal(t, name, v1.Name)
+
+	v2, err := client.VolumeCreate(ctx, volume.CreateOptions{Name: name})
+	require.NoError(t, err, "Docker VolumeCreate must be idempotent for resume to work")
+	assert.Equal(t, v1.Mountpoint, v2.Mountpoint)
 }

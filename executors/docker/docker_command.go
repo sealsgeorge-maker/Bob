@@ -5,12 +5,14 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/url"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/docker/docker/api/types/container"
 	"github.com/sirupsen/logrus"
+	"golang.org/x/sync/errgroup"
 
 	"gitlab.com/gitlab-org/gitlab-runner/common"
 	"gitlab.com/gitlab-org/gitlab-runner/common/spec"
@@ -34,6 +36,8 @@ type commandExecutor struct {
 	lock                            sync.Mutex
 	terminalWaitForContainerTimeout time.Duration
 }
+
+var _ common.SuspendableExecutor = (*commandExecutor)(nil)
 
 func (s *commandExecutor) getBuildContainer() *container.InspectResponse {
 	s.lock.Lock()
@@ -159,6 +163,21 @@ func (s *commandExecutor) requestHelperContainer() (*container.InspectResponse, 
 		return s.helperContainer, nil
 	}
 
+	if s.Build.EnvironmentKey() != "" {
+		helperName := s.makeContainerName(predefinedContainerType)
+		existing, err := s.dockerConn.ContainerInspect(s.Context, helperName)
+		if docker.IsErrNotFound(err) {
+			return nil, fmt.Errorf("resume: helper container %q is missing on the VM", helperName)
+		}
+		if err != nil {
+			return nil, fmt.Errorf("inspecting helper container %q: %w", helperName, err)
+		}
+		s.BuildLogger.Debugln("Adopting existing helper container", fmt.Sprintf("%s (id=%s)", helperName, existing.ID))
+		s.helperContainer = &existing
+		s.executor.temporary = append(s.executor.temporary, existing.ID)
+		return s.helperContainer, nil
+	}
+
 	prebuildImage, err := s.getHelperImage()
 	if err != nil {
 		return nil, err
@@ -229,6 +248,62 @@ func (s *commandExecutor) requestBuildContainer() (*container.InspectResponse, e
 	}
 
 	return s.buildContainer, nil
+}
+
+const envKeyContainerIDField = "container-id"
+
+func (s *commandExecutor) Suspend(ctx context.Context) (url.Values, error) {
+	if s.buildContainerID == "" {
+		return nil, errors.New("suspend: no build container to preserve")
+	}
+
+	g, gctx := errgroup.WithContext(ctx)
+
+	g.Go(func() error {
+		if err := s.dockerConn.ContainerStop(gctx, s.buildContainerID, container.StopOptions{}); err != nil {
+			return fmt.Errorf("suspend: stopping build container %s: %w", s.buildContainerID, err)
+		}
+		return nil
+	})
+
+	for _, svc := range s.services {
+		svcID := svc.ID
+		g.Go(func() error {
+			if err := s.dockerConn.ContainerStop(gctx, svcID, container.StopOptions{}); err != nil {
+				return fmt.Errorf("suspend: stopping service container %s: %w", svcID, err)
+			}
+			return nil
+		})
+	}
+
+	if err := g.Wait(); err != nil {
+		return nil, err
+	}
+
+	s.suspended = true
+	return url.Values{
+		envKeyContainerIDField: []string{s.buildContainerID},
+	}, nil
+}
+
+func (s *commandExecutor) Resume(ctx context.Context, fields url.Values) error {
+	containerID := fields.Get(envKeyContainerIDField)
+	if containerID == "" {
+		return errors.New("resume: missing container-id in env-key fields")
+	}
+
+	inspect, err := s.dockerConn.ContainerInspect(ctx, containerID)
+	if err != nil {
+		return fmt.Errorf("resume: inspecting build container %q: %w", containerID, err)
+	}
+
+	s.lock.Lock()
+	s.buildContainer = &inspect
+	s.lock.Unlock()
+
+	s.executor.buildContainerID = inspect.ID
+	s.executor.temporary = append(s.executor.temporary, inspect.ID)
+	return nil
 }
 
 func (s *commandExecutor) changeFilesOwnership() error {

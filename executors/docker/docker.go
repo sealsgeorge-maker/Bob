@@ -95,6 +95,7 @@ type executor struct {
 
 	temporary        []string // IDs of containers that should be removed
 	buildContainerID string
+	suspended        bool // set by Suspend(); when true, Cleanup preserves containers/volumes/network on the VM
 
 	services []*serviceInfo
 
@@ -472,24 +473,68 @@ func (e *executor) createService(
 	serviceSlug := strings.ReplaceAll(service, "/", "__")
 	containerName := e.makeContainerName(fmt.Sprintf("%s-%d", serviceSlug, serviceIndex))
 
-	// this will fail potentially some builds if there's name collision
-	_ = e.removeContainer(e.Context, containerName)
+	var serviceContainerID string
+	if e.Build.EnvironmentKey() != "" {
+		existing, err := e.dockerConn.ContainerInspect(e.Context, containerName)
+		if docker.IsErrNotFound(err) {
+			return nil, fmt.Errorf("resume: service container %q is missing on the VM", containerName)
+		}
+		if err != nil {
+			return nil, fmt.Errorf("inspecting service container %q: %w", containerName, err)
+		}
+		e.BuildLogger.Debugln("Adopting existing service container", fmt.Sprintf("%s (id=%s)", containerName, existing.ID))
+		serviceContainerID = existing.ID
+	} else {
+		// this will fail potentially some builds if there's name collision
+		_ = e.removeContainer(e.Context, containerName)
+		serviceContainerID, err = e.createServiceContainer(serviceImage, containerName, service, version, definition, image, linkNames)
+		if err != nil {
+			return nil, err
+		}
+	}
 
+	e.BuildLogger.Debugln(fmt.Sprintf("Starting service container %s (%s)...", containerName, serviceContainerID))
+	err = e.dockerConn.ContainerStart(e.Context, serviceContainerID, container.StartOptions{})
+	if err != nil {
+		e.temporary = append(e.temporary, serviceContainerID)
+		return nil, err
+	}
+
+	ip, ports, err := e.getContainerIPAndExposedPorts(serviceContainerID)
+	if err != nil {
+		return nil, fmt.Errorf("getting exposed ports: %w", err)
+	}
+
+	return &serviceInfo{
+		ID:    serviceContainerID,
+		Name:  containerName,
+		IP:    ip,
+		Ports: ports,
+	}, nil
+}
+
+func (e *executor) createServiceContainer(
+	serviceImage *image.InspectResponse,
+	containerName, service, version string,
+	definition spec.Image,
+	imageName string,
+	linkNames []string,
+) (string, error) {
 	config := e.createServiceContainerConfig(service, version, serviceImage.ID, definition)
 
-	devices, err := e.getServicesDevices(image)
+	devices, err := e.getServicesDevices(imageName)
 	if err != nil {
-		return nil, err
+		return "", err
 	}
 
 	deviceRequests, err := e.getServicesDeviceRequests()
 	if err != nil {
-		return nil, err
+		return "", err
 	}
 
 	hostConfig, err := e.createHostConfigForService(e.isInPrivilegedServiceList(definition), devices, deviceRequests)
 	if err != nil {
-		return nil, err
+		return "", err
 	}
 
 	platform := platformForImage(serviceImage, definition.ExecutorOptions)
@@ -498,27 +543,9 @@ func (e *executor) createService(
 	e.BuildLogger.Debugln("Creating service container", containerName, "...")
 	resp, err := e.dockerConn.ContainerCreate(e.Context, config, hostConfig, networkConfig, platform, containerName)
 	if err != nil {
-		return nil, err
+		return "", err
 	}
-
-	e.BuildLogger.Debugln(fmt.Sprintf("Starting service container %s (%s)...", containerName, resp.ID))
-	err = e.dockerConn.ContainerStart(e.Context, resp.ID, container.StartOptions{})
-	if err != nil {
-		e.temporary = append(e.temporary, resp.ID)
-		return nil, err
-	}
-
-	ip, ports, err := e.getContainerIPAndExposedPorts(resp.ID)
-	if err != nil {
-		return nil, fmt.Errorf("getting exposed ports: %w", err)
-	}
-
-	return &serviceInfo{
-		ID:    resp.ID,
-		Name:  containerName,
-		IP:    ip,
-		Ports: ports,
-	}, nil
+	return resp.ID, nil
 }
 
 func platformForImage(image *image.InspectResponse, opts spec.ImageExecutorOptions) *v1.Platform {
@@ -1582,17 +1609,24 @@ func (e *executor) Cleanup() {
 
 	e.SetCurrentStage(ExecutorStageCleanup)
 
-	var wg sync.WaitGroup
-
-	// create a new context for cleanup in case the main context has expired or been cancelled.
-	ctx, cancel := context.WithTimeout(context.Background(), dockerCleanupTimeout)
-	defer cancel()
-
 	defer func() {
 		if err := e.dockerConn.Close(); err != nil {
 			e.BuildLogger.WithFields(logrus.Fields{"error": err}).Debugln("Failed to close the client")
 		}
 	}()
+
+	if e.suspended {
+		// AbstractExecutor.Cleanup scrubs file-based CI variables and the
+		// masking DB before the environment is preserved.
+		e.AbstractExecutor.Cleanup()
+		return
+	}
+
+	var wg sync.WaitGroup
+
+	// create a new context for cleanup in case the main context has expired or been cancelled.
+	ctx, cancel := context.WithTimeout(context.Background(), dockerCleanupTimeout)
+	defer cancel()
 
 	remove := func(id string) {
 		wg.Add(1)
