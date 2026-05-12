@@ -779,6 +779,13 @@ func (b *AbstractShell) setupExternalGitConfig(w ShellWriter, build *common.Buil
 	}
 
 	if build.IsFeatureFlagOn(featureflags.GitURLsWithoutTokens) {
+		// When the build's clone URL is parseable, the credential helper is exposed via
+		// process-level GIT_CONFIG_* env vars (see common.Build.gitCredentialEnvVars) so that
+		// user-authored git commands in script blocks inherit it. The file-based helper below
+		// is only emitted as a fallback when the URL cannot be parsed.
+		if build.WillEmitGitCredentialEnvVars() {
+			return withoutCreds, nil
+		}
 		remoteHost, err := b.getRemoteHost(build)
 		if err != nil {
 			return "", err

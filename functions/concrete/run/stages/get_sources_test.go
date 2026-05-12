@@ -339,13 +339,19 @@ func TestGetSources_SetupExternalGitConfig(t *testing.T) {
 			},
 			expectGitaly: true,
 		},
-		"with credential helper": {
+		// The credential helper is no longer written to the external git config file when
+		// FF_GIT_URLS_WITHOUT_TOKENS is on (modeled here by UseCredentialHelper=true): it is
+		// exposed via process-level GIT_CONFIG_* env vars by common.Build.gitCredentialEnvVars
+		// so that user-authored git commands inherit it. The test below documents the new
+		// negative expectation; positive coverage of the env-var emission lives in
+		// common/git_config_env_test.go.
+		"with credential helper - now via env vars, not file": {
 			gs: GetSources{
 				RepoURL:             "https://example.com/project/repo.git",
 				RemoteHost:          "https://example.com",
 				UseCredentialHelper: true,
 			},
-			expectCredHelper: true,
+			expectCredHelper: false,
 		},
 		"credential helper without remote host is skipped": {
 			gs: GetSources{
