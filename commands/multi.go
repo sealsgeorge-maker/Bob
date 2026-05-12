@@ -838,7 +838,20 @@ func (mr *RunCommand) feedRunner(runner *common.RunnerConfig, runners chan *comm
 	// references has been saturated within the configured hold window. We
 	// silently skip this tick rather than mark the runner unhealthy: the
 	// runner is fine, it just has no work to do right now.
-	if !mr.saturationTracker.isGateOpen(runner) {
+	gateOpen := mr.saturationTracker.isGateOpen(runner)
+	if mr.saturationTracker.observeGate(runner, gateOpen) {
+		logger := mr.log().
+			WithField("runner", runner.ShortDescription()).
+			WithField("runner_name", runner.Name).
+			WithField("spillover_from", runner.Spillover.From)
+		if gateOpen {
+			logger.Infoln("Spillover activated: primaries saturated, runner now polling for jobs")
+		} else {
+			logger.Infoln("Spillover deactivated: at least one primary recovered, runner stops polling")
+		}
+	}
+	if !gateOpen {
+		mr.saturationTracker.recordFeedSkipped(runner)
 		mr.log().
 			WithField("runner", runner.ShortDescription()).
 			WithField("spillover_from", runner.Spillover.From).
@@ -945,7 +958,7 @@ func (mr *RunCommand) processRunner(id int, runner *common.RunnerConfig, runners
 		logrus.WithFields(runnerFields).WithField("worker", id).Debug("Failed to request job, runner limit met")
 		// Hitting the local concurrent-build limit is a saturation signal:
 		// every worker slot is in use, so spillover-gated peers should poll.
-		mr.saturationTracker.markSaturated(runner)
+		mr.saturationTracker.markSaturated(runner, SaturationReasonLimitHit)
 
 		return nil
 	}
@@ -973,7 +986,7 @@ func (mr *RunCommand) processRunner(id int, runner *common.RunnerConfig, runners
 		// ErrNoCapacity. Either way, that's the signal that gates spillover.
 		var noFree *common.NoFreeExecutorError
 		if errors.As(err, &noFree) {
-			mr.saturationTracker.markSaturated(runner)
+			mr.saturationTracker.markSaturated(runner, SaturationReasonNoCapacity)
 		}
 
 		return fmt.Errorf("failed to update executor: %w", err)
