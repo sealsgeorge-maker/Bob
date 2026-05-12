@@ -336,7 +336,7 @@ sudo apk add -U tzdata
 If your system doesn't provide this database in a _native_ way, then you can make `OffPeakTimezone`
 working by following the steps below:
 
-1. Downloading the [`zoneinfo.zip`](https://gitlab-runner-downloads.s3.amazonaws.com/latest/zoneinfo.zip). Starting with version v9.1.0 you can download
+1. Downloading the [`zoneinfo.zip`](https://gitlab.com/gitlab-org/gitlab-runner/-/releases/<tag>/download). Starting with version v9.1.0 you can download
    the file from a tagged path. In that case you should replace `latest` with the tag name (for example, `v9.1.0`)
    in the `zoneinfo.zip` download URL.
 
