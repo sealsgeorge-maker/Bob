@@ -497,6 +497,35 @@ type DockerMachine struct {
 	AutoscalingConfigs []*DockerMachineAutoscaling `toml:"autoscaling" json:",omitempty" description:"Ordered list of configurations for autoscaling periods (last match wins)"`
 }
 
+// RunnerSpilloverConfig declares that this worker should only request jobs
+// while every worker named in From is currently saturated (its most recent
+// capacity acquisition failed with NoFreeExecutorError, or it hit its
+// concurrent-build limit).
+//
+// Chainable: a tertiary tier sets From=["<secondary-name>"], whose own From
+// references the primary. Each worker only declares its immediate predecessor.
+//
+// Hold is a stale-state TTL: if a primary stops reporting saturation events
+// entirely (e.g. all its workers tied up on long builds, or the process is
+// stuck), how long do we keep trusting its last-known state. A successful
+// Acquire on the primary clears the timestamp immediately, so in normal
+// operation the gate closes on the next feedRunner tick regardless of hold.
+// Defaults to 30s.
+type RunnerSpilloverConfig struct {
+	From []string      `toml:"from,omitempty" json:"from,omitempty" long:"from" description:"Names of workers that must all be saturated before this worker requests jobs"`
+	Hold time.Duration `toml:"hold,omitempty" json:"hold,omitempty" long:"hold" description:"Treat a referenced worker as still saturated for this long after its last saturation event (default 30s)"`
+}
+
+const defaultSpilloverHold = 30 * time.Second
+
+// GetHold returns Hold or defaultSpilloverHold when unset/non-positive.
+func (c *RunnerSpilloverConfig) GetHold() time.Duration {
+	if c == nil || c.Hold <= 0 {
+		return defaultSpilloverHold
+	}
+	return c.Hold
+}
+
 type DockerMachineShutdownDrain struct {
 	Enabled      bool          `toml:"enabled,omitempty" json:"enabled,omitempty" description:"Enable draining idle machines on shutdown (default: false)"`
 	Concurrency  int           `toml:"concurrency,omitempty" json:"concurrency,omitempty" description:"Number of concurrent machines to remove during shutdown drain (default: 3)"`
@@ -1464,6 +1493,8 @@ type RunnerSettings struct {
 	Custom     *CustomConfig     `toml:"custom,omitempty" json:"custom,omitempty" group:"custom executor" namespace:"custom"`
 
 	Autoscaler *AutoscalerConfig `toml:"autoscaler,omitempty" json:",omitempty"`
+
+	Spillover *RunnerSpilloverConfig `toml:"spillover,omitempty" json:"spillover,omitempty" group:"spillover configuration" namespace:"spillover"`
 
 	StepRunnerImage string `toml:"step_runner_image,omitempty" json:"step_runner_image" long:"step-runner-image" env:"STEP_RUNNER_IMAGE" description:"[ADVANCED] Override the default step-runner image used to inject the step-runner binary into the build container"`
 
@@ -2608,6 +2639,7 @@ func (c *Config) RunnerByNameAndToken(name string, token string) (*RunnerConfig,
 func (c *Config) Validate() error {
 	for vn, v := range map[string]func() error{
 		"global labels": c.validateLabels,
+		"spillover":     c.validateSpillover,
 	} {
 		err := v()
 		if err != nil {
@@ -2627,6 +2659,99 @@ func (c *Config) Validate() error {
 
 func (c *Config) validateLabels() error {
 	return c.Labels.validatePatterns()
+}
+
+// validateSpillover checks that every name listed under [runners.spillover].from
+// refers to an existing runner, and that no cycle exists in the spillover
+// graph. A cycle would mean every member of the cycle waits for another member
+// to be saturated, locking the cycle out of polling indefinitely.
+func (c *Config) validateSpillover() error {
+	byName := indexSpilloverWorkers(c.Runners)
+	if err := validateSpilloverReferences(c.Runners, byName); err != nil {
+		return err
+	}
+	return detectSpilloverCycle(byName)
+}
+
+// indexSpilloverWorkers returns a name -> worker map of every worker that
+// participates in the spillover graph (has a non-empty From list). First
+// occurrence wins on name collision.
+func indexSpilloverWorkers(runners []*RunnerConfig) map[string]*RunnerConfig {
+	byName := make(map[string]*RunnerConfig, len(runners))
+	for _, r := range runners {
+		if r.Name == "" || r.Spillover == nil || len(r.Spillover.From) == 0 {
+			continue
+		}
+		if _, dup := byName[r.Name]; !dup {
+			byName[r.Name] = r
+		}
+	}
+	return byName
+}
+
+// validateSpilloverReferences rejects self-references and references to
+// workers that do not exist in the config.
+func validateSpilloverReferences(runners []*RunnerConfig, byName map[string]*RunnerConfig) error {
+	exists := make(map[string]struct{}, len(runners))
+	for _, r := range runners {
+		exists[r.Name] = struct{}{}
+	}
+	for _, r := range byName {
+		for _, from := range r.Spillover.From {
+			if from == r.Name {
+				return fmt.Errorf("worker %q: spillover.from references itself", r.Name)
+			}
+			if _, ok := exists[from]; !ok {
+				return fmt.Errorf("worker %q: spillover.from references unknown worker %q", r.Name, from)
+			}
+		}
+	}
+	return nil
+}
+
+// detectSpilloverCycle walks the spillover graph by DFS and reports the first
+// cycle it finds, or nil if the graph is acyclic.
+func detectSpilloverCycle(byName map[string]*RunnerConfig) error {
+	state := spilloverCycleState{
+		byName:   byName,
+		visited:  make(map[string]bool, len(byName)),
+		visiting: make(map[string]bool, len(byName)),
+	}
+	for name := range byName {
+		if err := state.walk(name, nil); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// spilloverCycleState carries the visited/visiting maps across recursive walk
+// calls. visiting acts as the recursion stack; visited short-circuits
+// already-cleared subgraphs so each node is touched at most twice.
+type spilloverCycleState struct {
+	byName   map[string]*RunnerConfig
+	visited  map[string]bool
+	visiting map[string]bool
+}
+
+func (s *spilloverCycleState) walk(name string, path []string) error {
+	if s.visiting[name] {
+		return fmt.Errorf("spillover cycle detected: %s -> %s", strings.Join(path, " -> "), name)
+	}
+	if s.visited[name] {
+		return nil
+	}
+	s.visiting[name] = true
+	if r, ok := s.byName[name]; ok {
+		for _, from := range r.Spillover.From {
+			if err := s.walk(from, append(path, name)); err != nil {
+				return err
+			}
+		}
+	}
+	s.visiting[name] = false
+	s.visited[name] = true
+	return nil
 }
 
 func (c *RunnerConfig) Validate() error {
