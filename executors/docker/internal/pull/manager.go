@@ -236,7 +236,7 @@ func (m *manager) pullDockerImage(imageName string, options spec.ImageDockerOpti
 	}
 
 	if err := m.client.ImagePullBlocking(m.context, ref, opts); err != nil {
-		return nil, &common.BuildError{Inner: err, FailureReason: common.ImagePullFailure}
+		return nil, &common.BuildError{Inner: err, FailureReason: classifyImagePullFailure(err.Error())}
 	}
 
 	image, _, err := m.client.ImageInspectWithRaw(m.context, imageName)
@@ -251,4 +251,30 @@ func (m *manager) getPullPolicies(imagePullPolicies []common.DockerPullPolicy) (
 		return imagePullPolicies, nil
 	}
 	return m.config.DockerConfig.GetPullPolicies()
+}
+
+// classifyImagePullFailure inspects the error message from a Docker image pull
+// to assign the most specific failure reason possible.
+//
+//   - Network-level failures (DNS, TCP, TLS, I/O timeout) → RunnerExternalDependencyFailure
+//   - Image or tag does not exist → ConfigurationError
+//   - Everything else (auth, access denied, …) → ImagePullFailure
+func classifyImagePullFailure(msg string) spec.JobFailureReason {
+	lower := strings.ToLower(msg)
+
+	switch {
+	case strings.Contains(lower, "dial tcp"),
+		strings.Contains(lower, "connection refused"),
+		strings.Contains(lower, "no such host"),
+		strings.Contains(lower, "i/o timeout"),
+		strings.Contains(lower, "tls handshake"):
+		return common.RunnerExternalDependencyFailure
+
+	case strings.Contains(lower, "not found"),
+		strings.Contains(lower, "manifest unknown"):
+		return common.ConfigurationError
+
+	default:
+		return common.ImagePullFailure
+	}
 }

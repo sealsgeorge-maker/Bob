@@ -1206,7 +1206,7 @@ func (b *Build) run(ctx context.Context, trace JobTrace, executor Executor) (err
 	case signal := <-b.SystemInterrupt:
 		err = &BuildError{
 			Inner:         fmt.Errorf("aborted: %v", signal),
-			FailureReason: RunnerSystemFailure,
+			FailureReason: UnknownFailure,
 		}
 		b.setCurrentState(BuildRunRuntimeTerminated)
 
