@@ -29,7 +29,6 @@ import (
 	"gitlab.com/gitlab-org/gitlab-runner/helpers"
 	"gitlab.com/gitlab-org/gitlab-runner/helpers/featureflags"
 	"gitlab.com/gitlab-org/gitlab-runner/helpers/tls"
-	url_helpers "gitlab.com/gitlab-org/gitlab-runner/helpers/url"
 )
 
 func TestAbstractShell_guardGetSourcesScriptHooks(t *testing.T) {
@@ -762,8 +761,6 @@ func TestAbstractShell_handleGetSourcesStrategy(t *testing.T) {
 
 					templateDir, _ := expectSetupTemplate(mockShellWriter,
 						tc.buildDir,
-						build.IsFeatureFlagOn(featureflags.GitURLsWithoutTokens),
-						repoHostURI,
 						expectedInsteadOfs(jobTokenFromEnv)...,
 					)
 
@@ -851,7 +848,7 @@ func TestAbstractShell_writeGetSourcesScript(t *testing.T) {
 						msw.EXPECT().Noticef("Fetching changes...").Once()
 						msw.EXPECT().RmDir("build-dir").Once()
 
-						templateDir, templateSetupCommands := expectSetupTemplate(msw, "build-dir", useJobTokenFromEnv, "https://repo-url")
+						templateDir, templateSetupCommands := expectSetupTemplate(msw, "build-dir")
 						expectFileCleanup(msw, "build-dir/.git", false)
 						gitCleanupCommands := expectGitConfigCleanup(msw, "build-dir", false)
 						// Ensure, cleanup happens before template dir setup
@@ -909,7 +906,7 @@ func TestAbstractShell_writeGetSourcesScript(t *testing.T) {
 						msw.EXPECT().CheckForErrors()
 						msw.EXPECT().Noticef("Fetching changes...").Once()
 
-						templateDir, templateSetupCommands := expectSetupTemplate(msw, "build-dir", useJobTokenFromEnv, "https://repo-url")
+						templateDir, templateSetupCommands := expectSetupTemplate(msw, "build-dir")
 						expectFileCleanup(msw, "build-dir/.git", false)
 						gitCleanupCommands := expectGitConfigCleanup(msw, "build-dir", false)
 						// Ensure, cleanup happens before template dir setup
@@ -3690,7 +3687,7 @@ func benchmarkScriptStage(b *testing.B, shell common.Shell, stage common.BuildSt
 	}
 }
 
-func expectSetupTemplate(shellWriter *MockShellWriter, dir string, withCredHelper bool, url string, insteadOfs ...[2]string) (string, []*mock.Call) {
+func expectSetupTemplate(shellWriter *MockShellWriter, dir string, insteadOfs ...[2]string) (string, []*mock.Call) {
 	templateDir := "git-template-dir"
 	config := path.Join(templateDir, "config")
 	tmpDir := "git-temp-dir"
@@ -3708,7 +3705,7 @@ func expectSetupTemplate(shellWriter *MockShellWriter, dir string, withCredHelpe
 	}
 
 	calls = append(calls,
-		expectSetupExternalGitConfig(shellWriter, extConfig, withCredHelper, url, insteadOfs...)...,
+		expectSetupExternalGitConfig(shellWriter, extConfig, insteadOfs...)...,
 	)
 
 	calls = append(calls,
@@ -3743,7 +3740,13 @@ func expectSetupExistingRepoConfig(w *MockShellWriter, extConfigFile string) []*
 	return calls
 }
 
-func expectSetupExternalGitConfig(w *MockShellWriter, extConfFile string, withCredHelper bool, url string, insteadOfs ...[2]string) []*mock.Call {
+// expectSetupExternalGitConfig returns the mock expectations for setupExternalGitConfig. Note: when
+// FF_GIT_URLS_WITHOUT_TOKENS is on, the credential helper is no longer written to the external git
+// config file — it is now exposed via process-level GIT_CONFIG_* env vars (see
+// common.Build.gitCredentialEnvVars). So no SetupGitCredHelper expectation is added here regardless of
+// the feature flag. The file-write fallback path is only taken when the build's clone URL is not
+// parseable, which the tests in this file do not exercise.
+func expectSetupExternalGitConfig(w *MockShellWriter, extConfFile string, insteadOfs ...[2]string) []*mock.Call {
 	calls := []*mock.Call{
 		w.EXPECT().RmFile(extConfFile).Once(),
 
@@ -3758,12 +3761,6 @@ func expectSetupExternalGitConfig(w *MockShellWriter, extConfFile string, withCr
 		pattern := "^" + regexp.QuoteMeta(orgURL) + "$"
 		calls = append(calls,
 			w.EXPECT().CommandArgExpand("git", "config", "--file", extConfFile, "--replace-all", replace, orgURL, pattern).Once(),
-		)
-	}
-
-	if withCredHelper {
-		calls = append(calls,
-			w.EXPECT().SetupGitCredHelper(extConfFile, "credential."+url, "gitlab-ci-token").Once(),
 		)
 	}
 
@@ -3857,7 +3854,7 @@ func TestAbstractShell_writeGitCleanup(t *testing.T) {
 								// ---- from handleGetSourcesStrategy
 								expectFileCleanup(sw, ".git", expectSubmoduleCleanupCalls)
 
-								templateDir, templateSetupCommands := expectSetupTemplate(sw, "", gitURLsWithoutTokens, "https://repo-url", expectedInsteadOfs(gitURLsWithoutTokens)...)
+								templateDir, templateSetupCommands := expectSetupTemplate(sw, "", expectedInsteadOfs(gitURLsWithoutTokens)...)
 
 								if cleanGitConfig.expectGitConfigsToBeCleaned {
 									cleanupCommands := expectGitConfigCleanup(sw, "", expectSubmoduleCleanupCalls)
@@ -4319,16 +4316,7 @@ func TestSetupExternalConfigFile(t *testing.T) {
 					w := NewMockShellWriter(t)
 
 					extConfigFile := "some/ext/config/file"
-					expectedHost := func(full string) string {
-						u, err := url.Parse(full)
-						require.NoError(t, err)
-						return url_helpers.OnlySchemeAndHost(u).String()
-					}(test.expectedRemoteURL)
-					expectCredHelper := gitURLsWithoutTokens
-					if test.expectedError {
-						expectCredHelper = false
-					}
-					expectSetupExternalGitConfig(w, extConfigFile, expectCredHelper, expectedHost, test.expectedInsteadOfs[gitURLsWithoutTokens]...)
+					expectSetupExternalGitConfig(w, extConfigFile, test.expectedInsteadOfs[gitURLsWithoutTokens]...)
 
 					remoteURL, err := shell.setupExternalGitConfig(w, build, extConfigFile)
 					if test.expectedError {
