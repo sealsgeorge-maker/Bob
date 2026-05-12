@@ -93,8 +93,9 @@ type RunCommand struct {
 	network           common.Network
 	executorProviders executors.Providers
 
-	healthHelper healthHelper
-	buildsHelper buildsHelper
+	healthHelper      healthHelper
+	buildsHelper      buildsHelper
+	saturationTracker saturationTracker
 
 	configfile *configfile.ConfigFile
 
@@ -168,6 +169,7 @@ func NewRunCommand(n common.Network, apiRequestsCollector prometheus.Collector, 
 		failuresCollector:      prometheus_helper.NewFailuresCollector(),
 		healthHelper:           newHealthHelper(),
 		buildsHelper:           newBuildsHelper(),
+		saturationTracker:      newSaturationTracker(),
 		runAt:                  runAt,
 		reloadConfigInterval:   common.ReloadConfigInterval,
 	}
@@ -675,6 +677,8 @@ func (mr *RunCommand) serveMetrics(mux *http.ServeMux) {
 	registry.MustRegister(&mr.buildsHelper)
 	// Metrics about runner workers health
 	registry.MustRegister(&mr.healthHelper)
+	// Metrics about spillover (capacity-gated) runners
+	registry.MustRegister(&mr.saturationTracker)
 	// Metrics about configuration file accessing
 	registry.MustRegister(mr.configfile.AccessCollector())
 	registry.MustRegister(mr)
@@ -830,6 +834,18 @@ func (mr *RunCommand) feedRunner(runner *common.RunnerConfig, runners chan *comm
 		return
 	}
 
+	// Spillover gate: a secondary runner stays quiet until every primary it
+	// references has been saturated within the configured hold window. We
+	// silently skip this tick rather than mark the runner unhealthy: the
+	// runner is fine, it just has no work to do right now.
+	if !mr.saturationTracker.isGateOpen(runner) {
+		mr.log().
+			WithField("runner", runner.ShortDescription()).
+			WithField("spillover_from", runner.Spillover.From).
+			Debugln("Spillover gate closed; primaries not saturated, skipping feed")
+		return
+	}
+
 	mr.runnerWorkersFeeds.WithLabelValues(runner.ShortDescription(), runner.Name, runner.GetSystemID()).Inc()
 	mr.log().WithField("runner", runner.ShortDescription()).Debugln("Feeding runner to channel")
 	runners <- runner
@@ -927,6 +943,9 @@ func (mr *RunCommand) processRunner(id int, runner *common.RunnerConfig, runners
 	mr.log().WithField("runner", runner.ShortDescription()).Debug("Acquiring job slot")
 	if !mr.buildsHelper.acquireBuild(runner) {
 		logrus.WithFields(runnerFields).WithField("worker", id).Debug("Failed to request job, runner limit met")
+		// Hitting the local concurrent-build limit is a saturation signal:
+		// every worker slot is in use, so spillover-gated peers should poll.
+		mr.saturationTracker.markSaturated(runner)
 
 		return nil
 	}
@@ -948,9 +967,25 @@ func (mr *RunCommand) processRunner(id int, runner *common.RunnerConfig, runners
 		// Release job request
 		mr.buildsHelper.releaseRequest(runner, false, false)
 
+		// NoFreeExecutorError means this runner has no capacity right now:
+		// either its idle pool is empty and it can't grow (docker-machine
+		// limit reached or cloud rejecting creates), or taskscaler reported
+		// ErrNoCapacity. Either way, that's the signal that gates spillover.
+		var noFree *common.NoFreeExecutorError
+		if errors.As(err, &noFree) {
+			mr.saturationTracker.markSaturated(runner)
+		}
+
 		return fmt.Errorf("failed to update executor: %w", err)
 	}
 	defer provider.Release(runner, executorData)
+
+	// Successful Acquire = capacity is available. Clear saturation so that
+	// secondaries close their gate immediately on the next tick, and record a
+	// spillover-fired event if this runner only got here because primaries
+	// were saturated.
+	mr.saturationTracker.markAvailable(runner)
+	mr.saturationTracker.recordSpilloverPickup(runner)
 
 	return mr.processBuildOnRunner(runner, runners, provider, executorData)
 }
