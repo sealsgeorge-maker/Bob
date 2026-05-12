@@ -1,0 +1,25 @@
+---
+schemaVersion: 2.0.0
+
+# Tests for GitLab Runner Helper container images (Linux variants)
+# Applies to: alpine, ubuntu, ubi-fips helper images
+
+fileExistenceTests:
+  - name: 'GitLab Runner Helper binary exists'
+    path: '/usr/bin/gitlab-runner-helper'
+    shouldExist: true
+    permissions: '-rwxr-xr-x'
+    uid: 0
+    gid: 0
+
+commandTests:
+  - name: 'GitLab Runner Helper can be executed'
+    command: 'gitlab-runner-helper'
+    args: ['--help']
+    # Helper doesn't have a --help flag, but should show usage
+    exitCode: 1  # Expected to fail with usage message
+
+metadataTests:
+  - name: 'Image has working directory set'
+    key: 'WorkingDir'
+    value: ''  # Should be empty/root

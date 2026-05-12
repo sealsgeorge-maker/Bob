@@ -1,0 +1,53 @@
+---
+schemaVersion: 2.0.0
+
+# Tests for GitLab Runner container images
+# Applies to all variants: alpine, ubuntu, ubi-fips
+
+fileExistenceTests:
+  - name: 'GitLab Runner binary exists'
+    path: '/usr/bin/gitlab-runner'
+    shouldExist: true
+    permissions: '-rwxr-xr-x'
+    uid: 0
+    gid: 0
+
+  - name: 'Clear Docker cache script exists'
+    path: '/usr/share/gitlab-runner/clear-docker-cache'
+    shouldExist: true
+    permissions: '-rwxr-xr-x'
+    uid: 0
+    gid: 0
+
+fileContentTests:
+  - name: 'Clear Docker cache script is valid bash'
+    path: '/usr/share/gitlab-runner/clear-docker-cache'
+    expectedContents: ['#!/usr/bin/env bash']
+
+commandTests:
+  - name: 'GitLab Runner version command works'
+    command: 'gitlab-runner'
+    args: ['--version']
+    expectedOutput: ['GitLab Runner']
+    exitCode: 0
+
+  - name: 'GitLab Runner help command works'
+    command: 'gitlab-runner'
+    args: ['--help']
+    expectedOutput: ['GitLab Runner']
+    exitCode: 0
+
+  - name: 'Clear Docker cache script help works'
+    command: '/usr/share/gitlab-runner/clear-docker-cache'
+    args: ['help']
+    expectedOutput: ['Usage:']
+    exitCode: 1  # Script exits with 1 for help
+
+metadataTests:
+  - name: 'Image has working directory set'
+    key: 'WorkingDir'
+    value: ''  # Should be empty/root
+
+  - name: 'Image has proper entrypoint'
+    key: 'Entrypoint'
+    value: []  # Should be empty, allowing flexible usage
