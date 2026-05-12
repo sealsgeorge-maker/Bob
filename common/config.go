@@ -512,8 +512,11 @@ type DockerMachine struct {
 // operation the gate closes on the next feedRunner tick regardless of hold.
 // Defaults to 30s.
 type RunnerSpilloverConfig struct {
-	From []string      `toml:"from,omitempty" json:"from,omitempty" long:"from" description:"Names of workers that must all be saturated before this worker requests jobs"`
-	Hold time.Duration `toml:"hold,omitempty" json:"hold,omitempty" long:"hold" description:"Treat a referenced worker as still saturated for this long after its last saturation event (default 30s)"`
+	// TOML/JSON-only (no go-flags tags): RunnerSpilloverConfig is reached
+	// through a pointer field on RunnerSettings, and go-flags can't walk a
+	// nil pointer-to-struct. Same pattern as AutoscalerConfig.
+	From []string      `toml:"from,omitempty" json:"from,omitempty"`
+	Hold time.Duration `toml:"hold,omitempty" json:"hold,omitempty"`
 }
 
 const defaultSpilloverHold = 30 * time.Second
@@ -1494,7 +1497,11 @@ type RunnerSettings struct {
 
 	Autoscaler *AutoscalerConfig `toml:"autoscaler,omitempty" json:",omitempty"`
 
-	Spillover *RunnerSpilloverConfig `toml:"spillover,omitempty" json:"spillover,omitempty" group:"spillover configuration" namespace:"spillover"`
+	// Note: no go-flags `group`/`namespace` tags — RunnerSpilloverConfig is
+	// a pointer-to-struct and go-flags panics walking a nil pointer at
+	// startup. Spillover is intentionally TOML/JSON-only, matching
+	// Autoscaler above.
+	Spillover *RunnerSpilloverConfig `toml:"spillover,omitempty" json:"spillover,omitempty"`
 
 	StepRunnerImage string `toml:"step_runner_image,omitempty" json:"step_runner_image" long:"step-runner-image" env:"STEP_RUNNER_IMAGE" description:"[ADVANCED] Override the default step-runner image used to inject the step-runner binary into the build container"`
 
