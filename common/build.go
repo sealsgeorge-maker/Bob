@@ -1945,6 +1945,10 @@ func (b *Build) GetAllVariables() spec.Variables {
 	variables = append(variables, b.getBaseVariablesBeforeJob()...)
 	variables = append(variables, b.getNonFeatureFlagJobVariables()...)
 	variables = append(variables, b.getBaseVariablesAfterJob()...)
+	// Inject GIT_CONFIG_* env vars (only when FF_GIT_URLS_WITHOUT_TOKENS is on) so the credential helper is
+	// visible to user-authored git commands in script blocks, not only to runner-invoked git. The helper reads
+	// the accumulated variables to merge with any user-supplied GIT_CONFIG_COUNT without index collisions.
+	variables = append(variables, b.gitCredentialEnvVars(variables)...)
 
 	b.allVariables = variables.Expand()
 
