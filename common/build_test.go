@@ -5332,7 +5332,7 @@ func TestGetAllVariables_InjectsGitCredentialEnvVars(t *testing.T) {
 		ffEnabled        bool
 		expectCountValue string
 	}{
-		"FF off — no GIT_CONFIG_* emitted":     {ffEnabled: false, expectCountValue: ""},
+		"FF off — no GIT_CONFIG_* emitted":       {ffEnabled: false, expectCountValue: ""},
 		"FF on — credential helper trio emitted": {ffEnabled: true, expectCountValue: "3"},
 	}
 
@@ -5348,7 +5348,7 @@ func TestGetAllVariables_InjectsGitCredentialEnvVars(t *testing.T) {
 					},
 				},
 				Job: spec.Job{
-					Token: "tok",
+					Token:   "tok",
 					GitInfo: spec.GitInfo{RepoURL: repoURL},
 					Variables: spec.Variables{
 						{Key: "CI_PROJECT_PATH", Value: "g/p"},
