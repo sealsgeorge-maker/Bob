@@ -5320,3 +5320,50 @@ func TestBuild_EnvironmentKey(t *testing.T) {
 		})
 	}
 }
+
+// TestGetAllVariables_InjectsGitCredentialEnvVars covers the wiring between gitCredentialEnvVars and
+// GetAllVariables: when FF=true the credential env vars must reach the final variable set that executors
+// hand to the job process. The unit-level behavior of gitCredentialEnvVars itself is covered in
+// git_config_env_test.go; this test only asserts the integration point.
+func TestGetAllVariables_InjectsGitCredentialEnvVars(t *testing.T) {
+	const repoURL = "https://gitlab-ci-token:tok@gitlab.example.com/g/p.git"
+
+	tests := map[string]struct {
+		ffEnabled        bool
+		expectCountValue string
+	}{
+		"FF off — no GIT_CONFIG_* emitted":     {ffEnabled: false, expectCountValue: ""},
+		"FF on — credential helper trio emitted": {ffEnabled: true, expectCountValue: "3"},
+	}
+
+	for name, tc := range tests {
+		t.Run(name, func(t *testing.T) {
+			build := &Build{
+				Runner: &RunnerConfig{
+					RunnerSettings: RunnerSettings{
+						CloneURL: "https://gitlab.example.com",
+						FeatureFlags: map[string]bool{
+							featureflags.GitURLsWithoutTokens: tc.ffEnabled,
+						},
+					},
+				},
+				Job: spec.Job{
+					Token: "tok",
+					GitInfo: spec.GitInfo{RepoURL: repoURL},
+					Variables: spec.Variables{
+						{Key: "CI_PROJECT_PATH", Value: "g/p"},
+					},
+				},
+			}
+
+			vars := build.GetAllVariables()
+
+			assert.Equal(t, tc.expectCountValue, vars.Value("GIT_CONFIG_COUNT"))
+			if tc.ffEnabled {
+				assert.Equal(t,
+					"credential.https://gitlab.example.com.helper",
+					vars.Value("GIT_CONFIG_KEY_0"))
+			}
+		})
+	}
+}
