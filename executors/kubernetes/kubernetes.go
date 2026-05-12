@@ -921,6 +921,12 @@ func (s *executor) runWithAttach(cmd common.ExecutorCommand) error {
 		if IsKubernetesPodNotFoundError(err) || IsKubernetesPodFailedError(err) || IsKubernetesPodContainerError(err) {
 			return err
 		}
+		if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+			return &common.BuildError{Inner: err, FailureReason: common.JobExecutionTimeout}
+		}
+		if ctx.Err() != nil {
+			return &common.BuildError{Inner: err, FailureReason: common.JobCanceled}
+		}
 		return &common.BuildError{Inner: err}
 
 	case err := <-s.podWatcher.Errors():
