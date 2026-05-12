@@ -3730,9 +3730,9 @@ func TestConfig_ValidateSpillover(t *testing.T) {
 				mkRunner("secondary", "primary-a", "primary-b"),
 			},
 		},
-		"references unknown runner": {
+		"references unknown worker": {
 			runners:   []*RunnerConfig{mkRunner("secondary", "ghost")},
-			errSubstr: `references unknown runner "ghost"`,
+			errSubstr: `references unknown worker "ghost"`,
 		},
 		"self-reference": {
 			runners:   []*RunnerConfig{mkRunner("a", "a")},

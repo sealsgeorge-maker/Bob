@@ -497,20 +497,23 @@ type DockerMachine struct {
 	AutoscalingConfigs []*DockerMachineAutoscaling `toml:"autoscaling" json:",omitempty" description:"Ordered list of configurations for autoscaling periods (last match wins)"`
 }
 
-// RunnerSpilloverConfig declares that this [[runners]] block should only
-// request jobs while every runner named in From is currently saturated (i.e.
-// its most recent capacity acquisition failed with NoFreeExecutorError).
+// RunnerSpilloverConfig declares that this worker should only request jobs
+// while every worker named in From is currently saturated (its most recent
+// capacity acquisition failed with NoFreeExecutorError, or it hit its
+// concurrent-build limit).
 //
 // Chainable: a tertiary tier sets From=["<secondary-name>"], whose own From
-// references the primary. Each runner only declares its immediate predecessor.
+// references the primary. Each worker only declares its immediate predecessor.
 //
-// Hold is the window after a primary's last observed saturation event during
-// which we still treat it as saturated. It exists to absorb the in-flight gap
-// between a single successful Acquire on the primary and the next failure, so
-// secondaries don't thrash in and out of polling. Defaults to 30s.
+// Hold is a stale-state TTL: if a primary stops reporting saturation events
+// entirely (e.g. all its workers tied up on long builds, or the process is
+// stuck), how long do we keep trusting its last-known state. A successful
+// Acquire on the primary clears the timestamp immediately, so in normal
+// operation the gate closes on the next feedRunner tick regardless of hold.
+// Defaults to 30s.
 type RunnerSpilloverConfig struct {
-	From []string      `toml:"from,omitempty" json:"from,omitempty" long:"from" description:"Names of runners that must all be saturated before this runner requests jobs"`
-	Hold time.Duration `toml:"hold,omitempty" json:"hold,omitempty" long:"hold" description:"Treat a referenced runner as still saturated for this long after its last NoFreeExecutorError (default 30s)"`
+	From []string      `toml:"from,omitempty" json:"from,omitempty" long:"from" description:"Names of workers that must all be saturated before this worker requests jobs"`
+	Hold time.Duration `toml:"hold,omitempty" json:"hold,omitempty" long:"hold" description:"Treat a referenced worker as still saturated for this long after its last saturation event (default 30s)"`
 }
 
 const defaultSpilloverHold = 30 * time.Second
@@ -2663,17 +2666,17 @@ func (c *Config) validateLabels() error {
 // graph. A cycle would mean every member of the cycle waits for another member
 // to be saturated, locking the cycle out of polling indefinitely.
 func (c *Config) validateSpillover() error {
-	byName := indexSpilloverRunners(c.Runners)
+	byName := indexSpilloverWorkers(c.Runners)
 	if err := validateSpilloverReferences(c.Runners, byName); err != nil {
 		return err
 	}
 	return detectSpilloverCycle(byName)
 }
 
-// indexSpilloverRunners returns a name -> runner map of every runner that
+// indexSpilloverWorkers returns a name -> worker map of every worker that
 // participates in the spillover graph (has a non-empty From list). First
 // occurrence wins on name collision.
-func indexSpilloverRunners(runners []*RunnerConfig) map[string]*RunnerConfig {
+func indexSpilloverWorkers(runners []*RunnerConfig) map[string]*RunnerConfig {
 	byName := make(map[string]*RunnerConfig, len(runners))
 	for _, r := range runners {
 		if r.Name == "" || r.Spillover == nil || len(r.Spillover.From) == 0 {
@@ -2687,7 +2690,7 @@ func indexSpilloverRunners(runners []*RunnerConfig) map[string]*RunnerConfig {
 }
 
 // validateSpilloverReferences rejects self-references and references to
-// runners that do not exist in the config.
+// workers that do not exist in the config.
 func validateSpilloverReferences(runners []*RunnerConfig, byName map[string]*RunnerConfig) error {
 	exists := make(map[string]struct{}, len(runners))
 	for _, r := range runners {
@@ -2696,10 +2699,10 @@ func validateSpilloverReferences(runners []*RunnerConfig, byName map[string]*Run
 	for _, r := range byName {
 		for _, from := range r.Spillover.From {
 			if from == r.Name {
-				return fmt.Errorf("runner %q: spillover.from references itself", r.Name)
+				return fmt.Errorf("worker %q: spillover.from references itself", r.Name)
 			}
 			if _, ok := exists[from]; !ok {
-				return fmt.Errorf("runner %q: spillover.from references unknown runner %q", r.Name, from)
+				return fmt.Errorf("worker %q: spillover.from references unknown worker %q", r.Name, from)
 			}
 		}
 	}
