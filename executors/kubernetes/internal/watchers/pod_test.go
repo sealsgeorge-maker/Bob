@@ -61,6 +61,20 @@ func TestPodWatcher(t *testing.T) {
 			expectedErrMsg:        "image pull failed: some-msg",
 			expectedFailureReason: common.ImagePullFailure,
 		},
+		"pull error - network failure": {
+			pod: withContainerWaiting(defaultPod(), "some-container",
+				`failed to pull and unpack image: failed to do request: Head "https://registry.example.com": dial tcp: lookup registry.example.com: no such host`,
+				"ErrImagePull"),
+			expectedErrMsg:        "image pull failed",
+			expectedFailureReason: common.RunnerExternalDependencyFailure,
+		},
+		"pull error - image not found": {
+			pod: withContainerWaiting(defaultPod(), "some-container",
+				`failed to pull and unpack image: failed to resolve reference: unexpected status code 404 not found`,
+				"ErrImagePull"),
+			expectedErrMsg:        "image pull failed",
+			expectedFailureReason: common.ConfigurationError,
+		},
 		"healthy pod": {
 			pod: defaultPod(),
 		},
