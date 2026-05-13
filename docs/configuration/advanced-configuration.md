@@ -600,18 +600,12 @@ exceeds the job timeout, the runner uses the job timeout for the prepare stage.
 
 #### When to set `prepare_timeout`
 
-Set `prepare_timeout` when slow environment initialization risks consuming the entire job timeout
-before any job work begins. Common scenarios include:
+Set `prepare_timeout` when slow or unresponsive environment initialization risks consuming the
+entire job timeout before any job work begins. Common scenarios include:
 
-- **Kubernetes executors with slow pod scheduling**: Kubernetes pod startup can be slow when the
-  cluster is under resource pressure or when large images need to be pulled. If pod scheduling
-  regularly takes several minutes, a short `prepare_timeout` causes jobs to fail fast rather than
-  silently consuming the job timeout. See also [`poll_timeout`](../executors/kubernetes/_index.md#other-configtoml-settings)
-  for controlling the timeout for the runner connecting to a newly created container.
 - **Docker image pulls**: If a container registry is slow or unreachable, image pulls can hang for
   the full job timeout. On busy runners, stalled pulls fill all available job slots and prevent new
   jobs from starting. `prepare_timeout` limits the blast radius by failing these jobs quickly.
-- **Windows Docker executors**: Starting Windows containers is typically slower than Linux containers.
 - **Custom or HPC executors**: Environments with queued resource allocation (for example,
   HPC schedulers) may have variable startup times.
 
