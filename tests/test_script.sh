@@ -12,8 +12,8 @@ id -u "$USER"
 
 echo Check if /etc/gitlab-runner/config.toml is created...
 if [[ -f /etc/gitlab-runner/config.toml ]]; then
-	CONFIG=$(ls -al /etc/gitlab-runner | grep config.toml)
-	echo "$CONFIG" | grep "\-rw-------"
+	CONFIG=$(stat -c "%A %U %G" /etc/gitlab-runner/config.toml)
+	echo "$CONFIG" | grep "^-rw-------"
 	echo "$CONFIG" | grep "root root"
 fi
 
