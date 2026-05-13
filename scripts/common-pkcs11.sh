@@ -21,7 +21,7 @@ trap 'rm -rf "$TEMP_DIR"' EXIT
 validate_environment() {
         local missing_vars=()
 
-        if [ -z ${GCLOUD_PROJECT:-} ]; then
+        if [ -z "${GCLOUD_PROJECT:-}" ]; then
                 missing_vars+=("GCLOUD_PROJECT")
         fi
 
