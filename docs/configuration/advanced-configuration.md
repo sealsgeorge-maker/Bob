@@ -587,7 +587,7 @@ before it runs your job scripts. The prepare stage covers two phases:
 
 1. **Executor initialization** (`prepare_executor`): The runner sets up the execution environment,
    such as starting a Docker container, scheduling a Kubernetes pod, or connecting over SSH.
-2. **Shell environment setup** (`prepare_script`): The runner generates and runs a script to
+1. **Shell environment setup** (`prepare_script`): The runner generates and runs a script to
    initialize the shell environment (such as PATH, working directories, and shell functions)
    needed for subsequent job stages.
 
