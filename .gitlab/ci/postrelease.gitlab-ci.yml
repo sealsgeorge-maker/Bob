@@ -101,10 +101,16 @@ static QA:
   image: alpine:latest
   needs:
     - code_quality
+    - shell:lint
   script: |
     if [ "$(cat gl-code-quality-report.json)" != "[]" ] ; then
       apk add -U --no-cache jq > /dev/null
       jq -C . gl-code-quality-report.json
+      exit 1
+    fi
+    if [ "$(cat gl-shellcheck-report.json)" != "[]" ] ; then
+      apk add -U --no-cache jq > /dev/null
+      jq -C . gl-shellcheck-report.json
       exit 1
     fi
 
