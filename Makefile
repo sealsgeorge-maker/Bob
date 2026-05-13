@@ -102,6 +102,8 @@ help:
 	# make lint-docs - run documentation linting
 	# make lint-shell - run shell script linting
 	# make lint-shell-report - run shell script linting and produce a Code Climate report
+	# make lint-dockerfiles - run Dockerfile linting
+	# make lint-dockerfiles-report - run Dockerfile linting and produce a Code Climate report
 	#
 	# Deployment commands:
 	# make deps - install all dependencies
