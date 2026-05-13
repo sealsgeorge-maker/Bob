@@ -578,7 +578,7 @@ For more information, see [How `check_interval` works](advanced-configuration.md
 
 {{< history >}}
 
-- [Introduced](https://gitlab.com/gitlab-org/gitlab-runner/-/work_items/26583) in GitLab Runner 19.0.
+- [Introduced](https://gitlab.com/gitlab-org/gitlab-runner/-/work_items/26583) in GitLab Runner 19.0.0.
 
 {{< /history >}}
 
@@ -592,7 +592,7 @@ before it runs your job scripts. The prepare stage covers two phases:
    needed for subsequent job stages.
 
 If the prepare stage exceeds `prepare_timeout`, the job fails immediately. Subsequent stages
-(`get_sources`, `restore_cache`, `script`) are not bounded by `prepare_timeout`.
+(`get_sources`, `restore_cache`, `script`, and so on) are not bounded by `prepare_timeout`.
 They use the overall job timeout instead.
 
 **Default behavior**: If `prepare_timeout` is not set, is `0`, or exceeds
