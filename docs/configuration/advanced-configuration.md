@@ -429,7 +429,7 @@ Each `[[runners]]` section defines one runner.
 | `unhealthy_requests_limit`            | The number of `unhealthy` responses to new job requests after which a runner worker is disabled.                                                                                                                                                                                                                                                                                                            |
 | `unhealthy_interval`                  | Duration that a runner worker is disabled for after it exceeds the unhealthy requests limit. Supports syntax like `3600 s`, `1 h 30 min`, and similar.                                                                                                                                                                                                                                                      |
 | `job_status_final_update_retry_limit` | The maximum number of times GitLab Runner can retry to push the final job status to the GitLab instance.                                                                                                                                                                                                                                                                                                    |
-| `prepare_timeout`                     | Maximum duration allowed for the `prepare` stage (executor initialization and shell environment setup). Accepts a duration string such as `30s` or `5m`. If unset, zero, or greater than the job timeout, defaults to the job timeout. For more information, see [Prepare stage timeout](#prepare-stage-timeout).                                                                                           |
+| `prepare_timeout`                     | Maximum duration allowed for the `prepare` stage (executor initialization and shell environment setup). Accepts a duration string such as `30s` or `1h30m`. If unset, zero, or greater than the job timeout, defaults to the job timeout. For more information, see [Prepare stage timeout](#prepare-stage-timeout).                                                                                           |
 
 Example:
 
@@ -607,9 +607,9 @@ before any job work begins. Common scenarios include:
   cluster is under resource pressure or when large images need to be pulled. If pod scheduling
   regularly takes several minutes, a short `prepare_timeout` causes jobs to fail fast rather than
   silently consuming the job timeout. See also [`poll_timeout`](../executors/kubernetes/_index.md#other-configtoml-settings)
-  for controlling how long the runner waits for a pod to become ready.
+  for controlling the timeout for the runner connecting to a newly created container.
 - **Large Docker images**: Pulling a large Docker image on a cold host can take significant time.
-- **Windows executors**: Windows environment startup is typically slower than Linux.
+- **Windows Docker executors**: Starting Windows containers is typically slower than Linux containers.
 - **Custom or HPC executors**: Environments with queued resource allocation (for example,
   HPC schedulers) may have variable startup times.
 
