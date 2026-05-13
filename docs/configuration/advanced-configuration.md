@@ -595,8 +595,8 @@ If the prepare stage exceeds `prepare_timeout`, the job fails immediately. Subse
 (`get_sources`, `restore_cache`, `script`) are not bounded by `prepare_timeout`.
 They use the overall job timeout instead.
 
-**Default behavior**: If `prepare_timeout` is not set, is set to `0`, or is set to a value that
-exceeds the job timeout, the runner uses the job timeout for the prepare stage.
+**Default behavior**: If `prepare_timeout` is not set, is `0`, or exceeds
+the job timeout, the runner uses the job timeout for the prepare stage.
 
 #### When to set `prepare_timeout`
 
