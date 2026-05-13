@@ -945,6 +945,12 @@ func (e *executor) createContainerConfig(
 			// Environment variables interferes with steps. Given this situation, when
 			// native steps are enabled, we no longer add the env vars to the container.
 			config.Env = nil
+
+			// The step runner must be the container's main process. Images
+			// with ENTRYPOINT ["/bin/sh","-c"] (common) cause sh to treat
+			// only the first CMD element as the command string, silently
+			// dropping the "steps serve" arguments.
+			config.Entrypoint = []string{}
 		}
 
 		// user config should only be set in build containers
