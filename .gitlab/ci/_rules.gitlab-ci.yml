@@ -38,7 +38,7 @@
 .dockerfile-patterns: &dockerfile-patterns
   - "*Dockerfile*"
   - "*dockerfile*"
-  - "Makefile*"
+  - "Makefile*" # the Dockerfile linting target is defined here
 
 ##############
 # Conditions #
