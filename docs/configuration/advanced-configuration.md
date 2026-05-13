@@ -600,7 +600,7 @@ the job timeout, the runner uses the job timeout for the prepare stage.
 
 #### When to set `prepare_timeout`
 
-Set `prepare_timeout` when slow or unresponsive environment initialization risks consuming the
+Set `prepare_timeout` when slow or unresponsive environment initialization might consume the
 entire job timeout before any job work begins. Common scenarios include:
 
 - **Docker image pulls**: If a container registry is slow or unreachable, image pulls can hang for
