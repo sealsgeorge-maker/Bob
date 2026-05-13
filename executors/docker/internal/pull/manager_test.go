@@ -206,6 +206,56 @@ func TestDockerForImagePullFailures(t *testing.T) {
 	}
 }
 
+func TestClassifyImagePullFailure(t *testing.T) {
+	tests := map[string]struct {
+		msg            string
+		expectedReason spec.JobFailureReason
+	}{
+		"dial tcp - no such host": {
+			msg:            `Get "https://registry-1.docker.io/v2/": dial tcp: lookup registry-1.docker.io: no such host`,
+			expectedReason: common.RunnerExternalDependencyFailure,
+		},
+		"dial tcp - connection refused": {
+			msg:            `Get "https://registry.example.com/v2/": dial tcp 1.2.3.4:443: connect: connection refused`,
+			expectedReason: common.RunnerExternalDependencyFailure,
+		},
+		"no such host": {
+			msg:            `dial tcp: lookup private.registry.local: no such host`,
+			expectedReason: common.RunnerExternalDependencyFailure,
+		},
+		"i/o timeout": {
+			msg:            `Get "https://registry.example.com/v2/": i/o timeout`,
+			expectedReason: common.RunnerExternalDependencyFailure,
+		},
+		"tls handshake timeout": {
+			msg:            `Get "https://registry.example.com/v2/": tls handshake timeout`,
+			expectedReason: common.RunnerExternalDependencyFailure,
+		},
+		"manifest not found": {
+			msg:            `manifest for nginx:nonexistent not found: manifest unknown: manifest unknown`,
+			expectedReason: common.ConfigurationError,
+		},
+		"manifest unknown": {
+			msg:            `manifest unknown: manifest unknown`,
+			expectedReason: common.ConfigurationError,
+		},
+		"auth failure": {
+			msg:            `pull access denied for private/image, repository does not exist or may require 'docker login'`,
+			expectedReason: common.ImagePullFailure,
+		},
+		"generic error": {
+			msg:            `this is a test`,
+			expectedReason: common.ImagePullFailure,
+		},
+	}
+
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			assert.Equal(t, tt.expectedReason, classifyImagePullFailure(tt.msg))
+		})
+	}
+}
+
 func TestDockerForExistingImage(t *testing.T) {
 	c := docker.NewMockClient(t)
 
