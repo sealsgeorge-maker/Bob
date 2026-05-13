@@ -5,10 +5,12 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 	"sync/atomic"
 	"time"
 
 	"gitlab.com/gitlab-org/gitlab-runner/common"
+	"gitlab.com/gitlab-org/gitlab-runner/common/spec"
 	"gitlab.com/gitlab-org/gitlab-runner/executors/kubernetes/internal/pull"
 	v1 "k8s.io/api/core/v1"
 	"k8s.io/client-go/kubernetes"
@@ -207,7 +209,7 @@ func CheckTerminalContainerErrors(containerStatuses []v1.ContainerStatus) error 
 		case "ErrImagePull", "ImagePullBackOff":
 			msg := fmt.Sprintf("image pull failed: %s", waiting.Message)
 			imagePullErr := &pull.ImagePullError{Message: msg, Container: containerStatus.Name, Image: containerStatus.Image}
-			return &common.BuildError{Inner: imagePullErr, FailureReason: common.ImagePullFailure}
+			return &common.BuildError{Inner: imagePullErr, FailureReason: classifyImagePullFailure(waiting.Message)}
 		}
 	}
 
@@ -222,4 +224,30 @@ func getPodCondition(pod *v1.Pod, condition v1.PodConditionType) *v1.PodConditio
 		}
 	}
 	return nil
+}
+
+// classifyImagePullFailure inspects the Kubernetes container waiting message
+// to assign the most specific failure reason possible.
+//
+//   - Network-level failures (DNS, TCP, TLS, I/O timeout) → RunnerExternalDependencyFailure
+//   - Image or tag does not exist → ConfigurationError
+//   - Everything else (auth, access denied, …) → ImagePullFailure
+func classifyImagePullFailure(msg string) spec.JobFailureReason {
+	lower := strings.ToLower(msg)
+
+	switch {
+	case strings.Contains(lower, "dial tcp"),
+		strings.Contains(lower, "connection refused"),
+		strings.Contains(lower, "no such host"),
+		strings.Contains(lower, "i/o timeout"),
+		strings.Contains(lower, "tls handshake"):
+		return common.RunnerExternalDependencyFailure
+
+	case strings.Contains(lower, "not found"),
+		strings.Contains(lower, "manifest unknown"):
+		return common.ConfigurationError
+
+	default:
+		return common.ImagePullFailure
+	}
 }
