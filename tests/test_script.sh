@@ -31,7 +31,7 @@ echo
 
 echo Stopping runner...
 gitlab-runner stop
-! status
+status && exit 1
 echo
 
 echo Starting runner...

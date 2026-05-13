@@ -57,4 +57,4 @@ else
 	USER="gitlab-runner"
 fi
 
-cat $(dirname $0)/test_script.sh | docker exec -i $ID bash -s "$USER"
+cat "$(dirname "$0")"/test_script.sh | docker exec -i $ID bash -s "$USER"
