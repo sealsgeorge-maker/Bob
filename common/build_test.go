@@ -5411,3 +5411,90 @@ func TestBuild_EnvironmentKey(t *testing.T) {
 		})
 	}
 }
+
+// TestGetAllVariables_InjectsGitCredentialEnvVars covers the wiring between gitCredentialEnvVars and
+// GetAllVariables: when FF=true the credential env vars must reach the final variable set that executors
+// hand to the job process. The unit-level behavior of gitCredentialEnvVars itself is covered in
+// git_config_env_test.go; this test only asserts the integration point.
+func TestGetAllVariables_InjectsGitCredentialEnvVars(t *testing.T) {
+	const repoURL = "https://gitlab-ci-token:tok@gitlab.example.com/g/p.git"
+
+	tests := map[string]struct {
+		ffEnabled        bool
+		expectCountValue string
+	}{
+		"FF off — no GIT_CONFIG_* emitted":          {ffEnabled: false, expectCountValue: ""},
+		"FF on — credential helper entries emitted": {ffEnabled: true, expectCountValue: "4"},
+	}
+
+	for name, tc := range tests {
+		t.Run(name, func(t *testing.T) {
+			build := &Build{
+				Runner: &RunnerConfig{
+					RunnerSettings: RunnerSettings{
+						CloneURL: "https://gitlab.example.com",
+						FeatureFlags: map[string]bool{
+							featureflags.GitURLsWithoutTokens: tc.ffEnabled,
+						},
+					},
+				},
+				Job: spec.Job{
+					Token:   "tok",
+					GitInfo: spec.GitInfo{RepoURL: repoURL},
+					Variables: spec.Variables{
+						{Key: "CI_PROJECT_PATH", Value: "g/p"},
+					},
+				},
+			}
+
+			vars := build.GetAllVariables()
+
+			assert.Equal(t, tc.expectCountValue, vars.Value("GIT_CONFIG_COUNT"))
+			if tc.ffEnabled {
+				assert.Equal(t,
+					"credential.https://gitlab.example.com.helper",
+					vars.Value("GIT_CONFIG_KEY_0"))
+			}
+		})
+	}
+}
+
+// TestGetAllVariables_GitCredentialHelperSurvivesExpand pins down a regression where
+// Variables.Expand mangled the credential helper string. The helper body contains "$1" (the shell
+// positional parameter git passes to it) and "${CI_JOB_TOKEN}" (the token reference resolved by
+// the shell at credential-request time). Without Raw: true on the emitted variables, Expand would
+// rewrite "$1" to "" (Variables.value returns empty for shell special name "1") and inline the
+// CI_JOB_TOKEN value, breaking both the helper and the security guarantee.
+func TestGetAllVariables_GitCredentialHelperSurvivesExpand(t *testing.T) {
+	const tokenValue = "the-actual-token-which-must-not-leak"
+	build := &Build{
+		Runner: &RunnerConfig{
+			RunnerSettings: RunnerSettings{
+				CloneURL: "https://gitlab.example.com",
+				FeatureFlags: map[string]bool{
+					featureflags.GitURLsWithoutTokens: true,
+				},
+			},
+		},
+		Job: spec.Job{
+			Token: tokenValue,
+			GitInfo: spec.GitInfo{
+				RepoURL: "https://gitlab-ci-token:" + tokenValue + "@gitlab.example.com/g/p.git",
+			},
+			Variables: spec.Variables{
+				{Key: "CI_PROJECT_PATH", Value: "g/p"},
+				{Key: "CI_JOB_TOKEN", Value: tokenValue, Masked: true},
+			},
+		},
+	}
+
+	// Index 0 is the chain-reset entry (empty value); the actual helper body is at index 1.
+	helperValue := build.GetAllVariables().Value("GIT_CONFIG_VALUE_1")
+
+	assert.Contains(t, helperValue, `"$1"`,
+		"helper body must keep the literal $1 so git's positional arg reaches the function")
+	assert.Contains(t, helperValue, "${CI_JOB_TOKEN}",
+		"helper body must reference CI_JOB_TOKEN, not the resolved token value")
+	assert.NotContains(t, helperValue, tokenValue,
+		"raw token must not appear in any GIT_CONFIG_* env var value after Expand")
+}
