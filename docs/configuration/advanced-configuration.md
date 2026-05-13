@@ -607,7 +607,7 @@ entire job timeout before any job work begins. Common scenarios include:
   the full job timeout. On busy runners, stalled pulls fill all available job slots and prevent new
   jobs from starting. `prepare_timeout` fails these jobs quickly to free runner capacity.
 - **Custom or HPC executors**: When the executor must wait for an external resource scheduler to
-  allocate capacity — for example, an HPC job queue — startup can be unpredictable and potentially
+  allocate capacity (like an HPC job queue), startup can be unpredictable and potentially
   very long. Without `prepare_timeout`, stalled jobs hold runner slots for the full job timeout.
 
 #### Example configuration
