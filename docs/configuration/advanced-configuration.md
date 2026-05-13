@@ -578,7 +578,7 @@ For more information, see [How `check_interval` works](advanced-configuration.md
 
 {{< history >}}
 
-- Introduced in GitLab Runner 19.0.
+- [Introduced](https://gitlab.com/gitlab-org/gitlab-runner/-/work_items/26583) in GitLab Runner 19.0.
 
 {{< /history >}}
 
