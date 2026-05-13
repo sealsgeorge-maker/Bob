@@ -582,8 +582,8 @@ For more information, see [How `check_interval` works](advanced-configuration.md
 
 {{< /history >}}
 
-The `prepare_timeout` setting limits how long the runner spends preparing the execution environment
-before running your job scripts. The prepare stage covers two phases:
+The `prepare_timeout` setting limits how long the runner spends on execution environment preparation
+before it runs your job scripts. The prepare stage covers two phases:
 
 1. **Executor initialization** (`prepare_executor`): The runner sets up the execution environment,
    such as starting a Docker container, scheduling a Kubernetes pod, or connecting over SSH.
