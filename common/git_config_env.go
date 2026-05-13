@@ -49,7 +49,14 @@ func (b *Build) gitCredentialEnvVars(existing spec.Variables) spec.Variables {
 	}
 
 	credSection := "credential." + host
+	// The first credential.<host>.helper entry is an empty string, which tells git to reset the
+	// helper chain at this URL scope. Without it, helpers configured at broader scopes (e.g. a global
+	// credential.helper from the user's git config, or the test infrastructure's caching helper)
+	// remain on the chain and would intercept `store` operations, potentially overwriting cached
+	// credentials with the runner's job token. This matches what shells.SetupGitCredHelper writes to
+	// the include.path file in the legacy (FF=false / URL-parse-fail) code path.
 	entries := [][2]string{
+		{credSection + ".helper", ""},
 		{credSection + ".helper", credHelperCommand},
 		{credSection + ".username", "gitlab-ci-token"},
 		{"credential.interactive", "never"},

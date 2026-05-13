@@ -5332,8 +5332,8 @@ func TestGetAllVariables_InjectsGitCredentialEnvVars(t *testing.T) {
 		ffEnabled        bool
 		expectCountValue string
 	}{
-		"FF off — no GIT_CONFIG_* emitted":       {ffEnabled: false, expectCountValue: ""},
-		"FF on — credential helper trio emitted": {ffEnabled: true, expectCountValue: "3"},
+		"FF off — no GIT_CONFIG_* emitted":          {ffEnabled: false, expectCountValue: ""},
+		"FF on — credential helper entries emitted": {ffEnabled: true, expectCountValue: "4"},
 	}
 
 	for name, tc := range tests {
@@ -5397,7 +5397,8 @@ func TestGetAllVariables_GitCredentialHelperSurvivesExpand(t *testing.T) {
 		},
 	}
 
-	helperValue := build.GetAllVariables().Value("GIT_CONFIG_VALUE_0")
+	// Index 0 is the chain-reset entry (empty value); the actual helper body is at index 1.
+	helperValue := build.GetAllVariables().Value("GIT_CONFIG_VALUE_1")
 
 	assert.Contains(t, helperValue, `"$1"`,
 		"helper body must keep the literal $1 so git's positional arg reaches the function")
