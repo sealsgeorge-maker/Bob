@@ -592,8 +592,8 @@ before it runs your job scripts. The prepare stage covers two phases:
    needed for subsequent job stages.
 
 If the prepare stage exceeds `prepare_timeout`, the job fails immediately. Subsequent stages
-(`get_sources`, `restore_cache`, `script`, and so on) are **not** bounded by `prepare_timeout`;
-they are governed by the overall job timeout.
+(`get_sources`, `restore_cache`, `script`) are not bounded by `prepare_timeout`.
+They use the overall job timeout instead.
 
 **Default behavior**: If `prepare_timeout` is not set, is set to `0`, or is set to a value that
 exceeds the job timeout, the runner uses the job timeout for the prepare stage.
