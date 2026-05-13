@@ -608,7 +608,9 @@ before any job work begins. Common scenarios include:
   regularly takes several minutes, a short `prepare_timeout` causes jobs to fail fast rather than
   silently consuming the job timeout. See also [`poll_timeout`](../executors/kubernetes/_index.md#other-configtoml-settings)
   for controlling the timeout for the runner connecting to a newly created container.
-- **Large Docker images**: Pulling a large Docker image on a cold host can take significant time.
+- **Docker image pulls**: If a container registry is slow or unreachable, image pulls can hang for
+  the full job timeout. On busy runners, stalled pulls fill all available job slots and prevent new
+  jobs from starting. `prepare_timeout` limits the blast radius by failing these jobs quickly.
 - **Windows Docker executors**: Starting Windows containers is typically slower than Linux containers.
 - **Custom or HPC executors**: Environments with queued resource allocation (for example,
   HPC schedulers) may have variable startup times.
