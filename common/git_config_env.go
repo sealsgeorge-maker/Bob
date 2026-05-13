@@ -62,16 +62,27 @@ func (b *Build) gitCredentialEnvVars(existing spec.Variables) spec.Variables {
 		}
 	}
 
+	// Raw: true is critical here for two reasons:
+	//   1. The helper value contains "$1" (the shell positional parameter passed by git to the helper
+	//      function), which Variables.Expand would otherwise mangle into "" because Variables.value
+	//      treats "1" as a shell special variable and returns empty. The resulting [ "" = "get" ]
+	//      comparison is always false, so the helper would never emit a password and git would fall
+	//      back to a terminal prompt.
+	//   2. The helper value also references ${CI_JOB_TOKEN}; without Raw the expansion would bake the
+	//      literal token into the env var value, leaking it into the job process environment where
+	//      any subprocess could read it via `env`. With Raw, the env var holds the helper definition
+	//      verbatim and the shell resolves ${CI_JOB_TOKEN} at credential-request time from its own
+	//      runtime env.
 	out := make(spec.Variables, 0, len(entries)*2+1)
 	for i, e := range entries {
 		idx := userCount + i
 		out = append(out,
-			spec.Variable{Key: fmt.Sprintf(gitConfigKeyFmt, idx), Value: e[0], Public: true, Internal: true},
-			spec.Variable{Key: fmt.Sprintf(gitConfigValueFmt, idx), Value: e[1], Public: true, Internal: true},
+			spec.Variable{Key: fmt.Sprintf(gitConfigKeyFmt, idx), Value: e[0], Public: true, Internal: true, Raw: true},
+			spec.Variable{Key: fmt.Sprintf(gitConfigValueFmt, idx), Value: e[1], Public: true, Internal: true, Raw: true},
 		)
 	}
 	out = append(out, spec.Variable{
-		Key: gitConfigCountKey, Value: strconv.Itoa(userCount + len(entries)), Public: true, Internal: true,
+		Key: gitConfigCountKey, Value: strconv.Itoa(userCount + len(entries)), Public: true, Internal: true, Raw: true,
 	})
 
 	return out
