@@ -407,15 +407,21 @@ func (p *PsWriter) Variable(variable spec.Variable) {
 			psQuoteVariable(variable.Value),
 		)
 		p.Linef("${%s}=%s", variable.Key, p.resolvePath(variableFile))
+		p.Linef("${env:%s}=${%s}", variable.Key, variable.Key)
 	} else {
 		if p.isTmpFile(variable.Value) {
 			variable.Value = p.cleanPath(variable.Value)
 		}
 
 		p.Linef("${%s}=%s", variable.Key, psQuoteVariable(variable.Value))
+		if variable.Value == "" {
+			// PowerShell removes environment variables when assigned an empty string via ${env:KEY}=${KEY}.
+			// Use SetEnvironmentVariable to reliably propagate an empty value to child processes.
+			p.Linef("[System.Environment]::SetEnvironmentVariable(%s, \"\", \"Process\")", psQuoteVariable(variable.Key))
+		} else {
+			p.Linef("${env:%s}=${%s}", variable.Key, variable.Key)
+		}
 	}
-
-	p.Linef("${env:%s}=${%s}", variable.Key, variable.Key)
 }
 
 func (p *PsWriter) ExportRaw(name, value string) {
