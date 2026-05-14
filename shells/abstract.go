@@ -975,6 +975,20 @@ func (b *AbstractShell) setupTemplateDir(w ShellWriter, build *common.Build, pro
 	// Note: We need to ensure that credConfigFile is rendered into the template with the absolute path!
 	includeExternalGitConfig(w, templateFile, extConfigFile)
 
+	// When FF_GIT_URLS_WITHOUT_TOKENS=true, also expose extConfigFile to every git
+	// invocation in the job process (Runner-managed AND user-script in any CWD) via
+	// GIT_CONFIG_GLOBAL. The seed file we point GIT_CONFIG_GLOBAL at includes the
+	// runner user's existing ~/.gitconfig (so their global config still applies) and
+	// includes extConfigFile (so the credential helper is reachable everywhere, not
+	// just inside the project dir).
+	//
+	// Gated on FF=true because extConfigFile holds no token-bearing content in that
+	// path; in the FF=false legacy path the file embeds token-bearing insteadOf
+	// rewrites and must remain scoped to runner-invoked git via include.path only.
+	if build.IsFeatureFlagOn(featureflags.GitURLsWithoutTokens) {
+		setupGlobalGitConfigSeed(w, extConfigFile)
+	}
+
 	return templateDir, remoteURL, nil
 }
 
