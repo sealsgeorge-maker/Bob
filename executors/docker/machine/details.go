@@ -21,12 +21,26 @@ type machineDetails struct {
 	RetryCount int
 	LastSeen   time.Time
 
-	// targets caches the provider-specific target-location labels extracted
-	// from the runner config at create time so the used/removed metric
-	// emission paths can tag their counters without carrying a
-	// *RunnerConfig reference. Not persisted; rehydrated-from-disk machines
-	// emit empty target_* label values, which is acceptable for the
-	// remove path that runs once per rehydrated machine at shutdown.
+	// targets carries the target-location labels (target_zone,
+	// target_region, target_project, target_architecture,
+	// target_machine_type) attached to gitlab_runner_autoscaling_*
+	// metric emissions. Populated by Inspect-driven reads of the
+	// docker-machine config.json — see targetLabelsFromInspect.
+	//
+	// Two write paths converge here:
+	//   - ensureDetails populates on first observation of a machine
+	//     name. For machines rehydrated on process restart (existing
+	//     VMs discovered via List), config.json already exists and
+	//     yields the labels immediately.
+	//   - createWithGrowthCapacity overwrites after a newly-created
+	//     machine's Create call returns, picking up any post-create
+	//     mutations the driver made (notably regional MIG's
+	//     discovered-zone write-back).
+	//
+	// Cached on the struct so used/removed emissions later in the
+	// lifecycle don't need to re-Inspect or carry a *RunnerConfig
+	// reference. yaml:"-" excludes it from writeDebugInformation's
+	// CSV dump; it isn't state-recovery data — config.json is.
 	targets targetLabels `yaml:"-"`
 
 	lock sync.Mutex
