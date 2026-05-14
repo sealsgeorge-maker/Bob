@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"sort"
+	"strings"
 	"sync"
 	"time"
 
@@ -47,12 +49,13 @@ func (m *FactoriesMap) Register(typeName string, factory Factory) error {
 		m.internal = make(map[string]Factory)
 	}
 
-	_, ok := m.internal[typeName]
+	key := strings.ToLower(typeName)
+	_, ok := m.internal[key]
 	if ok {
 		return fmt.Errorf("adapter %q already registered", typeName)
 	}
 
-	m.internal[typeName] = factory
+	m.internal[key] = factory
 
 	return nil
 }
@@ -61,9 +64,18 @@ func (m *FactoriesMap) Find(typeName string) (Factory, error) {
 	m.lock.Lock()
 	defer m.lock.Unlock()
 
-	factory := m.internal[typeName]
+	factory := m.internal[strings.ToLower(typeName)]
 	if factory == nil {
-		return nil, fmt.Errorf("factory for cache adapter %q was not registered", typeName)
+		registered := make([]string, 0, len(m.internal))
+		for name := range m.internal {
+			registered = append(registered, name)
+		}
+		sort.Strings(registered)
+		return nil, fmt.Errorf(
+			"factory for cache adapter %q was not registered (registered adapters: %s)",
+			typeName,
+			strings.Join(registered, ", "),
+		)
 	}
 
 	return factory, nil
