@@ -38,7 +38,11 @@ The pod consists of the following containers for each `service` defined in the `
     and is not already used by another service container, that alias is used as the container name.
   - If no valid alias is available, the container is named `svc-N`, where `N` is a sequential index starting at `0`.
 
-> The alias-based naming was [introduced](https://gitlab.com/gitlab-org/gitlab-runner/-/merge_requests/4469) in GitLab Runner 17.9.
+{{< history >}}
+
+- Alias-based naming [introduced](https://gitlab.com/gitlab-org/gitlab-runner/-/merge_requests/4469) in GitLab Runner 17.9.
+
+{{< /history >}}
 
 Services and containers run in the same Kubernetes
 pod and share the same localhost address. The following restrictions apply:
