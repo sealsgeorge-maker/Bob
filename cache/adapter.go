@@ -3,9 +3,10 @@ package cache
 import (
 	"context"
 	"fmt"
+	"maps"
 	"net/http"
 	"net/url"
-	"sort"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -66,15 +67,10 @@ func (m *FactoriesMap) Find(typeName string) (Factory, error) {
 
 	factory := m.internal[strings.ToLower(typeName)]
 	if factory == nil {
-		registered := make([]string, 0, len(m.internal))
-		for name := range m.internal {
-			registered = append(registered, name)
-		}
-		sort.Strings(registered)
 		return nil, fmt.Errorf(
 			"factory for cache adapter %q was not registered (registered adapters: %s)",
 			typeName,
-			strings.Join(registered, ", "),
+			strings.Join(slices.Sorted(maps.Keys(m.internal)), ", "),
 		)
 	}
 
