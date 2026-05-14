@@ -3,6 +3,7 @@ package docker
 import (
 	"bufio"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -324,6 +325,63 @@ func newDockerMachineCommand(ctx context.Context, args ...string) *exec.Cmd {
 	cmd.Env = os.Environ()
 
 	return cmd
+}
+
+// Inspect reads <machineDir>/<name>/config.json — the file docker-machine
+// writes during Create — and pulls out the subset of driver state we use
+// for metric labelling. The file format is owned by docker-machine; we
+// use a permissive JSON decode that ignores fields we don't recognise, so
+// adding new driver fields upstream is safe for us.
+//
+// Driver-specific fields (Zone / MachineType / Project) are only filled
+// in for drivers we have an explicit schema for. The current schema set
+// is {"google"}. For any other driver, only DriverName is populated and
+// the rest stay empty — see the MachineInfo docstring for the rationale.
+// Adding a new driver means adding a switch arm here that pulls the
+// driver-specific JSON keys into the corresponding MachineInfo fields.
+//
+// Returns an empty MachineInfo on read or parse failure with the error
+// surfaced for logging. Callers should treat the empty result as "no
+// discoverable info" rather than as a hard error.
+func (m *machineCommand) Inspect(name string) (MachineInfo, error) {
+	path := filepath.Join(getMachineDir(), name, "config.json")
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return MachineInfo{}, fmt.Errorf("reading docker-machine state for %q: %w", name, err)
+	}
+
+	// Permissive shape: only the fields we care about, everything else
+	// gets dropped on the floor by encoding/json. RawDriver is decoded
+	// in a second pass below so we can choose which schema to apply
+	// based on DriverName.
+	var raw struct {
+		DriverName string          `json:"DriverName"`
+		Driver     json.RawMessage `json:"Driver"`
+	}
+	if err := json.Unmarshal(data, &raw); err != nil {
+		return MachineInfo{}, fmt.Errorf("parsing docker-machine state for %q: %w", name, err)
+	}
+
+	info := MachineInfo{DriverName: raw.DriverName}
+
+	switch raw.DriverName {
+	case "google":
+		var googleDriver struct {
+			Zone        string `json:"Zone"`
+			MachineType string `json:"MachineType"`
+			Project     string `json:"Project"`
+		}
+		if len(raw.Driver) > 0 {
+			if err := json.Unmarshal(raw.Driver, &googleDriver); err != nil {
+				return MachineInfo{}, fmt.Errorf("parsing google driver state for %q: %w", name, err)
+			}
+		}
+		info.Zone = googleDriver.Zone
+		info.MachineType = googleDriver.MachineType
+		info.Project = googleDriver.Project
+	}
+
+	return info, nil
 }
 
 func getBaseDir() string {
