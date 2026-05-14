@@ -362,18 +362,18 @@ Make sure to adjust the value to your specific environment requirements.
 
 #### Docker-in-Docker MTU does not inherit from the runner
 
-When you use a `docker:dind` service, the inner `dockerd` does not inherit the MTU
-of the runner's Docker bridge. It defaults to `1500` regardless of the runner's
-configuration. If the runner's bridge MTU is lower than `1500`, large packets
-sent from build containers inside `dind` are dropped at the boundary between
-the inner and outer bridges. Because ICMP `fragmentation needed` replies are
-often filtered along egress paths to CDN-fronted endpoints, the sender does not
-learn to lower its packet size, and connections hang silently. A common symptom
-is `dotnet restore` or `curl "https://api.nuget.org/v3/index.json"` timing out
-from inside `docker build`.
+When you use `docker:dind` as a service, the inner `dockerd` defaults to MTU `1500`,
+regardless of the MTU configured on the runner's Docker bridge. If the runner's
+bridge MTU is lower than `1500`, large packets sent from build containers inside
+dind are silently dropped. Because ICMP `fragmentation needed` replies are often
+filtered in cloud and virtual environments, the sender never learns to lower its
+packet size, and connections hang silently.
 
-To fix this, set `--mtu` explicitly on the `docker:dind` service to a value
-less than or equal to the runner's Docker bridge MTU:
+Symptoms include commands like `dotnet restore` or `curl "https://api.nuget.org/v3/index.json"`
+timing out inside a Docker-in-Docker job, even though the same commands work outside of it.
+
+To fix this, set `--mtu` explicitly on the `docker:dind` service to a value less than
+or equal to the runner's Docker bridge MTU:
 
 ```yaml
 services:
