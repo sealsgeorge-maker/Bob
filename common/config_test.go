@@ -3697,6 +3697,95 @@ func TestConfig_Validate(t *testing.T) {
 	}
 }
 
+func TestConfig_ValidateSpillover(t *testing.T) {
+	mkRunner := func(name string, from ...string) *RunnerConfig {
+		r := &RunnerConfig{Name: name}
+		if len(from) > 0 {
+			r.Spillover = &RunnerSpilloverConfig{From: from}
+		}
+		return r
+	}
+
+	tests := map[string]struct {
+		runners   []*RunnerConfig
+		errSubstr string
+	}{
+		"no spillover anywhere": {
+			runners: []*RunnerConfig{mkRunner("a"), mkRunner("b")},
+		},
+		"simple primary/secondary chain": {
+			runners: []*RunnerConfig{mkRunner("primary"), mkRunner("secondary", "primary")},
+		},
+		"three-tier chain": {
+			runners: []*RunnerConfig{
+				mkRunner("primary"),
+				mkRunner("secondary", "primary"),
+				mkRunner("tertiary", "secondary"),
+			},
+		},
+		"fan-in: one secondary waits on two primaries": {
+			runners: []*RunnerConfig{
+				mkRunner("primary-a"),
+				mkRunner("primary-b"),
+				mkRunner("secondary", "primary-a", "primary-b"),
+			},
+		},
+		"references unknown worker": {
+			runners:   []*RunnerConfig{mkRunner("secondary", "ghost")},
+			errSubstr: `references unknown worker "ghost"`,
+		},
+		"self-reference": {
+			runners:   []*RunnerConfig{mkRunner("a", "a")},
+			errSubstr: "references itself",
+		},
+		"two-node cycle": {
+			runners: []*RunnerConfig{
+				mkRunner("a", "b"),
+				mkRunner("b", "a"),
+			},
+			errSubstr: "spillover cycle detected",
+		},
+		"three-node cycle": {
+			runners: []*RunnerConfig{
+				mkRunner("a", "b"),
+				mkRunner("b", "c"),
+				mkRunner("c", "a"),
+			},
+			errSubstr: "spillover cycle detected",
+		},
+	}
+
+	for name, tc := range tests {
+		t.Run(name, func(t *testing.T) {
+			c := &Config{Runners: tc.runners}
+			err := c.validateSpillover()
+			if tc.errSubstr == "" {
+				assert.NoError(t, err)
+				return
+			}
+			require.Error(t, err)
+			assert.Contains(t, err.Error(), tc.errSubstr)
+		})
+	}
+}
+
+func TestRunnerSpilloverConfig_GetHold(t *testing.T) {
+	tests := map[string]struct {
+		cfg      *RunnerSpilloverConfig
+		expected time.Duration
+	}{
+		"nil receiver":  {cfg: nil, expected: 30 * time.Second},
+		"zero hold":     {cfg: &RunnerSpilloverConfig{}, expected: 30 * time.Second},
+		"negative hold": {cfg: &RunnerSpilloverConfig{Hold: -1}, expected: 30 * time.Second},
+		"explicit set":  {cfg: &RunnerSpilloverConfig{Hold: 90 * time.Second}, expected: 90 * time.Second},
+	}
+	for name, tc := range tests {
+		t.Run(name, func(t *testing.T) {
+			assert.Equal(t, tc.expected, tc.cfg.GetHold())
+		})
+	}
+}
+
 func TestArtifactConfig_GetUploadTimeout(t *testing.T) {
 	tests := []struct {
 		name     string
