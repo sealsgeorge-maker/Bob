@@ -4342,3 +4342,30 @@ func TestSetupExternalConfigFile(t *testing.T) {
 		})
 	}
 }
+
+// TestSetupGlobalGitConfigSeed pins the writes that expose extConfigFile to
+// every git invocation in the job process. The key invariants:
+//
+//   - a fresh seed file is created (RmFile then writes); avoids stale content
+//     from a previous run on a persistent runner.
+//   - the include of $HOME/.gitconfig is written through CommandArgExpand so
+//     the shell expands $HOME at script-runtime (the executor's environment,
+//     not the runner host's).
+//   - the include of extConfigFile is written.
+//   - GIT_CONFIG_GLOBAL is exported pointing at the seed file, so user-script
+//     git in any CWD reads it as its global config.
+func TestSetupGlobalGitConfigSeed(t *testing.T) {
+	w := NewMockShellWriter(t)
+	const extConfigFile = "/tmp/job/.gitlab-runner.ext.conf"
+	const seedFile = "/tmp/job/.gitlab-runner.global.conf"
+
+	mock.InOrder(
+		w.EXPECT().TmpFile(globalGitConfigSeedFile).Return(seedFile).Once(),
+		w.EXPECT().RmFile(seedFile).Once(),
+		w.EXPECT().CommandArgExpand("git", "config", "--file", seedFile, "--add", "include.path", "$HOME/.gitconfig").Once(),
+		w.EXPECT().CommandArgExpand("git", "config", "--file", seedFile, "--add", "include.path", extConfigFile).Once(),
+		w.EXPECT().ExportRaw("GIT_CONFIG_GLOBAL", seedFile).Once(),
+	)
+
+	setupGlobalGitConfigSeed(w, extConfigFile)
+}
