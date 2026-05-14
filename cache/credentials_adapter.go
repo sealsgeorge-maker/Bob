@@ -2,6 +2,9 @@ package cache
 
 import (
 	"fmt"
+	"maps"
+	"slices"
+	"strings"
 	"sync"
 
 	"gitlab.com/gitlab-org/gitlab-runner/cache/cacheconfig"
@@ -32,12 +35,13 @@ func (m *CredentialsFactoriesMap) Register(typeName string, factory CredentialsF
 		m.internal = make(map[string]CredentialsFactory)
 	}
 
-	_, ok := m.internal[typeName]
+	key := strings.ToLower(typeName)
+	_, ok := m.internal[key]
 	if ok {
 		return fmt.Errorf("credentials adapter %q already registered", typeName)
 	}
 
-	m.internal[typeName] = factory
+	m.internal[key] = factory
 
 	return nil
 }
@@ -46,9 +50,13 @@ func (m *CredentialsFactoriesMap) Find(typeName string) (CredentialsFactory, err
 	m.lock.Lock()
 	defer m.lock.Unlock()
 
-	factory := m.internal[typeName]
+	factory := m.internal[strings.ToLower(typeName)]
 	if factory == nil {
-		return nil, fmt.Errorf("factory for credentials adapter %q not registered", typeName)
+		return nil, fmt.Errorf(
+			"factory for credentials adapter %q not registered (registered adapters: %s)",
+			typeName,
+			strings.Join(slices.Sorted(maps.Keys(m.internal)), ", "),
+		)
 	}
 
 	return factory, nil

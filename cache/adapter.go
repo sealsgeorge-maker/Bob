@@ -3,8 +3,11 @@ package cache
 import (
 	"context"
 	"fmt"
+	"maps"
 	"net/http"
 	"net/url"
+	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -47,12 +50,13 @@ func (m *FactoriesMap) Register(typeName string, factory Factory) error {
 		m.internal = make(map[string]Factory)
 	}
 
-	_, ok := m.internal[typeName]
+	key := strings.ToLower(typeName)
+	_, ok := m.internal[key]
 	if ok {
 		return fmt.Errorf("adapter %q already registered", typeName)
 	}
 
-	m.internal[typeName] = factory
+	m.internal[key] = factory
 
 	return nil
 }
@@ -61,9 +65,13 @@ func (m *FactoriesMap) Find(typeName string) (Factory, error) {
 	m.lock.Lock()
 	defer m.lock.Unlock()
 
-	factory := m.internal[typeName]
+	factory := m.internal[strings.ToLower(typeName)]
 	if factory == nil {
-		return nil, fmt.Errorf("factory for cache adapter %q was not registered", typeName)
+		return nil, fmt.Errorf(
+			"factory for cache adapter %q was not registered (registered adapters: %s)",
+			typeName,
+			strings.Join(slices.Sorted(maps.Keys(m.internal)), ", "),
+		)
 	}
 
 	return factory, nil
