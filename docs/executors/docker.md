@@ -360,17 +360,6 @@ Make sure to adjust the value to your specific environment requirements.
       FF_NETWORK_PER_BUILD = true
 ```
 
-##### Overriding hte MTU for a service
-
-Sometimes services require a different MTU in order for them to work as expected.
-For docker in docker (DIND) you can pass the `--mtu` command to overwrite the MTU for a service:
-
-```yaml
-services:
-  - name: docker:29.4.3-dind
-    command: ["--mtu=1360"]
-```
-
 ## Restrict Docker images and services
 
 To restrict Docker images and services, specify a wildcard pattern in the `allowed_images` and `allowed_services` parameters. For more details on syntax, see [doublestar documentation](https://github.com/bmatcuk/doublestar).
