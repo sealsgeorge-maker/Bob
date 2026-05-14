@@ -190,6 +190,13 @@ func (m *testMachine) Credentials(ctx context.Context, name string) (dc docker.C
 	return
 }
 
+// Inspect returns an empty MachineInfo by default. Tests that need to
+// exercise the target-label discovery path should swap in a mock that
+// returns a populated MachineInfo.
+func (m *testMachine) Inspect(name string) (docker.MachineInfo, error) {
+	return docker.MachineInfo{}, nil
+}
+
 func countIdleMachines(p *machineProvider) (count int) {
 	p.lock.RLock()
 	defer p.lock.RUnlock()
