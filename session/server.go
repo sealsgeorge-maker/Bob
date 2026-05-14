@@ -15,7 +15,7 @@ import (
 )
 
 var (
-	ErrInvalidURL = errors.New("url not valid, scheme defined")
+	ErrInvalidURL = errors.New("invalid URL: scheme already defined")
 )
 
 type sessionFinderFn func(url string) *Session
@@ -80,6 +80,7 @@ func NewServer(
 
 	err = server.setAdvertiseAddress()
 	if err != nil {
+		listener.Close()
 		return nil, err
 	}
 
