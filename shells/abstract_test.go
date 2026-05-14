@@ -3849,6 +3849,7 @@ func expectSetupTemplate(shellWriter *MockShellWriter, dir string, withCredHelpe
 	config := path.Join(templateDir, "config")
 	tmpDir := "git-temp-dir"
 	extConfig := path.Join(tmpDir, "some-gitlab-runner.external.conf")
+	seedConfig := path.Join(tmpDir, "some-gitlab-runner.global.conf")
 
 	calls := []*mock.Call{
 		shellWriter.EXPECT().MkTmpDir("git-template").Return(templateDir).Once(),
@@ -3869,9 +3870,30 @@ func expectSetupTemplate(shellWriter *MockShellWriter, dir string, withCredHelpe
 		expectIncludeExternalGitConfig(shellWriter, config, extConfig)...,
 	)
 
+	if withCredHelper {
+		calls = append(calls, expectSetupGlobalGitConfigSeed(shellWriter, seedConfig, extConfig)...)
+	}
+
 	mock.InOrder(calls...)
 
 	return templateDir, calls
+}
+
+// expectSetupGlobalGitConfigSeed pins the per-job seed file we point
+// GIT_CONFIG_GLOBAL at when FF_GIT_URLS_WITHOUT_TOKENS=true. The seed file
+// holds only include directives: one for the runner user's existing
+// ~/.gitconfig (resolved at script-runtime via $HOME, which CommandArgExpand
+// preserves through double-quote escaping) and one for the per-job
+// extConfigFile. Exporting GIT_CONFIG_GLOBAL is what makes the credential
+// helper reachable to user-script git invocations in any CWD.
+func expectSetupGlobalGitConfigSeed(w *MockShellWriter, seedFile, extConfigFile string) []*mock.Call {
+	return []*mock.Call{
+		w.EXPECT().TmpFile(globalGitConfigSeedFile).Return(seedFile).Once(),
+		w.EXPECT().RmFile(seedFile).Once(),
+		w.EXPECT().CommandArgExpand("git", "config", "--file", seedFile, "--add", "include.path", "$HOME/.gitconfig").Once(),
+		w.EXPECT().CommandArgExpand("git", "config", "--file", seedFile, "--add", "include.path", extConfigFile).Once(),
+		w.EXPECT().ExportRaw("GIT_CONFIG_GLOBAL", seedFile).Once(),
+	}
 }
 
 func expectIncludeExternalGitConfig(w *MockShellWriter, target, toInclude string) []*mock.Call {
