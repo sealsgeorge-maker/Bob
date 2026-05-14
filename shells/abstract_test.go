@@ -3429,6 +3429,9 @@ func TestAbstractShell_writeCleanupScript(t *testing.T) {
 					mockShellWriter.On("TmpFile", externalGitConfigFile).Return("some-ext-conf").Once()
 					mockShellWriter.On("RmFile", "some-ext-conf").Once()
 
+					mockShellWriter.On("TmpFile", globalGitConfigSeedFile).Return("some-global-seed").Once()
+					mockShellWriter.On("RmFile", "some-global-seed").Once()
+
 					mockShellWriter.On("TmpFile", testVar1).Return(testPath1).Once()
 					mockShellWriter.On("RmFile", testPath1).Once()
 					mockShellWriter.On("TmpFile", testVar3).Return(testPath3).Once()
@@ -3719,6 +3722,7 @@ func expectSetupTemplate(shellWriter *MockShellWriter, dir string, withCredHelpe
 	config := path.Join(templateDir, "config")
 	tmpDir := "git-temp-dir"
 	extConfig := path.Join(tmpDir, "some-gitlab-runner.external.conf")
+	seedConfig := path.Join(tmpDir, "some-gitlab-runner.global.conf")
 
 	calls := []*mock.Call{
 		shellWriter.EXPECT().MkTmpDir("git-template").Return(templateDir).Once(),
@@ -3739,9 +3743,30 @@ func expectSetupTemplate(shellWriter *MockShellWriter, dir string, withCredHelpe
 		expectIncludeExternalGitConfig(shellWriter, config, extConfig)...,
 	)
 
+	if withCredHelper {
+		calls = append(calls, expectSetupGlobalGitConfigSeed(shellWriter, seedConfig, extConfig)...)
+	}
+
 	mock.InOrder(calls...)
 
 	return templateDir, calls
+}
+
+// expectSetupGlobalGitConfigSeed pins the per-job seed file we point
+// GIT_CONFIG_GLOBAL at when FF_GIT_URLS_WITHOUT_TOKENS=true. The seed file
+// holds only include directives: one for the runner user's existing
+// ~/.gitconfig (resolved at script-runtime via $HOME, which CommandArgExpand
+// preserves through double-quote escaping) and one for the per-job
+// extConfigFile. Exporting GIT_CONFIG_GLOBAL is what makes the credential
+// helper reachable to user-script git invocations in any CWD.
+func expectSetupGlobalGitConfigSeed(w *MockShellWriter, seedFile, extConfigFile string) []*mock.Call {
+	return []*mock.Call{
+		w.EXPECT().TmpFile(globalGitConfigSeedFile).Return(seedFile).Once(),
+		w.EXPECT().RmFile(seedFile).Once(),
+		w.EXPECT().CommandArgExpand("git", "config", "--file", seedFile, "--add", "include.path", "$HOME/.gitconfig").Once(),
+		w.EXPECT().CommandArgExpand("git", "config", "--file", seedFile, "--add", "include.path", extConfigFile).Once(),
+		w.EXPECT().ExportRaw("GIT_CONFIG_GLOBAL", seedFile).Once(),
+	}
 }
 
 func expectIncludeExternalGitConfig(w *MockShellWriter, target, toInclude string) []*mock.Call {
@@ -3923,6 +3948,9 @@ func TestAbstractShell_writeGitCleanup(t *testing.T) {
 
 								sw.EXPECT().TmpFile(externalGitConfigFile).Return("some-ext-conf").Once()
 								sw.EXPECT().RmFile("some-ext-conf").Once()
+
+								sw.EXPECT().TmpFile(globalGitConfigSeedFile).Return("some-global-seed").Once()
+								sw.EXPECT().RmFile("some-global-seed").Once()
 
 								sw.EXPECT().TmpFile("gitlab_runner_env").Return("someRunnerEnv").Once()
 								sw.EXPECT().RmFile("someRunnerEnv").Once()
@@ -4378,4 +4406,31 @@ func TestSetupExternalConfigFile(t *testing.T) {
 			}
 		})
 	}
+}
+
+// TestSetupGlobalGitConfigSeed pins the writes that expose extConfigFile to
+// every git invocation in the job process. The key invariants:
+//
+//   - a fresh seed file is created (RmFile then writes); avoids stale content
+//     from a previous run on a persistent runner.
+//   - the include of $HOME/.gitconfig is written through CommandArgExpand so
+//     the shell expands $HOME at script-runtime (the executor's environment,
+//     not the runner host's).
+//   - the include of extConfigFile is written.
+//   - GIT_CONFIG_GLOBAL is exported pointing at the seed file, so user-script
+//     git in any CWD reads it as its global config.
+func TestSetupGlobalGitConfigSeed(t *testing.T) {
+	w := NewMockShellWriter(t)
+	const extConfigFile = "/tmp/job/.gitlab-runner.ext.conf"
+	const seedFile = "/tmp/job/.gitlab-runner.global.conf"
+
+	mock.InOrder(
+		w.EXPECT().TmpFile(globalGitConfigSeedFile).Return(seedFile).Once(),
+		w.EXPECT().RmFile(seedFile).Once(),
+		w.EXPECT().CommandArgExpand("git", "config", "--file", seedFile, "--add", "include.path", "$HOME/.gitconfig").Once(),
+		w.EXPECT().CommandArgExpand("git", "config", "--file", seedFile, "--add", "include.path", extConfigFile).Once(),
+		w.EXPECT().ExportRaw("GIT_CONFIG_GLOBAL", seedFile).Once(),
+	)
+
+	setupGlobalGitConfigSeed(w, extConfigFile)
 }
