@@ -3405,6 +3405,9 @@ func TestAbstractShell_writeCleanupScript(t *testing.T) {
 					mockShellWriter.On("TmpFile", externalGitConfigFile).Return("some-ext-conf").Once()
 					mockShellWriter.On("RmFile", "some-ext-conf").Once()
 
+					mockShellWriter.On("TmpFile", globalGitConfigSeedFile).Return("some-global-seed").Once()
+					mockShellWriter.On("RmFile", "some-global-seed").Once()
+
 					mockShellWriter.On("TmpFile", testVar1).Return(testPath1).Once()
 					mockShellWriter.On("RmFile", testPath1).Once()
 					mockShellWriter.On("TmpFile", testVar3).Return(testPath3).Once()
@@ -3921,6 +3924,9 @@ func TestAbstractShell_writeGitCleanup(t *testing.T) {
 
 								sw.EXPECT().TmpFile(externalGitConfigFile).Return("some-ext-conf").Once()
 								sw.EXPECT().RmFile("some-ext-conf").Once()
+
+								sw.EXPECT().TmpFile(globalGitConfigSeedFile).Return("some-global-seed").Once()
+								sw.EXPECT().RmFile("some-global-seed").Once()
 
 								sw.EXPECT().TmpFile("gitlab_runner_env").Return("someRunnerEnv").Once()
 								sw.EXPECT().RmFile("someRunnerEnv").Once()

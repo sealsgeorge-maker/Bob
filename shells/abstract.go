@@ -1732,6 +1732,7 @@ func (b *AbstractShell) writeCleanupScript(_ context.Context, w ShellWriter, inf
 	w.RmFile(w.TmpFile(gitlabEnvFileName))
 	w.RmFile(w.TmpFile("masking.db"))
 	w.RmFile(w.TmpFile(externalGitConfigFile))
+	w.RmFile(w.TmpFile(globalGitConfigSeedFile))
 
 	for _, variable := range info.Build.GetAllVariables() {
 		if !variable.File {
