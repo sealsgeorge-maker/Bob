@@ -369,7 +369,7 @@ sent from build containers inside `dind` are dropped at the boundary between
 the inner and outer bridges. Because ICMP `fragmentation needed` replies are
 often filtered along egress paths to CDN-fronted endpoints, the sender does not
 learn to lower its packet size, and connections hang silently. A common symptom
-is `dotnet restore` or `curl https://api.nuget.org/v3/index.json` timing out
+is `dotnet restore` or `curl "https://api.nuget.org/v3/index.json"` timing out
 from inside `docker build`.
 
 To fix this, set `--mtu` explicitly on the `docker:dind` service to a value
