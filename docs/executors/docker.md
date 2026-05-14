@@ -360,6 +360,31 @@ Make sure to adjust the value to your specific environment requirements.
       FF_NETWORK_PER_BUILD = true
 ```
 
+#### Docker-in-Docker MTU does not inherit from the runner
+
+When you use a `docker:dind` service, the inner `dockerd` does not inherit the MTU
+of the runner's Docker bridge. It defaults to `1500` regardless of the runner's
+configuration. If the runner's bridge MTU is lower than `1500`, large packets
+sent from build containers inside `dind` are dropped at the boundary between
+the inner and outer bridges. Because ICMP `fragmentation needed` replies are
+often filtered along egress paths to CDN-fronted endpoints, the sender does not
+learn to lower its packet size, and connections hang silently. A common symptom
+is `dotnet restore` or `curl https://api.nuget.org/v3/index.json` timing out
+from inside `docker build`.
+
+To fix this, set `--mtu` explicitly on the `docker:dind` service to a value
+less than or equal to the runner's Docker bridge MTU:
+
+```yaml
+services:
+  - name: docker:dind
+    command: ["--mtu=1360"]
+```
+
+If you do not know the runner's bridge MTU, `1360` is a safe value for most
+environments. Omitting the `--mtu` flag, or setting it to a value greater than
+the runner's bridge MTU, causes the hang.
+
 ## Restrict Docker images and services
 
 To restrict Docker images and services, specify a wildcard pattern in the `allowed_images` and `allowed_services` parameters. For more details on syntax, see [doublestar documentation](https://github.com/bmatcuk/doublestar).
