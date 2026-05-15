@@ -62,7 +62,6 @@ code_quality:
     - .go-cache
   image: $RUNNER_LINTERS_IMAGE
   needs: []
-  allow_failure: true
   variables:
     REPORT_FILE: gl-code-quality-report.json
     LINT_FLAGS: "--color=never --timeout=15m"
