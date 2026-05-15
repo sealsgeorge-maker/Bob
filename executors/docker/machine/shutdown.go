@@ -18,11 +18,12 @@ func (m *machineProvider) Init() {
 // With default concurrency of 3 and typical machine removal time, this allows draining ~15 machines.
 const minRecommendedDrainTimeout = 5 * time.Minute
 
-// inFlightRemovalPollInterval is how often drain re-checks whether an
-// async finalizeRemoval (spawned by an earlier m.remove call) has
-// finished removing the machine from m.details. The map delete is the
-// only completion signal we have on the goroutine.
-const inFlightRemovalPollInterval = 200 * time.Millisecond
+// transientStatePollInterval is how often drain re-checks a machine's
+// state field (and the m.details map for the entry's continued
+// presence) while waiting out a transient operation on that machine.
+// Used for waiting on in-flight Creating / Acquired / Removing states
+// to settle before drain takes its own action.
+const transientStatePollInterval = 200 * time.Millisecond
 
 func (m *machineProvider) Shutdown(ctx context.Context, config *common.Config) {
 	logger := logrus.WithField("executor", m.name)
@@ -121,30 +122,41 @@ func (m *machineProvider) drainMachineWithRetry(
 	machineLogger := logger.WithField("machine", details.Name)
 	maxRetries := config.GetMaxRetries()
 
-	details.Lock()
-	if details.State == machineStateRemoving {
-		details.Unlock()
-		// Another path (typically `Release()` for a MaxBuilds-reached
-		// build that finished during shutdown, or the idle-pool
-		// scale-down loop) already called m.remove on this machine.
-		// m.remove sets state=Removing and spawns finalizeRemoval as
-		// a goroutine which runs the actual docker-machine rm; the
-		// goroutine deletes the entry from m.details once the cloud
-		// VM is gone. We have no other handle on it.
-		//
-		// Previously we returned true here without waiting, on the
-		// assumption that the in-flight removal would complete on
-		// its own. It often doesn't: when the runner exits a few ms
-		// later (drain loop returns → Shutdown returns → process
-		// exit), the goroutine is killed mid-rm and the cloud VM
-		// leaks. With MaxBuilds=1 every just-finished build hits
-		// this path, so a rollout during a busy pipeline can leak
-		// ~one VM per concurrent build.
-		//
-		// Wait for the in-flight removal to actually complete (the
-		// map delete is the signal) or for ctx to expire.
-		return m.waitForInFlightRemoval(ctx, details, machineLogger)
+	// Before issuing our own remove, wait out any operation already in
+	// flight on this machine that drain can't safely race with:
+	//
+	//   - Creating: docker-machine create is mid-flight. Driver state on
+	//     disk is incomplete — notably, the regional MIG path writes
+	//     ResolvedZone in syncDriverStateFromInstance post-create. If we
+	//     issue ForceRemove here, the rm subprocess reads stale Driver
+	//     state and constructs a delete URL with the wrong zone — GCP
+	//     rejects it, docker-machine rm --force swallows the error, and
+	//     the cloud VM is left running.
+	//
+	//   - Removing: m.remove was already called (typically by Release()
+	//     for a MaxBuilds-reached build, or the idle-pool scale-down
+	//     loop) and finalizeRemoval is running as a goroutine. We have
+	//     no other handle on it; wait for the goroutine to delete the
+	//     entry from m.details.
+	//
+	// Idle / Used / Acquired fall through to the normal drain path —
+	// drain controls the lifecycle from this point, no race risk.
+	if !m.waitForDrainableState(ctx, details, machineLogger) {
+		return false
 	}
+
+	// The entry may have been cleared from m.details during the wait —
+	// the in-flight removal finished, or the create failed and got
+	// cleaned up. Nothing left to do.
+	m.lock.RLock()
+	_, stillTracked := m.details[details.Name]
+	m.lock.RUnlock()
+	if !stillTracked {
+		machineLogger.Info("Machine drained by in-flight operation")
+		return true
+	}
+
+	details.Lock()
 	details.State = machineStateRemoving
 	details.Reason = "shutdown drain"
 	details.Unlock()
@@ -177,25 +189,42 @@ func (m *machineProvider) drainMachineWithRetry(
 	return false
 }
 
-// waitForInFlightRemoval blocks until an earlier m.remove call's
-// finalizeRemoval goroutine has finished removing details.Name from
-// m.details (the only externally visible completion signal), or until
-// ctx expires.
+// waitForDrainableState blocks until details is no longer in a state
+// that has an in-flight operation drain can't safely race with —
+// specifically Creating (docker-machine create still running, Driver
+// state on disk incomplete) or Removing (another path already spawned
+// finalizeRemoval). Idle / Used / Acquired are fine to drain directly.
 //
-// Returns true once the entry is gone (the cloud VM was actually
-// removed by the in-flight goroutine), false on timeout (we don't know
-// whether the cloud VM is gone — drain summary counts it as failed so
-// the operator sees the leak).
+// Returns true once the entry has left the in-flight states (and may
+// have been cleared from m.details entirely, in the Removing case).
+// Returns false if ctx expires first; drain summary then counts the
+// machine as failed so the operator sees the leak.
 //
-// Doesn't increment totalActions: finalizeRemoval already does on its
-// happy path, and on timeout the increment would be misleading.
-func (m *machineProvider) waitForInFlightRemoval(
+// No metric emitted here. If we fall through to the normal drain path,
+// that path emits `removed` on success. If the entry was cleared by an
+// in-flight finalizeRemoval, that goroutine already emitted `removed`.
+// No double-count either way.
+func (m *machineProvider) waitForDrainableState(
 	ctx context.Context,
 	details *machineDetails,
 	logger *logrus.Entry,
 ) bool {
-	logger.Info("Waiting for in-flight machine removal to complete")
-	ticker := time.NewTicker(inFlightRemovalPollInterval)
+	isTransient := func(s machineState) bool {
+		return s == machineStateCreating || s == machineStateRemoving
+	}
+
+	details.Lock()
+	startState := details.State
+	details.Unlock()
+
+	if !isTransient(startState) {
+		return true
+	}
+
+	logger.WithField("state", startState).
+		Info("Waiting for in-flight operation to settle before draining machine")
+
+	ticker := time.NewTicker(transientStatePollInterval)
 	defer ticker.Stop()
 
 	for {
@@ -203,13 +232,20 @@ func (m *machineProvider) waitForInFlightRemoval(
 		_, stillTracked := m.details[details.Name]
 		m.lock.RUnlock()
 		if !stillTracked {
-			logger.Info("In-flight machine removal completed")
+			return true
+		}
+
+		details.Lock()
+		state := details.State
+		details.Unlock()
+		if !isTransient(state) {
 			return true
 		}
 
 		select {
 		case <-ctx.Done():
-			logger.Warn("In-flight machine removal did not complete before shutdown timeout; cloud VM may still exist")
+			logger.WithField("state", state).
+				Warn("In-flight operation did not settle before shutdown timeout; cloud VM may still exist")
 			return false
 		case <-ticker.C:
 		}
