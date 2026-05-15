@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"sync"
 	"time"
 
@@ -13,6 +14,105 @@ import (
 	"gitlab.com/gitlab-org/gitlab-runner/common"
 	"gitlab.com/gitlab-org/gitlab-runner/helpers/docker"
 )
+
+// targetLabelNames is the fixed schema of dynamic labels attached to the
+// gitlab_runner_autoscaling_actions_total counter. Values are read off
+// the docker-machine state file (config.json) via Machine.Inspect — see
+// targetLabelsFromInspect. There is intentionally no operator config knob
+// for these: the values reflect what was actually provisioned (or, on
+// creation-failed paths, what was attempted), so any operator-supplied
+// static defaults would just be a drift risk.
+var targetLabelNames = []string{
+	"target_zone",
+	"target_region",
+	"target_project",
+	"target_architecture",
+	"target_machine_type",
+}
+
+// targetLabels holds the values for targetLabelNames in the same order.
+// Cached on machineDetails so used / removed emissions later in the
+// lifecycle don't need to re-Inspect.
+type targetLabels struct {
+	zone, region, project, architecture, machineType string
+}
+
+// targetLabelsFromInspect builds the metric-label set from the docker-
+// machine state file. Source of truth for everything: a regional MIG's
+// discovered zone, the project from the Driver struct, the actual
+// machine type the cloud returned.
+//
+// For the `creation-failed` path the file may reflect *attempted* values
+// (the configured zone / machine type before the cloud rejected the
+// request) rather than what was placed. That's still useful — it tells us
+// "an attempt against this (zone, machine_type) failed", which is exactly
+// the question stockout investigations are trying to answer.
+//
+// Gated on the google driver. The zone-region derivation and the family-
+// prefix architecture lookup are both GCE-specific; for any other driver
+// we'd be guessing. Inspect already refuses to populate driver-specific
+// fields for non-google drivers, so this second gate is defence in
+// depth against hand-constructed MachineInfo values (mostly: tests).
+// Empty fields produce empty Prometheus label values, which is valid.
+func targetLabelsFromInspect(info docker.MachineInfo) targetLabels {
+	if info.DriverName != "google" {
+		return targetLabels{}
+	}
+	out := targetLabels{
+		zone:         info.Zone,
+		project:      info.Project,
+		machineType:  info.MachineType,
+		architecture: architectureFromGCPMachineType(info.MachineType),
+	}
+	// GCE zones are `<region>-<letter>`; strip the trailing `-X` when
+	// there's something plausible to strip, otherwise leave region empty.
+	if i := strings.LastIndex(info.Zone, "-"); i > 0 {
+		out.region = info.Zone[:i]
+	}
+	return out
+}
+
+// gcpFamilyArchitecture maps a GCE machine-type family (the segment before
+// the first "-") to its CPU architecture. Missing keys map to "" which is
+// the desired fallback. Add new families as they enter our fleet; unknown
+// families silently mislabelled is the failure mode we're avoiding here.
+var gcpFamilyArchitecture = map[string]string{
+	"t2a": "arm64",
+	"c4a": "arm64",
+	"n1":  "amd64",
+	"n2":  "amd64",
+	"n2d": "amd64",
+	"n4":  "amd64",
+	"c2":  "amd64",
+	"c2d": "amd64",
+	"c3":  "amd64",
+	"c3d": "amd64",
+	"c4":  "amd64",
+	"e2":  "amd64",
+}
+
+// architectureFromGCPMachineType maps a GCE machine-type identifier to its
+// CPU architecture by family prefix (everything before the first "-").
+// Returns "" for unrecognised families so callers can choose to fall back
+// to a configured value rather than emit a silently-wrong label. Strictly
+// GCE-scoped; other clouds need their own equivalent if/when Inspect
+// grows to cover them.
+func architectureFromGCPMachineType(machineType string) string {
+	family, _, _ := strings.Cut(machineType, "-")
+	return gcpFamilyArchitecture[family]
+}
+
+// values returns the label values in targetLabelNames order.
+func (t targetLabels) values() []string {
+	return []string{t.zone, t.region, t.project, t.architecture, t.machineType}
+}
+
+// actionLabels combines the action value with cached target labels to
+// produce the full label-values slice for WithLabelValues, in the order
+// matching newMachineProvider's CounterVec schema.
+func actionLabels(action string, t targetLabels) []string {
+	return append([]string{action}, t.values()...)
+}
 
 type machineProvider struct {
 	name        string
@@ -46,20 +146,46 @@ func (m *machineProvider) machineDetails(name string, acquire bool) *machineDeta
 
 func (m *machineProvider) ensureDetails(name string) *machineDetails {
 	m.lock.Lock()
-	defer m.lock.Unlock()
+	if details, ok := m.details[name]; ok {
+		m.lock.Unlock()
+		return details
+	}
 
-	details, ok := m.details[name]
-	if !ok {
-		now := time.Now()
-		details = &machineDetails{
-			Name:      name,
-			Created:   now,
-			Used:      now,
-			LastSeen:  now,
-			UsedCount: 1, // any machine that we find we mark as already used
-			State:     machineStateIdle,
-		}
-		m.details[name] = details
+	now := time.Now()
+	details := &machineDetails{
+		Name:      name,
+		Created:   now,
+		Used:      now,
+		LastSeen:  now,
+		UsedCount: 1, // any machine that we find we mark as already used
+		State:     machineStateIdle,
+	}
+	m.details[name] = details
+	m.lock.Unlock()
+
+	// Populate target labels for rehydrated machines from the on-disk
+	// docker-machine state. Two paths land here:
+	//
+	//   - The create() flow calls ensureDetails before the docker-machine
+	//     subprocess has written config.json. Inspect fails silently and
+	//     details.targets stays empty for now; createWithGrowthCapacity
+	//     populates it once Create returns.
+	//
+	//   - On a fresh runner-process startup, loadMachines lists existing
+	//     VMs via the on-disk machineDir layout. For those, config.json
+	//     already exists with the full Driver state — Inspect returns
+	//     populated info and we get correct target_* labels on their
+	//     subsequent `used` / `removed` emissions.
+	//
+	// File I/O happens after we drop the provider-wide lock to keep
+	// concurrent Acquire calls unblocked. The brief window where another
+	// goroutine could see the new entry with empty targets is acceptable:
+	// metrics emitted in that window have empty labels, which is the same
+	// behaviour as before this change.
+	if info, err := m.machine.Inspect(name); err == nil {
+		details.Lock()
+		details.targets = targetLabelsFromInspect(info)
+		details.Unlock()
 	}
 
 	return details
@@ -92,6 +218,10 @@ func (m *machineProvider) create(config *common.RunnerConfig, state machineState
 	details.UsedCount = 0
 	details.RetryCount = 0
 	details.LastSeen = time.Now()
+	// details.targets is populated post-Create via Inspect — see
+	// createWithGrowthCapacity. We deliberately don't seed it from
+	// config here: every value should reflect on-disk reality, not
+	// operator intent.
 	details.Unlock()
 	errCh := make(chan error, 1)
 
@@ -128,11 +258,30 @@ func (m *machineProvider) createWithGrowthCapacity(
 	}
 
 	err := m.machine.Create(ctx, config.Machine.MachineDriver, details.Name, opts...)
+
+	// Inspect post-Create regardless of outcome. libmachine's Create
+	// flow saves the host state file both before the driver's create
+	// runs (so PreCreateCheck values get persisted) and on failure, so
+	// on a failed Create we still get a config.json reflecting the
+	// attempt. That gives the `creation-failed` counter dimensional
+	// labels too — useful for "which (zone, machine_type) is stocked
+	// out right now". Inspect itself is best-effort: missing or
+	// malformed state leaves targets empty, the counter still gets
+	// emitted, just with empty label values.
+	if info, inspectErr := m.machine.Inspect(details.Name); inspectErr == nil {
+		details.Lock()
+		details.targets = targetLabelsFromInspect(info)
+		details.Unlock()
+	} else {
+		logger.WithError(inspectErr).
+			Debugln("Could not inspect docker-machine state; emitting metric with empty target labels")
+	}
+
 	if err != nil {
 		logger.WithField("time", time.Since(started)).
 			WithError(err).
 			Errorln("Machine creation failed")
-		m.totalActions.WithLabelValues("creation-failed").Inc()
+		m.totalActions.WithLabelValues(actionLabels("creation-failed", details.targets)...).Inc()
 		m.failedCreationHistogram.Observe(time.Since(started).Seconds())
 		_ = m.remove(details.Name, "Failed to create")
 	} else {
@@ -148,7 +297,7 @@ func (m *machineProvider) createWithGrowthCapacity(
 			WithField("retries", retryCount).
 			Infoln("Machine created")
 
-		m.totalActions.WithLabelValues("created").Inc()
+		m.totalActions.WithLabelValues(actionLabels("created", details.targets)...).Inc()
 		m.creationHistogram.Observe(creationTime.Seconds())
 
 		// Signal that a new machine is available. When there's contention, there's no guarantee between the
@@ -350,7 +499,7 @@ func (m *machineProvider) finalizeRemoval(details *machineDetails) {
 		WithField("retries", retryCount).
 		Infoln("Machine removed")
 
-	m.totalActions.WithLabelValues("removed").Inc()
+	m.totalActions.WithLabelValues(actionLabels("removed", details.targets)...).Inc()
 }
 
 func (m *machineProvider) remove(machineName string, reason ...interface{}) error {
@@ -579,7 +728,7 @@ func (m *machineProvider) Use(
 	details.UsedCount++
 	details.Unlock()
 
-	m.totalActions.WithLabelValues("used").Inc()
+	m.totalActions.WithLabelValues(actionLabels("used", details.targets)...).Inc()
 	return
 }
 
@@ -668,12 +817,12 @@ func newMachineProvider(provider common.ExecutorProvider) *machineProvider {
 					"executor": name,
 				},
 			},
-			[]string{"action"},
+			append([]string{"action"}, targetLabelNames...),
 		),
 		currentStatesDesc: prometheus.NewDesc(
 			"gitlab_runner_autoscaling_machine_states",
 			"The current number of machines per state in this provider.",
-			[]string{"state"},
+			append([]string{"state"}, targetLabelNames...),
 			prometheus.Labels{
 				"executor": name,
 			},

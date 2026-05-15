@@ -117,6 +117,133 @@ var dockerMachineCommandTests = map[string]struct {
 	},
 }
 
+func TestInspect(t *testing.T) {
+	// writeConfig drops a config.json file in the per-machine state dir
+	// like docker-machine would.
+	writeConfig := func(t *testing.T, name, content string) {
+		t.Helper()
+		dir := filepath.Join(getMachineDir(), name)
+		require.NoError(t, os.MkdirAll(dir, 0o755))
+		require.NoError(t, os.WriteFile(filepath.Join(dir, "config.json"), []byte(content), 0o644))
+	}
+
+	guardMachineOperationTest(t, "google driver populates Zone / MachineType / Project", func(t *testing.T) {
+		writeConfig(t, "m1", `{
+			"DriverName": "google",
+			"Driver": {
+				"Zone": "us-east1-c",
+				"MachineType": "n2d-standard-4",
+				"Project": "gitlab-r-saas-l-m-amd64-1",
+				"SomeOtherField": "ignored"
+			}
+		}`)
+
+		mc := NewMachineCommand()
+		info, err := mc.Inspect("m1")
+		require.NoError(t, err)
+		assert.Equal(t, MachineInfo{
+			DriverName:  "google",
+			Zone:        "us-east1-c",
+			MachineType: "n2d-standard-4",
+			Project:     "gitlab-r-saas-l-m-amd64-1",
+		}, info)
+	})
+
+	guardMachineOperationTest(t, "non-google driver returns only DriverName", func(t *testing.T) {
+		// Even though Zone / MachineType are physically present in the
+		// file, Inspect must NOT surface them — the consumer's GCE-style
+		// heuristics would produce nonsense for AWS-style values.
+		writeConfig(t, "m2", `{
+			"DriverName": "amazonec2",
+			"Driver": {
+				"Zone": "us-east-1a",
+				"MachineType": "m5.large",
+				"Project": "should-not-leak"
+			}
+		}`)
+
+		mc := NewMachineCommand()
+		info, err := mc.Inspect("m2")
+		require.NoError(t, err)
+		assert.Equal(t, MachineInfo{DriverName: "amazonec2"}, info)
+	})
+
+	guardMachineOperationTest(t, "missing config file returns error", func(t *testing.T) {
+		mc := NewMachineCommand()
+		_, err := mc.Inspect("does-not-exist")
+		require.Error(t, err)
+	})
+
+	guardMachineOperationTest(t, "malformed JSON returns error", func(t *testing.T) {
+		writeConfig(t, "m3", `{not json`)
+
+		mc := NewMachineCommand()
+		_, err := mc.Inspect("m3")
+		require.Error(t, err)
+	})
+
+	guardMachineOperationTest(t, "google ResolvedZone / ResolvedMachineType take precedence", func(t *testing.T) {
+		// docker-machine!168's post-create discovery writes
+		// ResolvedZone / ResolvedMachineType after a MIG-mode create,
+		// because the MIG (or Flex policy) owns placement and the
+		// operator's flag values are ignored. Inspect must surface the
+		// resolved values when present.
+		writeConfig(t, "mig-resolved", `{
+			"DriverName": "google",
+			"Driver": {
+				"Zone": "us-central1-a",
+				"MachineType": "n1-standard-1",
+				"Project": "iwiedler-x",
+				"ResolvedZone": "us-east1-c",
+				"ResolvedMachineType": "n2-standard-2"
+			}
+		}`)
+		mc := NewMachineCommand()
+		info, err := mc.Inspect("mig-resolved")
+		require.NoError(t, err)
+		assert.Equal(t, MachineInfo{
+			DriverName:  "google",
+			Zone:        "us-east1-c",
+			MachineType: "n2-standard-2",
+			Project:     "iwiedler-x",
+		}, info, "ResolvedZone and ResolvedMachineType must override the operator-intent fields")
+	})
+
+	guardMachineOperationTest(t, "google falls back to Zone / MachineType when Resolved fields absent", func(t *testing.T) {
+		// Non-MIG callers never populate Resolved*; Inspect must keep
+		// returning the operator-intent values unchanged.
+		writeConfig(t, "non-mig", `{
+			"DriverName": "google",
+			"Driver": {
+				"Zone": "us-east1-b",
+				"MachineType": "n2d-standard-4",
+				"Project": "p"
+			}
+		}`)
+		mc := NewMachineCommand()
+		info, err := mc.Inspect("non-mig")
+		require.NoError(t, err)
+		assert.Equal(t, MachineInfo{
+			DriverName:  "google",
+			Zone:        "us-east1-b",
+			MachineType: "n2d-standard-4",
+			Project:     "p",
+		}, info)
+	})
+
+	guardMachineOperationTest(t, "missing Driver subobject leaves driver fields empty", func(t *testing.T) {
+		// libmachine writes the file early in the create flow; a very
+		// stale or pre-PreCreate state might lack the Driver block.
+		// Must not error — just no driver-specific data to surface.
+		writeConfig(t, "m4", `{"DriverName": "google"}`)
+
+		mc := NewMachineCommand()
+		info, err := mc.Inspect("m4")
+		require.NoError(t, err)
+		assert.Equal(t, MachineInfo{DriverName: "google"}, info)
+	})
+}
+
 func TestNewDockerMachineCommand(t *testing.T) {
 	for tn, tc := range dockerMachineCommandTests {
 		t.Run(tn, func(t *testing.T) {
