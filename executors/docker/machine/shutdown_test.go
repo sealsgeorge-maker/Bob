@@ -272,6 +272,11 @@ func TestMachineProvider_Shutdown_Timeout(t *testing.T) {
 }
 
 func TestMachineProvider_Shutdown_DrainsAllMachineStates(t *testing.T) {
+	// Drain processes machines in Idle, Used, and Acquired states
+	// directly (no in-flight operation to race with). Creating and
+	// Removing states are waited on — covered separately in
+	// TestMachineProvider_Shutdown_WaitsForInFlightCreate and
+	// TestMachineProvider_Shutdown_WaitsForInFlightRemoval.
 	machine := docker.NewMockMachine(t)
 
 	p := newMachineProvider(docker_executor.NewProvider())
@@ -298,13 +303,14 @@ func TestMachineProvider_Shutdown_DrainsAllMachineStates(t *testing.T) {
 		State:   machineStateUsed,
 		Created: time.Now(),
 	}
-	p.details["creating-machine"] = &machineDetails{
-		Name:    "creating-machine",
-		State:   machineStateCreating,
+	p.details["acquired-machine"] = &machineDetails{
+		Name:    "acquired-machine",
+		State:   machineStateAcquired,
 		Created: time.Now(),
 	}
 
-	// All machines should be removed regardless of state
+	// All three states drain directly via ForceRemove (no in-flight
+	// operation drain has to race with).
 	machine.EXPECT().Exist(mock.Anything, mock.Anything).Return(true).Times(3)
 	machine.EXPECT().ForceRemove(mock.Anything, mock.Anything).Return(nil).Times(3)
 
@@ -314,6 +320,288 @@ func TestMachineProvider_Shutdown_DrainsAllMachineStates(t *testing.T) {
 	p.Shutdown(ctx, config)
 
 	assert.Empty(t, p.details)
+}
+
+func TestMachineProvider_Shutdown_WaitsForInFlightRemoval(t *testing.T) {
+	// State=Removing: another path (typically Release for a
+	// MaxBuilds-reached build, or idle-pool scale-down) already called
+	// m.remove and finalizeRemoval is running as a goroutine. Drain
+	// must wait for that goroutine to clear the entry from m.details
+	// rather than skipping (counting as success without verifying).
+	machine := docker.NewMockMachine(t)
+	p := newMachineProvider(docker_executor.NewProvider())
+	p.machine = machine
+
+	config := &common.Config{
+		Machine: &common.MachineConfig{
+			ShutdownDrain: &common.DockerMachineShutdownDrain{
+				Enabled:      true,
+				Concurrency:  3,
+				MaxRetries:   3,
+				RetryBackoff: 10 * time.Millisecond,
+			},
+		},
+	}
+
+	// idle-machine takes the regular drain path.
+	p.details["idle-machine"] = &machineDetails{
+		Name:    "idle-machine",
+		State:   machineStateIdle,
+		Created: time.Now(),
+	}
+	// in-flight-removal is what an earlier m.remove call leaves behind:
+	// state=Removing with a not-yet-closed inFlight channel owned by
+	// the (simulated) finalizeRemoval goroutine.
+	removalDone := make(chan struct{})
+	p.details["in-flight-removal"] = &machineDetails{
+		Name:     "in-flight-removal",
+		State:    machineStateRemoving,
+		Created:  time.Now(),
+		inFlight: removalDone,
+	}
+
+	machine.EXPECT().Exist(mock.Anything, "idle-machine").Return(true).Once()
+	machine.EXPECT().ForceRemove(mock.Anything, "idle-machine").Return(nil).Once()
+	// in-flight-removal must NOT go through ForceRemove — drain waits
+	// for the simulated finalizeRemoval to delete the entry.
+
+	// Simulate finalizeRemoval: remove from map then close the channel
+	// (matches production order: delete(m.details, ...) inside
+	// finalizeRemoval, defer close on goroutine exit).
+	go func() {
+		time.Sleep(300 * time.Millisecond)
+		p.lock.Lock()
+		delete(p.details, "in-flight-removal")
+		p.lock.Unlock()
+		close(removalDone)
+	}()
+
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	p.Shutdown(ctx, config)
+
+	assert.Empty(t, p.details, "idle drained directly, in-flight-removal drained by waiting")
+}
+
+func TestMachineProvider_Shutdown_WaitsForInFlightCreate(t *testing.T) {
+	// State=Creating: docker-machine create is mid-flight. Driver state
+	// on disk is incomplete (e.g. ResolvedZone not yet written for
+	// regional MIG creates). Drain must wait for the create to finish
+	// (state transitions to Idle, libmachine writes complete Driver
+	// state to disk) before calling ForceRemove, otherwise the rm
+	// subprocess constructs a delete with stale coordinates that GCP
+	// rejects.
+	machine := docker.NewMockMachine(t)
+	p := newMachineProvider(docker_executor.NewProvider())
+	p.machine = machine
+
+	config := &common.Config{
+		Machine: &common.MachineConfig{
+			ShutdownDrain: &common.DockerMachineShutdownDrain{
+				Enabled:      true,
+				Concurrency:  1,
+				MaxRetries:   3,
+				RetryBackoff: 10 * time.Millisecond,
+			},
+		},
+	}
+
+	createDone := make(chan struct{})
+	d := &machineDetails{
+		Name:     "creating-then-idle",
+		State:    machineStateCreating,
+		Created:  time.Now(),
+		inFlight: createDone,
+	}
+	p.details["creating-then-idle"] = d
+
+	// Simulate the create completing 300ms in: state transitions to
+	// Idle and the goroutine's deferred close fires. Drain should
+	// then be free to take over with its normal ForceRemove path.
+	go func() {
+		time.Sleep(300 * time.Millisecond)
+		d.Lock()
+		d.State = machineStateIdle
+		d.Unlock()
+		close(createDone)
+	}()
+
+	machine.EXPECT().Exist(mock.Anything, "creating-then-idle").Return(true).Once()
+	machine.EXPECT().ForceRemove(mock.Anything, "creating-then-idle").Return(nil).Once()
+
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	p.Shutdown(ctx, config)
+
+	assert.Empty(t, p.details, "entry drained after create completed")
+}
+
+func TestMachineProvider_Shutdown_TransientStateTimeout(t *testing.T) {
+	// Defends both Creating and Removing: when the in-flight operation
+	// never completes (cloud API hung, runner exits before goroutine
+	// finished, etc.) drain must report a failure rather than silently
+	// counting it as success.
+	for _, tc := range []struct {
+		name  string
+		state machineState
+	}{
+		{"creating never settles", machineStateCreating},
+		{"removing never settles", machineStateRemoving},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			machine := docker.NewMockMachine(t)
+			p := newMachineProvider(docker_executor.NewProvider())
+			p.machine = machine
+
+			hook, removeHook := test.NewHook()
+			defer removeHook()
+			logrus.AddHook(hook)
+
+			config := &common.Config{
+				Machine: &common.MachineConfig{
+					ShutdownDrain: &common.DockerMachineShutdownDrain{
+						Enabled:      true,
+						Concurrency:  1,
+						MaxRetries:   0,
+						RetryBackoff: 10 * time.Millisecond,
+					},
+				},
+			}
+			// inFlight set, never closed: simulates a goroutine that
+			// hangs forever. Drain must time out on ctx.Done().
+			p.details["stuck"] = &machineDetails{
+				Name:     "stuck",
+				State:    tc.state,
+				Created:  time.Now(),
+				inFlight: make(chan struct{}),
+			}
+			// No Exist / ForceRemove: drain should be waiting, not removing.
+
+			ctx, cancel := context.WithTimeout(t.Context(), 400*time.Millisecond)
+			defer cancel()
+			p.Shutdown(ctx, config)
+
+			assert.Len(t, p.details, 1, "stuck entry remains; drain reports failure rather than removing")
+
+			var sawTimeoutWarning, sawFailureSummary bool
+			for _, e := range hook.AllEntries() {
+				if strings.Contains(e.Message, "did not settle before shutdown timeout") {
+					sawTimeoutWarning = true
+				}
+				if strings.Contains(e.Message, "drain completed") && e.Data["failed"] != nil && fmt.Sprint(e.Data["failed"]) != "0" {
+					sawFailureSummary = true
+				}
+			}
+			assert.True(t, sawTimeoutWarning, "should log a timeout warning")
+			assert.True(t, sawFailureSummary, "drain summary should count it as failed")
+		})
+	}
+}
+
+func TestMachineProvider_Shutdown_TransientStateWithoutSignal(t *testing.T) {
+	// Defensive fallback: an entry in a transient state but with no
+	// inFlight channel (e.g. loaded from disk on startup before any
+	// goroutine attached to it). Drain must not block waiting on a
+	// nil channel; it falls through to the normal drain path and
+	// logs a warning so the operator can investigate.
+	machine := docker.NewMockMachine(t)
+	p := newMachineProvider(docker_executor.NewProvider())
+	p.machine = machine
+
+	hook, removeHook := test.NewHook()
+	defer removeHook()
+	logrus.AddHook(hook)
+
+	config := &common.Config{
+		Machine: &common.MachineConfig{
+			ShutdownDrain: &common.DockerMachineShutdownDrain{
+				Enabled:      true,
+				Concurrency:  1,
+				MaxRetries:   0,
+				RetryBackoff: 10 * time.Millisecond,
+			},
+		},
+	}
+	p.details["orphan-creating"] = &machineDetails{
+		Name:    "orphan-creating",
+		State:   machineStateCreating,
+		Created: time.Now(),
+		// inFlight: nil
+	}
+
+	machine.EXPECT().Exist(mock.Anything, "orphan-creating").Return(true).Once()
+	machine.EXPECT().ForceRemove(mock.Anything, "orphan-creating").Return(nil).Once()
+
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	p.Shutdown(ctx, config)
+
+	assert.Empty(t, p.details)
+
+	var sawFallbackWarning bool
+	for _, e := range hook.AllEntries() {
+		if strings.Contains(e.Message, "Transient state without completion signal") {
+			sawFallbackWarning = true
+		}
+	}
+	assert.True(t, sawFallbackWarning, "should warn that the entry had no completion signal")
+}
+
+func TestMachineProvider_Shutdown_WaitsForCreateThenRemoveHandoff(t *testing.T) {
+	// Create-failure path: createWithGrowthCapacity fails, calls
+	// m.remove() inside the same goroutine, which replaces the
+	// inFlight channel with the removal's channel before the create
+	// goroutine's deferred close fires. Drain captured the original
+	// (create) channel, wakes when it closes, re-reads state, sees
+	// Removing + new channel, waits on that.
+	machine := docker.NewMockMachine(t)
+	p := newMachineProvider(docker_executor.NewProvider())
+	p.machine = machine
+
+	config := &common.Config{
+		Machine: &common.MachineConfig{
+			ShutdownDrain: &common.DockerMachineShutdownDrain{
+				Enabled:      true,
+				Concurrency:  1,
+				MaxRetries:   0,
+				RetryBackoff: 10 * time.Millisecond,
+			},
+		},
+	}
+
+	createDone := make(chan struct{})
+	removalDone := make(chan struct{})
+	d := &machineDetails{
+		Name:     "create-then-remove",
+		State:    machineStateCreating,
+		Created:  time.Now(),
+		inFlight: createDone,
+	}
+	p.details["create-then-remove"] = d
+
+	// 200ms: create "fails" — swap state to Removing, swap channel.
+	// 500ms: remove "finishes" — delete from map, close removal chan.
+	go func() {
+		time.Sleep(200 * time.Millisecond)
+		d.Lock()
+		d.State = machineStateRemoving
+		d.inFlight = removalDone
+		d.Unlock()
+		close(createDone) // create goroutine exits
+
+		time.Sleep(300 * time.Millisecond)
+		p.lock.Lock()
+		delete(p.details, "create-then-remove")
+		p.lock.Unlock()
+		close(removalDone)
+	}()
+
+	// Drain never calls ForceRemove: the in-flight removal handles it.
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	p.Shutdown(ctx, config)
+
+	assert.Empty(t, p.details, "removal goroutine cleared the entry; drain detected via map check")
 }
 
 func TestMachineProvider_CollectAllMachines(t *testing.T) {

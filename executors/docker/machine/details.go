@@ -21,6 +21,17 @@ type machineDetails struct {
 	RetryCount int
 	LastSeen   time.Time
 
+	// inFlight, when non-nil, is the completion signal for an
+	// asynchronous operation currently mutating this machine — set by
+	// create() and remove() (the two paths that spawn a goroutine to
+	// own the machine for an extended period) and closed by that
+	// goroutine on exit. Drain reads it under lock and selects on it
+	// to wait without polling. Replaced (not cleared) when a new
+	// operation begins; an old, already-closed channel left in a
+	// details no longer driving a goroutine is harmless — drain
+	// re-reads after each wake and decides off the current state.
+	inFlight chan struct{}
+
 	lock sync.Mutex
 }
 
