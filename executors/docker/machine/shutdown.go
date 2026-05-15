@@ -18,13 +18,6 @@ func (m *machineProvider) Init() {
 // With default concurrency of 3 and typical machine removal time, this allows draining ~15 machines.
 const minRecommendedDrainTimeout = 5 * time.Minute
 
-// transientStatePollInterval is how often drain re-checks a machine's
-// state field (and the m.details map for the entry's continued
-// presence) while waiting out a transient operation on that machine.
-// Used for waiting on in-flight Creating / Acquired / Removing states
-// to settle before drain takes its own action.
-const transientStatePollInterval = 200 * time.Millisecond
-
 func (m *machineProvider) Shutdown(ctx context.Context, config *common.Config) {
 	logger := logrus.WithField("executor", m.name)
 	logger.Info("Shutting down docker+machine executor provider")
@@ -190,13 +183,21 @@ func (m *machineProvider) drainMachineWithRetry(
 }
 
 // waitForDrainableState blocks until details is no longer in a state
-// that has an in-flight operation drain can't safely race with —
+// that has an in-flight goroutine drain can't safely race with —
 // specifically Creating (docker-machine create still running, Driver
 // state on disk incomplete) or Removing (another path already spawned
 // finalizeRemoval). Idle / Used / Acquired are fine to drain directly.
 //
-// Returns true once the entry has left the in-flight states (and may
-// have been cleared from m.details entirely, in the Removing case).
+// The wait is signalled by the per-operation `inFlight` channel set by
+// create() / remove() and closed by the goroutine on exit. Each
+// iteration re-reads (state, inFlight) under details.Lock to handle
+// chained transitions — e.g. a create that fails and falls through to
+// remove replaces inFlight while drain is still waiting on the create
+// channel; on wake, drain observes state=Removing and selects on the
+// new channel.
+//
+// Returns true once the entry has left the in-flight states (or has
+// been cleared from m.details entirely, in the Removing case).
 // Returns false if ctx expires first; drain summary then counts the
 // machine as failed so the operator sees the leak.
 //
@@ -213,20 +214,7 @@ func (m *machineProvider) waitForDrainableState(
 		return s == machineStateCreating || s == machineStateRemoving
 	}
 
-	details.Lock()
-	startState := details.State
-	details.Unlock()
-
-	if !isTransient(startState) {
-		return true
-	}
-
-	logger.WithField("state", startState).
-		Info("Waiting for in-flight operation to settle before draining machine")
-
-	ticker := time.NewTicker(transientStatePollInterval)
-	defer ticker.Stop()
-
+	logged := false
 	for {
 		m.lock.RLock()
 		_, stillTracked := m.details[details.Name]
@@ -237,17 +225,37 @@ func (m *machineProvider) waitForDrainableState(
 
 		details.Lock()
 		state := details.State
+		done := details.inFlight
 		details.Unlock()
+
 		if !isTransient(state) {
 			return true
 		}
 
+		if !logged {
+			logger.WithField("state", state).
+				Info("Waiting for in-flight operation to settle before draining machine")
+			logged = true
+		}
+
+		// Transient state but no completion channel — entry pre-dates
+		// the inFlight field (e.g. loaded from disk on startup) or an
+		// older code path missed setting it. No signal to wait on;
+		// treat as drainable so we don't block on it forever.
+		if done == nil {
+			logger.WithField("state", state).
+				Warn("Transient state without completion signal; proceeding with drain")
+			return true
+		}
+
 		select {
+		case <-done:
+			// Op finished. Loop to re-read state — a new in-flight op
+			// (e.g. create→remove handoff) may have started.
 		case <-ctx.Done():
 			logger.WithField("state", state).
 				Warn("In-flight operation did not settle before shutdown timeout; cloud VM may still exist")
 			return false
-		case <-ticker.C:
 		}
 	}
 }
