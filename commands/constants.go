@@ -1,6 +1,6 @@
 package commands
 
-// TODO: recieve and process OS type constants
+// TODO: receive and process OS type constants
 const (
 	osTypeLinux   = "linux"
 	osTypeDarwin  = "darwin"
