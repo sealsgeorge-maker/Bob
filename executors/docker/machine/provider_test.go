@@ -267,6 +267,18 @@ func testMachineProvider(machine ...string) (*machineProvider, *testMachine) {
 	return p, t
 }
 
+// newMockMachine wraps docker.NewMockMachine with a default Inspect
+// expectation pre-registered so individual tests don't have to know about
+// the post-Create Inspect call in createWithGrowthCapacity. Tests that
+// care about the Inspect return value can layer their own expectation on
+// top with a more specific matcher.
+func newMockMachine(t *testing.T) *docker.MockMachine {
+	t.Helper()
+	m := docker.NewMockMachine(t)
+	m.On("Inspect", mock.Anything).Return(docker.MachineInfo{}, nil).Maybe()
+	return m
+}
+
 func TestMachineDetails(t *testing.T) {
 	p, _ := testMachineProvider()
 	m1 := p.machineDetails("test", false)
@@ -371,7 +383,7 @@ func TestMachineReuse(t *testing.T) {
 
 	p := newMachineProvider(docker_executor.NewProvider())
 
-	machineMock := docker.NewMockMachine(t)
+	machineMock := newMockMachine(t)
 	p.machine = machineMock
 
 	var blockCreatingMachineWg sync.WaitGroup
@@ -429,7 +441,7 @@ func TestMachineReuseWithContention(t *testing.T) {
 
 	p := newMachineProvider(docker_executor.NewProvider())
 
-	machineMock := docker.NewMockMachine(t)
+	machineMock := newMockMachine(t)
 	p.machine = machineMock
 
 	var listLock sync.Mutex
@@ -516,7 +528,7 @@ func TestMachineAcquireGrowthCapacity(t *testing.T) {
 
 	for tn, tt := range tests {
 		t.Run(tn, func(t *testing.T) {
-			machineMock := docker.NewMockMachine(t)
+			machineMock := newMockMachine(t)
 			p.machine = machineMock
 
 			var wg sync.WaitGroup
@@ -815,7 +827,7 @@ func TestMachineOptionsWithName(t *testing.T) {
 	provisionRetryInterval = 0
 
 	p := newMachineProvider(docker_executor.NewProvider())
-	machineMock := docker.NewMockMachine(t)
+	machineMock := newMockMachine(t)
 	p.machine = machineMock
 
 	config := &common.RunnerConfig{
@@ -856,7 +868,7 @@ func TestMachineOptionsWithNameEmpty(t *testing.T) {
 	provisionRetryInterval = 0
 
 	p := newMachineProvider(docker_executor.NewProvider())
-	machineMock := docker.NewMockMachine(t)
+	machineMock := newMockMachine(t)
 	p.machine = machineMock
 
 	config := &common.RunnerConfig{

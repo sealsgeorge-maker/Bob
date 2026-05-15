@@ -146,46 +146,20 @@ func (m *machineProvider) machineDetails(name string, acquire bool) *machineDeta
 
 func (m *machineProvider) ensureDetails(name string) *machineDetails {
 	m.lock.Lock()
-	if details, ok := m.details[name]; ok {
-		m.lock.Unlock()
-		return details
-	}
+	defer m.lock.Unlock()
 
-	now := time.Now()
-	details := &machineDetails{
-		Name:      name,
-		Created:   now,
-		Used:      now,
-		LastSeen:  now,
-		UsedCount: 1, // any machine that we find we mark as already used
-		State:     machineStateIdle,
-	}
-	m.details[name] = details
-	m.lock.Unlock()
-
-	// Populate target labels for rehydrated machines from the on-disk
-	// docker-machine state. Two paths land here:
-	//
-	//   - The create() flow calls ensureDetails before the docker-machine
-	//     subprocess has written config.json. Inspect fails silently and
-	//     details.targets stays empty for now; createWithGrowthCapacity
-	//     populates it once Create returns.
-	//
-	//   - On a fresh runner-process startup, loadMachines lists existing
-	//     VMs via the on-disk machineDir layout. For those, config.json
-	//     already exists with the full Driver state — Inspect returns
-	//     populated info and we get correct target_* labels on their
-	//     subsequent `used` / `removed` emissions.
-	//
-	// File I/O happens after we drop the provider-wide lock to keep
-	// concurrent Acquire calls unblocked. The brief window where another
-	// goroutine could see the new entry with empty targets is acceptable:
-	// metrics emitted in that window have empty labels, which is the same
-	// behaviour as before this change.
-	if info, err := m.machine.Inspect(name); err == nil {
-		details.Lock()
-		details.targets = targetLabelsFromInspect(info)
-		details.Unlock()
+	details, ok := m.details[name]
+	if !ok {
+		now := time.Now()
+		details = &machineDetails{
+			Name:      name,
+			Created:   now,
+			Used:      now,
+			LastSeen:  now,
+			UsedCount: 1, // any machine that we find we mark as already used
+			State:     machineStateIdle,
+		}
+		m.details[name] = details
 	}
 
 	return details
