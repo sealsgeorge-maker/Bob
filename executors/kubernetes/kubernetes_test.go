@@ -6761,6 +6761,76 @@ func TestExecutor_buildPermissionsInitContainer(t *testing.T) {
 	}
 }
 
+func TestExecutor_buildPermissionsInitContainer_PullPolicyDefault(t *testing.T) {
+	gitlabRegistry, err := helperimage.Get(common.AppVersion.Version, helperimage.Config{
+		OSType:       helperimage.OSTypeLinux,
+		Architecture: "amd64",
+	})
+	require.NoError(t, err)
+
+	tests := map[string]struct {
+		config             common.RunnerConfig
+		expectedPullPolicy api.PullPolicy
+	}{
+		"no pull_policy configured defaults init container to IfNotPresent": {
+			expectedPullPolicy: api.PullIfNotPresent,
+			config: common.RunnerConfig{
+				RunnerSettings: common.RunnerSettings{
+					Kubernetes: &common.KubernetesConfig{
+						Image: "alpine:3.14",
+						Host:  "127.0.0.1",
+					},
+				},
+			},
+		},
+		"explicit pull_policy in config.toml overrides init container default": {
+			expectedPullPolicy: api.PullAlways,
+			config: common.RunnerConfig{
+				RunnerSettings: common.RunnerSettings{
+					Kubernetes: &common.KubernetesConfig{
+						Image:      "alpine:3.14",
+						PullPolicy: common.StringOrArray{common.PullPolicyAlways},
+						Host:       "127.0.0.1",
+					},
+				},
+			},
+		},
+	}
+
+	for testName, tt := range tests {
+		t.Run(testName, func(t *testing.T) {
+			e := newExecutor()
+			e.AbstractExecutor.Build = &common.Build{
+				Runner: &tt.config,
+			}
+			e.newPodWatcher = func(c podWatcherConfig) podWatcher {
+				mockPodWatcher := newMockPodWatcher(t)
+				mockPodWatcher.On("Start").Return(nil).Once()
+				return mockPodWatcher
+			}
+
+			mockTrace := buildlogger.NewMockTrace(t)
+			mockTrace.EXPECT().IsStdout().Return(true).Once()
+			mockTrace.EXPECT().Write(mock.Anything).Return(0, nil)
+
+			prepareOptions := common.ExecutorPrepareOptions{
+				Config:      &tt.config,
+				Build:       e.Build,
+				Context:     t.Context(),
+				BuildLogger: buildlogger.New(mockTrace, logrus.WithFields(logrus.Fields{}), buildlogger.Options{}),
+			}
+
+			err := e.Prepare(prepareOptions)
+			require.NoError(t, err)
+
+			c, err := e.buildPermissionsInitContainer(helperimage.OSTypeLinux)
+			assert.NoError(t, err)
+			assert.Equal(t, gitlabRegistry.String(), c.Image)
+			assert.Equal(t, tt.expectedPullPolicy, c.ImagePullPolicy)
+		})
+	}
+}
+
 func TestExecutor_buildPermissionsInitContainer_FailPullPolicy(t *testing.T) {
 	mockPullManager := pull.NewMockManager(t)
 
@@ -8101,8 +8171,10 @@ func TestContainerPullPolicies(t *testing.T) {
 				{Name: "withNever", PullPolicies: []spec.PullPolicy{common.PullPolicyNever}},
 			},
 			ExpectedPullPolicyPerContainer: map[string]api.PullPolicy{
+				// build and service containers use the cluster default (empty) when no
+				// pull_policy is set; runner-managed containers default to IfNotPresent.
 				"build":  api.PullPolicy(""),
-				"helper": api.PullPolicy(""),
+				"helper": api.PullIfNotPresent,
 				"svc-0":  api.PullPolicy(""),
 				"svc-1":  api.PullAlways,
 				"svc-2":  api.PullIfNotPresent,
@@ -8112,6 +8184,7 @@ func TestContainerPullPolicies(t *testing.T) {
 		"with explicit default pull policies": {
 			DefaultPullPolicies: common.StringOrArray{"always", "never"},
 			ExpectedPullPolicyPerContainer: map[string]api.PullPolicy{
+				// explicit pull_policy in config.toml applies to all containers.
 				"build":  api.PullAlways,
 				"helper": api.PullAlways,
 			},
@@ -8134,8 +8207,10 @@ func TestContainerPullPolicies(t *testing.T) {
 				{Name: "foo"},
 			},
 			ExpectedPullPolicyPerContainer: map[string]api.PullPolicy{
+				// build and service containers use the cluster default; runner-managed
+				// containers (helper) default to IfNotPresent.
 				"build":  api.PullPolicy(""),
-				"helper": api.PullPolicy(""),
+				"helper": api.PullIfNotPresent,
 				"svc-0":  api.PullPolicy(""),
 			},
 		},
@@ -8156,6 +8231,27 @@ func TestContainerPullPolicies(t *testing.T) {
 				// then the services from the .gitlab-ci.yaml
 				"svc-1": api.PullIfNotPresent,
 				"svc-2": api.PullNever,
+			},
+		},
+		"runner-managed containers use IfNotPresent by default, build container uses cluster default": {
+			Services: spec.Services{
+				{Name: "svc"},
+			},
+			ExpectedPullPolicyPerContainer: map[string]api.PullPolicy{
+				"build":  api.PullPolicy(""),
+				"helper": api.PullIfNotPresent,
+				"svc-0":  api.PullPolicy(""),
+			},
+		},
+		"explicit pull_policy in config.toml overrides runner-managed container default": {
+			DefaultPullPolicies: common.StringOrArray{"always"},
+			Services: spec.Services{
+				{Name: "svc"},
+			},
+			ExpectedPullPolicyPerContainer: map[string]api.PullPolicy{
+				"build":  api.PullAlways,
+				"helper": api.PullAlways,
+				"svc-0":  api.PullAlways,
 			},
 		},
 	}

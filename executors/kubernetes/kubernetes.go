@@ -450,9 +450,7 @@ func (s *executor) preparePullManager() (pull.Manager, error) {
 	}
 
 	dockerPullPoliciesPerContainer := map[string][]common.DockerPullPolicy{
-		buildContainerName:          s.options.Image.PullPolicies,
-		helperContainerName:         s.options.Image.PullPolicies,
-		initPermissionContainerName: s.options.Image.PullPolicies,
+		buildContainerName: s.options.Image.PullPolicies,
 	}
 	for containerName, service := range s.options.Services {
 		dockerPullPoliciesPerContainer[containerName] = service.PullPolicies
@@ -477,6 +475,33 @@ func (s *executor) preparePullManager() (pull.Manager, error) {
 		s.BuildLogger.Println(fmt.Sprintf("Using effective pull policy of %s for container %s", k8sPullPolicies, containerName))
 
 		k8sPullPoliciesPerContainer[containerName] = k8sPullPolicies
+	}
+
+	// Runner-managed images (helper, init-permissions) are version-pinned by
+	// the runner itself and only change on runner upgrades. When no explicit
+	// pull_policy is configured in config.toml, default these containers to
+	// IfNotPresent to avoid unnecessary registry traffic. This is safe because
+	// the security concern around IfNotPresent (stale images leaking data
+	// between pipelines) applies only to user-specified job images, not to
+	// images controlled by the runner binary. See:
+	// https://docs.gitlab.com/runner/security/#usage-of-private-docker-images-with-if-not-present-pull-policy
+	//
+	// When pull_policy is explicitly set in config.toml, that setting applies
+	// to all containers (including runner-managed ones), preserving the
+	// previous behaviour and respecting the administrator's intent.
+	runnerManagedContainers := []string{helperContainerName, initPermissionContainerName}
+	for _, containerName := range runnerManagedContainers {
+		if len(s.Config.Kubernetes.PullPolicy) == 0 {
+			s.BuildLogger.Println(fmt.Sprintf("Using effective pull policy of [%s] for container %s", api.PullIfNotPresent, containerName))
+			k8sPullPoliciesPerContainer[containerName] = []api.PullPolicy{api.PullIfNotPresent}
+		} else {
+			k8sPullPolicies, err := s.Config.Kubernetes.GetPullPolicies()
+			if err != nil {
+				return nil, fmt.Errorf("converting pull policy for container %q: %w", containerName, err)
+			}
+			s.BuildLogger.Println(fmt.Sprintf("Using effective pull policy of %s for container %s", k8sPullPolicies, containerName))
+			k8sPullPoliciesPerContainer[containerName] = k8sPullPolicies
+		}
 	}
 
 	return pull.NewPullManager(k8sPullPoliciesPerContainer, &s.BuildLogger), nil
