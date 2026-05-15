@@ -137,7 +137,10 @@ func (e *executor) createFromServiceDefinition(
 
 	for _, linkName := range serviceMeta.Aliases {
 		if linksMap[linkName] != nil {
-			e.BuildLogger.Warningln("Service", serviceDefinition.Name, "is already created. Ignoring.")
+			e.BuildLogger.Warningln(fmt.Sprintf(
+				"Skipping alias %q for service %q (services[%d]): alias is already in use by another service.",
+				linkName, serviceDefinition.Name, serviceIndex,
+			))
 			continue
 		}
 
@@ -164,6 +167,13 @@ func (e *executor) createFromServiceDefinition(
 			linksMap[container.ID[:min(12, len(container.ID))]] = container
 		}
 		linksMap[linkName] = container
+	}
+
+	if container == nil {
+		e.BuildLogger.Warningln(fmt.Sprintf(
+			"Service %q (services[%d]) was not created: all of its aliases are already in use by other services.",
+			serviceDefinition.Name, serviceIndex,
+		))
 	}
 	return nil
 }
