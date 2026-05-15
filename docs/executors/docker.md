@@ -581,48 +581,60 @@ By default, the Docker executor stores builds and caches in the following direct
 
 ## Clear the Docker cache
 
-Use [`clear-docker-cache`](https://gitlab.com/gitlab-org/gitlab-runner/blob/main/packaging/root/usr/share/gitlab-runner/clear-docker-cache) to remove unused containers and volumes created by the runner.
+Use `gitlab-runner clear-docker-cache` to remove unused containers, networks, images, and volumes
+created by the runner. The legacy
+[`clear-docker-cache`](https://gitlab.com/gitlab-org/gitlab-runner/blob/main/packaging/root/usr/share/gitlab-runner/clear-docker-cache)
+script is retained as a wrapper around the subcommand and continues to work in existing
+`cron` entries.
 
-For a list of options, run the script with the `help` option:
+Unlike the previous script, the subcommand reads `config.toml` and connects to every Docker or
+Podman host referenced by a Docker-family runner (`docker`, `docker-windows`, `docker-autoscaler`,
+or `docker+machine`). This is what makes it work for rootless Podman setups, where each runner
+points at a per-user socket such as `unix:///run/user/<uid>/podman/podman.sock`.
+
+For a list of options, run the subcommand with `help`:
 
 ```shell
-clear-docker-cache help
+gitlab-runner clear-docker-cache help
 ```
 
-The default option is `prune-volumes`, which removes all unused containers (dangling and unreferenced)
-and volumes.
+The default action is `prune-volumes`, which removes all unused containers, networks, images, and
+volumes. Use `prune` to keep volumes.
 
 To manage cache storage efficiently, you should:
 
-- Run `clear-docker-cache` with `cron` regularly (for example, once a week).
+- Run `gitlab-runner clear-docker-cache` with `cron` regularly (for example, once a week).
 - Maintain some recent containers in the cache for performance while you
   reclaim disk space.
 
-The `FILTER_FLAG` environment variable controls which objects are pruned. For example usage, see the
-[Docker image prune](https://docs.docker.com/reference/cli/docker/image/prune/#filter) documentation.
+The `--filter` flag (or the `FILTER_FLAG` environment variable) controls which objects are pruned.
+The default is `label=com.gitlab.gitlab-runner.managed=true`, so only runner-managed objects are
+removed. The flag may be specified multiple times and the value uses the same syntax as
+[`docker image prune --filter`](https://docs.docker.com/reference/cli/docker/image/prune/#filter).
+
+To target a single host explicitly (bypassing `config.toml`), pass `--host` or set `DOCKER_HOST`:
+
+```shell
+gitlab-runner clear-docker-cache --host unix:///run/user/162800043/podman/podman.sock
+```
 
 ## Clear Docker build images
 
-The [`clear-docker-cache`](https://gitlab.com/gitlab-org/gitlab-runner/blob/main/packaging/root/usr/share/gitlab-runner/clear-docker-cache) script does not remove Docker images because they are not tagged by the GitLab Runner.
+By default `gitlab-runner clear-docker-cache` only removes objects that carry the
+`com.gitlab.gitlab-runner.managed=true` label. Build images pulled from a registry are not
+labelled by the runner and are therefore left alone.
 
 To clear Docker build images:
 
 1. Confirm what disk space can be reclaimed:
 
    ```shell
-   clear-docker-cache space
-
-   Show docker disk usage
-   ----------------------
-
-   TYPE            TOTAL     ACTIVE    SIZE      RECLAIMABLE
-   Images          14        9         1.306GB   545.8MB (41%)
-   Containers      19        18        115kB     0B (0%)
-   Local Volumes   0         0         0B        0B
-   Build Cache     0         0         0B        0B
+   gitlab-runner clear-docker-cache space
    ```
 
-1. To remove all unused containers, networks, images (dangling and unreferenced), and untagged volumes, run [`docker system prune`](https://docs.docker.com/reference/cli/docker/system/prune/).
+1. To remove all unused containers, networks, images (dangling and unreferenced), and untagged
+   volumes, override the default filter (for example, `--filter "label!=keep"`) or run
+   [`docker system prune`](https://docs.docker.com/reference/cli/docker/system/prune/) directly.
 
 ## Persistent storage
 

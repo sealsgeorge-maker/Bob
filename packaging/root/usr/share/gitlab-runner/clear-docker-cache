@@ -1,108 +1,15 @@
 #!/usr/bin/env bash
-# http://redsymbol.net/articles/unofficial-bash-strict-mode/
+# Backwards-compatible wrapper around `gitlab-runner clear-docker-cache`.
+# Kept so existing cron entries continue to work. The real implementation
+# now reads config.toml so it can also operate on Podman hosts.
+# See https://gitlab.com/gitlab-org/gitlab-runner/-/issues/36934
+set -eu
 
-#########################################################################################
-#  SCRIPT: clear-docker-cache.sh
-#  Description: Used to cleanup unused docker containers and volumes
-######################################################################################
-IFS=$'\n\t'
-set -euo pipefail
+GITLAB_RUNNER_BIN="${GITLAB_RUNNER_BIN:-gitlab-runner}"
 
-if ! [ -x "$(command -v docker)" ]; then
-  echo -e "INFO: Docker installation not found, skipping clear-docker-cache"
-  exit 0
-fi
-
-DOCKER_API_VERSION=$(docker version --format '{{.Client.APIVersion}}')
-DOCKER_CLIENT_VERSION=$(docker version --format '{{.Client.Version}}')
-DOCKER_CLIENT_VERSION="${DOCKER_CLIENT_VERSION%%-*}" # strip -whatever, so 23.0.0-rd becomes 23.0.0
-REQUIRED_DOCKER_API_VERSION=1.25
-FILTER_FLAG="${FILTER_FLAG:-label=com.gitlab.gitlab-runner.managed=true}"
-
-usage() {
-  echo -e "\nUsage: $0 prune-volumes|prune|space|help\n"
-  echo -e "\tprune-volumes    Remove all unused containers (both dangling and unreferenced) and volumes"
-  echo -e "\tprune            Remove all unused containers (both dangling and unreferenced)"
-  echo -e "\tspace            Show docker disk usage"
-  echo -e "\thelp             Show usage"
-  exit 1
-}
-
-if awk "BEGIN {exit !(\"$DOCKER_API_VERSION\" < \"$REQUIRED_DOCKER_API_VERSION\")}"; then
-  echo -e "ERROR: Your current API version is lower than ${REQUIRED_DOCKER_API_VERSION}. The client and daemon API must both be at least ${REQUIRED_DOCKER_API_VERSION}+ to run these commands. Kindly upgrade your docker version."
+if ! command -v "${GITLAB_RUNNER_BIN}" >/dev/null 2>&1; then
+  echo "ERROR: ${GITLAB_RUNNER_BIN} not found in PATH; cannot run clear-docker-cache" >&2
   exit 1
 fi
 
-COMMAND="${1:-prune-volumes}"
-
-case "$COMMAND" in
-
-  prune)
-
-    echo -e "\nCheck and remove all unused containers (both dangling and unreferenced)"
-    echo -e "-----------------------------------------------------------------------"
-
-    if awk "BEGIN {exit !(\"$DOCKER_CLIENT_VERSION\" < \"17.06.1\")}"; then
-      # The docker system prune command without pruning volumes does not exist before 17.06.1, so we need to use docker rm
-      CONTAINERS=$(docker ps -a -q \
-                  --filter=status=exited \
-                  --filter=status=dead \
-                  --filter="$FILTER_FLAG")
-
-      if [ -n "${CONTAINERS}" ]; then
-        docker rm "${CONTAINERS}"
-      fi
-    else
-      docker system prune -af --filter "$FILTER_FLAG"
-    fi
-
-    exit 0
-    ;;
-
-  space)
-
-    echo -e "\nShow docker disk usage"
-    echo -e "----------------------"
-    docker system df
-
-    exit 0
-    ;;
-
-  help)
-
-    usage
-    ;;
-
-  prune-volumes)
-
-    echo -e "\nCheck and remove all unused containers (both dangling and unreferenced) including volumes."
-    echo -e "------------------------------------------------------------------------------------------"
-
-    if awk "BEGIN {exit !(\"$DOCKER_CLIENT_VERSION\" < \"17.04.0\")}"; then
-      # Prior to 17.04, there was no filter flag for `docker system prune`, so we fallback to `docker rm`
-      CONTAINERS=$(docker ps -a -q \
-                  --filter=status=exited \
-                  --filter=status=dead \
-                  --filter="$FILTER_FLAG")
-
-      if [ -n "${CONTAINERS}" ]; then
-        docker rm -v "${CONTAINERS}"
-      fi
-
-      exit 0
-    elif awk "BEGIN {exit !(\"$DOCKER_CLIENT_VERSION\" < \"17.05.0\")}"; then
-      # Prior to 17.05, `docker system prune` would also cleanup volumes
-      docker system prune -af --filter "$FILTER_FLAG"
-    elif awk "BEGIN {exit !(\"$DOCKER_CLIENT_VERSION\" < \"23.0.0\")}"; then
-      # Prior to 23.0, `docker volume prune` didn't support --all
-      docker system prune -af --filter "$FILTER_FLAG"
-      docker volume prune -f --filter "$FILTER_FLAG"
-    else
-      docker system prune -af --filter "$FILTER_FLAG"
-      docker volume prune -af --filter "$FILTER_FLAG"
-    fi
-
-    exit 0
-    ;;
-
-esac
+exec "${GITLAB_RUNNER_BIN}" clear-docker-cache "$@"
