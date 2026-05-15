@@ -2379,8 +2379,8 @@ func TestCredSetup(t *testing.T) {
 				remoteSchemeHost := onlySchemeAndHost(t, remoteURL)
 
 				for _, marker := range []string{markerForHelper, markerForBuild} {
-					noLineMatches(t, lines, marker+gitConfigGlobalFile+`\s+include\.path=.+[/\\]\.gitconfig`)
-					noLineMatches(t, lines, marker+gitConfigGlobalFile+`\s+include\.path=.+[/\\]\.gitlab-runner\.ext\.conf`)
+					anyLineMatches(t, lines, marker+gitConfigGlobalFile+`\s+include\.path=.+[/\\]\.gitconfig`)
+					anyLineMatches(t, lines, marker+gitConfigGlobalFile+`\s+include\.path=.+[/\\]\.gitlab-runner\.ext\.conf`)
 
 					anyLineMatches(t, lines, marker+fromExtConf+`credential\.`+qRemoteHost+`\.username=gitlab-ci-token`, "gitlab-ci-token should be the default username for the remote host")
 					anyLineMatches(t, lines, marker+fromExtConf+`credential\.`+qRemoteHost+`\.helper=$`, "an empty credential helper should be declared for the remote host")
@@ -2403,7 +2403,7 @@ func TestCredSetup(t *testing.T) {
 				assert.Contains(t, string(content), fmt.Sprintf("%s://gitlab-ci-token:fake_password@%s", remoteSchemeHost.Scheme, remoteSchemeHost.Host), "after cleanup, gitlab-ci-token is removed from credential helpers")
 				assert.Contains(t, string(content), fmt.Sprintf("%s://%s:fake_password@%s", remoteSchemeHost.Scheme, myTokenUsername, remoteSchemeHost.Host), "after cleanup, previously stored creds should be available")
 
-				anyLineMatches(t, lines, `\sgit submodule update KO$`, "'git submodule update' should be KO")
+				anyLineMatches(t, lines, `\sgit submodule update OK$`, "'git submodule update' should be OK")
 			},
 		},
 		{
