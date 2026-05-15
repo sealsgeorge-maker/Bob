@@ -691,7 +691,7 @@ If you make the `/builds` directory a host-bound storage, your builds are stored
 
 ## PID mode
 
-The Docker executor supports specifying the PID namespace mode of the container,
+The Docker executor supports setting the PID namespace mode of the container,
 which maps to the `docker run --pid` flag.
 Use PID mode when the build container and the host or other containers must share
 process visibility (like debugging purposes).
