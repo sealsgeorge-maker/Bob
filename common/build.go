@@ -43,6 +43,8 @@ func (s BuildRuntimeState) String() string {
 	return string(s)
 }
 
+const GlobalGitConfigSeedFile = ".gitlab-runner.global.conf"
+
 const (
 	BuildRunStatePending      BuildRuntimeState = "pending"
 	BuildRunRuntimeRunning    BuildRuntimeState = "running"
@@ -1890,6 +1892,16 @@ func (b *Build) getBaseVariablesAfterJob() spec.Variables {
 			variables,
 			spec.Variable{Key: "CI_BUILD_NETWORK_NAME", Value: b.ProjectUniqueShortName(), Public: true, Internal: true, File: false},
 		)
+	}
+
+	if b.IsFeatureFlagOn(featureflags.GitURLsWithoutTokens) {
+		variables = append(variables, spec.Variable{
+			Key:      "GIT_CONFIG_GLOBAL",
+			Value:    path.Join(b.TmpProjectDir(), GlobalGitConfigSeedFile),
+			Public:   true,
+			Internal: true,
+			Raw:      true,
+		})
 	}
 
 	return variables
