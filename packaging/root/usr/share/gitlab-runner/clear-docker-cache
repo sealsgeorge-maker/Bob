@@ -1,15 +1,4 @@
 #!/usr/bin/env bash
-# Backwards-compatible wrapper around `gitlab-runner clear-docker-cache`.
-# Kept so existing cron entries continue to work. The real implementation
-# now reads config.toml so it can also operate on Podman hosts.
-# See https://gitlab.com/gitlab-org/gitlab-runner/-/issues/36934
-set -eu
-
-GITLAB_RUNNER_BIN="${GITLAB_RUNNER_BIN:-gitlab-runner}"
-
-if ! command -v "${GITLAB_RUNNER_BIN}" >/dev/null 2>&1; then
-  echo "ERROR: ${GITLAB_RUNNER_BIN} not found in PATH; cannot run clear-docker-cache" >&2
-  exit 1
-fi
-
-exec "${GITLAB_RUNNER_BIN}" clear-docker-cache "$@"
+# Forwards to `gitlab-runner clear-docker-cache` for backward compatibility.
+# https://gitlab.com/gitlab-org/gitlab-runner/-/issues/36934
+exec "${GITLAB_RUNNER_BIN:-gitlab-runner}" clear-docker-cache "$@"

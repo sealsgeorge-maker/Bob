@@ -1,16 +1,5 @@
 //go:build integration
 
-// Behavioural tests for the `gitlab-runner clear-docker-cache` subcommand
-// proposed in https://gitlab.com/gitlab-org/gitlab-runner/-/issues/36934.
-//
-// These tests intentionally do not import any internal symbols from the
-// commands package: they build the gitlab-runner binary and probe its
-// user-visible CLI surface. That way they:
-//   - compile on a clean main where the subcommand does not exist;
-//   - fail at runtime because the binary reports "Command not found";
-//   - start passing only once the subcommand has been wired in.
-//
-// Run with: go test -tags integration ./commands/ -run TestClearDockerCache
 package commands_test
 
 import (
@@ -32,10 +21,6 @@ var (
 	clearCacheBuildOnce sync.Once
 )
 
-// gitlabRunnerBinary builds gitlab-runner once per test binary run and
-// returns the path to it. The build happens here (rather than in
-// TestMain) so the cost is paid only when at least one of these tests
-// actually runs.
 func gitlabRunnerBinary(t *testing.T) string {
 	t.Helper()
 	clearCacheBuildOnce.Do(func() {
@@ -59,8 +44,6 @@ func gitlabRunnerBinary(t *testing.T) string {
 	return clearCacheBinPath
 }
 
-// runClearCache runs `gitlab-runner clear-docker-cache <args>` and
-// returns combined stdout+stderr plus the exit error.
 func runClearCache(t *testing.T, args ...string) (string, error) {
 	t.Helper()
 	bin := gitlabRunnerBinary(t)
@@ -77,9 +60,6 @@ func writeConfig(t *testing.T, body string) string {
 	return path
 }
 
-// TestClearDockerCache_SubcommandIsRegistered asserts the subcommand is
-// part of the gitlab-runner binary. On a baseline install where only
-// the bash script ships, this fails with "Command not found".
 func TestClearDockerCache_SubcommandIsRegistered(t *testing.T) {
 	out, err := runClearCache(t, "--help")
 	require.NoError(t, err, "subcommand should exist and return help cleanly\noutput:\n%s", out)
@@ -87,9 +67,6 @@ func TestClearDockerCache_SubcommandIsRegistered(t *testing.T) {
 		"help text should mention the subcommand name")
 }
 
-// TestClearDockerCache_DocumentsPodmanSupport asserts the user-visible
-// contract for issue #36934: the help text must surface Podman so
-// users discovering the command know it works for them.
 func TestClearDockerCache_DocumentsPodmanSupport(t *testing.T) {
 	out, err := runClearCache(t, "--help")
 	require.NoError(t, err, "help should succeed\noutput:\n%s", out)
@@ -97,11 +74,6 @@ func TestClearDockerCache_DocumentsPodmanSupport(t *testing.T) {
 		"help text should mention Podman so users discover the support")
 }
 
-// TestClearDockerCache_UsesPodmanHostFromConfig asserts that when a
-// docker-family runner in config.toml points at a Podman socket, the
-// command attempts to connect to *that* socket and not the default
-// /var/run/docker.sock. We verify indirectly: on failure (the socket
-// does not exist), the error must reference the path from config.
 func TestClearDockerCache_UsesPodmanHostFromConfig(t *testing.T) {
 	podmanSock := "unix:///tmp/clear-docker-cache-test-podman-nonexistent.sock"
 	configPath := writeConfig(t, fmt.Sprintf(`
@@ -121,8 +93,6 @@ func TestClearDockerCache_UsesPodmanHostFromConfig(t *testing.T) {
 		"output should reference the Podman socket from config.toml, proving the command read it")
 }
 
-// TestClearDockerCache_HostFlagOverridesConfig asserts that an explicit
-// --host bypasses config.toml entirely.
 func TestClearDockerCache_HostFlagOverridesConfig(t *testing.T) {
 	configSock := "unix:///tmp/clear-docker-cache-test-from-config.sock"
 	overrideSock := "unix:///tmp/clear-docker-cache-test-override.sock"
@@ -144,9 +114,6 @@ func TestClearDockerCache_HostFlagOverridesConfig(t *testing.T) {
 		"output must NOT reference the config host when --host is set\noutput:\n%s", out)
 }
 
-// TestClearDockerCache_BashShimForwardsToSubcommand asserts the legacy
-// /usr/share/gitlab-runner/clear-docker-cache script forwards to the new
-// subcommand so cron entries pointing at the old path keep working.
 func TestClearDockerCache_BashShimForwardsToSubcommand(t *testing.T) {
 	bin := gitlabRunnerBinary(t)
 
