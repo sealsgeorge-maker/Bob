@@ -182,18 +182,21 @@ func TestInspect(t *testing.T) {
 		require.Error(t, err)
 	})
 
-	guardMachineOperationTest(t, "google ResolvedZone / ResolvedMachineType take precedence", func(t *testing.T) {
-		// docker-machine!168's post-create discovery writes
-		// ResolvedZone / ResolvedMachineType after a MIG-mode create,
-		// because the MIG (or Flex policy) owns placement and the
-		// operator's flag values are ignored. Inspect must surface the
-		// resolved values when present.
+	guardMachineOperationTest(t, "google MIG mode uses Resolved* exclusively, ignores operator-intent fields", func(t *testing.T) {
+		// MIG mode: the operator-intent Zone / MachineType are
+		// misleading because the MIG (or Flex policy) decides
+		// placement at create time. docker-machine!168 writes the
+		// observed values to Resolved* during post-create discovery.
+		// Inspect must surface only those — never the operator
+		// values, even when Resolved* is empty.
 		writeConfig(t, "mig-resolved", `{
 			"DriverName": "google",
 			"Driver": {
 				"Zone": "us-central1-a",
 				"MachineType": "n1-standard-1",
 				"Project": "iwiedler-x",
+				"RegionInstanceGroupManager": "my-rmig",
+				"Region": "us-east1",
 				"ResolvedZone": "us-east1-c",
 				"ResolvedMachineType": "n2-standard-2"
 			}
@@ -206,12 +209,41 @@ func TestInspect(t *testing.T) {
 			Zone:        "us-east1-c",
 			MachineType: "n2-standard-2",
 			Project:     "iwiedler-x",
-		}, info, "ResolvedZone and ResolvedMachineType must override the operator-intent fields")
+		}, info)
 	})
 
-	guardMachineOperationTest(t, "google falls back to Zone / MachineType when Resolved fields absent", func(t *testing.T) {
-		// Non-MIG callers never populate Resolved*; Inspect must keep
-		// returning the operator-intent values unchanged.
+	guardMachineOperationTest(t, "google MIG mode with empty Resolved* surfaces empty, not the operator default", func(t *testing.T) {
+		// Edge case: a MIG-mode create that errored before
+		// finishPostCreate's syncDriverStateFromInstance ran, OR a VM
+		// created before this fix shipped. The operator-intent values
+		// are flag defaults ("us-central1-a", "n1-standard-1") and
+		// don't match what the MIG actually provisioned. Inspect must
+		// NOT fall back — emit empty, let the metric label be empty,
+		// let stockout investigators see "we don't know" rather than a
+		// silently-wrong answer.
+		writeConfig(t, "mig-no-resolved", `{
+			"DriverName": "google",
+			"Driver": {
+				"Zone": "us-central1-a",
+				"MachineType": "n1-standard-1",
+				"Project": "iwiedler-x",
+				"InstanceGroupManager": "my-mig"
+			}
+		}`)
+		mc := NewMachineCommand()
+		info, err := mc.Inspect("mig-no-resolved")
+		require.NoError(t, err)
+		assert.Equal(t, MachineInfo{
+			DriverName: "google",
+			Project:    "iwiedler-x",
+			// Zone and MachineType both empty.
+		}, info)
+	})
+
+	guardMachineOperationTest(t, "google non-MIG mode uses Zone / MachineType, Resolved* ignored", func(t *testing.T) {
+		// Non-MIG: operator-supplied flags == reality (the driver
+		// passed them to Instances.Insert and GCP provisioned what
+		// was requested). Inspect surfaces them directly.
 		writeConfig(t, "non-mig", `{
 			"DriverName": "google",
 			"Driver": {

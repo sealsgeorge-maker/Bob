@@ -379,25 +379,36 @@ func (m *machineCommand) Inspect(name string) (MachineInfo, error) {
 			// and Zone / MachineType are authoritative.
 			ResolvedZone        string `json:"ResolvedZone"`
 			ResolvedMachineType string `json:"ResolvedMachineType"`
+			// Presence of either MIG field marks this machine as
+			// having been provisioned via a managed instance group.
+			// In that mode the operator-intent Zone / MachineType
+			// are misleading (flags are accepted but ignored — the
+			// MIG / Flex policy decides), so we refuse to fall back
+			// to them when Resolved* is empty. Outside MIG mode
+			// they're empty and the fallback is safe.
+			InstanceGroupManager       string `json:"InstanceGroupManager"`
+			RegionInstanceGroupManager string `json:"RegionInstanceGroupManager"`
 		}
 		if len(raw.Driver) > 0 {
 			if err := json.Unmarshal(raw.Driver, &googleDriver); err != nil {
 				return MachineInfo{}, fmt.Errorf("parsing google driver state for %q: %w", name, err)
 			}
 		}
-		// Prefer the resolved values when they're set. Falls back to
-		// the operator-intent fields for non-MIG callers and for
-		// pre-discovery state (e.g. a create that errored before
-		// finishPostCreate ran).
-		info.Zone = googleDriver.Zone
-		if googleDriver.ResolvedZone != "" {
-			info.Zone = googleDriver.ResolvedZone
-		}
-		info.MachineType = googleDriver.MachineType
-		if googleDriver.ResolvedMachineType != "" {
-			info.MachineType = googleDriver.ResolvedMachineType
-		}
 		info.Project = googleDriver.Project
+
+		// Two completely separate sources of truth depending on mode.
+		// In MIG mode the operator-intent flags are ignored at create
+		// time, so the only honest values are the Resolved* fields
+		// populated by docker-machine!168's post-create discovery
+		// (empty until that runs). Outside MIG mode the operator's
+		// flag values are reality.
+		if googleDriver.InstanceGroupManager != "" || googleDriver.RegionInstanceGroupManager != "" {
+			info.Zone = googleDriver.ResolvedZone
+			info.MachineType = googleDriver.ResolvedMachineType
+		} else {
+			info.Zone = googleDriver.Zone
+			info.MachineType = googleDriver.MachineType
+		}
 	}
 
 	return info, nil
