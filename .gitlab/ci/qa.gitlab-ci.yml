@@ -52,7 +52,7 @@ check test directives:
   script:
     - make check_test_directives
 
-code_quality:
+go:lint:
   stage: qa
   extends:
     - .rules:merge_request_pipelines:no_docs
