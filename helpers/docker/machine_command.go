@@ -364,8 +364,9 @@ func (m *machineCommand) Inspect(name string) (MachineInfo, error) {
 
 	info := MachineInfo{DriverName: raw.DriverName}
 
-	switch raw.DriverName {
-	case "google":
+	// Driver-specific schema set is currently {"google"}. New drivers go
+	// here as additional branches.
+	if raw.DriverName == "google" {
 		var googleDriver struct {
 			Zone        string `json:"Zone"`
 			MachineType string `json:"MachineType"`
