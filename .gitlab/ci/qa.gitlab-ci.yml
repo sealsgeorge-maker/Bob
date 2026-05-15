@@ -63,9 +63,9 @@ go:lint:
   image: $RUNNER_LINTERS_IMAGE
   needs: []
   variables:
-    REPORT_FILE: gl-code-quality-report.json
+    REPORT_FILE: gl-golangci-lint-report.json
     LINT_FLAGS: "--color=never --timeout=15m"
-    OUT_FORMAT: "--output.code-climate.path=gl-code-quality-report.json"
+    OUT_FORMAT: "--output.code-climate.path=gl-golangci-lint-report.json"
   before_script:
     - !reference [.go-cache, before_script]
     # Ensure the goargs linter plugin is available at .tmp/bin/goargs.so to suit .golangci.yml
