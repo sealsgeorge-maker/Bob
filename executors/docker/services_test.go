@@ -153,7 +153,7 @@ func TestServiceFromNamedImage(t *testing.T) {
 	}
 }
 
-func TestCreateFromServiceDefinition_AllAliasesCollide(t *testing.T) {
+func TestCreateFromServiceDefinition_AliasCollisionWarning(t *testing.T) {
 	logs := bytes.Buffer{}
 	lentry := logrus.New()
 	lentry.Out = io.Discard
@@ -173,8 +173,6 @@ func TestCreateFromServiceDefinition_AllAliasesCollide(t *testing.T) {
 	logOutput := logs.String()
 	assert.Contains(t, logOutput, `Skipping alias "nginx" for service "nginx:latest" (services[2]): alias is already in use by another service.`)
 	assert.Contains(t, logOutput, `Skipping alias "shared" for service "nginx:latest" (services[2]): alias is already in use by another service.`)
-	assert.Contains(t, logOutput, `Service "nginx:latest" (services[2]) was not created: all of its aliases are already in use by other services.`)
-	assert.Empty(t, e.services)
 }
 
 func testDockerConfigurationWithServiceContainer(

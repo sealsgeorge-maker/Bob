@@ -168,13 +168,6 @@ func (e *executor) createFromServiceDefinition(
 		}
 		linksMap[linkName] = container
 	}
-
-	if container == nil {
-		e.BuildLogger.Warningln(fmt.Sprintf(
-			"Service %q (services[%d]) was not created: all of its aliases are already in use by other services.",
-			serviceDefinition.Name, serviceIndex,
-		))
-	}
 	return nil
 }
 
