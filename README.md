@@ -1,3 +1,5 @@
+<!- smoke test ->
+
 # GitLab Runner
 
 This is the repository of the official GitLab Runner written in Go.
