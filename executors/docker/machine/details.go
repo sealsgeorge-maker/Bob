@@ -24,22 +24,23 @@ type machineDetails struct {
 	// targets carries the target-location labels (target_zone,
 	// target_region, target_project, target_architecture,
 	// target_machine_type) attached to gitlab_runner_autoscaling_*
-	// metric emissions. Populated by createWithGrowthCapacity from an
-	// Inspect-driven read of docker-machine's config.json — see
-	// targetLabelsFromInspect.
+	// metric emissions. Populated by Inspect-driven reads of the
+	// docker-machine config.json — see targetLabelsFromInspect.
+	//
+	// Two write paths converge here:
+	//   - ensureDetails populates on first observation of a machine
+	//     name. For machines rehydrated on process restart (existing
+	//     VMs discovered via List), config.json already exists and
+	//     yields the labels immediately.
+	//   - createWithGrowthCapacity overwrites after a newly-created
+	//     machine's Create call returns, picking up any post-create
+	//     mutations the driver made (notably regional MIG's
+	//     discovered-zone write-back).
 	//
 	// Cached on the struct so used/removed emissions later in the
 	// lifecycle don't need to re-Inspect or carry a *RunnerConfig
 	// reference. yaml:"-" excludes it from writeDebugInformation's
 	// CSV dump; it isn't state-recovery data — config.json is.
-	//
-	// Machines rehydrated from disk on a runner-process restart land
-	// here with empty targets, since createWithGrowthCapacity didn't
-	// run for them in this process. Their later used/removed
-	// emissions carry empty target_* label values. Acceptable for the
-	// remove path that runs once per rehydrated machine at shutdown;
-	// a future improvement could lazy-populate on first emission via
-	// an Inspect call routed through the Machine interface.
 	targets targetLabels `yaml:"-"`
 
 	lock sync.Mutex
