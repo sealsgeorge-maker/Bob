@@ -1189,7 +1189,21 @@ For `Localhost` type profiles, specify the profile path:
 ### Set a pull policy
 
 Use the `pull_policy` parameter in the `config.toml` file to specify a single or multiple pull policies.
-The policy controls how an image is fetched and updated, and applies to the build image, helper image, and any services.
+When set, the policy applies to the build image, helper image, init containers, and any services.
+
+When `pull_policy` is not set, runner-managed containers (the helper image and the
+`init-permissions` init container) default to `IfNotPresent`. These images are
+version-pinned by the runner binary and only change on runner upgrades, so pulling
+them on every job is unnecessary. The security concern with `IfNotPresent` described
+in [usage of private Docker images with if-not-present pull policy](../../security/_index.md#usage-of-private-docker-images-with-if-not-present-pull-policy)
+applies to user-specified job images, not to runner-managed images. Build and service
+containers continue to use the cluster's default pull policy when `pull_policy` is unset.
+
+> [!note]
+> The `init-build-uid-gid-collector` init container, enabled by the
+> `FF_DISABLE_UMASK_FOR_KUBERNETES_EXECUTOR` feature flag, is not yet covered by
+> this default and continues to use the cluster's default pull policy when
+> `pull_policy` is unset.
 
 To determine which policy to use, see
 [the Kubernetes documentation about pull policies](https://kubernetes.io/docs/concepts/containers/images/#image-pull-policy).
