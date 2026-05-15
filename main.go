@@ -102,6 +102,7 @@ func main() {
 
 func newCommands(n common.Network, apiRequestsCollector *network.APIRequestsCollector, executorProviders executors.Providers) []cli.Command {
 	cmds := []cli.Command{
+		commands.NewClearDockerCacheCommand(),
 		commands.NewListCommand(),
 		commands.NewRegisterCommand(n, executorProviders),
 		commands.NewResetTokenCommand(n),
