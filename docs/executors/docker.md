@@ -581,7 +581,7 @@ By default, the Docker executor stores builds and caches in the following direct
 
 ## Clear the Docker cache
 
-Use [`clear-docker-cache`](https://gitlab.com/gitlab-org/gitlab-runner/blob/main/packaging/root/usr/share/gitlab-runner/clear-docker-cache) to remove unused containers and volumes created by the runner.
+Use [`clear-docker-cache`](https://gitlab.com/gitlab-org/gitlab-runner/blob/main/packaging/root/usr/share/gitlab-runner/clear-docker-cache) to remove unused containers and volumes created by the runner. It also works with Podman: the script reads `config.toml` and operates against each runner's configured host (for example, a per-user `unix:///run/user/<uid>/podman/podman.sock`).
 
 For a list of options, run the script with the `help` option:
 
