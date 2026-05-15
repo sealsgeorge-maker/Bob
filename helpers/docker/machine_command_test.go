@@ -182,6 +182,55 @@ func TestInspect(t *testing.T) {
 		require.Error(t, err)
 	})
 
+	guardMachineOperationTest(t, "google ResolvedZone / ResolvedMachineType take precedence", func(t *testing.T) {
+		// docker-machine!168's post-create discovery writes
+		// ResolvedZone / ResolvedMachineType after a MIG-mode create,
+		// because the MIG (or Flex policy) owns placement and the
+		// operator's flag values are ignored. Inspect must surface the
+		// resolved values when present.
+		writeConfig(t, "mig-resolved", `{
+			"DriverName": "google",
+			"Driver": {
+				"Zone": "us-central1-a",
+				"MachineType": "n1-standard-1",
+				"Project": "iwiedler-x",
+				"ResolvedZone": "us-east1-c",
+				"ResolvedMachineType": "n2-standard-2"
+			}
+		}`)
+		mc := NewMachineCommand()
+		info, err := mc.Inspect("mig-resolved")
+		require.NoError(t, err)
+		assert.Equal(t, MachineInfo{
+			DriverName:  "google",
+			Zone:        "us-east1-c",
+			MachineType: "n2-standard-2",
+			Project:     "iwiedler-x",
+		}, info, "ResolvedZone and ResolvedMachineType must override the operator-intent fields")
+	})
+
+	guardMachineOperationTest(t, "google falls back to Zone / MachineType when Resolved fields absent", func(t *testing.T) {
+		// Non-MIG callers never populate Resolved*; Inspect must keep
+		// returning the operator-intent values unchanged.
+		writeConfig(t, "non-mig", `{
+			"DriverName": "google",
+			"Driver": {
+				"Zone": "us-east1-b",
+				"MachineType": "n2d-standard-4",
+				"Project": "p"
+			}
+		}`)
+		mc := NewMachineCommand()
+		info, err := mc.Inspect("non-mig")
+		require.NoError(t, err)
+		assert.Equal(t, MachineInfo{
+			DriverName:  "google",
+			Zone:        "us-east1-b",
+			MachineType: "n2d-standard-4",
+			Project:     "p",
+		}, info)
+	})
+
 	guardMachineOperationTest(t, "missing Driver subobject leaves driver fields empty", func(t *testing.T) {
 		// libmachine writes the file early in the create flow; a very
 		// stale or pre-PreCreate state might lack the Driver block.
