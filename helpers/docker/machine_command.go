@@ -371,14 +371,32 @@ func (m *machineCommand) Inspect(name string) (MachineInfo, error) {
 			Zone        string `json:"Zone"`
 			MachineType string `json:"MachineType"`
 			Project     string `json:"Project"`
+			// ResolvedZone / ResolvedMachineType are populated by
+			// docker-machine!168's post-create discovery from
+			// Instances.Get when running under MIG mode (the MIG, or
+			// Flex policy, owns placement and the operator's flag
+			// values are ignored). Outside MIG mode they're empty
+			// and Zone / MachineType are authoritative.
+			ResolvedZone        string `json:"ResolvedZone"`
+			ResolvedMachineType string `json:"ResolvedMachineType"`
 		}
 		if len(raw.Driver) > 0 {
 			if err := json.Unmarshal(raw.Driver, &googleDriver); err != nil {
 				return MachineInfo{}, fmt.Errorf("parsing google driver state for %q: %w", name, err)
 			}
 		}
+		// Prefer the resolved values when they're set. Falls back to
+		// the operator-intent fields for non-MIG callers and for
+		// pre-discovery state (e.g. a create that errored before
+		// finishPostCreate ran).
 		info.Zone = googleDriver.Zone
+		if googleDriver.ResolvedZone != "" {
+			info.Zone = googleDriver.ResolvedZone
+		}
 		info.MachineType = googleDriver.MachineType
+		if googleDriver.ResolvedMachineType != "" {
+			info.MachineType = googleDriver.ResolvedMachineType
+		}
 		info.Project = googleDriver.Project
 	}
 
