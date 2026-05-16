@@ -264,18 +264,18 @@ func TestInspect(t *testing.T) {
 	})
 
 	guardMachineOperationTest(t, "google bulkInsert mode uses Resolved* exclusively", func(t *testing.T) {
-		// bulkInsert mode (docker-machine!169): no MIG fields are
-		// present, but Region is. GCP picked the zone and (if a
-		// flex policy is configured) the machine type at create
-		// time, so the operator-intent Zone / MachineType flags are
-		// misleading. Inspect must surface only the post-create
-		// Resolved* values populated by AggregatedList discovery.
+		// bulkInsert mode (docker-machine!169): explicit BulkInsert
+		// opt-in marks GCP-picked placement. The operator-intent
+		// Zone / MachineType flags are misleading; Inspect must
+		// surface only the post-create Resolved* values populated
+		// by AggregatedList discovery.
 		writeConfig(t, "bulk-resolved", `{
 			"DriverName": "google",
 			"Driver": {
 				"Zone": "",
 				"MachineType": "n1-standard-1",
 				"Project": "iwiedler-x",
+				"BulkInsert": true,
 				"Region": "us-east1",
 				"ResolvedZone": "us-east1-d",
 				"ResolvedMachineType": "n2-standard-2"
@@ -306,6 +306,7 @@ func TestInspect(t *testing.T) {
 				"Zone": "",
 				"MachineType": "n1-standard-1",
 				"Project": "iwiedler-x",
+				"BulkInsert": true,
 				"Region": "us-east1"
 			}
 		}`)
@@ -316,6 +317,33 @@ func TestInspect(t *testing.T) {
 			DriverName: "google",
 			Project:    "iwiedler-x",
 			// Zone and MachineType both empty.
+		}, info)
+	})
+
+	guardMachineOperationTest(t, "google Region without BulkInsert opt-in stays direct mode", func(t *testing.T) {
+		// Region alone is not a mode signal: the explicit
+		// BulkInsert opt-in is. A driver state with Region set
+		// but BulkInsert false means the operator configured
+		// region for some other reason and the create still went
+		// through Instances.Insert with --google-zone. Zone /
+		// MachineType remain authoritative.
+		writeConfig(t, "region-no-bulk", `{
+			"DriverName": "google",
+			"Driver": {
+				"Zone": "us-east1-c",
+				"MachineType": "n2d-standard-4",
+				"Project": "p",
+				"Region": "us-east1"
+			}
+		}`)
+		mc := NewMachineCommand()
+		info, err := mc.Inspect("region-no-bulk")
+		require.NoError(t, err)
+		assert.Equal(t, MachineInfo{
+			DriverName:  "google",
+			Zone:        "us-east1-c",
+			MachineType: "n2d-standard-4",
+			Project:     "p",
 		}, info)
 	})
 
