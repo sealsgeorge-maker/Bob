@@ -3,7 +3,6 @@ package commands
 import (
 	"bytes"
 	"context"
-	"errors"
 	"fmt"
 	"os"
 	"time"
@@ -23,15 +22,22 @@ const (
 )
 
 func (mr *RunCommand) runBootVerify() error {
-	runners := mr.configfile.Config().Runners
+	var runners []*common.RunnerConfig
+	for _, r := range mr.configfile.Config().Runners {
+		if r.BootVerify {
+			runners = append(runners, r)
+		}
+	}
+
+	logger := mr.log().WithField("phase", "boot-verify")
 	if len(runners) == 0 {
-		return errors.New("no [[runners]] configured")
+		logger.Debug("No runners with boot_verify=true; skipping canary")
+		return nil
 	}
 
 	ctx, cancel := context.WithTimeout(context.Background(), bootVerifyOverallTimeout)
 	defer cancel()
 
-	logger := mr.log().WithField("phase", "boot-verify")
 	logger.WithField("runners", len(runners)).Info("Running boot-verify canary")
 
 	start := time.Now()
