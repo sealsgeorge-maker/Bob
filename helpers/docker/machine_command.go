@@ -3,6 +3,7 @@ package docker
 import (
 	"bufio"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -324,6 +325,96 @@ func newDockerMachineCommand(ctx context.Context, args ...string) *exec.Cmd {
 	cmd.Env = os.Environ()
 
 	return cmd
+}
+
+// Inspect reads <machineDir>/<name>/config.json — the file docker-machine
+// writes during Create — and pulls out the subset of driver state we use
+// for metric labelling. The file format is owned by docker-machine; we
+// use a permissive JSON decode that ignores fields we don't recognise, so
+// adding new driver fields upstream is safe for us.
+//
+// Driver-specific fields (Zone / MachineType / Project) are only filled
+// in for drivers we have an explicit schema for. The current schema set
+// is {"google"}. For any other driver, only DriverName is populated and
+// the rest stay empty — see the MachineInfo docstring for the rationale.
+// Adding a new driver means adding a switch arm here that pulls the
+// driver-specific JSON keys into the corresponding MachineInfo fields.
+//
+// Returns an empty MachineInfo on read or parse failure with the error
+// surfaced for logging. Callers should treat the empty result as "no
+// discoverable info" rather than as a hard error.
+func (m *machineCommand) Inspect(name string) (MachineInfo, error) {
+	path := filepath.Join(getMachineDir(), name, "config.json")
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return MachineInfo{}, fmt.Errorf("reading docker-machine state for %q: %w", name, err)
+	}
+
+	// Permissive shape: only the fields we care about, everything else
+	// gets dropped on the floor by encoding/json. RawDriver is decoded
+	// in a second pass below so we can choose which schema to apply
+	// based on DriverName.
+	var raw struct {
+		DriverName string          `json:"DriverName"`
+		Driver     json.RawMessage `json:"Driver"`
+	}
+	if err := json.Unmarshal(data, &raw); err != nil {
+		return MachineInfo{}, fmt.Errorf("parsing docker-machine state for %q: %w", name, err)
+	}
+
+	info := MachineInfo{DriverName: raw.DriverName}
+
+	// Driver-specific schema set is currently {"google"}. New drivers go
+	// here as additional branches.
+	if raw.DriverName == "google" {
+		if err := applyGoogleDriverInfo(&info, raw.Driver); err != nil {
+			return MachineInfo{}, fmt.Errorf("parsing google driver state for %q: %w", name, err)
+		}
+	}
+
+	return info, nil
+}
+
+// googleDriverState is the subset of the google driver's persisted state
+// the Inspect parser cares about. Mode signals (InstanceGroupManager,
+// RegionInstanceGroupManager, BulkInsert) mark provisioning paths where
+// GCP picks placement post-hoc, in which case only Resolved* fields are
+// honest; otherwise operator-intent Zone / MachineType are reality.
+//
+// Both MIG variants (docker-machine!168) and bulkInsert
+// (docker-machine!169) are accepted so one runner build works against
+// either docker-machine fork.
+type googleDriverState struct {
+	Zone                       string `json:"Zone"`
+	MachineType                string `json:"MachineType"`
+	Project                    string `json:"Project"`
+	ResolvedZone               string `json:"ResolvedZone"`
+	ResolvedMachineType        string `json:"ResolvedMachineType"`
+	InstanceGroupManager       string `json:"InstanceGroupManager"`
+	RegionInstanceGroupManager string `json:"RegionInstanceGroupManager"`
+	BulkInsert                 bool   `json:"BulkInsert"`
+}
+
+func (s googleDriverState) gcpPicksPlacement() bool {
+	return s.InstanceGroupManager != "" || s.RegionInstanceGroupManager != "" || s.BulkInsert
+}
+
+func applyGoogleDriverInfo(info *MachineInfo, rawDriver json.RawMessage) error {
+	var s googleDriverState
+	if len(rawDriver) > 0 {
+		if err := json.Unmarshal(rawDriver, &s); err != nil {
+			return err
+		}
+	}
+	info.Project = s.Project
+	if s.gcpPicksPlacement() {
+		info.Zone = s.ResolvedZone
+		info.MachineType = s.ResolvedMachineType
+	} else {
+		info.Zone = s.Zone
+		info.MachineType = s.MachineType
+	}
+	return nil
 }
 
 func getBaseDir() string {
