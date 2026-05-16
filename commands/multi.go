@@ -547,10 +547,13 @@ func (mr *RunCommand) run() {
 
 	mr.initUsedExecutorProviders()
 
-	// Boot-verify canary gates /health/ready; fatal on failure so
-	// kubelet restarts the pod.
+	// Boot-verify canary gates /health/ready. On failure, drain
+	// providers (so in-flight create/remove goroutines settle and
+	// don't leak VMs) before exiting.
 	if err := mr.runBootVerify(); err != nil {
-		mr.log().WithError(err).Fatal("Boot-verify canary failed; exiting")
+		mr.log().WithError(err).Error("Boot-verify canary failed; draining and exiting")
+		mr.shutdownUsedExecutorProviders()
+		os.Exit(1)
 	}
 	mr.bootVerifyReady.Store(true)
 
