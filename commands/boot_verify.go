@@ -3,8 +3,10 @@ package commands
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"os"
+	"sync"
 	"time"
 
 	"gitlab.com/gitlab-org/gitlab-runner/common"
@@ -39,14 +41,24 @@ func (mr *RunCommand) runBootVerify() error {
 	defer cancel()
 
 	logger.WithField("runners", len(runners)).Info("Running boot-verify canary")
-
 	start := time.Now()
-	for _, runner := range runners {
-		if err := mr.bootVerifyOneRunner(ctx, runner); err != nil {
-			return fmt.Errorf("runner %q boot-verify failed: %w", runner.Name, err)
-		}
-	}
 
+	// Run canaries in parallel; wait for all so operators see every
+	// failure rather than just the first.
+	var wg sync.WaitGroup
+	errs := make([]error, len(runners))
+	for i, runner := range runners {
+		wg.Go(func() {
+			if err := mr.bootVerifyOneRunner(ctx, runner); err != nil {
+				errs[i] = fmt.Errorf("runner %q boot-verify failed: %w", runner.Name, err)
+			}
+		})
+	}
+	wg.Wait()
+
+	if err := errors.Join(errs...); err != nil {
+		return err
+	}
 	logger.WithField("duration", time.Since(start)).Info("Boot-verify canary complete")
 	return nil
 }
