@@ -3,6 +3,7 @@ package docker
 import (
 	"bufio"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -324,6 +325,110 @@ func newDockerMachineCommand(ctx context.Context, args ...string) *exec.Cmd {
 	cmd.Env = os.Environ()
 
 	return cmd
+}
+
+// Inspect reads <machineDir>/<name>/config.json — the file docker-machine
+// writes during Create — and pulls out the subset of driver state we use
+// for metric labelling. The file format is owned by docker-machine; we
+// use a permissive JSON decode that ignores fields we don't recognise, so
+// adding new driver fields upstream is safe for us.
+//
+// Driver-specific fields (Zone / MachineType / Project) are only filled
+// in for drivers we have an explicit schema for. The current schema set
+// is {"google"}. For any other driver, only DriverName is populated and
+// the rest stay empty — see the MachineInfo docstring for the rationale.
+// Adding a new driver means adding a switch arm here that pulls the
+// driver-specific JSON keys into the corresponding MachineInfo fields.
+//
+// Returns an empty MachineInfo on read or parse failure with the error
+// surfaced for logging. Callers should treat the empty result as "no
+// discoverable info" rather than as a hard error.
+func (m *machineCommand) Inspect(name string) (MachineInfo, error) {
+	path := filepath.Join(getMachineDir(), name, "config.json")
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return MachineInfo{}, fmt.Errorf("reading docker-machine state for %q: %w", name, err)
+	}
+
+	// Permissive shape: only the fields we care about, everything else
+	// gets dropped on the floor by encoding/json. RawDriver is decoded
+	// in a second pass below so we can choose which schema to apply
+	// based on DriverName.
+	var raw struct {
+		DriverName string          `json:"DriverName"`
+		Driver     json.RawMessage `json:"Driver"`
+	}
+	if err := json.Unmarshal(data, &raw); err != nil {
+		return MachineInfo{}, fmt.Errorf("parsing docker-machine state for %q: %w", name, err)
+	}
+
+	info := MachineInfo{DriverName: raw.DriverName}
+
+	// Driver-specific schema set is currently {"google"}. New drivers go
+	// here as additional branches.
+	if raw.DriverName == "google" {
+		var googleDriver struct {
+			Zone        string `json:"Zone"`
+			MachineType string `json:"MachineType"`
+			Project     string `json:"Project"`
+			// ResolvedZone / ResolvedMachineType are populated by
+			// the google driver's post-create discovery from
+			// Instances.Get / AggregatedList when running under a
+			// mode where GCP picks placement (MIG, Flex MIG, or
+			// regional bulkInsert). Outside those modes they're
+			// empty and Zone / MachineType are authoritative.
+			ResolvedZone        string `json:"ResolvedZone"`
+			ResolvedMachineType string `json:"ResolvedMachineType"`
+			// Mode signals. Any of these set marks this machine
+			// as having been provisioned through a path that
+			// picks zone / machine type post-hoc, so the
+			// operator-intent Zone / MachineType are misleading
+			// (flags accepted but ignored) and only Resolved* is
+			// honest. Outside these modes they're all unset and
+			// Zone / MachineType are reality.
+			//
+			//   - InstanceGroupManager / RegionInstanceGroupManager:
+			//     zonal / regional MIG (see
+			//     https://gitlab.com/gitlab-org/ci-cd/docker-machine/-/merge_requests/168).
+			//   - BulkInsert: regional bulkInsert with
+			//     InstanceFlexibilityPolicy (see
+			//     https://gitlab.com/gitlab-org/ci-cd/docker-machine/-/merge_requests/169).
+			//     Explicit opt-in boolean on the driver side, not
+			//     inferred from the presence of Region.
+			//
+			// Mutually exclusive on the driver side; we accept
+			// either schema here so the same runner build works
+			// against either docker-machine variant.
+			InstanceGroupManager       string `json:"InstanceGroupManager"`
+			RegionInstanceGroupManager string `json:"RegionInstanceGroupManager"`
+			BulkInsert                 bool   `json:"BulkInsert"`
+		}
+		if len(raw.Driver) > 0 {
+			if err := json.Unmarshal(raw.Driver, &googleDriver); err != nil {
+				return MachineInfo{}, fmt.Errorf("parsing google driver state for %q: %w", name, err)
+			}
+		}
+		info.Project = googleDriver.Project
+
+		// Two completely separate sources of truth depending on
+		// provisioning mode. In any mode where GCP picks placement,
+		// the operator-intent flags are ignored at create time, so
+		// the only honest values are the Resolved* fields populated
+		// by post-create discovery (empty until that runs). In
+		// direct-create mode the operator's flag values are reality.
+		gcpPicksPlacement := googleDriver.InstanceGroupManager != "" ||
+			googleDriver.RegionInstanceGroupManager != "" ||
+			googleDriver.BulkInsert
+		if gcpPicksPlacement {
+			info.Zone = googleDriver.ResolvedZone
+			info.MachineType = googleDriver.ResolvedMachineType
+		} else {
+			info.Zone = googleDriver.Zone
+			info.MachineType = googleDriver.MachineType
+		}
+	}
+
+	return info, nil
 }
 
 func getBaseDir() string {
