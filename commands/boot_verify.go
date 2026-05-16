@@ -120,7 +120,7 @@ func acquireWithRetry(ctx context.Context, provider common.ExecutorProvider, run
 		lastErr = err
 		select {
 		case <-ctx.Done():
-			return nil, fmt.Errorf("ctx expired: %w (last error: %v)", ctx.Err(), lastErr)
+			return nil, fmt.Errorf("ctx expired: %w", errors.Join(ctx.Err(), lastErr))
 		case <-time.After(backoff):
 		}
 		if backoff < 10*time.Second {
@@ -176,7 +176,7 @@ func (t *noopTrace) dump() string {
 	return t.buf.String()
 }
 
-func (t *noopTrace) Success() error                                {  return nil }
+func (t *noopTrace) Success() error                                { return nil }
 func (t *noopTrace) Fail(err error, _ common.JobFailureData) error { return err }
 func (t *noopTrace) Finish()                                       { t.cancel() }
 func (t *noopTrace) SetCancelFunc(cancelFunc context.CancelFunc)   { t.cancel = cancelFunc }
