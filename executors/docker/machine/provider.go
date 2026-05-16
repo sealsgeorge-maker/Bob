@@ -37,23 +37,12 @@ type targetLabels struct {
 	zone, region, project, architecture, machineType string
 }
 
-// targetLabelsFromInspect builds the metric-label set from the docker-
-// machine state file. Source of truth for everything: a regional MIG's
-// discovered zone, the project from the Driver struct, the actual
-// machine type the cloud returned.
-//
-// For the `creation-failed` path the file may reflect *attempted* values
-// (the configured zone / machine type before the cloud rejected the
-// request) rather than what was placed. That's still useful — it tells us
-// "an attempt against this (zone, machine_type) failed", which is exactly
-// the question stockout investigations are trying to answer.
-//
-// Gated on the google driver. The zone-region derivation and the family-
-// prefix architecture lookup are both GCE-specific; for any other driver
-// we'd be guessing. Inspect already refuses to populate driver-specific
-// fields for non-google drivers, so this second gate is defence in
-// depth against hand-constructed MachineInfo values (mostly: tests).
-// Empty fields produce empty Prometheus label values, which is valid.
+// targetLabelsFromInspect builds the metric-label set from on-disk
+// docker-machine state. Gated on the google driver — the zone→region
+// derivation and family-prefix architecture lookup are GCE-specific.
+// Inspect itself only populates driver-specific fields for "google"
+// already; this second gate defends against hand-constructed
+// MachineInfo (mostly tests).
 func targetLabelsFromInspect(info docker.MachineInfo) targetLabels {
 	if info.DriverName != "google" {
 		return targetLabels{}
@@ -91,12 +80,9 @@ var gcpFamilyArchitecture = map[string]string{
 	"e2":  "amd64",
 }
 
-// architectureFromGCPMachineType maps a GCE machine-type identifier to its
-// CPU architecture by family prefix (everything before the first "-").
-// Returns "" for unrecognised families so callers can choose to fall back
-// to a configured value rather than emit a silently-wrong label. Strictly
-// GCE-scoped; other clouds need their own equivalent if/when Inspect
-// grows to cover them.
+// architectureFromGCPMachineType maps a GCE machine-type identifier to
+// its CPU architecture by family prefix. Returns "" for unrecognised
+// families so we emit an empty label rather than a silently-wrong one.
 func architectureFromGCPMachineType(machineType string) string {
 	family, _, _ := strings.Cut(machineType, "-")
 	return gcpFamilyArchitecture[family]
@@ -163,25 +149,12 @@ func (m *machineProvider) ensureDetails(name string) *machineDetails {
 	m.details[name] = details
 	m.lock.Unlock()
 
-	// Populate target labels for rehydrated machines from the on-disk
-	// docker-machine state. Two paths land here:
-	//
-	//   - The create() flow calls ensureDetails before the docker-machine
-	//     subprocess has written config.json. Inspect fails silently and
-	//     details.targets stays empty for now; createWithGrowthCapacity
-	//     populates it once Create returns.
-	//
-	//   - On a fresh runner-process startup, loadMachines lists existing
-	//     VMs via the on-disk machineDir layout. For those, config.json
-	//     already exists with the full Driver state — Inspect returns
-	//     populated info and we get correct target_* labels on their
-	//     subsequent `used` / `removed` emissions.
-	//
-	// File I/O happens after we drop the provider-wide lock to keep
-	// concurrent Acquire calls unblocked. The brief window where another
-	// goroutine could see the new entry with empty targets is acceptable:
-	// metrics emitted in that window have empty labels, which is the same
-	// behaviour as before this change.
+	// Populate target labels from on-disk state. Inspect happens after
+	// we drop the provider-wide lock; the brief window where an entry
+	// has empty targets is benign (metrics emit empty labels, same as
+	// pre-MR behaviour). For brand-new entries created here, config.json
+	// may not exist yet — Inspect fails silently and targets stay empty
+	// until createWithGrowthCapacity re-Inspects post-Create.
 	if info, err := m.machine.Inspect(name); err == nil {
 		details.Lock()
 		details.targets = targetLabelsFromInspect(info)
@@ -218,10 +191,8 @@ func (m *machineProvider) create(config *common.RunnerConfig, state machineState
 	details.UsedCount = 0
 	details.RetryCount = 0
 	details.LastSeen = time.Now()
-	// details.targets is populated post-Create via Inspect — see
-	// createWithGrowthCapacity. We deliberately don't seed it from
-	// config here: every value should reflect on-disk reality, not
-	// operator intent.
+	// details.targets is populated post-Create via Inspect (see
+	// createWithGrowthCapacity); we don't seed it from config.
 	details.Unlock()
 	errCh := make(chan error, 1)
 
@@ -259,15 +230,9 @@ func (m *machineProvider) createWithGrowthCapacity(
 
 	err := m.machine.Create(ctx, config.Machine.MachineDriver, details.Name, opts...)
 
-	// Inspect post-Create regardless of outcome. libmachine's Create
-	// flow saves the host state file both before the driver's create
-	// runs (so PreCreateCheck values get persisted) and on failure, so
-	// on a failed Create we still get a config.json reflecting the
-	// attempt. That gives the `creation-failed` counter dimensional
-	// labels too — useful for "which (zone, machine_type) is stocked
-	// out right now". Inspect itself is best-effort: missing or
-	// malformed state leaves targets empty, the counter still gets
-	// emitted, just with empty label values.
+	// Inspect post-Create regardless of outcome. libmachine saves state
+	// both pre-create and on failure, so creation-failed counters get
+	// dimensional labels too. Missing state leaves targets empty.
 	if info, inspectErr := m.machine.Inspect(details.Name); inspectErr == nil {
 		details.Lock()
 		details.targets = targetLabelsFromInspect(info)
