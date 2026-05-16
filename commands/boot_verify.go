@@ -1,13 +1,12 @@
 package commands
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
 	"os"
 	"time"
-
-	"github.com/sirupsen/logrus"
 
 	"gitlab.com/gitlab-org/gitlab-runner/common"
 	"gitlab.com/gitlab-org/gitlab-runner/common/spec"
@@ -69,7 +68,7 @@ func (mr *RunCommand) bootVerifyOneRunner(ctx context.Context, runner *common.Ru
 	defer trace.Finish()
 
 	if err := build.Run(mr.configfile.Config(), trace); err != nil {
-		return fmt.Errorf("build.Run: %w", err)
+		return fmt.Errorf("build.Run: %w\n--- build output ---\n%s", err, trace.dump())
 	}
 	if err := ctx.Err(); err != nil {
 		return err
@@ -123,24 +122,28 @@ func bootVerifyJobSpec() spec.Job {
 }
 
 // noopTrace discards trace updates (no GitLab API counterpart for the
-// synthetic job) and forwards build log lines to logrus.
+// synthetic job). Build output is buffered and flushed only if the
+// canary fails — the steady-state path is quiet, but operators get the
+// full output when something breaks.
 type noopTrace struct {
-	logger *logrus.Entry
+	buf    bytes.Buffer
 	cancel context.CancelFunc
 	abort  context.CancelFunc
 }
 
 func newBootVerifyTrace(parent context.Context) *noopTrace {
 	_, cancel := context.WithCancel(parent)
-	return &noopTrace{
-		logger: logrus.WithField("phase", "boot-verify"),
-		cancel: cancel,
-	}
+	return &noopTrace{cancel: cancel}
 }
 
 func (t *noopTrace) Write(p []byte) (int, error) {
-	t.logger.Info(string(p))
-	return len(p), nil
+	return t.buf.Write(p)
+}
+
+// dump returns the buffered build output. Caller uses this on failure
+// to surface what the executor logged before erroring.
+func (t *noopTrace) dump() string {
+	return t.buf.String()
 }
 
 func (t *noopTrace) Success() error                                {  return nil }
