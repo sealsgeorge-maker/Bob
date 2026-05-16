@@ -3,18 +3,38 @@
 
 #########################################################################################
 #  SCRIPT: clear-docker-cache.sh
-#  Description: Used to cleanup unused docker containers and volumes
+#  Description: Used to cleanup unused docker/podman containers and volumes
 ######################################################################################
 IFS=$'\n\t'
 set -euo pipefail
 
+# Prefer docker — this preserves the existing behaviour for every
+# docker user, so the script is a strict superset of what it did
+# before. We only fall back to podman when docker isn't on PATH,
+# which is the bug fix for #36934: podman-only installs previously
+# saw "Docker installation not found" and silently no-op'd.
+#
+# The INFO messages narrate the decision so that a user whose docker
+# binary is installed off-PATH sees in cron mail that the script
+# switched to podman, rather than silently pruning the wrong engine's
+# storage.
+CONTAINER_ENGINE=docker
 if ! [ -x "$(command -v docker)" ]; then
-  echo -e "INFO: Docker installation not found, skipping clear-docker-cache"
-  exit 0
+  echo -e "INFO: docker not found, checking for podman..."
+  if [ -x "$(command -v podman)" ]; then
+    echo -e "INFO: podman found, using podman"
+    CONTAINER_ENGINE=podman
+  else
+    # WARNING (not ERROR) and exit 0: the script is designed to be a
+    # no-op on hosts without a container engine, so cron doesn't mail
+    # on every run for those hosts.
+    echo -e "WARNING: neither docker nor podman found, skipping clear-docker-cache"
+    exit 0
+  fi
 fi
 
-DOCKER_API_VERSION=$(docker version --format '{{.Client.APIVersion}}')
-DOCKER_CLIENT_VERSION=$(docker version --format '{{.Client.Version}}')
+DOCKER_API_VERSION=$("$CONTAINER_ENGINE" version --format '{{.Client.APIVersion}}')
+DOCKER_CLIENT_VERSION=$("$CONTAINER_ENGINE" version --format '{{.Client.Version}}')
 DOCKER_CLIENT_VERSION="${DOCKER_CLIENT_VERSION%%-*}" # strip -whatever, so 23.0.0-rd becomes 23.0.0
 REQUIRED_DOCKER_API_VERSION=1.25
 FILTER_FLAG="${FILTER_FLAG:-label=com.gitlab.gitlab-runner.managed=true}"
@@ -28,13 +48,27 @@ usage() {
   exit 1
 }
 
-if awk "BEGIN {exit !(\"$DOCKER_API_VERSION\" < \"$REQUIRED_DOCKER_API_VERSION\")}"; then
+# The API-version gate is docker-specific: 1.25 is the docker daemon
+# API version that introduced the filtering features the prune
+# commands below rely on. Podman tracks its own API versioning that
+# isn't comparable to docker's 1.x scheme, and any podman ≥ v3.0
+# supports everything we issue, so we skip the check entirely under
+# podman.
+if [ "$CONTAINER_ENGINE" = "docker" ] && awk "BEGIN {exit !(\"$DOCKER_API_VERSION\" < \"$REQUIRED_DOCKER_API_VERSION\")}"; then
   echo -e "ERROR: Your current API version is lower than ${REQUIRED_DOCKER_API_VERSION}. The client and daemon API must both be at least ${REQUIRED_DOCKER_API_VERSION}+ to run these commands. Kindly upgrade your docker version."
   exit 1
 fi
 
 COMMAND="${1:-prune-volumes}"
 
+# The DOCKER_CLIENT_VERSION comparisons inside the case branches below
+# (17.04 / 17.05 / 17.06.1 / 23.0) gate fallback code paths that
+# existed for old docker installs. Podman versions (4.x, 5.x) sort
+# *above* all of these under awk's lexicographic string comparison
+# ('4' > '1', '4' > '2'), so podman always lands on the modern
+# `system prune -af --filter` / `volume prune -af --filter` branch —
+# which is correct, because those flags have been supported by podman
+# since v3.0.
 case "$COMMAND" in
 
   prune)
@@ -44,16 +78,16 @@ case "$COMMAND" in
 
     if awk "BEGIN {exit !(\"$DOCKER_CLIENT_VERSION\" < \"17.06.1\")}"; then
       # The docker system prune command without pruning volumes does not exist before 17.06.1, so we need to use docker rm
-      CONTAINERS=$(docker ps -a -q \
+      CONTAINERS=$("$CONTAINER_ENGINE" ps -a -q \
                   --filter=status=exited \
                   --filter=status=dead \
                   --filter="$FILTER_FLAG")
 
       if [ -n "${CONTAINERS}" ]; then
-        docker rm "${CONTAINERS}"
+        "$CONTAINER_ENGINE" rm "${CONTAINERS}"
       fi
     else
-      docker system prune -af --filter "$FILTER_FLAG"
+      "$CONTAINER_ENGINE" system prune -af --filter "$FILTER_FLAG"
     fi
 
     exit 0
@@ -63,7 +97,7 @@ case "$COMMAND" in
 
     echo -e "\nShow docker disk usage"
     echo -e "----------------------"
-    docker system df
+    "$CONTAINER_ENGINE" system df
 
     exit 0
     ;;
@@ -80,26 +114,26 @@ case "$COMMAND" in
 
     if awk "BEGIN {exit !(\"$DOCKER_CLIENT_VERSION\" < \"17.04.0\")}"; then
       # Prior to 17.04, there was no filter flag for `docker system prune`, so we fallback to `docker rm`
-      CONTAINERS=$(docker ps -a -q \
+      CONTAINERS=$("$CONTAINER_ENGINE" ps -a -q \
                   --filter=status=exited \
                   --filter=status=dead \
                   --filter="$FILTER_FLAG")
 
       if [ -n "${CONTAINERS}" ]; then
-        docker rm -v "${CONTAINERS}"
+        "$CONTAINER_ENGINE" rm -v "${CONTAINERS}"
       fi
 
       exit 0
     elif awk "BEGIN {exit !(\"$DOCKER_CLIENT_VERSION\" < \"17.05.0\")}"; then
       # Prior to 17.05, `docker system prune` would also cleanup volumes
-      docker system prune -af --filter "$FILTER_FLAG"
+      "$CONTAINER_ENGINE" system prune -af --filter "$FILTER_FLAG"
     elif awk "BEGIN {exit !(\"$DOCKER_CLIENT_VERSION\" < \"23.0.0\")}"; then
       # Prior to 23.0, `docker volume prune` didn't support --all
-      docker system prune -af --filter "$FILTER_FLAG"
-      docker volume prune -f --filter "$FILTER_FLAG"
+      "$CONTAINER_ENGINE" system prune -af --filter "$FILTER_FLAG"
+      "$CONTAINER_ENGINE" volume prune -f --filter "$FILTER_FLAG"
     else
-      docker system prune -af --filter "$FILTER_FLAG"
-      docker volume prune -af --filter "$FILTER_FLAG"
+      "$CONTAINER_ENGINE" system prune -af --filter "$FILTER_FLAG"
+      "$CONTAINER_ENGINE" volume prune -af --filter "$FILTER_FLAG"
     fi
 
     exit 0
