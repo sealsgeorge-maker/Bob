@@ -11,6 +11,8 @@ import (
 	"syscall"
 	"time"
 
+	"gitlab.com/gitlab-org/labkit/fields"
+
 	"gitlab.com/gitlab-org/gitlab-runner/common"
 	"gitlab.com/gitlab-org/gitlab-runner/common/spec"
 )
@@ -74,7 +76,7 @@ func (mr *RunCommand) runBootVerify() error {
 	if err := errors.Join(errs...); err != nil {
 		return err
 	}
-	logger.WithField("duration", time.Since(start)).Info("Boot-verify canary complete")
+	logger.WithField(fields.DurationS, time.Since(start).Seconds()).Info("Boot-verify canary complete")
 	return nil
 }
 
