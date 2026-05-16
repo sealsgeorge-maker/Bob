@@ -11,11 +11,12 @@ set -euo pipefail
 # Prefer docker; fall back to podman when docker is absent.
 CONTAINER_ENGINE=docker
 if ! [ -x "$(command -v docker)" ]; then
+  echo -e "INFO: docker not found, checking for podman..."
   if [ -x "$(command -v podman)" ]; then
-    echo -e "INFO: docker binary not found on PATH, falling back to podman"
+    echo -e "INFO: podman found, using podman"
     CONTAINER_ENGINE=podman
   else
-    echo -e "INFO: Neither docker nor podman installation found, skipping clear-docker-cache"
+    echo -e "INFO: neither docker nor podman found, skipping clear-docker-cache"
     exit 0
   fi
 fi
