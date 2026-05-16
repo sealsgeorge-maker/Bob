@@ -208,7 +208,6 @@ Supported systems for interactive web terminals by different shells:
 | macOS   |  ✓   |         ✗          |        ✓        |  ✓   |
 | FreeBSD |  ✓   |         ✗          |        ✗        |  ✓   |
 
-
 ## Git requirements for non-Docker executors
 
 Executors that do not [rely on a helper image](../configuration/advanced-configuration.md#helper-image) require a Git
