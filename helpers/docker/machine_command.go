@@ -379,27 +379,29 @@ func (m *machineCommand) Inspect(name string) (MachineInfo, error) {
 			// empty and Zone / MachineType are authoritative.
 			ResolvedZone        string `json:"ResolvedZone"`
 			ResolvedMachineType string `json:"ResolvedMachineType"`
-			// Mode signals. Any non-empty value here marks this
-			// machine as having been provisioned through a path
-			// that picks zone / machine type post-hoc, so the
+			// Mode signals. Any of these set marks this machine
+			// as having been provisioned through a path that
+			// picks zone / machine type post-hoc, so the
 			// operator-intent Zone / MachineType are misleading
 			// (flags accepted but ignored) and only Resolved* is
-			// honest. Outside these modes all four are empty and
+			// honest. Outside these modes they're all unset and
 			// Zone / MachineType are reality.
 			//
 			//   - InstanceGroupManager / RegionInstanceGroupManager:
 			//     zonal / regional MIG (see
 			//     https://gitlab.com/gitlab-org/ci-cd/docker-machine/-/merge_requests/168).
-			//   - Region: regional bulkInsert with
+			//   - BulkInsert: regional bulkInsert with
 			//     InstanceFlexibilityPolicy (see
 			//     https://gitlab.com/gitlab-org/ci-cd/docker-machine/-/merge_requests/169).
-			//     Mutually exclusive with the MIG fields on the
-			//     driver side; we accept either here so the same
-			//     runner works against either docker-machine
-			//     variant.
+			//     Explicit opt-in boolean on the driver side, not
+			//     inferred from the presence of Region.
+			//
+			// Mutually exclusive on the driver side; we accept
+			// either schema here so the same runner build works
+			// against either docker-machine variant.
 			InstanceGroupManager       string `json:"InstanceGroupManager"`
 			RegionInstanceGroupManager string `json:"RegionInstanceGroupManager"`
-			Region                     string `json:"Region"`
+			BulkInsert                 bool   `json:"BulkInsert"`
 		}
 		if len(raw.Driver) > 0 {
 			if err := json.Unmarshal(raw.Driver, &googleDriver); err != nil {
@@ -416,7 +418,7 @@ func (m *machineCommand) Inspect(name string) (MachineInfo, error) {
 		// direct-create mode the operator's flag values are reality.
 		gcpPicksPlacement := googleDriver.InstanceGroupManager != "" ||
 			googleDriver.RegionInstanceGroupManager != "" ||
-			googleDriver.Region != ""
+			googleDriver.BulkInsert
 		if gcpPicksPlacement {
 			info.Zone = googleDriver.ResolvedZone
 			info.MachineType = googleDriver.ResolvedMachineType
