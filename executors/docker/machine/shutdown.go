@@ -115,32 +115,13 @@ func (m *machineProvider) drainMachineWithRetry(
 	machineLogger := logger.WithField("machine", details.Name)
 	maxRetries := config.GetMaxRetries()
 
-	// Before issuing our own remove, wait out any operation already in
-	// flight on this machine that drain can't safely race with:
-	//
-	//   - Creating: docker-machine create is mid-flight. Driver state on
-	//     disk is incomplete — notably, the regional MIG path writes
-	//     ResolvedZone in syncDriverStateFromInstance post-create. If we
-	//     issue ForceRemove here, the rm subprocess reads stale Driver
-	//     state and constructs a delete URL with the wrong zone — GCP
-	//     rejects it, docker-machine rm --force swallows the error, and
-	//     the cloud VM is left running.
-	//
-	//   - Removing: m.remove was already called (typically by Release()
-	//     for a MaxBuilds-reached build, or the idle-pool scale-down
-	//     loop) and finalizeRemoval is running as a goroutine. We have
-	//     no other handle on it; wait for the goroutine to delete the
-	//     entry from m.details.
-	//
-	// Idle / Used / Acquired fall through to the normal drain path —
-	// drain controls the lifecycle from this point, no race risk.
+	// Wait out any in-flight create/remove goroutine before our own
+	// remove; otherwise rm runs against incomplete Driver state and
+	// the cloud VM leaks.
 	if !m.waitForDrainableState(ctx, details, machineLogger) {
 		return false
 	}
 
-	// The entry may have been cleared from m.details during the wait —
-	// the in-flight removal finished, or the create failed and got
-	// cleaned up. Nothing left to do.
 	m.lock.RLock()
 	_, stillTracked := m.details[details.Name]
 	m.lock.RUnlock()
@@ -182,29 +163,12 @@ func (m *machineProvider) drainMachineWithRetry(
 	return false
 }
 
-// waitForDrainableState blocks until details is no longer in a state
-// that has an in-flight goroutine drain can't safely race with —
-// specifically Creating (docker-machine create still running, Driver
-// state on disk incomplete) or Removing (another path already spawned
-// finalizeRemoval). Idle / Used / Acquired are fine to drain directly.
-//
-// The wait is signalled by the per-operation `inFlight` channel set by
-// create() / remove() and closed by the goroutine on exit. Each
-// iteration re-reads (state, inFlight) under details.Lock to handle
-// chained transitions — e.g. a create that fails and falls through to
-// remove replaces inFlight while drain is still waiting on the create
-// channel; on wake, drain observes state=Removing and selects on the
-// new channel.
-//
-// Returns true once the entry has left the in-flight states (or has
-// been cleared from m.details entirely, in the Removing case).
-// Returns false if ctx expires first; drain summary then counts the
-// machine as failed so the operator sees the leak.
-//
-// No metric emitted here. If we fall through to the normal drain path,
-// that path emits `removed` on success. If the entry was cleared by an
-// in-flight finalizeRemoval, that goroutine already emitted `removed`.
-// No double-count either way.
+// waitForDrainableState blocks until details is in a state drain can
+// safely act on (not Creating, not Removing), or ctx expires. The
+// wait selects on details.inFlight; each iteration re-reads under
+// details.Lock to handle chained transitions (create-fails-then-
+// remove replaces the channel mid-wait). Returns false on timeout —
+// drain summary then counts the machine as failed.
 func (m *machineProvider) waitForDrainableState(
 	ctx context.Context,
 	details *machineDetails,
@@ -238,10 +202,8 @@ func (m *machineProvider) waitForDrainableState(
 			logged = true
 		}
 
-		// Transient state but no completion channel — entry pre-dates
-		// the inFlight field (e.g. loaded from disk on startup) or an
-		// older code path missed setting it. No signal to wait on;
-		// treat as drainable so we don't block on it forever.
+		// No completion channel (state pre-dates the field or an older
+		// path missed setting it) — fall through rather than block.
 		if done == nil {
 			logger.WithField("state", state).
 				Warn("Transient state without completion signal; proceeding with drain")
@@ -250,8 +212,7 @@ func (m *machineProvider) waitForDrainableState(
 
 		select {
 		case <-done:
-			// Op finished. Loop to re-read state — a new in-flight op
-			// (e.g. create→remove handoff) may have started.
+			// Loop and re-read: a chained op may have started.
 		case <-ctx.Done():
 			logger.WithField("state", state).
 				Warn("In-flight operation did not settle before shutdown timeout; cloud VM may still exist")

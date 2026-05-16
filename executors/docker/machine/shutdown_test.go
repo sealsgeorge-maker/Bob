@@ -16,6 +16,7 @@ import (
 
 	"gitlab.com/gitlab-org/gitlab-runner/common"
 	docker_executor "gitlab.com/gitlab-org/gitlab-runner/executors/docker"
+	"gitlab.com/gitlab-org/gitlab-runner/helpers/docker"
 	"gitlab.com/gitlab-org/gitlab-runner/log/test"
 )
 
