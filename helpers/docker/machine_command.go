@@ -367,68 +367,54 @@ func (m *machineCommand) Inspect(name string) (MachineInfo, error) {
 	// Driver-specific schema set is currently {"google"}. New drivers go
 	// here as additional branches.
 	if raw.DriverName == "google" {
-		var googleDriver struct {
-			Zone        string `json:"Zone"`
-			MachineType string `json:"MachineType"`
-			Project     string `json:"Project"`
-			// ResolvedZone / ResolvedMachineType are populated by
-			// the google driver's post-create discovery from
-			// Instances.Get / AggregatedList when running under a
-			// mode where GCP picks placement (MIG, Flex MIG, or
-			// regional bulkInsert). Outside those modes they're
-			// empty and Zone / MachineType are authoritative.
-			ResolvedZone        string `json:"ResolvedZone"`
-			ResolvedMachineType string `json:"ResolvedMachineType"`
-			// Mode signals. Any of these set marks this machine
-			// as having been provisioned through a path that
-			// picks zone / machine type post-hoc, so the
-			// operator-intent Zone / MachineType are misleading
-			// (flags accepted but ignored) and only Resolved* is
-			// honest. Outside these modes they're all unset and
-			// Zone / MachineType are reality.
-			//
-			//   - InstanceGroupManager / RegionInstanceGroupManager:
-			//     zonal / regional MIG (see
-			//     https://gitlab.com/gitlab-org/ci-cd/docker-machine/-/merge_requests/168).
-			//   - BulkInsert: regional bulkInsert with
-			//     InstanceFlexibilityPolicy (see
-			//     https://gitlab.com/gitlab-org/ci-cd/docker-machine/-/merge_requests/169).
-			//     Explicit opt-in boolean on the driver side, not
-			//     inferred from the presence of Region.
-			//
-			// Mutually exclusive on the driver side; we accept
-			// either schema here so the same runner build works
-			// against either docker-machine variant.
-			InstanceGroupManager       string `json:"InstanceGroupManager"`
-			RegionInstanceGroupManager string `json:"RegionInstanceGroupManager"`
-			BulkInsert                 bool   `json:"BulkInsert"`
-		}
-		if len(raw.Driver) > 0 {
-			if err := json.Unmarshal(raw.Driver, &googleDriver); err != nil {
-				return MachineInfo{}, fmt.Errorf("parsing google driver state for %q: %w", name, err)
-			}
-		}
-		info.Project = googleDriver.Project
-
-		// Two completely separate sources of truth depending on
-		// provisioning mode. In any mode where GCP picks placement,
-		// the operator-intent flags are ignored at create time, so
-		// the only honest values are the Resolved* fields populated
-		// by post-create discovery (empty until that runs). In
-		// direct-create mode the operator's flag values are reality.
-		gcpPicksPlacement := googleDriver.InstanceGroupManager != "" ||
-			googleDriver.RegionInstanceGroupManager != "" ||
-			googleDriver.BulkInsert
-		if gcpPicksPlacement {
-			info.Zone = googleDriver.ResolvedZone
-			info.MachineType = googleDriver.ResolvedMachineType
-		} else {
-			info.Zone = googleDriver.Zone
-			info.MachineType = googleDriver.MachineType
+		if err := applyGoogleDriverInfo(&info, raw.Driver); err != nil {
+			return MachineInfo{}, fmt.Errorf("parsing google driver state for %q: %w", name, err)
 		}
 	}
 
 	return info, nil
+}
+
+// googleDriverState is the subset of the google driver's persisted state
+// the Inspect parser cares about. Mode signals (InstanceGroupManager,
+// RegionInstanceGroupManager, BulkInsert) mark provisioning paths where
+// GCP picks placement post-hoc, in which case only Resolved* fields are
+// honest; otherwise operator-intent Zone / MachineType are reality.
+//
+// Both MIG variants (docker-machine!168) and bulkInsert
+// (docker-machine!169) are accepted so one runner build works against
+// either docker-machine fork.
+type googleDriverState struct {
+	Zone                       string `json:"Zone"`
+	MachineType                string `json:"MachineType"`
+	Project                    string `json:"Project"`
+	ResolvedZone               string `json:"ResolvedZone"`
+	ResolvedMachineType        string `json:"ResolvedMachineType"`
+	InstanceGroupManager       string `json:"InstanceGroupManager"`
+	RegionInstanceGroupManager string `json:"RegionInstanceGroupManager"`
+	BulkInsert                 bool   `json:"BulkInsert"`
+}
+
+func (s googleDriverState) gcpPicksPlacement() bool {
+	return s.InstanceGroupManager != "" || s.RegionInstanceGroupManager != "" || s.BulkInsert
+}
+
+func applyGoogleDriverInfo(info *MachineInfo, rawDriver json.RawMessage) error {
+	var s googleDriverState
+	if len(rawDriver) > 0 {
+		if err := json.Unmarshal(rawDriver, &s); err != nil {
+			return err
+		}
+	}
+	info.Project = s.Project
+	if s.gcpPicksPlacement() {
+		info.Zone = s.ResolvedZone
+		info.MachineType = s.ResolvedMachineType
+	} else {
+		info.Zone = s.Zone
+		info.MachineType = s.MachineType
+	}
+	return nil
 }
 
 func getBaseDir() string {
