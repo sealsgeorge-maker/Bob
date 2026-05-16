@@ -160,6 +160,11 @@ type RunCommand struct {
 	// bootVerifyReady gates the /health/ready HTTP endpoint. Written
 	// once after the boot-verify canary succeeds.
 	bootVerifyReady atomic.Bool
+
+	// runError captures a fatal error from the run goroutine for
+	// propagation to the cli action's exit code. Set on canary
+	// failure; checked after svc.Run() returns.
+	runError atomic.Pointer[error]
 }
 
 func NewRunCommand(n common.Network, apiRequestsCollector prometheus.Collector, executorProviders executors.Providers) cli.Command {
@@ -547,13 +552,16 @@ func (mr *RunCommand) run() {
 
 	mr.initUsedExecutorProviders()
 
-	// Boot-verify canary gates /health/ready. On failure, drain
-	// providers (so in-flight create/remove goroutines settle and
-	// don't leak VMs) before exiting.
+	// Boot-verify canary gates /health/ready. On failure: drain
+	// providers, propagate exit=1 via runError, unblock runWait so
+	// the service framework can wind down.
 	if err := mr.runBootVerify(); err != nil {
 		mr.log().WithError(err).Error("Boot-verify canary failed; draining and exiting")
+		mr.runError.Store(&err)
+		go func() { mr.stopSignals <- os.Interrupt }()
 		mr.shutdownUsedExecutorProviders()
-		os.Exit(1)
+		close(mr.runFinished)
+		return
 	}
 	mr.bootVerifyReady.Store(true)
 
@@ -1543,6 +1551,10 @@ func (mr *RunCommand) Execute(_ *cli.Context) {
 	if err != nil {
 		logrus.WithError(err).
 			Fatal("Service run failed")
+	}
+	if runErr := mr.runError.Load(); runErr != nil && *runErr != nil {
+		logrus.WithError(*runErr).Error("Exiting non-zero after run failure")
+		os.Exit(1)
 	}
 }
 
