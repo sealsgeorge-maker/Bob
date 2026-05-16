@@ -52,7 +52,9 @@ func (mr *RunCommand) bootVerifyOneRunner(ctx context.Context, runner *common.Ru
 		return fmt.Errorf("no executor provider for %q", runner.Executor)
 	}
 
-	executorData, err := provider.Acquire(runner)
+	// Acquire returns "no free machines" until the idle pool warms.
+	// Retry with backoff until ctx expires.
+	executorData, err := acquireWithRetry(ctx, provider, runner)
 	if err != nil {
 		return fmt.Errorf("Acquire: %w", err)
 	}
@@ -73,6 +75,26 @@ func (mr *RunCommand) bootVerifyOneRunner(ctx context.Context, runner *common.Ru
 		return err
 	}
 	return nil
+}
+
+func acquireWithRetry(ctx context.Context, provider common.ExecutorProvider, runner *common.RunnerConfig) (common.ExecutorData, error) {
+	backoff := time.Second
+	var lastErr error
+	for {
+		data, err := provider.Acquire(runner)
+		if err == nil {
+			return data, nil
+		}
+		lastErr = err
+		select {
+		case <-ctx.Done():
+			return nil, fmt.Errorf("ctx expired: %w (last error: %v)", ctx.Err(), lastErr)
+		case <-time.After(backoff):
+		}
+		if backoff < 10*time.Second {
+			backoff += time.Second
+		}
+	}
 }
 
 func bootVerifyJobSpec() spec.Job {
