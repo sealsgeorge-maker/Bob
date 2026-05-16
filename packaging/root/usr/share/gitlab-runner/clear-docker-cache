@@ -8,13 +8,10 @@
 IFS=$'\n\t'
 set -euo pipefail
 
-# Prefer docker; fall back to podman when docker is absent. Set
-# CONTAINER_ENGINE explicitly to override (e.g. CONTAINER_ENGINE=podman).
-CONTAINER_ENGINE="${CONTAINER_ENGINE:-}"
-if [ -z "$CONTAINER_ENGINE" ]; then
-  if [ -x "$(command -v docker)" ]; then
-    CONTAINER_ENGINE=docker
-  elif [ -x "$(command -v podman)" ]; then
+# Prefer docker; fall back to podman when docker is absent.
+CONTAINER_ENGINE=docker
+if ! [ -x "$(command -v docker)" ]; then
+  if [ -x "$(command -v podman)" ]; then
     CONTAINER_ENGINE=podman
   else
     echo -e "INFO: Neither docker nor podman installation found, skipping clear-docker-cache"
