@@ -13,6 +13,7 @@ import (
 	"runtime"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -155,6 +156,10 @@ type RunCommand struct {
 	runnerWorkersFeedFailures     *prometheus.CounterVec
 	runnerWorkerSlotOperations    *prometheus.CounterVec
 	runnerWorkerProcessingFailure *prometheus.CounterVec
+
+	// bootVerifyReady gates the /health/ready HTTP endpoint. Written
+	// once after the boot-verify canary succeeds.
+	bootVerifyReady atomic.Bool
 }
 
 func NewRunCommand(n common.Network, apiRequestsCollector prometheus.Collector, executorProviders executors.Providers) cli.Command {
@@ -537,10 +542,17 @@ func (mr *RunCommand) run() {
 	runners := make(chan *common.RunnerConfig)
 	go mr.feedRunners(runners)
 
-	mr.initUsedExecutorProviders()
-
 	signal.Notify(mr.stopSignals, syscall.SIGQUIT, syscall.SIGTERM, os.Interrupt)
 	signal.Notify(mr.reloadSignal, syscall.SIGHUP)
+
+	mr.initUsedExecutorProviders()
+
+	// Boot-verify canary gates /health/ready; fatal on failure so
+	// kubelet restarts the pod.
+	if err := mr.runBootVerify(); err != nil {
+		mr.log().WithError(err).Fatal("Boot-verify canary failed; exiting")
+	}
+	mr.bootVerifyReady.Store(true)
 
 	startWorker := make(chan int)
 	stopWorker := make(chan bool)
@@ -722,6 +734,17 @@ func (mr *RunCommand) serveMetrics(mux *http.ServeMux) {
 
 func (mr *RunCommand) serveDebugData(mux *http.ServeMux) {
 	mux.HandleFunc("/debug/jobs/list", mr.buildsHelper.ListJobsHandler)
+	mux.HandleFunc("/health/ready", mr.serveHealthReady)
+}
+
+func (mr *RunCommand) serveHealthReady(w http.ResponseWriter, _ *http.Request) {
+	if mr.bootVerifyReady.Load() {
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte("ready\n"))
+		return
+	}
+	w.WriteHeader(http.StatusServiceUnavailable)
+	_, _ = w.Write([]byte("boot-verify pending\n"))
 }
 
 func (mr *RunCommand) servePprof(mux *http.ServeMux) {
