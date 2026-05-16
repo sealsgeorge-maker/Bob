@@ -1,0 +1,164 @@
+package commands
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"time"
+
+	"gitlab.com/gitlab-org/gitlab-runner/common"
+	"gitlab.com/gitlab-org/gitlab-runner/common/spec"
+)
+
+// Boot-verify canary: dispatches one synthetic job per [[runners]]
+// section through the standard Build pipeline (Acquire → Prepare →
+// Run → Cleanup), gating the Kubernetes /health/ready endpoint until
+// every canary succeeds. Executor-agnostic by construction.
+
+const (
+	bootVerifyOverallTimeout = 5 * time.Minute
+	bootVerifyScript         = "echo boot verify"
+)
+
+func (mr *RunCommand) runBootVerify() error {
+	runners := mr.configfile.Config().Runners
+	if len(runners) == 0 {
+		return errors.New("no [[runners]] configured")
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), bootVerifyOverallTimeout)
+	defer cancel()
+
+	logger := mr.log().WithField("phase", "boot-verify")
+	logger.WithField("runners", len(runners)).Info("Running boot-verify canary")
+
+	start := time.Now()
+	for _, runner := range runners {
+		if err := mr.bootVerifyOneRunner(ctx, runner); err != nil {
+			return fmt.Errorf("runner %q boot-verify failed: %w", runner.Name, err)
+		}
+	}
+
+	logger.WithField("duration", time.Since(start)).Info("Boot-verify canary complete")
+	return nil
+}
+
+func (mr *RunCommand) bootVerifyOneRunner(ctx context.Context, runner *common.RunnerConfig) error {
+	provider := mr.executorProviders.GetByName(runner.Executor)
+	if provider == nil {
+		return fmt.Errorf("no executor provider for %q", runner.Executor)
+	}
+
+	// Acquire returns "no free machines" until the idle pool warms.
+	// Retry with backoff until ctx expires.
+	executorData, err := acquireWithRetry(ctx, provider, runner)
+	if err != nil {
+		return fmt.Errorf("Acquire: %w", err)
+	}
+	defer provider.Release(runner, executorData)
+
+	build, err := common.NewBuild(bootVerifyJobSpec(), runner, make(chan os.Signal, 1), executorData, provider)
+	if err != nil {
+		return fmt.Errorf("NewBuild: %w", err)
+	}
+
+	trace := newBootVerifyTrace(ctx)
+	defer trace.Finish()
+
+	if err := build.Run(mr.configfile.Config(), trace); err != nil {
+		return fmt.Errorf("build.Run: %w\n--- build output ---\n%s", err, trace.dump())
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	return nil
+}
+
+func acquireWithRetry(ctx context.Context, provider common.ExecutorProvider, runner *common.RunnerConfig) (common.ExecutorData, error) {
+	backoff := time.Second
+	var lastErr error
+	for {
+		data, err := provider.Acquire(runner)
+		if err == nil {
+			return data, nil
+		}
+		lastErr = err
+		select {
+		case <-ctx.Done():
+			return nil, fmt.Errorf("ctx expired: %w (last error: %v)", ctx.Err(), lastErr)
+		case <-time.After(backoff):
+		}
+		if backoff < 10*time.Second {
+			backoff += time.Second
+		}
+	}
+}
+
+func bootVerifyJobSpec() spec.Job {
+	return spec.Job{
+		// Negative ID makes the synthetic job trivially distinguishable
+		// from real jobs in log scans.
+		ID:    -time.Now().Unix(),
+		Token: "boot-verify",
+		JobInfo: spec.JobInfo{
+			Name:  "boot-verify",
+			Stage: "boot-verify",
+		},
+		Variables: spec.Variables{
+			{Key: "GIT_STRATEGY", Value: "none", Public: true},
+			{Key: "GIT_CHECKOUT", Value: "false", Public: true},
+		},
+		Steps: spec.Steps{
+			{
+				Name:    spec.StepNameScript,
+				Script:  spec.StepScript{bootVerifyScript},
+				Timeout: int((bootVerifyOverallTimeout - 30*time.Second).Seconds()),
+				When:    spec.StepWhenOnSuccess,
+			},
+		},
+	}
+}
+
+// noopTrace discards trace updates (no GitLab API counterpart for the
+// synthetic job). Build output is buffered and flushed only if the
+// canary fails — the steady-state path is quiet, but operators get the
+// full output when something breaks.
+type noopTrace struct {
+	buf    bytes.Buffer
+	cancel context.CancelFunc
+	abort  context.CancelFunc
+}
+
+func newBootVerifyTrace(parent context.Context) *noopTrace {
+	_, cancel := context.WithCancel(parent)
+	return &noopTrace{cancel: cancel}
+}
+
+func (t *noopTrace) Write(p []byte) (int, error) {
+	return t.buf.Write(p)
+}
+
+// dump returns the buffered build output. Caller uses this on failure
+// to surface what the executor logged before erroring.
+func (t *noopTrace) dump() string {
+	return t.buf.String()
+}
+
+func (t *noopTrace) Success() error                                {  return nil }
+func (t *noopTrace) Fail(err error, _ common.JobFailureData) error { return err }
+func (t *noopTrace) Finish()                                       { t.cancel() }
+func (t *noopTrace) SetCancelFunc(cancelFunc context.CancelFunc)   { t.cancel = cancelFunc }
+func (t *noopTrace) Cancel() bool                                  { t.cancel(); return true }
+func (t *noopTrace) SetAbortFunc(abortFunc context.CancelFunc)     { t.abort = abortFunc }
+func (t *noopTrace) Abort() bool {
+	if t.abort != nil {
+		t.abort()
+	}
+	return true
+}
+func (t *noopTrace) SetFailuresCollector(common.FailuresCollector)                       {}
+func (t *noopTrace) SetSupportedFailureReasonMapper(common.SupportedFailureReasonMapper) {}
+func (t *noopTrace) SetDebugModeEnabled(bool)                                            {}
+func (t *noopTrace) IsStdout() bool                                                      { return false }
