@@ -16,7 +16,6 @@ import (
 
 	"gitlab.com/gitlab-org/gitlab-runner/common"
 	docker_executor "gitlab.com/gitlab-org/gitlab-runner/executors/docker"
-	"gitlab.com/gitlab-org/gitlab-runner/helpers/docker"
 	"gitlab.com/gitlab-org/gitlab-runner/log/test"
 )
 
@@ -92,7 +91,7 @@ func TestMachineProvider_Shutdown_NoMachines(t *testing.T) {
 }
 
 func TestMachineProvider_Shutdown_DrainsMachines(t *testing.T) {
-	machine := docker.NewMockMachine(t)
+	machine := newMockMachine(t)
 
 	p := newMachineProvider(docker_executor.NewProvider())
 	p.machine = machine
@@ -129,7 +128,7 @@ func TestMachineProvider_Shutdown_DrainsMachines(t *testing.T) {
 }
 
 func TestMachineProvider_Shutdown_ConcurrencyLimit(t *testing.T) {
-	machine := docker.NewMockMachine(t)
+	machine := newMockMachine(t)
 
 	p := newMachineProvider(docker_executor.NewProvider())
 	p.machine = machine
@@ -184,7 +183,7 @@ func TestMachineProvider_Shutdown_ConcurrencyLimit(t *testing.T) {
 }
 
 func TestMachineProvider_Shutdown_RetryOnFailure(t *testing.T) {
-	machine := docker.NewMockMachine(t)
+	machine := newMockMachine(t)
 
 	p := newMachineProvider(docker_executor.NewProvider())
 	p.machine = machine
@@ -219,7 +218,7 @@ func TestMachineProvider_Shutdown_RetryOnFailure(t *testing.T) {
 func TestMachineProvider_Shutdown_Timeout(t *testing.T) {
 	t.Parallel()
 
-	machine := docker.NewMockMachine(t)
+	machine := newMockMachine(t)
 
 	p := newMachineProvider(docker_executor.NewProvider())
 	p.machine = machine
@@ -277,7 +276,7 @@ func TestMachineProvider_Shutdown_DrainsAllMachineStates(t *testing.T) {
 	// Removing states are waited on — covered separately in
 	// TestMachineProvider_Shutdown_WaitsForInFlightCreate and
 	// TestMachineProvider_Shutdown_WaitsForInFlightRemoval.
-	machine := docker.NewMockMachine(t)
+	machine := newMockMachine(t)
 
 	p := newMachineProvider(docker_executor.NewProvider())
 	p.machine = machine
@@ -328,7 +327,7 @@ func TestMachineProvider_Shutdown_WaitsForInFlightRemoval(t *testing.T) {
 	// m.remove and finalizeRemoval is running as a goroutine. Drain
 	// must wait for that goroutine to clear the entry from m.details
 	// rather than skipping (counting as success without verifying).
-	machine := docker.NewMockMachine(t)
+	machine := newMockMachine(t)
 	p := newMachineProvider(docker_executor.NewProvider())
 	p.machine = machine
 
@@ -391,7 +390,7 @@ func TestMachineProvider_Shutdown_WaitsForInFlightCreate(t *testing.T) {
 	// state to disk) before calling ForceRemove, otherwise the rm
 	// subprocess constructs a delete with stale coordinates that GCP
 	// rejects.
-	machine := docker.NewMockMachine(t)
+	machine := newMockMachine(t)
 	p := newMachineProvider(docker_executor.NewProvider())
 	p.machine = machine
 
@@ -449,7 +448,7 @@ func TestMachineProvider_Shutdown_TransientStateTimeout(t *testing.T) {
 		{"removing never settles", machineStateRemoving},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			machine := docker.NewMockMachine(t)
+			machine := newMockMachine(t)
 			p := newMachineProvider(docker_executor.NewProvider())
 			p.machine = machine
 
@@ -504,7 +503,7 @@ func TestMachineProvider_Shutdown_TransientStateWithoutSignal(t *testing.T) {
 	// goroutine attached to it). Drain must not block waiting on a
 	// nil channel; it falls through to the normal drain path and
 	// logs a warning so the operator can investigate.
-	machine := docker.NewMockMachine(t)
+	machine := newMockMachine(t)
 	p := newMachineProvider(docker_executor.NewProvider())
 	p.machine = machine
 
@@ -554,7 +553,7 @@ func TestMachineProvider_Shutdown_WaitsForCreateThenRemoveHandoff(t *testing.T) 
 	// goroutine's deferred close fires. Drain captured the original
 	// (create) channel, wakes when it closes, re-reads state, sees
 	// Removing + new channel, waits on that.
-	machine := docker.NewMockMachine(t)
+	machine := newMockMachine(t)
 	p := newMachineProvider(docker_executor.NewProvider())
 	p.machine = machine
 

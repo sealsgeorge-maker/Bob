@@ -24,9 +24,12 @@ type machineDetails struct {
 	// inFlight is the completion signal for an asynchronous operation
 	// currently mutating this machine. Set by create() / remove()
 	// before spawning the goroutine; closed by the goroutine on exit.
-	// Replaced (not cleared) when a new op begins; drain re-reads
-	// after each wake so a stale closed channel is harmless.
 	inFlight chan struct{}
+
+	// targets caches target_* metric labels for this machine.
+	// Populated from docker-machine config.json via
+	// targetLabelsFromInspect in ensureDetails and createWithGrowthCapacity.
+	targets targetLabels `yaml:"-"`
 
 	lock sync.Mutex
 }
