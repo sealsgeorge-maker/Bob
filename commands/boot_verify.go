@@ -6,7 +6,9 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"os/signal"
 	"sync"
+	"syscall"
 	"time"
 
 	"gitlab.com/gitlab-org/gitlab-runner/common"
@@ -39,6 +41,19 @@ func (mr *RunCommand) runBootVerify() error {
 
 	ctx, cancel := context.WithTimeout(context.Background(), bootVerifyOverallTimeout)
 	defer cancel()
+
+	// Cancel ctx on stop signal so the canary aborts cleanly instead
+	// of running its full timeout while the process is being torn down.
+	abortCh := make(chan os.Signal, 1)
+	signal.Notify(abortCh, syscall.SIGQUIT, syscall.SIGTERM, os.Interrupt)
+	defer signal.Stop(abortCh)
+	go func() {
+		select {
+		case <-abortCh:
+			cancel()
+		case <-ctx.Done():
+		}
+	}()
 
 	logger.WithField("runners", len(runners)).Info("Running boot-verify canary")
 	start := time.Now()

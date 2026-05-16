@@ -542,6 +542,9 @@ func (mr *RunCommand) run() {
 	runners := make(chan *common.RunnerConfig)
 	go mr.feedRunners(runners)
 
+	signal.Notify(mr.stopSignals, syscall.SIGQUIT, syscall.SIGTERM, os.Interrupt)
+	signal.Notify(mr.reloadSignal, syscall.SIGHUP)
+
 	mr.initUsedExecutorProviders()
 
 	// Boot-verify canary gates /health/ready; fatal on failure so
@@ -550,9 +553,6 @@ func (mr *RunCommand) run() {
 		mr.log().WithError(err).Fatal("Boot-verify canary failed; exiting")
 	}
 	mr.bootVerifyReady.Store(true)
-
-	signal.Notify(mr.stopSignals, syscall.SIGQUIT, syscall.SIGTERM, os.Interrupt)
-	signal.Notify(mr.reloadSignal, syscall.SIGHUP)
 
 	startWorker := make(chan int)
 	stopWorker := make(chan bool)
