@@ -372,22 +372,34 @@ func (m *machineCommand) Inspect(name string) (MachineInfo, error) {
 			MachineType string `json:"MachineType"`
 			Project     string `json:"Project"`
 			// ResolvedZone / ResolvedMachineType are populated by
-			// docker-machine!168's post-create discovery from
-			// Instances.Get when running under MIG mode (the MIG, or
-			// Flex policy, owns placement and the operator's flag
-			// values are ignored). Outside MIG mode they're empty
-			// and Zone / MachineType are authoritative.
+			// the google driver's post-create discovery from
+			// Instances.Get / AggregatedList when running under a
+			// mode where GCP picks placement (MIG, Flex MIG, or
+			// regional bulkInsert). Outside those modes they're
+			// empty and Zone / MachineType are authoritative.
 			ResolvedZone        string `json:"ResolvedZone"`
 			ResolvedMachineType string `json:"ResolvedMachineType"`
-			// Presence of either MIG field marks this machine as
-			// having been provisioned via a managed instance group.
-			// In that mode the operator-intent Zone / MachineType
-			// are misleading (flags are accepted but ignored — the
-			// MIG / Flex policy decides), so we refuse to fall back
-			// to them when Resolved* is empty. Outside MIG mode
-			// they're empty and the fallback is safe.
+			// Mode signals. Any non-empty value here marks this
+			// machine as having been provisioned through a path
+			// that picks zone / machine type post-hoc, so the
+			// operator-intent Zone / MachineType are misleading
+			// (flags accepted but ignored) and only Resolved* is
+			// honest. Outside these modes all four are empty and
+			// Zone / MachineType are reality.
+			//
+			//   - InstanceGroupManager / RegionInstanceGroupManager:
+			//     zonal / regional MIG (see
+			//     https://gitlab.com/gitlab-org/ci-cd/docker-machine/-/merge_requests/168).
+			//   - Region: regional bulkInsert with
+			//     InstanceFlexibilityPolicy (see
+			//     https://gitlab.com/gitlab-org/ci-cd/docker-machine/-/merge_requests/169).
+			//     Mutually exclusive with the MIG fields on the
+			//     driver side; we accept either here so the same
+			//     runner works against either docker-machine
+			//     variant.
 			InstanceGroupManager       string `json:"InstanceGroupManager"`
 			RegionInstanceGroupManager string `json:"RegionInstanceGroupManager"`
+			Region                     string `json:"Region"`
 		}
 		if len(raw.Driver) > 0 {
 			if err := json.Unmarshal(raw.Driver, &googleDriver); err != nil {
@@ -396,13 +408,16 @@ func (m *machineCommand) Inspect(name string) (MachineInfo, error) {
 		}
 		info.Project = googleDriver.Project
 
-		// Two completely separate sources of truth depending on mode.
-		// In MIG mode the operator-intent flags are ignored at create
-		// time, so the only honest values are the Resolved* fields
-		// populated by docker-machine!168's post-create discovery
-		// (empty until that runs). Outside MIG mode the operator's
-		// flag values are reality.
-		if googleDriver.InstanceGroupManager != "" || googleDriver.RegionInstanceGroupManager != "" {
+		// Two completely separate sources of truth depending on
+		// provisioning mode. In any mode where GCP picks placement,
+		// the operator-intent flags are ignored at create time, so
+		// the only honest values are the Resolved* fields populated
+		// by post-create discovery (empty until that runs). In
+		// direct-create mode the operator's flag values are reality.
+		gcpPicksPlacement := googleDriver.InstanceGroupManager != "" ||
+			googleDriver.RegionInstanceGroupManager != "" ||
+			googleDriver.Region != ""
+		if gcpPicksPlacement {
 			info.Zone = googleDriver.ResolvedZone
 			info.MachineType = googleDriver.ResolvedMachineType
 		} else {
