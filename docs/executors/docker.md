@@ -583,6 +583,8 @@ By default, the Docker executor stores builds and caches in the following direct
 
 Use [`clear-docker-cache`](https://gitlab.com/gitlab-org/gitlab-runner/blob/main/packaging/root/usr/share/gitlab-runner/clear-docker-cache) to remove unused containers and volumes created by the runner.
 
+The script also works with Podman: it falls back to the `podman` binary when `docker` is not on `PATH`. Rootless Podman stores its containers and images under the invoking user's home directory rather than a shared system location, so the script (and any `cron` entry that invokes it) must run as the user that owns the Podman storage — otherwise it operates on a different user's empty storage. Rootful Podman does not have this constraint, since its storage lives in the same system-wide location regardless of who invokes the script.
+
 For a list of options, run the script with the `help` option:
 
 ```shell
