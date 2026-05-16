@@ -12,6 +12,7 @@ set -euo pipefail
 CONTAINER_ENGINE=docker
 if ! [ -x "$(command -v docker)" ]; then
   if [ -x "$(command -v podman)" ]; then
+    echo -e "INFO: docker binary not found on PATH, falling back to podman"
     CONTAINER_ENGINE=podman
   else
     echo -e "INFO: Neither docker nor podman installation found, skipping clear-docker-cache"
