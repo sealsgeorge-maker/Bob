@@ -122,9 +122,7 @@ func bootVerifyJobSpec() spec.Job {
 }
 
 // noopTrace discards trace updates (no GitLab API counterpart for the
-// synthetic job). Build output is buffered and flushed only if the
-// canary fails — the steady-state path is quiet, but operators get the
-// full output when something breaks.
+// synthetic job) and buffers build output; dumped only on canary failure.
 type noopTrace struct {
 	buf    bytes.Buffer
 	cancel context.CancelFunc
@@ -140,8 +138,7 @@ func (t *noopTrace) Write(p []byte) (int, error) {
 	return t.buf.Write(p)
 }
 
-// dump returns the buffered build output. Caller uses this on failure
-// to surface what the executor logged before erroring.
+// dump returns the buffered build output for failure diagnostics.
 func (t *noopTrace) dump() string {
 	return t.buf.String()
 }
