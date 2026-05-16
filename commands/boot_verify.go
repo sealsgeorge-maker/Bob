@@ -1,0 +1,139 @@
+package commands
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"time"
+
+	"github.com/sirupsen/logrus"
+
+	"gitlab.com/gitlab-org/gitlab-runner/common"
+	"gitlab.com/gitlab-org/gitlab-runner/common/spec"
+)
+
+// Boot-verify canary: dispatches one synthetic job per [[runners]]
+// section through the standard Build pipeline (Acquire → Prepare →
+// Run → Cleanup), gating the Kubernetes /health/ready endpoint until
+// every canary succeeds. Executor-agnostic by construction.
+
+const (
+	bootVerifyOverallTimeout = 5 * time.Minute
+	bootVerifyScript         = "echo boot verify"
+)
+
+func (mr *RunCommand) runBootVerify() error {
+	runners := mr.configfile.Config().Runners
+	if len(runners) == 0 {
+		return errors.New("no [[runners]] configured")
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), bootVerifyOverallTimeout)
+	defer cancel()
+
+	logger := mr.log().WithField("phase", "boot-verify")
+	logger.WithField("runners", len(runners)).Info("Running boot-verify canary")
+
+	start := time.Now()
+	for _, runner := range runners {
+		if err := mr.bootVerifyOneRunner(ctx, runner); err != nil {
+			return fmt.Errorf("runner %q boot-verify failed: %w", runner.Name, err)
+		}
+	}
+
+	logger.WithField("duration", time.Since(start)).Info("Boot-verify canary complete")
+	return nil
+}
+
+func (mr *RunCommand) bootVerifyOneRunner(ctx context.Context, runner *common.RunnerConfig) error {
+	provider := mr.executorProviders.GetByName(runner.Executor)
+	if provider == nil {
+		return fmt.Errorf("no executor provider for %q", runner.Executor)
+	}
+
+	executorData, err := provider.Acquire(runner)
+	if err != nil {
+		return fmt.Errorf("Acquire: %w", err)
+	}
+	defer provider.Release(runner, executorData)
+
+	build, err := common.NewBuild(bootVerifyJobSpec(), runner, make(chan os.Signal, 1), executorData, provider)
+	if err != nil {
+		return fmt.Errorf("NewBuild: %w", err)
+	}
+
+	trace := newBootVerifyTrace(ctx)
+	defer trace.Finish()
+
+	if err := build.Run(mr.configfile.Config(), trace); err != nil {
+		return fmt.Errorf("build.Run: %w", err)
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	return nil
+}
+
+func bootVerifyJobSpec() spec.Job {
+	return spec.Job{
+		// Negative ID makes the synthetic job trivially distinguishable
+		// from real jobs in log scans.
+		ID:    -time.Now().Unix(),
+		Token: "boot-verify",
+		JobInfo: spec.JobInfo{
+			Name:  "boot-verify",
+			Stage: "boot-verify",
+		},
+		Variables: spec.Variables{
+			{Key: "GIT_STRATEGY", Value: "none", Public: true},
+			{Key: "GIT_CHECKOUT", Value: "false", Public: true},
+		},
+		Steps: spec.Steps{
+			{
+				Name:    spec.StepNameScript,
+				Script:  spec.StepScript{bootVerifyScript},
+				Timeout: int((bootVerifyOverallTimeout - 30*time.Second).Seconds()),
+				When:    spec.StepWhenOnSuccess,
+			},
+		},
+	}
+}
+
+// noopTrace discards trace updates (no GitLab API counterpart for the
+// synthetic job) and forwards build log lines to logrus.
+type noopTrace struct {
+	logger *logrus.Entry
+	cancel context.CancelFunc
+	abort  context.CancelFunc
+}
+
+func newBootVerifyTrace(parent context.Context) *noopTrace {
+	_, cancel := context.WithCancel(parent)
+	return &noopTrace{
+		logger: logrus.WithField("phase", "boot-verify"),
+		cancel: cancel,
+	}
+}
+
+func (t *noopTrace) Write(p []byte) (int, error) {
+	t.logger.Info(string(p))
+	return len(p), nil
+}
+
+func (t *noopTrace) Success() error                                {  return nil }
+func (t *noopTrace) Fail(err error, _ common.JobFailureData) error { return err }
+func (t *noopTrace) Finish()                                       { t.cancel() }
+func (t *noopTrace) SetCancelFunc(cancelFunc context.CancelFunc)   { t.cancel = cancelFunc }
+func (t *noopTrace) Cancel() bool                                  { t.cancel(); return true }
+func (t *noopTrace) SetAbortFunc(abortFunc context.CancelFunc)     { t.abort = abortFunc }
+func (t *noopTrace) Abort() bool {
+	if t.abort != nil {
+		t.abort()
+	}
+	return true
+}
+func (t *noopTrace) SetFailuresCollector(common.FailuresCollector)                       {}
+func (t *noopTrace) SetSupportedFailureReasonMapper(common.SupportedFailureReasonMapper) {}
+func (t *noopTrace) SetDebugModeEnabled(bool)                                            {}
+func (t *noopTrace) IsStdout() bool                                                      { return false }
