@@ -263,6 +263,62 @@ func TestInspect(t *testing.T) {
 		}, info)
 	})
 
+	guardMachineOperationTest(t, "google bulkInsert mode uses Resolved* exclusively", func(t *testing.T) {
+		// bulkInsert mode (docker-machine!169): no MIG fields are
+		// present, but Region is. GCP picked the zone and (if a
+		// flex policy is configured) the machine type at create
+		// time, so the operator-intent Zone / MachineType flags are
+		// misleading. Inspect must surface only the post-create
+		// Resolved* values populated by AggregatedList discovery.
+		writeConfig(t, "bulk-resolved", `{
+			"DriverName": "google",
+			"Driver": {
+				"Zone": "",
+				"MachineType": "n1-standard-1",
+				"Project": "iwiedler-x",
+				"Region": "us-east1",
+				"ResolvedZone": "us-east1-d",
+				"ResolvedMachineType": "n2-standard-2"
+			}
+		}`)
+		mc := NewMachineCommand()
+		info, err := mc.Inspect("bulk-resolved")
+		require.NoError(t, err)
+		assert.Equal(t, MachineInfo{
+			DriverName:  "google",
+			Zone:        "us-east1-d",
+			MachineType: "n2-standard-2",
+			Project:     "iwiedler-x",
+		}, info)
+	})
+
+	guardMachineOperationTest(t, "google bulkInsert mode with empty Resolved* surfaces empty, not the operator default", func(t *testing.T) {
+		// Edge case parallel to the MIG-mode one: a bulkInsert
+		// create that errored before finishPostCreate's
+		// syncDriverStateFromInstance ran. Operator-intent values
+		// are the flag default ("n1-standard-1"); Zone is empty
+		// because bulkInsert mode rejects --google-zone at config
+		// time. Inspect must NOT fall back to either — emit empty,
+		// let the metric label be empty.
+		writeConfig(t, "bulk-no-resolved", `{
+			"DriverName": "google",
+			"Driver": {
+				"Zone": "",
+				"MachineType": "n1-standard-1",
+				"Project": "iwiedler-x",
+				"Region": "us-east1"
+			}
+		}`)
+		mc := NewMachineCommand()
+		info, err := mc.Inspect("bulk-no-resolved")
+		require.NoError(t, err)
+		assert.Equal(t, MachineInfo{
+			DriverName: "google",
+			Project:    "iwiedler-x",
+			// Zone and MachineType both empty.
+		}, info)
+	})
+
 	guardMachineOperationTest(t, "missing Driver subobject leaves driver fields empty", func(t *testing.T) {
 		// libmachine writes the file early in the create flow; a very
 		// stale or pre-PreCreate state might lack the Driver block.
