@@ -9,7 +9,8 @@ paths:
 - '**/*'
 priority: normal
 source: migration
-generated_from: .cloudthinker/rules/no-panic.md
+generated_from:
+- .cloudthinker/rules/no-panic.md
 ---
 
 # Don't panic in library code

@@ -6,7 +6,8 @@ paths:
 priority: normal
 status: active
 source: migration
-generated_from: .cloudthinker/rules/wrap-errors.md
+generated_from:
+- .cloudthinker/rules/wrap-errors.md
 ---
 
 ---

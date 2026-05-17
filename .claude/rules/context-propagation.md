@@ -9,7 +9,8 @@ paths:
 - '**/*'
 priority: normal
 source: migration
-generated_from: .cloudthinker/rules/context-propagation.md
+generated_from:
+- .cloudthinker/rules/context-propagation.md
 ---
 
 # Propagate `context.Context`
