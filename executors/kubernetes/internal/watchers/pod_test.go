@@ -61,6 +61,10 @@ func TestPodWatcher(t *testing.T) {
 			expectedErrMsg:        "image pull failed: some-msg",
 			expectedFailureReason: common.ImagePullFailure,
 		},
+		"container config error": {
+			pod:            withContainerWaiting(defaultPod(), "some-container", "some-msg", "CreateContainerConfigError"),
+			expectedErrMsg: "container start failed: some-msg",
+		},
 		"healthy pod": {
 			pod: defaultPod(),
 		},
@@ -263,6 +267,7 @@ func withDisruption(pod *v1.Pod, msg, reason string) *v1.Pod {
 	return p
 }
 
+//nolint:unparam
 func withContainerWaiting(pod *v1.Pod, containerName, msg, reason string) *v1.Pod {
 	p := pod.DeepCopy()
 	p.Status.ContainerStatuses = append(p.Status.ContainerStatuses, v1.ContainerStatus{

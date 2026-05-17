@@ -208,6 +208,8 @@ func CheckTerminalContainerErrors(containerStatuses []v1.ContainerStatus) error 
 			msg := fmt.Sprintf("image pull failed: %s", waiting.Message)
 			imagePullErr := &pull.ImagePullError{Message: msg, Container: containerStatus.Name, Image: containerStatus.Image}
 			return &common.BuildError{Inner: imagePullErr, FailureReason: common.ImagePullFailure}
+		case "CreateContainerConfigError":
+			return &common.BuildError{Inner: fmt.Errorf("container start failed: %s", waiting.Message)}
 		}
 	}
 
