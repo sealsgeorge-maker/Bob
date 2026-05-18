@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"strconv"
 
+	"github.com/docker/docker/api/types/container"
+	"github.com/docker/docker/api/types/mount"
 	"github.com/docker/docker/api/types/volume"
 
 	"gitlab.com/gitlab-org/gitlab-runner/executors/docker/internal/labels"
@@ -20,6 +22,7 @@ type Manager interface {
 	CreateTemporary(ctx context.Context, destination string) error
 	RemoveTemporary(ctx context.Context) error
 	Binds() []string
+	Adopt(ctx context.Context, mounts []container.MountPoint) error
 }
 
 type ManagerConfig struct {
@@ -288,4 +291,24 @@ func (m *manager) withProtected(s string) string {
 		return s
 	}
 	return s + protectedSuffix
+}
+
+func (m *manager) Adopt(ctx context.Context, mounts []container.MountPoint) error {
+	for _, mp := range mounts {
+		var bind string
+		switch mp.Type {
+		case mount.TypeVolume:
+			if _, err := m.client.VolumeInspect(ctx, mp.Name); err != nil {
+				return fmt.Errorf("volume %s not found: %w", mp.Name, err)
+			}
+			m.temporaryVolumes = append(m.temporaryVolumes, mp.Name)
+			bind = fmt.Sprintf("%s:%s", mp.Name, mp.Destination)
+		case mount.TypeBind:
+			bind = fmt.Sprintf("%s:%s", mp.Source, mp.Destination)
+		default:
+			return fmt.Errorf("unsupported mount type %s for %s", mp.Type, mp.Destination)
+		}
+		m.volumeBindings = append(m.volumeBindings, bind)
+	}
+	return nil
 }
