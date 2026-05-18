@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"testing"
 
+	"github.com/containerd/errdefs"
 	"github.com/docker/docker/api/types/container"
 	"github.com/docker/docker/api/types/network"
 	"github.com/stretchr/testify/assert"
@@ -95,7 +96,7 @@ func TestCreateNetwork(t *testing.T) {
 				).
 					Return(network.CreateResponse{ID: "test-network"}, nil).
 					Once()
-				mc.On("NetworkInspect", mock.Anything, mock.AnythingOfType("string")).
+				mc.On("NetworkInspect", mock.Anything, "test-network").
 					Return(network.Inspect{
 						ID:   "test-network",
 						Name: "test-network",
@@ -136,7 +137,7 @@ func TestCreateNetwork(t *testing.T) {
 				mc.On(
 					"NetworkInspect",
 					mock.Anything,
-					mock.AnythingOfType("string"),
+					"test-network",
 				).
 					Return(network.Inspect{}, errors.New("network-inspect-failed")).
 					Once()
@@ -165,7 +166,7 @@ func TestCreateNetwork(t *testing.T) {
 				).
 					Return(network.CreateResponse{ID: "test-network"}, nil).
 					Once()
-				mc.On("NetworkInspect", mock.Anything, mock.AnythingOfType("string")).
+				mc.On("NetworkInspect", mock.Anything, "test-network").
 					Return(network.Inspect{
 						ID:         "test-network",
 						Name:       "test-network",
@@ -256,7 +257,7 @@ func TestCreateNetworkWithCustomMTU(t *testing.T) {
 					Return(network.CreateResponse{ID: "test-network"}, nil).
 					Once()
 
-				client.On("NetworkInspect", mock.Anything, mock.AnythingOfType("string")).
+				client.On("NetworkInspect", mock.Anything, "test-network").
 					Return(network.Inspect{
 						ID:   "test-network",
 						Name: "test-network",
@@ -392,4 +393,95 @@ func TestCleanupNetwork(t *testing.T) {
 			assert.ErrorIs(t, err, testCase.expectErr)
 		})
 	}
+}
+
+func TestResume_perBuildNetwork(t *testing.T) {
+	const networkName = "runner-test-toke-0-0-0"
+	const networkID = "net-abc"
+
+	m := newDefaultManager(t)
+	c := addClient(t, m)
+
+	buildInspect := &container.InspectResponse{
+		ContainerJSONBase: &container.ContainerJSONBase{
+			ID:         "build-cid",
+			HostConfig: &container.HostConfig{NetworkMode: container.NetworkMode(networkName)},
+		},
+	}
+
+	c.On("NetworkInspect", mock.Anything, networkName).
+		Return(network.Inspect{ID: networkID, Name: networkName}, nil).Once()
+
+	require.NoError(t, m.Resume(t.Context(), buildInspect))
+	assert.Equal(t, container.NetworkMode(networkName), m.networkMode)
+	assert.Equal(t, networkID, m.buildNetwork.ID)
+	assert.True(t, m.perBuild)
+}
+
+func TestResume_hostMode(t *testing.T) {
+	m := newDefaultManager(t)
+	c := addClient(t, m)
+
+	buildInspect := &container.InspectResponse{
+		ContainerJSONBase: &container.ContainerJSONBase{
+			ID:         "build-cid",
+			HostConfig: &container.HostConfig{NetworkMode: container.NetworkMode("host")},
+		},
+	}
+
+	require.NoError(t, m.Resume(t.Context(), buildInspect))
+	assert.Equal(t, container.NetworkMode("host"), m.networkMode)
+	assert.False(t, m.perBuild)
+	c.AssertNotCalled(t, "NetworkInspect", mock.Anything, mock.Anything)
+}
+
+func TestResume_networkMissing(t *testing.T) {
+	const networkName = "runner-test-toke-0-0-0"
+
+	m := newDefaultManager(t)
+	c := addClient(t, m)
+
+	buildInspect := &container.InspectResponse{
+		ContainerJSONBase: &container.ContainerJSONBase{
+			ID:         "build-cid",
+			HostConfig: &container.HostConfig{NetworkMode: container.NetworkMode(networkName)},
+		},
+	}
+
+	c.On("NetworkInspect", mock.Anything, networkName).
+		Return(network.Inspect{}, errdefs.ErrNotFound).Once()
+
+	err := m.Resume(t.Context(), buildInspect)
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "missing on the VM")
+}
+
+func TestResume_nilHostConfig(t *testing.T) {
+	m := newDefaultManager(t)
+	addClient(t, m)
+
+	buildInspect := &container.InspectResponse{
+		ContainerJSONBase: &container.ContainerJSONBase{ID: "build-cid"},
+	}
+
+	err := m.Resume(t.Context(), buildInspect)
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "host config")
+}
+
+func TestResume_containerNamespaceMode(t *testing.T) {
+	m := newDefaultManager(t)
+	c := addClient(t, m)
+
+	buildInspect := &container.InspectResponse{
+		ContainerJSONBase: &container.ContainerJSONBase{
+			ID:         "build-cid",
+			HostConfig: &container.HostConfig{NetworkMode: container.NetworkMode("container:other-cid")},
+		},
+	}
+
+	require.NoError(t, m.Resume(t.Context(), buildInspect))
+	assert.Equal(t, container.NetworkMode("container:other-cid"), m.networkMode)
+	assert.False(t, m.perBuild)
+	c.AssertNotCalled(t, "NetworkInspect", mock.Anything, mock.Anything)
 }
