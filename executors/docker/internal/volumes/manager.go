@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"strconv"
 
+	"github.com/docker/docker/api/types/container"
+	"github.com/docker/docker/api/types/mount"
 	"github.com/docker/docker/api/types/volume"
 
 	"gitlab.com/gitlab-org/gitlab-runner/executors/docker/internal/labels"
@@ -20,6 +22,7 @@ type Manager interface {
 	CreateTemporary(ctx context.Context, destination string) error
 	RemoveTemporary(ctx context.Context) error
 	Binds() []string
+	Resume(ctx context.Context, buildContainer *container.InspectResponse) error
 }
 
 type ManagerConfig struct {
@@ -288,4 +291,27 @@ func (m *manager) withProtected(s string) string {
 		return s
 	}
 	return s + protectedSuffix
+}
+
+func (m *manager) Resume(ctx context.Context, buildContainer *container.InspectResponse) error {
+	for _, mp := range buildContainer.Mounts {
+		var bind string
+		switch mp.Type {
+		case mount.TypeVolume:
+			if _, err := m.client.VolumeInspect(ctx, mp.Name); err != nil {
+				if docker.IsErrNotFound(err) {
+					return fmt.Errorf("resume: volume %q is missing on the VM", mp.Name)
+				}
+				return fmt.Errorf("inspecting volume %q: %w", mp.Name, err)
+			}
+			m.temporaryVolumes = append(m.temporaryVolumes, mp.Name)
+			bind = fmt.Sprintf("%s:%s", mp.Name, mp.Destination)
+		case mount.TypeBind:
+			bind = fmt.Sprintf("%s:%s", mp.Source, mp.Destination)
+		default:
+			return fmt.Errorf("resume: unsupported mount type %q for %q", mp.Type, mp.Destination)
+		}
+		m.volumeBindings = append(m.volumeBindings, bind)
+	}
+	return nil
 }
