@@ -187,10 +187,10 @@ Supported systems by different shells:
 
 | Shells   |      Bash      | PowerShell Desktop  | PowerShell Core   |  sh  |
 | :------: | :------------: | :-----------------: | :---------------: | :--: |
-| Windows  | ✗ <sup>3</sup> |   ✓ <sup>4</sup>    | ✓ <sup>2,5</sup>  |  ✗   |
 | Linux    | ✓ <sup>1</sup> |         ✗           |        ✓          |  ✓   |
 | macOS    | ✓ <sup>1</sup> |         ✗           |        ✓          |  ✓   |
 | FreeBSD  | ✓ <sup>1</sup> |         ✗           |        ✗          |  ✓   |
+| Windows  | ✗ <sup>3</sup> |   ✓ <sup>4</sup>    | ✓ <sup>2,5</sup>  |  ✗   |
 
 **Footnotes:**
 
