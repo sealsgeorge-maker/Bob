@@ -111,9 +111,15 @@ func (e *executor) resumeServices(serviceIDs []string) error {
 		if err := e.dockerConn.ContainerStart(e.Context, svcInspect.ID, container.StartOptions{}); err != nil {
 			return fmt.Errorf("resume: starting service container %q: %w", svcInspect.ID, err)
 		}
+		ip, ports, err := e.getContainerIPAndExposedPorts(svcInspect.ID)
+		if err != nil {
+			return fmt.Errorf("resume: getting service container %q ports: %w", svcInspect.ID, err)
+		}
 		e.services = append(e.services, &serviceInfo{
-			ID:   svcInspect.ID,
-			Name: svcInspect.Name,
+			ID:    svcInspect.ID,
+			Name:  svcInspect.Name,
+			IP:    ip,
+			Ports: ports,
 		})
 		e.temporary = append(e.temporary, svcInspect.ID)
 	}

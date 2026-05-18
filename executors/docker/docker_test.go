@@ -25,6 +25,7 @@ import (
 	"github.com/docker/docker/api/types/network"
 	"github.com/docker/docker/api/types/system"
 	"github.com/docker/docker/api/types/volume"
+	"github.com/docker/go-connections/nat"
 	"github.com/docker/go-units"
 	"github.com/hashicorp/go-version"
 	v1 "github.com/opencontainers/image-spec/specs-go/v1"
@@ -3667,14 +3668,22 @@ func TestResumeDependencies_happyPath(t *testing.T) {
 		},
 	}
 	svcInspect := container.InspectResponse{
-		ContainerJSONBase: &container.ContainerJSONBase{ID: "svc-a", Name: "/svc-a"},
-		NetworkSettings:   &container.NetworkSettings{},
-		Config:            &container.Config{},
+		ContainerJSONBase: &container.ContainerJSONBase{
+			ID:    "svc-a",
+			Name:  "/svc-a",
+			State: &container.State{Status: "running"},
+		},
+		NetworkSettings: &container.NetworkSettings{
+			DefaultNetworkSettings: container.DefaultNetworkSettings{IPAddress: "172.17.0.4"},
+		},
+		Config: &container.Config{
+			ExposedPorts: map[nat.Port]struct{}{"80/tcp": {}},
+		},
 	}
 
 	c.On("ContainerInspect", mock.Anything, "build-cid").Return(buildInspect, nil).Once()
 	c.On("VolumeInspect", mock.Anything, "vol-x").Return(volume.Volume{Name: "vol-x"}, nil).Once()
-	c.On("ContainerInspect", mock.Anything, "svc-a").Return(svcInspect, nil).Once()
+	c.On("ContainerInspect", mock.Anything, "svc-a").Return(svcInspect, nil)
 	c.On("ContainerStart", mock.Anything, "svc-a", container.StartOptions{}).Return(nil).Once()
 
 	require.NoError(t, e.resumeDependencies())
@@ -3684,6 +3693,8 @@ func TestResumeDependencies_happyPath(t *testing.T) {
 	assert.Contains(t, e.temporary, "helper-cid")
 	assert.Len(t, e.services, 1)
 	assert.Equal(t, "svc-a", e.services[0].ID)
+	assert.Equal(t, []string{"172.17.0.4"}, e.services[0].IP)
+	assert.Equal(t, []int{80}, e.services[0].Ports)
 }
 
 func TestResumeDependencies_buildContainerMissing(t *testing.T) {
