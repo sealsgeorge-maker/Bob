@@ -6,6 +6,9 @@ import (
 	"errors"
 	"testing"
 
+	"github.com/containerd/errdefs"
+	"github.com/docker/docker/api/types/container"
+	"github.com/docker/docker/api/types/mount"
 	"github.com/docker/docker/api/types/volume"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
@@ -806,4 +809,44 @@ func testVolumeCreatOpts(name string, additionalLabels map[string]string) *volum
 		Name:   name,
 		Labels: labels,
 	}
+}
+
+func TestAdopt_volumeMissing(t *testing.T) {
+	m := newDefaultManager(t, ManagerConfig{})
+	mClient := docker.NewMockClient(t)
+	m.client = mClient
+
+	mounts := []container.MountPoint{
+		{Type: mount.TypeVolume, Name: "missing-vol", Source: "/var/lib/docker/volumes/missing-vol/_data", Destination: "/builds"},
+	}
+
+	mClient.On("VolumeInspect", mock.Anything, "missing-vol").
+		Return(volume.Volume{}, errdefs.ErrNotFound).Once()
+
+	err := m.Adopt(t.Context(), mounts)
+	require.Error(t, err)
+	require.EqualError(t, err, "volume missing-vol not found: not found")
+}
+
+func TestAdopt_mixedMounts(t *testing.T) {
+	m := newDefaultManager(t, ManagerConfig{})
+	mClient := docker.NewMockClient(t)
+	m.client = mClient
+
+	mounts := []container.MountPoint{
+		{Type: mount.TypeVolume, Name: "named-a", Source: "/var/lib/docker/volumes/named-a/_data", Destination: "/a"},
+		{Type: mount.TypeBind, Source: "/host", Destination: "/host-mount"},
+		{Type: mount.TypeVolume, Name: "named-b", Source: "/var/lib/docker/volumes/named-b/_data", Destination: "/b"},
+	}
+
+	mClient.On("VolumeInspect", mock.Anything, "named-a").
+		Return(volume.Volume{Name: "named-a"}, nil).Once()
+	mClient.On("VolumeInspect", mock.Anything, "named-b").
+		Return(volume.Volume{Name: "named-b"}, nil).Once()
+
+	require.NoError(t, m.Adopt(t.Context(), mounts))
+	assert.ElementsMatch(t,
+		[]string{"named-a:/a", "/host:/host-mount", "named-b:/b"},
+		m.Binds())
+	assert.ElementsMatch(t, []string{"named-a", "named-b"}, m.temporaryVolumes)
 }
