@@ -7,6 +7,7 @@ import (
 	"context"
 	"crypto/md5"
 	"crypto/sha1"
+	"errors"
 	"fmt"
 	"io"
 	"math/rand"
@@ -3111,4 +3112,154 @@ func Test_CacheVolumeProtected(t *testing.T) {
 
 func setupExecutor(t *testing.T, build *common.Build) {
 	build.ExecutorProvider = docker_executor.NewProvider()
+}
+
+// resumingProvider wraps a Docker provider so its Create() returns an
+// executor that calls Resume() with the supplied fields after Prepare().
+// Stands in for the autoscaler wrapper's prepareResume path so the
+// executor-side lifecycle can be exercised without the cloud layer.
+type resumingProvider struct {
+	common.ExecutorProvider
+	fields url.Values
+}
+
+func (r resumingProvider) Create() common.Executor {
+	return &resumingExecutor{Executor: r.ExecutorProvider.Create(), fields: r.fields}
+}
+
+type resumingExecutor struct {
+	common.Executor
+	fields url.Values
+}
+
+func (e *resumingExecutor) Prepare(options common.ExecutorPrepareOptions) error {
+	if err := e.Executor.Prepare(options); err != nil {
+		return err
+	}
+	se, ok := e.Executor.(common.SuspendableExecutor)
+	if !ok {
+		return errors.New("inner executor does not implement SuspendableExecutor")
+	}
+	return se.Resume(options.Context, e.fields)
+}
+
+// findPreservedBuildContainer waits until a build container for runnerShortID
+// reaches "exited" state on the Docker daemon and returns its ID.
+func findPreservedBuildContainer(t *testing.T, client docker.Client, runnerShortID string) string {
+	t.Helper()
+
+	ctx := context.Background()
+	var containerID string
+
+	require.Eventually(t, func() bool {
+		listOpts := container.ListOptions{
+			All: true,
+			Filters: filters.NewArgs(
+				filters.Arg("label", "com.gitlab.gitlab-runner.type=build"),
+				filters.Arg("label", "com.gitlab.gitlab-runner.runner.id="+runnerShortID),
+				filters.Arg("status", "exited"),
+			),
+		}
+		ctrs, err := client.ContainerList(ctx, listOpts)
+		if err != nil || len(ctrs) == 0 {
+			return false
+		}
+		containerID = ctrs[0].ID
+		return true
+	}, 30*time.Second, 500*time.Millisecond, "timed out waiting for preserved build container")
+
+	return containerID
+}
+
+func TestDockerExecutor_SuspendResume_FullLifecycle(t *testing.T) {
+	test.SkipIfGitLabCIOn(t, test.OSWindows)
+	helpers.SkipIntegrationTests(t, "docker", "info")
+
+	runnerCfg := getRunnerConfigForOS(t)
+	// EnvironmentKey.String() requires a positive runner ID.
+	runnerCfg.ID = 42
+
+	jobResp, err := common.GetRemoteBuildResponse(
+		"echo suspend-resume-marker > /tmp/suspend-marker",
+	)
+	require.NoError(t, err)
+
+	build1 := &common.Build{
+		Job:              jobResp,
+		Runner:           runnerCfg,
+		ExecutorProvider: docker_executor.NewProvider(),
+	}
+	build1.Job.SuspendOptions.SuspendOnSuccess = true
+	build1.Variables = append(build1.Variables, spec.Variable{
+		Key:   featureflags.SuspendableEnvironments,
+		Value: "true",
+	})
+
+	var buf1 bytes.Buffer
+	err = build1.Run(&common.Config{}, &common.Trace{Writer: &buf1})
+	require.NoError(t, err, "first build must succeed; output:\n%s", buf1.String())
+
+	dockerClient, err := docker.New(docker.Credentials{})
+	require.NoError(t, err, "creating docker client")
+	defer dockerClient.Close()
+
+	containerID := findPreservedBuildContainer(t, dockerClient, runnerCfg.ShortDescription())
+	require.NotEmpty(t, containerID, "build container must be preserved in exited state")
+
+	helperOpts := container.ListOptions{
+		All: true,
+		Filters: filters.NewArgs(
+			filters.Arg("label", "com.gitlab.gitlab-runner.type=predefined"),
+			filters.Arg("label", "com.gitlab.gitlab-runner.runner.id="+runnerCfg.ShortDescription()),
+		),
+	}
+	helpers_, err := dockerClient.ContainerList(context.Background(), helperOpts)
+	require.NoError(t, err)
+	require.NotEmpty(t, helpers_, "helper container must be preserved for resume")
+
+	for _, h := range helpers_ {
+		hID := h.ID
+		t.Cleanup(func() {
+			_ = dockerClient.ContainerRemove(context.Background(), hID, container.RemoveOptions{Force: true})
+		})
+	}
+
+	t.Cleanup(func() {
+		_ = dockerClient.ContainerRemove(
+			context.Background(), containerID,
+			container.RemoveOptions{Force: true},
+		)
+	})
+
+	helperID := helpers_[0].ID
+
+	fields := url.Values{
+		"container-id": []string{containerID},
+		"helper-id":    []string{helperID},
+	}
+
+	jobResp2, err := common.GetRemoteBuildResponse(
+		"cat /tmp/suspend-marker | grep -q suspend-resume-marker && echo RESUME_OK",
+	)
+	require.NoError(t, err)
+
+	build2 := &common.Build{
+		Job:    jobResp2,
+		Runner: runnerCfg,
+		ExecutorProvider: resumingProvider{
+			ExecutorProvider: docker_executor.NewProvider(),
+			fields:           fields,
+		},
+	}
+	build2.Variables = append(build2.Variables, spec.Variable{
+		Key:   featureflags.SuspendableEnvironments,
+		Value: "true",
+	})
+
+	var buf2 bytes.Buffer
+	err = build2.Run(&common.Config{}, &common.Trace{Writer: &buf2})
+	out2 := buf2.String()
+	require.NoError(t, err, "resumed build must succeed; output:\n%s", out2)
+	assert.Contains(t, out2, "RESUME_OK",
+		"resumed build must see the marker file written by the suspend build")
 }
