@@ -3233,10 +3233,7 @@ func TestDockerExecutor_SuspendResume_FullLifecycle(t *testing.T) {
 
 	helperID := helpers_[0].ID
 
-	fields := envKeyFields{
-		buildContainerID:  buildContainerID,
-		helperContainerID: helperID,
-	}.toValues()
+	fields := docker_executor.NewEnvKeyFieldsValues(buildContainerID, helperID, nil)
 
 	jobResp2, err := common.GetRemoteBuildResponse(
 		"cat /tmp/suspend-marker | grep -q suspend-resume-marker && echo RESUME_OK",
