@@ -21,6 +21,7 @@ type Manager interface {
 	Create(ctx context.Context, networkMode string, enableIPv6 bool) (container.NetworkMode, error)
 	Inspect(ctx context.Context) (network.Inspect, error)
 	Cleanup(ctx context.Context) error
+	Resume(ctx context.Context, buildContainer *container.InspectResponse) error
 }
 
 type manager struct {
@@ -123,5 +124,31 @@ func (m *manager) Cleanup(ctx context.Context) error {
 		return fmt.Errorf("docker remove network %s: %w", m.buildNetwork.ID, err)
 	}
 
+	return nil
+}
+
+func (m *manager) Resume(ctx context.Context, buildContainer *container.InspectResponse) error {
+	if buildContainer.HostConfig == nil {
+		return errors.New("adopt network: build container has no host config")
+	}
+	mode := buildContainer.HostConfig.NetworkMode
+
+	if !mode.IsUserDefined() {
+		m.networkMode = mode
+		m.perBuild = false
+		return nil
+	}
+
+	inspect, err := m.client.NetworkInspect(ctx, string(mode))
+	if err != nil {
+		if docker.IsErrNotFound(err) {
+			return fmt.Errorf("resume: build network %q is missing on the VM", mode)
+		}
+		return fmt.Errorf("inspecting build network %q: %w", mode, err)
+	}
+	m.logger.Debugln("Adopting existing build network ", fmt.Sprintf("%s (id=%s)", mode, inspect.ID))
+	m.buildNetwork = inspect
+	m.networkMode = mode
+	m.perBuild = true
 	return nil
 }

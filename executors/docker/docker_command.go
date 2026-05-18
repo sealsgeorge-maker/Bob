@@ -5,12 +5,14 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/url"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/docker/docker/api/types/container"
 	"github.com/sirupsen/logrus"
+	"golang.org/x/sync/errgroup"
 
 	"gitlab.com/gitlab-org/gitlab-runner/common"
 	"gitlab.com/gitlab-org/gitlab-runner/common/spec"
@@ -34,6 +36,8 @@ type commandExecutor struct {
 	lock                            sync.Mutex
 	terminalWaitForContainerTimeout time.Duration
 }
+
+var _ common.SuspendableExecutor = (*commandExecutor)(nil)
 
 func (s *commandExecutor) getBuildContainer() *container.InspectResponse {
 	s.lock.Lock()
@@ -229,6 +233,122 @@ func (s *commandExecutor) requestBuildContainer() (*container.InspectResponse, e
 	}
 
 	return s.buildContainer, nil
+}
+
+const (
+	envKeyContainerIDField = "container-id"
+	envKeyHelperIDField    = "helper-id"
+	envKeyServiceIDsField  = "service-ids"
+)
+
+type envKeyFields struct {
+	buildContainerID    string
+	helperContainerID   string
+	serviceContainerIDs []string
+}
+
+func (k envKeyFields) toValues() url.Values {
+	v := url.Values{
+		envKeyContainerIDField: []string{k.buildContainerID},
+		envKeyHelperIDField:    []string{k.helperContainerID},
+	}
+	if len(k.serviceContainerIDs) > 0 {
+		v[envKeyServiceIDsField] = []string{strings.Join(k.serviceContainerIDs, ",")}
+	}
+	return v
+}
+
+func parseEnvKeyFields(fields url.Values) (envKeyFields, error) {
+	k := envKeyFields{
+		buildContainerID:  fields.Get(envKeyContainerIDField),
+		helperContainerID: fields.Get(envKeyHelperIDField),
+	}
+	if k.buildContainerID == "" {
+		return envKeyFields{}, errors.New("resume: env-key missing container-id")
+	}
+	if k.helperContainerID == "" {
+		return envKeyFields{}, errors.New("resume: env-key missing helper-id")
+	}
+	if raw := fields.Get(envKeyServiceIDsField); raw != "" {
+		k.serviceContainerIDs = strings.Split(raw, ",")
+	}
+	return k, nil
+}
+
+func (s *commandExecutor) Suspend(ctx context.Context) (url.Values, error) {
+	if s.buildContainerID == "" {
+		return nil, errors.New("suspend: no build container to preserve")
+	}
+	if s.helperContainer == nil {
+		return nil, errors.New("suspend: no helper container to preserve")
+	}
+
+	helperID := s.helperContainer.ID
+
+	g, gctx := errgroup.WithContext(ctx)
+
+	g.Go(func() error {
+		if err := s.dockerConn.ContainerStop(gctx, s.buildContainerID, container.StopOptions{}); err != nil {
+			return fmt.Errorf("suspend: stopping build container %s: %w", s.buildContainerID, err)
+		}
+		return nil
+	})
+
+	g.Go(func() error {
+		if err := s.dockerConn.ContainerStop(gctx, helperID, container.StopOptions{}); err != nil {
+			return fmt.Errorf("suspend: stopping helper container %s: %w", helperID, err)
+		}
+		return nil
+	})
+
+	for _, svc := range s.services {
+		svcID := svc.ID
+		g.Go(func() error {
+			if err := s.dockerConn.ContainerStop(gctx, svcID, container.StopOptions{}); err != nil {
+				return fmt.Errorf("suspend: stopping service container %s: %w", svcID, err)
+			}
+			return nil
+		})
+	}
+
+	if err := g.Wait(); err != nil {
+		return nil, err
+	}
+
+	s.suspended = true
+
+	serviceIDs := make([]string, 0, len(s.services))
+	for _, svc := range s.services {
+		serviceIDs = append(serviceIDs, svc.ID)
+	}
+	return envKeyFields{
+		buildContainerID:    s.buildContainerID,
+		helperContainerID:   helperID,
+		serviceContainerIDs: serviceIDs,
+	}.toValues(), nil
+}
+
+func (s *commandExecutor) Resume(ctx context.Context, fields url.Values) error {
+	parsed, err := parseEnvKeyFields(fields)
+	if err != nil {
+		return err
+	}
+
+	buildInspect, err := s.dockerConn.ContainerInspect(ctx, parsed.buildContainerID)
+	if err != nil {
+		return fmt.Errorf("resume: inspecting build container %q: %w", parsed.buildContainerID, err)
+	}
+	s.lock.Lock()
+	s.buildContainer = &buildInspect
+	s.lock.Unlock()
+
+	helperInspect, err := s.dockerConn.ContainerInspect(ctx, parsed.helperContainerID)
+	if err != nil {
+		return fmt.Errorf("resume: inspecting helper container %q: %w", parsed.helperContainerID, err)
+	}
+	s.helperContainer = &helperInspect
+
+	return nil
 }
 
 func (s *commandExecutor) changeFilesOwnership() error {

@@ -7,6 +7,7 @@ package volumes
 import (
 	"context"
 
+	"github.com/docker/docker/api/types/container"
 	mock "github.com/stretchr/testify/mock"
 )
 
@@ -35,6 +36,60 @@ type MockManager_Expecter struct {
 
 func (_m *MockManager) EXPECT() *MockManager_Expecter {
 	return &MockManager_Expecter{mock: &_m.Mock}
+}
+
+// Resume provides a mock function for the type MockManager
+func (_mock *MockManager) Resume(ctx context.Context, buildContainer *container.InspectResponse) error {
+	ret := _mock.Called(ctx, buildContainer)
+
+	if len(ret) == 0 {
+		panic("no return value specified for Resume")
+	}
+
+	var r0 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, *container.InspectResponse) error); ok {
+		r0 = returnFunc(ctx, buildContainer)
+	} else {
+		r0 = ret.Error(0)
+	}
+	return r0
+}
+
+// MockManager_Resume_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'Resume'
+type MockManager_Resume_Call struct {
+	*mock.Call
+}
+
+// Resume is a helper method to define mock.On call
+//   - ctx context.Context
+//   - buildContainer *container.InspectResponse
+func (_e *MockManager_Expecter) Resume(ctx interface{}, buildContainer interface{}) *MockManager_Resume_Call {
+	return &MockManager_Resume_Call{Call: _e.mock.On("Resume", ctx, buildContainer)}
+}
+
+func (_c *MockManager_Resume_Call) Run(run func(ctx context.Context, buildContainer *container.InspectResponse)) *MockManager_Resume_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 context.Context
+		if args[0] != nil {
+			arg0 = args[0].(context.Context)
+		}
+		var arg1 *container.InspectResponse
+		if args[1] != nil {
+			arg1 = args[1].(*container.InspectResponse)
+		}
+		run(arg0, arg1)
+	})
+	return _c
+}
+
+func (_c *MockManager_Resume_Call) Return(err error) *MockManager_Resume_Call {
+	_c.Call.Return(err)
+	return _c
+}
+
+func (_c *MockManager_Resume_Call) RunAndReturn(run func(ctx context.Context, buildContainer *container.InspectResponse) error) *MockManager_Resume_Call {
+	_c.Call.Return(run)
+	return _c
 }
 
 // Binds provides a mock function for the type MockManager
