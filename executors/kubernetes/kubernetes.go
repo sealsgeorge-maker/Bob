@@ -924,10 +924,10 @@ func (s *executor) runWithAttach(cmd common.ExecutorCommand) error {
 		if errors.Is(ctx.Err(), context.DeadlineExceeded) {
 			return &common.BuildError{Inner: err, FailureReason: common.JobExecutionTimeout}
 		}
-		if ctx.Err() != nil {
+		if errors.Is(ctx.Err(), context.Canceled) {
 			return &common.BuildError{Inner: err, FailureReason: common.JobCanceled}
 		}
-		return &common.BuildError{Inner: err}
+		return &common.BuildError{Inner: err, FailureReason: common.UnknownFailure}
 
 	case err := <-s.podWatcher.Errors():
 		// if we observe terminal pod errors via the pod watcher, we can exit immediately
