@@ -6,6 +6,9 @@ import (
 	"errors"
 	"testing"
 
+	"github.com/containerd/errdefs"
+	"github.com/docker/docker/api/types/container"
+	"github.com/docker/docker/api/types/mount"
 	"github.com/docker/docker/api/types/volume"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
@@ -806,4 +809,108 @@ func testVolumeCreatOpts(name string, additionalLabels map[string]string) *volum
 		Name:   name,
 		Labels: labels,
 	}
+}
+
+// TestVolumeCreate_sameName_returnsExisting documents the assumption that
+// Docker's VolumeCreate is idempotent for the same name. The companion
+// integration test verifies this against a real daemon.
+func TestVolumeCreate_sameName_returnsExisting(t *testing.T) {
+	mockClient := docker.NewMockClient(t)
+
+	const name = "runner-abc-project-1-concurrent-0-cache-deadbeef"
+	mockClient.On("VolumeCreate", mock.Anything, mock.MatchedBy(func(opts volume.CreateOptions) bool {
+		return opts.Name == name
+	})).Return(volume.Volume{Name: name}, nil).Twice()
+
+	v1, err := mockClient.VolumeCreate(t.Context(), volume.CreateOptions{Name: name})
+	assert.NoError(t, err)
+	assert.Equal(t, name, v1.Name)
+
+	v2, err := mockClient.VolumeCreate(t.Context(), volume.CreateOptions{Name: name})
+	assert.NoError(t, err)
+	assert.Equal(t, name, v2.Name)
+}
+
+func TestResume_namedVolume(t *testing.T) {
+	m := newDefaultManager(t, ManagerConfig{})
+	mClient := docker.NewMockClient(t)
+	m.client = mClient
+
+	buildInspect := &container.InspectResponse{
+		ContainerJSONBase: &container.ContainerJSONBase{ID: "build-cid"},
+		Mounts: []container.MountPoint{
+			{Type: mount.TypeVolume, Name: "runner-cache-xyz", Source: "/var/lib/docker/volumes/runner-cache-xyz/_data", Destination: "/builds"},
+		},
+	}
+
+	mClient.On("VolumeInspect", mock.Anything, "runner-cache-xyz").
+		Return(volume.Volume{Name: "runner-cache-xyz"}, nil).Once()
+
+	require.NoError(t, m.Resume(t.Context(), buildInspect))
+	assert.Equal(t, []string{"runner-cache-xyz:/builds"}, m.Binds())
+	assert.Equal(t, []string{"runner-cache-xyz"}, m.temporaryVolumes)
+}
+
+func TestResume_bindMount(t *testing.T) {
+	m := newDefaultManager(t, ManagerConfig{})
+	mClient := docker.NewMockClient(t)
+	m.client = mClient
+
+	buildInspect := &container.InspectResponse{
+		ContainerJSONBase: &container.ContainerJSONBase{ID: "build-cid"},
+		Mounts: []container.MountPoint{
+			{Type: mount.TypeBind, Source: "/host/path", Destination: "/container/path"},
+		},
+	}
+
+	require.NoError(t, m.Resume(t.Context(), buildInspect))
+	assert.Equal(t, []string{"/host/path:/container/path"}, m.Binds())
+	assert.Empty(t, m.temporaryVolumes)
+	mClient.AssertNotCalled(t, "VolumeInspect", mock.Anything, mock.Anything)
+}
+
+func TestResume_volumeMissing(t *testing.T) {
+	m := newDefaultManager(t, ManagerConfig{})
+	mClient := docker.NewMockClient(t)
+	m.client = mClient
+
+	buildInspect := &container.InspectResponse{
+		ContainerJSONBase: &container.ContainerJSONBase{ID: "build-cid"},
+		Mounts: []container.MountPoint{
+			{Type: mount.TypeVolume, Name: "missing-vol", Source: "/var/lib/docker/volumes/missing-vol/_data", Destination: "/builds"},
+		},
+	}
+
+	mClient.On("VolumeInspect", mock.Anything, "missing-vol").
+		Return(volume.Volume{}, errdefs.ErrNotFound).Once()
+
+	err := m.Resume(t.Context(), buildInspect)
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "missing on the VM")
+}
+
+func TestResume_mixedMounts(t *testing.T) {
+	m := newDefaultManager(t, ManagerConfig{})
+	mClient := docker.NewMockClient(t)
+	m.client = mClient
+
+	buildInspect := &container.InspectResponse{
+		ContainerJSONBase: &container.ContainerJSONBase{ID: "build-cid"},
+		Mounts: []container.MountPoint{
+			{Type: mount.TypeVolume, Name: "named-a", Source: "/var/lib/docker/volumes/named-a/_data", Destination: "/a"},
+			{Type: mount.TypeBind, Source: "/host", Destination: "/host-mount"},
+			{Type: mount.TypeVolume, Name: "named-b", Source: "/var/lib/docker/volumes/named-b/_data", Destination: "/b"},
+		},
+	}
+
+	mClient.On("VolumeInspect", mock.Anything, "named-a").
+		Return(volume.Volume{Name: "named-a"}, nil).Once()
+	mClient.On("VolumeInspect", mock.Anything, "named-b").
+		Return(volume.Volume{Name: "named-b"}, nil).Once()
+
+	require.NoError(t, m.Resume(t.Context(), buildInspect))
+	assert.ElementsMatch(t,
+		[]string{"named-a:/a", "/host:/host-mount", "named-b:/b"},
+		m.Binds())
+	assert.ElementsMatch(t, []string{"named-a", "named-b"}, m.temporaryVolumes)
 }

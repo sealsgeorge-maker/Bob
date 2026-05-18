@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"net/url"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -16,12 +17,15 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/containerd/errdefs"
 	"github.com/docker/docker/api/types"
 	"github.com/docker/docker/api/types/container"
 	"github.com/docker/docker/api/types/image"
+	"github.com/docker/docker/api/types/mount"
 	"github.com/docker/docker/api/types/network"
 	"github.com/docker/docker/api/types/system"
 	"github.com/docker/docker/api/types/volume"
+	"github.com/docker/go-connections/nat"
 	"github.com/docker/go-units"
 	"github.com/hashicorp/go-version"
 	v1 "github.com/opencontainers/image-spec/specs-go/v1"
@@ -816,8 +820,9 @@ func prepareTestDockerConfiguration(
 		Return(nil).Once()
 	c.On("NetworkList", mock.Anything, mock.Anything).
 		Return([]network.Summary{}, nil).Once()
-	c.On("ContainerRemove", mock.Anything, mock.Anything, mock.Anything).
-		Return(nil).Once()
+	c.On("ContainerRemove", mock.Anything, mock.MatchedBy(func(name string) bool {
+		return strings.HasPrefix(name, "runner-")
+	}), mock.Anything).Return(nil).Once()
 
 	return c, e
 }
@@ -3411,4 +3416,364 @@ func TestDockerServicesSecurityOptSetting(t *testing.T) {
 	}
 
 	testDockerConfigurationWithServiceContainer(t, dockerConfig, cce)
+}
+
+func TestSuspend_emptyBuildContainerID_errors(t *testing.T) {
+	c := docker.NewMockClient(t)
+	s := &commandExecutor{executor: *executorWithMockClient(c)}
+
+	fields, err := s.Suspend(t.Context())
+
+	assert.Error(t, err)
+	assert.Contains(t, err.Error(), "build container")
+	assert.Nil(t, fields)
+	assert.False(t, s.suspended)
+}
+
+func TestSuspend_missingHelperContainer_errors(t *testing.T) {
+	c := docker.NewMockClient(t)
+	s := &commandExecutor{executor: *executorWithMockClient(c)}
+	s.buildContainerID = "build-cid"
+	// s.helperContainer intentionally nil.
+
+	fields, err := s.Suspend(t.Context())
+
+	assert.Error(t, err)
+	assert.Contains(t, err.Error(), "helper container")
+	assert.Nil(t, fields)
+	assert.False(t, s.suspended)
+}
+
+func TestSuspend_stopsBuildContainer(t *testing.T) {
+	c := docker.NewMockClient(t)
+	s := &commandExecutor{executor: *executorWithMockClient(c)}
+	require.NoError(t, s.dockerConnector.Connect(t.Context(), common.ExecutorPrepareOptions{}, &s.executor))
+	s.buildContainerID = "build-cid"
+	s.helperContainer = &container.InspectResponse{
+		ContainerJSONBase: &container.ContainerJSONBase{ID: "helper-cid"},
+	}
+
+	c.On("ContainerStop", mock.Anything, "build-cid", container.StopOptions{}).
+		Return(nil).Once()
+	c.On("ContainerStop", mock.Anything, "helper-cid", container.StopOptions{}).
+		Return(nil).Once()
+
+	fields, err := s.Suspend(t.Context())
+
+	assert.NoError(t, err)
+	assert.Equal(t, "build-cid", fields.Get("container-id"))
+	assert.Equal(t, "helper-cid", fields.Get("helper-id"))
+	assert.True(t, s.suspended)
+}
+
+func TestSuspend_buildContainerStopErrorFails(t *testing.T) {
+	c := docker.NewMockClient(t)
+	s := &commandExecutor{executor: *executorWithMockClient(c)}
+	require.NoError(t, s.dockerConnector.Connect(t.Context(), common.ExecutorPrepareOptions{}, &s.executor))
+	s.buildContainerID = "build-cid"
+	s.helperContainer = &container.InspectResponse{
+		ContainerJSONBase: &container.ContainerJSONBase{ID: "helper-cid"},
+	}
+
+	c.On("ContainerStop", mock.Anything, "build-cid", container.StopOptions{}).
+		Return(errors.New("dockerd boom")).Once()
+	c.On("ContainerStop", mock.Anything, "helper-cid", container.StopOptions{}).
+		Return(nil).Maybe()
+
+	fields, err := s.Suspend(t.Context())
+
+	assert.Error(t, err)
+	assert.Contains(t, err.Error(), "build-cid")
+	assert.Nil(t, fields)
+	assert.False(t, s.suspended)
+}
+
+func TestSuspend_stopsServicesConcurrently(t *testing.T) {
+	c := docker.NewMockClient(t)
+	s := &commandExecutor{executor: *executorWithMockClient(c)}
+	require.NoError(t, s.dockerConnector.Connect(t.Context(), common.ExecutorPrepareOptions{}, &s.executor))
+	s.buildContainerID = "build-cid"
+	s.helperContainer = &container.InspectResponse{
+		ContainerJSONBase: &container.ContainerJSONBase{ID: "helper-cid"},
+	}
+	s.services = []*serviceInfo{
+		{ID: "svc-a"},
+		{ID: "svc-b"},
+	}
+
+	c.On("ContainerStop", mock.Anything, "build-cid", container.StopOptions{}).
+		Return(nil).Once()
+	c.On("ContainerStop", mock.Anything, "helper-cid", container.StopOptions{}).
+		Return(nil).Once()
+	c.On("ContainerStop", mock.Anything, "svc-a", container.StopOptions{}).
+		Return(nil).Once()
+	c.On("ContainerStop", mock.Anything, "svc-b", container.StopOptions{}).
+		Return(nil).Once()
+
+	fields, err := s.Suspend(t.Context())
+
+	assert.NoError(t, err)
+	assert.Equal(t, "build-cid", fields.Get("container-id"))
+	assert.Equal(t, "helper-cid", fields.Get("helper-id"))
+	assert.Equal(t, "svc-a,svc-b", fields.Get("service-ids"))
+	assert.True(t, s.suspended)
+}
+
+func TestSuspend_serviceStopErrorFails(t *testing.T) {
+	c := docker.NewMockClient(t)
+	s := &commandExecutor{executor: *executorWithMockClient(c)}
+	require.NoError(t, s.dockerConnector.Connect(t.Context(), common.ExecutorPrepareOptions{}, &s.executor))
+	s.buildContainerID = "build-cid"
+	s.helperContainer = &container.InspectResponse{
+		ContainerJSONBase: &container.ContainerJSONBase{ID: "helper-cid"},
+	}
+	s.services = []*serviceInfo{
+		{ID: "svc-a"},
+	}
+
+	c.On("ContainerStop", mock.Anything, "build-cid", container.StopOptions{}).
+		Return(nil).Maybe()
+	c.On("ContainerStop", mock.Anything, "helper-cid", container.StopOptions{}).
+		Return(nil).Maybe()
+	c.On("ContainerStop", mock.Anything, "svc-a", container.StopOptions{}).
+		Return(errors.New("dockerd boom")).Once()
+
+	fields, err := s.Suspend(t.Context())
+
+	assert.Error(t, err)
+	assert.Contains(t, err.Error(), "svc-a")
+	assert.Nil(t, fields)
+	assert.False(t, s.suspended)
+}
+
+func TestCleanup_whenSuspended_preservesEverythingOnVM(t *testing.T) {
+	c := docker.NewMockClient(t)
+	e := executorWithMockClient(c)
+	err := e.dockerConnector.Connect(t.Context(), common.ExecutorPrepareOptions{}, e)
+	require.NoError(t, err, "connecting mock client")
+	e.suspended = true
+	e.buildContainerID = "build-cid"
+	e.services = []*serviceInfo{{ID: "svc-a"}, {ID: "svc-b"}}
+	e.temporary = []string{"build-cid", "svc-a", "svc-b", "helper-cid"}
+	e.Config = common.RunnerConfig{}
+	e.Config.Docker = &common.DockerConfig{}
+
+	c.On("Close").Return(nil).Maybe()
+
+	e.Cleanup()
+
+	// No ContainerRemove / NetworkRemove / VolumeRemove expectations are
+	// set; testify mock will fail if any of them fires.
+}
+
+func TestResume_missingContainerID_errors(t *testing.T) {
+	c := docker.NewMockClient(t)
+	s := &commandExecutor{executor: *executorWithMockClient(c)}
+
+	err := s.Resume(t.Context(), url.Values{})
+
+	assert.Error(t, err)
+	assert.Contains(t, err.Error(), "container-id")
+}
+
+func TestResume_buildContainerNotFound_errors(t *testing.T) {
+	c := docker.NewMockClient(t)
+	s := &commandExecutor{executor: *executorWithMockClient(c)}
+	require.NoError(t, s.executor.dockerConnector.Connect(t.Context(), common.ExecutorPrepareOptions{}, &s.executor))
+
+	c.On("ContainerInspect", mock.Anything, "missing-cid").
+		Return(container.InspectResponse{}, errors.New("No such container: missing-cid")).Once()
+
+	err := s.Resume(t.Context(), url.Values{
+		"container-id": []string{"missing-cid"},
+		"helper-id":    []string{"helper-cid"},
+	})
+
+	assert.Error(t, err)
+	assert.Contains(t, err.Error(), "missing-cid")
+}
+
+func TestResume_populatesBuildContainerState(t *testing.T) {
+	c := docker.NewMockClient(t)
+	s := &commandExecutor{executor: *executorWithMockClient(c)}
+	require.NoError(t, s.executor.dockerConnector.Connect(t.Context(), common.ExecutorPrepareOptions{}, &s.executor))
+
+	c.On("ContainerInspect", mock.Anything, "build-cid").
+		Return(container.InspectResponse{
+			ContainerJSONBase: &container.ContainerJSONBase{ID: "build-cid", Name: "/build-cont"},
+		}, nil).Once()
+	c.On("ContainerInspect", mock.Anything, "helper-cid").
+		Return(container.InspectResponse{
+			ContainerJSONBase: &container.ContainerJSONBase{ID: "helper-cid", Name: "/helper-cont"},
+		}, nil).Once()
+
+	err := s.Resume(t.Context(), url.Values{
+		"container-id": []string{"build-cid"},
+		"helper-id":    []string{"helper-cid"},
+	})
+	assert.NoError(t, err)
+
+	assert.NotNil(t, s.buildContainer)
+	assert.Equal(t, "build-cid", s.buildContainer.ID)
+	assert.NotNil(t, s.helperContainer)
+	assert.Equal(t, "helper-cid", s.helperContainer.ID)
+}
+
+func TestResume_helperContainerNotFound_errors(t *testing.T) {
+	c := docker.NewMockClient(t)
+	s := &commandExecutor{executor: *executorWithMockClient(c)}
+	require.NoError(t, s.executor.dockerConnector.Connect(t.Context(), common.ExecutorPrepareOptions{}, &s.executor))
+
+	c.On("ContainerInspect", mock.Anything, "build-cid").
+		Return(container.InspectResponse{
+			ContainerJSONBase: &container.ContainerJSONBase{ID: "build-cid"},
+		}, nil).Once()
+	c.On("ContainerInspect", mock.Anything, "missing-helper").
+		Return(container.InspectResponse{}, errors.New("No such container: missing-helper")).Once()
+
+	err := s.Resume(t.Context(), url.Values{
+		"container-id": []string{"build-cid"},
+		"helper-id":    []string{"missing-helper"},
+	})
+
+	assert.Error(t, err)
+	assert.Contains(t, err.Error(), "missing-helper")
+}
+
+func TestResumeDependencies_happyPath(t *testing.T) {
+	c := docker.NewMockClient(t)
+	e := executorWithMockClient(c)
+	require.NoError(t, e.dockerConnector.Connect(t.Context(), common.ExecutorPrepareOptions{}, e))
+	e.Config = common.RunnerConfig{}
+	e.Config.Docker = &common.DockerConfig{WaitForServicesTimeout: -1}
+	e.Build = &common.Build{
+		Runner: &common.RunnerConfig{
+			RunnerCredentials: common.RunnerCredentials{Token: "test-token"},
+		},
+	}
+	e.Build.Variables = append(e.Build.Variables,
+		spec.Variable{Key: featureflags.SuspendableEnvironments, Value: "true"},
+	)
+	e.Build.Job.SuspendOptions.EnvironmentKey =
+		"1/system-id/container-id=build-cid&helper-id=helper-cid&service-ids=svc-a"
+
+	buildInspect := container.InspectResponse{
+		ContainerJSONBase: &container.ContainerJSONBase{
+			ID:         "build-cid",
+			HostConfig: &container.HostConfig{NetworkMode: container.NetworkMode("host")},
+		},
+		Mounts: []container.MountPoint{
+			{Type: mount.TypeVolume, Name: "vol-x", Source: "/var/lib/docker/volumes/vol-x/_data", Destination: "/builds"},
+		},
+	}
+	svcInspect := container.InspectResponse{
+		ContainerJSONBase: &container.ContainerJSONBase{
+			ID:    "svc-a",
+			Name:  "/svc-a",
+			State: &container.State{Status: "running"},
+		},
+		NetworkSettings: &container.NetworkSettings{
+			DefaultNetworkSettings: container.DefaultNetworkSettings{IPAddress: "172.17.0.4"}, //nolint:staticcheck
+		},
+		Config: &container.Config{
+			ExposedPorts: map[nat.Port]struct{}{"80/tcp": {}},
+		},
+	}
+
+	c.On("ContainerInspect", mock.Anything, "build-cid").Return(buildInspect, nil).Once()
+	c.On("VolumeInspect", mock.Anything, "vol-x").Return(volume.Volume{Name: "vol-x"}, nil).Once()
+	c.On("ContainerInspect", mock.Anything, "svc-a").Return(svcInspect, nil)
+	c.On("ContainerStart", mock.Anything, "svc-a", container.StartOptions{}).Return(nil).Once()
+
+	require.NoError(t, e.resumeDependencies())
+	assert.Equal(t, "build-cid", e.buildContainerID)
+	assert.Contains(t, e.temporary, "build-cid")
+	assert.Contains(t, e.temporary, "svc-a")
+	assert.Contains(t, e.temporary, "helper-cid")
+	assert.Len(t, e.services, 1)
+	assert.Equal(t, "svc-a", e.services[0].ID)
+	assert.Equal(t, []string{"172.17.0.4"}, e.services[0].IP)
+	assert.Equal(t, []int{80}, e.services[0].Ports)
+}
+
+func TestResumeDependencies_buildContainerMissing(t *testing.T) {
+	c := docker.NewMockClient(t)
+	e := executorWithMockClient(c)
+	require.NoError(t, e.dockerConnector.Connect(t.Context(), common.ExecutorPrepareOptions{}, e))
+	e.Config = common.RunnerConfig{}
+	e.Config.Docker = &common.DockerConfig{}
+	e.Build = &common.Build{Runner: &common.RunnerConfig{}}
+	e.Build.Variables = append(e.Build.Variables,
+		spec.Variable{Key: featureflags.SuspendableEnvironments, Value: "true"},
+	)
+	e.Build.Job.SuspendOptions.EnvironmentKey =
+		"1/system-id/container-id=missing-cid&helper-id=helper-cid"
+
+	c.On("ContainerInspect", mock.Anything, "missing-cid").
+		Return(container.InspectResponse{}, errdefs.ErrNotFound).Once()
+
+	err := e.resumeDependencies()
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "missing-cid")
+}
+
+func TestResumeDependencies_serviceMissing(t *testing.T) {
+	c := docker.NewMockClient(t)
+	e := executorWithMockClient(c)
+	require.NoError(t, e.dockerConnector.Connect(t.Context(), common.ExecutorPrepareOptions{}, e))
+	e.Config = common.RunnerConfig{}
+	e.Config.Docker = &common.DockerConfig{}
+	e.Build = &common.Build{Runner: &common.RunnerConfig{}}
+	e.Build.Variables = append(e.Build.Variables,
+		spec.Variable{Key: featureflags.SuspendableEnvironments, Value: "true"},
+	)
+	e.Build.Job.SuspendOptions.EnvironmentKey =
+		"1/system-id/container-id=build-cid&helper-id=helper-cid&service-ids=svc-missing"
+
+	buildInspect := container.InspectResponse{
+		ContainerJSONBase: &container.ContainerJSONBase{
+			ID:         "build-cid",
+			HostConfig: &container.HostConfig{NetworkMode: container.NetworkMode("host")},
+		},
+	}
+	c.On("ContainerInspect", mock.Anything, "build-cid").Return(buildInspect, nil).Once()
+	c.On("ContainerInspect", mock.Anything, "svc-missing").
+		Return(container.InspectResponse{}, errdefs.ErrNotFound).Once()
+
+	err := e.resumeDependencies()
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "svc-missing")
+}
+
+func TestResumeDependencies_serviceStartFails(t *testing.T) {
+	c := docker.NewMockClient(t)
+	e := executorWithMockClient(c)
+	require.NoError(t, e.dockerConnector.Connect(t.Context(), common.ExecutorPrepareOptions{}, e))
+	e.Config = common.RunnerConfig{}
+	e.Config.Docker = &common.DockerConfig{}
+	e.Build = &common.Build{Runner: &common.RunnerConfig{}}
+	e.Build.Variables = append(e.Build.Variables,
+		spec.Variable{Key: featureflags.SuspendableEnvironments, Value: "true"},
+	)
+	e.Build.Job.SuspendOptions.EnvironmentKey =
+		"1/system-id/container-id=build-cid&helper-id=helper-cid&service-ids=svc-broken"
+
+	buildInspect := container.InspectResponse{
+		ContainerJSONBase: &container.ContainerJSONBase{
+			ID:         "build-cid",
+			HostConfig: &container.HostConfig{NetworkMode: container.NetworkMode("host")},
+		},
+	}
+	c.On("ContainerInspect", mock.Anything, "build-cid").Return(buildInspect, nil).Once()
+	c.On("ContainerInspect", mock.Anything, "svc-broken").
+		Return(container.InspectResponse{
+			ContainerJSONBase: &container.ContainerJSONBase{ID: "svc-broken"},
+		}, nil).Once()
+	c.On("ContainerStart", mock.Anything, "svc-broken", container.StartOptions{}).
+		Return(errors.New("daemon error: cannot start")).Once()
+
+	err := e.resumeDependencies()
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "svc-broken")
+	assert.Contains(t, err.Error(), "starting service container")
 }
