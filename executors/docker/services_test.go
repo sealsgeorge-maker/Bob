@@ -969,6 +969,77 @@ func Test_Executor_captureContainerLogs(t *testing.T) {
 	}
 }
 
+func newServiceTestExecutor(t *testing.T, c *docker.MockClient) *executor {
+	t.Helper()
+
+	e := &executor{
+		dockerConn: &dockerConnection{Client: c},
+		info: system.Info{
+			OSType:       helperimage.OSTypeLinux,
+			Architecture: "amd64",
+		},
+	}
+	e.BuildLogger = buildlogger.New(nil, logrus.WithFields(logrus.Fields{}), buildlogger.Options{})
+	e.Config.Docker = &common.DockerConfig{}
+	e.Build = &common.Build{
+		Runner: &common.RunnerConfig{},
+	}
+	e.Build.Token = "abcd123456"
+	e.BuildShell = &common.ShellConfiguration{}
+
+	var err error
+	e.helperImageInfo, err = helperimage.Get(common.AppVersion.Version, helperimage.Config{
+		OSType:        e.info.OSType,
+		Architecture:  e.info.Architecture,
+		KernelVersion: e.info.KernelVersion,
+	})
+	require.NoError(t, err)
+	require.NoError(t, e.createLabeler())
+	e.serverAPIVersion = version.Must(version.NewVersion("1.43"))
+	e.Context = t.Context()
+	return e
+}
+
+func TestCreateService_createsOnColdStart(t *testing.T) {
+	c := docker.NewMockClient(t)
+	e := newServiceTestExecutor(t, c)
+
+	const freshID = "fresh-service-container-id"
+
+	c.On("ImageInspectWithRaw", mock.Anything, "alpine:latest").
+		Return(image.InspectResponse{ID: "some-image-id"}, []byte{}, nil).Twice()
+	c.On("ImagePullBlocking", mock.Anything, "alpine:latest", mock.Anything).
+		Return(nil).Once()
+
+	c.On("NetworkList", mock.Anything, mock.Anything).
+		Return([]network.Summary{}, nil).Once()
+	c.On("ContainerRemove", mock.Anything, mock.MatchedBy(func(name string) bool {
+		return strings.HasPrefix(name, "runner-")
+	}), mock.Anything).Return(nil).Once()
+
+	c.On("ContainerCreate", mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything).
+		Return(container.CreateResponse{ID: freshID}, nil).Once()
+
+	c.On("ContainerStart", e.Context, freshID, container.StartOptions{}).
+		Return(nil).Once()
+
+	c.On("ContainerInspect", e.Context, freshID).
+		Return(container.InspectResponse{
+			NetworkSettings:   &container.NetworkSettings{},
+			Config:            &container.Config{},
+			ContainerJSONBase: &container.ContainerJSONBase{ID: freshID, State: &container.State{Status: container.StateRunning}},
+		}, nil).Once()
+
+	require.NoError(t, e.createVolumesManager())
+	require.NoError(t, e.createPullManager())
+
+	info, err := e.createService(0, "alpine", "latest", "alpine:latest",
+		spec.Image{Name: "alpine"}, nil)
+	require.NoError(t, err)
+
+	assert.Equal(t, freshID, info.ID, "returned serviceInfo must use the freshly created container ID")
+}
+
 func Test_Executor_captureContainersLogs(t *testing.T) {
 	containers := []*serviceInfo{
 		{
