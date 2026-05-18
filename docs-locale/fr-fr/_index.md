@@ -7,51 +7,51 @@ title: GitLab Runner
 
 {{< details >}}
 
-- Tier: Free, Premium, Ultimate
-- Offering: GitLab.com, GitLab Self-Managed, GitLab Dedicated
+- Niveau : Free, Premium, Ultimate
+- Offre : GitLab.com, GitLab Self-Managed, GitLab Dedicated
 
 {{< /details >}}
 
-GitLab Runner is an application that works with GitLab CI/CD to run jobs in a pipeline.
+GitLab Runner est une application qui fonctionne avec GitLab CI/CD pour exécuter les jobs d'un pipeline.
 
-When developers push code to GitLab, they can define automated tasks in a `.gitlab-ci.yml` file.
-These tasks might include running tests, building applications, or deploying code.
-GitLab Runner is the application that executes these tasks on computing infrastructure.
+Lorsque les équipes de développement poussent du code vers GitLab, elles peuvent définir des tâches automatisées dans un fichier `.gitlab-ci.yml`.
+Ces tâches peuvent inclure l'exécution de tests, la création d'applications ou le déploiement de code.
+GitLab Runner est l'application qui exécute ces tâches sur l'infrastructure informatique.
 
-As an administrator, you are responsible for providing and managing the infrastructure where these CI/CD jobs run.
-This involves installing GitLab Runner applications, configuring them, and ensuring they have adequate capacity
-to handle your organization's CI/CD workload.
+En tant qu'administrateur, vous êtes responsable de la mise à disposition et de la gestion de l'infrastructure sur laquelle ces jobs CI/CD s'exécutent.
+Cela implique d'installer les applications GitLab Runner, de les configurer et de veiller à ce qu'elles disposent d'une capacité suffisante
+pour traiter la charge de travail CI/CD de votre organisation.
 
-## What GitLab Runner does
+## Rôle de GitLab Runner {#what-gitlab-runner-does}
 
-GitLab Runner connects to your GitLab instance and waits for CI/CD jobs. When a pipeline runs, GitLab sends jobs to available runners.
-The runner executes the job and reports the results back to GitLab.
+GitLab Runner se connecte à votre instance GitLab et attend les jobs CI/CD. Lorsqu'un pipeline est lancé, GitLab envoie les jobs aux runners disponibles.
+Le runner exécute le job et renvoie les résultats à GitLab.
 
-GitLab Runner has the following features.
+GitLab Runner offre les fonctionnalités suivantes :
 
-- Run multiple jobs concurrently.
-- Use multiple tokens with multiple servers (even per-project).
-- Limit the number of concurrent jobs per-token.
-- Jobs can be run:
-  - Locally.
-  - Using Docker containers.
-  - Using Docker containers and executing job over SSH.
-  - Using Docker containers with autoscaling on different clouds and virtualization hypervisors.
-  - Connecting to a remote SSH server.
-- Is written in Go and distributed as single binary without any other requirements.
-- Supports Bash, PowerShell Core, and Windows PowerShell.
-- Works on GNU/Linux, macOS, and Windows (pretty much anywhere you can run Docker).
-- Allows customization of the job running environment.
-- Automatic configuration reload without restart.
-- Seamless setup with support for Docker, Docker-SSH, Parallels, or SSH running environments.
-- Enables caching of Docker containers.
-- Seamless installation as a service for GNU/Linux, macOS, and Windows.
-- Embedded Prometheus metrics HTTP server.
-- Referee workers to monitor and pass Prometheus metrics and other job-specific data to GitLab.
+- Exécuter plusieurs jobs en simultané.
+- Utiliser plusieurs tokens avec plusieurs serveurs (y compris par projet).
+- Limiter le nombre de jobs simultanés par token.
+- Les jobs peuvent être exécutés :
+  - En local.
+  - Avec des conteneurs Docker.
+  - Avec des conteneurs Docker et l'exécution du job via SSH.
+  - Avec des conteneurs Docker et la mise à l'échelle automatique sur différents clouds et hyperviseurs de virtualisation.
+  - Via une connexion à un serveur SSH distant.
+- Écrit en Go et distribué sous forme d'un binaire unique sans aucune autre exigence.
+- Prend en charge Bash, PowerShell Core et Windows PowerShell.
+- Fonctionne sur GNU/Linux, macOS et Windows (pratiquement partout où Docker peut s'exécuter).
+- Permet de personnaliser l'environnement d'exécution des jobs.
+- Rechargement automatique de la configuration sans redémarrage.
+- Configuration fluide avec prise en charge des environnements d'exécution Docker, Docker-SSH, Parallels ou SSH.
+- Permet la mise en cache des conteneurs Docker.
+- Installation fluide en tant que service sur GNU/Linux, macOS et Windows.
+- Serveur HTTP de métriques Prometheus intégré.
+- Workers d'arbitrage pour surveiller et transmettre les métriques Prometheus ainsi que d'autres données spécifiques aux jobs vers GitLab.
 
-## Runner execution flow
+## Flux d'exécution des runners {#runner-execution-flow}
 
-This diagram shows how runners are registered and how jobs are requested and handled. It also shows which actions use [registration and authentication tokens](https://docs.gitlab.com/api/runners/#registration-and-authentication-tokens), and [job tokens](https://docs.gitlab.com/ci/jobs/ci_job_token/).
+Ce diagramme illustre la manière dont les runners sont enregistrés et dont les jobs sont demandés et traités. Il indique également les actions qui utilisent des [tokens d'enregistrement et d'authentification](https://docs.gitlab.com/api/runners/#registration-and-authentication-tokens), ainsi que des [tokens de job](https://docs.gitlab.com/ci/jobs/ci_job_token/).
 
 ```mermaid
 sequenceDiagram
@@ -75,78 +75,77 @@ sequenceDiagram
     end
 ```
 
-## Runner deployment options
+## Options de déploiement des runners {#runner-deployment-options}
 
-### GitLab-hosted runners
+### Runners hébergés par GitLab {#gitlab-hosted-runners}
 
-[GitLab-hosted runners](https://docs.gitlab.com/ci/runners/) are managed by GitLab and available on GitLab.com.
-You don't need to install or maintain these runners - GitLab provides them as a service.
-However, you have limited control over the execution environment and cannot customize the infrastructure.
+Les [runners hébergés par GitLab](https://docs.gitlab.com/ci/runners/) sont gérés par GitLab et disponibles sur GitLab.com.
+Vous n'avez pas besoin de les installer ni de les maintenir : GitLab les fournit en tant que service.
+En contrepartie, vous disposez d'un contrôle limité sur l'environnement d'exécution et ne pouvez pas personnaliser l'infrastructure.
 
-### Self-managed runners
+### Runners auto-gérés {#self-managed-runners}
 
-Self-managed runners are GitLab Runner instances that you install, configure, and manage in your own
-infrastructure. You can [install](install/_index.md) and register self-managed runners on all GitLab installations.
-As an administrator, you typically work with self-managed runners.
+Les runners auto-gérés sont des instances de GitLab Runner que vous installez, configurez et gérez au sein de votre propre
+infrastructure. Vous pouvez [installer](install/_index.md) et enregistrer des runners auto-gérés sur toutes les installations GitLab.
+En tant qu'administrateur, vous travaillez généralement avec des runners auto-gérés.
 
-Unlike GitLab-hosted runners, which are hosted and managed by GitLab, you have complete control over self-managed runners.
+Contrairement aux runners hébergés par GitLab, qui sont hébergés et gérés par GitLab, vous bénéficiez d'un contrôle total sur les runners auto-gérés.
 
-## GitLab Runner versions
+## Versions de GitLab Runner {#gitlab-runner-versions}
 
-For compatibility reasons, the GitLab Runner [major.minor](https://en.wikipedia.org/wiki/Software_versioning) version
-should stay in sync with the GitLab major and minor version. Older runners may still work
-with newer GitLab versions, and vice versa. However, features may not be available or work properly
-if a version difference exists.
+Pour des raisons de compatibilité, la version [major.minor](https://en.wikipedia.org/wiki/Software_versioning) de GitLab Runner
+doit rester synchronisée avec la version majeure et mineure de GitLab. Les runners plus anciens peuvent encore fonctionner
+avec des versions plus récentes de GitLab, et inversement. Cependant, certaines fonctionnalités peuvent être indisponibles ou ne pas fonctionner correctement
+en cas d'écart de version.
 
-Backward compatibility is guaranteed between minor version updates. However, sometimes minor
-version updates of GitLab can introduce new features that require GitLab Runner to be on the same minor
-version.
+La rétrocompatibilité est garantie entre les mises à jour de versions mineures. Toutefois, certaines mises à jour de versions mineures
+de GitLab peuvent introduire de nouvelles fonctionnalités qui nécessitent que GitLab Runner soit dans la même version mineure.
 
-If you host your own runners but host your repositories on GitLab.com,
-keep GitLab Runner [updated](install/_index.md) to the latest version, as GitLab.com is
-[updated continuously](https://handbook.gitlab.com/handbook/engineering/deployments-and-releases/).
+Si vous hébergez vos propres runners mais que vos dépôts sont hébergés sur GitLab.com,
+maintenez GitLab Runner [à jour](install/_index.md) dans sa dernière version, car GitLab.com est
+[mis à jour en continu](https://handbook.gitlab.com/handbook/engineering/deployments-and-releases/).
 
-## Troubleshooting
+## Dépannage {#troubleshooting}
 
-Learn how to [troubleshoot](faq/_index.md) common issues.
+Découvrez comment [résoudre](faq/_index.md) les problèmes courants.
 
-## Glossary
+## Glossaire {#glossary}
 
-- **GitLab Runner**: The application that executes CI/CD jobs from GitLab pipelines on a target computing platform.
-- **Runner**: A configured instance of GitLab Runner that can execute jobs. Depending on the type of executor,
-  this machine could be local to the runner manager (`shell` or    `docker` executor) or a remote machine
-  created by an autoscaler (`docker-autoscaler` or `kubernetes`).
-- **Runner configuration**: A single `[[runner]]` entry in the `config.toml` that displays as a **runner** in the UI.
-- **Runner manager**: The process that reads the `config.toml` file and runs all the runner configurations and job executions concurrently.
-- **Machine**: A virtual machine (VM) or pod that the runner operates in.
-  GitLab Runner automatically generates a unique, persistent machine ID so that when multiple machines are given the same runner configuration,
-  jobs can be routed separately but the runner configurations are grouped in the UI.
-- **Executor**: The method GitLab Runner uses to execute jobs (Docker, Shell, Kubernetes, etc.).
-- **Pipeline**: A collection of jobs that run automatically when code is pushed to GitLab.
-- **Job**: A single task in a pipeline, such as running tests or building an application.
-- **Runner token**: A unique identifier that allows a runner to authenticate with GitLab.
-- **Tags**: Labels assigned to runners that determine which jobs they can execute.
-- **Concurrent jobs**: The number of jobs a runner can execute simultaneously.
-- **Self-managed runner**: A runner installed and managed on your own infrastructure.
-- **GitLab-hosted runner**: A runner provided and managed by GitLab.
+- **GitLab Runner** : application qui exécute les jobs CI/CD des pipelines GitLab sur une plateforme informatique cible.
+- **Runner** : instance configurée de GitLab Runner capable d'exécuter des jobs. Selon le type d'exécuteur,
+  cette machine peut être locale au gestionnaire de runner (exécuteurs `shell` ou `docker`) ou une machine distante
+  créée par un autoscaler (`docker-autoscaler` ou `kubernetes`).
+- **Configuration du runner** : une entrée `[[runner]]` unique dans le fichier `config.toml`, qui apparaît comme un **runner** dans l'interface utilisateur.
+- **Gestionnaire de runner** : processus qui lit le fichier `config.toml` et exécute simultanément l'ensemble des configurations de runners et des jobs.
+- **Machine** : machine virtuelle (VM) ou pod sur lequel s'exécute le runner.
+  GitLab Runner génère automatiquement un identifiant de machine unique et persistant, de sorte que lorsque plusieurs machines reçoivent la même configuration de runner,
+  les jobs peuvent être routés séparément tout en regroupant les configurations de runners dans l'interface utilisateur.
+- **Exécuteur** : méthode utilisée par GitLab Runner pour exécuter les jobs (Docker, Shell, Kubernetes, etc.).
+- **Pipeline** : ensemble de jobs qui s'exécutent automatiquement lorsque du code est poussé vers GitLab.
+- **Job** : tâche unique d'un pipeline, comme l'exécution de tests ou la création d'une application.
+- **Token de runner** : identifiant unique qui permet à un runner de s'authentifier auprès de GitLab.
+- **Tags** : étiquettes attribuées aux runners qui déterminent les jobs qu'ils peuvent exécuter.
+- **Jobs simultanés** : nombre de jobs qu'un runner peut exécuter en parallèle.
+- **Runner auto-géré** : runner installé et géré sur votre propre infrastructure.
+- **Runner hébergé par GitLab** : runner fourni et géré par GitLab.
 
-For more information, see the official [GitLab Word List](https://docs.gitlab.com/development/documentation/styleguide/word_list/#gitlab-runner)
-and the GitLab Architecture entry for [GitLab Runner](https://docs.gitlab.com/development/architecture/#gitlab-runner).
+Pour en savoir plus, consultez la liste officielle des termes [GitLab Word List](https://docs.gitlab.com/development/documentation/styleguide/word_list/#gitlab-runner)
+ainsi que l'entrée d'architecture GitLab consacrée à [GitLab Runner](https://docs.gitlab.com/development/architecture/#gitlab-runner).
 
-## Contributing
+## Contribuer {#contributing}
 
-Contributions are welcome. See [`CONTRIBUTING.md`](https://gitlab.com/gitlab-org/gitlab-runner/blob/main/CONTRIBUTING.md)
-and the [development documentation](development/_index.md) for details.
+Les contributions sont les bienvenues. Pour plus d'informations, consultez [`CONTRIBUTING.md`](https://gitlab.com/gitlab-org/gitlab-runner/blob/main/CONTRIBUTING.md)
+et la [documentation de développement](development/_index.md).
 
-If you're a reviewer of GitLab Runner project, take a moment to read the
-[Reviewing GitLab Runner](development/reviewing-gitlab-runner.md) document.
+Si vous êtes relecteur ou relectrice du projet GitLab Runner, prenez un moment pour lire le document
+[Reviewing GitLab Runner](development/reviewing-gitlab-runner.md).
 
-You can also review [the release process for the GitLab Runner project](https://gitlab.com/gitlab-org/gitlab-runner/blob/main/PROCESS.md).
+Vous pouvez également consulter [le processus de release du projet GitLab Runner](https://gitlab.com/gitlab-org/gitlab-runner/blob/main/PROCESS.md).
 
-## Changelog
+## Changelog {#changelog}
 
-See the [CHANGELOG](https://gitlab.com/gitlab-org/gitlab-runner/blob/main/CHANGELOG.md) to view recent changes.
+Consultez le [CHANGELOG](https://gitlab.com/gitlab-org/gitlab-runner/blob/main/CHANGELOG.md) pour visualiser les modifications récentes.
 
-## License
+## Licence {#license}
 
-This code is distributed under the MIT license. View the [LICENSE](https://gitlab.com/gitlab-org/gitlab-runner/blob/main/LICENSE) file.
+Ce code est distribué sous licence MIT. Consultez le fichier [LICENSE](https://gitlab.com/gitlab-org/gitlab-runner/blob/main/LICENSE).
