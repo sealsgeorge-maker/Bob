@@ -47,8 +47,6 @@ fi
 
 COMMAND="${1:-prune-volumes}"
 
-# Podman versions sort above the 17.x / 23.0 thresholds under awk's
-# string compare, so podman always takes the `system prune` branch below.
 case "$COMMAND" in
 
   prune)
@@ -56,7 +54,7 @@ case "$COMMAND" in
     echo -e "\nCheck and remove all unused containers (both dangling and unreferenced)"
     echo -e "-----------------------------------------------------------------------"
 
-    if awk "BEGIN {exit !(\"$DOCKER_CLIENT_VERSION\" < \"17.06.1\")}"; then
+    if [ "$CONTAINER_ENGINE" = "docker" ] && awk "BEGIN {exit !(\"$DOCKER_CLIENT_VERSION\" < \"17.06.1\")}"; then
       # The docker system prune command without pruning volumes does not exist before 17.06.1, so we need to use docker rm
       CONTAINERS=$("$CONTAINER_ENGINE" ps -a -q \
                   --filter=status=exited \
@@ -92,7 +90,7 @@ case "$COMMAND" in
     echo -e "\nCheck and remove all unused containers (both dangling and unreferenced) including volumes."
     echo -e "------------------------------------------------------------------------------------------"
 
-    if awk "BEGIN {exit !(\"$DOCKER_CLIENT_VERSION\" < \"17.04.0\")}"; then
+    if [ "$CONTAINER_ENGINE" = "docker" ] && awk "BEGIN {exit !(\"$DOCKER_CLIENT_VERSION\" < \"17.04.0\")}"; then
       # Prior to 17.04, there was no filter flag for `docker system prune`, so we fallback to `docker rm`
       CONTAINERS=$("$CONTAINER_ENGINE" ps -a -q \
                   --filter=status=exited \
@@ -104,10 +102,10 @@ case "$COMMAND" in
       fi
 
       exit 0
-    elif awk "BEGIN {exit !(\"$DOCKER_CLIENT_VERSION\" < \"17.05.0\")}"; then
+    elif [ "$CONTAINER_ENGINE" = "docker" ] && awk "BEGIN {exit !(\"$DOCKER_CLIENT_VERSION\" < \"17.05.0\")}"; then
       # Prior to 17.05, `docker system prune` would also cleanup volumes
       "$CONTAINER_ENGINE" system prune -af --filter "$FILTER_FLAG"
-    elif awk "BEGIN {exit !(\"$DOCKER_CLIENT_VERSION\" < \"23.0.0\")}"; then
+    elif [ "$CONTAINER_ENGINE" = "docker" ] && awk "BEGIN {exit !(\"$DOCKER_CLIENT_VERSION\" < \"23.0.0\")}"; then
       # Prior to 23.0, `docker volume prune` didn't support --all
       "$CONTAINER_ENGINE" system prune -af --filter "$FILTER_FLAG"
       "$CONTAINER_ENGINE" volume prune -f --filter "$FILTER_FLAG"
