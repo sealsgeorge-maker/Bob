@@ -1997,10 +1997,10 @@ concurrent = 1
 ```
 
 > [!note]
-> `match_label_keys` and `mismatch_label_keys` require Kubernetes 1.31+
-(the `MatchLabelKeysInPodAffinity` feature gate must be enabled on
-earlier alpha/beta clusters). On older clusters these fields are
-silently dropped by the API server and the constraint will not apply.
+> `match_label_keys` and `mismatch_label_keys` require Kubernetes 1.31 or later.
+> On earlier alpha or beta clusters, enable the `MatchLabelKeysInPodAffinity`
+> feature gate. On clusters that don't support the feature gate, the API server
+> ignores these fields and the constraint does not apply.
 
 ## Networking
 
