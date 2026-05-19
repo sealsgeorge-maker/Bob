@@ -879,3 +879,122 @@ func TestMachineOptionsWithNameEmpty(t *testing.T) {
 	expectedOpts := []string{"--option1=value1"}
 	assert.Equal(t, expectedOpts, capturedOpts)
 }
+
+func TestCreateWithFallback_FallbackOnPrimaryError(t *testing.T) {
+	provisionRetryInterval = 0
+
+	p := newMachineProvider(docker_executor.NewProvider())
+	machineMock := docker.NewMockMachine(t)
+	p.machine = machineMock
+
+	config := &common.RunnerConfig{
+		RunnerSettings: common.RunnerSettings{
+			Machine: &common.DockerMachine{
+				MachineName: "test-machine-%s",
+				IdleTime:    5,
+				MachineOptions: []string{
+					"google-machine-type=n4-standard-2",
+					"google-disk-type=hyperdisk-balanced",
+				},
+				FallbackMachineOptions: []string{
+					"google-machine-type=n2d-standard-2",
+					"google-disk-type=pd-balanced",
+				},
+			},
+		},
+	}
+
+	var capturedOpts [][]string
+	capacityErr := errors.New("googleapi: ZONE_RESOURCE_POOL_EXHAUSTED in us-east1-b")
+	machineMock.On("Create", mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything).
+		Run(func(args mock.Arguments) {
+			var opts []string
+			for i := 3; i < len(args); i++ {
+				opts = append(opts, args.String(i))
+			}
+			capturedOpts = append(capturedOpts, opts)
+		}).
+		Return(capacityErr).
+		Once()
+	machineMock.On("Remove", mock.Anything, mock.Anything).Return(nil).Once()
+	machineMock.On("Create", mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything).
+		Run(func(args mock.Arguments) {
+			var opts []string
+			for i := 3; i < len(args); i++ {
+				opts = append(opts, args.String(i))
+			}
+			capturedOpts = append(capturedOpts, opts)
+		}).
+		Return(nil).
+		Once()
+
+	d, errCh := p.create(config, machineStateIdle)
+	require.NotNil(t, d)
+	require.NoError(t, <-errCh)
+
+	require.Len(t, capturedOpts, 2, "expected two Create calls: primary then fallback")
+	assert.Equal(t, []string{"google-machine-type=n4-standard-2", "google-disk-type=hyperdisk-balanced"}, capturedOpts[0])
+	assert.Equal(t, []string{"google-machine-type=n2d-standard-2", "google-disk-type=pd-balanced"}, capturedOpts[1])
+}
+
+func TestCreateWithFallback_BothAttemptsFailPropagatesFallbackError(t *testing.T) {
+	provisionRetryInterval = 0
+
+	p := newMachineProvider(docker_executor.NewProvider())
+	machineMock := docker.NewMockMachine(t)
+	p.machine = machineMock
+
+	config := &common.RunnerConfig{
+		RunnerSettings: common.RunnerSettings{
+			Machine: &common.DockerMachine{
+				MachineName:            "test-machine-%s",
+				IdleTime:               5,
+				MachineOptions:         []string{"primary-opt=1"},
+				FallbackMachineOptions: []string{"fallback-opt=1"},
+			},
+		},
+	}
+
+	primaryErr := errors.New("primary boom")
+	fallbackErr := errors.New("fallback boom")
+
+	machineMock.On("Create", mock.Anything, mock.Anything, mock.Anything, mock.Anything).
+		Return(primaryErr).Once()
+	machineMock.On("Remove", mock.Anything, mock.Anything).Return(nil).Once()
+	machineMock.On("Create", mock.Anything, mock.Anything, mock.Anything, mock.Anything).
+		Return(fallbackErr).Once()
+	// Async cleanup after the final failure calls Exist; short-circuit.
+	machineMock.On("Exist", mock.Anything, mock.Anything).Return(false).Maybe()
+
+	d, errCh := p.create(config, machineStateIdle)
+	require.NotNil(t, d)
+	require.ErrorIs(t, <-errCh, fallbackErr, "when fallback also fails, the fallback error is returned")
+}
+
+func TestCreateWithFallback_NoFallbackWhenUnconfigured(t *testing.T) {
+	provisionRetryInterval = 0
+
+	p := newMachineProvider(docker_executor.NewProvider())
+	machineMock := docker.NewMockMachine(t)
+	p.machine = machineMock
+
+	config := &common.RunnerConfig{
+		RunnerSettings: common.RunnerSettings{
+			Machine: &common.DockerMachine{
+				MachineName:    "test-machine-%s",
+				IdleTime:       5,
+				MachineOptions: []string{"primary-opt=1"},
+				// FallbackMachineOptions left empty
+			},
+		},
+	}
+
+	machineMock.On("Create", mock.Anything, mock.Anything, mock.Anything, mock.Anything).
+		Return(errors.New("googleapi: ZONE_RESOURCE_POOL_EXHAUSTED")).
+		Once()
+	machineMock.On("Exist", mock.Anything, mock.Anything).Return(false).Maybe()
+
+	d, errCh := p.create(config, machineStateIdle)
+	require.NotNil(t, d)
+	require.Error(t, <-errCh, "no fallback configured = error propagates without retry")
+}
