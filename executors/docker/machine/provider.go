@@ -170,11 +170,12 @@ func (m *machineProvider) createWithFallback(
 		return nil
 	}
 
-	if !isCapacityError(err) || len(config.Machine.FallbackMachineOptions) == 0 {
+	fallback := config.Machine.Fallback
+	if !isCapacityError(err) || fallback == nil || len(fallback.MachineOptions) == 0 {
 		return err
 	}
 
-	logger.WithError(err).Warn("Primary machine create failed with capacity error; retrying with FallbackMachineOptions")
+	logger.WithError(err).Warn("Primary machine create failed with capacity error; retrying with fallback options")
 	m.totalActions.WithLabelValues("fallback-attempted").Inc()
 
 	// Best-effort cleanup of any local state from the failed primary.
@@ -184,7 +185,7 @@ func (m *machineProvider) createWithFallback(
 		logger.WithError(rmErr).Debug("Cleanup before fallback create returned an error (likely no local state to remove)")
 	}
 
-	fallbackOpts := buildMachineOpts(config.Machine.FallbackMachineOptions, config.Machine.MachineOptionsWithName, details.Name)
+	fallbackOpts := buildMachineOpts(fallback.MachineOptions, config.Machine.MachineOptionsWithName, details.Name)
 	if err := m.machine.Create(ctx, config.Machine.MachineDriver, details.Name, fallbackOpts...); err != nil {
 		return err
 	}

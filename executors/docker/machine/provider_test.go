@@ -914,9 +914,11 @@ func TestCreateWithFallback_FallbackOnCapacityError(t *testing.T) {
 					"google-machine-type=n4-standard-2",
 					"google-disk-type=hyperdisk-balanced",
 				},
-				FallbackMachineOptions: []string{
-					"google-machine-type=n2d-standard-2",
-					"google-disk-type=pd-balanced",
+				Fallback: &common.DockerMachineFallback{
+					MachineOptions: []string{
+						"google-machine-type=n2d-standard-2",
+						"google-disk-type=pd-balanced",
+					},
 				},
 			},
 		},
@@ -965,10 +967,12 @@ func TestCreateWithFallback_NoFallbackOnNonCapacityError(t *testing.T) {
 	config := &common.RunnerConfig{
 		RunnerSettings: common.RunnerSettings{
 			Machine: &common.DockerMachine{
-				MachineName:            "test-machine-%s",
-				IdleTime:               5,
-				MachineOptions:         []string{"primary-opt=1"},
-				FallbackMachineOptions: []string{"fallback-opt=1"},
+				MachineName:    "test-machine-%s",
+				IdleTime:       5,
+				MachineOptions: []string{"primary-opt=1"},
+				Fallback: &common.DockerMachineFallback{
+					MachineOptions: []string{"fallback-opt=1"},
+				},
 			},
 		},
 	}
