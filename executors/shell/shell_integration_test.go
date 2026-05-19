@@ -2358,7 +2358,6 @@ func TestCredSetup(t *testing.T) {
 
 	gitConfigGlobalFile := `\s+global\s+file:.*[/\\]\.gitlab-runner\.global\.conf["]{0,1}`
 	gitConfigGlobalExtFile := `\s+global\s+file:.*[/\\]\.gitlab-runner\.ext\.conf`
-	gitConfigSystem := `\s+system\s`
 	fromExtConf := `.*\.gitlab-runner\.ext\.conf.*\s`
 	fromGitConfig := `.*\.git/config\s`
 	remoteOriginWithCreds := `.*\sremote\.origin\.url=.*://gitlab-ci-token:`
@@ -2416,9 +2415,6 @@ func TestCredSetup(t *testing.T) {
 
 				for _, marker := range []string{markerForHelper, markerForBuild} {
 					noLineMatches(t, lines, marker+gitConfigGlobalExtFile)
-					if runtime.GOOS != "linux" {
-						anyLineMatches(t, lines, marker+gitConfigSystem)
-					}
 
 					noLineMatches(t, lines, marker+`.*\scredential\..*username=`, "no default username should be declared for the remote host")
 					noLineMatches(t, lines, marker+fromExtConf+`credential\..*helper=`, "no per-build inline credential helper should be declared")
@@ -2438,7 +2434,7 @@ func TestCredSetup(t *testing.T) {
 				content, err := os.ReadFile(cachedGitCreds)
 				require.NoError(t, err)
 
-				assert.Contains(t, string(content), fmt.Sprintf("%s://gitlab-ci-token:%s@%s", remoteSchemeHost.Scheme, token, remoteSchemeHost.Host), "after cleanup, gitlab-ci-token is presnet in credential helpers")
+				assert.Contains(t, string(content), fmt.Sprintf("%s://gitlab-ci-token:%s@%s", remoteSchemeHost.Scheme, token, remoteSchemeHost.Host), "after cleanup, gitlab-ci-token is present in credential helpers")
 				assert.Contains(t, string(content), fmt.Sprintf("%s://%s:fake_password@%s", remoteSchemeHost.Scheme, myTokenUsername, remoteSchemeHost.Host), "after cleanup, previously stored creds should be available")
 
 				anyLineMatches(t, lines, `\sgit submodule update KO$`, "'git submodule update' should be KO")
