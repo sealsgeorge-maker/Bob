@@ -382,7 +382,7 @@ services:
 ```
 
 If you do not know the runner's bridge MTU, `1360` is a safe value for most
-environments. If you omit the `--mtu` flag, or set it to a value greater than
+environments. If you omit the `--mtu` flag or set it to a value greater than
 the runner's bridge MTU, connections hang.
 
 ## Restrict Docker images and services
