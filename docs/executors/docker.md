@@ -370,9 +370,9 @@ filtered in cloud and virtual environments, the sender never learns to lower its
 packet size, and connections hang silently.
 
 Symptoms include commands like `dotnet restore` or `curl "https://api.nuget.org/v3/index.json"`
-timing out inside a Docker-in-Docker job, even though the same commands work outside of it.
+time out inside a Docker-in-Docker job, even though these commands work outside dind.
 
-To fix this, set `--mtu` explicitly on the `docker:dind` service to a value less than
+To fix this issue, set `--mtu` explicitly on the `docker:dind` service to a value less than
 or equal to the runner's Docker bridge MTU:
 
 ```yaml
@@ -382,8 +382,8 @@ services:
 ```
 
 If you do not know the runner's bridge MTU, `1360` is a safe value for most
-environments. Omitting the `--mtu` flag, or setting it to a value greater than
-the runner's bridge MTU, causes the hang.
+environments. If you omit the `--mtu` flag, or set it to a value greater than
+the runner's bridge MTU, connections hang.
 
 ## Restrict Docker images and services
 
