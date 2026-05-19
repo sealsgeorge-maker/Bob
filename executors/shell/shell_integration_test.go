@@ -2524,10 +2524,10 @@ func TestCredSetup(t *testing.T) {
 						})
 
 						jobResponse.Variables = append(jobResponse.Variables,
-							// GIT_* env var are not asserted and only used to debug
-							//spec.Variable{Key: "GIT_TRACE", Value: "1"},
-							// spec.Variable{Key: "GIT_CURL_VERBOSE", Value: "1"},
-							// spec.Variable{Key: "GIT_TRANSFER_TRACE", Value: "1"},
+							// Always emitted so trace data is in the log when an integration test fails.
+							spec.Variable{Key: "GIT_TRACE", Value: "1"},
+							spec.Variable{Key: "GIT_CURL_VERBOSE", Value: "1"},
+							spec.Variable{Key: "GIT_TRANSFER_TRACE", Value: "1"},
 							// CI_DEBUG_TRACE causes shell tracing which can corrupt git config output with -race
 							// spec.Variable{Key: "CI_DEBUG_TRACE", Value: "1"},
 							spec.Variable{Key: "GIT_SUBMODULE_STRATEGY", Value: "none"},
@@ -2546,7 +2546,7 @@ func TestCredSetup(t *testing.T) {
 						}
 
 						out, err := buildtest.RunBuildReturningOutput(t, build)
-						assert.NoError(t, err)
+						require.NoError(t, err)
 						lines := strings.Split(strings.ReplaceAll(out, "\r\n", "\n"), "\n")
 
 						assert.NotContains(t, out, token, "should not contain the token")
