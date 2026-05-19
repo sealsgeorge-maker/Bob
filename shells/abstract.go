@@ -509,15 +509,12 @@ func (b *AbstractShell) writeGetSourcesScript(_ context.Context, w ShellWriter, 
 	w.Variable(spec.Variable{Key: "GIT_TERMINAL_PROMPT", Value: "0"})
 	w.Variable(spec.Variable{Key: "GCM_INTERACTIVE", Value: "Never"})
 
-	if !info.Build.IsSharedEnv() {
-		b.writeGitSSLConfig(w, info.Build, []string{"--global"})
+	if err := b.setupTokenlessGitConfig(w, info.Build); err != nil {
+		return err
 	}
 
-	// Seed file must exist before pre_get_sources_script runs, so that any
-	// user-script git in that hook (e.g. git credential approve, manual
-	// submodule init) finds a populated GIT_CONFIG_GLOBAL.
-	if info.Build.IsFeatureFlagOn(featureflags.GitURLsWithoutTokens) {
-		setupGlobalGitConfigSeed(w, w.TmpFile(externalGitConfigFile))
+	if !info.Build.IsSharedEnv() {
+		b.writeGitSSLConfig(w, info.Build, []string{"--global"})
 	}
 
 	b.guardGetSourcesScriptHooks(w, info, "pre_clone_script", func() []string {
@@ -1070,6 +1067,42 @@ func setupGlobalGitConfigSeed(w ShellWriter, extConfigFile string) {
 	w.RmFile(seedFile)
 	w.CommandArgExpand("git", "config", "--file", seedFile, "--add", "include.path", "$HOME/.gitconfig")
 	w.CommandArgExpand("git", "config", "--file", seedFile, "--add", "include.path", extConfigFile)
+}
+
+// setupTokenlessGitConfig writes the GIT_CONFIG_GLOBAL seed file when the
+// feature flag is on, and additionally bootstraps a minimal extConfigFile
+// (credential helper only) when GIT_STRATEGY is none or empty - those
+// strategies bypass setupTemplateDir, which would otherwise write the full
+// extConfigFile referenced by the seed file's include chain.
+func (b *AbstractShell) setupTokenlessGitConfig(w ShellWriter, build *common.Build) error {
+	if !build.IsFeatureFlagOn(featureflags.GitURLsWithoutTokens) {
+		return nil
+	}
+
+	extConfigFile := w.TmpFile(externalGitConfigFile)
+	setupGlobalGitConfigSeed(w, extConfigFile)
+
+	strategy := build.GetGitStrategy()
+	if strategy == common.GitNone || strategy == common.GitEmpty {
+		return b.setupCredHelperOnly(w, build, extConfigFile)
+	}
+	return nil
+}
+
+// setupCredHelperOnly writes a minimal extConfigFile containing only the
+// credential helper. Used when GIT_STRATEGY is none or empty, where the full
+// setupExternalGitConfig path (insteadOf rewrites, Gitaly correlation header,
+// bundleURI, SSL) does not apply because no git checkout is performed, but
+// user-script git commands still need the helper reachable via the seed file's
+// include chain.
+func (b *AbstractShell) setupCredHelperOnly(w ShellWriter, build *common.Build, extConfigFile string) error {
+	w.RmFile(extConfigFile)
+	remoteHost, err := b.getRemoteHost(build)
+	if err != nil {
+		return err
+	}
+	w.SetupGitCredHelper(extConfigFile, "credential."+remoteHost, "gitlab-ci-token")
+	return nil
 }
 
 func (b *AbstractShell) writeGitCleanup(w ShellWriter, build *common.Build) {

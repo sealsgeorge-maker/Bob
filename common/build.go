@@ -43,6 +43,12 @@ func (s BuildRuntimeState) String() string {
 	return string(s)
 }
 
+// GlobalGitConfigSeedFile is the base name of the seed file the runner
+// writes per job when FF_GIT_URLS_WITHOUT_TOKENS=true. It holds only
+// [include] directives (the runner user's ~/.gitconfig and the per-job
+// extConfigFile) and never holds credentials; GIT_CONFIG_GLOBAL points
+// at it so the chain is reachable to every git invocation in the job
+// process.
 const GlobalGitConfigSeedFile = ".gitlab-runner.global.conf"
 
 const (
