@@ -520,8 +520,21 @@ func (b *AbstractShell) writeGetSourcesScript(_ context.Context, w ShellWriter, 
 	// Seed file must exist before pre_get_sources_script runs, so that any
 	// user-script git in that hook (e.g. git credential approve, manual
 	// submodule init) finds a populated GIT_CONFIG_GLOBAL.
+	//
+	// When GIT_STRATEGY is none/empty, setupTemplateDir is not called and the
+	// extConfigFile (which holds the credential helper) would not be written.
+	// Bootstrap a minimal one here so user-script git can still authenticate
+	// via GIT_CONFIG_GLOBAL's include chain.
 	if info.Build.IsFeatureFlagOn(featureflags.GitURLsWithoutTokens) {
-		setupGlobalGitConfigSeed(w, w.TmpFile(externalGitConfigFile))
+		extConfigFile := w.TmpFile(externalGitConfigFile)
+		setupGlobalGitConfigSeed(w, extConfigFile)
+
+		strategy := info.Build.GetGitStrategy()
+		if strategy == common.GitNone || strategy == common.GitEmpty {
+			if err := b.setupCredHelperOnly(w, info.Build, extConfigFile); err != nil {
+				return err
+			}
+		}
 	}
 
 	b.guardGetSourcesScriptHooks(w, info, "pre_clone_script", func() []string {
@@ -1046,6 +1059,22 @@ func setupGlobalGitConfigSeed(w ShellWriter, extConfigFile string) {
 	w.RmFile(seedFile)
 	w.CommandArgExpand("git", "config", "--file", seedFile, "--add", "include.path", "$HOME/.gitconfig")
 	w.CommandArgExpand("git", "config", "--file", seedFile, "--add", "include.path", extConfigFile)
+}
+
+// setupCredHelperOnly writes a minimal extConfigFile containing only the
+// credential helper. Used when GIT_STRATEGY is none or empty, where the full
+// setupExternalGitConfig path (insteadOf rewrites, Gitaly correlation header,
+// bundleURI, SSL) does not apply because no git checkout is performed, but
+// user-script git commands still need the helper reachable via the seed file's
+// include chain.
+func (b *AbstractShell) setupCredHelperOnly(w ShellWriter, build *common.Build, extConfigFile string) error {
+	w.RmFile(extConfigFile)
+	remoteHost, err := b.getRemoteHost(build)
+	if err != nil {
+		return err
+	}
+	w.SetupGitCredHelper(extConfigFile, "credential."+remoteHost, "gitlab-ci-token")
+	return nil
 }
 
 func (b *AbstractShell) writeGitCleanup(w ShellWriter, build *common.Build) {

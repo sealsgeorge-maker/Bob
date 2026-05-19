@@ -807,6 +807,7 @@ func TestAbstractShell_writeGetSourcesScript(t *testing.T) {
 							seedConfig := path.Join("git-temp-dir", "some-gitlab-runner.global.conf")
 							msw.EXPECT().TmpFile(externalGitConfigFile).Return(extConfig).Once()
 							expectSetupGlobalGitConfigSeed(msw, seedConfig, extConfig)
+							expectSetupCredHelperOnly(msw, extConfig, "https://repo-url")
 						}
 						msw.EXPECT().Noticef("Skipping Git repository setup").Once()
 						msw.EXPECT().MkDir("build-dir").Once()
@@ -832,6 +833,7 @@ func TestAbstractShell_writeGetSourcesScript(t *testing.T) {
 							seedConfig := path.Join("git-temp-dir", "some-gitlab-runner.global.conf")
 							msw.EXPECT().TmpFile(externalGitConfigFile).Return(extConfig).Once()
 							expectSetupGlobalGitConfigSeed(msw, seedConfig, extConfig)
+							expectSetupCredHelperOnly(msw, extConfig, "https://repo-url")
 						}
 						msw.EXPECT().Noticef("Skipping Git repository setup and creating an empty build directory").Once()
 						msw.EXPECT().RmDir("build-dir").Once()
@@ -3838,6 +3840,18 @@ func expectSetupGlobalGitConfigSeed(w *MockShellWriter, seedFile, extConfigFile 
 		w.EXPECT().RmFile(seedFile).Once(),
 		w.EXPECT().CommandArgExpand("git", "config", "--file", seedFile, "--add", "include.path", "$HOME/.gitconfig").Once(),
 		w.EXPECT().CommandArgExpand("git", "config", "--file", seedFile, "--add", "include.path", extConfigFile).Once(),
+	}
+}
+
+// expectSetupCredHelperOnly pins the minimal extConfigFile write performed
+// when GIT_STRATEGY is none or empty under FF_GIT_URLS_WITHOUT_TOKENS=true.
+// The full setupExternalGitConfig path is skipped in that case, but the
+// credential helper must still exist so the seed file's include chain has
+// something to resolve.
+func expectSetupCredHelperOnly(w *MockShellWriter, extConfigFile, host string) []*mock.Call {
+	return []*mock.Call{
+		w.EXPECT().RmFile(extConfigFile).Once(),
+		w.EXPECT().SetupGitCredHelper(extConfigFile, "credential."+host, "gitlab-ci-token").Once(),
 	}
 }
 
