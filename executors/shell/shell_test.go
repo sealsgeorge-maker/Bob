@@ -269,3 +269,101 @@ func TestExecutor_Prepare_MakesPathsAbsolute(t *testing.T) {
 		})
 	}
 }
+
+// TestExecutor_Prepare_MakesConfigPathsAbsolute verifies that Config.BuildsDir
+// and Config.CacheDir are resolved to absolute paths when they are relative.
+// This is important because a relative builds_dir causes GIT_CONFIG_GLOBAL to
+// point at a path that includes $CurrentDirectory in the PowerShell script,
+// which can exceed Windows MAX_PATH when the project namespace is long.
+func TestExecutor_Prepare_MakesConfigPathsAbsolute(t *testing.T) {
+	tests := map[string]struct {
+		configBuildsDir string
+		configCacheDir  string
+	}{
+		"relative builds_dir": {
+			configBuildsDir: "my-builds",
+			configCacheDir:  "",
+		},
+		"relative cache_dir": {
+			configBuildsDir: "",
+			configCacheDir:  "my-cache",
+		},
+		"both relative": {
+			configBuildsDir: "my-builds",
+			configCacheDir:  "my-cache",
+		},
+		"already absolute": {
+			configBuildsDir: "/tmp/my-builds",
+			configCacheDir:  "/tmp/my-cache",
+		},
+		"empty (use defaults)": {
+			configBuildsDir: "",
+			configCacheDir:  "",
+		},
+	}
+
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			wd, err := os.Getwd()
+			require.NoError(t, err)
+
+			shellstest.OnEachShell(t, func(t *testing.T, shell string) {
+				e := &executor{
+					AbstractExecutor: executors.AbstractExecutor{
+						ExecutorOptions: executors.ExecutorOptions{
+							DefaultBuildsDir: "/tmp/default-builds",
+							DefaultCacheDir:  "/tmp/default-cache",
+							Shell: common.ShellScriptInfo{
+								Shell: shell,
+							},
+						},
+					},
+				}
+
+				build := &common.Build{
+					Job: spec.Job{
+						Variables: spec.Variables{},
+					},
+					Runner: &common.RunnerConfig{
+						RunnerSettings: common.RunnerSettings{
+							BuildsDir: tt.configBuildsDir,
+							CacheDir:  tt.configCacheDir,
+						},
+					},
+				}
+
+				originalConfig := &common.RunnerConfig{
+					RunnerSettings: common.RunnerSettings{
+						BuildsDir: tt.configBuildsDir,
+						CacheDir:  tt.configCacheDir,
+					},
+				}
+
+				err = e.Prepare(common.ExecutorPrepareOptions{
+					Config:  originalConfig,
+					Build:   build,
+					Context: t.Context(),
+				})
+				require.NoError(t, err)
+
+				// The original config must not be mutated.
+				assert.Equal(t, tt.configBuildsDir, originalConfig.BuildsDir, "original Config.BuildsDir must not be mutated")
+				assert.Equal(t, tt.configCacheDir, originalConfig.CacheDir, "original Config.CacheDir must not be mutated")
+
+				// The executor's Config must have absolute paths.
+				if tt.configBuildsDir != "" {
+					assert.True(t, filepath.IsAbs(e.Config.BuildsDir), "Config.BuildsDir should be absolute, got: %s", e.Config.BuildsDir)
+					if !filepath.IsAbs(tt.configBuildsDir) {
+						assert.Equal(t, filepath.Join(wd, tt.configBuildsDir), e.Config.BuildsDir)
+					}
+				}
+				if tt.configCacheDir != "" {
+					assert.True(t, filepath.IsAbs(e.Config.CacheDir), "Config.CacheDir should be absolute, got: %s", e.Config.CacheDir)
+					if !filepath.IsAbs(tt.configCacheDir) {
+						assert.Equal(t, filepath.Join(wd, tt.configCacheDir), e.Config.CacheDir)
+					}
+				}
+			})
+		})
+	}
+}
