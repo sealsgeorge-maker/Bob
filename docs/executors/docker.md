@@ -369,8 +369,8 @@ dind are silently dropped. Because ICMP `fragmentation needed` replies are often
 filtered in cloud and virtual environments, the sender never learns to lower its
 packet size, and connections hang silently.
 
-Symptoms include commands like `dotnet restore` or `curl "https://api.nuget.org/v3/index.json"`
-time out inside a Docker-in-Docker job, even though these commands work outside dind.
+Symptoms: Commands like `dotnet restore` or `curl "https://api.nuget.org/v3/index.json"`
+time out in a Docker-in-Docker job, though these commands work outside dind.
 
 To fix this issue, set `--mtu` explicitly on the `docker:dind` service to a value less than
 or equal to the runner's Docker bridge MTU:
