@@ -188,6 +188,7 @@ func (m *machineProvider) createWithFallback(
 
 	fallbackOpts := buildMachineOpts(config.Machine.FallbackMachineOptions, config.Machine.MachineOptionsWithName, details.Name)
 	if err := m.machine.Create(ctx, config.Machine.MachineDriver, details.Name, fallbackOpts...); err != nil {
+		m.totalActions.WithLabelValues("fallback-failed").Inc()
 		return err
 	}
 	logger.Info("Machine created via FallbackMachineOptions")
