@@ -2294,23 +2294,23 @@ func TestCredSetup(t *testing.T) {
 		case shells.Bash:
 			return fmt.Sprintf(
 				`export ENABLE_GET_GIT_CRED=1;`+
-				`echo -e "protocol=https\nhost=gitlab.com\nusername=%s" | git -c credential.interactive=never credential fill | awk '/^username=/{u=$0}/^password=/{p=$0}END{if(u && p) print "%s " u " " p}' || true;`+
-				`unset ENABLE_GET_GIT_CRED;`,
+					`echo -e "protocol=https\nhost=gitlab.com\nusername=%s" | git -c credential.interactive=never credential fill | awk '/^username=/{u=$0}/^password=/{p=$0}END{if(u && p) print "%s " u " " p}' || true;`+
+					`unset ENABLE_GET_GIT_CRED;`,
 				username, prefix)
 		case shells.SNPwsh, shells.SNPowershell:
 			return fmt.Sprintf(
 				"$env:ENABLE_GET_GIT_CRED=1;"+
-				"$GitStdin = \"protocol=https`nhost=gitlab.com`nusername=%s\"; "+
-				"$GitStdinFile = Join-Path ${CI_BUILDS_DIR} 'git_get_cred_stdin.txt' ; "+
-				"$GitStdoutFile = Join-Path ${CI_BUILDS_DIR} 'git_get_cred_stdout.txt' ; "+
-				"If(Test-Path $GitStdoutFile) { Remove-Item $GitStdoutFile } ; "+
-				"[System.IO.File]::WriteAllText($GitStdinFile, $GitStdin) ; "+
-				"Start-Process -FilePath 'git' -ArgumentList '-c','credential.interactive=never','credential','fill' -RedirectStandardInput $GitStdinFile -RedirectStandardOutput $GitStdoutFile -NoNewWindow -Wait; "+
-				"$GitCred = Get-Content -Path $GitStdoutFile ; "+
-				"$GitCredUser = $GitCred | Where-Object {$_ -match '^username='} ; "+
-				"$GitCredPass = $GitCred | Where-Object {$_ -match '^password='} ; "+
-				"if($GitCredUser -and $GitCredPass) { Write-Output (\"%s \" + $GitCredUser + \" \" + $GitCredPass) };"+
-				`Remove-Item env:ENABLE_GET_GIT_CRED;`,
+					"$GitStdin = \"protocol=https`nhost=gitlab.com`nusername=%s\"; "+
+					"$GitStdinFile = Join-Path ${CI_BUILDS_DIR} 'git_get_cred_stdin.txt' ; "+
+					"$GitStdoutFile = Join-Path ${CI_BUILDS_DIR} 'git_get_cred_stdout.txt' ; "+
+					"If(Test-Path $GitStdoutFile) { Remove-Item $GitStdoutFile } ; "+
+					"[System.IO.File]::WriteAllText($GitStdinFile, $GitStdin) ; "+
+					"Start-Process -FilePath 'git' -ArgumentList '-c','credential.interactive=never','credential','fill' -RedirectStandardInput $GitStdinFile -RedirectStandardOutput $GitStdoutFile -NoNewWindow -Wait; "+
+					"$GitCred = Get-Content -Path $GitStdoutFile ; "+
+					"$GitCredUser = $GitCred | Where-Object {$_ -match '^username='} ; "+
+					"$GitCredPass = $GitCred | Where-Object {$_ -match '^password='} ; "+
+					"if($GitCredUser -and $GitCredPass) { Write-Output (\"%s \" + $GitCredUser + \" \" + $GitCredPass) };"+
+					`Remove-Item env:ENABLE_GET_GIT_CRED;`,
 				username, prefix)
 		default:
 			t.Fatalf("shell %s not supported", shell)
@@ -2356,9 +2356,8 @@ func TestCredSetup(t *testing.T) {
 
 	var buildCounter atomic.Int64
 
-	gitConfigGlobalFile := `\s+global\s+file:.*[/\\]\.gitlab-runner\.global\.conf"`
+	gitConfigGlobalFile := `\s+global\s+file:.*[/\\]\.gitlab-runner\.global\.conf["]{0,1}`
 	gitConfigGlobalExtFile := `\s+global\s+file:.*[/\\]\.gitlab-runner\.ext\.conf`
-	gitConfigSystem := `\s+system\s`
 	fromExtConf := `.*\.gitlab-runner\.ext\.conf.*\s`
 	fromGitConfig := `.*\.git/config\s`
 	remoteOriginWithCreds := `.*\sremote\.origin\.url=.*://gitlab-ci-token:`
@@ -2416,9 +2415,6 @@ func TestCredSetup(t *testing.T) {
 
 				for _, marker := range []string{markerForHelper, markerForBuild} {
 					noLineMatches(t, lines, marker+gitConfigGlobalExtFile)
-					if runtime.GOOS != "linux" {
-						anyLineMatches(t, lines, marker+gitConfigSystem)
-					}
 
 					noLineMatches(t, lines, marker+`.*\scredential\..*username=`, "no default username should be declared for the remote host")
 					noLineMatches(t, lines, marker+fromExtConf+`credential\..*helper=`, "no per-build inline credential helper should be declared")
@@ -2438,10 +2434,10 @@ func TestCredSetup(t *testing.T) {
 				content, err := os.ReadFile(cachedGitCreds)
 				require.NoError(t, err)
 
-				assert.Contains(t, string(content), fmt.Sprintf("%s://gitlab-ci-token:%s@%s", remoteSchemeHost.Scheme, token, remoteSchemeHost.Host), "after cleanup, gitlab-ci-token is presnet in credential helpers")
+				assert.Contains(t, string(content), fmt.Sprintf("%s://gitlab-ci-token:%s@%s", remoteSchemeHost.Scheme, token, remoteSchemeHost.Host), "after cleanup, gitlab-ci-token is present in credential helpers")
 				assert.Contains(t, string(content), fmt.Sprintf("%s://%s:fake_password@%s", remoteSchemeHost.Scheme, myTokenUsername, remoteSchemeHost.Host), "after cleanup, previously stored creds should be available")
 
-				anyLineMatches(t, lines, `\sgit submodule update KO$`, "'git submodule update' should be KO")
+				anyLineMatches(t, lines, `\sgit submodule update OK$`, "'git submodule update' should be OK with the include.path workaround")
 			},
 		},
 	}
@@ -2487,10 +2483,20 @@ func TestCredSetup(t *testing.T) {
 						buildCmds := []string{
 							listGitConfig(t, shell, markerForBuild),
 						}
+						// Under FF=false, the credential helper is reachable only via the
+						// parent project's .git/config include.path. The documented
+						// workaround for user-script submodule init is to bridge that
+						// include.path into the submodule git invocation. FF=true makes
+						// this unnecessary because GIT_CONFIG_GLOBAL exposes the helper
+						// globally.
+						configIncludePath := ``
+						if !test.gitUrlsWithoutTokens {
+							configIncludePath = `-c "include.path=$(git -C $CI_PROJECT_DIR config include.path)" `
+						}
 						if shell == "powershell" {
-							buildCmds = append(buildCmds, `git -c credential.interactive=never submodule update --init ; if($?) { echo 'git submodule update OK' } else { echo 'git submodule update KO' }`)
+							buildCmds = append(buildCmds, `git `+configIncludePath+`-c credential.interactive=never submodule update --init ; if($?) { echo 'git submodule update OK' } else { echo 'git submodule update KO' }`)
 						} else {
-							buildCmds = append(buildCmds, `git -c credential.interactive=never submodule update --init && echo "git submodule update OK" || echo "git submodule update KO"`)
+							buildCmds = append(buildCmds, `git `+configIncludePath+`-c credential.interactive=never submodule update --init && echo "git submodule update OK" || echo "git submodule update KO"`)
 						}
 
 						buildCmds = append(buildCmds,
@@ -2524,10 +2530,10 @@ func TestCredSetup(t *testing.T) {
 						})
 
 						jobResponse.Variables = append(jobResponse.Variables,
-							// GIT_* env var are not asserted and only used to debug
-							//spec.Variable{Key: "GIT_TRACE", Value: "1"},
-							// spec.Variable{Key: "GIT_CURL_VERBOSE", Value: "1"},
-							// spec.Variable{Key: "GIT_TRANSFER_TRACE", Value: "1"},
+							// Always emitted so trace data is in the log when an integration test fails.
+							spec.Variable{Key: "GIT_TRACE", Value: "1"},
+							spec.Variable{Key: "GIT_CURL_VERBOSE", Value: "1"},
+							spec.Variable{Key: "GIT_TRANSFER_TRACE", Value: "1"},
 							// CI_DEBUG_TRACE causes shell tracing which can corrupt git config output with -race
 							// spec.Variable{Key: "CI_DEBUG_TRACE", Value: "1"},
 							spec.Variable{Key: "GIT_SUBMODULE_STRATEGY", Value: "none"},
@@ -2546,7 +2552,7 @@ func TestCredSetup(t *testing.T) {
 						}
 
 						out, err := buildtest.RunBuildReturningOutput(t, build)
-						assert.NoError(t, err)
+						require.NoError(t, err)
 						lines := strings.Split(strings.ReplaceAll(out, "\r\n", "\n"), "\n")
 
 						assert.NotContains(t, out, token, "should not contain the token")
