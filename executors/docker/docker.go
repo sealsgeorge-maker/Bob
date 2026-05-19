@@ -73,6 +73,7 @@ const (
 	// the dialer, this domain should never be used by the client, but we use the
 	// reserved TLD ".invalid" for safety.
 	internalFakeTunnelHostname = "http://internal.tunnel.invalid"
+	schemeDialStdio            = "dial-stdio"
 
 	// runnerJobVarsNames is the name used to identify the all the job variables names.
 	// It is used to allow step-runner to filter these variables once the gRPC service is started
@@ -156,39 +157,45 @@ func newDockerTunnel(
 	env common.ExecutorData,
 	logger buildlogger.Logger,
 ) (*dockerTunnel, error) {
+	opts := []client.Opt{}
+
 	if environment, ok := env.(executors.Environment); ok {
 		tc, err := environment.Prepare(ctx, logger, options)
 		if err != nil {
 			return nil, fmt.Errorf("preparing environment: %w", err)
 		}
 
-		// We tunnel the docker connection for remote environments.
-		//
-		// To do this, we create a new dial context for Docker's client, whilst
-		// also overridding the daemon hostname it would typically use (if it were to use
-		// its own dialer).
 		scheme, dialer, err := environmentDialContext(ctx, tc, creds.Host, build.IsFeatureFlagOn(featureflags.UseDockerAutoscalerDialStdio))
 		if err != nil {
 			return nil, fmt.Errorf("creating env dialer: %w", err)
 		}
 
-		// If the scheme (docker uses it to define the protocol used) is "npipe" or "unix", we
-		// need to use a "fake" host, otherwise when dialing from Linux to Windows or vice-versa
-		// docker will complain because it doesn't think Linux can support "npipe" and doesn't
-		// think Windows can support "unix".
 		switch scheme {
-		case "unix", "npipe", "dial-stdio":
+		case "unix", "npipe", schemeDialStdio:
 			creds.Host = internalFakeTunnelHostname
 		}
 
+		// ONLY apply TLS for TCP-based connections where it makes sense
+		// Skip TLS for local socket tunnels (unix, npipe, schemeDialStdio)
+		if creds.TLSVerify && scheme != "unix" && scheme != "npipe" && scheme != schemeDialStdio {
+			opts = append(opts, docker.WithCustomTLSClientConfig(creds))
+		}
+
+		opts = append(opts, client.WithDialContext(dialer))
+
 		return &dockerTunnel{
 			client: tc,
-			opts:   []client.Opt{client.WithDialContext(dialer)},
+			opts:   opts,
 			creds:  creds,
 		}, nil
 	}
 
-	return &dockerTunnel{client: nil, opts: nil, creds: creds}, nil
+	// For local (non-tunneled) connections, apply TLS if enabled
+	if creds.TLSVerify {
+		opts = append(opts, docker.WithCustomTLSClientConfig(creds))
+	}
+
+	return &dockerTunnel{client: nil, opts: opts, creds: creds}, nil
 }
 
 type dockerConnection struct {
