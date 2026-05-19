@@ -489,6 +489,11 @@ type DockerMachine struct {
 
 	MachineOptionsWithName []string `long:"machine-options-with-name" json:",omitempty" env:"MACHINE_OPTIONS_WITH_NAME" description:"Template for additional options that may reference the machine name (need to include %s)"`
 
+	// FallbackMachineOptions is a second, complete options list used when the
+	// primary MachineOptions create fails with a capacity-class error
+	// (ZONE_RESOURCE_POOL_EXHAUSTED and friends). Empty disables fallback.
+	FallbackMachineOptions []string `toml:"FallbackMachineOptions,omitempty" json:",omitempty" long:"fallback-machine-options" env:"FALLBACK_MACHINE_OPTIONS" description:"Fallback options used when MachineOptions create hits a capacity-class error"`
+
 	OffPeakPeriods   []string `toml:"OffPeakPeriods,omitempty" json:",omitempty" description:"Time periods when the scheduler is in the OffPeak mode. DEPRECATED"`              // DEPRECATED
 	OffPeakTimezone  string   `toml:"OffPeakTimezone,omitempty" description:"Timezone for the OffPeak periods (defaults to Local). DEPRECATED"`                                 // DEPRECATED
 	OffPeakIdleCount int      `toml:"OffPeakIdleCount,omitzero" description:"Maximum idle machines when the scheduler is in the OffPeak mode. DEPRECATED"`                      // DEPRECATED
