@@ -880,25 +880,7 @@ func TestMachineOptionsWithNameEmpty(t *testing.T) {
 	assert.Equal(t, expectedOpts, capturedOpts)
 }
 
-func TestIsCapacityError(t *testing.T) {
-	cases := map[string]struct {
-		err  error
-		want bool
-	}{
-		"nil":                              {nil, false},
-		"plain error":                      {errors.New("something else broke"), false},
-		"zone resource pool exhausted":     {errors.New("googleapi: Error 503: ZONE_RESOURCE_POOL_EXHAUSTED ..."), true},
-		"VM_MIN_COUNT_NOT_REACHED":         {errors.New("bulkInsert: Requested minimum count of 1 VMs could not be created. (VM_MIN_COUNT_NOT_REACHED)"), true},
-		"permission denied (not capacity)": {errors.New("googleapi: Error 403: Permission denied"), false},
-	}
-	for name, tc := range cases {
-		t.Run(name, func(t *testing.T) {
-			assert.Equal(t, tc.want, isCapacityError(tc.err))
-		})
-	}
-}
-
-func TestCreateWithFallback_FallbackOnCapacityError(t *testing.T) {
+func TestCreateWithFallback_FallbackOnPrimaryError(t *testing.T) {
 	provisionRetryInterval = 0
 
 	p := newMachineProvider(docker_executor.NewProvider())
@@ -955,7 +937,7 @@ func TestCreateWithFallback_FallbackOnCapacityError(t *testing.T) {
 	assert.Equal(t, []string{"google-machine-type=n2d-standard-2", "google-disk-type=pd-balanced"}, capturedOpts[1])
 }
 
-func TestCreateWithFallback_NoFallbackOnNonCapacityError(t *testing.T) {
+func TestCreateWithFallback_BothAttemptsFailPropagatesFallbackError(t *testing.T) {
 	provisionRetryInterval = 0
 
 	p := newMachineProvider(docker_executor.NewProvider())
@@ -973,17 +955,20 @@ func TestCreateWithFallback_NoFallbackOnNonCapacityError(t *testing.T) {
 		},
 	}
 
+	primaryErr := errors.New("primary boom")
+	fallbackErr := errors.New("fallback boom")
+
 	machineMock.On("Create", mock.Anything, mock.Anything, mock.Anything, mock.Anything).
-		Return(errors.New("googleapi: Error 403: Permission denied")).
-		Once()
-	// On create error, machineProvider triggers async cleanup which calls
-	// Exist. Stubbing Exist to return false short-circuits the rest of the
-	// cleanup path (no Stop/Remove calls).
+		Return(primaryErr).Once()
+	machineMock.On("Remove", mock.Anything, mock.Anything).Return(nil).Once()
+	machineMock.On("Create", mock.Anything, mock.Anything, mock.Anything, mock.Anything).
+		Return(fallbackErr).Once()
+	// Async cleanup after the final failure calls Exist; short-circuit.
 	machineMock.On("Exist", mock.Anything, mock.Anything).Return(false).Maybe()
 
 	d, errCh := p.create(config, machineStateIdle)
 	require.NotNil(t, d)
-	require.Error(t, <-errCh, "non-capacity errors must not trigger fallback")
+	require.ErrorIs(t, <-errCh, fallbackErr, "when fallback also fails, the fallback error is returned")
 }
 
 func TestCreateWithFallback_NoFallbackWhenUnconfigured(t *testing.T) {

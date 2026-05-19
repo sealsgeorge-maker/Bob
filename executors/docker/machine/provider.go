@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"strings"
 	"sync"
 	"time"
 
@@ -155,9 +154,12 @@ func (m *machineProvider) createWithGrowthCapacity(
 }
 
 // createWithFallback invokes Create with the primary MachineOptions.
-// If the primary attempt fails with a capacity-class error AND
-// FallbackMachineOptions is configured, cleans up local state and
-// retries with the fallback options. Other errors propagate directly.
+// If the primary attempt fails AND FallbackMachineOptions is configured,
+// cleans up local state and retries with the fallback options. We don't
+// try to classify the error: any failure triggers fallback. The cost of
+// a wasted retry on a non-recoverable error (auth, validation) is small
+// compared to the brittleness of pattern-matching against subprocess
+// stderr for capacity-class signatures.
 func (m *machineProvider) createWithFallback(
 	ctx context.Context,
 	config *common.RunnerConfig,
@@ -170,11 +172,11 @@ func (m *machineProvider) createWithFallback(
 		return nil
 	}
 
-	if !isCapacityError(err) || len(config.Machine.FallbackMachineOptions) == 0 {
+	if len(config.Machine.FallbackMachineOptions) == 0 {
 		return err
 	}
 
-	logger.WithError(err).Warn("Primary machine create failed with capacity error; retrying with FallbackMachineOptions")
+	logger.WithError(err).Warn("Primary machine create failed; retrying with FallbackMachineOptions")
 	m.totalActions.WithLabelValues("fallback-attempted").Inc()
 
 	// Best-effort cleanup of any local state from the failed primary.
@@ -188,6 +190,7 @@ func (m *machineProvider) createWithFallback(
 	if err := m.machine.Create(ctx, config.Machine.MachineDriver, details.Name, fallbackOpts...); err != nil {
 		return err
 	}
+	logger.Info("Machine created via FallbackMachineOptions")
 	m.totalActions.WithLabelValues("fallback-succeeded").Inc()
 	return nil
 }
@@ -201,26 +204,6 @@ func buildMachineOpts(base, withName []string, machineName string) []string {
 		opts = append(opts, fmt.Sprintf(tpl, machineName))
 	}
 	return opts
-}
-
-// isCapacityError matches a docker-machine create error against known
-// GCE capacity-class failure signatures. Brittle (parses stderr text)
-// but the bulkInsert error format hasn't moved in years. Long-term: emit
-// a structured exit code from our docker-machine fork and key off that.
-func isCapacityError(err error) bool {
-	if err == nil {
-		return false
-	}
-	msg := err.Error()
-	for _, sig := range []string{
-		"ZONE_RESOURCE_POOL_EXHAUSTED",
-		"VM_MIN_COUNT_NOT_REACHED",
-	} {
-		if strings.Contains(msg, sig) {
-			return true
-		}
-	}
-	return false
 }
 
 func (m *machineProvider) findFreeMachine(skipCache bool, machines ...string) (details *machineDetails) {
