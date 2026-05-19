@@ -16,7 +16,6 @@ import (
 )
 
 const (
-	credHelperCommand         = `!f(){ if [ "$1" = "get" ] ; then echo "password=${CI_JOB_TOKEN}" ; fi ; } ; f`
 	gitMinVersionCloneWithRef = "2.49"
 	templateDirName           = "git-template"
 
@@ -267,12 +266,6 @@ func (s GetSources) setupExternalGitConfig(ctx context.Context, e *env.Env, gitE
 		}
 		return nil
 	}
-	addConfig := func(key, value, description string) error {
-		if err := git(ctx, e, gitEnv, "config", "-f", extConfigFile, "--add", key, value); err != nil {
-			return fmt.Errorf("adding %s: %w", description, err)
-		}
-		return nil
-	}
 
 	if s.GitalyCorrelationID != "" {
 		if err := setConfig("http.extraHeader", "X-Gitaly-Correlation-ID: "+s.GitalyCorrelationID, "gitaly correlation ID"); err != nil {
@@ -319,23 +312,11 @@ func (s GetSources) setupExternalGitConfig(ctx context.Context, e *env.Env, gitE
 		}
 	}
 
-	// Set up the credential helper matching the bash implementation:
-	//   1. --replace-all helper to "" (resets the helper chain, ignoring higher-scope helpers)
-	//   2. --add helper with the actual credential command
-	//   3. set the username
-	if s.UseCredentialHelper && s.RemoteHost != "" {
-		credKey := "credential." + s.RemoteHost
-
-		if err := setConfigAll(credKey+".helper", "", ".*", "credential helper reset"); err != nil {
-			return "", cleanup, err
-		}
-		if err := addConfig(credKey+".helper", credHelperCommand, "credential helper command"); err != nil {
-			return "", cleanup, err
-		}
-		if err := setConfig(credKey+".username", "gitlab-ci-token", "credential username"); err != nil {
-			return "", cleanup, err
-		}
-	}
+	// The credential helper is no longer written to the external git config file when the runner-side
+	// can derive the credential host: in that case common.Build.gitCredentialEnvVars has exposed the
+	// helper via process-level GIT_CONFIG_* env vars so that user-authored git commands in script
+	// blocks inherit it. Both conditions (UseCredentialHelper from FF_GIT_URLS_WITHOUT_TOKENS, and a
+	// non-empty RemoteHost) match the predicate that gates the env-var injection on the runner side.
 
 	return extConfigFile, cleanup, nil
 }

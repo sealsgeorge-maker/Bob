@@ -876,6 +876,12 @@ func Test_PsWriter_Variable(t *testing.T) {
 			wantLinux:   "${Test-Variable}=\"value\"${env:Test-Variable}=${Test-Variable}",
 			wantWindows: "${Test-Variable}=\"value\"${env:Test-Variable}=${Test-Variable}",
 		},
+		"regular var with empty value": {
+			variable:    spec.Variable{Key: "GIT_CONFIG_VALUE_0", Value: ""},
+			writer:      PsWriter{TemporaryPath: "C:/foo/bar"},
+			wantLinux:   "${GIT_CONFIG_VALUE_0}=\"\"[System.Environment]::SetEnvironmentVariable(\"GIT_CONFIG_VALUE_0\", \"\", \"Process\")",
+			wantWindows: "${GIT_CONFIG_VALUE_0}=\"\"[System.Environment]::SetEnvironmentVariable(\"GIT_CONFIG_VALUE_0\", \"\", \"Process\")",
+		},
 
 		"file var, relative path, resolvePaths": {
 			variable:    spec.Variable{Key: "KEY", Value: "the secret", File: true},
