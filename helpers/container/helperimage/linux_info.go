@@ -25,10 +25,10 @@ func (l *linuxInfo) Create(revision string, cfg Config) (Info, error) {
 	arch := l.architecture(cfg.Architecture)
 
 	if cfg.Flavor == "" {
-		if arch == "riscv64" {
-			cfg.Flavor = DefaultEdgeFlavor
-		} else {
-			cfg.Flavor = DefaultFlavor
+		cfg.Flavor = DefaultFlavor
+
+		if cfg.Concrete {
+			cfg.Flavor = "concrete"
 		}
 	}
 
@@ -44,6 +44,17 @@ func (l *linuxInfo) Create(revision string, cfg Config) (Info, error) {
 	prefix := ""
 	if cfg.Flavor != "" {
 		prefix = cfg.Flavor + "-"
+	}
+
+	tag := fmt.Sprintf("%s%s-%s", prefix, arch, revision)
+	if cfg.Concrete {
+		return Info{
+			Architecture: arch,
+			Name:         GitLabRegistryName,
+			Tag:          tag,
+			Cmd:          []string{},
+			Prebuilt:     prebuilt,
+		}, nil
 	}
 
 	shell := cfg.Shell
@@ -66,7 +77,6 @@ func (l *linuxInfo) Create(revision string, cfg Config) (Info, error) {
 		cmd = []string{"/bin/bash"}
 	}
 
-	tag := fmt.Sprintf("%s%s-%s", prefix, arch, revision)
 	if shell == shells.SNPwsh {
 		cmd = getPowerShellCmd(shell)
 		tag = fmt.Sprintf("%s-%s", tag, shell)

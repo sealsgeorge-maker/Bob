@@ -4,7 +4,6 @@ package azure
 
 import (
 	"bytes"
-	"context"
 	"crypto/tls"
 	"fmt"
 	"io"
@@ -17,7 +16,7 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	"gitlab.com/gitlab-org/gitlab-runner/common"
+	"gitlab.com/gitlab-org/gitlab-runner/cache/cacheconfig"
 )
 
 type azureSigningTest struct {
@@ -104,11 +103,11 @@ func TestAccountKeySigning(t *testing.T) {
 
 	for tn, tt := range tests {
 		t.Run(tn, func(t *testing.T) {
-			credentials := &common.CacheAzureCredentials{
+			credentials := &cacheconfig.CacheAzureCredentials{
 				AccountName: tt.accountName,
 				AccountKey:  tt.accountKey,
 			}
-			config := &common.CacheAzureConfig{
+			config := &cacheconfig.CacheAzureConfig{
 				CacheAzureCredentials: *credentials,
 				ContainerName:         tt.containerName,
 				StorageDomain:         tt.storageDomain,
@@ -130,7 +129,7 @@ func TestAccountKeySigning(t *testing.T) {
 			assert.Equal(t, tt.expectedServiceURL, signer.ServiceURL())
 
 			opts.Signer = signer
-			token, err := getSASToken(context.Background(), objectName, opts)
+			token, err := getSASToken(t.Context(), objectName, opts)
 			require.NoError(t, err)
 
 			q, err := url.ParseQuery(token)
@@ -208,11 +207,11 @@ func TestUserDelegationSigning(t *testing.T) {
 
 	for tn, tt := range tests {
 		t.Run(tn, func(t *testing.T) {
-			credentials := &common.CacheAzureCredentials{
+			credentials := &cacheconfig.CacheAzureCredentials{
 				AccountName: tt.accountName,
 				AccountKey:  tt.accountKey,
 			}
-			config := &common.CacheAzureConfig{
+			config := &cacheconfig.CacheAzureConfig{
 				CacheAzureCredentials: *credentials,
 			}
 			opts := &signedURLOptions{
@@ -234,7 +233,7 @@ func TestUserDelegationSigning(t *testing.T) {
 			assert.Equal(t, server.URL, signer.ServiceURL())
 
 			opts.Signer = signer
-			token, err := getSASToken(context.Background(), objectName, opts)
+			token, err := getSASToken(t.Context(), objectName, opts)
 			require.NoError(t, err)
 
 			q, err := url.ParseQuery(token)

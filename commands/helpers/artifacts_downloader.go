@@ -11,6 +11,7 @@ import (
 	"github.com/sirupsen/logrus"
 	"github.com/urfave/cli"
 
+	"gitlab.com/gitlab-org/gitlab-runner/commands"
 	"gitlab.com/gitlab-org/gitlab-runner/commands/helpers/archive"
 	"gitlab.com/gitlab-org/gitlab-runner/commands/helpers/meter"
 	"gitlab.com/gitlab-org/gitlab-runner/common"
@@ -26,6 +27,23 @@ type ArtifactsDownloaderCommand struct {
 
 	DirectDownload bool   `long:"direct-download" env:"FF_USE_DIRECT_DOWNLOAD" description:"Support direct download for data stored externally to GitLab"`
 	StagingDir     string `long:"archiver-staging-dir" env:"ARCHIVER_STAGING_DIR" description:"Directory to stage artifact archives"`
+}
+
+func NewArtifactsDownloaderCommand() cli.Command {
+	n := network.NewGitLabClient(
+		network.WithCertificateDirectory(commands.GetDefaultCertificateDirectory()),
+	)
+	return common.NewCommand(
+		"artifacts-downloader",
+		"download and extract build artifacts (internal)",
+		&ArtifactsDownloaderCommand{
+			network: n,
+			retryHelper: retryHelper{
+				Retry:     2,
+				RetryTime: time.Second,
+			},
+		},
+	)
 }
 
 func (c *ArtifactsDownloaderCommand) directDownloadFlag(retry int) *bool {
@@ -45,16 +63,12 @@ func (c *ArtifactsDownloaderCommand) download(file string, retry int) error {
 		return fmt.Errorf("creating target file: %w", err)
 	}
 
-	// Close() is checked properly inside of DownloadArtifacts() call
-	defer func() { _ = artifactsFile.Close() }()
-
 	writer := meter.NewWriter(
 		artifactsFile,
 		c.TransferMeterFrequency,
 		meter.LabelledRateFormat(os.Stdout, "Downloading artifacts", meter.UnknownTotalSize),
 	)
-
-	// Close() is checked properly inside of DownloadArtifacts() call
+	// writer.Close() closes the underlying file; caller owns the writer and closes it once on return
 	defer func() { _ = writer.Close() }()
 
 	switch c.network.DownloadArtifacts(c.JobCredentials, writer, c.directDownloadFlag(retry)) {
@@ -156,18 +170,4 @@ func openArchive(filename string) (*os.File, int64, archive.Format, error) {
 	}
 
 	return f, fi.Size(), format, nil
-}
-
-func init() {
-	common.RegisterCommand2(
-		"artifacts-downloader",
-		"download and extract build artifacts (internal)",
-		&ArtifactsDownloaderCommand{
-			network: network.NewGitLabClient(),
-			retryHelper: retryHelper{
-				Retry:     2,
-				RetryTime: time.Second,
-			},
-		},
-	)
 }

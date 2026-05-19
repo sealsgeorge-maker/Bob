@@ -1,7 +1,7 @@
 ---
 stage: Verify
-group: Runner
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments
+group: Runner Core
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
 title: Use Podman with GitLab Runner on Kubernetes
 ---
 
@@ -16,11 +16,8 @@ The configuration applies to container images set as a root and non-root user.
 
 ### Run Podman as a non-root user with the `--privileged` flag set to `true`
 
-{{< alert type="warning" >}}
-
-When you run Podman with the `--privileged` flag set to `true`, the container engine launches the container with or without any additional security controls.
-
-{{< /alert >}}
+> [!warning]
+> When you run Podman with the `--privileged` flag set to `true`, the container engine launches the container with or without any additional security controls.
 
 To run Podman as a non-root user with non-root container processes:
 
@@ -28,12 +25,6 @@ To run Podman as a non-root user with non-root container processes:
 
    ```yaml
    variables:
-     FF_USE_POWERSHELL_PATH_RESOLVER: "true"
-     FF_RETRIEVE_POD_WARNING_EVENTS: "true"
-     FF_PRINT_POD_EVENTS: "true"
-     FF_SCRIPT_SECTIONS: "true"
-     CI_DEBUG_SERVICES: "true"
-     GIT_DEPTH: 5
      HOME: /my_custom_dir
      DOCKER_HOST: tcp://docker:2375
 
@@ -45,6 +36,9 @@ To run Podman as a non-root user with non-root container processes:
      script:
        - podman build . -t playground-bis:testing
    ```
+
+   You can also enable feature flags to adjust runner behavior for your environment. For more information,
+   see [available feature flags](../../configuration/feature-flags.md#available-feature-flags).
 
 1. Set the default `user_id` to `1000` by adding the following configurations to your `config.toml` file:
 
@@ -73,9 +67,6 @@ To run Podman as a non-root user with non-root container processes:
      name = "investigation"
      limit = 50
      url = "https://gitlab.com/"
-     id = 0
-     token = "glrt-REDACTED"
-     token_obtained_at = 2024-09-30T14:38:04.623237Z
      executor = "kubernetes"
      builds_dir = "/my_custom_dir"
      shell = "bash"
@@ -92,8 +83,6 @@ To run Podman as a non-root user with non-root container processes:
        pod_labels_overwrite_allowed = ""
        service_account_overwrite_allowed = ""
        pod_annotations_overwrite_allowed = ""
-       [runners.kubernetes.pod_labels]
-         user = "ratchade"
        [runners.kubernetes.volumes]
          [[runners.kubernetes.volumes.empty_dir]]
            name = "repo"
@@ -102,9 +91,6 @@ To run Podman as a non-root user with non-root container processes:
          run_as_user = 1000
        [runners.kubernetes.build_container_security_context]
          run_as_user = 1000
-       [[runners.kubernetes.services]]
-         name = ""
-       [runners.kubernetes.dns_config]
    ```
 
 If the jobs pass as expected, the job log should look like in the following example:
@@ -113,8 +99,8 @@ If the jobs pass as expected, the job log should look like in the following exam
 ...
 
 $ podman build . -t playground-bis:testing
-STEP 1/6: FROM docker.io/library/golang:1.24.3 AS builder
-Trying to pull docker.io/library/golang:1.24.3...
+STEP 1/6: FROM docker.io/library/golang:1.24.4 AS builder
+Trying to pull docker.io/library/golang:1.24.4...
 Getting image source signatures
 Copying blob sha256:6564e0d9b89ebe3e93013c7d7fbf4d560c5831ed61448167899654bf22c6dc59
 Copying blob sha256:2b238499ec52e0d6be479f948c76ba0bc3cc282f612d5a6a4b5ef52ff45f6b2c
@@ -276,7 +262,7 @@ To achieve this:
        run_as_group = 0
      ```
 
-   - Set a resource limit to the job Pod by using the [`pod_spec` feature](../kubernetes/_index.md#overwrite-generated-pod-specifications).
+   - Set a resource limit to the job Pod by using the [`pod_spec` feature](_index.md#overwrite-generated-pod-specifications).
      To use `pod_spec`, set the `FF_USE_ADVANCED_POD_SPEC_CONFIGURATION` feature flag to `true`.
 
      ```toml
@@ -312,9 +298,6 @@ To achieve this:
        [runners.kubernetes.build_container_security_context]
          run_as_user = 0
          run_as_group = 0
-       [[runners.kubernetes.services]]
-       [runners.kubernetes.dns_config]
-       [runners.kubernetes.pod_labels]
        [[runners.kubernetes.pod_spec]]
          name = "device-fuse"
          patch_type = "strategic"
@@ -331,12 +314,6 @@ To achieve this:
 
    ```yaml
    variables:
-     FF_USE_POWERSHELL_PATH_RESOLVER: "true"
-     FF_RETRIEVE_POD_WARNING_EVENTS: "true"
-     FF_PRINT_POD_EVENTS: "true"
-     FF_SCRIPT_SECTIONS: "true"
-     CI_DEBUG_SERVICES: "true"
-     GIT_DEPTH: 5
      FF_USE_ADVANCED_POD_SPEC_CONFIGURATION: "true"
 
    podman-privileged-test:
@@ -348,6 +325,9 @@ To achieve this:
        - podman build . -t playground-bis:testing
    ```
 
+   You can also enable feature flags to adjust runner behavior for your environment. For more information,
+   see [available feature flags](../../configuration/feature-flags.md#available-feature-flags).
+
 The job runs `podman build`, which should complete successfully.
 
 ```shell
@@ -356,8 +336,8 @@ The job runs `podman build`, which should complete successfully.
 $ podman build . -t playground-bis:testing
 time="2024-11-06T16:57:41Z" level=warning msg="Using cgroups-v1 which is deprecated in favor of cgroups-v2 with Podman v5 and will be removed in a future version. Set environment variable `PODMAN_IGNORE_CGROUPSV1_WARNING` to hide this warning."
 time="2024-11-06T16:57:41Z" level=warning msg="Using cgroups-v1 which is deprecated in favor of cgroups-v2 with Podman v5 and will be removed in a future version. Set environment variable `PODMAN_IGNORE_CGROUPSV1_WARNING` to hide this warning."
-STEP 1/6: FROM docker.io/library/golang:1.24.3 AS builder
-Trying to pull docker.io/library/golang:1.24.3...
+STEP 1/6: FROM docker.io/library/golang:1.24.4 AS builder
+Trying to pull docker.io/library/golang:1.24.4...
 Getting image source signatures
 Copying blob sha256:32d3574b34bd65a6cf89a80e5bd939574c7a9bd3efbaa4881292aaca16d3d0dc
 Copying blob sha256:a47cff7f31e941e78bf63ca19f0811b675283e2c00ddea10c57f78d93b2bc343

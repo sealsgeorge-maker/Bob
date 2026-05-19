@@ -21,8 +21,7 @@ const (
 	defaultDescription = "GitLab Runner"
 )
 
-type NullService struct {
-}
+type NullService struct{}
 
 func (n *NullService) Start(s service.Service) error {
 	return nil
@@ -221,46 +220,18 @@ func GetInstallFlags() []cli.Flag {
 	return installFlags
 }
 
-func init() {
+func NewServiceCommands() []cli.Command {
 	flags := GetFlags()
 	installFlags := GetInstallFlags()
 
-	common.RegisterCommand(cli.Command{
-		Name:   "install",
-		Usage:  "install service",
-		Action: RunServiceControl,
-		Flags:  installFlags,
-	})
-	common.RegisterCommand(cli.Command{
-		Name:   "uninstall",
-		Usage:  "uninstall service",
-		Action: RunServiceControl,
-		Flags:  flags,
-	})
-	common.RegisterCommand(cli.Command{
-		Name:   "start",
-		Usage:  "start service",
-		Action: RunServiceControl,
-		Flags:  flags,
-	})
-	common.RegisterCommand(cli.Command{
-		Name:   "stop",
-		Usage:  "stop service",
-		Action: RunServiceControl,
-		Flags:  flags,
-	})
-	common.RegisterCommand(cli.Command{
-		Name:   "restart",
-		Usage:  "restart service",
-		Action: RunServiceControl,
-		Flags:  flags,
-	})
-	common.RegisterCommand(cli.Command{
-		Name:   "status",
-		Usage:  "get status of a service",
-		Action: RunServiceControl,
-		Flags:  flags,
-	})
+	return []cli.Command{
+		common.NewCommand("install", "install service", common.CommanderFunc(RunServiceControl), installFlags...),
+		common.NewCommand("uninstall", "uninstall service", common.CommanderFunc(RunServiceControl), flags...),
+		common.NewCommand("start", "start service", common.CommanderFunc(RunServiceControl), flags...),
+		common.NewCommand("stop", "stop service", common.CommanderFunc(RunServiceControl), flags...),
+		common.NewCommand("restart", "restart service", common.CommanderFunc(RunServiceControl), flags...),
+		common.NewCommand("status", "get status of a service", common.CommanderFunc(RunServiceControl), flags...),
+	}
 }
 
 // applyStrArg applies the named string-typed runtime argument to the service configuration in whatever way the `apply`

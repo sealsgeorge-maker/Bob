@@ -9,9 +9,10 @@ import (
 	"fmt"
 	"os"
 	"regexp"
+	"strings"
 	"testing"
 
-	"github.com/docker/docker/api/types"
+	"github.com/docker/docker/api/types/image"
 	"github.com/docker/docker/errdefs"
 	logrustest "github.com/sirupsen/logrus/hooks/test"
 	"github.com/stretchr/testify/assert"
@@ -20,11 +21,12 @@ import (
 
 	"gitlab.com/gitlab-org/gitlab-runner/common"
 	"gitlab.com/gitlab-org/gitlab-runner/common/buildlogger"
+	"gitlab.com/gitlab-org/gitlab-runner/common/spec"
 	"gitlab.com/gitlab-org/gitlab-runner/helpers/docker"
 )
 
 func TestNewDefaultManager(t *testing.T) {
-	m := NewManager(context.Background(), newLoggerMock(t), ManagerConfig{}, docker.NewMockClient(t), nil)
+	m := NewManager(t.Context(), newLoggerMock(t), ManagerConfig{}, docker.NewMockClient(t), nil)
 	assert.IsType(t, &manager{}, m)
 }
 
@@ -33,7 +35,7 @@ func TestDockerForNamedImage(t *testing.T) {
 	validSHA := "real@sha256:b5bb9d8014a0f9b1d61e21e796d78dccdf1352f23cd32812f4850b878ae4944c"
 
 	dockerConfig := &common.DockerConfig{}
-	dockerOptions := common.ImageDockerOptions{}
+	dockerOptions := spec.ImageDockerOptions{}
 
 	m := newDefaultTestManager(t, c, dockerConfig)
 
@@ -67,7 +69,7 @@ func TestDockerForImagePullFailures(t *testing.T) {
 	errTest := errors.New("this is a test")
 
 	dockerConfig := &common.DockerConfig{}
-	dockerOptions := common.ImageDockerOptions{}
+	dockerOptions := spec.ImageDockerOptions{}
 	m := newDefaultTestManager(t, c, dockerConfig)
 
 	tests := map[string]struct {
@@ -208,14 +210,14 @@ func TestDockerForExistingImage(t *testing.T) {
 	c := docker.NewMockClient(t)
 
 	dockerConfig := &common.DockerConfig{}
-	dockerOptions := common.ImageDockerOptions{}
+	dockerOptions := spec.ImageDockerOptions{}
 	m := newDefaultTestManager(t, c, dockerConfig)
 	c.On("ImagePullBlocking", m.context, "existing:latest", mock.AnythingOfType("image.PullOptions")).
 		Return(nil).
 		Once()
 
 	c.On("ImageInspectWithRaw", m.context, "existing").
-		Return(types.ImageInspect{ID: "image-id"}, nil, nil).
+		Return(image.InspectResponse{ID: "image-id"}, nil, nil).
 		Once()
 
 	image, err := m.pullDockerImage("existing", dockerOptions, nil)
@@ -227,13 +229,13 @@ func TestDockerGetImageById(t *testing.T) {
 	c := docker.NewMockClient(t)
 
 	dockerConfig := &common.DockerConfig{}
-	dockerOptions := common.ImageDockerOptions{}
+	dockerOptions := spec.ImageDockerOptions{}
 
 	m := newDefaultTestManager(t, c, dockerConfig)
 	m.onPullImageHookFunc = func() { assert.Fail(t, "image should not be pulled") }
 
 	c.On("ImageInspectWithRaw", m.context, "ID").
-		Return(types.ImageInspect{ID: "ID"}, nil, nil).
+		Return(image.InspectResponse{ID: "ID"}, nil, nil).
 		Once()
 
 	image, err := m.GetDockerImage("ID", dockerOptions, nil)
@@ -246,7 +248,7 @@ func TestDockerUnknownPolicyMode(t *testing.T) {
 	c := docker.NewMockClient(t)
 
 	dockerConfig := &common.DockerConfig{PullPolicy: []string{"unknown"}}
-	dockerOptions := common.ImageDockerOptions{}
+	dockerOptions := spec.ImageDockerOptions{}
 	m := newDefaultTestManager(t, c, dockerConfig)
 
 	_, err := m.GetDockerImage("not-existing", dockerOptions, nil)
@@ -257,16 +259,16 @@ func TestDockerPolicyModeNever(t *testing.T) {
 	c := docker.NewMockClient(t)
 
 	dockerConfig := &common.DockerConfig{PullPolicy: []string{common.PullPolicyNever}}
-	dockerOptions := common.ImageDockerOptions{}
+	dockerOptions := spec.ImageDockerOptions{}
 	m := newDefaultTestManager(t, c, dockerConfig)
 	m.onPullImageHookFunc = func() { assert.Fail(t, "image should not be pulled") }
 
 	c.On("ImageInspectWithRaw", m.context, "existing").
-		Return(types.ImageInspect{ID: "existing"}, nil, nil).
+		Return(image.InspectResponse{ID: "existing"}, nil, nil).
 		Once()
 
 	c.On("ImageInspectWithRaw", m.context, "not-existing").
-		Return(types.ImageInspect{}, nil, os.ErrNotExist).
+		Return(image.InspectResponse{}, nil, os.ErrNotExist).
 		Once()
 
 	image, err := m.GetDockerImage("existing", dockerOptions, nil)
@@ -281,12 +283,12 @@ func TestDockerPolicyModeIfNotPresentForExistingImage(t *testing.T) {
 	c := docker.NewMockClient(t)
 
 	dockerConfig := &common.DockerConfig{PullPolicy: []string{common.PullPolicyIfNotPresent}}
-	dockerOptions := common.ImageDockerOptions{}
+	dockerOptions := spec.ImageDockerOptions{}
 	m := newDefaultTestManager(t, c, dockerConfig)
 	m.onPullImageHookFunc = func() { assert.Fail(t, "image should not be pulled") }
 
 	c.On("ImageInspectWithRaw", m.context, "existing").
-		Return(types.ImageInspect{ID: "image-id"}, nil, nil).
+		Return(image.InspectResponse{ID: "image-id"}, nil, nil).
 		Once()
 
 	image, err := m.GetDockerImage("existing", dockerOptions, nil)
@@ -298,14 +300,14 @@ func TestDockerPolicyModeIfNotPresentForNotExistingImage(t *testing.T) {
 	c := docker.NewMockClient(t)
 
 	dockerConfig := &common.DockerConfig{PullPolicy: []string{common.PullPolicyIfNotPresent}}
-	dockerOptions := common.ImageDockerOptions{}
+	dockerOptions := spec.ImageDockerOptions{}
 	m := newDefaultTestManager(t, c, dockerConfig)
 
 	pullImageHookCalled := false
 	m.onPullImageHookFunc = func() { pullImageHookCalled = true }
 
 	c.On("ImageInspectWithRaw", m.context, "not-existing").
-		Return(types.ImageInspect{}, nil, os.ErrNotExist).
+		Return(image.InspectResponse{}, nil, os.ErrNotExist).
 		Once()
 
 	c.On("ImagePullBlocking", m.context, "not-existing:latest", mock.AnythingOfType("image.PullOptions")).
@@ -313,36 +315,36 @@ func TestDockerPolicyModeIfNotPresentForNotExistingImage(t *testing.T) {
 		Once()
 
 	c.On("ImageInspectWithRaw", m.context, "not-existing").
-		Return(types.ImageInspect{ID: "image-id"}, nil, nil).
+		Return(image.InspectResponse{ID: "image-id"}, nil, nil).
 		Once()
 
-	image, err := m.GetDockerImage("not-existing", dockerOptions, nil)
+	img, err := m.GetDockerImage("not-existing", dockerOptions, nil)
 	assert.NoError(t, err)
-	assert.NotNil(t, image)
+	assert.NotNil(t, img)
 	assert.True(t, pullImageHookCalled)
 
 	c.On("ImageInspectWithRaw", m.context, "not-existing").
-		Return(types.ImageInspect{ID: "image-id"}, nil, nil).
+		Return(image.InspectResponse{ID: "image-id"}, nil, nil).
 		Once()
 
 	// It shouldn't execute the pull for second time
-	image, err = m.GetDockerImage("not-existing", dockerOptions, nil)
+	img, err = m.GetDockerImage("not-existing", dockerOptions, nil)
 	assert.NoError(t, err)
-	assert.NotNil(t, image)
+	assert.NotNil(t, img)
 }
 
 func TestDockerPolicyModeAlwaysForExistingImage(t *testing.T) {
 	c := docker.NewMockClient(t)
 
 	dockerConfig := &common.DockerConfig{PullPolicy: []string{common.PullPolicyAlways}}
-	dockerOptions := common.ImageDockerOptions{}
+	dockerOptions := spec.ImageDockerOptions{}
 	m := newDefaultTestManager(t, c, dockerConfig)
 
 	pullImageHookCalled := false
 	m.onPullImageHookFunc = func() { pullImageHookCalled = true }
 
 	c.On("ImageInspectWithRaw", m.context, "existing").
-		Return(types.ImageInspect{ID: "image-id"}, nil, nil).
+		Return(image.InspectResponse{ID: "image-id"}, nil, nil).
 		Once()
 
 	c.On("ImagePullBlocking", m.context, "existing:latest", mock.AnythingOfType("image.PullOptions")).
@@ -350,7 +352,7 @@ func TestDockerPolicyModeAlwaysForExistingImage(t *testing.T) {
 		Once()
 
 	c.On("ImageInspectWithRaw", m.context, "existing").
-		Return(types.ImageInspect{ID: "image-id"}, nil, nil).
+		Return(image.InspectResponse{ID: "image-id"}, nil, nil).
 		Once()
 
 	image, err := m.GetDockerImage("existing", dockerOptions, nil)
@@ -363,14 +365,14 @@ func TestDockerPolicyModeAlwaysForLocalOnlyImage(t *testing.T) {
 	c := docker.NewMockClient(t)
 
 	dockerConfig := &common.DockerConfig{PullPolicy: []string{common.PullPolicyAlways}}
-	dockerOptions := common.ImageDockerOptions{}
+	dockerOptions := spec.ImageDockerOptions{}
 	m := newDefaultTestManager(t, c, dockerConfig)
 
 	pullImageHookCalled := false
 	m.onPullImageHookFunc = func() { pullImageHookCalled = true }
 
 	c.On("ImageInspectWithRaw", m.context, "existing").
-		Return(types.ImageInspect{ID: "image-id"}, nil, nil).
+		Return(image.InspectResponse{ID: "image-id"}, nil, nil).
 		Once()
 
 	c.On("ImagePullBlocking", m.context, "existing:latest", mock.AnythingOfType("image.PullOptions")).
@@ -387,32 +389,32 @@ func TestDockerGetExistingDockerImageIfPullFails(t *testing.T) {
 	c := docker.NewMockClient(t)
 
 	dockerConfig := &common.DockerConfig{PullPolicy: []string{common.PullPolicyAlways}}
-	dockerOptions := common.ImageDockerOptions{}
+	dockerOptions := spec.ImageDockerOptions{}
 	m := newDefaultTestManager(t, c, dockerConfig)
 
 	c.On("ImageInspectWithRaw", m.context, "to-pull").
-		Return(types.ImageInspect{ID: "image-id"}, nil, nil).
+		Return(image.InspectResponse{ID: "image-id"}, nil, nil).
 		Once()
 
 	c.On("ImagePullBlocking", m.context, "to-pull:latest", mock.AnythingOfType("image.PullOptions")).
 		Return(os.ErrNotExist).
 		Once()
 
-	image, err := m.GetDockerImage("to-pull", dockerOptions, nil)
+	img, err := m.GetDockerImage("to-pull", dockerOptions, nil)
 	assert.Error(t, err)
-	assert.Nil(t, image, "Forces to authorize pulling")
+	assert.Nil(t, img, "Forces to authorize pulling")
 
 	c.On("ImageInspectWithRaw", m.context, "not-existing").
-		Return(types.ImageInspect{}, nil, os.ErrNotExist).
+		Return(image.InspectResponse{}, nil, os.ErrNotExist).
 		Once()
 
 	c.On("ImagePullBlocking", m.context, "not-existing:latest", mock.AnythingOfType("image.PullOptions")).
 		Return(os.ErrNotExist).
 		Once()
 
-	image, err = m.GetDockerImage("not-existing", dockerOptions, nil)
+	img, err = m.GetDockerImage("not-existing", dockerOptions, nil)
 	assert.Error(t, err)
-	assert.Nil(t, image, "No existing image")
+	assert.Nil(t, img, "No existing image")
 }
 
 func TestCombinedDockerPolicyModesAlwaysAndIfNotPresentForExistingImage(t *testing.T) {
@@ -423,12 +425,12 @@ func TestCombinedDockerPolicyModesAlwaysAndIfNotPresentForExistingImage(t *testi
 	buildLogger := buildlogger.New(&common.Trace{Writer: output}, logger.WithField("test", t.Name()), buildlogger.Options{})
 
 	dockerConfig := &common.DockerConfig{PullPolicy: []string{common.PullPolicyAlways, common.PullPolicyIfNotPresent}}
-	dockerOptions := common.ImageDockerOptions{}
+	dockerOptions := spec.ImageDockerOptions{}
 	m := newDefaultTestManager(t, c, dockerConfig)
 	m.logger = &buildLogger
 
 	c.On("ImageInspectWithRaw", m.context, "existing").
-		Return(types.ImageInspect{ID: "image-id"}, nil, nil).
+		Return(image.InspectResponse{ID: "image-id"}, nil, nil).
 		Once()
 
 	c.On("ImagePullBlocking", m.context, "existing:latest", mock.AnythingOfType("image.PullOptions")).
@@ -436,7 +438,7 @@ func TestCombinedDockerPolicyModesAlwaysAndIfNotPresentForExistingImage(t *testi
 		Once()
 
 	c.On("ImageInspectWithRaw", m.context, "existing").
-		Return(types.ImageInspect{ID: "local-image-id"}, nil, nil).
+		Return(image.InspectResponse{ID: "local-image-id"}, nil, nil).
 		Once()
 
 	image, err := m.GetDockerImage("existing", dockerOptions, nil)
@@ -453,11 +455,11 @@ func TestCombinedDockerPolicyModeAlwaysAndIfNotPresentForNonExistingImage(t *tes
 	c := docker.NewMockClient(t)
 
 	dockerConfig := &common.DockerConfig{PullPolicy: []string{common.PullPolicyAlways, common.PullPolicyIfNotPresent}}
-	dockerOptions := common.ImageDockerOptions{}
+	dockerOptions := spec.ImageDockerOptions{}
 	m := newDefaultTestManager(t, c, dockerConfig)
 
 	c.On("ImageInspectWithRaw", m.context, "not-existing").
-		Return(types.ImageInspect{}, nil, os.ErrNotExist).
+		Return(image.InspectResponse{}, nil, os.ErrNotExist).
 		Once()
 
 	c.On("ImagePullBlocking", m.context, "not-existing:latest", mock.AnythingOfType("image.PullOptions")).
@@ -465,7 +467,7 @@ func TestCombinedDockerPolicyModeAlwaysAndIfNotPresentForNonExistingImage(t *tes
 		Twice()
 
 	c.On("ImageInspectWithRaw", m.context, "not-existing").
-		Return(types.ImageInspect{}, nil, os.ErrNotExist).
+		Return(image.InspectResponse{}, nil, os.ErrNotExist).
 		Once()
 
 	image, err := m.GetDockerImage("not-existing", dockerOptions, nil)
@@ -478,7 +480,7 @@ func TestPullPolicyWhenAlwaysIsSet(t *testing.T) {
 	gitlabImage := "registry.gitlab.tld:1234/image/name:version"
 
 	dockerConfig := &common.DockerConfig{PullPolicy: []string{common.PullPolicyAlways}}
-	dockerOptions := common.ImageDockerOptions{}
+	dockerOptions := spec.ImageDockerOptions{}
 	m := newDefaultTestManager(t, nil, dockerConfig)
 
 	testGetDockerImage(t, m, remoteImage, dockerOptions, addPullsRemoteImageExpectations)
@@ -493,7 +495,7 @@ func TestPullPolicyWhenIfNotPresentIsSet(t *testing.T) {
 	gitlabImage := "registry.gitlab.tld:1234/image/name:version"
 
 	dockerConfig := &common.DockerConfig{PullPolicy: []string{common.PullPolicyIfNotPresent}}
-	dockerOptions := common.ImageDockerOptions{}
+	dockerOptions := spec.ImageDockerOptions{}
 	m := newDefaultTestManager(t, nil, dockerConfig)
 
 	testGetDockerImage(t, m, remoteImage, dockerOptions, addFindsLocalImageExpectations)
@@ -507,12 +509,12 @@ func TestPullPolicyPassedAsIfNotPresentForExistingAndConfigAlways(t *testing.T) 
 		PullPolicy:          []string{common.PullPolicyAlways},
 		AllowedPullPolicies: []common.DockerPullPolicy{common.PullPolicyAlways, common.PullPolicyIfNotPresent},
 	}
-	dockerOptions := common.ImageDockerOptions{}
+	dockerOptions := spec.ImageDockerOptions{}
 	m := newDefaultTestManager(t, c, dockerConfig)
 	m.onPullImageHookFunc = func() { assert.Fail(t, "image should not be pulled") }
 
 	c.On("ImageInspectWithRaw", m.context, "existing").
-		Return(types.ImageInspect{ID: "image-id"}, nil, nil).
+		Return(image.InspectResponse{ID: "image-id"}, nil, nil).
 		Once()
 
 	imagePullPolicies := []common.DockerPullPolicy{common.PullPolicyIfNotPresent}
@@ -528,14 +530,14 @@ func TestPullPolicyPassedAsIfNotPresentForNonExistingAndConfigAlways(t *testing.
 		PullPolicy:          []string{common.PullPolicyAlways},
 		AllowedPullPolicies: []common.DockerPullPolicy{common.PullPolicyAlways, common.PullPolicyIfNotPresent},
 	}
-	dockerOptions := common.ImageDockerOptions{}
+	dockerOptions := spec.ImageDockerOptions{}
 	m := newDefaultTestManager(t, c, dockerConfig)
 
 	pullImageHookCalled := false
 	m.onPullImageHookFunc = func() { pullImageHookCalled = true }
 
 	c.On("ImageInspectWithRaw", m.context, "not-existing").
-		Return(types.ImageInspect{}, nil, os.ErrNotExist).
+		Return(image.InspectResponse{}, nil, os.ErrNotExist).
 		Once()
 
 	c.On("ImagePullBlocking", m.context, "not-existing:latest", mock.AnythingOfType("image.PullOptions")).
@@ -543,7 +545,7 @@ func TestPullPolicyPassedAsIfNotPresentForNonExistingAndConfigAlways(t *testing.
 		Once()
 
 	c.On("ImageInspectWithRaw", m.context, "not-existing").
-		Return(types.ImageInspect{ID: "image-id"}, nil, nil).
+		Return(image.InspectResponse{ID: "image-id"}, nil, nil).
 		Once()
 
 	imagePullPolicies := []common.DockerPullPolicy{common.PullPolicyIfNotPresent}
@@ -557,7 +559,7 @@ func TestPullPolicyPassedAsIfNotPresentButNotAllowedDefault(t *testing.T) {
 	c := docker.NewMockClient(t)
 
 	dockerConfig := &common.DockerConfig{}
-	dockerOptions := common.ImageDockerOptions{}
+	dockerOptions := spec.ImageDockerOptions{}
 	m := newDefaultTestManager(t, c, dockerConfig)
 	m.onPullImageHookFunc = func() { assert.Fail(t, "image should not be pulled") }
 
@@ -577,7 +579,7 @@ func TestPullPolicyPassedAsIfNotPresentButNotAllowed(t *testing.T) {
 	dockerConfig := &common.DockerConfig{
 		AllowedPullPolicies: []common.DockerPullPolicy{common.PullPolicyNever},
 	}
-	dockerOptions := common.ImageDockerOptions{}
+	dockerOptions := spec.ImageDockerOptions{}
 	m := newDefaultTestManager(t, c, dockerConfig)
 	m.onPullImageHookFunc = func() { assert.Fail(t, "image should not be pulled") }
 
@@ -598,7 +600,7 @@ func TestPullPolicyWhenConfigIsNotAllowed(t *testing.T) {
 		PullPolicy:          []string{common.PullPolicyNever, common.PullPolicyIfNotPresent},
 		AllowedPullPolicies: []common.DockerPullPolicy{common.PullPolicyAlways},
 	}
-	dockerOptions := common.ImageDockerOptions{}
+	dockerOptions := spec.ImageDockerOptions{}
 	m := newDefaultTestManager(t, c, dockerConfig)
 	m.onPullImageHookFunc = func() { assert.Fail(t, "image should not be pulled") }
 
@@ -618,12 +620,12 @@ func TestPullPolicyWhenConfigIsAllowed(t *testing.T) {
 		PullPolicy:          []string{common.PullPolicyNever},
 		AllowedPullPolicies: []common.DockerPullPolicy{common.PullPolicyIfNotPresent, common.PullPolicyNever},
 	}
-	dockerOptions := common.ImageDockerOptions{}
+	dockerOptions := spec.ImageDockerOptions{}
 	m := newDefaultTestManager(t, c, dockerConfig)
 	m.onPullImageHookFunc = func() { assert.Fail(t, "image should not be pulled") }
 
 	c.On("ImageInspectWithRaw", m.context, "existing").
-		Return(types.ImageInspect{ID: "existing"}, nil, nil).
+		Return(image.InspectResponse{ID: "existing"}, nil, nil).
 		Once()
 
 	image, err := m.GetDockerImage("existing", dockerOptions, nil)
@@ -638,7 +640,7 @@ func TestPullPolicyWhenConfigPullPolicyIsInvalid(t *testing.T) {
 		PullPolicy:          []string{"invalid"},
 		AllowedPullPolicies: []common.DockerPullPolicy{common.PullPolicyAlways},
 	}
-	dockerOptions := common.ImageDockerOptions{}
+	dockerOptions := spec.ImageDockerOptions{}
 	m := newDefaultTestManager(t, c, dockerConfig)
 	m.onPullImageHookFunc = func() { assert.Fail(t, "image should not be pulled") }
 
@@ -657,7 +659,7 @@ func TestPullPolicyWhenConfigAllowedPullPoliciesIsInvalid(t *testing.T) {
 		PullPolicy:          []string{common.PullPolicyAlways},
 		AllowedPullPolicies: []common.DockerPullPolicy{"invalid"},
 	}
-	dockerOptions := common.ImageDockerOptions{}
+	dockerOptions := spec.ImageDockerOptions{}
 	m := newDefaultTestManager(t, c, dockerConfig)
 	m.onPullImageHookFunc = func() { assert.Fail(t, "image should not be pulled") }
 
@@ -701,7 +703,7 @@ func newLoggerMock(t *testing.T) *mockPullLogger {
 func newDefaultTestManager(t *testing.T, client *docker.MockClient, dockerConfig *common.DockerConfig) *manager {
 	// Create a unique context value that can be later compared with to ensure
 	// that the production code is passing it to the mocks
-	ctx := context.WithValue(context.Background(), new(struct{}), "unique context")
+	ctx := context.WithValue(t.Context(), new(struct{}), "unique context")
 
 	return &manager{
 		context: ctx,
@@ -717,7 +719,7 @@ func testGetDockerImage(
 	t *testing.T,
 	m *manager,
 	imageName string,
-	dockerOptions common.ImageDockerOptions,
+	dockerOptions spec.ImageDockerOptions,
 	setClientExpectations func(c *docker.MockClient, imageName string),
 ) {
 	t.Run("get:"+imageName, func(t *testing.T) {
@@ -737,7 +739,7 @@ func testDeniesDockerImage(
 	t *testing.T,
 	m *manager,
 	imageName string,
-	dockerOptions common.ImageDockerOptions,
+	dockerOptions spec.ImageDockerOptions,
 	setClientExpectations func(c *docker.MockClient, imageName string),
 ) {
 	t.Run("deny:"+imageName, func(t *testing.T) {
@@ -754,13 +756,13 @@ func testDeniesDockerImage(
 
 func addFindsLocalImageExpectations(c *docker.MockClient, imageName string) {
 	c.On("ImageInspectWithRaw", mock.Anything, imageName).
-		Return(types.ImageInspect{ID: "this-image"}, nil, nil).
+		Return(image.InspectResponse{ID: "this-image"}, nil, nil).
 		Once()
 }
 
 func addPullsRemoteImageExpectations(c *docker.MockClient, imageName string) {
 	c.On("ImageInspectWithRaw", mock.Anything, imageName).
-		Return(types.ImageInspect{ID: "not-this-image"}, nil, nil).
+		Return(image.InspectResponse{ID: "not-this-image"}, nil, nil).
 		Once()
 
 	c.On("ImagePullBlocking", mock.Anything, imageName, mock.AnythingOfType("image.PullOptions")).
@@ -768,13 +770,13 @@ func addPullsRemoteImageExpectations(c *docker.MockClient, imageName string) {
 		Once()
 
 	c.On("ImageInspectWithRaw", mock.Anything, imageName).
-		Return(types.ImageInspect{ID: "this-image"}, nil, nil).
+		Return(image.InspectResponse{ID: "this-image"}, nil, nil).
 		Once()
 }
 
 func addDeniesPullExpectations(c *docker.MockClient, imageName string) {
 	c.On("ImageInspectWithRaw", mock.Anything, imageName).
-		Return(types.ImageInspect{ID: "image"}, nil, nil).
+		Return(image.InspectResponse{ID: "image"}, nil, nil).
 		Once()
 
 	c.On("ImagePullBlocking", mock.Anything, imageName, mock.AnythingOfType("image.PullOptions")).
@@ -831,7 +833,7 @@ func TestDockerGetImagePlatformSuccess(t *testing.T) {
 	c := docker.NewMockClient(t)
 
 	dockerConfig := &common.DockerConfig{}
-	dockerOptions := common.ImageDockerOptions{}
+	dockerOptions := spec.ImageDockerOptions{}
 	dockerOptions.Platform = "arm64/v8"
 
 	m := newDefaultTestManager(t, c, dockerConfig)
@@ -841,7 +843,7 @@ func TestDockerGetImagePlatformSuccess(t *testing.T) {
 		Once()
 
 	c.On("ImageInspectWithRaw", m.context, "test").
-		Return(types.ImageInspect{Architecture: "arm64/v8"}, nil, nil).
+		Return(image.InspectResponse{Architecture: "arm64/v8"}, nil, nil).
 		Once()
 
 	image, err := m.pullDockerImage("test", dockerOptions, nil)
@@ -854,8 +856,48 @@ func TestGetDockerImageWithPlatform(t *testing.T) {
 	remoteImage := "registry.domain.tld:5005/image/name:version"
 
 	dockerConfig := &common.DockerConfig{}
-	dockerOptions := common.ImageDockerOptions{Platform: "foo/bar"}
+	dockerOptions := spec.ImageDockerOptions{Platform: "foo/bar"}
 	m := newDefaultTestManager(t, nil, dockerConfig)
 
 	testGetDockerImage(t, m, remoteImage, dockerOptions, addPullsRemoteImageExpectations)
+}
+
+func TestResolveAuthConfigForImageErrorsOnPathTraversal(t *testing.T) {
+	loggerMock := newMockPullLogger(t)
+	loggerMock.On("Debugln", mock.Anything, mock.Anything, mock.Anything).Maybe()
+
+	m := &manager{
+		context: t.Context(),
+		logger:  loggerMock,
+		config: ManagerConfig{
+			DockerConfig: &common.DockerConfig{},
+			AuthConfig:   `{"credsStore": "../../usr/bin/sudo"}`,
+		},
+	}
+
+	authConfig, err := m.resolveAuthConfigForImage("registry.domain.tld:5005/image/name:version")
+	assert.ErrorContains(t, err, "path traversal")
+	assert.Nil(t, authConfig)
+}
+
+func TestResolveAuthConfigForImageWarnsMissingCredentialHelper(t *testing.T) {
+	loggerMock := newMockPullLogger(t)
+	loggerMock.On("Debugln", mock.Anything, mock.Anything, mock.Anything).Maybe()
+	loggerMock.On("Warningln", mock.MatchedBy(func(msg string) bool {
+		return strings.Contains(msg, "$DOCKER_AUTH_CONFIG") &&
+			strings.Contains(msg, "Credentials from this source will not be used")
+	})).Once()
+
+	m := &manager{
+		context: t.Context(),
+		logger:  loggerMock,
+		config: ManagerConfig{
+			DockerConfig: &common.DockerConfig{},
+			AuthConfig:   `{"credsStore": "nonexistent-helper"}`,
+		},
+	}
+
+	authConfig, err := m.resolveAuthConfigForImage("registry.domain.tld:5005/image/name:version")
+	assert.NoError(t, err)
+	assert.Nil(t, authConfig)
 }

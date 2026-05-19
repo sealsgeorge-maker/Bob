@@ -16,8 +16,12 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"gitlab.com/gitlab-org/gitlab-runner/cache/cacheconfig"
 	"gitlab.com/gitlab-org/gitlab-runner/common"
 	"gitlab.com/gitlab-org/gitlab-runner/common/buildtest"
+	"gitlab.com/gitlab-org/gitlab-runner/common/spec"
+	docker_executor "gitlab.com/gitlab-org/gitlab-runner/executors/docker"
+	"gitlab.com/gitlab-org/gitlab-runner/executors/docker/autoscaler"
 	"gitlab.com/gitlab-org/gitlab-runner/helpers"
 	"gitlab.com/gitlab-org/gitlab-runner/helpers/docker"
 	"gitlab.com/gitlab-org/gitlab-runner/helpers/featureflags"
@@ -57,7 +61,7 @@ func newRunnerConfig(t *testing.T, shell string) *common.RunnerConfig {
 			BuildsDir: dir,
 			Executor:  "docker-autoscaler",
 			Shell:     shell,
-			Cache:     &common.CacheConfig{},
+			Cache:     &cacheconfig.Config{},
 			Docker: &common.DockerConfig{
 				Image: image,
 			},
@@ -83,16 +87,18 @@ func newRunnerConfig(t *testing.T, shell string) *common.RunnerConfig {
 }
 
 func setupAcquireBuild(t *testing.T, build *common.Build) {
-	provider := common.GetExecutorProvider("docker-autoscaler")
+	dockerProvider := docker_executor.NewProvider()
+	provider := autoscaler.NewProvider(dockerProvider)
 	data, err := provider.Acquire(build.Runner)
 	require.NoError(t, err)
 
 	build.ExecutorData = data
+	build.ExecutorProvider = provider
 	t.Cleanup(func() {
 		provider.Release(build.Runner, build.ExecutorData)
 
 		if shutdownable, ok := provider.(common.ManagedExecutorProvider); ok {
-			shutdownable.Shutdown(context.Background())
+			shutdownable.Shutdown(context.Background(), nil)
 		}
 	})
 }
@@ -103,8 +109,8 @@ func TestBuildSuccess(t *testing.T) {
 		require.NoError(t, err)
 
 		build := &common.Build{
-			JobResponse: successfulBuild,
-			Runner:      newRunnerConfig(t, shell),
+			Job:    successfulBuild,
+			Runner: newRunnerConfig(t, shell),
 		}
 		setupAcquireBuild(t, build)
 
@@ -120,14 +126,14 @@ func TestBuildTimeout(t *testing.T) {
 		successfulBuild.RunnerInfo.Timeout = 15
 
 		build := &common.Build{
-			JobResponse: successfulBuild,
-			Runner:      newRunnerConfig(t, shell),
+			Job:    successfulBuild,
+			Runner: newRunnerConfig(t, shell),
 		}
 		setupAcquireBuild(t, build)
 
 		runnerID := rand.Intn(999999999)
 		build.ProjectRunnerID = runnerID
-		build.Variables = append(successfulBuild.Variables, common.JobVariable{
+		build.Variables = append(successfulBuild.Variables, spec.Variable{
 			Key:   featureflags.NetworkPerBuild,
 			Value: "true",
 		})
@@ -168,8 +174,8 @@ func TestBuildSuccessUsingDockerHost(t *testing.T) {
 		require.NoError(t, err)
 
 		build := &common.Build{
-			JobResponse: successfulBuild,
-			Runner:      newRunnerConfig(t, shell),
+			Job:    successfulBuild,
+			Runner: newRunnerConfig(t, shell),
 		}
 
 		// explicitly set the docker host, which will override the use of connecting
@@ -191,14 +197,14 @@ func TestBuildSuccessUsingDockerHostLegacyTunnel(t *testing.T) {
 		successfulBuild, err := common.GetRemoteSuccessfulBuild()
 		require.NoError(t, err)
 
-		successfulBuild.Variables = append(successfulBuild.Variables, common.JobVariable{
+		successfulBuild.Variables = append(successfulBuild.Variables, spec.Variable{
 			Key:   featureflags.UseDockerAutoscalerDialStdio,
 			Value: "false",
 		})
 
 		build := &common.Build{
-			JobResponse: successfulBuild,
-			Runner:      newRunnerConfig(t, shell),
+			Job:    successfulBuild,
+			Runner: newRunnerConfig(t, shell),
 		}
 
 		setupAcquireBuild(t, build)

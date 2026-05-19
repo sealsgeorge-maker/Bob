@@ -1,13 +1,16 @@
 variables:
-  # renovate: datasource=docker depName=golang allowedVersions=/1\.21\..+/
+  # renovate: datasource=docker depName=golang allowedVersions=/1\.26\..+/
   # When updating GO_VERSION, update Go versions in docs/development/_index.md
   # or the 'docs:check development docs Go version' job will fail
-  GO_VERSION: "1.24.3"
+  RUBY_VERSION: "3.4.8"
+  GO_VERSION: "1.26.1"
+  GOLANGLINT_VERSION: "2.11.4"
+  RUNNER_LINTERS_IMAGE: registry.gitlab.com/gitlab-org/ci-cd/runner-tools/runner-linters:${GOLANGLINT_VERSION}-go${GO_VERSION}
   RUNNER_IMAGES_REGISTRY: registry.gitlab.com/gitlab-org/ci-cd/runner-tools/base-images
-  RUNNER_IMAGES_VERSION: "0.0.18"
+  RUNNER_IMAGES_VERSION: "0.0.42"
   RUNNER_IMAGES_WINDOWS_GO_URL: https://gitlab.com/api/v4/projects/gitlab-org%2fci-cd%2frunner-tools%2fbase-images/packages/generic/runner-images/v${RUNNER_IMAGES_VERSION}/golang-windows-amd64.zip
   CI_IMAGE: "${RUNNER_IMAGES_REGISTRY}/ci:${RUNNER_IMAGES_VERSION}"
-  DOCS_LINT_IMAGE: registry.gitlab.com/gitlab-org/technical-writing/docs-gitlab-com/lint-markdown:alpine-3.21-vale-3.11.2-markdownlint2-0.17.2-lychee-0.18.1
+  DOCS_LINT_IMAGE: registry.gitlab.com/gitlab-org/technical-writing/docs-gitlab-com/lint-markdown:alpine-3.23-vale-3.14.1-markdownlint2-0.22.1-lychee-0.24.2
   # Feature flags
   FF_SCRIPT_SECTIONS: "true"
   FF_USE_FASTZIP: "true"
@@ -37,6 +40,15 @@ variables:
   # The integration tag cannot be changed as easily as it uses the cluster to run the integration tests as pods.
   # If required the jobs can be skipped
   KUBERNETES_RUNNER_INTEGRATION_TAG: kubernetes_integration
+  # Pilot runner toggle. Set USE_PILOT_RUNNERS to "false" to fall back to shared/instance runners
+  # (e.g. to restore GitLab Duo functionality). When "true" (default), jobs run on functions-pilot-* tagged runners.
+  USE_PILOT_RUNNERS: "true"
+  RUNNER_TAG_DEFAULT: "functions-pilot-linux-amd64"
+  RUNNER_TAG_DOCKER: "functions-pilot-linux-amd64"
+  RUNNER_TAG_2XLARGE: "functions-pilot-linux-amd64"
+  RUNNER_TAG_MEDIUM: "functions-pilot-linux-amd64"
+  RUNNER_TAG_WINDOWS_2019: "windows-1809"
+  RUNNER_TAG_WINDOWS_2022: "windows-21h1"
 
 workflow:
   rules: !reference [".rules:kubernetes:tag:if-not-canonical", rules]

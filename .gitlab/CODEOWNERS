@@ -7,11 +7,26 @@
 .gitattributes  @gitlab-com/runner-group @gitlab-com/runner-maintainers
 .gitignore      @gitlab-com/runner-group @gitlab-com/runner-maintainers
 
+[Hosted Runners] @gitlab-org/production-engineering/runners-platform
+.gitlab/ci/hosted-runners-bridge.gitlab-ci.yml
+magefiles/hosted_runners.go
+magefiles/hosted_runners/
+
+[Pipeline Security]
+helpers/vault/ @gitlab-com/pipeline-security-group/backend
+helpers/gcp_secret_manager/ @gitlab-com/pipeline-security-group/backend
+helpers/azure_key_vault/ @gitlab-com/pipeline-security-group/backend
+helpers/aws/ @gitlab-com/pipeline-security-group/backend
+helpers/gitlab_secrets_manager/ @gitlab-com/pipeline-security-group/backend
+helpers/secrets/ @gitlab-com/pipeline-security-group/backend
+
 [Documentation]
 .markdownlint.yml @gitlab-com/runner-docs-maintainers
 /docs/ @gitlab-com/runner-docs-maintainers
 
 ## Localization
-[Localization Team] @gitlab-com/localization/maintainers
-/docs-locale/**
-/argo_translation.yml 
+/docs-locale/ @gitlab-com/localization/maintainers/tech-docs
+/docs-locale/ja-jp @gitlab-com/localization/maintainers/tech-docs @gitlab-com/localization/maintainers/japanese
+/docs-locale/fr-fr @gitlab-com/localization/maintainers/tech-docs @gitlab-com/localization/maintainers/french
+/docs-locale/ko-kr @gitlab-com/localization/maintainers/tech-docs @gitlab-com/localization/maintainers/korean
+/argo_translation.yml @gitlab-com/localization/maintainers/tech-docs

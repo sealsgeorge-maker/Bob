@@ -1,7 +1,7 @@
 ---
 stage: Verify
-group: Runner
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments
+group: Runner Core
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
 title: GitLab Runner Infrastructure Toolkit
 ---
 
@@ -14,6 +14,9 @@ title: GitLab Runner Infrastructure Toolkit
 {{< /details >}}
 
 The [GitLab Runner Infrastructure Toolkit (GRIT)](https://gitlab.com/gitlab-org/ci-cd/runner-tools/grit) is a library of Terraform modules you can use to create and manage many common runner configurations on public cloud providers.
+
+> [!note]
+> This feature is an [experiment](https://docs.gitlab.com/policy/development_stages_support/#experiment). For more information about the state of GRIT development, see [epic 1](https://gitlab.com/groups/gitlab-org/ci-cd/runner-tools/-/epics/1). To provide feedback on this feature, leave a comment on [issue 84](https://gitlab.com/gitlab-org/ci-cd/runner-tools/grit/-/issues/84).
 
 ## Create a runner with GRIT
 
@@ -109,7 +112,7 @@ To maintain runners:
 To remove the runner and its infrastructure:
 
 ```plaintext
-terrafrom destroy
+terraform destroy
 ```
 
 ## Supported configurations
@@ -137,20 +140,20 @@ For example, the top-level VPC module can be used to create a VPC for modules th
    ```hcl
    module "runner" {
       source = ".local/grit/modules/aws/runner"
-      
+
       vpc = {
          id         = module.vpc.id
          subnet_ids = module.vpc.subnet_ids
       }
-   
+
       # ...additional config omitted
    }
 
    module "vpc" {
       source   = ".local/grit/modules/aws/vpc"
-      
+
       zone = "us-east-1b"
-      
+
       cidr        = "10.0.0.0/16"
       subnet_cidr = "10.0.0.0/24"
    }
@@ -161,12 +164,12 @@ User can provide their own VPC and not use GRIT's VPC module:
    ```hcl
    module "runner" {
       source = ".local/grit/modules/aws/runner"
-      
+
       vpc = {
          id         = PREEXISTING_VPC_ID
          subnet_ids = [PREEXISTING_SUBNET_ID]
       }
-   
+
       # ...additional config omitted
    }
    ```
@@ -188,7 +191,7 @@ GRIT follows the GitLab Code of Conduct, which is adapted from the [Contributor 
 When contributing to GRIT, follow these guidelines:
 
 - Review the [GORP Guidelines](https://gitlab.com/gitlab-org/ci-cd/runner-tools/grit/-/blob/main/GORP.md) for overall architectural design.
-- Adhere to [Google's best practices for using Terraform](https://cloud.google.com/docs/terraform/best-practices/general-style-structure).
+- Adhere to [Google's best practices for using Terraform](https://docs.cloud.google.com/docs/terraform/best-practices/general-style-structure).
 - Follow the composable module approach to reduce complexity and repetition.
 - Include appropriate Go tests for your contributions.
 
@@ -209,7 +212,6 @@ For detailed instructions on setting up your development environment, running te
 GRIT has been adopted by various teams and services within the GitLab ecosystem:
 
 - **[GitLab Dedicated](https://about.gitlab.com/dedicated/)**: [Hosted runners for GitLab Dedicated](https://docs.gitlab.com/administration/dedicated/hosted_runners/) uses GRIT to provision and manage runner infrastructure.
-
 - **GitLab Self-Managed**: GRIT is highly requested among many GitLab Self-Managed customers. Some organizations have started to adopt GRIT to manage their runner deployments in a standardized way.
 
 If you're using GRIT in your organization and would like to be featured in this section, open a merge request!

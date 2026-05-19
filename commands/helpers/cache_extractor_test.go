@@ -6,6 +6,7 @@ import (
 	"archive/zip"
 	"bytes"
 	"context"
+	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
@@ -13,6 +14,9 @@ import (
 	"net/url"
 	"os"
 	"path"
+	"strconv"
+	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -23,11 +27,15 @@ import (
 	"gocloud.dev/blob/fileblob"
 
 	"gitlab.com/gitlab-org/gitlab-runner/helpers"
+	"gitlab.com/gitlab-org/gitlab-runner/helpers/featureflags"
 )
 
-const cacheExtractorArchive = "archive.zip"
-const cacheExtractorTestArchivedFile = "archive_file"
-const cacheExtractorTestFile = "test_file"
+const (
+	cacheExtractorArchive          = "archive.zip"
+	cacheExtractorMetadata         = "metadata.json"
+	cacheExtractorTestArchivedFile = "archive_file"
+	cacheExtractorTestFile         = "test_file"
+)
 
 type dirOpener struct {
 	tmpDir string
@@ -70,15 +78,30 @@ func writeZipFile(t *testing.T, filename string) {
 	}
 }
 
+func writeZipFileAndMetadata(t *testing.T, filename string) {
+	writeZipFile(t, filename)
+
+	attrFile := filename + ".attrs"
+
+	json, err := json.Marshal(map[string]any{
+		"user.metadata": map[string]string{
+			"foo":   "some foo",
+			"blank": "",
+		},
+	})
+	require.NoError(t, err, "marshaling blob attributes")
+
+	err = os.WriteFile(attrFile, json, 0640)
+	require.NoError(t, err, "writing blob attributes sidecar file")
+}
+
 func TestCacheExtractorValidArchive(t *testing.T) {
 	expectedContents := bytes.Repeat([]byte("198273qhnjbqwdjbqwe2109u3abcdef3"), 1024*1024)
 	OnEachZipExtractor(t, func(t *testing.T) {
+		cdTempDir(t)
+
 		file, err := os.Create(cacheExtractorArchive)
-		assert.NoError(t, err)
-		defer file.Close()
-		defer os.Remove(file.Name())
-		defer os.Remove(cacheExtractorTestArchivedFile)
-		defer os.Remove(cacheExtractorTestFile)
+		require.NoError(t, err)
 
 		archive := zip.NewWriter(file)
 		_, err = archive.Create(cacheExtractorTestArchivedFile)
@@ -90,6 +113,7 @@ func TestCacheExtractorValidArchive(t *testing.T) {
 		require.NoError(t, err)
 
 		archive.Close()
+		file.Close()
 
 		_, err = os.Stat(cacheExtractorTestArchivedFile)
 		require.Error(t, err)
@@ -112,10 +136,11 @@ func TestCacheExtractorValidArchive(t *testing.T) {
 
 func TestCacheExtractorForInvalidArchive(t *testing.T) {
 	OnEachZipExtractor(t, func(t *testing.T) {
+		cdTempDir(t)
+
 		removeHook := helpers.MakeFatalToPanic()
 		defer removeHook()
 		writeTestFile(t, cacheExtractorArchive)
-		defer os.Remove(cacheExtractorArchive)
 
 		cmd := CacheExtractorCommand{
 			File: cacheExtractorArchive,
@@ -153,7 +178,7 @@ func testServeCacheWithETag(w http.ResponseWriter, r *http.Request) {
 
 func testServeCache(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
-		http.Error(w, "408 Method not allowed", 408)
+		http.Error(w, "408 Method not allowed", http.StatusRequestTimeout)
 		return
 	}
 	if r.URL.Path != "/cache.zip" {
@@ -165,6 +190,9 @@ func testServeCache(w http.ResponseWriter, r *http.Request) {
 	}
 
 	w.Header().Set("Last-Modified", time.Now().UTC().Format(http.TimeFormat))
+	w.Header().Set("x-fakeCloud-meta-foo", "some foo")
+	w.Header().Set("x-random", "ignored")
+	w.Header().Set("x-fakeClound-meta-blank", "")
 	archive := zip.NewWriter(w)
 	_, _ = archive.Create(cacheExtractorTestArchivedFile)
 	archive.Close()
@@ -226,56 +254,57 @@ func TestCacheExtractorRemoteServer(t *testing.T) {
 			handler: http.HandlerFunc(testServeCacheWithETag),
 		},
 		"GoCloud URL": {
-			handler:    http.HandlerFunc(testServeCache),
 			goCloudURL: true,
 		},
 	}
 
-	for _, tc := range testCases {
-		ts := httptest.NewServer(tc.handler)
-		defer ts.Close()
+	for tn, tc := range testCases {
+		t.Run(tn, func(t *testing.T) {
+			cdTempDir(t)
 
-		defer os.Remove(cacheExtractorArchive)
-		defer os.Remove(cacheExtractorTestArchivedFile)
-		os.Remove(cacheExtractorArchive)
-		os.Remove(cacheExtractorTestArchivedFile)
+			removeHook := helpers.MakeWarningToPanic()
+			t.Cleanup(removeHook)
 
-		removeHook := helpers.MakeWarningToPanic()
-		defer removeHook()
-		cmd := CacheExtractorCommand{
-			File:    cacheExtractorArchive,
-			Timeout: 0,
-		}
-		if tc.goCloudURL {
-			mux, tmpDir := setupGoCloudFileBucket(t, "testblob")
-			cmd.mux = mux
-			cmd.GoCloudURL = fmt.Sprintf("testblob://bucket/%s", cacheExtractorArchive)
+			cmd := CacheExtractorCommand{
+				File:    cacheExtractorArchive,
+				Timeout: 0,
+			}
 
-			testFile := path.Join(tmpDir, cacheExtractorArchive)
-			writeZipFile(t, testFile)
-			defer os.Remove(testFile)
-		} else {
-			cmd.URL = ts.URL + "/cache.zip"
-		}
+			if tc.goCloudURL {
+				mux, tmpDir := setupGoCloudFileBucket(t, "testblob")
+				cmd.mux = mux
+				cmd.GoCloudURL = fmt.Sprintf("testblob://bucket/%s", cacheExtractorArchive)
 
-		assert.NotPanics(t, func() {
-			cmd.Execute(nil)
+				testFile := path.Join(tmpDir, cacheExtractorArchive)
+				writeZipFileAndMetadata(t, testFile)
+			} else {
+				ts := httptest.NewServer(tc.handler)
+				t.Cleanup(ts.Close)
+				cmd.URL = ts.URL + "/cache.zip"
+			}
+
+			assert.NotPanics(t, func() {
+				cmd.Execute(nil)
+			})
+
+			assert.FileExists(t, cacheExtractorTestArchivedFile, "cache file does not exist")
+			err := os.Chtimes(cacheExtractorArchive, time.Now().Add(time.Hour), time.Now().Add(time.Hour))
+			assert.NoError(t, err)
+
+			assert.FileExists(t, cacheExtractorMetadata, "cache metadata does not exist")
+			data, err := os.ReadFile(cacheExtractorMetadata)
+			assert.NoError(t, err, "reading cache metadata content")
+			assert.Equal(t, `{"blank":"","foo":"some foo"}`, string(data), "unexpected cache metadata content")
+
+			assert.NotPanics(t, func() { cmd.Execute(nil) }, "archive is up to date")
 		})
-
-		_, err := os.Stat(cacheExtractorTestArchivedFile)
-		assert.NoError(t, err)
-
-		err = os.Chtimes(cacheExtractorArchive, time.Now().Add(time.Hour), time.Now().Add(time.Hour))
-		assert.NoError(t, err)
-
-		assert.NotPanics(t, func() { cmd.Execute(nil) }, "archive is up to date")
 	}
 }
 
 func TestCacheExtractorRemoteServerFailOnInvalidServer(t *testing.T) {
 	removeHook := helpers.MakeWarningToPanic()
-	defer removeHook()
-	os.Remove(cacheExtractorArchive)
+	t.Cleanup(removeHook)
+
 	cmd := CacheExtractorCommand{
 		File:    cacheExtractorArchive,
 		URL:     "http://localhost:65333/cache.zip",
@@ -287,6 +316,248 @@ func TestCacheExtractorRemoteServerFailOnInvalidServer(t *testing.T) {
 
 	_, err := os.Stat(cacheExtractorTestArchivedFile)
 	assert.Error(t, err)
+}
+
+func TestSelectPresignedURL(t *testing.T) {
+	now := time.Now().UTC().Truncate(time.Second)
+	older := now.Add(-1 * time.Hour)
+
+	makeServer := func(t *testing.T, lastModified time.Time, statusCode int) *httptest.Server {
+		t.Helper()
+		return httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if statusCode != http.StatusOK {
+				http.Error(w, "not found", statusCode)
+				return
+			}
+			w.Header().Set("Last-Modified", lastModified.UTC().Format(http.TimeFormat))
+		}))
+	}
+
+	t.Run("no alternate URL, uses primary", func(t *testing.T) {
+		primary := makeServer(t, now, http.StatusOK)
+		defer primary.Close()
+
+		cmd := &CacheExtractorCommand{URL: primary.URL + "/"}
+		assert.Equal(t, primary.URL+"/", cmd.selectPresignedURL())
+	})
+
+	t.Run("primary newer, uses primary", func(t *testing.T) {
+		primary := makeServer(t, now, http.StatusOK)
+		alternate := makeServer(t, older, http.StatusOK)
+		defer primary.Close()
+		defer alternate.Close()
+
+		cmd := &CacheExtractorCommand{URL: primary.URL + "/", AlternateURL: alternate.URL + "/"}
+		assert.Equal(t, primary.URL+"/", cmd.selectPresignedURL())
+	})
+
+	t.Run("alternate newer, uses alternate", func(t *testing.T) {
+		primary := makeServer(t, older, http.StatusOK)
+		alternate := makeServer(t, now, http.StatusOK)
+		defer primary.Close()
+		defer alternate.Close()
+
+		cmd := &CacheExtractorCommand{URL: primary.URL + "/", AlternateURL: alternate.URL + "/"}
+		assert.Equal(t, alternate.URL+"/", cmd.selectPresignedURL())
+	})
+
+	t.Run("primary not found, uses alternate", func(t *testing.T) {
+		primary := makeServer(t, now, http.StatusNotFound)
+		alternate := makeServer(t, now, http.StatusOK)
+		defer primary.Close()
+		defer alternate.Close()
+
+		cmd := &CacheExtractorCommand{URL: primary.URL + "/", AlternateURL: alternate.URL + "/"}
+		assert.Equal(t, alternate.URL+"/", cmd.selectPresignedURL())
+	})
+
+	t.Run("alternate not found, uses primary", func(t *testing.T) {
+		primary := makeServer(t, now, http.StatusOK)
+		alternate := makeServer(t, now, http.StatusNotFound)
+		defer primary.Close()
+		defer alternate.Close()
+
+		cmd := &CacheExtractorCommand{URL: primary.URL + "/", AlternateURL: alternate.URL + "/"}
+		assert.Equal(t, primary.URL+"/", cmd.selectPresignedURL())
+	})
+
+	t.Run("both not found, uses primary", func(t *testing.T) {
+		primary := makeServer(t, now, http.StatusNotFound)
+		alternate := makeServer(t, now, http.StatusNotFound)
+		defer primary.Close()
+		defer alternate.Close()
+
+		cmd := &CacheExtractorCommand{URL: primary.URL + "/", AlternateURL: alternate.URL + "/"}
+		assert.Equal(t, primary.URL+"/", cmd.selectPresignedURL())
+	})
+
+	t.Run("primary returns unexpected status, uses alternate", func(t *testing.T) {
+		primary := makeServer(t, now, http.StatusForbidden)
+		alternate := makeServer(t, now, http.StatusOK)
+		defer primary.Close()
+		defer alternate.Close()
+
+		cmd := &CacheExtractorCommand{URL: primary.URL + "/", AlternateURL: alternate.URL + "/"}
+		assert.Equal(t, alternate.URL+"/", cmd.selectPresignedURL())
+	})
+
+	t.Run("both return unexpected status, uses primary", func(t *testing.T) {
+		primary := makeServer(t, now, http.StatusForbidden)
+		alternate := makeServer(t, now, http.StatusForbidden)
+		defer primary.Close()
+		defer alternate.Close()
+
+		cmd := &CacheExtractorCommand{URL: primary.URL + "/", AlternateURL: alternate.URL + "/"}
+		assert.Equal(t, primary.URL+"/", cmd.selectPresignedURL())
+	})
+
+	// Verifies that HeadURL is used for HEAD requests instead of URL.
+	// Mirrors S3 behavior where GET presigned URLs reject HEAD requests with 403.
+	t.Run("uses HeadURL when set, even if URL would fail HEAD", func(t *testing.T) {
+		primaryGet := makeServer(t, now, http.StatusForbidden)
+		primaryHead := makeServer(t, now, http.StatusOK)
+		alternate := makeServer(t, older, http.StatusOK)
+		defer primaryGet.Close()
+		defer primaryHead.Close()
+		defer alternate.Close()
+
+		cmd := &CacheExtractorCommand{
+			URL:          primaryGet.URL + "/",
+			HeadURL:      primaryHead.URL + "/",
+			AlternateURL: alternate.URL + "/",
+		}
+		// If HeadURL is used, primary HEAD succeeds and is newer than alternate, so primary is selected.
+		// If URL were (incorrectly) used for HEAD, primary would 403 and alternate would be selected.
+		assert.Equal(t, primaryGet.URL+"/", cmd.selectPresignedURL())
+	})
+
+	t.Run("uses AlternateHeadURL when set, even if AlternateURL would fail HEAD", func(t *testing.T) {
+		primary := makeServer(t, older, http.StatusOK)
+		alternateGet := makeServer(t, now, http.StatusForbidden)
+		alternateHead := makeServer(t, now, http.StatusOK)
+		defer primary.Close()
+		defer alternateGet.Close()
+		defer alternateHead.Close()
+
+		cmd := &CacheExtractorCommand{
+			URL:              primary.URL + "/",
+			AlternateURL:     alternateGet.URL + "/",
+			AlternateHeadURL: alternateHead.URL + "/",
+		}
+		// If AlternateHeadURL is used, alternate HEAD succeeds with a newer timestamp, so alternate is selected.
+		// If AlternateURL were (incorrectly) used for HEAD, alternate would 403 and primary would be selected.
+		assert.Equal(t, alternateGet.URL+"/", cmd.selectPresignedURL())
+	})
+}
+
+func TestSelectGoCloudSource(t *testing.T) {
+	now := time.Now().UTC().Truncate(time.Second)
+	older := now.Add(-1 * time.Hour)
+
+	const scheme = "testblob2"
+
+	setupBucket := func(t *testing.T) (*blob.URLMux, string) {
+		t.Helper()
+		mux, dir := setupGoCloudFileBucket(t, scheme)
+		return mux, dir
+	}
+
+	writeBlob := func(t *testing.T, dir, name string, modTime time.Time) {
+		t.Helper()
+		writeZipFile(t, path.Join(dir, name))
+		require.NoError(t, os.Chtimes(path.Join(dir, name), modTime, modTime))
+		// write empty attrs sidecar so fileblob returns modTime correctly
+		attrFile := path.Join(dir, name+".attrs")
+		require.NoError(t, os.WriteFile(attrFile, []byte("{}"), 0o640))
+	}
+
+	t.Run("primary newer, uses primary", func(t *testing.T) {
+		cdTempDir(t)
+		mux, dir := setupBucket(t)
+
+		writeBlob(t, dir, "primary.zip", now)
+		writeBlob(t, dir, "alternate.zip", older)
+
+		ctx := t.Context()
+		primaryB, err := mux.OpenBucket(ctx, scheme+"://bucket/primary.zip")
+		require.NoError(t, err)
+		defer primaryB.Close()
+
+		altB, err := mux.OpenBucket(ctx, scheme+"://bucket/alternate.zip")
+		require.NoError(t, err)
+		defer altB.Close()
+
+		cmd := &CacheExtractorCommand{}
+		gotBucket, gotObject := cmd.selectGoCloudSource(ctx, primaryB, "primary.zip", altB, "alternate.zip")
+		assert.Equal(t, primaryB, gotBucket)
+		assert.Equal(t, "primary.zip", gotObject)
+	})
+
+	t.Run("alternate newer, uses alternate", func(t *testing.T) {
+		cdTempDir(t)
+		mux, dir := setupBucket(t)
+
+		writeBlob(t, dir, "primary.zip", older)
+		writeBlob(t, dir, "alternate.zip", now)
+
+		ctx := t.Context()
+		primaryB, err := mux.OpenBucket(ctx, scheme+"://bucket/primary.zip")
+		require.NoError(t, err)
+		defer primaryB.Close()
+
+		altB, err := mux.OpenBucket(ctx, scheme+"://bucket/alternate.zip")
+		require.NoError(t, err)
+		defer altB.Close()
+
+		cmd := &CacheExtractorCommand{}
+		gotBucket, gotObject := cmd.selectGoCloudSource(ctx, primaryB, "primary.zip", altB, "alternate.zip")
+		assert.Equal(t, altB, gotBucket)
+		assert.Equal(t, "alternate.zip", gotObject)
+	})
+
+	t.Run("primary not found, uses alternate", func(t *testing.T) {
+		cdTempDir(t)
+		mux, dir := setupBucket(t)
+
+		writeBlob(t, dir, "alternate.zip", now)
+		// primary.zip does not exist
+
+		ctx := t.Context()
+		primaryB, err := mux.OpenBucket(ctx, scheme+"://bucket/primary.zip")
+		require.NoError(t, err)
+		defer primaryB.Close()
+
+		altB, err := mux.OpenBucket(ctx, scheme+"://bucket/alternate.zip")
+		require.NoError(t, err)
+		defer altB.Close()
+
+		cmd := &CacheExtractorCommand{}
+		gotBucket, gotObject := cmd.selectGoCloudSource(ctx, primaryB, "primary.zip", altB, "alternate.zip")
+		assert.Equal(t, altB, gotBucket)
+		assert.Equal(t, "alternate.zip", gotObject)
+	})
+
+	t.Run("alternate not found, uses primary", func(t *testing.T) {
+		cdTempDir(t)
+		mux, dir := setupBucket(t)
+
+		writeBlob(t, dir, "primary.zip", now)
+		// alternate.zip does not exist
+
+		ctx := t.Context()
+		primaryB, err := mux.OpenBucket(ctx, scheme+"://bucket/primary.zip")
+		require.NoError(t, err)
+		defer primaryB.Close()
+
+		altB, err := mux.OpenBucket(ctx, scheme+"://bucket/alternate.zip")
+		require.NoError(t, err)
+		defer altB.Close()
+
+		cmd := &CacheExtractorCommand{}
+		gotBucket, gotObject := cmd.selectGoCloudSource(ctx, primaryB, "primary.zip", altB, "alternate.zip")
+		assert.Equal(t, primaryB, gotBucket)
+		assert.Equal(t, "primary.zip", gotObject)
+	})
 }
 
 func TestIsLocalCacheFileUpToDate(t *testing.T) {
@@ -309,4 +580,265 @@ func TestIsLocalCacheFileUpToDate(t *testing.T) {
 	// Test when remote file is newer (cache is outdated)
 	result = isLocalCacheFileUpToDate(cacheFile, modTime.Add(1*time.Hour))
 	require.False(t, result, "Cache should be outdated when remote file is newer")
+}
+
+// cdTempDir creates a temp dir and changes into it; after the test this directory is cleaned up automatically.
+func cdTempDir(t *testing.T) {
+	t.Helper()
+
+	pwd, err := os.Getwd()
+	require.NoError(t, err, "getting current PWD")
+
+	d := t.TempDir()
+	require.NoError(t, os.Chdir(d), "changing into temp dir")
+
+	t.Cleanup(func() {
+		require.NoError(t, os.Chdir(pwd), "changing back into previous PWD")
+	})
+}
+
+// parallelTestZipBytes returns the same archive bytes as writeZipFile (small zip > default parallel chunk for tests that set a tiny ChunkSize).
+func parallelTestZipBytes(t *testing.T) []byte {
+	t.Helper()
+	var buf bytes.Buffer
+	zipWriter := zip.NewWriter(&buf)
+	f, err := zipWriter.Create(cacheExtractorTestArchivedFile)
+	require.NoError(t, err)
+	_, err = io.WriteString(f, "This is a test.")
+	require.NoError(t, err)
+	require.NoError(t, zipWriter.Close())
+	return buf.Bytes()
+}
+
+func parseBytesRangeHeader(h string) (start, end int64, ok bool) {
+	const prefix = "bytes="
+	if !strings.HasPrefix(h, prefix) {
+		return 0, 0, false
+	}
+	h = h[len(prefix):]
+	i := strings.IndexByte(h, '-')
+	if i < 0 {
+		return 0, 0, false
+	}
+	start, err1 := strconv.ParseInt(h[:i], 10, 64)
+	end, err2 := strconv.ParseInt(h[i+1:], 10, 64)
+	if err1 != nil || err2 != nil {
+		return 0, 0, false
+	}
+	return start, end, true
+}
+
+// testParallelPresignedCacheHandler serves a fixed payload with 206 + Content-Range for every Range GET (probe + chunk fetches).
+func testParallelPresignedCacheHandler(t *testing.T, payload []byte, lastModified string) http.HandlerFunc {
+	t.Helper()
+	return func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet || r.URL.Path != "/cache.zip" {
+			http.NotFound(w, r)
+			return
+		}
+		rangeHdr := r.Header.Get("Range")
+		start, end, ok := parseBytesRangeHeader(rangeHdr)
+		if !ok {
+			http.Error(w, "missing or invalid Range", http.StatusBadRequest)
+			return
+		}
+		if start < 0 || end < start || start >= int64(len(payload)) {
+			http.Error(w, "range not satisfiable", http.StatusRequestedRangeNotSatisfiable)
+			return
+		}
+		if end >= int64(len(payload)) {
+			end = int64(len(payload)) - 1
+		}
+		seg := payload[start : end+1]
+		w.Header().Set("Content-Type", "application/zip")
+		w.Header().Set("Last-Modified", lastModified)
+		w.Header().Set("x-fakeCloud-meta-foo", "some foo")
+		w.Header().Set("x-fakeCloud-meta-blank", "")
+		w.Header().Set("Content-Range", fmt.Sprintf("bytes %d-%d/%d", start, end, len(payload)))
+		w.WriteHeader(http.StatusPartialContent)
+		_, _ = w.Write(seg)
+	}
+}
+
+// testParallelPresignedCacheHandlerWithHEAD is like testParallelPresignedCacheHandler but also handles HEAD requests
+// (returning Last-Modified) and counts the number of Range GETs via the supplied atomic counter.
+func testParallelPresignedCacheHandlerWithHEAD(t *testing.T, payload []byte, lastModified string, getCount *atomic.Int64) http.HandlerFunc {
+	t.Helper()
+	return func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/cache.zip" {
+			http.NotFound(w, r)
+			return
+		}
+		if r.Method == http.MethodHead {
+			w.Header().Set("Last-Modified", lastModified)
+			w.WriteHeader(http.StatusOK)
+			return
+		}
+		if r.Method != http.MethodGet {
+			http.NotFound(w, r)
+			return
+		}
+		getCount.Add(1)
+		rangeHdr := r.Header.Get("Range")
+		start, end, ok := parseBytesRangeHeader(rangeHdr)
+		if !ok {
+			http.Error(w, "missing or invalid Range", http.StatusBadRequest)
+			return
+		}
+		if start < 0 || end < start || start >= int64(len(payload)) {
+			http.Error(w, "range not satisfiable", http.StatusRequestedRangeNotSatisfiable)
+			return
+		}
+		if end >= int64(len(payload)) {
+			end = int64(len(payload)) - 1
+		}
+		seg := payload[start : end+1]
+		w.Header().Set("Content-Type", "application/zip")
+		w.Header().Set("Last-Modified", lastModified)
+		w.Header().Set("x-fakeCloud-meta-foo", "some foo")
+		w.Header().Set("x-fakeCloud-meta-blank", "")
+		w.Header().Set("Content-Range", fmt.Sprintf("bytes %d-%d/%d", start, end, len(payload)))
+		w.WriteHeader(http.StatusPartialContent)
+		_, _ = w.Write(seg)
+	}
+}
+
+// TestCacheExtractorPresignedParallelTransferAlternate verifies that when an alternate URL is configured
+// and selectPresignedURL picks it (alternate is newer), the parallel download path fetches chunks from
+// the alternate URL and not from the primary.
+func TestCacheExtractorPresignedParallelTransferAlternate(t *testing.T) {
+	t.Setenv(featureflags.UseParallelCacheTransfer, "true")
+
+	cdTempDir(t)
+	removeHook := helpers.MakeWarningToPanic()
+	t.Cleanup(removeHook)
+
+	payload := parallelTestZipBytes(t)
+	require.Greater(t, len(payload), 32, "payload should span multiple parallel chunks")
+
+	primaryLM := time.Date(2020, 5, 1, 12, 0, 0, 0, time.UTC).Format(http.TimeFormat)
+	alternateLM := time.Date(2021, 5, 1, 12, 0, 0, 0, time.UTC).Format(http.TimeFormat)
+
+	var primaryGetCount, alternateGetCount atomic.Int64
+
+	primaryTS := httptest.NewServer(testParallelPresignedCacheHandlerWithHEAD(t, payload, primaryLM, &primaryGetCount))
+	t.Cleanup(primaryTS.Close)
+
+	alternateTS := httptest.NewServer(testParallelPresignedCacheHandlerWithHEAD(t, payload, alternateLM, &alternateGetCount))
+	t.Cleanup(alternateTS.Close)
+
+	cmd := CacheExtractorCommand{
+		File:         cacheExtractorArchive,
+		URL:          primaryTS.URL + "/cache.zip",
+		AlternateURL: alternateTS.URL + "/cache.zip",
+		Timeout:      0,
+		ChunkSize:    7,
+		Concurrency:  4,
+	}
+	assert.NotPanics(t, func() { cmd.Execute(nil) })
+
+	assert.FileExists(t, cacheExtractorTestArchivedFile)
+
+	// selectPresignedURL picks alternate (newer Last-Modified). All Range GETs (probe + chunks) must hit alternate.
+	// Before the fix, parallel download used c.URL directly and would have hit primary.
+	assert.Zero(t, primaryGetCount.Load(), "primary Range GETs should not happen when alternate is newer")
+	assert.Greater(t, alternateGetCount.Load(), int64(0), "alternate Range GETs should happen")
+}
+
+// TestCacheExtractorPresignedParallelTransfer exercises tryPresignedParallelDownload: Range probe, parallel chunk GETs, and WriteAt via the meter writer.
+func TestCacheExtractorPresignedParallelTransfer(t *testing.T) {
+	t.Setenv(featureflags.UseParallelCacheTransfer, "true")
+
+	cdTempDir(t)
+	removeHook := helpers.MakeWarningToPanic()
+	t.Cleanup(removeHook)
+
+	payload := parallelTestZipBytes(t)
+	require.Greater(t, len(payload), 32, "payload should span multiple parallel chunks")
+
+	lm := time.Date(2020, 5, 1, 12, 0, 0, 0, time.UTC).Format(http.TimeFormat)
+	ts := httptest.NewServer(testParallelPresignedCacheHandler(t, payload, lm))
+	t.Cleanup(ts.Close)
+
+	cmd := CacheExtractorCommand{
+		File:        cacheExtractorArchive,
+		URL:         ts.URL + "/cache.zip",
+		Timeout:     0,
+		ChunkSize:   7,
+		Concurrency: 4,
+		// TransferMeterFrequency left at 0 so meter.NewWriter returns *os.File (io.WriterAt) for parallel download.
+	}
+	assert.NotPanics(t, func() { cmd.Execute(nil) })
+
+	assert.FileExists(t, cacheExtractorTestArchivedFile)
+	assert.FileExists(t, cacheExtractorMetadata)
+	data, err := os.ReadFile(cacheExtractorMetadata)
+	require.NoError(t, err)
+	assert.JSONEq(t, `{"blank":"","foo":"some foo"}`, string(data))
+
+	got, err := os.ReadFile(cacheExtractorArchive)
+	require.NoError(t, err)
+	assert.Equal(t, payload, got)
+}
+
+// TestCacheExtractorGoCloudParallelTransfer exercises handleGoCloudURL with FF_USE_PARALLEL_CACHE_TRANSFER, range probe, and parallel NewRangeReader + WriteAt.
+func TestCacheExtractorGoCloudParallelTransfer(t *testing.T) {
+	t.Setenv(featureflags.UseParallelCacheTransfer, "true")
+
+	cdTempDir(t)
+	removeHook := helpers.MakeWarningToPanic()
+	t.Cleanup(removeHook)
+
+	mux, tmpDir := setupGoCloudFileBucket(t, "testblob")
+	testFile := path.Join(tmpDir, cacheExtractorArchive)
+	writeZipFileAndMetadata(t, testFile)
+
+	info, err := os.Stat(testFile)
+	require.NoError(t, err)
+	require.Greater(t, info.Size(), int64(32), "object should be larger than test chunk size")
+
+	cmd := CacheExtractorCommand{
+		File:        cacheExtractorArchive,
+		GoCloudURL:  fmt.Sprintf("testblob://bucket/%s", cacheExtractorArchive),
+		Timeout:     0,
+		mux:         mux,
+		ChunkSize:   32,
+		Concurrency: 4,
+	}
+	assert.NotPanics(t, func() { cmd.Execute(nil) })
+
+	assert.FileExists(t, cacheExtractorTestArchivedFile)
+	assert.FileExists(t, cacheExtractorMetadata)
+	data, err := os.ReadFile(cacheExtractorMetadata)
+	require.NoError(t, err)
+	assert.JSONEq(t, `{"blank":"","foo":"some foo"}`, string(data))
+}
+
+func TestGoCloudURLSchemeAssumesRangeSupport(t *testing.T) {
+	t.Parallel()
+
+	assert.True(t, goCloudURLSchemeAssumesRangeSupport("s3"))
+	assert.True(t, goCloudURLSchemeAssumesRangeSupport("S3"))
+	assert.True(t, goCloudURLSchemeAssumesRangeSupport("gs"))
+	assert.True(t, goCloudURLSchemeAssumesRangeSupport("azblob"))
+	assert.False(t, goCloudURLSchemeAssumesRangeSupport("testblob"))
+	assert.False(t, goCloudURLSchemeAssumesRangeSupport("file"))
+}
+
+// TestUseParallelCacheTransferEnv checks env parsing for the feature flag. Parallel download wiring is covered by
+// TestCacheExtractorPresignedParallelTransfer and TestCacheExtractorGoCloudParallelTransfer.
+func TestUseParallelCacheTransferEnv(t *testing.T) {
+	logger := logrus.WithField("name", featureflags.UseParallelCacheTransfer)
+	t.Run("unset", func(t *testing.T) {
+		t.Setenv(featureflags.UseParallelCacheTransfer, "")
+		assert.False(t, featureflags.IsOn(logger, os.Getenv(featureflags.UseParallelCacheTransfer)))
+	})
+	t.Run("false", func(t *testing.T) {
+		t.Setenv(featureflags.UseParallelCacheTransfer, "false")
+		assert.False(t, featureflags.IsOn(logger, os.Getenv(featureflags.UseParallelCacheTransfer)))
+	})
+	t.Run("true", func(t *testing.T) {
+		t.Setenv(featureflags.UseParallelCacheTransfer, "true")
+		assert.True(t, featureflags.IsOn(logger, os.Getenv(featureflags.UseParallelCacheTransfer)))
+	})
 }

@@ -1,7 +1,7 @@
 ---
 stage: Verify
-group: Runner
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments
+group: Runner Core
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
 title: Install and register GitLab Runner for autoscaling with Docker Machine
 ---
 
@@ -12,16 +12,18 @@ title: Install and register GitLab Runner for autoscaling with Docker Machine
 
 {{< /details >}}
 
-{{< alert type="note" >}}
+> [!warning]
+> The Docker Machine executor was deprecated in GitLab 17.5 and is scheduled for removal in GitLab 20.0 (May 2027).
+> While we continue to support the Docker Machine executor till GitLab 20.0, we do not plan to add new features.
+> We will address only critical bugs that could prevent CI/CD job execution or affect running costs.
+> If you're using the Docker Machine executor on Amazon Web Services (AWS) EC2,
+> Microsoft Azure Compute, or Google Compute Engine (GCE), you should migrate to the
+> [GitLab Runner Autoscaler](../runner_autoscale/_index.md).
 
-The Docker Machine executor was deprecated in GitLab 17.5 and is scheduled for removal in GitLab 20.0 (May 2027).
-While we continue to support the Docker Machine executor till GitLab 20.0, we do not plan to add new features.
-We will address only critical bugs that could prevent CI/CD job execution or affect running costs.
-If you're using the Docker Machine executor on Amazon Web Services (AWS) EC2,
-Microsoft Azure Compute, or Google Compute Engine (GCE), you should migrate to the
-[GitLab Runner Autoscaler](../runner_autoscale/_index.md).
-
-{{< /alert >}}
+The Docker Machine executor is a special version of the Docker executor with support for auto-scaling.
+It works like the typical Docker executor, but build hosts are created on demand by Docker Machine.
+This makes it effective in cloud environments like AWS EC2, where it offers good isolation
+and scalability for variable workloads.
 
 For an overview of the autoscale architecture, take a look at the
 [comprehensive documentation on autoscaling](../configuration/autoscale.md).
@@ -61,8 +63,8 @@ installed in the same machine:
 
 1. Familiarize yourself with the core concepts of using `docker-machine`
    with `gitlab-runner`:
-      - Read [GitLab Runner Autoscaling](../configuration/autoscale.md)
-      - Read [GitLab Runner MachineOptions](../configuration/advanced-configuration.md#the-runnersmachine-section)
+   - Read [GitLab Runner Autoscaling](../configuration/autoscale.md)
+   - Read [GitLab Runner MachineOptions](../configuration/advanced-configuration.md#the-runnersmachine-section)
 1. The **first time** you're using Docker Machine, it is best to manually execute the
    `docker-machine create ...` command with your [Docker Machine Driver](https://gitlab.com/gitlab-org/ci-cd/docker-machine/-/tree/main/drivers).
    Run this command with the options that you intend to configure in the
@@ -71,16 +73,15 @@ installed in the same machine:
    the specified options. After this, you can destroy the machine with
    `docker-machine rm [machine_name]` and start the runner.
 
-   {{< alert type="note" >}}
-
-   Multiple concurrent requests to `docker-machine create` that are done
-   **at first usage** are not good. When the `docker+machine` executor is used,
-   the runner may spin up few concurrent `docker-machine create` commands.
-   If Docker Machine is new to this environment, each process tries to create
-   SSH keys and SSL certificates for Docker API authentication. This action causes the
-   concurrent processes to interfere with each other. This can end with a non-working
-   environment. That's why it's important to create a test machine manually the
-   very first time you set up GitLab Runner with Docker Machine.
+   > [!note]
+   > Multiple concurrent requests to `docker-machine create` that are done
+   > **at first usage** are not good. When the `docker+machine` executor is used,
+   > the runner may spin up few concurrent `docker-machine create` commands.
+   > If Docker Machine is new to this environment, each process tries to create
+   > SSH keys and SSL certificates for Docker API authentication. This action causes the
+   > concurrent processes to interfere with each other. This can end with a non-working
+   > environment. That's why it's important to create a test machine manually the
+   > very first time you set up GitLab Runner with Docker Machine.
 
    1. [Register a runner](../register/_index.md) and select the
       `docker+machine` executor when asked.
@@ -89,8 +90,6 @@ installed in the same machine:
       information about [GitLab Runner Autoscaling](../configuration/autoscale.md).
    1. Now, you can try and start a new pipeline in your project. In a few seconds,
       if you run `docker-machine ls` you should see a new machine being created.
-
-   {{< /alert >}}
 
 ## Upgrading GitLab Runner
 
@@ -113,13 +112,9 @@ installed in the same machine:
      sudo killall -SIGQUIT gitlab-runner
      ```
 
-   {{< alert type="note" >}}
-
-Sending the [`SIGQUIT` signal](../commands/_index.md#signals) makes the
+   Sending the [`SIGQUIT` signal](../commands/_index.md#signals) makes the
    process stop gracefully. The process stops accepting new jobs, and exits
    as soon as the current jobs are finished.
-
-   {{< /alert >}}
 
 1. Wait until GitLab Runner exits. You can check its status with `gitlab-runner status`
    or await a graceful shutdown for up to 30 minutes with:
@@ -138,28 +133,25 @@ Sending the [`SIGQUIT` signal](../commands/_index.md#signals) makes the
 ### Install
 
 1. Download the [appropriate `docker-machine` binary](https://gitlab.com/gitlab-org/ci-cd/docker-machine/-/releases).
-Copy the binary to a location accessible to `PATH` and make it
-executable. For example, to download and install `v0.16.2-gitlab.38`:
+   Copy the binary to a location accessible to `PATH` and make it
+   executable. For example, to download and install `v0.16.2-gitlab.46`:
 
-    ```shell
-    curl -O "https://gitlab-docker-machine-downloads.s3.amazonaws.com/v0.16.2-gitlab.38/docker-machine-Linux-x86_64"
-    cp docker-machine-Linux-x86_64 /usr/local/bin/docker-machine
-    chmod +x /usr/local/bin/docker-machine
-    ```
+   ```shell
+   curl -O "https://gitlab-docker-machine-downloads.s3.amazonaws.com/v0.16.2-gitlab.46/docker-machine-Linux-x86_64"
+   cp docker-machine-Linux-x86_64 /usr/local/bin/docker-machine
+   chmod +x /usr/local/bin/docker-machine
+   ```
 
 ### Using GPUs on Google Compute Engine
 
-{{< alert type="note" >}}
-
-GPUs are [supported on every executor](../configuration/gpus.md). It is
-not necessary to use Docker Machine just for GPU support. The Docker
-Machine executor scales the GPU nodes up and down.
-You can also use the [Kubernetes executor](../executors/kubernetes/_index.md) for this purpose.
-
-{{< /alert >}}
+> [!note]
+> GPUs are [supported on every executor](../configuration/gpus.md). It is
+> not necessary to use Docker Machine just for GPU support. The Docker
+> Machine executor scales the GPU nodes up and down.
+> You can also use the [Kubernetes executor](kubernetes/_index.md) for this purpose.
 
 You can use the Docker Machine [fork](#forked-version-of-docker-machine) to create
-[Google Compute Engine instances with graphics processing units (GPUs)](https://cloud.google.com/compute/docs/gpus/).
+[Google Compute Engine instances with graphics processing units (GPUs)](https://docs.cloud.google.com/compute/docs/gpus).
 
 #### Docker Machine GPU options
 
@@ -168,12 +160,12 @@ To create an instance with GPUs, use these Docker Machine options:
 | Option                        | Example                        | Description |
 |-------------------------------|--------------------------------|-------------|
 | `--google-accelerator`        | `type=nvidia-tesla-p4,count=1` | Specifies the type and number of GPU accelerators to attach to the instance (`type=TYPE,count=N` format) |
-| `--google-maintenance-policy` | `TERMINATE`                    | Always use `TERMINATE` because [Google Cloud does not allow live migration of GPU instances](https://cloud.google.com/compute/docs/instances/live-migration-process). |
-| `--google-machine-image`      | `https://www.googleapis.com/compute/v1/projects/deeplearning-platform-release/global/images/family/tf2-ent-2-3-cu110` | The URL of a GPU-enabled operating system. See the [list of available images](https://cloud.google.com/deep-learning-vm/docs/images). |
+| `--google-maintenance-policy` | `TERMINATE`                    | Always use `TERMINATE` because [Google Cloud does not allow live migration of GPU instances](https://docs.cloud.google.com/compute/docs/instances/live-migration-process). |
+| `--google-machine-image`      | `https://www.googleapis.com/compute/v1/projects/deeplearning-platform-release/global/images/family/tf2-ent-2-3-cu110` | The URL of a GPU-enabled operating system. See the [list of available images](https://docs.cloud.google.com/deep-learning-vm/docs/images). |
 | `--google-metadata`           | `install-nvidia-driver=True`   | This flag tells the image to install the NVIDIA GPU driver. |
 
-These arguments map to [command-line arguments for `gcloud compute`](https://cloud.google.com/compute/docs/gpus/create-vm-with-gpus#gcloud_1).
-See the [Google documentation on creating VMs with attached GPUs](https://cloud.google.com/compute/docs/gpus/create-vm-with-gpus)
+These arguments map to [command-line arguments for `gcloud compute`](https://docs.cloud.google.com/compute/docs/gcloud-compute).
+See the [Google documentation on creating VMs with attached GPUs](https://docs.cloud.google.com/compute/docs/gpus/create-vm-with-gpus)
 for more details.
 
 #### Verifying Docker Machine options
@@ -181,13 +173,13 @@ for more details.
 To prepare your system and test that GPUs can be created with Google Compute Engine:
 
 1. [Set up the Google Compute Engine driver credentials](https://gitlab.com/gitlab-org/ci-cd/docker-machine/-/blob/main/docs/drivers/gce.md#credentials)
-for Docker Machine. You may need to export environment variables to the
-runner if your VM does not have a default service account. How
-this is done depends on how the runner is launched. For example, by using:
+   for Docker Machine. You may need to export environment variables to the
+   runner if your VM does not have a default service account. How
+   this is done depends on how the runner is launched. For example, by using:
 
-    - `systemd` or `upstart`: See the [documentation on setting custom environment variables](../configuration/init.md#setting-custom-environment-variables).
-    - Kubernetes with the Helm Chart: Update [the `values.yaml` entry](https://gitlab.com/gitlab-org/charts/gitlab-runner/-/blob/5e7c5c0d6e1159647d65f04ff2cc1f45bb2d5efc/values.yaml#L431-438).
-    - Docker: Use the `-e` option (for example, `docker run -e GOOGLE_APPLICATION_CREDENTIALS=/path/to/credentials.json gitlab/gitlab-runner`).
+   - `systemd` or `upstart`: See the [documentation on setting custom environment variables](../configuration/init.md#setting-custom-environment-variables).
+   - Kubernetes with the Helm Chart: Update [the `values.yaml` entry](https://gitlab.com/gitlab-org/charts/gitlab-runner/-/blob/5e7c5c0d6e1159647d65f04ff2cc1f45bb2d5efc/values.yaml#L431-438).
+   - Docker: Use the `-e` option (for example, `docker run -e GOOGLE_APPLICATION_CREDENTIALS=/path/to/credentials.json gitlab/gitlab-runner`).
 
 1. Verify that `docker-machine` can create a virtual machine with your
    desired options. For example, to create an `n1-standard-1` machine
@@ -238,8 +230,8 @@ this is done depends on how the runner is launched. For example, by using:
 #### Configuring GitLab Runner
 
 1. After you have verified these options, configure the Docker executor
-to use all available GPUs in the [`runners.docker` configuration](../configuration/advanced-configuration.md#the-runnersdocker-section).
-Then add the Docker Machine options to your [`MachineOptions` settings in the GitLab Runner `runners.machine` configuration](../configuration/advanced-configuration.md#the-runnersmachine-section). For example:
+   to use all available GPUs in the [`runners.docker` configuration](../configuration/advanced-configuration.md#the-runnersdocker-section).
+   Then add the Docker Machine options to your [`MachineOptions` settings in the GitLab Runner `runners.machine` configuration](../configuration/advanced-configuration.md#the-runnersmachine-section). For example:
 
    ```toml
    [runners.docker]

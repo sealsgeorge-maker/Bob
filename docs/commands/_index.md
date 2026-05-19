@@ -1,7 +1,7 @@
 ---
 stage: Verify
-group: Runner
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments
+group: Runner Core
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
 title: GitLab Runner commands
 ---
 
@@ -134,13 +134,10 @@ For [graceful shutdowns](#gitlab-runner-stop-doesnt-shut-down-gracefully):
 sudo kill -SIGQUIT <main_runner_pid>
 ```
 
-{{< alert type="warning" >}}
-
-Do **not** use `killall` or `pkill` for graceful shutdowns if you are using `shell`
-or `docker` executors. This can cause improper handling of the signals due to sub-processes
-being killed as well. Use it only on the main process handling the jobs.
-
-{{< /alert >}}
+> [!warning]
+> Do **not** use `killall` or `pkill` for graceful shutdowns if you are using `shell`
+> or `docker` executors. This can cause improper handling of the signals due to sub-processes
+> being killed as well. Use it only on the main process handling the jobs.
 
 Some operating systems are configured to automatically restart services when they fail (which is the default on some platforms).
 If your operating system has this configuration, it might automatically restart the runner if it is shut down by the signals above.
@@ -219,7 +216,7 @@ These commands support the following arguments:
 
 ### `gitlab-runner register`
 
-This command registers your runner in GitLab by using the GitLab [Runners API](https://docs.gitlab.com/api/runners/#register-a-new-runner).
+This command registers your runner in GitLab by using the GitLab [Runners API](https://docs.gitlab.com/api/runners/).
 
 The registered runner is
 added to the [configuration file](#configuration-file).
@@ -232,12 +229,9 @@ You can register a runner:
 - interactively.
 - non-interactively.
 
-{{< alert type="note" >}}
-
-Runners can be registered directly by using the GitLab [Runners API](https://docs.gitlab.com/api/runners/#register-a-new-runner) but
-configuration is not generated automatically.
-
-{{< /alert >}}
+> [!note]
+> Runners can be registered directly by using the GitLab [Runners API](https://docs.gitlab.com/api/runners/) but
+> configuration is not generated automatically.
 
 #### Interactive registration
 
@@ -283,11 +277,8 @@ export REGISTER_NON_INTERACTIVE=true
 gitlab-runner register
 ```
 
-{{< alert type="note" >}}
-
-Boolean parameters must be passed in the command line with `--key={true|false}`.
-
-{{< /alert >}}
+> [!note]
+> Boolean parameters must be passed in the command line with `--key={true|false}`.
 
 #### `[[runners]]` configuration template file
 
@@ -321,12 +312,9 @@ Verifying runner... is alive                        runner=32773c0f
 To remove the old runners that have been removed from GitLab, execute the following
 command.
 
-{{< alert type="warning" >}}
-
-This operation cannot be undone. It updates the configuration file, so
-make sure to have a backup of `config.toml` before executing it.
-
-{{< /alert >}}
+> [!warning]
+> This operation cannot be undone. It updates the configuration file, so
+> make sure to have a backup of `config.toml` before executing it.
 
 ```shell
 gitlab-runner verify --delete
@@ -343,12 +331,9 @@ It expects either:
 
 With the `--all-runners` option, it unregisters all the attached runners.
 
-{{< alert type="note" >}}
-
-Runners can be unregistered with the GitLab [Runners API](https://docs.gitlab.com/api/runners/#delete-a-runner) but the
-configuration is not modified for the user.
-
-{{< /alert >}}
+> [!note]
+> Runners can be unregistered with the GitLab [Runners API](https://docs.gitlab.com/api/runners/#delete-a-runner) but the
+> configuration is not modified for the user.
 
 - If the runner was created with a runner registration token, `gitlab-runner unregister`
   with the runner authentication token deletes the runner.
@@ -366,12 +351,9 @@ test-runner     Executor=shell Token=t0k3n URL=http://gitlab.example.com
 
 Then use this information to unregister it, using one of the following commands.
 
-{{< alert type="warning" >}}
-
-This operation cannot be undone. It updates the configuration file, so
-make sure to have a backup of `config.toml` before executing it.
-
-{{< /alert >}}
+> [!warning]
+> This operation cannot be undone. It updates the configuration file, so
+> make sure to have a backup of `config.toml` before executing it.
 
 #### By URL and token
 
@@ -385,11 +367,8 @@ gitlab-runner unregister --url "http://gitlab.example.com/" --token t0k3n
 gitlab-runner unregister --name test-runner
 ```
 
-{{< alert type="note" >}}
-
-If there is more than one runner with the given name, only the first one is removed.
-
-{{< /alert >}}
+> [!note]
+> If there is more than one runner with the given name, only the first one is removed.
 
 #### All runners
 
@@ -541,7 +520,7 @@ a single GitLab instance. It can:
   and Runner token. For example, a single job with all parameters specified explicitly:
 
   ```shell
-  gitlab-runner run-single -u http://gitlab.example.com -t my-runner-token --executor docker --docker-image ruby:2.7
+  gitlab-runner run-single -u http://gitlab.example.com -t my-runner-token --executor docker --docker-image ruby:3.3
   ```
 
 - Read from a configuration file to use a specific runner's configuration. For example,
@@ -621,7 +600,6 @@ Here are two ways to prevent this:
   ```
 
   - To apply the configuration change, after you create this file, reload `systemd` with `systemctl daemon-reload`.
-
 - Manually kill the process with `kill -SIGQUIT <pid>`. You have to find the `pid`
   of the main `gitlab-runner` process. You can find this by looking at logs, as
   it's displayed on startup:

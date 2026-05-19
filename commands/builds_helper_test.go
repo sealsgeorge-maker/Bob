@@ -18,12 +18,14 @@ import (
 	"gitlab.com/gitlab-org/gitlab-runner/common"
 	"gitlab.com/gitlab-org/gitlab-runner/common/config/runner"
 	"gitlab.com/gitlab-org/gitlab-runner/common/config/runner/monitoring"
+	"gitlab.com/gitlab-org/gitlab-runner/common/spec"
 	"gitlab.com/gitlab-org/gitlab-runner/helpers/featureflags"
 	"gitlab.com/gitlab-org/gitlab-runner/session"
 )
 
 const (
 	testToken = "testoken" // No typo here! 8 characters to make it equal to the computed ShortDescription()
+	testName  = "qwerty123"
 )
 
 func TestBuildsHelperAcquireRequestWithLimit(t *testing.T) {
@@ -38,10 +40,10 @@ func TestBuildsHelperAcquireRequestWithLimit(t *testing.T) {
 	result = b.acquireRequest(&runner)
 	require.False(t, result, "allow only one requests (adaptive limit)")
 
-	result = b.releaseRequest(&runner, false)
+	result = b.releaseRequest(&runner, false, false)
 	require.True(t, result)
 
-	result = b.releaseRequest(&runner, false)
+	result = b.releaseRequest(&runner, false, false)
 	require.False(t, result, "release only two requests")
 }
 
@@ -54,7 +56,7 @@ func TestBuildsHelperAcquireRequestWithAdaptiveLimit(t *testing.T) {
 	result := b.acquireRequest(&runner)
 	require.True(t, result)
 
-	result = b.releaseRequest(&runner, true)
+	result = b.releaseRequest(&runner, true, false)
 	require.True(t, result)
 
 	result = b.acquireRequest(&runner)
@@ -63,10 +65,10 @@ func TestBuildsHelperAcquireRequestWithAdaptiveLimit(t *testing.T) {
 	result = b.acquireRequest(&runner)
 	require.False(t, result, "allow only two requests")
 
-	result = b.releaseRequest(&runner, false)
+	result = b.releaseRequest(&runner, false, false)
 	require.True(t, result)
 
-	result = b.releaseRequest(&runner, false)
+	result = b.releaseRequest(&runner, false, false)
 	require.False(t, result, "release only two requests")
 }
 
@@ -82,20 +84,144 @@ func TestBuildsHelperAcquireRequestWithDefault(t *testing.T) {
 	result = b.acquireRequest(&runner)
 	require.False(t, result, "allow only one request")
 
-	result = b.releaseRequest(&runner, false)
+	result = b.releaseRequest(&runner, false, false)
 	require.True(t, result)
 
-	result = b.releaseRequest(&runner, false)
+	result = b.releaseRequest(&runner, false, false)
 	require.False(t, result, "release only one request")
 
 	result = b.acquireRequest(&runner)
 	require.True(t, result)
 
-	result = b.releaseRequest(&runner, false)
+	result = b.releaseRequest(&runner, false, false)
 	require.True(t, result)
 
-	result = b.releaseRequest(&runner, false)
+	result = b.releaseRequest(&runner, false, false)
 	require.False(t, result, "nothing to release")
+}
+
+func TestBuildsHelper_ReleaseRequest_AdaptiveGrowsOnCleanSuccess(t *testing.T) {
+	runner := common.RunnerConfig{
+		RequestConcurrency: 10,
+		RunnerSettings: common.RunnerSettings{
+			FeatureFlags: map[string]bool{featureflags.UseAdaptiveRequestConcurrency: true},
+		},
+	}
+
+	b := newBuildsHelper()
+	// 1.1^n reaches 10 at n≈25; 50 iterations is comfortably past the clamp.
+	for i := 0; i < 50; i++ {
+		require.True(t, b.acquireRequest(&runner))
+		b.releaseRequest(&runner, true, false)
+	}
+
+	counter := b.counters[runner.Token]
+	require.NotNil(t, counter)
+	assert.InDelta(t, 10.0, counter.adaptiveConcurrencyLimit, 0.01,
+		"clean first-try successes must grow adaptive limit up to the configured max")
+}
+
+func TestBuildsHelper_ReleaseRequest_RetriedDoesNotGrowAdaptive(t *testing.T) {
+	runner := common.RunnerConfig{
+		RequestConcurrency: 10,
+		RunnerSettings: common.RunnerSettings{
+			FeatureFlags: map[string]bool{featureflags.UseAdaptiveRequestConcurrency: true},
+		},
+	}
+
+	b := newBuildsHelper()
+	for i := 0; i < 20; i++ {
+		require.True(t, b.acquireRequest(&runner))
+		b.releaseRequest(&runner, true, true)
+	}
+
+	counter := b.counters[runner.Token]
+	require.NotNil(t, counter)
+	assert.InDelta(t, 1.0, counter.adaptiveConcurrencyLimit, 0.01,
+		"retried requests must be treated as non-capacity signals and keep adaptive clamped at 1")
+}
+
+func TestBuildsHelper_ReleaseRequest_RetriedAfterWarmupShrinksAdaptiveFast(t *testing.T) {
+	runner := common.RunnerConfig{
+		RequestConcurrency: 20,
+		RunnerSettings: common.RunnerSettings{
+			FeatureFlags: map[string]bool{featureflags.UseAdaptiveRequestConcurrency: true},
+		},
+	}
+
+	b := newBuildsHelper()
+	for i := 0; i < 100; i++ {
+		require.True(t, b.acquireRequest(&runner))
+		b.releaseRequest(&runner, true, false)
+	}
+	counter := b.counters[runner.Token]
+	require.NotNil(t, counter)
+	require.InDelta(t, 20.0, counter.adaptiveConcurrencyLimit, 0.01, "warmup should reach max")
+
+	for i := 0; i < 6; i++ {
+		require.True(t, b.acquireRequest(&runner))
+		b.releaseRequest(&runner, true, true)
+	}
+
+	assert.InDelta(t, 1.0, counter.adaptiveConcurrencyLimit, 0.01,
+		"multiplicative decrease must collapse the limit to the floor in a handful of retried requests")
+}
+
+func TestBuildsHelper_ReleaseRequest_RetriedDecreasesFasterThanEmptyResponse(t *testing.T) {
+	makeRunner := func() *common.RunnerConfig {
+		return &common.RunnerConfig{
+			RequestConcurrency: 20,
+			RunnerSettings: common.RunnerSettings{
+				FeatureFlags: map[string]bool{featureflags.UseAdaptiveRequestConcurrency: true},
+			},
+		}
+	}
+
+	warmTo20 := func(b *buildsHelper, runner *common.RunnerConfig) {
+		for i := 0; i < 100; i++ {
+			require.True(t, b.acquireRequest(runner))
+			b.releaseRequest(runner, true, false)
+		}
+		require.InDelta(t, 20.0, b.counters[runner.Token].adaptiveConcurrencyLimit, 0.01)
+	}
+
+	bRetried := newBuildsHelper()
+	rRetried := makeRunner()
+	warmTo20(&bRetried, rRetried)
+
+	bEmpty := newBuildsHelper()
+	rEmpty := makeRunner()
+	warmTo20(&bEmpty, rEmpty)
+
+	for i := 0; i < 3; i++ {
+		require.True(t, bRetried.acquireRequest(rRetried))
+		bRetried.releaseRequest(rRetried, true, true)
+
+		require.True(t, bEmpty.acquireRequest(rEmpty))
+		bEmpty.releaseRequest(rEmpty, false, false)
+	}
+
+	assert.Less(t, bRetried.counters[rRetried.Token].adaptiveConcurrencyLimit,
+		bEmpty.counters[rEmpty.Token].adaptiveConcurrencyLimit,
+		"retried must shrink adaptive faster than passive empty responses")
+}
+
+func TestBuildsHelper_ReleaseRequest_RetriedIgnoredWhenAdaptiveDisabled(t *testing.T) {
+	runner := common.RunnerConfig{
+		RequestConcurrency: 5,
+		RunnerSettings: common.RunnerSettings{
+			FeatureFlags: map[string]bool{featureflags.UseAdaptiveRequestConcurrency: false},
+		},
+	}
+
+	b := newBuildsHelper()
+	require.True(t, b.acquireRequest(&runner))
+	b.releaseRequest(&runner, true, true)
+
+	counter := b.counters[runner.Token]
+	require.NotNil(t, counter)
+	assert.Equal(t, 0.0, counter.adaptiveConcurrencyLimit,
+		"adaptive limit must remain untouched when the feature flag is off")
 }
 
 func TestBuildsHelperAcquireBuildWithLimit(t *testing.T) {
@@ -186,10 +312,10 @@ func TestBuildsHelper_ListJobsHandler(t *testing.T) {
 		"job exists": {
 			build: &common.Build{
 				Runner: &common.RunnerConfig{},
-				JobResponse: common.JobResponse{
+				Job: spec.Job{
 					ID:      1,
-					JobInfo: common.JobInfo{ProjectID: 1},
-					GitInfo: common.GitInfo{RepoURL: "https://gitlab.example.com/my-namespace/my-project.git"},
+					JobInfo: spec.JobInfo{ProjectID: 1},
+					GitInfo: spec.GitInfo{RepoURL: "https://gitlab.example.com/my-namespace/my-project.git"},
 				},
 			},
 			expectedOutput: []string{
@@ -331,14 +457,15 @@ func TestBuildsHelper_evaluateJobQueuingDuration(t *testing.T) {
 		t.Run(tn, func(t *testing.T) {
 			build := &common.Build{
 				Runner: &common.RunnerConfig{
+					Name: testName,
 					RunnerCredentials: common.RunnerCredentials{
 						Token: testToken,
 					},
 					SystemID: "testSystemID",
 				},
-				JobResponse: common.JobResponse{
+				Job: spec.Job{
 					ID: 1,
-					JobInfo: common.JobInfo{
+					JobInfo: spec.JobInfo{
 						ProjectID:                                1,
 						TimeInQueueSeconds:                       tt.jobInfo.timeInQueueSeconds,
 						ProjectJobsRunningOnInstanceRunnersCount: tt.jobInfo.projectJobsRunningOnInstanceRunnersCount,
@@ -386,13 +513,87 @@ func TestBuildsHelper_evaluateJobQueuingDuration(t *testing.T) {
 				labels[*l.Name] = *l.Value
 			}
 
-			assert.Len(t, labels, 2)
+			assert.Len(t, labels, 3)
 			require.Contains(t, labels, "runner")
 			assert.Equal(t, testToken, labels["runner"])
+			require.Contains(t, labels, "runner_name")
+			assert.Equal(t, testName, labels["runner_name"])
 			require.Contains(t, labels, "system_id")
 			assert.Equal(t, build.Runner.SystemID, labels["system_id"])
 
 			assert.Equal(t, tt.expectedValue, mm.GetCounter().GetValue())
+		})
+	}
+}
+
+func TestJobExecutionModeTotal(t *testing.T) {
+	tests := map[string]struct {
+		mode             common.JobExecutionMode
+		executor         string
+		expectedExecutor string
+		expectedValue    float64
+	}{
+		"steps mode": {
+			mode:             common.JobExecutionModeSteps,
+			executor:         "docker",
+			expectedExecutor: "docker",
+			expectedValue:    1,
+		},
+		"traditional mode": {
+			mode:             common.JobExecutionModeTraditional,
+			executor:         "docker+machine",
+			expectedExecutor: "docker+machine",
+			expectedValue:    1,
+		},
+		"empty executor uses unknown label": {
+			mode:             common.JobExecutionModeTraditional,
+			executor:         "",
+			expectedExecutor: "unknown",
+			expectedValue:    1,
+		},
+	}
+
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			build := &common.Build{
+				Runner: &common.RunnerConfig{
+					Name: testName,
+					RunnerCredentials: common.RunnerCredentials{
+						Token: testToken,
+					},
+					SystemID: "testSystemID",
+				},
+				Job: spec.Job{
+					ID: 1,
+					JobInfo: spec.JobInfo{
+						ProjectID: 1,
+					},
+				},
+			}
+
+			b := newBuildsHelper()
+			b.addBuild(build)
+			build.OnJobExecutionModeDispatchedFn.Call(tt.mode, tt.executor)
+
+			ch := make(chan prometheus.Metric, 1)
+			b.jobExecutionModeTotal.Collect(ch)
+
+			m := <-ch
+
+			var mm dto.Metric
+			err := m.Write(&mm)
+			require.NoError(t, err)
+			assert.Equal(t, tt.expectedValue, mm.GetCounter().GetValue())
+
+			labels := make(map[string]string)
+			for _, l := range mm.GetLabel() {
+				if l.Name != nil && l.Value != nil {
+					labels[*l.Name] = *l.Value
+				}
+			}
+
+			assert.Equal(t, string(tt.mode), labels["mode"])
+			assert.Equal(t, tt.expectedExecutor, labels["executor"])
 		})
 	}
 }
@@ -404,9 +605,9 @@ func TestPrepareStageMetrics(t *testing.T) {
 				Token: testToken,
 			},
 		},
-		JobResponse: common.JobResponse{
+		Job: spec.Job{
 			ID: 1,
-			JobInfo: common.JobInfo{
+			JobInfo: spec.JobInfo{
 				ProjectID: 1,
 			},
 		},
@@ -445,9 +646,9 @@ func TestPrepareStageMetricsNoFF(t *testing.T) {
 				Token: testToken,
 			},
 		},
-		JobResponse: common.JobResponse{
+		Job: spec.Job{
 			ID: 1,
-			JobInfo: common.JobInfo{
+			JobInfo: spec.JobInfo{
 				ProjectID: 1,
 			},
 		},
@@ -459,4 +660,37 @@ func TestPrepareStageMetricsNoFF(t *testing.T) {
 	bh.initializeBuildStageMetrics(build)
 
 	require.Nil(t, bh.buildStagesStartTimes)
+}
+
+func TestEnsureJobsTotalIsZero(t *testing.T) {
+	runner := &common.RunnerConfig{
+		Name: testName,
+		RunnerCredentials: common.RunnerCredentials{
+			Token: testToken,
+		},
+		SystemID: "testSystemID",
+	}
+
+	bh := newBuildsHelper()
+	bh.getRunnerCounter(runner)
+
+	ch := make(chan prometheus.Metric, 1)
+	bh.jobsTotal.Collect(ch)
+
+	var mm dto.Metric
+	err := (<-ch).Write(&mm)
+	require.NoError(t, err)
+
+	assert.Equal(t, float64(0), mm.GetCounter().GetValue())
+
+	labels := make(map[string]string)
+	for _, l := range mm.GetLabel() {
+		if l.Name != nil && l.Value != nil {
+			labels[*l.Name] = *l.Value
+		}
+	}
+
+	assert.Equal(t, runner.ShortDescription(), labels["runner"])
+	assert.Equal(t, runner.Name, labels["runner_name"])
+	assert.Equal(t, runner.GetSystemID(), labels["system_id"])
 }

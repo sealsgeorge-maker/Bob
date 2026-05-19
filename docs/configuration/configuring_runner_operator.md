@@ -1,7 +1,7 @@
 ---
 stage: Verify
-group: Runner
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments
+group: Runner Core
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
 title: Configuring GitLab Runner on OpenShift
 ---
 
@@ -24,10 +24,10 @@ or the name of the secret that contains the registration token:
 apiVersion: apps.gitlab.com/v1beta2
 kind: Runner
 metadata:
- name: dev
+  name: dev
 spec:
- gitlabUrl: https://gitlab.example.com
- token: gitlab-runner-secret # Name of the secret containing the Runner token
+  gitlabUrl: https://gitlab.example.com
+  token: gitlab-runner-secret # Name of the secret containing the Runner token
 ```
 
 Read about all the available properties in [Operator properties](#operator-properties).
@@ -65,9 +65,11 @@ Some properties are only available with more recent versions of the Operator.
 | `shutdownTimeout`  | 1.34     | Number of seconds until the [forceful shutdown operation](../commands/_index.md#signals) times out and exits the process. The default value is `30`. If set to `0` or lower, the default value is used. |
 | `logLevel`         | 1.34     | Defines the log level. Options are `debug`, `info`, `warn`, `error`, `fatal`, and `panic`. |
 | `logFormat`        | 1.34     | Specifies the log format. Options are `runner`, `text`, and `json`. The default value is `runner`, which contains ANSI escape codes for coloring. |
-| `listenAddr`       | 1.34     | Defines an address (`<host>:<port>`) the Prometheus metrics HTTP server should listen on. |
+| `listenAddr`       | 1.34     | Defines an address (`<host>:<port>`) the Prometheus metrics HTTP server should listen on. For information about configuration, see [Monitor GitLab Runner Operator](../monitoring/_index.md#monitor-operator-managed-gitlab-runners). |
 | `sentryDsn`        | 1.34     | Enables tracking of all system level errors to Sentry. |
 | `connectionMaxAge` | 1.34     | The maximum duration a TLS keepalive connection to the GitLab server should remain open before reconnecting. The default value is `15m` for 15 minutes. If set to `0` or lower, the connection persists as long as possible. |
+| `podSpec`          | 1.23     | List of patches to apply to the GitLab Runner pod (template). For more information, see [Patching the runner pod template](#patching-the-runner-pod-template). |
+| `deploymentSpec`   | 1.40     | List of patches to apply to the GitLab Runner deployment. For more information, see [Patching the runner deployment template](#patching-the-runner-deployment-template). |
 
 ## Cache properties
 
@@ -336,11 +338,8 @@ Read more about security context constraints in [Red Hat Container Platform docu
 
 #### Run as `anyuid` security context constraints
 
-{{< alert type="warning" >}}
-
-Running jobs as root or writing to root filesystems can expose your system to security risks.
-
-{{< /alert >}}
+> [!warning]
+> Running jobs as root or writing to root filesystems can expose your system to security risks.
 
 To run a CI/CD job as the root user or write to root filesystems,
 set the `anyuid` security context constraints on the `gitlab-runner-app-sa` service account.
@@ -405,9 +404,7 @@ fatal: detected dubious ownership in repository at '/builds/gitlab-org/gitlab-ru
 
 This error indicates that the repository was cloned by user ID `1001` (helper container), but a different user ID in the build container is attempting to access it.
 
-**Solution**
-
-Configure your build container's security context to match the helper container's user ID and group ID:
+Solution: configure your build container's security context to match the helper container's user ID and group ID:
 
 ```toml
 [runners.kubernetes.build_container_security_context]
@@ -415,7 +412,7 @@ run_as_user = 1001
 run_as_group = 1001
 ```
 
-**Additional notes***
+Additional notes:
 
 - These settings ensure consistent file ownership between the container that clones the repository and the container that builds it.
 - If you've customized your helper image with different user ID or group IDs, adjust these values accordingly.
@@ -464,25 +461,22 @@ For more information, see the [Red Hat documentation](https://access.redhat.com/
 
 ### Using FIPS Compliant GitLab Runner
 
-{{< alert type="note" >}}
+> [!note]
+> For Operator, you can change only the helper image. You can't change the GitLab Runner image yet.
+> [Issue 28814](https://gitlab.com/gitlab-org/gitlab-runner/-/issues/28814) tracks this feature.
 
-For Operator, you can change only the helper image. You can't change the GitLab Runner image yet.
-[Issue 28814](https://gitlab.com/gitlab-org/gitlab-runner/-/issues/28814) tracks this feature.
-
-{{< /alert >}}
-
-To use a [FIPS compliant GitLab Runner helper](../install/_index.md#fips-compliant-gitlab-runner), change the helper image as follows:
+To use a [FIPS compliant GitLab Runner helper](../install/requirements.md#fips-compliant-gitlab-runner), change the helper image as follows:
 
 ```yaml
 apiVersion: apps.gitlab.com/v1beta2
 kind: Runner
 metadata:
- name: dev
+  name: dev
 spec:
- gitlabUrl: https://gitlab.example.com
- token: gitlab-runner-secret
- helperImage: gitlab/gitlab-runner-helper:ubi-fips
- concurrent: 2
+  gitlabUrl: https://gitlab.example.com
+  token: gitlab-runner-secret
+  helperImage: gitlab/gitlab-runner-helper:ubi-fips
+  concurrent: 2
 ```
 
 #### Register GitLab Runner by using a self-signed certificate
@@ -512,7 +506,7 @@ oc create secret generic mySecret --from-file=tls.crt=myCert.pem -o yaml
 #### Register GitLab Runner with an external URL that points to an IP address
 
 If the runner cannot match the self-signed certificate with the hostname, you might get an error message.
-This issue occurs when you configure GitLab Self-Managed to use an IP address (like ###.##.##.##) instead of a hostname:
+This issue occurs when you configure GitLab Self-Managed to use an IP address (like `###.##.##.##`) instead of a hostname:
 
 ```shell
 [31;1mERROR: Registering runner... failed               [0;m  [31;1mrunner[0;m=A5abcdEF [31;1mstatus[0;m=couldn't execute POST against https://###.##.##.##/api/v4/runners:
@@ -529,7 +523,7 @@ To fix this issue:
 
    [ v3_ca ]
    subjectAltName=IP:169.57.64.36 <---- Add this line. 169.57.64.36 is your GitLab server IP.
-    ```
+   ```
 
 1. Then re-generate a self-signed CA with the commands below:
 
@@ -541,3 +535,113 @@ To fix this issue:
    ```
 
 1. Use this new certificate to generate a new secret.
+
+## Patch structure
+
+Each specification patch consists of the following properties:
+
+| Setting     | Description |
+|-------------|-------------|
+| `name`      | Name of the custom specification patch. |
+| `patchFile` | Path to the file that defines the changes to apply to the final specification before it is generated. The file must be a JSON or YAML file. |
+| `patch`     | A JSON or YAML format string that describes the changes to apply to the final specification before it is generated. |
+| `patchType` | The strategy used to apply the specified changes to the specification. The accepted values are `merge`, `json`, and `strategic` (default). |
+
+You cannot set both `patchFile` and `patch` in the same specification configuration.
+
+## Patching the runner pod template
+
+[Pod specification](https://kubernetes.io/docs/reference/kubernetes-api/workload-resources/pod-template-v1/#PodTemplateSpec)
+patching lets you customize how GitLab Runner is deployed by applying patches to the operator-generated Kubernetes deployment.
+Patches are applied to the pod template's specification (`deployment.spec.template.spec`).
+
+You can control pod-level settings such as:
+
+- Resource requests and limits
+- Security contexts
+- Volume mounts and volumes
+- Environment variables
+- Node selectors and affinity rules
+- Tolerations
+- Hostname and DNS configuration
+
+## Patching the runner deployment template
+
+[Deployment specification](https://kubernetes.io/docs/reference/kubernetes-api/workload-resources/deployment-v1/#Deployment)
+patching lets you customize how GitLab Runner is deployed by applying patches to the operator-generated Kubernetes deployment.
+Patches are applied to the deployment specification (`deployment.spec`).
+
+You can control deployment-level settings such as:
+
+- Replica count
+- Deployment strategy (RollingUpdate, Recreate)
+- Revision history limits
+- Progress deadline seconds
+- Labels and annotations
+
+## Patch order
+
+Deployment specification patches are applied before pod specification patches. This means that if both deployment and pod specifications modify the same field, the pod specification takes precedence.
+
+## Examples
+
+### Pod specification patching example
+
+```yaml
+apiVersion: apps.gitlab.com/v1beta2
+kind: Runner
+metadata:
+  name: dev
+spec:
+  gitlabUrl: https://gitlab.example.com
+  token: gitlab-runner-secret
+  podSpec:
+    - name: "set-hostname"
+      patch: |
+        hostname: "custom-hostname"
+      patchType: "merge"
+    - name: "add-resource-requests"
+      patch: |
+        containers:
+        - name: build
+          resources:
+            requests:
+              cpu: "500m"
+              memory: "256Mi"
+      patchType: "strategic"
+```
+
+### Deployment specification patching example
+
+```yaml
+apiVersion: apps.gitlab.com/v1beta2
+kind: Runner
+metadata:
+  name: dev
+spec:
+  gitlabUrl: https://gitlab.example.com
+  token: gitlab-runner-secret
+  deploymentSpec:
+    - name: "set-replicas"
+      patch: |
+        replicas: 3
+      patchType: "strategic"
+    - name: "configure-strategy"
+      patch: |
+        strategy:
+          type: RollingUpdate
+          rollingUpdate:
+            maxUnavailable: 25%
+            maxSurge: 50%
+      patchType: "strategic"
+    - name: "set-revision-history"
+      patch: |
+        [{"op": "add", "path": "/revisionHistoryLimit", "value": 10}]
+      patchType: "json"
+```
+
+## Best practices
+
+- Test patches in a non-production environment before applying them to production deployments.
+- Use deployment-level patches for settings that affect the deployment behavior rather than individual pod settings.
+- Remember that pod specification patches override deployment specification patches for conflicting fields.

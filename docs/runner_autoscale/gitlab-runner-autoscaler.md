@@ -1,7 +1,7 @@
 ---
 stage: Verify
-group: Runner
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments
+group: Runner Core
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
 title: GitLab Runner instance group autoscaler
 ---
 
@@ -29,18 +29,15 @@ Instance group autoscaling in GitLab Runner works as follows:
 
 ## Configure the runner manager
 
-You must [configure the runner manager](../runner_autoscale/_index.md#configure-the-runner-manager) to use the GitLab Runner instance group autoscaler.
+You must [configure the runner manager](_index.md#configure-the-runner-manager) to use the GitLab Runner instance group autoscaler.
 
 1. Create an instance to host the runner manager. This **must not** be a spot instance (AWS), or spot virtual machine (GCP or Azure).
 1. [Install GitLab Runner](../install/linux-repository.md) on the instance.
 1. Add the cloud provider credentials to the runner manager host machine.
 
-   {{< alert type="note" >}}
-
-   You can host the runner manager in a container.
-   For GitLab.com and GitLab Dedicated [hosted runners](https://docs.gitlab.com/ci/runners/), the runner manager is hosted on a virtual machine instance.
-
-   {{< /alert >}}
+   > [!note]
+   > You can host the runner manager in a container.
+   > For GitLab.com and GitLab Dedicated [hosted runners](https://docs.gitlab.com/ci/runners/), the runner manager is hosted on a virtual machine instance.
 
 ### Example credentials configuration for GitLab Runner instance group autoscaler
 

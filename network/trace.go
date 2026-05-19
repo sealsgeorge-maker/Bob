@@ -6,7 +6,10 @@ import (
 	"sync"
 	"time"
 
+	"github.com/sirupsen/logrus"
+
 	"gitlab.com/gitlab-org/gitlab-runner/common"
+	"gitlab.com/gitlab-org/gitlab-runner/common/spec"
 	"gitlab.com/gitlab-org/gitlab-runner/helpers/featureflags"
 	"gitlab.com/gitlab-org/gitlab-runner/helpers/retry"
 	"gitlab.com/gitlab-org/gitlab-runner/helpers/trace"
@@ -18,6 +21,7 @@ var (
 )
 
 type clientJobTrace struct {
+	log            logrus.FieldLogger
 	client         common.Network
 	config         common.RunnerConfig
 	jobCredentials *common.JobCredentials
@@ -33,7 +37,7 @@ type clientJobTrace struct {
 	state    common.JobState
 	finished chan bool
 
-	failureReason                common.JobFailureReason
+	failureReason                spec.JobFailureReason
 	supportedFailureReasonMapper common.SupportedFailureReasonMapper
 
 	sentTrace int
@@ -50,6 +54,8 @@ type clientJobTrace struct {
 	finalUpdateRetryLimit int
 }
 
+// Success marks the job as Success and cleans up the trace. Either Success, Fail or Finish must be called
+// and only once.
 func (c *clientJobTrace) Success() error {
 	return c.complete(nil, common.JobFailureData{})
 }
@@ -69,9 +75,11 @@ func (c *clientJobTrace) complete(err error, failureData common.JobFailureData) 
 	}
 
 	c.lock.Unlock()
-	return c.finish()
+	return c.finishWithFinalUpdate()
 }
 
+// Fail marks the job as a Failure and cleans up the trace. Either Success, Fail or Finish must be called
+// and only once.
 func (c *clientJobTrace) Fail(err error, failureData common.JobFailureData) error {
 	return c.complete(err, failureData)
 }
@@ -161,11 +169,11 @@ func (c *clientJobTrace) setFailure(data common.JobFailureData) {
 	c.failureReason = c.ensureSupportedFailureReason(data.Reason)
 
 	if c.failuresCollector != nil {
-		c.failuresCollector.RecordFailure(c.ensureNonEmptyFailureReason(data.Reason), c.config.ShortDescription())
+		c.failuresCollector.RecordFailure(c.ensureNonEmptyFailureReason(data.Reason), c.config, data.Mode)
 	}
 }
 
-func (c *clientJobTrace) ensureSupportedFailureReason(reason common.JobFailureReason) common.JobFailureReason {
+func (c *clientJobTrace) ensureSupportedFailureReason(reason spec.JobFailureReason) spec.JobFailureReason {
 	if c.supportedFailureReasonMapper == nil {
 		return reason
 	}
@@ -173,7 +181,7 @@ func (c *clientJobTrace) ensureSupportedFailureReason(reason common.JobFailureRe
 	return c.supportedFailureReasonMapper.Map(reason)
 }
 
-func (c *clientJobTrace) ensureNonEmptyFailureReason(reason common.JobFailureReason) common.JobFailureReason {
+func (c *clientJobTrace) ensureNonEmptyFailureReason(reason spec.JobFailureReason) spec.JobFailureReason {
 	// No specific reason means it's a script failure
 	// (or Runner doesn't yet detect that it's something else)
 	if reason == "" {
@@ -242,7 +250,15 @@ func (c *clientJobTrace) finalUpdate() error {
 	}
 }
 
-func (c *clientJobTrace) finish() error {
+// Finish cleans up the trace without sending updates. Either Success, Fail or Finish must be called
+// and only once.
+func (c *clientJobTrace) Finish() {
+	c.buffer.Finish()
+	c.finished <- true
+	c.buffer.Close()
+}
+
+func (c *clientJobTrace) finishWithFinalUpdate() error {
 	c.buffer.Finish()
 	c.finished <- true
 	err := retry.NewNoValue(
@@ -301,6 +317,16 @@ func (c *clientJobTrace) sendPatch() common.PatchTraceResult {
 	c.lock.RUnlock()
 
 	if err != nil {
+		fields := make(logrus.Fields)
+		var eerr *trace.ErrInvalidOffset
+		if errors.As(err, &eerr) {
+			fields["offset"] = eerr.Offset
+			fields["written"] = eerr.Written
+			fields["n_value"] = eerr.N
+		}
+
+		c.log.WithError(err).WithFields(fields).Error("Failed to read trace buffer bytes")
+
 		return common.PatchTraceResult{State: common.PatchFailed}
 	}
 
@@ -402,11 +428,12 @@ func (c *clientJobTrace) sendUpdate() common.UpdateState {
 
 	c.setUpdateInterval(result.NewUpdateInterval)
 
-	if result.State == common.UpdateSucceeded {
+	switch result.State {
+	case common.UpdateSucceeded:
 		c.lock.Lock()
 		c.sentTime = time.Now()
 		c.lock.Unlock()
-	} else if result.State == common.UpdateTraceValidationFailed {
+	case common.UpdateTraceValidationFailed:
 		c.lock.Lock()
 		c.sentTime = time.Now()
 		c.sentTrace = 0
@@ -456,6 +483,7 @@ func newJobTrace(
 	client common.Network,
 	config common.RunnerConfig,
 	jobCredentials *common.JobCredentials,
+	log logrus.FieldLogger,
 ) (*clientJobTrace, error) {
 	buffer, err := trace.New()
 	if err != nil {
@@ -463,6 +491,7 @@ func newJobTrace(
 	}
 
 	return &clientJobTrace{
+		log:                   log,
 		client:                client,
 		config:                config,
 		buffer:                buffer,

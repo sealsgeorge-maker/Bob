@@ -13,6 +13,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"gitlab.com/gitlab-org/gitlab-runner/common"
+	"gitlab.com/gitlab-org/gitlab-runner/common/spec"
 	"gitlab.com/gitlab-org/gitlab-runner/executors/docker/internal/labels"
 	"gitlab.com/gitlab-org/gitlab-runner/executors/docker/internal/networks"
 	"gitlab.com/gitlab-org/gitlab-runner/helpers"
@@ -37,9 +38,9 @@ func TestCreateNetworkLabels(t *testing.T) {
 		Runner: &common.RunnerConfig{
 			RunnerCredentials: common.RunnerCredentials{Token: "test-token"},
 		},
-		JobResponse: successfulJobResponse,
+		Job: successfulJobResponse,
 	}
-	build.Variables = common.JobVariables{
+	build.Variables = spec.Variables{
 		{Key: featureflags.NetworkPerBuild, Value: "true"},
 		{Key: "CI_PIPELINE_ID", Value: "1"},
 	}
@@ -52,22 +53,24 @@ func TestCreateNetworkLabels(t *testing.T) {
 
 	networkMode, err := manager.Create(ctx, "", false)
 	assert.NoError(t, err)
-	assert.Equal(t, container.NetworkMode("runner-test-tok-0-0-0"), networkMode)
+	assert.Equal(t, container.NetworkMode("runner-test-toke-0-0-0"), networkMode)
 
 	network, err := manager.Inspect(ctx)
 	assert.NoError(t, err)
 	assert.Equal(t, map[string]string{
-		"com.gitlab.gitlab-runner.job.before_sha":  "1ea27a9695f80d7816d9e8ce025d9b2df83d0dd7",
-		"com.gitlab.gitlab-runner.job.id":          "0",
-		"com.gitlab.gitlab-runner.job.url":         "https://gitlab.example.com/namespace/project/-/jobs/0",
-		"com.gitlab.gitlab-runner.job.ref":         "main",
-		"com.gitlab.gitlab-runner.job.sha":         "69b18e5ed3610cf646119c3e38f462c64ec462b7",
-		"com.gitlab.gitlab-runner.job.timeout":     "2h0m0s",
-		"com.gitlab.gitlab-runner.managed":         "true",
-		"com.gitlab.gitlab-runner.pipeline.id":     "1",
-		"com.gitlab.gitlab-runner.project.id":      "0",
-		"com.gitlab.gitlab-runner.runner.id":       "test-tok",
-		"com.gitlab.gitlab-runner.runner.local_id": "0",
+		"com.gitlab.gitlab-runner.job.before_sha":    "1ea27a9695f80d7816d9e8ce025d9b2df83d0dd7",
+		"com.gitlab.gitlab-runner.job.id":            "0",
+		"com.gitlab.gitlab-runner.job.url":           "https://gitlab.example.com/namespace/project/-/jobs/0",
+		"com.gitlab.gitlab-runner.job.ref":           "main",
+		"com.gitlab.gitlab-runner.job.sha":           "69b18e5ed3610cf646119c3e38f462c64ec462b7",
+		"com.gitlab.gitlab-runner.job.timeout":       "2h0m0s",
+		"com.gitlab.gitlab-runner.managed":           "true",
+		"com.gitlab.gitlab-runner.pipeline.id":       "1",
+		"com.gitlab.gitlab-runner.project.id":        "0",
+		"com.gitlab.gitlab-runner.project.runner_id": "0",
+		"com.gitlab.gitlab-runner.runner.id":         "test-toke",
+		"com.gitlab.gitlab-runner.runner.local_id":   "0",
+		"com.gitlab.gitlab-runner.runner.system_id":  "",
 	}, network.Labels)
 
 	err = manager.Cleanup(ctx)

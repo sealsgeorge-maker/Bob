@@ -1,7 +1,8 @@
 ---
 stage: Verify
-group: Runner
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments
+group: Runner Core
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+description: Install GitLab Runner from a GitLab repository using your package manager.
 title: Install GitLab Runner using the official GitLab repositories
 ---
 
@@ -16,39 +17,37 @@ To install GitLab Runner, you can use a package from [the GitLab repository](htt
 
 ## Supported distributions
 
-GitLab provides packages for the following supported versions of Linux distributions with [Packagecloud](https://packages.gitlab.com/runner/gitlab-runner/). New runner `deb` or `rpm` packages for new OS distribution releases are added automatically when supported by Packagecloud.
+GitLab provides packages for the following supported versions of Linux distributions. New runner `deb` or `rpm` packages for new OS distribution releases are added automatically when supported by our package hosting system.
 
 <!-- supported_os_versions_list_start -->
+
 ### Deb-based Distributions
 
 | Distribution | Supported Versions |
 |--------------|--------------------|
-| Debian       | 14 Forky, 13 Trixie, 12 Bookworm, 11 Bullseye |
-| LinuxMint    | 22.1 Xia, 22 Wilma, 21.3 Virginia, 21.2 Victoria, 21.1 Vera, 21 Vanessa, 20.3 Una, 20.2 Uma, 20.1 Ulyssa, 20 Ulyana |
-| Raspbian     | 14 Forky, 13 Trixie, 12 Bookworm, 11 Bullseye |
-| Ubuntu       | 24.10 Oracular Oriole, 24.04 Lts Noble Numbat, 22.04 Jammy Jellyfish, 20.04 Focal Fossa, 18.04 Lts Bionic Beaver, 16.04 Lts Xenial Xerus |
+| Debian | Duke, Forky, Trixie, Bookworm, Bullseye |
+| LinuxMint | Xia, Wilma, Virginia, Victoria, Vera, Vanessa |
+| Raspbian | Duke, Forky, Trixie, Bookworm, Bullseye |
+| Ubuntu | Questing, Noble, Jammy, Focal, Bionic |
 
 ### Rpm-based Distributions
 
-| Distribution                 | Supported Versions |
-|------------------------------|--------------------|
-| Amazon Linux                 | 2025, 2023, 2022, 2 |
-| Red Hat Enterprise Linux     | 9, 8, 7            |
-| Fedora                       | 43, 42, 41, 40     |
-| Oracle Linux                 | 9, 8, 7, 6         |
-| openSUSE                     | 16.0, 15.6, 15.5, 15.4, 15.3, 15.2, 15.1, 15.0 |
-| SUSE Linux Enterprise Server | 15.6, 15.5, 15.4, 15.3, 15.2, 12.5 |
+| Distribution | Supported Versions |
+|--------------|--------------------|
+| Amazon Linux | 2025, 2023, 2 |
+| Red Hat Enterprise Linux | 10, 9, 8, 7 |
+| Fedora | 43, 42 |
+| Oracle Linux | 10, 9, 8, 7 |
+| openSUSE | 16.0, 15.6 |
+| SUSE Linux Enterprise Server | 15.7, 15.6, 15.5, 15.4, 12.5 |
 
 <!-- supported_os_versions_list_end -->
 
 Depending on your setup, other Debian or RPM based distributions may also be supported. This refers to distributions that are derivative of a supported GitLab Runner distribution and that have compatible package repositories. For example, Deepin is a Debian derivative. So, the runner `deb` package should install and run on Deepin. You may also be able to [install GitLab Runner as a binary](linux-manually.md#using-binary-file)
 on other Linux distributions.
 
-{{< alert type="note" >}}
-
-Packages for distributions that are not on the list are not available from our package repository. You can [install](linux-manually.md#using-debrpm-package) them manually by downloading the RPM or DEB package from our S3 bucket.
-
-{{< /alert >}}
+> [!note]
+> Packages for distributions that are not on the list are not available from our package repository. You can [install](linux-manually.md#using-debrpm-package) them manually by downloading the RPM or DEB package from our S3 bucket.
 
 ## Install GitLab Runner
 
@@ -60,31 +59,56 @@ To install GitLab Runner:
 
    {{< tab title="Debian/Ubuntu/Mint" >}}
 
-   ```shell
-   curl -L "https://packages.gitlab.com/install/repositories/runner/gitlab-runner/script.deb.sh" | sudo bash
-   ```
+   1. Download the repository configuration script:
+
+      ```shell
+      curl -L "https://packages.gitlab.com/install/repositories/runner/gitlab-runner/script.deb.sh" -o script.deb.sh
+      ```
+
+   1. Inspect the script before running it:
+
+      ```shell
+      less script.deb.sh
+      ```
+
+   1. Run the script:
+
+      ```shell
+      sudo bash script.deb.sh
+      ```
 
    {{< /tab >}}
 
    {{< tab title="RHEL/CentOS/Fedora/Amazon Linux" >}}
 
-   ```shell
-   curl -L "https://packages.gitlab.com/install/repositories/runner/gitlab-runner/script.rpm.sh" | sudo bash
-   ```
+   1. Download the repository configuration script:
 
-      {{< /tab >}}
+      ```shell
+      curl -L "https://packages.gitlab.com/install/repositories/runner/gitlab-runner/script.rpm.sh" -o script.rpm.sh
+      ```
+
+   1. Inspect the script before running it:
+
+      ```shell
+      less script.rpm.sh
+      ```
+
+   1. Run the script:
+
+      ```shell
+      sudo bash script.rpm.sh
+      ```
+
+   {{< /tab >}}
 
    {{< /tabs >}}
 
 1. Install the latest version of GitLab Runner, or skip to the next step to
    install a specific version:
 
-   {{< alert type="note" >}}
-
-The `skel` directory usage is disabled by default to prevent
-   [`No such file or directory` job failures](#error-no-such-file-or-directory-job-failures).
-
-   {{< /alert >}}
+   > [!note]
+   > The `skel` directory usage is disabled by default to prevent
+   > [`No such file or directory` job failures](#error-no-such-file-or-directory-job-failures).
 
    {{< tabs >}}
 
@@ -110,13 +134,10 @@ The `skel` directory usage is disabled by default to prevent
 
    {{< /tabs >}}
 
-   {{< alert type="note" >}}
-
-A FIPS 140-2 compliant version of GitLab Runner is
-   available for RHEL distributions. You can install this version by using
-   `gitlab-runner-fips` as the package name, instead of `gitlab-runner`.
-
-   {{< /alert >}}
+   > [!note]
+   > A FIPS 140-2 compliant version of GitLab Runner is
+   > available for RHEL distributions. You can install this version by using
+   > `gitlab-runner-fips` as the package name, instead of `gitlab-runner`.
 
 1. To install a specific version of GitLab Runner:
 
@@ -124,13 +145,10 @@ A FIPS 140-2 compliant version of GitLab Runner is
 
    {{< tab title="Debian/Ubuntu/Mint" >}}
 
-   {{< alert type="note" >}}
-
-As of `gitlab-runner` version `v17.7.1`, when you install a specific version of `gitlab-runner` that is not the latest
-   version, you must explicitly install the required `gitlab-runner-helper-packages` for that version. This requirement
-   exists due to an `apt`/`apt-get` limitation.
-
-   {{< /alert >}}
+   > [!note]
+   > As of `gitlab-runner` version `v17.7.1`, when you install a specific version of `gitlab-runner` that is not the latest
+   > version, you must explicitly install the required `gitlab-runner-helper-packages` for that version. This requirement
+   > exists due to an `apt`/`apt-get` limitation.
 
    ```shell
    apt-cache madison gitlab-runner
@@ -141,12 +159,12 @@ As of `gitlab-runner` version `v17.7.1`, when you install a specific version of 
    `gitlab-runner-helper-images`, you might encounter the following error:
 
    ```shell
-    sudo apt install gitlab-runner=17.7.1-1
-    ...
-    The following packages have unmet dependencies:
-     gitlab-runner : Depends: gitlab-runner-helper-images (= 17.7.1-1) but 17.8.3-1 is to be installed
-    E: Unable to correct problems, you have held broken packages.
-    ```
+   sudo apt install gitlab-runner=17.7.1-1
+   ...
+   The following packages have unmet dependencies:
+    gitlab-runner : Depends: gitlab-runner-helper-images (= 17.7.1-1) but 17.8.3-1 is to be installed
+   E: Unable to correct problems, you have held broken packages.
+   ```
 
    {{< /tab >}}
 
@@ -167,6 +185,38 @@ After completing the above steps, a runner can be started and can be used with y
 
 Make sure that you read the [FAQ](../faq/_index.md) section which describes
 some of the most common problems with GitLab Runner.
+
+## Helper images package
+
+The `gitlab-runner-helper-images` package contains pre-built helper container images that GitLab Runner uses during job execution.
+These images provide the necessary tools and utilities to clone repositories, upload artifacts, and manage caches.
+
+The `gitlab-runner-helper-images` package includes helper images for the following operating systems and architectures:
+
+Alpine-based images (latest):
+
+- `alpine-arm`
+- `alpine-arm64`
+- `alpine-riscv64`
+- `alpine-s390x`
+- `alpine-x86_64`
+- `alpine-x86_64-pwsh`
+
+Ubuntu-based images (24.04):
+
+- `ubuntu-arm`
+- `ubuntu-arm64`
+- `ubuntu-ppc64le`
+- `ubuntu-s390x`
+- `ubuntu-x86_64`
+- `ubuntu-x86_64-pwsh`
+
+### Automatic helper image download
+
+If a helper image for a specific operating system and architecture combination is not available on the host system,
+GitLab Runner automatically downloads the required image when needed. Manual installation is not required for architectures
+that are not included in the `gitlab-runner-helper-images package`. This automatic download ensures that the runner can support
+additional architectures (such as `loong64`) without requiring manual intervention or separate package installations.
 
 ## Upgrade GitLab Runner
 
@@ -218,9 +268,9 @@ on first installation done with the instructions above. For key updates in the f
 existing users need to manually download and install the new keys.
 
 We use one key for all our projects hosted under <https://packages.gitlab.com>. You can find
-the details about the key used in the [Linux package documentation](https://docs.gitlab.com/omnibus/update/package_signatures/#package-repository-metadata-signing-keys).
+the details about the key used in the [Linux package documentation](https://docs.gitlab.com/omnibus/update/package_signatures/#package-repository-metadata-signing-key).
 This documentation page lists also
-[all keys used in the past](https://docs.gitlab.com/omnibus/update/package_signatures/#previous-keys).
+[all keys used in the past](https://docs.gitlab.com/omnibus/update/package_signatures/#previous-package-signing-keys).
 
 ### Package signing
 
@@ -253,7 +303,7 @@ The GitLab Runner differences are:
 - The repository file for RPM-based distributions is named `/etc/yum.repos.d/runner_gitlab-runner.repo`
   (for the stable release) or `/etc/yum.repos.d/runner_unstable.repo` (for the unstable releases).
 - The [package signing public key](#current-gpg-public-key) can be imported from
-  `https://packages.gitlab.com/runner/gitlab-runner/gpgkey/runner-gitlab-runner-49F16C5CC3A0F81F.pub.gpg`.
+  `https://packages.gitlab.com/gpgkey/runner/49F16C5CC3A0F81F.pub.gpg`.
 
 #### Debian-based distributions
 
@@ -272,7 +322,7 @@ To verify a `deb` package:
 1. Download and import the [package signing public key](#current-gpg-public-key):
 
    ```shell
-   curl -JLO "https://packages.gitlab.com/runner/gitlab-runner/gpgkey/runner-gitlab-runner-49F16C5CC3A0F81F.pub.gpg"
+   curl -JLO "https://packages.gitlab.com/gpgkey/runner/49F16C5CC3A0F81F.pub.gpg"
    gpg --import runner-gitlab-runner-49F16C5CC3A0F81F.pub.gpg
    ```
 
@@ -313,12 +363,9 @@ Download the current public GPG key used for package signing from
 | Fingerprint   | `931D A69C FA3A FEBB C97D  AA8C 6C57 C29C 6BA7 5A4E` |
 | Expiry        | `2026-04-28` |
 
-{{< alert type="note" >}}
-
-The same key is used by the GitLab Runner project to sign `release.sha256` files for the S3 releases
-available in the `<https://gitlab-runner-downloads.s3.dualstack.us-east-1.amazonaws.com>` bucket.
-
-{{< /alert >}}
+> [!note]
+> The same key is used by the GitLab Runner project to sign `release.sha256` files for the S3 releases
+> available in the `<https://gitlab-runner-downloads.s3.dualstack.us-east-1.amazonaws.com>` bucket.
 
 #### Previous GPG public keys
 
@@ -340,7 +387,7 @@ Here are some tips on troubleshooting and resolving issues when installing GitLa
 
 ### Error: `No such file or directory` job failures
 
-Sometimes the default [skeleton (`skel`) directory](https://www.thegeekdiary.com/understanding-the-etc-skel-directory-in-linux/)
+Sometimes the default skeleton (`skel`) directory
 causes issues for GitLab Runner, and it fails to run a job.
 See [issue 4449](https://gitlab.com/gitlab-org/gitlab-runner/-/issues/4449) and
 [issue 1379](https://gitlab.com/gitlab-org/gitlab-runner/-/issues/1379).

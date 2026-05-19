@@ -2,6 +2,8 @@ accessor
 accessors
 ACLs
 Adafruit
+agentic
+Agentic
 Airbnb
 Airtable
 Akismet
@@ -104,6 +106,7 @@ Bootsnap
 bot
 bot's
 Bottlerocket
+Brevo
 browsable
 bugfix
 bugfixed
@@ -114,6 +117,7 @@ Buildah
 Buildkite
 buildpack
 buildpacks
+Buildx
 bundler
 bundlers
 burndown
@@ -135,6 +139,7 @@ captcha
 CAPTCHAs
 Capybara
 Casdoor
+Ccache
 CDNs
 CE
 CentOS
@@ -172,11 +177,15 @@ CMKs
 CNAs
 CNs
 Cobertura
+CocoaPods
+Codeberg
 Codeception
 Codecov
+codemods
 codenames
 Codepen
 CodeSandbox
+Codestral
 Codey
 Cognito
 Coinbase
@@ -195,6 +204,7 @@ Conda
 config
 Configs
 Consul
+containerd
 Contentful
 Corosync
 corpuses
@@ -311,6 +321,7 @@ dogfooding
 dogfoods
 DOMPurify
 dotenv
+dotfiles
 doublestar
 downvoted
 downvotes
@@ -413,6 +424,7 @@ gitlabsos
 Gitleaks
 Gitpod
 Gitter
+glab
 GLab
 globals
 globbing
@@ -433,6 +445,7 @@ Gradle
 Grafana
 Grafonnet
 gravatar
+Grayson
 Grype
 GUIs
 Gzip
@@ -445,6 +458,7 @@ hardcoded
 hardcodes
 HashiCorp
 Haswell
+Heartbleed
 heatmap
 heatmaps
 Helm
@@ -471,12 +485,14 @@ iCalendar
 iCloud
 IDE's
 idempotence
+idempotency
 IDEs
 idmapper
 Iglu
 IIFEs
 Immer
 inclusivity
+inferencing
 inflector
 inflectors
 Ingress
@@ -502,6 +518,7 @@ Javafuzz
 JavaScript
 Jenkins
 Jenkinsfile
+JFrog
 Jira
 Jitsu
 jq
@@ -543,18 +560,23 @@ Kroki
 kubeconfig
 Kubecost
 kubectl
+Kubelet
 Kubernetes
 Kubesec
 Kucoin
 Kustomization
 Kustomize
 kwargs
+LangChain
+LangGraph
+LangSmith
 Laravel
 LaunchDarkly
 ldapsearch
 Lefthook
 Leiningen
 Lemmy
+Libbehave
 libFuzzer
 Libgcrypt
 Libravatar
@@ -600,6 +622,7 @@ Mattermost
 mbox
 mebibyte
 mebibytes
+megarepo
 memoization
 memoize
 memoized
@@ -629,6 +652,7 @@ mitmproxy
 mixin
 mixins
 MLflow
+MLOps
 Mmap
 mockup
 mockups
@@ -668,6 +692,7 @@ NuGet
 nullability
 nullable
 Nurtch
+NVIDIA
 NVMe
 nyc
 OAuth
@@ -679,8 +704,10 @@ offboards
 OIDs
 OKRs
 Okta
+Ollama
 OLM
 OmniAuth
+Ona
 onboarding
 OpenID
 OpenShift
@@ -694,7 +721,6 @@ OSs
 OTel
 outdent
 Overcommit
-Packagecloud
 Packagist
 packfile
 packfiles
@@ -729,6 +755,7 @@ Pipfile
 Pipfiles
 Piwik
 plaintext
+pnpm
 podman
 Poedit
 polyfill
@@ -764,6 +791,7 @@ prepopulate
 prepopulated
 presentationals
 Prettifier
+Prioritizer
 Pritaly
 Priyanka
 profiler
@@ -777,11 +805,13 @@ proxyable
 proxying
 pseudocode
 pseudonymization
+pseudonymize
 pseudonymized
 pseudonymizer
 Pulumi
 Puma
 Pumble
+Pydantic
 Pylint
 PyPI
 pytest
@@ -925,6 +955,7 @@ SFCs
 sharded
 sharding
 SHAs
+Shellshock
 shfmt
 Shippo
 Shopify
@@ -1042,11 +1073,13 @@ syslog
 systemd
 tablespace
 tablespaces
+Tailscale
 Tamland
 tanuki
 taskscaler
 tcpdump
 teardown
+Telesign
 templated
 Thanos
 thoughtbot
@@ -1072,6 +1105,7 @@ toolkits
 toolset
 tooltip
 tooltips
+Traefik
 transactionally
 transpile
 transpiled
@@ -1196,8 +1230,10 @@ unstashing
 unsynced
 unsynchronized
 untarred
+untrack
 untracked
 untrusted
+unvalidated
 unverified
 unverifies
 unverify

@@ -1,7 +1,7 @@
 ---
 stage: Verify
-group: Runner
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments
+group: Runner Core
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
 title: The Shell executor
 ---
 
@@ -12,17 +12,22 @@ title: The Shell executor
 
 {{< /details >}}
 
-You can use the Shell executor to execute builds
-locally on the machine where GitLab Runner is installed. It supports all systems on
-which the Runner can be installed. That means that it's possible to use scripts
-generated for Bash, PowerShell Core, Windows PowerShell, and Windows Batch (deprecated).
+> [!note]
+> This executor is in maintenance mode. It receives critical security updates but no new features are planned.
+> For new projects, consider using one of the [actively developed executors](_index.md#selecting-the-executor).
 
-{{< alert type="note" >}}
+The Shell executor is the simplest executor configuration for GitLab Runner. It executes
+builds locally on the machine where GitLab Runner is installed, so all dependencies must
+be installed on the same machine. It supports all systems on which the Runner can be
+installed. That means that it's possible to use scripts generated for Bash, PowerShell
+Core, Windows PowerShell, and Windows Batch (deprecated).
 
-Ensure you meet [common prerequisites](_index.md#prerequisites-for-non-docker-executors)
-on the machine where GitLab Runner uses the shell executor.
+While ideal for builds with minimal dependencies, the Shell executor provides limited
+isolation between jobs.
 
-{{< /alert >}}
+> [!note]
+> Ensure you meet [common prerequisites](_index.md#git-requirements-for-non-docker-executors)
+> on the machine where GitLab Runner uses the shell executor.
 
 ## Run scripts as a privileged user
 
@@ -41,9 +46,8 @@ Where:
   `gitlab-runner run` command or the current directory where the Runner is
   running
 - `<short-token>` is a shortened version of the Runner's token (first 8 letters)
-- `<concurrent-id>` is a unique number, identifying the local job ID on the
-  particular Runner in context of the project (accessible through the
-  `CI_CONCURRENT_PROJECT_ID` [pre-defined variable](https://docs.gitlab.com/ci/variables/predefined_variables/))
+- `<concurrent-id>` is the index of the runner from the list of all runners that run a build for the same project concurrently (accessible through the
+  `CI_CONCURRENT_PROJECT_ID` [pre-defined variable](https://docs.gitlab.com/ci/variables/predefined_variables/)).
 - `<namespace>` is the namespace where the project is stored on GitLab
 - `<project-name>` is the name of the project as it is stored on GitLab
 

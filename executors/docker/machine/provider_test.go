@@ -3,6 +3,7 @@
 package machine
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"strings"
@@ -16,7 +17,13 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"gitlab.com/gitlab-org/gitlab-runner/common"
+	docker_executor "gitlab.com/gitlab-org/gitlab-runner/executors/docker"
 	"gitlab.com/gitlab-org/gitlab-runner/helpers/docker"
+)
+
+var (
+	_ common.ExecutorProvider        = (*machineProvider)(nil)
+	_ common.ManagedExecutorProvider = (*machineProvider)(nil)
 )
 
 var machineDefaultConfig = &common.RunnerConfig{
@@ -95,7 +102,7 @@ type testMachine struct {
 	mutex sync.Mutex
 }
 
-func (m *testMachine) Create(driver, name string, opts ...string) error {
+func (m *testMachine) Create(ctx context.Context, driver, name string, opts ...string) error {
 	m.mutex.Lock()
 	defer m.mutex.Unlock()
 
@@ -113,7 +120,7 @@ func (m *testMachine) Create(driver, name string, opts ...string) error {
 	return nil
 }
 
-func (m *testMachine) Provision(name string) error {
+func (m *testMachine) Provision(ctx context.Context, name string) error {
 	m.mutex.Lock()
 	defer m.mutex.Unlock()
 
@@ -124,13 +131,13 @@ func (m *testMachine) Provision(name string) error {
 	return nil
 }
 
-func (m *testMachine) Stop(name string, timeout time.Duration) error {
+func (m *testMachine) Stop(ctx context.Context, name string) error {
 	m.Stopped <- true
 
 	return nil
 }
 
-func (m *testMachine) Remove(name string) error {
+func (m *testMachine) Remove(ctx context.Context, name string) error {
 	m.mutex.Lock()
 	defer m.mutex.Unlock()
 
@@ -149,7 +156,11 @@ func (m *testMachine) Remove(name string) error {
 	return nil
 }
 
-func (m *testMachine) Exist(name string) bool {
+func (m *testMachine) ForceRemove(ctx context.Context, name string) error {
+	return m.Remove(ctx, name)
+}
+
+func (m *testMachine) Exist(ctx context.Context, name string) bool {
 	m.mutex.Lock()
 	defer m.mutex.Unlock()
 
@@ -168,11 +179,11 @@ func (m *testMachine) List() (machines []string, err error) {
 	return m.machines, nil
 }
 
-func (m *testMachine) CanConnect(name string, skipCache bool) bool {
+func (m *testMachine) CanConnect(ctx context.Context, name string, skipCache bool) bool {
 	return !strings.Contains(name, "no-can-connect")
 }
 
-func (m *testMachine) Credentials(name string) (dc docker.Credentials, err error) {
+func (m *testMachine) Credentials(ctx context.Context, name string) (dc docker.Credentials, err error) {
 	if strings.Contains(name, "no-connect") {
 		err = errors.New("failed to connect")
 	}
@@ -244,7 +255,7 @@ func testMachineProvider(machine ...string) (*machineProvider, *testMachine) {
 		Removed:  make(chan bool, 10),
 		Stopped:  make(chan bool, 10),
 	}
-	p := newMachineProvider()
+	p := newMachineProvider(docker_executor.NewProvider())
 	p.machine = t
 	return p, t
 }
@@ -351,7 +362,7 @@ func TestMachineReuse(t *testing.T) {
 		},
 	}
 
-	p := newMachineProvider()
+	p := newMachineProvider(docker_executor.NewProvider())
 
 	machineMock := docker.NewMockMachine(t)
 	p.machine = machineMock
@@ -361,11 +372,11 @@ func TestMachineReuse(t *testing.T) {
 
 	var createdMachineDetails *machineDetails
 
-	machineMock.On("Create", mock.Anything, mock.Anything).
+	machineMock.On("Create", mock.Anything, mock.Anything, mock.Anything).
 		Return(nil).
 		Once()
 
-	machineMock.On("Create", mock.Anything, mock.Anything).
+	machineMock.On("Create", mock.Anything, mock.Anything, mock.Anything).
 		Run(func(args mock.Arguments) {
 			// Free the previously created machine after the useMachine call has already happened.
 			// The useMachine call tries to create a new machine at first because a free one doesn't exist
@@ -380,7 +391,7 @@ func TestMachineReuse(t *testing.T) {
 		Return(nil).
 		Once()
 
-	machineMock.On("CanConnect", mock.Anything, mock.Anything).
+	machineMock.On("CanConnect", mock.Anything, mock.Anything, mock.Anything).
 		Return(true).
 		Once()
 
@@ -409,7 +420,7 @@ func TestMachineReuseWithContention(t *testing.T) {
 		},
 	}
 
-	p := newMachineProvider()
+	p := newMachineProvider(docker_executor.NewProvider())
 
 	machineMock := docker.NewMockMachine(t)
 	p.machine = machineMock
@@ -418,9 +429,9 @@ func TestMachineReuseWithContention(t *testing.T) {
 	list := make([]string, 0)
 
 	listCall := machineMock.On("List").Return([]string{}, nil)
-	machineMock.On("Create", mock.Anything, mock.Anything).
+	machineMock.On("Create", mock.Anything, mock.Anything, mock.Anything).
 		Run(func(args mock.Arguments) {
-			name := args.String(1)
+			name := args.String(2)
 
 			listLock.Lock()
 			list = append(list, name)
@@ -431,7 +442,7 @@ func TestMachineReuseWithContention(t *testing.T) {
 		}).
 		Return(nil)
 
-	machineMock.On("CanConnect", mock.Anything, mock.Anything).
+	machineMock.On("CanConnect", mock.Anything, mock.Anything, mock.Anything).
 		Return(true).
 		Maybe()
 
@@ -505,7 +516,7 @@ func TestMachineAcquireGrowthCapacity(t *testing.T) {
 			var concurrentCalls, maxConcurrentCalls int32
 			var maxConcurrentCallsLock sync.Mutex
 
-			machineMock.On("Create", mock.Anything, mock.Anything).
+			machineMock.On("Create", mock.Anything, mock.Anything, mock.Anything).
 				Run(func(mock.Arguments) {
 					defer atomic.AddInt32(&concurrentCalls, -1)
 					cc := atomic.AddInt32(&concurrentCalls, 1)
@@ -791,4 +802,80 @@ func TestIntermediateMachineList(t *testing.T) {
 
 	intermediateMachine := p.intermediateMachineList([]string{"machine1", "machine2"})
 	assert.Equal(t, expectedIntermediateMachines, intermediateMachine)
+}
+
+func TestMachineOptionsWithName(t *testing.T) {
+	provisionRetryInterval = 0
+
+	p := newMachineProvider(docker_executor.NewProvider())
+	machineMock := docker.NewMockMachine(t)
+	p.machine = machineMock
+
+	config := &common.RunnerConfig{
+		RunnerSettings: common.RunnerSettings{
+			Machine: &common.DockerMachine{
+				MachineName:            "test-machine-%s",
+				IdleTime:               5,
+				MachineOptions:         []string{"--option1=value1", "--option2=value2"},
+				MachineOptionsWithName: []string{"--name-option=%s", "--another-name-option=%s-suffix"},
+			},
+		},
+	}
+
+	var capturedOpts []string
+	machineMock.On("Create", mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything).
+		Run(func(args mock.Arguments) {
+			for i := 3; i < len(args); i++ {
+				capturedOpts = append(capturedOpts, args.String(i))
+			}
+		}).
+		Return(nil).
+		Once()
+
+	d, errCh := p.create(config, machineStateIdle)
+	require.NotNil(t, d)
+	require.NoError(t, <-errCh)
+
+	expectedOpts := []string{
+		"--option1=value1",
+		"--option2=value2",
+		fmt.Sprintf("--name-option=%s", d.Name),
+		fmt.Sprintf("--another-name-option=%s-suffix", d.Name),
+	}
+	assert.Equal(t, expectedOpts, capturedOpts)
+}
+
+func TestMachineOptionsWithNameEmpty(t *testing.T) {
+	provisionRetryInterval = 0
+
+	p := newMachineProvider(docker_executor.NewProvider())
+	machineMock := docker.NewMockMachine(t)
+	p.machine = machineMock
+
+	config := &common.RunnerConfig{
+		RunnerSettings: common.RunnerSettings{
+			Machine: &common.DockerMachine{
+				MachineName:    "test-machine-%s",
+				IdleTime:       5,
+				MachineOptions: []string{"--option1=value1"},
+			},
+		},
+	}
+
+	var capturedOpts []string
+	machineMock.On("Create", mock.Anything, mock.Anything, mock.Anything, mock.Anything).
+		Run(func(args mock.Arguments) {
+			for i := 3; i < len(args); i++ {
+				capturedOpts = append(capturedOpts, args.String(i))
+			}
+		}).
+		Return(nil).
+		Once()
+
+	d, errCh := p.create(config, machineStateIdle)
+	require.NotNil(t, d)
+	require.NoError(t, <-errCh)
+
+	expectedOpts := []string{"--option1=value1"}
+	assert.Equal(t, expectedOpts, capturedOpts)
 }

@@ -1,7 +1,7 @@
 ---
 stage: Verify
-group: Runner
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments
+group: Runner Core
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
 title: Troubleshooting GitLab Runner Helm chart
 ---
 
@@ -35,7 +35,7 @@ runners:
 
 For more information, see [issue 28393](https://gitlab.com/gitlab-org/gitlab-runner/-/issues/28393#note_722733798).
 
-## `PANIC: creating directory: mkdir /nonexistent: permission denied`
+## Error: `PANIC: creating directory: mkdir /nonexistent: permission denied`
 
 To resolve this error, switch to the
 [Ubuntu-based GitLab Runner Docker image](kubernetes_helm_chart_configuration.md#switch-to-the-ubuntu-based-gitlab-runner-docker-image).
@@ -51,9 +51,9 @@ net/http: invalid header field for "Private-Token"
 ```
 
 To resolve this issue, ensure a newline (`\n`) is not appended to the token value.
-For example: `echo -n glrt-A5sFGybkt0pY8AdVLnx4 | base64`.
+For example: `echo -n <gitlab-runner-token> | base64`.
 
-## FATAL: Runner configuration is reserved
+## Error: `FATAL: Runner configuration is reserved`
 
 You might get the following error in the pod logs after installing the GitLab Runner Helm chart:
 

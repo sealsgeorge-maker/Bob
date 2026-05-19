@@ -12,9 +12,7 @@ ifeq ($(shell git describe --exact-match --match $(LATEST_STABLE_TAG) >/dev/null
 export IS_LATEST := true
 endif
 
-PACKAGE_CLOUD ?= runner/gitlab-runner
-PACKAGE_CLOUD_URL ?= https://packages.gitlab.com
-BUILD_ARCHS ?= -arch '386' -arch 'arm' -arch 'amd64' -arch 'arm64' -arch 's390x' -arch 'ppc64le' -arch 'riscv64'
+BUILD_ARCHS ?= -arch '386' -arch 'arm' -arch 'amd64' -arch 'arm64' -arch 's390x' -arch 'ppc64le' -arch 'riscv64' -arch 'loong64'
 BUILD_PLATFORMS ?= -osarch 'darwin/amd64' -osarch 'darwin/arm64' -os 'linux' -os 'freebsd' -os 'windows' ${BUILD_ARCHS}
 S3_UPLOAD_PATH ?= main
 
@@ -49,24 +47,26 @@ export PATH := $(localBin):$(PATH)
 # Development Tools
 GOCOVER_COBERTURA = gocover-cobertura
 
-MOCKERY_VERSION ?= 2.53.3
+MOCKERY_VERSION ?= 3.6.4
 MOCKERY = mockery
 
 PROTOC := $(localBin)/protoc
 PROTOC_VERSION := 28.2
 
 PROTOC_GEN_GO := protoc-gen-go
-PROTOC_GEN_GO_VERSION := v1.34.2
+PROTOC_GEN_GO_VERSION := v1.36.11
 
 PROTOC_GEN_GO_GRPC := protoc-gen-go-grpc
-PROTOC_GEN_GO_GRPC_VERSION := v1.5.1
+PROTOC_GEN_GO_GRPC_VERSION := v1.6.1
 
 SPLITIC = splitic
 MAGE = $(localBin)/mage
 
-GOLANGLINT_VERSION ?= v1.62.0
-GOLANGLINT ?= $(localBin)/golangci-lint$(GOLANGLINT_VERSION)
+GOLANGLINT_VERSION ?= 2.11.4
+GOLANGLINT ?= $(localBin)/golangci-lint
 GOLANGLINT_GOARGS ?= $(localBin)/goargs.so
+# Labkit validate-log-fields version
+LABKIT_VALIDATE_VERSION     := v2.0.0-20260331132242-b6ef9bf35f1d
 
 GENERATED_FILES_TOOLS = $(MOCKERY) $(PROTOC) $(PROTOC_GEN_GO) $(PROTOC_GEN_GO_GRPC)
 DEVELOPMENT_TOOLS = $(MOCKERY) $(MAGE)
@@ -100,13 +100,15 @@ help:
 	# make test - run project tests
 	# make lint - run code quality analysis
 	# make lint-docs - run documentation linting
+	# make lint-shell - run shell script linting
+	# make lint-shell-report - run shell script linting and produce a Code Climate report
+	# make lint-dockerfiles - run Dockerfile linting
+	# make lint-dockerfiles-report - run Dockerfile linting and produce a Code Climate report
 	#
 	# Deployment commands:
 	# make deps - install all dependencies
 	# make runner-bin - build project for all supported platforms
 	# make package - package project using FPM
-	# make packagecloud - send all packages to packagecloud
-	# make packagecloud-yank - remove specific version from packagecloud
 	#
 	# Local Docker support commands
 	# make runner-bin-linux - build runner linux binary, on any host OS
@@ -131,12 +133,17 @@ version:
 .PHONY: deps
 deps: $(DEVELOPMENT_TOOLS)
 
+.PHONY: format
+format: $(GOLANGLINT)
+	@$(GOLANGLINT) run --fix --output.text.path=stdout --output.text.colors=true ./...
+
 .PHONY: lint
-lint: OUT_FORMAT ?= colored-line-number
+lint: OUT_FORMAT ?= --output.text.path=stdout --output.text.colors=true
 lint: LINT_FLAGS ?=
 lint: $(GOLANGLINT)
+	@$(GOLANGLINT) version
 	@$(MAKE) check_test_directives >/dev/stderr
-	@$(GOLANGLINT) run ./... --out-format $(OUT_FORMAT) $(LINT_FLAGS)
+	@$(GOLANGLINT) run $(OUT_FORMAT) $(LINT_FLAGS) ./...
 
 .PHONY: lint-docs
 lint-docs:
@@ -154,6 +161,32 @@ format-ci-yaml:
 lint-ci-yaml:
 	prettier --check ".gitlab/ci/**/*.{yml,yaml}" --log-level warn
 
+SHELLCHECK_REPORT_FILE ?= gl-shellcheck-report.json
+
+.PHONY: lint-shell
+lint-shell:
+	@git grep -Pl '\A#\!.*(bash|[^a-z]sh)' | xargs shellcheck -x
+
+.PHONY: lint-shell-report
+lint-shell-report:
+	@# Execute the functionality of lint-shell and generate a Code Climate report.
+	@# Mainly for use in CI; requires https://gitlab.com/gitlab-org/language-tools/go/linters/linter2cc.
+	@git grep -Pl '\A#\!.*(bash|[^a-z]sh)' | xargs linter2cc shellcheck -x > $(SHELLCHECK_REPORT_FILE)
+	@# linter2cc produces an empty file when there are no findings; ensure valid JSON for the codequality artifact
+	@[ -s $(SHELLCHECK_REPORT_FILE) ] || echo "[]" > $(SHELLCHECK_REPORT_FILE)
+
+HADOLINT_REPORT_FILE ?= gl-hadolint-report.json
+
+.PHONY: lint-dockerfiles
+lint-dockerfiles:
+	@git ls-files -- '*Dockerfile*' '*dockerfile*' | xargs hadolint
+
+.PHONY: lint-dockerfiles-report
+lint-dockerfiles-report:
+	@# Execute the functionality of lint-dockerfiles and generate a Code Climate report.
+	@# Mainly for use in CI; requires https://gitlab.com/gitlab-org/language-tools/go/linters/linter2cc.
+	@git ls-files -- '*Dockerfile*' '*dockerfile*' | xargs linter2cc hadolint > $(HADOLINT_REPORT_FILE)
+
 .PHONY: test
 test: development_setup simple-test
 
@@ -163,6 +196,11 @@ test-compile:
 	go test -count=1 --tags=integration,steps -run=nope ./...
 	go test -count=1 --tags=integration,kubernetes -run=nope ./...
 	go test -count=1 -run=nope ./...
+
+.PHONY: validate-log-fields
+# Validate logging fields using labkit's validate-log-fields tool.
+validate-log-fields:
+	go run gitlab.com/gitlab-org/labkit/v2/cmd/validate-log-fields@${LABKIT_VALIDATE_VERSION} .
 
 simple-test: TEST_PKG ?= $(shell go list ./...)
 simple-test:
@@ -252,7 +290,7 @@ release_s3: prepare_windows_zip prepare_zoneinfo release_dir prepare_index
 release_dir:
 	@./ci/release_dir
 
-prepare_windows_zip: out/binaries/gitlab-runner-windows-386.zip out/binaries/gitlab-runner-windows-amd64.zip
+prepare_windows_zip: out/binaries/gitlab-runner-windows-386.zip out/binaries/gitlab-runner-windows-amd64.zip out/binaries/gitlab-runner-windows-arm64.zip
 
 out/binaries/gitlab-runner-windows-386.zip: out/binaries/gitlab-runner-windows-386.exe
 	zip -j out/binaries/gitlab-runner-windows-386.zip out/binaries/gitlab-runner-windows-386.exe
@@ -261,6 +299,10 @@ out/binaries/gitlab-runner-windows-386.zip: out/binaries/gitlab-runner-windows-3
 out/binaries/gitlab-runner-windows-amd64.zip: out/binaries/gitlab-runner-windows-amd64.exe
 	zip -j out/binaries/gitlab-runner-windows-amd64.zip out/binaries/gitlab-runner-windows-amd64.exe
 	cd out && zip binaries/gitlab-runner-windows-amd64.zip helper-images/prebuilt-*.tar.xz
+
+out/binaries/gitlab-runner-windows-arm64.zip: out/binaries/gitlab-runner-windows-arm64.exe
+	zip -j out/binaries/gitlab-runner-windows-arm64.zip out/binaries/gitlab-runner-windows-arm64.exe
+	cd out && zip binaries/gitlab-runner-windows-arm64.zip helper-images/prebuilt-*.tar.xz
 
 prepare_zoneinfo:
 	# preparing the zoneinfo file
@@ -307,13 +349,6 @@ update_feature_flags_docs:
 		ARGS="$(shell pwd)" \
 		run_go_script
 
-packagecloud_releases: export ARGS ?=
-packagecloud_releases:
-	@$(MAKE) \
-		SCRIPT_NAME=packagecloud-releases \
-		ARGS="$(ARGS)" \
-		run_go_script
-
 generate_changelog: export CHANGELOG_RELEASE ?= $(VERSION)
 generate_changelog: $(GITLAB_CHANGELOG)
 	# Generating new changelog entries
@@ -339,23 +374,23 @@ development_setup:
 	if vboxmanage --version ; then $(MAKE) -C tests/ubuntu virtualbox ; fi
 
 check_modules:
-	# check go.sum
-	@git checkout HEAD -- go.sum
-	@git diff go.sum > /tmp/gosum-$${CI_JOB_ID}-before
+	# check go.mod and go.sum
+	@git checkout HEAD -- go.mod go.sum
+	@git diff go.mod go.sum > /tmp/gomodsum-$${CI_JOB_ID}-before
 	@go mod tidy
-	@git diff go.sum > /tmp/gosum-$${CI_JOB_ID}-after
-	@diff -U0 /tmp/gosum-$${CI_JOB_ID}-before /tmp/gosum-$${CI_JOB_ID}-after
+	@git diff go.mod go.sum > /tmp/gomodsum-$${CI_JOB_ID}-after
+	@diff -U0 /tmp/gomodsum-$${CI_JOB_ID}-before /tmp/gomodsum-$${CI_JOB_ID}-after
 
 	# check dependency resolution
 	@go list -m all >/dev/null
 
 	# check helpers/runner_wrapper/api/ go.sum
 	@cd ./helpers/runner_wrapper/api/
-	@git checkout HEAD -- go.sum
-	@git diff go.sum > /tmp/gosum-$${CI_JOB_ID}-before
+	@git checkout HEAD -- go.mod go.sum
+	@git diff go.mod go.sum > /tmp/gomodsum-$${CI_JOB_ID}-before
 	@go mod tidy
-	@git diff go.sum > /tmp/gosum-$${CI_JOB_ID}-after
-	@diff -U0 /tmp/gosum-$${CI_JOB_ID}-before /tmp/gosum-$${CI_JOB_ID}-after
+	@git diff go.mod go.sum > /tmp/gomodsum-$${CI_JOB_ID}-after
+	@diff -U0 /tmp/gomodsum-$${CI_JOB_ID}-before /tmp/gomodsum-$${CI_JOB_ID}-after
 
 	# check dependency helpers/runner_wrapper/api/ resolution
 	@go list -m all >/dev/null
@@ -377,10 +412,12 @@ $(MAGE): .tmp
 	cd mage && \
 	GOPATH=$(local) go run bootstrap.go
 	# Remove the source code once binary built
+	# Go intentionally makes module cache directories read-only to prevent accidental modifications
+	GOPATH=$(local) go clean -modcache
 	rm -rf .tmp/mage .tmp/pkg
 
 ifneq ($(GOLANGLINT_VERSION),)
-$(GOLANGLINT): CHECKOUT_REF := -b "$(GOLANGLINT_VERSION)"
+$(GOLANGLINT): CHECKOUT_REF := -b v"$(GOLANGLINT_VERSION)"
 endif
 $(GOLANGLINT): TOOL_BUILD_DIR := .tmp/build/golangci-lint
 $(GOLANGLINT): $(GOLANGLINT_GOARGS)
@@ -391,7 +428,7 @@ $(GOLANGLINT):
 	export COMMIT=$(shell git rev-parse --short HEAD) && \
 	export DATE=$(shell date -u '+%FT%TZ') && \
 	CGO_ENABLED=1 go build --trimpath -o $(GOLANGLINT) \
-		-ldflags "-s -w -X main.version=$(GOLANGLINT_VERSION) -X main.commit=$${COMMIT} -X main.date=$${DATE}" \
+		-ldflags "-s -w -X main.version=v$(GOLANGLINT_VERSION) -X main.commit=$${COMMIT} -X main.date=$${DATE}" \
 		./cmd/golangci-lint/
 	$(GOLANGLINT) --version
 	rm -rf $(TOOL_BUILD_DIR)
@@ -406,7 +443,7 @@ $(GOLANGLINT_GOARGS):
 
 .PHONY: $(MOCKERY)
 $(MOCKERY):
-	@go install github.com/vektra/mockery/v2@v$(MOCKERY_VERSION)
+	@go install github.com/vektra/mockery/v3@v$(MOCKERY_VERSION)
 
 $(PROTOC): OS_TYPE ?= $(shell uname -s | tr '[:upper:]' '[:lower:]' | sed 's/darwin/osx/')
 $(PROTOC): ARCH_SUFFIX = $(if $(findstring osx,$(OS_TYPE)),universal_binary,x86_64)
@@ -472,3 +509,13 @@ print_image_tags:
 
 .PHONY: tools # Install dev tool and dependency binaries for local development.
 tools: $(GITLAB_CHANGELOG) $(GOCOVER_COBERTURA) $(GOLANGLINT) $(GOLANGLINT_GOARGS) $(MAGE) $(MOCKERY) $(PROTOC) $(PROTOC_GEN_GO) $(PROTOC_GEN_GO_GRPC) $(RELEASE_INDEX_GENERATOR)
+
+.PHONY: sync-updated-go-version # Sync the go version in CI files to development docs and scripts
+sync-updated-go-version:
+	@echo "Updating Go version in documentation and scripts..."
+	$(eval GO_VERSION := $(shell grep 'GO_VERSION:' .gitlab/ci/_common.gitlab-ci.yml | awk '{print $$2}' | tr -d '"'))
+	@echo "Using Go version: $(GO_VERSION)"
+	@sed -i.bak -E 's/go[0-9]+\.[0-9]+\.[0-9]+/go$(GO_VERSION)/g' docs/development/_index.md && rm docs/development/_index.md.bak
+	@sed -i.bak -E 's/go-[0-9]+\.[0-9]+\.[0-9]+/go-$(GO_VERSION)/g' docs/development/_index.md && rm docs/development/_index.md.bak
+	@sed -i.bak -E 's/\$$goVersion = "[0-9]+\.[0-9]+\.[0-9]+"/$$goVersion = "$(GO_VERSION)"/g' scripts/vagrant/provision/base.ps1 && rm scripts/vagrant/provision/base.ps1.bak
+	@echo "Files updated with Go version $(GO_VERSION)"

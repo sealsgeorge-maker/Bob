@@ -6,7 +6,6 @@ import (
 	"bufio"
 	"bytes"
 	"cmp"
-	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -21,18 +20,21 @@ import (
 	"time"
 
 	"github.com/sirupsen/logrus"
+	"github.com/sirupsen/logrus/hooks/test"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 
 	. "gitlab.com/gitlab-org/gitlab-runner/common"
+	"gitlab.com/gitlab-org/gitlab-runner/common/spec"
 )
 
 const (
-	validToken     = "valid"
-	validGlrtToken = "glrt-valid-token"
 	expiringToken  = "expiring"
 	invalidToken   = "invalid"
+	testSystemID   = "test-system-id"
+	validGlrtToken = "glrt-valid-token"
+	validToken     = "valid"
 )
 
 type registerRunnerResponse int
@@ -43,15 +45,8 @@ const (
 	registerRunnerResponseRunnerProjectsLimitHit
 )
 
-const testSystemID = "test-system-id"
-
 var brokenCredentials = RunnerCredentials{
 	URL: "broken",
-}
-
-var brokenConfig = RunnerConfig{
-	RunnerCredentials: brokenCredentials,
-	SystemID:          testSystemID,
 }
 
 func TestClients(t *testing.T) {
@@ -92,7 +87,9 @@ func TestClients(t *testing.T) {
 	assert.Error(t, c8err)
 }
 
-func testRegisterRunnerHandler(w http.ResponseWriter, r *http.Request, response registerRunnerResponse, t *testing.T) {
+func mockRegisterRunnerHandler(tb testing.TB, w http.ResponseWriter, r *http.Request, response registerRunnerResponse) {
+	tb.Helper()
+	require.NotEmpty(tb, r.Header.Get(correlationIDHeader))
 	w.Header().Add(correlationIDHeader, "foobar")
 
 	if r.URL.Path != "/api/v4/runners" {
@@ -106,21 +103,20 @@ func testRegisterRunnerHandler(w http.ResponseWriter, r *http.Request, response 
 	}
 
 	body, err := io.ReadAll(r.Body)
-	assert.NoError(t, err)
+	assert.NoError(tb, err)
 
-	var req map[string]interface{}
+	var req RegisterRunnerRequest
 	err = json.Unmarshal(body, &req)
-	assert.NoError(t, err)
+	assert.NoError(tb, err)
 
-	res := make(map[string]interface{})
-
-	token := req["token"].(string)
-	require.NotEmpty(t, r.Header.Get(RunnerToken), "runner-token header is required")
-	require.Equal(t, token, r.Header.Get("runner-token"), "token in header and body must match")
+	res := RegisterRunnerResponse{}
+	token := req.Token
+	require.NotEmpty(tb, r.Header.Get(RunnerToken), "runner-token header is required")
+	require.Equal(tb, token, r.Header.Get("runner-token"), "token in header and body must match")
 
 	switch token {
 	case validToken:
-		if req["description"].(string) != "test" {
+		if req.Description != "test" {
 			w.WriteHeader(http.StatusBadRequest)
 			return
 		}
@@ -138,15 +134,14 @@ func testRegisterRunnerHandler(w http.ResponseWriter, r *http.Request, response 
 		}
 
 		w.WriteHeader(http.StatusCreated)
-		res["id"] = 12345
-		res["token"] = req["token"].(string)
-		res["token_expires_at"] = nil
+		res.ID = 12345
+		res.Token = token
 	case expiringToken:
 		w.Header().Set(ContentType, "application/json")
 		w.WriteHeader(http.StatusCreated)
-		res["id"] = 54321
-		res["token"] = req["token"].(string)
-		res["token_expires_at"] = "2684-10-16T13:25:59Z"
+		res.ID = 54321
+		res.Token = token
+		res.TokenExpiresAt = time.Date(2684, 10, 16, 13, 25, 59, 0, time.UTC)
 	case invalidToken:
 		w.WriteHeader(http.StatusForbidden)
 		return
@@ -161,127 +156,119 @@ func testRegisterRunnerHandler(w http.ResponseWriter, r *http.Request, response 
 	}
 
 	output, err := json.Marshal(res)
-	if err != nil {
-		w.WriteHeader(http.StatusInternalServerError)
-		return
-	}
+	require.NoError(tb, err)
 
 	w.Header().Set(ContentType, "application/json")
 	w.WriteHeader(http.StatusCreated)
-	_, _ = w.Write(output)
+	_, err = w.Write(output)
+	require.NoError(tb, err)
 }
 
-func TestRegisterRunner(t *testing.T) {
+func TestGitLabClient_RegisterRunner(t *testing.T) {
 	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		testRegisterRunnerHandler(w, r, registerRunnerResponseOK, t)
+		mockRegisterRunnerHandler(t, w, r, registerRunnerResponseOK)
 	}))
 	defer s.Close()
 
-	validToken := RunnerCredentials{
-		ID:    12345,
-		URL:   s.URL,
-		Token: validToken,
+	testCases := []struct {
+		name              string
+		token             string
+		tokenID           int64
+		tokenExpiresAt    time.Time
+		gitlabURL         string
+		runnerAccessLevel string
+		runnerDescription string
+		expectedRes       *RegisterRunnerResponse
+	}{
+		{
+			name:              "valid token",
+			token:             validToken,
+			tokenID:           12345,
+			gitlabURL:         s.URL,
+			runnerDescription: "test",
+			expectedRes: &RegisterRunnerResponse{
+				ID:    12345,
+				Token: validToken,
+			},
+		},
+		{
+			name:              "expiring token",
+			token:             expiringToken,
+			tokenID:           54321,
+			tokenExpiresAt:    time.Date(2684, 10, 16, 13, 25, 59, 0, time.UTC),
+			gitlabURL:         s.URL,
+			runnerDescription: "test",
+			expectedRes: &RegisterRunnerResponse{
+				ID:             54321,
+				Token:          expiringToken,
+				TokenExpiresAt: time.Date(2684, 10, 16, 13, 25, 59, 0, time.UTC),
+			},
+		},
+		{
+			name:              "invalid description",
+			token:             validToken,
+			tokenID:           12345,
+			gitlabURL:         s.URL,
+			runnerDescription: "invalid description",
+			runnerAccessLevel: "not_protected",
+		},
+		{
+			name:              "invalid token",
+			token:             invalidToken,
+			tokenID:           99999,
+			gitlabURL:         s.URL,
+			runnerDescription: "test",
+			runnerAccessLevel: "not_protected",
+		},
+		{
+			name:              "other token",
+			token:             "other",
+			tokenID:           99999,
+			gitlabURL:         s.URL,
+			runnerDescription: "test",
+			runnerAccessLevel: "not_protected",
+		},
+		{
+			name:              "broken credentials",
+			token:             validToken,
+			tokenID:           12345,
+			gitlabURL:         "broken",
+			runnerDescription: "test",
+			runnerAccessLevel: "not_protected",
+		},
 	}
 
-	expiringToken := RunnerCredentials{
-		ID:             54321,
-		URL:            s.URL,
-		Token:          expiringToken,
-		TokenExpiresAt: time.Date(2684, 10, 16, 13, 25, 59, 0, time.UTC),
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			// Arrange
+			glc := NewGitLabClient()
+
+			// Act
+			res := glc.RegisterRunner(
+				RunnerConfig{
+					RunnerCredentials: RunnerCredentials{
+						URL:            tc.gitlabURL,
+						Token:          tc.token,
+						TokenExpiresAt: tc.tokenExpiresAt,
+					},
+				},
+				RegisterRunnerParameters{
+					AccessLevel: tc.runnerAccessLevel,
+					Description: tc.runnerDescription,
+					Locked:      true,
+					Paused:      false,
+					RunUntagged: true,
+					Tags:        "tags",
+				},
+			)
+
+			// Assert
+			assert.Equal(t, tc.expectedRes, res)
+		})
 	}
-
-	invalidToken := RunnerCredentials{
-		URL:   s.URL,
-		Token: invalidToken,
-	}
-
-	otherToken := RunnerCredentials{
-		URL:   s.URL,
-		Token: "other",
-	}
-
-	c := NewGitLabClient()
-
-	res := c.RegisterRunner(
-		validToken,
-		RegisterRunnerParameters{
-			Description: "test",
-			Tags:        "tags",
-			RunUntagged: true,
-			Locked:      true,
-			Paused:      false,
-		})
-	if assert.NotNil(t, res) {
-		assert.Equal(t, validToken.ID, res.ID)
-		assert.Equal(t, validToken.Token, res.Token)
-		assert.True(t, res.TokenExpiresAt.IsZero())
-	}
-
-	res = c.RegisterRunner(
-		expiringToken,
-		RegisterRunnerParameters{
-			Description: "test",
-			Tags:        "tags",
-			RunUntagged: true,
-			Locked:      true,
-			Paused:      false,
-		})
-	if assert.NotNil(t, res) {
-		assert.Equal(t, expiringToken.ID, res.ID)
-		assert.Equal(t, expiringToken.Token, res.Token)
-		assert.Equal(t, expiringToken.TokenExpiresAt, res.TokenExpiresAt)
-	}
-
-	res = c.RegisterRunner(
-		validToken,
-		RegisterRunnerParameters{
-			Description: "invalid description",
-			Tags:        "tags",
-			RunUntagged: true,
-			Locked:      true,
-			AccessLevel: "not_protected",
-			Paused:      false,
-		})
-	assert.Nil(t, res)
-
-	res = c.RegisterRunner(
-		invalidToken,
-		RegisterRunnerParameters{
-			Description: "test",
-			Tags:        "tags",
-			RunUntagged: true,
-			Locked:      true,
-			AccessLevel: "not_protected",
-			Paused:      false,
-		})
-	assert.Nil(t, res)
-
-	res = c.RegisterRunner(
-		otherToken,
-		RegisterRunnerParameters{
-			Description: "test",
-			Tags:        "tags",
-			RunUntagged: true,
-			Locked:      true,
-			AccessLevel: "not_protected",
-			Paused:      false,
-		})
-	assert.Nil(t, res)
-
-	res = c.RegisterRunner(
-		brokenCredentials,
-		RegisterRunnerParameters{
-			Description: "test",
-			Tags:        "tags",
-			RunUntagged: true,
-			Locked:      true,
-			AccessLevel: "not_protected",
-			Paused:      false,
-		})
-	assert.Nil(t, res)
 }
 
-func TestRegisterRunnerOnRunnerLimitHit(t *testing.T) {
+func TestGitLabClient_RegisterRunner_OnRunnerLimitHit(t *testing.T) {
 	type testCase struct {
 		response registerRunnerResponse
 
@@ -303,8 +290,9 @@ func TestRegisterRunnerOnRunnerLimitHit(t *testing.T) {
 
 	for tn, tc := range testCases {
 		t.Run(tn, func(t *testing.T) {
+			// Arrange
 			s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				testRegisterRunnerHandler(w, r, tc.response, t)
+				mockRegisterRunnerHandler(t, w, r, tc.response)
 			}))
 			defer s.Close()
 
@@ -316,8 +304,11 @@ func TestRegisterRunnerOnRunnerLimitHit(t *testing.T) {
 			h := newLogHook(logrus.ErrorLevel)
 			logrus.AddHook(&h)
 
+			// Act
 			res := c.RegisterRunner(
-				validToken,
+				RunnerConfig{
+					RunnerCredentials: validToken,
+				},
 				RegisterRunnerParameters{
 					Description: "test",
 					Tags:        "tags",
@@ -325,6 +316,8 @@ func TestRegisterRunnerOnRunnerLimitHit(t *testing.T) {
 					Locked:      true,
 					Paused:      false,
 				})
+
+			// Assert
 			assert.Nil(t, res)
 			require.Len(t, h.entries, 1)
 			assert.Equal(t, "Registering runner... failed", h.entries[0].Message)
@@ -352,7 +345,9 @@ func (s *logHook) Fire(entry *logrus.Entry) error {
 	return nil
 }
 
-func testUnregisterRunnerHandler(w http.ResponseWriter, r *http.Request, t *testing.T) {
+func mockUnregisterRunnerHandler(tb testing.TB, w http.ResponseWriter, r *http.Request) {
+	tb.Helper()
+	require.NotEmpty(tb, r.Header.Get(correlationIDHeader))
 	if r.URL.Path != "/api/v4/runners" {
 		w.WriteHeader(http.StatusNotFound)
 		return
@@ -364,15 +359,15 @@ func testUnregisterRunnerHandler(w http.ResponseWriter, r *http.Request, t *test
 	}
 
 	body, err := io.ReadAll(r.Body)
-	assert.NoError(t, err)
+	assert.NoError(tb, err)
 
 	var req map[string]interface{}
 	err = json.Unmarshal(body, &req)
-	assert.NoError(t, err)
+	assert.NoError(tb, err)
 
 	token := req["token"].(string)
-	require.NotEmpty(t, r.Header.Get(RunnerToken), "runner-token header is required")
-	require.Equal(t, token, r.Header.Get("runner-token"), "token in header and body must match")
+	require.NotEmpty(tb, r.Header.Get(RunnerToken), "runner-token header is required")
+	require.Equal(tb, token, r.Header.Get("runner-token"), "token in header and body must match")
 
 	switch token {
 	case validGlrtToken, validToken:
@@ -384,7 +379,68 @@ func testUnregisterRunnerHandler(w http.ResponseWriter, r *http.Request, t *test
 	}
 }
 
-func testUnregisterRunnerManagerHandler(w http.ResponseWriter, r *http.Request, t *testing.T) {
+func TestGitLabClient_UnregisterRunner(t *testing.T) {
+	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mockUnregisterRunnerHandler(t, w, r)
+	}))
+	defer s.Close()
+
+	testCases := []struct {
+		name          string
+		token         string
+		gitlabURL     string
+		expectedState bool
+	}{
+		{
+			name:          "valid token",
+			token:         validToken,
+			gitlabURL:     s.URL,
+			expectedState: true,
+		},
+		{
+			name:      "invalid token",
+			token:     invalidToken,
+			gitlabURL: s.URL,
+		},
+		{
+			name:      "other token",
+			token:     "other",
+			gitlabURL: s.URL,
+		},
+		{
+			name:      "empty token",
+			token:     "",
+			gitlabURL: s.URL,
+		},
+		{
+			name:      "broken credentials",
+			token:     validToken,
+			gitlabURL: "broken",
+		},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			// Arrange
+			glc := NewGitLabClient()
+
+			// Act
+			state := glc.UnregisterRunner(RunnerConfig{
+				RunnerCredentials: RunnerCredentials{
+					URL:   tc.gitlabURL,
+					Token: tc.token,
+				},
+			})
+
+			// Assert
+			assert.Equal(t, tc.expectedState, state)
+		})
+	}
+}
+
+func mockUnregisterRunnerManagerHandler(tb testing.TB, w http.ResponseWriter, r *http.Request) {
+	tb.Helper()
+	require.NotEmpty(tb, r.Header.Get(correlationIDHeader))
 	if r.URL.Path != "/api/v4/runners/managers" {
 		w.WriteHeader(http.StatusNotFound)
 		return
@@ -396,15 +452,15 @@ func testUnregisterRunnerManagerHandler(w http.ResponseWriter, r *http.Request, 
 	}
 
 	body, err := io.ReadAll(r.Body)
-	assert.NoError(t, err)
+	assert.NoError(tb, err)
 
 	var req map[string]interface{}
 	err = json.Unmarshal(body, &req)
-	assert.NoError(t, err)
+	assert.NoError(tb, err)
 
 	token := req["token"].(string)
-	require.NotEmpty(t, r.Header.Get(RunnerToken), "runner-token header is required")
-	require.Equal(t, token, r.Header.Get("runner-token"), "token in header and body must match")
+	require.NotEmpty(tb, r.Header.Get(RunnerToken), "runner-token header is required")
+	require.Equal(tb, token, r.Header.Get("runner-token"), "token in header and body must match")
 
 	switch token {
 	case validGlrtToken:
@@ -422,94 +478,69 @@ func testUnregisterRunnerManagerHandler(w http.ResponseWriter, r *http.Request, 
 	}
 }
 
-func TestUnregisterRunner(t *testing.T) {
-	handler := func(w http.ResponseWriter, r *http.Request) {
-		testUnregisterRunnerHandler(w, r, t)
-	}
-
-	s := httptest.NewServer(http.HandlerFunc(handler))
-	defer s.Close()
-
-	validToken := RunnerCredentials{
-		URL:   s.URL,
-		Token: validToken,
-	}
-
-	invalidToken := RunnerCredentials{
-		URL:   s.URL,
-		Token: invalidToken,
-	}
-
-	otherToken := RunnerCredentials{
-		URL:   s.URL,
-		Token: "other",
-	}
-
-	c := NewGitLabClient()
-
-	state := c.UnregisterRunner(validToken)
-	assert.True(t, state)
-
-	state = c.UnregisterRunner(invalidToken)
-	assert.False(t, state)
-
-	state = c.UnregisterRunner(otherToken)
-	assert.False(t, state)
-
-	state = c.UnregisterRunner(brokenCredentials)
-	assert.False(t, state)
-}
-
 func TestUnregisterRunnerManager(t *testing.T) {
-	handler := func(w http.ResponseWriter, r *http.Request) {
-		testUnregisterRunnerManagerHandler(w, r, t)
-	}
-
-	s := httptest.NewServer(http.HandlerFunc(handler))
+	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mockUnregisterRunnerManagerHandler(t, w, r)
+	}))
 	defer s.Close()
 
-	validGlrtToken := RunnerCredentials{
-		URL:   s.URL,
-		Token: validGlrtToken,
+	testCases := []struct {
+		name          string
+		token         string
+		gitlabURL     string
+		expectedState bool
+	}{
+		{
+			name:          "valid token",
+			token:         validToken,
+			gitlabURL:     s.URL,
+			expectedState: true,
+		},
+		{
+			name:          "valid glrt token",
+			token:         validGlrtToken,
+			gitlabURL:     s.URL,
+			expectedState: true,
+		},
+		{
+			name:      "invalid token",
+			token:     invalidToken,
+			gitlabURL: s.URL,
+		},
+		{
+			name:      "other token",
+			token:     "other token",
+			gitlabURL: s.URL,
+		},
+		{
+			name:      "broken credentials",
+			token:     validToken,
+			gitlabURL: "broken",
+		},
 	}
 
-	validToken := RunnerCredentials{
-		URL:   s.URL,
-		Token: validToken,
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			// Arrange
+			glc := NewGitLabClient()
+
+			// Act
+			state := glc.UnregisterRunnerManager(RunnerConfig{
+				RunnerCredentials: RunnerCredentials{
+					URL:   tc.gitlabURL,
+					Token: tc.token,
+				},
+			}, "s_some_system_id")
+
+			// Assert
+			assert.Equal(t, tc.expectedState, state)
+		})
 	}
-
-	invalidToken := RunnerCredentials{
-		URL:   s.URL,
-		Token: invalidToken,
-	}
-
-	otherToken := RunnerCredentials{
-		URL:   s.URL,
-		Token: "other",
-	}
-
-	c := NewGitLabClient()
-
-	state := c.UnregisterRunnerManager(validGlrtToken, "s_some_system_id")
-	assert.True(t, state)
-
-	state = c.UnregisterRunnerManager(validGlrtToken, "s_unknown_system_id")
-	assert.False(t, state)
-
-	state = c.UnregisterRunnerManager(validToken, "s_some_system_id")
-	assert.True(t, state)
-
-	state = c.UnregisterRunnerManager(invalidToken, "s_some_system_id")
-	assert.False(t, state)
-
-	state = c.UnregisterRunnerManager(otherToken, "s_some_system_id")
-	assert.False(t, state)
-
-	state = c.UnregisterRunnerManager(brokenCredentials, "s_some_system_id")
-	assert.False(t, state)
 }
 
-func testVerifyRunnerHandler(w http.ResponseWriter, r *http.Request, legacyServer bool, t *testing.T) {
+func mockVerifyRunnerHandler(tb testing.TB, w http.ResponseWriter, r *http.Request, legacyServer bool) {
+	tb.Helper()
+	require.NotEmpty(tb, r.Header.Get(correlationIDHeader))
 	if r.URL.Path != "/api/v4/runners/verify" {
 		w.WriteHeader(http.StatusNotFound)
 		return
@@ -521,17 +552,17 @@ func testVerifyRunnerHandler(w http.ResponseWriter, r *http.Request, legacyServe
 	}
 
 	body, err := io.ReadAll(r.Body)
-	assert.NoError(t, err)
+	assert.NoError(tb, err)
 
 	var req map[string]interface{}
 	err = json.Unmarshal(body, &req)
-	assert.NoError(t, err)
+	assert.NoError(tb, err)
 
 	res := make(map[string]interface{})
 
 	token := req["token"].(string)
-	require.NotEmpty(t, r.Header.Get(RunnerToken), "runner-token header is required")
-	require.Equal(t, token, r.Header.Get("runner-token"), "token in header and body must match")
+	require.NotEmpty(tb, r.Header.Get(RunnerToken), "runner-token header is required")
+	require.Equal(tb, token, r.Header.Get("runner-token"), "token in header and body must match")
 
 	switch token {
 	case validToken:
@@ -570,129 +601,169 @@ func testVerifyRunnerHandler(w http.ResponseWriter, r *http.Request, legacyServe
 }
 
 func TestVerifyRunnerOnLegacyServer(t *testing.T) {
-	handler := func(w http.ResponseWriter, r *http.Request) {
-		testVerifyRunnerHandler(w, r, true, t)
-	}
-
-	s := httptest.NewServer(http.HandlerFunc(handler))
+	t.Parallel()
+	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mockVerifyRunnerHandler(t, w, r, true)
+	}))
 	defer s.Close()
 
-	validToken := RunnerCredentials{
-		URL:   s.URL,
-		Token: validToken,
-	}
+	testCases := []struct {
+		name        string
+		token       string
+		url         string
+		expectedNil bool
+		expectedLog string
+	}{
+		{
+			name:        "valid token",
+			token:       validToken,
+			url:         s.URL,
+			expectedLog: `level=info msg="Verifying runner... is alive"`,
+		},
+		{
+			name:        "valid glrt token",
+			token:       validGlrtToken,
+			url:         s.URL,
+			expectedLog: `level=info msg="Verifying runner... is valid"`,
+		},
+		{
+			name:  "invalid token",
+			token: invalidToken,
+			url:   s.URL,
 
-	validGlrtToken := RunnerCredentials{
-		URL:   s.URL,
-		Token: validGlrtToken,
-	}
+			expectedNil: true,
+			expectedLog: `level=error msg="Verifying runner... is removed"`,
+		},
+		{
+			name:  "other token",
+			token: "other",
+			url:   s.URL,
 
-	invalidToken := RunnerCredentials{
-		URL:   s.URL,
-		Token: invalidToken,
-	}
-
-	otherToken := RunnerCredentials{
-		URL:   s.URL,
-		Token: "other",
+			expectedLog: `level=error msg="Verifying runner... failed"`,
+		},
+		{
+			name:        "broken credentials",
+			token:       "broken",
+			url:         "broken",
+			expectedLog: `level=error msg="Verifying runner... client error"`,
+		},
 	}
 
 	c := NewGitLabClient()
 
-	res := c.VerifyRunner(validToken, "")
-	require.NotNil(t, res)
-	assert.Equal(t, int64(0), res.ID)
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			logger, hook := test.NewNullLogger()
+			logger.SetLevel(logrus.InfoLevel)
 
-	res = c.VerifyRunner(validGlrtToken, "")
-	require.NotNil(t, res)
+			res := c.VerifyRunner(
+				RunnerConfig{
+					RunnerCredentials: RunnerCredentials{URL: tc.url, Token: tc.token, Logger: logger},
+				},
+				"",
+			)
 
-	res = c.VerifyRunner(invalidToken, "")
-	assert.Nil(t, res)
+			if tc.expectedNil {
+				assert.Nil(t, res)
+			} else {
+				assert.NotNil(t, res)
+				assert.Equal(t, int64(0), res.ID)
+			}
 
-	res = c.VerifyRunner(otherToken, "")
-	assert.NotNil(
-		t,
-		res,
-		"in other cases where we can't explicitly say that runner is valid we say that it is",
-	)
-
-	res = c.VerifyRunner(brokenCredentials, "")
-	assert.NotNil(
-		t,
-		res,
-		"in other cases where we can't explicitly say that runner is valid we say that it is",
-	)
+			logMsg, err := hook.LastEntry().String()
+			require.NoError(t, err)
+			assert.Contains(t, logMsg, tc.expectedLog)
+		})
+	}
 }
 
 func TestVerifyRunner(t *testing.T) {
-	handler := func(w http.ResponseWriter, r *http.Request) {
-		testVerifyRunnerHandler(w, r, false, t)
-	}
-
-	s := httptest.NewServer(http.HandlerFunc(handler))
+	t.Parallel()
+	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mockVerifyRunnerHandler(t, w, r, false)
+	}))
 	defer s.Close()
 
-	validToken := RunnerCredentials{
-		URL:   s.URL,
-		Token: validToken,
-	}
+	testCases := []struct {
+		name              string
+		token             string
+		url               string
+		expectedNil       bool
+		expectedID        int64
+		expectedExpiresAt time.Time
+		expectedToken     string
+		expectedLog       string
+	}{
+		{
+			name:              "valid token",
+			token:             validToken,
+			url:               s.URL,
+			expectedID:        54321,
+			expectedExpiresAt: time.Date(2684, 10, 16, 13, 25, 59, 0, time.UTC),
+			expectedLog:       `level=info msg="Verifying runner... is alive"`,
+		},
+		{
+			name:              "valid glrt token",
+			token:             validGlrtToken,
+			url:               s.URL,
+			expectedID:        54321,
+			expectedExpiresAt: time.Date(2684, 10, 16, 13, 25, 59, 0, time.UTC),
+			expectedLog:       `level=info msg="Verifying runner... is valid"`,
+		},
+		{
+			name:  "invalid token",
+			token: invalidToken,
+			url:   s.URL,
 
-	validGlrtToken := RunnerCredentials{
-		URL:   s.URL,
-		Token: validGlrtToken,
-	}
+			expectedNil: true,
+			expectedLog: `level=error msg="Verifying runner... is removed"`,
+		},
+		{
+			name:  "other token",
+			token: "other",
+			url:   s.URL,
 
-	invalidToken := RunnerCredentials{
-		URL:   s.URL,
-		Token: invalidToken,
-	}
-
-	otherToken := RunnerCredentials{
-		URL:   s.URL,
-		Token: "other",
+			expectedLog: `level=error msg="Verifying runner... failed"`,
+		},
+		{
+			name:        "broken credentials",
+			token:       "broken",
+			url:         "broken",
+			expectedLog: `level=error msg="Verifying runner... client error"`,
+		},
 	}
 
 	c := NewGitLabClient()
 
-	res := c.VerifyRunner(validToken, "")
-	require.NotNil(t, res)
-	assert.Equal(t, int64(54321), res.ID)
-	assert.Equal(t, validToken.Token, res.Token)
-	assert.Equal(
-		t,
-		time.Date(2684, 10, 16, 13, 25, 59, 0, time.UTC),
-		res.TokenExpiresAt,
-	)
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			logger, hook := test.NewNullLogger()
+			logger.SetLevel(logrus.InfoLevel)
 
-	res = c.VerifyRunner(validGlrtToken, "")
-	require.NotNil(t, res)
-	assert.Equal(t, int64(54321), res.ID)
-	assert.Equal(t, validGlrtToken.Token, res.Token)
-	assert.Equal(
-		t,
-		time.Date(2684, 10, 16, 13, 25, 59, 0, time.UTC),
-		res.TokenExpiresAt,
-	)
+			res := c.VerifyRunner(
+				RunnerConfig{
+					RunnerCredentials: RunnerCredentials{URL: tc.url, Token: tc.token, Logger: logger},
+				},
+				"",
+			)
 
-	res = c.VerifyRunner(invalidToken, "")
-	assert.Nil(t, res)
+			if tc.expectedNil {
+				assert.Nil(t, res)
+			} else {
+				assert.NotNil(t, res)
+				assert.Equal(t, res.ID, tc.expectedID)
+				assert.Equal(t, res.TokenExpiresAt, tc.expectedExpiresAt)
+			}
 
-	res = c.VerifyRunner(otherToken, "")
-	assert.NotNil(
-		t,
-		res,
-		"in other cases where we can't explicitly say that runner is valid we say that it is",
-	)
-
-	res = c.VerifyRunner(brokenCredentials, "")
-	assert.NotNil(
-		t,
-		res,
-		"in other cases where we can't explicitly say that runner is valid we say that it is",
-	)
+			logMsg, err := hook.LastEntry().String()
+			require.NoError(t, err)
+			assert.Contains(t, logMsg, tc.expectedLog)
+		})
+	}
 }
 
-func testResetTokenHandler(w http.ResponseWriter, r *http.Request, t *testing.T) {
+func testResetTokenHandler(tb testing.TB, w http.ResponseWriter, r *http.Request) {
+	require.NotEmpty(tb, r.Header.Get(correlationIDHeader))
 	if r.URL.Path != "/api/v4/runners/reset_authentication_token" {
 		w.WriteHeader(http.StatusNotFound)
 		return
@@ -709,11 +780,11 @@ func testResetTokenHandler(w http.ResponseWriter, r *http.Request, t *testing.T)
 	}
 
 	body, err := io.ReadAll(r.Body)
-	require.NoError(t, err)
+	require.NoError(tb, err)
 
 	var req map[string]interface{}
 	err = json.Unmarshal(body, &req)
-	require.NoError(t, err)
+	require.NoError(tb, err)
 
 	res := make(map[string]interface{})
 
@@ -743,57 +814,95 @@ func testResetTokenHandler(w http.ResponseWriter, r *http.Request, t *testing.T)
 	_, _ = w.Write(output)
 }
 
-func TestResetToken(t *testing.T) {
-	handler := func(w http.ResponseWriter, r *http.Request) {
-		testResetTokenHandler(w, r, t)
-	}
-
-	s := httptest.NewServer(http.HandlerFunc(handler))
+func TestGitlabClient_ResetToken(t *testing.T) {
+	t.Parallel()
+	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		testResetTokenHandler(t, w, r)
+	}))
 	defer s.Close()
 
-	validToken := RunnerCredentials{
-		URL:   s.URL,
-		Token: validToken,
+	type expectations struct {
+		token  string
+		expiry time.Time
+		isNil  bool
+		log    string
 	}
 
-	expiringToken := RunnerCredentials{
-		URL:            s.URL,
-		Token:          expiringToken,
-		TokenExpiresAt: time.Date(2684, 10, 16, 13, 25, 59, 0, time.UTC),
-	}
-
-	invalidToken := RunnerCredentials{
-		URL:   s.URL,
-		Token: invalidToken,
-	}
-
-	otherToken := RunnerCredentials{
-		URL:   s.URL,
-		Token: "other",
+	tests := []struct {
+		name         string
+		token        string
+		expiresAt    time.Time
+		expectations expectations
+	}{
+		{
+			name:  "valid token",
+			token: validToken,
+			expectations: expectations{
+				token: "reset-token",
+				log:   `level=info msg="Resetting runner authentication token... succeeded"`,
+			},
+		},
+		{
+			name:      "expiring token",
+			token:     expiringToken,
+			expiresAt: time.Date(2684, 10, 16, 13, 25, 59, 0, time.UTC),
+			expectations: expectations{
+				token:  "reset-expiring-token",
+				expiry: time.Date(2684, 10, 16, 13, 25, 59, 0, time.UTC),
+				log:    `level=info msg="Resetting runner authentication token... succeeded"`,
+			},
+		},
+		{
+			name:  "invalid token",
+			token: invalidToken,
+			expectations: expectations{
+				isNil: true,
+				log:   `level=error msg="Resetting runner authentication token... failed (check used token)"`,
+			},
+		},
+		{
+			name:  "other token",
+			token: "other",
+			expectations: expectations{
+				isNil: true,
+				log:   `level=error msg="Resetting runner authentication token... failed"`,
+			},
+		},
 	}
 
 	c := NewGitLabClient()
 
-	res := c.ResetToken(validToken, "system-id-1")
-	if assert.NotNil(t, res) {
-		assert.Equal(t, "reset-token", res.Token)
-		assert.True(t, res.TokenExpiresAt.IsZero())
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			logger, hook := test.NewNullLogger()
+			logger.SetLevel(logrus.InfoLevel)
+			res := c.ResetToken(RunnerConfig{
+				RunnerCredentials: RunnerCredentials{
+					Token:          tc.token,
+					URL:            s.URL,
+					TokenExpiresAt: tc.expiresAt,
+					Logger:         logger,
+				},
+			}, "system-id-1")
+
+			if tc.expectations.isNil {
+				assert.Nil(t, res)
+			} else {
+				assert.Equal(t, tc.expectations.token, res.Token)
+				assert.Equal(t, tc.expectations.expiry, res.TokenExpiresAt)
+			}
+
+			logMsg, err := hook.LastEntry().String()
+			require.NoError(t, err)
+			assert.Contains(t, logMsg, tc.expectations.log)
+		})
 	}
-
-	res = c.ResetToken(expiringToken, "system-id-1")
-	if assert.NotNil(t, res) {
-		assert.Equal(t, "reset-expiring-token", res.Token)
-		assert.Equal(t, expiringToken.TokenExpiresAt, res.TokenExpiresAt)
-	}
-
-	res = c.ResetToken(invalidToken, "system-id-1")
-	assert.Nil(t, res)
-
-	res = c.ResetToken(otherToken, "system-id-1")
-	assert.Nil(t, res)
 }
 
-func testResetTokenWithPATHandler(w http.ResponseWriter, r *http.Request) {
+func mockResetTokenWithPATHandler(tb testing.TB, w http.ResponseWriter, r *http.Request) {
+	tb.Helper()
+	require.NotEmpty(tb, r.Header.Get(correlationIDHeader))
+
 	regex := regexp.MustCompilePOSIX("^/api/v4/runners/(.*)/reset_authentication_token$")
 	matches := regex.FindStringSubmatch(r.URL.Path)
 	if len(matches) != 2 {
@@ -851,176 +960,254 @@ func testResetTokenWithPATHandler(w http.ResponseWriter, r *http.Request) {
 	_, _ = w.Write(output)
 }
 
-func TestResetTokenWithPAT(t *testing.T) {
+func TestGitLabClient_ResetTokenWithPAT(t *testing.T) {
+	t.Parallel()
 	handler := func(w http.ResponseWriter, r *http.Request) {
-		testResetTokenWithPATHandler(w, r)
+		mockResetTokenWithPATHandler(t, w, r)
 	}
 
 	s := httptest.NewServer(http.HandlerFunc(handler))
 	defer s.Close()
 
-	validToken := RunnerCredentials{
-		ID:    12345,
-		URL:   s.URL,
-		Token: validToken,
-	}
-
-	expiringToken := RunnerCredentials{
-		ID:             54321,
-		URL:            s.URL,
-		Token:          expiringToken,
-		TokenExpiresAt: time.Date(2684, 10, 16, 13, 25, 59, 0, time.UTC),
-	}
-
-	invalidToken := RunnerCredentials{
-		ID:    77777,
-		URL:   s.URL,
-		Token: invalidToken,
-	}
-
-	otherToken := RunnerCredentials{
-		ID:    88888,
-		URL:   s.URL,
-		Token: "other",
+	testCases := []struct {
+		name        string
+		runnerCreds RunnerCredentials
+		pat         string
+		expectedRes *ResetTokenResponse
+		expectedLog string
+	}{
+		{
+			name: "valid token with valid PAT",
+			runnerCreds: RunnerCredentials{
+				ID:    12345,
+				URL:   s.URL,
+				Token: validToken,
+			},
+			pat: "valid-pat",
+			expectedRes: &ResetTokenResponse{
+				Token: validToken,
+			},
+			expectedLog: `level=info msg="Resetting runner authentication token... succeeded"`,
+		},
+		{
+			name: "expiring token with valid PAT",
+			runnerCreds: RunnerCredentials{
+				ID:             54321,
+				URL:            s.URL,
+				Token:          expiringToken,
+				TokenExpiresAt: time.Date(2684, 10, 16, 13, 25, 59, 0, time.UTC),
+			},
+			pat: "valid-pat",
+			expectedRes: &ResetTokenResponse{
+				Token:          expiringToken,
+				TokenExpiresAt: time.Date(2684, 10, 16, 13, 25, 59, 0, time.UTC),
+			},
+			expectedLog: `level=info msg="Resetting runner authentication token... succeeded"`,
+		},
+		{
+			name: "valid token with empty PAT",
+			runnerCreds: RunnerCredentials{
+				ID:    12345,
+				URL:   s.URL,
+				Token: validToken,
+			},
+			expectedLog: `level=error msg="Resetting runner authentication token... failed"`,
+		},
+		{
+			name: "valid token with invalid PAT",
+			runnerCreds: RunnerCredentials{
+				ID:    12345,
+				URL:   s.URL,
+				Token: validToken,
+			},
+			pat:         "invalid-pat",
+			expectedLog: `level=error msg="Resetting runner authentication token... failed (check used token)"`,
+		},
+		{
+			name: "invalid token with valid PAT",
+			runnerCreds: RunnerCredentials{
+				ID:    77777,
+				URL:   s.URL,
+				Token: "invalidToken",
+			},
+			pat:         "valid-pat",
+			expectedLog: `level=error msg="Resetting runner authentication token... failed"`,
+		},
+		{
+			name: "other token with valid PAT",
+			runnerCreds: RunnerCredentials{
+				ID:    88888,
+				URL:   s.URL,
+				Token: "other",
+			},
+			pat:         "valid-pat",
+			expectedLog: `level=error msg="Resetting runner authentication token... failed"`,
+		},
 	}
 
 	c := NewGitLabClient()
 
-	res := c.ResetTokenWithPAT(validToken, "system-id-1", "valid-pat")
-	if assert.NotNil(t, res) {
-		assert.Equal(t, validToken.Token, res.Token)
-		assert.True(t, res.TokenExpiresAt.IsZero())
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			logger, hook := test.NewNullLogger()
+			logger.SetLevel(logrus.InfoLevel)
+
+			res := c.ResetTokenWithPAT(RunnerConfig{
+				RunnerCredentials: RunnerCredentials{
+					ID:             tc.runnerCreds.ID,
+					URL:            tc.runnerCreds.URL,
+					Token:          tc.runnerCreds.Token,
+					TokenExpiresAt: tc.runnerCreds.TokenExpiresAt,
+					Logger:         logger,
+				},
+			}, "system-id-1", tc.pat)
+
+			if tc.expectedRes != nil {
+				assert.Equal(t, tc.expectedRes.Token, res.Token)
+				assert.Equal(t, tc.expectedRes.TokenExpiresAt, res.TokenExpiresAt)
+			} else {
+				assert.Nil(t, res)
+			}
+
+			logMsg, err := hook.LastEntry().String()
+			require.NoError(t, err)
+			assert.Contains(t, logMsg, tc.expectedLog)
+		})
 	}
-
-	res = c.ResetTokenWithPAT(expiringToken, "system-id-1", "valid-pat")
-	if assert.NotNil(t, res) {
-		assert.Equal(t, expiringToken.Token, res.Token)
-		assert.Equal(t, expiringToken.TokenExpiresAt, res.TokenExpiresAt)
-	}
-
-	res = c.ResetTokenWithPAT(validToken, "system-id-1", "")
-	assert.Nil(t, res)
-
-	res = c.ResetTokenWithPAT(validToken, "system-id-1", "invalid-pat")
-	assert.Nil(t, res)
-
-	res = c.ResetTokenWithPAT(invalidToken, "system-id-1", "valid-pat")
-	assert.Nil(t, res)
-
-	res = c.ResetTokenWithPAT(otherToken, "system-id-1", "valid-pat")
-	assert.Nil(t, res)
 }
 
-func getRequestJobResponse() map[string]interface{} {
-	jobToken := "job-token"
+func getRequestJobResponse(tb testing.TB, validResponse bool) string {
+	tb.Helper()
 
-	res := make(map[string]interface{})
-	res["id"] = 10
-	res["token"] = jobToken
-	res["allow_git_fetch"] = false
+	imageExecutorOptsKey := "platform"
+	imageExecutorOptsValue := "arm64/v8"
+	svcExecutorOptsKey := "platform"
+	svcExecutorOptsValue := "amd64/linux"
 
-	jobInfo := make(map[string]interface{})
-	jobInfo["name"] = "test-job"
-	jobInfo["stage"] = "test"
-	jobInfo["project_id"] = 123
-	jobInfo["project_name"] = "test-project"
-	res["job_info"] = jobInfo
+	if !validResponse {
+		imageExecutorOptsKey = "blammo"
+		imageExecutorOptsValue = "invalid"
+		svcExecutorOptsKey = "powpow"
+		svcExecutorOptsValue = "invalid"
+	}
 
-	gitInfo := make(map[string]interface{})
-	gitInfo["repo_url"] = "https://gitlab-ci-token:testTokenHere1234@gitlab.example.com/test/test-project.git"
-	gitInfo["ref"] = "main"
-	gitInfo["sha"] = "abcdef123456"
-	gitInfo["before_sha"] = "654321fedcba"
-	gitInfo["ref_type"] = "branch"
-	res["git_info"] = gitInfo
-
-	runnerInfo := make(map[string]interface{})
-	runnerInfo["timeout"] = 3600
-	res["runner_info"] = runnerInfo
-
-	variables := make([]map[string]interface{}, 1)
-	variables[0] = make(map[string]interface{})
-	variables[0]["key"] = "CI_REF_NAME"
-	variables[0]["value"] = "main"
-	variables[0]["public"] = true
-	variables[0]["file"] = true
-	variables[0]["raw"] = true
-	res["variables"] = variables
-
-	steps := make([]map[string]interface{}, 2)
-	steps[0] = make(map[string]interface{})
-	steps[0]["name"] = "script"
-	steps[0]["script"] = []string{"date", "ls -ls"}
-	steps[0]["timeout"] = 3600
-	steps[0]["when"] = "on_success"
-	steps[0]["allow_failure"] = false
-	steps[1] = make(map[string]interface{})
-	steps[1]["name"] = "after_script"
-	steps[1]["script"] = []string{"ls -ls"}
-	steps[1]["timeout"] = 3600
-	steps[1]["when"] = "always"
-	steps[1]["allow_failure"] = true
-	res["steps"] = steps
-
-	image := make(map[string]interface{})
-	image["name"] = "ruby:2.7"
-	image["entrypoint"] = []string{"/bin/sh"}
-	res["image"] = image
-	image["executor_opts"] = map[string]any{"docker": map[string]any{"platform": "arm64/v8"}}
-
-	services := make([]map[string]interface{}, 2)
-	services[0] = make(map[string]interface{})
-	services[0]["name"] = "postgresql:9.5"
-	services[0]["entrypoint"] = []string{"/bin/sh"}
-	services[0]["command"] = []string{"sleep", "30"}
-	services[0]["alias"] = "db-pg"
-	services[0]["executor_opts"] = map[string]any{"docker": map[string]any{"platform": "amd64/linux"}}
-	services[1] = make(map[string]interface{})
-	services[1]["name"] = "mysql:5.6"
-	services[1]["alias"] = "db-mysql"
-	services[1]["executor_opts"] = map[string]any{"docker": map[string]any{"platform": "arm"}}
-	res["services"] = services
-
-	artifacts := make([]map[string]interface{}, 1)
-	artifacts[0] = make(map[string]interface{})
-	artifacts[0]["name"] = "artifact.zip"
-	artifacts[0]["untracked"] = false
-	artifacts[0]["paths"] = []string{"out/*"}
-	artifacts[0]["when"] = "always"
-	artifacts[0]["expire_in"] = "7d"
-	res["artifacts"] = artifacts
-
-	cache := make([]map[string]interface{}, 1)
-	cache[0] = make(map[string]interface{})
-	cache[0]["key"] = "$CI_COMMIT_SHA"
-	cache[0]["untracked"] = false
-	cache[0]["paths"] = []string{"vendor/*"}
-	cache[0]["policy"] = "push"
-	res["cache"] = cache
-
-	credentials := make([]map[string]interface{}, 1)
-	credentials[0] = make(map[string]interface{})
-	credentials[0]["type"] = "Registry"
-	credentials[0]["url"] = "http://registry.gitlab.example.com/"
-	credentials[0]["username"] = "gitlab-ci-token"
-	credentials[0]["password"] = jobToken
-	res["credentials"] = credentials
-
-	dependencies := make([]map[string]interface{}, 1)
-	dependencies[0] = make(map[string]interface{})
-	dependencies[0]["id"] = 9
-	dependencies[0]["name"] = "other-job"
-	dependencies[0]["token"] = "other-job-token"
-	artifactsFile0 := make(map[string]interface{})
-	artifactsFile0["filename"] = "binaries.zip"
-	artifactsFile0["size"] = 13631488
-	dependencies[0]["artifacts_file"] = artifactsFile0
-	res["dependencies"] = dependencies
-
-	return res
+	return fmt.Sprintf(`{
+  "id": 10,
+  "token": "job-token",
+  "allow_git_fetch": false,
+  "job_info": {
+	"name": "test-job",
+	"stage": "test",
+	"project_id": 123,
+	"project_name": "test-project"
+  },
+  "git_info": {
+	"repo_url": "https://gitlab-ci-token:testTokenHere1234@gitlab.example.com/test/test-project.git",
+	"ref": "main",
+	"sha": "abcdef123456",
+	"before_sha": "654321fedcba",
+	"ref_type": "branch"
+  },
+  "runner_info": {
+	"timeout": 3600
+  },
+  "variables": [
+	{
+	  "key": "CI_REF_NAME",
+	  "value": "main",
+	  "public": true,
+	  "file": true,
+	  "raw": true
+	}
+  ],
+  "steps": [
+	{
+	  "name": "script",
+	  "script": ["date", "ls -ls"],
+	  "timeout": 3600,
+	  "when": "on_success",
+	  "allow_failure": false
+	},
+	{
+	  "name": "after_script",
+	  "script": ["ls -ls"],
+	  "timeout": 3600,
+	  "when": "always",
+	  "allow_failure": true
+	}
+  ],
+  "image": {
+	"name": "ruby:3.3",
+	"entrypoint": ["/bin/sh"],
+	"executor_opts": {
+	  "docker": {
+		"%s": "%s"
+	  }
+	}
+  },
+  "services": [
+	{
+	  "name": "postgresql:9.5",
+	  "entrypoint": ["/bin/sh"],
+	  "command": ["sleep", "30"],
+	  "alias": "db-pg",
+	  "executor_opts": {
+		"docker": {
+		  "%s": "%s"
+		}
+	  }
+	},
+	{
+	  "name": "mysql:5.6",
+	  "alias": "db-mysql",
+	  "executor_opts": {
+		"docker": {
+		  "platform": "arm"
+		}
+	  }
+	}
+  ],
+  "artifacts": [
+	{
+	  "name": "artifact.zip",
+	  "untracked": false,
+	  "paths": ["out/*"],
+	  "when": "always",
+	  "expire_in": "7d"
+	}
+  ],
+  "cache": [
+	{
+	  "key": "$CI_COMMIT_SHA",
+	  "untracked": false,
+	  "paths": ["vendor/*"],
+	  "policy": "push"
+	}
+  ],
+  "credentials": [
+	{
+	  "type": "Registry",
+	  "url": "http://registry.gitlab.example.com/",
+	  "username": "gitlab-ci-token",
+	  "password": "job-token"
+	}
+  ],
+  "dependencies": [
+	{
+	  "id": 9,
+	  "name": "other-job",
+	  "token": "other-job-token",
+	  "artifacts_file": {
+		"filename": "binaries.zip",
+		"size": 13631488
+	  }
+	}
+  ]
+}`, imageExecutorOptsKey, imageExecutorOptsValue, svcExecutorOptsKey, svcExecutorOptsValue)
 }
 
-func testRequestJobHandler(t *testing.T, w http.ResponseWriter, r *http.Request, jobResponse map[string]any) {
+func mockRequestJobHandler(tb testing.TB, w http.ResponseWriter, r *http.Request, jobResponse string) {
+	tb.Helper()
 	w.Header().Add(correlationIDHeader, "foobar")
 
 	if r.URL.Path != "/api/v4/jobs/request" {
@@ -1034,15 +1221,17 @@ func testRequestJobHandler(t *testing.T, w http.ResponseWriter, r *http.Request,
 	}
 
 	body, err := io.ReadAll(r.Body)
-	assert.NoError(t, err)
+	assert.NoError(tb, err)
 
 	var req map[string]interface{}
 	err = json.Unmarshal(body, &req)
-	assert.NoError(t, err)
+	assert.NoError(tb, err)
+
+	assert.Equal(tb, testSystemID, req["system_id"])
 
 	token := req["token"].(string)
-	require.NotEmpty(t, r.Header.Get(RunnerToken), "runner-token header is required")
-	require.Equal(t, token, r.Header.Get("runner-token"), "token in header and body must match")
+	require.NotEmpty(tb, r.Header.Get(RunnerToken), "runner-token header is required")
+	require.Equal(tb, token, r.Header.Get("runner-token"), "token in header and body must match")
 
 	switch token {
 	case validToken:
@@ -1058,220 +1247,199 @@ func testRequestJobHandler(t *testing.T, w http.ResponseWriter, r *http.Request,
 		return
 	}
 
-	assert.Equal(t, testSystemID, req["system_id"])
+	assert.Equal(tb, testSystemID, req["system_id"])
 
 	if r.Header.Get(Accept) != "application/json" {
 		w.WriteHeader(http.StatusBadRequest)
 		return
 	}
 
-	output, err := json.Marshal(jobResponse)
-	if err != nil {
-		w.WriteHeader(http.StatusInternalServerError)
-		return
-	}
-
 	w.Header().Set(ContentType, "application/json")
 	w.WriteHeader(http.StatusCreated)
-	_, _ = w.Write(output)
-	t.Logf("JobRequest response: %s\n", output)
+	_, err = w.Write([]byte(jobResponse))
+	require.NoError(tb, err, "failed to write job response")
 }
 
-func TestRequestJobWithUnsupportedOptions(t *testing.T) {
+func TestGitLabClient_RequestJob(t *testing.T) {
+	t.Parallel()
 	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		jobResp := getRequestJobResponse()
-		jobResp["image"].(map[string]any)["executor_opts"].(map[string]any)["docker"].(map[string]any)["blammo"] = "powpow"
-		jobResp["services"].([]map[string]any)[0]["executor_opts"].(map[string]any)["docker"].(map[string]any)["foobarbaz"] = "flinflanflon"
-		testRequestJobHandler(t, w, r, jobResp)
+		response := getRequestJobResponse(t, true)
+		if strings.Contains(r.URL.Path, "/unsupported") {
+			// Downstream handler performs a check on path. Unsupported is only
+			// need to trigger the response with invalid options.
+			r.URL.Path = strings.TrimPrefix(r.URL.Path, "/unsupported")
+			response = getRequestJobResponse(t, false)
+		}
+		if strings.Contains(r.URL.Path, "/unavailable") {
+			w.Header().Set(retryAfterHeader, "1")
+			w.WriteHeader(http.StatusServiceUnavailable)
+			return
+		}
+		if strings.Contains(r.URL.Path, "/too-many") {
+			w.Header().Set(retryAfterHeader, "1")
+			w.WriteHeader(http.StatusTooManyRequests)
+			return
+		}
+		mockRequestJobHandler(t, w, r, response)
 	}))
 	defer s.Close()
 
-	validToken := RunnerConfig{
-		RunnerCredentials: RunnerCredentials{
-			URL:   s.URL,
-			Token: validToken,
-		},
-		SystemID: testSystemID,
+	type expected struct {
+		responseOK  bool
+		responseNil bool
 	}
 
-	c := NewGitLabClient()
-
-	h := newLogHook(logrus.InfoLevel, logrus.ErrorLevel)
-	logrus.AddHook(&h)
-
-	res, ok := c.RequestJob(context.Background(), validToken, nil)
-	assert.True(t, ok)
-	assert.NotNil(t, res)
-	assert.NotNil(t, res.UnsupportedOptions())
-	assert.Contains(t, res.UnsupportedOptions().Error(), "blammo")
-	assert.Contains(t, res.UnsupportedOptions().Error(), "foobarbaz")
-}
-
-func TestRequestJob(t *testing.T) {
-	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		testRequestJobHandler(t, w, r, getRequestJobResponse())
-	}))
-	defer s.Close()
-
-	validToken := RunnerConfig{
-		RunnerCredentials: RunnerCredentials{
-			URL:   s.URL,
-			Token: validToken,
-		},
-		SystemID: testSystemID,
-	}
-
-	noJobsToken := RunnerConfig{
-		RunnerCredentials: RunnerCredentials{
-			URL:   s.URL,
-			Token: "no-jobs",
-		},
-		SystemID: testSystemID,
-	}
-
-	invalidToken := RunnerConfig{
-		RunnerCredentials: RunnerCredentials{
-			URL:   s.URL,
-			Token: invalidToken,
-		},
-		SystemID: testSystemID,
-	}
-
-	c := NewGitLabClient()
-
-	h := newLogHook(logrus.InfoLevel, logrus.ErrorLevel)
-	logrus.AddHook(&h)
-
-	res, ok := c.RequestJob(context.Background(), validToken, nil)
-	assert.True(t, ok)
-	if assert.NotNil(t, res) {
-		assert.NotEmpty(t, res.ID)
-	}
-
-	assert.Equal(t, "ruby:2.7", res.Image.Name)
-	assert.Equal(t, []string{"/bin/sh"}, res.Image.Entrypoint)
-	require.Equal(t, "arm64/v8", res.Image.ExecutorOptions.Docker.Platform)
-	require.Len(t, res.Services, 2)
-	assert.Equal(t, "postgresql:9.5", res.Services[0].Name)
-	assert.Equal(t, []string{"/bin/sh"}, res.Services[0].Entrypoint)
-	assert.Equal(t, []string{"sleep", "30"}, res.Services[0].Command)
-	assert.Equal(t, "db-pg", res.Services[0].Alias)
-	assert.Equal(t, "amd64/linux", res.Services[0].ExecutorOptions.Docker.Platform)
-	assert.Equal(t, "mysql:5.6", res.Services[1].Name)
-	assert.Equal(t, "db-mysql", res.Services[1].Alias)
-	assert.Equal(t, "arm", res.Services[1].ExecutorOptions.Docker.Platform)
-
-	require.Len(t, res.Variables, 1)
-	assert.Equal(t, "CI_REF_NAME", res.Variables[0].Key)
-	assert.Equal(t, "main", res.Variables[0].Value)
-	assert.True(t, res.Variables[0].Public)
-	assert.True(t, res.Variables[0].File)
-	assert.True(t, res.Variables[0].Raw)
-
-	assert.Empty(t, c.getLastUpdate(&noJobsToken.RunnerCredentials), "Last-Update should not be set")
-	res, ok = c.RequestJob(context.Background(), noJobsToken, nil)
-	assert.Nil(t, res)
-	assert.True(t, ok, "If no jobs, runner is healthy")
-	assert.Equal(t, "a nice timestamp", c.getLastUpdate(&noJobsToken.RunnerCredentials), "Last-Update should be set")
-
-	res, ok = c.RequestJob(context.Background(), invalidToken, nil)
-	assert.Nil(t, res)
-	assert.False(t, ok, "If token is invalid, the runner is unhealthy")
-
-	res, ok = c.RequestJob(context.Background(), brokenConfig, nil)
-	assert.Nil(t, res)
-	assert.False(t, ok)
-
-	expectedLogs := []logrus.Entry{
+	testCases := []struct {
+		name                  string
+		token                 string
+		gitlabURL             string
+		assertUnsupportedOpts bool
+		expected              expected
+		assertLogs            func(t *testing.T, output string)
+		expectedLog           string
+	}{
 		{
-			Level:   logrus.InfoLevel,
-			Message: "Checking for jobs... received",
-			Data: logrus.Fields{
-				"correlation_id": "foobar",
-				"job":            int64(10),
-				"repo_url":       "https://gitlab.example.com/test/test-project.git",
-				"runner":         "valid",
+			name:      "valid token",
+			token:     validToken,
+			gitlabURL: s.URL,
+			expected: expected{
+				responseOK: true,
+			},
+			expectedLog: `level=info msg="Checking for jobs... received" correlation_id=foobar job=10 repo_url="https://gitlab.example.com/test/test-project.git" runner=valid`,
+		},
+		{
+			name:      "no jobs token",
+			token:     "no-jobs",
+			gitlabURL: s.URL,
+			expected: expected{
+				responseOK:  true,
+				responseNil: true,
 			},
 		},
 		{
-			Level:   logrus.ErrorLevel,
-			Message: "Checking for jobs... forbidden",
-			Data: logrus.Fields{
-				"correlation_id": "foobar",
-				"runner":         "invalid",
-				"status":         "403 Forbidden",
+			name:      "invalid token",
+			token:     invalidToken,
+			gitlabURL: s.URL,
+			expected: expected{
+				responseNil: true,
 			},
+			expectedLog: `level=error msg="Checking for jobs... forbidden" correlation_id=foobar runner=invalid status="403 Forbidden"`,
 		},
 		{
-			Level:   logrus.ErrorLevel,
-			Message: "Checking for jobs... client error",
-			Data: logrus.Fields{
-				"correlation_id": "",
-				"status":         "only http or https scheme supported",
+			name:      "invalid url",
+			token:     validToken,
+			gitlabURL: "invalid",
+			expected: expected{
+				responseNil: true,
 			},
+			expectedLog: `level=error msg="Checking for jobs\.\.\. client error" correlation_id=\S* runner=valid status="get client: new client: only http or https scheme supported"`,
+		},
+		{
+			name:                  "unsupported executor options",
+			token:                 validToken,
+			gitlabURL:             s.URL + "/unsupported",
+			assertUnsupportedOpts: true,
+			expected: expected{
+				responseOK: true,
+			},
+			expectedLog: `level=info msg="Checking for jobs... received" correlation_id=foobar job=10 repo_url="https://gitlab.example.com/test/test-project.git" runner=valid`,
+		},
+		{
+			name:      "service unavailable",
+			token:     validToken,
+			gitlabURL: s.URL + "/unavailable",
+			expected: expected{
+				responseOK:  true,
+				responseNil: true,
+			},
+			expectedLog: `level=warning msg="Checking for jobs\.\.\. GitLab instance currently unavailable" correlation_id=\S* runner=valid status="503 Service Unavailable"`,
+		},
+		{
+			name:      "too many requests",
+			token:     validToken,
+			gitlabURL: s.URL + "/too-many",
+			expected: expected{
+				responseOK:  true,
+				responseNil: true,
+			},
+			expectedLog: `level=warning msg="Checking for jobs\.\.\. failed" correlation_id=\S* runner=valid status="429 Too Many Requests"`,
 		},
 	}
 
-	require.Len(t, h.entries, len(expectedLogs))
-	for i, l := range expectedLogs {
-		assert.Equal(t, l.Level, h.entries[i].Level)
-		assert.Equal(t, l.Message, h.entries[i].Message)
-		assert.Equal(t, l.Data, h.entries[i].Data)
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			outBuffer := new(bytes.Buffer)
+			logger := logrus.New()
+			logger.SetLevel(logrus.InfoLevel)
+			logger.SetOutput(outBuffer)
+
+			// Arrange
+			glc := NewGitLabClient()
+			rc := RunnerConfig{
+				RunnerCredentials: RunnerCredentials{
+					URL:    tc.gitlabURL,
+					Token:  tc.token,
+					Logger: logger,
+				},
+				SystemID: testSystemID,
+			}
+
+			// Act
+			res, ok := glc.RequestJob(t.Context(), rc, nil)
+
+			// Assert
+			assert.Equal(t, tc.expected.responseOK, ok)
+			if tc.expected.responseNil {
+				assert.Nil(t, res)
+			} else {
+				assertOnJobResponse(t, res, tc.assertUnsupportedOpts)
+			}
+
+			if tc.token == "no-jobs" {
+				assert.Nil(t, res)
+				assert.True(t, ok, "If no jobs, runner is healthy")
+				assert.Equal(t, "a nice timestamp", glc.getLastUpdate(&rc.RunnerCredentials), "Last-Update should be set")
+			}
+
+			if tc.expectedLog != "" {
+				assert.Regexp(t, tc.expectedLog, outBuffer.String())
+			}
+		})
 	}
 }
 
-func TestRequestJobWithSystemID(t *testing.T) {
-	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		body, err := io.ReadAll(r.Body)
-		assert.NoError(t, err)
+func assertOnJobResponse(tb testing.TB, res *spec.Job, assertUnsupportedOpts bool) {
+	tb.Helper()
+	assert.NotNil(tb, res)
+	assert.NotEmpty(tb, res.ID)
+	assert.Equal(tb, "ruby:3.3", res.Image.Name)
+	assert.Equal(tb, []string{"/bin/sh"}, res.Image.Entrypoint)
 
-		var req map[string]interface{}
-		err = json.Unmarshal(body, &req)
-		assert.NoError(t, err)
+	require.Len(tb, res.Services, 2)
+	assert.Equal(tb, "postgresql:9.5", res.Services[0].Name)
+	assert.Equal(tb, []string{"/bin/sh"}, res.Services[0].Entrypoint)
+	assert.Equal(tb, []string{"sleep", "30"}, res.Services[0].Command)
+	assert.Equal(tb, "db-pg", res.Services[0].Alias)
 
-		assert.NotEmpty(t, req["system_id"])
-		assert.Equal(t, testSystemID, req["system_id"])
-	}))
-	defer s.Close()
+	assert.Equal(tb, "mysql:5.6", res.Services[1].Name)
+	assert.Equal(tb, "db-mysql", res.Services[1].Alias)
+	assert.Equal(tb, "arm", res.Services[1].ExecutorOptions.Docker.Platform)
 
-	validToken := RunnerConfig{
-		RunnerCredentials: RunnerCredentials{
-			URL:   s.URL,
-			Token: validToken,
-		},
-		SystemID: testSystemID,
+	require.Len(tb, res.Variables, 1)
+	assert.Equal(tb, "CI_REF_NAME", res.Variables[0].Key)
+	assert.Equal(tb, "main", res.Variables[0].Value)
+	assert.True(tb, res.Variables[0].Public)
+	assert.True(tb, res.Variables[0].File)
+	assert.True(tb, res.Variables[0].Raw)
+
+	if assertUnsupportedOpts {
+		assert.NotNil(tb, res.UnsupportedOptions())
+		assert.Contains(tb, res.UnsupportedOptions().Error(), "blammo")
+		assert.Contains(tb, res.UnsupportedOptions().Error(), "powpow")
+	} else {
+		require.Equal(tb, "arm64/v8", res.Image.ExecutorOptions.Docker.Platform)
+		assert.Equal(tb, "amd64/linux", res.Services[0].ExecutorOptions.Docker.Platform)
 	}
-
-	c := NewGitLabClient()
-
-	_, ok := c.RequestJob(context.Background(), validToken, nil)
-	assert.True(t, ok)
-}
-
-func TestRequestJobAfterTooManyRequests(t *testing.T) {
-	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set(retryAfterHeader, "60")
-		w.WriteHeader(http.StatusTooManyRequests)
-	}))
-	defer s.Close()
-
-	validToken := RunnerConfig{
-		RunnerCredentials: RunnerCredentials{
-			URL:   s.URL,
-			Token: validToken,
-		},
-		SystemID: testSystemID,
-	}
-
-	c := NewGitLabClient()
-
-	testStart := time.Now()
-	ctx, cancelFunc := context.WithTimeout(context.Background(), 1*time.Second)
-	defer cancelFunc()
-
-	_, ok := c.RequestJob(ctx, validToken, nil)
-	assert.True(t, ok)
-	assert.WithinDuration(t, testStart, time.Now(), 1500*time.Millisecond)
 }
 
 func setStateForUpdateJobHandlerResponse(w http.ResponseWriter, req map[string]interface{}) {
@@ -1280,8 +1448,8 @@ func setStateForUpdateJobHandlerResponse(w http.ResponseWriter, req map[string]i
 		w.WriteHeader(http.StatusOK)
 	case "failed":
 		failureReason, ok := req["failure_reason"].(string)
-		if ok && (JobFailureReason(failureReason) == ScriptFailure ||
-			JobFailureReason(failureReason) == RunnerSystemFailure) {
+		if ok && (spec.JobFailureReason(failureReason) == ScriptFailure ||
+			spec.JobFailureReason(failureReason) == RunnerSystemFailure) {
 			w.WriteHeader(http.StatusOK)
 		} else {
 			w.WriteHeader(http.StatusBadRequest)
@@ -1291,7 +1459,8 @@ func setStateForUpdateJobHandlerResponse(w http.ResponseWriter, req map[string]i
 	}
 }
 
-func testUpdateJobHandler(w http.ResponseWriter, r *http.Request, t *testing.T) {
+func testUpdateJobHandler(tb testing.TB, w http.ResponseWriter, r *http.Request) {
+	require.NotEmpty(tb, r.Header.Get(correlationIDHeader))
 	w.Header().Add(correlationIDHeader, "foobar")
 
 	if r.Method != http.MethodPut {
@@ -1316,17 +1485,17 @@ func testUpdateJobHandler(w http.ResponseWriter, r *http.Request, t *testing.T) 
 	}
 
 	body, err := io.ReadAll(r.Body)
-	assert.NoError(t, err)
+	assert.NoError(tb, err)
 
 	var req map[string]interface{}
 	err = json.Unmarshal(body, &req)
-	assert.NoError(t, err)
+	assert.NoError(tb, err)
 
 	token := req["token"].(string)
-	require.NotEmpty(t, r.Header.Get(JobToken), "job-token header is required")
-	require.Equal(t, token, r.Header.Get("job-token"), "token in header and body must match")
+	require.NotEmpty(tb, r.Header.Get(JobToken), "job-token header is required")
+	require.Equal(tb, token, r.Header.Get("job-token"), "token in header and body must match")
 
-	assert.Equal(t, "token", token)
+	assert.Equal(tb, "token", token)
 
 	setStateForUpdateJobHandlerResponse(w, req)
 }
@@ -1392,7 +1561,7 @@ func TestUpdateJob(t *testing.T) {
 	}
 
 	handler := func(w http.ResponseWriter, r *http.Request) {
-		testUpdateJobHandler(w, r, t)
+		testUpdateJobHandler(t, w, r)
 	}
 
 	s := httptest.NewServer(http.HandlerFunc(handler))
@@ -1436,7 +1605,8 @@ func TestUpdateJob(t *testing.T) {
 	}
 }
 
-func testUpdateJobKeepAliveHandler(w http.ResponseWriter, r *http.Request, t *testing.T) {
+func testUpdateJobKeepAliveHandler(tb testing.TB, w http.ResponseWriter, r *http.Request) {
+	require.NotEmpty(tb, r.Header.Get(correlationIDHeader))
 	w.Header().Add(correlationIDHeader, "foobar")
 
 	if r.Method != http.MethodPut {
@@ -1458,20 +1628,20 @@ func testUpdateJobKeepAliveHandler(w http.ResponseWriter, r *http.Request, t *te
 	}
 
 	body, err := io.ReadAll(r.Body)
-	assert.NoError(t, err)
+	assert.NoError(tb, err)
 
 	var req map[string]interface{}
 	err = json.Unmarshal(body, &req)
-	assert.NoError(t, err)
+	assert.NoError(tb, err)
 
-	assert.Equal(t, "token", req["token"])
+	assert.Equal(tb, "token", req["token"])
 
 	w.WriteHeader(http.StatusOK)
 }
 
 func TestUpdateJobAsKeepAlive(t *testing.T) {
 	handler := func(w http.ResponseWriter, r *http.Request) {
-		testUpdateJobKeepAliveHandler(w, r, t)
+		testUpdateJobKeepAliveHandler(t, w, r)
 	}
 
 	s := httptest.NewServer(http.HandlerFunc(handler))
@@ -1618,7 +1788,7 @@ const patchToken = "token"
 var patchTraceContent = []byte("trace trace trace")
 
 func getPatchServer(
-	t *testing.T,
+	tb testing.TB,
 	handler func(
 		w http.ResponseWriter,
 		r *http.Request,
@@ -1626,6 +1796,7 @@ func getPatchServer(
 		offset, limit int),
 ) (*httptest.Server, *GitLabClient, RunnerConfig) {
 	patchHandler := func(w http.ResponseWriter, r *http.Request) {
+		assert.NotEmpty(tb, r.Header.Get(correlationIDHeader))
 		if r.URL.Path != "/api/v4/jobs/1/trace" {
 			w.WriteHeader(http.StatusNotFound)
 			return
@@ -1636,19 +1807,19 @@ func getPatchServer(
 			return
 		}
 
-		assert.Equal(t, patchToken, r.Header.Get(JobToken))
+		assert.Equal(tb, patchToken, r.Header.Get(JobToken))
 
 		body, err := io.ReadAll(r.Body)
-		assert.NoError(t, err)
+		assert.NoError(tb, err)
 
 		contentRange := r.Header.Get("Content-Range")
 		ranges := strings.Split(contentRange, "-")
 
 		offset, err := strconv.Atoi(ranges[0])
-		assert.NoError(t, err)
+		assert.NoError(tb, err)
 
 		limit, err := strconv.Atoi(ranges[1])
-		assert.NoError(t, err)
+		assert.NoError(tb, err)
 
 		handler(w, r, body, offset, limit)
 	}
@@ -1713,6 +1884,7 @@ func TestPatchTrace(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.remoteState, func(t *testing.T) {
 			handler := func(w http.ResponseWriter, r *http.Request, body []byte, offset, limit int) {
+				assert.NotEmpty(t, r.Header.Get(correlationIDHeader))
 				assert.Equal(t, patchTraceContent[offset:limit+1], body)
 
 				w.Header().Add(remoteStateHeader, tt.remoteState)
@@ -2188,7 +2360,7 @@ func TestUpdateIntervalHeaderHandling(t *testing.T) {
 						w.Header().Add(updateIntervalHeader, tc.updateIntervalHeaderValue)
 					}
 
-					testUpdateJobHandler(w, r, t)
+					testUpdateJobHandler(t, w, r)
 				}
 
 				server := httptest.NewServer(http.HandlerFunc(handler))
@@ -2349,6 +2521,10 @@ func checkTestArtifactsUploadHandlerContent(w http.ResponseWriter, r *http.Reque
 
 	w.Header().Set(ContentType, "application/json")
 
+	if testCase.statusCode == http.StatusServiceUnavailable {
+		w.Header().Set("Retry-After", "1")
+	}
+
 	if testCase.formValueKey != "" {
 		if r.FormValue(testCase.formValueKey) != body {
 			return
@@ -2403,7 +2579,7 @@ func uploadArtifacts(
 	config JobCredentials,
 	artifactsFile,
 	artifactType string,
-	artifactFormat ArtifactFormat,
+	artifactFormat spec.ArtifactFormat,
 	logResponseDetails bool,
 ) (UploadState, string) {
 	file, err := os.Open(artifactsFile)
@@ -2461,7 +2637,7 @@ func TestArtifactsUpload(t *testing.T) {
 		content           []byte
 		config            JobCredentials
 		artifactType      string
-		artifactFormat    ArtifactFormat
+		artifactFormat    spec.ArtifactFormat
 		overwriteFileName string
 
 		expectedUploadState UploadState
@@ -2496,7 +2672,7 @@ func TestArtifactsUpload(t *testing.T) {
 		"zip": {
 			content:        []byte("zip"),
 			config:         defaultConfig,
-			artifactFormat: ArtifactFormatZip,
+			artifactFormat: spec.ArtifactFormatZip,
 			verifyLogs: func(t *testing.T, logResponseDetail bool, logs *logHook) {
 				i := 0
 				if logResponseDetail {
@@ -2509,7 +2685,7 @@ func TestArtifactsUpload(t *testing.T) {
 		"gzip": {
 			content:        []byte("gzip"),
 			config:         defaultConfig,
-			artifactFormat: ArtifactFormatGzip,
+			artifactFormat: spec.ArtifactFormatGzip,
 			verifyLogs: func(t *testing.T, logResponseDetail bool, logs *logHook) {
 				i := 0
 				if logResponseDetail {
@@ -2523,7 +2699,7 @@ func TestArtifactsUpload(t *testing.T) {
 			content:        []byte("junit"),
 			config:         defaultConfig,
 			artifactType:   "junit",
-			artifactFormat: ArtifactFormatGzip,
+			artifactFormat: spec.ArtifactFormatGzip,
 			verifyLogs: func(t *testing.T, logResponseDetail bool, logs *logHook) {
 				i := 0
 				if logResponseDetail {
@@ -2559,7 +2735,8 @@ func TestArtifactsUpload(t *testing.T) {
 			config:              defaultConfig,
 			expectedUploadState: UploadServiceUnavailable,
 			verifyLogs: func(t *testing.T, logResponseDetail bool, logs *logHook) {
-				i := 0
+				// Prior log entries are part of retry logic.
+				i := 4
 				if logResponseDetail {
 					isResponseBodyLog(t, logs.entries[i])
 					i += 1
@@ -2598,7 +2775,7 @@ func TestArtifactsUpload(t *testing.T) {
 			content:             []byte("content"),
 			config:              redirectToken,
 			expectedUploadState: UploadSucceeded,
-			artifactFormat:      ArtifactFormatZip,
+			artifactFormat:      spec.ArtifactFormatZip,
 			verifyLogs: func(t *testing.T, logResponseDetail bool, logs *logHook) {
 				i := 0
 				if logResponseDetail {
@@ -2615,6 +2792,7 @@ func TestArtifactsUpload(t *testing.T) {
 			for _, withRespDetails := range []bool{false, true} {
 				t.Run(fmt.Sprintf("withResponseDetails:%t", withRespDetails), func(t *testing.T) {
 					handler := func(w http.ResponseWriter, r *http.Request) {
+						assert.NotEmpty(t, r.Header.Get(correlationIDHeader))
 						testArtifactsUploadHandler(w, r, t)
 					}
 
@@ -2906,26 +3084,34 @@ func TestArtifactsDownload(t *testing.T) {
 
 func TestRunnerVersion(t *testing.T) {
 	c := NewGitLabClient()
-	info := c.getRunnerVersion(RunnerConfig{
+	config := RunnerConfig{
 		RunnerSettings: RunnerSettings{
 			Executor: "my-executor",
 			Shell:    "my-shell",
+			Labels:   Labels{"testing": "testing"},
 		},
-	})
+	}
+	config.ComputeLabels(Labels{"123": "123"})
+	info := c.getRunnerInfo(config)
 
 	assert.NotEmpty(t, info.Name)
 	assert.NotEmpty(t, info.Version)
 	assert.NotEmpty(t, info.Revision)
 	assert.NotEmpty(t, info.Platform)
 	assert.NotEmpty(t, info.Architecture)
+	if assert.Contains(t, info.Labels, "testing") {
+		assert.Contains(t, "testing", info.Labels["testing"])
+	}
+	if assert.Contains(t, info.Labels, "123") {
+		assert.Contains(t, "123", info.Labels["123"])
+	}
 	assert.Equal(t, "my-executor", info.Executor)
 	assert.Equal(t, "my-shell", info.Shell)
 }
 
 func TestRunnerVersionToGetExecutorAndShellFeaturesWithTheDefaultShell(t *testing.T) {
 	executorProvider := NewMockExecutorProvider(t)
-	executorProvider.On("GetDefaultShell").Return("my-default-executor-shell").Twice()
-	executorProvider.On("CanCreate").Return(true).Once()
+	executorProvider.On("GetDefaultShell").Return("my-default-executor-shell").Once()
 	executorProvider.On("GetFeatures", mock.Anything).Return(nil).Run(func(args mock.Arguments) {
 		features := args[0].(*FeaturesInfo)
 		features.Shared = true
@@ -2934,28 +3120,278 @@ func TestRunnerVersionToGetExecutorAndShellFeaturesWithTheDefaultShell(t *testin
 		info := args[1].(*ConfigInfo)
 		info.Gpus = "all"
 	})
-	RegisterExecutorProviderForTest(t, "my-test-executor", executorProvider)
-
 	shell := NewMockShell(t)
 	shell.On("GetName").Return("my-default-executor-shell")
+	shell.On("IsDefault").Return(false).Maybe()
 	shell.On("GetFeatures", mock.Anything).Return(nil).Run(func(args mock.Arguments) {
 		features := args[0].(*FeaturesInfo)
 		features.Variables = true
 	})
 	RegisterShell(shell)
 
-	c := NewGitLabClient()
-	info := c.getRunnerVersion(RunnerConfig{
+	providers := map[string]ExecutorProvider{"my-test-executor": executorProvider}
+	c := NewGitLabClient(
+		WithExecutorProviderFunc(func(name string) ExecutorProvider {
+			return providers[name]
+		}),
+	)
+	config := RunnerConfig{
 		RunnerSettings: RunnerSettings{
 			Executor: "my-test-executor",
 			Shell:    "",
+			Labels:   Labels{"testing": "testing"},
 		},
-	})
+	}
+	config.ComputeLabels(Labels{"123": "123"})
+	info := c.getRunnerInfo(config)
 
 	assert.Equal(t, "my-test-executor", info.Executor)
 	assert.Equal(t, "my-default-executor-shell", info.Shell)
+	if assert.Contains(t, info.Labels, "testing") {
+		assert.Equal(t, "testing", info.Labels["testing"])
+	}
+	if assert.Contains(t, info.Labels, "123") {
+		assert.Equal(t, "123", info.Labels["123"])
+	}
 	assert.False(t, info.Features.Artifacts, "dry-run that this is not enabled")
 	assert.True(t, info.Features.Shared, "feature is enabled by executor")
 	assert.True(t, info.Features.Variables, "feature is enabled by shell")
 	assert.Equal(t, "all", info.Config.Gpus)
+}
+
+func TestAddCorrelationIDHeader(t *testing.T) {
+	testCases := []struct {
+		name                  string
+		header                http.Header
+		preservesHeaderValues map[string]string
+	}{
+		{
+			name: "header nil",
+		},
+		{
+			name: "existing header",
+			header: http.Header{
+				"Content-Type": []string{"application/json"},
+			},
+			preservesHeaderValues: map[string]string{
+				"Content-Type": "application/json",
+			},
+		},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			headers, correlationID := addCorrelationID(tc.header)
+
+			assert.NotNil(t, headers)
+			assert.NotEmpty(t, correlationID)
+			assert.NotEmpty(t, headers.Get(correlationIDHeader))
+
+			for k, v := range tc.preservesHeaderValues {
+				assert.Equal(t, v, headers.Get(k))
+			}
+		})
+	}
+}
+
+func TestGetCorrelationID(t *testing.T) {
+	testFallbackValue := "test-fallback-value"
+	testCases := []struct {
+		name          string
+		resp          *http.Response
+		expectedValue string
+	}{
+		{
+			name:          "nil response",
+			expectedValue: testFallbackValue,
+		},
+		{
+			name: "missing correlation id header",
+			resp: &http.Response{
+				Header: http.Header{},
+			},
+			expectedValue: testFallbackValue,
+		},
+		{
+			name: "correlation id from header",
+			resp: &http.Response{
+				Header: http.Header{
+					correlationIDHeader: []string{"test"},
+				},
+			},
+			expectedValue: "test",
+		},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			assert.Equal(t, tc.expectedValue, getCorrelationID(tc.resp, testFallbackValue))
+		})
+	}
+}
+
+func TestGitLabClient_getFeatures_TwoPhaseJobCommit(t *testing.T) {
+	client := NewGitLabClient()
+	features := &FeaturesInfo{}
+
+	client.getFeatures(features)
+
+	// Test that TwoPhaseJobCommit is set to true by the network client
+	assert.True(t, features.TwoPhaseJobCommit, "TwoPhaseJobCommit should be set to true by getFeatures")
+}
+
+func TestGitLabClient_RequestJob_TransmitsTwoPhaseJobCommit(t *testing.T) {
+	handler := func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/api/v4/jobs/request" {
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
+
+		if r.Method != http.MethodPost {
+			w.WriteHeader(http.StatusMethodNotAllowed)
+			return
+		}
+
+		body, err := io.ReadAll(r.Body)
+		require.NoError(t, err)
+
+		var req JobRequest
+		err = json.Unmarshal(body, &req)
+		require.NoError(t, err)
+
+		// Verify that TwoPhaseJobCommit feature is transmitted
+		assert.True(t, req.Info.Features.TwoPhaseJobCommit, "TwoPhaseJobCommit feature should be transmitted in job request")
+
+		// Return no content (no jobs available)
+		w.WriteHeader(http.StatusNoContent)
+	}
+
+	server := httptest.NewServer(http.HandlerFunc(handler))
+	defer server.Close()
+
+	config := RunnerConfig{
+		RunnerCredentials: RunnerCredentials{
+			URL:   server.URL,
+			Token: validToken,
+		},
+	}
+
+	client := NewGitLabClient()
+	response, ok := client.RequestJob(t.Context(), config, nil)
+
+	assert.True(t, ok, "Job request should succeed")
+	assert.Nil(t, response, "No job should be returned with status 204")
+}
+
+func TestGitLabClient_RegisterRunner_TransmitsTwoPhaseJobCommit(t *testing.T) {
+	handler := func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/api/v4/runners" {
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
+
+		if r.Method != http.MethodPost {
+			w.WriteHeader(http.StatusMethodNotAllowed)
+			return
+		}
+
+		body, err := io.ReadAll(r.Body)
+		require.NoError(t, err)
+
+		var req RegisterRunnerRequest
+		err = json.Unmarshal(body, &req)
+		require.NoError(t, err)
+
+		// Verify that TwoPhaseJobCommit feature is transmitted
+		assert.True(t, req.Info.Features.TwoPhaseJobCommit, "TwoPhaseJobCommit feature should be transmitted in register request")
+
+		w.Header().Set(ContentType, "application/json")
+		w.WriteHeader(http.StatusCreated)
+		response := RegisterRunnerResponse{
+			ID:    12345,
+			Token: validToken,
+		}
+		output, _ := json.Marshal(response)
+		_, _ = w.Write(output)
+	}
+
+	server := httptest.NewServer(http.HandlerFunc(handler))
+	defer server.Close()
+
+	credentials := RunnerCredentials{
+		URL:   server.URL,
+		Token: validToken,
+	}
+
+	parameters := RegisterRunnerParameters{
+		Description: "test",
+	}
+
+	client := NewGitLabClient()
+	response := client.RegisterRunner(RunnerConfig{RunnerCredentials: credentials}, parameters)
+
+	assert.NotNil(t, response, "Registration should succeed")
+	assert.Equal(t, int64(12345), response.ID)
+	assert.Equal(t, validToken, response.Token)
+}
+
+func TestGitLabClient_UpdateJob_TransmitsTwoPhaseJobCommit(t *testing.T) {
+	handler := func(w http.ResponseWriter, r *http.Request) {
+		if !strings.HasPrefix(r.URL.Path, "/api/v4/jobs/") {
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
+
+		if r.Method != http.MethodPut {
+			w.WriteHeader(http.StatusMethodNotAllowed)
+			return
+		}
+
+		body, err := io.ReadAll(r.Body)
+		require.NoError(t, err)
+
+		var req UpdateJobRequest
+		err = json.Unmarshal(body, &req)
+		require.NoError(t, err)
+
+		// Verify that TwoPhaseJobCommit feature is transmitted
+		assert.True(t, req.Info.Features.TwoPhaseJobCommit, "TwoPhaseJobCommit feature should be transmitted in update request")
+
+		w.WriteHeader(http.StatusOK)
+	}
+
+	server := httptest.NewServer(http.HandlerFunc(handler))
+	defer server.Close()
+
+	config := RunnerConfig{
+		RunnerCredentials: RunnerCredentials{
+			URL:   server.URL,
+			Token: validToken,
+		},
+	}
+
+	jobCredentials := &JobCredentials{
+		ID:    123,
+		Token: validToken,
+	}
+
+	jobInfo := UpdateJobInfo{
+		ID:    123,
+		State: Success,
+	}
+
+	client := NewGitLabClient()
+	result := client.UpdateJob(config, jobCredentials, jobInfo)
+
+	assert.Equal(t, UpdateSucceeded, result.State, "Job update should succeed")
+}
+
+func TestGitLabClient_getFeatures_JobInputs(t *testing.T) {
+	client := NewGitLabClient()
+	features := &FeaturesInfo{}
+
+	client.getFeatures(features)
+
+	// Test that JobInputs is set to true by the network client
+	assert.True(t, features.JobInputs, "JobInputs should be set to true by getFeatures")
 }

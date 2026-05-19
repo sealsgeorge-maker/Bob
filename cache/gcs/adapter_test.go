@@ -17,7 +17,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"gitlab.com/gitlab-org/gitlab-runner/cache"
-	"gitlab.com/gitlab-org/gitlab-runner/common"
+	"gitlab.com/gitlab-org/gitlab-runner/cache/cacheconfig"
 )
 
 var (
@@ -56,10 +56,10 @@ vvm6J1WGbnxmuhzzvGNNExeZx9dfGLmcvSAvrweiFbi2yHAc1cBLBkc5/CqfS6QW
 	maxUploadedArchiveSize = int64(100)
 )
 
-func defaultGCSCache() *common.CacheConfig {
-	return &common.CacheConfig{
+func defaultGCSCache() *cacheconfig.Config {
+	return &cacheconfig.Config{
 		Type: "gcs",
-		GCS: &common.CacheGCSConfig{
+		GCS: &cacheconfig.CacheGCSConfig{
 			BucketName: bucketName,
 		},
 	}
@@ -79,7 +79,7 @@ type adapterOperationInvalidConfigTestCase struct {
 
 func prepareMockedCredentialsResolverInitializer(t *testing.T, tc adapterOperationInvalidConfigTestCase) {
 	oldCredentialsResolverInitializer := credentialsResolverInitializer
-	credentialsResolverInitializer = func(config *common.CacheGCSConfig) (*defaultCredentialsResolver, error) {
+	credentialsResolverInitializer = func(config *cacheconfig.CacheGCSConfig) (*defaultCredentialsResolver, error) {
 		if tc.errorOnCredentialsResolverInitialization {
 			return nil, errors.New("test error")
 		}
@@ -102,7 +102,7 @@ func prepareMockedCredentialsResolverForInvalidConfig(t *testing.T, adapter *gcs
 		resolveCall.Return(nil)
 	}
 
-	cr.On("Credentials").Return(&common.CacheGCSCredentials{
+	cr.On("Credentials").Return(&cacheconfig.CacheGCSCredentials{
 		AccessID:   tc.accessID,
 		PrivateKey: tc.privateKey,
 	}).Maybe()
@@ -125,7 +125,7 @@ func testAdapterOperationWithInvalidConfig(
 		prepareMockedCredentialsResolverForInvalidConfig(t, adapter, tc)
 		hook := test.NewGlobal()
 
-		u := operation(context.Background())
+		u := operation(t.Context())
 		assert.Nil(t, u.URL)
 
 		message, err := hook.LastEntry().String()
@@ -207,6 +207,7 @@ type adapterOperationTestCase struct {
 	assertErrorMessage     func(t *testing.T, message string)
 	signBlobAPITest        bool
 	maxUploadedArchiveSize int64
+	metadata               map[string]string
 	expectedHeaders        http.Header
 }
 
@@ -218,17 +219,17 @@ func mockSignBytesFunc(_ context.Context) func([]byte) ([]byte, error) {
 
 func prepareMockedCredentialsResolver(t *testing.T, adapter *gcsAdapter, tc adapterOperationTestCase) {
 	cr := newMockCredentialsResolver(t)
-	cr.On("Resolve").Return(nil)
+	cr.On("Resolve").Return(nil).Once()
 
 	pk := privateKey
 	if tc.signBlobAPITest {
 		pk = ""
-		cr.On("SignBytesFunc", mock.Anything).Return(mockSignBytesFunc)
+		cr.On("SignBytesFunc", mock.Anything).Return(mockSignBytesFunc).Once()
 	}
-	cr.On("Credentials").Return(&common.CacheGCSCredentials{
+	cr.On("Credentials").Return(&cacheconfig.CacheGCSCredentials{
 		AccessID:   accessID,
 		PrivateKey: pk,
-	})
+	}).Once()
 
 	adapter.credentialsResolver = cr
 }
@@ -267,10 +268,11 @@ func testAdapterOperation(
 ) {
 	t.Run(name, func(t *testing.T) {
 		prepareMockedCredentialsResolver(t, adapter, tc)
+
 		prepareMockedSignedURLGenerator(t, tc, expectedMethod, expectedContentType, adapter)
 		hook := test.NewGlobal()
 
-		u := operation(context.Background())
+		u := operation(t.Context())
 
 		if tc.assertErrorMessage != nil {
 			message, err := hook.LastEntry().String()
@@ -311,6 +313,11 @@ func TestAdapterOperation(t *testing.T) {
 			assertErrorMessage: nil,
 			signBlobAPITest:    false,
 		},
+		"valid-configuration-with-metadata": {
+			returnedURL:     "https://storage.googleapis.com/test/key?Expires=123456789&GoogleAccessId=test-access-id%40X.iam.gserviceaccount.com&Signature=XYZ",
+			metadata:        map[string]string{"foo": "some foo"},
+			expectedHeaders: http.Header{"X-Goog-Meta-Foo": []string{"some foo"}},
+		},
 		"sign-blob-api-valid-configuration": {
 			returnedURL:        "https://storage.googleapis.com/test/key?Expires=123456789&GoogleAccessId=test-access-id%40X.iam.gserviceaccount.com&Signature=XYZ",
 			returnedError:      nil,
@@ -336,6 +343,8 @@ func TestAdapterOperation(t *testing.T) {
 			a, err := New(config, defaultTimeout, objectName)
 			require.NoError(t, err)
 
+			a.WithMetadata(tc.metadata)
+
 			adapter, ok := a.(*gcsAdapter)
 			require.True(t, ok, "Adapter should be properly casted to *adapter type")
 
@@ -351,6 +360,15 @@ func TestAdapterOperation(t *testing.T) {
 			testAdapterOperation(
 				t,
 				tc,
+				"GetHeadURL",
+				http.MethodHead,
+				"",
+				adapter,
+				a.GetHeadURL,
+			)
+			testAdapterOperation(
+				t,
+				tc,
 				"GetUploadURL",
 				http.MethodPut,
 				"application/octet-stream",
@@ -359,9 +377,13 @@ func TestAdapterOperation(t *testing.T) {
 			)
 
 			headers := adapter.GetUploadHeaders()
-			assert.Equal(t, headers, tc.expectedHeaders)
+			if len(tc.expectedHeaders) < 1 {
+				assert.Empty(t, headers, "expected headers to be empty")
+			} else {
+				assert.Equal(t, tc.expectedHeaders, headers, "headers do not match")
+			}
 
-			goCloudURL, err := adapter.GetGoCloudURL(context.Background(), true)
+			goCloudURL, err := adapter.GetGoCloudURL(t.Context(), true)
 			assert.Nil(t, goCloudURL.URL)
 			assert.NoError(t, err)
 			assert.Empty(t, goCloudURL.Environment)

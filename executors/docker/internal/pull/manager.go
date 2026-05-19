@@ -7,25 +7,25 @@ import (
 	"sync"
 
 	cli "github.com/docker/cli/cli/config/types"
-	"github.com/docker/docker/api/types"
 	"github.com/docker/docker/api/types/image"
 
 	"gitlab.com/gitlab-org/gitlab-runner/common"
+	"gitlab.com/gitlab-org/gitlab-runner/common/spec"
 	"gitlab.com/gitlab-org/gitlab-runner/helpers/docker"
 	"gitlab.com/gitlab-org/gitlab-runner/helpers/docker/auth"
 	"gitlab.com/gitlab-org/gitlab-runner/helpers/pull_policies"
 )
 
 type Manager interface {
-	GetDockerImage(imageName string, options common.ImageDockerOptions, imagePullPolicies []common.DockerPullPolicy,
-	) (*types.ImageInspect, error)
+	GetDockerImage(imageName string, options spec.ImageDockerOptions, imagePullPolicies []common.DockerPullPolicy,
+	) (*image.InspectResponse, error)
 }
 
 type ManagerConfig struct {
 	DockerConfig *common.DockerConfig
 	AuthConfig   string
 	ShellUser    string
-	Credentials  []common.Credentials
+	Credentials  []spec.Credentials
 }
 
 type pullLogger interface {
@@ -64,9 +64,9 @@ func NewManager(
 }
 
 func (m *manager) GetDockerImage(
-	imageName string, options common.ImageDockerOptions,
+	imageName string, options spec.ImageDockerOptions,
 	imagePullPolicies []common.DockerPullPolicy,
-) (*types.ImageInspect, error) {
+) (*image.InspectResponse, error) {
 	pullPolicies, err := m.getPullPolicies(imagePullPolicies)
 	if err != nil {
 		return nil, err
@@ -95,7 +95,7 @@ func (m *manager) GetDockerImage(
 			m.logger.Infoln(fmt.Sprintf("Attempt #%d: Trying %q pull policy", attempt, pullPolicy))
 		}
 
-		var img *types.ImageInspect
+		var img *image.InspectResponse
 		img, imageErr = m.getImageUsingPullPolicy(imageName, options, pullPolicy)
 		if imageErr != nil {
 			m.logger.Warningln(fmt.Sprintf("Failed to pull image with policy %q: %v", pullPolicy, imageErr))
@@ -122,7 +122,7 @@ func (m *manager) wasImageUsed(imageName, imageID string) bool {
 	return m.usedImages[imageName] == imageID
 }
 
-func (m *manager) markImageAsUsed(imageName string, image *types.ImageInspect) {
+func (m *manager) markImageAsUsed(imageName string, image *image.InspectResponse) {
 	m.usedImagesLock.Lock()
 	defer m.usedImagesLock.Unlock()
 
@@ -143,9 +143,9 @@ func (m *manager) markImageAsUsed(imageName string, image *types.ImageInspect) {
 }
 
 func (m *manager) getImageUsingPullPolicy(
-	imageName string, options common.ImageDockerOptions,
+	imageName string, options spec.ImageDockerOptions,
 	pullPolicy common.DockerPullPolicy,
-) (*types.ImageInspect, error) {
+) (*image.InspectResponse, error) {
 	m.logger.Debugln("Looking for image", imageName, "...")
 	existingImage, _, err := m.client.ImageInspectWithRaw(m.context, imageName)
 
@@ -181,7 +181,7 @@ func (m *manager) getImageUsingPullPolicy(
 }
 
 func (m *manager) resolveAuthConfigForImage(imageName string) (*cli.AuthConfig, error) {
-	registryInfo, err := auth.ResolveConfigForImage(
+	registryInfo, err := auth.Resolver{}.ConfigForImage(
 		imageName,
 		m.config.AuthConfig,
 		m.config.ShellUser,
@@ -208,7 +208,7 @@ func (m *manager) resolveAuthConfigForImage(imageName string) (*cli.AuthConfig, 
 	return authConfig, nil
 }
 
-func (m *manager) pullDockerImage(imageName string, options common.ImageDockerOptions, ac *cli.AuthConfig) (*types.ImageInspect, error) {
+func (m *manager) pullDockerImage(imageName string, options spec.ImageDockerOptions, ac *cli.AuthConfig) (*image.InspectResponse, error) {
 	if m.onPullImageHookFunc != nil {
 		m.onPullImageHookFunc()
 	}
@@ -232,30 +232,15 @@ func (m *manager) pullDockerImage(imageName string, options common.ImageDockerOp
 
 	var err error
 	if opts.RegistryAuth, err = auth.EncodeConfig(ac); err != nil {
-		return nil, &common.BuildError{Inner: err, FailureReason: common.ImagePullFailure}
+		return nil, &common.BuildError{Inner: err, FailureReason: common.RunnerSystemFailure}
 	}
 
 	if err := m.client.ImagePullBlocking(m.context, ref, opts); err != nil {
-		return nil, &common.BuildError{Inner: err, FailureReason: getImagePullFailureReason(err)}
+		return nil, &common.BuildError{Inner: err, FailureReason: common.ImagePullFailure}
 	}
 
 	image, _, err := m.client.ImageInspectWithRaw(m.context, imageName)
 	return &image, err
-}
-
-// Return a JobFailureReason for an image pull failure. The reason can be a ConfigurationError if the image
-// specification was invalid, otherwise it's an ImagePullFailure.
-func getImagePullFailureReason(err error) common.JobFailureReason {
-	if err == nil {
-		return ""
-	}
-
-	// These error messages indicate an invalid image specification.
-	if strings.Contains(err.Error(), "repository does not exist") ||
-		strings.Contains(err.Error(), "manifest unknown") {
-		return common.ConfigurationError
-	}
-	return common.ImagePullFailure
 }
 
 // getPullPolicies selects the pull_policy configurations originating from

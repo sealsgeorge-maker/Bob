@@ -27,12 +27,28 @@
   - "docs-locale/**/*"
   - "scripts/lint-i18n-docs"
 
+.docs-all-patterns: &docs-all-patterns
+  - ".vale.ini"
+  - ".markdownlint.yml"
+  - "docs/**/*"
+  - "docs-locale/**/*"
+  - "scripts/lint-docs"
+  - "scripts/lint-i18n-docs"
+
+.dockerfile-patterns: &dockerfile-patterns
+  - "*Dockerfile*"
+  - "*dockerfile*"
+  - "Makefile*" # the Dockerfile linting target is defined here
+
 ##############
 # Conditions #
 ##############
 
 .if-not-canonical-namespace: &if-not-canonical-namespace
   if: '$CI_PROJECT_NAMESPACE !~ /^gitlab-org($|\/)/'
+
+.if-security-project-path: &if-security-project-path
+  if: '$CI_PROJECT_PATH == "gitlab-org/security/gitlab-runner"'
 
 .if-default-branch: &if-default-branch
   if: "$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH"
@@ -46,6 +62,9 @@
 .if-merge-request-pipeline: &if-merge-request-pipeline
   if: $CI_PIPELINE_SOURCE == "merge_request_event"
 
+.if-not-web-or-push-pipeline: &if-not-web-or-push-pipeline
+  if: $CI_PIPELINE_SOURCE != "web" && $CI_PIPELINE_SOURCE != "push"
+
 .if-runner-merge-request-pipeline: &if-runner-merge-request-pipeline
   if: $CI_PIPELINE_SOURCE == "merge_request_event" && $CI_PROJECT_PATH == "gitlab-org/gitlab-runner"
 
@@ -57,6 +76,9 @@
 
 .if-runner-default-branch: &if-runner-default-branch
   if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH && $CI_PROJECT_PATH == "gitlab-org/gitlab-runner"
+
+.if-security-runner-default-branch: &if-security-runner-default-branch
+  if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH && $CI_PROJECT_PATH == "gitlab-org/security/gitlab-runner"
 
 .if-runner-or-security-runner-default-branch: &if-runner-or-security-runner-default-branch
   if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH && ($CI_PROJECT_PATH == "gitlab-org/gitlab-runner" || $CI_PROJECT_PATH == "gitlab-org/security/gitlab-runner")
@@ -81,6 +103,9 @@
 
 .if-runner-or-security-bleeding-edge-release-ref: &if-runner-or-security-bleeding-edge-release-ref
   if: $CI_COMMIT_REF_NAME =~ /\Av[0-9]+\.[0-9]+\.[0-9]+-rc[0-9]+\z/ && ($CI_PROJECT_PATH == "gitlab-org/gitlab-runner" || $CI_PROJECT_PATH == "gitlab-org/security/gitlab-runner")
+
+.if-not-gitlab-runner-community-path: &if-not-gitlab-runner-community-path
+  if: $CI_MERGE_REQUEST_SOURCE_PROJECT_PATH != null && $CI_MERGE_REQUEST_SOURCE_PROJECT_PATH !~ /^gitlab-org($|\/)/
 
 ########################
 # Default branch rules #
@@ -155,6 +180,36 @@
     - <<: *if-security-runner-release-ref
       changes: *docs-i18n-patterns
 
+.rules:merge_request_pipelines:docs-all:
+  rules:
+    - <<: *if-merge-request-pipeline
+      changes: *docs-all-patterns
+    - <<: *if-runner-or-security-runner-default-branch
+      changes: *docs-all-patterns
+    - <<: *if-runner-or-security-runner-stable-ref
+      changes: *docs-all-patterns
+    - <<: *if-runner-or-security-runner-feature-ref
+      changes: *docs-all-patterns
+    - <<: *if-runner-release-ref
+      changes: *docs-all-patterns
+    - <<: *if-security-runner-release-ref
+      changes: *docs-all-patterns
+
+.rules:merge_request_pipelines:dockerfile:
+  rules:
+    - <<: *if-merge-request-pipeline
+      changes: *dockerfile-patterns
+    - <<: *if-runner-or-security-runner-default-branch
+      changes: *dockerfile-patterns
+    - <<: *if-runner-or-security-runner-stable-ref
+      changes: *dockerfile-patterns
+    - <<: *if-runner-or-security-runner-feature-ref
+      changes: *dockerfile-patterns
+    - <<: *if-runner-release-ref
+      changes: *dockerfile-patterns
+    - <<: *if-security-runner-release-ref
+      changes: *dockerfile-patterns
+
 .rules:merge_request_pipelines:no_docs:no-community-mr:
   rules:
     - <<: *if-not-canonical-namespace
@@ -166,6 +221,23 @@
     - <<: *if-runner-or-security-runner-stable-ref
       changes: *code-backstage-patterns
     - <<: *if-runner-or-security-runner-feature-ref
+      changes: *code-backstage-patterns
+    - <<: *if-runner-release-ref
+      changes: *code-backstage-patterns
+    - <<: *if-security-runner-release-ref
+      changes: *code-backstage-patterns
+
+.rules:merge_request_pipelines:no_docs:no-community-mr:no-security-mr:
+  rules:
+    - <<: *if-not-canonical-namespace
+      when: never
+    - <<: *if-security-project-path
+      when: never
+    - <<: *if-merge-request-pipeline
+      changes: *code-backstage-patterns
+    - <<: *if-runner-or-security-runner-default-branch
+      changes: *code-backstage-patterns
+    - <<: *if-runner-or-security-runner-stable-ref
       changes: *code-backstage-patterns
     - <<: *if-runner-release-ref
       changes: *code-backstage-patterns
@@ -236,6 +308,8 @@
 
 .rules:release:bleeding-edge:
   rules:
+    - <<: *if-not-gitlab-runner-community-path
+      when: never
     - <<: *if-runner-default-branch
       changes: *code-backstage-patterns
     - <<: *if-runner-bleeding-edge-release-ref
@@ -247,6 +321,8 @@
 
 .rules:release-or-security:bleeding-edge-or-stable:
   rules:
+    - <<: *if-not-gitlab-runner-community-path
+      when: never
     - <<: *if-runner-or-security-runner-default-branch
       changes: *code-backstage-patterns
     - <<: *if-runner-or-security-bleeding-edge-release-ref
@@ -335,6 +411,14 @@
       variables:
         # !reference doesn't work in variables
         KUBERNETES_RUNNER_TAG: gitlab-org
+    - if: '$USE_PILOT_RUNNERS == "false"'
+      variables:
+        RUNNER_TAG_DEFAULT: "gitlab-org"
+        RUNNER_TAG_DOCKER: "gitlab-org-docker"
+        RUNNER_TAG_2XLARGE: "saas-linux-2xlarge-amd64"
+        RUNNER_TAG_MEDIUM: "saas-linux-medium-amd64"
+        RUNNER_TAG_WINDOWS_2019: "windows-1809"
+        RUNNER_TAG_WINDOWS_2022: "windows-21h1"
     - when: always
 
 ########################

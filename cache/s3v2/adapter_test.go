@@ -3,9 +3,9 @@
 package s3v2
 
 import (
-	"context"
 	"errors"
 	"fmt"
+	"net/http"
 	"net/url"
 	"testing"
 	"time"
@@ -15,7 +15,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"gitlab.com/gitlab-org/gitlab-runner/cache"
-	"gitlab.com/gitlab-org/gitlab-runner/common"
+	"gitlab.com/gitlab-org/gitlab-runner/cache/cacheconfig"
 )
 
 var defaultTimeout = 1 * time.Hour
@@ -26,10 +26,10 @@ const (
 	bucketLocation = "location"
 )
 
-func defaultCacheFactory() *common.CacheConfig {
-	return &common.CacheConfig{
+func defaultCacheFactory() *cacheconfig.Config {
+	return &cacheconfig.Config{
 		Type: "s3v2",
-		S3: &common.CacheS3Config{
+		S3: &cacheconfig.CacheS3Config{
 			ServerAddress:  "server.com",
 			AccessKey:      "access",
 			SecretKey:      "key",
@@ -42,8 +42,11 @@ type cacheOperationTest struct {
 	errorOnS3ClientInitialization bool
 	errorOnURLPresigning          bool
 
-	presignedURL *url.URL
-	expectedURL  *url.URL
+	metadata                map[string]string
+	presignedURL            *url.URL
+	expectedURL             *url.URL
+	expectedUploadHeaders   http.Header
+	expectedDownloadHeaders http.Header
 }
 
 func onFakeS3URLGenerator(t *testing.T, tc cacheOperationTest) {
@@ -56,13 +59,18 @@ func onFakeS3URLGenerator(t *testing.T, tc cacheOperationTest) {
 
 	client.
 		On(
-			"PresignURL", mock.Anything, mock.Anything, mock.Anything,
-			mock.Anything, mock.Anything,
+			"PresignURL",
+			mock.Anything, // context
+			mock.Anything, // http method
+			mock.Anything, // bucket name
+			mock.Anything, // object name
+			mock.Anything, // metadata
+			mock.Anything, // valid time
 		).
 		Return(cache.PresignedURL{URL: tc.presignedURL}, err).Maybe()
 
 	oldS3URLGenerator := newS3Client
-	newS3Client = func(s3 *common.CacheS3Config, opts ...s3ClientOption) (s3Presigner, error) {
+	newS3Client = func(s3 *cacheconfig.CacheS3Config, opts ...s3ClientOption) (s3Presigner, error) {
 		if tc.errorOnS3ClientInitialization {
 			return nil, errors.New("test error")
 		}
@@ -79,7 +87,7 @@ func testCacheOperation(
 	operationName string,
 	operation func(adapter cache.Adapter) cache.PresignedURL,
 	tc cacheOperationTest,
-	cacheConfig *common.CacheConfig,
+	cacheConfig *cacheconfig.Config,
 ) {
 	t.Run(operationName, func(t *testing.T) {
 		onFakeS3URLGenerator(t, tc)
@@ -93,10 +101,21 @@ func testCacheOperation(
 		}
 		require.NoError(t, err)
 
+		adapter.WithMetadata(tc.metadata)
+
 		URL := operation(adapter)
 		assert.Equal(t, tc.expectedURL, URL.URL)
 
-		ctx := context.Background()
+		switch operationName {
+		case "GetUploadURL":
+			assert.Equal(t, tc.expectedUploadHeaders, URL.Headers, "upload headers")
+		case "GetDownloadURL":
+			assert.Equal(t, tc.expectedDownloadHeaders, URL.Headers, "download headers")
+		default:
+			// nothing to do (yet)
+		}
+
+		ctx := t.Context()
 
 		goCloudURL, err := adapter.GetGoCloudURL(ctx, true)
 		assert.NoError(t, err)
@@ -127,6 +146,12 @@ func TestCacheOperation(t *testing.T) {
 			presignedURL: URL,
 			expectedURL:  URL,
 		},
+		"presigned-url-with-metadata": {
+			presignedURL:          URL,
+			metadata:              map[string]string{"foo": "some foo"},
+			expectedURL:           URL,
+			expectedUploadHeaders: http.Header{"X-Amz-Meta-Foo": []string{"some foo"}},
+		},
 	}
 
 	for testName, test := range tests {
@@ -134,14 +159,21 @@ func TestCacheOperation(t *testing.T) {
 			testCacheOperation(
 				t,
 				"GetDownloadURL",
-				func(adapter cache.Adapter) cache.PresignedURL { return adapter.GetDownloadURL(context.Background()) },
+				func(adapter cache.Adapter) cache.PresignedURL { return adapter.GetDownloadURL(t.Context()) },
+				test,
+				defaultCacheFactory(),
+			)
+			testCacheOperation(
+				t,
+				"GetHeadURL",
+				func(adapter cache.Adapter) cache.PresignedURL { return adapter.GetHeadURL(t.Context()) },
 				test,
 				defaultCacheFactory(),
 			)
 			testCacheOperation(
 				t,
 				"GetUploadURL",
-				func(adapter cache.Adapter) cache.PresignedURL { return adapter.GetUploadURL(context.Background()) },
+				func(adapter cache.Adapter) cache.PresignedURL { return adapter.GetUploadURL(t.Context()) },
 				test,
 				defaultCacheFactory(),
 			)
@@ -172,7 +204,7 @@ func TestGoCloudURLWithRoleARN(t *testing.T) {
 
 	tests := map[string]struct {
 		objectName    string
-		config        *common.CacheS3Config
+		config        *cacheconfig.CacheS3Config
 		expected      string
 		noCredentials bool
 		failedFetch   bool
@@ -182,7 +214,7 @@ func TestGoCloudURLWithRoleARN(t *testing.T) {
 			noCredentials: true,
 		},
 		"role ARN": {
-			config: &common.CacheS3Config{
+			config: &cacheconfig.CacheS3Config{
 				BucketName:     "role-bucket",
 				BucketLocation: "us-west-1",
 				RoleARN:        roleARN,
@@ -191,7 +223,7 @@ func TestGoCloudURLWithRoleARN(t *testing.T) {
 		},
 		"role ARN with leading slashes in object": {
 			objectName: "//" + objectName,
-			config: &common.CacheS3Config{
+			config: &cacheconfig.CacheS3Config{
 				BucketName:     "role-bucket",
 				BucketLocation: "us-west-1",
 				RoleARN:        roleARN,
@@ -199,7 +231,7 @@ func TestGoCloudURLWithRoleARN(t *testing.T) {
 			expected: "s3://role-bucket/key?awssdk=v2&dualstack=true&region=us-west-1",
 		},
 		"global S3 endpoint": {
-			config: &common.CacheS3Config{
+			config: &cacheconfig.CacheS3Config{
 				ServerAddress:  "s3.amazonaws.com",
 				BucketName:     "custom-bucket",
 				BucketLocation: "custom-location",
@@ -208,7 +240,7 @@ func TestGoCloudURLWithRoleARN(t *testing.T) {
 			expected: "s3://custom-bucket/key?awssdk=v2&dualstack=true&region=custom-location",
 		},
 		"custom endpoint": {
-			config: &common.CacheS3Config{
+			config: &cacheconfig.CacheS3Config{
 				ServerAddress:  "custom.s3.endpoint.com",
 				BucketName:     "custom-bucket",
 				BucketLocation: "custom-location",
@@ -217,7 +249,7 @@ func TestGoCloudURLWithRoleARN(t *testing.T) {
 			expected: "s3://custom-bucket/key?awssdk=v2&dualstack=true&endpoint=https%3A%2F%2Fcustom.s3.endpoint.com&hostname_immutable=true&region=custom-location&use_path_style=true",
 		},
 		"path style": {
-			config: &common.CacheS3Config{
+			config: &cacheconfig.CacheS3Config{
 				ServerAddress:  "minio.example.com:8080",
 				BucketName:     "path-style-bucket",
 				BucketLocation: "us-west-2",
@@ -227,7 +259,7 @@ func TestGoCloudURLWithRoleARN(t *testing.T) {
 			expected: "s3://path-style-bucket/key?awssdk=v2&dualstack=true&endpoint=https%3A%2F%2Fminio.example.com%3A8080&hostname_immutable=true&region=us-west-2&use_path_style=true",
 		},
 		"HTTP and path style": {
-			config: &common.CacheS3Config{
+			config: &cacheconfig.CacheS3Config{
 				ServerAddress:  "minio.example.com:8080",
 				Insecure:       true,
 				BucketName:     "path-style-bucket",
@@ -238,7 +270,7 @@ func TestGoCloudURLWithRoleARN(t *testing.T) {
 			expected: "s3://path-style-bucket/key?awssdk=v2&dualstack=true&endpoint=http%3A%2F%2Fminio.example.com%3A8080&hostname_immutable=true&region=us-west-2&use_path_style=true",
 		},
 		"S3 regional endpoint and path style": {
-			config: &common.CacheS3Config{
+			config: &cacheconfig.CacheS3Config{
 				ServerAddress:  "eu-north-1.s3.amazon.aws.com:443",
 				BucketName:     "path-style-bucket",
 				BucketLocation: "eu-north-1",
@@ -248,7 +280,7 @@ func TestGoCloudURLWithRoleARN(t *testing.T) {
 			expected: "s3://path-style-bucket/key?awssdk=v2&dualstack=true&endpoint=https%3A%2F%2Feu-north-1.s3.amazon.aws.com&hostname_immutable=true&region=eu-north-1&use_path_style=true",
 		},
 		"dual stack disabled": {
-			config: &common.CacheS3Config{
+			config: &cacheconfig.CacheS3Config{
 				BucketName:     "dual-stack-bucket",
 				BucketLocation: "eu-central-1",
 				DualStack:      &disabled,
@@ -257,7 +289,7 @@ func TestGoCloudURLWithRoleARN(t *testing.T) {
 			expected: "s3://dual-stack-bucket/key?awssdk=v2&region=eu-central-1",
 		},
 		"accelerate": {
-			config: &common.CacheS3Config{
+			config: &cacheconfig.CacheS3Config{
 				BucketName:     "accelerate-bucket",
 				BucketLocation: "us-east-1",
 				Accelerate:     true,
@@ -266,7 +298,7 @@ func TestGoCloudURLWithRoleARN(t *testing.T) {
 			expected: "s3://accelerate-bucket/key?accelerate=true&awssdk=v2&dualstack=true&region=us-east-1",
 		},
 		"S3 encryption": {
-			config: &common.CacheS3Config{
+			config: &cacheconfig.CacheS3Config{
 				BucketName:           "encrypted-bucket",
 				BucketLocation:       "ap-southeast-1",
 				RoleARN:              roleARN,
@@ -275,7 +307,7 @@ func TestGoCloudURLWithRoleARN(t *testing.T) {
 			expected: "s3://encrypted-bucket/key?awssdk=v2&dualstack=true&region=ap-southeast-1&ssetype=AES256",
 		},
 		"KMS encryption": {
-			config: &common.CacheS3Config{
+			config: &cacheconfig.CacheS3Config{
 				BucketName:                "encrypted-bucket",
 				BucketLocation:            "ap-southeast-1",
 				RoleARN:                   roleARN,
@@ -285,7 +317,7 @@ func TestGoCloudURLWithRoleARN(t *testing.T) {
 			expected: "s3://encrypted-bucket/key?awssdk=v2&dualstack=true&kmskeyid=my-kms-key-id&region=ap-southeast-1&ssetype=aws%3Akms",
 		},
 		"DSSE-KMS encryption": {
-			config: &common.CacheS3Config{
+			config: &cacheconfig.CacheS3Config{
 				BucketName:                "encrypted-bucket",
 				BucketLocation:            "ap-southeast-1",
 				RoleARN:                   roleARN,
@@ -295,7 +327,7 @@ func TestGoCloudURLWithRoleARN(t *testing.T) {
 			expected: "s3://encrypted-bucket/key?awssdk=v2&dualstack=true&kmskeyid=my-kms-key-id&region=ap-southeast-1&ssetype=aws%3Akms%3Adsse",
 		},
 		"with failed credentials": {
-			config: &common.CacheS3Config{
+			config: &cacheconfig.CacheS3Config{
 				BucketName:     "role-bucket",
 				BucketLocation: "us-west-1",
 				RoleARN:        roleARN,
@@ -331,7 +363,7 @@ func TestGoCloudURLWithRoleARN(t *testing.T) {
 						Return(expectedCredentials, nil).Maybe()
 				}
 
-				u, err := adapter.GetGoCloudURL(context.Background(), uploadMode)
+				u, err := adapter.GetGoCloudURL(t.Context(), uploadMode)
 
 				if tt.failedFetch {
 					assert.Error(t, err)
@@ -368,7 +400,7 @@ func TestGoCloudURLWithUploadRoleARN(t *testing.T) {
 
 	tests := map[string]struct {
 		objectName    string
-		config        *common.CacheS3Config
+		config        *cacheconfig.CacheS3Config
 		expected      string
 		noCredentials bool
 		failedFetch   bool
@@ -378,7 +410,7 @@ func TestGoCloudURLWithUploadRoleARN(t *testing.T) {
 			noCredentials: true,
 		},
 		"role ARN": {
-			config: &common.CacheS3Config{
+			config: &cacheconfig.CacheS3Config{
 				BucketName:     "role-bucket",
 				BucketLocation: "us-west-1",
 				UploadRoleARN:  roleARN,
@@ -387,7 +419,7 @@ func TestGoCloudURLWithUploadRoleARN(t *testing.T) {
 		},
 		"role ARN with leading slashes in object": {
 			objectName: "//" + objectName,
-			config: &common.CacheS3Config{
+			config: &cacheconfig.CacheS3Config{
 				BucketName:     "role-bucket",
 				BucketLocation: "us-west-1",
 				UploadRoleARN:  roleARN,
@@ -395,7 +427,7 @@ func TestGoCloudURLWithUploadRoleARN(t *testing.T) {
 			expected: "s3://role-bucket/key?awssdk=v2&dualstack=true&region=us-west-1",
 		},
 		"global S3 endpoint": {
-			config: &common.CacheS3Config{
+			config: &cacheconfig.CacheS3Config{
 				ServerAddress:  "s3.amazonaws.com",
 				BucketName:     "custom-bucket",
 				BucketLocation: "custom-location",
@@ -404,7 +436,7 @@ func TestGoCloudURLWithUploadRoleARN(t *testing.T) {
 			expected: "s3://custom-bucket/key?awssdk=v2&dualstack=true&region=custom-location",
 		},
 		"custom endpoint": {
-			config: &common.CacheS3Config{
+			config: &cacheconfig.CacheS3Config{
 				ServerAddress:  "custom.s3.endpoint.com",
 				BucketName:     "custom-bucket",
 				BucketLocation: "custom-location",
@@ -413,7 +445,7 @@ func TestGoCloudURLWithUploadRoleARN(t *testing.T) {
 			expected: "s3://custom-bucket/key?awssdk=v2&dualstack=true&endpoint=https%3A%2F%2Fcustom.s3.endpoint.com&hostname_immutable=true&region=custom-location&use_path_style=true",
 		},
 		"path style": {
-			config: &common.CacheS3Config{
+			config: &cacheconfig.CacheS3Config{
 				ServerAddress:  "minio.example.com:8080",
 				BucketName:     "path-style-bucket",
 				BucketLocation: "us-west-2",
@@ -423,7 +455,7 @@ func TestGoCloudURLWithUploadRoleARN(t *testing.T) {
 			expected: "s3://path-style-bucket/key?awssdk=v2&dualstack=true&endpoint=https%3A%2F%2Fminio.example.com%3A8080&hostname_immutable=true&region=us-west-2&use_path_style=true",
 		},
 		"HTTP and path style": {
-			config: &common.CacheS3Config{
+			config: &cacheconfig.CacheS3Config{
 				ServerAddress:  "minio.example.com:8080",
 				Insecure:       true,
 				BucketName:     "path-style-bucket",
@@ -434,7 +466,7 @@ func TestGoCloudURLWithUploadRoleARN(t *testing.T) {
 			expected: "s3://path-style-bucket/key?awssdk=v2&dualstack=true&endpoint=http%3A%2F%2Fminio.example.com%3A8080&hostname_immutable=true&region=us-west-2&use_path_style=true",
 		},
 		"S3 regional endpoint and path style": {
-			config: &common.CacheS3Config{
+			config: &cacheconfig.CacheS3Config{
 				ServerAddress:  "eu-north-1.s3.amazon.aws.com:443",
 				BucketName:     "path-style-bucket",
 				BucketLocation: "eu-north-1",
@@ -444,7 +476,7 @@ func TestGoCloudURLWithUploadRoleARN(t *testing.T) {
 			expected: "s3://path-style-bucket/key?awssdk=v2&dualstack=true&endpoint=https%3A%2F%2Feu-north-1.s3.amazon.aws.com&hostname_immutable=true&region=eu-north-1&use_path_style=true",
 		},
 		"dual stack disabled": {
-			config: &common.CacheS3Config{
+			config: &cacheconfig.CacheS3Config{
 				BucketName:     "dual-stack-bucket",
 				BucketLocation: "eu-central-1",
 				DualStack:      &disabled,
@@ -453,7 +485,7 @@ func TestGoCloudURLWithUploadRoleARN(t *testing.T) {
 			expected: "s3://dual-stack-bucket/key?awssdk=v2&region=eu-central-1",
 		},
 		"accelerate": {
-			config: &common.CacheS3Config{
+			config: &cacheconfig.CacheS3Config{
 				BucketName:     "accelerate-bucket",
 				BucketLocation: "us-east-1",
 				Accelerate:     true,
@@ -462,7 +494,7 @@ func TestGoCloudURLWithUploadRoleARN(t *testing.T) {
 			expected: "s3://accelerate-bucket/key?accelerate=true&awssdk=v2&dualstack=true&region=us-east-1",
 		},
 		"S3 encryption": {
-			config: &common.CacheS3Config{
+			config: &cacheconfig.CacheS3Config{
 				BucketName:           "encrypted-bucket",
 				BucketLocation:       "ap-southeast-1",
 				UploadRoleARN:        roleARN,
@@ -471,7 +503,7 @@ func TestGoCloudURLWithUploadRoleARN(t *testing.T) {
 			expected: "s3://encrypted-bucket/key?awssdk=v2&dualstack=true&region=ap-southeast-1&ssetype=AES256",
 		},
 		"KMS encryption": {
-			config: &common.CacheS3Config{
+			config: &cacheconfig.CacheS3Config{
 				BucketName:                "encrypted-bucket",
 				BucketLocation:            "ap-southeast-1",
 				UploadRoleARN:             roleARN,
@@ -481,7 +513,7 @@ func TestGoCloudURLWithUploadRoleARN(t *testing.T) {
 			expected: "s3://encrypted-bucket/key?awssdk=v2&dualstack=true&kmskeyid=my-kms-key-id&region=ap-southeast-1&ssetype=aws%3Akms",
 		},
 		"DSSE-KMS encryption": {
-			config: &common.CacheS3Config{
+			config: &cacheconfig.CacheS3Config{
 				BucketName:                "encrypted-bucket",
 				BucketLocation:            "ap-southeast-1",
 				UploadRoleARN:             roleARN,
@@ -491,7 +523,7 @@ func TestGoCloudURLWithUploadRoleARN(t *testing.T) {
 			expected: "s3://encrypted-bucket/key?awssdk=v2&dualstack=true&kmskeyid=my-kms-key-id&region=ap-southeast-1&ssetype=aws%3Akms%3Adsse",
 		},
 		"with failed credentials": {
-			config: &common.CacheS3Config{
+			config: &cacheconfig.CacheS3Config{
 				BucketName:     "role-bucket",
 				BucketLocation: "us-west-1",
 				UploadRoleARN:  roleARN,
@@ -529,7 +561,7 @@ func TestGoCloudURLWithUploadRoleARN(t *testing.T) {
 				}
 			}
 
-			u, err := adapter.GetGoCloudURL(context.Background(), true)
+			u, err := adapter.GetGoCloudURL(t.Context(), true)
 
 			if tt.failedFetch {
 				assert.Error(t, err)
@@ -549,7 +581,7 @@ func TestGoCloudURLWithUploadRoleARN(t *testing.T) {
 				assert.Nil(t, u.URL)
 			}
 
-			du, err := adapter.GetGoCloudURL(context.Background(), false)
+			du, err := adapter.GetGoCloudURL(t.Context(), false)
 			require.NoError(t, err)
 			assert.Nil(t, du.URL)
 			assert.Empty(t, du.Environment)

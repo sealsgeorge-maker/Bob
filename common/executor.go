@@ -4,14 +4,30 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/url"
 
-	"github.com/sirupsen/logrus"
 	"gitlab.com/gitlab-org/gitlab-runner/common/buildlogger"
+	"gitlab.com/gitlab-org/gitlab-runner/common/spec"
 )
 
 // ExecutorData is an empty interface representing free-form data
 // executor will use. Meant to be casted, e.g. virtual machine details.
 type ExecutorData interface{}
+
+// ExecutorDataLogger is an optional interface that ExecutorData implementations
+// can implement to provide executor-specific fields for structured logging.
+type ExecutorDataLogger interface {
+	LogFields() map[string]string
+}
+
+// GetExecutorLogFields extracts log fields from ExecutorData if it implements
+// ExecutorDataLogger, otherwise returns nil.
+func GetExecutorLogFields(data ExecutorData) map[string]string {
+	if l, ok := data.(ExecutorDataLogger); ok {
+		return l.LogFields()
+	}
+	return nil
+}
 
 // ExecutorCommand stores the script executor will run on a given stage.
 // If Predefined it will try to use already allocated resources.
@@ -74,6 +90,20 @@ type Executor interface {
 	SetCurrentStage(stage ExecutorStage)
 }
 
+// SuspendableExecutor is implemented by executors that can preserve a job's
+// workload state across job boundaries.
+type SuspendableExecutor interface {
+	// Suspend persists the workload state and returns the fields needed to
+	// restore it. These fields are carried in the EnvironmentKey to a future
+	// resuming job.
+	Suspend(ctx context.Context) (url.Values, error)
+	// Resume rebuilds the workload state from the fields produced by a prior
+	// Suspend call.
+	Resume(ctx context.Context, fields url.Values) error
+}
+
+var ExecutorStepRunnerConnectNotSupported = fmt.Errorf("executor does not support step-runner connect")
+
 type ManagedExecutorProvider interface {
 	// Init initializes the executor provider.
 	//
@@ -95,9 +125,10 @@ type ManagedExecutorProvider interface {
 	//
 	// Shutdown MUST BE BLOCKING until termination is done or provided context is canceled.
 	//
-	// First argument receive a context.Context object that will be canceled when shutting down will exceed
+	// First argument receives a context.Context object that will be canceled when shutting down will exceed
 	// configured timeout.
-	Shutdown(ctx context.Context)
+	// Second argument receives the global configuration, which may be nil.
+	Shutdown(ctx context.Context, config *Config)
 }
 
 // ExecutorProvider is responsible for managing the lifetime of executors, acquiring resources,
@@ -124,7 +155,7 @@ type ExecutorProvider interface {
 // the job script, e.g. failed to create container, establish ssh connection.
 type BuildError struct {
 	Inner         error
-	FailureReason JobFailureReason
+	FailureReason spec.JobFailureReason
 	ExitCode      int
 }
 
@@ -150,21 +181,7 @@ func (b *BuildError) Unwrap() error {
 	return b.Inner
 }
 
-func (b *BuildError) WithFailureReason(reason JobFailureReason) *BuildError {
-	b.FailureReason = reason
-	return b
-}
-
-// MakeBuildError returns an new instance of BuildError.
-func MakeBuildError(format string, args ...interface{}) *BuildError {
-	return &BuildError{
-		Inner: fmt.Errorf(format, args...),
-	}
-}
-
-var executorProviders map[string]ExecutorProvider
-
-func validateExecutorProvider(provider ExecutorProvider) error {
+func ValidateExecutorProvider(provider ExecutorProvider) error {
 	if provider.GetDefaultShell() == "" {
 		return errors.New("default shell not implemented")
 	}
@@ -175,69 +192,6 @@ func validateExecutorProvider(provider ExecutorProvider) error {
 
 	if err := provider.GetFeatures(&FeaturesInfo{}); err != nil {
 		return fmt.Errorf("cannot get features: %w", err)
-	}
-
-	return nil
-}
-
-// RegisterExecutorProvider maps an ExecutorProvider to an executor name, i.e. registers it.
-func RegisterExecutorProvider(executor string, provider ExecutorProvider) {
-	logrus.Debugln("Registering", executor, "executor...")
-
-	if err := validateExecutorProvider(provider); err != nil {
-		panic("Executor cannot be registered: " + err.Error())
-	}
-
-	if executorProviders == nil {
-		executorProviders = make(map[string]ExecutorProvider)
-	}
-	if _, ok := executorProviders[executor]; ok {
-		panic("Executor already exist: " + executor)
-	}
-	executorProviders[executor] = provider
-}
-
-// RegisterExecutorProviderForTest is like RegisterExecutorProvider, but unregisters the provider on test cleanup.
-func RegisterExecutorProviderForTest(t interface{ Cleanup(func()) }, executor string, provider ExecutorProvider) {
-	RegisterExecutorProvider(executor, provider)
-
-	t.Cleanup(func() {
-		delete(executorProviders, executor)
-	})
-}
-
-// GetExecutorProvider returns an ExecutorProvider by name from the registered ones.
-func GetExecutorProvider(executor string) ExecutorProvider {
-	if executorProviders == nil {
-		return nil
-	}
-
-	provider := executorProviders[executor]
-	return provider
-}
-
-// GetExecutorNames returns a list of all registered executor names.
-func GetExecutorNames() []string {
-	var names []string
-	for name := range executorProviders {
-		names = append(names, name)
-	}
-	return names
-}
-
-// GetExecutorProviders returns a list of all registered executor providers.
-func GetExecutorProviders() []ExecutorProvider {
-	var providers []ExecutorProvider
-	for _, executorProvider := range executorProviders {
-		providers = append(providers, executorProvider)
-	}
-	return providers
-}
-
-func NewExecutor(executor string) Executor {
-	provider := GetExecutorProvider(executor)
-	if provider != nil {
-		return provider.Create()
 	}
 
 	return nil

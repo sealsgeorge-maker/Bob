@@ -14,16 +14,17 @@ import (
 
 	"gitlab.com/gitlab-org/gitlab-runner/common"
 	"gitlab.com/gitlab-org/gitlab-runner/common/buildlogger"
+	"gitlab.com/gitlab-org/gitlab-runner/common/spec"
 )
 
 type variableOverwrites map[string]string
 
-func buildOverwriteVariables(overwrites variableOverwrites, globOverwrites ...map[string]string) common.JobVariables {
-	variables := make(common.JobVariables, 8)
+func buildOverwriteVariables(overwrites variableOverwrites, globOverwrites ...map[string]string) spec.Variables {
+	variables := make(spec.Variables, 8)
 
 	for variableKey, overwriteValue := range overwrites {
 		if overwriteValue != "" {
-			variables = append(variables, common.JobVariable{Key: variableKey, Value: overwriteValue})
+			variables = append(variables, spec.Variable{Key: variableKey, Value: overwriteValue})
 		}
 	}
 
@@ -32,7 +33,7 @@ func buildOverwriteVariables(overwrites variableOverwrites, globOverwrites ...ma
 	// KUBERNETES_POD_LABELS_*
 	for _, glob := range globOverwrites {
 		for k, v := range glob {
-			variables = append(variables, common.JobVariable{Key: k, Value: v})
+			variables = append(variables, spec.Variable{Key: k, Value: v})
 		}
 	}
 
@@ -79,6 +80,11 @@ func TestOverwrites(t *testing.T) {
 		HelperCPURequestOverwriteVariableValue              string
 		HelperMemoryRequestOverwriteVariableValue           string
 		HelperEphemeralStorageRequestOverwriteVariableValue string
+
+		PodCPULimitOverwriteVariableValue      string
+		PodMemoryLimitOverwriteVariableValue   string
+		PodCPURequestOverwriteVariableValue    string
+		PodMemoryRequestOverwriteVariableValue string
 	}{
 		{
 			Name:   "Empty Configuration",
@@ -90,6 +96,8 @@ func TestOverwrites(t *testing.T) {
 				serviceRequests: api.ResourceList{},
 				helperLimits:    api.ResourceList{},
 				helperRequests:  api.ResourceList{},
+				podLimits:       api.ResourceList{},
+				podRequests:     api.ResourceList{},
 			},
 		},
 		{
@@ -159,6 +167,14 @@ func TestOverwrites(t *testing.T) {
 				HelperMemoryRequestOverwriteMaxAllowed:            "126Mi",
 				HelperEphemeralStorageRequest:                     "62Mi",
 				HelperEphemeralStorageRequestOverwriteMaxAllowed:  "127Mi",
+				PodCPULimit:                                       "3.5",
+				PodCPULimitOverwriteMaxAllowed:                    "6",
+				PodMemoryLimit:                                    "6Gi",
+				PodMemoryLimitOverwriteMaxAllowed:                 "15Gi",
+				PodCPURequest:                                     "2",
+				PodCPURequestOverwriteMaxAllowed:                  "3.5",
+				PodMemoryRequest:                                  "3.5Gi",
+				PodMemoryRequestOverwriteMaxAllowed:               "9Gi",
 			},
 			NamespaceOverwriteVariableValue:      "my_namespace",
 			ServiceAccountOverwriteVariableValue: "my_service_account",
@@ -202,6 +218,10 @@ func TestOverwrites(t *testing.T) {
 			HelperCPURequestOverwriteVariableValue:               "4.5m",
 			HelperMemoryRequestOverwriteVariableValue:            "84Mi",
 			HelperEphemeralStorageRequestOverwriteVariableValue:  "96Mi",
+			PodCPULimitOverwriteVariableValue:                    "4.5",
+			PodMemoryLimitOverwriteVariableValue:                 "14Gi",
+			PodCPURequestOverwriteVariableValue:                  "3",
+			PodMemoryRequestOverwriteVariableValue:               "6Gi",
 			Expected: &overwrites{
 				namespace:      "my_namespace",
 				serviceAccount: "my_service_account",
@@ -242,6 +262,8 @@ func TestOverwrites(t *testing.T) {
 				serviceRequests: mustCreateResourceList(t, "198m", "10Mi", "110Mi"),
 				helperLimits:    mustCreateResourceList(t, "105m", "202Mi", "303Mi"),
 				helperRequests:  mustCreateResourceList(t, "4.5m", "84Mi", "96Mi"),
+				podLimits:       mustCreateResourceList(t, "4.5", "14Gi", ""),
+				podRequests:     mustCreateResourceList(t, "3", "6Gi", ""),
 			},
 		},
 		{
@@ -285,6 +307,10 @@ func TestOverwrites(t *testing.T) {
 				HelperCPURequest:               "0.5m",
 				HelperMemoryRequest:            "42Mi",
 				HelperEphemeralStorageRequest:  "38Mi",
+				PodCPULimit:                    "2",
+				PodMemoryLimit:                 "6Gi",
+				PodCPURequest:                  "1.5",
+				PodMemoryRequest:               "4Gi",
 			},
 			NamespaceOverwriteVariableValue:      "another_namespace",
 			ServiceAccountOverwriteVariableValue: "another_service_account",
@@ -324,6 +350,10 @@ func TestOverwrites(t *testing.T) {
 			HelperCPURequestOverwriteVariableValue:               "4.5m",
 			HelperMemoryRequestOverwriteVariableValue:            "84Mi",
 			HelperEphemeralStorageRequestOverwriteVariableValue:  "13Gi",
+			PodCPULimitOverwriteVariableValue:                    "4.5",
+			PodMemoryLimitOverwriteVariableValue:                 "14Gi",
+			PodCPURequestOverwriteVariableValue:                  "3",
+			PodMemoryRequestOverwriteVariableValue:               "6Gi",
 			Expected: &overwrites{
 				namespace:      "my_namespace",
 				serviceAccount: "my_service_account",
@@ -351,6 +381,8 @@ func TestOverwrites(t *testing.T) {
 				serviceRequests: mustCreateResourceList(t, "99m", "5Mi", "10Mi"),
 				helperLimits:    mustCreateResourceList(t, "50m", "100Mi", "200Mi"),
 				helperRequests:  mustCreateResourceList(t, "0.5m", "42Mi", "38Mi"),
+				podLimits:       mustCreateResourceList(t, "2", "6Gi", ""),
+				podRequests:     mustCreateResourceList(t, "1.5", "4Gi", ""),
 			},
 		},
 		{
@@ -376,6 +408,8 @@ func TestOverwrites(t *testing.T) {
 				serviceRequests: api.ResourceList{},
 				helperLimits:    api.ResourceList{},
 				helperRequests:  api.ResourceList{},
+				podLimits:       api.ResourceList{},
+				podRequests:     api.ResourceList{},
 			},
 		},
 		{
@@ -594,6 +628,10 @@ func TestOverwrites(t *testing.T) {
 					HelperMemoryRequestOverwriteVariableValue:            test.HelperMemoryRequestOverwriteVariableValue,
 					HelperEphemeralStorageLimitOverwriteVariableValue:    test.HelperEphemeralStorageLimitOverwriteVariableValue,
 					HelperEphemeralStorageRequestOverwriteVariableValue:  test.HelperEphemeralStorageRequestOverwriteVariableValue,
+					PodCPULimitOverwriteVariableValue:                    test.PodCPULimitOverwriteVariableValue,
+					PodCPURequestOverwriteVariableValue:                  test.PodCPURequestOverwriteVariableValue,
+					PodMemoryLimitOverwriteVariableValue:                 test.PodMemoryLimitOverwriteVariableValue,
+					PodMemoryRequestOverwriteVariableValue:               test.PodMemoryRequestOverwriteVariableValue,
 				},
 				test.NodeSelectorOverwriteValues,
 				test.NodeTolerationsOverwriteValues,
@@ -651,7 +689,7 @@ func Test_overwrites_evaluateExplicitServiceResourceOverwrite(t *testing.T) {
 		ServiceEphemeralStorageRequestOverwriteMaxAllowed: "2Gi",
 		ServiceEphemeralStorageLimitOverwriteMaxAllowed:   "4Gi",
 	}
-	defaultOverwrites, err := createOverwrites(defaultKubernetesConfig, common.JobVariables{}, defaultLogger)
+	defaultOverwrites, err := createOverwrites(defaultKubernetesConfig, spec.Variables{}, defaultLogger)
 	assert.NoError(t, err)
 	defaultServiceLimits := mustCreateResourceList(
 		t,
@@ -675,13 +713,13 @@ func Test_overwrites_evaluateExplicitServiceResourceOverwrite(t *testing.T) {
 	tests := []struct {
 		name      string
 		config    *common.KubernetesConfig
-		services  common.Services
-		variables common.JobVariables
+		services  spec.Services
+		variables spec.Variables
 		want      testResults
 	}{
 		{
 			name: "empty, only globals service overwrites",
-			services: common.Services{
+			services: spec.Services{
 				{
 					Name: "someimage:tag", Alias: "multiple-hyphens-and.multiple.dots",
 				},
@@ -695,11 +733,11 @@ func Test_overwrites_evaluateExplicitServiceResourceOverwrite(t *testing.T) {
 		},
 		{
 			name: "only specific cpu request",
-			services: common.Services{
+			services: spec.Services{
 				{
 					Name:  "someimage:tag",
 					Alias: "multiple-hyphens-and.multiple.dots",
-					Variables: common.JobVariables{
+					Variables: spec.Variables{
 						{
 							Key:   "KUBERNETES_SERVICE_CPU_REQUEST",
 							Value: "500m",
@@ -721,11 +759,11 @@ func Test_overwrites_evaluateExplicitServiceResourceOverwrite(t *testing.T) {
 		},
 		{
 			name: "only specific cpu limit",
-			services: common.Services{
+			services: spec.Services{
 				{
 					Name:  "registry.test.io/image:1234",
 					Alias: "service1",
-					Variables: common.JobVariables{
+					Variables: spec.Variables{
 						{
 							Key:   "KUBERNETES_SERVICE_CPU_LIMIT",
 							Value: "2",
@@ -746,11 +784,11 @@ func Test_overwrites_evaluateExplicitServiceResourceOverwrite(t *testing.T) {
 		},
 		{
 			name: "only specific memory request",
-			services: common.Services{
+			services: spec.Services{
 				{
 					Name:  "foo",
 					Alias: "my--service",
-					Variables: common.JobVariables{
+					Variables: spec.Variables{
 						{
 							Key:   "KUBERNETES_SERVICE_MEMORY_REQUEST",
 							Value: "500M",
@@ -773,10 +811,10 @@ func Test_overwrites_evaluateExplicitServiceResourceOverwrite(t *testing.T) {
 		},
 		{
 			name: "only specific memory limit",
-			services: common.Services{
+			services: spec.Services{
 				{
 					Name: "random.io:tag1234", Alias: "1234567890",
-					Variables: common.JobVariables{
+					Variables: spec.Variables{
 						{
 							Key:   "KUBERNETES_SERVICE_MEMORY_LIMIT",
 							Value: "64Mi",
@@ -798,11 +836,11 @@ func Test_overwrites_evaluateExplicitServiceResourceOverwrite(t *testing.T) {
 		},
 		{
 			name: "only specific ephemeral storage request",
-			services: common.Services{
+			services: spec.Services{
 				{
 					Name:  "foo",
 					Alias: "my--service",
-					Variables: common.JobVariables{
+					Variables: spec.Variables{
 						{
 							Key:   "KUBERNETES_SERVICE_EPHEMERAL_STORAGE_REQUEST",
 							Value: "1Gi",
@@ -825,10 +863,10 @@ func Test_overwrites_evaluateExplicitServiceResourceOverwrite(t *testing.T) {
 		},
 		{
 			name: "only specific ephemeral storage limit",
-			services: common.Services{
+			services: spec.Services{
 				{
 					Name: "random.io:tag1234", Alias: "1234567890",
-					Variables: common.JobVariables{
+					Variables: spec.Variables{
 						{
 							Key:   "KUBERNETES_SERVICE_EPHEMERAL_STORAGE_LIMIT",
 							Value: "1Gi",
@@ -850,10 +888,10 @@ func Test_overwrites_evaluateExplicitServiceResourceOverwrite(t *testing.T) {
 		},
 		{
 			name: "complete requests overwrite",
-			services: common.Services{
+			services: spec.Services{
 				{
 					Name: "someimage:tag",
-					Variables: common.JobVariables{
+					Variables: spec.Variables{
 						{
 							Key:   "KUBERNETES_SERVICE_CPU_REQUEST",
 							Value: "500m",
@@ -879,10 +917,10 @@ func Test_overwrites_evaluateExplicitServiceResourceOverwrite(t *testing.T) {
 
 		{
 			name: "complete limits overwrite",
-			services: common.Services{
+			services: spec.Services{
 				{
 					Name: "someimage:tag",
-					Variables: common.JobVariables{
+					Variables: spec.Variables{
 						{
 							Key:   "KUBERNETES_SERVICE_CPU_LIMIT",
 							Value: "500m",
@@ -907,10 +945,10 @@ func Test_overwrites_evaluateExplicitServiceResourceOverwrite(t *testing.T) {
 		},
 		{
 			name: "complete requests & limits overwrite",
-			services: common.Services{
+			services: spec.Services{
 				{
 					Name: "someimage:tag",
-					Variables: common.JobVariables{
+					Variables: spec.Variables{
 						{
 							Key:   "KUBERNETES_SERVICE_CPU_LIMIT",
 							Value: "500m",
@@ -988,11 +1026,11 @@ func Test_overwrites_getServiceResourceLimits(t *testing.T) {
 		ServiceEphemeralStorageRequestOverwriteMaxAllowed: "2Gi",
 		ServiceEphemeralStorageLimitOverwriteMaxAllowed:   "4Gi",
 	}
-	defaultOverwrites, err := createOverwrites(defaultKubernetesConfig, common.JobVariables{}, defaultLogger)
+	defaultOverwrites, err := createOverwrites(defaultKubernetesConfig, spec.Variables{}, defaultLogger)
 	assert.NoError(t, err)
 	err = defaultOverwrites.evaluateMaxServiceResourcesOverwrite(
 		defaultKubernetesConfig,
-		common.JobVariables{},
+		spec.Variables{},
 		defaultLogger,
 	)
 	assert.NoError(t, err)
@@ -1065,14 +1103,14 @@ func Test_overwrites_getServiceResourceRequests(t *testing.T) {
 	}
 	defaultOverwrites, err := createOverwrites(
 		defaultKubernetesConfig,
-		common.JobVariables{},
+		spec.Variables{},
 		defaultLogger,
 	)
 	assert.NoError(t, err)
 
 	err = defaultOverwrites.evaluateMaxServiceResourcesOverwrite(
 		defaultKubernetesConfig,
-		common.JobVariables{},
+		spec.Variables{},
 		defaultLogger,
 	)
 	assert.NoError(t, err)

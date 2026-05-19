@@ -11,10 +11,12 @@ import (
 	"runtime"
 	"strings"
 
+	"golang.org/x/text/encoding/unicode"
+
 	"gitlab.com/gitlab-org/gitlab-runner/common"
+	"gitlab.com/gitlab-org/gitlab-runner/common/spec"
 	"gitlab.com/gitlab-org/gitlab-runner/helpers"
 	"gitlab.com/gitlab-org/gitlab-runner/helpers/featureflags"
-	"golang.org/x/text/encoding/unicode"
 )
 
 const (
@@ -44,7 +46,7 @@ param (
 	[string]$Path
 )
 
-%[1]s -File $Path; $command_exit_code = $LASTEXITCODE
+%[1]s -File $Path; $command_exit_code = [int]$LASTEXITCODE
 $script_path= %[1]s -command "(Get-Item $Path).BaseName"
 $out_json= '{"command_exit_code": ' + $command_exit_code + ', "script": "' + $script_path + '"}'
 echo ""
@@ -197,7 +199,13 @@ func PowershellStageProcessesKillerScript(processId string) string {
 	return fmt.Sprintf(powershellStageProcessesKillerScript, processId)
 }
 
-func PowershellDockerCmd(shell string, preCmds ...string) []string {
+func PowershellDockerCmd(shell string, shellType common.ShellType, preCmds ...string) []string {
+	// Due to this error: https://gitlab.com/gitlab-org/gitlab-runner/-/issues/3636#note_1909677283
+	// We bypass adding stdin arguments for Pwsh/PowerShell in InteractiveShell.
+	if shellType == common.InteractiveShell {
+		return []string{shell}
+	}
+
 	return append([]string{shell}, stdinCmdArgs(shell, preCmds...)...)
 }
 
@@ -293,7 +301,7 @@ func (p *PsWriter) SetupGitCredHelper(confFile, section, user string) {
 	//		- if it's enabled, we need to accept that; we can control exact behavior but we have to use it
 	// We run all that in a script block, so that setting PSNativeCommandArgumentPassing only effects this (and child)
 	// scopes.
-	p.Line(strings.Join([]string{
+	p.lines(
 		`& {`,
 		`$psVer = [Version]$PSVersionTable.PSVersion`,
 		`$needsSpecialArgQuoting = ($psVer -lt [Version]"7.3")`,
@@ -302,16 +310,26 @@ func (p *PsWriter) SetupGitCredHelper(confFile, section, user string) {
 		`  $needsSpecialArgQuoting = $False`,
 		`}`,
 		`if ($needsSpecialArgQuoting) {`,
-		clearCmd + " " + `'""'`,
-		setCmd + " " + psSingleQuote(strings.ReplaceAll(credHelperCommand, `"`, `\"`)),
+		clearCmd+" "+`'""'`,
+		setCmd+" "+psSingleQuote(strings.ReplaceAll(credHelperCommand, `"`, `\"`)),
 		`} else {`,
-		clearCmd + " " + `''`,
-		setCmd + " " + psSingleQuote(credHelperCommand),
+		clearCmd+" "+`''`,
+		setCmd+" "+psSingleQuote(credHelperCommand),
 		`}`,
 		userCmd,
 		`}`,
-	}, p.EOL))
+	)
 	p.CheckForErrors()
+}
+
+func (p *PsWriter) lines(texts ...string) {
+	lines := []string{}
+
+	for _, t := range texts {
+		lines = append(lines, strings.FieldsFunc(t, func(r rune) bool { return r == '\n' })...)
+	}
+
+	p.Line(strings.Join(lines, p.EOL))
 }
 
 func (p *PsWriter) CommandArgExpand(command string, arguments ...string) {
@@ -368,22 +386,18 @@ func (p *PsWriter) fromSlash(path string) string {
 		return path
 	}
 
-	if p.Shell == SNPwsh {
-		// pwsh wants OS slash style, not necessarily backslashes
-		return filepath.FromSlash(path)
-	}
-	return helpers.ToBackslash(path)
+	return filepath.FromSlash(path)
 }
 
 func (p *PsWriter) EnvVariableKey(name string) string {
-	return fmt.Sprintf("$%s", name)
+	return fmt.Sprintf("${%s}", name)
 }
 
 func (p *PsWriter) isTmpFile(path string) bool {
 	return strings.HasPrefix(path, p.TemporaryPath)
 }
 
-func (p *PsWriter) Variable(variable common.JobVariable) {
+func (p *PsWriter) Variable(variable spec.Variable) {
 	if variable.File {
 		variableFile := p.TmpFile(variable.Key)
 		p.MkDir(p.TemporaryPath)
@@ -392,16 +406,22 @@ func (p *PsWriter) Variable(variable common.JobVariable) {
 			p.resolvePath(variableFile),
 			psQuoteVariable(variable.Value),
 		)
-		p.Linef("$%s=%s", variable.Key, p.resolvePath(variableFile))
+		p.Linef("${%s}=%s", variable.Key, p.resolvePath(variableFile))
 	} else {
 		if p.isTmpFile(variable.Value) {
 			variable.Value = p.cleanPath(variable.Value)
 		}
 
-		p.Linef("$%s=%s", variable.Key, psQuoteVariable(variable.Value))
+		p.Linef("${%s}=%s", variable.Key, psQuoteVariable(variable.Value))
 	}
 
-	p.Linef("$env:%s=$%s", variable.Key, variable.Key)
+	p.Linef("${env:%s}=${%s}", variable.Key, variable.Key)
+}
+
+func (p *PsWriter) ExportRaw(name, value string) {
+	quotedVal := psDoubleQuote(value)
+	p.Linef("${%s}=%s", name, quotedVal)
+	p.Linef("${env:%s}=%s", name, quotedVal)
 }
 
 func (p *PsWriter) DotEnvVariables(baseFilename string, variables map[string]string) string {
@@ -440,6 +460,10 @@ func (p *PsWriter) IfCmd(cmd string, arguments ...string) {
 
 func (p *PsWriter) IfCmdWithOutput(cmd string, arguments ...string) {
 	p.ifInTryCatch(p.buildCommand(psSingleQuote, cmd, arguments...))
+}
+
+func (p *PsWriter) IfCmdWithOutputArgExpand(cmd string, arguments ...string) {
+	p.ifInTryCatch(p.buildCommand(psDoubleQuote, cmd, arguments...))
 }
 
 func (p *PsWriter) IfGitVersionIsAtLeast(version string) {
@@ -661,12 +685,12 @@ func (b *PowerShell) GetName() string {
 	return b.Shell
 }
 
-func (b *PowerShell) GetEntrypointCommand(_ common.ShellScriptInfo, probeFile string) []string {
+func (b *PowerShell) GetEntrypointCommand(info common.ShellScriptInfo, probeFile string) []string {
 	preCmds := []string{}
 	if probeFile != "" {
 		preCmds = append(preCmds, fmt.Sprintf("Out-File -Force -FilePath '%s'", probeFile))
 	}
-	return PowershellDockerCmd(b.Shell, preCmds...)
+	return PowershellDockerCmd(b.Shell, info.Type, preCmds...)
 }
 
 func (b *PowerShell) GetConfiguration(info common.ShellScriptInfo) (*common.ShellConfiguration, error) {
@@ -674,7 +698,7 @@ func (b *PowerShell) GetConfiguration(info common.ShellScriptInfo) (*common.Shel
 		Command:       b.Shell,
 		PassFile:      b.passAsFile(info),
 		Extension:     "ps1",
-		DockerCommand: PowershellDockerCmd(b.Shell),
+		DockerCommand: PowershellDockerCmd(b.Shell, info.Type),
 	}
 
 	if info.User != "" {
@@ -713,14 +737,18 @@ func (b *PowerShell) scriptArgs(script *common.ShellConfiguration) []string {
 }
 
 func (b *PowerShell) passAsFile(info common.ShellScriptInfo) bool {
+	// custom executor always passes script by a file
+	if info.Build.Runner.Executor == "custom" {
+		return true
+	}
+
 	// if DisablePowershellStdin is false, powershell is passed via stdin
 	if !info.Build.IsFeatureFlagOn(featureflags.DisablePowershellStdin) {
 		return false
 	}
 
-	// we only support powershell script by a file for shell & custom executors
-	switch info.Build.Runner.Executor {
-	case "shell", "custom":
+	// we only support powershell script by a file for shell
+	if info.Build.Runner.Executor == "shell" {
 		return true
 	}
 
@@ -798,7 +826,7 @@ func (b *PowerShell) ensurePrepareStageHostnameMessage(
 }
 
 func (b *PowerShell) IsDefault() bool {
-	return runtime.GOOS == OSWindows
+	return runtime.GOOS == OSWindows && b.Shell == SNPwsh
 }
 
 func init() {

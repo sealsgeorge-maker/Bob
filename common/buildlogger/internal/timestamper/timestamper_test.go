@@ -15,7 +15,7 @@ import (
 func setupDummyTime() func() {
 	oldNow := now
 
-	pretend, _ := time.Parse(time.RFC3339, "2021-01-01T00:00:00.000000Z")
+	pretend, _ := time.Parse(time.RFC3339, "2021-01-01T00:00:00.020010Z")
 	now = func() time.Time {
 		pretend = pretend.Add(time.Hour)
 		return pretend.UTC()
@@ -73,32 +73,32 @@ func TestWithTimestamps(t *testing.T) {
 			w.Close()
 
 			expected := []string{
-				"2021-01-01T01:00:00.000000Z ffE PREFIX This is the beginning of a new line\n",
-				"2021-01-01T02:00:00.000000Z ffE PREFIX This is a split up line\n",
-				"2021-01-01T03:00:00.000000Z ffE PREFIX Progress bar: .\r\n",
-				"2021-01-01T04:00:00.000000Z ffE+.\r\n",
-				"2021-01-01T05:00:00.000000Z ffE+.\r\n",
-				"2021-01-01T06:00:00.000000Z ffE+.\r\n",
-				"2021-01-01T07:00:00.000000Z ffE+.\r\n",
-				"2021-01-01T08:00:00.000000Z ffE+.\r\n",
-				"2021-01-01T09:00:00.000000Z ffE+.\r\n",
-				"2021-01-01T10:00:00.000000Z ffE+.\r\n",
-				"2021-01-01T11:00:00.000000Z ffE+.\r\n",
-				"2021-01-01T12:00:00.000000Z ffE+.\r\n",
-				"2021-01-01T13:00:00.000000Z ffE+Done.\r\n",
-				"2021-01-01T14:00:00.000000Z ffE PREFIX Another windows new-line\r\n",
-				"2021-01-01T15:00:00.000000Z ffE PREFIX multiple\n",
-				"2021-01-01T16:00:00.000000Z ffE new\n",
-				"2021-01-01T17:00:00.000000Z ffE lines\n",
-				"2021-01-01T18:00:00.000000Z ffE in\n",
-				"2021-01-01T19:00:00.000000Z ffE one\n",
-				"2021-01-01T20:00:00.000000Z ffE \n",
-				"2021-01-01T21:00:00.000000Z ffE start\n",
-				"2021-01-01T22:00:00.000000Z ffE end\n",
-				"2021-01-01T23:00:00.000000Z ffE PREFIX Eat carriages\r\r\r\r\r\r\r\n",
-				"2021-01-02T00:00:00.000000Z ffE PREFIX This is across\n",
-				"2021-01-02T01:00:00.000000Z ffE two lines\n",
-				"2021-01-02T02:00:00.000000Z ffE PREFIX The end\n",
+				"2021-01-01T01:00:00.020010Z ffE PREFIX This is the beginning of a new line\n",
+				"2021-01-01T02:00:00.020010Z ffE PREFIX This is a split up line\n",
+				"2021-01-01T03:00:00.020010Z ffE PREFIX Progress bar: .\r\n",
+				"2021-01-01T04:00:00.020010Z ffE+.\r\n",
+				"2021-01-01T05:00:00.020010Z ffE+.\r\n",
+				"2021-01-01T06:00:00.020010Z ffE+.\r\n",
+				"2021-01-01T07:00:00.020010Z ffE+.\r\n",
+				"2021-01-01T08:00:00.020010Z ffE+.\r\n",
+				"2021-01-01T09:00:00.020010Z ffE+.\r\n",
+				"2021-01-01T10:00:00.020010Z ffE+.\r\n",
+				"2021-01-01T11:00:00.020010Z ffE+.\r\n",
+				"2021-01-01T12:00:00.020010Z ffE+.\r\n",
+				"2021-01-01T13:00:00.020010Z ffE+Done.\r\n",
+				"2021-01-01T14:00:00.020010Z ffE PREFIX Another windows new-line\r\n",
+				"2021-01-01T15:00:00.020010Z ffE PREFIX multiple\n",
+				"2021-01-01T16:00:00.020010Z ffE new\n",
+				"2021-01-01T17:00:00.020010Z ffE lines\n",
+				"2021-01-01T18:00:00.020010Z ffE in\n",
+				"2021-01-01T19:00:00.020010Z ffE one\n",
+				"2021-01-01T20:00:00.020010Z ffE \n",
+				"2021-01-01T21:00:00.020010Z ffE start\n",
+				"2021-01-01T22:00:00.020010Z ffE end\n",
+				"2021-01-01T23:00:00.020010Z ffE PREFIX Eat carriages\r\r\r\r\r\r\r\n",
+				"2021-01-02T00:00:00.020010Z ffE PREFIX This is across\n",
+				"2021-01-02T01:00:00.020010Z ffE two lines\n",
+				"2021-01-02T02:00:00.020010Z ffE PREFIX The end\n",
 			}
 
 			assert.Equal(t, strings.Join(expected, ""), buf.String())
@@ -164,28 +164,90 @@ func TestForcedFlush(t *testing.T) {
 	w.Close()
 
 	expected := []string{
-		"2021-01-01T01:00:00.000000Z ffE PREFIX This is the beginning of a new line\n",
-		"2021-01-01T02:00:00.000000Z ffE We have no new line character in this write... The line is now flushed.\n",
-		"2021-01-01T03:00:00.000000Z ffE large continuous write incoming" + strings.Repeat(".", bufSize) + "\n",
-		"2021-01-01T04:00:00.000000Z ffE+" + strings.Repeat(".", bufSize+1) + "\n",
-		"2021-01-01T05:00:00.000000Z ffE+ended\n",
+		"2021-01-01T01:00:00.020010Z ffE PREFIX This is the beginning of a new line\n",
+		"2021-01-01T02:00:00.020010Z ffE We have no new line character in this write... The line is now flushed.\n",
+		"2021-01-01T03:00:00.020010Z ffE large continuous write incoming" + strings.Repeat(".", bufSize) + "\n",
+		"2021-01-01T04:00:00.020010Z ffE+" + strings.Repeat(".", bufSize+1) + "\n",
+		"2021-01-01T05:00:00.020010Z ffE+ended\n",
 	}
 
 	assert.Equal(t, strings.Join(expected, ""), buf.String())
 }
 
-func BenchmarkWithTimestamps(b *testing.B) {
+func TestCloseIdempotent(t *testing.T) {
+	buf := new(bytes.Buffer)
+
 	defer setupDummyTime()()
+
+	w := New(buf, StderrType, 255, true)
+	_, err := w.Write([]byte("no trailing newline"))
+	assert.NoError(t, err)
+
+	assert.NoError(t, w.Close())
+	before := buf.String()
+
+	assert.NoError(t, w.Close())
+	assert.Equal(t, before, buf.String(), "second Close must not re-emit buffered data")
+}
+
+// TestTimestampSecondsCache covers the same-second fast path in writeHeader,
+// where Y/M/D/H/M/S are reused from the cache and only the microsecond digits
+// are refreshed. The other tests advance time by an hour per call and so
+// always hit the cache-miss branch.
+func TestTimestampSecondsCache(t *testing.T) {
+	oldNow := now
+	defer func() { now = oldNow }()
+
+	base, _ := time.Parse(time.RFC3339, "2021-06-15T12:34:56.000000Z")
+	offsets := []time.Duration{
+		0,                                // 12:34:56.000000 - first call, cache miss
+		time.Microsecond,                 // 12:34:56.000001 - same second, cache hit
+		123 * time.Microsecond,           // 12:34:56.000123 - same second, cache hit
+		time.Second,                      // 12:34:57.000000 - new second, cache miss
+		time.Second + 7*time.Microsecond, // 12:34:57.000007 - same second, cache hit
+	}
+	i := 0
+	now = func() time.Time {
+		t := base.Add(offsets[i])
+		i++
+		return t
+	}
+
+	buf := new(bytes.Buffer)
+	w := New(buf, StderrType, 1, true)
+	for range offsets {
+		_, _ = w.Write([]byte("line\n"))
+	}
+
+	expected := strings.Join([]string{
+		"2021-06-15T12:34:56.000000Z 01E line\n",
+		"2021-06-15T12:34:56.000001Z 01E line\n",
+		"2021-06-15T12:34:56.000123Z 01E line\n",
+		"2021-06-15T12:34:57.000000Z 01E line\n",
+		"2021-06-15T12:34:57.000007Z 01E line\n",
+	}, "")
+	assert.Equal(t, expected, buf.String())
+}
+
+// BenchmarkWithTimestamps mimics a realistic workload: many log lines
+// emitted within the same wall second, with microsecond-level spacing.
+func BenchmarkWithTimestamps(b *testing.B) {
+	oldNow := now
+	defer func() { now = oldNow }()
+
+	base, _ := time.Parse(time.RFC3339, "2021-01-01T00:00:00.000000Z")
+	now = func() time.Time {
+		base = base.Add(time.Microsecond)
+		return base
+	}
 
 	w := New(io.Discard, StderrType, 255, true)
 
-	headerSize := len(time.Now().Format(time.RFC3339)) + fracs + additionalBytes + 4
-
+	headerSize := len(format) + 4
 	line := []byte("This is the beginning of a new line\n")
 	b.SetBytes(int64((headerSize + len(line)) * 200))
-	b.ResetTimer()
 
-	for i := 0; i < b.N; i++ {
+	for b.Loop() {
 		for j := 0; j < 200; j++ {
 			_, _ = w.Write(line)
 		}

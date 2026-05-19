@@ -3,15 +3,13 @@
 package gcsv2
 
 import (
-	"context"
-	"fmt"
 	"net/http"
 	"testing"
 	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	"gitlab.com/gitlab-org/gitlab-runner/common"
+	"gitlab.com/gitlab-org/gitlab-runner/cache/cacheconfig"
 )
 
 var (
@@ -47,13 +45,13 @@ vvm6J1WGbnxmuhzzvGNNExeZx9dfGLmcvSAvrweiFbi2yHAc1cBLBkc5/CqfS6QW
 
 func TestNew(t *testing.T) {
 	t.Run("no config", func(t *testing.T) {
-		adapter, err := New(&common.CacheConfig{}, time.Second, "bucket")
+		adapter, err := New(&cacheconfig.Config{}, time.Second, "bucket")
 		require.ErrorContains(t, err, "missing GCS configuration")
 		require.Nil(t, adapter)
 	})
 
 	t.Run("valid", func(t *testing.T) {
-		adapter, err := New(&common.CacheConfig{GCS: &common.CacheGCSConfig{}}, time.Second, "bucket")
+		adapter, err := New(&cacheconfig.Config{GCS: &cacheconfig.CacheGCSConfig{}}, time.Second, "bucket")
 		require.NoError(t, err)
 		require.NotNil(t, adapter)
 	})
@@ -61,31 +59,40 @@ func TestNew(t *testing.T) {
 
 func TestAdapter(t *testing.T) {
 	tests := map[string]struct {
-		config         *common.CacheConfig
-		timeout        time.Duration
-		objectName     string
-		newExpectedErr string
-		getExpectedErr string
-		putExpectedErr string
+		config                *cacheconfig.Config
+		timeout               time.Duration
+		objectName            string
+		metadata              map[string]string
+		newExpectedErr        string
+		getExpectedErr        string
+		putExpectedErr        string
+		expectedUploadHeaders http.Header
 	}{
 		"missing config": {
-			config:         &common.CacheConfig{},
+			config:         &cacheconfig.Config{},
 			objectName:     "object-key",
 			newExpectedErr: "missing GCS configuration",
 		},
 		"no bucket name": {
-			config:         &common.CacheConfig{GCS: &common.CacheGCSConfig{}},
+			config:         &cacheconfig.Config{GCS: &cacheconfig.CacheGCSConfig{}},
 			objectName:     "object-key",
 			getExpectedErr: "config BucketName cannot be empty",
 			putExpectedErr: "config BucketName cannot be empty",
 		},
 		"valid": {
-			config:     &common.CacheConfig{GCS: &common.CacheGCSConfig{BucketName: "test", CacheGCSCredentials: common.CacheGCSCredentials{AccessID: accessID, PrivateKey: privateKey}}},
+			config:     &cacheconfig.Config{GCS: &cacheconfig.CacheGCSConfig{BucketName: "test", CacheGCSCredentials: cacheconfig.CacheGCSCredentials{AccessID: accessID, PrivateKey: privateKey}}},
 			objectName: "object-key",
 		},
 		"valid with max upload size": {
-			config:     &common.CacheConfig{MaxUploadedArchiveSize: 100, GCS: &common.CacheGCSConfig{BucketName: "test", CacheGCSCredentials: common.CacheGCSCredentials{AccessID: accessID, PrivateKey: privateKey}}},
-			objectName: "object-key",
+			config:                &cacheconfig.Config{MaxUploadedArchiveSize: 100, GCS: &cacheconfig.CacheGCSConfig{BucketName: "test", CacheGCSCredentials: cacheconfig.CacheGCSCredentials{AccessID: accessID, PrivateKey: privateKey}}},
+			objectName:            "object-key",
+			expectedUploadHeaders: http.Header{"X-Goog-Content-Length-Range": []string{"0,100"}},
+		},
+		"with metadata": {
+			config:                &cacheconfig.Config{GCS: &cacheconfig.CacheGCSConfig{BucketName: "test", CacheGCSCredentials: cacheconfig.CacheGCSCredentials{AccessID: accessID, PrivateKey: privateKey}}},
+			objectName:            "object-key",
+			metadata:              map[string]string{"foo": "some foo"},
+			expectedUploadHeaders: http.Header{"X-Goog-Meta-Foo": []string{"some foo"}},
 		},
 	}
 
@@ -94,23 +101,26 @@ func TestAdapter(t *testing.T) {
 	for tn, tc := range tests {
 		t.Run(tn, func(t *testing.T) {
 			adapter, err := New(tc.config, tc.timeout, tc.objectName)
+
 			if tc.newExpectedErr != "" {
 				require.EqualError(t, err, tc.newExpectedErr)
 				require.Nil(t, adapter)
 				return
-			} else {
-				require.NoError(t, err)
-				require.NotNil(t, adapter)
 			}
 
-			getURL, err := adapter.(*gcsAdapter).presignURL(context.Background(), http.MethodGet, "")
+			require.NoError(t, err)
+			require.NotNil(t, adapter)
+
+			adapter.WithMetadata(tc.metadata)
+
+			getURL, err := adapter.(*gcsAdapter).presignURL(t.Context(), http.MethodGet, "")
 			if tc.getExpectedErr != "" {
 				assert.EqualError(t, err, tc.getExpectedErr)
 			} else {
 				assert.NoError(t, err)
 			}
 
-			putURL, err := adapter.(*gcsAdapter).presignURL(context.Background(), http.MethodPut, "application/octet-stream")
+			putURL, err := adapter.(*gcsAdapter).presignURL(t.Context(), http.MethodPut, "application/octet-stream")
 			if tc.putExpectedErr != "" {
 				assert.EqualError(t, err, tc.putExpectedErr)
 			} else {
@@ -120,30 +130,40 @@ func TestAdapter(t *testing.T) {
 			if getURL != nil {
 				assert.Contains(t, getURL.String(), expectedURL)
 
-				u := adapter.GetDownloadURL(context.Background())
+				u := adapter.GetDownloadURL(t.Context())
 				require.NotNil(t, u)
 				assert.Contains(t, u.URL.String(), expectedURL)
+
+				headURL, err := adapter.(*gcsAdapter).presignURL(t.Context(), http.MethodHead, "")
+				require.NoError(t, err)
+				assert.Contains(t, headURL.String(), expectedURL)
+
+				hu := adapter.GetHeadURL(t.Context())
+				require.NotNil(t, hu)
+				assert.Contains(t, hu.URL.String(), expectedURL)
 			}
 
 			if putURL != nil {
 				assert.Contains(t, putURL.String(), expectedURL)
 
-				u := adapter.GetUploadURL(context.Background())
+				u := adapter.GetUploadURL(t.Context())
 				require.NotNil(t, u)
 				assert.Contains(t, u.URL.String(), expectedURL)
 
-				if tc.config.MaxUploadedArchiveSize != 0 {
-					assert.Equal(t, u.Headers, http.Header{"X-Goog-Content-Length-Range": []string{fmt.Sprintf("0,%d", tc.config.MaxUploadedArchiveSize)}})
+				headers := u.Headers
+
+				if len(tc.expectedUploadHeaders) < 1 {
+					assert.Empty(t, headers, "expected upload header to be empty")
 				} else {
-					assert.Nil(t, u.Headers)
+					assert.Equal(t, tc.expectedUploadHeaders, headers, "upload headers mismatch")
 				}
 			}
 
-			u, err := adapter.GetGoCloudURL(context.Background(), false)
+			u, err := adapter.GetGoCloudURL(t.Context(), false)
 			assert.NoError(t, err)
 			assert.Nil(t, u.URL)
 
-			u, err = adapter.GetGoCloudURL(context.Background(), true)
+			u, err = adapter.GetGoCloudURL(t.Context(), true)
 			assert.NoError(t, err)
 			assert.Nil(t, u.URL)
 		})

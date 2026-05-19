@@ -12,16 +12,17 @@ import (
 	"github.com/sirupsen/logrus"
 
 	"gitlab.com/gitlab-org/gitlab-runner/cache"
-	"gitlab.com/gitlab-org/gitlab-runner/common"
+	"gitlab.com/gitlab-org/gitlab-runner/cache/cacheconfig"
 )
 
 type signedURLGenerator func(bucket string, name string, opts *storage.SignedURLOptions) (string, error)
 
 type gcsAdapter struct {
 	timeout                time.Duration
-	config                 *common.CacheGCSConfig
+	config                 *cacheconfig.CacheGCSConfig
 	objectName             string
 	maxUploadedArchiveSize int64
+	metadata               map[string]string
 
 	generateSignedURL   signedURLGenerator
 	credentialsResolver credentialsResolver
@@ -29,6 +30,10 @@ type gcsAdapter struct {
 
 func (a *gcsAdapter) GetDownloadURL(ctx context.Context) cache.PresignedURL {
 	return cache.PresignedURL{URL: a.presignURL(ctx, http.MethodGet, "")}
+}
+
+func (a *gcsAdapter) GetHeadURL(ctx context.Context) cache.PresignedURL {
+	return cache.PresignedURL{URL: a.presignURL(ctx, http.MethodHead, "")}
 }
 
 func (a *gcsAdapter) GetUploadURL(ctx context.Context) cache.PresignedURL {
@@ -39,14 +44,25 @@ func (a *gcsAdapter) GetUploadURL(ctx context.Context) cache.PresignedURL {
 }
 
 func (a *gcsAdapter) GetUploadHeaders() http.Header {
+	headers := http.Header{}
+
 	if a.maxUploadedArchiveSize > 0 {
-		return http.Header{"X-Goog-Content-Length-Range": []string{fmt.Sprintf("0,%d", a.maxUploadedArchiveSize)}}
+		headers.Set("X-Goog-Content-Length-Range", fmt.Sprintf("0,%d", a.maxUploadedArchiveSize))
 	}
-	return nil
+
+	for k, v := range a.metadata {
+		headers.Set("x-goog-meta-"+k, v)
+	}
+
+	return headers
 }
 
 func (a *gcsAdapter) GetGoCloudURL(_ context.Context, _ bool) (cache.GoCloudURL, error) {
 	return cache.GoCloudURL{}, nil
+}
+
+func (a *gcsAdapter) WithMetadata(metadata map[string]string) {
+	a.metadata = metadata
 }
 
 func (a *gcsAdapter) presignURL(ctx context.Context, method string, contentType string) *url.URL {
@@ -99,7 +115,7 @@ func (a *gcsAdapter) presignURL(ctx context.Context, method string, contentType 
 	return URL
 }
 
-func New(config *common.CacheConfig, timeout time.Duration, objectName string) (cache.Adapter, error) {
+func New(config *cacheconfig.Config, timeout time.Duration, objectName string) (cache.Adapter, error) {
 	gcs := config.GCS
 	if gcs == nil {
 		return nil, fmt.Errorf("missing GCS configuration")

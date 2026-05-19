@@ -3,7 +3,6 @@
 package ssh
 
 import (
-	"context"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -14,6 +13,7 @@ import (
 
 	"gitlab.com/gitlab-org/gitlab-runner/common"
 	"gitlab.com/gitlab-org/gitlab-runner/common/buildtest"
+	"gitlab.com/gitlab-org/gitlab-runner/common/spec"
 	"gitlab.com/gitlab-org/gitlab-runner/executors"
 	sshHelpers "gitlab.com/gitlab-org/gitlab-runner/helpers/ssh"
 )
@@ -69,8 +69,8 @@ func TestPrepare(t *testing.T) {
 	}
 
 	build := &common.Build{
-		JobResponse: common.JobResponse{
-			GitInfo: common.GitInfo{
+		Job: spec.Job{
+			GitInfo: spec.GitInfo{
 				Sha: "1234567890",
 			},
 		},
@@ -101,7 +101,7 @@ func TestPrepare(t *testing.T) {
 	prepareOptions := common.ExecutorPrepareOptions{
 		Config:  runnerConfig,
 		Build:   build,
-		Context: context.TODO(),
+		Context: t.Context(),
 	}
 
 	err = e.Prepare(prepareOptions)
@@ -109,7 +109,7 @@ func TestPrepare(t *testing.T) {
 }
 
 func TestSharedEnv(t *testing.T) {
-	provider := common.GetExecutorProvider("ssh")
+	provider := NewProvider()
 	features := &common.FeaturesInfo{}
 
 	_ = provider.GetFeatures(features)

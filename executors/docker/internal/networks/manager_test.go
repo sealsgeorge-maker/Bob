@@ -3,7 +3,6 @@
 package networks
 
 import (
-	"context"
 	"errors"
 	"strconv"
 	"testing"
@@ -15,6 +14,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"gitlab.com/gitlab-org/gitlab-runner/common"
+	"gitlab.com/gitlab-org/gitlab-runner/common/spec"
 	"gitlab.com/gitlab-org/gitlab-runner/executors/docker/internal/labels"
 	"gitlab.com/gitlab-org/gitlab-runner/helpers/docker"
 	"gitlab.com/gitlab-org/gitlab-runner/helpers/featureflags"
@@ -33,8 +33,8 @@ func newDefaultManager(t *testing.T) *manager {
 		Runner: &common.RunnerConfig{
 			RunnerCredentials: common.RunnerCredentials{Token: "test-token"},
 		},
-		JobResponse: common.JobResponse{
-			JobInfo: common.JobInfo{
+		Job: spec.Job{
+			JobInfo: spec.JobInfo{
 				ProjectID: 0,
 			},
 		},
@@ -85,7 +85,7 @@ func TestCreateNetwork(t *testing.T) {
 		"network create per-build network": {
 			networkMode:         "",
 			networkPerBuild:     "true",
-			expectedNetworkMode: container.NetworkMode("runner-test-tok-0-0-0"),
+			expectedNetworkMode: container.NetworkMode("runner-test-toke-0-0-0"),
 			clientAssertions: func(mc *docker.MockClient) {
 				mc.On(
 					"NetworkCreate",
@@ -154,7 +154,7 @@ func TestCreateNetwork(t *testing.T) {
 		"IPv6 network created": {
 			networkMode:         "",
 			networkPerBuild:     "true",
-			expectedNetworkMode: container.NetworkMode("runner-test-tok-0-0-0"),
+			expectedNetworkMode: container.NetworkMode("runner-test-toke-0-0-0"),
 			enableIPv6:          true,
 			clientAssertions: func(mc *docker.MockClient) {
 				mc.On(
@@ -184,7 +184,7 @@ func TestCreateNetwork(t *testing.T) {
 
 			client := addClient(t, m)
 
-			m.build.Variables = append(m.build.Variables, common.JobVariable{
+			m.build.Variables = append(m.build.Variables, spec.Variable{
 				Key:   featureflags.NetworkPerBuild,
 				Value: testCase.networkPerBuild,
 			})
@@ -193,7 +193,7 @@ func TestCreateNetwork(t *testing.T) {
 				testCase.clientAssertions(client)
 			}
 
-			networkMode, err := m.Create(context.Background(), testCase.networkMode, testCase.enableIPv6)
+			networkMode, err := m.Create(t.Context(), testCase.networkMode, testCase.enableIPv6)
 
 			assert.Equal(t, testCase.expectedNetworkMode, networkMode)
 			assert.Equal(t, testCase.expectedErr, err)
@@ -232,7 +232,7 @@ func TestCreateNetworkWithCustomMTU(t *testing.T) {
 			var receivedMTU int
 
 			if testCase.networkPerBuild {
-				m.build.Variables = append(m.build.Variables, common.JobVariable{
+				m.build.Variables = append(m.build.Variables, spec.Variable{
 					Key:   featureflags.NetworkPerBuild,
 					Value: "true",
 				})
@@ -264,7 +264,7 @@ func TestCreateNetworkWithCustomMTU(t *testing.T) {
 					Once()
 			}
 
-			_, err := m.Create(context.Background(), "", false)
+			_, err := m.Create(t.Context(), "", false)
 
 			assert.Equal(t, testCase.expectedMTU, receivedMTU)
 			assert.NoError(t, err)
@@ -323,7 +323,7 @@ func TestInspectNetwork(t *testing.T) {
 				testCase.clientAssertions(client)
 			}
 
-			inspectResponse, err := m.Inspect(context.Background())
+			inspectResponse, err := m.Inspect(t.Context())
 
 			assert.Equal(t, testCase.expectedResponse, inspectResponse)
 			assert.ErrorIs(t, err, testCase.expectedErr)
@@ -373,7 +373,7 @@ func TestCleanupNetwork(t *testing.T) {
 
 			client := addClient(t, m)
 
-			m.build.Variables = append(m.build.Variables, common.JobVariable{
+			m.build.Variables = append(m.build.Variables, spec.Variable{
 				Key:   featureflags.NetworkPerBuild,
 				Value: testCase.networkPerBuild,
 			})
@@ -388,7 +388,7 @@ func TestCleanupNetwork(t *testing.T) {
 				testCase.clientAssertions(client)
 			}
 
-			err := m.Cleanup(context.Background())
+			err := m.Cleanup(t.Context())
 			assert.ErrorIs(t, err, testCase.expectErr)
 		})
 	}

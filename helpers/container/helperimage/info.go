@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"regexp"
 
+	"gitlab.com/gitlab-org/gitlab-runner/common"
 	"gitlab.com/gitlab-org/gitlab-runner/helpers/docker/errors"
 	"gitlab.com/gitlab-org/gitlab-runner/shells"
 )
@@ -26,9 +27,6 @@ const (
 
 	// DefaultFlavor is the default flavor of image we use for the helper.
 	DefaultFlavor = "alpine"
-
-	// DefaultEdgeFlavor is the default flavor for architectures where there is no stable base distro available, like riscv64.
-	DefaultEdgeFlavor = "alpine-edge"
 
 	latestImageVersion = "latest"
 )
@@ -57,6 +55,7 @@ type Config struct {
 
 	ProxyExec    bool
 	DisableUmask bool
+	Concrete     bool
 }
 
 type creator interface {
@@ -97,5 +96,5 @@ func getPowerShellCmd(shell string) []string {
 		shell = shells.SNPowershell
 	}
 
-	return shells.PowershellDockerCmd(shell)
+	return shells.PowershellDockerCmd(shell, common.NormalShell)
 }

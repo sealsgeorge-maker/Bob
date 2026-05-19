@@ -1,7 +1,7 @@
 ---
 stage: Verify
-group: Runner
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments
+group: Runner Core
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
 title: Autoscaling GitLab CI on AWS Fargate
 ---
 
@@ -12,11 +12,8 @@ title: Autoscaling GitLab CI on AWS Fargate
 
 {{< /details >}}
 
-{{< alert type="warning" >}}
-
-The Fargate driver is community supported. GitLab Support will try to help debug problems, but offers no guarantees.
-
-{{< /alert >}}
+> [!warning]
+> The Fargate driver is community supported. GitLab Support will try to help debug problems, but offers no guarantees.
 
 The GitLab [custom executor](../../executors/custom.md) driver for
 [AWS Fargate](https://gitlab.com/gitlab-org/ci-cd/custom-executor-drivers/fargate)
@@ -44,8 +41,6 @@ For any non-public container registry, your ECS task requires either [IAM permis
 
 You can use CloudFormation or Terraform to automate the provisioning and setup of your AWS infrastructure.
 
-{{< alert type="warning" >}}
-
 CI/CD jobs use the image defined in the ECS task, rather than the value of the
 `image:` keyword in your `.gitlab-ci.yml` file. ECS doesn't allow you to
 override the image used for an ECS task.
@@ -54,17 +49,12 @@ To work around this limitation, you can:
 
 - Create and use an image in the ECS task definition that contains all build dependencies of all projects the runner is used for.
 - Create multiple ECS task definitions with different images and specify the ARN in the `FARGATE_TASK_DEFINITION` CI/CD variable.
-- Consider creating an EKS cluster by following the official [AWS EKS Blueprints](https://aws-ia.github.io/terraform-aws-eks-blueprints/).
+- Consider using the Kubernetes executor on an Amazon EKS cluster created with [AWS EKS Blueprints](https://aws-ia.github.io/terraform-aws-eks-blueprints/). The Fargate custom executor driver is not maintained by GitLab and is supported on a best-effort basis.
 
-For more information, see [Get started with GitLab EKS Fargate runners in 1 hour and zero code](https://about.gitlab.com/blog/2023/05/24/eks-fargate-runner/).
+For more information, see [Get started with GitLab EKS Fargate runners in 1 hour and zero code](https://about.gitlab.com/blog/eks-fargate-runner/).
 
-{{< /alert >}}
-
-{{< alert type="warning" >}}
-
-Fargate abstracts container hosts, which limits configurability for container host properties. This affects runner workloads that require high IO to disk or network, because these properties have limited or no configurability with Fargate. Before you use GitLab Runner on Fargate, ensure runner workloads with high compute characteristics on CPU, memory, disk IO, or network IO are suitable for Fargate.
-
-{{< /alert >}}
+> [!warning]
+> Fargate abstracts container hosts, which limits configurability for container host properties. This affects runner workloads that require high IO to disk or network, because these properties have limited or no configurability with Fargate. Before you use GitLab Runner on Fargate, ensure runner workloads with high compute characteristics on CPU, memory, disk IO, or network IO are suitable for Fargate.
 
 ## Prerequisites
 
@@ -109,7 +99,7 @@ use in the ECS task definition.
 
 Now create an AWS EC2 instance. In the next step you will install GitLab Runner on it.
 
-1. Go to [https://console.aws.amazon.com/ec2/v2/home#LaunchInstanceWizard](https://console.aws.amazon.com/ec2/v2/home#LaunchInstanceWizard).
+1. Go to <https://console.aws.amazon.com/ec2/v2/home#LaunchInstanceWizard>.
 1. For the instance, select the Ubuntu Server 18.04 LTS AMI.
    The name may be different depending on the AWS region you selected.
 1. For the instance type, choose t2.micro. Select **Next: Configure Instance Details**.
@@ -256,9 +246,9 @@ Now install GitLab Runner on the Ubuntu instance.
    - If `EnablePublicIP` is set to true, the public IP of the task container is gathered to perform the SSH connection.
    - If `EnablePublicIP` is set to false:
      - The Fargate driver uses the task container's private IP. To set up a connection when set to `false`, the VPC Security Group must
-     have an inbound rule for Port 22 (SSH), where the source is the VPC CIDR.
+       have an inbound rule for Port 22 (SSH), where the source is the VPC CIDR.
      - To fetch external dependencies, provisioned AWS Fargate containers must have access to the public internet. To provide
-     public internet access for AWS Fargate containers, you can use a NAT Gateway in the VPC.
+       public internet access for AWS Fargate containers, you can use a NAT Gateway in the VPC.
 
    - The port number of the SSH server is optional. If omitted, the default SSH port (22) is used.
    - For more information about the section settings, see the [Fargate driver documentation](https://gitlab.com/gitlab-org/ci-cd/custom-executor-drivers/fargate/-/tree/master/docs#configuration).
@@ -283,7 +273,7 @@ An Amazon ECS cluster is a grouping of ECS container instances.
 1. Select **Update Cluster**.
 1. Next to `Default capacity provider strategy`, select **Add another provider** and choose `FARGATE`. Select **Update**.
 
-Refer to the AWS [documentation](https://docs.aws.amazon.com/AmazonECS/latest/userguide/create_cluster.html)
+Refer to the AWS [documentation](https://docs.aws.amazon.com/AmazonECS/latest/developerguide/Welcome.html)
 for detailed instructions on setting up and working with a cluster on ECS Fargate.
 
 ## Step 6: Create an ECS task definition
@@ -306,17 +296,13 @@ the container image that you might use for your CI builds.
 1. Select **Create**.
 1. Select **View task definition**.
 
-{{< alert type="warning" >}}
-
-A single Fargate task may launch one or more containers.
-The Fargate driver injects the `SSH_PUBLIC_KEY` environment variable
-in containers with the `ci-coordinator` name only. You must
-have a container with this name in all task definitions used by the Fargate
-driver. The container with this name should be the one that has the
-SSH server and all GitLab Runner requirements installed, as described
-above.
-
-{{< /alert >}}
+> [!warning]
+> A single Fargate task may launch one or more containers.
+> The Fargate driver injects the `SSH_PUBLIC_KEY` environment variable
+> in containers with the `ci-coordinator` name only. You must
+> have a container with this name in all task definitions used by the Fargate
+> driver. The container with this name should be the one that has the
+> SSH server and all GitLab Runner requirements installed, as described above.
 
 Refer to the AWS [documentation](https://docs.aws.amazon.com/AmazonECS/latest/developerguide/create-task-definition.html)
 for detailed instructions on setting up and working with task definitions.
@@ -345,12 +331,9 @@ Your configuration should now be ready to use.
 1. Select **Run Pipeline**.
 1. Update the branch and any variables and select **Run Pipeline**.
 
-{{< alert type="note" >}}
-
-The `image` and `service` keywords in your `.gitlab-ci.yml` file are ignored.
-The runner only uses the values specified in the task definition.
-
-{{< /alert >}}
+> [!note]
+> The `image` and `service` keywords in your `.gitlab-ci.yml` file are ignored.
+> The runner only uses the values specified in the task definition.
 
 ## Clean up
 
@@ -371,17 +354,17 @@ instance.
 To configure a private AWS Fargate task, complete the following steps to configure AWS and run the AWS Fargate task in
 the private subnet:
 
-1. Ensure the existing public subnet has not reserved all IP addresses in the VPC address range. Inspect the `cird`
-   address ranges of the VPC and subnet. If the subnet `cird` address range is a subset of the VPC `cird` address range,
+1. Ensure the existing public subnet has not reserved all IP addresses in the VPC address range. Inspect the `cidr`
+   address ranges of the VPC and subnet. If the subnet `cidr` address range is a subset of the VPC `cidr` address range,
    skip steps 2 and 4. Otherwise your VPC has no free address range, so you must delete and
    recreate the VPC and the public subnet:
    1. Delete your existing subnet and VPC.
    1. [Create a VPC](https://docs.aws.amazon.com/vpc/latest/privatelink/create-interface-endpoint.html#create-interface-endpoint)
-      with the same configuration as the VPC you deleted and update the `cird` address, for example `10.0.0.0/23`.
-   1. [Create a public subnet](https://docs.aws.amazon.com/vpc/latest/privatelink/interface-endpoints.html) with the same configuration as the subnet you deleted. Use a `cird` address that is a subset
+      with the same configuration as the VPC you deleted and update the `cidr` address, for example `10.0.0.0/23`.
+   1. [Create a public subnet](https://docs.aws.amazon.com/vpc/latest/privatelink/interface-endpoints.html) with the same configuration as the subnet you deleted. Use a `cidr` address that is a subset
       of the VPC address range, for example `10.0.0.0/24`.
-1. [Create a private subnet](https://docs.aws.amazon.com/vpc/latest/userguide/working-with-subnets.html#create-subnets) with the same
-   configuration as the public subnet. Use a `cird` address range that does not overlap the public subnet range, for
+1. [Create a private subnet](https://docs.aws.amazon.com/vpc/latest/userguide/create-subnet.html#create-subnets) with the same
+   configuration as the public subnet. Use a `cidr` address range that does not overlap the public subnet range, for
    example `10.0.1.0/24`.
 1. [Create a NAT gateway](https://docs.aws.amazon.com/vpc/latest/userguide/vpc-nat-gateway.html), and place it inside
    the public subnet.
@@ -423,18 +406,15 @@ the private subnet:
    - Select the security group.
    - Remove the exiting inbound rule that allows SSH access from any host.
 
-{{< alert type="warning" >}}
-
-When you remove the exiting inbound rule, you cannot use SSH to connect to the Amazon Elastic Compute Cloud instance.
-
-{{< /alert >}}
+> [!warning]
+> When you remove the exiting inbound rule, you cannot use SSH to connect to the Amazon Elastic Compute Cloud instance.
 
 For more information, see the following AWS documentation:
 
 - [Amazon ECS task execution IAM role](https://docs.aws.amazon.com/AmazonECS/latest/developerguide/task_execution_IAM_role.html)
 - [Amazon ECR interface VPC endpoints (AWS PrivateLink)](https://docs.aws.amazon.com/AmazonECR/latest/userguide/vpc-endpoints.html)
 - [Amazon ECS interface VPC endpoints](https://docs.aws.amazon.com/AmazonECS/latest/developerguide/vpc-endpoints.html)
-- [VPC with public and private subnets](https://docs.aws.amazon.com/vpc/latest/userguide/VPC_Scenario2.html)
+- [VPC with public and private subnets](https://docs.aws.amazon.com/vpc/latest/userguide/vpc-example-private-subnets-nat.html)
 
 ## Troubleshooting
 
@@ -472,9 +452,7 @@ Ensure that the task container has port 22 exposed and port mapping is configure
 
 Alternatively, ensure that you can run the Docker container locally.
 
-<!-- markdownlint-disable line-length -->
-
-### `ssh: handshake failed: ssh: unable to authenticate, attempted methods [none publickey], no supported methods remain` when running jobs
+### Error: `ssh: unable to authenticate, attempted methods [none publickey], no supported methods remain`
 
 The following error occurs if an unsupported key type is being used due to an older version of the AWS Fargate driver.
 
@@ -486,5 +464,3 @@ To resolve this issue, install the latest AWS Fargate driver on the GitLab Runne
 sudo curl -Lo /opt/gitlab-runner/fargate "https://gitlab-runner-custom-fargate-downloads.s3.amazonaws.com/latest/fargate-linux-amd64"
 sudo chmod +x /opt/gitlab-runner/fargate
 ```
-
-<!-- markdownlint-enable line-length -->

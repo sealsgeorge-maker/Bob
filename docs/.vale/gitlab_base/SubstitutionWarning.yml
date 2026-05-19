@@ -3,7 +3,7 @@ name: gitlab_base.SubstitutionWarning
 description: |
   Checks for misused terms or common shorthand that should not be used at GitLab, but can't be flagged as errors. Substitutions.yml also exists.
 extends: substitution
-message: "Use '%s' instead of '%s' when possible."
+message: "Use '%s' instead of '%s'."
 link: https://docs.gitlab.com/development/documentation/styleguide/word_list/
 vocab: false
 level: warning
@@ -22,15 +22,20 @@ swap:
   case sensitive: "case-sensitive"
   case insensitive: "case-insensitive"
   cherry pick: "cherry-pick"
+  cmd: Command
   code base: "codebase"
   config: "configuration"
   confirmation box: "confirmation dialog"
   confirmation dialog box: "confirmation dialog"
+  ctrl: Control
+  del: Delete
   deselect: "clear"
   deselected: "cleared"
   dialog box: "dialog"
   distro: "distribution"
   docs: "documentation"
+  (?<!GitLab )(?<!Cisco )(?<!Fix (pipeline )?with )(?<!Generate MR with )Duo: "GitLab Duo"
+  DAP: "GitLab Duo Agent Platform"
   e-mail: "email"
   emojis: "emoji"
   ex: "for example"
@@ -63,14 +68,17 @@ swap:
   once the: "after the"
   once you: "after you"
   open telemetry: "OpenTelemetry"
+  open ldap: "OpenLDAP"
   pack file: packfile
   pack files: packfiles
   pop-up window: "dialog"
   pop-up: "dialog"
   popup: "dialog"
+  primary node: "primary site"
   re-index: "reindex"
   repo: "repository"
   root group: "top-level group"
+  secondary node: "secondary site"
   signed in user: "authenticated user"
   signed-in user: "authenticated user"
   since: "because' or 'after"

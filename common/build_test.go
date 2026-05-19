@@ -14,7 +14,6 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
-	"syscall"
 	"testing"
 	"time"
 
@@ -26,18 +25,31 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"gitlab.com/gitlab-org/gitlab-runner/common/buildlogger"
+	"gitlab.com/gitlab-org/gitlab-runner/common/spec"
 	"gitlab.com/gitlab-org/gitlab-runner/helpers/docker"
 	"gitlab.com/gitlab-org/gitlab-runner/helpers/featureflags"
 	"gitlab.com/gitlab-org/gitlab-runner/session"
 	"gitlab.com/gitlab-org/gitlab-runner/session/terminal"
+	"gitlab.com/gitlab-org/gitlab-runner/steps"
+	"gitlab.com/gitlab-org/gitlab-runner/steps/stepstest"
+	"gitlab.com/gitlab-org/moa/value"
+	"gitlab.com/gitlab-org/step-runner/pkg/api/client"
+	"gitlab.com/gitlab-org/step-runner/schema/v1"
 )
 
 func init() {
 	s := MockShell{}
 	s.On("GetName").Return("script-shell")
-	s.On("IsDefault").Return(false)
+	s.On("IsDefault").Return(false).Maybe()
 	s.On("GenerateScript", mock.Anything, mock.Anything, mock.Anything).Return("script", nil)
 	RegisterShell(&s)
+}
+
+// mockSuspendableExecutor composes a MockExecutor with a MockSuspendableExecutor
+// so tests can drive the SuspendableExecutor capability via testify expectations.
+type mockSuspendableExecutor struct {
+	*MockExecutor
+	*MockSuspendableExecutor
 }
 
 func TestBuildPredefinedVariables(t *testing.T) {
@@ -82,6 +94,102 @@ func TestBuildTimeoutExposed(t *testing.T) {
 			exposedTimeout, err := strconv.Atoi(build.GetAllVariables().Value("CI_JOB_TIMEOUT"))
 			require.NoError(t, err)
 			assert.Equal(t, exposedTimeout, tt.expectedTimeout)
+		})
+	}
+}
+
+func TestGetPrepareTimeout(t *testing.T) {
+	tests := map[string]struct {
+		runnerConfig    *RunnerConfig
+		jobTimeout      int // in seconds, matching RunnerInfo.Timeout
+		expectedTimeout time.Duration
+	}{
+		"nil runner config": {
+			runnerConfig:    nil,
+			jobTimeout:      600,
+			expectedTimeout: 600 * time.Second,
+		},
+		"nil prepare_timeout": {
+			runnerConfig:    &RunnerConfig{},
+			jobTimeout:      600,
+			expectedTimeout: 600 * time.Second,
+		},
+		"prepare_timeout is valid": {
+			runnerConfig: &RunnerConfig{
+				RunnerSettings: RunnerSettings{
+					PrepareTimeout: func() *time.Duration { d := 300 * time.Second; return &d }(),
+				},
+			},
+			jobTimeout:      600,
+			expectedTimeout: 300 * time.Second,
+		},
+		"prepare_timeout equals job timeout": {
+			runnerConfig: &RunnerConfig{
+				RunnerSettings: RunnerSettings{
+					PrepareTimeout: func() *time.Duration { d := 600 * time.Second; return &d }(),
+				},
+			},
+			jobTimeout:      600,
+			expectedTimeout: 600 * time.Second,
+		},
+	}
+
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			build := &Build{
+				Runner: tt.runnerConfig,
+			}
+			build.RunnerInfo.Timeout = tt.jobTimeout
+
+			assert.Equal(t, tt.expectedTimeout, build.GetPrepareTimeout())
+		})
+	}
+
+	warningTests := map[string]struct {
+		prepareTimeout  time.Duration
+		jobTimeout      int // in seconds, matching RunnerInfo.Timeout
+		expectedTimeout time.Duration
+		expectedWarning string
+	}{
+		"prepare_timeout is zero": {
+			prepareTimeout:  0,
+			jobTimeout:      600,
+			expectedTimeout: 600 * time.Second,
+			expectedWarning: "prepare_timeout (0s) must be greater than 0; using job timeout (10m0s)",
+		},
+		"prepare_timeout is negative": {
+			prepareTimeout:  -1 * time.Second,
+			jobTimeout:      600,
+			expectedTimeout: 600 * time.Second,
+			expectedWarning: "prepare_timeout (-1s) must be greater than 0; using job timeout (10m0s)",
+		},
+		"prepare_timeout exceeds job timeout": {
+			prepareTimeout:  601 * time.Second,
+			jobTimeout:      600,
+			expectedTimeout: 600 * time.Second,
+			expectedWarning: "prepare_timeout (10m1s) exceeds job timeout (10m0s); using job timeout",
+		},
+	}
+
+	for name, tt := range warningTests {
+		t.Run(name, func(t *testing.T) {
+			logger, hook := test.NewNullLogger()
+
+			build := &Build{
+				Runner: &RunnerConfig{
+					RunnerCredentials: RunnerCredentials{
+						Logger: logger,
+					},
+					RunnerSettings: RunnerSettings{
+						PrepareTimeout: &tt.prepareTimeout,
+					},
+				},
+			}
+			build.RunnerInfo.Timeout = tt.jobTimeout
+
+			assert.Equal(t, tt.expectedTimeout, build.GetPrepareTimeout())
+			require.NotNil(t, hook.LastEntry())
+			assert.Equal(t, tt.expectedWarning, hook.LastEntry().Message)
 		})
 	}
 }
@@ -186,14 +294,12 @@ func TestBuildPanic(t *testing.T) {
 
 			tt.setupMockExecutor(executor)
 
-			RegisterExecutorProviderForTest(t, t.Name(), provider)
-
 			res, err := GetSuccessfulBuild()
 			require.NoError(t, err)
 
 			cfg := &RunnerConfig{}
 			cfg.Executor = t.Name()
-			build, err := NewBuild(res, cfg, nil, nil)
+			build, err := NewBuild(res, cfg, nil, nil, provider)
 			require.NoError(t, err)
 			var out bytes.Buffer
 			err = build.Run(&Config{}, &Trace{Writer: &out})
@@ -206,7 +312,7 @@ func TestBuildPanic(t *testing.T) {
 func TestJobImageExposed(t *testing.T) {
 	tests := map[string]struct {
 		image           string
-		vars            []JobVariable
+		vars            []spec.Variable
 		expectVarExists bool
 		expectImageName string
 	}{
@@ -217,7 +323,7 @@ func TestJobImageExposed(t *testing.T) {
 		},
 		"image with variable expansion": {
 			image:           "${IMAGE}:3.14",
-			vars:            []JobVariable{{Key: "IMAGE", Value: "alpine", Public: true}},
+			vars:            []spec.Variable{{Key: "IMAGE", Value: "alpine", Public: true}},
 			expectVarExists: true,
 			expectImageName: "alpine:3.14",
 		},
@@ -281,11 +387,7 @@ func TestRetryPrepare(t *testing.T) {
 	e := NewMockExecutor(t)
 	p := NewMockExecutorProvider(t)
 
-	// Create executor
-	p.On("CanCreate").Return(true).Once()
-	p.On("GetDefaultShell").Return("bash").Once()
-	p.On("GetFeatures", mock.Anything).Return(nil).Twice()
-
+	p.On("GetFeatures", mock.Anything).Return(nil).Once()
 	p.On("Create").Return(e).Times(3)
 
 	// Prepare plan
@@ -311,11 +413,7 @@ func TestPrepareFailure(t *testing.T) {
 	e := NewMockExecutor(t)
 	p := NewMockExecutorProvider(t)
 
-	// Create executor
-	p.On("CanCreate").Return(true).Once()
-	p.On("GetDefaultShell").Return("bash").Once()
-	p.On("GetFeatures", mock.Anything).Return(nil).Twice()
-
+	p.On("GetFeatures", mock.Anything).Return(nil).Once()
 	p.On("Create").Return(e).Times(3)
 
 	// Prepare plan
@@ -341,15 +439,104 @@ func TestPrepareFailureOnBuildError(t *testing.T) {
 	assert.ErrorIs(t, err, expectedErr)
 }
 
+func TestBuildPrepareExecutorTimeout(t *testing.T) {
+	executor, provider := setupMockExecutorAndProvider(t)
+	executor.On("Prepare", mock.Anything).Return(func(options ExecutorPrepareOptions) error {
+		<-options.Context.Done()
+		return options.Context.Err()
+	}).Once()
+	executor.On("Cleanup").Once()
+
+	cfg := &RunnerConfig{
+		RunnerSettings: RunnerSettings{
+			Executor:       t.Name(),
+			PrepareTimeout: new(1 * time.Millisecond),
+		},
+	}
+
+	res, err := GetSuccessfulBuild()
+	require.NoError(t, err)
+	build, err := NewBuild(res, cfg, nil, nil, provider)
+	require.NoError(t, err)
+
+	err = build.Run(&Config{}, &Trace{Writer: os.Stdout})
+
+	var buildErr *BuildError
+	require.ErrorAs(t, err, &buildErr)
+	assert.Equal(t, JobExecutionTimeout, buildErr.FailureReason)
+	assert.ErrorIs(t, err, ErrJobPrepareTimeout)
+}
+
+func TestBuildPrepareScriptTimeout(t *testing.T) {
+	executor, provider := setupMockExecutorAndProvider(t)
+	executor.On("Prepare", mock.Anything).Return(nil).Once()
+	executor.On("Shell").Return(&ShellScriptInfo{Shell: "script-shell"})
+	executor.On("Run", matchBuildStage(BuildStagePrepare)).Return(func(cmd ExecutorCommand) error {
+		<-cmd.Context.Done()
+		return cmd.Context.Err()
+	}).Once()
+	executor.On("Finish", mock.Anything).Once()
+	executor.On("Cleanup").Once()
+
+	cfg := &RunnerConfig{
+		RunnerSettings: RunnerSettings{
+			Executor: t.Name(),
+			// 50ms: long enough for setup to complete so the timeout fires inside executor.Run,
+			// rather than at executeStage's context check
+			PrepareTimeout: new(50 * time.Millisecond),
+		},
+	}
+
+	res, err := GetSuccessfulBuild()
+	require.NoError(t, err)
+	build, err := NewBuild(res, cfg, nil, nil, provider)
+	require.NoError(t, err)
+
+	err = build.Run(&Config{}, &Trace{Writer: os.Stdout})
+
+	var buildErr *BuildError
+	require.ErrorAs(t, err, &buildErr)
+	assert.Equal(t, JobExecutionTimeout, buildErr.FailureReason)
+	assert.ErrorIs(t, err, ErrJobPrepareTimeout)
+}
+
+func TestBuildPrepareErrorNotMistakenForTimeout(t *testing.T) {
+	PreparationRetryInterval = 0
+
+	e := NewMockExecutor(t)
+	p := NewMockExecutorProvider(t)
+	p.On("GetFeatures", mock.Anything).Return(nil).Once()
+	p.On("Create").Return(e).Times(3)
+
+	prepareErr := errors.New("prepare failed")
+	e.On("Prepare", mock.Anything).Return(prepareErr).Times(3)
+	e.On("Cleanup").Times(3)
+
+	cfg := &RunnerConfig{
+		RunnerSettings: RunnerSettings{
+			Executor:       t.Name(),
+			PrepareTimeout: new(5 * time.Second),
+		},
+	}
+
+	res, err := GetSuccessfulBuild()
+	require.NoError(t, err)
+	build, err := NewBuild(res, cfg, nil, nil, p)
+	require.NoError(t, err)
+
+	err = build.Run(&Config{}, &Trace{Writer: os.Stdout})
+
+	assert.ErrorIs(t, err, prepareErr)
+	assert.NotErrorIs(t, err, ErrJobPrepareTimeout)
+}
+
 func TestPrepareEnvironmentFailure(t *testing.T) {
 	testErr := errors.New("test-err")
 
 	e := NewMockExecutor(t)
 	p := NewMockExecutorProvider(t)
 
-	p.On("CanCreate").Return(true).Once()
-	p.On("GetDefaultShell").Return("bash").Once()
-	p.On("GetFeatures", mock.Anything).Return(nil).Twice()
+	p.On("GetFeatures", mock.Anything).Return(nil).Once()
 	p.On("Create").Return(e).Once()
 
 	e.On("Prepare", mock.Anything, mock.Anything, mock.Anything).Return(nil).Once()
@@ -358,17 +545,16 @@ func TestPrepareEnvironmentFailure(t *testing.T) {
 	e.On("Run", matchBuildStage(BuildStagePrepare)).Return(testErr).Once()
 	e.On("Finish", mock.Anything).Once()
 
-	RegisterExecutorProviderForTest(t, "build-run-prepare-environment-failure-on-build-error", p)
-
 	successfulBuild, err := GetSuccessfulBuild()
 	assert.NoError(t, err)
 	build := &Build{
-		JobResponse: successfulBuild,
+		Job: successfulBuild,
 		Runner: &RunnerConfig{
 			RunnerSettings: RunnerSettings{
 				Executor: "build-run-prepare-environment-failure-on-build-error",
 			},
 		},
+		ExecutorProvider: p,
 	}
 
 	err = build.Run(&Config{}, &Trace{Writer: os.Stdout})
@@ -382,33 +568,31 @@ func TestJobFailure(t *testing.T) {
 	executor.On("Cleanup").Once()
 
 	// Set up a failing a build script
-	thrownErr := errors.Join(&BuildError{Inner: errors.New("test error"), ExitCode: 1})
+	thrownErr := &BuildError{Inner: errors.New("test error"), ExitCode: 1}
 	executor.On("Shell").Return(&ShellScriptInfo{Shell: "script-shell"})
 	executor.On("Run", matchBuildStage(BuildStagePrepare)).Return(nil).Once()
 	executor.On("Run", mock.Anything).Return(thrownErr).Times(3)
 	executor.On("Run", matchBuildStage(BuildStageCleanup)).Return(nil).Once()
 	executor.On("Finish", thrownErr).Once()
 
-	RegisterExecutorProviderForTest(t, "build-run-job-failure", provider)
-
 	failedBuild, err := GetFailedBuild()
 	assert.NoError(t, err)
 	build := &Build{
-		JobResponse: failedBuild,
+		Job: failedBuild,
 		Runner: &RunnerConfig{
 			RunnerSettings: RunnerSettings{
 				Executor: "build-run-job-failure",
 			},
 		},
+		ExecutorProvider: provider,
 	}
 
-	trace := NewMockJobTrace(t)
-	trace.On("Write", mock.Anything).Return(0, nil)
+	trace := NewMockLightJobTrace(t)
 	trace.On("IsStdout").Return(true)
 	trace.On("SetCancelFunc", mock.Anything).Once()
 	trace.On("SetAbortFunc", mock.Anything).Once()
 	trace.On("SetSupportedFailureReasonMapper", mock.Anything).Once()
-	trace.On("Fail", thrownErr, JobFailureData{Reason: "", ExitCode: 1}).Return(nil).Once()
+	trace.On("Fail", thrownErr, JobFailureData{Reason: "", ExitCode: 1, Mode: JobExecutionModeTraditional}).Return(nil).Once()
 
 	err = build.Run(&Config{}, trace)
 
@@ -431,15 +615,14 @@ func TestJobFailureOnExecutionTimeout(t *testing.T) {
 	executor.On("Finish", mock.Anything).Once()
 
 	build := registerExecutorWithSuccessfulBuild(t, provider, new(RunnerConfig))
-	build.JobResponse.RunnerInfo.Timeout = 1
+	build.Job.RunnerInfo.Timeout = 1
 
-	trace := NewMockJobTrace(t)
-	trace.On("Write", mock.Anything).Return(0, nil)
+	trace := NewMockLightJobTrace(t)
 	trace.On("IsStdout").Return(true)
 	trace.On("SetCancelFunc", mock.Anything).Twice()
 	trace.On("SetAbortFunc", mock.Anything).Once()
 	trace.On("SetSupportedFailureReasonMapper", mock.Anything).Once()
-	trace.On("Fail", mock.Anything, JobFailureData{Reason: JobExecutionTimeout}).Run(func(arguments mock.Arguments) {
+	trace.On("Fail", mock.Anything, JobFailureData{Reason: JobExecutionTimeout, Mode: JobExecutionModeTraditional}).Run(func(arguments mock.Arguments) {
 		assert.Error(t, arguments.Get(0).(error))
 	}).Return(nil).Once()
 
@@ -468,17 +651,16 @@ func TestRunFailureRunsAfterScriptAndArtifactsOnFailure(t *testing.T) {
 	executor.On("Run", matchBuildStage(BuildStageCleanup)).Return(nil).Once()
 	executor.On("Finish", errors.New("build fail")).Once()
 
-	RegisterExecutorProviderForTest(t, "build-run-run-failure", provider)
-
 	failedBuild, err := GetFailedBuild()
 	assert.NoError(t, err)
 	build := &Build{
-		JobResponse: failedBuild,
+		Job: failedBuild,
 		Runner: &RunnerConfig{
 			RunnerSettings: RunnerSettings{
 				Executor: "build-run-run-failure",
 			},
 		},
+		ExecutorProvider: provider,
 	}
 	err = build.Run(&Config{}, &Trace{Writer: os.Stdout})
 	assert.EqualError(t, err, "build fail")
@@ -502,16 +684,47 @@ func TestGetSourcesRunFailure(t *testing.T) {
 	executor.On("Run", matchBuildStage(BuildStageArchiveOnFailureCache)).Return(nil).Once()
 	executor.On("Run", matchBuildStage(BuildStageUploadOnFailureArtifacts)).Return(nil).Once()
 	executor.On("Run", matchBuildStage(BuildStageCleanup)).Return(nil).Once()
-	executor.On("Finish",
-		mock.MatchedBy(func(err error) bool {
-			return errors.Is(err, &BuildError{FailureReason: RunnerSystemFailure}) &&
-				strings.Contains(err.Error(), "build fail")
-		})).Once()
+	executor.On("Finish", errors.New("build fail")).Once()
 
 	build := registerExecutorWithSuccessfulBuild(t, provider, new(RunnerConfig))
-	build.Variables = append(build.Variables, JobVariable{Key: "GET_SOURCES_ATTEMPTS", Value: "3"})
+	build.Variables = append(build.Variables, spec.Variable{Key: "GET_SOURCES_ATTEMPTS", Value: "3"})
 	err := build.Run(&Config{}, &Trace{Writer: os.Stdout})
 	assert.EqualError(t, err, "build fail")
+}
+
+func TestExecutePrepareScripts_SkipsGetSourcesOnResume(t *testing.T) {
+	exec := NewMockExecutor(t)
+	provider := NewMockExecutorProvider(t)
+	provider.On("GetFeatures", mock.Anything).Return(nil).Once()
+	provider.On("Create").Return(exec).Once()
+
+	exec.On("Prepare", mock.Anything).Return(nil).Once()
+	exec.On("Finish", nil).Once()
+	exec.On("Cleanup").Once()
+
+	exec.On("Shell").Return(&ShellScriptInfo{Shell: "script-shell"})
+	exec.On("Run", matchBuildStage(BuildStagePrepare)).Return(nil).Once()
+	// Strict mock would fail if GetSources/ClearWorktree were called; no expectations registered.
+	exec.On("Run", matchBuildStage(BuildStageRestoreCache)).Return(nil).Once()
+	exec.On("Run", matchBuildStage(BuildStageDownloadArtifacts)).Return(nil).Once()
+	exec.On("Run", matchBuildStage("step_script")).Return(nil).Once()
+	exec.On("Run", matchBuildStage(BuildStageAfterScript)).Return(nil).Once()
+	exec.On("Run", matchBuildStage(BuildStageArchiveOnSuccessCache)).Return(nil).Once()
+	exec.On("Run", matchBuildStage(BuildStageUploadOnSuccessArtifacts)).Return(nil).Once()
+	exec.On("Run", matchBuildStage(BuildStageCleanup)).Return(nil).Once()
+
+	rc := &RunnerConfig{
+		RunnerSettings: RunnerSettings{
+			FeatureFlags: map[string]bool{
+				featureflags.SuspendableEnvironments: true,
+			},
+		},
+	}
+	build := registerExecutorWithSuccessfulBuild(t, provider, rc)
+	build.Job.SuspendOptions = spec.SuspendOptions{EnvironmentKey: "1/sys-1/acquisition-key=abc"}
+
+	err := build.Run(&Config{}, &Trace{Writer: os.Stdout})
+	assert.NoError(t, err)
 }
 
 func TestArtifactDownloadRunFailure(t *testing.T) {
@@ -529,14 +742,10 @@ func TestArtifactDownloadRunFailure(t *testing.T) {
 	executor.On("Run", matchBuildStage(BuildStageArchiveOnFailureCache)).Return(nil).Once()
 	executor.On("Run", matchBuildStage(BuildStageUploadOnFailureArtifacts)).Return(nil).Once()
 	executor.On("Run", matchBuildStage(BuildStageCleanup)).Return(nil).Once()
-	executor.On("Finish",
-		mock.MatchedBy(func(err error) bool {
-			return errors.Is(err, &BuildError{FailureReason: RunnerSystemFailure}) &&
-				strings.Contains(err.Error(), "build fail")
-		})).Once()
+	executor.On("Finish", errors.New("build fail")).Once()
 
 	build := registerExecutorWithSuccessfulBuild(t, provider, new(RunnerConfig))
-	build.Variables = append(build.Variables, JobVariable{Key: "ARTIFACT_DOWNLOAD_ATTEMPTS", Value: "3"})
+	build.Variables = append(build.Variables, spec.Variable{Key: "ARTIFACT_DOWNLOAD_ATTEMPTS", Value: "3"})
 	err := build.Run(&Config{}, &Trace{Writer: os.Stdout})
 	assert.EqualError(t, err, "build fail")
 }
@@ -558,20 +767,16 @@ func TestArtifactUploadRunFailure(t *testing.T) {
 	executor.On("Run", matchBuildStage(BuildStageArchiveOnSuccessCache)).Return(nil).Once()
 	executor.On("Run", matchBuildStage(BuildStageUploadOnSuccessArtifacts)).Return(errors.New("upload fail")).Once()
 	executor.On("Run", matchBuildStage(BuildStageCleanup)).Return(nil).Once()
-	executor.On("Finish",
-		mock.MatchedBy(func(err error) bool {
-			return errors.Is(err, &BuildError{FailureReason: RunnerSystemFailure}) &&
-				strings.Contains(err.Error(), "upload fail")
-		})).Once()
+	executor.On("Finish", errors.New("upload fail")).Once()
 
 	build := registerExecutorWithSuccessfulBuild(t, provider, new(RunnerConfig))
-	successfulBuild := build.JobResponse
-	successfulBuild.Artifacts = make(Artifacts, 1)
-	successfulBuild.Artifacts[0] = Artifact{
+	successfulBuild := build.Job
+	successfulBuild.Artifacts = make(spec.Artifacts, 1)
+	successfulBuild.Artifacts[0] = spec.Artifact{
 		Name:      "my-artifact",
 		Untracked: false,
-		Paths:     ArtifactPaths{"cached/*"},
-		When:      ArtifactWhenAlways,
+		Paths:     spec.ArtifactPaths{"cached/*"},
+		When:      spec.ArtifactWhenAlways,
 	}
 	err := build.Run(&Config{}, &Trace{Writer: os.Stdout})
 	assert.EqualError(t, err, "upload fail")
@@ -618,11 +823,7 @@ func TestUploadArtifactsOnArchiveCacheFailure(t *testing.T) {
 	executor.On("Run", matchBuildStage(BuildStageArchiveOnSuccessCache)).Return(errors.New("cache failure")).Once()
 	executor.On("Run", matchBuildStage(BuildStageUploadOnSuccessArtifacts)).Return(nil).Once()
 	executor.On("Run", matchBuildStage(BuildStageCleanup)).Return(nil).Once()
-	executor.On("Finish",
-		mock.MatchedBy(func(err error) bool {
-			return errors.Is(err, &BuildError{FailureReason: RunnerSystemFailure}) &&
-				strings.Contains(err.Error(), "cache failure")
-		})).Once()
+	executor.On("Finish", errors.New("cache failure")).Once()
 
 	build := registerExecutorWithSuccessfulBuild(t, provider, new(RunnerConfig))
 	err := build.Run(&Config{}, &Trace{Writer: os.Stdout})
@@ -643,14 +844,10 @@ func TestRestoreCacheRunFailure(t *testing.T) {
 	executor.On("Run", matchBuildStage(BuildStageArchiveOnFailureCache)).Return(nil).Once()
 	executor.On("Run", matchBuildStage(BuildStageUploadOnFailureArtifacts)).Return(nil).Once()
 	executor.On("Run", matchBuildStage(BuildStageCleanup)).Return(nil).Once()
-	executor.On("Finish",
-		mock.MatchedBy(func(err error) bool {
-			return errors.Is(err, &BuildError{FailureReason: RunnerSystemFailure}) &&
-				strings.Contains(err.Error(), "build fail")
-		})).Once()
+	executor.On("Finish", errors.New("build fail")).Once()
 
 	build := registerExecutorWithSuccessfulBuild(t, provider, new(RunnerConfig))
-	build.Variables = append(build.Variables, JobVariable{Key: "RESTORE_CACHE_ATTEMPTS", Value: "3"})
+	build.Variables = append(build.Variables, spec.Variable{Key: "RESTORE_CACHE_ATTEMPTS", Value: "3"})
 	err := build.Run(&Config{}, &Trace{Writer: os.Stdout})
 	assert.EqualError(t, err, "build fail")
 }
@@ -669,14 +866,11 @@ func TestRunWrongAttempts(t *testing.T) {
 		Return(errors.New("number of attempts out of the range [1, 10] for stage: get_sources"))
 	executor.On(
 		"Finish",
-		mock.MatchedBy(func(err error) bool {
-			return errors.Is(err, &BuildError{FailureReason: RunnerSystemFailure}) &&
-				strings.Contains(err.Error(), "number of attempts out of the range [1, 10] for stage: get_sources")
-		}),
+		errors.New("number of attempts out of the range [1, 10] for stage: get_sources"),
 	)
 
 	build := registerExecutorWithSuccessfulBuild(t, provider, new(RunnerConfig))
-	build.Variables = append(build.Variables, JobVariable{Key: "GET_SOURCES_ATTEMPTS", Value: "0"})
+	build.Variables = append(build.Variables, spec.Variable{Key: "GET_SOURCES_ATTEMPTS", Value: "0"})
 	err := build.Run(&Config{}, &Trace{Writer: os.Stdout})
 	assert.EqualError(t, err, "number of attempts out of the range [1, 10] for stage: get_sources")
 }
@@ -704,7 +898,7 @@ func TestRunSuccessOnSecondAttempt(t *testing.T) {
 	})
 
 	build := registerExecutorWithSuccessfulBuild(t, provider, new(RunnerConfig))
-	build.Variables = append(build.Variables, JobVariable{Key: "GET_SOURCES_ATTEMPTS", Value: "3"})
+	build.Variables = append(build.Variables, spec.Variable{Key: "GET_SOURCES_ATTEMPTS", Value: "3"})
 	err := build.Run(&Config{}, &Trace{Writer: os.Stdout})
 	assert.NoError(t, err)
 	assert.Equal(t, 2, getSourcesRunAttempts)
@@ -743,8 +937,8 @@ func TestDebugTrace(t *testing.T) {
 	for testName, testCase := range testCases {
 		t.Run(testName, func(t *testing.T) {
 			build := &Build{
-				JobResponse: JobResponse{
-					Variables: JobVariables{},
+				Job: spec.Job{
+					Variables: spec.Variables{},
 				},
 				Runner: &RunnerConfig{
 					RunnerSettings: RunnerSettings{
@@ -756,7 +950,7 @@ func TestDebugTrace(t *testing.T) {
 			if testCase.debugTraceVariableValue != "" {
 				build.Variables = append(
 					build.Variables,
-					JobVariable{Key: "CI_DEBUG_TRACE", Value: testCase.debugTraceVariableValue, Public: true},
+					spec.Variable{Key: "CI_DEBUG_TRACE", Value: testCase.debugTraceVariableValue, Public: true},
 				)
 			}
 
@@ -847,350 +1041,154 @@ func TestGetRemoteURL(t *testing.T) {
 		exampleJobToken    = "job-token"
 		exampleRepoURL     = "http://gitlab-ci-token:job-token@test.remote/my/project.git"
 		exampleProjectPath = "my/project"
-
-		jobTokenFromEnv = true
-		jobTokenInURL   = false
 	)
 
-	testCases := map[string]struct {
-		runner                    RunnerSettings
-		jobTokenVariableOverwrite string
-		expectedURL               map[bool]string
+	tests := []struct {
+		name        string
+		cloneURL    string
+		ffEnabled   bool
+		expectedURL string
 	}{
-		"using clone_url with http protocol": {
-			runner: RunnerSettings{
-				CloneURL: "http://test.local/",
-			},
-			expectedURL: map[bool]string{
-				jobTokenFromEnv: "http://test.local/my/project.git",
-				jobTokenInURL:   "http://gitlab-ci-token:job-token@test.local/my/project.git",
-			},
+		{
+			name:        "authenticated with CloneURL",
+			cloneURL:    "https://test.local/",
+			ffEnabled:   false,
+			expectedURL: "https://gitlab-ci-token:job-token@test.local/my/project.git",
 		},
-		"using clone_url with https protocol": {
-			runner: RunnerSettings{
-				CloneURL: "https://test.local",
-			},
-			expectedURL: map[bool]string{
-				jobTokenFromEnv: "https://test.local/my/project.git",
-				jobTokenInURL:   "https://gitlab-ci-token:job-token@test.local/my/project.git",
-			},
+		{
+			name:        "unauthenticated with CloneURL",
+			cloneURL:    "https://test.local/",
+			ffEnabled:   true,
+			expectedURL: "https://test.local/my/project.git",
 		},
-		"using clone_url with relative URL": {
-			runner: RunnerSettings{
-				CloneURL: "https://test.local/gitlab",
-			},
-			expectedURL: map[bool]string{
-				jobTokenFromEnv: "https://test.local/gitlab/my/project.git",
-				jobTokenInURL:   "https://gitlab-ci-token:job-token@test.local/gitlab/my/project.git",
-			},
+		{
+			name:        "authenticated falls back to RepoURL preserving credentials",
+			cloneURL:    "",
+			ffEnabled:   false,
+			expectedURL: exampleRepoURL,
 		},
-		"using clone_url with relative URL with trailing slash": {
-			runner: RunnerSettings{
-				CloneURL: "https://test.local/gitlab/",
-			},
-			expectedURL: map[bool]string{
-				jobTokenFromEnv: "https://test.local/gitlab/my/project.git",
-				jobTokenInURL:   "https://gitlab-ci-token:job-token@test.local/gitlab/my/project.git",
-			},
-		},
-		"using clone_url with ssh protocol": {
-			runner: RunnerSettings{
-				CloneURL: "ssh://git@test.local/",
-			},
-			expectedURL: map[bool]string{
-				jobTokenFromEnv: "ssh://git@test.local/my/project.git",
-				jobTokenInURL:   "ssh://git@test.local/my/project.git",
-			},
-		},
-		"using clone_url with ssh protocol and default username": {
-			runner: RunnerSettings{
-				CloneURL: "ssh://test.local/",
-			},
-			expectedURL: map[bool]string{
-				jobTokenFromEnv: "ssh://git@test.local/my/project.git",
-				jobTokenInURL:   "ssh://git@test.local/my/project.git",
-			},
-		},
-		"not using clone_url": {
-			runner: RunnerSettings{},
-			expectedURL: map[bool]string{
-				jobTokenFromEnv: "http://test.remote/my/project.git",
-				jobTokenInURL:   exampleRepoURL,
-			},
-		},
-		"overwriting job token with variable and clone_url": {
-			runner: RunnerSettings{
-				CloneURL: "https://test.local",
-			},
-			jobTokenVariableOverwrite: "wrong-token",
-			expectedURL: map[bool]string{
-				jobTokenFromEnv: "https://test.local/my/project.git",
-				jobTokenInURL:   "https://gitlab-ci-token:job-token@test.local/my/project.git",
-			},
-		},
-		"overwriting job token with variable and no clone_url": {
-			runner:                    RunnerSettings{},
-			jobTokenVariableOverwrite: "wrong-token",
-			expectedURL: map[bool]string{
-				jobTokenFromEnv: "http://test.remote/my/project.git",
-				jobTokenInURL:   exampleRepoURL,
-			},
+		{
+			name:        "unauthenticated falls back to RepoURL stripping credentials",
+			cloneURL:    "",
+			ffEnabled:   true,
+			expectedURL: "http://test.remote/my/project.git",
 		},
 	}
 
-	for _, ffState := range []bool{jobTokenFromEnv, jobTokenInURL} {
-		ff := featureflags.GitURLsWithoutTokens
-		name := fmt.Sprintf("%s:%t", ff, ffState)
-		t.Run(name, func(t *testing.T) {
-			for tn, tc := range testCases {
-				t.Run(tn, func(t *testing.T) {
-					build := &Build{
-						Runner: &RunnerConfig{
-							RunnerSettings: tc.runner,
-						},
-						allVariables: JobVariables{
-							{Key: "CI_PROJECT_PATH", Value: exampleProjectPath},
-						},
-						JobResponse: JobResponse{
-							Token: exampleJobToken,
-							GitInfo: GitInfo{
-								RepoURL: exampleRepoURL,
-							},
-						},
-					}
-
-					build.Runner.FeatureFlags = map[string]bool{
-						ff: ffState,
-					}
-
-					if tc.jobTokenVariableOverwrite != "" {
-						build.allVariables = append(build.allVariables, JobVariable{
-							Key:   "CI_JOB_TOKEN",
-							Value: tc.jobTokenVariableOverwrite,
-						})
-					}
-
-					remoteURL, err := build.GetRemoteURL()
-					assert.NoError(t, err, "getting remote URL")
-					assert.Equal(t, tc.expectedURL[ffState], remoteURL)
-				})
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			build := &Build{
+				Runner: &RunnerConfig{
+					RunnerSettings: RunnerSettings{
+						CloneURL: tt.cloneURL,
+					},
+				},
+				Job: spec.Job{
+					Token: exampleJobToken,
+					GitInfo: spec.GitInfo{
+						RepoURL: exampleRepoURL,
+					},
+					Variables: spec.Variables{
+						{Key: "CI_PROJECT_PATH", Value: exampleProjectPath},
+					},
+				},
 			}
+			build.Runner.FeatureFlags = map[string]bool{
+				featureflags.GitURLsWithoutTokens: tt.ffEnabled,
+			}
+
+			remoteURL, err := build.GetRemoteURL()
+			require.NoError(t, err)
+			assert.Equal(t, tt.expectedURL, remoteURL.String())
 		})
 	}
 }
 
-func TestGetURLInsteadOfArgs(t *testing.T) {
+func TestGetInsteadOfs(t *testing.T) {
 	const (
 		exampleJobToken   = "job-token"
 		exampleServerHost = "test.local"
 		exampleServerURL  = "https://test.local"
-
-		jobTokenFromEnv = true
-		jobTokenInURL   = false
 	)
 
-	testCases := map[string]struct {
-		cloneURL     string
-		serverURL    string
-		serverPort   string
-		expectedArgs map[bool][]string
-		forceHTTPS   bool
+	tests := []struct {
+		name       string
+		ffEnabled  bool
+		forceHTTPS bool
+		serverPort string
+		expected   [][2]string
 	}{
-		"with default url": {
-			expectedArgs: map[bool][]string{
-				jobTokenFromEnv: {},
-				jobTokenInURL: {
-					"-c", "url.https://gitlab-ci-token:job-token@test.local.insteadOf=https://test.local",
-				},
+		{
+			name:      "authenticated basic rewrite",
+			ffEnabled: false,
+			expected: [][2]string{
+				{"https://gitlab-ci-token:job-token@test.local", "https://test.local"},
 			},
 		},
-		"with clone_url": {
-			cloneURL: "https://custom.local",
-			expectedArgs: map[bool][]string{
-				jobTokenFromEnv: {},
-				jobTokenInURL: {
-					"-c", "url.https://gitlab-ci-token:job-token@custom.local.insteadOf=https://custom.local",
-				},
-			},
+		{
+			name:      "unauthenticated no rewrites without force HTTPS",
+			ffEnabled: true,
+			expected:  nil,
 		},
-		"with http protocol": {
-			serverURL: "http://test.local",
-			expectedArgs: map[bool][]string{
-				jobTokenFromEnv: {},
-				jobTokenInURL: {
-					"-c", "url.http://gitlab-ci-token:job-token@test.local.insteadOf=http://test.local",
-				},
-			},
-		},
-		"with clone_url and http protocol": {
-			cloneURL: "http://test.local",
-			expectedArgs: map[bool][]string{
-				jobTokenFromEnv: {},
-				jobTokenInURL: {
-					"-c", "url.http://gitlab-ci-token:job-token@test.local.insteadOf=http://test.local",
-				},
-			},
-		},
-		"with directory URL": {
-			serverURL: "https://test.local/gitlab",
-			expectedArgs: map[bool][]string{
-				jobTokenFromEnv: {},
-				jobTokenInURL: {
-					"-c", "url.https://gitlab-ci-token:job-token@test.local/gitlab.insteadOf=https://test.local/gitlab",
-				},
-			},
-		},
-		"with directory URL with trailing slash stripped": {
-			cloneURL: "https://test.local/gitlab/",
-			expectedArgs: map[bool][]string{
-				jobTokenFromEnv: {},
-				jobTokenInURL: {
-					"-c", "url.https://gitlab-ci-token:job-token@test.local/gitlab.insteadOf=https://test.local/gitlab",
-				},
-			},
-		},
-		"with clone_url and ssh protocol ignored": {
-			cloneURL: "ssh://git@test.local",
-			expectedArgs: map[bool][]string{
-				jobTokenFromEnv: {},
-				jobTokenInURL:   {},
-			},
-		},
-		"with default url and force HTTPS": {
+		{
+			name:       "authenticated with force HTTPS",
+			ffEnabled:  false,
 			forceHTTPS: true,
-			expectedArgs: map[bool][]string{
-				jobTokenFromEnv: {
-					"-c",
-					"url.https://test.local/.insteadOf=git@test.local:",
-					"-c",
-					"url.https://test.local.insteadOf=ssh://git@test.local",
-				},
-				jobTokenInURL: {
-					"-c",
-					"url.https://gitlab-ci-token:job-token@test.local.insteadOf=https://test.local",
-					"-c",
-					"url.https://gitlab-ci-token:job-token@test.local/.insteadOf=git@test.local:",
-					"-c",
-					"url.https://gitlab-ci-token:job-token@test.local.insteadOf=ssh://git@test.local",
-				},
+			expected: [][2]string{
+				{"https://gitlab-ci-token:job-token@test.local", "https://test.local"},
+				{"https://gitlab-ci-token:job-token@test.local/", "git@test.local:"},
+				{"https://gitlab-ci-token:job-token@test.local", "ssh://git@test.local"},
 			},
 		},
-		"with default url and custom SSH port and force HTTPS": {
+		{
+			name:       "unauthenticated with force HTTPS",
+			ffEnabled:  true,
+			forceHTTPS: true,
+			expected: [][2]string{
+				{"https://test.local/", "git@test.local:"},
+				{"https://test.local", "ssh://git@test.local"},
+			},
+		},
+		{
+			name:       "feature flag controls server port wiring",
+			ffEnabled:  false,
 			forceHTTPS: true,
 			serverPort: "8022",
-			expectedArgs: map[bool][]string{
-				jobTokenFromEnv: {
-					"-c",
-					"url.https://test.local.insteadOf=ssh://git@test.local:8022",
-				},
-				jobTokenInURL: {
-					"-c",
-					"url.https://gitlab-ci-token:job-token@test.local.insteadOf=https://test.local",
-					"-c",
-					"url.https://gitlab-ci-token:job-token@test.local.insteadOf=ssh://git@test.local:8022",
-				},
-			},
-		},
-		"with default url and trailing slash stripped and force HTTPS": {
-			forceHTTPS: true,
-			serverURL:  "https://test.local/",
-			expectedArgs: map[bool][]string{
-				jobTokenFromEnv: {
-					"-c",
-					"url.https://test.local/.insteadOf=git@test.local:",
-					"-c",
-					"url.https://test.local.insteadOf=ssh://git@test.local",
-				},
-				jobTokenInURL: {
-					"-c",
-					"url.https://gitlab-ci-token:job-token@test.local.insteadOf=https://test.local",
-					"-c",
-					"url.https://gitlab-ci-token:job-token@test.local/.insteadOf=git@test.local:",
-					"-c",
-					"url.https://gitlab-ci-token:job-token@test.local.insteadOf=ssh://git@test.local",
-				},
-			},
-		},
-		"with default url and directory URL and force HTTPS": {
-			forceHTTPS: true,
-			serverURL:  "https://test.local/gitlab",
-			expectedArgs: map[bool][]string{
-				jobTokenFromEnv: {
-					"-c",
-					"url.https://test.local/gitlab/.insteadOf=git@test.local:",
-					"-c",
-					"url.https://test.local/gitlab.insteadOf=ssh://git@test.local",
-				},
-				jobTokenInURL: {
-					"-c",
-					"url.https://gitlab-ci-token:job-token@test.local/gitlab.insteadOf=https://test.local/gitlab",
-					"-c",
-					"url.https://gitlab-ci-token:job-token@test.local/gitlab/.insteadOf=git@test.local:",
-					"-c",
-					"url.https://gitlab-ci-token:job-token@test.local/gitlab.insteadOf=ssh://git@test.local",
-				},
-			},
-		},
-		"with clone_url and ssh protocol and force HTTPS ignored": {
-			forceHTTPS: true,
-			cloneURL:   "ssh://git@test.local",
-			expectedArgs: map[bool][]string{
-				jobTokenFromEnv: {},
-				jobTokenInURL:   {},
+			expected: [][2]string{
+				{"https://gitlab-ci-token:job-token@test.local", "https://test.local"},
+				{"https://gitlab-ci-token:job-token@test.local", "ssh://git@test.local:8022"},
 			},
 		},
 	}
 
-	for _, ffState := range []bool{jobTokenFromEnv, jobTokenInURL} {
-		ff := featureflags.GitURLsWithoutTokens
-		name := fmt.Sprintf("%s:%t", ff, ffState)
-		t.Run(name, func(t *testing.T) {
-			for tn, tc := range testCases {
-				t.Run(tn, func(t *testing.T) {
-					build := &Build{
-						Runner: &RunnerConfig{
-							RunnerCredentials: RunnerCredentials{
-								URL: exampleServerURL,
-							},
-							RunnerSettings: RunnerSettings{
-								CloneURL: tc.cloneURL,
-							},
-						},
-						allVariables: JobVariables{
-							{Key: "CI_SERVER_SHELL_SSH_HOST", Value: exampleServerHost},
-						},
-						JobResponse: JobResponse{
-							Token: exampleJobToken,
-						},
-					}
-
-					build.Runner.FeatureFlags = map[string]bool{
-						ff: ffState,
-					}
-
-					if tc.serverURL != "" {
-						build.Runner.RunnerCredentials.URL = tc.serverURL
-					}
-
-					if tc.forceHTTPS {
-						build.allVariables = append(build.allVariables, JobVariable{
-							Key:   "GIT_SUBMODULE_FORCE_HTTPS",
-							Value: "true",
-						})
-					}
-
-					if tc.serverPort != "" {
-						build.allVariables = append(build.allVariables, JobVariable{
-							Key:   "CI_SERVER_SHELL_SSH_PORT",
-							Value: tc.serverPort,
-						})
-					}
-
-					gitURLArgs, err := build.GetURLInsteadOfArgs()
-					assert.NoError(t, err, "getting git insteadOf URLs")
-					assert.Equal(t, tc.expectedArgs[ffState], gitURLArgs)
-				})
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			build := &Build{
+				Runner: &RunnerConfig{
+					RunnerCredentials: RunnerCredentials{
+						URL: exampleServerURL,
+					},
+				},
+				Job: spec.Job{
+					Token: exampleJobToken,
+				},
 			}
+			build.Runner.FeatureFlags = map[string]bool{
+				featureflags.GitURLsWithoutTokens: tt.ffEnabled,
+			}
+
+			build.Variables.Set(spec.Variable{Key: "CI_SERVER_SHELL_SSH_HOST", Value: exampleServerHost})
+
+			if tt.forceHTTPS {
+				build.Variables.Set(spec.Variable{Key: "GIT_SUBMODULE_FORCE_HTTPS", Value: "true"})
+			}
+			if tt.serverPort != "" {
+				build.Variables.Set(spec.Variable{Key: "CI_SERVER_SHELL_SSH_PORT", Value: tt.serverPort})
+			}
+
+			insteadOfs, err := build.GetInsteadOfs()
+			require.NoError(t, err)
+			assert.ElementsMatch(t, tt.expected, insteadOfs)
 		})
 	}
 }
@@ -1244,7 +1242,7 @@ func TestIsFeatureFlagOn(t *testing.T) {
 					FeatureFlags: testCase.featureFlagCfg,
 				},
 			}
-			build.Variables = JobVariables{
+			build.Variables = spec.Variables{
 				{Key: testFF, Value: testCase.value},
 			}
 
@@ -1300,8 +1298,8 @@ func TestIsFeatureFlagOn_Precedence(t *testing.T) {
 					},
 				},
 			},
-			JobResponse: JobResponse{
-				Variables: JobVariables{
+			Job: spec.Job{
+				Variables: spec.Variables{
 					{Key: testFF, Value: "false"},
 				},
 			},
@@ -1332,8 +1330,8 @@ func TestIsFeatureFlagOn_Precedence(t *testing.T) {
 					Environment: []string{testFF + "=false"},
 				},
 			},
-			JobResponse: JobResponse{
-				Variables: JobVariables{
+			Job: spec.Job{
+				Variables: spec.Variables{
 					{Key: testFF, Value: "true"},
 				},
 			},
@@ -1341,6 +1339,74 @@ func TestIsFeatureFlagOn_Precedence(t *testing.T) {
 
 		assert.True(t, b.IsFeatureFlagOn(testFF))
 	})
+}
+
+func TestGetAllVariables_FeatureFlagResolution(t *testing.T) {
+	testFF := featureflags.UseFastzip
+
+	tests := map[string]struct {
+		runnerFeatureFlags map[string]bool
+		jobVariables       spec.Variables
+		expectedFFValue    string
+		description        string
+	}{
+		"TOML feature flag appears in GetAllVariables": {
+			runnerFeatureFlags: map[string]bool{
+				testFF: true,
+			},
+			expectedFFValue: "true",
+			description:     "TOML-configured feature flag should appear in GetAllVariables",
+		},
+		"TOML overrides job variable in GetAllVariables": {
+			runnerFeatureFlags: map[string]bool{
+				testFF: true,
+			},
+			jobVariables: spec.Variables{
+				{Key: testFF, Value: "false"},
+			},
+			expectedFFValue: "true",
+			description:     "TOML setting should override job variable in GetAllVariables",
+		},
+		"job variable appears when no TOML setting": {
+			jobVariables: spec.Variables{
+				{Key: testFF, Value: "true"},
+			},
+			expectedFFValue: "true",
+			description:     "Job variable should appear when no TOML setting exists",
+		},
+	}
+
+	for name, tc := range tests {
+		t.Run(name, func(t *testing.T) {
+			build := &Build{
+				Runner: &RunnerConfig{
+					RunnerSettings: RunnerSettings{
+						FeatureFlags: tc.runnerFeatureFlags,
+					},
+				},
+				Job: spec.Job{
+					Variables: tc.jobVariables,
+				},
+			}
+
+			// GetAllVariables should now contain the resolved feature flag values
+			allVars := build.GetAllVariables()
+			actualValue := allVars.Value(testFF)
+
+			assert.Equal(t, tc.expectedFFValue, actualValue, tc.description)
+
+			// Verify IsFeatureFlagOn matches GetAllVariables
+			expectedBool := tc.expectedFFValue == "true"
+			assert.Equal(t, expectedBool, build.IsFeatureFlagOn(testFF),
+				"IsFeatureFlagOn should match the value in GetAllVariables")
+
+			// Explicitly verify that TOML settings take precedence in both methods
+			if tc.runnerFeatureFlags != nil && tc.jobVariables != nil {
+				assert.Equal(t, tc.runnerFeatureFlags[testFF], build.IsFeatureFlagOn(testFF),
+					"TOML settings should take precedence over job variables")
+			}
+		})
+	}
 }
 
 func TestStartBuild(t *testing.T) {
@@ -1354,11 +1420,12 @@ func TestStartBuild(t *testing.T) {
 
 	tests := map[string]struct {
 		args                          startBuildArgs
-		jobVariables                  JobVariables
+		jobVariables                  spec.Variables
 		expectedBuildDir              string
 		expectedCacheDir              string
 		expectedSafeDirectoryCheckout bool
 		expectedError                 bool
+		expectedFailureReason         spec.JobFailureReason
 	}{
 		"no job specific build dir with no shared dir": {
 			args: startBuildArgs{
@@ -1368,7 +1435,7 @@ func TestStartBuild(t *testing.T) {
 				sharedDir:             false,
 				safeDirectoryCheckout: false,
 			},
-			jobVariables:                  JobVariables{},
+			jobVariables:                  spec.Variables{},
 			expectedBuildDir:              "/build/test-namespace/test-repo",
 			expectedCacheDir:              "/cache/test-namespace/test-repo",
 			expectedSafeDirectoryCheckout: false,
@@ -1382,7 +1449,7 @@ func TestStartBuild(t *testing.T) {
 				sharedDir:             true,
 				safeDirectoryCheckout: false,
 			},
-			jobVariables:                  JobVariables{},
+			jobVariables:                  spec.Variables{},
 			expectedBuildDir:              "/builds/1234/0/test-namespace/test-repo",
 			expectedCacheDir:              "/cache/test-namespace/test-repo",
 			expectedSafeDirectoryCheckout: false,
@@ -1396,7 +1463,7 @@ func TestStartBuild(t *testing.T) {
 				sharedDir:             false,
 				safeDirectoryCheckout: false,
 			},
-			jobVariables: JobVariables{
+			jobVariables: spec.Variables{
 				{Key: "GIT_CLONE_PATH", Value: "/builds/go/src/gitlab.com/test-namespace/test-repo", Public: true},
 			},
 			expectedBuildDir:              "/builds/go/src/gitlab.com/test-namespace/test-repo",
@@ -1412,7 +1479,7 @@ func TestStartBuild(t *testing.T) {
 				sharedDir:             false,
 				safeDirectoryCheckout: false,
 			},
-			jobVariables: JobVariables{
+			jobVariables: spec.Variables{
 				{
 					Key:    "GIT_CLONE_PATH",
 					Value:  "$CI_BUILDS_DIR/go/src/gitlab.com/test-namespace/test-repo",
@@ -1432,14 +1499,15 @@ func TestStartBuild(t *testing.T) {
 				sharedDir:             false,
 				safeDirectoryCheckout: false,
 			},
-			jobVariables: JobVariables{
+			jobVariables: spec.Variables{
 				{
 					Key:    "GIT_CLONE_PATH",
 					Value:  "/builds/../outside",
 					Public: true,
 				},
 			},
-			expectedError: true,
+			expectedError:         true,
+			expectedFailureReason: ConfigurationError,
 		},
 		"custom build disabled": {
 			args: startBuildArgs{
@@ -1449,13 +1517,14 @@ func TestStartBuild(t *testing.T) {
 				sharedDir:             false,
 				safeDirectoryCheckout: false,
 			},
-			jobVariables: JobVariables{
+			jobVariables: spec.Variables{
 				{Key: "GIT_CLONE_PATH", Value: "/builds/go/src/gitlab.com/test-namespace/test-repo", Public: true},
 			},
 			expectedBuildDir:              "/builds/test-namespace/test-repo",
 			expectedCacheDir:              "/cache/test-namespace/test-repo",
 			expectedSafeDirectoryCheckout: false,
 			expectedError:                 true,
+			expectedFailureReason:         ConfigurationError,
 		},
 		"invalid GIT_CLONE_PATH was specified": {
 			args: startBuildArgs{
@@ -1465,10 +1534,11 @@ func TestStartBuild(t *testing.T) {
 				sharedDir:             false,
 				safeDirectoryCheckout: false,
 			},
-			jobVariables: JobVariables{
+			jobVariables: spec.Variables{
 				{Key: "GIT_CLONE_PATH", Value: "/go/src/gitlab.com/test-namespace/test-repo", Public: true},
 			},
-			expectedError: true,
+			expectedError:         true,
+			expectedFailureReason: ConfigurationError,
 		},
 		"safeDirectoryCheckout enabled": {
 			args: startBuildArgs{
@@ -1484,13 +1554,35 @@ func TestStartBuild(t *testing.T) {
 			expectedSafeDirectoryCheckout: true,
 			expectedError:                 false,
 		},
+		"builds_dir not configured": {
+			args: startBuildArgs{
+				rootDir:               "",
+				cacheDir:              "/cache",
+				customBuildDirEnabled: false,
+				sharedDir:             false,
+				safeDirectoryCheckout: false,
+			},
+			expectedError:         true,
+			expectedFailureReason: ConfigurationError,
+		},
+		"cache_dir not configured": {
+			args: startBuildArgs{
+				rootDir:               "/builds",
+				cacheDir:              "",
+				customBuildDirEnabled: false,
+				sharedDir:             false,
+				safeDirectoryCheckout: false,
+			},
+			expectedError:         true,
+			expectedFailureReason: ConfigurationError,
+		},
 	}
 
 	for name, test := range tests {
 		t.Run(name, func(t *testing.T) {
 			build := Build{
-				JobResponse: JobResponse{
-					GitInfo: GitInfo{
+				Job: spec.Job{
+					GitInfo: spec.GitInfo{
 						RepoURL: "https://gitlab.com/test-namespace/test-repo.git",
 					},
 					Variables: test.jobVariables,
@@ -1510,7 +1602,12 @@ func TestStartBuild(t *testing.T) {
 				test.args.safeDirectoryCheckout,
 			)
 			if test.expectedError {
-				assert.Error(t, err)
+				require.Error(t, err)
+				if test.expectedFailureReason != "" {
+					var buildErr *BuildError
+					require.ErrorAs(t, err, &buildErr)
+					assert.Equal(t, test.expectedFailureReason, buildErr.FailureReason)
+				}
 				return
 			}
 
@@ -1524,10 +1621,10 @@ func TestStartBuild(t *testing.T) {
 }
 
 func TestTmpProjectDir(t *testing.T) {
-	createTestBuild := func(variables JobVariables) Build {
+	createTestBuild := func(variables spec.Variables) Build {
 		return Build{
-			JobResponse: JobResponse{
-				GitInfo: GitInfo{
+			Job: spec.Job{
+				GitInfo: spec.GitInfo{
 					RepoURL: "https://gitlab.com/test-namespace/test-repo.git",
 				},
 				Variables: variables,
@@ -1555,7 +1652,7 @@ func TestTmpProjectDir(t *testing.T) {
 
 	tests := map[string]struct {
 		args                  startBuildArgs
-		jobVariables          JobVariables
+		jobVariables          spec.Variables
 		expectedTmpProjectDir string
 		expectedError         bool
 	}{
@@ -1567,7 +1664,7 @@ func TestTmpProjectDir(t *testing.T) {
 		},
 		"test custom build dir with double trailing slashes": {
 			args: testStartBuildArgs,
-			jobVariables: JobVariables{
+			jobVariables: spec.Variables{
 				{Key: "GIT_CLONE_PATH", Value: "/builds/go/src/gitlab.com/test-namespace/test-repo//", Public: true},
 			},
 			expectedError:         false,
@@ -1609,14 +1706,15 @@ func TestSkipBuildStageFeatureFlag(t *testing.T) {
 	s := NewMockShell(t)
 
 	s.On("GetName").Return("skip-build-stage-shell")
+	s.On("IsDefault").Return(false).Maybe()
 	RegisterShell(s)
 
 	for _, value := range featureFlagValues {
 		t.Run(value, func(t *testing.T) {
 			build := &Build{
 				Runner: &RunnerConfig{},
-				JobResponse: JobResponse{
-					Variables: JobVariables{
+				Job: spec.Job{
+					Variables: spec.Variables{
 						{
 							Key:   featureflags.SkipNoOpBuildStages,
 							Value: "false",
@@ -1633,7 +1731,7 @@ func TestSkipBuildStageFeatureFlag(t *testing.T) {
 				e.On("Run", matchBuildStage(BuildStageAfterScript)).Return(nil).Once()
 			}
 
-			err := build.executeStage(context.Background(), BuildStageAfterScript, e)
+			err := build.executeStage(t.Context(), BuildStageAfterScript, e)
 			assert.NoError(t, err)
 		})
 	}
@@ -1693,8 +1791,8 @@ func TestWaitForTerminal(t *testing.T) {
 						Executor: "shell",
 					},
 				},
-				JobResponse: JobResponse{
-					RunnerInfo: RunnerInfo{
+				Job: spec.Job{
+					RunnerInfo: spec.RunnerInfo{
 						Timeout: c.jobTimeout,
 					},
 				},
@@ -1728,7 +1826,7 @@ func TestWaitForTerminal(t *testing.T) {
 				}).Once()
 
 			mockTerminal := terminal.NewMockInteractiveTerminal(t)
-			mockTerminal.On("Connect").Return(mockConn, nil)
+			mockTerminal.On("TerminalConnect").Return(mockConn, nil)
 			sess.SetInteractiveTerminal(mockTerminal)
 
 			u := url.URL{
@@ -1748,7 +1846,7 @@ func TestWaitForTerminal(t *testing.T) {
 				conn.Close()
 			}()
 
-			ctx, cancel := context.WithTimeout(context.Background(), build.GetBuildTimeout())
+			ctx, cancel := context.WithTimeout(t.Context(), build.GetBuildTimeout())
 
 			errCh := make(chan error)
 			go func() {
@@ -1797,15 +1895,15 @@ func TestBuild_IsLFSSmudgeDisabled(t *testing.T) {
 	for testName, testCase := range testCases {
 		t.Run(testName, func(t *testing.T) {
 			b := &Build{
-				JobResponse: JobResponse{
-					Variables: JobVariables{},
+				Job: spec.Job{
+					Variables: spec.Variables{},
 				},
 			}
 
 			if !testCase.isVariableUnset {
 				b.Variables = append(
 					b.Variables,
-					JobVariable{Key: "GIT_LFS_SKIP_SMUDGE", Value: testCase.variableValue, Public: true},
+					spec.Variable{Key: "GIT_LFS_SKIP_SMUDGE", Value: testCase.variableValue, Public: true},
 				)
 			}
 
@@ -1881,15 +1979,15 @@ func TestGitSubmodulePaths(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			build := &Build{
 				Runner: &RunnerConfig{},
-				JobResponse: JobResponse{
-					Variables: JobVariables{},
+				Job: spec.Job{
+					Variables: spec.Variables{},
 				},
 			}
 
 			if test.isVariableSet {
 				build.Variables = append(
 					build.Variables,
-					JobVariable{Key: "GIT_SUBMODULE_PATHS", Value: test.value, Public: true},
+					spec.Variable{Key: "GIT_SUBMODULE_PATHS", Value: test.value, Public: true},
 				)
 			}
 
@@ -1932,14 +2030,58 @@ func TestGitCleanFlags(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			build := &Build{
 				Runner: &RunnerConfig{},
-				JobResponse: JobResponse{
-					Variables: JobVariables{
+				Job: spec.Job{
+					Variables: spec.Variables{
 						{Key: "GIT_CLEAN_FLAGS", Value: test.value},
 					},
 				},
 			}
 
 			result := build.GetGitCleanFlags()
+			assert.Equal(t, test.expectedResult, result)
+		})
+	}
+}
+
+func TestGitCloneFlags(t *testing.T) {
+	tests := map[string]struct {
+		value          string
+		expectedResult []string
+	}{
+		"empty clone flags": {
+			value:          "",
+			expectedResult: []string{},
+		},
+		"use single custom flag": {
+			value:          "--bare",
+			expectedResult: []string{"--bare"},
+		},
+		"use custom flags with multiple arguments": {
+			value:          "--no-tags --filter=blob:none",
+			expectedResult: []string{"--no-tags", "--filter=blob:none"},
+		},
+		"use another custom flag": {
+			value:          "--reference-if-available /tmp/test --no-tags",
+			expectedResult: []string{"--reference-if-available", "/tmp/test", "--no-tags"},
+		},
+		"disabled": {
+			value:          "none",
+			expectedResult: []string{},
+		},
+	}
+
+	for name, test := range tests {
+		t.Run(name, func(t *testing.T) {
+			build := &Build{
+				Runner: &RunnerConfig{},
+				Job: spec.Job{
+					Variables: spec.Variables{
+						{Key: "GIT_CLONE_EXTRA_FLAGS", Value: test.value},
+					},
+				},
+			}
+
+			result := build.GetGitCloneFlags()
 			assert.Equal(t, test.expectedResult, result)
 		})
 	}
@@ -1972,8 +2114,8 @@ func TestGitFetchFlags(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			build := &Build{
 				Runner: &RunnerConfig{},
-				JobResponse: JobResponse{
-					Variables: JobVariables{
+				Job: spec.Job{
+					Variables: spec.Variables{
 						{Key: "GIT_FETCH_EXTRA_FLAGS", Value: test.value},
 					},
 				},
@@ -2008,8 +2150,8 @@ func TestGetRepositoryObjectFormat(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			build := &Build{
 				Runner: &RunnerConfig{},
-				JobResponse: JobResponse{
-					GitInfo: GitInfo{
+				Job: spec.Job{
+					GitInfo: spec.GitInfo{
 						RepoObjectFormat: test.value,
 					},
 				},
@@ -2044,8 +2186,8 @@ func TestGitSubmoduleUpdateFlags(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			build := &Build{
 				Runner: &RunnerConfig{},
-				JobResponse: JobResponse{
-					Variables: JobVariables{
+				Job: spec.Job{
+					Variables: spec.Variables{
 						{Key: "GIT_SUBMODULE_UPDATE_FLAGS", Value: test.value},
 					},
 				},
@@ -2059,38 +2201,64 @@ func TestGitSubmoduleUpdateFlags(t *testing.T) {
 
 func TestDefaultVariables(t *testing.T) {
 	tests := map[string]struct {
-		jobVariables  JobVariables
+		jobVariables  spec.Variables
 		rootDir       string
 		key           string
 		expectedValue string
 	}{
 		"get default CI_SERVER value": {
-			jobVariables:  JobVariables{},
+			jobVariables:  spec.Variables{},
 			rootDir:       "/builds",
 			key:           "CI_SERVER",
 			expectedValue: "yes",
 		},
 		"get default CI_PROJECT_DIR value": {
-			jobVariables:  JobVariables{},
+			jobVariables:  spec.Variables{},
 			rootDir:       "/builds",
 			key:           "CI_PROJECT_DIR",
 			expectedValue: "/builds/test-namespace/test-repo",
 		},
 		"get overwritten CI_PROJECT_DIR value": {
-			jobVariables: JobVariables{
+			jobVariables: spec.Variables{
 				{Key: "GIT_CLONE_PATH", Value: "/builds/go/src/gitlab.com/gitlab-org/gitlab-runner", Public: true},
 			},
 			rootDir:       "/builds",
 			key:           "CI_PROJECT_DIR",
 			expectedValue: "/builds/go/src/gitlab.com/gitlab-org/gitlab-runner",
 		},
+
+		"CI_BUILD_NETWORK_NAME added when FF_NETWORK_PER_BUILD is enabled": {
+			jobVariables: spec.Variables{
+				{Key: featureflags.NetworkPerBuild, Value: "true"},
+			},
+			rootDir:       "/builds",
+			key:           "CI_BUILD_NETWORK_NAME",
+			expectedValue: "runner-1234-0-0-0",
+		},
+		"CI_BUILD_NETWORK_NAME not added when FF_NETWORK_PER_BUILD is disabled": {
+			jobVariables: spec.Variables{
+				{Key: featureflags.NetworkPerBuild, Value: "false"},
+			},
+			rootDir:       "/builds",
+			key:           "CI_BUILD_NETWORK_NAME",
+			expectedValue: "",
+		},
+		"CI_BUILD_NETWORK_NAME cannot be overridden by job variables": {
+			jobVariables: spec.Variables{
+				{Key: featureflags.NetworkPerBuild, Value: "true"},
+				{Key: "CI_BUILD_NETWORK_NAME", Value: "user-override"},
+			},
+			rootDir:       "/builds",
+			key:           "CI_BUILD_NETWORK_NAME",
+			expectedValue: "runner-1234-0-0-0",
+		},
 	}
 
 	for name, test := range tests {
 		t.Run(name, func(t *testing.T) {
 			build := Build{
-				JobResponse: JobResponse{
-					GitInfo: GitInfo{
+				Job: spec.Job{
+					GitInfo: spec.GitInfo{
 						RepoURL: "https://gitlab.com/test-namespace/test-repo.git",
 					},
 					Variables: test.jobVariables,
@@ -2156,14 +2324,14 @@ func TestProjectUniqueName(t *testing.T) {
 						Token: "Ze_n8E6en622WxxSg4r8",
 					},
 				},
-				JobResponse: JobResponse{
-					JobInfo: JobInfo{
+				Job: spec.Job{
+					JobInfo: spec.JobInfo{
 						ProjectID: 1234567890,
 					},
 				},
 				ProjectRunnerID: 0,
 			},
-			expectedName: "runner-zen8e6e-project-1234567890-concurrent-0",
+			expectedName: "runner-zen8e6en-project-1234567890-concurrent-0",
 		},
 		"project normal unique name": {
 			build: &Build{
@@ -2172,14 +2340,14 @@ func TestProjectUniqueName(t *testing.T) {
 						Token: "xYzWabc-Ij3xlKjmoPO9",
 					},
 				},
-				JobResponse: JobResponse{
-					JobInfo: JobInfo{
+				Job: spec.Job{
+					JobInfo: spec.JobInfo{
 						ProjectID: 1234567890,
 					},
 				},
 				ProjectRunnerID: 0,
 			},
-			expectedName: "runner-xyzwabc--project-1234567890-concurrent-0",
+			expectedName: "runner-xyzwabc-i-project-1234567890-concurrent-0",
 		},
 	}
 
@@ -2202,14 +2370,14 @@ func TestProjectUniqueShortName(t *testing.T) {
 						Token: "Ze_n8E6en622WxxSg4r8",
 					},
 				},
-				JobResponse: JobResponse{
-					JobInfo: JobInfo{
+				Job: spec.Job{
+					JobInfo: spec.JobInfo{
 						ProjectID: 1234567890,
 					},
 				},
 				ProjectRunnerID: 0,
 			},
-			expectedName: "runner-zen8e6e-1234567890-0-0",
+			expectedName: "runner-zen8e6en-1234567890-0-0",
 		},
 		"project normal unique name without build id": {
 			build: &Build{
@@ -2218,14 +2386,14 @@ func TestProjectUniqueShortName(t *testing.T) {
 						Token: "xYzWabc-Ij3xlKjmoPO9",
 					},
 				},
-				JobResponse: JobResponse{
-					JobInfo: JobInfo{
+				Job: spec.Job{
+					JobInfo: spec.JobInfo{
 						ProjectID: 1234567890,
 					},
 				},
 				ProjectRunnerID: 0,
 			},
-			expectedName: "runner-xyzwabc--1234567890-0-0",
+			expectedName: "runner-xyzwabc-i-1234567890-0-0",
 		},
 		"project normal unique name with build id": {
 			build: &Build{
@@ -2234,21 +2402,74 @@ func TestProjectUniqueShortName(t *testing.T) {
 						Token: "xYzWabc-Ij3xlKjmoPO9",
 					},
 				},
-				JobResponse: JobResponse{
+				Job: spec.Job{
 					ID: 12345,
-					JobInfo: JobInfo{
+					JobInfo: spec.JobInfo{
 						ProjectID: 1234567890,
 					},
 				},
 				ProjectRunnerID: 222222,
 			},
-			expectedName: "runner-xyzwabc--1234567890-222222-12345",
+			expectedName: "runner-xyzwabc-i-1234567890-222222-12345",
 		},
 	}
 
 	for name, test := range tests {
 		t.Run(name, func(t *testing.T) {
 			assert.Equal(t, test.expectedName, test.build.ProjectUniqueShortName())
+		})
+	}
+}
+
+func TestProjectRealUniqueName(t *testing.T) {
+	t.Parallel()
+
+	tests := map[string]struct {
+		name               string
+		token              string
+		projectID          int64
+		projectRunnerID    int
+		systemID           string
+		expectedUniqueName string
+	}{
+		"zero values": {
+			expectedUniqueName: "runner-f1969ebde09ffbae93df68a9aec385a8",
+		},
+		"with token": {
+			token:              "some-random-token-and-we-sure-don't-run-it-through-the-shortener",
+			expectedUniqueName: "runner-f563c42913906cc3c0c50d55b005ce86",
+		},
+		"with token & system ID": {
+			token:              "some-random-token-and-we-sure-don't-run-it-through-the-shortener",
+			systemID:           "some-system-ID",
+			expectedUniqueName: "runner-576923f59d7b85f6258fe7e56d254ce0",
+		},
+		"with token & system ID & project ID": {
+			token:              "some-random-token-and-we-sure-don't-run-it-through-the-shortener",
+			systemID:           "some-system-ID",
+			projectID:          42,
+			expectedUniqueName: "runner-896339b5ef9bebb3cbb72960ea8e89bb",
+		},
+		"with token & system ID & project ID & project runner ID": {
+			token:              "some-random-token-and-we-sure-don't-run-it-through-the-shortener",
+			systemID:           "some-system-ID",
+			projectID:          42,
+			projectRunnerID:    4242,
+			expectedUniqueName: "runner-9d75c021c38f7957cb372857766d74b4",
+		},
+	}
+
+	for name, test := range tests {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			build := &Build{Runner: &RunnerConfig{}}
+			build.Runner.RunnerCredentials.Token = test.token
+			build.Runner.SystemID = test.systemID
+			build.Job.JobInfo.ProjectID = test.projectID
+			build.ProjectRunnerID = test.projectRunnerID
+
+			assert.Equal(t, test.expectedUniqueName, build.ProjectRealUniqueName())
 		})
 	}
 }
@@ -2261,7 +2482,7 @@ func TestBuildStages(t *testing.T) {
 	require.NoError(t, err)
 
 	tests := map[string]struct {
-		jobResponse    JobResponse
+		jobResponse    spec.Job
 		expectedStages []BuildStage
 	}{
 		"script only build": {
@@ -2277,7 +2498,7 @@ func TestBuildStages(t *testing.T) {
 	for tn, tt := range tests {
 		t.Run(tn, func(t *testing.T) {
 			build := &Build{
-				JobResponse: tt.jobResponse,
+				Job: tt.jobResponse,
 			}
 			assert.ElementsMatch(t, tt.expectedStages, build.BuildStages())
 		})
@@ -2313,9 +2534,9 @@ func TestBuild_GetExecutorJobSectionAttempts(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.attempts, func(t *testing.T) {
 			build := Build{
-				JobResponse: JobResponse{
-					Variables: JobVariables{
-						JobVariable{
+				Job: spec.Job{
+					Variables: spec.Variables{
+						spec.Variable{
 							Key:   ExecutorJobSectionAttempts,
 							Value: tt.attempts,
 						},
@@ -2355,9 +2576,9 @@ func TestBuild_getFeatureFlagInfo(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.value, func(t *testing.T) {
 			b := Build{
-				JobResponse: JobResponse{
-					Variables: JobVariables{
-						{
+				Job: spec.Job{
+					Variables: spec.Variables{
+						spec.Variable{
 							Key:    featureflags.UseLegacyKubernetesExecutionStrategy,
 							Value:  tt.value,
 							Public: true,
@@ -2406,9 +2627,7 @@ func setupMockExecutorAndProvider(t *testing.T) (*MockExecutor, *MockExecutorPro
 	e := NewMockExecutor(t)
 	p := NewMockExecutorProvider(t)
 
-	p.On("CanCreate").Return(true).Once()
-	p.On("GetDefaultShell").Return("bash").Once()
-	p.On("GetFeatures", mock.Anything).Return(nil).Twice()
+	p.On("GetFeatures", mock.Anything).Return(nil).Once()
 	p.On("Create").Return(e).Once()
 
 	return e, p
@@ -2417,15 +2636,13 @@ func setupMockExecutorAndProvider(t *testing.T) (*MockExecutor, *MockExecutorPro
 func registerExecutorWithSuccessfulBuild(t *testing.T, p *MockExecutorProvider, rc *RunnerConfig) *Build {
 	require.NotNil(t, rc)
 
-	RegisterExecutorProviderForTest(t, t.Name(), p)
-
 	successfulBuild, err := GetSuccessfulBuild()
 	require.NoError(t, err)
 	if rc.RunnerSettings.Executor == "" {
 		// Ensure we set the executor name if not already defined
 		rc.RunnerSettings.Executor = t.Name()
 	}
-	build, err := NewBuild(successfulBuild, rc, nil, nil)
+	build, err := NewBuild(successfulBuild, rc, nil, nil, p)
 	assert.NoError(t, err)
 	return build
 }
@@ -2441,33 +2658,27 @@ func runSuccessfulMockBuild(t *testing.T, prepareFn func(options ExecutorPrepare
 }
 
 func TestSecretsResolving(t *testing.T) {
-	exampleVariables := JobVariables{
+	exampleVariables := spec.Variables{
 		{Key: "key", Value: "value"},
 	}
 
 	setupFailureExecutorMocks := func(t *testing.T) *MockExecutorProvider {
-		p := NewMockExecutorProvider(t)
-
-		p.On("CanCreate").Return(true).Once()
-		p.On("GetDefaultShell").Return("bash").Once()
-		p.On("GetFeatures", mock.Anything).Return(nil).Once()
-
-		return p
+		return NewMockExecutorProvider(t)
 	}
 
-	secrets := Secrets{
-		"TEST_SECRET": Secret{
-			Vault: &VaultSecret{},
+	secrets := spec.Secrets{
+		"TEST_SECRET": spec.Secret{
+			Vault: &spec.VaultSecret{},
 		},
 	}
 
 	tests := map[string]struct {
-		secrets                 Secrets
+		secrets                 spec.Secrets
 		resolverCreationError   error
 		prepareExecutorProvider func(t *testing.T) *MockExecutorProvider
-		returnVariables         JobVariables
+		returnVariables         spec.Variables
 		resolvingError          error
-		expectedVariables       JobVariables
+		expectedVariables       spec.Variables
 		expectedError           error
 	}{
 		"secrets not present": {
@@ -2515,8 +2726,6 @@ func TestSecretsResolving(t *testing.T) {
 			secretsResolverMock := NewMockSecretsResolver(t)
 			p := tt.prepareExecutorProvider(t)
 
-			RegisterExecutorProviderForTest(t, t.Name(), p)
-
 			successfulBuild, err := GetSuccessfulBuild()
 			require.NoError(t, err)
 
@@ -2531,7 +2740,7 @@ func TestSecretsResolving(t *testing.T) {
 			rc := new(RunnerConfig)
 			rc.RunnerSettings.Executor = t.Name()
 
-			build, err := NewBuild(successfulBuild, rc, nil, nil)
+			build, err := NewBuild(successfulBuild, rc, nil, nil, p)
 			assert.NoError(t, err)
 
 			build.secretsResolver = func(_ logger, _ SecretResolverRegistry, _ func(string) bool) (SecretsResolver, error) {
@@ -2554,30 +2763,30 @@ func TestSecretsResolving(t *testing.T) {
 func TestSetTraceStatus(t *testing.T) {
 	tests := map[string]struct {
 		err    error
-		assert func(*testing.T, *MockJobTrace, error)
+		assert func(*testing.T, *mockLightJobTrace, error)
 	}{
 		"nil error is successful": {
 			err: nil,
-			assert: func(t *testing.T, mt *MockJobTrace, err error) {
+			assert: func(t *testing.T, mt *mockLightJobTrace, err error) {
 				mt.On("Success").Return(nil).Once()
 			},
 		},
 		"build error, script failure": {
 			err: &BuildError{FailureReason: ScriptFailure},
-			assert: func(t *testing.T, mt *MockJobTrace, err error) {
-				mt.On("Fail", err, JobFailureData{Reason: ScriptFailure}).Return(nil).Once()
+			assert: func(t *testing.T, mt *mockLightJobTrace, err error) {
+				mt.On("Fail", err, JobFailureData{Reason: ScriptFailure, Mode: JobExecutionModeTraditional}).Return(nil).Once()
 			},
 		},
 		"build error, wrapped script failure": {
 			err: fmt.Errorf("wrapped: %w", &BuildError{FailureReason: ScriptFailure}),
-			assert: func(t *testing.T, mt *MockJobTrace, err error) {
-				mt.On("Fail", err, JobFailureData{Reason: ScriptFailure}).Return(nil).Once()
+			assert: func(t *testing.T, mt *mockLightJobTrace, err error) {
+				mt.On("Fail", err, JobFailureData{Reason: ScriptFailure, Mode: JobExecutionModeTraditional}).Return(nil).Once()
 			},
 		},
 		"non-build error": {
 			err: fmt.Errorf("some error"),
-			assert: func(t *testing.T, mt *MockJobTrace, err error) {
-				mt.On("Fail", err, JobFailureData{Reason: RunnerSystemFailure}).Return(nil).Once()
+			assert: func(t *testing.T, mt *mockLightJobTrace, err error) {
+				mt.On("Fail", err, JobFailureData{Reason: RunnerSystemFailure, Mode: JobExecutionModeTraditional}).Return(nil).Once()
 			},
 		},
 	}
@@ -2588,9 +2797,8 @@ func TestSetTraceStatus(t *testing.T) {
 				Runner: &RunnerConfig{},
 			}
 
-			trace := NewMockJobTrace(t)
+			trace := NewMockLightJobTrace(t)
 			trace.On("IsStdout").Return(true)
-			trace.On("Write", mock.Anything).Return(0, nil)
 
 			var be *BuildError
 			if errors.As(tc.err, &be) {
@@ -2605,22 +2813,22 @@ func TestSetTraceStatus(t *testing.T) {
 
 func Test_GetDebugServicePolicy(t *testing.T) {
 	tests := map[string]struct {
-		variable JobVariable
+		variable spec.Variable
 		want     bool
 		wantLog  string
 	}{
 		"empty": {want: false},
 		"disabled": {
-			variable: JobVariable{Key: "CI_DEBUG_SERVICES", Value: "false", Public: true},
+			variable: spec.Variable{Key: "CI_DEBUG_SERVICES", Value: "false", Public: true},
 			want:     false,
 		},
 		"bogus value": {
-			variable: JobVariable{Key: "CI_DEBUG_SERVICES", Value: "blammo", Public: true},
+			variable: spec.Variable{Key: "CI_DEBUG_SERVICES", Value: "blammo", Public: true},
 			want:     false,
 			wantLog:  "CI_DEBUG_SERVICES: expected bool got \"blammo\", using default value: false",
 		},
 		"enabled": {
-			variable: JobVariable{Key: "CI_DEBUG_SERVICES", Value: "true", Public: true},
+			variable: spec.Variable{Key: "CI_DEBUG_SERVICES", Value: "true", Public: true},
 			want:     true,
 		},
 	}
@@ -2628,8 +2836,8 @@ func Test_GetDebugServicePolicy(t *testing.T) {
 	for name, tt := range tests {
 		t.Run(name, func(t *testing.T) {
 			b := &Build{
-				Runner:      &RunnerConfig{},
-				JobResponse: JobResponse{Variables: []JobVariable{tt.variable}},
+				Runner: &RunnerConfig{},
+				Job:    spec.Job{Variables: []spec.Variable{tt.variable}},
 			}
 
 			got := b.IsCIDebugServiceEnabled()
@@ -2647,19 +2855,19 @@ func Test_GetDebugServicePolicy(t *testing.T) {
 
 func Test_expandContainerOptions(t *testing.T) {
 	testCases := map[string]struct {
-		jobVars  JobVariables
-		image    Image
-		services Services
+		jobVars  spec.Variables
+		image    spec.Image
+		services spec.Services
 	}{
 		"no expansion required": {
-			image: Image{Name: "alpine:latest", Alias: "jobctr"},
-			services: Services{
+			image: spec.Image{Name: "alpine:latest", Alias: "jobctr"},
+			services: spec.Services{
 				{Name: "postgres:latest", Alias: "db, pg"},
 				{Name: "redis:latest", Alias: "cache"},
 			},
 		},
 		"expansion required": {
-			jobVars: JobVariables{
+			jobVars: spec.Variables{
 				{Key: "JOB_IMAGE", Value: "alpine:latest"},
 				{Key: "JOB_ALIAS", Value: "jobctr"},
 				{Key: "DB_IMAGE", Value: "postgres:latest"},
@@ -2667,8 +2875,8 @@ func Test_expandContainerOptions(t *testing.T) {
 				{Key: "CACHE_IMAGE", Value: "redis:latest"},
 				{Key: "CACHE_IMAGE_ALIAS", Value: "cache"},
 			},
-			image: Image{Name: "$JOB_IMAGE", Alias: "$JOB_ALIAS"},
-			services: Services{
+			image: spec.Image{Name: "$JOB_IMAGE", Alias: "$JOB_ALIAS"},
+			services: spec.Services{
 				{Name: "$DB_IMAGE", Alias: "$DB_IMAGE_ALIAS, pg"},
 				{Name: "$CACHE_IMAGE", Alias: "$CACHE_IMAGE_ALIAS"},
 			},
@@ -2679,7 +2887,7 @@ func Test_expandContainerOptions(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			b := &Build{
 				Runner: &RunnerConfig{},
-				JobResponse: JobResponse{
+				Job: spec.Job{
 					Variables: tt.jobVars,
 					Image:     tt.image,
 					Services:  tt.services,
@@ -2702,11 +2910,11 @@ func Test_expandContainerOptions(t *testing.T) {
 }
 
 func TestPrintPolicyOptions(t *testing.T) {
-	var falseValue = false
-	var trueValue = true
+	falseValue := false
+	trueValue := true
 	testCases := []struct {
 		desc          string
-		policyOptions PolicyOptions
+		policyOptions spec.PolicyOptions
 		contains      []string
 	}{
 		{
@@ -2714,13 +2922,13 @@ func TestPrintPolicyOptions(t *testing.T) {
 		},
 		{
 			desc: "not a policy job",
-			policyOptions: PolicyOptions{
+			policyOptions: spec.PolicyOptions{
 				PolicyJob: false,
 			},
 		},
 		{
 			desc: "policy job without override",
-			policyOptions: PolicyOptions{
+			policyOptions: spec.PolicyOptions{
 				PolicyJob: true,
 				Name:      "Test Policy",
 			},
@@ -2728,41 +2936,41 @@ func TestPrintPolicyOptions(t *testing.T) {
 		},
 		{
 			desc: "policy job with override allowed",
-			policyOptions: PolicyOptions{
+			policyOptions: spec.PolicyOptions{
 				PolicyJob:               true,
 				Name:                    "Test Policy",
 				VariableOverrideAllowed: &trueValue,
 			},
-			contains: []string{`Job triggered by policy \"Test Policy\".`, "User-defined CI/CD variables are allowed in this job according to the pipeline execution policy."},
+			contains: []string{`Job triggered by policy \"Test Policy\".`, "User-defined CI/CD variables are allowed in this job according to the policy."},
 		},
 		{
 			desc: "policy job with override allowed with exceptions",
-			policyOptions: PolicyOptions{
+			policyOptions: spec.PolicyOptions{
 				PolicyJob:                  true,
 				Name:                       "Test Policy",
 				VariableOverrideAllowed:    &trueValue,
 				VariableOverrideExceptions: []string{"EXCEPTION_VAR1", "EXCEPTION_VAR2"},
 			},
-			contains: []string{`Job triggered by policy \"Test Policy\".`, "User-defined CI/CD variables are allowed in this job (except for EXCEPTION_VAR1, EXCEPTION_VAR2) according to the pipeline execution policy."},
+			contains: []string{`Job triggered by policy \"Test Policy\".`, "User-defined CI/CD variables are allowed in this job (except for EXCEPTION_VAR1, EXCEPTION_VAR2) according to the policy."},
 		},
 		{
 			desc: "policy job with override denied",
-			policyOptions: PolicyOptions{
+			policyOptions: spec.PolicyOptions{
 				PolicyJob:               true,
 				Name:                    "Test Policy",
 				VariableOverrideAllowed: &falseValue,
 			},
-			contains: []string{`Job triggered by policy \"Test Policy\".`, "User-defined CI/CD variables are ignored in this job according to the pipeline execution policy."},
+			contains: []string{`Job triggered by policy \"Test Policy\".`, "User-defined CI/CD variables are ignored in this job according to the policy."},
 		},
 		{
 			desc: "policy job with override denied with exceptions",
-			policyOptions: PolicyOptions{
+			policyOptions: spec.PolicyOptions{
 				PolicyJob:                  true,
 				Name:                       "Test Policy",
 				VariableOverrideAllowed:    &falseValue,
 				VariableOverrideExceptions: []string{"EXCEPTION_VAR1", "EXCEPTION_VAR2"},
 			},
-			contains: []string{`Job triggered by policy \"Test Policy\".`, "User-defined CI/CD variables are ignored in this job (except for EXCEPTION_VAR1, EXCEPTION_VAR2) according to the pipeline execution policy."},
+			contains: []string{`Job triggered by policy \"Test Policy\".`, "User-defined CI/CD variables are ignored in this job (except for EXCEPTION_VAR1, EXCEPTION_VAR2) according to the policy."},
 		},
 	}
 
@@ -2775,7 +2983,7 @@ func TestPrintPolicyOptions(t *testing.T) {
 
 			b := &Build{
 				Runner: &RunnerConfig{},
-				JobResponse: JobResponse{
+				Job: spec.Job{
 					PolicyOptions: tc.policyOptions,
 				},
 				logger: logger,
@@ -2949,13 +3157,13 @@ func TestGetStageTimeoutContexts(t *testing.T) {
 				logger: logger,
 			}
 			for key, val := range tc.variables {
-				b.Variables = append(b.Variables, JobVariable{
+				b.Variables = append(b.Variables, spec.Variable{
 					Key:   key,
 					Value: val,
 				})
 			}
 
-			ctx := context.Background()
+			ctx := t.Context()
 			if tc.jobTimeout > 0 {
 				var cancel func()
 				ctx, cancel = context.WithTimeout(ctx, tc.jobTimeout)
@@ -2994,14 +3202,14 @@ func Test_logUsedImages(t *testing.T) {
 
 	tests := map[string]struct {
 		featureOn    bool
-		image        Image
-		services     Services
+		image        spec.Image
+		services     spec.Services
 		assertImages func(t *testing.T, images []string, platforms []string)
 	}{
 		"FF disabled": {
 			featureOn: false,
-			image:     Image{Name: testImage1},
-			services: Services{
+			image:     spec.Image{Name: testImage1},
+			services: spec.Services{
 				{Name: testImage2},
 				{Name: testImage3},
 			},
@@ -3017,10 +3225,10 @@ func Test_logUsedImages(t *testing.T) {
 		},
 		"job image defined": {
 			featureOn: true,
-			image: Image{
+			image: spec.Image{
 				Name: testImage1,
-				ExecutorOptions: ImageExecutorOptions{
-					Docker: ImageDockerOptions{
+				ExecutorOptions: spec.ImageExecutorOptions{
+					Docker: spec.ImageDockerOptions{
 						Platform: testPlatform,
 					},
 				},
@@ -3035,12 +3243,12 @@ func Test_logUsedImages(t *testing.T) {
 		},
 		"service images defined": {
 			featureOn: true,
-			services: Services{
+			services: spec.Services{
 				{Name: testImage1},
 				{
 					Name: testImage2,
-					ExecutorOptions: ImageExecutorOptions{
-						Docker: ImageDockerOptions{
+					ExecutorOptions: spec.ImageExecutorOptions{
+						Docker: spec.ImageDockerOptions{
 							Platform: testPlatform,
 						},
 					},
@@ -3057,8 +3265,8 @@ func Test_logUsedImages(t *testing.T) {
 		},
 		"all images defined": {
 			featureOn: true,
-			image:     Image{Name: testImage1},
-			services: Services{
+			image:     spec.Image{Name: testImage1},
+			services: spec.Services{
 				{Name: testImage2},
 				{Name: testImage3},
 			},
@@ -3086,7 +3294,7 @@ func Test_logUsedImages(t *testing.T) {
 						Logger: logger,
 					},
 				},
-				JobResponse: JobResponse{
+				Job: spec.Job{
 					Image:    tt.image,
 					Services: tt.services,
 				},
@@ -3149,6 +3357,29 @@ func TestBuildStageMetrics(t *testing.T) {
 	assert.Len(t, stagesMap, 0)
 }
 
+func TestBuild_DispatchedJobExecutionMode(t *testing.T) {
+	build := Build{
+		Runner: &RunnerConfig{},
+		Job: spec.Job{
+			Run: spec.Run{{}},
+			Variables: spec.Variables{
+				{
+					Key:   featureflags.UseScriptToStepMigration,
+					Value: "true",
+				},
+			},
+		},
+		ExecutorFeatures: FeaturesInfo{
+			NativeStepsIntegration: false,
+		},
+	}
+
+	assert.Equal(t, JobExecutionModeTraditional, build.DispatchedJobExecutionMode())
+
+	build.markStepDispatchedInScript()
+	assert.Equal(t, JobExecutionModeSteps, build.DispatchedJobExecutionMode())
+}
+
 func TestBuildStageMetricsFailBuild(t *testing.T) {
 	executor, provider := setupMockExecutorAndProvider(t)
 	executor.On("Prepare", mock.Anything, mock.Anything, mock.Anything).
@@ -3163,17 +3394,16 @@ func TestBuildStageMetricsFailBuild(t *testing.T) {
 	executor.On("Run", matchBuildStage(BuildStageCleanup)).Return(nil).Once()
 	executor.On("Finish", thrownErr).Once()
 
-	RegisterExecutorProviderForTest(t, t.Name(), provider)
-
 	failedBuild, err := GetFailedBuild()
 	assert.NoError(t, err)
 	build := &Build{
-		JobResponse: failedBuild,
+		Job: failedBuild,
 		Runner: &RunnerConfig{
 			RunnerSettings: RunnerSettings{
 				Executor: t.Name(),
 			},
 		},
+		ExecutorProvider: provider,
 	}
 
 	build.Runner.Environment = append(build.Runner.Environment, fmt.Sprintf("%s=true", featureflags.ExportHighCardinalityMetrics))
@@ -3206,10 +3436,11 @@ func TestBuildStageMetricsFailBuild(t *testing.T) {
 }
 
 func TestBuildDurationsAndBoundaryTimes(t *testing.T) {
+	p := NewMockExecutorProvider(t)
 	rc := new(RunnerConfig)
 	rc.RunnerSettings.Executor = t.Name()
 
-	build, err := NewBuild(JobResponse{}, rc, nil, nil)
+	build, err := NewBuild(spec.Job{}, rc, nil, nil, p)
 	require.NoError(t, err)
 
 	startedAt1 := build.StartedAt()
@@ -3227,7 +3458,7 @@ func TestBuildDurationsAndBoundaryTimes(t *testing.T) {
 	assert.NotEqual(t, currentDuration1, currentDuration2, "Subsequent CurrentDuration() values shouldn't be equal")
 
 	time.Sleep(10 * time.Millisecond)
-	assert.Equal(t, time.Duration(-1), build.FinalDuration(), "If ensureFinishedAt() wasn't called, final duration should be equal to -1")
+	assert.Equal(t, time.Duration(0), build.FinalDuration(), "If ensureFinishedAt() wasn't called, final duration should be equal to 0")
 
 	// Mark the job as finished!
 	build.ensureFinishedAt()
@@ -3247,64 +3478,46 @@ func TestBuildDurationsAndBoundaryTimes(t *testing.T) {
 	assert.Equal(t, startedAt1, startedAt2, "StartedAt() should not change")
 }
 
-func TestBuild_runCallsEnsureFinishedAt(t *testing.T) {
+func TestBuild_RunCallsEnsureFinishedAt(t *testing.T) {
 	tests := map[string]struct {
-		mockRun     func(t *testing.T, cancelFn func(error), interrupt chan os.Signal, executor *MockExecutor)
-		assertError func(t *testing.T, err error)
+		executorRunError error
+		assertError      func(t *testing.T, err error)
 	}{
 		"succeeded job": {
-			mockRun: func(t *testing.T, _ func(error), _ chan os.Signal, executor *MockExecutor) {
-				executor.EXPECT().Run(mock.Anything).Return(nil)
-			},
+			executorRunError: nil,
 		},
 		"failed job": {
-			mockRun: func(t *testing.T, _ func(error), _ chan os.Signal, executor *MockExecutor) {
-				executor.EXPECT().Run(mock.Anything).Return(assert.AnError)
-			},
+			executorRunError: assert.AnError,
 			assertError: func(t *testing.T, err error) {
 				assert.ErrorIs(t, err, assert.AnError)
-			},
-		},
-		"canceled job": {
-			mockRun: func(t *testing.T, cancelFn func(error), _ chan os.Signal, executor *MockExecutor) {
-				executor.EXPECT().Run(mock.Anything).RunAndReturn(func(command ExecutorCommand) error {
-					cancelFn(assert.AnError)
-					time.Sleep(10 * time.Millisecond)
-					return nil
-				}).Once()
-				executor.EXPECT().Run(mock.Anything).Return(nil)
-			},
-			assertError: func(t *testing.T, err error) {
-				assert.ErrorIs(t, err, assert.AnError)
-			},
-		},
-		"interrupted runner process": {
-			mockRun: func(t *testing.T, _ func(error), interrupt chan os.Signal, executor *MockExecutor) {
-				executor.EXPECT().Run(matchBuildStage(BuildStagePrepare)).RunAndReturn(func(command ExecutorCommand) error {
-					interrupt <- syscall.SIGHUP
-					time.Sleep(10 * time.Millisecond)
-					return nil
-				}).Once()
-				executor.EXPECT().Run(mock.Anything).Return(nil)
-			},
-			assertError: func(t *testing.T, err error) {
-				var eerr *BuildError
-				if assert.ErrorAs(t, err, &eerr) {
-					assert.Equal(t, RunnerSystemFailure, eerr.FailureReason)
-					assert.Contains(t, eerr.Inner.Error(), "aborted: hangup")
-				}
 			},
 		},
 	}
 
 	for tn, tt := range tests {
 		t.Run(tn, func(t *testing.T) {
+			executor := NewMockExecutor(t)
+			executor.EXPECT().Prepare(mock.Anything).Return(nil)
+			executor.EXPECT().
+				Run(mock.Anything).
+				Run(func(cmd ExecutorCommand) {
+					time.Sleep(1 * time.Millisecond)
+				}).
+				Return(tt.executorRunError)
+			executor.EXPECT().Shell().Return(&ShellScriptInfo{Shell: "script-shell"}).Maybe()
+			executor.EXPECT().Finish(mock.Anything)
+			executor.EXPECT().Cleanup()
+
+			ep := NewMockExecutorProvider(t)
+			ep.EXPECT().GetFeatures(mock.Anything).Return(nil)
+			ep.EXPECT().Create().Return(executor)
+
 			rc := new(RunnerConfig)
 			rc.RunnerSettings.Executor = t.Name()
 
 			interrupt := make(chan os.Signal, 1)
 
-			build, err := NewBuild(JobResponse{}, rc, interrupt, nil)
+			build, err := NewBuild(spec.Job{}, rc, interrupt, nil, ep)
 			require.NoError(t, err)
 
 			// Some of the job execution steps use the configurable number of attempts
@@ -3321,27 +3534,1880 @@ func TestBuild_runCallsEnsureFinishedAt(t *testing.T) {
 			build.initSettings()
 			build.buildSettings.FeatureFlags[featureflags.UseExponentialBackoffStageRetry] = false
 
-			ctx, cancelFn := context.WithCancelCause(context.Background())
-			defer cancelFn(nil)
-
 			require.Zero(t, build.finishedAt)
 
-			executor := NewMockExecutor(t)
-			executor.EXPECT().Shell().Return(&ShellScriptInfo{Shell: "script-shell"})
-			require.NotNil(t, tt.mockRun)
-			tt.mockRun(t, cancelFn, interrupt, executor)
-
-			trace := NewMockJobTrace(t)
+			trace := NewMockLightJobTrace(t)
+			trace.EXPECT().SetAbortFunc(mock.Anything)
 			trace.EXPECT().SetCancelFunc(mock.AnythingOfType("context.CancelFunc")).Maybe()
+			trace.EXPECT().IsStdout().Return(false)
+			trace.EXPECT().Fail(mock.Anything, mock.Anything).Return(nil).Maybe()
+			trace.EXPECT().Success().Return(nil).Maybe()
+			trace.EXPECT().SetSupportedFailureReasonMapper(mock.Anything).Maybe()
 
-			err = build.run(ctx, trace, executor)
+			l := logrus.New()
+			lh := test.NewLocal(l)
+			build.Runner.RunnerCredentials.Logger = l
+
+			err = build.Run(&Config{}, trace)
 			if tt.assertError != nil {
 				tt.assertError(t, err)
 			} else {
 				assert.NoError(t, err)
 			}
 
+			for _, e := range lh.AllEntries() {
+				if !strings.Contains(e.Message, "Job succeeded") && !strings.Contains(e.Message, "Job failed") {
+					continue
+				}
+
+				if assert.Contains(t, e.Data, "duration_s") {
+					assert.Greater(t, e.Data["duration_s"], float64(0))
+				}
+			}
+
 			assert.NotZero(t, build.finishedAt)
+		})
+	}
+}
+
+func TestBuildIsProtected(t *testing.T) {
+	const protectedVarName = "CI_COMMIT_REF_PROTECTED"
+
+	someFalse, someTrue := false, true
+
+	tests := []struct {
+		name             string
+		gitInfoProtected *bool
+		variables        spec.Variables
+		expected         bool
+	}{
+		{
+			name: "no config",
+		},
+		{
+			name:             "non-protected via GitInfo",
+			gitInfoProtected: &someFalse,
+			variables:        spec.Variables{{Key: protectedVarName, Value: "true"}},
+		},
+		{
+			name:             "protected via GitInfo",
+			gitInfoProtected: &someTrue,
+			variables:        spec.Variables{{Key: protectedVarName, Value: "false"}},
+			expected:         true,
+		},
+		{
+			name:      "non-protected via JobVariables",
+			variables: spec.Variables{{Key: protectedVarName, Value: "false"}},
+		},
+		{
+			name:      "protected via JobVariables",
+			variables: spec.Variables{{Key: protectedVarName, Value: "true"}},
+			expected:  true,
+		},
+		{
+			name: "non-protected via JobVariables, multiple vars",
+			variables: spec.Variables{
+				{Key: protectedVarName, Value: "false"},
+				{Key: protectedVarName, Value: "true"},
+			},
+		},
+		{
+			name: "protected via JobVariables, multiple vars",
+			variables: spec.Variables{
+				{Key: protectedVarName, Value: "true"},
+				{Key: protectedVarName, Value: "false"},
+			},
+			expected: true,
+		},
+	}
+
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			build := &Build{
+				Job: spec.Job{
+					Variables: test.variables,
+					GitInfo: spec.GitInfo{
+						Protected: test.gitInfoProtected,
+					},
+				},
+			}
+
+			actual := build.IsProtected()
+			assert.Equal(t, test.expected, actual)
+		})
+	}
+}
+
+func TestExpandingInputs(t *testing.T) {
+	inputs, err := spec.NewJobInputs([]spec.JobInput{
+		{
+			Key: "any_input",
+			Value: spec.JobInputValue{
+				Type:      spec.JobInputContentTypeNameString,
+				Content:   value.String("any-value"),
+				Sensitive: false,
+			},
+		},
+	})
+	require.NoError(t, err)
+
+	setup := func(t *testing.T) ExecutorProvider {
+		t.Helper()
+
+		return setupSuccessfulMockExecutor(t, func(options ExecutorPrepareOptions) error { return nil })
+	}
+
+	run := func(t *testing.T, job spec.Job, ffEnabled bool, p ExecutorProvider) *Build {
+		build, err := NewBuild(
+			job,
+			&RunnerConfig{RunnerSettings: RunnerSettings{
+				Executor:     t.Name(),
+				FeatureFlags: map[string]bool{featureflags.EnableJobInputsInterpolation: ffEnabled},
+			}},
+			nil,
+			nil,
+			p,
+		)
+		require.NoError(t, err)
+		err = build.Run(&Config{}, &Trace{Writer: os.Stdout})
+		require.NoError(t, err)
+
+		return build
+	}
+
+	t.Run("fail to expand inputs", func(t *testing.T) {
+		p := NewMockExecutorProvider(t)
+		job := spec.Job{
+			Inputs: inputs,
+			Steps: spec.Steps{
+				{
+					Name:   spec.StepNameScript,
+					Script: spec.StepScript{"echo 'Input is: ${{ job.inputs.any_input + }}'"},
+					When:   spec.StepWhenAlways,
+				},
+			},
+		}
+
+		build, err := NewBuild(
+			job,
+			&RunnerConfig{RunnerSettings: RunnerSettings{
+				Executor:     t.Name(),
+				FeatureFlags: map[string]bool{featureflags.EnableJobInputsInterpolation: true},
+			}},
+			nil,
+			nil,
+			p,
+		)
+		require.NoError(t, err)
+
+		err = build.Run(&Config{}, &Trace{Writer: os.Stdout})
+
+		et := &BuildError{}
+		require.ErrorAs(t, err, &et)
+		assert.Equal(t, ConfigurationError, et.FailureReason)
+		etInner := &spec.InputInterpolationError{}
+		assert.ErrorAs(t, et.Inner, &etInner)
+	})
+
+	t.Run("expand inputs in step script", func(t *testing.T) {
+		p := setup(t)
+
+		job := spec.Job{
+			Inputs: inputs,
+			Steps: spec.Steps{
+				{
+					Name:   spec.StepNameScript,
+					Script: spec.StepScript{"echo 'Input is: ${{ job.inputs.any_input }}'"},
+					When:   spec.StepWhenAlways,
+				},
+			},
+		}
+
+		build := run(t, job, true, p)
+
+		assert.Equal(t, "echo 'Input is: any-value'", build.Steps[0].Script[0])
+	})
+
+	t.Run("do not expand inputs in step script with FF disabled", func(t *testing.T) {
+		p := setup(t)
+
+		job := spec.Job{
+			Inputs: inputs,
+			Steps: spec.Steps{
+				{
+					Name:   spec.StepNameScript,
+					Script: spec.StepScript{"echo 'Input is: ${{ job.inputs.any_input }}'"},
+					When:   spec.StepWhenAlways,
+				},
+			},
+		}
+
+		build := run(t, job, false, p)
+
+		assert.Equal(t, "echo 'Input is: ${{ job.inputs.any_input }}'", build.Steps[0].Script[0])
+	})
+
+	t.Run("expand inputs in step after_script", func(t *testing.T) {
+		p := setup(t)
+
+		job := spec.Job{
+			Inputs: inputs,
+			Steps: spec.Steps{
+				{
+					Name:   spec.StepNameScript,
+					Script: spec.StepScript{""},
+					When:   spec.StepWhenAlways,
+				},
+				{
+					Name:   spec.StepNameAfterScript,
+					Script: spec.StepScript{"echo 'Input is: ${{ job.inputs.any_input }}'"},
+					When:   spec.StepWhenAlways,
+				},
+			},
+		}
+
+		build := run(t, job, true, p)
+
+		assert.Equal(t, "echo 'Input is: any-value'", build.Steps[1].Script[0])
+	})
+
+	t.Run("expand inputs in image name", func(t *testing.T) {
+		p := setup(t)
+
+		job := spec.Job{
+			Inputs: inputs,
+			Image: spec.Image{
+				Name: "${{ job.inputs.any_input }}-image:latest",
+			},
+			Steps: spec.Steps{
+				{
+					Name:   spec.StepNameScript,
+					Script: spec.StepScript{"echo 'test'"},
+					When:   spec.StepWhenAlways,
+				},
+			},
+		}
+
+		build := run(t, job, true, p)
+
+		assert.Equal(t, "any-value-image:latest", build.Image.Name)
+	})
+
+	t.Run("expand inputs in image entrypoint", func(t *testing.T) {
+		p := setup(t)
+
+		job := spec.Job{
+			Inputs: inputs,
+			Image: spec.Image{
+				Name:       "alpine:latest",
+				Entrypoint: []string{"/bin/sh", "-c", "echo ${{ job.inputs.any_input }}"},
+			},
+			Steps: spec.Steps{
+				{
+					Name:   spec.StepNameScript,
+					Script: spec.StepScript{"echo 'test'"},
+					When:   spec.StepWhenAlways,
+				},
+			},
+		}
+
+		build := run(t, job, true, p)
+
+		assert.Equal(t, []string{"/bin/sh", "-c", "echo any-value"}, build.Image.Entrypoint)
+	})
+
+	t.Run("expand inputs in image command", func(t *testing.T) {
+		p := setup(t)
+
+		job := spec.Job{
+			Inputs: inputs,
+			Image: spec.Image{
+				Name: "alpine:latest",
+				Command: []string{
+					"/bin/sh",
+					"-c",
+					"echo ${{ job.inputs.any_input }}",
+					"start-${{ job.inputs.any_input }}",
+				},
+			},
+			Steps: spec.Steps{
+				{
+					Name:   spec.StepNameScript,
+					Script: spec.StepScript{"echo 'test'"},
+					When:   spec.StepWhenAlways,
+				},
+			},
+		}
+
+		build := run(t, job, true, p)
+
+		expected := []string{
+			"/bin/sh",
+			"-c",
+			"echo any-value",
+			"start-any-value",
+		}
+		assert.Equal(t, expected, build.Image.Command)
+	})
+
+	t.Run("expand inputs in docker platform", func(t *testing.T) {
+		p := setup(t)
+
+		job := spec.Job{
+			Inputs: inputs,
+			Image: spec.Image{
+				Name: "alpine:latest",
+				ExecutorOptions: spec.ImageExecutorOptions{
+					Docker: spec.ImageDockerOptions{
+						Platform: "linux/${{ job.inputs.any_input }}",
+					},
+				},
+			},
+			Steps: spec.Steps{
+				{
+					Name:   spec.StepNameScript,
+					Script: spec.StepScript{"echo 'test'"},
+					When:   spec.StepWhenAlways,
+				},
+			},
+		}
+
+		build := run(t, job, true, p)
+
+		assert.Equal(t, "linux/any-value", build.Image.ExecutorOptions.Docker.Platform)
+	})
+
+	t.Run("expand inputs in docker user", func(t *testing.T) {
+		p := setup(t)
+
+		job := spec.Job{
+			Inputs: inputs,
+			Image: spec.Image{
+				Name: "alpine:latest",
+				ExecutorOptions: spec.ImageExecutorOptions{
+					Docker: spec.ImageDockerOptions{
+						User: spec.StringOrInt64("${{ job.inputs.any_input }}"),
+					},
+				},
+			},
+			Steps: spec.Steps{
+				{
+					Name:   spec.StepNameScript,
+					Script: spec.StepScript{"echo 'test'"},
+					When:   spec.StepWhenAlways,
+				},
+			},
+		}
+
+		build := run(t, job, true, p)
+
+		assert.Equal(t, spec.StringOrInt64("any-value"), build.Image.ExecutorOptions.Docker.User)
+	})
+
+	t.Run("expand inputs in kubernetes user", func(t *testing.T) {
+		p := setup(t)
+
+		job := spec.Job{
+			Inputs: inputs,
+			Image: spec.Image{
+				Name: "alpine:latest",
+				ExecutorOptions: spec.ImageExecutorOptions{
+					Kubernetes: spec.ImageKubernetesOptions{
+						User: spec.StringOrInt64("${{ job.inputs.any_input }}"),
+					},
+				},
+			},
+			Steps: spec.Steps{
+				{
+					Name:   spec.StepNameScript,
+					Script: spec.StepScript{"echo 'test'"},
+					When:   spec.StepWhenAlways,
+				},
+			},
+		}
+
+		build := run(t, job, true, p)
+
+		assert.Equal(t, spec.StringOrInt64("any-value"), build.Image.ExecutorOptions.Kubernetes.User)
+	})
+
+	t.Run("expand inputs in pull policies", func(t *testing.T) {
+		p := setup(t)
+
+		job := spec.Job{
+			Inputs: inputs,
+			Image: spec.Image{
+				Name:         "alpine:latest",
+				PullPolicies: []spec.PullPolicy{"${{ job.inputs.any_input }}-if-not-present"},
+			},
+			Steps: spec.Steps{
+				{
+					Name:   spec.StepNameScript,
+					Script: spec.StepScript{"echo 'test'"},
+					When:   spec.StepWhenAlways,
+				},
+			},
+		}
+
+		build := run(t, job, true, p)
+
+		assert.Equal(t, []DockerPullPolicy{"any-value-if-not-present"}, build.Image.PullPolicies)
+	})
+
+	t.Run("expand inputs in cache key", func(t *testing.T) {
+		p := setup(t)
+
+		job := spec.Job{
+			Inputs: inputs,
+			Cache: spec.Caches{
+				{
+					Key: "${{ job.inputs.any_input }}-cache-key",
+				},
+			},
+			Steps: spec.Steps{
+				{
+					Name:   spec.StepNameScript,
+					Script: spec.StepScript{"echo 'test'"},
+					When:   spec.StepWhenAlways,
+				},
+			},
+		}
+
+		build := run(t, job, true, p)
+
+		assert.Equal(t, "any-value-cache-key", build.Cache[0].Key)
+	})
+
+	t.Run("expand inputs in cache fallback keys", func(t *testing.T) {
+		p := setup(t)
+
+		job := spec.Job{
+			Inputs: inputs,
+			Cache: spec.Caches{
+				{
+					Key: "main-cache-key",
+					FallbackKeys: []string{
+						"${{ job.inputs.any_input }}-fallback-1",
+						"fallback-${{ job.inputs.any_input }}-2",
+						"${{ job.inputs.any_input }}",
+					},
+				},
+			},
+			Steps: spec.Steps{
+				{
+					Name:   spec.StepNameScript,
+					Script: spec.StepScript{"echo 'test'"},
+					When:   spec.StepWhenAlways,
+				},
+			},
+		}
+
+		build := run(t, job, true, p)
+
+		expected := spec.CacheFallbackKeys{
+			"any-value-fallback-1",
+			"fallback-any-value-2",
+			"any-value",
+		}
+		assert.Equal(t, expected, build.Cache[0].FallbackKeys)
+	})
+
+	t.Run("expand inputs in cache paths", func(t *testing.T) {
+		p := setup(t)
+
+		job := spec.Job{
+			Inputs: inputs,
+			Cache: spec.Caches{
+				{
+					Key: "cache-key",
+					Paths: []string{
+						"${{ job.inputs.any_input }}/cache",
+						"build/${{ job.inputs.any_input }}",
+						"${{ job.inputs.any_input }}",
+					},
+				},
+			},
+			Steps: spec.Steps{
+				{
+					Name:   spec.StepNameScript,
+					Script: spec.StepScript{"echo 'test'"},
+					When:   spec.StepWhenAlways,
+				},
+			},
+		}
+
+		build := run(t, job, true, p)
+
+		expected := spec.ArtifactPaths{
+			"any-value/cache",
+			"build/any-value",
+			"any-value",
+		}
+		assert.Equal(t, expected, build.Cache[0].Paths)
+	})
+
+	t.Run("expand inputs in cache when", func(t *testing.T) {
+		p := setup(t)
+
+		job := spec.Job{
+			Inputs: inputs,
+			Cache: spec.Caches{
+				{
+					Key:  "cache-key",
+					When: spec.CacheWhen("on_${{ job.inputs.any_input }}"),
+				},
+			},
+			Steps: spec.Steps{
+				{
+					Name:   spec.StepNameScript,
+					Script: spec.StepScript{"echo 'test'"},
+					When:   spec.StepWhenAlways,
+				},
+			},
+		}
+
+		build := run(t, job, true, p)
+
+		assert.Equal(t, spec.CacheWhen("on_any-value"), build.Cache[0].When)
+	})
+
+	t.Run("expand inputs in cache policy", func(t *testing.T) {
+		p := setup(t)
+
+		job := spec.Job{
+			Inputs: inputs,
+			Cache: spec.Caches{
+				{
+					Key:    "cache-key",
+					Policy: spec.CachePolicy("${{ job.inputs.any_input }}-push"),
+				},
+			},
+			Steps: spec.Steps{
+				{
+					Name:   spec.StepNameScript,
+					Script: spec.StepScript{"echo 'test'"},
+					When:   spec.StepWhenAlways,
+				},
+			},
+		}
+
+		build := run(t, job, true, p)
+
+		assert.Equal(t, spec.CachePolicy("any-value-push"), build.Cache[0].Policy)
+	})
+
+	t.Run("expand inputs in artifact name", func(t *testing.T) {
+		p := setup(t)
+
+		job := spec.Job{
+			Inputs: inputs,
+			Artifacts: spec.Artifacts{
+				{
+					Name: "${{ job.inputs.any_input }}-artifact",
+				},
+			},
+			Steps: spec.Steps{
+				{
+					Name:   spec.StepNameScript,
+					Script: spec.StepScript{"echo 'test'"},
+					When:   spec.StepWhenAlways,
+				},
+			},
+		}
+
+		build := run(t, job, true, p)
+
+		assert.Equal(t, "any-value-artifact", build.Artifacts[0].Name)
+	})
+
+	t.Run("expand inputs in artifact paths", func(t *testing.T) {
+		p := setup(t)
+
+		job := spec.Job{
+			Inputs: inputs,
+			Artifacts: spec.Artifacts{
+				{
+					Name: "test-artifact",
+					Paths: spec.ArtifactPaths{
+						"${{ job.inputs.any_input }}/artifacts",
+						"build/${{ job.inputs.any_input }}",
+						"${{ job.inputs.any_input }}",
+					},
+				},
+			},
+			Steps: spec.Steps{
+				{
+					Name:   spec.StepNameScript,
+					Script: spec.StepScript{"echo 'test'"},
+					When:   spec.StepWhenAlways,
+				},
+			},
+		}
+
+		build := run(t, job, true, p)
+
+		expected := spec.ArtifactPaths{
+			"any-value/artifacts",
+			"build/any-value",
+			"any-value",
+		}
+		assert.Equal(t, expected, build.Artifacts[0].Paths)
+	})
+
+	t.Run("expand inputs in artifact exclude", func(t *testing.T) {
+		p := setup(t)
+
+		job := spec.Job{
+			Inputs: inputs,
+			Artifacts: spec.Artifacts{
+				{
+					Name: "test-artifact",
+					Exclude: spec.ArtifactExclude{
+						"${{ job.inputs.any_input }}/exclude",
+						"temp/${{ job.inputs.any_input }}",
+						"${{ job.inputs.any_input }}",
+					},
+				},
+			},
+			Steps: spec.Steps{
+				{
+					Name:   spec.StepNameScript,
+					Script: spec.StepScript{"echo 'test'"},
+					When:   spec.StepWhenAlways,
+				},
+			},
+		}
+
+		build := run(t, job, true, p)
+
+		expected := spec.ArtifactExclude{
+			"any-value/exclude",
+			"temp/any-value",
+			"any-value",
+		}
+		assert.Equal(t, expected, build.Artifacts[0].Exclude)
+	})
+
+	t.Run("expand inputs in artifact expire_in", func(t *testing.T) {
+		p := setup(t)
+
+		job := spec.Job{
+			Inputs: inputs,
+			Artifacts: spec.Artifacts{
+				{
+					Name:     "test-artifact",
+					ExpireIn: "${{ job.inputs.any_input }} days",
+				},
+			},
+			Steps: spec.Steps{
+				{
+					Name:   spec.StepNameScript,
+					Script: spec.StepScript{"echo 'test'"},
+					When:   spec.StepWhenAlways,
+				},
+			},
+		}
+
+		build := run(t, job, true, p)
+
+		assert.Equal(t, "any-value days", build.Artifacts[0].ExpireIn)
+	})
+
+	t.Run("expand inputs in artifact when", func(t *testing.T) {
+		p := setup(t)
+
+		job := spec.Job{
+			Inputs: inputs,
+			Artifacts: spec.Artifacts{
+				{
+					Name: "test-artifact",
+					When: spec.ArtifactWhen("on_${{ job.inputs.any_input }}"),
+				},
+			},
+			Steps: spec.Steps{
+				{
+					Name:   spec.StepNameScript,
+					Script: spec.StepScript{"echo 'test'"},
+					When:   spec.StepWhenAlways,
+				},
+			},
+		}
+
+		build := run(t, job, true, p)
+
+		assert.Equal(t, spec.ArtifactWhen("on_any-value"), build.Artifacts[0].When)
+	})
+
+	t.Run("expand inputs in service name", func(t *testing.T) {
+		p := setup(t)
+
+		job := spec.Job{
+			Inputs: inputs,
+			Services: spec.Services{
+				{
+					Name: "${{ job.inputs.any_input }}-service:latest",
+				},
+			},
+			Steps: spec.Steps{
+				{
+					Name:   spec.StepNameScript,
+					Script: spec.StepScript{"echo 'test'"},
+					When:   spec.StepWhenAlways,
+				},
+			},
+		}
+
+		build := run(t, job, true, p)
+
+		assert.Equal(t, "any-value-service:latest", build.Services[0].Name)
+	})
+
+	t.Run("expand inputs in service entrypoint", func(t *testing.T) {
+		p := setup(t)
+
+		job := spec.Job{
+			Inputs: inputs,
+			Services: spec.Services{
+				{
+					Name:       "postgres:latest",
+					Entrypoint: []string{"/bin/sh", "-c", "echo ${{ job.inputs.any_input }}"},
+				},
+			},
+			Steps: spec.Steps{
+				{
+					Name:   spec.StepNameScript,
+					Script: spec.StepScript{"echo 'test'"},
+					When:   spec.StepWhenAlways,
+				},
+			},
+		}
+
+		build := run(t, job, true, p)
+
+		assert.Equal(t, []string{"/bin/sh", "-c", "echo any-value"}, build.Services[0].Entrypoint)
+	})
+
+	t.Run("expand inputs in service docker platform", func(t *testing.T) {
+		p := setup(t)
+
+		job := spec.Job{
+			Inputs: inputs,
+			Services: spec.Services{
+				{
+					Name: "postgres:latest",
+					ExecutorOptions: spec.ImageExecutorOptions{
+						Docker: spec.ImageDockerOptions{
+							Platform: "linux/${{ job.inputs.any_input }}",
+						},
+					},
+				},
+			},
+			Steps: spec.Steps{
+				{
+					Name:   spec.StepNameScript,
+					Script: spec.StepScript{"echo 'test'"},
+					When:   spec.StepWhenAlways,
+				},
+			},
+		}
+
+		build := run(t, job, true, p)
+
+		assert.Equal(t, "linux/any-value", build.Services[0].ExecutorOptions.Docker.Platform)
+	})
+
+	t.Run("expand inputs in service docker user", func(t *testing.T) {
+		p := setup(t)
+
+		job := spec.Job{
+			Inputs: inputs,
+			Services: spec.Services{
+				{
+					Name: "postgres:latest",
+					ExecutorOptions: spec.ImageExecutorOptions{
+						Docker: spec.ImageDockerOptions{
+							User: spec.StringOrInt64("${{ job.inputs.any_input }}"),
+						},
+					},
+				},
+			},
+			Steps: spec.Steps{
+				{
+					Name:   spec.StepNameScript,
+					Script: spec.StepScript{"echo 'test'"},
+					When:   spec.StepWhenAlways,
+				},
+			},
+		}
+
+		build := run(t, job, true, p)
+
+		assert.Equal(t, spec.StringOrInt64("any-value"), build.Services[0].ExecutorOptions.Docker.User)
+	})
+
+	t.Run("expand inputs in service kubernetes user", func(t *testing.T) {
+		p := setup(t)
+
+		job := spec.Job{
+			Inputs: inputs,
+			Services: spec.Services{
+				{
+					Name: "postgres:latest",
+					ExecutorOptions: spec.ImageExecutorOptions{
+						Kubernetes: spec.ImageKubernetesOptions{
+							User: spec.StringOrInt64("${{ job.inputs.any_input }}"),
+						},
+					},
+				},
+			},
+			Steps: spec.Steps{
+				{
+					Name:   spec.StepNameScript,
+					Script: spec.StepScript{"echo 'test'"},
+					When:   spec.StepWhenAlways,
+				},
+			},
+		}
+
+		build := run(t, job, true, p)
+
+		assert.Equal(t, spec.StringOrInt64("any-value"), build.Services[0].ExecutorOptions.Kubernetes.User)
+	})
+
+	t.Run("expand inputs in service pull policies", func(t *testing.T) {
+		p := setup(t)
+
+		job := spec.Job{
+			Inputs: inputs,
+			Services: spec.Services{
+				{
+					Name:         "postgres:latest",
+					PullPolicies: []spec.PullPolicy{"${{ job.inputs.any_input }}-if-not-present"},
+				},
+			},
+			Steps: spec.Steps{
+				{
+					Name:   spec.StepNameScript,
+					Script: spec.StepScript{"echo 'test'"},
+					When:   spec.StepWhenAlways,
+				},
+			},
+		}
+
+		build := run(t, job, true, p)
+
+		assert.Equal(t, []spec.PullPolicy{"any-value-if-not-present"}, build.Services[0].PullPolicies)
+	})
+
+	t.Run("expand inputs in service command", func(t *testing.T) {
+		p := setup(t)
+
+		job := spec.Job{
+			Inputs: inputs,
+			Services: spec.Services{
+				{
+					Name: "postgres:latest",
+					Command: []string{
+						"/bin/sh",
+						"-c",
+						"echo ${{ job.inputs.any_input }}",
+						"start-${{ job.inputs.any_input }}",
+					},
+				},
+			},
+			Steps: spec.Steps{
+				{
+					Name:   spec.StepNameScript,
+					Script: spec.StepScript{"echo 'test'"},
+					When:   spec.StepWhenAlways,
+				},
+			},
+		}
+
+		build := run(t, job, true, p)
+
+		expected := []string{
+			"/bin/sh",
+			"-c",
+			"echo any-value",
+			"start-any-value",
+		}
+		assert.Equal(t, expected, build.Services[0].Command)
+	})
+}
+
+func TestBuild_attemptExecuteStage(t *testing.T) {
+	tests := []struct {
+		name                   string
+		attempts               int
+		featureFlagEnabled     bool
+		shouldRetry            bool
+		expectedRetryMessage   bool
+		expectedRetryCount     int
+		executorFailurePattern []bool // true = fail, false = succeed
+	}{
+		{
+			name:                   "single attempt with failure - no retry message",
+			attempts:               1,
+			featureFlagEnabled:     true,
+			shouldRetry:            false,
+			expectedRetryMessage:   false,
+			expectedRetryCount:     0,
+			executorFailurePattern: []bool{true},
+		},
+		{
+			name:                   "two attempts with failure on first - shows retry message",
+			attempts:               2,
+			featureFlagEnabled:     true,
+			shouldRetry:            true,
+			expectedRetryMessage:   true,
+			expectedRetryCount:     1,
+			executorFailurePattern: []bool{true, true},
+		},
+		{
+			name:                   "three attempts with failures - shows retry message twice",
+			attempts:               3,
+			featureFlagEnabled:     true,
+			shouldRetry:            true,
+			expectedRetryMessage:   true,
+			expectedRetryCount:     2,
+			executorFailurePattern: []bool{true, true, true},
+		},
+		{
+			name:                   "two attempts success on second - shows retry message once",
+			attempts:               2,
+			featureFlagEnabled:     true,
+			shouldRetry:            true,
+			expectedRetryMessage:   true,
+			expectedRetryCount:     1,
+			executorFailurePattern: []bool{true, false},
+		},
+		{
+			name:                   "three attempts with feature flag disabled - no retry message",
+			attempts:               3,
+			featureFlagEnabled:     false,
+			shouldRetry:            false,
+			expectedRetryMessage:   false,
+			expectedRetryCount:     0,
+			executorFailurePattern: []bool{true, true, true},
+		},
+		{
+			name:                   "single attempt with success - no retry message",
+			attempts:               1,
+			featureFlagEnabled:     true,
+			shouldRetry:            false,
+			expectedRetryMessage:   false,
+			expectedRetryCount:     0,
+			executorFailurePattern: []bool{false},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// Set up logger with test hook to capture log messages
+			logger := logrus.New()
+			hook := test.NewLocal(logger)
+
+			// Create a mock executor
+			executor := NewMockExecutor(t)
+			executor.On("Shell").Return(&ShellScriptInfo{Shell: "script-shell"}).Maybe()
+
+			// Set up the executor to fail or succeed based on the pattern
+			for _, shouldFail := range tt.executorFailurePattern {
+				if shouldFail {
+					executor.On("Run", mock.Anything).Return(errors.New("simulated failure")).Once()
+				} else {
+					executor.On("Run", mock.Anything).Return(nil).Once()
+				}
+			}
+
+			// Create a build with the specified configuration
+			build := &Build{
+				Runner: &RunnerConfig{
+					RunnerCredentials: RunnerCredentials{
+						Logger: logger,
+					},
+				},
+				Job: spec.Job{
+					Variables: spec.Variables{},
+				},
+				logger: buildlogger.New(nil, logrus.NewEntry(logger), buildlogger.Options{}),
+			}
+
+			// Initialize settings
+			build.initSettings()
+
+			// Set the feature flag
+			if tt.featureFlagEnabled {
+				build.buildSettings.FeatureFlags[featureflags.UseExponentialBackoffStageRetry] = true
+			} else {
+				build.buildSettings.FeatureFlags[featureflags.UseExponentialBackoffStageRetry] = false
+			}
+
+			// Call attemptExecuteStage
+			ctx := t.Context()
+			err := build.attemptExecuteStage(ctx, BuildStageGetSources, executor, tt.attempts, nil)
+
+			// Verify the error state
+			if tt.executorFailurePattern[len(tt.executorFailurePattern)-1] {
+				assert.Error(t, err, "Expected error when final attempt fails")
+			} else {
+				assert.NoError(t, err, "Expected no error when an attempt succeeds")
+			}
+
+			// Count retry messages in the logs
+			retryMessageCount := 0
+			for _, entry := range hook.AllEntries() {
+				if strings.Contains(entry.Message, "Retrying in") {
+					retryMessageCount++
+				}
+			}
+
+			// Verify retry message behavior
+			if tt.expectedRetryMessage {
+				assert.Equal(t, tt.expectedRetryCount, retryMessageCount,
+					"Expected %d retry messages but found %d", tt.expectedRetryCount, retryMessageCount)
+			} else {
+				assert.Equal(t, 0, retryMessageCount,
+					"Expected no retry messages but found %d", retryMessageCount)
+			}
+
+			// Verify all expected calls were made
+			executor.AssertExpectations(t)
+		})
+	}
+}
+
+func TestBuild_attemptExecuteStageWithRetryCallback(t *testing.T) {
+	tests := []struct {
+		name                 string
+		attempts             int
+		retryCallbackError   bool
+		expectedRetryMessage bool
+	}{
+		{
+			name:                 "retry callback succeeds - stage executes",
+			attempts:             2,
+			retryCallbackError:   false,
+			expectedRetryMessage: true,
+		},
+		{
+			name:                 "retry callback fails - stage skipped",
+			attempts:             2,
+			retryCallbackError:   true,
+			expectedRetryMessage: true, // First attempt fails and prints retry message before callback error on attempt 1
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// Set up logger with test hook
+			logger := logrus.New()
+			hook := test.NewLocal(logger)
+
+			// Create a mock executor
+			executor := NewMockExecutor(t)
+			executor.On("Shell").Return(&ShellScriptInfo{Shell: "script-shell"}).Maybe()
+
+			// If callback succeeds, executor will be called for all attempts
+			// If callback fails, it only fails after attempt 0, so executor runs once
+			if !tt.retryCallbackError {
+				executor.On("Run", mock.Anything).Return(errors.New("simulated failure")).Times(tt.attempts)
+			} else {
+				executor.On("Run", mock.Anything).Return(errors.New("simulated failure")).Once()
+			}
+
+			// Create build
+			build := &Build{
+				Runner: &RunnerConfig{
+					RunnerCredentials: RunnerCredentials{
+						Logger: logger,
+					},
+				},
+				Job: spec.Job{
+					Variables: spec.Variables{},
+				},
+				logger: buildlogger.New(nil, logrus.NewEntry(logger), buildlogger.Options{}),
+			}
+
+			build.initSettings()
+			build.buildSettings.FeatureFlags[featureflags.UseExponentialBackoffStageRetry] = true
+
+			// Create retry callback
+			retryCallback := func(attempt int) error {
+				if tt.retryCallbackError && attempt > 0 {
+					return errors.New("retry callback error")
+				}
+				return nil
+			}
+
+			// Call attemptExecuteStage with retry callback
+			ctx := t.Context()
+			err := build.attemptExecuteStage(ctx, BuildStageGetSources, executor, tt.attempts, retryCallback)
+
+			// Should always have an error since we're simulating failures
+			assert.Error(t, err)
+
+			// Count retry messages
+			retryMessageCount := 0
+			for _, entry := range hook.AllEntries() {
+				if strings.Contains(entry.Message, "Retrying in") {
+					retryMessageCount++
+				}
+			}
+
+			if tt.expectedRetryMessage {
+				assert.Greater(t, retryMessageCount, 0, "Expected at least one retry message")
+			} else {
+				assert.Equal(t, 0, retryMessageCount, "Expected no retry messages")
+			}
+
+			executor.AssertExpectations(t)
+		})
+	}
+}
+
+func TestBuild_attemptExecuteStageExponentialBackoff(t *testing.T) {
+	// Skip this test in short mode as it tests actual timing
+	if testing.Short() {
+		t.Skip("Skipping timing test in short mode")
+	}
+
+	// This test verifies that the exponential backoff actually waits between retries
+	logger := logrus.New()
+	hook := test.NewLocal(logger)
+
+	executor := NewMockExecutor(t)
+	executor.On("Shell").Return(&ShellScriptInfo{Shell: "script-shell"}).Maybe()
+	executor.On("Run", mock.Anything).Return(errors.New("failure")).Times(3)
+
+	build := &Build{
+		Runner: &RunnerConfig{
+			RunnerCredentials: RunnerCredentials{
+				Logger: logger,
+			},
+		},
+		Job: spec.Job{
+			Variables: spec.Variables{},
+		},
+		logger: buildlogger.New(nil, logrus.NewEntry(logger), buildlogger.Options{}),
+	}
+
+	build.initSettings()
+	build.buildSettings.FeatureFlags[featureflags.UseExponentialBackoffStageRetry] = true
+
+	ctx := t.Context()
+	startTime := time.Now()
+	err := build.attemptExecuteStage(ctx, BuildStageGetSources, executor, 3, nil)
+	elapsed := time.Since(startTime)
+
+	require.Error(t, err)
+
+	// With 3 attempts, we should have 2 retries
+	// First retry: ~5s, Second retry: ~7.5s (5 * 1.5)
+	// Total should be at least 10s (allowing for some variance)
+	assert.Greater(t, elapsed, 10*time.Second, "Expected exponential backoff delays")
+
+	// Verify we got 2 retry messages
+	retryMessageCount := 0
+	for _, entry := range hook.AllEntries() {
+		if strings.Contains(entry.Message, "Retrying in") {
+			retryMessageCount++
+		}
+	}
+	assert.Equal(t, 2, retryMessageCount)
+
+	executor.AssertExpectations(t)
+}
+
+func TestBuild_attemptExecuteStageInvalidAttempts(t *testing.T) {
+	tests := []struct {
+		name     string
+		attempts int
+		wantErr  bool
+	}{
+		{
+			name:     "zero attempts - invalid",
+			attempts: 0,
+			wantErr:  true,
+		},
+		{
+			name:     "negative attempts - invalid",
+			attempts: -1,
+			wantErr:  true,
+		},
+		{
+			name:     "eleven attempts - invalid",
+			attempts: 11,
+			wantErr:  true,
+		},
+		{
+			name:     "one attempt - valid",
+			attempts: 1,
+			wantErr:  false,
+		},
+		{
+			name:     "ten attempts - valid",
+			attempts: 10,
+			wantErr:  false,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			logger := logrus.New()
+			executor := NewMockExecutor(t)
+			executor.On("Shell").Return(&ShellScriptInfo{Shell: "script-shell"}).Maybe()
+
+			if !tt.wantErr {
+				executor.On("Run", mock.Anything).Return(nil).Maybe()
+			}
+
+			build := &Build{
+				Runner: &RunnerConfig{
+					RunnerCredentials: RunnerCredentials{
+						Logger: logger,
+					},
+				},
+				Job: spec.Job{
+					Variables: spec.Variables{},
+				},
+			}
+
+			build.initSettings()
+			build.buildSettings.FeatureFlags[featureflags.UseExponentialBackoffStageRetry] = true
+
+			ctx := t.Context()
+			err := build.attemptExecuteStage(ctx, BuildStageGetSources, executor, tt.attempts, nil)
+
+			if tt.wantErr {
+				assert.Error(t, err)
+				assert.Contains(t, err.Error(), "out of the range [1, 10]")
+			} else {
+				assert.NoError(t, err)
+			}
+
+			executor.AssertExpectations(t)
+		})
+	}
+}
+
+func TestPredefinedServerVariables(t *testing.T) {
+	// predefinedServerJobVariables are variables that _only_ come from the CI
+	// server.
+	//
+	// This list was extracted from:
+	// https://docs.gitlab.com/ci/variables/predefined_variables/#predefined-environment-variables-reference
+	//
+	// handy console js:
+	// console.log(Object.values($("tr td:first-child code").map((_, val) => val.innerText)).join("\n"))
+	//
+	// commented out variables are non-server ci variables, they are handy to keep
+	// here for reference/future update updating.
+	var predefinedServerJobVariables = []string{
+		"CHAT_CHANNEL",
+		"CHAT_INPUT",
+		"CI",
+		"CI_API_V4_URL",
+		// "CI_BUILDS_DIR",
+		"CI_COMMIT_BEFORE_SHA",
+		"CI_COMMIT_DESCRIPTION",
+		"CI_COMMIT_MESSAGE",
+		"CI_COMMIT_REF_NAME",
+		"CI_COMMIT_REF_PROTECTED",
+		"CI_COMMIT_REF_SLUG",
+		"CI_COMMIT_SHA",
+		"CI_COMMIT_SHORT_SHA",
+		"CI_COMMIT_BRANCH",
+		"CI_COMMIT_TAG",
+		"CI_COMMIT_TITLE",
+		"CI_COMMIT_TIMESTAMP",
+		// "CI_CONCURRENT_ID",
+		// "CI_CONCURRENT_PROJECT_ID",
+		"CI_CONFIG_PATH",
+		"CI_DEBUG_TRACE",
+		"CI_DEFAULT_BRANCH",
+		"CI_DEPLOY_FREEZE",
+		"CI_DEPLOY_PASSWORD",
+		"CI_DEPLOY_USER",
+		// "CI_DISPOSABLE_ENVIRONMENT",
+		"CI_ENVIRONMENT_NAME",
+		"CI_ENVIRONMENT_SLUG",
+		"CI_ENVIRONMENT_URL",
+		"CI_EXTERNAL_PULL_REQUEST_IID",
+		"CI_EXTERNAL_PULL_REQUEST_SOURCE_REPOSITORY",
+		"CI_EXTERNAL_PULL_REQUEST_TARGET_REPOSITORY",
+		"CI_EXTERNAL_PULL_REQUEST_SOURCE_BRANCH_NAME",
+		"CI_EXTERNAL_PULL_REQUEST_SOURCE_BRANCH_SHA",
+		"CI_EXTERNAL_PULL_REQUEST_TARGET_BRANCH_NAME",
+		"CI_EXTERNAL_PULL_REQUEST_TARGET_BRANCH_SHA",
+		"CI_HAS_OPEN_REQUIREMENTS",
+		"CI_JOB_ID",
+		"CI_JOB_IMAGE",
+		"CI_JOB_MANUAL",
+		"CI_JOB_NAME",
+		"CI_JOB_STAGE",
+		"CI_JOB_TOKEN",
+		"CI_JOB_JWT",
+		"CI_JOB_URL",
+		"CI_KUBERNETES_ACTIVE",
+		"CI_MERGE_REQUEST_ASSIGNEES",
+		"CI_MERGE_REQUEST_ID",
+		"CI_MERGE_REQUEST_IID",
+		"CI_MERGE_REQUEST_LABELS",
+		"CI_MERGE_REQUEST_MILESTONE",
+		"CI_MERGE_REQUEST_PROJECT_ID",
+		"CI_MERGE_REQUEST_PROJECT_PATH",
+		"CI_MERGE_REQUEST_PROJECT_URL",
+		"CI_MERGE_REQUEST_REF_PATH",
+		"CI_MERGE_REQUEST_SOURCE_BRANCH_NAME",
+		"CI_MERGE_REQUEST_SOURCE_BRANCH_SHA",
+		"CI_MERGE_REQUEST_SOURCE_PROJECT_ID",
+		"CI_MERGE_REQUEST_SOURCE_PROJECT_PATH",
+		"CI_MERGE_REQUEST_SOURCE_PROJECT_URL",
+		"CI_MERGE_REQUEST_TARGET_BRANCH_NAME",
+		"CI_MERGE_REQUEST_TARGET_BRANCH_SHA",
+		"CI_MERGE_REQUEST_TITLE",
+		"CI_MERGE_REQUEST_EVENT_TYPE",
+		"CI_NODE_INDEX",
+		"CI_NODE_TOTAL",
+		"CI_PAGES_DOMAIN",
+		"CI_PAGES_URL",
+		"CI_PIPELINE_ID",
+		"CI_PIPELINE_IID",
+		"CI_PIPELINE_SOURCE",
+		"CI_PIPELINE_TRIGGERED",
+		"CI_PIPELINE_URL",
+		// "CI_PROJECT_DIR",
+		"CI_PROJECT_ID",
+		"CI_PROJECT_NAME",
+		"CI_PROJECT_NAMESPACE",
+		"CI_PROJECT_ROOT_NAMESPACE",
+		"CI_PROJECT_PATH",
+		"CI_PROJECT_PATH_SLUG",
+		"CI_PROJECT_REPOSITORY_LANGUAGES",
+		"CI_PROJECT_TITLE",
+		"CI_PROJECT_URL",
+		"CI_PROJECT_VISIBILITY",
+		"CI_REGISTRY",
+		"CI_REGISTRY_IMAGE",
+		"CI_REGISTRY_PASSWORD",
+		"CI_REGISTRY_USER",
+		"CI_REPOSITORY_URL",
+		"CI_RUNNER_DESCRIPTION",
+		// "CI_RUNNER_EXECUTABLE_ARCH",
+		"CI_RUNNER_ID",
+		// "CI_RUNNER_REVISION",
+		"CI_RUNNER_SHORT_TOKEN",
+		"CI_RUNNER_TAGS",
+		// "CI_RUNNER_VERSION",
+		// "CI_SERVER",
+		"CI_SERVER_URL",
+		"CI_SERVER_HOST",
+		"CI_SERVER_PORT",
+		"CI_SERVER_PROTOCOL",
+		"CI_SERVER_NAME",
+		"CI_SERVER_REVISION",
+		"CI_SERVER_VERSION",
+		"CI_SERVER_VERSION_MAJOR",
+		"CI_SERVER_VERSION_MINOR",
+		"CI_SERVER_VERSION_PATCH",
+		"CI_SHARED_ENVIRONMENT",
+		"GITLAB_CI",
+		"GITLAB_FEATURES",
+		"GITLAB_USER_EMAIL",
+		"GITLAB_USER_ID",
+		"GITLAB_USER_LOGIN",
+		"GITLAB_USER_NAME",
+	}
+
+	build := &Build{}
+	for _, v := range build.GetAllVariables() {
+		for _, predefined := range predefinedServerJobVariables {
+			assert.NotEqual(
+				t,
+				predefined,
+				v.Key,
+				"%s is a predefined server variable and should not be set by runner",
+				predefined,
+			)
+		}
+	}
+}
+
+func TestWrapStepStageErr_NormalizesWindowsExitCode(t *testing.T) {
+	err := fmt.Errorf("step failed: exit status 4294967295")
+	berr, ok := wrapStepStageErr(err).(*BuildError)
+	require.True(t, ok, "expected *BuildError")
+	assert.Equal(t, -1, berr.ExitCode)
+}
+
+func Test_wrapStepStageErr(t *testing.T) {
+	tests := map[string]struct {
+		err            error
+		expectedNil    bool
+		expectedReason spec.JobFailureReason
+	}{
+		"nil error": {
+			err:         nil,
+			expectedNil: true,
+		},
+		"ErrNoStepRunnerButOkay": {
+			err:         steps.ErrNoStepRunnerButOkay,
+			expectedNil: true,
+		},
+		"client internal error": {
+			err: fmt.Errorf("wrapping: %w", &steps.ClientInternalError{
+				Err: errors.New("run request failed for job \"123\": rpc error: code = Internal desc = panic in /step.StepRunner/Run"),
+			}),
+			expectedReason: ScriptFailure,
+		},
+		"client status error with ErrorStepFailure": {
+			err: fmt.Errorf("executing steps request: %w", &steps.ClientStatusError{
+				Status: client.Status{State: client.StateFailure, ErrorKind: client.ErrorStepFailure},
+				Err:    errors.New("step failed"),
+			}),
+			expectedReason: ScriptFailure,
+		},
+		"client status error with ErrorInternal": {
+			err: fmt.Errorf("executing steps request: %w", &steps.ClientStatusError{
+				Status: client.Status{State: client.StateFailure, ErrorKind: client.ErrorInternal},
+				Err:    errors.New("panic in step function"),
+			}),
+			expectedReason: ScriptFailure,
+		},
+		"client status error with ErrorUnknown": {
+			err: fmt.Errorf("executing steps request: %w", &steps.ClientStatusError{
+				Status: client.Status{State: client.StateUnspecified, ErrorKind: client.ErrorUnknown},
+				Err:    errors.New("unspecified"),
+			}),
+			expectedReason: UnknownFailure,
+		},
+		"client status error with ErrorCancelled maps to JobCanceled": {
+			err: fmt.Errorf("executing steps request: %w", &steps.ClientStatusError{
+				Status: client.Status{State: client.StateCancelled, ErrorKind: client.ErrorCancelled},
+				Err:    errors.New("cancelled"),
+			}),
+			expectedReason: JobCanceled,
+		},
+		"plain error": {
+			err:            fmt.Errorf("executing steps request: %w", errors.New("something broke")),
+			expectedReason: "",
+		},
+	}
+
+	for tn, tc := range tests {
+		t.Run(tn, func(t *testing.T) {
+			result := wrapStepStageErr(tc.err)
+
+			if tc.expectedNil {
+				assert.Nil(t, result)
+				return
+			}
+
+			require.NotNil(t, result)
+			var berr *BuildError
+			require.ErrorAs(t, result, &berr)
+			assert.Equal(t, tc.expectedReason, berr.FailureReason)
+		})
+	}
+}
+
+// TestBuild_executeStepStage_ForwardsRegisterCancel asserts the wiring this
+// branch introduces: the registerCancel parameter on executeStepStage is
+// handed through to steps.Options.RegisterCancel, and the callback that
+// Execute then registers is the same one a JobTrace would receive via
+// SetCancelFunc. A regression here (e.g. dropping the field while plumbing
+// Options) would silently disable user-cancellation for the concrete path,
+// so guard it explicitly rather than rely on integration coverage.
+func TestBuild_executeStepStage_ForwardsRegisterCancel(t *testing.T) {
+	server := stepstest.New(t)
+
+	logger, _ := test.NewNullLogger()
+	build := &Build{
+		Job:    spec.Job{ID: 4242},
+		Runner: &RunnerConfig{},
+		// Pre-populate variables so GetAllVariables short-circuits and
+		// doesn't depend on Settings()/feature-flag resolution that the
+		// test isn't exercising.
+		allVariables: spec.Variables{},
+		BuildDir:     t.TempDir(),
+		logger:       buildlogger.New(nil, logrus.NewEntry(logger), buildlogger.Options{}),
+	}
+
+	registered := make(chan context.CancelFunc, 1)
+	registerCancel := func(cb context.CancelFunc) {
+		registered <- cb
+	}
+
+	// Execute blocks on the fake server's FollowLogs until Cancel arrives,
+	// so trigger the registered callback as soon as it appears. This proves
+	// (a) registerCancel was invoked at all, and (b) the callback it
+	// received drives the Cancel RPC end-to-end.
+	go func() {
+		cb, ok := <-registered
+		if !ok {
+			return
+		}
+		cb()
+	}()
+
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+
+	err := build.executeStepStage(ctx, server.Connector(), "test_stage", []schema.Step{}, registerCancel)
+	close(registered)
+
+	var berr *BuildError
+	require.ErrorAs(t, err, &berr, "cancelled step-runner status must surface as a BuildError")
+	assert.Equal(t, JobCanceled, berr.FailureReason,
+		"executeStepStage must produce JobCanceled when the step-runner reports cancelled")
+	assert.ErrorIs(t, berr.Inner, ErrJobCanceled)
+
+	assert.Equal(t,
+		[]string{strconv.FormatInt(build.ID, 10)},
+		server.Cancels(),
+		"the registered callback must call Cancel with the build's job ID",
+	)
+}
+
+// TestBuild_executeStepStage_NilRegisterCancel verifies that the
+// dispatched-step path (which passes nil) still completes cleanly: no panic
+// from a nil callback, and steps.Execute exits via context cancellation.
+func TestBuild_executeStepStage_NilRegisterCancel(t *testing.T) {
+	server := stepstest.New(t)
+
+	logger, _ := test.NewNullLogger()
+	build := &Build{
+		Job:          spec.Job{ID: 9},
+		Runner:       &RunnerConfig{},
+		allVariables: spec.Variables{},
+		BuildDir:     t.TempDir(),
+		logger:       buildlogger.New(nil, logrus.NewEntry(logger), buildlogger.Options{}),
+	}
+
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+
+	// Drive shutdown via context cancel rather than a registered callback.
+	time.AfterFunc(200*time.Millisecond, cancel)
+
+	err := build.executeStepStage(ctx, server.Connector(), "test_stage", []schema.Step{}, nil)
+
+	// We don't assert a specific error shape here — context cancellation
+	// during gRPC streaming can surface as several wrapped forms. The
+	// assertion that matters is that the call returned at all without
+	// panicking on the nil registerCancel.
+	_ = err
+	assert.Empty(t, server.Cancels(), "no Cancel RPC should fire when registerCancel is nil")
+}
+
+func TestRun_ShouldSuspend_TriggersExecutorSuspendAndLogs(t *testing.T) {
+	exec := &mockSuspendableExecutor{
+		MockExecutor:            NewMockExecutor(t),
+		MockSuspendableExecutor: NewMockSuspendableExecutor(t),
+	}
+	provider := NewMockExecutorProvider(t)
+	provider.On("GetFeatures", mock.Anything).Return(nil).Once()
+	provider.On("Create").Return(exec).Once()
+
+	exec.MockSuspendableExecutor.On("Suspend", mock.Anything).
+		Return(url.Values{"x": []string{"val"}}, nil).Once()
+
+	exec.MockExecutor.On("Prepare", mock.Anything, mock.Anything, mock.Anything).Return(nil).Once()
+	exec.MockExecutor.On("Cleanup").Once()
+	exec.MockExecutor.On("Shell").Return(&ShellScriptInfo{Shell: "script-shell"})
+
+	thrownErr := &BuildError{Inner: errors.New("test error"), ExitCode: 1}
+	exec.MockExecutor.On("Run", matchBuildStage(BuildStagePrepare)).Return(nil).Once()
+	exec.MockExecutor.On("Run", mock.Anything).Return(thrownErr).Times(3)
+	exec.MockExecutor.On("Run", matchBuildStage(BuildStageCleanup)).Return(nil).Once()
+	exec.MockExecutor.On("Finish", thrownErr).Once()
+
+	failedBuild, err := GetFailedBuild()
+	require.NoError(t, err)
+	build := &Build{
+		Job: failedBuild,
+		Runner: &RunnerConfig{
+			RunnerCredentials: RunnerCredentials{
+				ID: 7,
+			},
+			SystemID: "sys-1",
+			RunnerSettings: RunnerSettings{
+				Executor: "build-run-suspend-on-failure",
+				FeatureFlags: map[string]bool{
+					featureflags.SuspendableEnvironments: true,
+				},
+			},
+		},
+		ExecutorProvider: provider,
+	}
+	build.Job.SuspendOptions = spec.SuspendOptions{SuspendOnFailure: true}
+
+	var traceBuf bytes.Buffer
+	err = build.Run(&Config{}, &Trace{Writer: &traceBuf})
+	require.Error(t, err)
+	assert.Contains(t, traceBuf.String(), "Job environment suspended: 7/sys-1/x=val")
+}
+
+func TestRun_ShouldSuspend_FF_Off_NoSuspend(t *testing.T) {
+	mockExec, provider := setupMockExecutorAndProvider(t)
+
+	mockExec.On("Prepare", mock.Anything, mock.Anything, mock.Anything).Return(nil).Once()
+	mockExec.On("Cleanup").Once()
+	mockExec.On("Shell").Return(&ShellScriptInfo{Shell: "script-shell"})
+
+	thrownErr := &BuildError{Inner: errors.New("test error"), ExitCode: 1}
+	mockExec.On("Run", matchBuildStage(BuildStagePrepare)).Return(nil).Once()
+	mockExec.On("Run", mock.Anything).Return(thrownErr).Times(3)
+	mockExec.On("Run", matchBuildStage(BuildStageCleanup)).Return(nil).Once()
+	mockExec.On("Finish", thrownErr).Once()
+
+	failedBuild, err := GetFailedBuild()
+	require.NoError(t, err)
+	build := &Build{
+		Job: failedBuild,
+		Runner: &RunnerConfig{
+			RunnerSettings: RunnerSettings{
+				Executor: "build-run-suspend-ff-off",
+				FeatureFlags: map[string]bool{
+					featureflags.SuspendableEnvironments: false,
+				},
+			},
+		},
+		ExecutorProvider: provider,
+	}
+	build.Job.SuspendOptions = spec.SuspendOptions{SuspendOnFailure: true}
+
+	var traceBuf bytes.Buffer
+	err = build.Run(&Config{}, &Trace{Writer: &traceBuf})
+	require.Error(t, err)
+	// Strict mock would fail if Suspend were called; no expectation registered.
+	assert.NotContains(t, traceBuf.String(), "Job environment suspended")
+}
+
+func TestRun_ShouldSuspend_NotImplemented_FailsBuild(t *testing.T) {
+	mockExec, provider := setupMockExecutorAndProvider(t)
+
+	mockExec.On("Prepare", mock.Anything, mock.Anything, mock.Anything).Return(nil).Once()
+	mockExec.On("Cleanup").Once()
+	mockExec.On("Shell").Return(&ShellScriptInfo{Shell: "script-shell"})
+	mockExec.On("Run", matchBuildStage(BuildStagePrepare)).Return(nil).Once()
+	mockExec.On("Run", matchBuildStage(BuildStageGetSources)).Return(nil).Once()
+	mockExec.On("Run", matchBuildStage(BuildStageRestoreCache)).Return(nil).Once()
+	mockExec.On("Run", matchBuildStage(BuildStageDownloadArtifacts)).Return(nil).Once()
+	mockExec.On("Run", matchBuildStage("step_script")).Return(nil).Once()
+	mockExec.On("Run", matchBuildStage(BuildStageAfterScript)).Return(nil).Once()
+	mockExec.On("Run", matchBuildStage(BuildStageArchiveOnSuccessCache)).Return(nil).Once()
+	mockExec.On("Run", matchBuildStage(BuildStageUploadOnSuccessArtifacts)).Return(nil).Once()
+	mockExec.On("Run", matchBuildStage(BuildStageCleanup)).Return(nil).Once()
+	// Script succeeded, so the suspend error is the only error reaching Finish.
+	mockExec.On("Finish", mock.MatchedBy(func(err error) bool {
+		var buildErr *BuildError
+		return errors.As(err, &buildErr) && buildErr.FailureReason == RunnerSystemFailure
+	})).Once()
+
+	successfulBuild, err := GetSuccessfulBuild()
+	require.NoError(t, err)
+	build := &Build{
+		Job: successfulBuild,
+		Runner: &RunnerConfig{
+			RunnerSettings: RunnerSettings{
+				Executor: "build-run-suspend-no-iface",
+				FeatureFlags: map[string]bool{
+					featureflags.SuspendableEnvironments: true,
+				},
+			},
+		},
+		ExecutorProvider: provider,
+	}
+	build.Job.SuspendOptions = spec.SuspendOptions{SuspendOnSuccess: true}
+
+	var traceBuf bytes.Buffer
+	err = build.Run(&Config{}, &Trace{Writer: &traceBuf})
+	require.Error(t, err)
+	var buildErr *BuildError
+	require.ErrorAs(t, err, &buildErr)
+	assert.Equal(t, RunnerSystemFailure, buildErr.FailureReason)
+	assert.Contains(t, traceBuf.String(), "Job environment suspension not supported by executor")
+	assert.NotContains(t, traceBuf.String(), "Job environment suspended")
+}
+
+func TestRun_ShouldSuspend_SuspendErrorFailsBuild(t *testing.T) {
+	exec := &mockSuspendableExecutor{
+		MockExecutor:            NewMockExecutor(t),
+		MockSuspendableExecutor: NewMockSuspendableExecutor(t),
+	}
+	provider := NewMockExecutorProvider(t)
+	provider.On("GetFeatures", mock.Anything).Return(nil).Once()
+	provider.On("Create").Return(exec).Once()
+
+	suspErr := errors.New("suspend boom")
+	exec.MockSuspendableExecutor.On("Suspend", mock.Anything).
+		Return(nil, suspErr).Once()
+
+	exec.MockExecutor.On("Prepare", mock.Anything, mock.Anything, mock.Anything).Return(nil).Once()
+	exec.MockExecutor.On("Cleanup").Once()
+	exec.MockExecutor.On("Shell").Return(&ShellScriptInfo{Shell: "script-shell"})
+	exec.MockExecutor.On("Run", matchBuildStage(BuildStagePrepare)).Return(nil).Once()
+	exec.MockExecutor.On("Run", matchBuildStage(BuildStageGetSources)).Return(nil).Once()
+	exec.MockExecutor.On("Run", matchBuildStage(BuildStageRestoreCache)).Return(nil).Once()
+	exec.MockExecutor.On("Run", matchBuildStage(BuildStageDownloadArtifacts)).Return(nil).Once()
+	exec.MockExecutor.On("Run", matchBuildStage("step_script")).Return(nil).Once()
+	exec.MockExecutor.On("Run", matchBuildStage(BuildStageAfterScript)).Return(nil).Once()
+	exec.MockExecutor.On("Run", matchBuildStage(BuildStageArchiveOnSuccessCache)).Return(nil).Once()
+	exec.MockExecutor.On("Run", matchBuildStage(BuildStageUploadOnSuccessArtifacts)).Return(nil).Once()
+	exec.MockExecutor.On("Run", matchBuildStage(BuildStageCleanup)).Return(nil).Once()
+	exec.MockExecutor.On("Finish", mock.MatchedBy(func(err error) bool {
+		var buildErr *BuildError
+		return errors.As(err, &buildErr) && buildErr.FailureReason == RunnerSystemFailure && errors.Is(err, suspErr)
+	})).Once()
+
+	successfulBuild, err := GetSuccessfulBuild()
+	require.NoError(t, err)
+	build := &Build{
+		Job: successfulBuild,
+		Runner: &RunnerConfig{
+			RunnerCredentials: RunnerCredentials{ID: 7},
+			RunnerSettings: RunnerSettings{
+				Executor: "build-run-suspend-error-fails",
+				FeatureFlags: map[string]bool{
+					featureflags.SuspendableEnvironments: true,
+				},
+			},
+		},
+		ExecutorProvider: provider,
+	}
+	build.Job.SuspendOptions = spec.SuspendOptions{SuspendOnSuccess: true}
+
+	var traceBuf bytes.Buffer
+	err = build.Run(&Config{}, &Trace{Writer: &traceBuf})
+	require.Error(t, err)
+	var buildErr *BuildError
+	require.ErrorAs(t, err, &buildErr)
+	assert.Equal(t, RunnerSystemFailure, buildErr.FailureReason)
+	assert.ErrorIs(t, err, suspErr)
+	assert.Contains(t, traceBuf.String(), "Job environment suspension failed")
+	assert.NotContains(t, traceBuf.String(), "Job environment suspended:")
+}
+
+func TestRun_ShouldSuspend_ScriptFailureWinsOverSuspendFailure(t *testing.T) {
+	exec := &mockSuspendableExecutor{
+		MockExecutor:            NewMockExecutor(t),
+		MockSuspendableExecutor: NewMockSuspendableExecutor(t),
+	}
+	provider := NewMockExecutorProvider(t)
+	provider.On("GetFeatures", mock.Anything).Return(nil).Once()
+	provider.On("Create").Return(exec).Once()
+
+	suspErr := errors.New("suspend boom")
+	exec.MockSuspendableExecutor.On("Suspend", mock.Anything).
+		Return(nil, suspErr).Once()
+
+	scriptErr := &BuildError{Inner: errors.New("script error"), ExitCode: 1}
+	exec.MockExecutor.On("Prepare", mock.Anything, mock.Anything, mock.Anything).Return(nil).Once()
+	exec.MockExecutor.On("Cleanup").Once()
+	exec.MockExecutor.On("Shell").Return(&ShellScriptInfo{Shell: "script-shell"})
+	exec.MockExecutor.On("Run", matchBuildStage(BuildStagePrepare)).Return(nil).Once()
+	exec.MockExecutor.On("Run", mock.Anything).Return(scriptErr).Times(3)
+	exec.MockExecutor.On("Run", matchBuildStage(BuildStageCleanup)).Return(nil).Once()
+	exec.MockExecutor.On("Finish", scriptErr).Once()
+
+	failedBuild, err := GetFailedBuild()
+	require.NoError(t, err)
+	build := &Build{
+		Job: failedBuild,
+		Runner: &RunnerConfig{
+			RunnerCredentials: RunnerCredentials{ID: 7},
+			RunnerSettings: RunnerSettings{
+				Executor: "build-run-suspend-script-wins",
+				FeatureFlags: map[string]bool{
+					featureflags.SuspendableEnvironments: true,
+				},
+			},
+		},
+		ExecutorProvider: provider,
+	}
+	build.Job.SuspendOptions = spec.SuspendOptions{SuspendOnFailure: true}
+
+	var traceBuf bytes.Buffer
+	err = build.Run(&Config{}, &Trace{Writer: &traceBuf})
+	require.Error(t, err)
+	// Script error has priority over the suspend error.
+	assert.ErrorIs(t, err, scriptErr)
+	assert.NotErrorIs(t, err, suspErr)
+	// Suspend was still attempted and logged its failure.
+	assert.Contains(t, traceBuf.String(), "Job environment suspension failed")
+	assert.NotContains(t, traceBuf.String(), "Job environment suspended:")
+}
+
+func TestBuild_ShouldSuspend(t *testing.T) {
+	tests := []struct {
+		name      string
+		ffEnabled bool
+		opts      spec.SuspendOptions
+		state     BuildRuntimeState
+		expected  bool
+	}{
+		{"FF off, success+SuspendOnSuccess", false, spec.SuspendOptions{SuspendOnSuccess: true}, BuildRunRuntimeSuccess, false},
+		{"FF on, success+SuspendOnSuccess", true, spec.SuspendOptions{SuspendOnSuccess: true}, BuildRunRuntimeSuccess, true},
+		{"FF on, success+SuspendOnFailure", true, spec.SuspendOptions{SuspendOnFailure: true}, BuildRunRuntimeSuccess, false},
+		{"FF on, failed+SuspendOnFailure", true, spec.SuspendOptions{SuspendOnFailure: true}, BuildRunRuntimeFailed, true},
+		{"FF on, failed+SuspendOnSuccess", true, spec.SuspendOptions{SuspendOnSuccess: true}, BuildRunRuntimeFailed, false},
+		{"FF on, both, success", true, spec.SuspendOptions{SuspendOnSuccess: true, SuspendOnFailure: true}, BuildRunRuntimeSuccess, true},
+		{"FF on, both, failed", true, spec.SuspendOptions{SuspendOnSuccess: true, SuspendOnFailure: true}, BuildRunRuntimeFailed, true},
+		{"FF on, neither, success", true, spec.SuspendOptions{}, BuildRunRuntimeSuccess, false},
+		{"FF on, both, cancelled", true, spec.SuspendOptions{SuspendOnSuccess: true, SuspendOnFailure: true}, BuildRunRuntimeCanceled, false},
+		{"FF on, both, timedout", true, spec.SuspendOptions{SuspendOnSuccess: true, SuspendOnFailure: true}, BuildRunRuntimeTimedout, false},
+		{"FF on, both, terminated", true, spec.SuspendOptions{SuspendOnSuccess: true, SuspendOnFailure: true}, BuildRunRuntimeTerminated, false},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			b := &Build{
+				Runner: &RunnerConfig{
+					RunnerSettings: RunnerSettings{
+						FeatureFlags: map[string]bool{
+							featureflags.SuspendableEnvironments: tc.ffEnabled,
+						},
+					},
+				},
+			}
+			b.Job.SuspendOptions = tc.opts
+			b.setCurrentState(tc.state)
+			assert.Equal(t, tc.expected, b.ShouldSuspend())
+		})
+	}
+}
+
+func TestBuild_EnvironmentKey(t *testing.T) {
+	const envKeyValue = "1/sys-1/acquisition-key=abc"
+
+	tests := []struct {
+		name       string
+		ffEnabled  bool
+		envKey     string
+		wantEnvKey string
+	}{
+		{"FF off + env-key set", false, envKeyValue, ""},
+		{"FF on + env-key empty", true, "", ""},
+		{"FF on + env-key set", true, envKeyValue, envKeyValue},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			b := &Build{
+				Runner: &RunnerConfig{
+					RunnerSettings: RunnerSettings{
+						FeatureFlags: map[string]bool{
+							featureflags.SuspendableEnvironments: tc.ffEnabled,
+						},
+					},
+				},
+			}
+			b.Job.SuspendOptions = spec.SuspendOptions{EnvironmentKey: tc.envKey}
+
+			assert.Equal(t, tc.wantEnvKey, b.EnvironmentKey())
 		})
 	}
 }

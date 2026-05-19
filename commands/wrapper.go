@@ -45,6 +45,16 @@ type RunnerWrapperCommand struct {
 	ProcessTerminationTimeout time.Duration `long:"process-termination-timeout"`
 }
 
+func NewRunnerWrapperCommand() cli.Command {
+	return common.NewCommand(
+		"wrapper", "start multi runner service wrapped with gRPC manager server",
+		&RunnerWrapperCommand{
+			GRPCListen:                defaultWrapperGRPCListen,
+			ProcessTerminationTimeout: runner_wrapper.DefaultTerminationTimeout,
+		},
+	)
+}
+
 func (c *RunnerWrapperCommand) Execute(cctx *cli.Context) {
 	logrus.AddHook(new(logHook))
 	log := logrus.WithField("wrapper", true)
@@ -82,7 +92,7 @@ func (c *RunnerWrapperCommand) Execute(cctx *cli.Context) {
 func (c *RunnerWrapperCommand) createListener() (net.Listener, error) {
 	uri, err := url.ParseRequestURI(c.GRPCListen)
 	if err != nil {
-		return nil, fmt.Errorf("%w: %v", errFailedToParseGRPCAddress, err)
+		return nil, fmt.Errorf("%w: %w", errFailedToParseGRPCAddress, err)
 	}
 
 	switch uri.Scheme {
@@ -93,14 +103,4 @@ func (c *RunnerWrapperCommand) createListener() (net.Listener, error) {
 	default:
 		return nil, fmt.Errorf("%w: %s", errUnsupportedGRPCAddressScheme, uri.Scheme)
 	}
-}
-
-func init() {
-	common.RegisterCommand2(
-		"wrapper", "start multi runner service wrapped with gRPC manager server",
-		&RunnerWrapperCommand{
-			GRPCListen:                defaultWrapperGRPCListen,
-			ProcessTerminationTimeout: runner_wrapper.DefaultTerminationTimeout,
-		},
-	)
 }

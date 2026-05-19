@@ -1,31 +1,43 @@
 package common
 
 import (
-	"github.com/sirupsen/logrus"
 	"github.com/urfave/cli"
 	clihelpers "gitlab.com/gitlab-org/golang-cli-helpers"
 )
 
-var commands []cli.Command
-
+// Commander executes the command with the cli.Context.
 type Commander interface {
 	Execute(c *cli.Context)
 }
 
-func RegisterCommand(command cli.Command) {
-	logrus.Debugln("Registering", command.Name, "command...")
-	commands = append(commands, command)
+// CommanderFunc allows the registration of commands without having to explicitly implement
+// the Commander interface for simple functions.
+
+type CommanderFunc func(*cli.Context)
+
+// Execute provides default implementation for Commander interface.
+func (cf CommanderFunc) Execute(c *cli.Context) {
+	cf(c)
 }
 
-func RegisterCommand2(name, usage string, data Commander, flags ...cli.Flag) {
-	RegisterCommand(cli.Command{
+// NewCommand constructs a command with the given name, usage, and flags.
+func NewCommand(name, usage string, data Commander, flags ...cli.Flag) cli.Command {
+	return cli.Command{
 		Name:   name,
 		Usage:  usage,
 		Action: data.Execute,
 		Flags:  append(flags, clihelpers.GetFlagsFromStruct(data)...),
-	})
+	}
 }
 
-func GetCommands() []cli.Command {
-	return commands
+// NewCommandWithSubcommands returns a command with the given name, usage, data, subcommands, and flags.
+func NewCommandWithSubcommands(name, usage string, data Commander, hidden bool, subcommands []cli.Command, flags ...cli.Flag) cli.Command {
+	return cli.Command{
+		Name:        name,
+		Usage:       usage,
+		Action:      data.Execute,
+		Flags:       append(flags, clihelpers.GetFlagsFromStruct(data)...),
+		Hidden:      hidden,
+		Subcommands: subcommands,
+	}
 }

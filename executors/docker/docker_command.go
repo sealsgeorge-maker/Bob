@@ -9,10 +9,11 @@ import (
 	"sync"
 	"time"
 
-	"github.com/docker/docker/api/types"
+	"github.com/docker/docker/api/types/container"
 	"github.com/sirupsen/logrus"
 
 	"gitlab.com/gitlab-org/gitlab-runner/common"
+	"gitlab.com/gitlab-org/gitlab-runner/common/spec"
 	"gitlab.com/gitlab-org/gitlab-runner/executors"
 	"gitlab.com/gitlab-org/gitlab-runner/executors/docker/internal/exec"
 	"gitlab.com/gitlab-org/gitlab-runner/executors/docker/internal/user"
@@ -24,19 +25,17 @@ import (
 const (
 	buildContainerType      = "build"
 	predefinedContainerType = "predefined"
-	stepRunnerContainerType = "step-runner"
 )
 
 type commandExecutor struct {
 	executor
-	helperContainer                 *types.ContainerJSON
-	buildContainer                  *types.ContainerJSON
+	helperContainer                 *container.InspectResponse
+	buildContainer                  *container.InspectResponse
 	lock                            sync.Mutex
 	terminalWaitForContainerTimeout time.Duration
-	stepRunnerContainerOnce         sync.Once
 }
 
-func (s *commandExecutor) getBuildContainer() *types.ContainerJSON {
+func (s *commandExecutor) getBuildContainer() *container.InspectResponse {
 	s.lock.Lock()
 	defer s.lock.Unlock()
 
@@ -87,15 +86,6 @@ func (s *commandExecutor) isUmaskDisabled() bool {
 
 func (s *commandExecutor) Run(cmd common.ExecutorCommand) error {
 	if cmd.Predefined {
-		// if steps is enabled, run the step-runner container with the helper container. Eventually we can remove the
-		// helper execution path.
-		if s.Build.UseNativeSteps() {
-			var err error
-			s.stepRunnerContainerOnce.Do(func() { err = s.runContainer(stepRunnerContainerType, common.ExecutorCommand{Context: cmd.Context}) })
-			if err != nil {
-				return err
-			}
-		}
 		return s.runContainer(predefinedContainerType, cmd)
 	} else {
 		return s.runContainer(buildContainerType, cmd)
@@ -134,20 +124,18 @@ func (s *commandExecutor) runContainer(containerType string, cmd common.Executor
 	return runErr
 }
 
-func (s *commandExecutor) requestContainer(containerType string) (*types.ContainerJSON, error) {
+func (s *commandExecutor) requestContainer(containerType string) (*container.InspectResponse, error) {
 	switch containerType {
 	case buildContainerType:
 		return s.requestBuildContainer()
 	case predefinedContainerType:
 		return s.requestHelperContainer()
-	case stepRunnerContainerType:
-		return s.requestStepRunnerContainer()
 	default:
 		return nil, fmt.Errorf("invalid container-type %q", containerType)
 	}
 }
 
-func (s *commandExecutor) hasExistingContainer(containerType string, container *types.ContainerJSON) bool {
+func (s *commandExecutor) hasExistingContainer(containerType string, container *container.InspectResponse) bool {
 	if container == nil {
 		return false
 	}
@@ -166,7 +154,7 @@ func (s *commandExecutor) hasExistingContainer(containerType string, container *
 	return false
 }
 
-func (s *commandExecutor) requestHelperContainer() (*types.ContainerJSON, error) {
+func (s *commandExecutor) requestHelperContainer() (*container.InspectResponse, error) {
 	if s.hasExistingContainer(predefinedContainerType, s.helperContainer) {
 		return s.helperContainer, nil
 	}
@@ -176,7 +164,7 @@ func (s *commandExecutor) requestHelperContainer() (*types.ContainerJSON, error)
 		return nil, err
 	}
 
-	buildImage := common.Image{
+	buildImage := spec.Image{
 		Name: prebuildImage.ID,
 	}
 
@@ -188,6 +176,10 @@ func (s *commandExecutor) requestHelperContainer() (*types.ContainerJSON, error)
 	)
 	if err != nil {
 		return nil, err
+	}
+
+	if data, ok := s.Build.ExecutorData.(*executorData); ok {
+		data.ContainerName = s.helperContainer.Name
 	}
 
 	return s.helperContainer, nil
@@ -204,9 +196,7 @@ func (s *commandExecutor) getHelperImageCmd() []string {
 	return s.helperImageInfo.Cmd
 }
 
-var stepRunnerServiceCommand = []string{"step-runner", "serve"}
-
-func (s *commandExecutor) requestBuildContainer() (*types.ContainerJSON, error) {
+func (s *commandExecutor) requestBuildContainer() (*container.InspectResponse, error) {
 	s.lock.Lock()
 	defer s.lock.Unlock()
 
@@ -214,21 +204,23 @@ func (s *commandExecutor) requestBuildContainer() (*types.ContainerJSON, error) 
 		return s.buildContainer, nil
 	}
 
-	// Overwrite the build container command if using steps
-	cmd := s.BuildShell.DockerCommand
-	if s.Build.UseNativeSteps() {
-		cmd = stepRunnerServiceCommand
-	}
-
 	var err error
 	s.buildContainer, err = s.createContainer(
 		buildContainerType,
 		s.Build.Image,
 		[]string{},
-		newDefaultContainerConfigurator(&s.executor, buildContainerType, s.Build.Image, cmd, []string{}),
+		newDefaultContainerConfigurator(&s.executor, buildContainerType, s.Build.Image, s.BuildShell.DockerCommand, []string{}),
 	)
 	if err != nil {
 		return nil, err
+	}
+
+	if data, ok := s.Build.ExecutorData.(*executorData); ok {
+		data.ContainerName = s.buildContainer.Name
+	}
+
+	if s.Build.IsFeatureFlagOn(featureflags.UseConcrete) {
+		return s.buildContainer, nil
 	}
 
 	err = s.changeFilesOwnership()
@@ -327,7 +319,7 @@ func (s *commandExecutor) executeChown(dockerExec exec.Docker, uid int, gid int)
 }
 
 func (s *commandExecutor) executeChownOnDir(
-	c *types.ContainerJSON,
+	c *container.InspectResponse,
 	dockerExec exec.Docker,
 	uid int,
 	gid int,
@@ -361,8 +353,8 @@ func (s *commandExecutor) GetMetricsSelector() string {
 	return fmt.Sprintf("instance=%q", s.executor.info.Name)
 }
 
-func init() {
-	options := executors.ExecutorOptions{
+func newDockerOptions() executors.ExecutorOptions {
+	return executors.ExecutorOptions{
 		DefaultCustomBuildsDirEnabled: true,
 		DefaultSafeDirectoryCheckout:  true,
 		DefaultBuildsDir:              "/builds",
@@ -375,8 +367,10 @@ func init() {
 		},
 		ShowHostname: true,
 	}
+}
 
-	creator := func() common.Executor {
+func newDockerCreator(options executors.ExecutorOptions) func() common.Executor {
+	return func() common.Executor {
 		e := &commandExecutor{
 			executor: executor{
 				AbstractExecutor: executors.AbstractExecutor{
@@ -388,31 +382,45 @@ func init() {
 		e.SetCurrentStage(common.ExecutorStageCreated)
 		return e
 	}
+}
 
-	featuresUpdater := func(features *common.FeaturesInfo) {
-		features.Variables = true
-		features.Image = true
-		features.Services = true
-		features.Session = true
-		features.Terminal = true
-		features.ServiceVariables = true
-		features.ServiceMultipleAliases = true
-		features.ImageExecutorOpts = true
-		features.ServiceExecutorOpts = true
-		features.NativeStepsIntegration = true
+func dockerFeaturesUpdater(features *common.FeaturesInfo) {
+	features.Image = true
+	features.ImageExecutorOpts = true
+	features.NativeStepsIntegration = true
+	features.ServiceExecutorOpts = true
+	features.ServiceMultipleAliases = true
+	features.ServiceVariables = true
+	features.Services = true
+	features.Session = true
+	features.Terminal = true
+	features.Variables = true
+}
+
+func NewProvider() common.ExecutorProvider {
+	options := newDockerOptions()
+	return executorProvider{
+		DefaultExecutorProvider: executors.DefaultExecutorProvider{
+			Creator:          newDockerCreator(options),
+			FeaturesUpdater:  dockerFeaturesUpdater,
+			ConfigUpdater:    configUpdater,
+			DefaultShellName: options.Shell.Shell,
+		},
 	}
+}
 
-	common.RegisterExecutorProvider("docker", executors.DefaultExecutorProvider{
-		Creator:          creator,
-		FeaturesUpdater:  featuresUpdater,
-		ConfigUpdater:    configUpdater,
-		DefaultShellName: options.Shell.Shell,
-	})
-
-	common.RegisterExecutorProvider("docker-windows", executors.DefaultExecutorProvider{
-		Creator:          creator,
-		FeaturesUpdater:  featuresUpdater,
-		ConfigUpdater:    configUpdater,
-		DefaultShellName: options.Shell.Shell,
-	})
+func NewWindowsProvider() common.ExecutorProvider {
+	options := newDockerOptions()
+	windowsFeaturesUpdater := func(features *common.FeaturesInfo) {
+		dockerFeaturesUpdater(features)
+		features.NativeStepsIntegration = false
+	}
+	return executorProvider{
+		DefaultExecutorProvider: executors.DefaultExecutorProvider{
+			Creator:          newDockerCreator(options),
+			FeaturesUpdater:  windowsFeaturesUpdater,
+			ConfigUpdater:    configUpdater,
+			DefaultShellName: options.Shell.Shell,
+		},
+	}
 }

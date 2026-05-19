@@ -1,11 +1,11 @@
 ---
 stage: Verify
-group: Runner
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments
+group: CI Functions Platform
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
 title: Plan and operate a fleet of instance or group runners
 ---
 
-This guide contains best practices for scaling a fleet of runners in a shared service model.
+Apply these best practices and recommendations when scaling a fleet of runners in a shared service model.
 
 When you host a fleet of instance runners, you need a well-planned infrastructure that takes
 into consideration your:
@@ -15,11 +15,7 @@ into consideration your:
 - Network bandwidth and throughput.
 - Type of jobs (including programming language, OS platform, and dependent libraries).
 
-Use this guide to develop a GitLab Runner deployment strategy based on your organization's requirements.
-
-The guide does not make specific recommendations about the type of infrastructure you should use.
-However, it provides insights from the experience of operating the runner fleet on GitLab.com,
-which processes millions of CI/CD jobs each month.
+Use these recommendations to develop a GitLab Runner deployment strategy based on your organization's requirements.
 
 ## Consider your workload and environment
 
@@ -59,6 +55,9 @@ The limit is different for autoscaling runners (like Docker Machine and Kubernet
 
 - On runners that do not autoscale, `limit` defines the capacity of the runner on a host system.
 - On autoscaling runners, `limit` is the number of runners you want to run in total.
+
+For more information about how `concurrency` , `limit`, and `request_concurrency` interact to control job flow,
+see the [KB article on GitLab Runner concurrency tuning](https://support.gitlab.com/hc/en-us/articles/21324350882076-GitLab-Runner-Concurrency-Tuning-Understanding-request-concurrency).
 
 ### Basic configuration: one runner manager, one runner
 
@@ -234,6 +233,7 @@ To view those metrics on a runner, execute the command as noted in [available me
 | `gitlab_runner_acceptable_job_queuing_duration_exceeded_total` | Counts how often jobs exceed the configured queuing time threshold. |
 | `gitlab_runner_job_stage_duration_seconds`                     | A histogram representing job duration across each stage. This metric is a **high cardinality metric**. For more information, see [high cardinality metrics section](#high-cardinality-metrics). |
 | `gitlab_runner_jobs_total`                                     | This displays the total jobs executed. |
+| `gitlab_runner_job_execution_mode_total`                       | This displays the total jobs executed by mode (`steps` or `traditional`) and executor. |
 | `gitlab_runner_limit`                                          | The current value of the limit setting. |
 | `gitlab_runner_request_concurrency`                            | The current number of concurrent requests for a new job. |
 | `gitlab_runner_request_concurrency_exceeded_total`             | Count of excess requests above the configured `request_concurrency` limit. |
@@ -256,24 +256,89 @@ We track a lot of metrics for GitLab.com. As a large provider of cloud-based CI/
 into the system so we can debug issues. In most cases, self-managed runner fleets don't need to track the volume
 of metrics that we track with GitLab.com.
 
-Here are a few essential dashboards that you should use to monitor your runner fleet.
+#### Dashboard generation process
 
-**Jobs started on runners**:
+Grafana accepts only JSON format, so you must convert the `jsonnet` files to JSON.
+
+The [runbooks repository](https://gitlab.com/gitlab-com/runbooks/-/tree/master/dashboards) contains
+automated scripts for GitLab infrastructure only. To generate these dashboards for your own environment:
+
+1. Create dashboards using the `jsonnet` configuration language (`.dashboard.jsonnet` files).
+1. Process `jsonnet` files with the `jsonnet` library to produce JSON output.
+1. Upload the resulting JSON files to Grafana (using the API or UI).
+
+#### Available runner dashboards
+
+Here are a few essential dashboards that you should use to monitor your runner fleet:
+
+Jobs started on runners:
 
 - View an overview of the total jobs executed on your runner fleet for a selected time interval.
 - View trends in usage. You should analyze this dashboard weekly at a minimum.
+- Correlate this data with metrics like job duration to determine if you need configuration changes or
+  capacity upgrades to meet your CI/CD job performance SLOs.
 
-Correlate this data with metrics like job duration to determine if you need configuration changes or
-capacity upgrades to meet your CI/CD job performance SLOs.
-
-**Job duration**:
+Job duration:
 
 - Analyze the performance and scaling of your runner fleet.
+- Identify performance bottlenecks and optimization opportunities.
 
-**Runner capacity**:
+Runner capacity:
 
 - View the number of jobs being executed divided by the value of limit or concurrent.
 - Determine if there is still capacity to execute additional jobs.
+- Plan for capacity upgrades based on utilization trends.
+
+Additional dashboards include:
+
+- Main Dashboard (`main.dashboard.jsonnet`): Overview of runner infrastructure and HAProxy metrics.
+- Business Metrics (`business-stats.dashboard.jsonnet`): Job statistics, finished job minutes, and runner saturation.
+- Autoscaling Algorithm (`autoscaling-algorithm.dashboard.jsonnet`): Visualization of autoscaling behavior and machine states.
+- Queuing Overview (`queuing-overview.dashboard.jsonnet`): Job queue depth and wait times.
+- Request Concurrency (`request-concurrency.dashboard.jsonnet`): Concurrent request analysis.
+- Deployment (`deployment.dashboard.jsonnet`): Deployment-related metrics.
+- Incident Dashboards: Specialized dashboards for troubleshooting autoscaling, database, application, and runner manager issues.
+
+Each dashboard includes descriptions and context in the source `jsonnet` files to explain what metrics are being displayed.
+
+### Template variables
+
+Dashboards use Grafana template variables to create reusable dashboard templates across different contexts:
+
+- Environments: For example, `production`, `staging`, `development`.
+- Stage: For example, `main`, `canary`.
+- Type: For example, `ci`, `verify`. Varies by use case.
+- Shard: Optional. For distributed runner deployments.
+
+Organizations that implement these dashboards must adjust these variables to match their own environment structure.
+Update these variables in the Grafana dashboard settings after import.
+
+### Supported runners
+
+These dashboards work with all GitLab Runner executor types:
+
+- Kubernetes
+- Shell
+- VM (Docker Machine)
+- Windows
+
+The metrics collection is executor-independent and available across all runner fleet types.
+
+### Customize dashboards
+
+To modify dashboards for your environment:
+
+1. Edit the `.dashboard.jsonnet` files in the `dashboards/ci-runners/` directory.
+1. Use [Grafonnet library](https://grafana.github.io/grafonnet-lib/) syntax (built on `jsonnet`).
+1. Test the changes using the playground:
+
+   ```shell
+   ./test-dashboard.sh dashboards/ci-runners/your-dashboard.dashboard.jsonnet
+   ```
+
+1. Regenerate and deploy using `./generate-dashboards.sh`.
+
+For more information, see the [video guide on extending dashboards](https://www.youtube.com/watch?v=yZ2RiY_Akz0).
 
 ### Considerations for monitoring runners on Kubernetes
 

@@ -1,7 +1,8 @@
 ---
 stage: Verify
-group: Runner
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments
+group: Runner Core
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+description: Run GitLab Runner in a Docker container.
 title: Run GitLab Runner in a container
 ---
 
@@ -42,7 +43,7 @@ USAGE:
    gitlab-runner [global options] command [command options] [arguments...]
 
 VERSION:
-   17.9.1 (bbf75488)
+   18.10.1 (3b43bf9f)
 
 (...)
 ```
@@ -85,7 +86,7 @@ Some available configuration options include:
 
 - Set the container's time zone with the flag `--env TZ=<TIMEZONE>`.
   [See a list of available time zones](https://en.wikipedia.org/wiki/List_of_tz_database_time_zones).
-- For a [FIPS compliant GitLab Runner](_index.md#fips-compliant-gitlab-runner) image, based on
+- For a [FIPS compliant GitLab Runner](requirements.md#fips-compliant-gitlab-runner) image, based on
   `redhat/ubi9-micro`, use the `gitlab/gitlab-runner:ubi-fips` tags.
 - [Install trusted SSL server certificates](#install-trusted-ssl-server-certificates).
 
@@ -200,10 +201,10 @@ Prerequisites:
 
 ## Docker images
 
-In GitLab Runner 17.10.0, the Docker image based on Alpine uses Alpine 3.19. These multi-platform Docker images are available:
+In GitLab Runner 18.8.0, the Docker image based on Alpine uses Alpine 3.21. These multi-platform Docker images are available:
 
-- `gitlab/gitlab-runner:latest` based on Ubuntu, approximately 800 MB.
-- `gitlab/gitlab-runner:alpine` based on Alpine, approximately 460 MB.
+- `gitlab/gitlab-runner:latest` based on Ubuntu, approximately 470 MB.
+- `gitlab/gitlab-runner:alpine` based on Alpine, approximately 270 MB.
 
 See the [GitLab Runner](https://gitlab.com/gitlab-org/gitlab-runner/tree/main/dockerfiles)
 source for possible build instructions for both Ubuntu and Alpine images.
@@ -235,7 +236,7 @@ To build a `gitlab-runner` Docker image for the latest Alpine version:
 
    ```shell
    GITLAB_RUNNER_IMAGE_TYPE=gitlab-runner \
-   GITLAB_RUNNER_IMAGE_TAG=alpine-v17.9.1 \
+   GITLAB_RUNNER_IMAGE_TAG=alpine-v18.10.1 \
    docker build -t $GITLAB_RUNNER_IMAGE_TYPE:$GITLAB_RUNNER_IMAGE_TAG \
      --build-arg GITLAB_RUNNER_IMAGE_TYPE=$GITLAB_RUNNER_IMAGE_TYPE \
      --build-arg GITLAB_RUNNER_IMAGE_TAG=$GITLAB_RUNNER_IMAGE_TAG \
@@ -246,7 +247,7 @@ To build a `gitlab-runner` Docker image for the latest Alpine version:
 
    ```shell
    GITLAB_RUNNER_IMAGE_TYPE=gitlab-runner-helper \
-   GITLAB_RUNNER_IMAGE_TAG=x86_64-v17.9.1 \
+   GITLAB_RUNNER_IMAGE_TAG=x86_64-v18.10.1 \
    docker build -t $GITLAB_RUNNER_IMAGE_TYPE:$GITLAB_RUNNER_IMAGE_TAG \
      --build-arg GITLAB_RUNNER_IMAGE_TYPE=$GITLAB_RUNNER_IMAGE_TYPE \
      --build-arg GITLAB_RUNNER_IMAGE_TAG=$GITLAB_RUNNER_IMAGE_TAG \

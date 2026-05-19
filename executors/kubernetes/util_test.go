@@ -4,6 +4,7 @@ package kubernetes
 
 import (
 	"bytes"
+	"context"
 	"fmt"
 	"io"
 	"net/http"
@@ -13,8 +14,6 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-
-	"golang.org/x/net/context"
 
 	api "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/resource"
@@ -30,6 +29,7 @@ import (
 	k8stesting "k8s.io/client-go/testing"
 
 	"gitlab.com/gitlab-org/gitlab-runner/common"
+	"gitlab.com/gitlab-org/gitlab-runner/common/spec"
 )
 
 func TestGetKubeClientConfig(t *testing.T) {
@@ -49,11 +49,11 @@ func TestGetKubeClientConfig(t *testing.T) {
 		UserAgent: common.AppVersion.UserAgent(),
 	}
 
-	noConfigAvailable := func() (*restclient.Config, error) {
+	noConfigAvailable := func(_ *common.KubernetesConfig) (*restclient.Config, error) {
 		return nil, fmt.Errorf("config not available")
 	}
 
-	aConfig := func() (*restclient.Config, error) {
+	aConfig := func(_ *common.KubernetesConfig) (*restclient.Config, error) {
 		config := *completeConfig
 		return &config, nil
 	}
@@ -349,7 +349,7 @@ func TestWaitForPodRunning(t *testing.T) {
 					return len(b), nil
 				},
 			}
-			phase, err := waitForPodRunning(context.Background(), c, test.Pod, fw, test.Config)
+			phase, err := waitForPodRunning(t.Context(), c, test.Pod, fw, test.Config)
 
 			if err != nil && !test.Error {
 				t.Errorf("[%s] Expected success. Got: %s", test.Name, err.Error())
@@ -477,6 +477,7 @@ func testKubernetesClient(version string, httpClient *http.Client) *kubernetes.C
 	conf := restclient.Config{
 		ContentConfig: restclient.ContentConfig{
 			GroupVersion: &schema.GroupVersion{Version: version},
+			ContentType:  runtime.ContentTypeJSON,
 		},
 	}
 	kube := kubernetes.NewForConfigOrDie(&conf)
@@ -484,6 +485,7 @@ func testKubernetesClient(version string, httpClient *http.Client) *kubernetes.C
 	kube.RESTClient().(*restclient.RESTClient).Client = fakeClient.Client
 	kube.CoreV1().RESTClient().(*restclient.RESTClient).Client = fakeClient.Client
 	kube.ExtensionsV1beta1().RESTClient().(*restclient.RESTClient).Client = fakeClient.Client
+	kube.PolicyV1().RESTClient().(*restclient.RESTClient).Client = fakeClient.Client
 
 	return kube
 }
@@ -548,7 +550,7 @@ func TestSanitizeLabel(t *testing.T) {
 }
 
 func TestBuildVariables(t *testing.T) {
-	bv := []common.JobVariable{
+	bv := []spec.Variable{
 		{Key: "k", Value: "__nope__"},
 		{Key: "filetype", Value: "secret-stuff", File: true},
 		{Key: "k", Value: "v"},
@@ -564,6 +566,45 @@ func TestBuildVariables(t *testing.T) {
 
 	envVars := buildVariables(bv)
 	validate(t, envVars)
+}
+
+func TestBuildVariablesDollarEscaping(t *testing.T) {
+	tests := map[string]struct {
+		inputValue    string
+		expectedValue string
+	}{
+		"bare dollar reference is escaped": {
+			inputValue:    "$FOO",
+			expectedValue: "$$FOO",
+		},
+		"parenthesised reference is escaped": {
+			inputValue:    "$(FOO)",
+			expectedValue: "$$(FOO)",
+		},
+		"double dollar is escaped to quadruple dollar": {
+			inputValue:    "$$",
+			expectedValue: "$$$$",
+		},
+		"password with multiple dollars is fully escaped": {
+			inputValue:    "p@$$word",
+			expectedValue: "p@$$$$word",
+		},
+		"value without dollar is unchanged": {
+			inputValue:    "plain-value",
+			expectedValue: "plain-value",
+		},
+	}
+
+	for name, tc := range tests {
+		t.Run(name, func(t *testing.T) {
+			bv := []spec.Variable{
+				{Key: "VAR", Value: tc.inputValue},
+			}
+			envVars := buildVariables(bv)
+			require.Len(t, envVars, 1)
+			assert.Equal(t, tc.expectedValue, envVars[0].Value)
+		})
+	}
 }
 
 func TestGetContainerStatus(t *testing.T) {
@@ -621,7 +662,7 @@ func TestWaitForRunningContainer(t *testing.T) {
 		}
 	}
 	gvr := schema.GroupVersionResource{Version: "v1", Resource: "pods"}
-	ctx := context.TODO()
+	ctx := t.Context()
 
 	tests := map[string]struct {
 		waiter     func(*testing.T, context.Context, kubernetes.Interface, chan struct{})
@@ -765,7 +806,7 @@ func TestWaitForRunningContainer(t *testing.T) {
 			watcherChan := make(chan struct{})
 			returnChan := make(chan struct{})
 
-			fakeKubeClient := testclient.NewSimpleClientset()
+			fakeKubeClient := testclient.NewClientset()
 			tracker := fakeKubeClient.Tracker()
 
 			fakeKubeClient.PrependWatchReactor("pods", func(action k8stesting.Action) (handled bool, ret watch.Interface, err error) {

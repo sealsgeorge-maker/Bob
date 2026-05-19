@@ -3,6 +3,7 @@
 package docker
 
 import (
+	"bufio"
 	"context"
 	"errors"
 	"fmt"
@@ -29,9 +30,12 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
+	"gitlab.com/gitlab-org/step-runner/schema/v1"
 
+	"gitlab.com/gitlab-org/gitlab-runner/commands/steps"
 	"gitlab.com/gitlab-org/gitlab-runner/common"
 	"gitlab.com/gitlab-org/gitlab-runner/common/buildlogger"
+	"gitlab.com/gitlab-org/gitlab-runner/common/spec"
 	"gitlab.com/gitlab-org/gitlab-runner/executors"
 	"gitlab.com/gitlab-org/gitlab-runner/executors/docker/internal/networks"
 	"gitlab.com/gitlab-org/gitlab-runner/executors/docker/internal/prebuilt"
@@ -42,7 +46,6 @@ import (
 	"gitlab.com/gitlab-org/gitlab-runner/executors/docker/internal/volumes/permission"
 	"gitlab.com/gitlab-org/gitlab-runner/helpers/container/helperimage"
 	"gitlab.com/gitlab-org/gitlab-runner/helpers/docker"
-	"gitlab.com/gitlab-org/gitlab-runner/helpers/docker/auth"
 	"gitlab.com/gitlab-org/gitlab-runner/helpers/featureflags"
 	"gitlab.com/gitlab-org/gitlab-runner/helpers/test"
 	"gitlab.com/gitlab-org/gitlab-runner/shells"
@@ -152,36 +155,36 @@ type testAllowedImageDescription struct {
 
 var testAllowedImages = []testAllowedImageDescription{
 	{true, "ruby", []string{"*"}},
-	{true, "ruby:2.7", []string{"*"}},
+	{true, "ruby:3.3", []string{"*"}},
 	{true, "ruby:latest", []string{"*"}},
 	{true, "library/ruby", []string{"*/*"}},
-	{true, "library/ruby:2.7", []string{"*/*"}},
-	{true, "library/ruby:2.7", []string{"*/*:*"}},
+	{true, "library/ruby:3.3", []string{"*/*"}},
+	{true, "library/ruby:3.3", []string{"*/*:*"}},
 	{true, "my.registry.tld/library/ruby", []string{"my.registry.tld/*/*"}},
-	{true, "my.registry.tld/library/ruby:2.7", []string{"my.registry.tld/*/*:*"}},
+	{true, "my.registry.tld/library/ruby:3.3", []string{"my.registry.tld/*/*:*"}},
 	{true, "my.registry.tld/group/subgroup/ruby", []string{"my.registry.tld/*/*/*"}},
-	{true, "my.registry.tld/group/subgroup/ruby:2.7", []string{"my.registry.tld/*/*/*:*"}},
+	{true, "my.registry.tld/group/subgroup/ruby:3.3", []string{"my.registry.tld/*/*/*:*"}},
 	{true, "ruby", []string{"**/*"}},
-	{true, "ruby:2.7", []string{"**/*"}},
+	{true, "ruby:3.3", []string{"**/*"}},
 	{true, "ruby:latest", []string{"**/*"}},
 	{true, "library/ruby", []string{"**/*"}},
-	{true, "library/ruby:2.7", []string{"**/*"}},
-	{true, "library/ruby:2.7", []string{"**/*:*"}},
+	{true, "library/ruby:3.3", []string{"**/*"}},
+	{true, "library/ruby:3.3", []string{"**/*:*"}},
 	{true, "my.registry.tld/library/ruby", []string{"my.registry.tld/**/*"}},
-	{true, "my.registry.tld/library/ruby:2.7", []string{"my.registry.tld/**/*:*"}},
+	{true, "my.registry.tld/library/ruby:3.3", []string{"my.registry.tld/**/*:*"}},
 	{true, "my.registry.tld/group/subgroup/ruby", []string{"my.registry.tld/**/*"}},
-	{true, "my.registry.tld/group/subgroup/ruby:2.7", []string{"my.registry.tld/**/*:*"}},
+	{true, "my.registry.tld/group/subgroup/ruby:3.3", []string{"my.registry.tld/**/*:*"}},
 	{false, "library/ruby", []string{"*"}},
-	{false, "library/ruby:2.7", []string{"*"}},
+	{false, "library/ruby:3.3", []string{"*"}},
 	{false, "my.registry.tld/ruby", []string{"*"}},
-	{false, "my.registry.tld/ruby:2.7", []string{"*"}},
+	{false, "my.registry.tld/ruby:3.3", []string{"*"}},
 	{false, "my.registry.tld/library/ruby", []string{"*"}},
-	{false, "my.registry.tld/library/ruby:2.7", []string{"*"}},
+	{false, "my.registry.tld/library/ruby:3.3", []string{"*"}},
 	{false, "my.registry.tld/group/subgroup/ruby", []string{"*"}},
-	{false, "my.registry.tld/group/subgroup/ruby:2.7", []string{"*"}},
+	{false, "my.registry.tld/group/subgroup/ruby:3.3", []string{"*"}},
 	{false, "library/ruby", []string{"*/*:*"}},
 	{false, "my.registry.tld/group/subgroup/ruby", []string{"my.registry.tld/*/*"}},
-	{false, "my.registry.tld/group/subgroup/ruby:2.7", []string{"my.registry.tld/*/*:*"}},
+	{false, "my.registry.tld/group/subgroup/ruby:3.3", []string{"my.registry.tld/*/*:*"}},
 	{false, "library/ruby", []string{"**/*:*"}},
 }
 
@@ -213,7 +216,15 @@ func TestIsInAllowedPrivilegedImages(t *testing.T) {
 }
 
 func executorWithMockClient(c *docker.MockClient) *executor {
-	e := &executor{dockerConn: &dockerConnection{Client: c}}
+	mockConnector := func(ctx context.Context, options common.ExecutorPrepareOptions, e *executor) error {
+		e.dockerConn = &dockerConnection{Client: c}
+		e.info = system.Info{OSType: helperimage.OSTypeLinux}
+		return nil
+	}
+	e := &executor{
+		dockerConnector: mockConnector,
+	}
+
 	e.Context = context.Background()
 	e.Build = new(common.Build)
 	return e
@@ -225,8 +236,8 @@ func TestHelperImageWithVariable(t *testing.T) {
 
 	runnerImageTag := "gitlab/gitlab-runner:" + common.AppVersion.Revision
 
-	p.On("GetDockerImage", runnerImageTag, common.ImageDockerOptions{}, []common.DockerPullPolicy(nil)).
-		Return(&types.ImageInspect{ID: "helper-image"}, nil).
+	p.On("GetDockerImage", runnerImageTag, spec.ImageDockerOptions{}, []common.DockerPullPolicy(nil)).
+		Return(&image.InspectResponse{ID: "helper-image"}, nil).
 		Once()
 
 	e := executorWithMockClient(c)
@@ -302,7 +313,7 @@ func TestPrepareBuildsDir(t *testing.T) {
 			}
 
 			build := &common.Build{}
-			build.Variables = common.JobVariables{}
+			build.Variables = spec.Variables{}
 
 			options := common.ExecutorPrepareOptions{
 				Config: &c,
@@ -399,11 +410,11 @@ func getExecutorForVolumesTests(t *testing.T, test volumesTestCase) *executor {
 		Build: &common.Build{
 			ProjectRunnerID: 0,
 			Runner:          &c,
-			JobResponse: common.JobResponse{
-				JobInfo: common.JobInfo{
+			Job: spec.Job{
+				JobInfo: spec.JobInfo{
 					ProjectID: 0,
 				},
-				GitInfo: common.GitInfo{
+				GitInfo: spec.GitInfo{
 					RepoURL: "https://gitlab.example.com/group/project.git",
 				},
 			},
@@ -419,7 +430,7 @@ func getExecutorForVolumesTests(t *testing.T, test volumesTestCase) *executor {
 		OSType: helperimage.OSTypeLinux,
 	}
 
-	e.Build.Variables = append(e.Build.Variables, common.JobVariable{
+	e.Build.Variables = append(e.Build.Variables, spec.Variable{
 		Key:   "GIT_STRATEGY",
 		Value: test.gitStrategy,
 	})
@@ -470,26 +481,6 @@ func TestCreateVolumes(t *testing.T) {
 			volumesManagerAssertions: func(vm *volumes.MockManager) {
 				vm.On("Create", mock.Anything, "/volume").
 					Return(nil).
-					Once()
-			},
-			createVolumeManager: true,
-		},
-		"volumes defined, empty buildsDir, clone strategy, cache containers disabled error on user volume": {
-			volumes:     []string{"/volume"},
-			gitStrategy: "clone",
-			volumesManagerAssertions: func(vm *volumes.MockManager) {
-				vm.On("Create", mock.Anything, "/volume").
-					Return(volumes.ErrCacheVolumesDisabled).
-					Once()
-			},
-			createVolumeManager: true,
-		},
-		"volumes defined, empty buildsDir, clone strategy, cache containers disabled wrapped error on user volume": {
-			volumes:     []string{"/volume"},
-			gitStrategy: "clone",
-			volumesManagerAssertions: func(vm *volumes.MockManager) {
-				vm.On("Create", mock.Anything, "/volume").
-					Return(fmt.Errorf("wrap: %w", volumes.ErrCacheVolumesDisabled)).
 					Once()
 			},
 			createVolumeManager: true,
@@ -660,45 +651,6 @@ func TestCreateBuildVolume(t *testing.T) {
 			createVolumeManager: true,
 			expectedError:       errors.New("test-error"),
 		},
-		"git strategy fetch, non-empty buildsDir, cache volumes disabled": {
-			gitStrategy: "fetch",
-			buildsDir:   "/builds",
-			volumesManagerAssertions: func(vm *volumes.MockManager) {
-				vm.On("Create", mock.Anything, "/builds").
-					Return(volumes.ErrCacheVolumesDisabled).
-					Once()
-				vm.On("CreateTemporary", mock.Anything, "/builds").
-					Return(nil).
-					Once()
-			},
-			createVolumeManager: true,
-		},
-		"git strategy fetch, non-empty buildsDir, cache volumes disabled wrapped error": {
-			gitStrategy: "fetch",
-			buildsDir:   "/builds",
-			volumesManagerAssertions: func(vm *volumes.MockManager) {
-				vm.On("Create", mock.Anything, "/builds").
-					Return(fmt.Errorf("wrap: %w", volumes.ErrCacheVolumesDisabled)).
-					Once()
-				vm.On("CreateTemporary", mock.Anything, "/builds").
-					Return(nil).
-					Once()
-			},
-			createVolumeManager: true,
-		},
-		"git strategy fetch, non-empty buildsDir, cache volumes disabled, duplicated error": {
-			gitStrategy: "fetch",
-			buildsDir:   "/builds",
-			volumesManagerAssertions: func(vm *volumes.MockManager) {
-				vm.On("Create", mock.Anything, "/builds").
-					Return(volumes.ErrCacheVolumesDisabled).
-					Once()
-				vm.On("CreateTemporary", mock.Anything, "/builds").
-					Return(volumes.NewErrVolumeAlreadyDefined("/builds")).
-					Once()
-			},
-			createVolumeManager: true,
-		},
 	}
 
 	for testName, test := range tests {
@@ -712,7 +664,7 @@ func TestCreateBuildVolume(t *testing.T) {
 
 func TestCreateDependencies(t *testing.T) {
 	const containerID = "container-ID"
-	containerNameRegex, err := regexp.Compile("runner-abcdef12-project-0-concurrent-0-[^-]+-alpine-0")
+	containerNameRegex, err := regexp.Compile("runner-abcdef123-project-0-concurrent-0-[^-]+-alpine-0")
 	require.NoError(t, err)
 
 	containerNameMatcher := mock.MatchedBy(containerNameRegex.MatchString)
@@ -722,7 +674,7 @@ func TestCreateDependencies(t *testing.T) {
 		buildsDir: "/builds",
 		volumes:   []string{"/volume"},
 		adjustConfiguration: func(e *executor) {
-			e.Build.Services = append(e.Build.Services, common.Image{
+			e.Build.Services = append(e.Build.Services, spec.Image{
 				Name: "alpine:latest",
 			})
 
@@ -755,7 +707,7 @@ func TestCreateDependencies(t *testing.T) {
 			})
 
 			c.On("ImageInspectWithRaw", mock.Anything, "alpine:latest").
-				Return(types.ImageInspect{}, nil, nil).
+				Return(image.InspectResponse{}, nil, nil).
 				Once()
 			c.On("NetworkList", mock.Anything, mock.Anything).
 				Return(nil, nil).
@@ -859,7 +811,7 @@ func prepareTestDockerConfiguration(
 	c, e := createExecutorForTestDockerConfiguration(t, dockerConfig, cce)
 
 	c.On("ImageInspectWithRaw", mock.Anything, expectedInspectImage).
-		Return(types.ImageInspect{ID: "123"}, []byte{}, nil).Twice()
+		Return(image.InspectResponse{ID: "123"}, []byte{}, nil).Twice()
 	c.On("ImagePullBlocking", mock.Anything, expectedPullImage, mock.Anything).
 		Return(nil).Once()
 	c.On("NetworkList", mock.Anything, mock.Anything).
@@ -877,7 +829,7 @@ func testDockerConfigurationWithJobContainer(
 ) {
 	c, e := prepareTestDockerConfiguration(t, dockerConfig, cce, "alpine", "alpine:latest")
 	c.On("ContainerInspect", mock.Anything, "abc").
-		Return(types.ContainerJSON{}, nil).Once()
+		Return(container.InspectResponse{}, nil).Once()
 
 	err := e.createVolumesManager()
 	require.NoError(t, err)
@@ -885,7 +837,7 @@ func testDockerConfigurationWithJobContainer(
 	err = e.createPullManager()
 	require.NoError(t, err)
 
-	imageConfig := common.Image{Name: "alpine"}
+	imageConfig := spec.Image{Name: "alpine"}
 	cfgTor := newDefaultContainerConfigurator(e, buildContainerType, imageConfig, []string{"/bin/sh"}, []string{})
 	_, err = e.createContainer(buildContainerType, imageConfig, []string{}, cfgTor)
 	assert.NoError(t, err, "Should create container without errors")
@@ -899,7 +851,7 @@ func testDockerConfigurationWithPredefinedContainer(
 	c, e := prepareTestDockerConfiguration(t, dockerConfig, cce, "alpine", "alpine:latest")
 
 	c.On("ContainerInspect", mock.Anything, "abc").
-		Return(types.ContainerJSON{}, nil).Once()
+		Return(container.InspectResponse{}, nil).Once()
 
 	err := e.createVolumesManager()
 	require.NoError(t, err)
@@ -907,7 +859,7 @@ func testDockerConfigurationWithPredefinedContainer(
 	err = e.createPullManager()
 	require.NoError(t, err)
 
-	imageConfig := common.Image{Name: "alpine"}
+	imageConfig := spec.Image{Name: "alpine"}
 	cfgTor := newDefaultContainerConfigurator(e, predefinedContainerType, imageConfig, []string{"/bin/sh"}, []string{})
 	_, err = e.createContainer(buildContainerType, imageConfig, []string{}, cfgTor)
 	assert.NoError(t, err, "Should create container without errors")
@@ -1010,19 +962,44 @@ func TestDockerIsolationWithIncorrectValue(t *testing.T) {
 	assert.Contains(t, err.Error(), `the isolation value "someIncorrectValue" is not valid`)
 }
 
-func TestDockerContainerConfigIncludesDockerLabels(t *testing.T) {
+func TestDockerServiceContainerConfigIncludesDockerLabels(t *testing.T) {
 	dockerConfig := &common.DockerConfig{
 		HelperImage:     "gitlab/gitlab-runner:${CI_RUNNER_REVISION}",
-		ContainerLabels: map[string]string{"dockerConfigLabel": "dockerConfigLabelValue"},
+		ContainerLabels: map[string]string{"my.custom.dockerConfigLabel": "dockerConfigLabelValue"},
 	}
 
 	cce := func(t *testing.T, config *container.Config, hostConfig *container.HostConfig, _ *network.NetworkingConfig) {
 	}
 	_, executor := createExecutorForTestDockerConfiguration(t, dockerConfig, cce)
 
-	containerConfig := executor.createServiceContainerConfig("service_name", "service_tag", "abc123def456", common.Image{Name: "alpine"})
+	containerConfig := executor.createServiceContainerConfig("postgres", "15-alpine", "abc123def456", spec.Image{Name: "postgres:15-alpine"})
 
-	assert.Equal(t, "dockerConfigLabelValue", containerConfig.Labels["com.gitlab.gitlab-runner.dockerConfigLabel"])
+	expectedLabels := map[string]string{
+		// default labels
+		"com.gitlab.gitlab-runner.job.before_sha":    "",
+		"com.gitlab.gitlab-runner.job.id":            "0",
+		"com.gitlab.gitlab-runner.job.ref":           "",
+		"com.gitlab.gitlab-runner.job.sha":           "",
+		"com.gitlab.gitlab-runner.job.timeout":       "2h0m0s",
+		"com.gitlab.gitlab-runner.job.url":           "/-/jobs/0",
+		"com.gitlab.gitlab-runner.managed":           "true",
+		"com.gitlab.gitlab-runner.pipeline.id":       "",
+		"com.gitlab.gitlab-runner.project.id":        "0",
+		"com.gitlab.gitlab-runner.project.runner_id": "0",
+		"com.gitlab.gitlab-runner.runner.id":         "",
+		"com.gitlab.gitlab-runner.runner.local_id":   "0",
+		"com.gitlab.gitlab-runner.runner.system_id":  "",
+		"com.gitlab.gitlab-runner.service":           "postgres",
+		"com.gitlab.gitlab-runner.service.version":   "15-alpine",
+		"com.gitlab.gitlab-runner.type":              "service",
+		// from user-defined config
+		"my.custom.dockerConfigLabel": "dockerConfigLabelValue",
+		// NOTE: this is only here for backwards-compatibility
+		// see https://gitlab.com/gitlab-org/gitlab-runner/-/issues/39048
+		"com.gitlab.gitlab-runner.my.custom.dockerConfigLabel": "dockerConfigLabelValue",
+	}
+
+	assert.Equal(t, expectedLabels, containerConfig.Labels)
 }
 
 func TestDockerMacAddress(t *testing.T) {
@@ -1037,6 +1014,43 @@ func TestDockerMacAddress(t *testing.T) {
 	}
 
 	testDockerConfigurationWithJobContainer(t, dockerConfig, cce)
+}
+
+func TestDockerBuildContainerNativeStepsRecoveryEnv(t *testing.T) {
+	if runtime.GOOS == helperimage.OSTypeWindows {
+		t.Skip("UseNativeSteps returns false on Windows")
+	}
+
+	dockerConfig := &common.DockerConfig{}
+
+	cce := func(t *testing.T, config *container.Config, _ *container.HostConfig, _ *network.NetworkingConfig) {
+		assert.Nil(t, config.Entrypoint, "image entrypoint must not be cleared")
+		require.GreaterOrEqual(t, len(config.Cmd), 3)
+		assert.EqualValues(t,
+			[]string{bootstrappedBinary, "steps", "serve"},
+			config.Cmd[:3])
+		expected, err := steps.EncodeRecoveryArgv(config.Cmd[1:])
+		require.NoError(t, err)
+		assert.Equal(t, []string{steps.RecoveryEnvVar + "=" + expected}, config.Env)
+	}
+
+	c, e := prepareTestDockerConfiguration(t, dockerConfig, cce, "alpine", "alpine:latest")
+	c.On("ContainerInspect", mock.Anything, "abc").
+		Return(container.InspectResponse{}, nil).Once()
+
+	e.Build.ExecutorFeatures.NativeStepsIntegration = true
+	e.Build.Variables = append(e.Build.Variables, spec.Variable{
+		Key:   featureflags.UseScriptToStepMigration,
+		Value: "true",
+	})
+
+	require.NoError(t, e.createVolumesManager())
+	require.NoError(t, e.createPullManager())
+
+	imageConfig := spec.Image{Name: "alpine"}
+	cfgTor := newDefaultContainerConfigurator(e, buildContainerType, imageConfig, []string{"/bin/sh"}, []string{})
+	_, err := e.createContainer(buildContainerType, imageConfig, []string{}, cfgTor)
+	require.NoError(t, err)
 }
 
 func TestDockerCgroupParentSetting(t *testing.T) {
@@ -1182,19 +1196,21 @@ func TestDockerContainerLabelsSetting(t *testing.T) {
 
 	cce := func(t *testing.T, config *container.Config, hostConfig *container.HostConfig, _ *network.NetworkingConfig) {
 		expected := map[string]string{
-			"com.gitlab.gitlab-runner.job.before_sha":  "",
-			"com.gitlab.gitlab-runner.job.id":          "0",
-			"com.gitlab.gitlab-runner.job.ref":         "",
-			"com.gitlab.gitlab-runner.job.sha":         "",
-			"com.gitlab.gitlab-runner.job.url":         "/-/jobs/0",
-			"com.gitlab.gitlab-runner.job.timeout":     "2h0m0s",
-			"com.gitlab.gitlab-runner.managed":         "true",
-			"com.gitlab.gitlab-runner.pipeline.id":     "",
-			"com.gitlab.gitlab-runner.project.id":      "0",
-			"com.gitlab.gitlab-runner.runner.id":       "",
-			"com.gitlab.gitlab-runner.runner.local_id": "0",
-			"com.gitlab.gitlab-runner.type":            "build",
-			"my.custom.label":                          "my.custom.value",
+			"com.gitlab.gitlab-runner.job.before_sha":    "",
+			"com.gitlab.gitlab-runner.job.id":            "0",
+			"com.gitlab.gitlab-runner.job.ref":           "",
+			"com.gitlab.gitlab-runner.job.sha":           "",
+			"com.gitlab.gitlab-runner.job.url":           "/-/jobs/0",
+			"com.gitlab.gitlab-runner.job.timeout":       "2h0m0s",
+			"com.gitlab.gitlab-runner.managed":           "true",
+			"com.gitlab.gitlab-runner.pipeline.id":       "",
+			"com.gitlab.gitlab-runner.project.id":        "0",
+			"com.gitlab.gitlab-runner.project.runner_id": "0",
+			"com.gitlab.gitlab-runner.runner.id":         "",
+			"com.gitlab.gitlab-runner.runner.local_id":   "0",
+			"com.gitlab.gitlab-runner.runner.system_id":  "",
+			"com.gitlab.gitlab-runner.type":              "build",
+			"my.custom.label":                            "my.custom.value",
 		}
 
 		assert.Equal(t, expected, config.Labels)
@@ -1831,7 +1847,7 @@ func TestDockerCreateNetwork(t *testing.T) {
 			err := e.createBuildNetwork()
 			assert.ErrorIs(t, err, test.expectedBuildError)
 
-			err = e.cleanupNetwork(context.Background())
+			err = e.cleanupNetwork(t.Context())
 			assert.ErrorIs(t, err, test.expectedCleanError)
 		})
 	}
@@ -1874,11 +1890,11 @@ func getExecutorForNetworksTests(t *testing.T, test networksTestCase) *executor 
 			Build: &common.Build{
 				ProjectRunnerID: 0,
 				Runner:          &c,
-				JobResponse: common.JobResponse{
-					JobInfo: common.JobInfo{
+				Job: spec.Job{
+					JobInfo: spec.JobInfo{
 						ProjectID: 0,
 					},
-					GitInfo: common.GitInfo{
+					GitInfo: spec.GitInfo{
 						RepoURL: "https://gitlab.example.com/group/project.git",
 					},
 				},
@@ -1895,8 +1911,8 @@ func getExecutorForNetworksTests(t *testing.T, test networksTestCase) *executor 
 		},
 	}
 
-	e.Context = context.Background()
-	e.Build.Variables = append(e.Build.Variables, common.JobVariable{
+	e.Context = t.Context()
+	e.Build.Variables = append(e.Build.Variables, spec.Variable{
 		Key:   featureflags.NetworkPerBuild,
 		Value: test.networkPerBuild,
 	})
@@ -2005,10 +2021,10 @@ func TestLocalHelperImage(t *testing.T) {
 	createFakePrebuiltImages(t, "x86_64")
 
 	tests := map[string]struct {
-		jobVariables     common.JobVariables
+		jobVariables     spec.Variables
 		config           helperimage.Config
 		clientAssertions func(*docker.MockClient)
-		expectedImage    *types.ImageInspect
+		expectedImage    *image.InspectResponse
 	}{
 		"docker import using registry.gitlab.com name": {
 			config: helperimage.Config{
@@ -2029,7 +2045,7 @@ func TestLocalHelperImage(t *testing.T) {
 					},
 				).Return(nil)
 
-				imageInspect := types.ImageInspect{
+				imageInspect := image.InspectResponse{
 					RepoTags: []string{
 						imageName("", ""),
 					},
@@ -2041,7 +2057,7 @@ func TestLocalHelperImage(t *testing.T) {
 					imageName("", ""),
 				).Return(imageInspect, []byte{}, nil)
 			},
-			expectedImage: &types.ImageInspect{
+			expectedImage: &image.InspectResponse{
 				RepoTags: []string{
 					imageName("", ""),
 				},
@@ -2081,7 +2097,7 @@ func TestLocalHelperImage(t *testing.T) {
 					"ImageInspectWithRaw",
 					mock.Anything,
 					mock.Anything,
-				).Return(types.ImageInspect{}, []byte{}, errors.New("error"))
+				).Return(image.InspectResponse{}, []byte{}, errors.New("error"))
 			},
 			expectedImage: nil,
 		},
@@ -2107,7 +2123,7 @@ func TestLocalHelperImage(t *testing.T) {
 					mock.Anything,
 				).Return(nil)
 
-				imageInspect := types.ImageInspect{
+				imageInspect := image.InspectResponse{
 					RepoTags: []string{
 						imageName("", "-pwsh"),
 					},
@@ -2119,7 +2135,7 @@ func TestLocalHelperImage(t *testing.T) {
 					imageName("", "-pwsh"),
 				).Return(imageInspect, []byte{}, nil)
 			},
-			expectedImage: &types.ImageInspect{
+			expectedImage: &image.InspectResponse{
 				RepoTags: []string{
 					imageName("", "-pwsh"),
 				},
@@ -2148,7 +2164,7 @@ func TestLocalHelperImage(t *testing.T) {
 					mock.Anything,
 				).Return(nil)
 
-				imageInspect := types.ImageInspect{
+				imageInspect := image.InspectResponse{
 					RepoTags: []string{
 						imageName("ubuntu-", "-pwsh"),
 					},
@@ -2160,7 +2176,7 @@ func TestLocalHelperImage(t *testing.T) {
 					imageName("ubuntu-", "-pwsh"),
 				).Return(imageInspect, []byte{}, nil)
 			},
-			expectedImage: &types.ImageInspect{
+			expectedImage: &image.InspectResponse{
 				RepoTags: []string{
 					imageName("ubuntu-", "-pwsh"),
 				},
@@ -2187,7 +2203,7 @@ func TestLocalHelperImage(t *testing.T) {
 					imageName("ubuntu-", ""),
 				).Return(nil)
 
-				imageInspect := types.ImageInspect{
+				imageInspect := image.InspectResponse{
 					RepoTags: []string{
 						imageName("ubuntu-", ""),
 					},
@@ -2199,7 +2215,7 @@ func TestLocalHelperImage(t *testing.T) {
 					imageName("ubuntu-", ""),
 				).Return(imageInspect, []byte{}, nil)
 			},
-			expectedImage: &types.ImageInspect{
+			expectedImage: &image.InspectResponse{
 				RepoTags: []string{
 					imageName("ubuntu-", ""),
 				},
@@ -2217,7 +2233,7 @@ func TestLocalHelperImage(t *testing.T) {
 			e := &executor{
 				AbstractExecutor: executors.AbstractExecutor{
 					Build: &common.Build{
-						JobResponse: common.JobResponse{
+						Job: spec.Job{
 							Variables: tt.jobVariables,
 						},
 						Runner: &common.RunnerConfig{},
@@ -2269,7 +2285,7 @@ func createFakePrebuiltImages(t *testing.T, architecture string) {
 }
 
 func TestGetUIDandGID(t *testing.T) {
-	ctx := context.Background()
+	ctx := t.Context()
 	testContainerID := "test-ID"
 	testImageSHA := "test-SHA"
 	testUID := 456
@@ -2328,9 +2344,9 @@ func TestExpandingDockerImageWithImagePullPolicyAlways(t *testing.T) {
 	dockerConfig := &common.DockerConfig{
 		Memory: "42m",
 	}
-	imageConfig := common.Image{
+	imageConfig := spec.Image{
 		Name:         "alpine",
-		PullPolicies: []common.DockerPullPolicy{common.PullPolicyAlways},
+		PullPolicies: []spec.PullPolicy{common.PullPolicyAlways},
 	}
 
 	cce := func(t *testing.T, config *container.Config, hostConfig *container.HostConfig, _ *network.NetworkingConfig) {
@@ -2340,7 +2356,7 @@ func TestExpandingDockerImageWithImagePullPolicyAlways(t *testing.T) {
 	c, e := prepareTestDockerConfiguration(t, dockerConfig, cce, "alpine", "alpine:latest")
 
 	c.On("ContainerInspect", mock.Anything, "abc").
-		Return(types.ContainerJSON{}, nil).Once()
+		Return(container.InspectResponse{}, nil).Once()
 
 	err := e.createVolumesManager()
 	require.NoError(t, err)
@@ -2357,9 +2373,9 @@ func TestExpandingDockerImageWithImagePullPolicyNever(t *testing.T) {
 	dockerConfig := &common.DockerConfig{
 		Memory: "42m",
 	}
-	imageConfig := common.Image{
+	imageConfig := spec.Image{
 		Name:         "alpine",
-		PullPolicies: []common.DockerPullPolicy{common.PullPolicyNever},
+		PullPolicies: []spec.PullPolicy{common.PullPolicyNever},
 	}
 
 	cce := func(t *testing.T, config *container.Config, hostConfig *container.HostConfig, _ *network.NetworkingConfig) {
@@ -2395,7 +2411,7 @@ func TestDockerImageWithVariablePlatform(t *testing.T) {
 		p := pull.NewMockManager(t)
 
 		// Ensure that the pull manager gets called with the expanded platform
-		p.On("GetDockerImage", mock.Anything, common.ImageDockerOptions{Platform: platform}, mock.Anything).
+		p.On("GetDockerImage", mock.Anything, spec.ImageDockerOptions{Platform: platform}, mock.Anything).
 			Return(nil, nil).
 			Once()
 
@@ -2404,16 +2420,17 @@ func TestDockerImageWithVariablePlatform(t *testing.T) {
 
 		e.Config.Docker = &common.DockerConfig{}
 
-		imageConfig := common.Image{
+		imageConfig := spec.Image{
 			Name: "alpine",
-			ExecutorOptions: common.ImageExecutorOptions{
-				Docker: common.ImageDockerOptions{
+			ExecutorOptions: spec.ImageExecutorOptions{
+				Docker: spec.ImageDockerOptions{
 					Platform: "${PLATFORM}",
 				},
 			},
+			PullPolicies: []spec.PullPolicy{common.PullPolicyAlways},
 		}
 
-		e.Build.Variables = append(e.Build.Variables, common.JobVariable{
+		e.Build.Variables = append(e.Build.Variables, spec.Variable{
 			Key:   "PLATFORM",
 			Value: platform,
 		})
@@ -2428,13 +2445,13 @@ func TestExpandingVolumeDestination(t *testing.T) {
 	executor := executorWithMockClient(dockerClient)
 
 	executor.Build = &common.Build{
-		JobResponse: common.JobResponse{
-			Variables: common.JobVariables{
-				common.JobVariable{Key: "JOB_VAR_1", Value: "1"},
-				common.JobVariable{Key: "JOB_VAR_2", Value: "2"},
-				common.JobVariable{Key: "COMBINED_VAR", Value: "${JOB_VAR_1}-${JOB_VAR_2}-3"},
+		Job: spec.Job{
+			Variables: spec.Variables{
+				spec.Variable{Key: "JOB_VAR_1", Value: "1"},
+				spec.Variable{Key: "JOB_VAR_2", Value: "2"},
+				spec.Variable{Key: "COMBINED_VAR", Value: "${JOB_VAR_1}-${JOB_VAR_2}-3"},
 			},
-			JobInfo: common.JobInfo{
+			JobInfo: spec.JobInfo{
 				ProjectID: 1234,
 			},
 		},
@@ -2442,6 +2459,7 @@ func TestExpandingVolumeDestination(t *testing.T) {
 			RunnerCredentials: common.RunnerCredentials{
 				Token: "theToken",
 			},
+			SystemID: "some-system-id",
 		},
 		ProjectRunnerID: 5678,
 	}
@@ -2462,17 +2480,38 @@ func TestExpandingVolumeDestination(t *testing.T) {
 		},
 	}
 
+	// We need to explicitly connect, as we don't run Prepare where this would usually happen.
+	// In this context, this is only used to create a connection based on the mock client, and slap that onto the executor
+	// struct for later use.
+	err := executor.dockerConnector.Connect(t.Context(), common.ExecutorPrepareOptions{}, executor)
+	assert.NoError(t, err, "connecting connector")
+
 	executor.volumeParser = parser.NewLinuxParser(executor.ExpandValue)
-	err := executor.createLabeler()
+	err = executor.createLabeler()
 	assert.NoError(t, err, "creating labeler")
 	err = executor.createVolumesManager()
 	assert.NoError(t, err, "creating volumes manager")
 
 	// for the cache volume we expect a volume creation call
 	expectedVolume := func(co volume.CreateOptions) bool {
-		// name build from config stuff & the md5sum of the (expanded) destination ("/new/cache/vol-1-2-3-foo")
-		assert.Equal(t, "runner-thetoken-project-1234-concurrent-5678-cache-bffb7fe32becf1f1e4d6c9604d09f9d7", co.Name)
-		return true
+		// name build from hashed runner/build stuff & the md5sum of the (expanded) destination ("/new/cache/vol-1-2-3-foo")
+		isExpected := assert.Equal(t, "runner-cb27ac1df55ad5c5857ef343b03639cf-cache-bffb7fe32becf1f1e4d6c9604d09f9d7", co.Name)
+
+		// check for some labels, specifically the ones that moved from the volume name to metadata
+		expectedLabels := map[string]string{
+			"com.gitlab.gitlab-runner.project.id":        "1234",
+			"com.gitlab.gitlab-runner.project.runner_id": "5678",
+			"com.gitlab.gitlab-runner.runner.id":         "theToken",
+			"com.gitlab.gitlab-runner.runner.system_id":  "some-system-id",
+		}
+		for expectedKey, expectedValue := range expectedLabels {
+			actualValue, exists := co.Labels[expectedKey]
+			isExpected = isExpected &&
+				assert.True(t, exists, "expected volume label %q, but got none", expectedKey) &&
+				assert.Equal(t, expectedValue, actualValue, "volume label %q", expectedKey)
+		}
+
+		return isExpected
 	}
 	dockerClient.On("VolumeCreate", mock.Anything, mock.MatchedBy(expectedVolume)).
 		Return(volume.Volume{}, nil).
@@ -2496,7 +2535,7 @@ func TestExpandingVolumeDestination(t *testing.T) {
 
 func TestDockerImageWithUser(t *testing.T) {
 	tests := map[string]struct {
-		jobUser          common.StringOrInt64
+		jobUser          spec.StringOrInt64
 		runnerUser, want string
 		allowedUsers     []string
 		wantErr          bool
@@ -2510,6 +2549,7 @@ func TestDockerImageWithUser(t *testing.T) {
 		"ok allowed users, runner user specified": {allowedUsers: []string{"baba"}, runnerUser: "baba", want: "baba"},
 		"ok allowed users, job user specified":    {allowedUsers: []string{"baba"}, jobUser: "baba", want: "baba"},
 		"ok allowed users, both specified":        {allowedUsers: []string{"baba"}, runnerUser: "baba", jobUser: "yaga", want: "baba"},
+		"ok allowed users, job user as variable":  {allowedUsers: []string{"baba"}, jobUser: "${TTUSER}", want: "baba"},
 
 		"bad allowed users, runner user specified": {allowedUsers: []string{"yaga"}, runnerUser: "baba", want: "", wantErr: true},
 		"bad allowed users, job user specified":    {allowedUsers: []string{"yaga"}, jobUser: "baba", want: "", wantErr: true},
@@ -2522,10 +2562,10 @@ func TestDockerImageWithUser(t *testing.T) {
 				User:         tt.runnerUser,
 				AllowedUsers: tt.allowedUsers,
 			}
-			imageConfig := common.Image{
+			imageConfig := spec.Image{
 				Name: "alpine",
-				ExecutorOptions: common.ImageExecutorOptions{
-					Docker: common.ImageDockerOptions{
+				ExecutorOptions: spec.ImageExecutorOptions{
+					Docker: spec.ImageDockerOptions{
 						User: tt.jobUser,
 					},
 				},
@@ -2537,7 +2577,7 @@ func TestDockerImageWithUser(t *testing.T) {
 
 			c, e := createExecutorForTestDockerConfiguration(t, dockerConfig, cce)
 			c.On("ImageInspectWithRaw", mock.Anything, mock.Anything).
-				Return(types.ImageInspect{ID: "123"}, []byte{}, nil).Maybe()
+				Return(image.InspectResponse{ID: "123"}, []byte{}, nil).Maybe()
 			c.On("ImagePullBlocking", mock.Anything, mock.Anything, mock.Anything).
 				Return(nil).Maybe()
 			c.On("NetworkList", mock.Anything, mock.Anything).
@@ -2545,7 +2585,12 @@ func TestDockerImageWithUser(t *testing.T) {
 			c.On("ContainerRemove", mock.Anything, mock.Anything, mock.Anything).
 				Return(nil).Maybe()
 			c.On("ContainerInspect", mock.Anything, "abc").
-				Return(types.ContainerJSON{}, nil).Maybe()
+				Return(container.InspectResponse{}, nil).Maybe()
+
+			e.Build.Variables = append(e.Build.Variables, spec.Variable{
+				Key:   "TTUSER",
+				Value: tt.want,
+			})
 
 			err := e.createVolumesManager()
 			require.NoError(t, err)
@@ -2564,24 +2609,131 @@ func TestDockerImageWithUser(t *testing.T) {
 	}
 }
 
-func TestCreateHostConfigForServiceHealthCheck(t *testing.T) {
-	tests := []string{"default", "user-defined"}
+func TestDockerConfigGetLogConfig(t *testing.T) {
+	tests := []struct {
+		name           string
+		logOptions     map[string]string
+		expectedConfig map[string]string
+		expectedError  string
+	}{
+		{
+			name: "empty log options",
+		},
+		{
+			name:           "with env option",
+			logOptions:     map[string]string{"env": "CI_JOB_ID,CI_JOB_NAME,CI_PROJECT_ID"},
+			expectedConfig: map[string]string{"env": "CI_JOB_ID,CI_JOB_NAME,CI_PROJECT_ID"},
+		},
+		{
+			name:           "with labels and env options",
+			logOptions:     map[string]string{"labels": "com.gitlab.gitlab-runner.job.id,com.gitlab.gitlab-runner.project.id", "env": "CI_JOB_ID,CI_JOB_NAME,CI_PROJECT_ID"},
+			expectedConfig: map[string]string{"labels": "com.gitlab.gitlab-runner.job.id,com.gitlab.gitlab-runner.project.id", "env": "CI_JOB_ID,CI_JOB_NAME,CI_PROJECT_ID"},
+		},
+		{
+			name:          "invalid key",
+			logOptions:    map[string]string{"foo": "bar"},
+			expectedError: `creating docker log configuration: invalid log options: only ["env" "labels"] are allowed, but found: ["foo"]`,
+		},
+	}
 
-	for _, tc := range tests {
-		t.Run("network "+tc, func(t *testing.T) {
-			e := &executor{
-				networkMode: container.NetworkMode(tc),
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			c := docker.NewMockClient(t)
+			if tt.expectedError == "" {
+				mockExecutorPrepareInteraction(t, c)
 			}
 
-			hostConfig := e.createHostConfigForServiceHealthCheck(&types.Container{Names: []string{"service-name"}})
+			e := executorWithMockClient(c)
+			build := &common.Build{
+				Runner: &common.RunnerConfig{
+					RunnerSettings: common.RunnerSettings{
+						Docker: &common.DockerConfig{
+							Image:      "some-image",
+							LogOptions: tt.logOptions,
+						},
+					},
+				},
+			}
 
-			if e.networkMode.UserDefined() != "" {
-				require.Empty(t, hostConfig.Links)
+			err := e.Prepare(common.ExecutorPrepareOptions{
+				Context:     t.Context(),
+				Build:       build,
+				BuildLogger: buildlogger.New(&common.Trace{Writer: io.Discard}, logrus.WithField("test", t.Name()), buildlogger.Options{}),
+				Config:      build.Runner,
+			})
+			if tt.expectedError != "" {
+				var buildErr *common.BuildError
+				assert.ErrorAs(t, err, &buildErr, "expected error to be a *common.BuildError")
+				assert.Equal(t, common.ConfigurationError, buildErr.FailureReason, "expected a configuration error")
+				assert.Equal(t, tt.expectedError, buildErr.Error())
+				return // when prepare fails, we can bail out
 			} else {
-				require.NotEmpty(t, hostConfig.Links)
+				require.NoError(t, err)
 			}
+
+			hasExpectedLogConfig := func(t *testing.T, hostConfig *container.HostConfig) {
+				t.Helper()
+				assert.Equal(t, "json-file", hostConfig.LogConfig.Type)
+				assert.Equal(t, tt.logOptions, hostConfig.LogConfig.Config)
+			}
+
+			t.Run("build container", func(t *testing.T) {
+				buildContainerHostConfig, err := e.createHostConfig(true, false)
+				assert.NoError(t, err, "creating build container's host config")
+				hasExpectedLogConfig(t, buildContainerHostConfig)
+			})
+
+			t.Run("service container", func(t *testing.T) {
+				serviceContainerHostConfig, err := e.createHostConfigForService(false, nil, nil)
+				assert.NoError(t, err, "creating service container's host config")
+				hasExpectedLogConfig(t, serviceContainerHostConfig)
+			})
 		})
 	}
+}
+
+// mockExecutorPrepareInteraction mocks out interactions the executor does with the docker client, so that Prepare can
+// succeed.
+func mockExecutorPrepareInteraction(t *testing.T, c *docker.MockClient) {
+	waitResponseCh := make(chan container.WaitResponse)
+	errCh := make(chan error)
+	tCtx := t.Context()
+
+	go func() {
+		for {
+			select {
+			case waitResponseCh <- container.WaitResponse{}: // noop, just send out
+			case errCh <- nil: // noop, just send out
+			case <-tCtx.Done():
+				return
+			}
+		}
+	}()
+
+	c.EXPECT().
+		ImageInspectWithRaw(mock.Anything, mock.Anything).
+		Return(image.InspectResponse{}, []byte{}, nil).
+		Once()
+	c.EXPECT().
+		VolumeCreate(mock.Anything, mock.Anything).
+		Return(volume.Volume{Name: ""}, nil).
+		Once()
+	c.EXPECT().
+		ContainerCreate(mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything).
+		Return(container.CreateResponse{}, nil).
+		Once()
+	c.EXPECT().
+		ContainerStart(mock.Anything, mock.Anything, mock.Anything).
+		Return(nil).
+		Once()
+	c.EXPECT().
+		ContainerWait(mock.Anything, mock.Anything, mock.Anything).
+		Return(waitResponseCh, errCh).
+		Once()
+	c.EXPECT().
+		ContainerRemove(mock.Anything, mock.Anything, mock.Anything).
+		Return(nil).
+		Once()
 }
 
 var _ executors.Environment = (*env)(nil)
@@ -2640,8 +2792,8 @@ func TestConnectEnvironment(t *testing.T) {
 	env := &env{}
 
 	build := &common.Build{
-		JobResponse: common.JobResponse{
-			Image: common.Image{
+		Job: spec.Job{
+			Image: spec.Image{
 				Name: "test",
 			},
 		},
@@ -2663,7 +2815,7 @@ func TestConnectEnvironment(t *testing.T) {
 			},
 		},
 		Build:   build,
-		Context: context.Background(),
+		Context: t.Context(),
 	})
 	require.ErrorIs(t, err, assert.AnError)
 	require.NotNil(t, env.client)
@@ -2704,35 +2856,71 @@ func TestTooManyServicesRequestedError(t *testing.T) {
 	})
 }
 
-func Test_createStepRunnerVolume(t *testing.T) {
+func Test_bootstrap(t *testing.T) {
 	type testCase struct {
-		setup         func(*volumes.MockManager, *common.Build) []string
+		setup         func(*volumes.MockManager, *docker.MockClient, *common.Build) []string
 		expectedBinds []string
 		wantStage     common.ExecutorStage
 	}
 	tests := map[string]map[string]testCase{
 		"linux": {
 			"native steps enabled": {
-				expectedBinds: []string{"/opt/step-runner"},
-				wantStage:     ExecutorStageCreatingStepRunnerVolume,
-				setup: func(vm *volumes.MockManager, b *common.Build) []string {
+				expectedBinds: []string{"/opt/gitlab-runner"},
+				wantStage:     ExecutorStageBootstrap,
+				setup: func(vm *volumes.MockManager, c *docker.MockClient, b *common.Build) []string {
 					binds := make([]string, 1)
-					b.JobResponse.Run = "blablabla"
-					b.Variables = append(b.Variables, common.JobVariable{
-						Key:   "FF_USE_NATIVE_STEPS",
-						Value: "true",
-					})
+					name := "blablabla"
+					b.Job.Run = []schema.Step{{Name: &name}}
 
-					vm.On("CreateTemporary", mock.Anything, "/opt/step-runner").
+					c.EXPECT().ImageInspectWithRaw(mock.Anything, mock.Anything).Return(image.InspectResponse{
+						ID: "helper-id",
+					}, nil, nil)
+					c.EXPECT().ContainerCreate(mock.Anything, &container.Config{
+						Image:           "helper-id",
+						Cmd:             []string{"gitlab-runner-helper", "steps", "bootstrap", bootstrappedBinary},
+						Tty:             false,
+						AttachStdin:     false,
+						AttachStdout:    true,
+						AttachStderr:    true,
+						OpenStdin:       false,
+						StdinOnce:       true,
+						NetworkDisabled: true,
+					}, mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return(container.CreateResponse{ID: "container-id"}, nil)
+
+					c.EXPECT().ContainerAttach(mock.Anything, "container-id", mock.Anything).Return(types.HijackedResponse{
+						Reader: bufio.NewReader(strings.NewReader("")),
+						Conn:   &net.UnixConn{},
+					}, nil)
+					c.EXPECT().ContainerRemove(mock.Anything, "container-id", mock.Anything).Return(nil)
+
+					bodyCh := make(chan container.WaitResponse, 1)
+					bodyCh <- container.WaitResponse{StatusCode: 0}
+					c.EXPECT().ContainerWait(mock.Anything, "container-id", container.WaitConditionNextExit).
+						Return((<-chan container.WaitResponse)(bodyCh), nil)
+
+					c.EXPECT().ContainerStart(mock.Anything, "container-id", mock.Anything).Return(nil)
+
+					vm.EXPECT().CreateTemporary(mock.Anything, "/opt/gitlab-runner").
 						Return(nil).
-						Run(func(args mock.Arguments) {
-							binds[0] = args.Get(1).(string)
+						Run(func(ctx context.Context, destination string) {
+							binds[0] = destination
 						}).
 						Once()
+					vm.EXPECT().Binds().Return(binds).Once()
+
 					return binds
 				},
 			},
-			"native steps not enabled": {},
+			"native steps not enabled": {
+				setup: func(vm *volumes.MockManager, c *docker.MockClient, b *common.Build) []string {
+					b.Variables = append(b.Variables, spec.Variable{
+						Key:   "FF_SCRIPT_TO_STEP_MIGRATION",
+						Value: "false",
+					})
+
+					return nil
+				},
+			},
 		},
 		"windows": {
 			"native steps enabled":     {},
@@ -2742,13 +2930,21 @@ func Test_createStepRunnerVolume(t *testing.T) {
 
 	for name, tt := range tests[runtime.GOOS] {
 		t.Run(name, func(t *testing.T) {
+			c := docker.NewMockClient(t)
 			vm := volumes.NewMockManager(t)
 			e := executor{
 				volumesManager: vm,
+				dockerConn:     &dockerConnection{Client: c},
 				AbstractExecutor: executors.AbstractExecutor{
+					Context: t.Context(),
 					Build: &common.Build{
 						ExecutorFeatures: common.FeaturesInfo{
 							NativeStepsIntegration: true,
+						},
+					},
+					Config: common.RunnerConfig{
+						RunnerSettings: common.RunnerSettings{
+							Docker: &common.DockerConfig{},
 						},
 					},
 				},
@@ -2756,16 +2952,463 @@ func Test_createStepRunnerVolume(t *testing.T) {
 
 			var binds []string
 			if tt.setup != nil {
-				binds = tt.setup(vm, e.Build)
+				binds = tt.setup(vm, c, e.Build)
 			}
 
-			assert.NoError(t, e.createStepRunnerVolume())
+			assert.NoError(t, e.bootstrap())
 			assert.Equal(t, tt.expectedBinds, binds)
 			assert.Equal(t, tt.wantStage, e.GetCurrentStage())
 		})
 	}
 }
 
-func init() {
-	auth.HomeDirectory = ""
+// TestDockerSlotCgroupSettings verifies that slot-based cgroup settings
+// are actually applied to container HostConfig when creating containers
+func TestDockerSlotCgroupSettings(t *testing.T) {
+	t.Run("Build container with slot cgroups enabled", func(t *testing.T) {
+		runnerConfig := &common.RunnerConfig{
+			RunnerSettings: common.RunnerSettings{
+				UseSlotCgroups:     true,
+				SlotCgroupTemplate: "runner/slot-${slot}",
+				Docker: &common.DockerConfig{
+					CgroupParent: "should-not-use-this",
+				},
+			},
+		}
+
+		// Verify HostConfig.CgroupParent is set to slot-based value
+		cce := func(t *testing.T, config *container.Config, hostConfig *container.HostConfig, _ *network.NetworkingConfig) {
+			assert.Equal(t, "runner/slot-5", hostConfig.CgroupParent, "HostConfig.CgroupParent should be set to slot-based value")
+		}
+
+		testDockerConfigurationWithSlotCgroups(t, runnerConfig, &mockAutoscalerExecutorData{slot: 5}, cce)
+	})
+
+	t.Run("Build container with slot cgroups enabled using default template", func(t *testing.T) {
+		runnerConfig := &common.RunnerConfig{
+			RunnerSettings: common.RunnerSettings{
+				UseSlotCgroups: true,
+				Docker: &common.DockerConfig{
+					CgroupParent: "fallback-cgroup",
+				},
+			},
+		}
+
+		cce := func(t *testing.T, config *container.Config, hostConfig *container.HostConfig, _ *network.NetworkingConfig) {
+			assert.Equal(t, "gitlab-runner/slot-10", hostConfig.CgroupParent, "HostConfig.CgroupParent should use default template")
+		}
+
+		testDockerConfigurationWithSlotCgroups(t, runnerConfig, &mockAutoscalerExecutorData{slot: 10}, cce)
+	})
+
+	t.Run("Build container with slot cgroups disabled", func(t *testing.T) {
+		runnerConfig := &common.RunnerConfig{
+			RunnerSettings: common.RunnerSettings{
+				UseSlotCgroups: false,
+				Docker: &common.DockerConfig{
+					CgroupParent: "static-build-cgroup",
+				},
+			},
+		}
+
+		cce := func(t *testing.T, config *container.Config, hostConfig *container.HostConfig, _ *network.NetworkingConfig) {
+			assert.Equal(t, "static-build-cgroup", hostConfig.CgroupParent, "HostConfig.CgroupParent should use static value when slot cgroups disabled")
+		}
+
+		testDockerConfigurationWithSlotCgroups(t, runnerConfig, &mockAutoscalerExecutorData{slot: 5}, cce)
+	})
+
+	t.Run("Build container with slot cgroups enabled but no slot available", func(t *testing.T) {
+		runnerConfig := &common.RunnerConfig{
+			RunnerSettings: common.RunnerSettings{
+				UseSlotCgroups: true,
+				Docker: &common.DockerConfig{
+					CgroupParent: "fallback-build-cgroup",
+				},
+			},
+		}
+
+		cce := func(t *testing.T, config *container.Config, hostConfig *container.HostConfig, _ *network.NetworkingConfig) {
+			assert.Equal(t, "fallback-build-cgroup", hostConfig.CgroupParent, "HostConfig.CgroupParent should fallback when no slot available")
+		}
+
+		testDockerConfigurationWithSlotCgroups(t, runnerConfig, nil, cce)
+	})
+
+	t.Run("Service container with slot cgroups enabled", func(t *testing.T) {
+		runnerConfig := &common.RunnerConfig{
+			RunnerSettings: common.RunnerSettings{
+				UseSlotCgroups: true,
+				Docker: &common.DockerConfig{
+					ServiceCgroupParent:       "should-not-use-this",
+					ServiceSlotCgroupTemplate: "runner/service-${slot}",
+				},
+			},
+		}
+
+		testDockerServiceContainerCgroup(t, runnerConfig, &mockAutoscalerExecutorData{slot: 7}, "runner/service-7")
+	})
+
+	t.Run("Service container with slot cgroups enabled using default template", func(t *testing.T) {
+		runnerConfig := &common.RunnerConfig{
+			RunnerSettings: common.RunnerSettings{
+				UseSlotCgroups: true,
+				Docker: &common.DockerConfig{
+					ServiceCgroupParent: "fallback-service",
+				},
+			},
+		}
+
+		testDockerServiceContainerCgroup(t, runnerConfig, &mockAutoscalerExecutorData{slot: 3}, "gitlab-runner/slot-3")
+	})
+
+	t.Run("Service container with slot cgroups disabled", func(t *testing.T) {
+		runnerConfig := &common.RunnerConfig{
+			RunnerSettings: common.RunnerSettings{
+				UseSlotCgroups: false,
+				Docker: &common.DockerConfig{
+					ServiceCgroupParent: "static-service-cgroup",
+				},
+			},
+		}
+
+		testDockerServiceContainerCgroup(t, runnerConfig, &mockAutoscalerExecutorData{slot: 5}, "static-service-cgroup")
+	})
+
+	t.Run("Service container with slot cgroups enabled but no slot available", func(t *testing.T) {
+		runnerConfig := &common.RunnerConfig{
+			RunnerSettings: common.RunnerSettings{
+				UseSlotCgroups: true,
+				Docker: &common.DockerConfig{
+					ServiceCgroupParent: "fallback-service-cgroup",
+				},
+			},
+		}
+
+		testDockerServiceContainerCgroup(t, runnerConfig, nil, "fallback-service-cgroup")
+	})
+}
+
+// Mock ExecutorData for testing slot functionality
+type mockAutoscalerExecutorData struct {
+	slot int
+}
+
+func (m *mockAutoscalerExecutorData) AcquisitionSlot() int {
+	return m.slot
+}
+
+// testDockerConfigurationWithSlotCgroups tests that build containers are created with slot-based cgroups
+func testDockerConfigurationWithSlotCgroups(
+	t *testing.T,
+	runnerConfig *common.RunnerConfig,
+	executorData interface{},
+	cce containerConfigExpectations,
+) {
+	c, e := prepareTestDockerConfiguration(t, runnerConfig.Docker, cce, "alpine", "alpine:latest")
+	c.On("ContainerInspect", mock.Anything, "abc").
+		Return(container.InspectResponse{}, nil).Once()
+
+	// Set the executor data for slot testing
+	e.Build.ExecutorData = executorData
+	// Set the runner config for slot testing
+	e.Config = *runnerConfig
+
+	err := e.createVolumesManager()
+	require.NoError(t, err)
+
+	err = e.createPullManager()
+	require.NoError(t, err)
+
+	imageConfig := spec.Image{Name: "alpine"}
+	cfgTor := newDefaultContainerConfigurator(e, buildContainerType, imageConfig, []string{"/bin/sh"}, []string{})
+	_, err = e.createContainer(buildContainerType, imageConfig, []string{}, cfgTor)
+	assert.NoError(t, err, "Should create container without errors")
+}
+
+// testDockerServiceContainerCgroup tests that service containers are created with the expected cgroup parent
+func testDockerServiceContainerCgroup(
+	t *testing.T,
+	runnerConfig *common.RunnerConfig,
+	executorData interface{},
+	expectedCgroup string,
+) {
+	// Create mock docker client
+	c := docker.NewMockClient(t)
+
+	// Create mock volumes manager
+	vm := volumes.NewMockManager(t)
+	vm.On("Binds").Return([]string{})
+
+	e := new(executor)
+	e.dockerConn = &dockerConnection{Client: c}
+	e.Config = *runnerConfig
+	e.Build = &common.Build{
+		ExecutorData: executorData,
+	}
+	e.volumesManager = vm
+
+	// Call createHostConfigForService and verify the cgroup is set correctly
+	hostConfig, err := e.createHostConfigForService(false, nil, nil)
+	require.NoError(t, err)
+	assert.Equal(t, expectedCgroup, hostConfig.CgroupParent, "Service container HostConfig.CgroupParent should be set correctly")
+}
+
+func TestPrepareContainerEnvVariables(t *testing.T) {
+	test.SkipIfGitLabCIOn(t, test.OSWindows)
+
+	tests := map[string]struct {
+		featureFlagEnabled       bool
+		jobVariables             spec.Variables
+		expectedVarNames         []string
+		shouldHaveRunnerVarNames bool
+	}{
+		"feature flag disabled returns variables  unchanged": {
+			featureFlagEnabled: false,
+			jobVariables: spec.Variables{
+				{Key: "VAR1", Value: "value1"},
+				{Key: "VAR2", Value: "value2"},
+			},
+			shouldHaveRunnerVarNames: false,
+		},
+		"feature flag enabled compresses variable names": {
+			featureFlagEnabled: true,
+			jobVariables: spec.Variables{
+				{Key: "VAR1", Value: "value1"},
+				{Key: "VAR2", Value: "value2"},
+				{Key: "VAR3", Value: "value3"},
+			},
+			expectedVarNames:         []string{"VAR1", "VAR2", "VAR3"},
+			shouldHaveRunnerVarNames: true,
+		},
+		"feature flag enabled with empty variables": {
+			featureFlagEnabled:       true,
+			jobVariables:             spec.Variables{},
+			shouldHaveRunnerVarNames: true,
+		},
+		"feature flag enabled with many variables": {
+			featureFlagEnabled: true,
+			jobVariables: spec.Variables{
+				{Key: "LONG_VARIABLE_NAME_1", Value: "value1"},
+				{Key: "LONG_VARIABLE_NAME_2", Value: "value2"},
+				{Key: "LONG_VARIABLE_NAME_3", Value: "value3"},
+			},
+			expectedVarNames:         []string{"LONG_VARIABLE_NAME_1", "LONG_VARIABLE_NAME_2", "LONG_VARIABLE_NAME_3"},
+			shouldHaveRunnerVarNames: true,
+		},
+	}
+
+	for testName, test := range tests {
+		t.Run(testName, func(t *testing.T) {
+			e := &executor{
+				AbstractExecutor: executors.AbstractExecutor{
+					Build: &common.Build{
+						Job: spec.Job{
+							Variables: test.jobVariables,
+						},
+					},
+				},
+			}
+
+			// Set the feature flag
+			if test.featureFlagEnabled {
+				e.Build.ExecutorFeatures.NativeStepsIntegration = test.featureFlagEnabled
+				e.Build.Variables = append(e.Build.Variables, spec.Variable{
+					Key:   featureflags.UseScriptToStepMigration,
+					Value: "true",
+				})
+			}
+
+			result, err := e.prepareContainerEnvVariables()
+
+			require.NoError(t, err)
+			require.NotNil(t, result)
+
+			require.Equal(t, test.shouldHaveRunnerVarNames, checkVariable(result, runnerJobVarsNames))
+		})
+	}
+}
+
+func checkVariable(vars spec.Variables, key string) bool {
+	for i := range vars {
+		if vars[i].Key == key {
+			return true
+		}
+	}
+	return false
+}
+
+func TestRemoveContainerVolumeKeep(t *testing.T) {
+	tests := []struct {
+		name                  string
+		volumeKeep            bool
+		expectedRemoveVolumes bool
+	}{
+		{
+			name:                  "VolumeKeep=false removes volumes",
+			volumeKeep:            false,
+			expectedRemoveVolumes: true,
+		},
+		{
+			name:                  "VolumeKeep=true preserves volumes",
+			volumeKeep:            true,
+			expectedRemoveVolumes: false,
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			c := docker.NewMockClient(t)
+
+			e := &executor{}
+			e.dockerConn = &dockerConnection{Client: c}
+			e.Config.Docker = &common.DockerConfig{VolumeKeep: tc.volumeKeep}
+			e.BuildLogger = buildlogger.New(nil, logrus.WithFields(logrus.Fields{}), buildlogger.Options{})
+
+			c.On("NetworkList", mock.Anything, mock.Anything).
+				Return([]network.Summary{}, nil).Once()
+
+			expectedOptions := container.RemoveOptions{
+				RemoveVolumes: tc.expectedRemoveVolumes,
+				Force:         true,
+			}
+			c.On("ContainerRemove", mock.Anything, "test-container-id", expectedOptions).
+				Return(nil).Once()
+
+			err := e.removeContainer(t.Context(), "test-container-id")
+			assert.NoError(t, err)
+		})
+	}
+}
+
+func TestProcessSecurityOpt(t *testing.T) {
+	// Create a temporary seccomp profile file
+	seccompProfile := `{"defaultAction":"SCMP_ACT_ERRNO"}`
+	seccompProfilePath := filepath.Join(t.TempDir(), "seccomp-profile.json")
+	require.NoError(t, os.WriteFile(seccompProfilePath, []byte(seccompProfile), 0644))
+
+	tests := map[string]struct {
+		securityOpts  []string
+		expectedOpts  []string
+		expectedError string
+	}{
+		"empty security opts": {
+			securityOpts: []string{},
+			expectedOpts: []string{},
+		},
+		"nil security opts": {
+			securityOpts: nil,
+			expectedOpts: nil,
+		},
+		"non-seccomp options pass through": {
+			securityOpts: []string{"apparmor=unconfined", "no-new-privileges"},
+			expectedOpts: []string{"apparmor=unconfined", "no-new-privileges"},
+		},
+		"seccomp=unconfined passes through": {
+			securityOpts: []string{"seccomp=unconfined"},
+			expectedOpts: []string{"seccomp=unconfined"},
+		},
+		"seccomp=builtin passes through": {
+			securityOpts: []string{"seccomp=builtin"},
+			expectedOpts: []string{"seccomp=builtin"},
+		},
+		"bare seccomp without value passes through": {
+			securityOpts: []string{"seccomp"},
+			expectedOpts: []string{"seccomp"},
+		},
+		"inline seccomp JSON passes through": {
+			securityOpts: []string{`seccomp={"defaultAction":"SCMP_ACT_ERRNO"}`},
+			expectedOpts: []string{`seccomp={"defaultAction":"SCMP_ACT_ERRNO"}`},
+		},
+		"seccomp profile path is loaded": {
+			securityOpts: []string{fmt.Sprintf("seccomp=%s", seccompProfilePath)},
+			expectedOpts: []string{fmt.Sprintf("seccomp=%s", seccompProfile)},
+		},
+		"mixed security options": {
+			securityOpts: []string{
+				"apparmor=unconfined",
+				fmt.Sprintf("seccomp=%s", seccompProfilePath),
+				"no-new-privileges",
+			},
+			expectedOpts: []string{
+				"apparmor=unconfined",
+				fmt.Sprintf("seccomp=%s", seccompProfile),
+				"no-new-privileges",
+			},
+		},
+		"non-existent file returns error": {
+			securityOpts:  []string{"seccomp=/nonexistent/profile.json"},
+			expectedError: "failed to read seccomp profile from /nonexistent/profile.json",
+		},
+	}
+
+	for testName, tt := range tests {
+		t.Run(testName, func(t *testing.T) {
+			logger, _ := logrustest.NewNullLogger()
+			e := &executor{
+				AbstractExecutor: executors.AbstractExecutor{
+					BuildLogger: buildlogger.New(nil, logger.WithField("test", t.Name()), buildlogger.Options{}),
+				},
+			}
+
+			result, err := e.processSecurityOpt(tt.securityOpts)
+
+			if tt.expectedError != "" {
+				assert.Error(t, err)
+				assert.Contains(t, err.Error(), tt.expectedError)
+				return
+			}
+
+			require.NoError(t, err)
+			assert.Equal(t, tt.expectedOpts, result)
+		})
+	}
+}
+
+func TestDockerSecurityOptSetting(t *testing.T) {
+	// Create a temporary seccomp profile file
+	seccompProfile := `{"defaultAction":"SCMP_ACT_ERRNO"}`
+	seccompProfilePath := filepath.Join(t.TempDir(), "seccomp-profile.json")
+	require.NoError(t, os.WriteFile(seccompProfilePath, []byte(seccompProfile), 0644))
+
+	dockerConfig := &common.DockerConfig{
+		SecurityOpt: []string{
+			fmt.Sprintf("seccomp=%s", seccompProfilePath),
+			"apparmor=unconfined",
+		},
+	}
+
+	cce := func(t *testing.T, config *container.Config, hostConfig *container.HostConfig, _ *network.NetworkingConfig) {
+		expected := []string{
+			fmt.Sprintf("seccomp=%s", seccompProfile),
+			"apparmor=unconfined",
+		}
+		assert.Equal(t, expected, hostConfig.SecurityOpt)
+	}
+
+	testDockerConfigurationWithJobContainer(t, dockerConfig, cce)
+}
+
+func TestDockerServicesSecurityOptSetting(t *testing.T) {
+	// Create a temporary seccomp profile file
+	seccompProfile := `{"defaultAction":"SCMP_ACT_ERRNO"}`
+	seccompProfilePath := filepath.Join(t.TempDir(), "seccomp-profile.json")
+	require.NoError(t, os.WriteFile(seccompProfilePath, []byte(seccompProfile), 0644))
+
+	dockerConfig := &common.DockerConfig{
+		ServicesSecurityOpt: []string{
+			fmt.Sprintf("seccomp=%s", seccompProfilePath),
+			"apparmor=unconfined",
+		},
+	}
+
+	cce := func(t *testing.T, config *container.Config, hostConfig *container.HostConfig, _ *network.NetworkingConfig) {
+		expected := []string{
+			fmt.Sprintf("seccomp=%s", seccompProfile),
+			"apparmor=unconfined",
+		}
+		assert.Equal(t, expected, hostConfig.SecurityOpt)
+	}
+
+	testDockerConfigurationWithServiceContainer(t, dockerConfig, cce)
 }

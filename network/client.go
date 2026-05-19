@@ -16,10 +16,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"sync"
 	"time"
 
-	"github.com/jpillora/backoff"
 	"github.com/sirupsen/logrus"
 
 	"gitlab.com/gitlab-org/gitlab-runner/common"
@@ -46,30 +44,22 @@ var dialer = net.Dialer{
 	KeepAlive: 30 * time.Second,
 }
 
-const (
-	backOffMinDelay    = 100 * time.Millisecond
-	backOffMaxDelay    = 60 * time.Second
-	backOffDelayFactor = 2.0
-	backOffDelayJitter = true
-)
-
-type Option = func(c *client) error
+type option func(*client)
 
 type client struct {
 	http.Client
-	url              *url.URL
-	caFile           string
-	certFile         string
-	keyFile          string
-	caData           []byte
-	updateTime       time.Time
-	lastIdleRefresh  time.Time
-	lastUpdate       string
-	requestBackOffs  map[string]*backoff.Backoff
-	connectionMaxAge time.Duration
-	lock             sync.Mutex
-
-	requester requester
+	url               *url.URL
+	certDirectory     string
+	caFile            string
+	certFile          string
+	keyFile           string
+	caData            []byte
+	updateTime        time.Time
+	lastIdleRefresh   time.Time
+	lastUpdate        string
+	connectionMaxAge  time.Duration
+	requester         requester
+	httpClientOptions HttpClientOptions
 }
 
 type ResponseTLSData struct {
@@ -203,7 +193,7 @@ func (n *client) createTransport() {
 	n.addTLSAuth(&tlsConfig)
 
 	// create transport
-	n.Transport = &http.Transport{
+	transport := &http.Transport{
 		Proxy: http.ProxyFromEnvironment,
 		Dial: func(network, addr string) (net.Conn, error) {
 			logrus.Debugln("Dialing:", network, addr, "...")
@@ -217,40 +207,16 @@ func (n *client) createTransport() {
 		ResponseHeaderTimeout: 10 * time.Minute,
 	}
 	n.Timeout = common.DefaultNetworkClientTimeout
-}
 
-func (n *client) ensureBackoff(method, uri string) *backoff.Backoff {
-	n.lock.Lock()
-	defer n.lock.Unlock()
-
-	key := fmt.Sprintf("%s_%s", method, uri)
-	if n.requestBackOffs[key] == nil {
-		n.requestBackOffs[key] = &backoff.Backoff{
-			Min:    backOffMinDelay,
-			Max:    backOffMaxDelay,
-			Factor: backOffDelayFactor,
-			Jitter: backOffDelayJitter,
-		}
+	if n.httpClientOptions.Timeout != nil {
+		n.Timeout = *n.httpClientOptions.Timeout
 	}
 
-	return n.requestBackOffs[key]
-}
-
-func (n *client) backoffRequired(res *http.Response) bool {
-	if res.StatusCode == http.StatusTooManyRequests {
-		// StatusTooManyRequests is handled by the caller, to allow for early logging
-		return false
+	if n.httpClientOptions.ResponseHeaderTimeout != nil {
+		transport.ResponseHeaderTimeout = *n.httpClientOptions.ResponseHeaderTimeout
 	}
-	return res.StatusCode >= 400 && res.StatusCode < 600
-}
 
-func (n *client) checkBackoffRequest(req *http.Request, res *http.Response) {
-	backoffDelay := n.ensureBackoff(req.Method, req.RequestURI)
-	if n.backoffRequired(res) {
-		time.Sleep(backoffDelay.Duration())
-	} else {
-		backoffDelay.Reset()
-	}
+	n.Transport = transport
 }
 
 func (n *client) do(
@@ -262,22 +228,21 @@ func (n *client) do(
 ) (*http.Response, error) {
 	url, err := n.url.Parse(uri)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("parse URL %s: %w", uri, err)
 	}
 
 	var body io.ReadCloser
 	if bodyProvider != nil {
 		body, err = bodyProvider.GetReader()
 		if err != nil {
-			return nil, fmt.Errorf("couldn't get request body: %w", err)
+			return nil, fmt.Errorf("get reader: %w", err)
 		}
 		defer body.Close()
 	}
 
 	req, err := http.NewRequestWithContext(ctx, method, url.String(), body)
 	if err != nil {
-		err = fmt.Errorf("failed to create NewRequest: %w", err)
-		return nil, err
+		return nil, fmt.Errorf("create NewRequest: %w", err)
 	}
 
 	if bodyProvider != nil {
@@ -304,10 +269,8 @@ func (n *client) do(
 
 	res, err := n.requester.Do(req)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("execute request: %w", err)
 	}
-
-	n.checkBackoffRequest(req, res)
 
 	return res, nil
 }
@@ -400,7 +363,7 @@ func (n *client) doJSON(
 	if request != nil {
 		requestBody, err := json.Marshal(request)
 		if err != nil {
-			return -1, fmt.Sprintf("failed to marshal project object: %v", err), nil
+			return -1, fmt.Sprintf("marshal request object: %v", err), nil
 		}
 		bytesProvider = common.BytesProvider{Data: requestBody}
 	}
@@ -414,30 +377,29 @@ func (n *client) doJSON(
 
 	res, err := n.do(ctx, uri, method, bytesProvider, jsonMimeType, headers)
 	if err != nil {
-		return -1, err.Error(), nil
+		return -1, fmt.Errorf("execute JSON request: %w", err).Error(), nil
 	}
 	defer func() {
 		_, _ = io.Copy(io.Discard, res.Body)
 		_ = res.Body.Close()
 	}()
 
-	status := getMessageFromJSONResponse(res)
 	if res.StatusCode == statusCode && response != nil {
 		isApplicationJSON, err := isResponseApplicationJSON(res)
 		if !isApplicationJSON {
-			return -1, err.Error(), res
+			return -1, fmt.Errorf("response is not application/json: %w", err).Error(), res
 		}
 
 		d := json.NewDecoder(res.Body)
 		err = d.Decode(response)
 		if err != nil {
-			return -1, fmt.Sprintf("Error decoding json payload %v", err), res
+			return -1, fmt.Sprintf("decoding json payload %v", err), res
 		}
 	}
 
 	n.setLastUpdate(res.Header)
 
-	return res.StatusCode, status, res
+	return res.StatusCode, getMessageFromJSONResponse(res), res
 }
 
 func getMessageFromJSONResponse(res *http.Response) string {
@@ -456,10 +418,10 @@ func getMessageFromJSONResponse(res *http.Response) string {
 	return res.Status
 }
 
-func getMimeAndContentType(res *http.Response) (mimeType, contentType string, e error) {
+func getMimeAndContentType(res *http.Response) (mimeType, contentType string, err error) {
 	contentType = res.Header.Get(common.ContentType)
 
-	mimeType, _, err := mime.ParseMediaType(contentType)
+	mimeType, _, err = mime.ParseMediaType(contentType)
 	if err != nil {
 		return "", contentType, fmt.Errorf("parsing Content-Type: %w", err)
 	}
@@ -474,7 +436,7 @@ func decodeJSONResponse(res *http.Response) (string, error) {
 		return errResp.Error(), nil
 	}
 
-	return "", err
+	return "", fmt.Errorf("decode JSON response: %w", err)
 }
 
 func decodeXMLResponse(res *http.Response) (string, error) {
@@ -484,7 +446,7 @@ func decodeXMLResponse(res *http.Response) (string, error) {
 		return xmlResp.Error(), nil
 	}
 
-	return "", err
+	return "", fmt.Errorf("decode XML response: %w", err)
 }
 
 func getMessageFromJSONOrXMLResponse(res *http.Response) string {
@@ -553,7 +515,7 @@ func (n *client) buildCAChain(tls *tls.ConnectionState, resolveFullChain bool) (
 func isResponseApplicationJSON(res *http.Response) (result bool, err error) {
 	mimeType, contentType, err := getMimeAndContentType(res)
 	if err != nil {
-		return false, err
+		return false, fmt.Errorf("get MIME type: %w", err)
 	}
 
 	if mimeType != jsonMimeType {
@@ -569,27 +531,37 @@ func fixCIURL(url string) string {
 	return url
 }
 
-func (n *client) findCertificate(certificate *string, base string, name string) {
+func (n *client) findCertificate(certificate *string, name string) {
 	if *certificate != "" {
 		return
 	}
-	path := filepath.Join(base, name)
+	path := filepath.Join(n.certDirectory, name)
 	if _, err := os.Stat(path); err == nil {
 		*certificate = path
 	}
 }
 
-func WithMaxAge(connectionMaxAge time.Duration) Option {
-	return func(c *client) error {
+func withMaxAge(connectionMaxAge time.Duration) option {
+	return func(c *client) {
 		c.connectionMaxAge = connectionMaxAge
-		return nil
 	}
 }
 
-func newClient(requestCredentials requestCredentials, options ...Option) (*client, error) {
+func withCertificateDirectory(certDirectory string) option {
+	return func(c *client) {
+		c.certDirectory = certDirectory
+	}
+}
+func withHttpClientOptions(opts HttpClientOptions) option {
+	return func(c *client) {
+		c.httpClientOptions = opts
+	}
+}
+
+func newClient(requestCredentials requestCredentials, collector *APIRequestsCollector, options ...option) (*client, error) {
 	url, err := url.Parse(fixCIURL(requestCredentials.GetURL()) + "/api/v4/")
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("parse URL: %w", err)
 	}
 
 	if url.Scheme != "http" && url.Scheme != "https" {
@@ -597,26 +569,22 @@ func newClient(requestCredentials requestCredentials, options ...Option) (*clien
 	}
 
 	c := &client{
-		url:             url,
-		caFile:          requestCredentials.GetTLSCAFile(),
-		certFile:        requestCredentials.GetTLSCertFile(),
-		keyFile:         requestCredentials.GetTLSKeyFile(),
-		requestBackOffs: make(map[string]*backoff.Backoff),
+		url:      url,
+		caFile:   requestCredentials.GetTLSCAFile(),
+		certFile: requestCredentials.GetTLSCertFile(),
+		keyFile:  requestCredentials.GetTLSKeyFile(),
 	}
-	c.requester = newRateLimitRequester(&c.Client)
-
-	host := strings.Split(url.Host, ":")[0]
-	if CertificateDirectory != "" {
-		c.findCertificate(&c.caFile, CertificateDirectory, host+".crt")
-		c.findCertificate(&c.certFile, CertificateDirectory, host+".auth.crt")
-		c.findCertificate(&c.keyFile, CertificateDirectory, host+".auth.key")
-	}
+	c.requester = newRetryRequester(&c.Client, collector)
 
 	for _, o := range options {
-		err := o(c)
-		if err != nil {
-			return nil, err
-		}
+		o(c)
+	}
+
+	if c.certDirectory != "" {
+		host := strings.Split(url.Host, ":")[0]
+		c.findCertificate(&c.caFile, host+".crt")
+		c.findCertificate(&c.certFile, host+".auth.crt")
+		c.findCertificate(&c.keyFile, host+".auth.key")
 	}
 
 	return c, nil

@@ -1,4 +1,4 @@
-$goVersion = "1.24.3"
+$goVersion = "1.26.1"
 $gitVersion = "2.23.0"
 $powerShellCoreVersion = "7.1.1"
 $srcFolder = "C:\GitLab-Runner"

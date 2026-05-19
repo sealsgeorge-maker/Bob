@@ -16,11 +16,14 @@ import (
 
 	"gitlab.com/gitlab-org/gitlab-runner/commands/internal/configfile"
 	"gitlab.com/gitlab-org/gitlab-runner/common"
+	"gitlab.com/gitlab-org/gitlab-runner/common/spec"
+	"gitlab.com/gitlab-org/gitlab-runner/executors"
 )
 
 func init() {
 	s := common.MockShell{}
 	s.On("GetName").Return("script-shell")
+	s.On("IsDefault").Return(false).Maybe()
 	s.On("GenerateScript", mock.Anything, mock.Anything, mock.Anything).Return("script", nil)
 	common.RegisterShell(&s)
 }
@@ -112,21 +115,21 @@ func mockingExecutionStack(
 	mockNetwork := common.NewMockNetwork(t)
 
 	// Network
-	jobData := common.JobResponse{}
-	_, cancel := context.WithCancel(context.Background())
+	jobData := spec.Job{}
+	_, cancel := context.WithCancel(t.Context())
 	jobTrace := common.Trace{Writer: io.Discard}
 	jobTrace.SetCancelFunc(cancel)
 	jobTrace.SetAbortFunc(cancel)
 	mockNetwork.On("RequestJob", mock.Anything, mock.Anything, mock.Anything).Return(&jobData, true).Times(maxBuilds)
+	// Mock UpdateJob to return success for existing tests
+	mockNetwork.On("UpdateJob", mock.Anything, mock.Anything, mock.Anything).Return(common.UpdateJobResult{State: common.UpdateSucceeded}).Times(maxBuilds)
 	processJob := mockNetwork.On("ProcessJob", mock.Anything, mock.Anything).Return(&jobTrace, nil).Times(maxBuilds)
 	if job != nil {
 		processJob.Run(job)
 	}
 
 	// ExecutorProvider
-	p.On("CanCreate").Return(true).Once()
-	p.On("GetDefaultShell").Return("bash").Once()
-	p.On("GetFeatures", mock.Anything).Return(nil).Times(maxBuilds + 1)
+	p.On("GetFeatures", mock.Anything).Return(nil).Times(maxBuilds)
 
 	p.On("Create").Return(e).Times(maxBuilds)
 	p.On("Acquire", mock.Anything).Return(common.NewMockExecutorData(t), nil).Times(maxBuilds)
@@ -141,12 +144,91 @@ func mockingExecutionStack(
 	e.On("Shell").Return(&common.ShellScriptInfo{Shell: "script-shell"})
 	e.On("Run", mock.Anything).Return(nil)
 
-	common.RegisterExecutorProviderForTest(t, executorName, p)
-
 	single := newRunSingleCommand(executorName, mockNetwork)
+	single.executorProviders = executors.NewProviderRegistry(map[string]common.ExecutorProvider{executorName: p})
 	single.MaxBuilds = maxBuilds
 
 	t.Cleanup(cancel)
 
 	return single
+}
+
+func TestRunSingleCommand_processBuild_HandlesUpdateAbort(t *testing.T) {
+	runner := &common.RunnerConfig{
+		RunnerCredentials: common.RunnerCredentials{
+			Token: "test-token",
+		},
+	}
+
+	jobData := &spec.Job{
+		ID:    123,
+		Token: "job-token",
+	}
+
+	p := common.NewMockExecutorProvider(t)
+	network := common.NewMockNetwork(t)
+	mockTrace := common.NewMockJobTrace(t)
+	mockTrace.On("SetDebugModeEnabled", false).Return()
+	mockTrace.On("Finish").Return()
+
+	// Mock RequestJob to return a job
+	network.On("RequestJob", mock.Anything, *runner, mock.Anything).Return(jobData, true)
+	// Mock ProcessJob to return a trace
+	network.On("ProcessJob", *runner, mock.AnythingOfType("*common.JobCredentials")).Return(mockTrace, nil)
+	// Mock UpdateJob to return UpdateAbort
+	network.On("UpdateJob", *runner, mock.AnythingOfType("*common.JobCredentials"), mock.AnythingOfType("common.UpdateJobInfo")).
+		Return(common.UpdateJobResult{State: common.UpdateAbort})
+
+	cmd := &RunSingleCommand{
+		RunnerConfig: *runner,
+		network:      network,
+	}
+
+	err := cmd.processBuild(common.NewMockExecutorData(t), make(chan os.Signal), p)
+
+	// When UpdateJob returns UpdateAbort, processBuild should return nil (no error)
+	assert.Nil(t, err, "Should return no error when update is aborted")
+
+	network.AssertExpectations(t)
+	mockTrace.AssertExpectations(t)
+}
+
+func TestRunSingleCommand_processBuild_HandlesCancelRequested(t *testing.T) {
+	runner := &common.RunnerConfig{
+		RunnerCredentials: common.RunnerCredentials{
+			Token: "test-token",
+		},
+	}
+
+	jobData := &spec.Job{
+		ID:    123,
+		Token: "job-token",
+	}
+
+	p := common.NewMockExecutorProvider(t)
+	network := common.NewMockNetwork(t)
+	mockTrace := common.NewMockJobTrace(t)
+	mockTrace.On("SetDebugModeEnabled", false).Return()
+	mockTrace.On("Finish").Return()
+
+	// Mock RequestJob to return a job
+	network.On("RequestJob", mock.Anything, *runner, mock.Anything).Return(jobData, true)
+	// Mock ProcessJob to return a trace
+	network.On("ProcessJob", *runner, mock.AnythingOfType("*common.JobCredentials")).Return(mockTrace, nil)
+	// Mock UpdateJob to return success but with CancelRequested=true
+	network.On("UpdateJob", *runner, mock.AnythingOfType("*common.JobCredentials"), mock.AnythingOfType("common.UpdateJobInfo")).
+		Return(common.UpdateJobResult{State: common.UpdateSucceeded, CancelRequested: true})
+
+	cmd := &RunSingleCommand{
+		RunnerConfig: *runner,
+		network:      network,
+	}
+
+	err := cmd.processBuild(common.NewMockExecutorData(t), make(chan os.Signal), p)
+
+	// When UpdateJob has CancelRequested=true, processBuild should return nil (no error)
+	assert.Nil(t, err, "Should return no error when job is being canceled")
+
+	network.AssertExpectations(t)
+	mockTrace.AssertExpectations(t)
 }

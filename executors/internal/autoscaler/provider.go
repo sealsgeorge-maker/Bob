@@ -95,7 +95,7 @@ func New(ep common.ExecutorProvider, cfg Config) common.ExecutorProvider {
 
 func (p *provider) Init() {}
 
-func (p *provider) Shutdown(ctx context.Context) {
+func (p *provider) Shutdown(ctx context.Context, _ *common.Config) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 
@@ -135,7 +135,7 @@ func (p *provider) init(config *common.RunnerConfig) (taskscaler.Taskscaler, boo
 		return nil, false, fmt.Errorf("marshaling plugin config: %w", err)
 	}
 
-	logger := logger.New(config.RunnerCredentials.Log())
+	logger := logger.New(config.Log())
 
 	var store storage.Storage
 	if config.Autoscaler.StateStorage.Enabled {
@@ -208,10 +208,18 @@ func (p *provider) init(config *common.RunnerConfig) (taskscaler.Taskscaler, boo
 		taskscaler.WithMetricsCollector(tsMC),
 		taskscaler.WithFleetingMetricsCollector(flMC),
 		taskscaler.WithInstanceUpFunc(instanceReadyUp(shutdownCtx, config)),
-		taskscaler.WithUpdateInterval(time.Minute),
-		taskscaler.WithUpdateIntervalWhenExpecting(time.Second),
+		taskscaler.WithUpdateInterval(config.Autoscaler.UpdateInterval),
+		taskscaler.WithUpdateIntervalWhenExpecting(config.Autoscaler.UpdateIntervalWhenExpecting),
+		taskscaler.WithDeletionRetryInterval(config.Autoscaler.DeletionRetryInterval),
+		taskscaler.WithShutdownDeletionInterval(config.Autoscaler.ShutdownDeletionInterval),
+		taskscaler.WithShutdownDeletionRetries(config.Autoscaler.ShutdownDeletionRetries),
+		taskscaler.WithFailureThreshold(config.Autoscaler.FailureThreshold),
 		taskscaler.WithLogger(logger.Named("taskscaler")),
 		taskscaler.WithScaleThrottle(config.Autoscaler.ScaleThrottle.Limit, config.Autoscaler.ScaleThrottle.Burst),
+	}
+
+	if config.Autoscaler.ReservationThrottling == nil || *config.Autoscaler.ReservationThrottling {
+		options = append(options, taskscaler.WithReservationThrottling())
 	}
 
 	if config.IsFeatureFlagOn(featureflags.UseFleetingAcquireHeartbeats) {
@@ -220,14 +228,6 @@ func (p *provider) init(config *common.RunnerConfig) (taskscaler.Taskscaler, boo
 
 	if store != nil {
 		options = append(options, taskscaler.WithStorage(store))
-	}
-
-	if config.Autoscaler.UpdateInterval > 0 {
-		options = append(options, taskscaler.WithUpdateInterval(config.Autoscaler.UpdateInterval))
-	}
-
-	if config.Autoscaler.UpdateIntervalWhenExpecting > 0 {
-		options = append(options, taskscaler.WithUpdateIntervalWhenExpecting(config.Autoscaler.UpdateIntervalWhenExpecting))
 	}
 
 	if config.Autoscaler.DeleteInstancesOnShutdown {
@@ -315,6 +315,7 @@ func (p *provider) Release(config *common.RunnerConfig, data common.ExecutorData
 	if acqRef.acq != nil {
 		p.getRunnerTaskscaler(config).Release(acqRef.key)
 		logrus.WithField("key", acqRef.key).Trace("Released capacity...")
+
 		acqRef.acq = nil
 		return
 	}

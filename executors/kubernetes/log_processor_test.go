@@ -4,6 +4,7 @@ package kubernetes
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -19,7 +20,6 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
-	"golang.org/x/net/context"
 	"k8s.io/client-go/kubernetes"
 	restclient "k8s.io/client-go/rest"
 )
@@ -129,7 +129,7 @@ func TestKubernetesLogStreamProviderLogStream(t *testing.T) {
 	s.logPath = logPath
 	s.waitLogFileTimeout = waitFileTimeout
 
-	err := s.Stream(context.Background(), int64(offset), output)
+	err := s.Stream(t.Context(), int64(offset), output)
 	assert.ErrorIs(t, err, abortErr)
 }
 
@@ -141,7 +141,7 @@ func TestReadLogsBrokenReader(t *testing.T) {
 	proc.logger = logger
 
 	output := make(chan string)
-	err := proc.readLogs(context.Background(), newBrokenReader(new(brokenReaderError)), output)
+	err := proc.readLogs(t.Context(), newBrokenReader(new(brokenReaderError)), output)
 
 	assert.ErrorIs(t, err, new(brokenReaderError))
 }
@@ -163,7 +163,7 @@ func TestProcessedOffsetSet(t *testing.T) {
 		log{line: "line 1", offset: 10},
 		log{line: "line 1", offset: 20},
 	)
-	err := proc.readLogs(context.Background(), logs, ch)
+	err := proc.readLogs(t.Context(), logs, ch)
 	assert.NoError(t, err)
 	assert.Equal(t, int64(20), proc.logsOffset)
 }
@@ -232,7 +232,8 @@ func TestListenReadLines(t *testing.T) {
 	line2 := "line 2"
 	expectedLines := []string{line1 + "\n", line2 + "\n"}
 
-	ctx, cancel := context.WithCancel(context.Background())
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
 
 	mockLogStreamer := makeMockLogStreamer(t)
 
@@ -310,7 +311,8 @@ func newTestKubernetesLogProcessor(t *testing.T) *kubernetesLogProcessor {
 func TestListenCancelContext(t *testing.T) {
 	mockLogStreamer := makeMockLogStreamer(t)
 
-	ctx, _ := context.WithTimeout(context.Background(), 200*time.Millisecond)
+	ctx, cancel := context.WithTimeout(t.Context(), 200*time.Millisecond)
+	defer cancel()
 
 	mockLogStreamer.On("Stream", mock.Anything, mock.Anything, mock.Anything).
 		Run(func(mock.Arguments) {
@@ -335,7 +337,8 @@ func TestListenCancelContext(t *testing.T) {
 
 func TestAttachReconnectLogStream(t *testing.T) {
 	const expectedConnectCount = 5
-	ctx, cancel := context.WithCancel(context.Background())
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
 
 	mockLogStreamer := makeMockLogStreamer(t)
 
@@ -368,7 +371,8 @@ func TestAttachReconnectLogStream(t *testing.T) {
 
 func TestAttachReconnectReadLogs(t *testing.T) {
 	const expectedConnectCount = 5
-	ctx, cancel := context.WithCancel(context.Background())
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
 
 	mockLogStreamer := makeMockLogStreamer(t)
 
@@ -421,7 +425,8 @@ func drainProcessLogsChannels(ch <-chan string, errCh <-chan error) error {
 }
 
 func TestAttachCorrectOffset(t *testing.T) {
-	ctx, cancel := context.WithCancel(context.Background())
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
 
 	mockLogStreamer := makeMockLogStreamer(t)
 
@@ -498,7 +503,7 @@ func TestScanHandlesStreamError(t *testing.T) {
 
 	for tn, tt := range tests {
 		t.Run(tn, func(t *testing.T) {
-			ctx, cancel := context.WithCancel(context.Background())
+			ctx, cancel := context.WithCancel(t.Context())
 			defer cancel()
 
 			scanner, ch := processor.scan(ctx, newBrokenReader(tt.readerError))
@@ -513,25 +518,18 @@ func TestScanHandlesStreamError(t *testing.T) {
 func TestScanHandlesCancelledContext(t *testing.T) {
 	processor := new(kubernetesLogProcessor)
 
-	ctx, cancel := context.WithCancel(context.Background())
+	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
-	var wg sync.WaitGroup
 	scanner, ch := processor.scan(ctx, logsToReader(log{}))
-	wg.Add(1)
-	go func() {
-		defer wg.Done()
 
-		// Block the channel, so there's no consumers
-		time.Sleep(time.Second)
+	// Block the channel, so there's no consumers
+	time.Sleep(time.Second)
 
-		// Assert that the channel is closed
-		line, more := <-ch
-		assert.Empty(t, line)
-		assert.False(t, more)
+	// Assert that the channel is closed
+	line, more := <-ch
+	assert.Empty(t, line)
+	assert.False(t, more)
 
-		// Assert that the scanner had no error
-		assert.Nil(t, scanner.Err())
-	}()
-
-	wg.Wait()
+	// Assert that the scanner had no error
+	assert.Nil(t, scanner.Err())
 }

@@ -1,7 +1,7 @@
 ---
 stage: Verify
-group: Runner
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments
+group: Runner Core
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
 title: Docker Machine Executor autoscale configuration
 ---
 
@@ -12,16 +12,13 @@ title: Docker Machine Executor autoscale configuration
 
 {{< /details >}}
 
-{{< alert type="note" >}}
-
-The Docker Machine executor was deprecated in GitLab 17.5 and is scheduled for removal in GitLab 20.0 (May 2027).
-While we continue to support the Docker Machine executor till GitLab 20.0, we do not plan to add new features.
-We will address only critical bugs that could prevent CI/CD job execution or affect running costs.
-If you're using the Docker Machine executor on Amazon Web Services (AWS) EC2,
-Microsoft Azure Compute, or Google Compute Engine (GCE), migrate to the
-[GitLab Runner Autoscaler](../runner_autoscale/_index.md).
-
-{{< /alert >}}
+> [!note]
+> The Docker Machine executor was deprecated in GitLab 17.5 and is scheduled for removal in GitLab 20.0 (May 2027).
+> While we continue to support the Docker Machine executor till GitLab 20.0, we do not plan to add new features.
+> We will address only critical bugs that could prevent CI/CD job execution or affect running costs.
+> If you're using the Docker Machine executor on Amazon Web Services (AWS) EC2,
+> Microsoft Azure Compute, or Google Compute Engine (GCE), migrate to the
+> [GitLab Runner Autoscaler](../runner_autoscale/_index.md).
 
 With the autoscale feature, you use resources in a more elastic and
 dynamic way.
@@ -31,21 +28,18 @@ many build instances as are necessary at any time. When you configure GitLab Run
 use only autoscale, the system hosting GitLab Runner acts as a
 bastion for all the machines it creates. This machine is referred to as a "Runner Manager."
 
-{{< alert type="note" >}}
-
-Docker has deprecated Docker Machine, the underlying technology used to autoscale
-runners on public cloud virtual machines. You can read the issue discussing the
-[strategy in response to the deprecation of Docker Machine](https://gitlab.com/gitlab-org/gitlab/-/issues/341856)
-for more details.
-
-{{< /alert >}}
+> [!note]
+> Docker has deprecated Docker Machine, the underlying technology used to autoscale
+> runners on public cloud virtual machines. You can read the issue discussing the
+> [strategy in response to the deprecation of Docker Machine](https://gitlab.com/gitlab-org/gitlab/-/issues/341856)
+> for more details.
 
 Docker Machine autoscaler creates one container per VM, regardless of the `limit` and `concurrent` configuration.
 
 When this feature is enabled and configured properly, jobs are executed on
 machines created _on demand_. Those machines, after the job is finished, can
 wait to run the next jobs or can be removed after the configured `IdleTime`.
-In case of many cloud providers, this approach reduce costs by using existing instances.
+In case of many cloud providers, this approach reduces costs by using existing instances.
 
 Below, you can see a real life example of the GitLab Runner autoscale feature, tested
 on GitLab.com for the [GitLab Community Edition](https://gitlab.com/gitlab-org/gitlab-foss) project:
@@ -89,12 +83,12 @@ For more configurations details read the
 
 ### `[runners.machine]` options
 
-Configuration parameters details can be found
+Configuration parameter details can be found
 in [GitLab Runner - Advanced Configuration - The `[runners.machine]` section](advanced-configuration.md#the-runnersmachine-section).
 
 ### `[runners.cache]` options
 
-Configuration parameters details can be found
+Configuration parameter details can be found
 in [GitLab Runner - Advanced Configuration - The `[runners.cache]` section](advanced-configuration.md#the-runnerscache-section)
 
 ### Additional configuration information
@@ -164,7 +158,7 @@ In this example, the runner process handles:
 
 - Across all `[[runners]]` workers, up to 100 concurrent jobs.
 - For the `first` worker, no more than 40 jobs, which are executed with the `shell` executor.
-- For the `second` worker, no more than 30 jobs, which are executed with the `docker+machine` executor. Additionally, Runner maintain VMs based on the autoscaling configuration in `[runners.machine]`, but no more than 30 VMs in all states (idle, in-use, in-creation, in-removal).
+- For the `second` worker, no more than 30 jobs, which are executed with the `docker+machine` executor. Additionally, GitLab Runner maintains VMs based on the autoscaling configuration in `[runners.machine]`, but no more than 30 VMs in all states (idle, in-use, in-creation, in-removal).
 - For the `third` worker, no more than 10 jobs, executed with the `ssh` executor.
 - For the `fourth` worker, no more than 20 jobs, executed with the `virtualbox` executor.
 
@@ -194,12 +188,9 @@ In this example:
 - The `first` runner can create a maximum of 80 VMs. Therefore this runner can execute a maximum of 80 jobs at any point in time.
 - The `second` runner can create a maximum of 50 VMs. Therefore this runner can execute a maximum of 50 jobs at any point in time.
 
-{{< alert type="note" >}}
-
-Though the sum of limit values is `130` (`80 + 50`), the runner process executes a maximum of 100 jobs concurrently because the global
-`concurrent` setting is 100.
-
-{{< /alert >}}
+> [!note]
+> Though the sum of limit values is `130` (`80 + 50`), the runner process executes a maximum of 100 jobs concurrently because the global
+> `concurrent` setting is 100.
 
 ## Autoscaling algorithm and parameters
 
@@ -347,21 +338,18 @@ In the worst case scenario, you can't have 10 idle machines, but only 5, because
 
 ## The `IdleScaleFactor` strategy
 
-The `IdleCount` parameter defines a static number of idle machines that runner should sustain.
+The `IdleCount` parameter defines a static number of idle machines that the runner should sustain.
 The value you assign depends on your use case.
 
 Start by assigning a reasonably small number of machines in the idle state. Then, have them
 automatically adjust to a bigger number, depending on the current usage. To do that, use the experimental
 `IdleScaleFactor` setting.
 
-{{< alert type="warning" >}}
-
-`IdleScaleFactor` internally is an `float64` value and requires the float format to be used,
-for example: `0.0`, or `1.0` or ,`1.5` etc. If an integer format is used (for example `IdleScaleFactor = 1`),
-Runner's process fails with the error:
-`FATAL: Service run failed   error=toml: cannot load TOML value of type int64 into a Go float`.
-
-{{< /alert >}}
+> [!warning]
+> `IdleScaleFactor` internally is an `float64` value and requires the float format to be used,
+> for example: `0.0`, `1.0`, or `1.5`. If an integer format is used (for example `IdleScaleFactor = 1`),
+> the runner process fails with the error:
+> `FATAL: Service run failed   error=toml: cannot load TOML value of type int64 into a Go float`.
 
 When you use this setting, GitLab Runner tries to sustain a defined number of
 machines in the idle state. However, this number is no longer static. Instead of using `IdleCount`,
@@ -369,14 +357,14 @@ GitLab Runner counts the machines in use and defines the desired idle capacity a
 a factor of that number.
 
 If there aren't any used machines, `IdleScaleFactor` evaluates to no idle machines
-to maintain. If `IdleCount`  is greater than `0` (and only then
-the `IdleScaleFactor` is applicable), runner doesn't ask for jobs if there are no idle machines that can handle
+to maintain. If `IdleCount` is greater than `0` (and only then
+the `IdleScaleFactor` is applicable), the runner doesn't ask for jobs if there are no idle machines that can handle
 them. Without new jobs the number of used machines would not rise, so `IdleScaleFactor` would constantly evaluate
-to `0`. And this would block the Runner in unusable state.
+to `0`. And this would block the runner in an unusable state.
 
 Therefore, we've introduced the second setting: `IdleCountMin`. It defines the minimum number of idle machines
 that need to be sustained no matter what `IdleScaleFactor` evaluates to. **The setting can't be set to less than
-one if `IdleScaleFactor` is used. Runner automatically sets `IdleCountMin` it one**.
+one if `IdleScaleFactor` is used. GitLab Runner automatically sets `IdleCountMin` to one**.
 
 You can also use `IdleCountMin` to define the minimum number of idle machines that should always be available.
 This allows new jobs entering the queue to start quickly. As with `IdleCount`, the value you assign
@@ -395,9 +383,9 @@ concurrent=200
     IdleScaleFactor = 1.1
 ```
 
-In this case, when Runner approaches the decision point, it checks how many machines are in use.
-For example, if there are five idle machines and ten machines in use. Multiplying it by the `IdleScaleFactor`
-Runner decides that it should have 11 idle machines. So 6 more are created.
+In this case, when the runner approaches the decision point, it checks how many machines are in use.
+For example, if there are five idle machines and ten machines in use. Multiplying it by the `IdleScaleFactor`,
+the runner decides that it should have 11 idle machines. So 6 more are created.
 
 If you have 90 idle machines and 100 machines in use, based on the `IdleScaleFactor`, GitLab Runner sees that
 it should have `100 * 1.1 = 110` idle machines. So it again starts creating new ones. However, when it reaches
@@ -409,8 +397,8 @@ machines that aren't used for `IdleTime`. Therefore, the removal of too many idl
 aggressively.
 
 If the number of idle machines goes down to 0, the desired number of idle machines is `0 * 1.1 = 0`. This,
-however, is less than the defined `IdleCountMin` setting, so Runner starts removing the idle VMs
-until 10 VMs remain. After that point, scaling down stops and Runner keeps 10 machines in idle state.
+however, is less than the defined `IdleCountMin` setting, so the runner starts removing the idle VMs
+until 10 VMs remain. After that point, scaling down stops and the runner keeps 10 machines in idle state.
 
 ## Configure autoscaling periods
 
@@ -424,7 +412,7 @@ for the rest of the week, and on the weekends, no pipelines are started.
 These periods can be configured with the help of `[[runners.machine.autoscaling]]` sections.
 Each of them supports setting `IdleCount` and `IdleTime` based on a set of `Periods`.
 
-**How autoscaling periods work**
+### How autoscaling periods work
 
 In the `[runners.machine]` settings, you can add multiple `[[runners.machine.autoscaling]]` sections, each one with its own `IdleCount`, `IdleTime`, `Periods` and `Timezone` properties. A section should be defined for each configuration, proceeding in order from the most general scenario to the most specific scenario.
 
@@ -453,13 +441,10 @@ For example:
 In this configuration, every weekday between 9 and 16:59 UTC, machines are over-provisioned to handle the large traffic during operating hours. On the weekend, `IdleCount` drops to 5 to account for the drop in traffic.
 The rest of the time, the values are taken from the defaults in the root - `IdleCount = 10` and `IdleTime = 1800`.
 
-{{< alert type="note" >}}
-
-The 59th second of the last
-minute in any period that you specify is *not* be considered part of the
-period. For more information, see [issue #2170](https://gitlab.com/gitlab-org/gitlab-runner/-/issues/2170).
-
-{{< /alert >}}
+> [!note]
+> The 59th second of the last
+> minute in any period that you specify is not considered part of the period.
+> For more information, see [issue #2170](https://gitlab.com/gitlab-org/gitlab-runner/-/issues/2170).
 
 You can specify the `Timezone` of a period, for example `"Australia/Sydney"`. If you don't,
 the system setting of the host machine of every runner is used. This
@@ -470,11 +455,8 @@ in [GitLab Runner - Advanced Configuration - The `[runners.machine]` section](ad
 
 ## Distributed runners caching
 
-{{< alert type="note" >}}
-
-Read how to [use a distributed cache](../configuration/speed_up_job_execution.md#use-a-distributed-cache).
-
-{{< /alert >}}
+> [!note]
+> Read how to [use a distributed cache](speed_up_job_execution.md#use-a-distributed-cache).
 
 To speed up your jobs, GitLab Runner provides a [cache mechanism](https://docs.gitlab.com/ci/yaml/#cache)
 where selected directories and/or files are saved and shared between subsequent
@@ -550,7 +532,7 @@ Where `10.11.12.13:12345` is the IP address and port where your registry mirror
 is listening for connections from the Docker service. It must be accessible for
 each host created by Docker Machine.
 
-Read more about how to [use a proxy for containers](../configuration/speed_up_job_execution.md#use-a-proxy-for-containers).
+Read more about how to [use a proxy for containers](speed_up_job_execution.md#use-a-proxy-for-containers).
 
 ## A complete example of `config.toml`
 
@@ -566,7 +548,7 @@ concurrent = 50   # All registered runners can run up to 50 concurrent jobs
   executor = "docker+machine"        # This runner is using the 'docker+machine' executor
   limit = 10                         # This runner can execute up to 10 jobs (created machines)
   [runners.docker]
-    image = "ruby:2.7"               # The default image used for jobs is 'ruby:2.7'
+    image = "ruby:3.3"               # The default image used for jobs is 'ruby:3.3'
   [runners.machine]
     IdleCount = 5                    # There must be 5 machines in Idle state - when Off Peak time mode is off
     IdleTime = 600                   # Each machine can be in Idle state up to 600 seconds (after this it will be removed) - when Off Peak time mode is off
@@ -575,7 +557,7 @@ concurrent = 50   # All registered runners can run up to 50 concurrent jobs
     MachineDriver = "google" # Refer to Docker Machine docs on how to authenticate: https://docs.docker.com/machine/drivers/gce/#credentials
     MachineOptions = [
       "google-project=GOOGLE-PROJECT-ID",
-      "google-zone=GOOGLE-ZONE", # e.g. 'us-central-1'
+      "google-zone=GOOGLE-ZONE", # e.g. 'us-west1'
       "google-machine-type=GOOGLE-MACHINE-TYPE", # e.g. 'n1-standard-8'
       "google-machine-image=ubuntu-os-cloud/global/images/family/ubuntu-1804-lts",
       "google-username=root",

@@ -3,7 +3,6 @@
 package s3
 
 import (
-	"context"
 	"errors"
 	"net/http"
 	"net/url"
@@ -16,7 +15,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"gitlab.com/gitlab-org/gitlab-runner/cache"
-	"gitlab.com/gitlab-org/gitlab-runner/common"
+	"gitlab.com/gitlab-org/gitlab-runner/cache/cacheconfig"
 )
 
 var defaultTimeout = 1 * time.Hour
@@ -27,10 +26,10 @@ const (
 	bucketLocation = "location"
 )
 
-func defaultCacheFactory() *common.CacheConfig {
-	return &common.CacheConfig{
+func defaultCacheFactory() *cacheconfig.Config {
+	return &cacheconfig.Config{
 		Type: "s3",
-		S3: &common.CacheS3Config{
+		S3: &cacheconfig.CacheS3Config{
 			ServerAddress:  "server.com",
 			AccessKey:      "access",
 			SecretKey:      "key",
@@ -39,13 +38,13 @@ func defaultCacheFactory() *common.CacheConfig {
 	}
 }
 
-func defaultCacheFactoryEncryptionAES() *common.CacheConfig {
+func defaultCacheFactoryEncryptionAES() *cacheconfig.Config {
 	cacheConfig := defaultCacheFactory()
 	cacheConfig.S3.ServerSideEncryption = "S3"
 	return cacheConfig
 }
 
-func defaultCacheFactoryEncryptionKMS() *common.CacheConfig {
+func defaultCacheFactoryEncryptionKMS() *cacheconfig.Config {
 	cacheConfig := defaultCacheFactory()
 	cacheConfig.S3.ServerSideEncryption = "KMS"
 	cacheConfig.S3.ServerSideEncryptionKeyID = "alias/my-key"
@@ -59,6 +58,7 @@ type cacheOperationTest struct {
 	presignedURL          *url.URL
 	expectedURL           *url.URL
 	expectedUploadHeaders http.Header
+	metadata              map[string]string
 }
 
 func onFakeMinioURLGenerator(t *testing.T, tc cacheOperationTest) {
@@ -77,7 +77,7 @@ func onFakeMinioURLGenerator(t *testing.T, tc cacheOperationTest) {
 		Return(tc.presignedURL, err).Maybe()
 
 	oldNewMinioURLGenerator := newMinioClient
-	newMinioClient = func(s3 *common.CacheS3Config) (minioClient, error) {
+	newMinioClient = func(s3 *cacheconfig.CacheS3Config) (minioClient, error) {
 		if tc.errorOnMinioClientInitialization {
 			return nil, errors.New("test error")
 		}
@@ -94,7 +94,7 @@ func testCacheOperation(
 	operationName string,
 	operation func(adapter cache.Adapter) cache.PresignedURL,
 	tc cacheOperationTest,
-	cacheConfig *common.CacheConfig,
+	cacheConfig *cacheconfig.Config,
 ) {
 	t.Run(operationName, func(t *testing.T) {
 		onFakeMinioURLGenerator(t, tc)
@@ -108,28 +108,33 @@ func testCacheOperation(
 		}
 		require.NoError(t, err)
 
+		adapter.WithMetadata(tc.metadata)
+
 		u := operation(adapter)
 		assert.Equal(t, tc.expectedURL, u.URL)
 
 		uploadHeaders := u.Headers
-		if operationName == "GetDownloadURL" {
+		if operationName == "GetDownloadURL" || operationName == "GetHeadURL" {
 			assert.Empty(t, uploadHeaders)
 		} else {
 			if tc.expectedUploadHeaders != nil {
 				expectedUploadHeaders := tc.expectedUploadHeaders
 				assert.Len(t, uploadHeaders, len(expectedUploadHeaders))
-				assert.True(t, reflect.DeepEqual(expectedUploadHeaders, uploadHeaders))
+				assert.True(
+					t, reflect.DeepEqual(expectedUploadHeaders, uploadHeaders),
+					"headers are not equal:\nexpected %q\nactual: %q", expectedUploadHeaders, uploadHeaders,
+				)
 			} else {
 				assert.Empty(t, uploadHeaders)
 			}
 		}
 
-		goCloudURL, err := adapter.GetGoCloudURL(context.Background(), true)
+		goCloudURL, err := adapter.GetGoCloudURL(t.Context(), true)
 		assert.NoError(t, err)
 		assert.Nil(t, goCloudURL.URL)
 		assert.Empty(t, goCloudURL.Environment)
 
-		goCloudURL, err = adapter.GetGoCloudURL(context.Background(), false)
+		goCloudURL, err = adapter.GetGoCloudURL(t.Context(), false)
 		assert.NoError(t, err)
 		assert.Nil(t, goCloudURL.URL)
 		assert.Empty(t, goCloudURL.Environment)
@@ -153,6 +158,14 @@ func TestCacheOperation(t *testing.T) {
 			presignedURL: URL,
 			expectedURL:  URL,
 		},
+		"presigned-url-with-metadata": {
+			presignedURL: URL,
+			expectedURL:  URL,
+			metadata:     map[string]string{"foo": "some foo"},
+			expectedUploadHeaders: http.Header{
+				"X-Amz-Meta-Foo": []string{"some foo"},
+			},
+		},
 	}
 
 	for testName, test := range tests {
@@ -160,14 +173,21 @@ func TestCacheOperation(t *testing.T) {
 			testCacheOperation(
 				t,
 				"GetDownloadURL",
-				func(adapter cache.Adapter) cache.PresignedURL { return adapter.GetDownloadURL(context.Background()) },
+				func(adapter cache.Adapter) cache.PresignedURL { return adapter.GetDownloadURL(t.Context()) },
+				test,
+				defaultCacheFactory(),
+			)
+			testCacheOperation(
+				t,
+				"GetHeadURL",
+				func(adapter cache.Adapter) cache.PresignedURL { return adapter.GetHeadURL(t.Context()) },
 				test,
 				defaultCacheFactory(),
 			)
 			testCacheOperation(
 				t,
 				"GetUploadURL",
-				func(adapter cache.Adapter) cache.PresignedURL { return adapter.GetUploadURL(context.Background()) },
+				func(adapter cache.Adapter) cache.PresignedURL { return adapter.GetUploadURL(t.Context()) },
 				test,
 				defaultCacheFactory(),
 			)
@@ -197,6 +217,16 @@ func TestCacheOperationEncryptionAES(t *testing.T) {
 			expectedURL:           URL,
 			expectedUploadHeaders: headers,
 		},
+		"presigned-url-aes-with-metdata": {
+			presignedURL: URL,
+			expectedURL:  URL,
+			metadata:     map[string]string{"foo": "some foo"},
+			expectedUploadHeaders: func() http.Header {
+				h := headers.Clone()
+				h["X-Amz-Meta-Foo"] = []string{"some foo"}
+				return h
+			}(),
+		},
 	}
 
 	for testName, test := range tests {
@@ -204,14 +234,21 @@ func TestCacheOperationEncryptionAES(t *testing.T) {
 			testCacheOperation(
 				t,
 				"GetDownloadURL",
-				func(adapter cache.Adapter) cache.PresignedURL { return adapter.GetDownloadURL(context.Background()) },
+				func(adapter cache.Adapter) cache.PresignedURL { return adapter.GetDownloadURL(t.Context()) },
+				test,
+				defaultCacheFactoryEncryptionAES(),
+			)
+			testCacheOperation(
+				t,
+				"GetHeadURL",
+				func(adapter cache.Adapter) cache.PresignedURL { return adapter.GetHeadURL(t.Context()) },
 				test,
 				defaultCacheFactoryEncryptionAES(),
 			)
 			testCacheOperation(
 				t,
 				"GetUploadURL",
-				func(adapter cache.Adapter) cache.PresignedURL { return adapter.GetUploadURL(context.Background()) },
+				func(adapter cache.Adapter) cache.PresignedURL { return adapter.GetUploadURL(t.Context()) },
 				test,
 				defaultCacheFactoryEncryptionAES(),
 			)
@@ -242,6 +279,16 @@ func TestCacheOperationEncryptionKMS(t *testing.T) {
 			expectedURL:           URL,
 			expectedUploadHeaders: headers,
 		},
+		"presigned-url-kms-with-metadata": {
+			presignedURL: URL,
+			expectedURL:  URL,
+			metadata:     map[string]string{"foo": "some foo"},
+			expectedUploadHeaders: func() http.Header {
+				h := headers.Clone()
+				h["X-Amz-Meta-Foo"] = []string{"some foo"}
+				return h
+			}(),
+		},
 	}
 
 	for testName, test := range tests {
@@ -249,14 +296,21 @@ func TestCacheOperationEncryptionKMS(t *testing.T) {
 			testCacheOperation(
 				t,
 				"GetDownloadURL",
-				func(adapter cache.Adapter) cache.PresignedURL { return adapter.GetDownloadURL(context.Background()) },
+				func(adapter cache.Adapter) cache.PresignedURL { return adapter.GetDownloadURL(t.Context()) },
+				test,
+				defaultCacheFactoryEncryptionKMS(),
+			)
+			testCacheOperation(
+				t,
+				"GetHeadURL",
+				func(adapter cache.Adapter) cache.PresignedURL { return adapter.GetHeadURL(t.Context()) },
 				test,
 				defaultCacheFactoryEncryptionKMS(),
 			)
 			testCacheOperation(
 				t,
 				"GetUploadURL",
-				func(adapter cache.Adapter) cache.PresignedURL { return adapter.GetUploadURL(context.Background()) },
+				func(adapter cache.Adapter) cache.PresignedURL { return adapter.GetUploadURL(t.Context()) },
 				test,
 				defaultCacheFactoryEncryptionKMS(),
 			)

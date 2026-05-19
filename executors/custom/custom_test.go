@@ -22,6 +22,7 @@ import (
 
 	"gitlab.com/gitlab-org/gitlab-runner/common"
 	"gitlab.com/gitlab-org/gitlab-runner/common/buildlogger"
+	"gitlab.com/gitlab-org/gitlab-runner/common/spec"
 	"gitlab.com/gitlab-org/gitlab-runner/executors/custom/command"
 	"gitlab.com/gitlab-org/gitlab-runner/helpers/process"
 )
@@ -48,9 +49,10 @@ type executorTestCase struct {
 		cmdOpts process.CommandOptions,
 		options command.Options,
 	)
-	assertOutput   func(t *testing.T, output string)
-	assertExecutor func(t *testing.T, e *executor)
-	expectedError  string
+	assertOutput          func(t *testing.T, output string)
+	assertExecutor        func(t *testing.T, e *executor)
+	expectedError         string
+	expectedFailureReason spec.JobFailureReason
 }
 
 func getRunnerConfig(custom *common.CustomConfig) common.RunnerConfig {
@@ -104,11 +106,11 @@ func prepareExecutor(t *testing.T, tt executorTestCase) (*executor, common.Execu
 
 	options := common.ExecutorPrepareOptions{
 		Build: &common.Build{
-			JobResponse: successfulBuild,
-			Runner:      &tt.config,
+			Job:    successfulBuild,
+			Runner: &tt.config,
 		},
 		Config:      &tt.config,
-		Context:     context.Background(),
+		Context:     t.Context(),
 		BuildLogger: buildlogger.New(trace, logrus.WithFields(logrus.Fields{}), buildlogger.Options{}),
 	}
 
@@ -195,16 +197,19 @@ func TestExecutor_Prepare(t *testing.T) {
 			config:                  common.RunnerConfig{},
 			doNotMockCommandFactory: true,
 			expectedError:           "custom executor not configured",
+			expectedFailureReason:   common.ConfigurationError,
 		},
 		"custom executor not set": {
 			config:                  getRunnerConfig(nil),
 			doNotMockCommandFactory: true,
 			expectedError:           "custom executor not configured",
+			expectedFailureReason:   common.ConfigurationError,
 		},
 		"custom executor set without RunExec": {
 			config:                  getRunnerConfig(&common.CustomConfig{}),
 			doNotMockCommandFactory: true,
 			expectedError:           "custom executor is missing RunExec",
+			expectedFailureReason:   common.ConfigurationError,
 		},
 		"custom executor set": {
 			config: getRunnerConfig(&common.CustomConfig{
@@ -312,7 +317,8 @@ func TestExecutor_Prepare(t *testing.T) {
 			assertOutput: func(t *testing.T, output string) {
 				assert.Contains(t, output, "Using Custom executor...")
 			},
-			expectedError: "the builds_dir is not configured",
+			expectedError:         "the builds_dir is not configured",
+			expectedFailureReason: common.ConfigurationError,
 		},
 		"custom executor set with ConfigExec and driver info missing name": {
 			config: getRunnerConfig(&common.CustomConfig{
@@ -399,7 +405,7 @@ func TestExecutor_Prepare(t *testing.T) {
 			},
 			assertBuild: func(t *testing.T, b *common.Build) {
 				assert.Equal(t, "custom-hostname", b.Hostname)
-				assert.Equal(t, "/some/build/directory/RuNnErTo/0/project-0", b.BuildDir)
+				assert.Equal(t, "/some/build/directory/RuNnErToK/0/project-0", b.BuildDir)
 				assert.Equal(t, "/some/cache/directory/project-0", b.CacheDir)
 			},
 			assertExecutor: func(t *testing.T, e *executor) {
@@ -602,6 +608,11 @@ func TestExecutor_Prepare(t *testing.T) {
 			}
 
 			assert.EqualError(t, err, tt.expectedError)
+			if tt.expectedFailureReason != "" {
+				var buildErr *common.BuildError
+				require.ErrorAs(t, err, &buildErr)
+				assert.Equal(t, tt.expectedFailureReason, buildErr.FailureReason)
+			}
 		})
 	}
 }
@@ -817,7 +828,7 @@ func TestExecutor_Run(t *testing.T) {
 			}
 
 			err = e.Run(common.ExecutorCommand{
-				Context: context.Background(),
+				Context: t.Context(),
 				Stage:   "step_script",
 			})
 
@@ -875,7 +886,7 @@ func TestExecutor_Env(t *testing.T) {
 	adjustExecutorFactory := func(imageName string) func(t *testing.T, e *executor) {
 		return func(t *testing.T, e *executor) {
 			// the build is assumed to be non-nil across the executor codebase
-			e.Build.Image = common.Image{Name: imageName}
+			e.Build.Image = spec.Image{Name: imageName}
 		}
 	}
 
@@ -893,7 +904,7 @@ func TestExecutor_Env(t *testing.T) {
 		"custom executor set expanded " + ciJobImageEnv: {
 			config: runnerConfig,
 			adjustExecutor: func(t *testing.T, e *executor) {
-				e.Build.Variables = append(e.Build.Variables, common.JobVariable{
+				e.Build.Variables = append(e.Build.Variables, spec.Variable{
 					Key:   "to_expand",
 					Value: "expanded",
 				})
@@ -924,7 +935,7 @@ func TestExecutor_Env(t *testing.T) {
 			assert.NoError(t, err)
 
 			err = e.Run(common.ExecutorCommand{
-				Context: context.Background(),
+				Context: t.Context(),
 			})
 			assert.NoError(t, err)
 
@@ -942,7 +953,7 @@ func TestExecutor_ServicesEnv(t *testing.T) {
 		CleanupExec: "bash",
 	})
 
-	adjustExecutorServices := func(services common.Services) func(t *testing.T, e *executor) {
+	adjustExecutorServices := func(services spec.Services) func(t *testing.T, e *executor) {
 		return func(t *testing.T, e *executor) {
 			e.Build.Services = services
 		}
@@ -967,7 +978,7 @@ func TestExecutor_ServicesEnv(t *testing.T) {
 			options command.Options,
 		) {
 			for _, env := range cmdOpts.Env {
-				pair := strings.Split(env, "=")
+				pair := strings.SplitN(env, "=", 2)
 				if pair[0] == CIJobServicesEnv {
 					expectedServicesSerialized, _ := json.Marshal(expectedServices)
 
@@ -997,7 +1008,7 @@ func TestExecutor_ServicesEnv(t *testing.T) {
 			options command.Options,
 		) {
 			for _, env := range cmdOpts.Env {
-				pair := strings.Split(env, "=")
+				pair := strings.SplitN(env, "=", 2)
 				if pair[0] == CIJobServicesEnv {
 					assert.Equal(t, "", pair[1])
 					break
@@ -1009,7 +1020,7 @@ func TestExecutor_ServicesEnv(t *testing.T) {
 	tests := map[string]executorTestCase{
 		"returns only name when service name is the only definition": {
 			config: runnerConfig,
-			adjustExecutor: adjustExecutorServices(common.Services{
+			adjustExecutor: adjustExecutorServices(spec.Services{
 				{
 					Name: "ruby:latest",
 				},
@@ -1027,7 +1038,7 @@ func TestExecutor_ServicesEnv(t *testing.T) {
 		},
 		"returns full service definition": {
 			config: runnerConfig,
-			adjustExecutor: adjustExecutorServices(common.Services{
+			adjustExecutor: adjustExecutorServices(spec.Services{
 				{
 					Name:       "ruby:latest",
 					Alias:      "henk-ruby",
@@ -1048,7 +1059,7 @@ func TestExecutor_ServicesEnv(t *testing.T) {
 		},
 		"returns both simple and full service definitions": {
 			config: runnerConfig,
-			adjustExecutor: adjustExecutorServices(common.Services{
+			adjustExecutor: adjustExecutorServices(spec.Services{
 				{
 					Name:       "python:latest",
 					Alias:      "henk-python",
@@ -1076,9 +1087,145 @@ func TestExecutor_ServicesEnv(t *testing.T) {
 				},
 			),
 		},
+		"returns service with single variable": {
+			config: runnerConfig,
+			adjustExecutor: adjustExecutorServices(spec.Services{
+				{
+					Name:  "redis:latest",
+					Alias: "redis-test",
+					Variables: spec.Variables{
+						{Key: "TEST_VAR", Value: "xxxx"},
+					},
+				},
+			}),
+			assertCommandFactory: assertEnvValue(
+				[]jsonService{
+					{
+						Name:      "redis:latest",
+						Alias:     "redis-test",
+						Variables: map[string]string{"TEST_VAR": "xxxx"},
+					},
+				},
+			),
+		},
+		"returns service with multiple variables": {
+			config: runnerConfig,
+			adjustExecutor: adjustExecutorServices(spec.Services{
+				{
+					Name: "postgres:latest",
+					Variables: spec.Variables{
+						{Key: "POSTGRES_DB", Value: "testdb"},
+						{Key: "POSTGRES_PASSWORD", Value: "secret"},
+					},
+				},
+			}),
+			assertCommandFactory: assertEnvValue(
+				[]jsonService{
+					{
+						Name:      "postgres:latest",
+						Alias:     "",
+						Variables: map[string]string{"POSTGRES_DB": "testdb", "POSTGRES_PASSWORD": "secret"},
+					},
+				},
+			),
+		},
+		"returns mixed services with and without variables": {
+			config: runnerConfig,
+			adjustExecutor: adjustExecutorServices(spec.Services{
+				{
+					Name: "redis:latest",
+					Variables: spec.Variables{
+						{Key: "REDIS_PASSWORD", Value: "pass123"},
+					},
+				},
+				{
+					Name: "nginx:alpine",
+				},
+			}),
+			assertCommandFactory: assertEnvValue(
+				[]jsonService{
+					{
+						Name:      "redis:latest",
+						Alias:     "",
+						Variables: map[string]string{"REDIS_PASSWORD": "pass123"},
+					},
+					{
+						Name:       "nginx:alpine",
+						Alias:      "",
+						Entrypoint: nil,
+						Command:    nil,
+					},
+				},
+			),
+		},
+		"exposes masked variable value in plain text": {
+			config: runnerConfig,
+			adjustExecutor: adjustExecutorServices(spec.Services{
+				{
+					Name: "redis:latest",
+					Variables: spec.Variables{
+						{Key: "REDIS_PASSWORD", Value: "supersecret", Masked: true},
+					},
+				},
+			}),
+			assertCommandFactory: assertEnvValue(
+				[]jsonService{
+					{
+						Name:      "redis:latest",
+						Alias:     "",
+						Variables: map[string]string{"REDIS_PASSWORD": "supersecret"},
+					},
+				},
+			),
+		},
+		"resolves file-type service variable to its contents": {
+			config: runnerConfig,
+			adjustExecutor: adjustExecutorServices(spec.Services{
+				{
+					Name: "postgres:latest",
+					Variables: spec.Variables{
+						{Key: "DB_PASSWORD", Value: "secret-file-content", File: true},
+					},
+				},
+			}),
+			assertCommandFactory: assertEnvValue(
+				[]jsonService{
+					{
+						Name:      "postgres:latest",
+						Alias:     "",
+						Variables: map[string]string{"DB_PASSWORD": "secret-file-content"},
+					},
+				},
+			),
+		},
+		"expands service variable value referencing a build variable": {
+			config: runnerConfig,
+			adjustExecutor: func(t *testing.T, e *executor) {
+				e.Build.Variables = append(e.Build.Variables, spec.Variable{
+					Key: "BUILD_VAR", Value: "resolved-value", Public: true,
+				})
+				e.Build.Services = spec.Services{
+					{
+						Name: "postgres:latest",
+						Variables: spec.Variables{
+							{Key: "DB_URL", Value: "postgres://$BUILD_VAR/db"},
+						},
+					},
+				}
+			},
+			assertCommandFactory: assertEnvValue(
+				[]jsonService{
+					{
+						Name:      "postgres:latest",
+						Alias:     "",
+						Variables: map[string]string{"DB_URL": "postgres://resolved-value/db"},
+					},
+				},
+			),
+		},
 		"does not create env CI_JOB_SERVICES": {
 			config:               runnerConfig,
-			adjustExecutor:       adjustExecutorServices(common.Services{}),
+			adjustExecutor:       adjustExecutorServices(spec.Services{}),
 			assertCommandFactory: assertEmptyEnv(),
 		},
 	}
@@ -1099,7 +1246,7 @@ func TestExecutor_ServicesEnv(t *testing.T) {
 			assert.NoError(t, err)
 
 			err = e.Run(common.ExecutorCommand{
-				Context: context.Background(),
+				Context: t.Context(),
 			})
 			assert.NoError(t, err)
 

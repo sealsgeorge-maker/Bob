@@ -11,7 +11,7 @@ variable "LOCAL_ARCH" {
 }
 
 variable "LOCAL_FLAVOR" {
-  default = "alpine-3.21"
+  default = "alpine-latest"
 }
 
 common-platforms = [
@@ -24,8 +24,6 @@ common-platforms = [
 ]
 
 alpine-platforms = {
-  "3.18" : setsubtract(common-platforms, ["linux/riscv64"]),
-  "3.19" : setsubtract(common-platforms, ["linux/riscv64"]),
   "3.21" : common-platforms,
   "latest" : common-platforms,
   "edge" : common-platforms,
@@ -40,13 +38,13 @@ target "base" {
 
 target "alpine" {
   inherits = ["base"]
-  
+
   name = "alpine-${replace(v.version, ".", "-")}-${v.arch}"
 
   matrix = {
     v = flatten([
       for key, values in alpine-platforms : [
-        for plat in values : { version: key, arch: split("/", plat)[1] }
+        for plat in values : { version : key, arch : split("/", plat)[1] }
       ]
     ])
   }
@@ -121,24 +119,52 @@ target "ubi-fips" {
   output = ["type=oci,dest=./../../out/helper-images/ubi-fips-x86_64.tar,tar=true"]
 }
 
+target "concrete" {
+  inherits = ["base"]
+
+  name = "concrete-${replace(platform, "/", "-")}"
+
+  matrix = {
+    platform = common-platforms
+  }
+
+  platforms = [platform]
+  args = {
+    BASE_IMAGE = "${RUNNER_IMAGES_REGISTRY}/runner-helper:${RUNNER_IMAGES_VERSION}-concrete"
+  }
+
+  dockerfile = "Dockerfile.concrete"
+
+  output = ["type=oci,dest=./../../out/helper-images/concrete-${split("/", platform)[1] == "amd64" ? "x86_64" : split("/", platform)[1]}.tar,tar=true"]
+}
+
 target "windows" {
   inherits = ["base"]
 
-  name = "windows-${replace(version, ":", "-")}"
+  name = "windows-${replace(item.version, ":", "-")}"
 
   matrix = {
-    version = ["nanoserver:ltsc2019", "nanoserver:ltsc2022", "servercore:ltsc2019", "servercore:ltsc2022"]
+    item = [
+      { version = "nanoserver:ltsc2019",       arch = "amd64" },
+      { version = "nanoserver:ltsc2022",       arch = "amd64" },
+      { version = "servercore:ltsc2019",       arch = "amd64" },
+      { version = "servercore:ltsc2022",       arch = "amd64" },
+      { version = "servercore:ltsc2025",       arch = "amd64" },
+      { version = "servercore:ltsc2025-arm64", arch = "arm64" }
+    ]
   }
 
-  platforms = ["windows/amd64"]
+  platforms = ["windows/${item.arch}"]
   args = {
-    BASE_IMAGE = "${RUNNER_IMAGES_REGISTRY}/runner-helper:${RUNNER_IMAGES_VERSION}-${replace(version, ":", "-")}"
+    BASE_IMAGE = "${RUNNER_IMAGES_REGISTRY}/runner-helper:${RUNNER_IMAGES_VERSION}-${replace(item.version, ":", "-")}"
     SRC_SUFFIX = ".exe"
     DST_SUFFIX = ".exe"
-    DST_DIR = "/Program Files/gitlab-runner-helper"
+    TARGETARCH = "amd64"  # Force override of TARGETARCH because arm64 runner-helper is not yet available; amd64 version of runner-helper works on arm64 Windows via emulation.
+    DST_DIR    = "/Program Files/gitlab-runner-helper"
   }
 
-  output = ["type=oci,dest=./../../out/helper-images/windows-${replace(version, ":", "-")}-x86_64.tar,tar=true"]
+  # Note: "arm64" is already in the name of version so "arm64" is not appended to the name of the tar
+  output = ["type=oci,dest=./../../out/helper-images/windows-${replace(item.version, ":", "-")}${item.arch == "amd64" ? "-x86_64" : ""}.tar,tar=true"]
 }
 
 # Used for local testing, creates the gitlab-runner-helper:local image in the user's current docker context
@@ -154,6 +180,20 @@ target "local-image" {
   tags      = ["gitlab-runner-helper:local"]
 }
 
+target "local-image-concrete" {
+  inherits = ["base"]
+
+  args = {
+    BASE_IMAGE = "${RUNNER_IMAGES_REGISTRY}/runner-helper:${RUNNER_IMAGES_VERSION}-concrete"
+  }
+
+  platforms = ["linux/${LOCAL_ARCH}"]
+  output    = ["type=docker"]
+  tags      = ["gitlab-runner-helper:concrete"]
+
+  dockerfile = "Dockerfile.concrete"
+}
+
 group "all" {
   targets = [
     "alpine",
@@ -162,5 +202,6 @@ group "all" {
     "ubuntu-pwsh",
     "ubi-fips",
     "windows",
+    "concrete"
   ]
 }

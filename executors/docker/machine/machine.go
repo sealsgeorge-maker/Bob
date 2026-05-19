@@ -1,14 +1,22 @@
 package machine
 
 import (
+	"context"
 	"errors"
+	"io"
 	"time"
 
 	"github.com/sirupsen/logrus"
 
 	"gitlab.com/gitlab-org/gitlab-runner/common"
-	_ "gitlab.com/gitlab-org/gitlab-runner/executors/docker" // Force to load docker executor
 	"gitlab.com/gitlab-org/gitlab-runner/referees"
+	"gitlab.com/gitlab-org/gitlab-runner/session/terminal"
+	"gitlab.com/gitlab-org/gitlab-runner/steps"
+)
+
+var (
+	_ terminal.InteractiveTerminal = (*machineExecutor)(nil)
+	_ steps.Connector              = (*machineExecutor)(nil)
 )
 
 const (
@@ -36,7 +44,7 @@ func (e *machineExecutor) log() (log *logrus.Entry) {
 	if details != nil {
 		log = log.WithFields(logrus.Fields{
 			"name":      details.Name,
-			"usedcount": details.UsedCount,
+			"usedCount": details.UsedCount,
 			"created":   details.Created,
 			"now":       time.Now(),
 		})
@@ -92,7 +100,7 @@ func (e *machineExecutor) Prepare(options common.ExecutorPrepareOptions) (err er
 	}
 
 	if err = e.executor.Prepare(options); err != nil {
-		e.log().Infoln("Preparing docker-machine wrapped executor failed")
+		e.log().WithError(err).Errorln("Preparing docker-machine wrapped executor failed")
 		return err
 	}
 
@@ -162,6 +170,22 @@ func (e *machineExecutor) GetMetricsSelector() string {
 	return refereed.GetMetricsSelector()
 }
 
-func init() {
-	common.RegisterExecutorProvider("docker+machine", newMachineProvider())
+func (s *machineExecutor) Connect(ctx context.Context) (func() (io.ReadWriteCloser, error), error) {
+	if connector, ok := s.executor.(steps.Connector); ok {
+		return connector.Connect(ctx)
+	}
+
+	return nil, common.ExecutorStepRunnerConnectNotSupported
+}
+
+func (e *machineExecutor) TerminalConnect() (terminal.Conn, error) {
+	if connector, ok := e.executor.(terminal.InteractiveTerminal); ok {
+		return connector.TerminalConnect()
+	}
+
+	return nil, errors.New("executor does not have terminal")
+}
+
+func NewProvider(dockerProvider common.ExecutorProvider) common.ExecutorProvider {
+	return newMachineProvider(dockerProvider)
 }

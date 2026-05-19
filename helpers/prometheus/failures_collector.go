@@ -6,18 +6,21 @@ import (
 	"github.com/prometheus/client_golang/prometheus"
 
 	"gitlab.com/gitlab-org/gitlab-runner/common"
+	"gitlab.com/gitlab-org/gitlab-runner/common/spec"
 )
 
 var numJobFailuresDesc = prometheus.NewDesc(
 	"gitlab_runner_failed_jobs_total",
 	"Total number of failed jobs",
-	[]string{"runner", "failure_reason"},
+	[]string{"runner", "runner_name", "failure_reason", "mode"},
 	nil,
 )
 
 type failurePermutation struct {
 	runnerDescription string
-	reason            common.JobFailureReason
+	runnerName        string
+	reason            spec.JobFailureReason
+	mode              common.JobExecutionMode
 }
 
 type FailuresCollector struct {
@@ -26,10 +29,14 @@ type FailuresCollector struct {
 	failures map[failurePermutation]int64
 }
 
-func (fc *FailuresCollector) RecordFailure(reason common.JobFailureReason, runnerDescription string) {
+func (fc *FailuresCollector) RecordFailure(reason spec.JobFailureReason, runnerConfig common.RunnerConfig, mode common.JobExecutionMode) {
+	mode = mode.OrUnknown()
+
 	failure := failurePermutation{
-		runnerDescription: runnerDescription,
+		runnerDescription: runnerConfig.ShortDescription(),
+		runnerName:        runnerConfig.Name,
 		reason:            reason,
+		mode:              mode,
 	}
 
 	fc.lock.Lock()
@@ -52,7 +59,9 @@ func (fc *FailuresCollector) Collect(ch chan<- prometheus.Metric) {
 			prometheus.CounterValue,
 			float64(number),
 			failure.runnerDescription,
+			failure.runnerName,
 			string(failure.reason),
+			string(failure.mode),
 		)
 	}
 }

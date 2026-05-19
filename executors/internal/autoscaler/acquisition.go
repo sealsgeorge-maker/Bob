@@ -18,10 +18,14 @@ import (
 	"gitlab.com/gitlab-org/fleeting/taskscaler"
 	"gitlab.com/gitlab-org/gitlab-runner/common"
 	"gitlab.com/gitlab-org/gitlab-runner/common/buildlogger"
+	"gitlab.com/gitlab-org/gitlab-runner/common/spec"
 	"gitlab.com/gitlab-org/gitlab-runner/executors"
 )
 
 var _ executors.Environment = (*acquisitionRef)(nil)
+
+// AcquisitionRef is an exported alias for acquisitionRef
+type AcquisitionRef = acquisitionRef
 
 var (
 	errRefAcqNotSet = errors.New("ref.acq is not set")
@@ -55,6 +59,24 @@ func newAcquisitionRef(key string, mapJobImageToVMImage bool) *acquisitionRef {
 	}
 }
 
+// AcquisitionSlot returns the slot number for this acquisition
+func (ref *acquisitionRef) AcquisitionSlot() int {
+	if ref.acq != nil {
+		return ref.acq.Slot()
+	}
+	return -1
+}
+
+// addSlotCgroupEnvironmentVariable adds GITLAB_RUNNER_SLOT_CGROUP environment variable if slot cgroups are enabled
+func (ref *acquisitionRef) addSlotCgroupEnvironmentVariable(options *common.ExecutorPrepareOptions) {
+	if cgroupPath := options.Config.GetSlotCgroupPath(ref); cgroupPath != "" {
+		options.Build.Variables = append(options.Build.Variables, spec.Variable{
+			Key:   "GITLAB_RUNNER_SLOT_CGROUP",
+			Value: cgroupPath,
+		})
+	}
+}
+
 func (ref *acquisitionRef) Prepare(
 	ctx context.Context,
 	logger buildlogger.Logger,
@@ -64,12 +86,14 @@ func (ref *acquisitionRef) Prepare(
 		return nil, errRefAcqNotSet
 	}
 
+	ref.addSlotCgroupEnvironmentVariable(&options)
+
 	dialCtx, cancel := ref.acq.WithContext(ctx)
 	defer cancel()
 
 	info, err := ref.acq.InstanceConnectInfo(dialCtx)
 	if cause := context.Cause(dialCtx); cause != nil {
-		return nil, &common.BuildError{Inner: cause, FailureReason: reasonFromCause(cause)}
+		return nil, buildErrorFromContextCause(cause)
 	}
 	if err != nil {
 		return nil, fmt.Errorf("getting instance connect info: %w", err)
@@ -103,9 +127,8 @@ func (ref *acquisitionRef) Prepare(
 	logger.Println(fmt.Sprintf("Dialing instance %s...", strings.Join(ident, ", ")))
 	fleetingDialer, err := ref.dialAcquisitionInstance(dialCtx, info, fleetingDialOpts)
 	if cause := context.Cause(dialCtx); cause != nil {
-		return nil, &common.BuildError{Inner: cause, FailureReason: reasonFromCause(cause)}
+		return nil, buildErrorFromContextCause(cause)
 	}
-
 	if err != nil {
 		return nil, err
 	}
@@ -135,17 +158,6 @@ func (ref *acquisitionRef) Prepare(
 	}
 
 	return client, nil
-}
-
-func reasonFromCause(cause error) common.JobFailureReason {
-	switch {
-	case errors.Is(cause, context.DeadlineExceeded):
-		return common.JobExecutionTimeout
-	case errors.Is(cause, context.Canceled):
-		return common.JobCanceled
-	default:
-		return common.RunnerSystemFailure
-	}
 }
 
 func (ref *acquisitionRef) WithContext(ctx context.Context) (context.Context, context.CancelFunc) {
@@ -208,7 +220,7 @@ func (ref *acquisitionRef) createVMTunnel(
 	var stompedVMID *string
 	var err error
 	err = withInit(ctx, options.Config, nc, func() error {
-		slot := int32(ref.acq.Slot())
+		slot := int32(ref.AcquisitionSlot())
 		vm, stompedVMID, err = nc.Create(ctx, image, &slot)
 		return err
 	})
@@ -272,10 +284,25 @@ func (ref *acquisitionRef) createTunneledDialer(
 
 	client, err := ref.dialTunnel(ctx, info, options)
 	if cause := context.Cause(ctx); cause != nil {
-		return nil, &common.BuildError{Inner: cause, FailureReason: reasonFromCause(cause)}
+		return nil, buildErrorFromContextCause(cause)
 	}
 
 	return client, err
+}
+
+// buildErrorFromContextCause maps a context cancellation cause to the
+// appropriate BuildError failure reason. User-initiated cancels and job
+// timeouts are distinguished from autoscaler-internal failures so that
+// Rails receives an accurate failure attribution.
+func buildErrorFromContextCause(cause error) *common.BuildError {
+	switch {
+	case errors.Is(cause, context.Canceled):
+		return &common.BuildError{Inner: cause, FailureReason: common.JobCanceled}
+	case errors.Is(cause, context.DeadlineExceeded):
+		return &common.BuildError{Inner: cause, FailureReason: common.JobExecutionTimeout}
+	default:
+		return &common.BuildError{Inner: cause, FailureReason: common.RunnerSystemFailure}
+	}
 }
 
 type client struct {
@@ -298,7 +325,7 @@ func (c *client) Run(ctx context.Context, opts executors.RunOptions) error {
 	if errors.As(err, &exitErr) {
 		return &common.BuildError{
 			Inner:    err,
-			ExitCode: exitErr.ExitCode(),
+			ExitCode: common.NormalizeExitCode(exitErr.ExitCode()),
 		}
 	}
 

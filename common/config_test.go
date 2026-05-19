@@ -15,311 +15,13 @@ import (
 	"github.com/stretchr/testify/require"
 	api "k8s.io/api/core/v1"
 
+	clihelpers "gitlab.com/gitlab-org/golang-cli-helpers"
+
+	"gitlab.com/gitlab-org/gitlab-runner/cache/cacheconfig"
+	"gitlab.com/gitlab-org/gitlab-runner/common/spec"
 	"gitlab.com/gitlab-org/gitlab-runner/helpers/featureflags"
 	"gitlab.com/gitlab-org/gitlab-runner/helpers/process"
-	clihelpers "gitlab.com/gitlab-org/golang-cli-helpers"
 )
-
-func TestCacheS3Config_AuthType(t *testing.T) {
-	tests := map[string]struct {
-		s3       CacheS3Config
-		authType S3AuthType
-	}{
-		"Everything is empty": {
-			s3: CacheS3Config{
-				ServerAddress:  "",
-				AccessKey:      "",
-				SecretKey:      "",
-				BucketName:     "name",
-				BucketLocation: "us-east-1a",
-			},
-			authType: S3AuthTypeIAM,
-		},
-		"Both AccessKey & SecretKey are empty": {
-			s3: CacheS3Config{
-				ServerAddress:  "s3.amazonaws.com",
-				AccessKey:      "",
-				SecretKey:      "",
-				BucketName:     "name",
-				BucketLocation: "us-east-1a",
-			},
-			authType: S3AuthTypeIAM,
-		},
-		"SecretKey is empty": {
-			s3: CacheS3Config{
-				ServerAddress:  "s3.amazonaws.com",
-				AccessKey:      "TOKEN",
-				SecretKey:      "",
-				BucketName:     "name",
-				BucketLocation: "us-east-1a",
-			},
-			authType: S3AuthTypeIAM,
-		},
-		"AccessKey is empty": {
-			s3: CacheS3Config{
-				ServerAddress:  "s3.amazonaws.com",
-				AccessKey:      "",
-				SecretKey:      "TOKEN",
-				BucketName:     "name",
-				BucketLocation: "us-east-1a",
-			},
-			authType: S3AuthTypeIAM,
-		},
-		"ServerAddress is empty": {
-			s3: CacheS3Config{
-				ServerAddress:  "",
-				AccessKey:      "TOKEN",
-				SecretKey:      "TOKEN",
-				BucketName:     "name",
-				BucketLocation: "us-east-1a",
-			},
-			authType: S3AuthTypeIAM,
-		},
-		"ServerAddress & AccessKey are empty": {
-			s3: CacheS3Config{
-				ServerAddress:  "",
-				AccessKey:      "",
-				SecretKey:      "TOKEN",
-				BucketName:     "name",
-				BucketLocation: "us-east-1a",
-			},
-			authType: S3AuthTypeIAM,
-		},
-		"ServerAddress & SecretKey are empty": {
-			s3: CacheS3Config{
-				ServerAddress:  "",
-				AccessKey:      "TOKEN",
-				SecretKey:      "",
-				BucketName:     "name",
-				BucketLocation: "us-east-1a",
-			},
-			authType: S3AuthTypeIAM,
-		},
-		"Nothing is empty": {
-			s3: CacheS3Config{
-				ServerAddress:  "s3.amazonaws.com",
-				AccessKey:      "TOKEN",
-				SecretKey:      "TOKEN",
-				BucketName:     "name",
-				BucketLocation: "us-east-1a",
-			},
-			authType: S3AuthTypeAccessKey,
-		},
-		"IAM set as auth type": {
-			s3: CacheS3Config{
-				ServerAddress:      "s3.amazonaws.com",
-				AccessKey:          "TOKEN",
-				SecretKey:          "TOKEN",
-				AuthenticationType: S3AuthTypeIAM,
-				BucketName:         "name",
-				BucketLocation:     "us-east-1a",
-			},
-			authType: S3AuthTypeIAM,
-		},
-		"Root credentials set as auth type": {
-			s3: CacheS3Config{
-				AccessKey:          "TOKEN",
-				SecretKey:          "TOKEN",
-				AuthenticationType: S3AuthTypeAccessKey,
-				BucketName:         "name",
-				BucketLocation:     "us-east-1a",
-			},
-			authType: S3AuthTypeAccessKey,
-		},
-		"Explicitly set but lowercase auth type": {
-			s3: CacheS3Config{
-				AccessKey:          "TOKEN",
-				SecretKey:          "TOKEN",
-				AuthenticationType: "access-key",
-				BucketName:         "name",
-				BucketLocation:     "us-east-1a",
-			},
-			authType: S3AuthTypeAccessKey,
-		},
-		"Explicitly set invalid auth type": {
-			s3: CacheS3Config{
-				AccessKey:          "TOKEN",
-				SecretKey:          "TOKEN",
-				AuthenticationType: "invalid",
-				BucketName:         "name",
-				BucketLocation:     "us-east-1a",
-			},
-			authType: "",
-		},
-	}
-
-	for name, tt := range tests {
-		t.Run(name, func(t *testing.T) {
-			assert.Equal(t, tt.s3.AuthType(), tt.authType)
-		})
-	}
-}
-
-func TestCacheS3Config_DualStack(t *testing.T) {
-	useDualStack := true
-	disableDualStack := false
-
-	tests := map[string]struct {
-		s3       CacheS3Config
-		expected bool
-	}{
-		"Dual Stack omitted": {
-			s3:       CacheS3Config{},
-			expected: true,
-		},
-		"Dual Stack set to true": {
-			s3:       CacheS3Config{DualStack: &useDualStack},
-			expected: true,
-		},
-		"Dual Stack set to false": {
-			s3:       CacheS3Config{DualStack: &disableDualStack},
-			expected: false,
-		},
-	}
-
-	for name, tt := range tests {
-		t.Run(name, func(t *testing.T) {
-			assert.Equal(t, tt.expected, tt.s3.DualStackEnabled())
-		})
-	}
-}
-
-func TestCacheS3Config_Encryption(t *testing.T) {
-	testARN := "aws:arn:::1234"
-
-	tests := map[string]struct {
-		s3                     CacheS3Config
-		expectedEncryptionType S3EncryptionType
-		expectedKeyID          string
-	}{
-		"no encryption": {
-			s3:                     CacheS3Config{},
-			expectedEncryptionType: S3EncryptionTypeNone,
-		},
-		"S3 encryption": {
-			s3:                     CacheS3Config{ServerSideEncryption: "S3"},
-			expectedEncryptionType: S3EncryptionTypeAes256,
-		},
-		"unknown encryption": {
-			s3:                     CacheS3Config{ServerSideEncryption: "BLAH"},
-			expectedEncryptionType: S3EncryptionTypeNone,
-		},
-		"AES256 encryption": {
-			s3:                     CacheS3Config{ServerSideEncryption: "aes256"},
-			expectedEncryptionType: S3EncryptionTypeAes256,
-		},
-		"KMS encryption": {
-			s3:                     CacheS3Config{ServerSideEncryption: "kms", ServerSideEncryptionKeyID: testARN},
-			expectedEncryptionType: S3EncryptionTypeKms,
-			expectedKeyID:          testARN,
-		},
-		"AWS:KMS encryption": {
-			s3:                     CacheS3Config{ServerSideEncryption: "aws:kms", ServerSideEncryptionKeyID: testARN},
-			expectedEncryptionType: S3EncryptionTypeKms,
-			expectedKeyID:          testARN,
-		},
-		"DSSE-KMS encryption": {
-			s3:                     CacheS3Config{ServerSideEncryption: "DSSE-KMS", ServerSideEncryptionKeyID: testARN},
-			expectedEncryptionType: S3EncryptionTypeDsseKms,
-			expectedKeyID:          testARN,
-		},
-		"aws:kms:dsse encryption": {
-			s3:                     CacheS3Config{ServerSideEncryption: "aws:kms:dsse", ServerSideEncryptionKeyID: testARN},
-			expectedEncryptionType: S3EncryptionTypeDsseKms,
-			expectedKeyID:          testARN,
-		},
-	}
-
-	for name, tt := range tests {
-		t.Run(name, func(t *testing.T) {
-			assert.Equal(t, tt.expectedEncryptionType, tt.s3.EncryptionType())
-			assert.Equal(t, tt.expectedKeyID, tt.s3.ServerSideEncryptionKeyID)
-		})
-	}
-}
-
-func TestCacheS3Config_Endpoint(t *testing.T) {
-	disabled := false
-
-	tests := map[string]struct {
-		s3                CacheS3Config
-		expected          string
-		expectedPathStyle bool
-	}{
-		"no server address": {
-			s3:                CacheS3Config{},
-			expected:          "",
-			expectedPathStyle: false,
-		},
-		"bad hostname": {
-			s3:                CacheS3Config{ServerAddress: "local\x00host:8080"},
-			expected:          "",
-			expectedPathStyle: false,
-		},
-		"HTTPS server address": {
-			s3:                CacheS3Config{ServerAddress: "minio.example.com:8080"},
-			expected:          "https://minio.example.com:8080",
-			expectedPathStyle: true,
-		},
-		"HTTP server address": {
-			s3:                CacheS3Config{ServerAddress: "minio.example.com:8080", Insecure: true},
-			expected:          "http://minio.example.com:8080",
-			expectedPathStyle: true,
-		},
-		"AWS us-east-2 endpoint": {
-			s3:                CacheS3Config{ServerAddress: "s3.us-east-2.amazonaws.com"},
-			expected:          "https://s3.us-east-2.amazonaws.com",
-			expectedPathStyle: false,
-		},
-		"AWS us-east-2 endpoint with bucket": {
-			s3:                CacheS3Config{ServerAddress: "my-bucket.s3.us-east-2.amazonaws.com", BucketName: "my-bucket", BucketLocation: "us-east-2"},
-			expected:          "https://my-bucket.s3.us-east-2.amazonaws.com",
-			expectedPathStyle: true,
-		},
-		"AWS FIPS endpoint": {
-			s3:                CacheS3Config{ServerAddress: "s3-fips.us-west-1.amazonaws.com"},
-			expected:          "https://s3-fips.us-west-1.amazonaws.com",
-			expectedPathStyle: false,
-		},
-		"Google endpoint": {
-			s3:                CacheS3Config{ServerAddress: "storage.googleapis.com"},
-			expected:          "https://storage.googleapis.com",
-			expectedPathStyle: false,
-		},
-		"Custom HTTPS server on standard port": {
-			s3:                CacheS3Config{ServerAddress: "minio.example.com:443", PathStyle: &disabled},
-			expected:          "https://minio.example.com",
-			expectedPathStyle: false,
-		},
-		"Custom HTTP server on standard port": {
-			s3:                CacheS3Config{ServerAddress: "minio.example.com:80", Insecure: true, PathStyle: &disabled},
-			expected:          "http://minio.example.com",
-			expectedPathStyle: false,
-		},
-		"Custom HTTPS server on HTTP port": {
-			s3:                CacheS3Config{ServerAddress: "minio.example.com:80", PathStyle: &disabled},
-			expected:          "https://minio.example.com:80",
-			expectedPathStyle: false,
-		},
-		"Custom HTTPS server with path style disabled": {
-			s3:                CacheS3Config{ServerAddress: "minio.example.com:8080", PathStyle: &disabled},
-			expected:          "https://minio.example.com:8080",
-			expectedPathStyle: false,
-		},
-	}
-
-	for name, tt := range tests {
-		t.Run(name, func(t *testing.T) {
-			assert.Equal(t, tt.expectedPathStyle, tt.s3.PathStyleEnabled())
-			if tt.expected != "" {
-				assert.Equal(t, tt.expected, tt.s3.GetEndpoint())
-				assert.Equal(t, tt.expected, tt.s3.GetEndpointURL().String())
-			} else {
-				assert.Nil(t, tt.s3.GetEndpointURL())
-			}
-		})
-	}
-}
 
 func TestConfigParse(t *testing.T) {
 	httpHeaders := []KubernetesLifecycleHTTPGetHeader{
@@ -432,6 +134,24 @@ func TestConfigParse(t *testing.T) {
 				require.Equal(t, 2, len(config.Runners[0].Docker.Services[0].Environment))
 				assert.Equal(t, "ENV1=value1", config.Runners[0].Docker.Services[0].Environment[0])
 				assert.Equal(t, "ENV2=value2", config.Runners[0].Docker.Services[0].Environment[1])
+			},
+		},
+		"parse pause pod image pull secrets": {
+			config: `
+						[[runners]]
+							executor = "kubernetes"
+								[runners.kubernetes]
+									[runners.kubernetes.autoscaler]
+										pause_pod_image = "internal-registry.example.com/pause:latest"
+											pause_pod_image_pull_secrets = ["internal-registry-secret"]
+					`,
+			validateConfig: func(t *testing.T, config *Config) {
+				require.Equal(t, 1, len(config.Runners))
+
+				autoscaler := config.Runners[0].Kubernetes.Autoscaler
+
+				assert.Equal(t, "internal-registry.example.com/pause:latest", autoscaler.PausePodImage)
+				assert.Equal(t, []string{"internal-registry-secret"}, autoscaler.PausePodImagePullSecrets)
 			},
 		},
 		"parse Docker Container Labels with string key and value": {
@@ -1121,39 +841,39 @@ func TestKubernetesHostAliases(t *testing.T) {
 func TestService_ToImageDefinition(t *testing.T) {
 	tests := map[string]struct {
 		service       Service
-		expectedImage Image
+		expectedImage spec.Image
 	}{
 		"empty service": {
 			service:       Service{},
-			expectedImage: Image{},
+			expectedImage: spec.Image{},
 		},
 		"only name": {
 			service:       Service{Name: "name"},
-			expectedImage: Image{Name: "name"},
+			expectedImage: spec.Image{Name: "name"},
 		},
 		"only alias": {
 			service:       Service{Alias: "alias"},
-			expectedImage: Image{Alias: "alias"},
+			expectedImage: spec.Image{Alias: "alias"},
 		},
 		"name and alias": {
 			service:       Service{Name: "name", Alias: "alias"},
-			expectedImage: Image{Name: "name", Alias: "alias"},
+			expectedImage: spec.Image{Name: "name", Alias: "alias"},
 		},
 		"only aliases": {
 			service:       Service{Alias: "alias-1 alias-2"},
-			expectedImage: Image{Alias: "alias-1 alias-2"},
+			expectedImage: spec.Image{Alias: "alias-1 alias-2"},
 		},
 		"name and aliases": {
 			service:       Service{Name: "name", Alias: "alias-1 alias-2"},
-			expectedImage: Image{Name: "name", Alias: "alias-1 alias-2"},
+			expectedImage: spec.Image{Name: "name", Alias: "alias-1 alias-2"},
 		},
 		"command specified": {
 			service:       Service{Name: "name", Command: []string{"executable", "param1", "param2"}},
-			expectedImage: Image{Name: "name", Command: []string{"executable", "param1", "param2"}},
+			expectedImage: spec.Image{Name: "name", Command: []string{"executable", "param1", "param2"}},
 		},
 		"entrypoint specified": {
 			service:       Service{Name: "name", Entrypoint: []string{"executable", "param3", "param4"}},
-			expectedImage: Image{Name: "name", Entrypoint: []string{"executable", "param3", "param4"}},
+			expectedImage: spec.Image{Name: "name", Entrypoint: []string{"executable", "param3", "param4"}},
 		},
 		"command and entrypoint specified": {
 			service: Service{
@@ -1161,7 +881,7 @@ func TestService_ToImageDefinition(t *testing.T) {
 				Command:    []string{"executable", "param1", "param2"},
 				Entrypoint: []string{"executable", "param3", "param4"},
 			},
-			expectedImage: Image{
+			expectedImage: spec.Image{
 				Name:       "name",
 				Command:    []string{"executable", "param1", "param2"},
 				Entrypoint: []string{"executable", "param3", "param4"},
@@ -1169,7 +889,7 @@ func TestService_ToImageDefinition(t *testing.T) {
 		},
 		"environment specified": {
 			service: Service{Name: "name", Environment: []string{"ENV1=value1", "ENV2=value2"}},
-			expectedImage: Image{Name: "name", Variables: JobVariables{
+			expectedImage: spec.Image{Name: "name", Variables: spec.Variables{
 				{Key: "ENV1", Value: "value1", Internal: true},
 				{Key: "ENV2", Value: "value2", Internal: true},
 			}},
@@ -1682,6 +1402,103 @@ func TestStringOrArray_UnmarshalTOML(t *testing.T) {
 	}
 }
 
+func TestKubernetesNFS_UnmarshalTOML(t *testing.T) {
+	tests := map[string]struct {
+		toml           string
+		expectedResult KubernetesNFS
+		expectedErr    string
+	}{
+		"all required fields present": {
+			toml: `
+				name       = "nfs-vol"
+				mount_path = "/mnt/data"
+				server     = "nfs.example.com"
+				path       = "/exports/data"
+			`,
+			expectedResult: KubernetesNFS{
+				Name:      "nfs-vol",
+				MountPath: "/mnt/data",
+				Server:    "nfs.example.com",
+				Path:      "/exports/data",
+			},
+		},
+		"optional fields set": {
+			toml: `
+				name       = "nfs-vol"
+				mount_path = "/mnt/data"
+				server     = "nfs.example.com"
+				path       = "/exports/data"
+				sub_path   = "subdir"
+				read_only  = true
+			`,
+			expectedResult: KubernetesNFS{
+				Name:      "nfs-vol",
+				MountPath: "/mnt/data",
+				Server:    "nfs.example.com",
+				Path:      "/exports/data",
+				SubPath:   "subdir",
+				ReadOnly:  true,
+			},
+		},
+		"missing name": {
+			toml: `
+				mount_path = "/mnt/data"
+				server     = "nfs.example.com"
+				path       = "/exports/data"
+			`,
+			expectedErr: "name",
+		},
+		"missing mount_path": {
+			toml: `
+				name   = "nfs-vol"
+				server = "nfs.example.com"
+				path   = "/exports/data"
+			`,
+			expectedErr: "mount_path",
+		},
+		"missing server": {
+			toml: `
+				name       = "nfs-vol"
+				mount_path = "/mnt/data"
+				path       = "/exports/data"
+			`,
+			expectedErr: "server",
+		},
+		"missing path": {
+			toml: `
+				name       = "nfs-vol"
+				mount_path = "/mnt/data"
+				server     = "nfs.example.com"
+			`,
+			expectedErr: "path",
+		},
+		"all required fields missing": {
+			toml:        `read_only = true`,
+			expectedErr: "name, mount_path, server, path",
+		},
+	}
+
+	for tn, tt := range tests {
+		t.Run(tn, func(t *testing.T) {
+			type Config struct {
+				NFS KubernetesNFS `toml:"nfs"`
+			}
+
+			var result Config
+			_, err := toml.Decode("[nfs]\n"+tt.toml, &result)
+
+			if tt.expectedErr != "" {
+				require.Error(t, err)
+				assert.Contains(t, err.Error(), tt.expectedErr)
+				return
+			}
+
+			require.NoError(t, err)
+			assert.Equal(t, tt.expectedResult, result.NFS)
+		})
+	}
+}
+
 func TestAutoscalerPolicyConfig_PreemptiveModeEnabled(t *testing.T) {
 	tests := map[string]struct {
 		internalValue *bool
@@ -1952,6 +1769,148 @@ func TestContainerSecurityContext(t *testing.T) {
 				}
 			},
 		},
+		"seccomp profile - Unconfined": {
+			getSecurityContext: func(c *KubernetesConfig) *api.SecurityContext {
+				return c.GetContainerSecurityContext(KubernetesContainerSecurityContext{
+					SeccompProfile: &KubernetesSeccompProfile{Type: "Unconfined"},
+				})
+			},
+			getExpectedContainerSecurityContext: func() *api.SecurityContext {
+				return &api.SecurityContext{
+					SeccompProfile: &api.SeccompProfile{Type: api.SeccompProfileTypeUnconfined},
+				}
+			},
+		},
+		"seccomp profile - RuntimeDefault": {
+			getSecurityContext: func(c *KubernetesConfig) *api.SecurityContext {
+				return c.GetContainerSecurityContext(KubernetesContainerSecurityContext{
+					SeccompProfile: &KubernetesSeccompProfile{Type: "RuntimeDefault"},
+				})
+			},
+			getExpectedContainerSecurityContext: func() *api.SecurityContext {
+				return &api.SecurityContext{
+					SeccompProfile: &api.SeccompProfile{Type: api.SeccompProfileTypeRuntimeDefault},
+				}
+			},
+		},
+		"seccomp profile - Localhost with profile": {
+			getSecurityContext: func(c *KubernetesConfig) *api.SecurityContext {
+				return c.GetContainerSecurityContext(KubernetesContainerSecurityContext{
+					SeccompProfile: &KubernetesSeccompProfile{Type: "Localhost", LocalhostProfile: "profiles/my-profile.json"},
+				})
+			},
+			getExpectedContainerSecurityContext: func() *api.SecurityContext {
+				localhostProfile := "profiles/my-profile.json"
+				return &api.SecurityContext{
+					SeccompProfile: &api.SeccompProfile{
+						Type:             api.SeccompProfileTypeLocalhost,
+						LocalhostProfile: &localhostProfile,
+					},
+				}
+			},
+		},
+		"seccomp profile - Localhost without profile": {
+			getSecurityContext: func(c *KubernetesConfig) *api.SecurityContext {
+				return c.GetContainerSecurityContext(KubernetesContainerSecurityContext{
+					SeccompProfile: &KubernetesSeccompProfile{Type: "Localhost"},
+				})
+			},
+			getExpectedContainerSecurityContext: func() *api.SecurityContext {
+				return &api.SecurityContext{
+					SeccompProfile: nil,
+				}
+			},
+		},
+		"seccomp profile - invalid type": {
+			getSecurityContext: func(c *KubernetesConfig) *api.SecurityContext {
+				return c.GetContainerSecurityContext(KubernetesContainerSecurityContext{
+					SeccompProfile: &KubernetesSeccompProfile{Type: "InvalidValue"},
+				})
+			},
+			getExpectedContainerSecurityContext: func() *api.SecurityContext {
+				return &api.SecurityContext{
+					SeccompProfile: nil,
+				}
+			},
+		},
+		"apparmor profile - Unconfined": {
+			getSecurityContext: func(c *KubernetesConfig) *api.SecurityContext {
+				return c.GetContainerSecurityContext(KubernetesContainerSecurityContext{
+					AppArmorProfile: &KubernetesAppArmorProfile{Type: "Unconfined"},
+				})
+			},
+			getExpectedContainerSecurityContext: func() *api.SecurityContext {
+				return &api.SecurityContext{
+					AppArmorProfile: &api.AppArmorProfile{Type: api.AppArmorProfileTypeUnconfined},
+				}
+			},
+		},
+		"apparmor profile - RuntimeDefault": {
+			getSecurityContext: func(c *KubernetesConfig) *api.SecurityContext {
+				return c.GetContainerSecurityContext(KubernetesContainerSecurityContext{
+					AppArmorProfile: &KubernetesAppArmorProfile{Type: "RuntimeDefault"},
+				})
+			},
+			getExpectedContainerSecurityContext: func() *api.SecurityContext {
+				return &api.SecurityContext{
+					AppArmorProfile: &api.AppArmorProfile{Type: api.AppArmorProfileTypeRuntimeDefault},
+				}
+			},
+		},
+		"apparmor profile - Localhost with profile": {
+			getSecurityContext: func(c *KubernetesConfig) *api.SecurityContext {
+				return c.GetContainerSecurityContext(KubernetesContainerSecurityContext{
+					AppArmorProfile: &KubernetesAppArmorProfile{Type: "Localhost", LocalhostProfile: "my-apparmor-profile"},
+				})
+			},
+			getExpectedContainerSecurityContext: func() *api.SecurityContext {
+				localhostProfile := "my-apparmor-profile"
+				return &api.SecurityContext{
+					AppArmorProfile: &api.AppArmorProfile{
+						Type:             api.AppArmorProfileTypeLocalhost,
+						LocalhostProfile: &localhostProfile,
+					},
+				}
+			},
+		},
+		"apparmor profile - Localhost without profile": {
+			getSecurityContext: func(c *KubernetesConfig) *api.SecurityContext {
+				return c.GetContainerSecurityContext(KubernetesContainerSecurityContext{
+					AppArmorProfile: &KubernetesAppArmorProfile{Type: "Localhost"},
+				})
+			},
+			getExpectedContainerSecurityContext: func() *api.SecurityContext {
+				return &api.SecurityContext{
+					AppArmorProfile: nil,
+				}
+			},
+		},
+		"apparmor profile - invalid type": {
+			getSecurityContext: func(c *KubernetesConfig) *api.SecurityContext {
+				return c.GetContainerSecurityContext(KubernetesContainerSecurityContext{
+					AppArmorProfile: &KubernetesAppArmorProfile{Type: "BadValue"},
+				})
+			},
+			getExpectedContainerSecurityContext: func() *api.SecurityContext {
+				return &api.SecurityContext{
+					AppArmorProfile: nil,
+				}
+			},
+		},
+		"seccomp and apparmor combined": {
+			getSecurityContext: func(c *KubernetesConfig) *api.SecurityContext {
+				return c.GetContainerSecurityContext(KubernetesContainerSecurityContext{
+					SeccompProfile:  &KubernetesSeccompProfile{Type: "Unconfined"},
+					AppArmorProfile: &KubernetesAppArmorProfile{Type: "Unconfined"},
+				})
+			},
+			getExpectedContainerSecurityContext: func() *api.SecurityContext {
+				return &api.SecurityContext{
+					SeccompProfile:  &api.SeccompProfile{Type: api.SeccompProfileTypeUnconfined},
+					AppArmorProfile: &api.AppArmorProfile{Type: api.AppArmorProfileTypeUnconfined},
+				}
+			},
+		},
 	}
 
 	for tn, tt := range tests {
@@ -1960,6 +1919,76 @@ func TestContainerSecurityContext(t *testing.T) {
 			scExpected := tt.getExpectedContainerSecurityContext()
 			scActual := tt.getSecurityContext(config)
 			assert.Equal(t, scExpected, scActual)
+		})
+	}
+}
+
+func TestPodSecurityContextSeccompAppArmor(t *testing.T) {
+	tests := map[string]struct {
+		podSecurityContext         KubernetesPodSecurityContext
+		expectedPodSecurityContext *api.PodSecurityContext
+	}{
+		"no seccomp or apparmor set": {
+			podSecurityContext:         KubernetesPodSecurityContext{},
+			expectedPodSecurityContext: nil,
+		},
+		"seccomp profile - Unconfined at pod level": {
+			podSecurityContext: KubernetesPodSecurityContext{
+				SeccompProfile: &KubernetesSeccompProfile{Type: "Unconfined"},
+			},
+			expectedPodSecurityContext: &api.PodSecurityContext{
+				SeccompProfile: &api.SeccompProfile{Type: api.SeccompProfileTypeUnconfined},
+			},
+		},
+		"seccomp profile - RuntimeDefault at pod level": {
+			podSecurityContext: KubernetesPodSecurityContext{
+				SeccompProfile: &KubernetesSeccompProfile{Type: "RuntimeDefault"},
+			},
+			expectedPodSecurityContext: &api.PodSecurityContext{
+				SeccompProfile: &api.SeccompProfile{Type: api.SeccompProfileTypeRuntimeDefault},
+			},
+		},
+		"seccomp profile - Localhost at pod level": {
+			podSecurityContext: KubernetesPodSecurityContext{
+				SeccompProfile: &KubernetesSeccompProfile{Type: "Localhost", LocalhostProfile: "profiles/pod-profile.json"},
+			},
+			expectedPodSecurityContext: func() *api.PodSecurityContext {
+				localhostProfile := "profiles/pod-profile.json"
+				return &api.PodSecurityContext{
+					SeccompProfile: &api.SeccompProfile{
+						Type:             api.SeccompProfileTypeLocalhost,
+						LocalhostProfile: &localhostProfile,
+					},
+				}
+			}(),
+		},
+		"apparmor profile - Unconfined at pod level": {
+			podSecurityContext: KubernetesPodSecurityContext{
+				AppArmorProfile: &KubernetesAppArmorProfile{Type: "Unconfined"},
+			},
+			expectedPodSecurityContext: &api.PodSecurityContext{
+				AppArmorProfile: &api.AppArmorProfile{Type: api.AppArmorProfileTypeUnconfined},
+			},
+		},
+		"seccomp and apparmor combined at pod level": {
+			podSecurityContext: KubernetesPodSecurityContext{
+				SeccompProfile:  &KubernetesSeccompProfile{Type: "RuntimeDefault"},
+				AppArmorProfile: &KubernetesAppArmorProfile{Type: "Unconfined"},
+			},
+			expectedPodSecurityContext: &api.PodSecurityContext{
+				SeccompProfile:  &api.SeccompProfile{Type: api.SeccompProfileTypeRuntimeDefault},
+				AppArmorProfile: &api.AppArmorProfile{Type: api.AppArmorProfileTypeUnconfined},
+			},
+		},
+	}
+
+	for tn, tt := range tests {
+		t.Run(tn, func(t *testing.T) {
+			config := &KubernetesConfig{
+				PodSecurityContext: tt.podSecurityContext,
+			}
+			actual := config.GetPodSecurityContext()
+			assert.Equal(t, tt.expectedPodSecurityContext, actual)
 		})
 	}
 }
@@ -2382,15 +2411,15 @@ func TestConfig_Masked(t *testing.T) {
 					},
 					{
 						RunnerSettings: RunnerSettings{
-							Cache: &CacheConfig{
+							Cache: &cacheconfig.Config{
 								S3: nil,
 							},
 						},
 					},
 					{
 						RunnerSettings: RunnerSettings{
-							Cache: &CacheConfig{
-								S3: &CacheS3Config{
+							Cache: &cacheconfig.Config{
+								S3: &cacheconfig.CacheS3Config{
 									AccessKey: "some access key",
 								},
 							},
@@ -2408,15 +2437,15 @@ func TestConfig_Masked(t *testing.T) {
 					},
 					{
 						RunnerSettings: RunnerSettings{
-							Cache: &CacheConfig{
+							Cache: &cacheconfig.Config{
 								S3: nil,
 							},
 						},
 					},
 					{
 						RunnerSettings: RunnerSettings{
-							Cache: &CacheConfig{
-								S3: &CacheS3Config{
+							Cache: &cacheconfig.Config{
+								S3: &cacheconfig.CacheS3Config{
 									AccessKey: "[MASKED]",
 								},
 							},
@@ -2436,15 +2465,15 @@ func TestConfig_Masked(t *testing.T) {
 					},
 					{
 						RunnerSettings: RunnerSettings{
-							Cache: &CacheConfig{
+							Cache: &cacheconfig.Config{
 								S3: nil,
 							},
 						},
 					},
 					{
 						RunnerSettings: RunnerSettings{
-							Cache: &CacheConfig{
-								S3: &CacheS3Config{
+							Cache: &cacheconfig.Config{
+								S3: &cacheconfig.CacheS3Config{
 									SecretKey: "some secret key",
 								},
 							},
@@ -2462,15 +2491,15 @@ func TestConfig_Masked(t *testing.T) {
 					},
 					{
 						RunnerSettings: RunnerSettings{
-							Cache: &CacheConfig{
+							Cache: &cacheconfig.Config{
 								S3: nil,
 							},
 						},
 					},
 					{
 						RunnerSettings: RunnerSettings{
-							Cache: &CacheConfig{
-								S3: &CacheS3Config{
+							Cache: &cacheconfig.Config{
+								S3: &cacheconfig.CacheS3Config{
 									SecretKey: "[MASKED]",
 								},
 							},
@@ -2490,15 +2519,15 @@ func TestConfig_Masked(t *testing.T) {
 					},
 					{
 						RunnerSettings: RunnerSettings{
-							Cache: &CacheConfig{
+							Cache: &cacheconfig.Config{
 								S3: nil,
 							},
 						},
 					},
 					{
 						RunnerSettings: RunnerSettings{
-							Cache: &CacheConfig{
-								S3: &CacheS3Config{
+							Cache: &cacheconfig.Config{
+								S3: &cacheconfig.CacheS3Config{
 									SessionToken: "some session token",
 								},
 							},
@@ -2516,15 +2545,15 @@ func TestConfig_Masked(t *testing.T) {
 					},
 					{
 						RunnerSettings: RunnerSettings{
-							Cache: &CacheConfig{
+							Cache: &cacheconfig.Config{
 								S3: nil,
 							},
 						},
 					},
 					{
 						RunnerSettings: RunnerSettings{
-							Cache: &CacheConfig{
-								S3: &CacheS3Config{
+							Cache: &cacheconfig.Config{
+								S3: &cacheconfig.CacheS3Config{
 									SessionToken: "[MASKED]",
 								},
 							},
@@ -2544,16 +2573,16 @@ func TestConfig_Masked(t *testing.T) {
 					},
 					{
 						RunnerSettings: RunnerSettings{
-							Cache: &CacheConfig{
+							Cache: &cacheconfig.Config{
 								GCS: nil,
 							},
 						},
 					},
 					{
 						RunnerSettings: RunnerSettings{
-							Cache: &CacheConfig{
-								GCS: &CacheGCSConfig{
-									CacheGCSCredentials: CacheGCSCredentials{
+							Cache: &cacheconfig.Config{
+								GCS: &cacheconfig.CacheGCSConfig{
+									CacheGCSCredentials: cacheconfig.CacheGCSCredentials{
 										PrivateKey: "some private key",
 									},
 								},
@@ -2572,18 +2601,48 @@ func TestConfig_Masked(t *testing.T) {
 					},
 					{
 						RunnerSettings: RunnerSettings{
-							Cache: &CacheConfig{
+							Cache: &cacheconfig.Config{
 								S3: nil,
 							},
 						},
 					},
 					{
 						RunnerSettings: RunnerSettings{
-							Cache: &CacheConfig{
-								GCS: &CacheGCSConfig{
-									CacheGCSCredentials: CacheGCSCredentials{
+							Cache: &cacheconfig.Config{
+								GCS: &cacheconfig.CacheGCSConfig{
+									CacheGCSCredentials: cacheconfig.CacheGCSCredentials{
 										PrivateKey: "[MASKED]",
 									},
+								},
+							},
+						},
+					},
+				},
+			},
+		},
+		"cache gcs universe domain": {
+			input: &Config{
+				Runners: []*RunnerConfig{
+					{
+						RunnerSettings: RunnerSettings{
+							Cache: &cacheconfig.Config{
+								GCS: &cacheconfig.CacheGCSConfig{
+									BucketName:     "test-bucket",
+									UniverseDomain: "googleapis.com",
+								},
+							},
+						},
+					},
+				},
+			},
+			expected: &Config{
+				Runners: []*RunnerConfig{
+					{
+						RunnerSettings: RunnerSettings{
+							Cache: &cacheconfig.Config{
+								GCS: &cacheconfig.CacheGCSConfig{
+									BucketName:     "test-bucket",
+									UniverseDomain: "googleapis.com",
 								},
 							},
 						},
@@ -2602,16 +2661,16 @@ func TestConfig_Masked(t *testing.T) {
 					},
 					{
 						RunnerSettings: RunnerSettings{
-							Cache: &CacheConfig{
+							Cache: &cacheconfig.Config{
 								S3: nil,
 							},
 						},
 					},
 					{
 						RunnerSettings: RunnerSettings{
-							Cache: &CacheConfig{
-								Azure: &CacheAzureConfig{
-									CacheAzureCredentials: CacheAzureCredentials{
+							Cache: &cacheconfig.Config{
+								Azure: &cacheconfig.CacheAzureConfig{
+									CacheAzureCredentials: cacheconfig.CacheAzureCredentials{
 										AccountKey: "some account key",
 									},
 								},
@@ -2630,16 +2689,16 @@ func TestConfig_Masked(t *testing.T) {
 					},
 					{
 						RunnerSettings: RunnerSettings{
-							Cache: &CacheConfig{
+							Cache: &cacheconfig.Config{
 								S3: nil,
 							},
 						},
 					},
 					{
 						RunnerSettings: RunnerSettings{
-							Cache: &CacheConfig{
-								Azure: &CacheAzureConfig{
-									CacheAzureCredentials: CacheAzureCredentials{
+							Cache: &cacheconfig.Config{
+								Azure: &cacheconfig.CacheAzureConfig{
+									CacheAzureCredentials: cacheconfig.CacheAzureCredentials{
 										AccountKey: "[MASKED]",
 									},
 								},
@@ -2755,11 +2814,94 @@ func Test_Docker_UserIsAllowed(t *testing.T) {
 	}
 }
 
+func Test_Kubernetes_GroupIsAllowed(t *testing.T) {
+	tests := map[string]struct {
+		group         string
+		allowedGroups []string
+		expectError   bool
+	}{
+		"no allowed groups":                           {group: "1000", allowedGroups: nil, expectError: false},
+		"exact match":                                 {group: "1000", allowedGroups: []string{"1000"}, expectError: false},
+		"exact match fails":                           {group: "1000", allowedGroups: []string{"1001"}, expectError: true},
+		"multiple groups":                             {group: "1000", allowedGroups: []string{"1000", "1001"}, expectError: false},
+		"empty group allowed":                         {group: "", allowedGroups: []string{"1000"}, expectError: false},
+		"non-numeric group rejected":                  {group: "wheel", expectError: true},
+		"root group blocked by default":               {group: "0", expectError: true},
+		"root group explicitly allowed":               {group: "0", allowedGroups: []string{"0", "1000"}, expectError: false},
+		"root group explicitly blocked":               {group: "0", allowedGroups: []string{"1000", "1001"}, expectError: true},
+		"root group bypass via 00":                    {group: "00", expectError: true},
+		"root group bypass via 000":                   {group: "000", expectError: true},
+		"root group bypass via -0":                    {group: "-0", expectError: true},
+		"root group via 00 explicitly allowed":        {group: "00", allowedGroups: []string{"0"}, expectError: false},
+		"root group via 000 explicitly allowed":       {group: "000", allowedGroups: []string{"0"}, expectError: false},
+		"root group via 0 with 00 in allowlist":       {group: "0", allowedGroups: []string{"00"}, expectError: false},
+		"numeric group with mixed allowlist match":    {group: "1000", allowedGroups: []string{"wheel", "1000"}, expectError: false},
+		"numeric group with mixed allowlist no match": {group: "1000", allowedGroups: []string{"wheel", "1001"}, expectError: true},
+	}
+
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			cfg := KubernetesConfig{
+				AllowedGroups: tt.allowedGroups,
+			}
+
+			err := cfg.IsGroupAllowed(tt.group)
+			if tt.expectError {
+				assert.Error(t, err)
+			} else {
+				assert.NoError(t, err)
+			}
+		})
+	}
+}
+
+func Test_Kubernetes_UserIsAllowed(t *testing.T) {
+	tests := map[string]struct {
+		user         string
+		allowedUsers []string
+		expectError  bool
+	}{
+		"empty user":                                 {user: "", expectError: false},
+		"no allowed users specified":                 {user: "1000", expectError: false},
+		"user in allowed list":                       {user: "1000", allowedUsers: []string{"1000", "1001"}, expectError: false},
+		"user not in allowed list":                   {user: "1002", allowedUsers: []string{"1000", "1001"}, expectError: true},
+		"single user allowed list":                   {user: "1000", allowedUsers: []string{"1000"}, expectError: false},
+		"single user not in list":                    {user: "1001", allowedUsers: []string{"1000"}, expectError: true},
+		"non-numeric user rejected":                  {user: "nobody", expectError: true},
+		"root user blocked by default":               {user: "0", expectError: true},
+		"root user explicitly allowed":               {user: "0", allowedUsers: []string{"0", "1000"}, expectError: false},
+		"root user explicitly blocked":               {user: "0", allowedUsers: []string{"1000", "1001"}, expectError: true},
+		"root user bypass via 00":                    {user: "00", expectError: true},
+		"root user bypass via 000":                   {user: "000", expectError: true},
+		"root user bypass via -0":                    {user: "-0", expectError: true},
+		"root user via 00 explicitly allowed":        {user: "00", allowedUsers: []string{"0"}, expectError: false},
+		"root user via 000 explicitly allowed":       {user: "000", allowedUsers: []string{"0"}, expectError: false},
+		"root user via 0 with 00 in allowlist":       {user: "0", allowedUsers: []string{"00"}, expectError: false},
+		"numeric user with mixed allowlist match":    {user: "1000", allowedUsers: []string{"wheel", "1000"}, expectError: false},
+		"numeric user with mixed allowlist no match": {user: "1000", allowedUsers: []string{"wheel", "1001"}, expectError: true},
+	}
+
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			cfg := KubernetesConfig{
+				AllowedUsers: tt.allowedUsers,
+			}
+
+			err := cfg.IsUserAllowed(tt.user)
+			if tt.expectError {
+				assert.Error(t, err)
+			} else {
+				assert.NoError(t, err)
+			}
+		})
+	}
+}
+
 func TestLoadConfig(t *testing.T) {
 	tests := map[string]struct {
 		config         string
 		validateConfig func(t *testing.T, config *Config)
-		expectedErr    string
+		assertError    func(t *testing.T, err error)
 	}{
 		"parse defaults": {
 			config: ``,
@@ -2775,6 +2917,73 @@ func TestLoadConfig(t *testing.T) {
 				require.Equal(t, 1*time.Second, *config.ConnectionMaxAge)
 			},
 		},
+		"invalid labels": {
+			config: `[labels]  # Global defaults
+  "invalid/key" = "valid_value"
+
+[[runners]]
+  name = "labels-test"
+  [runners.labels]  # Runner-specific data
+    env = "prod"
+`,
+			assertError: func(t *testing.T, err error) {
+				assert.ErrorIs(t, err, ErrInvalidLabelKey)
+			},
+		},
+		"valid labels": {
+			config: `
+concurrent = 1
+
+[labels]
+  "env" = "prod"
+  test = "value"
+  test_label = "value"
+  test-label = "value"
+  "test.label" = "value"
+
+[[runners]]
+  name = "labels-test"
+
+  [runners.labels]
+    "shard" = "default"
+    test = "override"
+    test_label = "override"
+    "test-label" = "override"
+    "test.label" = "override"
+`,
+			validateConfig: func(t *testing.T, config *Config) {
+				globalLabels := Labels{
+					"env":        "prod",
+					"test":       "value",
+					"test_label": "value",
+					"test.label": "value",
+					"test-label": "value",
+				}
+
+				runnerLabels := Labels{
+					"shard":      "default",
+					"test":       "override",
+					"test_label": "override",
+					"test.label": "override",
+					"test-label": "override",
+				}
+
+				computedLabels := Labels{
+					"env":        "prod",
+					"shard":      "default",
+					"test":       "override",
+					"test_label": "override",
+					"test.label": "override",
+					"test-label": "override",
+				}
+
+				assert.Equal(t, globalLabels, config.Labels)
+				if assert.GreaterOrEqual(t, len(config.Runners), 1) {
+					assert.Equal(t, runnerLabels, config.Runners[0].Labels)
+					assert.Equal(t, computedLabels, config.Runners[0].ComputedLabels())
+				}
+			},
+		},
 	}
 
 	for tn, tt := range tests {
@@ -2788,13 +2997,67 @@ func TestLoadConfig(t *testing.T) {
 
 			cfg := NewConfig()
 			err = cfg.LoadConfig(tempFile.Name())
-			require.NoError(t, err)
+
+			if tt.assertError != nil {
+				tt.assertError(t, err)
+				return
+			}
+
+			assert.NoError(t, err)
 
 			if tt.validateConfig != nil {
 				tt.validateConfig(t, cfg)
 			}
 		})
 	}
+}
+
+func TestLoadConfig_ExpandsEnvironmentVariables(t *testing.T) {
+	t.Setenv("TEST_RUNNER_URL", "https://gitlab.example.com")
+	t.Setenv("TEST_RUNNER_TOKEN_1", "glrt-token-one")
+	t.Setenv("TEST_RUNNER_TOKEN_2", "glrt-token-two")
+
+	configContent := `
+[[runners]]
+  name = "runner-1"
+  url = "$TEST_RUNNER_URL"
+  token = "${TEST_RUNNER_TOKEN_1}"
+
+[[runners]]
+  name = "runner-2"
+  url = "${TEST_RUNNER_URL}"
+  token = "$TEST_RUNNER_TOKEN_2"
+
+[[runners]]
+  name = "runner-literal"
+  url = "https://literal.example.com"
+  token = "glrt-literal-token"
+`
+
+	tempFile, err := os.CreateTemp(t.TempDir(), "test_config")
+	require.NoError(t, err)
+	defer tempFile.Close()
+
+	_, err = tempFile.WriteString(configContent)
+	require.NoError(t, err)
+
+	cfg := NewConfig()
+	err = cfg.LoadConfig(tempFile.Name())
+	require.NoError(t, err)
+
+	require.Len(t, cfg.Runners, 3)
+
+	// runner-1: both $VAR and ${VAR} syntax should work
+	assert.Equal(t, "https://gitlab.example.com", cfg.Runners[0].URL)
+	assert.Equal(t, "glrt-token-one", cfg.Runners[0].Token)
+
+	// runner-2: same expansion
+	assert.Equal(t, "https://gitlab.example.com", cfg.Runners[1].URL)
+	assert.Equal(t, "glrt-token-two", cfg.Runners[1].Token)
+
+	// runner-literal: literal values should remain unchanged
+	assert.Equal(t, "https://literal.example.com", cfg.Runners[2].URL)
+	assert.Equal(t, "glrt-literal-token", cfg.Runners[2].Token)
 }
 
 func Test_CommandLineFlags(t *testing.T) {
@@ -3187,6 +3450,649 @@ func TestRunnerByNameAndToken(t *testing.T) {
 				assert.Equal(t, tt.runners[tt.expectedIndex], runner)
 			}
 			assert.Equal(t, tt.expectedError, err)
+		})
+	}
+}
+
+func TestRunnerSettings_ComputeLabels(t *testing.T) {
+	tests := map[string]struct {
+		runnerWorkerLabels        Labels
+		initialRunnerWorkerLabels Labels
+		globalDefaults            Labels
+		expectedResult            Labels
+	}{
+		"nil labels and nil computed with empty global defaults": {
+			runnerWorkerLabels: nil,
+			globalDefaults:     Labels{},
+			expectedResult:     Labels{},
+		},
+		"nil labels and nil computed with global defaults": {
+			runnerWorkerLabels: nil,
+			globalDefaults:     Labels{"env": "prod", "team": "backend"},
+			expectedResult:     Labels{"env": "prod", "team": "backend"},
+		},
+		"empty labels with global defaults": {
+			runnerWorkerLabels: Labels{},
+			globalDefaults:     Labels{"env": "prod", "team": "backend"},
+			expectedResult:     Labels{"env": "prod", "team": "backend"},
+		},
+		"runner labels override global defaults": {
+			runnerWorkerLabels: Labels{"env": "staging", "region": "us-west"},
+			globalDefaults:     Labels{"env": "prod", "team": "backend"},
+			expectedResult:     Labels{"env": "staging", "team": "backend", "region": "us-west"},
+		},
+		"runner labels only, no global defaults": {
+			runnerWorkerLabels: Labels{"custom": "value", "runner": "specific"},
+			expectedResult:     Labels{"custom": "value", "runner": "specific"},
+		},
+		"existing computed labels are overwritten": {
+			runnerWorkerLabels:        Labels{"env": "staging"},
+			initialRunnerWorkerLabels: Labels{"old": "value", "env": "dev"},
+			globalDefaults:            Labels{"team": "backend"},
+			expectedResult:            Labels{"env": "staging", "team": "backend"},
+		},
+		"nil global defaults with existing labels": {
+			runnerWorkerLabels: Labels{"runner": "test"},
+			globalDefaults:     nil,
+			expectedResult:     Labels{"runner": "test"},
+		},
+		"complex scenario with multiple overrides": {
+			runnerWorkerLabels: Labels{"env": "staging", "version": "1.2.3", "team": "frontend"},
+			globalDefaults:     Labels{"env": "prod", "team": "backend", "region": "us-east", "cost-center": "eng"},
+			expectedResult:     Labels{"env": "staging", "version": "1.2.3", "team": "frontend", "region": "us-east", "cost-center": "eng"},
+		},
+		"empty string values in labels": {
+			runnerWorkerLabels: Labels{"empty": "", "normal": "value"},
+			globalDefaults:     Labels{"global": "default", "empty": "global-value"},
+			expectedResult:     Labels{"global": "default", "empty": "", "normal": "value"},
+		},
+		"labels with special characters in key": {
+			runnerWorkerLabels: Labels{"key-with-dashes": "value1", "key_with_underscores": "value2", "key.with.dots": "value3"},
+			globalDefaults:     Labels{"key-with_different.characters": "value4"},
+			expectedResult:     Labels{"key-with-dashes": "value1", "key_with_underscores": "value2", "key.with.dots": "value3", "key-with_different.characters": "value4"},
+		},
+	}
+
+	for tn, tt := range tests {
+		t.Run(tn, func(t *testing.T) {
+			r := &RunnerSettings{
+				Labels: tt.runnerWorkerLabels,
+				labels: tt.initialRunnerWorkerLabels,
+			}
+
+			r.ComputeLabels(tt.globalDefaults)
+
+			assert.Equal(t, tt.runnerWorkerLabels, r.Labels)
+			assert.Equal(t, tt.expectedResult, r.labels, "computed labels should match expected result")
+		})
+	}
+}
+
+func TestRunnerSettings_ComputedLabels(t *testing.T) {
+	tests := map[string]struct {
+		computedLabels Labels
+		expected       Labels
+	}{
+		"nil computed labels": {
+			computedLabels: nil,
+			expected:       nil,
+		},
+		"empty computed labels": {
+			computedLabels: Labels{},
+			expected:       Labels{},
+		},
+		"single label": {
+			computedLabels: Labels{"env": "prod"},
+			expected:       Labels{"env": "prod"},
+		},
+		"multiple labels": {
+			computedLabels: Labels{"env": "prod", "team": "backend", "region": "us-west"},
+			expected:       Labels{"env": "prod", "team": "backend", "region": "us-west"},
+		},
+	}
+
+	for tn, tt := range tests {
+		t.Run(tn, func(t *testing.T) {
+			r := &RunnerSettings{
+				labels: tt.computedLabels,
+			}
+
+			assert.Equal(t, tt.expected, r.ComputedLabels(), "ComputedLabels should return the labels field")
+		})
+	}
+}
+
+func TestRunnerSettings_CombineLabels_MultipleCalls(t *testing.T) {
+	t.Run("multiple calls to ComputeLabels", func(t *testing.T) {
+		r := &RunnerSettings{
+			Labels: Labels{"runner": "test"},
+		}
+
+		// First call
+		r.ComputeLabels(Labels{"env": "prod", "team": "backend"})
+		expected1 := Labels{"env": "prod", "team": "backend", "runner": "test"}
+		assert.Equal(t, expected1, r.ComputedLabels())
+
+		// Second call with different global defaults
+		r.ComputeLabels(Labels{"env": "staging", "region": "us-east"})
+		expected2 := Labels{"env": "staging", "region": "us-east", "runner": "test"}
+		assert.Equal(t, expected2, r.ComputedLabels())
+	})
+}
+
+func TestConfig_Validate(t *testing.T) {
+	tests := map[string]struct {
+		globalLabels Labels
+		runnerLabels Labels
+		assertError  func(t *testing.T, err error)
+	}{
+		"all labels are valid": {
+			globalLabels: Labels{
+				"env": "production",
+			},
+			runnerLabels: Labels{
+				"privileged": "true",
+			},
+		},
+		"invalid global label key": {
+			globalLabels: Labels{
+				"test/key": "test_value",
+			},
+			assertError: func(t *testing.T, err error) {
+				assert.ErrorIs(t, err, ErrInvalidLabelKey)
+				assert.Contains(t, err.Error(), "lobal labels")
+			},
+		},
+		"invalid global label value": {
+			globalLabels: Labels{
+				"test_key": "test/value",
+			},
+			assertError: func(t *testing.T, err error) {
+				assert.ErrorIs(t, err, ErrInvalidLabelValue)
+				assert.Contains(t, err.Error(), "lobal labels")
+			},
+		},
+		"invalid runner label key": {
+			runnerLabels: Labels{
+				"test/key": "test_value",
+			},
+			assertError: func(t *testing.T, err error) {
+				assert.ErrorIs(t, err, ErrInvalidLabelKey)
+				assert.Contains(t, err.Error(), "runner-tested")
+			},
+		},
+		"invalid runner label value": {
+			runnerLabels: Labels{
+				"test_key": "test/value",
+			},
+			assertError: func(t *testing.T, err error) {
+				assert.ErrorIs(t, err, ErrInvalidLabelValue)
+				assert.Contains(t, err.Error(), "runner-tested")
+			},
+		},
+		"too many labels": {
+			globalLabels: Labels{
+				"one":       "1",
+				"two":       "2",
+				"three":     "3",
+				"four":      "4",
+				"five":      "5",
+				"six":       "6",
+				"seven":     "7",
+				"eight":     "8",
+				"nine":      "9",
+				"ten":       "10",
+				"eleven":    "11",
+				"twelve":    "12",
+				"thirteen":  "13",
+				"fourteen":  "14",
+				"fifteen":   "15",
+				"sixteen":   "16",
+				"seventeen": "17",
+			},
+			runnerLabels: Labels{
+				"eighteen":     "18",
+				"nineteen":     "19",
+				"twenty":       "20",
+				"twenty-one":   "21",
+				"twenty-two":   "22",
+				"twenty-three": "23",
+				"twenty-four":  "24",
+				"twenty-five":  "25",
+				"twenty-six":   "26",
+				"twenty-seven": "27",
+				"twenty-eight": "28",
+				"twenty-nine":  "29",
+				"thirty":       "30",
+				"thirty-one":   "31",
+				"thirty-two":   "32",
+				"thirty-three": "33",
+				"thirty-four":  "34",
+			},
+			assertError: func(t *testing.T, err error) {
+				assert.ErrorIs(t, err, ErrLabelsCountExceeded)
+				assert.Contains(t, err.Error(), "runner-tested")
+			},
+		},
+	}
+
+	for tn, tc := range tests {
+		t.Run(tn, func(t *testing.T) {
+			c := &Config{
+				Labels: tc.globalLabels,
+				Runners: []*RunnerConfig{
+					{
+						Name: "runner-always-valid",
+						RunnerSettings: RunnerSettings{
+							Labels: Labels{
+								"runner": "name",
+							},
+						},
+					},
+					{
+						Name: "runner-tested",
+						RunnerSettings: RunnerSettings{
+							Labels: tc.runnerLabels,
+						},
+					},
+				},
+			}
+
+			for _, r := range c.Runners {
+				r.ComputeLabels(c.Labels)
+			}
+
+			assert.NoError(t, c.Runners[0].Validate())
+
+			err := c.Validate()
+			if tc.assertError == nil {
+				assert.NoError(t, err)
+				return
+			}
+
+			tc.assertError(t, err)
+		})
+	}
+}
+
+func TestArtifactConfig_GetUploadTimeout(t *testing.T) {
+	tests := []struct {
+		name     string
+		config   ArtifactConfig
+		expected time.Duration
+	}{
+		{
+			name:     "default timeout when nil",
+			config:   ArtifactConfig{UploadTimeout: nil},
+			expected: time.Hour,
+		},
+		{
+			name:     "custom timeout when set",
+			config:   ArtifactConfig{UploadTimeout: &[]time.Duration{30 * time.Minute}[0]},
+			expected: 30 * time.Minute,
+		},
+		{
+			name:     "zero timeout when set to zero",
+			config:   ArtifactConfig{UploadTimeout: &[]time.Duration{0}[0]},
+			expected: 0,
+		},
+		{
+			name:     "very large timeout",
+			config:   ArtifactConfig{UploadTimeout: &[]time.Duration{24 * time.Hour}[0]},
+			expected: 24 * time.Hour,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			result := tt.config.GetUploadTimeout()
+			assert.Equal(t, tt.expected, result)
+		})
+	}
+}
+
+func TestArtifactConfig_GetResponseHeaderTimeout(t *testing.T) {
+	tests := []struct {
+		name     string
+		config   ArtifactConfig
+		expected time.Duration
+	}{
+		{
+			name:     "default timeout when nil",
+			config:   ArtifactConfig{ResponseHeaderTimeout: nil},
+			expected: 10 * time.Minute,
+		},
+		{
+			name:     "custom timeout when set",
+			config:   ArtifactConfig{ResponseHeaderTimeout: &[]time.Duration{5 * time.Minute}[0]},
+			expected: 5 * time.Minute,
+		},
+		{
+			name:     "zero timeout when set to zero",
+			config:   ArtifactConfig{ResponseHeaderTimeout: &[]time.Duration{0}[0]},
+			expected: 0,
+		},
+		{
+			name:     "very large timeout",
+			config:   ArtifactConfig{ResponseHeaderTimeout: &[]time.Duration{time.Hour}[0]},
+			expected: time.Hour,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			result := tt.config.GetResponseHeaderTimeout()
+			assert.Equal(t, tt.expected, result)
+		})
+	}
+}
+
+func TestRunnerSettings_ArtifactConfig_Integration(t *testing.T) {
+	tests := []struct {
+		name           string
+		tomlConfig     string
+		expectedUpload time.Duration
+		expectedHeader time.Duration
+	}{
+		{
+			name: "default values when not specified",
+			tomlConfig: `
+				[[runners]]
+				name = "test"
+				url = "https://gitlab.example.com"
+				token = "test-token"
+			`,
+			expectedUpload: time.Hour,
+			expectedHeader: 10 * time.Minute,
+		},
+		{
+			name: "custom values when specified",
+			tomlConfig: `
+				[[runners]]
+				name = "test"
+				url = "https://gitlab.example.com"
+				token = "test-token"
+				[runners.artifact]
+				upload_timeout = "30m"
+				response_header_timeout = "5m"
+			`,
+			expectedUpload: 30 * time.Minute,
+			expectedHeader: 5 * time.Minute,
+		},
+		{
+			name: "zero values",
+			tomlConfig: `
+				[[runners]]
+				name = "test"
+				url = "https://gitlab.example.com"
+				token = "test-token"
+				[runners.artifact]
+				upload_timeout = "0s"
+				response_header_timeout = "0s"
+			`,
+			expectedUpload: 0,
+			expectedHeader: 0,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var config Config
+			err := toml.Unmarshal([]byte(tt.tomlConfig), &config)
+			require.NoError(t, err)
+			require.Len(t, config.Runners, 1)
+
+			runner := config.Runners[0]
+			assert.Equal(t, tt.expectedUpload, runner.Artifact.GetUploadTimeout())
+			assert.Equal(t, tt.expectedHeader, runner.Artifact.GetResponseHeaderTimeout())
+		})
+	}
+}
+
+func TestRunnerConfig_ValidateMachineOptionsWithName(t *testing.T) {
+	tests := map[string]struct {
+		options      []string
+		expectError  bool
+		errorMessage string
+	}{
+		"valid options with %s": {
+			options:     []string{"--option=%s", "--another=%s-suffix"},
+			expectError: false,
+		},
+		"empty options": {
+			options:     []string{},
+			expectError: false,
+		},
+		"nil options": {
+			options:     nil,
+			expectError: false,
+		},
+		"nil machine config": {
+			options:     nil,
+			expectError: false,
+		},
+		"invalid option without %s": {
+			options:      []string{"--option=value"},
+			expectError:  true,
+			errorMessage: `machine option with name "--option=value" must contain %s placeholder`,
+		},
+		"mixed valid and invalid": {
+			options:      []string{"--valid=%s", "--invalid=value"},
+			expectError:  true,
+			errorMessage: `machine option with name "--invalid=value" must contain %s placeholder`,
+		},
+	}
+
+	for name, tc := range tests {
+		t.Run(name, func(t *testing.T) {
+			config := &RunnerConfig{
+				RunnerSettings: RunnerSettings{
+					Machine: &DockerMachine{
+						MachineOptionsWithName: tc.options,
+					},
+				},
+			}
+
+			err := config.Validate()
+
+			if tc.expectError {
+				require.Error(t, err)
+				assert.Contains(t, err.Error(), tc.errorMessage)
+			} else {
+				assert.NoError(t, err)
+			}
+		})
+	}
+}
+
+func TestParseVariable(t *testing.T) {
+	v, err := parseVariable("key=value=value2")
+	assert.NoError(t, err)
+	assert.Equal(t, spec.Variable{Key: "key", Value: "value=value2"}, v)
+}
+
+func TestInvalidParseVariable(t *testing.T) {
+	_, err := parseVariable("some_other_key")
+	assert.Error(t, err)
+}
+
+func TestRunnerCredentials_SameAs(t *testing.T) {
+	tests := map[string]struct {
+		c      *RunnerCredentials
+		other  *RunnerCredentials
+		result bool
+	}{
+		"same token and same URL": {
+			c: &RunnerCredentials{
+				URL:   "https://gitlab.com",
+				Token: "token123",
+			},
+			other: &RunnerCredentials{
+				URL:   "https://gitlab.com",
+				Token: "token123",
+			},
+			result: true,
+		},
+		"same token but different URL": {
+			c: &RunnerCredentials{
+				URL:   "https://gitlab.com",
+				Token: "token123",
+			},
+			other: &RunnerCredentials{
+				URL:   "https://gitlab.example.com",
+				Token: "token123",
+			},
+			result: false,
+		},
+		"different token but same URL": {
+			c: &RunnerCredentials{
+				URL:   "https://gitlab.com",
+				Token: "token123",
+			},
+			other: &RunnerCredentials{
+				URL:   "https://gitlab.com",
+				Token: "token456",
+			},
+			result: false,
+		},
+		"different token and different URL": {
+			c: &RunnerCredentials{
+				URL:   "https://gitlab.com",
+				Token: "token123",
+			},
+			other: &RunnerCredentials{
+				URL:   "https://gitlab.example.com",
+				Token: "token456",
+			},
+			result: false,
+		},
+		"same token, first URL is wildcard *": {
+			c: &RunnerCredentials{
+				URL:   "*",
+				Token: "token123",
+			},
+			other: &RunnerCredentials{
+				URL:   "https://gitlab.com",
+				Token: "token123",
+			},
+			result: true,
+		},
+		"same token, second URL is wildcard *": {
+			c: &RunnerCredentials{
+				URL:   "https://gitlab.com",
+				Token: "token123",
+			},
+			other: &RunnerCredentials{
+				URL:   "*",
+				Token: "token123",
+			},
+			result: true,
+		},
+		"same token, both URLs are wildcard *": {
+			c: &RunnerCredentials{
+				URL:   "*",
+				Token: "token123",
+			},
+			other: &RunnerCredentials{
+				URL:   "*",
+				Token: "token123",
+			},
+			result: true,
+		},
+		"same token, first URL is empty": {
+			c: &RunnerCredentials{
+				URL:   "",
+				Token: "token123",
+			},
+			other: &RunnerCredentials{
+				URL:   "https://gitlab.com",
+				Token: "token123",
+			},
+			result: true,
+		},
+		"same token, second URL is empty": {
+			c: &RunnerCredentials{
+				URL:   "https://gitlab.com",
+				Token: "token123",
+			},
+			other: &RunnerCredentials{
+				URL:   "",
+				Token: "token123",
+			},
+			result: true,
+		},
+		"same token, both URLs are empty": {
+			c: &RunnerCredentials{
+				URL:   "",
+				Token: "token123",
+			},
+			other: &RunnerCredentials{
+				URL:   "",
+				Token: "token123",
+			},
+			result: true,
+		},
+		"same token, empty and wildcard *": {
+			c: &RunnerCredentials{
+				URL:   "",
+				Token: "token123",
+			},
+			other: &RunnerCredentials{
+				URL:   "*",
+				Token: "token123",
+			},
+			result: true,
+		},
+		"different token, first URL is wildcard *": {
+			c: &RunnerCredentials{
+				URL:   "*",
+				Token: "token123",
+			},
+			other: &RunnerCredentials{
+				URL:   "https://gitlab.com",
+				Token: "token456",
+			},
+			result: false,
+		},
+		"different token, second URL is wildcard *": {
+			c: &RunnerCredentials{
+				URL:   "https://gitlab.com",
+				Token: "token123",
+			},
+			other: &RunnerCredentials{
+				URL:   "*",
+				Token: "token456",
+			},
+			result: false,
+		},
+		"same token, URLs differ only by trailing slash": {
+			c: &RunnerCredentials{
+				URL:   "https://gitlab.com",
+				Token: "token123",
+			},
+			other: &RunnerCredentials{
+				URL:   "https://gitlab.com/",
+				Token: "token123",
+			},
+			result: false,
+		},
+		"same token, URLs differ by protocol": {
+			c: &RunnerCredentials{
+				URL:   "http://gitlab.com",
+				Token: "token123",
+			},
+			other: &RunnerCredentials{
+				URL:   "https://gitlab.com",
+				Token: "token123",
+			},
+			result: false,
+		},
+	}
+
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			result := tt.c.SameAs(tt.other)
+			assert.Equal(t, tt.result, result, "SameAs should return %v for this case", tt.result)
 		})
 	}
 }

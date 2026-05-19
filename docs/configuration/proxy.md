@@ -1,7 +1,7 @@
 ---
 stage: Verify
-group: Runner
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments
+group: Runner Core
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
 title: Running GitLab Runner behind a proxy
 ---
 
@@ -20,14 +20,11 @@ Before continuing, ensure that you've already
 
 ## Configuring `cntlm`
 
-{{< alert type="note" >}}
-
-If you already use a proxy without authentication, this section is optional and
-you can skip straight to [configuring Docker](#configuring-docker-for-downloading-images).
-Configuring `cntlm` is only needed if you are behind a proxy with authentication,
-but it's recommended to use in any case.
-
-{{< /alert >}}
+> [!note]
+> If you already use a proxy without authentication, this section is optional and
+> you can skip straight to [configuring Docker](#configuring-docker-for-downloading-images).
+> Configuring `cntlm` is only needed if you are behind a proxy with authentication,
+> but it's recommended to use in any case.
 
 [`cntlm`](https://github.com/versat/cntlm) is a Linux proxy which can be used
 as a local proxy and has 2 major advantages compared to adding the proxy details
@@ -76,11 +73,8 @@ world can't.
 
 ## Configuring Docker for downloading images
 
-{{< alert type="note" >}}
-
-The following apply to OSes with systemd support.
-
-{{< /alert >}}
+> [!note]
+> The following apply to OSes with systemd support.
 
 For information about how to use proxy, see [Docker documentation](https://docs.docker.com/engine/daemon/proxy/).
 
@@ -163,15 +157,12 @@ environment = ["https_proxy=http://docker0_interface_ip:3128", "http_proxy=http:
 
 Where `docker0_interface_ip` is the IP address of the `docker0` interface.
 
-{{< alert type="note" >}}
-
-In our examples, we are setting both lower case and upper case variables
-because certain programs expect `HTTP_PROXY` and others `http_proxy`.
-Unfortunately, there is no
-[standard](https://unix.stackexchange.com/questions/212894/whats-the-right-format-for-the-http-proxy-environment-variable-caps-or-no-ca#212972)
-on these kinds of environment variables.
-
-{{< /alert >}}
+> [!note]
+> In our examples, we are setting both lower case and upper case variables
+> because certain programs expect `HTTP_PROXY` and others `http_proxy`.
+> Unfortunately, there is no
+> [standard](https://unix.stackexchange.com/questions/212894/whats-the-right-format-for-the-http-proxy-environment-variable-caps-or-no-ca#212972)
+> on these kinds of environment variables.
 
 ## Proxy settings when using `dind` service
 
@@ -210,13 +201,10 @@ Or alternatively, in the configuration of the `gitlab-runner` (`/etc/gitlab-runn
   pre_build_script = "mkdir -p $HOME/.docker/ && echo \"{ \\\"proxies\\\": { \\\"default\\\": { \\\"httpProxy\\\": \\\"$HTTP_PROXY\\\", \\\"httpsProxy\\\": \\\"$HTTPS_PROXY\\\", \\\"noProxy\\\": \\\"$NO_PROXY\\\" } } }\" > $HOME/.docker/config.json"
 ```
 
-{{< alert type="note" >}}
-
-An additional level of escaping `"` is required because this creates a
-JSON file with a shell specified as a single string inside a TOML file.
-Because this is not YAML, do not escape the `:`.
-
-{{< /alert >}}
+> [!note]
+> An additional level of escaping `"` is required because this creates a
+> JSON file with a shell specified as a single string inside a TOML file.
+> Because this is not YAML, do not escape the `:`.
 
 If the `NO_PROXY` list needs to be extended, wildcards `*` only work for suffixes,
 but not for prefixes or CIDR notation.
@@ -231,18 +219,29 @@ A GitLab instance may be behind a reverse proxy that has rate-limiting on API re
 to prevent abuse. GitLab Runner sends multiple requests to the API and could go over these
 rate limits.
 
-As a result, GitLab Runner handles rate limited scenarios with the following logic:
+As a result, GitLab Runner handles rate limited scenarios by using the following [retry logic](#retry-logic):
 
-1. A response code of **429 - TooManyRequests** is received.
-1. The response headers are checked for a `RateLimit-ResetTime` header. The `RateLimit-ResetTime` header should have a value which is a valid **HTTP Date (RFC1123)**, like `Wed, 21 Oct 2015 07:28:00 GMT`.
-   - If the header is present and has a valid value the runner waits until the specified time and issues another request.
-   - If the header is present, but isn't a valid date, a fallback of **1 minute** is used.
-   - If the header is not present, no additional actions are taken, the response error is returned.
-1. The process above is repeated 5 times, then a `gave up due to rate limit` error is returned.
+### Retry logic
 
-{{< alert type="note" >}}
+When GitLab Runner receives a `429 Too Many Requests` response, it follows this retry sequence:
 
-The header `RateLimit-ResetTime` is case-insensitive because all header keys are run
-through the [`http.CanonicalHeaderKey`](https://pkg.go.dev/net/http#CanonicalHeaderKey) function.
+1. The runner checks the response headers for a `RateLimit-ResetTime` header.
+   - The `RateLimit-ResetTime` header should have a value which is a valid HTTP date (RFC1123), like `Wed, 21 Oct 2015 07:28:00 GMT`.
+   - If the header is present and has a valid value, the runner waits until the specified time and issues another request.
+1. If the `RateLimit-ResetTime` header is invalid or missing, the runner checks the response headers for a `Retry-After` header.
+   - The `Retry-After` header should have a value in seconds format, like `Retry-After: 30`.
+   - If the header format is present and has a valid value, the runner waits until the specified time and issues another request.
+1. If both headers are missing or invalid, the runner waits for the default interval and issues another request.
 
-{{< /alert >}}
+The runner retries failed requests up to 5 times. If all retries fail, the runner logs the error from the final response.
+
+### Supported header formats
+
+| Header                | Format              | Example                         |
+|-----------------------|---------------------|---------------------------------|
+| `RateLimit-ResetTime` | HTTP Date (RFC1123) | `Wed, 21 Oct 2015 07:28:00 GMT` |
+| `Retry-After`         | Seconds             | `30`                            |
+
+> [!note]
+> The header `RateLimit-ResetTime` is case-insensitive because all header keys are run
+> through the [`http.CanonicalHeaderKey`](https://pkg.go.dev/net/http#CanonicalHeaderKey) function.

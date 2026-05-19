@@ -5,6 +5,8 @@ import (
 	"io"
 	"os"
 	"sync"
+
+	"gitlab.com/gitlab-org/gitlab-runner/common/spec"
 )
 
 type Trace struct {
@@ -14,11 +16,12 @@ type Trace struct {
 	mutex      sync.Mutex
 }
 
-const ExitCodeInvalidConfiguration = 3
+const ExitCodeUnsupportedOptions = 3
 
 type JobFailureData struct {
-	Reason   JobFailureReason
+	Reason   spec.JobFailureReason
 	ExitCode int
+	Mode     JobExecutionMode
 }
 
 func (s *Trace) Write(p []byte) (n int, err error) {
@@ -40,6 +43,9 @@ func (s *Trace) Success() error {
 
 func (s *Trace) Fail(err error, failureData JobFailureData) error {
 	return nil
+}
+
+func (s *Trace) Finish() {
 }
 
 func (s *Trace) SetCancelFunc(cancelFunc context.CancelFunc) {

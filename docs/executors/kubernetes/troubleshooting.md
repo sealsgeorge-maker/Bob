@@ -1,7 +1,7 @@
 ---
 stage: Verify
-group: Runner
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments
+group: Runner Core
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
 title: Troubleshooting the Kubernetes executor
 ---
 
@@ -48,7 +48,7 @@ Error cleaning up pod: etcdserver: request timed out
 Error cleaning up pod: context deadline exceeded
 ```
 
-## Dial tcp xxx.xx.x.x:xxx: i/o timeout
+## `Dial tcp xxx.xx.x.x:xxx: i/o timeout`
 
 This is a Kubernetes error that generally indicates the Kubernetes API server is unreachable by the runner manager.
 To resolve this issue:
@@ -80,7 +80,10 @@ instance. Ensure they have all of the resources needed to manage the target numb
 of pods that you hope to scale up to on the cluster.
 
 To change the time GitLab Runner waits for a pod to reach its `Ready` status, use the
-[`poll_timeout`](../kubernetes/_index.md#other-configtoml-settings) setting.
+[`poll_timeout`](_index.md#other-configtoml-settings) setting.
+
+To limit how long the prepare stage can run in total (including pod scheduling), use the
+[`prepare_timeout`](../../configuration/advanced-configuration.md#prepare-stage-timeout) setting.
 
 To better understand how pods are scheduled or why they might not get scheduled
 on time, [read about the Kubernetes Scheduler](https://kubernetes.io/docs/concepts/scheduling-eviction/kube-scheduler/).
@@ -120,24 +123,23 @@ A failure from an admission control webhook may instead appear as:
 Job failed (system failure): prepare environment: setting up credentials: Internal error occurred: failed calling webhook "example.webhook.service"
 ```
 
-<!-- markdownlint-disable line-length -->
-
-## `fatal: unable to access 'https://gitlab-ci-token:token@example.com/repo/proj.git/': Could not resolve host: example.com`
+## Error `Could not resolve host: example.com`
 
 If using the `alpine` flavor of the [helper image](../../configuration/advanced-configuration.md#helper-image),
 there can be [DNS issues](https://gitlab.com/gitlab-org/gitlab-runner/-/issues/4129) related to Alpine's `musl`'s DNS resolver.
+The error might look similar to:
 
-Using the `helper_image_flavor = "ubuntu"` option should resolve this.
+- `fatal: unable to access 'https://gitlab-ci-token:token@example.com/repo/proj.git/': Could not resolve host: example.com`
 
-<!-- markdownlint-enable line-length -->
+Use the `helper_image_flavor = "ubuntu"` option to resolve this issue.
 
 ## `docker: Cannot connect to the Docker daemon at tcp://docker:2375. Is the docker daemon running?`
 
-This error can occur when [using Docker-in-Docker](../kubernetes/_index.md#using-dockerdind) if attempts are made to access the DIND service before it has had time to fully start up. For a more detailed explanation, see [this issue](https://gitlab.com/gitlab-org/gitlab-runner/-/issues/27215).
+This error can occur when [using Docker-in-Docker](_index.md#using-dockerdind) if attempts are made to access the DIND service before it has had time to fully start up. For a more detailed explanation, see [this issue](https://gitlab.com/gitlab-org/gitlab-runner/-/issues/27215).
 
 ## `curl: (35) OpenSSL SSL_connect: SSL_ERROR_SYSCALL in connection to github.com:443`
 
-This error can happen when [using Docker-in-Docker](../kubernetes/_index.md#using-dockerdind) if the DIND Maximum Transmission Unit (MTU) is larger than the Kubernetes overlay network. DIND uses a default MTU of 1500, which is too large to route across the default overlay network. The DIND MTU can be changed within the service definition:
+This error can happen when [using Docker-in-Docker](_index.md#using-dockerdind) if the DIND Maximum Transmission Unit (MTU) is larger than the Kubernetes overlay network. DIND uses a default MTU of 1500, which is too large to route across the default overlay network. The DIND MTU can be changed within the service definition:
 
 ```yaml
 services:
@@ -153,7 +155,7 @@ When you run your CI/CD job, you might receive an error like the following:
 MountVolume.SetUp failed for volume "kube-api-access-xxxxx" : chown c:\var\lib\kubelet\pods\xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx\volumes\kubernetes.io~projected\kube-api-access-xxxxx\..2022_07_07_20_52_19.102630072\token: not supported by windows
 ```
 
-This issue occurs when you [use node selectors](../kubernetes/_index.md#specify-the-node-to-execute-builds) to run builds on nodes with different operating systems and architectures.
+This issue occurs when you [use node selectors](_index.md#specify-the-node-to-execute-builds) to run builds on nodes with different operating systems and architectures.
 
 To fix the issue, configure `nodeSelector` so that the runner manager pod is always scheduled on a Linux node. For example, your [`values.yaml` file](https://gitlab.com/gitlab-org/charts/gitlab-runner/blob/main/values.yaml) should contain the following:
 
@@ -176,13 +178,15 @@ This issue happens when the worker node IAM role does not have the permission to
 }
 ```
 
-<!-- markdownlint-disable line-length -->
+## Error: `pull_policy ([Always]) defined in GitLab pipeline config is not one of the allowed_pull_policies`
 
-## `Preparation failed: invalid pull policy for image 'image-name:latest': pull_policy ([Always]) defined in GitLab pipeline config is not one of the allowed_pull_policies ([])`
+This issue happens if you specified a `pull_policy` in your `.gitlab-ci.yml` but there is no policy
+configured in the Runner's configuration file. The error might look similar to:
 
-This issue happens if you specified a `pull_policy` in your `.gitlab-ci.yml` but there is no policy configured in the Runner's config file. To fix this, add `allowed_pull_policies` to your config according to [Restrict Docker pull policies](../kubernetes/_index.md#restrict-docker-pull-policies).
+- `Preparation failed: invalid pull policy for image 'image-name:latest': pull_policy ([Always]) defined in GitLab pipeline config is not one of the allowed_pull_policies ([])`
 
-<!-- markdownlint-enable line-length -->
+To fix this issue, add `allowed_pull_policies` to your configuration according to
+[restrict Docker pull policies](_index.md#restrict-docker-pull-policies).
 
 ## Background processes cause jobs to hang and timeout
 
@@ -229,7 +233,7 @@ This shell process, which might be `sh`, `bash` or `busybox`, with a `PPID` of 1
 started by the shell detection script run by the init system (`PID` 1 above). The process is not redundant, and is the typical
 operation when the build container runs with an init system.
 
-## Runner pod fails to run job results and timesout despite successful registration
+## Runner pod fails to run job results and times out despite successful registration
 
 After the runner pod registers with GitLab, it attempts to run a job but does not and the job eventually times out. The following errors are reported:
 
@@ -272,7 +276,7 @@ To resolve this issue:
   `securityContext.readOnlyRootFilesystem` to `true` for their containers so the
   admission controller does not block the pod.
 - The containers must run successfully and be able to write to the filesystem
-  even though the root filesystem is mounted read-only.
+  even though the root file system is mounted read-only.
 
 ### For GitLab Runner
 
@@ -288,7 +292,7 @@ you must update the GitLab chart configuration to have:
   <...>
   ```
 
-- A writable filesystem mounted where the pod can write:
+- A writable file system mounted where the pod can write:
 
   ```yaml
   <...>
@@ -304,7 +308,7 @@ you must update the GitLab chart configuration to have:
 
 ### For the build pod
 
-To make the build pod run on a read-only root filesystem,
+To make the build pod run on a read-only root file system,
 configure the different containers' security contexts in `config.toml`.
 You can set the GitLab chart variable `runners.config`, which is passed to the build pod:
 
@@ -326,7 +330,7 @@ runners:
 ```
 
 To make the build pod and its containers run successfully on a read-only
-filesystem, you must have writable filesystems in locations where the build pod can write.
+file system, you must have writable filesystems in locations where the build pod can write.
 At a minimum, these locations are the build and home directories.
 Ensure the build process has write access to other locations if necessary.
 
@@ -359,17 +363,26 @@ runners:
    <...>
 ```
 
-{{< alert type="note" >}}
-
-Instead of `emptyDir`, you can use any other
-[supported volume types](_index.md#configure-volume-types).
-Because all files that are not explicitly handled and stored as build
-artefacts are usually ephemeral, `emptyDir` works for most cases.
-
-{{< /alert >}}
+> [!note]
+> Instead of `emptyDir`, you can use any other
+> [supported volume types](_index.md#configure-volume-types).
+> Because all files that are not explicitly handled and stored as build
+> artifacts are usually ephemeral, `emptyDir` works for most cases.
 
 ## AWS EKS: Error cleaning up pod: pods "runner-**" not found or status is "Failed"
 
 The Amazon EKS zone rebalancing feature balances the availability zones in an autoscaling group. This feature might stop a node in one availability zone and create it in another.
 
 Runner jobs cannot be stopped and moved to another node. Disable this feature for runner jobs to resolve this error.
+
+## Services not supported with Windows containers
+
+When attempting to use [services](https://docs.gitlab.com/ci/services/) on Windows nodes,
+they might fail with the following error:
+
+- `ERROR: Job failed (system failure): prepare environment: admission webhook "windows.common-webhooks.networking.gke.io" denied the request: spec.hostAliases: Invalid value: []v1.HostAlias{v1.HostAlias{IP:"127.0.0.1", Hostnames:[]string{"<your windows image>"}}}: Windows does not support this field.`
+
+Depending on the Kubernetes runtime, the error could either be reported or silently ignored.
+For example, GKE does report the error.
+
+Services are implemented using `hostAlias` in Kubernetes executor, which is not supported in Windows containers.

@@ -1,7 +1,7 @@
 ---
 stage: Verify
-group: Runner
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments
+group: Runner Core
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
 title: VirtualBox
 ---
 
@@ -12,24 +12,18 @@ title: VirtualBox
 
 {{< /details >}}
 
-{{< alert type="note" >}}
-
-The Parallels executor works the same as the VirtualBox executor. The
-caching feature is currently not supported.
-
-{{< /alert >}}
+> [!note]
+> The Parallels executor works the same as the VirtualBox executor.
+> Local cache is not supported. [Distributed cache](../configuration/speed_up_job_execution.md) is supported.
 
 VirtualBox allows you to use VirtualBox's virtualization to provide a clean
 build environment for every build. This executor supports all systems that can
 be run on VirtualBox. The only requirement is that the virtual machine exposes
 an SSH server and provides a shell compatible with Bash or PowerShell.
 
-{{< alert type="note" >}}
-
-Ensure you meet [common prerequisites](_index.md#prerequisites-for-non-docker-executors)
-on any virtual machine where GitLab Runner uses the VirtualBox executor.
-
-{{< /alert >}}
+> [!note]
+> Ensure you meet [common prerequisites](_index.md#git-requirements-for-non-docker-executors)
+> on any virtual machine where GitLab Runner uses the VirtualBox executor.
 
 ## Overview
 
@@ -104,12 +98,12 @@ To use VirtualBox with Windows, you can install Cygwin or PowerShell.
 - Install Git LFS
 - Configure `sshd` and set it up as a service (see [Cygwin wiki](https://cygwin.fandom.com/wiki/Sshd))
 - Create a rule for the Windows Firewall to allow incoming TCP traffic on port 22
-- Add the GitLab server(s) to `~/.ssh/known_hosts`
+- Add the GitLab servers to `~/.ssh/known_hosts`
 - To convert paths between Cygwin and Windows, use [the `cygpath` utility](https://cygwin.fandom.com/wiki/Cygpath_utility)
 
 ### Use native OpenSSH and PowerShell
 
-- Install [PowerShell](https://learn.microsoft.com/en-us/powershell/scripting/install/installing-powershell-on-windows?view=powershell-7.4)
+- Install [PowerShell](https://learn.microsoft.com/en-us/powershell/scripting/install/install-powershell-on-windows?view=powershell-7.4)
 - Install and configure [OpenSSH](https://learn.microsoft.com/en-us/windows-server/administration/openssh/openssh_install_firstuse?tabs=powershell#install-openssh-for-windows)
 - Install [Git for Windows](https://git-scm.com/)
 - Configure the [default shell as `pwsh`](https://learn.microsoft.com/en-us/windows-server/administration/OpenSSH/openssh-server-configuration#configuring-the-default-shell-for-openssh-in-windows). Update example with the correct full path:

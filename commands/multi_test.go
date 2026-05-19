@@ -21,6 +21,8 @@ import (
 
 	"gitlab.com/gitlab-org/gitlab-runner/commands/internal/configfile"
 	"gitlab.com/gitlab-org/gitlab-runner/common"
+	"gitlab.com/gitlab-org/gitlab-runner/common/spec"
+	"gitlab.com/gitlab-org/gitlab-runner/executors"
 	helper_test "gitlab.com/gitlab-org/gitlab-runner/helpers/test"
 	"gitlab.com/gitlab-org/gitlab-runner/log/test"
 )
@@ -40,22 +42,8 @@ func TestProcessRunner_BuildLimit(t *testing.T) {
 		},
 	}
 
-	jobData := common.JobResponse{
-		ID: 1,
-		Steps: []common.Step{
-			{
-				Name:         "sleep",
-				Script:       common.StepScript{"sleep 10"},
-				Timeout:      15,
-				When:         "",
-				AllowFailure: false,
-			},
-		},
-	}
-
-	mJobTrace := common.NewMockJobTrace(t)
+	mJobTrace := common.NewMockLightJobTrace(t)
 	mJobTrace.On("SetFailuresCollector", mock.Anything)
-	mJobTrace.On("Write", mock.Anything).Return(0, nil)
 	mJobTrace.On("IsStdout").Return(false)
 	mJobTrace.On("SetCancelFunc", mock.Anything)
 	mJobTrace.On("SetAbortFunc", mock.Anything)
@@ -63,7 +51,21 @@ func TestProcessRunner_BuildLimit(t *testing.T) {
 	mJobTrace.On("Success").Return(nil)
 
 	mNetwork := common.NewMockNetwork(t)
-	mNetwork.On("RequestJob", mock.Anything, mock.Anything, mock.Anything).Return(&jobData, true)
+	mNetwork.On("RequestJob", mock.Anything, mock.Anything, mock.Anything).Return(func(ctx context.Context, config common.RunnerConfig, sessionInfo *common.SessionInfo) (*spec.Job, bool) {
+		return &spec.Job{
+			ID: 1,
+			Steps: []spec.Step{
+				{
+					Name:         "sleep",
+					Script:       spec.StepScript{"sleep 10"},
+					Timeout:      15,
+					When:         "",
+					AllowFailure: false,
+				},
+			},
+		}, true
+	})
+	mNetwork.On("UpdateJob", mock.Anything, mock.Anything, mock.Anything).Return(common.UpdateJobResult{State: common.UpdateSucceeded})
 	mNetwork.On("ProcessJob", mock.Anything, mock.Anything).Return(mJobTrace, nil)
 
 	var runningBuilds uint32
@@ -82,16 +84,13 @@ func TestProcessRunner_BuildLimit(t *testing.T) {
 	p := common.NewMockExecutorProvider(t)
 	p.On("Acquire", mock.Anything).Return(nil, nil)
 	p.On("Release", mock.Anything, mock.Anything).Return(nil).Maybe()
-	p.On("CanCreate").Return(true).Once()
-	p.On("GetDefaultShell").Return("bash").Once()
 	p.On("GetFeatures", mock.Anything).Return(nil)
 	p.On("Create").Return(e)
 
-	common.RegisterExecutorProviderForTest(t, "multi-runner-build-limit", p)
-
 	cmd := RunCommand{
-		network:      mNetwork,
-		buildsHelper: newBuildsHelper(),
+		network:           mNetwork,
+		executorProviders: executors.NewProviderRegistry(map[string]common.ExecutorProvider{"multi-runner-build-limit": p}),
+		buildsHelper:      newBuildsHelper(),
 		configfile: configfile.New("", configfile.WithExistingConfig(
 			&common.Config{User: "git"},
 		), configfile.WithSystemID(common.UnknownSystemID)),
@@ -132,7 +131,7 @@ func TestProcessRunner_BuildLimit(t *testing.T) {
 }
 
 func TestRunCommand_doJobRequest(t *testing.T) {
-	returnedJob := new(common.JobResponse)
+	returnedJob := new(spec.Job)
 
 	waitForContext := func(ctx context.Context) {
 		<-ctx.Done()
@@ -190,7 +189,7 @@ func TestRunCommand_doJobRequest(t *testing.T) {
 				runFinished:        make(chan bool),
 			}
 
-			ctx, cancelFn := context.WithTimeout(context.Background(), 1*time.Second)
+			ctx, cancelFn := context.WithTimeout(t.Context(), 1*time.Second)
 			defer cancelFn()
 
 			go tt.passSignal(c)
@@ -323,7 +322,7 @@ type runAtCall struct {
 }
 
 type resetTokenRequest struct {
-	runner   common.RunnerCredentials
+	runner   common.RunnerConfig
 	systemID string
 }
 
@@ -394,12 +393,12 @@ func (c *resetRunnerTokenTestController) mockResetToken(runnerID int64, response
 	c.networkMock.
 		On(
 			"ResetToken",
-			mock.MatchedBy(func(runner common.RunnerCredentials) bool {
+			mock.MatchedBy(func(runner common.RunnerConfig) bool {
 				return runnerID == runner.ID
 			}),
 			common.UnknownSystemID,
 		).
-		Return(func(runner common.RunnerCredentials, systemID string) *common.ResetTokenResponse {
+		Return(func(runner common.RunnerConfig, systemID string) *common.ResetTokenResponse {
 			// Sending is a blocking operation, so this blocks until the other thread receives it.
 			c.eventChan <- resetTokenRequest{
 				runner:   runner,
@@ -1068,7 +1067,7 @@ func TestRunCommand_configReloadingRegression(t *testing.T) {
 		reloadConfigInterval: 10 * time.Millisecond,
 	}
 
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
 
 	// Counting discovered configuration reloads
@@ -1139,7 +1138,7 @@ shutdown_timeout = 0`
 		reloadConfigInterval: 10 * time.Millisecond,
 	}
 
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
 
 	// Counting discovered configuration reloads
@@ -1234,4 +1233,329 @@ func TestListenAddress(t *testing.T) {
 			})
 		}
 	}
+}
+
+func TestRequestBottleneckWarning(t *testing.T) {
+	tests := []struct {
+		name             string
+		config           *common.Config
+		expectWarning    bool
+		expectedWarnings []string // Specific warning messages to look for
+		description      string
+	}{
+		{
+			name: "worker_starvation",
+			config: &common.Config{
+				Concurrent: 2,
+				Runners: []*common.RunnerConfig{
+					{RunnerCredentials: common.RunnerCredentials{Token: "runner1"}},
+					{RunnerCredentials: common.RunnerCredentials{Token: "runner2"}},
+					{RunnerCredentials: common.RunnerCredentials{Token: "runner3"}},
+				},
+			},
+			expectWarning:    true,
+			expectedWarnings: []string{"Worker starvation bottleneck"},
+			description:      "Should warn when concurrent < runners",
+		},
+		{
+			name: "request_bottleneck",
+			config: &common.Config{
+				Concurrent: 4,
+				Runners: []*common.RunnerConfig{
+					{
+						RequestConcurrency: 1,
+						Limit:              10,
+						RunnerCredentials:  common.RunnerCredentials{Token: "runner1"},
+					},
+					{
+						RequestConcurrency: 1,
+						Limit:              8,
+						RunnerCredentials:  common.RunnerCredentials{Token: "runner2"},
+					},
+				},
+			},
+			expectWarning:    true,
+			expectedWarnings: []string{"Request bottleneck"},
+			description:      "Should warn about request bottleneck",
+		},
+		{
+			name: "build_limit_saturation",
+			config: &common.Config{
+				Concurrent: 4,
+				Runners: []*common.RunnerConfig{
+					{
+						Limit:              2,
+						RequestConcurrency: 1,
+						RunnerCredentials:  common.RunnerCredentials{Token: "runner1"},
+					},
+					{
+						Limit:              1,
+						RequestConcurrency: 1,
+						RunnerCredentials:  common.RunnerCredentials{Token: "runner2"},
+					},
+				},
+			},
+			expectWarning:    true,
+			expectedWarnings: []string{"Build limit bottleneck"},
+			description:      "Should warn about build limit saturation",
+		},
+		{
+			name: "multiple_scenarios",
+			config: &common.Config{
+				Concurrent: 4,
+				Runners: []*common.RunnerConfig{
+					{
+						RequestConcurrency: 1,
+						Limit:              2,
+						RunnerCredentials:  common.RunnerCredentials{Token: "runner1"},
+					},
+					{
+						RequestConcurrency: 1,
+						Limit:              1,
+						RunnerCredentials:  common.RunnerCredentials{Token: "runner2"},
+					},
+					{
+						RequestConcurrency: 2,
+						Limit:              5,
+						RunnerCredentials:  common.RunnerCredentials{Token: "runner3"},
+					},
+				},
+			},
+			expectWarning:    true,
+			expectedWarnings: []string{"Request bottleneck", "Build limit bottleneck"},
+			description:      "Should warn about multiple issues",
+		},
+		{
+			name: "healthy_configuration",
+			config: &common.Config{
+				Concurrent: 6,
+				Runners: []*common.RunnerConfig{
+					{
+						RequestConcurrency: 3,
+						Limit:              10,
+						RunnerCredentials:  common.RunnerCredentials{Token: "runner1"},
+					},
+					{
+						RequestConcurrency: 2,
+						Limit:              5,
+						RunnerCredentials:  common.RunnerCredentials{Token: "runner2"},
+					},
+				},
+			},
+			expectWarning:    false,
+			expectedWarnings: nil,
+			description:      "Should not warn for healthy configuration",
+		},
+		{
+			name: "adequate_concurrent",
+			config: &common.Config{
+				Concurrent: 3,
+				Runners: []*common.RunnerConfig{
+					{
+						RequestConcurrency: 2,
+						RunnerCredentials:  common.RunnerCredentials{Token: "runner1"},
+					},
+					{
+						RequestConcurrency: 2,
+						RunnerCredentials:  common.RunnerCredentials{Token: "runner2"},
+					},
+					{
+						RequestConcurrency: 2,
+						RunnerCredentials:  common.RunnerCredentials{Token: "runner3"},
+					},
+				},
+			},
+			expectWarning:    false,
+			expectedWarnings: nil,
+			description:      "Should not warn when concurrent >= runners",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			hook, cleanup := test.NewHook()
+			defer cleanup()
+
+			logrus.SetLevel(logrus.WarnLevel)
+			logrus.SetOutput(io.Discard)
+
+			cmd := RunCommand{
+				configfile: configfile.New("", configfile.WithExistingConfig(tt.config),
+					configfile.WithSystemID(common.UnknownSystemID)),
+			}
+
+			cmd.checkConfigConcurrency(tt.config)
+
+			foundMainWarning := false
+			for _, entry := range hook.AllEntries() {
+				if strings.Contains(entry.Message, "CONFIGURATION:") &&
+					strings.Contains(entry.Message, "Long polling issues detected") {
+					foundMainWarning = true
+					break
+				}
+			}
+
+			if !tt.expectWarning {
+				assert.False(t, foundMainWarning, tt.description)
+				return
+			}
+
+			assert.True(t, foundMainWarning, tt.description)
+
+			for _, expectedWarning := range tt.expectedWarnings {
+				foundSpecificWarning := false
+				for _, entry := range hook.AllEntries() {
+					if strings.Contains(entry.Message, expectedWarning) {
+						foundSpecificWarning = true
+						break
+					}
+				}
+				assert.True(t, foundSpecificWarning, fmt.Sprintf("Should contain warning: %s", expectedWarning))
+			}
+		})
+	}
+}
+
+func TestRunCommand_requestJob_HandlesUpdateAbort(t *testing.T) {
+	runner := &common.RunnerConfig{
+		RunnerCredentials: common.RunnerCredentials{
+			Token: "test-token",
+		},
+	}
+
+	jobData := &spec.Job{
+		ID:    123,
+		Token: "job-token",
+	}
+
+	network := common.NewMockNetwork(t)
+	mockTrace := common.NewMockJobTrace(t)
+	mockTrace.On("SetFailuresCollector", mock.Anything).Return()
+	mockTrace.On("Finish").Return()
+
+	// Mock RequestJob to return a job
+	network.On("RequestJob", mock.Anything, *runner, mock.Anything).Return(jobData, true)
+	// Mock ProcessJob to return a trace
+	network.On("ProcessJob", *runner, mock.AnythingOfType("*common.JobCredentials")).Return(mockTrace, nil)
+	// Mock UpdateJob to return UpdateAbort
+	network.On("UpdateJob", *runner, mock.AnythingOfType("*common.JobCredentials"), mock.AnythingOfType("common.UpdateJobInfo")).
+		Return(common.UpdateJobResult{State: common.UpdateAbort})
+
+	cmd := &RunCommand{
+		network: network,
+	}
+
+	trace, response, _, err := cmd.requestJob(runner, nil)
+
+	// When UpdateJob returns UpdateAbort, requestJob should return nil
+	assert.Nil(t, trace, "Should return nil trace when update is aborted")
+	assert.Nil(t, response, "Should return nil response when update is aborted")
+	assert.Nil(t, err, "Should return nil error when update is aborted")
+
+	network.AssertExpectations(t)
+	mockTrace.AssertExpectations(t)
+}
+
+func TestRunCommand_requestJob_HandlesCancelRequested(t *testing.T) {
+	runner := &common.RunnerConfig{
+		RunnerCredentials: common.RunnerCredentials{
+			Token: "test-token",
+		},
+	}
+
+	jobData := &spec.Job{
+		ID:    123,
+		Token: "job-token",
+	}
+
+	network := common.NewMockNetwork(t)
+	mockTrace := common.NewMockJobTrace(t)
+	mockTrace.On("SetFailuresCollector", mock.Anything).Return()
+	mockTrace.On("Finish").Return()
+
+	// Mock RequestJob to return a job
+	network.On("RequestJob", mock.Anything, *runner, mock.Anything).Return(jobData, true)
+	// Mock ProcessJob to return a trace
+	network.On("ProcessJob", *runner, mock.AnythingOfType("*common.JobCredentials")).Return(mockTrace, nil)
+	// Mock UpdateJob to return success but with CancelRequested=true
+	network.On("UpdateJob", *runner, mock.AnythingOfType("*common.JobCredentials"), mock.AnythingOfType("common.UpdateJobInfo")).
+		Return(common.UpdateJobResult{State: common.UpdateSucceeded, CancelRequested: true})
+
+	cmd := &RunCommand{
+		network: network,
+	}
+
+	trace, response, _, err := cmd.requestJob(runner, nil)
+
+	// When UpdateJob has CancelRequested=true, requestJob should return nil
+	assert.Nil(t, trace, "Should return nil trace when job is being canceled")
+	assert.Nil(t, response, "Should return nil response when job is being canceled")
+	assert.Nil(t, err, "Should return nil error when job is being canceled")
+
+	network.AssertExpectations(t)
+	mockTrace.AssertExpectations(t)
+}
+
+func TestRunCommand_requestJob_ContinuesWhenUpdateSucceeds(t *testing.T) {
+	runner := &common.RunnerConfig{
+		RunnerCredentials: common.RunnerCredentials{
+			Token: "test-token",
+		},
+	}
+
+	jobData := &spec.Job{
+		ID:    123,
+		Token: "job-token",
+	}
+
+	mockTrace := &common.MockJobTrace{}
+	mockTrace.On("SetFailuresCollector", mock.Anything).Return()
+
+	network := common.NewMockNetwork(t)
+	// Mock RequestJob to return a job
+	network.On("RequestJob", mock.Anything, *runner, mock.Anything).Return(jobData, true)
+	// Mock UpdateJob to return success
+	network.On("UpdateJob", *runner, mock.AnythingOfType("*common.JobCredentials"), mock.AnythingOfType("common.UpdateJobInfo")).
+		Return(common.UpdateJobResult{State: common.UpdateSucceeded})
+	// Mock ProcessJob to return a trace
+	network.On("ProcessJob", *runner, mock.AnythingOfType("*common.JobCredentials")).Return(mockTrace, nil)
+
+	cmd := &RunCommand{
+		network: network,
+	}
+
+	trace, response, _, err := cmd.requestJob(runner, nil)
+
+	// When UpdateJob succeeds, requestJob should continue and return the job
+	assert.Equal(t, mockTrace, trace, "Should return the job trace when update succeeds")
+	assert.Equal(t, jobData, response, "Should return the job response when update succeeds")
+	assert.Nil(t, err, "Should return no error when update succeeds")
+
+	network.AssertExpectations(t)
+	mockTrace.AssertExpectations(t)
+}
+
+func TestRunCommand_requestJob_ReturnsNilWhenNoJob(t *testing.T) {
+	runner := &common.RunnerConfig{
+		RunnerCredentials: common.RunnerCredentials{
+			Token: "test-token",
+		},
+	}
+
+	network := common.NewMockNetwork(t)
+	// Mock RequestJob to return no job
+	network.On("RequestJob", mock.Anything, *runner, mock.Anything).Return(nil, true)
+
+	cmd := &RunCommand{
+		network: network,
+	}
+
+	trace, response, _, err := cmd.requestJob(runner, nil)
+
+	// When no job is available, requestJob should return nil without calling UpdateJob
+	assert.Nil(t, trace, "Should return nil trace when no job available")
+	assert.Nil(t, response, "Should return nil response when no job available")
+	assert.Nil(t, err, "Should return nil error when no job available")
+
+	network.AssertExpectations(t)
 }

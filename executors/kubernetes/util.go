@@ -1,6 +1,8 @@
 package kubernetes
 
 import (
+	"cmp"
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -9,7 +11,6 @@ import (
 	"strings"
 	"time"
 
-	"golang.org/x/net/context"
 	api "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -18,10 +19,11 @@ import (
 	"k8s.io/client-go/tools/clientcmd"
 
 	"gitlab.com/gitlab-org/gitlab-runner/common"
+	"gitlab.com/gitlab-org/gitlab-runner/common/spec"
 	"gitlab.com/gitlab-org/gitlab-runner/executors/kubernetes/internal/watchers"
 )
 
-type kubeConfigProvider func() (*restclient.Config, error)
+type kubeConfigProvider func(config *common.KubernetesConfig) (*restclient.Config, error)
 
 type resourceQuantityError struct {
 	resource string
@@ -40,7 +42,7 @@ func (r *resourceQuantityError) Is(err error) bool {
 
 var (
 	// inClusterConfig parses kubernetes configuration reading in cluster values
-	inClusterConfig kubeConfigProvider = restclient.InClusterConfig
+	inClusterConfig kubeConfigProvider = func(_ *common.KubernetesConfig) (*restclient.Config, error) { return restclient.InClusterConfig() }
 	// defaultKubectlConfig parses kubectl configuration ad loads the default cluster
 	defaultKubectlConfig kubeConfigProvider = loadDefaultKubectlConfig
 )
@@ -52,7 +54,7 @@ func getKubeClientConfig(
 	if config.Host != "" {
 		kubeConfig, err = getOutClusterClientConfig(config)
 	} else {
-		kubeConfig, err = guessClientConfig()
+		kubeConfig, err = guessClientConfig(config)
 	}
 	if err != nil {
 		return nil, err
@@ -90,23 +92,27 @@ func getOutClusterClientConfig(config *common.KubernetesConfig) (*restclient.Con
 	return kubeConfig, nil
 }
 
-func guessClientConfig() (*restclient.Config, error) {
+func guessClientConfig(config *common.KubernetesConfig) (*restclient.Config, error) {
 	// Try in cluster config first
-	if inClusterCfg, err := inClusterConfig(); err == nil {
+	if inClusterCfg, err := inClusterConfig(config); err == nil {
 		return inClusterCfg, nil
 	}
 
 	// in cluster config failed. Reading default kubectl config
-	return defaultKubectlConfig()
+	return defaultKubectlConfig(config)
 }
 
-func loadDefaultKubectlConfig() (*restclient.Config, error) {
-	config, err := clientcmd.NewDefaultClientConfigLoadingRules().Load()
+func loadDefaultKubectlConfig(config *common.KubernetesConfig) (*restclient.Config, error) {
+	cmdConfig, err := clientcmd.NewDefaultClientConfigLoadingRules().Load()
 	if err != nil {
 		return nil, err
 	}
 
-	return clientcmd.NewDefaultClientConfig(*config, &clientcmd.ConfigOverrides{}).ClientConfig()
+	if config.Context != "" {
+		return clientcmd.NewNonInteractiveClientConfig(*cmdConfig, config.Context, &clientcmd.ConfigOverrides{}, clientcmd.NewDefaultClientConfigLoadingRules()).ClientConfig()
+	}
+
+	return clientcmd.NewDefaultClientConfig(*cmdConfig, &clientcmd.ConfigOverrides{}).ClientConfig()
 }
 
 func getContainerStatus(containerStatuses []api.ContainerStatus, containerName string) (api.ContainerStatus, bool) {
@@ -216,11 +222,14 @@ func getPodPhase(ctx context.Context, client kubernetes.Interface, pod *api.Pod,
 		return podPhaseResponse{true, api.PodUnknown, err}
 	}
 
+	nodeName := cmp.Or(pod.Spec.NodeName, "<unknown>")
+
 	_, _ = fmt.Fprintf(
 		out,
-		"Waiting for pod %s/%s to be running, status is %s\n",
+		"Waiting for pod %s/%s to be running on the node %s, status is %s\n",
 		pod.Namespace,
 		pod.Name,
+		nodeName,
 		pod.Status.Phase,
 	)
 
@@ -297,7 +306,7 @@ func getPodLog(ctx context.Context, client kubernetes.Interface, pod *api.Pod) e
 	req := client.CoreV1().Pods(pod.Namespace).GetLogs(pod.Name, &podLogOptions)
 	podLogs, err := req.Stream(ctx)
 	if err != nil {
-		return fmt.Errorf("failed to open log stream for %s: %v", pod.Name, err)
+		return fmt.Errorf("failed to open log stream for %s: %w", pod.Name, err)
 	}
 	defer podLogs.Close()
 
@@ -388,11 +397,11 @@ func createResourceList(cpu, memory, ephemeralStorage string) (api.ResourceList,
 	return l, nil
 }
 
-// buildVariables converts a common.JobVariables into a list of
+// buildVariables converts a spec.Variables into a list of
 // kubernetes EnvVar objects
 // The order of keys is preserved, but duplicate elements (with the same name/key) will be deduped, the last one in
 // the list wins.
-func buildVariables(bv common.JobVariables) []api.EnvVar {
+func buildVariables(bv spec.Variables) []api.EnvVar {
 	idx := map[string]int{}
 	envs := make([]api.EnvVar, 0, len(bv))
 
@@ -404,8 +413,11 @@ func buildVariables(bv common.JobVariables) []api.EnvVar {
 			b.Value = bv.Get(b.Key)
 		}
 		e := api.EnvVar{
-			Name:  b.Key,
-			Value: b.Value,
+			Name: b.Key,
+			// Escape "$" as "$$" so Kubernetes does not apply $(VAR_NAME) substitution
+			// to the value before it reaches the container. Kubernetes treats "$$" as a
+			// literal "$". See: https://kubernetes.io/docs/tasks/inject-data-application/define-interdependent-environment-variables/
+			Value: strings.ReplaceAll(b.Value, "$", "$$"),
 		}
 		if j, ok := idx[e.Name]; ok {
 			envs[j] = e

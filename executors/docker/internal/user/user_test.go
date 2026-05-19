@@ -9,8 +9,9 @@ import (
 	"strconv"
 	"testing"
 
-	"github.com/docker/docker/api/types"
-	"github.com/docker/docker/api/types/container"
+	"github.com/docker/docker/api/types/image"
+	dockerspec "github.com/moby/docker-image-spec/specs-go/v1"
+	ocispec "github.com/opencontainers/image-spec/specs-go/v1"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
@@ -30,7 +31,7 @@ func TestDefaultInspect_IsRoot(t *testing.T) {
 		"ImageInspectWithRaw error": {
 			setupDockerClientMock: func(t *testing.T, clientMock *docker.MockClient, expectedCtx context.Context) {
 				clientMock.On("ImageInspectWithRaw", expectedCtx, containerID).
-					Return(types.ImageInspect{}, nil, assert.AnError).
+					Return(image.InspectResponse{}, nil, assert.AnError).
 					Once()
 			},
 			expectedIsRoot: true,
@@ -39,7 +40,7 @@ func TestDefaultInspect_IsRoot(t *testing.T) {
 		"empty Config": {
 			setupDockerClientMock: func(t *testing.T, clientMock *docker.MockClient, expectedCtx context.Context) {
 				clientMock.On("ImageInspectWithRaw", expectedCtx, containerID).
-					Return(types.ImageInspect{}, nil, nil).
+					Return(image.InspectResponse{}, nil, nil).
 					Once()
 			},
 			expectedIsRoot: true,
@@ -48,7 +49,7 @@ func TestDefaultInspect_IsRoot(t *testing.T) {
 		"empty user entry in Config": {
 			setupDockerClientMock: func(t *testing.T, clientMock *docker.MockClient, expectedCtx context.Context) {
 				clientMock.On("ImageInspectWithRaw", expectedCtx, containerID).
-					Return(types.ImageInspect{Config: &container.Config{User: ""}}, nil, nil).
+					Return(image.InspectResponse{Config: &dockerspec.DockerOCIImageConfig{ImageConfig: ocispec.ImageConfig{User: ""}}}, nil, nil).
 					Once()
 			},
 			expectedIsRoot: true,
@@ -57,7 +58,7 @@ func TestDefaultInspect_IsRoot(t *testing.T) {
 		"user entry in Config set to root": {
 			setupDockerClientMock: func(t *testing.T, clientMock *docker.MockClient, expectedCtx context.Context) {
 				clientMock.On("ImageInspectWithRaw", expectedCtx, containerID).
-					Return(types.ImageInspect{Config: &container.Config{User: "root"}}, nil, nil).
+					Return(image.InspectResponse{Config: &dockerspec.DockerOCIImageConfig{ImageConfig: ocispec.ImageConfig{User: "root"}}}, nil, nil).
 					Once()
 			},
 			expectedIsRoot: true,
@@ -66,7 +67,7 @@ func TestDefaultInspect_IsRoot(t *testing.T) {
 		"user entry in Config set to non-root": {
 			setupDockerClientMock: func(t *testing.T, clientMock *docker.MockClient, expectedCtx context.Context) {
 				clientMock.On("ImageInspectWithRaw", expectedCtx, containerID).
-					Return(types.ImageInspect{Config: &container.Config{User: "non-root"}}, nil, nil).
+					Return(image.InspectResponse{Config: &dockerspec.DockerOCIImageConfig{ImageConfig: ocispec.ImageConfig{User: "non-root"}}}, nil, nil).
 					Once()
 			},
 			expectedIsRoot: false,
@@ -79,7 +80,7 @@ func TestDefaultInspect_IsRoot(t *testing.T) {
 			clientMock := docker.NewMockClient(t)
 			execMock := exec.NewMockDocker(t)
 
-			ctx := context.Background()
+			ctx := t.Context()
 
 			tt.setupDockerClientMock(t, clientMock, ctx)
 
@@ -222,6 +223,49 @@ func testDefaultInspectUIDandGID(
 			expectedID:  123,
 			assertError: nil,
 		},
+		"blank lines": {
+			assertExecMock: func(t *testing.T, clientMock *exec.MockDocker, expectedCtx context.Context) {
+				clientMock.On("Exec", expectedCtx, containerID, mock.Anything, mock.AnythingOfType("wait.GracefulExitFunc")).
+					Run(func(args mock.Arguments) {
+						assertCommand(t, args)
+						mockOutput(t, args, "  \n  \n  ", "")
+					}).
+					Return(nil).
+					Once()
+			},
+			expectedID: 0,
+			assertError: func(t *testing.T, err error) {
+				assert.ErrorIs(t, err, errIDNoOutput)
+			},
+		},
+		"empty lines received at the end of the output": {
+			assertExecMock: func(t *testing.T, clientMock *exec.MockDocker, expectedCtx context.Context) {
+				clientMock.On("Exec", expectedCtx, containerID, mock.Anything, mock.AnythingOfType("wait.GracefulExitFunc")).
+					Run(func(args mock.Arguments) {
+						assertCommand(t, args)
+						mockOutput(t, args, "1000 \n \n", "")
+					}).
+					Return(nil).
+					Once()
+			},
+			expectedID:  1000,
+			assertError: nil,
+		},
+		"ID received at the end of the output": {
+			assertExecMock: func(t *testing.T, clientMock *exec.MockDocker, expectedCtx context.Context) {
+				clientMock.On("Exec", expectedCtx, containerID, mock.Anything, mock.AnythingOfType("wait.GracefulExitFunc")).
+					Run(func(args mock.Arguments) {
+						assertCommand(t, args)
+						mockOutput(t, args, `
+Hello world
+1000`, "")
+					}).
+					Return(nil).
+					Once()
+			},
+			expectedID:  1000,
+			assertError: nil,
+		},
 	}
 
 	for tn, tt := range tests {
@@ -229,7 +273,7 @@ func testDefaultInspectUIDandGID(
 			clientMock := docker.NewMockClient(t)
 			execMock := exec.NewMockDocker(t)
 
-			ctx := context.Background()
+			ctx := t.Context()
 
 			tt.assertExecMock(t, execMock, ctx)
 

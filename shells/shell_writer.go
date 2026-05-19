@@ -1,12 +1,10 @@
 package shells
 
-import (
-	"gitlab.com/gitlab-org/gitlab-runner/common"
-)
+import "gitlab.com/gitlab-org/gitlab-runner/common/spec"
 
 type ShellWriter interface {
 	EnvVariableKey(name string) string
-	Variable(variable common.JobVariable)
+	Variable(variable spec.Variable)
 	// Save variables in key=value format to a temporary file
 	DotEnvVariables(baseFilename string, variables map[string]string) string
 	SourceEnv(pathname string)
@@ -20,10 +18,15 @@ type ShellWriter interface {
 	// It disables any other helper, by replacing all with "", thus global or system helpers won't run.
 	SetupGitCredHelper(confFile, section, user string)
 
+	// ExportRaw exports a variable name and sets the value to value. It does NOT escape the value, so it will be
+	// expanded. The caller is responsible to ensure the value is safe.
+	ExportRaw(name, value string)
+
 	IfDirectory(path string)
 	IfFile(file string)
 	IfCmd(cmd string, arguments ...string)
 	IfCmdWithOutput(cmd string, arguments ...string)
+	IfCmdWithOutputArgExpand(cmd string, arguments ...string)
 	IfGitVersionIsAtLeast(version string)
 	Else()
 	EndIf()

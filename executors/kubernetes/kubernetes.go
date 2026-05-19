@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -22,8 +23,11 @@ import (
 
 	"github.com/docker/cli/cli/config/types"
 	jsonpatch "github.com/evanphx/json-patch"
+	"github.com/hashicorp/golang-lru/v2/expirable"
 	"github.com/jpillora/backoff"
+	"github.com/sirupsen/logrus"
 	api "k8s.io/api/core/v1"
+	policyv1 "k8s.io/api/policy/v1"
 	kubeerrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -38,7 +42,9 @@ import (
 
 	"gitlab.com/gitlab-org/gitlab-runner/common"
 	"gitlab.com/gitlab-org/gitlab-runner/common/buildlogger"
+	"gitlab.com/gitlab-org/gitlab-runner/common/spec"
 	"gitlab.com/gitlab-org/gitlab-runner/executors"
+	"gitlab.com/gitlab-org/gitlab-runner/executors/kubernetes/autoscaler"
 	"gitlab.com/gitlab-org/gitlab-runner/executors/kubernetes/internal/pull"
 	"gitlab.com/gitlab-org/gitlab-runner/executors/kubernetes/internal/watchers"
 	"gitlab.com/gitlab-org/gitlab-runner/helpers/container/helperimage"
@@ -96,6 +102,12 @@ const (
 	// Because of a connectivity issue, an attempt to create a resource can fail while the request itself
 	// was successfully executed. We then monitor the conflict error message to retrieve the already create resource
 	errorAlreadyExistsMessage = "the server was not able to generate a unique name for the object"
+
+	// Memory usage estimate per cache entry:
+	//   key (UID:count) ≈ 40 B + string header 16 B + time.Time 24 B + LRU links 16 B ≈ 96 B
+	//   For 100k entries, worst‑case RAM ≈ 10 MB.
+	podEventLRUCapacity = 100000
+	podEventStateTTL    = 2 * time.Hour
 )
 
 var (
@@ -135,6 +147,7 @@ var (
 		"read: connection timed out",
 		"connect: connection timed out",
 		"Timeout occurred",
+		"etcdserver: request timed out",
 		"http2: client connection lost",
 		"connection refused",
 		"tls: internal error",
@@ -235,12 +248,12 @@ func (p *podContainerError) Error() string {
 }
 
 type kubernetesOptions struct {
-	Image    common.Image
-	Services map[string]*common.Image
+	Image    spec.Image
+	Services map[string]*spec.Image
 }
 
-func (kOpts kubernetesOptions) servicesList() common.Services {
-	services := make(common.Services, len(kOpts.Services))
+func (kOpts kubernetesOptions) servicesList() spec.Services {
+	services := make(spec.Services, 0, len(kOpts.Services))
 	for _, name := range slices.Sorted(maps.Keys(kOpts.Services)) {
 		services = append(services, *kOpts.Services[name])
 	}
@@ -255,7 +268,7 @@ func (kOpts kubernetesOptions) getSortedServiceNames() []string {
 type containerBuildOpts struct {
 	name               string
 	image              string
-	imageDefinition    common.Image
+	imageDefinition    spec.Image
 	isServiceContainer bool
 	requests           api.ResourceList
 	limits             api.ResourceList
@@ -283,10 +296,11 @@ type executor struct {
 
 	windowsKernelVersion func() string
 
-	pod         *api.Pod
-	credentials *api.Secret
-	options     *kubernetesOptions
-	services    []api.Service
+	pod                 *api.Pod
+	podDisruptionBudget *policyv1.PodDisruptionBudget
+	credentials         *api.Secret
+	options             *kubernetesOptions
+	services            []api.Service
 
 	configurationOverwrites *overwrites
 	pullManager             pull.Manager
@@ -311,6 +325,13 @@ type executor struct {
 
 	podWatcher    podWatcher
 	newPodWatcher func(podWatcherConfig) podWatcher
+
+	podEventState *podEventState
+}
+
+type podEventState struct {
+	lastFetched time.Time
+	seen        *expirable.LRU[string, time.Time]
 }
 
 type podWatcher interface {
@@ -391,7 +412,11 @@ func (s *executor) Prepare(options common.ExecutorPrepareOptions) (err error) {
 		return err
 	}
 
-	s.BuildLogger.Debugln(fmt.Sprintf("Using helper image: %s:%s", s.helperImageInfo.Name, s.helperImageInfo.Tag))
+	if imageNameFromConfig := s.ExpandValue(s.Config.Kubernetes.HelperImage); imageNameFromConfig != "" {
+		s.BuildLogger.Debugln(fmt.Sprintf("Using helper image: %s (overridden, default would be %s:%s)", imageNameFromConfig, s.helperImageInfo.Name, s.helperImageInfo.Tag))
+	} else {
+		s.BuildLogger.Debugln(fmt.Sprintf("Using helper image: %s:%s", s.helperImageInfo.Name, s.helperImageInfo.Tag))
+	}
 
 	if err = s.AbstractExecutor.PrepareBuildAndShell(); err != nil {
 		return fmt.Errorf("prepare build and shell: %w", err)
@@ -592,9 +617,9 @@ func (s *executor) watchPodEvents() error {
 	// This strategy can be revised in the future if needed.
 	var err error
 	s.eventsStream, err = retry.WithValueFn(s, func() (watch.Interface, error) {
-		// TODO: handle the context properly with https://gitlab.com/gitlab-org/gitlab-runner/-/issues/27932
+		//nolint:gocritic
 		// kubeAPI: events, watch, FF_PRINT_POD_EVENTS=true
-		return s.kubeClient.CoreV1().Events(s.pod.Namespace).Watch(context.Background(), metav1.ListOptions{
+		return s.kubeClient.CoreV1().Events(s.pod.Namespace).Watch(s.Context, metav1.ListOptions{
 			FieldSelector: fmt.Sprintf("involvedObject.name=%s", s.pod.Name),
 		})
 	}).Run()
@@ -622,26 +647,133 @@ func (s *executor) printPodEvents() {
 	}
 }
 
+//nolint:gocognit,unparam
 func (s *executor) logPodWarningEvents(ctx context.Context, eventType string) {
 	if s.pod == nil {
 		return
 	}
 
-	events, err := retry.WithValueFn(s, func() (*api.EventList, error) {
-		//nolint:gocritic
-		// kubeAPI: events, list, print_pod_warning_events=true
-		return s.kubeClient.CoreV1().Events(s.pod.Namespace).
-			List(ctx, metav1.ListOptions{
-				FieldSelector: fmt.Sprintf("involvedObject.name=%s,type=%s", s.pod.Name, eventType),
-			})
-	}).Run()
-	if err != nil {
-		s.BuildLogger.Debugln(fmt.Sprintf("Error retrieving events list: %s", err.Error()))
+	s.initPodEventState()
+
+	options := metav1.ListOptions{
+		FieldSelector: fmt.Sprintf("involvedObject.name=%s,type=%s", s.pod.Name, eventType),
+		Limit:         200,
+	}
+
+	var newEvents []*api.Event
+	seenDuringFetch := make(map[string]struct{})
+
+	for {
+		events, err := retry.WithValueFn(s, func() (*api.EventList, error) {
+			//nolint:gocritic
+			// kubeAPI: events, list, print_pod_warning_events=true
+			return s.kubeClient.CoreV1().Events(s.pod.Namespace).
+				List(ctx, options)
+		}).Run()
+		if err != nil {
+			s.BuildLogger.Debugln(fmt.Sprintf("Error retrieving events list: %s", err.Error()))
+			return
+		}
+
+		for i := range events.Items {
+			ev := &events.Items[i]
+			timestamp := eventLastOccurredTimestamp(ev)
+
+			// We're filtering events by timestamp to skip older ones.
+			// Heads up: there's a small race condition risk here.
+			//
+			// Under heavy load or K8s leader changes, List() might miss an old event
+			// initially, then show it later—skipping it here.
+			//
+			// Trade-off between performance and full correctness.
+			// Misses are super rare, so we prioritize speed:
+			//   - Keeps LRU cache small, fewer duplicates
+			//
+			// Alternative (no filter): 100% complete, but might contain duplicates,
+			// might need a bigger cache, and will be slower under high event volume.
+			if !s.podEventState.lastFetched.IsZero() && timestamp.Before(s.podEventState.lastFetched) {
+				continue
+			}
+
+			key := eventKey(ev)
+
+			if s.podEventState.seen.Contains(key) {
+				continue
+			}
+
+			if _, exists := seenDuringFetch[key]; exists {
+				continue
+			}
+			seenDuringFetch[key] = struct{}{}
+
+			newEvents = append(newEvents, ev)
+		}
+
+		if events.Continue == "" {
+			break
+		}
+
+		options.Continue = events.Continue
+	}
+
+	if len(newEvents) == 0 {
 		return
 	}
 
-	for _, event := range events.Items {
-		s.BuildLogger.Warningln(fmt.Sprintf("Event retrieved from the cluster: %s", event.Message))
+	s.logNewPodEvents(newEvents)
+}
+
+func (s *executor) initPodEventState() {
+	if s.podEventState != nil {
+		return
+	}
+
+	cache := expirable.NewLRU[string, time.Time](podEventLRUCapacity, nil, podEventStateTTL)
+
+	s.podEventState = &podEventState{seen: cache}
+}
+
+func eventLastOccurredTimestamp(e *api.Event) time.Time {
+	if e.Series != nil && !e.Series.LastObservedTime.IsZero() {
+		return e.Series.LastObservedTime.Time
+	}
+
+	// All other below values are for backwards compatibility.
+	// Not all objects in Kubernetes currently support Event.Series
+	if !e.LastTimestamp.IsZero() {
+		return e.LastTimestamp.Time
+	}
+	if !e.EventTime.IsZero() {
+		return e.EventTime.Time
+	}
+	if !e.FirstTimestamp.IsZero() {
+		return e.FirstTimestamp.Time
+	}
+	return e.ObjectMeta.CreationTimestamp.Time
+}
+
+func eventKey(e *api.Event) string {
+	return fmt.Sprintf("%s:%d", e.UID, e.Count)
+}
+
+func (s *executor) logNewPodEvents(events []*api.Event) {
+	if len(events) == 0 {
+		return
+	}
+
+	sort.Slice(events, func(i, j int) bool {
+		return eventLastOccurredTimestamp(events[i]).Before(eventLastOccurredTimestamp(events[j]))
+	})
+
+	for _, ev := range events {
+		s.BuildLogger.Warningln(fmt.Sprintf("Event retrieved from the cluster: %s", ev.Message))
+
+		timestamp := eventLastOccurredTimestamp(ev)
+		if timestamp.After(s.podEventState.lastFetched) {
+			s.podEventState.lastFetched = timestamp
+		}
+
+		s.podEventState.seen.Add(eventKey(ev), timestamp)
 	}
 }
 
@@ -678,7 +810,7 @@ func (s *executor) runWithExecLegacy(cmd common.ExecutorCommand) error {
 		s.BuildLogger.Debugln(fmt.Sprintf("Container %q exited with error: %v", containerName, err))
 		var exitError exec.CodeExitError
 		if err != nil && errors.As(err, &exitError) {
-			return &common.BuildError{Inner: err, ExitCode: exitError.ExitStatus()}
+			return &common.BuildError{Inner: err, ExitCode: common.NormalizeExitCode(exitError.ExitStatus()), FailureReason: common.ScriptFailure}
 		}
 		return err
 
@@ -770,14 +902,18 @@ func (s *executor) runWithAttach(cmd common.ExecutorCommand) error {
 		cmd.Script,
 	))
 
-	podStatusCh := s.watchPodStatus(ctx, &podContainerStatusChecker{shouldCheckContainerFilter: isNotServiceContainer})
+	podStatusCh := s.watchPodStatus(ctx, &podContainerStatusChecker{
+		shouldCheckContainerFilter: func(cs api.ContainerStatus) bool {
+			return isNotServiceContainerName(cs.Name)
+		},
+	})
 
 	select {
 	case err := <-s.runInContainer(ctx, cmd.Stage, containerName, containerCommand):
 		s.BuildLogger.Debugln(fmt.Sprintf("Container %q exited with error: %v", containerName, err))
 		var terminatedError *commandTerminatedError
 		if err != nil && errors.As(err, &terminatedError) {
-			return &common.BuildError{Inner: err, ExitCode: terminatedError.exitCode}
+			return &common.BuildError{Inner: err, ExitCode: common.NormalizeExitCode(terminatedError.exitCode), FailureReason: common.ScriptFailure}
 		}
 
 		return err
@@ -939,7 +1075,7 @@ func (s *executor) waitForPod(ctx context.Context, writer io.WriteCloser) error 
 	}
 
 	if err := WaitForPodReachable(ctx, s.kubeClient, s.pod, s.Config.Kubernetes); err != nil {
-		return fmt.Errorf("pod failed to become attachable %v", err)
+		return fmt.Errorf("pod failed to become attachable %w", err)
 	}
 
 	return nil
@@ -1007,6 +1143,17 @@ func (s *executor) initContainerResources() api.ResourceRequirements {
 	return resources
 }
 
+func (s *executor) podResourcesReference() *api.ResourceRequirements {
+	resources := api.ResourceRequirements{}
+
+	if s.configurationOverwrites != nil {
+		resources.Limits = s.configurationOverwrites.podLimits
+		resources.Requests = s.configurationOverwrites.podRequests
+	}
+
+	return &resources
+}
+
 func (s *executor) buildPermissionsInitContainer(os string) (api.Container, error) {
 	pullPolicy, err := s.pullManager.GetPullPolicyFor(helperContainerName)
 	if err != nil {
@@ -1067,20 +1214,25 @@ func (s *executor) buildPermissionsInitContainer(os string) (api.Container, erro
 }
 
 func (s *executor) buildUiGidCollector(os string) (api.Container, error) {
+	const containerName = "init-build-uid-gid-collector"
+
+	kubernetesOptions := s.options.Image.ExecutorOptions.Kubernetes.Expand(s.Build.GetAllVariables())
+	securityContext := s.getSecurityContextWithUIDGID(
+		string(kubernetesOptions.User),
+		containerName,
+		s.Config.Kubernetes.BuildContainerSecurityContext,
+	)
+
 	opts := containerBuildOpts{
-		name:            "init-build-uid-gid-collector",
+		name:            containerName,
 		image:           s.options.Image.Name,
 		imageDefinition: s.options.Image,
 		requests:        s.configurationOverwrites.buildRequests,
 		limits:          s.configurationOverwrites.buildLimits,
-		securityContext: s.Config.Kubernetes.GetContainerSecurityContext(
-			s.Config.Kubernetes.BuildContainerSecurityContext,
-			s.defaultCapDrop()...,
-		),
+		securityContext: securityContext,
 	}
 
-	err := s.verifyAllowedImages(opts)
-	if err != nil {
+	if err := s.verifyAllowedImages(opts); err != nil {
 		return api.Container{}, err
 	}
 
@@ -1142,7 +1294,7 @@ func (s *executor) processLogs(ctx context.Context) {
 				s.BuildLogger.Warningln(fmt.Sprintf("Error processing the log file: %v", err))
 			}
 
-			exitCode := getExitCode(err)
+			exitCode := common.NormalizeExitCode(getExitCode(err))
 			// Script can be kept to nil as not being used after the exitStatus is received
 			s.remoteProcessTerminated <- shells.StageCommandStatus{CommandExitCode: &exitCode}
 		}
@@ -1226,7 +1378,7 @@ func (s *executor) saveScriptOnEmptyDir(ctx context.Context, scriptName, contain
 		s.BuildLogger.Debugln(fmt.Sprintf("Container %q exited with error: %v", containerName, err))
 		var exitError exec.CodeExitError
 		if err != nil && errors.As(err, &exitError) {
-			return &common.BuildError{Inner: err, ExitCode: exitError.ExitStatus()}
+			return &common.BuildError{Inner: err, ExitCode: common.NormalizeExitCode(exitError.ExitStatus())}
 		}
 		return err
 
@@ -1320,7 +1472,7 @@ func (s *executor) cleanupResources() {
 }
 
 func (s *executor) buildContainer(opts containerBuildOpts) (api.Container, error) {
-	var envVars []common.JobVariable
+	var envVars []spec.Variable
 
 	if opts.isServiceContainer {
 		envVars = s.getServiceVariables(opts.imageDefinition)
@@ -1423,7 +1575,7 @@ func (s *executor) shouldUseStartupProbe() bool {
 	return honorEntrypoint && legacyExecMode
 }
 
-func (s *executor) getCommandAndArgs(imageDefinition common.Image, command ...string) (retCommand []string, retArgs []string) {
+func (s *executor) getCommandAndArgs(imageDefinition spec.Image, command ...string) (retCommand []string, retArgs []string) {
 	if s.Build.IsFeatureFlagOn(featureflags.KubernetesHonorEntrypoint) {
 		return []string{}, command
 	}
@@ -1446,12 +1598,12 @@ func (s *executor) logFile() string {
 
 func (s *executor) logsDir() string {
 	return s.baseDir(defaultLogsBaseDir,
-		s.Config.Kubernetes.LogsBaseDir, s.Build.JobInfo.ProjectID, s.Build.JobResponse.ID)
+		s.Config.Kubernetes.LogsBaseDir, s.Build.JobInfo.ProjectID, s.Build.Job.ID)
 }
 
 func (s *executor) scriptsDir() string {
 	return s.baseDir(defaultScriptsBaseDir,
-		s.Config.Kubernetes.ScriptsBaseDir, s.Build.JobInfo.ProjectID, s.Build.JobResponse.ID)
+		s.Config.Kubernetes.ScriptsBaseDir, s.Build.JobInfo.ProjectID, s.Build.Job.ID)
 }
 
 func (s *executor) baseDir(defaultBaseDir, configDir string, projectId, jobId int64) string {
@@ -1567,13 +1719,23 @@ func (s *executor) getVolumeMountsForConfig() []api.VolumeMount {
 
 	for _, mount := range s.Config.Kubernetes.Volumes.EmptyDirs {
 		mounts = append(mounts, api.VolumeMount{
-			Name:      mount.Name,
-			MountPath: s.Build.GetAllVariables().ExpandValue(mount.MountPath),
-			SubPath:   s.Build.GetAllVariables().ExpandValue(mount.SubPath),
+			Name:             mount.Name,
+			MountPath:        s.Build.GetAllVariables().ExpandValue(mount.MountPath),
+			SubPath:          s.Build.GetAllVariables().ExpandValue(mount.SubPath),
+			MountPropagation: (*api.MountPropagationMode)(mount.MountPropagation),
 		})
 	}
 
 	for _, mount := range s.Config.Kubernetes.Volumes.CSIs {
+		mounts = append(mounts, api.VolumeMount{
+			Name:      mount.Name,
+			MountPath: s.Build.GetAllVariables().ExpandValue(mount.MountPath),
+			SubPath:   s.Build.GetAllVariables().ExpandValue(mount.SubPath),
+			ReadOnly:  mount.ReadOnly,
+		})
+	}
+
+	for _, mount := range s.Config.Kubernetes.Volumes.NFSVolumes {
 		mounts = append(mounts, api.VolumeMount{
 			Name:      mount.Name,
 			MountPath: s.Build.GetAllVariables().ExpandValue(mount.MountPath),
@@ -1635,6 +1797,7 @@ func (s *executor) getVolumesForConfig() []api.Volume {
 	volumes = append(volumes, s.getVolumesForConfigMaps()...)
 	volumes = append(volumes, s.getVolumesForEmptyDirs()...)
 	volumes = append(volumes, s.getVolumesForCSIs()...)
+	volumes = append(volumes, s.getVolumesForNFSs()...)
 
 	return volumes
 }
@@ -1788,6 +1951,24 @@ func (s *executor) getVolumesForCSIs() []api.Volume {
 	return volumes
 }
 
+func (s *executor) getVolumesForNFSs() []api.Volume {
+	var volumes []api.Volume
+
+	for _, volume := range s.Config.Kubernetes.Volumes.NFSVolumes {
+		volumes = append(volumes, api.Volume{
+			Name: volume.Name,
+			VolumeSource: api.VolumeSource{
+				NFS: &api.NFSVolumeSource{
+					Path:     volume.Path,
+					ReadOnly: volume.ReadOnly,
+					Server:   volume.Server,
+				},
+			},
+		})
+	}
+	return volumes
+}
+
 func (s *executor) isDefaultBuildsDirVolumeRequired() bool {
 	if s.requireDefaultBuildsDirVolume != nil {
 		return *s.requireDefaultBuildsDirVolume
@@ -1842,7 +2023,7 @@ func (s *executor) isSharedBuildsDirRequired() bool {
 func (s *executor) setupCredentials(ctx context.Context) error {
 	s.BuildLogger.Debugln("Setting up secrets")
 
-	authConfigs, err := auth.ResolveConfigs(s.Build.GetDockerAuthConfig(), s.Shell().User, s.Build.Credentials, &s.BuildLogger)
+	authConfigs, err := auth.Resolver{}.AllConfigs(s.Build.GetDockerAuthConfig(), s.Shell().User, s.Build.Credentials, &s.BuildLogger)
 	if err != nil {
 		return err
 	}
@@ -1852,8 +2033,8 @@ func (s *executor) setupCredentials(ctx context.Context) error {
 	}
 
 	dockerCfgs := make(map[string]types.AuthConfig)
-	for registry, registryInfo := range authConfigs {
-		dockerCfgs[registry] = registryInfo.AuthConfig
+	for _, config := range authConfigs {
+		dockerCfgs[config.AuthConfig.ServerAddress] = config.AuthConfig
 	}
 
 	dockerCfgContent, err := json.Marshal(dockerCfgs)
@@ -1991,10 +2172,21 @@ func (s *executor) setupBuildPod(ctx context.Context, initContainers []api.Conta
 		return err
 	}
 
+	if data, ok := s.Build.ExecutorData.(*executorData); ok {
+		data.PodName = s.pod.GetName()
+	}
+
 	ownerReferences := s.buildPodReferences()
 	err = s.setOwnerReferencesForResources(ctx, ownerReferences)
 	if err != nil {
 		return fmt.Errorf("error setting ownerReferences: %w", err)
+	}
+
+	if s.Config.Kubernetes.GetPodDisruptionBudget() {
+		s.podDisruptionBudget, err = s.createPodDisruptionBudget(ctx, ownerReferences)
+		if err != nil {
+			return fmt.Errorf("error creating PodDisruptionBudget: %w", err)
+		}
 	}
 
 	s.services, err = s.makePodProxyServices(ctx, ownerReferences)
@@ -2161,11 +2353,18 @@ func (s *executor) prepareImagePullSecrets() []api.LocalObjectReference {
 }
 
 func (s *executor) preparePodServices() ([]api.Container, error) {
-	var err error
 	podServices := make([]api.Container, len(s.options.Services))
 
 	for i, name := range s.options.getSortedServiceNames() {
 		service := s.options.Services[name]
+		kubernetesOptions := service.ExecutorOptions.Kubernetes.Expand(s.Build.GetAllVariables())
+		securityContext := s.getSecurityContextWithUIDGID(
+			string(kubernetesOptions.User),
+			name,
+			s.Config.Kubernetes.ServiceContainerSecurityContext,
+		)
+
+		var err error
 		podServices[i], err = s.buildContainer(containerBuildOpts{
 			name:               name,
 			image:              service.Name,
@@ -2173,13 +2372,7 @@ func (s *executor) preparePodServices() ([]api.Container, error) {
 			isServiceContainer: true,
 			requests:           s.configurationOverwrites.getServiceResourceRequests(name),
 			limits:             s.configurationOverwrites.getServiceResourceLimits(name),
-			securityContext: s.setSecurityContextUser(
-				service.ExecutorOptions.Kubernetes,
-				s.Config.Kubernetes.GetContainerSecurityContext(
-					s.Config.Kubernetes.ServiceContainerSecurityContext,
-					s.defaultCapDrop()...,
-				),
-			),
+			securityContext:    securityContext,
 		})
 		if err != nil {
 			return nil, err
@@ -2225,6 +2418,7 @@ func (s *executor) preparePodConfig(opts podConfigPrepareOpts) (api.Pod, error) 
 			DNSConfig:                     s.Config.Kubernetes.GetDNSConfig(),
 			RuntimeClassName:              s.Config.Kubernetes.RuntimeClassName,
 			PriorityClassName:             s.Config.Kubernetes.PriorityClassName,
+			Resources:                     s.podResourcesReference(),
 		},
 	}
 
@@ -2287,20 +2481,21 @@ func (s *executor) createBuildAndHelperContainers() (api.Container, api.Containe
 		return api.Container{}, api.Container{}, err
 	}
 
+	kubernetesOptions := s.options.Image.ExecutorOptions.Kubernetes.Expand(s.Build.GetAllVariables())
+	securityContext := s.getSecurityContextWithUIDGID(
+		string(kubernetesOptions.User),
+		buildContainerName,
+		s.Config.Kubernetes.BuildContainerSecurityContext,
+	)
+
 	buildContainer, err := s.buildContainer(containerBuildOpts{
 		name:            buildContainerName,
 		image:           s.options.Image.Name,
 		imageDefinition: s.options.Image,
 		requests:        s.configurationOverwrites.buildRequests,
 		limits:          s.configurationOverwrites.buildLimits,
-		securityContext: s.setSecurityContextUser(
-			s.options.Image.ExecutorOptions.Kubernetes,
-			s.Config.Kubernetes.GetContainerSecurityContext(
-				s.Config.Kubernetes.BuildContainerSecurityContext,
-				s.defaultCapDrop()...,
-			),
-		),
-		command: buildCmd,
+		securityContext: securityContext,
+		command:         buildCmd,
 	})
 	if err != nil {
 		return api.Container{}, api.Container{}, fmt.Errorf("building build container: %w", err)
@@ -2310,16 +2505,19 @@ func (s *executor) createBuildAndHelperContainers() (api.Container, api.Containe
 	if err != nil {
 		return api.Container{}, api.Container{}, err
 	}
+	helperSecurityContext := s.getSecurityContextWithUIDGID(
+		"", // Empty user - helper doesn't inherit job user config
+		helperContainerName,
+		s.Config.Kubernetes.HelperContainerSecurityContext,
+	)
+
 	helperContainer, err := s.buildContainer(containerBuildOpts{
-		name:     helperContainerName,
-		image:    s.getHelperImage(),
-		requests: s.configurationOverwrites.helperRequests,
-		limits:   s.configurationOverwrites.helperLimits,
-		securityContext: s.Config.Kubernetes.GetContainerSecurityContext(
-			s.Config.Kubernetes.HelperContainerSecurityContext,
-			s.defaultCapDrop()...,
-		),
-		command: helperCmd,
+		name:            helperContainerName,
+		image:           s.getHelperImage(),
+		requests:        s.configurationOverwrites.helperRequests,
+		limits:          s.configurationOverwrites.helperLimits,
+		securityContext: helperSecurityContext,
+		command:         helperCmd,
 	})
 	if err != nil {
 		return api.Container{}, api.Container{}, fmt.Errorf("building helper container: %w", err)
@@ -2332,24 +2530,119 @@ func (s *executor) createBuildAndHelperContainers() (api.Container, api.Containe
 	return buildContainer, helperContainer, nil
 }
 
-func (s *executor) setSecurityContextUser(opts common.ImageKubernetesOptions, context *api.SecurityContext) *api.SecurityContext {
-	uid, gid, err := opts.GetUIDGID()
-
-	if err != nil {
-		s.BuildLogger.Warningln(
-			fmt.Sprintf(
-				"Error parsing 'uid' or 'gid' from image options, using the configured security context: %v",
-				err,
-			),
-		)
-		return context
+func (s *executor) parseAndValidateID(kind, idStr string, validator func(string) error) (int64, error) {
+	if idStr == "" {
+		return -1, nil
 	}
 
-	if uid > 0 {
+	id, err := strconv.ParseInt(idStr, 10, 64)
+	if err != nil {
+		return -1, fmt.Errorf("failed to parse %s: %w", kind, err)
+	}
+	if id < 0 {
+		return -1, fmt.Errorf("failed to parse %s: negative values not allowed", kind)
+	}
+	if err := validator(idStr); err != nil {
+		return -1, fmt.Errorf("validating %s: %w", kind, err)
+	}
+
+	return id, nil
+}
+
+func (s *executor) parseAndValidateUID(uidStr string) (int64, error) {
+	return s.parseAndValidateID("UID", uidStr, s.Config.Kubernetes.IsUserAllowed)
+}
+
+func (s *executor) parseAndValidateGID(gidStr string) (int64, error) {
+	return s.parseAndValidateID("GID", gidStr, s.Config.Kubernetes.IsGroupAllowed)
+}
+
+type securityContextIDSource string
+
+const (
+	securityContextIDSourceContainer securityContextIDSource = "container security context"
+	securityContextIDSourcePod       securityContextIDSource = "pod security context"
+	securityContextIDSourceJob       securityContextIDSource = "job configuration"
+)
+
+func (s *executor) pickSecurityContextID(containerRunAs, podRunAs *int64, jobRunAs func() int64) (int64, securityContextIDSource) {
+	if containerRunAs != nil {
+		return *containerRunAs, securityContextIDSourceContainer
+	}
+
+	if podRunAs != nil {
+		return *podRunAs, securityContextIDSourcePod
+	}
+
+	return jobRunAs(), securityContextIDSourceJob
+}
+
+func (s *executor) getContainerUIDGID(jobUser, containerName string, containerSecurityContext common.KubernetesContainerSecurityContext) (int64, int64) {
+	containerContext := s.Config.Kubernetes.GetContainerSecurityContext(
+		containerSecurityContext,
+		s.defaultCapDrop()...,
+	)
+	podContext := s.Config.Kubernetes.GetPodSecurityContext()
+
+	jobUIDStr, jobGIDStr, _ := strings.Cut(jobUser, ":")
+
+	var podRunAsUser, podRunAsGroup *int64
+	if podContext != nil {
+		podRunAsUser = podContext.RunAsUser
+		podRunAsGroup = podContext.RunAsGroup
+	}
+
+	uid, uidSource := s.pickSecurityContextID(containerContext.RunAsUser, podRunAsUser, func() int64 {
+		uid, err := s.parseAndValidateUID(jobUIDStr)
+		if err != nil {
+			s.BuildLogger.Warningln(fmt.Sprintf("Error parsing 'uid' from image options for container %q, using the configured security context: %v",
+				containerName,
+				err,
+			))
+		}
+
+		return uid
+	})
+
+	gid, gidSource := s.pickSecurityContextID(containerContext.RunAsGroup, podRunAsGroup, func() int64 {
+		gid, err := s.parseAndValidateGID(jobGIDStr)
+		if err != nil {
+			s.BuildLogger.Warningln(fmt.Sprintf("Error parsing 'gid' from image options for container %q, using the configured security context: %v",
+				containerName,
+				err,
+			))
+		}
+
+		return gid
+	})
+
+	if uidSource != securityContextIDSourceJob && jobUIDStr != "" {
+		s.BuildLogger.Println(fmt.Sprintf("Overriding user for container %q to %q is not allowed: user is set to %d in %s", containerName, jobUIDStr, uid, uidSource))
+	}
+
+	if gidSource != securityContextIDSourceJob && jobGIDStr != "" {
+		s.BuildLogger.Println(fmt.Sprintf("Overriding group for container %q to %q is not allowed: group is set to %d in %s", containerName, jobGIDStr, gid, gidSource))
+	}
+
+	return uid, gid
+}
+
+// getSecurityContextWithUIDGID returns a container security context, where the runAsUser & runAsGroup are set to user provided ones if
+//   - the user provided UID/GID is in the allowed list of IDs configured by the admin
+//   - the admin hasn't set specific a UID/GID via either the pod security context or the container security context
+func (s *executor) getSecurityContextWithUIDGID(jobUser, containerName string, containerSecurityContext common.KubernetesContainerSecurityContext) *api.SecurityContext {
+	context := s.Config.Kubernetes.GetContainerSecurityContext(
+		containerSecurityContext,
+		s.defaultCapDrop()...,
+	)
+
+	uid, gid := s.getContainerUIDGID(jobUser, containerName, containerSecurityContext)
+
+	if uid > -1 {
 		context.RunAsUser = &uid
 	}
 
-	if gid > 0 {
+	if gid > -1 {
 		context.RunAsGroup = &gid
 	}
 
@@ -2585,6 +2878,73 @@ func (s *executor) getHelperImage() string {
 	return s.helperImageInfo.String()
 }
 
+// createPodDisruptionBudget creates a PodDisruptionBudget for the job pod to prevent
+// voluntary evictions during node drains and cluster upgrades.
+//
+// The PDB is configured with minAvailable=1, which prevents the single job pod from
+// being evicted. The default unhealthyPodEvictionPolicy (IfHealthyBudget) is used,
+// meaning unhealthy pods won't be evicted since the budget requires 1 available pod.
+//
+// See: https://kubernetes.io/docs/tasks/run-application/configure-pdb/
+func (s *executor) createPodDisruptionBudget(
+	ctx context.Context,
+	ownerReferences []metav1.OwnerReference,
+) (*policyv1.PodDisruptionBudget, error) {
+	s.BuildLogger.Debugln("Creating PodDisruptionBudget for build pod")
+
+	minAvailable := intstr.FromInt32(1)
+	pdb := &policyv1.PodDisruptionBudget{
+		ObjectMeta: metav1.ObjectMeta{
+			Name:            s.pod.Name + "-pdb",
+			Namespace:       s.pod.Namespace,
+			OwnerReferences: ownerReferences,
+		},
+		Spec: policyv1.PodDisruptionBudgetSpec{
+			MinAvailable: &minAvailable,
+			Selector: &metav1.LabelSelector{
+				MatchLabels: map[string]string{
+					"job." + runnerLabelNamespace + "/pod": sanitizeLabel(s.Build.ProjectUniqueName()),
+				},
+			},
+		},
+	}
+
+	pdb, err := retry.WithValueFn(s, func() (*policyv1.PodDisruptionBudget, error) {
+		return s.requestPodDisruptionBudgetCreation(ctx, pdb)
+	}).Run()
+	if err != nil {
+		return nil, err
+	}
+
+	s.BuildLogger.Debugln(fmt.Sprintf("Created PodDisruptionBudget %q", pdb.Name))
+	return pdb, nil
+}
+
+func (s *executor) requestPodDisruptionBudgetCreation(
+	ctx context.Context,
+	pdb *policyv1.PodDisruptionBudget,
+) (*policyv1.PodDisruptionBudget, error) {
+	//nolint:gocritic // kubeAPI annotation, not commented-out code
+	// kubeAPI: policy/poddisruptionbudgets, create, pod_disruption_budget=true
+	createdPDB, err := s.kubeClient.PolicyV1().
+		PodDisruptionBudgets(pdb.Namespace).Create(ctx, pdb, metav1.CreateOptions{})
+	if isConflict(err) {
+		s.BuildLogger.Debugln(
+			fmt.Sprintf(
+				"Conflict while trying to create the PodDisruptionBudget %s ... Retrieving the existing resource",
+				pdb.Name,
+			),
+		)
+
+		//nolint:gocritic // kubeAPI annotation, not commented-out code
+		// kubeAPI: policy/poddisruptionbudgets, get, pod_disruption_budget=true
+		createdPDB, err = s.kubeClient.PolicyV1().
+			PodDisruptionBudgets(pdb.Namespace).Get(ctx, pdb.Name, metav1.GetOptions{})
+	}
+
+	return createdPDB, err
+}
+
 func (s *executor) makePodProxyServices(
 	ctx context.Context,
 	ownerReferences []metav1.OwnerReference,
@@ -2603,7 +2963,7 @@ func (s *executor) makePodProxyServices(
 			portName := fmt.Sprintf("%s-%d", serviceName, port.Number)
 			servicePorts[i] = api.ServicePort{
 				Port:       int32(port.Number),
-				TargetPort: intstr.FromInt(port.Number),
+				TargetPort: intstr.FromInt32(int32(port.Number)),
 				Name:       portName,
 			}
 		}
@@ -2754,8 +3114,8 @@ func (c *podContainerStatusChecker) check(ctx context.Context, pod *api.Pod) err
 	return nil
 }
 
-func isNotServiceContainer(containerStatus api.ContainerStatus) bool {
-	return containerStatus.Name == buildContainerName || containerStatus.Name == helperContainerName
+func isNotServiceContainerName(name string) bool {
+	return name == buildContainerName || name == helperContainerName
 }
 
 func (s *executor) checkPodStatus(ctx context.Context, extendedStatusCheck podStatusChecker) error {
@@ -2898,7 +3258,7 @@ func (s *executor) checkScriptExecution(stage common.BuildStage, err error) erro
 	return err
 }
 
-func (s *executor) prepareOverwrites(variables common.JobVariables) error {
+func (s *executor) prepareOverwrites(variables spec.Variables) error {
 	values, err := createOverwrites(s.Config.Kubernetes, variables, s.BuildLogger)
 	if err != nil {
 		return err
@@ -2908,7 +3268,7 @@ func (s *executor) prepareOverwrites(variables common.JobVariables) error {
 	return nil
 }
 
-func (s *executor) prepareServiceOverwrites(services map[string]*common.Image) error {
+func (s *executor) prepareServiceOverwrites(services map[string]*spec.Image) error {
 	for name, service := range services {
 		if err := s.configurationOverwrites.evaluateExplicitServiceResourceOverwrite(
 			s.Config.Kubernetes,
@@ -2928,7 +3288,7 @@ func (s *executor) prepareOptions(build *common.Build) {
 	usedAliases := make(map[string]struct{})
 	s.options = &kubernetesOptions{
 		Image:    build.Image,
-		Services: make(map[string]*common.Image),
+		Services: make(map[string]*spec.Image),
 	}
 
 	for _, svc := range s.Config.Kubernetes.GetExpandedServices(s.Build.GetAllVariables()) {
@@ -2953,7 +3313,7 @@ func (s *executor) prepareOptions(build *common.Build) {
 }
 
 func (s *executor) getServiceDefinition(
-	service *common.Image,
+	service *spec.Image,
 	usedAliases map[string]struct{},
 	serviceIndex int,
 ) (int, string) {
@@ -2966,7 +3326,7 @@ func (s *executor) getServiceDefinition(
 	return serviceIndex, name
 }
 
-func getServiceName(svc *common.Image, usedAliases map[string]struct{}) string {
+func getServiceName(svc *spec.Image, usedAliases map[string]struct{}) string {
 	for _, alias := range svc.Aliases() {
 		if _, ok := usedAliases[alias]; ok {
 			continue
@@ -3002,7 +3362,7 @@ func (s *executor) prepareLifecycleHooks() *api.Lifecycle {
 	return lifecycle
 }
 
-func (s *executor) getServiceVariables(serviceDefinition common.Image) common.JobVariables {
+func (s *executor) getServiceVariables(serviceDefinition spec.Image) spec.Variables {
 	variables := s.Build.GetAllVariables().PublicOrInternal()
 	variables = append(variables, serviceDefinition.Variables...)
 
@@ -3016,6 +3376,14 @@ func (s *executor) checkDefaults() error {
 		if k8sConfigImageName == "" {
 			return fmt.Errorf("no image specified and no default set in config")
 		}
+
+		s.BuildLogger.
+			WithFields(logrus.Fields{
+				"executor": "kubernetes",
+				"image":    k8sConfigImageName,
+			}).
+			Infoln("Using default image")
+
 		s.options.Image.Name = k8sConfigImageName
 	}
 
@@ -3046,7 +3414,7 @@ func (s *executor) captureServiceContainersLogs(ctx context.Context, containers 
 	for _, name := range s.options.getSortedServiceNames() {
 		service := s.options.Services[name]
 		for _, container := range containers {
-			if service.Name != container.Image {
+			if service.Name != container.Image || isNotServiceContainerName(container.Name) {
 				continue
 			}
 
@@ -3189,7 +3557,7 @@ func (s *executor) waitForServices(ctx context.Context) error {
 		s.BuildLogger.Debugln(fmt.Sprintf("Container helper exited with error: %v", err))
 		var exitError exec.CodeExitError
 		if err != nil && errors.As(err, &exitError) {
-			return &common.BuildError{Inner: err, ExitCode: exitError.ExitStatus()}
+			return &common.BuildError{Inner: err, ExitCode: common.NormalizeExitCode(exitError.ExitStatus())}
 		}
 	case err := <-podStatusCh:
 		s.BuildLogger.Println("Health check aborted due to error: ", err.Error())
@@ -3272,25 +3640,30 @@ func newExecutor() *executor {
 }
 
 func featuresFn(features *common.FeaturesInfo) {
-	features.Variables = true
-	features.Image = true
-	features.Services = true
 	features.Artifacts = true
 	features.Cache = true
 	features.FallbackCacheKeys = true
+	features.Image = true
+	features.ImageExecutorOpts = true
+	features.Proxy = true
+	features.ServiceMultipleAliases = true
+	features.ServiceVariables = true
+	features.Services = true
 	features.Session = true
 	features.Terminal = true
-	features.Proxy = true
-	features.ServiceVariables = true
-	features.ServiceMultipleAliases = true
+	features.Variables = true
 }
 
-func init() {
-	common.RegisterExecutorProvider(common.ExecutorKubernetes, executors.DefaultExecutorProvider{
-		Creator: func() common.Executor {
-			return newExecutor()
+func NewProvider() common.ExecutorProvider {
+	baseProvider := executorProvider{
+		DefaultExecutorProvider: executors.DefaultExecutorProvider{
+			Creator: func() common.Executor {
+				return newExecutor()
+			},
+			FeaturesUpdater:  featuresFn,
+			DefaultShellName: executorOptions.Shell.Shell,
 		},
-		FeaturesUpdater:  featuresFn,
-		DefaultShellName: executorOptions.Shell.Shell,
-	})
+	}
+
+	return autoscaler.NewProvider(baseProvider)
 }

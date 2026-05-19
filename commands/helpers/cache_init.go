@@ -11,9 +11,13 @@ import (
 
 // CacheInitCommand will take a single directory/file path and initialize it
 // correctly for it to be used for cache. This command tries to support spaces
-// in directories name by using the the flags to specify which entries you want
+// in directories name by using the flags to specify which entries you want
 // to initialize.
 type CacheInitCommand struct{}
+
+func NewCacheInitCommand() cli.Command {
+	return common.NewCommand("cache-init", "changed permissions for cache paths (internal)", &CacheInitCommand{})
+}
 
 func (c *CacheInitCommand) Execute(ctx *cli.Context) {
 	if ctx.NArg() == 0 {
@@ -26,8 +30,4 @@ func (c *CacheInitCommand) Execute(ctx *cli.Context) {
 			logrus.WithError(err).Error("failed to chmod path")
 		}
 	}
-}
-
-func init() {
-	common.RegisterCommand2("cache-init", "changed permissions for cache paths (internal)", &CacheInitCommand{})
 }

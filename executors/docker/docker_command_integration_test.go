@@ -22,17 +22,18 @@ import (
 	"testing"
 	"time"
 
-	"gitlab.com/gitlab-org/gitlab-runner/shells/shellstest"
-
 	"github.com/docker/docker/api/types"
 	"github.com/docker/docker/api/types/container"
 	"github.com/docker/docker/api/types/filters"
+	"github.com/docker/docker/api/types/volume"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"gitlab.com/gitlab-org/gitlab-runner/cache/cacheconfig"
 	"gitlab.com/gitlab-org/gitlab-runner/common"
 	"gitlab.com/gitlab-org/gitlab-runner/common/buildtest"
-	execDocker "gitlab.com/gitlab-org/gitlab-runner/executors/docker"
+	"gitlab.com/gitlab-org/gitlab-runner/common/spec"
+	docker_executor "gitlab.com/gitlab-org/gitlab-runner/executors/docker"
 	"gitlab.com/gitlab-org/gitlab-runner/executors/docker/internal/prebuilt"
 	"gitlab.com/gitlab-org/gitlab-runner/helpers"
 	"gitlab.com/gitlab-org/gitlab-runner/helpers/container/windows"
@@ -40,6 +41,7 @@ import (
 	"gitlab.com/gitlab-org/gitlab-runner/helpers/featureflags"
 	"gitlab.com/gitlab-org/gitlab-runner/helpers/test"
 	"gitlab.com/gitlab-org/gitlab-runner/shells"
+	"gitlab.com/gitlab-org/gitlab-runner/shells/shellstest"
 )
 
 // Specifying container image platform requires API version >= 1.41
@@ -97,7 +99,7 @@ func TestDockerCommandMultistepBuild(t *testing.T) {
 	helpers.SkipIntegrationTests(t, "docker", "info")
 
 	tests := map[string]struct {
-		buildGetter    func() (common.JobResponse, error)
+		buildGetter    func() (spec.Job, error)
 		expectedOutput []string
 		unwantedOutput []string
 		errExpected    bool
@@ -112,8 +114,8 @@ func TestDockerCommandMultistepBuild(t *testing.T) {
 			errExpected: false,
 		},
 		"Failure on script step. Release is skipped. After script runs.": {
-			buildGetter: func() (common.JobResponse, error) {
-				return common.GetRemoteFailingMultistepBuild(common.StepNameScript)
+			buildGetter: func() (spec.Job, error) {
+				return common.GetRemoteFailingMultistepBuild(spec.StepNameScript)
 			},
 			expectedOutput: []string{
 				"echo Hello World",
@@ -125,7 +127,7 @@ func TestDockerCommandMultistepBuild(t *testing.T) {
 			errExpected: true,
 		},
 		"Failure on release step. After script runs.": {
-			buildGetter: func() (common.JobResponse, error) {
+			buildGetter: func() (spec.Job, error) {
 				return common.GetRemoteFailingMultistepBuild("release")
 			},
 			expectedOutput: []string{
@@ -156,7 +158,7 @@ func TestDockerCommandMultistepBuild(t *testing.T) {
 			if tt.errExpected {
 				var buildErr *common.BuildError
 				assert.ErrorAs(t, err, &buildErr)
-				assert.Contains(t, err.Error(), "exit code 1")
+				assert.Equal(t, 1, buildErr.ExitCode)
 				return
 			}
 			assert.NoError(t, err)
@@ -164,13 +166,14 @@ func TestDockerCommandMultistepBuild(t *testing.T) {
 	}
 }
 
-func getBuildForOS(t *testing.T, getJobResp func() (common.JobResponse, error)) common.Build {
+func getBuildForOS(t *testing.T, getJobResp func() (spec.Job, error)) common.Build {
 	jobResp, err := getJobResp()
 	require.NoError(t, err)
 
 	build := common.Build{
-		JobResponse: jobResp,
-		Runner:      getRunnerConfigForOS(t),
+		Job:              jobResp,
+		Runner:           getRunnerConfigForOS(t),
+		ExecutorProvider: docker_executor.NewProvider(),
 	}
 
 	return build
@@ -194,7 +197,7 @@ func getRunnerConfigForOS(t *testing.T) *common.RunnerConfig {
 				Image:      image,
 				PullPolicy: common.StringOrArray{common.PullPolicyIfNotPresent},
 			},
-			Cache: &common.CacheConfig{},
+			Cache: &cacheconfig.Config{},
 		},
 		RunnerCredentials: common.RunnerCredentials{
 			Token: fmt.Sprintf("%x", md5.Sum([]byte(t.Name()))),
@@ -253,19 +256,19 @@ func TestBuildPassingEnvsMultistep(t *testing.T) {
 		runnerConfig := getRunnerConfigForOS(t)
 		runnerConfig.RunnerSettings.Shell = shell
 
-		buildtest.RunBuildWithPassingEnvsMultistep(t, runnerConfig, nil)
+		buildtest.RunBuildWithPassingEnvsMultistep(t, runnerConfig, setupExecutor)
 	})
 }
 
 func TestDockerCommandSuccessRunRawVariable(t *testing.T) {
 	helpers.SkipIntegrationTests(t, "docker", "info")
 
-	build := getBuildForOS(t, func() (common.JobResponse, error) {
+	build := getBuildForOS(t, func() (spec.Job, error) {
 		return common.GetRemoteBuildResponse("echo $TEST")
 	})
 
 	value := "$VARIABLE$WITH$DOLLARS$$"
-	build.Variables = append(build.Variables, common.JobVariable{
+	build.Variables = append(build.Variables, spec.Variable{
 		Key:   "TEST",
 		Value: value,
 		Raw:   true,
@@ -279,7 +282,7 @@ func TestDockerCommandSuccessRunRawVariable(t *testing.T) {
 func TestDockerCommandSuccessRunFileVariableContent(t *testing.T) {
 	helpers.SkipIntegrationTests(t, "docker", "info")
 
-	build := getBuildForOS(t, func() (common.JobResponse, error) {
+	build := getBuildForOS(t, func() (spec.Job, error) {
 		if runtime.GOOS == "windows" {
 			return common.GetRemoteBuildResponse(`Get-Filehash -Algorithm SHA1 -Path $TEST`)
 		}
@@ -287,7 +290,7 @@ func TestDockerCommandSuccessRunFileVariableContent(t *testing.T) {
 	})
 
 	value := "this is the content"
-	build.Variables = append(build.Variables, common.JobVariable{
+	build.Variables = append(build.Variables, spec.Variable{
 		Key:   "TEST",
 		Value: value,
 		File:  true,
@@ -306,7 +309,7 @@ func TestBuildScriptSections(t *testing.T) {
 			t.Skip("pwsh, powershell not supported")
 		}
 
-		build := getBuildForOS(t, func() (common.JobResponse, error) {
+		build := getBuildForOS(t, func() (spec.Job, error) {
 			return common.GetRemoteBuildResponse(`echo "Hello
 World"`)
 		})
@@ -320,7 +323,7 @@ World"`)
 func TestDockerCommandUsingCustomClonePath(t *testing.T) {
 	helpers.SkipIntegrationTests(t, "docker", "info")
 
-	remoteBuild := func() (common.JobResponse, error) {
+	remoteBuild := func() (spec.Job, error) {
 		cmd := "ls -al $CI_BUILDS_DIR/go/src/gitlab.com/gitlab-org/repo"
 		if runtime.GOOS == "windows" {
 			cmd = "Get-Item -Path $CI_BUILDS_DIR/go/src/gitlab.com/gitlab-org/repo"
@@ -371,7 +374,7 @@ func TestDockerCommandNoRootImage(t *testing.T) {
 	assert.NoError(t, err)
 	successfulBuild.Image.Name = common.TestAlpineNoRootImage
 	build := &common.Build{
-		JobResponse: successfulBuild,
+		Job: successfulBuild,
 		Runner: &common.RunnerConfig{
 			RunnerSettings: common.RunnerSettings{
 				Executor: "docker",
@@ -380,6 +383,7 @@ func TestDockerCommandNoRootImage(t *testing.T) {
 				},
 			},
 		},
+		ExecutorProvider: docker_executor.NewProvider(),
 	}
 
 	err = build.Run(&common.Config{}, &common.Trace{Writer: os.Stdout})
@@ -395,7 +399,7 @@ func TestDockerCommandEntrypointWithStderrOutput(t *testing.T) {
 
 	resp.Image.Name = common.TestAlpineEntrypointStderrImage
 	build := &common.Build{
-		JobResponse: resp,
+		Job: resp,
 		Runner: &common.RunnerConfig{
 			RunnerSettings: common.RunnerSettings{
 				Executor: "docker",
@@ -407,6 +411,7 @@ func TestDockerCommandEntrypointWithStderrOutput(t *testing.T) {
 				},
 			},
 		},
+		ExecutorProvider: docker_executor.NewProvider(),
 	}
 
 	err = build.Run(&common.Config{}, &common.Trace{Writer: os.Stdout})
@@ -422,7 +427,7 @@ func TestDockerCommandOwnershipOverflow(t *testing.T) {
 
 	resp.Image.Name = common.TestAlpineIDOverflowImage
 	build := &common.Build{
-		JobResponse: resp,
+		Job: resp,
 		Runner: &common.RunnerConfig{
 			RunnerSettings: common.RunnerSettings{
 				Executor: "docker",
@@ -434,10 +439,11 @@ func TestDockerCommandOwnershipOverflow(t *testing.T) {
 				},
 			},
 		},
+		ExecutorProvider: docker_executor.NewProvider(),
 	}
 
 	trace := &common.Trace{Writer: os.Stdout}
-	timeoutTimer := time.AfterFunc(time.Minute, func() {
+	timeoutTimer := time.AfterFunc(2*time.Minute, func() {
 		trace.Abort()
 	})
 	defer timeoutTimer.Stop()
@@ -455,18 +461,18 @@ func TestDockerCommandWithAllowedImagesRun(t *testing.T) {
 	helpers.SkipIntegrationTests(t, "docker", "info")
 
 	successfulBuild, err := common.GetRemoteSuccessfulBuild()
-	successfulBuild.Image = common.Image{Name: "$IMAGE_NAME"}
-	successfulBuild.Variables = append(successfulBuild.Variables, common.JobVariable{
+	successfulBuild.Image = spec.Image{Name: "$IMAGE_NAME"}
+	successfulBuild.Variables = append(successfulBuild.Variables, spec.Variable{
 		Key:      "IMAGE_NAME",
 		Value:    common.TestAlpineImage,
 		Public:   true,
 		Internal: false,
 		File:     false,
 	})
-	successfulBuild.Services = append(successfulBuild.Services, common.Image{Name: common.TestDockerDindImage})
+	successfulBuild.Services = append(successfulBuild.Services, spec.Image{Name: common.TestDockerDindImage})
 	assert.NoError(t, err)
 	build := &common.Build{
-		JobResponse: successfulBuild,
+		Job: successfulBuild,
 		Runner: &common.RunnerConfig{
 			RunnerSettings: common.RunnerSettings{
 				Executor: "docker",
@@ -478,6 +484,7 @@ func TestDockerCommandWithAllowedImagesRun(t *testing.T) {
 				},
 			},
 		},
+		ExecutorProvider: docker_executor.NewProvider(),
 	}
 
 	err = build.Run(&common.Config{}, &common.Trace{Writer: os.Stdout})
@@ -519,8 +526,8 @@ func TestDockerCommandDisableEntrypointOverwrite(t *testing.T) {
 			successfulBuild.Image.Entrypoint = []string{"/bin/sh", "-c", "echo 'image overwritten'"}
 
 			if test.services {
-				successfulBuild.Services = common.Services{
-					common.Image{
+				successfulBuild.Services = spec.Services{
+					spec.Image{
 						Name:       common.TestDockerDindImage,
 						Entrypoint: []string{"/bin/sh", "-c", "echo 'service overwritten'"},
 					},
@@ -528,7 +535,7 @@ func TestDockerCommandDisableEntrypointOverwrite(t *testing.T) {
 			}
 
 			build := &common.Build{
-				JobResponse: successfulBuild,
+				Job: successfulBuild,
 				Runner: &common.RunnerConfig{
 					RunnerSettings: common.RunnerSettings{
 						Executor: "docker",
@@ -540,6 +547,7 @@ func TestDockerCommandDisableEntrypointOverwrite(t *testing.T) {
 						},
 					},
 				},
+				ExecutorProvider: docker_executor.NewProvider(),
 			}
 
 			var buffer bytes.Buffer
@@ -568,7 +576,7 @@ func TestDockerCommandMissingImage(t *testing.T) {
 
 	err := build.Run(&common.Config{}, &common.Trace{Writer: os.Stdout})
 	require.Error(t, err)
-	assert.ErrorIs(t, err, &common.BuildError{FailureReason: common.ConfigurationError})
+	assert.ErrorIs(t, err, &common.BuildError{FailureReason: common.ImagePullFailure})
 	assert.Regexp(t, regexp.MustCompile("not found|repository does not exist|invalid repository name"), err.Error())
 }
 
@@ -580,7 +588,7 @@ func TestDockerCommandMissingTag(t *testing.T) {
 
 	err := build.Run(&common.Config{}, &common.Trace{Writer: os.Stdout})
 	require.Error(t, err)
-	assert.ErrorIs(t, err, &common.BuildError{FailureReason: common.ConfigurationError})
+	assert.ErrorIs(t, err, &common.BuildError{FailureReason: common.ImagePullFailure})
 	assert.Contains(t, err.Error(), "not found")
 }
 
@@ -588,7 +596,7 @@ func TestDockerCommandMissingServiceImage(t *testing.T) {
 	helpers.SkipIntegrationTests(t, "docker", "info")
 
 	build := getBuildForOS(t, common.GetSuccessfulBuild)
-	build.Services = common.Services{
+	build.Services = spec.Services{
 		{
 			Name: "some/non-existing/image",
 		},
@@ -596,7 +604,7 @@ func TestDockerCommandMissingServiceImage(t *testing.T) {
 
 	err := build.Run(&common.Config{}, &common.Trace{Writer: os.Stdout})
 	require.Error(t, err)
-	assert.ErrorIs(t, err, &common.BuildError{FailureReason: common.ConfigurationError})
+	assert.ErrorIs(t, err, &common.BuildError{FailureReason: common.ImagePullFailure})
 	assert.Regexp(t, regexp.MustCompile("not found|repository does not exist|invalid repository name"), err.Error())
 }
 
@@ -618,13 +626,19 @@ func TestDockerCommandPullingImageNoHost(t *testing.T) {
 func TestDockerCommandBuildCancel(t *testing.T) {
 	helpers.SkipIntegrationTests(t, "docker", "info")
 
-	buildtest.RunBuildWithCancel(t, getRunnerConfigForOS(t), nil)
+	buildtest.RunBuildWithCancel(t, getRunnerConfigForOS(t), setupExecutor)
 }
 
 func TestBuildMasking(t *testing.T) {
 	helpers.SkipIntegrationTests(t, "docker", "info")
 
-	buildtest.RunBuildWithMasking(t, getRunnerConfigForOS(t), nil)
+	buildtest.RunBuildWithMasking(t, getRunnerConfigForOS(t), setupExecutor)
+}
+
+func TestBuildMaskingProxyExec(t *testing.T) {
+	helpers.SkipIntegrationTests(t, "docker", "info")
+
+	buildtest.RunBuildWithMaskingProxyExec(t, getRunnerConfigForOS(t), setupExecutor)
 }
 
 func TestBuildExpandedFileVariable(t *testing.T) {
@@ -632,7 +646,7 @@ func TestBuildExpandedFileVariable(t *testing.T) {
 
 	shellstest.OnEachShell(t, func(t *testing.T, shell string) {
 		build := getBuildForOS(t, common.GetSuccessfulBuild)
-		buildtest.RunBuildWithExpandedFileVariable(t, build.Runner, nil)
+		buildtest.RunBuildWithExpandedFileVariable(t, build.Runner, setupExecutor)
 	})
 }
 
@@ -641,13 +655,13 @@ func TestDockerCommandTwoServicesFromOneImage(t *testing.T) {
 	helpers.SkipIntegrationTests(t, "docker", "info")
 
 	tests := map[string]struct {
-		variables common.JobVariables
+		variables spec.Variables
 	}{
 		"bridge network": {
-			variables: common.JobVariables{},
+			variables: spec.Variables{},
 		},
 		"network per build": {
-			variables: common.JobVariables{
+			variables: spec.Variables{
 				{
 					Key:   featureflags.NetworkPerBuild,
 					Value: "true",
@@ -657,13 +671,13 @@ func TestDockerCommandTwoServicesFromOneImage(t *testing.T) {
 	}
 
 	successfulBuild, err := common.GetRemoteSuccessfulBuild()
-	successfulBuild.Services = common.Services{
+	successfulBuild.Services = spec.Services{
 		{Name: common.TestAlpineImage, Alias: "service-1"},
 		{Name: common.TestAlpineImage, Alias: "service-2"},
 	}
 	assert.NoError(t, err)
 	build := &common.Build{
-		JobResponse: successfulBuild,
+		Job: successfulBuild,
 		Runner: &common.RunnerConfig{
 			RunnerSettings: common.RunnerSettings{
 				Executor: "docker",
@@ -673,6 +687,7 @@ func TestDockerCommandTwoServicesFromOneImage(t *testing.T) {
 				},
 			},
 		},
+		ExecutorProvider: docker_executor.NewProvider(),
 	}
 
 	for name, tt := range tests {
@@ -696,13 +711,13 @@ func TestDockerCommandServiceNameEmpty(t *testing.T) {
 	helpers.SkipIntegrationTests(t, "docker", "info")
 
 	tests := map[string]struct {
-		variables common.JobVariables
+		variables spec.Variables
 	}{
 		"bridge network": {
-			variables: common.JobVariables{},
+			variables: spec.Variables{},
 		},
 		"network per build": {
-			variables: common.JobVariables{
+			variables: spec.Variables{
 				{
 					Key:   featureflags.NetworkPerBuild,
 					Value: "true",
@@ -712,12 +727,12 @@ func TestDockerCommandServiceNameEmpty(t *testing.T) {
 	}
 
 	successfulBuild, err := common.GetRemoteSuccessfulBuild()
-	successfulBuild.Services = common.Services{
+	successfulBuild.Services = spec.Services{
 		{Name: "", Alias: "service-1"}, // Name can be empty if for example env variable expands to empty string.
 	}
 	assert.NoError(t, err)
 	build := &common.Build{
-		JobResponse: successfulBuild,
+		Job: successfulBuild,
 		Runner: &common.RunnerConfig{
 			RunnerSettings: common.RunnerSettings{
 				Executor: "docker",
@@ -727,6 +742,7 @@ func TestDockerCommandServiceNameEmpty(t *testing.T) {
 				},
 			},
 		},
+		ExecutorProvider: docker_executor.NewProvider(),
 	}
 
 	for name, tt := range tests {
@@ -753,7 +769,7 @@ func TestDockerCommandOutput(t *testing.T) {
 	successfulBuild, err := common.GetRemoteSuccessfulBuild()
 	assert.NoError(t, err)
 	build := &common.Build{
-		JobResponse: successfulBuild,
+		Job: successfulBuild,
 		Runner: &common.RunnerConfig{
 			RunnerSettings: common.RunnerSettings{
 				Executor: "docker",
@@ -763,6 +779,7 @@ func TestDockerCommandOutput(t *testing.T) {
 				},
 			},
 		},
+		ExecutorProvider: docker_executor.NewProvider(),
 	}
 
 	var buffer bytes.Buffer
@@ -770,9 +787,8 @@ func TestDockerCommandOutput(t *testing.T) {
 	err = build.Run(&common.Config{}, &common.Trace{Writer: &buffer})
 	assert.NoError(t, err)
 
-	re, err := regexp.Compile("(?m)^Initialized empty Git repository in /builds/gitlab-org/ci-cd/gitlab-runner-pipeline-tests/gitlab-test/.git/")
-	require.NoError(t, err)
-	assert.Regexp(t, re, buffer.String())
+	pattern := regexp.MustCompile(`(?m)^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d+Z\s+\S+\s+Initialized empty Git repository in /builds/gitlab-org/ci-cd/gitlab-runner-pipeline-tests/gitlab-test/.git/`)
+	assert.Regexp(t, pattern, buffer.String())
 }
 
 func TestDockerPrivilegedServiceAccessingBuildsFolder(t *testing.T) {
@@ -796,8 +812,8 @@ func TestDockerPrivilegedServiceAccessingBuildsFolder(t *testing.T) {
 
 		build := getTestDockerJob(t, job)
 		build.Image.Name = common.TestDockerGitImage
-		build.Services = common.Services{
-			common.Image{
+		build.Services = spec.Services{
+			spec.Image{
 				Name: common.TestDockerDindImage,
 				// set bip manually to prevent DinD-ception networking problems
 				// and avoid collision with:
@@ -808,7 +824,7 @@ func TestDockerPrivilegedServiceAccessingBuildsFolder(t *testing.T) {
 			},
 		}
 
-		build.Variables = append(build.Variables, common.JobVariable{
+		build.Variables = append(build.Variables, spec.Variable{
 			Key: "GIT_STRATEGY", Value: strategy,
 		})
 
@@ -817,15 +833,15 @@ func TestDockerPrivilegedServiceAccessingBuildsFolder(t *testing.T) {
 	}
 }
 
-func getTestDockerJob(t *testing.T, job common.JobResponse) *common.Build {
+func getTestDockerJob(t *testing.T, job spec.Job) *common.Build {
 	job.Variables = append(job.Variables,
-		common.JobVariable{Key: "DOCKER_TLS_VERIFY", Value: "1"},
-		common.JobVariable{Key: "DOCKER_TLS_CERTDIR", Value: "/certs"},
-		common.JobVariable{Key: "DOCKER_CERT_PATH", Value: "/certs/client"},
+		spec.Variable{Key: "DOCKER_TLS_VERIFY", Value: "1"},
+		spec.Variable{Key: "DOCKER_TLS_CERTDIR", Value: "/certs"},
+		spec.Variable{Key: "DOCKER_CERT_PATH", Value: "/certs/client"},
 	)
 
 	build := &common.Build{
-		JobResponse: job,
+		Job: job,
 		Runner: &common.RunnerConfig{
 			RunnerSettings: common.RunnerSettings{
 				Executor: "docker",
@@ -837,6 +853,7 @@ func getTestDockerJob(t *testing.T, job common.JobResponse) *common.Build {
 				},
 			},
 		},
+		ExecutorProvider: docker_executor.NewProvider(),
 	}
 
 	return build
@@ -847,39 +864,39 @@ func TestDockerExtendedConfigurationFromJob(t *testing.T) {
 	helpers.SkipIntegrationTests(t, "docker", "info")
 
 	examples := []struct {
-		image     common.Image
-		services  common.Services
-		variables common.JobVariables
+		image     spec.Image
+		services  spec.Services
+		variables spec.Variables
 	}{
 		{
-			image: common.Image{
+			image: spec.Image{
 				Name:       "$IMAGE_NAME",
 				Entrypoint: []string{"sh", "-c"},
 			},
-			services: common.Services{
-				common.Image{
+			services: spec.Services{
+				spec.Image{
 					Name:       "$SERVICE_NAME",
 					Entrypoint: []string{"sh", "-c"},
 					Command:    []string{"dockerd-entrypoint.sh"},
 					Alias:      "my-docker-service",
 				},
 			},
-			variables: common.JobVariables{
+			variables: spec.Variables{
 				{Key: "DOCKER_HOST", Value: "tcp://docker:2376"},
 				{Key: "IMAGE_NAME", Value: common.TestDockerGitImage},
 				{Key: "SERVICE_NAME", Value: common.TestDockerDindImage},
 			},
 		},
 		{
-			image: common.Image{
+			image: spec.Image{
 				Name: "$IMAGE_NAME",
 			},
-			services: common.Services{
-				common.Image{
+			services: spec.Services{
+				spec.Image{
 					Name: "$SERVICE_NAME",
 				},
 			},
-			variables: common.JobVariables{
+			variables: spec.Variables{
 				{Key: "DOCKER_HOST", Value: "tcp://docker:2376"},
 				{Key: "IMAGE_NAME", Value: common.TestDockerGitImage},
 				{Key: "SERVICE_NAME", Value: common.TestDockerDindImage},
@@ -911,23 +928,23 @@ func TestCacheInContainer(t *testing.T) {
 	assert.NoError(t, err)
 
 	successfulBuild.JobInfo.ProjectID = time.Now().Unix()
-	successfulBuild.Steps[0].Script = common.StepScript{
+	successfulBuild.Steps[0].Script = spec.StepScript{
 		"(test -d cached/ && ls -lh cached/) || echo \"no cached directory\"",
 		"(test -f cached/date && cat cached/date) || echo \"no cached date\"",
 		"mkdir -p cached",
 		"date > cached/date",
 	}
-	successfulBuild.Cache = common.Caches{
-		common.Cache{
+	successfulBuild.Cache = spec.Caches{
+		spec.Cache{
 			Key:    "key",
-			Paths:  common.ArtifactPaths{"cached/*"},
-			Policy: common.CachePolicyPullPush,
-			When:   common.CacheWhenOnSuccess,
+			Paths:  spec.ArtifactPaths{"cached/*"},
+			Policy: spec.CachePolicyPullPush,
+			When:   spec.CacheWhenOnSuccess,
 		},
 	}
 
 	build := &common.Build{
-		JobResponse: successfulBuild,
+		Job: successfulBuild,
 		Runner: &common.RunnerConfig{
 			RunnerSettings: common.RunnerSettings{
 				Executor: "docker",
@@ -936,12 +953,13 @@ func TestCacheInContainer(t *testing.T) {
 					PullPolicy: common.StringOrArray{common.PullPolicyIfNotPresent},
 					Volumes:    []string{"/cache"},
 				},
-				Cache: &common.CacheConfig{},
+				Cache: &cacheconfig.Config{},
 			},
 		},
+		ExecutorProvider: docker_executor.NewProvider(),
 	}
 
-	cacheNotPresentRE := regexp.MustCompile("(?m)^no cached directory")
+	cacheNotPresentRE := regexp.MustCompile(`(?m)^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d+Z\s+\w+\s+no cached directory`)
 	skipCacheDownload := "Not downloading cache key due to policy"
 	skipCacheUpload := "Not uploading cache key due to policy"
 
@@ -954,18 +972,18 @@ func TestCacheInContainer(t *testing.T) {
 		output,
 		skipCacheDownload,
 		"Cache download should be performed with policy: %s",
-		common.CachePolicyPullPush,
+		spec.CachePolicyPullPush,
 	)
 	assert.NotContains(
 		t,
 		output,
 		skipCacheUpload,
 		"Cache upload should be performed with policy: %s",
-		common.CachePolicyPullPush,
+		spec.CachePolicyPullPush,
 	)
 
 	// pull-only jobs should skip the push step
-	build.JobResponse.Cache[0].Policy = common.CachePolicyPull
+	build.Job.Cache[0].Policy = spec.CachePolicyPull
 	output, err = buildtest.RunBuildReturningOutput(t, build)
 	require.NoError(t, err)
 	assert.NotRegexp(t, cacheNotPresentRE, output, "Second job execution should have cached data")
@@ -974,18 +992,18 @@ func TestCacheInContainer(t *testing.T) {
 		output,
 		skipCacheDownload,
 		"Cache download should be performed with policy: %s",
-		common.CachePolicyPull,
+		spec.CachePolicyPull,
 	)
 	assert.Contains(
 		t,
 		output,
 		skipCacheUpload,
 		"Cache upload should be skipped with policy: %s",
-		common.CachePolicyPull,
+		spec.CachePolicyPull,
 	)
 
 	// push-only jobs should skip the pull step
-	build.JobResponse.Cache[0].Policy = common.CachePolicyPush
+	build.Job.Cache[0].Policy = spec.CachePolicyPush
 	output, err = buildtest.RunBuildReturningOutput(t, build)
 	require.NoError(t, err)
 	assert.Regexp(t, cacheNotPresentRE, output, "Third job execution should not have cached data")
@@ -993,9 +1011,9 @@ func TestCacheInContainer(t *testing.T) {
 	assert.NotContains(t, output, skipCacheUpload, "Cache upload should be performed with policy: push")
 
 	// For failed job it should push cache as well.
-	build.JobResponse.Cache[0].Policy = common.CachePolicyPullPush
-	build.JobResponse.Cache[0].When = common.CacheWhenAlways
-	build.JobResponse.Steps[0].Script = append(build.JobResponse.Steps[0].Script, "exit 1")
+	build.Job.Cache[0].Policy = spec.CachePolicyPullPush
+	build.Job.Cache[0].When = spec.CacheWhenAlways
+	build.Job.Steps[0].Script = append(build.Job.Steps[0].Script, "exit 1")
 	output, err = buildtest.RunBuildReturningOutput(t, build)
 	require.Error(t, err)
 	assert.NotRegexp(t, cacheNotPresentRE, output, "Second job execution should have cached data")
@@ -1008,16 +1026,16 @@ func TestDockerImageNameFromVariable(t *testing.T) {
 	helpers.SkipIntegrationTests(t, "docker", "info")
 
 	successfulBuild, err := common.GetRemoteSuccessfulBuild()
-	successfulBuild.Variables = append(successfulBuild.Variables, common.JobVariable{
+	successfulBuild.Variables = append(successfulBuild.Variables, spec.Variable{
 		Key:   "CI_REGISTRY_IMAGE",
 		Value: common.TestAlpineImage,
 	})
-	successfulBuild.Image = common.Image{
+	successfulBuild.Image = spec.Image{
 		Name: "$CI_REGISTRY_IMAGE",
 	}
 	assert.NoError(t, err)
 	build := &common.Build{
-		JobResponse: successfulBuild,
+		Job: successfulBuild,
 		Runner: &common.RunnerConfig{
 			RunnerSettings: common.RunnerSettings{
 				Executor: "docker",
@@ -1028,6 +1046,7 @@ func TestDockerImageNameFromVariable(t *testing.T) {
 				},
 			},
 		},
+		ExecutorProvider: docker_executor.NewProvider(),
 	}
 
 	re := regexp.MustCompile("(?m)^ERROR: The [^ ]+ is not present on list of allowed images")
@@ -1042,16 +1061,16 @@ func TestDockerServiceNameFromVariable(t *testing.T) {
 	helpers.SkipIntegrationTests(t, "docker", "info")
 
 	successfulBuild, err := common.GetRemoteSuccessfulBuild()
-	successfulBuild.Variables = append(successfulBuild.Variables, common.JobVariable{
+	successfulBuild.Variables = append(successfulBuild.Variables, spec.Variable{
 		Key:   "CI_REGISTRY_IMAGE",
 		Value: common.TestAlpineImage,
 	})
-	successfulBuild.Services = append(successfulBuild.Services, common.Image{
+	successfulBuild.Services = append(successfulBuild.Services, spec.Image{
 		Name: "$CI_REGISTRY_IMAGE",
 	})
 	assert.NoError(t, err)
 	build := &common.Build{
-		JobResponse: successfulBuild,
+		Job: successfulBuild,
 		Runner: &common.RunnerConfig{
 			RunnerSettings: common.RunnerSettings{
 				Executor: "docker",
@@ -1062,6 +1081,7 @@ func TestDockerServiceNameFromVariable(t *testing.T) {
 				},
 			},
 		},
+		ExecutorProvider: docker_executor.NewProvider(),
 	}
 
 	re := regexp.MustCompile("(?m)^ERROR: The [^ ]+ is not present on list of allowed services")
@@ -1080,7 +1100,7 @@ func TestDockerServiceHealthcheck(t *testing.T) {
 		networkPerBuild string
 		skip            bool
 		port            int
-		variables       common.JobVariables
+		variables       spec.Variables
 	}{
 		"successful service (FF_NETWORK_PER_BUILD=false)": {
 			command:         []string{"server"},
@@ -1100,7 +1120,7 @@ func TestDockerServiceHealthcheck(t *testing.T) {
 			networkPerBuild: "false",
 			skip:            runtime.GOOS == "windows",
 			port:            8888,
-			variables:       []common.JobVariable{{Key: "HEALTHCHECK_TCP_PORT", Value: "8888"}},
+			variables:       []spec.Variable{{Key: "HEALTHCHECK_TCP_PORT", Value: "8888"}},
 		},
 		"successful service explicit port (FF_NETWORK_PER_BUILD=true)": {
 			command:         []string{"server", "--addr", ":8888"},
@@ -1108,7 +1128,7 @@ func TestDockerServiceHealthcheck(t *testing.T) {
 			networkPerBuild: "true",
 			skip:            false,
 			port:            8888,
-			variables:       []common.JobVariable{{Key: "HEALTHCHECK_TCP_PORT", Value: "8888"}},
+			variables:       []spec.Variable{{Key: "HEALTHCHECK_TCP_PORT", Value: "8888"}},
 		},
 		"failed service (FF_NETWORK_PER_BUILD=false)": {
 			command:         []string{"server", "--addr", ":8888"},
@@ -1142,7 +1162,7 @@ func TestDockerServiceHealthcheck(t *testing.T) {
 			require.NoError(t, err)
 
 			build := common.Build{
-				JobResponse: resp,
+				Job: resp,
 				Runner: &common.RunnerConfig{
 					RunnerSettings: common.RunnerSettings{
 						Executor: "docker",
@@ -1151,9 +1171,10 @@ func TestDockerServiceHealthcheck(t *testing.T) {
 						},
 					},
 				},
+				ExecutorProvider: docker_executor.NewProvider(),
 			}
 
-			build.Image = common.Image{
+			build.Image = spec.Image{
 				Name:       common.TestLivenessImage,
 				Entrypoint: []string{""},
 			}
@@ -1163,14 +1184,14 @@ func TestDockerServiceHealthcheck(t *testing.T) {
 				build.Runner.RunnerSettings.Shell = shells.SNPwsh
 			}
 
-			build.Services = append(build.Services, common.Image{
+			build.Services = append(build.Services, spec.Image{
 				Name:      common.TestLivenessImage,
 				Alias:     "db",
 				Command:   tc.command,
 				Variables: tc.variables,
 			})
 
-			build.Variables = append(build.Variables, common.JobVariable{
+			build.Variables = append(build.Variables, spec.Variable{
 				Key:    "FF_NETWORK_PER_BUILD",
 				Value:  tc.networkPerBuild,
 				Public: true,
@@ -1189,6 +1210,52 @@ func TestDockerServiceHealthcheck(t *testing.T) {
 	}
 }
 
+func TestDockerServiceAliases(t *testing.T) {
+	helpers.SkipIntegrationTests(t, "docker", "info")
+	if runtime.GOOS == "windows" {
+		t.Skip()
+	}
+
+	// script that works in alpine image:
+	// - resolve 'my_service' to an IP
+	// - gather all the other aliases that resolve that IP
+	// - fetch from them all to test they resolve correctly
+	resp, err := common.GetRemoteBuildResponse(
+		`ip=$(awk '/my_service/{print $1;exit}' /etc/hosts) && ` +
+			`awk -v ip="$ip" '$1==ip{for(i=2;i<=NF;i++)print $i}' /etc/hosts | xargs -I{} sh -c 'echo "Testing: {}"; wget -q --spider "{}"'`,
+	)
+	require.NoError(t, err)
+
+	resp.Image = spec.Image{Name: common.TestAlpineImage}
+	resp.Services = []spec.Image{
+		{
+			Name:    common.TestLivenessImage,
+			Alias:   "my_service",
+			Command: []string{"server", "--addr", ":80"},
+		},
+	}
+
+	build := common.Build{
+		Job: resp,
+		Runner: &common.RunnerConfig{
+			RunnerSettings: common.RunnerSettings{
+				Executor: "docker",
+				Docker: &common.DockerConfig{
+					WaitForServicesTimeout: 15,
+				},
+			},
+		},
+		ExecutorProvider: docker_executor.NewProvider(),
+	}
+
+	out, err := buildtest.RunBuildReturningOutput(t, &build)
+	assert.NoError(t, err)
+	assert.Contains(t, out, "Testing: registry.gitlab.com__gitlab-org__ci-cd__tests__liveness")
+	assert.Contains(t, out, "Testing: registry.gitlab.com-gitlab-org-ci-cd-tests-liveness")
+	assert.Contains(t, out, "Testing: my_service")
+	assert.Regexp(t, `Testing: [0-9a-f]{12}`, out) // service container ID
+}
+
 func TestDockerServiceHealthcheckOverflow(t *testing.T) {
 	test.SkipIfGitLabCIOn(t, test.OSWindows)
 	helpers.SkipIntegrationTests(t, "docker", "info")
@@ -1197,25 +1264,26 @@ func TestDockerServiceHealthcheckOverflow(t *testing.T) {
 	assert.NoError(t, err)
 
 	build := &common.Build{
-		JobResponse: resp,
+		Job: resp,
 		Runner: &common.RunnerConfig{
 			RunnerSettings: common.RunnerSettings{
 				Executor: "docker",
 				Docker:   &common.DockerConfig{},
 			},
 		},
+		ExecutorProvider: docker_executor.NewProvider(),
 	}
 
-	build.Image = common.Image{
+	build.Image = spec.Image{
 		Name: common.TestAlpineImage,
 	}
 
-	build.Services = append(build.Services, common.Image{
-		Name:    common.TestAlpineImage,
-		Command: []string{"printf", "datastart: %" + strconv.Itoa(execDocker.ServiceLogOutputLimit) + "s", ":dataend"},
+	build.Services = append(build.Services, spec.Image{
+		Name:    "alpine:3.22",
+		Command: []string{"sh", "-c", "printf 'datastart: %" + strconv.Itoa(docker_executor.ServiceLogOutputLimit) + "s' ':dataend'"},
 	})
 
-	build.Variables = append(build.Variables, common.JobVariable{
+	build.Variables = append(build.Variables, spec.Variable{
 		Key:    "FF_NETWORK_PER_BUILD",
 		Value:  "true",
 		Public: true,
@@ -1235,26 +1303,27 @@ func TestDockerHandlesAliasDuplicates(t *testing.T) {
 	assert.NoError(t, err)
 
 	build := &common.Build{
-		JobResponse: resp,
+		Job: resp,
 		Runner: &common.RunnerConfig{
 			RunnerSettings: common.RunnerSettings{
 				Executor: "docker",
-				Docker:   &common.DockerConfig{},
+				Docker:   &common.DockerConfig{WaitForServicesTimeout: 5},
 			},
 		},
+		ExecutorProvider: docker_executor.NewProvider(),
 	}
 
-	build.Image = common.Image{
+	build.Image = spec.Image{
 		Name: common.TestAlpineImage,
 	}
 
-	build.Services = append(build.Services, common.Image{
+	build.Services = append(build.Services, spec.Image{
 		Name:    common.TestAlpineImage,
-		Command: []string{"sleep", "5"},
+		Command: []string{"sleep", "15"},
 		Alias:   "alpine alpine svc-1 svc-1",
 	})
 
-	build.Variables = append(build.Variables, common.JobVariable{
+	build.Variables = append(build.Variables, spec.Variable{
 		Key:    "FF_NETWORK_PER_BUILD",
 		Value:  "true",
 		Public: true,
@@ -1271,10 +1340,10 @@ func runDockerInDocker(version string) (id string, err error) {
 	cmd.Stderr = os.Stderr
 	data, err := cmd.Output()
 	if err != nil {
-		return
+		return id, err
 	}
 	id = strings.TrimSpace(string(data))
-	return
+	return id, err
 }
 
 func getDockerCredentials(id string) (credentials docker.Credentials, err error) {
@@ -1282,7 +1351,7 @@ func getDockerCredentials(id string) (credentials docker.Credentials, err error)
 	cmd.Stderr = os.Stderr
 	data, err := cmd.Output()
 	if err != nil {
-		return
+		return credentials, err
 	}
 
 	hostPort := strings.Split(strings.TrimSpace(string(data)), ":")
@@ -1293,7 +1362,7 @@ func getDockerCredentials(id string) (credentials docker.Credentials, err error)
 		hostPort[0] = "localhost"
 	}
 	credentials.Host = "tcp://" + hostPort[0] + ":" + hostPort[1]
-	return
+	return credentials, err
 }
 
 func waitForDocker(credentials docker.Credentials) error {
@@ -1343,7 +1412,7 @@ func testDockerVersion(t *testing.T, version string) {
 	successfulBuild, err := common.GetRemoteSuccessfulBuild()
 	assert.NoError(t, err)
 	build := &common.Build{
-		JobResponse: successfulBuild,
+		Job: successfulBuild,
 		Runner: &common.RunnerConfig{
 			RunnerSettings: common.RunnerSettings{
 				Executor: "docker",
@@ -1355,6 +1424,7 @@ func testDockerVersion(t *testing.T, version string) {
 				},
 			},
 		},
+		ExecutorProvider: docker_executor.NewProvider(),
 	}
 
 	err = build.Run(&common.Config{}, &common.Trace{Writer: os.Stdout})
@@ -1410,7 +1480,7 @@ func TestDockerCommandWithGitSSLCAInfo(t *testing.T) {
 	successfulBuild, err := common.GetRemoteGitLabComTLSBuild()
 	assert.NoError(t, err)
 	build := &common.Build{
-		JobResponse: successfulBuild,
+		Job: successfulBuild,
 		Runner: &common.RunnerConfig{
 			RunnerCredentials: common.RunnerCredentials{
 				URL: "https://gitlab.com",
@@ -1423,6 +1493,7 @@ func TestDockerCommandWithGitSSLCAInfo(t *testing.T) {
 				},
 			},
 		},
+		ExecutorProvider: docker_executor.NewProvider(),
 	}
 
 	var buffer bytes.Buffer
@@ -1443,7 +1514,7 @@ func TestDockerCommandWithHelperImageConfig(t *testing.T) {
 	successfulBuild, err := common.GetRemoteSuccessfulBuild()
 	assert.NoError(t, err)
 	build := &common.Build{
-		JobResponse: successfulBuild,
+		Job: successfulBuild,
 		Runner: &common.RunnerConfig{
 			RunnerSettings: common.RunnerSettings{
 				Executor: "docker",
@@ -1457,6 +1528,7 @@ func TestDockerCommandWithHelperImageConfig(t *testing.T) {
 				ProxyExec: func() *bool { v := false; return &v }(),
 			},
 		},
+		ExecutorProvider: docker_executor.NewProvider(),
 	}
 
 	var buffer bytes.Buffer
@@ -1479,14 +1551,14 @@ func TestDockerCommand_Pwsh(t *testing.T) {
 	build := getBuildForOS(t, common.GetRemoteSuccessfulBuild)
 	build.Image.Name = common.TestPwshImage
 	build.Runner.Shell = shells.SNPwsh
-	build.JobResponse.Steps = common.Steps{
-		common.Step{
-			Name: common.StepNameScript,
+	build.Job.Steps = spec.Steps{
+		spec.Step{
+			Name: spec.StepNameScript,
 			Script: []string{
 				"Write-Output $PSVersionTable",
 			},
 			Timeout:      120,
-			When:         common.StepWhenAlways,
+			When:         spec.StepWhenAlways,
 			AllowFailure: false,
 		},
 	}
@@ -1504,7 +1576,7 @@ func TestDockerCommandWithDoingPruneAndAfterScript(t *testing.T) {
 	successfulBuild, err := common.GetRemoteSuccessfulBuildWithAfterScript()
 
 	dockerSocket := "/var/run/docker.sock"
-	successfulBuild.Variables = append(successfulBuild.Variables, common.JobVariable{
+	successfulBuild.Variables = append(successfulBuild.Variables, spec.Variable{
 		Key:   "DOCKER_HOST",
 		Value: "unix://" + dockerSocket,
 	})
@@ -1526,14 +1598,14 @@ func TestDockerCommandWithDoingPruneAndAfterScript(t *testing.T) {
 	// It will fail if: cannot be removed, or no containers is found
 	// It is assuming that name of each runner created container starts
 	// with `runner-doprune-`
-	successfulBuild.Steps[0].Script = common.StepScript{
+	successfulBuild.Steps[0].Script = spec.StepScript{
 		"docker ps -a -f status=exited | grep runner-doprune-",
 		"docker rm $(docker ps -a -f status=exited | grep runner-doprune- | awk '{print $1}')",
 	}
 
 	assert.NoError(t, err)
 	build := &common.Build{
-		JobResponse: successfulBuild,
+		Job: successfulBuild,
 		Runner: &common.RunnerConfig{
 			RunnerCredentials: common.RunnerCredentials{
 				Token: "doprune",
@@ -1549,6 +1621,7 @@ func TestDockerCommandWithDoingPruneAndAfterScript(t *testing.T) {
 				},
 			},
 		},
+		ExecutorProvider: docker_executor.NewProvider(),
 	}
 
 	err = build.Run(&common.Config{}, &common.Trace{Writer: os.Stdout})
@@ -1565,18 +1638,18 @@ func TestDockerCommandRunAttempts(t *testing.T) {
 
 	build := getBuildForOS(t, common.GetRemoteSuccessfulBuild)
 	build.Runner.RunnerCredentials.Token = "misscont"
-	build.JobResponse.Steps = common.Steps{
-		common.Step{
-			Name: common.StepNameScript,
+	build.Job.Steps = spec.Steps{
+		spec.Step{
+			Name: spec.StepNameScript,
 			Script: []string{
 				sleepCMD,
 			},
 			Timeout:      120,
-			When:         common.StepWhenAlways,
+			When:         spec.StepWhenAlways,
 			AllowFailure: false,
 		},
 	}
-	build.JobResponse.Variables = append(build.JobResponse.Variables, common.JobVariable{
+	build.Job.Variables = append(build.Job.Variables, spec.Variable{
 		Key:    common.ExecutorJobSectionAttempts,
 		Value:  strconv.Itoa(executorStageAttempts),
 		Public: true,
@@ -1673,7 +1746,7 @@ func TestDockerCommandRunAttempts_InvalidAttempts(t *testing.T) {
 	helpers.SkipIntegrationTests(t, "docker", "info")
 
 	build := getBuildForOS(t, common.GetRemoteSuccessfulBuild)
-	build.JobResponse.Variables = append(build.JobResponse.Variables, common.JobVariable{
+	build.Job.Variables = append(build.Job.Variables, spec.Variable{
 		Key:    common.ExecutorJobSectionAttempts,
 		Value:  strconv.Itoa(999),
 		Public: true,
@@ -1707,14 +1780,14 @@ func TestDockerCommand_WriteToVolumeNonRootImage(t *testing.T) {
 	// Ensure ProxyExec is disabled as the gitlab-runner-helper image above doesn't contain
 	// the proxy_exec subcommand.
 	build.Runner.RunnerSettings.ProxyExec = func() *bool { v := false; return &v }()
-	build.JobResponse.Steps = common.Steps{
-		common.Step{
-			Name: common.StepNameScript,
+	build.Job.Steps = spec.Steps{
+		spec.Step{
+			Name: spec.StepNameScript,
 			Script: []string{
 				"echo test > /test/test.txt",
 			},
 			Timeout:      120,
-			When:         common.StepWhenAlways,
+			When:         spec.StepWhenAlways,
 			AllowFailure: false,
 		},
 	}
@@ -1765,12 +1838,12 @@ func TestChownAndUmaskUsage(t *testing.T) {
 		assert.Regexp(t, `-rw-r--r--\s+[0-9]+\s+alpine\s+alpine\s+[0-9a-zA-Z: ]+\s+regular-file`, output, "regular-file permissions not changed by umask, user alpine")
 	}
 
-	gitInfo := common.GitInfo{
+	gitInfo := spec.GitInfo{
 		RepoURL:   "https://gitlab.com/gitlab-org/ci-cd/tests/file-permissions.git",
 		Sha:       "050d238e16c5962fc16e49ab1b6be1be39778b6c",
 		BeforeSha: "0000000000000000000000000000000000000000",
 		Ref:       "main",
-		RefType:   common.RefTypeBranch,
+		RefType:   spec.RefTypeBranch,
 		Refspecs:  []string{"+refs/heads/*:refs/origin/heads/*", "+refs/tags/*:refs/tags/*"},
 	}
 
@@ -1817,13 +1890,13 @@ func TestChownAndUmaskUsage(t *testing.T) {
 			require.NoError(t, err)
 
 			jobResponse.GitInfo = gitInfo
-			jobResponse.Variables = append(jobResponse.Variables, common.JobVariable{
+			jobResponse.Variables = append(jobResponse.Variables, spec.Variable{
 				Key:   featureflags.DisableUmaskForDockerExecutor,
 				Value: tt.ffValue,
 			})
 
 			build := &common.Build{
-				JobResponse: jobResponse,
+				Job: jobResponse,
 				Runner: &common.RunnerConfig{
 					RunnerSettings: common.RunnerSettings{
 						Executor: "docker",
@@ -1833,6 +1906,7 @@ func TestChownAndUmaskUsage(t *testing.T) {
 						},
 					},
 				},
+				ExecutorProvider: docker_executor.NewProvider(),
 			}
 
 			output, err := buildtest.RunBuildReturningOutput(t, build)
@@ -1846,7 +1920,7 @@ func TestChownAndUmaskUsage(t *testing.T) {
 func TestBuildLogLimitExceeded(t *testing.T) {
 	helpers.SkipIntegrationTests(t, "docker", "info")
 
-	buildtest.RunRemoteBuildWithJobOutputLimitExceeded(t, getRunnerConfigForOS(t), nil)
+	buildtest.RunRemoteBuildWithJobOutputLimitExceeded(t, getRunnerConfigForOS(t), setupExecutor)
 }
 
 func TestCleanupProjectGitClone(t *testing.T) {
@@ -1861,7 +1935,7 @@ func TestCleanupProjectGitFetch(t *testing.T) {
 
 	untrackedFilename := "untracked"
 
-	build := getBuildForOS(t, func() (common.JobResponse, error) {
+	build := getBuildForOS(t, func() (spec.Job, error) {
 		return common.GetRemoteBuildResponse(
 			buildtest.GetNewUntrackedFileIntoSubmodulesCommands(untrackedFilename, "", "")...,
 		)
@@ -1876,7 +1950,7 @@ func TestCleanupProjectGitSubmoduleNormal(t *testing.T) {
 	untrackedFile := "untracked"
 	untrackedSubmoduleFile := "untracked_submodule"
 
-	build := getBuildForOS(t, func() (common.JobResponse, error) {
+	build := getBuildForOS(t, func() (spec.Job, error) {
 		return common.GetRemoteBuildResponse(
 			buildtest.GetNewUntrackedFileIntoSubmodulesCommands(untrackedFile, untrackedSubmoduleFile, "")...,
 		)
@@ -1892,7 +1966,7 @@ func TestCleanupProjectGitSubmoduleRecursive(t *testing.T) {
 	untrackedSubmoduleFile := "untracked_submodule"
 	untrackedSubSubmoduleFile := "untracked_submodule_submodule"
 
-	build := getBuildForOS(t, func() (common.JobResponse, error) {
+	build := getBuildForOS(t, func() (spec.Job, error) {
 		return common.GetRemoteBuildResponse(
 			buildtest.GetNewUntrackedFileIntoSubmodulesCommands(
 				untrackedFile,
@@ -1915,13 +1989,13 @@ func TestDockerCommandServiceVariables(t *testing.T) {
 	helpers.SkipIntegrationTests(t, "docker", "info")
 
 	build := getBuildForOS(t, common.GetRemoteSuccessfulBuild)
-	build.Variables = append(build.JobResponse.Variables,
-		common.JobVariable{
+	build.Variables = append(build.Job.Variables,
+		spec.Variable{
 			Key:    "FF_NETWORK_PER_BUILD",
 			Value:  "true",
 			Public: true,
 		},
-		common.JobVariable{
+		spec.Variable{
 			Key:    "BUILD_VAR",
 			Value:  "BUILD_VAR_VALUE",
 			Public: true,
@@ -1937,10 +2011,10 @@ func TestDockerCommandServiceVariables(t *testing.T) {
 	// service to send its output to the log
 	build.Runner.Docker.WaitForServicesTimeout = 1
 
-	build.Services = common.Services{
-		common.Image{
+	build.Services = spec.Services{
+		spec.Image{
 			Name: common.TestLivenessImage,
-			Variables: []common.JobVariable{
+			Variables: []spec.Variable{
 				{
 					Key:   "SERVICE_VAR",
 					Value: "SERVICE_VAR_VALUE",
@@ -1969,9 +2043,9 @@ func TestDockerCommandConflictingPullPolicies(t *testing.T) {
 	successfulBuild, err := common.GetRemoteSuccessfulBuild()
 	require.NoError(t, err)
 
-	successfulBuild.Image = common.Image{Name: common.TestAlpineImage}
+	successfulBuild.Image = spec.Image{Name: common.TestAlpineImage}
 	build := &common.Build{
-		JobResponse: successfulBuild,
+		Job: successfulBuild,
 		Runner: &common.RunnerConfig{
 			RunnerSettings: common.RunnerSettings{
 				Executor: "docker",
@@ -1980,6 +2054,7 @@ func TestDockerCommandConflictingPullPolicies(t *testing.T) {
 				},
 			},
 		},
+		ExecutorProvider: docker_executor.NewProvider(),
 	}
 
 	tests := map[string]struct {
@@ -2016,7 +2091,7 @@ func TestDockerCommandConflictingPullPolicies(t *testing.T) {
 
 	for name, test := range tests {
 		t.Run(name, func(t *testing.T) {
-			build.JobResponse.Image.PullPolicies = test.imagePullPolicies
+			build.Job.Image.PullPolicies = test.imagePullPolicies
 			build.Runner.RunnerSettings.Docker.PullPolicy = test.pullPolicy
 			build.Runner.RunnerSettings.Docker.AllowedPullPolicies = test.allowedPullPolicies
 
@@ -2034,11 +2109,11 @@ func Test_CaptureServiceLogs(t *testing.T) {
 	helpers.SkipIntegrationTests(t, "docker", "info")
 
 	tests := map[string]struct {
-		buildVars []common.JobVariable
-		assert    func(string, error)
+		buildVars []spec.Variable
+		assert    func(*testing.T, string, error)
 	}{
 		"enabled": {
-			buildVars: []common.JobVariable{
+			buildVars: []spec.Variable{
 				{
 					Key:    "CI_DEBUG_SERVICES",
 					Value:  "true",
@@ -2049,35 +2124,42 @@ func Test_CaptureServiceLogs(t *testing.T) {
 					Public: true,
 				},
 			},
-			assert: func(out string, err error) {
+			assert: func(t *testing.T, out string, err error) {
 				assert.NoError(t, err)
 				assert.NotContains(t, out, "WARNING: CI_DEBUG_SERVICES: expected bool got \"blammo\", using default value: false")
-				assert.Regexp(t, `\[service:(postgres-db|db-postgres)\] .* The files belonging to this database system will be owned by user "postgres"`, out)
-				assert.Regexp(t, `\[service:(postgres-db|db-postgres)\] .* database system is ready to accept connections`, out)
-				assert.Regexp(t, `\[service:(redis-cache|cache-redis)\] .* oO0OoO0OoO0Oo Redis is starting oO0OoO0OoO0O`, out)
-				assert.Regexp(t, `\[service:(redis-cache|cache-redis)\] .* Ready to accept connections`, out)
+
+				// Check for service prefixes and messages separately to handle interleaved output
+				assert.Regexp(t, `\[service:(postgres-db|db-postgres)\]`, out)
+				assert.Regexp(t, `The files belonging to this database system will be owned by user "postgres"`, out)
+				assert.Regexp(t, `database system is ready to accept connections`, out)
+
+				assert.Regexp(t, `\[service:(redis-cache|cache-redis)\]`, out)
+				assert.Regexp(t, `oO0OoO0OoO0Oo Redis is starting oO0OoO0OoO0O`, out)
+				assert.Regexp(t, `Ready to accept connections`, out)
 			},
 		},
 		"not enabled": {
-			assert: func(out string, err error) {
+			assert: func(t *testing.T, out string, err error) {
 				assert.NoError(t, err)
-				assert.NotRegexp(t, `\[service:(postgres-db|db-postgres)\] .* Error: Database is uninitialized and superuser password is not specified`, out)
-				assert.NotRegexp(t, `\[service:(redis-cache|cache-redis)\] .* oO0OoO0OoO0Oo Redis is starting oO0OoO0OoO0O`, out)
-				assert.NotRegexp(t, `\[service:(redis-cache|cache-redis)\] .* Ready to accept connections`, out)
+				assert.NotRegexp(t, `\[service:(postgres-db|db-postgres)\]`, out)
+				assert.NotRegexp(t, `\[service:(redis-cache|cache-redis)\]`, out)
+				assert.NotRegexp(t, `oO0OoO0OoO0Oo Redis is starting oO0OoO0OoO0O`, out)
+				assert.NotRegexp(t, `Ready to accept connections`, out)
 			},
 		},
 		"bogus value": {
-			buildVars: []common.JobVariable{{
+			buildVars: []spec.Variable{{
 				Key:    "CI_DEBUG_SERVICES",
 				Value:  "blammo",
 				Public: true,
 			}},
-			assert: func(out string, err error) {
+			assert: func(t *testing.T, out string, err error) {
 				assert.NoError(t, err)
 				assert.Contains(t, out, "WARNING: CI_DEBUG_SERVICES: expected bool got \"blammo\", using default value: false")
-				assert.NotRegexp(t, `\[service:(postgres-db|db-postgres)\] .* Error: Database is uninitialized and superuser password is not specified`, out)
-				assert.NotRegexp(t, `\[service:(redis-cache|cache-redis)\] .* oO0OoO0OoO0Oo Redis is starting oO0OoO0OoO0O`, out)
-				assert.NotRegexp(t, `\[service:(redis-cache|cache-redis)\] .* Ready to accept connections`, out)
+				assert.NotRegexp(t, `\[service:(postgres-db|db-postgres)\]`, out)
+				assert.NotRegexp(t, `\[service:(redis-cache|cache-redis)\]`, out)
+				assert.NotRegexp(t, `oO0OoO0OoO0Oo Redis is starting oO0OoO0OoO0O`, out)
+				assert.NotRegexp(t, `Ready to accept connections`, out)
 			},
 		},
 	}
@@ -2085,12 +2167,12 @@ func Test_CaptureServiceLogs(t *testing.T) {
 	for name, tt := range tests {
 		t.Run(name, func(t *testing.T) {
 			build := getBuildForOS(t, common.GetRemoteSuccessfulBuild)
-			build.Services = append(build.Services, common.Image{Name: "postgres:14.4", Alias: "db"})
-			build.Services = append(build.Services, common.Image{Name: "redis:7.0", Alias: "cache"})
+			build.Services = append(build.Services, spec.Image{Name: "postgres:14.4", Alias: "db"})
+			build.Services = append(build.Services, spec.Image{Name: "redis:7.0", Alias: "cache"})
 
 			build.Variables = tt.buildVars
 			out, err := buildtest.RunBuildReturningOutput(t, &build)
-			tt.assert(out, err)
+			tt.assert(t, out, err)
 		})
 	}
 }
@@ -2145,7 +2227,7 @@ func Test_ExpandingVolumes(t *testing.T) {
 
 	randString := strconv.Itoa(rand.Int())
 	runnerEnv := []string{"FOO=theFoo"}
-	jobVariables := common.JobVariables{
+	jobVariables := spec.Variables{
 		{Key: "SOME_VAR", Value: "${FOO}-${BAR}-theBlipp"},
 		{Key: "BAR", Value: "theBar"},
 		{Key: "RANDOM", Value: randString},
@@ -2164,19 +2246,19 @@ func Test_ExpandingVolumes(t *testing.T) {
 	}
 
 	build := getBuildForOS(t, common.GetRemoteSuccessfulBuild)
-	build.JobResponse.Variables = jobVariables
+	build.Job.Variables = jobVariables
 	build.Runner.Docker.Volumes = volumes
 	build.Runner.Environment = runnerEnv
 
 	// ensures that the volume is mounted and can be written to.
-	build.JobResponse.Steps[0].Script[0] = fmt.Sprintf(prepareScript, testFile, randString)
+	build.Job.Steps[0].Script[0] = fmt.Sprintf(prepareScript, testFile, randString)
 	_, err := buildtest.RunBuildReturningOutput(t, &build)
 	if !assert.NoError(t, err) {
 		return
 	}
 
 	// ensures that the volume with same vars is cached/kept around, and the same volume is mounted again.
-	build.JobResponse.Steps[0].Script[0] = fmt.Sprintf(checkScript, testFile, randString)
+	build.Job.Steps[0].Script[0] = fmt.Sprintf(checkScript, testFile, randString)
 	_, err = buildtest.RunBuildReturningOutput(t, &build)
 	assert.NoError(t, err)
 }
@@ -2188,7 +2270,7 @@ func Test_ContainerOptionsExpansion(t *testing.T) {
 	successfulBuild, err := common.GetRemoteSuccessfulBuildWithDumpedVariables()
 	assert.NoError(t, err)
 
-	jobVars := common.JobVariables{
+	jobVars := spec.Variables{
 		{Key: "CI_DEBUG_SERVICES", Value: "true", Public: true},
 		{Key: "POSTGRES_PASSWORD", Value: "password", Public: true},
 		{Key: "JOB_IMAGE", Value: "alpine:latest"},
@@ -2199,7 +2281,7 @@ func Test_ContainerOptionsExpansion(t *testing.T) {
 	successfulBuild.Variables = append(successfulBuild.Variables, jobVars...)
 
 	build := &common.Build{
-		JobResponse: successfulBuild,
+		Job: successfulBuild,
 		Runner: &common.RunnerConfig{
 			RunnerSettings: common.RunnerSettings{
 				Executor: "docker",
@@ -2212,6 +2294,7 @@ func Test_ContainerOptionsExpansion(t *testing.T) {
 				},
 			},
 		},
+		ExecutorProvider: docker_executor.NewProvider(),
 	}
 
 	out, err := buildtest.RunBuildReturningOutput(t, build)
@@ -2229,14 +2312,14 @@ func TestDockerCommandWithRunnerServiceEnvironmentVariables(t *testing.T) {
 	assert.NoError(t, err)
 
 	// Adding a gitlab-ci.yml variable to test the expansion of the service env variables
-	successfulBuild.Variables = append(successfulBuild.Variables, common.JobVariable{
+	successfulBuild.Variables = append(successfulBuild.Variables, spec.Variable{
 		Key:    "MY_GLOBAL_VAR",
 		Value:  "my_global_var_value",
 		Public: true,
 	})
 
 	build := &common.Build{
-		JobResponse: successfulBuild,
+		Job: successfulBuild,
 		Runner: &common.RunnerConfig{
 			RunnerSettings: common.RunnerSettings{
 				Executor: "docker",
@@ -2258,6 +2341,7 @@ func TestDockerCommandWithRunnerServiceEnvironmentVariables(t *testing.T) {
 				},
 			},
 		},
+		ExecutorProvider: docker_executor.NewProvider(),
 	}
 
 	out := bytes.NewBuffer(nil)
@@ -2287,7 +2371,7 @@ func testDockerBuildContainerGracefulShutdown(t *testing.T, useInit bool) {
 		// 	return func() {}
 		// },
 		"RUNNER_SCRIPT_TIMEOUT exceeded": func(b *common.Build, _ *common.Trace) func() {
-			b.Variables = append(b.Variables, common.JobVariable{
+			b.Variables = append(b.Variables, spec.Variable{
 				Key:   "RUNNER_SCRIPT_TIMEOUT",
 				Value: "2s",
 			})
@@ -2315,7 +2399,7 @@ func testDockerBuildContainerGracefulShutdown(t *testing.T, useInit bool) {
 			successfulBuild.GitInfo.Sha = "6353879af977aed75f7f75b7f8084a5cb6f1177a"
 
 			build := &common.Build{
-				JobResponse: successfulBuild,
+				Job: successfulBuild,
 				Runner: &common.RunnerConfig{
 					RunnerSettings: common.RunnerSettings{
 						Executor: "docker",
@@ -2325,10 +2409,11 @@ func testDockerBuildContainerGracefulShutdown(t *testing.T, useInit bool) {
 						},
 					},
 				},
+				ExecutorProvider: docker_executor.NewProvider(),
 			}
 
 			if useInit {
-				build.Variables = append(build.Variables, common.JobVariable{
+				build.Variables = append(build.Variables, spec.Variable{
 					Key:   "FF_USE_INIT_WITH_DOCKER_EXECUTOR",
 					Value: "true",
 				})
@@ -2344,9 +2429,9 @@ func testDockerBuildContainerGracefulShutdown(t *testing.T, useInit bool) {
 			assert.Error(t, err)
 
 			assert.EventuallyWithT(t, func(t *assert.CollectT) {
-				assert.Regexp(t, "Starting [0-9]{1,2}", out.String())
-				assert.Regexp(t, "Caught SIGTERM", out.String())
-				assert.Regexp(t, "Exiting [0-9]{1,2}", out.String())
+				assert.Regexp(t, `(?m)^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d+Z\s+\d{2}O\s+Starting [0-9]{1,2}`, out.String())
+				assert.Regexp(t, `(?m)^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d+Z\s+\d{2}O\s+Caught SIGTERM`, out.String())
+				assert.Regexp(t, `(?m)^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d+Z\s+\d{2}O\s+Exiting [0-9]{1,2}`, out.String())
 			}, 5*time.Second, 1*time.Second)
 		})
 	}
@@ -2367,7 +2452,7 @@ func Test_FF_USE_INIT_WITH_DOCKER_EXECUTOR(t *testing.T) {
 			assert.NoError(t, err)
 
 			build := &common.Build{
-				JobResponse: successfulBuild,
+				Job: successfulBuild,
 				Runner: &common.RunnerConfig{
 					RunnerSettings: common.RunnerSettings{
 						Executor: "docker",
@@ -2377,10 +2462,11 @@ func Test_FF_USE_INIT_WITH_DOCKER_EXECUTOR(t *testing.T) {
 						},
 					},
 				},
+				ExecutorProvider: docker_executor.NewProvider(),
 			}
 
 			if useInit {
-				build.Variables = append(build.Variables, common.JobVariable{
+				build.Variables = append(build.Variables, spec.Variable{
 					Key:   "FF_USE_INIT_WITH_DOCKER_EXECUTOR",
 					Value: "true",
 				})
@@ -2409,6 +2495,33 @@ func Test_ServiceLabels(t *testing.T) {
 	wg := sync.WaitGroup{}
 	wg.Add(1)
 
+	expectedLabels := map[string]string{
+		// default labels
+		"com.gitlab.gitlab-runner.job.before_sha":    "1ea27a9695f80d7816d9e8ce025d9b2df83d0dd7",
+		"com.gitlab.gitlab-runner.job.id":            "0",
+		"com.gitlab.gitlab-runner.job.ref":           "main",
+		"com.gitlab.gitlab-runner.job.sha":           "69b18e5ed3610cf646119c3e38f462c64ec462b7",
+		"com.gitlab.gitlab-runner.job.timeout":       "2h0m0s",
+		"com.gitlab.gitlab-runner.job.url":           "https://gitlab.com/gitlab-org/ci-cd/gitlab-runner-pipeline-tests/gitlab-test/-/jobs/0",
+		"com.gitlab.gitlab-runner.managed":           "true",
+		"com.gitlab.gitlab-runner.pipeline.id":       "",
+		"com.gitlab.gitlab-runner.project.id":        "0",
+		"com.gitlab.gitlab-runner.project.runner_id": "0",
+		"com.gitlab.gitlab-runner.runner.id":         "",
+		"com.gitlab.gitlab-runner.runner.local_id":   "0",
+		"com.gitlab.gitlab-runner.runner.system_id":  "",
+		"com.gitlab.gitlab-runner.service":           "redis",
+		"com.gitlab.gitlab-runner.service.version":   "7.0",
+		"com.gitlab.gitlab-runner.type":              "service",
+		// from user-defined config
+		"FOO":                 "FOO",
+		"my.custom.label.BAR": "BAR",
+		// NOTE: these are only here for backwards-compatibility
+		// see https://gitlab.com/gitlab-org/gitlab-runner/-/issues/39048
+		"com.gitlab.gitlab-runner.FOO":                 "FOO",
+		"com.gitlab.gitlab-runner.my.custom.label.BAR": "BAR",
+	}
+
 	go func() {
 		defer wg.Done()
 
@@ -2430,30 +2543,29 @@ func Test_ServiceLabels(t *testing.T) {
 		// inspect container and assert expected labels exist...
 		info, err := client.ContainerInspect(context.Background(), container)
 		require.NoError(t, err)
-		assert.Contains(t, info.Config.Labels, "com.gitlab.gitlab-runner.FOO")
-		assert.Equal(t, "FOO", info.Config.Labels["com.gitlab.gitlab-runner.FOO"])
-		assert.Contains(t, info.Config.Labels, "com.gitlab.gitlab-runner.BAR")
-		assert.Equal(t, "BAR", info.Config.Labels["com.gitlab.gitlab-runner.BAR"])
+
+		assert.Equal(t, expectedLabels, info.Config.Labels)
 	}()
 
 	successfulBuild, err := common.GetRemoteBuildResponse("sleep 3")
-	successfulBuild.Services = common.Services{{Name: "redis:7.0", Alias: "service-1"}}
+	successfulBuild.Services = spec.Services{{Name: "redis:7.0", Alias: "service-1"}}
 
 	assert.NoError(t, err)
 	build := &common.Build{
-		JobResponse: successfulBuild,
+		Job: successfulBuild,
 		Runner: &common.RunnerConfig{
 			RunnerSettings: common.RunnerSettings{
 				Executor: "docker",
 				Docker: &common.DockerConfig{
 					Image: "alpine:latest",
 					ContainerLabels: map[string]string{
-						"FOO": "FOO",
-						"BAR": "BAR",
+						"FOO":                 "FOO",
+						"my.custom.label.BAR": "BAR",
 					},
 				},
 			},
 		},
+		ExecutorProvider: docker_executor.NewProvider(),
 	}
 
 	err = build.Run(&common.Config{}, &common.Trace{Writer: os.Stdout})
@@ -2486,7 +2598,7 @@ func Test_ServiceVolumeMounts(t *testing.T) {
 	}
 
 	build := getBuildForOS(t, common.GetRemoteSuccessfulBuild)
-	build.Services = append(build.Services, common.Image{
+	build.Services = append(build.Services, spec.Image{
 		Name:       "alpine:latest",
 		Entrypoint: []string{"ls", "/test"},
 	})
@@ -2518,29 +2630,30 @@ func TestDockerCommandWithPlatform(t *testing.T) {
 	// leave platform empty
 	successfulBuild.Image.Name = common.TestAlpineImage
 
-	successfulBuild.Services = common.Services{
+	successfulBuild.Services = spec.Services{
 		{
 			Name: "redis:7.0",
-			ExecutorOptions: common.ImageExecutorOptions{
-				Docker: common.ImageDockerOptions{Platform: "amd64"},
+			ExecutorOptions: spec.ImageExecutorOptions{
+				Docker: spec.ImageDockerOptions{Platform: "amd64"},
 			},
 		},
 		{
 			Name: "postgres:14.4",
-			ExecutorOptions: common.ImageExecutorOptions{
-				Docker: common.ImageDockerOptions{Platform: "arm64"}, // this image will download but fail to run, which is OK.
+			ExecutorOptions: spec.ImageExecutorOptions{
+				Docker: spec.ImageDockerOptions{Platform: "arm64"}, // this image will download but fail to run, which is OK.
 			},
 		},
 	}
 
 	build := &common.Build{
-		JobResponse: successfulBuild,
+		Job: successfulBuild,
 		Runner: &common.RunnerConfig{
 			RunnerSettings: common.RunnerSettings{
 				Executor: "docker",
 				Docker:   &common.DockerConfig{},
 			},
 		},
+		ExecutorProvider: docker_executor.NewProvider(),
 	}
 
 	err = build.Run(&common.Config{}, &common.Trace{Writer: &bytes.Buffer{}})
@@ -2577,19 +2690,20 @@ func TestDockerCommandWithUser(t *testing.T) {
 	successfulBuild.Image.ExecutorOptions.Docker.User = "squid"
 
 	build := &common.Build{
-		JobResponse: successfulBuild,
+		Job: successfulBuild,
 		Runner: &common.RunnerConfig{
 			RunnerSettings: common.RunnerSettings{
 				Executor: "docker",
 				Docker:   &common.DockerConfig{},
 			},
 		},
+		ExecutorProvider: docker_executor.NewProvider(),
 	}
 
 	var buffer bytes.Buffer
 	require.NoError(t, build.Run(&common.Config{}, &common.Trace{Writer: &buffer}))
 
-	assert.Regexp(t, "whoami.*\nsquid", buffer.String())
+	assert.Regexp(t, "whoami.*\n.*squid", buffer.String())
 }
 
 // TestGitCredHelper assert that the git cred helper works with the docker executor, with the container images we ship
@@ -2604,16 +2718,16 @@ func TestGitCredHelper(t *testing.T) {
 
 	submodules := []string{"private-repo-relative", "public-repo-ssh"}
 
-	build := getBuildForOS(t, func() (common.JobResponse, error) {
+	build := getBuildForOS(t, func() (spec.Job, error) {
 		jobResponse, err := common.GetRemoteSuccessfulBuild()
 
 		jobResponse.GitInfo.RepoURL = repoURLWithSubmodules
 		jobResponse.GitInfo.Sha = repoShaWithSubmodules
 		jobResponse.Variables.Set(
-			common.JobVariable{Key: "GIT_SUBMODULE_PATHS", Value: strings.Join(submodules, " ")},
-			common.JobVariable{Key: "GIT_SUBMODULE_STRATEGY", Value: string(common.SubmoduleRecursive)},
-			common.JobVariable{Key: "GIT_SUBMODULE_FORCE_HTTPS", Value: "1"},
-			common.JobVariable{Key: "CI_SERVER_HOST", Value: "gitlab.com"},
+			spec.Variable{Key: "GIT_SUBMODULE_PATHS", Value: strings.Join(submodules, " ")},
+			spec.Variable{Key: "GIT_SUBMODULE_STRATEGY", Value: string(common.SubmoduleRecursive)},
+			spec.Variable{Key: "GIT_SUBMODULE_FORCE_HTTPS", Value: "1"},
+			spec.Variable{Key: "CI_SERVER_HOST", Value: "gitlab.com"},
 		)
 
 		buildtest.InjectJobTokenFromEnv(t, &jobResponse)
@@ -2708,7 +2822,7 @@ func TestPwshGitCredHelper(t *testing.T) {
 
 			script := w.Finish(debug)
 
-			build := getBuildForOS(t, func() (common.JobResponse, error) {
+			build := getBuildForOS(t, func() (spec.Job, error) {
 				cmds := []string{gitInstaller}
 				if debug {
 					cmds = append(cmds, "Set-PSDebug -Trace 2", "$env:GIT_TRACE=2")
@@ -2721,23 +2835,25 @@ func TestPwshGitCredHelper(t *testing.T) {
 			build.Runner.Docker.DisableCache = true
 			build.Runner.Shell = shells.SNPwsh
 			build.Variables = append(build.Variables,
-				common.JobVariable{Key: "GIT_STRATEGY", Value: "none"},
-				common.JobVariable{Key: "minGitURL", Value: minGitURL},
+				spec.Variable{Key: "GIT_STRATEGY", Value: "none"},
+				spec.Variable{Key: "minGitURL", Value: minGitURL},
 			)
 
 			// with native arg passing, we need to enable the experimental feature in a separate shell session,
 			// thus we prepend a step enabling the feature and run the actual script in a separate step
 			if tc.withNativeArgPassing {
-				build.Steps = append([]common.Step{{
+				build.Steps = append([]spec.Step{{
 					Name:   "enable_experimental_feature",
-					Script: common.StepScript{`Enable-ExperimentalFeature -Name PSNativeCommandArgumentPassing`},
+					Script: spec.StepScript{`Enable-ExperimentalFeature -Name PSNativeCommandArgumentPassing`},
 				}}, build.Steps...)
 			}
 
 			out, err := buildtest.RunBuildReturningOutput(t, &build)
 			require.NoError(t, err)
-			assert.Contains(t, out, "\nusername=some-user\n", "expected to get user via custom cred helper")
-			assert.Contains(t, out, "\npassword=test-job-token\n", "expected to get token via custom cred helper")
+			usernamePattern := regexp.MustCompile(`\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d+Z\s+\S+\s+username=some-user\n`)
+			assert.Regexp(t, usernamePattern, out)
+			passwordPattern := regexp.MustCompile(`\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d+Z\s+\S+\s+password=test-job-token\n`)
+			assert.Regexp(t, passwordPattern, out)
 
 			if tc.withNativeArgPassing {
 				assert.Contains(t, out,
@@ -2858,12 +2974,12 @@ func TestDockerCommand_MacAddressConfig(t *testing.T) {
 			rc := getRunnerConfigForOS(t)
 			rc.Docker.MacAddress = macAddress
 			rc.Docker.NetworkMode = tc.networkMode
-			build := getBuildForOS(t, func() (common.JobResponse, error) {
+			build := getBuildForOS(t, func() (spec.Job, error) {
 				return common.GetRemoteBuildResponse("sleep 3")
 			})
 			build.Runner = rc
 			build.ProjectRunnerID = runnerID
-			build.Variables = append(build.Variables, common.JobVariable{
+			build.Variables = append(build.Variables, spec.Variable{
 				Key:   featureflags.NetworkPerBuild,
 				Value: strconv.FormatBool(tc.networkPerBuild),
 			})
@@ -2914,4 +3030,85 @@ func TestDockerCommand_MacAddressConfig(t *testing.T) {
 			tc.validate(t, info)
 		})
 	}
+}
+
+func Test_CacheVolumeProtected(t *testing.T) {
+	test.SkipIfGitLabCIOn(t, test.OSWindows)
+	helpers.SkipIntegrationTests(t, "docker", "info")
+
+	tests := map[string]struct {
+		protectedRef          bool
+		cacheKey              string
+		expectProtectedVolume bool
+	}{
+		"not protected ref, not protected cache key": {false, "blammo", false},
+		"not protected ref, non_protected cache key": {false, "blammo-non_protected", false},
+		"protected ref, not protected cache key":     {true, "blammo", true},
+		"not protected ref, protected cache key":     {false, "blammo-protected", true},
+		"protected ref, protected cache key":         {true, "blammo-protected", true},
+	}
+
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			successfulBuild, err := common.GetRemoteSuccessfulBuild()
+			assert.NoError(t, err)
+
+			successfulBuild.GitInfo.Protected = &tt.protectedRef
+
+			successfulBuild.JobInfo.ProjectID = time.Now().Unix()
+			successfulBuild.Cache = spec.Caches{
+				spec.Cache{
+					Key:   tt.cacheKey,
+					Paths: spec.ArtifactPaths{"cached/*"},
+				},
+			}
+
+			build := &common.Build{
+				Job: successfulBuild,
+				Runner: &common.RunnerConfig{
+					RunnerSettings: common.RunnerSettings{
+						Executor: "docker",
+						Docker: &common.DockerConfig{
+							Image:      common.TestAlpineImage,
+							PullPolicy: common.StringOrArray{common.PullPolicyIfNotPresent},
+							Volumes:    []string{"/cache"},
+						},
+						Cache: &cacheconfig.Config{},
+					},
+				},
+				ExecutorProvider: docker_executor.NewProvider(),
+			}
+
+			// Run a job. We only care that the cache volume is created.
+			_, err = buildtest.RunBuildReturningOutput(t, build)
+			require.NoError(t, err)
+
+			client, err := docker.New(docker.Credentials{})
+			require.NoError(t, err, "creating docker client")
+			defer client.Close()
+
+			// Inspect the created cache volume
+			vols, err := client.VolumeList(context.Background(), volume.ListOptions{
+				Filters: filters.NewArgs(filters.KeyValuePair{Key: "name", Value: build.ProjectRealUniqueName()}),
+			})
+			require.NoError(t, err)
+			assert.Len(t, vols.Volumes, 1)
+			vol := vols.Volumes[0]
+
+			assert.Equal(t, vol.Labels["com.gitlab.gitlab-runner.type"], "cache", "volume label 'com.gitlab.gitlab-runner.type' should be 'cache'")
+			assert.Equal(t, vol.Labels["com.gitlab.gitlab-runner.destination"], "/cache", "volume label 'com.gitlab.gitlab-runner.destination' should be '/cache'")
+
+			if tt.expectProtectedVolume {
+				assert.True(t, strings.HasSuffix(vol.Name, "-protected"), "volume name should end in '-protected'")
+				assert.Equal(t, vol.Labels["com.gitlab.gitlab-runner.protected"], "true", "volume label 'com.gitlab.gitlab-runner.protected' should be 'true'")
+			} else {
+				assert.False(t, strings.HasSuffix(vol.Name, "-protected"), "volume name should NOT end in '-protected'")
+				assert.Equal(t, vol.Labels["com.gitlab.gitlab-runner.protected"], "false", "volume label 'com.gitlab.gitlab-runner.protected' should be 'false'")
+			}
+		})
+	}
+}
+
+func setupExecutor(t *testing.T, build *common.Build) {
+	build.ExecutorProvider = docker_executor.NewProvider()
 }

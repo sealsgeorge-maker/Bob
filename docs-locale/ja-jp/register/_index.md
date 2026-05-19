@@ -1,44 +1,44 @@
 ---
 stage: Verify
-group: Runner
+group: Runner Core
 info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments
 title: Runnerの登録
 ---
 
 {{< details >}}
 
-- プラン:Free、Premium、Ultimate
-- 製品:GitLab.com、GitLab Self-Managed、GitLab Dedicated
+- プラン: Free、Premium、Ultimate
+- 提供形態: GitLab.com、GitLab Self-Managed、GitLab Dedicated
 
 {{< /details >}}
 
 {{< history >}}
 
-- GitLab Runner 15.0で[導入](https://gitlab.com/gitlab-org/gitlab-runner/-/merge_requests/3414)。登録リクエストの形式が変更されたため、GitLab Runnerでは旧バージョンのGitLabとの通信ができません。GitLabのバージョンに適したバージョンのGitLab Runnerを使用するか、またはGitLabアプリケーションをアップグレードする必要があります。
+- GitLab Runner 15.0で[導入](https://gitlab.com/gitlab-org/gitlab-runner/-/merge_requests/3414)。登録リクエストの形式が変更されたため、GitLab Runnerは以前のバージョンのGitLabと通信できなくなりました。GitLabのバージョンに適したバージョンのGitLab Runnerを使用するか、GitLabアプリケーションをアップグレードする必要があります。
 
 {{< /history >}}
 
-Runnerの登録とは、Runnerを1つ以上のGitLabインスタンスに関連付けるためのプロセスです。GitLabインスタンスからジョブを取得するには、Runnerを登録する必要があります。
+Runnerの登録とは、Runnerを1つ以上のGitLabインスタンスに関連付けるプロセスです。GitLabインスタンスからジョブを取得するには、Runnerを登録する必要があります。
 
-## 要件
+## 要件 {#requirements}
 
 Runnerを登録する前に:
 
-- [GitLab Runner](../install/_index.md)は、GitLabがインストールされているサーバーとは別のサーバーにインストールします。
-- DockerでRunnerを登録するには、[DockerコンテナにGitLab Runnerをインストール](../install/docker.md)します。
+- [GitLab Runner](../install/_index.md)を、GitLabがインストールされているサーバーとは別のサーバーにインストールします。
+- DockerでRunnerを登録するために、[DockerコンテナにGitLab Runnerをインストール](../install/docker.md)します。
 
-## Runner認証トークンで登録する
+## Runner認証トークンで登録する {#register-with-a-runner-authentication-token}
 
 {{< history >}}
 
-- GitLab 15.10[で導入](https://gitlab.com/gitlab-org/gitlab-runner/-/issues/29613)。
+- GitLab 15.10で[導入](https://gitlab.com/gitlab-org/gitlab-runner/-/issues/29613)されました。
 
 {{< /history >}}
 
 前提要件:
 
 - Runner認証トークンを取得します。次のいずれかの方法があります:
-  - [インスタンス](https://docs.gitlab.com/ci/runners/runners_scope/#create-an-instance-runner-with-a-runner-authentication-token)、[グループ](https://docs.gitlab.com/ci/runners/runners_scope/#create-a-group-runner-with-a-runner-authentication-token)、または[プロジェクト](https://docs.gitlab.com/ci/runners/runners_scope/#create-a-project-runner-with-a-runner-authentication-token)のRunnerを作成する。
+  - インスタンス、グループ、またはプロジェクトのRunnerを作成します。手順については、[manageランナー](https://docs.gitlab.com/ci/runners/runners_scope)を参照してください。
   - `config.toml`ファイルの中でRunner認証トークンを見つける。Runner認証トークンのプレフィックスは`glrt-`です。
 
 Runnerを登録すると、`config.toml`に設定が保存されます。
@@ -92,7 +92,7 @@ Runnerを登録すると、`config.toml`に設定が保存されます。
 
    {{< tab title="Docker" >}}
 
-   コンテナに登録するには、次のいずれかを実行します:
+   コンテナを使用して登録するには、次のいずれかを実行します:
 
    - 適切な設定ボリュームマウントによる有効期間の短い`gitlab-runner`コンテナを使用します:
 
@@ -116,7 +116,7 @@ Runnerを登録すると、`config.toml`に設定が保存されます。
      docker exec -it gitlab-runner gitlab-runner register
      ```
 
-      {{< /tab >}}
+   {{< /tab >}}
 
    {{< /tabs >}}
 
@@ -125,7 +125,7 @@ Runnerを登録すると、`config.toml`に設定が保存されます。
    - GitLab.comのRunnerの場合、GitLabインスタンスのURLは`https://gitlab.com`です。
 1. Runner認証トークンを入力します。
 1. Runnerの説明を入力します。
-1. ジョブタグをコンマで区切って入力します。
+1. ジョブタグをカンマで区切って入力します。
 1. （オプション）Runnerのメンテナンスノートを入力します。
 1. [executor](../executors/_index.md)のタイプを入力します。
 
@@ -208,22 +208,22 @@ docker run --rm -v /srv/gitlab-runner/config:/etc/gitlab-runner gitlab/gitlab-ru
 
 {{< /tabs >}}
 
-## Runner登録トークンで登録（非推奨）
+## Runner登録トークンで登録する（非推奨） {#register-with-a-runner-registration-token-deprecated}
 
 {{< alert type="warning" >}}
 
-Runner登録トークンを渡して特定の設定引数をサポートするという機能は、GitLab 15.6で[非推奨](https://gitlab.com/gitlab-org/gitlab/-/issues/380872)になりました。GitLab 18.0で削除される予定です。代わりにRunner認証トークンを使用してください。詳細については、[新しいRunner登録ワークフローへの移行](https://docs.gitlab.com/ci/runners/new_creation_workflow/)を参照してください。
+Runnerの登録トークンといくつかのRunnerの設定引数は[非推奨](https://gitlab.com/gitlab-org/gitlab/-/issues/380872)になりました。これらは、GitLab 20.0での削除が予定されています。代わりにRunner認証トークンを使用してください。詳細については、[新しいRunner登録ワークフローに移行する](https://docs.gitlab.com/ci/runners/new_creation_workflow/)を参照してください。
 
 {{< /alert >}}
 
 前提要件:
 
 - 管理者エリアでRunner登録トークンが[有効](https://docs.gitlab.com/administration/settings/continuous_integration/#allow-runner-registrations-tokens)になっている必要があります。
-- 目的の[インスタンス](https://docs.gitlab.com/ci/runners/runners_scope/#create-an-instance-runner-with-a-registration-token-deprecated)、[グループ](https://docs.gitlab.com/ci/runners/runners_scope/#create-a-project-runner-with-a-registration-token-deprecated)、または[プロジェクト](https://docs.gitlab.com/ci/runners/runners_scope/#create-a-group-runner-with-a-registration-token-deprecated)でRunner登録トークンを取得します。
+- 登録したいインスタンス、グループ、またはプロジェクトでRunner登録トークンを取得します。手順については、[manageランナー](https://docs.gitlab.com/ci/runners/runners_scope)を参照してください。
 
 Runnerを登録すると、`config.toml`に設定が保存されます。
 
-[Runner登録トークン](https://docs.gitlab.com/security/token_overview/#runner-registration-tokens-deprecated)を使用してRunnerを登録するには:
+[Runner登録トークン](https://docs.gitlab.com/security/tokens/#runner-registration-tokens-deprecated)を使用してRunnerを登録するには:
 
 1. registerコマンドを実行します:
 
@@ -272,7 +272,7 @@ Runnerを登録すると、`config.toml`に設定が保存されます。
 
    {{< tab title="Docker" >}}
 
-   インストール中に作成したコンテナを登録するため、有効期間の短い `gitlab-runner` コンテナを起動するには:
+   インストール中に作成したコンテナを登録するため、有効期間の短い`gitlab-runner`コンテナを起動するには:
 
    - ローカルシステムボリュームマウントの場合:
 
@@ -288,7 +288,7 @@ Runnerを登録すると、`config.toml`に設定が保存されます。
      docker run --rm -it -v gitlab-runner-config:/etc/gitlab-runner gitlab/gitlab-runner:latest register
      ```
 
-      {{< /tab >}}
+   {{< /tab >}}
 
    {{< /tabs >}}
 
@@ -297,7 +297,7 @@ Runnerを登録すると、`config.toml`に設定が保存されます。
    - GitLab.comの場合、GitLabインスタンスのURLは`https://gitlab.com`です。
 1. Runnerを登録するために取得したトークンを入力します。
 1. Runnerの説明を入力します。
-1. ジョブタグをコンマで区切って入力します。
+1. ジョブタグをカンマで区切って入力します。
 1. （オプション）Runnerのメンテナンスノートを入力します。
 1. [executor](../executors/_index.md)のタイプを入力します。
 
@@ -404,22 +404,22 @@ docker run --rm -v /srv/gitlab-runner/config:/etc/gitlab-runner gitlab/gitlab-ru
 
 {{< /tabs >}}
 
-- `--access-level`は、[保護Runner](https://docs.gitlab.com/ci/runners/configure_runners/#prevent-runners-from-revealing-sensitive-information)を作成します。
-  - 保護Runnerの場合は、`--access-level="ref_protected"`パラメーターを使用します。
+- `--access-level`は、[保護されたRunner](https://docs.gitlab.com/ci/runners/configure_runners/#prevent-runners-from-revealing-sensitive-information)を作成するかどうかを設定します。
+  - 保護されたRunnerの場合は、`--access-level="ref_protected"`パラメータを使用します。
   - 保護されていないRunnerの場合は、`--access-level="not_protected"`を使用するか、値を未定義のままにします。
 - `--maintenance-note`を使用すると、Runnerのメンテナンスに役立つ情報を追加できます。最大長は255文字です。
 
-### レガシー互換登録プロセス
+### レガシー互換登録プロセス {#legacy-compatible-registration-process}
 
 {{< history >}}
 
-- GitLab 16.2[で導入](https://gitlab.com/gitlab-org/gitlab-runner/-/merge_requests/4157)。
+- GitLab 16.2で[導入](https://gitlab.com/gitlab-org/gitlab-runner/-/merge_requests/4157)されました。
 
 {{< /history >}}
 
-GitLab 15.6で、Runner登録トークンといくつかのRunner設定引数が[非推奨](https://gitlab.com/gitlab-org/gitlab/-/issues/379743)になりました。GitLab 18.0で削除される予定です。自動化ワークフローへの影響を最小限にするため、レガシーパラメーター`--registration-token`の中でRunner認証トークンが指定されている場合、`legacy-compatible registration process`がトリガーします。
+Runnerの登録トークンといくつかのRunnerの設定引数は[非推奨](https://gitlab.com/gitlab-org/gitlab/-/issues/379743)になりました。これらは、GitLab 20.0での削除が予定されています。自動化ワークフローへの影響を最小限にするため、レガシーパラメータ`--registration-token`の中でRunner認証トークンが指定されている場合、`legacy-compatible registration process`がトリガーされます。
 
-レガシー互換登録プロセスにおいて、次のコマンドラインパラメーターは無視されます。これらのパラメーターを設定できるのは、UIの中またはAPIによってRunnerが作成された場合だけです。
+レガシー互換登録プロセスでは、次のコマンドラインパラメータは無視されます。これらのパラメータは、UIまたはAPIでRunnerが作成された場合にのみ設定可能です。
 
 - `--locked`
 - `--access-level`
@@ -429,7 +429,7 @@ GitLab 15.6で、Runner登録トークンといくつかのRunner設定引数が
 - `--tag-list`
 - `--maintenance-note`
 
-## 設定テンプレートを使用して登録する
+## 設定テンプレートを使用して登録する {#register-with-a-configuration-template}
 
 設定テンプレートを使用すると、`register`コマンドでサポートされていない設定でRunnerを登録できます。
 
@@ -438,14 +438,14 @@ GitLab 15.6で、Runner登録トークンといくつかのRunner設定引数が
 - テンプレートファイルの格納場所となるボリュームは、GitLab Runnerコンテナにマウントされている必要があります。
 - Runner認証トークンまたは登録トークン:
   - Runner認証トークンを取得します（推奨）。次のいずれかの方法があります:
-    - [インスタンス](https://docs.gitlab.com/ci/runners/runners_scope/#create-an-instance-runner-with-a-runner-authentication-token)、[グループ](https://docs.gitlab.com/ci/runners/runners_scope/#create-a-group-runner-with-a-runner-authentication-token)、または[プロジェクト](https://docs.gitlab.com/ci/runners/runners_scope/#create-a-project-runner-with-a-runner-authentication-token)のRunnerを作成する。
+    - 登録したいインスタンス、グループ、またはプロジェクトでRunner認証トークンを取得します。手順については、[manageランナー](https://docs.gitlab.com/ci/runners/runners_scope)を参照してください。
     - `config.toml`ファイルの中でRunner認証トークンを見つける。Runner認証トークンのプレフィックスは`glrt-`です。
-  - （非推奨）[インスタンス](https://docs.gitlab.com/ci/runners/runners_scope/#create-an-instance-runner-with-a-registration-token-deprecated)、[グループ](https://docs.gitlab.com/ci/runners/runners_scope/#create-a-project-runner-with-a-registration-token-deprecated)、または[プロジェクト](https://docs.gitlab.com/ci/runners/runners_scope/#create-a-group-runner-with-a-registration-token-deprecated)の各RunnerのためのRunner登録トークンを取得する。
+  - （非推奨）インスタンス、グループ、またはプロジェクトの各RunnerのためのRunner登録トークンを取得する。手順については、[manageランナー](https://docs.gitlab.com/ci/runners/runners_scope)を参照してください。
 
 設定テンプレートは、次の理由により`register`コマンドの一部の引数をサポートしていない自動化環境で使用できます:
 
 - 環境に基づく環境変数のサイズ制限。
-- Kubernetesのexecutorボリュームで使用できないコマンドラインオプション。
+- Kubernetes用のexecutorボリュームで使用できないコマンドラインオプション。
 
 {{< alert type="warning" >}}
 
@@ -453,9 +453,9 @@ GitLab 15.6で、Runner登録トークンといくつかのRunner設定引数が
 
 {{< /alert >}}
 
-Runnerを登録するには:
+Runnerを登録するには、次のようにします:
 
-1. `.toml`形式の設定テンプレートファイルを作成し、自分の仕様を追加します。次に例を示します:
+1. `.toml`形式の設定テンプレートファイルを作成し、仕様を追加します。次に例を示します:
 
    ```toml
    [[runners]]
@@ -490,7 +490,7 @@ Runnerを登録するには:
 
      環境変数を更新する場合、`register`コマンドでファイルパスを毎回追加する必要はありません。
 
-Runnerを登録すると、`config.toml`の中で作成されている`[[runners]]`エントリと設定テンプレートの設定がマージされます:
+Runnerを登録すると、`config.toml`内で作成された`[[runners]]`エントリと設定テンプレートの設定がマージされます:
 
 ```toml
 concurrent = 1
@@ -522,17 +522,17 @@ check_interval = 0
         medium = "Memory"
 ```
 
-テンプレートの設定がマージされるのは、以下に該当するオプションについてだけです:
+テンプレートの設定がマージされるのは、次の場合のみです:
 
 - 空の文字列
 - nullまたは存在しないエントリ
-- ゼロ
+- ゼロ値
 
-コマンドライン引数と環境変数は、設定テンプレートの設定よりも優先されます。たとえば、テンプレートでは`docker` executorを指定し、コマンドラインでは`shell`を指定した場合、設定されるexecutorは`shell`になります。
+コマンドライン引数と環境変数は、設定テンプレートの設定よりも優先されます。たとえば、テンプレートでは`docker`executorを指定し、コマンドラインでは`shell`を指定した場合、設定されるexecutorは`shell`になります。
 
-## GitLab Community Edition（CE）インテグレーションテスト用にRunnerを登録する
+## GitLab Community Editionインテグレーションテスト用にRunnerを登録する {#register-a-runner-for-gitlab-community-edition-integration-tests}
 
-GitLab Community Edition（CE）インテグレーションをテストするには、設定テンプレートを使用して、Docker限定executorにRunnerを登録します。
+GitLab Community Editionインテグレーションをテストするには、設定テンプレートを使用して、制限付きDocker executorでRunnerを登録します。
 
 1. [プロジェクトRunner](https://docs.gitlab.com/ci/runners/runners_scope/#create-a-project-runner-with-a-runner-authentication-token)を作成します。
 1. `[[runners.docker.services]]`セクションを含むテンプレートを作成します:
@@ -561,9 +561,9 @@ GitLab Community Edition（CE）インテグレーションをテストするに
      --url "https://gitlab.com" \
      --token "$RUNNER_AUTHENTICATION_TOKEN" \
      --template-config /tmp/test-config.template.toml \
-     --description "gitlab-ce-ruby-2.7" \
+     --description "gitlab-ce-ruby-3.1" \
      --executor "docker" \
-     --docker-image ruby:2.7
+     --docker-image ruby:3.1
    ```
 
    {{< /tab >}}
@@ -576,9 +576,9 @@ GitLab Community Edition（CE）インテグレーションをテストするに
      --url "https://gitlab.com" \
      --token "$RUNNER_AUTHENTICATION_TOKEN" \
      --template-config /tmp/test-config.template.toml \
-     --description "gitlab-ce-ruby-2.7" \
+     --description "gitlab-ce-ruby-3.1" \
      --executor "docker" \
-     --docker-image ruby:2.7
+     --docker-image ruby:3.1
    ```
 
    {{< /tab >}}
@@ -591,9 +591,9 @@ GitLab Community Edition（CE）インテグレーションをテストするに
      --url "https://gitlab.com" \
      --token "$RUNNER_AUTHENTICATION_TOKEN" \
      --template-config /tmp/test-config.template.toml \
-     --description "gitlab-ce-ruby-2.7" \
+     --description "gitlab-ce-ruby-3.1" \
      --executor "docker" \
-     --docker-image ruby:2.7
+     --docker-image ruby:3.1
    ```
 
    {{< /tab >}}
@@ -606,9 +606,9 @@ GitLab Community Edition（CE）インテグレーションをテストするに
      --url "https://gitlab.com" \
      --token "$RUNNER_AUTHENTICATION_TOKEN" \
      --template-config /tmp/test-config.template.toml \
-     --description "gitlab-ce-ruby-2.7" \
+     --description "gitlab-ce-ruby-3.1" \
      --executor "docker" \
-     --docker-image ruby:2.7
+     --docker-image ruby:3.1
    ```
 
    {{< /tab >}}
@@ -621,35 +621,35 @@ GitLab Community Edition（CE）インテグレーションをテストするに
      --url "https://gitlab.com" \
      --token "$RUNNER_AUTHENTICATION_TOKEN" \
      --template-config /tmp/test-config.template.toml \
-     --description "gitlab-ce-ruby-2.7" \
+     --description "gitlab-ce-ruby-3.1" \
      --executor "docker" \
-     --docker-image ruby:2.7
+     --docker-image ruby:3.1
    ```
 
-      {{< /tab >}}
+   {{< /tab >}}
 
    {{< /tabs >}}
 
-その他の設定オプションについては、[詳細構成](../configuration/advanced-configuration.md)を参照してください。
+その他の設定オプションについては、[高度な設定](../configuration/advanced-configuration.md)を参照してください。
 
-## DockerにRunnerを登録する
+## DockerによるRunnerの登録 {#registering-runners-with-docker}
 
-DockerコンテナにRunnerを登録した後:
+DockerコンテナによるRunner登録後:
 
 - 設定が設定ボリュームに書き込まれます。たとえば、`/srv/gitlab-runner/config`などです。
 - コンテナが設定ボリュームを使用してRunnerを読み込みます。
 
 {{< alert type="note" >}}
 
-`gitlab-runner restart`がDockerコンテナで実行される場合、GitLab Runnerは既存のプロセスを再起動するのではなく、新しいプロセスを開始します。設定の変更を適用するには、Dockerコンテナを再起動します。
+`gitlab-runner restart`がDockerコンテナ内で実行される場合、GitLab Runnerは既存のプロセスを再起動せず、新しいプロセスを開始します。設定変更を適用するには、Dockerコンテナを再起動します。
 
 {{< /alert >}}
 
-## トラブルシューティング
+## トラブルシューティング {#troubleshooting}
 
-### `Check registration token`エラー
+### エラー: `Check registration token` {#error-check-registration-token}
 
-`check registration token`エラーメッセージは、登録中に入力したRunner登録トークンをGitLabインスタンスが認識しない場合に表示されます。この問題は、次のいずれかの場合に発生する可能性があります:
+`check registration token`（登録トークンを確認してください）エラーメッセージは、登録中に入力したRunner登録トークンをGitLabインスタンスが認識しない場合に表示されます。この問題は、次のいずれかの場合に発生する可能性があります:
 
 - GitLabで、インスタンス、グループ、またはプロジェクトのRunner登録トークンが変更された。
 - 正しくないRunner登録トークンが入力された。
@@ -659,12 +659,12 @@ DockerコンテナにRunnerを登録した後:
 - Runner登録トークンが有効であることを確認する。
 - プロジェクトまたはグループでRunner登録が[許可されている](https://docs.gitlab.com/administration/settings/continuous_integration/#restrict-runner-registration-by-all-members-in-a-group)ことを確認する。
 
-### `410 Gone - runner registration disallowed`エラー
+### エラー: `410 Gone - runner registration disallowed` {#error-410-gone---runner-registration-disallowed}
 
-`410 Gone - runner registration disallowed`エラーメッセージは、登録トークンによるRunner登録が無効になっている場合に表示されます。
+`410 Gone - runner registration disallowed`（Runner登録が無効です）エラーメッセージは、登録トークンによるRunner登録が無効になっている場合に表示されます。
 
 このエラーが発生した場合は、GitLab管理者に次のことを依頼できます:
 
 - Runner登録トークンが有効であることを確認する。
 - インスタンスでのRunner登録が[許可されている](https://docs.gitlab.com/administration/settings/continuous_integration/#allow-runner-registrations-tokens)ことを確認する。
-- グループまたはプロジェクトのRunner登録トークンの場合、それぞれ対応するグループ/プロジェクトでのRunner登録が[許可されている](https://docs.gitlab.com/ci/runners/runners_scope/#enable-use-of-runner-registration-tokens-in-projects-and-groups)ことを確認する。
+- グループまたはプロジェクトのRunner登録トークンの場合、それぞれ対応するグループやプロジェクトでのRunner登録が[許可されている](https://docs.gitlab.com/ci/runners/runners_scope/#enable-use-of-runner-registration-tokens-in-projects-and-groups)ことを確認する。
