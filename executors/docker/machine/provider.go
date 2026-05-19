@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"sync"
 	"time"
 
@@ -122,12 +123,7 @@ func (m *machineProvider) createWithGrowthCapacity(
 	ctx, ctxCancelFn := context.WithTimeout(context.Background(), machineCreateCommandTimeout)
 	defer ctxCancelFn()
 
-	opts := config.Machine.MachineOptions
-	for _, tpl := range config.Machine.MachineOptionsWithName {
-		opts = append(opts, fmt.Sprintf(tpl, details.Name))
-	}
-
-	err := m.machine.Create(ctx, config.Machine.MachineDriver, details.Name, opts...)
+	err := m.createWithFallback(ctx, config, details, logger)
 	if err != nil {
 		logger.WithField("time", time.Since(started)).
 			WithError(err).
@@ -156,6 +152,76 @@ func (m *machineProvider) createWithGrowthCapacity(
 		coordinator.addAvailableMachine()
 	}
 	errCh <- err
+}
+
+// createWithFallback invokes Create with the primary MachineOptions.
+// If the primary attempt fails with a capacity-class error AND
+// FallbackMachineOptions is configured, cleans up local state and
+// retries with the fallback options. Other errors propagate directly.
+func (m *machineProvider) createWithFallback(
+	ctx context.Context,
+	config *common.RunnerConfig,
+	details *machineDetails,
+	logger *logrus.Entry,
+) error {
+	primaryOpts := buildMachineOpts(config.Machine.MachineOptions, config.Machine.MachineOptionsWithName, details.Name)
+	err := m.machine.Create(ctx, config.Machine.MachineDriver, details.Name, primaryOpts...)
+	if err == nil {
+		return nil
+	}
+
+	fallback := config.Machine.Fallback
+	if !isCapacityError(err) || fallback == nil || len(fallback.MachineOptions) == 0 {
+		return err
+	}
+
+	logger.WithError(err).Warn("Primary machine create failed with capacity error; retrying with fallback options")
+	m.totalActions.WithLabelValues("fallback-attempted").Inc()
+
+	// Best-effort cleanup of any local state from the failed primary.
+	// Remote partial state is unlikely with bulkInsert minCount=count=1,
+	// but the existing Remove path handles it if any leaked.
+	if rmErr := m.machine.Remove(ctx, details.Name); rmErr != nil {
+		logger.WithError(rmErr).Debug("Cleanup before fallback create returned an error (likely no local state to remove)")
+	}
+
+	fallbackOpts := buildMachineOpts(fallback.MachineOptions, config.Machine.MachineOptionsWithName, details.Name)
+	if err := m.machine.Create(ctx, config.Machine.MachineDriver, details.Name, fallbackOpts...); err != nil {
+		return err
+	}
+	m.totalActions.WithLabelValues("fallback-succeeded").Inc()
+	return nil
+}
+
+// buildMachineOpts assembles the final option list passed to docker-machine
+// create from the base options and the name-templated options.
+func buildMachineOpts(base, withName []string, machineName string) []string {
+	opts := make([]string, 0, len(base)+len(withName))
+	opts = append(opts, base...)
+	for _, tpl := range withName {
+		opts = append(opts, fmt.Sprintf(tpl, machineName))
+	}
+	return opts
+}
+
+// isCapacityError matches a docker-machine create error against known
+// GCE capacity-class failure signatures. Brittle (parses stderr text)
+// but the bulkInsert error format hasn't moved in years. Long-term: emit
+// a structured exit code from our docker-machine fork and key off that.
+func isCapacityError(err error) bool {
+	if err == nil {
+		return false
+	}
+	msg := err.Error()
+	for _, sig := range []string{
+		"ZONE_RESOURCE_POOL_EXHAUSTED",
+		"VM_MIN_COUNT_NOT_REACHED",
+	} {
+		if strings.Contains(msg, sig) {
+			return true
+		}
+	}
+	return false
 }
 
 func (m *machineProvider) findFreeMachine(skipCache bool, machines ...string) (details *machineDetails) {
