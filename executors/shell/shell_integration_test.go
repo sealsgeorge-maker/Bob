@@ -2294,23 +2294,23 @@ func TestCredSetup(t *testing.T) {
 		case shells.Bash:
 			return fmt.Sprintf(
 				`export ENABLE_GET_GIT_CRED=1;`+
-				`echo -e "protocol=https\nhost=gitlab.com\nusername=%s" | git -c credential.interactive=never credential fill | awk '/^username=/{u=$0}/^password=/{p=$0}END{if(u && p) print "%s " u " " p}' || true;`+
-				`unset ENABLE_GET_GIT_CRED;`,
+					`echo -e "protocol=https\nhost=gitlab.com\nusername=%s" | git -c credential.interactive=never credential fill | awk '/^username=/{u=$0}/^password=/{p=$0}END{if(u && p) print "%s " u " " p}' || true;`+
+					`unset ENABLE_GET_GIT_CRED;`,
 				username, prefix)
 		case shells.SNPwsh, shells.SNPowershell:
 			return fmt.Sprintf(
 				"$env:ENABLE_GET_GIT_CRED=1;"+
-				"$GitStdin = \"protocol=https`nhost=gitlab.com`nusername=%s\"; "+
-				"$GitStdinFile = Join-Path ${CI_BUILDS_DIR} 'git_get_cred_stdin.txt' ; "+
-				"$GitStdoutFile = Join-Path ${CI_BUILDS_DIR} 'git_get_cred_stdout.txt' ; "+
-				"If(Test-Path $GitStdoutFile) { Remove-Item $GitStdoutFile } ; "+
-				"[System.IO.File]::WriteAllText($GitStdinFile, $GitStdin) ; "+
-				"Start-Process -FilePath 'git' -ArgumentList '-c','credential.interactive=never','credential','fill' -RedirectStandardInput $GitStdinFile -RedirectStandardOutput $GitStdoutFile -NoNewWindow -Wait; "+
-				"$GitCred = Get-Content -Path $GitStdoutFile ; "+
-				"$GitCredUser = $GitCred | Where-Object {$_ -match '^username='} ; "+
-				"$GitCredPass = $GitCred | Where-Object {$_ -match '^password='} ; "+
-				"if($GitCredUser -and $GitCredPass) { Write-Output (\"%s \" + $GitCredUser + \" \" + $GitCredPass) };"+
-				`Remove-Item env:ENABLE_GET_GIT_CRED;`,
+					"$GitStdin = \"protocol=https`nhost=gitlab.com`nusername=%s\"; "+
+					"$GitStdinFile = Join-Path ${CI_BUILDS_DIR} 'git_get_cred_stdin.txt' ; "+
+					"$GitStdoutFile = Join-Path ${CI_BUILDS_DIR} 'git_get_cred_stdout.txt' ; "+
+					"If(Test-Path $GitStdoutFile) { Remove-Item $GitStdoutFile } ; "+
+					"[System.IO.File]::WriteAllText($GitStdinFile, $GitStdin) ; "+
+					"Start-Process -FilePath 'git' -ArgumentList '-c','credential.interactive=never','credential','fill' -RedirectStandardInput $GitStdinFile -RedirectStandardOutput $GitStdoutFile -NoNewWindow -Wait; "+
+					"$GitCred = Get-Content -Path $GitStdoutFile ; "+
+					"$GitCredUser = $GitCred | Where-Object {$_ -match '^username='} ; "+
+					"$GitCredPass = $GitCred | Where-Object {$_ -match '^password='} ; "+
+					"if($GitCredUser -and $GitCredPass) { Write-Output (\"%s \" + $GitCredUser + \" \" + $GitCredPass) };"+
+					`Remove-Item env:ENABLE_GET_GIT_CRED;`,
 				username, prefix)
 		default:
 			t.Fatalf("shell %s not supported", shell)
