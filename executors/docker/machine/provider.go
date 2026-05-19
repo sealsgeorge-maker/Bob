@@ -122,12 +122,7 @@ func (m *machineProvider) createWithGrowthCapacity(
 	ctx, ctxCancelFn := context.WithTimeout(context.Background(), machineCreateCommandTimeout)
 	defer ctxCancelFn()
 
-	opts := config.Machine.MachineOptions
-	for _, tpl := range config.Machine.MachineOptionsWithName {
-		opts = append(opts, fmt.Sprintf(tpl, details.Name))
-	}
-
-	err := m.machine.Create(ctx, config.Machine.MachineDriver, details.Name, opts...)
+	err := m.createWithFallback(ctx, config, details, logger)
 	if err != nil {
 		logger.WithField("time", time.Since(started)).
 			WithError(err).
@@ -156,6 +151,59 @@ func (m *machineProvider) createWithGrowthCapacity(
 		coordinator.addAvailableMachine()
 	}
 	errCh <- err
+}
+
+// createWithFallback invokes Create with the primary MachineOptions.
+// If the primary attempt fails AND FallbackMachineOptions is configured,
+// cleans up local state and retries with the fallback options. We don't
+// try to classify the error: any failure triggers fallback. The cost of
+// a wasted retry on a non-recoverable error (auth, validation) is small
+// compared to the brittleness of pattern-matching against subprocess
+// stderr for capacity-class signatures.
+func (m *machineProvider) createWithFallback(
+	ctx context.Context,
+	config *common.RunnerConfig,
+	details *machineDetails,
+	logger *logrus.Entry,
+) error {
+	primaryOpts := buildMachineOpts(config.Machine.MachineOptions, config.Machine.MachineOptionsWithName, details.Name)
+	err := m.machine.Create(ctx, config.Machine.MachineDriver, details.Name, primaryOpts...)
+	if err == nil {
+		return nil
+	}
+
+	if len(config.Machine.FallbackMachineOptions) == 0 {
+		return err
+	}
+
+	logger.WithError(err).Warn("Primary machine create failed; retrying with FallbackMachineOptions")
+	m.totalActions.WithLabelValues("fallback-attempted").Inc()
+
+	// Best-effort cleanup of any local state from the failed primary.
+	// Remote partial state is unlikely with bulkInsert minCount=count=1,
+	// but the existing Remove path handles it if any leaked.
+	if rmErr := m.machine.Remove(ctx, details.Name); rmErr != nil {
+		logger.WithError(rmErr).Debug("Cleanup before fallback create returned an error (likely no local state to remove)")
+	}
+
+	fallbackOpts := buildMachineOpts(config.Machine.FallbackMachineOptions, config.Machine.MachineOptionsWithName, details.Name)
+	if err := m.machine.Create(ctx, config.Machine.MachineDriver, details.Name, fallbackOpts...); err != nil {
+		return err
+	}
+	logger.Info("Machine created via FallbackMachineOptions")
+	m.totalActions.WithLabelValues("fallback-succeeded").Inc()
+	return nil
+}
+
+// buildMachineOpts assembles the final option list passed to docker-machine
+// create from the base options and the name-templated options.
+func buildMachineOpts(base, withName []string, machineName string) []string {
+	opts := make([]string, 0, len(base)+len(withName))
+	opts = append(opts, base...)
+	for _, tpl := range withName {
+		opts = append(opts, fmt.Sprintf(tpl, machineName))
+	}
+	return opts
 }
 
 func (m *machineProvider) findFreeMachine(skipCache bool, machines ...string) (details *machineDetails) {
