@@ -55,6 +55,17 @@ func (s *executor) Prepare(options common.ExecutorPrepareOptions) error {
 		s.DefaultCacheDir = filepath.Join(wd, s.DefaultCacheDir)
 	}
 
+	// Also make the runner-configured builds_dir and cache_dir absolute so that
+	// derived paths (e.g. TmpProjectDir used for GIT_CONFIG_GLOBAL) are always
+	// absolute. Relative paths cause issues on Windows where PowerShell resolves
+	// them via $CurrentDirectory, producing paths that exceed MAX_PATH.
+	if s.Config.BuildsDir != "" && !filepath.IsAbs(s.Config.BuildsDir) {
+		s.Config.BuildsDir = filepath.Join(wd, s.Config.BuildsDir)
+	}
+	if s.Config.CacheDir != "" && !filepath.IsAbs(s.Config.CacheDir) {
+		s.Config.CacheDir = filepath.Join(wd, s.Config.CacheDir)
+	}
+
 	// Pass control to executor
 	err = s.AbstractExecutor.Prepare(options)
 	if err != nil {
