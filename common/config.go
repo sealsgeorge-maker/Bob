@@ -489,10 +489,10 @@ type DockerMachine struct {
 
 	MachineOptionsWithName []string `long:"machine-options-with-name" json:",omitempty" env:"MACHINE_OPTIONS_WITH_NAME" description:"Template for additional options that may reference the machine name (need to include %s)"`
 
-	// Fallback configures a second create attempt used when the primary
-	// MachineOptions create fails with a capacity-class error
-	// (ZONE_RESOURCE_POOL_EXHAUSTED and friends). Nil disables fallback.
-	Fallback *DockerMachineFallback `toml:"fallback,omitempty" json:"fallback,omitempty" namespace:"fallback"`
+	// FallbackMachineOptions is a second, complete options list used when the
+	// primary MachineOptions create fails with a capacity-class error
+	// (ZONE_RESOURCE_POOL_EXHAUSTED and friends). Empty disables fallback.
+	FallbackMachineOptions []string `toml:"FallbackMachineOptions,omitempty" json:",omitempty" long:"fallback-machine-options" env:"FALLBACK_MACHINE_OPTIONS" description:"Fallback options used when MachineOptions create hits a capacity-class error"`
 
 	OffPeakPeriods   []string `toml:"OffPeakPeriods,omitempty" json:",omitempty" description:"Time periods when the scheduler is in the OffPeak mode. DEPRECATED"`              // DEPRECATED
 	OffPeakTimezone  string   `toml:"OffPeakTimezone,omitempty" description:"Timezone for the OffPeak periods (defaults to Local). DEPRECATED"`                                 // DEPRECATED
@@ -500,13 +500,6 @@ type DockerMachine struct {
 	OffPeakIdleTime  int      `toml:"OffPeakIdleTime,omitzero" description:"Minimum time after machine can be destroyed when the scheduler is in the OffPeak mode. DEPRECATED"` // DEPRECATED
 
 	AutoscalingConfigs []*DockerMachineAutoscaling `toml:"autoscaling" json:",omitempty" description:"Ordered list of configurations for autoscaling periods (last match wins)"`
-}
-
-type DockerMachineFallback struct {
-	// MachineOptions is the complete docker-machine create option list used
-	// for the fallback attempt. Replaces (not merges with) the primary
-	// MachineOptions.
-	MachineOptions []string `toml:"MachineOptions,omitempty" json:",omitempty" long:"machine-options" env:"MACHINE_OPTIONS" description:"Fallback docker-machine create options used when the primary attempt hits a capacity-class error"`
 }
 
 type DockerMachineShutdownDrain struct {
