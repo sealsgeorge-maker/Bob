@@ -513,12 +513,12 @@ func (b *AbstractShell) writeGetSourcesScript(_ context.Context, w ShellWriter, 
 	w.Variable(spec.Variable{Key: "GIT_TERMINAL_PROMPT", Value: "0"})
 	w.Variable(spec.Variable{Key: "GCM_INTERACTIVE", Value: "Never"})
 
-	if !info.Build.IsSharedEnv() {
-		b.writeGitSSLConfig(w, info.Build, []string{"--global"})
-	}
-
 	if err := b.setupTokenlessGitConfig(w, info.Build); err != nil {
 		return err
+	}
+
+	if !info.Build.IsSharedEnv() {
+		b.writeGitSSLConfig(w, info.Build, []string{"--global"})
 	}
 
 	b.guardGetSourcesScriptHooks(w, info, "pre_clone_script", func() []string {
