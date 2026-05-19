@@ -1642,6 +1642,15 @@ Example:
     ServerSideEncryptionKeyID = "alias/my-key"
 ```
 
+## The `[runners.artifact]` section
+
+The following parameters control the HTTP timeouts used when the runner uploads job artifacts. In environments with slow networks, large artifacts, or high-latency storage backends, the default 1-hour upload timeout may be insufficient or you may want to reduce it to fail faster. Set upload_timeout to a value appropriate for your largest expected artifact size and available bandwidth.
+
+| Parameter                   | Type    | Description |
+|-----------------------------|---------|-------------|
+| `upload_timeout` | duration | Optional. Maximum time allowed for the entire artifact upload operation. Default `1h`. | 
+| `response_header_timeout` | duration | Optional. Maximum time to wait for the server to send response headers after the upload body has been sent. Default `10m`. |
+
 ## Authentication
 
 GitLab Runner uses different authentication methods for S3 based on
