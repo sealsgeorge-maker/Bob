@@ -802,6 +802,13 @@ func TestAbstractShell_writeGetSourcesScript(t *testing.T) {
 						msw.EXPECT().Variable(mock.Anything)
 						msw.EXPECT().TmpFile("gitlab_runner_env").Return("path/to/env/file").Once()
 						msw.EXPECT().SourceEnv("path/to/env/file").Once()
+						if useJobTokenFromEnv {
+							extConfig := path.Join("git-temp-dir", "some-gitlab-runner.external.conf")
+							seedConfig := path.Join("git-temp-dir", "some-gitlab-runner.global.conf")
+							msw.EXPECT().TmpFile(externalGitConfigFile).Return(extConfig).Once()
+							expectSetupGlobalGitConfigSeed(msw, seedConfig, extConfig)
+							expectSetupCredHelperOnly(msw, extConfig, "https://repo-url")
+						}
 						msw.EXPECT().Noticef("Skipping Git repository setup").Once()
 						msw.EXPECT().MkDir("build-dir").Once()
 						msw.EXPECT().Noticef("Skipping Git checkout").Once()
@@ -821,6 +828,13 @@ func TestAbstractShell_writeGetSourcesScript(t *testing.T) {
 						msw.EXPECT().Variable(mock.Anything)
 						msw.EXPECT().TmpFile("gitlab_runner_env").Return("path/to/env/file").Once()
 						msw.EXPECT().SourceEnv("path/to/env/file").Once()
+						if useJobTokenFromEnv {
+							extConfig := path.Join("git-temp-dir", "some-gitlab-runner.external.conf")
+							seedConfig := path.Join("git-temp-dir", "some-gitlab-runner.global.conf")
+							msw.EXPECT().TmpFile(externalGitConfigFile).Return(extConfig).Once()
+							expectSetupGlobalGitConfigSeed(msw, seedConfig, extConfig)
+							expectSetupCredHelperOnly(msw, extConfig, "https://repo-url")
+						}
 						msw.EXPECT().Noticef("Skipping Git repository setup and creating an empty build directory").Once()
 						msw.EXPECT().RmDir("build-dir").Once()
 						msw.EXPECT().MkDir("build-dir").Once()
@@ -841,6 +855,12 @@ func TestAbstractShell_writeGetSourcesScript(t *testing.T) {
 						msw.EXPECT().Variable(mock.Anything)
 						msw.EXPECT().TmpFile("gitlab_runner_env").Return("path/to/env/file").Once()
 						msw.EXPECT().SourceEnv("path/to/env/file").Once()
+						if useJobTokenFromEnv {
+							extConfig := path.Join("git-temp-dir", "some-gitlab-runner.external.conf")
+							seedConfig := path.Join("git-temp-dir", "some-gitlab-runner.global.conf")
+							msw.EXPECT().TmpFile(externalGitConfigFile).Return(extConfig).Once()
+							expectSetupGlobalGitConfigSeed(msw, seedConfig, extConfig)
+						}
 						msw.EXPECT().Noticef("$ %s", "config pre_get_sources").Once()
 						msw.EXPECT().Line("config pre_get_sources").Once()
 						msw.EXPECT().Noticef("$ %s", "job payload").Once()
@@ -900,6 +920,12 @@ func TestAbstractShell_writeGetSourcesScript(t *testing.T) {
 						msw.EXPECT().Variable(mock.Anything)
 						msw.EXPECT().TmpFile("gitlab_runner_env").Return("path/to/env/file").Once()
 						msw.EXPECT().SourceEnv("path/to/env/file").Once()
+						if useJobTokenFromEnv {
+							extConfig := path.Join("git-temp-dir", "some-gitlab-runner.external.conf")
+							seedConfig := path.Join("git-temp-dir", "some-gitlab-runner.global.conf")
+							msw.EXPECT().TmpFile(externalGitConfigFile).Return(extConfig).Once()
+							expectSetupGlobalGitConfigSeed(msw, seedConfig, extConfig)
+						}
 						msw.EXPECT().Noticef("$ %s", "config pre_get_sources").Once()
 						msw.EXPECT().Line("config pre_get_sources").Once()
 						msw.EXPECT().Noticef("$ %s", "job payload").Once()
@@ -3852,7 +3878,6 @@ func expectSetupTemplate(shellWriter *MockShellWriter, dir string, withCredHelpe
 	config := path.Join(templateDir, "config")
 	tmpDir := "git-temp-dir"
 	extConfig := path.Join(tmpDir, "some-gitlab-runner.external.conf")
-	seedConfig := path.Join(tmpDir, "some-gitlab-runner.global.conf")
 
 	calls := []*mock.Call{
 		shellWriter.EXPECT().MkTmpDir("git-template").Return(templateDir).Once(),
@@ -3873,10 +3898,6 @@ func expectSetupTemplate(shellWriter *MockShellWriter, dir string, withCredHelpe
 		expectIncludeExternalGitConfig(shellWriter, config, extConfig)...,
 	)
 
-	if withCredHelper {
-		calls = append(calls, expectSetupGlobalGitConfigSeed(shellWriter, seedConfig, extConfig)...)
-	}
-
 	mock.InOrder(calls...)
 
 	return templateDir, calls
@@ -3889,13 +3910,21 @@ func expectSetupTemplate(shellWriter *MockShellWriter, dir string, withCredHelpe
 // preserves through double-quote escaping) and one for the per-job
 // extConfigFile. GIT_CONFIG_GLOBAL is what makes the credential helper
 // reachable to user-script git invocations in any CWD.
-func expectSetupGlobalGitConfigSeed(w *MockShellWriter, seedFile, extConfigFile string) []*mock.Call {
-	return []*mock.Call{
-		w.EXPECT().TmpFile(globalGitConfigSeedFile).Return(seedFile).Once(),
-		w.EXPECT().RmFile(seedFile).Once(),
-		w.EXPECT().CommandArgExpand("git", "config", "--file", seedFile, "--add", "include.path", "$HOME/.gitconfig").Once(),
-		w.EXPECT().CommandArgExpand("git", "config", "--file", seedFile, "--add", "include.path", extConfigFile).Once(),
-	}
+func expectSetupGlobalGitConfigSeed(w *MockShellWriter, seedFile, extConfigFile string) {
+	w.EXPECT().TmpFile(globalGitConfigSeedFile).Return(seedFile).Once()
+	w.EXPECT().RmFile(seedFile).Once()
+	w.EXPECT().CommandArgExpand("git", "config", "--file", seedFile, "--add", "include.path", "$HOME/.gitconfig").Once()
+	w.EXPECT().CommandArgExpand("git", "config", "--file", seedFile, "--add", "include.path", extConfigFile).Once()
+}
+
+// expectSetupCredHelperOnly pins the minimal extConfigFile write performed
+// when GIT_STRATEGY is none or empty under FF_GIT_URLS_WITHOUT_TOKENS=true.
+// The full setupExternalGitConfig path is skipped in that case, but the
+// credential helper must still exist so the seed file's include chain has
+// something to resolve.
+func expectSetupCredHelperOnly(w *MockShellWriter, extConfigFile, host string) {
+	w.EXPECT().RmFile(extConfigFile).Once()
+	w.EXPECT().SetupGitCredHelper(extConfigFile, "credential."+host, "gitlab-ci-token").Once()
 }
 
 func expectIncludeExternalGitConfig(w *MockShellWriter, target, toInclude string) []*mock.Call {
