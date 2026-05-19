@@ -55,6 +55,13 @@ func (s *executor) Prepare(options common.ExecutorPrepareOptions) error {
 		s.DefaultCacheDir = filepath.Join(wd, s.DefaultCacheDir)
 	}
 
+	// Also make Config.BuildsDir and Config.CacheDir absolute when they are
+	// relative. A relative builds_dir is resolved against the runner's working
+	// directory at Prepare time. We create a local copy of the config so that
+	// the original RunnerConfig is not mutated (it may be shared across
+	// concurrent builds).
+	options.Config = absoluteConfigPaths(options.Config, wd)
+
 	// Pass control to executor
 	err = s.AbstractExecutor.Prepare(options)
 	if err != nil {
@@ -192,4 +199,23 @@ func NewProvider(runnerCommandPath string) common.ExecutorProvider {
 		FeaturesUpdater:  featuresUpdater,
 		DefaultShellName: options.Shell.Shell,
 	}
+}
+
+// absoluteConfigPaths returns a copy of cfg with BuildsDir and CacheDir
+// resolved to absolute paths relative to wd when they are non-empty and
+// relative. The original cfg is never mutated.
+func absoluteConfigPaths(cfg *common.RunnerConfig, wd string) *common.RunnerConfig {
+	if (cfg.BuildsDir == "" || filepath.IsAbs(cfg.BuildsDir)) &&
+		(cfg.CacheDir == "" || filepath.IsAbs(cfg.CacheDir)) {
+		return cfg
+	}
+
+	copy := *cfg
+	if copy.BuildsDir != "" && !filepath.IsAbs(copy.BuildsDir) {
+		copy.BuildsDir = filepath.Join(wd, copy.BuildsDir)
+	}
+	if copy.CacheDir != "" && !filepath.IsAbs(copy.CacheDir) {
+		copy.CacheDir = filepath.Join(wd, copy.CacheDir)
+	}
+	return &copy
 }
