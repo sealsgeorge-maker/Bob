@@ -1872,9 +1872,19 @@ func (b *Build) getBaseVariablesAfterJob() spec.Variables {
 	}
 
 	if b.IsFeatureFlagOn(featureflags.GitURLsWithoutTokens) {
+		// Resolve to an absolute path so the env var value is independent of
+		// the script's working directory. This also sidesteps the PowerShell
+		// writer's Variable() path, which for tmp-file-like values prepends
+		// "$CurrentDirectory\" via cleanPath and then escapes the "$" via
+		// psQuoteVariable: the env var ends up containing a literal
+		// "$CurrentDirectory\..." that git on Windows cannot resolve.
+		seedPath := path.Join(b.TmpProjectDir(), GlobalGitConfigSeedFile)
+		if abs, err := filepath.Abs(seedPath); err == nil {
+			seedPath = abs
+		}
 		variables = append(variables, spec.Variable{
 			Key:      "GIT_CONFIG_GLOBAL",
-			Value:    path.Join(b.TmpProjectDir(), GlobalGitConfigSeedFile),
+			Value:    seedPath,
 			Public:   true,
 			Internal: true,
 			Raw:      true,
