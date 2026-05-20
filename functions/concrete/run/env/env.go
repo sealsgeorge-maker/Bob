@@ -53,7 +53,7 @@ type Env struct {
 	artifactFSBinary      string
 
 	artifactFSMu      sync.Mutex
-	artifactFSProcess  *os.Process
+	artifactFSProcess *os.Process
 }
 
 func (e *Env) IsSuccessful() bool {

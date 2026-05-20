@@ -21,11 +21,11 @@ const (
 	gitMinVersionCloneWithRef = "2.49"
 	templateDirName           = "git-template"
 
-	gitStrategyNone       = "none"
-	gitStrategyEmpty      = "empty"
-	gitStrategyFetch      = "fetch"
-	gitStrategyClone      = "clone"
-	gitStrategyLazy       = "lazy"
+	gitStrategyNone  = "none"
+	gitStrategyEmpty = "empty"
+	gitStrategyFetch = "fetch"
+	gitStrategyClone = "clone"
+	gitStrategyLazy  = "lazy"
 
 	submoduleStrategyNone      = "none"
 	submoduleStrategyNormal    = "normal"
@@ -581,22 +581,12 @@ func (s GetSources) getSourcesArtifactFS(ctx context.Context, e *env.Env) error 
 	mountRoot := filepath.Dir(e.WorkingDir)
 	repoName := filepath.Base(e.WorkingDir)
 
-	afsRoot := filepath.Join(e.WorkingDir+".tmp", "artifact-fs")
-	if err := os.MkdirAll(afsRoot, 0o755); err != nil {
-		return fmt.Errorf("creating artifact-fs root: %w", err)
+	afsEnv, err := s.buildArtifactFSEnv(e)
+	if err != nil {
+		return err
 	}
 
-	helperEnvs := e.HelperEnvs(e.Env)
-	afsEnv := os.Environ()
-	for k, v := range helperEnvs {
-		afsEnv = append(afsEnv, k+"="+v)
-	}
-	afsEnv = append(afsEnv, "ARTIFACT_FS_ROOT="+afsRoot)
-
-	branch := s.Ref
-	if strings.HasPrefix(branch, "refs/") {
-		branch = strings.TrimPrefix(branch, "refs/heads/")
-	}
+	branch := s.artifactFSBranch()
 
 	e.Noticef("Registering repository with ArtifactFS (blobless clone)...")
 	addRepoArgs := []string{
@@ -614,40 +604,12 @@ func (s GetSources) getSourcesArtifactFS(ctx context.Context, e *env.Env) error 
 		return fmt.Errorf("artifact-fs add-repo: %w", err)
 	}
 
-	e.Noticef("Starting ArtifactFS daemon...")
-	daemonArgs := []string{"daemon", "--root", mountRoot}
-	if s.HydrationConcurrency > 0 {
-		daemonArgs = append(daemonArgs, "--hydration-concurrency", strconv.Itoa(s.HydrationConcurrency))
+	if err := s.startArtifactFSDaemon(ctx, e, afsBin, afsEnv, mountRoot); err != nil {
+		return err
 	}
-	daemon := exec.CommandContext(ctx, afsBin, daemonArgs...)
-	daemon.Env = afsEnv
-	daemon.Stdout = e.Stdout
-	daemon.Stderr = e.Stderr
-	if err := daemon.Start(); err != nil {
-		return fmt.Errorf("artifact-fs daemon start: %w", err)
-	}
-	e.SetArtifactFSProcess(daemon.Process)
 
-	e.Noticef("Waiting for FUSE mount at %s...", e.WorkingDir)
-	mountTimeout := 120 * time.Second
-	pollInterval := 250 * time.Millisecond
-	deadline := time.Now().Add(mountTimeout)
-	for {
-		if info, err := os.Stat(e.WorkingDir); err == nil && info.IsDir() {
-			if _, err := os.ReadDir(e.WorkingDir); err == nil {
-				break
-			}
-		}
-		if time.Now().After(deadline) {
-			e.StopArtifactFS()
-			return fmt.Errorf("timed out waiting for ArtifactFS mount at %s", e.WorkingDir)
-		}
-		select {
-		case <-ctx.Done():
-			e.StopArtifactFS()
-			return ctx.Err()
-		case <-time.After(pollInterval):
-		}
+	if err := s.waitForArtifactFSMount(ctx, e); err != nil {
+		return err
 	}
 
 	e.Noticef("ArtifactFS mount ready.")
@@ -662,6 +624,70 @@ func (s GetSources) getSourcesArtifactFS(ctx context.Context, e *env.Env) error 
 	}
 
 	return nil
+}
+
+func (s GetSources) buildArtifactFSEnv(e *env.Env) ([]string, error) {
+	afsRoot := filepath.Join(e.WorkingDir+".tmp", "artifact-fs")
+	if err := os.MkdirAll(afsRoot, 0o755); err != nil {
+		return nil, fmt.Errorf("creating artifact-fs root: %w", err)
+	}
+
+	helperEnvs := e.HelperEnvs(e.Env)
+	afsEnv := os.Environ()
+	for k, v := range helperEnvs {
+		afsEnv = append(afsEnv, k+"="+v)
+	}
+	afsEnv = append(afsEnv, "ARTIFACT_FS_ROOT="+afsRoot)
+	return afsEnv, nil
+}
+
+func (s GetSources) artifactFSBranch() string {
+	branch := s.Ref
+	if strings.HasPrefix(branch, "refs/") {
+		branch = strings.TrimPrefix(branch, "refs/heads/")
+	}
+	return branch
+}
+
+func (s GetSources) startArtifactFSDaemon(ctx context.Context, e *env.Env, afsBin string, afsEnv []string, mountRoot string) error {
+	e.Noticef("Starting ArtifactFS daemon...")
+	daemonArgs := []string{"daemon", "--root", mountRoot}
+	if s.HydrationConcurrency > 0 {
+		daemonArgs = append(daemonArgs, "--hydration-concurrency", strconv.Itoa(s.HydrationConcurrency))
+	}
+	daemon := exec.CommandContext(ctx, afsBin, daemonArgs...)
+	daemon.Env = afsEnv
+	daemon.Stdout = e.Stdout
+	daemon.Stderr = e.Stderr
+	if err := daemon.Start(); err != nil {
+		return fmt.Errorf("artifact-fs daemon start: %w", err)
+	}
+	e.SetArtifactFSProcess(daemon.Process)
+	return nil
+}
+
+func (s GetSources) waitForArtifactFSMount(ctx context.Context, e *env.Env) error {
+	e.Noticef("Waiting for FUSE mount at %s...", e.WorkingDir)
+	mountTimeout := 120 * time.Second
+	pollInterval := 250 * time.Millisecond
+	deadline := time.Now().Add(mountTimeout)
+	for {
+		if info, err := os.Stat(e.WorkingDir); err == nil && info.IsDir() {
+			if _, err := os.ReadDir(e.WorkingDir); err == nil {
+				return nil
+			}
+		}
+		if time.Now().After(deadline) {
+			e.StopArtifactFS()
+			return fmt.Errorf("timed out waiting for ArtifactFS mount at %s", e.WorkingDir)
+		}
+		select {
+		case <-ctx.Done():
+			e.StopArtifactFS()
+			return ctx.Err()
+		case <-time.After(pollInterval):
+		}
+	}
 }
 
 func (s GetSources) updateSubmodules(ctx context.Context, e *env.Env, extConfigFile string, extraEnv map[string]string) error {
