@@ -26,7 +26,6 @@ var targetLabelNames = []string{
 	"target_zone",
 	"target_region",
 	"target_project",
-	"target_architecture",
 	"target_machine_type",
 }
 
@@ -34,63 +33,47 @@ var targetLabelNames = []string{
 // Cached on machineDetails so used / removed emissions later in the
 // lifecycle don't need to re-Inspect.
 type targetLabels struct {
-	zone, region, project, architecture, machineType string
-}
-
-// targetLabelsFromInspect builds the metric-label set from on-disk
-// docker-machine state. Gated on the google driver — the zone→region
-// derivation and family-prefix architecture lookup are GCE-specific.
-// Inspect itself only populates driver-specific fields for "google"
-// already; this second gate defends against hand-constructed
-// MachineInfo (mostly tests).
-func targetLabelsFromInspect(info docker.MachineInfo) targetLabels {
-	if info.DriverName != "google" {
-		return targetLabels{}
-	}
-	out := targetLabels{
-		zone:         info.Zone,
-		project:      info.Project,
-		machineType:  info.MachineType,
-		architecture: architectureFromGCPMachineType(info.MachineType),
-	}
-	// GCE zones are `<region>-<letter>`; strip the trailing `-X` when
-	// there's something plausible to strip, otherwise leave region empty.
-	if i := strings.LastIndex(info.Zone, "-"); i > 0 {
-		out.region = info.Zone[:i]
-	}
-	return out
-}
-
-// gcpFamilyArchitecture maps a GCE machine-type family (the segment before
-// the first "-") to its CPU architecture. Missing keys map to "" which is
-// the desired fallback. Add new families as they enter our fleet; unknown
-// families silently mislabelled is the failure mode we're avoiding here.
-var gcpFamilyArchitecture = map[string]string{
-	"t2a": "arm64",
-	"c4a": "arm64",
-	"n1":  "amd64",
-	"n2":  "amd64",
-	"n2d": "amd64",
-	"n4":  "amd64",
-	"c2":  "amd64",
-	"c2d": "amd64",
-	"c3":  "amd64",
-	"c3d": "amd64",
-	"c4":  "amd64",
-	"e2":  "amd64",
-}
-
-// architectureFromGCPMachineType maps a GCE machine-type identifier to
-// its CPU architecture by family prefix. Returns "" for unrecognised
-// families so we emit an empty label rather than a silently-wrong one.
-func architectureFromGCPMachineType(machineType string) string {
-	family, _, _ := strings.Cut(machineType, "-")
-	return gcpFamilyArchitecture[family]
+	zone, region, project, machineType string
 }
 
 // values returns the label values in targetLabelNames order.
 func (t targetLabels) values() []string {
-	return []string{t.zone, t.region, t.project, t.architecture, t.machineType}
+	return []string{t.zone, t.region, t.project, t.machineType}
+}
+
+// targetLabelsFromInspectFn populates a targetLabels from driver state.
+// Different drivers expose different fields; one function per driver
+// keeps driver-specific logic isolated.
+type targetLabelsFromInspectFn func(docker.MachineInfo) targetLabels
+
+// targetLabelsFromInspectByDriver dispatches to a per-driver populator.
+// Missing drivers return empty labels.
+var targetLabelsFromInspectByDriver = map[string]targetLabelsFromInspectFn{
+	"google": targetLabelsFromInspectGoogle,
+}
+
+// targetLabelsFromInspect dispatches to the driver-specific populator
+// or returns empty labels for unknown drivers.
+func targetLabelsFromInspect(info docker.MachineInfo) targetLabels {
+	if fn, ok := targetLabelsFromInspectByDriver[info.DriverName]; ok {
+		return fn(info)
+	}
+	return targetLabels{}
+}
+
+// targetLabelsFromInspectGoogle derives metric labels from a GCE
+// machine state. GCE zones are `<region>-<letter>`; the region is the
+// prefix before the trailing `-X`.
+func targetLabelsFromInspectGoogle(info docker.MachineInfo) targetLabels {
+	out := targetLabels{
+		zone:        info.Zone,
+		project:     info.Project,
+		machineType: info.MachineType,
+	}
+	if i := strings.LastIndex(info.Zone, "-"); i > 0 {
+		out.region = info.Zone[:i]
+	}
+	return out
 }
 
 // actionLabels combines the action value with cached target labels to
@@ -239,7 +222,7 @@ func (m *machineProvider) createWithGrowthCapacity(
 		details.Unlock()
 	} else {
 		logger.WithError(inspectErr).
-			Debugln("Could not inspect docker-machine state; emitting metric with empty target labels")
+			Warnln("Could not inspect docker-machine state; emitting metric with empty target labels")
 	}
 
 	if err != nil {

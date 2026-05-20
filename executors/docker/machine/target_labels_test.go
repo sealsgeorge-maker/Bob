@@ -23,41 +23,10 @@ func TestTargetLabelsFromInspect(t *testing.T) {
 				MachineType: "n2d-standard-2",
 			},
 			want: targetLabels{
-				zone:         "us-east1-d",
-				region:       "us-east1",
-				project:      "gitlab-r-saas-l-s-amd64-2",
-				architecture: "amd64",
-				machineType:  "n2d-standard-2",
-			},
-		},
-		"google driver, arm64 family": {
-			in: docker.MachineInfo{
-				DriverName:  "google",
-				Zone:        "us-central1-a",
-				Project:     "p",
-				MachineType: "t2a-standard-4",
-			},
-			want: targetLabels{
-				zone:         "us-central1-a",
-				region:       "us-central1",
-				project:      "p",
-				architecture: "arm64",
-				machineType:  "t2a-standard-4",
-			},
-		},
-		"google driver, unknown family yields empty architecture": {
-			// Unknown family must not silently mislabel — empty arch is
-			// the desired behaviour. New families should be added to
-			// gcpFamilyArchitecture as they enter the fleet.
-			in: docker.MachineInfo{
-				DriverName:  "google",
-				Zone:        "europe-west4-a",
-				MachineType: "m99-newfamily-4",
-			},
-			want: targetLabels{
-				zone:        "europe-west4-a",
-				region:      "europe-west4",
-				machineType: "m99-newfamily-4",
+				zone:        "us-east1-d",
+				region:      "us-east1",
+				project:     "gitlab-r-saas-l-s-amd64-2",
+				machineType: "n2d-standard-2",
 			},
 		},
 		"google driver, regional MIG pre-create state (no zone yet)": {
@@ -73,13 +42,7 @@ func TestTargetLabelsFromInspect(t *testing.T) {
 				project: "p",
 			},
 		},
-		"non-google driver: Inspect normally returns only DriverName, so the rest stay empty": {
-			// Inspect itself refuses to surface Zone/MachineType for
-			// drivers it doesn't have an explicit schema for. This test
-			// case hand-builds a MachineInfo as a defence-in-depth check
-			// that targetLabelsFromInspect *also* refuses to derive
-			// region/architecture from non-google values — the strip-
-			// last-dash heuristic and family-prefix lookup are GCE-only.
+		"non-google driver returns empty labels": {
 			in: docker.MachineInfo{
 				DriverName:  "amazonec2",
 				Zone:        "us-east-1a",
@@ -98,9 +61,8 @@ func TestTargetLabelsFromInspect(t *testing.T) {
 				MachineType: "n2-standard-2",
 			},
 			want: targetLabels{
-				zone:         "unexpected",
-				architecture: "amd64",
-				machineType:  "n2-standard-2",
+				zone:        "unexpected",
+				machineType: "n2-standard-2",
 			},
 		},
 	}
@@ -112,48 +74,18 @@ func TestTargetLabelsFromInspect(t *testing.T) {
 	}
 }
 
-func TestArchitectureFromGCPMachineType(t *testing.T) {
-	tests := map[string]string{
-		"n2d-standard-4":  "amd64",
-		"n2-standard-2":   "amd64",
-		"n1-standard-1":   "amd64",
-		"n4-standard-4":   "amd64",
-		"c2-standard-8":   "amd64",
-		"c2d-standard-16": "amd64",
-		"c3-highmem-4":    "amd64",
-		"c3d-highmem-4":   "amd64",
-		"c4-standard-8":   "amd64",
-		"e2-standard-2":   "amd64",
-		"t2a-standard-4":  "arm64",
-		"c4a-standard-4":  "arm64",
-		// Unknown family — explicit empty rather than guess.
-		"m99-foo-4": "",
-		// No dash at all: strings.Cut returns the whole string as
-		// `before`; not in the map, so empty.
-		"weird": "",
-		"":      "",
-	}
-	for in, want := range tests {
-		t.Run(in, func(t *testing.T) {
-			assert.Equal(t, want, architectureFromGCPMachineType(in))
-		})
-	}
-}
-
 func TestActionLabels(t *testing.T) {
 	got := actionLabels("creation-failed", targetLabels{
-		zone:         "us-east1-d",
-		region:       "us-east1",
-		project:      "p",
-		architecture: "amd64",
-		machineType:  "n2d-standard-2",
+		zone:        "us-east1-d",
+		region:      "us-east1",
+		project:     "p",
+		machineType: "n2d-standard-2",
 	})
 	assert.Equal(t, []string{
 		"creation-failed",
 		"us-east1-d",
 		"us-east1",
 		"p",
-		"amd64",
 		"n2d-standard-2",
 	}, got)
 	// Label order must match the CounterVec schema.

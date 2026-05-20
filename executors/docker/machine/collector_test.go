@@ -49,18 +49,18 @@ func TestMachineProviderDeadInterval(t *testing.T) {
 
 // TestCollectBucketsByTarget verifies that the machine-states gauge
 // emits one (state, target_*) series per distinct target tuple, so an
-// operator can break down idle/used/etc by zone, region, project,
-// architecture and machine type.
+// operator can break down idle/used/etc by zone, region, project, and
+// machine type.
 func TestCollectBucketsByTarget(t *testing.T) {
 	provider := newMachineProvider(docker_executor.NewProvider())
 
 	east := targetLabels{
 		zone: "us-east1-d", region: "us-east1", project: "p1",
-		architecture: "amd64", machineType: "n2d-standard-2",
+		machineType: "n2d-standard-2",
 	}
 	west := targetLabels{
 		zone: "us-central1-a", region: "us-central1", project: "p2",
-		architecture: "arm64", machineType: "t2a-standard-2",
+		machineType: "t2a-standard-2",
 	}
 
 	// Two idle machines in east, one used in west. Bypass create() and
@@ -134,13 +134,11 @@ func TestCollectBucketsByTarget(t *testing.T) {
 	assert.Equal(t, float64(2), eastIdle.value)
 	assert.Equal(t, "us-east1", eastIdle.labels["target_region"])
 	assert.Equal(t, "p1", eastIdle.labels["target_project"])
-	assert.Equal(t, "amd64", eastIdle.labels["target_architecture"])
 	assert.Equal(t, "n2d-standard-2", eastIdle.labels["target_machine_type"])
 
 	westUsed, ok := find("us-central1-a", "used")
 	require.True(t, ok)
 	assert.Equal(t, float64(1), westUsed.value)
-	assert.Equal(t, "arm64", westUsed.labels["target_architecture"])
 	assert.Equal(t, "t2a-standard-2", westUsed.labels["target_machine_type"])
 }
 

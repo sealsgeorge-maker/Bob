@@ -388,12 +388,11 @@ func applyGoogleDriverInfo(info *MachineInfo, rawDriver json.RawMessage) error {
 		}
 	}
 	info.Project = s.Project
+	info.Zone = s.Zone
+	info.MachineType = s.MachineType
 	if s.gcpPicksPlacement() {
 		info.Zone = s.ResolvedZone
 		info.MachineType = s.ResolvedMachineType
-	} else {
-		info.Zone = s.Zone
-		info.MachineType = s.MachineType
 	}
 	return nil
 }
