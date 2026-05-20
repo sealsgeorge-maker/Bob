@@ -1,0 +1,9 @@
+# CI fixture for vpa-poc-demo. Produces deterministic CPU+RAM load.
+stages: [load]
+
+stress:
+  stage: load
+  tags: [vpa-poc]
+  image: polinux/stress:latest
+  script:
+    - stress --cpu 1 --vm 1 --vm-bytes 256M --timeout 60s --verbose
