@@ -2356,7 +2356,7 @@ func TestCredSetup(t *testing.T) {
 
 	var buildCounter atomic.Int64
 
-	gitConfigGlobalFile := `\s+global\s+file:.*[/\\]\.gitlab-runner\.global\.conf["]{0,1}`
+	gitConfigGlobalFile := `\s+global\s+file:.*[/\\]\.glr\.gconf["]{0,1}`
 	gitConfigGlobalExtFile := `\s+global\s+file:.*[/\\]\.gitlab-runner\.ext\.conf`
 	fromExtConf := `.*\.gitlab-runner\.ext\.conf.*\s`
 	fromGitConfig := `.*\.git/config\s`
