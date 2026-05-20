@@ -16,11 +16,11 @@ import (
 type GitStrategy string
 
 const (
-	GitClone      GitStrategy = "clone"
-	GitFetch      GitStrategy = "fetch"
-	GitNone       GitStrategy = "none"
-	GitEmpty      GitStrategy = "empty"
-	GitLazy       GitStrategy = "lazy"
+	GitClone GitStrategy = "clone"
+	GitFetch GitStrategy = "fetch"
+	GitNone  GitStrategy = "none"
+	GitEmpty GitStrategy = "empty"
+	GitLazy  GitStrategy = "lazy"
 )
 
 type cmdFlags []string
