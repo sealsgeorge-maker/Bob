@@ -28,6 +28,13 @@ type machineDetails struct {
 	// mutations like regional MIG's zone discovery).
 	targets targetLabels `yaml:"-"`
 
+	// inFlight is the completion signal for an asynchronous operation
+	// currently mutating this machine. Set by create() / remove()
+	// before spawning the goroutine; closed by the goroutine on exit.
+	// Replaced (not cleared) when a new op begins; drain re-reads
+	// after each wake so a stale closed channel is harmless.
+	inFlight chan struct{}
+
 	lock sync.Mutex
 }
 

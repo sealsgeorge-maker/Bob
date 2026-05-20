@@ -115,12 +115,22 @@ func (m *machineProvider) drainMachineWithRetry(
 	machineLogger := logger.WithField("machine", details.Name)
 	maxRetries := config.GetMaxRetries()
 
-	details.Lock()
-	if details.State == machineStateRemoving {
-		details.Unlock()
-		machineLogger.Debug("Machine already being removed, skipping")
+	// Wait out any in-flight create/remove goroutine before our own
+	// remove; otherwise rm runs against incomplete Driver state and
+	// the cloud VM leaks.
+	if !m.waitForDrainableState(ctx, details, machineLogger) {
+		return false
+	}
+
+	m.lock.RLock()
+	_, stillTracked := m.details[details.Name]
+	m.lock.RUnlock()
+	if !stillTracked {
+		machineLogger.Info("Machine drained by in-flight operation")
 		return true
 	}
+
+	details.Lock()
 	details.State = machineStateRemoving
 	details.Reason = "shutdown drain"
 	details.Unlock()
@@ -151,6 +161,64 @@ func (m *machineProvider) drainMachineWithRetry(
 
 	machineLogger.Error("Failed to drain machine after all retries")
 	return false
+}
+
+// waitForDrainableState blocks until details is in a state drain can
+// safely act on (not Creating, not Removing), or ctx expires. The
+// wait selects on details.inFlight; each iteration re-reads under
+// details.Lock to handle chained transitions (create-fails-then-
+// remove replaces the channel mid-wait). Returns false on timeout —
+// drain summary then counts the machine as failed.
+func (m *machineProvider) waitForDrainableState(
+	ctx context.Context,
+	details *machineDetails,
+	logger *logrus.Entry,
+) bool {
+	isTransient := func(s machineState) bool {
+		return s == machineStateCreating || s == machineStateRemoving
+	}
+
+	logged := false
+	for {
+		m.lock.RLock()
+		_, stillTracked := m.details[details.Name]
+		m.lock.RUnlock()
+		if !stillTracked {
+			return true
+		}
+
+		details.Lock()
+		state := details.State
+		done := details.inFlight
+		details.Unlock()
+
+		if !isTransient(state) {
+			return true
+		}
+
+		if !logged {
+			logger.WithField("state", state).
+				Info("Waiting for in-flight operation to settle before draining machine")
+			logged = true
+		}
+
+		// No completion channel (state pre-dates the field or an older
+		// path missed setting it) — fall through rather than block.
+		if done == nil {
+			logger.WithField("state", state).
+				Warn("Transient state without completion signal; proceeding with drain")
+			return true
+		}
+
+		select {
+		case <-done:
+			// Loop and re-read: a chained op may have started.
+		case <-ctx.Done():
+			logger.WithField("state", state).
+				Warn("In-flight operation did not settle before shutdown timeout; cloud VM may still exist")
+			return false
+		}
+	}
 }
 
 func (m *machineProvider) removeMachineForDrain(ctx context.Context, details *machineDetails) error {
