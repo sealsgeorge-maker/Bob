@@ -7,7 +7,7 @@ import (
 // collectDetails snapshots the current machine population, bucketed by
 // the operator-supplied target labels cached on each machineDetails.
 // Each bucket holds the per-state counts for one (target_zone, target_region,
-// target_project, target_architecture, target_machine_type) tuple, so
+// target_project, target_machine_type) tuple, so
 // Collect can emit one (state, target_*) series per bucket.
 //
 // Reading details.targets under details.Lock() pairs with the create path
