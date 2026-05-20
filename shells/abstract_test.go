@@ -804,7 +804,7 @@ func TestAbstractShell_writeGetSourcesScript(t *testing.T) {
 						msw.EXPECT().SourceEnv("path/to/env/file").Once()
 						if useJobTokenFromEnv {
 							extConfig := path.Join("git-temp-dir", "some-gitlab-runner.external.conf")
-							seedConfig := path.Join("git-temp-dir", "some-gitlab-runner.global.conf")
+							seedConfig := path.Join("git-temp-dir", "some-glr.gconf")
 							msw.EXPECT().TmpFile(externalGitConfigFile).Return(extConfig).Once()
 							expectSetupGlobalGitConfigSeed(msw, seedConfig, extConfig)
 							expectSetupCredHelperOnly(msw, extConfig, "https://repo-url")
@@ -830,7 +830,7 @@ func TestAbstractShell_writeGetSourcesScript(t *testing.T) {
 						msw.EXPECT().SourceEnv("path/to/env/file").Once()
 						if useJobTokenFromEnv {
 							extConfig := path.Join("git-temp-dir", "some-gitlab-runner.external.conf")
-							seedConfig := path.Join("git-temp-dir", "some-gitlab-runner.global.conf")
+							seedConfig := path.Join("git-temp-dir", "some-glr.gconf")
 							msw.EXPECT().TmpFile(externalGitConfigFile).Return(extConfig).Once()
 							expectSetupGlobalGitConfigSeed(msw, seedConfig, extConfig)
 							expectSetupCredHelperOnly(msw, extConfig, "https://repo-url")
@@ -857,7 +857,7 @@ func TestAbstractShell_writeGetSourcesScript(t *testing.T) {
 						msw.EXPECT().SourceEnv("path/to/env/file").Once()
 						if useJobTokenFromEnv {
 							extConfig := path.Join("git-temp-dir", "some-gitlab-runner.external.conf")
-							seedConfig := path.Join("git-temp-dir", "some-gitlab-runner.global.conf")
+							seedConfig := path.Join("git-temp-dir", "some-glr.gconf")
 							msw.EXPECT().TmpFile(externalGitConfigFile).Return(extConfig).Once()
 							expectSetupGlobalGitConfigSeed(msw, seedConfig, extConfig)
 						}
@@ -922,7 +922,7 @@ func TestAbstractShell_writeGetSourcesScript(t *testing.T) {
 						msw.EXPECT().SourceEnv("path/to/env/file").Once()
 						if useJobTokenFromEnv {
 							extConfig := path.Join("git-temp-dir", "some-gitlab-runner.external.conf")
-							seedConfig := path.Join("git-temp-dir", "some-gitlab-runner.global.conf")
+							seedConfig := path.Join("git-temp-dir", "some-glr.gconf")
 							msw.EXPECT().TmpFile(externalGitConfigFile).Return(extConfig).Once()
 							expectSetupGlobalGitConfigSeed(msw, seedConfig, extConfig)
 						}
@@ -4502,7 +4502,7 @@ func TestSetupExternalConfigFile(t *testing.T) {
 func TestSetupGlobalGitConfigSeed(t *testing.T) {
 	w := NewMockShellWriter(t)
 	const extConfigFile = "/tmp/job/.gitlab-runner.ext.conf"
-	const seedFile = "/tmp/job/.gitlab-runner.global.conf"
+	const seedFile = "/tmp/job/.glr.gconf"
 
 	mock.InOrder(
 		w.EXPECT().TmpFile(globalGitConfigSeedFile).Return(seedFile).Once(),
