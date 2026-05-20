@@ -148,6 +148,7 @@ target "windows" {
   }
 
   platforms = ["windows/amd64"]
+  dockerfile = "Dockerfile.windows"
   args = {
     BASE_IMAGE = "${RUNNER_IMAGES_REGISTRY}/runner-helper:${RUNNER_IMAGES_VERSION}-${replace(version, ":", "-")}"
     SRC_SUFFIX = ".exe"
