@@ -483,7 +483,7 @@ func TestSuspend_PodNotFound_Success(t *testing.T) {
 func TestResume_ReturnsError(t *testing.T) {
 	e := newTestExecutorWithKubeClient(t, &common.KubernetesConfig{})
 
-	err := e.Resume(context.Background(), url.Values{})
+	err := e.Resume(t.Context(), url.Values{})
 	require.Error(t, err, "Resume() must always return a non-nil error")
 }
 
