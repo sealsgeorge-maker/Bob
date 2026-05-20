@@ -1644,12 +1644,16 @@ Example:
 
 ## The `[runners.artifact]` section
 
-The following parameters control the HTTP timeouts used when the runner uploads job artifacts. In environments with slow networks, large artifacts, or high-latency storage backends, the default 1-hour upload timeout may be insufficient or you may want to reduce it to fail faster. Set upload_timeout to a value appropriate for your largest expected artifact size and available bandwidth.
+The following parameters control the HTTP timeouts used when the runner uploads job artifacts.
+In environments with slow networks, large artifacts, or high-latency storage backends,
+the default 1-hour upload timeout may be insufficient. You might want to reduce it to fail faster.
 
-| Parameter                   | Type    | Description |
-|-----------------------------|---------|-------------|
-| `upload_timeout` | duration | Optional. Maximum time allowed for the entire artifact upload operation. Default `1h`. | 
-| `response_header_timeout` | duration | Optional. Maximum time to wait for the server to send response headers after the upload body has been sent. Default `10m`. |
+Set `upload_timeout` to a value appropriate for your largest expected artifact size and available bandwidth.
+
+| Parameter                 | Type     | Description |
+|---------------------------|----------|-------------|
+| `upload_timeout`          | duration | Optional. Maximum time for the entire artifact upload operation. Default: `1h`. |
+| `response_header_timeout` | duration | Optional. Maximum time to wait for server response headers after the upload body is sent. Default: `10m`. |
 
 ## Authentication
 
