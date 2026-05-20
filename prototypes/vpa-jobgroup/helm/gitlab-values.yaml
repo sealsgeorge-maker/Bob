@@ -1,0 +1,120 @@
+# Minimal GitLab self-managed values for VPA-JobGroup PoC.
+# Chart: /Users/igor/code/charts/gitlab @ 9.4.0 (appVersion master)
+# No ingress, no TLS — runner reaches GitLab via in-cluster DNS,
+# humans reach it via `kubectl port-forward`.
+
+global:
+  edition: ce
+  # Pin to a stable GitLab image tag instead of `master` (chart 9.4.0's
+  # appVersion=master ships images whose gomplate version is incompatible with
+  # the templates in this chart — workhorse-config.toml.tpl uses `slice` which
+  # newer gomplate has removed).
+  gitlabVersion: "v17.5.0"
+  hosts:
+    domain: vpa-poc.local
+    https: false
+    externalIP: ""
+    gitlab:
+      name: gitlab.vpa-poc.local
+      https: false
+    registry:
+      name: registry.vpa-poc.local
+      https: false
+    minio:
+      name: minio.vpa-poc.local
+      https: false
+    ssh: ""
+  ingress:
+    enabled: false
+    configureCertmanager: false
+    tls:
+      enabled: false
+  shell:
+    port: 22
+  minio:
+    enabled: true
+  appConfig:
+    enableUsagePing: false
+    object_store:
+      enabled: false
+  kas:
+    enabled: false
+  pages:
+    enabled: false
+  registry:
+    enabled: false
+  smartcard:
+    enabled: false
+  grafana:
+    enabled: false
+  email:
+    smime:
+      enabled: false
+  initialRootPassword:
+    secret: gitlab-gitlab-initial-root-password
+
+# --- disable extras ---------------------------------------------------------
+installCertmanager: false
+certmanager-issuer:
+  email: noreply@vpa-poc.local
+nginx-ingress:
+  enabled: false
+prometheus:
+  install: false
+gitlab-runner:
+  install: false
+registry:
+  enabled: false
+
+# --- core services: keep small ---------------------------------------------
+postgresql:
+  install: true
+  primary:
+    persistence:
+      size: 1Gi
+  metrics:
+    enabled: false
+
+redis:
+  install: true
+  master:
+    persistence:
+      size: 1Gi
+  metrics:
+    enabled: false
+
+minio:
+  persistence:
+    size: 10Gi
+
+gitlab:
+  toolbox:
+    replicas: 1
+  webservice:
+    minReplicas: 1
+    maxReplicas: 1
+    resources:
+      requests:
+        cpu: 200m
+        memory: 1Gi
+  sidekiq:
+    minReplicas: 1
+    maxReplicas: 1
+    resources:
+      requests:
+        cpu: 100m
+        memory: 600Mi
+  gitaly:
+    persistence:
+      size: 1Gi
+  gitlab-shell:
+    minReplicas: 1
+    maxReplicas: 1
+  praefect:
+    enabled: false
+  kas:
+    enabled: false
+  mailroom:
+    enabled: false
+  gitlab-pages:
+    enabled: false

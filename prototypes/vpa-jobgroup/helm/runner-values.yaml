@@ -1,0 +1,110 @@
+# gitlab-runner Helm values for the VPA-JobGroup prototype.
+#
+# We use `runners.configOverride` to bypass the chart's register-on-boot
+# dance: we already have a project-scoped runner authentication token from
+# scripts/40-bootstrap-project.sh (stored in .cache/runner-token, projected
+# into a Secret by scripts/50-runner.sh), so the runner just reads it and
+# starts polling. The patched binary comes from the Artifact Registry image
+# the build script (35-runner-image.sh) just pushed.
+#
+# Anything {{ ... }}-shaped is filled in by `helm upgrade --set` from
+# scripts/50-runner.sh.
+
+# We override the image to point at our patched binary in AR.
+image:
+  registry: us-east1-docker.pkg.dev
+  image: iwiedler-027904eb/vpa-poc-runner/gitlab-runner
+  # tag is set via --set image.tag from the script
+
+# Top-level pullPolicy is what the chart actually wires into the
+# container spec (see templates/deployment.yaml). `image.pullPolicy` is
+# ignored. Always = re-pull on every pod create, so a rebuilt image with
+# the same tag (vpa-poc) actually replaces the kubelet's cached layer.
+imagePullPolicy: Always
+
+# Single replica is enough for a prototype; jobs are short.
+replicas: 1
+
+# RBAC: the chart will create a ServiceAccount + Role(Binding) in the runner
+# namespace. We additionally bind a Role in the gitlab-ci namespace from
+# manifests/runner-rbac.yaml (applied separately in 20-cluster-base.sh).
+rbac:
+  create: true
+  rules:
+    # Pod operations in the runner's *own* namespace (default chart rules).
+    # The cross-namespace rules are in manifests/runner-rbac.yaml.
+    - apiGroups: [""]
+      resources: ["pods", "pods/exec", "pods/attach", "pods/log", "secrets", "configmaps", "services", "events"]
+      verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
+    - apiGroups: [""]
+      resources: ["pods/portforward"]
+      verbs: ["create", "get"]
+    - apiGroups: ["apps"]
+      resources: ["deployments"]
+      verbs: ["get", "list", "watch", "create", "update", "patch"]
+    - apiGroups: ["autoscaling.k8s.io"]
+      resources: ["verticalpodautoscalers"]
+      verbs: ["get", "list", "watch", "create", "update", "patch"]
+
+serviceAccount:
+  create: true
+  name: gitlab-runner
+
+# The bootstrap script creates this Secret from .cache/runner-token before
+# helm upgrade runs.
+runners:
+  secret: gitlab-runner-vpa-poc-token
+  # configOverride is the canonical way (per the chart's own docs) to ship a
+  # complete config.toml without the boot-time register dance.
+  configOverride: |
+    concurrent = 4
+    check_interval = 3
+    log_level = "info"
+
+    [[runners]]
+      name = "vpa-poc-runner"
+      url = "http://gitlab-webservice-default.gitlab.svc.cluster.local:8181"
+      # GitLab serves repo URLs based on its external_url (gitlab.vpa-poc.local),
+      # which doesn't resolve in-cluster. clone_url overrides what build pods
+      # actually use to talk back to GitLab.
+      clone_url = "http://gitlab-webservice-default.gitlab.svc.cluster.local:8181"
+      token = "${CI_SERVER_TOKEN}"
+      executor = "kubernetes"
+      [runners.kubernetes]
+        # Build pods land in the gitlab-ci namespace, where JobGroup-Deployments
+        # and VPAs also live.
+        namespace = "gitlab-ci"
+        image = "alpine:3"
+        # Per-container defaults. VPA recommendations override these once
+        # history accumulates.
+        cpu_request = "100m"
+        memory_request = "128Mi"
+        cpu_limit = "2"
+        memory_limit = "2Gi"
+        helper_cpu_request = "50m"
+        helper_memory_request = "64Mi"
+        helper_cpu_limit = "1"
+        helper_memory_limit = "512Mi"
+        # Pod-level sizing is the policy cap on the *sum* of containers.
+        # When any pod_* knob is set, the runner sums per-container VPA
+        # recommendations and also writes them to pod.spec.resources.requests.
+        pod_cpu_request = "100m"
+        pod_memory_request = "128Mi"
+        pod_cpu_limit = "3"
+        pod_memory_limit = "3Gi"
+        # The new VPA integration block.
+        [runners.kubernetes.vpa]
+          enabled = true
+          namespace = "gitlab-ci"
+          min_cpu = "20m"
+          min_memory = "32Mi"
+          max_cpu = "4"
+          max_memory = "4Gi"
+          # apply_recommendation defaults to true.
+          # applied_containers defaults to ["build", "helper"].
+
+# The chart's entrypoint already exports CI_SERVER_TOKEN from
+# /secrets/runner-token (see templates/configmap.yaml in the chart). Our
+# configOverride above interpolates ${CI_SERVER_TOKEN} via runner_template.tpl,
+# so we don't need to set anything else here.
+envVars: []

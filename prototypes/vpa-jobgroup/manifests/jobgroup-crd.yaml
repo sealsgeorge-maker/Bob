@@ -1,0 +1,99 @@
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  name: jobgroups.ci.gitlab.com
+spec:
+  group: ci.gitlab.com
+  scope: Namespaced
+  names:
+    kind: JobGroup
+    plural: jobgroups
+    singular: jobgroup
+    shortNames:
+      - jg
+    categories:
+      - gitlab
+  versions:
+    - name: v1alpha1
+      served: true
+      storage: true
+      subresources:
+        # /status so the runner can update lastObservedRun without racing the
+        # main spec endpoint.
+        status: {}
+        # /scale is what makes VPA accept this object as a targetRef.
+        # specReplicasPath/statusReplicasPath are required by the API even
+        # though we never scale; they always read 0 / 0.
+        # labelSelectorPath is what VPA reads to find the pods to manage.
+        scale:
+          specReplicasPath: .spec.replicas
+          statusReplicasPath: .status.replicas
+          labelSelectorPath: .status.selector
+      schema:
+        openAPIV3Schema:
+          type: object
+          required:
+            - spec
+          properties:
+            spec:
+              type: object
+              required:
+                - projectId
+                - jobName
+              properties:
+                projectId:
+                  type: integer
+                  format: int64
+                  description: GitLab project ID
+                jobName:
+                  type: string
+                  description: CI job name (the .gitlab-ci.yml job key)
+                projectFullPath:
+                  type: string
+                  description: Human-readable project full path (informational)
+                replicas:
+                  type: integer
+                  format: int32
+                  default: 0
+                  description: Required by /scale subresource. Always 0.
+            status:
+              type: object
+              properties:
+                replicas:
+                  type: integer
+                  format: int32
+                  default: 0
+                selector:
+                  type: string
+                  description: |
+                    Label selector matching pods belonging to this JobGroup.
+                    Read by VPA recommender via /scale.
+                lastObservedRun:
+                  type: object
+                  properties:
+                    jobId:
+                      type: integer
+                      format: int64
+                    pipelineId:
+                      type: integer
+                      format: int64
+                    finishedAt:
+                      type: string
+                      format: date-time
+                podsCreated:
+                  type: integer
+                  format: int64
+                  default: 0
+      additionalPrinterColumns:
+        - name: Project
+          type: integer
+          jsonPath: .spec.projectId
+        - name: Job
+          type: string
+          jsonPath: .spec.jobName
+        - name: Pods
+          type: integer
+          jsonPath: .status.podsCreated
+        - name: Age
+          type: date
+          jsonPath: .metadata.creationTimestamp

@@ -1,0 +1,5 @@
+.cache/
+terraform/.terraform/
+terraform/*.tfstate*
+*.log
+sub-agents/*.session.json

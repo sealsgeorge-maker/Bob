@@ -1,0 +1,44 @@
+# Extra RBAC the runner needs in the CI namespace, on top of what the
+# gitlab-runner Helm chart creates by default. The chart's ServiceAccount is
+# in the runner namespace but operates pods in the CI namespace.
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: gitlab-runner-jobgroup
+  namespace: gitlab-ci
+rules:
+  # Manage JobGroup-Deployments (get-or-create per project,job-name).
+  - apiGroups: ["apps"]
+    resources: ["deployments"]
+    verbs: ["get", "list", "watch", "create", "update", "patch"]
+  # Read VPA recommendations to inject into pod specs; create the VPA object
+  # the first time a JobGroup-Deployment is born.
+  - apiGroups: ["autoscaling.k8s.io"]
+    resources: ["verticalpodautoscalers"]
+    verbs: ["get", "list", "watch", "create", "update", "patch"]
+  # Pod operations (the chart already grants these in some installs, but
+  # we re-grant explicitly so the prototype works even with the minimal
+  # default RBAC).
+  - apiGroups: [""]
+    resources: ["pods", "pods/exec", "pods/attach", "pods/log", "secrets", "configmaps", "services", "events"]
+    verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
+  - apiGroups: [""]
+    resources: ["pods/portforward"]
+    verbs: ["create", "get"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: gitlab-runner-jobgroup
+  namespace: gitlab-ci
+subjects:
+  # The runner's ServiceAccount lives in the runner namespace; cross-namespace
+  # binding from gitlab-ci into gitlab-runner is the normal pattern.
+  - kind: ServiceAccount
+    name: gitlab-runner
+    namespace: gitlab-runner
+roleRef:
+  kind: Role
+  name: gitlab-runner-jobgroup
+  apiGroup: rbac.authorization.k8s.io
