@@ -49,7 +49,7 @@ func (s BuildRuntimeState) String() string {
 // extConfigFile) and never holds credentials; GIT_CONFIG_GLOBAL points
 // at it so the chain is reachable to every git invocation in the job
 // process.
-const GlobalGitConfigSeedFile = ".gitlab-runner.global.conf"
+const GlobalGitConfigSeedFile = ".glr.gconf"
 
 const (
 	BuildRunStatePending      BuildRuntimeState = "pending"
