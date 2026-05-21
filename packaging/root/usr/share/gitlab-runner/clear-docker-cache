@@ -53,7 +53,9 @@ case "$COMMAND" in
         docker rm "${CONTAINERS}"
       fi
     else
-      docker system prune -af --filter "$FILTER_FLAG"
+      docker container prune -f --filter "$FILTER_FLAG"
+      docker image prune -f --filter "$FILTER_FLAG"
+      docker volume prune -f --filter "$FILTER_FLAG"
     fi
 
     exit 0
