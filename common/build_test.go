@@ -5147,7 +5147,7 @@ func TestRun_ShouldSuspend_TriggersExecutorSuspendAndLogs(t *testing.T) {
 	var traceBuf bytes.Buffer
 	err = build.Run(&Config{}, &Trace{Writer: &traceBuf})
 	require.Error(t, err)
-	assert.Contains(t, traceBuf.String(), "Job environment suspended: 7/sys-1/x=val")
+	assert.Contains(t, traceBuf.String(), "Job environment suspended")
 }
 
 func TestRun_ShouldSuspend_FF_Off_NoSuspend(t *testing.T) {
@@ -5339,6 +5339,181 @@ func TestRun_ShouldSuspend_ScriptFailureWinsOverSuspendFailure(t *testing.T) {
 	// Suspend was still attempted and logged its failure.
 	assert.Contains(t, traceBuf.String(), "Job environment suspension failed")
 	assert.NotContains(t, traceBuf.String(), "Job environment suspended:")
+}
+
+// setupMockJobTrace returns a MockJobTrace with liberal expectations for the
+// methods that Build.Run calls unconditionally (Write, IsStdout, SetCancelFunc,
+// SetAbortFunc). Callers should add precise expectations for Success/Fail/Finish
+// and UploadEnvironmentKey on top.
+func setupMockJobTrace(t *testing.T) *MockJobTrace {
+	t.Helper()
+	tr := NewMockJobTrace(t)
+	tr.EXPECT().Write(mock.Anything).RunAndReturn(func(p []byte) (int, error) {
+		return len(p), nil
+	}).Maybe()
+	tr.EXPECT().IsStdout().Return(false).Maybe()
+	tr.EXPECT().SetCancelFunc(mock.Anything).Maybe()
+	tr.EXPECT().SetAbortFunc(mock.Anything).Maybe()
+	return tr
+}
+
+func TestRun_Suspend_UploadsEnvKeyToTrace(t *testing.T) {
+	exec := &mockSuspendableExecutor{
+		MockExecutor:            NewMockExecutor(t),
+		MockSuspendableExecutor: NewMockSuspendableExecutor(t),
+	}
+	provider := NewMockExecutorProvider(t)
+	provider.On("GetFeatures", mock.Anything).Return(nil).Once()
+	provider.On("Create").Return(exec).Once()
+
+	exec.MockSuspendableExecutor.On("Suspend", mock.Anything).
+		Return(url.Values{"acquisition-key": []string{"slot-42"}}, nil).Once()
+
+	thrownErr := &BuildError{Inner: errors.New("test error"), ExitCode: 1}
+	exec.MockExecutor.On("Prepare", mock.Anything, mock.Anything, mock.Anything).Return(nil).Once()
+	exec.MockExecutor.On("Cleanup").Once()
+	exec.MockExecutor.On("Shell").Return(&ShellScriptInfo{Shell: "script-shell"})
+	exec.MockExecutor.On("Run", matchBuildStage(BuildStagePrepare)).Return(nil).Once()
+	exec.MockExecutor.On("Run", mock.Anything).Return(thrownErr).Times(3)
+	exec.MockExecutor.On("Run", matchBuildStage(BuildStageCleanup)).Return(nil).Once()
+	exec.MockExecutor.On("Finish", thrownErr).Once()
+
+	failedBuild, err := GetFailedBuild()
+	require.NoError(t, err)
+	build := &Build{
+		Job: failedBuild,
+		Runner: &RunnerConfig{
+			RunnerCredentials: RunnerCredentials{ID: 7},
+			SystemID:          "sys-1",
+			RunnerSettings: RunnerSettings{
+				Executor: "build-run-suspend-uploads-env-key",
+				FeatureFlags: map[string]bool{
+					featureflags.SuspendableEnvironments: true,
+				},
+			},
+		},
+		ExecutorProvider: provider,
+	}
+	build.Job.SuspendOptions = spec.SuspendOptions{SuspendOnFailure: true}
+
+	tr := setupMockJobTrace(t)
+	tr.EXPECT().SetSupportedFailureReasonMapper(mock.Anything).Once()
+	tr.EXPECT().Fail(mock.Anything, mock.Anything).Return(nil).Once()
+	tr.EXPECT().UploadEnvironmentKey(mock.Anything, "7/sys-1/acquisition-key=slot-42").Return(nil).Once()
+
+	err = build.Run(&Config{}, tr)
+	require.Error(t, err)
+}
+
+func TestRun_Suspend_UploadFailure_SuccessfulJob_ReportedAsSystemFailure(t *testing.T) {
+	exec := &mockSuspendableExecutor{
+		MockExecutor:            NewMockExecutor(t),
+		MockSuspendableExecutor: NewMockSuspendableExecutor(t),
+	}
+	provider := NewMockExecutorProvider(t)
+	provider.On("GetFeatures", mock.Anything).Return(nil).Once()
+	provider.On("Create").Return(exec).Once()
+
+	exec.MockSuspendableExecutor.On("Suspend", mock.Anything).
+		Return(url.Values{"acquisition-key": []string{"slot-1"}}, nil).Once()
+
+	exec.MockExecutor.On("Prepare", mock.Anything, mock.Anything, mock.Anything).Return(nil).Once()
+	exec.MockExecutor.On("Cleanup").Once()
+	exec.MockExecutor.On("Shell").Return(&ShellScriptInfo{Shell: "script-shell"})
+	exec.MockExecutor.On("Run", matchBuildStage(BuildStagePrepare)).Return(nil).Once()
+	exec.MockExecutor.On("Run", matchBuildStage(BuildStageGetSources)).Return(nil).Once()
+	exec.MockExecutor.On("Run", matchBuildStage(BuildStageRestoreCache)).Return(nil).Once()
+	exec.MockExecutor.On("Run", matchBuildStage(BuildStageDownloadArtifacts)).Return(nil).Once()
+	exec.MockExecutor.On("Run", matchBuildStage("step_script")).Return(nil).Once()
+	exec.MockExecutor.On("Run", matchBuildStage(BuildStageAfterScript)).Return(nil).Once()
+	exec.MockExecutor.On("Run", matchBuildStage(BuildStageArchiveOnSuccessCache)).Return(nil).Once()
+	exec.MockExecutor.On("Run", matchBuildStage(BuildStageUploadOnSuccessArtifacts)).Return(nil).Once()
+	exec.MockExecutor.On("Run", matchBuildStage(BuildStageCleanup)).Return(nil).Once()
+	exec.MockExecutor.On("Finish", mock.MatchedBy(func(err error) bool {
+		var buildErr *BuildError
+		return errors.As(err, &buildErr) && buildErr.FailureReason == RunnerSystemFailure
+	})).Once()
+
+	successfulBuild, err := GetSuccessfulBuild()
+	require.NoError(t, err)
+	build := &Build{
+		Job: successfulBuild,
+		Runner: &RunnerConfig{
+			RunnerCredentials: RunnerCredentials{ID: 7},
+			RunnerSettings: RunnerSettings{
+				Executor: "build-run-suspend-upload-fail-success",
+				FeatureFlags: map[string]bool{
+					featureflags.SuspendableEnvironments: true,
+				},
+			},
+		},
+		ExecutorProvider: provider,
+	}
+	build.Job.SuspendOptions = spec.SuspendOptions{SuspendOnSuccess: true}
+
+	uploadErr := errors.New("upload boom")
+	tr := setupMockJobTrace(t)
+	tr.EXPECT().SetSupportedFailureReasonMapper(mock.Anything).Once()
+	tr.EXPECT().Fail(mock.Anything, mock.Anything).Return(nil).Once()
+	tr.EXPECT().UploadEnvironmentKey(mock.Anything, mock.Anything).Return(uploadErr).Once()
+
+	err = build.Run(&Config{}, tr)
+	require.Error(t, err)
+	var buildErr *BuildError
+	require.ErrorAs(t, err, &buildErr)
+	assert.Equal(t, RunnerSystemFailure, buildErr.FailureReason)
+	assert.ErrorIs(t, err, uploadErr)
+}
+
+func TestRun_Suspend_UploadFailure_FailedJob_OriginalErrorPreserved(t *testing.T) {
+	exec := &mockSuspendableExecutor{
+		MockExecutor:            NewMockExecutor(t),
+		MockSuspendableExecutor: NewMockSuspendableExecutor(t),
+	}
+	provider := NewMockExecutorProvider(t)
+	provider.On("GetFeatures", mock.Anything).Return(nil).Once()
+	provider.On("Create").Return(exec).Once()
+
+	exec.MockSuspendableExecutor.On("Suspend", mock.Anything).
+		Return(url.Values{"acquisition-key": []string{"slot-1"}}, nil).Once()
+
+	scriptErr := &BuildError{Inner: errors.New("script error"), ExitCode: 1}
+	exec.MockExecutor.On("Prepare", mock.Anything, mock.Anything, mock.Anything).Return(nil).Once()
+	exec.MockExecutor.On("Cleanup").Once()
+	exec.MockExecutor.On("Shell").Return(&ShellScriptInfo{Shell: "script-shell"})
+	exec.MockExecutor.On("Run", matchBuildStage(BuildStagePrepare)).Return(nil).Once()
+	exec.MockExecutor.On("Run", mock.Anything).Return(scriptErr).Times(3)
+	exec.MockExecutor.On("Run", matchBuildStage(BuildStageCleanup)).Return(nil).Once()
+	exec.MockExecutor.On("Finish", scriptErr).Once()
+
+	failedBuild, err := GetFailedBuild()
+	require.NoError(t, err)
+	build := &Build{
+		Job: failedBuild,
+		Runner: &RunnerConfig{
+			RunnerCredentials: RunnerCredentials{ID: 7},
+			RunnerSettings: RunnerSettings{
+				Executor: "build-run-suspend-upload-fail-failure",
+				FeatureFlags: map[string]bool{
+					featureflags.SuspendableEnvironments: true,
+				},
+			},
+		},
+		ExecutorProvider: provider,
+	}
+	build.Job.SuspendOptions = spec.SuspendOptions{SuspendOnFailure: true}
+
+	tr := setupMockJobTrace(t)
+	tr.EXPECT().SetSupportedFailureReasonMapper(mock.Anything).Once()
+	tr.EXPECT().Fail(mock.Anything, mock.Anything).Return(nil).Once()
+	tr.EXPECT().UploadEnvironmentKey(mock.Anything, mock.Anything).Return(errors.New("upload boom")).Once()
+
+	err = build.Run(&Config{}, tr)
+	require.Error(t, err)
+	assert.ErrorIs(t, err, scriptErr)
+	var buildErr *BuildError
+	require.ErrorAs(t, err, &buildErr)
+	assert.Equal(t, buildErr, scriptErr)
 }
 
 func TestBuild_ShouldSuspend(t *testing.T) {
