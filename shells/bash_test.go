@@ -394,6 +394,10 @@ func TestBash_RmFile(t *testing.T) {
 			path:     "/path/to/file-name_123.txt",
 			expected: "rm \"-f\" \"/path/to/file-name_123.txt\"\n",
 		},
+		"empty path": {
+			path:     "",
+			expected: "rm \"-f\" \"\"\n",
+		},
 	}
 
 	for tn, tc := range tests {
