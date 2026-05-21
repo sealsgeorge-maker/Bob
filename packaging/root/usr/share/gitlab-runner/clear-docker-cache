@@ -100,7 +100,8 @@ case "$COMMAND" in
       docker system prune -af --filter "$FILTER_FLAG"
       docker volume prune -f --filter "$FILTER_FLAG"
     else
-      docker system prune -af --filter "$FILTER_FLAG"
+      docker container prune -f --filter "$FILTER_FLAG"
+      docker image prune -af --filter "$FILTER_FLAG"
       docker volume prune -af --filter "$FILTER_FLAG"
     fi
 
