@@ -93,11 +93,12 @@ func checkPort(parentCtx context.Context, addr, port string, cancel func(), done
 	}
 
 	for {
-		ctx, cancel := context.WithTimeout(parentCtx, 5*time.Minute)
-		defer cancel()
+		ctx, cancelTimeout := context.WithTimeout(parentCtx, 5*time.Minute)
 
 		fmt.Printf("dialing %s:%s...\n", addr, port)
 		conn, err := (&net.Dialer{}).DialContext(ctx, "tcp", net.JoinHostPort(addr, port))
+		cancelTimeout()
+		
 		if err != nil {
 			if parentCtx.Err() != nil {
 				return
