@@ -1,8 +1,8 @@
 ---
 stage: Verify
 group: Runner Core
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments
-description: macOSにGitLab Runnerをインストールします。
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+description: AppleシリコンおよびIntel x86-64システムにGitLab Runnerをユーザーモードサービスとしてダウンロード、インストール、設定します。
 title: macOSにGitLab Runnerをインストールする
 ---
 
@@ -13,108 +13,85 @@ title: macOSにGitLab Runnerをインストールする
 
 {{< /details >}}
 
-このページでは、macOS（Apple SiliconおよびIntel x86-64）にGitLab Runnerをインストールする方法を説明します。
+AppleシリコンまたはIntel x86-64システムにmacOS用GitLab Runnerをインストールします。GitLab自体は、通常、ローカルまたはリモートのコンテナまたは仮想マシンで実行されます。
 
-{{< alert type="note" >}}
+## macOSサービスモード {#macos-service-modes}
 
-GitLab RunnerをインストールするmacOSユーザーは、通常、ローカルまたはリモートで実行されるコンテナまたは仮想マシンに[GitLabをインストール](https://docs.gitlab.com/install/install_methods/)します。
+macOSでは、GitLab Runnerはシステムレベルの`LaunchDaemon`ではなく、ユーザーモードの`LaunchAgent`として実行されます。これが唯一サポートされているモードです。
 
-{{< /alert >}}
+ユーザーモードでは、Runnerは次のようになります:
+
+- 現在の認証済みユーザーとして実行され、rootとしては実行されません。
+- そのユーザーがサインインしたときに開始し、サインアウトしたときに停止します。
+- ユーザーのキーチェーンとUIセッションにアクセスできます。これは、iOSシミュレーターを実行し、コード署名を実行するために必要です。
+- 設定を`~/.gitlab-runner/config.toml`に保存します。
+
+システムレベルの`LaunchDaemon`は、起動時にrootとして実行され、ユーザーセッションにアクセスできません。GitLab Runnerは、`LaunchDaemon`としての実行をサポートしていません。
+
+再起動後もRunnerを利用できるようにするには、macOSマシンで自動ログインをオンにしてください。
+
+## GitLab Runnerをインストールする {#install-gitlab-runner}
+
+Apple SiliconまたはIntel x86-64システムでCI/CDのジョブを実行するために、macOSにGitLab Runnerをインストールします。
+
+前提条件: 
+
+- ジョブを実行するユーザーアカウントとしてmacOSマシンにサインインしている必要があります。この手順ではSSHセッションを使用しないでください。ローカルGUIターミナルを使用してください。
+
+GitLab Runnerをインストールするには、次の手順に従います:
 
 1. ご使用のシステムに対応するバイナリをダウンロードします。
 
-   - Intelベースのシステムの場合は次のようにします。
+   - Intel (x86-64)の場合:
 
      ```shell
-     sudo curl --output /usr/local/bin/gitlab-runner "https://s3.dualstack.us-east-1.amazonaws.com/gitlab-runner-downloads/latest/binaries/gitlab-runner-darwin-amd64"
+     sudo curl --output /usr/local/bin/gitlab-runner \
+       "https://s3.dualstack.us-east-1.amazonaws.com/gitlab-runner-downloads/latest/binaries/gitlab-runner-darwin-amd64"
      ```
 
-   - Apple Siliconベースのシステムの場合は次のようにします。
+   - Apple Siliconの場合:
 
      ```shell
-     sudo curl --output /usr/local/bin/gitlab-runner "https://s3.dualstack.us-east-1.amazonaws.com/gitlab-runner-downloads/latest/binaries/gitlab-runner-darwin-arm64"
+     sudo curl --output /usr/local/bin/gitlab-runner \
+       "https://s3.dualstack.us-east-1.amazonaws.com/gitlab-runner-downloads/latest/binaries/gitlab-runner-darwin-arm64"
      ```
 
-   [Bleeding Edge - その他のタグ付きリリースをダウンロードする](bleeding-edge.md#download-any-other-tagged-release)の説明に従って、利用可能なすべてのバージョンのバイナリをダウンロードできます。
+   特定のタグ付きリリースのバイナリをダウンロードするには、[他のタグ付きリリースをダウンロード](bleeding-edge.md#download-any-other-tagged-release)を参照してください。
 
-1. 実行のための権限を付与します。
+1. バイナリを実行可能にします:
 
    ```shell
    sudo chmod +x /usr/local/bin/gitlab-runner
    ```
 
-1. GitLab Runnerアプリケーションを実行するユーザーアカウントで、次の手順に従います。
+1. [Runner設定を登録](../register/_index.md)します。iOSおよびmacOSのビルドには、[Shell executor](../executors/shell.md)を使用してください。セキュリティの詳細については、[Shell executorのセキュリティ](../security/_index.md#usage-of-shell-executor)を参照してください。
 
-   1. [Runner設定を登録](../register/_index.md)します。登録プロセスで[Shell executor](../executors/shell.md)を選択します。macOSでiOSアプリケーションまたはmacOSアプリケーションをビルドする場合、ジョブはホスト上で直接実行され、認証済みユーザーのIDを使用します。ジョブはコンテナ内で実行されません。このため、コンテナexecutorを使用する場合よりも安全性が低くなります。詳細については、[セキュリティ](../security/_index.md#usage-of-shell-executor)に関する考慮事項のドキュメントを参照してください。
+1. GitLab Runnerサービスをインストールして開始します:
 
-   1. ターミナルを開き、現在のユーザーに切り替えます。
-
-      ```shell
-      su - <username>
-      ```
-
-   1. GitLab Runnerをサービスとしてインストールして開始します。
-
-      ```shell
-      cd ~
-      gitlab-runner install
-      gitlab-runner start
-      ```
-
-   これらのコマンドの実行時に発生する可能性のあるエラーの解決方法について詳しくは、[トラブルシューティングのセクション](#macos-troubleshooting)を参照してください。
+   ```shell
+   cd ~
+   gitlab-runner install
+   gitlab-runner start
+   ```
 
 1. システムを再起動します。
 
-上記の手順に従った場合、GitLab Runnerの設定ファイル（`config.toml`）は`/Users/<username>/.gitlab-runner/`にあります。[Runner](../configuration/advanced-configuration.md)の設定の詳細について参照してください。
+`gitlab-runner install`コマンドは、`~/Library/LaunchAgents/gitlab-runner.plist`に`LaunchAgent` plistを作成し、`launchctl`に登録します。エラーが発生した場合は、[トラブルシューティング](#troubleshooting)を参照してください。
 
-詳細については、[用語集](../_index.md#glossary)を参照してください。
+## 設定ファイルの場所 {#configuration-file-locations}
 
-## 既知の問題 {#known-issues}
+| ファイル                 | パス                                             |
+|----------------------|--------------------------------------------------|
+| 設定        | `~/.gitlab-runner/config.toml`                   |
+| `LaunchAgent` plist  | `~/Library/LaunchAgents/gitlab-runner.plist`     |
+| 標準出力ログ  | `~/Library/Logs/gitlab-runner.out.log`           |
+| 標準エラーログ   | `~/Library/Logs/gitlab-runner.err.log`           |
 
-{{< alert type="note" >}}
-
-サービスは、現在のユーザーとしてログインしているターミナルウィンドウからインストールする必要があります。このようにインストールした場合にのみ、サービスを管理できます。
-
-{{< /alert >}}
-
-現在のユーザーとしてサインインするには、ターミナルでコマンド`su - <username>`を実行します。ユーザー名を取得するには、コマンド`ls /users`を実行します。
-
-macOSでサービスを動作させるための唯一の実証済みの方法は、ユーザーモードでサービスを実行することです。
-
-サービスはユーザーがログインしている場合にのみ実行されるため、macOSマシンで自動ログインを有効にする必要があります。
-
-サービスは`LaunchAgent`として起動されます。`LaunchAgents`を使用することでビルドはUIインタラクションを実行でき、iOSシミュレーターで実行およびテストできるようになります。
-
-macOSには`LaunchDaemons`（バックグラウンドで完全に実行されるサービス）もあることに注意してください。`LaunchDaemons`はシステムの起動時に実行されますが、`LaunchAgents`と同じUIインタラクションへのアクセス権限はありません。Runnerのサービスを`LaunchDaemon`として実行することもできますが、この動作モードはサポートされていません。
-
-`install`コマンドの実行後に`~/Library/LaunchAgents/gitlab-runner.plist`ファイルを検証することで、GitLab Runnerがサービス設定ファイルを作成したことを確認できます。
-
-Homebrewを使用して`git`をインストールした場合、以下を含む`/usr/local/etc/gitconfig`ファイルが追加されている可能性があります。
-
-```ini
-[credential]
-  helper = osxkeychain
-```
-
-これは、ユーザー認証情報をキーチェーンにキャッシュするようにGitに指示しますが、これが必要な動作ではない可能性があります。また、これが原因でフェッチがハングする可能性があります。次のコマンドを使用して、システムの`gitconfig`からこの行を削除できます。
-
-```shell
-git config --system --unset credential.helper
-```
-
-または、GitLabユーザーの`credential.helper`を無効にすることもできます。
-
-```shell
-git config --global --add credential.helper ''
-```
-
-次のコマンドを使用して、`credential.helper`の状態を確認できます。
-
-```shell
-git config credential.helper
-```
+設定オプションの詳細については、[高度な設定](../configuration/advanced-configuration.md)を参照してください。
 
 ## GitLab Runnerをアップグレードする {#upgrade-gitlab-runner}
+
+GitLab Runnerを新しいバージョンにアップグレードするには:
 
 1. サービスを停止します。
 
@@ -124,27 +101,29 @@ git config credential.helper
 
 1. バイナリをダウンロードして、GitLab Runner実行可能ファイルを置き換えます。
 
-   - Intelベースのシステムの場合は次のようにします。
+   - Intel (x86-64)の場合:
 
      ```shell
-     sudo curl -o /usr/local/bin/gitlab-runner "https://s3.dualstack.us-east-1.amazonaws.com/gitlab-runner-downloads/latest/binaries/gitlab-runner-darwin-amd64"
+     sudo curl -o /usr/local/bin/gitlab-runner \
+       "https://s3.dualstack.us-east-1.amazonaws.com/gitlab-runner-downloads/latest/binaries/gitlab-runner-darwin-amd64"
      ```
 
-   - Apple Siliconベースのシステムの場合は次のようにします。
+   - Apple Siliconの場合:
 
      ```shell
-     sudo curl -o /usr/local/bin/gitlab-runner "https://s3.dualstack.us-east-1.amazonaws.com/gitlab-runner-downloads/latest/binaries/gitlab-runner-darwin-arm64"
+     sudo curl -o /usr/local/bin/gitlab-runner \
+       "https://s3.dualstack.us-east-1.amazonaws.com/gitlab-runner-downloads/latest/binaries/gitlab-runner-darwin-arm64"
      ```
 
-   [Bleeding Edge - その他のタグ付きリリースをダウンロードする](bleeding-edge.md#download-any-other-tagged-release)の説明に従って、利用可能なすべてのバージョンのバイナリをダウンロードできます。
+   特定のタグ付きリリースのバイナリをダウンロードするには、[他のタグ付きリリースをダウンロード](bleeding-edge.md#download-any-other-tagged-release)を参照してください。
 
-1. 実行のための権限を付与します。
+1. バイナリを実行可能にします:
 
    ```shell
    sudo chmod +x /usr/local/bin/gitlab-runner
    ```
 
-1. サービスを開始します。
+1. サービスを開始します:
 
    ```shell
    gitlab-runner start
@@ -152,7 +131,7 @@ git config credential.helper
 
 ## サービスファイルをアップグレードする {#upgrade-the-service-file}
 
-`LaunchAgent`設定をアップグレードするには、サービスをアンインストールしてからインストールする必要があります。
+`LaunchAgent`の設定をアップグレードするには、サービスをアンインストールして再インストールします:
 
 ```shell
 gitlab-runner uninstall
@@ -160,11 +139,13 @@ gitlab-runner install
 gitlab-runner start
 ```
 
-## `codesign`をGitLab Runnerサービスで使用する {#using-codesign-with-the-gitlab-runner-service}
+## GitLab Runnerで`codesign`を使用する {#use-codesign-with-gitlab-runner}
 
-Homebrewを使用してmacOSに`gitlab-runner`をインストールしており、ビルドが`codesign`を呼び出すときに、ユーザーキーチェーンにアクセスできるように`<key>SessionCreate</key><true/>`を設定する必要がある場合があります。GitLabはHomebrewのformulaを保持しないため、公式バイナリを使用してGitLab Runnerをインストールする必要があります。
+HomebrewでGitLab Runnerをインストールし、ビルドが`codesign`を呼び出す場合、ユーザーキーチェーンにアクセスするために`<key>SessionCreate</key><true/>`を設定する必要があるかもしれません。
 
-次の例では、`gitlab`ユーザーとしてビルドを実行し、コード署名のためにそのユーザーがインストールした署名証明書へのアクセスを必要とします。
+> [!note] GitLabはHomebrewのフォーミュラを保守していません。公式バイナリを使用してGitLab Runnerをインストールしてください。
+
+以下の例では、Runnerは`gitlab`ユーザーとしてビルドを実行し、そのユーザーの署名証明書にアクセスする必要があります:
 
 ```xml
 <?xml version="1.0" encoding="UTF-8"?>
@@ -206,68 +187,43 @@ Homebrewを使用してmacOSに`gitlab-runner`をインストールしており�
 </plist>
 ```
 
-## macOSのトラブルシューティング {#macos-troubleshooting}
+## トラブルシューティング {#troubleshooting}
 
-以下のエラーは、macOSでのトラブルシューティングに関連しています。一般的なトラブルシューティングについては、[GitLab Runnerのトラブルシューティング](../faq/_index.md)を参照してください。
+macOSにGitLab Runnerをインストールする際に、以下のイシューに遭遇する可能性があります。
 
-### `killed: 9` {#killed-9}
+一般的なトラブルシューティングについては、[GitLab Runnerのトラブルシューティング](../faq/_index.md)を参照してください。
 
-Apple Siliconベースのシステムでは、`gitlab-runner install`、`gitlab-runner start`、または`gitlab-runner register`コマンドを実行するときにこのエラーが発生する可能性があります。
+### エラー: `killed: 9` {#error-killed-9}
 
-このエラーを解決するには、`~/Library/LaunchAgents/gitlab-runner.plist`の`StandardOutPath`と`StandardErrorPath`の値で指定されたディレクトリが書き込み可能であることを確認します。
+Apple Siliconでは、`gitlab-runner install`、`gitlab-runner start`、または`gitlab-runner register`コマンドを実行すると、このエラーが発生する可能性があります。
 
-次の例では、`/Users/USERNAME/Library/LaunchAgents/gitlab-runner.plist`ファイルが編集されており、ログファイル用に新しい書き込み可能なディレクトリ`gitlab-runner-log`が含まれています。
+このエラーを解決するには、`~/Library/LaunchAgents/gitlab-runner.plist`にある`StandardOutPath`と`StandardErrorPath`のディレクトリが存在し、書き込み可能であることを確認してください。例: 
 
 ```xml
- <key>StandardErrorPath</key>
-  <string>/Users/USERNAME/gitlab-runner-log/gitlab-runner.err.log</string>
- <key>StandardOutPath</key>
-  <string>/Users/USERNAME/gitlab-runner-log/gitlab-runner.out.log</string>
-</dict>
-
+<key>StandardErrorPath</key>
+<string>/Users/<username>/gitlab-runner-log/gitlab-runner.err.log</string>
+<key>StandardOutPath</key>
+<string>/Users/<username>/gitlab-runner-log/gitlab-runner.out.log</string>
 ```
 
-### エラー: `"launchctl" failed: exit status 112, Could not find domain for` {#error-launchctl-failed-exit-status-112-could-not-find-domain-for}
+### エラー: `"launchctl" failed: Could not find domain for` {#error-launchctl-failed-could-not-find-domain-for}
 
-このメッセージは、macOSにGitLab Runnerをインストールしようとしたときに表示される場合があります。SSH接続ではなく、GUIターミナルアプリケーションからGitLab Runnerサービスを管理していることを確認してください。
+このエラーは、ローカルGUIターミナルの代わりにSSH経由でGitLab Runnerサービスを管理するときに発生します。
 
-### メッセージ: `Failed to authorize rights (0x1) with status: -60007.` {#message-failed-to-authorize-rights-0x1-with-status--60007}
+このエラーを解決するには、macOSマシンでターミナルアプリケーションを直接開き、そこから`install`と`start`コマンドを実行してください。
 
-macOSを使用しているときにGitLab Runnerが上記のメッセージでブロックされた場合、この状況が発生する原因は2つあります。
+### エラー: `Failed to authorize rights (0x1) with status: -60007` {#error-failed-to-authorize-rights-0x1-with-status--60007}
 
-1. ユーザーがUIインタラクションを実行できることを確認します。
+このエラーには2つの原因が考えられます。
 
-   ```shell
-   DevToolsSecurity -enable
-   sudo security authorizationdb remove system.privilege.taskport is-developer
-   ```
+あなたのユーザーアカウントには開発者ツールへのアクセス権がありません。アクセスを許可するには:
 
-   1番目のコマンドは、ユーザーのデベロッパーツールへのアクセスを有効にします。2番目のコマンドは、デベロッパーグループのメンバーであるユーザーがUIインタラクションを実行できるようにします（iOSシミュレーターの実行など）。
+```shell
+DevToolsSecurity -enable
+sudo security authorizationdb remove system.privilege.taskport is-developer
+```
 
-1. GitLab Runnerサービスが`SessionCreate = true`を使用していないことを確認します。以前は、GitLab Runnerをサービスとして実行するときに`SessionCreate`を使用して`LaunchAgents`を作成していました。その時点（**Mavericks**）では、これがコード署名を機能させるための唯一の解決策でした。これは最近、**OS X El Capitan**で変更されました。OS X El Capitanでは、この動作を変更する多くの新しいセキュリティ機能が導入されました。
-
-   `SessionCreate`。ただしアップグレードの場合は、`LaunchAgent`スクリプトを手動で再インストールする必要があります。
-
-   ```shell
-   gitlab-runner uninstall
-   gitlab-runner install
-   gitlab-runner start
-   ```
-
-   これで、`~/Library/LaunchAgents/gitlab-runner.plist`で`SessionCreate`が`false`に設定されていることを検証できます。
-
-### ジョブエラー: `Failed to connect to path port 3000: Operation timed out` {#job-error-failed-to-connect-to-path-port-3000-operation-timed-out}
-
-ジョブの1つがこのエラーで失敗した場合は、RunnerがGitLabインスタンスに接続できることを確認してください。接続は、次のような原因によってブロックされる可能性があります。
-
-- ファイアウォール
-- プロキシ
-- 権限
-- ルーティング設定
-
-### エラー: `gitlab-runner start`コマンドで`FATAL: Failed to start gitlab-runner: exit status 134` {#error-fatal-failed-to-start-gitlab-runner-exit-status-134-on-gitlab-runner-start-command}
-
-このエラーは、GitLab Runnerサービスが正しくインストールされていないことを示しています。このエラーを解決するには、次のコマンドを実行します。
+または、`LaunchAgent` plistの`SessionCreate`が`true`に設定されています。このイシューを修正するには、サービスを再インストールしてください:
 
 ```shell
 gitlab-runner uninstall
@@ -275,11 +231,29 @@ gitlab-runner install
 gitlab-runner start
 ```
 
-エラーが解決しない場合は、グラフィカルログインを実行します。グラフィカルログインは、サービスの起動に必要な`LaunchAgent`をブートストラップします。詳細については、[既知の問題](osx.md#known-issues)を参照してください。
+`~/Library/LaunchAgents/gitlab-runner.plist`の`SessionCreate`が`false`に設定されていることを確認してください。
 
-AWSでホストされているmacOSインスタンスは、インスタンスのGUIに接続するために[追加の手順](https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/connect-to-mac-instance.html)を実行する必要があります。`ssh -L`オプションを使用してSSHポート転送を有効にし、`vnc`などのリモートデスクトップクライアントがリモートインスタンスに接続できるようにします。また、AWSでホストされているmacOSインスタンスの`/private/etc/ssh/sshd_config`で`AllowTcpForwarding yes`を設定する必要があります。インスタンスを再起動して、`sshd`設定への変更を適用します。エラーを解決するため、GUIにサインインした後、GUIのターミナルからGitLab Runnerのトラブルシューティングの手順を繰り返し行います。
+### エラー: `Failed to connect to path port 3000: Operation timed out` {#error-failed-to-connect-to-path-port-3000-operation-timed-out}
 
-### エラー: `"launchctl" failed with stderr: Load failed: 5: Input/output error` {#error-launchctl-failed-with-stderr-load-failed-5-inputoutput-error}
+RunnerがあなたのGitLabインスタンスに到達できません。接続をブロックしている可能性のあるファイアウォール、プロキシ、ルーティング設定、または権限のイシューを確認してください。
+
+### エラー: `FATAL: Failed to start gitlab-runner: exit status 134` {#error-fatal-failed-to-start-gitlab-runner-exit-status-134}
+
+このエラーは、GitLab Runnerサービスが正しくインストールされていないことを示しています。
+
+このエラーを解決するには、サービスを再インストールしてください:
+
+```shell
+gitlab-runner uninstall
+gitlab-runner install
+gitlab-runner start
+```
+
+エラーが解決しない場合は、SSHを使用する代わりにmacOS GUIデスクトップにサインインし、そこからターミナルでコマンドを実行してください。`LaunchAgent`は、ブートストラップのためにグラフィカルなログインセッションを必要とします。
+
+AWS上のmacOSインスタンスの場合、GUIに接続するために[AWSのドキュメント](https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/connect-to-mac-instance.html)に従い、そのセッションのターミナルから再試行してください。
+
+### エラー: `launchctl failed: Load failed: 5: Input/output error` {#error-launchctl-failed-load-failed-5-inputoutput-error}
 
 `gitlab-runner start`コマンドの実行時にこのエラーが発生した場合は、まず、Runnerがすでに実行中かどうかを確認してください:
 
@@ -287,44 +261,58 @@ AWSでホストされているmacOSインスタンスは、インスタンスの
 gitlab-runner status
 ```
 
-Runnerがすでに実行中の場合は、再度開始する必要はありません。実行されておらず、それでもこのエラーが発生する場合は、`~/Library/LaunchAgents/gitlab-runner.plist`の値`StandardOutPath`と`StandardErrorPath`で指定されたディレクトリが存在することを確認してください:
-
-```xml
-<key>StandardOutPath</key>
-<string>/usr/local/var/log/gitlab-runner.out.log</string>
-<key>StandardErrorPath</key>
-<string>/usr/local/var/log/gitlab-runner.err.log</string>
-```
-
-ディレクトリが存在しない場合はディレクトリを作成し、それらに対する読み取りおよび書き込みを行うための適切な権限がRunnerサービスユーザーにあることを確認します。次に、Runnerを起動します:
+Runnerが実行されていない場合は、`~/Library/LaunchAgents/gitlab-runner.plist`にある`StandardOutPath`と`StandardErrorPath`のディレクトリが存在し、Runnerのユーザーアカウントがそれらへの読み取り/書き込みアクセス権を持っていることを確認してください。次に、Runnerを起動します:
 
 ```shell
 gitlab-runner start
 ```
 
-### エラー: `Error on fetching TLS Data from API response... error  error=couldn't build CA Chain` {#error-error-on-fetching-tls-data-from-api-response-error--errorcouldnt-build-ca-chain}
+### エラー: `couldn't build CA Chain` {#error-couldnt-build-ca-chain}
 
-GitLab Runner v15.5.0以降にアップグレードすると、次のエラーが発生することがあります。
+このエラーは、GitLab Runner v15.5.0にアップグレードした後に発生する可能性があります。完全なエラーメッセージは次のとおりです:
 
 ```plaintext
-Certificate doesn't provide parent URL: exiting the loop  Issuer=Baltimore CyberTrust Root IssuerCertURL=[] Serial=33554617 Subject=Baltimore CyberTrust Root context=certificate-chain-build
-Verifying last certificate to find the final root certificate  Issuer=Baltimore CyberTrust Root IssuerCertURL=[] Serial=33554617 Subject=Baltimore CyberTrust Root context=certificate-chain-build
-ERROR: Error on fetching TLS Data from API response... error  error=couldn't build CA Chain: error while fetching certificates from TLS ConnectionState: error while fetching certificates into the CA Chain: couldn't resolve certificates chain from the leaf certificate: error while resolving certificates chain with verification: error while verifying last certificate from the chain: x509: “Baltimore CyberTrust Root” certificate is not permitted for this usage runner=x7kDEc9Q
+ERROR: Error on fetching TLS Data from API response... error  error=couldn't build CA Chain:
+error while fetching certificates from TLS ConnectionState: error while fetching certificates
+into the CA Chain: couldn't resolve certificates chain from the leaf certificate: error while
+resolving certificates chain with verification: error while verifying last certificate from
+the chain: x509: "Baltimore CyberTrust Root" certificate is not permitted for this usage
+runner=x7kDEc9Q
 ```
 
-このエラーが発生した場合は、次の操作を行う必要があります。
+このエラーを解決するには:
 
 1. GitLab Runner v15.5.1以降にアップグレードします。
-1. [`[runners.feature_flags]`設定](../configuration/feature-flags.md#enable-feature-flag-in-runner-configuration)で`FF_RESOLVE_FULL_TLS_CHAIN`を`false`に設定します。下記は例です: 
+1. アップグレードできない場合は、[`[runners.feature_flags]`の設定](../configuration/feature-flags.md#enable-feature-flag-in-runner-configuration)で`FF_RESOLVE_FULL_TLS_CHAIN`を`false`に設定します:
 
-```toml
-[[runners]]
-  name = "example-runner"
-  url = "https://gitlab.com/"
-  token = "TOKEN"
-  executor = "docker"
-  [runners.feature_flags]
-    FF_RESOLVE_FULL_TLS_CHAIN = false
+   ```toml
+   [[runners]]
+     name = "example-runner"
+     url = "https://gitlab.com/"
+     token = "TOKEN"
+     executor = "docker"
+     [runners.feature_flags]
+       FF_RESOLVE_FULL_TLS_CHAIN = false
+   ```
+
+### Homebrew Git認証情報ヘルパーによりフェッチがハングする {#homebrew-git-credential-helper-causes-fetches-to-hang}
+
+HomebrewがGitをインストールした場合、`/usr/local/etc/gitconfig`に`credential.helper = osxkeychain`エントリが追加されている可能性があります。これはmacOSキーチェーンに認証情報をキャッシュし、`git fetch`がハングする原因となることがあります。
+
+認証情報ヘルパーをシステム全体から削除するには:
+
+```shell
+git config --system --unset credential.helper
 ```
 
-この機能フラグを無効にすると、SHA-1署名またはその他の非推奨のルート証明書署名を使用するHTTPSエンドポイントのTLS接続の問題を修正できる場合があります。
+GitLab Runnerユーザーのみに無効にするには:
+
+```shell
+git config --global --add credential.helper ''
+```
+
+現在の設定を確認するには:
+
+```shell
+git config credential.helper
+```
