@@ -1,7 +1,7 @@
 ---
 stage: Verify
 group: Runner Core
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
 title: executor
 ---
 
@@ -12,26 +12,29 @@ title: executor
 
 {{< /details >}}
 
-GitLab Runnerはさまざまなexecutorを実装しています。これらのexecutorは、さまざまな環境でビルドを実行するために使用できます。
+GitLab Runnerはさまざまなexecutorを実装しています。これらのexecutorは、さまざまな環境でビルドを実行するために使用できます。以下のexecutorは、活発に機能開発が行われています:
 
-どのexecutorを選択すればよいかわからない場合は、[executorを選択する](#selecting-the-executor)を参照してください。
+- [Kubernetes](kubernetes/_index.md)
+- [Docker](docker.md)
+- [Docker Autoscaler](docker_autoscaler.md)
+- [インスタンス](instance.md)
+
+> [!note]一部の機能では、Runnerが[fleeting](../fleet_scaling/fleeting.md)を使用する必要があります。Docker Autoscalerとインスタンスのexecutorは、fleetingを使用します。GitLab Runnerの全機能を活用するには、これらのexecutorのいずれかに移行する必要があります。
+
+どのexecutorを選択すべきか不明な場合は、[selecting the executor](#selecting-the-executor)を参照してください。
 
 各executorでサポートされている機能の詳細については、[互換性チャート](#compatibility-chart)を参照してください。
 
-GitLab Runnerは次のexecutorを提供します。
+これらのexecutorは、活発な機能開発は行われていません。これらは重要なセキュリティアップデートは受け取りますが、新機能は受け取りません。
 
 - [SSH](ssh.md)
 - [Shell](shell.md)
 - [Parallels](parallels.md)
 - [VirtualBox](virtualbox.md)
-- [Docker](docker.md)
-- [Docker Autoscaler](docker_autoscaler.md)
 - [Docker Machine（オートスケーリング）](docker_machine.md)
-- [Kubernetes](kubernetes/_index.md)
-- [インスタンス](instance.md)
 - [カスタム](custom.md)
 
-これらのexecutorはロックされており、新規のexecutorの開発や受け入れは行っていません。詳細については、[新しいexecutorのコントリビュート](https://gitlab.com/gitlab-org/gitlab-runner/blob/main/CONTRIBUTING.md#contributing-new-executors)を参照してください。
+これらのexecutorはロックされており、新規のexecutorの開発や受け入れは行っていません。詳細については、[contributing new executors](https://gitlab.com/gitlab-org/gitlab-runner/blob/main/CONTRIBUTING.md#contributing-new-executors)を参照してください。
 
 ## Docker以外のexecutorの前提条件 {#prerequisites-for-non-docker-executors}
 
@@ -41,10 +44,10 @@ GitLab Runnerは次のexecutorを提供します。
 
 `git lfs install`を使用して、GitLab Runnerコマンドを実行するユーザーに対してGit LFSを初期化してください。システム全体でGit LFSを初期化するには、`git lfs install --system`を使用します。
 
-GitLabインスタンスとのGitインタラクションを認証するため、GitLab Runnerでは[`CI_JOB_TOKEN`](https://docs.gitlab.com/ci/jobs/ci_job_token/)を使用します。[FF_GIT_URLS_WITHOUT_TOKENS](../configuration/feature-flags.md)の設定によっては、Git認証情報のヘルパー（[Git認証情報マネージャー](https://github.com/git-ecosystem/git-credential-manager)など）がインストールされていて、認証情報をキャッシュに入れるように設定されている場合、最後に使用された認証情報がそのヘルパーのキャッシュに入れられることがあります。
+GitLabインスタンスとのGitインタラクションを認証するため、GitLab Runnerでは[`CI_JOB_TOKEN`](https://docs.gitlab.com/ci/jobs/ci_job_token/)を使用します。[`FF_GIT_URLS_WITHOUT_TOKENS`](../configuration/feature-flags.md)の設定によっては、事前にインストールされたGit認証情報ヘルパー（たとえば、[Git credential manager](https://github.com/git-ecosystem/git-credential-manager)など）に、最後に使用された認証情報がキャッシュされている場合があります。これは、そのようなヘルパーがインストールされ、認証情報をキャッシュするように設定されている場合に限ります:
 
-- [FF_GIT_URLS_WITHOUT_TOKENS](../configuration/feature-flags.md)が`false`なら、最後に使用された[`CI_JOB_TOKEN`](https://docs.gitlab.com/ci/jobs/ci_job_token/)が、インストール済みのGit認証情報ヘルパーに保存されます。
-- [FF_GIT_URLS_WITHOUT_TOKENS](../configuration/feature-flags.md)が`true`なら、[`CI_JOB_TOKEN`](https://docs.gitlab.com/ci/jobs/ci_job_token/)は、インストール済みのGit認証情報ヘルパーに保存されず、そのキャッシュに入れられることもありません。
+- [`FF_GIT_URLS_WITHOUT_TOKENS`](../configuration/feature-flags.md)が`false`の場合、最後に使用された[`CI_JOB_TOKEN`](https://docs.gitlab.com/ci/jobs/ci_job_token/)は、事前にインストールされたGit認証情報ヘルパーに保存されます。
+- [`FF_GIT_URLS_WITHOUT_TOKENS`](../configuration/feature-flags.md)が`true`の場合、[`CI_JOB_TOKEN`](https://docs.gitlab.com/ci/jobs/ci_job_token/)は、事前にインストールされたGit認証情報ヘルパーに保存またはキャッシュされることはありません。
 
 ## executorを選択する {#selecting-the-executor}
 
@@ -87,11 +90,7 @@ Docker executorは、コンテナを介してクリーンなビルド環境を�
 
 ### Docker Machine Executor（非推奨） {#docker-machine-executor-deprecated}
 
-{{< alert type="warning" >}}
-
-この機能はGitLab 17.5で[非推奨](https://gitlab.com/gitlab-org/gitlab/-/issues/498268)になりました。20.0で削除される予定です。代わりに[GitLab Runner Autoscaler](../runner_autoscale/_index.md)を使用してください。
-
-{{< /alert >}}
+> [!warning]この機能はGitLab 17.5で[非推奨](https://gitlab.com/gitlab-org/gitlab/-/issues/498268)になり、20.0での削除が予定されています。代わりに[GitLab Runner Autoscaler](../runner_autoscale/_index.md)を使用してください。
 
 Docker Machine Executorは、オートスケーリングに対応しているDocker executorの特別なバージョンです。標準的なDocker executorと同様に動作しますが、Docker Machineによってオンデマンドで作成されたビルドホストを使用します。この機能により、このexecutorはAWS EC2などのクラウド環境で特に効果的であり、さまざまなワークロードに対して優れた分離性とスケーラビリティを提供します。
 
@@ -125,43 +124,43 @@ SSH executorは完全性を期すために追加されましたが、サポー�
 
 ## 互換性チャート {#compatibility-chart}
 
-各種executorでサポートされている機能を以下に示します。
+各種executorでサポートされている機能を以下に示します:
 
-| executor                                     | SSH            | Shell          | VirtualBox     | Parallels      | Docker  | Docker Autoscaler | インスタンス       | Kubernetes | カスタム                                                       |
-|:---------------------------------------------|:--------------:|:--------------:|:--------------:|:--------------:|:-------:|:-----------------:|:--------------:| :---------:| :-----------------------------------------------------------:|
-| セキュア変数                             | ✓              | ✓              | ✓              | ✓              | ✓       | ✓                 | ✓              | ✓          | ✓                                                           |
-| `.gitlab-ci.yml`: イメージ                      | ✗              | ✗              | ✓（1）          | ✓（1）          | ✓       | ✓                 | ✗              | ✓          | ✓（[`$CUSTOM_ENV_CI_JOB_IMAGE`](custom.md#stages)を使用） |
-| `.gitlab-ci.yml`: サービス                   | ✗              | ✗              | ✗              | ✗              | ✓       | ✓                 | ✗              | ✓          | ✓      |
-| `.gitlab-ci.yml`: キャッシュ                      | ✓              | ✓              | ✓              | ✓              | ✓       | ✓                 | ✓              | ✓          | ✓      |
-| `.gitlab-ci.yml`: アーティファクト                  | ✓              | ✓              | ✓              | ✓              | ✓       | ✓                 | ✓              | ✓          | ✓      |
-| ステージ間のアーティファクトの受け渡し             | ✓              | ✓              | ✓              | ✓              | ✓       | ✓                 | ✓              | ✓          | ✓      |
-| GitLabコンテナレジストリのプライベートイメージを使用する | 該当なし | 該当なし | 該当なし | 該当なし | ✓       | ✓                 | 該当なし | ✓          | 該当なし |
-| インタラクティブWebターミナル                     | ✗              | ✓（UNIX）       | ✗              | ✗              | ✓       | ✗                 | ✗              | ✓          | ✗              |
+| executor                                     |      SSH       |     Shell      |   VirtualBox   |   Parallels    | Docker | Docker Autoscaler |    インスタンス    | Kubernetes |                           カスタム                            |
+| :------------------------------------------- | :------------: | :------------: | :------------: | :------------: | :----: | :---------------: | :------------: | :--------: | :---------------------------------------------------------: |
+| セキュアな変数                             |       ✓        |       ✓        |       ✓        |       ✓        |   ✓    |         ✓         |       ✓        |     ✓      |                              ✓                              |
+| `.gitlab-ci.yml`: イメージ                      |       ✗        |       ✗        |     ✓（1）      |     ✓（1）      |   ✓    |         ✓         |       ✗        |     ✓      | ✓（[`$CUSTOM_ENV_CI_JOB_IMAGE`](custom.md#stages)を使用） |
+| `.gitlab-ci.yml`: サービス                   |       ✗        |       ✗        |       ✗        |       ✗        |   ✓    |         ✓         |       ✗        |     ✓      |                              ✓                              |
+| `.gitlab-ci.yml`: キャッシュ                      |       ✓        |       ✓        |       ✓        |       ✓        |   ✓    |         ✓         |       ✓        |     ✓      |                              ✓                              |
+| `.gitlab-ci.yml`: アーティファクト                  |       ✓        |       ✓        |       ✓        |       ✓        |   ✓    |         ✓         |       ✓        |     ✓      |                              ✓                              |
+| ステージ間のアーティファクトの受け渡し             |       ✓        |       ✓        |       ✓        |       ✓        |   ✓    |         ✓         |       ✓        |     ✓      |                              ✓                              |
+| GitLabコンテナレジストリのプライベートイメージを使用する | 該当なし | 該当なし | 該当なし | 該当なし |   ✓    |         ✓         | 該当なし |     ✓      |                       該当なし                        |
+| インタラクティブWeb端末                     |       ✗        |       ✓        |       ✗        |       ✗        |   ✓    |         ✗         |       ✗        |     ✓      |                              ✗                              |
 
 1. GitLab Runner 14.2でサポートが[追加](https://gitlab.com/gitlab-org/gitlab-runner/-/merge_requests/1257)されました。詳細については、[ベースVMイメージの上書き](../configuration/advanced-configuration.md#overriding-the-base-vm-image)セクションを参照してください。
 
-各種Shellでサポートされているシステムを以下に示します。
+各種Shellでサポートされているシステムを以下に示します:
 
-| Shell  | Bash        | PowerShell Desktop | PowerShell Core | Windows Batch（非推奨） |
-|:-------:|:-----------:|:------------------:|:---------------:|:--------------------------:|
-| Windows | ✗（4）       | ✓（3）              | ✓               | ✓（2）                      |
-| Linux   | ✓（1）       | ✗                  | ✓               | ✗                          |
-| macOS   | ✓（1）       | ✗                  | ✓               | ✗                          |
-| FreeBSD | ✓（1）       | ✗                  | ✗               | ✗                          |
+| Shell  | Bash  | PowerShell Desktop | PowerShell Core | Windows Batch（非推奨） |
+| :-----: | :---: | :----------------: | :-------------: | :------------------------: |
+| Windows | ✗（4） |       ✓（3）        |        ✓        |           ✓（2）            |
+| Linux   | ✓（1） |         ✗          |        ✓        |             ✗              |
+| macOS   | ✓（1） |         ✗          |        ✓        |             ✗              |
+| FreeBSD | ✓（1） |         ✗          |        ✗        |             ✗              |
 
 1. デフォルトのShell。
 1. 非推奨。[`shell`](../configuration/advanced-configuration.md#the-runners-section)が指定されていない場合のデフォルトのShell。
 1. 新しいRunnerの登録時のデフォルトのShell。
 1. WindowsのBash Shellはサポートされていません。
 
-各種ShellによりサポートされているインタラクティブWebターミナルのシステムを以下に示します。
+各種ShellによりサポートされているインタラクティブWeb端末のシステムを以下に示します:
 
-| Shell  | Bash        | PowerShell Desktop    | PowerShell Core    | Windows Batch（非推奨） |
-|:-------:|:-----------:|:---------------------:|:------------------:|:--------------------------:|
-| Windows | ✗           | ✗                     | ✗                  | ✗                          |
-| Linux   | ✓           | ✗                     | ✗                  | ✗                          |
-| macOS   | ✓           | ✗                     | ✗                  | ✗                          |
-| FreeBSD | ✓           | ✗                     | ✗                  | ✗                          |
+| Shell  | Bash | PowerShell Desktop | PowerShell Core | Windows Batch（非推奨） |
+| :-----: | :--: | :----------------: | :-------------: | :------------------------: |
+| Windows |  ✗   |         ✓          |        ✓        |             ✗              |
+| Linux   |  ✓   |         ✗          |        ✓        |             ✗              |
+| macOS   |  ✓   |         ✗          |        ✓        |             ✗              |
+| FreeBSD |  ✓   |         ✗          |        ✗        |             ✗              |
 
 ```mermaid
 flowchart LR
