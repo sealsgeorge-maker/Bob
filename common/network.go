@@ -89,6 +89,13 @@ const (
 	// all Rails instances yet, we map it to RunnerSystemFailure below for backward compatibility.
 	RunnerExternalDependencyFailure spec.JobFailureReason = "runner_external_dependency_failure"
 
+	// RunnerInterrupted indicates that the runner process was told to stop by an external actor
+	// while a job was running, e.g. an admin sending SIGTERM/SIGINT/SIGQUIT, the OS shutting down,
+	// or a container orchestrator / autoscaler reclaiming the host. The runner itself is not broken
+	// and the job is not at fault. When this failure reason is not supported by Rails, the mapper
+	// falls through to UnknownFailure.
+	RunnerInterrupted spec.JobFailureReason = "runner_interrupted"
+
 	// When defining new job failure reasons, consider if its meaning is
 	// extracted from the scope of already existing one. If yes - update
 	// the failureReasonsCompatibilityMap variable below.
@@ -109,6 +116,7 @@ var (
 		UnknownFailure,
 		ConfigurationError,
 		RunnerExternalDependencyFailure,
+		RunnerInterrupted,
 		JobCanceled,
 	}
 
