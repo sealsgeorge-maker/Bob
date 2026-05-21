@@ -1,7 +1,7 @@
 ---
 stage: Verify
 group: Runner Core
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
 title: 高度な設定
 ---
 
@@ -12,13 +12,13 @@ title: 高度な設定
 
 {{< /details >}}
 
-GitLab Runnerと個別に登録されたRunnerの動作を変更するには、`config.toml`ファイルを修正します。
+GitLab Runnerと個別に登録済みのRunnerの動作を変更するには、`config.toml`ファイルを修正します。
 
-`config.toml`ファイルは次の場所にあります。
+`config.toml`ファイルは次の場所にあります:
 
 - GitLab Runnerがrootとして実行される場合、\*nixシステムでは`/etc/gitlab-runner/`にあります。このディレクトリは、サービス設定のパスでもあります。
 - GitLab Runnerが非rootユーザーとして実行される場合、\*nixシステムでは`~/.gitlab-runner/`にあります。
-- その他のシステムの`./`。
+- その他のシステムの`./`にあります。
 
 ほとんどのオプションでは、オプションを変更した場合にGitLab Runnerを再起動する必要はありません。これには、`[[runners]]`セクションのパラメータと`listen_address`を除くグローバルセクションのほとんどのパラメータが含まれます。Runnerがすでに登録されている場合は、再度登録する必要はありません。
 
@@ -34,7 +34,7 @@ GitLab Runnerは、設定の変更を3秒ごとに確認し、必要に応じて
 
 設定検証は、`config.toml`ファイルの構造をチェックするプロセスです。設定バリデーターからの出力は、`info`レベルのメッセージのみを示します。
 
-設定検証プロセスは、情報提供のみを目的としています。この出力から、Runner設定に関する潜在的な問題を特定できます。設定検証では、起こり得るすべての問題を検出できるとは限りません。また、メッセージがないからといって、`config.toml`ファイルに欠陥がないことが保証されるわけではありません。
+設定検証プロセスは、情報提供のみを目的としています。この出力から、Runner設定に関する潜在的な問題を特定できます。ただし、設定検証では、起こり得るすべての問題を検出できるとは限りません。また、メッセージがないからといって、`config.toml`ファイルに欠陥がないことが保証されるわけではありません。
 
 ## グローバルセクション {#the-global-section}
 
@@ -42,7 +42,7 @@ GitLab Runnerは、設定の変更を3秒ごとに確認し、必要に応じて
 
 | 設定              | 説明 |
 |----------------------|-------------|
-| `concurrent`         | 登録されているすべてのRunnerで同時に実行できるジョブ数を制限します。各`[[runners]]`セクションで独自の制限を定義できますが、この値はそれらのすべての値を合計した最大値を設定します。たとえば、値が`10`の場合、同時に実行できるジョブは最大10個までとなります。`0`は禁止されています。この値を使用すると、Runnerプロセスは重大なエラーで終了します。[Docker Machine executor](autoscale.md#limit-the-number-of-vms-created-by-the-docker-machine-executor)、[インスタンスexecutor](../executors/instance.md)、[Docker Autoscaler executor](../executors/docker_autoscaler.md#example-aws-autoscaling-for-1-job-per-instance)、[`runners.custom_build_dir`設定](#the-runnerscustom_build_dir-section)でこの設定がどのように機能するかをご確認ください。 |
+| `concurrent`         | すべての登録済みのRunnerで同時に実行できるジョブ数を制限します。各`[[runners]]`セクションで独自の制限を定義できますが、この値はそれらのすべての値を合計した最大値を設定します。たとえば、値が`10`の場合、同時に実行できるジョブは最大10個までとなります。`0`は禁止されています。この値を使用すると、Runnerプロセスは重大なエラーで終了します。[Docker Machine executor](autoscale.md#limit-the-number-of-vms-created-by-the-docker-machine-executor)、[インスタンスexecutor](../executors/instance.md)、[Docker Autoscaler executor](../executors/docker_autoscaler.md#example-aws-autoscaling-for-1-job-per-instance)、[`runners.custom_build_dir`設定](#the-runnerscustom_build_dir-section)でこの設定がどのように機能するかをご確認ください。 |
 | `log_level`          | ログレベルを定義します。オプションには、`debug`、`info`、`warn`、`error`、`fatal`、`panic`があります。この設定は、コマンドライン引数の`--debug`、`-l`、または`--log-level`で設定されるレベルよりも優先度が低くなります。 |
 | `log_format`         | ログ形式を指定します。オプションには、`runner`、`text`、`json`があります。この設定は、コマンドライン引数の`--log-format`で設定される形式よりも優先度が低くなります。デフォルト値は`runner`で、色分けのためのANSIエスケープコードが含まれています。 |
 | `check_interval`     | Runnerが新しいジョブを確認する間隔を秒単位で定義します。デフォルト値は`3`です。`0`以下に設定すると、デフォルト値が使用されます。 |
@@ -53,48 +53,46 @@ GitLab Runnerは、設定の変更を3秒ごとに確認し、必要に応じて
 
 ### 設定の警告 {#configuration-warnings}
 
-#### ロングポーリングのイシュー {#long-polling-issues}
+#### ロングポーリングの問題 {#long-polling-issues}
 
-GitLab Runnerは、GitLabのロングポーリングがGitLab Workhorseを介してオンになっている場合、いくつかの設定シナリオでロングポーリングのイシューが発生する可能性があります。これらは、設定に応じて、パフォーマンスのボトルネックから重大な処理遅延まで多岐にわたります。GitLab Runnerのワーカーは、長時間（GitLab Workhorseの設定である`-apiCiLongPollingDuration`（デフォルトは50秒）と一致）ロングポーリングリクエストで停止し、他のジョブが迅速に処理されるのを妨げる可能性があります。
+GitLab Runnerは、GitLab Workhorseを通じてロングポーリングが有効になっている場合、いくつかの設定パターンでロングポーリングに関する問題が発生することがあります。これらの問題は、設定内容によってはパフォーマンスのボトルネックから深刻な処理遅延までさまざまです。特に、GitLab Runnerワーカーがロングポーリングのリクエストに長時間（GitLab Workhorseの設定`-apiCiLongPollingDuration`に従い、デフォルトでは50秒）固まってしまい、他のジョブがすぐに処理されないことがあります。
 
-このイシューは、GitLab Workhorseの`-apiCiLongPollingDuration`設定によって制御されるGitLab CI/CDのロングポーリング機能に関連しています。オンにすると、ジョブリクエストは、ジョブが利用可能になるのを待機している間、設定された時間までブロックされる可能性があります。
+この問題は、GitLab CI/CDのロングポーリング機能に関連しています。この機能はGitLab Workhorse の設定`-apiCiLongPollingDuration`によって制御されています。有効にすると、ジョブが利用可能になるのを待つ間、ジョブリクエストが設定された時間までブロックされることがあります。
 
-デフォルトのGitLab Workhorseのロングポーリングの設定値は50秒です（最近のGitLabバージョンではデフォルトでオンになっています）。
+GitLab Workhorseのロングポーリング設定値のデフォルトは50秒で、最近のGitLabバージョンではこの機能が標準で有効になっています。
 
 次に、設定例をいくつか示します:
 
-- Omnibus：`gitlab_workhorse['api_ci_long_polling_duration'] = "50s"` in `/etc/gitlab/gitlab.rb`
-- Helmチャート: `gitlab.webservice.workhorse.extraArgs`設定を使用
-- CLI：`gitlab-workhorse -apiCiLongPollingDuration 50s`
+- Omnibus: `/etc/gitlab/gitlab.rb`内の`gitlab_workhorse['api_ci_long_polling_duration'] = "50s"`を設定する
+- Helmチャート: `gitlab.webservice.workhorse.extraArgs`設定を使用する
+- CLI: `gitlab-workhorse -apiCiLongPollingDuration 50s`を使用する
 
 詳細については、以下を参照してください: 
 
 - [Runnerのロングポーリング](https://docs.gitlab.com/ci/runners/long_polling/)
-- [Workhorse](https://docs.gitlab.com/development/workhorse/configuration/)の設定
+- [[Workhorse](https://docs.gitlab.com/development/workhorse/configuration/)の設定](https://docs.gitlab.com/development/workhorse/configuration/)
 
-**Symptoms:**
+兆候:
 
 - 一部のプロジェクトからのジョブは、開始前に遅延が発生します（時間は、GitLabインスタンスのロングポーリングのタイムアウトと一致します）。
-- 他のプロジェクトからのジョブはすぐに実行されます
-- Runnerログの警告メッセージ：`CONFIGURATION: Long polling issues detected`
+- 他のプロジェクトからのジョブはすぐに実行されます。
+- Runnerログの警告メッセージは次の通りです: `CONFIGURATION: Long polling issues detected`
 
-**Common problematic scenarios:**
+一般的に問題となるケース:
 
-- ワーカーのスターベーションボトルネック: `concurrent`設定がRunnerの数よりも少ない（重大なボトルネック）
-- リクエストのボトルネック: `request_concurrency=1`のRunnerは、ロングポーリング中にジョブの遅延を引き起こします
-- ビルド制限のボトルネック: `limit`設定（≤2）が低いRunnerと`request_concurrency=1`の組み合わせ
+- ワーカー枯渇によるボトルネック: `concurrent`の設定値がRunner数よりも少ない場合、深刻なボトルネックが発生します。
+- リクエスト処理のボトルネック: `request_concurrency=1`を使用しているRunnerでは、ロングポーリング中にジョブ処理の遅延が発生します。
+- ビルド上限によるボトルネック: `limit`の設定値が小さい（2以下）Runnerに`request_concurrency=1`が組み合わさると、パフォーマンス低下を引き起こす可能性があります。
 
-**Solution options:**
-
-GitLab Runnerは、問題のあるシナリオを自動的に検出し、警告メッセージで調整されたソリューションを提供します。一般的な解決策は次のとおりです:
+GitLab Runnerは、問題のシナリオを自動的に検出し、警告メッセージ内でそれぞれに応じた解決策を提示します。一般的な解決策は次のとおりです:
 
 - Runnerの数を超えるように`concurrent`設定を増やします。
-- 高ボリュームのRunnerの`request_concurrency`値を1より大きい値に設定します（デフォルトは1）。システムのステートを理解し、設定に最適な値を見つけるために、[Runnerのモニタリング](../monitoring/_index.md)をオンにすることを検討してください。ワークロードに基づいて`request_concurrency`を自動的に調整するには、`FF_USE_ADAPTIVE_REQUEST_CONCURRENCY`機能フラグを使用することを検討してください。適応的な並行処理については、[機能フラグ](feature-flags.md)のドキュメントを参照してください。
+- 高負荷のRunnerでは、`request_concurrency`の値をデフォルト値（1）より大きい値に設定してください。また、システムの状態を把握して最適な設定値を見つけるために、[Runnerのモニタリング](../monitoring/_index.md)を有効にすることを検討してください。ワークロードに基づいて`request_concurrency`を自動的に調整するには、`FF_USE_ADAPTIVE_REQUEST_CONCURRENCY`機能フラグの使用を検討します。適応的な並行処理については、[機能フラグ](feature-flags.md)のドキュメントを参照してください。
 - `limit`設定と予想されるジョブボリュームのバランスを取ります。
 
-**Example problematic configurations:**
+##### 問題のある設定例 {#example-problematic-configurations}
 
-**シナリオ1: ワーカーのスターベーションボトルネック**
+シナリオ1: ワーカー枯渇によるボトルネック: 
 
 ```toml
 concurrent = 2  # Only 2 concurrent workers
@@ -107,7 +105,7 @@ concurrent = 2  # Only 2 concurrent workers
   name = "runner-3"  # 3 runners, only 2 workers - severe bottleneck
 ```
 
-**シナリオ2: リクエストのボトルネック**
+シナリオ2: リクエスト処理のボトルネック: 
 
 ```toml
 concurrent = 4  # 4 workers available
@@ -118,7 +116,7 @@ concurrent = 4  # 4 workers available
   limit = 10               # Can handle 10 jobs, but only 1 request slot
 ```
 
-**シナリオ3: ビルド制限のボトルネック**
+シナリオ3: ビルド上限によるボトルネック: 
 
 ```toml
 concurrent = 4
@@ -130,7 +128,7 @@ concurrent = 4
   # Creates severe bottleneck: builds at capacity + request slot blocked by long polling
 ```
 
-**Example corrected configuration:**
+##### 修正済み設定例 {#example-corrected-configuration}
 
 ```toml
 concurrent = 4  # Adequate worker capacity
@@ -230,14 +228,14 @@ INFO[0000] [session_server].listen_address not defined, session endpoints disabl
 1. `check_interval`の値（`10s`）を取得します。
 1. Runnerのリスト（`runner-1`、`runner-2`）を取得します。
 1. スリープ間隔（`10s / 2 = 5s`）を計算します。
-1. 無限ループを開始します。
+1. 無限ループを開始します:
    1. `runner-1`のジョブをリクエストします。
    1. `5s`（5秒間）スリープします。
    1. `runner-2`のジョブをリクエストします。
    1. `5s`（5秒間）スリープします。
    1. 繰り返します。
 
-`check_interval`設定例
+`check_interval`設定例:
 
 ```toml
 # Example `config.toml` file
@@ -266,6 +264,57 @@ check_interval = 10 # Value in seconds
 
 定義するRunnerが多いと、スリープ間隔は短くなります。ただし、Runnerに対するリクエストが繰り返されるのは、他のすべてのRunnerに対するリクエストとそれぞれのスリープ期間が実行された後になります。
 
+## `[machine]`セクション {#the-machine-section}
+
+{{< history >}}
+
+- GitLab Runner 18.10で導入されました。
+
+{{< /history >}}
+
+`[machine]`セクションは、`docker+machine` executorプロバイダーのグローバル設定を構成します。これらの設定は、`docker+machine` executorを使用するすべてのRunnerに適用されます。
+
+### `[machine.shutdown_drain]`セクション {#the-machineshutdown_drain-section}
+
+Runnerプロセスがシャットダウンすると、プール内のアイドル状態のマシンは通常、実行状態のままになります。それらを外部でクリーンアップする必要があります（たとえば、`systemd`ポストストップフックを介して）。`shutdown_drain`セクションは、シャットダウン時にアイドル状態のマシンを自動的に削除するようにRunnerを構成します。
+
+| パラメータ       | 型     | 説明 |
+|-----------------|----------|-------------|
+| `enabled`       | ブール値  | シャットダウン時にアイドル状態のマシンを自動的に削除することを有効にします。デフォルトは`false`です。 |
+| `concurrency`   | 整数  | 同時に削除するマシンの数。デフォルトは`3`です。 |
+| `max_retries`   | 整数  | マシンあたりの再試行回数の最大値。デフォルトは`3`です。 |
+| `retry_backoff` | 期間 | 再試行間のベースバックオフ期間（試行回数によって乗算されます）。デフォルトは`5s`です。 |
+
+> [!note]ドレイン操作は、グローバルな[`shutdown_timeout`](#the-global-section)設定を使用します。30秒のデフォルトタイムアウトは、通常、マシンのドレインには短すぎます。シャットダウンのドレインを有効にする場合は、すべてのマシンを削除するのに十分な時間を確保するために`shutdown_timeout`を増やしてください。最低5分が推奨されますが、より大きなプールではより長いタイムアウトが必要になる場合があります。タイムアウトが短すぎる場合、Runnerは警告をログに記録します。
+
+例: 
+
+```toml
+concurrent = 10
+check_interval = 0
+shutdown_timeout = 600  # 10 minutes - required for draining machines
+
+[machine]
+  [machine.shutdown_drain]
+    enabled = true
+    concurrency = 5
+    max_retries = 3
+    retry_backoff = "5s"
+
+[[runners]]
+  name = "my-runner"
+  url = "https://gitlab.example.com/"
+  token = "xxx"
+  executor = "docker+machine"
+
+  [runners.machine]
+    IdleCount = 5
+    IdleTime = 600
+    MachineName = "auto-scale-%s"
+    MachineDriver = "google"
+    MachineOptions = ["google-project=my-project", "google-zone=us-central1-a"]
+```
+
 ## `[session_server]`セクション {#the-session_server-section}
 
 ジョブを操作するには、`[[runners]]`セクションの外側のルートレベルで`[session_server]`セクションを指定します。このセクションは、個々のRunnerごとではなく、すべてのRunnerに対して1回だけ設定を行います。
@@ -284,7 +333,7 @@ check_interval = 3 # Value in seconds
   session_timeout = 1800
 ```
 
-`[session_server]`セクションを設定する場合
+`[session_server]`セクションを設定する場合、以下に従います:
 
 - `listen_address`と`advertise_address`には、`host:port`という形式を使用します。ここで、`host`はIPアドレス（`127.0.0.1:8093`）またはドメイン（`my-runner.example.com:8093`）です。Runnerはこの情報を使用して、セキュアな接続のためのTLS証明書を作成します。
 - `listen_address`または`advertise_address`で定義されているIPアドレスとポートにGitLabが接続できることを確認します。
@@ -298,11 +347,7 @@ check_interval = 3 # Value in seconds
 
 セッションサーバーとターミナルサポートを無効にするには、`[session_server]`セクションを削除します。
 
-{{< alert type="note" >}}
-
-Runnerインスタンスがすでに実行中の場合は、`[session_server]`セクションの変更を有効にするために`gitlab-runner restart`を実行する必要があることがあります。
-
-{{< /alert >}}
+> [!note] Runnerインスタンスがすでに実行中の場合、`[session_server]`セクションでの変更を有効にするために`gitlab-runner restart`を実行する必要があるかもしれません。
 
 GitLab Runner Dockerイメージを使用している場合は、[`docker run`コマンド](../install/docker.md)に`-p 8093:8093`を追加して、ポート`8093`を公開する必要があります。
 
@@ -311,32 +356,33 @@ GitLab Runner Dockerイメージを使用している場合は、[`docker run`�
 各`[[runners]]`セクションは1つのRunnerを定義します。
 
 | 設定                               | 説明                                                                                                                                                                                                                                                                                                                                                                                                 |
-|---------------------------------------|-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| `name`                                | Runnerの説明（情報提供のみを目的としています）                                                                                                                                                                                                                                                                                                                                                               |
-| `url`                                 | GitLabインスタンスのURL。                                                                                                                                                                                                                                                                                                                                                                                        |
-| `token`                               | Runner認証トークン。Runnerの登録中に取得されます。[登録トークンとは異なります](https://docs.gitlab.com/api/runners/#registration-and-authentication-tokens)。                                                                                                                                                                                                     |
+| ------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `name`                                | Runnerの説明（情報提供のみを目的としています）。                                                                                                                                                                                                                                                                                                                                                               |
+| `url`                                 | GitLabインスタンスのURL。環境変数の展開（例: `$GITLAB_URL`または`${GITLAB_URL}`）をサポートします。                                                                                                                                                                                                                                                                                               |
+| `token`                               | Runner認証トークン。Runnerの登録中に取得されます。[登録トークンとは異なります](https://docs.gitlab.com/api/runners/#registration-and-authentication-tokens)。環境変数の展開（例: `$RUNNER_TOKEN`または`${RUNNER_TOKEN}`）をサポートします。                                                                                                        |
 | `tls-ca-file`                         | HTTPSを使用する場合に、ピアを検証するための証明書を含むファイル。[自己署名証明書またはカスタム認証局のドキュメント](tls-self-signed.md)を参照してください。                                                                                                                                                                                                                             |
 | `tls-cert-file`                       | HTTPSを使用する場合に、ピアとの認証に使用する証明書を含むファイル。                                                                                                                                                                                                                                                                                                                         |
 | `tls-key-file`                        | HTTPSを使用する場合に、ピアとの認証に使用する秘密キーを含むファイル。                                                                                                                                                                                                                                                                                                                         |
-| `limit`                               | この登録済みRunnerが同時に処理できるジョブ数の制限を設定します。`0`（デフォルト）は、制限なしを意味します。この設定が[Docker Machine](autoscale.md#limit-the-number-of-vms-created-by-the-docker-machine-executor)、[Instance](../executors/instance.md)、[Docker Autoscaler](../executors/docker_autoscaler.md#example-aws-autoscaling-for-1-job-per-instance)の各executorでどのように機能するかについては、関連ドキュメントを参照してください。 |
+| `limit`                               | この登録済みRunnerが同時に処理できるジョブ数の制限を設定します。`0`（デフォルト）は、制限なしを意味します。この設定が[Docker Machine](autoscale.md#limit-the-number-of-vms-created-by-the-docker-machine-executor)、[インスタンス](../executors/instance.md)、[Docker Autoscaler](../executors/docker_autoscaler.md#example-aws-autoscaling-for-1-job-per-instance)の各executorでどのように機能するかについては、関連ドキュメントを参照してください。 |
 | `executor`                            | RunnerがCI/CDジョブを実行するために使用するホストのオペレーティングシステムの環境またはコマンドプロセッサ。詳細については、[executor](../executors/_index.md)を参照してください。                                                                                                                                                                                                                                   |
 | `shell`                               | スクリプトを生成するShellの名前。デフォルト値は[プラットフォームに応じて異なります](../shells/_index.md)。                                                                                                                                                                                                                                                                                                           |
 | `builds_dir`                          | 選択したexecutorのコンテキストでビルドが保存されるディレクトリの絶対パス。たとえば、ローカル、Docker、またはSSH環境で使用します。                                                                                                                                                                                                                                                                         |
 | `cache_dir`                           | 選択したexecutorのコンテキストでビルドキャッシュが保存されるディレクトリの絶対パス。たとえば、ローカル、Docker、またはSSH環境で使用します。`docker` executorが使用されている場合、このディレクトリを`volumes`パラメータに含める必要があります。                                                                                                                                                                         |
 | `environment`                         | 環境変数を追加または上書きします。                                                                                                                                                                                                                                                                                                                                                                  |
-| `request_concurrency`                 | GitLabからの新しいジョブに対する同時リクエスト数を制限します。デフォルトは`1`です。ジョブフローを制御するために`concurrency`、`limit`、および`request_concurrency`がどのように相互作用するかについて詳しくは、[GitLab Runnerの並行処理チューニングに関するKB記事](https://support.gitlab.com/hc/en-us/articles/21324350882076-GitLab-Runner-Concurrency-Tuning-Understanding-request-concurrency)をご覧ください。                      |
+| `request_concurrency`                 | GitLabからの新しいジョブに対する同時リクエスト数を制限します。デフォルトは`1`です。ジョブフローを制御するために`concurrency`、`limit`、および`request_concurrency`がどのように相互作用するかについて詳しくは、[GitLab Runnerの並行処理チューニングに関するKB記事](https://support.gitlab.com/hc/en-us/articles/21324350882076-GitLab-Runner-Concurrency-Tuning-Understanding-request-concurrency)をご覧ください。                     |
+| `strict_check_interval`               | 通常の操作では、Runnerがジョブをポーリングしてジョブを受信すると、処理中のジョブの数が`concurrent`または`limit`に一致するか、利用可能なジョブがなくなるまで、すぐにジョブを再ポーリングします。`strict_check_interval`を有効にすると、Runnerはこの`check_interval`よりも速い再ポーリングループを無効にし、`check_interval`を厳密に順守します。デフォルトは`false`です。                    |
 | `output_limit`                        | ビルドログの最大サイズ（KB単位）。デフォルトは`4096`（4 MB）です。                                                                                                                                                                                                                                                                                                                                              |
 | `pre_get_sources_script`              | Gitリポジトリの更新とサブモジュールの更新の前にRunnerで実行されるコマンド。たとえば、最初にGitクライアントの設定を調整するために使用します。複数のコマンドを挿入するには、（三重引用符で囲まれた）複数行の文字列または`\n`文字を使用します。                                                                                                                                                 |
 | `post_get_sources_script`             | Gitリポジトリの更新とサブモジュールの更新の後にRunnerで実行されるコマンド。複数のコマンドを挿入するには、（三重引用符で囲まれた）複数行の文字列または`\n`文字を使用します。                                                                                                                                                                                                                    |
-| `pre_build_script`                    | ジョブの実行前にRunnerで実行されるコマンド。複数のコマンドを挿入するには、（三重引用符で囲まれた）複数行の文字列または`\n`文字を使用します。                                                                                                                                                                                                                                                     |
-| `post_build_script`                   | ジョブの実行直後、`after_script`の実行前にRunnerで実行されるコマンド。複数のコマンドを挿入するには、（三重引用符で囲まれた）複数行の文字列または`\n`文字を使用します。                                                                                                                                                                                                            |
+| `pre_build_script`                    | ジョブの実行前にRunnerで実行されるコマンド。`before_script`、`script`、および`post_build_script`と同じShellコンテキストで実行されます。もし`pre_build_script`が失敗した場合、そのコンテキスト内の残りのコマンドはスキップされますが、`after_script`は引き続き実行されます。複数のコマンドを挿入するには、（三重引用符で囲まれた）複数行の文字列または`\n`文字を使用します。 |
+| `post_build_script`                   | ジョブ実行後にRunnerで実行されるコマンド。`pre_build_script`、`before_script`、および`script`と同じShellコンテキストで実行されます。これらのいずれかが失敗した場合、`post_build_script`はスキップされます。`after_script`は別のShellコンテキストで実行され、`post_build_script`の影響を受けません。複数のコマンドを挿入するには、（三重引用符で囲まれた）複数行の文字列または`\n`文字を使用します。 |
 | `clone_url`                           | GitLabインスタンスのURLを上書きします。RunnerがGitlab URLに接続できない場合にのみ使用されます。                                                                                                                                                                                                                                                                                                         |
 | `debug_trace_disabled`                | [デバッグトレーシング](https://docs.gitlab.com/ci/variables/#enable-debug-logging)を無効にします。`true`に設定すると、`CI_DEBUG_TRACE`が`true`に設定されていても、デバッグログ（トレース）は無効のままになります。                                                                                                                                                                                                                 |
 | `clean_git_config`                    | Git設定をクリーンアップします。詳しくは、[Git設定をクリーンアップする](#cleaning-git-configuration)を参照してください。                                                                                                                                                                                                                                                                                          |
 | `referees`                            | 結果をジョブアーティファクトとしてGitLabに渡す追加のジョブモニタリングワーカー。                                                                                                                                                                                                                                                                                                                            |
 | `unhealthy_requests_limit`            | 新規ジョブリクエストの`unhealthy`応答の数。この数を超えると、Runnerワーカーは無効になります。                                                                                                                                                                                                                                                                                                            |
 | `unhealthy_interval`                  | 異常なリクエストの制限を超えた後に、Runnerワーカーが無効になる期間。`3600 s`、`1 h 30 min`などの構文をサポートしています。                                                                                                                                                                                                                                                      |
-| `job_status_final_update_retry_limit` | GitLab Runnerが最終ジョブ状態をGitLabインスタンスにプッシュする操作を再試行できる最大回数。                                                                                                                                                                                                                                                                                                    |
+| `job_status_final_update_retry_limit` | GitLab Runnerが最終的なジョブステータスをGitLabインスタンスにプッシュする操作を再試行できる最大回数。                                                                                                                                                                                                                                                                                                    |
 
 例: 
 
@@ -353,24 +399,48 @@ GitLab Runner Dockerイメージを使用している場合は、[`docker run`�
   clone_url = "http://gitlab.example.local"
 ```
 
+### 機密値に環境変数を使用する {#use-environment-variables-for-sensitive-values}
+
+設定ファイルに機密値を直接保存するのを避けるために、`token`と`url`フィールドに環境変数を使用できます。`$VAR`と`${VAR}`の両方の構文がサポートされています。
+
+```toml
+[[runners]]
+  name = "runner-1"
+  url = "$GITLAB_URL"
+  token = "${RUNNER_TOKEN_1}"
+  executor = "docker"
+
+[[runners]]
+  name = "runner-2"
+  url = "$GITLAB_URL"
+  token = "${RUNNER_TOKEN_2}"
+  executor = "docker"
+```
+
+これは次の用途に役立ちます:
+
+- Kubernetesのデプロイ（トークンがシークレットからマウントされる場合）
+- Dockerのデプロイ（トークンが環境変数として渡される場合）
+- バージョン管理された設定ファイルでのシークレットの回避
+
 ### 従来の`/ci` URLサフィックス {#legacy-ci-url-suffix}
 
 {{< history >}}
 
 - [GitLab Runner 1.0.0](https://gitlab.com/gitlab-org/gitlab-runner/-/merge_requests/289)で非推奨になりました。
-- 警告がGitLab Runner 18.7.0で追加されました。
+- GitLab Runner 18.7.0で警告が追加されました。
 
 {{< /history >}}
 
-1.0.0より前のバージョンのGitLab Runnerでは、RunnerのURLは`/ci`サフィックスで設定されていました（例：`url = "https://gitlab.example.com/ci"`）。このサフィックスは不要になったため、設定から削除する必要があります。
+1.0.0より前のバージョンのGitLab Runnerでは、RunnerのURLは`/ci`サフィックスで設定されていました（例: `url = "https://gitlab.example.com/ci"`）。このサフィックスは不要になったため、設定から削除する必要があります。
 
-`config.toml`に`/ci`サフィックスを含むURLが含まれている場合、GitLab Runnerは設定を処理するときに自動的にそれを削除します。ただし、イシューの可能性を回避するために、設定ファイルを更新してサフィックスを削除する必要があります。
+`config.toml`に`/ci`サフィックスを含むURLが含まれている場合、GitLab Runnerは設定を処理するときに自動的にそれを削除します。ただし、将来的な問題を防ぐために、設定ファイルからそのサフィックスを削除しておくことをおすすめします。
 
 #### 既知の問題 {#known-issues}
 
-- Gitサブモジュールの認証の失敗: `GIT_SUBMODULE_FORCE_HTTPS=true`が設定されている場合、サブモジュールは`fatal: could not read Username for 'https://gitlab.example.com': terminal prompts disabled`のような認証エラーでクローンに失敗する可能性があります。このイシューは、`/ci`サフィックスがGit URLの書き換えルールを妨げるために発生します。詳しくは、[issue 581678](https://gitlab.com/gitlab-org/gitlab/-/work_items/581678#note_2934077238)をご覧ください。
+- Gitサブモジュールの認証の失敗: `GIT_SUBMODULE_FORCE_HTTPS=true`が設定されている場合、サブモジュールは`fatal: could not read Username for 'https://gitlab.example.com': terminal prompts disabled`のような認証エラーでクローンに失敗する可能性があります。この問題は、`/ci`のサフィックスがGitのURL書き換えルールに干渉することが原因で発生します。詳しくは、[イシュー581678](https://gitlab.com/gitlab-org/gitlab/-/work_items/581678#note_2934077238)をご覧ください。
 
-**Problematic configuration**:
+**問題が発生しやすい設定:**
 
 ```toml
 [[runners]]
@@ -380,7 +450,7 @@ GitLab Runner Dockerイメージを使用している場合は、[`docker run`�
   executor = "docker"
 ```
 
-**Corrected configuration**:
+**正しい設定:**
 
 ```toml
 [[runners]]
@@ -396,7 +466,7 @@ GitLab Runnerが`/ci`サフィックスを含むURLで起動すると、警告�
 WARNING: The runner URL contains a legacy '/ci' suffix. This suffix is deprecated and should be
 removed from the configuration. Git submodules may fail to clone with authentication errors if this
 suffix is present. Please update the 'url' field in your config.toml to remove the '/ci' suffix.
-See https://docs.gitlab.com/runner/configuration/advanced-configuration.html#legacy-ci-url-suffix for more information.
+See https://docs.gitlab.com/runner/configuration/advanced-configuration/#legacy-ci-url-suffix for more information.
 ```
 
 この警告を解決するには、`config.toml`ファイルを編集し、`url`フィールドから`/ci`サフィックスを削除します。
@@ -409,15 +479,11 @@ Runnerが使用できないURLでGitLabインスタンスが利用可能な場�
 
 `clone_url`が設定されると、Runnerは`http://gitlab-ci-token:s3cr3tt0k3n@192.168.1.23/namespace/project.git`の形式でクローンURLを作成します。
 
-{{< alert type="note" >}}
-
-`clone_url`は、Git LFSエンドポイントまたはアーティファクトのアップロードとダウンロードには影響しません。
-
-{{< /alert >}}
+> [!note] `clone_url`は、Git LFSエンドポイント、またはアーティファクトのアップロードやダウンロードには影響しません。
 
 #### Git LFSエンドポイントを変更する {#modify-git-lfs-endpoints}
 
-[Git LFS](https://docs.gitlab.com/topics/git/lfs/)エンドポイントを変更するには、次のいずれかのファイルで`pre_get_sources_script`を設定します。
+[Git LFS](https://docs.gitlab.com/topics/git/lfs/)エンドポイントを変更するには、次のいずれかのファイルで`pre_get_sources_script`を設定します:
 
 - `config.toml`: 
 
@@ -493,10 +559,10 @@ GitLab Runner 14.9以降では、`dash`などのPOSIX準拠のShellを使用す�
 | `cache_dir`                        |                                                  | Dockerキャッシュを保存するディレクトリ。絶対パス、または現在の作業ディレクトリを基準にした相対パスを指定できます。詳細については、`disable_cache`を参照してください。 |
 | `cap_add`                          | `["NET_ADMIN"]`                                  | コンテナにLinux機能を追加します。 |
 | `cap_drop`                         | `["DAC_OVERRIDE"]`                               | コンテナから追加のLinux機能を削除します。 |
-| `cpuset_cpus`                      | `"0,1"`                                          | コントロールグループの`CpusetCpus`。文字列。 |
-| `cpuset_mems`                      | `"0,1"`                                          | コントロールグループの`CpusetMems`。文字列。 |
+| `cpuset_cpus`                      | `"0,1"`                                          | コントロールグループの`CpusetCpus`。文字列です。 |
+| `cpuset_mems`                      | `"0,1"`                                          | コントロールグループの`CpusetMems`。文字列です。 |
 | `cpu_shares`                       |                                                  | 相対CPU使用率を設定するために使用されるCPU共有の数。デフォルトは`1024`です。 |
-| `cpus`                             | `"2"`                                            | CPUの数（Docker 1.13以降で利用可能）。文字列。 |
+| `cpus`                             | `"2"`                                            | CPUの数（Docker 1.13以降で利用可能）。文字列です。 |
 | `devices`                          | `["/dev/net/tun"]`                               | 追加のホストデバイスをコンテナと共有します。 |
 | `device_cgroup_rules`              |                                                  | カスタムデバイスの`cgroup`ルール（Docker 1.28以降で利用可能）。 |
 | `disable_cache`                    |                                                  | Docker executorには、グローバルキャッシュ（他のexecutorと同様）とDockerボリュームに基づくローカルキャッシュという2つのレベルのキャッシュがあります。この設定フラグは、自動的に作成された（ホストディレクトリにマップされていない）キャッシュボリュームの使用を無効にするローカルキャッシュでのみ機能します。つまり、ビルドの一時ファイルを保持するコンテナの作成を防ぐだけであり、Runnerが[分散キャッシュモード](autoscale.md#distributed-runners-caching)で設定されている場合は、キャッシュを無効にしません。 |
@@ -513,9 +579,10 @@ GitLab Runner 14.9以降では、`dash`などのPOSIX準拠のShellを使用す�
 | `hostname`                         |                                                  | Dockerコンテナのカスタムホスト名。 |
 | `image`                            | `"ruby:3.3"`                                     | ジョブを実行するイメージ。 |
 | `links`                            | `["mysql_container:mysql"]`                      | ジョブを実行するコンテナにリンクする必要があるコンテナ。 |
-| `memory`                           | `"128m"`                                         | メモリ制限。文字列。 |
-| `memory_swap`                      | `"256m"`                                         | 合計メモリ制限。文字列。 |
-| `memory_reservation`               | `"64m"`                                          | メモリのソフト制限。文字列。 |
+| `log_options`                      | `{"env": "GITLAB_CI_JOB_ID,GITLAB_CI_JOB_NAME", "labels": "com.gitlab.gitlab-runner.type"}` | `json-file`ログドライバーを使用するDockerコンテナのログ設定オプション。`env`および`labels`オプションのみが許可されています。詳細については、[Dockerログオプション](#docker-log-options)を参照してください。 |
+| `memory`                           | `"128m"`                                         | メモリ制限。文字列です。 |
+| `memory_swap`                      | `"256m"`                                         | 合計メモリ制限。文字列です。 |
+| `memory_reservation`               | `"64m"`                                          | メモリのソフト制限。文字列です。 |
 | `network_mode`                     |                                                  | コンテナをカスタムネットワークに追加します。 |
 | `mac_address`                      | `92:d0:c6:0a:29:33`                              | コンテナのMACアドレス。 |
 | `oom_kill_disable`                 |                                                  | メモリ不足（`OOM`）エラーが発生した場合に、コンテナ内のプロセスを終了しません。 |
@@ -525,7 +592,7 @@ GitLab Runner 14.9以降では、`dash`などのPOSIX準拠のShellを使用す�
 | `pull_policy`                      |                                                  | イメージプルポリシー（`never`、`if-not-present`、または`always`（デフォルト））。詳細については、[プルポリシーのドキュメント](../executors/docker.md#configure-how-runners-pull-images)を参照してください。[複数のプルポリシー](../executors/docker.md#set-multiple-pull-policies)の追加、[失敗したプルの再試行](../executors/docker.md#retry-a-failed-pull)、[プルポリシーの制限](../executors/docker.md#allow-docker-pull-policies)も可能です。 |
 | `runtime`                          |                                                  | Dockerコンテナのランタイム。 |
 | `isolation`                        |                                                  | コンテナ分離テクノロジー（`default`、`hyperv`、および`process`）。Windowsのみ。 |
-| `security_opt`                     |                                                  | セキュリティオプション（`docker run`の--security-opt）。`:`で区切られたキー/値のリストを取得します。`systempaths`仕様はサポートされていません。詳細については、[issue 36810](https://gitlab.com/gitlab-org/gitlab-runner/-/issues/36810)をご覧ください。 |
+| `security_opt`                     |                                                  | セキュリティオプション（`docker run`の--security-opt）。`:`で区切られたキー/値のリストを取得します。`systempaths`仕様はサポートされていません。詳細については、[イシュー36810](https://gitlab.com/gitlab-org/gitlab-runner/-/issues/36810)をご覧ください。 |
 | `shm_size`                         | `300000`                                         | イメージの共有メモリサイズ（バイト単位）。 |
 | `sysctls`                          |                                                  | `sysctl`のオプション。 |
 | `tls_cert_path`                    | macOSの場合: `/Users/<username>/.boot2docker/certs` | `ca.pem`、`cert.pem`、または`key.pem`が保存され、Dockerへの安全なTLS接続を確立するために使用されるディレクトリ。この設定は`boot2docker`で使用します。 |
@@ -533,6 +600,7 @@ GitLab Runner 14.9以降では、`dash`などのPOSIX準拠のShellを使用す�
 | `user`                             |                                                  | コンテナ内のすべてのコマンドを、指定されたユーザーとして実行します。 |
 | `userns_mode`                      |                                                  | ユーザーネームスペースの再マッピングオプションが有効になっている場合の、コンテナおよびDockerサービス用のユーザーネームスペースモード。Docker 1.10以降で利用可能です。詳細については、[Dockerのドキュメント](https://docs.docker.com/engine/security/userns-remap/#disable-namespace-remapping-for-a-container)を参照してください。 |
 | `ulimit`                           |                                                  | コンテナに渡されるUlimit値。Docker `--ulimit`フラグと同じ構文を使用します。 |
+| `volume_keep`                      |                                                  | `true`の場合、Runnerがジョブの後にコンテナをクリーンアップしてもDockerボリュームは削除されません。ボリュームはディスク上に蓄積されます。オペレーターは定期的なクリーンアップ（例: `docker volume prune`を使用したcronジョブ）を担当します。ボリュームの削除がDockerデーモンをブロックするような高並行処理環境でこの設定を使用してください。デフォルトは`false`です。 |
 | `volumes`                          | `["/data", "/home/project/cache"]`               | マウントする必要がある追加ボリューム。Docker `-v`フラグと同じ構文。 |
 | `volumes_from`                     | `["storage_container:ro"]`                       | 別のコンテナから継承するボリュームのリスト。形式は`<container name>[:<access_level>]`です。アクセスレベルはデフォルトで読み取り/書き込みですが、手動で`ro`（読み取り専用）または`rw`（読み取り/書き込み）に設定できます。 |
 | `volume_driver`                    |                                                  | コンテナに使用するボリュームドライバー。 |
@@ -549,7 +617,7 @@ GitLab Runner 14.9以降では、`dash`などのPOSIX準拠のShellを使用す�
 
 ### `[[runners.docker.services]]`セクション {#the-runnersdockerservices-section}
 
-ジョブと実行する追加の[サービス](https://docs.gitlab.com/ci/services/)を指定します。利用可能なイメージのリストについては、[Docker Registry](https://hub.docker.com)を参照してください。各サービスは個別のコンテナで実行され、ジョブにリンクされます。
+ジョブと実行する追加の[サービス](https://docs.gitlab.com/ci/services/)を指定します。利用可能なイメージのリストについては、[Dockerレジストリ](https://hub.docker.com)を参照してください。各サービスは個別のコンテナで実行され、ジョブにリンクされます。
 
 | パラメータ     | 例                            | 説明 |
 |---------------|------------------------------------|-------------|
@@ -597,6 +665,7 @@ GitLab Runner 14.9以降では、`dash`などのPOSIX準拠のShellを使用す�
   links = ["mysql_container:mysql"]
   allowed_images = ["ruby:*", "python:*", "php:*"]
   allowed_services = ["postgres:9", "redis:*", "mysql:*"]
+  log_options = { env = "GITLAB_CI_JOB_ID,GITLAB_CI_JOB_NAME", labels = "com.gitlab.gitlab-runner.type" }
   [runners.docker.ulimit]
     "rtprio" = "99"
   [[runners.docker.services]]
@@ -640,7 +709,7 @@ GitLab Runner 14.9以降では、`dash`などのPOSIX準拠のShellを使用す�
 
 #### 例2: ホストディレクトリをデータボリュームとしてマウントする {#example-2-mount-a-host-directory-as-a-data-volume}
 
-コンテナの外部にディレクトリを保存する場合は、Dockerデーモンのホストからコンテナにディレクトリをマウントできます。
+コンテナの外部にディレクトリを保存する場合は、Dockerデーモンのホストからコンテナにディレクトリをマウントできます:
 
 ```toml
 [runners.docker]
@@ -657,21 +726,63 @@ GitLab Runner 14.9以降では、`dash`などのPOSIX準拠のShellを使用す�
 
 GitLab Runner 11.11以降では、定義された[サービス](https://docs.gitlab.com/ci/services/)についても[同様にホストディレクトリをマウント](https://gitlab.com/gitlab-org/gitlab-runner/-/merge_requests/1261)します。
 
+### Dockerログオプション {#docker-log-options}
+
+`log_options`パラメータを使用すると、`json-file`ログドライバーのDockerコンテナログオプションを構成できます。セキュリティと互換性の理由から、`env`および`labels`オプションのみがサポートされています。
+
+#### サポートされているログオプション {#supported-log-options}
+
+- `env`: ログエントリに含める環境変数名のコンマ区切りリスト
+- `labels`: ログエントリに含めるコンテナラベル名のコンマ区切りリスト
+
+#### 設定例 {#configuration-examples}
+
+次に、設定例をいくつか示します:
+
+```toml
+[[runners]]
+  [runners.docker]
+    # Include specific environment variables in logs
+    log_options = { env = "GITLAB_CI_JOB_ID,GITLAB_CI_JOB_NAME,CI_PIPELINE_ID" }
+```
+
+```toml
+[[runners]]
+  [runners.docker]
+    # Include container labels in logs
+    log_options = { labels = "com.gitlab.gitlab-runner.type" }
+```
+
+```toml
+[[runners]]
+  [runners.docker]
+    # Include both environment variables and labels
+    log_options = { env = "GITLAB_CI_JOB_ID,GITLAB_CI_JOB_NAME", labels = "com.gitlab.gitlab-runner.type" }
+```
+
+#### 検証とエラー処理 {#validation-and-error-handling}
+
+GitLab Runnerは、executorの準備中にログオプションを検証します。たとえば`max-size`、`max-file`、または`compress`のようなサポートされていないオプションを指定すると、ジョブは構成エラーにより直ちに失敗します。
+
+ログオプションは、メインのジョブコンテナと、CI/CD設定で定義されているすべてのサービスコンテナに適用されます。
+
+Dockerのログ記録の詳細については、[Docker`json-file`ログドライバーのドキュメント](https://docs.docker.com/config/containers/logging/json-file/)を参照してください。
+
 ### プライベートコンテナレジストリを使用する {#use-a-private-container-registry}
 
-ジョブのイメージのソースとしてプライベートレジストリを使用するには、[CI/CD変数](https://docs.gitlab.com/ci/variables/)`DOCKER_AUTH_CONFIG`を使用して認証を設定します。次のいずれかで変数を設定できます。
+ジョブのイメージのソースとしてプライベートレジストリを使用するには、[CI/CD変数](https://docs.gitlab.com/ci/variables/)`DOCKER_AUTH_CONFIG`を使用して認証を設定します。次のいずれかで変数を設定できます:
 
-- プロジェクトのCI/CD設定内で[`file`タイプ](https://docs.gitlab.com/ci/variables/#use-file-type-cicd-variables)として設定
-- `config.toml`ファイル内で設定
+- プロジェクトのCI/CD設定内で[`file`タイプ](https://docs.gitlab.com/ci/variables/#use-file-type-cicd-variables)として設定する
+- `config.toml`ファイル内で設定する
 
 `if-not-present`プルポリシーでプライベートレジストリを使用すると、[セキュリティ上の影響](../security/_index.md#usage-of-private-docker-images-with-if-not-present-pull-policy)が生じる可能性があります。プルポリシーの仕組みの詳細については、[Runnerがイメージをプルする方法を設定する](../executors/docker.md#configure-how-runners-pull-images)を参照してください。
 
-プライベートコンテナレジストリの使用に関する詳細については、以下を参照してください。
+プライベートコンテナレジストリの使用に関する詳細については、以下を参照してください:
 
 - [プライベートコンテナレジストリからのイメージへのアクセス](https://docs.gitlab.com/ci/docker/using_docker_images/#access-an-image-from-a-private-container-registry)
 - [`.gitlab-ci.yml`キーワードリファレンス](https://docs.gitlab.com/ci/yaml/#image)
 
-Runnerによって実行されるステップの要約を次に示します。
+Runnerによって実行されるステップの要約を次に示します:
 
 1. レジストリ名がイメージ名から検出されます。
 1. 値が空でない場合、executorはこのレジストリに対する認証設定を検索します。
@@ -687,13 +798,13 @@ GitLabは、ジョブのデータとともに、統合レジストリの認証�
 
 #### Docker認証解決の優先順位 {#precedence-of-docker-authorization-resolving}
 
-前述のように、GitLab Runnerはさまざまな方法で送信される認証情報を使用して、レジストリに対してDockerを認証できます。適切なレジストリを見つけるために、次の優先順位が考慮されます。
+前述のように、GitLab Runnerはさまざまな方法で送信される認証情報を使用して、レジストリに対してDockerを認証できます。適切なレジストリを見つけるために、次の優先順位が考慮されます:
 
-1. `DOCKER_AUTH_CONFIG`で設定された認証情報
+1. `DOCKER_AUTH_CONFIG`で設定された認証情報。
 1. GitLab Runnerホストでローカルに設定された認証情報（`~/.docker/config.json`または`~/.dockercfg`ファイルに保存）（例: ホストで`docker login`を実行した場合）。
-1. ジョブのペイロードとともにデフォルトで送信される認証情報（例: 前述の*統合レジストリ*の認証情報）。
+1. ジョブのペイロードとともにデフォルトで送信される認証情報（例: 以前に説明した統合レジストリの認証情報）。
 
-レジストリに対して最初に検出された認証情報が使用されます。たとえば、`DOCKER_AUTH_CONFIG`変数を使用して*統合レジストリ*の認証情報を追加すると、デフォルトの認証情報が上書きされます。
+レジストリに対して最初に検出された認証情報が使用されます。したがって、たとえば、`DOCKER_AUTH_CONFIG`変数を使用して統合レジストリの認証情報を追加した場合、デフォルトの認証情報は上書きされます。
 
 ## `[runners.parallels]`セクション {#the-runnersparallels-section}
 
@@ -813,7 +924,7 @@ Parallels executorとVirtualBox executorの両方で、`base_name`で指定さ�
 
 ### `[[runners.machine.autoscaling]]`セクション {#the-runnersmachineautoscaling-sections}
 
-次のパラメータは、[Instance](../executors/instance.md) executorまたは[Docker Autoscaler](../executors/docker_autoscaler.md#example-aws-autoscaling-for-1-job-per-instance) executorを使用する際に利用可能な設定を定義します。
+次のパラメータは、[インスタンス](../executors/instance.md)executorまたは[Docker Autoscaler](../executors/docker_autoscaler.md#example-aws-autoscaling-for-1-job-per-instance) executorを使用する際に利用可能な設定を定義します。
 
 | パラメータ         | 説明 |
 |-------------------|-------------|
@@ -880,7 +991,7 @@ Parallels executorとVirtualBox executorの両方で、`base_name`で指定さ�
 
 {{< /history >}}
 
-次のパラメータは、オートスケーラー機能を設定します。これらのパラメータは、[インスタンス](../executors/instance.md) executorと[Docker Autoscaler](../executors/docker_autoscaler.md) executorでのみ使用できます。
+次のパラメータは、オートスケーラー機能を設定します。これらのパラメータは、[インスタンス](../executors/instance.md)executorと[Docker Autoscaler](../executors/docker_autoscaler.md) executorでのみ使用できます。
 
 | パラメータ                        | 説明 |
 |----------------------------------|-------------|
@@ -888,29 +999,21 @@ Parallels executorとVirtualBox executorの両方で、`base_name`で指定さ�
 | `max_use_count`                  | インスタンスが削除対象としてスケジュールされる前にそのインスタンスを使用できる最大回数。 |
 | `max_instances`                  | 許可されるインスタンスの最大数。これは、インスタンスの状態（保留中、実行中、削除中）に関係なく適用されます。デフォルトは`0`（無制限）です。 |
 | `plugin`                         | 使用する[フリート](https://gitlab.com/gitlab-org/fleeting/fleeting)プラグイン。プラグインのインストール方法と参照方法について詳しくは、[フリートプラグインをインストールする](../fleet_scaling/fleeting.md#install-a-fleeting-plugin)を参照してください。 |
-| `delete_instances_on_shutdown`   | GitLab Runnerのシャットダウン時に、プロビジョニングされたすべてのインスタンスを削除するかどうかを指定します。デフォルト: `false`。[GitLab Runner 15.11](https://gitlab.com/gitlab-org/fleeting/taskscaler/-/merge_requests/24)で導入されました。 |
+| `delete_instances_on_shutdown`   | GitLab Runnerのシャットダウン時に、プロビジョニングされたすべてのインスタンスを削除するかどうかを指定します。デフォルトは`false`です。[GitLab Runner 15.11](https://gitlab.com/gitlab-org/fleeting/taskscaler/-/merge_requests/24)で導入されました。 |
 | `instance_ready_command`         | オートスケーラーによってプロビジョニングされた各インスタンスでこのコマンドを実行して、インスタンスが使用できる状態になっていることを確認します。失敗すると、インスタンスが削除されます。[GitLab Runner 16.11](https://gitlab.com/gitlab-org/gitlab-runner/-/issues/37473)で導入されました。 |
 | `instance_acquire_timeout`       | Runnerがインスタンス取得を待機してタイムアウトになるまでの最大時間。デフォルト: `15m`（15分）。この値は、実際の環境に合わせて調整できます。[GitLab Runner 18.1](https://gitlab.com/gitlab-org/gitlab-runner/-/merge_requests/5563)で導入されました。 |
 | `update_interval`                | フリートプラグインでインスタンスの更新を確認する間隔。デフォルト: `1m`（1分）。[GitLab Runner 16.11](https://gitlab.com/gitlab-org/gitlab-runner/-/merge_requests/4722)で導入されました。 |
-| `update_interval_when_expecting` | 状態が変化することが予期される場合にフリートプラグインでインスタンスの更新を確認する間隔。たとえば、インスタンスがインスタンスをプロビジョニングし、Runnerが`pending`から`running`への移行を待機している場合などです。デフォルト: `2s`（2秒）。[GitLab Runner 16.11](https://gitlab.com/gitlab-org/gitlab-runner/-/merge_requests/4722)で導入されました。 |
-| `deletion_retry_interval` | 以前の削除試行が効果がなかった場合に、プラグインが削除を再試行するまで待機する間隔。デフォルト: `1m`（1分）。[GitLab Runner 18.4](https://gitlab.com/gitlab-org/gitlab-runner/-/merge_requests/5777)で導入。 |
-| `shutdown_deletion_interval`| インスタンスを削除してからシャットダウン中にそれらのステータスをチェックするまでの間で使用される、フリーティングプラグインの間隔。デフォルト: `10s`（10秒）。[GitLab Runner 18.4](https://gitlab.com/gitlab-org/gitlab-runner/-/merge_requests/5777)で導入。 |
-| `shutdown_deletion_retries` | シャットダウン前にインスタンスが削除を完了したことを確認するために、フリーティングプラグインが行う試行の最大数。デフォルト: `3`。[GitLab Runner 18.4](https://gitlab.com/gitlab-org/gitlab-runner/-/merge_requests/5777)で導入。 |
-| `failure_threshold` | フリーティングプラグインがインスタンスを置き換えるまでに発生する、連続したヘルスの失敗の最大数。ハートビート機能も参照してください。デフォルト: `3`。[GitLab Runner 18.4](https://gitlab.com/gitlab-org/gitlab-runner/-/merge_requests/5777)で導入。 |
-| `log_internal_ip`                | VMの内部IPアドレスをCI/CDの出力ログに記録するかどうかを指定します。デフォルト: `false`。[GitLab Runner 18.1](https://gitlab.com/gitlab-org/gitlab-runner/-/merge_requests/5519)で導入されました。 |
-| `log_external_ip`                | VMの外部IPアドレスをCI/CDの出力ログに記録するかどうかを指定します。デフォルト: `false`。[GitLab Runner 18.1](https://gitlab.com/gitlab-org/gitlab-runner/-/merge_requests/5519)で導入されました。 |
-
-{{< alert type="note" >}}
+| `update_interval_when_expecting` | 状態が変化することが予期される場合にフリートプラグインでインスタンスの更新を確認する間隔。たとえば、インスタンスがプロビジョニングされ、Runnerが`pending`から`running`への移行を待機している場合などです。デフォルト: `2s`（2秒）。[GitLab Runner 16.11](https://gitlab.com/gitlab-org/gitlab-runner/-/merge_requests/4722)で導入されました。 |
+| `deletion_retry_interval` | 前回の削除試行が効果を持たなかった場合に、フリートプラグインが再試行を行うまで待機する間隔。デフォルト: `1m`（1分）。[GitLab Runner 18.4](https://gitlab.com/gitlab-org/gitlab-runner/-/merge_requests/5777)で導入されました。 |
+| `shutdown_deletion_interval`| インスタンスを削除してからシャットダウン中にそれらのステータスをチェックするまでの間で使用される、フリートプラグインの間隔。デフォルト: `10s`（10秒）。[GitLab Runner 18.4](https://gitlab.com/gitlab-org/gitlab-runner/-/merge_requests/5777)で導入されました。 |
+| `shutdown_deletion_retries` | シャットダウン前にインスタンスが削除を完了したことを確認するために、フリートプラグインが行う試行の最大数。デフォルトは`3`です。[GitLab Runner 18.4](https://gitlab.com/gitlab-org/gitlab-runner/-/merge_requests/5777)で導入されました。 |
+| `failure_threshold` | フリートプラグインがインスタンスを置き換える前に許可される、連続したヘルスチェック失敗の最大回数。ハートビート機能も参照してください。デフォルトは`3`です。[GitLab Runner 18.4](https://gitlab.com/gitlab-org/gitlab-runner/-/merge_requests/5777)で導入されました。 |
+| `log_internal_ip`                | VMの内部IPアドレスをCI/CDの出力ログに記録するかどうかを指定します。デフォルトは`false`です。[GitLab Runner 18.1](https://gitlab.com/gitlab-org/gitlab-runner/-/merge_requests/5519)で導入されました。 |
+| `log_external_ip`                | VMの外部IPアドレスをCI/CDの出力ログに記録するかどうかを指定します。デフォルトは`false`です。[GitLab Runner 18.1](https://gitlab.com/gitlab-org/gitlab-runner/-/merge_requests/5519)で導入されました。 |
 
 `instance_ready_command`がアイドル状態のスケールルールで頻繁に失敗する場合、Runnerがジョブを受け入れるよりも速くインスタンスが削除および作成される可能性があります。スケールスロットリングをサポートするため、[GitLab 17.0](https://gitlab.com/gitlab-org/gitlab-runner/-/issues/37497)で指数バックオフが追加されました。
 
-{{< /alert >}}
-
-{{< alert type="note" >}}
-
-オートスケーラーの設定オプションは、設定が変更されても再読み込みされません。ただし、GitLab 17.5.0以降では、設定が変更されると、`[[runners.autoscaler.policy]]`エントリが再読み込されます。
-
-{{< /alert >}}
+> [!note]オートスケーラーの設定オプションは、設定変更で再ロードされません。ただしGitLab 17.5.0以降では、`[[runners.autoscaler.policy]]`エントリは設定が変更されると再読み込みされます。
 
 ## `[runners.autoscaler.plugin_config]`セクション {#the-runnersautoscalerplugin_config-section}
 
@@ -940,7 +1043,7 @@ Parallels executorとVirtualBox executorの両方で、`base_name`で指定さ�
 
 一度に作成できるインスタンスの数は、残りのクォータによって決まります。十分なクォータがある場合は、その量までインスタンスを作成できます。クォータがなくなった場合は、1秒あたり`limit`の数のインスタンスを作成できます。インスタンスの作成が停止すると、クォータは1秒あたり`limit`ずつ、`burst`の値に達するまで増加します。
 
-たとえば、`limit`が`1`で`burst`が`60`の場合は、次のようになります。
+たとえば、`limit`が`1`で`burst`が`60`の場合は、次のようになります:
 
 - 60個のインスタンスを即時に作成できますが、制限（スロットル）されます。
 - 60秒待機すると、さらに60個のインスタンスを即時に作成できます。
@@ -961,10 +1064,10 @@ Parallels executorとVirtualBox executorの両方で、`base_name`で指定さ�
 | `username`               | 接続に使用するユーザー名。 |
 | `password`               | 接続に使用するパスワード。 |
 | `key_path`               | 接続に使用するTLSキー、または動的にプロビジョニングされた認証情報に使用するTLSキー。 |
-| `use_static_credentials` | 自動認証情報プロビジョニングが無効になっています。デフォルト: `false`。 |
+| `use_static_credentials` | 自動認証情報プロビジョニングが無効になっています。デフォルトは`false`です。 |
 | `keepalive`              | 接続キープアライブ時間。 |
 | `timeout`                | 接続タイムアウト時間。 |
-| `use_external_addr`      | プラグインが提供する外部アドレスを使用するかどうか。プラグインが内部アドレスのみを返す場合は、この設定に関係なく内部アドレスが使用されます。デフォルト: `false`。 |
+| `use_external_addr`      | プラグインが提供する外部アドレスを使用するかどうか。プラグインが内部アドレスのみを返す場合は、この設定に関係なく内部アドレスが使用されます。デフォルトは`false`です。 |
 
 ## `[runners.autoscaler.state_storage]`セクション {#the-runnersautoscalerstate_storage-section}
 
@@ -984,7 +1087,7 @@ Parallels executorとVirtualBox executorの両方で、`base_name`で指定さ�
 
 ステートストレージ機能を有効にすると、インスタンスの状態をローカルディスクに保持できます。この場合、GitLab Runnerの起動時にインスタンスが存在していても、そのインスタンスは削除されません。キャッシュされた接続の詳細、使用回数、およびその他の設定が復元されます。
 
-ステートストレージ機能を有効にする場合は、次の点を考慮してください。
+ステートストレージ機能を有効にする場合は、次の点を考慮してください:
 
 - インスタンスの認証の詳細（ユーザー名、パスワード、キー）はディスクに残ります。
 - インスタンスがジョブをアクティブに実行しているときにそのインスタンスが復元されると、GitLab Runnerはデフォルトでそのインスタンスを削除します。GitLab Runnerがジョブを再開できないため、この動作により安全性が確保されます。インスタンスを維持するには、`keep_instance_with_acquisitions`を`true`に設定します。
@@ -993,9 +1096,9 @@ Parallels executorとVirtualBox executorの両方で、`base_name`で指定さ�
 
 | パラメータ                         | 説明 |
 |-----------------------------------|-------------|
-| `enabled`                         | ステートストレージを有効にするかどうか。デフォルト: `false`。 |
+| `enabled`                         | ステートストレージを有効にするかどうか。デフォルトは`false`です。 |
 | `dir`                             | ステートストアディレクトリ。このディレクトリの中に、各Runner設定エントリに対応するサブディレクトリがあります。デフォルトは、Gitlab Runner設定ファイルディレクトリ内の`.taskscaler`です。 |
-| `keep_instance_with_acquisitions` | アクティブなジョブがあるインスタンスを削除するかどうか。デフォルト: `false`。 |
+| `keep_instance_with_acquisitions` | アクティブなジョブがあるインスタンスを削除するかどうか。デフォルトは`false`です。 |
 
 ## `[[runners.autoscaler.policy]]`セクション {#the-runnersautoscalerpolicy-sections}
 
@@ -1009,9 +1112,9 @@ Parallels executorとVirtualBox executorの両方で、`base_name`で指定さ�
 | `idle_time`          | インスタンスが終了するまでにアイドル状態でいられる時間。 |
 | `scale_factor`       | `idle_count`に加えて、ジョブで即時利用可能であるべき目標アイドル容量を、現在の使用中の容量の係数として表したもの。`0.0`がデフォルトです。 |
 | `scale_factor_limit` | `scale_factor`の計算から得られる最大容量。 |
-| `preemptive_mode`    | プリエンプティブモードがオンになっている場合、ジョブがリクエストされるのは、インスタンスが使用可能であることが確認された場合だけです。この動作により、プロビジョニングの遅延なしに、ほぼすぐにジョブを開始できます。プリエンプティブモードがオフになっている場合、まずジョブがリクエストされた後、次にシステムが必要なキャパシティを検出したりプロビジョニングしたりしようとします。 |
+| `preemptive_mode`    | プリエンプティブモードがオンになっている場合、ジョブがリクエストされるのは、インスタンスが使用可能であることが確認された場合だけです。この動作により、プロビジョニングの遅延なしに、ほぼすぐにジョブを開始できます。プリエンプティブモードがオフになっている場合、まずジョブがリクエストされた後、次にシステムが必要なキャパシティの検出またはプロビジョニングを試みます。 |
 
-アイドル状態のインスタンスを削除するかどうかを決定するために、taskscalerは`idle_time`をインスタンスのアイドル期間と比較します。各インスタンスのアイドル期間は、インスタンスが次の操作を行った時点から計算されます。
+アイドル状態のインスタンスを削除するかどうかを決定するために、taskscalerは`idle_time`をインスタンスのアイドル期間と比較します。各インスタンスのアイドル期間は、インスタンスが次の操作を行った時点から計算されます:
 
 - 最後にジョブを完了した時点（インスタンスが以前に使用されていた場合）。
 - プロビジョニングされた時点（未使用の場合）。
@@ -1054,7 +1157,7 @@ Parallels executorとVirtualBox executorの両方で、`base_name`で指定さ�
 - `/`に続く数字は、範囲内でその数字ごとにスキップするときに範囲の後に使用できます。たとえば、hourフィールドに0-12/2と指定すると、00:00から00:12の間、2時間ごとに期間がアクティブになります。
 - `,`は、フィールドの有効な数値または範囲のリストを区切るときに使用できます。たとえば、`1,2,6-9`などです。
 
-このcronジョブは時間の範囲を表していることを覚えておいてください。例: 
+このcronジョブは時間の範囲を表していることを覚えておいてください。下記は例です: 
 
 | 期間               | 効果 |
 |----------------------|--------|
@@ -1068,7 +1171,7 @@ VM分離は[`nesting`](../executors/instance.md#nested-virtualization)を使用�
 
 | パラメータ        | 説明 |
 |------------------|-------------|
-| `enabled`        | VM分離を有効にするかどうかを指定します。デフォルト: `false`。 |
+| `enabled`        | VM分離を有効にするかどうかを指定します。デフォルトは`false`です。 |
 | `nesting_host`   | `nesting`デーモンホスト。 |
 | `nesting_config` | `nesting`設定。JSONにシリアル化され、`nesting`デーモンに送信されます。 |
 | `image`          | ジョブイメージが指定されていない場合に、nestingデーモンで使用されるデフォルトイメージ。 |
@@ -1115,7 +1218,7 @@ VM分離は[`nesting`](../executors/instance.md#nested-virtualization)を使用�
 | `CACHE_COMPRESSION_FORMAT` | キャッシュアーカイブの圧縮形式 | `zip`     | `zip`、`tarzstd`                                |
 | `CACHE_COMPRESSION_LEVEL`  | キャッシュアーカイブの圧縮レベル  | `default` | `fastest`、`fast`、`default`、`slow`、`slowest` |
 
-`tarzstd`形式は、`zip`よりも優れた圧縮率を提供する、Zstandard圧縮でTARを使用します。圧縮レベルの範囲は、`fastest`（最大速度を実現するための最小圧縮）から`slowest`（最小ファイルサイズを実現するための最大圧縮）です。`default`レベルは、圧縮率と速度のバランスの取れたトレードオフを提供します。
+`tarzstd`形式はTARにZstandard圧縮を組み合わせたもので、`zip`よりも高い圧縮率を実現します。圧縮レベルは`fastest`（最小圧縮で最大速度）から`slowest`（最大圧縮で最小ファイルサイズ）までの範囲で指定できます。`default`レベルは、圧縮率と速度のバランスが取れた設定です。
 
 例: 
 
@@ -1154,6 +1257,7 @@ job:
 | `S3.PathStyle`                 | `[runners.cache.s3] -> PathStyle`                 | `--cache-s3-path-style`                    | `$CACHE_S3_PATH_STYLE`              |
 | `S3.RoleARN`                   | `[runners.cache.s3] -> RoleARN`                   | `--cache-s3-role-arn`                      | `$CACHE_S3_ROLE_ARN`                |
 | `S3.UploadRoleARN`             | `[runners.cache.s3] -> UploadRoleARN`             | `--cache-s3-upload-role-arn`               | `$CACHE_S3_UPLOAD_ROLE_ARN`         |
+| `S3.AssumeRoleMaxConcurrency`  | `[runners.cache.s3] -> AssumeRoleMaxConcurrency`  | `--cache-s3-assume-role-max-concurrency`   | `$CACHE_S3_ASSUME_ROLE_MAX_CONCURRENCY` |
 | `GCS.AccessID`                 | `[runners.cache.gcs] -> AccessID`                 | `--cache-gcs-access-id`                    | `$CACHE_GCS_ACCESS_ID`              |
 | `GCS.PrivateKey`               | `[runners.cache.gcs] -> PrivateKey`               | `--cache-gcs-private-key`                  | `$CACHE_GCS_PRIVATE_KEY`            |
 | `GCS.CredentialsFile`          | `[runners.cache.gcs] -> CredentialsFile`          | `--cache-gcs-credentials-file`             | `$GOOGLE_APPLICATION_CREDENTIALS`   |
@@ -1167,7 +1271,7 @@ job:
 
 {{< history >}}
 
-- [導入](https://gitlab.com/gitlab-org/gitlab-runner/-/merge_requests/5751)：GitLab Runner v18.4.0。
+- GitLab Runner v18.4.0で[導入](https://gitlab.com/gitlab-org/gitlab-runner/-/merge_requests/5751)されました。
 
 {{< /history >}}
 
@@ -1175,7 +1279,7 @@ GitLab Runner 18.4.0以降では、`FF_HASH_CACHE_KEYS` [機能フラグ](featur
 
 `FF_HASH_CACHE_KEYS`がオフになっている場合（デフォルト）、GitLab Runnerはキャッシュキーをサニタイズしてから、ローカルのキャッシュファイルとストレージバケット内のオブジェクトの両方のパスをビルドするために使用します。サニタイズによってキャッシュキーが変更された場合、GitLab Runnerはこの変更をログに記録します。GitLab Runnerがキャッシュキーをサニタイズできない場合、これもログに記録し、この特定のキャッシュは使用しません。
 
-この機能フラグをオンにすると、GitLab Runnerはキャッシュキーにハッシュを付けてから、ローカルのキャッシュアーティファクトとリモートストレージバケット内のオブジェクトのパスをビルドするために使用します。GitLab Runnerは、キャッシュキーをサニタイズしません。どのキャッシュキーが特定のキャッシュアーティファクトを作成したかを理解できるように、GitLab Runnerはメタデータを添付します:
+この機能フラグをオンにすると、GitLab Runnerはキャッシュキーにハッシュを付けてから、ローカルのキャッシュアーティファクトとリモートストレージバケット内のオブジェクトのパスをビルドするために使用します。GitLab Runnerは、キャッシュキーをサニタイズしません。特定のキャッシュアーティファクトがどのキャッシュキーによって作成されたのかを確認できるように、GitLab Runnerはアーティファクトにメタデータを付加します:
 
 - ローカルのキャッシュアーティファクトの場合、GitLab Runnerは、キャッシュアーティファクト`cache.zip`の横に`metadata.json`ファイルを配置し、次のコンテンツを含めます:
 
@@ -1185,8 +1289,6 @@ GitLab Runner 18.4.0以降では、`FF_HASH_CACHE_KEYS` [機能フラグ](featur
 
 - 分散キャッシュのキャッシュアーティファクトの場合、GitLab Runnerはメタデータをストレージオブジェクトblobに直接添付し、キー`cachekey`を付与します。クラウドプロバイダーのメカニズムを使用してクエリできます。例については、AWS S3の[ユーザー定義オブジェクトメタデータ](https://docs.aws.amazon.com/AmazonS3/latest/userguide/UsingMetadata.html#UserMetadata)を参照してください。
 
-{{< alert type="warning" >}}
-
 `FF_HASH_CACHE_KEYS`を変更すると、ハッシュでキャッシュキーによってキャッシュアーティファクトの名前と場所が変更されるため、GitLab Runnerは既存のキャッシュアーティファクトを無視します。この変更は、`FF_HASH_CACHE_KEYS=true`から`FF_HASH_CACHE_KEYS=false`、およびその逆に、両方向に適用されます。
 
 分散キャッシュを共有する複数のRunnerを実行しているが、`FF_HASH_CACHE_KEYS`の設定が異なる場合、キャッシュアーティファクトは共有されません。
@@ -1195,15 +1297,9 @@ GitLab Runner 18.4.0以降では、`FF_HASH_CACHE_KEYS` [機能フラグ](featur
 
 - 分散キャッシュを共有するRunner間で`FF_HASH_CACHE_KEYS`を同期した状態に保ちます。
 
-- `FF_HASH_CACHE_KEYS`を変更した後、キャッシュミス、キャッシュアーティファクトの再ビルド、および最初のジョブの実行時間が長くなることを想定します。
+- `FF_HASH_CACHE_KEYS`を変更した後、キャッシュミス、キャッシュアーティファクトの再ビルド、および最初のジョブの実行時間が長くなることを想定しておきます。
 
-{{< /alert >}}
-
-{{< alert type="warning" >}}
-
-`FF_HASH_CACHE_KEYS`をオンにしても、（ヘルパーイメージを以前のバージョンに固定したなどの理由で）以前のバージョンのヘルパーバイナリを実行すると、キャッシュキーへのハッシュの適用と、キャッシュのアップロードまたはダウンロードは引き続き機能します。ただし、GitLab Runnerはキャッシュアーティファクトのメタデータを保持しません。
-
-{{< /alert >}}
+> [!warning] `FF_HASH_CACHE_KEYS`をオンにしても、古いバイナリのヘルパー（たとえば、ヘルパーイメージを古いバージョンに固定したため）を実行している場合、キャッシュキーのハッシュ化とキャッシュのアップロードまたはダウンロードは引き続き機能します。ただし、GitLab Runnerはキャッシュアーティファクトのメタデータを保持しません。
 
 ### `[runners.cache.s3]`セクション {#the-runnerscaches3-section}
 
@@ -1226,6 +1322,7 @@ GitLab Runner 18.4.0以降では、`FF_HASH_CACHE_KEYS` [機能フラグ](featur
 | `PathStyle`                 | ブール値 | パス形式のアクセスを有効にします。デフォルトでは、GitLabは`ServerAddress`の値に基づいてこの設定を自動的に検出します。GitLab 17.5以降で利用可能です。 |
 | `UploadRoleARN`             | 文字列  | 非推奨。代わりに`RoleARN`を使用してください。時間制限付きの`PutObject` S3リクエストを生成するために`AssumeRole`で使用できるAWSロールARNを指定します。S3マルチパートアップロードを有効にします。GitLab 17.5以降で利用可能です。 |
 | `RoleARN`                   | 文字列  | 時間制限付きの`GetObject`と`PutObject` S3リクエストを生成するために`AssumeRole`で使用できるAWSロールARNを指定します。S3マルチパート転送を有効にします。GitLab 17.8以降で利用可能です。 |
+| `AssumeRoleMaxConcurrency`  | 整数 | `RoleARN`が設定されている場合のAWS STSへの`AssumeRole`リクエストの最大並行処理数。`5`がデフォルトです。制限を削除するには`-1`に設定します。 |
 
 例: 
 
@@ -1270,7 +1367,7 @@ Runnerは、次の場合に[AWS SDKのデフォルト認証情報チェーン](h
 1. IAMインスタンスプロファイル（EC2インスタンスの場合）
 1. SDKでサポートされている他のAWS認証情報ソース
 
-`RoleARN`が仕様されていない場合、デフォルトの認証情報チェーンはRunnerマネージャーによって実行されます。これは、ビルドが実行されるマシンと同じマシン上にあるとは限りません。たとえば、[オートスケールする](autoscale.md)の設定では、ジョブは別のマシンで実行されます。同様に、Kubernetesエグゼキューターを使用すると、ビルドポッドもRunnerマネージャーとは異なるノードで実行できます。この動作により、Runnerマネージャーにのみバケットレベルのアクセス権を付与できます。
+`RoleARN`が仕様されていない場合、デフォルトの認証情報チェーンはRunnerマネージャーによって実行されます。これは、ビルドが実行されるマシンと同じマシン上にあるとは限りません。たとえば、[オートスケールする](autoscale.md)の設定では、ジョブは別のマシンで実行されます。同様に、Kubernetesのexecutorを使用すると、ビルドポッドもRunnerマネージャーとは異なるノードで実行できます。この動作により、Runnerマネージャーにのみバケットレベルのアクセス権を付与できます。
 
 `RoleARN`が仕様されている場合、認証情報はヘルパーイメージの実行コンテキスト内で解決されます。詳細については、[RoleARN](#enable-multipart-transfers-with-rolearn)を参照してください。
 
@@ -1278,7 +1375,7 @@ Helmチャートを使用してGitLab Runnerをインストールし、`rbac.cre
 
 Amazon EKSのRunnerの場合、サービスアカウントに割り当てるIAMロールを指定できます。必要な特定のアノテーションは`eks.amazonaws.com/role-arn: arn:aws:iam::<ACCOUNT_ID>:role/<IAM_ROLE_NAME>`です。
 
-このロールのIAMポリシーには、指定されたバケットに対して次のアクションを実行する権限が必要です。
+このロールのIAMポリシーには、指定されたバケットに対して次のアクションを実行する権限が必要です:
 
 - `s3:PutObject`
 - `s3:GetObjectVersion`
@@ -1286,7 +1383,7 @@ Amazon EKSのRunnerの場合、サービスアカウントに割り当てるIAM�
 - `s3:DeleteObject`
 - `s3:ListBucket`
 
-`KMS`タイプの`ServerSideEncryption`を使用する場合、このロールには、指定されたAWS KMSキーに対して次のアクションを実行する権限も必要です。
+`KMS`タイプの`ServerSideEncryption`を使用する場合、このロールには、指定されたAWS KMSキーに対して次のアクションを実行する権限も必要です:
 
 - `kms:Encrypt`
 - `kms:Decrypt`
@@ -1296,15 +1393,11 @@ Amazon EKSのRunnerの場合、サービスアカウントに割り当てるIAM�
 
 `SSE-C`タイプの`ServerSideEncryption`はサポートされていません。`SSE-C`では、事前署名付きURLに加えて、ユーザー提供のキーを含むヘッダーをダウンロードリクエストに対して指定する必要があります。これは、ジョブにキーマテリアルを渡すことになり、キーの安全を保証できません。これにより、復号化キーが漏洩する可能性があります。この問題に関するディスカッションについては、[このマージリクエスト](https://gitlab.com/gitlab-org/gitlab-runner/-/merge_requests/3295)を参照してください。
 
-{{< alert type="note" >}}
-
-AWS S3キャッシュにアップロードできる単一ファイルの最大サイズは5 GBです。この動作に対する潜在的な回避策についてのディスカッションについては、[このイシュー](https://gitlab.com/gitlab-org/gitlab-runner/-/issues/26921)を参照してください。
-
-{{< /alert >}}
+> [!note] AWS S3キャッシュにアップロードできる単一ファイルの最大サイズは5 GBです。この動作に対する潜在的な回避策についてのディスカッションについては、[このイシュー](https://gitlab.com/gitlab-org/gitlab-runner/-/issues/26921)を参照してください。
 
 #### Runnerキャッシュ用のS3バケットでKMSキー暗号化を使用する {#use-kms-key-encryption-in-s3-bucket-for-runner-cache}
 
-`GenerateDataKey` APIはKMS対称キーを使用して、クライアント側の暗号化（<https://docs.aws.amazon.com/kms/latest/APIReference/API_GenerateDataKey.html>）用のデータキーを作成します。KMSキーの正しい設定は次のとおりです。
+`GenerateDataKey` APIはKMS対称キーを使用して、クライアント側の暗号化（<https://docs.aws.amazon.com/kms/latest/APIReference/API_GenerateDataKey.html>）用のデータキーを作成します。KMSキーの正しい設定は次のとおりです:
 
 | 属性 | 説明 |
 |-----------|-------------|
@@ -1313,7 +1406,7 @@ AWS S3キャッシュにアップロードできる単一ファイルの最大�
 | キー仕様  | `SYMMETRIC_DEFAULT` |
 | キーの用途 | 暗号化と復号化 |
 
-`rbac.serviceAccountName`で定義されたServiceAccountに割り当てられたロールのIAMポリシーには、KMSキーに対して次のアクションを実行する権限が必要です。
+`rbac.serviceAccountName`で定義されたServiceAccountに割り当てられたロールのIAMポリシーには、KMSキーに対して次のアクションを実行する権限が必要です:
 
 - `kms:GetPublicKey`
 - `kms:Decrypt`
@@ -1329,7 +1422,7 @@ AWS S3キャッシュにアップロードできる単一ファイルの最大�
 
 AWSでS3マルチパート転送を使用するには、`RoleARN`に`arn:aws:iam:::<ACCOUNT ID>:<YOUR ROLE NAME>`形式でIAMロールを指定します。このロールは、バケット内の特定のblobへの書き込みに限定された、時間制限のあるAWS認証情報を生成します。元のS3認証情報が、指定された`RoleARN`の`AssumeRole`にアクセスできることを確認してください。
 
-`RoleARN`で指定されたIAMロールには、次の権限が必要です。
+`RoleARN`で指定されたIAMロールには、次の権限が必要です:
 
 - `BucketName`で指定されたバケットへの`s3:GetObject`アクセス権。
 - `BucketName`で指定されたバケットへの`s3:PutObject`アクセス権。
@@ -1338,7 +1431,7 @@ AWSでS3マルチパート転送を使用するには、`RoleARN`に`arn:aws:iam
 
 たとえば、ARN `arn:aws:iam::1234567890123:role/my-instance-role`を持つEC2インスタンスに`my-instance-role`という名前のIAMロールが添付されているとします。
 
-この場合、`BucketName`に対して`s3:PutObject`権限のみを持つ新しいロール`arn:aws:iam::1234567890123:role/my-upload-role`を作成できます。`my-instance-role`のAWS設定では、`Trust relationships`は次のようになります。
+この場合、`BucketName`に対して`s3:PutObject`権限のみを持つ新しいロール`arn:aws:iam::1234567890123:role/my-upload-role`を作成できます。`my-instance-role`のAWS設定では、`Trust relationships`は次のようになります:
 
 ```json
 {
@@ -1355,7 +1448,7 @@ AWSでS3マルチパート転送を使用するには、`RoleARN`に`arn:aws:iam
 }
 ```
 
-`my-instance-role`を`RoleARN`として再利用して、新しいロールの作成を回避することもできます。その場合は、`my-instance-role`に`AssumeRole`権限があることを確認してください。たとえば、EC2インスタンスに関連付けられているIAMプロファイルの`Trust relationships`は次のようになります。
+`my-instance-role`を`RoleARN`として再利用して、新しいロールの作成を回避することもできます。その場合は、`my-instance-role`に`AssumeRole`権限があることを確認してください。たとえば、EC2インスタンスに関連付けられているIAMプロファイルの`Trust relationships`は次のようになります:
 
 ```json
 {
@@ -1373,7 +1466,7 @@ AWSでS3マルチパート転送を使用するには、`RoleARN`に`arn:aws:iam
 }
 ```
 
-AWSコマンドラインインターフェースを使用して、インスタンスに`AssumeRole`権限があることを確認できます。例: 
+AWSコマンドラインインターフェースを使用して、インスタンスに`AssumeRole`権限があることを確認できます。下記は例です: 
 
 ```shell
 aws sts assume-role --role-arn arn:aws:iam::1234567890123:role/my-upload-role --role-session-name gitlab-runner-test1
@@ -1381,10 +1474,10 @@ aws sts assume-role --role-arn arn:aws:iam::1234567890123:role/my-upload-role --
 
 ##### `RoleARN`によるアップロードの仕組み {#how-uploads-work-with-rolearn}
 
-`RoleARN`が設定されている場合、Runnerがキャッシュにアップロードするたびに次の処理が行われます。
+`RoleARN`が設定されている場合、Runnerがキャッシュにアップロードするたびに次の処理が行われます:
 
 1. Runnerマネージャーは、（`AuthenticationType`、`AccessKey`、`SecretKey`で指定された）元のS3認証情報を取得します。
-1. RunnerマネージャーはこのS3認証情報を使用して、Amazon Security Token Service（STS）に`RoleARN`を使った[`AssumeRole`](https://docs.aws.amazon.com/STS/latest/APIReference/API_AssumeRole.html)のリクエストを送信します。ポリシーリクエストは次のようになります。
+1. RunnerマネージャーはこのS3認証情報を使用して、Amazon Security Token Service（STS）に`RoleARN`を使った[`AssumeRole`](https://docs.aws.amazon.com/STS/latest/APIReference/API_AssumeRole.html)のリクエストを送信します。ポリシーリクエストは次のようになります:
 
    ```json
    {
@@ -1401,6 +1494,19 @@ aws sts assume-role --role-arn arn:aws:iam::1234567890123:role/my-upload-role --
 
 1. リクエストが成功した場合、Runnerマネージャーは制限付きセッションで一時的なAWS認証情報を取得します。
 1. Runnerマネージャーは、これらの認証情報とURLを`s3://<bucket name>/<filename>`形式でキャッシュアーカイバーに渡し、キャッシュアーカイバーがファイルをアップロードします。
+
+##### PrometheusメトリクスのAssumeRole {#assumerole-prometheus-metrics}
+
+`RoleARN`が設定されている場合、GitLab RunnerはSTSのリクエスト動作をモニタリングするための以下のPrometheusメトリクスを公開します:
+
+| メトリック | 型 | 説明 |
+|--------|------|-------------|
+| `gitlab_runner_cache_s3_assume_role_requests_in_flight` | ゲージ | AWS STSへの`AssumeRole`リクエストの進行中の数。 |
+| `gitlab_runner_cache_s3_assume_role_wait_seconds` | ヒストグラム | `AssumeRole`リクエストを発行する前に並行処理スロットを獲得するための待機時間。 |
+| `gitlab_runner_cache_s3_assume_role_duration_seconds` | ヒストグラム | AWS STSへの`AssumeRole` APIコールの期間。 |
+| `gitlab_runner_cache_s3_assume_role_cache_hits_total` | カウンター | `AssumeRole`認証情報キャッシュヒット数（STSコールが回避された回数）。 |
+| `gitlab_runner_cache_s3_assume_role_cache_misses_total` | カウンター | `AssumeRole`認証情報キャッシュミス数（STSコールが行われた回数）。 |
+| `gitlab_runner_cache_s3_assume_role_cached_credentials` | ゲージ | インメモリLRUキャッシュに保持されている`AssumeRole`認証情報の数。 |
 
 #### Kubernetes ServiceAccountリソース用のIAMロールを有効にする {#enable-iam-roles-for-kubernetes-serviceaccount-resources}
 
@@ -1425,11 +1531,7 @@ aws sts assume-role --role-arn arn:aws:iam::1234567890123:role/my-upload-role --
 
 {{< /history >}}
 
-{{< alert type="note" >}}
-
-Runnerマネージャーが1つの特定のオブジェクトに対するアクセスを制限できないため、[S3 Express One Zoneディレクトリバケットは`RoleARN`では機能しません](https://gitlab.com/gitlab-org/gitlab-runner/-/issues/38484#note_2313111840)。
-
-{{< /alert >}}
+> [!note] [S3 Express One Zoneディレクトリバケットは`RoleARN`では機能しません](https://gitlab.com/gitlab-org/gitlab-runner/-/issues/38484#note_2313111840)。Runnerマネージャーが特定のオブジェクトへのアクセスを制限できないためです。
 
 1. [Amazonのチュートリアル](https://docs.aws.amazon.com/AmazonS3/latest/userguide/s3-express-getting-started.html)に従って、S3 Express One Zoneバケットを設定します。
 1. `BucketName`と`BucketLocation`を使用して`config.toml`を設定します。
@@ -1456,8 +1558,9 @@ Runnerマネージャーが1つの特定のオブジェクトに対するアク�
 | `AccessID`        | 文字列 | ストレージへのアクセスに使用されるGCPサービスアカウントのID。 |
 | `PrivateKey`      | 文字列 | GCSリクエストの署名に使用される秘密キー。 |
 | `BucketName`      | 文字列 | キャッシュが保存されるストレージバケットの名前。 |
+| `UniverseDomain`  | 文字列 | GCSリクエストのユニバースドメイン（オプション）。パブリックGoogle Cloudでは、`googleapis.com`を使用します。Google Cloud Dedicatedまたはその他のカスタムユニバースドメインの場合は、適切なドメイン（たとえば、`custom.universe.com`）を指定します。ドメインを指定しない場合、デフォルトは`googleapis.com`です。 |
 
-例:
+例: 
 
 **`config.toml`ファイルで直接設定された認証情報**
 
@@ -1470,6 +1573,7 @@ Runnerマネージャーが1つの特定のオブジェクトに対するアク�
     AccessID = "cache-access-account@test-project-123456.iam.gserviceaccount.com"
     PrivateKey = "-----BEGIN PRIVATE KEY-----\nXXXXXX\n-----END PRIVATE KEY-----\n"
     BucketName = "runners-cache"
+    UniverseDomain = "googleapis.com"  # Optional
 ```
 
 **GCPからダウンロードしたJSONファイル内の認証情報**
@@ -1482,11 +1586,12 @@ Runnerマネージャーが1つの特定のオブジェクトに対するアク�
   [runners.cache.gcs]
     CredentialsFile = "/etc/gitlab-runner/service-account.json"
     BucketName = "runners-cache"
+    UniverseDomain = "googleapis.com"  # Optional
 ```
 
 **GCPのメタデータサーバーからのアプリケーションデフォルト認証情報（ADC）**
 
-GitLab RunnerとGoogle Cloud ADCを使用する場合、通常はデフォルトのサービスアカウントを使用します。その場合、インスタンスの認証情報を提供する必要はありません。
+GitLab RunnerとGoogle Cloud ADCを使用する場合、通常はデフォルトのサービスアカウントを使用します。その場合、インスタンスの認証情報を提供する必要はありません:
 
 ```toml
 [runners.cache]
@@ -1495,15 +1600,16 @@ GitLab RunnerとGoogle Cloud ADCを使用する場合、通常はデフォルト
   Shared = false
   [runners.cache.gcs]
     BucketName = "runners-cache"
+    UniverseDomain = "googleapis.com"  # Optional
 ```
 
 ADCを使用する場合は、使用するサービスアカウントに`iam.serviceAccounts.signBlob`権限があることを確認してください。通常、これは[サービスアカウントトークン作成者のロール](https://docs.cloud.google.com/iam/docs/service-account-permissions#token-creator-role)をサービスアカウントに付与することで行われます。
 
-#### GKEのワークロードアイデンティティフェデレーション {#workload-identity-federation-for-gke}
+#### GKEのWorkload Identity連携 {#workload-identity-federation-for-gke}
 
-GKEのワークロードアイデンティティフェデレーションは、アプリケーションデフォルト認証情報（ADC）でサポートされています。ワークロードアイデンティティが機能しないイシューが発生した場合:
+GKEのWorkload Identity連携は、アプリケーションデフォルト認証情報（ADC）でサポートされています。Workload Identityが機能しない場合、下記を試してください:
 
-- `ERROR: generating signed URL`メッセージについては、Runnerポッドログ（ビルドログではなく）を確認してください。このエラーは、次のようなパーミッションのイシューを示している可能性があります:
+- `ERROR: generating signed URL`メッセージが出る場合、Runnerポッドログ（ビルドログではなく）を確認してください。このエラーは、次のようなパーミッションにまつわる問題を示している可能性があります:
 
   ```plaintext
   IAM returned 403 Forbidden: Permission 'iam.serviceAccounts.getAccessToken' denied on resource (or it may not exist).
@@ -1515,7 +1621,7 @@ GKEのワークロードアイデンティティフェデレーションは、�
   curl -H "Metadata-Flavor: Google" http://169.254.169.254/computeMetadata/v1/instance/service-accounts/default/email
   ```
 
-   このコマンドは、正しいKubernetesサービスアカウントを返すはずです。次に、アクセストークンを取得してみてください:
+   このコマンドは、正しいKubernetesサービスアカウントを返すはずです。その後、アクセストークンを取得してみてください:
 
   ```shell
   curl -H "Metadata-Flavor: Google" http://169.254.169.254/computeMetadata/v1/instance/service-accounts/default/token?scopes=https%3A%2F%2Fwww.googleapis.com%2Fauth%2Fcloud-platform
@@ -1556,7 +1662,7 @@ GKEのワークロードアイデンティティフェデレーションは、�
 
 {{< /history >}}
 
-AzureワークロードまたはマネージドIDを使用するには、設定から`AccountKey`を省略します。`AccountKey`が空白の場合、Runnerは次の処理を試みます。
+AzureワークロードまたはマネージドIDを使用するには、設定から`AccountKey`を省略します。`AccountKey`が空白の場合、Runnerは次の処理を試みます:
 
 1. [`DefaultAzureCredential`を使用](https://github.com/Azure/azure-sdk-for-go/blob/main/sdk/azidentity/README.md#defaultazurecredential)して一時的な認証情報を取得します。
 1. [ユーザー委任キー](https://learn.microsoft.com/en-us/rest/api/storageservices/get-user-delegation-key)を取得します。
@@ -1564,7 +1670,7 @@ AzureワークロードまたはマネージドIDを使用するには、設定�
 
 インスタンスに`Storage Blob Data Contributor`ロールが割り当てられていることを確認します。上記のアクションを実行するためのアクセス権がインスタンスにない場合、GitLab Runnerは`AuthorizationPermissionMismatch`エラーを報告します。
 
-AzureワークロードIDを使用するには、IDに関連付けられている`service_account`を追加し、ポッドラベル`azure.workload.identity/use`を`runner.kubernetes`セクションに追加します。たとえば、`service_account`が`gitlab-runner`の場合は次のようになります。
+AzureワークロードIDを使用するには、IDに関連付けられている`service_account`を追加し、ポッドラベル`azure.workload.identity/use`を`runner.kubernetes`セクションに追加します。たとえば、`service_account`が`gitlab-runner`の場合は次のようになります:
 
 ```toml
   [runners.kubernetes]
@@ -1573,7 +1679,7 @@ AzureワークロードIDを使用するには、IDに関連付けられてい�
       "azure.workload.identity/use" = "true"
 ```
 
-`service_account`に、`azure.workload.identity/client-id`アノテーションが関連付けられていることを確認します。
+`service_account`に、`azure.workload.identity/client-id`アノテーションが関連付けられていることを確認します:
 
 ```yaml
 serviceAccount:
@@ -1583,12 +1689,12 @@ serviceAccount:
 
 GitLab 17.7以降では、ワークロードIDのセットアップにはこの設定で十分です。
 
-ただし、GitLab Runner 17.5および17.6では、Runnerマネージャーにも以下の設定が必要です。
+ただし、GitLab Runner 17.5および17.6では、Runnerマネージャーにも以下の設定が必要です:
 
 - `azure.workload.identity/use`ポッドラベル
 - ワークロードIDで使用するサービスアカウント
 
-たとえば、GitLab Runner Helmチャートを使用する場合は次のようになります。
+たとえば、GitLab Runner Helmチャートを使用する場合は次のようになります:
 
 ```yaml
 serviceAccount:
@@ -1649,9 +1755,9 @@ podLabels:
 
 ヘルパーイメージは、amd64、ARM、arm64、s390x、ppc64le、およびriscv64アーキテクチャで使用できます。これには、GitLab Runnerバイナリの特別なコンパイルである`gitlab-runner-helper`バイナリが含まれています。これには、利用可能なコマンドのサブセットと、Git、Git LFS、およびSSL証明書ストアのみが含まれています。
 
-ヘルパーイメージには、`alpine`、`alpine3.21`、`alpine-latest`、`ubi-fips`、`ubuntu`のようないくつかの種類があります。`alpine`イメージはフットプリントが小さいため、デフォルトです。`helper_image_flavor = "ubuntu"`を使用すると、ヘルパーイメージの`ubuntu`フレーバーが選択されます。
+ヘルパーイメージにはいくつかの種類（`alpine`、`alpine3.21`、`alpine-latest`、`ubi-fips`、`ubuntu`）があります。`alpine`イメージはフットプリントが小さいため、デフォルトです。`helper_image_flavor = "ubuntu"`を使用すると、ヘルパーイメージの`ubuntu`フレーバーが選択されます。
 
-GitLab Runner 16.1から17.1では、`alpine`フレーバーは`alpine3.18`のエイリアスです。GitLab Runner 17.2から17.6では、`alpine3.19`のエイリアスです。GitLab Runner 17.7以降では、`alpine3.21`のエイリアスとなっています。GitLab Runner 18.4以降では、`alpine-latest`のエイリアスです。
+GitLab Runner 16.1から17.1では、`alpine`フレーバーは`alpine3.18`のエイリアスです。GitLab Runner 17.2から17.6では、`alpine3.19`のエイリアスです。GitLab Runner 17.7以降では、`alpine3.21`のエイリアスとなっています。GitLab Runner 18.4以降では、`alpine-latest`のエイリアスとなっています。
 
 `alpine-latest`フレーバーは、`alpine:latest`をベースイメージとして使用し、新しいアップストリームのバージョンがリリースされると、自動的にバージョンが上がります。
 
@@ -1687,7 +1793,7 @@ GitLab Runnerの手動インストールと`kubernetes` executorは異なる動�
 
 ヘルパーイメージの場合は、`helper_image_flavor`を変更するか、[ヘルパーイメージ](#helper-image)セクションを参照してください。
 
-GitLab Runnerイメージの場合は、`alpine`、`alpine3.19`、`alpine3.21`、または`alpine-latest`がバージョンの前にイメージのプレフィックスとして使用されるように、同じロジックに従ってください:
+GitLab Runnerイメージの場合は、同じロジック（`alpine`、`alpine3.19`、`alpine3.21`、`alpine-latest`がバージョンの前のイメージのプレフィックスとして使用される）に従います:
 
 ```shell
 docker pull gitlab/gitlab-runner:alpine3.19-v16.1.0
@@ -1711,17 +1817,14 @@ GitLab 15.1以降では、ヘルパーイメージは、GitLab.com上のGitLab C
 
 ### ヘルパーイメージを上書きする {#override-the-helper-image}
 
-場合によっては、次の理由でヘルパーイメージを上書きする必要があります。
+場合によっては、次の理由でヘルパーイメージを上書きする必要があります:
 
 1. **ジョブ実行の高速化**: インターネット接続の速度が遅い環境では、同じイメージを複数回ダウンロードすると、ジョブの実行に時間がかかる可能性があります。`registry.gitlab.com/gitlab-org/gitlab-runner/gitlab-runner-helper:XYZ`の正確なコピーが保存されているローカルレジストリからヘルパーイメージをダウンロードすることで、処理を高速化できます。
-
 1. **セキュリティに関する懸念**: 事前にチェックされていない外部依存関係をダウンロードしたくない場合があります。レビューが完了し、ローカルリポジトリに保存されている依存関係のみを使用するというビジネスルールが存在する可能性があります。
-
 1. **インターネットにアクセスできないビルド環境**: [オフライン環境にKubernetesクラスターをインストールしている](../install/operator.md#install-gitlab-runner-operator-on-kubernetes-clusters-in-offline-environments)場合は、ローカルイメージレジストリまたはパッケージリポジトリを使用して、CI/CDジョブで使用されるイメージをプルできます。
-
 1. **追加のソフトウェア**: `git+http`の代わりに`git+ssh`を使用してアクセス可能なサブモジュールをサポートするために、`openssh`のような追加のソフトウェアをヘルパーイメージにインストールしたい場合があります。
 
-このような場合は、`docker`、`docker+machine`、および`kubernetes` executorで利用可能な`helper_image`設定フィールドを使用して、カスタムイメージを設定できます。
+このような場合は、`docker`、`docker+machine`、および`kubernetes` executorで利用可能な`helper_image`設定フィールドを使用して、カスタムイメージを設定できます:
 
 ```toml
 [[runners]]
@@ -1734,7 +1837,7 @@ GitLab 15.1以降では、ヘルパーイメージは、GitLab.com上のGitLab C
 
 ヘルパーイメージのバージョンは、GitLab Runnerのバージョンと緊密に結合されていると考えてください。これらのイメージを提供する主な理由の1つは、GitLab Runnerが`gitlab-runner-helper`バイナリを使用していることです。このバイナリは、GitLab Runnerソースの一部からコンパイルされます。このバイナリは、両方のバイナリで同じであることが期待される内部APIを使用しています。
 
-デフォルトでは、GitLab Runnerは`registry.gitlab.com/gitlab-org/gitlab-runner/gitlab-runner-helper:XYZ`イメージを参照します。ここで、`XYZ`はGitLab RunnerのアーキテクチャとGitリビジョンに基づいています。[バージョン変数](https://gitlab.com/gitlab-org/gitlab-runner/blob/main/common/version.go#L60-61)のいずれかを使用することによって、イメージバージョンを定義することができます。
+デフォルトでは、GitLab Runnerは`registry.gitlab.com/gitlab-org/gitlab-runner/gitlab-runner-helper:XYZ`イメージを参照します。ここで、`XYZ`はGitLab RunnerのアーキテクチャとGitリビジョンに基づいています。[バージョン変数](https://gitlab.com/gitlab-org/gitlab-runner/blob/main/common/version.go#L60-61)のいずれかを使用することによって、イメージバージョンを定義することができます:
 
 ```toml
 [[runners]]
@@ -1745,7 +1848,7 @@ GitLab 15.1以降では、ヘルパーイメージは、GitLab.com上のGitLab C
     helper_image = "my.registry.local/gitlab/gitlab-runner-helper:x86_64-v${CI_RUNNER_VERSION}"
 ```
 
-この設定により、GitLab Runnerはexecutorに対し、コンパイルデータに基づくバージョン`x86_64-v${CI_RUNNER_VERSION}`のイメージを使用するように指示します。GitLab Runnerが新しいバージョンに更新された後で、GitLab Runnerは適切なイメージをダウンロードしようとします。GitLab Runnerをアップグレードする前に、イメージをレジストリにアップロードする必要があります。そうしないと、ジョブが「No such image」（指定されたイメージが見つかりません）エラーで失敗し始めます。
+この設定により、GitLab Runnerはexecutorに対し、コンパイルデータに基づくバージョン`x86_64-v${CI_RUNNER_VERSION}`のイメージを使用するように指示します。GitLab Runnerが新しいバージョンに更新された後で、GitLab Runnerは適切なイメージをダウンロードしようとします。GitLab Runnerをアップグレードする前に、イメージをレジストリにアップロードする必要があります。そうしないと、ジョブが「No such image」エラーで失敗し始めます。
 
 ヘルパーイメージは、`$CI_RUNNER_REVISION`に加えて`$CI_RUNNER_VERSION`によってタグ付けされます。どちらのタグも有効であり、同じイメージを指しています。
 
@@ -1791,10 +1894,10 @@ PowerShell Coreを含むLinux用のヘルパーイメージの追加バージョ
 
 ### デフォルトのビルドディレクトリ {#default-build-directory}
 
-GitLab Runnerは、_ビルドディレクトリ_と呼ばれるベースパスの下に存在するパスにリポジトリをクローンします。このベースディレクトリのデフォルトの場所は、executorによって異なります。詳細は以下の説明を参照してください。
+GitLab Runnerは、_ビルドディレクトリ_と呼ばれるベースパスの下に存在するパスにリポジトリをクローンします。このベースディレクトリのデフォルトの場所は、executorによって異なります。下記のとおりです:
 
 - [Kubernetes](../executors/kubernetes/_index.md)、[Docker](../executors/docker.md)、[Docker Machine](../executors/docker_machine.md) executorの場合は、コンテナ内の`/builds`です。
-- [Instance](../executors/instance.md)の場合は、ターゲットマシンへのSSH接続またはWinRM接続を処理するように設定されているユーザーのホームディレクトリにある`~/builds`です。
+- [インスタンス](../executors/instance.md)の場合は、ターゲットマシンへのSSH接続またはWinRM接続を処理するように設定されているユーザーのホームディレクトリにある`~/builds`です。
 - [Docker Autoscaler](../executors/docker_autoscaler.md)の場合は、コンテナ内の`/builds`です。
 - [Shell](../executors/shell.md) executorの場合は、`$PWD/builds`です。
 - [SSH](../executors/ssh.md)、[VirtualBox](../executors/virtualbox.md)、[Parallels](../executors/parallels.md) executorの場合は、ターゲットマシンへのSSH接続を処理するように設定されているユーザーのホームディレクトリにある`~/builds`です。
@@ -1802,15 +1905,11 @@ GitLab Runnerは、_ビルドディレクトリ_と呼ばれるベースパス�
 
 使用される_ビルドディレクトリ_は、ユーザーが[`builds_dir`](#the-runners-section)設定で明示的に定義できます。
 
-{{< alert type="note" >}}
-
-カスタムディレクトリにクローンする場合は、[`GIT_CLONE_PATH`](https://docs.gitlab.com/ci/runners/configure_runners/#custom-build-directories)を指定することもできます。その場合は以下のガイドラインは適用されません。
-
-{{< /alert >}}
+> [!note]カスタムディレクトリにクローンしたい場合、以下のガイドラインが適用されない場合は、[`GIT_CLONE_PATH`](https://docs.gitlab.com/ci/runners/configure_runners/#custom-build-directories)を指定することもできます。
 
 GitLab Runnerは、実行するすべてのジョブに_ビルドディレクトリ_を使用しますが、特定のパターン`{builds_dir}/$RUNNER_TOKEN_KEY/$CONCURRENT_PROJECT_ID/$NAMESPACE/$PROJECT_NAME`を使用してそれらをネストします。例: `/builds/2mn-ncv-/0/user/playground`。
 
-GitLab Runnerは、ユーザーが_ビルドディレクトリ_に保存することを妨げません。たとえば、CI実行中に使用できるツールを`/builds/tools`内に保存できます。この操作は**極力**控えてください。_ビルドディレクトリ_には何も保存しないでください。GitLab Runnerはこの動作を完全に制御する必要があり、そのような場合には安定性が保証されません。CIに必要な依存関係がある場合は、他の場所にインストールする必要があります。
+GitLab Runnerでは、_ビルドディレクトリ_内にファイルを保存すること自体は制限されていません。たとえば、CI実行中に使用できるツールを`/builds/tools`内に保存できます。ただし、この操作は**極力**控えてください。_ビルドディレクトリ_には何も保存しないことをおすすめします。GitLab Runnerがそのディレクトリを完全に管理できるようにすべきであり、そのような使い方をすると動作の安定性は保証されません。CIに必要な依存関係がある場合は、別の場所にインストールする必要があります。
 
 ## Git設定をクリーンアップする {#cleaning-git-configuration}
 
@@ -1820,24 +1919,24 @@ GitLab Runnerは、ユーザーが_ビルドディレクトリ_に保存する�
 
 {{< /history >}}
 
-すべてのビルドの開始時と終了時に、GitLab Runnerはリポジトリとそのサブモジュールから次のファイルを削除します。
+すべてのビルドの開始時と終了時に、GitLab Runnerはリポジトリとそのサブモジュールから次のファイルを削除します:
 
 - Gitロックファイル（`{index,shallow,HEAD,config}.lock`）
 - post-checkoutフック（`hooks/post-checkout`）
 
-`clean_git_config`を有効にすると、リポジトリ、そのサブモジュール、およびGitテンプレートディレクトリから、次の追加ファイルまたはディレクトリが削除されます。
+`clean_git_config`を有効にすると、リポジトリ、そのサブモジュール、およびGitテンプレートディレクトリから、次の追加ファイルまたはディレクトリが削除されます:
 
 - `.git/config`ファイル
 - `.git/hooks`ディレクトリ
 
 このクリーンアップにより、カスタムGit設定、一時的なGit設定、または潜在的に悪意のあるGit設定がジョブ間でキャッシュされることを防ぎます。
 
-GitLab Runner 17.10より前では、クリーンアップの動作が異なっていました。
+GitLab Runner 17.10より前では、クリーンアップの動作が異なっていました:
 
 - Gitロックファイルとpost-checkoutフックのクリーンアップは、ジョブの開始時にのみ行われ、終了時には行われませんでした。
 - 他のGit設定（現在は`clean_git_config`で制御されるようになった設定）は、`FF_ENABLE_JOB_CLEANUP`が設定されていない場合には削除されませんでした。このフラグを設定すると、メインリポジトリの`.git/config`のみが削除されますが、サブモジュールの設定は削除されませんでした。
 
-`clean_git_config`設定はデフォルトで`true`です。ただし、次の場合はデフォルトで`false`です。
+`clean_git_config`設定はデフォルトで`true`です。ただし、次の場合はデフォルトで`false`です:
 
 - [Shell executor](../executors/shell.md)が使用されている。
 - [Git戦略](https://docs.gitlab.com/ci/runners/configure_runners/#git-strategy)が`none`に設定されている。
@@ -1856,7 +1955,7 @@ GitLab Runnerレフェリーを使用して、追加のジョブモニタリン�
 
 ### GitLab Runner用のMetrics Runnerレフェリーを設定する {#configure-the-metrics-runner-referee-for-gitlab-runner}
 
-`config.toml`ファイルの`[[runner]]`セクションで`[runner.referees]`と`[runner.referees.metrics]`を定義し、次のフィールドを追加します。
+`config.toml`ファイルの`[[runner]]`セクションで`[runner.referees]`と`[runner.referees.metrics]`を定義し、次のフィールドを追加します:
 
 | 設定              | 説明 |
 |----------------------|-------------|
@@ -1864,7 +1963,7 @@ GitLab Runnerレフェリーを使用して、追加のジョブモニタリン�
 | `query_interval`     | ジョブに関連付けられているPrometheusインスタンスに対し、時系列データが照会を受ける頻度。間隔（秒単位）として定義されます。 |
 | `queries`            | 各間隔で実行される[PromQL](https://prometheus.io/docs/prometheus/latest/querying/basics/)クエリの配列。 |
 
-`node_exporter`メトリクスの構成を網羅した設定例を次に示します。
+`node_exporter`メトリクスの構成を網羅した設定例を次に示します:
 
 ```toml
 [[runners]]
