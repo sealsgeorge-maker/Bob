@@ -64,7 +64,8 @@ Windows設定に関する既知のイシューと追加の要件については�
 | Windows                 | `docker`         | Windows               |
 | Windows                 | `docker-windows` | Linux                 |
 
-> [!note] GitLab Runnerは、Docker Engineと通信するためにDocker Engine API [v1.25](https://docs.docker.com/reference/api/engine/version/v1.25/)を使用します。つまり、Linuxサーバーで[サポートされる最小バージョン](https://docs.docker.com/reference/api/engine/#api-version-matrix)のDockerは`1.13.0`です。Windows Serverでは、Windows Serverのバージョンを識別するために、[これよりも新しいバージョンが必要です](#supported-docker-versions)。
+> [!note]
+> GitLab Runnerは、Docker Engineと通信するためにDocker Engine API [v1.25](https://docs.docker.com/reference/api/engine/version/v1.25/)を使用します。つまり、Linuxサーバーで[サポートされる最小バージョン](https://docs.docker.com/reference/api/engine/#api-version-matrix)のDockerは`1.13.0`です。Windows Serverでは、Windows Serverのバージョンを識別するために、[これよりも新しいバージョンが必要です](#supported-docker-versions)。
 
 ## Docker executorを使用する {#use-the-docker-executor}
 
@@ -496,7 +497,8 @@ GitLab Runnerホスト上のハードウェアデバイスを、ジョブを実�
     "myregistry:5000/emulator/*" = ["/dev/kvm", "/dev/dri"]
 ```
 
-> [!warning]イメージ名`**/*`によって、あらゆるイメージにデバイスが公開される可能性があります。
+> [!warning]
+> イメージ名`**/*`によって、あらゆるイメージにデバイスが公開される可能性があります。
 
 ## コンテナのビルドとキャッシュ用のディレクトリを設定する {#configure-directories-for-the-container-build-and-cache}
 
@@ -586,7 +588,8 @@ Docker executorは、コンテナの実行時に永続ストレージを提供�
   - `<cache-dir>`: `runners.docker.cache_dir`の設定
 - ホストにバインドされたストレージの場合は、`<host-path>:<path>[:<mode>]`を使用します。GitLab Runnerは、ホストシステムの`<host-path>`に`<path>`をバインドします。オプションの`<mode>`は、このストレージが読み取り専用か読み取り/書き込み（デフォルト）かを指定します。
 
-> [!warning] GitLab Runner 18.4以降では、Dockerボリュームベースおよびホストディレクトリベースの永続ストレージの両方で、動的ストレージのソースの命名（上記参照）が変更されました。18.4.0にアップグレードすると、GitLab Runnerは以前のRunnerバージョンのキャッシュされたデータを無視し、新しいDockerボリュームまたは新しいホストディレクトリを介して、オンデマンドで新しい動的ストレージを作成します。
+> [!warning]
+> GitLab Runner 18.4以降では、Dockerボリュームベースおよびホストディレクトリベースの永続ストレージの両方で、動的ストレージのソースの命名（上記参照）が変更されました。18.4.0にアップグレードすると、GitLab Runnerは以前のRunnerバージョンのキャッシュされたデータを無視し、新しいDockerボリュームまたは新しいホストディレクトリを介して、オンデマンドで新しい動的ストレージを作成します。
 >
 > 動的ストレージとは対照的に、ホストバインドストレージ（`<host-path>`設定を使用）は影響を受けません。
 
@@ -631,7 +634,8 @@ build:
   - docker push my-image
 ```
 
-> [!warning]特権モードで実行されるコンテナにはセキュリティ上のリスクがあります。コンテナが特権モードで実行されている場合、コンテナセキュリティメカニズムを無効にし、ホストを特権エスカレーションに公開します。特権モードでコンテナを実行すると、コンテナのブレイクアウトが発生する可能性があります。詳細については、[ランタイム特権とLinux機能](https://docs.docker.com/engine/containers/run/#runtime-privilege-and-linux-capabilities)に関するDockerドキュメントを参照してください。
+> [!warning]
+> 特権モードで実行されるコンテナにはセキュリティ上のリスクがあります。コンテナが特権モードで実行されている場合、コンテナセキュリティメカニズムを無効にし、ホストを特権エスカレーションに公開します。特権モードでコンテナを実行すると、コンテナのブレイクアウトが発生する可能性があります。詳細については、[ランタイム特権とLinux機能](https://docs.docker.com/engine/containers/run/#runtime-privilege-and-linux-capabilities)に関するDockerドキュメントを参照してください。
 
 次のようなエラーを回避するには、[TLSを使用してDocker-in-Dockerを設定するか、またはTLSを無効にする](https://docs.gitlab.com/ci/docker/using_docker_build/#use-the-docker-executor-with-docker-in-docker)必要があります:
 
@@ -767,7 +771,8 @@ LinuxにGitLab Runnerがインストールされている場合、ジョブはPo
 - [Podman](https://podman.io/) v4.2.0以降。
 - Podmanをexecutorとして使用して[サービス](#services)を実行するには、[`FF_NETWORK_PER_BUILD`機能フラグ](#create-a-network-for-each-job)を有効にします。[Dockerコンテナリンク](https://docs.docker.com/engine/network/links/)はレガシー機能であり、[Podman](https://podman.io/)ではサポートされていません。ネットワークエイリアスを作成するサービスの場合、`podman-plugins`パッケージをインストールする必要があります。
 
-> [!note] Podmanは、コンテナのDNSサーバーとして`aardvark-dns`を使用します。`aardvark-dns`バージョン1.10.0以前では、CI/CDジョブで散発的なDNS解決の失敗が発生します。新しいバージョンがインストールされていることを確認してください。詳細については、[GitHubイシュー389](https://github.com/containers/aardvark-dns/issues/389)を参照してください。
+> [!note]
+> Podmanは、コンテナのDNSサーバーとして`aardvark-dns`を使用します。`aardvark-dns`バージョン1.10.0以前では、CI/CDジョブで散発的なDNS解決の失敗が発生します。新しいバージョンがインストールされていることを確認してください。詳細については、[GitHubイシュー389](https://github.com/containers/aardvark-dns/issues/389)を参照してください。
 
 1. LinuxホストにGitLab Runnerをインストールします。システムのパッケージマネージャーを使用してGitLab Runnerをインストールした場合、`gitlab-runner`ユーザーが自動的に作成されます。
 1. GitLab Runnerを実行するユーザーとしてサインインします。これは、[`pam_systemd`](https://www.freedesktop.org/software/systemd/man/latest/pam_systemd.html)を回避しない方法で行う必要があります。正しいユーザーでSSHを使用できます。これにより、このユーザーとして`systemctl`を実行できるようになります。
@@ -807,7 +812,8 @@ LinuxにGitLab Runnerがインストールされている場合、ジョブはPo
        privileged = false
    ```
 
-   > [!note]標準的なPodmanの使用には`privileged = false`を設定してください。ジョブ内で[Docker-in-Dockerサービス](#use-docker-in-docker-with-privileged-mode)を実行する必要がある場合にのみ、`privileged = true`を設定してください。
+   > [!note]
+   > 標準的なPodmanの使用には`privileged = false`を設定してください。ジョブ内で[Docker-in-Dockerサービス](#use-docker-in-docker-with-privileged-mode)を実行する必要がある場合にのみ、`privileged = true`を設定してください。
 
 ### Podmanを使用してDockerfileからコンテナイメージをビルドする {#use-podman-to-build-container-images-from-a-dockerfile}
 
@@ -889,7 +895,8 @@ Podman Runnerの問題がSELinuxに関連しているかどうかをテストす
     security_opt = ["label:disable"]
 ```
 
-> [!warning]この追加により、コンテナ内のSELinux強制が無効になります（これはDockerのデフォルトの動作です）。この設定はテスト目的でのみ使用し、セキュリティに影響を与える可能性があるため、永続的なソリューションとしては使用しないでください。
+> [!warning]
+> この追加により、コンテナ内のSELinux強制が無効になります（これはDockerのデフォルトの動作です）。この設定はテスト目的でのみ使用し、セキュリティに影響を与える可能性があるため、永続的なソリューションとしては使用しないでください。
 
 #### SELinux MCSの設定 {#configure-selinux-mcs}
 
@@ -903,7 +910,8 @@ SELinuxが一部の書き込み操作（既存のGitリポジトリの再初期�
 
 このオプションではSELinuxは無効になりませんが、コンテナのMCSサービスレベル指標を設定します。このアプローチは、`label:disable`を使用するよりも安全です。
 
-> [!warning]同じMCSカテゴリを使用する複数のコンテナは、そのカテゴリでタグ付けされた同じファイルにアクセスできます。
+> [!warning]
+> 同じMCSカテゴリを使用する複数のコンテナは、そのカテゴリでタグ付けされた同じファイルにアクセスできます。
 
 ## ジョブを実行するユーザーを指定する {#specify-which-user-runs-the-job}
 
@@ -1124,7 +1132,8 @@ unsupported Windows Version: Windows Server Datacenter
 
 ### Windows Docker executorを設定する {#configure-a-windows-docker-executor}
 
-> [!note] `--docker-volumes`または`DOCKER_VOLUMES`環境変数を渡す際に、Runnerがソースディレクトリとして`c:\\cache`で登録されている場合、[既知のイシュー](https://gitlab.com/gitlab-org/gitlab-runner/-/issues/4312)があります。
+> [!note]
+> `--docker-volumes`または`DOCKER_VOLUMES`環境変数を渡す際に、Runnerがソースディレクトリとして`c:\\cache`で登録されている場合、[既知のイシュー](https://gitlab.com/gitlab-org/gitlab-runner/-/issues/4312)があります。
 
 Windowsを実行しているDocker executorの設定の例を次に示します。
 
@@ -1150,7 +1159,8 @@ GitLab Runnerは、さまざまなWindowsバージョンおよびPowerShell要�
 - `gitlab/gitlab-runner-helper:x86_64-vXYZ-nanoserver1809`
 - `gitlab/gitlab-runner-helper:x86_64-vXYZ-servercore1809`
 
-> [!note] Windowsコンテナの下位互換性により、Windows Server 2025 (24H2) は21H2 (Windows Server 2022) ヘルパーイメージを使用できます。
+> [!note]
+> Windowsコンテナの下位互換性により、Windows Server 2025 (24H2) は21H2 (Windows Server 2022) ヘルパーイメージを使用できます。
 
 Shellの要件に基づいてヘルパーイメージを選択してください。`servercore`イメージはデフォルトであり、`PowerShell`と`Pwsh`の両方をサポートします。`pwsh`のみを使用するコンテナの場合は、より軽量な`nanoserver`イメージを使用してください。
 

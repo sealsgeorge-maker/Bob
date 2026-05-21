@@ -12,13 +12,15 @@ title: Docker Machine Executorのオートスケール設定
 
 {{< /details >}}
 
-> [!note]Docker Machine ExecutorはGitLab 17.5で非推奨となり、GitLab 20.0（2027年5月）で削除される予定です。GitLab 20.0まではDocker Machine Executorのサポートが継続されますが、新機能を追加する予定はありません。CI/CDジョブの実行を妨げる可能性のある重大なバグ、または実行コストに影響を与えるバグのみに対処します。Amazon Web Services（AWS）EC2、Microsoft Azure Compute、またはGoogle Compute Engine（GCE）でDocker Machine Executorを使用している場合は、[GitLab Runner Autoscaler](../runner_autoscale/_index.md)に移行してください。
+> [!note]
+> Docker Machine ExecutorはGitLab 17.5で非推奨となり、GitLab 20.0（2027年5月）で削除される予定です。GitLab 20.0まではDocker Machine Executorのサポートが継続されますが、新機能を追加する予定はありません。CI/CDジョブの実行を妨げる可能性のある重大なバグ、または実行コストに影響を与えるバグのみに対処します。Amazon Web Services（AWS）EC2、Microsoft Azure Compute、またはGoogle Compute Engine（GCE）でDocker Machine Executorを使用している場合は、[GitLab Runner Autoscaler](../runner_autoscale/_index.md)に移行してください。
 
 オートスケール機能を使用すると、より柔軟かつ動的な方法でリソースを使用できます。
 
 GitLab Runnerはオートスケールできるため、インフラストラクチャには、常に必要な数のビルドインスタンスのみが含まれます。オートスケールのみを使用するようにGitLab Runnerを設定すると、GitLab Runnerをホスティングするシステムは、作成するすべてのマシンの踏み台として機能します。このマシンは「Runnerマネージャー」と呼ばれます。
 
-> [!note]Dockerは、パブリッククラウドの仮想マシンでRunnerをオートスケールするために使用される基盤技術であるDocker Machineを非推奨としました。詳細については、[Docker Machineの非推奨に対応するための戦略について説明するイシュー](https://gitlab.com/gitlab-org/gitlab/-/issues/341856)をお読みください。
+> [!note]
+> Dockerは、パブリッククラウドの仮想マシンでRunnerをオートスケールするために使用される基盤技術であるDocker Machineを非推奨としました。詳細については、[Docker Machineの非推奨に対応するための戦略について説明するイシュー](https://gitlab.com/gitlab-org/gitlab/-/issues/341856)をお読みください。
 
 Docker Machine autoscalerは、`limit`と`concurrent`の設定に関係なく、VMごとに1つのコンテナを作成します。
 
@@ -155,7 +157,8 @@ limit = 50
 - `first` Runnerは最大80個のVMを作成できます。したがって、このRunnerはいつでも最大80個のジョブを実行できます。
 - `second` Runnerは最大50個のVMを作成できます。したがって、このRunnerはいつでも最大50個のジョブを実行できます。
 
-> [!note] limit値の合計は`130`（`80 + 50`）ですが、グローバル`concurrent`設定が100であるため、Runnerプロセスは最大100個のジョブを同時に実行します。
+> [!note]
+> limit値の合計は`130`（`80 + 50`）ですが、グローバル`concurrent`設定が100であるため、Runnerプロセスは最大100個のジョブを同時に実行します。
 
 ## オートスケールアルゴリズムとパラメータ {#autoscaling-algorithm-and-parameters}
 
@@ -260,7 +263,8 @@ concurrent=20
 
 まず、アイドル状態のマシンの数としてある程度少ない数を割り当てます。次に、現在の使用状況に応じて自動的にこの数を大きな数に調整します。このために実験的な`IdleScaleFactor`設定を使用します。
 
-> [!warning] `IdleScaleFactor`は内部的には`float64`値であり、例えば`0.0`、`1.0`、または`1.5`のような浮動小数点形式を使用する必要があります。整数形式が使用されている場合（例えば`IdleScaleFactor = 1`）、Runnerプロセスは「`FATAL: Service run failed   error=toml: cannot load TOML value of type int64 into a Go float`」というエラーで失敗します。
+> [!warning]
+> `IdleScaleFactor`は内部的には`float64`値であり、例えば`0.0`、`1.0`、または`1.5`のような浮動小数点形式を使用する必要があります。整数形式が使用されている場合（例えば`IdleScaleFactor = 1`）、Runnerプロセスは「`FATAL: Service run failed   error=toml: cannot load TOML value of type int64 into a Go float`」というエラーで失敗します。
 
 この設定を使用すると、GitLab Runnerは定義された数のアイドル状態のマシンを維持しようとします。ただしこの数はもはや静的ではありません。GitLab Runnerは`IdleCount`を使用する代わりに、使用中のマシンをカウントし、必要なアイドル状態のマシンの数をその数の係数として定義します。
 
@@ -325,7 +329,8 @@ concurrent=200
 
 この設定では、すべての平日の9時から16時59分（UTC）までの期間は、稼働時間中の大量のトラフィックを処理するためにマシンがオーバープロビジョニングされます。週末には、トラフィックの減少を考慮して`IdleCount`が5に減っています。それ以外の期間には、値はルートのデフォルト（`IdleCount = 10`と`IdleTime = 1800`）から取得されます。
 
-> [!note]指定した期間の最終分の59秒目は、その期間の一部とは見なされません。詳細については、[イシュー#2170](https://gitlab.com/gitlab-org/gitlab-runner/-/issues/2170)を参照してください。
+> [!note]
+> 指定した期間の最終分の59秒目は、その期間の一部とは見なされません。詳細については、[イシュー#2170](https://gitlab.com/gitlab-org/gitlab-runner/-/issues/2170)を参照してください。
 
 期間の`Timezone`を指定できます（`"Australia/Sydney"`など）。指定しない場合、すべてのRunnerのホストマシンのシステム設定が使用されます。このデフォルトは、`Timezone = "Local"`として明示的に記述できます。
 
@@ -333,7 +338,8 @@ concurrent=200
 
 ## 分散Runnerキャッシュ {#distributed-runners-caching}
 
-> [!note] [分散キャッシュの使用方法](speed_up_job_execution.md#use-a-distributed-cache)をお読みください。
+> [!note]
+> [分散キャッシュの使用方法](speed_up_job_execution.md#use-a-distributed-cache)をお読みください。
 
 ジョブの処理をスピードアップするために、GitLab Runnerは、選択されたディレクトリやファイルを保存し、後続のジョブ間で共有する[キャッシュメカニズム](https://docs.gitlab.com/ci/yaml/#cache)を提供します。
 

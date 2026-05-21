@@ -19,7 +19,8 @@ GitLab Runnerはさまざまなexecutorを実装しています。これらのex
 - [Docker Autoscaler](docker_autoscaler.md)
 - [インスタンス](instance.md)
 
-> [!note]一部の機能では、Runnerが[fleeting](../fleet_scaling/fleeting.md)を使用する必要があります。Docker Autoscalerとインスタンスのexecutorは、fleetingを使用します。GitLab Runnerの全機能を活用するには、これらのexecutorのいずれかに移行する必要があります。
+> [!note]
+> 一部の機能では、Runnerが[fleeting](../fleet_scaling/fleeting.md)を使用する必要があります。Docker Autoscalerとインスタンスのexecutorは、fleetingを使用します。GitLab Runnerの全機能を活用するには、これらのexecutorのいずれかに移行する必要があります。
 
 どのexecutorを選択すべきか不明な場合は、[selecting the executor](#selecting-the-executor)を参照してください。
 
@@ -90,7 +91,8 @@ Docker executorは、コンテナを介してクリーンなビルド環境を�
 
 ### Docker Machine Executor（非推奨） {#docker-machine-executor-deprecated}
 
-> [!warning]この機能はGitLab 17.5で[非推奨](https://gitlab.com/gitlab-org/gitlab/-/issues/498268)になり、20.0での削除が予定されています。代わりに[GitLab Runner Autoscaler](../runner_autoscale/_index.md)を使用してください。
+> [!warning]
+> この機能はGitLab 17.5で[非推奨](https://gitlab.com/gitlab-org/gitlab/-/issues/498268)になり、20.0での削除が予定されています。代わりに[GitLab Runner Autoscaler](../runner_autoscale/_index.md)を使用してください。
 
 Docker Machine Executorは、オートスケーリングに対応しているDocker executorの特別なバージョンです。標準的なDocker executorと同様に動作しますが、Docker Machineによってオンデマンドで作成されたビルドホストを使用します。この機能により、このexecutorはAWS EC2などのクラウド環境で特に効果的であり、さまざまなワークロードに対して優れた分離性とスケーラビリティを提供します。
 

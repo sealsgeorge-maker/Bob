@@ -285,7 +285,8 @@ Runnerプロセスがシャットダウンすると、プール内のアイド�
 | `max_retries`   | 整数  | マシンあたりの再試行回数の最大値。デフォルトは`3`です。 |
 | `retry_backoff` | 期間 | 再試行間のベースバックオフ期間（試行回数によって乗算されます）。デフォルトは`5s`です。 |
 
-> [!note]ドレイン操作は、グローバルな[`shutdown_timeout`](#the-global-section)設定を使用します。30秒のデフォルトタイムアウトは、通常、マシンのドレインには短すぎます。シャットダウンのドレインを有効にする場合は、すべてのマシンを削除するのに十分な時間を確保するために`shutdown_timeout`を増やしてください。最低5分が推奨されますが、より大きなプールではより長いタイムアウトが必要になる場合があります。タイムアウトが短すぎる場合、Runnerは警告をログに記録します。
+> [!note]
+> ドレイン操作は、グローバルな[`shutdown_timeout`](#the-global-section)設定を使用します。30秒のデフォルトタイムアウトは、通常、マシンのドレインには短すぎます。シャットダウンのドレインを有効にする場合は、すべてのマシンを削除するのに十分な時間を確保するために`shutdown_timeout`を増やしてください。最低5分が推奨されますが、より大きなプールではより長いタイムアウトが必要になる場合があります。タイムアウトが短すぎる場合、Runnerは警告をログに記録します。
 
 例: 
 
@@ -347,7 +348,8 @@ check_interval = 3 # Value in seconds
 
 セッションサーバーとターミナルサポートを無効にするには、`[session_server]`セクションを削除します。
 
-> [!note] Runnerインスタンスがすでに実行中の場合、`[session_server]`セクションでの変更を有効にするために`gitlab-runner restart`を実行する必要があるかもしれません。
+> [!note]
+> Runnerインスタンスがすでに実行中の場合、`[session_server]`セクションでの変更を有効にするために`gitlab-runner restart`を実行する必要があるかもしれません。
 
 GitLab Runner Dockerイメージを使用している場合は、[`docker run`コマンド](../install/docker.md)に`-p 8093:8093`を追加して、ポート`8093`を公開する必要があります。
 
@@ -479,7 +481,8 @@ Runnerが使用できないURLでGitLabインスタンスが利用可能な場�
 
 `clone_url`が設定されると、Runnerは`http://gitlab-ci-token:s3cr3tt0k3n@192.168.1.23/namespace/project.git`の形式でクローンURLを作成します。
 
-> [!note] `clone_url`は、Git LFSエンドポイント、またはアーティファクトのアップロードやダウンロードには影響しません。
+> [!note]
+> `clone_url`は、Git LFSエンドポイント、またはアーティファクトのアップロードやダウンロードには影響しません。
 
 #### Git LFSエンドポイントを変更する {#modify-git-lfs-endpoints}
 
@@ -1013,7 +1016,8 @@ Parallels executorとVirtualBox executorの両方で、`base_name`で指定さ�
 
 `instance_ready_command`がアイドル状態のスケールルールで頻繁に失敗する場合、Runnerがジョブを受け入れるよりも速くインスタンスが削除および作成される可能性があります。スケールスロットリングをサポートするため、[GitLab 17.0](https://gitlab.com/gitlab-org/gitlab-runner/-/issues/37497)で指数バックオフが追加されました。
 
-> [!note]オートスケーラーの設定オプションは、設定変更で再ロードされません。ただしGitLab 17.5.0以降では、`[[runners.autoscaler.policy]]`エントリは設定が変更されると再読み込みされます。
+> [!note]
+> オートスケーラーの設定オプションは、設定変更で再ロードされません。ただしGitLab 17.5.0以降では、`[[runners.autoscaler.policy]]`エントリは設定が変更されると再読み込みされます。
 
 ## `[runners.autoscaler.plugin_config]`セクション {#the-runnersautoscalerplugin_config-section}
 
@@ -1299,7 +1303,8 @@ GitLab Runner 18.4.0以降では、`FF_HASH_CACHE_KEYS` [機能フラグ](featur
 
 - `FF_HASH_CACHE_KEYS`を変更した後、キャッシュミス、キャッシュアーティファクトの再ビルド、および最初のジョブの実行時間が長くなることを想定しておきます。
 
-> [!warning] `FF_HASH_CACHE_KEYS`をオンにしても、古いバイナリのヘルパー（たとえば、ヘルパーイメージを古いバージョンに固定したため）を実行している場合、キャッシュキーのハッシュ化とキャッシュのアップロードまたはダウンロードは引き続き機能します。ただし、GitLab Runnerはキャッシュアーティファクトのメタデータを保持しません。
+> [!warning]
+> `FF_HASH_CACHE_KEYS`をオンにしても、古いバイナリのヘルパー（たとえば、ヘルパーイメージを古いバージョンに固定したため）を実行している場合、キャッシュキーのハッシュ化とキャッシュのアップロードまたはダウンロードは引き続き機能します。ただし、GitLab Runnerはキャッシュアーティファクトのメタデータを保持しません。
 
 ### `[runners.cache.s3]`セクション {#the-runnerscaches3-section}
 
@@ -1393,7 +1398,8 @@ Amazon EKSのRunnerの場合、サービスアカウントに割り当てるIAM�
 
 `SSE-C`タイプの`ServerSideEncryption`はサポートされていません。`SSE-C`では、事前署名付きURLに加えて、ユーザー提供のキーを含むヘッダーをダウンロードリクエストに対して指定する必要があります。これは、ジョブにキーマテリアルを渡すことになり、キーの安全を保証できません。これにより、復号化キーが漏洩する可能性があります。この問題に関するディスカッションについては、[このマージリクエスト](https://gitlab.com/gitlab-org/gitlab-runner/-/merge_requests/3295)を参照してください。
 
-> [!note] AWS S3キャッシュにアップロードできる単一ファイルの最大サイズは5 GBです。この動作に対する潜在的な回避策についてのディスカッションについては、[このイシュー](https://gitlab.com/gitlab-org/gitlab-runner/-/issues/26921)を参照してください。
+> [!note]
+> AWS S3キャッシュにアップロードできる単一ファイルの最大サイズは5 GBです。この動作に対する潜在的な回避策についてのディスカッションについては、[このイシュー](https://gitlab.com/gitlab-org/gitlab-runner/-/issues/26921)を参照してください。
 
 #### Runnerキャッシュ用のS3バケットでKMSキー暗号化を使用する {#use-kms-key-encryption-in-s3-bucket-for-runner-cache}
 
@@ -1531,7 +1537,8 @@ aws sts assume-role --role-arn arn:aws:iam::1234567890123:role/my-upload-role --
 
 {{< /history >}}
 
-> [!note] [S3 Express One Zoneディレクトリバケットは`RoleARN`では機能しません](https://gitlab.com/gitlab-org/gitlab-runner/-/issues/38484#note_2313111840)。Runnerマネージャーが特定のオブジェクトへのアクセスを制限できないためです。
+> [!note]
+> [S3 Express One Zoneディレクトリバケットは`RoleARN`では機能しません](https://gitlab.com/gitlab-org/gitlab-runner/-/issues/38484#note_2313111840)。Runnerマネージャーが特定のオブジェクトへのアクセスを制限できないためです。
 
 1. [Amazonのチュートリアル](https://docs.aws.amazon.com/AmazonS3/latest/userguide/s3-express-getting-started.html)に従って、S3 Express One Zoneバケットを設定します。
 1. `BucketName`と`BucketLocation`を使用して`config.toml`を設定します。
@@ -1905,7 +1912,8 @@ GitLab Runnerは、_ビルドディレクトリ_と呼ばれるベースパス�
 
 使用される_ビルドディレクトリ_は、ユーザーが[`builds_dir`](#the-runners-section)設定で明示的に定義できます。
 
-> [!note]カスタムディレクトリにクローンしたい場合、以下のガイドラインが適用されない場合は、[`GIT_CLONE_PATH`](https://docs.gitlab.com/ci/runners/configure_runners/#custom-build-directories)を指定することもできます。
+> [!note]
+> カスタムディレクトリにクローンしたい場合、以下のガイドラインが適用されない場合は、[`GIT_CLONE_PATH`](https://docs.gitlab.com/ci/runners/configure_runners/#custom-build-directories)を指定することもできます。
 
 GitLab Runnerは、実行するすべてのジョブに_ビルドディレクトリ_を使用しますが、特定のパターン`{builds_dir}/$RUNNER_TOKEN_KEY/$CONCURRENT_PROJECT_ID/$NAMESPACE/$PROJECT_NAME`を使用してそれらをネストします。例: `/builds/2mn-ncv-/0/user/playground`。
 

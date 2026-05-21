@@ -143,7 +143,8 @@ gitlab-runner start
 
 HomebrewでGitLab Runnerをインストールし、ビルドが`codesign`を呼び出す場合、ユーザーキーチェーンにアクセスするために`<key>SessionCreate</key><true/>`を設定する必要があるかもしれません。
 
-> [!note] GitLabはHomebrewのフォーミュラを保守していません。公式バイナリを使用してGitLab Runnerをインストールしてください。
+> [!note]
+> GitLabはHomebrewのフォーミュラを保守していません。公式バイナリを使用してGitLab Runnerをインストールしてください。
 
 以下の例では、Runnerは`gitlab`ユーザーとしてビルドを実行し、そのユーザーの署名証明書にアクセスする必要があります:
 
