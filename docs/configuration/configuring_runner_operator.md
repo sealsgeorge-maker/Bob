@@ -417,6 +417,7 @@ Additional notes:
 - These settings ensure consistent file ownership between the container that clones the repository and the container that builds it.
 - If you've customized your helper image with different user ID or group IDs, adjust these values accordingly.
 - For OpenShift deployments, verify that these security context settings comply with your cluster's security context constraints (SCCs).
+- For more comprehensive solutions including init container configuration to fix ownership issues, see [Fix file ownership issues when running as non-root](../executors/kubernetes/_index.md#fix-file-ownership-issues-when-running-as-non-root).
 
 #### Configure SETFCAP
 
