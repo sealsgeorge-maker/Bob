@@ -226,8 +226,11 @@ func psReplaceSpecialChars(text string) string {
 	return text
 }
 
+// psSingleQuote wraps text in a PowerShell single-quoted (verbatim) string.
+// Embedded single quotes are escaped by doubling them, per
+// https://learn.microsoft.com/en-us/powershell/module/microsoft.powershell.core/about/about_quoting_rules
 func psSingleQuote(text string) string {
-	return singleQuote(text)
+	return "'" + strings.ReplaceAll(text, "'", "''") + "'"
 }
 
 // github.com/PowerShell/PowerShell/blob/v7.3.1/src/System.Management.Automation/engine/parser/CharTraits.cs#L276-L282

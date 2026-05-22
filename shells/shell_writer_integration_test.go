@@ -330,6 +330,10 @@ func TestCommandWithStdin(t *testing.T) {
 	// us a way to assert if the input made it to the command correctly.
 	// "git credential fill" is one such command, but it could be any other command which has above mentioned properties.
 
+	// Password used in the "shell metacharacters" case: single quote, backslash, dollar-prefixed token,
+	// backtick, double quote.
+	const metaPassword = `p'a\ss"$VAR` + "`x"
+
 	tests := []struct {
 		name           string
 		stdin          string
@@ -354,6 +358,14 @@ host=some-host
 username=some-user
 password=some-pass
 `,
+		},
+		{
+			name:  "shell metacharacters",
+			stdin: "protocol=https\nhost=some-host\nusername=some-user\npassword=" + metaPassword,
+			expectedOutput: `protocol=https
+host=some-host
+username=some-user
+password=` + metaPassword + "\n",
 		},
 		{
 			name:          "non-zero child exit propagates",
