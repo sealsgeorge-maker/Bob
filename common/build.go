@@ -22,6 +22,7 @@ import (
 	"github.com/sirupsen/logrus"
 
 	"gitlab.com/gitlab-org/gitlab-runner/common/buildlogger"
+	"gitlab.com/gitlab-org/gitlab-runner/common/gitconst"
 	"gitlab.com/gitlab-org/gitlab-runner/common/spec"
 	"gitlab.com/gitlab-org/gitlab-runner/helpers"
 	"gitlab.com/gitlab-org/gitlab-runner/helpers/dns"
@@ -43,13 +44,12 @@ func (s BuildRuntimeState) String() string {
 	return string(s)
 }
 
-// GlobalGitConfigSeedFile is the base name of the seed file the runner
-// writes per job when FF_GIT_URLS_WITHOUT_TOKENS=true. It holds only
-// [include] directives (the runner user's ~/.gitconfig and the per-job
-// extConfigFile) and never holds credentials; GIT_CONFIG_GLOBAL points
-// at it so the chain is reachable to every git invocation in the job
-// process.
-const GlobalGitConfigSeedFile = ".glr.gconf"
+// GlobalGitConfigSeedFile is re-exported from common/gitconst so existing
+// callers (notably shells/abstract.go) keep working. New code should
+// reference common/gitconst directly to avoid creating a dependency on
+// common just for this constant. See gitconst.GlobalGitConfigSeedFile
+// for the authoritative documentation.
+const GlobalGitConfigSeedFile = gitconst.GlobalGitConfigSeedFile
 
 const (
 	BuildRunStatePending      BuildRuntimeState = "pending"
