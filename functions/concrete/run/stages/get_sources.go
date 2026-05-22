@@ -16,7 +16,14 @@ import (
 )
 
 const (
-	credHelperCommand         = `!f(){ if [ "$1" = "get" ] ; then echo "password=${CI_JOB_TOKEN}" ; fi ; } ; f`
+	// CredHelperCommand is the inline credential helper that
+	// setupExternalGitConfig writes into the per-job git config.
+	// (*run.Runner).writeCredHelperToFile reuses this constant from
+	// the orchestrator side so the two strategy paths (fetch / clone
+	// via GetSources, none / empty seeded directly by the
+	// orchestrator) cannot drift out of sync. Exported only for that
+	// reason; not part of a stable public API.
+	CredHelperCommand         = `!f(){ if [ "$1" = "get" ] ; then echo "password=${CI_JOB_TOKEN}" ; fi ; } ; f`
 	gitMinVersionCloneWithRef = "2.49"
 	templateDirName           = "git-template"
 
@@ -204,6 +211,15 @@ func (s GetSources) getSourcesOnce(ctx context.Context, e *env.Env, gitEnv map[s
 }
 
 func (s GetSources) setupGlobalGitConfig(ctx context.Context, e *env.Env, gitEnv map[string]string) (func(), error) {
+	// When the runner orchestrator has already created the seed file
+	// (see (*Runner).setupJobGitConfig), reuse it so the seed survives
+	// past this stage and reaches user-script git. Cleanup is a no-op
+	// because the orchestrator owns the file's lifecycle.
+	if e.JobGitConfigSeed != "" {
+		gitEnv["GIT_CONFIG_GLOBAL"] = e.JobGitConfigSeed
+		return s.maybeAddSafeDirectory(ctx, e, gitEnv, func() {})
+	}
+
 	tmpDir := e.WorkingDir + ".tmp"
 	globalConfigFile := filepath.Join(tmpDir, ".gitconfig")
 
@@ -229,13 +245,20 @@ func (s GetSources) setupGlobalGitConfig(ctx context.Context, e *env.Env, gitEnv
 	// Point git at our writable global config.
 	gitEnv["GIT_CONFIG_GLOBAL"] = globalConfigFile
 
-	// safe.directory must be global — git ignores it at repo level.
-	if s.SafeDirectoryCheckout {
-		if err := git(ctx, e, gitEnv, "config", "--global", "--add", "safe.directory", e.WorkingDir); err != nil {
-			return cleanup, fmt.Errorf("adding safe.directory: %w", err)
-		}
-	}
+	return s.maybeAddSafeDirectory(ctx, e, gitEnv, cleanup)
+}
 
+// maybeAddSafeDirectory appends a safe.directory entry to whichever global
+// config gitEnv["GIT_CONFIG_GLOBAL"] points at (orchestrator-owned or
+// stage-owned). safe.directory must be set at global scope; git ignores
+// it at repo level.
+func (s GetSources) maybeAddSafeDirectory(ctx context.Context, e *env.Env, gitEnv map[string]string, cleanup func()) (func(), error) {
+	if !s.SafeDirectoryCheckout {
+		return cleanup, nil
+	}
+	if err := git(ctx, e, gitEnv, "config", "--global", "--add", "safe.directory", e.WorkingDir); err != nil {
+		return cleanup, fmt.Errorf("adding safe.directory: %w", err)
+	}
 	return cleanup, nil
 }
 
@@ -245,14 +268,25 @@ func (s GetSources) setupExternalGitConfig(ctx context.Context, e *env.Env, gitE
 	extConfigFile := filepath.Join(tmpDir, ".gitlab-runner.ext.conf")
 	noop := func() {}
 
-	if err := os.MkdirAll(tmpDir, 0o755); err != nil {
-		return "", noop, fmt.Errorf("creating tmp dir: %w", err)
-	}
-	if err := os.WriteFile(extConfigFile, nil, 0o600); err != nil {
-		return "", noop, fmt.Errorf("creating ext config file: %w", err)
-	}
+	cleanup := noop
 
-	cleanup := func() { _ = os.Remove(extConfigFile) }
+	// When the runner orchestrator has already created the ext config
+	// file (see (*Runner).setupJobGitConfig), it owns the lifecycle so
+	// the file survives past this stage and reaches user-script git via
+	// the seed file's include chain. We just use the path and skip the
+	// create + cleanup install.
+	if e.JobGitConfigExt != "" {
+		extConfigFile = e.JobGitConfigExt
+	} else {
+		if err := os.MkdirAll(tmpDir, 0o755); err != nil {
+			return "", noop, fmt.Errorf("creating tmp dir: %w", err)
+		}
+		if err := os.WriteFile(extConfigFile, nil, 0o600); err != nil {
+			return "", noop, fmt.Errorf("creating ext config file: %w", err)
+		}
+
+		cleanup = func() { _ = os.Remove(extConfigFile) }
+	}
 
 	// Helper to set a config key in the external config file.
 	setConfig := func(key, value, description string) error {
@@ -329,7 +363,7 @@ func (s GetSources) setupExternalGitConfig(ctx context.Context, e *env.Env, gitE
 		if err := setConfigAll(credKey+".helper", "", ".*", "credential helper reset"); err != nil {
 			return "", cleanup, err
 		}
-		if err := addConfig(credKey+".helper", credHelperCommand, "credential helper command"); err != nil {
+		if err := addConfig(credKey+".helper", CredHelperCommand, "credential helper command"); err != nil {
 			return "", cleanup, err
 		}
 		if err := setConfig(credKey+".username", "gitlab-ci-token", "credential username"); err != nil {
