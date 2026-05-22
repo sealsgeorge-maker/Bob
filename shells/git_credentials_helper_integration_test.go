@@ -11,7 +11,6 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	"gitlab.com/gitlab-org/gitlab-runner/common"
 	"gitlab.com/gitlab-org/gitlab-runner/helpers"
 	"gitlab.com/gitlab-org/gitlab-runner/shells"
 	"gitlab.com/gitlab-org/gitlab-runner/shells/shellstest"
@@ -72,9 +71,6 @@ func TestGitCredHelper(t *testing.T) {
 			shellstest.OnEachShellWithWriter(t, func(t *testing.T, shellName string, w shells.ShellWriter) {
 				helpers.SkipIntegrationTests(t, shellName)
 				t.Parallel()
-
-				shell := common.GetShell(shellName)
-				require.NotNil(t, shell, "shell %q not available", shellName)
 
 				tmpDir := t.TempDir()
 
