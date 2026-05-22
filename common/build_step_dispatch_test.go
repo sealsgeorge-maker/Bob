@@ -186,7 +186,7 @@ func TestBuildConcreteKitchenSink(t *testing.T) {
       "+refs/tags/*:refs/tags/*"
     ],
     "remote_host": "https://example.com",
-    "repo_url": "https://gitlab.com/gitlab-org/ci-cd/gitlab-runner-pipeline-tests/gitlab-test.git",
+    "repo_url": "https://example.com/override.git/.git",
     "sha": "69b18e5ed3610cf646119c3e38f462c64ec462b7",
     "submodule_strategy": "none",
     "use_bundled_uris": true,

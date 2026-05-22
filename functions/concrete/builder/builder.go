@@ -101,6 +101,17 @@ func (b *builder) buildGetSources() (stages.GetSources, error) {
 		return stages.GetSources{}, err
 	}
 
+	// Strip any user info before publishing the URL as RepoURL. The
+	// helper-issued URL embeds the job token when
+	// FF_GIT_URLS_WITHOUT_TOKENS is off; the legacy path always strips
+	// before passing to `git remote add origin` (see
+	// shells/abstract.go's urlWithoutCreds). Authentication comes from
+	// the helper's InsteadOfs below and the per-job credential helper,
+	// not from a token in the stored remote URL. Storing creds here
+	// would also leak them into the JSON-serialized step-runner config.
+	remoteURLNoCreds := *remoteURL
+	remoteURLNoCreds.User = nil
+
 	insteadOfs, err := gitAuthHelper.GetInsteadOfs()
 	if err != nil {
 		return stages.GetSources{}, err
@@ -118,15 +129,21 @@ func (b *builder) buildGetSources() (stages.GetSources, error) {
 		SubmoduleStrategy: variables.Default(b.variables, "GIT_SUBMODULE_STRATEGY", "none", "none", "normal", "recursive"),
 		LFSDisabled:       variables.DefaultBool(b.variables, "GIT_LFS_SKIP_SMUDGE", false),
 		Depth:             b.meta.GitInfo.Depth,
-		RepoURL:           b.meta.GitInfo.RepoURL,
-		Refspecs:          b.meta.GitInfo.Refspecs,
-		SHA:               b.meta.GitInfo.Sha,
-		Ref:               b.meta.GitInfo.Ref,
-		GitStrategy:       variables.Default(b.variables, "GIT_STRATEGY", defaultGitStrategy, "empty", "none", "fetch", "clone"),
-		GitCloneFlags:     b.splitVarFlagsDefault("GIT_CLONE_EXTRA_FLAGS", nil),
-		GitFetchFlags:     b.splitVarFlagsDefault("GIT_FETCH_EXTRA_FLAGS", gitFetchFlagsDefault),
-		GitCleanFlags:     b.splitVarFlagsDefault("GIT_CLEAN_FLAGS", gitCleanFlagsDefault),
-		ObjectFormat:      variables.Default(b.variables, "GIT_OBJECT_FORMAT", "sha1"),
+		// RepoURL is the URL git stores as origin. It is always
+		// tokenless: helper-side InsteadOfs and the credential helper
+		// supply authentication separately. Using b.meta.GitInfo.RepoURL
+		// would either embed the API-supplied token (FF off case) or
+		// skip the CloneURL override (FF on case). Mirrors the legacy
+		// path's withoutCreds value in shells/abstract.go.
+		RepoURL:       remoteURLNoCreds.String(),
+		Refspecs:      b.meta.GitInfo.Refspecs,
+		SHA:           b.meta.GitInfo.Sha,
+		Ref:           b.meta.GitInfo.Ref,
+		GitStrategy:   variables.Default(b.variables, "GIT_STRATEGY", defaultGitStrategy, "empty", "none", "fetch", "clone"),
+		GitCloneFlags: b.splitVarFlagsDefault("GIT_CLONE_EXTRA_FLAGS", nil),
+		GitFetchFlags: b.splitVarFlagsDefault("GIT_FETCH_EXTRA_FLAGS", gitFetchFlagsDefault),
+		GitCleanFlags: b.splitVarFlagsDefault("GIT_CLEAN_FLAGS", gitCleanFlagsDefault),
+		ObjectFormat:  variables.Default(b.variables, "GIT_OBJECT_FORMAT", "sha1"),
 
 		SubmoduleDepth:       variables.DefaultIntClamp(b.variables, "GIT_SUBMODULE_DEPTH", b.meta.GitInfo.Depth, 0, 10000),
 		SubmoduleUpdateFlags: b.splitVarFlags("GIT_SUBMODULE_UPDATE_FLAGS"),
