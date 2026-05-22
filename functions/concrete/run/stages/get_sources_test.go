@@ -435,6 +435,39 @@ func TestGetSources_SetupExternalGitConfig_Cleanup(t *testing.T) {
 	assert.NoFileExists(t, configFile)
 }
 
+// When the runner orchestrator has pre-created the ext config file (its
+// path stashed on env.Env), setupExternalGitConfig should reuse that path
+// and return a no-op cleanup. The orchestrator owns the file's lifecycle
+// so it survives past the GetSources stage and reaches user-script git
+// via the seed file's include chain.
+func TestGetSources_SetupExternalGitConfig_UsesOrchestratorPathAndNoOpCleanup(t *testing.T) {
+	e := newTestEnv(t, "bash")
+
+	// Simulate (*Runner).setupJobGitConfig having already created an
+	// empty ext config file in the project's tmp dir.
+	tmpDir := e.WorkingDir + ".tmp"
+	require.NoError(t, os.MkdirAll(tmpDir, 0o755))
+	orchestratorPath := filepath.Join(tmpDir, ".gitlab-runner.ext.conf")
+	require.NoError(t, os.WriteFile(orchestratorPath, nil, 0o600))
+	absOrchestratorPath, err := filepath.Abs(orchestratorPath)
+	require.NoError(t, err)
+	e.JobGitConfigExt = absOrchestratorPath
+
+	gs := GetSources{
+		RepoURL: "https://gitlab-ci-token:token@example.com/repo.git",
+	}
+
+	configFile, cleanup, err := gs.setupExternalGitConfig(t.Context(), e, nil)
+	require.NoError(t, err)
+	assert.Equal(t, absOrchestratorPath, configFile,
+		"setupExternalGitConfig should reuse the orchestrator-owned path")
+	assert.FileExists(t, configFile)
+
+	cleanup()
+	assert.FileExists(t, configFile,
+		"cleanup must be a no-op when the orchestrator owns the file lifecycle")
+}
+
 func TestGetSources_SetupExternalGitConfig_BadURL(t *testing.T) {
 	e := newTestEnv(t, "bash")
 

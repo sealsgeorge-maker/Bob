@@ -11,6 +11,7 @@ import (
 	"sync"
 	"time"
 
+	"gitlab.com/gitlab-org/gitlab-runner/common/gitconst"
 	"gitlab.com/gitlab-org/gitlab-runner/functions/concrete/run/env"
 	"gitlab.com/gitlab-org/gitlab-runner/functions/concrete/run/stages"
 	"gitlab.com/gitlab-org/step-runner/pkg/runner"
@@ -133,6 +134,10 @@ func (r *Runner) Run(ctx context.Context) error {
 
 	if err := r.setupGitlabEnv(); err != nil {
 		return fmt.Errorf("setting up GITLAB_ENV: %w", err)
+	}
+
+	if err := r.setupJobGitConfig(jobCtx); err != nil {
+		return fmt.Errorf("setting up job git config: %w", err)
 	}
 
 	if err := r.prepare(jobCtx); err != nil {
@@ -471,6 +476,113 @@ func (r *Runner) setupGitlabEnv() error {
 	return nil
 }
 
+// setupJobGitConfig writes the per-job GIT_CONFIG_GLOBAL seed file and an
+// initially-empty external git config file when the credential helper is
+// in use. Both files outlive any single stage (cleanup happens in
+// (*Runner).cleanup), so user-script git in before_script / script /
+// after_script can reach the credential helper via the seed file's
+// [include] chain. The GetSources stage continues to write the credential
+// helper, Gitaly correlation header, bundleURI, SSL and insteadOf stanzas
+// into JobGitConfigExt; only the filesystem lifecycle moves to job scope.
+//
+// Gated on UseCredentialHelper && RemoteHost (the same predicate
+// setupExternalGitConfig already uses at get_sources.go:326). When the
+// gate is closed, the function is a no-op and concrete behavior is
+// unchanged from before this change.
+func (r *Runner) setupJobGitConfig(ctx context.Context) error {
+	gs := r.config.GetSources
+	if !gs.UseCredentialHelper || gs.RemoteHost == "" {
+		return nil
+	}
+
+	tmpDir := r.env.WorkingDir + ".tmp"
+	if err := os.MkdirAll(tmpDir, 0o755); err != nil {
+		return fmt.Errorf("creating tmp dir: %w", err)
+	}
+
+	// gitconst.GlobalGitConfigSeedFile is the single source of truth for
+	// the basename: common/build.go uses the same constant when injecting
+	// GIT_CONFIG_GLOBAL into the script env, so the two cannot drift.
+	seedFile := filepath.Join(tmpDir, gitconst.GlobalGitConfigSeedFile)
+	extFile := filepath.Join(tmpDir, ".gitlab-runner.ext.conf")
+
+	absExtFile, err := filepath.Abs(extFile)
+	if err != nil {
+		return fmt.Errorf("resolving ext config path: %w", err)
+	}
+
+	var content strings.Builder
+	if home := os.Getenv("HOME"); home != "" {
+		existing := filepath.Join(home, ".gitconfig")
+		if _, err := os.Stat(existing); err == nil {
+			fmt.Fprintf(&content, "[include]\n\tpath = %s\n", filepath.ToSlash(existing))
+		}
+	}
+	fmt.Fprintf(&content, "[include]\n\tpath = %s\n", filepath.ToSlash(absExtFile))
+
+	if err := os.WriteFile(seedFile, []byte(content.String()), 0o600); err != nil {
+		return fmt.Errorf("writing seed gitconfig: %w", err)
+	}
+	if err := os.WriteFile(extFile, nil, 0o600); err != nil {
+		_ = os.Remove(seedFile)
+		return fmt.Errorf("creating ext config file: %w", err)
+	}
+
+	// When GIT_STRATEGY is "none" or "empty" the GetSources stage
+	// short-circuits before setupExternalGitConfig runs, so the
+	// credential helper never gets written into the included file.
+	// Mirror the legacy path's setupCredHelperOnly by writing the
+	// credential helper section directly via `git config`, which handles
+	// the INI escaping that raw text writes get wrong (the helper value
+	// contains semicolons and double quotes that need quoting).
+	if gs.GitStrategy == "none" || gs.GitStrategy == "empty" {
+		if err := r.writeCredHelperToFile(ctx, extFile, gs.RemoteHost); err != nil {
+			_ = os.Remove(seedFile)
+			_ = os.Remove(extFile)
+			return fmt.Errorf("writing credential helper: %w", err)
+		}
+	}
+
+	// Propagate GIT_CONFIG_GLOBAL through every stage's subprocess env.
+	// e.Env is a shared map threaded by pointer through all stages
+	// (env.Env.Command composes it into the final environ), so a single
+	// mutation here is visible to before_script / script / after_script.
+	r.env.Env["GIT_CONFIG_GLOBAL"] = seedFile
+	r.env.JobGitConfigSeed = seedFile
+	r.env.JobGitConfigExt = absExtFile
+
+	return nil
+}
+
+// writeCredHelperToFile populates extFile with the credential helper
+// section for remoteHost, mirroring the three `git config` invocations
+// setupExternalGitConfig makes in stages/get_sources.go: clear any
+// inherited helper entries, append our helper command, and pin the
+// username. Using `git config` rather than raw INI writes is what
+// guarantees correct escaping of the helper value, which contains
+// semicolons (treated as comments in unquoted INI values) and double
+// quotes.
+//
+// The shared stages.CredHelperCommand constant keeps this orchestrator
+// path byte-identical with the GetSources stage's helper write, so the
+// fetch / clone and none / empty strategy paths cannot drift.
+func (r *Runner) writeCredHelperToFile(ctx context.Context, extFile, remoteHost string) error {
+	credKey := "credential." + remoteHost
+	invocations := [][]string{
+		{"config", "-f", extFile, "--replace-all", credKey + ".helper", "", ".*"},
+		{"config", "-f", extFile, "--add", credKey + ".helper", stages.CredHelperCommand},
+		{"config", "-f", extFile, credKey + ".username", "gitlab-ci-token"},
+	}
+	gitBin := r.env.BundledGit()
+	helperEnv := r.env.HelperEnvs(nil)
+	for _, args := range invocations {
+		if err := r.env.Command(ctx, gitBin, helperEnv, args...); err != nil {
+			return fmt.Errorf("git %s: %w", strings.Join(args, " "), err)
+		}
+	}
+	return nil
+}
+
 // loadGitlabEnv rebuilds the dynamic variable overlay from the GITLAB_ENV
 // file. The file is the sole source of truth, so the overlay is recreated
 // from scratch each time.
@@ -509,5 +621,12 @@ func (r *Runner) cleanup() {
 
 	if r.env.GitLabEnvFile != "" {
 		os.Remove(r.env.GitLabEnvFile)
+	}
+
+	if r.env.JobGitConfigSeed != "" {
+		os.Remove(r.env.JobGitConfigSeed)
+	}
+	if r.env.JobGitConfigExt != "" {
+		os.Remove(r.env.JobGitConfigExt)
 	}
 }

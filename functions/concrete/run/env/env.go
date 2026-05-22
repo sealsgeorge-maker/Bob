@@ -45,6 +45,26 @@ type Env struct {
 	GitLabEnvFile string
 	GitLabEnv     map[string]string
 
+	// JobGitConfigSeed is the absolute path of the per-job seed file that
+	// GIT_CONFIG_GLOBAL points at when the credential helper is in use.
+	// The file holds [include] directives (the runner user's existing
+	// ~/.gitconfig if present, plus the per-job JobGitConfigExt) and,
+	// when SafeDirectoryCheckout is set, a safe.directory entry. It
+	// never holds credentials. Its lifecycle is owned by
+	// Runner.setupJobGitConfig and Runner.cleanup so the file outlives
+	// any single stage and reaches user-script git in
+	// before_script / script / after_script.
+	JobGitConfigSeed string
+
+	// JobGitConfigExt is the absolute path of the per-job external git
+	// config file that the seed file's include chain references. The
+	// GetSources stage writes credential-helper, Gitaly correlation
+	// header, bundleURI, SSL and insteadOf stanzas into it; the file's
+	// filesystem lifecycle is owned by Runner.setupJobGitConfig and
+	// Runner.cleanup so subsequent stages can still read those settings
+	// via the seed file's include chain.
+	JobGitConfigExt string
+
 	Stdout io.Writer
 	Stderr io.Writer
 

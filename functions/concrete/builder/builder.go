@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"fmt"
+	"net/url"
 	"path"
 	"slices"
 	"strings"
@@ -106,6 +107,21 @@ func (b *builder) buildGetSources() (stages.GetSources, error) {
 		return stages.GetSources{}, err
 	}
 
+	// repoURL is b.meta.GitInfo.RepoURL with any user info stripped.
+	// The API-supplied URL may embed the job token; storing it as-is
+	// would (a) leak the token into `git remote -v` output via the
+	// insteadOf rule stages/get_sources.go installs when withCreds
+	// differs from withoutCreds, and (b) serialize the token into the
+	// step-runner config JSON. Authentication comes from the helper's
+	// InsteadOfs (which include the CloneURL-vs-RepoURL rewrites) and
+	// the per-job credential helper, not from a token in the stored
+	// remote URL.
+	repoURL := b.meta.GitInfo.RepoURL
+	if parsed, err := url.Parse(repoURL); err == nil && parsed.User != nil {
+		parsed.User = nil
+		repoURL = parsed.String()
+	}
+
 	defaultGitStrategy := "clone"
 	if b.meta.AllowGitFetch {
 		defaultGitStrategy = "fetch"
@@ -118,7 +134,7 @@ func (b *builder) buildGetSources() (stages.GetSources, error) {
 		SubmoduleStrategy: variables.Default(b.variables, "GIT_SUBMODULE_STRATEGY", "none", "none", "normal", "recursive"),
 		LFSDisabled:       variables.DefaultBool(b.variables, "GIT_LFS_SKIP_SMUDGE", false),
 		Depth:             b.meta.GitInfo.Depth,
-		RepoURL:           b.meta.GitInfo.RepoURL,
+		RepoURL:           repoURL,
 		Refspecs:          b.meta.GitInfo.Refspecs,
 		SHA:               b.meta.GitInfo.Sha,
 		Ref:               b.meta.GitInfo.Ref,
