@@ -16,7 +16,14 @@ import (
 )
 
 const (
-	credHelperCommand = `!f(){ if [ "$1" = "get" ] ; then echo "password=${CI_JOB_TOKEN}" ; fi ; } ; f`
+	// CredHelperCommand is the inline credential helper that
+	// setupExternalGitConfig writes into the per-job git config.
+	// (*run.Runner).writeCredHelperToFile reuses this constant from
+	// the orchestrator side so the two strategy paths (fetch / clone
+	// via GetSources, none / empty seeded directly by the
+	// orchestrator) cannot drift out of sync. Exported only for that
+	// reason; not part of a stable public API.
+	CredHelperCommand = `!f(){ if [ "$1" = "get" ] ; then echo "password=${CI_JOB_TOKEN}" ; fi ; } ; f`
 
 	// ExternalGitConfigFile is the basename of the per-job external git
 	// config file that the GIT_CONFIG_GLOBAL seed includes. Both
@@ -374,7 +381,7 @@ func (s GetSources) setupExternalGitConfig(ctx context.Context, e *env.Env, gitE
 		if err := setConfigAll(credKey+".helper", "", ".*", "credential helper reset"); err != nil {
 			return "", cleanup, err
 		}
-		if err := addConfig(credKey+".helper", credHelperCommand, "credential helper command"); err != nil {
+		if err := addConfig(credKey+".helper", CredHelperCommand, "credential helper command"); err != nil {
 			return "", cleanup, err
 		}
 		if err := setConfig(credKey+".username", "gitlab-ci-token", "credential username"); err != nil {

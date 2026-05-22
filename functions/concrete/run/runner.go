@@ -142,7 +142,7 @@ func (r *Runner) Run(ctx context.Context) error {
 		return fmt.Errorf("setting up GITLAB_ENV: %w", err)
 	}
 
-	if err := r.setupJobGitConfig(); err != nil {
+	if err := r.setupJobGitConfig(jobCtx); err != nil {
 		return fmt.Errorf("setting up job git config: %w", err)
 	}
 
@@ -509,7 +509,7 @@ func jobGitConfigSeedContent(absExtFile string) string {
 // correlation, bundleURI, SSL, and insteadOf stanzas into the ext
 // config; only the filesystem lifecycle moves to job scope. No-op
 // when UseCredentialHelper is off or RemoteHost is empty.
-func (r *Runner) setupJobGitConfig() error {
+func (r *Runner) setupJobGitConfig(ctx context.Context) error {
 	gs := r.config.GetSources
 	if !gs.UseCredentialHelper || gs.RemoteHost == "" {
 		return nil
@@ -536,6 +536,18 @@ func (r *Runner) setupJobGitConfig() error {
 		return fmt.Errorf("creating ext config file: %w", err)
 	}
 
+	// GIT_STRATEGY none/empty short-circuits get_sources before
+	// setupExternalGitConfig writes the credential helper, so we seed
+	// it here. Routed through `git config` (not raw INI) because the
+	// helper value's semicolons and double quotes need INI quoting.
+	if gs.GitStrategy == "none" || gs.GitStrategy == "empty" {
+		if err := r.writeCredHelperToFile(ctx, extFile, gs.RemoteHost); err != nil {
+			_ = os.Remove(seedFile)
+			_ = os.Remove(extFile)
+			return fmt.Errorf("writing credential helper: %w", err)
+		}
+	}
+
 	// Propagate GIT_CONFIG_GLOBAL to every stage's subprocess: e.Env
 	// is the shared map env.Env.Command composes into the final
 	// environ, so this single mutation reaches before_script onward.
@@ -543,6 +555,28 @@ func (r *Runner) setupJobGitConfig() error {
 	r.env.JobGitConfigSeed = seedFile
 	r.env.JobGitConfigExt = absExtFile
 
+	return nil
+}
+
+// writeCredHelperToFile populates extFile with the credential helper
+// section for remoteHost. Uses `git config` (not raw INI) so the
+// helper command's semicolons and double quotes get the correct
+// escaping. stages.CredHelperCommand pins the value so the
+// orchestrator and stage paths cannot drift.
+func (r *Runner) writeCredHelperToFile(ctx context.Context, extFile, remoteHost string) error {
+	credKey := "credential." + remoteHost
+	invocations := [][]string{
+		{"config", "-f", extFile, "--replace-all", credKey + ".helper", "", ".*"},
+		{"config", "-f", extFile, "--add", credKey + ".helper", stages.CredHelperCommand},
+		{"config", "-f", extFile, credKey + ".username", "gitlab-ci-token"},
+	}
+	gitBin := r.env.BundledGit()
+	helperEnv := r.env.HelperEnvs(nil)
+	for _, args := range invocations {
+		if err := r.env.Command(ctx, gitBin, helperEnv, args...); err != nil {
+			return fmt.Errorf("git %s: %w", strings.Join(args, " "), err)
+		}
+	}
 	return nil
 }
 
