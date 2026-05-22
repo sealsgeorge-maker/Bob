@@ -135,6 +135,10 @@ func (r *Runner) Run(ctx context.Context) error {
 		return fmt.Errorf("setting up GITLAB_ENV: %w", err)
 	}
 
+	if err := r.setupJobGitConfig(); err != nil {
+		return fmt.Errorf("setting up job git config: %w", err)
+	}
+
 	if err := r.prepare(jobCtx); err != nil {
 		return err
 	}
@@ -471,6 +475,73 @@ func (r *Runner) setupGitlabEnv() error {
 	return nil
 }
 
+// setupJobGitConfig writes the per-job GIT_CONFIG_GLOBAL seed file and an
+// initially-empty external git config file when the credential helper is
+// in use. Both files outlive any single stage (cleanup happens in
+// (*Runner).cleanup), so user-script git in before_script / script /
+// after_script can reach the credential helper via the seed file's
+// [include] chain. The GetSources stage continues to write the credential
+// helper, Gitaly correlation header, bundleURI, SSL and insteadOf stanzas
+// into JobGitConfigExt; only the filesystem lifecycle moves to job scope.
+//
+// Gated on UseCredentialHelper && RemoteHost (the same predicate
+// setupExternalGitConfig already uses at get_sources.go:326). When the
+// gate is closed, the function is a no-op and concrete behavior is
+// unchanged from before this change.
+func (r *Runner) setupJobGitConfig() error {
+	gs := r.config.GetSources
+	if !gs.UseCredentialHelper || gs.RemoteHost == "" {
+		return nil
+	}
+
+	tmpDir := r.env.WorkingDir + ".tmp"
+	if err := os.MkdirAll(tmpDir, 0o755); err != nil {
+		return fmt.Errorf("creating tmp dir: %w", err)
+	}
+
+	// Basename must match common.GlobalGitConfigSeedFile. That constant is
+	// what common/build.go's getBaseVariablesAfterJob injects as the
+	// GIT_CONFIG_GLOBAL env var value, for every execution path including
+	// concrete. If the two diverge the script-side env var would point at
+	// a file we never created. Duplicated as a literal because importing
+	// common from this package creates an import cycle (common already
+	// depends on functions/concrete/builder).
+	seedFile := filepath.Join(tmpDir, ".glr.gconf")
+	extFile := filepath.Join(tmpDir, ".gitlab-runner.ext.conf")
+
+	absExtFile, err := filepath.Abs(extFile)
+	if err != nil {
+		return fmt.Errorf("resolving ext config path: %w", err)
+	}
+
+	var content strings.Builder
+	if home := os.Getenv("HOME"); home != "" {
+		existing := filepath.Join(home, ".gitconfig")
+		if _, err := os.Stat(existing); err == nil {
+			fmt.Fprintf(&content, "[include]\n\tpath = %s\n", existing)
+		}
+	}
+	fmt.Fprintf(&content, "[include]\n\tpath = %s\n", filepath.ToSlash(absExtFile))
+
+	if err := os.WriteFile(seedFile, []byte(content.String()), 0o600); err != nil {
+		return fmt.Errorf("writing seed gitconfig: %w", err)
+	}
+	if err := os.WriteFile(extFile, nil, 0o600); err != nil {
+		_ = os.Remove(seedFile)
+		return fmt.Errorf("creating ext config file: %w", err)
+	}
+
+	// Propagate GIT_CONFIG_GLOBAL through every stage's subprocess env.
+	// e.Env is a shared map threaded by pointer through all stages
+	// (env.Env.Command composes it into the final environ), so a single
+	// mutation here is visible to before_script / script / after_script.
+	r.env.Env["GIT_CONFIG_GLOBAL"] = seedFile
+	r.env.JobGitConfigSeed = seedFile
+	r.env.JobGitConfigExt = absExtFile
+
+	return nil
+}
+
 // loadGitlabEnv rebuilds the dynamic variable overlay from the GITLAB_ENV
 // file. The file is the sole source of truth, so the overlay is recreated
 // from scratch each time.
@@ -509,5 +580,12 @@ func (r *Runner) cleanup() {
 
 	if r.env.GitLabEnvFile != "" {
 		os.Remove(r.env.GitLabEnvFile)
+	}
+
+	if r.env.JobGitConfigSeed != "" {
+		os.Remove(r.env.JobGitConfigSeed)
+	}
+	if r.env.JobGitConfigExt != "" {
+		os.Remove(r.env.JobGitConfigExt)
 	}
 }

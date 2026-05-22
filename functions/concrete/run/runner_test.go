@@ -837,6 +837,96 @@ func TestRun_StrategyNone(t *testing.T) {
 	}
 }
 
+func TestSetupJobGitConfig(t *testing.T) {
+	t.Run("creates seed and ext config files when credential helper is enabled", func(t *testing.T) {
+		r := testRunner(t, &Config{
+			GetSources: stages.GetSources{
+				UseCredentialHelper: true,
+				RemoteHost:          "https://example.com",
+				GitStrategy:         "none",
+				MaxAttempts:         1,
+			},
+		})
+
+		require.NoError(t, r.setupJobGitConfig())
+
+		assert.NotEmpty(t, r.env.JobGitConfigSeed, "JobGitConfigSeed should be set")
+		assert.NotEmpty(t, r.env.JobGitConfigExt, "JobGitConfigExt should be set")
+		assert.Equal(t, r.env.JobGitConfigSeed, r.env.Env["GIT_CONFIG_GLOBAL"],
+			"GIT_CONFIG_GLOBAL should point at the seed file")
+
+		seedContent, err := os.ReadFile(r.env.JobGitConfigSeed)
+		require.NoError(t, err, "seed file should exist on disk")
+		assert.Contains(t, string(seedContent), "[include]",
+			"seed file should contain at least one [include] directive")
+		assert.Contains(t, string(seedContent), filepath.ToSlash(r.env.JobGitConfigExt),
+			"seed file should include the ext config file")
+
+		_, err = os.Stat(r.env.JobGitConfigExt)
+		require.NoError(t, err, "ext config file should exist on disk")
+	})
+
+	t.Run("no-op when UseCredentialHelper is false", func(t *testing.T) {
+		r := testRunner(t, &Config{
+			GetSources: stages.GetSources{
+				UseCredentialHelper: false,
+				RemoteHost:          "https://example.com",
+				GitStrategy:         "none",
+				MaxAttempts:         1,
+			},
+		})
+
+		require.NoError(t, r.setupJobGitConfig())
+
+		assert.Empty(t, r.env.JobGitConfigSeed, "JobGitConfigSeed should remain unset")
+		assert.Empty(t, r.env.JobGitConfigExt, "JobGitConfigExt should remain unset")
+		_, present := r.env.Env["GIT_CONFIG_GLOBAL"]
+		assert.False(t, present, "GIT_CONFIG_GLOBAL should not be set")
+	})
+
+	t.Run("no-op when RemoteHost is empty", func(t *testing.T) {
+		r := testRunner(t, &Config{
+			GetSources: stages.GetSources{
+				UseCredentialHelper: true,
+				RemoteHost:          "",
+				GitStrategy:         "none",
+				MaxAttempts:         1,
+			},
+		})
+
+		require.NoError(t, r.setupJobGitConfig())
+
+		assert.Empty(t, r.env.JobGitConfigSeed, "JobGitConfigSeed should remain unset")
+		assert.Empty(t, r.env.JobGitConfigExt, "JobGitConfigExt should remain unset")
+		_, present := r.env.Env["GIT_CONFIG_GLOBAL"]
+		assert.False(t, present, "GIT_CONFIG_GLOBAL should not be set")
+	})
+}
+
+func TestRun_CleansUpJobGitConfigFiles(t *testing.T) {
+	r := testRunner(t, &Config{
+		GetSources: stages.GetSources{
+			UseCredentialHelper: true,
+			RemoteHost:          "https://example.com",
+			GitStrategy:         "none",
+			MaxAttempts:         1,
+		},
+		Steps: []stages.Step{
+			{Step: "script", Script: []string{}, OnSuccess: true},
+		},
+	})
+
+	require.NoError(t, r.Run(t.Context()))
+
+	require.NotEmpty(t, r.env.JobGitConfigSeed, "JobGitConfigSeed should have been set during the job")
+	require.NotEmpty(t, r.env.JobGitConfigExt, "JobGitConfigExt should have been set during the job")
+
+	_, err := os.Stat(r.env.JobGitConfigSeed)
+	assert.True(t, os.IsNotExist(err), "seed file should be removed by Runner.cleanup")
+	_, err = os.Stat(r.env.JobGitConfigExt)
+	assert.True(t, os.IsNotExist(err), "ext config file should be removed by Runner.cleanup")
+}
+
 func TestStatusFromError(t *testing.T) {
 	tests := []struct {
 		name string
