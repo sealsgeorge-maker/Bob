@@ -23,12 +23,15 @@ import (
 	"github.com/sirupsen/logrus"
 	"github.com/urfave/cli"
 
+	"gitlab.com/gitlab-org/gitlab-runner/cache"
 	"gitlab.com/gitlab-org/gitlab-runner/commands/internal/configfile"
 	"gitlab.com/gitlab-org/gitlab-runner/common"
 	"gitlab.com/gitlab-org/gitlab-runner/common/spec"
+	"gitlab.com/gitlab-org/gitlab-runner/executors"
 	"gitlab.com/gitlab-org/gitlab-runner/helpers"
 	"gitlab.com/gitlab-org/gitlab-runner/helpers/certificate"
 	"gitlab.com/gitlab-org/gitlab-runner/helpers/featureflags"
+	"gitlab.com/gitlab-org/gitlab-runner/helpers/process"
 	prometheus_helper "gitlab.com/gitlab-org/gitlab-runner/helpers/prometheus"
 	"gitlab.com/gitlab-org/gitlab-runner/helpers/sentry"
 	service_helpers "gitlab.com/gitlab-org/gitlab-runner/helpers/service"
@@ -87,7 +90,8 @@ func runAt(t time.Time, f func()) runAtTask {
 }
 
 type RunCommand struct {
-	network common.Network
+	network           common.Network
+	executorProviders executors.Providers
 
 	healthHelper healthHelper
 	buildsHelper buildsHelper
@@ -153,10 +157,12 @@ type RunCommand struct {
 	runnerWorkerProcessingFailure *prometheus.CounterVec
 }
 
-func NewRunCommand(n common.Network, apiRequestsCollector prometheus.Collector) cli.Command {
+func NewRunCommand(n common.Network, apiRequestsCollector prometheus.Collector, executorProviders executors.Providers) cli.Command {
 	cmd := &RunCommand{
 		ServiceName:            defaultServiceName,
+		ConfigFile:             GetDefaultConfigFile(),
 		network:                n,
+		executorProviders:      executorProviders,
 		apiRequestsCollector:   apiRequestsCollector,
 		inputsMetricsCollector: spec.NewJobInputsMetricsCollector(),
 		prometheusLogHook:      prometheus_helper.NewLogHook(),
@@ -571,7 +577,7 @@ func (mr *RunCommand) run() {
 func (mr *RunCommand) initUsedExecutorProviders() {
 	mr.log().Info("Initializing executor providers")
 
-	for _, provider := range common.GetExecutorProviders() {
+	for _, provider := range mr.executorProviders.All() {
 		managedProvider, ok := provider.(common.ManagedExecutorProvider)
 		if ok {
 			managedProvider.Init()
@@ -590,13 +596,13 @@ func (mr *RunCommand) shutdownUsedExecutorProviders() {
 	defer cancelFn()
 
 	wg := new(sync.WaitGroup)
-	for _, provider := range common.GetExecutorProviders() {
+	for _, provider := range mr.executorProviders.All() {
 		managedProvider, ok := provider.(common.ManagedExecutorProvider)
 		if ok {
 			wg.Add(1)
-			go func(_ common.ManagedExecutorProvider) {
+			go func(p common.ManagedExecutorProvider) {
 				defer wg.Done()
-				managedProvider.Shutdown(ctx, config)
+				p.Shutdown(ctx, config)
 			}(managedProvider)
 		}
 	}
@@ -689,10 +695,15 @@ func (mr *RunCommand) serveMetrics(mux *http.ServeMux) {
 	registry.MustRegister(collectors.NewProcessCollector(collectors.ProcessCollectorOpts{}))
 
 	// Register all executor provider collectors
-	for _, provider := range common.GetExecutorProviders() {
+	for _, provider := range mr.executorProviders.All() {
 		if collector, ok := provider.(prometheus.Collector); ok && collector != nil {
 			registry.MustRegister(collector)
 		}
+	}
+
+	// Register all cache adapter collectors
+	for _, collector := range cache.Collectors() {
+		registry.MustRegister(collector)
 	}
 
 	// restrictHTTPMethods should be used on all promhttp handlers
@@ -904,7 +915,7 @@ func (mr *RunCommand) processRunner(id int, runner *common.RunnerConfig, runners
 
 	mr.log().WithFields(runnerFields).Debugln("Processing runner")
 
-	provider := common.GetExecutorProvider(runner.Executor)
+	provider := mr.executorProviders.GetByName(runner.Executor)
 	if provider == nil {
 		mr.log().
 			WithFields(runnerFields).
@@ -936,7 +947,7 @@ func (mr *RunCommand) processRunner(id int, runner *common.RunnerConfig, runners
 	executorData, err := provider.Acquire(runner)
 	if err != nil {
 		// Release job request
-		mr.buildsHelper.releaseRequest(runner, false)
+		mr.buildsHelper.releaseRequest(runner, false, false)
 
 		return fmt.Errorf("failed to update executor: %w", err)
 	}
@@ -954,21 +965,21 @@ func (mr *RunCommand) processBuildOnRunner(
 	buildSession, sessionInfo, err := mr.createSession(provider)
 	if err != nil {
 		// Release job request
-		mr.buildsHelper.releaseRequest(runner, false)
+		mr.buildsHelper.releaseRequest(runner, false, false)
 		return err
 	}
 
 	// Receive a new build
-	trace, jobData, err := mr.requestJob(runner, sessionInfo)
+	trace, jobData, retried, err := mr.requestJob(runner, sessionInfo)
 	// Release job request
-	mr.buildsHelper.releaseRequest(runner, jobData != nil)
+	mr.buildsHelper.releaseRequest(runner, jobData != nil, retried)
 	if err != nil || jobData == nil {
 		return err
 	}
 	defer func() { mr.traceOutcome(trace, err) }()
 
 	// Create a new build
-	build, err := common.NewBuild(*jobData, runner, mr.abortBuilds, executorData)
+	build, err := common.NewBuild(*jobData, runner, mr.abortBuilds, executorData, provider)
 	if err != nil {
 		return err
 	}
@@ -977,6 +988,23 @@ func (mr *RunCommand) processBuildOnRunner(
 
 	trace.SetDebugModeEnabled(build.IsDebugModeEnabled())
 
+	tracingFeature := jobData.Features.Tracing
+	tr, stop := tracer(mr.log(), tracingFeature)
+	defer func() {
+		stopErr := stop()
+		if stopErr != nil {
+			mr.log().WithError(stopErr).Warn("Error stopping trace provider")
+		}
+	}()
+	ctx := tracerContext(context.Background(), mr.log(), tracingFeature)
+	ctx, span := tr.Start(ctx, spanNameJobExecution)
+	defer span.End()
+	defer func() {
+		span.SetAttributes(spanAttrJobStatus.String(build.CurrentState().String()))
+	}()
+	setJobSpanAttributes(span, build, runner)
+	_ = ctx // we'll need it later
+
 	// Add build to list of builds to assign numbers
 	mr.buildsHelper.addBuild(build)
 
@@ -984,6 +1012,7 @@ func (mr *RunCommand) processBuildOnRunner(
 		"runner":                runner.ShortDescription(),
 		"runner_name":           runner.Name,
 		"job":                   build.ID,
+		"pipeline_id":           build.JobInfo.PipelineID,
 		"project":               build.JobInfo.ProjectID,
 		"project_full_path":     build.JobInfo.ProjectFullPath,
 		"namespace_id":          build.JobInfo.NamespaceID,
@@ -1082,15 +1111,22 @@ func (mr *RunCommand) createSession(provider common.ExecutorProvider) (*session.
 
 // requestJob will check if the runner can send another concurrent request to
 // GitLab, if not the return value is nil.
+//
+// The returned `retried` flag covers only the initial job pickup: it is
+// snapshotted before any post-pickup network calls so ProcessJob/UpdateJob
+// retries cannot pollute the adaptive-concurrency signal.
 func (mr *RunCommand) requestJob(
 	runner *common.RunnerConfig,
 	sessionInfo *common.SessionInfo,
-) (common.JobTrace, *spec.Job, error) {
-	jobData, healthy := mr.doJobRequest(context.Background(), runner, sessionInfo)
+) (common.JobTrace, *spec.Job, bool, error) {
+	reqCtx, retriedFlag := network.WithRetryTracker(context.Background())
+
+	jobData, healthy := mr.doJobRequest(reqCtx, runner, sessionInfo)
+	retried := retriedFlag.Load()
 	mr.healthHelper.markHealth(runner, healthy)
 
 	if jobData == nil {
-		return nil, nil, nil
+		return nil, nil, retried, nil
 	}
 
 	// Inject metrics collector into JobInputs
@@ -1112,7 +1148,7 @@ func (mr *RunCommand) requestJob(
 
 		// send failure once
 		mr.network.UpdateJob(*runner, jobCredentials, jobInfo)
-		return nil, nil, err
+		return nil, nil, retried, err
 	}
 
 	if err := errors.Join(jobData.UnsupportedOptions(),
@@ -1125,7 +1161,7 @@ func (mr *RunCommand) requestJob(
 		})
 		logTerminationError(mr.log(), "Fail", err)
 
-		return nil, nil, err
+		return nil, nil, retried, err
 	}
 
 	trace.SetFailuresCollector(mr.failuresCollector)
@@ -1137,10 +1173,10 @@ func (mr *RunCommand) requestJob(
 
 	if updateResult.State == common.UpdateAbort || updateResult.CancelRequested {
 		trace.Finish()
-		return nil, nil, nil
+		return nil, nil, retried, nil
 	}
 
-	return trace, jobData, nil
+	return trace, jobData, retried, nil
 }
 
 func (mr *RunCommand) executorSupportsNativeSteps(runnerConfig *common.RunnerConfig) bool {
@@ -1444,6 +1480,11 @@ func (mr *RunCommand) usageLoggerClose() {
 }
 
 func (mr *RunCommand) Execute(_ *cli.Context) {
+	err := process.EnsureSubprocessTerminationOnExit()
+	if err != nil {
+		logrus.WithError(err).Warn("Failed to wrap process in job object")
+	}
+
 	mr.configfile = configfile.New(mr.ConfigFile, configfile.WithAccessCollector())
 
 	svcConfig := &service.Config{

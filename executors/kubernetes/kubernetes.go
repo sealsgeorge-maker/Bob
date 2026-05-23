@@ -27,6 +27,7 @@ import (
 	"github.com/jpillora/backoff"
 	"github.com/sirupsen/logrus"
 	api "k8s.io/api/core/v1"
+	policyv1 "k8s.io/api/policy/v1"
 	kubeerrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -43,6 +44,7 @@ import (
 	"gitlab.com/gitlab-org/gitlab-runner/common/buildlogger"
 	"gitlab.com/gitlab-org/gitlab-runner/common/spec"
 	"gitlab.com/gitlab-org/gitlab-runner/executors"
+	"gitlab.com/gitlab-org/gitlab-runner/executors/kubernetes/autoscaler"
 	"gitlab.com/gitlab-org/gitlab-runner/executors/kubernetes/internal/pull"
 	"gitlab.com/gitlab-org/gitlab-runner/executors/kubernetes/internal/watchers"
 	"gitlab.com/gitlab-org/gitlab-runner/helpers/container/helperimage"
@@ -251,7 +253,7 @@ type kubernetesOptions struct {
 }
 
 func (kOpts kubernetesOptions) servicesList() spec.Services {
-	services := make(spec.Services, len(kOpts.Services))
+	services := make(spec.Services, 0, len(kOpts.Services))
 	for _, name := range slices.Sorted(maps.Keys(kOpts.Services)) {
 		services = append(services, *kOpts.Services[name])
 	}
@@ -294,10 +296,11 @@ type executor struct {
 
 	windowsKernelVersion func() string
 
-	pod         *api.Pod
-	credentials *api.Secret
-	options     *kubernetesOptions
-	services    []api.Service
+	pod                 *api.Pod
+	podDisruptionBudget *policyv1.PodDisruptionBudget
+	credentials         *api.Secret
+	options             *kubernetesOptions
+	services            []api.Service
 
 	configurationOverwrites *overwrites
 	pullManager             pull.Manager
@@ -614,9 +617,9 @@ func (s *executor) watchPodEvents() error {
 	// This strategy can be revised in the future if needed.
 	var err error
 	s.eventsStream, err = retry.WithValueFn(s, func() (watch.Interface, error) {
-		// TODO: handle the context properly with https://gitlab.com/gitlab-org/gitlab-runner/-/issues/27932
+		//nolint:gocritic
 		// kubeAPI: events, watch, FF_PRINT_POD_EVENTS=true
-		return s.kubeClient.CoreV1().Events(s.pod.Namespace).Watch(context.Background(), metav1.ListOptions{
+		return s.kubeClient.CoreV1().Events(s.pod.Namespace).Watch(s.Context, metav1.ListOptions{
 			FieldSelector: fmt.Sprintf("involvedObject.name=%s", s.pod.Name),
 		})
 	}).Run()
@@ -807,7 +810,7 @@ func (s *executor) runWithExecLegacy(cmd common.ExecutorCommand) error {
 		s.BuildLogger.Debugln(fmt.Sprintf("Container %q exited with error: %v", containerName, err))
 		var exitError exec.CodeExitError
 		if err != nil && errors.As(err, &exitError) {
-			return &common.BuildError{Inner: err, ExitCode: exitError.ExitStatus()}
+			return &common.BuildError{Inner: err, ExitCode: common.NormalizeExitCode(exitError.ExitStatus()), FailureReason: common.ScriptFailure}
 		}
 		return err
 
@@ -910,7 +913,7 @@ func (s *executor) runWithAttach(cmd common.ExecutorCommand) error {
 		s.BuildLogger.Debugln(fmt.Sprintf("Container %q exited with error: %v", containerName, err))
 		var terminatedError *commandTerminatedError
 		if err != nil && errors.As(err, &terminatedError) {
-			return &common.BuildError{Inner: err, ExitCode: terminatedError.exitCode}
+			return &common.BuildError{Inner: err, ExitCode: common.NormalizeExitCode(terminatedError.exitCode), FailureReason: common.ScriptFailure}
 		}
 
 		return err
@@ -1291,7 +1294,7 @@ func (s *executor) processLogs(ctx context.Context) {
 				s.BuildLogger.Warningln(fmt.Sprintf("Error processing the log file: %v", err))
 			}
 
-			exitCode := getExitCode(err)
+			exitCode := common.NormalizeExitCode(getExitCode(err))
 			// Script can be kept to nil as not being used after the exitStatus is received
 			s.remoteProcessTerminated <- shells.StageCommandStatus{CommandExitCode: &exitCode}
 		}
@@ -1375,7 +1378,7 @@ func (s *executor) saveScriptOnEmptyDir(ctx context.Context, scriptName, contain
 		s.BuildLogger.Debugln(fmt.Sprintf("Container %q exited with error: %v", containerName, err))
 		var exitError exec.CodeExitError
 		if err != nil && errors.As(err, &exitError) {
-			return &common.BuildError{Inner: err, ExitCode: exitError.ExitStatus()}
+			return &common.BuildError{Inner: err, ExitCode: common.NormalizeExitCode(exitError.ExitStatus())}
 		}
 		return err
 
@@ -1716,13 +1719,23 @@ func (s *executor) getVolumeMountsForConfig() []api.VolumeMount {
 
 	for _, mount := range s.Config.Kubernetes.Volumes.EmptyDirs {
 		mounts = append(mounts, api.VolumeMount{
-			Name:      mount.Name,
-			MountPath: s.Build.GetAllVariables().ExpandValue(mount.MountPath),
-			SubPath:   s.Build.GetAllVariables().ExpandValue(mount.SubPath),
+			Name:             mount.Name,
+			MountPath:        s.Build.GetAllVariables().ExpandValue(mount.MountPath),
+			SubPath:          s.Build.GetAllVariables().ExpandValue(mount.SubPath),
+			MountPropagation: (*api.MountPropagationMode)(mount.MountPropagation),
 		})
 	}
 
 	for _, mount := range s.Config.Kubernetes.Volumes.CSIs {
+		mounts = append(mounts, api.VolumeMount{
+			Name:      mount.Name,
+			MountPath: s.Build.GetAllVariables().ExpandValue(mount.MountPath),
+			SubPath:   s.Build.GetAllVariables().ExpandValue(mount.SubPath),
+			ReadOnly:  mount.ReadOnly,
+		})
+	}
+
+	for _, mount := range s.Config.Kubernetes.Volumes.NFSVolumes {
 		mounts = append(mounts, api.VolumeMount{
 			Name:      mount.Name,
 			MountPath: s.Build.GetAllVariables().ExpandValue(mount.MountPath),
@@ -1784,6 +1797,7 @@ func (s *executor) getVolumesForConfig() []api.Volume {
 	volumes = append(volumes, s.getVolumesForConfigMaps()...)
 	volumes = append(volumes, s.getVolumesForEmptyDirs()...)
 	volumes = append(volumes, s.getVolumesForCSIs()...)
+	volumes = append(volumes, s.getVolumesForNFSs()...)
 
 	return volumes
 }
@@ -1930,6 +1944,24 @@ func (s *executor) getVolumesForCSIs() []api.Volume {
 					FSType:           &volume.FSType,
 					ReadOnly:         &volume.ReadOnly,
 					VolumeAttributes: volume.VolumeAttributes,
+				},
+			},
+		})
+	}
+	return volumes
+}
+
+func (s *executor) getVolumesForNFSs() []api.Volume {
+	var volumes []api.Volume
+
+	for _, volume := range s.Config.Kubernetes.Volumes.NFSVolumes {
+		volumes = append(volumes, api.Volume{
+			Name: volume.Name,
+			VolumeSource: api.VolumeSource{
+				NFS: &api.NFSVolumeSource{
+					Path:     volume.Path,
+					ReadOnly: volume.ReadOnly,
+					Server:   volume.Server,
 				},
 			},
 		})
@@ -2148,6 +2180,13 @@ func (s *executor) setupBuildPod(ctx context.Context, initContainers []api.Conta
 	err = s.setOwnerReferencesForResources(ctx, ownerReferences)
 	if err != nil {
 		return fmt.Errorf("error setting ownerReferences: %w", err)
+	}
+
+	if s.Config.Kubernetes.GetPodDisruptionBudget() {
+		s.podDisruptionBudget, err = s.createPodDisruptionBudget(ctx, ownerReferences)
+		if err != nil {
+			return fmt.Errorf("error creating PodDisruptionBudget: %w", err)
+		}
 	}
 
 	s.services, err = s.makePodProxyServices(ctx, ownerReferences)
@@ -2839,6 +2878,73 @@ func (s *executor) getHelperImage() string {
 	return s.helperImageInfo.String()
 }
 
+// createPodDisruptionBudget creates a PodDisruptionBudget for the job pod to prevent
+// voluntary evictions during node drains and cluster upgrades.
+//
+// The PDB is configured with minAvailable=1, which prevents the single job pod from
+// being evicted. The default unhealthyPodEvictionPolicy (IfHealthyBudget) is used,
+// meaning unhealthy pods won't be evicted since the budget requires 1 available pod.
+//
+// See: https://kubernetes.io/docs/tasks/run-application/configure-pdb/
+func (s *executor) createPodDisruptionBudget(
+	ctx context.Context,
+	ownerReferences []metav1.OwnerReference,
+) (*policyv1.PodDisruptionBudget, error) {
+	s.BuildLogger.Debugln("Creating PodDisruptionBudget for build pod")
+
+	minAvailable := intstr.FromInt32(1)
+	pdb := &policyv1.PodDisruptionBudget{
+		ObjectMeta: metav1.ObjectMeta{
+			Name:            s.pod.Name + "-pdb",
+			Namespace:       s.pod.Namespace,
+			OwnerReferences: ownerReferences,
+		},
+		Spec: policyv1.PodDisruptionBudgetSpec{
+			MinAvailable: &minAvailable,
+			Selector: &metav1.LabelSelector{
+				MatchLabels: map[string]string{
+					"job." + runnerLabelNamespace + "/pod": sanitizeLabel(s.Build.ProjectUniqueName()),
+				},
+			},
+		},
+	}
+
+	pdb, err := retry.WithValueFn(s, func() (*policyv1.PodDisruptionBudget, error) {
+		return s.requestPodDisruptionBudgetCreation(ctx, pdb)
+	}).Run()
+	if err != nil {
+		return nil, err
+	}
+
+	s.BuildLogger.Debugln(fmt.Sprintf("Created PodDisruptionBudget %q", pdb.Name))
+	return pdb, nil
+}
+
+func (s *executor) requestPodDisruptionBudgetCreation(
+	ctx context.Context,
+	pdb *policyv1.PodDisruptionBudget,
+) (*policyv1.PodDisruptionBudget, error) {
+	//nolint:gocritic // kubeAPI annotation, not commented-out code
+	// kubeAPI: policy/poddisruptionbudgets, create, pod_disruption_budget=true
+	createdPDB, err := s.kubeClient.PolicyV1().
+		PodDisruptionBudgets(pdb.Namespace).Create(ctx, pdb, metav1.CreateOptions{})
+	if isConflict(err) {
+		s.BuildLogger.Debugln(
+			fmt.Sprintf(
+				"Conflict while trying to create the PodDisruptionBudget %s ... Retrieving the existing resource",
+				pdb.Name,
+			),
+		)
+
+		//nolint:gocritic // kubeAPI annotation, not commented-out code
+		// kubeAPI: policy/poddisruptionbudgets, get, pod_disruption_budget=true
+		createdPDB, err = s.kubeClient.PolicyV1().
+			PodDisruptionBudgets(pdb.Namespace).Get(ctx, pdb.Name, metav1.GetOptions{})
+	}
+
+	return createdPDB, err
+}
+
 func (s *executor) makePodProxyServices(
 	ctx context.Context,
 	ownerReferences []metav1.OwnerReference,
@@ -3451,7 +3557,7 @@ func (s *executor) waitForServices(ctx context.Context) error {
 		s.BuildLogger.Debugln(fmt.Sprintf("Container helper exited with error: %v", err))
 		var exitError exec.CodeExitError
 		if err != nil && errors.As(err, &exitError) {
-			return &common.BuildError{Inner: err, ExitCode: exitError.ExitStatus()}
+			return &common.BuildError{Inner: err, ExitCode: common.NormalizeExitCode(exitError.ExitStatus())}
 		}
 	case err := <-podStatusCh:
 		s.BuildLogger.Println("Health check aborted due to error: ", err.Error())
@@ -3548,8 +3654,8 @@ func featuresFn(features *common.FeaturesInfo) {
 	features.Variables = true
 }
 
-func init() {
-	common.RegisterExecutorProvider(common.ExecutorKubernetes, executorProvider{
+func NewProvider() common.ExecutorProvider {
+	baseProvider := executorProvider{
 		DefaultExecutorProvider: executors.DefaultExecutorProvider{
 			Creator: func() common.Executor {
 				return newExecutor()
@@ -3557,5 +3663,7 @@ func init() {
 			FeaturesUpdater:  featuresFn,
 			DefaultShellName: executorOptions.Shell.Shell,
 		},
-	})
+	}
+
+	return autoscaler.NewProvider(baseProvider)
 }

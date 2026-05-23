@@ -18,8 +18,9 @@ import (
 )
 
 const (
-	concurrencyIncreaseFactor = 1.1  // +10%
-	concurrencyDecreaseFactor = 0.95 // -5%
+	concurrencyIncreaseFactor        = 1.1  // clean job pickup: +10%
+	concurrencyDecreaseFactor        = 0.95 // clean empty/failed response: -5%
+	concurrencyRetriedDecreaseFactor = 0.5  // server-side back-pressure: halve
 )
 
 var numBuildsDesc = prometheus.NewDesc(
@@ -104,6 +105,7 @@ type buildsHelper struct {
 	lock                  sync.Mutex
 
 	jobsTotal                  *prometheus.CounterVec
+	jobExecutionModeTotal      *prometheus.CounterVec
 	jobDurationHistogram       *prometheus.HistogramVec
 	jobStagesDurationHistogram *prometheus.HistogramVec
 	jobQueueDurationHistogram  *prometheus.HistogramVec
@@ -206,20 +208,24 @@ func (b *buildsHelper) acquireRequest(runner *common.RunnerConfig) bool {
 	return true
 }
 
-func (b *buildsHelper) releaseRequest(runner *common.RunnerConfig, hasJob bool) bool {
+func (b *buildsHelper) releaseRequest(runner *common.RunnerConfig, hasJob bool, retried bool) bool {
 	b.lock.Lock()
 	defer b.lock.Unlock()
 
 	counter := b.getRunnerCounter(runner)
 
 	if runner.IsFeatureFlagOn(featureflags.UseAdaptiveRequestConcurrency) {
-		// if the request returned a job, increase the concurrency by 10%, if not, decrease by 5%
-		if hasJob {
+		// AIMD: a retried request is an explicit server-side slow-down
+		// signal and halves the limit; a clean job pickup grows it; an empty
+		// clean response nudges it down.
+		switch {
+		case retried:
+			counter.adaptiveConcurrencyLimit *= concurrencyRetriedDecreaseFactor
+		case hasJob:
 			counter.adaptiveConcurrencyLimit *= concurrencyIncreaseFactor
-		} else {
+		default:
 			counter.adaptiveConcurrencyLimit *= concurrencyDecreaseFactor
 		}
-		// adjust adaptive concurrency between 1 and max request concurrency
 		counter.adaptiveConcurrencyLimit = min(max(1, counter.adaptiveConcurrencyLimit), float64(runner.GetRequestConcurrency()))
 	}
 
@@ -287,6 +293,7 @@ func (b *buildsHelper) addBuild(build *common.Build) {
 		Set(float64(build.JobInfo.QueueDepth))
 
 	b.evaluateJobQueuingDuration(build.Runner, build.JobInfo)
+	build.OnJobExecutionModeDispatchedFn = b.handleOnJobExecutionModeDispatched
 	b.initializeBuildStageMetrics(build)
 }
 
@@ -343,8 +350,10 @@ func (b *buildsHelper) removeBuild(deleteBuild *common.Build) bool {
 	b.lock.Lock()
 	defer b.lock.Unlock()
 
+	mode := deleteBuild.DispatchedJobExecutionMode().OrUnknown()
+
 	b.jobDurationHistogram.
-		WithLabelValues(deleteBuild.Runner.ShortDescription(), deleteBuild.Runner.Name, deleteBuild.Runner.GetSystemID()).
+		WithLabelValues(deleteBuild.Runner.ShortDescription(), deleteBuild.Runner.Name, deleteBuild.Runner.GetSystemID(), string(mode)).
 		Observe(deleteBuild.FinalDuration().Seconds())
 
 	for idx, build := range b.builds {
@@ -450,6 +459,14 @@ func (b *buildsHelper) handleOnBuildStageEnd(build *common.Build, stage common.B
 		Observe(duration.Seconds())
 }
 
+func (b *buildsHelper) handleOnJobExecutionModeDispatched(mode common.JobExecutionMode, executor string) {
+	if executor == "" {
+		executor = "unknown"
+	}
+
+	b.jobExecutionModeTotal.WithLabelValues(string(mode), executor).Inc()
+}
+
 // Describe implements prometheus.Collector.
 func (b *buildsHelper) Describe(ch chan<- *prometheus.Desc) {
 	ch <- numBuildsDesc
@@ -460,6 +477,7 @@ func (b *buildsHelper) Describe(ch chan<- *prometheus.Desc) {
 	ch <- requestConcurrencyUsedLimitDesc
 
 	b.jobsTotal.Describe(ch)
+	b.jobExecutionModeTotal.Describe(ch)
 	b.jobDurationHistogram.Describe(ch)
 	b.jobQueueDurationHistogram.Describe(ch)
 	b.jobQueueSize.Describe(ch)
@@ -529,6 +547,7 @@ func (b *buildsHelper) Collect(ch chan<- prometheus.Metric) {
 	}
 
 	b.jobsTotal.Collect(ch)
+	b.jobExecutionModeTotal.Collect(ch)
 	b.jobDurationHistogram.Collect(ch)
 	b.jobQueueDurationHistogram.Collect(ch)
 	b.jobQueueSize.Collect(ch)
@@ -567,13 +586,20 @@ func newBuildsHelper() buildsHelper {
 			},
 			[]string{"runner", "runner_name", "system_id"},
 		),
+		jobExecutionModeTotal: prometheus.NewCounterVec(
+			prometheus.CounterOpts{
+				Name: "gitlab_runner_job_execution_mode_total",
+				Help: "Total number of jobs grouped by execution mode and executor",
+			},
+			[]string{"mode", "executor"},
+		),
 		jobDurationHistogram: prometheus.NewHistogramVec(
 			prometheus.HistogramOpts{
 				Name:    "gitlab_runner_job_duration_seconds",
 				Help:    "Histogram of job durations",
 				Buckets: []float64{30, 60, 300, 600, 1800, 3600, 7200, 10800, 18000, 36000},
 			},
-			[]string{"runner", "runner_name", "system_id"},
+			[]string{"runner", "runner_name", "system_id", "mode"},
 		),
 		jobQueueDurationHistogram: prometheus.NewHistogramVec(
 			prometheus.HistogramOpts{

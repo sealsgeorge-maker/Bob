@@ -17,7 +17,7 @@ To install GitLab Runner, you can use a package from [the GitLab repository](htt
 
 ## Supported distributions
 
-GitLab provides packages for the following supported versions of Linux distributions with [Packagecloud](https://packages.gitlab.com/runner/gitlab-runner/). New runner `deb` or `rpm` packages for new OS distribution releases are added automatically when supported by Packagecloud.
+GitLab provides packages for the following supported versions of Linux distributions. New runner `deb` or `rpm` packages for new OS distribution releases are added automatically when supported by our package hosting system.
 
 <!-- supported_os_versions_list_start -->
 
@@ -25,16 +25,16 @@ GitLab provides packages for the following supported versions of Linux distribut
 
 | Distribution | Supported Versions |
 |--------------|--------------------|
-| Debian | 15 Duke, 14 Forky, 13 Trixie, 12 Bookworm, 11 Bullseye |
-| LinuxMint | 22.1 Xia, 22 Wilma, 21.3 Virginia, 21.2 Victoria, 21.1 Vera, 21 Vanessa |
-| Raspbian | 15 Duke, 14 Forky, 13 Trixie, 12 Bookworm, 11 Bullseye |
-| Ubuntu | 25.04 Plucky Puffin, 24.04 Lts Noble Numbat, 22.04 Jammy Jellyfish, 20.04 Focal Fossa, 18.04 Lts Bionic Beaver, 16.04 Lts Xenial Xerus |
+| Debian | Duke, Forky, Trixie, Bookworm, Bullseye |
+| LinuxMint | Xia, Wilma, Virginia, Victoria, Vera, Vanessa |
+| Raspbian | Duke, Forky, Trixie, Bookworm, Bullseye |
+| Ubuntu | Questing, Noble, Jammy, Focal, Bionic |
 
 ### Rpm-based Distributions
 
 | Distribution | Supported Versions |
 |--------------|--------------------|
-| Amazon Linux | 2025, 2023, 2022, 2 |
+| Amazon Linux | 2025, 2023, 2 |
 | Red Hat Enterprise Linux | 10, 9, 8, 7 |
 | Fedora | 43, 42 |
 | Oracle Linux | 10, 9, 8, 7 |
@@ -106,12 +106,9 @@ To install GitLab Runner:
 1. Install the latest version of GitLab Runner, or skip to the next step to
    install a specific version:
 
-   {{< alert type="note" >}}
-
-   The `skel` directory usage is disabled by default to prevent
-   [`No such file or directory` job failures](#error-no-such-file-or-directory-job-failures).
-
-   {{< /alert >}}
+   > [!note]
+   > The `skel` directory usage is disabled by default to prevent
+   > [`No such file or directory` job failures](#error-no-such-file-or-directory-job-failures).
 
    {{< tabs >}}
 
@@ -137,13 +134,10 @@ To install GitLab Runner:
 
    {{< /tabs >}}
 
-   {{< alert type="note" >}}
-
-   A FIPS 140-2 compliant version of GitLab Runner is
-   available for RHEL distributions. You can install this version by using
-   `gitlab-runner-fips` as the package name, instead of `gitlab-runner`.
-
-   {{< /alert >}}
+   > [!note]
+   > A FIPS 140-2 compliant version of GitLab Runner is
+   > available for RHEL distributions. You can install this version by using
+   > `gitlab-runner-fips` as the package name, instead of `gitlab-runner`.
 
 1. To install a specific version of GitLab Runner:
 
@@ -151,13 +145,10 @@ To install GitLab Runner:
 
    {{< tab title="Debian/Ubuntu/Mint" >}}
 
-   {{< alert type="note" >}}
-
-   As of `gitlab-runner` version `v17.7.1`, when you install a specific version of `gitlab-runner` that is not the latest
-   version, you must explicitly install the required `gitlab-runner-helper-packages` for that version. This requirement
-   exists due to an `apt`/`apt-get` limitation.
-
-   {{< /alert >}}
+   > [!note]
+   > As of `gitlab-runner` version `v17.7.1`, when you install a specific version of `gitlab-runner` that is not the latest
+   > version, you must explicitly install the required `gitlab-runner-helper-packages` for that version. This requirement
+   > exists due to an `apt`/`apt-get` limitation.
 
    ```shell
    apt-cache madison gitlab-runner
@@ -277,9 +268,9 @@ on first installation done with the instructions above. For key updates in the f
 existing users need to manually download and install the new keys.
 
 We use one key for all our projects hosted under <https://packages.gitlab.com>. You can find
-the details about the key used in the [Linux package documentation](https://docs.gitlab.com/omnibus/update/package_signatures/#package-repository-metadata-signing-keys).
+the details about the key used in the [Linux package documentation](https://docs.gitlab.com/omnibus/update/package_signatures/#package-repository-metadata-signing-key).
 This documentation page lists also
-[all keys used in the past](https://docs.gitlab.com/omnibus/update/package_signatures/#previous-keys).
+[all keys used in the past](https://docs.gitlab.com/omnibus/update/package_signatures/#previous-package-signing-keys).
 
 ### Package signing
 
@@ -312,7 +303,7 @@ The GitLab Runner differences are:
 - The repository file for RPM-based distributions is named `/etc/yum.repos.d/runner_gitlab-runner.repo`
   (for the stable release) or `/etc/yum.repos.d/runner_unstable.repo` (for the unstable releases).
 - The [package signing public key](#current-gpg-public-key) can be imported from
-  `https://packages.gitlab.com/runner/gitlab-runner/gpgkey/runner-gitlab-runner-49F16C5CC3A0F81F.pub.gpg`.
+  `https://packages.gitlab.com/gpgkey/runner/49F16C5CC3A0F81F.pub.gpg`.
 
 #### Debian-based distributions
 
@@ -331,7 +322,7 @@ To verify a `deb` package:
 1. Download and import the [package signing public key](#current-gpg-public-key):
 
    ```shell
-   curl -JLO "https://packages.gitlab.com/runner/gitlab-runner/gpgkey/runner-gitlab-runner-49F16C5CC3A0F81F.pub.gpg"
+   curl -JLO "https://packages.gitlab.com/gpgkey/runner/49F16C5CC3A0F81F.pub.gpg"
    gpg --import runner-gitlab-runner-49F16C5CC3A0F81F.pub.gpg
    ```
 

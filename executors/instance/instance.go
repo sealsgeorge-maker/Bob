@@ -1,8 +1,10 @@
 package instance
 
 import (
+	"context"
 	"errors"
 	"fmt"
+	"net/url"
 	"strings"
 
 	"gitlab.com/gitlab-org/gitlab-runner/common"
@@ -10,6 +12,8 @@ import (
 	"gitlab.com/gitlab-org/gitlab-runner/executors"
 	"gitlab.com/gitlab-org/gitlab-runner/executors/internal/autoscaler"
 )
+
+var _ common.SuspendableExecutor = (*executor)(nil)
 
 type executor struct {
 	executors.AbstractExecutor
@@ -87,6 +91,14 @@ func (e *executor) Run(cmd common.ExecutorCommand) error {
 	})
 }
 
+func (e *executor) Suspend(_ context.Context) (url.Values, error) {
+	return url.Values{}, nil
+}
+
+func (e *executor) Resume(_ context.Context, _ url.Values) error {
+	return nil
+}
+
 func (e *executor) Cleanup() {
 	if e.client != nil {
 		e.client.Close()
@@ -94,11 +106,7 @@ func (e *executor) Cleanup() {
 	e.AbstractExecutor.Cleanup()
 }
 
-func init() {
-	RegisterExecutor("instance", "gitlab-runner")
-}
-
-func RegisterExecutor(executorName string, runnerCommandPath string) {
+func NewProvider(runnerCommandPath string) common.ExecutorProvider {
 	options := executors.ExecutorOptions{
 		DefaultCustomBuildsDirEnabled: false,
 		DefaultBuildsDir:              "builds",
@@ -124,11 +132,11 @@ func RegisterExecutor(executorName string, runnerCommandPath string) {
 		features.Shared = true
 	}
 
-	common.RegisterExecutorProvider(executorName, autoscaler.New(executors.DefaultExecutorProvider{
+	return autoscaler.New(executors.DefaultExecutorProvider{
 		Creator:          creator,
 		FeaturesUpdater:  featuresUpdater,
 		DefaultShellName: options.Shell.Shell,
 	}, autoscaler.Config{
 		MapJobImageToVMImage: true,
-	}))
+	})
 }

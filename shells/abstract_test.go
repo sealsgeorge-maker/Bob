@@ -444,6 +444,11 @@ var headerMatcher = mock.MatchedBy(func(arg string) bool {
 		MatchString(arg)
 })
 
+var checkURLMatcher = mock.MatchedBy(func(arg string) bool {
+	u, err := url.Parse(arg)
+	return err == nil && u.Scheme == "test" && u.Host == "head"
+})
+
 func localCacheFileMatcher(t *testing.T, expectedCacheDir string) any {
 	expectedCacheDir = regexp.QuoteMeta(expectedCacheDir)
 	sep := regexp.QuoteMeta(string(filepath.Separator))
@@ -489,6 +494,7 @@ func TestWriteWritingArchiveCache(t *testing.T) {
 				"--url", mock.Anything,
 				"--header", headerMatcher,
 				"--header", headerMatcher,
+				"--check-url", checkURLMatcher,
 			},
 		},
 		"GoCloud cache": {
@@ -537,6 +543,7 @@ func TestWriteWritingArchiveCache(t *testing.T) {
 								"gitlab-runner-helper",
 								"cache-archiver",
 								"--file", localCacheFileMatcher(t, info.Build.CacheDir),
+								"--alternate-file", localCacheFileMatcher(t, info.Build.CacheDir),
 								"--timeout", mock.Anything,
 							},
 							// args per cache, e.g. paths of to-be-cached files
@@ -1179,6 +1186,60 @@ func TestGitCleanFlags(t *testing.T) {
 	}
 }
 
+func TestGitProactiveAuthCheckout(t *testing.T) {
+	const (
+		dummySha = "01234567abcdef"
+		dummyRef = "main"
+	)
+
+	tests := map[string]struct {
+		proactiveAuthEnabled bool
+		expectProactiveAuth  bool
+	}{
+		"proactive auth enabled on checkout": {
+			proactiveAuthEnabled: true,
+			expectProactiveAuth:  true,
+		},
+		"proactive auth disabled on checkout": {
+			proactiveAuthEnabled: false,
+			expectProactiveAuth:  false,
+		},
+	}
+
+	for name, test := range tests {
+		t.Run(name, func(t *testing.T) {
+			shell := AbstractShell{}
+
+			build := &common.Build{
+				Runner: &common.RunnerConfig{
+					RunnerSettings: common.RunnerSettings{
+						FeatureFlags: map[string]bool{
+							featureflags.UseGitProactiveAuth: test.proactiveAuthEnabled,
+						},
+					},
+				},
+				Job: spec.Job{
+					GitInfo: spec.GitInfo{Sha: dummySha, Ref: dummyRef},
+				},
+			}
+
+			mockWriter := NewMockShellWriter(t)
+			mockWriter.On("Noticef", "Checking out %s as detached HEAD (ref is %s)...", dummySha[0:8], dummyRef).Once()
+
+			if test.expectProactiveAuth {
+				mockWriter.On("Command", "git", "-c", "submodule.recurse=false", "-c", "http.proactiveAuth=basic", "checkout", "-f", "-q", dummySha).Once()
+			} else {
+				mockWriter.On("Command", "git", "-c", "submodule.recurse=false", "checkout", "-f", "-q", dummySha).Once()
+			}
+			// writeCheckoutCmd also issues the default `git clean -ffdx`
+			// when GIT_CLEAN_FLAGS is unset.
+			mockWriter.On("Command", "git", "clean", "-ffdx").Once()
+
+			shell.writeCheckoutCmd(mockWriter, build)
+		})
+	}
+}
+
 func TestGitCloneFlags(t *testing.T) {
 	const (
 		dummySha        = "01234567abcdef"
@@ -1635,6 +1696,22 @@ func getCacheKeyHasher(hash bool) func(string) string {
 	}
 }
 
+// getShardedObjectKey returns a function that, given a (hashed) cache key,
+// returns the object path component used by GetAdapter. When sharded is true
+// (i.e. FF_HASH_CACHE_KEYS is on), the first two hex characters are inserted
+// as a prefix: "<shard>/<key>". Otherwise the key is returned unchanged.
+func getShardedObjectKey(sharded bool) func(string) string {
+	if !sharded {
+		return func(key string) string { return key }
+	}
+	return func(key string) string {
+		if len(key) < 2 {
+			return key
+		}
+		return key[:2] + "/" + key
+	}
+}
+
 func TestAbstractShell_extractCacheWithDefaultFallbackKey(t *testing.T) {
 	const cacheEnvFile = "/some/path/to/runner-cache-env"
 
@@ -1673,7 +1750,7 @@ func TestAbstractShell_extractCacheWithDefaultFallbackKey(t *testing.T) {
 			expectations: map[hashMode]expectations{
 				withoutHashing: {
 					cacheKeys: []string{"test-cache-key", "hello....there"},
-					warning:   []any{`cache key "hello.%2e..there  " sanitized to "hello....there"`},
+					warning:   []any{"%s", `cache key "hello.%2e..there  " sanitized to "hello....there"`},
 				},
 				withHashing: {
 					cacheKeys: []string{"test-cache-key", "hello.%2e..there  "},
@@ -1687,7 +1764,7 @@ func TestAbstractShell_extractCacheWithDefaultFallbackKey(t *testing.T) {
 			expectations: map[hashMode]expectations{
 				withoutHashing: {
 					cacheKeys: []string{"test-cache-key", "looks/like/a/win/path"},
-					warning:   []any{`cache key "looks\\like\\a\\win\\path" sanitized to "looks/like/a/win/path"`},
+					warning:   []any{"%s", `cache key "looks\\like\\a\\win\\path" sanitized to "looks/like/a/win/path"`},
 				},
 				withHashing: {
 					cacheKeys: []string{"test-cache-key", "looks\\like\\a\\win\\path"},
@@ -1711,7 +1788,7 @@ func TestAbstractShell_extractCacheWithDefaultFallbackKey(t *testing.T) {
 			expectations: map[hashMode]expectations{
 				withoutHashing: {
 					cacheKeys: []string{"test-cache-key"},
-					warning:   []any{`cache key ".." could not be sanitized`},
+					warning:   []any{"%s", `cache key ".." could not be sanitized`},
 					notices:   [][]any{{`Skipping cache extraction due to %v`, fmt.Errorf("empty cache key")}},
 				},
 				withHashing: {
@@ -1772,7 +1849,7 @@ func TestAbstractShell_extractCacheWithDefaultFallbackKey(t *testing.T) {
 			expectations: map[hashMode]expectations{
 				withoutHashing: {
 					cacheKeys: []string{"some-job-name/some-ref-name"},
-					warning:   []any{`cache key "." could not be sanitized`},
+					warning:   []any{"%s", `cache key "." could not be sanitized`},
 					notices:   [][]any{{`Skipping cache extraction due to %v`, fmt.Errorf("empty cache key")}},
 				},
 				withHashing: {
@@ -1824,7 +1901,7 @@ func TestAbstractShell_extractCacheWithDefaultFallbackKey(t *testing.T) {
 			expectations: map[hashMode]expectations{
 				withoutHashing: {
 					cacheKeys: []string{"some-job-name/some-ref-name"},
-					warning:   []any{`cache key " /  " could not be sanitized`},
+					warning:   []any{"%s", `cache key " /  " could not be sanitized`},
 					notices:   [][]any{{`Skipping cache extraction due to %v`, fmt.Errorf("empty cache key")}},
 				},
 				withHashing: {
@@ -1847,7 +1924,7 @@ func TestAbstractShell_extractCacheWithDefaultFallbackKey(t *testing.T) {
 			expectations: map[hashMode]expectations{
 				withoutHashing: {
 					cacheKeys: []string{`0_project/dependencies-7ab1ff8ddd4179468d07100f16b6f19f91b645a8-non_protected`},
-					warning:   []any{`cache key "0_project/foo/../dependencies-7ab1ff8ddd4179468d07100f16b6f19f91b645a8-non_protected" sanitized to "0_project/dependencies-7ab1ff8ddd4179468d07100f16b6f19f91b645a8-non_protected"`},
+					warning:   []any{"%s", `cache key "0_project/foo/../dependencies-7ab1ff8ddd4179468d07100f16b6f19f91b645a8-non_protected" sanitized to "0_project/dependencies-7ab1ff8ddd4179468d07100f16b6f19f91b645a8-non_protected"`},
 				},
 				withHashing: {
 					cacheKeys: []string{`0_project/foo/../dependencies-7ab1ff8ddd4179468d07100f16b6f19f91b645a8-non_protected`},
@@ -1858,6 +1935,7 @@ func TestAbstractShell_extractCacheWithDefaultFallbackKey(t *testing.T) {
 
 	for _, hashCacheKeys := range []bool{false, true} {
 		hashed := getCacheKeyHasher(hashCacheKeys)
+		shardedObjectPath := getShardedObjectKey(hashCacheKeys)
 
 		t.Run(fmt.Sprintf("%s:%t", featureflags.HashCacheKeys, hashCacheKeys), func(t *testing.T) {
 			for tn, tc := range tests {
@@ -1924,33 +2002,43 @@ func TestAbstractShell_extractCacheWithDefaultFallbackKey(t *testing.T) {
 
 					for _, expectedCacheKey := range expectations.cacheKeys {
 						expectedHashedCacheKey := hashed(expectedCacheKey)
+						expectedAlternateCacheKey := getCacheKeyHasher(!hashCacheKeys)(expectedCacheKey)
 
 						mockWriter.On("Noticef", "Checking cache for %s...", expectedCacheKey).Once()
 
+						// Only add alternate URL when alternate key is valid (mirrors GetAdapter path traversal check).
+						// Use mock.AnythingOfType for the URL value since exact encoding is adapter-dependent.
+						alternateObjectPath := path.Join("project/1000", expectedAlternateCacheKey)
+						alternateURLValid := strings.HasPrefix(alternateObjectPath, "project/1000/")
+
 						if tc.cacheType == "test" {
-							mockWriter.On("IfCmdWithOutput",
-								"runner-command",
-								"cache-extractor",
-								"--file",
-								filepath.Join("..", build.CacheDir, expectedHashedCacheKey, "cache.zip"),
-								"--timeout",
-								"10",
-								"--url",
-								fmt.Sprintf("test://download/project/1000/%s", expectedHashedCacheKey),
-							).Once()
+							extractArgs := []any{
+								"runner-command", "cache-extractor",
+								"--file", filepath.Join("..", build.CacheDir, expectedHashedCacheKey, "cache.zip"),
+								"--timeout", "10",
+								"--url", fmt.Sprintf("test://download/project/1000/%s", shardedObjectPath(expectedHashedCacheKey)),
+								"--head-url", fmt.Sprintf("test://head/project/1000/%s", shardedObjectPath(expectedHashedCacheKey)),
+							}
+							if alternateURLValid {
+								extractArgs = append(extractArgs,
+									"--alternate-url", mock.AnythingOfType("string"),
+									"--alternate-head-url", mock.AnythingOfType("string"),
+								)
+							}
+							mockWriter.On("IfCmdWithOutput", extractArgs...).Once()
 						} else {
 							mockWriter.On("DotEnvVariables", "gitlab_runner_cache_env", mock.Anything).Return(cacheEnvFile).Once()
-							mockWriter.On("IfCmdWithOutput",
-								"runner-command",
-								"cache-extractor",
-								"--file",
-								filepath.Join("..", build.CacheDir, expectedHashedCacheKey, "cache.zip"),
-								"--timeout",
-								"10",
-								"--gocloud-url",
-								fmt.Sprintf("gocloud://test/project/1000/%s", expectedHashedCacheKey),
+							extractArgs := []any{
+								"runner-command", "cache-extractor",
+								"--file", filepath.Join("..", build.CacheDir, expectedHashedCacheKey, "cache.zip"),
+								"--timeout", "10",
+								"--gocloud-url", fmt.Sprintf("gocloud://test/project/1000/%s", shardedObjectPath(expectedHashedCacheKey)),
 								"--env-file", cacheEnvFile,
-							).Once()
+							}
+							if alternateURLValid {
+								extractArgs = append(extractArgs, "--alternate-gocloud-url", mock.AnythingOfType("string"))
+							}
+							mockWriter.On("IfCmdWithOutput", extractArgs...).Once()
 						}
 
 						mockWriter.On("Noticef", "Successfully extracted cache").Once()
@@ -2074,6 +2162,7 @@ func TestAbstractShell_extractCacheWithMultipleFallbackKeys(t *testing.T) {
 
 	for _, hashedCacheKey := range []bool{false, true} {
 		hashed := getCacheKeyHasher(hashedCacheKey)
+		shardedObjectPath := getShardedObjectKey(hashedCacheKey)
 
 		t.Run(fmt.Sprintf("%s:%t", featureflags.HashCacheKeys, hashedCacheKey), func(t *testing.T) {
 			for tn, tc := range tests {
@@ -2130,20 +2219,27 @@ func TestAbstractShell_extractCacheWithMultipleFallbackKeys(t *testing.T) {
 					mockWriter.On("IfCmd", "runner-command", "--version").Once()
 
 					for _, cacheKey := range tc.allowedCacheKeys {
-						hashedCacheKey := hashed(cacheKey)
+						hashedKey := hashed(cacheKey)
 
 						mockWriter.On("Noticef", "Checking cache for %s...", cacheKey).Once()
-						mockWriter.On(
-							"IfCmdWithOutput",
-							"runner-command",
-							"cache-extractor",
-							"--file",
-							filepath.Join("..", build.CacheDir, hashedCacheKey, "cache.zip"),
-							"--timeout",
-							"10",
-							"--url",
-							fmt.Sprintf("test://download/project/1000/%s", hashedCacheKey),
-						).Once()
+						// alternate URL valid check mirrors GetAdapter path traversal check
+						alternateKey := getCacheKeyHasher(!hashedCacheKey)(cacheKey)
+						alternateObjectPath := path.Join("project/1000", alternateKey)
+						alternateURLValid := strings.HasPrefix(alternateObjectPath, "project/1000/")
+						extractArgs := []any{
+							"runner-command", "cache-extractor",
+							"--file", filepath.Join("..", build.CacheDir, hashedKey, "cache.zip"),
+							"--timeout", "10",
+							"--url", fmt.Sprintf("test://download/project/1000/%s", shardedObjectPath(hashedKey)),
+							"--head-url", fmt.Sprintf("test://head/project/1000/%s", shardedObjectPath(hashedKey)),
+						}
+						if alternateURLValid {
+							extractArgs = append(extractArgs,
+								"--alternate-url", mock.AnythingOfType("string"),
+								"--alternate-head-url", mock.AnythingOfType("string"),
+							)
+						}
+						mockWriter.On("IfCmdWithOutput", extractArgs...).Once()
 						mockWriter.On("Noticef", "Successfully extracted cache").Once()
 						mockWriter.On("Else").Once()
 						mockWriter.On("Warningf", "Failed to extract cache").Once()
@@ -2258,6 +2354,7 @@ func TestAbstractShell_extractCacheWithMultipleFallbackKeysWithCleanup(t *testin
 
 	for _, hashedCacheKey := range []bool{false, true} {
 		hashed := getCacheKeyHasher(hashedCacheKey)
+		shardedObjectPath := getShardedObjectKey(hashedCacheKey)
 
 		t.Run(fmt.Sprintf("%s:%t", featureflags.HashCacheKeys, hashedCacheKey), func(t *testing.T) {
 			for tn, tc := range tests {
@@ -2318,20 +2415,27 @@ func TestAbstractShell_extractCacheWithMultipleFallbackKeysWithCleanup(t *testin
 					mockWriter.On("IfCmd", "runner-command", "--version").Once()
 
 					for _, cacheKey := range tc.allowedCacheKeys {
-						hashedCacheKey := hashed(cacheKey)
+						hashedKey := hashed(cacheKey)
 
 						mockWriter.On("Noticef", "Checking cache for %s...", cacheKey).Once()
-						mockWriter.On(
-							"IfCmdWithOutput",
-							"runner-command",
-							"cache-extractor",
-							"--file",
-							filepath.Join("..", build.CacheDir, hashedCacheKey, "cache.zip"),
-							"--timeout",
-							"10",
-							"--url",
-							fmt.Sprintf("test://download/project/1000/%s", hashedCacheKey),
-						).Once()
+						// alternate URL valid check mirrors GetAdapter path traversal check
+						alternateKey := getCacheKeyHasher(!hashedCacheKey)(cacheKey)
+						alternateObjectPath := path.Join("project/1000", alternateKey)
+						alternateURLValid := strings.HasPrefix(alternateObjectPath, "project/1000/")
+						extractArgs := []any{
+							"runner-command", "cache-extractor",
+							"--file", filepath.Join("..", build.CacheDir, hashedKey, "cache.zip"),
+							"--timeout", "10",
+							"--url", fmt.Sprintf("test://download/project/1000/%s", shardedObjectPath(hashedKey)),
+							"--head-url", fmt.Sprintf("test://head/project/1000/%s", shardedObjectPath(hashedKey)),
+						}
+						if alternateURLValid {
+							extractArgs = append(extractArgs,
+								"--alternate-url", mock.AnythingOfType("string"),
+								"--alternate-head-url", mock.AnythingOfType("string"),
+							)
+						}
+						mockWriter.On("IfCmdWithOutput", extractArgs...).Once()
 						mockWriter.On("Noticef", "Successfully extracted cache").Once()
 						mockWriter.On("Else").Once()
 						mockWriter.On("Warningf", "Failed to extract cache").Once()
@@ -2610,7 +2714,7 @@ func TestAbstractShell_archiveCache_keySanitation(t *testing.T) {
 					}
 
 					if warning := expectations.sanitationWarning; warning != "" {
-						w.On("Warningf", warning).Once()
+						w.On("Warningf", "%s", warning).Once()
 					}
 
 					if notice := expectations.notice; len(notice) > 0 {
@@ -2620,6 +2724,10 @@ func TestAbstractShell_archiveCache_keySanitation(t *testing.T) {
 					if !expectations.skipUpload {
 						expectedLocalFile := filepath.Join(
 							"../cacheDir", hashed(expectations.cacheKey), "cache.zip",
+						)
+						alternateHasher := getCacheKeyHasher(!hashCacheKeys)
+						expectedAlternateFile := filepath.Join(
+							"../cacheDir", alternateHasher(expectations.cacheKey), "cache.zip",
 						)
 
 						w.On("IfCmd", "some-runner-command", "--version").Once()
@@ -2641,6 +2749,7 @@ func TestAbstractShell_archiveCache_keySanitation(t *testing.T) {
 						w.On("IfCmdWithOutput",
 							"some-runner-command", "cache-archiver",
 							"--file", expectedLocalFile,
+							"--alternate-file", expectedAlternateFile,
 							"--timeout", "10",
 							"--path", "foo/bar",
 							"--path", "foo/barz",
@@ -3755,96 +3864,6 @@ func expectFileCleanup(shellWriter *MockShellWriter, dir string, withSubmodules 
 	shellWriter.EXPECT().RmFilesRecursive(dir+"/refs", "*.lock").Once()
 }
 
-func TestSanitizeCacheKey(t *testing.T) {
-	tests := []struct {
-		rawKey          string
-		jobNameOverride *string
-		gitRefOverride  *string
-		expectedKey     string
-		errMsg          string
-	}{
-		{rawKey: "fallback_key", expectedKey: "fallback_key"},
-		{rawKey: "fallback_key/", expectedKey: "fallback_key", errMsg: "sanitized to"},
-		{rawKey: "fallback_key ", expectedKey: "fallback_key", errMsg: "sanitized to"},
-		{rawKey: "fallback_key\\", expectedKey: "fallback_key", errMsg: "sanitized to"},
-		{rawKey: "fallback_key/ \\", expectedKey: "fallback_key", errMsg: "sanitized to"},
-		{rawKey: "fallback_key/ / \\  \\", expectedKey: "fallback_key", errMsg: "sanitized to"},
-		{rawKey: "fallback_key/o", expectedKey: "fallback_key/o"},
-		{rawKey: "fallback_key / \\o", expectedKey: "fallback_key / /o", errMsg: "sanitized to"},
-
-		{rawKey: ""},
-		{rawKey: "\\", errMsg: "could not be sanitized"},
-		{rawKey: "\\.", errMsg: "could not be sanitized"},
-		{rawKey: "/", errMsg: "could not be sanitized"},
-		{rawKey: " ", errMsg: "could not be sanitized"},
-		{rawKey: ".", errMsg: "could not be sanitized"},
-		{rawKey: "..", errMsg: "could not be sanitized"},
-		{rawKey: "...", expectedKey: "..."},
-
-		// %2F == '/', %2E == '.', %5C == `\`
-		{rawKey: "something %2F something", expectedKey: "something / something", errMsg: "sanitized to"},
-		{rawKey: "something %2f something", expectedKey: "something / something", errMsg: "sanitized to"},
-		{rawKey: "%2E", errMsg: "could not be sanitized"},
-		{rawKey: "%2E%2E", errMsg: "could not be sanitized"},
-		{rawKey: "%2E%2E%2E", expectedKey: "...", errMsg: "sanitized to"},
-		{rawKey: "%2e", errMsg: "could not be sanitized"},
-		{rawKey: "%2e%2E", errMsg: "could not be sanitized"},
-		{rawKey: ".%2E", errMsg: "could not be sanitized"},
-		{rawKey: "%2e.", errMsg: "could not be sanitized"},
-		{rawKey: "%2E%2e%2E", expectedKey: "...", errMsg: "sanitized to"},
-		// This is allowed, we don't know of any problem with this neither on local storage nor on remote/cloud.
-		{rawKey: "%5C", expectedKey: "%5C"},
-		{rawKey: "%5c", expectedKey: "%5c"},
-
-		{rawKey: "\t foo bar \t\r", expectedKey: "\t foo bar", errMsg: "sanitized to"},
-
-		{rawKey: "some-job/some-ref", expectedKey: "some-job/some-ref"},
-		{rawKey: "some%2f../job/some/ref/.", expectedKey: "job/some/ref", errMsg: "sanitized to"},
-		{rawKey: ".../....", expectedKey: ".../...."},
-		{rawKey: "../.", errMsg: "could not be sanitized"},
-		{rawKey: `job\name/git\ref`, expectedKey: "job/name/git/ref", errMsg: "sanitized to"},
-		{rawKey: ` / `, errMsg: "could not be sanitized"},
-		{rawKey: ` foo / bar `, expectedKey: " foo / bar", errMsg: "sanitized to"},
-		{rawKey: `//`, errMsg: "could not be sanitized"},
-		{rawKey: `//\`, errMsg: "could not be sanitized"},
-
-		{rawKey: "foo/./bar", expectedKey: "foo/bar", errMsg: "sanitized to"},
-		{rawKey: "foo/blipp/../bar", expectedKey: "foo/bar", errMsg: "sanitized to"},
-		{rawKey: "/foo/bar", expectedKey: "foo/bar", errMsg: "sanitized to"},
-		{rawKey: "//foo/bar", expectedKey: "foo/bar", errMsg: "sanitized to"},
-		{rawKey: "./foo/bar", expectedKey: "foo/bar", errMsg: "sanitized to"},
-		{rawKey: "../foo/bar", expectedKey: "foo/bar", errMsg: "sanitized to"},
-		{rawKey: ".../foo/bar", expectedKey: ".../foo/bar"},
-		{rawKey: "foo/bar/..", expectedKey: "foo", errMsg: "sanitized to"},
-		{rawKey: "foo/bar/../..", errMsg: "could not be sanitized"},
-		{rawKey: "foo/bar/../../../.././blerp", expectedKey: "blerp", errMsg: "sanitized to"},
-
-		{rawKey: "foo\\.\\bar", expectedKey: "foo/bar", errMsg: "sanitized to"},
-		{rawKey: "foo\\blipp\\..\\bar", expectedKey: "foo/bar", errMsg: "sanitized to"},
-		{rawKey: "\\foo\\bar", expectedKey: "foo/bar", errMsg: "sanitized to"},
-		{rawKey: "\\\\foo\\bar", expectedKey: "foo/bar", errMsg: "sanitized to"},
-		{rawKey: ".\\foo\\bar", expectedKey: "foo/bar", errMsg: "sanitized to"},
-		{rawKey: "..\\foo\\bar", expectedKey: "foo/bar", errMsg: "sanitized to"},
-		{rawKey: "...\\foo\\bar", expectedKey: ".../foo/bar", errMsg: "sanitized to"},
-		{rawKey: "foo\\bar\\..", expectedKey: "foo", errMsg: "sanitized to"},
-		{rawKey: "foo\\bar\\..\\..", errMsg: "could not be sanitized"},
-		{rawKey: "foo\\bar\\..\\..\\..\\..\\.\\blerp", expectedKey: "blerp", errMsg: "sanitized to"},
-	}
-
-	for i, test := range tests {
-		name := fmt.Sprintf("%d: %s", i, test.rawKey)
-		t.Run(name, func(t *testing.T) {
-			actual, err := sanitizeCacheKey(test.rawKey)
-			if test.errMsg == "" {
-				assert.NoError(t, err)
-			} else {
-				assert.ErrorContains(t, err, test.errMsg)
-			}
-			assert.Equal(t, test.expectedKey, actual)
-		})
-	}
-}
-
 func TestAbstractShell_writeGitCleanup(t *testing.T) {
 	v := common.AppVersion
 	userAgent := fmt.Sprintf("http.userAgent=%s %s %s/%s", v.Name, v.Version, v.OS, v.Architecture)
@@ -4022,14 +4041,18 @@ func TestNewCacheConfig(t *testing.T) {
 			},
 			expectedCacheConfig: map[string]cacheConfig{
 				fallback: {
-					HumanKey:    "some-job/some-ref",
-					HashedKey:   "d03a852ba491ba611e907b1ef60ad5c4516a05b8f3aae6abb77f42bc60325aed",
-					ArchiveFile: "../../cache/dir/d03a852ba491ba611e907b1ef60ad5c4516a05b8f3aae6abb77f42bc60325aed/cache.zip",
+					HumanKey:             "some-job/some-ref",
+					HashedKey:            "d03a852ba491ba611e907b1ef60ad5c4516a05b8f3aae6abb77f42bc60325aed",
+					ArchiveFile:          "../../cache/dir/d03a852ba491ba611e907b1ef60ad5c4516a05b8f3aae6abb77f42bc60325aed/cache.zip",
+					AlternateArchiveFile: "../../cache/dir/some-job/some-ref/cache.zip",
+					AlternateKey:         "some-job/some-ref",
 				},
 				windows: {
-					HumanKey:    "some-job/some-ref",
-					HashedKey:   "d03a852ba491ba611e907b1ef60ad5c4516a05b8f3aae6abb77f42bc60325aed",
-					ArchiveFile: "..\\..\\cache\\dir\\d03a852ba491ba611e907b1ef60ad5c4516a05b8f3aae6abb77f42bc60325aed\\cache.zip",
+					HumanKey:             "some-job/some-ref",
+					HashedKey:            "d03a852ba491ba611e907b1ef60ad5c4516a05b8f3aae6abb77f42bc60325aed",
+					ArchiveFile:          "..\\..\\cache\\dir\\d03a852ba491ba611e907b1ef60ad5c4516a05b8f3aae6abb77f42bc60325aed\\cache.zip",
+					AlternateArchiveFile: "..\\..\\cache\\dir\\some-job\\some-ref\\cache.zip",
+					AlternateKey:         "some-job/some-ref",
 				},
 			},
 		},
@@ -4042,14 +4065,18 @@ func TestNewCacheConfig(t *testing.T) {
 			},
 			expectedCacheConfig: map[string]cacheConfig{
 				fallback: {
-					HumanKey:    "some/user/key",
-					HashedKey:   "7f6da050858a8c8767cddbfdf331cbe3a0269abba1fc11fd3fa381b8851b7917",
-					ArchiveFile: "../../cache/dir/7f6da050858a8c8767cddbfdf331cbe3a0269abba1fc11fd3fa381b8851b7917/cache.zip",
+					HumanKey:             "some/user/key",
+					HashedKey:            "7f6da050858a8c8767cddbfdf331cbe3a0269abba1fc11fd3fa381b8851b7917",
+					ArchiveFile:          "../../cache/dir/7f6da050858a8c8767cddbfdf331cbe3a0269abba1fc11fd3fa381b8851b7917/cache.zip",
+					AlternateArchiveFile: "../../cache/dir/some/user/key/cache.zip",
+					AlternateKey:         "some/user/key",
 				},
 				windows: {
-					HumanKey:    "some/user/key",
-					HashedKey:   "7f6da050858a8c8767cddbfdf331cbe3a0269abba1fc11fd3fa381b8851b7917",
-					ArchiveFile: "..\\..\\cache\\dir\\7f6da050858a8c8767cddbfdf331cbe3a0269abba1fc11fd3fa381b8851b7917\\cache.zip",
+					HumanKey:             "some/user/key",
+					HashedKey:            "7f6da050858a8c8767cddbfdf331cbe3a0269abba1fc11fd3fa381b8851b7917",
+					ArchiveFile:          "..\\..\\cache\\dir\\7f6da050858a8c8767cddbfdf331cbe3a0269abba1fc11fd3fa381b8851b7917\\cache.zip",
+					AlternateArchiveFile: "..\\..\\cache\\dir\\some\\user\\key\\cache.zip",
+					AlternateKey:         "some/user/key",
 				},
 			},
 		},
@@ -4063,9 +4090,11 @@ func TestNewCacheConfig(t *testing.T) {
 			},
 			expectedCacheConfig: map[string]cacheConfig{
 				fallback: {
-					HumanKey:    "some/user/key",
-					HashedKey:   "7f6da050858a8c8767cddbfdf331cbe3a0269abba1fc11fd3fa381b8851b7917",
-					ArchiveFile: "/some/cache/dir/7f6da050858a8c8767cddbfdf331cbe3a0269abba1fc11fd3fa381b8851b7917/cache.zip",
+					HumanKey:             "some/user/key",
+					HashedKey:            "7f6da050858a8c8767cddbfdf331cbe3a0269abba1fc11fd3fa381b8851b7917",
+					ArchiveFile:          "/some/cache/dir/7f6da050858a8c8767cddbfdf331cbe3a0269abba1fc11fd3fa381b8851b7917/cache.zip",
+					AlternateArchiveFile: "/some/cache/dir/some/user/key/cache.zip",
+					AlternateKey:         "some/user/key",
 				},
 			},
 		},
@@ -4078,14 +4107,18 @@ func TestNewCacheConfig(t *testing.T) {
 			},
 			expectedCacheConfig: map[string]cacheConfig{
 				fallback: {
-					HumanKey:    "some/user/key",
-					HashedKey:   "some/user/key",
-					ArchiveFile: "../../cache/dir/some/user/key/cache.zip",
+					HumanKey:             "some/user/key",
+					HashedKey:            "some/user/key",
+					ArchiveFile:          "../../cache/dir/some/user/key/cache.zip",
+					AlternateArchiveFile: "../../cache/dir/7f6da050858a8c8767cddbfdf331cbe3a0269abba1fc11fd3fa381b8851b7917/cache.zip",
+					AlternateKey:         "7f6da050858a8c8767cddbfdf331cbe3a0269abba1fc11fd3fa381b8851b7917",
 				},
 				windows: {
-					HumanKey:    "some/user/key",
-					HashedKey:   "some/user/key",
-					ArchiveFile: "..\\..\\cache\\dir\\some\\user\\key\\cache.zip",
+					HumanKey:             "some/user/key",
+					HashedKey:            "some/user/key",
+					ArchiveFile:          "..\\..\\cache\\dir\\some\\user\\key\\cache.zip",
+					AlternateArchiveFile: "..\\..\\cache\\dir\\7f6da050858a8c8767cddbfdf331cbe3a0269abba1fc11fd3fa381b8851b7917\\cache.zip",
+					AlternateKey:         "7f6da050858a8c8767cddbfdf331cbe3a0269abba1fc11fd3fa381b8851b7917",
 				},
 			},
 		},
@@ -4099,14 +4132,18 @@ func TestNewCacheConfig(t *testing.T) {
 			expectedWarning: `cache key "some%2fuser%2Fkey" sanitized to "some/user/key"`,
 			expectedCacheConfig: map[string]cacheConfig{
 				fallback: {
-					HumanKey:    "some/user/key",
-					HashedKey:   "some/user/key",
-					ArchiveFile: "../../cache/dir/some/user/key/cache.zip",
+					HumanKey:             "some/user/key",
+					HashedKey:            "some/user/key",
+					ArchiveFile:          "../../cache/dir/some/user/key/cache.zip",
+					AlternateArchiveFile: "../../cache/dir/7f6da050858a8c8767cddbfdf331cbe3a0269abba1fc11fd3fa381b8851b7917/cache.zip",
+					AlternateKey:         "7f6da050858a8c8767cddbfdf331cbe3a0269abba1fc11fd3fa381b8851b7917",
 				},
 				windows: {
-					HumanKey:    "some/user/key",
-					HashedKey:   "some/user/key",
-					ArchiveFile: "..\\..\\cache\\dir\\some\\user\\key\\cache.zip",
+					HumanKey:             "some/user/key",
+					HashedKey:            "some/user/key",
+					ArchiveFile:          "..\\..\\cache\\dir\\some\\user\\key\\cache.zip",
+					AlternateArchiveFile: "..\\..\\cache\\dir\\7f6da050858a8c8767cddbfdf331cbe3a0269abba1fc11fd3fa381b8851b7917\\cache.zip",
+					AlternateKey:         "7f6da050858a8c8767cddbfdf331cbe3a0269abba1fc11fd3fa381b8851b7917",
 				},
 			},
 		},
@@ -4133,14 +4170,18 @@ func TestNewCacheConfig(t *testing.T) {
 			},
 			expectedCacheConfig: map[string]cacheConfig{
 				fallback: {
-					HumanKey:    "someFoo/someBar/baz",
-					HashedKey:   "78c3e86b9d11a834cb5fe576456a2790c90c6068ef9907415873f1a9bd1b87bb",
-					ArchiveFile: "../../cache/dir/78c3e86b9d11a834cb5fe576456a2790c90c6068ef9907415873f1a9bd1b87bb/cache.zip",
+					HumanKey:             "someFoo/someBar/baz",
+					HashedKey:            "78c3e86b9d11a834cb5fe576456a2790c90c6068ef9907415873f1a9bd1b87bb",
+					ArchiveFile:          "../../cache/dir/78c3e86b9d11a834cb5fe576456a2790c90c6068ef9907415873f1a9bd1b87bb/cache.zip",
+					AlternateArchiveFile: "../../cache/dir/someFoo/someBar/baz/cache.zip",
+					AlternateKey:         "someFoo/someBar/baz",
 				},
 				windows: {
-					HumanKey:    "someFoo/someBar/baz",
-					HashedKey:   "78c3e86b9d11a834cb5fe576456a2790c90c6068ef9907415873f1a9bd1b87bb",
-					ArchiveFile: "..\\..\\cache\\dir\\78c3e86b9d11a834cb5fe576456a2790c90c6068ef9907415873f1a9bd1b87bb\\cache.zip",
+					HumanKey:             "someFoo/someBar/baz",
+					HashedKey:            "78c3e86b9d11a834cb5fe576456a2790c90c6068ef9907415873f1a9bd1b87bb",
+					ArchiveFile:          "..\\..\\cache\\dir\\78c3e86b9d11a834cb5fe576456a2790c90c6068ef9907415873f1a9bd1b87bb\\cache.zip",
+					AlternateArchiveFile: "..\\..\\cache\\dir\\someFoo\\someBar\\baz\\cache.zip",
+					AlternateKey:         "someFoo/someBar/baz",
 				},
 			},
 		},
@@ -4157,14 +4198,18 @@ func TestNewCacheConfig(t *testing.T) {
 			},
 			expectedCacheConfig: map[string]cacheConfig{
 				fallback: {
-					HumanKey:    "someFoo/someBar/baz",
-					HashedKey:   "someFoo/someBar/baz",
-					ArchiveFile: "../../cache/dir/someFoo/someBar/baz/cache.zip",
+					HumanKey:             "someFoo/someBar/baz",
+					HashedKey:            "someFoo/someBar/baz",
+					ArchiveFile:          "../../cache/dir/someFoo/someBar/baz/cache.zip",
+					AlternateArchiveFile: "../../cache/dir/78c3e86b9d11a834cb5fe576456a2790c90c6068ef9907415873f1a9bd1b87bb/cache.zip",
+					AlternateKey:         "78c3e86b9d11a834cb5fe576456a2790c90c6068ef9907415873f1a9bd1b87bb",
 				},
 				windows: {
-					HumanKey:    "someFoo/someBar/baz",
-					HashedKey:   "someFoo/someBar/baz",
-					ArchiveFile: "..\\..\\cache\\dir\\someFoo\\someBar\\baz\\cache.zip",
+					HumanKey:             "someFoo/someBar/baz",
+					HashedKey:            "someFoo/someBar/baz",
+					ArchiveFile:          "..\\..\\cache\\dir\\someFoo\\someBar\\baz\\cache.zip",
+					AlternateArchiveFile: "..\\..\\cache\\dir\\78c3e86b9d11a834cb5fe576456a2790c90c6068ef9907415873f1a9bd1b87bb\\cache.zip",
+					AlternateKey:         "78c3e86b9d11a834cb5fe576456a2790c90c6068ef9907415873f1a9bd1b87bb",
 				},
 			},
 		},

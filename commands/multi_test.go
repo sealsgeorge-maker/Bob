@@ -22,6 +22,7 @@ import (
 	"gitlab.com/gitlab-org/gitlab-runner/commands/internal/configfile"
 	"gitlab.com/gitlab-org/gitlab-runner/common"
 	"gitlab.com/gitlab-org/gitlab-runner/common/spec"
+	"gitlab.com/gitlab-org/gitlab-runner/executors"
 	helper_test "gitlab.com/gitlab-org/gitlab-runner/helpers/test"
 	"gitlab.com/gitlab-org/gitlab-runner/log/test"
 )
@@ -83,16 +84,13 @@ func TestProcessRunner_BuildLimit(t *testing.T) {
 	p := common.NewMockExecutorProvider(t)
 	p.On("Acquire", mock.Anything).Return(nil, nil)
 	p.On("Release", mock.Anything, mock.Anything).Return(nil).Maybe()
-	p.On("CanCreate").Return(true).Once()
-	p.On("GetDefaultShell").Return("bash").Once()
 	p.On("GetFeatures", mock.Anything).Return(nil)
 	p.On("Create").Return(e)
 
-	common.RegisterExecutorProviderForTest(t, "multi-runner-build-limit", p)
-
 	cmd := RunCommand{
-		network:      mNetwork,
-		buildsHelper: newBuildsHelper(),
+		network:           mNetwork,
+		executorProviders: executors.NewProviderRegistry(map[string]common.ExecutorProvider{"multi-runner-build-limit": p}),
+		buildsHelper:      newBuildsHelper(),
 		configfile: configfile.New("", configfile.WithExistingConfig(
 			&common.Config{User: "git"},
 		), configfile.WithSystemID(common.UnknownSystemID)),
@@ -1447,7 +1445,7 @@ func TestRunCommand_requestJob_HandlesUpdateAbort(t *testing.T) {
 		network: network,
 	}
 
-	trace, response, err := cmd.requestJob(runner, nil)
+	trace, response, _, err := cmd.requestJob(runner, nil)
 
 	// When UpdateJob returns UpdateAbort, requestJob should return nil
 	assert.Nil(t, trace, "Should return nil trace when update is aborted")
@@ -1487,7 +1485,7 @@ func TestRunCommand_requestJob_HandlesCancelRequested(t *testing.T) {
 		network: network,
 	}
 
-	trace, response, err := cmd.requestJob(runner, nil)
+	trace, response, _, err := cmd.requestJob(runner, nil)
 
 	// When UpdateJob has CancelRequested=true, requestJob should return nil
 	assert.Nil(t, trace, "Should return nil trace when job is being canceled")
@@ -1526,7 +1524,7 @@ func TestRunCommand_requestJob_ContinuesWhenUpdateSucceeds(t *testing.T) {
 		network: network,
 	}
 
-	trace, response, err := cmd.requestJob(runner, nil)
+	trace, response, _, err := cmd.requestJob(runner, nil)
 
 	// When UpdateJob succeeds, requestJob should continue and return the job
 	assert.Equal(t, mockTrace, trace, "Should return the job trace when update succeeds")
@@ -1552,7 +1550,7 @@ func TestRunCommand_requestJob_ReturnsNilWhenNoJob(t *testing.T) {
 		network: network,
 	}
 
-	trace, response, err := cmd.requestJob(runner, nil)
+	trace, response, _, err := cmd.requestJob(runner, nil)
 
 	// When no job is available, requestJob should return nil without calling UpdateJob
 	assert.Nil(t, trace, "Should return nil trace when no job available")

@@ -42,10 +42,11 @@ type ConfigExecOutput struct {
 }
 
 type jsonService struct {
-	Name       string   `json:"name"`
-	Alias      string   `json:"alias"`
-	Entrypoint []string `json:"entrypoint"`
-	Command    []string `json:"command"`
+	Name       string            `json:"name"`
+	Alias      string            `json:"alias"`
+	Entrypoint []string          `json:"entrypoint"`
+	Command    []string          `json:"command"`
+	Variables  map[string]string `json:"variables,omitempty"`
 }
 
 func (c *ConfigExecOutput) InjectInto(executor *executor) {
@@ -144,7 +145,7 @@ func (e *executor) Prepare(options common.ExecutorPrepareOptions) error {
 
 func (e *executor) prepareConfig() error {
 	if e.Config.Custom == nil {
-		return common.MakeBuildError("custom executor not configured")
+		return &common.BuildError{Inner: fmt.Errorf("custom executor not configured"), FailureReason: common.ConfigurationError}
 	}
 
 	e.config = &config{
@@ -152,7 +153,7 @@ func (e *executor) prepareConfig() error {
 	}
 
 	if e.config.RunExec == "" {
-		return common.MakeBuildError("custom executor is missing RunExec")
+		return &common.BuildError{Inner: fmt.Errorf("custom executor is missing RunExec"), FailureReason: common.ConfigurationError}
 	}
 
 	return nil
@@ -278,13 +279,28 @@ func (e *executor) getCIJobServicesEnv() spec.Variable {
 		return spec.Variable{Key: "CI_JOB_SERVICES"}
 	}
 
+	buildVars := e.Build.GetAllVariables()
+
 	var services []jsonService
 	for _, service := range e.Build.Services {
+		var variables map[string]string
+		if len(service.Variables) > 0 {
+			allVars := make(spec.Variables, 0, len(buildVars)+len(service.Variables))
+			allVars = append(allVars, buildVars...)
+			allVars = append(allVars, service.Variables...)
+			expanded := allVars.Expand()
+
+			variables = make(map[string]string, len(service.Variables))
+			for _, v := range service.Variables {
+				variables[v.Key] = expanded.Value(v.Key)
+			}
+		}
 		services = append(services, jsonService{
 			Name:       service.Name,
 			Alias:      append(service.Aliases(), "")[0],
 			Entrypoint: service.Entrypoint,
 			Command:    service.Command,
+			Variables:  variables,
 		})
 	}
 
@@ -379,11 +395,7 @@ func (e *executor) Cleanup() {
 	}
 }
 
-func init() {
-	RegisterExecutor("custom", "gitlab-runner")
-}
-
-func RegisterExecutor(executorName string, runnerCommandPath string) {
+func NewProvider(runnerCommandPath string) common.ExecutorProvider {
 	options := executors.ExecutorOptions{
 		DefaultCustomBuildsDirEnabled: false,
 		DefaultSafeDirectoryCheckout:  false,
@@ -406,11 +418,12 @@ func RegisterExecutor(executorName string, runnerCommandPath string) {
 	featuresUpdater := func(features *common.FeaturesInfo) {
 		features.Variables = true
 		features.Shared = true
+		features.ServiceVariables = true
 	}
 
-	common.RegisterExecutorProvider(executorName, executors.DefaultExecutorProvider{
+	return executors.DefaultExecutorProvider{
 		Creator:          creator,
 		FeaturesUpdater:  featuresUpdater,
 		DefaultShellName: options.Shell.Shell,
-	})
+	}
 }

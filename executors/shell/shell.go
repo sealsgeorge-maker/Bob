@@ -10,8 +10,6 @@ import (
 	"runtime"
 	"strings"
 
-	"github.com/sirupsen/logrus"
-
 	"gitlab.com/gitlab-org/gitlab-runner/common"
 	"gitlab.com/gitlab-org/gitlab-runner/common/buildlogger"
 	"gitlab.com/gitlab-org/gitlab-runner/executors"
@@ -108,7 +106,13 @@ func (s *executor) Run(cmd common.ExecutorCommand) error {
 		waitErr := c.Wait()
 		var exitErr *exec.ExitError
 		if errors.As(waitErr, &exitErr) {
-			waitErr = &common.BuildError{Inner: waitErr, ExitCode: exitErr.ExitCode()}
+			// ExitCode is normalized for API and allow_failure matching.
+			// Inner is left as-is so the original message (e.g. "signal: killed") is preserved in the job log.
+			waitErr = &common.BuildError{
+				Inner:         waitErr,
+				ExitCode:      common.NormalizeExitCode(exitErr.ExitCode()),
+				FailureReason: common.ScriptFailure,
+			}
 		}
 		waitCh <- waitErr
 	}()
@@ -150,17 +154,7 @@ func (s *executor) shellScriptArgs(cmd common.ExecutorCommand, args []string) (i
 	return nil, append(args, scriptFile), cleanup, nil
 }
 
-func init() {
-	// Look for self
-	runnerCommand, err := os.Executable()
-	if err != nil {
-		logrus.Warningln(err)
-	}
-
-	RegisterExecutor("shell", runnerCommand)
-}
-
-func RegisterExecutor(executorName string, runnerCommandPath string) {
+func NewProvider(runnerCommandPath string) common.ExecutorProvider {
 	options := executors.ExecutorOptions{
 		DefaultCustomBuildsDirEnabled: false,
 		DefaultSafeDirectoryCheckout:  false,
@@ -193,9 +187,9 @@ func RegisterExecutor(executorName string, runnerCommandPath string) {
 		}
 	}
 
-	common.RegisterExecutorProvider(executorName, executors.DefaultExecutorProvider{
+	return executors.DefaultExecutorProvider{
 		Creator:          creator,
 		FeaturesUpdater:  featuresUpdater,
 		DefaultShellName: options.Shell.Shell,
-	})
+	}
 }

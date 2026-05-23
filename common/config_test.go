@@ -136,6 +136,24 @@ func TestConfigParse(t *testing.T) {
 				assert.Equal(t, "ENV2=value2", config.Runners[0].Docker.Services[0].Environment[1])
 			},
 		},
+		"parse pause pod image pull secrets": {
+			config: `
+						[[runners]]
+							executor = "kubernetes"
+								[runners.kubernetes]
+									[runners.kubernetes.autoscaler]
+										pause_pod_image = "internal-registry.example.com/pause:latest"
+											pause_pod_image_pull_secrets = ["internal-registry-secret"]
+					`,
+			validateConfig: func(t *testing.T, config *Config) {
+				require.Equal(t, 1, len(config.Runners))
+
+				autoscaler := config.Runners[0].Kubernetes.Autoscaler
+
+				assert.Equal(t, "internal-registry.example.com/pause:latest", autoscaler.PausePodImage)
+				assert.Equal(t, []string{"internal-registry-secret"}, autoscaler.PausePodImagePullSecrets)
+			},
+		},
 		"parse Docker Container Labels with string key and value": {
 			config: `
                         [[runners]]
@@ -360,6 +378,32 @@ func TestConfigParse(t *testing.T) {
 				assert.Equal(t, "security_2", preferredMatchExp.Key)
 				assert.Equal(t, "In", preferredMatchExp.Operator)
 				assert.Equal(t, []string{"S2"}, preferredMatchExp.Values)
+			},
+		},
+		"check pod affinity match_label_keys and mismatch_label_keys": {
+			config: `
+				[[runners]]
+					[runners.kubernetes]
+						[runners.kubernetes.affinity]
+							[runners.kubernetes.affinity.pod_affinity]
+								[[runners.kubernetes.affinity.pod_affinity.required_during_scheduling_ignored_during_execution]]
+									topology_key = "topology.kubernetes.io/zone"
+									match_label_keys = ["pod-template-hash"]
+									mismatch_label_keys = ["tenant"]
+									[runners.kubernetes.affinity.pod_affinity.required_during_scheduling_ignored_during_execution.label_selector]
+										[runners.kubernetes.affinity.pod_affinity.required_during_scheduling_ignored_during_execution.label_selector.match_labels]
+											app = "database"
+			`,
+			validateConfig: func(t *testing.T, config *Config) {
+				require.Len(t, config.Runners, 1)
+				require.NotNil(t, config.Runners[0].Kubernetes.Affinity.PodAffinity)
+
+				required := config.Runners[0].Kubernetes.Affinity.PodAffinity.RequiredDuringSchedulingIgnoredDuringExecution
+				require.Len(t, required, 1)
+				assert.Equal(t, []string{"pod-template-hash"}, required[0].MatchLabelKeys)
+				assert.Equal(t, []string{"pod-template-hash"}, required[0].GetPodAffinityTerm().MatchLabelKeys)
+				assert.Equal(t, []string{"tenant"}, required[0].MismatchLabelKeys)
+				assert.Equal(t, []string{"tenant"}, required[0].GetPodAffinityTerm().MismatchLabelKeys)
 			},
 		},
 		"check pod anti affinities": {
@@ -1384,6 +1428,103 @@ func TestStringOrArray_UnmarshalTOML(t *testing.T) {
 	}
 }
 
+func TestKubernetesNFS_UnmarshalTOML(t *testing.T) {
+	tests := map[string]struct {
+		toml           string
+		expectedResult KubernetesNFS
+		expectedErr    string
+	}{
+		"all required fields present": {
+			toml: `
+				name       = "nfs-vol"
+				mount_path = "/mnt/data"
+				server     = "nfs.example.com"
+				path       = "/exports/data"
+			`,
+			expectedResult: KubernetesNFS{
+				Name:      "nfs-vol",
+				MountPath: "/mnt/data",
+				Server:    "nfs.example.com",
+				Path:      "/exports/data",
+			},
+		},
+		"optional fields set": {
+			toml: `
+				name       = "nfs-vol"
+				mount_path = "/mnt/data"
+				server     = "nfs.example.com"
+				path       = "/exports/data"
+				sub_path   = "subdir"
+				read_only  = true
+			`,
+			expectedResult: KubernetesNFS{
+				Name:      "nfs-vol",
+				MountPath: "/mnt/data",
+				Server:    "nfs.example.com",
+				Path:      "/exports/data",
+				SubPath:   "subdir",
+				ReadOnly:  true,
+			},
+		},
+		"missing name": {
+			toml: `
+				mount_path = "/mnt/data"
+				server     = "nfs.example.com"
+				path       = "/exports/data"
+			`,
+			expectedErr: "name",
+		},
+		"missing mount_path": {
+			toml: `
+				name   = "nfs-vol"
+				server = "nfs.example.com"
+				path   = "/exports/data"
+			`,
+			expectedErr: "mount_path",
+		},
+		"missing server": {
+			toml: `
+				name       = "nfs-vol"
+				mount_path = "/mnt/data"
+				path       = "/exports/data"
+			`,
+			expectedErr: "server",
+		},
+		"missing path": {
+			toml: `
+				name       = "nfs-vol"
+				mount_path = "/mnt/data"
+				server     = "nfs.example.com"
+			`,
+			expectedErr: "path",
+		},
+		"all required fields missing": {
+			toml:        `read_only = true`,
+			expectedErr: "name, mount_path, server, path",
+		},
+	}
+
+	for tn, tt := range tests {
+		t.Run(tn, func(t *testing.T) {
+			type Config struct {
+				NFS KubernetesNFS `toml:"nfs"`
+			}
+
+			var result Config
+			_, err := toml.Decode("[nfs]\n"+tt.toml, &result)
+
+			if tt.expectedErr != "" {
+				require.Error(t, err)
+				assert.Contains(t, err.Error(), tt.expectedErr)
+				return
+			}
+
+			require.NoError(t, err)
+			assert.Equal(t, tt.expectedResult, result.NFS)
+		})
+	}
+}
+
 func TestAutoscalerPolicyConfig_PreemptiveModeEnabled(t *testing.T) {
 	tests := map[string]struct {
 		internalValue *bool
@@ -1654,6 +1795,148 @@ func TestContainerSecurityContext(t *testing.T) {
 				}
 			},
 		},
+		"seccomp profile - Unconfined": {
+			getSecurityContext: func(c *KubernetesConfig) *api.SecurityContext {
+				return c.GetContainerSecurityContext(KubernetesContainerSecurityContext{
+					SeccompProfile: &KubernetesSeccompProfile{Type: "Unconfined"},
+				})
+			},
+			getExpectedContainerSecurityContext: func() *api.SecurityContext {
+				return &api.SecurityContext{
+					SeccompProfile: &api.SeccompProfile{Type: api.SeccompProfileTypeUnconfined},
+				}
+			},
+		},
+		"seccomp profile - RuntimeDefault": {
+			getSecurityContext: func(c *KubernetesConfig) *api.SecurityContext {
+				return c.GetContainerSecurityContext(KubernetesContainerSecurityContext{
+					SeccompProfile: &KubernetesSeccompProfile{Type: "RuntimeDefault"},
+				})
+			},
+			getExpectedContainerSecurityContext: func() *api.SecurityContext {
+				return &api.SecurityContext{
+					SeccompProfile: &api.SeccompProfile{Type: api.SeccompProfileTypeRuntimeDefault},
+				}
+			},
+		},
+		"seccomp profile - Localhost with profile": {
+			getSecurityContext: func(c *KubernetesConfig) *api.SecurityContext {
+				return c.GetContainerSecurityContext(KubernetesContainerSecurityContext{
+					SeccompProfile: &KubernetesSeccompProfile{Type: "Localhost", LocalhostProfile: "profiles/my-profile.json"},
+				})
+			},
+			getExpectedContainerSecurityContext: func() *api.SecurityContext {
+				localhostProfile := "profiles/my-profile.json"
+				return &api.SecurityContext{
+					SeccompProfile: &api.SeccompProfile{
+						Type:             api.SeccompProfileTypeLocalhost,
+						LocalhostProfile: &localhostProfile,
+					},
+				}
+			},
+		},
+		"seccomp profile - Localhost without profile": {
+			getSecurityContext: func(c *KubernetesConfig) *api.SecurityContext {
+				return c.GetContainerSecurityContext(KubernetesContainerSecurityContext{
+					SeccompProfile: &KubernetesSeccompProfile{Type: "Localhost"},
+				})
+			},
+			getExpectedContainerSecurityContext: func() *api.SecurityContext {
+				return &api.SecurityContext{
+					SeccompProfile: nil,
+				}
+			},
+		},
+		"seccomp profile - invalid type": {
+			getSecurityContext: func(c *KubernetesConfig) *api.SecurityContext {
+				return c.GetContainerSecurityContext(KubernetesContainerSecurityContext{
+					SeccompProfile: &KubernetesSeccompProfile{Type: "InvalidValue"},
+				})
+			},
+			getExpectedContainerSecurityContext: func() *api.SecurityContext {
+				return &api.SecurityContext{
+					SeccompProfile: nil,
+				}
+			},
+		},
+		"apparmor profile - Unconfined": {
+			getSecurityContext: func(c *KubernetesConfig) *api.SecurityContext {
+				return c.GetContainerSecurityContext(KubernetesContainerSecurityContext{
+					AppArmorProfile: &KubernetesAppArmorProfile{Type: "Unconfined"},
+				})
+			},
+			getExpectedContainerSecurityContext: func() *api.SecurityContext {
+				return &api.SecurityContext{
+					AppArmorProfile: &api.AppArmorProfile{Type: api.AppArmorProfileTypeUnconfined},
+				}
+			},
+		},
+		"apparmor profile - RuntimeDefault": {
+			getSecurityContext: func(c *KubernetesConfig) *api.SecurityContext {
+				return c.GetContainerSecurityContext(KubernetesContainerSecurityContext{
+					AppArmorProfile: &KubernetesAppArmorProfile{Type: "RuntimeDefault"},
+				})
+			},
+			getExpectedContainerSecurityContext: func() *api.SecurityContext {
+				return &api.SecurityContext{
+					AppArmorProfile: &api.AppArmorProfile{Type: api.AppArmorProfileTypeRuntimeDefault},
+				}
+			},
+		},
+		"apparmor profile - Localhost with profile": {
+			getSecurityContext: func(c *KubernetesConfig) *api.SecurityContext {
+				return c.GetContainerSecurityContext(KubernetesContainerSecurityContext{
+					AppArmorProfile: &KubernetesAppArmorProfile{Type: "Localhost", LocalhostProfile: "my-apparmor-profile"},
+				})
+			},
+			getExpectedContainerSecurityContext: func() *api.SecurityContext {
+				localhostProfile := "my-apparmor-profile"
+				return &api.SecurityContext{
+					AppArmorProfile: &api.AppArmorProfile{
+						Type:             api.AppArmorProfileTypeLocalhost,
+						LocalhostProfile: &localhostProfile,
+					},
+				}
+			},
+		},
+		"apparmor profile - Localhost without profile": {
+			getSecurityContext: func(c *KubernetesConfig) *api.SecurityContext {
+				return c.GetContainerSecurityContext(KubernetesContainerSecurityContext{
+					AppArmorProfile: &KubernetesAppArmorProfile{Type: "Localhost"},
+				})
+			},
+			getExpectedContainerSecurityContext: func() *api.SecurityContext {
+				return &api.SecurityContext{
+					AppArmorProfile: nil,
+				}
+			},
+		},
+		"apparmor profile - invalid type": {
+			getSecurityContext: func(c *KubernetesConfig) *api.SecurityContext {
+				return c.GetContainerSecurityContext(KubernetesContainerSecurityContext{
+					AppArmorProfile: &KubernetesAppArmorProfile{Type: "BadValue"},
+				})
+			},
+			getExpectedContainerSecurityContext: func() *api.SecurityContext {
+				return &api.SecurityContext{
+					AppArmorProfile: nil,
+				}
+			},
+		},
+		"seccomp and apparmor combined": {
+			getSecurityContext: func(c *KubernetesConfig) *api.SecurityContext {
+				return c.GetContainerSecurityContext(KubernetesContainerSecurityContext{
+					SeccompProfile:  &KubernetesSeccompProfile{Type: "Unconfined"},
+					AppArmorProfile: &KubernetesAppArmorProfile{Type: "Unconfined"},
+				})
+			},
+			getExpectedContainerSecurityContext: func() *api.SecurityContext {
+				return &api.SecurityContext{
+					SeccompProfile:  &api.SeccompProfile{Type: api.SeccompProfileTypeUnconfined},
+					AppArmorProfile: &api.AppArmorProfile{Type: api.AppArmorProfileTypeUnconfined},
+				}
+			},
+		},
 	}
 
 	for tn, tt := range tests {
@@ -1662,6 +1945,76 @@ func TestContainerSecurityContext(t *testing.T) {
 			scExpected := tt.getExpectedContainerSecurityContext()
 			scActual := tt.getSecurityContext(config)
 			assert.Equal(t, scExpected, scActual)
+		})
+	}
+}
+
+func TestPodSecurityContextSeccompAppArmor(t *testing.T) {
+	tests := map[string]struct {
+		podSecurityContext         KubernetesPodSecurityContext
+		expectedPodSecurityContext *api.PodSecurityContext
+	}{
+		"no seccomp or apparmor set": {
+			podSecurityContext:         KubernetesPodSecurityContext{},
+			expectedPodSecurityContext: nil,
+		},
+		"seccomp profile - Unconfined at pod level": {
+			podSecurityContext: KubernetesPodSecurityContext{
+				SeccompProfile: &KubernetesSeccompProfile{Type: "Unconfined"},
+			},
+			expectedPodSecurityContext: &api.PodSecurityContext{
+				SeccompProfile: &api.SeccompProfile{Type: api.SeccompProfileTypeUnconfined},
+			},
+		},
+		"seccomp profile - RuntimeDefault at pod level": {
+			podSecurityContext: KubernetesPodSecurityContext{
+				SeccompProfile: &KubernetesSeccompProfile{Type: "RuntimeDefault"},
+			},
+			expectedPodSecurityContext: &api.PodSecurityContext{
+				SeccompProfile: &api.SeccompProfile{Type: api.SeccompProfileTypeRuntimeDefault},
+			},
+		},
+		"seccomp profile - Localhost at pod level": {
+			podSecurityContext: KubernetesPodSecurityContext{
+				SeccompProfile: &KubernetesSeccompProfile{Type: "Localhost", LocalhostProfile: "profiles/pod-profile.json"},
+			},
+			expectedPodSecurityContext: func() *api.PodSecurityContext {
+				localhostProfile := "profiles/pod-profile.json"
+				return &api.PodSecurityContext{
+					SeccompProfile: &api.SeccompProfile{
+						Type:             api.SeccompProfileTypeLocalhost,
+						LocalhostProfile: &localhostProfile,
+					},
+				}
+			}(),
+		},
+		"apparmor profile - Unconfined at pod level": {
+			podSecurityContext: KubernetesPodSecurityContext{
+				AppArmorProfile: &KubernetesAppArmorProfile{Type: "Unconfined"},
+			},
+			expectedPodSecurityContext: &api.PodSecurityContext{
+				AppArmorProfile: &api.AppArmorProfile{Type: api.AppArmorProfileTypeUnconfined},
+			},
+		},
+		"seccomp and apparmor combined at pod level": {
+			podSecurityContext: KubernetesPodSecurityContext{
+				SeccompProfile:  &KubernetesSeccompProfile{Type: "RuntimeDefault"},
+				AppArmorProfile: &KubernetesAppArmorProfile{Type: "Unconfined"},
+			},
+			expectedPodSecurityContext: &api.PodSecurityContext{
+				SeccompProfile:  &api.SeccompProfile{Type: api.SeccompProfileTypeRuntimeDefault},
+				AppArmorProfile: &api.AppArmorProfile{Type: api.AppArmorProfileTypeUnconfined},
+			},
+		},
+	}
+
+	for tn, tt := range tests {
+		t.Run(tn, func(t *testing.T) {
+			config := &KubernetesConfig{
+				PodSecurityContext: tt.podSecurityContext,
+			}
+			actual := config.GetPodSecurityContext()
+			assert.Equal(t, tt.expectedPodSecurityContext, actual)
 		})
 	}
 }
@@ -2493,16 +2846,23 @@ func Test_Kubernetes_GroupIsAllowed(t *testing.T) {
 		allowedGroups []string
 		expectError   bool
 	}{
-		"no allowed groups":             {group: "1000", allowedGroups: nil, expectError: false},
-		"exact match":                   {group: "1000", allowedGroups: []string{"1000"}, expectError: false},
-		"exact match fails":             {group: "1000", allowedGroups: []string{"1001"}, expectError: true},
-		"multiple groups":               {group: "1000", allowedGroups: []string{"1000", "1001"}, expectError: false},
-		"string group exact match":      {group: "wheel", allowedGroups: []string{"wheel"}, expectError: false},
-		"string group fails":            {group: "wheel", allowedGroups: []string{"docker"}, expectError: true},
-		"empty group allowed":           {group: "", allowedGroups: []string{"1000"}, expectError: false},
-		"root group blocked by default": {group: "0", expectError: true},
-		"root group explicitly allowed": {group: "0", allowedGroups: []string{"0", "1000"}, expectError: false},
-		"root group explicitly blocked": {group: "0", allowedGroups: []string{"1000", "1001"}, expectError: true},
+		"no allowed groups":                           {group: "1000", allowedGroups: nil, expectError: false},
+		"exact match":                                 {group: "1000", allowedGroups: []string{"1000"}, expectError: false},
+		"exact match fails":                           {group: "1000", allowedGroups: []string{"1001"}, expectError: true},
+		"multiple groups":                             {group: "1000", allowedGroups: []string{"1000", "1001"}, expectError: false},
+		"empty group allowed":                         {group: "", allowedGroups: []string{"1000"}, expectError: false},
+		"non-numeric group rejected":                  {group: "wheel", expectError: true},
+		"root group blocked by default":               {group: "0", expectError: true},
+		"root group explicitly allowed":               {group: "0", allowedGroups: []string{"0", "1000"}, expectError: false},
+		"root group explicitly blocked":               {group: "0", allowedGroups: []string{"1000", "1001"}, expectError: true},
+		"root group bypass via 00":                    {group: "00", expectError: true},
+		"root group bypass via 000":                   {group: "000", expectError: true},
+		"root group bypass via -0":                    {group: "-0", expectError: true},
+		"root group via 00 explicitly allowed":        {group: "00", allowedGroups: []string{"0"}, expectError: false},
+		"root group via 000 explicitly allowed":       {group: "000", allowedGroups: []string{"0"}, expectError: false},
+		"root group via 0 with 00 in allowlist":       {group: "0", allowedGroups: []string{"00"}, expectError: false},
+		"numeric group with mixed allowlist match":    {group: "1000", allowedGroups: []string{"wheel", "1000"}, expectError: false},
+		"numeric group with mixed allowlist no match": {group: "1000", allowedGroups: []string{"wheel", "1001"}, expectError: true},
 	}
 
 	for name, tt := range tests {
@@ -2527,15 +2887,24 @@ func Test_Kubernetes_UserIsAllowed(t *testing.T) {
 		allowedUsers []string
 		expectError  bool
 	}{
-		"empty user":                   {user: "", expectError: false},
-		"no allowed users specified":   {user: "1000", expectError: false},
-		"user in allowed list":         {user: "1000", allowedUsers: []string{"1000", "1001"}, expectError: false},
-		"user not in allowed list":     {user: "1002", allowedUsers: []string{"1000", "1001"}, expectError: true},
-		"single user allowed list":     {user: "1000", allowedUsers: []string{"1000"}, expectError: false},
-		"single user not in list":      {user: "1001", allowedUsers: []string{"1000"}, expectError: true},
-		"root user blocked by default": {user: "0", expectError: true},
-		"root user explicitly allowed": {user: "0", allowedUsers: []string{"0", "1000"}, expectError: false},
-		"root user explicitly blocked": {user: "0", allowedUsers: []string{"1000", "1001"}, expectError: true},
+		"empty user":                                 {user: "", expectError: false},
+		"no allowed users specified":                 {user: "1000", expectError: false},
+		"user in allowed list":                       {user: "1000", allowedUsers: []string{"1000", "1001"}, expectError: false},
+		"user not in allowed list":                   {user: "1002", allowedUsers: []string{"1000", "1001"}, expectError: true},
+		"single user allowed list":                   {user: "1000", allowedUsers: []string{"1000"}, expectError: false},
+		"single user not in list":                    {user: "1001", allowedUsers: []string{"1000"}, expectError: true},
+		"non-numeric user rejected":                  {user: "nobody", expectError: true},
+		"root user blocked by default":               {user: "0", expectError: true},
+		"root user explicitly allowed":               {user: "0", allowedUsers: []string{"0", "1000"}, expectError: false},
+		"root user explicitly blocked":               {user: "0", allowedUsers: []string{"1000", "1001"}, expectError: true},
+		"root user bypass via 00":                    {user: "00", expectError: true},
+		"root user bypass via 000":                   {user: "000", expectError: true},
+		"root user bypass via -0":                    {user: "-0", expectError: true},
+		"root user via 00 explicitly allowed":        {user: "00", allowedUsers: []string{"0"}, expectError: false},
+		"root user via 000 explicitly allowed":       {user: "000", allowedUsers: []string{"0"}, expectError: false},
+		"root user via 0 with 00 in allowlist":       {user: "0", allowedUsers: []string{"00"}, expectError: false},
+		"numeric user with mixed allowlist match":    {user: "1000", allowedUsers: []string{"wheel", "1000"}, expectError: false},
+		"numeric user with mixed allowlist no match": {user: "1000", allowedUsers: []string{"wheel", "1001"}, expectError: true},
 	}
 
 	for name, tt := range tests {

@@ -33,7 +33,16 @@ The pod consists of the following containers for each `service` defined in the `
 
 - A build container defined as `build`.
 - A helper container defined as `helper`.
-- A services containers defined as `svc-X`, where `X` is `[0-9]+`.
+- A services container named using the following logic:
+  - If the service has an alias that is a valid [DNS label name](https://kubernetes.io/docs/concepts/overview/working-with-objects/names/#dns-label-names)
+    and is not already used by another service container, that alias is used as the container name.
+  - If no valid alias is available, the container is named `svc-N`, where `N` is a sequential index starting at `0`.
+
+{{< history >}}
+
+- Alias-based naming [introduced](https://gitlab.com/gitlab-org/gitlab-runner/-/merge_requests/4469) in GitLab Runner 17.9.
+
+{{< /history >}}
 
 Services and containers run in the same Kubernetes
 pod and share the same localhost address. The following restrictions apply:
@@ -108,25 +117,28 @@ You can either:
 - Specify a service account `serviceAccount.name: <service_account_name>` with the following
   permissions in the `values.yml` file.
 
-<!-- k8s_api_permissions_list_start -->
+<!-- `k8s_api_permissions_list_start` -->
 
 | Resource | Verb (Optional Feature/Config Flags) |
 |----------|-------------------------------|
+| apps/deployments | create (`kubernetes.autoscaler`), delete (`kubernetes.autoscaler`), get (`kubernetes.autoscaler`), list (`kubernetes.autoscaler`), update (`kubernetes.autoscaler`) |
 | events | list (`print_pod_warning_events=true`), watch (`FF_PRINT_POD_EVENTS=true`) |
 | namespaces | create (`kubernetes.NamespacePerJob=true`), delete (`kubernetes.NamespacePerJob=true`) |
+| poddisruptionbudgets | create (`pod_disruption_budget=true`), get (`pod_disruption_budget=true`) |
 | pods | create, delete, get, list ([using Informers](#informers)), watch ([using Informers](#informers), `FF_KUBERNETES_HONOR_ENTRYPOINT=true`, `FF_USE_LEGACY_KUBERNETES_EXECUTION_STRATEGY=false`) |
 | pods/attach | create (`FF_USE_LEGACY_KUBERNETES_EXECUTION_STRATEGY=false`), delete (`FF_USE_LEGACY_KUBERNETES_EXECUTION_STRATEGY=false`), get (`FF_USE_LEGACY_KUBERNETES_EXECUTION_STRATEGY=false`), patch (`FF_USE_LEGACY_KUBERNETES_EXECUTION_STRATEGY=false`) |
 | pods/exec | create, delete, get, patch |
 | pods/log | get (`FF_KUBERNETES_HONOR_ENTRYPOINT=true`, `FF_USE_LEGACY_KUBERNETES_EXECUTION_STRATEGY=false`, `FF_WAIT_FOR_POD_TO_BE_REACHABLE=true`), list (`FF_KUBERNETES_HONOR_ENTRYPOINT=true`, `FF_USE_LEGACY_KUBERNETES_EXECUTION_STRATEGY=false`) |
+| scheduling.k8s.io/priorityclasses | create (`kubernetes.autoscaler`), get (`kubernetes.autoscaler`) |
 | secrets | create, delete, get, update |
 | serviceaccounts | get |
 | services | create, get |
 
-<!-- k8s_api_permissions_list_end -->
+<!-- `k8s_api_permissions_list_end` -->
 
 You can use the following YAML role definition to create a role with the required permissions.
 
-<!-- k8s_api_permissions_role_yaml_start -->
+<!-- `k8s_api_permissions_role_yaml_start` -->
 
 ```yaml
 apiVersion: rbac.authorization.k8s.io/v1
@@ -135,6 +147,14 @@ metadata:
   name: gitlab-runner
   namespace: default
 rules:
+- apiGroups: ["apps"]
+  resources: ["deployments"]
+  verbs:
+  - "create" # Required when `kubernetes.autoscaler`
+  - "delete" # Required when `kubernetes.autoscaler`
+  - "get" # Required when `kubernetes.autoscaler`
+  - "list" # Required when `kubernetes.autoscaler`
+  - "update" # Required when `kubernetes.autoscaler`
 - apiGroups: [""]
   resources: ["events"]
   verbs:
@@ -145,6 +165,11 @@ rules:
   verbs:
   - "create" # Required when `kubernetes.NamespacePerJob=true`
   - "delete" # Required when `kubernetes.NamespacePerJob=true`
+- apiGroups: ["policy"]
+  resources: ["poddisruptionbudgets"]
+  verbs:
+  - "create" # Required when `pod_disruption_budget=true`
+  - "get" # Required when `pod_disruption_budget=true`
 - apiGroups: [""]
   resources: ["pods"]
   verbs:
@@ -172,6 +197,11 @@ rules:
   verbs:
   - "get" # Required when `FF_KUBERNETES_HONOR_ENTRYPOINT=true`, `FF_USE_LEGACY_KUBERNETES_EXECUTION_STRATEGY=false`, `FF_WAIT_FOR_POD_TO_BE_REACHABLE=true`
   - "list" # Required when `FF_KUBERNETES_HONOR_ENTRYPOINT=true`, `FF_USE_LEGACY_KUBERNETES_EXECUTION_STRATEGY=false`
+- apiGroups: ["scheduling.k8s.io"]
+  resources: ["priorityclasses"]
+  verbs:
+  - "create" # Required when `kubernetes.autoscaler`
+  - "get" # Required when `kubernetes.autoscaler`
 - apiGroups: [""]
   resources: ["secrets"]
   verbs:
@@ -190,7 +220,7 @@ rules:
   - "get"
 ```
 
-<!-- k8s_api_permissions_role_yaml_end -->
+<!-- `k8s_api_permissions_role_yaml_end` -->
 
 Additional details:
 
@@ -372,6 +402,7 @@ This approach allows developers to optimize resource usage per job while maintai
 | `logs_base_dir`                               | Base directory to be prepended to the generated path to store build logs. For more information, see [Change the base directory for build logs and scripts](#change-the-base-directory-for-build-logs-and-scripts). |
 | `scripts_base_dir`                            | Base directory to be prepended to the generated path to store build scripts. For more information, see [Change the base directory for build logs and scripts](#change-the-base-directory-for-build-logs-and-scripts). |
 | `print_pod_warning_events`                    | When enabled, this feature retrieves all warning events associated with the pod when jobs fail. This functionality is enabled by default and requires a service account with at least [`events: list` permissions](#configure-runner-api-permissions). |
+| `pod_disruption_budget`                       | When enabled, a [`PodDisruptionBudget`](https://kubernetes.io/docs/tasks/run-application/configure-pdb/) is created for each job pod to prevent eviction during voluntary disruptions such as node drains and cluster upgrades. Disabled by default. Requires a service account with [`poddisruptionbudgets` permissions](#configure-runner-api-permissions). |
 
 ### Configuration example
 
@@ -416,6 +447,145 @@ concurrent = 4
       "onlyKey" = ""
 ```
 
+## Pre-warm cluster capacity with pause pods
+
+{{< history >}}
+
+- Introduced in GitLab Runner 18.10.
+
+{{< /history >}}
+
+You can configure the Kubernetes executor to maintain pause pods that pre-warm
+cluster capacity. When a job starts, the low-priority pause pods are preempted,
+and the job pod is scheduled immediately on existing nodes.
+This configuration reduces job startup latency from waiting for the cluster
+autoscaler to provision new nodes.
+
+### How pause pods work
+
+1. The runner creates a `Deployment` of pause pods based on configured policies.
+1. Pause pods use a low priority class, so Kubernetes preempts them when higher-priority job pods need resources.
+1. When a pause pod is preempted, the job pod takes its place immediately.
+1. The `Deployment` recreates the preempted pause pod, potentially triggering the cluster autoscaler to add a new node.
+
+### Configure pause pods
+
+To enable pause pods, add a `[runners.kubernetes.autoscaler]` section to your
+`config.toml`:
+
+```toml
+[[runners]]
+  name = "kubernetes-runner"
+  executor = "kubernetes"
+  [runners.kubernetes]
+    namespace = "gitlab-runner"
+    cpu_request = "500m"
+    memory_request = "1Gi"
+    [runners.kubernetes.autoscaler]
+      max_pause_pods = 10
+      [[runners.kubernetes.autoscaler.policy]]
+        idle_count = 5
+        periods = ["* 8-17 * * mon-fri"]
+        timezone = "UTC"
+      [[runners.kubernetes.autoscaler.policy]]
+        idle_count = 0
+        periods = ["* * * * *"]
+```
+
+### Autoscaler settings
+
+| Setting | Description |
+|---------|-------------|
+| `max_pause_pods` | Maximum number of pause pods to create. Set to `0` for unlimited. |
+| `pause_pod_image` | Image for pause pods. Defaults to `registry.k8s.io/pause:3.10`. |
+| `pause_pod_priority_class_name` | Priority class for pause pods. Defaults to `gitlab-runner-idle-capacity` (auto-created with priority `-1`). If specified, auto-creation is skipped. |
+
+### Priority classes for preemption
+
+For pause pods to be preempted by job pods, they must have a lower priority.
+By default, the runner automatically creates a `PriorityClass` named
+`gitlab-runner-idle-capacity` with priority `-1`. Because pods without a priority
+class use priority `0`, job pods will preempt pause pods.
+
+To use a custom `PriorityClass` instead, specify it in your configuration:
+
+```toml
+[runners.kubernetes.autoscaler]
+  pause_pod_priority_class_name = "my-custom-priority-class"
+```
+
+If your job pods use a custom priority class, ensure it has a higher value than
+the pause pod priority class.
+
+### Policy settings
+
+You can define multiple policies. The last matching policy based on the current
+time is used.
+
+| Setting | Description |
+|---------|-------------|
+| `periods` | Array of cron expressions defining when this policy is active. Defaults to `* * * * *` (always). |
+| `timezone` | Timezone for evaluating cron expressions. Defaults to system local time. |
+| `idle_count` | Target number of pause pods to maintain. Defaults to `0`. |
+| `idle_time` | Scale-down cooldown. When desired capacity decreases, pause pods are removed after this wait time. Prevents thrashing when using `scale_factor`. Defaults to `5m`. |
+| `scale_factor` | Scale pause pods based on active jobs: `max(idle_count, active_jobs * scale_factor)`. Defaults to `0` (disabled). |
+| `scale_factor_limit` | Maximum pause pods when using `scale_factor`. Defaults to `0` (no limit). |
+
+### Cron syntax
+
+The `periods` setting uses standard cron format with five fields:
+
+```plaintext
+ ┌────────── minute (0 - 59)
+ │ ┌──────── hour (0 - 23)
+ │ │ ┌────── day of month (1 - 31)
+ │ │ │ ┌──── month (1 - 12)
+ │ │ │ │ ┌── day of week (0 - 7, where 0 and 7 are Sunday, or MON-SUN)
+ * * * * *
+```
+
+Examples:
+
+| Period | Description |
+|--------|-------------|
+| `* * * * *` | Always active |
+| `* 8-17 * * mon-fri` | Weekdays 8:00-17:59 |
+| `* 0-12 * * *` | Midnight to 12:59 daily |
+
+### Create the priority class
+
+Pause pods require a priority class with lower priority than job pods. Create
+the priority class before configuring pause pods:
+
+```yaml
+apiVersion: scheduling.k8s.io/v1
+kind: PriorityClass
+metadata:
+  name: pause-pods
+value: -10
+globalDefault: false
+description: "Low priority class for runner pause pods"
+```
+
+### Required RBAC permissions
+
+To use pause pods, configure additional permissions for the runner service account to manage
+`Deployments` and `PriorityClasses`:
+
+```yaml
+- apiGroups: ["apps"]
+  resources: ["deployments"]
+  verbs: ["get", "list", "create", "update", "delete"]
+- apiGroups: ["scheduling.k8s.io"]
+  resources: ["priorityclasses"]
+  verbs: ["get", "create"]
+```
+
+> [!note]
+> `PriorityClass` is a cluster-scoped resource. A namespaced `Role` and
+> `RoleBinding` cannot grant the `scheduling.k8s.io/priorityclasses` permissions.
+> Use `ClusterRole` and `ClusterRoleBinding` instead.
+
 ## Configure the executor service account
 
 To configure the executor service account, you can set the `KUBERNETES_SERVICE_ACCOUNT` environment variable or use the `--kubernetes-service-account` flag.
@@ -426,14 +596,10 @@ You can configure pods and containers to control how jobs are executed.
 
 ### Default labels for job pods
 
-{{< alert type="warning" >}}
-
-You cannot override these labels through runner configuration or
-`.gitlab-ci.yml` files.
-Any attempts to set or modify labels in the `runner.gitlab.com` namespace
-are ignored and logged as debug messages.
-
-{{< /alert >}}
+> [!warning]
+> You cannot override these labels through runner configuration or `.gitlab-ci.yml` files.
+> Any attempts to set or modify labels in the `runner.gitlab.com` namespace
+> are ignored and logged as debug messages.
 
 | Key                                        | Description |
 |--------------------------------------------|-------------|
@@ -477,14 +643,41 @@ can be affected by:
   failed and all associated containers are killed. To have the job time out on GitLab first,
   `activeDeadlineSeconds` is set to `configured timeout + 1 second`.
 
-{{< alert type="note" >}}
+> [!note]
+> If you enable the `FF_USE_POD_ACTIVE_DEADLINE_SECONDS` feature flag and set
+> `pod_termination_grace_period_seconds` to a non-zero value, the CI/CD job pod
+> is not terminated immediately. The pod `terminationGracePeriods`
+> ensures the pod is terminated only when it expired.
 
-If you enable the `FF_USE_POD_ACTIVE_DEADLINE_SECONDS` feature flag and set
-`pod_termination_grace_period_seconds` to a non-zero value, the CI/CD job pod
-is not terminated immediately. The pod `terminationGracePeriods`
-ensures the pod is terminated only when it expired.
+### Protect job pods from eviction
 
-{{< /alert >}}
+{{< history >}}
+
+- [Introduced](https://gitlab.com/gitlab-org/gitlab-runner/-/merge_requests/6331) in GitLab Runner 18.10.
+
+{{< /history >}}
+
+To protect job pods from [voluntary disruptions](https://kubernetes.io/docs/concepts/workloads/pods/disruptions/#voluntary-and-involuntary-disruptions)
+like node drains and cluster upgrades, turn on the `pod_disruption_budget` option.
+
+When turned on, this setting creates a [`PodDisruptionBudget`](https://kubernetes.io/docs/tasks/run-application/configure-pdb/)
+for each job pod with `minAvailable: 1`. This action prevents the Kubernetes
+eviction API from evicting the pod during voluntary disruptions.
+
+```toml
+[runners.kubernetes]
+  pod_disruption_budget = true
+```
+
+The `PodDisruptionBudget`:
+
+- Is automatically deleted when the job pod is deleted through Kubernetes owner references.
+- Does not protect against involuntary disruptions like node failures or out-of-memory kills.
+- Requires additional RBAC permissions. For detail, see [Configure runner API permissions](#configure-runner-api-permissions).
+
+> [!warning]
+> Turning on `PodDisruptionBudget` may cause node drains to hang if a job is running. Ensure your cluster upgrade
+> strategy accounts for potential node drain delays, or use job timeouts to limit how long a job can run.
 
 ### Overwrite pod tolerations
 
@@ -848,6 +1041,10 @@ Use the following options:
 | `run_as_user`         | `int`      | No       | The UID to run the entry point of the container process. |
 | `supplemental_groups` | `int` list | No       | A list of groups applied to the first process run in each container, in addition to the container's primary GID. |
 | `selinux_type`        | `string`   | No       | The SELinux type label that applies to all containers in a pod. |
+| `seccomp_profile.type` | string | No | The seccomp profile type. Valid values: `RuntimeDefault`, `Localhost`, `Unconfined`. |
+| `seccomp_profile.localhost_profile` | string | No | Path to a seccomp profile on the node. Required when type is `Localhost`. |
+| `app_armor_profile.type` | string | No | The AppArmor profile type. Valid values: `RuntimeDefault`, `Localhost`, `Unconfined`. Requires Kubernetes 1.30 or later. |
+| `app_armor_profile.localhost_profile` | string | No | The name of an AppArmor profile on the node. Required when type is `Localhost`. |
 
 Example of a pod security context in the `config.toml`:
 
@@ -891,6 +1088,10 @@ Use the following options:
 | `capabilities.add`  | string list | No       | The capabilities to add when running the container. |
 | `capabilities.drop` | string list | No       | The capabilities to drop when running the container. |
 | `selinux_type`      | string      | No       | The SELinux type label that is associated with the container process. |
+| `seccomp_profile.type` | string | No | The seccomp profile type. Valid values: `RuntimeDefault`, `Localhost`, `Unconfined`. |
+| `seccomp_profile.localhost_profile` | string | No | Path to a seccomp profile on the node. Required when type is `Localhost`. |
+| `app_armor_profile.type` | string | No | The AppArmor profile type. Valid values: `RuntimeDefault`, `Localhost`, `Unconfined`. Requires Kubernetes 1.30 or later. |
+| `app_armor_profile.localhost_profile` | string | No | The name of an AppArmor profile on the node. Required when type is `Localhost`. |
 
 In the following example in the `config.toml`, the security context configuration:
 
@@ -926,6 +1127,63 @@ check_interval = 30
     [runners.kubernetes.service_container_security_context]
       run_as_user = 1000
       run_as_group = 1000
+```
+
+### Set seccomp and AppArmor profiles
+
+You can configure [seccomp](https://kubernetes.io/docs/tutorials/security/seccomp/) and
+[AppArmor](https://kubernetes.io/docs/tutorials/security/apparmor/) profiles for build pods
+using the nested `seccomp_profile` and `app_armor_profile` configuration sections.
+
+These fields replace the deprecated annotation-based approach
+(`container.apparmor.security.beta.kubernetes.io` and `seccomp.security.alpha.kubernetes.io`
+annotations) with native Kubernetes API fields.
+
+| Field | Minimum Kubernetes Version |
+|-------|---------------------------|
+| `seccomp_profile` | 1.19 (GA) |
+| `app_armor_profile` | 1.30 (GA) |
+
+In the following example, seccomp and AppArmor profiles are set to `Unconfined`
+for the build container to enable rootless image building (for example, with BuildKit):
+
+```toml
+concurrent = 4
+check_interval = 30
+[[runners]]
+  name = "myRunner"
+  url = "gitlab.example.com"
+  executor = "kubernetes"
+  [runners.kubernetes]
+    [runners.kubernetes.pod_security_context]
+      run_as_non_root = true
+      run_as_user = 1001
+      [runners.kubernetes.pod_security_context.seccomp_profile]
+        type = "RuntimeDefault"
+    [runners.kubernetes.build_container_security_context]
+      run_as_user = 1001
+      run_as_group = 1001
+      [runners.kubernetes.build_container_security_context.seccomp_profile]
+        type = "Unconfined"
+      [runners.kubernetes.build_container_security_context.app_armor_profile]
+        type = "Unconfined"
+```
+
+The `seccomp_profile` and `app_armor_profile` sections are available in both
+`pod_security_context` and all container security contexts
+(`build_container_security_context`, `helper_container_security_context`,
+`service_container_security_context`, `init_permissions_container_security_context`).
+
+For `Localhost` type profiles, specify the profile path:
+
+```toml
+[runners.kubernetes.build_container_security_context.seccomp_profile]
+  type = "Localhost"
+  localhost_profile = "profiles/my-seccomp-profile.json"
+
+[runners.kubernetes.build_container_security_context.app_armor_profile]
+  type = "Localhost"
+  localhost_profile = "my-apparmor-profile"
 ```
 
 ### Set a pull policy
@@ -1701,6 +1959,8 @@ concurrent = 1
         [[runners.kubernetes.affinity.pod_affinity.required_during_scheduling_ignored_during_execution]]
           topology_key = "failure-domain.beta.kubernetes.io/zone"
           namespaces = ["namespace_1", "namespace_2"]
+          match_label_keys = ["pod-template-hash"]
+          mismatch_label_keys = ["tenant"]
           [runners.kubernetes.affinity.pod_affinity.required_during_scheduling_ignored_during_execution.label_selector]
             [[runners.kubernetes.affinity.pod_affinity.required_during_scheduling_ignored_during_execution.label_selector.match_expressions]]
               key = "security"
@@ -1744,6 +2004,12 @@ concurrent = 1
                 operator = "In"
                 values = ["S2"]
 ```
+
+> [!note]
+> `match_label_keys` and `mismatch_label_keys` require Kubernetes 1.31 or later.
+> On earlier alpha or beta clusters, enable the `MatchLabelKeysInPodAffinity`
+> feature gate. On clusters that don't support the feature gate, the API server
+> ignores these fields and the constraint does not apply.
 
 ## Networking
 
@@ -1872,10 +2138,10 @@ GitLab Runner drops the following capabilities by default.
 User-defined `cap_add` has priority over the default list of dropped capabilities.
 If you want to add the capability that is dropped by default, add it to `cap_add`.
 
-<!-- kubernetes_default_cap_drop_list_start -->
+<!-- `kubernetes_default_cap_drop_list_start` -->
 - `NET_RAW`
 
-<!-- kubernetes_default_cap_drop_list_end -->
+<!-- `kubernetes_default_cap_drop_list_end` -->
 
 ### Add extra host aliases
 
@@ -1983,6 +2249,12 @@ concurrent = 4
       driver = "my-csi-driver"
       [runners.kubernetes.volumes.csi.volume_attributes]
         size = "2Gi"
+      [[runners.kubernetes.volumes.nfs]]
+        name = "nfs"
+        mount_path = "/path/to/mount/point"
+        read_only = false
+        server = "foo.bar.com"
+        path = "/path/on/nfs-share"
 ```
 
 #### `hostPath` volume
@@ -2077,13 +2349,14 @@ to instruct Kubernetes to mount an empty directory in the container.
 
 Use the following options in the `config.toml` file:
 
-| Option       | Type   | Required | Description |
-|--------------|--------|----------|-------------|
-| `name`       | string | Yes      | The name of the volume. |
-| `mount_path` | string | Yes      | Path inside of container where the volume should be mounted. |
-| `sub_path`   | string | No       | Mount a [sub-path](https://kubernetes.io/docs/concepts/storage/volumes/#using-subpath) in the volume instead of the root. |
-| `medium`     | string | No       | "Memory" provides a `tmpfs`, otherwise it defaults to the node disk storage (defaults to ""). |
-| `size_limit` | string | No       | The total amount of local storage required for the `emptyDir` volume. |
+| Option              | Type   | Required | Description |
+|---------------------|--------|----------|-------------|
+| `name`              | string | Yes      | The name of the volume. |
+| `mount_path`        | string | Yes      | Path inside of container where the volume should be mounted. |
+| `sub_path`          | string | No       | Mount a [sub-path](https://kubernetes.io/docs/concepts/storage/volumes/#using-subpath) in the volume instead of the root. |
+| `medium`            | string | No       | "Memory" provides a `tmpfs`, otherwise it defaults to the node disk storage (defaults to ""). |
+| `size_limit`        | string | No       | The total amount of local storage required for the `emptyDir` volume. |
+| `mount_propagation` | string | No       | Set the mount propagation mode for the volume. For more details, see [Kubernetes mount propagation](https://kubernetes.io/docs/concepts/storage/volumes/#mount-propagation). |
 
 #### `csi` volume
 
@@ -2182,13 +2455,10 @@ Create as many as the runner's `concurrent` setting dictates.
 After you set the security policy, the [helper image](../../configuration/advanced-configuration.md#helper-image) must conform to the policy.
 The image does not receive privileges from the root group, so you must ensure that the user ID is part of the root group.
 
-{{< alert type="note" >}}
-
-If you only need the `nonroot` environment, you can use the [GitLab Runner UBI](https://gitlab.com/gitlab-org/ci-cd/gitlab-runner-ubi-images/container_registry/1766421)
-OpenShift Container Platform images instead of a helper image. You can also use the [GitLab Runner Helper UBI](https://gitlab.com/gitlab-org/ci-cd/gitlab-runner-ubi-images/container_registry/1766433)
-OpenShift Container Platform images.
-
-{{< /alert >}}
+> [!note]
+> If you only need the `nonroot` environment, you can use the [GitLab Runner UBI](https://gitlab.com/gitlab-org/ci-cd/gitlab-runner-ubi-images/container_registry/1766421)
+> OpenShift Container Platform images instead of a helper image. You can also use the [GitLab Runner Helper UBI](https://gitlab.com/gitlab-org/ci-cd/gitlab-runner-ubi-images/container_registry/1766433)
+> OpenShift Container Platform images.
 
 The following example creates a user and group called `nonroot` and sets the helper image to run as that user.
 

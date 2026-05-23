@@ -25,6 +25,7 @@ import (
 	"github.com/docker/docker/api/types"
 	"github.com/docker/docker/api/types/container"
 	"github.com/docker/docker/api/types/filters"
+	"github.com/docker/docker/api/types/strslice"
 	"github.com/docker/docker/api/types/volume"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -33,7 +34,7 @@ import (
 	"gitlab.com/gitlab-org/gitlab-runner/common"
 	"gitlab.com/gitlab-org/gitlab-runner/common/buildtest"
 	"gitlab.com/gitlab-org/gitlab-runner/common/spec"
-	execDocker "gitlab.com/gitlab-org/gitlab-runner/executors/docker"
+	docker_executor "gitlab.com/gitlab-org/gitlab-runner/executors/docker"
 	"gitlab.com/gitlab-org/gitlab-runner/executors/docker/internal/prebuilt"
 	"gitlab.com/gitlab-org/gitlab-runner/helpers"
 	"gitlab.com/gitlab-org/gitlab-runner/helpers/container/windows"
@@ -171,8 +172,9 @@ func getBuildForOS(t *testing.T, getJobResp func() (spec.Job, error)) common.Bui
 	require.NoError(t, err)
 
 	build := common.Build{
-		Job:    jobResp,
-		Runner: getRunnerConfigForOS(t),
+		Job:              jobResp,
+		Runner:           getRunnerConfigForOS(t),
+		ExecutorProvider: docker_executor.NewProvider(),
 	}
 
 	return build
@@ -255,7 +257,7 @@ func TestBuildPassingEnvsMultistep(t *testing.T) {
 		runnerConfig := getRunnerConfigForOS(t)
 		runnerConfig.RunnerSettings.Shell = shell
 
-		buildtest.RunBuildWithPassingEnvsMultistep(t, runnerConfig, nil)
+		buildtest.RunBuildWithPassingEnvsMultistep(t, runnerConfig, setupExecutor)
 	})
 }
 
@@ -382,6 +384,7 @@ func TestDockerCommandNoRootImage(t *testing.T) {
 				},
 			},
 		},
+		ExecutorProvider: docker_executor.NewProvider(),
 	}
 
 	err = build.Run(&common.Config{}, &common.Trace{Writer: os.Stdout})
@@ -409,6 +412,7 @@ func TestDockerCommandEntrypointWithStderrOutput(t *testing.T) {
 				},
 			},
 		},
+		ExecutorProvider: docker_executor.NewProvider(),
 	}
 
 	err = build.Run(&common.Config{}, &common.Trace{Writer: os.Stdout})
@@ -436,6 +440,7 @@ func TestDockerCommandOwnershipOverflow(t *testing.T) {
 				},
 			},
 		},
+		ExecutorProvider: docker_executor.NewProvider(),
 	}
 
 	trace := &common.Trace{Writer: os.Stdout}
@@ -480,6 +485,7 @@ func TestDockerCommandWithAllowedImagesRun(t *testing.T) {
 				},
 			},
 		},
+		ExecutorProvider: docker_executor.NewProvider(),
 	}
 
 	err = build.Run(&common.Config{}, &common.Trace{Writer: os.Stdout})
@@ -542,6 +548,7 @@ func TestDockerCommandDisableEntrypointOverwrite(t *testing.T) {
 						},
 					},
 				},
+				ExecutorProvider: docker_executor.NewProvider(),
 			}
 
 			var buffer bytes.Buffer
@@ -620,19 +627,19 @@ func TestDockerCommandPullingImageNoHost(t *testing.T) {
 func TestDockerCommandBuildCancel(t *testing.T) {
 	helpers.SkipIntegrationTests(t, "docker", "info")
 
-	buildtest.RunBuildWithCancel(t, getRunnerConfigForOS(t), nil)
+	buildtest.RunBuildWithCancel(t, getRunnerConfigForOS(t), setupExecutor)
 }
 
 func TestBuildMasking(t *testing.T) {
 	helpers.SkipIntegrationTests(t, "docker", "info")
 
-	buildtest.RunBuildWithMasking(t, getRunnerConfigForOS(t), nil)
+	buildtest.RunBuildWithMasking(t, getRunnerConfigForOS(t), setupExecutor)
 }
 
 func TestBuildMaskingProxyExec(t *testing.T) {
 	helpers.SkipIntegrationTests(t, "docker", "info")
 
-	buildtest.RunBuildWithMaskingProxyExec(t, getRunnerConfigForOS(t), nil)
+	buildtest.RunBuildWithMaskingProxyExec(t, getRunnerConfigForOS(t), setupExecutor)
 }
 
 func TestBuildExpandedFileVariable(t *testing.T) {
@@ -640,7 +647,7 @@ func TestBuildExpandedFileVariable(t *testing.T) {
 
 	shellstest.OnEachShell(t, func(t *testing.T, shell string) {
 		build := getBuildForOS(t, common.GetSuccessfulBuild)
-		buildtest.RunBuildWithExpandedFileVariable(t, build.Runner, nil)
+		buildtest.RunBuildWithExpandedFileVariable(t, build.Runner, setupExecutor)
 	})
 }
 
@@ -681,6 +688,7 @@ func TestDockerCommandTwoServicesFromOneImage(t *testing.T) {
 				},
 			},
 		},
+		ExecutorProvider: docker_executor.NewProvider(),
 	}
 
 	for name, tt := range tests {
@@ -695,6 +703,12 @@ func TestDockerCommandTwoServicesFromOneImage(t *testing.T) {
 			re, err := regexp.Compile("(?m)Conflict. The container name [^ ]+ is already in use by container")
 			require.NoError(t, err)
 			assert.NotRegexp(t, re, str, "Both service containers should be started and use different name")
+
+			assert.NotContains(t, str, "is already created. Ignoring.",
+				"old misleading warning should no longer appear")
+			assert.Contains(t, str,
+				fmt.Sprintf(`Skipping alias "alpine" for service %q (services[1]): alias is already in use by another service.`, common.TestAlpineImage),
+				"new alias-scoped warning should identify the colliding derived alias")
 		})
 	}
 }
@@ -735,6 +749,7 @@ func TestDockerCommandServiceNameEmpty(t *testing.T) {
 				},
 			},
 		},
+		ExecutorProvider: docker_executor.NewProvider(),
 	}
 
 	for name, tt := range tests {
@@ -771,6 +786,7 @@ func TestDockerCommandOutput(t *testing.T) {
 				},
 			},
 		},
+		ExecutorProvider: docker_executor.NewProvider(),
 	}
 
 	var buffer bytes.Buffer
@@ -844,6 +860,7 @@ func getTestDockerJob(t *testing.T, job spec.Job) *common.Build {
 				},
 			},
 		},
+		ExecutorProvider: docker_executor.NewProvider(),
 	}
 
 	return build
@@ -946,6 +963,7 @@ func TestCacheInContainer(t *testing.T) {
 				Cache: &cacheconfig.Config{},
 			},
 		},
+		ExecutorProvider: docker_executor.NewProvider(),
 	}
 
 	cacheNotPresentRE := regexp.MustCompile(`(?m)^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d+Z\s+\w+\s+no cached directory`)
@@ -1035,6 +1053,7 @@ func TestDockerImageNameFromVariable(t *testing.T) {
 				},
 			},
 		},
+		ExecutorProvider: docker_executor.NewProvider(),
 	}
 
 	re := regexp.MustCompile("(?m)^ERROR: The [^ ]+ is not present on list of allowed images")
@@ -1069,6 +1088,7 @@ func TestDockerServiceNameFromVariable(t *testing.T) {
 				},
 			},
 		},
+		ExecutorProvider: docker_executor.NewProvider(),
 	}
 
 	re := regexp.MustCompile("(?m)^ERROR: The [^ ]+ is not present on list of allowed services")
@@ -1158,6 +1178,7 @@ func TestDockerServiceHealthcheck(t *testing.T) {
 						},
 					},
 				},
+				ExecutorProvider: docker_executor.NewProvider(),
 			}
 
 			build.Image = spec.Image{
@@ -1231,6 +1252,7 @@ func TestDockerServiceAliases(t *testing.T) {
 				},
 			},
 		},
+		ExecutorProvider: docker_executor.NewProvider(),
 	}
 
 	out, err := buildtest.RunBuildReturningOutput(t, &build)
@@ -1256,6 +1278,7 @@ func TestDockerServiceHealthcheckOverflow(t *testing.T) {
 				Docker:   &common.DockerConfig{},
 			},
 		},
+		ExecutorProvider: docker_executor.NewProvider(),
 	}
 
 	build.Image = spec.Image{
@@ -1264,7 +1287,7 @@ func TestDockerServiceHealthcheckOverflow(t *testing.T) {
 
 	build.Services = append(build.Services, spec.Image{
 		Name:    "alpine:3.22",
-		Command: []string{"sh", "-c", "printf 'datastart: %" + strconv.Itoa(execDocker.ServiceLogOutputLimit) + "s' ':dataend'"},
+		Command: []string{"sh", "-c", "printf 'datastart: %" + strconv.Itoa(docker_executor.ServiceLogOutputLimit) + "s' ':dataend'"},
 	})
 
 	build.Variables = append(build.Variables, spec.Variable{
@@ -1294,6 +1317,7 @@ func TestDockerHandlesAliasDuplicates(t *testing.T) {
 				Docker:   &common.DockerConfig{WaitForServicesTimeout: 5},
 			},
 		},
+		ExecutorProvider: docker_executor.NewProvider(),
 	}
 
 	build.Image = spec.Image{
@@ -1407,6 +1431,7 @@ func testDockerVersion(t *testing.T, version string) {
 				},
 			},
 		},
+		ExecutorProvider: docker_executor.NewProvider(),
 	}
 
 	err = build.Run(&common.Config{}, &common.Trace{Writer: os.Stdout})
@@ -1475,6 +1500,7 @@ func TestDockerCommandWithGitSSLCAInfo(t *testing.T) {
 				},
 			},
 		},
+		ExecutorProvider: docker_executor.NewProvider(),
 	}
 
 	var buffer bytes.Buffer
@@ -1509,6 +1535,7 @@ func TestDockerCommandWithHelperImageConfig(t *testing.T) {
 				ProxyExec: func() *bool { v := false; return &v }(),
 			},
 		},
+		ExecutorProvider: docker_executor.NewProvider(),
 	}
 
 	var buffer bytes.Buffer
@@ -1601,6 +1628,7 @@ func TestDockerCommandWithDoingPruneAndAfterScript(t *testing.T) {
 				},
 			},
 		},
+		ExecutorProvider: docker_executor.NewProvider(),
 	}
 
 	err = build.Run(&common.Config{}, &common.Trace{Writer: os.Stdout})
@@ -1885,6 +1913,7 @@ func TestChownAndUmaskUsage(t *testing.T) {
 						},
 					},
 				},
+				ExecutorProvider: docker_executor.NewProvider(),
 			}
 
 			output, err := buildtest.RunBuildReturningOutput(t, build)
@@ -1898,7 +1927,7 @@ func TestChownAndUmaskUsage(t *testing.T) {
 func TestBuildLogLimitExceeded(t *testing.T) {
 	helpers.SkipIntegrationTests(t, "docker", "info")
 
-	buildtest.RunRemoteBuildWithJobOutputLimitExceeded(t, getRunnerConfigForOS(t), nil)
+	buildtest.RunRemoteBuildWithJobOutputLimitExceeded(t, getRunnerConfigForOS(t), setupExecutor)
 }
 
 func TestCleanupProjectGitClone(t *testing.T) {
@@ -2032,6 +2061,7 @@ func TestDockerCommandConflictingPullPolicies(t *testing.T) {
 				},
 			},
 		},
+		ExecutorProvider: docker_executor.NewProvider(),
 	}
 
 	tests := map[string]struct {
@@ -2271,6 +2301,7 @@ func Test_ContainerOptionsExpansion(t *testing.T) {
 				},
 			},
 		},
+		ExecutorProvider: docker_executor.NewProvider(),
 	}
 
 	out, err := buildtest.RunBuildReturningOutput(t, build)
@@ -2317,6 +2348,7 @@ func TestDockerCommandWithRunnerServiceEnvironmentVariables(t *testing.T) {
 				},
 			},
 		},
+		ExecutorProvider: docker_executor.NewProvider(),
 	}
 
 	out := bytes.NewBuffer(nil)
@@ -2384,6 +2416,7 @@ func testDockerBuildContainerGracefulShutdown(t *testing.T, useInit bool) {
 						},
 					},
 				},
+				ExecutorProvider: docker_executor.NewProvider(),
 			}
 
 			if useInit {
@@ -2436,6 +2469,7 @@ func Test_FF_USE_INIT_WITH_DOCKER_EXECUTOR(t *testing.T) {
 						},
 					},
 				},
+				ExecutorProvider: docker_executor.NewProvider(),
 			}
 
 			if useInit {
@@ -2452,6 +2486,96 @@ func Test_FF_USE_INIT_WITH_DOCKER_EXECUTOR(t *testing.T) {
 				assert.Regexp(t, "1 root      0:00 /sbin/docker-init --", out.String())
 			} else {
 				assert.NotRegexp(t, "1 root      0:00 /sbin/docker-init --", out.String())
+			}
+		})
+	}
+}
+
+func TestPidMode(t *testing.T) {
+	test.SkipIfGitLabCIOn(t, test.OSWindows)
+	helpers.SkipIntegrationTests(t, "docker", "info")
+
+	randID, err := helpers.GenerateRandomUUID(8)
+	require.NoError(t, err)
+	externalContainerName := "test_container_" + randID
+
+	client, err := docker.New(docker.Credentials{})
+	require.NoError(t, err, "creating docker client")
+	defer client.Close()
+
+	resp, err := client.ContainerCreate(
+		context.Background(),
+		&container.Config{
+			Image: "alpine:latest",
+			Cmd:   strslice.StrSlice{"sh", "-c", "while true; do sleep 1; done;"},
+		},
+		&container.HostConfig{AutoRemove: true},
+		nil,
+		nil,
+		externalContainerName,
+	)
+	require.NoError(t, err, "creating external container")
+	defer func() {
+		err := client.ContainerRemove(context.Background(), resp.ID, container.RemoveOptions{Force: true})
+		if err != nil {
+			t.Logf("failed to clear external container: %v", err)
+		}
+	}()
+	err = client.ContainerStart(context.Background(), resp.ID, container.StartOptions{})
+	require.NoError(t, err, "starting external container")
+
+	tests := []struct {
+		name                string
+		useExternalPidSpace bool
+		privileged          bool
+	}{
+		{"isolated and unprivileged", false, false},
+		{"isolated and privileged", false, true},
+		{"shared PID space and unprivileged", true, false},
+		{"shared PID space and privileged", true, true},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			successfulBuild, err := common.GetRemoteBuildResponse("ps -A && renice -1 1")
+			assert.NoError(t, err)
+
+			pidMode := ""
+			if tt.useExternalPidSpace {
+				pidMode = "container:" + externalContainerName
+			}
+
+			build := &common.Build{
+				Job: successfulBuild,
+				Runner: &common.RunnerConfig{
+					RunnerSettings: common.RunnerSettings{
+						Executor: "docker",
+						Docker: &common.DockerConfig{
+							Image:      "alpine:latest",
+							PullPolicy: common.StringOrArray{common.PullPolicyIfNotPresent},
+							PidMode:    pidMode,
+							Privileged: tt.privileged,
+						},
+					},
+				},
+				ExecutorProvider: docker_executor.NewProvider(),
+			}
+
+			out := bytes.NewBuffer(nil)
+			err = build.Run(&common.Config{}, &common.Trace{Writer: out})
+
+			if !tt.privileged {
+				assert.Error(t, err)
+				assert.Contains(t, out.String(), "renice: setpriority: Permission denied")
+			} else {
+				assert.NoError(t, err)
+				assert.NotContains(t, out.String(), "renice: setpriority: Permission denied")
+			}
+
+			if tt.useExternalPidSpace {
+				assert.Contains(t, out.String(), "1 root      0:00 sh -c while true; do sleep 1; done;")
+			} else {
+				assert.NotContains(t, out.String(), "1 root      0:00 sh -c while true; do sleep 1; done;")
 			}
 		})
 	}
@@ -2538,6 +2662,7 @@ func Test_ServiceLabels(t *testing.T) {
 				},
 			},
 		},
+		ExecutorProvider: docker_executor.NewProvider(),
 	}
 
 	err = build.Run(&common.Config{}, &common.Trace{Writer: os.Stdout})
@@ -2625,6 +2750,7 @@ func TestDockerCommandWithPlatform(t *testing.T) {
 				Docker:   &common.DockerConfig{},
 			},
 		},
+		ExecutorProvider: docker_executor.NewProvider(),
 	}
 
 	err = build.Run(&common.Config{}, &common.Trace{Writer: &bytes.Buffer{}})
@@ -2668,6 +2794,7 @@ func TestDockerCommandWithUser(t *testing.T) {
 				Docker:   &common.DockerConfig{},
 			},
 		},
+		ExecutorProvider: docker_executor.NewProvider(),
 	}
 
 	var buffer bytes.Buffer
@@ -3046,6 +3173,7 @@ func Test_CacheVolumeProtected(t *testing.T) {
 						Cache: &cacheconfig.Config{},
 					},
 				},
+				ExecutorProvider: docker_executor.NewProvider(),
 			}
 
 			// Run a job. We only care that the cache volume is created.
@@ -3076,4 +3204,8 @@ func Test_CacheVolumeProtected(t *testing.T) {
 			}
 		})
 	}
+}
+
+func setupExecutor(t *testing.T, build *common.Build) {
+	build.ExecutorProvider = docker_executor.NewProvider()
 }

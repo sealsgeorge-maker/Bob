@@ -41,8 +41,6 @@ For any non-public container registry, your ECS task requires either [IAM permis
 
 You can use CloudFormation or Terraform to automate the provisioning and setup of your AWS infrastructure.
 
-{{< alert type="warning" >}}
-
 CI/CD jobs use the image defined in the ECS task, rather than the value of the
 `image:` keyword in your `.gitlab-ci.yml` file. ECS doesn't allow you to
 override the image used for an ECS task.
@@ -51,11 +49,9 @@ To work around this limitation, you can:
 
 - Create and use an image in the ECS task definition that contains all build dependencies of all projects the runner is used for.
 - Create multiple ECS task definitions with different images and specify the ARN in the `FARGATE_TASK_DEFINITION` CI/CD variable.
-- Consider creating an EKS cluster by following the official [AWS EKS Blueprints](https://aws-ia.github.io/terraform-aws-eks-blueprints/).
+- Consider using the Kubernetes executor on an Amazon EKS cluster created with [AWS EKS Blueprints](https://aws-ia.github.io/terraform-aws-eks-blueprints/). The Fargate custom executor driver is not maintained by GitLab and is supported on a best-effort basis.
 
 For more information, see [Get started with GitLab EKS Fargate runners in 1 hour and zero code](https://about.gitlab.com/blog/eks-fargate-runner/).
-
-{{< /alert >}}
 
 > [!warning]
 > Fargate abstracts container hosts, which limits configurability for container host properties. This affects runner workloads that require high IO to disk or network, because these properties have limited or no configurability with Fargate. Before you use GitLab Runner on Fargate, ensure runner workloads with high compute characteristics on CPU, memory, disk IO, or network IO are suitable for Fargate.
@@ -103,7 +99,7 @@ use in the ECS task definition.
 
 Now create an AWS EC2 instance. In the next step you will install GitLab Runner on it.
 
-1. Go to [https://console.aws.amazon.com/ec2/v2/home#LaunchInstanceWizard](https://console.aws.amazon.com/ec2/v2/home#LaunchInstanceWizard).
+1. Go to <https://console.aws.amazon.com/ec2/v2/home#LaunchInstanceWizard>.
 1. For the instance, select the Ubuntu Server 18.04 LTS AMI.
    The name may be different depending on the AWS region you selected.
 1. For the instance type, choose t2.micro. Select **Next: Configure Instance Details**.
@@ -300,17 +296,13 @@ the container image that you might use for your CI builds.
 1. Select **Create**.
 1. Select **View task definition**.
 
-{{< alert type="warning" >}}
-
-A single Fargate task may launch one or more containers.
-The Fargate driver injects the `SSH_PUBLIC_KEY` environment variable
-in containers with the `ci-coordinator` name only. You must
-have a container with this name in all task definitions used by the Fargate
-driver. The container with this name should be the one that has the
-SSH server and all GitLab Runner requirements installed, as described
-above.
-
-{{< /alert >}}
+> [!warning]
+> A single Fargate task may launch one or more containers.
+> The Fargate driver injects the `SSH_PUBLIC_KEY` environment variable
+> in containers with the `ci-coordinator` name only. You must
+> have a container with this name in all task definitions used by the Fargate
+> driver. The container with this name should be the one that has the
+> SSH server and all GitLab Runner requirements installed, as described above.
 
 Refer to the AWS [documentation](https://docs.aws.amazon.com/AmazonECS/latest/developerguide/create-task-definition.html)
 for detailed instructions on setting up and working with task definitions.
@@ -362,17 +354,17 @@ instance.
 To configure a private AWS Fargate task, complete the following steps to configure AWS and run the AWS Fargate task in
 the private subnet:
 
-1. Ensure the existing public subnet has not reserved all IP addresses in the VPC address range. Inspect the `cird`
-   address ranges of the VPC and subnet. If the subnet `cird` address range is a subset of the VPC `cird` address range,
+1. Ensure the existing public subnet has not reserved all IP addresses in the VPC address range. Inspect the `cidr`
+   address ranges of the VPC and subnet. If the subnet `cidr` address range is a subset of the VPC `cidr` address range,
    skip steps 2 and 4. Otherwise your VPC has no free address range, so you must delete and
    recreate the VPC and the public subnet:
    1. Delete your existing subnet and VPC.
    1. [Create a VPC](https://docs.aws.amazon.com/vpc/latest/privatelink/create-interface-endpoint.html#create-interface-endpoint)
-      with the same configuration as the VPC you deleted and update the `cird` address, for example `10.0.0.0/23`.
-   1. [Create a public subnet](https://docs.aws.amazon.com/vpc/latest/privatelink/interface-endpoints.html) with the same configuration as the subnet you deleted. Use a `cird` address that is a subset
+      with the same configuration as the VPC you deleted and update the `cidr` address, for example `10.0.0.0/23`.
+   1. [Create a public subnet](https://docs.aws.amazon.com/vpc/latest/privatelink/interface-endpoints.html) with the same configuration as the subnet you deleted. Use a `cidr` address that is a subset
       of the VPC address range, for example `10.0.0.0/24`.
 1. [Create a private subnet](https://docs.aws.amazon.com/vpc/latest/userguide/create-subnet.html#create-subnets) with the same
-   configuration as the public subnet. Use a `cird` address range that does not overlap the public subnet range, for
+   configuration as the public subnet. Use a `cidr` address range that does not overlap the public subnet range, for
    example `10.0.1.0/24`.
 1. [Create a NAT gateway](https://docs.aws.amazon.com/vpc/latest/userguide/vpc-nat-gateway.html), and place it inside
    the public subnet.

@@ -6,30 +6,42 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"net"
 	"os"
-	"os/exec"
 	"os/signal"
 	"path/filepath"
 	"syscall"
+	"time"
 
 	"github.com/urfave/cli"
 	"golang.org/x/sync/errgroup"
 	"google.golang.org/grpc"
 
 	"gitlab.com/gitlab-org/gitlab-runner/common"
+	"gitlab.com/gitlab-org/gitlab-runner/functions/concrete"
+	"gitlab.com/gitlab-org/gitlab-runner/functions/concrete/run"
 	"gitlab.com/gitlab-org/gitlab-runner/functions/script_legacy"
 	"gitlab.com/gitlab-org/step-runner/pkg/api"
 	"gitlab.com/gitlab-org/step-runner/pkg/api/proxy"
 	"gitlab.com/gitlab-org/step-runner/pkg/di"
+	"gitlab.com/gitlab-org/step-runner/pkg/runner/gracefulexitcmd"
 	"gitlab.com/gitlab-org/step-runner/proto"
 )
 
+// gracefulExitDelay bounds the time the spawned script has between
+// SIGTERM (on context cancellation) and SIGKILL of its process group.
+// Also bounds how long we wait for stdout/stderr drain when background
+// processes have inherited the pipe write-ends.
+const gracefulExitDelay = 5 * time.Second
+
 const (
 	SubCommandName = "steps"
-
-	readyMessage = "step-runner is ready."
 )
+
+func readyMessage(sockPath string) string {
+	return fmt.Sprintf("step-runner is listening on socket %s", sockPath)
+}
 
 type IOStreams struct {
 	Stdin  io.Reader
@@ -47,29 +59,91 @@ func Bootstrap(destination string) error {
 		return err
 	}
 
-	src, err := os.Open(source)
-	if err != nil {
-		return fmt.Errorf("failed to open source file %q: %w", source, err)
-	}
-	defer func() { _ = src.Close() }()
-
-	dest, err := os.Create(destination)
-	if err != nil {
-		return fmt.Errorf("failed to create destination file: %w", err)
-	}
-	defer func() { _ = dest.Close() }()
-
-	_, err = io.Copy(dest, src)
-	if err != nil {
-		return fmt.Errorf("failed to copy file contents: %w", err)
+	if err := copyFile(source, destination, 0o755); err != nil {
+		return fmt.Errorf("failed to copy binary: %w", err)
 	}
 
-	if err := dest.Close(); err != nil {
-		return fmt.Errorf("failed to close file: %w", err)
+	sslSource := "/ca-certs.pem"
+	if _, err := os.Stat(sslSource); err == nil {
+		sslDest := filepath.Join(filepath.Dir(destination), "ca-certs.pem")
+		if err := copyFile(sslSource, sslDest, 0o644); err != nil {
+			return fmt.Errorf("failed to copy ssl certs: %w", err)
+		}
 	}
 
-	return os.Chmod(destination, 0o755)
+	gitSource := "/git"
+	if _, err := os.Stat(gitSource); err == nil {
+		gitDest := filepath.Join(filepath.Dir(destination), "git")
+		if err := copyDir(gitSource, gitDest); err != nil {
+			return fmt.Errorf("failed to copy git directory: %w", err)
+		}
+	}
+
+	return nil
 }
+
+func copyDir(src, dst string) error {
+	return filepath.WalkDir(src, func(path string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+
+		rel, err := filepath.Rel(src, path)
+		if err != nil {
+			return err
+		}
+		target := filepath.Join(dst, rel)
+
+		info, err := d.Info()
+		if err != nil {
+			return err
+		}
+
+		if info.Mode()&os.ModeSymlink != 0 {
+			link, err := os.Readlink(path)
+			if err != nil {
+				return err
+			}
+			return os.Symlink(link, target)
+		}
+
+		if d.IsDir() {
+			return os.MkdirAll(target, info.Mode())
+		}
+
+		return copyFile(path, target, info.Mode())
+	})
+}
+
+func copyFile(src, dst string, mode os.FileMode) error {
+	in, err := os.Open(src)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = in.Close() }()
+
+	out, err := os.Create(dst)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = out.Close() }()
+
+	if _, err := io.Copy(out, in); err != nil {
+		return err
+	}
+
+	if err := out.Close(); err != nil {
+		return err
+	}
+
+	return os.Chmod(dst, mode)
+}
+
+// EnvSocketPath is the env var the serving process advertises its socket
+// path under, so in-process builtins (e.g. concrete) can dial back into
+// step-runner to dispatch nested jobs. The reading side lives in
+// functions/concrete/run; this alias keeps a single source of truth.
+const EnvSocketPath = run.EnvSocketPath
 
 //nolint:gocognit
 func Serve(ctx context.Context, sockPath string, ioStreams IOStreams, cmdAndArgs ...string) error {
@@ -79,8 +153,12 @@ func Serve(ctx context.Context, sockPath string, ioStreams IOStreams, cmdAndArgs
 	}
 	defer listener.Close()
 
+	// Advertise the socket path so in-process builtins can dial back in.
+	_ = os.Setenv(EnvSocketPath, sockPath)
+
 	service, err := di.NewContainer(
 		di.WithStepFunc("script_legacy", script_legacy.Spec(), script_legacy.Run),
+		di.WithStepFunc("concrete", concrete.Spec(), concrete.Run),
 	).StepRunnerService()
 
 	if err != nil {
@@ -108,7 +186,7 @@ func Serve(ctx context.Context, sockPath string, ioStreams IOStreams, cmdAndArgs
 		return nil
 	})
 
-	fmt.Fprintln(os.Stderr, readyMessage)
+	fmt.Fprintln(os.Stderr, readyMessage(sockPath))
 
 	if len(cmdAndArgs) > 0 {
 		wg.Go(func() error {
@@ -138,7 +216,7 @@ func Serve(ctx context.Context, sockPath string, ioStreams IOStreams, cmdAndArgs
 				return nil
 			}
 
-			cmd := exec.CommandContext(ctx, cmdAndArgs[0], cmdAndArgs[1:]...)
+			cmd := gracefulexitcmd.New(ctx, gracefulExitDelay, cmdAndArgs[0], cmdAndArgs[1:]...)
 			cmd.Stdin = stdin
 			cmd.Stdout = ioStreams.Stdout
 			cmd.Stderr = ioStreams.Stderr

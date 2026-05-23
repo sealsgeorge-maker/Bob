@@ -6,6 +6,9 @@ import (
 	"errors"
 	"testing"
 
+	"github.com/containerd/errdefs"
+	"github.com/docker/docker/api/types/container"
+	"github.com/docker/docker/api/types/mount"
 	"github.com/docker/docker/api/types/volume"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
@@ -147,63 +150,136 @@ func TestDefaultManager_CreateUserVolumes_HostVolume(t *testing.T) {
 }
 
 func TestDefaultManager_CreateUserVolumes_CacheVolume_Disabled(t *testing.T) {
-	expectedBinding := []string{"/host:/duplicated"}
+	existingBinding := "/host:/duplicated"
 
 	testCases := map[string]struct {
-		volume       string
-		parsedVolume *parser.Volume
-		basePath     string
+		volume        string
+		parsedVolume  *parser.Volume
+		basePath      string
+		temporaryName string
+		protected     bool
 
-		expectedError error
+		expectedVolumeCreateOpts *volume.CreateOptions
+		expectedBindings         []string
+		expectedTemporary        []string
+		expectedError            error
 	}{
 		"no volumes specified": {
-			volume: "",
+			volume:           "",
+			expectedBindings: []string{existingBinding},
 		},
 		"volume with absolute path, without basePath and with disableCache": {
 			volume:        "/volume",
 			parsedVolume:  &parser.Volume{Destination: "/volume"},
 			basePath:      "",
-			expectedError: ErrCacheVolumesDisabled,
+			temporaryName: "temporary",
+			expectedVolumeCreateOpts: testVolumeCreatOpts("temporary-cache-14331bf18c8e434c4b3f48a8c5cc79aa", map[string]string{
+				"destination": "/volume",
+			}),
+			expectedBindings: []string{
+				existingBinding,
+				"temporary-cache-14331bf18c8e434c4b3f48a8c5cc79aa:/volume",
+			},
+			expectedTemporary: []string{"temporary-cache-14331bf18c8e434c4b3f48a8c5cc79aa"},
 		},
 		"volume with absolute path, with basePath and with disableCache": {
 			volume:        "/volume",
 			parsedVolume:  &parser.Volume{Destination: "/volume"},
 			basePath:      "/builds/project",
-			expectedError: ErrCacheVolumesDisabled,
+			temporaryName: "temporary",
+			expectedVolumeCreateOpts: testVolumeCreatOpts("temporary-cache-14331bf18c8e434c4b3f48a8c5cc79aa", map[string]string{
+				"destination": "/volume",
+			}),
+			expectedBindings: []string{
+				existingBinding,
+				"temporary-cache-14331bf18c8e434c4b3f48a8c5cc79aa:/volume",
+			},
+			expectedTemporary: []string{"temporary-cache-14331bf18c8e434c4b3f48a8c5cc79aa"},
 		},
 		"volume without absolute path, without basePath and with disableCache": {
 			volume:        "volume",
 			parsedVolume:  &parser.Volume{Destination: "volume"},
-			expectedError: ErrCacheVolumesDisabled,
+			temporaryName: "temporary",
+			expectedVolumeCreateOpts: testVolumeCreatOpts("temporary-cache-210ab9e731c9c36c2c38db15c28a8d1c", map[string]string{
+				"destination": "volume",
+			}),
+			expectedBindings: []string{
+				existingBinding,
+				"temporary-cache-210ab9e731c9c36c2c38db15c28a8d1c:volume",
+			},
+			expectedTemporary: []string{"temporary-cache-210ab9e731c9c36c2c38db15c28a8d1c"},
 		},
 		"volume without absolute path, with basePath and with disableCache": {
 			volume:        "volume",
 			parsedVolume:  &parser.Volume{Destination: "volume"},
 			basePath:      "/builds/project",
-			expectedError: ErrCacheVolumesDisabled,
+			temporaryName: "temporary",
+			expectedVolumeCreateOpts: testVolumeCreatOpts("temporary-cache-f69aef9fb01e88e6213362a04877452d", map[string]string{
+				"destination": "/builds/project/volume",
+			}),
+			expectedBindings: []string{
+				existingBinding,
+				"temporary-cache-f69aef9fb01e88e6213362a04877452d:/builds/project/volume",
+			},
+			expectedTemporary: []string{"temporary-cache-f69aef9fb01e88e6213362a04877452d"},
 		},
 		"duplicated volume definition": {
-			volume:        "/duplicated",
-			parsedVolume:  &parser.Volume{Destination: "/duplicated"},
-			basePath:      "",
-			expectedError: ErrCacheVolumesDisabled,
+			volume:           "/duplicated",
+			parsedVolume:     &parser.Volume{Destination: "/duplicated"},
+			basePath:         "",
+			temporaryName:    "temporary",
+			expectedBindings: []string{existingBinding},
+			expectedError:    NewErrVolumeAlreadyDefined("/duplicated"),
+		},
+		"volume is root": {
+			volume:           "/",
+			parsedVolume:     &parser.Volume{Destination: "/"},
+			temporaryName:    "temporary",
+			expectedBindings: []string{existingBinding},
+			expectedError:    errDirectoryIsRootPath,
+		},
+		"protected": {
+			volume:        "some-volume",
+			parsedVolume:  &parser.Volume{Destination: "some-volume"},
+			basePath:      "/some/base/path",
+			temporaryName: "some-temporary",
+			protected:     true,
+			expectedVolumeCreateOpts: testVolumeCreatOpts("some-temporary-cache-804b0f6b0d757899a37145f9d7f3848e-protected", map[string]string{
+				"destination": "/some/base/path/some-volume",
+				"protected":   "true",
+			}),
+			expectedBindings: []string{
+				existingBinding,
+				"some-temporary-cache-804b0f6b0d757899a37145f9d7f3848e-protected:/some/base/path/some-volume",
+			},
+			expectedTemporary: []string{"some-temporary-cache-804b0f6b0d757899a37145f9d7f3848e-protected"},
 		},
 	}
 
 	for testName, testCase := range testCases {
 		t.Run(testName, func(t *testing.T) {
 			config := ManagerConfig{
-				BasePath:     testCase.basePath,
-				DisableCache: true,
+				BasePath:      testCase.basePath,
+				DisableCache:  true,
+				TemporaryName: testCase.temporaryName,
+				Protected:     testCase.protected,
 			}
 
 			m := newDefaultManager(t, config)
-
 			volumeParser := addUnixParser(t, m)
+			mClient := docker.NewMockClient(t)
+			m.client = mClient
 
 			volumeParser.On("ParseVolume", "/host:/duplicated").
 				Return(&parser.Volume{Source: "/host", Destination: "/duplicated"}, nil).
 				Once()
+
+			if createOpts := testCase.expectedVolumeCreateOpts; createOpts != nil {
+				mClient.
+					On("VolumeCreate", mock.Anything, *createOpts).
+					Return(volume.Volume{Name: createOpts.Name}, nil).
+					Once()
+			}
 
 			err := m.Create(t.Context(), "/host:/duplicated")
 			require.NoError(t, err)
@@ -215,8 +291,14 @@ func TestDefaultManager_CreateUserVolumes_CacheVolume_Disabled(t *testing.T) {
 			}
 
 			err = m.Create(t.Context(), testCase.volume)
-			assert.ErrorIs(t, err, testCase.expectedError)
-			assert.Equal(t, expectedBinding, m.volumeBindings)
+			if testCase.expectedError != nil {
+				assert.ErrorIs(t, err, testCase.expectedError)
+			} else {
+				assert.NoError(t, err)
+			}
+
+			assert.Equal(t, testCase.expectedBindings, m.Binds())
+			assert.Equal(t, testCase.expectedTemporary, m.temporaryVolumes)
 		})
 	}
 }
@@ -341,6 +423,7 @@ func TestDefaultManager_CreateUserVolumes_CacheVolume_VolumeBased(t *testing.T) 
 			uniqueName: "uniq",
 			expectedVolumeCreateOpts: testVolumeCreatOpts("uniq-cache-14331bf18c8e434c4b3f48a8c5cc79aa", map[string]string{
 				"destination": "/volume",
+				"reusable":    "true",
 			}),
 			expectedBindings: []string{
 				existingBinding,
@@ -353,6 +436,7 @@ func TestDefaultManager_CreateUserVolumes_CacheVolume_VolumeBased(t *testing.T) 
 			uniqueName: "uniq",
 			expectedVolumeCreateOpts: testVolumeCreatOpts("uniq-cache-f69aef9fb01e88e6213362a04877452d", map[string]string{
 				"destination": "/builds/project/volume",
+				"reusable":    "true",
 			}),
 			expectedBindings: []string{
 				existingBinding,
@@ -378,6 +462,7 @@ func TestDefaultManager_CreateUserVolumes_CacheVolume_VolumeBased(t *testing.T) 
 			expectedVolumeCreateOpts: testVolumeCreatOpts("some-unique-name-cache-7ee4ee58453a23f50e3e88641d9e4690-protected", map[string]string{
 				"destination": "/some/base/path/some/volume",
 				"protected":   "true",
+				"reusable":    "true",
 			}),
 			expectedBindings: []string{
 				existingBinding,
@@ -443,6 +528,7 @@ func TestDefaultManager_CreateUserVolumes_CacheVolume_VolumeBased_WithError(t *t
 
 	expectedCreateOpts := testVolumeCreatOpts("unique-cache-f69aef9fb01e88e6213362a04877452d", map[string]string{
 		"destination": "/builds/project/volume",
+		"reusable":    "true",
 	})
 	mClient.
 		On("VolumeCreate", mock.Anything, *expectedCreateOpts).
@@ -455,6 +541,73 @@ func TestDefaultManager_CreateUserVolumes_CacheVolume_VolumeBased_WithError(t *t
 
 	err := m.Create(t.Context(), "volume")
 	assert.ErrorIs(t, err, testErr)
+}
+
+func TestDefaultManager_CreateUserVolumes_CacheVolume_Disabled_WithError(t *testing.T) {
+	testErr := errors.New("test-error")
+	config := ManagerConfig{
+		BasePath:      "/builds/project",
+		TemporaryName: "temporary",
+		DisableCache:  true,
+	}
+
+	m := newDefaultManager(t, config)
+	volumeParser := addUnixParser(t, m)
+	mClient := docker.NewMockClient(t)
+	m.client = mClient
+
+	expectedCreateOpts := testVolumeCreatOpts("temporary-cache-f69aef9fb01e88e6213362a04877452d", map[string]string{
+		"destination": "/builds/project/volume",
+	})
+	mClient.
+		On("VolumeCreate", mock.Anything, *expectedCreateOpts).
+		Return(volume.Volume{}, testErr).
+		Once()
+
+	volumeParser.On("ParseVolume", "volume").
+		Return(&parser.Volume{Destination: "volume"}, nil).
+		Once()
+
+	err := m.Create(t.Context(), "volume")
+	assert.ErrorIs(t, err, testErr)
+	assert.Empty(t, m.Binds())
+	assert.Empty(t, m.temporaryVolumes)
+}
+
+func TestDefaultManager_CreateUserVolumes_CacheVolume_Disabled_TracksTemporaryVolumesForCleanup(t *testing.T) {
+	config := ManagerConfig{
+		BasePath:      "/builds/project",
+		TemporaryName: "temporary",
+		DisableCache:  true,
+	}
+
+	m := newDefaultManager(t, config)
+	volumeParser := addUnixParser(t, m)
+	mClient := docker.NewMockClient(t)
+	m.client = mClient
+
+	createOpts := testVolumeCreatOpts("temporary-cache-f69aef9fb01e88e6213362a04877452d", map[string]string{
+		"destination": "/builds/project/volume",
+	})
+
+	volumeParser.On("ParseVolume", "volume").
+		Return(&parser.Volume{Destination: "volume"}, nil).Once()
+
+	mClient.On("VolumeCreate", mock.Anything, *createOpts).
+		Return(volume.Volume{Name: createOpts.Name}, nil).Once()
+	mClient.On("VolumeRemove", mock.Anything, createOpts.Name, true).
+		Return(nil).Once()
+
+	err := m.Create(t.Context(), "volume")
+	require.NoError(t, err)
+
+	assert.Equal(t, []string{createOpts.Name}, m.temporaryVolumes)
+	assert.Equal(t, []string{
+		createOpts.Name + ":/builds/project/volume",
+	}, m.Binds())
+
+	err = m.RemoveTemporary(t.Context())
+	assert.NoError(t, err)
 }
 
 func TestDefaultManager_CreateUserVolumes_ParserError(t *testing.T) {
@@ -646,6 +799,7 @@ func testVolumeCreatOpts(name string, additionalLabels map[string]string) *volum
 		pre + ".project.id":        "0",
 		pre + ".project.runner_id": "0",
 		pre + ".protected":         "false",
+		pre + ".reusable":          "false",
 		pre + ".runner.id":         "",
 		pre + ".runner.local_id":   "0",
 		pre + ".runner.system_id":  "",
@@ -660,4 +814,57 @@ func testVolumeCreatOpts(name string, additionalLabels map[string]string) *volum
 		Name:   name,
 		Labels: labels,
 	}
+}
+
+func TestAdopt_volumeMissing(t *testing.T) {
+	m := newDefaultManager(t, ManagerConfig{})
+	mClient := docker.NewMockClient(t)
+	m.client = mClient
+
+	mounts := []container.MountPoint{
+		{Type: mount.TypeVolume, Name: "missing-vol", Source: "/var/lib/docker/volumes/missing-vol/_data", Destination: "/builds"},
+	}
+
+	mClient.On("VolumeInspect", mock.Anything, "missing-vol").
+		Return(volume.Volume{}, errdefs.ErrNotFound).Once()
+
+	err := m.Adopt(t.Context(), mounts)
+	require.Error(t, err)
+	require.EqualError(t, err, "volume missing-vol not found: not found")
+}
+
+func TestAdopt_unsupportedMountType(t *testing.T) {
+	m := newDefaultManager(t, ManagerConfig{})
+
+	mounts := []container.MountPoint{
+		{Type: mount.TypeTmpfs, Destination: "/tmp"},
+	}
+
+	err := m.Adopt(t.Context(), mounts)
+	require.EqualError(t, err, "unsupported mount type tmpfs for /tmp")
+}
+
+func TestAdopt_mixedMounts(t *testing.T) {
+	m := newDefaultManager(t, ManagerConfig{})
+	mClient := docker.NewMockClient(t)
+	m.client = mClient
+
+	mounts := []container.MountPoint{
+		{Type: mount.TypeVolume, Name: "named-a", Source: "/var/lib/docker/volumes/named-a/_data", Destination: "/a"},
+		{Type: mount.TypeBind, Source: "/host-ro", Destination: "/ro-mount", Mode: "ro"},
+		{Type: mount.TypeBind, Source: "/host-rw", Destination: "/rw-mount"},
+		{Type: mount.TypeVolume, Name: "named-b", Source: "/var/lib/docker/volumes/named-b/_data", Destination: "/b"},
+	}
+
+	reusableKey := m.labeler.LabelKey("reusable")
+	mClient.On("VolumeInspect", mock.Anything, "named-a").
+		Return(volume.Volume{Name: "named-a", Labels: map[string]string{reusableKey: "true"}}, nil).Once()
+	mClient.On("VolumeInspect", mock.Anything, "named-b").
+		Return(volume.Volume{Name: "named-b", Labels: map[string]string{reusableKey: "false"}}, nil).Once()
+
+	require.NoError(t, m.Adopt(t.Context(), mounts))
+	assert.ElementsMatch(t,
+		[]string{"named-a:/a", "/host-ro:/ro-mount:ro", "/host-rw:/rw-mount", "named-b:/b"},
+		m.Binds())
+	assert.Equal(t, []string{"named-b"}, m.temporaryVolumes)
 }

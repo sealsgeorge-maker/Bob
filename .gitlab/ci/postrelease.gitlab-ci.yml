@@ -29,6 +29,13 @@
 trigger UBI images build:
   extends:
     - .trigger-downstream-pipeline-ref
+  needs:
+    - job: "development S3"
+      optional: true
+    - job: "bleeding edge S3"
+      optional: true
+    - job: "stable S3"
+      optional: true
   variables:
     BUILD_RELEASE: $CI_COMMIT_REF_NAME
     BUILD_RELEASE_SHA: $CI_COMMIT_SHORT_SHA
@@ -61,7 +68,7 @@ package test variables:
     - .rules:release:bleeding-edge
     - .kubernetes runner
   needs:
-    - "bleeding edge packagecloud"
+    - "unstable pulp"
   image: alpine:latest
   artifacts:
     paths:
@@ -84,22 +91,6 @@ trigger runner package tests:
   trigger:
     # strategy: depend
     project: gitlab-org/ci-cd/runner-tools/gitlab-runner-package-tests
-
-static QA:
-  extends:
-    - .rules:merge_request_pipelines:no_docs
-    - .no_cache
-    - .kubernetes runner
-  stage: postrelease
-  image: alpine:latest
-  needs:
-    - code_quality
-  script: |
-    if [ "$(cat gl-code-quality-report.json)" != "[]" ] ; then
-      apk add -U --no-cache jq > /dev/null
-      jq -C . gl-code-quality-report.json
-      exit 1
-    fi
 
 .verify-resources:
   extends:
@@ -209,6 +200,9 @@ stable gitlab release:
         - name: "binary: Windows amd64"
           url: "$S3/binaries/gitlab-runner-windows-amd64.zip"
           filepath: "/binaries/gitlab-runner-windows-amd64.zip"
+        - name: "binary: Windows arm64"
+          url: "$S3/binaries/gitlab-runner-windows-arm64.zip"
+          filepath: "/binaries/gitlab-runner-windows-arm64.zip"
         - name: "binary: Windows i386"
           url: "$S3/binaries/gitlab-runner-windows-386.zip"
           filepath: "/binaries/gitlab-runner-windows-386.zip"

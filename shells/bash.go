@@ -229,7 +229,7 @@ func (b *BashWriter) DotEnvVariables(baseFilename string, variables map[string]s
 	dotEnvFile := b.TmpFile(baseFilename)
 
 	var sb strings.Builder
-	sb.WriteString(fmt.Sprintf("cat << EOF > %s\n", dotEnvFile))
+	fmt.Fprintf(&sb, "cat << EOF > %s\n", dotEnvFile)
 	sb.WriteString(helpers.DotEnvEscape(variables))
 	sb.WriteString("EOF\n")
 
@@ -404,7 +404,7 @@ func (b *BashWriter) Finish(trace bool) string {
 		buf.WriteString("set -o xtrace\n")
 	}
 
-	buf.WriteString("if set -o | grep pipefail > /dev/null; then set -o pipefail; fi; set -o errexit\n")
+	buf.WriteString(`case "$(set -o)" in *"pipefail"*) set -o pipefail;; esac; set -o errexit` + "\n")
 	buf.WriteString("set +o noclobber\n")
 
 	if b.useNewEval {
@@ -431,16 +431,17 @@ func (b *BashShell) GetName() string {
 }
 
 func (b *BashShell) GetEntrypointCommand(info common.ShellScriptInfo, probeFile string) []string {
-	script := b.bashDetectScript(info.Type == common.LoginShell)
+	script := b.bashDetectScript(info.Type == common.LoginShell || info.Type == common.InteractiveShell)
+
 	if probeFile != "" {
 		script = fmt.Sprintf(">'%s'", probeFile) + "; " + script
 	}
 	return []string{"sh", "-c", script}
 }
 
-func (b *BashShell) bashDetectScript(loginShell bool) string {
+func (b *BashShell) bashDetectScript(useLoginOrInteractiveShell bool) string {
 	args := ""
-	if loginShell {
+	if useLoginOrInteractiveShell {
 		args = "-l"
 	}
 
@@ -453,11 +454,11 @@ func (b *BashShell) GetConfiguration(info common.ShellScriptInfo) (*common.Shell
 		CmdLine: b.Shell,
 	}
 
-	if info.Type == common.LoginShell {
+	if info.Type == common.LoginShell || info.Type == common.InteractiveShell {
 		script.CmdLine += " -l"
 		script.Arguments = []string{"-l"}
 	}
-	script.DockerCommand = []string{"sh", "-c", b.bashDetectScript(info.Type == common.LoginShell)}
+	script.DockerCommand = []string{"sh", "-c", b.bashDetectScript(info.Type == common.LoginShell || info.Type == common.InteractiveShell)}
 
 	if info.User == "" {
 		return script, nil

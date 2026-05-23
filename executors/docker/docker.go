@@ -5,6 +5,7 @@ import (
 	"compress/gzip"
 	"context"
 	"encoding/base64"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -29,6 +30,7 @@ import (
 	v1 "github.com/opencontainers/image-spec/specs-go/v1"
 	"github.com/sirupsen/logrus"
 
+	"gitlab.com/gitlab-org/gitlab-runner/commands/steps"
 	"gitlab.com/gitlab-org/gitlab-runner/common"
 	"gitlab.com/gitlab-org/gitlab-runner/common/buildlogger"
 	"gitlab.com/gitlab-org/gitlab-runner/common/spec"
@@ -94,6 +96,7 @@ type executor struct {
 
 	temporary        []string // IDs of containers that should be removed
 	buildContainerID string
+	suspended        bool // When true, Cleanup preserves containers/volumes/network on the VM
 
 	services []*serviceInfo
 
@@ -446,7 +449,7 @@ func (e *executor) createService(
 	linkNames []string,
 ) (*serviceInfo, error) {
 	if service == "" {
-		return nil, common.MakeBuildError("invalid service image name: %s", definition.Name)
+		return nil, &common.BuildError{Inner: fmt.Errorf("invalid service image name: %s", definition.Name), FailureReason: common.ConfigurationError}
 	}
 
 	if e.volumesManager == nil {
@@ -533,6 +536,41 @@ func platformForImage(image *image.InspectResponse, opts spec.ImageExecutorOptio
 	}
 }
 
+// processSecurityOpt processes security options and converts seccomp profile paths to inline JSON
+func (e *executor) processSecurityOpt(securityOpts []string) ([]string, error) {
+	if len(securityOpts) == 0 {
+		return securityOpts, nil
+	}
+
+	processed := make([]string, 0, len(securityOpts))
+
+	for _, opt := range securityOpts {
+		key, value, ok := strings.Cut(opt, "=")
+
+		// Check if this is a seccomp option with a file path
+		if ok && key == "seccomp" && !strings.HasPrefix(value, "{") && value != "unconfined" && value != "builtin" {
+			// Read the seccomp profile from file
+			profileJSON, err := os.ReadFile(value)
+			if err != nil {
+				return nil, fmt.Errorf("failed to read seccomp profile from %s: %w", value, err)
+			}
+
+			if !json.Valid(profileJSON) {
+				return nil, fmt.Errorf("seccomp profile %s is not valid JSON", value)
+			}
+
+			// Create inline seccomp option with the file contents
+			processed = append(processed, fmt.Sprintf("seccomp=%s", profileJSON))
+			e.BuildLogger.Debugln("Loaded seccomp profile from", value)
+		} else {
+			// Pass through non-seccomp options or inline seccomp profiles as-is
+			processed = append(processed, opt)
+		}
+	}
+
+	return processed, nil
+}
+
 func (e *executor) createHostConfigForService(imageIsPrivileged bool, devices []container.DeviceMapping, deviceRequests []container.DeviceRequest) (*container.HostConfig, error) {
 	nanoCPUs, err := e.Config.Docker.GetServiceNanoCPUs()
 	if err != nil {
@@ -549,6 +587,12 @@ func (e *executor) createHostConfigForService(imageIsPrivileged bool, devices []
 	if e.Build.IsFeatureFlagOn(featureflags.UseInitWithDockerExecutor) {
 		yes := true
 		useInit = &yes
+	}
+
+	// Process security options to handle seccomp profile paths
+	servicesSecurityOpt, err := e.processSecurityOpt(e.Config.Docker.ServicesSecurityOpt)
+	if err != nil {
+		return nil, fmt.Errorf("processing services security options: %w", err)
 	}
 
 	return &container.HostConfig{
@@ -568,7 +612,7 @@ func (e *executor) createHostConfigForService(imageIsPrivileged bool, devices []
 		RestartPolicy: neverRestartPolicy,
 		ExtraHosts:    e.Config.Docker.ExtraHosts,
 		Privileged:    privileged,
-		SecurityOpt:   e.Config.Docker.ServicesSecurityOpt,
+		SecurityOpt:   servicesSecurityOpt,
 		Runtime:       e.Config.Docker.Runtime,
 		UsernsMode:    container.UsernsMode(e.Config.Docker.UsernsMode),
 		NetworkMode:   e.networkMode,
@@ -900,9 +944,16 @@ func (e *executor) createContainerConfig(
 		if e.Build.UseNativeSteps() {
 			config.Cmd = append([]string{bootstrappedBinary, "steps", "serve"}, config.Cmd...)
 
-			// Environment variables interferes with steps. Given this situation, when
-			// native steps are enabled, we no longer add the env vars to the container.
-			config.Env = nil
+			// Recovery for `sh -c` entrypoints that drop CMD[1:] as positional
+			// params exec doesn't forward. See commands/steps.RecoveryEnvVar.
+			recoveryArgv, err := steps.EncodeRecoveryArgv(config.Cmd[1:])
+			if err != nil {
+				return nil, fmt.Errorf("encoding native-steps recovery argv: %w", err)
+			}
+
+			// Job env vars are delivered by step-runner; the recovery var is
+			// the only one we set here.
+			config.Env = []string{steps.RecoveryEnvVar + "=" + recoveryArgv}
 		}
 
 		// user config should only be set in build containers
@@ -1017,10 +1068,22 @@ func (e *executor) createHostConfig(isBuildContainer, imageIsPrivileged bool) (*
 		return nil, err
 	}
 
-	var useInit *bool
-	if isBuildContainer && e.Build.IsFeatureFlagOn(featureflags.UseInitWithDockerExecutor) {
-		yes := true
-		useInit = &yes
+	var (
+		useInit *bool
+		pidMode container.PidMode
+	)
+	if isBuildContainer {
+		pidMode = container.PidMode(e.Config.Docker.PidMode)
+		if e.Build.IsFeatureFlagOn(featureflags.UseInitWithDockerExecutor) {
+			yes := true
+			useInit = &yes
+		}
+	}
+
+	// Process security options to handle seccomp profile paths
+	securityOpt, err := e.processSecurityOpt(e.Config.Docker.SecurityOpt)
+	if err != nil {
+		return nil, fmt.Errorf("processing security options: %w", err)
 	}
 
 	return &container.HostConfig{
@@ -1047,10 +1110,11 @@ func (e *executor) createHostConfig(isBuildContainer, imageIsPrivileged bool) (*
 		UsernsMode:    container.UsernsMode(e.Config.Docker.UsernsMode),
 		CapAdd:        e.Config.Docker.CapAdd,
 		CapDrop:       e.Config.Docker.CapDrop,
-		SecurityOpt:   e.Config.Docker.SecurityOpt,
+		SecurityOpt:   securityOpt,
 		RestartPolicy: neverRestartPolicy,
 		ExtraHosts:    append(e.Config.Docker.ExtraHosts, e.links...),
 		NetworkMode:   e.networkMode,
+		PidMode:       pidMode,
 		IpcMode:       container.IpcMode(e.Config.Docker.IpcMode),
 		Links:         e.Config.Docker.Links,
 		Binds:         e.volumesManager.Binds(),
@@ -1106,7 +1170,7 @@ func (e *executor) removeContainer(ctx context.Context, id string) error {
 	e.disconnectNetwork(ctx, id)
 
 	options := container.RemoveOptions{
-		RemoveVolumes: true,
+		RemoveVolumes: !e.Config.Docker.VolumeKeep,
 		Force:         true,
 	}
 
@@ -1336,6 +1400,67 @@ func (e *executor) createDependencies() error {
 	return nil
 }
 
+func (e *executor) resumeDependencies() error {
+	envKey, err := common.ParseEnvironmentKey(e.Build.EnvironmentKey())
+	if err != nil {
+		return err
+	}
+	fields, err := parseEnvKeyFields(envKey.Fields)
+	if err != nil {
+		return err
+	}
+
+	buildInspect, err := e.dockerConn.ContainerInspect(e.Context, fields.buildContainerID)
+	if err != nil {
+		return fmt.Errorf("build container %s not found: %w", fields.buildContainerID, err)
+	}
+	e.buildContainerID = buildInspect.ID
+
+	if _, err := e.dockerConn.ContainerInspect(e.Context, fields.helperContainerID); err != nil {
+		return fmt.Errorf("helper container %s not found: %w", fields.helperContainerID, err)
+	}
+
+	if err := e.createLabeler(); err != nil {
+		return err
+	}
+	if err := e.createPullManager(); err != nil {
+		return err
+	}
+	if err := e.bindDevices(); err != nil {
+		return err
+	}
+	if err := e.bindDeviceRequests(); err != nil {
+		return err
+	}
+	if err := e.createNetworksManager(); err != nil {
+		return err
+	}
+	if buildInspect.HostConfig == nil {
+		return fmt.Errorf("build container %s missing host config", fields.buildContainerID)
+	}
+	if err := e.networksManager.Adopt(e.Context, buildInspect.HostConfig.NetworkMode); err != nil {
+		return err
+	}
+	e.networkMode = buildInspect.HostConfig.NetworkMode
+
+	if err := e.createVolumesManager(); err != nil {
+		return err
+	}
+	if err := e.volumesManager.Adopt(e.Context, buildInspect.Mounts); err != nil {
+		return err
+	}
+
+	if err := e.resumeServices(fields.serviceContainerIDs); err != nil {
+		return err
+	}
+
+	// Register containers for cleanup only after all steps succeed.
+	// On failure, the environment stays intact on the VM for retry.
+	e.temporary = append(e.temporary, buildInspect.ID, fields.helperContainerID)
+
+	return nil
+}
+
 func (e *executor) createVolumes() error {
 	e.SetCurrentStage(ExecutorStageCreatingUserVolumes)
 	e.BuildLogger.Debugln("Creating user-defined volumes...")
@@ -1346,14 +1471,6 @@ func (e *executor) createVolumes() error {
 
 	for _, volume := range e.Config.Docker.Volumes {
 		err := e.volumesManager.Create(e.Context, volume)
-		if errors.Is(err, volumes.ErrCacheVolumesDisabled) {
-			e.BuildLogger.Warningln(fmt.Sprintf(
-				"Container based cache volumes creation is disabled. Will not create volume for %q",
-				volume,
-			))
-			continue
-		}
-
 		if err != nil {
 			return err
 		}
@@ -1378,10 +1495,6 @@ func (e *executor) createBuildVolume() error {
 		err = e.volumesManager.Create(e.Context, jobsDir)
 		if err == nil {
 			return nil
-		}
-
-		if errors.Is(err, volumes.ErrCacheVolumesDisabled) {
-			err = e.volumesManager.CreateTemporary(e.Context, jobsDir)
 		}
 	} else {
 		err = e.volumesManager.CreateTemporary(e.Context, jobsDir)
@@ -1411,7 +1524,7 @@ func (e *executor) Prepare(options common.ExecutorPrepareOptions) error {
 	if err != nil {
 		return &common.BuildError{
 			Inner:         fmt.Errorf("creating docker log configuration: %w", err),
-			FailureReason: common.RunnerSystemFailure,
+			FailureReason: common.ConfigurationError,
 		}
 	}
 
@@ -1447,13 +1560,18 @@ func (e *executor) Prepare(options common.ExecutorPrepareOptions) error {
 		return err
 	}
 
-	e.BuildLogger.Println("Using Docker executor with image", imageName, "...")
-
-	err = e.createDependencies()
-	if err != nil {
-		return err
+	if e.Build.EnvironmentKey() != "" {
+		e.BuildLogger.Println("Resuming Docker executor...")
+		err = e.resumeDependencies()
+	} else {
+		e.BuildLogger.Println("Using Docker executor with image", imageName, "...")
+		if e.Config.Docker.VolumeKeep {
+			e.BuildLogger.Warningln("volume_keep is enabled: Docker volumes will not be removed after job completion and may accumulate on disk")
+		}
+		err = e.createDependencies()
 	}
-	return nil
+
+	return err
 }
 
 func (e *executor) setupDefaultExecutorOptions(os string) {
@@ -1507,17 +1625,18 @@ func (e *executor) prepareHelperImage() (helperimage.Info, error) {
 		Shell:         e.Config.Shell,
 		Flavor:        e.ExpandValue(e.Config.Docker.HelperImageFlavor),
 		ProxyExec:     e.Config.IsProxyExec(),
+		Concrete:      e.Build.IsFeatureFlagOn(featureflags.UseConcrete),
 	})
 }
 
 func (e *executor) prepareBuildsDir(options common.ExecutorPrepareOptions) error {
 	if e.volumeParser == nil {
-		return common.MakeBuildError("missing volume parser")
+		return &common.BuildError{Inner: fmt.Errorf("missing volume parser"), FailureReason: common.RunnerSystemFailure}
 	}
 
 	isHostMounted, err := volumes.IsHostMountedVolume(e.volumeParser, e.RootDir(), options.Config.Docker.Volumes...)
 	if err != nil {
-		return &common.BuildError{Inner: err}
+		return &common.BuildError{Inner: err, FailureReason: common.ConfigurationError}
 	}
 
 	// We need to set proper value for e.SharedBuildsDir because
@@ -1541,17 +1660,23 @@ func (e *executor) Cleanup() {
 
 	e.SetCurrentStage(ExecutorStageCleanup)
 
-	var wg sync.WaitGroup
-
-	// create a new context for cleanup in case the main context has expired or been cancelled.
-	ctx, cancel := context.WithTimeout(context.Background(), dockerCleanupTimeout)
-	defer cancel()
-
 	defer func() {
 		if err := e.dockerConn.Close(); err != nil {
 			e.BuildLogger.WithFields(logrus.Fields{"error": err}).Debugln("Failed to close the client")
 		}
 	}()
+
+	if e.suspended {
+		e.BuildLogger.Debugln("Job suspended; preserving containers, volumes, and network")
+		e.AbstractExecutor.Cleanup()
+		return
+	}
+
+	var wg sync.WaitGroup
+
+	// create a new context for cleanup in case the main context has expired or been cancelled.
+	ctx, cancel := context.WithTimeout(context.Background(), dockerCleanupTimeout)
+	defer cancel()
 
 	remove := func(id string) {
 		wg.Add(1)
@@ -1585,10 +1710,18 @@ func (e *executor) Cleanup() {
 
 // sendSIGTERMToContainerProcs exec's into the specified container and executes the script
 // shells.sendSIGTERMToContainerProcs, which (unsurprisingly) sends SIGTERM to all processes in the container. This
-// Effectively gives the processes in a the container a chance to exit gracefully (if they listen for SIGTERM).
+// Effectively gives the processes in the container a chance to exit gracefully (if they listen for SIGTERM).
 func (e *executor) sendSIGTERMToContainerProcs(ctx context.Context, containerID string) error {
 	e.BuildLogger.Debugln("Emitting SIGTERM to processes in container", containerID)
 	return e.execScriptOnContainer(ctx, containerID, shells.ContainerSigTermScriptForLinux)
+}
+
+// isContainerNotRunning reports whether err is the daemon's "exec on a non-running
+// container" error. Docker returns this as 409 Conflict (caught by errdefs.IsConflict),
+// but Podman's docker-compat API returns 500, which doesn't map to any errdefs
+// predicate — so we fall back to matching the message, which is stable across both.
+func isContainerNotRunning(err error) bool {
+	return err != nil && strings.Contains(err.Error(), "can only create exec sessions on running containers")
 }
 
 // Because docker error types are in fact interfaces with a unique identifying method, it's not possible to use
@@ -1618,7 +1751,7 @@ func (e *executor) execScriptOnContainer(ctx context.Context, containerID string
 	}
 
 	defer func() {
-		if !shouldIgnoreDockerError(err, errdefs.IsConflict, errdefs.IsNotFound) {
+		if !shouldIgnoreDockerError(err, errdefs.IsConflict, errdefs.IsNotFound, isContainerNotRunning) {
 			e.Config.Log().WithFields(logrus.Fields{"error": err}).Warningln(action, err)
 		}
 	}()

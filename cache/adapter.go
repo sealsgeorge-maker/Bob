@@ -3,10 +3,15 @@ package cache
 import (
 	"context"
 	"fmt"
+	"maps"
 	"net/http"
 	"net/url"
+	"slices"
+	"strings"
 	"sync"
 	"time"
+
+	"github.com/prometheus/client_golang/prometheus"
 
 	"gitlab.com/gitlab-org/gitlab-runner/cache/cacheconfig"
 )
@@ -24,6 +29,7 @@ type GoCloudURL struct {
 
 type Adapter interface {
 	GetDownloadURL(context.Context) PresignedURL
+	GetHeadURL(context.Context) PresignedURL
 	WithMetadata(map[string]string)
 	GetUploadURL(context.Context) PresignedURL
 	GetGoCloudURL(ctx context.Context, upload bool) (GoCloudURL, error)
@@ -60,7 +66,11 @@ func (m *FactoriesMap) Find(typeName string) (Factory, error) {
 
 	factory := m.internal[typeName]
 	if factory == nil {
-		return nil, fmt.Errorf("factory for cache adapter %q was not registered", typeName)
+		return nil, fmt.Errorf(
+			"factory for cache adapter %q was not registered (registered adapters: %s)",
+			typeName,
+			strings.Join(slices.Sorted(maps.Keys(m.internal)), ", "),
+		)
 	}
 
 	return factory, nil
@@ -70,6 +80,26 @@ var factories = &FactoriesMap{}
 
 func Factories() *FactoriesMap {
 	return factories
+}
+
+var (
+	collectorsMu sync.Mutex
+	collectors   []prometheus.Collector
+)
+
+// RegisterCollector registers a prometheus.Collector for a cache adapter.
+// It is intended to be called from init() functions in cache adapter packages.
+func RegisterCollector(c prometheus.Collector) {
+	collectorsMu.Lock()
+	defer collectorsMu.Unlock()
+	collectors = append(collectors, c)
+}
+
+// Collectors returns all prometheus.Collectors registered by cache adapters.
+func Collectors() []prometheus.Collector {
+	collectorsMu.Lock()
+	defer collectorsMu.Unlock()
+	return collectors
 }
 
 func getCreateAdapter(cacheConfig *cacheconfig.Config, timeout time.Duration, objectName string) (Adapter, error) {

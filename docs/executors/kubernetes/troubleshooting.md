@@ -82,6 +82,9 @@ of pods that you hope to scale up to on the cluster.
 To change the time GitLab Runner waits for a pod to reach its `Ready` status, use the
 [`poll_timeout`](_index.md#other-configtoml-settings) setting.
 
+To limit how long the prepare stage can run in total (including pod scheduling), use the
+[`prepare_timeout`](../../configuration/advanced-configuration.md#prepare-stage-timeout) setting.
+
 To better understand how pods are scheduled or why they might not get scheduled
 on time, [read about the Kubernetes Scheduler](https://kubernetes.io/docs/concepts/scheduling-eviction/kube-scheduler/).
 
@@ -360,14 +363,11 @@ runners:
    <...>
 ```
 
-{{< alert type="note" >}}
-
-Instead of `emptyDir`, you can use any other
-[supported volume types](_index.md#configure-volume-types).
-Because all files that are not explicitly handled and stored as build
-artefacts are usually ephemeral, `emptyDir` works for most cases.
-
-{{< /alert >}}
+> [!note]
+> Instead of `emptyDir`, you can use any other
+> [supported volume types](_index.md#configure-volume-types).
+> Because all files that are not explicitly handled and stored as build
+> artifacts are usually ephemeral, `emptyDir` works for most cases.
 
 ## AWS EKS: Error cleaning up pod: pods "runner-**" not found or status is "Failed"
 

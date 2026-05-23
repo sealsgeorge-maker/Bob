@@ -12,8 +12,6 @@ ifeq ($(shell git describe --exact-match --match $(LATEST_STABLE_TAG) >/dev/null
 export IS_LATEST := true
 endif
 
-PACKAGE_CLOUD ?= runner/gitlab-runner
-PACKAGE_CLOUD_URL ?= https://packages.gitlab.com
 BUILD_ARCHS ?= -arch '386' -arch 'arm' -arch 'amd64' -arch 'arm64' -arch 's390x' -arch 'ppc64le' -arch 'riscv64' -arch 'loong64'
 BUILD_PLATFORMS ?= -osarch 'darwin/amd64' -osarch 'darwin/arm64' -os 'linux' -os 'freebsd' -os 'windows' ${BUILD_ARCHS}
 S3_UPLOAD_PATH ?= main
@@ -64,9 +62,11 @@ PROTOC_GEN_GO_GRPC_VERSION := v1.6.1
 SPLITIC = splitic
 MAGE = $(localBin)/mage
 
-GOLANGLINT_VERSION ?= 2.7.2
+GOLANGLINT_VERSION ?= 2.11.4
 GOLANGLINT ?= $(localBin)/golangci-lint
 GOLANGLINT_GOARGS ?= $(localBin)/goargs.so
+# Labkit validate-log-fields version
+LABKIT_VALIDATE_VERSION     := v2.0.0-20260331132242-b6ef9bf35f1d
 
 GENERATED_FILES_TOOLS = $(MOCKERY) $(PROTOC) $(PROTOC_GEN_GO) $(PROTOC_GEN_GO_GRPC)
 DEVELOPMENT_TOOLS = $(MOCKERY) $(MAGE)
@@ -100,13 +100,15 @@ help:
 	# make test - run project tests
 	# make lint - run code quality analysis
 	# make lint-docs - run documentation linting
+	# make lint-shell - run shell script linting
+	# make lint-shell-report - run shell script linting and produce a Code Climate report
+	# make lint-dockerfiles - run Dockerfile linting
+	# make lint-dockerfiles-report - run Dockerfile linting and produce a Code Climate report
 	#
 	# Deployment commands:
 	# make deps - install all dependencies
 	# make runner-bin - build project for all supported platforms
 	# make package - package project using FPM
-	# make packagecloud - send all packages to packagecloud
-	# make packagecloud-yank - remove specific version from packagecloud
 	#
 	# Local Docker support commands
 	# make runner-bin-linux - build runner linux binary, on any host OS
@@ -139,6 +141,7 @@ format: $(GOLANGLINT)
 lint: OUT_FORMAT ?= --output.text.path=stdout --output.text.colors=true
 lint: LINT_FLAGS ?=
 lint: $(GOLANGLINT)
+	@$(GOLANGLINT) version
 	@$(MAKE) check_test_directives >/dev/stderr
 	@$(GOLANGLINT) run $(OUT_FORMAT) $(LINT_FLAGS) ./...
 
@@ -158,6 +161,32 @@ format-ci-yaml:
 lint-ci-yaml:
 	prettier --check ".gitlab/ci/**/*.{yml,yaml}" --log-level warn
 
+SHELLCHECK_REPORT_FILE ?= gl-shellcheck-report.json
+
+.PHONY: lint-shell
+lint-shell:
+	@git grep -Pl '\A#\!.*(bash|[^a-z]sh)' | xargs shellcheck -x
+
+.PHONY: lint-shell-report
+lint-shell-report:
+	@# Execute the functionality of lint-shell and generate a Code Climate report.
+	@# Mainly for use in CI; requires https://gitlab.com/gitlab-org/language-tools/go/linters/linter2cc.
+	@git grep -Pl '\A#\!.*(bash|[^a-z]sh)' | xargs linter2cc shellcheck -x > $(SHELLCHECK_REPORT_FILE)
+	@# linter2cc produces an empty file when there are no findings; ensure valid JSON for the codequality artifact
+	@[ -s $(SHELLCHECK_REPORT_FILE) ] || echo "[]" > $(SHELLCHECK_REPORT_FILE)
+
+HADOLINT_REPORT_FILE ?= gl-hadolint-report.json
+
+.PHONY: lint-dockerfiles
+lint-dockerfiles:
+	@git ls-files -- '*Dockerfile*' '*dockerfile*' | xargs hadolint
+
+.PHONY: lint-dockerfiles-report
+lint-dockerfiles-report:
+	@# Execute the functionality of lint-dockerfiles and generate a Code Climate report.
+	@# Mainly for use in CI; requires https://gitlab.com/gitlab-org/language-tools/go/linters/linter2cc.
+	@git ls-files -- '*Dockerfile*' '*dockerfile*' | xargs linter2cc hadolint > $(HADOLINT_REPORT_FILE)
+
 .PHONY: test
 test: development_setup simple-test
 
@@ -167,6 +196,11 @@ test-compile:
 	go test -count=1 --tags=integration,steps -run=nope ./...
 	go test -count=1 --tags=integration,kubernetes -run=nope ./...
 	go test -count=1 -run=nope ./...
+
+.PHONY: validate-log-fields
+# Validate logging fields using labkit's validate-log-fields tool.
+validate-log-fields:
+	go run gitlab.com/gitlab-org/labkit/v2/cmd/validate-log-fields@${LABKIT_VALIDATE_VERSION} .
 
 simple-test: TEST_PKG ?= $(shell go list ./...)
 simple-test:
@@ -256,7 +290,7 @@ release_s3: prepare_windows_zip prepare_zoneinfo release_dir prepare_index
 release_dir:
 	@./ci/release_dir
 
-prepare_windows_zip: out/binaries/gitlab-runner-windows-386.zip out/binaries/gitlab-runner-windows-amd64.zip
+prepare_windows_zip: out/binaries/gitlab-runner-windows-386.zip out/binaries/gitlab-runner-windows-amd64.zip out/binaries/gitlab-runner-windows-arm64.zip
 
 out/binaries/gitlab-runner-windows-386.zip: out/binaries/gitlab-runner-windows-386.exe
 	zip -j out/binaries/gitlab-runner-windows-386.zip out/binaries/gitlab-runner-windows-386.exe
@@ -265,6 +299,10 @@ out/binaries/gitlab-runner-windows-386.zip: out/binaries/gitlab-runner-windows-3
 out/binaries/gitlab-runner-windows-amd64.zip: out/binaries/gitlab-runner-windows-amd64.exe
 	zip -j out/binaries/gitlab-runner-windows-amd64.zip out/binaries/gitlab-runner-windows-amd64.exe
 	cd out && zip binaries/gitlab-runner-windows-amd64.zip helper-images/prebuilt-*.tar.xz
+
+out/binaries/gitlab-runner-windows-arm64.zip: out/binaries/gitlab-runner-windows-arm64.exe
+	zip -j out/binaries/gitlab-runner-windows-arm64.zip out/binaries/gitlab-runner-windows-arm64.exe
+	cd out && zip binaries/gitlab-runner-windows-arm64.zip helper-images/prebuilt-*.tar.xz
 
 prepare_zoneinfo:
 	# preparing the zoneinfo file
@@ -309,13 +347,6 @@ update_feature_flags_docs:
 	@$(MAKE) \
 		SCRIPT_NAME=update-feature-flags-docs \
 		ARGS="$(shell pwd)" \
-		run_go_script
-
-packagecloud_releases: export ARGS ?=
-packagecloud_releases:
-	@$(MAKE) \
-		SCRIPT_NAME=packagecloud-releases \
-		ARGS="$(ARGS)" \
 		run_go_script
 
 generate_changelog: export CHANGELOG_RELEASE ?= $(VERSION)

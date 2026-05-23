@@ -169,11 +169,8 @@ To configure your cache to use a PVC:
 
 1. [Create a PVC](https://kubernetes.io/docs/concepts/storage/persistent-volumes/#persistentvolumeclaims) in the namespace where job pods will run.
 
-   {{< alert type="note" >}}
-
-   If you want multiple job pods to access the same cache PVC, it must have the `ReadWriteMany` access mode.
-
-   {{< /alert >}}
+   > [!note]
+   > If you want multiple job pods to access the same cache PVC, it must have the `ReadWriteMany` access mode.
 
 1. Mount the PVC to the `/cache` directory:
 
@@ -186,6 +183,32 @@ To configure your cache to use a PVC:
          [[runners.kubernetes.volumes.pvc]]
            name = "cache-pvc"
            mount_path = "/cache"
+   ```
+
+### Network File System
+
+Use a Network File System (NFS) for caching when object storage is not available.
+
+Prerequisites:
+
+- NFS is configured and accessible in your Kubernetes cluster. For more information, see [`nfs` volume](https://kubernetes.io/docs/concepts/storage/volumes/#nfs) in Kubernetes documentation.
+
+To configure your cache to use NFS:
+
+1. Mount the NFS volume to the `/cache` directory:
+
+   ```yaml
+   runners:
+     config: |
+       [[runners]]
+         [runners.kubernetes]
+           image = "ubuntu:22.04"
+         [[runners.kubernetes.volumes.nfs]]
+           name = "nfs"
+           mount_path = "/cache"
+           read_only = false
+           server = "foo.bar.com"
+           path = "/path/on/nfs-share"
    ```
 
 ## Enable RBAC support
@@ -310,8 +333,6 @@ For more details on how to create `imagePullSecrets`, see
 [Pull an Image from a Private Registry](https://kubernetes.io/docs/tasks/configure-pod-container/pull-image-private-registry/)
 in the Kubernetes documentation.
 
-{{< alert type="note" >}}
-
 When a job Pod is being created, GitLab Runner automatically handles image access in two steps:
 
 1. GitLab Runner converts any existing Docker credentials into Kubernetes secrets so they can pull images from registries.
@@ -322,8 +343,6 @@ When a job Pod is being created, GitLab Runner automatically handles image acces
    the `imagePullSecrets` and the converted Docker credentials, in that order.
 
 When Kubernetes needs to pull the container image, it tries the credentials one by one until it finds the one that works.
-
-{{< /alert >}}
 
 ## Access GitLab with a custom certificate
 
@@ -365,7 +384,6 @@ These commands store your certificate as a secret in Kubernetes, and present it 
   - `<NAMESPACE>`: The Kubernetes namespace where you want to install the GitLab Runner.
   - `<SECRET_NAME>`: The Kubernetes Secret resource name, like `gitlab-domain-cert`.
   - `<CERTIFICATE_FILENAME>`: The filename for the certificate in your current directory to import into the secret.
-
 - If your certificate is in another directory, or doesn't follow the format `<gitlab.hostname.crt>`, you must
   specify the filename to use as the target:
 

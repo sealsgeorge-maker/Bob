@@ -13,6 +13,14 @@ title: SSH
 {{< /details >}}
 
 > [!note]
+> This executor is in maintenance mode. It receives critical security updates but no new features are planned.
+> For new projects, consider using one of the [actively developed executors](_index.md#selecting-the-executor).
+
+The SSH executor is included for completeness, but it's among the least supported executors.
+GitLab Runner connects to an external server and runs builds there over SSH.
+While some organizations use this executor successfully, it's generally better to use a different executor type.
+
+> [!note]
 > The SSH executor supports only scripts generated in Bash and the caching feature
 > is not supported.
 
@@ -20,7 +28,7 @@ This executor allows you to execute builds on a remote machine
 by executing commands over SSH.
 
 > [!note]
-> Ensure you meet [common prerequisites](_index.md#prerequisites-for-non-docker-executors)
+> Ensure you meet [common prerequisites](_index.md#git-requirements-for-non-docker-executors)
 > on any remote systems where GitLab Runner uses the SSH executor.
 
 ## Use the SSH executor

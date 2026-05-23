@@ -15,12 +15,12 @@ import (
 	"github.com/stretchr/testify/mock"
 
 	"gitlab.com/gitlab-org/gitlab-runner/common"
-	"gitlab.com/gitlab-org/gitlab-runner/helpers/docker"
+	docker_executor "gitlab.com/gitlab-org/gitlab-runner/executors/docker"
 	"gitlab.com/gitlab-org/gitlab-runner/log/test"
 )
 
 func TestMachineProvider_Shutdown_NoDrainConfig(t *testing.T) {
-	p := newMachineProvider()
+	p := newMachineProvider(docker_executor.NewProvider())
 
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
@@ -31,7 +31,7 @@ func TestMachineProvider_Shutdown_NoDrainConfig(t *testing.T) {
 }
 
 func TestMachineProvider_Shutdown_DrainDisabled(t *testing.T) {
-	p := newMachineProvider()
+	p := newMachineProvider(docker_executor.NewProvider())
 
 	config := &common.Config{
 		Machine: &common.MachineConfig{
@@ -71,7 +71,7 @@ func runWithLogCheck(t *testing.T, expectedLastMessage string, fn func()) {
 }
 
 func TestMachineProvider_Shutdown_NoMachines(t *testing.T) {
-	p := newMachineProvider()
+	p := newMachineProvider(docker_executor.NewProvider())
 
 	config := &common.Config{
 		Machine: &common.MachineConfig{
@@ -91,9 +91,9 @@ func TestMachineProvider_Shutdown_NoMachines(t *testing.T) {
 }
 
 func TestMachineProvider_Shutdown_DrainsMachines(t *testing.T) {
-	machine := docker.NewMockMachine(t)
+	machine := newMockMachine(t)
 
-	p := newMachineProvider()
+	p := newMachineProvider(docker_executor.NewProvider())
 	p.machine = machine
 
 	config := &common.Config{
@@ -128,9 +128,9 @@ func TestMachineProvider_Shutdown_DrainsMachines(t *testing.T) {
 }
 
 func TestMachineProvider_Shutdown_ConcurrencyLimit(t *testing.T) {
-	machine := docker.NewMockMachine(t)
+	machine := newMockMachine(t)
 
-	p := newMachineProvider()
+	p := newMachineProvider(docker_executor.NewProvider())
 	p.machine = machine
 
 	concurrency := 2
@@ -183,9 +183,9 @@ func TestMachineProvider_Shutdown_ConcurrencyLimit(t *testing.T) {
 }
 
 func TestMachineProvider_Shutdown_RetryOnFailure(t *testing.T) {
-	machine := docker.NewMockMachine(t)
+	machine := newMockMachine(t)
 
-	p := newMachineProvider()
+	p := newMachineProvider(docker_executor.NewProvider())
 	p.machine = machine
 
 	config := &common.Config{
@@ -218,9 +218,9 @@ func TestMachineProvider_Shutdown_RetryOnFailure(t *testing.T) {
 func TestMachineProvider_Shutdown_Timeout(t *testing.T) {
 	t.Parallel()
 
-	machine := docker.NewMockMachine(t)
+	machine := newMockMachine(t)
 
-	p := newMachineProvider()
+	p := newMachineProvider(docker_executor.NewProvider())
 	p.machine = machine
 
 	config := &common.Config{
@@ -271,9 +271,9 @@ func TestMachineProvider_Shutdown_Timeout(t *testing.T) {
 }
 
 func TestMachineProvider_Shutdown_DrainsAllMachineStates(t *testing.T) {
-	machine := docker.NewMockMachine(t)
+	machine := newMockMachine(t)
 
-	p := newMachineProvider()
+	p := newMachineProvider(docker_executor.NewProvider())
 	p.machine = machine
 
 	config := &common.Config{
@@ -316,7 +316,7 @@ func TestMachineProvider_Shutdown_DrainsAllMachineStates(t *testing.T) {
 }
 
 func TestMachineProvider_CollectAllMachines(t *testing.T) {
-	p := newMachineProvider()
+	p := newMachineProvider(docker_executor.NewProvider())
 
 	states := []struct {
 		name  string

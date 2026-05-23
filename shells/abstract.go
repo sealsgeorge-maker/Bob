@@ -14,9 +14,9 @@ import (
 	"strconv"
 	"strings"
 	"time"
-	"unicode"
 
 	"gitlab.com/gitlab-org/gitlab-runner/cache"
+	"gitlab.com/gitlab-org/gitlab-runner/cache/cachekey"
 	"gitlab.com/gitlab-org/gitlab-runner/common"
 	"gitlab.com/gitlab-org/gitlab-runner/common/spec"
 	"gitlab.com/gitlab-org/gitlab-runner/helpers"
@@ -101,6 +101,24 @@ type cacheConfig struct {
 	HashedKey string
 	// the archive file path, where the local cache is (to be) stored.
 	ArchiveFile string
+	// (temporary) the alternate archive file path for the "other" naming scheme.
+	// When FF_HASH_CACHE_KEYS is enabled, this is the unhashed path (used to upgrade an existing unhashed artifact).
+	// When FF_HASH_CACHE_KEYS is disabled, this is the hashed path (used to downgrade an existing hashed artifact).
+	AlternateArchiveFile string
+	// (temporary) the cache key for the alternate URL (the "other" naming scheme).
+	// Used to fetch the alternate blob's timestamp for comparison during cache download.
+	AlternateKey string
+}
+
+// cacheAlternateKey returns the "other" archive key relative to the current FF_HASH_CACHE_KEYS setting.
+// When hashing is enabled, the alternate is the unhashed (human-readable) key.
+// When hashing is disabled, the alternate is the SHA256-hashed key.
+func cacheAlternateKey(humanKey string, hashEnabled bool) string {
+	sha256Key := fmt.Sprintf("%x", sha256.Sum256([]byte(humanKey)))
+	if hashEnabled {
+		return humanKey
+	}
+	return sha256Key
 }
 
 // newCacheConfig creates a cacheConfig for a provided build and userKey.
@@ -118,24 +136,21 @@ func newCacheConfig(build *common.Build, userKey string, keyChecks ...func(strin
 		rawKey = build.GetAllVariables().ExpandValue(userKey)
 	}
 
-	// hashers per mode: nop in unhashed mode, sha256sum in hashed mode
-	hashers := map[bool]func(string) string{
-		false: func(s string) string { return s },
-		true:  func(s string) string { return fmt.Sprintf("%x", sha256.Sum256([]byte(s))) },
+	hasher := func(s string) string { return s }
+	sanitizer := cachekey.Sanitize
+	// if hash key support is enabled, we don't need to sanitize keys anymore
+	if build.IsFeatureFlagOn(featureflags.HashCacheKeys) {
+		hasher = func(s string) string { return fmt.Sprintf("%x", sha256.Sum256([]byte(s))) }
+		sanitizer = func(s string) (string, error) { return s, nil }
 	}
-	// sanitizers per mode: real sanitizer in unhashed mode, nop sanitizer in hashed mode
-	sanitizers := map[bool]func(string) (string, error){
-		false: sanitizeCacheKey,
-		true:  func(s string) (string, error) { return s, nil },
-	}
-
-	hashCacheKeys := build.IsFeatureFlagOn(featureflags.HashCacheKeys)
-	hasher, sanitizer := hashers[hashCacheKeys], sanitizers[hashCacheKeys]
 
 	var warning string
 	humanKey, err := sanitizer(rawKey)
-	if err != nil {
+	switch {
+	case err != nil:
 		warning = err.Error()
+	case humanKey != rawKey:
+		warning = fmt.Sprintf("cache key %q sanitized to %q", rawKey, humanKey)
 	}
 
 	for _, check := range keyChecks {
@@ -168,10 +183,21 @@ func newCacheConfig(build *common.Build, userKey string, keyChecks ...func(strin
 		return nil, warning, err
 	}
 
+	// alternateKey is always the "other" naming scheme relative to the current FF setting:
+	// - FF ON:  primary=hashed, alternate=unhashed → enables upgrade of old unhashed artifacts
+	// - FF OFF: primary=unhashed, alternate=hashed → enables downgrade of old hashed artifacts
+	alternateKey := cacheAlternateKey(humanKey, build.IsFeatureFlagOn(featureflags.HashCacheKeys))
+	alternateArchiveFile, err := getArchivePath(alternateKey)
+	if err != nil {
+		return nil, warning, err
+	}
+
 	cacheConfig := &cacheConfig{
-		HumanKey:    humanKey,
-		HashedKey:   hashedKey,
-		ArchiveFile: archiveFile,
+		HumanKey:             humanKey,
+		HashedKey:            hashedKey,
+		ArchiveFile:          archiveFile,
+		AlternateArchiveFile: alternateArchiveFile,
+		AlternateKey:         alternateKey,
 	}
 
 	return cacheConfig, warning, nil
@@ -214,7 +240,7 @@ func (b *AbstractShell) cacheExtractor(ctx context.Context, w ShellWriter, info 
 		// Skip extraction if no cache is defined
 		cacheConfig, warning, err := newCacheConfig(info.Build, cacheOptions.Key)
 		if warning != "" {
-			w.Warningf(warning)
+			w.Warningf("%s", warning)
 		}
 		if err != nil {
 			w.Noticef("Skipping cache extraction due to %v", err)
@@ -270,7 +296,7 @@ func (b *AbstractShell) extractCacheOrFallbackCachesWrapper(
 		}
 		cc, warning, err := newCacheConfig(build, key, keyChecks...)
 		if warning != "" {
-			w.Warningf(warning)
+			w.Warningf("%s", warning)
 		}
 		if err != nil {
 			w.Noticef("Skipping cache extraction due to %v", err)
@@ -304,68 +330,6 @@ func (b *AbstractShell) extractCacheOrFallbackCachesWrapper(
 	})
 }
 
-// sanitizeCacheKey replicates some cache key rules from GitLab and adds additional validations for known-bad cache
-// keys.
-// It accepts that the cache keys can be paths and:
-//   - replaces the URL encoded version of `/` & `.` with their ASCII ones
-//   - replaces all `\` with `/`
-//   - ensures there are no path traversals possible "outside of the base path"
-//   - ensures the last path element is not empty or ends in a space
-func sanitizeCacheKey(cacheKey string) (sanitizedKey string, err error) {
-	if cacheKey == "" {
-		return "", nil
-	}
-
-	replaceEncodedSlashes := func(s string) string {
-		for _, slash := range []string{"%2f", "%2F"} {
-			s = strings.ReplaceAll(s, slash, "/")
-		}
-		return s
-	}
-	replaceEncodedDots := func(s string) string {
-		for _, dot := range []string{"%2e", "%2E"} {
-			s = strings.ReplaceAll(s, dot, ".")
-		}
-		return s
-	}
-	toSlash := func(s string) string {
-		return strings.ReplaceAll(s, `\`, `/`)
-	}
-	trimSpaceRight := func(s string) string {
-		return strings.TrimRightFunc(s, unicode.IsSpace)
-	}
-
-	// We root the path, so that path traversals outside of the base path, e.g. resulting in a key like `../../foo/bar`,
-	// aren't possible
-	// Note: path.Join calls path.Clean internally
-	cleaned := path.Join(
-		"/", toSlash(replaceEncodedSlashes(replaceEncodedDots(cacheKey))),
-	)
-
-	var key string
-	for cleaned != "" {
-		dir, file := path.Split(cleaned)
-		file = trimSpaceRight(file)
-
-		if file == "" {
-			cleaned = dir[:len(dir)-1] // cut off the trailing `/` from dir and continue with that
-			continue
-		}
-
-		key = path.Join(dir[1:], file) // cut off the leading `/` from dir, because we rooted the path initially
-		break
-	}
-
-	if key == "" {
-		return "", fmt.Errorf("cache key %q could not be sanitized", cacheKey)
-	}
-	if key != cacheKey {
-		return key, fmt.Errorf("cache key %q sanitized to %q", cacheKey, key)
-	}
-
-	return key, nil
-}
-
 func (b *AbstractShell) addExtractCacheCommand(
 	ctx context.Context,
 	w ShellWriter,
@@ -394,6 +358,13 @@ func (b *AbstractShell) addExtractCacheCommand(
 		defer w.RmFile(cacheEnvFilename)
 	}
 
+	alternateURLArgs, alternateErr := getAlternateCacheDownloadURL(ctx, info.Build, cacheConfig.AlternateKey)
+	if alternateErr != nil {
+		w.Warningf("Failed to obtain alternate URL for cache %s: %v", cacheConfig.HumanKey, alternateErr)
+	} else {
+		args = append(args, alternateURLArgs...)
+	}
+
 	w.IfCmdWithOutput(info.RunnerCommand, args...)
 	w.Noticef("Successfully extracted cache")
 	w.Else()
@@ -417,10 +388,37 @@ func (b *AbstractShell) addExtractCacheCommand(
 	w.EndIf()
 }
 
+// getAlternateCacheDownloadURL returns the URL args for the alternate cache key, using "--alternate-url" or
+// "--alternate-gocloud-url". The alternate blob shares the same backend credentials as the primary, so no
+// additional env is returned.
+func getAlternateCacheDownloadURL(ctx context.Context, build *common.Build, cacheKey string) ([]string, error) {
+	// The alternate key was uploaded under the opposite FF setting, so its object path uses the opposite sharding scheme.
+	alternateSharded := !build.IsFeatureFlagOn(featureflags.HashCacheKeys)
+	adapter := cache.GetAdapter(build.Runner.Cache, build.GetBuildTimeout(), build.Runner.ShortDescription(), fmt.Sprintf("%d", build.JobInfo.ProjectID), cacheKey, alternateSharded)
+
+	goCloudURL, err := adapter.GetGoCloudURL(ctx, false)
+	if err != nil {
+		return nil, err
+	}
+	if goCloudURL.URL != nil {
+		return []string{"--alternate-gocloud-url", goCloudURL.URL.String()}, nil
+	}
+
+	if url := adapter.GetDownloadURL(ctx); url.URL != nil {
+		args := []string{"--alternate-url", url.URL.String()}
+		if headURL := adapter.GetHeadURL(ctx); headURL.URL != nil {
+			args = append(args, "--alternate-head-url", headURL.URL.String())
+		}
+		return args, nil
+	}
+
+	return nil, nil
+}
+
 // getCacheDownloadURLAndEnv will first try to generate the GoCloud URL if it's
 // available then fallback to a pre-signed URL.
 func getCacheDownloadURLAndEnv(ctx context.Context, build *common.Build, cacheKey string) ([]string, map[string]string, error) {
-	adapter := cache.GetAdapter(build.Runner.Cache, build.GetBuildTimeout(), build.Runner.ShortDescription(), fmt.Sprintf("%d", build.JobInfo.ProjectID), cacheKey)
+	adapter := cache.GetAdapter(build.Runner.Cache, build.GetBuildTimeout(), build.Runner.ShortDescription(), fmt.Sprintf("%d", build.JobInfo.ProjectID), cacheKey, build.IsFeatureFlagOn(featureflags.HashCacheKeys))
 
 	// Prefer Go Cloud URL if supported
 	goCloudURL, err := adapter.GetGoCloudURL(ctx, false)
@@ -430,7 +428,11 @@ func getCacheDownloadURLAndEnv(ctx context.Context, build *common.Build, cacheKe
 	}
 
 	if url := adapter.GetDownloadURL(ctx); url.URL != nil {
-		return []string{"--url", url.URL.String()}, nil, nil
+		args := []string{"--url", url.URL.String()}
+		if headURL := adapter.GetHeadURL(ctx); headURL.URL != nil {
+			args = append(args, "--head-url", headURL.URL.String())
+		}
+		return args, nil, nil
 	}
 
 	return []string{}, nil, nil
@@ -602,7 +604,7 @@ func (b *AbstractShell) writeCacheExports(w ShellWriter, variables map[string]st
 func (b *AbstractShell) writeGitSSLConfig(w ShellWriter, build *common.Build, where []string) {
 	host, err := b.getRemoteHost(build)
 	if err != nil {
-		w.Warningf("git SSL config: Can't get repository host. %w", err)
+		w.Warningf("git SSL config: Can't get repository host. %v", err)
 		return
 	}
 
@@ -1072,7 +1074,16 @@ func (b *AbstractShell) writeGitCleanupAllConfigs(sw ShellWriter, build *common.
 
 func (b *AbstractShell) writeCheckoutCmd(w ShellWriter, build *common.Build) {
 	w.Noticef("Checking out %s as detached HEAD (ref is %s)...", build.GitInfo.Sha[0:8], build.GitInfo.Ref)
-	w.Command("git", "-c", "submodule.recurse=false", "checkout", "-f", "-q", build.GitInfo.Sha)
+
+	checkoutArgs := []string{"-c", "submodule.recurse=false"}
+	// Force Git to send credentials proactively instead of waiting for a 401.
+	// This is needed because git checkout in partial-clone repositories can
+	// trigger lazy fetches from the promisor remote to retrieve missing objects.
+	if build.IsFeatureFlagOn(featureflags.UseGitProactiveAuth) {
+		checkoutArgs = append(checkoutArgs, "-c", "http.proactiveAuth=basic")
+	}
+	checkoutArgs = append(checkoutArgs, "checkout", "-f", "-q", build.GitInfo.Sha)
+	w.Command("git", checkoutArgs...)
 
 	cleanFlags := build.GetGitCleanFlags()
 	if len(cleanFlags) > 0 {
@@ -1396,7 +1407,7 @@ func (b *AbstractShell) archiveCache(
 
 		cacheConfig, warning, err := newCacheConfig(info.Build, cacheOptions.Key)
 		if warning != "" {
-			w.Warningf(warning)
+			w.Warningf("%s", warning)
 		}
 		// Skip archiving if no cache is defined
 		if err != nil {
@@ -1443,6 +1454,7 @@ func (b *AbstractShell) addCacheUploadCommand(
 	args := []string{
 		"cache-archiver",
 		"--file", cacheConfig.ArchiveFile,
+		"--alternate-file", cacheConfig.AlternateArchiveFile,
 		"--timeout", strconv.Itoa(info.Build.GetCacheRequestTimeout()),
 	}
 
@@ -1498,7 +1510,7 @@ func (b *AbstractShell) addCacheUploadCommand(
 // getCacheUploadURLAndEnv will first try to generate the GoCloud URL if it's
 // available then fallback to a pre-signed URL.
 func getCacheUploadURLAndEnv(ctx context.Context, build *common.Build, cacheKey string, metadata map[string]string) ([]string, map[string]string, error) {
-	adapter := cache.GetAdapter(build.Runner.Cache, build.GetBuildTimeout(), build.Runner.ShortDescription(), fmt.Sprintf("%d", build.JobInfo.ProjectID), cacheKey)
+	adapter := cache.GetAdapter(build.Runner.Cache, build.GetBuildTimeout(), build.Runner.ShortDescription(), fmt.Sprintf("%d", build.JobInfo.ProjectID), cacheKey, build.IsFeatureFlagOn(featureflags.HashCacheKeys))
 
 	// Prefer Go Cloud URL if supported
 	goCloudURL, err := adapter.GetGoCloudURL(ctx, true)
@@ -1518,6 +1530,10 @@ func getCacheUploadURLAndEnv(ctx context.Context, build *common.Build, cacheKey 
 		for _, value := range values {
 			uploadArgs = append(uploadArgs, "--header", fmt.Sprintf("%s: %s", key, value))
 		}
+	}
+
+	if headURL := adapter.GetHeadURL(ctx); headURL.URL != nil {
+		uploadArgs = append(uploadArgs, "--check-url", headURL.URL.String())
 	}
 
 	return uploadArgs, nil, err

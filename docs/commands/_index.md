@@ -134,13 +134,10 @@ For [graceful shutdowns](#gitlab-runner-stop-doesnt-shut-down-gracefully):
 sudo kill -SIGQUIT <main_runner_pid>
 ```
 
-{{< alert type="warning" >}}
-
-Do **not** use `killall` or `pkill` for graceful shutdowns if you are using `shell`
-or `docker` executors. This can cause improper handling of the signals due to sub-processes
-being killed as well. Use it only on the main process handling the jobs.
-
-{{< /alert >}}
+> [!warning]
+> Do **not** use `killall` or `pkill` for graceful shutdowns if you are using `shell`
+> or `docker` executors. This can cause improper handling of the signals due to sub-processes
+> being killed as well. Use it only on the main process handling the jobs.
 
 Some operating systems are configured to automatically restart services when they fail (which is the default on some platforms).
 If your operating system has this configuration, it might automatically restart the runner if it is shut down by the signals above.
@@ -219,7 +216,7 @@ These commands support the following arguments:
 
 ### `gitlab-runner register`
 
-This command registers your runner in GitLab by using the GitLab [Runners API](https://docs.gitlab.com/api/runners/#register-a-new-runner).
+This command registers your runner in GitLab by using the GitLab [Runners API](https://docs.gitlab.com/api/runners/).
 
 The registered runner is
 added to the [configuration file](#configuration-file).
@@ -233,7 +230,7 @@ You can register a runner:
 - non-interactively.
 
 > [!note]
-> Runners can be registered directly by using the GitLab [Runners API](https://docs.gitlab.com/api/runners/#register-a-new-runner) but
+> Runners can be registered directly by using the GitLab [Runners API](https://docs.gitlab.com/api/runners/) but
 > configuration is not generated automatically.
 
 #### Interactive registration
@@ -603,7 +600,6 @@ Here are two ways to prevent this:
   ```
 
   - To apply the configuration change, after you create this file, reload `systemd` with `systemctl daemon-reload`.
-
 - Manually kill the process with `kill -SIGQUIT <pid>`. You have to find the `pid`
   of the main `gitlab-runner` process. You can find this by looking at logs, as
   it's displayed on startup:

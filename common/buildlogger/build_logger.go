@@ -1,12 +1,14 @@
 package buildlogger
 
 import (
+	"errors"
 	"fmt"
 	"io"
 	"sync"
 
 	"github.com/sirupsen/logrus"
 
+	"gitlab.com/gitlab-org/gitlab-runner/common/buildlogger/innerstream"
 	"gitlab.com/gitlab-org/gitlab-runner/common/buildlogger/internal"
 	"gitlab.com/gitlab-org/gitlab-runner/common/buildlogger/internal/masker"
 	"gitlab.com/gitlab-org/gitlab-runner/common/buildlogger/internal/timestamper"
@@ -94,6 +96,108 @@ func (l *Logger) Stream(streamID int, streamType StreamType) io.WriteCloser {
 	}
 
 	return l.wrap(l.base, streamID, streamType)
+}
+
+// StepRunnerStream returns a writer for output produced by step-runner.
+// The mode is picked on the first write:
+//
+//   - pre-stamped (per isPreStamped) and Timestamping is on: bytes flow
+//     straight through to the base trace, preserving step-runner's headers
+//     and avoiding double-stamping.
+//   - pre-stamped and Timestamping is off: step-runner stamps anyway (it
+//     has no knob to disable them), so bytes are demuxed by innerstream
+//     and inner bodies routed through per-type wrap chains, giving the
+//     stamp-free trace the caller asked for.
+//   - not pre-stamped: bytes flow through one wrap chain with the
+//     caller-supplied streamType.
+func (l *Logger) StepRunnerStream(streamID int, streamType StreamType) io.WriteCloser {
+	if l.base == nil {
+		return internal.NewNopCloser(io.Discard)
+	}
+
+	return &stepRunnerStream{
+		timestamping: l.timestamping,
+		passthrough:  internal.NewSync(l.base),
+		buildStripped: func() io.WriteCloser {
+			return newInnerStreamStripper(
+				l.wrap(l.base, streamID, Stdout),
+				l.wrap(l.base, streamID, Stderr),
+			)
+		},
+		buildWrapped: func() io.WriteCloser {
+			return l.wrap(l.base, streamID, streamType)
+		},
+	}
+}
+
+type stepRunnerStream struct {
+	once          sync.Once
+	chosen        io.WriteCloser
+	timestamping  bool
+	passthrough   io.WriteCloser
+	buildStripped func() io.WriteCloser
+	buildWrapped  func() io.WriteCloser
+}
+
+// isPreStamped reports whether p starts with a runner timestamper header
+// (YYYY-MM-DDTHH:MM:SS.UUUUUUZ<space>). Validating the full shape, not
+// just byte 26, hardens the detection against producers other than
+// step-runner that might happen to put 'Z' at byte 26.
+func isPreStamped(p []byte) bool {
+	if len(p) < 28 {
+		return false
+	}
+	return p[4] == '-' && p[7] == '-' && p[10] == 'T' &&
+		p[13] == ':' && p[16] == ':' && p[19] == '.' &&
+		p[26] == 'Z' && p[27] == ' '
+}
+
+func (s *stepRunnerStream) Write(p []byte) (int, error) {
+	s.once.Do(s.pickMode(p))
+	return s.chosen.Write(p)
+}
+
+func (s *stepRunnerStream) Close() error {
+	// Close before any write: fall back to the wrap chain so Close has
+	// something to delegate to.
+	s.once.Do(s.pickMode(nil))
+	return s.chosen.Close()
+}
+
+func (s *stepRunnerStream) pickMode(p []byte) func() {
+	return func() {
+		switch {
+		case isPreStamped(p) && s.timestamping:
+			s.chosen = s.passthrough
+		case isPreStamped(p):
+			s.chosen = s.buildStripped()
+		default:
+			s.chosen = s.buildWrapped()
+		}
+	}
+}
+
+// innerStreamStripper adapts innerstream.Splitter to io.WriteCloser. Close
+// drains the splitter's last unterminated line and closes both wrap chains.
+type innerStreamStripper struct {
+	splitter       *innerstream.Splitter
+	stdout, stderr io.WriteCloser
+}
+
+func newInnerStreamStripper(stdoutW, stderrW io.WriteCloser) *innerStreamStripper {
+	return &innerStreamStripper{
+		splitter: innerstream.New(stdoutW, stderrW),
+		stdout:   stdoutW,
+		stderr:   stderrW,
+	}
+}
+
+func (s *innerStreamStripper) Write(p []byte) (int, error) {
+	return s.splitter.Write(p)
+}
+
+func (s *innerStreamStripper) Close() error {
+	return errors.Join(s.splitter.Flush(), s.stdout.Close(), s.stderr.Close())
 }
 
 // wrap wraps the underlying writer with "filters". Order here somewhat

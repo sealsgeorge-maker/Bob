@@ -180,15 +180,45 @@ const (
 	allowListKindGroup allowListKind = "group"
 )
 
-func (c KubernetesConfig) isUserOrGroupAllowed(v string, kind allowListKind, allowedList []string) error {
+// parseID parses a numeric UID/GID string into an int64.
+func parseID(s string) (int64, error) {
+	return strconv.ParseInt(s, 10, 64)
+}
+
+// allowListContainsID reports whether any entry in allowedList parses to the given id.
+// Non-numeric entries are logged as a warning and skipped.
+func allowListContainsID(id int64, kind allowListKind, allowedList []string) bool {
+	for _, entry := range allowedList {
+		entryID, err := parseID(entry)
+		if err != nil {
+			logrus.Warningf("ignoring non-numeric %s allowlist entry %q", kind, entry)
+			continue
+		}
+		if entryID == id {
+			return true
+		}
+	}
+	return false
+}
+
+func (c KubernetesConfig) isUserOrGroupAllowed(idStr string, kind allowListKind, allowedList []string) error {
 	// default image user is allowed.
-	if v == "" {
+	if idStr == "" {
 		return nil
 	}
 
-	// Root requires explicit permission in allowlist, even if allowlist is empty
-	if v == "0" && !slices.Contains(allowedList, "0") {
-		return fmt.Errorf("%s %q is not in the allowed list: %v", kind, v, allowedList)
+	id, err := parseID(idStr)
+	if err != nil {
+		return fmt.Errorf("%s %q is invalid: %w", kind, idStr, err)
+	}
+
+	// Root requires explicit permission in allowlist, even if allowlist is empty.
+	// Compare numerically so that "00", "000", etc. are all treated as UID/GID 0.
+	if id == 0 {
+		if allowListContainsID(0, kind, allowedList) {
+			return nil
+		}
+		return fmt.Errorf("%s %q is not in the allowed list: %v", kind, idStr, allowedList)
 	}
 
 	// if no allowed-users/groups have been specified in the runner config, any non-root user is allowed.
@@ -196,11 +226,10 @@ func (c KubernetesConfig) isUserOrGroupAllowed(v string, kind allowListKind, all
 		return nil
 	}
 
-	if !slices.Contains(allowedList, v) {
-		return fmt.Errorf("%s %q is not in the allowed list: %v", kind, v, allowedList)
+	if allowListContainsID(id, kind, allowedList) {
+		return nil
 	}
-
-	return nil
+	return fmt.Errorf("%s %q is not in the allowed list: %v", kind, idStr, allowedList)
 }
 
 func (c KubernetesConfig) IsUserAllowed(user string) error {
@@ -271,12 +300,14 @@ type DockerConfig struct {
 	ServicesDevices            map[string][]string `toml:"services_devices,omitempty" json:"services_devices,omitempty" long:"services_devices" env:"DOCKER_SERVICES_DEVICES" description:"A toml table/json object with the format key=values. Expose host devices to services based on image name."`
 	DisableCache               bool                `toml:"disable_cache,omitzero" json:"disable_cache" long:"disable-cache" env:"DOCKER_DISABLE_CACHE" description:"Disable all container caching"`
 	Volumes                    []string            `toml:"volumes,omitempty" json:"volumes,omitempty" long:"volumes" env:"DOCKER_VOLUMES" description:"Bind-mount a volume and create it if it doesn't exist prior to mounting. Can be specified multiple times once per mountpoint, e.g. --docker-volumes 'test0:/test0' --docker-volumes 'test1:/test1'"`
+	VolumeKeep                 bool                `toml:"volume_keep,omitzero" json:"volume_keep" long:"volume-keep" env:"DOCKER_VOLUME_KEEP" description:"Do not delete volumes on container removal. Enabling can lead to increase in storage"`
 	VolumeDriver               string              `toml:"volume_driver,omitempty" json:"volume_driver" long:"volume-driver" env:"DOCKER_VOLUME_DRIVER" description:"Volume driver to be used"`
 	VolumeDriverOps            map[string]string   `toml:"volume_driver_ops,omitempty" json:"volume_driver_ops,omitempty" long:"volume-driver-ops" env:"DOCKER_VOLUME_DRIVER_OPS" description:"A toml table/json object with the format key=values. Volume driver ops to be specified"`
 	CacheDir                   string              `toml:"cache_dir,omitempty" json:"cache_dir" long:"cache-dir" env:"DOCKER_CACHE_DIR" description:"Directory where to store caches"`
 	ExtraHosts                 []string            `toml:"extra_hosts,omitempty" json:"extra_hosts,omitempty" long:"extra-hosts" env:"DOCKER_EXTRA_HOSTS" description:"Add a custom host-to-IP mapping"`
 	VolumesFrom                []string            `toml:"volumes_from,omitempty" json:"volumes_from,omitempty" long:"volumes-from" env:"DOCKER_VOLUMES_FROM" description:"A list of volumes to inherit from another container"`
 	NetworkMode                string              `toml:"network_mode,omitempty" json:"network_mode" long:"network-mode" env:"DOCKER_NETWORK_MODE" description:"Add container to a custom network"`
+	PidMode                    string              `toml:"pid_mode,omitempty" json:"pid_mode" long:"pid-mode" env:"DOCKER_PID_MODE" description:"Run the container in a specific PID space"`
 	IpcMode                    string              `toml:"ipcmode,omitempty" json:"ipcmode" long:"ipcmode" env:"DOCKER_IPC_MODE" description:"Select IPC mode for container"`
 	MacAddress                 string              `toml:"mac_address,omitempty" json:"mac_address" long:"mac-address" env:"DOCKER_MAC_ADDRESS" description:"Container MAC address (e.g., 92:d0:c6:0a:29:33)"`
 	Links                      []string            `toml:"links,omitempty" json:"links,omitempty" long:"links" env:"DOCKER_LINKS" description:"Add link to another container"`
@@ -735,6 +766,22 @@ type KubernetesConfig struct {
 	LogsBaseDir                                       string                             `toml:"logs_base_dir,omitempty" json:"logs_base_dir" long:"logs-base-dir" env:"KUBERNETES_LOGS_BASE_DIR" description:"Base directory for the path where build logs are stored. This directory is prepended to the final generated path. For example, <logs_base_dir>/logs-<project_id>-<job_id>."`
 	ScriptsBaseDir                                    string                             `toml:"scripts_base_dir,omitempty" json:"scripts_base_dir" long:"scripts-base-dir" env:"KUBERNETES_SCRIPTS_BASE_DIR" description:"Base directory for the path where build scripts are stored. This directory is prepended to the final generated path. For example, <scripts_base_dir>/scripts-<project_id>-<job_id>."`
 	PrintPodWarningEvents                             *bool                              `toml:"print_pod_warning_events,omitempty" json:"print_pod_warning_events,omitempty" long:"print-pod-warning-events" env:"KUBERNETES_PRINT_POD_WARNING_EVENTS" description:"When enabled, all warning events associated with the pod are retrieved when the job fails. Enabled by default."`
+	PodDisruptionBudget                               *bool                              `toml:"pod_disruption_budget,omitzero" json:"pod_disruption_budget,omitempty" long:"pod-disruption-budget" env:"KUBERNETES_POD_DISRUPTION_BUDGET" description:"When enabled, a PodDisruptionBudget is created for each job pod to prevent eviction during node drains. Disabled by default."`
+	Autoscaler                                        *KubernetesAutoscalerConfig        `toml:"autoscaler,omitempty" json:"autoscaler,omitempty" description:"Autoscaler configuration for pause pods"`
+}
+
+// KubernetesAutoscalerConfig defines autoscaling configuration for pause pods in the Kubernetes executor.
+type KubernetesAutoscalerConfig struct {
+	// MaxPausePods is the maximum number of pause pods that can be created. 0 means unlimited.
+	MaxPausePods int `toml:"max_pause_pods,omitempty" json:"max_pause_pods,omitempty" description:"Maximum number of pause pods to create. 0 means unlimited."`
+	// PausePodImage is the image to use for pause pods. Defaults to registry.k8s.io/pause:3.10.
+	PausePodImage string `toml:"pause_pod_image,omitempty" json:"pause_pod_image,omitempty" description:"Image to use for pause pods. Defaults to registry.k8s.io/pause:3.10."`
+	// PausePodPriorityClassName is the priority class for pause pods. Should be lower than job pods.
+	PausePodPriorityClassName string `toml:"pause_pod_priority_class_name,omitempty" json:"pause_pod_priority_class_name,omitempty" description:"Priority class for pause pods. Should be lower priority than job pods to enable preemption."`
+	// Policy defines the scaling policies for pause pods.
+	Policy []AutoscalerPolicyConfig `toml:"policy,omitempty" json:"policy,omitempty" description:"Scaling policies for pause pods"`
+
+	PausePodImagePullSecrets []string `toml:"pause_pod_image_pull_secrets,omitempty" json:"pause_pod_image_pull_secrets,omitempty" long:"pause-pod-image-pull-secrets" env:"KUBERNETES_AUTOSCALER_PAUSE_POD_IMAGE_PULL_SECRETS" description:"A list of image pull secrets for pause pod images"`
 }
 
 type RequestRetryLimit int
@@ -823,6 +870,7 @@ type KubernetesVolumes struct {
 	Secrets    []KubernetesSecret    `toml:"secret" json:",omitempty" description:"The secret maps which will be mounted"`
 	EmptyDirs  []KubernetesEmptyDir  `toml:"empty_dir" json:",omitempty" description:"The empty dirs which will be mounted"`
 	CSIs       []KubernetesCSI       `toml:"csi" json:",omitempty" description:"The CSI volumes which will be mounted"`
+	NFSVolumes []KubernetesNFS       `toml:"nfs" json:",omitempty" description:"The NSF volumes which will be mounted"`
 }
 
 type KubernetesConfigMap struct {
@@ -859,11 +907,12 @@ type KubernetesSecret struct {
 }
 
 type KubernetesEmptyDir struct {
-	Name      string `toml:"name" json:"name" description:"The name of the volume and EmptyDir to use"`
-	MountPath string `toml:"mount_path" description:"Path where volume should be mounted inside of container"`
-	SubPath   string `toml:"sub_path,omitempty" description:"The sub-path of the volume to mount (defaults to volume root)"`
-	Medium    string `toml:"medium,omitempty" description:"Set to 'Memory' to have a tmpfs"`
-	SizeLimit string `toml:"size_limit,omitempty" description:"Total amount of local storage required."`
+	Name             string  `toml:"name" json:"name" description:"The name of the volume and EmptyDir to use"`
+	MountPath        string  `toml:"mount_path" description:"Path where volume should be mounted inside of container"`
+	SubPath          string  `toml:"sub_path,omitempty" description:"The sub-path of the volume to mount (defaults to volume root)"`
+	Medium           string  `toml:"medium,omitempty" description:"Set to 'Memory' to have a tmpfs"`
+	SizeLimit        string  `toml:"size_limit,omitempty" description:"Total amount of local storage required."`
+	MountPropagation *string `toml:"mount_propagation,omitempty" description:"Mount propagation mode for the volume"`
 }
 
 type KubernetesCSI struct {
@@ -876,13 +925,78 @@ type KubernetesCSI struct {
 	VolumeAttributes map[string]string `toml:"volume_attributes,omitempty" json:",omitempty" description:"Key-value pair mapping for attributes of the CSI volume."`
 }
 
+type KubernetesNFS struct {
+	Name      string `toml:"name" json:"name" description:"The name of the NFS volume and volumeMount to use"`
+	MountPath string `toml:"mount_path" description:"Path where volume should be mounted inside of container"`
+	SubPath   string `toml:"sub_path,omitempty" description:"The sub-path of the volume to mount (defaults to volume root)"`
+	Server    string `toml:"server" description:"The NFS server that should be mounted"`
+	Path      string `toml:"path" description:"The path of the NFS share to mount"`
+	ReadOnly  bool   `toml:"read_only,omitempty" description:"If this volume should be mounted read only"`
+}
+
+func (n *KubernetesNFS) UnmarshalTOML(data any) error {
+	m, ok := data.(map[string]interface{})
+	if !ok {
+		return fmt.Errorf("nfs volume: expected a table, got %T", data)
+	}
+
+	if v, ok := m["name"].(string); ok {
+		n.Name = v
+	}
+	if v, ok := m["mount_path"].(string); ok {
+		n.MountPath = v
+	}
+	if v, ok := m["sub_path"].(string); ok {
+		n.SubPath = v
+	}
+	if v, ok := m["server"].(string); ok {
+		n.Server = v
+	}
+	if v, ok := m["path"].(string); ok {
+		n.Path = v
+	}
+	if v, ok := m["read_only"].(bool); ok {
+		n.ReadOnly = v
+	}
+
+	var missing []string
+	if n.Name == "" {
+		missing = append(missing, "name")
+	}
+	if n.MountPath == "" {
+		missing = append(missing, "mount_path")
+	}
+	if n.Server == "" {
+		missing = append(missing, "server")
+	}
+	if n.Path == "" {
+		missing = append(missing, "path")
+	}
+	if len(missing) > 0 {
+		return fmt.Errorf("nfs volume: missing required fields: %s", strings.Join(missing, ", "))
+	}
+	return nil
+}
+
+type KubernetesSeccompProfile struct {
+	Type             string `toml:"type,omitempty" json:",omitempty" long:"type" env:"@TYPE" description:"The seccomp profile type. Valid values: RuntimeDefault, Localhost, Unconfined"`
+	LocalhostProfile string `toml:"localhost_profile,omitempty" json:",omitempty" long:"localhost-profile" env:"@LOCALHOST_PROFILE" description:"The path to a seccomp profile on the node. Required when type is Localhost"`
+}
+
+type KubernetesAppArmorProfile struct {
+	Type             string `toml:"type,omitempty" json:",omitempty" long:"type" env:"@TYPE" description:"The AppArmor profile type. Valid values: RuntimeDefault, Localhost, Unconfined. Requires Kubernetes >= 1.30"`
+	LocalhostProfile string `toml:"localhost_profile,omitempty" json:",omitempty" long:"localhost-profile" env:"@LOCALHOST_PROFILE" description:"The name of an AppArmor profile on the node. Required when type is Localhost"`
+}
+
 type KubernetesPodSecurityContext struct {
-	FSGroup            *int64  `toml:"fs_group,omitempty" json:",omitempty" long:"fs-group" env:"KUBERNETES_POD_SECURITY_CONTEXT_FS_GROUP" description:"A special supplemental group that applies to all containers in a pod"`
-	RunAsGroup         *int64  `toml:"run_as_group,omitempty" json:",omitempty" long:"run-as-group" env:"KUBERNETES_POD_SECURITY_CONTEXT_RUN_AS_GROUP" description:"The GID to run the entrypoint of the container process"`
-	RunAsNonRoot       *bool   `toml:"run_as_non_root,omitempty" json:",omitempty" long:"run-as-non-root" env:"KUBERNETES_POD_SECURITY_CONTEXT_RUN_AS_NON_ROOT" description:"Indicates that the container must run as a non-root user"`
-	RunAsUser          *int64  `toml:"run_as_user,omitempty" json:",omitempty" long:"run-as-user" env:"KUBERNETES_POD_SECURITY_CONTEXT_RUN_AS_USER" description:"The UID to run the entrypoint of the container process"`
-	SupplementalGroups []int64 `toml:"supplemental_groups,omitempty" json:",omitempty" long:"supplemental-groups" description:"A list of groups applied to the first process run in each container, in addition to the container's primary GID"`
-	SELinuxType        string  `toml:"selinux_type,omitempty" long:"selinux-type" description:"The SELinux type label that applies to all containers in a pod"`
+	FSGroup            *int64                     `toml:"fs_group,omitempty" json:",omitempty" long:"fs-group" env:"KUBERNETES_POD_SECURITY_CONTEXT_FS_GROUP" description:"A special supplemental group that applies to all containers in a pod"`
+	RunAsGroup         *int64                     `toml:"run_as_group,omitempty" json:",omitempty" long:"run-as-group" env:"KUBERNETES_POD_SECURITY_CONTEXT_RUN_AS_GROUP" description:"The GID to run the entrypoint of the container process"`
+	RunAsNonRoot       *bool                      `toml:"run_as_non_root,omitempty" json:",omitempty" long:"run-as-non-root" env:"KUBERNETES_POD_SECURITY_CONTEXT_RUN_AS_NON_ROOT" description:"Indicates that the container must run as a non-root user"`
+	RunAsUser          *int64                     `toml:"run_as_user,omitempty" json:",omitempty" long:"run-as-user" env:"KUBERNETES_POD_SECURITY_CONTEXT_RUN_AS_USER" description:"The UID to run the entrypoint of the container process"`
+	SupplementalGroups []int64                    `toml:"supplemental_groups,omitempty" json:",omitempty" long:"supplemental-groups" description:"A list of groups applied to the first process run in each container, in addition to the container's primary GID"`
+	SELinuxType        string                     `toml:"selinux_type,omitempty" long:"selinux-type" description:"The SELinux type label that applies to all containers in a pod"`
+	SeccompProfile     *KubernetesSeccompProfile  `toml:"seccomp_profile,omitempty" json:",omitempty" namespace:"seccomp_profile" description:"The seccomp profile for all containers in a pod"`
+	AppArmorProfile    *KubernetesAppArmorProfile `toml:"app_armor_profile,omitempty" json:",omitempty" namespace:"app_armor_profile" description:"The AppArmor profile for all containers in a pod. Requires Kubernetes >= 1.30"`
 }
 
 type KubernetesContainerCapabilities struct {
@@ -900,6 +1014,8 @@ type KubernetesContainerSecurityContext struct {
 	AllowPrivilegeEscalation *bool                            `toml:"allow_privilege_escalation" json:",omitempty" long:"allow-privilege-escalation" env:"@ALLOW_PRIVILEGE_ESCALATION" description:"AllowPrivilegeEscalation controls whether a process can gain more privileges than its parent process"`
 	SELinuxType              string                           `toml:"selinux_type,omitempty" long:"selinux-type" description:"The SELinux type label that is associated with the container process"`
 	ProcMount                api.ProcMountType                `toml:"proc_mount,omitempty" long:"proc-mount" env:"@PROC_MOUNT" description:"Denotes the type of proc mount to use for the container. Valid values: default | unmasked. Set to unmasked if this container will be used to build OCI images."`
+	SeccompProfile           *KubernetesSeccompProfile        `toml:"seccomp_profile,omitempty" json:",omitempty" namespace:"seccomp_profile" description:"The seccomp profile for the container"`
+	AppArmorProfile          *KubernetesAppArmorProfile       `toml:"app_armor_profile,omitempty" json:",omitempty" namespace:"app_armor_profile" description:"The AppArmor profile for the container. Requires Kubernetes >= 1.30"`
 }
 
 func (c *KubernetesConfig) getCapabilities(defaultCapDrop []string) *api.Capabilities {
@@ -954,6 +1070,76 @@ func (c *KubernetesContainerSecurityContext) getProcMount() *api.ProcMountType {
 	}
 }
 
+func validateProfileType[T ~string](kind string, typ T, valid []T) bool {
+	if !slices.Contains(valid, typ) {
+		logrus.Errorf("invalid %s profile type value: %s", kind, typ)
+		return false
+	}
+	return true
+}
+
+func requireLocalhostProfile(kind, localhostProfile string) *string {
+	if localhostProfile == "" {
+		logrus.Errorf("%s profile type is Localhost but localhost_profile is not set", kind)
+		return nil
+	}
+	return &localhostProfile
+}
+
+var validSeccompProfileTypes = []api.SeccompProfileType{
+	api.SeccompProfileTypeRuntimeDefault,
+	api.SeccompProfileTypeUnconfined,
+	api.SeccompProfileTypeLocalhost,
+}
+
+var validAppArmorProfileTypes = []api.AppArmorProfileType{
+	api.AppArmorProfileTypeRuntimeDefault,
+	api.AppArmorProfileTypeUnconfined,
+	api.AppArmorProfileTypeLocalhost,
+}
+
+func (p *KubernetesSeccompProfile) toAPI() *api.SeccompProfile {
+	if p == nil || p.Type == "" {
+		return nil
+	}
+
+	typ := api.SeccompProfileType(p.Type)
+	if !validateProfileType("seccomp", typ, validSeccompProfileTypes) {
+		return nil
+	}
+
+	profile := &api.SeccompProfile{Type: typ}
+	if typ == api.SeccompProfileTypeLocalhost {
+		profile.LocalhostProfile = requireLocalhostProfile("seccomp", p.LocalhostProfile)
+		if profile.LocalhostProfile == nil {
+			return nil
+		}
+	}
+
+	return profile
+}
+
+func (p *KubernetesAppArmorProfile) toAPI() *api.AppArmorProfile {
+	if p == nil || p.Type == "" {
+		return nil
+	}
+
+	typ := api.AppArmorProfileType(p.Type)
+	if !validateProfileType("apparmor", typ, validAppArmorProfileTypes) {
+		return nil
+	}
+
+	profile := &api.AppArmorProfile{Type: typ}
+	if typ == api.AppArmorProfileTypeLocalhost {
+		profile.LocalhostProfile = requireLocalhostProfile("apparmor", p.LocalhostProfile)
+		if profile.LocalhostProfile == nil {
+			return nil
+		}
+	}
+
+	return profile
+}
+
 func (c *KubernetesConfig) GetContainerSecurityContext(
 	securityContext KubernetesContainerSecurityContext,
 	defaultCapDrop ...string,
@@ -979,6 +1165,8 @@ func (c *KubernetesConfig) GetContainerSecurityContext(
 		ReadOnlyRootFilesystem: securityContext.ReadOnlyRootFilesystem,
 		ProcMount:              securityContext.getProcMount(),
 		SELinuxOptions:         seLinuxOptions,
+		SeccompProfile:         securityContext.SeccompProfile.toAPI(),
+		AppArmorProfile:        securityContext.AppArmorProfile.toAPI(),
 	}
 }
 
@@ -1153,6 +1341,8 @@ type PodAffinityTerm struct {
 	Namespaces        []string       `toml:"namespaces,omitempty" json:"namespaces,omitempty"`
 	TopologyKey       string         `toml:"topology_key,omitempty" json:"topology_key"`
 	NamespaceSelector *LabelSelector `toml:"namespace_selector,omitempty" json:"namespace_selector,omitempty"`
+	MatchLabelKeys    []string       `toml:"match_label_keys,omitempty" json:"match_label_keys,omitempty"`
+	MismatchLabelKeys []string       `toml:"mismatch_label_keys,omitempty" json:"mismatch_label_keys,omitempty"`
 }
 
 type LabelSelector struct {
@@ -1222,6 +1412,7 @@ func (a ArtifactConfig) GetResponseHeaderTimeout() time.Duration {
 	return *a.ResponseHeaderTimeout
 }
 
+// RunnerSettings contains the configuration fields for a runner worker.
 type RunnerSettings struct {
 	Labels Labels `toml:"labels,omitempty" json:"labels,omitempty" description:"Custom labels for the runner worker. Duplicate keys will override any global defaults in this scope."`
 
@@ -1240,7 +1431,8 @@ type RunnerSettings struct {
 	PreBuildScript  string `toml:"pre_build_script,omitempty" json:"pre_build_script" long:"pre-build-script" env:"RUNNER_PRE_BUILD_SCRIPT" description:"Runner-specific command script executed just before build executes"`
 	PostBuildScript string `toml:"post_build_script,omitempty" json:"post_build_script" long:"post-build-script" env:"RUNNER_POST_BUILD_SCRIPT" description:"Runner-specific command script executed just after build executes"`
 
-	DebugTraceDisabled bool `toml:"debug_trace_disabled,omitempty" json:"debug_trace_disabled" long:"debug-trace-disabled" env:"RUNNER_DEBUG_TRACE_DISABLED" description:"When set to true Runner will disable the possibility of using the CI_DEBUG_TRACE feature"`
+	PrepareTimeout     *time.Duration `toml:"prepare_timeout,omitempty" json:"prepare_timeout,omitempty" long:"prepare-timeout" env:"RUNNER_PREPARE_TIMEOUT" description:"Timeout for the prepare stage of a job. Accepts duration strings like \"30s\" and \"1h30m\". If unset, zero, or greater than the job timeout, defaults to the job timeout."`
+	DebugTraceDisabled bool           `toml:"debug_trace_disabled,omitempty" json:"debug_trace_disabled" long:"debug-trace-disabled" env:"RUNNER_DEBUG_TRACE_DISABLED" description:"When set to true Runner will disable the possibility of using the CI_DEBUG_TRACE feature"`
 
 	SafeDirectoryCheckout *bool `toml:"safe_directory_checkout,omitempty" json:"safe_directory_checkout,omitempty" long:"safe-directory-checkout" env:"RUNNER_SAFE_DIRECTORY_CHECKOUT" description:"When set to true, Git global configuration will get a safe.directory directive pointing the job's working directory'"`
 	CleanGitConfig        *bool `toml:"clean_git_config,omitempty" json:"clean_git_config,omitempty" long:"clean-git-config" env:"RUNNER_CLEAN_GIT_CONFIG" description:"Clean git configuration before and after the build. Defaults to true, except the shell executor is used or the git strategy is \"none\""`
@@ -1284,6 +1476,8 @@ type RunnerSettings struct {
 	labels Labels
 }
 
+// RunnerConfig is the complete runtime representation of a runner worker,
+// loaded from one [[runners]] entry in config.toml.
 type RunnerConfig struct {
 	Name                string `toml:"name" json:"name" short:"name" long:"description" env:"RUNNER_NAME" description:"Runner name"`
 	Limit               int    `toml:"limit,omitzero" json:"limit" long:"limit" env:"RUNNER_LIMIT" description:"Maximum number of builds processed by this runner"`
@@ -1648,7 +1842,9 @@ func (c *KubernetesConfig) GetPodSecurityContext() *api.PodSecurityContext {
 		podSecurityContext.RunAsNonRoot == nil &&
 		podSecurityContext.RunAsUser == nil &&
 		len(podSecurityContext.SupplementalGroups) == 0 &&
-		podSecurityContext.SELinuxType == "" {
+		podSecurityContext.SELinuxType == "" &&
+		podSecurityContext.SeccompProfile == nil &&
+		podSecurityContext.AppArmorProfile == nil {
 		return nil
 	}
 
@@ -1664,6 +1860,8 @@ func (c *KubernetesConfig) GetPodSecurityContext() *api.PodSecurityContext {
 		RunAsUser:          podSecurityContext.RunAsUser,
 		SupplementalGroups: podSecurityContext.SupplementalGroups,
 		SELinuxOptions:     seLinuxOptions,
+		SeccompProfile:     podSecurityContext.SeccompProfile.toAPI(),
+		AppArmorProfile:    podSecurityContext.AppArmorProfile.toAPI(),
 	}
 }
 
@@ -1804,6 +2002,8 @@ func (c *PodAffinityTerm) GetPodAffinityTerm() api.PodAffinityTerm {
 		Namespaces:        c.Namespaces,
 		TopologyKey:       c.TopologyKey,
 		NamespaceSelector: c.GetNamespaceSelector(),
+		MatchLabelKeys:    c.MatchLabelKeys,
+		MismatchLabelKeys: c.MismatchLabelKeys,
 	}
 }
 
@@ -1890,6 +2090,14 @@ func (c *KubernetesConfig) GetPrintPodWarningEvents() bool {
 	}
 
 	return *c.PrintPodWarningEvents
+}
+
+func (c *KubernetesConfig) GetPodDisruptionBudget() bool {
+	if c.PodDisruptionBudget == nil {
+		return false
+	}
+
+	return *c.PodDisruptionBudget
 }
 
 func (c *DockerMachine) GetIdleCount() int {
