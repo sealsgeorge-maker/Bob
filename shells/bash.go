@@ -72,9 +72,18 @@ trap runner_script_trap EXIT
 `
 
 	// When the job is cancelled through the UI, GitLab Runner sends SIGTERM to
-	// all PIDs related to the stage script.
-	// On Bash version 4, the procession termination dumps the executed script in the job logs.
-	// To prevent this behaviour the TERM signals are trapped and cause the script to exit 1.
+	// all PIDs related to the stage script. On Bash 4 (RHEL/glibc builds), the
+	// terminated process's pipeline status notification includes the failed
+	// pipeline's text — which, for the runner's generated scripts, is the entire
+	// eval'd job script body with all variables expanded. That leaks secrets to
+	// the job log (gitlab-org/gitlab-runner#37952, #39005).
+	//
+	// To suppress that notification this trap is installed in BOTH the outer
+	// shell (so it covers stages where the eval subshell is reached) AND inside
+	// the eval-subshell itself (so it covers the race window in which the outer
+	// trap is not yet in effect). When SIGTERM arrives, the trap runs `exit 1`,
+	// causing a clean exit — bash 4 only prints the pipeline-status dump for
+	// children killed by an *un-trapped* signal.
 	bashExitOnScriptTerminationSignal = `trap exit 1 TERM`
 
 	bashJSONInitializationScript = `start_json="{\"script\": \"$0\"}"
@@ -94,7 +103,7 @@ type BashWriter struct {
 	indent        int
 
 	checkForErrors                   bool
-	useNewEval                       bool
+	useLegacyBashEval                bool
 	usePosixEscape                   bool
 	useJSONInitializationTermination bool
 
@@ -103,11 +112,11 @@ type BashWriter struct {
 
 func NewBashWriter(build *common.Build, shell string) *BashWriter {
 	return &BashWriter{
-		TemporaryPath:  build.TmpProjectDir(),
-		Shell:          shell,
-		checkForErrors: build.IsFeatureFlagOn(featureflags.EnableBashExitCodeCheck),
-		useNewEval:     build.IsFeatureFlagOn(featureflags.UseNewEvalStrategy),
-		usePosixEscape: build.IsFeatureFlagOn(featureflags.PosixlyCorrectEscapes),
+		TemporaryPath:     build.TmpProjectDir(),
+		Shell:             shell,
+		checkForErrors:    build.IsFeatureFlagOn(featureflags.EnableBashExitCodeCheck),
+		useLegacyBashEval: build.IsFeatureFlagOn(featureflags.UseLegacyBashEval),
+		usePosixEscape:    build.IsFeatureFlagOn(featureflags.PosixlyCorrectEscapes),
 		// useJSONInitializationTermination is only used for kubernetes executor when
 		// the feature flag FF_USE_LEGACY_KUBERNETES_EXECUTION_STRATEGY is set to false
 		useJSONInitializationTermination: build.Runner.Executor == common.ExecutorKubernetes &&
@@ -407,10 +416,32 @@ func (b *BashWriter) Finish(trace bool) string {
 	buf.WriteString(`case "$(set -o)" in *"pipefail"*) set -o pipefail;; esac; set -o errexit` + "\n")
 	buf.WriteString("set +o noclobber\n")
 
-	if b.useNewEval {
-		buf.WriteString(": | (eval " + b.escape(b.String()) + ")\n")
-	} else {
+	// Run the user script in an explicit subshell with stdin closed. The
+	// previous form was `: | eval ...` (or `: | (eval ...)` under a feature
+	// flag) which used the pipeline only to close stdin. Two problems with
+	// that:
+	//   1. Bash 4 (glibc) prints the failed-pipeline status text on stderr
+	//      when a pipeline component is killed by an un-trapped signal, and
+	//      that text includes the eval'd body — leaking secrets on
+	//      cancellation.
+	//   2. `< /dev/null` closes stdin just as effectively without creating a
+	//      pipeline whose dying-component dump format is the leak vector.
+	//
+	// The TERM trap is re-installed inside this subshell because traps reset
+	// to defaults across the subshell boundary. With the trap in place,
+	// SIGTERM causes the subshell to exit cleanly with code 1 rather than
+	// being killed by the signal — and bash will not print the dump for a
+	// cleanly-exited child. This closes the race window in which the outer
+	// shell's TERM trap is not yet effective when the runner's cancellation
+	// kill loop hits.
+	//
+	// FF_USE_LEGACY_BASH_EVAL is an escape hatch that restores the prior
+	// `: | eval '...'` form, in case the new form causes unforeseen issues
+	// in environments we have not tested.
+	if b.useLegacyBashEval {
 		buf.WriteString(": | eval " + b.escape(b.String()) + "\n")
+	} else {
+		buf.WriteString("(" + bashExitOnScriptTerminationSignal + "; eval " + b.escape(b.String()) + ") < /dev/null\n")
 	}
 
 	buf.WriteString("exit 0\n")
