@@ -998,6 +998,21 @@ func (s *executor) stageCancellationScript(stage string) string {
 	}
 }
 
+func (s *executor) ensureSuspendResources(ctx context.Context) error {
+	if !s.isSuspendableJob() {
+		return nil
+	}
+	if !s.isResume {
+		if err := s.ensureSuspendRootfsPVC(ctx); err != nil {
+			return fmt.Errorf("creating suspend PVC: %w", err)
+		}
+	}
+	if err := s.createOverlayConfigMap(ctx); err != nil {
+		return fmt.Errorf("creating overlay ConfigMap: %w", err)
+	}
+	return nil
+}
+
 func (s *executor) ensurePodsConfigured(ctx context.Context) error {
 	if s.pod != nil {
 		return nil
@@ -1011,16 +1026,8 @@ func (s *executor) ensurePodsConfigured(ctx context.Context) error {
 		return fmt.Errorf("setting up credentials: %w", err)
 	}
 
-	if s.isSuspendableJob() && !s.isResume {
-		if err := s.ensureSuspendRootfsPVC(ctx); err != nil {
-			return fmt.Errorf("creating suspend PVC: %w", err)
-		}
-	}
-
-	if s.isSuspendableJob() {
-		if err := s.createOverlayConfigMap(ctx); err != nil {
-			return fmt.Errorf("creating overlay ConfigMap: %w", err)
-		}
+	if err := s.ensureSuspendResources(ctx); err != nil {
+		return err
 	}
 
 	initContainers, err := s.buildInitContainers()
@@ -1525,18 +1532,23 @@ func (s *executor) cleanupResources() {
 	}
 }
 
-func (s *executor) buildContainer(opts containerBuildOpts) (api.Container, error) {
-	var envVars []spec.Variable
-
+func (s *executor) buildContainerEnvVars(opts containerBuildOpts) []spec.Variable {
 	if opts.isServiceContainer {
-		envVars = s.getServiceVariables(opts.imageDefinition)
-	} else if opts.name == buildContainerName {
-		envVars = s.Build.GetAllVariables().PublicOrInternal()
-		if s.isSuspendableJob() {
-			// Injected for image drift detection.
-			envVars = append(envVars, spec.Variable{Key: "SUSPEND_IMAGE_TAG", Value: opts.image})
-		}
+		return s.getServiceVariables(opts.imageDefinition)
 	}
+	if opts.name != buildContainerName {
+		return nil
+	}
+	envVars := s.Build.GetAllVariables().PublicOrInternal()
+	if s.isSuspendableJob() {
+		// Injected for image drift detection.
+		envVars = append(envVars, spec.Variable{Key: "SUSPEND_IMAGE_TAG", Value: opts.image})
+	}
+	return envVars
+}
+
+func (s *executor) buildContainer(opts containerBuildOpts) (api.Container, error) {
+	envVars := s.buildContainerEnvVars(opts)
 
 	err := s.verifyAllowedImages(opts)
 	if err != nil {

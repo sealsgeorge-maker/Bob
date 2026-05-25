@@ -465,7 +465,6 @@ func newTestExecutorForResume(t *testing.T) *executor {
 	return e
 }
 
-
 func TestPrepareResume_MalformedEnvKey_Error(t *testing.T) {
 	e := newTestExecutorForResume(t)
 
