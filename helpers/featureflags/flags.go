@@ -16,6 +16,7 @@ const (
 	EnableBashExitCodeCheck              string = "FF_ENABLE_BASH_EXIT_CODE_CHECK"
 	UseWindowsLegacyProcessStrategy      string = "FF_USE_WINDOWS_LEGACY_PROCESS_STRATEGY"
 	UseNewEvalStrategy                   string = "FF_USE_NEW_BASH_EVAL_STRATEGY"
+	UseLegacyBashEval                    string = "FF_USE_LEGACY_BASH_EVAL"
 	UsePowershellPathResolver            string = "FF_USE_POWERSHELL_PATH_RESOLVER"
 	UseDynamicTraceForceSendInterval     string = "FF_USE_DYNAMIC_TRACE_FORCE_SEND_INTERVAL"
 	ScriptSections                       string = "FF_SCRIPT_SECTIONS"
@@ -159,10 +160,23 @@ var flags = []FeatureFlag{
 	{
 		Name:            UseNewEvalStrategy,
 		DefaultValue:    false,
+		Deprecated:      true,
+		ToBeRemovedWith: "",
+		Description: "No-op. Superseded by `FF_USE_LEGACY_BASH_EVAL`: the Bash `eval` call is always run in a " +
+			"trapped subshell now (see " +
+			"[gitlab-org/gitlab-runner#39005](https://gitlab.com/gitlab-org/gitlab-runner/-/issues/39005)). " +
+			"This flag has no effect and will be removed in a future release.",
+	},
+	{
+		Name:            UseLegacyBashEval,
+		DefaultValue:    false,
 		Deprecated:      false,
 		ToBeRemovedWith: "",
-		Description: "When set to `true`, the Bash `eval` call is executed in a subshell to help with proper exit " +
-			"code detection of the script executed.",
+		Description: "When set to `true`, the Bash `eval` call is run via the legacy `: | eval '...'` pipeline " +
+			"instead of the trapped subshell introduced to suppress the Bash 4 pipeline-status leak on job " +
+			"cancellation (see " +
+			"[gitlab-org/gitlab-runner#39005](https://gitlab.com/gitlab-org/gitlab-runner/-/issues/39005)). " +
+			"Provided as an escape hatch in case the new form causes unforeseen issues.",
 	},
 	{
 		Name:            UsePowershellPathResolver,
