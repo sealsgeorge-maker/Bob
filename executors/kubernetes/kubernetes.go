@@ -2037,7 +2037,8 @@ func (s *executor) isDefaultBuildsDirVolumeRequired() bool {
 	}
 
 	if s.isSuspendableJob() {
-		s.requireDefaultBuildsDirVolume = new(false)
+		f := false
+		s.requireDefaultBuildsDirVolume = &f
 		return false
 	}
 
