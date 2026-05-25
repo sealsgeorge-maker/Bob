@@ -363,9 +363,6 @@ type serviceCreateResponse struct {
 	err     error
 }
 
-// prepareConnections sets up all build-level configuration and establishes the
-// Kubernetes client connection. It must be called before prepareResume or
-// prepareInfrastructure.
 func (s *executor) prepareConnections(options common.ExecutorPrepareOptions) error {
 	s.AbstractExecutor.PrepareConfiguration(options)
 
@@ -401,9 +398,6 @@ func (s *executor) prepareConnections(options common.ExecutorPrepareOptions) err
 	return nil
 }
 
-// prepareInfrastructure sets up the helper image, pull manager, build shell,
-// pod watcher, and waits for services. It must be called after prepareConnections
-// and prepareResume.
 func (s *executor) prepareInfrastructure(ctx context.Context) error {
 	if s.Config.Kubernetes.NamespacePerJob && s.isSuspendableJob() {
 		return errors.New(
