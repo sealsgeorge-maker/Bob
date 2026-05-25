@@ -38,18 +38,14 @@ const (
 	suspendPVCDefaultSize = "20Gi"
 )
 
-// generateSuspendPVCName returns a unique PVC name for the rootfs suspend volume.
 func generateSuspendPVCName() string {
 	return "gl-runner-env-" + uuid.NewString()[:8]
 }
 
-// overlayConfigMapName returns the ConfigMap name used for the overlay init script.
 func (s *executor) overlayConfigMapName() string {
 	return "gl-runner-overlay-" + strconv.FormatInt(s.Build.ID, 10)
 }
 
-// isSuspendableJob reports whether this job should participate in suspend/resume.
-// It checks the feature flag and whether any suspend option is configured.
 func (s *executor) isSuspendableJob() bool {
 	if s.Build == nil {
 		return false
@@ -61,8 +57,6 @@ func (s *executor) isSuspendableJob() bool {
 	return opts.SuspendOnSuccess || opts.SuspendOnFailure || opts.EnvironmentKey != ""
 }
 
-// parseSuspendPVCSize parses the configured PVC size, applying the default of "20Gi"
-// when the configured value is empty.
 func (s *executor) parseSuspendPVCSize() (resource.Quantity, error) {
 	size := s.Config.Kubernetes.SuspendPVCSize
 	if size == "" {
@@ -75,13 +69,6 @@ func (s *executor) parseSuspendPVCSize() (resource.Quantity, error) {
 	return qty, nil
 }
 
-// ensureSuspendRootfsPVC creates the single suspend PVC and sets s.suspendRootfsPVCName.
-// This PVC serves a dual purpose: the full volume is mounted at /persist as the
-// overlayfs upper layer, and a builds/ subPath is mounted at /builds in both the
-// build and helper containers.
-// The PVC uses ReadWriteOnce, carries the build-ID label, has no OwnerReference,
-// and respects SuspendPVCStorageClass (nil StorageClassName when empty, meaning
-// the cluster default is used).
 func (s *executor) ensureSuspendRootfsPVC(ctx context.Context) error {
 	return s.ensureSuspendPVC(ctx, generateSuspendPVCName, &s.suspendRootfsPVCName, "rootfs")
 }
@@ -134,9 +121,6 @@ func (s *executor) buildSuspendPVC(name string, storageQty resource.Quantity) *a
 	return pvc
 }
 
-// deleteSuspendRootfsPVC deletes the rootfs overlay PVC. It is a no-op when
-// suspendRootfsPVCName is empty. A 404 response is treated as success because
-// the PVC is already gone. Other errors are logged as warnings.
 func (s *executor) deleteSuspendRootfsPVC(ctx context.Context) {
 	if s.suspendRootfsPVCName == "" {
 		return
@@ -262,10 +246,6 @@ func (s *executor) createOverlayConfigMap(ctx context.Context) error {
 	return nil
 }
 
-// deleteOverlayConfigMap deletes the overlay entrypoint ConfigMap. A 404
-// response is treated as success because the ConfigMap is already gone. Other
-// errors are logged as warnings and not propagated so that a failed delete does
-// not block job cleanup.
 func (s *executor) deleteOverlayConfigMap(ctx context.Context) {
 	if s.Build == nil || s.kubeClient == nil || s.configurationOverwrites == nil {
 		return
@@ -283,6 +263,7 @@ func (s *executor) deleteOverlayConfigMap(ctx context.Context) {
 //     layer at /persist, and via subPath at /builds).
 //  2. ConfigMap volume  — carries the overlay entrypoint script (mode 0755).
 func (s *executor) suspendVolumes() []api.Volume {
+	cmMode := int32(0o755)
 	return []api.Volume{
 		{
 			Name: suspendPVCVolName,
@@ -299,19 +280,13 @@ func (s *executor) suspendVolumes() []api.Volume {
 					LocalObjectReference: api.LocalObjectReference{
 						Name: s.overlayConfigMapName(),
 					},
-					DefaultMode: new(int32(0o755)),
+					DefaultMode: &cmMode,
 				},
 			},
 		},
 	}
 }
 
-// suspendBuildContainerVolumeMounts returns the volume mounts for the BUILD container.
-// It mounts:
-//   - the single PVC at /persist (for overlayfs upper layer)
-//   - the ConfigMap at /runner-overlay-init (for the entrypoint script)
-//   - the single PVC at /builds with subPath "builds" (single-PVC strategy: the
-//     kubelet auto-creates the builds/ subdirectory on the PVC)
 func (s *executor) suspendBuildContainerVolumeMounts() []api.VolumeMount {
 	return []api.VolumeMount{
 		{Name: suspendPVCVolName, MountPath: suspendPVCMountPath},
@@ -320,9 +295,6 @@ func (s *executor) suspendBuildContainerVolumeMounts() []api.VolumeMount {
 	}
 }
 
-// suspendHelperContainerVolumeMounts returns the volume mounts for the HELPER container.
-// The helper only needs access to /builds to operate on build artifacts.
-// It uses the same single PVC as the build container, scoped to the builds/ subPath.
 func (s *executor) suspendHelperContainerVolumeMounts() []api.VolumeMount {
 	return []api.VolumeMount{
 		{Name: suspendPVCVolName, MountPath: suspendBuildsVolumeMount, SubPath: suspendBuildsSubPath},
