@@ -71,10 +71,18 @@ done
 trap runner_script_trap EXIT
 `
 
-	// When the job is cancelled through the UI, GitLab Runner sends SIGTERM to
-	// all PIDs related to the stage script.
-	// On Bash version 4, the procession termination dumps the executed script in the job logs.
-	// To prevent this behaviour the TERM signals are trapped and cause the script to exit 1.
+	// On Bash 4 (RHEL/glibc builds), when a pipeline component is killed by
+	// an un-trapped signal, the shell prints a job-status notification on
+	// stderr that contains the failed pipeline's text. With this trap in
+	// place, SIGTERM causes a clean `exit 1` instead, and the shell does
+	// not print the notification. See
+	// https://gitlab.com/gitlab-org/gitlab-runner/-/issues/39005.
+	//
+	// The trap is installed in both the outer shell and (separately) inside
+	// the eval-subshell that runs the user script — traps reset to defaults
+	// across the subshell boundary, so the outer trap does not protect the
+	// subshell that actually receives SIGTERM from the runner's cancellation
+	// kill loop.
 	bashExitOnScriptTerminationSignal = `trap exit 1 TERM`
 
 	bashJSONInitializationScript = `start_json="{\"script\": \"$0\"}"
@@ -94,7 +102,7 @@ type BashWriter struct {
 	indent        int
 
 	checkForErrors                   bool
-	useNewEval                       bool
+	useLegacyBashEval                bool
 	usePosixEscape                   bool
 	useJSONInitializationTermination bool
 
@@ -103,11 +111,11 @@ type BashWriter struct {
 
 func NewBashWriter(build *common.Build, shell string) *BashWriter {
 	return &BashWriter{
-		TemporaryPath:  build.TmpProjectDir(),
-		Shell:          shell,
-		checkForErrors: build.IsFeatureFlagOn(featureflags.EnableBashExitCodeCheck),
-		useNewEval:     build.IsFeatureFlagOn(featureflags.UseNewEvalStrategy),
-		usePosixEscape: build.IsFeatureFlagOn(featureflags.PosixlyCorrectEscapes),
+		TemporaryPath:     build.TmpProjectDir(),
+		Shell:             shell,
+		checkForErrors:    build.IsFeatureFlagOn(featureflags.EnableBashExitCodeCheck),
+		useLegacyBashEval: build.IsFeatureFlagOn(featureflags.UseLegacyBashEval),
+		usePosixEscape:    build.IsFeatureFlagOn(featureflags.PosixlyCorrectEscapes),
 		// useJSONInitializationTermination is only used for kubernetes executor when
 		// the feature flag FF_USE_LEGACY_KUBERNETES_EXECUTION_STRATEGY is set to false
 		useJSONInitializationTermination: build.Runner.Executor == common.ExecutorKubernetes &&
@@ -407,10 +415,17 @@ func (b *BashWriter) Finish(trace bool) string {
 	buf.WriteString(`case "$(set -o)" in *"pipefail"*) set -o pipefail;; esac; set -o errexit` + "\n")
 	buf.WriteString("set +o noclobber\n")
 
-	if b.useNewEval {
-		buf.WriteString(": | (eval " + b.escape(b.String()) + ")\n")
-	} else {
+	// Run the user script in an explicit subshell with stdin closed via
+	// `< /dev/null`. The TERM trap is re-installed inside this subshell so
+	// that SIGTERM causes a clean exit instead of a signal-induced death —
+	// see the comment on bashExitOnScriptTerminationSignal for details.
+	//
+	// FF_USE_LEGACY_BASH_EVAL restores the prior `: | eval '...'` pipeline
+	// form as an escape hatch for environments where the new form misbehaves.
+	if b.useLegacyBashEval {
 		buf.WriteString(": | eval " + b.escape(b.String()) + "\n")
+	} else {
+		buf.WriteString("(" + bashExitOnScriptTerminationSignal + "; eval " + b.escape(b.String()) + ") < /dev/null\n")
 	}
 
 	buf.WriteString("exit 0\n")
