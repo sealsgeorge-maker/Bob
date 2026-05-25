@@ -159,10 +159,11 @@ var flags = []FeatureFlag{
 	{
 		Name:            UseNewEvalStrategy,
 		DefaultValue:    false,
-		Deprecated:      false,
+		Deprecated:      true,
 		ToBeRemovedWith: "",
-		Description: "When set to `true`, the Bash `eval` call is executed in a subshell to help with proper exit " +
-			"code detection of the script executed.",
+		Description: "No-op: the Bash `eval` call is always executed in a subshell now (see " +
+			"[gitlab-org/gitlab-runner#39005](https://gitlab.com/gitlab-org/gitlab-runner/-/issues/39005)). " +
+			"This flag has no effect and will be removed in a future release.",
 	},
 	{
 		Name:            UsePowershellPathResolver,
