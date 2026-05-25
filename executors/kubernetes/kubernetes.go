@@ -266,14 +266,15 @@ func (kOpts kubernetesOptions) getSortedServiceNames() []string {
 }
 
 type containerBuildOpts struct {
-	name               string
-	image              string
-	imageDefinition    spec.Image
-	isServiceContainer bool
-	requests           api.ResourceList
-	limits             api.ResourceList
-	securityContext    *api.SecurityContext
-	command            []string
+	name                   string
+	image                  string
+	imageDefinition        spec.Image
+	isServiceContainer     bool
+	requests               api.ResourceList
+	limits                 api.ResourceList
+	securityContext        *api.SecurityContext
+	command                []string
+	additionalVolumeMounts []api.VolumeMount
 }
 
 type podConfigPrepareOpts struct {
@@ -327,6 +328,10 @@ type executor struct {
 	newPodWatcher func(podWatcherConfig) podWatcher
 
 	podEventState *podEventState
+
+	suspendRootfsPVCName string
+	suspended            bool
+	isResume             bool
 }
 
 type podEventState struct {
@@ -358,16 +363,16 @@ type serviceCreateResponse struct {
 	err     error
 }
 
-func (s *executor) Prepare(options common.ExecutorPrepareOptions) (err error) {
+func (s *executor) prepareConnections(options common.ExecutorPrepareOptions) error {
 	s.AbstractExecutor.PrepareConfiguration(options)
 
-	if err = s.prepareOverwrites(options.Build.GetAllVariables()); err != nil {
+	if err := s.prepareOverwrites(options.Build.GetAllVariables()); err != nil {
 		return fmt.Errorf("couldn't prepare overwrites: %w", err)
 	}
 
 	s.prepareOptions(options.Build)
 
-	if err = s.prepareServiceOverwrites(s.options.Services); err != nil {
+	if err := s.prepareServiceOverwrites(s.options.Services); err != nil {
 		return fmt.Errorf("couldn't prepare explicit service overwrites: %w", err)
 	}
 
@@ -375,10 +380,11 @@ func (s *executor) Prepare(options common.ExecutorPrepareOptions) (err error) {
 	// for static build dir when isolated volume is in use.
 	s.SharedBuildsDir = s.isSharedBuildsDirRequired()
 
-	if err = s.checkDefaults(); err != nil {
+	if err := s.checkDefaults(); err != nil {
 		return fmt.Errorf("check defaults error: %w", err)
 	}
 
+	var err error
 	s.kubeConfig, err = s.getKubeConfig(s.Config.Kubernetes, s.configurationOverwrites)
 	if err != nil {
 		return fmt.Errorf("getting Kubernetes config: %w", err)
@@ -389,6 +395,17 @@ func (s *executor) Prepare(options common.ExecutorPrepareOptions) (err error) {
 		return fmt.Errorf("connecting to Kubernetes: %w", err)
 	}
 
+	return nil
+}
+
+func (s *executor) prepareInfrastructure(ctx context.Context) error {
+	if s.Config.Kubernetes.NamespacePerJob && s.isSuspendableJob() {
+		return errors.New(
+			"suspend/resume is incompatible with namespace_per_job: " +
+				"the per-job namespace is deleted on Cleanup() which destroys the suspend PVCs")
+	}
+
+	var err error
 	s.helperImageInfo, err = s.prepareHelperImage()
 	if err != nil {
 		return fmt.Errorf("prepare helper image: %w", err)
@@ -427,7 +444,7 @@ func (s *executor) Prepare(options common.ExecutorPrepareOptions) (err error) {
 	}
 
 	s.podWatcher = s.newPodWatcher(podWatcherConfig{
-		ctx:             options.Context,
+		ctx:             ctx,
 		logger:          &s.BuildLogger,
 		kubeClient:      s.kubeClient,
 		featureChecker:  s.featureChecker,
@@ -440,7 +457,17 @@ func (s *executor) Prepare(options common.ExecutorPrepareOptions) (err error) {
 		return fmt.Errorf("starting pod watcher: %w", err)
 	}
 
-	return s.waitForServices(options.Context)
+	return s.waitForServices(ctx)
+}
+
+func (s *executor) Prepare(options common.ExecutorPrepareOptions) error {
+	if err := s.prepareConnections(options); err != nil {
+		return err
+	}
+	if err := s.prepareResume(options); err != nil {
+		return err
+	}
+	return s.prepareInfrastructure(options.Context)
 }
 
 func (s *executor) preparePullManager() (pull.Manager, error) {
@@ -984,6 +1011,12 @@ func (s *executor) ensurePodsConfigured(ctx context.Context) error {
 		return fmt.Errorf("setting up credentials: %w", err)
 	}
 
+	if s.isSuspendableJob() {
+		if err := s.ensureSuspendResources(ctx); err != nil {
+			return err
+		}
+	}
+
 	initContainers, err := s.buildInitContainers()
 	if err != nil {
 		return err
@@ -1418,7 +1451,22 @@ func (s *executor) Cleanup() {
 		s.eventsStream.Stop()
 	}
 
-	s.cleanupResources()
+	ctx, cancel := context.WithTimeout(
+		context.Background(), s.Config.Kubernetes.GetCleanupResourcesTimeout())
+	defer cancel()
+
+	if s.suspended {
+		s.BuildLogger.Infoln("Job environment suspended; retaining PVC",
+			s.suspendRootfsPVCName)
+	} else {
+		s.cleanupResources()
+		if s.suspendRootfsPVCName != "" {
+			s.deleteSuspendRootfsPVC(ctx)
+		}
+	}
+
+	s.deleteOverlayConfigMap(ctx)
+
 	closeKubeClient(s.kubeClient)
 	s.AbstractExecutor.Cleanup()
 }
@@ -1524,7 +1572,7 @@ func (s *executor) buildContainer(opts containerBuildOpts) (api.Container, error
 		Env:             buildVariables(envVars),
 		Resources:       api.ResourceRequirements{Limits: opts.limits, Requests: opts.requests},
 		Ports:           containerPorts,
-		VolumeMounts:    s.getVolumeMounts(),
+		VolumeMounts:    append(s.getVolumeMounts(), opts.additionalVolumeMounts...),
 		SecurityContext: opts.securityContext,
 		Lifecycle:       s.prepareLifecycleHooks(),
 		Stdin:           true,
@@ -1785,6 +1833,10 @@ func (s *executor) getVolumes() []api.Volume {
 			},
 		})
 
+	if s.isSuspendableJob() {
+		volumes = append(volumes, s.suspendVolumes()...)
+	}
+
 	return volumes
 }
 
@@ -1972,6 +2024,12 @@ func (s *executor) getVolumesForNFSs() []api.Volume {
 func (s *executor) isDefaultBuildsDirVolumeRequired() bool {
 	if s.requireDefaultBuildsDirVolume != nil {
 		return *s.requireDefaultBuildsDirVolume
+	}
+
+	if s.isSuspendableJob() {
+		f := false
+		s.requireDefaultBuildsDirVolume = &f
+		return false
 	}
 
 	required := true
@@ -2481,6 +2539,14 @@ func (s *executor) createBuildAndHelperContainers() (api.Container, api.Containe
 		return api.Container{}, api.Container{}, err
 	}
 
+	var buildContainerArgs []string
+	var additionalBuildMounts []api.VolumeMount
+	if s.isSuspendableJob() {
+		buildContainerArgs = buildCmd
+		buildCmd = []string{"/bin/sh", overlayScriptPath}
+		additionalBuildMounts = s.suspendBuildContainerVolumeMounts()
+	}
+
 	kubernetesOptions := s.options.Image.ExecutorOptions.Kubernetes.Expand(s.Build.GetAllVariables())
 	securityContext := s.getSecurityContextWithUIDGID(
 		string(kubernetesOptions.User),
@@ -2489,16 +2555,24 @@ func (s *executor) createBuildAndHelperContainers() (api.Container, api.Containe
 	)
 
 	buildContainer, err := s.buildContainer(containerBuildOpts{
-		name:            buildContainerName,
-		image:           s.options.Image.Name,
-		imageDefinition: s.options.Image,
-		requests:        s.configurationOverwrites.buildRequests,
-		limits:          s.configurationOverwrites.buildLimits,
-		securityContext: securityContext,
-		command:         buildCmd,
+		name:                   buildContainerName,
+		image:                  s.options.Image.Name,
+		imageDefinition:        s.options.Image,
+		requests:               s.configurationOverwrites.buildRequests,
+		limits:                 s.configurationOverwrites.buildLimits,
+		securityContext:        securityContext,
+		command:                buildCmd,
+		additionalVolumeMounts: additionalBuildMounts,
 	})
 	if err != nil {
 		return api.Container{}, api.Container{}, fmt.Errorf("building build container: %w", err)
+	}
+
+	if s.isSuspendableJob() {
+		buildContainer.Command = buildCmd
+		buildContainer.Args = buildContainerArgs
+		buildContainer.Env = append(buildContainer.Env,
+			buildVariables([]spec.Variable{{Key: "SUSPEND_IMAGE_TAG", Value: s.options.Image.Name}})...)
 	}
 
 	helperCmd, err := s.getContainerCommand(helperContainerName)
@@ -2511,13 +2585,19 @@ func (s *executor) createBuildAndHelperContainers() (api.Container, api.Containe
 		s.Config.Kubernetes.HelperContainerSecurityContext,
 	)
 
+	var additionalHelperMounts []api.VolumeMount
+	if s.isSuspendableJob() {
+		additionalHelperMounts = s.suspendHelperContainerVolumeMounts()
+	}
+
 	helperContainer, err := s.buildContainer(containerBuildOpts{
-		name:            helperContainerName,
-		image:           s.getHelperImage(),
-		requests:        s.configurationOverwrites.helperRequests,
-		limits:          s.configurationOverwrites.helperLimits,
-		securityContext: helperSecurityContext,
-		command:         helperCmd,
+		name:                   helperContainerName,
+		image:                  s.getHelperImage(),
+		requests:               s.configurationOverwrites.helperRequests,
+		limits:                 s.configurationOverwrites.helperLimits,
+		securityContext:        helperSecurityContext,
+		command:                helperCmd,
+		additionalVolumeMounts: additionalHelperMounts,
 	})
 	if err != nil {
 		return api.Container{}, api.Container{}, fmt.Errorf("building helper container: %w", err)
