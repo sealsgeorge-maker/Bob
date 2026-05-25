@@ -275,6 +275,7 @@ type containerBuildOpts struct {
 	securityContext        *api.SecurityContext
 	command                []string
 	additionalVolumeMounts []api.VolumeMount
+	additionalEnvVars      []spec.Variable
 }
 
 type podConfigPrepareOpts struct {
@@ -1011,15 +1012,9 @@ func (s *executor) ensurePodsConfigured(ctx context.Context) error {
 		return fmt.Errorf("setting up credentials: %w", err)
 	}
 
-	if s.isSuspendableJob() && !s.isResume {
-		if err := s.ensureSuspendRootfsPVC(ctx); err != nil {
-			return fmt.Errorf("creating suspend PVC: %w", err)
-		}
-	}
-
 	if s.isSuspendableJob() {
-		if err := s.createOverlayConfigMap(ctx); err != nil {
-			return fmt.Errorf("creating overlay ConfigMap: %w", err)
+		if err := s.ensureSuspendResources(ctx); err != nil {
+			return err
 		}
 	}
 
@@ -1532,11 +1527,8 @@ func (s *executor) buildContainer(opts containerBuildOpts) (api.Container, error
 		envVars = s.getServiceVariables(opts.imageDefinition)
 	} else if opts.name == buildContainerName {
 		envVars = s.Build.GetAllVariables().PublicOrInternal()
-		if s.isSuspendableJob() {
-			// Injected for image drift detection.
-			envVars = append(envVars, spec.Variable{Key: "SUSPEND_IMAGE_TAG", Value: opts.image})
-		}
 	}
+	envVars = append(envVars, opts.additionalEnvVars...)
 
 	err := s.verifyAllowedImages(opts)
 	if err != nil {
@@ -2551,10 +2543,12 @@ func (s *executor) createBuildAndHelperContainers() (api.Container, api.Containe
 
 	var buildContainerArgs []string
 	var additionalBuildMounts []api.VolumeMount
+	var additionalBuildEnvVars []spec.Variable
 	if s.isSuspendableJob() {
 		buildContainerArgs = buildCmd
 		buildCmd = []string{"/bin/sh", overlayScriptPath}
 		additionalBuildMounts = s.suspendBuildContainerVolumeMounts()
+		additionalBuildEnvVars = []spec.Variable{{Key: "SUSPEND_IMAGE_TAG", Value: s.options.Image.Name}}
 	}
 
 	kubernetesOptions := s.options.Image.ExecutorOptions.Kubernetes.Expand(s.Build.GetAllVariables())
@@ -2573,6 +2567,7 @@ func (s *executor) createBuildAndHelperContainers() (api.Container, api.Containe
 		securityContext:        securityContext,
 		command:                buildCmd,
 		additionalVolumeMounts: additionalBuildMounts,
+		additionalEnvVars:      additionalBuildEnvVars,
 	})
 	if err != nil {
 		return api.Container{}, api.Container{}, fmt.Errorf("building build container: %w", err)

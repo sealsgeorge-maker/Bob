@@ -69,6 +69,18 @@ func (s *executor) parseSuspendPVCSize() (resource.Quantity, error) {
 	return qty, nil
 }
 
+func (s *executor) ensureSuspendResources(ctx context.Context) error {
+	if !s.isResume {
+		if err := s.ensureSuspendRootfsPVC(ctx); err != nil {
+			return fmt.Errorf("creating suspend PVC: %w", err)
+		}
+	}
+	if err := s.createOverlayConfigMap(ctx); err != nil {
+		return fmt.Errorf("creating overlay ConfigMap: %w", err)
+	}
+	return nil
+}
+
 func (s *executor) ensureSuspendRootfsPVC(ctx context.Context) error {
 	return s.ensureSuspendPVC(ctx, generateSuspendPVCName, &s.suspendRootfsPVCName, "rootfs")
 }
