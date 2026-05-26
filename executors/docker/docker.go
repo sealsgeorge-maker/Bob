@@ -1,4 +1,4 @@
-package edocker
+package docker
 
 import (
 	"bytes"
@@ -136,7 +136,7 @@ type executor struct {
 
 type dockerConnector func(ctx context.Context, options common.ExecutorPrepareOptions, executor *executor) error
 
-func (dc dockerConnector) Connect(ctx context.Context, options common.ExecutorPrepareOptions, executor *executor) error
+func (dc dockerConnector) Connect(ctx context.Context, options common.ExecutorPrepareOptions, executor *executor) error {
 	if dc == nil {
 		dc = connectDocker
 	}
@@ -1418,7 +1418,7 @@ func (e *executor) resumeDependencies() error {
 
 	helperInspect, err := e.dockerConn.ContainerInspect(e.Context, fields.helperContainerID)
 	if err != nil {
-    		return fmt.Errorf("helper container %s not found: %w", fields.helperContainerID, err)
+		return fmt.Errorf("helper container %s not found: %w", fields.helperContainerID, err)
 	}
 	e.resumedHelperInspect = &helperInspect
 

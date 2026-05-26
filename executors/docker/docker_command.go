@@ -292,7 +292,8 @@ func (s *commandExecutor) Suspend(ctx context.Context) (url.Values, error) {
 }
 
 func (s *commandExecutor) Resume(ctx context.Context, fields url.Values) error {
-	if _, err := parseEnvKeyFields(fields); err != nil {
+	parsed, err := parseEnvKeyFields(fields)
+	if err != nil {
 		return err
 	}
 
@@ -309,8 +310,6 @@ func (s *commandExecutor) Resume(ctx context.Context, fields url.Values) error {
 
 	// Fallback: Resume called without a prior Prepare (e.g. future callers
 	// that do not go through the autoscaler prepareResume path).
-	parsed, _ := parseEnvKeyFields(fields) // already validated above
-
 	buildInspect, err := s.dockerConn.ContainerInspect(ctx, parsed.buildContainerID)
 	if err != nil {
 		return fmt.Errorf("build container %s not found: %w", parsed.buildContainerID, err)
@@ -326,26 +325,6 @@ func (s *commandExecutor) Resume(ctx context.Context, fields url.Values) error {
 	s.helperContainer = &helperInspect
 
 	return nil
-}
-
-func (e *executor) resumeDependencies(ctx context.Context, parsed *parsedFields) error {
-    buildInspect, err := e.dockerConn.ContainerInspect(ctx, parsed.buildContainerID)
-    if err != nil {
-return fmt.Errorf("build container %s not found: %w", parsed.buildContainerID, err)
-    } 
-
-    helperInspect, err := e.dockerConn.ContainerInspect(ctx, parsed.helperContainerID)
-    if err != nil {
-return fmt.Errorf("helper container %s not found: %w", parsed.helperContainerID, err)
-    }
-
-    e.commandExecutor.lock.Lock()
-    defer e.commandExecutor.lock.Unlock()
-
-    e.commandExecutor.buildContainer = &buildInspect
-    e.commandExecutor.helperContainer = &helperInspect
-
-    return nil
 }
 
 func (s *commandExecutor) changeFilesOwnership() error {
