@@ -9,10 +9,10 @@ import (
 	"io/fs"
 	"net"
 	"os"
-	"os/exec"
 	"os/signal"
 	"path/filepath"
 	"syscall"
+	"time"
 
 	"github.com/urfave/cli"
 	"golang.org/x/sync/errgroup"
@@ -20,12 +20,20 @@ import (
 
 	"gitlab.com/gitlab-org/gitlab-runner/common"
 	"gitlab.com/gitlab-org/gitlab-runner/functions/concrete"
+	"gitlab.com/gitlab-org/gitlab-runner/functions/concrete/run"
 	"gitlab.com/gitlab-org/gitlab-runner/functions/script_legacy"
 	"gitlab.com/gitlab-org/step-runner/pkg/api"
 	"gitlab.com/gitlab-org/step-runner/pkg/api/proxy"
 	"gitlab.com/gitlab-org/step-runner/pkg/di"
+	"gitlab.com/gitlab-org/step-runner/pkg/runner/gracefulexitcmd"
 	"gitlab.com/gitlab-org/step-runner/proto"
 )
+
+// gracefulExitDelay bounds the time the spawned script has between
+// SIGTERM (on context cancellation) and SIGKILL of its process group.
+// Also bounds how long we wait for stdout/stderr drain when background
+// processes have inherited the pipe write-ends.
+const gracefulExitDelay = 5 * time.Second
 
 const (
 	SubCommandName = "steps"
@@ -131,6 +139,12 @@ func copyFile(src, dst string, mode os.FileMode) error {
 	return os.Chmod(dst, mode)
 }
 
+// EnvSocketPath is the env var the serving process advertises its socket
+// path under, so in-process builtins (e.g. concrete) can dial back into
+// step-runner to dispatch nested jobs. The reading side lives in
+// functions/concrete/run; this alias keeps a single source of truth.
+const EnvSocketPath = run.EnvSocketPath
+
 //nolint:gocognit
 func Serve(ctx context.Context, sockPath string, ioStreams IOStreams, cmdAndArgs ...string) error {
 	listener, err := net.ListenUnix("unix", api.SocketAddr(sockPath))
@@ -138,6 +152,9 @@ func Serve(ctx context.Context, sockPath string, ioStreams IOStreams, cmdAndArgs
 		return fmt.Errorf("opening socket: %w", err)
 	}
 	defer listener.Close()
+
+	// Advertise the socket path so in-process builtins can dial back in.
+	_ = os.Setenv(EnvSocketPath, sockPath)
 
 	service, err := di.NewContainer(
 		di.WithStepFunc("script_legacy", script_legacy.Spec(), script_legacy.Run),
@@ -199,7 +216,7 @@ func Serve(ctx context.Context, sockPath string, ioStreams IOStreams, cmdAndArgs
 				return nil
 			}
 
-			cmd := exec.CommandContext(ctx, cmdAndArgs[0], cmdAndArgs[1:]...)
+			cmd := gracefulexitcmd.New(ctx, gracefulExitDelay, cmdAndArgs[0], cmdAndArgs[1:]...)
 			cmd.Stdin = stdin
 			cmd.Stdout = ioStreams.Stdout
 			cmd.Stderr = ioStreams.Stderr

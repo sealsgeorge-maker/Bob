@@ -130,8 +130,9 @@ var staticBuildStages = []BuildStage{
 }
 
 var (
-	ErrJobCanceled      = errors.New("canceled")
-	ErrJobScriptTimeout = errors.New("script timeout")
+	ErrJobCanceled       = errors.New("canceled")
+	ErrJobScriptTimeout  = errors.New("script timeout")
+	ErrJobPrepareTimeout = errors.New("prepare timeout")
 )
 
 const (
@@ -550,11 +551,11 @@ func (b *Build) executeStepStage(ctx context.Context, connector steps.Connector,
 			)
 			b.logger.Println(msg)
 
-			// todo: step-runner should eventually:
-			// - format its own logs to the Runner log spec
-			// - provides its own timestamps and mask its own secrets
-			// for now though, we wrap its logs providing this, and treat everything as stdout
-			stdout := b.logger.Stream(buildlogger.StreamWorkLevel, buildlogger.Stdout)
+			// step-runner can emit log lines pre-formatted in the runner's
+			// timestamper format (timestamp + stream marker + masking applied
+			// upstream). StepRunnerStream passes pre-formatted data straight
+			// through, otherwise the local wrap chain is applied.
+			stdout := b.logger.StepRunnerStream(buildlogger.StreamWorkLevel, buildlogger.Stdout)
 			defer stdout.Close()
 
 			return wrapStepStageErr(steps.Execute(ctx, steps.Options{
@@ -614,9 +615,14 @@ func wrapStepStageErr(err error) error {
 	// hack: for now, we parse the exit code from the error response
 	// later we might want to introduce a proper exit code from the step-runner
 	// https://gitlab.com/gitlab-org/step-runner/-/work_items/349
+	//
+	// Go's exec.ExitError formats Windows exit codes >= 1<<16 as hex (e.g.
+	// "exit status 0xc000013a" for STATUS_CONTROL_C_EXIT), so we use ParseInt
+	// with base 0 to accept both decimal and 0x-prefixed forms.
 	if before, code, ok := strings.Cut(err.Error(), "exit status"); ok {
-		if exitCode, err := strconv.Atoi(strings.TrimSpace(code)); err == nil {
-			berr.ExitCode = NormalizeExitCode(exitCode)
+		if parsed, err := strconv.ParseInt(strings.TrimSpace(code), 0, 64); err == nil {
+			exitCode := NormalizeExitCode(int(parsed))
+			berr.ExitCode = exitCode
 			// Normalize "exit status N" (Go's exec.ExitError format) to "exit code N"
 			// to match the legacy Docker executor format (wait.go uses
 			// fmt.Errorf("exit code %d", statusCode)). The prefix (e.g. "step release: ")
@@ -789,14 +795,14 @@ func (b *Build) executeArchiveCache(ctx context.Context, state error, executor E
 	return b.executeStage(ctx, BuildStageArchiveOnFailureCache, executor)
 }
 
-func (b *Build) executeScript(ctx context.Context, trace JobTrace, executor Executor) error {
+func (b *Build) executeScript(ctx, prepareCtx context.Context, trace JobTrace, executor Executor) error {
 	// track job start and create referees
 	startTime := time.Now()
 	b.createReferees(executor)
 
 	_, hasStepRunnerConnector := executor.(steps.Connector)
 
-	if b.IsFeatureFlagOn(featureflags.UseConcrete) && len(b.Job.Run) == 0 && hasStepRunnerConnector {
+	if b.IsFeatureFlagOn(featureflags.UseConcrete) && hasStepRunnerConnector {
 		concreteSteps, err := stagesToConcreteStep(ctx, executor)
 		if err != nil {
 			return err
@@ -829,7 +835,7 @@ func (b *Build) executeScript(ctx context.Context, trace JobTrace, executor Exec
 		return err
 	}
 
-	err, cont := b.executePrepareScripts(ctx, executor)
+	err, cont := b.executePrepareScripts(ctx, prepareCtx, executor)
 	if !cont {
 		return err
 	}
@@ -863,10 +869,12 @@ func (b *Build) executeScript(ctx context.Context, trace JobTrace, executor Exec
 	return err
 }
 
-func (b *Build) executePrepareScripts(ctx context.Context, executor Executor) (error, bool) {
-	// Prepare stage
-	err := b.executeStage(ctx, BuildStagePrepare, executor)
+func (b *Build) executePrepareScripts(ctx, prepareCtx context.Context, executor Executor) (error, bool) {
+	err := b.executeStage(prepareCtx, BuildStagePrepare, executor)
 	if err != nil {
+		if cause := context.Cause(prepareCtx); errors.Is(cause, ErrJobPrepareTimeout) {
+			return &BuildError{Inner: cause, FailureReason: JobExecutionTimeout}, false
+		}
 		return fmt.Errorf(
 			"prepare environment: %w. "+
 				"Check https://docs.gitlab.com/runner/shells/#shell-profile-loading for more information",
@@ -1161,7 +1169,7 @@ func (b *Build) runtimeStateAndError(err error) (BuildRuntimeState, error) {
 	}
 }
 
-func (b *Build) run(ctx context.Context, trace JobTrace, executor Executor) (err error) {
+func (b *Build) run(ctx, prepareCtx context.Context, trace JobTrace, executor Executor) (err error) {
 	b.setCurrentState(BuildRunRuntimeRunning)
 
 	buildFinish := make(chan error, 1)
@@ -1189,7 +1197,7 @@ func (b *Build) run(ctx context.Context, trace JobTrace, executor Executor) (err
 			}
 		}()
 
-		buildFinish <- b.executeScript(runContext, trace, executor)
+		buildFinish <- b.executeScript(runContext, prepareCtx, trace, executor)
 	}()
 
 	// Wait for signals: cancel, timeout, abort or finish
@@ -1446,6 +1454,7 @@ func (b *Build) CurrentExecutorStage() ExecutorStage {
 	return b.executorStageResolver()
 }
 
+//nolint:gocognit
 func (b *Build) Run(globalConfig *Config, trace JobTrace) (err error) {
 	b.setCurrentState(BuildRunStatePending)
 
@@ -1489,7 +1498,12 @@ func (b *Build) Run(globalConfig *Config, trace JobTrace) (err error) {
 
 	b.printSettingErrors()
 
-	options := b.createExecutorPrepareOptions(ctx, globalConfig)
+	prepareTimeout := b.GetPrepareTimeout()
+	prepareCause := fmt.Errorf("%w: exceeded timeout of %s", ErrJobPrepareTimeout, prepareTimeout)
+	prepareCtx, prepareCancel := context.WithTimeoutCause(ctx, prepareTimeout, prepareCause)
+	defer prepareCancel()
+
+	options := b.createExecutorPrepareOptions(prepareCtx, globalConfig)
 	provider := b.ExecutorProvider
 	if provider == nil {
 		return errors.New("executor not found")
@@ -1502,6 +1516,9 @@ func (b *Build) Run(globalConfig *Config, trace JobTrace) (err error) {
 
 	executor, err := b.executeBuildSection(options, provider)
 	if err != nil {
+		if cause := context.Cause(prepareCtx); errors.Is(cause, ErrJobPrepareTimeout) {
+			return &BuildError{Inner: cause, FailureReason: JobExecutionTimeout}
+		}
 		return err
 	}
 	defer executor.Cleanup()
@@ -1512,7 +1529,7 @@ func (b *Build) Run(globalConfig *Config, trace JobTrace) (err error) {
 		defer cancel()
 	}
 
-	err = b.run(ctx, trace, executor)
+	err = b.run(ctx, prepareCtx, trace, executor)
 	if errWait := b.waitForTerminal(ctx, globalConfig.SessionServer.GetSessionTimeout()); errWait != nil {
 		b.Log().WithError(errWait).Debug("Stopped waiting for terminal")
 	}

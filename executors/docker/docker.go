@@ -30,6 +30,7 @@ import (
 	v1 "github.com/opencontainers/image-spec/specs-go/v1"
 	"github.com/sirupsen/logrus"
 
+	"gitlab.com/gitlab-org/gitlab-runner/commands/steps"
 	"gitlab.com/gitlab-org/gitlab-runner/common"
 	"gitlab.com/gitlab-org/gitlab-runner/common/buildlogger"
 	"gitlab.com/gitlab-org/gitlab-runner/common/spec"
@@ -95,6 +96,7 @@ type executor struct {
 
 	temporary        []string // IDs of containers that should be removed
 	buildContainerID string
+	suspended        bool // When true, Cleanup preserves containers/volumes/network on the VM
 
 	services []*serviceInfo
 
@@ -942,9 +944,16 @@ func (e *executor) createContainerConfig(
 		if e.Build.UseNativeSteps() {
 			config.Cmd = append([]string{bootstrappedBinary, "steps", "serve"}, config.Cmd...)
 
-			// Environment variables interferes with steps. Given this situation, when
-			// native steps are enabled, we no longer add the env vars to the container.
-			config.Env = nil
+			// Recovery for `sh -c` entrypoints that drop CMD[1:] as positional
+			// params exec doesn't forward. See commands/steps.RecoveryEnvVar.
+			recoveryArgv, err := steps.EncodeRecoveryArgv(config.Cmd[1:])
+			if err != nil {
+				return nil, fmt.Errorf("encoding native-steps recovery argv: %w", err)
+			}
+
+			// Job env vars are delivered by step-runner; the recovery var is
+			// the only one we set here.
+			config.Env = []string{steps.RecoveryEnvVar + "=" + recoveryArgv}
 		}
 
 		// user config should only be set in build containers
@@ -1059,10 +1068,16 @@ func (e *executor) createHostConfig(isBuildContainer, imageIsPrivileged bool) (*
 		return nil, err
 	}
 
-	var useInit *bool
-	if isBuildContainer && e.Build.IsFeatureFlagOn(featureflags.UseInitWithDockerExecutor) {
-		yes := true
-		useInit = &yes
+	var (
+		useInit *bool
+		pidMode container.PidMode
+	)
+	if isBuildContainer {
+		pidMode = container.PidMode(e.Config.Docker.PidMode)
+		if e.Build.IsFeatureFlagOn(featureflags.UseInitWithDockerExecutor) {
+			yes := true
+			useInit = &yes
+		}
 	}
 
 	// Process security options to handle seccomp profile paths
@@ -1099,6 +1114,7 @@ func (e *executor) createHostConfig(isBuildContainer, imageIsPrivileged bool) (*
 		RestartPolicy: neverRestartPolicy,
 		ExtraHosts:    append(e.Config.Docker.ExtraHosts, e.links...),
 		NetworkMode:   e.networkMode,
+		PidMode:       pidMode,
 		IpcMode:       container.IpcMode(e.Config.Docker.IpcMode),
 		Links:         e.Config.Docker.Links,
 		Binds:         e.volumesManager.Binds(),
@@ -1384,6 +1400,67 @@ func (e *executor) createDependencies() error {
 	return nil
 }
 
+func (e *executor) resumeDependencies() error {
+	envKey, err := common.ParseEnvironmentKey(e.Build.EnvironmentKey())
+	if err != nil {
+		return err
+	}
+	fields, err := parseEnvKeyFields(envKey.Fields)
+	if err != nil {
+		return err
+	}
+
+	buildInspect, err := e.dockerConn.ContainerInspect(e.Context, fields.buildContainerID)
+	if err != nil {
+		return fmt.Errorf("build container %s not found: %w", fields.buildContainerID, err)
+	}
+	e.buildContainerID = buildInspect.ID
+
+	if _, err := e.dockerConn.ContainerInspect(e.Context, fields.helperContainerID); err != nil {
+		return fmt.Errorf("helper container %s not found: %w", fields.helperContainerID, err)
+	}
+
+	if err := e.createLabeler(); err != nil {
+		return err
+	}
+	if err := e.createPullManager(); err != nil {
+		return err
+	}
+	if err := e.bindDevices(); err != nil {
+		return err
+	}
+	if err := e.bindDeviceRequests(); err != nil {
+		return err
+	}
+	if err := e.createNetworksManager(); err != nil {
+		return err
+	}
+	if buildInspect.HostConfig == nil {
+		return fmt.Errorf("build container %s missing host config", fields.buildContainerID)
+	}
+	if err := e.networksManager.Adopt(e.Context, buildInspect.HostConfig.NetworkMode); err != nil {
+		return err
+	}
+	e.networkMode = buildInspect.HostConfig.NetworkMode
+
+	if err := e.createVolumesManager(); err != nil {
+		return err
+	}
+	if err := e.volumesManager.Adopt(e.Context, buildInspect.Mounts); err != nil {
+		return err
+	}
+
+	if err := e.resumeServices(fields.serviceContainerIDs); err != nil {
+		return err
+	}
+
+	// Register containers for cleanup only after all steps succeed.
+	// On failure, the environment stays intact on the VM for retry.
+	e.temporary = append(e.temporary, buildInspect.ID, fields.helperContainerID)
+
+	return nil
+}
+
 func (e *executor) createVolumes() error {
 	e.SetCurrentStage(ExecutorStageCreatingUserVolumes)
 	e.BuildLogger.Debugln("Creating user-defined volumes...")
@@ -1483,17 +1560,18 @@ func (e *executor) Prepare(options common.ExecutorPrepareOptions) error {
 		return err
 	}
 
-	e.BuildLogger.Println("Using Docker executor with image", imageName, "...")
-
-	if e.Config.Docker.VolumeKeep {
-		e.BuildLogger.Warningln("volume_keep is enabled: Docker volumes will not be removed after job completion and may accumulate on disk")
+	if e.Build.EnvironmentKey() != "" {
+		e.BuildLogger.Println("Resuming Docker executor...")
+		err = e.resumeDependencies()
+	} else {
+		e.BuildLogger.Println("Using Docker executor with image", imageName, "...")
+		if e.Config.Docker.VolumeKeep {
+			e.BuildLogger.Warningln("volume_keep is enabled: Docker volumes will not be removed after job completion and may accumulate on disk")
+		}
+		err = e.createDependencies()
 	}
 
-	err = e.createDependencies()
-	if err != nil {
-		return err
-	}
-	return nil
+	return err
 }
 
 func (e *executor) setupDefaultExecutorOptions(os string) {
@@ -1582,17 +1660,23 @@ func (e *executor) Cleanup() {
 
 	e.SetCurrentStage(ExecutorStageCleanup)
 
-	var wg sync.WaitGroup
-
-	// create a new context for cleanup in case the main context has expired or been cancelled.
-	ctx, cancel := context.WithTimeout(context.Background(), dockerCleanupTimeout)
-	defer cancel()
-
 	defer func() {
 		if err := e.dockerConn.Close(); err != nil {
 			e.BuildLogger.WithFields(logrus.Fields{"error": err}).Debugln("Failed to close the client")
 		}
 	}()
+
+	if e.suspended {
+		e.BuildLogger.Debugln("Job suspended; preserving containers, volumes, and network")
+		e.AbstractExecutor.Cleanup()
+		return
+	}
+
+	var wg sync.WaitGroup
+
+	// create a new context for cleanup in case the main context has expired or been cancelled.
+	ctx, cancel := context.WithTimeout(context.Background(), dockerCleanupTimeout)
+	defer cancel()
 
 	remove := func(id string) {
 		wg.Add(1)
@@ -1632,6 +1716,14 @@ func (e *executor) sendSIGTERMToContainerProcs(ctx context.Context, containerID 
 	return e.execScriptOnContainer(ctx, containerID, shells.ContainerSigTermScriptForLinux)
 }
 
+// isContainerNotRunning reports whether err is the daemon's "exec on a non-running
+// container" error. Docker returns this as 409 Conflict (caught by errdefs.IsConflict),
+// but Podman's docker-compat API returns 500, which doesn't map to any errdefs
+// predicate — so we fall back to matching the message, which is stable across both.
+func isContainerNotRunning(err error) bool {
+	return err != nil && strings.Contains(err.Error(), "can only create exec sessions on running containers")
+}
+
 // Because docker error types are in fact interfaces with a unique identifying method, it's not possible to use
 // errors.Is or errors.As on them. And because we wrap those errors as they are returned up the chain, we can't use
 // errdefs directly. Do this instead.
@@ -1659,7 +1751,7 @@ func (e *executor) execScriptOnContainer(ctx context.Context, containerID string
 	}
 
 	defer func() {
-		if !shouldIgnoreDockerError(err, errdefs.IsConflict, errdefs.IsNotFound) {
+		if !shouldIgnoreDockerError(err, errdefs.IsConflict, errdefs.IsNotFound, isContainerNotRunning) {
 			e.Config.Log().WithFields(logrus.Fields{"error": err}).Warningln(action, err)
 		}
 	}()
