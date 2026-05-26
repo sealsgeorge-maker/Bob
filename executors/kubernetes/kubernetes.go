@@ -1011,10 +1011,8 @@ func (s *executor) ensurePodsConfigured(ctx context.Context) error {
 		return fmt.Errorf("setting up credentials: %w", err)
 	}
 
-	if s.isSuspendableJob() {
-		if err := s.ensureSuspendResources(ctx); err != nil {
-			return err
-		}
+	if err := s.ensureSuspendResources(ctx); err != nil {
+		return err
 	}
 
 	initContainers, err := s.buildInitContainers()

@@ -70,6 +70,9 @@ func (s *executor) parseSuspendPVCSize() (resource.Quantity, error) {
 }
 
 func (s *executor) ensureSuspendResources(ctx context.Context) error {
+	if !s.isSuspendableJob() {
+		return nil
+	}
 	if !s.isResume {
 		if err := s.ensureSuspendRootfsPVC(ctx); err != nil {
 			return fmt.Errorf("creating suspend PVC: %w", err)
