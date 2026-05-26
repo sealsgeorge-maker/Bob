@@ -898,3 +898,40 @@ func TestMachineOptionsWithNameEmpty(t *testing.T) {
 	expectedOpts := []string{"--option1=value1"}
 	assert.Equal(t, expectedOpts, capturedOpts)
 }
+
+func TestFinalizeRemoval_StopsAfterMaxAttempts(t *testing.T) {
+	origMax := finalizeRemovalMaxAttempts
+	origInterval := removeRetryInterval
+	finalizeRemovalMaxAttempts = 3
+	removeRetryInterval = time.Millisecond
+	defer func() {
+		finalizeRemovalMaxAttempts = origMax
+		removeRetryInterval = origInterval
+	}()
+
+	p, _ := testMachineProvider("remove-fail")
+	const name = "remove-fail"
+
+	p.lock.Lock()
+	p.details = map[string]*machineDetails{
+		name: {Name: name, State: machineStateRemoving},
+	}
+	p.lock.Unlock()
+
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		p.finalizeRemoval(p.details[name])
+	}()
+
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("finalizeRemoval did not return within the bound")
+	}
+
+	p.lock.Lock()
+	_, stillPresent := p.details[name]
+	p.lock.Unlock()
+	assert.False(t, stillPresent, "local state must be cleared on give-up so the IdleCount slot is freed")
+}
