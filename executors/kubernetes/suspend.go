@@ -39,7 +39,8 @@ const (
 )
 
 func generateSuspendPVCName() string {
-	return "gl-runner-env-" + uuid.NewString()[:8]
+	id := uuid.NewString()
+	return "gl-runner-env-" + id[:8] + id[9:13]
 }
 
 func (s *executor) overlayConfigMapName() string {
@@ -361,7 +362,11 @@ func (s *executor) Resume(_ context.Context, fields url.Values) error {
 	if s.configurationOverwrites == nil {
 		return errors.New("resume: executor not initialized")
 	}
-	if ns := fields.Get(envKeyNamespace); ns != "" && ns != s.configurationOverwrites.namespace {
+	ns := fields.Get(envKeyNamespace)
+	if ns == "" {
+		return errors.New("resume: environment key missing 'namespace' field")
+	}
+	if ns != s.configurationOverwrites.namespace {
 		return fmt.Errorf("resume: environment key namespace %q does not match configured namespace %q",
 			ns, s.configurationOverwrites.namespace)
 	}

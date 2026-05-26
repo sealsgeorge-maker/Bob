@@ -1456,6 +1456,7 @@ func (s *executor) Cleanup() {
 	if s.suspended {
 		s.BuildLogger.Infoln("Job environment suspended; retaining PVC",
 			s.suspendRootfsPVCName)
+		s.deleteCredentialsSecret(ctx)
 	} else {
 		s.cleanupResources()
 		if s.suspendRootfsPVCName != "" {
@@ -1463,7 +1464,9 @@ func (s *executor) Cleanup() {
 		}
 	}
 
-	s.deleteOverlayConfigMap(ctx)
+	if s.isSuspendableJob() {
+		s.deleteOverlayConfigMap(ctx)
+	}
 
 	closeKubeClient(s.kubeClient)
 	s.AbstractExecutor.Cleanup()
@@ -1497,23 +1500,28 @@ func (s *executor) cleanupResources() {
 		}
 	}
 
-	if s.credentials != nil && len(s.credentials.OwnerReferences) == 0 {
-		kubeRequest := retry.WithFn(s, func() error {
-			// kubeAPI: secrets, delete
-			return s.kubeClient.CoreV1().
-				Secrets(s.configurationOverwrites.namespace).
-				Delete(ctx, s.credentials.Name, metav1.DeleteOptions{
-					GracePeriodSeconds: s.Config.Kubernetes.CleanupGracePeriodSeconds,
-				})
-		})
-		if err := kubeRequest.Run(); err != nil {
-			s.BuildLogger.Errorln(fmt.Sprintf("Error cleaning up secrets: %s", err.Error()))
-		}
-	}
+	s.deleteCredentialsSecret(ctx)
 
 	err := s.teardownBuildNamespace(ctx)
 	if err != nil {
 		s.BuildLogger.Errorln(fmt.Sprintf("Error tearing down namespace: %s", err.Error()))
+	}
+}
+
+func (s *executor) deleteCredentialsSecret(ctx context.Context) {
+	if s.credentials == nil || len(s.credentials.OwnerReferences) != 0 {
+		return
+	}
+	kubeRequest := retry.WithFn(s, func() error {
+		// kubeAPI: secrets, delete
+		return s.kubeClient.CoreV1().
+			Secrets(s.configurationOverwrites.namespace).
+			Delete(ctx, s.credentials.Name, metav1.DeleteOptions{
+				GracePeriodSeconds: s.Config.Kubernetes.CleanupGracePeriodSeconds,
+			})
+	})
+	if err := kubeRequest.Run(); err != nil {
+		s.BuildLogger.Errorln(fmt.Sprintf("Error cleaning up secrets: %s", err.Error()))
 	}
 }
 

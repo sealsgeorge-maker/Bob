@@ -532,10 +532,18 @@ func TestResume_NamespaceMismatch_Error(t *testing.T) {
 	assert.Contains(t, err.Error(), "namespace")
 }
 
+func TestResume_MissingNamespaceField_Error(t *testing.T) {
+	e := newTestExecutorForResume(t)
+
+	err := e.Resume(t.Context(), url.Values{envKeyPVC: {"rootfs-pvc"}})
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "namespace")
+}
+
 func TestResume_MissingPVCField_Error(t *testing.T) {
 	e := newTestExecutorForResume(t)
 
-	err := e.Resume(t.Context(), url.Values{})
+	err := e.Resume(t.Context(), url.Values{envKeyNamespace: {"test-ns"}})
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "pvc")
 }
@@ -544,8 +552,9 @@ func TestResume_OldV1KeyWithBuildsPVC_Succeeds(t *testing.T) {
 	e := newTestExecutorForResume(t)
 
 	err := e.Resume(t.Context(), url.Values{
-		envKeyPVC:    {"rootfs-pvc"},
-		"builds-pvc": {"builds-pvc-old"},
+		envKeyPVC:       {"rootfs-pvc"},
+		envKeyNamespace: {"test-ns"},
+		"builds-pvc":    {"builds-pvc-old"},
 	})
 	require.NoError(t, err, "v1 keys with builds-pvc field should still be accepted")
 	assert.Equal(t, "rootfs-pvc", e.suspendRootfsPVCName)
@@ -563,6 +572,25 @@ func TestCleanup_Suspended_RetainsPVC(t *testing.T) {
 			t.Errorf("Cleanup() must not delete PVC when job is suspended, but got action: %v", action)
 		}
 	}
+}
+
+func TestCleanup_Suspended_DeletesCredentialsSecret(t *testing.T) {
+	e := newTestExecutorWithKubeClient(t, &common.KubernetesConfig{})
+	e.suspended = true
+	e.suspendRootfsPVCName = "gl-runner-env-test"
+	e.credentials = &api.Secret{
+		ObjectMeta: metav1.ObjectMeta{Name: "gl-creds-test", Namespace: "test-ns"},
+	}
+
+	e.Cleanup()
+
+	var deletedSecret bool
+	for _, action := range e.kubeClient.(*fake.Clientset).Actions() {
+		if action.GetVerb() == "delete" && action.GetResource().Resource == "secrets" {
+			deletedSecret = true
+		}
+	}
+	assert.True(t, deletedSecret, "Cleanup() must delete credentials secret even when job is suspended")
 }
 
 func TestIsDefaultBuildsDirVolumeRequired_SuspendableJob_ReturnsFalse(t *testing.T) {
