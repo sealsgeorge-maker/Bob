@@ -122,7 +122,7 @@ L'utilisation du répertoire `skel` est désactivée par défaut pour éviter le
    ```shell
    sudo yum install gitlab-runner
 
-   or
+   ou
 
    sudo dnf install gitlab-runner
    ```

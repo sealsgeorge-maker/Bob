@@ -366,7 +366,7 @@ Si vous n'avez pas installé le chart Helm GitLab avec le certificat générique
 
 ### Fournir le secret au chart {#provide-the-secret-to-the-chart}
 
-Dans `values.yaml`, définissez `certsSecretName` sur le nom de ressource d'un objet secret Kubernetes dans le même space de nommage. Cela vous permet de transmettre votre certificat personnalisé à GitLab Runner pour qu'il l'utilise. Dans l'exemple précédent, le nom de ressource était `gitlab-domain-cert` :
+Dans `values.yaml`, définissez `certsSecretName` sur le nom de ressource d'un objet secret Kubernetes dans le même espace de nommage. Cela vous permet de transmettre votre certificat personnalisé à GitLab Runner pour qu'il l'utilise. Dans l'exemple précédent, le nom de ressource était `gitlab-domain-cert` :
 
 ```yaml
 certsSecretName: <SECRET NAME>

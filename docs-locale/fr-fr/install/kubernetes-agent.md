@@ -55,7 +55,7 @@ L'ajout d'un secret GitLab Runner non chiffré dans `runner-manifest.yaml` peut 
 
    Remplacez `GITLAB-NAMESPACE` par votre espace de nommage. [Voir un exemple](#example-runner-manifest).
 
-1. Modifiez le fichier `runner-manifest.yaml` pour inclure le `namespace` de votre `ServiceAccount`. La sortie de `helm template` n'inclut pas le espace de nommage de `ServiceAccount` dans les ressources générées.
+1. Modifiez le fichier `runner-manifest.yaml` pour inclure le `namespace` de votre `ServiceAccount`. La sortie de `helm template` n'inclut pas l'espace de nommage de `ServiceAccount` dans les ressources générées.
 
    ```yaml
    ---

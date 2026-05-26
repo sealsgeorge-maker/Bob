@@ -40,7 +40,7 @@ Vous devez d'abord installer l'opérateur OpenShift.
 
    ![GitLab Operator Install Page](img/openshift_installoperator_v13_3.png)
 
-Sur la page Installed Operators, lorsque l'opérateur GitLab est prêt, le statut passe à **Réussie**.
+Sur la page Installed Operators, lorsque l'opérateur GitLab est prêt, le statut passe à **Réussi**.
 
 ![GitLab Operator Install Status](img/openshift_success_v13_3.png)
 

@@ -326,7 +326,7 @@ Pour obtenir la liste complète des métriques disponibles, consultez [Métrique
 Lorsque vous configurez la collecte des métriques pour les GitLab Runners gérés par GitLab Runner Operator :
 
 - Utilisez les `NetworkPolicies` Kubernetes pour restreindre l'accès aux systèmes de surveillance autorisés.
-- Envisagez d'utiliser le chiffrement TLS `mutal` pour la collecte des métriques dans les environnements de production.
+- Envisagez d'utiliser le chiffrement TLS `mutual` pour la collecte des métriques dans les environnements de production.
 
 ### Résoudre les problèmes de surveillance des GitLab Runners gérés par Operator {#troubleshooting-operator-managed-gitlab-runner-monitoring}
 
