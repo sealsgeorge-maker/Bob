@@ -814,11 +814,22 @@ func TestBuild_CacheExtract(t *testing.T) {
 func TestBuild_CacheExtract_ProtectedFallbackKey(t *testing.T) {
 	tests := map[string]struct {
 		fallbackKey   string
+		expandedValue string // empty -> identity expansion
 		expectBlocked bool
 	}{
 		"blocked":           {fallbackKey: "some-key-protected", expectBlocked: true},
 		"blocked with dots": {fallbackKey: "some-key-protected. ", expectBlocked: true},
 		"allowed":           {fallbackKey: "some-key-safe", expectBlocked: false},
+		"blocked via variable expansion": {
+			fallbackKey:   "$EVIL_VAR",
+			expandedValue: "some-key-protected",
+			expectBlocked: true,
+		},
+		"allowed via variable expansion": {
+			fallbackKey:   "$SAFE_VAR",
+			expandedValue: "some-key-safe",
+			expectBlocked: false,
+		},
 	}
 
 	for name, tc := range tests {
@@ -828,9 +839,13 @@ func TestBuild_CacheExtract_ProtectedFallbackKey(t *testing.T) {
 				{Key: "primary", Paths: []string{"build/"}, Policy: spec.CachePolicyPullPush},
 			}
 
-			expands := map[string]string{"primary": "primary"}
-			if !tc.expectBlocked {
-				expands[tc.fallbackKey] = tc.fallbackKey
+			expanded := tc.expandedValue
+			if expanded == "" {
+				expanded = tc.fallbackKey
+			}
+			expands := map[string]string{
+				"primary":       "primary",
+				tc.fallbackKey: expanded,
 			}
 
 			vars := newTestVars(t, map[string]string{"CACHE_FALLBACK_KEY": tc.fallbackKey},
