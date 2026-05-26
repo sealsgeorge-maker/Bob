@@ -427,11 +427,22 @@ func runHistogramCountedOperation(histogram prometheus.Histogram, operation func
 }
 
 func (m *machineProvider) finalizeRemoval(details *machineDetails) {
-	for {
-		err := m.removeMachine(details)
-		if err == nil {
+	var (
+		lastErr  error
+		attempts int
+	)
+	for attempts = 1; attempts <= finalizeRemovalMaxAttempts; attempts++ {
+		lastErr = m.removeMachine(details)
+		if lastErr == nil {
 			break
 		}
+	}
+	gaveUp := lastErr != nil
+	if gaveUp {
+		details.logger().
+			WithError(lastErr).
+			WithField("attempts", attempts-1).
+			Warningln("Giving up on machine removal. The remote VM may be orphaned.")
 	}
 
 	m.lock.Lock()
@@ -442,10 +453,14 @@ func (m *machineProvider) finalizeRemoval(details *machineDetails) {
 	retryCount := details.RetryCount
 	details.Unlock()
 
-	details.logger().
+	logEntry := details.logger().
 		WithField("now", time.Now()).
-		WithField("retries", retryCount).
-		Infoln("Machine removed")
+		WithField("retries", retryCount)
+	if gaveUp {
+		logEntry.Warningln("Machine state cleared after give-up")
+	} else {
+		logEntry.Infoln("Machine removed")
+	}
 
 	m.totalActions.WithLabelValues(actionLabels("removed", details.targets)...).Inc()
 }
