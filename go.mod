@@ -70,7 +70,7 @@ require (
 	github.com/stretchr/testify v1.11.1
 	github.com/urfave/cli v1.22.17
 	gitlab.com/ajwalker/phrasestream v0.0.0-20250306164532-3b0af7cb1452
-	gitlab.com/gitlab-org/fleeting/fleeting v0.0.0-20260423090250-d453cbd29c2d
+	gitlab.com/gitlab-org/fleeting/fleeting v0.0.0-20260501120451-629e3db24357
 	gitlab.com/gitlab-org/fleeting/fleeting-artifact v0.0.0-20241018172108-3f6e6586dc5c
 	gitlab.com/gitlab-org/fleeting/fleeting/metrics/prometheus v0.0.0-20260423090250-d453cbd29c2d
 	gitlab.com/gitlab-org/fleeting/nesting v0.4.0
