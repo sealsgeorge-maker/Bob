@@ -113,7 +113,7 @@ func TestGenerateSuspendPVCName_Format(t *testing.T) {
 	name := generateSuspendPVCName()
 
 	require.True(t, strings.HasPrefix(name, "gl-runner-env-"), "expected prefix 'gl-runner-env-', got %q", name)
-	assert.Len(t, name, 22)
+	assert.Len(t, name, 26) // "gl-runner-env-" (14) + 12 hex chars
 }
 
 func TestOverlayConfigMapName(t *testing.T) {
@@ -558,6 +558,59 @@ func TestResume_OldV1KeyWithBuildsPVC_Succeeds(t *testing.T) {
 	})
 	require.NoError(t, err, "v1 keys with builds-pvc field should still be accepted")
 	assert.Equal(t, "rootfs-pvc", e.suspendRootfsPVCName)
+}
+
+func Test_shouldDeleteSuspendPVC(t *testing.T) {
+	tests := []struct {
+		name       string
+		pvcName    string
+		isResume   bool
+		podCreated bool
+		want       bool
+	}{
+		{
+			name:       "no PVC name — nothing to delete",
+			pvcName:    "",
+			isResume:   false,
+			podCreated: true,
+			want:       false,
+		},
+		{
+			name:       "non-resume job — delete PVC we created",
+			pvcName:    "gl-runner-env-abc",
+			isResume:   false,
+			podCreated: true,
+			want:       true,
+		},
+		{
+			name:       "non-resume job, no pod — still delete PVC we created",
+			pvcName:    "gl-runner-env-abc",
+			isResume:   false,
+			podCreated: false,
+			want:       true,
+		},
+		{
+			name:       "resume job, pod created — delete inherited PVC",
+			pvcName:    "gl-runner-env-abc",
+			isResume:   true,
+			podCreated: true,
+			want:       true,
+		},
+		{
+			name:       "resume job, no pod — retain inherited PVC (Prepare failed)",
+			pvcName:    "gl-runner-env-abc",
+			isResume:   true,
+			podCreated: false,
+			want:       false,
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			got := shouldDeleteSuspendPVC(tc.pvcName, tc.isResume, tc.podCreated)
+			assert.Equal(t, tc.want, got)
+		})
+	}
 }
 
 func TestCleanup_Suspended_RetainsPVC(t *testing.T) {

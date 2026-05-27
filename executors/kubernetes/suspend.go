@@ -379,6 +379,29 @@ func (s *executor) Resume(_ context.Context, fields url.Values) error {
 	return nil
 }
 
+// shouldDeleteSuspendPVC encodes the PVC ownership decision for Cleanup.
+//
+// A PVC created by this run (!isResume) is always released.
+// A PVC inherited via Resume is only released if the workload actually ran —
+// i.e. b.run() was entered and CurrentState transitioned away from Pending.
+// If state is still Pending, Prepare failed before the job executed and the
+// inherited PVC must be preserved so the user can retry the resume.
+func shouldDeleteSuspendPVC(pvcName string, isResume bool, podCreated bool) bool {
+	if pvcName == "" {
+		return false
+	}
+	if !isResume {
+		return true
+	}
+	// For an inherited PVC: only delete if a pod was created.
+	// No pod means Prepare failed before the job ran — retain so the user can retry.
+	return podCreated
+}
+
+func (s *executor) shouldDeleteSuspendRootfsPVC() bool {
+	return shouldDeleteSuspendPVC(s.suspendRootfsPVCName, s.isResume, s.pod != nil)
+}
+
 // prepareResume is called from Prepare() when the build carries an EnvironmentKey.
 // It parses the key, validates runner and system identity, and delegates state
 // restoration to Resume(). It is a no-op for first-run jobs.
