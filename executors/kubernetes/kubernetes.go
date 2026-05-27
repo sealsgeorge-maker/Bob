@@ -3658,6 +3658,7 @@ func featuresFn(features *common.FeaturesInfo) {
 	features.Session = true
 	features.Terminal = true
 	features.Variables = true
+	features.NativeStepsIntegration = true
 }
 
 func NewProvider() common.ExecutorProvider {
