@@ -1,0 +1,305 @@
+//go:build !integration
+
+package kubernetes
+
+import (
+	"strings"
+	"testing"
+
+	"github.com/sirupsen/logrus"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/mock"
+	"github.com/stretchr/testify/require"
+	api "k8s.io/api/core/v1"
+
+	"gitlab.com/gitlab-org/gitlab-runner/common"
+	"gitlab.com/gitlab-org/gitlab-runner/common/buildlogger"
+	"gitlab.com/gitlab-org/gitlab-runner/common/spec"
+	"gitlab.com/gitlab-org/gitlab-runner/executors/kubernetes/internal/pull"
+	"gitlab.com/gitlab-org/step-runner/schema/v1"
+)
+
+// newStepsTestExecutor returns an executor pre-populated with the minimum
+// state required by the pod-assembly helpers in steps_pod.go: a runner
+// config, an Image option, a BuildShell, a Build with a Job ID, and a
+// mocked pull manager that returns api.PullAlways for the build and
+// helper containers.
+func newStepsTestExecutor(t *testing.T) *executor {
+	t.Helper()
+
+	mockPullManager := pull.NewMockManager(t)
+	mockPullManager.On("GetPullPolicyFor", mock.Anything).
+		Return(api.PullAlways, nil).Maybe()
+
+	ex := newExecutor()
+	ex.pullManager = mockPullManager
+	ex.options = &kubernetesOptions{
+		Image: spec.Image{
+			Name: "user/build-image:latest",
+		},
+	}
+	ex.AbstractExecutor.Config = common.RunnerConfig{
+		RunnerSettings: common.RunnerSettings{
+			Kubernetes: &common.KubernetesConfig{
+				Namespace:       "default",
+				Image:           "user/build-image:latest",
+				HelperImage:     "gitlab/gitlab-runner-helper:test",
+				PullPolicy:      common.StringOrArray{"if-not-present"},
+				ServiceCPULimit: "",
+			},
+		},
+	}
+	ex.AbstractExecutor.BuildShell = &common.ShellConfiguration{
+		DockerCommand: []string{"sh", "-c"},
+	}
+	ex.AbstractExecutor.Build = &common.Build{
+		Job:    spec.Job{ID: 42, JobInfo: spec.JobInfo{ProjectID: 7}},
+		Runner: &ex.AbstractExecutor.Config,
+	}
+	ex.AbstractExecutor.BuildLogger = buildlogger.New(
+		nil, logrus.WithFields(logrus.Fields{}), buildlogger.Options{})
+	ex.configurationOverwrites = &overwrites{
+		namespace: "default",
+	}
+	return ex
+}
+
+func TestStepsRunnerBinaryPath_UnderScriptsDir(t *testing.T) {
+	ex := newStepsTestExecutor(t)
+
+	got := ex.stepsRunnerBinaryPath()
+	scriptsDir := ex.scriptsDir()
+
+	assert.True(t, strings.HasPrefix(got, scriptsDir),
+		"binary path must live inside scriptsDir, got %q under %q", got, scriptsDir)
+	assert.True(t, strings.HasSuffix(got, "/"+stepsRunnerBinaryName),
+		"binary path must end with %q, got %q", stepsRunnerBinaryName, got)
+}
+
+// TC-001 — Bootstrap init container assembly (REQ-001).
+func TestBuildStepsBootstrapInitContainer_Shape(t *testing.T) {
+	ex := newStepsTestExecutor(t)
+
+	c, err := ex.buildStepsBootstrapInitContainer()
+	require.NoError(t, err)
+
+	assert.Equal(t, "init-steps-bootstrap", c.Name,
+		"init container name is load-bearing for failure-mode detection")
+	assert.Equal(t, []string{
+		stepsRunnerBinaryName, "steps", "bootstrap", ex.stepsRunnerBinaryPath(),
+	}, c.Command, "init container command must invoke `steps bootstrap`")
+
+	// The terminationMessagePolicy is what lets the Connect path detect a
+	// helper image that predates the `steps` subcommand by reading
+	// ContainerStateTerminated.Message.
+	assert.Equal(t,
+		api.TerminationMessageFallbackToLogsOnError,
+		c.TerminationMessagePolicy,
+		"FallbackToLogsOnError is required so stderr surfaces in "+
+			"ContainerStateTerminated.Message on init failure")
+
+	// The scripts emptyDir mount must be present so the binary written by
+	// this container is visible to the build container.
+	var sawScripts bool
+	for _, m := range c.VolumeMounts {
+		if m.Name == "scripts" {
+			sawScripts = true
+			assert.Equal(t, ex.scriptsDir(), m.MountPath)
+		}
+	}
+	assert.True(t, sawScripts, "scripts emptyDir must be mounted in the init container")
+}
+
+// TC-003 + TC-004 — Build container command, Env, Stdin override (REQ-002).
+func TestStepsBuildContainer_CommandEnvStdin(t *testing.T) {
+	ex := newStepsTestExecutor(t)
+
+	c, err := ex.stepsBuildContainer()
+	require.NoError(t, err)
+
+	wantCmd := []string{ex.stepsRunnerBinaryPath(), "steps", "serve", "sh", "-c"}
+	assert.Equal(t, wantCmd, c.Command,
+		"Command must be <helper> steps serve <BuildShell.DockerCommand...>")
+
+	assert.Nil(t, c.Env,
+		"Env must be nil — step-runner injects env via the protocol stream")
+	assert.True(t, c.Stdin, "Stdin must be true so the proxy can attach")
+	assert.Nil(t, c.Args, "Args must be unset (entire invocation is in Command)")
+}
+
+// TC-005 — Build container has the scripts emptyDir mounted (REQ-002).
+func TestStepsBuildContainer_MountsScriptsAtScriptsDir(t *testing.T) {
+	ex := newStepsTestExecutor(t)
+
+	c, err := ex.stepsBuildContainer()
+	require.NoError(t, err)
+
+	var got string
+	for _, m := range c.VolumeMounts {
+		if m.Name == "scripts" {
+			got = m.MountPath
+		}
+	}
+	assert.Equal(t, ex.scriptsDir(), got,
+		"build container's scripts mount must be at scriptsDir()")
+}
+
+// TC-007 — Container inventory of the Concrete pod (REQ-003).
+// The pod must contain exactly one build container plus the
+// user-declared service containers — never a helper container.
+func TestStepsPreparePodConfig_HasBuildAndServicesButNoHelper(t *testing.T) {
+	ex := newStepsTestExecutor(t)
+
+	svcA := api.Container{Name: "postgres"}
+	svcB := api.Container{Name: "redis"}
+
+	pod, err := ex.stepsPreparePodConfig(podConfigPrepareOpts{
+		services:       []api.Container{svcA, svcB},
+		initContainers: []api.Container{{Name: "init-steps-bootstrap"}},
+	})
+	require.NoError(t, err)
+
+	names := containerNames(pod.Spec.Containers)
+	assert.Equal(t, []string{buildContainerName, "postgres", "redis"}, names,
+		"containers must be exactly [build, <services...>] in that order")
+
+	for _, n := range names {
+		assert.NotEqual(t, helperContainerName, n,
+			"helper container must not be present in Concrete pod")
+	}
+}
+
+// TC-008 — Init container inventory of the Concrete pod (REQ-003).
+func TestStepsPreparePodConfig_InitContainersFromOptsOnly(t *testing.T) {
+	ex := newStepsTestExecutor(t)
+
+	pod, err := ex.stepsPreparePodConfig(podConfigPrepareOpts{
+		initContainers: []api.Container{{Name: "init-steps-bootstrap"}},
+	})
+	require.NoError(t, err)
+
+	names := containerNames(pod.Spec.InitContainers)
+	assert.Equal(t, []string{"init-steps-bootstrap"}, names,
+		"Concrete pod has exactly one init container: init-steps-bootstrap")
+}
+
+// TC-009 — Volume inventory of the Concrete pod (REQ-003). Always includes
+// the scripts emptyDir; never includes the logs emptyDir.
+func TestStepsVolumes_IncludesScriptsAndExcludesLogs(t *testing.T) {
+	ex := newStepsTestExecutor(t)
+
+	vols := ex.stepsVolumes()
+
+	names := volumeNames(vols)
+	assert.Contains(t, names, "scripts",
+		"scripts emptyDir must always be present")
+	assert.NotContains(t, names, "logs",
+		"logs emptyDir must not be present in Concrete pod")
+}
+
+// TC-009b — When the default builds-dir volume is required, it must be
+// added; otherwise it must be omitted.
+func TestStepsVolumes_RepoEmptyDirWhenDefaultBuildsDirRequired(t *testing.T) {
+	ex := newStepsTestExecutor(t)
+
+	// Default builds dir is required when the user has not configured a
+	// custom builds dir on the runner.
+	require.True(t, ex.isDefaultBuildsDirVolumeRequired(),
+		"test fixture should default to requiring the repo emptyDir")
+
+	vols := ex.stepsVolumes()
+	assert.Contains(t, volumeNames(vols), "repo",
+		"repo emptyDir must be present when isDefaultBuildsDirVolumeRequired is true")
+}
+
+// TC-009c — stepsVolumeMounts always mounts scripts at scriptsDir, and
+// includes the repo mount when isDefaultBuildsDirVolumeRequired is true.
+func TestStepsVolumeMounts_IncludesScriptsAndRepo(t *testing.T) {
+	ex := newStepsTestExecutor(t)
+
+	mounts := ex.stepsVolumeMounts()
+
+	var sawScripts, sawRepo bool
+	for _, m := range mounts {
+		switch m.Name {
+		case "scripts":
+			sawScripts = true
+			assert.Equal(t, ex.scriptsDir(), m.MountPath)
+		case "repo":
+			sawRepo = true
+		}
+	}
+	assert.True(t, sawScripts, "scripts must be mounted at scriptsDir()")
+	assert.True(t, sawRepo,
+		"repo must be mounted when isDefaultBuildsDirVolumeRequired is true")
+}
+
+// TC-006 — Setting Env: nil on the build container has no effect on
+// service containers. opts.services is passed through unchanged by
+// stepsPreparePodConfig, so any Env populated on the service containers
+// upstream of this function survives.
+func TestStepsPreparePodConfig_ServiceEnvUntouched(t *testing.T) {
+	ex := newStepsTestExecutor(t)
+
+	svcEnv := []api.EnvVar{{Name: "POSTGRES_PASSWORD", Value: "secret"}}
+	svc := api.Container{Name: "postgres", Env: svcEnv}
+
+	pod, err := ex.stepsPreparePodConfig(podConfigPrepareOpts{
+		services: []api.Container{svc},
+	})
+	require.NoError(t, err)
+
+	require.Len(t, pod.Spec.Containers, 2, "expected [build, postgres]")
+	build := pod.Spec.Containers[0]
+	postgres := pod.Spec.Containers[1]
+
+	assert.Nil(t, build.Env, "build container Env must be nil")
+	assert.Equal(t, svcEnv, postgres.Env,
+		"service container Env must be unchanged by Concrete pod assembly")
+}
+
+// TC-025 — waitForServices target selection (REQ-007). In Concrete mode
+// the probe execs into the build container using the bootstrapped helper
+// binary path; otherwise it execs into the helper container.
+func TestHealthCheckTarget_RetargetsBuildContainerInConcreteMode(t *testing.T) {
+	ex := newStepsTestExecutor(t)
+
+	// Without native steps: target the helper container.
+	ex.Build.ExecutorFeatures.NativeStepsIntegration = false
+	container, command := ex.healthCheckTarget("--port '5432' ")
+	assert.Equal(t, helperContainerName, container,
+		"non-native-steps probe must target the helper container")
+	assert.Equal(t, "gitlab-runner-helper health-check --port '5432' ",
+		command, "non-native-steps command uses the bare binary name")
+
+	// With native steps: target the build container and use the absolute
+	// path inside the scripts emptyDir.
+	ex.Build.ExecutorFeatures.NativeStepsIntegration = true
+	ex.Build.Job.Run = spec.Run{schema.Step{Name: ptr("step1")}}
+
+	container, command = ex.healthCheckTarget("--port '5432' ")
+	assert.Equal(t, buildContainerName, container,
+		"native-steps probe must target the build container")
+	assert.Equal(t,
+		ex.stepsRunnerBinaryPath()+" health-check --port '5432' ",
+		command,
+		"native-steps command must use the bootstrapped helper path")
+}
+
+func ptr(s string) *string { return &s }
+
+func containerNames(cs []api.Container) []string {
+	out := make([]string, 0, len(cs))
+	for _, c := range cs {
+		out = append(out, c.Name)
+	}
+	return out
+}
+
+func volumeNames(vs []api.Volume) []string {
+	out := make([]string, 0, len(vs))
+	for _, v := range vs {
+		out = append(out, v.Name)
+	}
+	return out
+}
