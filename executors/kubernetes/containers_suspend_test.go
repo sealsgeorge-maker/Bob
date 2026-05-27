@@ -179,6 +179,52 @@ func TestCreateBuildAndHelperContainers_SuspendableJob_HelperContainerHasSuspend
 		"helper container must have the builds-dir volume mount from suspendHelperContainerVolumeMounts()")
 }
 
+// TestCreateBuildAndHelperContainers_BothFlags_EntrypointThreadedIntoArgs asserts
+// that when both suspend and KubernetesHonorEntrypoint are active the image's
+// custom entrypoint is prepended to args so the overlay script chains:
+// pivot_root → exec image_entrypoint runner_shell.
+func TestCreateBuildAndHelperContainers_BothFlags_EntrypointThreadedIntoArgs(t *testing.T) {
+	e := newContainerTestExecutor(t, "test-image:latest", true)
+	e.options.Image.Entrypoint = []string{"/custom-entrypoint.sh", "--init"}
+	e.Build.Job.Variables = append(e.Build.Job.Variables,
+		spec.Variable{Key: featureflags.KubernetesHonorEntrypoint, Value: "true"},
+	)
+
+	buildContainer, _, err := e.createBuildAndHelperContainers()
+	require.NoError(t, err)
+
+	// Full args: [entrypoint..., runner_shell_script_args...]
+	require.GreaterOrEqual(t, len(buildContainer.Args), 3,
+		"args must contain entrypoint (2 parts) + runner shell script")
+	assert.Equal(t, "/custom-entrypoint.sh", buildContainer.Args[0])
+	assert.Equal(t, "--init", buildContainer.Args[1])
+	assert.Equal(t, "bash", buildContainer.Args[2],
+		"runner shell must follow the entrypoint in args")
+	assert.Equal(t, []string{"/bin/sh", overlayScriptPath}, buildContainer.Command,
+		"overlay script must always be Command when job is suspendable")
+}
+
+// TestCreateBuildAndHelperContainers_BothFlags_NoCustomEntrypoint_ArgsAreRunnerShell
+// asserts that when both flags are on but the image has no custom entrypoint,
+// args are just the runner shell — no empty entries prepended.
+func TestCreateBuildAndHelperContainers_BothFlags_NoCustomEntrypoint_ArgsAreRunnerShell(t *testing.T) {
+	e := newContainerTestExecutor(t, "test-image:latest", true)
+	// no Entrypoint set on the image
+	e.Build.Job.Variables = append(e.Build.Job.Variables,
+		spec.Variable{Key: featureflags.KubernetesHonorEntrypoint, Value: "true"},
+	)
+
+	buildContainer, _, err := e.createBuildAndHelperContainers()
+	require.NoError(t, err)
+
+	// When no image entrypoint is set, args must be exactly the runner shell —
+	// no empty or spurious entries prepended.
+	assert.Equal(t, []string{"bash"}, buildContainer.Args,
+		"args must be exactly the runner shell when no custom entrypoint is configured")
+	assert.Equal(t, []string{"/bin/sh", overlayScriptPath}, buildContainer.Command,
+		"overlay script must always be Command when job is suspendable")
+}
+
 // TestCreateBuildAndHelperContainers_NonSuspendableJob_NoOverlayCommand asserts
 // that for a non-suspendable job the build container Command is NOT the overlay
 // script and SUSPEND_IMAGE_TAG is not present in its env vars.

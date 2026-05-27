@@ -465,60 +465,51 @@ func newTestExecutorForResume(t *testing.T) *executor {
 	return e
 }
 
-func TestPrepareResume_MalformedEnvKey_Error(t *testing.T) {
-	e := newTestExecutorForResume(t)
-
-	e.Build.Job.SuspendOptions.EnvironmentKey = "not/a/valid/env/key/with/too/many/slashes/and/garbage"
-
-	options := common.ExecutorPrepareOptions{
-		Context: t.Context(),
-		Build:   e.Build,
-	}
-	err := e.prepareResume(options)
-	require.Error(t, err)
-	assert.Contains(t, err.Error(), "parse environment key")
-}
-
-func TestPrepareResume_RunnerIDMismatch_Error(t *testing.T) {
-	e := newTestExecutorForResume(t)
-
-	envKey := common.EnvironmentKey{
-		RunnerID: 99,
-		SystemID: "my-system",
-		Fields: url.Values{
-			envKeyPVC: {"rootfs-pvc"},
+func TestPrepareResume_Error(t *testing.T) {
+	tests := []struct {
+		name            string
+		envKey          string
+		wantErrContains string
+	}{
+		{
+			name:            "malformed env key",
+			envKey:          "not/a/valid/env/key/with/too/many/slashes/and/garbage",
+			wantErrContains: "parse environment key",
+		},
+		{
+			name: "runner ID mismatch",
+			envKey: common.EnvironmentKey{
+				RunnerID: 99,
+				SystemID: "my-system",
+				Fields:   url.Values{envKeyPVC: {"rootfs-pvc"}},
+			}.String(),
+			wantErrContains: "runner ID",
+		},
+		{
+			name: "system ID mismatch",
+			envKey: common.EnvironmentKey{
+				RunnerID: 7,
+				SystemID: "other-system",
+				Fields:   url.Values{envKeyPVC: {"rootfs-pvc"}},
+			}.String(),
+			wantErrContains: "system ID",
 		},
 	}
-	e.Build.Job.SuspendOptions.EnvironmentKey = envKey.String()
 
-	options := common.ExecutorPrepareOptions{
-		Context: t.Context(),
-		Build:   e.Build,
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			e := newTestExecutorForResume(t)
+			e.Build.Job.SuspendOptions.EnvironmentKey = tc.envKey
+
+			options := common.ExecutorPrepareOptions{
+				Context: t.Context(),
+				Build:   e.Build,
+			}
+			err := e.prepareResume(options)
+			require.Error(t, err)
+			assert.Contains(t, err.Error(), tc.wantErrContains)
+		})
 	}
-	err := e.prepareResume(options)
-	require.Error(t, err)
-	assert.Contains(t, err.Error(), "runner ID")
-}
-
-func TestPrepareResume_SystemIDMismatch_Error(t *testing.T) {
-	e := newTestExecutorForResume(t)
-
-	envKey := common.EnvironmentKey{
-		RunnerID: 7,
-		SystemID: "other-system",
-		Fields: url.Values{
-			envKeyPVC: {"rootfs-pvc"},
-		},
-	}
-	e.Build.Job.SuspendOptions.EnvironmentKey = envKey.String()
-
-	options := common.ExecutorPrepareOptions{
-		Context: t.Context(),
-		Build:   e.Build,
-	}
-	err := e.prepareResume(options)
-	require.Error(t, err)
-	assert.Contains(t, err.Error(), "system ID")
 }
 
 func TestResume_NamespaceMismatch_Error(t *testing.T) {

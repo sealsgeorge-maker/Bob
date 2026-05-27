@@ -2554,6 +2554,25 @@ func (s *executor) createBuildAndHelperContainers() (api.Container, api.Containe
 		buildContainerArgs = buildCmd
 		buildCmd = []string{"/bin/sh", overlayScriptPath}
 		additionalBuildMounts = s.suspendBuildContainerVolumeMounts()
+
+		// When KubernetesHonorEntrypoint is also on, thread the image's
+		// entrypoint before the runner shell in args so the overlay script
+		// chains: pivot_root → exec image_entrypoint runner_shell.
+		// This relies on the same exec "$@" contract that
+		// KubernetesHonorEntrypoint already requires without suspend.
+		if s.Build.IsFeatureFlagOn(featureflags.KubernetesHonorEntrypoint) &&
+			len(s.options.Image.Entrypoint) > 0 {
+			combined := make([]string, 0, len(s.options.Image.Entrypoint)+len(buildContainerArgs))
+			combined = append(combined, s.options.Image.Entrypoint...)
+			combined = append(combined, buildContainerArgs...)
+			buildContainerArgs = combined
+			// Note: this threads the YAML-configured entrypoint (image.Entrypoint from
+			// .gitlab-ci.yml) through the overlay. It does NOT thread the image's
+			// registry-baked ENTRYPOINT (from the Docker image manifest) because the
+			// runner has no access to the image manifest at pod-creation time without a
+			// registry round-trip. Users relying on a baked ENTRYPOINT must set the
+			// entrypoint explicitly in their .gitlab-ci.yml image definition.
+		}
 	}
 
 	kubernetesOptions := s.options.Image.ExecutorOptions.Kubernetes.Expand(s.Build.GetAllVariables())
@@ -2578,10 +2597,13 @@ func (s *executor) createBuildAndHelperContainers() (api.Container, api.Containe
 	}
 
 	if s.isSuspendableJob() {
-		// When KubernetesHonorEntrypoint is on, getCommandAndArgs returns
-		// Command=[] and moves the command into Args. Re-assign Command here
-		// to ensure the overlay script is always the entrypoint regardless of
-		// that feature flag, and put the original job command in Args.
+		// With suspend, the overlay script must always be Command regardless of
+		// KubernetesHonorEntrypoint. getCommandAndArgs may have returned Command=[]
+		// (deferring to the image ENTRYPOINT) — re-assign here to ensure the
+		// overlay script runs first. buildContainerArgs already has the image
+		// entrypoint prepended (if KubernetesHonorEntrypoint is set and the image
+		// has a YAML entrypoint) so the chain is:
+		// pivot_root → exec image_entrypoint runner_shell.
 		buildContainer.Command = buildCmd
 		buildContainer.Args = buildContainerArgs
 		buildContainer.Env = append(buildContainer.Env,

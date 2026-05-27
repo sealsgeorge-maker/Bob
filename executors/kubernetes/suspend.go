@@ -220,12 +220,11 @@ mount --bind /builds /persist/merged/builds
 
 # Runner uses job-specific directories: /scripts-<projectId>-<jobId> and
 # /logs-<projectId>-<jobId>. These are emptyDir volumes mounted by the
-# kubelet before the container starts, so they exist at entrypoint time.
-# Bind-rebind them into the overlay so the helper container (which runs in
-# a separate mount namespace and sees the original emptyDir directly) and the
-# build container (inside the pivot_root'd overlay) share the same storage.
-# The [ -d ] guard is a safety net for resume jobs where the runner may not
-# have created the per-job dirs yet; the runner recreates them after pod start.
+# kubelet before the container starts, so they always exist at entrypoint
+# time. Bind-rebind them into the overlay so that the helper container
+# (which runs in a separate mount namespace and reads the emptyDir directly)
+# and the build container (inside the pivot_root'd overlay) share the same
+# underlying storage. The [ -d ] guard is a defensive no-op in practice.
 for d in /scripts-* /logs-*; do
   [ -d "$d" ] && mount --bind "$d" "/persist/merged$d"
 done
