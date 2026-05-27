@@ -1,0 +1,304 @@
+package kubernetes
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"strings"
+
+	api "k8s.io/api/core/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/client-go/kubernetes/scheme"
+	"k8s.io/client-go/tools/remotecommand"
+
+	"gitlab.com/gitlab-org/gitlab-runner/common"
+	"gitlab.com/gitlab-org/gitlab-runner/common/buildlogger"
+	"gitlab.com/gitlab-org/gitlab-runner/executors/internal/readywriter"
+	"gitlab.com/gitlab-org/gitlab-runner/helpers/featureflags"
+	"gitlab.com/gitlab-org/gitlab-runner/steps"
+)
+
+// errFFConcreteRequired is the error returned by Connect when native steps
+// dispatch reaches the Kubernetes executor without FF_CONCRETE enabled.
+// Surfacing it as a sentinel makes the gate testable and lets reviewers
+// pattern-match the failure mode.
+var errFFConcreteRequired = errors.New(
+	"native steps on kubernetes requires FF_CONCRETE")
+
+// helperTooOldStderrSubstring is the substring the bootstrap init
+// container emits to stderr when the helper image predates the `steps`
+// subcommand. Kubernetes copies the trailing stderr into
+// ContainerStateTerminated.Message when TerminationMessagePolicy is set
+// to FallbackToLogsOnError (see buildStepsBootstrapInitContainer).
+const helperTooOldStderrSubstring = "steps not found"
+
+// helperTooOldUserMessage is the user-facing error returned when the
+// bootstrap init container fails for the helper-too-old reason. The
+// wording matches executors/docker/steps.go for cross-executor parity.
+const helperTooOldUserMessage = "helper does not contain CI Steps " +
+	"support: please upgrade your version of the GitLab Runner helper " +
+	"binary"
+
+// stepsConn wraps a bidirectional SPDY exec session into a single
+// io.ReadWriteCloser, suitable for use as the dialer's return value.
+//
+// Read sources bytes from the SPDY session's stdout pipe; Write forwards
+// bytes to the SPDY session's stdin pipe; Close shuts the session down
+// in a specific order — stdin first (signalling EOF to step-runner so it
+// can shut down its protocol cleanly), then the stream context (which
+// terminates the streaming goroutine), then stdout (which releases any
+// blocked readers).
+type stepsConn struct {
+	stdinWriter  *io.PipeWriter
+	stdoutReader *io.PipeReader
+	cancel       context.CancelFunc
+}
+
+func (c *stepsConn) Read(p []byte) (int, error) {
+	return c.stdoutReader.Read(p)
+}
+
+func (c *stepsConn) Write(p []byte) (int, error) {
+	return c.stdinWriter.Write(p)
+}
+
+func (c *stepsConn) Close() error {
+	_ = c.stdinWriter.Close()
+	c.cancel()
+	return c.stdoutReader.Close()
+}
+
+// Connect implements steps.Connector for the Kubernetes executor. It
+// returns a dialer closure that establishes a bidirectional bytestream
+// between the runner and the step-runner serve process running in the
+// build container of a Concrete-mode pod.
+//
+// The flow is:
+//  1. Require FF_CONCRETE; otherwise return errFFConcreteRequired before
+//     any pod is created.
+//  2. Ensure the Concrete pod exists (idempotent on s.pod).
+//  3. Open a follow stream against the build container's logs and wrap
+//     it with readywriter so the ready marker is extracted from stderr.
+//  4. Watch pod container status concurrently so we surface container
+//     and pod failures that occur before the ready marker arrives.
+//  5. On ready: cancel the log stream and return the dialer.
+//  6. On any failure: cancel the log stream and return the error.
+//
+//nolint:gocognit // The select fans in five independent channels; each branch is small.
+func (s *executor) Connect(ctx context.Context) (func() (io.ReadWriteCloser, error), error) {
+	if !s.Build.IsFeatureFlagOn(featureflags.UseConcrete) {
+		return nil, errFFConcreteRequired
+	}
+
+	if err := s.ensureStepsPod(ctx); err != nil {
+		// Surface the helper-too-old condition as the friendly message
+		// before wrapping the generic error.
+		if msg := s.helperImageUpgradeMessage(ctx); msg != "" {
+			return nil, errors.New(msg)
+		}
+		return nil, fmt.Errorf("ensuring steps pod: %w", err)
+	}
+
+	// logCtx lets us cancel the log stream goroutine independently from
+	// ctx once the ready marker is observed; all output thereafter flows
+	// over the bidirectional dialer connection.
+	logCtx, logCancel := context.WithCancel(ctx)
+
+	stdout := s.BuildLogger.Stream(
+		buildlogger.StreamWorkLevel, buildlogger.Stdout)
+	rw, readyCh := readywriter.New(ctx, stdout)
+
+	logs, err := s.kubeClient.CoreV1().Pods(s.pod.Namespace).
+		GetLogs(s.pod.Name, &api.PodLogOptions{
+			Container: buildContainerName,
+			Follow:    true,
+		}).Stream(logCtx)
+	if err != nil {
+		logCancel()
+		stdout.Close()
+		return nil, fmt.Errorf("streaming build container logs: %w", err)
+	}
+
+	logsDone := make(chan error, 1)
+	go func() {
+		defer logs.Close()
+		defer stdout.Close()
+		_, copyErr := io.Copy(rw, logs)
+		logsDone <- copyErr
+	}()
+
+	podStatusCh := s.watchPodStatus(ctx, &podContainerStatusChecker{
+		shouldCheckContainerFilter: func(cs api.ContainerStatus) bool {
+			return cs.Name == buildContainerName
+		},
+	})
+
+	var socketPath string
+	var readyChOk bool
+
+	select {
+	case socketPath, readyChOk = <-readyCh:
+		// All further output flows over the bidirectional connection;
+		// the log stream is no longer needed.
+		logCancel()
+
+		if !readyChOk {
+			return nil, errors.New("step-runner ready channel closed")
+		}
+		if socketPath == "" {
+			return nil, errors.New(
+				"step-runner ready message missing socket path")
+		}
+
+	case copyErr := <-logsDone:
+		logCancel()
+		if copyErr != nil && !errors.Is(copyErr, context.Canceled) {
+			return nil, fmt.Errorf(
+				"build container log stream ended unexpectedly: %w", copyErr)
+		}
+		return nil, steps.ErrNoStepRunnerButOkay
+
+	case err := <-podStatusCh:
+		logCancel()
+		if IsKubernetesPodNotFoundError(err) || IsKubernetesPodFailedError(err) {
+			return nil, err
+		}
+		var containerErr *podContainerError
+		if errors.As(err, &containerErr) {
+			if containerErr.exitCode != 0 {
+				return nil, &common.BuildError{
+					Inner:    err,
+					ExitCode: containerErr.exitCode,
+				}
+			}
+			return nil, steps.ErrNoStepRunnerButOkay
+		}
+		return nil, &common.BuildError{Inner: err}
+
+	case err := <-s.podWatcher.Errors():
+		logCancel()
+		return nil, err
+
+	case <-ctx.Done():
+		logCancel()
+		return nil, ctx.Err()
+	}
+
+	return func() (io.ReadWriteCloser, error) {
+		return s.execStepsProxy(ctx, socketPath)
+	}, nil
+}
+
+// execStepsProxy opens a SPDY exec session against the build container
+// that runs `gitlab-runner-helper steps proxy --socket <path>`, and
+// returns an io.ReadWriteCloser over its stdin/stdout streams. Stderr
+// is suppressed: step-runner emits its protocol on stdout, and any
+// diagnostic noise on stderr should not bleed into the user-visible
+// build log.
+//
+// Each invocation creates a fresh exec session with its own stream
+// context. Invocations share no state.
+func (s *executor) execStepsProxy(
+	ctx context.Context, socketPath string,
+) (io.ReadWriteCloser, error) {
+	streamCtx, streamCancel := context.WithCancel(ctx)
+
+	req := s.kubeClient.CoreV1().RESTClient().Post().
+		Resource("pods").
+		Name(s.pod.Name).
+		Namespace(s.pod.Namespace).
+		SubResource("exec").
+		VersionedParams(&api.PodExecOptions{
+			Container: buildContainerName,
+			Command: []string{
+				s.stepsRunnerBinaryPath(),
+				"steps", "proxy",
+				"--socket", socketPath,
+			},
+			Stdin:  true,
+			Stdout: true,
+			Stderr: false,
+		}, scheme.ParameterCodec)
+
+	spdyExec, err := remotecommand.NewSPDYExecutor(
+		s.kubeConfig, http.MethodPost, req.URL())
+	if err != nil {
+		streamCancel()
+		return nil, fmt.Errorf(
+			"creating SPDY executor for steps proxy: %w", err)
+	}
+
+	stdinReader, stdinWriter := io.Pipe()
+	stdoutReader, stdoutWriter := io.Pipe()
+
+	go func() {
+		// Cancel streamCtx as soon as the stream is done so the context
+		// is released without waiting for stepsConn.Close(). Cancel is
+		// idempotent — the later Close() call is harmless.
+		defer streamCancel()
+		defer stdinReader.Close()
+		defer stdoutWriter.Close()
+
+		streamErr := spdyExec.StreamWithContext(
+			streamCtx, remotecommand.StreamOptions{
+				Stdin:  stdinReader,
+				Stdout: stdoutWriter,
+			})
+		if streamErr != nil {
+			_ = stdinReader.CloseWithError(streamErr)
+			_ = stdoutWriter.CloseWithError(streamErr)
+		}
+	}()
+
+	return &stepsConn{
+		stdinWriter:  stdinWriter,
+		stdoutReader: stdoutReader,
+		cancel:       streamCancel,
+	}, nil
+}
+
+// helperImageUpgradeMessage returns the friendly upgrade message when
+// the bootstrap init container failed because the helper binary
+// predates the `steps` subcommand. Returns empty string if no such
+// evidence is present.
+//
+// This is invoked after ensureStepsPod returns an error, so that a
+// helper-too-old failure surfaces with the friendly message rather
+// than the generic "ensuring steps pod" wrapped error.
+//
+// s.pod is set once at pod-creation time (setupStepsPod) and never
+// updated by waitForPodRunning — the API populates init-container
+// statuses asynchronously. Re-fetch the pod so we observe the
+// terminated state. Failures to refresh are silently ignored: the
+// caller is already returning an error; falling back to the stale
+// snapshot is no worse than skipping the check entirely.
+func (s *executor) helperImageUpgradeMessage(ctx context.Context) string {
+	if s.pod == nil {
+		return ""
+	}
+	if s.kubeClient != nil {
+		fresh, err := s.kubeClient.CoreV1().Pods(s.pod.Namespace).
+			Get(ctx, s.pod.Name, metav1.GetOptions{})
+		if err == nil {
+			s.pod = fresh
+		}
+	}
+	for _, cs := range s.pod.Status.InitContainerStatuses {
+		if cs.Name != "init-steps-bootstrap" {
+			continue
+		}
+		t := cs.State.Terminated
+		if t == nil {
+			t = cs.LastTerminationState.Terminated
+		}
+		if t == nil {
+			continue
+		}
+		if strings.Contains(t.Message, helperTooOldStderrSubstring) {
+			return helperTooOldUserMessage
+		}
+	}
+	return ""
+}
