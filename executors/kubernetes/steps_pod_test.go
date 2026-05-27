@@ -16,6 +16,7 @@ import (
 	"gitlab.com/gitlab-org/gitlab-runner/common/buildlogger"
 	"gitlab.com/gitlab-org/gitlab-runner/common/spec"
 	"gitlab.com/gitlab-org/gitlab-runner/executors/kubernetes/internal/pull"
+	"gitlab.com/gitlab-org/step-runner/schema/v1"
 )
 
 // newStepsTestExecutor returns an executor pre-populated with the minimum
@@ -256,6 +257,36 @@ func TestStepsPreparePodConfig_ServiceEnvUntouched(t *testing.T) {
 	assert.Equal(t, svcEnv, postgres.Env,
 		"service container Env must be unchanged by Concrete pod assembly")
 }
+
+// TC-025 — waitForServices target selection (REQ-007). In Concrete mode
+// the probe execs into the build container using the bootstrapped helper
+// binary path; otherwise it execs into the helper container.
+func TestHealthCheckTarget_RetargetsBuildContainerInConcreteMode(t *testing.T) {
+	ex := newStepsTestExecutor(t)
+
+	// Without native steps: target the helper container.
+	ex.Build.ExecutorFeatures.NativeStepsIntegration = false
+	container, command := ex.healthCheckTarget("--port '5432' ")
+	assert.Equal(t, helperContainerName, container,
+		"non-native-steps probe must target the helper container")
+	assert.Equal(t, "gitlab-runner-helper health-check --port '5432' ",
+		command, "non-native-steps command uses the bare binary name")
+
+	// With native steps: target the build container and use the absolute
+	// path inside the scripts emptyDir.
+	ex.Build.ExecutorFeatures.NativeStepsIntegration = true
+	ex.Build.Job.Run = spec.Run{schema.Step{Name: ptr("step1")}}
+
+	container, command = ex.healthCheckTarget("--port '5432' ")
+	assert.Equal(t, buildContainerName, container,
+		"native-steps probe must target the build container")
+	assert.Equal(t,
+		ex.stepsRunnerBinaryPath()+" health-check --port '5432' ",
+		command,
+		"native-steps command must use the bootstrapped helper path")
+}
+
+func ptr(s string) *string { return &s }
 
 func containerNames(cs []api.Container) []string {
 	out := make([]string, 0, len(cs))
