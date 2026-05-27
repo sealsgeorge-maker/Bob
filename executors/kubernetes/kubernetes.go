@@ -3540,12 +3540,16 @@ func (s *executor) waitForServices(ctx context.Context) error {
 	if portArgs == "" {
 		return nil
 	}
-	command := "gitlab-runner-helper health-check " + portArgs
+
+	healthCheckContainer, command := s.healthCheckTarget(portArgs)
 
 	var err error
-	if s.Build.IsFeatureFlagOn(featureflags.UseLegacyKubernetesExecutionStrategy) {
+	switch {
+	case s.Build.UseNativeSteps():
+		err = s.ensureStepsPod(ctx)
+	case s.Build.IsFeatureFlagOn(featureflags.UseLegacyKubernetesExecutionStrategy):
 		err = s.setupPodLegacy(ctx)
-	} else {
+	default:
 		err = s.ensurePodsConfigured(ctx)
 	}
 	if err != nil {
@@ -3559,7 +3563,7 @@ func (s *executor) waitForServices(ctx context.Context) error {
 	defer stderr.Close()
 
 	select {
-	case err := <-s.runInContainerWithExec(ctx, helperContainerName, s.BuildShell.DockerCommand, command, stdout, stderr):
+	case err := <-s.runInContainerWithExec(ctx, healthCheckContainer, s.BuildShell.DockerCommand, command, stdout, stderr):
 		s.BuildLogger.Debugln(fmt.Sprintf("Container helper exited with error: %v", err))
 		var exitError exec.CodeExitError
 		if err != nil && errors.As(err, &exitError) {
@@ -3658,6 +3662,7 @@ func featuresFn(features *common.FeaturesInfo) {
 	features.Session = true
 	features.Terminal = true
 	features.Variables = true
+	features.NativeStepsIntegration = true
 }
 
 func NewProvider() common.ExecutorProvider {
