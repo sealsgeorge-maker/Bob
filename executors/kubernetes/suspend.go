@@ -38,6 +38,10 @@ const (
 	suspendPVCDefaultSize = "20Gi"
 )
 
+// generateSuspendPVCName returns a unique PVC name using 12 hex chars
+// from a UUID v4 (positions 0-7 and 9-12, skipping the first hyphen).
+// 16^12 ≈ 281 trillion combinations — collision probability is negligible
+// even under high concurrency within a single namespace.
 func generateSuspendPVCName() string {
 	id := uuid.NewString()
 	return "gl-runner-env-" + id[:8] + id[9:13]
@@ -215,8 +219,13 @@ mkdir -p /persist/merged/builds
 mount --bind /builds /persist/merged/builds
 
 # Runner uses job-specific directories: /scripts-<projectId>-<jobId> and
-# /logs-<projectId>-<jobId>. Bind-rebind all matching directories so the
-# helper container (separate mount namespace) sees what the build container writes.
+# /logs-<projectId>-<jobId>. These are emptyDir volumes mounted by the
+# kubelet before the container starts, so they exist at entrypoint time.
+# Bind-rebind them into the overlay so the helper container (which runs in
+# a separate mount namespace and sees the original emptyDir directly) and the
+# build container (inside the pivot_root'd overlay) share the same storage.
+# The [ -d ] guard is a safety net for resume jobs where the runner may not
+# have created the per-job dirs yet; the runner recreates them after pod start.
 for d in /scripts-* /logs-*; do
   [ -d "$d" ] && mount --bind "$d" "/persist/merged$d"
 done

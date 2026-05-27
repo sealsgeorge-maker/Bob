@@ -1478,9 +1478,12 @@ func (s *executor) Cleanup() {
 // This does not apply for services as they are created with the owner from the start
 // thus deletion of the pod automatically means deletion of the services if any
 func (s *executor) cleanupResources() {
-	// Here we don't use the build context as its timeout will prevent a successful cleanup of the resources.
-	// The solution used here is inspired from the one used for the docker executor.
-	// We give a configurable timeout to complete the resources cleanup.
+	// cleanupResources creates its own context rather than accepting the one from
+	// Cleanup(). This is intentional: Cleanup() holds a context that may already
+	// be near its deadline, and pod/secret deletion must not be cut short. The
+	// pattern mirrors the Docker executor. The Cleanup() context is used for the
+	// lightweight operations (deleteCredentialsSecret, deleteSuspendRootfsPVC,
+	// deleteOverlayConfigMap) that are added alongside this function.
 	ctx, cancel := context.WithTimeout(context.Background(), s.Config.Kubernetes.GetCleanupResourcesTimeout())
 	defer cancel()
 
@@ -2575,6 +2578,10 @@ func (s *executor) createBuildAndHelperContainers() (api.Container, api.Containe
 	}
 
 	if s.isSuspendableJob() {
+		// When KubernetesHonorEntrypoint is on, getCommandAndArgs returns
+		// Command=[] and moves the command into Args. Re-assign Command here
+		// to ensure the overlay script is always the entrypoint regardless of
+		// that feature flag, and put the original job command in Args.
 		buildContainer.Command = buildCmd
 		buildContainer.Args = buildContainerArgs
 		buildContainer.Env = append(buildContainer.Env,
