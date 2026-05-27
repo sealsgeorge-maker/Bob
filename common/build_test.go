@@ -2360,6 +2360,42 @@ func TestProjectUniqueName(t *testing.T) {
 	}
 }
 
+func TestRunnerUniqueName(t *testing.T) {
+	tests := map[string]struct {
+		build        *Build
+		expectedName string
+	}{
+		"runner non rfc1132 unique name": {
+			build: &Build{
+				Runner: &RunnerConfig{
+					RunnerCredentials: RunnerCredentials{
+						Token: "Ze_n8E6en622WxxSg4r8",
+					},
+				},
+				RunnerID: 3,
+			},
+			expectedName: "runner-zen8e6en-concurrent-3",
+		},
+		"runner normal unique name": {
+			build: &Build{
+				Runner: &RunnerConfig{
+					RunnerCredentials: RunnerCredentials{
+						Token: "xYzWabc-Ij3xlKjmoPO9",
+					},
+				},
+				RunnerID: 0,
+			},
+			expectedName: "runner-xyzwabc-i-concurrent-0",
+		},
+	}
+
+	for name, test := range tests {
+		t.Run(name, func(t *testing.T) {
+			assert.Equal(t, test.expectedName, test.build.RunnerUniqueName())
+		})
+	}
+}
+
 func TestProjectUniqueShortName(t *testing.T) {
 	tests := map[string]struct {
 		build        *Build
