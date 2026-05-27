@@ -2553,7 +2553,11 @@ func (s *executor) createBuildAndHelperContainers() (api.Container, api.Containe
 	if s.isSuspendableJob() {
 		buildContainerArgs = buildCmd
 		buildCmd = []string{"/bin/sh", overlayScriptPath}
-		additionalBuildMounts = s.suspendBuildContainerVolumeMounts()
+		additionalBuildMounts = []api.VolumeMount{
+			{Name: suspendPVCVolName, MountPath: suspendPVCMountPath},
+			{Name: suspendCMVolName, MountPath: overlayScriptDir},
+			{Name: suspendPVCVolName, MountPath: suspendBuildsVolumeMount, SubPath: suspendBuildsSubPath},
+		}
 
 		// When KubernetesHonorEntrypoint is also on, thread the image's
 		// entrypoint before the runner shell in args so the overlay script
@@ -2622,7 +2626,9 @@ func (s *executor) createBuildAndHelperContainers() (api.Container, api.Containe
 
 	var additionalHelperMounts []api.VolumeMount
 	if s.isSuspendableJob() {
-		additionalHelperMounts = s.suspendHelperContainerVolumeMounts()
+		additionalHelperMounts = []api.VolumeMount{
+			{Name: suspendPVCVolName, MountPath: suspendBuildsVolumeMount, SubPath: suspendBuildsSubPath},
+		}
 	}
 
 	helperContainer, err := s.buildContainer(containerBuildOpts{

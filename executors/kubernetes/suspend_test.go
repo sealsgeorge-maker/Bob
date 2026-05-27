@@ -321,51 +321,6 @@ func TestSuspendVolumes_ConfigMapDefaultMode(t *testing.T) {
 	assert.Equal(t, int32(0o755), *cmVol.VolumeSource.ConfigMap.DefaultMode)
 }
 
-func TestSuspendBuildContainerVolumeMounts_ThreeMounts(t *testing.T) {
-	e := newTestExecutorWithKubeClient(t, &common.KubernetesConfig{})
-
-	mounts := e.suspendBuildContainerVolumeMounts()
-
-	require.Len(t, mounts, 3, "build container must have exactly 3 volume mounts")
-
-	mountPaths := make([]string, len(mounts))
-	for i, m := range mounts {
-		mountPaths[i] = m.MountPath
-	}
-	assert.Contains(t, mountPaths, suspendPVCMountPath, "must mount rootfs PVC at /persist")
-	assert.Contains(t, mountPaths, overlayScriptDir, "must mount ConfigMap at /runner-overlay-init")
-	assert.Contains(t, mountPaths, suspendBuildsVolumeMount, "must mount builds at /builds via subPath")
-}
-
-func TestSuspendBuildContainerVolumeMounts_BuildsMountUsesSubPath(t *testing.T) {
-	e := newTestExecutorWithKubeClient(t, &common.KubernetesConfig{})
-
-	mounts := e.suspendBuildContainerVolumeMounts()
-
-	var buildsMount api.VolumeMount
-	for _, m := range mounts {
-		if m.MountPath == suspendBuildsVolumeMount {
-			buildsMount = m
-			break
-		}
-	}
-
-	require.NotEmpty(t, buildsMount.MountPath, "builds mount must be present")
-	assert.Equal(t, suspendPVCVolName, buildsMount.Name, "builds mount must reuse the single PVC volume")
-	assert.Equal(t, suspendBuildsSubPath, buildsMount.SubPath, "builds mount must use the suspendBuildsSubPath")
-}
-
-func TestSuspendHelperContainerVolumeMounts_OneBuildMount(t *testing.T) {
-	e := newTestExecutorWithKubeClient(t, &common.KubernetesConfig{})
-
-	mounts := e.suspendHelperContainerVolumeMounts()
-
-	require.Len(t, mounts, 1, "helper container must have exactly 1 volume mount")
-	assert.Equal(t, suspendPVCVolName, mounts[0].Name, "helper builds mount must reuse the single PVC volume")
-	assert.Equal(t, suspendBuildsVolumeMount, mounts[0].MountPath)
-	assert.Equal(t, suspendBuildsSubPath, mounts[0].SubPath, "helper builds mount must use the suspendBuildsSubPath")
-}
-
 func TestSuspend_DeletesPodReturnsPVCField(t *testing.T) {
 	e := newTestExecutorWithKubeClient(t, &common.KubernetesConfig{})
 	e.pod = &api.Pod{

@@ -311,20 +311,6 @@ func (s *executor) suspendVolumes() []api.Volume {
 	}
 }
 
-func (s *executor) suspendBuildContainerVolumeMounts() []api.VolumeMount {
-	return []api.VolumeMount{
-		{Name: suspendPVCVolName, MountPath: suspendPVCMountPath},
-		{Name: suspendCMVolName, MountPath: overlayScriptDir},
-		{Name: suspendPVCVolName, MountPath: suspendBuildsVolumeMount, SubPath: suspendBuildsSubPath},
-	}
-}
-
-func (s *executor) suspendHelperContainerVolumeMounts() []api.VolumeMount {
-	return []api.VolumeMount{
-		{Name: suspendPVCVolName, MountPath: suspendBuildsVolumeMount, SubPath: suspendBuildsSubPath},
-	}
-}
-
 // Suspend deletes the job pod with a zero grace period and returns the fields
 // needed for a future resume job to restore the workload state.
 //
