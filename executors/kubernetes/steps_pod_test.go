@@ -3,6 +3,7 @@
 package kubernetes
 
 import (
+	"runtime"
 	"strings"
 	"testing"
 
@@ -20,6 +21,7 @@ import (
 	"gitlab.com/gitlab-org/gitlab-runner/executors/kubernetes/internal/pull"
 	"gitlab.com/gitlab-org/gitlab-runner/executors/kubernetes/internal/watchers"
 	"gitlab.com/gitlab-org/gitlab-runner/session/proxy"
+	"gitlab.com/gitlab-org/step-runner/schema/v1"
 )
 
 // newStepsTestExecutor returns an executor pre-populated with the minimum
@@ -377,6 +379,46 @@ func TestStepsPreparePodConfig_ServiceEnvUntouched(t *testing.T) {
 	assert.Equal(t, svcEnv, postgres.Env,
 		"service container Env must be unchanged by Concrete pod assembly")
 }
+
+// In Concrete mode the service-health-check probe must exec into the
+// build container using the bootstrapped helper binary path; in all
+// other modes it must continue to exec into the helper container with
+// the bare binary name.
+func TestHealthCheckTarget_RetargetsBuildContainerInConcreteMode(t *testing.T) {
+	t.Run("non-native-steps targets helper container", func(t *testing.T) {
+		ex := newStepsTestExecutor(t)
+		ex.Build.ExecutorFeatures.NativeStepsIntegration = false
+
+		container, command := ex.healthCheckTarget("--port '5432' ")
+		assert.Equal(t, helperContainerName, container,
+			"non-native-steps probe must target the helper container")
+		assert.Equal(t, "gitlab-runner-helper health-check --port '5432' ",
+			command, "non-native-steps command uses the bare binary name")
+	})
+
+	t.Run("native-steps targets build container", func(t *testing.T) {
+		// UseNativeSteps short-circuits to false on Windows hosts by
+		// design (common/steps.go); the K8s native-steps path is
+		// Linux-only, so this sub-test is unreachable on Windows.
+		if runtime.GOOS == "windows" {
+			t.Skip("UseNativeSteps returns false on Windows by design")
+		}
+
+		ex := newStepsTestExecutor(t)
+		ex.Build.ExecutorFeatures.NativeStepsIntegration = true
+		ex.Build.Job.Run = spec.Run{schema.Step{Name: stringPtr("step1")}}
+
+		container, command := ex.healthCheckTarget("--port '5432' ")
+		assert.Equal(t, buildContainerName, container,
+			"native-steps probe must target the build container")
+		assert.Equal(t,
+			ex.stepsRunnerBinaryPath()+" health-check --port '5432' ",
+			command,
+			"native-steps command must use the bootstrapped helper path")
+	})
+}
+
+func stringPtr(s string) *string { return &s }
 
 func containerNames(cs []api.Container) []string {
 	out := make([]string, 0, len(cs))
