@@ -1188,8 +1188,9 @@ func TestGitCleanFlags(t *testing.T) {
 
 func TestGitProactiveAuthCheckout(t *testing.T) {
 	const (
-		dummySha = "01234567abcdef"
-		dummyRef = "main"
+		dummySha     = "01234567abcdef"
+		dummyRef     = "main"
+		dummyRepoUrl = "https://gitlab.com/my/repo.git"
 	)
 
 	tests := map[string]struct {
@@ -1219,7 +1220,7 @@ func TestGitProactiveAuthCheckout(t *testing.T) {
 					},
 				},
 				Job: spec.Job{
-					GitInfo: spec.GitInfo{Sha: dummySha, Ref: dummyRef},
+					GitInfo: spec.GitInfo{Sha: dummySha, Ref: dummyRef, RepoURL: dummyRepoUrl},
 				},
 			}
 
@@ -1227,7 +1228,7 @@ func TestGitProactiveAuthCheckout(t *testing.T) {
 			mockWriter.On("Noticef", "Checking out %s as detached HEAD (ref is %s)...", dummySha[0:8], dummyRef).Once()
 
 			if test.expectProactiveAuth {
-				mockWriter.On("Command", "git", "-c", "submodule.recurse=false", "-c", "http.proactiveAuth=basic", "checkout", "-f", "-q", dummySha).Once()
+				mockWriter.On("Command", "git", "-c", "submodule.recurse=false", "-c", "http.https://gitlab.com.proactiveAuth=basic", "checkout", "-f", "-q", dummySha).Once()
 			} else {
 				mockWriter.On("Command", "git", "-c", "submodule.recurse=false", "checkout", "-f", "-q", dummySha).Once()
 			}
@@ -1375,7 +1376,7 @@ func TestGitProactiveAuth(t *testing.T) {
 
 			command := []interface{}{"-c", userAgent, "clone", "--no-checkout", dummyRepoUrl, dummyProjectDir, "--template", templateDir, "--branch", dummyRef}
 			if test.expectProactiveAuth {
-				command = []interface{}{"-c", userAgent, "-c", "http.proactiveAuth=basic", "clone", "--no-checkout", dummyRepoUrl, dummyProjectDir, "--template", templateDir, "--branch", dummyRef}
+				command = []interface{}{"-c", userAgent, "-c", "http.https://gitlab.com.proactiveAuth=basic", "clone", "--no-checkout", dummyRepoUrl, dummyProjectDir, "--template", templateDir, "--branch", dummyRef}
 			}
 
 			mockWriter.EXPECT().Cd(mock.Anything).Once()
