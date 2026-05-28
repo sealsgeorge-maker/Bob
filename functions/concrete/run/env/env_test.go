@@ -35,16 +35,16 @@ func TestExpandValue_ShellEscapes(t *testing.T) {
 		in   string
 		want string
 	}{
-		"$$ expands to literal $":                    {"$$", "$"},
-		"$$ adjacent to text preserves $":            {"PRICE=$$100", "PRICE=$100"},
-		"$$ inside ${} braces":                       {"${PATH:-$$}", ""}, // ${...} with default not supported; just guard no panic + no leak
-		"$* resolves to empty":                       {"$*", ""},
-		"$0 resolves to empty":                       {"$0", ""},
-		"$? resolves to empty":                       {"$?", ""},
-		"unknown var resolves to empty":              {"$NO_SUCH_VAR", ""},
-		"plain literal passes through":               {"literal text", "literal text"},
-		"empty string in -> empty string out":        {"", ""},
-		"escape followed by var leaves var intact":   {"$$VAR_NAME", "$VAR_NAME"},
+		"$$ expands to literal $":                     {"$$", "$"},
+		"$$ adjacent to text preserves $":             {"PRICE=$$100", "PRICE=$100"},
+		"$$ inside ${} braces":                        {"${PATH:-$$}", ""}, // ${...} with default not supported; just guard no panic + no leak
+		"$* resolves to empty":                        {"$*", ""},
+		"$0 resolves to empty":                        {"$0", ""},
+		"$? resolves to empty":                        {"$?", ""},
+		"unknown var resolves to empty":               {"$NO_SUCH_VAR", ""},
+		"plain literal passes through":                {"literal text", "literal text"},
+		"empty string in -> empty string out":         {"", ""},
+		"escape followed by var leaves var intact":    {"$$VAR_NAME", "$VAR_NAME"},
 		"escape inside ${} should not eat the braces": {"$${BRACED}", "${BRACED}"},
 	}
 

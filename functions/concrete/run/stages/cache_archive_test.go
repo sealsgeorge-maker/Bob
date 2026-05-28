@@ -36,4 +36,3 @@ func TestCacheArchiveAlternatePath(t *testing.T) {
 	assert.Equal(t, "../../../cache/primary/cache.zip", s.archivePath(e))
 	assert.Equal(t, "../../../cache/alt/cache.zip", s.alternateArchivePath(e))
 }
-

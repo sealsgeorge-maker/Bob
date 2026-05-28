@@ -571,10 +571,10 @@ func TestBuild_CacheExtract(t *testing.T) {
 		// FF ON  → primary is sha256(humanKey), alternate is humanKey
 		// FF OFF → primary is humanKey,         alternate is sha256(humanKey)
 		cases := []struct {
-			name              string
-			hashEnabled       bool
-			wantPrimaryKey    func(human, hashed string) string
-			wantAlternateKey  func(human, hashed string) string
+			name             string
+			hashEnabled      bool
+			wantPrimaryKey   func(human, hashed string) string
+			wantAlternateKey func(human, hashed string) string
 		}{
 			{
 				name:             "FF on -> primary hashed, alternate unhashed",
@@ -859,7 +859,7 @@ func TestBuild_CacheExtract_ProtectedFallbackKey(t *testing.T) {
 				expanded = tc.fallbackKey
 			}
 			expands := map[string]string{
-				"primary":       "primary",
+				"primary":      "primary",
 				tc.fallbackKey: expanded,
 			}
 
