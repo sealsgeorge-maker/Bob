@@ -174,6 +174,7 @@ func (m *machineProvider) create(config *common.RunnerConfig, state machineState
 	details.UsedCount = 0
 	details.RetryCount = 0
 	details.LastSeen = time.Now()
+	details.maxRemovalAttempts = config.Machine.MaxRemovalAttempts
 	// details.targets is populated post-Create via Inspect (see
 	// createWithGrowthCapacity); we don't seed it from config.
 	details.Unlock()
@@ -427,11 +428,16 @@ func runHistogramCountedOperation(histogram prometheus.Histogram, operation func
 }
 
 func (m *machineProvider) finalizeRemoval(details *machineDetails) {
+	max := details.maxRemovalAttempts
+	if max <= 0 {
+		max = defaultMaxRemovalAttempts
+	}
+
 	var (
 		lastErr  error
 		attempts int
 	)
-	for attempts = 1; attempts <= finalizeRemovalMaxAttempts; attempts++ {
+	for attempts = 1; attempts <= max; attempts++ {
 		lastErr = m.removeMachine(details)
 		if lastErr == nil {
 			break
@@ -448,10 +454,10 @@ func (m *machineProvider) finalizeRemoval(details *machineDetails) {
 		// returns an error. Without rm -f the JSON under ~/.docker/machine/machines/
 		// accumulates across give-ups and drifts away from GCP state.
 		forceCtx, forceCancel := context.WithTimeout(context.Background(), machineRemoveCommandTimeout)
+		defer forceCancel()
 		if err := m.machine.ForceRemove(forceCtx, details.Name); err != nil {
 			details.logger().WithError(err).Warningln("ForceRemove on give-up failed")
 		}
-		forceCancel()
 	}
 
 	m.lock.Lock()

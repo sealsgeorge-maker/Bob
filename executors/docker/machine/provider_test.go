@@ -905,12 +905,9 @@ func TestMachineOptionsWithNameEmpty(t *testing.T) {
 }
 
 func TestFinalizeRemoval_StopsAfterMaxAttempts(t *testing.T) {
-	origMax := finalizeRemovalMaxAttempts
 	origInterval := removeRetryInterval
-	finalizeRemovalMaxAttempts = 3
 	removeRetryInterval = time.Millisecond
 	defer func() {
-		finalizeRemovalMaxAttempts = origMax
 		removeRetryInterval = origInterval
 	}()
 
@@ -919,7 +916,7 @@ func TestFinalizeRemoval_StopsAfterMaxAttempts(t *testing.T) {
 
 	p.lock.Lock()
 	p.details = map[string]*machineDetails{
-		name: {Name: name, State: machineStateRemoving},
+		name: {Name: name, State: machineStateRemoving, maxRemovalAttempts: 3},
 	}
 	p.lock.Unlock()
 
