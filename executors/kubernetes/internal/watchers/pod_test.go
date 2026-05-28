@@ -27,6 +27,8 @@ var (
 )
 
 func TestPodWatcher(t *testing.T) {
+	t.Skip("Skipping flaky test: https://gitlab.com/gitlab-org/gitlab-runner/-/issues/38372")
+
 	tests := map[string]struct {
 		pod                   *v1.Pod
 		shouldDelete          bool

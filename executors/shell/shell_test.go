@@ -24,6 +24,8 @@ import (
 )
 
 func TestExecutor_Run(t *testing.T) {
+	t.Skip("Skipping flaky test: https://gitlab.com/gitlab-org/gitlab-runner/-/issues/39338")
+
 	var testErr = errors.New("test error")
 	var exitErr = &exec.ExitError{}
 

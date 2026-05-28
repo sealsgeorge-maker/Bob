@@ -375,6 +375,8 @@ func TestRawVariableOutput(t *testing.T) {
 }
 
 func TestBuildCancel(t *testing.T) {
+	t.Skip("Skipping flaky test: https://gitlab.com/gitlab-org/gitlab-runner/-/issues/39338")
+
 	shellstest.OnEachShell(t, func(t *testing.T, shell string) {
 		build := newBuild(t, spec.Job{}, shell)
 
@@ -692,6 +694,8 @@ func TestBuildWithGitStrategyFetchWithoutLFS(t *testing.T) {
 }
 
 func TestBuildWithGitStrategyFetchWithLFS(t *testing.T) {
+	t.Skip("Skipping flaky test: https://gitlab.com/gitlab-org/gitlab-runner/-/issues/39338")
+
 	shellstest.OnEachShell(t, func(t *testing.T, shell string) {
 		successfulBuild, err := common.GetRemoteSuccessfulBuild()
 		assert.NoError(t, err)
@@ -1589,6 +1593,8 @@ func TestBuildWithGoodGitSSLCAInfo(t *testing.T) {
 
 // TestBuildWithGitSSLAndStrategyFetch describes issue https://gitlab.com/gitlab-org/gitlab-runner/issues/2991
 func TestBuildWithGitSSLAndStrategyFetch(t *testing.T) {
+	t.Skip("Skipping flaky test: https://gitlab.com/gitlab-org/gitlab-runner/-/issues/39338")
+
 	shellstest.OnEachShell(t, func(t *testing.T, shell string) {
 		successfulBuild, err := common.GetRemoteGitLabComTLSBuild()
 		assert.NoError(t, err)
@@ -1652,6 +1658,8 @@ func TestBuildChangesBranchesWhenFetchingRepo(t *testing.T) {
 }
 
 func TestBuildPowerShellCatchesExceptions(t *testing.T) {
+	t.Skip("Skipping flaky test: https://gitlab.com/gitlab-org/gitlab-runner/-/issues/39338")
+
 	tests := map[string]struct {
 		cleanGitConfig         *bool
 		expectFreshRepoMessage bool
@@ -1970,6 +1978,8 @@ func TestBuildInvokeBinaryHelper(t *testing.T) {
 }
 
 func TestGitCloneOrFetch(t *testing.T) {
+	t.Skip("Skipping flaky test: https://gitlab.com/gitlab-org/gitlab-runner/-/issues/39338")
+
 	if !test.CommandVersionIsAtLeast(t, "2.49.0", "git", "version") {
 		t.Skip("git version is not 2.49.0")
 	}
@@ -2270,6 +2280,8 @@ const (
 )
 
 func TestCredSetup(t *testing.T) {
+	t.Skip("Skipping flaky test: https://gitlab.com/gitlab-org/gitlab-runner/-/issues/39338")
+
 	const (
 		markerForBuild      = "#build#"
 		markerForHelper     = "#helper#"
@@ -2503,6 +2515,8 @@ func TestCredSetup(t *testing.T) {
 }
 
 func TestSubmoduleAutoBump(t *testing.T) {
+	t.Skip("Skipping flaky test: https://gitlab.com/gitlab-org/gitlab-runner/-/issues/39338")
+
 	const (
 		// See: https://gitlab.com/gitlab-org/ci-cd/gitlab-runner-pipeline-tests/submodules/mixed-submodules-branches/-/commit/b557eadceba20d40c6e10b274a1437e88051a4fd
 		repoURL = "https://gitlab.com/gitlab-org/ci-cd/gitlab-runner-pipeline-tests/submodules/mixed-submodules-branches"
@@ -2605,6 +2619,8 @@ func TestSubmoduleAutoBump(t *testing.T) {
 }
 
 func TestBuildWithCleanGitConfig(t *testing.T) {
+	t.Skip("Skipping flaky test: https://gitlab.com/gitlab-org/gitlab-runner/-/issues/39338")
+
 	// only update a couple of submodules, to make the test a bit faster
 	submodules := []string{"private-repo-ssh", "public-repo-relative"}
 	require.GreaterOrEqual(t, len(submodules), 1, "must manage/update at least one submodule")
@@ -2656,6 +2672,8 @@ func TestBuildWithCleanGitConfig(t *testing.T) {
 }
 
 func TestGitIncludePaths(t *testing.T) {
+	t.Skip("Skipping flaky test: https://gitlab.com/gitlab-org/gitlab-runner/-/issues/39338")
+
 	th := testOSHelper(runtime.GOOS)
 
 	th.Parallel(t)

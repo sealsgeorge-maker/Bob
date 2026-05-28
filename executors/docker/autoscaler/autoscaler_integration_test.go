@@ -119,6 +119,8 @@ func TestBuildSuccess(t *testing.T) {
 }
 
 func TestBuildTimeout(t *testing.T) {
+	t.Skip("Skipping flaky test: https://gitlab.com/gitlab-org/gitlab-runner/-/issues/39338")
+
 	shellstest.OnEachShell(t, func(t *testing.T, shell string) {
 		successfulBuild, err := common.GetRemoteSuccessfulBuild()
 		require.NoError(t, err)

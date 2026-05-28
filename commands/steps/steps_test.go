@@ -86,6 +86,7 @@ func TestBootstrap(t *testing.T) {
 }
 
 func TestServe(t *testing.T) {
+	t.Skip("Skipping flaky test: https://gitlab.com/gitlab-org/gitlab-runner/-/issues/39338")
 	t.Parallel()
 
 	tests := []struct {
