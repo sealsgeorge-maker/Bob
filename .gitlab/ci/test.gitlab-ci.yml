@@ -19,6 +19,7 @@ gitlab-advanced-sast:
 .linux test:
   extends:
     - .go-cache
+    - .retry
   stage: test
   artifacts:
     paths:
@@ -166,6 +167,7 @@ fuzz variable mask:
   extends:
     - .rules:merge_request_pipelines:no_docs
     - .go-cache-windows
+    - .retry
   stage: test
   parallel: 6
   before_script:

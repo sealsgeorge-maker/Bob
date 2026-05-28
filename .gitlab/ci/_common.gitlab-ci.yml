@@ -57,10 +57,10 @@ default:
   image: $CI_IMAGE
   tags:
     - !reference [.instance-default]
+
+.retry:
   retry:
     max: 2
-    when:
-      - runner_system_failure
 
 .no_cache:
   cache: {}
