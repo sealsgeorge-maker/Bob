@@ -29,7 +29,7 @@ Pour installer et exécuter GitLab Runner sur Windows, vous avez besoin :
 1. Installez GitLab Runner en tant que service et démarrez-le. Vous pouvez exécuter le service en utilisant le compte système intégré (Built-in System Account) (recommandé) ou en utilisant un compte utilisateur.
 
    > [!note]
-Les services Windows ne fournissent pas de sessions de bureau interactives. Pour exécuter des tests GUI ou d'automatisation du bureau, consultez [Tests GUI et sessions de bureau interactives](#gui-tests-and-interactive-desktop-sessions).
+   > Les services Windows ne fournissent pas de sessions de bureau interactives. Pour exécuter des tests GUI ou d'automatisation du bureau, consultez [Tests GUI et sessions de bureau interactives](#gui-tests-and-interactive-desktop-sessions).
 
    **Exécutez le service en utilisant le compte système intégré** (dans le répertoire exemple créé à l'étape 1, `C:\GitLab-Runner`)
 

@@ -31,7 +31,7 @@ Le gestionnaire de runner est un type de runner qui crée plusieurs runners pour
 1. Ajoutez les identifiants du fournisseur cloud à la machine hôte du gestionnaire de Runner.
 
 > [!note]
-Vous pouvez héberger le gestionnaire de runner dans un conteneur. Pour les [runners hébergés par GitLab](https://docs.gitlab.com/ci/runners/), le gestionnaire de runner est hébergé sur une instance de machine virtuelle.
+> Vous pouvez héberger le gestionnaire de runner dans un conteneur. Pour les [runners hébergés par GitLab](https://docs.gitlab.com/ci/runners/), le gestionnaire de runner est hébergé sur une instance de machine virtuelle.
 
 ### Exemple de configuration des identifiants pour Docker Machine Autoscaling de GitLab Runner {#example-credentials-configuration-for-gitlab-runner-docker-machine-autoscaling}
 
@@ -57,7 +57,7 @@ Cet extrait se trouve dans la section `runners.machine` du fichier `config.toml`
 ```
 
 > [!note]
-Le fichier d'identifiants est facultatif. Vous pouvez utiliser un profil d'instance [AWS Identity and Access Management](https://docs.aws.amazon.com/IAM/latest/UserGuide/id_roles_use_switch-role-ec2_instance-profiles.html) (IAM) pour le gestionnaire de runner dans l'environnement AWS. Si vous ne souhaitez pas héberger le gestionnaire de runner dans AWS, vous pouvez utiliser le fichier d'identifiants.
+> Le fichier d'identifiants est facultatif. Vous pouvez utiliser un profil d'instance [AWS Identity and Access Management](https://docs.aws.amazon.com/IAM/latest/UserGuide/id_roles_use_switch-role-ec2_instance-profiles.html) (IAM) pour le gestionnaire de runner dans l'environnement AWS. Si vous ne souhaitez pas héberger le gestionnaire de runner dans AWS, vous pouvez utiliser le fichier d'identifiants.
 
 ## Implémenter une conception tolérante aux pannes {#implement-a-fault-tolerant-design}
 
@@ -76,4 +76,4 @@ Après avoir configuré le gestionnaire de runner, configurez les exécuteurs sp
 - [Exécuteur Docker Machine](../executors/docker_machine.md)
 
 > [!note]
-Vous devriez utiliser les exécuteurs Instance et Docker Autoscaling, car ils constituent la technologie qui remplace l'autoscaler Docker Machine.
+> Vous devriez utiliser les exécuteurs Instance et Docker Autoscaling, car ils constituent la technologie qui remplace l'autoscaler Docker Machine.

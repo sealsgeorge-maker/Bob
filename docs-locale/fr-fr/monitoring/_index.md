@@ -66,7 +66,7 @@ Vous pouvez en savoir plus sur l'utilisation de `pprof` dans sa [documentation](
 ## Configuration du serveur HTTP de métriques {#configuration-of-the-metrics-http-server}
 
 > [!note]
-Le serveur de métriques exporte des données sur l'état interne du processus GitLab Runner et ne doit pas être accessible publiquement !
+> Le serveur de métriques exporte des données sur l'état interne du processus GitLab Runner et ne doit pas être accessible publiquement !
 
 Configurez le serveur HTTP de métriques en utilisant l'une des méthodes suivantes :
 

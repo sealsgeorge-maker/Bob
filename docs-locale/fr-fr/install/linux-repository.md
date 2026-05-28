@@ -46,7 +46,7 @@ GitLab fournit des paquets pour les versions suivantes des distributions Linux. 
 Selon votre configuration, d'autres distributions basées sur Debian ou RPM peuvent également être prises en charge. Cela concerne les distributions dérivées d'une distribution GitLab Runner prise en charge et disposant de dépôts de paquets compatibles. Par exemple, Deepin est un dérivé de Debian. Ainsi, le paquet `deb` du runner devrait s'installer et s'exécuter sur Deepin. Vous pourrez peut-être aussi [installer GitLab Runner en tant que binaire](linux-manually.md#using-binary-file) sur d'autres distributions Linux.
 
 > [!note]
-Les paquets pour les distributions qui ne figurent pas dans la liste ne sont pas disponibles dans notre dépôt de paquets. Vous pouvez les [installer](linux-manually.md#using-debrpm-package) manuellement en téléchargeant le paquet RPM ou DEB depuis notre compartiment S3.
+> Les paquets pour les distributions qui ne figurent pas dans la liste ne sont pas disponibles dans notre dépôt de paquets. Vous pouvez les [installer](linux-manually.md#using-debrpm-package) manuellement en téléchargeant le paquet RPM ou DEB depuis notre compartiment S3.
 
 ## Installer GitLab Runner {#install-gitlab-runner}
 
@@ -105,7 +105,7 @@ Pour installer GitLab Runner :
 1. Installez la dernière version de GitLab Runner, ou passez à l'étape suivante pour installer une version spécifique :
 
    > [!note]
-L'utilisation du répertoire `skel` est désactivée par défaut pour éviter les [échecs de job `No such file or directory`](#error-no-such-file-or-directory-job-failures).
+   > L'utilisation du répertoire `skel` est désactivée par défaut pour éviter les [échecs de job `No such file or directory`](#error-no-such-file-or-directory-job-failures).
 
    {{< tabs >}}
 
@@ -132,7 +132,7 @@ L'utilisation du répertoire `skel` est désactivée par défaut pour éviter le
    {{< /tabs >}}
 
    > [!note]
-Une version de GitLab Runner conforme à la norme FIPS 140-2 est disponible pour les distributions RHEL. Vous pouvez installer cette version en utilisant `gitlab-runner-fips` comme nom de paquet, à la place de `gitlab-runner`.
+   > Une version de GitLab Runner conforme à la norme FIPS 140-2 est disponible pour les distributions RHEL. Vous pouvez installer cette version en utilisant `gitlab-runner-fips` comme nom de paquet, à la place de `gitlab-runner`.
 
 1. Pour installer une version spécifique de GitLab Runner :
 
@@ -141,7 +141,7 @@ Une version de GitLab Runner conforme à la norme FIPS 140-2 est disponible pour
    {{< tab title="Debian/Ubuntu/Mint" >}}
 
    > [!note]
-À partir de la version `v17.7.1` de `gitlab-runner`, lorsque vous installez une version spécifique de `gitlab-runner` qui n'est pas la dernière version, vous devez explicitement installer le `gitlab-runner-helper-packages` requis pour cette version. Cette exigence existe en raison d'une limitation de `apt`/`apt-get`.
+   > À partir de la version `v17.7.1` de `gitlab-runner`, lorsque vous installez une version spécifique de `gitlab-runner` qui n'est pas la dernière version, vous devez explicitement installer le `gitlab-runner-helper-packages` requis pour cette version. Cette exigence existe en raison d'une limitation de `apt`/`apt-get`.
 
    ```shell
    apt-cache madison gitlab-runner
@@ -323,7 +323,7 @@ Téléchargez la clé publique GPG actuelle utilisée pour la signature des paqu
 | Expiration        | `2026-04-28` |
 
 > [!note]
-La même clé est utilisée par le projet GitLab Runner pour signer les fichiers `release.sha256` pour les releases S3 disponibles dans le compartiment `<https://gitlab-runner-downloads.s3.dualstack.us-east-1.amazonaws.com>`.
+> La même clé est utilisée par le projet GitLab Runner pour signer les fichiers `release.sha256` pour les releases S3 disponibles dans le compartiment `<https://gitlab-runner-downloads.s3.dualstack.us-east-1.amazonaws.com>`.
 
 #### Clés publiques GPG précédentes {#previous-gpg-public-keys}
 

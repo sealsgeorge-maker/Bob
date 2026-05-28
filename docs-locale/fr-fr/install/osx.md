@@ -144,7 +144,7 @@ gitlab-runner start
 Si vous avez installé GitLab Runner avec Homebrew et que votre build appelle `codesign`, vous devrez peut-être définir `<key>SessionCreate</key><true/>` pour accéder au trousseau utilisateur.
 
 > [!note]
-GitLab ne maintient pas la formule Homebrew. Utilisez le binaire officiel pour installer GitLab Runner.
+> GitLab ne maintient pas la formule Homebrew. Utilisez le binaire officiel pour installer GitLab Runner.
 
 Dans l'exemple suivant, le runner exécute des builds en tant qu'utilisateur `gitlab` et a besoin d'accéder aux certificats de signature de cet utilisateur :
 

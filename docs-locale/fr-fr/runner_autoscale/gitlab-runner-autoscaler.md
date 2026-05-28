@@ -36,7 +36,7 @@ Vous devez [configurer le gestionnaire de runner](_index.md#configure-the-runner
 1. Ajoutez les identifiants du fournisseur cloud à la machine hôte du gestionnaire de runner.
 
    > [!note]
-Vous pouvez héberger le gestionnaire de runner dans un conteneur. Pour GitLab.com et GitLab Dedicated, les [runners hébergés](https://docs.gitlab.com/ci/runners/), le gestionnaire de runner est hébergé sur une instance de machine virtuelle.
+   > Vous pouvez héberger le gestionnaire de runner dans un conteneur. Pour GitLab.com et GitLab Dedicated, les [runners hébergés](https://docs.gitlab.com/ci/runners/), le gestionnaire de runner est hébergé sur une instance de machine virtuelle.
 
 ### Exemple de configuration des identifiants pour l'autoscaler de groupe d'instances GitLab Runner {#example-credentials-configuration-for-gitlab-runner-instance-group-autoscaler}
 

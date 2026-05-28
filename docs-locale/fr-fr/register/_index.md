@@ -211,7 +211,7 @@ docker run --rm -v /srv/gitlab-runner/config:/etc/gitlab-runner gitlab/gitlab-ru
 ## Enregistrement avec un token d'enregistrement de runner (déprécié) {#register-with-a-runner-registration-token-deprecated}
 
 > [!warning]
-Les tokens d'enregistrement de runners et plusieurs arguments de configuration de runners ont été [dépréciés](https://gitlab.com/gitlab-org/gitlab/-/issues/380872). Leur suppression est prévue dans GitLab 20.0. Utilisez plutôt des tokens d'authentification de runners. Pour plus d'informations, voir [Migration vers le nouveau workflow d'enregistrement de runners](https://docs.gitlab.com/ci/runners/new_creation_workflow/).
+> Les tokens d'enregistrement de runners et plusieurs arguments de configuration de runners ont été [dépréciés](https://gitlab.com/gitlab-org/gitlab/-/issues/380872). Leur suppression est prévue dans GitLab 20.0. Utilisez plutôt des tokens d'authentification de runners. Pour plus d'informations, voir [Migration vers le nouveau workflow d'enregistrement de runners](https://docs.gitlab.com/ci/runners/new_creation_workflow/).
 
 Prérequis :
 
@@ -445,7 +445,7 @@ Le modèle de configuration peut être utilisé pour les environnements automati
 - Options de ligne de commande non disponibles pour les volumes d'exécuteur pour Kubernetes.
 
 > [!warning]
-Le modèle de configuration ne prend en charge qu'une seule section [`[[runners]]`](../configuration/advanced-configuration.md#the-runners-section) et ne prend pas en charge les options globales.
+> Le modèle de configuration ne prend en charge qu'une seule section [`[[runners]]`](../configuration/advanced-configuration.md#the-runners-section) et ne prend pas en charge les options globales.
 
 Pour enregistrer un runner :
 
@@ -634,7 +634,7 @@ Après avoir enregistré le runner avec un conteneur Docker :
 - Le conteneur utilise le volume de configuration pour charger le runner.
 
 > [!note]
-Si `gitlab-runner restart` s'exécute dans un conteneur Docker, GitLab Runner démarre un nouveau processus au lieu de redémarrer le processus existant. Pour appliquer les modifications de configuration, redémarrez plutôt le conteneur Docker.
+> Si `gitlab-runner restart` s'exécute dans un conteneur Docker, GitLab Runner démarre un nouveau processus au lieu de redémarrer le processus existant. Pour appliquer les modifications de configuration, redémarrez plutôt le conteneur Docker.
 
 ## Dépannage {#troubleshooting}
 

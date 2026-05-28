@@ -157,7 +157,7 @@ Vous pouvez télécharger et installer GitLab Runner en utilisant un fichier bin
    Assurez-vous d'avoir `/usr/local/bin/` dans `$PATH` pour root, sinon vous pourriez obtenir une erreur `command not found`. Vous pouvez également installer `gitlab-runner` dans un autre emplacement, comme `/usr/bin/`.
 
 > [!note]
-Si `gitlab-runner` est installé et exécuté en tant que service, il s'exécute en tant que root, mais exécute les jobs en tant qu'utilisateur spécifié par la commande `install`. Cela signifie que certaines fonctions de job comme le cache et les artefacts doivent exécuter la commande `/usr/local/bin/gitlab-runner`. Par conséquent, l'utilisateur sous lequel les jobs sont exécutés doit avoir accès à l'exécutable.
+> Si `gitlab-runner` est installé et exécuté en tant que service, il s'exécute en tant que root, mais exécute les jobs en tant qu'utilisateur spécifié par la commande `install`. Cela signifie que certaines fonctions de job comme le cache et les artefacts doivent exécuter la commande `/usr/local/bin/gitlab-runner`. Par conséquent, l'utilisateur sous lequel les jobs sont exécutés doit avoir accès à l'exécutable.
 
 ### Mettre à niveau {#upgrade-1}
 

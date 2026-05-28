@@ -141,7 +141,7 @@ Pour connaître les versions officielles disponibles de l'opérateur, consultez 
 Pour installer une version spécifique, créez ce fichier `catalogsource.yaml` et remplacez `<VERSION>` par un tag ou un commit spécifique :
 
 > [!note]
-Lors de l'utilisation d'une image pour un commit spécifique, le format de tag est `v0.0.1-<COMMIT>`. Par exemple : `registry.gitlab.com/gitlab-org/gl-openshift/gitlab-runner-operator/gitlab-runner-operator-catalog-source:v0.0.1-f5a798af`.
+> Lors de l'utilisation d'une image pour un commit spécifique, le format de tag est `v0.0.1-<COMMIT>`. Par exemple : `registry.gitlab.com/gitlab-org/gl-openshift/gitlab-runner-operator/gitlab-runner-operator-catalog-source:v0.0.1-f5a798af`.
 
 ```yaml
 apiVersion: operators.coreos.com/v1alpha1

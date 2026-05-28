@@ -18,7 +18,7 @@ Après avoir installé et configuré [l'agent GitLab pour Kubernetes](https://do
 Avec ce [workflow GitOps](https://docs.gitlab.com/user/clusters/agent/gitops/), votre dépôt contient le fichier de configuration de GitLab Runner et votre cluster est automatiquement mis à jour.
 
 > [!warning]
-L'ajout d'un secret GitLab Runner non chiffré dans `runner-manifest.yaml` peut exposer le secret dans les fichiers de votre dépôt. Pour gérer les secrets Kubernetes de manière sécurisée dans un workflow GitOps, utilisez [Sealed Secrets](https://fluxcd.io/flux/guides/sealed-secrets/) ou [SOPS](https://fluxcd.io/flux/guides/mozilla-sops/).
+> L'ajout d'un secret GitLab Runner non chiffré dans `runner-manifest.yaml` peut exposer le secret dans les fichiers de votre dépôt. Pour gérer les secrets Kubernetes de manière sécurisée dans un workflow GitOps, utilisez [Sealed Secrets](https://fluxcd.io/flux/guides/sealed-secrets/) ou [SOPS](https://fluxcd.io/flux/guides/mozilla-sops/).
 
 1. Examinez les valeurs du chart Helm pour [GitLab Runner](https://gitlab.com/gitlab-org/charts/gitlab-runner/blob/main/values.yaml).
 1. Créez un fichier `runner-chart-values.yaml`. Par exemple :

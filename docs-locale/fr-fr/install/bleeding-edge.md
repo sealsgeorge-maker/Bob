@@ -14,7 +14,7 @@ title: Versions bleeding edge de GitLab Runner
 {{< /details >}}
 
 > [!warning]
-Ces versions de GitLab Runner sont les plus récentes et sont compilées directement depuis la branche `main` ; elles peuvent ne pas avoir été testées. Utilisez à vos propres risques.
+> Ces versions de GitLab Runner sont les plus récentes et sont compilées directement depuis la branche `main` ; elles peuvent ne pas avoir été testées. Utilisez à vos propres risques.
 
 ## Télécharger les binaires autonomes {#download-the-standalone-binaries}
 

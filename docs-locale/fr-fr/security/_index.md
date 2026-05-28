@@ -43,7 +43,7 @@ Selon l'exécuteur que vous utilisez, vous pouvez être confronté à différent
 Des permissions plus granulaires peuvent être configurées en mode non privilégié via les paramètres `cap_add`/`cap_drop`.
 
 > [!warning]
-Les conteneurs privilégiés dans Docker disposent de toutes les capacités root de la VM hôte. Pour plus d'informations, consultez la documentation officielle de Docker sur [Runtime privilege and Linux capabilities](https://docs.docker.com/engine/containers/run/#runtime-privilege-and-linux-capabilities)
+> Les conteneurs privilégiés dans Docker disposent de toutes les capacités root de la VM hôte. Pour plus d'informations, consultez la documentation officielle de Docker sur [Runtime privilege and Linux capabilities](https://docs.docker.com/engine/containers/run/#runtime-privilege-and-linux-capabilities)
 
 Il est **déconseillé** d'exécuter des conteneurs en mode privilégié.
 
@@ -117,7 +117,7 @@ Tous les besoins sont uniques, mais pour un environnement cloud, cela pourrait i
 - Filtrer l'accès aux points de terminaison de métadonnées du fournisseur cloud
 
 > [!note]
-Tous les runners auront besoin d'une connectivité réseau sortante vers GitLab.com ou votre instance GitLab. La plupart des jobs nécessiteront également une connectivité réseau sortante vers Internet - pour le téléchargement des dépendances, etc.
+> Tous les runners auront besoin d'une connectivité réseau sortante vers GitLab.com ou votre instance GitLab. La plupart des jobs nécessiteront également une connectivité réseau sortante vers Internet - pour le téléchargement des dépendances, etc.
 
 ### Sécuriser l'hôte du runner {#secure-the-runner-host}
 

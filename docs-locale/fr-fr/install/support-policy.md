@@ -47,7 +47,7 @@ Cela signifie que nous prenons en charge :
 Cette politique de support s'applique aux [binaires Windows](windows.md#installation) que nous distribuons et à l'[exécuteur Docker](../executors/docker.md#supported-windows-versions).
 
 > [!note]
-L'exécuteur Docker pour les conteneurs Windows a des exigences strictes en matière de version, car les conteneurs doivent correspondre à la version du système d'exploitation hôte. Consultez la [liste des conteneurs Windows pris en charge](../executors/docker.md#supported-windows-versions) pour plus d'informations.
+> L'exécuteur Docker pour les conteneurs Windows a des exigences strictes en matière de version, car les conteneurs doivent correspondre à la version du système d'exploitation hôte. Consultez la [liste des conteneurs Windows pris en charge](../executors/docker.md#supported-windows-versions) pour plus d'informations.
 
 Comme source unique de vérité, nous utilisons <https://learn.microsoft.com/en-us/lifecycle/products/>, qui spécifie les dates de sortie, de support standard et de support étendu.
 

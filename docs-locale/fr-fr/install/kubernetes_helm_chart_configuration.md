@@ -167,7 +167,7 @@ Pour configurer votre cache afin d'utiliser un PVC :
 1. [Créez un PVC](https://kubernetes.io/docs/concepts/storage/persistent-volumes/#persistentvolumeclaims) dans l'espace de nommage où les pods de job seront exécutés.
 
    > [!note]
-Si vous souhaitez que plusieurs pods de job accèdent au même PVC de cache, celui-ci doit avoir le mode d'accès `ReadWriteMany`.
+   > Si vous souhaitez que plusieurs pods de job accèdent au même PVC de cache, celui-ci doit avoir le mode d'accès `ReadWriteMany`.
 
 1. Montez le PVC dans le répertoire `/cache` :
 
@@ -309,7 +309,7 @@ Pour utiliser une image depuis un registre de conteneurs privé, configurez `ima
    ```
 
 > [!note]
-La valeur de `imagePullSecrets` n'est pas préfixée par une balise `name`, contrairement à la convention dans les ressources Kubernetes. Cette valeur nécessite un tableau d'un ou plusieurs noms de secrets, même si vous n'utilisez qu'un seul identifiant de registre.
+> La valeur de `imagePullSecrets` n'est pas préfixée par une balise `name`, contrairement à la convention dans les ressources Kubernetes. Cette valeur nécessite un tableau d'un ou plusieurs noms de secrets, même si vous n'utilisez qu'un seul identifiant de registre.
 
 Pour plus de détails sur la création de `imagePullSecrets`, consultez [Extraire une image depuis un registre privé](https://kubernetes.io/docs/tasks/configure-pod-container/pull-image-private-registry/) dans la documentation Kubernetes.
 
