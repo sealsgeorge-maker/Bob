@@ -99,6 +99,8 @@ type testMachine struct {
 	Removed chan bool
 	Stopped chan bool
 
+	forceRemoveCalls int
+
 	mutex sync.Mutex
 }
 
@@ -157,6 +159,9 @@ func (m *testMachine) Remove(ctx context.Context, name string) error {
 }
 
 func (m *testMachine) ForceRemove(ctx context.Context, name string) error {
+	m.mutex.Lock()
+	m.forceRemoveCalls++
+	m.mutex.Unlock()
 	return m.Remove(ctx, name)
 }
 
@@ -909,7 +914,7 @@ func TestFinalizeRemoval_StopsAfterMaxAttempts(t *testing.T) {
 		removeRetryInterval = origInterval
 	}()
 
-	p, _ := testMachineProvider("remove-fail")
+	p, tm := testMachineProvider("remove-fail")
 	const name = "remove-fail"
 
 	p.lock.Lock()
@@ -934,4 +939,8 @@ func TestFinalizeRemoval_StopsAfterMaxAttempts(t *testing.T) {
 	_, stillPresent := p.details[name]
 	p.lock.Unlock()
 	assert.False(t, stillPresent, "local state must be cleared on give-up so the IdleCount slot is freed")
+
+	tm.mutex.Lock()
+	defer tm.mutex.Unlock()
+	assert.Equal(t, 1, tm.forceRemoveCalls, "ForceRemove must run once on give-up to purge the local store JSON")
 }

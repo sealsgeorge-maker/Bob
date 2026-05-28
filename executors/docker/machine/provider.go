@@ -443,6 +443,15 @@ func (m *machineProvider) finalizeRemoval(details *machineDetails) {
 			WithError(lastErr).
 			WithField("attempts", attempts-1).
 			Warningln("Giving up on machine removal. The remote VM may be orphaned.")
+
+		// docker-machine rm -y leaves the local store on disk when Driver.Remove
+		// returns an error. Without rm -f the JSON under ~/.docker/machine/machines/
+		// accumulates across give-ups and drifts away from GCP state.
+		forceCtx, forceCancel := context.WithTimeout(context.Background(), machineRemoveCommandTimeout)
+		if err := m.machine.ForceRemove(forceCtx, details.Name); err != nil {
+			details.logger().WithError(err).Warningln("ForceRemove on give-up failed")
+		}
+		forceCancel()
 	}
 
 	m.lock.Lock()
