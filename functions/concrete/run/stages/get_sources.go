@@ -692,7 +692,8 @@ func (s GetSources) configArgs() []string {
 	if s.UseProactiveAuth {
 		// Scope proactive auth to the remote host so the config is not propagated
 		// (via GIT_CONFIG_PARAMETERS) to bundle URI downloads or other child HTTP
-		// requests to unrelated hosts. See issue #39471.
+		// requests to unrelated hosts. See
+		// https://gitlab.com/gitlab-org/gitlab-runner/-/work_items/39471.
 		key := "http.proactiveAuth"
 		if s.RemoteHost != "" {
 			key = fmt.Sprintf("http.%s.proactiveAuth", s.RemoteHost)
