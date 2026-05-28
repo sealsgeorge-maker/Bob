@@ -1248,7 +1248,11 @@ func TestProactiveAuthArgs(t *testing.T) {
 		proactiveAuthEnabled bool
 		repoURL              string
 		expected             []string
-		expectWarning        bool
+		// warningArgs is the expected argument list passed to Warningf.
+		// nil means no warning expected. The first element matches the
+		// format string; the rest match the variadic arguments. Use
+		// mock.Anything to match any value at that position.
+		warningArgs []interface{}
 	}{
 		"disabled returns nil": {
 			proactiveAuthEnabled: false,
@@ -1269,13 +1273,18 @@ func TestProactiveAuthArgs(t *testing.T) {
 			proactiveAuthEnabled: true,
 			repoURL:              "https://gitlab.com/%ZZ",
 			expected:             []string{"-c", "http.proactiveAuth=basic"},
-			expectWarning:        true,
+			warningArgs: []interface{}{
+				"proactive auth: can't get repository host, using unscoped config. %v",
+				mock.Anything,
+			},
 		},
 		"enabled with empty URL falls back to unscoped config and warns": {
 			proactiveAuthEnabled: true,
 			repoURL:              "",
 			expected:             []string{"-c", "http.proactiveAuth=basic"},
-			expectWarning:        true,
+			warningArgs: []interface{}{
+				"proactive auth: repository host is empty, using unscoped config",
+			},
 		},
 	}
 
@@ -1297,8 +1306,8 @@ func TestProactiveAuthArgs(t *testing.T) {
 			}
 
 			mockWriter := NewMockShellWriter(t)
-			if test.expectWarning {
-				mockWriter.On("Warningf", mock.Anything, mock.Anything).Once()
+			if test.warningArgs != nil {
+				mockWriter.On("Warningf", test.warningArgs...).Once()
 			}
 
 			args := shell.proactiveAuthArgs(mockWriter, build)
