@@ -1241,6 +1241,66 @@ func TestGitProactiveAuthCheckout(t *testing.T) {
 	}
 }
 
+func TestProactiveAuthArgs(t *testing.T) {
+	const dummySha = "01234567abcdef"
+
+	tests := map[string]struct {
+		proactiveAuthEnabled bool
+		repoURL              string
+		expected             []string
+		expectWarning        bool
+	}{
+		"disabled returns nil": {
+			proactiveAuthEnabled: false,
+			repoURL:              "https://gitlab.com/my/repo.git",
+			expected:             nil,
+		},
+		"enabled with valid URL returns scoped config": {
+			proactiveAuthEnabled: true,
+			repoURL:              "https://gitlab.com/my/repo.git",
+			expected:             []string{"-c", "http.https://gitlab.com.proactiveAuth=basic"},
+		},
+		"enabled with URL including port returns scoped config": {
+			proactiveAuthEnabled: true,
+			repoURL:              "https://gitlab.example.com:8443/my/repo.git",
+			expected:             []string{"-c", "http.https://gitlab.example.com:8443.proactiveAuth=basic"},
+		},
+		"enabled with invalid URL falls back to unscoped config and warns": {
+			proactiveAuthEnabled: true,
+			repoURL:              "https://gitlab.com/%ZZ",
+			expected:             []string{"-c", "http.proactiveAuth=basic"},
+			expectWarning:        true,
+		},
+	}
+
+	for name, test := range tests {
+		t.Run(name, func(t *testing.T) {
+			shell := AbstractShell{}
+
+			build := &common.Build{
+				Runner: &common.RunnerConfig{
+					RunnerSettings: common.RunnerSettings{
+						FeatureFlags: map[string]bool{
+							featureflags.UseGitProactiveAuth: test.proactiveAuthEnabled,
+						},
+					},
+				},
+				Job: spec.Job{
+					GitInfo: spec.GitInfo{Sha: dummySha, RepoURL: test.repoURL},
+				},
+			}
+
+			mockWriter := NewMockShellWriter(t)
+			if test.expectWarning {
+				mockWriter.On("Warningf", mock.Anything, mock.Anything).Once()
+			}
+
+			args := shell.proactiveAuthArgs(mockWriter, build)
+			assert.Equal(t, test.expected, args)
+		})
+	}
+}
+
 func TestGitCloneFlags(t *testing.T) {
 	const (
 		dummySha        = "01234567abcdef"

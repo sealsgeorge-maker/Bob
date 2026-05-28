@@ -638,18 +638,25 @@ func (b *AbstractShell) getRemoteHost(build *common.Build) (string, error) {
 // child processes that fetch bundle URIs from signed third-party URLs, which
 // would otherwise fail with "insufficient capabilities" because the runner
 // also sets credential.interactive=never.
+//
+// If the remote host can't be determined, we fall back to the unscoped form so
+// proactive auth still works (matching the pre-issue-#39471 behavior). That
+// re-introduces the bundle-URI failure mode for that edge case, but keeps auth
+// working for public projects — the original motivation for the feature flag.
+// This also matches the fallback in functions/concrete/run/stages/get_sources.go.
 func (b *AbstractShell) proactiveAuthArgs(w ShellWriter, build *common.Build) []string {
 	if !build.IsFeatureFlagOn(featureflags.UseGitProactiveAuth) {
 		return nil
 	}
 
-	host, err := b.getRemoteHost(build)
-	if err != nil {
-		w.Warningf("proactive auth: can't get repository host. %v", err)
-		return nil
+	key := "http.proactiveAuth"
+	if host, err := b.getRemoteHost(build); err != nil {
+		w.Warningf("proactive auth: can't get repository host, using unscoped config. %v", err)
+	} else {
+		key = fmt.Sprintf("http.%s.proactiveAuth", host)
 	}
 
-	return []string{"-c", fmt.Sprintf("http.%s.proactiveAuth=basic", host)}
+	return []string{"-c", key + "=basic"}
 }
 
 func (b *AbstractShell) writeCloneFetchCmds(w ShellWriter, info common.ShellScriptInfo) error {
