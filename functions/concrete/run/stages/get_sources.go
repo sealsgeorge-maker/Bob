@@ -694,11 +694,11 @@ func (s GetSources) configArgs() []string {
 		// (via GIT_CONFIG_PARAMETERS) to bundle URI downloads or other child HTTP
 		// requests to unrelated hosts. See
 		// https://gitlab.com/gitlab-org/gitlab-runner/-/work_items/39471.
-		key := "http.proactiveAuth"
+		arg := "http.proactiveAuth=basic"
 		if s.RemoteHost != "" {
-			key = fmt.Sprintf("http.%s.proactiveAuth", s.RemoteHost)
+			arg = fmt.Sprintf("http.%s.proactiveAuth=basic", s.RemoteHost)
 		}
-		args = append(args, "-c", key+"=basic")
+		args = append(args, "-c", arg)
 	}
 	return args
 }

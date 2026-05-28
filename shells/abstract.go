@@ -650,7 +650,7 @@ func (b *AbstractShell) proactiveAuthArgs(w ShellWriter, build *common.Build) []
 		return nil
 	}
 
-	key := "http.proactiveAuth"
+	arg := "http.proactiveAuth=basic"
 	host, err := b.getRemoteHost(build)
 	switch {
 	case err != nil:
@@ -658,10 +658,10 @@ func (b *AbstractShell) proactiveAuthArgs(w ShellWriter, build *common.Build) []
 	case host == "":
 		w.Warningf("proactive auth: repository host is empty, using unscoped config")
 	default:
-		key = fmt.Sprintf("http.%s.proactiveAuth", host)
+		arg = fmt.Sprintf("http.%s.proactiveAuth=basic", host)
 	}
 
-	return []string{"-c", key + "=basic"}
+	return []string{"-c", arg}
 }
 
 func (b *AbstractShell) writeCloneFetchCmds(w ShellWriter, info common.ShellScriptInfo) error {
