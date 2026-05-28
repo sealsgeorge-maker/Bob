@@ -35,7 +35,7 @@ Les plugins maintenus par la communauté sont détenus, construits, hébergés e
 Pour configurer fleeting, dans le fichier `config.toml`, utilisez la section de configuration [`[runners.autoscaler]`](../configuration/advanced-configuration.md#the-runnersautoscaler-section).
 
 > [!note]
-Le fichier README.md de chaque plugin contient des informations importantes concernant l'installation et la configuration.
+> Le fichier README.md de chaque plugin contient des informations importantes concernant l'installation et la configuration.
 
 ## Installer un plugin fleeting {#install-a-fleeting-plugin}
 

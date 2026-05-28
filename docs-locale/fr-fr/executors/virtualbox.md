@@ -13,12 +13,12 @@ title: VirtualBox
 {{< /details >}}
 
 > [!note]
-L'exécuteur Parallels fonctionne de la même manière que l'exécuteur VirtualBox. Le cache local n'est pas pris en charge. Le [cache distribué](../configuration/speed_up_job_execution.md) est pris en charge.
+> L'exécuteur Parallels fonctionne de la même manière que l'exécuteur VirtualBox. Le cache local n'est pas pris en charge. Le [cache distribué](../configuration/speed_up_job_execution.md) est pris en charge.
 
 VirtualBox vous permet d'utiliser la virtualisation de VirtualBox pour fournir un environnement de build propre pour chaque build. Cet exécuteur prend en charge tous les systèmes pouvant être exécutés sur VirtualBox. La seule exigence est que la machine virtuelle expose un serveur SSH et fournisse un shell compatible avec Bash ou PowerShell.
 
 > [!note]
-Assurez-vous de satisfaire les [prérequis communs](_index.md#git-requirements-for-non-docker-executors) sur toute machine virtuelle où GitLab Runner utilise l'exécuteur VirtualBox.
+> Assurez-vous de satisfaire les [prérequis communs](_index.md#git-requirements-for-non-docker-executors) sur toute machine virtuelle où GitLab Runner utilise l'exécuteur VirtualBox.
 
 ## Présentation {#overview}
 

@@ -22,7 +22,7 @@ GitLab Runner implémente différents exécuteurs qui peuvent être utilisés po
 [D'autres exécuteurs](#executors-in-maintenance-mode) sont disponibles mais ne font pas l'objet d'un développement actif de fonctionnalités. Ils reçoivent des mises à jour de sécurité critiques, mais aucune nouvelle fonctionnalité.
 
 > [!note]
-Certaines fonctionnalités nécessitent un runner qui utilise [fleeting](../fleet_scaling/fleeting.md). Les exécuteurs Docker Autoscaler et Instance utilisent fleeting. Vous devriez migrer vers l'un de ces exécuteurs pour profiter de toute la gamme de fonctionnalités de GitLab Runner.
+> Certaines fonctionnalités nécessitent un runner qui utilise [fleeting](../fleet_scaling/fleeting.md). Les exécuteurs Docker Autoscaler et Instance utilisent fleeting. Vous devriez migrer vers l'un de ces exécuteurs pour profiter de toute la gamme de fonctionnalités de GitLab Runner.
 
 Si vous n'êtes pas sûr(e) de l'exécuteur à sélectionner, consultez [la sélection de l'exécuteur](#selecting-the-executor).
 
@@ -70,12 +70,12 @@ flowchart LR
 ```
 
 > [!warning]
-L'exécuteur SSH est en mode maintenance. Il reçoit des mises à jour de sécurité critiques, mais aucune nouvelle fonctionnalité n'est prévue. De plus, il fait partie des exécuteurs les moins pris en charge. Pour les builds locaux basés sur le shell, envisagez d'utiliser l'exécuteur Shell à la place.
+> L'exécuteur SSH est en mode maintenance. Il reçoit des mises à jour de sécurité critiques, mais aucune nouvelle fonctionnalité n'est prévue. De plus, il fait partie des exécuteurs les moins pris en charge. Pour les builds locaux basés sur le shell, envisagez d'utiliser l'exécuteur Shell à la place.
 
 Le tableau ci-dessous présente les informations clés pour chaque exécuteur, afin de vous aider à décider quel exécuteur utiliser :
 
 > [!note]
-Les exécuteurs SSH, Shell, VirtualBox, Parallels et Custom sont en mode maintenance. Ils reçoivent des mises à jour de sécurité critiques, mais aucune nouvelle fonctionnalité n'est prévue.
+> Les exécuteurs SSH, Shell, VirtualBox, Parallels et Custom sont en mode maintenance. Ils reçoivent des mises à jour de sécurité critiques, mais aucune nouvelle fonctionnalité n'est prévue.
 
 | Exécuteur                                         | Docker | Docker Autoscaler |                 Instance |   Kubernetes   | SSH  |     Shell      |   VirtualBox   |   Parallels    |          Custom          |
 |:-------------------------------------------------|:------:|:-----------------:|-------------------------:|:--------------:|:----:|:--------------:|:--------------:|:--------------:|:------------------------:|
@@ -140,7 +140,7 @@ Ces exécuteurs reçoivent des mises à jour de sécurité critiques, mais aucun
 Fonctionnalités prises en charge par les différents exécuteurs.
 
 > [!note]
-Les exécuteurs SSH, Shell, VirtualBox, Parallels et Custom sont en mode maintenance. Ils reçoivent des mises à jour de sécurité critiques, mais aucune nouvelle fonctionnalité n'est prévue.
+> Les exécuteurs SSH, Shell, VirtualBox, Parallels et Custom sont en mode maintenance. Ils reçoivent des mises à jour de sécurité critiques, mais aucune nouvelle fonctionnalité n'est prévue.
 
 | Exécuteur                                     | Docker | Docker Autoscaler |    Instance    | Kubernetes |      SSH       |     Shell      |    VirtualBox    |    Parallels     |                           Custom                            |
 |:---------------------------------------------|:------:|:-----------------:|:--------------:|:----------:|:--------------:|:--------------:|:----------------:|:----------------:|:-----------------------------------------------------------:|

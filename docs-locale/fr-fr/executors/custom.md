@@ -13,7 +13,7 @@ title: "L'exécuteur personnalisé (Custom executor)"
 {{< /details >}}
 
 > [!note]
-Cet exécuteur est en mode de maintenance. Il reçoit des mises à jour de sécurité critiques, mais aucune nouvelle fonctionnalité n'est prévue. Pour les nouveaux projets, envisagez d'utiliser l'un des [exécuteurs activement développés](_index.md#selecting-the-executor).
+> Cet exécuteur est en mode de maintenance. Il reçoit des mises à jour de sécurité critiques, mais aucune nouvelle fonctionnalité n'est prévue. Pour les nouveaux projets, envisagez d'utiliser l'un des [exécuteurs activement développés](_index.md#selecting-the-executor).
 
 Vous pouvez utiliser l'exécuteur personnalisé (Custom executor) pour spécifier vos propres environnements d'exécution. Lorsque GitLab Runner ne prend pas en charge nativement un exécuteur (par exemple, `LXD` ou `Libvirt`), vous pouvez configurer GitLab Runner pour utiliser des exécutables personnalisés afin de provisionner, d'exécuter et de nettoyer votre environnement.
 
@@ -289,7 +289,7 @@ Cet exécutable doit être responsable de l'exécution des scripts spécifiés d
 Nous générons le script en utilisant le shell configuré par `shell` à l'intérieur de [`[[runners]]`](../configuration/advanced-configuration.md#the-runners-section). Si aucun n'est fourni, les valeurs par défaut pour la plateforme du système d'exploitation sont utilisées.
 
 > [!note]
-Assurez-vous que votre configuration `shell` correspond à la version de PowerShell utilisée par votre script `run_exec`. Utilisez `shell = "pwsh"` avec `pwsh.exe` (PowerShell Core) ou `shell = "powershell"` avec `powershell.exe` (PowerShell Desktop).
+> Assurez-vous que votre configuration `shell` correspond à la version de PowerShell utilisée par votre script `run_exec`. Utilisez `shell = "pwsh"` avec `pwsh.exe` (PowerShell Core) ou `shell = "powershell"` avec `powershell.exe` (PowerShell Desktop).
 
 Le tableau ci-dessous est une explication détaillée de ce que fait chaque script et quel est son objectif principal.
 
@@ -360,7 +360,7 @@ GitLab Runner fournit la variable d'environnement `BUILD_FAILURE_EXIT_CODE` que 
 Si le script que l'utilisateur définit dans le fichier `.gitlab-ci.yml` se termine avec un code non nul, `run_exec` doit se terminer avec la valeur `BUILD_FAILURE_EXIT_CODE`.
 
 > [!note]
-Nous recommandons vivement d'utiliser `BUILD_FAILURE_EXIT_CODE` pour quitter plutôt qu'une valeur codée en dur, car cette valeur peut changer dans n'importe quelle release, rendant votre binaire/script pérenne.
+> Nous recommandons vivement d'utiliser `BUILD_FAILURE_EXIT_CODE` pour quitter plutôt qu'une valeur codée en dur, car cette valeur peut changer dans n'importe quelle release, rendant votre binaire/script pérenne.
 
 ### Code de sortie en cas d'échec de build {#build-failure-exit-code}
 
@@ -376,7 +376,7 @@ fi
 Les jobs CI/CD nécessitent cette méthode pour exploiter la syntaxe [`allow_failure`](https://docs.gitlab.com/ci/yaml/#allow_failure).
 
 > [!note]
-Stockez uniquement le code de sortie entier dans ce fichier. Des informations supplémentaires pourraient entraîner une erreur `unknown Custom executor executable exit code`.
+> Stockez uniquement le code de sortie entier dans ce fichier. Des informations supplémentaires pourraient entraîner une erreur `unknown Custom executor executable exit code`.
 
 ### Échec système {#system-failure}
 
@@ -392,7 +392,7 @@ Vous trouverez ci-dessous un tableau indiquant quelles étapes font l'objet de n
 | `download_artifacts` | Valeur de la variable `ARTIFACT_DOWNLOAD_ATTEMPTS`. (Valeur par défaut : 1) | 0 secondes                           |
 
 > [!note]
-Nous recommandons vivement d'utiliser `SYSTEM_FAILURE_EXIT_CODE` pour quitter plutôt qu'une valeur codée en dur, car cette valeur peut changer dans n'importe quelle release, rendant votre binaire/script pérenne.
+> Nous recommandons vivement d'utiliser `SYSTEM_FAILURE_EXIT_CODE` pour quitter plutôt qu'une valeur codée en dur, car cette valeur peut changer dans n'importe quelle release, rendant votre binaire/script pérenne.
 
 ## Réponse du job {#job-response}
 

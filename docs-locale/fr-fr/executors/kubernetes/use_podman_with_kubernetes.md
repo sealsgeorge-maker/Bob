@@ -16,7 +16,7 @@ Ce document couvre les informations relatives à la configuration de Podman pour
 ### Exécuter Podman en tant qu'utilisateur non-root avec l'indicateur `--privileged` défini sur `true` {#run-podman-as-a-non-root-user-with-the---privileged-flag-set-to-true}
 
 > [!warning]
-Lorsque vous exécutez Podman avec l'indicateur `--privileged` défini sur `true`, le moteur de conteneur lance le conteneur avec ou sans contrôles de sécurité supplémentaires.
+> Lorsque vous exécutez Podman avec l'indicateur `--privileged` défini sur `true`, le moteur de conteneur lance le conteneur avec ou sans contrôles de sécurité supplémentaires.
 
 Pour exécuter Podman en tant qu'utilisateur non-root avec des processus de conteneur non-root :
 

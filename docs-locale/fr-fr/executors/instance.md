@@ -31,7 +31,7 @@ Pour préparer l'environnement à la mise à l'échelle automatique :
    - Binaire GitLab Runner
 
      > [!note]
-Pour traiter les artefacts de job et le cache, installez le binaire GitLab Runner sur la machine virtuelle et conservez l'exécutable du runner dans le chemin par défaut. L'image de VM ne nécessite pas l'exécution de GitLab Runner. Les instances lancées à l'aide de l'image de VM ne doivent pas s'enregistrer elles-mêmes en tant que runners dans GitLab.
+     > Pour traiter les artefacts de job et le cache, installez le binaire GitLab Runner sur la machine virtuelle et conservez l'exécutable du runner dans le chemin par défaut. L'image de VM ne nécessite pas l'exécution de GitLab Runner. Les instances lancées à l'aide de l'image de VM ne doivent pas s'enregistrer elles-mêmes en tant que runners dans GitLab.
 
    - Dépendances requises par les jobs que vous prévoyez d'exécuter
 

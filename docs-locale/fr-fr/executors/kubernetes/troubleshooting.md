@@ -320,7 +320,7 @@ runners:
 ```
 
 > [!note]
-À la place de `emptyDir`, vous pouvez utiliser n'importe quel autre [type de volume pris en charge](_index.md#configure-volume-types). Étant donné que tous les fichiers qui ne sont pas explicitement gérés et stockés en tant qu'artefacts de build sont généralement éphémères, `emptyDir` convient à la plupart des cas.
+> À la place de `emptyDir`, vous pouvez utiliser n'importe quel autre [type de volume pris en charge](_index.md#configure-volume-types). Étant donné que tous les fichiers qui ne sont pas explicitement gérés et stockés en tant qu'artefacts de build sont généralement éphémères, `emptyDir` convient à la plupart des cas.
 
 ## AWS EKS :  Erreur lors du nettoyage du pod : pods "runner-\*\*" introuvables ou le statut est "Failed" {#aws-eks-error-cleaning-up-pod-pods-runner--not-found-or-status-is-failed}
 

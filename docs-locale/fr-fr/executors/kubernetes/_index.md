@@ -247,7 +247,7 @@ Utilisez les paramètres suivants dans le fichier `config.toml` pour configurer 
 | `pod_cpu_request_overwrite_max_allowed`     | La quantité maximale que la requête d'allocation CPU peut être écrite pour le pod de build. Lorsque vide, désactive la fonctionnalité de réécriture de la requête CPU. |
 
 > [!note]
-Les spécifications de ressources au niveau du pod ont été introduites en tant que fonctionnalités alpha dans [Kubernetes v1.32](https://v1-32.docs.kubernetes.io/blog/2024/12/11/kubernetes-v1-32-release/#pod-level-resource-specifications) et ont atteint le statut bêta dans [Kubernetes v1.34](https://kubernetes.io/blog/2025/09/22/kubernetes-v1-34-pod-level-resources/).
+> Les spécifications de ressources au niveau du pod ont été introduites en tant que fonctionnalités alpha dans [Kubernetes v1.32](https://v1-32.docs.kubernetes.io/blog/2024/12/11/kubernetes-v1-32-release/#pod-level-resource-specifications) et ont atteint le statut bêta dans [Kubernetes v1.34](https://kubernetes.io/blog/2025/09/22/kubernetes-v1-34-pod-level-resources/).
 
 ### Requêtes et limites de mémoire {#memory-requests-and-limits}
 
@@ -546,7 +546,7 @@ Pour utiliser les pods de pause, configurez des permissions supplémentaires pou
 ```
 
 > [!note]
-`PriorityClass` est une ressource à portée de cluster. Un `Role` et `RoleBinding` avec espace de nommage ne peuvent pas accorder les permissions `scheduling.k8s.io/priorityclasses`. Utilisez plutôt `ClusterRole` et `ClusterRoleBinding`.
+> `PriorityClass` est une ressource à portée de cluster. Un `Role` et `RoleBinding` avec espace de nommage ne peuvent pas accorder les permissions `scheduling.k8s.io/priorityclasses`. Utilisez plutôt `ClusterRole` et `ClusterRoleBinding`.
 
 ## Configurer le compte de service de l'exécuteur {#configure-the-executor-service-account}
 
@@ -559,7 +559,7 @@ Vous pouvez configurer les pods et les conteneurs pour contrôler la façon dont
 ### Labels par défaut pour les pods de job {#default-labels-for-job-pods}
 
 > [!warning]
-Vous ne pouvez pas remplacer ces labels via la configuration du runner ou les fichiers `.gitlab-ci.yml`. Toute tentative de définir ou de modifier des labels dans l'espace de nommage `runner.gitlab.com` est ignorée et enregistrée comme message de débogage.
+> Vous ne pouvez pas remplacer ces labels via la configuration du runner ou les fichiers `.gitlab-ci.yml`. Toute tentative de définir ou de modifier des labels dans l'espace de nommage `runner.gitlab.com` est ignorée et enregistrée comme message de débogage.
 
 | Clé                                        | Description |
 |--------------------------------------------|-------------|
@@ -597,7 +597,7 @@ Le [cycle de vie d'un pod](https://kubernetes.io/docs/reference/kubernetes-api/w
 - L'activation du [feature flag `FF_USE_POD_ACTIVE_DEADLINE_SECONDS`](../../configuration/feature-flags.md). Lorsqu'activé et que le job expire, le pod exécutant le job CI/CD est marqué comme échoué et tous les conteneurs associés sont arrêtés. Pour que le job expire d'abord sur GitLab, `activeDeadlineSeconds` est défini sur `configured timeout + 1 second`.
 
 > [!note]
-Si vous activez le feature flag `FF_USE_POD_ACTIVE_DEADLINE_SECONDS` et définissez `pod_termination_grace_period_seconds` sur une valeur non nulle, le pod de job CI/CD n'est pas terminé immédiatement. Le `terminationGracePeriods` du pod garantit que le pod n'est terminé qu'à son expiration.
+> Si vous activez le feature flag `FF_USE_POD_ACTIVE_DEADLINE_SECONDS` et définissez `pod_termination_grace_period_seconds` sur une valeur non nulle, le pod de job CI/CD n'est pas terminé immédiatement. Le `terminationGracePeriods` du pod garantit que le pod n'est terminé qu'à son expiration.
 
 ### Protéger les pods de job contre l'éviction {#protect-job-pods-from-eviction}
 
@@ -623,7 +623,7 @@ Le `PodDisruptionBudget` :
 - Nécessite des permissions RBAC supplémentaires. Pour plus de détails, voir [Configurer les permissions API du runner](#configure-runner-api-permissions).
 
 > [!warning]
-L'activation de `PodDisruptionBudget` peut entraîner le blocage des vidanges de nœuds si un job est en cours d'exécution. Assurez-vous que votre stratégie de mise à niveau du cluster tient compte des retards potentiels de vidange de nœuds, ou utilisez des délais d'expiration de job pour limiter la durée d'exécution d'un job.
+> L'activation de `PodDisruptionBudget` peut entraîner le blocage des vidanges de nœuds si un job est en cours d'exécution. Assurez-vous que votre stratégie de mise à niveau du cluster tient compte des retards potentiels de vidange de nœuds, ou utilisez des délais d'expiration de job pour limiter la durée d'exécution d'un job.
 
 ### Écraser les tolérances de pod {#overwrite-pod-tolerations}
 
@@ -666,7 +666,7 @@ Pour écraser les labels de pod Kubernetes pour chaque job CI/CD :
     ```
 
 > [!warning]
-Les labels dans l'espace de nommage `runner.gitlab.com` sont en lecture seule. GitLab ignore toute tentative d'ajout, de modification ou de suppression de ces labels internes à GitLab.
+> Les labels dans l'espace de nommage `runner.gitlab.com` sont en lecture seule. GitLab ignore toute tentative d'ajout, de modification ou de suppression de ces labels internes à GitLab.
 
 ### Écraser les annotations de pod {#overwrite-pod-annotations}
 
@@ -1187,7 +1187,7 @@ Lorsque vous spécifiez les capacités :
 Configurez les utilisateurs et les groupes exécutés par les conteneurs avec la configuration du contexte de sécurité Kubernetes. Les administrateurs peuvent contrôler la sécurité des conteneurs et permettre aux jobs de spécifier des utilisateurs pour des types de conteneurs spécifiques.
 
 > [!note]
-La définition de `runAsUser`, `runAsGroup` ou `image:user` dans la définition de job pour Windows n'est pas prise en charge. Il est recommandé d'utiliser à la place [runAsUserName](https://kubernetes.io/docs/tasks/configure-pod-container/configure-runasusername/) via [FF_USE_ADVANCED_POD_SPEC_CONFIGURATION](#overwrite-generated-pod-specifications).
+> La définition de `runAsUser`, `runAsGroup` ou `image:user` dans la définition de job pour Windows n'est pas prise en charge. Il est recommandé d'utiliser à la place [runAsUserName](https://kubernetes.io/docs/tasks/configure-pod-container/configure-runasusername/) via [FF_USE_ADVANCED_POD_SPEC_CONFIGURATION](#overwrite-generated-pod-specifications).
 
 #### Priorité de configuration {#configuration-precedence}
 
@@ -1754,7 +1754,7 @@ job:
 Définissez une liste d'[affinités de nœuds](https://kubernetes.io/docs/concepts/scheduling-eviction/assign-pod-node/#node-affinity) à ajouter à une spécification de pod au moment du build.
 
 > [!note]
-`node_affinities` ne détermine pas le système d'exploitation avec lequel un build doit s'exécuter, uniquement `node_selectors`. Pour plus d'informations, consultez [Système d'exploitation, architecture et version du noyau Windows](#operating-system-architecture-and-windows-kernel-version). Exemple de configuration dans le `config.toml` :
+> `node_affinities` ne détermine pas le système d'exploitation avec lequel un build doit s'exécuter, uniquement `node_selectors`. Pour plus d'informations, consultez [Système d'exploitation, architecture et version du noyau Windows](#operating-system-architecture-and-windows-kernel-version). Exemple de configuration dans le `config.toml` :
 
 ```toml
 concurrent = 1
@@ -2150,7 +2150,7 @@ Chaque clé du `configMap` est transformée en fichier et stockée dans le chemi
 Pour modifier le stockage par défaut des clés et des valeurs, utilisez l'option `items`. Si vous utilisez l'option `items`, **seules les clés spécifiées** sont ajoutées aux volumes et toutes les autres clés sont ignorées.
 
 > [!note]
-Si vous utilisez une clé qui n'existe pas, le job échoue à l'étape de création du pod.
+> Si vous utilisez une clé qui n'existe pas, le job échoue à l'étape de création du pod.
 
 #### Volume `secret` {#secret-volume}
 
@@ -2175,7 +2175,7 @@ Chaque clé du `secret` sélectionné est transformée en fichier stocké dans l
 Pour modifier le stockage par défaut des clés et des valeurs, utilisez l'option `items`. Si vous utilisez l'option `items`, **seules les clés spécifiées** sont ajoutées aux volumes et toutes les autres clés sont ignorées.
 
 > [!note]
-Si vous utilisez une clé qui n'existe pas, le job échoue à l'étape de création du pod.
+> Si vous utilisez une clé qui n'existe pas, le job échoue à l'étape de création du pod.
 
 #### Volume `emptyDir` {#emptydir-volume}
 
@@ -2275,7 +2275,7 @@ Dans cet exemple, créez vous-même les PersistentVolumeClaims nommés `build-pv
 Après avoir défini la politique de sécurité, l'[image d'aide](../../configuration/advanced-configuration.md#helper-image) doit s'y conformer. L'image ne reçoit pas les privilèges du groupe root, vous devez donc vous assurer que l'ID utilisateur fait partie du groupe root.
 
 > [!note]
-Si vous avez uniquement besoin de l'environnement `nonroot`, vous pouvez utiliser les images de plateforme de conteneurs OpenShift [GitLab Runner UBI](https://gitlab.com/gitlab-org/ci-cd/gitlab-runner-ubi-images/container_registry/1766421) au lieu d'une image d'aide. Vous pouvez également utiliser les images de plateforme de conteneurs OpenShift [GitLab Runner Helper UBI](https://gitlab.com/gitlab-org/ci-cd/gitlab-runner-ubi-images/container_registry/1766433).
+> Si vous avez uniquement besoin de l'environnement `nonroot`, vous pouvez utiliser les images de plateforme de conteneurs OpenShift [GitLab Runner UBI](https://gitlab.com/gitlab-org/ci-cd/gitlab-runner-ubi-images/container_registry/1766421) au lieu d'une image d'aide. Vous pouvez également utiliser les images de plateforme de conteneurs OpenShift [GitLab Runner Helper UBI](https://gitlab.com/gitlab-org/ci-cd/gitlab-runner-ubi-images/container_registry/1766433).
 
 L'exemple suivant crée un utilisateur et un groupe appelés `nonroot` et configure l'image d'aide pour s'exécuter en tant que cet utilisateur.
 
@@ -2424,7 +2424,7 @@ Pour réessayer une erreur entièrement différente, telle que `exceeded quota`,
 ### Problèmes connus du point d'entrée des conteneurs {#container-entrypoint-known-issues}
 
 > [!note]
-Dans GitLab 15.1 et versions ultérieures, le point d'entrée défini dans une image Docker est utilisé avec l'exécuteur Kubernetes lorsque `FF_KUBERNETES_HONOR_ENTRYPOINT` est défini.
+> Dans GitLab 15.1 et versions ultérieures, le point d'entrée défini dans une image Docker est utilisé avec l'exécuteur Kubernetes lorsque `FF_KUBERNETES_HONOR_ENTRYPOINT` est défini.
 
 Le point d'entrée du conteneur présente les problèmes connus suivants :
 
@@ -2507,7 +2507,7 @@ variables:
 ```
 
 > [!note]
-Cette variable ne crée pas d'espace de nommage dans votre cluster. Assurez-vous que l'espace de nommage existe avant d'exécuter le job.
+> Cette variable ne crée pas d'espace de nommage dans votre cluster. Assurez-vous que l'espace de nommage existe avant d'exécuter le job.
 
 Pour n'utiliser que les paces de nommage désignés lors des exécutions CI, dans le fichier `config.toml`, définissez une expression régulière pour `namespace_overwrite_allowed` :
 

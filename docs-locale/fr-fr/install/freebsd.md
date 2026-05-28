@@ -14,7 +14,7 @@ title: Installer GitLab Runner sur FreeBSD
 {{< /details >}}
 
 > [!note]
-La version FreeBSD est également disponible en tant que [release](bleeding-edge.md) bleeding edge. Assurez-vous de lire la section [FAQ](../faq/_index.md) qui décrit certains des problèmes les plus courants avec GitLab Runner.
+> La version FreeBSD est également disponible en tant que [release](bleeding-edge.md) bleeding edge. Assurez-vous de lire la section [FAQ](../faq/_index.md) qui décrit certains des problèmes les plus courants avec GitLab Runner.
 
 ## Installer GitLab Runner {#installing-gitlab-runner}
 

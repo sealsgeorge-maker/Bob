@@ -65,7 +65,7 @@ Ces configurations ne sont **pas** prises en charge :
 | Windows                 | `docker-windows` | Linux                 |
 
 > [!note]
-GitLab Runner utilise l'API Docker Engine [v1.25](https://docs.docker.com/reference/api/engine/version/v1.25/) pour communiquer avec Docker Engine. Cela signifie que la [version minimale prise en charge](https://docs.docker.com/reference/api/engine/#api-version-matrix) de Docker sur un serveur Linux est `1.13.0`. Sur Windows Server, [une version plus récente est requise](#supported-docker-versions) pour identifier la version de Windows Server.
+> GitLab Runner utilise l'API Docker Engine [v1.25](https://docs.docker.com/reference/api/engine/version/v1.25/) pour communiquer avec Docker Engine. Cela signifie que la [version minimale prise en charge](https://docs.docker.com/reference/api/engine/#api-version-matrix) de Docker sur un serveur Linux est `1.13.0`. Sur Windows Server, [une version plus récente est requise](#supported-docker-versions) pour identifier la version de Windows Server.
 
 ## Utiliser l'exécuteur Docker {#use-the-docker-executor}
 
@@ -511,7 +511,7 @@ Cet exemple montre comment exposer les périphériques `/dev/kvm` et `/dev/dri` 
 ```
 
 > [!warning]
-Le nom d'image `**/*` peut exposer des périphériques à n'importe quelle image.
+> Le nom d'image `**/*` peut exposer des périphériques à n'importe quelle image.
 
 ## Configurer les répertoires pour le build et le cache du conteneur {#configure-directories-for-the-container-build-and-cache}
 
@@ -602,7 +602,7 @@ La directive `volumes` prend en charge les types de stockage suivants :
 - Pour le stockage lié à l'hôte, utilisez `<host-path>:<path>[:<mode>]`. GitLab Runner lie `<path>` à `<host-path>` sur le système hôte. L'option `<mode>` spécifie si ce stockage est en lecture seule ou en lecture-écriture (par défaut).
 
 > [!warning]
-Dans GitLab Runner 18.4 et versions ultérieures, le nommage des sources pour le stockage dynamique (voir ci-dessus) a changé à la fois pour le stockage persistant basé sur les volumes Docker et sur les répertoires hôtes. Lorsque vous effectuez une mise à niveau vers la version 18.4.0, GitLab Runner ignore les données mises en cache des versions précédentes du runner et crée un nouveau stockage dynamique à la demande, soit via de nouveaux volumes Docker, soit via de nouveaux répertoires hôtes.
+> Dans GitLab Runner 18.4 et versions ultérieures, le nommage des sources pour le stockage dynamique (voir ci-dessus) a changé à la fois pour le stockage persistant basé sur les volumes Docker et sur les répertoires hôtes. Lorsque vous effectuez une mise à niveau vers la version 18.4.0, GitLab Runner ignore les données mises en cache des versions précédentes du runner et crée un nouveau stockage dynamique à la demande, soit via de nouveaux volumes Docker, soit via de nouveaux répertoires hôtes.
 >
 > Le stockage lié à l'hôte (avec une configuration `<host-path>`), contrairement au stockage dynamique, n'est pas affecté.
 
@@ -648,7 +648,7 @@ build:
 ```
 
 > [!warning]
-Les conteneurs qui s'exécutent en mode privilégié présentent des risques de sécurité. Lorsque vos conteneurs s'exécutent en mode privilégié, vous désactivez les mécanismes de sécurité du conteneur et exposez votre hôte à une élévation de privilèges. L'exécution de conteneurs en mode privilégié peut entraîner une évasion de conteneur. Pour plus d'informations, consultez la documentation Docker sur les [privilèges d'exécution et les capacités Linux](https://docs.docker.com/engine/containers/run/#runtime-privilege-and-linux-capabilities).
+> Les conteneurs qui s'exécutent en mode privilégié présentent des risques de sécurité. Lorsque vos conteneurs s'exécutent en mode privilégié, vous désactivez les mécanismes de sécurité du conteneur et exposez votre hôte à une élévation de privilèges. L'exécution de conteneurs en mode privilégié peut entraîner une évasion de conteneur. Pour plus d'informations, consultez la documentation Docker sur les [privilèges d'exécution et les capacités Linux](https://docs.docker.com/engine/containers/run/#runtime-privilege-and-linux-capabilities).
 
 Vous pourriez avoir besoin de [configurer Docker in Docker avec TLS, ou de désactiver TLS](https://docs.gitlab.com/ci/docker/using_docker_build/#use-the-docker-executor-with-docker-in-docker) pour éviter une erreur similaire à la suivante :
 
@@ -779,7 +779,7 @@ Prérequis :
 - Pour exécuter des [services](#services) avec Podman comme exécuteur, activez le [feature flag `FF_NETWORK_PER_BUILD`](#create-a-network-for-each-job). Les [liens de conteneurs Docker](https://docs.docker.com/engine/network/links/) sont hérités et ne sont pas pris en charge par [Podman](https://podman.io/). Pour les services qui créent un alias réseau, vous devez installer le paquet `podman-plugins`.
 
 > [!note]
-Podman utilise `aardvark-dns` comme serveur DNS pour les conteneurs. Les versions `aardvark-dns` 1.10.0 et antérieures provoquent des échecs sporadiques de résolution DNS dans les jobs CI/CD. Assurez-vous d'avoir installé une version plus récente. Pour plus d'informations, consultez le [problème GitHub 389](https://github.com/containers/aardvark-dns/issues/389).
+> Podman utilise `aardvark-dns` comme serveur DNS pour les conteneurs. Les versions `aardvark-dns` 1.10.0 et antérieures provoquent des échecs sporadiques de résolution DNS dans les jobs CI/CD. Assurez-vous d'avoir installé une version plus récente. Pour plus d'informations, consultez le [problème GitHub 389](https://github.com/containers/aardvark-dns/issues/389).
 
 1. Sur votre hôte Linux, installez GitLab Runner. Si vous avez installé GitLab Runner à l'aide du gestionnaire de paquets de votre système, il crée automatiquement un utilisateur `gitlab-runner`.
 1. Connectez-vous en tant qu'utilisateur qui exécute GitLab Runner. Vous devez le faire d'une manière qui ne contourne pas [`pam_systemd`](https://www.freedesktop.org/software/systemd/man/latest/pam_systemd.html). Vous pouvez utiliser SSH avec l'utilisateur approprié. Cela vous permet d'exécuter `systemctl` en tant que cet utilisateur.
@@ -820,7 +820,7 @@ Podman utilise `aardvark-dns` comme serveur DNS pour les conteneurs. Les version
    ```
 
    > [!note]
-Définissez `privileged = false` pour une utilisation standard de Podman. Définissez `privileged = true` uniquement si vous devez exécuter des [services Docker-in-Docker](#use-docker-in-docker-with-privileged-mode) dans vos jobs.
+   > Définissez `privileged = false` pour une utilisation standard de Podman. Définissez `privileged = true` uniquement si vous devez exécuter des [services Docker-in-Docker](#use-docker-in-docker-with-privileged-mode) dans vos jobs.
 
 ### Utiliser Podman pour créer des images de conteneurs depuis un Dockerfile {#use-podman-to-build-container-images-from-a-dockerfile}
 
@@ -903,7 +903,7 @@ Pour tester si un problème de runner Podman est lié à SELinux, ajoutez tempor
 ```
 
 > [!warning]
-Cet ajout désactive l'application de SELinux dans le conteneur (ce qui est le comportement par défaut de Docker). Utilisez cette configuration uniquement à des fins de test et non comme solution permanente, car elle peut avoir des implications en matière de sécurité.
+> Cet ajout désactive l'application de SELinux dans le conteneur (ce qui est le comportement par défaut de Docker). Utilisez cette configuration uniquement à des fins de test et non comme solution permanente, car elle peut avoir des implications en matière de sécurité.
 
 #### Configurer SELinux MCS {#configure-selinux-mcs}
 
@@ -918,7 +918,7 @@ Si SELinux bloque certaines opérations d'écriture (comme la réinitialisation 
 Cette option ne désactive pas SELinux, mais définit le niveau MCS du conteneur. Cette approche est plus sûre que l'utilisation de `label:disable`.
 
 > [!warning]
-Plusieurs conteneurs utilisant la même catégorie MCS peuvent accéder aux mêmes fichiers tagués avec cette catégorie.
+> Plusieurs conteneurs utilisant la même catégorie MCS peuvent accéder aux mêmes fichiers tagués avec cette catégorie.
 
 ## Spécifier l'utilisateur qui exécute le job {#specify-which-user-runs-the-job}
 
@@ -1134,7 +1134,7 @@ unsupported Windows Version: Windows Server Datacenter
 ### Configurer un exécuteur Docker Windows {#configure-a-windows-docker-executor}
 
 > [!note]
-Lorsqu'un runner est enregistré avec `c:\\cache` comme répertoire source lors du passage de la variable d'environnement `--docker-volumes` ou `DOCKER_VOLUMES`, il existe un [problème connu](https://gitlab.com/gitlab-org/gitlab-runner/-/issues/4312).
+> Lorsqu'un runner est enregistré avec `c:\\cache` comme répertoire source lors du passage de la variable d'environnement `--docker-volumes` ou `DOCKER_VOLUMES`, il existe un [problème connu](https://gitlab.com/gitlab-org/gitlab-runner/-/issues/4312).
 
 Voici un exemple de configuration pour un exécuteur Docker exécutant Windows.
 
@@ -1161,7 +1161,7 @@ GitLab Runner fournit plusieurs images d'aide adaptées aux différentes version
 - `gitlab/gitlab-runner-helper:x86_64-vXYZ-servercore1809`
 
 > [!note]
-En raison de la compatibilité ascendante des conteneurs Windows, Windows Server 2025 (24H2) peut utiliser les images d'aide 21H2 (Windows Server 2022).
+> En raison de la compatibilité ascendante des conteneurs Windows, Windows Server 2025 (24H2) peut utiliser les images d'aide 21H2 (Windows Server 2022).
 
 Choisissez votre image d'aide en fonction de vos besoins en matière de shell. L'image `servercore` est l'image par défaut et prend en charge `PowerShell` et `Pwsh`. Pour les conteneurs qui n'utilisent que `pwsh`, utilisez l'image `nanoserver` plus légère.
 

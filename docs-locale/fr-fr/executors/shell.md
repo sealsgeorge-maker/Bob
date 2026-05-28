@@ -13,14 +13,14 @@ title: "L'exécuteur Shell"
 {{< /details >}}
 
 > [!note]
-Cet exécuteur est en mode maintenance. Il reçoit des mises à jour de sécurité critiques, mais aucune nouvelle fonctionnalité n'est prévue. Pour les nouveaux projets, envisagez d'utiliser l'un des [exécuteurs activement développés](_index.md#selecting-the-executor).
+> Cet exécuteur est en mode maintenance. Il reçoit des mises à jour de sécurité critiques, mais aucune nouvelle fonctionnalité n'est prévue. Pour les nouveaux projets, envisagez d'utiliser l'un des [exécuteurs activement développés](_index.md#selecting-the-executor).
 
 L'exécuteur Shell est la configuration d'exécuteur la plus simple pour GitLab Runner. Il exécute les builds localement sur la machine où GitLab Runner est installé, donc toutes les dépendances doivent être installées sur la même machine. Il prend en charge tous les systèmes sur lesquels le runner peut être installé. Cela signifie qu'il est possible d'utiliser des scripts générés pour Bash, PowerShell Core, Windows PowerShell et Windows Batch (déprécié).
 
 Bien qu'il soit idéal pour les builds avec des dépendances minimales, l'exécuteur Shell offre une isolation limitée entre les jobs.
 
 > [!note]
-Assurez-vous de satisfaire aux [prérequis communs](_index.md#git-requirements-for-non-docker-executors) sur la machine où GitLab Runner utilise l'exécuteur shell.
+> Assurez-vous de satisfaire aux [prérequis communs](_index.md#git-requirements-for-non-docker-executors) sur la machine où GitLab Runner utilise l'exécuteur shell.
 
 ## Exécuter des scripts en tant qu'utilisateur privilégié {#run-scripts-as-a-privileged-user}
 
