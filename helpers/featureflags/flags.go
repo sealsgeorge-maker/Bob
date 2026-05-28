@@ -166,7 +166,7 @@ var flags = []FeatureFlag{
 			"protection this flag was originally added for and additionally suppresses the script-body leak " +
 			"on cancellation described in " +
 			"[issue 39005](https://gitlab.com/gitlab-org/gitlab-runner/-/issues/39005). " +
-			"To opt out and use the legacy pipeline invocation form (the behaviour when this flag was set " +
+			"To opt out and use the legacy pipeline invocation form (the behavior when this flag was set " +
 			"to `false`), use the new `FF_USE_LEGACY_BASH_EVAL` flag instead. " +
 			"This flag has no effect and will be removed in a future release.",
 	},
@@ -176,7 +176,7 @@ var flags = []FeatureFlag{
 		Deprecated:      false,
 		ToBeRemovedWith: "",
 		Description: "When set to `true`, the Bash `eval` call uses the legacy pipeline invocation form " +
-			"(the same behaviour as setting `FF_USE_NEW_BASH_EVAL_STRATEGY=false`, now deprecated). " +
+			"(the same behavior as setting `FF_USE_NEW_BASH_EVAL_STRATEGY=false`, now deprecated). " +
 			"The default (`false`) wraps `eval` in a trapped subshell to suppress the script-body leak on " +
 			"cancellation that affects Bash versions before 4.4 and Bash 5.3 and later (see " +
 			"[issue 39005](https://gitlab.com/gitlab-org/gitlab-runner/-/issues/39005)). " +
