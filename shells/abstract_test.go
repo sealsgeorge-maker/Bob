@@ -818,6 +818,7 @@ func TestAbstractShell_writeGetSourcesScript(t *testing.T) {
 							msw.EXPECT().IfFile("/.gitlab-build-uid-gid").Once()
 							msw.EXPECT().EndIf().Once()
 						}
+						expectClearGitCredentials(msw, "https://repo-url")
 						return msw
 					},
 				},
@@ -846,6 +847,7 @@ func TestAbstractShell_writeGetSourcesScript(t *testing.T) {
 							msw.EXPECT().IfFile("/.gitlab-build-uid-gid").Once()
 							msw.EXPECT().EndIf().Once()
 						}
+						expectClearGitCredentials(msw, "https://repo-url")
 						return msw
 					},
 				},
@@ -912,6 +914,7 @@ func TestAbstractShell_writeGetSourcesScript(t *testing.T) {
 							msw.EXPECT().IfFile("/.gitlab-build-uid-gid").Once()
 							msw.EXPECT().EndIf().Once()
 						}
+						expectClearGitCredentials(msw, "https://repo-url")
 						return msw
 					},
 				},
@@ -974,6 +977,7 @@ func TestAbstractShell_writeGetSourcesScript(t *testing.T) {
 							msw.EXPECT().IfFile("/.gitlab-build-uid-gid").Once()
 							msw.EXPECT().EndIf().Once()
 						}
+						expectClearGitCredentials(msw, "https://repo-url")
 						return msw
 					},
 				},
@@ -3517,9 +3521,11 @@ func TestAbstractShell_writeCleanupScript(t *testing.T) {
 	type executorName = string
 
 	tests := map[executorName]map[string]struct {
-		cleanGitConfig       *bool
-		gitStrategy          string
-		shouldCleanGitConfig bool
+		cleanGitConfig         *bool
+		gitStrategy            string
+		cloneURL               string
+		shouldCleanGitConfig   bool
+		shouldClearCredentials bool
 	}{
 		"shell": {
 			"no clean-git-config set": {
@@ -3532,6 +3538,10 @@ func TestAbstractShell_writeCleanupScript(t *testing.T) {
 			"clean-git-config explicitly disabled": {
 				cleanGitConfig:       &someFalse,
 				shouldCleanGitConfig: false,
+			},
+			"with clone URL": {
+				cloneURL:               "https://test-hostname",
+				shouldClearCredentials: true,
 			},
 		},
 		"not-shell": {
@@ -3550,6 +3560,11 @@ func TestAbstractShell_writeCleanupScript(t *testing.T) {
 			"clean-git-config explicitly disabled": {
 				cleanGitConfig:       &someFalse,
 				shouldCleanGitConfig: false,
+			},
+			"with clone URL": {
+				cloneURL:               "https://test-hostname",
+				shouldCleanGitConfig:   true,
+				shouldClearCredentials: true,
 			},
 		},
 	}
@@ -3572,6 +3587,7 @@ func TestAbstractShell_writeCleanupScript(t *testing.T) {
 								RunnerSettings: common.RunnerSettings{
 									CleanGitConfig: test.cleanGitConfig,
 									Executor:       executorName,
+									CloneURL:       test.cloneURL,
 									Environment:    []string{"GIT_STRATEGY=" + test.gitStrategy},
 								},
 							},
@@ -3580,7 +3596,16 @@ func TestAbstractShell_writeCleanupScript(t *testing.T) {
 
 					mockShellWriter := NewMockShellWriter(t)
 
-					mockShellWriter.On("TmpFile", "gitlab_runner_env").Return("temp_env").Once()
+					// writeCleanupScript starts by re-exporting the job environment.
+					mockShellWriter.On("Variable", mock.Anything)
+					mockShellWriter.On("SourceEnv", "temp_env").Once()
+
+					if test.shouldClearCredentials {
+						expectClearGitCredentials(mockShellWriter, test.cloneURL)
+					}
+
+					// TmpFile("gitlab_runner_env") is called by writeExports and again for the RmFile.
+					mockShellWriter.On("TmpFile", "gitlab_runner_env").Return("temp_env")
 					mockShellWriter.On("RmFile", "temp_env").Once()
 
 					mockShellWriter.On("TmpFile", "masking.db").Return("masking.db").Once()
@@ -3592,9 +3617,10 @@ func TestAbstractShell_writeCleanupScript(t *testing.T) {
 					mockShellWriter.On("TmpFile", globalGitConfigSeedFile).Return("some-global-seed").Once()
 					mockShellWriter.On("RmFile", "some-global-seed").Once()
 
-					mockShellWriter.On("TmpFile", testVar1).Return(testPath1).Once()
+					// TmpFile(<file var>) is called by writeEnvExports (KEY=<path> export) and again for the RmFile.
+					mockShellWriter.On("TmpFile", testVar1).Return(testPath1)
 					mockShellWriter.On("RmFile", testPath1).Once()
-					mockShellWriter.On("TmpFile", testVar3).Return(testPath3).Once()
+					mockShellWriter.On("TmpFile", testVar3).Return(testPath3)
 					mockShellWriter.On("RmFile", testPath3).Once()
 
 					expectFileCleanup(mockShellWriter, ".git", false)
@@ -4001,6 +4027,13 @@ func expectFileCleanup(shellWriter *MockShellWriter, dir string, withSubmodules 
 	shellWriter.EXPECT().RmFilesRecursive(dir+"/refs", "*.lock").Once()
 }
 
+func expectClearGitCredentials(shellWriter *MockShellWriter, remoteHost string) {
+	shellWriter.EXPECT().CommandWithStdin(
+		"url="+remoteHost+"\nusername=gitlab-ci-token",
+		"git", "credential", "reject",
+	).Once()
+}
+
 func TestAbstractShell_writeGitCleanup(t *testing.T) {
 	v := common.AppVersion
 	userAgent := fmt.Sprintf("http.userAgent=%s %s %s/%s", v.Name, v.Version, v.OS, v.Architecture)
@@ -4109,16 +4142,24 @@ func TestAbstractShell_writeGitCleanup(t *testing.T) {
 							t.Run("writeCleanupScript", func(t *testing.T) {
 								sw := NewMockShellWriter(t)
 
+								// writeCleanupScript re-exports the job env, then emits the credential erase.
+								sw.EXPECT().Variable(mock.Anything)
+								sw.EXPECT().SourceEnv("someRunnerEnv").Once()
+								if gitURLsWithoutTokens {
+									sw.EXPECT().ExportRaw("GIT_CONFIG_GLOBAL", "some-global-seed").Once()
+								}
+								expectClearGitCredentials(sw, "https://repo-url")
+
 								sw.EXPECT().TmpFile("masking.db").Return("masking.db").Once()
 								sw.EXPECT().RmFile("masking.db").Once()
 
 								sw.EXPECT().TmpFile(externalGitConfigFile).Return("some-ext-conf").Once()
 								sw.EXPECT().RmFile("some-ext-conf").Once()
 
-								sw.EXPECT().TmpFile(globalGitConfigSeedFile).Return("some-global-seed").Once()
+								sw.EXPECT().TmpFile(globalGitConfigSeedFile).Return("some-global-seed")
 								sw.EXPECT().RmFile("some-global-seed").Once()
 
-								sw.EXPECT().TmpFile("gitlab_runner_env").Return("someRunnerEnv").Once()
+								sw.EXPECT().TmpFile("gitlab_runner_env").Return("someRunnerEnv")
 								sw.EXPECT().RmFile("someRunnerEnv").Once()
 
 								expectFileCleanup(sw, ".git", expectSubmoduleCleanupCalls)

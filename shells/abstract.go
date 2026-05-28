@@ -555,7 +555,20 @@ func (b *AbstractShell) writeGetSourcesScript(_ context.Context, w ShellWriter, 
 
 	b.changeFilesOwnership(w, info, info.Build.RootDir)
 
+	b.writeClearGitCredentials(w, info.Build)
+
 	return nil
+}
+
+// writeClearGitCredentials emits a `git credential reject` for the remote host so that any
+// user-supplied credential helper (e.g. credential.helper=store) erases the gitlab-ci-token
+// it cached during the job.
+func (b *AbstractShell) writeClearGitCredentials(w ShellWriter, build *common.Build) {
+	remoteHost, err := b.getRemoteHost(build)
+	if err != nil || remoteHost == "" {
+		return
+	}
+	w.CommandWithStdin("url="+remoteHost+"\nusername=gitlab-ci-token", "git", "credential", "reject")
 }
 
 func (b *AbstractShell) writeClearWorktreeScript(_ context.Context, w ShellWriter, info common.ShellScriptInfo) error {
@@ -591,7 +604,23 @@ func (b *AbstractShell) guardGetSourcesScriptHooks(
 }
 
 func (b *AbstractShell) writeExports(w ShellWriter, info common.ShellScriptInfo) {
+	b.exportVariables(w, info, false)
+}
+
+func (b *AbstractShell) writeEnvExports(w ShellWriter, info common.ShellScriptInfo) {
+	b.exportVariables(w, info, true)
+}
+
+// exportVariables exports the job environment. With envOnly, file-variable
+// contents are not re-written to disk; their files were already written by
+// the earlier stages of the same build, so file variables only get
+// KEY=<path> exported.
+func (b *AbstractShell) exportVariables(w ShellWriter, info common.ShellScriptInfo, envOnly bool) {
 	for _, variable := range info.Build.GetAllVariables() {
+		if envOnly && variable.File {
+			w.Variable(spec.Variable{Key: variable.Key, Value: w.TmpFile(variable.Key)})
+			continue
+		}
 		w.Variable(variable)
 	}
 
@@ -1832,6 +1861,9 @@ func (b *AbstractShell) writeArchiveCacheOnFailureScript(
 }
 
 func (b *AbstractShell) writeCleanupScript(_ context.Context, w ShellWriter, info common.ShellScriptInfo) error {
+	b.writeEnvExports(w, info)
+	b.writeClearGitCredentials(w, info.Build)
+
 	w.RmFile(w.TmpFile(gitlabEnvFileName))
 	w.RmFile(w.TmpFile("masking.db"))
 	w.RmFile(w.TmpFile(externalGitConfigFile))
