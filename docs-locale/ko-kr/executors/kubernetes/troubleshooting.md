@@ -320,7 +320,7 @@ runners:
 ```
 
 > [!note]
-`emptyDir` 대신 [지원되는 볼륨 유형](_index.md#configure-volume-types)을 사용할 수 있습니다. 명시적으로 처리되지 않고 빌드 아티팩트로 저장되는 모든 파일이 일반적으로 일시적이므로 `emptyDir`은 대부분의 경우에 작동합니다.
+> `emptyDir` 대신 [지원되는 볼륨 유형](_index.md#configure-volume-types)을 사용할 수 있습니다. 명시적으로 처리되지 않고 빌드 아티팩트로 저장되는 모든 파일이 일반적으로 일시적이므로 `emptyDir`은 대부분의 경우에 작동합니다.
 
 ## AWS EKS: 포드 정리 오류: 포드 "runner-\*\*"를 찾을 수 없거나 상태가 "Failed" {#aws-eks-error-cleaning-up-pod-pods-runner--not-found-or-status-is-failed}
 

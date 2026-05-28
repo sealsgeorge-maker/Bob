@@ -14,7 +14,7 @@ title: FreeBSD에 GitLab Runner 설치
 {{< /details >}}
 
 > [!note]
-FreeBSD 버전은 [bleeding edge](bleeding-edge.md) 릴리스로도 제공됩니다. GitLab Runner와 관련된 가장 일반적인 문제를 설명하는 [FAQ](../faq/_index.md) 섹션을 읽어야 합니다.
+> FreeBSD 버전은 [bleeding edge](bleeding-edge.md) 릴리스로도 제공됩니다. GitLab Runner와 관련된 가장 일반적인 문제를 설명하는 [FAQ](../faq/_index.md) 섹션을 읽어야 합니다.
 
 ## GitLab Runner 설치 {#installing-gitlab-runner}
 

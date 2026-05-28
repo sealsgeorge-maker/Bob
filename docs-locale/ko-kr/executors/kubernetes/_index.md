@@ -247,7 +247,7 @@ informer는 `list` 및 `watch` 권한이 `pods`에 필요합니다. 실행기가
 | `pod_cpu_request_overwrite_max_allowed`     | 빌드 포드에 대해 CPU 할당 요청을 쓸 수 있는 최대 양입니다. 비어 있으면 CPU 요청 덮어쓰기 기능을 비활성화합니다. |
 
 > [!note]
-Pod 수준의 리소스 사양이 [Kubernetes v1.32](https://v1-32.docs.kubernetes.io/blog/2024/12/11/kubernetes-v1-32-release/#pod-level-resource-specifications) 에서 알파 기능으로 도입되었으며 [Kubernetes v1.34](https://kubernetes.io/blog/2025/09/22/kubernetes-v1-34-pod-level-resources/)에서 베타로 졸업했습니다.
+> Pod 수준의 리소스 사양이 [Kubernetes v1.32](https://v1-32.docs.kubernetes.io/blog/2024/12/11/kubernetes-v1-32-release/#pod-level-resource-specifications) 에서 알파 기능으로 도입되었으며 [Kubernetes v1.34](https://kubernetes.io/blog/2025/09/22/kubernetes-v1-34-pod-level-resources/)에서 베타로 졸업했습니다.
 
 ### 메모리 요청 및 제한 {#memory-requests-and-limits}
 
@@ -546,7 +546,7 @@ description: "Low priority class for runner pause pods"
 ```
 
 > [!note]
-`PriorityClass`은(는) 클러스터 범위의 리소스입니다. 네임스페이스 `Role` 및 `RoleBinding`는 `scheduling.k8s.io/priorityclasses` 권한을 부여할 수 없습니다. 대신 `ClusterRole` 및 `ClusterRoleBinding`을(를) 사용합니다.
+> `PriorityClass`은(는) 클러스터 범위의 리소스입니다. 네임스페이스 `Role` 및 `RoleBinding`는 `scheduling.k8s.io/priorityclasses` 권한을 부여할 수 없습니다. 대신 `ClusterRole` 및 `ClusterRoleBinding`을(를) 사용합니다.
 
 ## 실행기 서비스 계정 구성 {#configure-the-executor-service-account}
 
@@ -559,7 +559,7 @@ description: "Low priority class for runner pause pods"
 ### 작업 포드에 대한 기본 레이블 {#default-labels-for-job-pods}
 
 > [!warning]
-러너 구성 또는 `.gitlab-ci.yml` 파일을 통해 이 레이블을 재정의할 수 없습니다. `runner.gitlab.com` 네임스페이스의 레이블을 설정하거나 수정하려는 모든 시도는 무시되며 디버그 메시지로 기록됩니다.
+> 러너 구성 또는 `.gitlab-ci.yml` 파일을 통해 이 레이블을 재정의할 수 없습니다. `runner.gitlab.com` 네임스페이스의 레이블을 설정하거나 수정하려는 모든 시도는 무시되며 디버그 메시지로 기록됩니다.
 
 | 키                                        | 설명 |
 |--------------------------------------------|-------------|
@@ -597,7 +597,7 @@ description: "Low priority class for runner pause pods"
 - [`FF_USE_POD_ACTIVE_DEADLINE_SECONDS` 기능 플래그 활성화](../../configuration/feature-flags.md)입니다. 활성화되고 작업 시간 초과 시 CI/CD 작업 포드가 실패로 표시되고 연결된 모든 컨테이너가 종료됩니다. 작업이 먼저 GitLab에서 시간 초과되도록 하려면 `activeDeadlineSeconds`을 `configured timeout + 1 second`로 설정합니다.
 
 > [!note]
-`FF_USE_POD_ACTIVE_DEADLINE_SECONDS` 기능 플래그를 활성화하고 `pod_termination_grace_period_seconds`을 0이 아닌 값으로 설정하면 CI/CD 작업 포드가 즉시 종료되지 않습니다. 포드 `terminationGracePeriods`은 포드가 만료될 때만 종료되도록 합니다.
+> `FF_USE_POD_ACTIVE_DEADLINE_SECONDS` 기능 플래그를 활성화하고 `pod_termination_grace_period_seconds`을 0이 아닌 값으로 설정하면 CI/CD 작업 포드가 즉시 종료되지 않습니다. 포드 `terminationGracePeriods`은 포드가 만료될 때만 종료되도록 합니다.
 
 ### 제거로부터 작업 포드 보호 {#protect-job-pods-from-eviction}
 
@@ -623,7 +623,7 @@ description: "Low priority class for runner pause pods"
 - 추가 RBAC 권한이 필요합니다. 자세한 내용은 [러너 API 권한 구성](#configure-runner-api-permissions)을 참조하세요.
 
 > [!warning]
-`PodDisruptionBudget`을 켜면 작업이 실행 중인 경우 노드 드레인이 중단될 수 있습니다. 클러스터 업그레이드 전략이 잠재적 노드 드레인 지연을 고려하거나 작업 시간 제한을 사용하여 작업이 실행될 수 있는 기간을 제한합니다.
+> `PodDisruptionBudget`을 켜면 작업이 실행 중인 경우 노드 드레인이 중단될 수 있습니다. 클러스터 업그레이드 전략이 잠재적 노드 드레인 지연을 고려하거나 작업 시간 제한을 사용하여 작업이 실행될 수 있는 기간을 제한합니다.
 
 ### 포드 toleration 덮어쓰기 {#overwrite-pod-tolerations}
 
@@ -666,7 +666,7 @@ Kubernetes 포드 toleration을 덮어쓰려면:
     ```
 
 > [!warning]
-`runner.gitlab.com` 네임스페이스의 레이블은 읽기 전용입니다. GitLab은 이러한 GitLab 내부 레이블을 추가, 수정 또는 제거하려는 모든 시도를 무시합니다.
+> `runner.gitlab.com` 네임스페이스의 레이블은 읽기 전용입니다. GitLab은 이러한 GitLab 내부 레이블을 추가, 수정 또는 제거하려는 모든 시도를 무시합니다.
 
 ### 포드 annotation 덮어쓰기 {#overwrite-pod-annotations}
 
@@ -1187,7 +1187,7 @@ check_interval = 30
 Kubernetes 보안 컨텍스트 구성으로 컨테이너에서 실행하는 사용자 및 그룹을 구성합니다. 관리자는 컨테이너 보안을 제어하고 특정 컨테이너 유형에 대해 사용자를 지정하도록 작업을 허용할 수 있습니다.
 
 > [!note]
-Windows의 작업 정의에서 `runAsUser`, `runAsGroup` 또는 `image:user`를 설정하는 것은 지원되지 않습니다. 대신 [FF_USE_ADVANCED_POD_SPEC_CONFIGURATION](#overwrite-generated-pod-specifications) 을 통해 [runAsUserName](https://kubernetes.io/docs/tasks/configure-pod-container/configure-runasusername/)을 설정하는 것이 권장됩니다.
+> Windows의 작업 정의에서 `runAsUser`, `runAsGroup` 또는 `image:user`를 설정하는 것은 지원되지 않습니다. 대신 [FF_USE_ADVANCED_POD_SPEC_CONFIGURATION](#overwrite-generated-pod-specifications) 을 통해 [runAsUserName](https://kubernetes.io/docs/tasks/configure-pod-container/configure-runasusername/)을 설정하는 것이 권장됩니다.
 
 #### 구성 우선 순위 {#configuration-precedence}
 
@@ -1754,7 +1754,7 @@ job:
 빌드 시간에 포드 사양에 추가할 [노드 친화성](https://kubernetes.io/docs/concepts/scheduling-eviction/assign-pod-node/#node-affinity) 목록을 정의합니다.
 
 > [!note]
-`node_affinities`는 빌드가 실행되어야 하는 운영 체제를 결정하지 않으며 `node_selectors`만 결정합니다. 자세한 내용은 [운영 체제, 아키텍처 및 Windows 커널 버전](#operating-system-architecture-and-windows-kernel-version)을 참조하세요. `config.toml`의 예 구성:
+> `node_affinities`는 빌드가 실행되어야 하는 운영 체제를 결정하지 않으며 `node_selectors`만 결정합니다. 자세한 내용은 [운영 체제, 아키텍처 및 Windows 커널 버전](#operating-system-architecture-and-windows-kernel-version)을 참조하세요. `config.toml`의 예 구성:
 
 ```toml
 concurrent = 1
@@ -2150,7 +2150,7 @@ Kubernetes가 Kubernetes 클러스터에 정의된 [`configMap`](https://kuberne
 기본 키 및 값 저장소를 변경하려면 `items` 옵션을 사용합니다. `items` 옵션을 사용하면 **only specified keys** 볼륨에 추가되고 다른 모든 키는 건너뜁니다.
 
 > [!note]
-존재하지 않는 키를 사용하면 작업이 Pod 생성 단계에서 실패합니다.
+> 존재하지 않는 키를 사용하면 작업이 Pod 생성 단계에서 실패합니다.
 
 #### `secret` 볼륨 {#secret-volume}
 
@@ -2175,7 +2175,7 @@ Kubernetes가 Kubernetes 클러스터에 정의된 [`configMap`](https://kuberne
 기본 키 및 값 저장소를 변경하려면 `items` 옵션을 사용합니다. `items` 옵션을 사용하면 **only specified keys** 볼륨에 추가되고 다른 모든 키는 건너뜁니다.
 
 > [!note]
-존재하지 않는 키를 사용하면 작업이 Pod 생성 단계에서 실패합니다.
+> 존재하지 않는 키를 사용하면 작업이 Pod 생성 단계에서 실패합니다.
 
 #### `emptyDir` 볼륨 {#emptydir-volume}
 
@@ -2275,7 +2275,7 @@ concurrent = 4
 보안 정책을 설정한 후 [보조 이미지](../../configuration/advanced-configuration.md#helper-image)는 정책을 준수해야 합니다. 이미지는 루트 그룹으로부터 권한을 받지 않으므로 사용자 ID가 루트 그룹의 일부인지 확인해야 합니다.
 
 > [!note]
-`nonroot` 환경만 필요한 경우 보조 이미지 대신 [GitLab Runner UBI](https://gitlab.com/gitlab-org/ci-cd/gitlab-runner-ubi-images/container_registry/1766421) OpenShift Container Platform 이미지를 사용할 수 있습니다. [GitLab Runner Helper UBI](https://gitlab.com/gitlab-org/ci-cd/gitlab-runner-ubi-images/container_registry/1766433) OpenShift Container Platform 이미지도 사용할 수 있습니다.
+> `nonroot` 환경만 필요한 경우 보조 이미지 대신 [GitLab Runner UBI](https://gitlab.com/gitlab-org/ci-cd/gitlab-runner-ubi-images/container_registry/1766421) OpenShift Container Platform 이미지를 사용할 수 있습니다. [GitLab Runner Helper UBI](https://gitlab.com/gitlab-org/ci-cd/gitlab-runner-ubi-images/container_registry/1766433) OpenShift Container Platform 이미지도 사용할 수 있습니다.
 
 다음 예제는 `nonroot`이라는 사용자 및 그룹을 만들고 보조 이미지를 해당 사용자로 실행하도록 설정합니다.
 
@@ -2424,7 +2424,7 @@ GitLab Runner는 기본적으로 `kube attach` 대신 `kube exec`를 사용합�
 ### 컨테이너 진입점 알려진 문제 {#container-entrypoint-known-issues}
 
 > [!note]
-GitLab 15.1 이상에서는 `FF_KUBERNETES_HONOR_ENTRYPOINT`가 설정되었을 때 Docker 이미지에 정의된 진입점이 Kubernetes 실행기에서 사용됩니다.
+> GitLab 15.1 이상에서는 `FF_KUBERNETES_HONOR_ENTRYPOINT`가 설정되었을 때 Docker 이미지에 정의된 진입점이 Kubernetes 실행기에서 사용됩니다.
 
 컨테이너 진입점에는 다음과 같은 알려진 문제가 있습니다:
 
@@ -2507,7 +2507,7 @@ variables:
 ```
 
 > [!note]
-이 변수는 클러스터에 네임스페이스를 생성하지 않습니다. 작업을 실행하기 전에 네임스페이스가 존재하는지 확인합니다.
+> 이 변수는 클러스터에 네임스페이스를 생성하지 않습니다. 작업을 실행하기 전에 네임스페이스가 존재하는지 확인합니다.
 
 CI 실행 중에 지정된 네임스페이스만 사용하려면 `config.toml` 파일에서 `namespace_overwrite_allowed`에 대한 정규식을 정의합니다:
 

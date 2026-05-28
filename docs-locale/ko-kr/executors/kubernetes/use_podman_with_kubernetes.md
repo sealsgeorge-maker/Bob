@@ -16,7 +16,7 @@ Podman은 루트 사용자 없이 또는 [privileged](../../security/_index.md#u
 ### `--privileged` 플래그를 `true`로 설정하여 비 루트 사용자로 Podman 실행 {#run-podman-as-a-non-root-user-with-the---privileged-flag-set-to-true}
 
 > [!warning]
-`--privileged` 플래그를 `true`로 설정하여 Podman을 실행하면 컨테이너 엔진이 추가 보안 제어 여부와 관계없이 컨테이너를 시작합니다.
+> `--privileged` 플래그를 `true`로 설정하여 Podman을 실행하면 컨테이너 엔진이 추가 보안 제어 여부와 관계없이 컨테이너를 시작합니다.
 
 비 루트 컨테이너 프로세스를 사용하여 Podman을 비 루트 사용자로 실행하려면:
 

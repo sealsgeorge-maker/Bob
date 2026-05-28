@@ -70,14 +70,14 @@ GitLab은 [하위 호환성을 보장](../_index.md#gitlab-runner-versions)하�
 ## 디버그 로깅 모드 활성화 {#enable-debug-logging-mode}
 
 > [!warning]
-디버그 로깅은 심각한 보안 위험이 될 수 있습니다. 출력에는 작업에 사용 가능한 모든 변수 및 기타 비밀의 내용이 포함됩니다. 비밀을 제3자에게 전송할 수 있는 로그 수집을 비활성화해야 합니다. 마스킹된 변수를 사용하면 비밀을 작업 로그 출력에서 보호할 수 있지만 컨테이너 로그에서는 보호할 수 없습니다.
+> 디버그 로깅은 심각한 보안 위험이 될 수 있습니다. 출력에는 작업에 사용 가능한 모든 변수 및 기타 비밀의 내용이 포함됩니다. 비밀을 제3자에게 전송할 수 있는 로그 수집을 비활성화해야 합니다. 마스킹된 변수를 사용하면 비밀을 작업 로그 출력에서 보호할 수 있지만 컨테이너 로그에서는 보호할 수 없습니다.
 
 ### 명령줄에서 {#in-the-command-line}
 
 터미널에서 root로 로그인한 후 다음을 실행합니다.
 
 > [!warning]
-이것은 [Shell 실행기](../executors/shell.md)가 있는 러너에서는 수행하지 않아야 합니다. `systemd` 서비스를 다시 정의하고 모든 작업을 root로 실행하기 때문입니다. 이는 보안 위험을 초래하며 파일 소유권 변경으로 인해 권한이 없는 계정으로 되돌리기 어렵습니다.
+> 이것은 [Shell 실행기](../executors/shell.md)가 있는 러너에서는 수행하지 않아야 합니다. `systemd` 서비스를 다시 정의하고 모든 작업을 root로 실행하기 때문입니다. 이는 보안 위험을 초래하며 파일 소유권 변경으로 인해 권한이 없는 계정으로 되돌리기 어렵습니다.
 
 ```shell
 gitlab-runner stop
@@ -169,7 +169,7 @@ Docker 실행기를 사용하려고 하고 서버에 설치된 Docker 엔진에 
 - 호스트명이 프로비저닝된 머신에서 지원되는 길이보다 깁니다. 예를 들어 Ubuntu 머신은 `HOST_NAME_MAX`에 대해 64자 제한이 있습니다. 호스트명은 `docker-machine ls`로 보고됩니다. 러너 구성에서 `MachineName`를 확인하고 필요한 경우 호스트명 길이를 줄입니다.
 
 > [!note]
-이 오류는 Docker이 머신에 설치되기 전에 발생했을 수 있습니다.
+> 이 오류는 Docker이 머신에 설치되기 전에 발생했을 수 있습니다.
 
 ## `dialing environment connection: ssh: rejected: connect failed (open failed)` {#dialing-environment-connection-ssh-rejected-connect-failed-open-failed}
 
@@ -207,7 +207,7 @@ NGINX를 최신 버전으로 업그레이드합니다. 자세한 내용은 이 �
 기본적으로 아티팩트 업로더는 업로드 URL과 업로드 응답의 HTTP 상태 코드를 기록합니다. 이 정보는 어떤 시스템이 오류를 야기했는지 또는 아티팩트 업로드를 차단했는지 이해하기에 충분하지 않습니다. 아티팩트 업로드 문제를 해결하려면 [디버그 로깅 활성화](https://docs.gitlab.com/ci/variables/#enable-debug-logging)를 사용하여 업로드 시도를 통해 업로드 응답의 헤더와 본문을 확인합니다.
 
 > [!note]
-아티팩트 업로드 디버그 로깅의 응답 본문 길이는 512바이트로 제한됩니다. 민감한 데이터가 로그에 노출될 수 있으므로 디버깅 목적으로만 로깅을 활성화합니다.
+> 아티팩트 업로드 디버그 로깅의 응답 본문 길이는 512바이트로 제한됩니다. 민감한 데이터가 로그에 노출될 수 있으므로 디버깅 목적으로만 로깅을 활성화합니다.
 
 업로드가 GitLab에 도달했지만 오류 상태 코드(예: 성공하지 못한 응답 상태 코드 생성)로 실패하는 경우 GitLab 인스턴스 자체를 조사합니다. 일반적인 아티팩트 업로드 문제는 [GitLab 설명서](https://docs.gitlab.com/administration/cicd/job_artifacts_troubleshooting/#job-artifact-upload-fails-with-error-500)를 참조하세요.
 

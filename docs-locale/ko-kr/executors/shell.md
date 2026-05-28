@@ -13,14 +13,14 @@ title: Shell 실행기
 {{< /details >}}
 
 > [!note]
-이 실행기는 유지 보수 모드입니다. 중요한 보안 업데이트는 받지만 새로운 기능은 계획되지 않습니다. 새 프로젝트의 경우 [활발하게 개발 중인 실행기](_index.md#selecting-the-executor) 중 하나를 사용하는 것을 고려하세요.
+> 이 실행기는 유지 보수 모드입니다. 중요한 보안 업데이트는 받지만 새로운 기능은 계획되지 않습니다. 새 프로젝트의 경우 [활발하게 개발 중인 실행기](_index.md#selecting-the-executor) 중 하나를 사용하는 것을 고려하세요.
 
 Shell 실행기는 GitLab 러너를 위한 가장 간단한 실행기 구성입니다. GitLab 러너가 설치된 머신에서 로컬로 빌드를 실행하므로 모든 종속 항목을 동일한 머신에 설치해야 합니다. 러너를 설치할 수 있는 모든 시스템을 지원합니다. 이는 Bash, PowerShell Core, Windows PowerShell 및 Windows Batch(더 이상 사용되지 않음)용으로 생성된 스크립트를 사용할 수 있음을 의미합니다.
 
 최소 종속 항목으로 빌드에 이상적이지만 Shell 실행기는 작업 간 제한된 격리를 제공합니다.
 
 > [!note]
-GitLab 러너가 셸 실행기를 사용하는 머신에서 [일반적인 필수 조건](_index.md#git-requirements-for-non-docker-executors)을 충족하는지 확인하세요.
+> GitLab 러너가 셸 실행기를 사용하는 머신에서 [일반적인 필수 조건](_index.md#git-requirements-for-non-docker-executors)을 충족하는지 확인하세요.
 
 ## 권한이 있는 사용자로 스크립트 실행 {#run-scripts-as-a-privileged-user}
 

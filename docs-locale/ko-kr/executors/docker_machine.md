@@ -13,7 +13,7 @@ title: Docker Machine을 사용하여 자동 크기 조정을 위해 GitLab 러�
 {{< /details >}}
 
 > [!warning]
-Docker Machine 실행기는 GitLab 17.5에서 더 이상 사용되지 않으며 GitLab 20.0(2027년 5월)에서 제거될 예정입니다. GitLab 20.0까지 Docker Machine 실행기를 계속 지원하지만 새로운 기능을 추가할 계획은 없습니다. CI/CD 작업 실행을 방해하거나 실행 비용에 영향을 미칠 수 있는 중요한 버그만 해결합니다. Amazon Web Services (AWS) EC2, Microsoft Azure Compute 또는 Google Compute Engine (GCE)에서 Docker Machine 실행기를 사용 중인 경우 [GitLab Runner Autoscaler](../runner_autoscale/_index.md)로 마이그레이션해야 합니다.
+> Docker Machine 실행기는 GitLab 17.5에서 더 이상 사용되지 않으며 GitLab 20.0(2027년 5월)에서 제거될 예정입니다. GitLab 20.0까지 Docker Machine 실행기를 계속 지원하지만 새로운 기능을 추가할 계획은 없습니다. CI/CD 작업 실행을 방해하거나 실행 비용에 영향을 미칠 수 있는 중요한 버그만 해결합니다. Amazon Web Services (AWS) EC2, Microsoft Azure Compute 또는 Google Compute Engine (GCE)에서 Docker Machine 실행기를 사용 중인 경우 [GitLab Runner Autoscaler](../runner_autoscale/_index.md)로 마이그레이션해야 합니다.
 
 Docker Machine 실행기는 자동 크기 조정 지원이 있는 Docker 실행기의 특수 버전입니다. 일반적인 Docker 실행기처럼 작동하지만 빌드 호스트는 Docker Machine에 의해 온디맨드로 생성됩니다. 이는 AWS EC2와 같은 클라우드 환경에서 효과적이며, 변수 워크로드에 대해 좋은 격리 및 확장성을 제공합니다.
 
@@ -50,7 +50,7 @@ Docker는 [Docker Machine을 더 이상 사용하지 않습니다](https://gitla
 1. **first time**으로 Docker Machine을 사용할 때는 `docker-machine create ...` 명령을 사용자의 [Docker Machine 드라이버](https://gitlab.com/gitlab-org/ci-cd/docker-machine/-/tree/main/drivers)로 수동으로 실행하는 것이 가장 좋습니다. `[runners.machine]` 섹션 아래에서 구성할 의도가 있는 옵션으로 이 명령을 실행하고 [MachineOptions](../configuration/advanced-configuration.md#the-runnersmachine-section)에서 실행합니다. 이 방식은 Docker Machine 환경을 적절히 설정하고 지정된 옵션을 검증합니다. 이후에 `docker-machine rm [machine_name]`으로 머신을 삭제하고 러너를 시작할 수 있습니다.
 
    > [!note]
-`docker-machine create`에 대한 여러 동시 요청이 **at first usage** 완료되는 것은 좋지 않습니다. `docker+machine` 실행기를 사용하면 러너는 몇 개의 동시 `docker-machine create` 명령을 실행할 수 있습니다. Docker Machine이 이 환경에 새로운 경우 각 프로세스는 Docker API 인증을 위해 SSH 키와 SSL 인증서를 생성하려고 합니다. 이 작업으로 인해 동시 프로세스가 서로 방해합니다. 이는 작동하지 않는 환경으로 끝날 수 있습니다. 따라서 Docker Machine으로 GitLab 러너를 처음 설정할 때 테스트 머신을 수동으로 생성하는 것이 중요합니다.
+   > `docker-machine create`에 대한 여러 동시 요청이 **at first usage** 완료되는 것은 좋지 않습니다. `docker+machine` 실행기를 사용하면 러너는 몇 개의 동시 `docker-machine create` 명령을 실행할 수 있습니다. Docker Machine이 이 환경에 새로운 경우 각 프로세스는 Docker API 인증을 위해 SSH 키와 SSL 인증서를 생성하려고 합니다. 이 작업으로 인해 동시 프로세스가 서로 방해합니다. 이는 작동하지 않는 환경으로 끝날 수 있습니다. 따라서 Docker Machine으로 GitLab 러너를 처음 설정할 때 테스트 머신을 수동으로 생성하는 것이 중요합니다.
 
    1. [러너 등록](../register/_index.md)하고 물었을 때 `docker+machine` 실행기를 선택합니다.
    1. [`config.toml`](../commands/_index.md#configuration-file)를 편집하고 Docker Machine을 사용하도록 러너를 구성합니다. [GitLab 러너 자동 크기 조정](../configuration/autoscale.md)에 대한 자세한 정보를 다루는 전용 페이지를 방문합니다.
@@ -103,7 +103,7 @@ Docker는 [Docker Machine을 더 이상 사용하지 않습니다](https://gitla
 ### Google Compute Engine에서 GPU 사용 {#using-gpus-on-google-compute-engine}
 
 > [!note]
-GPU는 [모든 실행기에서 지원](../configuration/gpus.md)됩니다. GPU 지원만을 위해 Docker Machine을 사용할 필요는 없습니다. Docker Machine 실행기는 GPU 노드를 확장 및 축소합니다. 이 목적으로 [Kubernetes 실행기](kubernetes/_index.md)를 사용할 수도 있습니다.
+> GPU는 [모든 실행기에서 지원](../configuration/gpus.md)됩니다. GPU 지원만을 위해 Docker Machine을 사용할 필요는 없습니다. Docker Machine 실행기는 GPU 노드를 확장 및 축소합니다. 이 목적으로 [Kubernetes 실행기](kubernetes/_index.md)를 사용할 수도 있습니다.
 
 Docker Machine [포크](#forked-version-of-docker-machine) 를 사용하여 [GPU(그래픽 처리 장치)가 있는 Google Compute Engine 인스턴스](https://docs.cloud.google.com/compute/docs/gpus)를 생성할 수 있습니다.
 

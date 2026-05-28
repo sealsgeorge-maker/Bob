@@ -16,7 +16,7 @@ title: GitLab 러너 인프라 도구 키트
 [GitLab 러너 인프라 도구 키트(GRIT)](https://gitlab.com/gitlab-org/ci-cd/runner-tools/grit)는 공개 클라우드 공급자에서 많은 일반적인 러너 구성을 만들고 관리하는 데 사용할 수 있는 Terraform 모듈 라이브러리입니다.
 
 > [!note]
-이 기능은 [실험](https://docs.gitlab.com/policy/development_stages_support/#experiment) 단계입니다. GRIT 개발 상태에 대한 자세한 정보는 [에픽 1](https://gitlab.com/groups/gitlab-org/ci-cd/runner-tools/-/epics/1)을 참조하세요. 이 기능에 대한 피드백을 제공하려면 [이슈 84](https://gitlab.com/gitlab-org/ci-cd/runner-tools/grit/-/issues/84)에 댓글을 남기세요.
+> 이 기능은 [실험](https://docs.gitlab.com/policy/development_stages_support/#experiment) 단계입니다. GRIT 개발 상태에 대한 자세한 정보는 [에픽 1](https://gitlab.com/groups/gitlab-org/ci-cd/runner-tools/-/epics/1)을 참조하세요. 이 기능에 대한 피드백을 제공하려면 [이슈 84](https://gitlab.com/gitlab-org/ci-cd/runner-tools/grit/-/issues/84)에 댓글을 남기세요.
 
 ## GRIT를 사용하여 러너 만들기 {#create-a-runner-with-grit}
 

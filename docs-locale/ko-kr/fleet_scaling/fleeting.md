@@ -35,7 +35,7 @@ GitLab은 이러한 공식 플러그인을 유지합니다:
 fleeting을 구성하려면 `config.toml`에서 [`[runners.autoscaler]`](../configuration/advanced-configuration.md#the-runnersautoscaler-section) 구성 섹션을 사용합니다.
 
 > [!note]
-각 플러그인에 대한 README.md 파일에는 설치 및 구성에 관한 중요한 정보가 포함되어 있습니다.
+> 각 플러그인에 대한 README.md 파일에는 설치 및 구성에 관한 중요한 정보가 포함되어 있습니다.
 
 ## fleeting 플러그인 설치 {#install-a-fleeting-plugin}
 

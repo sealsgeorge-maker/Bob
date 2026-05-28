@@ -13,7 +13,7 @@ title: 사용자 정의 실행기
 {{< /details >}}
 
 > [!note]
-이 실행기는 유지 보수 모드입니다. 중요한 보안 업데이트는 받지만 새로운 기능은 계획되지 않습니다. 새로운 프로젝트의 경우 [활발하게 개발 중인 실행기](_index.md#selecting-the-executor) 중 하나를 사용하는 것을 고려하세요.
+> 이 실행기는 유지 보수 모드입니다. 중요한 보안 업데이트는 받지만 새로운 기능은 계획되지 않습니다. 새로운 프로젝트의 경우 [활발하게 개발 중인 실행기](_index.md#selecting-the-executor) 중 하나를 사용하는 것을 고려하세요.
 
 사용자 정의 실행기를 사용하여 자신의 실행 환경을 지정할 수 있습니다. GitLab 러너가 기본적으로 `LXD` 또는 `Libvirt` 같은 실행기를 지원하지 않는 경우, 사용자 정의 실행 파일을 사용하도록 GitLab 러너를 구성하여 환경을 프로비저닝, 실행 및 정리할 수 있습니다.
 
@@ -289,7 +289,7 @@ GitLab 러너는 다음 인수로 실행 파일을 실행합니다:
 [`[[runners]]`](../configuration/advanced-configuration.md#the-runners-section) 내의 `shell`로 구성된 셸을 사용하여 스크립트를 생성합니다. 아무 것도 제공되지 않으면 OS 플랫폼의 기본값이 사용됩니다.
 
 > [!note]
-`shell` 구성이 `run_exec` 스크립트에서 사용하는 PowerShell 버전과 일치하는지 확인합니다. `shell = "pwsh"`를 `pwsh.exe` (PowerShell Core)과 함께 사용하거나 `shell = "powershell"`를 `powershell.exe` (PowerShell Desktop)과 함께 사용합니다.
+> `shell` 구성이 `run_exec` 스크립트에서 사용하는 PowerShell 버전과 일치하는지 확인합니다. `shell = "pwsh"`를 `pwsh.exe` (PowerShell Core)과 함께 사용하거나 `shell = "powershell"`를 `powershell.exe` (PowerShell Desktop)과 함께 사용합니다.
 
 아래 표는 각 스크립트가 수행하는 작업과 해당 스크립트의 주요 목표에 대한 자세한 설명입니다.
 
@@ -360,7 +360,7 @@ GitLab 러너는 실행 파일이 작업 실패를 나타내기 위한 종료 �
 사용자가 `.gitlab-ci.yml` 파일 내에 정의한 스크립트가 0이 아닌 코드로 종료되면 `run_exec`는 `BUILD_FAILURE_EXIT_CODE` 값으로 종료되어야 합니다.
 
 > [!note]
-`BUILD_FAILURE_EXIT_CODE`를 사용하여 종료하기를 강력하게 권장합니다. 하드 코딩된 값이 아닌 경우 모든 릴리스에서 변경될 수 있으므로 바이너리/스크립트 향후 증명이 됩니다.
+> `BUILD_FAILURE_EXIT_CODE`를 사용하여 종료하기를 강력하게 권장합니다. 하드 코딩된 값이 아닌 경우 모든 릴리스에서 변경될 수 있으므로 바이너리/스크립트 향후 증명이 됩니다.
 
 ### 빌드 실패 종료 코드 {#build-failure-exit-code}
 
@@ -376,7 +376,7 @@ fi
 CI/CD 작업은 [`allow_failure`](https://docs.gitlab.com/ci/yaml/#allow_failure) 구문을 활용하려면 이 메서드가 필요합니다.
 
 > [!note]
-이 파일에 정수 종료 코드만 저장하세요. 추가 정보로 인해 `unknown Custom executor executable exit code` 오류가 발생할 수 있습니다.
+> 이 파일에 정수 종료 코드만 저장하세요. 추가 정보로 인해 `unknown Custom executor executable exit code` 오류가 발생할 수 있습니다.
 
 ### 시스템 실패 {#system-failure}
 
@@ -392,7 +392,7 @@ CI/CD 작업은 [`allow_failure`](https://docs.gitlab.com/ci/yaml/#allow_failure
 | `download_artifacts` | `ARTIFACT_DOWNLOAD_ATTEMPTS` 변수의 값입니다. (기본값 1) | 0초                           |
 
 > [!note]
-`SYSTEM_FAILURE_EXIT_CODE`를 사용하여 종료하기를 강력하게 권장합니다. 하드 코딩된 값이 아닌 경우 모든 릴리스에서 변경될 수 있으므로 바이너리/스크립트 향후 증명이 됩니다.
+> `SYSTEM_FAILURE_EXIT_CODE`를 사용하여 종료하기를 강력하게 권장합니다. 하드 코딩된 값이 아닌 경우 모든 릴리스에서 변경될 수 있으므로 바이너리/스크립트 향후 증명이 됩니다.
 
 ## 작업 응답 {#job-response}
 

@@ -65,7 +65,7 @@ Docker 실행기는 다음 구성을 지원합니다.
 | Windows                 | `docker-windows` | Linux                 |
 
 > [!note]
-GitLab 러너는 Docker Engine API [v1.25](https://docs.docker.com/reference/api/engine/version/v1.25/)를 사용하여 Docker Engine과 통신합니다. 이는 Linux 서버의 Docker의 [최소 지원 버전](https://docs.docker.com/reference/api/engine/#api-version-matrix)이 `1.13.0`임을 의미합니다. Windows Server의 경우 [더 최신 버전이 필요합니다](#supported-docker-versions). Windows Server 버전을 식별하기 위해서 말입니다.
+> GitLab 러너는 Docker Engine API [v1.25](https://docs.docker.com/reference/api/engine/version/v1.25/)를 사용하여 Docker Engine과 통신합니다. 이는 Linux 서버의 Docker의 [최소 지원 버전](https://docs.docker.com/reference/api/engine/#api-version-matrix)이 `1.13.0`임을 의미합니다. Windows Server의 경우 [더 최신 버전이 필요합니다](#supported-docker-versions). Windows Server 버전을 식별하기 위해서 말입니다.
 
 ## Docker 실행기 사용 {#use-the-docker-executor}
 
@@ -511,7 +511,7 @@ GitLab 러너 호스트의 하드웨어 디바이스를 작업을 실행하는 �
 ```
 
 > [!warning]
-이미지 이름 `**/*`는 모든 이미지에 디바이스를 노출할 수 있습니다.
+> 이미지 이름 `**/*`는 모든 이미지에 디바이스를 노출할 수 있습니다.
 
 ## 컨테이너 빌드 및 캐시의 디렉토리 구성 {#configure-directories-for-the-container-build-and-cache}
 
@@ -602,7 +602,7 @@ Docker 실행기는 컨테이너를 실행할 때 영구 저장소를 제공합�
 - 호스트 바운드 저장소의 경우 `<host-path>:<path>[:<mode>]`을 사용합니다. GitLab 러너는 `<path>`를 호스트 시스템의 `<host-path>`에 바인드합니다. 선택적인 `<mode>`는 이 저장소가 읽기 전용인지 읽기-쓰기(기본값)인지 지정합니다.
 
 > [!warning]
-GitLab 러너 18.4 이상에서 동적 저장소 소스의 명명(위 참조)이 Docker 볼륨 기반 및 호스트 디렉토리 기반 영구 저장소 모두에 대해 변경되었습니다. 18.4.0으로 업그레이드하면 GitLab 러너는 이전 러너 버전의 캐시된 데이터를 무시하고 새 Docker 볼륨 또는 새 호스트 디렉토리를 통해 필요에 따라 새 동적 저장소를 생성합니다.
+> GitLab 러너 18.4 이상에서 동적 저장소 소스의 명명(위 참조)이 Docker 볼륨 기반 및 호스트 디렉토리 기반 영구 저장소 모두에 대해 변경되었습니다. 18.4.0으로 업그레이드하면 GitLab 러너는 이전 러너 버전의 캐시된 데이터를 무시하고 새 Docker 볼륨 또는 새 호스트 디렉토리를 통해 필요에 따라 새 동적 저장소를 생성합니다.
 >
 > 호스트 바운드 저장소(`<host-path>` 구성)는 동적 저장소와 달리 영향을 받지 않습니다.
 
@@ -648,7 +648,7 @@ build:
 ```
 
 > [!warning]
-권한 있는 모드에서 실행되는 컨테이너에는 보안 위험이 있습니다. 컨테이너가 권한 있는 모드에서 실행되면 컨테이너 보안 메커니즘을 비활성화하고 호스트를 권한 에스컬레이션에 노출합니다. 권한 있는 모드에서 컨테이너를 실행하면 컨테이너 탈출로 이어질 수 있습니다. 자세한 내용은 [런타임 권한 및 Linux 기능](https://docs.docker.com/engine/containers/run/#runtime-privilege-and-linux-capabilities)에 대한 Docker 설명서를 참조하세요.
+> 권한 있는 모드에서 실행되는 컨테이너에는 보안 위험이 있습니다. 컨테이너가 권한 있는 모드에서 실행되면 컨테이너 보안 메커니즘을 비활성화하고 호스트를 권한 에스컬레이션에 노출합니다. 권한 있는 모드에서 컨테이너를 실행하면 컨테이너 탈출로 이어질 수 있습니다. 자세한 내용은 [런타임 권한 및 Linux 기능](https://docs.docker.com/engine/containers/run/#runtime-privilege-and-linux-capabilities)에 대한 Docker 설명서를 참조하세요.
 
 다음과 같은 오류를 방지하려면 [Docker-in-Docker를 TLS로 구성하거나 TLS를 비활성화](https://docs.gitlab.com/ci/docker/using_docker_build/#use-the-docker-executor-with-docker-in-docker)해야 할 수 있습니다:
 
@@ -779,7 +779,7 @@ Linux에 GitLab 러너가 설치되어 있으면 작업에서 Podman을 사용�
 - 작업 실행기로 Podman을 사용하여 [서비스](#services) 를 실행하려면 [`FF_NETWORK_PER_BUILD` 기능 플래그](#create-a-network-for-each-job)를 활성화합니다. [Docker 컨테이너 링크](https://docs.docker.com/engine/network/links/) 는 레거시이며 [Podman](https://podman.io/)에서 지원되지 않습니다. 네트워크 별칭을 생성하는 서비스의 경우 `podman-plugins` 패키지를 설치해야 합니다.
 
 > [!note]
-Podman은 `aardvark-dns`를 컨테이너의 DNS 서버로 사용합니다. `aardvark-dns` 버전 1.10.0 이하는 CI/CD 작업에서 산발적인 DNS 확인 실패를 유발합니다. 최신 버전이 설치되어 있는지 확인하세요. 자세한 내용은 [GitHub 문제 389](https://github.com/containers/aardvark-dns/issues/389)를 참조하세요.
+> Podman은 `aardvark-dns`를 컨테이너의 DNS 서버로 사용합니다. `aardvark-dns` 버전 1.10.0 이하는 CI/CD 작업에서 산발적인 DNS 확인 실패를 유발합니다. 최신 버전이 설치되어 있는지 확인하세요. 자세한 내용은 [GitHub 문제 389](https://github.com/containers/aardvark-dns/issues/389)를 참조하세요.
 
 1. Linux 호스트에서 GitLab 러너를 설치합니다. 시스템의 패키지 관리자를 사용하여 GitLab 러너를 설치한 경우 `gitlab-runner` 사용자가 자동으로 생성됩니다.
 1. GitLab 러너를 실행하는 사용자로 로그인하세요. [`pam_systemd`](https://www.freedesktop.org/software/systemd/man/latest/pam_systemd.html) 주위를 우회하지 않는 방식으로 이를 수행해야 합니다. 올바른 사용자와 함께 SSH를 사용할 수 있습니다. 이렇게 하면 이 사용자로 `systemctl`을 실행할 수 있습니다.
@@ -820,7 +820,7 @@ Podman은 `aardvark-dns`를 컨테이너의 DNS 서버로 사용합니다. `aard
    ```
 
    > [!note]
-`privileged = false`을 표준 Podman 사용으로 설정합니다. 작업 내에서 [Docker-in-Docker 서비스](#use-docker-in-docker-with-privileged-mode)를 실행해야 하는 경우에만 `privileged = true`을 설정합니다.
+   > `privileged = false`을 표준 Podman 사용으로 설정합니다. 작업 내에서 [Docker-in-Docker 서비스](#use-docker-in-docker-with-privileged-mode)를 실행해야 하는 경우에만 `privileged = true`을 설정합니다.
 
 ### Dockerfile에서 컨테이너 이미지 빌드용 Podman 사용 {#use-podman-to-build-container-images-from-a-dockerfile}
 
@@ -903,7 +903,7 @@ Podman 러너 문제가 SELinux 관련인지 테스트하려면 일시적으로 
 ```
 
 > [!warning]
-이 추가는 컨테이너의 SELinux 적용을 끕니다(Docker의 기본 동작). 보안 의미가 있을 수 있으므로 이 구성을 테스트 목적으로만 사용하고 영구 솔루션으로는 사용하지 마세요.
+> 이 추가는 컨테이너의 SELinux 적용을 끕니다(Docker의 기본 동작). 보안 의미가 있을 수 있으므로 이 구성을 테스트 목적으로만 사용하고 영구 솔루션으로는 사용하지 마세요.
 
 #### Configure SELinux MCS {#configure-selinux-mcs}
 
@@ -918,7 +918,7 @@ SELinux가 일부 쓰기 작업(예: 기존 Git 리포지토리 재초기화)을
 이 옵션은 SELinux를 비활성화하지 않지만 컨테이너의 MCS 수준을 설정합니다. 이 접근 방식은 `label:disable`을 사용하는 것보다 더 안전합니다.
 
 > [!warning]
-동일한 MCS 범주를 사용하는 여러 컨테이너는 해당 범주로 태그가 지정된 동일한 파일에 접근할 수 있습니다.
+> 동일한 MCS 범주를 사용하는 여러 컨테이너는 해당 범주로 태그가 지정된 동일한 파일에 접근할 수 있습니다.
 
 ## 작업을 실행할 사용자 지정 {#specify-which-user-runs-the-job}
 
@@ -1134,7 +1134,7 @@ unsupported Windows Version: Windows Server Datacenter
 ### Windows Docker 실행기 구성 {#configure-a-windows-docker-executor}
 
 > [!note]
-`c:\\cache`이 소스 디렉토리로 러너가 등록되고 `--docker-volumes` 또는 `DOCKER_VOLUMES` 환경 변수를 전달할 때 [알려진 문제](https://gitlab.com/gitlab-org/gitlab-runner/-/issues/4312)가 있습니다.
+> `c:\\cache`이 소스 디렉토리로 러너가 등록되고 `--docker-volumes` 또는 `DOCKER_VOLUMES` 환경 변수를 전달할 때 [알려진 문제](https://gitlab.com/gitlab-org/gitlab-runner/-/issues/4312)가 있습니다.
 
 다음은 Windows를 실행하는 Docker 실행기에 대한 구성 예입니다.
 
@@ -1161,7 +1161,7 @@ GitLab 러너는 다양한 Windows 버전과 PowerShell 요구 사항에 맞춘 
 - `gitlab/gitlab-runner-helper:x86_64-vXYZ-servercore1809`
 
 > [!note]
-Windows 컨테이너 하위 호환성으로 인해 Windows Server 2025 (24H2)는 21H2 (Windows Server 2022) 헬퍼 이미지를 사용할 수 있습니다.
+> Windows 컨테이너 하위 호환성으로 인해 Windows Server 2025 (24H2)는 21H2 (Windows Server 2022) 헬퍼 이미지를 사용할 수 있습니다.
 
 셸 요구 사항에 따라 헬퍼 이미지를 선택하세요. `servercore` 이미지는 기본값이며 `PowerShell`와 `Pwsh` 모두를 지원합니다. `pwsh`만 사용하는 컨테이너의 경우 더 가벼운 `nanoserver` 이미지를 사용하세요.
 
