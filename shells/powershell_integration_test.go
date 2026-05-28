@@ -48,8 +48,8 @@ func testEnv() []string {
 }
 
 // TestPwsh_StreamWriterOverloadResolution validates the root cause of the em-dash
-// encoding bug (https://gitlab.com/gitlab-org/gitlab-runner/-/issues/XXXX).
-//
+// TestPwsh_StreamWriterOverloadResolution validates the root cause of the em-dash
+// encoding bug (https://gitlab.com/gitlab-org/gitlab-runner/-/issues/39427).
 // PowerShell's method binder resolves [System.IO.StreamWriter]::new(path, $encoding)
 // to StreamWriter(String, Boolean) — not StreamWriter(String, Encoding) — because it
 // coerces a non-null Encoding object to $True (append mode).  The result is a UTF-8
