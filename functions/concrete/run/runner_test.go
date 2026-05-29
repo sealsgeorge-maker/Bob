@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -832,6 +833,230 @@ func TestRun_StrategyNone(t *testing.T) {
 				assert.Error(t, err)
 			} else {
 				assert.NoError(t, err)
+			}
+		})
+	}
+}
+
+func TestSetupJobGitConfig(t *testing.T) {
+	t.Run("creates seed and ext config files when credential helper is enabled", func(t *testing.T) {
+		r := testRunner(t, &Config{
+			GetSources: stages.GetSources{
+				UseCredentialHelper: true,
+				RemoteHost:          "https://example.com",
+				GitStrategy:         "none",
+				MaxAttempts:         1,
+			},
+		})
+
+		require.NoError(t, r.setupJobGitConfig(t.Context()))
+
+		assert.NotEmpty(t, r.env.JobGitConfigSeed, "JobGitConfigSeed should be set")
+		assert.NotEmpty(t, r.env.JobGitConfigExt, "JobGitConfigExt should be set")
+		assert.Equal(t, r.env.JobGitConfigSeed, r.env.Env["GIT_CONFIG_GLOBAL"],
+			"GIT_CONFIG_GLOBAL should point at the seed file")
+
+		seedContent, err := os.ReadFile(r.env.JobGitConfigSeed)
+		require.NoError(t, err, "seed file should exist on disk")
+		assert.Contains(t, string(seedContent), "[include]",
+			"seed file should contain at least one [include] directive")
+		assert.Contains(t, string(seedContent), filepath.ToSlash(r.env.JobGitConfigExt),
+			"seed file should include the ext config file")
+
+		_, err = os.Stat(r.env.JobGitConfigExt)
+		require.NoError(t, err, "ext config file should exist on disk")
+	})
+
+	// Both short-circuit strategies share writeCredHelperToFile, so they
+	// also share the same INI-escape invariant: the helper command must
+	// round-trip through `git config --get-all` byte-identically with
+	// stages.CredHelperCommand. Parameterizing keeps both paths covered
+	// at the same depth so a future divergence cannot regress one
+	// without the other.
+	for _, strategy := range []string{"none", "empty"} {
+		t.Run("writes credential helper into ext file when GIT_STRATEGY is "+strategy, func(t *testing.T) {
+			r := testRunner(t, &Config{
+				GetSources: stages.GetSources{
+					UseCredentialHelper: true,
+					RemoteHost:          "https://example.com",
+					GitStrategy:         strategy,
+					MaxAttempts:         1,
+				},
+			})
+
+			require.NoError(t, r.setupJobGitConfig(t.Context()))
+
+			extContent, err := os.ReadFile(r.env.JobGitConfigExt)
+			require.NoError(t, err)
+			assert.Contains(t, string(extContent), `[credential "https://example.com"]`,
+				"ext file should contain a credential section for the remote host")
+			assert.Contains(t, string(extContent), "username = gitlab-ci-token",
+				"ext file should pin the credential username")
+
+			// Round-trip the file through `git config --get-all` to assert
+			// the helper value parses back to the exact shell command. A
+			// substring check on the raw INI is not enough; the value must
+			// survive INI escaping (semicolons inside the value would be
+			// silently truncated as comments without proper quoting).
+			// Asserting against stages.CredHelperCommand (rather than a
+			// local literal) also locks in the cross-package invariant
+			// that the orchestrator path and the stage path write the
+			// same helper command.
+			out, err := exec.CommandContext(t.Context(), "git", "config", "-f", r.env.JobGitConfigExt,
+				"--get-all", "credential.https://example.com.helper").Output()
+			require.NoError(t, err)
+			helpers := strings.Split(strings.TrimRight(string(out), "\n"), "\n")
+			assert.Equal(t, []string{"", stages.CredHelperCommand}, helpers,
+				"git should parse two helper entries: empty (reset) and our command")
+		})
+	}
+
+	t.Run("leaves ext file empty when GIT_STRATEGY is fetch", func(t *testing.T) {
+		// For fetch and clone, GetSources runs setupExternalGitConfig
+		// which installs the credential helper via `git config --add`,
+		// so pre-seeding here would duplicate keys in the file.
+		r := testRunner(t, &Config{
+			GetSources: stages.GetSources{
+				UseCredentialHelper: true,
+				RemoteHost:          "https://example.com",
+				GitStrategy:         "fetch",
+				MaxAttempts:         1,
+			},
+		})
+
+		require.NoError(t, r.setupJobGitConfig(t.Context()))
+
+		extContent, err := os.ReadFile(r.env.JobGitConfigExt)
+		require.NoError(t, err)
+		assert.Empty(t, string(extContent), "ext file should be empty for fetch strategy")
+	})
+
+	t.Run("no-op when UseCredentialHelper is false", func(t *testing.T) {
+		r := testRunner(t, &Config{
+			GetSources: stages.GetSources{
+				UseCredentialHelper: false,
+				RemoteHost:          "https://example.com",
+				GitStrategy:         "none",
+				MaxAttempts:         1,
+			},
+		})
+
+		require.NoError(t, r.setupJobGitConfig(t.Context()))
+
+		assert.Empty(t, r.env.JobGitConfigSeed, "JobGitConfigSeed should remain unset")
+		assert.Empty(t, r.env.JobGitConfigExt, "JobGitConfigExt should remain unset")
+		_, present := r.env.Env["GIT_CONFIG_GLOBAL"]
+		assert.False(t, present, "GIT_CONFIG_GLOBAL should not be set")
+	})
+
+	t.Run("no-op when RemoteHost is empty", func(t *testing.T) {
+		r := testRunner(t, &Config{
+			GetSources: stages.GetSources{
+				UseCredentialHelper: true,
+				RemoteHost:          "",
+				GitStrategy:         "none",
+				MaxAttempts:         1,
+			},
+		})
+
+		require.NoError(t, r.setupJobGitConfig(t.Context()))
+
+		assert.Empty(t, r.env.JobGitConfigSeed, "JobGitConfigSeed should remain unset")
+		assert.Empty(t, r.env.JobGitConfigExt, "JobGitConfigExt should remain unset")
+		_, present := r.env.Env["GIT_CONFIG_GLOBAL"]
+		assert.False(t, present, "GIT_CONFIG_GLOBAL should not be set")
+	})
+}
+
+func TestRun_CleansUpJobGitConfigFiles(t *testing.T) {
+	r := testRunner(t, &Config{
+		GetSources: stages.GetSources{
+			UseCredentialHelper: true,
+			RemoteHost:          "https://example.com",
+			GitStrategy:         "none",
+			MaxAttempts:         1,
+		},
+		Steps: []stages.Step{
+			{Step: "script", Script: []string{}, OnSuccess: true},
+		},
+	})
+
+	require.NoError(t, r.Run(t.Context()))
+
+	require.NotEmpty(t, r.env.JobGitConfigSeed, "JobGitConfigSeed should have been set during the job")
+	require.NotEmpty(t, r.env.JobGitConfigExt, "JobGitConfigExt should have been set during the job")
+
+	_, err := os.Stat(r.env.JobGitConfigSeed)
+	assert.True(t, os.IsNotExist(err), "seed file should be removed by Runner.cleanup")
+	_, err = os.Stat(r.env.JobGitConfigExt)
+	assert.True(t, os.IsNotExist(err), "ext config file should be removed by Runner.cleanup")
+}
+
+// TestJobGitConfigSeedContent covers the pure seed-content builder
+// directly, without going through setupJobGitConfig's filesystem
+// round-trip. Each row varies HOME state and which of ~/.gitconfig and
+// ~/.config/git/config (XDG default) exists, then asserts the include
+// chain reflects exactly those present, with the per-job ext config
+// always appended last.
+func TestJobGitConfigSeedContent(t *testing.T) {
+	const extFile = "/abs/path/to/ext.conf"
+	extInclude := "[include]\n\tpath = " + filepath.ToSlash(extFile) + "\n"
+
+	tests := map[string]struct {
+		homeSet   bool
+		gitconfig bool
+		xdgConfig bool
+	}{
+		"HOME unset":                       {homeSet: false},
+		"HOME set, no configs":             {homeSet: true},
+		"HOME set, only ~/.gitconfig":      {homeSet: true, gitconfig: true},
+		"HOME set, only XDG":               {homeSet: true, xdgConfig: true},
+		"HOME set, both configs":           {homeSet: true, gitconfig: true, xdgConfig: true},
+	}
+
+	for name, tc := range tests {
+		t.Run(name, func(t *testing.T) {
+			home := t.TempDir()
+			if tc.homeSet {
+				t.Setenv("HOME", home)
+				if tc.gitconfig {
+					require.NoError(t, os.WriteFile(filepath.Join(home, ".gitconfig"), nil, 0o600))
+				}
+				if tc.xdgConfig {
+					require.NoError(t, os.MkdirAll(filepath.Join(home, ".config", "git"), 0o755))
+					require.NoError(t, os.WriteFile(filepath.Join(home, ".config", "git", "config"), nil, 0o600))
+				}
+			} else {
+				t.Setenv("HOME", "")
+			}
+
+			got := jobGitConfigSeedContent(extFile)
+
+			// ext config is always the trailing include.
+			assert.True(t, strings.HasSuffix(got, extInclude),
+				"ext config include must be last; got %q", got)
+
+			// Per-source include presence + ordering: ~/.gitconfig before
+			// XDG before ext.
+			if tc.homeSet && tc.gitconfig {
+				gitconfigInclude := "[include]\n\tpath = " + filepath.ToSlash(filepath.Join(home, ".gitconfig")) + "\n"
+				assert.Contains(t, got, gitconfigInclude)
+				assert.Less(t, strings.Index(got, gitconfigInclude), strings.Index(got, extInclude))
+			} else {
+				assert.NotContains(t, got, filepath.ToSlash(filepath.Join(home, ".gitconfig")))
+			}
+
+			if tc.homeSet && tc.xdgConfig {
+				xdgInclude := "[include]\n\tpath = " + filepath.ToSlash(filepath.Join(home, ".config", "git", "config")) + "\n"
+				assert.Contains(t, got, xdgInclude)
+				assert.Less(t, strings.Index(got, xdgInclude), strings.Index(got, extInclude))
+				if tc.gitconfig {
+					gitconfigInclude := "[include]\n\tpath = " + filepath.ToSlash(filepath.Join(home, ".gitconfig")) + "\n"
+					assert.Less(t, strings.Index(got, gitconfigInclude), strings.Index(got, xdgInclude),
+						"~/.gitconfig include must come before XDG include")
+				}
+			} else {
+				assert.NotContains(t, got, filepath.ToSlash(filepath.Join(home, ".config", "git", "config")))
 			}
 		})
 	}
