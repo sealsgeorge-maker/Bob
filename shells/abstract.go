@@ -49,14 +49,12 @@ const (
 	//	- support alternative URL formats (git+ssh, ...) for repo
 	externalGitConfigFile = ".gitlab-runner.ext.conf"
 
-	// globalGitConfigSeedFile is the base name of the seed file we point
-	// GIT_CONFIG_GLOBAL at when FF_GIT_URLS_WITHOUT_TOKENS=true. It only
-	// contains include directives: one for the runner user's existing
-	// ~/.gitconfig (so their global config still applies via include) and
-	// one for externalGitConfigFile (so the runner's credential helper
-	// reaches every git invocation in the job process, not only those
-	// running inside the project dir). The file itself never holds
-	// credentials.
+	// globalGitConfigSeedFile is the base name of the file GIT_CONFIG_GLOBAL
+	// points at when FF_GIT_URLS_WITHOUT_TOKENS=true, so externalGitConfigFile
+	// reaches every git invocation in the job, not just those inside the
+	// project dir. Seeded with includes for the user's global config and
+	// externalGitConfigFile; the job's "git config --global" writes also land
+	// here. Never holds credentials.
 	globalGitConfigSeedFile = ".glr.gconf"
 
 	// credHelperCommand is the command to use as a git credential helper to pull credentials from the environment.
@@ -1057,19 +1055,16 @@ func (b *AbstractShell) setupTemplateDir(w ShellWriter, build *common.Build, pro
 	return templateDir, remoteURL, nil
 }
 
-// setupGlobalGitConfigSeed writes a seed file that include-chains the runner
-// user's existing ~/.gitconfig and the per-job extConfigFile. Git reads
-// GIT_CONFIG_GLOBAL for every invocation in the process regardless of CWD,
-// which is what makes the credential helper reachable to user-script git
-// commands that today's include.path-in-.git/config mechanism cannot reach
-// (GIT_STRATEGY=none, manual clones outside the project tree, submodules
-// cloned before Runner's setup).
+// setupGlobalGitConfigSeed writes the file GIT_CONFIG_GLOBAL points at,
+// include-chaining the per-job extConfigFile so its credential helper reaches
+// git everywhere (GIT_STRATEGY=none, clones outside the project tree, etc.),
+// which the .git/config include cannot.
 //
-// $HOME is resolved at script-runtime via the shell, not at Go-time, because
-// the script runs in the executor's environment which may differ from the
-// runner host. CommandArgExpand uses double-quote escaping so the $HOME
-// reference survives intact. If $HOME/.gitconfig does not exist at runtime,
-// git silently skips the missing include and proceeds.
+// Setting GIT_CONFIG_GLOBAL makes git ignore the user's usual global config
+// ($HOME/.gitconfig and the default XDG $HOME/.config/git/config), so both are
+// chained back in. A non-default $XDG_CONFIG_HOME isn't covered: it can't be
+// referenced portably across bash and PowerShell ($HOME can). CommandArgExpand
+// expands $HOME at script-runtime (the executor's env, not the runner host's).
 func setupGlobalGitConfigSeed(w ShellWriter, extConfigFile string) {
 	seedFile := w.TmpFile(globalGitConfigSeedFile)
 	w.RmFile(seedFile)

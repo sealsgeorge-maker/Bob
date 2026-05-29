@@ -3907,13 +3907,9 @@ func expectSetupTemplate(shellWriter *MockShellWriter, dir string, withCredHelpe
 	return templateDir, calls
 }
 
-// expectSetupGlobalGitConfigSeed pins the per-job seed file we point
-// GIT_CONFIG_GLOBAL at when FF_GIT_URLS_WITHOUT_TOKENS=true. The seed file
-// holds only include directives: one for the runner user's existing
-// ~/.gitconfig (resolved at script-runtime via $HOME, which CommandArgExpand
-// preserves through double-quote escaping) and one for the per-job
-// extConfigFile. GIT_CONFIG_GLOBAL is what makes the credential helper
-// reachable to user-script git invocations in any CWD.
+// expectSetupGlobalGitConfigSeed pins the seed file writes: a fresh file
+// chaining the user's global config ($HOME/.gitconfig and default XDG) and the
+// per-job extConfigFile.
 func expectSetupGlobalGitConfigSeed(w *MockShellWriter, seedFile, extConfigFile string) {
 	w.EXPECT().TmpFile(globalGitConfigSeedFile).Return(seedFile).Once()
 	w.EXPECT().RmFile(seedFile).Once()
@@ -4578,15 +4574,9 @@ func TestSetupExternalConfigFile(t *testing.T) {
 	}
 }
 
-// TestSetupGlobalGitConfigSeed pins the writes that expose extConfigFile to
-// every git invocation in the job process. The key invariants:
-//
-//   - a fresh seed file is created (RmFile then writes); avoids stale content
-//     from a previous run on a persistent runner.
-//   - the include of $HOME/.gitconfig is written through CommandArgExpand so
-//     the shell expands $HOME at script-runtime (the executor's environment,
-//     not the runner host's).
-//   - the include of extConfigFile is written.
+// TestSetupGlobalGitConfigSeed pins the seed writes: a fresh file (RmFile
+// first) chaining the user's global config ($HOME/.gitconfig and default XDG,
+// $HOME expanded at script-runtime via CommandArgExpand) and extConfigFile.
 func TestSetupGlobalGitConfigSeed(t *testing.T) {
 	w := NewMockShellWriter(t)
 	const extConfigFile = "/tmp/job/.gitlab-runner.ext.conf"
