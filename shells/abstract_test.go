@@ -805,6 +805,7 @@ func TestAbstractShell_writeGetSourcesScript(t *testing.T) {
 						if useJobTokenFromEnv {
 							extConfig := path.Join("git-temp-dir", "some-gitlab-runner.external.conf")
 							seedConfig := path.Join("git-temp-dir", "some-glr.gconf")
+							expectExportGitConfigGlobal(msw, seedConfig)
 							msw.EXPECT().TmpFile(externalGitConfigFile).Return(extConfig).Once()
 							expectSetupGlobalGitConfigSeed(msw, seedConfig, extConfig)
 							expectSetupCredHelperOnly(msw, extConfig, "https://repo-url")
@@ -831,6 +832,7 @@ func TestAbstractShell_writeGetSourcesScript(t *testing.T) {
 						if useJobTokenFromEnv {
 							extConfig := path.Join("git-temp-dir", "some-gitlab-runner.external.conf")
 							seedConfig := path.Join("git-temp-dir", "some-glr.gconf")
+							expectExportGitConfigGlobal(msw, seedConfig)
 							msw.EXPECT().TmpFile(externalGitConfigFile).Return(extConfig).Once()
 							expectSetupGlobalGitConfigSeed(msw, seedConfig, extConfig)
 							expectSetupCredHelperOnly(msw, extConfig, "https://repo-url")
@@ -858,6 +860,7 @@ func TestAbstractShell_writeGetSourcesScript(t *testing.T) {
 						if useJobTokenFromEnv {
 							extConfig := path.Join("git-temp-dir", "some-gitlab-runner.external.conf")
 							seedConfig := path.Join("git-temp-dir", "some-glr.gconf")
+							expectExportGitConfigGlobal(msw, seedConfig)
 							msw.EXPECT().TmpFile(externalGitConfigFile).Return(extConfig).Once()
 							expectSetupGlobalGitConfigSeed(msw, seedConfig, extConfig)
 						}
@@ -923,6 +926,7 @@ func TestAbstractShell_writeGetSourcesScript(t *testing.T) {
 						if useJobTokenFromEnv {
 							extConfig := path.Join("git-temp-dir", "some-gitlab-runner.external.conf")
 							seedConfig := path.Join("git-temp-dir", "some-glr.gconf")
+							expectExportGitConfigGlobal(msw, seedConfig)
 							msw.EXPECT().TmpFile(externalGitConfigFile).Return(extConfig).Once()
 							expectSetupGlobalGitConfigSeed(msw, seedConfig, extConfig)
 						}
@@ -3914,7 +3918,15 @@ func expectSetupGlobalGitConfigSeed(w *MockShellWriter, seedFile, extConfigFile 
 	w.EXPECT().TmpFile(globalGitConfigSeedFile).Return(seedFile).Once()
 	w.EXPECT().RmFile(seedFile).Once()
 	w.EXPECT().CommandArgExpand("git", "config", "--file", seedFile, "--add", "include.path", "$HOME/.gitconfig").Once()
+	w.EXPECT().CommandArgExpand("git", "config", "--file", seedFile, "--add", "include.path", "$HOME/.config/git/config").Once()
 	w.EXPECT().CommandArgExpand("git", "config", "--file", seedFile, "--add", "include.path", extConfigFile).Once()
+}
+
+// expectExportGitConfigGlobal pins the per-stage GIT_CONFIG_GLOBAL export
+// emitted by writeExports when FF_GIT_URLS_WITHOUT_TOKENS=true.
+func expectExportGitConfigGlobal(w *MockShellWriter, seedFile string) {
+	w.EXPECT().TmpFile(globalGitConfigSeedFile).Return(seedFile).Once()
+	w.EXPECT().ExportRaw("GIT_CONFIG_GLOBAL", seedFile).Once()
 }
 
 // expectSetupCredHelperOnly pins the minimal extConfigFile write performed
@@ -4584,8 +4596,48 @@ func TestSetupGlobalGitConfigSeed(t *testing.T) {
 		w.EXPECT().TmpFile(globalGitConfigSeedFile).Return(seedFile).Once(),
 		w.EXPECT().RmFile(seedFile).Once(),
 		w.EXPECT().CommandArgExpand("git", "config", "--file", seedFile, "--add", "include.path", "$HOME/.gitconfig").Once(),
+		w.EXPECT().CommandArgExpand("git", "config", "--file", seedFile, "--add", "include.path", "$HOME/.config/git/config").Once(),
 		w.EXPECT().CommandArgExpand("git", "config", "--file", seedFile, "--add", "include.path", extConfigFile).Once(),
 	)
 
 	setupGlobalGitConfigSeed(w, extConfigFile)
+}
+
+// TestAbstractShell_writeExports_GitConfigGlobal pins that writeExports exports
+// GIT_CONFIG_GLOBAL exactly when FF_GIT_URLS_WITHOUT_TOKENS is on. writeExports
+// runs at the top of every stage, so this is what keeps the helper reachable
+// in every stage, not just checkout.
+func TestAbstractShell_writeExports_GitConfigGlobal(t *testing.T) {
+	for _, ffOn := range []bool{true, false} {
+		t.Run(fmt.Sprintf("%s=%t", featureflags.GitURLsWithoutTokens, ffOn), func(t *testing.T) {
+			info := common.ShellScriptInfo{
+				Build: &common.Build{
+					Job: spec.Job{
+						GitInfo: spec.GitInfo{RepoURL: "https://repo-url/some/repo"},
+					},
+					Runner: &common.RunnerConfig{
+						RunnerSettings: common.RunnerSettings{
+							FeatureFlags: map[string]bool{
+								featureflags.GitURLsWithoutTokens: ffOn,
+							},
+						},
+					},
+					BuildDir: "build-dir",
+				},
+			}
+
+			msw := NewMockShellWriter(t)
+			msw.EXPECT().Variable(mock.Anything)
+			msw.EXPECT().TmpFile(gitlabEnvFileName).Return("env-file").Once()
+			msw.EXPECT().SourceEnv("env-file").Once()
+			// FF off: leaving these unexpected makes the mock fail if emitted.
+			if ffOn {
+				msw.EXPECT().TmpFile(globalGitConfigSeedFile).Return("seed-file").Once()
+				msw.EXPECT().ExportRaw("GIT_CONFIG_GLOBAL", "seed-file").Once()
+			}
+
+			shell := new(AbstractShell)
+			shell.writeExports(msw, info)
+		})
+	}
 }

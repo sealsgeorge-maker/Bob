@@ -57,7 +57,7 @@ const (
 	// reaches every git invocation in the job process, not only those
 	// running inside the project dir). The file itself never holds
 	// credentials.
-	globalGitConfigSeedFile = common.GlobalGitConfigSeedFile
+	globalGitConfigSeedFile = ".glr.gconf"
 
 	// credHelperCommand is the command to use as a git credential helper to pull credentials from the environment.
 	// git always comes (or depends) on a POSIX shell, so any helper can rely on that, regardless of the OS, git distribution, ...
@@ -605,6 +605,14 @@ func (b *AbstractShell) writeExports(w ShellWriter, info common.ShellScriptInfo)
 	})
 
 	w.SourceEnv(gitlabEnvFile)
+
+	// Re-exported every stage (git reads the env var live) so the seed file
+	// applies to every git invocation regardless of CWD. ExportRaw + TmpFile
+	// resolves the path at script-runtime without the variable-quoting path
+	// mangling it; emitted after SourceEnv so the job can't shadow it.
+	if info.Build.IsFeatureFlagOn(featureflags.GitURLsWithoutTokens) {
+		w.ExportRaw("GIT_CONFIG_GLOBAL", w.TmpFile(globalGitConfigSeedFile))
+	}
 }
 
 func (b *AbstractShell) writeCacheExports(w ShellWriter, variables map[string]string) string {
@@ -1066,6 +1074,7 @@ func setupGlobalGitConfigSeed(w ShellWriter, extConfigFile string) {
 	seedFile := w.TmpFile(globalGitConfigSeedFile)
 	w.RmFile(seedFile)
 	w.CommandArgExpand("git", "config", "--file", seedFile, "--add", "include.path", "$HOME/.gitconfig")
+	w.CommandArgExpand("git", "config", "--file", seedFile, "--add", "include.path", "$HOME/.config/git/config")
 	w.CommandArgExpand("git", "config", "--file", seedFile, "--add", "include.path", extConfigFile)
 }
 
