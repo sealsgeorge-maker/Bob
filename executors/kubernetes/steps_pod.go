@@ -1,0 +1,376 @@
+package kubernetes
+
+import (
+	"context"
+	"fmt"
+	"io"
+	"path"
+
+	api "k8s.io/api/core/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+
+	"gitlab.com/gitlab-org/gitlab-runner/common/buildlogger"
+	"gitlab.com/gitlab-org/gitlab-runner/helpers/featureflags"
+	"gitlab.com/gitlab-org/gitlab-runner/helpers/retry"
+)
+
+// helperBinaryName is the basename of the gitlab-runner-helper binary
+// that the bootstrap init container copies into the shared scripts
+// emptyDir, where it is then invoked by the build container's overridden
+// command and by the dialer's proxy exec.
+const helperBinaryName = "gitlab-runner-helper"
+
+// stepsBootstrapInitContainerName is the source-of-truth name of the
+// init container that copies the helper binary into the scripts
+// emptyDir. It is referenced both by buildStepsBootstrapInitContainer
+// (which creates the container) and by helperImageUpgradeMessage in
+// steps.go (which scans for it on failure). Extracting it as a constant
+// pins the two sites together; a typo at one would be a compile-time
+// signal instead of a silent break in helper-too-old detection.
+const stepsBootstrapInitContainerName = "init-steps-bootstrap"
+
+// stepsRunnerBinaryPath returns the absolute path inside the pod at which
+// the bootstrapped helper binary lives. The path is shared by:
+//   - the init container, which writes it,
+//   - the build container, whose Command is overridden to "<path> steps serve",
+//   - the dialer's pods/exec invocation, which runs "<path> steps proxy".
+func (s *executor) stepsRunnerBinaryPath() string {
+	return path.Join(s.scriptsDir(), helperBinaryName)
+}
+
+// ensureStepsPod creates the minimal Concrete-mode pod if it does not
+// already exist. It is idempotent on s.pod and safe to call from multiple
+// Connect attempts on the same executor instance.
+func (s *executor) ensureStepsPod(ctx context.Context) error {
+	if s.pod != nil {
+		return nil
+	}
+
+	if err := s.setupBuildNamespace(ctx); err != nil {
+		return fmt.Errorf("setting up build namespace: %w", err)
+	}
+
+	if err := s.setupCredentials(ctx); err != nil {
+		return fmt.Errorf("setting up credentials: %w", err)
+	}
+
+	initContainers, err := s.stepsInitContainers()
+	if err != nil {
+		return err
+	}
+
+	if err := s.setupStepsPod(ctx, initContainers); err != nil {
+		return fmt.Errorf("setting up build pod: %w", err)
+	}
+
+	if s.Build.IsFeatureFlagOn(featureflags.PrintPodEvents) {
+		if err := s.handlePodEvents(); err != nil {
+			return err
+		}
+	}
+
+	// When PrintPodEvents is on, handlePodEvents (above) streams events
+	// directly to the build log, so out stays as io.Discard here to avoid
+	// duplicating those events via waitForPod's internal logger. When off,
+	// waitForPod's progress lines are the only signal, so we route them
+	// to stderr.
+	var out io.WriteCloser = buildlogger.NewNopCloser(io.Discard)
+	if !s.Build.IsFeatureFlagOn(featureflags.PrintPodEvents) {
+		out = s.BuildLogger.Stream(buildlogger.StreamExecutorLevel, buildlogger.Stderr)
+	}
+	defer out.Close()
+
+	if err := s.waitForPod(ctx, out); err != nil {
+		return err
+	}
+
+	s.captureServiceContainersLogs(ctx, s.pod.Spec.Containers)
+
+	return nil
+}
+
+// stepsInitContainers returns the init containers for the Concrete pod.
+// Concrete pods need only the bootstrap init container — no permissions
+// or logs init containers, which are part of the non-steps pod shape.
+func (s *executor) stepsInitContainers() ([]api.Container, error) {
+	bootstrap, err := s.buildStepsBootstrapInitContainer()
+	if err != nil {
+		return nil, fmt.Errorf("building steps bootstrap init container: %w", err)
+	}
+
+	return []api.Container{bootstrap}, nil
+}
+
+// buildStepsBootstrapInitContainer constructs the init container that
+// copies the helper binary into the shared scripts emptyDir.
+//
+// The container sets TerminationMessagePolicy: FallbackToLogsOnError so
+// that on a non-zero exit Kubernetes copies the last bytes of stderr into
+// ContainerStateTerminated.Message. This is what the Connect path
+// inspects to detect a helper image that predates the `steps` subcommand
+// and surface the friendly upgrade error.
+func (s *executor) buildStepsBootstrapInitContainer() (api.Container, error) {
+	pullPolicy, err := s.pullManager.GetPullPolicyFor(helperContainerName)
+	if err != nil {
+		return api.Container{}, fmt.Errorf("getting pull policy for steps bootstrap: %w", err)
+	}
+
+	return api.Container{
+		Name:            stepsBootstrapInitContainerName,
+		Image:           s.getHelperImage(),
+		ImagePullPolicy: pullPolicy,
+		// Image is the helper image, which has gitlab-runner-helper on
+		// $PATH, so the bare basename suffices here. The build container
+		// (which runs the user's image) cannot make the same assumption
+		// and must use the absolute path of the bootstrapped binary in
+		// the scripts emptyDir, hence the s.stepsRunnerBinaryPath() arg.
+		Command: []string{
+			helperBinaryName, "steps", "bootstrap", s.stepsRunnerBinaryPath(),
+		},
+		VolumeMounts: s.stepsVolumeMounts(),
+		Resources:    s.initContainerResources(),
+		SecurityContext: s.Config.Kubernetes.GetContainerSecurityContext(
+			s.Config.Kubernetes.InitPermissionsContainerSecurityContext,
+			s.defaultCapDrop()...,
+		),
+		TerminationMessagePolicy: api.TerminationMessageFallbackToLogsOnError,
+	}, nil
+}
+
+// setupStepsPod creates the pod spec for Concrete mode and submits it to
+// the kube API. It is the steps-specific equivalent of setupBuildPod.
+func (s *executor) setupStepsPod(ctx context.Context, initContainers []api.Container) error {
+	s.BuildLogger.Debugln("Setting up steps pod")
+
+	prepareOpts, err := s.createPodConfigPrepareOpts(initContainers)
+	if err != nil {
+		return err
+	}
+
+	podConfig, err := s.stepsPreparePodConfig(prepareOpts)
+	if err != nil {
+		return err
+	}
+
+	s.BuildLogger.Debugln("Checking for ImagePullSecrets or ServiceAccount existence")
+	if err := s.checkDependantResources(ctx); err != nil {
+		return err
+	}
+
+	if s.Build.IsFeatureFlagOn(featureflags.UseAdvancedPodSpecConfiguration) {
+		s.BuildLogger.Warningln(
+			"Advanced Pod Spec configuration enabled, " +
+				"merging the provided PodSpec to the generated one.")
+		podConfig.Spec, err = s.applyPodSpecMerge(&podConfig.Spec)
+		if err != nil {
+			return err
+		}
+	}
+
+	s.podWatcher.UpdatePodName(podConfig.GetName())
+
+	s.BuildLogger.Debugln("Creating steps pod")
+
+	s.pod, err = retry.WithValueFn(s, func() (*api.Pod, error) {
+		return s.requestPodCreation(ctx, &podConfig, s.configurationOverwrites.namespace)
+	}).Run()
+	if err != nil {
+		return err
+	}
+
+	if data, ok := s.Build.ExecutorData.(*executorData); ok {
+		data.PodName = s.pod.GetName()
+	}
+
+	ownerReferences := s.buildPodReferences()
+	if err := s.setOwnerReferencesForResources(ctx, ownerReferences); err != nil {
+		return fmt.Errorf("error setting ownerReferences: %w", err)
+	}
+
+	// Mirror setupBuildPod: if the operator has enabled PDB protection
+	// for K8s jobs, Concrete-mode pods must opt in the same way.
+	// Otherwise a deliberately-configured operator feature would be
+	// silently dropped for native-steps jobs.
+	if s.Config.Kubernetes.GetPodDisruptionBudget() {
+		s.podDisruptionBudget, err = s.createPodDisruptionBudget(ctx, ownerReferences)
+		if err != nil {
+			return fmt.Errorf("error creating PodDisruptionBudget: %w", err)
+		}
+	}
+
+	s.services, err = s.makePodProxyServices(ctx, ownerReferences)
+	return err
+}
+
+// stepsPreparePodConfig assembles the Pod spec for Concrete mode. It is
+// the steps-specific equivalent of preparePodConfig. The shape is
+// intentionally minimal:
+//   - one build container (running `steps serve`),
+//   - user-declared service containers,
+//   - one init container (init-steps-bootstrap),
+//   - the scripts emptyDir, optionally the default builds-dir emptyDir,
+//     plus any user-configured volumes.
+//
+// In particular there is NO helper container and NO logs emptyDir.
+func (s *executor) stepsPreparePodConfig(opts podConfigPrepareOpts) (api.Pod, error) {
+	buildContainer, err := s.stepsBuildContainer()
+	if err != nil {
+		return api.Pod{}, err
+	}
+
+	containers := append([]api.Container{buildContainer}, opts.services...)
+
+	return api.Pod{
+		ObjectMeta: metav1.ObjectMeta{
+			Name:        generateNameForK8sResources(s.Build.ProjectUniqueName()),
+			Namespace:   s.configurationOverwrites.namespace,
+			Labels:      opts.labels,
+			Annotations: opts.annotations,
+		},
+		Spec: api.PodSpec{
+			Volumes:                       s.stepsVolumes(),
+			SchedulerName:                 s.Config.Kubernetes.SchedulerName,
+			ServiceAccountName:            s.configurationOverwrites.serviceAccount,
+			AutomountServiceAccountToken:  s.Config.Kubernetes.AutomountServiceAccountToken,
+			RestartPolicy:                 api.RestartPolicyNever,
+			NodeSelector:                  s.configurationOverwrites.nodeSelector,
+			Tolerations:                   s.getPodTolerations(),
+			InitContainers:                opts.initContainers,
+			Containers:                    containers,
+			TerminationGracePeriodSeconds: s.Config.Kubernetes.PodTerminationGracePeriodSeconds,
+			ActiveDeadlineSeconds:         s.getPodActiveDeadlineSeconds(),
+			ImagePullSecrets:              opts.imagePullSecrets,
+			SecurityContext:               s.Config.Kubernetes.GetPodSecurityContext(),
+			HostAliases:                   opts.hostAliases,
+			Affinity:                      s.Config.Kubernetes.GetAffinity(),
+			DNSPolicy:                     s.getDNSPolicy(),
+			DNSConfig:                     s.Config.Kubernetes.GetDNSConfig(),
+			RuntimeClassName:              s.Config.Kubernetes.RuntimeClassName,
+			PriorityClassName:             s.Config.Kubernetes.PriorityClassName,
+			Resources:                     s.podResourcesReference(),
+		},
+	}, nil
+}
+
+// stepsBuildContainer constructs the build container for Concrete mode.
+//
+// Env is set to nil because step-runner injects environment variables
+// into the user's command process tree over the bidirectional stdin/stdout
+// protocol. This has no effect on service containers, which get their env
+// from getServiceVariables via buildContainer(..., isServiceContainer: true).
+func (s *executor) stepsBuildContainer() (api.Container, error) {
+	kubernetesOptions := s.options.Image.ExecutorOptions.Kubernetes.Expand(
+		s.Build.GetAllVariables())
+	securityContext := s.getSecurityContextWithUIDGID(
+		string(kubernetesOptions.User),
+		buildContainerName,
+		s.Config.Kubernetes.BuildContainerSecurityContext,
+	)
+
+	if err := s.verifyAllowedImages(containerBuildOpts{
+		name:            buildContainerName,
+		image:           s.options.Image.Name,
+		imageDefinition: s.options.Image,
+	}); err != nil {
+		return api.Container{}, err
+	}
+
+	pullPolicy, err := s.pullManager.GetPullPolicyFor(buildContainerName)
+	if err != nil {
+		return api.Container{}, err
+	}
+
+	// The user image's own Entrypoint/Cmd are intentionally overridden:
+	// the build container's purpose in Concrete mode is to host the
+	// step-runner serve process, not to run the image's default command.
+	command := []string{s.stepsRunnerBinaryPath(), "steps", "serve"}
+	command = append(command, s.BuildShell.DockerCommand...)
+
+	containerPorts := make([]api.ContainerPort, len(s.options.Image.Ports))
+	for i, port := range s.options.Image.Ports {
+		containerPorts[i] = api.ContainerPort{ContainerPort: int32(port.Number)}
+	}
+
+	return api.Container{
+		Name:            buildContainerName,
+		Image:           s.options.Image.Name,
+		ImagePullPolicy: pullPolicy,
+		Command:         command,
+		Env:             nil,
+		Resources: api.ResourceRequirements{
+			Limits:   s.configurationOverwrites.buildLimits,
+			Requests: s.configurationOverwrites.buildRequests,
+		},
+		Ports:           containerPorts,
+		VolumeMounts:    s.stepsVolumeMounts(),
+		SecurityContext: securityContext,
+		Lifecycle:       s.prepareLifecycleHooks(),
+		Stdin:           true,
+	}, nil
+}
+
+// stepsVolumes returns the pod-level volumes for Concrete mode: the
+// scripts emptyDir (always), the default builds-dir emptyDir (when
+// needed), and any user-configured volumes. No logs emptyDir is
+// emitted — that volume exists for the non-steps helper container, which
+// Concrete mode omits.
+func (s *executor) stepsVolumes() []api.Volume {
+	volumes := s.getVolumesForConfig()
+
+	if s.isDefaultBuildsDirVolumeRequired() {
+		volumes = append(volumes, api.Volume{
+			Name: "repo",
+			VolumeSource: api.VolumeSource{
+				EmptyDir: &api.EmptyDirVolumeSource{},
+			},
+		})
+	}
+
+	volumes = append(volumes, api.Volume{
+		Name: "scripts",
+		VolumeSource: api.VolumeSource{
+			EmptyDir: &api.EmptyDirVolumeSource{},
+		},
+	})
+
+	return volumes
+}
+
+// healthCheckTarget returns the (container, command) pair that
+// waitForServices must use for service health probes.
+//
+// In Concrete mode there is no helper container; the bootstrapped helper
+// binary lives in the build container's scripts emptyDir, so the probe
+// execs into the build container with the absolute path. In all other
+// modes the existing helper container handles the probe with the
+// non-prefixed binary name.
+func (s *executor) healthCheckTarget(portArgs string) (string, string) {
+	if s.Build.UseNativeSteps() {
+		return buildContainerName,
+			s.stepsRunnerBinaryPath() + " health-check " + portArgs
+	}
+	return helperContainerName,
+		helperBinaryName + " health-check " + portArgs
+}
+
+// stepsVolumeMounts returns the volume mounts shared by the bootstrap
+// init container and the build container in Concrete mode.
+func (s *executor) stepsVolumeMounts() []api.VolumeMount {
+	mounts := []api.VolumeMount{
+		{
+			Name:      "scripts",
+			MountPath: s.scriptsDir(),
+		},
+	}
+
+	mounts = append(mounts, s.getVolumeMountsForConfig()...)
+
+	if s.isDefaultBuildsDirVolumeRequired() {
+		mounts = append(mounts, api.VolumeMount{
+			Name:      "repo",
+			MountPath: s.AbstractExecutor.RootDir(),
+		})
+	}
+
+	return mounts
+}

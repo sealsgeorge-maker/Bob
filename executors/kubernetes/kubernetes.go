@@ -1652,7 +1652,7 @@ func (s *executor) getVolumeMounts() []api.VolumeMount {
 			})
 	}
 
-	if !s.Build.IsFeatureFlagOn(featureflags.UseLegacyKubernetesExecutionStrategy) {
+	if !s.Build.IsFeatureFlagOn(featureflags.UseLegacyKubernetesExecutionStrategy) && !s.Build.UseNativeSteps() {
 		// These volume mounts **MUST NOT** be mounted inside another volume mount.
 		// E.g. mounting them inside the "repo" volume mount will cause the whole volume
 		// to be owned by root instead of the current user of the image. Something similar
@@ -1662,6 +1662,11 @@ func (s *executor) getVolumeMounts() []api.VolumeMount {
 		// becomes root, regardless of SecurityContext or Image settings changing the user ID of the container.
 		// This causes builds to stop working in environments such as OpenShift where there's no root access
 		// resulting in an inability to modify anything inside the parent volume.
+		//
+		// In Concrete (native steps) mode the logs emptyDir is not created (stepsVolumes
+		// omits it because there is no helper container to consume it), so service
+		// containers — which go through this shared getVolumeMounts path — must not
+		// reference it either, or kube rejects the pod spec with an unknown-volume error.
 		mounts = append(
 			mounts,
 			api.VolumeMount{
@@ -3540,12 +3545,16 @@ func (s *executor) waitForServices(ctx context.Context) error {
 	if portArgs == "" {
 		return nil
 	}
-	command := "gitlab-runner-helper health-check " + portArgs
+
+	healthCheckContainer, command := s.healthCheckTarget(portArgs)
 
 	var err error
-	if s.Build.IsFeatureFlagOn(featureflags.UseLegacyKubernetesExecutionStrategy) {
+	switch {
+	case s.Build.UseNativeSteps():
+		err = s.ensureStepsPod(ctx)
+	case s.Build.IsFeatureFlagOn(featureflags.UseLegacyKubernetesExecutionStrategy):
 		err = s.setupPodLegacy(ctx)
-	} else {
+	default:
 		err = s.ensurePodsConfigured(ctx)
 	}
 	if err != nil {
@@ -3559,7 +3568,7 @@ func (s *executor) waitForServices(ctx context.Context) error {
 	defer stderr.Close()
 
 	select {
-	case err := <-s.runInContainerWithExec(ctx, helperContainerName, s.BuildShell.DockerCommand, command, stdout, stderr):
+	case err := <-s.runInContainerWithExec(ctx, healthCheckContainer, s.BuildShell.DockerCommand, command, stdout, stderr):
 		s.BuildLogger.Debugln(fmt.Sprintf("Container helper exited with error: %v", err))
 		var exitError exec.CodeExitError
 		if err != nil && errors.As(err, &exitError) {
@@ -3658,6 +3667,7 @@ func featuresFn(features *common.FeaturesInfo) {
 	features.Session = true
 	features.Terminal = true
 	features.Variables = true
+	features.NativeStepsIntegration = true
 }
 
 func NewProvider() common.ExecutorProvider {
