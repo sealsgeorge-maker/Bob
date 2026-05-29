@@ -43,14 +43,6 @@ func (s BuildRuntimeState) String() string {
 	return string(s)
 }
 
-// GlobalGitConfigSeedFile is the base name of the seed file the runner
-// writes per job when FF_GIT_URLS_WITHOUT_TOKENS=true. It holds only
-// [include] directives (the runner user's ~/.gitconfig and the per-job
-// extConfigFile) and never holds credentials; GIT_CONFIG_GLOBAL points
-// at it so the chain is reachable to every git invocation in the job
-// process.
-const GlobalGitConfigSeedFile = ".glr.gconf"
-
 const (
 	BuildRunStatePending      BuildRuntimeState = "pending"
 	BuildRunRuntimeRunning    BuildRuntimeState = "running"
@@ -1898,26 +1890,6 @@ func (b *Build) getBaseVariablesAfterJob() spec.Variables {
 			variables,
 			spec.Variable{Key: "CI_BUILD_NETWORK_NAME", Value: b.ProjectUniqueShortName(), Public: true, Internal: true, File: false},
 		)
-	}
-
-	if b.IsFeatureFlagOn(featureflags.GitURLsWithoutTokens) {
-		// Resolve to an absolute path so the env var value is independent of
-		// the script's working directory. This also sidesteps the PowerShell
-		// writer's Variable() path, which for tmp-file-like values prepends
-		// "$CurrentDirectory\" via cleanPath and then escapes the "$" via
-		// psQuoteVariable: the env var ends up containing a literal
-		// "$CurrentDirectory\..." that git on Windows cannot resolve.
-		seedPath := path.Join(b.TmpProjectDir(), GlobalGitConfigSeedFile)
-		if abs, err := filepath.Abs(seedPath); err == nil {
-			seedPath = abs
-		}
-		variables = append(variables, spec.Variable{
-			Key:      "GIT_CONFIG_GLOBAL",
-			Value:    seedPath,
-			Public:   true,
-			Internal: true,
-			Raw:      true,
-		})
 	}
 
 	return variables
