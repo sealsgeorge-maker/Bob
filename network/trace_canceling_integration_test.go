@@ -121,7 +121,7 @@ func TestCancelingJobReportsFinalState(t *testing.T) {
 
 			config := common.RunnerConfig{
 				RunnerCredentials: common.RunnerCredentials{URL: s.URL},
-				SystemID:          testSystemID,
+				SystemID:          "test-system-id",
 			}
 			jobCredentials := &common.JobCredentials{ID: jobID, Token: "token"}
 
