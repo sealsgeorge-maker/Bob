@@ -1415,7 +1415,7 @@ Docker executor:
 
 {{< /history >}}
 
-The Docker executor supports running the [CI/CD steps](https://docs.gitlab.com/ci/functions/) natively by using the
+The Docker executor supports running the [GitLab Functions](https://docs.gitlab.com/ci/functions/) natively by using the
 `gRPC` API provided by [`step-runner`](https://gitlab.com/gitlab-org/step-runner).
 
 To enable this mode of execution, you must specify CI/CD jobs using the `run` keyword instead of the legacy `script`
