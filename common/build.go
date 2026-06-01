@@ -280,6 +280,12 @@ func (b *Build) EnvironmentKey() string {
 	return b.Job.SuspendOptions.EnvironmentKey
 }
 
+func (b *Build) SetEnvironmentKey(envKey string) {
+	if !b.IsFeatureFlagOn(featureflags.SuspendableEnvironments) {
+		b.Job.SuspendOptions.EnvironmentKey = envKey
+	}
+}
+
 func (b *Build) suspendEnvironment(ctx context.Context, executor Executor) (string, error) {
 	se, ok := executor.(SuspendableExecutor)
 	if !ok {
@@ -1459,8 +1465,9 @@ func (b *Build) CurrentExecutorStage() ExecutorStage {
 }
 
 //nolint:gocognit
-func (b *Build) Run(globalConfig *Config, trace JobTrace) (err error) {
+func (b *Build) Run(globalConfig *Config, trace JobTrace) (envKey string, err error) {
 	b.setCurrentState(BuildRunStatePending)
+	envKey = ""
 
 	// These defers are ordered because runBuild could panic and the recover needs to handle that panic.
 	// setTraceStatus needs to be last since it needs a correct error value to report the job's status
@@ -1479,7 +1486,7 @@ func (b *Build) Run(globalConfig *Config, trace JobTrace) (err error) {
 
 	err = b.expandInputs()
 	if err != nil {
-		return &BuildError{FailureReason: ConfigurationError, Inner: err}
+		return envKey, &BuildError{FailureReason: ConfigurationError, Inner: err}
 	}
 
 	b.logUsedImages()
@@ -1487,7 +1494,7 @@ func (b *Build) Run(globalConfig *Config, trace JobTrace) (err error) {
 
 	err = b.resolveSecrets(trace)
 	if err != nil {
-		return err
+		return envKey, err
 	}
 
 	b.expandContainerOptions()
@@ -1510,20 +1517,20 @@ func (b *Build) Run(globalConfig *Config, trace JobTrace) (err error) {
 	options := b.createExecutorPrepareOptions(prepareCtx, globalConfig)
 	provider := b.ExecutorProvider
 	if provider == nil {
-		return errors.New("executor not found")
+		return envKey, errors.New("executor not found")
 	}
 
 	err = provider.GetFeatures(&b.ExecutorFeatures)
 	if err != nil {
-		return fmt.Errorf("retrieving executor features: %w", err)
+		return envKey, fmt.Errorf("retrieving executor features: %w", err)
 	}
 
 	executor, err := b.executeBuildSection(options, provider)
 	if err != nil {
 		if cause := context.Cause(prepareCtx); errors.Is(cause, ErrJobPrepareTimeout) {
-			return &BuildError{Inner: cause, FailureReason: JobExecutionTimeout}
+			return envKey, &BuildError{Inner: cause, FailureReason: JobExecutionTimeout}
 		}
-		return err
+		return envKey, err
 	}
 	defer executor.Cleanup()
 
@@ -1538,7 +1545,8 @@ func (b *Build) Run(globalConfig *Config, trace JobTrace) (err error) {
 		b.Log().WithError(errWait).Debug("Stopped waiting for terminal")
 	}
 	if b.ShouldSuspend() {
-		envKey, suspErr := b.suspendEnvironment(ctx, executor)
+		var suspErr error
+		envKey, suspErr = b.suspendEnvironment(ctx, executor)
 		if suspErr != nil && err == nil {
 			// Suspension failure on a successful job is reported as a system
 			// failure: the user opted into preserving environment state, and
@@ -1546,12 +1554,10 @@ func (b *Build) Run(globalConfig *Config, trace JobTrace) (err error) {
 			// environment they expected to resume from.
 			err = &BuildError{Inner: suspErr, FailureReason: RunnerSystemFailure}
 		}
-		// TODO: persist envKey as an artifact.
-		_ = envKey
 	}
 	executor.Finish(err)
 
-	return err
+	return envKey, err
 }
 
 // expandInputs expands inputs in various build configuration settings.

@@ -29,10 +29,11 @@ func RunBuildReturningOutput(t *testing.T, build *common.Build) (string, error) 
 }
 
 func RunBuildWithTrace(t *testing.T, build *common.Build, trace *common.Trace) error {
-	return RunBuildWithOptions(t, build, trace, &common.Config{})
+	_, err := RunBuildWithOptions(t, build, trace, &common.Config{})
+	return err
 }
 
-func RunBuildWithOptions(t *testing.T, build *common.Build, trace *common.Trace, config *common.Config) error {
+func RunBuildWithOptions(t *testing.T, build *common.Build, trace *common.Trace, config *common.Config) (string, error) {
 	timeoutTimer := time.AfterFunc(testTimeout, func() {
 		t.Log("Timed out")
 		t.FailNow()
