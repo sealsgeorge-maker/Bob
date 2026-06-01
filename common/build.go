@@ -281,7 +281,7 @@ func (b *Build) EnvironmentKey() string {
 }
 
 func (b *Build) SetEnvironmentKey(envKey string) {
-	if !b.IsFeatureFlagOn(featureflags.SuspendableEnvironments) {
+	if b.IsFeatureFlagOn(featureflags.SuspendableEnvironments) {
 		b.Job.SuspendOptions.EnvironmentKey = envKey
 	}
 }
