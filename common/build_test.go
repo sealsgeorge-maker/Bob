@@ -2689,7 +2689,7 @@ func TestSecretsResolvingWithRetry(t *testing.T) {
 			build.initSettings()
 			build.buildSettings.FeatureFlags[featureflags.UseExponentialBackoffStageRetry] = true
 
-			err = build.Run(&Config{}, &Trace{Writer: os.Stdout})
+			_, err = build.Run(&Config{}, &Trace{Writer: os.Stdout})
 
 			if tt.expectedError {
 				assert.Error(t, err, "Expected error when final attempt fails")
