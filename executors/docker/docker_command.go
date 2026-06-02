@@ -22,6 +22,9 @@ import (
 	"gitlab.com/gitlab-org/gitlab-runner/helpers/docker"
 	"gitlab.com/gitlab-org/gitlab-runner/helpers/featureflags"
 	"gitlab.com/gitlab-org/gitlab-runner/helpers/limitwriter"
+	"go.opentelemetry.io/otel"
+	"go.opentelemetry.io/otel/attribute"
+	oteltrace "go.opentelemetry.io/otel/trace"
 )
 
 const (
@@ -58,16 +61,24 @@ func (s *commandExecutor) Prepare(options common.ExecutorPrepareOptions) error {
 		return errors.New("script is not compatible with Docker")
 	}
 
-	if s.Build.EnvironmentKey() == "" {
+	func() {
+		_, span := otel.Tracer("gitlab-runner").Start(options.Context, "docker.pull_helper_image")
+		defer span.End()
 		_, err = s.getHelperImage()
-		if err != nil {
-			return err
-		}
+	}()
+	if err != nil {
+		return err
+	}
 
+	func() {
+		_, span := otel.Tracer("gitlab-runner").Start(options.Context, "docker.pull_build_image",
+			oteltrace.WithAttributes(attribute.String("docker.image", s.Build.Image.Name)),
+		)
+		defer span.End()
 		_, err = s.getBuildImage()
-		if err != nil {
-			return err
-		}
+	}()
+	if err != nil {
+		return err
 	}
 
 	if s.isUmaskDisabled() {

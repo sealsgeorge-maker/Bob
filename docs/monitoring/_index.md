@@ -393,3 +393,8 @@ If metrics are not appearing in Prometheus:
    kubectl get podmonitor gitlab-runner-metrics -n kube-prometheus-stack
    kubectl describe podmonitor gitlab-runner-metrics -n kube-prometheus-stack
    ```
+
+## OpenTelemetry tracing
+
+In addition to Prometheus metrics, GitLab Runner supports exporting distributed traces
+using OpenTelemetry. For configuration details, see [OpenTelemetry tracing](opentelemetry.md).

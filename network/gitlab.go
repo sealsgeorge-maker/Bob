@@ -26,6 +26,16 @@ import (
 	"gitlab.com/gitlab-org/gitlab-runner/helpers/featureflags"
 	"gitlab.com/gitlab-org/gitlab-runner/helpers/transfer"
 	url_helpers "gitlab.com/gitlab-org/gitlab-runner/helpers/url"
+	"go.opentelemetry.io/otel"
+	"go.opentelemetry.io/otel/attribute"
+	otelmetric "go.opentelemetry.io/otel/metric"
+	oteltrace "go.opentelemetry.io/otel/trace"
+)
+
+var otelAPIRequestDuration, _ = otel.Meter("gitlab-runner").Float64Histogram(
+	"gitlab_runner.api.request_duration",
+	otelmetric.WithDescription("GitLab API request duration in seconds"),
+	otelmetric.WithUnit("s"),
 )
 
 const (
@@ -170,6 +180,14 @@ func (n *GitLabClient) doMeasuredRaw(
 	endpoint apiEndpoint,
 	params doRawParams,
 ) (*http.Response, error) {
+	ctx, span := otel.Tracer("gitlab-runner").Start(ctx, "gitlab_api."+string(endpoint),
+		oteltrace.WithAttributes(
+			attribute.String("http.method", params.method),
+			attribute.String("gitlab.api.endpoint", string(endpoint)),
+		),
+	)
+	defer span.End()
+
 	var response *http.Response
 	var err error
 
@@ -193,12 +211,21 @@ func (n *GitLabClient) doMeasuredRaw(
 		return response.StatusCode, params.method
 	}
 
+	requestStart := time.Now()
+
 	n.apiRequestsCollector.Observe(
 		log,
 		runnerID,
 		systemID,
 		endpoint,
 		fn,
+	)
+
+	otelAPIRequestDuration.Record(ctx, time.Since(requestStart).Seconds(),
+		otelmetric.WithAttributes(
+			attribute.String("endpoint", string(endpoint)),
+			attribute.String("method", params.method),
+		),
 	)
 
 	if err != nil {
@@ -249,6 +276,14 @@ func (n *GitLabClient) doMeasuredJSON(
 	endpoint apiEndpoint,
 	params doJSONParams,
 ) (int, string, *http.Response) {
+	ctx, span := otel.Tracer("gitlab-runner").Start(ctx, "gitlab_api."+string(endpoint),
+		oteltrace.WithAttributes(
+			attribute.String("http.method", params.method),
+			attribute.String("gitlab.api.endpoint", string(endpoint)),
+		),
+	)
+	defer span.End()
+
 	var result int
 	var statusText string
 	var httpResponse *http.Response
@@ -271,6 +306,8 @@ func (n *GitLabClient) doMeasuredJSON(
 		return result, params.method
 	}
 
+	requestStart := time.Now()
+
 	n.apiRequestsCollector.Observe(
 		log,
 		runnerID,
@@ -278,6 +315,15 @@ func (n *GitLabClient) doMeasuredJSON(
 		endpoint,
 		fn,
 	)
+
+	otelAPIRequestDuration.Record(ctx, time.Since(requestStart).Seconds(),
+		otelmetric.WithAttributes(
+			attribute.String("endpoint", string(endpoint)),
+			attribute.String("method", params.method),
+		),
+	)
+
+	span.SetAttributes(attribute.Int("http.status_code", result))
 
 	return result, statusText, httpResponse
 }

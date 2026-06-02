@@ -1528,7 +1528,24 @@ type Config struct {
 
 	ShutdownTimeout int `toml:"shutdown_timeout,omitempty" json:"shutdown_timeout" description:"Number of seconds until the forceful shutdown operation times out and exits the process"`
 
+	OpenTelemetry *OpenTelemetryConfig `toml:"opentelemetry,omitempty" json:"opentelemetry,omitempty"`
+
 	ConfigSaver ConfigSaver `toml:"-"`
+}
+
+// OpenTelemetryConfig holds operator-controlled OpenTelemetry settings.
+type OpenTelemetryConfig struct {
+	Endpoint         string            `toml:"endpoint,omitempty" json:"endpoint,omitempty" description:"OTLP endpoint for all signals (traces, metrics, logs)"`
+	TracesEndpoint   string            `toml:"traces_endpoint,omitempty" json:"traces_endpoint,omitempty" description:"OTLP endpoint override for traces"`
+	MetricsEndpoint  string            `toml:"metrics_endpoint,omitempty" json:"metrics_endpoint,omitempty" description:"OTLP endpoint override for metrics"`
+	LogsEndpoint     string            `toml:"logs_endpoint,omitempty" json:"logs_endpoint,omitempty" description:"OTLP endpoint override for logs"`
+	ResourceAttrs    map[string]string `toml:"resource_attributes,omitempty" json:"resource_attributes,omitempty" description:"Additional OTel resource attributes"`
+	TracesSampler    string            `toml:"traces_sampler,omitempty" json:"traces_sampler,omitempty" description:"Traces sampler (always_on, always_off, parentbased_traceidratio)"`
+	TracesSamplerArg string            `toml:"traces_sampler_arg,omitempty" json:"traces_sampler_arg,omitempty" description:"Argument for the traces sampler"`
+	MetricsInterval  string            `toml:"metrics_interval,omitempty" json:"metrics_interval,omitempty" description:"Metrics export interval (e.g. 30s)"`
+	TracesEnabled    *bool             `toml:"traces_enabled,omitempty" json:"traces_enabled,omitempty" description:"Enable trace export"`
+	MetricsEnabled   *bool             `toml:"metrics_enabled,omitempty" json:"metrics_enabled,omitempty" description:"Enable metrics export"`
+	LogsEnabled      *bool             `toml:"logs_enabled,omitempty" json:"logs_enabled,omitempty" description:"Enable log export"`
 }
 
 // MachineConfig contains global configuration for the docker+machine executor provider.

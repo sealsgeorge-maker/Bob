@@ -19,7 +19,6 @@ import (
 	"github.com/kardianos/service"
 	"github.com/prometheus/client_golang/prometheus"
 	"github.com/prometheus/client_golang/prometheus/collectors"
-	"github.com/prometheus/client_golang/prometheus/promhttp"
 	"github.com/sirupsen/logrus"
 	"github.com/urfave/cli"
 
@@ -32,6 +31,7 @@ import (
 	"gitlab.com/gitlab-org/gitlab-runner/helpers"
 	"gitlab.com/gitlab-org/gitlab-runner/helpers/certificate"
 	"gitlab.com/gitlab-org/gitlab-runner/helpers/featureflags"
+	"gitlab.com/gitlab-org/gitlab-runner/helpers/observability/otel"
 	"gitlab.com/gitlab-org/gitlab-runner/helpers/process"
 	prometheus_helper "gitlab.com/gitlab-org/gitlab-runner/helpers/prometheus"
 	"gitlab.com/gitlab-org/gitlab-runner/helpers/sentry"
@@ -122,6 +122,10 @@ type RunCommand struct {
 	sessionServer *session.Server
 
 	usageLogger *usage_log.Storage
+
+	otelProvider *otel.Provider
+
+	metricsRegistry *prometheus.Registry
 
 	// abortBuilds is used to abort running builds
 	abortBuilds chan os.Signal
@@ -224,6 +228,20 @@ func (mr *RunCommand) Start(_ service.Service) error {
 	}
 
 	config := mr.configfile.Config()
+
+	mr.metricsRegistry = prometheus.NewRegistry()
+	mr.registerMetrics()
+
+	otelProvider, otelErr := otel.NewProvider(config.OpenTelemetry, mr.metricsRegistry)
+	if otelErr != nil {
+		mr.log().WithError(otelErr).Warn("Failed to initialize OpenTelemetry, continuing without it")
+	}
+	mr.otelProvider = otelProvider
+
+	if mr.otelProvider != nil {
+		logrus.AddHook(otel.NewLogHook())
+	}
+
 	for _, runner := range config.Runners {
 		mr.runnerWorkersFeeds.WithLabelValues(runner.ShortDescription(), runner.Name, runner.GetSystemID()).Add(0)
 		mr.runnerWorkersFeedFailures.
@@ -702,30 +720,15 @@ func (mr *RunCommand) serveMetrics(mux *http.ServeMux) {
 	// Go-unrelated process metrics (memory usage, file descriptors, etc.).
 	registry.MustRegister(collectors.NewProcessCollector(collectors.ProcessCollectorOpts{}))
 
-	// Register all executor provider collectors
 	for _, provider := range mr.executorProviders.All() {
 		if collector, ok := provider.(prometheus.Collector); ok && collector != nil {
-			registry.MustRegister(collector)
+			mr.metricsRegistry.MustRegister(collector)
 		}
 	}
 
-	// Register all cache adapter collectors
 	for _, collector := range cache.Collectors() {
-		registry.MustRegister(collector)
+		mr.metricsRegistry.MustRegister(collector)
 	}
-
-	// restrictHTTPMethods should be used on all promhttp handlers
-	// In this specific instance, the handler is uninstrumented, so isn't as
-	// important. But in the future, if any other promhttp handlers are added
-	// they too should be wrapped and restriced.
-	// https://gitlab.com/gitlab-org/gitlab-runner/-/issues/27194
-	mux.Handle(
-		"/metrics",
-		restrictHTTPMethods(
-			promhttp.HandlerFor(registry, promhttp.HandlerOpts{}),
-			http.MethodGet, http.MethodHead,
-		),
-	)
 }
 
 func (mr *RunCommand) serveDebugData(mux *http.ServeMux) {
@@ -1016,7 +1019,24 @@ func (mr *RunCommand) processBuildOnRunner(
 		span.SetAttributes(spanAttrJobStatus.String(build.CurrentState().String()))
 	}()
 	setJobSpanAttributes(span, build, runner)
-	_ = ctx // we'll need it later
+
+	// Also start an operator-level span if OTel is configured
+	ctx, operatorSpan := mr.otelProvider.Tracer().Start(ctx, "job_execution")
+	defer operatorSpan.End()
+	setJobSpanAttributes(operatorSpan, build, runner)
+	defer func() {
+		operatorSpan.SetAttributes(spanAttrJobStatus.String(build.CurrentState().String()))
+	}()
+
+	// Record OTel metrics for job lifecycle
+	otelMetrics := mr.otelProvider.Metrics()
+	otelMetrics.RecordJobStart(ctx, runner.ShortDescription(), runner.Executor)
+	otelMetrics.RecordJobQueueTime(ctx, runner.ShortDescription(), build.JobInfo.TimeInQueueSeconds)
+	jobStart := time.Now()
+	defer func() {
+		otelMetrics.RecordJobEnd(ctx, runner.ShortDescription(), runner.Executor,
+			build.CurrentState().String(), time.Since(jobStart))
+	}()
 
 	// Add build to list of builds to assign numbers
 	mr.buildsHelper.addBuild(build)
@@ -1055,7 +1075,7 @@ func (mr *RunCommand) processBuildOnRunner(
 		mr.requeueRunner(runner, runners)
 	}
 	// Process a build
-	return build.Run(mr.configfile.Config(), trace)
+	return build.Run(ctx, mr.configfile.Config(), trace)
 }
 
 func (mr *RunCommand) traceOutcome(trace common.JobTrace, err error) {
@@ -1345,6 +1365,16 @@ func (mr *RunCommand) Stop(_ service.Service) error {
 	}
 
 	go mr.interruptRun()
+
+	defer func() {
+		if mr.otelProvider != nil {
+			shutdownCtx, shutdownCancel := context.WithTimeout(context.Background(), 5*time.Second)
+			if shutdownErr := mr.otelProvider.Shutdown(shutdownCtx); shutdownErr != nil {
+				mr.log().WithError(shutdownErr).Warn("Error shutting down OTel provider")
+			}
+			shutdownCancel()
+		}
+	}()
 
 	defer func() {
 		if mr.sessionServer != nil {
