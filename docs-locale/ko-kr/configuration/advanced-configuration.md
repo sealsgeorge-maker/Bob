@@ -287,7 +287,7 @@ check_interval = 10 # Value in seconds
 | `retry_backoff` | 기간 | 재시도 간의 기본 백오프 기간입니다(시도 번호로 곱함). 기본값: `5s`. |
 
 > [!note]
-드레인 작업은 전역 [`shutdown_timeout`](#the-global-section) 설정을 사용합니다. 기본 시간 초과는 30초로, 일반적으로 머신 드레인에는 너무 짧습니다. 종료 드레인을 켤 때 `shutdown_timeout`를 증가시켜 모든 머신이 제거될 때까지 충분한 시간을 허용합니다. 최소 5분이 권장되지만, 더 큰 풀은 더 긴 시간 초과를 필요로 할 수 있습니다. 러너는 시간 초과가 너무 짧으면 경고를 기록합니다.
+> 드레인 작업은 전역 [`shutdown_timeout`](#the-global-section) 설정을 사용합니다. 기본 시간 초과는 30초로, 일반적으로 머신 드레인에는 너무 짧습니다. 종료 드레인을 켤 때 `shutdown_timeout`를 증가시켜 모든 머신이 제거될 때까지 충분한 시간을 허용합니다. 최소 5분이 권장되지만, 더 큰 풀은 더 긴 시간 초과를 필요로 할 수 있습니다. 러너는 시간 초과가 너무 짧으면 경고를 기록합니다.
 
 예제:
 
@@ -350,7 +350,7 @@ check_interval = 3 # Value in seconds
 세션 서버 및 터미널 지원을 비활성화하려면 `[session_server]` 섹션을 삭제합니다.
 
 > [!note]
-러너 인스턴스가 이미 실행 중인 경우, `gitlab-runner restart`를 실행해야 `[session_server]` 섹션의 변경 사항이 적용될 수 있습니다.
+> 러너 인스턴스가 이미 실행 중인 경우, `gitlab-runner restart`를 실행해야 `[session_server]` 섹션의 변경 사항이 적용될 수 있습니다.
 
 GitLab Runner Docker 이미지를 사용 중인 경우, [`docker run` 명령](../install/docker.md)에 `-p 8093:8093`를 추가하여 포트 `8093`을 노출해야 합니다.
 
@@ -484,7 +484,7 @@ GitLab 인스턴스를 러너가 사용할 수 없는 URL에서 사용할 수 �
 `clone_url`이 설정되면 러너는 `http://gitlab-ci-token:s3cr3tt0k3n@192.168.1.23/namespace/project.git` 형식의 클론 URL을 구성합니다.
 
 > [!note]
-`clone_url`은 Git LFS 엔드포인트나 아티팩트 업로드 또는 다운로드에 영향을 주지 않습니다.
+> `clone_url`은 Git LFS 엔드포인트나 아티팩트 업로드 또는 다운로드에 영향을 주지 않습니다.
 
 #### Git LFS 엔드포인트 수정 {#modify-git-lfs-endpoints}
 
@@ -1054,7 +1054,7 @@ Parallels 및 VirtualBox 실행기 모두에서 `base_name`로 지정된 기본 
 `instance_ready_command`이(가) 유휴 스케일 규칙으로 자주 실패하면 인스턴스가 러너가 작업을 승인하는 것보다 빠르게 제거되고 생성될 수 있습니다. 스케일 제한을 지원하기 위해 [GitLab 17.0](https://gitlab.com/gitlab-org/gitlab-runner/-/issues/37497)에서 지수 백오프가 추가되었습니다.
 
 > [!note]
-자동 스케일러 구성 옵션은 구성 변경과 함께 다시 로드되지 않습니다. 그러나 GitLab 17.5.0 이상에서는 `[[runners.autoscaler.policy]]` 항목이 구성 변경 시 다시 로드됩니다.
+> 자동 스케일러 구성 옵션은 구성 변경과 함께 다시 로드되지 않습니다. 그러나 GitLab 17.5.0 이상에서는 `[[runners.autoscaler.policy]]` 항목이 구성 변경 시 다시 로드됩니다.
 
 ## `[runners.autoscaler.plugin_config]` 섹션 {#the-runnersautoscalerplugin_config-section}
 
@@ -1389,7 +1389,7 @@ runner/abc123/project/42/d0/d03a852ba491ba611e907b1ef60ad5c4516a05b8f3aae6abb77f
 이는 프로젝트별로 256개의 서로 다른 객체 접두사에 캐시 객체를 분산하며 많은 병렬 작업이 높은 요청 속도로 캐시에 액세스할 때 [Amazon S3 503(느린 다운) 응답](https://docs.aws.amazon.com/AmazonS3/latest/userguide/optimizing-performance.html)을 방지합니다.
 
 > [!warning]
-`FF_HASH_CACHE_KEYS`을 사용하는 경우 GitLab Runner 19.0으로 업그레이드는 주요 변경 사항입니다. 이미 `FF_HASH_CACHE_KEYS`이 활성화되어 있고 GitLab Runner 19.0 이상으로 업그레이드하면 샤드 접두사가 분산 저장소의 모든 캐시 아티팩트에 대한 객체 경로를 변경합니다. 이전 경로(`.../<hash>/cache.zip`)에 저장된 기존 객체는 더 이상 접근할 수 없습니다. 업그레이드 후 첫 번째 작업 실행 시 캐시 누락 및 캐시 아티팩트 재빌드를 예상합니다.
+> `FF_HASH_CACHE_KEYS`을 사용하는 경우 GitLab Runner 19.0으로 업그레이드는 주요 변경 사항입니다. 이미 `FF_HASH_CACHE_KEYS`이 활성화되어 있고 GitLab Runner 19.0 이상으로 업그레이드하면 샤드 접두사가 분산 저장소의 모든 캐시 아티팩트에 대한 객체 경로를 변경합니다. 이전 경로(`.../<hash>/cache.zip`)에 저장된 기존 객체는 더 이상 접근할 수 없습니다. 업그레이드 후 첫 번째 작업 실행 시 캐시 누락 및 캐시 아티팩트 재빌드를 예상합니다.
 
 #### 캐시 키 처리 동작 요약 {#cache-key-handling-behavior-summary}
 
@@ -1406,7 +1406,7 @@ runner/abc123/project/42/d0/d03a852ba491ba611e907b1ef60ad5c4516a05b8f3aae6abb77f
 - GitLab Runner가 기본 및 대체 캐시 위치를 모두 확인하는 동안 전환 기간 중 추가 네트워크 요청을 예상합니다.
 
 > [!warning]
-`FF_HASH_CACHE_KEYS`을 설정하지만 이전 버전의 도우미 바이너리를 실행하는 경우(예: 도우미 이미지를 이전 버전으로 고정한 경우) 캐시 키 해싱 및 캐시 업로드 또는 다운로드가 여전히 작동합니다. 그러나 GitLab Runner는 캐시 아티팩트의 메타데이터를 유지하지 않습니다.
+> `FF_HASH_CACHE_KEYS`을 설정하지만 이전 버전의 도우미 바이너리를 실행하는 경우(예: 도우미 이미지를 이전 버전으로 고정한 경우) 캐시 키 해싱 및 캐시 업로드 또는 다운로드가 여전히 작동합니다. 그러나 GitLab Runner는 캐시 아티팩트의 메타데이터를 유지하지 않습니다.
 
 ### `[runners.cache.s3]` 섹션 {#the-runnerscaches3-section}
 
@@ -1501,7 +1501,7 @@ Amazon EKS의 러너의 경우 서비스 계정에 할당할 IAM 역할을 지�
 `ServerSideEncryption`의 `SSE-C` 유형은 지원되지 않습니다. `SSE-C`은 다운로드 요청을 위해 미리 서명된 URL 외에도 사용자가 제공한 키가 포함된 헤더를 제공해야 합니다. 이는 키 자료를 작업에 전달하는 것을 의미하며, 여기서 키를 안전하게 유지할 수 없습니다. 이로 인해 암호 해독 키가 유출될 가능성이 있습니다. 이 문제에 대한 논의는 [이 병합 요청](https://gitlab.com/gitlab-org/gitlab-runner/-/merge_requests/3295)에 있습니다.
 
 > [!note]
-AWS S3 캐시에 업로드할 수 있는 단일 파일의 최대 크기는 5GB입니다. 이 동작에 대한 잠재적 해결 방법에 대한 논의는 [이 이슈](https://gitlab.com/gitlab-org/gitlab-runner/-/issues/26921)에 있습니다.
+> AWS S3 캐시에 업로드할 수 있는 단일 파일의 최대 크기는 5GB입니다. 이 동작에 대한 잠재적 해결 방법에 대한 논의는 [이 이슈](https://gitlab.com/gitlab-org/gitlab-runner/-/issues/26921)에 있습니다.
 
 #### 러너 캐시를 위해 S3 버킷에서 KMS 키 암호화 사용 {#use-kms-key-encryption-in-s3-bucket-for-runner-cache}
 
@@ -1641,7 +1641,7 @@ aws sts assume-role --role-arn arn:aws:iam::1234567890123:role/my-upload-role --
 {{< /history >}}
 
 > [!note]
-[S3 Express One Zone 디렉터리 버킷은 `RoleARN`과 작동하지 않습니다](https://gitlab.com/gitlab-org/gitlab-runner/-/issues/38484#note_2313111840) 러너 관리자가 특정 개체에 대한 액세스를 제한할 수 없기 때문입니다.
+> [S3 Express One Zone 디렉터리 버킷은 `RoleARN`과 작동하지 않습니다](https://gitlab.com/gitlab-org/gitlab-runner/-/issues/38484#note_2313111840) 러너 관리자가 특정 개체에 대한 액세스를 제한할 수 없기 때문입니다.
 
 1. [Amazon 튜토리얼](https://docs.aws.amazon.com/AmazonS3/latest/userguide/s3-express-getting-started.html)을 따라 S3 Express One Zone 버킷을 설정하세요.
 1. `config.toml`을 `BucketName` 및 `BucketLocation`과 함께 구성하세요.
@@ -2016,7 +2016,7 @@ GitLab Runner는 리포지토리를 _빌드 디렉터리_라고 하는 기본 �
 사용된 _빌드 디렉터리_는 [`builds_dir`](#the-runners-section) 설정으로 사용자가 명시적으로 정의할 수 있습니다.
 
 > [!note]
-[사용자 정의 디렉터리에 복제하려면 `GIT_CLONE_PATH`](https://docs.gitlab.com/ci/runners/configure_runners/#custom-build-directories)를 지정할 수도 있으며, 아래 지침이 적용되지 않습니다.
+> [사용자 정의 디렉터리에 복제하려면 `GIT_CLONE_PATH`](https://docs.gitlab.com/ci/runners/configure_runners/#custom-build-directories)를 지정할 수도 있으며, 아래 지침이 적용되지 않습니다.
 
 GitLab Runner는 _빌드 디렉터리_를 모든 실행 작업에 사용하지만 특정 패턴 `{builds_dir}/$RUNNER_TOKEN_KEY/$CONCURRENT_PROJECT_ID/$NAMESPACE/$PROJECT_NAME`을 사용하여 중첩합니다. 예: `/builds/2mn-ncv-/0/user/playground`.
 

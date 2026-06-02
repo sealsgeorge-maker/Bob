@@ -15,7 +15,7 @@ title: GitLab 러너의 시스템 서비스
 GitLab 러너는 [Go `service` 라이브러리](https://github.com/kardianos/service)를 사용하여 기본 OS를 감지하고 init 시스템을 기반으로 서비스 파일을 설치합니다.
 
 > [!note]
- `service` 패키지는 프로그램을 서비스(데몬)로 설치, 제거, 시작, 중지 및 실행합니다. Windows XP+, Linux(systemd, Upstart, System V) 및 macOS(`launchd`)가 지원됩니다.
+> `service` 패키지는 프로그램을 서비스(데몬)로 설치, 제거, 시작, 중지 및 실행합니다. Windows XP+, Linux(systemd, Upstart, System V) 및 macOS(`launchd`)가 지원됩니다.
 
 GitLab 러너를 [설치](../install/_index.md)하면 서비스 파일이 자동으로 생성됩니다:
 

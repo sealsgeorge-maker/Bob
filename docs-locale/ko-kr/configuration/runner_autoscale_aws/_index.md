@@ -83,7 +83,7 @@ GitLab 러너를 구성하기 전에 먼저 등록하여 GitLab 인스턴스와 
 이제 가장 중요한 부분인 GitLab 러너 구성으로 넘어갈 수 있습니다.
 
 > [!note]
-인스턴스의 모든 사용자가 자동 크기 조정된 러너를 사용할 수 있도록 하려면 러너를 공유 러너로 등록합니다.
+> 인스턴스의 모든 사용자가 자동 크기 조정된 러너를 사용할 수 있도록 하려면 러너를 공유 러너로 등록합니다.
 
 ## 러너 구성 {#configuring-the-runner}
 
@@ -349,7 +349,7 @@ docker-machine ls -q --filter state=Error --format "{{.NAME}}"
 ```
 
 > [!note]
-GitLab 러너가 Spot 가격 변화를 우아하게 처리하는 것과 관련된 몇 가지 문제가 있으며, `docker-machine`이 Docker 머신을 계속 제거하려고 시도한다는 보고가 있습니다. GitLab은 업스트림 프로젝트의 두 경우 모두에 대한 패치를 제공했습니다. 자세한 내용은 [이슈 2771](https://gitlab.com/gitlab-org/gitlab-runner/-/issues/2771) 및 [이슈 2772](https://gitlab.com/gitlab-org/gitlab-runner/-/issues/2772)를 참조하세요.
+> GitLab 러너가 Spot 가격 변화를 우아하게 처리하는 것과 관련된 몇 가지 문제가 있으며, `docker-machine`이 Docker 머신을 계속 제거하려고 시도한다는 보고가 있습니다. GitLab은 업스트림 프로젝트의 두 경우 모두에 대한 패치를 제공했습니다. 자세한 내용은 [이슈 2771](https://gitlab.com/gitlab-org/gitlab-runner/-/issues/2771) 및 [이슈 2772](https://gitlab.com/gitlab-org/gitlab-runner/-/issues/2772)를 참조하세요.
 
 GitLab fork는 AWS EC2 플릿과 spot 인스턴스와의 사용을 지원하지 않습니다. 대신 [Continuous Kernel Integration Project의 다운스트림 fork](https://gitlab.com/cki-project/mirror/docker-machine)를 사용할 수 있습니다.
 

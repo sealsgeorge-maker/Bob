@@ -10,4 +10,4 @@ Parallels 실행기는 [Parallels Desktop](https://www.parallels.com/) 가상화
 Parallels 실행기는 VirtualBox 실행기와 유사하게 작동합니다. 가상 머신을 생성 및 관리하고 GitLab CI/CD 작업을 실행합니다. 각 작업은 깨끗한 VM 환경에서 실행되므로 빌드 간에 격리를 제공합니다. 구성 정보는 [VirtualBox 실행기](virtualbox.md)를 참조하세요.
 
 > [!note]
-Parallels 실행기는 로컬 캐시를 지원하지 않습니다. [분산 캐시](../configuration/speed_up_job_execution.md)가 지원됩니다.
+> Parallels 실행기는 로컬 캐시를 지원하지 않습니다. [분산 캐시](../configuration/speed_up_job_execution.md)가 지원됩니다.

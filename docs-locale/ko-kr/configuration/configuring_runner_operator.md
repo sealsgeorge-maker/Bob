@@ -319,7 +319,7 @@ OpenShift 클러스터의 대부분 컨테이너 파일 시스템은 다음을 �
 #### `anyuid` 보안 컨텍스트 제약으로 실행 {#run-as-anyuid-security-context-constraints}
 
 > [!warning]
-루트로 작업을 실행하거나 루트 파일 시스템에 쓰면 시스템이 보안 위험에 노출될 수 있습니다.
+> 루트로 작업을 실행하거나 루트 파일 시스템에 쓰면 시스템이 보안 위험에 노출될 수 있습니다.
 
 CI/CD 작업을 루트 사용자로 실행하거나 루트 파일 시스템에 쓰려면 `gitlab-runner-app-sa` 서비스 계정에서 `anyuid` 보안 컨텍스트 제약을 설정합니다. GitLab 러너 컨테이너는 이 서비스 계정을 사용합니다.
 
@@ -438,7 +438,7 @@ error reading allowed ID mappings:error reading subuid mappings for user
 ### FIPS 호환 GitLab 러너 사용 {#using-fips-compliant-gitlab-runner}
 
 > [!note]
-연산자의 경우 헬퍼 이미지만 변경할 수 있습니다. GitLab 러너 이미지는 아직 변경할 수 없습니다. [이슈 28814](https://gitlab.com/gitlab-org/gitlab-runner/-/issues/28814)가 이 기능을 추적합니다.
+> 연산자의 경우 헬퍼 이미지만 변경할 수 있습니다. GitLab 러너 이미지는 아직 변경할 수 없습니다. [이슈 28814](https://gitlab.com/gitlab-org/gitlab-runner/-/issues/28814)가 이 기능을 추적합니다.
 
 [FIPS 호환 GitLab 러너 헬퍼](../install/requirements.md#fips-compliant-gitlab-runner)를 사용하려면 다음과 같이 헬퍼 이미지를 변경합니다:
 

@@ -27,7 +27,7 @@ GitLab Runner는 그래픽 처리 장치(GPU)의 사용을 지원합니다. 다�
 ## Docker 실행기 {#docker-executor}
 
 > [!warning]
-Podman을 컨테이너 런타임 엔진으로 사용하는 경우 GPU가 감지되지 않습니다. 자세한 내용은 [이슈 39095](https://gitlab.com/gitlab-org/gitlab-runner/-/issues/39095)를 참조하세요.
+> Podman을 컨테이너 런타임 엔진으로 사용하는 경우 GPU가 감지되지 않습니다. 자세한 내용은 [이슈 39095](https://gitlab.com/gitlab-org/gitlab-runner/-/issues/39095)를 참조하세요.
 
 전제 조건:
 

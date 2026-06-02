@@ -19,7 +19,7 @@ title: 프록시 뒤에서 GitLab 러너 실행
 ## `cntlm` 구성 {#configuring-cntlm}
 
 > [!note]
-인증 없이 프록시를 이미 사용 중인 경우, 이 섹션은 선택 사항이며 [Docker 구성](#configuring-docker-for-downloading-images)으로 바로 이동할 수 있습니다. `cntlm` 구성은 인증이 필요한 프록시 뒤에 있는 경우에만 필요하지만, 어떤 경우든 사용하는 것이 좋습니다.
+> 인증 없이 프록시를 이미 사용 중인 경우, 이 섹션은 선택 사항이며 [Docker 구성](#configuring-docker-for-downloading-images)으로 바로 이동할 수 있습니다. `cntlm` 구성은 인증이 필요한 프록시 뒤에 있는 경우에만 필요하지만, 어떤 경우든 사용하는 것이 좋습니다.
 
 [`cntlm`](https://github.com/versat/cntlm)는 로컬 프록시로 사용할 수 있는 Linux 프록시이며, 프록시 세부 정보를 수동으로 모든 곳에 추가하는 것과 비교할 때 2가지 주요 이점이 있습니다:
 
@@ -60,7 +60,7 @@ title: 프록시 뒤에서 GitLab 러너 실행
 ## 다운로드를 위해 Docker 구성 {#configuring-docker-for-downloading-images}
 
 > [!note]
-다음은 systemd 지원이 있는 OS에 적용됩니다.
+> 다음은 systemd 지원이 있는 OS에 적용됩니다.
 
 프록시 사용 방법에 대한 자세한 내용은 [Docker 설명서](https://docs.docker.com/engine/daemon/proxy/)를 참조하세요.
 
@@ -139,7 +139,7 @@ environment = ["https_proxy=http://docker0_interface_ip:3128", "http_proxy=http:
 `docker0_interface_ip`는 `docker0` 인터페이스의 IP 주소입니다.
 
 > [!note]
-이 예제에서 특정 프로그램이 `HTTP_PROXY`을 예상하고 다른 프로그램이 `http_proxy`을 예상하기 때문에 소문자와 대문자 변수를 모두 설정합니다. 안타깝게도 이러한 종류의 환경 변수에 대한 [표준](https://unix.stackexchange.com/questions/212894/whats-the-right-format-for-the-http-proxy-environment-variable-caps-or-no-ca#212972)이 없습니다.
+> 이 예제에서 특정 프로그램이 `HTTP_PROXY`을 예상하고 다른 프로그램이 `http_proxy`을 예상하기 때문에 소문자와 대문자 변수를 모두 설정합니다. 안타깝게도 이러한 종류의 환경 변수에 대한 [표준](https://unix.stackexchange.com/questions/212894/whats-the-right-format-for-the-http-proxy-environment-variable-caps-or-no-ca#212972)이 없습니다.
 
 ## `dind` 서비스 사용 시 프록시 설정 {#proxy-settings-when-using-dind-service}
 
@@ -177,7 +177,7 @@ before_script:
 ```
 
 > [!note]
-추가 수준의 `"` 이스케이핑이 필요합니다. 이는 TOML 파일 내의 단일 문자열로 지정된 셸이 있는 JSON 파일을 생성하기 때문입니다. 이것은 YAML이 아니므로 `:`을 이스케이프하지 마세요.
+> 추가 수준의 `"` 이스케이핑이 필요합니다. 이는 TOML 파일 내의 단일 문자열로 지정된 셸이 있는 JSON 파일을 생성하기 때문입니다. 이것은 YAML이 아니므로 `:`을 이스케이프하지 마세요.
 
 `NO_PROXY` 목록을 확장해야 하는 경우 와일드카드 `*`는 접미사에서만 작동하며 접두사 또는 CIDR 표기법에서는 작동하지 않습니다. 자세한 내용은 <https://github.com/moby/moby/issues/9145> 및 <https://unix.stackexchange.com/questions/23452/set-a-network-range-in-the-no-proxy-environment-variable>를 참조하세요.
 
@@ -209,4 +209,4 @@ GitLab 러너가 `429 Too Many Requests` 응답을 받으면 다음 재시도 �
 | `Retry-After`         | 초             | `30`                            |
 
 > [!note]
-`RateLimit-ResetTime` 헤더는 모든 헤더 키가 [`http.CanonicalHeaderKey`](https://pkg.go.dev/net/http#CanonicalHeaderKey) 함수를 통해 실행되기 때문에 대소문자를 구분하지 않습니다.
+> `RateLimit-ResetTime` 헤더는 모든 헤더 키가 [`http.CanonicalHeaderKey`](https://pkg.go.dev/net/http#CanonicalHeaderKey) 함수를 통해 실행되기 때문에 대소문자를 구분하지 않습니다.

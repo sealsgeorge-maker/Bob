@@ -6,7 +6,7 @@ title: GitLab Runner 기능 플래그
 ---
 
 > [!warning]
-기본적으로 비활성화된 기능을 활성화하면 데이터 손상, 안정성 저하, 성능 저하 및 보안 문제가 발생할 수 있습니다. 기능 플래그를 활성화하기 전에 관련된 위험을 인식해야 합니다. 자세한 내용은 [개발 중인 기능 활성화 시 위험 사항](https://docs.gitlab.com/administration/feature_flags/#risks-when-enabling-features-still-in-development)을 참조하세요.
+> 기본적으로 비활성화된 기능을 활성화하면 데이터 손상, 안정성 저하, 성능 저하 및 보안 문제가 발생할 수 있습니다. 기능 플래그를 활성화하기 전에 관련된 위험을 인식해야 합니다. 자세한 내용은 [개발 중인 기능 활성화 시 위험 사항](https://docs.gitlab.com/administration/feature_flags/#risks-when-enabling-features-still-in-development)을 참조하세요.
 
 기능 플래그는 특정 기능을 활성화하거나 비활성화할 수 있는 토글입니다. 이러한 플래그는 일반적으로 다음과 같이 사용됩니다:
 

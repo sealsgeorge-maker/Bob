@@ -56,7 +56,7 @@ Docker Autoscaler는 클라우드 공급자의 자동 크기 조정 리소스와
 - [Docker Engine](https://docs.docker.com/engine/)이(가) 설치된 AMI. 러너 관리자가 AMI의 Docker 소켓에 액세스할 수 있도록 하려면 사용자가 `docker` 그룹의 일부여야 합니다.
 
   > [!note]
-AMI에는 GitLab 러너를 설치할 필요가 없습니다. AMI를 사용하여 시작한 인스턴스는 GitLab에서 자신을 러너로 등록해서는 안 됩니다.
+  > AMI에는 GitLab 러너를 설치할 필요가 없습니다. AMI를 사용하여 시작한 인스턴스는 GitLab에서 자신을 러너로 등록해서는 안 됩니다.
 
 - AWS 자동 크기 조정 그룹. 러너는 모든 크기 조정 동작을 직접 관리합니다. 크기 조정 정책의 경우 `none`을(를) 사용하고 인스턴스 축소 보호를 켭니다. 여러 가용 영역을 구성한 경우 `AZRebalance` 프로세스를 끕니다.
 - [올바른 권한](https://gitlab.com/gitlab-org/fleeting/plugins/aws#recommended-iam-policy)이 있는 IAM 정책.
@@ -126,12 +126,12 @@ concurrent = 10
 - [Docker Engine](https://docs.docker.com/engine/) 이(가) 설치된 VM 이미지 (예: [`COS`](https://docs.cloud.google.com/container-optimized-os/docs)).
 
   > [!note]
-VM 이미지에는 GitLab 러너를 설치할 필요가 없습니다. VM 이미지를 사용하여 시작한 인스턴스는 GitLab에서 자신을 러너로 등록해서는 안 됩니다.
+  > VM 이미지에는 GitLab 러너를 설치할 필요가 없습니다. VM 이미지를 사용하여 시작한 인스턴스는 GitLab에서 자신을 러너로 등록해서는 안 됩니다.
 
 - 단일 영역 Google Cloud 인스턴스 그룹. **Autoscaling mode**의 경우 **Do not autoscale**를 선택합니다. 러너는 자동 크기 조정을 처리합니다 (Google Cloud 인스턴스 그룹이 아님).
 
   > [!note]
-다중 영역 인스턴스 그룹은 현재 지원되지 않습니다. [이슈](https://gitlab.com/gitlab-org/fleeting/plugins/googlecloud/-/issues/20)는 향후 다중 영역 인스턴스 그룹을 지원하기 위해 존재합니다.
+  > 다중 영역 인스턴스 그룹은 현재 지원되지 않습니다. [이슈](https://gitlab.com/gitlab-org/fleeting/plugins/googlecloud/-/issues/20)는 향후 다중 영역 인스턴스 그룹을 지원하기 위해 존재합니다.
 
 - [올바른 권한](https://gitlab.com/gitlab-org/fleeting/plugins/googlecloud#required-permissions)이 있는 IAM 정책. GKE 클러스터에서 러너를 배포하는 경우 Kubernetes 서비스 계정과 GCP 서비스 계정 사이에 IAM 바인딩을 추가할 수 있습니다. `iam.workloadIdentityUser` 역할로 이 바인딩을 추가하여 `credentials_file`이(가) 있는 키 파일을 사용하는 대신 GCP에 인증할 수 있습니다.
 
@@ -200,7 +200,7 @@ concurrent = 10
 - [Docker Engine](https://docs.docker.com/engine/)이(가) 설치된 Azure VM 이미지.
 
   > [!note]
-VM 이미지에는 GitLab 러너를 설치할 필요가 없습니다. VM 이미지를 사용하여 시작한 인스턴스는 GitLab에서 자신을 러너로 등록해서는 안 됩니다.
+  > VM 이미지에는 GitLab 러너를 설치할 필요가 없습니다. VM 이미지를 사용하여 시작한 인스턴스는 GitLab에서 자신을 러너로 등록해서는 안 됩니다.
 
 - 자동 크기 조정 정책이 `manual`로 설정된 Azure 스케일 세트. 러너가 크기 조정을 처리합니다.
 

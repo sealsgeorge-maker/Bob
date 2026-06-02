@@ -13,7 +13,7 @@ title: AWS Fargate에서 GitLab CI 자동 크기 조정
 {{< /details >}}
 
 > [!warning]
-Fargate 드라이버는 커뮤니티에서 지원합니다. GitLab 지원팀이 문제 디버깅을 시도하지만 보장은 제공하지 않습니다.
+> Fargate 드라이버는 커뮤니티에서 지원합니다. GitLab 지원팀이 문제 디버깅을 시도하지만 보장은 제공하지 않습니다.
 
 GitLab [사용자 정의 실행기](../../executors/custom.md) 는 [AWS Fargate](https://gitlab.com/gitlab-org/ci-cd/custom-executor-drivers/fargate) 드라이버로 Amazon Elastic Container Service(ECS)에서 각 GitLab CI 작업을 실행하기 위해 자동으로 컨테이너를 시작합니다.
 
@@ -43,7 +43,7 @@ CI/CD 작업은 ECS 작업에서 정의한 이미지를 사용하며, `image:` �
 자세한 내용은 [1시간 내에 GitLab EKS Fargate 러너 시작하기(제로 코드)](https://about.gitlab.com/blog/eks-fargate-runner/)를 참조하세요.
 
 > [!warning]
-Fargate는 컨테이너 호스트를 추상화하여 컨테이너 호스트 속성의 구성 가능성을 제한합니다. 이는 높은 디스크 또는 네트워크 IO가 필요한 러너 워크로드에 영향을 주며, 이러한 속성은 Fargate에서 구성 가능성이 제한되거나 없습니다. Fargate에서 GitLab Runner를 사용하기 전에 CPU, 메모리, 디스크 IO 또는 네트워크 IO의 높은 컴퓨팅 특성을 가진 러너 워크로드가 Fargate에 적합한지 확인하세요.
+> Fargate는 컨테이너 호스트를 추상화하여 컨테이너 호스트 속성의 구성 가능성을 제한합니다. 이는 높은 디스크 또는 네트워크 IO가 필요한 러너 워크로드에 영향을 주며, 이러한 속성은 Fargate에서 구성 가능성이 제한되거나 없습니다. Fargate에서 GitLab Runner를 사용하기 전에 CPU, 메모리, 디스크 IO 또는 네트워크 IO의 높은 컴퓨팅 특성을 가진 러너 워크로드가 Fargate에 적합한지 확인하세요.
 
 ## 필수 요구 사항 {#prerequisites}
 
@@ -256,7 +256,7 @@ AWS [문서](https://docs.aws.amazon.com/AmazonECS/latest/developerguide/Welcome
 1. **View task definition**를 선택합니다.
 
 > [!warning]
-단일 Fargate 작업은 하나 이상의 컨테이너를 시작할 수 있습니다. Fargate 드라이버는 `SSH_PUBLIC_KEY` 환경 변수를 `ci-coordinator` 이름을 가진 컨테이너에만 삽입합니다. Fargate 드라이버에서 사용하는 모든 작업 정의에 이 이름을 가진 컨테이너가 있어야 합니다. 이 이름을 가진 컨테이너는 SSH 서버가 있고 위에서 설명한 대로 모든 GitLab Runner 요구 사항이 설치된 것이어야 합니다.
+> 단일 Fargate 작업은 하나 이상의 컨테이너를 시작할 수 있습니다. Fargate 드라이버는 `SSH_PUBLIC_KEY` 환경 변수를 `ci-coordinator` 이름을 가진 컨테이너에만 삽입합니다. Fargate 드라이버에서 사용하는 모든 작업 정의에 이 이름을 가진 컨테이너가 있어야 합니다. 이 이름을 가진 컨테이너는 SSH 서버가 있고 위에서 설명한 대로 모든 GitLab Runner 요구 사항이 설치된 것이어야 합니다.
 
 AWS [문서](https://docs.aws.amazon.com/AmazonECS/latest/developerguide/create-task-definition.html)를 참조하여 작업 정의를 설정하고 작업하는 방법에 대한 자세한 지침을 확인합니다.
 
@@ -284,7 +284,7 @@ GitLab 인스턴스에서 호스팅되는 것을 포함한 프라이빗 레지�
 1. 브랜치와 모든 변수를 업데이트하고 **Run Pipeline**을 선택합니다.
 
 > [!note]
-`image` 및 `service` 키워드는 `.gitlab-ci.yml` 파일에서 무시됩니다. 러너는 작업 정의에서 지정한 값만 사용합니다.
+> `image` 및 `service` 키워드는 `.gitlab-ci.yml` 파일에서 무시됩니다. 러너는 작업 정의에서 지정한 값만 사용합니다.
 
 ## 정리 {#clean-up}
 
@@ -344,7 +344,7 @@ AWS Fargate를 사용하여 사용자 정의 실행기를 테스트한 후 정�
    - 모든 호스트에서 SSH 액세스를 허용하는 기존 인바운드 규칙을 제거합니다.
 
 > [!warning]
-기존 인바운드 규칙을 제거하면 Amazon Elastic Compute Cloud 인스턴스에 SSH로 연결할 수 없습니다.
+> 기존 인바운드 규칙을 제거하면 Amazon Elastic Compute Cloud 인스턴스에 SSH로 연결할 수 없습니다.
 
 자세한 내용은 다음 AWS 문서를 참조하세요:
 

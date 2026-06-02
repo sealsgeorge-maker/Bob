@@ -13,14 +13,14 @@ title: Docker Machine 실행기 자동 크기 조정 구성
 {{< /details >}}
 
 > [!note]
-Docker Machine 실행기는 GitLab 17.5에서 더 이상 지원되지 않으며 GitLab 20.0(2027년 5월)에서 제거될 예정입니다. GitLab 20.0까지 Docker Machine 실행기를 계속 지원하지만 새 기능을 추가할 계획은 없습니다. CI/CD 작업 실행을 방지하거나 실행 비용에 영향을 미칠 수 있는 중요한 버그만 해결합니다. Amazon Web Services(AWS) EC2, Microsoft Azure Compute 또는 Google Compute Engine(GCE)에서 Docker Machine 실행기를 사용 중이라면 [GitLab Runner Autoscaler](../runner_autoscale/_index.md)로 마이그레이션하세요.
+> Docker Machine 실행기는 GitLab 17.5에서 더 이상 지원되지 않으며 GitLab 20.0(2027년 5월)에서 제거될 예정입니다. GitLab 20.0까지 Docker Machine 실행기를 계속 지원하지만 새 기능을 추가할 계획은 없습니다. CI/CD 작업 실행을 방지하거나 실행 비용에 영향을 미칠 수 있는 중요한 버그만 해결합니다. Amazon Web Services(AWS) EC2, Microsoft Azure Compute 또는 Google Compute Engine(GCE)에서 Docker Machine 실행기를 사용 중이라면 [GitLab Runner Autoscaler](../runner_autoscale/_index.md)로 마이그레이션하세요.
 
 자동 크기 조정 기능을 사용하면 더욱 탄력적이고 동적인 방식으로 리소스를 사용할 수 있습니다.
 
 GitLab Runner는 자동 크기 조정할 수 있으므로 인프라에 항상 필요한 만큼의 빌드 인스턴스만 포함됩니다. GitLab Runner를 자동 크기 조정만 사용하도록 구성하면 GitLab Runner를 호스팅하는 시스템이 생성하는 모든 머신의 배스천 역할을 합니다. 이 머신을 "Runner Manager"라고 합니다.
 
 > [!note]
-Docker는 공용 클라우드 가상 머신에서 러너를 자동 크기 조정하는 데 사용되는 기본 기술인 Docker Machine을 더 이상 지원하지 않습니다. [Docker Machine 지원 중단에 대한 대응 전략](https://gitlab.com/gitlab-org/gitlab/-/issues/341856)을 논의하는 이슈를 읽을 수 있습니다.
+> Docker는 공용 클라우드 가상 머신에서 러너를 자동 크기 조정하는 데 사용되는 기본 기술인 Docker Machine을 더 이상 지원하지 않습니다. [Docker Machine 지원 중단에 대한 대응 전략](https://gitlab.com/gitlab-org/gitlab/-/issues/341856)을 논의하는 이슈를 읽을 수 있습니다.
 
 Docker Machine 자동 크기 조정기는 `limit` 및 `concurrent` 구성과 관계없이 VM당 하나의 컨테이너를 생성합니다.
 
@@ -158,7 +158,7 @@ limit = 50
 - `second` 러너는 최대 50개의 VM을 생성할 수 있습니다. 따라서 이 러너는 언제든지 최대 50개의 작업을 실행할 수 있습니다.
 
 > [!note]
-제한 값의 합계는 `130`(`80 + 50`)이지만 전역 `concurrent` 설정이 100이므로 러너 프로세스는 최대 100개의 작업을 동시에 실행합니다.
+> 제한 값의 합계는 `130`(`80 + 50`)이지만 전역 `concurrent` 설정이 100이므로 러너 프로세스는 최대 100개의 작업을 동시에 실행합니다.
 
 ## 자동 크기 조정 알고리즘 및 매개변수 {#autoscaling-algorithm-and-parameters}
 
@@ -264,7 +264,7 @@ concurrent=20
 유휴 상태에서 적절히 적은 수의 머신을 할당하여 시작합니다. 그런 다음 현재 사용량에 따라 더 큰 수로 자동 조정되도록 합니다. 그렇게 하려면 실험용 `IdleScaleFactor` 설정을 사용하세요.
 
 > [!warning]
-`IdleScaleFactor`은(는) 내부적으로 `float64` 값이며 부동 소수점 형식을 사용해야 합니다(예: `0.0`, `1.0` 또는 `1.5`). 정수 형식이 사용되면(예: `IdleScaleFactor = 1`) 러너 프로세스가 오류로 실패합니다: `FATAL: Service run failed   error=toml: cannot load TOML value of type int64 into a Go float`.
+> `IdleScaleFactor`은(는) 내부적으로 `float64` 값이며 부동 소수점 형식을 사용해야 합니다(예: `0.0`, `1.0` 또는 `1.5`). 정수 형식이 사용되면(예: `IdleScaleFactor = 1`) 러너 프로세스가 오류로 실패합니다: `FATAL: Service run failed   error=toml: cannot load TOML value of type int64 into a Go float`.
 
 이 설정을 사용하면 GitLab Runner는 유휴 상태에서 정의된 수의 머신을 유지하려고 시도합니다. 하지만 이 수는 더 이상 정적입니다. `IdleCount` 대신 GitLab Runner는 사용 중인 머신을 세고 원하는 유휴 용량을 그 수의 계수로 정의합니다.
 
@@ -330,7 +330,7 @@ concurrent=200
 이 구성에서 매주 평일 9시부터 16:59 UTC까지 머신은 업무 시간 동안 많은 트래픽을 처리하기 위해 과다 프로비저닝됩니다. 주말에 `IdleCount`은 트래픽 감소를 고려하여 5로 떨어집니다. 나머지 시간은 기본값의 값들이 사용됩니다 - `IdleCount = 10` 및 `IdleTime = 1800`.
 
 > [!note]
-지정하는 모든 기간의 마지막 분의 59초는 기간의 일부로 간주되지 않습니다. 자세한 내용은 [이슈 #2170](https://gitlab.com/gitlab-org/gitlab-runner/-/issues/2170)을 참조하세요.
+> 지정하는 모든 기간의 마지막 분의 59초는 기간의 일부로 간주되지 않습니다. 자세한 내용은 [이슈 #2170](https://gitlab.com/gitlab-org/gitlab-runner/-/issues/2170)을 참조하세요.
 
 기간의 `Timezone`을(를) 지정할 수 있습니다(예: `"Australia/Sydney"`). 지정하지 않으면 모든 러너의 호스트 머신의 시스템 설정이 사용됩니다. 이 기본값을 `Timezone = "Local"`로 명시적으로 나타낼 수 있습니다.
 
@@ -339,7 +339,7 @@ concurrent=200
 ## 분산 러너 캐싱 {#distributed-runners-caching}
 
 > [!note]
-[분산 캐시를 사용하는 방법](speed_up_job_execution.md#use-a-distributed-cache)을 읽으세요.
+> [분산 캐시를 사용하는 방법](speed_up_job_execution.md#use-a-distributed-cache)을 읽으세요.
 
 작업을 빠르게 하기 위해 GitLab Runner는 선택된 디렉터리 및/또는 파일을 저장하고 후속 작업 간에 공유하는 [캐시 메커니즘](https://docs.gitlab.com/ci/yaml/#cache)을 제공합니다.
 

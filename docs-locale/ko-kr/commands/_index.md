@@ -121,7 +121,7 @@ sudo kill -SIGQUIT <main_runner_pid>
 ```
 
 > [!warning]
-**not** `killall` 또는 `pkill`를 `shell` 또는 `docker` 실행기를 사용할 때 우아한 종료에 사용합니다. 이는 하위 프로세스도 종료되므로 신호 처리가 제대로 되지 않을 수 있습니다. 작업을 처리하는 주 프로세스에만 사용합니다.
+> **not** `killall` 또는 `pkill`를 `shell` 또는 `docker` 실행기를 사용할 때 우아한 종료에 사용합니다. 이는 하위 프로세스도 종료되므로 신호 처리가 제대로 되지 않을 수 있습니다. 작업을 처리하는 주 프로세스에만 사용합니다.
 
 일부 운영 체제는 서비스가 실패할 때 자동으로 다시 시작하도록 구성되어 있습니다(일부 플랫폼에서는 기본값). 운영 체제가 이 설정을 가지고 있다면 위의 신호로 종료된 경우 러너를 자동으로 다시 시작할 수 있습니다.
 
@@ -208,7 +208,7 @@ GLOBAL OPTIONS:
 - 비대화형으로
 
 > [!note]
-러너는 GitLab [Runners API](https://docs.gitlab.com/api/runners/)를 사용하여 직접 등록할 수 있지만 설정은 자동으로 생성되지 않습니다.
+> 러너는 GitLab [Runners API](https://docs.gitlab.com/api/runners/)를 사용하여 직접 등록할 수 있지만 설정은 자동으로 생성되지 않습니다.
 
 #### 대화형 등록 {#interactive-registration}
 
@@ -254,7 +254,7 @@ gitlab-runner register
 ```
 
 > [!note]
-부울 매개변수는 명령줄에 `--key={true|false}`로 전달해야 합니다.
+> 부울 매개변수는 명령줄에 `--key={true|false}`로 전달해야 합니다.
 
 #### `[[runners]]` 설정 템플릿 파일 {#runners-configuration-template-file}
 
@@ -284,7 +284,7 @@ Verifying runner... is alive                        runner=32773c0f
 GitLab에서 제거된 오래된 러너를 제거하려면 다음 명령을 실행하세요.
 
 > [!warning]
-이 작업은 실행 취소할 수 없습니다. 설정 파일을 업데이트하므로 실행하기 전에 `config.toml`의 백업을 유지하세요.
+> 이 작업은 실행 취소할 수 없습니다. 설정 파일을 업데이트하므로 실행하기 전에 `config.toml`의 백업을 유지하세요.
 
 ```shell
 gitlab-runner verify --delete
@@ -302,7 +302,7 @@ gitlab-runner verify --delete
 `--all-runners` 옵션을 사용하면 모든 연결된 러너를 등록 해제합니다.
 
 > [!note]
-러너는 GitLab [Runners API](https://docs.gitlab.com/api/runners/#delete-a-runner)로 등록 해제할 수 있지만 사용자를 위해 설정이 수정되지 않습니다.
+> 러너는 GitLab [Runners API](https://docs.gitlab.com/api/runners/#delete-a-runner)로 등록 해제할 수 있지만 사용자를 위해 설정이 수정되지 않습니다.
 
 - 러너 등록 토큰으로 생성된 경우 `gitlab-runner unregister`은 러너 인증 토큰으로 러너를 삭제합니다.
 - GitLab UI 또는 Runners API로 생성된 경우 `gitlab-runner unregister`은 러너 인증 토큰으로 러너 관리자를 삭제하지만 러너는 삭제하지 않습니다. 러너를 완전히 제거하려면 [러너 관리 페이지에서 러너 삭제](https://docs.gitlab.com/ci/runners/runners_scope/#delete-instance-runners) 를 하거나 [`DELETE /runners`](https://docs.gitlab.com/api/runners/#delete-a-runner) REST API 엔드포인트를 사용합니다.
@@ -316,7 +316,7 @@ test-runner     Executor=shell Token=t0k3n URL=http://gitlab.example.com
 이 정보를 사용하여 다음 명령 중 하나를 사용하여 등록을 해제합니다.
 
 > [!warning]
-이 작업은 실행 취소할 수 없습니다. 설정 파일을 업데이트하므로 실행하기 전에 `config.toml`의 백업을 유지하세요.
+> 이 작업은 실행 취소할 수 없습니다. 설정 파일을 업데이트하므로 실행하기 전에 `config.toml`의 백업을 유지하세요.
 
 #### URL 및 토큰별 {#by-url-and-token}
 
@@ -331,7 +331,7 @@ gitlab-runner unregister --name test-runner
 ```
 
 > [!note]
-지정된 이름을 가진 러너가 둘 이상인 경우 첫 번째 항목만 제거됩니다.
+> 지정된 이름을 가진 러너가 둘 이상인 경우 첫 번째 항목만 제거됩니다.
 
 #### 모든 러너 {#all-runners}
 
