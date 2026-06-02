@@ -584,8 +584,8 @@ gitlab.com/ajwalker/phrasestream v0.0.0-20250306164532-3b0af7cb1452 h1:ZIGEFZTBq
 gitlab.com/ajwalker/phrasestream v0.0.0-20250306164532-3b0af7cb1452/go.mod h1:VavCDRKaiqpuBytdiBVNw0+y7j3dw8Trt+96cj1A6uw=
 gitlab.com/functions/docker/auth v0.0.1 h1:JARR58cd/4OFIrcMQpdJ7WpHXExYPaJ7lQa5irArv0k=
 gitlab.com/functions/docker/auth v0.0.1/go.mod h1:BSPGMsyooZ5PIHUUAUuwVk2QCbxdpocQjBteF6iFbCA=
-gitlab.com/gitlab-org/fleeting/fleeting v0.0.0-20260423090250-d453cbd29c2d h1:Td6esERc+dHUWf+pGjz7BieOEBR49lxdcBqAgOFOHmM=
-gitlab.com/gitlab-org/fleeting/fleeting v0.0.0-20260423090250-d453cbd29c2d/go.mod h1:Ixwx3hH+zKhcmgNrBVwhNPEoQrQk71knHqby/qi5M+g=
+gitlab.com/gitlab-org/fleeting/fleeting v0.0.0-20260501120451-629e3db24357 h1:Y3ukokblt4CY9WznmFxET7/HQIP0JgDnBpy6wzKKY2U=
+gitlab.com/gitlab-org/fleeting/fleeting v0.0.0-20260501120451-629e3db24357/go.mod h1:6wjH4R4lH9ofdSggmz16JF1X0LiVVj+RyPSOksLRZ2Q=
 gitlab.com/gitlab-org/fleeting/fleeting-artifact v0.0.0-20241018172108-3f6e6586dc5c h1:ID20OmwvHB4e/563Vqko57tgkp14yUw3aNs/C9WqBao=
 gitlab.com/gitlab-org/fleeting/fleeting-artifact v0.0.0-20241018172108-3f6e6586dc5c/go.mod h1:e7QnK+35jxOk0FJPfS5oVupY20h3oxnfZV2ZfBEseVY=
 gitlab.com/gitlab-org/fleeting/fleeting/metrics/prometheus v0.0.0-20260423090250-d453cbd29c2d h1:VkeTWPbk0cNONJbnT6UZ8d+svcpHXOf6HVsNNsaAA4Q=
