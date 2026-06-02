@@ -13,17 +13,17 @@ title: SSH
 {{< /details >}}
 
 > [!note]
-Cet exécuteur est en mode maintenance. Il reçoit des mises à jour de sécurité critiques, mais aucune nouvelle fonctionnalité n'est prévue. Pour les nouveaux projets, envisagez d'utiliser l'un des [exécuteurs activement développés](_index.md#selecting-the-executor).
+> Cet exécuteur est en mode maintenance. Il reçoit des mises à jour de sécurité critiques, mais aucune nouvelle fonctionnalité n'est prévue. Pour les nouveaux projets, envisagez d'utiliser l'un des [exécuteurs activement développés](_index.md#selecting-the-executor).
 
 L'exécuteur SSH est inclus par souci d'exhaustivité, mais il fait partie des exécuteurs les moins pris en charge. GitLab Runner se connecte à un serveur externe et y exécute des builds via SSH. Bien que certaines organisations utilisent cet exécuteur avec succès, il est généralement préférable d'utiliser un autre type d'exécuteur.
 
 > [!note]
-L'exécuteur SSH ne prend en charge que les scripts générés en Bash et la fonctionnalité de mise en cache n'est pas prise en charge.
+> L'exécuteur SSH ne prend en charge que les scripts générés en Bash et la fonctionnalité de mise en cache n'est pas prise en charge.
 
 Cet exécuteur vous permet d'exécuter des builds sur une machine distante en exécutant des commandes via SSH.
 
 > [!note]
-Assurez-vous de satisfaire aux [prérequis communs](_index.md#git-requirements-for-non-docker-executors) sur tout système distant où GitLab Runner utilise l'exécuteur SSH.
+> Assurez-vous de satisfaire aux [prérequis communs](_index.md#git-requirements-for-non-docker-executors) sur tout système distant où GitLab Runner utilise l'exécuteur SSH.
 
 ## Utiliser l'exécuteur SSH {#use-the-ssh-executor}
 

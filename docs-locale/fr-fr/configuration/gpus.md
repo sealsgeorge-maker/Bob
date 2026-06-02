@@ -27,7 +27,7 @@ Aucune configuration de runner n'est nécessaire.
 ## Exécuteur Docker {#docker-executor}
 
 > [!warning]
-Si vous utilisez Podman comme moteur d'exécution de conteneur, les GPU ne sont pas détectés. Pour plus d'informations, consultez [le ticket 39095](https://gitlab.com/gitlab-org/gitlab-runner/-/issues/39095).
+> Si vous utilisez Podman comme moteur d'exécution de conteneur, les GPU ne sont pas détectés. Pour plus d'informations, consultez [le ticket 39095](https://gitlab.com/gitlab-org/gitlab-runner/-/issues/39095).
 
 Prérequis :
 

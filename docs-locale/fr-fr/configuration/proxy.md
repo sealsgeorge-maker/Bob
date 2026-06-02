@@ -19,7 +19,7 @@ Avant de continuer, assurez-vous d'avoir déjà [installé Docker](https://docs.
 ## Configuration de `cntlm` {#configuring-cntlm}
 
 > [!note]
-Si vous utilisez déjà un proxy sans authentification, cette section est optionnelle et vous pouvez passer directement à la [configuration de Docker](#configuring-docker-for-downloading-images). La configuration de `cntlm` n'est nécessaire que si vous vous trouvez derrière un proxy avec authentification, mais il est recommandé de l'utiliser dans tous les cas.
+> Si vous utilisez déjà un proxy sans authentification, cette section est optionnelle et vous pouvez passer directement à la [configuration de Docker](#configuring-docker-for-downloading-images). La configuration de `cntlm` n'est nécessaire que si vous vous trouvez derrière un proxy avec authentification, mais il est recommandé de l'utiliser dans tous les cas.
 
 [`cntlm`](https://github.com/versat/cntlm) est un proxy Linux qui peut être utilisé comme proxy local et présente 2 avantages majeurs par rapport à l'ajout manuel des détails du proxy partout :
 
@@ -60,7 +60,7 @@ Pour une sécurité accrue et une protection contre Internet, liez `cntlm` pour 
 ## Configuration de Docker pour le téléchargement d'images {#configuring-docker-for-downloading-images}
 
 > [!note]
-Les éléments suivants s'appliquent aux systèmes d'exploitation prenant en charge systemd.
+> Les éléments suivants s'appliquent aux systèmes d'exploitation prenant en charge systemd.
 
 Pour plus d'informations sur l'utilisation d'un proxy, consultez la [documentation Docker](https://docs.docker.com/engine/daemon/proxy/).
 
@@ -139,7 +139,7 @@ environment = ["https_proxy=http://docker0_interface_ip:3128", "http_proxy=http:
 Où `docker0_interface_ip` est l'adresse IP de l'interface `docker0`.
 
 > [!note]
-Dans nos exemples, nous définissons à la fois des variables en minuscules et en majuscules, car certains programmes attendent `HTTP_PROXY` et d'autres `http_proxy`. Malheureusement, il n'existe pas de [standard](https://unix.stackexchange.com/questions/212894/whats-the-right-format-for-the-http-proxy-environment-variable-caps-or-no-ca#212972) pour ces types de variables d'environnement.
+> Dans nos exemples, nous définissons à la fois des variables en minuscules et en majuscules, car certains programmes attendent `HTTP_PROXY` et d'autres `http_proxy`. Malheureusement, il n'existe pas de [standard](https://unix.stackexchange.com/questions/212894/whats-the-right-format-for-the-http-proxy-environment-variable-caps-or-no-ca#212972) pour ces types de variables d'environnement.
 
 ## Paramètres proxy lors de l'utilisation du service `dind` {#proxy-settings-when-using-dind-service}
 
@@ -177,7 +177,7 @@ Ou alternativement, dans la configuration du `gitlab-runner` (`/etc/gitlab-runne
 ```
 
 > [!note]
-Un niveau supplémentaire d'échappement de `"` est requis car cela crée un fichier JSON avec un shell spécifié sous la forme d'une chaîne unique à l'intérieur d'un fichier TOML. Comme il ne s'agit pas de YAML, n'échappez pas le caractère `:`.
+> Un niveau supplémentaire d'échappement de `"` est requis car cela crée un fichier JSON avec un shell spécifié sous la forme d'une chaîne unique à l'intérieur d'un fichier TOML. Comme il ne s'agit pas de YAML, n'échappez pas le caractère `:`.
 
 Si la liste `NO_PROXY` doit être étendue, les caractères génériques `*` ne fonctionnent que pour les suffixes, mais pas pour les préfixes ou la notation CIDR. Pour plus d'informations, consultez <https://github.com/moby/moby/issues/9145> et <https://unix.stackexchange.com/questions/23452/set-a-network-range-in-the-no-proxy-environment-variable>.
 
@@ -209,4 +209,4 @@ Le runner effectue jusqu'à 5 nouvelles tentatives pour les requêtes échouées
 | `Retry-After`         | Secondes             | `30`                            |
 
 > [!note]
-L'en-tête `RateLimit-ResetTime` est insensible à la casse car toutes les clés d'en-tête sont traitées par la fonction [`http.CanonicalHeaderKey`](https://pkg.go.dev/net/http#CanonicalHeaderKey).
+> L'en-tête `RateLimit-ResetTime` est insensible à la casse car toutes les clés d'en-tête sont traitées par la fonction [`http.CanonicalHeaderKey`](https://pkg.go.dev/net/http#CanonicalHeaderKey).

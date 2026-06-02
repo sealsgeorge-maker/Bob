@@ -319,7 +319,7 @@ Par défaut, lorsqu'il est installé dans un nouveau projet OpenShift, GitLab Ru
 #### Exécuter avec les contraintes de contexte de sécurité `anyuid` {#run-as-anyuid-security-context-constraints}
 
 > [!warning]
-L'exécution de jobs en tant que root ou l'écriture dans des systèmes de fichiers root peut exposer votre système à des risques de sécurité.
+> L'exécution de jobs en tant que root ou l'écriture dans des systèmes de fichiers root peut exposer votre système à des risques de sécurité.
 
 Pour exécuter un job CI/CD en tant qu'utilisateur root ou écrire dans des systèmes de fichiers root, définissez les contraintes de contexte de sécurité `anyuid` sur le compte de service `gitlab-runner-app-sa`. Le conteneur GitLab Runner utilise ce compte de service.
 
@@ -438,7 +438,7 @@ Pour plus d'informations, consultez la [documentation Red Hat](https://access.re
 ### Utiliser GitLab Runner conforme FIPS {#using-fips-compliant-gitlab-runner}
 
 > [!note]
-Pour l'Operator, vous pouvez uniquement modifier l'image helper. Vous ne pouvez pas encore modifier l'image GitLab Runner. [Le ticket 28814](https://gitlab.com/gitlab-org/gitlab-runner/-/issues/28814) suit cette fonctionnalité.
+> Pour l'Operator, vous pouvez uniquement modifier l'image helper. Vous ne pouvez pas encore modifier l'image GitLab Runner. [Le ticket 28814](https://gitlab.com/gitlab-org/gitlab-runner/-/issues/28814) suit cette fonctionnalité.
 
 Pour utiliser un [helper GitLab Runner conforme FIPS](../install/requirements.md#fips-compliant-gitlab-runner), modifiez l'image helper comme suit :
 

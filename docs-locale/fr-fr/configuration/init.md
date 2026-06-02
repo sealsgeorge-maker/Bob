@@ -15,7 +15,7 @@ title: Les services système de GitLab Runner
 GitLab Runner utilise la [bibliothèque Go `service`](https://github.com/kardianos/service) pour détecter le système d'exploitation sous-jacent et installer éventuellement le fichier de service en fonction du système init.
 
 > [!note]
-Le package `service` installe, désinstalle, démarre, arrête et exécute un programme en tant que service (daemon). Windows XP+, Linux (systemd, Upstart et System V) et macOS (`launchd`) sont pris en charge.
+> Le package `service` installe, désinstalle, démarre, arrête et exécute un programme en tant que service (daemon). Windows XP+, Linux (systemd, Upstart et System V) et macOS (`launchd`) sont pris en charge.
 
 Lorsque GitLab Runner [est installé](../install/_index.md), le fichier de service est créé automatiquement :
 

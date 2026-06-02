@@ -13,14 +13,14 @@ title: "Configuration de la mise à l'échelle automatique de l'exécuteur Docke
 {{< /details >}}
 
 > [!note]
-L'exécuteur Docker Machine a été déprécié dans GitLab 17.5 et sa suppression est prévue dans GitLab 20.0 (mai 2027). Bien que nous continuions à prendre en charge l'exécuteur Docker Machine jusqu'à GitLab 20.0, nous ne prévoyons pas d'ajouter de nouvelles fonctionnalités. Nous ne traiterons que les bugs critiques susceptibles d'empêcher l'exécution des jobs CI/CD ou d'affecter les coûts de fonctionnement. Si vous utilisez l'exécuteur Docker Machine sur Amazon Web Services (AWS) EC2, Microsoft Azure Compute ou Google Compute Engine (GCE), migrez vers le [GitLab Runner Autoscaler](../runner_autoscale/_index.md).
+> L'exécuteur Docker Machine a été déprécié dans GitLab 17.5 et sa suppression est prévue dans GitLab 20.0 (mai 2027). Bien que nous continuions à prendre en charge l'exécuteur Docker Machine jusqu'à GitLab 20.0, nous ne prévoyons pas d'ajouter de nouvelles fonctionnalités. Nous ne traiterons que les bugs critiques susceptibles d'empêcher l'exécution des jobs CI/CD ou d'affecter les coûts de fonctionnement. Si vous utilisez l'exécuteur Docker Machine sur Amazon Web Services (AWS) EC2, Microsoft Azure Compute ou Google Compute Engine (GCE), migrez vers le [GitLab Runner Autoscaler](../runner_autoscale/_index.md).
 
 Avec la fonctionnalité de mise à l'échelle automatique, vous utilisez les ressources de manière plus élastique et dynamique.
 
 GitLab Runner peut effectuer une mise à l'échelle automatique, afin que votre infrastructure ne contienne que le nombre d'instances de build nécessaires à tout moment. Lorsque vous configurez GitLab Runner pour utiliser uniquement la mise à l'échelle automatique, le système hébergeant GitLab Runner agit comme un bastion pour toutes les machines qu'il crée. Cette machine est désignée sous le nom de « Runner Manager ».
 
 > [!note]
-Docker a déprécié Docker Machine, la technologie sous-jacente utilisée pour effectuer la mise à l'échelle automatique des runners sur des machines virtuelles cloud publiques. Vous pouvez consulter le ticket discutant de la [stratégie en réponse à la dépréciation de Docker Machine](https://gitlab.com/gitlab-org/gitlab/-/issues/341856) pour plus de détails.
+> Docker a déprécié Docker Machine, la technologie sous-jacente utilisée pour effectuer la mise à l'échelle automatique des runners sur des machines virtuelles cloud publiques. Vous pouvez consulter le ticket discutant de la [stratégie en réponse à la dépréciation de Docker Machine](https://gitlab.com/gitlab-org/gitlab/-/issues/341856) pour plus de détails.
 
 L'autoscaler Docker Machine crée un conteneur par VM, quelle que soit la configuration de `limit` et `concurrent`.
 
@@ -158,7 +158,7 @@ Dans cet exemple :
 - Le runner `second` peut créer au maximum 50 VM. Ce runner peut donc exécuter au maximum 50 jobs à tout moment.
 
 > [!note]
-Bien que la somme des valeurs de limite soit `130` (`80 + 50`), le processus de runner exécute au maximum 100 jobs simultanément car le paramètre global `concurrent` est à 100.
+> Bien que la somme des valeurs de limite soit `130` (`80 + 50`), le processus de runner exécute au maximum 100 jobs simultanément car le paramètre global `concurrent` est à 100.
 
 ## Algorithme et paramètres de mise à l'échelle automatique {#autoscaling-algorithm-and-parameters}
 
@@ -264,7 +264,7 @@ Le paramètre `IdleCount` définit un nombre statique de machines inactives que 
 Commencez par attribuer un nombre raisonnablement petit de machines en état inactif. Ensuite, faites-les s'ajuster automatiquement à un nombre plus grand, en fonction de l'utilisation actuelle. Pour ce faire, utilisez le paramètre expérimental `IdleScaleFactor`.
 
 > [!warning]
-`IdleScaleFactor` est en interne une valeur `float64` et requiert l'utilisation du format flottant, par exemple : `0.0`, `1.0`, ou `1.5`. Si un format entier est utilisé (par exemple `IdleScaleFactor = 1`), le processus de runner échoue avec l'erreur : `FATAL: Service run failed   error=toml: cannot load TOML value of type int64 into a Go float`.
+> `IdleScaleFactor` est en interne une valeur `float64` et requiert l'utilisation du format flottant, par exemple : `0.0`, `1.0`, ou `1.5`. Si un format entier est utilisé (par exemple `IdleScaleFactor = 1`), le processus de runner échoue avec l'erreur : `FATAL: Service run failed   error=toml: cannot load TOML value of type int64 into a Go float`.
 
 Lorsque vous utilisez ce paramètre, GitLab Runner tente de maintenir un nombre défini de machines en état inactif. Cependant, ce nombre n'est plus statique. Au lieu d'utiliser `IdleCount`, GitLab Runner compte les machines en cours d'utilisation et définit la capacité inactive souhaitée comme un facteur de ce nombre.
 
@@ -330,7 +330,7 @@ Par exemple :
 Dans cette configuration, chaque jour de la semaine entre 9h et 16h59 UTC, les machines sont sur-provisionnées pour gérer le trafic important pendant les heures de travail. Le week-end, `IdleCount` tombe à 5 pour tenir compte de la baisse du trafic. Le reste du temps, les valeurs sont prises par défaut depuis la racine - `IdleCount = 10` et `IdleTime = 1800`.
 
 > [!note]
-La 59e seconde de la dernière minute de toute période que vous spécifiez n'est pas considérée comme faisant partie de la période. Pour plus d'informations, consultez le [ticket #2170](https://gitlab.com/gitlab-org/gitlab-runner/-/issues/2170).
+> La 59e seconde de la dernière minute de toute période que vous spécifiez n'est pas considérée comme faisant partie de la période. Pour plus d'informations, consultez le [ticket #2170](https://gitlab.com/gitlab-org/gitlab-runner/-/issues/2170).
 
 Vous pouvez spécifier le `Timezone` d'une période, par exemple `"Australia/Sydney"`. Si vous ne le faites pas, le paramètre système de la machine hôte de chaque runner est utilisé. Ce paramètre par défaut peut être indiqué explicitement comme `Timezone = "Local"`.
 
@@ -339,7 +339,7 @@ Plus d'informations sur la syntaxe des sections `[[runner.machine.autoscaling]]`
 ## Mise en cache distribuée des runners {#distributed-runners-caching}
 
 > [!note]
-Consultez comment [utiliser un cache distribué](speed_up_job_execution.md#use-a-distributed-cache).
+> Consultez comment [utiliser un cache distribué](speed_up_job_execution.md#use-a-distributed-cache).
 
 Pour accélérer vos jobs, GitLab Runner fournit un [mécanisme de cache](https://docs.gitlab.com/ci/yaml/#cache) où des répertoires et/ou fichiers sélectionnés sont sauvegardés et partagés entre les jobs successifs.
 

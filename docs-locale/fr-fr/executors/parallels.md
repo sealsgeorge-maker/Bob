@@ -10,4 +10,4 @@ L'exécuteur Parallels utilise le logiciel de virtualisation [Parallels Desktop]
 L'exécuteur Parallels fonctionne de manière similaire à l'exécuteur VirtualBox. Il crée et gère des machines virtuelles et exécute vos jobs GitLab CI/CD. Chaque job s'exécute dans un environnement VM propre, assurant l'isolation entre les builds. Pour les informations de configuration, consultez [l'exécuteur VirtualBox](virtualbox.md).
 
 > [!note]
-Les exécuteurs Parallels ne prennent pas en charge le cache local. Le [cache distribué](../configuration/speed_up_job_execution.md) est pris en charge.
+> Les exécuteurs Parallels ne prennent pas en charge le cache local. Le [cache distribué](../configuration/speed_up_job_execution.md) est pris en charge.

@@ -56,7 +56,7 @@ Prérequis :
 - Une AMI avec [Docker Engine](https://docs.docker.com/engine/) installé. Pour permettre au Runner Manager d'accéder au socket Docker sur l'AMI, l'utilisateur doit faire partie du groupe `docker`.
 
   > [!note]
-L'AMI ne nécessite pas l'installation de GitLab Runner. Les instances lancées à l'aide de l'AMI ne doivent pas s'enregistrer elles-mêmes en tant que runners dans GitLab.
+  > L'AMI ne nécessite pas l'installation de GitLab Runner. Les instances lancées à l'aide de l'AMI ne doivent pas s'enregistrer elles-mêmes en tant que runners dans GitLab.
 
 - Un groupe de mise à l'échelle automatique AWS. Le runner gère directement tout le comportement de mise à l'échelle. Pour la politique de mise à l'échelle, utilisez `none` et activez la protection contre la réduction des instances. Si vous avez configuré plusieurs zones de disponibilité, désactivez le processus `AZRebalance`.
 - Une politique IAM avec les [autorisations correctes](https://gitlab.com/gitlab-org/fleeting/plugins/aws#recommended-iam-policy).
@@ -126,12 +126,12 @@ Prérequis :
 - Une image de VM avec [Docker Engine](https://docs.docker.com/engine/) installé, telle que [`COS`](https://docs.cloud.google.com/container-optimized-os/docs).
 
   > [!note]
-L'image de VM ne nécessite pas l'installation de GitLab Runner. Les instances lancées à l'aide de l'image de VM ne doivent pas s'enregistrer elles-mêmes en tant que runners dans GitLab.
+  > L'image de VM ne nécessite pas l'installation de GitLab Runner. Les instances lancées à l'aide de l'image de VM ne doivent pas s'enregistrer elles-mêmes en tant que runners dans GitLab.
 
 - Un groupe d'instances Google Cloud à zone unique. Pour **le mode de mise à l'échelle automatique**, sélectionnez **Ne pas utiliser la mise à l'échelle automatique**. Le runner gère la mise à l'échelle automatique, pas le groupe d'instances Google Cloud.
 
   > [!note]
-Les groupes d'instances multi-zones ne sont actuellement pas pris en charge. Un [ticket](https://gitlab.com/gitlab-org/fleeting/plugins/googlecloud/-/issues/20) existe pour prendre en charge les groupes d'instances multi-zones à l'avenir.
+  > Les groupes d'instances multi-zones ne sont actuellement pas pris en charge. Un [ticket](https://gitlab.com/gitlab-org/fleeting/plugins/googlecloud/-/issues/20) existe pour prendre en charge les groupes d'instances multi-zones à l'avenir.
 
 - Une politique IAM avec les [autorisations correctes](https://gitlab.com/gitlab-org/fleeting/plugins/googlecloud#required-permissions). Si vous déployez votre runner dans un cluster GKE, vous pouvez ajouter une liaison IAM entre le compte de service Kubernetes et le compte de service GCP. Vous pouvez ajouter cette liaison avec le rôle `iam.workloadIdentityUser` pour vous authentifier auprès de GCP au lieu d'utiliser un fichier de clé avec `credentials_file`.
 
@@ -200,7 +200,7 @@ Prérequis :
 - Une image de VM Azure avec [Docker Engine](https://docs.docker.com/engine/) installé.
 
   > [!note]
-L'image de VM ne nécessite pas l'installation de GitLab Runner. Les instances lancées à l'aide de l'image de VM ne doivent pas s'enregistrer elles-mêmes en tant que runners dans GitLab.
+  > L'image de VM ne nécessite pas l'installation de GitLab Runner. Les instances lancées à l'aide de l'image de VM ne doivent pas s'enregistrer elles-mêmes en tant que runners dans GitLab.
 
 - Un groupe de machines virtuelles identiques Azure où la politique de mise à l'échelle automatique est définie sur `manual`. Le runner gère la mise à l'échelle.
 

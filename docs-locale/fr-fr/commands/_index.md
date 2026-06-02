@@ -121,7 +121,7 @@ sudo kill -SIGQUIT <main_runner_pid>
 ```
 
 > [!warning]
-N'utilisez **pas** `killall` ou `pkill` pour les arrêts gracieux si vous utilisez des exécuteurs `shell` ou `docker`. Cela peut entraîner une gestion incorrecte des signaux en raison de la suppression des sous-processus également. Utilisez-le uniquement sur le processus principal gérant les jobs.
+> N'utilisez **pas** `killall` ou `pkill` pour les arrêts gracieux si vous utilisez des exécuteurs `shell` ou `docker`. Cela peut entraîner une gestion incorrecte des signaux en raison de la suppression des sous-processus également. Utilisez-le uniquement sur le processus principal gérant les jobs.
 
 Certains systèmes d'exploitation sont configurés pour redémarrer automatiquement les services en cas d'échec (ce qui est le comportement par défaut sur certaines plateformes). Si votre système d'exploitation possède cette configuration, il peut redémarrer automatiquement le runner s'il est arrêté par les signaux ci-dessus.
 
@@ -208,7 +208,7 @@ Vous pouvez enregistrer un runner :
 - de manière non interactive.
 
 > [!note]
-Les runners peuvent être enregistrés directement en utilisant l'[API Runners](https://docs.gitlab.com/api/runners/) GitLab, mais la configuration n'est pas générée automatiquement.
+> Les runners peuvent être enregistrés directement en utilisant l'[API Runners](https://docs.gitlab.com/api/runners/) GitLab, mais la configuration n'est pas générée automatiquement.
 
 #### Enregistrement interactif {#interactive-registration}
 
@@ -254,7 +254,7 @@ gitlab-runner register
 ```
 
 > [!note]
-Les paramètres booléens doivent être transmis dans la ligne de commande avec `--key={true|false}`.
+> Les paramètres booléens doivent être transmis dans la ligne de commande avec `--key={true|false}`.
 
 #### Fichier de modèle de configuration `[[runners]]` {#runners-configuration-template-file}
 
@@ -284,7 +284,7 @@ Verifying runner... is alive                        runner=32773c0f
 Pour supprimer les anciens runners qui ont été retirés de GitLab, exécutez la commande suivante.
 
 > [!warning]
-Cette opération est irréversible. Elle met à jour le fichier de configuration, alors assurez-vous d'avoir une sauvegarde de `config.toml` avant de l'exécuter.
+> Cette opération est irréversible. Elle met à jour le fichier de configuration, alors assurez-vous d'avoir une sauvegarde de `config.toml` avant de l'exécuter.
 
 ```shell
 gitlab-runner verify --delete
@@ -302,7 +302,7 @@ Elle attend soit :
 Avec l'option `--all-runners`, elle désenregistre tous les runners associés.
 
 > [!note]
-Les runners peuvent être désenregistrés avec l'[API Runners](https://docs.gitlab.com/api/runners/#delete-a-runner) GitLab, mais la configuration n'est pas modifiée pour l'utilisateur.
+> Les runners peuvent être désenregistrés avec l'[API Runners](https://docs.gitlab.com/api/runners/#delete-a-runner) GitLab, mais la configuration n'est pas modifiée pour l'utilisateur.
 
 - Si le runner a été créé avec un jeton d'enregistrement de runner, `gitlab-runner unregister` avec le jeton d'authentification du runner supprime le runner.
 - Si le runner a été créé dans l'interface utilisateur GitLab ou avec l'API Runners, `gitlab-runner unregister` avec le jeton d'authentification du runner supprime le gestionnaire de runner, mais pas le runner. Pour supprimer complètement le runner, [supprimez le runner dans la page d'administration des runners](https://docs.gitlab.com/ci/runners/runners_scope/#delete-instance-runners) ou utilisez le point de terminaison de l'API REST [`DELETE /runners`](https://docs.gitlab.com/api/runners/#delete-a-runner).
@@ -316,7 +316,7 @@ test-runner     Executor=shell Token=t0k3n URL=http://gitlab.example.com
 Utilisez ensuite ces informations pour le désenregistrer, en utilisant l'une des commandes suivantes.
 
 > [!warning]
-Cette opération est irréversible. Elle met à jour le fichier de configuration, alors assurez-vous d'avoir une sauvegarde de `config.toml` avant de l'exécuter.
+> Cette opération est irréversible. Elle met à jour le fichier de configuration, alors assurez-vous d'avoir une sauvegarde de `config.toml` avant de l'exécuter.
 
 #### Par URL et jeton {#by-url-and-token}
 
@@ -331,7 +331,7 @@ gitlab-runner unregister --name test-runner
 ```
 
 > [!note]
-S'il y a plus d'un runner avec le nom donné, seul le premier est supprimé.
+> S'il y a plus d'un runner avec le nom donné, seul le premier est supprimé.
 
 #### Tous les runners {#all-runners}
 

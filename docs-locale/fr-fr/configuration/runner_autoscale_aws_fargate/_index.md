@@ -13,7 +13,7 @@ title: "Mise à l'échelle automatique de GitLab CI sur AWS Fargate"
 {{< /details >}}
 
 > [!warning]
-Le pilote Fargate est pris en charge par la communauté. Le support GitLab essaiera d'aider à déboguer les problèmes, mais n'offre aucune garantie.
+> Le pilote Fargate est pris en charge par la communauté. Le support GitLab essaiera d'aider à déboguer les problèmes, mais n'offre aucune garantie.
 
 Le pilote [exécuteur personnalisé](../../executors/custom.md) GitLab pour [AWS Fargate](https://gitlab.com/gitlab-org/ci-cd/custom-executor-drivers/fargate) lance automatiquement un conteneur sur l'Amazon Elastic Container Service (ECS) pour exécuter chaque job GitLab CI.
 
@@ -43,7 +43,7 @@ Pour contourner cette limitation, vous pouvez :
 Pour plus d'informations, consultez [Get started with GitLab EKS Fargate runners in 1 hour and zero code](https://about.gitlab.com/blog/eks-fargate-runner/).
 
 > [!warning]
-Fargate abstrait les hôtes de conteneurs, ce qui limite la configurabilité des propriétés des hôtes de conteneurs. Cela affecte les charges de travail du runner qui nécessitent des E/S élevées vers le disque ou le réseau, car ces propriétés ont une configurabilité limitée ou nulle avec Fargate. Avant d'utiliser GitLab Runner sur Fargate, assurez-vous que les charges de travail du runner avec des caractéristiques de calcul élevées en termes de CPU, de mémoire, d'E/S disque ou d'E/S réseau sont adaptées à Fargate.
+> Fargate abstrait les hôtes de conteneurs, ce qui limite la configurabilité des propriétés des hôtes de conteneurs. Cela affecte les charges de travail du runner qui nécessitent des E/S élevées vers le disque ou le réseau, car ces propriétés ont une configurabilité limitée ou nulle avec Fargate. Avant d'utiliser GitLab Runner sur Fargate, assurez-vous que les charges de travail du runner avec des caractéristiques de calcul élevées en termes de CPU, de mémoire, d'E/S disque ou d'E/S réseau sont adaptées à Fargate.
 
 ## Prérequis {#prerequisites}
 
@@ -256,7 +256,7 @@ Dans cette étape, vous allez créer une définition de tâche de type `Fargate`
 1. Sélectionnez **Afficher la définition de la tâche**.
 
 > [!warning]
-Une seule tâche Fargate peut lancer un ou plusieurs conteneurs. Le pilote Fargate injecte la variable d'environnement `SSH_PUBLIC_KEY` uniquement dans les conteneurs portant le nom `ci-coordinator`. Vous devez avoir un conteneur portant ce nom dans toutes les définitions de tâches utilisées par le pilote Fargate. Le conteneur portant ce nom doit être celui qui dispose du serveur SSH et de toutes les exigences de GitLab Runner installées, comme décrit ci-dessus.
+> Une seule tâche Fargate peut lancer un ou plusieurs conteneurs. Le pilote Fargate injecte la variable d'environnement `SSH_PUBLIC_KEY` uniquement dans les conteneurs portant le nom `ci-coordinator`. Vous devez avoir un conteneur portant ce nom dans toutes les définitions de tâches utilisées par le pilote Fargate. Le conteneur portant ce nom doit être celui qui dispose du serveur SSH et de toutes les exigences de GitLab Runner installées, comme décrit ci-dessus.
 
 Consultez la [documentation](https://docs.aws.amazon.com/AmazonECS/latest/developerguide/create-task-definition.html) AWS pour des instructions détaillées sur la configuration et l'utilisation des définitions de tâches.
 
@@ -284,7 +284,7 @@ Votre configuration devrait maintenant être prête à l'emploi.
 1. Mettez à jour la branche et toutes les variables, puis sélectionnez **Exécuter le pipeline**.
 
 > [!note]
-Les mots-clés `image` et `service` dans votre fichier `.gitlab-ci.yml` sont ignorés. Le runner utilise uniquement les valeurs spécifiées dans la définition de tâche.
+> Les mots-clés `image` et `service` dans votre fichier `.gitlab-ci.yml` sont ignorés. Le runner utilise uniquement les valeurs spécifiées dans la définition de tâche.
 
 ## Nettoyage {#clean-up}
 
@@ -344,7 +344,7 @@ Pour configurer une tâche AWS Fargate privée, effectuez les étapes suivantes 
    - Supprimez la règle entrante existante qui autorise l'accès SSH depuis n'importe quel hôte.
 
 > [!warning]
-Lorsque vous supprimez la règle entrante existante, vous ne pouvez plus utiliser SSH pour vous connecter à l'instance Amazon Elastic Compute Cloud.
+> Lorsque vous supprimez la règle entrante existante, vous ne pouvez plus utiliser SSH pour vous connecter à l'instance Amazon Elastic Compute Cloud.
 
 Pour plus d'informations, consultez la documentation AWS suivante :
 

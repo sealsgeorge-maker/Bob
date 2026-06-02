@@ -6,7 +6,7 @@ title: Feature flags de GitLab Runner
 ---
 
 > [!warning]
-Des corruptions de données, des dégradations de stabilité, des dégradations de performances et des problèmes de sécurité peuvent survenir si vous activez une fonctionnalité désactivée par défaut. Avant d'activer des feature flags, vous devez connaître les risques encourus. Pour plus d'informations, voir [Risques liés à l'activation de fonctionnalités encore en développement](https://docs.gitlab.com/administration/feature_flags/#risks-when-enabling-features-still-in-development).
+> Des corruptions de données, des dégradations de stabilité, des dégradations de performances et des problèmes de sécurité peuvent survenir si vous activez une fonctionnalité désactivée par défaut. Avant d'activer des feature flags, vous devez connaître les risques encourus. Pour plus d'informations, voir [Risques liés à l'activation de fonctionnalités encore en développement](https://docs.gitlab.com/administration/feature_flags/#risks-when-enabling-features-still-in-development).
 
 Les feature flags sont des bascules qui vous permettent d'activer ou de désactiver des fonctionnalités spécifiques. Ces flags sont généralement utilisés :
 

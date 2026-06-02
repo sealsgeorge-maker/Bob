@@ -83,7 +83,7 @@ Avant de configurer le GitLab Runner, vous devez d'abord l'enregistrer afin qu'i
 Vous pouvez maintenant passer à la partie la plus importante : la configuration du GitLab Runner.
 
 > [!note]
-Si vous souhaitez que tous les utilisateurs de votre instance puissent utiliser les runners à mise à l'échelle automatique, enregistrez le runner comme runner partagé.
+> Si vous souhaitez que tous les utilisateurs de votre instance puissent utiliser les runners à mise à l'échelle automatique, enregistrez le runner comme runner partagé.
 
 ## Configuration du runner {#configuring-the-runner}
 
@@ -349,7 +349,7 @@ docker-machine ls -q --filter state=Error --format "{{.NAME}}"
 ```
 
 > [!note]
-Il existe des problèmes liés à la gestion correcte par GitLab Runner des changements de prix Spot, et des rapports font état de `docker-machine` qui tente continuellement de supprimer une machine Docker. GitLab a fourni des correctifs pour les deux cas dans le projet en amont. Pour plus d'informations, consultez le [ticket 2771](https://gitlab.com/gitlab-org/gitlab-runner/-/issues/2771) et le [ticket 2772](https://gitlab.com/gitlab-org/gitlab-runner/-/issues/2772).
+> Il existe des problèmes liés à la gestion correcte par GitLab Runner des changements de prix Spot, et des rapports font état de `docker-machine` qui tente continuellement de supprimer une machine Docker. GitLab a fourni des correctifs pour les deux cas dans le projet en amont. Pour plus d'informations, consultez le [ticket 2771](https://gitlab.com/gitlab-org/gitlab-runner/-/issues/2771) et le [ticket 2772](https://gitlab.com/gitlab-org/gitlab-runner/-/issues/2772).
 
 Le fork GitLab ne prend pas en charge les flottes AWS EC2 et leur utilisation avec des instances Spot. Comme alternative, vous pouvez utiliser le [fork en aval du Continuous Kernel Integration Project](https://gitlab.com/cki-project/mirror/docker-machine).
 

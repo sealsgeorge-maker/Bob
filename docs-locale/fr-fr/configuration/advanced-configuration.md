@@ -287,7 +287,7 @@ Lorsque le processus du runner s'arrête, les machines inactives du pool sont g�
 | `retry_backoff` | durée | Durée de backoff de base entre les tentatives (multipliée par le numéro de tentative). Par défaut : `5s`. |
 
 > [!note]
-L'opération de vidange utilise le paramètre global [`shutdown_timeout`](#the-global-section). Le délai d'expiration par défaut de 30 secondes est généralement trop court pour vider les machines. Lorsque vous activez le vidage lors de l'arrêt, augmentez `shutdown_timeout` pour laisser suffisamment de temps pour que toutes les machines soient supprimées. Un minimum de 5 minutes est recommandé, mais des pools plus grands peuvent nécessiter des délais d'expiration plus longs. Le runner consigne un avertissement si le délai d'expiration est trop court.
+> L'opération de vidange utilise le paramètre global [`shutdown_timeout`](#the-global-section). Le délai d'expiration par défaut de 30 secondes est généralement trop court pour vider les machines. Lorsque vous activez le vidage lors de l'arrêt, augmentez `shutdown_timeout` pour laisser suffisamment de temps pour que toutes les machines soient supprimées. Un minimum de 5 minutes est recommandé, mais des pools plus grands peuvent nécessiter des délais d'expiration plus longs. Le runner consigne un avertissement si le délai d'expiration est trop court.
 
 Exemple :
 
@@ -350,7 +350,7 @@ Lorsque vous configurez la section `[session_server]` :
 Pour désactiver le serveur de session et la prise en charge du terminal, supprimez la section `[session_server]`.
 
 > [!note]
-Lorsque votre instance de runner est déjà en cours d'exécution, vous devrez peut-être exécuter `gitlab-runner restart` pour que les modifications dans la section `[session_server]` prennent effet.
+> Lorsque votre instance de runner est déjà en cours d'exécution, vous devrez peut-être exécuter `gitlab-runner restart` pour que les modifications dans la section `[session_server]` prennent effet.
 
 Si vous utilisez l'image Docker de GitLab Runner, vous devez exposer le port `8093` en ajoutant `-p 8093:8093` à votre [commande `docker run`](../install/docker.md).
 
@@ -484,7 +484,7 @@ Par exemple, un pare-feu pourrait empêcher le runner d'atteindre l'URL. Si le r
 Si le `clone_url` est défini, le runner construit une URL de clone de la forme `http://gitlab-ci-token:s3cr3tt0k3n@192.168.1.23/namespace/project.git`.
 
 > [!note]
-`clone_url` n'affecte pas les points de terminaison Git LFS ni les chargements ou téléchargements d'artefacts.
+> `clone_url` n'affecte pas les points de terminaison Git LFS ni les chargements ou téléchargements d'artefacts.
 
 #### Modifier les points de terminaison Git LFS {#modify-git-lfs-endpoints}
 
@@ -1054,7 +1054,7 @@ Les paramètres suivants configurent la fonctionnalité de mise à l'échelle au
 Si `instance_ready_command` échoue fréquemment avec les règles de mise à l'échelle inactives, les instances peuvent être supprimées et créées plus rapidement que le runner n'accepte les jobs. Pour prendre en charge la limitation de la mise à l'échelle, un backoff exponentiel a été ajouté dans [GitLab 17.0](https://gitlab.com/gitlab-org/gitlab-runner/-/issues/37497).
 
 > [!note]
-Les options de configuration de l'autoscaler ne se rechargent pas lors des modifications de configuration. Cependant, dans GitLab 17.5.0 ou version ultérieure, les entrées `[[runners.autoscaler.policy]]` se rechargent lors des modifications de configuration.
+> Les options de configuration de l'autoscaler ne se rechargent pas lors des modifications de configuration. Cependant, dans GitLab 17.5.0 ou version ultérieure, les entrées `[[runners.autoscaler.policy]]` se rechargent lors des modifications de configuration.
 
 ## La section `[runners.autoscaler.plugin_config]` {#the-runnersautoscalerplugin_config-section}
 
@@ -1389,7 +1389,7 @@ runner/abc123/project/42/d0/d03a852ba491ba611e907b1ef60ad5c4516a05b8f3aae6abb77f
 Cela distribue les objets de cache sur 256 préfixes d'objets distincts par projet, ce qui empêche les [réponses Amazon S3 503 (Slow Down)](https://docs.aws.amazon.com/AmazonS3/latest/userguide/optimizing-performance.html) lorsque de nombreux jobs parallèles accèdent au cache à des taux de requêtes élevés.
 
 > [!warning]
-La mise à niveau vers GitLab Runner 19.0 est un changement radical si vous utilisez `FF_HASH_CACHE_KEYS`. Si vous avez déjà `FF_HASH_CACHE_KEYS` activé et que vous effectuez une mise à niveau vers GitLab Runner 19.0 ou version ultérieure, le préfixe de shard modifie le chemin d'objet pour tous les artefacts de cache dans le stockage distribué. Les objets existants stockés à l'ancien chemin (`.../<hash>/cache.zip`) deviennent inaccessibles. Attendez-vous à des défauts de cache et à une reconstruction des artefacts de cache lors de la première exécution de job après la mise à niveau.
+> La mise à niveau vers GitLab Runner 19.0 est un changement radical si vous utilisez `FF_HASH_CACHE_KEYS`. Si vous avez déjà `FF_HASH_CACHE_KEYS` activé et que vous effectuez une mise à niveau vers GitLab Runner 19.0 ou version ultérieure, le préfixe de shard modifie le chemin d'objet pour tous les artefacts de cache dans le stockage distribué. Les objets existants stockés à l'ancien chemin (`.../<hash>/cache.zip`) deviennent inaccessibles. Attendez-vous à des défauts de cache et à une reconstruction des artefacts de cache lors de la première exécution de job après la mise à niveau.
 
 #### Résumé du comportement de gestion des clés de cache {#cache-key-handling-behavior-summary}
 
@@ -1406,7 +1406,7 @@ Par conséquent, la bonne pratique est :
 - Attendez-vous à des requêtes réseau supplémentaires pendant la période de transition tandis que GitLab Runner vérifie les emplacements de cache principal et alternatif.
 
 > [!warning]
-Si vous activez `FF_HASH_CACHE_KEYS` mais exécutez une version plus ancienne du binaire helper (par exemple, parce que vous avez épinglé l'image helper à une version plus ancienne), le hachage de la clé de cache et le téléversement ou le téléchargement des caches fonctionnent toujours. Cependant, GitLab Runner ne maintient pas les métadonnées des artefacts de cache.
+> Si vous activez `FF_HASH_CACHE_KEYS` mais exécutez une version plus ancienne du binaire helper (par exemple, parce que vous avez épinglé l'image helper à une version plus ancienne), le hachage de la clé de cache et le téléversement ou le téléchargement des caches fonctionnent toujours. Cependant, GitLab Runner ne maintient pas les métadonnées des artefacts de cache.
 
 ### La section `[runners.cache.s3]` {#the-runnerscaches3-section}
 
@@ -1501,7 +1501,7 @@ Si vous utilisez `ServerSideEncryption` de type `KMS`, ce rôle doit également 
 `ServerSideEncryption` de type `SSE-C` n'est pas pris en charge. `SSE-C` nécessite que les en-têtes contenant la clé fournie par l'utilisateur soient fournis pour la requête de téléchargement, en plus de l'URL pré-signée. Cela impliquerait de transmettre le matériel de clé au job, où la clé ne peut pas être conservée en sécurité. Cela comporte le risque de divulguer la clé de déchiffrement. Une discussion sur ce problème est disponible dans [cette merge request](https://gitlab.com/gitlab-org/gitlab-runner/-/merge_requests/3295).
 
 > [!note]
-La taille maximale d'un fichier unique pouvant être chargé dans le cache AWS S3 est de 5 Go. Une discussion sur les solutions de contournement potentielles pour ce comportement est disponible dans [ce ticket](https://gitlab.com/gitlab-org/gitlab-runner/-/issues/26921).
+> La taille maximale d'un fichier unique pouvant être chargé dans le cache AWS S3 est de 5 Go. Une discussion sur les solutions de contournement potentielles pour ce comportement est disponible dans [ce ticket](https://gitlab.com/gitlab-org/gitlab-runner/-/issues/26921).
 
 #### Utiliser le chiffrement par clé KMS dans un compartiment S3 pour le cache du runner {#use-kms-key-encryption-in-s3-bucket-for-runner-cache}
 
@@ -1641,7 +1641,7 @@ Pour utiliser les rôles IAM pour les comptes de service, un fournisseur IAM OID
 {{< /history >}}
 
 > [!note]
-[Les compartiments de répertoire S3 Express One Zone ne fonctionnent pas avec `RoleARN`](https://gitlab.com/gitlab-org/gitlab-runner/-/issues/38484#note_2313111840) car le gestionnaire de runner ne peut pas restreindre l'accès à un objet spécifique.
+> [Les compartiments de répertoire S3 Express One Zone ne fonctionnent pas avec `RoleARN`](https://gitlab.com/gitlab-org/gitlab-runner/-/issues/38484#note_2313111840) car le gestionnaire de runner ne peut pas restreindre l'accès à un objet spécifique.
 
 1. Configurez un compartiment S3 Express One Zone en suivant le [tutoriel Amazon](https://docs.aws.amazon.com/AmazonS3/latest/userguide/s3-express-getting-started.html).
 1. Configurez `config.toml` avec `BucketName` et `BucketLocation`.
@@ -2016,7 +2016,7 @@ GitLab Runner clone le dépôt vers un chemin qui existe sous un chemin de base 
 Le _Répertoire de builds_ utilisé peut être défini explicitement par l'utilisateur avec le paramètre [`builds_dir`](#the-runners-section).
 
 > [!note]
-Vous pouvez également spécifier [`GIT_CLONE_PATH`](https://docs.gitlab.com/ci/runners/configure_runners/#custom-build-directories) si vous souhaitez cloner vers un répertoire personnalisé, et la directive ci-dessous ne s'applique pas.
+> Vous pouvez également spécifier [`GIT_CLONE_PATH`](https://docs.gitlab.com/ci/runners/configure_runners/#custom-build-directories) si vous souhaitez cloner vers un répertoire personnalisé, et la directive ci-dessous ne s'applique pas.
 
 GitLab Runner utilise le _Répertoire de builds_ pour tous les jobs qu'il exécute, mais les imbrique selon un modèle spécifique `{builds_dir}/$RUNNER_TOKEN_KEY/$CONCURRENT_PROJECT_ID/$NAMESPACE/$PROJECT_NAME`. Par exemple : `/builds/2mn-ncv-/0/user/playground`.
 
