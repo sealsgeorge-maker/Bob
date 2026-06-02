@@ -167,7 +167,7 @@ Helm 차트 캐싱에 대한 자세한 내용은 [`values.yaml`](https://gitlab.
 1. [PVC를 생성](https://kubernetes.io/docs/concepts/storage/persistent-volumes/#persistentvolumeclaims)하고 작업 포드가 실행될 네임스페이스에서 생성합니다.
 
    > [!note]
-여러 작업 포드가 동일한 캐시 PVC에 액세스하려는 경우 `ReadWriteMany` 액세스 모드가 있어야 합니다.
+   > 여러 작업 포드가 동일한 캐시 PVC에 액세스하려는 경우 `ReadWriteMany` 액세스 모드가 있어야 합니다.
 
 1. PVC를 `/cache` 디렉터리에 마운트합니다:
 
@@ -309,7 +309,7 @@ runners:
    ```
 
 > [!note]
-`imagePullSecrets`의 값은 Kubernetes 리소스의 규칙과 같이 `name` 태그로 접두사가 붙지 않습니다. 이 값은 하나의 레지스트리 자격 증명만 사용하더라도 하나 이상의 시크릿 이름 배열이 필요합니다.
+> `imagePullSecrets`의 값은 Kubernetes 리소스의 규칙과 같이 `name` 태그로 접두사가 붙지 않습니다. 이 값은 하나의 레지스트리 자격 증명만 사용하더라도 하나 이상의 시크릿 이름 배열이 필요합니다.
 
 `imagePullSecrets`을 생성하는 방법에 대한 자세한 내용은 Kubernetes 설명서에서 [개인 레지스트리에서 이미지 가져오기](https://kubernetes.io/docs/tasks/configure-pod-container/pull-image-private-registry/)를 참조하세요.
 

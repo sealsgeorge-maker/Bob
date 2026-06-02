@@ -43,7 +43,7 @@ title: 자체 관리 러너의 보안
 더 세밀한 권한은 `cap_add`/`cap_drop` 설정을 통해 권한이 없는 모드에서 구성할 수 있습니다.
 
 > [!warning]
-Docker의 권한이 있는 컨테이너는 호스트 VM의 모든 루트 기능을 갖습니다. 자세한 내용은 [런타임 권한 및 Linux 기능](https://docs.docker.com/engine/containers/run/#runtime-privilege-and-linux-capabilities)에 대한 공식 Docker 설명서를 참조하세요.
+> Docker의 권한이 있는 컨테이너는 호스트 VM의 모든 루트 기능을 갖습니다. 자세한 내용은 [런타임 권한 및 Linux 기능](https://docs.docker.com/engine/containers/run/#runtime-privilege-and-linux-capabilities)에 대한 공식 Docker 설명서를 참조하세요.
 
 권한이 있는 모드에서 컨테이너를 실행하는 것은 **not advised**.
 
@@ -117,7 +117,7 @@ GitLab Runner는 사용자 제어 스크립트를 실행하도록 설계되었�
 - 클라우드 공급자 메타데이터 엔드포인트에 대한 액세스 필터링
 
 > [!note]
-모든 러너는 GitLab.com 또는 GitLab 인스턴스에 대한 아웃바운드 네트워크 연결이 필요합니다. 대부분의 은 종속성 당겨오기 등을 위해 인터넷으로의 아웃바운드 네트워크 연결도 필요합니다.
+> 모든 러너는 GitLab.com 또는 GitLab 인스턴스에 대한 아웃바운드 네트워크 연결이 필요합니다. 대부분의 은 종속성 당겨오기 등을 위해 인터넷으로의 아웃바운드 네트워크 연결도 필요합니다.
 
 ### 러너 호스트 보호 {#secure-the-runner-host}
 

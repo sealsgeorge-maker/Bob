@@ -36,7 +36,7 @@ GitLab 러너 인스턴스 그룹 자동 크기 조정을 사용하려면 [러�
 1. 러너 관리자 호스트 머신에 클라우드 공급자 자격증명을 추가합니다.
 
    > [!note]
-러너 관리자를 컨테이너에 호스팅할 수 있습니다. GitLab.com 및 GitLab Dedicated [호스팅 러너](https://docs.gitlab.com/ci/runners/)의 경우, 러너 관리자는 가상 머신 인스턴스에 호스팅됩니다.
+   > 러너 관리자를 컨테이너에 호스팅할 수 있습니다. GitLab.com 및 GitLab Dedicated [호스팅 러너](https://docs.gitlab.com/ci/runners/)의 경우, 러너 관리자는 가상 머신 인스턴스에 호스팅됩니다.
 
 ### GitLab 러너 인스턴스 그룹 자동 크기 조정에 대한 예시 자격증명 구성 {#example-credentials-configuration-for-gitlab-runner-instance-group-autoscaler}
 

@@ -66,7 +66,7 @@ $ curl -s "http://localhost:9252/metrics" | grep -E "# HELP"
 ## 메트릭 HTTP 서버의 구성 {#configuration-of-the-metrics-http-server}
 
 > [!note]
-메트릭 서버는 GitLab 러너 프로세스의 내부 상태에 대한 데이터를 내보내며 공개적으로 사용할 수 없어야 합니다!
+> 메트릭 서버는 GitLab 러너 프로세스의 내부 상태에 대한 데이터를 내보내며 공개적으로 사용할 수 없어야 합니다!
 
 다음 방법 중 하나를 사용하여 메트릭 HTTP 서버를 구성합니다:
 

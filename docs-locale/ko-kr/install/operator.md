@@ -141,7 +141,7 @@ Red Hat OperatorHub에서 사용 가능한 GitLab Runner Operator 버전을 사�
 특정 버전을 설치하려면 `catalogsource.yaml` 파일을 만들고 `<VERSION>`를 태그 또는 특정 커밋으로 바꿉니다:
 
 > [!note]
-특정 커밋에 대한 이미지를 사용할 때 태그 형식은 `v0.0.1-<COMMIT>`입니다. 예: `registry.gitlab.com/gitlab-org/gl-openshift/gitlab-runner-operator/gitlab-runner-operator-catalog-source:v0.0.1-f5a798af`.
+> 특정 커밋에 대한 이미지를 사용할 때 태그 형식은 `v0.0.1-<COMMIT>`입니다. 예: `registry.gitlab.com/gitlab-org/gl-openshift/gitlab-runner-operator/gitlab-runner-operator-catalog-source:v0.0.1-f5a798af`.
 
 ```yaml
 apiVersion: operators.coreos.com/v1alpha1

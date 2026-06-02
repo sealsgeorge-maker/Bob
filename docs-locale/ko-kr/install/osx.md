@@ -144,7 +144,7 @@ gitlab-runner start
 GitLab Runner를 Homebrew로 설치했는데 빌드가 `codesign`을 호출하는 경우, 사용자 키체인에 액세스하려면 `<key>SessionCreate</key><true/>`을 설정해야 할 수도 있습니다.
 
 > [!note]
-GitLab은 Homebrew 공식을 유지하지 않습니다. 공식 바이너리를 사용하여 GitLab Runner를 설치하세요.
+> GitLab은 Homebrew 공식을 유지하지 않습니다. 공식 바이너리를 사용하여 GitLab Runner를 설치하세요.
 
 다음 예제에서 러너는 `gitlab` 사용자로 빌드를 실행하고 해당 사용자의 서명 인증서에 액세스해야 합니다:
 

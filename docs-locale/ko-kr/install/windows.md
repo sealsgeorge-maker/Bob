@@ -29,7 +29,7 @@ Windows에서 GitLab 러너를 설치하고 실행하려면 다음이 필요합�
 1. GitLab 러너를 서비스로 설치하고 시작합니다. 기본 제공 시스템 계정(권장) 또는 사용자 계정을 사용하여 서비스를 실행할 수 있습니다.
 
    > [!note]
-Windows 서비스는 대화형 데스크톱 세션을 제공하지 않습니다. GUI 또는 데스크톱 자동화 테스트를 실행하려면 [GUI 테스트 및 대화형 데스크톱 세션](#gui-tests-and-interactive-desktop-sessions)을 참조하세요.
+   > Windows 서비스는 대화형 데스크톱 세션을 제공하지 않습니다. GUI 또는 데스크톱 자동화 테스트를 실행하려면 [GUI 테스트 및 대화형 데스크톱 세션](#gui-tests-and-interactive-desktop-sessions)을 참조하세요.
 
    **Run service using Built-in System Account** (1단계에서 생성된 예제 디렉터리 아래, `C:\GitLab-Runner`)
 

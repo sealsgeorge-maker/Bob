@@ -211,7 +211,7 @@ docker run --rm -v /srv/gitlab-runner/config:/etc/gitlab-runner gitlab/gitlab-ru
 ## 러너 등록 토큰으로 등록(더 이상 사용되지 않음) {#register-with-a-runner-registration-token-deprecated}
 
 > [!warning]
-러너 등록 토큰 및 여러 러너 구성 인수는 [더 이상 사용되지 않습니다](https://gitlab.com/gitlab-org/gitlab/-/issues/380872). GitLab 20.0에서 제거하도록 예정되어 있습니다. 대신 러너 인증 토큰을 사용합니다. 자세한 내용은 [새로운 러너 등록 워크플로우로 마이그레이션](https://docs.gitlab.com/ci/runners/new_creation_workflow/)을 참조하세요.
+> 러너 등록 토큰 및 여러 러너 구성 인수는 [더 이상 사용되지 않습니다](https://gitlab.com/gitlab-org/gitlab/-/issues/380872). GitLab 20.0에서 제거하도록 예정되어 있습니다. 대신 러너 인증 토큰을 사용합니다. 자세한 내용은 [새로운 러너 등록 워크플로우로 마이그레이션](https://docs.gitlab.com/ci/runners/new_creation_workflow/)을 참조하세요.
 
 전제 조건:
 
@@ -445,7 +445,7 @@ docker run --rm -v /srv/gitlab-runner/config:/etc/gitlab-runner gitlab/gitlab-ru
 - Kubernetes를 위한 실행기 볼륨에 사용할 수 없는 명령줄 옵션입니다.
 
 > [!warning]
-구성 템플릿은 단일 [`[[runners]]`](../configuration/advanced-configuration.md#the-runners-section) 섹션만 지원하며 전역 옵션을 지원하지 않습니다.
+> 구성 템플릿은 단일 [`[[runners]]`](../configuration/advanced-configuration.md#the-runners-section) 섹션만 지원하며 전역 옵션을 지원하지 않습니다.
 
 러너를 등록하려면:
 
@@ -634,7 +634,7 @@ Docker 컨테이너로 러너를 등록한 후:
 - 컨테이너는 구성 볼륨을 사용하여 러너를 로드합니다.
 
 > [!note]
-`gitlab-runner restart`가 Docker 컨테이너에서 실행되면 GitLab Runner는 기존 프로세스를 다시 시작하는 대신 새 프로세스를 시작합니다. 구성 변경 사항을 적용하려면 대신 Docker 컨테이너를 다시 시작합니다.
+> `gitlab-runner restart`가 Docker 컨테이너에서 실행되면 GitLab Runner는 기존 프로세스를 다시 시작하는 대신 새 프로세스를 시작합니다. 구성 변경 사항을 적용하려면 대신 Docker 컨테이너를 다시 시작합니다.
 
 ## 문제 해결 {#troubleshooting}
 

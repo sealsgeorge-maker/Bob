@@ -18,7 +18,7 @@ title: 에이전트를 사용하여 GitLab 러너 설치
 이 [GitOps workflow](https://docs.gitlab.com/user/clusters/agent/gitops/)를 사용하면 리포지토리에 GitLab 러너 구성 파일이 포함되어 있으며 클러스터가 자동으로 업데이트됩니다.
 
 > [!warning]
-암호화되지 않은 GitLab 러너 시크릿을 `runner-manifest.yaml`에 추가하면 리포지토리 파일에서 시크릿이 노출될 수 있습니다. GitOps 워크플로우에서 Kubernetes 시크릿을 안전하게 관리하려면 [Sealed Secrets](https://fluxcd.io/flux/guides/sealed-secrets/) 또는 [SOPS](https://fluxcd.io/flux/guides/mozilla-sops/)를 사용하세요.
+> 암호화되지 않은 GitLab 러너 시크릿을 `runner-manifest.yaml`에 추가하면 리포지토리 파일에서 시크릿이 노출될 수 있습니다. GitOps 워크플로우에서 Kubernetes 시크릿을 안전하게 관리하려면 [Sealed Secrets](https://fluxcd.io/flux/guides/sealed-secrets/) 또는 [SOPS](https://fluxcd.io/flux/guides/mozilla-sops/)를 사용하세요.
 
 1. [GitLab Runner](https://gitlab.com/gitlab-org/charts/gitlab-runner/blob/main/values.yaml)의 Helm 차트 값을 검토하세요.
 1. `runner-chart-values.yaml` 파일을 생성합니다. 예를 들어:

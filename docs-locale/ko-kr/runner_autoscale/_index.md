@@ -31,7 +31,7 @@ GitLab 러너 자동 크기 조정을 사용하려면 러너 관리자를 구성
 1. 클라우드 제공자 자격 증명을 러너 관리자 호스트 머신에 추가합니다.
 
 > [!note]
-러너 관리자를 컨테이너에서 호스팅할 수 있습니다. [GitLab이 호스팅하는 러너](https://docs.gitlab.com/ci/runners/)의 경우 러너 관리자가 가상 머신 인스턴스에서 호스팅됩니다.
+> 러너 관리자를 컨테이너에서 호스팅할 수 있습니다. [GitLab이 호스팅하는 러너](https://docs.gitlab.com/ci/runners/)의 경우 러너 관리자가 가상 머신 인스턴스에서 호스팅됩니다.
 
 ### GitLab 러너 Docker 머신 자동 크기 조정을 위한 자격 증명 구성 예제 {#example-credentials-configuration-for-gitlab-runner-docker-machine-autoscaling}
 
@@ -57,7 +57,7 @@ GitLab 러너 자동 크기 조정을 사용하려면 러너 관리자를 구성
 ```
 
 > [!note]
-자격 증명 파일은 선택 사항입니다. AWS 환경의 러너 관리자에 대해 [AWS Identity and Access Management](https://docs.aws.amazon.com/IAM/latest/UserGuide/id_roles_use_switch-role-ec2_instance-profiles.html)(IAM) 인스턴스 프로필을 사용할 수 있습니다. AWS에서 러너 관리자를 호스팅하고 싶지 않으면 자격 증명 파일을 사용할 수 있습니다.
+> 자격 증명 파일은 선택 사항입니다. AWS 환경의 러너 관리자에 대해 [AWS Identity and Access Management](https://docs.aws.amazon.com/IAM/latest/UserGuide/id_roles_use_switch-role-ec2_instance-profiles.html)(IAM) 인스턴스 프로필을 사용할 수 있습니다. AWS에서 러너 관리자를 호스팅하고 싶지 않으면 자격 증명 파일을 사용할 수 있습니다.
 
 ## 장애 허용 설계 구현 {#implement-a-fault-tolerant-design}
 
@@ -76,4 +76,4 @@ GitLab 러너 자동 크기 조정을 사용하려면 러너 관리자를 구성
 - [Docker Machine Executor](../executors/docker_machine.md)
 
 > [!note]
-Docker 머신 오토스케일러를 대체하는 기술을 포함하므로 Instance와 Docker 자동 크기 조정 실행기를 사용해야 합니다.
+> Docker 머신 오토스케일러를 대체하는 기술을 포함하므로 Instance와 Docker 자동 크기 조정 실행기를 사용해야 합니다.

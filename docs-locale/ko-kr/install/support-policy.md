@@ -47,7 +47,7 @@ GitLab은 공식적으로 Microsoft Windows 운영 체제의 LTS 버전을 지�
 이 지원 정책은 저희가 배포하는 [Windows binaries](windows.md#installation) 및 [Docker 실행기](../executors/docker.md#supported-windows-versions)에 적용됩니다.
 
 > [!note]
-Docker 실행기는 Windows 컨테이너에 대해 엄격한 버전 요구 사항이 있습니다. 컨테이너가 호스트 OS의 버전과 일치해야 하기 때문입니다. 자세한 내용은 [지원되는 Windows 컨테이너 목록](../executors/docker.md#supported-windows-versions)을 참조하세요.
+> Docker 실행기는 Windows 컨테이너에 대해 엄격한 버전 요구 사항이 있습니다. 컨테이너가 호스트 OS의 버전과 일치해야 하기 때문입니다. 자세한 내용은 [지원되는 Windows 컨테이너 목록](../executors/docker.md#supported-windows-versions)을 참조하세요.
 
 유일한 정보 출처로 저희는 <https://learn.microsoft.com/en-us/lifecycle/products/>를 사용하며, 여기에는 릴리스, 주류 및 연장 지원 날짜가 명시되어 있습니다.
 

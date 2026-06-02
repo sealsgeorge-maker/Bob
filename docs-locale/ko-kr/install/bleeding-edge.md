@@ -14,7 +14,7 @@ title: GitLab 러너 블리딩 엣지 릴리스
 {{< /details >}}
 
 > [!warning]
-이 GitLab 러너 릴리스는 최신 버전이며 `main` 브랜치에서 직접 빌드되었으며 테스트되지 않았을 수 있습니다. 자신의 위험으로 사용하세요.
+> 이 GitLab 러너 릴리스는 최신 버전이며 `main` 브랜치에서 직접 빌드되었으며 테스트되지 않았을 수 있습니다. 자신의 위험으로 사용하세요.
 
 ## 독립 실행형 바이너리 다운로드 {#download-the-standalone-binaries}
 
