@@ -275,8 +275,6 @@ func testKubernetesBuildPassingEnvsMultistep(t *testing.T, featureFlagName strin
 		})
 		build.Runner.RunnerSettings.Shell = shell
 
-		withDevHelperImage(t, build, "")
-
 		buildtest.RunBuildWithPassingEnvsMultistep(
 			t,
 			build.Runner,
@@ -490,7 +488,6 @@ func testKubernetesDisableUmask(t *testing.T, featureFlagName string, featureFla
 				RunAsUser:  &tc.runAsUser,
 				RunAsGroup: &tc.runAsGroup,
 			}
-			build.Runner.Kubernetes.HelperImage = "registry.gitlab.com/gitlab-org/gitlab-runner/gitlab-runner-helper:x86_64-latest"
 
 			buildtest.SetBuildFeatureFlag(build, featureFlagName, featureFlagValue)
 			buildtest.SetBuildFeatureFlag(build, "FF_DISABLE_UMASK_FOR_KUBERNETES_EXECUTOR", tc.disableUmask)
@@ -513,7 +510,6 @@ func testKubernetesNoAdditionalNewLines(t *testing.T, featureFlagName string, fe
 
 	build.Runner.RunnerSettings.Shell = "bash"
 	build.Job.Image.Name = common.TestAlpineImage
-	build.Runner.Kubernetes.HelperImage = "registry.gitlab.com/gitlab-org/gitlab-runner/gitlab-runner-helper:x86_64-latest"
 
 	buildtest.SetBuildFeatureFlag(build, featureFlagName, featureFlagValue)
 
@@ -2204,7 +2200,6 @@ func testKubernetesClusterWarningEvent(t *testing.T, featureFlagName string, fea
 			build.Runner.Kubernetes.Image = tc.image
 			build.Runner.Kubernetes.PrintPodWarningEvents = &tc.retrieveWarning
 			buildtest.SetBuildFeatureFlag(build, featureFlagName, featureFlagValue)
-			build.Runner.Kubernetes.HelperImage = "registry.gitlab.com/gitlab-org/gitlab-runner/gitlab-runner-helper:x86_64-latest"
 
 			out, err := buildtest.RunBuildReturningOutput(t, build)
 			tc.verifyFn(t, out, err)
@@ -2748,7 +2743,13 @@ func getTestBuildWithImage(t *testing.T, image string, getJobResponse func() (sp
 }
 
 func getTestBuild(t *testing.T, getJobResponse func() (spec.Job, error)) *common.Build {
-	return getTestBuildWithImage(t, common.TestAlpineImage, getJobResponse)
+	build := getTestBuildWithImage(t, common.TestAlpineImage, getJobResponse)
+	// Pin every matrix variant to the dev helper from the current pipeline so
+	// the image contains the `steps` subcommand required by FF_CONCRETE runs.
+	// Local runs without CI_PROJECT_DIR fall through to the default helper;
+	// CI_RUNNER_TEST_HELPER_IMAGE overrides everything for ad-hoc cases.
+	withDevHelperImage(t, build, "")
+	return build
 }
 
 func getTestBuildWithServices(
@@ -4059,7 +4060,6 @@ func TestKubernetesScriptsBaseDir(t *testing.T) {
 			build.Runner.RunnerSettings.Shell = tc.shell
 			build.Runner.RunnerSettings.Kubernetes.ScriptsBaseDir = tc.baseDir
 			build.Job.Image.Name = tc.image
-			build.Runner.Kubernetes.HelperImage = "registry.gitlab.com/gitlab-org/gitlab-runner/gitlab-runner-helper:x86_64-latest"
 
 			var buf bytes.Buffer
 			err := build.Run(&common.Config{}, &common.Trace{Writer: &buf})
@@ -4123,7 +4123,6 @@ func TestKubernetesLogsBaseDir(t *testing.T) {
 			build.Runner.RunnerSettings.Shell = tc.shell
 			build.Runner.RunnerSettings.Kubernetes.LogsBaseDir = tc.baseDir
 			build.Job.Image.Name = tc.image
-			build.Runner.Kubernetes.HelperImage = "registry.gitlab.com/gitlab-org/gitlab-runner/gitlab-runner-helper:x86_64-latest"
 
 			var buf bytes.Buffer
 			err := build.Run(&common.Config{}, &common.Trace{Writer: &buf})
@@ -4178,7 +4177,6 @@ func testJobAgainstServiceContainerBehaviour(t *testing.T, featureFlagName strin
 			buildtest.SetBuildFeatureFlag(build, featureFlagName, featureFlagValue)
 			build.Job.Image.Name = common.TestAlpineImage
 			build.Job.Services = append(build.Job.Services, tc.services...)
-			build.Runner.Kubernetes.HelperImage = "registry.gitlab.com/gitlab-org/gitlab-runner/gitlab-runner-helper:x86_64-latest"
 
 			err := build.Run(&common.Config{}, &common.Trace{Writer: os.Stdout})
 			tc.verifyFn(t, err)
@@ -4329,7 +4327,6 @@ allocate_memory
 
 			buildtest.SetBuildFeatureFlag(build, featureflags.UseLegacyKubernetesExecutionStrategy, false)
 			build.Job.Image.Name = common.TestAlpineImage
-			build.Runner.Kubernetes.HelperImage = "registry.gitlab.com/gitlab-org/gitlab-runner/gitlab-runner-helper:x86_64-latest"
 			build.Runner.Kubernetes.MemoryLimit = tc.memoryLimit
 			build.Runner.Kubernetes.MemoryRequest = tc.memoryLimit
 
@@ -4342,8 +4339,16 @@ allocate_memory
 
 // withDevHelperImage reads the artifacts from the "(development|bleeding|stable) docker images" job, extracts the
 // helper image ref from there, and sets it as the build's helper image.
+//
+// Honours CI_RUNNER_TEST_HELPER_IMAGE as a direct override (ad-hoc local runs,
+// CI debugging). When the override is set, the artifact lookup is skipped.
 func withDevHelperImage(t *testing.T, build *common.Build, imageRefRE string) {
 	t.Helper()
+
+	if img := os.Getenv("CI_RUNNER_TEST_HELPER_IMAGE"); img != "" {
+		build.Runner.Kubernetes.HelperImage = img
+		return
+	}
 
 	const (
 		artifactType    = "Docker image"
