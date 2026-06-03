@@ -275,8 +275,6 @@ func testKubernetesBuildPassingEnvsMultistep(t *testing.T, featureFlagName strin
 		})
 		build.Runner.RunnerSettings.Shell = shell
 
-		withDevHelperImage(t, build, "")
-
 		buildtest.RunBuildWithPassingEnvsMultistep(
 			t,
 			build.Runner,
@@ -490,7 +488,6 @@ func testKubernetesDisableUmask(t *testing.T, featureFlagName string, featureFla
 				RunAsUser:  &tc.runAsUser,
 				RunAsGroup: &tc.runAsGroup,
 			}
-			build.Runner.Kubernetes.HelperImage = "registry.gitlab.com/gitlab-org/gitlab-runner/gitlab-runner-helper:x86_64-latest"
 
 			buildtest.SetBuildFeatureFlag(build, featureFlagName, featureFlagValue)
 			buildtest.SetBuildFeatureFlag(build, "FF_DISABLE_UMASK_FOR_KUBERNETES_EXECUTOR", tc.disableUmask)
@@ -513,7 +510,6 @@ func testKubernetesNoAdditionalNewLines(t *testing.T, featureFlagName string, fe
 
 	build.Runner.RunnerSettings.Shell = "bash"
 	build.Job.Image.Name = common.TestAlpineImage
-	build.Runner.Kubernetes.HelperImage = "registry.gitlab.com/gitlab-org/gitlab-runner/gitlab-runner-helper:x86_64-latest"
 
 	buildtest.SetBuildFeatureFlag(build, featureFlagName, featureFlagValue)
 
@@ -966,12 +962,14 @@ My nested nested here-string
 		t.Run(tn, func(t *testing.T) {
 			t.Parallel()
 
-			build := getTestBuild(t, func() (spec.Job, error) {
-				return common.GetRemoteBuildResponse("echo \"Hello World\"")
-			})
+			build := getTestBuild(t,
+				func() (spec.Job, error) {
+					return common.GetRemoteBuildResponse("echo \"Hello World\"")
+				},
+				withShell(tc.shell),
+				withImage(tc.image),
+			)
 
-			build.Runner.RunnerSettings.Shell = tc.shell
-			build.Job.Image.Name = tc.image
 			build.Job.Steps[0].Script = append(
 				build.Job.Steps[0].Script,
 				tc.getScript()...,
@@ -1168,7 +1166,14 @@ func testKubernetesBuildFailFeatureFlag(t *testing.T, featureFlagName string, fe
 	require.Error(t, err, "error")
 	var buildError *common.BuildError
 	require.ErrorAs(t, err, &buildError)
-	assert.Contains(t, err.Error(), "command terminated with exit code 1")
+	// attach/legacy mode surfaces the kubelet's exec framing
+	// ("command terminated with exit code N"); Concrete mode wraps
+	// the failure via step-runner ("exec: step script:exit code N").
+	// Both are valid representations of the same exit-1 outcome.
+	assert.Regexp(t,
+		`command terminated with exit code 1|exec: step script:exit code 1`,
+		err.Error(),
+	)
 	assert.Equal(t, 1, buildError.ExitCode)
 }
 
@@ -2204,7 +2209,6 @@ func testKubernetesClusterWarningEvent(t *testing.T, featureFlagName string, fea
 			build.Runner.Kubernetes.Image = tc.image
 			build.Runner.Kubernetes.PrintPodWarningEvents = &tc.retrieveWarning
 			buildtest.SetBuildFeatureFlag(build, featureFlagName, featureFlagValue)
-			build.Runner.Kubernetes.HelperImage = "registry.gitlab.com/gitlab-org/gitlab-runner/gitlab-runner-helper:x86_64-latest"
 
 			out, err := buildtest.RunBuildReturningOutput(t, build)
 			tc.verifyFn(t, out, err)
@@ -2677,17 +2681,15 @@ func testKubernetesContainerHookFeatureFlag(t *testing.T, featureFlagName string
 		t.Run(tn, func(t *testing.T) {
 			t.Parallel()
 
-			build := getTestBuild(t, common.GetRemoteSuccessfulBuild)
+			// withShell needs to fire before withDevHelperImage (inside
+			// getTestBuild) so pwsh sub-cases pick the -pwsh helper artifact.
+			build := getTestBuild(t, common.GetRemoteSuccessfulBuild, withShell(tt.shell))
 			buildtest.SetBuildFeatureFlag(build, featureFlagName, featureFlagValue)
 			build.Image.Name = common.TestAlpineImage
 			build.Runner.RunnerSettings.Kubernetes.ContainerLifecycle = tt.lifecycleCfg
 
 			if tt.image != "" {
 				build.Image.Name = tt.image
-			}
-
-			if tt.shell != "" {
-				build.Runner.Shell = tt.shell
 			}
 
 			if tt.steps != nil {
@@ -2747,8 +2749,46 @@ func getTestBuildWithImage(t *testing.T, image string, getJobResponse func() (sp
 	}
 }
 
-func getTestBuild(t *testing.T, getJobResponse func() (spec.Job, error)) *common.Build {
-	return getTestBuildWithImage(t, common.TestAlpineImage, getJobResponse)
+// testBuildOpt mutates a *common.Build inside getTestBuild before the
+// helper-image policy fires. Use these to declare shell, image, or other
+// build-level configuration that influences helper-image artifact selection.
+type testBuildOpt func(*common.Build)
+
+// withShell sets Runner.RunnerSettings.Shell. Required for pwsh sub-cases
+// so withDevHelperImage picks the pwsh-flavored helper artifact instead of
+// the default alpine one.
+func withShell(shell string) testBuildOpt {
+	return func(b *common.Build) {
+		b.Runner.RunnerSettings.Shell = shell
+	}
+}
+
+// withImage sets Job.Image.Name. Use alongside withShell when a sub-case
+// also needs a non-default build container image.
+func withImage(image string) testBuildOpt {
+	return func(b *common.Build) {
+		b.Job.Image.Name = image
+	}
+}
+
+func getTestBuild(t *testing.T, getJobResponse func() (spec.Job, error), opts ...testBuildOpt) *common.Build {
+	build := getTestBuildWithImage(t, common.TestAlpineImage, getJobResponse)
+	for _, opt := range opts {
+		opt(build)
+	}
+	// pwsh + FF_CONCRETE is unsupported at the helper-image layer: there
+	// is no concrete-pwsh variant in scripts/pusher/helper-images.json.
+	// Skip these sub-cases explicitly rather than letting them fail at
+	// artifact lookup time with a less obvious error.
+	if testFeatureFlag == featureflags.UseConcrete && build.Runner.Shell == shells.SNPwsh {
+		t.Skip("pwsh + FF_CONCRETE not supported: no concrete-pwsh helper image variant")
+	}
+	// Pin every matrix variant to the dev helper from the current pipeline so
+	// the image contains the `steps` subcommand required by FF_CONCRETE runs.
+	// Local runs without CI_PROJECT_DIR fall through to the default helper;
+	// CI_RUNNER_TEST_HELPER_IMAGE overrides everything for ad-hoc cases.
+	withDevHelperImage(t, build, "")
+	return build
 }
 
 func getTestBuildWithServices(
@@ -3217,10 +3257,11 @@ func TestKubernetesPwshFeatureFlag(t *testing.T) {
 		t.Run("", func(t *testing.T) {
 			t.Parallel()
 
-			build := getTestBuild(t, common.GetRemoteSuccessfulBuild)
+			build := getTestBuild(t, common.GetRemoteSuccessfulBuild,
+				withShell(shells.SNPwsh),
+				withImage(common.TestPwshImage),
+			)
 
-			build.Image.Name = common.TestPwshImage
-			build.Runner.Shell = shells.SNPwsh
 			build.Job.Steps = spec.Steps{
 				spec.Step{
 					Name:   spec.StepNameScript,
@@ -3267,10 +3308,11 @@ func TestKubernetesProcessesInBackground(t *testing.T) {
 		t.Run(tn, func(t *testing.T) {
 			t.Parallel()
 
-			build := getTestBuild(t, common.GetRemoteSuccessfulBuild)
+			build := getTestBuild(t, common.GetRemoteSuccessfulBuild,
+				withShell(tc.shell),
+				withImage(tc.image),
+			)
 
-			build.Image.Name = tc.image
-			build.Runner.Shell = tc.shell
 			build.Job.Steps = spec.Steps{
 				spec.Step{
 					Name: spec.StepNameScript,
@@ -4059,7 +4101,6 @@ func TestKubernetesScriptsBaseDir(t *testing.T) {
 			build.Runner.RunnerSettings.Shell = tc.shell
 			build.Runner.RunnerSettings.Kubernetes.ScriptsBaseDir = tc.baseDir
 			build.Job.Image.Name = tc.image
-			build.Runner.Kubernetes.HelperImage = "registry.gitlab.com/gitlab-org/gitlab-runner/gitlab-runner-helper:x86_64-latest"
 
 			var buf bytes.Buffer
 			err := build.Run(&common.Config{}, &common.Trace{Writer: &buf})
@@ -4123,7 +4164,6 @@ func TestKubernetesLogsBaseDir(t *testing.T) {
 			build.Runner.RunnerSettings.Shell = tc.shell
 			build.Runner.RunnerSettings.Kubernetes.LogsBaseDir = tc.baseDir
 			build.Job.Image.Name = tc.image
-			build.Runner.Kubernetes.HelperImage = "registry.gitlab.com/gitlab-org/gitlab-runner/gitlab-runner-helper:x86_64-latest"
 
 			var buf bytes.Buffer
 			err := build.Run(&common.Config{}, &common.Trace{Writer: &buf})
@@ -4178,7 +4218,6 @@ func testJobAgainstServiceContainerBehaviour(t *testing.T, featureFlagName strin
 			buildtest.SetBuildFeatureFlag(build, featureFlagName, featureFlagValue)
 			build.Job.Image.Name = common.TestAlpineImage
 			build.Job.Services = append(build.Job.Services, tc.services...)
-			build.Runner.Kubernetes.HelperImage = "registry.gitlab.com/gitlab-org/gitlab-runner/gitlab-runner-helper:x86_64-latest"
 
 			err := build.Run(&common.Config{}, &common.Trace{Writer: os.Stdout})
 			tc.verifyFn(t, err)
@@ -4329,7 +4368,6 @@ allocate_memory
 
 			buildtest.SetBuildFeatureFlag(build, featureflags.UseLegacyKubernetesExecutionStrategy, false)
 			build.Job.Image.Name = common.TestAlpineImage
-			build.Runner.Kubernetes.HelperImage = "registry.gitlab.com/gitlab-org/gitlab-runner/gitlab-runner-helper:x86_64-latest"
 			build.Runner.Kubernetes.MemoryLimit = tc.memoryLimit
 			build.Runner.Kubernetes.MemoryRequest = tc.memoryLimit
 
@@ -4342,8 +4380,16 @@ allocate_memory
 
 // withDevHelperImage reads the artifacts from the "(development|bleeding|stable) docker images" job, extracts the
 // helper image ref from there, and sets it as the build's helper image.
+//
+// Honours CI_RUNNER_TEST_HELPER_IMAGE as a direct override (ad-hoc local runs,
+// CI debugging). When the override is set, the artifact lookup is skipped.
 func withDevHelperImage(t *testing.T, build *common.Build, imageRefRE string) {
 	t.Helper()
+
+	if img := os.Getenv("CI_RUNNER_TEST_HELPER_IMAGE"); img != "" {
+		build.Runner.Kubernetes.HelperImage = img
+		return
+	}
 
 	const (
 		artifactType    = "Docker image"
@@ -4368,7 +4414,24 @@ func withDevHelperImage(t *testing.T, build *common.Build, imageRefRE string) {
 	}
 
 	if imageRefRE == "" {
-		imageRefRE = ":x86_64-[a-f0-9]+$"
+		// FF_CONCRETE matrix runs need the `concrete-`-prefixed helper
+		// artifact: a separate helper image flavor whose base bundles
+		// step-runner's runtime tooling (git, etc.). The alpine flavor
+		// doesn't have it, which causes "git: executable file not found"
+		// cascades when the build container runs step-runner directly.
+		prefix := "x86_64"
+		if testFeatureFlag == featureflags.UseConcrete {
+			prefix = "concrete-x86_64"
+		}
+		// Pwsh-shelled tests need the `-pwsh`-suffixed helper artifact;
+		// the default helper images don't have pwsh installed. The shell
+		// is set on the build by withShell() (a testBuildOpt) before this
+		// function runs, so we can read it here.
+		suffix := ""
+		if build.Runner.Shell == shells.SNPwsh {
+			suffix = "-pwsh"
+		}
+		imageRefRE = fmt.Sprintf(":%s-[a-f0-9]+%s$", prefix, suffix)
 	}
 
 	re, err := regexp.Compile(imageRefRE)
