@@ -162,13 +162,13 @@ var flags = []FeatureFlag{
 		DefaultValue:    false,
 		Deprecated:      true,
 		ToBeRemovedWith: "",
-		Description: "No-op. The Bash `eval` call is now always run in a subshell, which subsumes the " +
-			"protection this flag was originally added for and additionally suppresses the script-body leak " +
-			"on cancellation described in " +
+		Description: "No-op and deprecated. The Bash `eval` call runs in a subshell. This action subsumes the " +
+			"original protection and prevents the script-body leak " +
+			"on cancellation. For more information, see " +
 			"[issue 39005](https://gitlab.com/gitlab-org/gitlab-runner/-/issues/39005). " +
 			"To opt out and use the legacy pipeline invocation form (the behavior when this flag was set " +
 			"to `false`), use the new `FF_USE_LEGACY_BASH_EVAL` flag instead. " +
-			"This flag has no effect and will be removed in a future release.",
+			"This flag will be removed in a future release.",
 	},
 	{
 		Name:            UseLegacyBashEval,
@@ -176,11 +176,11 @@ var flags = []FeatureFlag{
 		Deprecated:      false,
 		ToBeRemovedWith: "",
 		Description: "When set to `true`, the Bash `eval` call uses the legacy pipeline invocation form " +
-			"(the same behavior as setting `FF_USE_NEW_BASH_EVAL_STRATEGY=false`, now deprecated). " +
-			"The default (`false`) wraps `eval` in a trapped subshell to suppress the script-body leak on " +
-			"cancellation that affects Bash versions before 4.4 and Bash 5.3 and later (see " +
-			"[issue 39005](https://gitlab.com/gitlab-org/gitlab-runner/-/issues/39005)). " +
-			"Provided as an escape hatch in case the new form causes unforeseen issues.",
+			"(the same behavior as the deprecated `FF_USE_NEW_BASH_EVAL_STRATEGY=false`). " +
+			"The default (`false`) wraps `eval` in a trapped subshell to prevent the script-body leaks on " +
+			"cancellation in Bash versions before 4.4 and Bash 5.3 and later. For more information, see " +
+			"[issue 39005](https://gitlab.com/gitlab-org/gitlab-runner/-/issues/39005). " +
+			"Use this flag if the default behavior causes issues.",
 	},
 	{
 		Name:            UsePowershellPathResolver,
