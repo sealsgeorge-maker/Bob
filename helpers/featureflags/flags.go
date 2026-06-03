@@ -59,7 +59,7 @@ const (
 	UseParallelArtifactTransfer          string = "FF_USE_PARALLEL_ARTIFACT_TRANSFER"
 	UseConcrete                          string = "FF_CONCRETE"
 	SuspendableEnvironments              string = "FF_SUSPENDABLE_ENVIRONMENTS"
-	SkipDockerKillScript                 string = "FF_SKIP_DOCKER_KILL_SCRIPT"
+	UseNativeContainerStop               string = "FF_USE_NATIVE_CONTAINER_STOP"
 )
 
 type FeatureFlag struct {
@@ -489,7 +489,7 @@ var flags = []FeatureFlag{
 		Description:  "When enabled, you can suspend or resume job environments.",
 	},
 	{
-		Name:         SkipDockerKillScript,
+		Name:         UseNativeContainerStop,
 		DefaultValue: false,
 		Deprecated:   false,
 		Description: "When enabled, the Docker executor does not exec the SIGTERM kill script into the build " +

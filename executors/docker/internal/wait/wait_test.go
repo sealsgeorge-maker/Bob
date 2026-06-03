@@ -146,7 +146,7 @@ func TestDockerWaiter_StopKillWait_CancelledContext(t *testing.T) {
 
 // TestDockerWaiter_StopKillWait_CancelledContext_NilGracefulExit verifies that
 // ContainerStop is still called when the build context is already cancelled and
-// gracefulExitFunc is nil (as when FF_SKIP_DOCKER_KILL_SCRIPT is enabled).
+// gracefulExitFunc is nil (as when FF_USE_NATIVE_CONTAINER_STOP is enabled).
 // This is the path where PID 1 receives SIGTERM solely via ContainerStop.
 func TestDockerWaiter_StopKillWait_CancelledContext_NilGracefulExit(t *testing.T) {
 	mClient := docker.NewMockClient(t)
@@ -186,7 +186,7 @@ func TestDockerWaiter_StopKillWait_CancelledContext_NilGracefulExit(t *testing.T
 
 // TestDockerWaiter_StopKillWait_GracefulExitFuncNotCalledWhenNil verifies that
 // when gracefulExitFunc is nil, no exec is performed in the container — only
-// ContainerStop is used. This ensures FF_SKIP_DOCKER_KILL_SCRIPT semantics:
+// ContainerStop is used. This ensures FF_USE_NATIVE_CONTAINER_STOP semantics:
 // the kill script is not run, and PID 1 receives SIGTERM via Docker's native
 // stop mechanism.
 func TestDockerWaiter_StopKillWait_GracefulExitFuncNotCalledWhenNil(t *testing.T) {
@@ -215,7 +215,7 @@ func TestDockerWaiter_StopKillWait_GracefulExitFuncNotCalledWhenNil(t *testing.T
 		bodyCh <- container.WaitResponse{StatusCode: 0}
 	}()
 
-	// Pass nil gracefulExitFunc — simulates FF_SKIP_DOCKER_KILL_SCRIPT=true.
+	// Pass nil gracefulExitFunc — simulates FF_USE_NATIVE_CONTAINER_STOP=true.
 	err := waiter.StopKillWait(t.Context(), "id", nil, nil)
 	assert.NoError(t, err)
 

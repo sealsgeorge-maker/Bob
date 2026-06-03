@@ -2437,7 +2437,7 @@ func testDockerBuildContainerGracefulShutdown(t *testing.T, useInit bool) {
 	}
 }
 
-// Test_FF_SKIP_DOCKER_KILL_SCRIPT verifies that when FF_SKIP_DOCKER_KILL_SCRIPT
+// Test_FF_USE_NATIVE_CONTAINER_STOP verifies that when FF_USE_NATIVE_CONTAINER_STOP
 // is enabled, the runner does NOT exec the SIGTERM kill script into the build
 // container. Instead, ContainerStop sends SIGTERM directly to PID 1, allowing
 // PID 1 to orchestrate its own graceful shutdown.
@@ -2449,7 +2449,7 @@ func testDockerBuildContainerGracefulShutdown(t *testing.T, useInit bool) {
 //
 // Tests cover: user cancellation, job abort, and script timeout paths,
 // each with FF_USE_INIT_WITH_DOCKER_EXECUTOR enabled and disabled.
-func Test_FF_SKIP_DOCKER_KILL_SCRIPT(t *testing.T) {
+func Test_FF_USE_NATIVE_CONTAINER_STOP(t *testing.T) {
 	test.SkipIfGitLabCIOn(t, test.OSWindows)
 	helpers.SkipIntegrationTests(t, "docker", "info")
 
@@ -2505,7 +2505,7 @@ func Test_FF_SKIP_DOCKER_KILL_SCRIPT(t *testing.T) {
 				}
 
 				build.Variables = append(build.Variables,
-					spec.Variable{Key: featureflags.SkipDockerKillScript, Value: "true"},
+					spec.Variable{Key: featureflags.UseNativeContainerStop, Value: "true"},
 				)
 				if useInit {
 					build.Variables = append(build.Variables,
