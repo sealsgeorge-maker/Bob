@@ -498,8 +498,8 @@ var flags = []FeatureFlag{
 			"PID 1 is known to handle SIGTERM and propagate shutdown to its descendants (like an init " +
 			"process that forwards signals or an application designed to coordinate its own teardown). " +
 			"When disabled (the default), the runner applies its own graceful termination mechanism," +
-            "which signals descendant processes directly. Direct signalling is necessary when the process" +
-            "tree contains shells or other processes that do not propagate SIGTERM to their children.",
+			"which signals descendant processes directly. Direct signaling is necessary when the process" +
+			"tree contains shells or other processes that do not propagate SIGTERM to their children.",
 	},
 }
 
