@@ -1,0 +1,194 @@
+package instance
+
+import (
+	"bytes"
+	"context"
+	"fmt"
+	"io"
+	"strings"
+
+	"gitlab.com/gitlab-org/gitlab-runner/common"
+	"gitlab.com/gitlab-org/gitlab-runner/common/buildlogger"
+	"gitlab.com/gitlab-org/gitlab-runner/executors"
+	"gitlab.com/gitlab-org/gitlab-runner/executors/internal/readywriter"
+	"gitlab.com/gitlab-org/gitlab-runner/steps"
+)
+
+var _ steps.Connector = (*executor)(nil)
+
+// Connect starts the step-runner on the instance and returns a dialer that
+// connects to it, mirroring the docker executor's integration in
+// executors/docker/steps.go.
+//
+// Unlike docker - where each job gets its own container filesystem and the
+// step-runner can use a fixed default socket path - the instance executor runs
+// jobs directly on a shared VM filesystem and supports CapacityPerInstance > 1
+// (multiple concurrent jobs per VM). We therefore advertise a per-job socket
+// path (keyed on the globally-unique job ID) so concurrent jobs on the same VM
+// cannot collide or cross-talk. The job ID also keeps the path short, staying
+// within the unix socket sun_path length limit (~108 bytes), which a path under
+// the build directory would risk exceeding.
+func (e *executor) Connect(ctx context.Context) (func() (io.ReadWriteCloser, error), error) {
+	// The gitlab-runner binary (which carries the `steps` subcommands) is
+	// assumed to be present on the instance image in the executor's runner
+	// command path, as documented for the instance executor. Provisioning the
+	// binary onto the instance is tracked separately.
+	runnerCommand := e.Shell().RunnerCommand
+	if runnerCommand == "" {
+		return nil, fmt.Errorf("native steps require a runner command, none configured for this executor")
+	}
+
+	// Verify the instance has a usable gitlab-runner binary before starting
+	// step-runner: error clearly when it is missing or running on an
+	// unsupported OS, and warn when its version differs from the manager's.
+	if err := e.verifyRunnerBinary(ctx, runnerCommand); err != nil {
+		return nil, err
+	}
+
+	socketPath := fmt.Sprintf("/tmp/step-runner-%d.sock", e.Build.ID)
+
+	// The connector cannot stop a remote process directly (unlike the docker
+	// executor, which stops the build container). We therefore tie step-runner's
+	// lifetime to the serve command's stdin: step-runner runs in the background
+	// while a no-op `cat` holds stdin open; when we close the stdin pipe - on
+	// connection teardown or context cancellation - `cat` reaches EOF and
+	// step-runner is signalled to stop. `rm -f` clears any socket left behind by
+	// a previous job on a reused instance, which would otherwise fail the bind.
+	// step-runner prints its ready marker to stderr. Redirect it to stdout
+	// (2>&1) so the marker lands on a single stream regardless of whether the
+	// connector separates stdout/stderr (some, e.g. the SSH stub, merge them).
+	serveCommand := fmt.Sprintf(
+		"rm -f %s; %s steps serve --socket %s 2>&1 & srv=$!; cat >/dev/null; kill $srv 2>/dev/null",
+		shellQuote(socketPath), shellQuote(runnerCommand), shellQuote(socketPath),
+	)
+	proxyCommand := fmt.Sprintf("%s steps proxy --socket %s", shellQuote(runnerCommand), shellQuote(socketPath))
+
+	stdout := e.BuildLogger.Stream(buildlogger.StreamWorkLevel, buildlogger.Stdout)
+	stderr := e.BuildLogger.Stream(buildlogger.StreamWorkLevel, buildlogger.Stderr)
+
+	// readyWriter proxies stdout through to the build log while scanning for
+	// the step-runner ready marker; readyCh receives the advertised socket path.
+	readyWriter, readyCh := readywriter.New(ctx, stdout)
+
+	// serveStdin is the serve command's stdin (the keepalive read end); closing
+	// its write end (serveStop) signals EOF and terminates step-runner (see
+	// serveCommand above).
+	serveStdin, serveStop := io.Pipe()
+
+	serveErrCh := make(chan error, 1)
+	go func() {
+		defer stdout.Close()
+		defer stderr.Close()
+
+		serveErrCh <- e.client.Run(ctx, executors.RunOptions{
+			Command: serveCommand,
+			Stdin:   serveStdin,
+			Stdout:  readyWriter,
+			Stderr:  stderr,
+		})
+	}()
+
+	// Wait until step-runner reports it is listening. There is no timeout here
+	// other than the job timeout carried by ctx: if step-runner never arrives,
+	// we wait until the job is cancelled.
+	select {
+	case socket, ok := <-readyCh:
+		if !ok {
+			_ = serveStop.Close()
+			return nil, fmt.Errorf("step-runner ready channel closed")
+		}
+		if socket == "" {
+			_ = serveStop.Close()
+			return nil, fmt.Errorf("step-runner ready message missing socket path")
+		}
+
+	case err := <-serveErrCh:
+		_ = serveStop.Close()
+		return nil, fmt.Errorf("step-runner serve exited before becoming ready: %w", err)
+
+	case <-ctx.Done():
+		_ = serveStop.Close()
+		return nil, ctx.Err()
+	}
+
+	return func() (io.ReadWriteCloser, error) {
+		conn, err := e.client.DialRun(ctx, proxyCommand)
+		if err != nil {
+			return nil, fmt.Errorf("dialing step-runner proxy: %w", err)
+		}
+		// Closing the connection (when step execution completes) also stops
+		// step-runner by closing the serve command's stdin.
+		return &serveConn{ReadWriteCloser: conn, stop: serveStop}, nil
+	}, nil
+}
+
+// serveConn wraps the proxy connection so that closing it also terminates the
+// step-runner serve process by closing its stdin pipe.
+type serveConn struct {
+	io.ReadWriteCloser
+	stop *io.PipeWriter
+}
+
+func (c *serveConn) Close() error {
+	err := c.ReadWriteCloser.Close()
+	_ = c.stop.Close()
+	return err
+}
+
+// shellQuote single-quotes a string for safe interpolation into a POSIX shell
+// command.
+func shellQuote(s string) string {
+	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
+}
+
+// verifyRunnerBinary probes the gitlab-runner binary on the instance via
+// `--version`. It errors when the binary is missing/unusable (native steps
+// cannot proceed without it) or when the instance runs an OS we don't support
+// for native steps, and warns when the instance binary's version differs from
+// the manager's (which can cause steps to behave unexpectedly).
+func (e *executor) verifyRunnerBinary(ctx context.Context, runnerCommand string) error {
+	var out bytes.Buffer
+	err := e.client.Run(ctx, executors.RunOptions{
+		Command: shellQuote(runnerCommand) + " --version",
+		Stdout:  &out,
+		Stderr:  &out,
+	})
+	if err != nil {
+		return fmt.Errorf(
+			"native steps require the gitlab-runner binary on the instance, but %q could not be run (%w); "+
+				"ensure gitlab-runner is installed on the instance image and available in PATH",
+			runnerCommand, err,
+		)
+	}
+
+	version, osArch := parseRunnerVersion(out.String())
+
+	if os, _, ok := strings.Cut(osArch, "/"); ok && strings.EqualFold(os, "windows") {
+		return fmt.Errorf("native steps are not supported on windows instances")
+	}
+
+	if version != "" && version != common.AppVersion.Version {
+		e.BuildLogger.Warningln(fmt.Sprintf(
+			"The gitlab-runner version on the instance (%s) differs from the manager version (%s); "+
+				"native steps may behave unexpectedly. Align the instance image with the manager version.",
+			version, common.AppVersion.Version,
+		))
+	}
+
+	return nil
+}
+
+// parseRunnerVersion extracts the version and os/arch from `gitlab-runner
+// --version` output (see common.AppVersionInfo.Extended). Either value may be
+// empty if not found.
+func parseRunnerVersion(output string) (version, osArch string) {
+	for _, line := range strings.Split(output, "\n") {
+		if v, ok := strings.CutPrefix(line, "Version:"); ok {
+			version = strings.TrimSpace(v)
+		}
+		if v, ok := strings.CutPrefix(line, "OS/Arch:"); ok {
+			osArch = strings.TrimSpace(v)
+		}
+	}
+	return version, osArch
+}
