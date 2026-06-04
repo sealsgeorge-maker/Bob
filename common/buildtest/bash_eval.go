@@ -22,7 +22,7 @@ import (
 //     semantics the pipeline provided (deterministic, runs on any bash).
 //   - RunBuildWithScriptBodyLeakOnCancel proves a cancellation does not dump
 //     the script body to the log. The leak is bash-version-specific runtime
-//     behaviour, so this only has teeth on an executor pinned to an affected
+//     behavior, so this only has teeth on an executor pinned to an affected
 //     bash (>= 5.3 or < 4.4) — see the docker executor's bash:5.3 wiring.
 
 // RunBuildWithStdinClosed verifies two properties of the generated bash script:
@@ -40,11 +40,11 @@ import (
 // Asserted for both the default form and FF_USE_LEGACY_BASH_EVAL=true so the two
 // forms are proven to have identical stdin semantics.
 //
-// The behaviour is bash-specific — PowerShell builds a differently structured
+// The behavior is bash-specific — PowerShell builds a differently structured
 // script with no eval pipeline — so the check is skipped for non-bash shells.
 func RunBuildWithStdinClosed(t *testing.T, config *common.RunnerConfig, setup BuildSetupFn) {
 	if config.Shell != "" && config.Shell != "bash" {
-		t.Skipf("stdin-closed behaviour is bash-specific; skipping shell %q", config.Shell)
+		t.Skipf("stdin-closed behavior is bash-specific; skipping shell %q", config.Shell)
 		return
 	}
 
@@ -88,7 +88,7 @@ func RunBuildWithStdinClosed(t *testing.T, config *common.RunnerConfig, setup Bu
 // the default (fixed) form is asserted — FF_USE_LEGACY_BASH_EVAL is the known
 // vulnerable escape hatch and is intentionally not exercised here.
 //
-// The behaviour is bash-specific, so the check is skipped for non-bash shells.
+// The behavior is bash-specific, so the check is skipped for non-bash shells.
 func RunBuildWithScriptBodyLeakOnCancel(t *testing.T, config *common.RunnerConfig, setup BuildSetupFn) {
 	if config.Shell != "" && config.Shell != "bash" {
 		t.Skipf("script-body leak is bash-specific; skipping shell %q", config.Shell)
