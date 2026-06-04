@@ -59,20 +59,27 @@ func runHandler(version string, serve func(ctx context.Context, opts executors.R
 
 func TestConnect(t *testing.T) {
 	const jobID int64 = 42
-	wantSocket := fmt.Sprintf("/tmp/step-runner-%d.sock", jobID)
+	wantDir := fmt.Sprintf("/tmp/step-runner-%d", jobID)
+	wantSocket := wantDir + "/step-runner.sock"
 
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 
 	client := executors.NewMockClient(t)
 
+	// serveDone closes when the serve command's Run returns, letting us assert
+	// that closing the connection actually terminates step-runner.
+	serveDone := make(chan struct{})
 	var serveCommand string
 	client.EXPECT().Run(mock.Anything, mock.Anything).RunAndReturn(
 		runHandler(common.AppVersion.Version, func(ctx context.Context, opts executors.RunOptions) error {
 			serveCommand = opts.Command
 			fmt.Fprintf(opts.Stdout, "step-runner is listening on socket %s\n", wantSocket)
-			<-ctx.Done()
-			return ctx.Err()
+			// Emulate the remote `cat` keepalive: block until stdin reaches EOF
+			// (the write end is closed) or the context is cancelled.
+			defer close(serveDone)
+			_, _ = io.Copy(io.Discard, opts.Stdin)
+			return nil
 		}),
 	)
 
@@ -80,9 +87,9 @@ func TestConnect(t *testing.T) {
 	require.NoError(t, err)
 	require.NotNil(t, dial)
 
-	// serve runs step-runner in the background tied to a stdin keepalive, after
-	// clearing any stale socket.
-	assert.Contains(t, serveCommand, "rm -f '"+wantSocket+"'")
+	// serve creates a private socket directory and runs step-runner in the
+	// background tied to a stdin keepalive.
+	assert.Contains(t, serveCommand, "mkdir -m 700 '"+wantDir+"'")
 	assert.Contains(t, serveCommand, "steps serve --socket '"+wantSocket+"'")
 
 	serverConn, clientConn := net.Pipe()
@@ -100,8 +107,14 @@ func TestConnect(t *testing.T) {
 	require.NoError(t, err)
 	assert.Contains(t, proxyCommand, "steps proxy --socket '"+wantSocket+"'")
 
-	// Closing the returned connection terminates step-runner via its stdin pipe.
+	// Closing the returned connection must terminate step-runner by closing the
+	// serve command's stdin (EOF), so the serve Run returns.
 	require.NoError(t, conn.Close())
+	select {
+	case <-serveDone:
+	case <-time.After(5 * time.Second):
+		t.Fatal("closing the connection did not terminate step-runner")
+	}
 }
 
 func TestConnect_serveExitsBeforeReady(t *testing.T) {
@@ -204,6 +217,63 @@ func TestConnect_contextCancelledBeforeReady(t *testing.T) {
 	}
 }
 
+func TestConnect_dialError(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+
+	client := executors.NewMockClient(t)
+	client.EXPECT().Run(mock.Anything, mock.Anything).RunAndReturn(
+		runHandler(common.AppVersion.Version, func(ctx context.Context, opts executors.RunOptions) error {
+			fmt.Fprintf(opts.Stdout, "step-runner is listening on socket /tmp/x.sock\n")
+			<-ctx.Done()
+			return ctx.Err()
+		}),
+	)
+	client.EXPECT().DialRun(mock.Anything, mock.Anything).
+		Return(nil, fmt.Errorf("dial failed")).Once()
+
+	dial, err := newTestStepsExecutor(1, client).Connect(ctx)
+	require.NoError(t, err)
+
+	conn, err := dial()
+	assert.Nil(t, conn)
+	require.Error(t, err)
+	assert.ErrorContains(t, err, "dialing step-runner proxy")
+	assert.ErrorContains(t, err, "dial failed")
+}
+
+type errCloser struct {
+	io.ReadWriteCloser
+	err error
+}
+
+func (c errCloser) Close() error { return c.err }
+
+func TestServeConn_ClosePropagatesErrorAndStopsServe(t *testing.T) {
+	stopR, stopW := io.Pipe()
+	sentinel := fmt.Errorf("close failed")
+	c := &serveConn{ReadWriteCloser: errCloser{err: sentinel}, stop: stopW}
+
+	require.ErrorIs(t, c.Close(), sentinel)
+
+	// stop pipe must have been closed (serve stdin EOF), so a read returns EOF.
+	_, err := stopR.Read(make([]byte, 1))
+	assert.ErrorIs(t, err, io.EOF)
+}
+
+func TestShellQuote(t *testing.T) {
+	tests := map[string]string{
+		"":                  "''",
+		"gitlab-runner":     "'gitlab-runner'",
+		"/tmp/my runner/gr": "'/tmp/my runner/gr'",
+		"it's":              `'it'\''s'`,
+		"a'b'c":             `'a'\''b'\''c'`,
+	}
+	for in, want := range tests {
+		assert.Equalf(t, want, shellQuote(in), "shellQuote(%q)", in)
+	}
+}
+
 func TestParseRunnerVersion(t *testing.T) {
 	tests := map[string]struct {
 		output      string
@@ -218,6 +288,18 @@ func TestParseRunnerVersion(t *testing.T) {
 		"version only": {
 			output:      "Version:      1.2.3\n",
 			wantVersion: "1.2.3",
+		},
+		"os/arch only": {
+			output:     "OS/Arch:      windows/amd64\n",
+			wantOSArch: "windows/amd64",
+		},
+		"no space after prefix": {
+			output:      "Version:1.2.3\n",
+			wantVersion: "1.2.3",
+		},
+		"duplicate version lines, last wins": {
+			output:      "Version:      1.0.0\nVersion:      2.0.0\n",
+			wantVersion: "2.0.0",
 		},
 		"empty": {},
 	}

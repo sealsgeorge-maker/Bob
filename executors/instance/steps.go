@@ -45,21 +45,29 @@ func (e *executor) Connect(ctx context.Context) (func() (io.ReadWriteCloser, err
 		return nil, err
 	}
 
-	socketPath := fmt.Sprintf("/tmp/step-runner-%d.sock", e.Build.ID)
+	// The socket lives in a private per-job directory created with mode 0700 so
+	// that, on a shared instance (capacity_per_instance > 1) or a host with
+	// other OS users, another user cannot reach or pre-create the socket. The
+	// per-job name (keyed on the globally-unique job ID) keeps the path short,
+	// staying within the unix socket sun_path length limit.
+	socketDir := fmt.Sprintf("/tmp/step-runner-%d", e.Build.ID)
+	socketPath := socketDir + "/step-runner.sock"
 
 	// The connector cannot stop a remote process directly (unlike the docker
 	// executor, which stops the build container). We therefore tie step-runner's
 	// lifetime to the serve command's stdin: step-runner runs in the background
 	// while a no-op `cat` holds stdin open; when we close the stdin pipe - on
 	// connection teardown or context cancellation - `cat` reaches EOF and
-	// step-runner is signalled to stop. `rm -f` clears any socket left behind by
-	// a previous job on a reused instance, which would otherwise fail the bind.
-	// step-runner prints its ready marker to stderr. Redirect it to stdout
+	// step-runner is signalled to stop. The directory is (re)created fresh so a
+	// stale socket from a previous job on a reused instance cannot fail the
+	// bind, and removed on exit. If the directory cannot be created we exit
+	// rather than block on `cat`, so the failure surfaces instead of hanging.
+	// step-runner prints its ready marker to stderr; redirect it to stdout
 	// (2>&1) so the marker lands on a single stream regardless of whether the
 	// connector separates stdout/stderr (some, e.g. the SSH stub, merge them).
 	serveCommand := fmt.Sprintf(
-		"rm -f %s; %s steps serve --socket %s 2>&1 & srv=$!; cat >/dev/null; kill $srv 2>/dev/null",
-		shellQuote(socketPath), shellQuote(runnerCommand), shellQuote(socketPath),
+		"rm -rf %[1]s; mkdir -m 700 %[1]s || exit 1; %[2]s steps serve --socket %[3]s 2>&1 & srv=$!; cat >/dev/null; kill $srv 2>/dev/null; rm -rf %[1]s",
+		shellQuote(socketDir), shellQuote(runnerCommand), shellQuote(socketPath),
 	)
 	proxyCommand := fmt.Sprintf("%s steps proxy --socket %s", shellQuote(runnerCommand), shellQuote(socketPath))
 
@@ -74,6 +82,16 @@ func (e *executor) Connect(ctx context.Context) (func() (io.ReadWriteCloser, err
 	// its write end (serveStop) signals EOF and terminates step-runner (see
 	// serveCommand above).
 	serveStdin, serveStop := io.Pipe()
+
+	// Guarantee step-runner is reaped even if the returned dialer is never
+	// invoked - e.g. the caller fails to initialise the steps client between a
+	// successful Connect and the first dial. Without this, the serve goroutine
+	// would block until the job context is cancelled, leaving step-runner and an
+	// SSH session lingering on a reused instance.
+	go func() {
+		<-ctx.Done()
+		_ = serveStop.Close()
+	}()
 
 	serveErrCh := make(chan error, 1)
 	go func() {
