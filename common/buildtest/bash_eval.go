@@ -45,7 +45,6 @@ import (
 func RunBuildWithStdinClosed(t *testing.T, config *common.RunnerConfig, setup BuildSetupFn) {
 	if config.Shell != "" && config.Shell != "bash" {
 		t.Skipf("stdin-closed behavior is bash-specific; skipping shell %q", config.Shell)
-		return
 	}
 
 	WithEachFeatureFlag(t, func(t *testing.T, ffSetup BuildSetupFn) {
@@ -53,7 +52,13 @@ func RunBuildWithStdinClosed(t *testing.T, config *common.RunnerConfig, setup Bu
 			// `read -t 5` returns non-zero on EOF immediately; on a live stdin it
 			// would consume a line (the script-delivery stream) or block. Guarded
 			// by `if` so `set -o errexit` is not tripped by the non-zero return.
-			`if IFS= read -r -t 5 leaked; then echo "STDIN_LEAK:[$leaked]"; else echo "stdin-eof-ok"; fi`,
+			//
+			// The sentinel is written with shell string concatenation
+			// ("STDIN""_LEAK:") so the runner's command echo — which prints the
+			// literal script source — shows `STDIN""_LEAK:`, while only an
+			// actually-executed leak prints the joined `STDIN_LEAK:`. The
+			// assertion below therefore matches a genuine leak, not the echo.
+			`if IFS= read -r -t 5 leaked; then echo "STDIN""_LEAK:[$leaked]"; else echo "stdin-eof-ok"; fi`,
 			`echo done-marker`,
 		)
 
@@ -67,7 +72,7 @@ func RunBuildWithStdinClosed(t *testing.T, config *common.RunnerConfig, setup Bu
 		require.NoError(t, err, "job must complete (delivery works, no hang)")
 		assert.Contains(t, out, "stdin-eof-ok", "user script must see EOF on stdin")
 		assert.Contains(t, out, "done-marker", "script must run to completion")
-		assert.NotContains(t, out, "STDIN_LEAK:", "user script must not read past its body")
+		assert.NotContains(t, out, "STDIN_LEAK:[", "user script must not read past its body")
 	}, featureflags.UseLegacyBashEval)
 }
 
@@ -92,7 +97,6 @@ func RunBuildWithStdinClosed(t *testing.T, config *common.RunnerConfig, setup Bu
 func RunBuildWithScriptBodyLeakOnCancel(t *testing.T, config *common.RunnerConfig, setup BuildSetupFn) {
 	if config.Shell != "" && config.Shell != "bash" {
 		t.Skipf("script-body leak is bash-specific; skipping shell %q", config.Shell)
-		return
 	}
 
 	// Marker placed on a non-first line of a multi-line command. The shell
@@ -124,7 +128,9 @@ func RunBuildWithScriptBodyLeakOnCancel(t *testing.T, config *common.RunnerConfi
 	// Cancel while the user script is running (mid-`sleep`); this triggers the
 	// graceful SIGTERM path that historically dumped the eval body.
 	done := OnUserStage(build, func() {
-		trace.Cancel()
+		// Guard the return value: if the cancel is not accepted the SIGTERM path
+		// never fires and the canary assertion below would pass vacuously.
+		assert.True(t, trace.Cancel(), "cancellation must be accepted to exercise the SIGTERM path")
 	})
 	defer done()
 
