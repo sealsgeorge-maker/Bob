@@ -120,9 +120,11 @@ case "$COMMAND" in
         "$CONTAINER_ENGINE" volume prune -af --filter "$FILTER_FLAG"
       fi
     else
-      # podman supports the modern prune syntax natively
+      # podman supports `system prune -af`, but its `volume prune` has no
+      # -a/--all flag (unlike docker 23.0+); it already removes every volume
+      # not owned by a container, so -f alone is the correct equivalent.
       "$CONTAINER_ENGINE" system prune -af --filter "$FILTER_FLAG"
-      "$CONTAINER_ENGINE" volume prune -af --filter "$FILTER_FLAG"
+      "$CONTAINER_ENGINE" volume prune -f --filter "$FILTER_FLAG"
     fi
 
     exit 0
