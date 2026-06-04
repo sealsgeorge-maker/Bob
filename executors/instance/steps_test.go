@@ -176,7 +176,7 @@ func TestConnect_versionMismatchWarnsButProceeds(t *testing.T) {
 	client := executors.NewMockClient(t)
 	client.EXPECT().Run(mock.Anything, mock.Anything).RunAndReturn(
 		runHandler("0.0.0-different", func(ctx context.Context, opts executors.RunOptions) error {
-			fmt.Fprintf(opts.Stdout, "step-runner is listening on socket /tmp/x.sock\n")
+			fmt.Fprintf(opts.Stdout, "step-runner is listening on socket /tmp/step-runner-1/step-runner.sock\n")
 			<-ctx.Done()
 			return ctx.Err()
 		}),
@@ -217,6 +217,23 @@ func TestConnect_contextCancelledBeforeReady(t *testing.T) {
 	}
 }
 
+func TestConnect_unexpectedSocket(t *testing.T) {
+	client := executors.NewMockClient(t)
+	client.EXPECT().Run(mock.Anything, mock.Anything).RunAndReturn(
+		runHandler(common.AppVersion.Version, func(ctx context.Context, opts executors.RunOptions) error {
+			// step-runner reports a socket different from the one we passed.
+			fmt.Fprintf(opts.Stdout, "step-runner is listening on socket /tmp/somewhere-else.sock\n")
+			<-ctx.Done()
+			return ctx.Err()
+		}),
+	)
+
+	dial, err := newTestStepsExecutor(1, client).Connect(t.Context())
+	require.Error(t, err)
+	assert.Nil(t, dial)
+	assert.ErrorContains(t, err, "unexpected socket")
+}
+
 func TestConnect_dialError(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
@@ -224,7 +241,7 @@ func TestConnect_dialError(t *testing.T) {
 	client := executors.NewMockClient(t)
 	client.EXPECT().Run(mock.Anything, mock.Anything).RunAndReturn(
 		runHandler(common.AppVersion.Version, func(ctx context.Context, opts executors.RunOptions) error {
-			fmt.Fprintf(opts.Stdout, "step-runner is listening on socket /tmp/x.sock\n")
+			fmt.Fprintf(opts.Stdout, "step-runner is listening on socket /tmp/step-runner-1/step-runner.sock\n")
 			<-ctx.Done()
 			return ctx.Err()
 		}),

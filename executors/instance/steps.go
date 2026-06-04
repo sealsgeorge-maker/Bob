@@ -115,9 +115,14 @@ func (e *executor) Connect(ctx context.Context) (func() (io.ReadWriteCloser, err
 			_ = serveStop.Close()
 			return nil, fmt.Errorf("step-runner ready channel closed")
 		}
-		if socket == "" {
+		// step-runner must report the socket we told it to bind (via --socket).
+		// Asserting this makes the readiness check meaningful: a mismatch means
+		// step-runner ignored --socket (e.g. an incompatible version), and the
+		// proxy - which dials the expected socketPath - would otherwise fail
+		// opaquely against the wrong path.
+		if socket != socketPath {
 			_ = serveStop.Close()
-			return nil, fmt.Errorf("step-runner ready message missing socket path")
+			return nil, fmt.Errorf("step-runner is listening on unexpected socket %q, expected %q", socket, socketPath)
 		}
 
 	case err := <-serveErrCh:
