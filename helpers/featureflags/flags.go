@@ -492,12 +492,14 @@ var flags = []FeatureFlag{
 		Name:         UseNativeContainerStop,
 		DefaultValue: false,
 		Deprecated:   false,
-		Description: "When enabled, the Docker executor does not exec the SIGTERM kill script into the build " +
-			"container on job cancellation. Instead, it relies solely on `ContainerStop` to send SIGTERM " +
-			"to PID 1, allowing PID 1 to orchestrate its own graceful shutdown. This is useful when PID 1 " +
-			"is an init process or an application that handles SIGTERM and propagates it to child processes. " +
-			"Without this flag, the runner kills child processes before PID 1 receives SIGTERM, which can " +
-			"tear down resources (such as WebSocket connections) before PID 1 has a chance to shut down gracefully.",
+		Description: "When enabled, the container engine's native shutdown mechanism is used to terminate " +
+			"the build container on job cancellation. SIGTERM is delivered to PID 1 only. PID 1 must " +
+			"gracefully and correctly terminate the rest of the process tree. Enable this flag only when" +
+			"PID 1 is known to handle SIGTERM and propagate shutdown to its descendants (like an init " +
+			"process that forwards signals or an application designed to coordinate its own teardown). " +
+			"When disabled (the default), the runner applies its own graceful termination mechanism," +
+                        "which signals descendant processes directly. Direct signalling is necessary when the process" +
+                        "tree contains shells or other processes that do not propagate SIGTERM to their children.",
 	},
 }
 
