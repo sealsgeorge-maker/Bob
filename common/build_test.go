@@ -5153,9 +5153,25 @@ func Test_wrapStepStageErr(t *testing.T) {
 			}),
 			expectedReason: JobCanceled,
 		},
-		"plain error": {
+		"plain error defaults to RunnerSystemFailure": {
 			err:            fmt.Errorf("executing steps request: %w", errors.New("something broke")),
+			expectedReason: RunnerSystemFailure,
+		},
+		"connect-time error defaults to RunnerSystemFailure": {
+			err: fmt.Errorf("creating connect dialer: %w",
+				fmt.Errorf("ensuring steps pod: %w",
+					errors.New("pod is invalid"))),
+			expectedReason: RunnerSystemFailure,
+		},
+		"inner BuildError with empty FailureReason is preserved": {
+			err: fmt.Errorf("creating connect dialer: %w",
+				&BuildError{Inner: errors.New("exit code 1"), ExitCode: 1}),
 			expectedReason: "",
+		},
+		"inner BuildError with explicit FailureReason is preserved": {
+			err: fmt.Errorf("wrapping: %w",
+				&BuildError{Inner: errors.New("nope"), FailureReason: ScriptFailure}),
+			expectedReason: ScriptFailure,
 		},
 	}
 

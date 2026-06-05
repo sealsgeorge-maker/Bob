@@ -631,16 +631,33 @@ func wrapStepStageErr(err error) error {
 		}
 	}
 
-	// If no exit code was found via "exit status" parsing, propagate the exit
-	// code from an inner BuildError if one exists. This handles the case where
-	// Docker's Connect() returns BuildError{ExitCode: N} (container exits before
-	// step-runner is ready) — that path already uses "exit code N" format so the
-	// string-cut above does not match.
-	if berr.ExitCode == 0 {
-		var innerBuildErr *BuildError
-		if errors.As(err, &innerBuildErr) && innerBuildErr.ExitCode != 0 {
+	// Preserve classification from an inner BuildError, if one is present.
+	// Handles two related cases:
+	//   - Docker's Connect() returns BuildError{ExitCode: N} for a build
+	//     container that exits before step-runner is ready; that path uses
+	//     the "exit code N" format so the "exit status" string-cut above
+	//     does not match.
+	//   - Any executor's Connect that tags its error with a specific
+	//     FailureReason.
+	// Runs after the typed step-runner checks so those keep priority.
+	var innerBuildErr *BuildError
+	hadInnerBuildErr := errors.As(err, &innerBuildErr)
+	if hadInnerBuildErr {
+		if berr.ExitCode == 0 {
 			berr.ExitCode = innerBuildErr.ExitCode
 		}
+		if berr.FailureReason == "" {
+			berr.FailureReason = innerBuildErr.FailureReason
+		}
+	}
+
+	// Default unrecognised errors to RunnerSystemFailure, matching classic
+	// dispatch's "non-BuildError -> SystemFailure" fallback in Build.run.
+	// Only applies when no executor-tagged BuildError was found: an
+	// executor that deliberately returned BuildError{FailureReason: ""}
+	// has chosen "unclassified" and we honour that.
+	if berr.FailureReason == "" && !hadInnerBuildErr {
+		berr.FailureReason = RunnerSystemFailure
 	}
 
 	return berr
