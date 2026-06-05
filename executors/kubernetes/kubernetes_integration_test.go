@@ -2663,14 +2663,6 @@ func testDeletedPodSystemFailureDuringExecution(t *testing.T, ff string, ffValue
 				t.Skip("FF_CONCRETE-only; classic mode is covered by step_ / prepare_script cases above")
 			}
 
-			// Blocked by the wrapStepStageErr classification gap: under
-			// Concrete dispatch pre-step infrastructure errors do not
-			// surface as "(system failure)" in the trace. Remove this
-			// skip once that classification is fixed; the test body
-			// below is the regression-prevention asset the fix needs
-			// to land against.
-			t.Skip("blocked by wrapStepStageErr classification gap for Concrete dispatch")
-
 			for name, terminator := range tt.terminators {
 				t.Run(name, func(t *testing.T) {
 					t.Parallel()
