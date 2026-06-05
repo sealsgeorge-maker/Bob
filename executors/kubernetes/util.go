@@ -167,7 +167,7 @@ func closeKubeClient(client kubernetes.Interface) bool {
 	}
 	// kubeAPI: ignore
 	rest, ok := client.CoreV1().RESTClient().(*restclient.RESTClient)
-	if !ok || rest == nil || rest.Client == nil {
+	if !ok || rest == nil || rest.Client == nil || rest.Client.Transport == nil {
 		return false
 	}
 	if transport, ok := rest.Client.Transport.(*http.Transport); ok {
