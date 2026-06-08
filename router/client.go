@@ -88,6 +88,14 @@ func (c *Client) RequestJob(ctx context.Context, config common.RunnerConfig, ses
 		switch status.Code(err) {
 		case codes.DeadlineExceeded, codes.Canceled, codes.Unavailable:
 			return nil, true
+		case codes.Unimplemented:
+			// The Job Router has been disabled in GitLab. Drop the cached discovery so we
+			// re-discover on the next request and stop routing through it, and fall back to
+			// requesting a job directly from GitLab right now instead of waiting for the
+			// discovery cache to expire (up to discoveryTTL).
+			config.Log().Info("Job router is disabled, falling back to direct job requests")
+			c.invalidateRouterDiscovery()
+			return c.delegate.RequestJob(ctx, config, sessionInfo)
 		default:
 			return nil, false
 		}
@@ -141,4 +149,13 @@ func (c *Client) getRouterDiscovery(ctx context.Context, config common.RunnerCon
 		config.Log().Info("Using job router at " + c.disco.ServerURL)
 	}
 	return c.disco
+}
+
+// invalidateRouterDiscovery clears the cached router discovery so that the next
+// RequestJob re-discovers instead of reusing it until discoveryTTL elapses.
+func (c *Client) invalidateRouterDiscovery() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.disco = nil
+	c.discoExpiresAt = time.Time{}
 }
