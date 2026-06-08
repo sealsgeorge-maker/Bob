@@ -34,7 +34,7 @@ func (p *dummyFleetingPlugin) Kill()                                         {}
 // would re-discover the running instance as pre-existing and prune it mid-job,
 // which is observable here as a Decrease call on the instance group.
 func TestProviderTokenRotationDoesNotPruneInstance(t *testing.T) {
-	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
 	defer cancel()
 
 	// dummy.InstanceGroup.Update auto-completes Creating->Running transitions,
