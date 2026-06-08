@@ -31,6 +31,11 @@ func (c *TestRunnerConfig) WithID(id int64) *TestRunnerConfig {
 	return c
 }
 
+func (c *TestRunnerConfig) WithURL(url string) *TestRunnerConfig {
+	c.RunnerConfig.RunnerCredentials.URL = url
+	return c
+}
+
 type TestAutoscalerConfig struct {
 	AutoscalerConfig *AutoscalerConfig
 }
