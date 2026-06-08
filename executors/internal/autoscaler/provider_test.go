@@ -158,7 +158,7 @@ func TestInit(t *testing.T) {
 	}
 }
 
-// TestInitReusesScalerOnTokenRotation models the actual bug: a single runner is
+// TestInitReusesScalerOnTokenRotation models the bug from issue #39380: a single runner is
 // initialized, then its authentication token is rotated in place (as
 // resetOneRunnerToken does), and init is called again. The existing scaler must
 // be reused rather than a second one created for the same instance group, since
