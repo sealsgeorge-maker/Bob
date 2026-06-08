@@ -1054,8 +1054,25 @@ func (mr *RunCommand) processBuildOnRunner(
 		// to speed up taking the builds
 		mr.requeueRunner(runner, runners)
 	}
+
 	// Process a build
-	return build.Run(mr.configfile.Config(), trace)
+	var envKey string
+	envKey, err = build.Run(mr.configfile.Config(), trace)
+	if envKey != "" && err == nil {
+		jobInfo := common.UpdateJobInfo{
+			ID:             jobData.ID,
+			State:          common.Running,
+			EnvironmentKey: envKey,
+		}
+		jobCredentials := &common.JobCredentials{
+			ID:    jobData.ID,
+			Token: jobData.Token,
+		}
+		// send failure once
+		mr.network.UpdateJob(*runner, jobCredentials, jobInfo)
+	}
+
+	return err
 }
 
 func (mr *RunCommand) traceOutcome(trace common.JobTrace, err error) {

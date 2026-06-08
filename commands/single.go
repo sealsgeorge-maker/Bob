@@ -150,8 +150,22 @@ func (r *RunSingleCommand) processBuild(data common.ExecutorData, abortSignal ch
 	}()
 	setJobSpanAttributes(span, newBuild, &r.RunnerConfig)
 	_ = ctx // we'll need it later
+	var envKey string = ""
+	envKey, err = newBuild.Run(config, trace)
 
-	err = newBuild.Run(config, trace)
+	if envKey != "" && err == nil {
+		logrus.WithField("env_key", envKey).Info("Job requested to set environment variable")
+		updateResult = r.network.UpdateJob(r.RunnerConfig, jobCredentials, common.UpdateJobInfo{
+			ID:             jobCredentials.ID,
+			State:          common.Success,
+			EnvironmentKey: envKey,
+		})
+	}
+
+	if updateResult.State == common.UpdateAbort || updateResult.CancelRequested {
+		trace.Finish()
+		return nil
+	}
 
 	r.postBuild()
 
