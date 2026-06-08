@@ -26,6 +26,11 @@ func (c *TestRunnerConfig) WithToken(token string) *TestRunnerConfig {
 	return c
 }
 
+func (c *TestRunnerConfig) WithID(id int64) *TestRunnerConfig {
+	c.RunnerConfig.RunnerCredentials.ID = id
+	return c
+}
+
 type TestAutoscalerConfig struct {
 	AutoscalerConfig *AutoscalerConfig
 }

@@ -88,6 +88,22 @@ func TestInit(t *testing.T) {
 			wantTaskscaler: tokenTaskscaler,
 			wantCreated:    false,
 		},
+		"token rotation reuses scaler by runner ID": {
+			// On token rotation the ID is unchanged but the token differs.
+			// init must reuse the existing scaler (keyed by URL+ID).
+			config: common.NewTestRunnerConfig().
+				WithAutoscalerConfig(
+					common.NewTestAutoscalerConfig().AutoscalerConfig,
+				).
+				WithID(42).
+				WithToken("rotated-token").
+				RunnerConfig,
+			scalers: map[string]taskscaler.Taskscaler{
+				"|42": tokenTaskscaler,
+			},
+			wantTaskscaler: tokenTaskscaler,
+			wantCreated:    false,
+		},
 		"detect refresh on config change": {
 			config: common.NewTestRunnerConfig().
 				WithAutoscalerConfig(
