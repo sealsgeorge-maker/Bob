@@ -26,15 +26,26 @@ type dummyFleetingPlugin struct {
 func (p *dummyFleetingPlugin) InstanceGroup() fleetingprovider.InstanceGroup { return p.group }
 func (p *dummyFleetingPlugin) Kill()                                         {}
 
+// hasRunningInstance reports whether the instance group has at least one
+// instance in the running state.
+func hasRunningInstance(group *dummy.InstanceGroup) bool {
+	for _, inst := range group.List() {
+		if inst.State == fleetingprovider.StateRunning {
+			return true
+		}
+	}
+	return false
+}
+
 // TestProviderTokenRotationDoesNotPruneInstance is a black-box test that wires
 // the real taskscaler to an in-memory fleeting provider (no cloud) and
-// reproduces the reported failure end to end: a runner acquires an instance (as
+// reproduces the failure from issue #39380 end to end: a runner acquires an instance (as
 // if a job were running on it), its authentication token is rotated in place,
 // and the provider must keep using the same taskscaler. A second taskscaler
 // would re-discover the running instance as pre-existing and prune it mid-job,
 // which is observable here as a Decrease call on the instance group.
 func TestProviderTokenRotationDoesNotPruneInstance(t *testing.T) {
-	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
 	defer cancel()
 
 	// dummy.InstanceGroup.Update auto-completes Creating->Running transitions,
@@ -74,15 +85,7 @@ func TestProviderTokenRotationDoesNotPruneInstance(t *testing.T) {
 	ts1 := p.getRunnerTaskscaler(config)
 	require.NotNil(t, ts1)
 
-	instanceRunning := func() bool {
-		for _, inst := range group.List() {
-			if inst.State == fleetingprovider.StateRunning {
-				return true
-			}
-		}
-		return false
-	}
-	require.Eventually(t, instanceRunning, 10*time.Second, 50*time.Millisecond)
+	require.Eventually(t, func() bool { return hasRunningInstance(group) }, 10*time.Second, 50*time.Millisecond)
 	require.Zero(t, group.CallCount("Decrease"))
 
 	// Rotate the authentication token in place, exactly as resetOneRunnerToken does.
@@ -94,7 +97,7 @@ func TestProviderTokenRotationDoesNotPruneInstance(t *testing.T) {
 	assert.False(t, created, "a second taskscaler was created after token rotation")
 	assert.Truef(t, ts1 == ts2, "expected the existing taskscaler to be reused after token rotation")
 
-	// The running instance must never be pruned. Under the bug a second taskscaler
+	// The running instance must never be pruned. Under the issue #39380 bug a second taskscaler
 	// would discover it as pre-existing and call Decrease within a few cycles.
 	assert.Never(t, func() bool { return group.CallCount("Decrease") > 0 }, 2*time.Second, 100*time.Millisecond)
 }
