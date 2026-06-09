@@ -1,4 +1,8 @@
-//go:build !integration
+//go:build !integration && !windows
+
+// Provisioning targets Linux instances and these manager-side tests assume a
+// unix host (same-arch streaming of os.Executable, unix cache paths), so they
+// are not built on Windows.
 
 package instance
 
@@ -338,7 +342,7 @@ func TestProvisionRunnerBinary_cacheCheckContextCancelledFailsFast(t *testing.T)
 	}
 	e := newProvisionExecutor(t, script)
 
-	ctx, cancel := context.WithCancel(context.Background())
+	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
 
 	_, err := e.provisionRunnerBinary(ctx)
@@ -553,6 +557,9 @@ func TestProvisionCacheDir(t *testing.T) {
 	assert.Equal(t, "/x/gitlab-runner", provisionCacheDir("/x", "/home/r"))
 	assert.Equal(t, "/home/r/.cache/gitlab-runner", provisionCacheDir("", "/home/r"))
 	assert.Equal(t, "/tmp/gitlab-runner-cache", provisionCacheDir("", ""))
+	// A trailing slash on XDG_CACHE_HOME/HOME must not produce a double slash.
+	assert.Equal(t, "/x/gitlab-runner", provisionCacheDir("/x/", ""))
+	assert.Equal(t, "/home/r/.cache/gitlab-runner", provisionCacheDir("", "/home/r/"))
 }
 
 // withPrebuiltSearchPaths overrides the prebuilt search paths for the test and

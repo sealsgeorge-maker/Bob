@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -372,42 +373,54 @@ func copyHelperBinaryFromTarball(src io.Reader, out io.Writer) error {
 	for {
 		hdr, err := tr.Next()
 		if err == io.EOF {
-			break
+			return fmt.Errorf("%q not found in prebuilt helper image", helperBinaryPathInImage)
 		}
 		if err != nil {
 			return fmt.Errorf("reading tar stream: %w", err)
 		}
 
-		if strings.TrimPrefix(hdr.Name, "./") != helperBinaryPathInImage || hdr.Typeflag != tar.TypeReg {
-			continue
+		if isHelperBinaryEntry(hdr) {
+			return copyTarEntry(out, tr, hdr)
 		}
+	}
+}
 
-		if hdr.Size <= 0 || hdr.Size > maxHelperBinarySize {
-			return fmt.Errorf("%q has an unexpected size of %d bytes", helperBinaryPathInImage, hdr.Size)
-		}
+// isHelperBinaryEntry reports whether hdr is the gitlab-runner-helper regular
+// file (tolerating the "./" prefix real docker-export tarballs use).
+func isHelperBinaryEntry(hdr *tar.Header) bool {
+	return hdr.Typeflag == tar.TypeReg && strings.TrimPrefix(hdr.Name, "./") == helperBinaryPathInImage
+}
 
-		n, err := io.Copy(out, io.LimitReader(tr, maxHelperBinarySize))
-		if err != nil {
-			return fmt.Errorf("copying %q: %w", helperBinaryPathInImage, err)
-		}
-		if n != hdr.Size {
-			return fmt.Errorf("%q is truncated: copied %d of %d bytes", helperBinaryPathInImage, n, hdr.Size)
-		}
-		return nil
+// copyTarEntry copies the current tar entry into out, bounded by
+// maxHelperBinarySize to guard against a corrupt or malicious (bomb) image.
+func copyTarEntry(out io.Writer, tr io.Reader, hdr *tar.Header) error {
+	if hdr.Size <= 0 || hdr.Size > maxHelperBinarySize {
+		return fmt.Errorf("%q has an unexpected size of %d bytes", helperBinaryPathInImage, hdr.Size)
 	}
 
-	return fmt.Errorf("%q not found in prebuilt helper image", helperBinaryPathInImage)
+	n, err := io.Copy(out, io.LimitReader(tr, maxHelperBinarySize))
+	if err != nil {
+		return fmt.Errorf("copying %q: %w", helperBinaryPathInImage, err)
+	}
+	if n != hdr.Size {
+		return fmt.Errorf("%q is truncated: copied %d of %d bytes", helperBinaryPathInImage, n, hdr.Size)
+	}
+	return nil
 }
 
 // provisionCacheDir resolves the instance cache directory from the probed
 // XDG_CACHE_HOME and HOME, falling back to /tmp when neither is set (e.g. a
 // daemon user without a home), so provisioning still works.
+//
+// These are remote POSIX paths on the instance, so we use path.Join (always
+// "/"-separated, regardless of the manager's OS) rather than filepath.Join; it
+// also collapses a trailing slash on XDG_CACHE_HOME/HOME into a clean path.
 func provisionCacheDir(xdgCacheHome, home string) string {
 	switch {
 	case xdgCacheHome != "":
-		return xdgCacheHome + "/gitlab-runner"
+		return path.Join(xdgCacheHome, "gitlab-runner")
 	case home != "":
-		return home + "/.cache/gitlab-runner"
+		return path.Join(home, ".cache", "gitlab-runner")
 	default:
 		return "/tmp/gitlab-runner-cache"
 	}

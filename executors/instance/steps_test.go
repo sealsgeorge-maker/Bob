@@ -70,8 +70,8 @@ func newTestStepsExecutor(jobID int64, client executors.Client) *executor {
 
 // newTestStepsExecutorWithTrace is like newTestStepsExecutor but routes the
 // BuildLogger output to the returned trace so warnings can be asserted on.
-func newTestStepsExecutorWithTrace(jobID int64, client executors.Client) (*executor, *captureTrace) {
-	e := newTestStepsExecutor(jobID, client)
+func newTestStepsExecutorWithTrace(client executors.Client) (*executor, *captureTrace) {
+	e := newTestStepsExecutor(1, client)
 	trace := &captureTrace{}
 	e.BuildLogger = buildlogger.New(trace, logrus.WithFields(logrus.Fields{}), buildlogger.Options{})
 	return e, trace
@@ -438,7 +438,7 @@ func TestVerifyRunnerBinary_devManagerDoesNotWarn(t *testing.T) {
 	defer cancel()
 
 	client := executors.NewMockClient(t)
-	e, trace := newTestStepsExecutorWithTrace(1, client)
+	e, trace := newTestStepsExecutorWithTrace(client)
 
 	// Manager reports a dev build; the guard must skip the warning regardless of
 	// the (necessarily different) instance version.
@@ -465,7 +465,7 @@ func TestVerifyRunnerBinary_matchingVersionDoesNotWarn(t *testing.T) {
 	defer cancel()
 
 	client := executors.NewMockClient(t)
-	e, trace := newTestStepsExecutorWithTrace(1, client)
+	e, trace := newTestStepsExecutorWithTrace(client)
 
 	// Pin both manager and instance to the same real version.
 	restore := common.AppVersion.Version
@@ -491,7 +491,7 @@ func TestVerifyRunnerBinary_differingRealVersionsWarn(t *testing.T) {
 	defer cancel()
 
 	client := executors.NewMockClient(t)
-	e, trace := newTestStepsExecutorWithTrace(1, client)
+	e, trace := newTestStepsExecutorWithTrace(client)
 
 	// Two differing real (non-dev) versions must produce a warning.
 	restore := common.AppVersion.Version
@@ -518,7 +518,7 @@ func TestVerifyRunnerBinary_differingRealVersionsWarn(t *testing.T) {
 
 func TestVerifyRunnerBinary_provisionedSuppressesMismatchWarning(t *testing.T) {
 	client := executors.NewMockClient(t)
-	e, trace := newTestStepsExecutorWithTrace(1, client)
+	e, trace := newTestStepsExecutorWithTrace(client)
 
 	// Manager and instance report different real versions - which would normally
 	// warn - but the binary was provisioned, so the warning must be suppressed.
