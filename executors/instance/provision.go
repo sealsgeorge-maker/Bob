@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/ulikunitz/xz"
@@ -23,6 +24,11 @@ import (
 // the helper container). The helper binary carries the same `steps` subcommands
 // the docker executor relies on (see executors/docker/steps.go).
 const helperBinaryPathInImage = "usr/bin/gitlab-runner-helper"
+
+// maxHelperBinarySize caps the bytes extracted from a prebuilt tarball, guarding
+// against a corrupt or malicious (decompression-bomb) image. gitlab-runner-helper
+// is well under this.
+const maxHelperBinarySize = 512 << 20 // 512 MiB
 
 // probeTimeout bounds the small pre-flight Runs (platform probe, cache check) so
 // a wedged session cannot hold the whole job. Matches verifyRunnerBinary.
@@ -181,6 +187,14 @@ func (e *executor) binaryAlreadyProvisioned(ctx context.Context, dest string) (b
 		Stderr:  &stderr,
 	})
 	if err != nil {
+		// A missing binary is not an error here (the `|| true` keeps the exit
+		// status zero), so a non-nil err is a genuine connector problem. If it is
+		// the parent context ending, fail fast rather than attempting a doomed
+		// upload; otherwise treat it as "not cached" and let the upload surface
+		// the real error.
+		if ctxErr := ctx.Err(); ctxErr != nil {
+			return false, ctxErr
+		}
 		return false, nil
 	}
 	return strings.Contains(stdout.String(), "provisioned"), nil
@@ -189,14 +203,20 @@ func (e *executor) binaryAlreadyProvisioned(ctx context.Context, dest string) (b
 // uploadBinary streams src into a fresh temp file in cacheDir and atomically
 // renames it to dest. mktemp + atomic rename make concurrent uploaders on a
 // shared instance safe: each writes its own temp file and the rename is
-// last-writer-wins with identical, version-stamped content.
+// last-writer-wins with identical, version-stamped content. On Linux, renaming
+// over a binary another job is currently executing is safe - the running
+// process keeps the old inode.
+//
+// The cache directory and binary are restricted to the owner (chmod 700 / 0700)
+// so that on a multi-user VM another OS user cannot pre-create a binary at this
+// predictable, version-stamped path and have the manager trust and execute it.
 func (e *executor) uploadBinary(ctx context.Context, cacheDir, dest string, src io.Reader) error {
 	ctx, cancel := context.WithTimeout(ctx, uploadTimeout)
 	defer cancel()
 
 	command := fmt.Sprintf(
-		`mkdir -p %s && tmp=$(mktemp %s/.gitlab-runner.XXXXXXXX) && cat > "$tmp" && chmod +x "$tmp" && mv -f "$tmp" %s`,
-		shellQuote(cacheDir), shellQuote(cacheDir), shellQuote(dest),
+		`mkdir -p %s && chmod 700 %s && tmp=$(mktemp %s/.gitlab-runner.XXXXXXXX) && cat > "$tmp" && chmod 0700 "$tmp" && mv -f "$tmp" %s`,
+		shellQuote(cacheDir), shellQuote(cacheDir), shellQuote(cacheDir), shellQuote(dest),
 	)
 
 	var stderr bytes.Buffer
@@ -234,17 +254,90 @@ func (e *executor) runnerBinarySource(plat instancePlatform) (io.Reader, func() 
 	return openHelperBinaryFromPrebuilt(plat.arch)
 }
 
-// openHelperBinaryFromPrebuilt locates a prebuilt helper-image tarball for the
-// given GOARCH and returns a reader over the gitlab-runner-helper binary inside
-// it. The helper binary is statically linked and identical across image
-// flavors, so the alpine flavor is used as the universal source.
+// helperBinaryCache memoizes the gitlab-runner-helper binary extracted from a
+// prebuilt tarball, keyed by GOARCH, as a path to a file on the manager. The
+// manager version is fixed for the process lifetime, so the xz/tar decode (slow
+// in pure Go) runs at most once per architecture no matter how many instances
+// are provisioned, and concurrent extractions are serialized by the mutex.
+var (
+	helperBinaryCacheMu sync.Mutex
+	helperBinaryCache   = map[string]string{}
+)
+
+// openHelperBinaryFromPrebuilt returns a reader over the gitlab-runner-helper
+// binary for the given GOARCH and a closer for it. The helper binary is
+// statically linked and identical across image flavors, so alpine is used as
+// the universal source, with ubi-fips as a fallback for FIPS managers (which
+// ship only that flavor). Extraction is cached per GOARCH on the manager.
 func openHelperBinaryFromPrebuilt(goarch string) (io.Reader, func() error, error) {
+	path, err := cachedHelperBinaryPath(goarch)
+	if err != nil {
+		return nil, nil, err
+	}
+
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, nil, fmt.Errorf("opening cached gitlab-runner-helper %q: %w", path, err)
+	}
+	return f, f.Close, nil
+}
+
+func cachedHelperBinaryPath(goarch string) (string, error) {
+	helperBinaryCacheMu.Lock()
+	defer helperBinaryCacheMu.Unlock()
+
+	if path, ok := helperBinaryCache[goarch]; ok {
+		if _, err := os.Stat(path); err == nil {
+			return path, nil
+		}
+		// The cached file vanished (e.g. temp-dir cleanup); re-extract.
+		delete(helperBinaryCache, goarch)
+	}
+
+	path, err := extractHelperBinaryToFile(goarch)
+	if err != nil {
+		return "", err
+	}
+	helperBinaryCache[goarch] = path
+	return path, nil
+}
+
+// extractHelperBinaryToFile locates the prebuilt tarball for goarch, extracts
+// gitlab-runner-helper from it into a temp file on the manager, and returns that
+// path.
+func extractHelperBinaryToFile(goarch string) (string, error) {
+	src, srcPath, err := openPrebuiltTarball(goarch)
+	if err != nil {
+		return "", err
+	}
+	defer src.Close()
+
+	out, err := os.CreateTemp("", fmt.Sprintf("gitlab-runner-helper-%s-*", goarch))
+	if err != nil {
+		return "", fmt.Errorf("creating temp file for gitlab-runner-helper: %w", err)
+	}
+	defer out.Close()
+
+	if err := copyHelperBinaryFromTarball(src, out); err != nil {
+		_ = os.Remove(out.Name())
+		return "", fmt.Errorf("extracting gitlab-runner-helper from %q: %w", srcPath, err)
+	}
+	return out.Name(), nil
+}
+
+// openPrebuiltTarball finds and opens the prebuilt helper-image tarball for the
+// given GOARCH, returning the open file and its path.
+func openPrebuiltTarball(goarch string) (*os.File, string, error) {
 	helperArch := helperImageArch(goarch)
 
-	names := []string{fmt.Sprintf("prebuilt-alpine-%s.tar.xz", helperArch)}
+	names := []string{
+		fmt.Sprintf("prebuilt-alpine-%s.tar.xz", helperArch),
+		// FIPS managers ship only the ubi-fips flavor.
+		fmt.Sprintf("prebuilt-ubi-fips-%s.tar.xz", helperArch),
+	}
 	if helperArch == "x86_64" {
 		// Future-proofing: the tarball may be named with amd64 over x86_64.
-		names = append(names, "prebuilt-alpine-amd64.tar.xz")
+		names = append(names, "prebuilt-alpine-amd64.tar.xz", "prebuilt-ubi-fips-amd64.tar.xz")
 	}
 
 	var tried []string
@@ -252,22 +345,13 @@ func openHelperBinaryFromPrebuilt(goarch string) (io.Reader, func() error, error
 		for _, name := range names {
 			path := filepath.Join(dir, name)
 			tried = append(tried, path)
-
-			f, err := os.Open(path)
-			if err != nil {
-				continue
+			if f, err := os.Open(path); err == nil {
+				return f, path, nil
 			}
-
-			reader, closer, err := extractHelperBinary(f)
-			if err != nil {
-				_ = f.Close()
-				return nil, nil, fmt.Errorf("extracting gitlab-runner-helper from %q: %w", path, err)
-			}
-			return reader, closer, nil
 		}
 	}
 
-	return nil, nil, fmt.Errorf(
+	return nil, "", fmt.Errorf(
 		"cannot provision the gitlab-runner binary for instance architecture %q: no prebuilt helper image found "+
 			"(searched: %s); install the gitlab-runner-helper-images package on the manager, or set "+
 			"`provision_runner_binary = false` on [runners.instance] and bake a %s gitlab-runner binary into the instance image",
@@ -275,13 +359,13 @@ func openHelperBinaryFromPrebuilt(goarch string) (io.Reader, func() error, error
 	)
 }
 
-// extractHelperBinary decompresses the xz-compressed rootfs tarball f and
-// returns a reader positioned at the gitlab-runner-helper binary, along with a
-// closer for f. The reader is only valid until the closer is called.
-func extractHelperBinary(f *os.File) (io.Reader, func() error, error) {
-	xzr, err := xz.NewReader(f)
+// copyHelperBinaryFromTarball decompresses the xz rootfs tarball and copies the
+// gitlab-runner-helper entry into out, bounded by maxHelperBinarySize to guard
+// against a corrupt or malicious (decompression-bomb) image.
+func copyHelperBinaryFromTarball(src io.Reader, out io.Writer) error {
+	xzr, err := xz.NewReader(src)
 	if err != nil {
-		return nil, nil, fmt.Errorf("opening xz stream: %w", err)
+		return fmt.Errorf("opening xz stream: %w", err)
 	}
 
 	tr := tar.NewReader(xzr)
@@ -291,15 +375,28 @@ func extractHelperBinary(f *os.File) (io.Reader, func() error, error) {
 			break
 		}
 		if err != nil {
-			return nil, nil, fmt.Errorf("reading tar stream: %w", err)
+			return fmt.Errorf("reading tar stream: %w", err)
 		}
 
-		if strings.TrimPrefix(hdr.Name, "./") == helperBinaryPathInImage && hdr.Typeflag == tar.TypeReg {
-			return tr, f.Close, nil
+		if strings.TrimPrefix(hdr.Name, "./") != helperBinaryPathInImage || hdr.Typeflag != tar.TypeReg {
+			continue
 		}
+
+		if hdr.Size <= 0 || hdr.Size > maxHelperBinarySize {
+			return fmt.Errorf("%q has an unexpected size of %d bytes", helperBinaryPathInImage, hdr.Size)
+		}
+
+		n, err := io.Copy(out, io.LimitReader(tr, maxHelperBinarySize))
+		if err != nil {
+			return fmt.Errorf("copying %q: %w", helperBinaryPathInImage, err)
+		}
+		if n != hdr.Size {
+			return fmt.Errorf("%q is truncated: copied %d of %d bytes", helperBinaryPathInImage, n, hdr.Size)
+		}
+		return nil
 	}
 
-	return nil, nil, fmt.Errorf("%q not found in prebuilt helper image", helperBinaryPathInImage)
+	return fmt.Errorf("%q not found in prebuilt helper image", helperBinaryPathInImage)
 }
 
 // provisionCacheDir resolves the instance cache directory from the probed

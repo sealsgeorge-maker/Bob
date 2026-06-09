@@ -38,18 +38,21 @@ func (e *executor) Connect(ctx context.Context) (func() (io.ReadWriteCloser, err
 		return nil, fmt.Errorf("native steps require a runner command, none configured for this executor")
 	}
 
+	provisioned := false
 	if e.provisionEnabled() {
-		provisioned, err := e.provisionRunnerBinary(ctx)
+		path, err := e.provisionRunnerBinary(ctx)
 		if err != nil {
 			return nil, err
 		}
-		runnerCommand = provisioned
+		runnerCommand = path
+		provisioned = true
 	}
 
 	// Verify the gitlab-runner binary is usable before starting step-runner:
 	// error clearly when it is missing or running on an unsupported OS, and warn
-	// when its version differs from the manager's.
-	if err := e.verifyRunnerBinary(ctx, runnerCommand); err != nil {
+	// when its version differs from the manager's. A provisioned binary is
+	// version-exact by construction, so the mismatch warning is suppressed for it.
+	if err := e.verifyRunnerBinary(ctx, runnerCommand, provisioned); err != nil {
 		return nil, err
 	}
 
@@ -199,7 +202,7 @@ func shellQuote(s string) string {
 // cannot proceed without it) or when the instance runs an OS we don't support
 // for native steps, and warns when the instance binary's version differs from
 // the manager's (which can cause steps to behave unexpectedly).
-func (e *executor) verifyRunnerBinary(ctx context.Context, runnerCommand string) error {
+func (e *executor) verifyRunnerBinary(ctx context.Context, runnerCommand string, provisioned bool) error {
 	// Bound the probe so a wedged session cannot hold the entire job: `--version`
 	// is a fast local exec, so a generous timeout still surfaces a hung instance
 	// long before the job timeout would.
@@ -233,8 +236,11 @@ func (e *executor) verifyRunnerBinary(ctx context.Context, runnerCommand string)
 	// Only warn on a genuine mismatch between two known release versions. Skip
 	// when the manager is a dev build (AppVersion.Version is forced to
 	// "development version" at init), which never matches a real instance
-	// version and would warn spuriously.
-	if version != "" && common.AppVersion.Version != "development version" && version != common.AppVersion.Version {
+	// version and would warn spuriously. Also skip when the binary was
+	// provisioned by the manager: it is version-exact by construction, and a
+	// warning would be both spurious and unactionable (the operator did not
+	// supply it).
+	if !provisioned && version != "" && common.AppVersion.Version != "development version" && version != common.AppVersion.Version {
 		e.BuildLogger.Warningln(fmt.Sprintf(
 			"The gitlab-runner version on the instance (%s) differs from the manager version (%s); "+
 				"native steps may behave unexpectedly. Align the instance image with the manager version.",

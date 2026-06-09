@@ -152,7 +152,8 @@ func TestProvisionRunnerBinary_sameArchStreamsExecutable(t *testing.T) {
 		}
 	}
 	assert.Contains(t, uploadCmd, "mkdir -p '/home/runner/.cache/gitlab-runner'")
-	assert.Contains(t, uploadCmd, "chmod +x")
+	assert.Contains(t, uploadCmd, "chmod 700 '/home/runner/.cache/gitlab-runner'", "cache dir must be owner-only")
+	assert.Contains(t, uploadCmd, `chmod 0700 "$tmp"`, "binary must be owner-only")
 	assert.Contains(t, uploadCmd, "mv -f")
 	assert.Contains(t, uploadCmd, shellQuote(want))
 
@@ -249,6 +250,52 @@ func TestProvisionRunnerBinary_crossArchExtractsFromTarball(t *testing.T) {
 		"uploaded bytes must be the gitlab-runner-helper extracted from the tarball")
 }
 
+func TestProvisionRunnerBinary_crossArchDotSlashEntry(t *testing.T) {
+	// Real `docker export` tarballs prefix entries with "./"; the extraction
+	// must match the helper binary regardless of that prefix.
+	dir := t.TempDir()
+	withPrebuiltSearchPaths(t, dir)
+
+	helperBytes := []byte("fake helper from a docker-export tarball")
+	writePrebuiltFixtureEntry(t, dir, "s390x", "./"+helperBinaryPathInImage, helperBytes)
+
+	script := &provisionScript{unameOS: "Linux", unameArch: "s390x", home: "/home/runner"}
+	e := newProvisionExecutor(t, script)
+
+	_, err := e.provisionRunnerBinary(t.Context())
+	require.NoError(t, err)
+	assert.Equal(t, helperBytes, script.uploaded.Bytes())
+}
+
+func TestProvisionRunnerBinary_crossArchExtractionCachedOncePerArch(t *testing.T) {
+	dir := t.TempDir()
+	withPrebuiltSearchPaths(t, dir)
+	writePrebuiltFixture(t, dir, "s390x", []byte("helper bytes"))
+
+	provision := func() string {
+		script := &provisionScript{unameOS: "Linux", unameArch: "s390x", home: "/home/runner"}
+		e := newProvisionExecutor(t, script)
+		_, err := e.provisionRunnerBinary(t.Context())
+		require.NoError(t, err)
+		return script.uploaded.String()
+	}
+
+	first := provision()
+
+	helperBinaryCacheMu.Lock()
+	cachedPath, ok := helperBinaryCache["s390x"]
+	helperBinaryCacheMu.Unlock()
+	require.True(t, ok, "extracted helper must be cached per arch on the manager")
+
+	// A second provision of the same arch must reuse the cached extraction (the
+	// tarball is not re-decoded), so deleting the source tarball must not break it.
+	require.NoError(t, os.Remove(filepath.Join(dir, "prebuilt-alpine-s390x.tar.xz")))
+	second := provision()
+
+	assert.Equal(t, first, second)
+	assert.FileExists(t, cachedPath, "cached extraction should persist for reuse")
+}
+
 func TestProvisionRunnerBinary_probeFailure(t *testing.T) {
 	client := executors.NewMockClient(t)
 	client.EXPECT().Run(mock.Anything, mock.Anything).
@@ -342,18 +389,39 @@ func TestProvisionCacheDir(t *testing.T) {
 }
 
 // withPrebuiltSearchPaths overrides the prebuilt search paths for the test and
-// restores them afterwards.
+// restores them afterwards. It also clears the manager-side helper-binary cache
+// so cross-arch tests do not see each other's extracted binaries.
 func withPrebuiltSearchPaths(t *testing.T, dirs ...string) {
 	t.Helper()
+
 	orig := prebuiltSearchPaths
 	prebuiltSearchPaths = dirs
-	t.Cleanup(func() { prebuiltSearchPaths = orig })
+
+	helperBinaryCacheMu.Lock()
+	origCache := helperBinaryCache
+	helperBinaryCache = map[string]string{}
+	helperBinaryCacheMu.Unlock()
+
+	t.Cleanup(func() {
+		prebuiltSearchPaths = orig
+		helperBinaryCacheMu.Lock()
+		helperBinaryCache = origCache
+		helperBinaryCacheMu.Unlock()
+	})
 }
 
 // writePrebuiltFixture writes a prebuilt-alpine-<arch>.tar.xz containing the
-// gitlab-runner-helper binary with the given contents, plus a decoy file, into
-// dir.
+// gitlab-runner-helper binary (at helperBinaryPathInImage) with the given
+// contents, plus a decoy file, into dir.
 func writePrebuiltFixture(t *testing.T, dir, arch string, helper []byte) {
+	t.Helper()
+	writePrebuiltFixtureEntry(t, dir, arch, helperBinaryPathInImage, helper)
+}
+
+// writePrebuiltFixtureEntry is like writePrebuiltFixture but lets the test
+// control the helper entry's tar name (e.g. a "./" prefix, as real
+// `docker export` tarballs use).
+func writePrebuiltFixtureEntry(t *testing.T, dir, arch, entryName string, helper []byte) {
 	t.Helper()
 	f, err := os.Create(filepath.Join(dir, fmt.Sprintf("prebuilt-alpine-%s.tar.xz", arch)))
 	require.NoError(t, err)
@@ -365,12 +433,12 @@ func writePrebuiltFixture(t *testing.T, dir, arch string, helper []byte) {
 
 	// A decoy entry preceding the helper ensures the scan walks past unrelated
 	// files.
-	require.NoError(t, tw.WriteHeader(&tar.Header{Name: "entrypoint", Mode: 0o755, Size: 3, Typeflag: tar.TypeReg}))
+	require.NoError(t, tw.WriteHeader(&tar.Header{Name: "./entrypoint", Mode: 0o755, Size: 3, Typeflag: tar.TypeReg}))
 	_, err = tw.Write([]byte("foo"))
 	require.NoError(t, err)
 
 	require.NoError(t, tw.WriteHeader(&tar.Header{
-		Name: helperBinaryPathInImage, Mode: 0o755, Size: int64(len(helper)), Typeflag: tar.TypeReg,
+		Name: entryName, Mode: 0o755, Size: int64(len(helper)), Typeflag: tar.TypeReg,
 	}))
 	_, err = tw.Write(helper)
 	require.NoError(t, err)

@@ -1132,7 +1132,7 @@ values, ranges, lists, and asterisks. View [a detailed description of the syntax
 | Parameter                 | Type    | Description |
 |---------------------------|---------|-------------|
 | `allowed_images`          | string  | When VM Isolation is enabled, `allowed_images` controls which images a job is allowed to specify. |
-| `provision_runner_binary` | boolean | For native steps (GitLab Functions), stream the `gitlab-runner` binary from the manager onto the instance instead of relying on the instance image. Defaults to `true`. Set to `false` to use the `gitlab-runner` binary already present on the instance image. For instances whose architecture differs from the manager, provisioning requires the `gitlab-runner-helper-images` package on the manager. |
+| `provision_runner_binary` | boolean | For native steps (GitLab Functions), stream the `gitlab-runner` binary from the manager onto the instance instead of relying on the instance image. Defaults to `true`. Set to `false` to use the `gitlab-runner` binary already present on the instance image. For instances whose architecture differs from the manager, provisioning requires the `gitlab-runner-helper-images` package on the manager. Native steps and provisioning are not supported on Windows instances. Introduced in GitLab Runner 19.1. |
 
 ## The `[runners.autoscaler]` section
 

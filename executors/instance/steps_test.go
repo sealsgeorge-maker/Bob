@@ -354,6 +354,14 @@ func TestShellQuote(t *testing.T) {
 		"/tmp/my runner/gr": "'/tmp/my runner/gr'",
 		"it's":              `'it'\''s'`,
 		"a'b'c":             `'a'\''b'\''c'`,
+		// Injection attempts must be neutralized: every metacharacter stays
+		// inside the single quotes, so the shell treats it as literal data.
+		"$(rm -rf /)": `'$(rm -rf /)'`,
+		"a; rm -rf /": `'a; rm -rf /'`,
+		"`whoami`":    "'`whoami`'",
+		"a\nb":        "'a\nb'",
+		"$HOME":       `'$HOME'`,
+		"a'$(x)'b":    `'a'\''$(x)'\''b'`,
 	}
 	for in, want := range tests {
 		assert.Equalf(t, want, shellQuote(in), "shellQuote(%q)", in)
@@ -551,7 +559,7 @@ func TestVerifyRunnerBinary_versionRunBoundedByTimeout(t *testing.T) {
 
 	done := make(chan error, 1)
 	go func() {
-		done <- e.verifyRunnerBinary(ctx, "gitlab-runner")
+		done <- e.verifyRunnerBinary(ctx, "gitlab-runner", false)
 	}()
 
 	cancel()
@@ -591,6 +599,6 @@ func TestVerifyRunnerBinary_concurrentStdoutStderrWrites(t *testing.T) {
 		},
 	).Once()
 
-	err := newTestStepsExecutor(1, client).verifyRunnerBinary(t.Context(), "gitlab-runner")
+	err := newTestStepsExecutor(1, client).verifyRunnerBinary(t.Context(), "gitlab-runner", false)
 	require.NoError(t, err)
 }
