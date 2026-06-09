@@ -536,7 +536,7 @@ func TestVerifyRunnerBinary_versionRunBoundedByTimeout(t *testing.T) {
 	// keep the test fast by cancelling the parent (the derived ctx is its child,
 	// so it is cancelled too) instead of waiting the full 60s; cancelling proves
 	// the Run is context-bounded.
-	ctx, cancel := context.WithCancel(context.Background())
+	ctx, cancel := context.WithCancel(t.Context())
 
 	done := make(chan error, 1)
 	go func() {
