@@ -44,11 +44,15 @@ To prepare the environment for autoscaling:
      > themselves as runners in GitLab.
      >
      > However, jobs that use the `run` keyword run as [native steps](https://docs.gitlab.com/ci/steps/) automatically
-     > on the instance executor and do require the binary; no feature flag is needed, unlike the
-     > [Docker executor](docker.md#native-step-runner-integration). Native steps require the `gitlab-runner` binary on
-     > the instance, available on the instance's `PATH`. For consistent behavior, keep the binary at the same version as
-     > the runner manager (a mismatch logs a warning but does not fail the job). Native steps are not supported on
-     > Windows instances.
+     > on the instance executor; no feature flag is needed, unlike the
+     > [Docker executor](docker.md#native-step-runner-integration). Native steps require a `gitlab-runner` binary on the
+     > instance. By default, GitLab Runner provisions this binary onto the instance from the manager (version-exact, so
+     > the instance image does not need to carry it). To instead use the binary already on the instance image, set
+     > [`provision_runner_binary = false`](../configuration/advanced-configuration.md#the-runnersinstance-section); the
+     > binary must then be on the instance's `PATH` and kept at the same version as the runner manager (a mismatch logs
+     > a warning but does not fail the job). Provisioning onto instances whose architecture differs from the manager
+     > requires the `gitlab-runner-helper-images` package on the manager. Native steps are not supported on Windows
+     > instances.
 
    - Dependencies required by the jobs you plan to run
 
