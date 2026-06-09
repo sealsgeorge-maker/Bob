@@ -2499,12 +2499,32 @@ func (c *Config) LoadConfig(configFile string) error {
 	return nil
 }
 
+// expandEnvVarsField expands environment variables in a single struct field.
+func expandEnvVarsField(rt reflect.Type, rv reflect.Value, i int) {
+	field := rv.Field(i)
+	if !field.CanSet() {
+		return
+	}
+	switch field.Kind() {
+	case reflect.String:
+		if rt.Field(i).Tag.Get("expand") == "true" {
+			field.SetString(os.ExpandEnv(field.String()))
+		}
+	case reflect.Pointer:
+		if !field.IsNil() && field.Elem().Kind() == reflect.Struct {
+			expandEnvVars(field.Interface())
+		}
+	case reflect.Struct:
+		expandEnvVars(field.Addr().Interface())
+	}
+}
+
 // expandEnvVars recursively walks v (which must be a pointer to a struct)
 // and calls os.ExpandEnv on every string field tagged with `expand:"true"`.
 // To mark a field for expansion, add expand:"true" to its struct tag.
 func expandEnvVars(v any) {
 	rv := reflect.ValueOf(v)
-	if rv.Kind() != reflect.Ptr || rv.IsNil() {
+	if rv.Kind() != reflect.Pointer || rv.IsNil() {
 		return
 	}
 	rv = rv.Elem()
@@ -2513,22 +2533,7 @@ func expandEnvVars(v any) {
 	}
 	rt := rv.Type()
 	for i := 0; i < rt.NumField(); i++ {
-		field := rv.Field(i)
-		if !field.CanSet() {
-			continue
-		}
-		switch field.Kind() {
-		case reflect.String:
-			if rt.Field(i).Tag.Get("expand") == "true" {
-				field.SetString(os.ExpandEnv(field.String()))
-			}
-		case reflect.Ptr:
-			if !field.IsNil() && field.Elem().Kind() == reflect.Struct {
-				expandEnvVars(field.Interface())
-			}
-		case reflect.Struct:
-			expandEnvVars(field.Addr().Interface())
-		}
+		expandEnvVarsField(rt, rv, i)
 	}
 }
 

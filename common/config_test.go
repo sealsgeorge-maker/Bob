@@ -3227,7 +3227,6 @@ func Test_expandEnvVars(t *testing.T) {
 	// nil pointer does not panic
 	expandEnvVars((*Outer)(nil))
 }
-
 func Test_CommandLineFlags(t *testing.T) {
 	tests := map[string]struct {
 		args          []string
