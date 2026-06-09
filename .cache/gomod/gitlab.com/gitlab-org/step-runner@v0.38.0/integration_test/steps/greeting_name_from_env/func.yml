@@ -1,0 +1,12 @@
+spec:
+  outputs:
+    name:
+      type: string
+---
+run:
+  - name: name_from_env
+    func: ../greeting
+    inputs:
+      name: ${{ env.NAME }}
+outputs:
+  name: ${{ steps.name_from_env.outputs.name }}

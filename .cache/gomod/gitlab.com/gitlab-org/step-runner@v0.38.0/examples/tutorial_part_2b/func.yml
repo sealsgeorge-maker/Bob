@@ -1,0 +1,9 @@
+spec:
+---
+run:
+  - name: hello_world
+    func: ./hello
+  - name: hello_steps
+    func: ./hello
+    inputs:
+      who: gitlab steps

@@ -1,0 +1,36 @@
+# Split into separate jobs instead of using parallel:matrix because GitLab CI
+# does not recursively expand variables in matrix values — a matrix entry like
+# `RUNNER_TAG_E2E: $RUNNER_TAG_E2E_LINUX_AMD64` is treated as a literal string.
+.e2e:image-version:
+  stage: e2e
+  image: alpine:${ALPINE_VERSION}
+  script:
+    - STEP_RUNNER_VERSION=$(./out/bin/step-runner-${OS}-${ARCH} --version)
+    - echo "$STEP_RUNNER_VERSION"
+    - echo "$STEP_RUNNER_VERSION" | grep -q "step-runner version " # expect version to be printed
+    - echo "$STEP_RUNNER_VERSION" | grep -q -v "UNKNOWN" # version should be known
+
+e2e:image-version:linux-amd64:
+  extends: .e2e:image-version
+  tags: [$RUNNER_TAG_E2E_LINUX_AMD64]
+  variables:
+    OS: linux
+    ARCH: amd64
+
+e2e:image-version:linux-arm64:
+  extends: .e2e:image-version
+  tags: [$RUNNER_TAG_E2E_LINUX_ARM64]
+  variables:
+    OS: linux
+    ARCH: arm64
+
+e2e:legacy:
+  stage: e2e
+  image: $LEGACY_IMAGE_TAG
+  run:
+    - name: echo_pipeline_id
+      step: gitlab.com/gitlab-org/ci-cd/runner-tools/echo-step@main
+      inputs:
+        echo: "${{job.CI_PIPELINE_ID}}"
+    - name: verify_pipeline_id
+      script: "[ ${{steps.echo_pipeline_id.outputs.echo}} == ${{job.CI_PIPELINE_ID}} ]"

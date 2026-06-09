@@ -1,0 +1,31 @@
+spec:
+  inputs:
+    name:
+      type: string
+      default: steppy
+    age:
+      type: number
+      default: 1
+    hungry:
+      type: boolean
+      default: false
+    favorites:
+      type: struct
+      default:
+        color: red
+  outputs:
+    name:
+      type: string
+---
+env:
+  STEP_RUNNER_OUTPUT: ${{ output_file }}
+  STEP_RUNNER_ENV: ${{ export_file }}
+  HOME: ${{ work_dir }}
+exec:
+  work_dir: ${{ func_dir }}
+  command:
+    - go
+    - run
+    - .
+    - --name=${{inputs.name}}
+    - --greeting=meet ${{inputs.name}} who is ${{inputs.age}} likes ${{inputs.favorites}} and is hungry ${{inputs.hungry}}

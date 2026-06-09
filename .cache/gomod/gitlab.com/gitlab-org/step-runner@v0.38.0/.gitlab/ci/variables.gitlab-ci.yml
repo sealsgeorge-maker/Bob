@@ -1,0 +1,13 @@
+variables:
+  LEGACY_IMAGE_TAG: ${CI_REGISTRY_IMAGE}/pipelines:${CI_PIPELINE_IID}-legacy
+  GO_VERSION: "1.26.3"
+  DOCKER_VERSION: "29.3.1"
+  ALPINE_VERSION: "3.23"
+  # Pilot runner toggle. Set USE_PILOT_RUNNERS to "false" to fall back to shared/instance runners
+  # (e.g. to restore GitLab Duo functionality). When "true" (default), jobs run on functions-pilot-* tagged runners.
+  USE_PILOT_RUNNERS: "true"
+  RUNNER_TAG_DEFAULT: "functions-pilot-linux-amd64"
+  RUNNER_TAG_DOCKER: "functions-pilot-linux-amd64"
+  RUNNER_TAG_WINDOWS: "functions-pilot-windows-amd64"
+  RUNNER_TAG_E2E_LINUX_AMD64: "functions-pilot-linux-amd64"
+  RUNNER_TAG_E2E_LINUX_ARM64: "functions-pilot-linux-arm64"

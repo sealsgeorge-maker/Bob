@@ -1,0 +1,51 @@
+spec:
+  inputs:
+    fuzz_time:
+      default: "30s"
+---
+stages:
+  - test
+
+workflow:
+  rules:
+    - if: $CI_MERGE_REQUEST_IID
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+
+variables:
+  GO_VERSION: "1.26"
+  FF_USE_FASTZIP: "true"
+  CACHE_COMPRESSION_FORMAT: "zstd"
+
+test:
+  stage: test
+  image: golang:${GO_VERSION}
+  variables:
+    MOA_GEN_TEST_SAVE_INPUTS: true
+  script:
+    - make test
+    - make benchmark
+    - git diff --exit-code
+  artifacts:
+    when: always
+    paths: [expressions.txt]
+    reports:
+      junit: [.gitlab/report.xml]
+      coverage_report:
+        coverage_format: cobertura
+        path: .gitlab/coverage.xml
+      metrics: .gitlab/metrics.txt
+  coverage: '/total:\s+\(statements\)\s+\d+.\d+%/'
+
+test:fuzz:
+  stage: test
+  image: golang:${GO_VERSION}
+  script:
+    - make fuzz FUZZ_TIME=$[[ inputs.fuzz_time ]]
+  cache:
+    key: fuzz-corpus
+    paths:
+      - .fuzz-corpus/
+  artifacts:
+    when: on_failure
+    paths:
+      - testdata/fuzz/**

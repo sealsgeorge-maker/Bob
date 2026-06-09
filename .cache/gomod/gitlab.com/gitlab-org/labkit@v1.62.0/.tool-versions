@@ -1,0 +1,7 @@
+buf 1.66.0 # datasource=github-releases depName=bufbuild/buf
+golang 1.25.7 # datasource=docker depName=registry.gitlab.com/gitlab-com/gl-infra/common-ci-tasks-images/golang-fips
+golangci-lint 1.64 # datasource=github-releases depName=golangci/golangci-lint
+pre-commit 4.5.1 # datasource=github-releases depName=pre-commit/pre-commit
+shellcheck 0.11 # datasource=github-releases depName=koalaman/shellcheck
+shfmt 3.12 # datasource=github-releases depName=mvdan/sh
+mockery v3.6.4 # datasource=github-releases depName=vektra/mockery

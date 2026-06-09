@@ -1,0 +1,50 @@
+spec:
+  inputs:
+    registry:
+      type: string
+      default: ""
+      description: "registry URL"
+    username:
+      type: string
+      default: ""
+      description: "username for auth type"
+    password:
+      type: string
+      default: ""
+      description: "password for auth type"
+    helper_name:
+      type: string
+      default: ""
+      description: "credential helper name"
+    store_name:
+      type: string
+      default: ""
+      description: "default credential store name"
+    config_file:
+      type: string
+      default: ""
+      description: "path to existing config.json (default: ~/.docker/config.json)"
+  outputs:
+    auth:
+      type: struct
+---
+env:
+  DOCKER_PASSWORD: ${{ inputs.password }}
+exec:
+  work_dir: ${{func_dir}}
+  command:
+    - ${{func_dir}}/docker-auth
+    - --registry
+    - ${{ inputs.registry }}
+    - --username
+    - ${{ inputs.username }}
+    - --helper-name
+    - ${{ inputs.helper_name }}
+    - --store-name
+    - ${{ inputs.store_name }}
+    - --config
+    - ${{ inputs.config_file }}
+    - --output-file
+    - ${{ output_file }}
+    - --export-file
+    - ${{ export_file }}

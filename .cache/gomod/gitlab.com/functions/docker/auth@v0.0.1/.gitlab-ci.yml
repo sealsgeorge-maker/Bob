@@ -1,0 +1,176 @@
+variables:
+  GO_VERSION: 1.25
+  RELEASE_FUNC_IMG: ${CI_REGISTRY}/gitlab-org/ci-cd/runner-tools/step-runner-internal/create-gitlab-release:0.0.1
+  CHANGELOG_FUNC_IMG: ${CI_REGISTRY}/gitlab-org/ci-cd/runner-tools/step-runner-internal/changelog:0.0.16
+
+stages:
+  - test
+  - build
+  - release
+
+workflow:
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+
+go-lint:
+  stage: test
+  image: golang:${GO_VERSION}-alpine
+  run:
+    - name: install_deps
+      script: apk add make curl
+    - name: go_lint
+      script: make go-lint
+
+go-fmt:
+  stage: test
+  image: golang:${GO_VERSION}-alpine
+  run:
+    - name: install_deps
+      script: apk add make git
+    - name: go_fmt
+      script: make go-fmt && git diff --exit-code
+
+test:
+  stage: test
+  image: golang:${GO_VERSION}-alpine
+  run:
+    - name: install_deps
+      script: apk add make
+    - name: test
+      script: make test
+
+binaries:
+  stage: build
+  image: golang:${GO_VERSION}-alpine
+  variables:
+    BUILD_OS_ARCH: darwin/amd64 darwin/arm64 freebsd/amd64 freebsd/arm64 freebsd/386 freebsd/arm linux/amd64 linux/arm64 linux/arm linux/s390x linux/ppc64le linux/386 windows/amd64 windows/386
+  script:
+    - apk add make
+    - make build
+  artifacts:
+    paths:
+      - out/bin/docker-auth-*
+    expire_in: 1 day
+
+package:
+  stage: build
+  image: alpine:latest
+  needs: ["binaries"]
+  run:
+    - name: version
+      step: ${{ vars.CHANGELOG_FUNC_IMG }}
+      inputs:
+        changelog: "${{ vars.CI_PROJECT_DIR }}/CHANGELOG.md"
+    - name: rc_version
+      script: |
+        echo "{\"name\": \"RC_VERSION\", \"value\": \"${{ vars.CI_PIPELINE_SOURCE == 'merge_request_event' && '-' + vars.CI_PIPELINE_IID || '' }}\"}" \
+          > ${{ export_file }}
+    - name: build
+      step: builtin://step/oci/build
+      inputs:
+        version: ${{ steps.version.outputs.major_minor_patch }}${{ env.RC_VERSION }}
+        common:
+          files:
+            func.yml: func.yml
+        platforms:
+          darwin/amd64:
+            files:
+              out/bin/docker-auth-darwin-amd64: docker-auth
+          darwin/arm64:
+            files:
+              out/bin/docker-auth-darwin-arm64: docker-auth
+          freebsd/amd64:
+            files:
+              out/bin/docker-auth-freebsd-amd64: docker-auth
+          freebsd/arm64:
+            files:
+              out/bin/docker-auth-freebsd-arm64: docker-auth
+          freebsd/386:
+            files:
+              out/bin/docker-auth-freebsd-386: docker-auth
+          freebsd/arm:
+            files:
+              out/bin/docker-auth-freebsd-arm: docker-auth
+          linux/amd64:
+            files:
+              out/bin/docker-auth-linux-amd64: docker-auth
+          linux/arm64:
+            files:
+              out/bin/docker-auth-linux-arm64: docker-auth
+          linux/arm:
+            files:
+              out/bin/docker-auth-linux-arm: docker-auth
+          linux/s390x:
+            files:
+              out/bin/docker-auth-linux-s390x: docker-auth
+          linux/ppc64le:
+            files:
+              out/bin/docker-auth-linux-ppc64le: docker-auth
+          linux/386:
+            files:
+              out/bin/docker-auth-linux-386: docker-auth
+          windows/amd64:
+            files:
+              out/bin/docker-auth-windows-amd64: docker-auth
+          windows/386:
+            files:
+              out/bin/docker-auth-windows-386: docker-auth
+  artifacts:
+    paths: [function-image.tar]
+
+.publish:
+  stage: release
+  image: alpine:latest
+  needs: ["package"]
+  run:
+    - name: docker_auth
+      step: ${{ vars.CI_REGISTRY_IMAGE }}:latest
+      inputs:
+        registry: ${{ vars.CI_REGISTRY }}
+        username: ${{ vars.CI_REGISTRY_USER }}
+        password: ${{ vars.CI_REGISTRY_PASSWORD }}
+    - name: repository
+      script: |
+        echo "{\"name\": \"REPOSITORY\", \"value\": \"${{ vars.CI_PIPELINE_SOURCE == 'merge_request_event' && '/rc' || '' }}\"}" \
+          > ${{ export_file }}
+    - name: publish
+      step: builtin://step/oci/promote
+      inputs:
+        archive: function-image.tar
+        to_repository: ${{ vars.CI_REGISTRY_IMAGE }}${{ env.REPOSITORY }}
+  allow_failure: false
+
+publish rc:
+  extends:
+    - .publish
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+
+publish:
+  extends:
+    - .publish
+  when: manual
+  rules:
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+
+release:
+  stage: release
+  image: alpine:latest
+  needs: ["publish"]
+  run:
+    - name: changelog
+      step: ${{ vars.CHANGELOG_FUNC_IMG }}
+      inputs:
+        changelog: "${{ vars.CI_PROJECT_DIR }}/CHANGELOG.md"
+    - name: release
+      step: ${{ vars.RELEASE_FUNC_IMG }}
+      inputs:
+        commit: ${{ vars.CI_COMMIT_SHA }}
+        tag: ${{ steps.changelog.outputs.version }}
+        description: |
+          ${{ steps.changelog.outputs.changes }}
+        projectID: ${{ vars.CI_PROJECT_ID }}
+        jobToken: ${{ vars.CI_JOB_TOKEN }}
+  rules:
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH

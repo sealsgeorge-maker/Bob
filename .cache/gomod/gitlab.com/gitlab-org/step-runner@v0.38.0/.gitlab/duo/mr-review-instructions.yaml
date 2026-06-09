@@ -1,0 +1,42 @@
+---
+# This file defines custom review criteria that will be applied to specific files
+# during merge request reviews. Instructions are grouped by name and can target
+# multiple file patterns using glob syntax.
+instructions:
+  - name: Changelog Entry
+    fileFilters:
+      - "**/*.go"
+      - "!**/*_test.go"
+    instructions: |
+      1. Recommend whether a changelog entry is needed:
+        - If the MR already includes a changelog entry to `CHANGELOG.md`, there's nothing more to do.
+        - If the change is user-visible (new behaviour, changed behaviour, bug fix, or new feature), recommend adding
+          one.
+        - If the change is internal only (refactoring, tests, CI, docs), recommend skipping it.
+      2. If a changelog entry IS needed:
+        - Suggest a change to the `CHANGELOG.md` file with a changelog entry.
+        - The changelog entry should be a bullet point under the target version's heading.
+        - The entry should be a terse description of the change in the same style as existing entries, ending with
+          `See !<MR IID>.`, pointing to the current MRs ID.
+      3. The changelog entry may also need a new version heading. A new version heading is necessary when:
+        - The latest/largest version value in `CHANGELOG.md` is semantically less than or equal to the latest/largest git
+          tag in the repository. In this case add a new version heading above the latest one.
+        - The version heading should start with `## `, and the version should increment the minor semver version by one.
+      4. An example changelog entry WITH additional version heading looks like this:
+        ```markdown
+        ## <version>
+
+        - Add support for fetching functions over SSH. See !441.
+        ```
+  - name: Keep docs/spec in sync with code
+    fileFilters:
+      # Apply to everything except the specs themselves
+      - "**/*"
+      - "!docs/spec/**/*.md"
+    instructions: |
+      1. For each code change in this merge request, check whether there is a
+         corresponding spec file under docs/spec/**/*.md that describes this behavior.
+      2. If the behavior, API, or data contracts of this code changed, request an
+         update to the relevant docs/spec/**/*.md file in this MR.
+      3. If no spec change is needed, ask the author to explain in a short comment
+         why the existing spec still accurately reflects the implementation.

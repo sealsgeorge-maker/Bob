@@ -1,0 +1,7 @@
+# CODEOWNERS defines code ownership for merge request approvals and
+# Renovate Bot assignee lookup.
+#
+# https://docs.gitlab.com/ee/user/project/codeowners/
+# https://docs.renovatebot.com/configuration-options/#assigneesfromcodeowners
+
+* @andrewn @igorwwwwwwwwwwwwwwwwwwww @jdrpereira @sxuereb @e_forbes @reprazent @ayufan @splattael @d.barrett @M_Alvarez @lhollinda

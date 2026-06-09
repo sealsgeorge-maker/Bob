@@ -1,0 +1,81 @@
+variables:
+  CHANGELOG_FUNC_IMG: ${CI_REGISTRY}/gitlab-org/ci-cd/runner-tools/step-runner-internal/changelog:0.0.16
+  UPLOAD_FUNC_IMG: ${CI_REGISTRY}/gitlab-org/ci-cd/runner-tools/step-runner-internal/upload-to-package-registry:0.0.7
+  RELEASE_FUNC_IMG: ${CI_REGISTRY}/gitlab-org/ci-cd/runner-tools/step-runner-internal/create-gitlab-release:0.0.1
+
+release:
+  stage: deploy
+  image: golang:${GO_VERSION}-alpine
+  run:
+    - name: changelog
+      step: ${{ vars.CHANGELOG_FUNC_IMG }}
+      inputs:
+        changelog: "${{job.CI_PROJECT_DIR}}/CHANGELOG.md"
+    - name: verify_release_doesnt_exist
+      script: |
+        [ apk add git \
+          && $(cd ${{job.CI_PROJECT_DIR}} && git tag --list ${{steps.changelog.outputs.version}}) ] \
+          && echo 'Tag ${{steps.changelog.outputs.version}} already exists, aborting' && exit 1 \
+          || echo 'Tag ${{steps.changelog.outputs.version}} not found, continuing'
+    - name: verify_release_not_blocked
+      script: |
+        [ -n "$BLOCK_RELEASE" ] \
+          && echo "Block release: $BLOCK_RELEASE" && exit 1 \
+          || echo "Release not blocked, continuing." && exit 0
+  when: manual
+  allow_failure: false
+  rules:
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+
+legacy image:
+  tags: [$RUNNER_TAG_DOCKER]
+  stage: deploy
+  needs: ["release"]
+  image: docker:${DOCKER_VERSION}
+  services:
+    - docker:${DOCKER_VERSION}-dind
+  script:
+    - docker login -u $CI_REGISTRY_USER -p $CI_REGISTRY_PASSWORD $CI_REGISTRY
+    - docker pull $LEGACY_IMAGE_TAG
+    - docker tag $LEGACY_IMAGE_TAG $CI_REGISTRY_IMAGE:v0
+    - docker push $CI_REGISTRY_IMAGE:v0
+  rules:
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+
+gitlab.com release:
+  stage: deploy
+  needs: ["release", "binaries"]
+  image: golang:${GO_VERSION}-alpine
+  run:
+    - name: changelog
+      step: ${{ vars.CHANGELOG_FUNC_IMG }}
+      inputs:
+        changelog: "${{job.CI_PROJECT_DIR}}/CHANGELOG.md"
+    - name: sign_binaries
+      step: ./.gitlab/steps/sign_files
+      inputs:
+        dir: ${{job.CI_PROJECT_DIR}}/out/bin
+        gpg_key_file: ${{job.GPG_SIGNING_KEY_PATH}}
+        gpg_passphrase: ${{job.GPG_SIGNING_PASSPHRASE}}
+        checksum_filename: step-runner-release.sha256
+        signed_checksum_filename: step-runner-release.sha256.asc
+    - name: upload_binaries
+      step: ${{ vars.UPLOAD_FUNC_IMG }}
+      inputs:
+        project: ${{job.CI_PROJECT_ID}}
+        package_name: step-runner
+        tag: ${{steps.changelog.outputs.version}}
+        files_pattern: out/bin/step-runner-*
+        project_token: ${{job.UPLOAD_TO_PACKAGE_REGISTRY_TOKEN}}
+    - name: release
+      step: ${{ vars.RELEASE_FUNC_IMG }}
+      inputs:
+        commit: ${{job.CI_COMMIT_SHA}}
+        tag: ${{steps.changelog.outputs.version}}
+        binaries: ${{steps.upload_binaries.outputs.uploaded_files}}
+        description: |
+          ${{steps.changelog.outputs.changes}}
+        projectID: ${{job.CI_PROJECT_ID}}
+        jobToken: ${{job.CI_JOB_TOKEN}}
+  rules:
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH

@@ -1,0 +1,16 @@
+# See the OWNERS docs: https://go.k8s.io/owners
+
+approvers:
+  - jpbetz
+  - liggitt
+emeritus_approvers:
+  - apelisse		# 2025-09-10
+  - lavalamp		# 2023-05-13
+  - jennybuckley	# 2021-05-13
+reviewers:
+  - jefftree
+  - liggitt
+  - yliaog
+  - cici37
+  - yongruilin
+

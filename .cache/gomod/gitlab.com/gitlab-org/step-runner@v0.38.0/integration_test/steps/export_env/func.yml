@@ -1,0 +1,9 @@
+spec:
+  inputs:
+    name:
+      type: string
+    value:
+      type: string
+---
+exec:
+  command: ["${{ func_dir }}/run", "${{ export_file }}", "${{ inputs.name }}", "${{ inputs.value }}"]

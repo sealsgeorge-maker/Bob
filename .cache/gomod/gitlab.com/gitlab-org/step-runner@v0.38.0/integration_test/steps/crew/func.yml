@@ -1,0 +1,27 @@
+spec:
+  inputs: {}
+  outputs:
+    crew_name_1:
+      type: string
+      default: nobody
+    crew_name_2:
+      type: string
+      default: nobody
+---
+run:
+  - name: greet_sponge_bob
+    step: ../greeting
+    inputs:
+      name: sponge bob
+      age: 5
+      favorites:
+        pants: square
+  - name: greet_patrick_star
+    step: ../greeting
+    inputs:
+      name: patrick star
+      age: 7
+      hungry: true
+outputs:
+  crew_name_1: ${{steps.greet_sponge_bob.outputs.name}}
+  crew_name_2: ${{steps.greet_patrick_star.outputs.name}}

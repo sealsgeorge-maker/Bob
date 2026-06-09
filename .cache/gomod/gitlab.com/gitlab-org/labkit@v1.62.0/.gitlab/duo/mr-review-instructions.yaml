@@ -1,0 +1,202 @@
+# GitLab Duo Code Review Instructions for LabKit
+#
+# This file provides instructions for GitLab Duo Code Review to focus on higher-order code quality
+# concerns that cannot be easily verified by automated linters.
+#
+# This file is NOT intended to reimplement checks already performed by golangci-lint, shellcheck,
+# or other linters. Instead, these instructions focus on:
+# - LabKit v2 architectural patterns and design principles
+# - Code organization and API surface discipline
+# - Security best practices
+# - Documentation quality
+# - Higher-level concerns that require human judgment
+#
+instructions:
+  - name: LabKit v2 Architecture
+    fileFilters:
+      - "v2/**/*.go"
+      - "!v2/**/*_test.go"
+    instructions: |
+      LabKit is GitLab's standardised abstraction layer for platform capabilities. It is consumed
+      by every Go service at GitLab. Every exported symbol is a backward-compatibility commitment.
+
+      Note: Formatting is handled by goimports, and linting by golangci-lint.
+      Focus on architectural, design, and security concerns that require human judgment.
+
+      **LabKit v2 Design Patterns:**
+      1. Constructors follow the pattern: New() (defaults) and NewWithConfig(cfg) (explicit). New() must be nil-safe.
+      2. Components implement Start(ctx) error and Shutdown(ctx) error. Optional Name() string for identification. Start in registration order, shut down in reverse.
+      3. Packages depend on parents, not siblings or children. Heavy dependencies go in subpackages.
+      4. Public APIs must be backward compatible. Use functional options. Add methods, never add required parameters.
+      5. Config structs should produce safe defaults so consumers override only what they need (useful zero values).
+      6. Timeouts, pool sizes, and retry policies must not be hardcoded. Teams run behind PgBouncer, on constrained runners, with async sidecars.
+
+      **Interface Design:**
+      7. Program to interfaces, not concrete types. Framework-specific types should not appear in the public API unless the package is an intentional decorator. Decorator packages may mirror an upstream SDK's method signatures and re-export its types when the package's purpose is to add cross-cutting concerns (tracing, metrics) on top of an existing API. The `featureflag` package is an example: it decorates the OpenFeature Go SDK, exposing `openfeature.*` types so callers retain full access to resolution metadata. Concrete implementations that are not decorators belong behind interfaces or in internal/.
+      8. Dependency Inversion Principle. High-level packages define abstractions; low-level packages implement them. The dependency graph must be acyclic.
+      9. Every I/O dependency must be injectable. Consumers must be able to substitute test doubles without patching globals.
+      10. Minimal API surface. Every exported symbol is a backward-compatibility commitment. Do not add exports unless necessary.
+      11. Extension via new providers, middleware, or components, not modification of existing code (Open/Closed Principle).
+
+      **Concurrency and Resource Safety:**
+      12. Use sync.Once for any state built on first use (thread-safe lazy init).
+      13. Every I/O or blocking method must take context.Context as its first parameter.
+      14. Partial start failures must shut down previously started components in reverse order. Cleanup contexts must always be cancelled.
+
+      **Error Handling:**
+      15. Named components in errors and logs. Undifferentiated errors are not actionable at scale.
+      16. Use fmt.Errorf with %w to wrap errors with context before returning.
+      17. Sentinel errors should be named ErrXxx; error types should be named XxxError.
+      18. Error strings should not start with a capital letter or end with punctuation. Add actionable context via fmt.Errorf wrapping rather than repeating "failed" or "error".
+
+      **Dependency Management:**
+      19. Minimize dependencies. New dependencies should be justified in the MR.
+      20. No ORMs. Use pgx for PostgreSQL interactions.
+
+      **Security:**
+      21. Do not leak secret tokens in logs or error messages.
+      22. Use parameterized queries to prevent SQL injection.
+      23. Avoid global variables. Inject dependencies instead.
+
+      **Logging and Observability:**
+      24. Use structured JSON logging via LabKit v2 log package (slog-based).
+      25. If adding or modifying fields that are not service-specific, ensure the field is defined within the LabKit Fields package and follows Field Standardisation Guidelines.
+      26. Do not dynamically generate field names (avoid patterns like field-name-1, field-name-2).
+
+  - name: LabKit v2 Tests
+    fileFilters:
+      - "v2/**/*_test.go"
+      - "v2/testing/**/*.go"
+    instructions: |
+      Note: Test formatting and basic structure are validated by golangci-lint.
+      Focus on test design and coverage quality.
+
+      **LabKit Test Patterns:**
+      1. Test helpers in testing/ subpackages (apptest, logtest, tracetest, metricstest) must provide isolated instances with no global state.
+      2. Test instances should NOT be started unless the test explicitly requires lifecycle behavior, keeping assertions deterministic.
+      3. Example tests (Example_* functions) may use _ for error returns when the constructor cannot currently fail, but lifecycle methods (Start, Shutdown) should handle errors with panic(err).
+
+      **Test Structure:**
+      4. Use testify (require for fatal, assert for non-fatal). Follow existing test patterns in the package.
+      5. When appropriate, use subtests (t.Run) to improve code readability and test output.
+      6. When testing multiple scenarios with the same function, use table-driven test pattern.
+
+      **Table-Driven Test Guidelines:**
+      7. Define test cases as a slice of anonymous structs (named tests).
+      8. Each test case should have a name field for naming subtests.
+      9. Use want/expect/actual when specifying values used for assertions.
+      10. Use tt or tc for test case variable in loops.
+
+      **Test Quality:**
+      11. Verify tests cover both success and failure paths, including edge cases.
+      12. Each test should be independent and not rely on other tests' state.
+      13. Include benchmarks for programs handling lots of I/O or complex operations.
+
+  - name: LabKit v1 Root Module
+    fileFilters:
+      - "*.go"
+      - "!v2/**/*.go"
+    instructions: |
+      This is the legacy v1 module (OpenTracing, Logrus, Prometheus). Maintained for backward
+      compatibility only.
+
+      1. Do not introduce new public API surface. Bug fixes and dependency updates only.
+      2. Build tags may apply: tracer_static, tracer_static_jaeger, tracer_static_lightstep, tracer_static_datadog, tracer_static_stackdriver, continuous_profiler_stackdriver, fips.
+      3. Follow the same error handling and security guidelines as v2 code.
+
+  - name: Shell Scripts
+    fileFilters:
+      - "**/*.sh"
+      - "**/*.bash"
+      - "scripts/**/*"
+    instructions: |
+      Note: Linting is handled by shellcheck. Focus on script architecture, security, and design.
+
+      **Shell Selection and Structure:**
+      1. Use Bourne-Again Shell (bash) or POSIX Shell (/bin/sh) only.
+      2. Use #!/usr/bin/env bash for bash scripts (not #!/bin/bash) for cross-platform compatibility.
+      3. Use #!/bin/sh for POSIX shell scripts.
+
+      **Strict Mode:**
+      4. All bash scripts must include strict mode: set -euo pipefail.
+      5. POSIX shell scripts should use: set -eu.
+
+      **Best Practices:**
+      6. Prefer [[ ]] for test conditionals in bash scripts when using bash-specific features; use [ ] when POSIX compatibility is needed.
+      7. Always quote variables to prevent word splitting ("$var" not $var).
+      8. Use long-form arguments over short form for self-documenting code when both are available.
+      9. Scripts exceeding 100 lines are a code smell. Consider whether the logic belongs elsewhere.
+      10. Move complex scripts from CI YAML into scripts/*.sh files for better linting and reusability.
+
+  - name: GitLab CI Configuration
+    fileFilters:
+      - ".gitlab-ci.yml"
+      - ".gitlab-ci*.yml"
+      - ".gitlab/ci/**"
+    instructions: |
+      Note: YAML syntax is validated by yamllint. Focus on CI/CD design patterns.
+
+      **Pipeline Design:**
+      1. Prefer DAG approach using needs: over stage-by-stage sequencing for faster pipelines.
+      2. Use extends: instead of YAML anchors.
+      3. Use rules: not only:/except:.
+      4. Verify component includes use specific version tags, not latest.
+
+      **Security and Configuration:**
+      5. Ensure CI/CD variables containing secrets are masked and protected.
+      6. Extract complex scripts into scripts/*.sh files.
+
+      **LabKit-Specific:**
+      7. LabKit has two independent Go modules (root and v2) with separate go.mod files. CI must test both.
+      8. CI pipelines take approximately 5 minutes. Keep them efficient.
+
+  - name: Markdown Documentation
+    fileFilters:
+      - "**/*.md"
+    instructions: |
+      Note: Markdown syntax and formatting are validated by markdownlint.
+      Focus on content quality, accuracy, and documentation structure.
+
+      **Writing Style:**
+      1. Use active voice instead of passive.
+      2. Be concise, direct, and precise. Avoid "easily" or "simply".
+      3. Use "you" and speak directly to users.
+      4. Avoid self-referential writing ("This page shows...", "This guide explains...").
+
+      **Document Structure:**
+      5. Use sentence case for headings.
+      6. Split long lines at approximately 100 characters. Start each sentence on a new line.
+      7. Spell out zero through nine; use numerals for 10 and above.
+
+      **LabKit-Specific:**
+      8. Package READMEs should include: purpose, quick start, configuration, usage examples, testing patterns, and how the package relates to the app.App lifecycle.
+      9. Code examples should demonstrate the LabKit v2 constructor pattern (New/NewWithConfig) and component lifecycle (Start/Shutdown).
+      10. When code changes, update corresponding documentation in the same MR.
+
+      **Links and References:**
+      11. Use relative file paths for same-repository links.
+      12. Use descriptive link text. Avoid "here" or "click here".
+
+  - name: Dependency Management
+    fileFilters:
+      - "go.mod"
+      - "go.sum"
+      - "v2/go.mod"
+      - "v2/go.sum"
+    instructions: |
+      LabKit has two independent Go modules with separate go.mod files (root and v2/).
+
+      1. Minimize dependencies. New dependencies should be justified in the MR.
+      2. Dependencies should have appropriate version constraints.
+      3. Check changelogs for breaking changes in dependency updates.
+      4. Ensure new dependencies have compatible licenses.
+      5. No ORMs. Use pgx for PostgreSQL interactions.
+      6. Run scripts/go-mod-tidy.sh to tidy both go.mod files after dependency changes.
+
+  - name: Conventional Commits
+    fileFilters:
+      - "**/*"
+    instructions: |
+      1. Commit messages must use Conventional Commits format: feat, fix, docs, refactor, test, chore, ci, perf, revert, style.
+      2. Header max 100 characters. Scopes use package paths: v2/app, v2/secret, v2/metrics, v2/postgres, etc.
+      3. Only release for user-facing changes.

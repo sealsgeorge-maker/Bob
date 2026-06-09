@@ -1,0 +1,28 @@
+# GitLab CI artifacts
+gl-sast-report.json
+gl-code-quality-report.json
+
+# Go build artifacts
+*.so
+*.test
+*.out
+coverage.html
+vendor/
+
+# Environment
+.env
+
+# IDE
+.idea/
+.vscode/
+.claude/
+*.swp
+*~
+
+# OS artifacts
+.DS_Store
+Thumbs.db
+
+# Project-specific
+router
+node_modules
