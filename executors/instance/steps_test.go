@@ -52,15 +52,26 @@ func newTestStepsExecutor(jobID int64, client executors.Client) *executor {
 		Shell:         "bash",
 		RunnerCommand: "gitlab-runner",
 	}
-	e.Build = &common.Build{Job: spec.Job{ID: jobID}}
+	// These tests exercise the verify/serve/proxy flow against the binary on the
+	// instance image, so they opt out of provisioning. The provisioning path has
+	// its own tests in provision_test.go.
+	provisionOff := false
+	e.Build = &common.Build{
+		Job: spec.Job{ID: jobID},
+		Runner: &common.RunnerConfig{
+			RunnerSettings: common.RunnerSettings{
+				Instance: &common.InstanceConfig{ProvisionRunnerBinary: &provisionOff},
+			},
+		},
+	}
 	e.BuildLogger = buildlogger.New(nil, logrus.WithFields(logrus.Fields{}), buildlogger.Options{})
 	return e
 }
 
 // newTestStepsExecutorWithTrace is like newTestStepsExecutor but routes the
 // BuildLogger output to the returned trace so warnings can be asserted on.
-func newTestStepsExecutorWithTrace(jobID int64, client executors.Client) (*executor, *captureTrace) {
-	e := newTestStepsExecutor(jobID, client)
+func newTestStepsExecutorWithTrace(client executors.Client) (*executor, *captureTrace) {
+	e := newTestStepsExecutor(1, client)
 	trace := &captureTrace{}
 	e.BuildLogger = buildlogger.New(trace, logrus.WithFields(logrus.Fields{}), buildlogger.Options{})
 	return e, trace
@@ -343,6 +354,14 @@ func TestShellQuote(t *testing.T) {
 		"/tmp/my runner/gr": "'/tmp/my runner/gr'",
 		"it's":              `'it'\''s'`,
 		"a'b'c":             `'a'\''b'\''c'`,
+		// Injection attempts must be neutralized: every metacharacter stays
+		// inside the single quotes, so the shell treats it as literal data.
+		"$(rm -rf /)": `'$(rm -rf /)'`,
+		"a; rm -rf /": `'a; rm -rf /'`,
+		"`whoami`":    "'`whoami`'",
+		"a\nb":        "'a\nb'",
+		"$HOME":       `'$HOME'`,
+		"a'$(x)'b":    `'a'\''$(x)'\''b'`,
 	}
 	for in, want := range tests {
 		assert.Equalf(t, want, shellQuote(in), "shellQuote(%q)", in)
@@ -419,7 +438,7 @@ func TestVerifyRunnerBinary_devManagerDoesNotWarn(t *testing.T) {
 	defer cancel()
 
 	client := executors.NewMockClient(t)
-	e, trace := newTestStepsExecutorWithTrace(1, client)
+	e, trace := newTestStepsExecutorWithTrace(client)
 
 	// Manager reports a dev build; the guard must skip the warning regardless of
 	// the (necessarily different) instance version.
@@ -446,7 +465,7 @@ func TestVerifyRunnerBinary_matchingVersionDoesNotWarn(t *testing.T) {
 	defer cancel()
 
 	client := executors.NewMockClient(t)
-	e, trace := newTestStepsExecutorWithTrace(1, client)
+	e, trace := newTestStepsExecutorWithTrace(client)
 
 	// Pin both manager and instance to the same real version.
 	restore := common.AppVersion.Version
@@ -472,7 +491,7 @@ func TestVerifyRunnerBinary_differingRealVersionsWarn(t *testing.T) {
 	defer cancel()
 
 	client := executors.NewMockClient(t)
-	e, trace := newTestStepsExecutorWithTrace(1, client)
+	e, trace := newTestStepsExecutorWithTrace(client)
 
 	// Two differing real (non-dev) versions must produce a warning.
 	restore := common.AppVersion.Version
@@ -495,6 +514,28 @@ func TestVerifyRunnerBinary_differingRealVersionsWarn(t *testing.T) {
 	assert.Contains(t, out, versionWarning)
 	assert.Contains(t, out, "17.4.0", "warning should name the instance version")
 	assert.Contains(t, out, "17.5.0", "warning should name the manager version")
+}
+
+func TestVerifyRunnerBinary_provisionedSuppressesMismatchWarning(t *testing.T) {
+	client := executors.NewMockClient(t)
+	e, trace := newTestStepsExecutorWithTrace(client)
+
+	// Manager and instance report different real versions - which would normally
+	// warn - but the binary was provisioned, so the warning must be suppressed.
+	restore := common.AppVersion.Version
+	common.AppVersion.Version = "17.5.0"
+	defer func() { common.AppVersion.Version = restore }()
+
+	client.EXPECT().Run(mock.Anything, mock.Anything).RunAndReturn(
+		func(ctx context.Context, opts executors.RunOptions) error {
+			_, _ = io.WriteString(opts.Stdout, versionOutput("17.4.0"))
+			return nil
+		},
+	).Once()
+
+	err := e.verifyRunnerBinary(t.Context(), "/home/runner/.cache/gitlab-runner/gitlab-runner-17.5.0-linux-amd64", true)
+	require.NoError(t, err)
+	assert.NotContains(t, trace.String(), versionWarning, "a provisioned binary must not trigger the version-mismatch warning")
 }
 
 func TestConnect_readyChannelClosed(t *testing.T) {
@@ -540,7 +581,7 @@ func TestVerifyRunnerBinary_versionRunBoundedByTimeout(t *testing.T) {
 
 	done := make(chan error, 1)
 	go func() {
-		done <- e.verifyRunnerBinary(ctx, "gitlab-runner")
+		done <- e.verifyRunnerBinary(ctx, "gitlab-runner", false)
 	}()
 
 	cancel()
@@ -580,6 +621,6 @@ func TestVerifyRunnerBinary_concurrentStdoutStderrWrites(t *testing.T) {
 		},
 	).Once()
 
-	err := newTestStepsExecutor(1, client).verifyRunnerBinary(t.Context(), "gitlab-runner")
+	err := newTestStepsExecutor(1, client).verifyRunnerBinary(t.Context(), "gitlab-runner", false)
 	require.NoError(t, err)
 }

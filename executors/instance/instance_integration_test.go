@@ -67,6 +67,14 @@ func newRunnerConfig(t *testing.T, shell string, opts ...ssh.Option) *common.Run
 		srv.Shell = []string{shell, "-Command"}
 	}
 
+	// These integration tests run against a local SSH stub where the real
+	// gitlab-runner binary is already present at runnerPath (used as the
+	// executor's RunnerCommand). Disable binary provisioning so native steps use
+	// that binary rather than streaming os.Executable() - which here is the test
+	// binary and has no working `steps serve`. Provisioning has its own unit
+	// tests in provision_test.go.
+	provisionRunnerBinary := false
+
 	return &common.RunnerConfig{
 		RunnerCredentials: common.RunnerCredentials{
 			Token: "runner-token",
@@ -76,6 +84,9 @@ func newRunnerConfig(t *testing.T, shell string, opts ...ssh.Option) *common.Run
 			Executor:  integrationTestInstanceExecutor,
 			Shell:     shell,
 			Cache:     &cacheconfig.Config{},
+			Instance: &common.InstanceConfig{
+				ProvisionRunnerBinary: &provisionRunnerBinary,
+			},
 			Autoscaler: &common.AutoscalerConfig{
 				CapacityPerInstance: 10,
 				MaxInstances:        1,
