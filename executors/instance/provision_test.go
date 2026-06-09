@@ -35,8 +35,9 @@ type provisionScript struct {
 	unameArch string // raw `uname -m`
 	xdg, home string // XDG_CACHE_HOME / HOME
 
-	cached    bool  // cache check reports the binary is already present
-	uploadErr error // upload Run fails with this error
+	cached        bool  // cache check reports the binary is already present
+	cacheCheckErr error // cache check (`test -x`) Run fails with this error
+	uploadErr     error // upload Run fails with this error
 
 	commands []string
 	uploaded bytes.Buffer
@@ -49,6 +50,9 @@ func (p *provisionScript) run(_ context.Context, opts executors.RunOptions) erro
 		fmt.Fprintf(opts.Stdout, "%s\n%s\n%s\n%s\n", p.unameOS, p.unameArch, p.xdg, p.home)
 		return nil
 	case strings.Contains(opts.Command, "test -x"):
+		if p.cacheCheckErr != nil {
+			return p.cacheCheckErr
+		}
 		if p.cached {
 			_, _ = io.WriteString(opts.Stdout, "provisioned\n")
 		}
@@ -296,6 +300,101 @@ func TestProvisionRunnerBinary_crossArchExtractionCachedOncePerArch(t *testing.T
 	assert.FileExists(t, cachedPath, "cached extraction should persist for reuse")
 }
 
+func TestProvisionRunnerBinary_crossArchUbiFipsFallback(t *testing.T) {
+	// FIPS managers ship only the ubi-fips prebuilt tarball; provisioning must
+	// find it when no alpine tarball is present.
+	dir := t.TempDir()
+	withPrebuiltSearchPaths(t, dir)
+
+	helperBytes := []byte("fips helper binary")
+	writePrebuiltTarball(t, filepath.Join(dir, "prebuilt-ubi-fips-s390x.tar.xz"),
+		helperBinaryPathInImage, int64(len(helperBytes)), helperBytes)
+
+	script := &provisionScript{unameOS: "Linux", unameArch: "s390x", home: "/home/runner"}
+	e := newProvisionExecutor(t, script)
+
+	_, err := e.provisionRunnerBinary(t.Context())
+	require.NoError(t, err)
+	assert.Equal(t, helperBytes, script.uploaded.Bytes())
+}
+
+func TestProvisionRunnerBinary_unparseableUname(t *testing.T) {
+	script := &provisionScript{unameOS: "", unameArch: "", home: "/home/runner"}
+	e := newProvisionExecutor(t, script)
+
+	_, err := e.provisionRunnerBinary(t.Context())
+	require.Error(t, err)
+	assert.ErrorContains(t, err, "could not determine the instance OS/arch")
+}
+
+func TestProvisionRunnerBinary_cacheCheckContextCancelledFailsFast(t *testing.T) {
+	// A cache-check failure that coincides with a cancelled parent context must
+	// fail fast rather than attempting a doomed upload.
+	script := &provisionScript{
+		unameOS:       hostUnameOS(),
+		unameArch:     hostUnameArch(),
+		home:          "/home/runner",
+		cacheCheckErr: context.Canceled,
+	}
+	e := newProvisionExecutor(t, script)
+
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+
+	_, err := e.provisionRunnerBinary(ctx)
+	require.Error(t, err)
+	assert.ErrorIs(t, err, context.Canceled)
+	assert.False(t, script.ran("mktemp"), "must not attempt upload after a cancelled cache check")
+}
+
+func TestCopyHelperBinaryFromTarball_rejectsBadSize(t *testing.T) {
+	build := func(declared int64, body []byte) *bytes.Buffer {
+		var buf bytes.Buffer
+		xzw, err := xz.NewWriter(&buf)
+		require.NoError(t, err)
+		tw := tar.NewWriter(xzw)
+		require.NoError(t, tw.WriteHeader(&tar.Header{
+			Name: helperBinaryPathInImage, Mode: 0o755, Size: declared, Typeflag: tar.TypeReg,
+		}))
+		_, err = tw.Write(body)
+		require.NoError(t, err)
+		require.NoError(t, tw.Close())
+		require.NoError(t, xzw.Close())
+		return &buf
+	}
+
+	t.Run("zero size", func(t *testing.T) {
+		err := copyHelperBinaryFromTarball(build(0, nil), io.Discard)
+		require.Error(t, err)
+		assert.ErrorContains(t, err, "unexpected size")
+	})
+
+	t.Run("oversize", func(t *testing.T) {
+		restore := maxHelperBinarySize
+		maxHelperBinarySize = 4
+		defer func() { maxHelperBinarySize = restore }()
+
+		err := copyHelperBinaryFromTarball(build(16, []byte("0123456789abcdef")), io.Discard)
+		require.Error(t, err)
+		assert.ErrorContains(t, err, "unexpected size")
+	})
+
+	t.Run("missing entry", func(t *testing.T) {
+		var buf bytes.Buffer
+		xzw, err := xz.NewWriter(&buf)
+		require.NoError(t, err)
+		tw := tar.NewWriter(xzw)
+		require.NoError(t, tw.WriteHeader(&tar.Header{Name: "./other", Mode: 0o644, Size: 1, Typeflag: tar.TypeReg}))
+		_, _ = tw.Write([]byte("x"))
+		require.NoError(t, tw.Close())
+		require.NoError(t, xzw.Close())
+
+		err = copyHelperBinaryFromTarball(&buf, io.Discard)
+		require.Error(t, err)
+		assert.ErrorContains(t, err, "not found in prebuilt helper image")
+	})
+}
+
 func TestProvisionRunnerBinary_probeFailure(t *testing.T) {
 	client := executors.NewMockClient(t)
 	client.EXPECT().Run(mock.Anything, mock.Anything).
@@ -322,6 +421,74 @@ func TestProvisionRunnerBinary_uploadFailureSurfacesStderr(t *testing.T) {
 	_, err := e.provisionRunnerBinary(t.Context())
 	require.Error(t, err)
 	assert.ErrorContains(t, err, "streaming the gitlab-runner binary")
+}
+
+// newProvisioningConnectExecutor builds an executor with provisioning ENABLED
+// (Runner is nil, so provisionEnabled defaults to true) and a runner command.
+func newProvisioningConnectExecutor(client executors.Client) *executor {
+	e := &executor{client: client}
+	e.ExecutorOptions.Shell = common.ShellScriptInfo{Shell: "bash", RunnerCommand: "gitlab-runner"}
+	e.Build = &common.Build{Job: spec.Job{ID: 1}}
+	e.BuildLogger = buildlogger.New(nil, logrus.WithFields(logrus.Fields{}), buildlogger.Options{})
+	return e
+}
+
+func TestConnect_provisioningEnabledThreadsPathIntoServe(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+
+	client := executors.NewMockClient(t)
+	var serveCommand string
+	client.EXPECT().Run(mock.Anything, mock.Anything).RunAndReturn(
+		func(ctx context.Context, opts executors.RunOptions) error {
+			// Order matters: the serve command also contains "mktemp" (for its
+			// socket dir), so match the more specific commands first.
+			switch {
+			case strings.Contains(opts.Command, "steps serve"):
+				serveCommand = opts.Command
+				fmt.Fprint(opts.Stdout, "step-runner is listening on socket /tmp/x/step-runner.sock\n")
+				<-ctx.Done()
+				return ctx.Err()
+			case strings.Contains(opts.Command, "--version"):
+				fmt.Fprint(opts.Stdout, versionOutput(common.AppVersion.Version))
+				return nil
+			case strings.Contains(opts.Command, "uname"):
+				fmt.Fprintf(opts.Stdout, "%s\n%s\n\n/home/runner\n", hostUnameOS(), hostUnameArch())
+				return nil
+			case strings.Contains(opts.Command, "test -x"):
+				return nil // not cached
+			case strings.Contains(opts.Command, "mkdir -p"):
+				_, _ = io.Copy(io.Discard, opts.Stdin) // drain the streamed binary
+				return nil
+			default:
+				return fmt.Errorf("unexpected command: %s", opts.Command)
+			}
+		},
+	)
+
+	dial, err := newProvisioningConnectExecutor(client).Connect(ctx)
+	require.NoError(t, err)
+	require.NotNil(t, dial)
+
+	// The provisioned, version-stamped cache path - not the bare runner command -
+	// must be what serve (and later proxy) runs.
+	want := fmt.Sprintf("/home/runner/.cache/gitlab-runner/gitlab-runner-%s-%s-%s",
+		common.AppVersion.Version, runtime.GOOS, runtime.GOARCH)
+	assert.Contains(t, serveCommand, shellQuote(want))
+	assert.NotContains(t, serveCommand, "'gitlab-runner' steps serve", "serve must use the provisioned path, not the PATH binary")
+}
+
+func TestConnect_provisioningFailureAbortsConnect(t *testing.T) {
+	client := executors.NewMockClient(t)
+	// The platform probe (first Run) fails; Connect must surface it and never
+	// reach serve.
+	client.EXPECT().Run(mock.Anything, mock.Anything).
+		Return(fmt.Errorf("ssh: connection refused")).Once()
+
+	dial, err := newProvisioningConnectExecutor(client).Connect(t.Context())
+	require.Error(t, err)
+	assert.Nil(t, dial)
+	assert.ErrorContains(t, err, "provision_runner_binary = false")
 }
 
 func TestProvisionEnabled(t *testing.T) {
@@ -423,7 +590,15 @@ func writePrebuiltFixture(t *testing.T, dir, arch string, helper []byte) {
 // `docker export` tarballs use).
 func writePrebuiltFixtureEntry(t *testing.T, dir, arch, entryName string, helper []byte) {
 	t.Helper()
-	f, err := os.Create(filepath.Join(dir, fmt.Sprintf("prebuilt-alpine-%s.tar.xz", arch)))
+	writePrebuiltTarball(t, filepath.Join(dir, fmt.Sprintf("prebuilt-alpine-%s.tar.xz", arch)), entryName, int64(len(helper)), helper)
+}
+
+// writePrebuiltTarball writes an xz-compressed rootfs tarball at path containing
+// a decoy entry followed by entryName with the declared header size and body.
+// declaredSize lets tests assert the size guard by lying about the entry size.
+func writePrebuiltTarball(t *testing.T, path, entryName string, declaredSize int64, body []byte) {
+	t.Helper()
+	f, err := os.Create(path)
 	require.NoError(t, err)
 	defer f.Close()
 
@@ -438,9 +613,9 @@ func writePrebuiltFixtureEntry(t *testing.T, dir, arch, entryName string, helper
 	require.NoError(t, err)
 
 	require.NoError(t, tw.WriteHeader(&tar.Header{
-		Name: entryName, Mode: 0o755, Size: int64(len(helper)), Typeflag: tar.TypeReg,
+		Name: entryName, Mode: 0o755, Size: declaredSize, Typeflag: tar.TypeReg,
 	}))
-	_, err = tw.Write(helper)
+	_, err = tw.Write(body)
 	require.NoError(t, err)
 
 	require.NoError(t, tw.Close())

@@ -27,8 +27,8 @@ const helperBinaryPathInImage = "usr/bin/gitlab-runner-helper"
 
 // maxHelperBinarySize caps the bytes extracted from a prebuilt tarball, guarding
 // against a corrupt or malicious (decompression-bomb) image. gitlab-runner-helper
-// is well under this.
-const maxHelperBinarySize = 512 << 20 // 512 MiB
+// is well under this. It is a var only so tests can lower it.
+var maxHelperBinarySize int64 = 512 << 20 // 512 MiB
 
 // probeTimeout bounds the small pre-flight Runs (platform probe, cache check) so
 // a wedged session cannot hold the whole job. Matches verifyRunnerBinary.

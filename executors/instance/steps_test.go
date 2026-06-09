@@ -516,6 +516,28 @@ func TestVerifyRunnerBinary_differingRealVersionsWarn(t *testing.T) {
 	assert.Contains(t, out, "17.5.0", "warning should name the manager version")
 }
 
+func TestVerifyRunnerBinary_provisionedSuppressesMismatchWarning(t *testing.T) {
+	client := executors.NewMockClient(t)
+	e, trace := newTestStepsExecutorWithTrace(1, client)
+
+	// Manager and instance report different real versions - which would normally
+	// warn - but the binary was provisioned, so the warning must be suppressed.
+	restore := common.AppVersion.Version
+	common.AppVersion.Version = "17.5.0"
+	defer func() { common.AppVersion.Version = restore }()
+
+	client.EXPECT().Run(mock.Anything, mock.Anything).RunAndReturn(
+		func(ctx context.Context, opts executors.RunOptions) error {
+			_, _ = io.WriteString(opts.Stdout, versionOutput("17.4.0"))
+			return nil
+		},
+	).Once()
+
+	err := e.verifyRunnerBinary(t.Context(), "/home/runner/.cache/gitlab-runner/gitlab-runner-17.5.0-linux-amd64", true)
+	require.NoError(t, err)
+	assert.NotContains(t, trace.String(), versionWarning, "a provisioned binary must not trigger the version-mismatch warning")
+}
+
 func TestConnect_readyChannelClosed(t *testing.T) {
 	client := executors.NewMockClient(t)
 	client.EXPECT().Run(mock.Anything, mock.Anything).RunAndReturn(
