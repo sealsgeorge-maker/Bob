@@ -344,8 +344,19 @@ type DockerConfig struct {
 }
 
 type InstanceConfig struct {
-	AllowedImages     []string `toml:"allowed_images,omitempty" json:",omitempty" description:"When VM Isolation is enabled, allowed images controls which images a job is allowed to specify"`
-	UseCommonBuildDir bool     `toml:"use_common_build_dir,omitempty" json:"use_common_build_dir,omitempty" description:"When use common build dir is enabled, all jobs will use the same build directory. This can only be enabled when VM isolation is enabled or a max use count is 1."`
+	AllowedImages         []string `toml:"allowed_images,omitempty" json:",omitempty" description:"When VM Isolation is enabled, allowed images controls which images a job is allowed to specify"`
+	UseCommonBuildDir     bool     `toml:"use_common_build_dir,omitempty" json:"use_common_build_dir,omitempty" description:"When use common build dir is enabled, all jobs will use the same build directory. This can only be enabled when VM isolation is enabled or a max use count is 1."`
+	ProvisionRunnerBinary *bool    `toml:"provision_runner_binary,omitempty" json:"provision_runner_binary,omitempty" description:"Stream the gitlab-runner binary from the manager onto the instance for native steps (default true). Set to false to use the gitlab-runner binary already present on the instance image."`
+}
+
+// ProvisionRunnerBinaryEnabled reports whether the gitlab-runner binary should
+// be provisioned onto the instance for native steps. It defaults to true; only
+// an explicit false opts out (using the binary already on the instance image).
+func (c *InstanceConfig) ProvisionRunnerBinaryEnabled() bool {
+	if c == nil || c.ProvisionRunnerBinary == nil {
+		return true
+	}
+	return *c.ProvisionRunnerBinary
 }
 
 type AutoscalerConfig struct {

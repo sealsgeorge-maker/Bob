@@ -29,18 +29,26 @@ var _ steps.Connector = (*executor)(nil)
 // squat on the path. step-runner binds the socket there and reports the path it
 // is listening on, which we use for the proxy.
 func (e *executor) Connect(ctx context.Context) (func() (io.ReadWriteCloser, error), error) {
-	// The gitlab-runner binary (which carries the `steps` subcommands) is
-	// assumed to be present on the instance image in the executor's runner
-	// command path, as documented for the instance executor. Provisioning the
-	// binary onto the instance is tracked separately.
+	// The gitlab-runner binary carries the `steps` subcommands. By default we
+	// provision it from the manager onto the instance (version-exact, no
+	// dependency on the instance image carrying a recent-enough binary);
+	// operators can opt out and use the binary already on the image.
 	runnerCommand := e.Shell().RunnerCommand
 	if runnerCommand == "" {
 		return nil, fmt.Errorf("native steps require a runner command, none configured for this executor")
 	}
 
-	// Verify the instance has a usable gitlab-runner binary before starting
-	// step-runner: error clearly when it is missing or running on an
-	// unsupported OS, and warn when its version differs from the manager's.
+	if e.provisionEnabled() {
+		provisioned, err := e.provisionRunnerBinary(ctx)
+		if err != nil {
+			return nil, err
+		}
+		runnerCommand = provisioned
+	}
+
+	// Verify the gitlab-runner binary is usable before starting step-runner:
+	// error clearly when it is missing or running on an unsupported OS, and warn
+	// when its version differs from the manager's.
 	if err := e.verifyRunnerBinary(ctx, runnerCommand); err != nil {
 		return nil, err
 	}

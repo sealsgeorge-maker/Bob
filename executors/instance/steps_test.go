@@ -52,7 +52,18 @@ func newTestStepsExecutor(jobID int64, client executors.Client) *executor {
 		Shell:         "bash",
 		RunnerCommand: "gitlab-runner",
 	}
-	e.Build = &common.Build{Job: spec.Job{ID: jobID}}
+	// These tests exercise the verify/serve/proxy flow against the binary on the
+	// instance image, so they opt out of provisioning. The provisioning path has
+	// its own tests in provision_test.go.
+	provisionOff := false
+	e.Build = &common.Build{
+		Job: spec.Job{ID: jobID},
+		Runner: &common.RunnerConfig{
+			RunnerSettings: common.RunnerSettings{
+				Instance: &common.InstanceConfig{ProvisionRunnerBinary: &provisionOff},
+			},
+		},
+	}
 	e.BuildLogger = buildlogger.New(nil, logrus.WithFields(logrus.Fields{}), buildlogger.Options{})
 	return e
 }
