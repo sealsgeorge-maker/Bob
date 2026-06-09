@@ -2519,8 +2519,7 @@ func expandEnvVarsField(rt reflect.Type, rv reflect.Value, i int) {
 	}
 }
 
-// expandEnvVars recursively walks v (which must be a pointer to a struct)
-// and calls os.ExpandEnv on every string field tagged with `expand:"true"`.
+// expandEnvVars recursively walks
 // To mark a field for expansion, add expand:"true" to its struct tag.
 func expandEnvVars(v any) {
 	rv := reflect.ValueOf(v)
@@ -2538,7 +2537,6 @@ func expandEnvVars(v any) {
 }
 
 func (c *RunnerConfig) loadConfig(globalCfg *Config) error {
-	// Expand environment variables in all fields tagged with `expand:"true"`.
 	expandEnvVars(c)
 
 	if c.Machine != nil {
