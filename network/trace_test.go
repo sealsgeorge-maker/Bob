@@ -148,7 +148,6 @@ func TestClientJobTrace_SetEnvironmentKey_AbsentFromTouchJob(t *testing.T) {
 	assert.Equal(t, common.UpdateSucceeded, result.State)
 }
 
-
 func TestTouchJobAbort(t *testing.T) {
 	abortCtx, abort := context.WithCancel(t.Context())
 	defer abort()
