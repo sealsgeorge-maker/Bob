@@ -1,0 +1,9 @@
+pre-push:
+  parallel: false
+  commands:
+    editorconfig:
+      run: mise exec -- pre-commit run editorconfig --all-files
+    lint:
+      run: mise exec -- scripts/golangci-lint.sh
+    test:
+      run: mise exec -- scripts/test.sh

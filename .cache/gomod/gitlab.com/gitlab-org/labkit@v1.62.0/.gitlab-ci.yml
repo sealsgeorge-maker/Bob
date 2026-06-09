@@ -1,0 +1,198 @@
+default:
+  image: golang:${GL_ASDF_GOLANG_VERSION}
+  tags:
+    - gitlab-org
+
+workflow:
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+    - if: $CI_COMMIT_BRANCH && $CI_OPEN_MERGE_REQUESTS
+      when: never
+    - if: $CI_COMMIT_BRANCH
+    - if: $CI_COMMIT_TAG
+
+# Requires stages validate, release and renovate_bot
+stages:
+  - validate
+  - release
+  - renovate_bot
+
+include:
+  - local: .gitlab-ci-asdf-versions.yml
+  # This template should be included in all Infrastructure projects.
+  # It includes standard checks, gitlab-scanners, validations and release processes
+  # common to all projects using this template library.
+  # see https://gitlab.com/gitlab-com/gl-infra/common-ci-tasks/-/blob/main/templates/standard.md
+  - project: "gitlab-com/gl-infra/common-ci-tasks"
+    ref: v3.16  # renovate:managed
+    file: templates/standard.yml
+
+  # Runs golang standard tests, including tests, goreleaser, golangci-lint and go-mod-tidy
+  # see https://gitlab.com/gitlab-com/gl-infra/common-ci-tasks/-/blob/main/templates/golang.md
+  - project: 'gitlab-com/gl-infra/common-ci-tasks'
+    ref: v3.16  # renovate:managed
+    file: templates/golang.yml
+
+  - component: "gitlab.com/gitlab-com/gl-infra/common-ci-tasks/danger@v3.16"
+
+
+variables:
+  REPO_NAME: gitlab.com/gitlab-org/labkit
+  SAST_EXCLUDED_ANALYZERS: "eslint,gosec,nodejs-scan"
+
+.go-build-cache:
+  cache:
+    key:
+      files:
+        - go.sum
+      prefix: $GO_VERSION
+    paths:
+      - $GOPATH/pkg/mod
+      - $GOCACHE
+
+# NOTE: before changing the `GO_VERSION` matrix,
+# have you reviewed
+# https://docs.gitlab.com/ee/development/go_guide/go_upgrade.html#testing-against-shipped-go-versions?
+# Generally, we should always support the latest 3 minor Go versions
+.go-versions: &go-versions ["1.24", "1.25", "1.26"]
+
+# Separate FIPS version list — update once FIPS images are available for new Go versions.
+.go-fips-versions: &go-fips-versions ["1.24", "1.25"]
+
+build:
+  extends: .go-build-cache
+  image: golang:${GO_VERSION}
+  stage: validate
+  parallel:
+    matrix:
+      - GO_VERSION: *go-versions
+        BUILD_TAGS:
+          - "tracer_static tracer_static_jaeger"
+          - "tracer_static tracer_static_lightstep"
+          - "tracer_static tracer_static_datadog"
+          - "tracer_static tracer_static_stackdriver"
+          - "tracer_static tracer_static_jaeger tracer_static_lightstep tracer_static_datadog tracer_static_stackdriver"
+          - "continuous_profiler_stackdriver"
+  script:
+    - ./scripts/compile.sh
+
+test:
+  extends: .go-build-cache
+  image: golang:${GO_VERSION}
+  stage: validate
+  parallel:
+    matrix:
+      - GO_VERSION: *go-versions
+        BUILD_TAGS:
+          - ""
+          - "tracer_static tracer_static_jaeger tracer_static_lightstep tracer_static_datadog tracer_static_stackdriver"
+          - "continuous_profiler_stackdriver"
+  script:
+    - ./scripts/test.sh
+
+# Override template jobs to cover both the root and v2 modules.
+# Job names use underscores to match the common-ci-tasks template definitions.
+golangci_lint:
+  script:
+    - export GOLANG_VERSION="${GL_ASDF_GOLANG_VERSION}"
+    - export GOTOOLCHAIN="go${GL_ASDF_GOLANG_VERSION}"
+    - |
+      if [[ $GL_ASDF_GOLANGCI_LINT_VERSION == 1.* ]]; then
+        golangci-lint run --timeout 5m --out-format code-climate |
+          tee gl-code-quality-report.json |
+          jq -r '.[] | "\(.location.path):\(.location.lines.begin) \(.description)"'
+      else
+        golangci-lint run --timeout 5m \
+          --output.code-climate.path gl-code-quality-report.json \
+          --output.text.path stdout
+      fi
+    - cd v2
+    - golangci-lint run --timeout 5m
+
+go_mod_tidy:
+  script:
+    - ./scripts/go-mod-tidy.sh
+    - git diff --exit-code || {
+        echo "running 'go mod tidy' produced changes in root or v2 module.";
+        echo "please run './scripts/go-mod-tidy.sh' and commit the changes.";
+        exit 1;
+      }
+
+"integration:postgres":
+  extends: .go-build-cache
+  image: golang:${GL_ASDF_GOLANG_VERSION}
+  stage: validate
+  variables:
+    FF_NETWORK_PER_BUILD: 1
+    POSTGRES_DSN: "postgres://labkit:labkit@postgres:5432/labkit_test?sslmode=disable"
+    PGBOUNCER_DSN: "postgres://labkit:labkit@pgbouncer:5432/labkit_test?sslmode=disable"
+  services:
+    - name: postgres:18-alpine
+      alias: postgres
+      variables:
+        POSTGRES_USER: labkit
+        POSTGRES_PASSWORD: labkit
+        POSTGRES_DB: labkit_test
+    - name: edoburu/pgbouncer:v1.23.1-p3
+      alias: pgbouncer
+      variables:
+        DATABASE_URL: "postgres://labkit:labkit@postgres:5432/labkit_test"
+        POOL_MODE: transaction
+        MAX_CLIENT_CONN: 100
+        DEFAULT_POOL_SIZE: 20
+        AUTH_TYPE: plain
+  before_script:
+    # Wait for PostgreSQL and PgBouncer to accept connections.
+    - apt-get update -qq && apt-get install -y -qq postgresql-client > /dev/null
+    - |
+      echo "Waiting for PostgreSQL..."
+      for i in $(seq 1 30); do
+        pg_isready -h postgres -p 5432 -U labkit -q && break
+        sleep 1
+      done
+      echo "Waiting for PgBouncer..."
+      for i in $(seq 1 30); do
+        pg_isready -h pgbouncer -p 5432 -U labkit -q && break
+        sleep 1
+      done
+  script:
+    - cd v2
+    - go test -v -tags integration -count=1 -timeout=60s ./postgres/
+
+# Release the v2 module with tags in the format v2/vX.Y.Z, which the Go
+# module proxy requires for subdirectory modules.
+#
+# The root module's release uses tagFormat "v${version}" (via the included
+# standard.yml template), so there is no risk of tag collisions with v2's
+# "v2/v${version}" format.
+release-v2:
+  image: node:24
+  stage: release
+  variables:
+    GIT_DEPTH: 0
+  before_script:
+    - npm ci
+  script:
+    - npx semantic-release --extends ./v2/.releaserc.json
+  rules:
+    - if: $CI_COMMIT_BRANCH == "master"
+
+test-fips:
+  image: registry.gitlab.com/gitlab-com/gl-infra/common-ci-tasks-images/golang-fips:${GO_FIPS_VERSION}
+  stage: validate
+  parallel:
+    matrix:
+      - GO_FIPS_VERSION: *go-fips-versions
+  variables:
+    BUILD_TAGS: fips
+    # https://go.googlesource.com/go/+/refs/heads/dev.boringcrypto/README.boringcrypto.md
+    GOEXPERIMENT: boringcrypto
+    CGO_ENABLED: 1
+  script:
+    - ./scripts/test.sh
+
+check-mock-files:
+  stage: validate
+  image: golang:${GL_ASDF_GOLANG_VERSION}
+  script:
+    - ./scripts/check-mock-files.sh

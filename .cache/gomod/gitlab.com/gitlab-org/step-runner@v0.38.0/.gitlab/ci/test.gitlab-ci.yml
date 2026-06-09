@@ -1,0 +1,82 @@
+go-deps:
+  stage: test
+  image: golang:${GO_VERSION}
+  script:
+    - make go-deps
+    - git diff --exit-code
+
+go-fmt:
+  stage: test
+  image: golang:$GO_VERSION
+  script:
+    - make go-fmt
+    - git diff --exit-code
+
+go-lint:
+  stage: test
+  image: golang:${GO_VERSION}-alpine
+  script:
+    - apk add git make curl
+    - make go-lint
+
+check-generated:
+  stage: test
+  image: golang:${GO_VERSION}
+  before_script:
+    - apt update
+    - apt install --assume-yes --no-install-recommends unzip
+  script:
+    - make check-generated
+
+go-test:
+  stage: test
+  image: golang:${GO_VERSION}
+  before_script:
+    - apt update
+    - apt install --assume-yes --no-install-recommends unzip
+  script:
+    - COVERAGE_OS=linux make test
+  artifacts:
+    when: always
+    reports:
+      junit: [report.xml, dist/steps/**/report.xml, .gitlab/steps/**/report.xml]
+    paths:
+      - out/*
+
+go-test-windows:
+  stage: test
+  tags: [$RUNNER_TAG_WINDOWS]
+  timeout: 90m
+  before_script:
+    - choco install golang --version=${GO_VERSION} -y
+    - choco install make -y
+    - choco install git -y # Ensures Git Bash is available
+    - choco install mingw -y # Provides gcc for CGO
+    - Import-Module $env:ChocolateyInstall\helpers\chocolateyProfile.psm1
+    - refreshenv
+  script:
+    # Use Git Bash to run make test with Unix commands available
+    - '& "C:\Program Files\Git\bin\bash.exe" -c "COVERAGE_OS=windows make test"; if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }'
+  artifacts:
+    when: always
+    reports:
+      junit: [report.xml, dist/steps/**/report.xml, .gitlab/steps/**/report.xml]
+    paths:
+      - out/*
+
+changelog-format:
+  stage: test
+  image: golang:${GO_VERSION}-alpine
+  run:
+    - name: changelog
+      step: ${{ vars.CHANGELOG_FUNC_IMG }}
+      inputs:
+        changelog: "${{job.CI_PROJECT_DIR}}/CHANGELOG.md"
+        echo_latest: true
+
+runner-go-integration:
+  stage: test
+  image: golang:${GO_VERSION}-alpine
+  run:
+    - name: integrate_with_runner
+      script: "apk add git make && CI_COMMIT_REF_NAME=${{job.CI_COMMIT_REF_NAME}} make test-runner-integration"

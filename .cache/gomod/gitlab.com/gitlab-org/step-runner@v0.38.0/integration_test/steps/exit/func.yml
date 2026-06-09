@@ -1,0 +1,8 @@
+spec:
+  inputs:
+    code:
+      type: number
+      default: 0
+---
+exec:
+  command: ["${{ func_dir }}/run", "${{ inputs.code }}"]

@@ -1,0 +1,38 @@
+stages:
+  - test
+
+include:
+  - local: /.gitlab/ci/_rules.gitlab-ci.yml
+
+.test-base:
+  stage: test
+  extends:
+    - .rules:merge_request_pipelines
+  before_script:
+    - apt-get -y update
+    - apt-get -y install unzip
+  script:
+    - make test
+
+test:
+  extends: .test-base
+  image: golang:${GO_VERSION}-trixie
+  parallel:
+    matrix:
+      # For multiple values, Renovate updates first value only, rest are maintained manually.
+      - GO_VERSION: ["1.25.7"]
+
+test-fips:
+  extends: .test-base
+  image: registry.gitlab.com/gitlab-org/ci-cd/runner-tools/base-images/ubi-go:${RUNNER_IMAGES_VERSION}
+  parallel:
+    matrix:
+      - RUNNER_IMAGES_VERSION: ["0.0.32"]
+  before_script:
+    - microdnf install -y unzip
+  variables:
+    GOEXPERIMENT: boringcrypto
+    GO_TEST_ARGS: "-tags=fips"
+    CGO_ENABLED: "1"
+    GOLANG_FIPS: "1"
+    OPENSSL_FORCE_FIPS_MODE: "1"

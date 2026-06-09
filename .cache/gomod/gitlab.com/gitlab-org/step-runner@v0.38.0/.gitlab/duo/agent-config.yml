@@ -1,0 +1,24 @@
+# .gitlab/duo/agent-config.yml
+
+# Use a Go 1.25 base image for all flows in this project
+image: golang:1.26.1
+
+# Optional: install tools the flow runtime expects and any extras you need
+setup_script:
+  # Ensure git and npm are available for the Duo CLI + Git operations
+  - apt-get update
+  - DEBIAN_FRONTEND=noninteractive apt-get install --assume-yes --no-install-recommends git npm
+
+  # (Optional) Print versions for debugging
+  - go version
+  - git --version
+  - npm --version
+
+# Optional: cache Go modules between runs
+cache:
+  key:
+    files:
+      - go.sum
+    prefix: go-mod-cache
+  paths:
+    - /go/pkg/mod

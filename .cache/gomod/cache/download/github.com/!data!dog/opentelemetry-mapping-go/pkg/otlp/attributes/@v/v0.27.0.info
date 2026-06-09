@@ -1,0 +1,1 @@
+{"Version":"v0.27.0","Time":"2025-04-10T11:20:45Z","Origin":{"VCS":"git","URL":"https://github.com/DataDog/opentelemetry-mapping-go","Subdir":"pkg/otlp/attributes","Hash":"67e66831012599082cc42cf877ea340266d95bb4","Ref":"refs/tags/pkg/otlp/attributes/v0.27.0"}}

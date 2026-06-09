@@ -1,0 +1,5 @@
+.gitlab/coverage.profile
+.gitlab/coverage.xml
+.gitlab/report.xml
+.fuzz-corpus/
+expressions.txt

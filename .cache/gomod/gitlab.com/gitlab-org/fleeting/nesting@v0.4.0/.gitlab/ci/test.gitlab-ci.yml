@@ -1,0 +1,34 @@
+include:
+- template: Jobs/SAST.latest.gitlab-ci.yml
+- template: Jobs/Dependency-Scanning.latest.gitlab-ci.yml
+- template: Jobs/Secret-Detection.latest.gitlab-ci.yml
+
+test:
+  stage: test
+  image: golang:$GO_VERSION-alpine
+  extends:
+  - .rules:merge_request_or_release
+  - .go-cache
+  script:
+  - apk add -U make
+  - make test
+
+test-race:
+  stage: test
+  image: golang:$GO_VERSION-bullseye
+  extends:
+  - .rules:merge_request_or_release
+  - .go-cache
+  script:
+  - make test-race
+
+shell check:
+  image: koalaman/shellcheck-alpine:stable
+  stage: test
+  extends:
+  - .rules:merge_request_or_release
+  before_script:
+  - shellcheck --version
+  - apk add make
+  script:
+  - make shellcheck
