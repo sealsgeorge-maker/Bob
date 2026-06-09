@@ -60,13 +60,16 @@ func (e *executor) Connect(ctx context.Context) (func() (io.ReadWriteCloser, err
 	// connection teardown or context cancellation - `cat` reaches EOF and
 	// step-runner is signalled to stop. The directory is (re)created fresh so a
 	// stale socket from a previous job on a reused instance cannot fail the
-	// bind, and removed on exit. If the directory cannot be created we exit
-	// rather than block on `cat`, so the failure surfaces instead of hanging.
-	// step-runner prints its ready marker to stderr; redirect it to stdout
-	// (2>&1) so the marker lands on a single stream regardless of whether the
-	// connector separates stdout/stderr (some, e.g. the SSH stub, merge them).
+	// bind. An EXIT trap removes the directory so cleanup runs whether the shell
+	// exits normally (after `kill`) or is terminated, avoiding stale per-job
+	// directories piling up in /tmp on long-lived reused instances. If the
+	// directory cannot be created we exit rather than block on `cat`, so the
+	// failure surfaces instead of hanging. step-runner prints its ready marker
+	// to stderr; redirect it to stdout (2>&1) so the marker lands on a single
+	// stream regardless of whether the connector separates stdout/stderr (some,
+	// e.g. the SSH stub, merge them).
 	serveCommand := fmt.Sprintf(
-		"rm -rf %[1]s; mkdir -m 700 %[1]s || exit 1; %[2]s steps serve --socket %[3]s 2>&1 & srv=$!; cat >/dev/null; kill $srv 2>/dev/null; rm -rf %[1]s",
+		`rm -rf %[1]s; mkdir -m 700 %[1]s || exit 1; trap "rm -rf %[1]s" EXIT; %[2]s steps serve --socket %[3]s 2>&1 & srv=$!; cat >/dev/null; kill $srv 2>/dev/null`,
 		shellQuote(socketDir), shellQuote(runnerCommand), shellQuote(socketPath),
 	)
 	proxyCommand := fmt.Sprintf("%s steps proxy --socket %s", shellQuote(runnerCommand), shellQuote(socketPath))
@@ -141,6 +144,14 @@ func (e *executor) Connect(ctx context.Context) (func() (io.ReadWriteCloser, err
 		}
 		// Closing the connection (when step execution completes) also stops
 		// step-runner by closing the serve command's stdin.
+		//
+		// This assumes the dialer is invoked once per Connect: the steps client
+		// (steps.Execute) drives a single long-lived streaming RPC over one
+		// connection and closes it once via CloseConn, so a healthy job dials
+		// exactly once. All serveConns share serveStop, so if gRPC were to
+		// reconnect and close the old transport, that close would also stop
+		// step-runner; the ctx.Done goroutine above is the backstop that ties
+		// step-runner's lifetime to the job regardless.
 		return &serveConn{ReadWriteCloser: conn, stop: serveStop}, nil
 	}, nil
 }
@@ -190,7 +201,9 @@ func (e *executor) verifyRunnerBinary(ctx context.Context, runnerCommand string)
 		return fmt.Errorf("native steps are not supported on windows instances")
 	}
 
-	if version != "" && version != common.AppVersion.Version {
+	// Only warn on a genuine mismatch between two known versions; skip when the
+	// manager itself reports no version (dev builds) to avoid spurious warnings.
+	if version != "" && common.AppVersion.Version != "" && version != common.AppVersion.Version {
 		e.BuildLogger.Warningln(fmt.Sprintf(
 			"The gitlab-runner version on the instance (%s) differs from the manager version (%s); "+
 				"native steps may behave unexpectedly. Align the instance image with the manager version.",
