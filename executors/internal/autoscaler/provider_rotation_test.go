@@ -3,7 +3,6 @@
 package autoscaler
 
 import (
-	"context"
 	"testing"
 	"time"
 
@@ -45,8 +44,7 @@ func hasRunningInstance(group *dummy.InstanceGroup) bool {
 // would re-discover the running instance as pre-existing and prune it mid-job,
 // which is observable here as a Decrease call on the instance group.
 func TestProviderTokenRotationDoesNotPruneInstance(t *testing.T) {
-	ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
-	defer cancel()
+	ctx := t.Context()
 
 	// dummy.InstanceGroup.Update auto-completes Creating->Running transitions,
 	// so no separate transition driver goroutine is needed.
@@ -81,7 +79,12 @@ func TestProviderTokenRotationDoesNotPruneInstance(t *testing.T) {
 	// policy, which scales the group up to a running instance owned by it.
 	// Reserve may report no capacity until that instance finishes provisioning;
 	// that's expected here — we only need the idle instance to come up.
-	_, _ = p.Acquire(config)
+	if _, err := p.Acquire(config); err != nil {
+		// No free capacity is expected while the idle instance provisions;
+		// any other error is a real failure.
+		var noCapacity *common.NoFreeExecutorError
+		require.ErrorAs(t, err, &noCapacity)
+	}
 	ts1 := p.getRunnerTaskscaler(config)
 	require.NotNil(t, ts1)
 

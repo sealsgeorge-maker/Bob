@@ -343,17 +343,17 @@ func (p *provider) getRunnerTaskscaler(config *common.RunnerConfig) taskscaler.T
 	return p.scalers[runnerScalerKey(config)].internal
 }
 
-// runnerScalerKey returns a stable key for the scalers map. The token must not
-// be used: the runner rotates it on the server-configured expiry, and a new
-// token would miss the existing scaler and spin up a second one that prunes the
-// still-running instances. The runner ID survives token rotation, so we key by
-// URL+ID. When the ID is unset (0) we retain the previous token-based key.
+// runnerScalerKey returns a stable key for the scalers map. The runner ID
+// survives token rotation, so keying by URL+ID keeps a rotated token pointing at
+// the existing scaler instead of spinning up a second one that prunes the
+// still-running instances. When the ID is unset (0) we fall back to the token.
 func runnerScalerKey(config *common.RunnerConfig) string {
-	if config.ID != 0 {
-		return fmt.Sprintf("%s|%d", config.URL, config.ID)
+	if config.ID == 0 {
+		return config.GetToken()
 	}
 
-	return config.GetToken()
+	return fmt.Sprintf("%s|%d", config.URL, config.ID)
+
 }
 
 func (p *provider) Describe(ch chan<- *prometheus.Desc) {
