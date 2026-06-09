@@ -125,6 +125,9 @@ func TestConnect(t *testing.T) {
 	// step-runner in the background tied to a stdin keepalive.
 	assert.Contains(t, serveCommand, "mktemp -d /tmp/step-runner.XXXXXXXX")
 	assert.Contains(t, serveCommand, `steps serve --socket "$dir/step-runner.sock"`)
+	// After signalling step-runner with `kill`, the shell `wait`s for it so it is
+	// reaped and has unbound its socket before the EXIT trap removes the directory.
+	assert.Contains(t, serveCommand, "wait $srv")
 
 	serverConn, clientConn := net.Pipe()
 	defer serverConn.Close()
@@ -164,6 +167,25 @@ func TestConnect_serveExitsBeforeReady(t *testing.T) {
 	require.Error(t, err)
 	assert.Nil(t, dial)
 	assert.ErrorContains(t, err, "step-runner serve exited before becoming ready")
+}
+
+func TestConnect_serveExitsCleanlyBeforeReady(t *testing.T) {
+	client := executors.NewMockClient(t)
+	client.EXPECT().Run(mock.Anything, mock.Anything).RunAndReturn(
+		// serve returns a nil error (clean exit) without ever emitting the ready
+		// marker. The connector must report the plain error rather than wrapping a
+		// nil with %w, which would render as "%!w(<nil>)".
+		runHandler(common.AppVersion.Version, func(ctx context.Context, opts executors.RunOptions) error {
+			return nil
+		}),
+	)
+
+	dial, err := newTestStepsExecutor(1, client).Connect(t.Context())
+	require.Error(t, err)
+	assert.Nil(t, dial)
+	assert.ErrorContains(t, err, "step-runner serve exited before becoming ready")
+	assert.NotContains(t, err.Error(), "%!w", "nil error must not be wrapped with %%w")
+	assert.NotContains(t, err.Error(), "<nil>", "nil error must not leak into the message")
 }
 
 func TestConnect_noRunnerCommand(t *testing.T) {

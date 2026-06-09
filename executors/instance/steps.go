@@ -50,7 +50,9 @@ func (e *executor) Connect(ctx context.Context) (func() (io.ReadWriteCloser, err
 	// lifetime to the serve command's stdin: step-runner runs in the background
 	// while a no-op `cat` holds stdin open; when we close the stdin pipe - on
 	// connection teardown or context cancellation - `cat` reaches EOF and
-	// step-runner is signalled to stop.
+	// step-runner is signalled to stop. We `wait` for it after `kill` so it is
+	// reaped and has unbound its socket before the EXIT trap removes the
+	// directory, avoiding a teardown race.
 	//
 	// `mktemp -d` atomically creates a fresh, unpredictably-named directory with
 	// mode 0700. On a shared instance (capacity_per_instance > 1) or a host with
@@ -71,7 +73,7 @@ func (e *executor) Connect(ctx context.Context) (func() (io.ReadWriteCloser, err
 	// (some, e.g. the SSH stub, merge them).
 	serveCommand := fmt.Sprintf(
 		`dir=$(mktemp -d /tmp/step-runner.XXXXXXXX) || exit 1; trap 'rm -rf "$dir"' EXIT; `+
-			`%s steps serve --socket "$dir/step-runner.sock" 2>&1 & srv=$!; cat >/dev/null; kill $srv 2>/dev/null`,
+			`%s steps serve --socket "$dir/step-runner.sock" 2>&1 & srv=$!; cat >/dev/null; kill $srv 2>/dev/null; wait $srv 2>/dev/null`,
 		shellQuote(runnerCommand),
 	)
 
@@ -131,6 +133,11 @@ func (e *executor) Connect(ctx context.Context) (func() (io.ReadWriteCloser, err
 
 	case err := <-serveErrCh:
 		_ = serveStop.Close()
+		if err == nil {
+			// A clean exit before the marker means serve stopped without ever
+			// advertising a socket; %w on a nil error would render as "%!w(<nil>)".
+			return nil, fmt.Errorf("step-runner serve exited before becoming ready")
+		}
 		return nil, fmt.Errorf("step-runner serve exited before becoming ready: %w", err)
 
 	case <-ctx.Done():
