@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"strings"
+	"time"
 
 	"gitlab.com/gitlab-org/gitlab-runner/common"
 	"gitlab.com/gitlab-org/gitlab-runner/common/buildlogger"
@@ -20,14 +21,13 @@ var _ steps.Connector = (*executor)(nil)
 // connects to it, mirroring the docker executor's integration in
 // executors/docker/steps.go.
 //
-// Unlike docker - where each job gets its own container filesystem and the
-// step-runner can use a fixed default socket path - the instance executor runs
-// jobs directly on a shared VM filesystem and supports CapacityPerInstance > 1
-// (multiple concurrent jobs per VM). We therefore advertise a per-job socket
-// path (keyed on the globally-unique job ID) so concurrent jobs on the same VM
-// cannot collide or cross-talk. The job ID also keeps the path short, staying
-// within the unix socket sun_path length limit (~108 bytes), which a path under
-// the build directory would risk exceeding.
+// Unlike docker - where each job gets its own container filesystem - the
+// instance executor runs jobs directly on a shared VM filesystem and supports
+// CapacityPerInstance > 1 (multiple concurrent jobs per VM). We therefore place
+// the socket in a private directory created with `mktemp -d`, so concurrent jobs
+// on the same VM cannot collide or cross-talk and other OS users cannot reach or
+// squat on the path. step-runner binds the socket there and reports the path it
+// is listening on, which we use for the proxy.
 func (e *executor) Connect(ctx context.Context) (func() (io.ReadWriteCloser, error), error) {
 	// The gitlab-runner binary (which carries the `steps` subcommands) is
 	// assumed to be present on the instance image in the executor's runner
@@ -45,34 +45,35 @@ func (e *executor) Connect(ctx context.Context) (func() (io.ReadWriteCloser, err
 		return nil, err
 	}
 
-	// The socket lives in a private per-job directory created with mode 0700 so
-	// that, on a shared instance (capacity_per_instance > 1) or a host with
-	// other OS users, another user cannot reach or pre-create the socket. The
-	// per-job name (keyed on the globally-unique job ID) keeps the path short,
-	// staying within the unix socket sun_path length limit.
-	socketDir := fmt.Sprintf("/tmp/step-runner-%d", e.Build.ID)
-	socketPath := socketDir + "/step-runner.sock"
-
 	// The connector cannot stop a remote process directly (unlike the docker
 	// executor, which stops the build container). We therefore tie step-runner's
 	// lifetime to the serve command's stdin: step-runner runs in the background
 	// while a no-op `cat` holds stdin open; when we close the stdin pipe - on
 	// connection teardown or context cancellation - `cat` reaches EOF and
-	// step-runner is signalled to stop. The directory is (re)created fresh so a
-	// stale socket from a previous job on a reused instance cannot fail the
-	// bind. An EXIT trap removes the directory so cleanup runs whether the shell
-	// exits normally (after `kill`) or is terminated, avoiding stale per-job
-	// directories piling up in /tmp on long-lived reused instances. If the
-	// directory cannot be created we exit rather than block on `cat`, so the
-	// failure surfaces instead of hanging. step-runner prints its ready marker
-	// to stderr; redirect it to stdout (2>&1) so the marker lands on a single
-	// stream regardless of whether the connector separates stdout/stderr (some,
-	// e.g. the SSH stub, merge them).
+	// step-runner is signalled to stop.
+	//
+	// `mktemp -d` atomically creates a fresh, unpredictably-named directory with
+	// mode 0700. On a shared instance (capacity_per_instance > 1) or a host with
+	// other OS users, this prevents another user from reaching, pre-creating, or
+	// squatting on the socket path: unlike a predictable per-job name there is
+	// nothing to guess and no `rm -rf` of an attacker-influenceable path. An EXIT
+	// trap removes the directory so cleanup runs whether the shell exits normally
+	// (after `kill`) or is terminated, avoiding stale directories piling up in
+	// /tmp on long-lived reused instances. If the directory cannot be created we
+	// exit rather than block on `cat`, so the failure surfaces instead of
+	// hanging. The /tmp template keeps the path short, staying within the unix
+	// socket sun_path length limit (~108 bytes).
+	//
+	// step-runner binds the socket inside that directory and reports the path it
+	// is listening on via its ready marker (read from readyCh below). It prints
+	// the marker to stderr; redirect it to stdout (2>&1) so the marker lands on a
+	// single stream regardless of whether the connector separates stdout/stderr
+	// (some, e.g. the SSH stub, merge them).
 	serveCommand := fmt.Sprintf(
-		`rm -rf %[1]s; mkdir -m 700 %[1]s || exit 1; trap "rm -rf %[1]s" EXIT; %[2]s steps serve --socket %[3]s 2>&1 & srv=$!; cat >/dev/null; kill $srv 2>/dev/null`,
-		shellQuote(socketDir), shellQuote(runnerCommand), shellQuote(socketPath),
+		`dir=$(mktemp -d /tmp/step-runner.XXXXXXXX) || exit 1; trap 'rm -rf "$dir"' EXIT; `+
+			`%s steps serve --socket "$dir/step-runner.sock" 2>&1 & srv=$!; cat >/dev/null; kill $srv 2>/dev/null`,
+		shellQuote(runnerCommand),
 	)
-	proxyCommand := fmt.Sprintf("%s steps proxy --socket %s", shellQuote(runnerCommand), shellQuote(socketPath))
 
 	stdout := e.BuildLogger.Stream(buildlogger.StreamWorkLevel, buildlogger.Stdout)
 	stderr := e.BuildLogger.Stream(buildlogger.StreamWorkLevel, buildlogger.Stderr)
@@ -112,21 +113,21 @@ func (e *executor) Connect(ctx context.Context) (func() (io.ReadWriteCloser, err
 	// Wait until step-runner reports it is listening. There is no timeout here
 	// other than the job timeout carried by ctx: if step-runner never arrives,
 	// we wait until the job is cancelled.
+	var socketPath string
 	select {
 	case socket, ok := <-readyCh:
 		if !ok {
 			_ = serveStop.Close()
 			return nil, fmt.Errorf("step-runner ready channel closed")
 		}
-		// step-runner must report the socket we told it to bind (via --socket).
-		// Asserting this makes the readiness check meaningful: a mismatch means
-		// step-runner ignored --socket (e.g. an incompatible version), and the
-		// proxy - which dials the expected socketPath - would otherwise fail
-		// opaquely against the wrong path.
-		if socket != socketPath {
+		// step-runner picks the socket name inside the mktemp directory and
+		// reports it here; an empty path means it never advertised one (e.g. an
+		// incompatible version), so the proxy would have nothing to dial.
+		if socket == "" {
 			_ = serveStop.Close()
-			return nil, fmt.Errorf("step-runner is listening on unexpected socket %q, expected %q", socket, socketPath)
+			return nil, fmt.Errorf("step-runner ready message missing socket path")
 		}
+		socketPath = socket
 
 	case err := <-serveErrCh:
 		_ = serveStop.Close()
@@ -136,6 +137,9 @@ func (e *executor) Connect(ctx context.Context) (func() (io.ReadWriteCloser, err
 		_ = serveStop.Close()
 		return nil, ctx.Err()
 	}
+
+	// step-runner reported the socket it is listening on; the proxy dials it.
+	proxyCommand := fmt.Sprintf("%s steps proxy --socket %s", shellQuote(runnerCommand), shellQuote(socketPath))
 
 	return func() (io.ReadWriteCloser, error) {
 		conn, err := e.client.DialRun(ctx, proxyCommand)
@@ -181,11 +185,21 @@ func shellQuote(s string) string {
 // for native steps, and warns when the instance binary's version differs from
 // the manager's (which can cause steps to behave unexpectedly).
 func (e *executor) verifyRunnerBinary(ctx context.Context, runnerCommand string) error {
-	var out bytes.Buffer
+	// Bound the probe so a wedged session cannot hold the entire job: `--version`
+	// is a fast local exec, so a generous timeout still surfaces a hung instance
+	// long before the job timeout would.
+	ctx, cancel := context.WithTimeout(ctx, 60*time.Second)
+	defer cancel()
+
+	// stdout and stderr must be distinct buffers: the SSH connector drains them
+	// in separate goroutines, and bytes.Buffer is not safe for concurrent use.
+	// `--version` writes to stdout; stderr is captured only to surface it on
+	// failure.
+	var stdout, stderr bytes.Buffer
 	err := e.client.Run(ctx, executors.RunOptions{
 		Command: shellQuote(runnerCommand) + " --version",
-		Stdout:  &out,
-		Stderr:  &out,
+		Stdout:  &stdout,
+		Stderr:  &stderr,
 	})
 	if err != nil {
 		return fmt.Errorf(
@@ -195,15 +209,17 @@ func (e *executor) verifyRunnerBinary(ctx context.Context, runnerCommand string)
 		)
 	}
 
-	version, osArch := parseRunnerVersion(out.String())
+	version, osArch := parseRunnerVersion(stdout.String())
 
 	if os, _, ok := strings.Cut(osArch, "/"); ok && strings.EqualFold(os, "windows") {
 		return fmt.Errorf("native steps are not supported on windows instances")
 	}
 
-	// Only warn on a genuine mismatch between two known versions; skip when the
-	// manager itself reports no version (dev builds) to avoid spurious warnings.
-	if version != "" && common.AppVersion.Version != "" && version != common.AppVersion.Version {
+	// Only warn on a genuine mismatch between two known release versions. Skip
+	// when the manager is a dev build (AppVersion.Version is forced to
+	// "development version" at init), which never matches a real instance
+	// version and would warn spuriously.
+	if version != "" && common.AppVersion.Version != "development version" && version != common.AppVersion.Version {
 		e.BuildLogger.Warningln(fmt.Sprintf(
 			"The gitlab-runner version on the instance (%s) differs from the manager version (%s); "+
 				"native steps may behave unexpectedly. Align the instance image with the manager version.",

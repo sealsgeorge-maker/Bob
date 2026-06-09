@@ -43,9 +43,10 @@ To prepare the environment for autoscaling:
      > The VM image does not require GitLab Runner to run. The instances launched using the VM image must not register
      > themselves as runners in GitLab.
      >
-     > To run [native steps](https://docs.gitlab.com/ci/steps/) (jobs that use the `run` keyword), the GitLab Runner binary is
-     > required on the instance, at the configured runner command path or on `PATH`. For consistent behavior, keep the
-     > binary at the same version as the runner manager. Native steps are not supported on Windows instances.
+     > Jobs that use the `run` keyword run as [native steps](https://docs.gitlab.com/ci/steps/) automatically on the
+     > instance executor; no feature flag is required. Native steps require the `gitlab-runner` binary on the instance,
+     > available on the instance's `PATH`. For consistent behavior, keep the binary at the same version as the runner
+     > manager (a mismatch logs a warning but does not fail the job). Native steps are not supported on Windows instances.
 
    - Dependencies required by the jobs you plan to run
 
