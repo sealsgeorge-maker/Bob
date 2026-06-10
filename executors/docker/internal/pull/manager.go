@@ -147,7 +147,7 @@ func (m *manager) getImageUsingPullPolicy(
 	pullPolicy common.DockerPullPolicy,
 ) (*image.InspectResponse, error) {
 	m.logger.Debugln("Looking for image", imageName, "...")
-	existingImage, _, err := m.client.ImageInspectWithRaw(m.context, imageName)
+	existingImage, _, err := m.client.ImageInspectWithPlatformAndRaw(m.context, imageName, options.Platform)
 
 	// Return early if we already used that image
 	if err == nil && m.wasImageUsed(imageName, existingImage.ID) {
