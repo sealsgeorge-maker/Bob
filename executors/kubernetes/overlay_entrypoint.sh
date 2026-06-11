@@ -1,0 +1,64 @@
+#!/bin/sh
+set -eu
+
+# 1. Create overlay directory tree
+mkdir -p /persist/upper /persist/work /persist/merged
+
+# 2. Check for image drift and persist current image tag
+if [ -n "${SUSPEND_IMAGE_TAG:-}" ]; then
+  if [ -f /persist/.image-tag ]; then
+    stored=$(cat /persist/.image-tag)
+    if [ "$stored" != "$SUSPEND_IMAGE_TAG" ]; then
+      echo "warning: image tag changed from '$stored' to '$SUSPEND_IMAGE_TAG' — drift may cause failures" >&2
+    fi
+  fi
+  printf '%s' "$SUSPEND_IMAGE_TAG" > /persist/.image-tag
+fi
+
+# 3. Mount overlayfs
+mount -t overlay overlay \
+  -o lowerdir=/,upperdir=/persist/upper,workdir=/persist/work \
+  /persist/merged
+
+# 4. Bind-mount kernel pseudo-filesystems
+mount --rbind /proc /persist/merged/proc
+mount --rbind /sys  /persist/merged/sys
+mount --rbind /dev  /persist/merged/dev
+
+# 5. Bind-mount kubelet networking files
+mount --bind /etc/resolv.conf /persist/merged/etc/resolv.conf
+mount --bind /etc/hosts       /persist/merged/etc/hosts
+mount --bind /etc/hostname    /persist/merged/etc/hostname
+
+# 6. Bind-mount /persist into merged to prevent overlay recursion on upper/work dirs
+mkdir -p /persist/merged/persist
+mount --bind /persist /persist/merged/persist
+
+# 7. Bind-mount runner-managed shared volumes to bypass the overlay.
+# Without this, writes from the build container go to the overlay upper layer
+# and the helper container (separate mount namespace) reads the emptyDir directly,
+# seeing nothing. Each path must be bind-rebound so both containers share the
+# same underlying storage.
+mkdir -p /persist/merged/builds
+mount --bind /builds /persist/merged/builds
+
+# Runner uses job-specific directories: /scripts-<projectId>-<jobId> and
+# /logs-<projectId>-<jobId>. These are emptyDir volumes mounted by the
+# kubelet before the container starts, so they always exist at entrypoint
+# time. Bind-rebind them into the overlay so that the helper container
+# (which runs in a separate mount namespace and reads the emptyDir directly)
+# and the build container (inside the pivot_root'd overlay) share the same
+# underlying storage. The [ -d ] guard is a defensive no-op in practice.
+for d in /scripts-* /logs-*; do
+  [ -d "$d" ] && mount --bind "$d" "/persist/merged$d"
+done
+
+# 8. pivot_root into the overlay
+mkdir -p /persist/merged/.old_root
+pivot_root /persist/merged /persist/merged/.old_root
+
+# 9. Lazily unmount the old root
+umount -l /.old_root 2>/dev/null || true
+
+# 10. Execute the provided command
+exec "$@"

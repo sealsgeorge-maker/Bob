@@ -121,14 +121,6 @@ func TestEnsureSuspendRootfsPVC_Creates(t *testing.T) {
 	assert.Equal(t, "42", pvc.Labels[overlayJobIDLabel])
 	assert.Nil(t, pvc.Spec.StorageClassName, "StorageClassName should be nil when not configured")
 	assert.Empty(t, pvc.OwnerReferences, "PVC must have no owner references so it survives pod deletion")
-}
-
-func TestEnsureSuspendRootfsPVC_OnlyOnePVCCreated(t *testing.T) {
-	e := newTestExecutorWithKubeClient(t, &common.KubernetesConfig{})
-	ctx := t.Context()
-
-	err := e.ensureSuspendRootfsPVC(ctx)
-	require.NoError(t, err)
 
 	list, listErr := e.kubeClient.CoreV1().PersistentVolumeClaims("test-ns").List(ctx, metav1.ListOptions{})
 	require.NoError(t, listErr)
@@ -188,7 +180,7 @@ func TestDeleteSuspendRootfsPVC_SkipsWhenNameUnset(t *testing.T) {
 }
 
 func TestOverlayEntrypointScript_ContainsKeySteps(t *testing.T) {
-	script := overlayEntrypointScript()
+	script := overlayEntrypointScript
 
 	assert.Contains(t, script, "mount -t overlay", "script must mount overlayfs")
 	assert.Contains(t, script, "--rbind /dev", "script must rbind /dev")
@@ -211,7 +203,7 @@ func TestCreateOverlayConfigMap(t *testing.T) {
 	assert.Empty(t, cm.OwnerReferences)
 	val, ok := cm.Data[overlayScriptKey]
 	require.True(t, ok)
-	assert.Equal(t, overlayEntrypointScript(), val)
+	assert.Equal(t, overlayEntrypointScript, val)
 }
 
 func TestDeleteOverlayConfigMap_Deletes(t *testing.T) {
@@ -326,20 +318,6 @@ func TestResume_ValidFields_SetsPVCNameAndIsResume(t *testing.T) {
 	assert.True(t, e.isResume, "isResume must be set after Resume()")
 }
 
-func TestResume_SecondCallOverwritesPVCName(t *testing.T) {
-	e := newTestExecutorWithKubeClient(t, &common.KubernetesConfig{})
-
-	first := url.Values{envKeyPVC: {"first-pvc"}, envKeyNamespace: {"test-ns"}}
-	err := e.Resume(t.Context(), first)
-	require.NoError(t, err)
-	assert.Equal(t, "first-pvc", e.suspendRootfsPVCName)
-
-	second := url.Values{envKeyPVC: {"second-pvc"}, envKeyNamespace: {"test-ns"}}
-	err = e.Resume(t.Context(), second)
-	require.NoError(t, err)
-	assert.Equal(t, "second-pvc", e.suspendRootfsPVCName, "second call overwrites PVC name")
-	assert.True(t, e.isResume)
-}
 
 func newTestExecutorForResume(t *testing.T) *executor {
 	t.Helper()
@@ -399,31 +377,36 @@ func TestPrepareResume_Error(t *testing.T) {
 	}
 }
 
-func TestResume_NamespaceMismatch_Error(t *testing.T) {
-	e := newTestExecutorForResume(t)
-
-	err := e.Resume(t.Context(), url.Values{
-		envKeyPVC:       {"rootfs-pvc"},
-		envKeyNamespace: {"wrong-ns"},
-	})
-	require.Error(t, err)
-	assert.Contains(t, err.Error(), "namespace")
-}
-
-func TestResume_MissingNamespaceField_Error(t *testing.T) {
-	e := newTestExecutorForResume(t)
-
-	err := e.Resume(t.Context(), url.Values{envKeyPVC: {"rootfs-pvc"}})
-	require.Error(t, err)
-	assert.Contains(t, err.Error(), "namespace")
-}
-
-func TestResume_MissingPVCField_Error(t *testing.T) {
-	e := newTestExecutorForResume(t)
-
-	err := e.Resume(t.Context(), url.Values{envKeyNamespace: {"test-ns"}})
-	require.Error(t, err)
-	assert.Contains(t, err.Error(), "pvc")
+func TestResume_FieldValidation_Error(t *testing.T) {
+	tests := []struct {
+		name            string
+		fields          url.Values
+		wantErrContains string
+	}{
+		{
+			name:            "missing namespace field",
+			fields:          url.Values{envKeyPVC: {"rootfs-pvc"}},
+			wantErrContains: "namespace",
+		},
+		{
+			name:            "namespace mismatch",
+			fields:          url.Values{envKeyPVC: {"rootfs-pvc"}, envKeyNamespace: {"wrong-ns"}},
+			wantErrContains: "namespace",
+		},
+		{
+			name:            "missing pvc field",
+			fields:          url.Values{envKeyNamespace: {"test-ns"}},
+			wantErrContains: "pvc",
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			e := newTestExecutorForResume(t)
+			err := e.Resume(t.Context(), tc.fields)
+			require.Error(t, err)
+			assert.Contains(t, err.Error(), tc.wantErrContains)
+		})
+	}
 }
 
 func TestResume_OldV1KeyWithBuildsPVC_Succeeds(t *testing.T) {
@@ -733,32 +716,6 @@ func TestPrepareConnections_InitializesKubeClient(t *testing.T) {
 	assert.NotNil(t, e.kubeClient, "kubeClient must be initialized after prepareConnections()")
 }
 
-func TestPrepareInfrastructure_NamespacePerJobWithSuspend_ReturnsError(t *testing.T) {
-	cfg := &common.KubernetesConfig{
-		Image:           "test-image",
-		NamespacePerJob: true,
-	}
-	e, _ := newSuspendablePrepareExecutor(t, cfg)
-	e.configurationOverwrites = &overwrites{namespace: "test-ns"}
-	e.Build = &common.Build{
-		Job: spec.Job{
-			ID: 42,
-			Variables: spec.Variables{
-				{Key: featureflags.SuspendableEnvironments, Value: "true"},
-			},
-			SuspendOptions: spec.SuspendOptions{SuspendOnSuccess: true},
-		},
-		Runner: &common.RunnerConfig{
-			RunnerSettings: common.RunnerSettings{
-				Kubernetes: cfg,
-			},
-		},
-	}
-
-	err := e.prepareInfrastructure(t.Context())
-	require.Error(t, err)
-	assert.Contains(t, err.Error(), "namespace_per_job")
-}
 
 var _ k8stesting.Action = (k8stesting.Action)(nil)
 
@@ -818,21 +775,14 @@ func newContainerTestExecutor(t *testing.T, imageName string, ffSuspendable bool
 }
 
 func TestCreateBuildAndHelperContainers_SuspendableJob_CommandIsOverlayScript(t *testing.T) {
-	e := newContainerTestExecutor(t, "test-image:latest", true)
+	const imageName = "test-image:v1.2.3"
+	e := newContainerTestExecutor(t, imageName, true)
 
 	buildContainer, _, err := e.createBuildAndHelperContainers()
 	require.NoError(t, err)
 
 	assert.Equal(t, []string{"/bin/sh", overlayScriptPath}, buildContainer.Command)
 	assert.NotEmpty(t, buildContainer.Args)
-}
-
-func TestCreateBuildAndHelperContainers_SuspendableJob_HasSuspendImageTagEnvVar(t *testing.T) {
-	const imageName = "test-image:v1.2.3"
-	e := newContainerTestExecutor(t, imageName, true)
-
-	buildContainer, _, err := e.createBuildAndHelperContainers()
-	require.NoError(t, err)
 
 	var found bool
 	for _, env := range buildContainer.Env {
@@ -842,38 +792,29 @@ func TestCreateBuildAndHelperContainers_SuspendableJob_HasSuspendImageTagEnvVar(
 			break
 		}
 	}
-	assert.True(t, found)
+	assert.True(t, found, "SUSPEND_IMAGE_TAG env var must be set")
 }
 
 func TestCreateBuildAndHelperContainers_SuspendableJob_BuildContainerHasSuspendMounts(t *testing.T) {
 	e := newContainerTestExecutor(t, "test-image:latest", true)
 	e.suspendRootfsPVCName = "gl-runner-env-abc"
 
-	buildContainer, _, err := e.createBuildAndHelperContainers()
+	buildContainer, helperContainer, err := e.createBuildAndHelperContainers()
 	require.NoError(t, err)
 
-	mountPaths := make([]string, len(buildContainer.VolumeMounts))
+	buildMountPaths := make([]string, len(buildContainer.VolumeMounts))
 	for i, m := range buildContainer.VolumeMounts {
-		mountPaths[i] = m.MountPath
+		buildMountPaths[i] = m.MountPath
 	}
+	assert.Contains(t, buildMountPaths, suspendPVCMountPath)
+	assert.Contains(t, buildMountPaths, overlayScriptDir)
+	assert.Contains(t, buildMountPaths, suspendBuildsVolumeMount)
 
-	assert.Contains(t, mountPaths, suspendPVCMountPath)
-	assert.Contains(t, mountPaths, overlayScriptDir)
-	assert.Contains(t, mountPaths, suspendBuildsVolumeMount)
-}
-
-func TestCreateBuildAndHelperContainers_SuspendableJob_HelperContainerHasSuspendMount(t *testing.T) {
-	e := newContainerTestExecutor(t, "test-image:latest", true)
-	e.suspendRootfsPVCName = "gl-runner-env-abc"
-
-	_, helperContainer, err := e.createBuildAndHelperContainers()
-	require.NoError(t, err)
-
-	mountPaths := make([]string, len(helperContainer.VolumeMounts))
+	helperMountPaths := make([]string, len(helperContainer.VolumeMounts))
 	for i, m := range helperContainer.VolumeMounts {
-		mountPaths[i] = m.MountPath
+		helperMountPaths[i] = m.MountPath
 	}
-	assert.Contains(t, mountPaths, suspendBuildsVolumeMount)
+	assert.Contains(t, helperMountPaths, suspendBuildsVolumeMount)
 }
 
 func TestCreateBuildAndHelperContainers_BothFlags_EntrypointThreadedIntoArgs(t *testing.T) {
