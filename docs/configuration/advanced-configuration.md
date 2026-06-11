@@ -648,7 +648,7 @@ the job timeout, the runner uses the job timeout for the `get_sources` stage.
 Set `get_sources_timeout` when slow or unresponsive network conditions might consume the entire
 job timeout before the repository is fully fetched. Common scenarios include:
 
-- **Hung git clones over flaky networks**: If a remote or its intermediate network becomes slow or
+- **Hung Git clones over flaky networks**: If a remote or its intermediate network becomes slow or
   unreachable during a clone or fetch, the operation can hang for the full job timeout. On busy
   runners, stalled jobs fill all available slots and prevent new jobs from starting.
   `get_sources_timeout` fails these jobs quickly to free runner capacity.
