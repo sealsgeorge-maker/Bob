@@ -929,7 +929,7 @@ func (mr *RunCommand) processRunner(id int, runner *common.RunnerConfig, runners
 
 	mr.log().WithFields(runnerFields).Debugln("Processing runner")
 
-	if runner.Token == "" {
+	if strings.TrimSpace(runner.Token) == "" {
 		// Use URL+Name as the key since the token is empty and cannot identify the runner.
 		warnKey := runner.URL + "\x00" + runner.Name
 		if _, alreadyWarned := mr.emptyTokenWarned.LoadOrStore(warnKey, struct{}{}); !alreadyWarned {

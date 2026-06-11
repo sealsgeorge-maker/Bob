@@ -131,52 +131,67 @@ func TestProcessRunner_BuildLimit(t *testing.T) {
 }
 
 func TestProcessRunner_EmptyToken(t *testing.T) {
-	hook, cleanup := test.NewHook()
-	defer cleanup()
-
-	logrus.SetLevel(logrus.WarnLevel)
-	logrus.SetOutput(io.Discard)
-
-	// A runner with no token set.
-	cfg := common.RunnerConfig{
-		Name: "empty-token-runner",
-		RunnerCredentials: common.RunnerCredentials{
-			URL: "https://gitlab.example.com/",
-		},
-		RunnerSettings: common.RunnerSettings{
-			Executor: "shell",
-		},
+	tests := map[string]struct {
+		token string
+	}{
+		"empty string":     {token: ""},
+		"single space":     {token: " "},
+		"multiple spaces":  {token: "   "},
+		"tab character":    {token: "\t"},
+		"newline":          {token: "\n"},
+		"mixed whitespace": {token: " \t\n "},
 	}
 
-	// The network mock must never be called when the token is empty.
-	mNetwork := common.NewMockNetwork(t)
+	for name, tc := range tests {
+		t.Run(name, func(t *testing.T) {
+			hook, cleanup := test.NewHook()
+			defer cleanup()
 
-	cmd := RunCommand{
-		network:      mNetwork,
-		buildsHelper: newBuildsHelper(),
-		configfile: configfile.New("", configfile.WithExistingConfig(
-			&common.Config{},
-		)),
+			logrus.SetLevel(logrus.WarnLevel)
+			logrus.SetOutput(io.Discard)
+
+			cfg := common.RunnerConfig{
+				Name: "empty-token-runner",
+				RunnerCredentials: common.RunnerCredentials{
+					URL:   "https://gitlab.example.com/",
+					Token: tc.token,
+				},
+				RunnerSettings: common.RunnerSettings{
+					Executor: "shell",
+				},
+			}
+
+			// The network mock must never be called when the token is empty or whitespace-only.
+			mNetwork := common.NewMockNetwork(t)
+
+			cmd := RunCommand{
+				network:      mNetwork,
+				buildsHelper: newBuildsHelper(),
+				configfile: configfile.New("", configfile.WithExistingConfig(
+					&common.Config{},
+				)),
+			}
+
+			runners := make(chan *common.RunnerConfig, 1)
+
+			// Call processRunner multiple times to verify the warning is only logged once.
+			for i := 0; i < 3; i++ {
+				err := cmd.processRunner(i, &cfg, runners)
+				assert.NoError(t, err)
+			}
+
+			// Collect warning entries about the empty token.
+			var warnCount int
+			for _, entry := range hook.AllEntries() {
+				if strings.Contains(entry.Message, "Runner token is empty") {
+					warnCount++
+				}
+			}
+
+			// The warning must appear exactly once, not on every poll.
+			assert.Equal(t, 1, warnCount)
+		})
 	}
-
-	runners := make(chan *common.RunnerConfig, 1)
-
-	// Call processRunner multiple times to verify the warning is only logged once.
-	for i := 0; i < 3; i++ {
-		err := cmd.processRunner(i, &cfg, runners)
-		assert.NoError(t, err)
-	}
-
-	// Collect warning entries about the empty token.
-	var warnCount int
-	for _, entry := range hook.AllEntries() {
-		if strings.Contains(entry.Message, "Runner token is empty") {
-			warnCount++
-		}
-	}
-
-	// The warning must appear exactly once, not on every poll.
-	assert.Equal(t, 1, warnCount)
 }
 
 func TestRunCommand_doJobRequest(t *testing.T) {
