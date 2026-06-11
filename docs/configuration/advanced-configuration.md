@@ -622,14 +622,13 @@ entire job timeout before any job work begins. Common scenarios include:
   prepare_timeout = "5m"
 ```
 
-See also [`get_sources_timeout`](#get-sources-timeout) for equivalent control over the
-source-fetching stage.
+For equivalent control over the source-fetching stage, see [`get_sources_timeout`](#get-sources-timeout).
 
 ### Get sources timeout
 
 {{< history >}}
 
-- Introduced in GitLab Runner 19.1.0.
+- [Introduced](https://gitlab.com/gitlab-org/gitlab-runner/-/work_items/39426) in GitLab Runner 19.1.0.
 
 {{< /history >}}
 
@@ -637,7 +636,7 @@ The `get_sources_timeout` setting limits how long the runner spends in the `get_
 which clones or fetches the project repository (including submodules).
 
 If the `get_sources` stage exceeds `get_sources_timeout`, the job fails immediately. Subsequent
-stages (`restore_cache`, `download_artifacts`, `script`, and so on) are not bounded by
+stages (`restore_cache`, `download_artifacts`, `script`) are not bounded by
 `get_sources_timeout`. They use the overall job timeout instead.
 
 **Default behavior**: If `get_sources_timeout` is not set, is `0`, or exceeds
@@ -646,7 +645,7 @@ the job timeout, the runner uses the job timeout for the `get_sources` stage.
 #### When to set `get_sources_timeout`
 
 Set `get_sources_timeout` when slow or unresponsive network conditions might consume the entire
-job timeout before the repository is fully fetched. Common scenarios include:
+job timeout before the repository fetch completes. Common scenarios include:
 
 - **Hung Git clones over flaky networks**: If a remote or its intermediate network becomes slow or
   unreachable during a clone or fetch, the operation can hang for the full job timeout. On busy
@@ -654,7 +653,7 @@ job timeout before the repository is fully fetched. Common scenarios include:
   `get_sources_timeout` fails these jobs quickly to free runner capacity.
 - **Hung submodule fetches**: Submodules often reference repositories on other hosts (different
   domains, third-party services). When one of those hosts is slow or unreachable, the
-  `get_sources` stage stalls waiting for it. Bounding the stage prevents a single bad submodule
+  `get_sources` stage stalls. A bounded timeout prevents a single bad submodule
   host from holding a runner slot for the full job timeout.
 
 #### Example configuration
@@ -668,8 +667,7 @@ job timeout before the repository is fully fetched. Common scenarios include:
   get_sources_timeout = "5m"
 ```
 
-See also [`prepare_timeout`](#prepare-stage-timeout) for equivalent control over the executor
-preparation stage.
+For equivalent control over the executor preparation stage, see also [`prepare_timeout`](#prepare-stage-timeout).
 
 ## The executors
 
