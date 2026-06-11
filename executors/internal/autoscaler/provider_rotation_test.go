@@ -98,7 +98,7 @@ func TestProviderTokenRotationDoesNotPruneInstance(t *testing.T) {
 	ts2, created, err := p.init(config)
 	require.NoError(t, err)
 	assert.False(t, created, "a second taskscaler was created after token rotation")
-	assert.Truef(t, ts1 == ts2, "expected the existing taskscaler to be reused after token rotation")
+	assert.Same(t, ts1, ts2, "expected the existing taskscaler to be reused after token rotation")
 
 	// The running instance must never be pruned. Under the issue #39380 bug a second taskscaler
 	// would discover it as pre-existing and call Decrease within a few cycles.
