@@ -106,6 +106,24 @@ func TestInit(t *testing.T) {
 			wantTaskscaler: tokenTaskscaler,
 			wantCreated:    false,
 		},
+		"scaler lookup falls back to token when ID is unset": {
+			// Legacy/hand-written configs (pre-v15.3.0, before the id field
+			// existed) default to with ID==0. Token rotation never backfills
+			// the ID, so the key falls back to the token, preserving pre-fix
+			// behavior rather than colliding every zero-ID runner under URL|0.
+			config: common.NewTestRunnerConfig().
+				WithAutoscalerConfig(
+					common.NewTestAutoscalerConfig().AutoscalerConfig,
+				).
+				WithURL("https://gitlab.example.com").
+				WithToken("some-token").
+				RunnerConfig,
+			scalers: map[string]taskscaler.Taskscaler{
+				"some-token": tokenTaskscaler,
+			},
+			wantTaskscaler: tokenTaskscaler,
+			wantCreated:    false,
+		},
 		"detect refresh on config change": {
 			config: common.NewTestRunnerConfig().
 				WithAutoscalerConfig(
