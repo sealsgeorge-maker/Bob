@@ -883,16 +883,26 @@ func (b *Build) executePrepareScripts(ctx, prepareCtx context.Context, executor 
 		), false
 	}
 
-	err = b.attemptExecuteStage(ctx, BuildStageGetSources, executor, b.GetGetSourcesAttempts(), func(attempt int) error {
+	getSourcesTimeout := b.GetGetSourcesTimeout()
+	getSourcesCause := fmt.Errorf("%w: exceeded timeout of %s", ErrJobGetSourcesTimeout, getSourcesTimeout)
+	getSourcesCtx, getSourcesCancel := context.WithTimeoutCause(ctx, getSourcesTimeout, getSourcesCause)
+	defer getSourcesCancel()
+
+	err = b.attemptExecuteStage(getSourcesCtx, BuildStageGetSources, executor, b.GetGetSourcesAttempts(), func(attempt int) error {
 		if attempt == 1 {
 			// If GetSources fails we delete all tracked and untracked files. This is
 			// because Git's submodule support has various bugs that cause fetches to
 			// fail if submodules have changed.
-			return b.executeStage(ctx, BuildStageClearWorktree, executor)
+			return b.executeStage(getSourcesCtx, BuildStageClearWorktree, executor)
 		}
 
 		return nil
 	})
+	if err != nil {
+		if cause := context.Cause(getSourcesCtx); errors.Is(cause, ErrJobGetSourcesTimeout) {
+			return &BuildError{Inner: cause, FailureReason: JobExecutionTimeout}, false
+		}
+	}
 
 	if err == nil {
 		err = b.attemptExecuteStage(ctx, BuildStageRestoreCache, executor, b.GetRestoreCacheAttempts(), nil)
