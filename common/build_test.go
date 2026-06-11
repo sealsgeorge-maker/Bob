@@ -194,6 +194,102 @@ func TestGetPrepareTimeout(t *testing.T) {
 	}
 }
 
+func TestGetGetSourcesTimeout(t *testing.T) {
+	tests := map[string]struct {
+		runnerConfig    *RunnerConfig
+		jobTimeout      int // in seconds, matching RunnerInfo.Timeout
+		expectedTimeout time.Duration
+	}{
+		"nil runner config": {
+			runnerConfig:    nil,
+			jobTimeout:      600,
+			expectedTimeout: 600 * time.Second,
+		},
+		"nil get_sources_timeout": {
+			runnerConfig:    &RunnerConfig{},
+			jobTimeout:      600,
+			expectedTimeout: 600 * time.Second,
+		},
+		"get_sources_timeout is valid": {
+			runnerConfig: &RunnerConfig{
+				RunnerSettings: RunnerSettings{
+					GetSourcesTimeout: func() *time.Duration { d := 300 * time.Second; return &d }(),
+				},
+			},
+			jobTimeout:      600,
+			expectedTimeout: 300 * time.Second,
+		},
+		"get_sources_timeout equals job timeout": {
+			runnerConfig: &RunnerConfig{
+				RunnerSettings: RunnerSettings{
+					GetSourcesTimeout: func() *time.Duration { d := 600 * time.Second; return &d }(),
+				},
+			},
+			jobTimeout:      600,
+			expectedTimeout: 600 * time.Second,
+		},
+	}
+
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			build := &Build{
+				Runner: tt.runnerConfig,
+			}
+			build.RunnerInfo.Timeout = tt.jobTimeout
+
+			assert.Equal(t, tt.expectedTimeout, build.GetGetSourcesTimeout())
+		})
+	}
+
+	warningTests := map[string]struct {
+		getSourcesTimeout time.Duration
+		jobTimeout        int // in seconds, matching RunnerInfo.Timeout
+		expectedTimeout   time.Duration
+		expectedWarning   string
+	}{
+		"get_sources_timeout is zero": {
+			getSourcesTimeout: 0,
+			jobTimeout:        600,
+			expectedTimeout:   600 * time.Second,
+			expectedWarning:   "get_sources_timeout (0s) must be greater than 0; using job timeout (10m0s)",
+		},
+		"get_sources_timeout is negative": {
+			getSourcesTimeout: -1 * time.Second,
+			jobTimeout:        600,
+			expectedTimeout:   600 * time.Second,
+			expectedWarning:   "get_sources_timeout (-1s) must be greater than 0; using job timeout (10m0s)",
+		},
+		"get_sources_timeout exceeds job timeout": {
+			getSourcesTimeout: 601 * time.Second,
+			jobTimeout:        600,
+			expectedTimeout:   600 * time.Second,
+			expectedWarning:   "get_sources_timeout (10m1s) exceeds job timeout (10m0s); using job timeout",
+		},
+	}
+
+	for name, tt := range warningTests {
+		t.Run(name, func(t *testing.T) {
+			logger, hook := test.NewNullLogger()
+
+			build := &Build{
+				Runner: &RunnerConfig{
+					RunnerCredentials: RunnerCredentials{
+						Logger: logger,
+					},
+					RunnerSettings: RunnerSettings{
+						GetSourcesTimeout: &tt.getSourcesTimeout,
+					},
+				},
+			}
+			build.RunnerInfo.Timeout = tt.jobTimeout
+
+			assert.Equal(t, tt.expectedTimeout, build.GetGetSourcesTimeout())
+			require.NotNil(t, hook.LastEntry())
+			assert.Equal(t, tt.expectedWarning, hook.LastEntry().Message)
+		})
+	}
+}
+
 func matchBuildStage(buildStage BuildStage) interface{} {
 	return mock.MatchedBy(func(cmd ExecutorCommand) bool {
 		return cmd.Stage == buildStage
