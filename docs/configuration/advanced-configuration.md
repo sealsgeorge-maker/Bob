@@ -634,7 +634,7 @@ source-fetching stage.
 {{< /history >}}
 
 The `get_sources_timeout` setting limits how long the runner spends in the `get_sources` stage,
-which clones or fetches the project repository (including submodules) from GitLab.
+which clones or fetches the project repository (including submodules).
 
 If the `get_sources` stage exceeds `get_sources_timeout`, the job fails immediately. Subsequent
 stages (`restore_cache`, `download_artifacts`, `script`, and so on) are not bounded by

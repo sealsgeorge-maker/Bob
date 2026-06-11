@@ -902,6 +902,7 @@ func (b *Build) executePrepareScripts(ctx, prepareCtx context.Context, executor 
 		if cause := context.Cause(getSourcesCtx); errors.Is(cause, ErrJobGetSourcesTimeout) {
 			return &BuildError{Inner: cause, FailureReason: JobExecutionTimeout}, false
 		}
+		// Non-timeout error: let it propagate via the final return so cleanup stages can run.
 	}
 
 	if err == nil {
