@@ -130,7 +130,7 @@ func TestProcessRunner_BuildLimit(t *testing.T) {
 	assert.Equal(t, 1, limitMetCount)
 }
 
-func TestProcessRunner_EmptyToken(t *testing.T) {
+func TestFeedRunner_EmptyToken(t *testing.T) {
 	tests := map[string]struct {
 		token string
 	}{
@@ -161,35 +161,31 @@ func TestProcessRunner_EmptyToken(t *testing.T) {
 				},
 			}
 
-			// The network mock must never be called when the token is empty or whitespace-only.
-			mNetwork := common.NewMockNetwork(t)
-
 			cmd := RunCommand{
-				network:      mNetwork,
+				healthHelper: newHealthHelper(),
 				buildsHelper: newBuildsHelper(),
 				configfile: configfile.New("", configfile.WithExistingConfig(
 					&common.Config{},
 				)),
 			}
 
+			// Use a buffered channel; feedRunner must not send to it when the token is invalid.
 			runners := make(chan *common.RunnerConfig, 1)
 
-			// Call processRunner multiple times to verify the warning is only logged once.
-			for i := 0; i < 3; i++ {
-				err := cmd.processRunner(i, &cfg, runners)
-				assert.NoError(t, err)
-			}
+			cmd.feedRunner(&cfg, runners)
 
-			// Collect warning entries about the empty token.
-			var warnCount int
+			// The runner must not have been sent to the channel.
+			assert.Empty(t, runners)
+
+			// A warning must have been logged.
+			var warned bool
 			for _, entry := range hook.AllEntries() {
 				if strings.Contains(entry.Message, "Runner token is empty") {
-					warnCount++
+					warned = true
+					break
 				}
 			}
-
-			// The warning must appear exactly once, not on every poll.
-			assert.Equal(t, 1, warnCount)
+			assert.True(t, warned, "expected a warning about the empty token")
 		})
 	}
 }

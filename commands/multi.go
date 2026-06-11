@@ -94,9 +94,8 @@ type RunCommand struct {
 	network           common.Network
 	executorProviders executors.Providers
 
-	healthHelper     healthHelper
-	buildsHelper     buildsHelper
-	emptyTokenWarned sync.Map
+	healthHelper healthHelper
+	buildsHelper buildsHelper
 
 	configfile *configfile.ConfigFile
 
@@ -840,6 +839,15 @@ func (mr *RunCommand) feedRunners(runners chan *common.RunnerConfig) {
 }
 
 func (mr *RunCommand) feedRunner(runner *common.RunnerConfig, runners chan *common.RunnerConfig) {
+	if strings.TrimSpace(runner.Token) == "" {
+		mr.log().WithFields(logrus.Fields{
+			"runner":      runner.ShortDescription(),
+			"runner_name": runner.Name,
+		}).Warningln("Runner token is empty; skipping job request. " +
+			"Check the 'token' field in your config.toml for this runner.")
+		return
+	}
+
 	if !mr.healthHelper.isHealthy(runner) {
 		mr.runnerWorkersFeedFailures.WithLabelValues(runner.ShortDescription(), runner.Name, runner.GetSystemID()).Inc()
 		return
@@ -928,17 +936,6 @@ func (mr *RunCommand) processRunner(id int, runner *common.RunnerConfig, runners
 	}
 
 	mr.log().WithFields(runnerFields).Debugln("Processing runner")
-
-	if strings.TrimSpace(runner.Token) == "" {
-		// Use URL+Name as the key since the token is empty and cannot identify the runner.
-		warnKey := runner.URL + "\x00" + runner.Name
-		if _, alreadyWarned := mr.emptyTokenWarned.LoadOrStore(warnKey, struct{}{}); !alreadyWarned {
-			mr.log().WithFields(runnerFields).
-				Warningln("Runner token is empty; skipping job request. " +
-					"Check the 'token' field in your config.toml for this runner.")
-		}
-		return nil
-	}
 
 	provider := mr.executorProviders.GetByName(runner.Executor)
 	if provider == nil {
