@@ -130,9 +130,10 @@ var staticBuildStages = []BuildStage{
 }
 
 var (
-	ErrJobCanceled       = errors.New("canceled")
-	ErrJobScriptTimeout  = errors.New("script timeout")
-	ErrJobPrepareTimeout = errors.New("prepare timeout")
+	ErrJobCanceled          = errors.New("canceled")
+	ErrJobScriptTimeout     = errors.New("script timeout")
+	ErrJobPrepareTimeout    = errors.New("prepare timeout")
+	ErrJobGetSourcesTimeout = errors.New("get sources timeout")
 )
 
 const (
@@ -1142,6 +1143,32 @@ func (b *Build) GetPrepareTimeout() time.Duration {
 	}
 
 	return prepareTimeout
+}
+
+// GetGetSourcesTimeout returns the timeout for the get_sources stage.
+// If get_sources_timeout is not set or invalid, it defaults to the build timeout.
+func (b *Build) GetGetSourcesTimeout() time.Duration {
+	buildTimeout := b.GetBuildTimeout()
+
+	if b.Runner == nil || b.Runner.GetSourcesTimeout == nil {
+		return buildTimeout
+	}
+
+	getSourcesTimeout := *b.Runner.GetSourcesTimeout
+
+	if getSourcesTimeout <= 0 {
+		b.Log().Warningf("get_sources_timeout (%s) must be greater than 0; using job timeout (%s)",
+			getSourcesTimeout, buildTimeout)
+		return buildTimeout
+	}
+
+	if getSourcesTimeout > buildTimeout {
+		b.Log().Warningf("get_sources_timeout (%s) exceeds job timeout (%s); using job timeout",
+			getSourcesTimeout, buildTimeout)
+		return buildTimeout
+	}
+
+	return getSourcesTimeout
 }
 
 func (b *Build) handleError(err error) error {
