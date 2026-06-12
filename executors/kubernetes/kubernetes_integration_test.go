@@ -2922,7 +2922,6 @@ func skipKubectlIntegrationTestsIfNotOnLinux(t *testing.T, client *k8s.Clientset
 
 	os := nodes.Items[0].Status.NodeInfo.OperatingSystem
 
-	// skip tests on windows cluster
 	if os != "linux" {
 		t.Skip("Non linux -- skipping tests")
 	}
