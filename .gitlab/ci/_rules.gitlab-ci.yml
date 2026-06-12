@@ -107,7 +107,6 @@
 .if-not-gitlab-runner-community-path: &if-not-gitlab-runner-community-path
   if: $CI_MERGE_REQUEST_SOURCE_PROJECT_PATH != null && $CI_MERGE_REQUEST_SOURCE_PROJECT_PATH !~ /^gitlab-org($|\/)/
 
-
 #######################
 # Merge Request rules #
 #######################
@@ -284,7 +283,6 @@
 # Release rules #
 #################
 
-
 .rules:release:bleeding-edge:
   rules:
     - <<: *if-not-gitlab-runner-community-path
@@ -297,7 +295,6 @@
       changes: *code-backstage-patterns
     - <<: *if-runner-or-security-runner-feature-ref
       changes: *code-backstage-patterns
-
 
 .rules:release:stable-or-rc:
   rules:
@@ -315,14 +312,12 @@
     - <<: *if-security-runner-release-ref
       changes: *code-backstage-patterns
 
-
 .rules:release:development:merge-requests:
   rules:
     - <<: *if-runner-merge-request-pipeline
       changes: *code-backstage-patterns
     - <<: *if-runner-security-merge-request-pipeline
       changes: *code-backstage-patterns
-
 
 .rules:runner-only:release:development:merge-requests:
   rules:
@@ -338,7 +333,6 @@
 ##############
 # Docs rules #
 ##############
-
 
 .rules:docs:review:
   rules:
