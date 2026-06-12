@@ -2916,6 +2916,7 @@ func mustCreateResourceList(t *testing.T, cpu, memory string) v1.ResourceList {
 	return resources
 }
 
+// baseline-trigger: remove before merge
 func skipKubectlIntegrationTestsIfNotOnLinux(t *testing.T, client *k8s.Clientset) {
 	nodes, err := client.CoreV1().Nodes().List(context.TODO(), metav1.ListOptions{})
 	require.NoError(t, err)
