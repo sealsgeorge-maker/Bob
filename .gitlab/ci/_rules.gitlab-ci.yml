@@ -380,10 +380,6 @@
       changes:
         - tests/dockerfiles/*
 
-.rules:prepare:test-ci-scripts:merge-requests:
-  rules:
-    - <<: *if-runner-merge-request-pipeline
-
 ##############
 # Docs rules #
 ##############
