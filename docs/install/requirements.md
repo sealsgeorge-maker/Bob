@@ -66,9 +66,8 @@ see [GitLab-hosted runners](https://docs.gitlab.com/ci/runners/).
 
 A FIPS 140-2 compliant GitLab Runner is available for the AMD64
 architecture. GitLab tests and officially supports this binary on Red Hat
-Enterprise Linux (RHEL). The binary is built with the
-[Red Hat Go compiler](https://developers.redhat.com/blog/2019/06/24/go-and-fips-140-2-on-red-hat-enterprise-linux)
-and runs against a FIPS 140-2 validated cryptographic library.
+Enterprise Linux (RHEL), where it runs against a FIPS 140-2 validated
+cryptographic library.
 
 The binary can also run on other distributions, but FIPS compliance depends on
 the OpenSSL module provided by the host operating system. On non-RHEL
