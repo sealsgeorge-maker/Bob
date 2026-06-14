@@ -3,6 +3,7 @@
 package autoscaler
 
 import (
+	"context"
 	"testing"
 	"time"
 
@@ -44,8 +45,6 @@ func hasRunningInstance(group *dummy.InstanceGroup) bool {
 // would re-discover the running instance as pre-existing and prune it mid-job,
 // which is observable here as a Decrease call on the instance group.
 func TestProviderTokenRotationDoesNotPruneInstance(t *testing.T) {
-	ctx := t.Context()
-
 	// dummy.InstanceGroup.Update auto-completes Creating->Running transitions,
 	// so no separate transition driver goroutine is needed.
 	group := &dummy.InstanceGroup{MaxSize: 5}
@@ -73,7 +72,9 @@ func TestProviderTokenRotationDoesNotPruneInstance(t *testing.T) {
 	config.Autoscaler.StateStorage.Enabled = true
 	config.Autoscaler.StateStorage.Dir = t.TempDir()
 
-	t.Cleanup(func() { p.Shutdown(ctx, nil) })
+	// t.Context() is canceled just before t.Cleanup runs, so use a fresh context
+	// here to give Shutdown a chance to tear the taskscaler down cleanly.
+	t.Cleanup(func() { p.Shutdown(context.Background(), nil) })
 
 	// Bring the runner up. Acquire creates the taskscaler and applies the idle
 	// policy, which scales the group up to a running instance owned by it.
@@ -98,7 +99,7 @@ func TestProviderTokenRotationDoesNotPruneInstance(t *testing.T) {
 	ts2, created, err := p.init(config)
 	require.NoError(t, err)
 	assert.False(t, created, "a second taskscaler was created after token rotation")
-	assert.Truef(t, ts1 == ts2, "expected the existing taskscaler to be reused after token rotation")
+	assert.Same(t, ts1, ts2, "expected the existing taskscaler to be reused after token rotation")
 
 	// The running instance must never be pruned. Under the issue #39380 bug a second taskscaler
 	// would discover it as pre-existing and call Decrease within a few cycles.
