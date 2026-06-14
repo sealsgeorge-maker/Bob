@@ -16,6 +16,7 @@ const (
 	EnableBashExitCodeCheck              string = "FF_ENABLE_BASH_EXIT_CODE_CHECK"
 	UseWindowsLegacyProcessStrategy      string = "FF_USE_WINDOWS_LEGACY_PROCESS_STRATEGY"
 	UseNewEvalStrategy                   string = "FF_USE_NEW_BASH_EVAL_STRATEGY"
+	UseLegacyBashEval                    string = "FF_USE_LEGACY_BASH_EVAL"
 	UsePowershellPathResolver            string = "FF_USE_POWERSHELL_PATH_RESOLVER"
 	UseDynamicTraceForceSendInterval     string = "FF_USE_DYNAMIC_TRACE_FORCE_SEND_INTERVAL"
 	ScriptSections                       string = "FF_SCRIPT_SECTIONS"
@@ -59,6 +60,7 @@ const (
 	UseParallelArtifactTransfer          string = "FF_USE_PARALLEL_ARTIFACT_TRANSFER"
 	UseConcrete                          string = "FF_CONCRETE"
 	SuspendableEnvironments              string = "FF_SUSPENDABLE_ENVIRONMENTS"
+	UseNativeContainerStop               string = "FF_USE_NATIVE_CONTAINER_STOP"
 )
 
 type FeatureFlag struct {
@@ -159,10 +161,27 @@ var flags = []FeatureFlag{
 	{
 		Name:            UseNewEvalStrategy,
 		DefaultValue:    false,
+		Deprecated:      true,
+		ToBeRemovedWith: "",
+		Description: "No-op and deprecated. The Bash `eval` call runs in a subshell. This action subsumes the " +
+			"original protection and prevents the script-body leak " +
+			"on cancellation. For more information, see " +
+			"[issue 39005](https://gitlab.com/gitlab-org/gitlab-runner/-/issues/39005). " +
+			"To opt out and use the legacy pipeline invocation form (the behavior when this flag was set " +
+			"to `false`), use the new `FF_USE_LEGACY_BASH_EVAL` flag instead. " +
+			"This flag will be removed in a future release.",
+	},
+	{
+		Name:            UseLegacyBashEval,
+		DefaultValue:    false,
 		Deprecated:      false,
 		ToBeRemovedWith: "",
-		Description: "When set to `true`, the Bash `eval` call is executed in a subshell to help with proper exit " +
-			"code detection of the script executed.",
+		Description: "When set to `true`, the Bash `eval` call uses the legacy pipeline invocation form " +
+			"(the same behavior as the deprecated `FF_USE_NEW_BASH_EVAL_STRATEGY=false`). " +
+			"The default (`false`) wraps `eval` in a trapped subshell to prevent the script-body leaks on " +
+			"cancellation in Bash versions before 4.4 and Bash 5.3 and later. For more information, see " +
+			"[issue 39005](https://gitlab.com/gitlab-org/gitlab-runner/-/issues/39005). " +
+			"Use this flag if the default behavior causes issues.",
 	},
 	{
 		Name:            UsePowershellPathResolver,
@@ -411,7 +430,7 @@ var flags = []FeatureFlag{
 		Name:         UseExponentialBackoffStageRetry,
 		DefaultValue: true,
 		Deprecated:   false,
-		Description: "When enabled, the retries for `GET_SOURCES_ATTEMPTS`, `ARTIFACT_DOWNLOAD_ATTEMPTS`, `RESTORE_CACHE_ATTEMPTS`, and `EXECUTOR_JOB_SECTION_ATTEMPTS` " +
+		Description: "When enabled, the retries for `GET_SOURCES_ATTEMPTS`, `ARTIFACT_DOWNLOAD_ATTEMPTS`, `RESTORE_CACHE_ATTEMPTS`, `EXECUTOR_JOB_SECTION_ATTEMPTS`, and `SECRETS_RETRIEVAL_ATTEMPTS` " +
 			"use exponential backoff (5 sec - 5 min).",
 	},
 	{
@@ -447,7 +466,7 @@ var flags = []FeatureFlag{
 		Name:         EnableJobInputsInterpolation,
 		DefaultValue: true,
 		Deprecated:   false,
-		Description:  "When enabled, job inputs are interpolated. For more information, see [&17833](https://gitlab.com/groups/gitlab-org/-/epics/17833).",
+		Description:  "When enabled, job inputs are interpolated. For more information, see [&17833](https://gitlab.com/groups/gitlab-org/-/work_items/17833).",
 	},
 	{
 		Name:         UseJobRouter,
@@ -486,6 +505,19 @@ var flags = []FeatureFlag{
 		Name:         SuspendableEnvironments,
 		DefaultValue: false,
 		Description:  "When enabled, you can suspend or resume job environments.",
+	},
+	{
+		Name:         UseNativeContainerStop,
+		DefaultValue: false,
+		Deprecated:   false,
+		Description: "When enabled, the container engine's native shutdown mechanism is used to terminate " +
+			"the build container on job cancellation. SIGTERM is delivered to PID 1 only. PID 1 must " +
+			"gracefully and correctly terminate the rest of the process tree. Enable this flag only when" +
+			"PID 1 is known to handle SIGTERM and propagate shutdown to its descendants (like an init " +
+			"process that forwards signals or an application designed to coordinate its own teardown). " +
+			"When disabled (the default), the runner applies its own graceful termination mechanism," +
+			"which signals descendant processes directly. Direct signaling is necessary when the process" +
+			"tree contains shells or other processes that do not propagate SIGTERM to their children.",
 	},
 }
 

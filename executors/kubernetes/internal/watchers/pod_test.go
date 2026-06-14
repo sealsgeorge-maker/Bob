@@ -10,9 +10,13 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	mock "github.com/stretchr/testify/mock"
+	"github.com/stretchr/testify/require"
 	v1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/client-go/kubernetes/fake"
+
+	"gitlab.com/gitlab-org/gitlab-runner/common"
+	"gitlab.com/gitlab-org/gitlab-runner/common/spec"
 )
 
 var (
@@ -24,9 +28,10 @@ var (
 
 func TestPodWatcher(t *testing.T) {
 	tests := map[string]struct {
-		pod            *v1.Pod
-		shouldDelete   bool
-		expectedErrMsg string
+		pod                   *v1.Pod
+		shouldDelete          bool
+		expectedErrMsg        string
+		expectedFailureReason spec.JobFailureReason
 	}{
 		"deleted": {
 			pod:            defaultPod(),
@@ -42,16 +47,33 @@ func TestPodWatcher(t *testing.T) {
 			expectedErrMsg: `disrupted: reason "disruption-reason", message "disruption-msg"`,
 		},
 		"invalid image": {
-			pod:            withContainerWaiting(defaultPod(), "some-container", "some-msg", "InvalidImageName"),
-			expectedErrMsg: "image pull failed: some-msg",
+			pod:                   withContainerWaiting(defaultPod(), "some-msg", "InvalidImageName"),
+			expectedErrMsg:        "image pull failed: some-msg",
+			expectedFailureReason: common.ConfigurationError,
 		},
 		"pull error": {
-			pod:            withContainerWaiting(defaultPod(), "some-container", "some-msg", "ErrImagePull"),
-			expectedErrMsg: "image pull failed: some-msg",
+			pod:                   withContainerWaiting(defaultPod(), "some-msg", "ErrImagePull"),
+			expectedErrMsg:        "image pull failed: some-msg",
+			expectedFailureReason: common.ImagePullFailure,
 		},
 		"pull backoff": {
-			pod:            withContainerWaiting(defaultPod(), "some-container", "some-msg", "ImagePullBackOff"),
-			expectedErrMsg: "image pull failed: some-msg",
+			pod:                   withContainerWaiting(defaultPod(), "some-msg", "ImagePullBackOff"),
+			expectedErrMsg:        "image pull failed: some-msg",
+			expectedFailureReason: common.ImagePullFailure,
+		},
+		"pull error - network failure": {
+			pod: withContainerWaiting(defaultPod(),
+				`failed to pull and unpack image: failed to do request: Head "https://registry.example.com": dial tcp: lookup registry.example.com: no such host`,
+				"ErrImagePull"),
+			expectedErrMsg:        "image pull failed",
+			expectedFailureReason: common.RunnerExternalDependencyFailure,
+		},
+		"pull error - image not found": {
+			pod: withContainerWaiting(defaultPod(),
+				`failed to pull and unpack image: failed to resolve reference: unexpected status code 404 not found`,
+				"ErrImagePull"),
+			expectedErrMsg:        "image pull failed",
+			expectedFailureReason: common.ConfigurationError,
 		},
 		"healthy pod": {
 			pod: defaultPod(),
@@ -109,6 +131,11 @@ func TestPodWatcher(t *testing.T) {
 				} else {
 					assert.ErrorContains(t, podErr, expectedPodNameForThisTry, "(try %d) expected the error to be for pod %q", try, expectedPodNameForThisTry)
 					assert.ErrorContains(t, podErr, test.expectedErrMsg, "(try %d) expected an error like %q from the pod watcher", try, test.expectedErrMsg)
+					if test.expectedFailureReason != "" {
+						var buildErr *common.BuildError
+						require.ErrorAs(t, podErr, &buildErr)
+						assert.Equal(t, test.expectedFailureReason, buildErr.FailureReason)
+					}
 				}
 			}
 
@@ -250,10 +277,10 @@ func withDisruption(pod *v1.Pod, msg, reason string) *v1.Pod {
 	return p
 }
 
-func withContainerWaiting(pod *v1.Pod, containerName, msg, reason string) *v1.Pod {
+func withContainerWaiting(pod *v1.Pod, msg, reason string) *v1.Pod {
 	p := pod.DeepCopy()
 	p.Status.ContainerStatuses = append(p.Status.ContainerStatuses, v1.ContainerStatus{
-		Name: containerName,
+		Name: "some-container",
 		State: v1.ContainerState{
 			Waiting: &v1.ContainerStateWaiting{
 				Reason:  reason,

@@ -3,17 +3,17 @@ variables:
   # When updating GO_VERSION, update Go versions in docs/development/_index.md
   # or the 'docs:check development docs Go version' job will fail
   RUBY_VERSION: "3.4.8"
-  GO_VERSION: "1.26.1"
-  GOLANGLINT_VERSION: "2.11.4"
+  GO_VERSION: "1.26.3"
+  GOLANGLINT_VERSION: "2.12.1"
+  RUNNER_LINTERS_IMAGE: registry.gitlab.com/gitlab-org/ci-cd/runner-tools/runner-linters:${GOLANGLINT_VERSION}-go${GO_VERSION}
   RUNNER_IMAGES_REGISTRY: registry.gitlab.com/gitlab-org/ci-cd/runner-tools/base-images
-  RUNNER_IMAGES_VERSION: "0.0.41"
+  RUNNER_IMAGES_VERSION: "0.0.43"
   RUNNER_IMAGES_WINDOWS_GO_URL: https://gitlab.com/api/v4/projects/gitlab-org%2fci-cd%2frunner-tools%2fbase-images/packages/generic/runner-images/v${RUNNER_IMAGES_VERSION}/golang-windows-amd64.zip
   CI_IMAGE: "${RUNNER_IMAGES_REGISTRY}/ci:${RUNNER_IMAGES_VERSION}"
   DOCS_LINT_IMAGE: registry.gitlab.com/gitlab-org/technical-writing/docs-gitlab-com/lint-markdown:alpine-3.23-vale-3.14.1-markdownlint2-0.22.1-lychee-0.24.2
   # Feature flags
   FF_SCRIPT_SECTIONS: "true"
   FF_USE_FASTZIP: "true"
-  FF_USE_NEW_BASH_EVAL_STRATEGY: "true"
   FF_TIMESTAMPS: "true"
   # Following variables are used in some jobs to install specified software
   RELEASE_INDEX_GEN_VERSION: "latest"

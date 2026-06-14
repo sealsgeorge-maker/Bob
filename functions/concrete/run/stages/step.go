@@ -19,6 +19,7 @@ type Step struct {
 	Debug             bool `json:"debug,omitempty"`
 	BashExitCodeCheck bool `json:"bash_exit_code_check,omitempty"`
 	ScriptSections    bool `json:"script_sections,omitempty"`
+	UseLegacyBashEval bool `json:"use_legacy_bash_eval,omitempty"`
 }
 
 func (s Step) Run(ctx context.Context, e *env.Env) error {
@@ -35,13 +36,13 @@ func (s Step) Run(ctx context.Context, e *env.Env) error {
 	sw.DebugTrace = s.Debug
 	sw.ExitCodeCheck = s.BashExitCodeCheck
 	sw.ScriptSections = s.ScriptSections
+	sw.UseLegacyBashEval = s.UseLegacyBashEval
 
 	script := sw.Build(s.Script)
 	if err := shell(ctx, e, script, s.Step); err != nil {
-		if s.AllowFailure {
-			e.Warningf("Step %s failed (allow_failure): %v", s.Step, err)
-			return nil
-		}
+		// AllowFailure is intentionally not honored: abstract shell
+		// ignores it on script steps too, and the runner core has no
+		// way to record a non-zero exit while clearing failure_reason.
 		return fmt.Errorf("step %s: %w", s.Step, err)
 	}
 
