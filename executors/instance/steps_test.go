@@ -128,6 +128,11 @@ func TestConnect(t *testing.T) {
 	// After signalling step-runner with `kill`, the shell `wait`s for it so it is
 	// reaped and has unbound its socket before the EXIT trap removes the directory.
 	assert.Contains(t, serveCommand, "wait $srv")
+	// The cleanup trap also fires on uncaught signals (not just EXIT), so a
+	// SIGHUP/SIGTERM from SSH-channel teardown still kills step-runner and removes
+	// the directory instead of orphaning the process.
+	assert.Contains(t, serveCommand, "EXIT INT TERM HUP")
+	assert.Contains(t, serveCommand, `trap 'kill ${srv:-} 2>/dev/null; rm -rf "$dir"'`)
 
 	serverConn, clientConn := net.Pipe()
 	defer serverConn.Close()

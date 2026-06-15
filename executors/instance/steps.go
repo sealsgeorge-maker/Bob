@@ -58,13 +58,21 @@ func (e *executor) Connect(ctx context.Context) (func() (io.ReadWriteCloser, err
 	// mode 0700. On a shared instance (capacity_per_instance > 1) or a host with
 	// other OS users, this prevents another user from reaching, pre-creating, or
 	// squatting on the socket path: unlike a predictable per-job name there is
-	// nothing to guess and no `rm -rf` of an attacker-influenceable path. An EXIT
-	// trap removes the directory so cleanup runs whether the shell exits normally
-	// (after `kill`) or is terminated, avoiding stale directories piling up in
-	// /tmp on long-lived reused instances. If the directory cannot be created we
-	// exit rather than block on `cat`, so the failure surfaces instead of
-	// hanging. The /tmp template keeps the path short, staying within the unix
-	// socket sun_path length limit (~108 bytes).
+	// nothing to guess and no `rm -rf` of an attacker-influenceable path. If the
+	// directory cannot be created we exit rather than block on `cat`, so the
+	// failure surfaces instead of hanging. The /tmp template keeps the path
+	// short, staying within the unix socket sun_path length limit (~108 bytes).
+	//
+	// The trap kills step-runner and removes the directory on EXIT and on
+	// SIGINT/SIGTERM/SIGHUP. Catching the signals matters because bash runs the
+	// EXIT trap on a normal exit and on trapped signals, but an *uncaught* signal
+	// (e.g. SIGHUP when the SSH channel is torn down on job cancellation) would
+	// otherwise terminate the shell without cleanup, orphaning the backgrounded
+	// step-runner and leaking its directory. `${srv:-}` guards the window before
+	// step-runner has started. The residual case the trap cannot cover is the
+	// manager being SIGKILLed with the SSH connection severed so no signal or
+	// stdin EOF ever reaches the shell; that is inherent to launching a remote
+	// daemon over SSH.
 	//
 	// step-runner binds the socket inside that directory and reports the path it
 	// is listening on via its ready marker (read from readyCh below). It prints
@@ -72,7 +80,8 @@ func (e *executor) Connect(ctx context.Context) (func() (io.ReadWriteCloser, err
 	// single stream regardless of whether the connector separates stdout/stderr
 	// (some, e.g. the SSH stub, merge them).
 	serveCommand := fmt.Sprintf(
-		`dir=$(mktemp -d /tmp/step-runner.XXXXXXXX) || exit 1; trap 'rm -rf "$dir"' EXIT; `+
+		`dir=$(mktemp -d /tmp/step-runner.XXXXXXXX) || exit 1; `+
+			`trap 'kill ${srv:-} 2>/dev/null; rm -rf "$dir"' EXIT INT TERM HUP; `+
 			`%s steps serve --socket "$dir/step-runner.sock" 2>&1 & srv=$!; cat >/dev/null; kill $srv 2>/dev/null; wait $srv 2>/dev/null`,
 		shellQuote(runnerCommand),
 	)
@@ -224,9 +233,9 @@ func (e *executor) verifyRunnerBinary(ctx context.Context, runnerCommand string)
 
 	// Only warn on a genuine mismatch between two known release versions. Skip
 	// when the manager is a dev build (AppVersion.Version is forced to
-	// "development version" at init), which never matches a real instance
+	// common.DevelopmentVersion at init), which never matches a real instance
 	// version and would warn spuriously.
-	if version != "" && common.AppVersion.Version != "development version" && version != common.AppVersion.Version {
+	if version != "" && common.AppVersion.Version != common.DevelopmentVersion && version != common.AppVersion.Version {
 		e.BuildLogger.Warningln(fmt.Sprintf(
 			"The gitlab-runner version on the instance (%s) differs from the manager version (%s); "+
 				"native steps may behave unexpectedly. Align the instance image with the manager version.",

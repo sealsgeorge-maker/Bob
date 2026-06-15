@@ -49,6 +49,12 @@ To prepare the environment for autoscaling:
      > the instance, available on the instance's `PATH`. For consistent behavior, keep the binary at the same version as
      > the runner manager (a mismatch logs a warning but does not fail the job). Native steps are not supported on
      > Windows instances.
+     >
+     > Each native-steps job opens two concurrent SSH sessions to the instance (one for the step-runner server and one
+     > for the proxy connection). If you set `capacity_per_instance` greater than 1, make sure the instance's SSH server
+     > allows enough concurrent sessions: set `MaxSessions` in the instance's `sshd_config` to at least
+     > `2 * capacity_per_instance`. Otherwise jobs can fail with an opaque connection error once the limit
+     > (OpenSSH's default is 10) is reached.
 
    - Dependencies required by the jobs you plan to run
 
