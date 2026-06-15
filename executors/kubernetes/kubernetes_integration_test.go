@@ -2445,13 +2445,24 @@ func testDeletedPodSystemFailureDuringExecution(t *testing.T, ff string, ffValue
 			terminators: map[string]terminator{
 				"delete gracefully": deletePodGracefully,
 				"delete now":        deletePodNow,
-				"evict gracefully":  evictPodGracefully,
-				"evict now":         evictPodNow,
 			},
 			outputAssertions: func(t *testing.T, err error, out string, pod string) {
 				assert.True(t, kubernetes.IsKubernetesPodNotFoundError(err), "expected err NotFound, but got %T", err)
 				assert.Contains(t, out, "ERROR: Job failed (system failure):")
 				assert.Contains(t, out, fmt.Sprintf("pods %q not found", pod))
+			},
+		},
+		{
+			stage: string(common.BuildStagePrepare),
+			terminators: map[string]terminator{
+				"evict gracefully": evictPodGracefully,
+				"evict now":        evictPodNow,
+			},
+			outputAssertions: func(t *testing.T, err error, out string, pod string) {
+				assertSystemFailure(t, err, out,
+					fmt.Sprintf("pod %q is disrupted", ciNamespace+"/"+pod),
+					fmt.Sprintf("pods %q not found", pod),
+				)
 			},
 		},
 	}
