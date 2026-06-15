@@ -12,6 +12,7 @@ import (
 	"gitlab.com/gitlab-org/gitlab-runner/common/buildlogger"
 	"gitlab.com/gitlab-org/gitlab-runner/helpers/featureflags"
 	"gitlab.com/gitlab-org/gitlab-runner/helpers/retry"
+	"gitlab.com/gitlab-org/gitlab-runner/session/proxy"
 )
 
 // helperBinaryName is the basename of the gitlab-runner-helper binary
@@ -287,8 +288,25 @@ func (s *executor) stepsBuildContainer() (api.Container, error) {
 	command = append(command, s.BuildShell.DockerCommand...)
 
 	containerPorts := make([]api.ContainerPort, len(s.options.Image.Ports))
+	proxyPorts := make([]proxy.Port, len(s.options.Image.Ports))
 	for i, port := range s.options.Image.Ports {
+		proxyPorts[i] = proxy.Port{Name: port.Name, Number: port.Number, Protocol: port.Protocol}
 		containerPorts[i] = api.ContainerPort{ContainerPort: int32(port.Number)}
+	}
+
+	// Register session proxies for the build container's declared ports,
+	// mirroring the standard buildContainer path so attach/legacy port
+	// proxying is preserved in Concrete mode. setupStepsPod consumes the
+	// ProxyPool via makePodProxyServices. The build container's name is
+	// always buildContainerName, so the alias fallback is that name.
+	if len(proxyPorts) > 0 {
+		aliases := s.options.Image.Aliases()
+		if len(aliases) == 0 {
+			aliases = []string{buildContainerName}
+		}
+		for _, serviceName := range aliases {
+			s.ProxyPool[serviceName] = s.newProxy(serviceName, proxyPorts)
+		}
 	}
 
 	return api.Container{
