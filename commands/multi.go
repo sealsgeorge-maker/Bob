@@ -409,7 +409,7 @@ func (mr *RunCommand) reloadConfig() error {
 	// skipped during job polling.
 	for _, runner := range config.Runners {
 		runner.WarnOnLegacyCIURL()
-		if strings.TrimSpace(runner.Token) == "" {
+		if !runner.HasToken() {
 			mr.log().WithFields(logrus.Fields{
 				"runner":      runner.ShortDescription(),
 				"runner_name": runner.Name,
@@ -848,7 +848,7 @@ func (mr *RunCommand) feedRunners(runners chan *common.RunnerConfig) {
 }
 
 func (mr *RunCommand) feedRunner(runner *common.RunnerConfig, runners chan *common.RunnerConfig) {
-	if strings.TrimSpace(runner.Token) == "" {
+	if !runner.HasToken() {
 		mr.runnerWorkersFeedFailures.WithLabelValues(runner.ShortDescription(), runner.Name, runner.GetSystemID()).Inc()
 		return
 	}
