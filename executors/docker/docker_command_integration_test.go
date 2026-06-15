@@ -25,6 +25,8 @@ import (
 	"github.com/docker/docker/api/types"
 	"github.com/docker/docker/api/types/container"
 	"github.com/docker/docker/api/types/filters"
+	"github.com/docker/docker/api/types/image"
+	"github.com/docker/docker/api/types/strslice"
 	"github.com/docker/docker/api/types/volume"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -588,7 +590,7 @@ func TestDockerCommandMissingTag(t *testing.T) {
 
 	err := build.Run(&common.Config{}, &common.Trace{Writer: os.Stdout})
 	require.Error(t, err)
-	assert.ErrorIs(t, err, &common.BuildError{FailureReason: common.ImagePullFailure})
+	assert.ErrorIs(t, err, &common.BuildError{FailureReason: common.ConfigurationError})
 	assert.Contains(t, err.Error(), "not found")
 }
 
@@ -609,7 +611,7 @@ func TestDockerCommandMissingServiceImage(t *testing.T) {
 }
 
 // TestDockerCommandPullingImageNoHost tests if the DNS resolution failure for the registry host
-// is categorized as a script failure.
+// is categorized as a runner external dependency failure.
 func TestDockerCommandPullingImageNoHost(t *testing.T) {
 	helpers.SkipIntegrationTests(t, "docker", "info")
 
@@ -620,13 +622,24 @@ func TestDockerCommandPullingImageNoHost(t *testing.T) {
 	err := build.Run(&common.Config{}, &common.Trace{Writer: os.Stdout})
 	require.ErrorAs(t, err, &buildError)
 
-	assert.Equal(t, common.ImagePullFailure, buildError.FailureReason, "expected script failure error")
+	assert.Equal(t, common.RunnerExternalDependencyFailure, buildError.FailureReason, "expected runner external dependency failure")
 }
 
 func TestDockerCommandBuildCancel(t *testing.T) {
 	helpers.SkipIntegrationTests(t, "docker", "info")
 
 	buildtest.RunBuildWithCancel(t, getRunnerConfigForOS(t), setupExecutor)
+}
+
+func TestDockerCommandNoScriptBodyLeakOnCancel(t *testing.T) {
+	helpers.SkipIntegrationTests(t, "docker", "info")
+
+	// Pin an affected bash version so the test has teeth: on bash >= 5.3 the
+	// unfixed pipeline form dumps the eval body to the log on the cancellation
+	// SIGTERM. With the fix it stays silent. See issue #39005 / !6784.
+	config := getRunnerConfigForOS(t)
+	config.Docker.Image = "bash:5.3"
+	buildtest.RunBuildWithScriptBodyLeakOnCancel(t, config, setupExecutor)
 }
 
 func TestBuildMasking(t *testing.T) {
@@ -702,6 +715,12 @@ func TestDockerCommandTwoServicesFromOneImage(t *testing.T) {
 			re, err := regexp.Compile("(?m)Conflict. The container name [^ ]+ is already in use by container")
 			require.NoError(t, err)
 			assert.NotRegexp(t, re, str, "Both service containers should be started and use different name")
+
+			assert.NotContains(t, str, "is already created. Ignoring.",
+				"old misleading warning should no longer appear")
+			assert.Contains(t, str,
+				fmt.Sprintf(`Skipping alias "alpine" for service %q (services[1]): alias is already in use by another service.`, common.TestAlpineImage),
+				"new alias-scoped warning should identify the colliding derived alias")
 		})
 	}
 }
@@ -1755,7 +1774,7 @@ func TestDockerCommandRunAttempts_InvalidAttempts(t *testing.T) {
 	buf := new(bytes.Buffer)
 	err := build.Run(&common.Config{}, &common.Trace{Writer: buf})
 	require.NoError(t, err)
-	require.Contains(t, buf.String(), "WARNING: EXECUTOR_JOB_SECTION_ATTEMPTS: number of attempts out of the range [1, 10], using default 1")
+	require.Contains(t, buf.String(), "WARNING: EXECUTOR_JOB_SECTION_ATTEMPTS: number of attempts out of the range [1, 10], clamping to: 10")
 }
 
 func TestDockerCommand_WriteToVolumeNonRootImage(t *testing.T) {
@@ -2437,6 +2456,98 @@ func testDockerBuildContainerGracefulShutdown(t *testing.T, useInit bool) {
 	}
 }
 
+// Test_FF_USE_NATIVE_CONTAINER_STOP verifies that when FF_USE_NATIVE_CONTAINER_STOP
+// is enabled, the runner does NOT exec the SIGTERM kill script into the build
+// container. Instead, ContainerStop sends SIGTERM directly to PID 1, allowing
+// PID 1 to orchestrate its own graceful shutdown.
+//
+// The script traps SIGTERM on the shell process and prints a marker before
+// exiting. With --init (tini as PID 1), tini forwards SIGTERM to the shell.
+// Without --init, the shell IS PID 1 and receives SIGTERM directly from
+// ContainerStop.
+//
+// Tests cover: user cancellation, job abort, and script timeout paths,
+// each with FF_USE_INIT_WITH_DOCKER_EXECUTOR enabled and disabled.
+func Test_FF_USE_NATIVE_CONTAINER_STOP(t *testing.T) {
+	test.SkipIfGitLabCIOn(t, test.OSWindows)
+	helpers.SkipIntegrationTests(t, "docker", "info")
+
+	initModes := map[string]bool{
+		"with init":    true,
+		"without init": false,
+	}
+
+	triggers := map[string]func(*testing.T, *common.Build, *common.Trace) func(){
+		"job cancelled": func(t *testing.T, build *common.Build, tr *common.Trace) func() {
+			return buildtest.OnStage(build, "step_", func() {
+				time.Sleep(2 * time.Second)
+				assert.True(t, tr.Cancel())
+			})
+		},
+		"job aborted": func(t *testing.T, build *common.Build, tr *common.Trace) func() {
+			return buildtest.OnStage(build, "step_", func() {
+				time.Sleep(2 * time.Second)
+				assert.True(t, tr.Abort())
+			})
+		},
+		"RUNNER_SCRIPT_TIMEOUT exceeded": func(_ *testing.T, build *common.Build, _ *common.Trace) func() {
+			build.Variables = append(build.Variables, spec.Variable{
+				Key:   "RUNNER_SCRIPT_TIMEOUT",
+				Value: "2s",
+			})
+			return func() {}
+		},
+	}
+
+	for initName, useInit := range initModes {
+		for triggerName, setupTrigger := range triggers {
+			t.Run(initName+"/"+triggerName, func(t *testing.T) {
+				// The script traps SIGTERM, prints a marker, and exits.
+				// `sleep 30 & wait` keeps the shell alive and interruptible.
+				successfulBuild, err := common.GetRemoteBuildResponse(
+					`trap 'echo PID1_SIGTERM_RECEIVED; exit 0' TERM; sleep 30 & wait`,
+				)
+				require.NoError(t, err)
+
+				build := &common.Build{
+					Job: successfulBuild,
+					Runner: &common.RunnerConfig{
+						RunnerSettings: common.RunnerSettings{
+							Executor: "docker",
+							Docker: &common.DockerConfig{
+								Image:      common.TestAlpineImage,
+								PullPolicy: common.StringOrArray{common.PullPolicyIfNotPresent},
+							},
+						},
+					},
+					ExecutorProvider: docker_executor.NewProvider(),
+				}
+
+				build.Variables = append(build.Variables,
+					spec.Variable{Key: featureflags.UseNativeContainerStop, Value: "true"},
+				)
+				if useInit {
+					build.Variables = append(build.Variables,
+						spec.Variable{Key: featureflags.UseInitWithDockerExecutor, Value: "true"},
+					)
+				}
+
+				out := bytes.NewBuffer(nil)
+				trace := common.Trace{Writer: out}
+
+				defer setupTrigger(t, build, &trace)()
+
+				err = build.Run(&common.Config{}, &trace)
+				assert.Error(t, err)
+
+				assert.EventuallyWithT(t, func(t *assert.CollectT) {
+					assert.Contains(t, out.String(), "PID1_SIGTERM_RECEIVED")
+				}, 5*time.Second, 500*time.Millisecond)
+			})
+		}
+	}
+}
+
 func Test_FF_USE_INIT_WITH_DOCKER_EXECUTOR(t *testing.T) {
 	test.SkipIfGitLabCIOn(t, test.OSWindows)
 	helpers.SkipIntegrationTests(t, "docker", "info")
@@ -2479,6 +2590,99 @@ func Test_FF_USE_INIT_WITH_DOCKER_EXECUTOR(t *testing.T) {
 				assert.Regexp(t, "1 root      0:00 /sbin/docker-init --", out.String())
 			} else {
 				assert.NotRegexp(t, "1 root      0:00 /sbin/docker-init --", out.String())
+			}
+		})
+	}
+}
+
+func TestPidMode(t *testing.T) {
+	test.SkipIfGitLabCIOn(t, test.OSWindows)
+	helpers.SkipIntegrationTests(t, "docker", "info")
+
+	randID, err := helpers.GenerateRandomUUID(8)
+	require.NoError(t, err)
+	externalContainerName := "test_container_" + randID
+
+	client, err := docker.New(docker.Credentials{})
+	require.NoError(t, err, "creating docker client")
+	defer client.Close()
+
+	err = client.ImagePullBlocking(context.Background(), common.TestAlpineImage, image.PullOptions{})
+	require.NoError(t, err, "pulling alpine:latest")
+
+	resp, err := client.ContainerCreate(
+		context.Background(),
+		&container.Config{
+			Image: common.TestAlpineImage,
+			Cmd:   strslice.StrSlice{"sh", "-c", "while true; do sleep 1; done;"},
+		},
+		&container.HostConfig{AutoRemove: true},
+		nil,
+		nil,
+		externalContainerName,
+	)
+	require.NoError(t, err, "creating external container")
+	defer func() {
+		err := client.ContainerRemove(context.Background(), resp.ID, container.RemoveOptions{Force: true})
+		if err != nil {
+			t.Logf("failed to clear external container: %v", err)
+		}
+	}()
+	err = client.ContainerStart(context.Background(), resp.ID, container.StartOptions{})
+	require.NoError(t, err, "starting external container")
+
+	tests := []struct {
+		name                string
+		useExternalPidSpace bool
+		privileged          bool
+	}{
+		{"isolated and unprivileged", false, false},
+		{"isolated and privileged", false, true},
+		{"shared PID space and unprivileged", true, false},
+		{"shared PID space and privileged", true, true},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			successfulBuild, err := common.GetRemoteBuildResponse("ps -A && renice -1 1")
+			assert.NoError(t, err)
+
+			pidMode := ""
+			if tt.useExternalPidSpace {
+				pidMode = "container:" + externalContainerName
+			}
+
+			build := &common.Build{
+				Job: successfulBuild,
+				Runner: &common.RunnerConfig{
+					RunnerSettings: common.RunnerSettings{
+						Executor: "docker",
+						Docker: &common.DockerConfig{
+							Image:      "alpine:latest",
+							PullPolicy: common.StringOrArray{common.PullPolicyIfNotPresent},
+							PidMode:    pidMode,
+							Privileged: tt.privileged,
+						},
+					},
+				},
+				ExecutorProvider: docker_executor.NewProvider(),
+			}
+
+			out := bytes.NewBuffer(nil)
+			err = build.Run(&common.Config{}, &common.Trace{Writer: out})
+
+			if !tt.privileged {
+				assert.Error(t, err)
+				assert.Contains(t, out.String(), "renice: setpriority: Permission denied")
+			} else {
+				assert.NoError(t, err)
+				assert.NotContains(t, out.String(), "renice: setpriority: Permission denied")
+			}
+
+			if tt.useExternalPidSpace {
+				assert.Contains(t, out.String(), "1 root      0:00 sh -c while true; do sleep 1; done;")
+			} else {
+				assert.NotContains(t, out.String(), "1 root      0:00 sh -c while true; do sleep 1; done;")
 			}
 		})
 	}

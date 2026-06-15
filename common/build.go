@@ -18,7 +18,6 @@ import (
 	"time"
 	"unicode"
 
-	"github.com/jpillora/backoff"
 	"github.com/sirupsen/logrus"
 
 	"gitlab.com/gitlab-org/gitlab-runner/common/buildlogger"
@@ -26,6 +25,7 @@ import (
 	"gitlab.com/gitlab-org/gitlab-runner/helpers"
 	"gitlab.com/gitlab-org/gitlab-runner/helpers/dns"
 	"gitlab.com/gitlab-org/gitlab-runner/helpers/featureflags"
+	"gitlab.com/gitlab-org/gitlab-runner/helpers/retry"
 	"gitlab.com/gitlab-org/gitlab-runner/helpers/tls"
 	url_helpers "gitlab.com/gitlab-org/gitlab-runner/helpers/url"
 	"gitlab.com/gitlab-org/gitlab-runner/referees"
@@ -131,8 +131,10 @@ var staticBuildStages = []BuildStage{
 }
 
 var (
-	ErrJobCanceled      = errors.New("canceled")
-	ErrJobScriptTimeout = errors.New("script timeout")
+	ErrJobCanceled          = errors.New("canceled")
+	ErrJobScriptTimeout     = errors.New("script timeout")
+	ErrJobPrepareTimeout    = errors.New("prepare timeout")
+	ErrJobGetSourcesTimeout = errors.New("get sources timeout")
 )
 
 const (
@@ -257,6 +259,48 @@ func (b *Build) CurrentState() BuildRuntimeState {
 	defer b.statusLock.Unlock()
 
 	return b.currentState
+}
+
+func (b *Build) ShouldSuspend() bool {
+	if !b.IsFeatureFlagOn(featureflags.SuspendableEnvironments) {
+		return false
+	}
+	switch b.CurrentState() {
+	case BuildRunRuntimeSuccess:
+		return b.Job.SuspendOptions.SuspendOnSuccess
+	case BuildRunRuntimeFailed:
+		return b.Job.SuspendOptions.SuspendOnFailure
+	default:
+		return false
+	}
+}
+
+func (b *Build) EnvironmentKey() string {
+	if !b.IsFeatureFlagOn(featureflags.SuspendableEnvironments) {
+		return ""
+	}
+	return b.Job.SuspendOptions.EnvironmentKey
+}
+
+func (b *Build) suspendEnvironment(ctx context.Context, executor Executor) (string, error) {
+	se, ok := executor.(SuspendableExecutor)
+	if !ok {
+		b.logger.Warningln("Job environment suspension not supported by executor")
+		return "", errors.New("executor does not support suspend/resume")
+	}
+	fields, err := se.Suspend(ctx)
+	if err != nil {
+		b.logger.Warningln("Job environment suspension failed:", err.Error())
+		return "", fmt.Errorf("suspending environment: %w", err)
+	}
+	envKey := EnvironmentKey{
+		RunnerID: b.Runner.ID,
+		SystemID: b.Runner.GetSystemID(),
+		Fields:   fields,
+	}
+	s := envKey.String()
+	b.logger.Infoln("Job environment suspended:", s)
+	return s, nil
 }
 
 func (b *Build) FailureReason() spec.JobFailureReason {
@@ -428,16 +472,16 @@ func (b *Build) getCustomBuildDir(rootDir, dir string, customBuildDirEnabled, sh
 	}
 
 	if !customBuildDirEnabled {
-		return "", MakeBuildError("setting GIT_CLONE_PATH is not allowed, enable `custom_build_dir` feature")
+		return "", &BuildError{Inner: fmt.Errorf("setting GIT_CLONE_PATH is not allowed, enable `custom_build_dir` feature"), FailureReason: ConfigurationError}
 	}
 
 	// See: https://gitlab.com/gitlab-org/gitlab-runner/-/issues/25913
 	relDir, err := filepath.Rel(helpers.ToSlash(rootDir), helpers.ToSlash(dir))
 	if err != nil {
-		return "", &BuildError{Inner: err}
+		return "", &BuildError{Inner: err, FailureReason: ConfigurationError}
 	}
 	if strings.HasPrefix(relDir, "..") {
-		return "", MakeBuildError("the GIT_CLONE_PATH=%q has to be within %q", dir, rootDir)
+		return "", &BuildError{Inner: fmt.Errorf("the GIT_CLONE_PATH=%q has to be within %q", dir, rootDir), FailureReason: ConfigurationError}
 	}
 
 	return path.Clean(dir), nil
@@ -448,11 +492,11 @@ func (b *Build) StartBuild(
 	customBuildDirEnabled, sharedDir, safeDirectoryCheckout bool,
 ) error {
 	if rootDir == "" {
-		return MakeBuildError("the builds_dir is not configured")
+		return &BuildError{Inner: fmt.Errorf("the builds_dir is not configured"), FailureReason: ConfigurationError}
 	}
 
 	if cacheDir == "" {
-		return MakeBuildError("the cache_dir is not configured")
+		return &BuildError{Inner: fmt.Errorf("the cache_dir is not configured"), FailureReason: ConfigurationError}
 	}
 
 	b.SafeDirectoryCheckout = safeDirectoryCheckout
@@ -509,11 +553,11 @@ func (b *Build) executeStepStage(ctx context.Context, connector steps.Connector,
 			)
 			b.logger.Println(msg)
 
-			// todo: step-runner should eventually:
-			// - format its own logs to the Runner log spec
-			// - provides its own timestamps and mask its own secrets
-			// for now though, we wrap its logs providing this, and treat everything as stdout
-			stdout := b.logger.Stream(buildlogger.StreamWorkLevel, buildlogger.Stdout)
+			// step-runner can emit log lines pre-formatted in the runner's
+			// timestamper format (timestamp + stream marker + masking applied
+			// upstream). StepRunnerStream passes pre-formatted data straight
+			// through, otherwise the local wrap chain is applied.
+			stdout := b.logger.StepRunnerStream(buildlogger.StreamWorkLevel, buildlogger.Stdout)
 			defer stdout.Close()
 
 			return wrapStepStageErr(steps.Execute(ctx, steps.Options{
@@ -573,9 +617,14 @@ func wrapStepStageErr(err error) error {
 	// hack: for now, we parse the exit code from the error response
 	// later we might want to introduce a proper exit code from the step-runner
 	// https://gitlab.com/gitlab-org/step-runner/-/work_items/349
+	//
+	// Go's exec.ExitError formats Windows exit codes >= 1<<16 as hex (e.g.
+	// "exit status 0xc000013a" for STATUS_CONTROL_C_EXIT), so we use ParseInt
+	// with base 0 to accept both decimal and 0x-prefixed forms.
 	if before, code, ok := strings.Cut(err.Error(), "exit status"); ok {
-		if exitCode, err := strconv.Atoi(strings.TrimSpace(code)); err == nil {
-			berr.ExitCode = NormalizeExitCode(exitCode)
+		if parsed, err := strconv.ParseInt(strings.TrimSpace(code), 0, 64); err == nil {
+			exitCode := NormalizeExitCode(int(parsed))
+			berr.ExitCode = exitCode
 			// Normalize "exit status N" (Go's exec.ExitError format) to "exit code N"
 			// to match the legacy Docker executor format (wait.go uses
 			// fmt.Errorf("exit code %d", statusCode)). The prefix (e.g. "step release: ")
@@ -601,6 +650,11 @@ func wrapStepStageErr(err error) error {
 
 //nolint:gocognit
 func (b *Build) executeStage(ctx context.Context, buildStage BuildStage, executor Executor) error {
+	if b.EnvironmentKey() != "" && buildStage == BuildStageGetSources {
+		b.Log().Infof("Skipping stage %s: resuming suspended environment", buildStage)
+		return nil
+	}
+
 	if connector, ok := executor.(steps.Connector); b.UseNativeSteps() && ok {
 		if handled, steps := stepDispatch(b, executor, buildStage); handled {
 			b.markStepDispatchedInScript()
@@ -610,11 +664,8 @@ func (b *Build) executeStage(ctx context.Context, buildStage BuildStage, executo
 			// rather than the returned error because gRPC wraps deadline
 			// exceeded as a status error that does not unwrap to
 			// context.DeadlineExceeded.
-			if err != nil && errors.Is(ctx.Err(), context.DeadlineExceeded) {
-				b.logger.Warningln(
-					string(buildStage) + " could not run to completion because the timeout was exceeded. " +
-						"For more control over job and script timeouts see: " +
-						"https://docs.gitlab.com/ci/runners/configure_runners/#set-script-and-after_script-timeouts")
+			if err != nil {
+				b.warnTimeoutExceeded(ctx, string(buildStage))
 			}
 			return err
 		}
@@ -630,14 +681,7 @@ func (b *Build) executeStage(ctx context.Context, buildStage BuildStage, executo
 	b.setCurrentStage(buildStage)
 	b.Log().WithField("build_stage", buildStage).Debug("Executing build stage")
 
-	defer func() {
-		if errors.Is(ctx.Err(), context.DeadlineExceeded) {
-			b.logger.Warningln(
-				string(buildStage) + " could not run to completion because the timeout was exceeded. " +
-					"For more control over job and script timeouts see: " +
-					"https://docs.gitlab.com/ci/runners/configure_runners/#set-script-and-after_script-timeouts")
-		}
-	}()
+	defer b.warnTimeoutExceeded(ctx, string(buildStage))
 
 	shell := executor.Shell()
 	if shell == nil {
@@ -753,14 +797,14 @@ func (b *Build) executeArchiveCache(ctx context.Context, state error, executor E
 	return b.executeStage(ctx, BuildStageArchiveOnFailureCache, executor)
 }
 
-func (b *Build) executeScript(ctx context.Context, trace JobTrace, executor Executor) error {
+func (b *Build) executeScript(ctx, prepareCtx context.Context, trace JobTrace, executor Executor) error {
 	// track job start and create referees
 	startTime := time.Now()
 	b.createReferees(executor)
 
 	_, hasStepRunnerConnector := executor.(steps.Connector)
 
-	if b.IsFeatureFlagOn(featureflags.UseConcrete) && len(b.Job.Run) == 0 && hasStepRunnerConnector {
+	if b.IsFeatureFlagOn(featureflags.UseConcrete) && hasStepRunnerConnector {
 		concreteSteps, err := stagesToConcreteStep(ctx, executor)
 		if err != nil {
 			return err
@@ -782,12 +826,18 @@ func (b *Build) executeScript(ctx context.Context, trace JobTrace, executor Exec
 		//nolint:errcheck
 		err = b.executeStepStage(ctx, executor.(steps.Connector), "concrete", concreteSteps, trace.SetCancelFunc)
 
+		// Whole-job dispatch: stage breakdown isn't visible to the user, so
+		// attribute the timeout to "Job" rather than a build stage.
+		if err != nil {
+			b.warnTimeoutExceeded(ctx, "Job")
+		}
+
 		b.executeUploadReferees(ctx, startTime, time.Now())
 
 		return err
 	}
 
-	err, cont := b.executePrepareScripts(ctx, executor)
+	err, cont := b.executePrepareScripts(ctx, prepareCtx, executor)
 	if !cont {
 		return err
 	}
@@ -821,10 +871,12 @@ func (b *Build) executeScript(ctx context.Context, trace JobTrace, executor Exec
 	return err
 }
 
-func (b *Build) executePrepareScripts(ctx context.Context, executor Executor) (error, bool) {
-	// Prepare stage
-	err := b.executeStage(ctx, BuildStagePrepare, executor)
+func (b *Build) executePrepareScripts(ctx, prepareCtx context.Context, executor Executor) (error, bool) {
+	err := b.executeStage(prepareCtx, BuildStagePrepare, executor)
 	if err != nil {
+		if cause := context.Cause(prepareCtx); errors.Is(cause, ErrJobPrepareTimeout) {
+			return &BuildError{Inner: cause, FailureReason: JobExecutionTimeout}, false
+		}
 		return fmt.Errorf(
 			"prepare environment: %w. "+
 				"Check https://docs.gitlab.com/runner/shells/#shell-profile-loading for more information",
@@ -832,16 +884,27 @@ func (b *Build) executePrepareScripts(ctx context.Context, executor Executor) (e
 		), false
 	}
 
-	err = b.attemptExecuteStage(ctx, BuildStageGetSources, executor, b.GetGetSourcesAttempts(), func(attempt int) error {
+	getSourcesTimeout := b.GetGetSourcesTimeout()
+	getSourcesCause := fmt.Errorf("%w: exceeded timeout of %s", ErrJobGetSourcesTimeout, getSourcesTimeout)
+	getSourcesCtx, getSourcesCancel := context.WithTimeoutCause(ctx, getSourcesTimeout, getSourcesCause)
+	defer getSourcesCancel()
+
+	err = b.attemptExecuteStage(getSourcesCtx, BuildStageGetSources, executor, b.GetGetSourcesAttempts(), func(attempt int) error {
 		if attempt == 1 {
 			// If GetSources fails we delete all tracked and untracked files. This is
 			// because Git's submodule support has various bugs that cause fetches to
 			// fail if submodules have changed.
-			return b.executeStage(ctx, BuildStageClearWorktree, executor)
+			return b.executeStage(getSourcesCtx, BuildStageClearWorktree, executor)
 		}
 
 		return nil
 	})
+	if err != nil {
+		if cause := context.Cause(getSourcesCtx); errors.Is(cause, ErrJobGetSourcesTimeout) {
+			return &BuildError{Inner: cause, FailureReason: JobExecutionTimeout}, false
+		}
+		// Non-timeout error: let it propagate via the final return so cleanup stages can run.
+	}
 
 	if err == nil {
 		err = b.attemptExecuteStage(ctx, BuildStageRestoreCache, executor, b.GetRestoreCacheAttempts(), nil)
@@ -1002,6 +1065,8 @@ func (b *Build) executeUploadReferees(ctx context.Context, startTime, endTime ti
 	}
 }
 
+func noOpRetryCallback(_ int) error { return nil }
+
 func (b *Build) attemptExecuteStage(
 	ctx context.Context,
 	buildStage BuildStage,
@@ -1009,41 +1074,53 @@ func (b *Build) attemptExecuteStage(
 	attempts int,
 	retryCallback func(attempt int) error,
 ) error {
-	if attempts < 1 || attempts > 10 {
-		return fmt.Errorf("number of attempts out of the range [1, 10] for stage: %s", buildStage)
+	attempts = max(1, min(10, attempts))
+	b.logger.Debugln("Will attempt to execute stage", buildStage, "up to", attempts, "times")
+
+	if retryCallback == nil {
+		retryCallback = noOpRetryCallback
 	}
 
-	retry := backoff.Backoff{
-		Min:    5 * time.Second,
-		Max:    5 * time.Minute,
-		Jitter: true,
-		Factor: 1.5,
+	retryRunner := retry.New().WithMaxTries(attempts).WithBuildLog(&b.logger)
+
+	if b.IsFeatureFlagOn(featureflags.UseExponentialBackoffStageRetry) {
+		backoffConfig := b.getStageRetryBackoffConfig()
+		retryRunner = retryRunner.WithBackoff(backoffConfig.Min, backoffConfig.Max)
 	}
 
-	var err error
-	for attempt := range attempts {
-		if retryCallback != nil {
-			if err = retryCallback(attempt); err != nil {
-				continue
-			}
+	attempt := 0
+
+	return retry.NewNoValue(retryRunner, func() error {
+		defer func() { attempt++ }()
+
+		if err := retryCallback(attempt); err != nil {
+			return err
 		}
 
-		if err = b.executeStage(ctx, buildStage, executor); err == nil {
-			return nil
-		}
+		return b.executeStage(ctx, buildStage, executor)
+	}).Run()
+}
 
-		if attempt == attempts-1 {
-			break
-		}
+type stageRetryBackoffConfig struct {
+	Min time.Duration
+	Max time.Duration
+}
 
-		if b.IsFeatureFlagOn(featureflags.UseExponentialBackoffStageRetry) {
-			duration := retry.Duration()
-			b.logger.Infoln(fmt.Sprintf("Retrying in %v", duration))
-			time.Sleep(duration)
-		}
+func (b *Build) getStageRetryBackoffConfig() stageRetryBackoffConfig {
+	return stageRetryBackoffConfig{
+		Min: DefaultStageRetryBackoffMin,
+		Max: DefaultStageRetryBackoffMax,
 	}
+}
 
-	return err
+func (b *Build) warnTimeoutExceeded(ctx context.Context, subject string) {
+	if !errors.Is(ctx.Err(), context.DeadlineExceeded) {
+		return
+	}
+	b.logger.Warningln(
+		subject + " could not run to completion because the timeout was exceeded. " +
+			"For more control over job and script timeouts see: " +
+			"https://docs.gitlab.com/ci/runners/configure_runners/#set-script-and-after_script-timeouts")
 }
 
 func (b *Build) GetBuildTimeout() time.Duration {
@@ -1080,6 +1157,32 @@ func (b *Build) GetPrepareTimeout() time.Duration {
 	return prepareTimeout
 }
 
+// GetGetSourcesTimeout returns the timeout for the get_sources stage.
+// If get_sources_timeout is not set or invalid, it defaults to the build timeout.
+func (b *Build) GetGetSourcesTimeout() time.Duration {
+	buildTimeout := b.GetBuildTimeout()
+
+	if b.Runner == nil || b.Runner.GetSourcesTimeout == nil {
+		return buildTimeout
+	}
+
+	getSourcesTimeout := *b.Runner.GetSourcesTimeout
+
+	if getSourcesTimeout <= 0 {
+		b.Log().Warningf("get_sources_timeout (%s) must be greater than 0; using job timeout (%s)",
+			getSourcesTimeout, buildTimeout)
+		return buildTimeout
+	}
+
+	if getSourcesTimeout > buildTimeout {
+		b.Log().Warningf("get_sources_timeout (%s) exceeds job timeout (%s); using job timeout",
+			getSourcesTimeout, buildTimeout)
+		return buildTimeout
+	}
+
+	return getSourcesTimeout
+}
+
 func (b *Build) handleError(err error) error {
 	state, err := b.runtimeStateAndError(err)
 	b.setCurrentState(state)
@@ -1109,7 +1212,7 @@ func (b *Build) runtimeStateAndError(err error) (BuildRuntimeState, error) {
 	}
 }
 
-func (b *Build) run(ctx context.Context, trace JobTrace, executor Executor) (err error) {
+func (b *Build) run(ctx, prepareCtx context.Context, trace JobTrace, executor Executor) (err error) {
 	b.setCurrentState(BuildRunRuntimeRunning)
 
 	buildFinish := make(chan error, 1)
@@ -1137,7 +1240,7 @@ func (b *Build) run(ctx context.Context, trace JobTrace, executor Executor) (err
 			}
 		}()
 
-		buildFinish <- b.executeScript(runContext, trace, executor)
+		buildFinish <- b.executeScript(runContext, prepareCtx, trace, executor)
 	}()
 
 	// Wait for signals: cancel, timeout, abort or finish
@@ -1149,7 +1252,7 @@ func (b *Build) run(ctx context.Context, trace JobTrace, executor Executor) (err
 	case signal := <-b.SystemInterrupt:
 		err = &BuildError{
 			Inner:         fmt.Errorf("aborted: %v", signal),
-			FailureReason: RunnerSystemFailure,
+			FailureReason: RunnerInterrupted,
 		}
 		b.setCurrentState(BuildRunRuntimeTerminated)
 
@@ -1394,6 +1497,7 @@ func (b *Build) CurrentExecutorStage() ExecutorStage {
 	return b.executorStageResolver()
 }
 
+//nolint:gocognit
 func (b *Build) Run(globalConfig *Config, trace JobTrace) (err error) {
 	b.setCurrentState(BuildRunStatePending)
 
@@ -1417,7 +1521,6 @@ func (b *Build) Run(globalConfig *Config, trace JobTrace) (err error) {
 		return &BuildError{FailureReason: ConfigurationError, Inner: err}
 	}
 
-	b.logUsedImages()
 	b.printRunningWithHeader(trace)
 
 	err = b.resolveSecrets(trace)
@@ -1426,6 +1529,7 @@ func (b *Build) Run(globalConfig *Config, trace JobTrace) (err error) {
 	}
 
 	b.expandContainerOptions()
+	b.logUsedImages()
 
 	b.logger = b.getNewLogger(trace, b.Log(), false)
 	defer b.logger.Close()
@@ -1437,7 +1541,12 @@ func (b *Build) Run(globalConfig *Config, trace JobTrace) (err error) {
 
 	b.printSettingErrors()
 
-	options := b.createExecutorPrepareOptions(ctx, globalConfig)
+	prepareTimeout := b.GetPrepareTimeout()
+	prepareCause := fmt.Errorf("%w: exceeded timeout of %s", ErrJobPrepareTimeout, prepareTimeout)
+	prepareCtx, prepareCancel := context.WithTimeoutCause(ctx, prepareTimeout, prepareCause)
+	defer prepareCancel()
+
+	options := b.createExecutorPrepareOptions(prepareCtx, globalConfig)
 	provider := b.ExecutorProvider
 	if provider == nil {
 		return errors.New("executor not found")
@@ -1450,6 +1559,9 @@ func (b *Build) Run(globalConfig *Config, trace JobTrace) (err error) {
 
 	executor, err := b.executeBuildSection(options, provider)
 	if err != nil {
+		if cause := context.Cause(prepareCtx); errors.Is(cause, ErrJobPrepareTimeout) {
+			return &BuildError{Inner: cause, FailureReason: JobExecutionTimeout}
+		}
 		return err
 	}
 	defer executor.Cleanup()
@@ -1460,9 +1572,21 @@ func (b *Build) Run(globalConfig *Config, trace JobTrace) (err error) {
 		defer cancel()
 	}
 
-	err = b.run(ctx, trace, executor)
+	err = b.run(ctx, prepareCtx, trace, executor)
 	if errWait := b.waitForTerminal(ctx, globalConfig.SessionServer.GetSessionTimeout()); errWait != nil {
 		b.Log().WithError(errWait).Debug("Stopped waiting for terminal")
+	}
+	if b.ShouldSuspend() {
+		envKey, suspErr := b.suspendEnvironment(ctx, executor)
+		if suspErr != nil && err == nil {
+			// Suspension failure on a successful job is reported as a system
+			// failure: the user opted into preserving environment state, and
+			// silently dropping the failure would leave them without the
+			// environment they expected to resume from.
+			err = &BuildError{Inner: suspErr, FailureReason: RunnerSystemFailure}
+		}
+		// TODO: persist envKey as an artifact.
+		_ = envKey
 	}
 	executor.Finish(err)
 
@@ -1552,6 +1676,29 @@ func (b *Build) resolveSecrets(trace JobTrace) error {
 
 	b.Secrets.ExpandVariables(b.GetAllVariables())
 
+	return b.attemptResolveSecrets(trace, b.GetSecretsRetrievalAttempts())
+}
+
+func (b *Build) GetSecretsRetrievalAttempts() int {
+	return b.Settings().SecretsRetrievalAttempts
+}
+
+func (b *Build) attemptResolveSecrets(trace JobTrace, attempts int) error {
+	retryRunner := retry.New().WithMaxTries(attempts)
+
+	if b.IsFeatureFlagOn(featureflags.UseExponentialBackoffStageRetry) {
+		backoffConfig := b.getStageRetryBackoffConfig()
+		retryRunner = retryRunner.
+			WithBackoff(backoffConfig.Min, backoffConfig.Max).
+			WithBuildLog(&b.logger)
+	}
+
+	return retry.NewNoValue(retryRunner, func() error {
+		return b.executeResolveSecretsStage(trace)
+	}).Run()
+}
+
+func (b *Build) executeResolveSecretsStage(trace JobTrace) error {
 	b.OnBuildStageStartFn.Call(BuildStageResolveSecrets)
 	defer b.OnBuildStageEndFn.Call(BuildStageResolveSecrets)
 

@@ -74,7 +74,7 @@ These configurations are **not** supported:
 
 > [!note]
 > GitLab Runner uses Docker Engine API
-> [v1.25](https://docs.docker.com/reference/api/engine/version/v1.25/) to talk to the Docker
+> [v1.25](https://docs.docker.com/reference/api/engine/version-history/#v125-api-changes) to talk to the Docker
 > Engine. This means the
 > [minimum supported version](https://docs.docker.com/reference/api/engine/#api-version-matrix)
 > of Docker on a Linux server is `1.13.0`.
@@ -313,7 +313,7 @@ The GitLab Runner emulated link behavior differs slightly from [legacy container
 - Disabling `icc` disables inter-container communication and containers cannot communicate with each other.
 - Environment variables for the linked containers are no longer present (`<name>_PORT_<port>_<protocol>`).
 
-To configure the network, specify the [networking mode](https://docs.docker.com/engine/containers/run/#network-settings) in the `config.toml` file:
+To configure the network, specify the [networking mode](https://docs.docker.com/engine/network/drivers/) in the `config.toml` file:
 
 - `bridge`: Use the bridge network. Default.
 - `host`: Use the host's network stack inside the container.
@@ -360,6 +360,31 @@ Make sure to adjust the value to your specific environment requirements.
       FF_NETWORK_PER_BUILD = true
 ```
 
+#### Docker-in-Docker MTU does not inherit from the runner
+
+When you use `docker:dind` as a service, the inner `dockerd` defaults to MTU `1500`,
+regardless of the MTU configured on the runner's Docker bridge. If the runner's
+bridge MTU is lower than `1500`, large packets sent from build containers inside
+dind are silently dropped. Because ICMP `fragmentation needed` replies are often
+filtered in cloud and virtual environments, the sender never learns to lower its
+packet size, and connections hang silently.
+
+Symptoms: Commands like `dotnet restore` or `curl "https://api.nuget.org/v3/index.json"`
+time out in a Docker-in-Docker job, though these commands work outside dind.
+
+To fix this issue, set `--mtu` explicitly on the `docker:dind` service to a value less than
+or equal to the runner's Docker bridge MTU:
+
+```yaml
+services:
+  - name: docker:dind
+    command: ["--mtu=1360"]
+```
+
+If you do not know the runner's bridge MTU, `1360` is a safe value for most
+environments. If you omit the `--mtu` flag or set it to a value greater than
+the runner's bridge MTU, connections hang.
+
 ## Restrict Docker images and services
 
 To restrict Docker images and services, specify a wildcard pattern in the `allowed_images` and `allowed_services` parameters. For more details on syntax, see [doublestar documentation](https://github.com/bmatcuk/doublestar).
@@ -403,17 +428,14 @@ To exclude specific images like Kali:
 
 To access a service hostname, add the service to `services` in `.gitlab-ci.yml`.
 
-For example, to use a Wordpress instance to test an API integration with your application,
-use [tutum/wordpress](https://hub.docker.com/r/tutum/wordpress/) as the service image:
-
 ```yaml
 services:
-- tutum/wordpress:latest
+- valkey/valkey:latest
 ```
 
-When the job runs, the `tutum/wordpress` service starts. You can
-access it from your build container under the hostname `tutum__wordpress`
-and `tutum-wordpress`.
+When the job runs, the `valkey/valkey` service starts. You can
+access it from your build container under the hostname `valkey__valkey`
+and `valkey-valkey`.
 
 In addition to the specified service aliases, the runner assigns the name of the service image as an alias to the service container. You can use any of these aliases.
 
@@ -424,8 +446,8 @@ The runner uses the following rules to create the alias based on the image name:
 - For the second alias, the slash (`/`) is replaced with a single dash (`-`).
 
 If you use a private service image, the runner strips any specified port and applies the rules.
-The service `registry.gitlab-wp.com:4999/tutum/wordpress` results in the hostname
-`registry.gitlab-wp.com__tutum__wordpress` and `registry.gitlab-wp.com-tutum-wordpress`.
+The service `registry.example.com:4999/valkey/valkey` results in the hostname
+`registry.example.com__valkey__valkey` and `registry.example.com-valkey-valkey`.
 
 ## Configuring services
 
@@ -485,8 +507,7 @@ After the service starts, GitLab Runner waits for the service to
 respond. The Docker executor tries to open a TCP connection to the
 exposed service port in the service container.
 
-- In GitLab 15.11 and earlier, only the first exposed port is checked.
-- In GitLab 16.0 and later, the first 20 exposed ports are checked.
+Only the first 20 exposed ports are checked.
 
 The `HEALTHCHECK_TCP_PORT` service variable can be used to perform the health check on a specific port:
 
@@ -586,6 +607,11 @@ By default, the Docker executor stores builds and caches in the following direct
 ## Clear the Docker cache
 
 Use [`clear-docker-cache`](https://gitlab.com/gitlab-org/gitlab-runner/blob/main/packaging/root/usr/share/gitlab-runner/clear-docker-cache) to remove unused containers and volumes created by the runner.
+
+The script also works with Podman. It falls back to the `podman` binary when `docker` is not on `PATH`.
+Rootless Podman stores containers and images under the invoking user's home directory rather than a
+shared system location. The script (and any `cron` entry that invokes it) must run as the user that
+owns the Podman storage. Otherwise, it operates on a different user's empty storage.
 
 For a list of options, run the script with the `help` option:
 
@@ -689,16 +715,37 @@ If you make the `/builds` directory a host-bound storage, your builds are stored
 - `<concurrent-id>` is the index of the runner from the list of all runners that run a build for the same project concurrently (accessible through the
   `CI_CONCURRENT_PROJECT_ID` [pre-defined variable](https://docs.gitlab.com/ci/variables/predefined_variables/)).
 
+## PID mode
+
+The Docker executor supports setting the PID namespace mode of the container,
+which maps to the `docker run --pid` flag.
+Use PID mode when the build container and the host or other containers must share
+process visibility (like debugging purposes).
+For more information, see [PID settings](https://docs.docker.com/reference/cli/docker/container/run/#pid)
+in the Docker documentation.
+
+> [!warning]
+> Sharing the PID namespace between the build container and another container or the host
+> is a breach of isolation with serious security implications. Use this feature only with
+> fully trusted build containers, as you would in privileged mode.
+
 ## IPC mode
 
 The Docker executor supports sharing the IPC namespace of containers with other
 locations. This maps to the `docker run --ipc` flag.
-More details on [IPC settings in Docker documentation](https://docs.docker.com/engine/containers/run/#ipc-settings---ipc)
+For more information, see [IPC settings in Docker documentation](https://docs.docker.com/reference/cli/docker/container/run/#ipc).
 
 ## Privileged mode
 
 The Docker executor supports several options that allows fine-tuning of the
 build container. One of these options is the [`privileged` mode](https://docs.docker.com/engine/containers/run/#runtime-privilege-and-linux-capabilities).
+
+> [!warning]
+> Privileged mode has security risks. When containers run in privileged mode, container security
+> mechanisms are disabled and the host is exposed to privilege escalation. Running containers in
+> privileged mode can lead to container breakout. For more information, see
+> [runtime privilege and Linux capabilities](https://docs.docker.com/engine/containers/run/#runtime-privilege-and-linux-capabilities)
+> in the Docker documentation.
 
 ### Use Docker-in-Docker with privileged mode
 
@@ -727,14 +774,6 @@ build:
   - docker build -t my-image .
   - docker push my-image
 ```
-
-> [!warning]
-> Containers that run in privileged mode have security risks.
-> When your containers run in privileged mode, you disable the
-> container security mechanisms and expose your host to privilege escalation.
-> Running containers in privileged mode can lead to container breakout. For more information,
-> see the Docker documentation about
-> [runtime privilege and Linux capabilities](https://docs.docker.com/engine/containers/run/#runtime-privilege-and-linux-capabilities).
 
 You might need to
 [configure Docker in Docker with TLS, or disable TLS](https://docs.gitlab.com/ci/docker/using_docker_build/#use-the-docker-executor-with-docker-in-docker)
@@ -787,7 +826,7 @@ see [Security risks for Docker executors](../security/_index.md#usage-of-docker-
 
 ## Configure a Docker ENTRYPOINT
 
-By default, the Docker executor doesn't override the [`ENTRYPOINT` of a Docker image](https://docs.docker.com/engine/containers/run/#entrypoint-default-command-to-execute-at-runtime). It passes `sh` or `bash` as [`COMMAND`](https://docs.docker.com/engine/containers/run/#cmd-default-command-or-options) to start a container that runs the job script.
+By default, the Docker executor doesn't override the [`ENTRYPOINT` of a Docker image](https://docs.docker.com/engine/containers/run/#default-entrypoint). It passes `sh` or `bash` as [`COMMAND`](https://docs.docker.com/engine/containers/run/#commands-and-arguments) to start a container that runs the job script.
 
 To ensure a job can run, its Docker image must:
 
@@ -867,12 +906,6 @@ the build environment of the runner.
    ```
 
 ## Use Podman to run Docker commands
-
-{{< history >}}
-
-- [Introduced](https://gitlab.com/gitlab-org/gitlab-runner/-/issues/27119) in GitLab 15.3.
-
-{{< /history >}}
 
 If you have GitLab Runner installed on Linux, your jobs can use Podman to replace Docker as
 the container runtime in the Docker executor.
@@ -1191,12 +1224,6 @@ To set multiple pull policies, add them as a list in the `config.toml`:
 
 ### Allow Docker pull policies
 
-{{< history >}}
-
-- [Introduced](https://gitlab.com/gitlab-org/gitlab-runner/-/issues/26753) in GitLab 15.1.
-
-{{< /history >}}
-
 In the `.gitlab-ci.yml` file, you can specify a pull policy. This policy determines how a CI/CD job
 fetches images.
 
@@ -1388,7 +1415,7 @@ Docker executor:
 
 {{< /history >}}
 
-The Docker executor supports running the [CI/CD steps](https://docs.gitlab.com/ci/steps/) natively by using the
+The Docker executor supports running the [GitLab Functions](https://docs.gitlab.com/ci/functions/) natively by using the
 `gRPC` API provided by [`step-runner`](https://gitlab.com/gitlab-org/step-runner).
 
 To enable this mode of execution, you must specify CI/CD jobs using the `run` keyword instead of the legacy `script`

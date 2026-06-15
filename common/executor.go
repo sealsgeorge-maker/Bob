@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/url"
 
 	"gitlab.com/gitlab-org/gitlab-runner/common/buildlogger"
 	"gitlab.com/gitlab-org/gitlab-runner/common/spec"
@@ -89,6 +90,18 @@ type Executor interface {
 	SetCurrentStage(stage ExecutorStage)
 }
 
+// SuspendableExecutor is implemented by executors that can preserve a job's
+// workload state across job boundaries.
+type SuspendableExecutor interface {
+	// Suspend persists the workload state and returns the fields needed to
+	// restore it. These fields are carried in the EnvironmentKey to a future
+	// resuming job.
+	Suspend(ctx context.Context) (url.Values, error)
+	// Resume rebuilds the workload state from the fields produced by a prior
+	// Suspend call.
+	Resume(ctx context.Context, fields url.Values) error
+}
+
 var ExecutorStepRunnerConnectNotSupported = fmt.Errorf("executor does not support step-runner connect")
 
 type ManagedExecutorProvider interface {
@@ -166,13 +179,6 @@ func (b *BuildError) Is(err error) bool {
 
 func (b *BuildError) Unwrap() error {
 	return b.Inner
-}
-
-// MakeBuildError returns an new instance of BuildError.
-func MakeBuildError(format string, args ...interface{}) error {
-	return &BuildError{
-		Inner: fmt.Errorf(format, args...),
-	}
 }
 
 func ValidateExecutorProvider(provider ExecutorProvider) error {

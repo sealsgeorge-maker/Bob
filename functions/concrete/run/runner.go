@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -13,6 +14,7 @@ import (
 	"gitlab.com/gitlab-org/gitlab-runner/functions/concrete/run/env"
 	"gitlab.com/gitlab-org/gitlab-runner/functions/concrete/run/stages"
 	"gitlab.com/gitlab-org/step-runner/pkg/runner"
+	"gitlab.com/gitlab-org/step-runner/schema/v1"
 )
 
 const afterScriptStepName = "after_script"
@@ -61,11 +63,19 @@ type Config struct {
 	CacheArchive     []stages.CacheArchive     `json:"cache_archive,omitempty"`
 	ArtifactsArchive []stages.ArtifactUpload   `json:"artifacts_archive,omitempty"`
 	Cleanup          stages.Cleanup            `json:"cleanup,omitempty"`
+
+	// RunSteps holds the user's `run:` keyword. When set, it is dispatched
+	// as a nested job through the step-runner that is hosting this concrete
+	// step (concrete dials back into the same socket as a separate tenant),
+	// so the surrounding prepare/finalize stages run regardless of whether
+	// the user's steps fail.
+	RunSteps []schema.Step `json:"run_steps,omitempty"`
 }
 
 func New(config Config, builtinCtx runner.BuiltinContext, options ...Option) (*Runner, error) {
+	jobVars := builtinCtx.GetJobVars()
 	stepEnv := builtinCtx.GetEnvs()
-	for key, value := range builtinCtx.GetJobVars() {
+	for key, value := range jobVars {
 		stepEnv[key] = value.GetStringValue()
 	}
 
@@ -84,6 +94,7 @@ func New(config Config, builtinCtx runner.BuiltinContext, options ...Option) (*R
 		GracefulExitDelay: builtinCtx.GracefulExitDelay(),
 		GitLabEnv:         make(map[string]string),
 		Env:               stepEnv,
+		JobVars:           jobVars,
 		Stdout:            stdout,
 		Stderr:            stderr,
 	}
@@ -148,7 +159,9 @@ func (r *Runner) prepare(ctx context.Context) error {
 		return fmt.Errorf("fetching sources: %w", err)
 	}
 
+	// Reload so KEY=VALUE entries appended by pre_clone_script / post_clone_script flow into downstream stages.
 	if hasCacheSources(r.config.CacheExtract) {
+		r.loadGitlabEnv()
 		_ = r.section(ctx, "restore_cache", func(ctx context.Context, e *env.Env) error {
 			for _, cache := range r.config.CacheExtract {
 				if len(cache.Sources) == 0 {
@@ -163,6 +176,7 @@ func (r *Runner) prepare(ctx context.Context) error {
 	}
 
 	if len(r.config.ArtifactExtract) > 0 {
+		r.loadGitlabEnv()
 		_ = r.section(ctx, "download_artifacts", func(ctx context.Context, e *env.Env) error {
 			for _, artifact := range r.config.ArtifactExtract {
 				if err := artifact.Run(ctx, e); err != nil {
@@ -185,8 +199,7 @@ func hasCacheSources(extracts []stages.CacheExtract) bool {
 	return false
 }
 
-// statusFromError mirrors build.go's runtimeStateAndError classification,
-// mapping the script error into the appropriate CI_JOB_STATUS value.
+// statusFromError maps an execution error to the appropriate CI_JOB_STATUS value.
 func statusFromError(err error) env.JobStatus {
 	switch {
 	case err == nil:
@@ -202,19 +215,64 @@ func statusFromError(err error) env.JobStatus {
 
 // executeSteps runs all steps, switching from the script timeout to the
 // after-script timeout at the after_script boundary.
+//
+// When RunSteps is set the user's `run:` keyword owns the script phase: it
+// is dispatched as a nested job through the hosting step-runner, and any
+// stages.Step entries marked after_script still run afterwards under the
+// after-script timeout.
 func (r *Runner) executeSteps(jobCtx context.Context) error {
-	scriptSteps, afterSteps := r.config.Steps, []stages.Step(nil)
-	for i, step := range r.config.Steps {
-		if step.Step == afterScriptStepName {
-			scriptSteps, afterSteps = r.config.Steps[:i], r.config.Steps[i:]
-			break
-		}
+	afterIdx := slices.IndexFunc(r.config.Steps, func(s stages.Step) bool {
+		return s.Step == afterScriptStepName
+	})
+
+	var afterSteps []stages.Step
+	if afterIdx >= 0 {
+		afterSteps = r.config.Steps[afterIdx:]
 	}
 
-	err := r.runScriptSteps(jobCtx, scriptSteps)
+	var err error
+	if len(r.config.RunSteps) > 0 {
+		// runRunSteps owns the script phase; any pre-after_script entries
+		// in r.config.Steps are placeholders left over from the schema
+		// shim (see spec.ValidateStepsJobRequest) and would do nothing
+		// useful here.
+		err = r.runRunSteps(jobCtx, r.config.RunSteps)
+	} else {
+		scriptSteps := r.config.Steps
+		if afterIdx >= 0 {
+			scriptSteps = r.config.Steps[:afterIdx]
+		}
+		err = r.runScriptSteps(jobCtx, scriptSteps)
+	}
+	// Set the pre-after_script status so after_script steps see the
+	// correct CI_JOB_STATUS during their execution.
 	r.env.SetStatus(statusFromError(err))
 
-	return r.runAfterScriptSteps(jobCtx, afterSteps, err)
+	err = r.runAfterScriptSteps(jobCtx, afterSteps, err)
+
+	// Refresh: after_script may have promoted the err (AFTER_SCRIPT_IGNORE_ERRORS=false),
+	// and finalize reads e.IsSuccessful() to route cache/artifact uploads.
+	r.env.SetStatus(statusFromError(err))
+
+	return err
+}
+
+// runRunSteps dispatches the user's `run:` keyword via the hosting step-runner
+// under the script timeout, mirroring runScriptSteps' context handling so a
+// script-level timeout or external cancel is classified the same way.
+func (r *Runner) runRunSteps(jobCtx context.Context, steps []schema.Step) error {
+	scriptCtx, cancel := r.withTimeout(jobCtx, r.config.ScriptTimeout)
+	defer cancel()
+
+	r.setCancel(cancel)
+
+	// Pick up KEY=VALUE entries appended to $GITLAB_ENV by earlier stages
+	// (get_sources, restore_cache, download_artifacts) so the nested job
+	// inherits them, mirroring runScriptSteps' per-step reload.
+	r.loadGitlabEnv()
+
+	err := r.runUserSteps(scriptCtx, steps)
+	return r.classifyScriptContextError(jobCtx, scriptCtx, err)
 }
 
 func (r *Runner) runScriptSteps(jobCtx context.Context, steps []stages.Step) error {
@@ -224,17 +282,21 @@ func (r *Runner) runScriptSteps(jobCtx context.Context, steps []stages.Step) err
 	r.setCancel(cancel)
 
 	var firstErr error
+	timeoutStage := "step_script"
 	for _, step := range steps {
 		r.loadGitlabEnv()
 
-		if err := r.section(scriptCtx, "step_"+step.Step, step.Run); err != nil {
+		sectionName := "step_" + step.Step
+		if err := r.section(scriptCtx, sectionName, step.Run); err != nil {
 			if firstErr == nil {
 				firstErr = err
 			}
+			timeoutStage = sectionName
 			break
 		}
 	}
 
+	r.warnStageTimeout(jobCtx, scriptCtx, timeoutStage)
 	return r.classifyScriptContextError(jobCtx, scriptCtx, firstErr)
 }
 
@@ -277,6 +339,7 @@ func (r *Runner) runAfterScriptSteps(jobCtx context.Context, steps []stages.Step
 		return nil
 	})
 
+	r.warnStageTimeout(jobCtx, afterCtx, "after_script")
 	return err
 }
 
@@ -305,9 +368,8 @@ func (r *Runner) finalize(ctx context.Context) (cacheErr, artifactErr error) {
 		})
 	}
 
-	// Mirror abstract's writeUploadArtifacts ErrSkipBuildStage guard: with
-	// no server URL there is nowhere to upload to, so skip the section
-	// entirely rather than invoking artifacts-uploader with --url "".
+	// With no server URL there is nowhere to upload to; skip the section
+	// rather than invoking artifacts-uploader with --url "".
 	if len(r.config.ArtifactsArchive) > 0 && r.env.BaseURL != "" {
 		_ = r.section(ctx, uploadSection, func(ctx context.Context, e *env.Env) error {
 			for _, artifact := range r.config.ArtifactsArchive {
@@ -384,6 +446,21 @@ func (r *Runner) section(ctx context.Context, name string, fn func(context.Conte
 func (r *Runner) logWarningf(format string, args ...interface{}) {
 	msg := fmt.Sprintf(format, args...)
 	fmt.Fprintf(r.env.Stderr, " %s\033[0m\n", msg)
+}
+
+// warnStageTimeout fires only on a stage-only deadline; the job-level
+// case is owned by the outer runner.
+func (r *Runner) warnStageTimeout(jobCtx, stageCtx context.Context, stageName string) {
+	if !errors.Is(stageCtx.Err(), context.DeadlineExceeded) {
+		return
+	}
+	if errors.Is(jobCtx.Err(), context.DeadlineExceeded) {
+		return
+	}
+	r.logWarningf("%s could not run to completion because the timeout was exceeded. "+
+		"For more control over job and script timeouts see: "+
+		"https://docs.gitlab.com/ci/runners/configure_runners/#set-script-and-after_script-timeouts",
+		stageName)
 }
 
 // setupGitlabEnv creates the GITLAB_ENV file so user scripts can append

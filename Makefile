@@ -62,8 +62,7 @@ PROTOC_GEN_GO_GRPC_VERSION := v1.6.1
 SPLITIC = splitic
 MAGE = $(localBin)/mage
 
-GOLANGLINT_VERSION ?= 2.11.4
-GOLANGLINT ?= $(localBin)/golangci-lint
+GOLANGLINT ?= golangci-lint
 GOLANGLINT_GOARGS ?= $(localBin)/goargs.so
 # Labkit validate-log-fields version
 LABKIT_VALIDATE_VERSION     := v2.0.0-20260331132242-b6ef9bf35f1d
@@ -100,6 +99,10 @@ help:
 	# make test - run project tests
 	# make lint - run code quality analysis
 	# make lint-docs - run documentation linting
+	# make lint-shell - run shell script linting
+	# make lint-shell-report - run shell script linting and produce a Code Climate report
+	# make lint-dockerfiles - run Dockerfile linting
+	# make lint-dockerfiles-report - run Dockerfile linting and produce a Code Climate report
 	#
 	# Deployment commands:
 	# make deps - install all dependencies
@@ -130,13 +133,14 @@ version:
 deps: $(DEVELOPMENT_TOOLS)
 
 .PHONY: format
-format: $(GOLANGLINT)
+format:
 	@$(GOLANGLINT) run --fix --output.text.path=stdout --output.text.colors=true ./...
 
 .PHONY: lint
 lint: OUT_FORMAT ?= --output.text.path=stdout --output.text.colors=true
 lint: LINT_FLAGS ?=
-lint: $(GOLANGLINT)
+lint:
+	@$(GOLANGLINT) version
 	@$(MAKE) check_test_directives >/dev/stderr
 	@$(GOLANGLINT) run $(OUT_FORMAT) $(LINT_FLAGS) ./...
 
@@ -155,6 +159,32 @@ format-ci-yaml:
 .PHONY: lint-ci-yaml
 lint-ci-yaml:
 	prettier --check ".gitlab/ci/**/*.{yml,yaml}" --log-level warn
+
+SHELLCHECK_REPORT_FILE ?= gl-shellcheck-report.json
+
+.PHONY: lint-shell
+lint-shell:
+	@git grep -Pl '\A#\!.*(bash|[^a-z]sh)' | xargs shellcheck -x
+
+.PHONY: lint-shell-report
+lint-shell-report:
+	@# Execute the functionality of lint-shell and generate a Code Climate report.
+	@# Mainly for use in CI; requires https://gitlab.com/gitlab-org/language-tools/go/linters/linter2cc.
+	@git grep -Pl '\A#\!.*(bash|[^a-z]sh)' | xargs linter2cc shellcheck -x > $(SHELLCHECK_REPORT_FILE)
+	@# linter2cc produces an empty file when there are no findings; ensure valid JSON for the codequality artifact
+	@[ -s $(SHELLCHECK_REPORT_FILE) ] || echo "[]" > $(SHELLCHECK_REPORT_FILE)
+
+HADOLINT_REPORT_FILE ?= gl-hadolint-report.json
+
+.PHONY: lint-dockerfiles
+lint-dockerfiles:
+	@git ls-files -- '*Dockerfile*' '*dockerfile*' | xargs hadolint
+
+.PHONY: lint-dockerfiles-report
+lint-dockerfiles-report:
+	@# Execute the functionality of lint-dockerfiles and generate a Code Climate report.
+	@# Mainly for use in CI; requires https://gitlab.com/gitlab-org/language-tools/go/linters/linter2cc.
+	@git ls-files -- '*Dockerfile*' '*dockerfile*' | xargs linter2cc hadolint > $(HADOLINT_REPORT_FILE)
 
 .PHONY: test
 test: development_setup simple-test
@@ -385,22 +415,6 @@ $(MAGE): .tmp
 	GOPATH=$(local) go clean -modcache
 	rm -rf .tmp/mage .tmp/pkg
 
-ifneq ($(GOLANGLINT_VERSION),)
-$(GOLANGLINT): CHECKOUT_REF := -b v"$(GOLANGLINT_VERSION)"
-endif
-$(GOLANGLINT): TOOL_BUILD_DIR := .tmp/build/golangci-lint
-$(GOLANGLINT): $(GOLANGLINT_GOARGS)
-$(GOLANGLINT):
-	rm -rf $(TOOL_BUILD_DIR)
-	git clone https://github.com/golangci/golangci-lint.git --no-tags --depth 1 $(CHECKOUT_REF) $(TOOL_BUILD_DIR)
-	cd $(TOOL_BUILD_DIR) && \
-	export COMMIT=$(shell git rev-parse --short HEAD) && \
-	export DATE=$(shell date -u '+%FT%TZ') && \
-	CGO_ENABLED=1 go build --trimpath -o $(GOLANGLINT) \
-		-ldflags "-s -w -X main.version=v$(GOLANGLINT_VERSION) -X main.commit=$${COMMIT} -X main.date=$${DATE}" \
-		./cmd/golangci-lint/
-	$(GOLANGLINT) --version
-	rm -rf $(TOOL_BUILD_DIR)
 
 $(GOLANGLINT_GOARGS): TOOL_BUILD_DIR := .tmp/build/goargs
 $(GOLANGLINT_GOARGS):
@@ -477,7 +491,7 @@ print_image_tags:
 	echo "$$tags"
 
 .PHONY: tools # Install dev tool and dependency binaries for local development.
-tools: $(GITLAB_CHANGELOG) $(GOCOVER_COBERTURA) $(GOLANGLINT) $(GOLANGLINT_GOARGS) $(MAGE) $(MOCKERY) $(PROTOC) $(PROTOC_GEN_GO) $(PROTOC_GEN_GO_GRPC) $(RELEASE_INDEX_GENERATOR)
+tools: $(GITLAB_CHANGELOG) $(GOCOVER_COBERTURA) $(GOLANGLINT_GOARGS) $(MAGE) $(MOCKERY) $(PROTOC) $(PROTOC_GEN_GO) $(PROTOC_GEN_GO_GRPC) $(RELEASE_INDEX_GENERATOR)
 
 .PHONY: sync-updated-go-version # Sync the go version in CI files to development docs and scripts
 sync-updated-go-version:

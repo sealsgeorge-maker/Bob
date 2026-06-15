@@ -253,7 +253,7 @@ type kubernetesOptions struct {
 }
 
 func (kOpts kubernetesOptions) servicesList() spec.Services {
-	services := make(spec.Services, len(kOpts.Services))
+	services := make(spec.Services, 0, len(kOpts.Services))
 	for _, name := range slices.Sorted(maps.Keys(kOpts.Services)) {
 		services = append(services, *kOpts.Services[name])
 	}
@@ -810,7 +810,7 @@ func (s *executor) runWithExecLegacy(cmd common.ExecutorCommand) error {
 		s.BuildLogger.Debugln(fmt.Sprintf("Container %q exited with error: %v", containerName, err))
 		var exitError exec.CodeExitError
 		if err != nil && errors.As(err, &exitError) {
-			return &common.BuildError{Inner: err, ExitCode: common.NormalizeExitCode(exitError.ExitStatus())}
+			return &common.BuildError{Inner: err, ExitCode: common.NormalizeExitCode(exitError.ExitStatus()), FailureReason: common.ScriptFailure}
 		}
 		return err
 
@@ -913,7 +913,7 @@ func (s *executor) runWithAttach(cmd common.ExecutorCommand) error {
 		s.BuildLogger.Debugln(fmt.Sprintf("Container %q exited with error: %v", containerName, err))
 		var terminatedError *commandTerminatedError
 		if err != nil && errors.As(err, &terminatedError) {
-			return &common.BuildError{Inner: err, ExitCode: common.NormalizeExitCode(terminatedError.exitCode)}
+			return &common.BuildError{Inner: err, ExitCode: common.NormalizeExitCode(terminatedError.exitCode), FailureReason: common.ScriptFailure}
 		}
 
 		return err
@@ -921,7 +921,13 @@ func (s *executor) runWithAttach(cmd common.ExecutorCommand) error {
 		if IsKubernetesPodNotFoundError(err) || IsKubernetesPodFailedError(err) || IsKubernetesPodContainerError(err) {
 			return err
 		}
-		return &common.BuildError{Inner: err}
+		if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+			return &common.BuildError{Inner: err, FailureReason: common.JobExecutionTimeout}
+		}
+		if errors.Is(ctx.Err(), context.Canceled) {
+			return &common.BuildError{Inner: err, FailureReason: common.JobCanceled}
+		}
+		return &common.BuildError{Inner: err, FailureReason: common.UnknownFailure}
 
 	case err := <-s.podWatcher.Errors():
 		// if we observe terminal pod errors via the pod watcher, we can exit immediately
