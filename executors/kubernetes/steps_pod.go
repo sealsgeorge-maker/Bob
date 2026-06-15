@@ -358,6 +358,23 @@ func (s *executor) stepsVolumes() []api.Volume {
 	return volumes
 }
 
+// healthCheckTarget returns the (container, command) pair that
+// waitForServices must use for service health probes.
+//
+// In Concrete mode there is no helper container; the bootstrapped helper
+// binary lives in the build container's scripts emptyDir, so the probe
+// execs into the build container with the absolute path. In all other
+// modes the existing helper container handles the probe with the
+// non-prefixed binary name.
+func (s *executor) healthCheckTarget(portArgs string) (string, string) {
+	if s.Build.UseNativeSteps() {
+		return buildContainerName,
+			s.stepsRunnerBinaryPath() + " health-check " + portArgs
+	}
+	return helperContainerName,
+		helperBinaryName + " health-check " + portArgs
+}
+
 // stepsVolumeMounts returns the volume mounts shared by the bootstrap
 // init container and the build container in Concrete mode.
 func (s *executor) stepsVolumeMounts() []api.VolumeMount {

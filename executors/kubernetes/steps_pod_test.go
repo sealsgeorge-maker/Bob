@@ -3,6 +3,7 @@
 package kubernetes
 
 import (
+	"runtime"
 	"strings"
 	"testing"
 
@@ -20,6 +21,7 @@ import (
 	"gitlab.com/gitlab-org/gitlab-runner/executors/kubernetes/internal/pull"
 	"gitlab.com/gitlab-org/gitlab-runner/executors/kubernetes/internal/watchers"
 	"gitlab.com/gitlab-org/gitlab-runner/session/proxy"
+	"gitlab.com/gitlab-org/step-runner/schema/v1"
 )
 
 // newStepsTestExecutor returns an executor pre-populated with the minimum
@@ -136,6 +138,69 @@ func TestBuildStepsBootstrapInitContainer_PullPolicyKeyedByInitContainerName(t *
 
 	assert.Equal(t, api.PullNever, c.ImagePullPolicy,
 		"bootstrap pull policy must be resolved under %q", stepsBootstrapInitContainerName)
+}
+
+// End-to-end guard for the bootstrap pull-policy cursor. The read-side
+// half landed in !6817 (28273af692: buildStepsBootstrapInitContainer reads
+// under stepsBootstrapInitContainerName); this ties the three production
+// pieces together to prove they share one cursor:
+//
+//   - preparePullManager registers the bootstrap init container's policies
+//     under stepsBootstrapInitContainerName (only when UseNativeSteps),
+//   - withPullRetry advances that container's cursor on an ImagePullError,
+//   - buildStepsBootstrapInitContainer reads the policy under the same key.
+//
+// If any of the three keyed off a different name (the original bug used
+// helperContainerName read-side), the cursor would never advance and the
+// init container would be rebuilt with the first policy on every attempt.
+func TestStepsBootstrapPullPolicy_CyclesAcrossRetries(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("UseNativeSteps returns false on Windows by design")
+	}
+
+	ex := newStepsTestExecutor(t)
+	// UseNativeSteps must be true so preparePullManager registers the
+	// bootstrap init container under stepsBootstrapInitContainerName.
+	ex.Build.ExecutorFeatures.NativeStepsIntegration = true
+	ex.Build.Job.Run = spec.Run{schema.Step{Name: stringPtr("step1")}}
+	require.True(t, ex.Build.UseNativeSteps())
+
+	// Three distinct policies so the cursor has somewhere to advance. The
+	// allowlist must admit all three or ComputeEffectivePullPolicies filters
+	// the set down before it reaches the manager.
+	allThree := []common.DockerPullPolicy{
+		common.PullPolicyAlways,
+		common.PullPolicyIfNotPresent,
+		common.PullPolicyNever,
+	}
+	ex.options.Image.PullPolicies = allThree
+	ex.Config.Kubernetes.AllowedPullPolicies = allThree
+
+	pm, err := ex.preparePullManager()
+	require.NoError(t, err)
+	ex.pullManager = pm
+
+	var seen []api.PullPolicy
+	retryErr := ex.withPullRetry(t.Context(), func() error {
+		c, buildErr := ex.buildStepsBootstrapInitContainer()
+		require.NoError(t, buildErr)
+		seen = append(seen, c.ImagePullPolicy)
+		// Always fail with a pull error on the bootstrap init container so
+		// withPullRetry advances its cursor until the policies are exhausted.
+		return &pull.ImagePullError{
+			Container: stepsBootstrapInitContainerName,
+			Image:     ex.getHelperImage(),
+			Message:   "simulated pull failure",
+		}
+	})
+
+	require.Error(t, retryErr,
+		"retry must give up once the registered policies are exhausted")
+	assert.Equal(t,
+		[]api.PullPolicy{api.PullAlways, api.PullIfNotPresent, api.PullNever},
+		seen,
+		"each retry must read the next registered policy under %q",
+		stepsBootstrapInitContainerName)
 }
 
 // In Concrete mode the build container's Command must be the
@@ -340,6 +405,46 @@ func TestStepsPreparePodConfig_ServiceEnvUntouched(t *testing.T) {
 	assert.Equal(t, svcEnv, postgres.Env,
 		"service container Env must be unchanged by Concrete pod assembly")
 }
+
+// In Concrete mode the service-health-check probe must exec into the
+// build container using the bootstrapped helper binary path; in all
+// other modes it must continue to exec into the helper container with
+// the bare binary name.
+func TestHealthCheckTarget_RetargetsBuildContainerInConcreteMode(t *testing.T) {
+	t.Run("non-native-steps targets helper container", func(t *testing.T) {
+		ex := newStepsTestExecutor(t)
+		ex.Build.ExecutorFeatures.NativeStepsIntegration = false
+
+		container, command := ex.healthCheckTarget("--port '5432' ")
+		assert.Equal(t, helperContainerName, container,
+			"non-native-steps probe must target the helper container")
+		assert.Equal(t, "gitlab-runner-helper health-check --port '5432' ",
+			command, "non-native-steps command uses the bare binary name")
+	})
+
+	t.Run("native-steps targets build container", func(t *testing.T) {
+		// UseNativeSteps short-circuits to false on Windows hosts by
+		// design (common/steps.go); the K8s native-steps path is
+		// Linux-only, so this sub-test is unreachable on Windows.
+		if runtime.GOOS == "windows" {
+			t.Skip("UseNativeSteps returns false on Windows by design")
+		}
+
+		ex := newStepsTestExecutor(t)
+		ex.Build.ExecutorFeatures.NativeStepsIntegration = true
+		ex.Build.Job.Run = spec.Run{schema.Step{Name: stringPtr("step1")}}
+
+		container, command := ex.healthCheckTarget("--port '5432' ")
+		assert.Equal(t, buildContainerName, container,
+			"native-steps probe must target the build container")
+		assert.Equal(t,
+			ex.stepsRunnerBinaryPath()+" health-check --port '5432' ",
+			command,
+			"native-steps command must use the bootstrapped helper path")
+	})
+}
+
+func stringPtr(s string) *string { return &s }
 
 func containerNames(cs []api.Container) []string {
 	out := make([]string, 0, len(cs))
