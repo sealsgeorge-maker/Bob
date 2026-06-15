@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/prometheus/client_golang/prometheus/testutil"
 	"github.com/sirupsen/logrus"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
@@ -147,8 +148,14 @@ func TestFeedRunner_EmptyToken(t *testing.T) {
 			hook, cleanup := test.NewHook()
 			defer cleanup()
 
+			origLevel := logrus.GetLevel()
+			origOut := logrus.StandardLogger().Out
 			logrus.SetLevel(logrus.WarnLevel)
 			logrus.SetOutput(io.Discard)
+			t.Cleanup(func() {
+				logrus.SetLevel(origLevel)
+				logrus.SetOutput(origOut)
+			})
 
 			cfg := common.RunnerConfig{
 				Name: "empty-token-runner",
@@ -180,10 +187,12 @@ func TestFeedRunner_EmptyToken(t *testing.T) {
 
 			// feedRunner must be silent — the warning is emitted once per config load,
 			// not on every feed cycle.
-			for _, entry := range hook.AllEntries() {
-				assert.NotContains(t, entry.Message, "token",
-					"feedRunner must not log anything about the empty token")
-			}
+			assert.Empty(t, hook.AllEntries(), "feedRunner must not log anything for an empty-token runner")
+
+			// The runner must be counted as a feed failure.
+			assert.EqualValues(t, 1, testutil.ToFloat64(
+				cmd.runnerWorkersFeedFailures.WithLabelValues(cfg.ShortDescription(), cfg.Name, cfg.GetSystemID())),
+				"feedRunner must increment runnerWorkersFeedFailures for an empty-token runner")
 		})
 	}
 }
@@ -254,8 +263,14 @@ func TestReloadConfig_EmptyTokenWarning(t *testing.T) {
 			hook, cleanup := test.NewHook()
 			defer cleanup()
 
+			origLevel := logrus.GetLevel()
+			origOut := logrus.StandardLogger().Out
 			logrus.SetLevel(logrus.WarnLevel)
 			logrus.SetOutput(io.Discard)
+			t.Cleanup(func() {
+				logrus.SetLevel(origLevel)
+				logrus.SetOutput(origOut)
+			})
 
 			// Write the config to a temp file so configfile.Load() can read it.
 			cfgPath := filepath.Join(t.TempDir(), "config.toml")
