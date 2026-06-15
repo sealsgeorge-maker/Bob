@@ -85,8 +85,6 @@ func (c *stepsConn) Close() error {
 //     and pod failures that occur before the ready marker arrives.
 //  5. On ready: cancel the log stream and return the dialer.
 //  6. On any failure: cancel the log stream and return the error.
-//
-//nolint:gocognit // The select fans in five independent channels; each branch is small.
 func (s *executor) Connect(ctx context.Context) (func() (io.ReadWriteCloser, error), error) {
 	if !s.Build.IsFeatureFlagOn(featureflags.UseConcrete) {
 		return nil, errFFConcreteRequired
@@ -154,60 +152,86 @@ func (s *executor) Connect(ctx context.Context) (func() (io.ReadWriteCloser, err
 		},
 	})
 
-	var socketPath string
-	var readyChOk bool
-
-	select {
-	case socketPath, readyChOk = <-readyCh:
-		// All further output flows over the bidirectional connection;
-		// the log stream is no longer needed.
-		logCancel()
-
-		if !readyChOk {
-			return nil, errors.New("step-runner ready channel closed")
-		}
-		if socketPath == "" {
-			return nil, errors.New(
-				"step-runner ready message missing socket path")
-		}
-
-	case copyErr := <-logsDone:
-		logCancel()
-		if copyErr != nil && !errors.Is(copyErr, context.Canceled) {
-			return nil, fmt.Errorf(
-				"build container log stream ended unexpectedly: %w", copyErr)
-		}
-		return nil, steps.ErrNoStepRunnerButOkay
-
-	case err := <-podStatusCh:
-		logCancel()
-		if IsKubernetesPodNotFoundError(err) || IsKubernetesPodFailedError(err) {
-			return nil, err
-		}
-		var containerErr *podContainerError
-		if errors.As(err, &containerErr) {
-			if containerErr.exitCode != 0 {
-				return nil, &common.BuildError{
-					Inner:    err,
-					ExitCode: containerErr.exitCode,
-				}
-			}
-			return nil, steps.ErrNoStepRunnerButOkay
-		}
-		return nil, &common.BuildError{Inner: err}
-
-	case err := <-s.podWatcher.Errors():
-		logCancel()
+	socketPath, err := awaitStepRunnerReady(
+		ctx, logCancel, readyCh, logsDone, podStatusCh, s.podWatcher.Errors())
+	if err != nil {
 		return nil, err
-
-	case <-ctx.Done():
-		logCancel()
-		return nil, ctx.Err()
 	}
 
 	return func() (io.ReadWriteCloser, error) {
 		return s.execStepsProxy(ctx, socketPath)
 	}, nil
+}
+
+// awaitStepRunnerReady blocks until one of the connection's fan-in
+// channels resolves and translates that outcome into a (socketPath, err)
+// pair: the ready path returns the step-runner socket path; every other
+// path returns an error. logCancel stops the log-stream goroutine and is
+// invoked exactly once, on whichever branch wins.
+//
+//nolint:gocognit // The select fans in five independent channels; each branch is small.
+func awaitStepRunnerReady(
+	ctx context.Context,
+	logCancel context.CancelFunc,
+	readyCh <-chan string,
+	logsDone <-chan error,
+	podStatusCh <-chan error,
+	podWatcherErrs <-chan error,
+) (string, error) {
+	select {
+	case socketPath, ok := <-readyCh:
+		// All further output flows over the bidirectional connection;
+		// the log stream is no longer needed.
+		logCancel()
+		if !ok {
+			return "", errors.New("step-runner ready channel closed")
+		}
+		if socketPath == "" {
+			return "", errors.New(
+				"step-runner ready message missing socket path")
+		}
+		return socketPath, nil
+
+	case copyErr := <-logsDone:
+		logCancel()
+		// logCtx derives from ctx, and logCancel() has not run before this
+		// branch is entered, so a context.Canceled in copyErr here can only
+		// originate from ctx itself. Check ctx first: a cancelled job must
+		// surface as ctx.Err(), not be masked as ErrNoStepRunnerButOkay.
+		if ctx.Err() != nil {
+			return "", ctx.Err()
+		}
+		if copyErr != nil && !errors.Is(copyErr, context.Canceled) {
+			return "", fmt.Errorf(
+				"build container log stream ended unexpectedly: %w", copyErr)
+		}
+		return "", steps.ErrNoStepRunnerButOkay
+
+	case err := <-podStatusCh:
+		logCancel()
+		if IsKubernetesPodNotFoundError(err) || IsKubernetesPodFailedError(err) {
+			return "", err
+		}
+		var containerErr *podContainerError
+		if errors.As(err, &containerErr) {
+			if containerErr.exitCode != 0 {
+				return "", &common.BuildError{
+					Inner:    err,
+					ExitCode: containerErr.exitCode,
+				}
+			}
+			return "", steps.ErrNoStepRunnerButOkay
+		}
+		return "", &common.BuildError{Inner: err}
+
+	case err := <-podWatcherErrs:
+		logCancel()
+		return "", err
+
+	case <-ctx.Done():
+		logCancel()
+		return "", ctx.Err()
+	}
 }
 
 // execStepsProxy opens a SPDY exec session against the build container
