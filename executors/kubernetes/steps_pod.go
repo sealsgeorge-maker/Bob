@@ -115,7 +115,7 @@ func (s *executor) stepsInitContainers() ([]api.Container, error) {
 // inspects to detect a helper image that predates the `steps` subcommand
 // and surface the friendly upgrade error.
 func (s *executor) buildStepsBootstrapInitContainer() (api.Container, error) {
-	pullPolicy, err := s.pullManager.GetPullPolicyFor(helperContainerName)
+	pullPolicy, err := s.pullManager.GetPullPolicyFor(stepsBootstrapInitContainerName)
 	if err != nil {
 		return api.Container{}, fmt.Errorf("getting pull policy for steps bootstrap: %w", err)
 	}

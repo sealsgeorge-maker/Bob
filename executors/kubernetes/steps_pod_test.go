@@ -116,6 +116,28 @@ func TestBuildStepsBootstrapInitContainer_Shape(t *testing.T) {
 	assert.True(t, sawScripts, "scripts emptyDir must be mounted in the init container")
 }
 
+// The bootstrap init container's pull policy must be resolved under its
+// own name (stepsBootstrapInitContainerName), not helperContainerName.
+// The retry path advances the failure cursor under the container's actual
+// name via UpdatePolicyForContainer, so resolving the build-time policy
+// under any other key leaves the cursor unread and the policy never cycles
+// on ErrImagePull. The strict mock fails on an unexpected call, so a
+// regression to the wrong key fails this test.
+func TestBuildStepsBootstrapInitContainer_PullPolicyKeyedByInitContainerName(t *testing.T) {
+	ex := newStepsTestExecutor(t)
+
+	m := pull.NewMockManager(t)
+	m.On("GetPullPolicyFor", stepsBootstrapInitContainerName).
+		Return(api.PullNever, nil).Once()
+	ex.pullManager = m
+
+	c, err := ex.buildStepsBootstrapInitContainer()
+	require.NoError(t, err)
+
+	assert.Equal(t, api.PullNever, c.ImagePullPolicy,
+		"bootstrap pull policy must be resolved under %q", stepsBootstrapInitContainerName)
+}
+
 // In Concrete mode the build container's Command must be the
 // bootstrapped `steps serve` invocation, Env must be nil (step-runner
 // injects env vars over the protocol), and Stdin must be true so the
