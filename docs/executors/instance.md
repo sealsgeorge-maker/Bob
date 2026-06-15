@@ -42,6 +42,19 @@ To prepare the environment for autoscaling:
      > runner executable in the default path.
      > The VM image does not require GitLab Runner to run. The instances launched using the VM image must not register
      > themselves as runners in GitLab.
+     >
+     > However, jobs that use the `run` keyword run as [native steps](https://docs.gitlab.com/ci/steps/) automatically
+     > on the instance executor and do require the binary; no feature flag is needed, unlike the
+     > [Docker executor](docker.md#native-step-runner-integration). Native steps require the `gitlab-runner` binary on
+     > the instance, available on the instance's `PATH`. For consistent behavior, keep the binary at the same version as
+     > the runner manager (a mismatch logs a warning but does not fail the job). Native steps are not supported on
+     > Windows instances.
+     >
+     > Each native-steps job opens two concurrent SSH sessions to the instance (one for the step-runner server and one
+     > for the proxy connection). If you set `capacity_per_instance` greater than 1, make sure the instance's SSH server
+     > allows enough concurrent sessions: set `MaxSessions` in the instance's `sshd_config` to at least
+     > `2 * capacity_per_instance`. Otherwise jobs can fail with an opaque connection error once the limit
+     > (OpenSSH's default is 10) is reached.
 
    - Dependencies required by the jobs you plan to run
 
