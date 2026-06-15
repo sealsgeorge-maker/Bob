@@ -3,6 +3,7 @@
 package kubernetes
 
 import (
+	"context"
 	"errors"
 	"io"
 	"runtime"
@@ -12,13 +13,16 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	api "k8s.io/api/core/v1"
+	kubeerrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	k8sschema "k8s.io/apimachinery/pkg/runtime/schema"
 	testclient "k8s.io/client-go/kubernetes/fake"
 
 	"gitlab.com/gitlab-org/gitlab-runner/common"
 	"gitlab.com/gitlab-org/gitlab-runner/common/buildtest"
 	"gitlab.com/gitlab-org/gitlab-runner/common/spec"
 	"gitlab.com/gitlab-org/gitlab-runner/helpers/featureflags"
+	"gitlab.com/gitlab-org/gitlab-runner/steps"
 	"gitlab.com/gitlab-org/step-runner/schema/v1"
 )
 
@@ -248,4 +252,200 @@ func TestHelperImageUpgradeMessage_RefreshesStaleSnapshot(t *testing.T) {
 	assert.Contains(t, got,
 		"helper does not contain CI Steps support",
 		"refresh must observe the asynchronously-populated init status")
+}
+
+// awaitStepRunnerReady fans in five channels; this table drives each
+// branch in isolation and asserts the outcome translation, plus that
+// logCancel is invoked exactly once on whichever branch wins.
+func TestAwaitStepRunnerReady(t *testing.T) {
+	streamErr := errors.New("stream failed")
+	notFound := kubeerrors.NewNotFound(
+		k8sschema.GroupResource{Resource: "pods"}, "test-pod")
+
+	tests := []struct {
+		name      string
+		cancelCtx bool
+		arrange   func(ready chan string, logsDone, podStatus, podWatcherErrs chan error)
+		assert    func(t *testing.T, socketPath string, err error)
+	}{
+		{
+			name: "ready returns socket path",
+			arrange: func(ready chan string, _, _, _ chan error) {
+				ready <- "/run/step-runner.sock"
+			},
+			assert: func(t *testing.T, socketPath string, err error) {
+				require.NoError(t, err)
+				assert.Equal(t, "/run/step-runner.sock", socketPath)
+			},
+		},
+		{
+			name: "ready channel closed",
+			arrange: func(ready chan string, _, _, _ chan error) {
+				close(ready)
+			},
+			assert: func(t *testing.T, socketPath string, err error) {
+				assert.Empty(t, socketPath)
+				require.Error(t, err)
+				assert.Contains(t, err.Error(), "ready channel closed")
+			},
+		},
+		{
+			name: "ready missing socket path",
+			arrange: func(ready chan string, _, _, _ chan error) {
+				ready <- ""
+			},
+			assert: func(t *testing.T, socketPath string, err error) {
+				assert.Empty(t, socketPath)
+				require.Error(t, err)
+				assert.Contains(t, err.Error(), "missing socket path")
+			},
+		},
+		{
+			name: "logs done clean is no-step-runner",
+			arrange: func(_ chan string, logsDone, _, _ chan error) {
+				logsDone <- nil
+			},
+			assert: func(t *testing.T, _ string, err error) {
+				assert.ErrorIs(t, err, steps.ErrNoStepRunnerButOkay)
+			},
+		},
+		{
+			name: "logs done unexpected error",
+			arrange: func(_ chan string, logsDone, _, _ chan error) {
+				logsDone <- streamErr
+			},
+			assert: func(t *testing.T, _ string, err error) {
+				require.Error(t, err)
+				assert.ErrorIs(t, err, streamErr)
+				assert.Contains(t, err.Error(), "log stream ended unexpectedly")
+			},
+		},
+		{
+			name: "logs done context canceled without ctx cancel is suppressed",
+			arrange: func(_ chan string, logsDone, _, _ chan error) {
+				logsDone <- context.Canceled
+			},
+			assert: func(t *testing.T, _ string, err error) {
+				assert.ErrorIs(t, err, steps.ErrNoStepRunnerButOkay)
+			},
+		},
+		{
+			name: "pod not found surfaces as-is",
+			arrange: func(_ chan string, _, podStatus, _ chan error) {
+				podStatus <- notFound
+			},
+			assert: func(t *testing.T, _ string, err error) {
+				assert.True(t, IsKubernetesPodNotFoundError(err))
+			},
+		},
+		{
+			name: "pod failed surfaces as-is",
+			arrange: func(_ chan string, _, podStatus, _ chan error) {
+				podStatus <- &podPhaseError{name: "p", phase: api.PodFailed}
+			},
+			assert: func(t *testing.T, _ string, err error) {
+				assert.True(t, IsKubernetesPodFailedError(err))
+			},
+		},
+		{
+			name: "pod container non-zero exit becomes BuildError",
+			arrange: func(_ chan string, _, podStatus, _ chan error) {
+				podStatus <- &podContainerError{
+					containerName: "build", exitCode: 3, reason: "boom"}
+			},
+			assert: func(t *testing.T, _ string, err error) {
+				var buildErr *common.BuildError
+				require.ErrorAs(t, err, &buildErr)
+				assert.Equal(t, 3, buildErr.ExitCode)
+			},
+		},
+		{
+			name: "pod container zero exit is no-step-runner",
+			arrange: func(_ chan string, _, podStatus, _ chan error) {
+				podStatus <- &podContainerError{containerName: "build", exitCode: 0}
+			},
+			assert: func(t *testing.T, _ string, err error) {
+				assert.ErrorIs(t, err, steps.ErrNoStepRunnerButOkay)
+			},
+		},
+		{
+			name: "pod status generic error becomes BuildError",
+			arrange: func(_ chan string, _, podStatus, _ chan error) {
+				podStatus <- streamErr
+			},
+			assert: func(t *testing.T, _ string, err error) {
+				var buildErr *common.BuildError
+				require.ErrorAs(t, err, &buildErr)
+				assert.ErrorIs(t, buildErr.Inner, streamErr)
+			},
+		},
+		{
+			name: "pod watcher error surfaces as-is",
+			arrange: func(_ chan string, _, _, podWatcherErrs chan error) {
+				podWatcherErrs <- streamErr
+			},
+			assert: func(t *testing.T, _ string, err error) {
+				assert.ErrorIs(t, err, streamErr)
+			},
+		},
+		{
+			name:      "ctx done returns ctx err",
+			cancelCtx: true,
+			arrange:   func(_ chan string, _, _, _ chan error) {},
+			assert: func(t *testing.T, _ string, err error) {
+				assert.ErrorIs(t, err, context.Canceled)
+			},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			if tt.cancelCtx {
+				cancel()
+			}
+
+			ready := make(chan string, 1)
+			logsDone := make(chan error, 1)
+			podStatus := make(chan error, 1)
+			podWatcherErrs := make(chan error, 1)
+			tt.arrange(ready, logsDone, podStatus, podWatcherErrs)
+
+			logCancelCalls := 0
+			logCancel := func() { logCancelCalls++ }
+
+			socketPath, err := awaitStepRunnerReady(
+				ctx, logCancel, ready, logsDone, podStatus, podWatcherErrs)
+
+			tt.assert(t, socketPath, err)
+			assert.Equal(t, 1, logCancelCalls,
+				"logCancel must be invoked exactly once")
+		})
+	}
+}
+
+// Regression guard for the ctx-cancelled-vs-logsDone race: when the job's
+// ctx is cancelled, io.Copy on the derived logCtx returns context.Canceled
+// and logsDone fires. Whichever of ctx.Done() or logsDone wins the select,
+// awaitStepRunnerReady must surface ctx.Err(), never masking the
+// cancellation as ErrNoStepRunnerButOkay. Looped so the regression cannot
+// hide behind a lucky scheduling order.
+func TestAwaitStepRunnerReady_CancelRace(t *testing.T) {
+	for range 100 {
+		ctx, cancel := context.WithCancel(t.Context())
+
+		logsDone := make(chan error, 1)
+		logsDone <- context.Canceled
+		cancel() // both logsDone and ctx.Done() are now ready
+
+		_, err := awaitStepRunnerReady(
+			ctx, func() {}, make(chan string), logsDone,
+			make(chan error), make(chan error))
+
+		require.ErrorIs(t, err, context.Canceled,
+			"cancellation must surface as ctx.Err()")
+		assert.NotErrorIs(t, err, steps.ErrNoStepRunnerButOkay,
+			"cancellation must not be masked as ErrNoStepRunnerButOkay")
+	}
 }
