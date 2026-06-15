@@ -84,6 +84,10 @@ func (s *executor) ensureStepsPod(ctx context.Context) error {
 	if err := s.waitForPod(ctx, out); err != nil {
 		return err
 	}
+	// Flush and close the executor stream now that pod startup is done,
+	// before the next phase runs — mirroring the Connect path. The defer
+	// above still covers the early-return error paths.
+	out.Close()
 
 	s.captureServiceContainersLogs(ctx, s.pod.Spec.Containers)
 
