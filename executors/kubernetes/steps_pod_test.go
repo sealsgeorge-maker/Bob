@@ -140,6 +140,69 @@ func TestBuildStepsBootstrapInitContainer_PullPolicyKeyedByInitContainerName(t *
 		"bootstrap pull policy must be resolved under %q", stepsBootstrapInitContainerName)
 }
 
+// End-to-end guard for the bootstrap pull-policy cursor. The read-side
+// half landed in !6817 (28273af692: buildStepsBootstrapInitContainer reads
+// under stepsBootstrapInitContainerName); this ties the three production
+// pieces together to prove they share one cursor:
+//
+//   - preparePullManager registers the bootstrap init container's policies
+//     under stepsBootstrapInitContainerName (only when UseNativeSteps),
+//   - withPullRetry advances that container's cursor on an ImagePullError,
+//   - buildStepsBootstrapInitContainer reads the policy under the same key.
+//
+// If any of the three keyed off a different name (the original bug used
+// helperContainerName read-side), the cursor would never advance and the
+// init container would be rebuilt with the first policy on every attempt.
+func TestStepsBootstrapPullPolicy_CyclesAcrossRetries(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("UseNativeSteps returns false on Windows by design")
+	}
+
+	ex := newStepsTestExecutor(t)
+	// UseNativeSteps must be true so preparePullManager registers the
+	// bootstrap init container under stepsBootstrapInitContainerName.
+	ex.Build.ExecutorFeatures.NativeStepsIntegration = true
+	ex.Build.Job.Run = spec.Run{schema.Step{Name: stringPtr("step1")}}
+	require.True(t, ex.Build.UseNativeSteps())
+
+	// Three distinct policies so the cursor has somewhere to advance. The
+	// allowlist must admit all three or ComputeEffectivePullPolicies filters
+	// the set down before it reaches the manager.
+	allThree := []common.DockerPullPolicy{
+		common.PullPolicyAlways,
+		common.PullPolicyIfNotPresent,
+		common.PullPolicyNever,
+	}
+	ex.options.Image.PullPolicies = allThree
+	ex.Config.Kubernetes.AllowedPullPolicies = allThree
+
+	pm, err := ex.preparePullManager()
+	require.NoError(t, err)
+	ex.pullManager = pm
+
+	var seen []api.PullPolicy
+	retryErr := ex.withPullRetry(t.Context(), func() error {
+		c, buildErr := ex.buildStepsBootstrapInitContainer()
+		require.NoError(t, buildErr)
+		seen = append(seen, c.ImagePullPolicy)
+		// Always fail with a pull error on the bootstrap init container so
+		// withPullRetry advances its cursor until the policies are exhausted.
+		return &pull.ImagePullError{
+			Container: stepsBootstrapInitContainerName,
+			Image:     ex.getHelperImage(),
+			Message:   "simulated pull failure",
+		}
+	})
+
+	require.Error(t, retryErr,
+		"retry must give up once the registered policies are exhausted")
+	assert.Equal(t,
+		[]api.PullPolicy{api.PullAlways, api.PullIfNotPresent, api.PullNever},
+		seen,
+		"each retry must read the next registered policy under %q",
+		stepsBootstrapInitContainerName)
+}
+
 // In Concrete mode the build container's Command must be the
 // bootstrapped `steps serve` invocation, Env must be nil (step-runner
 // injects env vars over the protocol), and Stdin must be true so the
