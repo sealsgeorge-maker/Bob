@@ -155,6 +155,54 @@ func TestStepsBuildContainer_MountsScriptsAtScriptsDir(t *testing.T) {
 		"build container's scripts mount must be at scriptsDir()")
 }
 
+// The build container's declared ports must be registered in the
+// ProxyPool, mirroring the standard buildContainer path so attach/legacy
+// session-proxy behaviour is preserved in Concrete mode. Without an
+// explicit alias the proxy is keyed by the build container name; an
+// alias overrides the key. No declared ports means no registration.
+func TestStepsBuildContainer_RegistersBuildPortProxies(t *testing.T) {
+	t.Run("declared ports register under the build container name", func(t *testing.T) {
+		ex := newStepsTestExecutor(t)
+		ex.AbstractExecutor.ProxyPool = proxy.NewPool()
+		ex.options.Image.Ports = []spec.Port{{Number: 8080, Protocol: "http", Name: "web"}}
+
+		_, err := ex.stepsBuildContainer()
+		require.NoError(t, err)
+
+		p, ok := ex.ProxyPool[buildContainerName]
+		require.True(t, ok, "build container ports must register under %q", buildContainerName)
+		port, err := p.Settings.PortByNameOrNumber("8080")
+		require.NoError(t, err)
+		assert.Equal(t, "web", port.Name)
+		assert.Equal(t, "http", port.Protocol)
+	})
+
+	t.Run("image alias overrides the proxy key", func(t *testing.T) {
+		ex := newStepsTestExecutor(t)
+		ex.AbstractExecutor.ProxyPool = proxy.NewPool()
+		ex.options.Image.Alias = "myapp"
+		ex.options.Image.Ports = []spec.Port{{Number: 8080, Protocol: "http", Name: "web"}}
+
+		_, err := ex.stepsBuildContainer()
+		require.NoError(t, err)
+
+		_, ok := ex.ProxyPool["myapp"]
+		assert.True(t, ok, "declared alias must key the proxy")
+		_, ok = ex.ProxyPool[buildContainerName]
+		assert.False(t, ok, "build container name must not be used when an alias is set")
+	})
+
+	t.Run("no declared ports means no registration", func(t *testing.T) {
+		ex := newStepsTestExecutor(t)
+		ex.AbstractExecutor.ProxyPool = proxy.NewPool()
+
+		_, err := ex.stepsBuildContainer()
+		require.NoError(t, err)
+
+		assert.Empty(t, ex.ProxyPool, "no ports must leave the ProxyPool empty")
+	})
+}
+
 // The Concrete pod must contain exactly one build container plus the
 // user-declared service containers — never a helper container.
 func TestStepsPreparePodConfig_HasBuildAndServicesButNoHelper(t *testing.T) {
