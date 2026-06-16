@@ -1118,6 +1118,86 @@ func (_c *MockClient_ImageInspectWithRaw_Call) RunAndReturn(run func(ctx context
 	return _c
 }
 
+// ImageInspectWithPlatformAndRaw provides a mock function for the type MockClient
+func (_mock *MockClient) ImageInspectWithPlatformAndRaw(ctx context.Context, imageID string, platform string) (image.InspectResponse, []byte, error) {
+	ret := _mock.Called(ctx, imageID, platform)
+
+	if len(ret) == 0 {
+		panic("no return value specified for ImageInspectWithPlatformAndRaw")
+	}
+
+	var r0 image.InspectResponse
+	var r1 []byte
+	var r2 error
+	if returnFunc, ok := ret.Get(0).(func(context.Context, string, string) (image.InspectResponse, []byte, error)); ok {
+		return returnFunc(ctx, imageID, platform)
+	}
+	if returnFunc, ok := ret.Get(0).(func(context.Context, string, string) image.InspectResponse); ok {
+		r0 = returnFunc(ctx, imageID, platform)
+	} else {
+		r0 = ret.Get(0).(image.InspectResponse)
+	}
+	if returnFunc, ok := ret.Get(1).(func(context.Context, string, string) []byte); ok {
+		r1 = returnFunc(ctx, imageID, platform)
+	} else {
+		if ret.Get(1) != nil {
+			r1 = ret.Get(1).([]byte)
+		}
+	}
+	if returnFunc, ok := ret.Get(2).(func(context.Context, string, string) error); ok {
+		r2 = returnFunc(ctx, imageID, platform)
+	} else {
+		r2 = ret.Error(2)
+	}
+	return r0, r1, r2
+}
+
+// MockClient_ImageInspectWithPlatformAndRaw_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'ImageInspectWithPlatformAndRaw'
+type MockClient_ImageInspectWithPlatformAndRaw_Call struct {
+	*mock.Call
+}
+
+// ImageInspectWithPlatformAndRaw is a helper method to define mock.On call
+//   - ctx context.Context
+//   - imageID string
+//   - platform string
+func (_e *MockClient_Expecter) ImageInspectWithPlatformAndRaw(ctx interface{}, imageID interface{}, platform interface{}) *MockClient_ImageInspectWithPlatformAndRaw_Call {
+	return &MockClient_ImageInspectWithPlatformAndRaw_Call{Call: _e.mock.On("ImageInspectWithPlatformAndRaw", ctx, imageID, platform)}
+}
+
+func (_c *MockClient_ImageInspectWithPlatformAndRaw_Call) Run(run func(ctx context.Context, imageID string, platform string)) *MockClient_ImageInspectWithPlatformAndRaw_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		var arg0 context.Context
+		if args[0] != nil {
+			arg0 = args[0].(context.Context)
+		}
+		var arg1 string
+		if args[1] != nil {
+			arg1 = args[1].(string)
+		}
+		var arg2 string
+		if args[2] != nil {
+			arg2 = args[2].(string)
+		}
+		run(
+			arg0,
+			arg1,
+			arg2,
+		)
+	})
+	return _c
+}
+
+func (_c *MockClient_ImageInspectWithPlatformAndRaw_Call) Return(inspectResponse image.InspectResponse, bytes []byte, err error) *MockClient_ImageInspectWithPlatformAndRaw_Call {
+	_c.Call.Return(inspectResponse, bytes, err)
+	return _c
+}
+
+func (_c *MockClient_ImageInspectWithPlatformAndRaw_Call) RunAndReturn(run func(ctx context.Context, imageID string, platform string) (image.InspectResponse, []byte, error)) *MockClient_ImageInspectWithPlatformAndRaw_Call {
+	_c.Call.Return(run)
+	return _c
+}
+
 // ImageLoad provides a mock function for the type MockClient
 func (_mock *MockClient) ImageLoad(ctx context.Context, input io.Reader, quiet bool) (image.LoadResponse, error) {
 	ret := _mock.Called(ctx, input, quiet)

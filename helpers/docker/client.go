@@ -18,6 +18,7 @@ type Client interface {
 	ServerVersion(context.Context) (types.Version, error)
 
 	ImageInspectWithRaw(ctx context.Context, imageID string) (image.InspectResponse, []byte, error)
+	ImageInspectWithPlatformAndRaw(ctx context.Context, imageID string, platform string) (image.InspectResponse, []byte, error)
 
 	ImagePullBlocking(ctx context.Context, ref string, options image.PullOptions) error
 	ImageImportBlocking(

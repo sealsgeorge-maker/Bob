@@ -400,7 +400,7 @@ func TestDockerWithDockerConfigAlwaysAndIfNotPresentAndWithServiceImagePullPolic
 
 	c, e := createExecutorForTestDockerConfiguration(t, dockerConfig, cce)
 
-	c.On("ImageInspectWithRaw", mock.Anything, "alpine:latest").
+	c.On("ImageInspectWithPlatformAndRaw", mock.Anything, "alpine:latest", mock.AnythingOfType("string")).
 		Return(image.InspectResponse{ID: "123"}, []byte{}, nil).Once()
 	c.On("NetworkList", mock.Anything, mock.Anything).
 		Return([]network.Summary{}, nil).Once()
@@ -1028,7 +1028,7 @@ func TestCreateService(t *testing.T) {
 
 	const freshID = "fresh-service-container-id"
 
-	c.On("ImageInspectWithRaw", mock.Anything, "alpine:latest").
+	c.On("ImageInspectWithPlatformAndRaw", mock.Anything, "alpine:latest", mock.AnythingOfType("string")).
 		Return(image.InspectResponse{ID: "some-image-id"}, []byte{}, nil).Twice()
 	c.On("ImagePullBlocking", mock.Anything, "alpine:latest", mock.Anything).
 		Return(nil).Once()

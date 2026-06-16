@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/containerd/errdefs"
+	"github.com/containerd/platforms"
 	"github.com/docker/docker/api/types"
 	"github.com/docker/docker/api/types/container"
 	"github.com/docker/docker/api/types/image"
@@ -110,6 +111,29 @@ func (c *officialDockerClient) ImageInspectWithRaw(
 	inspectOpts := client.ImageInspectWithRawResponse(raw)
 	image, err := c.client.ImageInspect(ctx, imageID, inspectOpts)
 	return image, raw.Bytes(), wrapError("ImageInspectWithRaw", err, started)
+}
+
+func (c *officialDockerClient) ImageInspectWithPlatformAndRaw(
+	ctx context.Context,
+	imageID string,
+	platform string,
+) (image.InspectResponse, []byte, error) {
+	started := time.Now()
+	raw := &bytes.Buffer{}
+	opts := []client.ImageInspectOption{client.ImageInspectWithRawResponse(raw)}
+	if platform != "" {
+		p, err := platforms.Parse(platform)
+		if err != nil {
+			return image.InspectResponse{}, nil, wrapError("ImageInspectWithPlatformAndRaw", err, started)
+		}
+		opts = append(opts, client.ImageInspectWithPlatform(&v1.Platform{
+			OS:           p.OS,
+			Architecture: p.Architecture,
+			Variant:      p.Variant,
+		}))
+	}
+	img, err := c.client.ImageInspect(ctx, imageID, opts...)
+	return img, raw.Bytes(), wrapError("ImageInspectWithPlatformAndRaw", err, started)
 }
 
 func (c *officialDockerClient) ContainerList(

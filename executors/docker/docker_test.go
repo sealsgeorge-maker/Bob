@@ -710,7 +710,7 @@ func TestCreateDependencies(t *testing.T) {
 				return assert.Equal(t, []string{"/volume", "/builds"}, conf.Binds)
 			})
 
-			c.On("ImageInspectWithRaw", mock.Anything, "alpine:latest").
+			c.On("ImageInspectWithPlatformAndRaw", mock.Anything, "alpine:latest", mock.AnythingOfType("string")).
 				Return(image.InspectResponse{}, nil, nil).
 				Once()
 			c.On("NetworkList", mock.Anything, mock.Anything).
@@ -814,7 +814,7 @@ func prepareTestDockerConfiguration(
 ) (*dockerConfigurationTestFakeDockerClient, *executor) {
 	c, e := createExecutorForTestDockerConfiguration(t, dockerConfig, cce)
 
-	c.On("ImageInspectWithRaw", mock.Anything, expectedInspectImage).
+	c.On("ImageInspectWithPlatformAndRaw", mock.Anything, expectedInspectImage, mock.AnythingOfType("string")).
 		Return(image.InspectResponse{ID: "123"}, []byte{}, nil).Twice()
 	c.On("ImagePullBlocking", mock.Anything, expectedPullImage, mock.Anything).
 		Return(nil).Once()
@@ -2616,7 +2616,7 @@ func TestDockerImageWithUser(t *testing.T) {
 			}
 
 			c, e := createExecutorForTestDockerConfiguration(t, dockerConfig, cce)
-			c.On("ImageInspectWithRaw", mock.Anything, mock.Anything).
+			c.On("ImageInspectWithPlatformAndRaw", mock.Anything, mock.Anything, mock.AnythingOfType("string")).
 				Return(image.InspectResponse{ID: "123"}, []byte{}, nil).Maybe()
 			c.On("ImagePullBlocking", mock.Anything, mock.Anything, mock.Anything).
 				Return(nil).Maybe()
