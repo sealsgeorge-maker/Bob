@@ -129,7 +129,7 @@ func (s *executor) buildSuspendPVC(name string, storageQty resource.Quantity) *a
 			},
 		},
 		Spec: api.PersistentVolumeClaimSpec{
-			AccessModes: []api.PersistentVolumeAccessMode{api.ReadWriteOnce},
+			AccessModes: []api.PersistentVolumeAccessMode{api.ReadWriteOncePod},
 			Resources: api.VolumeResourceRequirements{
 				Requests: api.ResourceList{
 					api.ResourceStorage: storageQty,

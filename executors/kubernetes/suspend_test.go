@@ -117,7 +117,7 @@ func TestEnsureSuspendRootfsPVC_Creates(t *testing.T) {
 
 	assert.True(t, strings.HasPrefix(pvc.Name, "gl-runner-env-"), "PVC name should have prefix gl-runner-env-")
 	require.Len(t, pvc.Spec.AccessModes, 1)
-	assert.Equal(t, "ReadWriteOnce", string(pvc.Spec.AccessModes[0]))
+	assert.Equal(t, "ReadWriteOncePod", string(pvc.Spec.AccessModes[0]))
 	assert.Equal(t, "42", pvc.Labels[overlayJobIDLabel])
 	assert.Nil(t, pvc.Spec.StorageClassName, "StorageClassName should be nil when not configured")
 	assert.Empty(t, pvc.OwnerReferences, "PVC must have no owner references so it survives pod deletion")
