@@ -715,6 +715,39 @@ func TestPrepare_NamespacePerJobWithSuspend_ReturnsError(t *testing.T) {
 	assert.Contains(t, err.Error(), "namespace_per_job")
 }
 
+func TestPrepare_LegacyExecutionStrategyWithSuspend_ReturnsError(t *testing.T) {
+	cfg := &common.KubernetesConfig{
+		Image: "test-image",
+	}
+	e, logger := newSuspendablePrepareExecutor(t, cfg)
+
+	build := &common.Build{
+		Job: spec.Job{
+			ID: 42,
+			Variables: spec.Variables{
+				{Key: featureflags.SuspendableEnvironments, Value: "true"},
+				{Key: featureflags.UseLegacyKubernetesExecutionStrategy, Value: "true"},
+			},
+			SuspendOptions: spec.SuspendOptions{SuspendOnSuccess: true},
+		},
+		Runner: &common.RunnerConfig{
+			RunnerSettings: common.RunnerSettings{
+				Kubernetes: cfg,
+			},
+		},
+	}
+
+	err := e.Prepare(common.ExecutorPrepareOptions{
+		Context:     t.Context(),
+		Config:      build.Runner,
+		Build:       build,
+		BuildLogger: logger,
+	})
+
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "FF_USE_LEGACY_KUBERNETES_EXECUTION_STRATEGY")
+}
+
 func TestPrepareConnections_InitializesKubeClient(t *testing.T) {
 	cfg := &common.KubernetesConfig{
 		Image: "test-image",

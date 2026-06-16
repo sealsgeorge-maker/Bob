@@ -406,6 +406,14 @@ func (s *executor) prepareInfrastructure(ctx context.Context) error {
 				"the per-job namespace is deleted on Cleanup() which destroys the suspend PVCs")
 	}
 
+	if s.Build.IsFeatureFlagOn(featureflags.UseLegacyKubernetesExecutionStrategy) && s.isSuspendableJob() {
+		return errors.New(
+			"suspend/resume requires the attach execution strategy and cannot run with " +
+				"FF_USE_LEGACY_KUBERNETES_EXECUTION_STRATEGY enabled: the overlay build " +
+				"container relies on attach, and the suspend volumes are not added in the " +
+				"legacy code path. Disable that feature flag to use suspendable environments")
+	}
+
 	var err error
 	s.helperImageInfo, err = s.prepareHelperImage()
 	if err != nil {
