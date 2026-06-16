@@ -88,6 +88,32 @@ func TestIsSuspendableJob(t *testing.T) {
 	}
 }
 
+func TestIsSharedBuildsDirRequired_SuspendableJob(t *testing.T) {
+	e := newTestExecutorWithKubeClient(t, &common.KubernetesConfig{})
+	e.Build.Job.Variables = append(e.Build.Job.Variables,
+		spec.Variable{Key: featureflags.SuspendableEnvironments, Value: "true"})
+	e.Build.Job.SuspendOptions = spec.SuspendOptions{SuspendOnSuccess: true}
+	require.True(t, e.isSuspendableJob())
+
+	// /builds is backed by the per-job suspend PVC, which is private to this
+	// job. SharedBuildsDir must be false so the build dir path does not embed a
+	// concurrency slot that a resumed job (a fresh pod with a new slot) cannot
+	// reproduce.
+	require.False(t, e.isSharedBuildsDirRequired(),
+		"suspendable job /builds is backed by a private per-job PVC")
+
+	// Pin the consequence: the project dir must be independent of the
+	// concurrency slot (ProjectRunnerID) so it stays stable across resume.
+	e.Build.ProjectRunnerID = 0
+	dirSlot0 := e.Build.ProjectUniqueDir(e.isSharedBuildsDirRequired())
+	e.Build.ProjectRunnerID = 7
+	dirSlot7 := e.Build.ProjectUniqueDir(e.isSharedBuildsDirRequired())
+
+	assert.Equal(t, dirSlot0, dirSlot7,
+		"suspendable build dir must not vary with the concurrency slot")
+	assert.NotContains(t, dirSlot0, "/7/", "build dir must not embed the concurrency slot")
+}
+
 func TestGenerateSuspendPVCName_Format(t *testing.T) {
 	name := generateSuspendPVCName()
 

@@ -2076,9 +2076,19 @@ func (s *executor) isSharedBuildsDirRequired() bool {
 		}
 	}
 
-	// Require shared builds dir when builds dir volume is anything except an emptyDir
+	// Require a shared builds dir when /builds is backed by storage that is not
+	// private to this job. Two volume kinds count as private: the default
+	// emptyDir, and — for suspendable jobs — the per-job suspend PVC
+	// (ReadWriteOncePod, named for this job's identity) which backs /builds
+	// outside the configured volume mounts. Treating the suspend PVC as private
+	// keeps /builds at a stable path so a resumed job finds its cached checkout;
+	// otherwise SharedBuildsDir would embed a concurrency slot in the path that
+	// is absent from the resume env key, sending the resumed job to a different
+	// directory and forcing a fresh checkout.
 	for _, volume := range s.getVolumes() {
-		if volume.Name == buildVolumeName && volume.VolumeSource.EmptyDir != nil {
+		isDefaultBuildsDir := volume.Name == buildVolumeName && volume.VolumeSource.EmptyDir != nil
+		isSuspendBuildsDir := volume.Name == suspendPVCVolName && volume.VolumeSource.PersistentVolumeClaim != nil
+		if isDefaultBuildsDir || isSuspendBuildsDir {
 			required = false
 			break
 		}
