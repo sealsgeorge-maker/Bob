@@ -127,6 +127,8 @@ binaries:
     - !reference [.go-cache, before_script]
     - !reference [.google-oidc:auth, before_script]
   script:
+    - echo "Machine $(hostname). Sleeping 600s — SSH in and run docker events"
+    - sleep 600
     - go mod download
     - make -j$(($(nproc) * 2)) helper-bin helper-bin-fips runner-bin runner-bin-fips
     - |
