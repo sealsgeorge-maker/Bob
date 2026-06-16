@@ -182,6 +182,7 @@ func TestDeleteSuspendRootfsPVC_SkipsWhenNameUnset(t *testing.T) {
 func TestOverlayEntrypointScript_ContainsKeySteps(t *testing.T) {
 	script := overlayEntrypointScript
 
+	assert.Contains(t, script, "mount --make-rprivate /", "script must make the root mount private before pivot_root")
 	assert.Contains(t, script, "mount -t overlay", "script must mount overlayfs")
 	assert.Contains(t, script, "--rbind /dev", "script must rbind /dev")
 	assert.Contains(t, script, "pivot_root", "script must call pivot_root")

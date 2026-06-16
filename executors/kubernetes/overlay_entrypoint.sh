@@ -1,6 +1,12 @@
 #!/bin/sh
 set -eu
 
+# 0. Make the root mount tree private. pivot_root(2) returns EINVAL if the
+# new root's parent mount has shared (MS_SHARED) propagation, which the
+# container runtime (containerd/CRI-O) does not guarantee against. Recursively
+# switching to private propagation prevents that failure. See pivot_root(2).
+mount --make-rprivate /
+
 # 1. Create overlay directory tree
 mkdir -p /persist/upper /persist/work /persist/merged
 
