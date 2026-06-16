@@ -1012,3 +1012,149 @@ func TestResume_NilConfigurationOverwrites_ReturnsError(t *testing.T) {
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "executor not initialized")
 }
+
+// --- service suspend helpers ---
+
+func TestServiceSuspendSubPath(t *testing.T) {
+	assert.Equal(t, "services/redis", serviceSuspendSubPath("redis"))
+	assert.Equal(t, "services/svc-0", serviceSuspendSubPath("svc-0"))
+}
+
+func TestSuspendServiceDataMount(t *testing.T) {
+	m := suspendServiceDataMount("redis", "/data")
+
+	assert.Equal(t, suspendPVCVolName, m.Name, "must reuse existing PVC volume, not declare a new one")
+	assert.Equal(t, "/data", m.MountPath)
+	assert.Equal(t, "services/redis", m.SubPath)
+	assert.Empty(t, m.SubPathExpr, "SubPath and SubPathExpr are mutually exclusive; SubPathExpr must be empty")
+}
+
+func TestSuspendServiceDataMount_IsolatesServices(t *testing.T) {
+	redis := suspendServiceDataMount("redis", "/data")
+	pg := suspendServiceDataMount("postgres", "/var/lib/postgresql/data")
+
+	assert.NotEqual(t, redis.SubPath, pg.SubPath, "different services must use different subpaths")
+	assert.Equal(t, redis.Name, pg.Name, "both reuse the same PVC volume")
+}
+
+// --- preparePodServices wiring ---
+
+func newSuspendableExecutorWithServices(t *testing.T, services []common.Service) *executor {
+	t.Helper()
+	cfg := &common.KubernetesConfig{
+		Image:    "test-image",
+		Services: services,
+	}
+	e := newTestExecutorWithKubeClient(t, cfg)
+	e.Build.Job.SuspendOptions = spec.SuspendOptions{SuspendOnSuccess: true}
+	e.Build.Job.Variables = append(e.Build.Job.Variables,
+		spec.Variable{Key: featureflags.SuspendableEnvironments, Value: "true"},
+	)
+	e.suspendRootfsPVCName = "gl-runner-env-test"
+
+	// populate options + suspendServiceDataPaths mirroring prepareOptions logic
+	e.suspendServiceDataPaths = make(map[string]string)
+	e.options = &kubernetesOptions{Services: make(map[string]*spec.Image)}
+	usedAliases := map[string]struct{}{}
+	idx := 0
+	for i := range services {
+		img := services[i].ToImageDefinition()
+		var name string
+		idx, name = e.getServiceDefinition(&img, usedAliases, idx)
+		imgCopy := img
+		e.options.Services[name] = &imgCopy
+		if services[i].SuspendDataPath != "" {
+			e.suspendServiceDataPaths[name] = services[i].SuspendDataPath
+		}
+	}
+
+	// buildContainer calls pullManager — mock it for every service name
+	mockPM := pull.NewMockManager(t)
+	for name := range e.options.Services {
+		mockPM.On("GetPullPolicyFor", name).Return(api.PullAlways, nil).Maybe()
+	}
+	e.pullManager = mockPM
+	return e
+}
+
+func TestPreparePodServices_SuspendableJob_AddsDataMount(t *testing.T) {
+	e := newSuspendableExecutorWithServices(t, []common.Service{
+		{Name: "redis:7", SuspendDataPath: "/data"},
+	})
+
+	containers, err := e.preparePodServices()
+	require.NoError(t, err)
+	require.Len(t, containers, 1)
+
+	var found *api.VolumeMount
+	for i, m := range containers[0].VolumeMounts {
+		if m.MountPath == "/data" {
+			found = &containers[0].VolumeMounts[i]
+			break
+		}
+	}
+	require.NotNil(t, found, "expected a VolumeMount at /data")
+	assert.Equal(t, suspendPVCVolName, found.Name)
+	assert.Equal(t, "services/svc-0", found.SubPath, "canonical name for redis:7 (no alias) is svc-0")
+	assert.Empty(t, found.SubPathExpr)
+}
+
+func TestPreparePodServices_NonSuspendableJob_NoDataMount(t *testing.T) {
+	cfg := &common.KubernetesConfig{
+		Image:    "test-image",
+		Services: []common.Service{{Name: "redis:7", SuspendDataPath: "/data"}},
+	}
+	e := newTestExecutorWithKubeClient(t, cfg)
+	// FF off — not suspendable
+	e.suspendServiceDataPaths = map[string]string{"redis": "/data"}
+	e.options = &kubernetesOptions{Services: make(map[string]*spec.Image)}
+	img := cfg.Services[0].ToImageDefinition()
+	imgCopy := img
+	e.options.Services["redis"] = &imgCopy
+	mockPM := pull.NewMockManager(t)
+	mockPM.On("GetPullPolicyFor", "redis").Return(api.PullAlways, nil).Maybe()
+	e.pullManager = mockPM
+
+	containers, err := e.preparePodServices()
+	require.NoError(t, err)
+	require.Len(t, containers, 1)
+
+	for _, m := range containers[0].VolumeMounts {
+		assert.NotEqual(t, "/data", m.MountPath, "non-suspendable job must not add service data mounts")
+	}
+}
+
+func TestPreparePodServices_EmptySuspendDataPath_NoMount(t *testing.T) {
+	e := newSuspendableExecutorWithServices(t, []common.Service{
+		{Name: "redis:7", SuspendDataPath: ""},
+	})
+
+	containers, err := e.preparePodServices()
+	require.NoError(t, err)
+	require.Len(t, containers, 1)
+
+	for _, m := range containers[0].VolumeMounts {
+		assert.NotEqual(t, suspendPVCVolName, m.Name, "empty SuspendDataPath must not add a suspend mount")
+	}
+}
+
+func TestPreparePodServices_BuildsPathCollision_NoMount(t *testing.T) {
+	// SuspendDataPath == suspendBuildsVolumeMount (/builds) must be silently skipped
+	// to avoid a duplicate MountPath that fails pod creation.
+	e := newSuspendableExecutorWithServices(t, []common.Service{
+		{Name: "redis:7", SuspendDataPath: suspendBuildsVolumeMount},
+	})
+	e.suspendServiceDataPaths["redis"] = suspendBuildsVolumeMount
+
+	containers, err := e.preparePodServices()
+	require.NoError(t, err)
+	require.Len(t, containers, 1)
+
+	suspendMounts := 0
+	for _, m := range containers[0].VolumeMounts {
+		if m.Name == suspendPVCVolName && m.MountPath == suspendBuildsVolumeMount {
+			suspendMounts++
+		}
+	}
+	assert.LessOrEqual(t, suspendMounts, 1, "/builds must not appear twice as a suspend mount")
+}

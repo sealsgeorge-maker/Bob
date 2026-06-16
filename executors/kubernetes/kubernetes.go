@@ -329,9 +329,10 @@ type executor struct {
 
 	podEventState *podEventState
 
-	suspendRootfsPVCName string
-	suspended            bool
-	isResume             bool
+	suspendRootfsPVCName    string
+	suspended               bool
+	isResume                bool
+	suspendServiceDataPaths map[string]string // canonical service name → SuspendDataPath from runner config
 }
 
 type podEventState struct {
@@ -2431,15 +2432,23 @@ func (s *executor) preparePodServices() ([]api.Container, error) {
 			s.Config.Kubernetes.ServiceContainerSecurityContext,
 		)
 
+		var additionalMounts []api.VolumeMount
+		if s.isSuspendableJob() {
+			if dataPath := s.suspendServiceDataPaths[name]; dataPath != "" && dataPath != suspendBuildsVolumeMount {
+				additionalMounts = []api.VolumeMount{suspendServiceDataMount(name, dataPath)}
+			}
+		}
+
 		var err error
 		podServices[i], err = s.buildContainer(containerBuildOpts{
-			name:               name,
-			image:              service.Name,
-			imageDefinition:    *service,
-			isServiceContainer: true,
-			requests:           s.configurationOverwrites.getServiceResourceRequests(name),
-			limits:             s.configurationOverwrites.getServiceResourceLimits(name),
-			securityContext:    securityContext,
+			name:                   name,
+			image:                  service.Name,
+			imageDefinition:        *service,
+			isServiceContainer:     true,
+			requests:               s.configurationOverwrites.getServiceResourceRequests(name),
+			limits:                 s.configurationOverwrites.getServiceResourceLimits(name),
+			securityContext:        securityContext,
+			additionalVolumeMounts: additionalMounts,
 		})
 		if err != nil {
 			return nil, err
@@ -3406,6 +3415,7 @@ func (s *executor) prepareOptions(build *common.Build) {
 		Image:    build.Image,
 		Services: make(map[string]*spec.Image),
 	}
+	s.suspendServiceDataPaths = make(map[string]string)
 
 	for _, svc := range s.Config.Kubernetes.GetExpandedServices(s.Build.GetAllVariables()) {
 		if svc.Name == "" {
@@ -3415,6 +3425,9 @@ func (s *executor) prepareOptions(build *common.Build) {
 		serviceName, service := "", svc.ToImageDefinition()
 		index, serviceName = s.getServiceDefinition(&service, usedAliases, index)
 		s.options.Services[serviceName] = &service
+		if svc.SuspendDataPath != "" {
+			s.suspendServiceDataPaths[serviceName] = svc.SuspendDataPath
+		}
 	}
 
 	for _, service := range build.Services {

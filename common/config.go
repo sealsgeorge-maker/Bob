@@ -1359,7 +1359,8 @@ type Service struct {
 	Alias       string   `toml:"alias,omitempty" long:"alias" description:"Space or comma-separated aliases of the service."`
 	Command     []string `toml:"command" json:",omitempty" long:"command" description:"Command or script that should be used as the container’s command. Syntax is similar to https://docs.docker.com/engine/reference/builder/#cmd"`
 	Entrypoint  []string `toml:"entrypoint" json:",omitempty" long:"entrypoint" description:"Command or script that should be executed as the container’s entrypoint. syntax is similar to https://docs.docker.com/engine/reference/builder/#entrypoint"`
-	Environment []string `toml:"environment,omitempty" json:"environment,omitempty" long:"env" description:"Custom environment variables injected to service environment"`
+	Environment     []string `toml:"environment,omitempty" json:"environment,omitempty" long:"env" description:"Custom environment variables injected to service environment"`
+	SuspendDataPath string   `toml:"suspend_data_path,omitempty" json:"suspend_data_path,omitempty" long:"suspend-data-path" description:"Path inside the service container where persistent data is written (e.g. /data for Redis). When set on a suspendable Kubernetes job, this path is mounted from the suspend PVC so the service data survives suspend and resume cycles."`
 }
 
 func (s *Service) Aliases() []string { return strings.Fields(strings.ReplaceAll(s.Alias, ",", " ")) }

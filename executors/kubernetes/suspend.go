@@ -10,6 +10,7 @@ import (
 
 	"github.com/google/uuid"
 	api "k8s.io/api/core/v1"
+	"k8s.io/client-go/kubernetes"
 	kubeerrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -106,7 +107,9 @@ func (s *executor) ensureSuspendPVC(ctx context.Context, nameGen func() string, 
 	name := nameGen()
 	pvc := s.buildSuspendPVC(name, qty)
 
-	_, err = s.kubeClient.CoreV1().PersistentVolumeClaims(s.configurationOverwrites.namespace).
+	var kubeClient kubernetes.Interface = s.kubeClient
+	// kubeAPI: persistentvolumeclaims, create, FF_SUSPENDABLE_ENVIRONMENTS=true
+	_, err = kubeClient.CoreV1().PersistentVolumeClaims(s.configurationOverwrites.namespace).
 		Create(ctx, pvc, metav1.CreateOptions{})
 	if err != nil {
 		return fmt.Errorf("create %s suspend PVC %q: %w", label, name, err)
@@ -149,7 +152,9 @@ func (s *executor) deleteSuspendRootfsPVC(ctx context.Context) {
 	if s.kubeClient == nil || s.configurationOverwrites == nil {
 		return
 	}
-	err := s.kubeClient.CoreV1().PersistentVolumeClaims(s.configurationOverwrites.namespace).
+	var kubeClient kubernetes.Interface = s.kubeClient
+	// kubeAPI: persistentvolumeclaims, delete, FF_SUSPENDABLE_ENVIRONMENTS=true
+	err := kubeClient.CoreV1().PersistentVolumeClaims(s.configurationOverwrites.namespace).
 		Delete(ctx, s.suspendRootfsPVCName, metav1.DeleteOptions{})
 	if err != nil && !kubeerrors.IsNotFound(err) {
 		s.BuildLogger.Warningln(fmt.Sprintf("failed to delete rootfs suspend PVC %q: %v", s.suspendRootfsPVCName, err))
@@ -179,7 +184,9 @@ func (s *executor) createOverlayConfigMap(ctx context.Context) error {
 		},
 	}
 
-	_, err := s.kubeClient.CoreV1().ConfigMaps(s.configurationOverwrites.namespace).
+	var kubeClient kubernetes.Interface = s.kubeClient
+	// kubeAPI: configmaps, create, FF_SUSPENDABLE_ENVIRONMENTS=true
+	_, err := kubeClient.CoreV1().ConfigMaps(s.configurationOverwrites.namespace).
 		Create(ctx, cm, metav1.CreateOptions{})
 	if err != nil {
 		return fmt.Errorf("create overlay ConfigMap %q: %w", cm.Name, err)
@@ -193,7 +200,9 @@ func (s *executor) deleteOverlayConfigMap(ctx context.Context) {
 		return
 	}
 	name := s.overlayConfigMapName()
-	err := s.kubeClient.CoreV1().ConfigMaps(s.configurationOverwrites.namespace).
+	var kubeClient kubernetes.Interface = s.kubeClient
+	// kubeAPI: configmaps, delete, FF_SUSPENDABLE_ENVIRONMENTS=true
+	err := kubeClient.CoreV1().ConfigMaps(s.configurationOverwrites.namespace).
 		Delete(ctx, name, metav1.DeleteOptions{})
 	if err != nil && !kubeerrors.IsNotFound(err) {
 		s.BuildLogger.Warningln(fmt.Sprintf("failed to delete overlay ConfigMap %q: %v", name, err))
@@ -338,4 +347,25 @@ func (s *executor) prepareResume(options common.ExecutorPrepareOptions) error {
 	}
 
 	return s.Resume(options.Context, envKey.Fields)
+}
+
+// serviceSuspendSubPath returns the PVC subPath for a named service container.
+// Each service gets its own subdirectory so multiple services on the same PVC
+// don't interfere. The caller is responsible for passing the sanitized
+// canonical container name (the key from s.options.Services), which is always
+// a DNS-1123 label or "svcN" — both subPath-safe.
+func serviceSuspendSubPath(serviceName string) string {
+	return "services/" + serviceName
+}
+
+// suspendServiceDataMount returns a VolumeMount that persists a service
+// container's data directory across suspend/resume cycles. It reuses the
+// existing suspendPVCVolName volume (already declared by suspendVolumes when
+// isSuspendableJob is true) — no new volume is required.
+func suspendServiceDataMount(serviceName, dataPath string) api.VolumeMount {
+	return api.VolumeMount{
+		Name:      suspendPVCVolName,
+		MountPath: dataPath,
+		SubPath:   serviceSuspendSubPath(serviceName),
+	}
 }
