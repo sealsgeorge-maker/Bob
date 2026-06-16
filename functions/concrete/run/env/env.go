@@ -155,6 +155,14 @@ func (e *Env) Command(ctx context.Context, name string, env map[string]string, a
 	cmd.Stdout = e.Stdout
 	cmd.Stderr = e.Stderr
 
+	// On Windows, when GracefulExitDelay (WaitDelay) is zero, exec.Cmd.Wait()
+	// will not force-kill the process after context cancellation — it sends
+	// CTRL_BREAK_EVENT but then returns without killing, leaving Wait() blocked
+	// in WaitForSingleObject indefinitely. watchAndKill starts a goroutine that
+	// explicitly kills the process when the context is done in that case.
+	stop := watchAndKill(ctx, cmd, e.GracefulExitDelay)
+	defer stop()
+
 	return normalizeExitError(cmd.Run(), cmd.ProcessState)
 }
 
