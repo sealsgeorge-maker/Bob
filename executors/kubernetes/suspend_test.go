@@ -1464,6 +1464,9 @@ func newSuspendableExecutorWithServices(t *testing.T, services []common.Service)
 		Services: services,
 	}
 	e := newTestExecutorWithKubeClient(t, cfg)
+	// Mirror production so RootDir() resolves to /builds; the builds-collision
+	// skip in preparePodServices compares the service data path against RootDir().
+	e.DefaultBuildsDir = "/builds"
 	e.Build.Job.SuspendOptions = spec.SuspendOptions{SuspendOnSuccess: true}
 	e.Build.Job.Variables = append(e.Build.Job.Variables,
 		spec.Variable{Key: featureflags.SuspendableEnvironments, Value: "true"},
