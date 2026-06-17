@@ -213,7 +213,16 @@ func TestOverlayEntrypointScript_ContainsKeySteps(t *testing.T) {
 	assert.Contains(t, script, "--rbind /dev", "script must rbind /dev")
 	assert.Contains(t, script, "pivot_root", "script must call pivot_root")
 	assert.Contains(t, script, `exec "$@"`, "script must exec the given command")
-	assert.Contains(t, script, "/builds", "script must bind-mount /builds")
+
+	// Paths come from the runner via env vars so custom builds_dir,
+	// scripts_base_dir, and logs_base_dir are honored.
+	assert.Contains(t, script, "SUSPEND_BUILDS_DIR", "script must read the builds dir from the env var")
+	assert.Contains(t, script, "SUSPEND_SCRIPTS_DIR", "script must read the scripts dir from the env var")
+	assert.Contains(t, script, "SUSPEND_LOGS_DIR", "script must read the logs dir from the env var")
+
+	// The legacy hardcoded glob is replaced by exact env-var paths to avoid
+	// breaking custom base dirs and to remove the accidental-match risk.
+	assert.NotContains(t, script, "for d in /scripts-* /logs-*", "script must not use the legacy scripts/logs glob")
 }
 
 func TestCreateOverlayConfigMap(t *testing.T) {
@@ -956,6 +965,9 @@ func newContainerTestExecutor(t *testing.T, imageName string, ffSuspendable bool
 			Build:      &common.Build{Job: job, Runner: &cfg},
 			Config:     cfg,
 			BuildShell: &common.ShellConfiguration{DockerCommand: []string{"bash"}},
+			// Mirror production: RootDir() falls back to DefaultBuildsDir when
+			// Config.BuildsDir is unset (set in executorOptions, kubernetes.go).
+			ExecutorOptions: executors.ExecutorOptions{DefaultBuildsDir: "/builds"},
 		},
 		options: &kubernetesOptions{
 			Image:    spec.Image{Name: imageName},
@@ -1018,6 +1030,69 @@ func TestCreateBuildAndHelperContainers_SuspendableJob_BuildContainerHasSuspendM
 		helperMountPaths[i] = m.MountPath
 	}
 	assert.Contains(t, helperMountPaths, suspendBuildsVolumeMount)
+}
+
+// suspendBuildsMount returns the suspend PVC builds-subPath mount from a
+// container, or false if absent.
+func suspendBuildsMount(t *testing.T, c api.Container) (api.VolumeMount, bool) {
+	t.Helper()
+	for _, m := range c.VolumeMounts {
+		if m.Name == suspendPVCVolName && m.SubPath == suspendBuildsSubPath {
+			return m, true
+		}
+	}
+	return api.VolumeMount{}, false
+}
+
+func TestCreateBuildAndHelperContainers_CustomBuildsDir_MountUsesRootDir(t *testing.T) {
+	e := newContainerTestExecutor(t, "test-image:latest", true)
+	e.Config.BuildsDir = "/mnt/builds"
+	e.suspendRootfsPVCName = "gl-runner-env-abc"
+
+	buildContainer, helperContainer, err := e.createBuildAndHelperContainers()
+	require.NoError(t, err)
+
+	buildMount, ok := suspendBuildsMount(t, buildContainer)
+	require.True(t, ok, "build container must have the suspend builds mount")
+	assert.Equal(t, "/mnt/builds", buildMount.MountPath, "build mount must track custom builds_dir")
+
+	helperMount, ok := suspendBuildsMount(t, helperContainer)
+	require.True(t, ok, "helper container must have the suspend builds mount")
+	assert.Equal(t, "/mnt/builds", helperMount.MountPath, "helper mount must track custom builds_dir")
+}
+
+func TestCreateBuildAndHelperContainers_DefaultBuildsDir_MountIsBuilds(t *testing.T) {
+	// No BuildsDir set: RootDir() falls back to DefaultBuildsDir ("/builds").
+	e := newContainerTestExecutor(t, "test-image:latest", true)
+
+	buildContainer, _, err := e.createBuildAndHelperContainers()
+	require.NoError(t, err)
+
+	buildMount, ok := suspendBuildsMount(t, buildContainer)
+	require.True(t, ok)
+	assert.Equal(t, suspendBuildsVolumeMount, buildMount.MountPath)
+}
+
+func TestCreateBuildAndHelperContainers_SuspendableJob_SetsSuspendPathEnvVars(t *testing.T) {
+	e := newContainerTestExecutor(t, "test-image:latest", true)
+	e.Config.BuildsDir = "/mnt/builds"
+	e.Config.Kubernetes.ScriptsBaseDir = "/custom-scripts"
+	e.Config.Kubernetes.LogsBaseDir = "/custom-logs"
+
+	buildContainer, _, err := e.createBuildAndHelperContainers()
+	require.NoError(t, err)
+
+	env := make(map[string]string, len(buildContainer.Env))
+	for _, ev := range buildContainer.Env {
+		env[ev.Name] = ev.Value
+	}
+
+	assert.Equal(t, "/mnt/builds", env["SUSPEND_BUILDS_DIR"])
+	assert.Equal(t, e.scriptsDir(), env["SUSPEND_SCRIPTS_DIR"])
+	assert.Equal(t, e.logsDir(), env["SUSPEND_LOGS_DIR"])
+	// scriptsDir/logsDir embed the custom base dir + project/job IDs.
+	assert.Contains(t, env["SUSPEND_SCRIPTS_DIR"], "/custom-scripts")
+	assert.Contains(t, env["SUSPEND_LOGS_DIR"], "/custom-logs")
 }
 
 func TestCreateBuildAndHelperContainers_BothFlags_EntrypointThreadedIntoArgs(t *testing.T) {

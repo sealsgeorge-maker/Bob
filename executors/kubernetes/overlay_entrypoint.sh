@@ -45,18 +45,18 @@ mount --bind /persist /persist/merged/persist
 # and the helper container (separate mount namespace) reads the emptyDir directly,
 # seeing nothing. Each path must be bind-rebound so both containers share the
 # same underlying storage.
-mkdir -p /persist/merged/builds
-mount --bind /builds /persist/merged/builds
+#
+# The runner passes the exact paths it resolved (honoring a custom builds_dir,
+# scripts_base_dir, and logs_base_dir) via env vars. The builds directory is the
+# PVC subPath mount and always exists; scripts/logs are kubelet-mounted emptyDirs.
+# Falling back to the legacy defaults keeps the script usable if the runner ever
+# omits a var. The [ -d ] guard is a defensive no-op in practice.
+builds_dir="${SUSPEND_BUILDS_DIR:-/builds}"
+mkdir -p "/persist/merged${builds_dir}"
+mount --bind "$builds_dir" "/persist/merged${builds_dir}"
 
-# Runner uses job-specific directories: /scripts-<projectId>-<jobId> and
-# /logs-<projectId>-<jobId>. These are emptyDir volumes mounted by the
-# kubelet before the container starts, so they always exist at entrypoint
-# time. Bind-rebind them into the overlay so that the helper container
-# (which runs in a separate mount namespace and reads the emptyDir directly)
-# and the build container (inside the pivot_root'd overlay) share the same
-# underlying storage. The [ -d ] guard is a defensive no-op in practice.
-for d in /scripts-* /logs-*; do
-  [ -d "$d" ] && mount --bind "$d" "/persist/merged$d"
+for d in "${SUSPEND_SCRIPTS_DIR:-}" "${SUSPEND_LOGS_DIR:-}"; do
+  [ -n "$d" ] && [ -d "$d" ] && mkdir -p "/persist/merged$d" && mount --bind "$d" "/persist/merged$d"
 done
 
 # 8. pivot_root into the overlay

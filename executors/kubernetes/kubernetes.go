@@ -2456,7 +2456,7 @@ func (s *executor) preparePodServices() ([]api.Container, error) {
 
 		var additionalMounts []api.VolumeMount
 		if s.isSuspendableJob() {
-			if dataPath := s.suspendServiceDataPaths[name]; dataPath != "" && dataPath != suspendBuildsVolumeMount {
+			if dataPath := s.suspendServiceDataPaths[name]; dataPath != "" && dataPath != s.RootDir() {
 				additionalMounts = []api.VolumeMount{suspendServiceDataMount(name, dataPath)}
 			}
 		}
@@ -2584,10 +2584,13 @@ func (s *executor) createBuildAndHelperContainers() (api.Container, api.Containe
 	if s.isSuspendableJob() {
 		buildContainerArgs = buildCmd
 		buildCmd = []string{"/bin/sh", overlayScriptPath}
+		// The builds directory mount tracks the configured builds_dir
+		// (RootDir()), not the hardcoded /builds, so a custom builds_dir
+		// persists across suspend/resume instead of silently losing data.
 		additionalBuildMounts = []api.VolumeMount{
 			{Name: suspendPVCVolName, MountPath: suspendPVCMountPath},
 			{Name: suspendCMVolName, MountPath: overlayScriptDir},
-			{Name: suspendPVCVolName, MountPath: suspendBuildsVolumeMount, SubPath: suspendBuildsSubPath},
+			{Name: suspendPVCVolName, MountPath: s.RootDir(), SubPath: suspendBuildsSubPath},
 		}
 
 		// When KubernetesHonorEntrypoint is also on, prepend the image's
@@ -2636,8 +2639,17 @@ func (s *executor) createBuildAndHelperContainers() (api.Container, api.Containe
 		// pivot_root → exec image_entrypoint runner_shell.
 		buildContainer.Command = buildCmd
 		buildContainer.Args = buildContainerArgs
+		// Pass the runner-resolved paths to the overlay entrypoint via env vars
+		// (the same mechanism as SUSPEND_IMAGE_TAG) so the script bind-rebinds the
+		// exact builds/scripts/logs directories — honoring custom builds_dir,
+		// scripts_base_dir, and logs_base_dir — instead of hardcoded paths/globs.
 		buildContainer.Env = append(buildContainer.Env,
-			buildVariables([]spec.Variable{{Key: "SUSPEND_IMAGE_TAG", Value: s.options.Image.Name}})...)
+			buildVariables([]spec.Variable{
+				{Key: "SUSPEND_IMAGE_TAG", Value: s.options.Image.Name},
+				{Key: "SUSPEND_BUILDS_DIR", Value: s.RootDir()},
+				{Key: "SUSPEND_SCRIPTS_DIR", Value: s.scriptsDir()},
+				{Key: "SUSPEND_LOGS_DIR", Value: s.logsDir()},
+			})...)
 	}
 
 	helperCmd, err := s.getContainerCommand(helperContainerName)
@@ -2653,7 +2665,7 @@ func (s *executor) createBuildAndHelperContainers() (api.Container, api.Containe
 	var additionalHelperMounts []api.VolumeMount
 	if s.isSuspendableJob() {
 		additionalHelperMounts = []api.VolumeMount{
-			{Name: suspendPVCVolName, MountPath: suspendBuildsVolumeMount, SubPath: suspendBuildsSubPath},
+			{Name: suspendPVCVolName, MountPath: s.RootDir(), SubPath: suspendBuildsSubPath},
 		}
 	}
 
