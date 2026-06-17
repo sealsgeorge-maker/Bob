@@ -108,6 +108,7 @@ func (s *executor) ensureSuspendPVC(ctx context.Context, nameGen func() string, 
 	pvc := s.buildSuspendPVC(name, qty)
 
 	var kubeClient kubernetes.Interface = s.kubeClient
+	//nolint:gocritic // kubeAPI annotation, not commented-out code
 	// kubeAPI: persistentvolumeclaims, create, FF_SUSPENDABLE_ENVIRONMENTS=true
 	_, err = kubeClient.CoreV1().PersistentVolumeClaims(s.configurationOverwrites.namespace).
 		Create(ctx, pvc, metav1.CreateOptions{})
@@ -153,6 +154,7 @@ func (s *executor) deleteSuspendRootfsPVC(ctx context.Context) {
 		return
 	}
 	var kubeClient kubernetes.Interface = s.kubeClient
+	//nolint:gocritic // kubeAPI annotation, not commented-out code
 	// kubeAPI: persistentvolumeclaims, delete, FF_SUSPENDABLE_ENVIRONMENTS=true
 	err := kubeClient.CoreV1().PersistentVolumeClaims(s.configurationOverwrites.namespace).
 		Delete(ctx, s.suspendRootfsPVCName, metav1.DeleteOptions{})
@@ -185,6 +187,7 @@ func (s *executor) createOverlayConfigMap(ctx context.Context) error {
 	}
 
 	var kubeClient kubernetes.Interface = s.kubeClient
+	//nolint:gocritic // kubeAPI annotation, not commented-out code
 	// kubeAPI: configmaps, create, FF_SUSPENDABLE_ENVIRONMENTS=true
 	_, err := kubeClient.CoreV1().ConfigMaps(s.configurationOverwrites.namespace).
 		Create(ctx, cm, metav1.CreateOptions{})
@@ -201,6 +204,7 @@ func (s *executor) deleteOverlayConfigMap(ctx context.Context) {
 	}
 	name := s.overlayConfigMapName()
 	var kubeClient kubernetes.Interface = s.kubeClient
+	//nolint:gocritic // kubeAPI annotation, not commented-out code
 	// kubeAPI: configmaps, delete, FF_SUSPENDABLE_ENVIRONMENTS=true
 	err := kubeClient.CoreV1().ConfigMaps(s.configurationOverwrites.namespace).
 		Delete(ctx, name, metav1.DeleteOptions{})
