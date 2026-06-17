@@ -6,6 +6,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/prometheus/client_golang/prometheus"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/metadata"
@@ -13,19 +14,47 @@ import (
 
 	"gitlab.com/gitlab-org/gitlab-runner/common"
 	"gitlab.com/gitlab-org/gitlab-runner/common/spec"
+	"gitlab.com/gitlab-org/gitlab-runner/helpers/circuitbreaker"
 	"gitlab.com/gitlab-org/gitlab-runner/helpers/featureflags"
 	"gitlab.com/gitlab-org/gitlab-runner/network"
 	"gitlab.com/gitlab-org/gitlab-runner/router/rpc"
 )
 
 var (
-	_ common.Network = (*Client)(nil)
+	_ common.Network       = (*Client)(nil)
+	_ prometheus.Collector = (*Client)(nil)
 )
 
 const (
 	requestIDMetadataKey = "x-request-id" // lowercase version of X-Request-ID
 	discoveryTTL         = time.Hour
+
+	// routerBreakerFailureThreshold is the number of consecutive Relay failures
+	// that trips the breaker. Below it, failures are treated as transient and
+	// the runner keeps polling Relay.
+	routerBreakerFailureThreshold = 3
+	// routerBreakerOpenTimeout is how long the breaker stays open before
+	// allowing a single trial request to check whether Relay has recovered.
+	routerBreakerOpenTimeout = 30 * time.Second
 )
+
+// isRelayFailure reports whether a GetJob gRPC status code indicates Relay is
+// unreachable and should count toward tripping the circuit breaker. It is
+// scoped to availability/transport failures, which the non-router path treats
+// as healthy ("keep polling").
+//
+// Server-side and request-level errors (Internal, Unknown, ResourceExhausted,
+// InvalidArgument, etc.) are not breaker failures: they fall through to the
+// default handling, which marks the runner unhealthy. Unimplemented is the
+// deliberate-disable path and is handled separately.
+func isRelayFailure(code codes.Code) bool {
+	switch code {
+	case codes.Unavailable, codes.DeadlineExceeded, codes.Canceled:
+		return true
+	default:
+		return false
+	}
+}
 
 type Delegate interface {
 	common.Network
@@ -37,6 +66,9 @@ type Client struct {
 	common.Network // delegate all the methods except RequestJob()
 	delegate       Delegate
 	factory        *ClientConnFactory
+	breaker        *circuitbreaker.Breaker
+	breakerState   prometheus.Gauge
+	breakerTrips   prometheus.Counter
 	mu             sync.Mutex
 	disco          *common.RouterDiscovery
 	discoExpiresAt time.Time
@@ -47,7 +79,27 @@ func NewClient(delegate Delegate, certDirectory, userAgent string) *Client {
 		Network:  delegate,
 		delegate: delegate,
 		factory:  NewClientConnFactory(certDirectory, userAgent),
+		breaker:  circuitbreaker.New(routerBreakerFailureThreshold, routerBreakerOpenTimeout),
+		breakerState: prometheus.NewGauge(prometheus.GaugeOpts{
+			Name: "gitlab_runner_job_router_circuit_breaker_state",
+			Help: "State of the Job Router circuit breaker (0 = closed, 1 = open, 2 = half-open).",
+		}),
+		breakerTrips: prometheus.NewCounter(prometheus.CounterOpts{
+			Name: "gitlab_runner_job_router_circuit_breaker_trips_total",
+			Help: "Total number of times the Job Router circuit breaker has tripped open.",
+		}),
 	}
+}
+
+func (c *Client) Describe(ch chan<- *prometheus.Desc) {
+	c.breakerState.Describe(ch)
+	c.breakerTrips.Describe(ch)
+}
+
+func (c *Client) Collect(ch chan<- prometheus.Metric) {
+	c.breakerState.Set(float64(c.breaker.State()))
+	c.breakerState.Collect(ch)
+	c.breakerTrips.Collect(ch)
 }
 
 func (c *Client) Shutdown() {
@@ -59,8 +111,21 @@ func (c *Client) RequestJob(ctx context.Context, config common.RunnerConfig, ses
 		return c.delegate.RequestJob(ctx, config, sessionInfo)
 	}
 
+	if !c.breaker.Allow() {
+		// Breaker open: skip Relay and serve directly from Rails until it recovers.
+		return c.delegate.RequestJob(ctx, config, sessionInfo)
+	}
+
 	client, disco := c.getClientOrNil(ctx, config)
 	if client == nil {
+		// A non-nil disco means we have a router URL but could not dial it, which
+		// is a Relay failure. A nil disco means no router is configured (e.g. the
+		// feature is disabled), which is not.
+		if disco != nil && c.breaker.RecordFailure() {
+			c.breakerTrips.Inc()
+			config.Log().WithField("job_router_url", disco.ServerURL).
+				Warn("Job router circuit breaker tripped on dial failure, falling back to direct job requests")
+		}
 		return c.delegate.RequestJob(ctx, config, sessionInfo)
 	}
 	defer client.Done()
@@ -84,31 +149,61 @@ func (c *Client) RequestJob(ctx context.Context, config common.RunnerConfig, ses
 		grpc.Header(&responseMD),
 	)
 	if err != nil {
-		switch status.Code(err) {
-		case codes.DeadlineExceeded, codes.Canceled, codes.Unavailable:
-			config.Log().WithError(err).Error("Error requesting a job")
-			return nil, true
-		case codes.Unimplemented:
-			config.Log().Info("Job router is disabled, falling back to direct job requests")
-			c.invalidateRouterDiscovery()
+		healthy, fallback := c.handleRouterError(err, disco, config)
+		if fallback {
 			return c.delegate.RequestJob(ctx, config, sessionInfo)
-		default:
-			config.Log().WithError(err).Error("Error requesting a job")
-			return nil, false
 		}
+		return nil, healthy
 	}
+
+	if c.breaker.RecordSuccess() {
+		config.Log().WithField("job_router_url", disco.ServerURL).
+			Info("Relay recovered, resuming job router")
+	}
+
+	return parseJobResponse(job, responseMD, disco, requestCorrelationID, config)
+}
+
+// handleRouterError updates the breaker for a failed GetJob and reports how the
+// caller should respond: fallback=true means serve the request from Rails,
+// otherwise return (nil, healthy).
+func (c *Client) handleRouterError(err error, disco *common.RouterDiscovery, config common.RunnerConfig) (healthy, fallback bool) {
+	switch code := status.Code(err); {
+	case code == codes.Unimplemented:
+		// Deliberate disable: re-discover immediately and fall back to Rails.
+		c.breaker.RecordSuccess()
+		c.invalidateRouterDiscovery()
+		config.Log().Info("Job router is disabled, falling back to direct job requests")
+		return false, true
+	case isRelayFailure(code):
+		if c.breaker.RecordFailure() {
+			c.breakerTrips.Inc()
+			config.Log().WithError(err).WithField("job_router_url", disco.ServerURL).
+				Warn("Job router circuit breaker tripped, falling back to direct job requests")
+			return false, true
+		}
+		// Below the trip threshold: treat as transient and keep polling Relay.
+		config.Log().WithError(err).Error("Error requesting a job")
+		return true, false
+	default:
+		config.Log().WithError(err).Error("Error requesting a job")
+		return false, false
+	}
+}
+
+// parseJobResponse decodes a successful GetJob response into a job. A response
+// with no payload means no job was available (healthy, keep polling).
+func parseJobResponse(job *rpc.GetJobResponse, responseMD metadata.MD, disco *common.RouterDiscovery, requestCorrelationID string, config common.RunnerConfig) (*spec.Job, bool) {
 	if len(job.JobResponse) == 0 {
 		return nil, true
 	}
 	var response spec.Job
-	err = json.Unmarshal(job.JobResponse, &response)
-	if err != nil {
+	if err := json.Unmarshal(job.JobResponse, &response); err != nil {
 		config.Log().WithError(err).Error("json.Unmarshal()")
 		return nil, false
 	}
 	response.TLSData = disco.TLSData
-	correlationIDs := responseMD[requestIDMetadataKey]
-	if len(correlationIDs) > 0 {
+	if correlationIDs := responseMD[requestIDMetadataKey]; len(correlationIDs) > 0 {
 		requestCorrelationID = correlationIDs[0]
 	}
 	response.JobRequestCorrelationID = requestCorrelationID
