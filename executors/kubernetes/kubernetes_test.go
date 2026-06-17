@@ -3071,6 +3071,7 @@ func TestPrepare(t *testing.T) {
 			e.options.Image.PullPolicies = nil
 			e.newPodWatcher = nil
 			e.podWatcher = nil
+			e.suspendServiceDataPaths = nil
 
 			if test.Expected.Config.IsProxyExec() {
 				test.Expected.helperImageInfo.Cmd = append(
