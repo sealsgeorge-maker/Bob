@@ -418,6 +418,10 @@ func (s *executor) prepareInfrastructure(ctx context.Context) error {
 		return err
 	}
 
+	if err := s.guardSuspendReservedMountPaths(); err != nil {
+		return err
+	}
+
 	var err error
 	s.helperImageInfo, err = s.prepareHelperImage()
 	if err != nil {

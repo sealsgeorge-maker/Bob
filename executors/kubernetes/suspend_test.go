@@ -766,6 +766,8 @@ func newSuspendGuardExecutor(t *testing.T, cfg *common.KubernetesConfig) *execut
 	t.Helper()
 
 	e := newTestExecutorWithKubeClient(t, cfg)
+	// Mirror production so RootDir() resolves to /builds when builds_dir is unset.
+	e.DefaultBuildsDir = "/builds"
 	e.Build.Job.Variables = append(e.Build.Job.Variables,
 		spec.Variable{Key: featureflags.SuspendableEnvironments, Value: "true"})
 	e.Build.Job.SuspendOptions = spec.SuspendOptions{SuspendOnSuccess: true}
@@ -863,6 +865,144 @@ func TestGuardSuspendSecurityContext_NonSuspendableJob_NoOp(t *testing.T) {
 
 	// run_as_non_root is irrelevant when the job is not suspendable.
 	require.NoError(t, e.guardSuspendSecurityContext())
+}
+
+func TestGuardSuspendReservedMountPaths_VolumeAtBuildsDir_ReturnsError(t *testing.T) {
+	cfg := &common.KubernetesConfig{
+		Volumes: common.KubernetesVolumes{
+			EmptyDirs: []common.KubernetesEmptyDir{
+				{Name: "scratch", MountPath: "/builds"},
+			},
+		},
+	}
+	e := newSuspendGuardExecutor(t, cfg)
+
+	err := e.guardSuspendReservedMountPaths()
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "/builds")
+	assert.Contains(t, err.Error(), "scratch")
+}
+
+func TestGuardSuspendReservedMountPaths_VolumeAtPersist_ReturnsError(t *testing.T) {
+	cfg := &common.KubernetesConfig{
+		Volumes: common.KubernetesVolumes{
+			HostPaths: []common.KubernetesHostPath{
+				{Name: "hp", MountPath: suspendPVCMountPath, HostPath: "/data"},
+			},
+		},
+	}
+	e := newSuspendGuardExecutor(t, cfg)
+
+	err := e.guardSuspendReservedMountPaths()
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), suspendPVCMountPath)
+}
+
+func TestGuardSuspendReservedMountPaths_VolumeAtOverlayScriptDir_ReturnsError(t *testing.T) {
+	cfg := &common.KubernetesConfig{
+		Volumes: common.KubernetesVolumes{
+			EmptyDirs: []common.KubernetesEmptyDir{
+				{Name: "init", MountPath: overlayScriptDir},
+			},
+		},
+	}
+	e := newSuspendGuardExecutor(t, cfg)
+
+	err := e.guardSuspendReservedMountPaths()
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), overlayScriptDir)
+}
+
+func TestGuardSuspendReservedMountPaths_VolumeAtCustomBuildsDir_ReturnsError(t *testing.T) {
+	// The reserved builds path tracks a custom builds_dir, not the /builds constant.
+	cfg := &common.KubernetesConfig{
+		Volumes: common.KubernetesVolumes{
+			EmptyDirs: []common.KubernetesEmptyDir{
+				{Name: "scratch", MountPath: "/mnt/builds"},
+			},
+		},
+	}
+	e := newSuspendGuardExecutor(t, cfg)
+	e.Config.BuildsDir = "/mnt/builds"
+
+	err := e.guardSuspendReservedMountPaths()
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "/mnt/builds")
+}
+
+func TestGuardSuspendReservedMountPaths_BuildsDirIsReservedPath_ReturnsError(t *testing.T) {
+	// Self-collision: builds_dir set to /persist would mount two volumes there.
+	e := newSuspendGuardExecutor(t, &common.KubernetesConfig{})
+	e.Config.BuildsDir = suspendPVCMountPath
+
+	err := e.guardSuspendReservedMountPaths()
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "builds_dir")
+}
+
+func TestGuardSuspendReservedMountPaths_NoCollision_OK(t *testing.T) {
+	cfg := &common.KubernetesConfig{
+		Volumes: common.KubernetesVolumes{
+			EmptyDirs: []common.KubernetesEmptyDir{
+				{Name: "scratch", MountPath: "/data"},
+			},
+		},
+	}
+	e := newSuspendGuardExecutor(t, cfg)
+
+	require.NoError(t, e.guardSuspendReservedMountPaths())
+}
+
+func TestGuardSuspendReservedMountPaths_NonSuspendableJob_NoOp(t *testing.T) {
+	e := newTestExecutorWithKubeClient(t, &common.KubernetesConfig{
+		Volumes: common.KubernetesVolumes{
+			EmptyDirs: []common.KubernetesEmptyDir{
+				{Name: "scratch", MountPath: "/builds"},
+			},
+		},
+	})
+	e.DefaultBuildsDir = "/builds"
+	require.False(t, e.isSuspendableJob())
+
+	require.NoError(t, e.guardSuspendReservedMountPaths())
+}
+
+func TestPrepare_SuspendVolumeCollidesWithBuildsDir_ReturnsError(t *testing.T) {
+	cfg := &common.KubernetesConfig{
+		Image: "test-image",
+		Volumes: common.KubernetesVolumes{
+			EmptyDirs: []common.KubernetesEmptyDir{
+				{Name: "scratch", MountPath: "/builds"},
+			},
+		},
+		BuildContainerSecurityContext: common.KubernetesContainerSecurityContext{
+			Privileged: boolPtr(true),
+		},
+	}
+	e, logger := newSuspendablePrepareExecutor(t, cfg)
+
+	build := &common.Build{
+		Job: spec.Job{
+			ID: 42,
+			Variables: spec.Variables{
+				{Key: featureflags.SuspendableEnvironments, Value: "true"},
+			},
+			SuspendOptions: spec.SuspendOptions{SuspendOnSuccess: true},
+		},
+		Runner: &common.RunnerConfig{
+			RunnerSettings: common.RunnerSettings{Kubernetes: cfg},
+		},
+	}
+
+	err := e.Prepare(common.ExecutorPrepareOptions{
+		Context:     t.Context(),
+		Config:      build.Runner,
+		Build:       build,
+		BuildLogger: logger,
+	})
+
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "/builds")
 }
 
 func TestPrepare_SuspendRunAsNonRoot_ReturnsError(t *testing.T) {

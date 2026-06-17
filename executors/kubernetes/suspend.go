@@ -113,6 +113,54 @@ func (s *executor) guardSuspendSecurityContext() error {
 	return nil
 }
 
+// guardSuspendReservedMountPaths rejects configurations where a mount path the
+// suspend overlay reserves is claimed by something else. The overlay mounts the
+// suspend PVC at /persist, the init-script ConfigMap at /runner-overlay-init,
+// and the PVC builds subPath at the builds dir (RootDir()). A user volume at any
+// of these — or a builds_dir set to one of the other two reserved paths —
+// produces a duplicate mount that Kubernetes rejects at pod creation with an
+// opaque error. Failing early with a precise message is clearer, and silently
+// skipping the user volume would be its own silent-data-loss class.
+//
+// Mount paths from getVolumeMountsForConfig() are already ExpandValue-expanded,
+// so the comparison is against the final resolved paths.
+func (s *executor) guardSuspendReservedMountPaths() error {
+	if !s.isSuspendableJob() {
+		return nil
+	}
+
+	buildsDir := s.RootDir()
+
+	// Self-collision: the builds dir must differ from the other two reserved
+	// paths, otherwise the suspend feature itself mounts two volumes at one
+	// path. Checked separately because it would otherwise collapse two keys of
+	// the reserved map into one and be silently dropped.
+	if buildsDir == suspendPVCMountPath || buildsDir == overlayScriptDir {
+		return fmt.Errorf(
+			"suspend/resume reserves %q and %q for its overlay mounts, but builds_dir resolves to %q; "+
+				"set builds_dir to a different path to use suspendable environments",
+			suspendPVCMountPath, overlayScriptDir, buildsDir)
+	}
+
+	reserved := map[string]string{
+		buildsDir:           "builds_dir",
+		suspendPVCMountPath: "the suspend overlay (" + suspendPVCMountPath + ")",
+		overlayScriptDir:    "the suspend overlay init script (" + overlayScriptDir + ")",
+	}
+
+	for _, m := range s.getVolumeMountsForConfig() {
+		if what, clash := reserved[m.MountPath]; clash {
+			return fmt.Errorf(
+				"suspend/resume reserves the mount path %q for %s; a configured volume (%q) mounts "+
+					"there and would be rejected by Kubernetes as a duplicate. Change the volume's "+
+					"mount_path (or builds_dir) to a non-reserved path to use suspendable environments",
+				m.MountPath, what, m.Name)
+		}
+	}
+
+	return nil
+}
+
 // containsCapability reports whether want is present in caps.
 func containsCapability(caps []api.Capability, want api.Capability) bool {
 	for _, c := range caps {
