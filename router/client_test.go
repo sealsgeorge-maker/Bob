@@ -15,6 +15,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/prometheus/client_golang/prometheus"
+	"github.com/prometheus/client_golang/prometheus/testutil"
+	dto "github.com/prometheus/client_model/go"
 	"github.com/sirupsen/logrus"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -291,6 +294,67 @@ func TestRequestJob_CircuitBreakerRecoversAfterCooldown(t *testing.T) {
 	// The breaker is closed again, so subsequent polls route through Relay.
 	rc.RequestJob(t.Context(), config, sessionInfo)
 	assert.EqualValues(t, relayCallsAtTrip+2, routerSrv.calls.Load())
+}
+
+func TestRequestJob_DiscoveryCacheHitMissMetrics(t *testing.T) {
+	rc, url := setupWithRouter(t, false)
+	config := newConfig(url)
+	sessionInfo := &common.SessionInfo{}
+
+	// First request: empty cache, so a miss followed by a fetch.
+	rc.RequestJob(t.Context(), config, sessionInfo)
+	assert.EqualValues(t, 1, testutil.ToFloat64(rc.discoveryCache.WithLabelValues("miss")))
+	assert.EqualValues(t, 0, testutil.ToFloat64(rc.discoveryCache.WithLabelValues("hit")))
+
+	// Second request within the TTL: served from the cache.
+	rc.RequestJob(t.Context(), config, sessionInfo)
+	assert.EqualValues(t, 1, testutil.ToFloat64(rc.discoveryCache.WithLabelValues("miss")))
+	assert.EqualValues(t, 1, testutil.ToFloat64(rc.discoveryCache.WithLabelValues("hit")))
+}
+
+func TestRequestJob_GetJobDurationMetric(t *testing.T) {
+	rc, url := setupWithRouter(t, false)
+	config := newConfig(url)
+	sessionInfo := &common.SessionInfo{}
+
+	const requests = 3
+	for range requests {
+		rc.RequestJob(t.Context(), config, sessionInfo)
+	}
+	observer := rc.getJobDuration.WithLabelValues(config.ShortDescription(), config.Name, config.GetSystemID())
+	assert.EqualValues(t, requests, histogramSampleCount(t, observer))
+}
+
+func TestRequestJob_CircuitBreakerFallbackMetric(t *testing.T) {
+	rc, config, routerSrv, _ := setupRouterWithRailsFallback(t)
+	routerSrv.failCode.Store(int32(codes.Unavailable))
+	sessionInfo := &common.SessionInfo{}
+
+	// Below the threshold: failures accumulate but nothing falls back yet.
+	for range routerBreakerFailureThreshold - 1 {
+		rc.RequestJob(t.Context(), config, sessionInfo)
+	}
+	assert.EqualValues(t, 0, testutil.ToFloat64(rc.breakerFallbacks))
+
+	// The threshold failure trips the breaker and falls back: one trip, one fallback.
+	rc.RequestJob(t.Context(), config, sessionInfo)
+	assert.EqualValues(t, 1, testutil.ToFloat64(rc.breakerTrips))
+	assert.EqualValues(t, 1, testutil.ToFloat64(rc.breakerFallbacks))
+
+	// While open, each poll is an open-skip fallback without re-tripping.
+	rc.RequestJob(t.Context(), config, sessionInfo)
+	rc.RequestJob(t.Context(), config, sessionInfo)
+	assert.EqualValues(t, 1, testutil.ToFloat64(rc.breakerTrips))
+	assert.EqualValues(t, 3, testutil.ToFloat64(rc.breakerFallbacks))
+}
+
+func histogramSampleCount(t *testing.T, o prometheus.Observer) uint64 {
+	t.Helper()
+	metric, ok := o.(prometheus.Metric)
+	require.True(t, ok)
+	var m dto.Metric
+	require.NoError(t, metric.Write(&m))
+	return m.GetHistogram().GetSampleCount()
 }
 
 func TestIsRelayFailure(t *testing.T) {
