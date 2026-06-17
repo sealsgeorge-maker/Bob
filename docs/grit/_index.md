@@ -75,7 +75,7 @@ for all modules to reach the `GA` status.
 
 GRIT operates under a shared responsibility model between Authors (module developers) and Operators (those deploying
 with GRIT). For details on the specific responsibilities of each role and how support levels are determined, see
-the [Shared responsibility section](https://gitlab.com/gitlab-org/ci-cd/runner-tools/grit/-/blob/main/GORP.md)
+the [Shared responsibility section](https://gitlab.com/gitlab-org/ci-cd/runner-tools/grit/-/blob/main/GORP.md#shared-responsibility)
 in the GORP documentation.
 
 ## Manage runner state
