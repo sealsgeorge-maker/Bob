@@ -16,6 +16,7 @@ import (
 	"k8s.io/client-go/kubernetes"
 
 	"gitlab.com/gitlab-org/gitlab-runner/common"
+	"gitlab.com/gitlab-org/gitlab-runner/common/spec"
 	"gitlab.com/gitlab-org/gitlab-runner/helpers/featureflags"
 )
 
@@ -484,6 +485,39 @@ func (s *executor) prepareResume(options common.ExecutorPrepareOptions) error {
 // a DNS-1123 label or "svcN" — both subPath-safe.
 func serviceSuspendSubPath(serviceName string) string {
 	return "services/" + serviceName
+}
+
+// overlayServiceContainer wraps a service container with the overlay entrypoint,
+// mirroring what createBuildAndHelperContainers does for the build container.
+// It is only called when the service declares an explicit entrypoint or command
+// in the job spec — those become the args passed to exec "$@" after pivot_root.
+// Each service gets its own PVC subPath (services/<name>/overlay) so its
+// upper/work/merged dirs are isolated from the build container and other services.
+func (s *executor) overlayServiceContainer(c *api.Container, name string, svc *spec.Image) {
+	// Combine whatever getCommandAndArgs resolved into a single args slice so
+	// the overlay script can exec the service's real process after pivot_root.
+	origArgs := append(append([]string{}, c.Command...), c.Args...)
+
+	c.Command = []string{"/bin/sh", overlayScriptPath}
+	c.Args = origArgs
+
+	c.VolumeMounts = append(c.VolumeMounts,
+		// Per-service subPath so upper/work/merged don't collide with the build
+		// container or other services on the same RWOP PVC.
+		api.VolumeMount{
+			Name:      suspendPVCVolName,
+			MountPath: suspendPVCMountPath,
+			SubPath:   serviceSuspendSubPath(name) + "/overlay",
+		},
+		api.VolumeMount{Name: suspendCMVolName, MountPath: overlayScriptDir},
+	)
+
+	// SUSPEND_BUILDS_DIR intentionally omitted: service containers have no
+	// builds dir; the script guards the bind with [ -d ].
+	c.Env = append(c.Env,
+		buildVariables([]spec.Variable{
+			{Key: "SUSPEND_IMAGE_TAG", Value: svc.Name},
+		})...)
 }
 
 // suspendServiceDataMount returns a VolumeMount that persists a service

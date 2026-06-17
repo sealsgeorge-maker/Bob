@@ -52,8 +52,10 @@ mount --bind /persist /persist/merged/persist
 # Falling back to the legacy defaults keeps the script usable if the runner ever
 # omits a var. The [ -d ] guard is a defensive no-op in practice.
 builds_dir="${SUSPEND_BUILDS_DIR:-/builds}"
-mkdir -p "/persist/merged${builds_dir}"
-mount --bind "$builds_dir" "/persist/merged${builds_dir}"
+if [ -d "$builds_dir" ]; then
+  mkdir -p "/persist/merged${builds_dir}"
+  mount --bind "$builds_dir" "/persist/merged${builds_dir}"
+fi
 
 for d in "${SUSPEND_SCRIPTS_DIR:-}" "${SUSPEND_LOGS_DIR:-}"; do
   [ -n "$d" ] && [ -d "$d" ] && mkdir -p "/persist/merged$d" && mount --bind "$d" "/persist/merged$d"

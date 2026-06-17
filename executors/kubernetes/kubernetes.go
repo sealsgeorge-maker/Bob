@@ -2479,6 +2479,10 @@ func (s *executor) preparePodServices() ([]api.Container, error) {
 		if err != nil {
 			return nil, err
 		}
+
+		if s.isSuspendableJob() && (len(service.Entrypoint) > 0 || len(service.Command) > 0) {
+			s.overlayServiceContainer(&podServices[i], name, service)
+		}
 	}
 
 	return podServices, nil
