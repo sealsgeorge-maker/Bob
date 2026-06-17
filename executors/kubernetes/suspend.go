@@ -58,26 +58,44 @@ func (s *executor) overlayConfigMapName() string {
 	return "gl-runner-overlay-" + strconv.FormatInt(s.Build.ID, 10)
 }
 
-// guardSuspendSecurityContext validates that the build container's effective
-// security context is compatible with the overlay entrypoint, which runs
-// mount and pivot_root — operations that need CAP_SYS_ADMIN (or privileged
-// mode) and a root, writable context.
+// suspendHostUsers returns a pointer to false for suspendable jobs, placing
+// the pod in its own user namespace so that the automatically-injected
+// CAP_SYS_ADMIN is scoped to the pod's user namespace rather than the host.
+// Returns nil (field omitted) for non-suspendable jobs.
+func (s *executor) suspendHostUsers() *bool {
+	if !s.isSuspendableJob() {
+		return nil
+	}
+	f := false
+	return &f
+}
+
+// injectSuspendCap ensures CAP_SYS_ADMIN is present in c's security context
+// capabilities. The overlay entrypoint needs it for mount and pivot_root;
+// rather than requiring users to configure it, the runner injects it
+// automatically for every container that runs the overlay script.
+// It is idempotent: if the capability is already present (via privileged mode
+// or explicit config) the capabilities slice is left unchanged.
+func injectSuspendCap(c *api.Container) {
+	if c.SecurityContext == nil {
+		c.SecurityContext = &api.SecurityContext{}
+	}
+	if c.SecurityContext.Capabilities == nil {
+		c.SecurityContext.Capabilities = &api.Capabilities{}
+	}
+	if !containsCapability(c.SecurityContext.Capabilities.Add, capSysAdmin) {
+		c.SecurityContext.Capabilities.Add = append(c.SecurityContext.Capabilities.Add, capSysAdmin)
+	}
+}
+
+// guardSuspendSecurityContext checks that the build container's security
+// context is compatible with the overlay entrypoint.
 //
-// The check is intentionally asymmetric:
-//   - run_as_non_root = true is a HARD ERROR: pivot_root cannot run as a
-//     non-root user, and the value is an explicit user choice. Both the
-//     container-level and pod-level security contexts are considered.
-//   - Missing privileged/SYS_ADMIN is only a WARNING: cluster admission
-//     webhooks (PodSecurityPolicy, mutating webhooks) can inject the
-//     capability in ways the runner cannot observe, so a hard error here
-//     would risk false positives that block legitimate clusters.
-//   - read_only_root_filesystem is NOT checked: every write the script makes
-//     targets /persist (the PVC) and the overlay merged fs, not the
-//     container's own rootfs.
-//
-// It evaluates the merged effective context (the same way the real build
-// container is built) via GetContainerSecurityContext, so config-level
-// fallbacks and capability add/drop are honored.
+// CAP_SYS_ADMIN is injected automatically by injectSuspendCap, so the only
+// thing we must reject is an explicit run_as_non_root=true — pivot_root
+// cannot run as a non-root user and that constraint cannot be injected away.
+// Both container-level and pod-level values are checked, with the
+// container-level value taking precedence (matching Kubernetes semantics).
 func (s *executor) guardSuspendSecurityContext() error {
 	if !s.isSuspendableJob() {
 		return nil
@@ -103,18 +121,6 @@ func (s *executor) guardSuspendSecurityContext() error {
 				"entrypoint performs mount and pivot_root, which cannot run as a non-root user. " +
 				"run_as_non_root is set to true; unset it (or set it to false) on the build " +
 				"container or pod security context to use suspendable environments")
-	}
-
-	privileged := sc.Privileged != nil && *sc.Privileged
-	hasSysAdmin := sc.Capabilities != nil && containsCapability(sc.Capabilities.Add, capSysAdmin)
-	if !privileged && !hasSysAdmin {
-		s.BuildLogger.Warningln(
-			"suspend/resume: the build container does not appear to run privileged or with the " +
-				"SYS_ADMIN capability; the overlay entrypoint performs mount and pivot_root, which " +
-				"require CAP_SYS_ADMIN. If the job fails with a mount or pivot_root error, set " +
-				"[runners.kubernetes.build_container_security_context] privileged = true " +
-				`(or capabilities.add = ["SYS_ADMIN"]). This warning may be a false positive if the ` +
-				"capability is injected by a cluster admission webhook.")
 	}
 
 	return nil
@@ -511,6 +517,8 @@ func (s *executor) overlayServiceContainer(c *api.Container, name string, svc *s
 		},
 		api.VolumeMount{Name: suspendCMVolName, MountPath: overlayScriptDir},
 	)
+
+	injectSuspendCap(c)
 
 	// SUSPEND_BUILDS_DIR intentionally omitted: service containers have no
 	// builds dir; the script guards the bind with [ -d ].

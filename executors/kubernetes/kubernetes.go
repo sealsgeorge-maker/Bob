@@ -2525,6 +2525,7 @@ func (s *executor) preparePodConfig(opts podConfigPrepareOpts) (api.Pod, error) 
 			RuntimeClassName:              s.Config.Kubernetes.RuntimeClassName,
 			PriorityClassName:             s.Config.Kubernetes.PriorityClassName,
 			Resources:                     s.podResourcesReference(),
+			HostUsers:                     s.suspendHostUsers(),
 		},
 	}
 
@@ -2647,6 +2648,7 @@ func (s *executor) createBuildAndHelperContainers() (api.Container, api.Containe
 		// pivot_root → exec image_entrypoint runner_shell.
 		buildContainer.Command = buildCmd
 		buildContainer.Args = buildContainerArgs
+		injectSuspendCap(&buildContainer)
 		// Pass the runner-resolved paths to the overlay entrypoint via env vars
 		// (the same mechanism as SUSPEND_IMAGE_TAG) so the script bind-rebinds the
 		// exact builds/scripts/logs directories — honoring custom builds_dir,

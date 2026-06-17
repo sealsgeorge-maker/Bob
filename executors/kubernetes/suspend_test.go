@@ -775,11 +775,10 @@ func newSuspendGuardExecutor(t *testing.T, cfg *common.KubernetesConfig) *execut
 	return e
 }
 
-func TestGuardSuspendSecurityContext_NotPrivileged_WarnsNoError(t *testing.T) {
+func TestGuardSuspendSecurityContext_NotPrivileged_NoError(t *testing.T) {
+	// Neither privileged nor SYS_ADMIN in config: not an error because the
+	// runner injects SYS_ADMIN automatically via injectSuspendCap.
 	e := newSuspendGuardExecutor(t, &common.KubernetesConfig{})
-
-	// Neither privileged nor SYS_ADMIN: warn-only because a cluster admission
-	// webhook may inject the capability invisibly to the runner.
 	require.NoError(t, e.guardSuspendSecurityContext())
 }
 
@@ -881,6 +880,76 @@ func TestGuardSuspendSecurityContext_NonSuspendableJob_NoOp(t *testing.T) {
 
 	// run_as_non_root is irrelevant when the job is not suspendable.
 	require.NoError(t, e.guardSuspendSecurityContext())
+}
+
+func TestInjectSuspendCap_NilSecurityContext_AddsCapAndContext(t *testing.T) {
+	c := &api.Container{}
+	injectSuspendCap(c)
+	require.NotNil(t, c.SecurityContext)
+	require.NotNil(t, c.SecurityContext.Capabilities)
+	assert.Contains(t, c.SecurityContext.Capabilities.Add, capSysAdmin)
+}
+
+func TestInjectSuspendCap_ExistingCaps_AppendsWithoutDuplicate(t *testing.T) {
+	c := &api.Container{
+		SecurityContext: &api.SecurityContext{
+			Capabilities: &api.Capabilities{Add: []api.Capability{"NET_ADMIN"}},
+		},
+	}
+	injectSuspendCap(c)
+	injectSuspendCap(c) // call twice — must not duplicate
+	count := 0
+	for _, cap := range c.SecurityContext.Capabilities.Add {
+		if cap == capSysAdmin {
+			count++
+		}
+	}
+	assert.Equal(t, 1, count, "SYS_ADMIN must appear exactly once")
+	assert.Contains(t, c.SecurityContext.Capabilities.Add, api.Capability("NET_ADMIN"), "existing caps must be preserved")
+}
+
+func TestInjectSuspendCap_AlreadyHasSysAdmin_Idempotent(t *testing.T) {
+	c := &api.Container{
+		SecurityContext: &api.SecurityContext{
+			Capabilities: &api.Capabilities{Add: []api.Capability{capSysAdmin}},
+		},
+	}
+	injectSuspendCap(c)
+	assert.Len(t, c.SecurityContext.Capabilities.Add, 1)
+}
+
+func TestSuspendHostUsers_SuspendableJob_ReturnsFalse(t *testing.T) {
+	e := newSuspendGuardExecutor(t, &common.KubernetesConfig{})
+	hu := e.suspendHostUsers()
+	require.NotNil(t, hu)
+	assert.False(t, *hu)
+}
+
+func TestSuspendHostUsers_NonSuspendableJob_ReturnsNil(t *testing.T) {
+	e := newTestExecutorWithKubeClient(t, &common.KubernetesConfig{})
+	assert.Nil(t, e.suspendHostUsers())
+}
+
+func TestCreateBuildAndHelperContainers_SuspendableJob_InjectsSysAdmin(t *testing.T) {
+	e := newContainerTestExecutor(t, "test-image:latest", true)
+
+	buildContainer, _, err := e.createBuildAndHelperContainers()
+	require.NoError(t, err)
+
+	require.NotNil(t, buildContainer.SecurityContext)
+	require.NotNil(t, buildContainer.SecurityContext.Capabilities)
+	assert.Contains(t, buildContainer.SecurityContext.Capabilities.Add, capSysAdmin)
+}
+
+func TestCreateBuildAndHelperContainers_NonSuspendableJob_NoSysAdminInjected(t *testing.T) {
+	e := newContainerTestExecutor(t, "test-image:latest", false)
+
+	buildContainer, _, err := e.createBuildAndHelperContainers()
+	require.NoError(t, err)
+
+	if buildContainer.SecurityContext != nil && buildContainer.SecurityContext.Capabilities != nil {
+		assert.NotContains(t, buildContainer.SecurityContext.Capabilities.Add, capSysAdmin)
+	}
 }
 
 func TestGuardSuspendReservedMountPaths_VolumeAtBuildsDir_ReturnsError(t *testing.T) {
