@@ -355,6 +355,15 @@ func (s *executor) stepsVolumes() []api.Volume {
 		},
 	})
 
+	if s.isDefaultCacheDirVolumeRequired() {
+		volumes = append(volumes, api.Volume{
+			Name: "cache",
+			VolumeSource: api.VolumeSource{
+				EmptyDir: &api.EmptyDirVolumeSource{},
+			},
+		})
+	}
+
 	return volumes
 }
 
@@ -377,5 +386,30 @@ func (s *executor) stepsVolumeMounts() []api.VolumeMount {
 		})
 	}
 
+	if s.isDefaultCacheDirVolumeRequired() {
+		mounts = append(mounts, api.VolumeMount{
+			Name:      "cache",
+			MountPath: s.AbstractExecutor.CacheDir(),
+		})
+	}
+
 	return mounts
+}
+
+// isDefaultCacheDirVolumeRequired reports whether the default cache
+// directory must be backed by an emptyDir. Under Concrete dispatch the
+// cache archive runs inside the build container as the configured
+// RunAsUser/RunAsGroup, so the cache directory must sit on a writable
+// volume: the pod rootfs is root-owned and a non-root build container
+// cannot write the cache archive there. Skipped when a user-configured
+// volume already covers the cache directory.
+func (s *executor) isDefaultCacheDirVolumeRequired() bool {
+	cacheDir := s.AbstractExecutor.CacheDir()
+	for _, mount := range s.getVolumeMountsForConfig() {
+		if mount.MountPath == cacheDir {
+			return false
+		}
+	}
+
+	return true
 }
