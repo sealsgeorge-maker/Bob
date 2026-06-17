@@ -63,15 +63,18 @@ type Delegate interface {
 }
 
 type Client struct {
-	common.Network // delegate all the methods except RequestJob()
-	delegate       Delegate
-	factory        *ClientConnFactory
-	breaker        *circuitbreaker.Breaker
-	breakerState   prometheus.Gauge
-	breakerTrips   prometheus.Counter
-	mu             sync.Mutex
-	disco          *common.RouterDiscovery
-	discoExpiresAt time.Time
+	common.Network   // delegate all the methods except RequestJob()
+	delegate         Delegate
+	factory          *ClientConnFactory
+	breaker          *circuitbreaker.Breaker
+	breakerState     prometheus.Gauge
+	breakerTrips     prometheus.Counter
+	breakerFallbacks prometheus.Counter
+	discoveryCache   *prometheus.CounterVec
+	getJobDuration   *prometheus.HistogramVec
+	mu               sync.Mutex
+	disco            *common.RouterDiscovery
+	discoExpiresAt   time.Time
 }
 
 func NewClient(delegate Delegate, certDirectory, userAgent string) *Client {
@@ -88,18 +91,37 @@ func NewClient(delegate Delegate, certDirectory, userAgent string) *Client {
 			Name: "gitlab_runner_job_router_circuit_breaker_trips_total",
 			Help: "Total number of times the Job Router circuit breaker has tripped open.",
 		}),
+		breakerFallbacks: prometheus.NewCounter(prometheus.CounterOpts{
+			Name: "gitlab_runner_job_router_circuit_breaker_fallbacks_total",
+			Help: "Total number of job requests served via direct Rails polling because the Job Router circuit breaker was open or tripped.",
+		}),
+		discoveryCache: prometheus.NewCounterVec(prometheus.CounterOpts{
+			Name: "gitlab_runner_job_router_discovery_cache_total",
+			Help: "Total number of Job Router discovery cache lookups, by result (hit or miss).",
+		}, []string{"result"}),
+		getJobDuration: prometheus.NewHistogramVec(prometheus.HistogramOpts{
+			Name:    "gitlab_runner_job_router_get_job_duration_seconds",
+			Help:    "Duration of Job Router GetJob RPCs made by the runner, in seconds.",
+			Buckets: prometheus.DefBuckets,
+		}, []string{"runner", "runner_name", "system_id"}),
 	}
 }
 
 func (c *Client) Describe(ch chan<- *prometheus.Desc) {
 	c.breakerState.Describe(ch)
 	c.breakerTrips.Describe(ch)
+	c.breakerFallbacks.Describe(ch)
+	c.discoveryCache.Describe(ch)
+	c.getJobDuration.Describe(ch)
 }
 
 func (c *Client) Collect(ch chan<- prometheus.Metric) {
 	c.breakerState.Set(float64(c.breaker.State()))
 	c.breakerState.Collect(ch)
 	c.breakerTrips.Collect(ch)
+	c.breakerFallbacks.Collect(ch)
+	c.discoveryCache.Collect(ch)
+	c.getJobDuration.Collect(ch)
 }
 
 func (c *Client) Shutdown() {
@@ -113,6 +135,7 @@ func (c *Client) RequestJob(ctx context.Context, config common.RunnerConfig, ses
 
 	if !c.breaker.Allow() {
 		// Breaker open: skip Relay and serve directly from Rails until it recovers.
+		c.breakerFallbacks.Inc()
 		return c.delegate.RequestJob(ctx, config, sessionInfo)
 	}
 
@@ -123,6 +146,7 @@ func (c *Client) RequestJob(ctx context.Context, config common.RunnerConfig, ses
 		// feature is disabled), which is not.
 		if disco != nil && c.breaker.RecordFailure() {
 			c.breakerTrips.Inc()
+			c.breakerFallbacks.Inc()
 			config.Log().WithField("job_router_url", disco.ServerURL).
 				Warn("Job router circuit breaker tripped on dial failure, falling back to direct job requests")
 		}
@@ -139,6 +163,7 @@ func (c *Client) RequestJob(ctx context.Context, config common.RunnerConfig, ses
 
 	var responseMD metadata.MD
 	requestCorrelationID := network.NewCorrelationID()
+	start := time.Now()
 	job, err := rpc.NewJobRouterClient(client).GetJob(
 		metadata.NewOutgoingContext(ctx, metadata.Pairs(
 			requestIDMetadataKey, requestCorrelationID,
@@ -148,6 +173,8 @@ func (c *Client) RequestJob(ctx context.Context, config common.RunnerConfig, ses
 		},
 		grpc.Header(&responseMD),
 	)
+	c.getJobDuration.WithLabelValues(config.ShortDescription(), config.Name, config.GetSystemID()).
+		Observe(time.Since(start).Seconds())
 	if err != nil {
 		healthy, fallback := c.handleRouterError(err, disco, config)
 		if fallback {
@@ -178,6 +205,7 @@ func (c *Client) handleRouterError(err error, disco *common.RouterDiscovery, con
 	case isRelayFailure(code):
 		if c.breaker.RecordFailure() {
 			c.breakerTrips.Inc()
+			c.breakerFallbacks.Inc()
 			config.Log().WithError(err).WithField("job_router_url", disco.ServerURL).
 				Warn("Job router circuit breaker tripped, falling back to direct job requests")
 			return false, true
@@ -233,8 +261,10 @@ func (c *Client) getRouterDiscovery(ctx context.Context, config common.RunnerCon
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.discoExpiresAt.After(time.Now()) {
+		c.discoveryCache.WithLabelValues("hit").Inc()
 		return c.disco
 	}
+	c.discoveryCache.WithLabelValues("miss").Inc()
 	c.disco = c.delegate.GetRouterDiscovery(ctx, config)
 	c.discoExpiresAt = time.Now().Add(discoveryTTL)
 	if c.disco != nil {
