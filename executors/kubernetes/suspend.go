@@ -38,6 +38,10 @@ const (
 	suspendBuildsSubPath     = "builds"
 
 	suspendPVCDefaultSize = "20Gi"
+
+	// capSysAdmin is the Linux capability the overlay entrypoint needs to run
+	// mount and pivot_root. Granted implicitly by privileged mode.
+	capSysAdmin api.Capability = "SYS_ADMIN"
 )
 
 // generateSuspendPVCName returns a unique PVC name using 12 hex chars
@@ -51,6 +55,72 @@ func generateSuspendPVCName() string {
 
 func (s *executor) overlayConfigMapName() string {
 	return "gl-runner-overlay-" + strconv.FormatInt(s.Build.ID, 10)
+}
+
+// guardSuspendSecurityContext validates that the build container's effective
+// security context is compatible with the overlay entrypoint, which runs
+// mount and pivot_root — operations that need CAP_SYS_ADMIN (or privileged
+// mode) and a root, writable context.
+//
+// The check is intentionally asymmetric:
+//   - run_as_non_root = true is a HARD ERROR: pivot_root cannot run as a
+//     non-root user, and the value is an explicit user choice. Both the
+//     container-level and pod-level security contexts are considered.
+//   - Missing privileged/SYS_ADMIN is only a WARNING: cluster admission
+//     webhooks (PodSecurityPolicy, mutating webhooks) can inject the
+//     capability in ways the runner cannot observe, so a hard error here
+//     would risk false positives that block legitimate clusters.
+//   - read_only_root_filesystem is NOT checked: every write the script makes
+//     targets /persist (the PVC) and the overlay merged fs, not the
+//     container's own rootfs.
+//
+// It evaluates the merged effective context (the same way the real build
+// container is built) via GetContainerSecurityContext, so config-level
+// fallbacks and capability add/drop are honored.
+func (s *executor) guardSuspendSecurityContext() error {
+	if !s.isSuspendableJob() {
+		return nil
+	}
+
+	sc := s.Config.Kubernetes.GetContainerSecurityContext(
+		s.Config.Kubernetes.BuildContainerSecurityContext, s.defaultCapDrop()...)
+
+	runAsNonRoot := sc.RunAsNonRoot != nil && *sc.RunAsNonRoot
+	if pod := s.Config.Kubernetes.GetPodSecurityContext(); pod != nil &&
+		pod.RunAsNonRoot != nil && *pod.RunAsNonRoot {
+		runAsNonRoot = true
+	}
+	if runAsNonRoot {
+		return errors.New(
+			"suspend/resume requires the build container to run as root: the overlay " +
+				"entrypoint performs mount and pivot_root, which cannot run as a non-root user. " +
+				"run_as_non_root is set to true; unset it (or set it to false) on the build " +
+				"container or pod security context to use suspendable environments")
+	}
+
+	privileged := sc.Privileged != nil && *sc.Privileged
+	hasSysAdmin := sc.Capabilities != nil && containsCapability(sc.Capabilities.Add, capSysAdmin)
+	if !privileged && !hasSysAdmin {
+		s.BuildLogger.Warningln(
+			"suspend/resume: the build container does not appear to run privileged or with the " +
+				"SYS_ADMIN capability; the overlay entrypoint performs mount and pivot_root, which " +
+				"require CAP_SYS_ADMIN. If the job fails with a mount or pivot_root error, set " +
+				"[runners.kubernetes.build_container_security_context] privileged = true " +
+				`(or capabilities.add = ["SYS_ADMIN"]). This warning may be a false positive if the ` +
+				"capability is injected by a cluster admission webhook.")
+	}
+
+	return nil
+}
+
+// containsCapability reports whether want is present in caps.
+func containsCapability(caps []api.Capability, want api.Capability) bool {
+	for _, c := range caps {
+		if c == want {
+			return true
+		}
+	}
+	return false
 }
 
 func (s *executor) isSuspendableJob() bool {

@@ -747,6 +747,151 @@ func TestPrepare_LegacyExecutionStrategyWithSuspend_ReturnsError(t *testing.T) {
 	assert.Contains(t, err.Error(), "FF_USE_LEGACY_KUBERNETES_EXECUTION_STRATEGY")
 }
 
+func boolPtr(b bool) *bool { return &b }
+
+// newSuspendGuardExecutor returns a suspendable executor wired with a
+// BuildLogger so guardSuspendSecurityContext can be exercised directly,
+// without driving the full Prepare path (which fails later in the fake
+// harness for unrelated reasons).
+func newSuspendGuardExecutor(t *testing.T, cfg *common.KubernetesConfig) *executor {
+	t.Helper()
+
+	e := newTestExecutorWithKubeClient(t, cfg)
+	e.Build.Job.Variables = append(e.Build.Job.Variables,
+		spec.Variable{Key: featureflags.SuspendableEnvironments, Value: "true"})
+	e.Build.Job.SuspendOptions = spec.SuspendOptions{SuspendOnSuccess: true}
+	require.True(t, e.isSuspendableJob())
+	return e
+}
+
+func TestGuardSuspendSecurityContext_NotPrivileged_WarnsNoError(t *testing.T) {
+	e := newSuspendGuardExecutor(t, &common.KubernetesConfig{})
+
+	// Neither privileged nor SYS_ADMIN: warn-only because a cluster admission
+	// webhook may inject the capability invisibly to the runner.
+	require.NoError(t, e.guardSuspendSecurityContext())
+}
+
+func TestGuardSuspendSecurityContext_Privileged_OK(t *testing.T) {
+	e := newSuspendGuardExecutor(t, &common.KubernetesConfig{
+		BuildContainerSecurityContext: common.KubernetesContainerSecurityContext{
+			Privileged: boolPtr(true),
+		},
+	})
+
+	require.NoError(t, e.guardSuspendSecurityContext())
+}
+
+func TestGuardSuspendSecurityContext_PrivilegedFromConfigFallback_OK(t *testing.T) {
+	// Privileged unset at container level but set at config level — the merged
+	// effective context must pick it up.
+	e := newSuspendGuardExecutor(t, &common.KubernetesConfig{
+		Privileged: boolPtr(true),
+	})
+
+	require.NoError(t, e.guardSuspendSecurityContext())
+}
+
+func TestGuardSuspendSecurityContext_SysAdminCap_OK(t *testing.T) {
+	e := newSuspendGuardExecutor(t, &common.KubernetesConfig{
+		BuildContainerSecurityContext: common.KubernetesContainerSecurityContext{
+			Capabilities: &common.KubernetesContainerCapabilities{
+				Add: []api.Capability{capSysAdmin},
+			},
+		},
+	})
+
+	require.NoError(t, e.guardSuspendSecurityContext())
+}
+
+func TestGuardSuspendSecurityContext_RunAsNonRoot_ReturnsError(t *testing.T) {
+	e := newSuspendGuardExecutor(t, &common.KubernetesConfig{
+		BuildContainerSecurityContext: common.KubernetesContainerSecurityContext{
+			Privileged:   boolPtr(true),
+			RunAsNonRoot: boolPtr(true),
+		},
+	})
+
+	err := e.guardSuspendSecurityContext()
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "run_as_non_root")
+}
+
+func TestGuardSuspendSecurityContext_PodLevelRunAsNonRoot_ReturnsError(t *testing.T) {
+	cfg := &common.KubernetesConfig{
+		BuildContainerSecurityContext: common.KubernetesContainerSecurityContext{
+			Privileged: boolPtr(true),
+		},
+	}
+	cfg.PodSecurityContext.RunAsNonRoot = boolPtr(true)
+	e := newSuspendGuardExecutor(t, cfg)
+
+	err := e.guardSuspendSecurityContext()
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "run_as_non_root")
+}
+
+func TestGuardSuspendSecurityContext_ReadOnlyRootFs_NoHardError(t *testing.T) {
+	// Writes target /persist + overlay, not the container rootfs, so a
+	// read-only root filesystem is deliberately not a hard error.
+	e := newSuspendGuardExecutor(t, &common.KubernetesConfig{
+		BuildContainerSecurityContext: common.KubernetesContainerSecurityContext{
+			Privileged:             boolPtr(true),
+			ReadOnlyRootFilesystem: boolPtr(true),
+		},
+	})
+
+	require.NoError(t, e.guardSuspendSecurityContext())
+}
+
+func TestGuardSuspendSecurityContext_NonSuspendableJob_NoOp(t *testing.T) {
+	e := newTestExecutorWithKubeClient(t, &common.KubernetesConfig{
+		BuildContainerSecurityContext: common.KubernetesContainerSecurityContext{
+			RunAsNonRoot: boolPtr(true),
+		},
+	})
+	require.False(t, e.isSuspendableJob())
+
+	// run_as_non_root is irrelevant when the job is not suspendable.
+	require.NoError(t, e.guardSuspendSecurityContext())
+}
+
+func TestPrepare_SuspendRunAsNonRoot_ReturnsError(t *testing.T) {
+	cfg := &common.KubernetesConfig{
+		Image: "test-image",
+		BuildContainerSecurityContext: common.KubernetesContainerSecurityContext{
+			Privileged:   boolPtr(true),
+			RunAsNonRoot: boolPtr(true),
+		},
+	}
+	e, logger := newSuspendablePrepareExecutor(t, cfg)
+
+	build := &common.Build{
+		Job: spec.Job{
+			ID: 42,
+			Variables: spec.Variables{
+				{Key: featureflags.SuspendableEnvironments, Value: "true"},
+			},
+			SuspendOptions: spec.SuspendOptions{SuspendOnSuccess: true},
+		},
+		Runner: &common.RunnerConfig{
+			RunnerSettings: common.RunnerSettings{
+				Kubernetes: cfg,
+			},
+		},
+	}
+
+	err := e.Prepare(common.ExecutorPrepareOptions{
+		Context:     t.Context(),
+		Config:      build.Runner,
+		Build:       build,
+		BuildLogger: logger,
+	})
+
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "run_as_non_root")
+}
+
 func TestPrepareConnections_InitializesKubeClient(t *testing.T) {
 	cfg := &common.KubernetesConfig{
 		Image: "test-image",

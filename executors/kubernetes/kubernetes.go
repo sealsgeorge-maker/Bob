@@ -414,6 +414,10 @@ func (s *executor) prepareInfrastructure(ctx context.Context) error {
 				"legacy code path. Disable that feature flag to use suspendable environments")
 	}
 
+	if err := s.guardSuspendSecurityContext(); err != nil {
+		return err
+	}
+
 	var err error
 	s.helperImageInfo, err = s.prepareHelperImage()
 	if err != nil {
