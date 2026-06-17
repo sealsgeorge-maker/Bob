@@ -101,9 +101,10 @@ func (l *Logger) Stream(streamID int, streamType StreamType) io.WriteCloser {
 // StepRunnerStream returns a writer for output produced by step-runner.
 // The mode is picked on the first write:
 //
-//   - pre-stamped (per isPreStamped) and Timestamping is on: bytes flow
-//     straight through to the base trace, preserving step-runner's headers
-//     and avoiding double-stamping.
+//   - pre-stamped (per isPreStamped) and Timestamping is on: step-runner's
+//     headers are preserved (no re-stamping), but the runner's full masking
+//     is applied over the line so secrets do not leak unmasked. See issues
+//     39538 (prefix tokens) and 39543 (masked file-variable content).
 //   - pre-stamped and Timestamping is off: step-runner stamps anyway (it
 //     has no knob to disable them), so bytes are demuxed by innerstream
 //     and inner bodies routed through per-type wrap chains, giving the
@@ -117,7 +118,9 @@ func (l *Logger) StepRunnerStream(streamID int, streamType StreamType) io.WriteC
 
 	return &stepRunnerStream{
 		timestamping: l.timestamping,
-		passthrough:  internal.NewSync(l.base),
+		maskedPassthrough: func() io.WriteCloser {
+			return l.maskingOnly(l.base)
+		},
 		buildStripped: func() io.WriteCloser {
 			return newInnerStreamStripper(
 				l.wrap(l.base, streamID, Stdout),
@@ -131,12 +134,12 @@ func (l *Logger) StepRunnerStream(streamID int, streamType StreamType) io.WriteC
 }
 
 type stepRunnerStream struct {
-	once          sync.Once
-	chosen        io.WriteCloser
-	timestamping  bool
-	passthrough   io.WriteCloser
-	buildStripped func() io.WriteCloser
-	buildWrapped  func() io.WriteCloser
+	once              sync.Once
+	chosen            io.WriteCloser
+	timestamping      bool
+	maskedPassthrough func() io.WriteCloser
+	buildStripped     func() io.WriteCloser
+	buildWrapped      func() io.WriteCloser
 }
 
 // isPreStamped reports whether p starts with a runner timestamper header
@@ -168,7 +171,7 @@ func (s *stepRunnerStream) pickMode(p []byte) func() {
 	return func() {
 		switch {
 		case isPreStamped(p) && s.timestamping:
-			s.chosen = s.passthrough
+			s.chosen = s.maskedPassthrough()
 		case isPreStamped(p):
 			s.chosen = s.buildStripped()
 		default:
@@ -215,6 +218,22 @@ func (l *Logger) wrap(w io.WriteCloser, streamID int, streamType StreamType) io.
 		w = timestamper.New(w, timestamper.StreamType(streamType), uint8(streamID), true)
 	}
 
+	w = tokensanitizer.New(w, l.maskTokenPrefixes)
+	w = urlsanitizer.New(w)
+	w = masker.New(w, l.maskPhrases)
+	w = internal.NewSync(w)
+
+	return w
+}
+
+// maskingOnly applies the runner's full content masking (token prefixes,
+// URL parameters, masked phrases) without timestamping. It is used for
+// step-runner output that is already stamped: the runner is the
+// authoritative mask at the trace boundary, the last point before the log
+// becomes public, but it must not re-stamp the line. step-runner masking
+// remains a complementary inner layer; the runner does not rely on it.
+// See issues 39538 (prefix tokens) and 39543 (masked file-variable content).
+func (l *Logger) maskingOnly(w io.WriteCloser) io.WriteCloser {
 	w = tokensanitizer.New(w, l.maskTokenPrefixes)
 	w = urlsanitizer.New(w)
 	w = masker.New(w, l.maskPhrases)

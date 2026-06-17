@@ -70,14 +70,17 @@ func RunBuildWithMaskingProxyExec(t *testing.T, config *common.RunnerConfig, set
 func testBuildWithMasking(t *testing.T, config *common.RunnerConfig, setup BuildSetupFn, proxy bool) {
 	config.ProxyExec = &proxy
 
-	resp, err := common.GetRemoteSuccessfulBuildPrintVars(
+	resp, err := common.GetRemoteSuccessfulBuildPrintVarsAndFileVars(
 		config.Shell,
-		"MASKED_KEY",
-		"CLEARTEXT_KEY",
-		"MASKED_KEY_OTHER",
-		"URL_MASKED_PARAM",
-		"TOKEN_REVEALS",
-		"ADD_MASK_SECRET",
+		[]string{
+			"MASKED_KEY",
+			"CLEARTEXT_KEY",
+			"MASKED_KEY_OTHER",
+			"URL_MASKED_PARAM",
+			"TOKEN_REVEALS",
+			"ADD_MASK_SECRET",
+		},
+		[]string{"MASKED_FILE"},
 	)
 	require.NoError(t, err)
 
@@ -106,6 +109,10 @@ func testBuildWithMasking(t *testing.T, config *common.RunnerConfig, setup Build
 		spec.Variable{Key: "URL_MASKED_PARAM", Value: "https://example.com/?x-amz-credential=foobar"},
 
 		spec.Variable{Key: "TOKEN_REVEALS", Value: "glpat-abcdef mytoken:ghijklmno foobar-pqrstuvwxyz"},
+
+		// masked file variable: the secret is the content, read back from the
+		// path the env var points to (issue 39543).
+		spec.Variable{Key: "MASKED_FILE", Value: "MASKED_FILE_VALUE", Masked: true, File: true},
 
 		// proxy exec masking
 		spec.Variable{Key: "ADD_MASK_SECRET", Value: "ADD_MASK_SECRET_VALUE"},
@@ -146,6 +153,9 @@ func testBuildWithMasking(t *testing.T, config *common.RunnerConfig, setup Build
 	assert.Contains(t, string(contents), "glpat-[MASKED]")
 	assert.Contains(t, string(contents), "mytoken:[MASKED]")
 	assert.Contains(t, string(contents), "foobar-[MASKED]")
+
+	assert.NotContains(t, string(contents), "MASKED_FILE_CONTENT=MASKED_FILE_VALUE")
+	assert.Contains(t, string(contents), "MASKED_FILE_CONTENT=[MASKED]")
 
 	if proxy {
 		assert.Contains(t, string(contents), "ADD_MASK_SECRET=[MASKED]")
