@@ -345,7 +345,6 @@ func TestResume_ValidFields_SetsPVCNameAndIsResume(t *testing.T) {
 	assert.True(t, e.isResume, "isResume must be set after Resume()")
 }
 
-
 func newTestExecutorForResume(t *testing.T) *executor {
 	t.Helper()
 	e := newTestExecutorWithKubeClient(t, &common.KubernetesConfig{})
@@ -775,7 +774,6 @@ func TestPrepareConnections_InitializesKubeClient(t *testing.T) {
 	require.NoError(t, err)
 	assert.NotNil(t, e.kubeClient, "kubeClient must be initialized after prepareConnections()")
 }
-
 
 var _ k8stesting.Action = (k8stesting.Action)(nil)
 
