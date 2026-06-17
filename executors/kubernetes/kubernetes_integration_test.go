@@ -448,19 +448,32 @@ func testKubernetesDisableUmask(t *testing.T, featureFlagName string, featureFla
 		},
 	}
 
-	concreteSkipReasons := map[string]string{
-		"umask enabled":                          "Concrete pod honours RunAsUser/RunAsGroup; expected root-owned files",
-		"umask enabled with custom builds_dir":   "Concrete pod honours RunAsUser/RunAsGroup; expected root-owned files",
-		"umask disabled with cache manipulation": "cache archive fails downstream of securityContext divergence",
+	// Under Concrete dispatch step-runner runs every stage inside the build
+	// container as the configured RunAsUser/RunAsGroup, so there is no
+	// helper-container umask 0000 stage and the build tree is owned by that
+	// user regardless of FF_DISABLE_UMASK_FOR_KUBERNETES_EXECUTOR. The
+	// umask-enabled cases therefore expect user-owned files, not root-owned.
+	// See https://gitlab.com/gitlab-org/gitlab-runner/-/issues/39540.
+	verifyUserOwned := func(t *testing.T, out string) {
+		assert.NotContains(t, out, "root")
+		assert.NotContains(t, out, "drwxrwxrwx")
+		assert.NotContains(t, out, "-rw-rw-rw-")
+		assert.Regexp(t, regexp.MustCompile(`(?m)^.*1234\s*5678.*gitlab-test.*$`), out)
+	}
+
+	concreteVerifyFn := map[string]func(t *testing.T, out string){
+		"umask enabled":                        verifyUserOwned,
+		"umask enabled with custom builds_dir": verifyUserOwned,
 	}
 
 	for tn, tc := range tests {
 		t.Run(tn, func(t *testing.T) {
 			t.Parallel()
 
+			verify := tc.verifyFn
 			if featureFlagName == featureflags.UseConcrete && featureFlagValue {
-				if reason, skip := concreteSkipReasons[tn]; skip {
-					t.Skip(reason)
+				if fn, ok := concreteVerifyFn[tn]; ok {
+					verify = fn
 				}
 			}
 
@@ -509,7 +522,7 @@ func testKubernetesDisableUmask(t *testing.T, featureFlagName string, featureFla
 			err := build.Run(&common.Config{}, &common.Trace{Writer: &buf})
 			assert.NoError(t, err)
 
-			tc.verifyFn(t, buf.String())
+			verify(t, buf.String())
 		})
 	}
 }
