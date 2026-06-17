@@ -20,6 +20,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"gitlab.com/gitlab-org/gitlab-runner/common"
 	"gitlab.com/gitlab-org/gitlab-runner/helpers/certificate"
+	"gitlab.com/gitlab-org/gitlab-runner/helpers/circuitbreaker"
 	"gitlab.com/gitlab-org/gitlab-runner/helpers/featureflags"
 	"gitlab.com/gitlab-org/gitlab-runner/network"
 	"gitlab.com/gitlab-org/gitlab-runner/router/rpc"
@@ -223,6 +224,141 @@ func TestRequestJob_JobRouterDisabled_FallsBackAndRediscovers(t *testing.T) {
 	assert.EqualValues(t, 2, discoveryCalls.Load())
 }
 
+func TestRequestJob_SustainedRelayFailure_TripsAndFallsBack(t *testing.T) {
+	rc, config, routerSrv, railsCalls := setupRouterWithRailsFallback(t)
+	routerSrv.failCode.Store(int32(codes.Unavailable))
+	sessionInfo := &common.SessionInfo{}
+
+	// Below the threshold the failures are transient: the runner stays healthy,
+	// keeps polling Relay, and does not fall back to Rails.
+	for i := 0; i < routerBreakerFailureThreshold-1; i++ {
+		job, healthy := rc.RequestJob(t.Context(), config, sessionInfo)
+		assert.Nil(t, job)
+		assert.True(t, healthy)
+	}
+	assert.EqualValues(t, routerBreakerFailureThreshold-1, routerSrv.calls.Load())
+	assert.EqualValues(t, 0, railsCalls.Load())
+
+	// The threshold failure trips the breaker and this poll falls back to Rails.
+	job, healthy := rc.RequestJob(t.Context(), config, sessionInfo)
+	require.True(t, healthy)
+	require.NotNil(t, job)
+	assert.EqualValues(t, 1223, job.ID)
+	assert.EqualValues(t, routerBreakerFailureThreshold, routerSrv.calls.Load())
+	assert.EqualValues(t, 1, railsCalls.Load())
+
+	// While open, further polls go straight to Rails without contacting Relay.
+	job, healthy = rc.RequestJob(t.Context(), config, sessionInfo)
+	require.True(t, healthy)
+	require.NotNil(t, job)
+	assert.EqualValues(t, routerBreakerFailureThreshold, routerSrv.calls.Load(), "Relay is not contacted while the breaker is open")
+	assert.EqualValues(t, 2, railsCalls.Load())
+}
+
+func TestRequestJob_CircuitBreakerRecoversAfterCooldown(t *testing.T) {
+	rc, config, routerSrv, railsCalls := setupRouterWithRailsFallback(t)
+	now := time.Now()
+	rc.breaker = circuitbreaker.New(
+		routerBreakerFailureThreshold,
+		routerBreakerOpenTimeout,
+		circuitbreaker.WithClock(func() time.Time { return now }),
+	)
+	routerSrv.failCode.Store(int32(codes.Unavailable))
+	sessionInfo := &common.SessionInfo{}
+
+	// Trip the breaker.
+	for i := 0; i < routerBreakerFailureThreshold; i++ {
+		rc.RequestJob(t.Context(), config, sessionInfo)
+	}
+	relayCallsAtTrip := routerSrv.calls.Load()
+
+	// Open: the next poll serves from Rails and leaves Relay alone.
+	rc.RequestJob(t.Context(), config, sessionInfo)
+	assert.EqualValues(t, relayCallsAtTrip, routerSrv.calls.Load())
+
+	// Relay recovers and the open timeout elapses, so the next poll probes Relay.
+	routerSrv.failCode.Store(int32(codes.OK))
+	now = now.Add(routerBreakerOpenTimeout + time.Second)
+	railsBefore := railsCalls.Load()
+
+	job, healthy := rc.RequestJob(t.Context(), config, sessionInfo)
+	require.True(t, healthy)
+	require.NotNil(t, job)
+	assert.EqualValues(t, 1223, job.ID)
+	assert.EqualValues(t, relayCallsAtTrip+1, routerSrv.calls.Load(), "the half-open probe reaches Relay")
+	assert.EqualValues(t, railsBefore, railsCalls.Load(), "a successful probe is served by Relay, not Rails")
+
+	// The breaker is closed again, so subsequent polls route through Relay.
+	rc.RequestJob(t.Context(), config, sessionInfo)
+	assert.EqualValues(t, relayCallsAtTrip+2, routerSrv.calls.Load())
+}
+
+func TestIsRelayFailure(t *testing.T) {
+	failures := []codes.Code{
+		codes.Unavailable, codes.DeadlineExceeded, codes.Canceled,
+		codes.Internal, codes.Unknown, codes.ResourceExhausted,
+	}
+	for _, c := range failures {
+		assert.True(t, isRelayFailure(c), c.String())
+	}
+	ignored := []codes.Code{
+		codes.OK, codes.Unimplemented, codes.InvalidArgument,
+		codes.NotFound, codes.PermissionDenied,
+	}
+	for _, c := range ignored {
+		assert.False(t, isRelayFailure(c), c.String())
+	}
+}
+
+// setupRouterWithRailsFallback starts a gRPC router server and a Rails server
+// that serves both discovery and direct job requests, so tests can exercise the
+// fallback path. The returned counter tracks direct Rails job requests.
+func setupRouterWithRailsFallback(t *testing.T) (*Client, common.RunnerConfig, *mockRouterServer, *atomic.Int32) {
+	routerSrv := &mockRouterServer{t: t}
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	require.NoError(t, err)
+	t.Cleanup(func() { l.Close() })
+	r := grpc.NewServer()
+	rpc.RegisterJobRouterServer(r, routerSrv)
+	go func() { assert.NoError(t, r.Serve(l)) }()
+	t.Cleanup(r.GracefulStop)
+
+	discoveryJSON, err := json.Marshal(&common.RouterDiscovery{
+		ServerURL: fmt.Sprintf("grpc://%s", l.Addr()),
+	})
+	require.NoError(t, err)
+
+	var railsCalls atomic.Int32
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /api/v4/runners/router/discovery", func(w http.ResponseWriter, req *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, writeErr := w.Write(discoveryJSON)
+		assert.NoError(t, writeErr)
+	})
+	mux.HandleFunc("POST /api/v4/jobs/request", func(w http.ResponseWriter, req *http.Request) {
+		railsCalls.Add(1)
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusCreated)
+		_, writeErr := w.Write([]byte(fakeJobResponse))
+		assert.NoError(t, writeErr)
+	})
+	mux.Handle("/", http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		assert.Failf(t, "unexpected call", "%s %s", req.Method, req.URL)
+		w.WriteHeader(http.StatusNotImplemented)
+	}))
+	server := httptest.NewServer(mux)
+	t.Cleanup(server.Close)
+
+	certDir := t.TempDir()
+	rc := NewClient(
+		network.NewGitLabClient(network.WithCertificateDirectory(certDir)),
+		certDir,
+		"runner-test",
+	)
+	t.Cleanup(rc.Shutdown)
+	return rc, newConfig(server.URL), routerSrv, &railsCalls
+}
+
 func setupWithRouter(t *testing.T, withTLS bool) (*Client, string) {
 	certDir := ""
 	var l net.Listener
@@ -309,7 +445,8 @@ func newConfig(serverURL string) common.RunnerConfig {
 type mockRouterServer struct {
 	rpc.UnsafeJobRouterServer
 	t        *testing.T
-	disabled bool // when true, reports the Job Router as disabled, mirroring KAS when the job_router flag is off
+	disabled bool         // when true, reports the Job Router as disabled, mirroring Relay when the job_router flag is off
+	failCode atomic.Int32 // when non-zero, every GetJob fails with this gRPC code, simulating a Relay outage
 	calls    atomic.Int32
 }
 
@@ -318,6 +455,10 @@ func (s *mockRouterServer) GetJob(ctx context.Context, req *rpc.GetJobRequest) (
 
 	if s.disabled {
 		return nil, status.Error(codes.Unimplemented, "Job Router is not available. Please contact your administrator.")
+	}
+
+	if code := codes.Code(s.failCode.Load()); code != codes.OK {
+		return nil, status.Error(code, "simulated Relay failure")
 	}
 
 	assert.NotEmpty(s.t, metadata.ValueFromIncomingContext(ctx, requestIDMetadataKey))
