@@ -85,10 +85,16 @@ func (s *executor) guardSuspendSecurityContext() error {
 	sc := s.Config.Kubernetes.GetContainerSecurityContext(
 		s.Config.Kubernetes.BuildContainerSecurityContext, s.defaultCapDrop()...)
 
-	runAsNonRoot := sc.RunAsNonRoot != nil && *sc.RunAsNonRoot
-	if pod := s.Config.Kubernetes.GetPodSecurityContext(); pod != nil &&
-		pod.RunAsNonRoot != nil && *pod.RunAsNonRoot {
-		runAsNonRoot = true
+	// Kubernetes resolves run_as_non_root with the container-level value winning
+	// over the pod-level one (same precedence as run_as_user). Honor that: an
+	// explicit container value is authoritative; fall back to pod-level only when
+	// the container leaves it unset. This avoids a false positive on a hardened
+	// pod (pod-level true) where the build container explicitly opts out (false).
+	runAsNonRoot := false
+	if sc.RunAsNonRoot != nil {
+		runAsNonRoot = *sc.RunAsNonRoot
+	} else if pod := s.Config.Kubernetes.GetPodSecurityContext(); pod != nil && pod.RunAsNonRoot != nil {
+		runAsNonRoot = *pod.RunAsNonRoot
 	}
 	if runAsNonRoot {
 		return errors.New(

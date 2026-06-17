@@ -842,6 +842,22 @@ func TestGuardSuspendSecurityContext_PodLevelRunAsNonRoot_ReturnsError(t *testin
 	assert.Contains(t, err.Error(), "run_as_non_root")
 }
 
+func TestGuardSuspendSecurityContext_ContainerRunAsNonRootFalseOverridesPodTrue_OK(t *testing.T) {
+	// Kubernetes lets the container-level run_as_non_root override the pod-level
+	// one. A hardened pod (run_as_non_root=true) with the build container
+	// explicitly opted out (false) runs as root, so the guard must not fire.
+	cfg := &common.KubernetesConfig{
+		BuildContainerSecurityContext: common.KubernetesContainerSecurityContext{
+			Privileged:   boolPtr(true),
+			RunAsNonRoot: boolPtr(false),
+		},
+	}
+	cfg.PodSecurityContext.RunAsNonRoot = boolPtr(true)
+	e := newSuspendGuardExecutor(t, cfg)
+
+	require.NoError(t, e.guardSuspendSecurityContext())
+}
+
 func TestGuardSuspendSecurityContext_ReadOnlyRootFs_NoHardError(t *testing.T) {
 	// Writes target /persist + overlay, not the container rootfs, so a
 	// read-only root filesystem is deliberately not a hard error.
