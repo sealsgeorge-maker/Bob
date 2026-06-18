@@ -63,8 +63,6 @@ type Client struct {
 	delegate       Delegate
 	factory        *ClientConnFactory
 	breaker        *circuitbreaker.Breaker
-	breakerState   prometheus.Gauge
-	breakerTrips   prometheus.Counter
 	mu             sync.Mutex
 	disco          *common.RouterDiscovery
 	discoExpiresAt time.Time
@@ -75,27 +73,17 @@ func NewClient(delegate Delegate, certDirectory, userAgent string) *Client {
 		Network:  delegate,
 		delegate: delegate,
 		factory:  NewClientConnFactory(certDirectory, userAgent),
-		breaker:  circuitbreaker.New(routerBreakerFailureThreshold, routerBreakerOpenTimeout),
-		breakerState: prometheus.NewGauge(prometheus.GaugeOpts{
-			Name: "gitlab_runner_job_router_circuit_breaker_state",
-			Help: "State of the Job Router circuit breaker (0 = closed, 1 = open, 2 = half-open).",
-		}),
-		breakerTrips: prometheus.NewCounter(prometheus.CounterOpts{
-			Name: "gitlab_runner_job_router_circuit_breaker_trips_total",
-			Help: "Total number of times the Job Router circuit breaker has tripped open.",
-		}),
+		breaker: circuitbreaker.New(routerBreakerFailureThreshold, routerBreakerOpenTimeout,
+			circuitbreaker.WithMetrics("gitlab_runner", "job_router_circuit_breaker")),
 	}
 }
 
 func (c *Client) Describe(ch chan<- *prometheus.Desc) {
-	c.breakerState.Describe(ch)
-	c.breakerTrips.Describe(ch)
+	c.breaker.Describe(ch)
 }
 
 func (c *Client) Collect(ch chan<- prometheus.Metric) {
-	c.breakerState.Set(float64(c.breaker.State()))
-	c.breakerState.Collect(ch)
-	c.breakerTrips.Collect(ch)
+	c.breaker.Collect(ch)
 }
 
 func (c *Client) Shutdown() {
@@ -136,7 +124,6 @@ func (c *Client) RequestJob(ctx context.Context, config common.RunnerConfig, ses
 	if err != nil {
 		config.Log().WithError(err).Error("Dial")
 		if c.breaker.RecordFailure() {
-			c.breakerTrips.Inc()
 			config.Log().WithField("job_router_url", disco.ServerURL).
 				Warn("Job router circuit breaker tripped on dial failure, falling back to direct job requests")
 		}
@@ -187,7 +174,6 @@ func (c *Client) handleRouterError(err error, disco *common.RouterDiscovery, con
 		// The router is unreachable: count it toward the breaker. On trip, fall back;
 		// below the threshold, treat it as transient and keep polling the router.
 		if c.breaker.RecordFailure() {
-			c.breakerTrips.Inc()
 			config.Log().WithError(err).WithField("job_router_url", disco.ServerURL).
 				Warn("Job router circuit breaker tripped, falling back to direct job requests")
 			return false, true

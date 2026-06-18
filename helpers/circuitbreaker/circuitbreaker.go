@@ -3,7 +3,11 @@ package circuitbreaker
 import (
 	"sync"
 	"time"
+
+	"github.com/prometheus/client_golang/prometheus"
 )
+
+var _ prometheus.Collector = (*Breaker)(nil)
 
 // State is the state of a Breaker.
 type State int32
@@ -27,6 +31,14 @@ type Breaker struct {
 	// which resets it to 0, so it is deliberately left untouched when opening.
 	failures int
 	openedAt time.Time
+
+	// metrics is non-nil only when WithMetrics is set.
+	metrics *breakerMetrics
+}
+
+type breakerMetrics struct {
+	state prometheus.GaugeFunc
+	trips prometheus.Counter
 }
 
 // Option configures a Breaker.
@@ -35,6 +47,30 @@ type Option func(*Breaker)
 // WithClock overrides the time source. It is primarily useful in tests.
 func WithClock(now func() time.Time) Option {
 	return func(b *Breaker) { b.now = now }
+}
+
+// WithMetrics enables Prometheus metrics for the breaker. The caller supplies
+// the metric namespace and subsystem so the breaker stays generic, and it
+// exposes <namespace>_<subsystem>_state (gauge: 0 closed, 1 open, 2 half-open)
+// and <namespace>_<subsystem>_trips_total (counter). With this option the
+// Breaker implements prometheus.Collector; register it to export the metrics.
+func WithMetrics(namespace, subsystem string) Option {
+	return func(b *Breaker) {
+		b.metrics = &breakerMetrics{
+			state: prometheus.NewGaugeFunc(prometheus.GaugeOpts{
+				Namespace: namespace,
+				Subsystem: subsystem,
+				Name:      "state",
+				Help:      "Circuit breaker state (0 = closed, 1 = open, 2 = half-open).",
+			}, func() float64 { return float64(b.State()) }),
+			trips: prometheus.NewCounter(prometheus.CounterOpts{
+				Namespace: namespace,
+				Subsystem: subsystem,
+				Name:      "trips_total",
+				Help:      "Total number of times the circuit breaker has tripped open.",
+			}),
+		}
+	}
 }
 
 // New returns a Breaker that opens after threshold consecutive failures and
@@ -119,4 +155,27 @@ func (b *Breaker) State() State {
 func (b *Breaker) open() {
 	b.state = Open
 	b.openedAt = b.now()
+	if b.metrics != nil {
+		b.metrics.trips.Inc()
+	}
+}
+
+// Describe implements prometheus.Collector. It is a no-op unless WithMetrics
+// was set.
+func (b *Breaker) Describe(ch chan<- *prometheus.Desc) {
+	if b.metrics == nil {
+		return
+	}
+	b.metrics.state.Describe(ch)
+	b.metrics.trips.Describe(ch)
+}
+
+// Collect implements prometheus.Collector. It is a no-op unless WithMetrics was
+// set.
+func (b *Breaker) Collect(ch chan<- prometheus.Metric) {
+	if b.metrics == nil {
+		return
+	}
+	b.metrics.state.Collect(ch)
+	b.metrics.trips.Collect(ch)
 }
