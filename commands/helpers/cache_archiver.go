@@ -285,26 +285,35 @@ func replaceFile(src, dst string) error {
 }
 
 func filesEqual(a, b string) (bool, error) {
-	aInfo, err := os.Stat(a)
+	aSize, aExists, err := fileSizeIfExists(a)
 	if err != nil {
-		if errors.Is(err, fs.ErrNotExist) {
-			return false, nil
-		}
 		return false, err
 	}
 
-	bInfo, err := os.Stat(b)
+	bSize, bExists, err := fileSizeIfExists(b)
 	if err != nil {
-		if errors.Is(err, fs.ErrNotExist) {
-			return false, nil
-		}
 		return false, err
 	}
 
-	if aInfo.Size() != bInfo.Size() {
+	if !aExists || !bExists || aSize != bSize {
 		return false, nil
 	}
 
+	return fileContentsEqual(a, b)
+}
+
+func fileSizeIfExists(path string) (int64, bool, error) {
+	info, err := os.Stat(path)
+	if err == nil {
+		return info.Size(), true, nil
+	}
+	if errors.Is(err, fs.ErrNotExist) {
+		return 0, false, nil
+	}
+	return 0, false, err
+}
+
+func fileContentsEqual(a, b string) (bool, error) {
 	aFile, err := os.Open(a)
 	if err != nil {
 		return false, err
@@ -317,32 +326,47 @@ func filesEqual(a, b string) (bool, error) {
 	}
 	defer bFile.Close()
 
+	return readersEqual(aFile, bFile)
+}
+
+func readersEqual(a, b io.Reader) (bool, error) {
 	aBuffer := make([]byte, archiveCompareBufferSize)
 	bBuffer := make([]byte, archiveCompareBufferSize)
 
 	for {
-		aRead, aErr := io.ReadFull(aFile, aBuffer)
-		bRead, bErr := io.ReadFull(bFile, bBuffer)
+		aRead, aErr := io.ReadFull(a, aBuffer)
+		bRead, bErr := io.ReadFull(b, bBuffer)
 
 		if aRead != bRead || !bytes.Equal(aBuffer[:aRead], bBuffer[:bRead]) {
 			return false, nil
 		}
 
-		if errors.Is(aErr, io.EOF) && errors.Is(bErr, io.EOF) {
-			return true, nil
-		}
-
-		if errors.Is(aErr, io.ErrUnexpectedEOF) && errors.Is(bErr, io.ErrUnexpectedEOF) {
-			return true, nil
-		}
-
-		if aErr != nil && !errors.Is(aErr, io.ErrUnexpectedEOF) {
-			return false, aErr
-		}
-		if bErr != nil && !errors.Is(bErr, io.ErrUnexpectedEOF) {
-			return false, bErr
+		if aErr != nil || bErr != nil {
+			return readErrorsEqual(aErr, bErr)
 		}
 	}
+}
+
+func readErrorsEqual(aErr, bErr error) (bool, error) {
+	if err := unexpectedReadError(aErr); err != nil {
+		return false, err
+	}
+	if err := unexpectedReadError(bErr); err != nil {
+		return false, err
+	}
+
+	return isTerminalReadError(aErr) && isTerminalReadError(bErr), nil
+}
+
+func unexpectedReadError(err error) error {
+	if err == nil || isTerminalReadError(err) {
+		return nil
+	}
+	return err
+}
+
+func isTerminalReadError(err error) bool {
+	return errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF)
 }
 
 func (c *CacheArchiverCommand) tryRenameAlternateFile() {
