@@ -8,10 +8,47 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
+
+func TestCacheArchiverSkipsUploadWhenArchiveContentIsUnchanged(t *testing.T) {
+	tmpDir := t.TempDir()
+	t.Chdir(tmpDir)
+
+	cacheFile := filepath.Join(tmpDir, "cache.zip")
+	cachePath := "cache-file"
+	require.NoError(t, os.WriteFile(cachePath, []byte("cache content"), 0o600))
+
+	uploads := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		require.Equal(t, http.MethodPut, r.Method)
+		uploads++
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer srv.Close()
+
+	cmd := &CacheArchiverCommand{
+		File: cacheFile,
+		URL:  srv.URL + "/upload",
+	}
+	cmd.Paths = []string{cachePath}
+
+	cmd.Execute(nil)
+	require.Equal(t, 1, uploads)
+
+	cachePathInfo, err := os.Stat(cachePath)
+	require.NoError(t, err)
+
+	olderThanCachedFile := cachePathInfo.ModTime().Add(-time.Minute)
+	require.NoError(t, os.Chtimes(cacheFile, olderThanCachedFile, olderThanCachedFile))
+
+	cmd.Execute(nil)
+
+	assert.Equal(t, 1, uploads)
+}
 
 func TestUploadExistingArchiveIfNeeded(t *testing.T) {
 	tests := map[string]struct {
