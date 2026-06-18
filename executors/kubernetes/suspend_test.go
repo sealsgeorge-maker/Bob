@@ -141,13 +141,59 @@ func TestEnsureSuspendRootfsPVC(t *testing.T) {
 	}
 }
 
-func TestDeleteSuspendRootfsPVC_SkipsWhenNameUnset(t *testing.T) {
-	e := newTestExecutorWithKubeClient(t, &common.KubernetesConfig{})
+func TestDeleteSuspendRootfsPVC(t *testing.T) {
+	tests := []struct {
+		name       string
+		pvcName    string
+		isResume   bool
+		pod        *api.Pod
+		wantDelete bool
+	}{
+		{
+			name:       "no PVC name — nothing to delete",
+			pvcName:    "",
+			pod:        &api.Pod{},
+			wantDelete: false,
+		},
+		{
+			name:       "non-resume job — delete PVC we created",
+			pvcName:    "gl-runner-env-abc",
+			pod:        &api.Pod{},
+			wantDelete: true,
+		},
+		{
+			name:       "non-resume job, no pod — still delete PVC we created",
+			pvcName:    "gl-runner-env-abc",
+			pod:        nil,
+			wantDelete: true,
+		},
+		{
+			name:       "resume job, pod created — delete inherited PVC",
+			pvcName:    "gl-runner-env-abc",
+			isResume:   true,
+			pod:        &api.Pod{},
+			wantDelete: true,
+		},
+		{
+			name:       "resume job, no pod — retain inherited PVC (Prepare failed)",
+			pvcName:    "gl-runner-env-abc",
+			isResume:   true,
+			pod:        nil,
+			wantDelete: false,
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			e := newTestExecutorWithKubeClient(t, &common.KubernetesConfig{})
+			e.suspendRootfsPVCName = tc.pvcName
+			e.isResume = tc.isResume
+			e.pod = tc.pod
 
-	e.deleteSuspendRootfsPVC(t.Context())
+			e.deleteSuspendRootfsPVC(t.Context())
 
-	assert.False(t, hasDelete(e.kubeClient.(*fake.Clientset), "persistentvolumeclaims"),
-		"no Kubernetes call must be made when suspendRootfsPVCName is empty")
+			assert.Equal(t, tc.wantDelete, hasDelete(e.kubeClient.(*fake.Clientset), "persistentvolumeclaims"))
+		})
+	}
 }
 
 func TestOverlayEntrypointScript_ContainsKeySteps(t *testing.T) {
@@ -401,58 +447,6 @@ func TestResume_OldV1KeyWithBuildsPVC_Succeeds(t *testing.T) {
 	assert.Equal(t, "rootfs-pvc", e.suspendRootfsPVCName)
 }
 
-func Test_shouldDeleteSuspendPVC(t *testing.T) {
-	tests := []struct {
-		name       string
-		pvcName    string
-		isResume   bool
-		podCreated bool
-		want       bool
-	}{
-		{
-			name:       "no PVC name — nothing to delete",
-			pvcName:    "",
-			isResume:   false,
-			podCreated: true,
-			want:       false,
-		},
-		{
-			name:       "non-resume job — delete PVC we created",
-			pvcName:    "gl-runner-env-abc",
-			isResume:   false,
-			podCreated: true,
-			want:       true,
-		},
-		{
-			name:       "non-resume job, no pod — still delete PVC we created",
-			pvcName:    "gl-runner-env-abc",
-			isResume:   false,
-			podCreated: false,
-			want:       true,
-		},
-		{
-			name:       "resume job, pod created — delete inherited PVC",
-			pvcName:    "gl-runner-env-abc",
-			isResume:   true,
-			podCreated: true,
-			want:       true,
-		},
-		{
-			name:       "resume job, no pod — retain inherited PVC (Prepare failed)",
-			pvcName:    "gl-runner-env-abc",
-			isResume:   true,
-			podCreated: false,
-			want:       false,
-		},
-	}
-
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			got := shouldDeleteSuspendPVC(tc.pvcName, tc.isResume, tc.podCreated)
-			assert.Equal(t, tc.want, got)
-		})
-	}
-}
 
 func TestCleanup_PVCLifecycle(t *testing.T) {
 	tests := []struct {

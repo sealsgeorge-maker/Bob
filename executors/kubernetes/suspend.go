@@ -274,13 +274,14 @@ func (s *executor) deleteSuspendRootfsPVC(ctx context.Context) {
 	if s.suspendRootfsPVCName == "" {
 		return
 	}
-	if s.kubeClient == nil || s.configurationOverwrites == nil {
+	// For a resume job, retain the PVC if no pod was created — Prepare failed
+	// before the job ran, so the user can retry with the same environment.
+	if s.isResume && s.pod == nil {
 		return
 	}
-	var kubeClient kubernetes.Interface = s.kubeClient
 	//nolint:gocritic // kubeAPI annotation, not commented-out code
 	// kubeAPI: persistentvolumeclaims, delete, FF_SUSPENDABLE_ENVIRONMENTS=true
-	err := kubeClient.CoreV1().PersistentVolumeClaims(s.configurationOverwrites.namespace).
+	err := s.kubeClient.CoreV1().PersistentVolumeClaims(s.configurationOverwrites.namespace).
 		Delete(ctx, s.suspendRootfsPVCName, metav1.DeleteOptions{})
 	if err != nil && !kubeerrors.IsNotFound(err) {
 		s.BuildLogger.Warningln(fmt.Sprintf("failed to delete rootfs suspend PVC %q: %v", s.suspendRootfsPVCName, err))
@@ -435,21 +436,6 @@ func (s *executor) Resume(_ context.Context, fields url.Values) error {
 // i.e. b.run() was entered and CurrentState transitioned away from Pending.
 // If state is still Pending, Prepare failed before the job executed and the
 // inherited PVC must be preserved so the user can retry the resume.
-func shouldDeleteSuspendPVC(pvcName string, isResume bool, podCreated bool) bool {
-	if pvcName == "" {
-		return false
-	}
-	if !isResume {
-		return true
-	}
-	// For an inherited PVC: only delete if a pod was created.
-	// No pod means Prepare failed before the job ran — retain so the user can retry.
-	return podCreated
-}
-
-func (s *executor) shouldDeleteSuspendRootfsPVC() bool {
-	return shouldDeleteSuspendPVC(s.suspendRootfsPVCName, s.isResume, s.pod != nil)
-}
 
 // prepareResume is called from Prepare() when the build carries an EnvironmentKey.
 // It parses the key, validates runner and system identity, and delegates state

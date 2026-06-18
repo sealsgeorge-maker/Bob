@@ -1482,9 +1482,7 @@ func (s *executor) Cleanup() {
 		s.deleteCredentialsSecret(ctx)
 	} else {
 		s.cleanupResources()
-		if s.shouldDeleteSuspendRootfsPVC() {
-			s.deleteSuspendRootfsPVC(ctx)
-		}
+		s.deleteSuspendRootfsPVC(ctx)
 	}
 
 	if s.isSuspendableJob() {
