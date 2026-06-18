@@ -2072,6 +2072,9 @@ func (s *executor) isDefaultBuildsDirVolumeRequired() bool {
 }
 
 func (s *executor) isSharedBuildsDirRequired() bool {
+	if s.isSuspendableJob() {
+		return false
+	}
 	// Return quickly when default builds dir is used as job is
 	// isolated to pod, so no need for SharedBuildsDir behavior
 	if s.isDefaultBuildsDirVolumeRequired() {

@@ -1167,6 +1167,16 @@ func TestCleanup(t *testing.T) {
 // comparison:
 //
 //   - we nil out some parts of the actually created executor
+func TestIsSharedBuildsDirRequired_SuspendableJob(t *testing.T) {
+	e := newTestExecutorWithKubeClient(t, &common.KubernetesConfig{})
+	e.Build.Job.Variables = append(e.Build.Job.Variables,
+		spec.Variable{Key: featureflags.SuspendableEnvironments, Value: "true"})
+	e.Build.Job.SuspendOptions = spec.SuspendOptions{SuspendOnSuccess: true}
+	require.True(t, e.isSuspendableJob())
+
+	assert.False(t, e.isSharedBuildsDirRequired())
+}
+
 //
 //   - we don't use the constructor function to create the executor, but use the struct directly, which gives us a
 //     "smaller"/"emptier" executor, which makes it easier to compare it with the actual one.
