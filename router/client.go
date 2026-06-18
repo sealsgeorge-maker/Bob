@@ -35,6 +35,11 @@ const (
 	// routerBreakerOpenTimeout is how long the breaker stays open before allowing
 	// a trial request to test recovery.
 	routerBreakerOpenTimeout = 30 * time.Second
+	// routerBreakerFailureGrace requires failures to persist for at least this
+	// long before tripping, so a burst of simultaneous failures (e.g. a shared
+	// connection dropping during a router rollout) does not trip the breaker -
+	// only a sustained outage does. Initial estimate, tunable via gitlab-runner#39407.
+	routerBreakerFailureGrace = 5 * time.Second
 )
 
 // isRouterFailure reports whether a GetJob gRPC code means the router is
@@ -74,6 +79,7 @@ func NewClient(delegate Delegate, certDirectory, userAgent string) *Client {
 		delegate: delegate,
 		factory:  NewClientConnFactory(certDirectory, userAgent),
 		breaker: circuitbreaker.New(routerBreakerFailureThreshold, routerBreakerOpenTimeout,
+			circuitbreaker.WithFailureGrace(routerBreakerFailureGrace),
 			circuitbreaker.WithMetrics("gitlab_runner", "job_router_circuit_breaker")),
 	}
 }

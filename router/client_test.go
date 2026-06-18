@@ -224,52 +224,65 @@ func TestRequestJob_JobRouterDisabled_FallsBackAndRediscovers(t *testing.T) {
 	assert.EqualValues(t, 2, discoveryCalls.Load())
 }
 
+// installTestBreaker replaces the client's breaker with one matching production
+// (threshold, open timeout, failure grace) but driven by a controllable clock,
+// so tests can advance time to cross the grace and cooldown windows.
+func installTestBreaker(rc *Client, now *time.Time) {
+	rc.breaker = circuitbreaker.New(
+		routerBreakerFailureThreshold,
+		routerBreakerOpenTimeout,
+		circuitbreaker.WithFailureGrace(routerBreakerFailureGrace),
+		circuitbreaker.WithClock(func() time.Time { return *now }),
+	)
+}
+
 func TestRequestJob_SustainedRouterFailure_TripsAndFallsBack(t *testing.T) {
 	rc, config, routerSrv, railsCalls := setupRouterWithRailsFallback(t)
+	now := time.Now()
+	installTestBreaker(rc, &now)
 	routerSrv.failCode.Store(int32(codes.Unavailable))
 	sessionInfo := &common.SessionInfo{}
 
-	// Below the threshold the failures are transient: the runner stays healthy,
-	// keeps polling the router, and does not fall back to Rails.
-	for i := 0; i < routerBreakerFailureThreshold-1; i++ {
+	// Failures within the grace window are transient: the runner stays healthy,
+	// keeps polling the router, and does not fall back to Rails - even once the
+	// failure count has passed the threshold.
+	for i := 0; i < routerBreakerFailureThreshold+1; i++ {
 		job, healthy := rc.RequestJob(t.Context(), config, sessionInfo)
 		assert.Nil(t, job)
 		assert.True(t, healthy)
 	}
-	assert.EqualValues(t, routerBreakerFailureThreshold-1, routerSrv.calls.Load())
-	assert.EqualValues(t, 0, railsCalls.Load())
+	assert.EqualValues(t, 0, railsCalls.Load(), "no fallback within the grace window")
 
-	// The threshold failure trips the breaker and this poll falls back to Rails.
+	// Once the failures span the grace window, the next poll trips and falls back.
+	now = now.Add(routerBreakerFailureGrace + time.Second)
 	job, healthy := rc.RequestJob(t.Context(), config, sessionInfo)
 	require.True(t, healthy)
 	require.NotNil(t, job)
 	assert.EqualValues(t, 1223, job.ID)
-	assert.EqualValues(t, routerBreakerFailureThreshold, routerSrv.calls.Load())
 	assert.EqualValues(t, 1, railsCalls.Load())
 
 	// While open, further polls go straight to Rails without contacting the router.
+	callsWhileOpen := routerSrv.calls.Load()
 	job, healthy = rc.RequestJob(t.Context(), config, sessionInfo)
 	require.True(t, healthy)
 	require.NotNil(t, job)
-	assert.EqualValues(t, routerBreakerFailureThreshold, routerSrv.calls.Load(), "the router is not contacted while the breaker is open")
+	assert.EqualValues(t, callsWhileOpen, routerSrv.calls.Load(), "the router is not contacted while the breaker is open")
 	assert.EqualValues(t, 2, railsCalls.Load())
 }
 
 func TestRequestJob_CircuitBreakerRecoversAfterCooldown(t *testing.T) {
 	rc, config, routerSrv, railsCalls := setupRouterWithRailsFallback(t)
 	now := time.Now()
-	rc.breaker = circuitbreaker.New(
-		routerBreakerFailureThreshold,
-		routerBreakerOpenTimeout,
-		circuitbreaker.WithClock(func() time.Time { return now }),
-	)
+	installTestBreaker(rc, &now)
 	routerSrv.failCode.Store(int32(codes.Unavailable))
 	sessionInfo := &common.SessionInfo{}
 
-	// Trip the breaker.
+	// Trip the breaker: drive failures past the grace window.
 	for i := 0; i < routerBreakerFailureThreshold; i++ {
 		rc.RequestJob(t.Context(), config, sessionInfo)
 	}
+	now = now.Add(routerBreakerFailureGrace + time.Second)
+	rc.RequestJob(t.Context(), config, sessionInfo)
 	routerCallsAtTrip := routerSrv.calls.Load()
 
 	// Open: the next poll serves from Rails and leaves the router alone.
@@ -335,19 +348,17 @@ func TestRequestJob_CircuitBreakerRecoversDespiteEmptyDiscovery(t *testing.T) {
 	rc := NewClient(network.NewGitLabClient(network.WithCertificateDirectory(certDir)), certDir, "runner-test")
 	t.Cleanup(rc.Shutdown)
 	now := time.Now()
-	rc.breaker = circuitbreaker.New(
-		routerBreakerFailureThreshold,
-		routerBreakerOpenTimeout,
-		circuitbreaker.WithClock(func() time.Time { return now }),
-	)
+	installTestBreaker(rc, &now)
 	config := newConfig(server.URL)
 	sessionInfo := &common.SessionInfo{}
 
-	// Trip the breaker.
+	// Trip the breaker: drive failures past the grace window.
 	routerSrv.failCode.Store(int32(codes.Unavailable))
 	for i := 0; i < routerBreakerFailureThreshold; i++ {
 		rc.RequestJob(t.Context(), config, sessionInfo)
 	}
+	now = now.Add(routerBreakerFailureGrace + time.Second)
+	rc.RequestJob(t.Context(), config, sessionInfo)
 	callsAfterTrip := routerSrv.calls.Load()
 
 	// Cooldown elapses, but discovery now returns no router for the recovery poll.

@@ -20,9 +20,10 @@ const (
 
 // Breaker is a circuit breaker. It is safe for concurrent use.
 type Breaker struct {
-	threshold   int
-	openTimeout time.Duration
-	now         func() time.Time
+	threshold    int
+	openTimeout  time.Duration
+	failureGrace time.Duration
+	now          func() time.Time
 
 	mu    sync.Mutex
 	state State
@@ -30,7 +31,10 @@ type Breaker struct {
 	// state. The breaker is only ever re-entered into Closed via RecordSuccess,
 	// which resets it to 0, so it is deliberately left untouched when opening.
 	failures int
-	openedAt time.Time
+	// firstFailureAt is when the current consecutive-failure streak began, used
+	// to enforce failureGrace.
+	firstFailureAt time.Time
+	openedAt       time.Time
 
 	// metrics is non-nil only when WithMetrics is set.
 	metrics *breakerMetrics
@@ -47,6 +51,17 @@ type Option func(*Breaker)
 // WithClock overrides the time source. It is primarily useful in tests.
 func WithClock(now func() time.Time) Option {
 	return func(b *Breaker) { b.now = now }
+}
+
+// WithFailureGrace makes the breaker trip only once it has been failing
+// continuously for at least d, in addition to reaching the failure threshold.
+// This stops a burst of simultaneous failures - e.g. every in-flight request
+// failing at once when a shared connection drops during a deploy - from tripping
+// the breaker, while still tripping on a sustained outage. With the default (0)
+// the grace check is a no-op (elapsed is always >= 0), so the breaker trips on
+// the consecutive-failure count alone.
+func WithFailureGrace(d time.Duration) Option {
+	return func(b *Breaker) { b.failureGrace = d }
 }
 
 // WithMetrics enables Prometheus metrics for the breaker. The caller supplies
@@ -133,8 +148,12 @@ func (b *Breaker) RecordFailure() (tripped bool) {
 	case Open:
 		return false
 	default: // Closed
+		t := b.now()
+		if b.failures == 0 {
+			b.firstFailureAt = t
+		}
 		b.failures++
-		if b.failures >= b.threshold {
+		if b.failures >= b.threshold && t.Sub(b.firstFailureAt) >= b.failureGrace {
 			b.open()
 			return true
 		}

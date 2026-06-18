@@ -13,6 +13,7 @@ import (
 const (
 	testThreshold   = 3
 	testOpenTimeout = 30 * time.Second
+	testGrace       = 5 * time.Second
 )
 
 // gaugeState returns the value the breaker's state gauge reports.
@@ -48,6 +49,30 @@ func TestBreaker_SuccessResetsFailureCount(t *testing.T) {
 	assert.Zero(t, testutil.ToFloat64(b.metrics.trips), "no trip yet, the reset deferred it")
 	assert.True(t, b.RecordFailure())
 	assert.EqualValues(t, 1, testutil.ToFloat64(b.metrics.trips))
+}
+
+func TestBreaker_FailureGraceIgnoresInstantBurst(t *testing.T) {
+	now := time.Now()
+	b := New(testThreshold, testOpenTimeout,
+		WithClock(func() time.Time { return now }),
+		WithFailureGrace(testGrace))
+
+	// A burst of well over the threshold at one instant stays closed: the
+	// failures don't span the grace window.
+	for i := 0; i < testThreshold+2; i++ {
+		assert.False(t, b.RecordFailure(), "instantaneous burst stays within the grace window")
+	}
+	assert.True(t, b.Allow(), "breaker is still closed")
+
+	// A success resets the streak.
+	b.RecordSuccess()
+
+	// Failures that persist past the grace window trip.
+	for i := 0; i < testThreshold; i++ {
+		assert.False(t, b.RecordFailure(), "within the grace window")
+	}
+	now = now.Add(testGrace + time.Second)
+	assert.True(t, b.RecordFailure(), "sustained failure past the grace window trips")
 }
 
 func TestBreaker_HalfOpenTrialAfterTimeout(t *testing.T) {
