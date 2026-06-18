@@ -136,6 +136,17 @@ func GetRemoteSuccessfulBuildPrintVars(shell string, vars ...string) (spec.Job, 
 	return GetRemoteBuildResponse(printVarsCmd...)
 }
 
+// GetRemoteSuccessfulBuildPrintVarsAndFileVars returns a job that prints the
+// given environment variables and, for each file variable, the CONTENT read
+// back from the path its env var points to. Used to exercise masking of
+// file-variable content. See issue 39543.
+func GetRemoteSuccessfulBuildPrintVarsAndFileVars(shell string, vars []string, fileVars []string) (spec.Job, error) {
+	cmds := getShellPrintVars(shell, vars...)
+	cmds = append(cmds, getShellPrintFileVars(shell, fileVars...)...)
+
+	return GetRemoteBuildResponse(cmds...)
+}
+
 func GetRemoteSuccessfulBuildPrintVarsAfterScript(shell string, vars ...string) (spec.Job, error) {
 	printVarsCmd := getShellPrintVars(shell, vars...)
 
@@ -226,6 +237,26 @@ func getShellPrintVars(shell string, vars ...string) []string {
 	}
 
 	return envCommand
+}
+
+// getShellPrintFileVars emits commands that read back a file variable's
+// content (the env var holds the path) and print it as `<VAR>_CONTENT=<content>`.
+func getShellPrintFileVars(shell string, vars ...string) []string {
+	var fmtStr string
+
+	switch shell {
+	case "powershell", "pwsh":
+		fmtStr = "echo %s_CONTENT=$(Get-Content $env:%s)"
+	default:
+		fmtStr = `echo %s_CONTENT=$(cat "$%s")`
+	}
+
+	var cmds []string
+	for _, v := range vars {
+		cmds = append(cmds, fmt.Sprintf(fmtStr, v, v))
+	}
+
+	return cmds
 }
 
 func GetRemoteSuccessfulBuildWithDumpedVariables() (spec.Job, error) {
