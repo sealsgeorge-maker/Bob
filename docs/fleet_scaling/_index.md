@@ -236,6 +236,9 @@ To view those metrics on a runner, execute the command as noted in [available me
 | `gitlab_runner_job_execution_mode_total`                       | This displays the total jobs executed by mode (`steps` or `traditional`) and executor. |
 | `gitlab_runner_job_router_circuit_breaker_state`               | State of the Job Router circuit breaker (`0` = closed, `1` = open, `2` = half-open). |
 | `gitlab_runner_job_router_circuit_breaker_trips_total`         | The number of times the Job Router circuit breaker has tripped open. |
+| `gitlab_runner_job_router_circuit_breaker_fallbacks_total`     | The number of job requests served by direct Rails polling because the Job Router circuit breaker was open or tripped. |
+| `gitlab_runner_job_router_discovery_cache_total`               | Job Router discovery cache lookups, labeled by result (`hit` or `miss`). |
+| `gitlab_runner_job_router_get_job_duration_seconds`            | Histogram of Job Router `GetJob` RPC duration as observed by the runner. |
 | `gitlab_runner_limit`                                          | The current value of the limit setting. |
 | `gitlab_runner_request_concurrency`                            | The current number of concurrent requests for a new job. |
 | `gitlab_runner_request_concurrency_exceeded_total`             | Count of excess requests above the configured `request_concurrency` limit. |
