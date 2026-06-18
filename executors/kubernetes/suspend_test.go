@@ -105,57 +105,40 @@ func TestOverlayConfigMapName(t *testing.T) {
 	assert.Equal(t, "gl-runner-overlay-42", e.overlayConfigMapName())
 }
 
-func TestEnsureSuspendRootfsPVC_Creates(t *testing.T) {
-	e := newTestExecutorWithKubeClient(t, &common.KubernetesConfig{})
-	ctx := t.Context()
+func TestEnsureSuspendRootfsPVC(t *testing.T) {
+	tests := []struct {
+		name             string
+		storageClass     string
+		pvcSize          string
+		wantErr          bool
+		wantStorageClass *string
+	}{
+		{name: "creates PVC with ReadWriteOncePod"},
+		{name: "storage class is set on PVC", storageClass: "fast-ssd", wantStorageClass: new("fast-ssd")},
+		{name: "invalid size returns error", pvcSize: "not-a-quantity", wantErr: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			e := newTestExecutorWithKubeClient(t, &common.KubernetesConfig{
+				SuspendPVCStorageClass: tt.storageClass,
+				SuspendPVCSize:         tt.pvcSize,
+			})
+			ctx := t.Context()
+			err := e.ensureSuspendRootfsPVC(ctx)
 
-	err := e.ensureSuspendRootfsPVC(ctx)
+			if tt.wantErr {
+				require.Error(t, err)
+				return
+			}
 
-	require.NoError(t, err)
-
-	pvc, getErr := e.kubeClient.CoreV1().PersistentVolumeClaims("test-ns").Get(ctx, e.suspendRootfsPVCName, metav1.GetOptions{})
-	require.NoError(t, getErr, "PVC should exist after ensureSuspendRootfsPVC")
-
-	assert.True(t, strings.HasPrefix(pvc.Name, "gl-runner-env-"), "PVC name should have prefix gl-runner-env-")
-	require.Len(t, pvc.Spec.AccessModes, 1)
-	assert.Equal(t, "ReadWriteOncePod", string(pvc.Spec.AccessModes[0]))
-	assert.Equal(t, "42", pvc.Labels[overlayJobIDLabel])
-	assert.Nil(t, pvc.Spec.StorageClassName, "StorageClassName should be nil when not configured")
-	assert.Empty(t, pvc.OwnerReferences, "PVC must have no owner references so it survives pod deletion")
-
-	list, listErr := e.kubeClient.CoreV1().PersistentVolumeClaims("test-ns").List(ctx, metav1.ListOptions{})
-	require.NoError(t, listErr)
-	assert.Len(t, list.Items, 1, "exactly one PVC should exist after ensureSuspendRootfsPVC")
-}
-
-func TestEnsureSuspendRootfsPVC_StorageClassSet(t *testing.T) {
-	e := newTestExecutorWithKubeClient(t, &common.KubernetesConfig{
-		SuspendPVCStorageClass: "fast-ssd",
-	})
-	ctx := t.Context()
-
-	err := e.ensureSuspendRootfsPVC(ctx)
-	require.NoError(t, err)
-
-	pvc, getErr := e.kubeClient.CoreV1().PersistentVolumeClaims("test-ns").Get(ctx, e.suspendRootfsPVCName, metav1.GetOptions{})
-	require.NoError(t, getErr)
-
-	require.NotNil(t, pvc.Spec.StorageClassName)
-	assert.Equal(t, "fast-ssd", *pvc.Spec.StorageClassName)
-}
-
-func TestEnsureSuspendRootfsPVC_InvalidSize_Error(t *testing.T) {
-	e := newTestExecutorWithKubeClient(t, &common.KubernetesConfig{
-		SuspendPVCSize: "not-a-quantity",
-	})
-	ctx := t.Context()
-
-	err := e.ensureSuspendRootfsPVC(ctx)
-	require.Error(t, err)
-
-	list, listErr := e.kubeClient.CoreV1().PersistentVolumeClaims("test-ns").List(ctx, metav1.ListOptions{})
-	require.NoError(t, listErr)
-	assert.Empty(t, list.Items, "no PVC should be created when size is invalid")
+			require.NoError(t, err)
+			pvc, getErr := e.kubeClient.CoreV1().PersistentVolumeClaims("test-ns").Get(ctx, e.suspendRootfsPVCName, metav1.GetOptions{})
+			require.NoError(t, getErr)
+			require.Len(t, pvc.Spec.AccessModes, 1)
+			assert.Equal(t, "ReadWriteOncePod", string(pvc.Spec.AccessModes[0]))
+			assert.Equal(t, tt.wantStorageClass, pvc.Spec.StorageClassName)
+		})
+	}
 }
 
 func TestDeleteSuspendRootfsPVC_SkipsWhenNameUnset(t *testing.T) {

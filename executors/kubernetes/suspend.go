@@ -223,31 +223,24 @@ func (s *executor) ensureSuspendResources(ctx context.Context) error {
 }
 
 func (s *executor) ensureSuspendRootfsPVC(ctx context.Context) error {
-	return s.ensureSuspendPVC(ctx, generateSuspendPVCName, &s.suspendRootfsPVCName, "rootfs")
-}
-
-// ensureSuspendPVC creates a suspend PVC using nameGen to generate its name,
-// stores the resulting name in nameOut, and returns any error.
-// The label parameter is used only in error messages to identify which PVC failed.
-func (s *executor) ensureSuspendPVC(ctx context.Context, nameGen func() string, nameOut *string, label string) error {
 	qty, err := s.parseSuspendPVCSize()
 	if err != nil {
 		return err
 	}
 
-	name := nameGen()
+	name := generateSuspendPVCName()
 	pvc := s.buildSuspendPVC(name, qty)
 
-	var kubeClient kubernetes.Interface = s.kubeClient
 	//nolint:gocritic // kubeAPI annotation, not commented-out code
 	// kubeAPI: persistentvolumeclaims, create, FF_SUSPENDABLE_ENVIRONMENTS=true
-	_, err = kubeClient.CoreV1().PersistentVolumeClaims(s.configurationOverwrites.namespace).
+	_, err = s.kubeClient.CoreV1().
+		PersistentVolumeClaims(s.configurationOverwrites.namespace).
 		Create(ctx, pvc, metav1.CreateOptions{})
 	if err != nil {
-		return fmt.Errorf("create %s suspend PVC %q: %w", label, name, err)
+		return fmt.Errorf("create rootfs suspend PVC %q: %w", name, err)
 	}
 
-	*nameOut = name
+	s.suspendRootfsPVCName = name
 	return nil
 }
 
