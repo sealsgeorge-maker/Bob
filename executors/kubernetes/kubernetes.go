@@ -440,6 +440,10 @@ func (s *executor) Prepare(options common.ExecutorPrepareOptions) (err error) {
 		return fmt.Errorf("starting pod watcher: %w", err)
 	}
 
+	if s.Build.UseNativeSteps() {
+		return s.stepsWaitForServices(options.Context)
+	}
+
 	return s.waitForServices(options.Context)
 }
 
@@ -3563,15 +3567,13 @@ func (s *executor) waitForServices(ctx context.Context) error {
 		return nil
 	}
 
-	healthCheckContainer, command := s.healthCheckTarget(portArgs)
+	healthCheckContainer := helperContainerName
+	command := helperBinaryName + " health-check " + portArgs
 
 	var err error
-	switch {
-	case s.Build.UseNativeSteps():
-		err = s.ensureStepsPod(ctx)
-	case s.Build.IsFeatureFlagOn(featureflags.UseLegacyKubernetesExecutionStrategy):
+	if s.Build.IsFeatureFlagOn(featureflags.UseLegacyKubernetesExecutionStrategy) {
 		err = s.setupPodLegacy(ctx)
-	default:
+	} else {
 		err = s.ensurePodsConfigured(ctx)
 	}
 	if err != nil {
