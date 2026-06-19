@@ -63,6 +63,53 @@ func setupMockS3Server(t *testing.T) *cacheconfig.CacheS3Config {
 	return s3Config
 }
 
+func setupTLSMockS3Server(t *testing.T) *cacheconfig.CacheS3Config {
+	backend := s3mem.New()
+	server := gofakes3.New(backend)
+	ts := httptest.NewTLSServer(server.Server())
+	t.Cleanup(ts.Close)
+
+	u, err := url.Parse(ts.URL)
+	require.NoError(t, err)
+
+	pathStyle := true
+	return &cacheconfig.CacheS3Config{
+		ServerAddress:  u.Host,
+		BucketLocation: "us-east-1",
+		BucketName:     "test-bucket",
+		AccessKey:      "test-access-key",
+		SecretKey:      "test-secret-key",
+		PathStyle:      &pathStyle,
+	}
+}
+
+func TestSkipTLSVerify(t *testing.T) {
+	s3Config := setupTLSMockS3Server(t)
+
+	t.Run("connection fails without SkipTLSVerify", func(t *testing.T) {
+		s3Config.SkipTLSVerify = false
+		_, client, err := newRawS3Client(s3Config)
+		require.NoError(t, err)
+
+		_, err = client.ListBuckets(t.Context(), &s3.ListBucketsInput{})
+		require.Error(t, err)
+	})
+
+	t.Run("connection succeeds with SkipTLSVerify", func(t *testing.T) {
+		s3Config.SkipTLSVerify = true
+		_, client, err := newRawS3Client(s3Config)
+		require.NoError(t, err)
+
+		_, err = client.CreateBucket(t.Context(), &s3.CreateBucketInput{
+			Bucket: aws.String(s3Config.BucketName),
+		})
+		require.NoError(t, err)
+
+		_, err = client.ListBuckets(t.Context(), &s3.ListBucketsInput{})
+		require.NoError(t, err)
+	})
+}
+
 func TestS3ClientCaching(t *testing.T) {
 	s3Config := &cacheconfig.CacheS3Config{
 		AccessKey:      "test-access-key",

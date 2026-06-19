@@ -353,6 +353,9 @@ func (b *AbstractShell) addExtractCacheCommand(
 		args = append(args, "--env-file", cacheEnvFilename)
 		defer w.RmFile(cacheEnvFilename)
 	}
+	if s3CacheSkipTLSVerify(info.Build) {
+		args = append(args, "--skip-tls-verify")
+	}
 
 	alternateURLArgs, alternateErr := getAlternateCacheDownloadURL(ctx, info.Build, cacheConfig.AlternateKey)
 	if alternateErr != nil {
@@ -1511,6 +1514,10 @@ func (b *AbstractShell) addCacheUploadCommand(
 		w.Warningf("Unable to generate cache upload environment: %v", err)
 	}
 
+	if s3CacheSkipTLSVerify(info.Build) {
+		args = append(args, "--skip-tls-verify")
+	}
+
 	// Execute cache-archiver command. Failure is not fatal.
 	b.guardRunnerCommand(w, info.RunnerCommand, "Creating cache", func() {
 		w.Noticef("Creating cache %s...", cacheConfig.HumanKey)
@@ -1527,6 +1534,12 @@ func (b *AbstractShell) addCacheUploadCommand(
 		w.Warningf("Failed to create cache")
 		w.EndIf()
 	})
+}
+
+func s3CacheSkipTLSVerify(build *common.Build) bool {
+	return build.Runner.Cache != nil &&
+		build.Runner.Cache.S3 != nil &&
+		build.Runner.Cache.S3.SkipTLSVerify
 }
 
 // getCacheUploadURLAndEnv will first try to generate the GoCloud URL if it's

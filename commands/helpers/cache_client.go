@@ -1,6 +1,7 @@
 package helpers
 
 import (
+	"crypto/tls"
 	"net"
 	"net/http"
 	"time"
@@ -20,8 +21,8 @@ func (c *CacheClient) prepareClient(timeout int) {
 	}
 }
 
-func (c *CacheClient) prepareTransport() {
-	c.Transport = &http.Transport{
+func (c *CacheClient) prepareTransport(skipTLSVerify bool) {
+	transport := &http.Transport{
 		Proxy: http.ProxyFromEnvironment,
 		DialContext: (&net.Dialer{
 			Timeout:   30 * time.Second,
@@ -33,12 +34,17 @@ func (c *CacheClient) prepareTransport() {
 		ResponseHeaderTimeout: 30 * time.Second,
 		DisableCompression:    true,
 	}
+	if skipTLSVerify {
+		//nolint:gosec
+		transport.TLSClientConfig = &tls.Config{InsecureSkipVerify: true}
+	}
+	c.Transport = transport
 }
 
-func NewCacheClient(timeout int) *CacheClient {
+func NewCacheClient(timeout int, skipTLSVerify bool) *CacheClient {
 	client := &CacheClient{}
 	client.prepareClient(timeout)
-	client.prepareTransport()
+	client.prepareTransport(skipTLSVerify)
 
 	return client
 }

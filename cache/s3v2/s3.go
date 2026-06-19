@@ -2,6 +2,7 @@ package s3v2
 
 import (
 	"context"
+	"crypto/tls"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -445,6 +446,15 @@ func newRawS3Client(s3Config *cacheconfig.CacheS3Config) (*aws.Config, *s3.Clien
 		options = append(options,
 			config.WithCredentialsProvider(credentials.NewStaticCredentialsProvider(s3Config.AccessKey, s3Config.SecretKey, s3Config.SessionToken)),
 		)
+	}
+
+	if s3Config.SkipTLSVerify {
+		//nolint:gosec
+		options = append(options, config.WithHTTPClient(&http.Client{
+			Transport: &http.Transport{
+				TLSClientConfig: &tls.Config{InsecureSkipVerify: true},
+			},
+		}))
 	}
 
 	bucketLocation := s3Config.BucketLocation

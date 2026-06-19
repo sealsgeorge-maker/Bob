@@ -361,3 +361,50 @@ func TestCacheS3Config_Endpoint(t *testing.T) {
 		})
 	}
 }
+
+func TestCacheS3Config_SkipTLSVerify(t *testing.T) {
+	tests := map[string]struct {
+		config   string
+		expected bool
+	}{
+		"not set": {
+			config: `
+[[runners]]
+  [runners.cache.s3]
+    BucketName = "test-bucket"
+`,
+			expected: false,
+		},
+		"set to true": {
+			config: `
+[[runners]]
+  [runners.cache.s3]
+    BucketName = "test-bucket"
+    SkipTLSVerify = true
+`,
+			expected: true,
+		},
+		"set to false": {
+			config: `
+[[runners]]
+  [runners.cache.s3]
+    BucketName = "test-bucket"
+    SkipTLSVerify = false
+`,
+			expected: false,
+		},
+	}
+
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			cfg := common.NewConfig()
+			_, err := toml.Decode(tt.config, cfg)
+			require.NoError(t, err)
+
+			require.Len(t, cfg.Runners, 1)
+			require.NotNil(t, cfg.Runners[0].Cache)
+			require.NotNil(t, cfg.Runners[0].Cache.S3)
+			assert.Equal(t, tt.expected, cfg.Runners[0].Cache.S3.SkipTLSVerify)
+		})
+	}
+}
