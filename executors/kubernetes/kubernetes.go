@@ -2293,8 +2293,26 @@ func (s *executor) createPodConfigPrepareOpts(initContainers []api.Container) (p
 		return podConfigPrepareOpts{}, err
 	}
 
-	labels := s.buildLabels()
+	imagePullSecrets := s.prepareImagePullSecrets()
+	hostAliases, err := s.getHostAliases()
+	if err != nil {
+		return podConfigPrepareOpts{}, err
+	}
 
+	return podConfigPrepareOpts{
+		labels:           s.buildLabels(),
+		annotations:      s.buildPodAnnotations(),
+		services:         podServices,
+		imagePullSecrets: imagePullSecrets,
+		hostAliases:      hostAliases,
+		initContainers:   initContainers,
+	}, nil
+}
+
+// buildPodAnnotations returns the job/project metadata annotations applied
+// to every runner-created pod. It is mode-neutral plumbing shared by the
+// legacy and Concrete pod-assembly paths.
+func (s *executor) buildPodAnnotations() map[string]string {
 	annotations := map[string]string{
 		"job." + runnerLabelNamespace + "/id":         strconv.FormatInt(s.Build.ID, 10),
 		"job." + runnerLabelNamespace + "/url":        s.Build.JobURL(),
@@ -2309,20 +2327,7 @@ func (s *executor) createPodConfigPrepareOpts(initContainers []api.Container) (p
 		annotations[key] = s.Build.Variables.ExpandValue(val)
 	}
 
-	imagePullSecrets := s.prepareImagePullSecrets()
-	hostAliases, err := s.getHostAliases()
-	if err != nil {
-		return podConfigPrepareOpts{}, err
-	}
-
-	return podConfigPrepareOpts{
-		labels:           labels,
-		annotations:      annotations,
-		services:         podServices,
-		imagePullSecrets: imagePullSecrets,
-		hostAliases:      hostAliases,
-		initContainers:   initContainers,
-	}, nil
+	return annotations
 }
 
 func (s *executor) isWindowsJob() bool {
