@@ -1737,6 +1737,25 @@ func TestRunCommand_requestJob_ReturnsNilWhenNoJob(t *testing.T) {
 	network.AssertExpectations(t)
 }
 
+func TestResolveSkipOIDCIfUnsupportedCloud(t *testing.T) {
+	trueVal, falseVal := true, false
+
+	tests := map[string]struct {
+		cfg      *bool
+		expected bool
+	}{
+		"unset defaults to skip":     {cfg: nil, expected: true},
+		"explicit true keeps skip":   {cfg: &trueVal, expected: true},
+		"explicit false is honoured": {cfg: &falseVal, expected: false},
+	}
+
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			assert.Equal(t, tt.expected, resolveSkipOIDCIfUnsupportedCloud(tt.cfg))
+		})
+	}
+}
+
 type mockUsageStorage struct{}
 
 func (m *mockUsageStorage) Store(_ usage_log.Record) error { return nil }
