@@ -458,8 +458,13 @@ func (s *executor) preparePullManager() (pull.Manager, error) {
 		helperContainerName:         s.options.Image.PullPolicies,
 		initPermissionContainerName: s.options.Image.PullPolicies,
 	}
-	// Concrete pod uses the helper image via init-steps-bootstrap;
-	// track it so pull-retry covers helper-image failures in Concrete.
+	// Concrete's container set differs from legacy: it has an
+	// init-steps-bootstrap init container (running the helper image) and no
+	// helper container. The pull manager keys its retry cursor per container
+	// name, so the bootstrap container must be registered here for pull-retry
+	// to cover helper-image pull failures. This is neutral pull-policy
+	// plumbing, not script-execution logic, so the conditional is retained
+	// deliberately rather than forked into a separate builder.
 	if s.Build.UseNativeSteps() {
 		dockerPullPoliciesPerContainer[stepsBootstrapInitContainerName] = s.options.Image.PullPolicies
 	}
