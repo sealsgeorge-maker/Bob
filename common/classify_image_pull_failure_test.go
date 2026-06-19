@@ -43,8 +43,24 @@ func TestClassifyImagePullFailure(t *testing.T) {
 			msg:            `manifest unknown: manifest unknown`,
 			expectedReason: ConfigurationError,
 		},
-		"auth failure": {
+		"pull access denied": {
 			msg:            `pull access denied for private/image, repository does not exist or may require 'docker login'`,
+			expectedReason: ConfigurationError,
+		},
+		"daemon pull access denied with denied suffix": {
+			msg:            `Error response from daemon: pull access denied for appvance/nike, repository does not exist or may require 'docker login': denied: requested access to the resource is denied`,
+			expectedReason: ConfigurationError,
+		},
+		"gitlab registry pull access denied": {
+			msg:            `failed to pull image "registry.gitlab.com/group/project/image:latest" with specified policies [always]: Error response from daemon: pull access denied for registry.gitlab.com/group/project/image, repository does not exist or may require 'docker login': denied: requested access to the resource is denied`,
+			expectedReason: ConfigurationError,
+		},
+		"no basic auth credentials": {
+			msg:            `Get "https://registry.example.com/v2/": no basic auth credentials`,
+			expectedReason: ConfigurationError,
+		},
+		"unauthorized authentication required stays ImagePullFailure": {
+			msg:            `Error response from daemon: unauthorized: authentication required`,
 			expectedReason: ImagePullFailure,
 		},
 		"generic error": {
