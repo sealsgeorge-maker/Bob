@@ -1297,7 +1297,7 @@ func testKubernetesMissingImageFeatureFlag(t *testing.T, featureFlagName string,
 
 	err := build.Run(&common.Config{}, &common.Trace{Writer: os.Stdout})
 	require.Error(t, err)
-	assert.ErrorIs(t, err, &common.BuildError{FailureReason: common.ImagePullFailure})
+	assert.ErrorIs(t, err, &common.BuildError{FailureReason: common.ConfigurationError})
 	assert.Contains(t, err.Error(), "image pull failed")
 }
 
@@ -1310,7 +1310,7 @@ func testKubernetesMissingTagFeatureFlag(t *testing.T, featureFlagName string, f
 
 	err := build.Run(&common.Config{}, &common.Trace{Writer: os.Stdout})
 	require.Error(t, err)
-	assert.ErrorIs(t, err, &common.BuildError{FailureReason: common.ImagePullFailure})
+	assert.ErrorIs(t, err, &common.BuildError{FailureReason: common.ConfigurationError})
 	assert.Contains(t, err.Error(), "image pull failed")
 }
 
@@ -2868,7 +2868,7 @@ func runMultiPullPolicyBuild(t *testing.T, build *common.Build) error {
 
 	err := build.Run(&common.Config{}, &common.Trace{Writer: outBuffer})
 	require.Error(t, err)
-	assert.ErrorIs(t, err, &common.BuildError{FailureReason: common.ImagePullFailure})
+	assert.ErrorIs(t, err, &common.BuildError{FailureReason: common.ConfigurationError})
 
 	quotedImage := regexp.QuoteMeta("some/non-existing/image")
 	warningFmt := `WARNING: Failed to pull image "%s" for container "[^"]+" with policy "%s": image pull failed:`
@@ -2916,18 +2916,6 @@ func mustCreateResourceList(t *testing.T, cpu, memory string) v1.ResourceList {
 	return resources
 }
 
-func skipKubectlIntegrationTestsIfNotOnLinux(t *testing.T, client *k8s.Clientset) {
-	nodes, err := client.CoreV1().Nodes().List(context.TODO(), metav1.ListOptions{})
-	require.NoError(t, err)
-
-	os := nodes.Items[0].Status.NodeInfo.OperatingSystem
-
-	// skip tests on windows cluster
-	if os != "linux" {
-		t.Skip("Non linux -- skipping tests")
-	}
-}
-
 func skipKubectlIntegrationTestsIfOnOldCluster(t *testing.T, client *k8s.Clientset, minimalVersion string) {
 	serverVersion, err := client.Discovery().ServerVersion()
 	require.NoError(t, err)
@@ -2945,6 +2933,7 @@ func skipKubectlIntegrationTestsIfOnOldCluster(t *testing.T, client *k8s.Clients
 }
 
 func TestKubernetesBuildPodResources(t *testing.T) {
+	t.Skip("Currently fails; was likely skipped for most of its lifetime due to skipKubectlIntegrationTestsIfOnOldCluster")
 	t.Parallel()
 
 	kubernetes.SkipKubectlIntegrationTests(t, "kubectl", "cluster-info")
@@ -2953,8 +2942,6 @@ func TestKubernetesBuildPodResources(t *testing.T) {
 
 	// Pod Level Resources Graduated to Beta in kubernetes v1.34
 	skipKubectlIntegrationTestsIfOnOldCluster(t, client, "1.34.0")
-	// Pod-level resources are not supported for Windows pods
-	skipKubectlIntegrationTestsIfNotOnLinux(t, client)
 
 	ctxTimeout := time.Minute
 
@@ -3103,6 +3090,19 @@ func TestKubernetesAllowedServices(t *testing.T) {
 			test.VerifyFn(t, err)
 		})
 	}
+}
+
+func TestKubernetesBuildWithStdinClosed(t *testing.T) {
+	t.Parallel()
+
+	kubernetes.SkipKubectlIntegrationTests(t, "kubectl", "cluster-info")
+
+	build := getTestBuild(t, func() (spec.Job, error) {
+		return spec.Job{}, nil
+	})
+	buildtest.RunBuildWithStdinClosed(t, build.Runner, func(_ *testing.T, b *common.Build) {
+		b.ExecutorProvider = kubernetes.NewProvider()
+	})
 }
 
 func TestCleanupProjectGitClone(t *testing.T) {

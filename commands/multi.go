@@ -27,6 +27,7 @@ import (
 
 	"gitlab.com/gitlab-org/gitlab-runner/cache"
 	"gitlab.com/gitlab-org/gitlab-runner/commands/internal/configfile"
+	"gitlab.com/gitlab-org/gitlab-runner/commands/internal/process_state"
 	"gitlab.com/gitlab-org/gitlab-runner/common"
 	"gitlab.com/gitlab-org/gitlab-runner/common/spec"
 	"gitlab.com/gitlab-org/gitlab-runner/executors"
@@ -42,6 +43,7 @@ import (
 	"gitlab.com/gitlab-org/gitlab-runner/helpers/usage_log/snowplow"
 	"gitlab.com/gitlab-org/gitlab-runner/log"
 	"gitlab.com/gitlab-org/gitlab-runner/network"
+	"gitlab.com/gitlab-org/gitlab-runner/router"
 	"gitlab.com/gitlab-org/gitlab-runner/session"
 )
 
@@ -158,6 +160,8 @@ type RunCommand struct {
 	runnerWorkersFeedFailures     *prometheus.CounterVec
 	runnerWorkerSlotOperations    *prometheus.CounterVec
 	runnerWorkerProcessingFailure *prometheus.CounterVec
+
+	processStateTracker *process_state.Tracker
 }
 
 func NewRunCommand(n common.Network, apiRequestsCollector prometheus.Collector, executorProviders executors.Providers) cli.Command {
@@ -174,6 +178,7 @@ func NewRunCommand(n common.Network, apiRequestsCollector prometheus.Collector, 
 		buildsHelper:           newBuildsHelper(),
 		runAt:                  runAt,
 		reloadConfigInterval:   common.ReloadConfigInterval,
+		processStateTracker:    process_state.NewTracker(),
 	}
 
 	return common.NewCommand("run", "run multi runner service", cmd)
@@ -403,9 +408,18 @@ func (mr *RunCommand) reloadConfig() error {
 	mr.healthHelper.healthy = nil
 	mr.log().Println("Configuration loaded")
 
-	// Warn about legacy /ci URL suffix in runner configurations
+	// Warn about legacy /ci URL suffix in runner configurations, and about
+	// runners with an empty or whitespace-only token that will be silently
+	// skipped during job polling.
 	for _, runner := range config.Runners {
 		runner.WarnOnLegacyCIURL()
+		if !runner.HasToken() {
+			mr.log().WithFields(logrus.Fields{
+				"runner":      runner.ShortDescription(),
+				"runner_name": runner.Name,
+			}).Warningln("Runner token is empty or whitespace; this runner will be skipped during job polling. " +
+				"Check the 'token' field in your config.toml for this runner.")
+		}
 	}
 
 	mr.checkConfigConcurrency(config)
@@ -662,6 +676,8 @@ func (mr *RunCommand) run() {
 
 	workerIndex := 0
 
+	mr.processStateTracker.SetRunning()
+
 	// Update number of workers and reload configuration.
 	// Exits when mr.runInterruptSignal receives a signal.
 	for mr.stopSignal == nil {
@@ -797,10 +813,16 @@ func (mr *RunCommand) serveMetrics(mux *http.ServeMux) {
 	registry.MustRegister(mr.inputsMetricsCollector)
 	// Metrics about API connections
 	registry.MustRegister(mr.apiRequestsCollector)
+	// Metrics about the Job Router circuit breaker
+	if rc, ok := mr.network.(*router.Client); ok {
+		registry.MustRegister(rc)
+	}
 	// Metrics about jobs failures
 	registry.MustRegister(mr.failuresCollector)
 	// Metrics about catched errors
 	registry.MustRegister(&mr.prometheusLogHook)
+	// Metric providing info about current state of the GitLab Runner process
+	registry.MustRegister(mr.processStateTracker)
 	// Metrics about the program's build version.
 	registry.MustRegister(common.AppVersion.NewMetricsCollector())
 	// Go-specific metrics about the process (GC stats, goroutines, etc.).
@@ -836,6 +858,11 @@ func (mr *RunCommand) serveMetrics(mux *http.ServeMux) {
 
 func (mr *RunCommand) serveDebugData(mux *http.ServeMux) {
 	mux.HandleFunc("/debug/jobs/list", mr.buildsHelper.ListJobsHandler)
+	mux.HandleFunc("/debug/process/state", func(rw http.ResponseWriter, _ *http.Request) {
+		rw.WriteHeader(http.StatusOK)
+		rw.Header().Set("Content-Type", "text/plain")
+		_, _ = fmt.Fprintln(rw, mr.processStateTracker.CurrentState())
+	})
 }
 
 func (mr *RunCommand) servePprof(mux *http.ServeMux) {
@@ -940,6 +967,11 @@ func (mr *RunCommand) feedRunners(runners chan *common.RunnerConfig) {
 }
 
 func (mr *RunCommand) feedRunner(runner *common.RunnerConfig, runners chan *common.RunnerConfig) {
+	if !runner.HasToken() {
+		mr.runnerWorkersFeedFailures.WithLabelValues(runner.ShortDescription(), runner.Name, runner.GetSystemID()).Inc()
+		return
+	}
+
 	if !mr.healthHelper.isHealthy(runner) {
 		mr.runnerWorkersFeedFailures.WithLabelValues(runner.ShortDescription(), runner.Name, runner.GetSystemID()).Inc()
 		return
@@ -1302,8 +1334,14 @@ func (mr *RunCommand) requestJob(
 		State: common.Running,
 	})
 
-	if updateResult.State == common.UpdateAbort || updateResult.CancelRequested {
+	if updateResult.State == common.UpdateAbort {
 		trace.Finish()
+		return nil, nil, retried, nil
+	}
+
+	if updateResult.CancelRequested {
+		err := trace.Fail(common.ErrJobCanceled, common.JobFailureData{Reason: common.JobCanceled})
+		logTerminationError(mr.log(), "Fail", err)
 		return nil, nil, retried, nil
 	}
 
@@ -1529,6 +1567,8 @@ func (mr *RunCommand) interruptRun() {
 func (mr *RunCommand) handleGracefulShutdown() error {
 	// We wait till we have a SIGQUIT
 	for mr.stopSignal == syscall.SIGQUIT {
+		mr.processStateTracker.SetGracefulShutdown()
+
 		mr.log().
 			WithField("StopSignal", mr.stopSignal).
 			Warning("Starting graceful shutdown, waiting for builds to finish")
@@ -1567,6 +1607,8 @@ func (mr *RunCommand) handleGracefulShutdown() error {
 // `github.com/kardianos/service` service mechanism will finish
 // process execution.
 func (mr *RunCommand) handleForcefulShutdown() error {
+	mr.processStateTracker.SetForcefulShutdown()
+
 	mr.log().
 		WithField("shutdown-timeout", mr.configfile.Config().GetShutdownTimeout()).
 		WithField("StopSignal", mr.stopSignal).

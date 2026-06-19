@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"gitlab.com/gitlab-org/step-runner/pkg/runner/gracefulexitcmd"
+	"google.golang.org/protobuf/types/known/structpb"
 )
 
 type JobStatus string
@@ -43,6 +44,12 @@ type Env struct {
 
 	Env map[string]string
 
+	// JobVars are the job's CI variables, retained so the nested run: dispatch
+	// can forward them as RunRequest.Variables. The nested job resolves
+	// ${{ vars.* }} / ${{ job.* }} (including step references) against these;
+	// Env alone does not populate that scope.
+	JobVars map[string]*structpb.Value
+
 	GitLabEnvFile string
 	GitLabEnv     map[string]string
 
@@ -57,12 +64,21 @@ type Env struct {
 }
 
 // ExpandValue expands $VAR / ${VAR} against Env + GitLabEnv overlay.
-// Used for fields the helper subprocess does not expand itself.
+// Used for fields the helper subprocess does not expand itself. `$$`
+// resolves to a literal `$` (per GitLab CI's documented escape) and the
+// shell-special params `$*`, `$#`, `$@`, `$!`, `$?`, `$-`, `$0`..`$9`
+// resolve to empty rather than leaking same-named env entries.
 func (e *Env) ExpandValue(s string) string {
 	if s == "" {
 		return s
 	}
 	return os.Expand(s, func(key string) string {
+		switch key {
+		case "$":
+			return "$"
+		case "*", "#", "@", "!", "?", "-", "0", "1", "2", "3", "4", "5", "6", "7", "8", "9":
+			return ""
+		}
 		if v, ok := e.GitLabEnv[key]; ok {
 			return v
 		}
