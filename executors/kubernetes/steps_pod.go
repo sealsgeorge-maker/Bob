@@ -10,6 +10,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
 	"gitlab.com/gitlab-org/gitlab-runner/common/buildlogger"
+	"gitlab.com/gitlab-org/gitlab-runner/common/spec"
 	"gitlab.com/gitlab-org/gitlab-runner/helpers/featureflags"
 	"gitlab.com/gitlab-org/gitlab-runner/helpers/retry"
 	"gitlab.com/gitlab-org/gitlab-runner/session/proxy"
@@ -147,9 +148,28 @@ func (s *executor) buildStepsBootstrapInitContainer() (api.Container, error) {
 func (s *executor) setupStepsPod(ctx context.Context, initContainers []api.Container) error {
 	s.BuildLogger.Debugln("Setting up steps pod")
 
-	prepareOpts, err := s.createPodConfigPrepareOpts(initContainers)
+	// Concrete assembles its own service containers and reuses only the
+	// mode-neutral pod metadata helpers. It deliberately does NOT call
+	// createPodConfigPrepareOpts, whose preparePodServices builds service
+	// containers via the legacy buildContainer (which mounts the logs
+	// emptyDir Concrete pods do not have).
+	services, err := s.stepsServiceContainers()
 	if err != nil {
 		return err
+	}
+
+	hostAliases, err := s.getHostAliases()
+	if err != nil {
+		return err
+	}
+
+	prepareOpts := podConfigPrepareOpts{
+		labels:           s.buildLabels(),
+		annotations:      s.buildPodAnnotations(),
+		services:         services,
+		initContainers:   initContainers,
+		imagePullSecrets: s.prepareImagePullSecrets(),
+		hostAliases:      hostAliases,
 	}
 
 	podConfig, err := s.stepsPreparePodConfig(prepareOpts)
@@ -322,6 +342,94 @@ func (s *executor) stepsBuildContainer() (api.Container, error) {
 		Resources: api.ResourceRequirements{
 			Limits:   s.configurationOverwrites.buildLimits,
 			Requests: s.configurationOverwrites.buildRequests,
+		},
+		Ports:           containerPorts,
+		VolumeMounts:    s.stepsVolumeMounts(),
+		SecurityContext: securityContext,
+		Lifecycle:       s.prepareLifecycleHooks(),
+		Stdin:           true,
+	}, nil
+}
+
+// stepsServiceContainers builds the user-declared service containers for
+// a Concrete pod. It deliberately duplicates the service-relevant parts
+// of buildContainer rather than calling it, so Concrete never depends on
+// the legacy container builder (whose getVolumeMounts references the logs
+// emptyDir Concrete pods do not have). Mode-neutral helpers (service env,
+// image allow-listing, proxy registration, command/args) are still reused.
+func (s *executor) stepsServiceContainers() ([]api.Container, error) {
+	services := make([]api.Container, len(s.options.Services))
+
+	for i, name := range s.options.getSortedServiceNames() {
+		service := s.options.Services[name]
+		kubernetesOptions := service.ExecutorOptions.Kubernetes.Expand(s.Build.GetAllVariables())
+		securityContext := s.getSecurityContextWithUIDGID(
+			string(kubernetesOptions.User),
+			name,
+			s.Config.Kubernetes.ServiceContainerSecurityContext,
+		)
+
+		c, err := s.stepsServiceContainer(name, *service, securityContext)
+		if err != nil {
+			return nil, err
+		}
+		services[i] = c
+	}
+
+	return services, nil
+}
+
+// stepsServiceContainer builds a single Concrete service container. It
+// mirrors buildContainer(isServiceContainer: true) except that it mounts
+// stepsVolumeMounts (no logs emptyDir) instead of getVolumeMounts.
+func (s *executor) stepsServiceContainer(
+	name string,
+	service spec.Image,
+	securityContext *api.SecurityContext,
+) (api.Container, error) {
+	if err := s.verifyAllowedImages(containerBuildOpts{
+		name:               name,
+		image:              service.Name,
+		imageDefinition:    service,
+		isServiceContainer: true,
+	}); err != nil {
+		return api.Container{}, err
+	}
+
+	containerPorts := make([]api.ContainerPort, len(service.Ports))
+	proxyPorts := make([]proxy.Port, len(service.Ports))
+	for i, port := range service.Ports {
+		proxyPorts[i] = proxy.Port{Name: port.Name, Number: port.Number, Protocol: port.Protocol}
+		containerPorts[i] = api.ContainerPort{ContainerPort: int32(port.Number)}
+	}
+
+	if len(proxyPorts) > 0 {
+		aliases := service.Aliases()
+		if len(aliases) == 0 {
+			aliases = []string{fmt.Sprintf("proxy-%s", name)}
+		}
+		for _, alias := range aliases {
+			s.ProxyPool[alias] = s.newProxy(alias, proxyPorts)
+		}
+	}
+
+	pullPolicy, err := s.pullManager.GetPullPolicyFor(name)
+	if err != nil {
+		return api.Container{}, err
+	}
+
+	command, args := s.getCommandAndArgs(service)
+
+	return api.Container{
+		Name:            name,
+		Image:           service.Name,
+		ImagePullPolicy: pullPolicy,
+		Command:         command,
+		Args:            args,
+		Env:             buildVariables(s.getServiceVariables(service)),
+		Resources: api.ResourceRequirements{
+			Limits:   s.configurationOverwrites.getServiceResourceLimits(name),
+			Requests: s.configurationOverwrites.getServiceResourceRequests(name),
 		},
 		Ports:           containerPorts,
 		VolumeMounts:    s.stepsVolumeMounts(),

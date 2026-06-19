@@ -225,6 +225,43 @@ func TestStepsBuildContainer_RegistersBuildPortProxies(t *testing.T) {
 	})
 }
 
+// Concrete builds its own service containers without the legacy
+// buildContainer, so a service container must mount the Concrete volume
+// set (scripts emptyDir) and never the logs emptyDir, while still carrying
+// its image, declared ports, and a registered session proxy.
+func TestStepsServiceContainers_UseStepsMountsAndRegisterProxies(t *testing.T) {
+	ex := newStepsTestExecutor(t)
+	ex.AbstractExecutor.ProxyPool = proxy.NewPool()
+	ex.options.Services = map[string]*spec.Image{
+		"db": {Name: "postgres:15", Ports: []spec.Port{{Number: 5432, Name: "sql"}}},
+	}
+
+	containers, err := ex.stepsServiceContainers()
+	require.NoError(t, err)
+	require.Len(t, containers, 1)
+
+	c := containers[0]
+	assert.Equal(t, "db", c.Name)
+	assert.Equal(t, "postgres:15", c.Image)
+
+	var sawScripts, sawLogs bool
+	for _, m := range c.VolumeMounts {
+		switch m.Name {
+		case "scripts":
+			sawScripts = true
+		case "logs":
+			sawLogs = true
+		}
+	}
+	assert.True(t, sawScripts, "service container must mount the scripts emptyDir")
+	assert.False(t, sawLogs, "service container must NOT mount the logs emptyDir (Concrete has none)")
+
+	require.Len(t, c.Ports, 1)
+	assert.Equal(t, int32(5432), c.Ports[0].ContainerPort)
+	_, ok := ex.ProxyPool["proxy-db"]
+	assert.True(t, ok, "declared service ports must register a session proxy")
+}
+
 // The Concrete pod must contain exactly one build container plus the
 // user-declared service containers — never a helper container.
 func TestStepsPreparePodConfig_HasBuildAndServicesButNoHelper(t *testing.T) {
