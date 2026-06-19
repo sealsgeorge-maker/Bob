@@ -539,21 +539,20 @@ func TestSetupStepsPod_DoesNotCreatePodDisruptionBudgetWhenDisabled(t *testing.T
 	assert.Nil(t, ex.podDisruptionBudget)
 }
 
-// TestGetVolumeMounts_PresenceAndPaths is the regression canary for the
-// logs-mount guard at kubernetes.go:1655. The guard is
+// TestGetVolumeMounts_PresenceAndPaths pins the logs-mount contract of the
+// shared getVolumeMounts. Concrete pods assemble their containers with
+// stepsVolumeMounts and never call getVolumeMounts, so the Concrete guard
+// was removed: getVolumeMounts now depends only on
+// FF_USE_LEGACY_KUBERNETES_EXECUTION_STRATEGY.
 //
-//	!UseLegacyKubernetesExecutionStrategy && !UseNativeSteps()
-//
-// A 2x2 matrix across (UseNativeSteps, FF_USE_LEGACY) exhausts that
-// boolean. UseNativeSteps() returns true only when the executor sets
-// the NativeStepsIntegration precondition AND a trigger fires; the
-// fixture supplies both (NativeStepsIntegration plus FF_CONCRETE, one
-// of the triggers in common/steps.go), so FF_CONCRETE alone does not
-// flip it.
+// The 2x2 matrix across (UseNativeSteps, FF_USE_LEGACY) pins that
+// getVolumeMounts is native-steps-neutral: both attach rows must keep the
+// logs mount regardless of UseNativeSteps. Re-introducing a UseNativeSteps
+// branch here would be a regression and must fail this test.
 //
 // The fixture leaves FF_USE_DUMB_INIT_WITH_KUBERNETES_EXECUTOR off
 // (default). Anyone wanting to pin the scripts-mount clause across
-// DumbInit should add a separate test — deliberately out of scope here.
+// DumbInit should add a separate test, deliberately out of scope here.
 func TestGetVolumeMounts_PresenceAndPaths(t *testing.T) {
 	type matrixRow struct {
 		name           string
@@ -577,7 +576,7 @@ func TestGetVolumeMounts_PresenceAndPaths(t *testing.T) {
 		{
 			name:           "native-steps attach (FF_CONCRETE on, FF_USE_LEGACY off)",
 			useNativeSteps: true, legacyFF: false,
-			wantScripts: true, wantLogs: false, // ← Concrete guard
+			wantScripts: true, wantLogs: true, // native-steps-neutral: guard removed
 		},
 		{
 			name:           "native-steps legacy (FF_CONCRETE on, FF_USE_LEGACY on)",
