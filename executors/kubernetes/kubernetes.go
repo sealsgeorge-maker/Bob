@@ -1664,7 +1664,7 @@ func (s *executor) getVolumeMounts() []api.VolumeMount {
 			})
 	}
 
-	if !s.Build.IsFeatureFlagOn(featureflags.UseLegacyKubernetesExecutionStrategy) && !s.Build.UseNativeSteps() {
+	if !s.Build.IsFeatureFlagOn(featureflags.UseLegacyKubernetesExecutionStrategy) {
 		// These volume mounts **MUST NOT** be mounted inside another volume mount.
 		// E.g. mounting them inside the "repo" volume mount will cause the whole volume
 		// to be owned by root instead of the current user of the image. Something similar
