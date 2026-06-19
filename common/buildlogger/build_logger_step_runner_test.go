@@ -57,12 +57,17 @@ func TestStepRunnerStream(t *testing.T) {
 				assert.NotContains(t, output, "Z ")
 			},
 		},
-		"pre-stamped passthrough does not mask (step-runner masked upstream)": {
+		"pre-stamped passthrough masks phrases without re-stamping": {
 			timestamping: true,
 			maskPhrases:  []string{"secret-token"},
 			input:        wireLine('O', "contains secret-token literally\n"),
 			assertion: func(t *testing.T, output string) {
-				assert.Contains(t, output, "secret-token")
+				// The runner is the authoritative mask at the trace boundary:
+				// phrase masking is applied to pre-stamped output too, and the
+				// inner timestamp header is preserved (not re-stamped).
+				assert.Contains(t, output, "[MASKED]")
+				assert.NotContains(t, output, "secret-token")
+				assert.True(t, strings.HasPrefix(output, "2026-05-05T12:00:00.000000Z 01O "))
 			},
 		},
 		"pre-stamped strip applies the wrap chain masker": {
@@ -123,6 +128,27 @@ func TestStepRunnerStream(t *testing.T) {
 			tc.assertion(t, jt.Read())
 		})
 	}
+}
+
+// Pre-stamped output still gets the runner's token-prefix masking applied
+// (the prefix policy is never sent to step-runner), without re-stamping or
+// corrupting the inner timestamp header.
+func TestStepRunnerStream_MasksPrefixTokens(t *testing.T) {
+	jt := newFakeJobTrace()
+	l := New(jt, logrus.WithField("test", t.Name()), Options{
+		Timestamping:      true,
+		MaskTokenPrefixes: []string{"glpat-"},
+	})
+
+	w := l.StepRunnerStream(StreamWorkLevel, Stdout)
+	_, err := w.Write([]byte(wireLine('O', "token glpat-ABCDEFGHIJKL leaked\n")))
+	require.NoError(t, err)
+	require.NoError(t, w.Close())
+
+	out := jt.Read()
+	assert.Contains(t, out, "[MASKED]")
+	assert.NotContains(t, out, "glpat-ABCDEFGHIJKL")
+	assert.True(t, strings.HasPrefix(out, "2026-05-05T12:00:00.000000Z 01O "))
 }
 
 // First write locks in the mode; subsequent writes follow the same path
