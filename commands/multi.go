@@ -590,6 +590,14 @@ func (mr *RunCommand) createLogrotateWriter(ulConfig common.UsageLogger) usage_l
 	return logrotate.New(options...)
 }
 
+// resolveSkipOIDCIfUnsupportedCloud defaults to true when unset (nil) so OIDC is skipped
+// on unsupported clouds, but honours an explicit false. The value must be passed to
+// snowplow.WithOIDC unconditionally: an empty option set makes the writer default it back
+// to true, silently discarding an explicit false.
+func resolveSkipOIDCIfUnsupportedCloud(cfg *bool) bool {
+	return cfg == nil || *cfg
+}
+
 func (mr *RunCommand) createSnowplowBillingWriter(ulConfig common.UsageLogger) usage_log.Storage {
 	collectorURI := ulConfig.Snowplow.CollectorURI
 	if collectorURI == "" {
@@ -623,12 +631,13 @@ func (mr *RunCommand) createSnowplowBillingWriter(ulConfig common.UsageLogger) u
 		options = append(options, snowplow.WithMetadata(ulConfig.Snowplow.Metadata))
 	}
 	if ulConfig.Snowplow.EnableOIDC {
-		oidcOpts := snowplow.WithOIDC()
-		if ulConfig.Snowplow.SkipOIDCIfUnsupportedCloud != nil && *ulConfig.Snowplow.SkipOIDCIfUnsupportedCloud {
-			oidcOpts = snowplow.WithOIDC(oidc.WithSkipIfUnsupportedCloud(true))
-		}
-		options = append(options, oidcOpts)
+		// Pass the resolved value unconditionally so an explicit
+		// skip_oidc_if_unsupported_cloud = false is honoured instead of being
+		// overridden by the writer's empty-options default.
+		skipIfUnsupported := resolveSkipOIDCIfUnsupportedCloud(ulConfig.Snowplow.SkipOIDCIfUnsupportedCloud)
+		options = append(options, snowplow.WithOIDC(oidc.WithSkipIfUnsupportedCloud(skipIfUnsupported)))
 		logFields["oidc_enabled"] = true
+		logFields["skip_oidc_if_unsupported_cloud"] = skipIfUnsupported
 	}
 	// Default to true: runner_system_failure jobs are not billable.
 	// The reason is passed in to avoid an import cycle
