@@ -61,9 +61,12 @@ func TestCollectIndexes(t *testing.T) {
 					"alpine-latest-x86_64":               {"alpine-latest-x86_64-%"},
 					"alpine-latest-ppc64le":              {"alpine-latest-ppc64le-%"},
 					"windows-servercore-ltsc2019-x86_64": {"x86_64-%-servercore1809"},
-					"windows-servercore-ltsc2022-x86_64": {"x86_64-%-servercore21H2"},
+					"windows-servercore-ltsc2021-x86_64": {"x86_64-%-servercore21H2"},
+					"windows-servercore-ltsc2024-arm64":  {"arm64-%-servercore24H2"},
+					"windows-servercore-ltsc2024-x86_64": {"x86_64-%-servercore24H2"},
 					"windows-nanoserver-ltsc2019-x86_64": {"x86_64-%-nanoserver1809"},
-					"windows-nanoserver-ltsc2022-x86_64": {"x86_64-%-nanoserver21H2"},
+					"windows-nanoserver-ltsc2021-x86_64": {"x86_64-%-nanoserver21H2"},
+					"windows-nanoserver-ltsc2024-x86_64": {"x86_64-%-nanoserver24H2"},
 				},
 			},
 			wantGroups: []ImageIndex{
@@ -75,29 +78,51 @@ func TestCollectIndexes(t *testing.T) {
 						"alpine3.21-arm64",
 						"alpine3.21-ppc64le",
 						"alpine3.21-x86_64",
-						"windows-servercore-ltsc2019-x86_64",
-						"windows-servercore-ltsc2022-x86_64",
+						"windows-servercore-ltsc2024-arm64",
+						"windows-servercore-ltsc2024-x86_64",
 					},
 				},
 				{
-					Tags: []string{"%-nanoserver"},
+					Tags: []string{"%-nanoserver1809"},
 					Components: []string{
 						"windows-nanoserver-ltsc2019-x86_64",
-						"windows-nanoserver-ltsc2022-x86_64",
+					},
+				},
+				{
+					Tags: []string{"%-nanoserver21H2"},
+					Components: []string{
+						"windows-nanoserver-ltsc2021-x86_64",
+					},
+				},
+				{
+					Tags: []string{"%-nanoserver24H2"},
+					Components: []string{
+						"windows-nanoserver-ltsc2024-x86_64",
 					},
 				},
 				{
 					Tags: []string{"%-pwsh"},
 					Components: []string{
-						"windows-nanoserver-ltsc2019-x86_64",
-						"windows-nanoserver-ltsc2022-x86_64",
+						"windows-nanoserver-ltsc2024-x86_64",
 					},
 				},
 				{
-					Tags: []string{"%-servercore"},
+					Tags: []string{"%-servercore1809"},
 					Components: []string{
 						"windows-servercore-ltsc2019-x86_64",
-						"windows-servercore-ltsc2022-x86_64",
+					},
+				},
+				{
+					Tags: []string{"%-servercore21H2"},
+					Components: []string{
+						"windows-servercore-ltsc2021-x86_64",
+					},
+				},
+				{
+					Tags: []string{"%-servercore24H2"},
+					Components: []string{
+						"windows-servercore-ltsc2024-arm64",
+						"windows-servercore-ltsc2024-x86_64",
 					},
 				},
 				{
@@ -148,23 +173,34 @@ func TestCollectIndexes(t *testing.T) {
 				Default: map[string][]string{
 					"alpine3.21-x86_64-pwsh":             {"alpine3.21-x86_64-%-pwsh", "x86_64-%-pwsh"},
 					"windows-nanoserver-ltsc2019-x86_64": {"x86_64-%-nanoserver1809"},
-					"windows-nanoserver-ltsc2022-x86_64": {"x86_64-%-nanoserver21H2"},
+					"windows-nanoserver-ltsc2021-x86_64": {"x86_64-%-nanoserver21H2"},
+					"windows-nanoserver-ltsc2024-x86_64": {"x86_64-%-nanoserver24H2"},
 				},
 			},
 			wantGroups: []ImageIndex{
 				{
-					Tags: []string{"%-nanoserver"},
+					Tags: []string{"%-nanoserver1809"},
 					Components: []string{
 						"windows-nanoserver-ltsc2019-x86_64",
-						"windows-nanoserver-ltsc2022-x86_64",
+					},
+				},
+				{
+					Tags: []string{"%-nanoserver21H2"},
+					Components: []string{
+						"windows-nanoserver-ltsc2021-x86_64",
+					},
+				},
+				{
+					Tags: []string{"%-nanoserver24H2"},
+					Components: []string{
+						"windows-nanoserver-ltsc2024-x86_64",
 					},
 				},
 				{
 					Tags: []string{"%-pwsh"},
 					Components: []string{
 						"alpine3.21-x86_64-pwsh",
-						"windows-nanoserver-ltsc2019-x86_64",
-						"windows-nanoserver-ltsc2022-x86_64",
+						"windows-nanoserver-ltsc2024-x86_64",
 					},
 				},
 				{
@@ -196,42 +232,61 @@ func TestCollectIndexes(t *testing.T) {
 			name: "windows-nanoserver images",
 			manifest: Manifest{
 				Default: map[string][]string{
-					"windows-nanoserver-ltsc2019-x86_64": {"x86_64-%-nanoserver2019"},
-					"windows-nanoserver-ltsc2022-x86_64": {"x86_64-%-nanoserver2022"},
+					"windows-nanoserver-ltsc2019-x86_64": {"x86_64-%-nanoserver1809"},
+					"windows-nanoserver-ltsc2021-x86_64": {"x86_64-%-nanoserver21H2"},
+					"windows-nanoserver-ltsc2024-x86_64": {"x86_64-%-nanoserver24H2"},
 				},
 			},
 			wantGroups: []ImageIndex{
 				{
-					Tags:       []string{"%-nanoserver"},
-					Components: []string{"windows-nanoserver-ltsc2019-x86_64", "windows-nanoserver-ltsc2022-x86_64"},
+					Tags:       []string{"%-nanoserver1809"},
+					Components: []string{"windows-nanoserver-ltsc2019-x86_64"},
+				},
+				{
+					Tags:       []string{"%-nanoserver21H2"},
+					Components: []string{"windows-nanoserver-ltsc2021-x86_64"},
+				},
+				{
+					Tags:       []string{"%-nanoserver24H2"},
+					Components: []string{"windows-nanoserver-ltsc2024-x86_64"},
 				},
 				{
 					Tags:       []string{"%-pwsh"},
-					Components: []string{"windows-nanoserver-ltsc2019-x86_64", "windows-nanoserver-ltsc2022-x86_64"},
+					Components: []string{"windows-nanoserver-ltsc2024-x86_64"},
 				},
 			},
 		},
 		{
 			// Verifies handling of servercore images, where the tag name strips
-			// not just architecture, but also the windows version component.
+			// architecture (leaving os.version identifier).
 			// Additionally, since the current logic deems servercore the "default"
-			// windows variant, this  config would also push a "%" tag with the same
+			// windows variant, this config would also push a "%" tag with the same
 			// components.
 			name: "windows-servercore images",
 			manifest: Manifest{
 				Default: map[string][]string{
-					"windows-servercore-ltsc2019-x86_64": {"x86_64-%-servercore2019"},
-					"windows-servercore-ltsc2022-x86_64": {"x86_64-%-servercore2022"},
+					"windows-servercore-ltsc2019-x86_64": {"x86_64-%-servercore1809"},
+					"windows-servercore-ltsc2021-x86_64": {"x86_64-%-servercore21H2"},
+					"windows-servercore-ltsc2024-arm64": {"arm64-%-servercore24H2"},
+					"windows-servercore-ltsc2024-x86_64": {"x86_64-%-servercore24H2"},
 				},
 			},
 			wantGroups: []ImageIndex{
 				{
 					Tags:       []string{"%"},
-					Components: []string{"windows-servercore-ltsc2019-x86_64", "windows-servercore-ltsc2022-x86_64"},
+					Components: []string{"windows-servercore-ltsc2024-arm64", "windows-servercore-ltsc2024-x86_64"},
 				},
 				{
-					Tags:       []string{"%-servercore"},
-					Components: []string{"windows-servercore-ltsc2019-x86_64", "windows-servercore-ltsc2022-x86_64"},
+					Tags:       []string{"%-servercore1809"},
+					Components: []string{"windows-servercore-ltsc2019-x86_64"},
+				},
+				{
+					Tags:       []string{"%-servercore21H2"},
+					Components: []string{"windows-servercore-ltsc2021-x86_64"},
+				},
+				{
+					Tags:       []string{"%-servercore24H2"},
+					Components: []string{"windows-servercore-ltsc2024-arm64", "windows-servercore-ltsc2024-x86_64"},
 				},
 			},
 		},
