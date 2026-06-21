@@ -17,6 +17,7 @@ const (
 )
 
 var ErrUnsupportedWindowsVersion = errors.New("unsupported Windows version")
+var ErrUnsupportedWindowsArchitecture = errors.New("unsupported Windows host architecture")
 
 var supportedWindowsBuilds = map[string]string{
 	// Windows server versions: https://en.wikipedia.org/wiki/List_of_Microsoft_Windows_versions#Server_versions
