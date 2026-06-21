@@ -3087,8 +3087,9 @@ func TestSecretsResolving(t *testing.T) {
 
 func TestSetTraceStatus(t *testing.T) {
 	tests := map[string]struct {
-		err    error
-		assert func(*testing.T, *mockLightJobTrace, error)
+		err        error
+		buildSetup func(*Build)
+		assert     func(*testing.T, *mockLightJobTrace, error)
 	}{
 		"nil error is successful": {
 			err: nil,
@@ -3114,12 +3115,30 @@ func TestSetTraceStatus(t *testing.T) {
 				mt.On("Fail", err, JobFailureData{Reason: RunnerSystemFailure, Mode: JobExecutionModeTraditional}).Return(nil).Once()
 			},
 		},
+		"ReturnExitCode enabled: actual exit code is passed through": {
+			err: &BuildError{FailureReason: ScriptFailure, ExitCode: 42},
+			buildSetup: func(b *Build) {
+				b.ExecutorFeatures.ReturnExitCode = true
+			},
+			assert: func(t *testing.T, mt *mockLightJobTrace, err error) {
+				mt.On("Fail", err, JobFailureData{Reason: ScriptFailure, ExitCode: 42, Mode: JobExecutionModeTraditional}).Return(nil).Once()
+			},
+		},
+		"ReturnExitCode disabled: non-zero exit code is normalized to 1": {
+			err: &BuildError{FailureReason: ScriptFailure, ExitCode: 42},
+			assert: func(t *testing.T, mt *mockLightJobTrace, err error) {
+				mt.On("Fail", err, JobFailureData{Reason: ScriptFailure, ExitCode: 1, Mode: JobExecutionModeTraditional}).Return(nil).Once()
+			},
+		},
 	}
 
 	for tn, tc := range tests {
 		t.Run(tn, func(t *testing.T) {
 			b := &Build{
 				Runner: &RunnerConfig{},
+			}
+			if tc.buildSetup != nil {
+				tc.buildSetup(b)
 			}
 
 			trace := NewMockLightJobTrace(t)

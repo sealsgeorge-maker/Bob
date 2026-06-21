@@ -1453,9 +1453,13 @@ func (b *Build) setTraceStatus(trace JobTrace, err error) {
 		buildLogger.SoftErrorln(msg)
 
 		trace.SetSupportedFailureReasonMapper(newFailureReasonMapper(b.Features.FailureReasons))
+		exitCode := buildError.ExitCode
+		if !b.ExecutorFeatures.ReturnExitCode && exitCode != 0 {
+			exitCode = 1
+		}
 		err = trace.Fail(err, JobFailureData{
 			Reason:   buildError.FailureReason,
-			ExitCode: buildError.ExitCode,
+			ExitCode: exitCode,
 			Mode:     b.DispatchedJobExecutionMode(),
 		})
 		logTerminationError(buildLogger, "Fail", err)
@@ -1558,6 +1562,14 @@ func (b *Build) Run(ctx context.Context, globalConfig *Config, trace JobTrace) (
 	err = provider.GetFeatures(&b.ExecutorFeatures)
 	if err != nil {
 		return fmt.Errorf("retrieving executor features: %w", err)
+	}
+
+	shellName := b.Runner.Shell
+	if shellName == "" {
+		shellName = provider.GetDefaultShell()
+	}
+	if sh := GetShell(shellName); sh != nil {
+		sh.GetFeatures(&b.ExecutorFeatures)
 	}
 
 	executor, err := b.executeBuildSection(options, provider)
