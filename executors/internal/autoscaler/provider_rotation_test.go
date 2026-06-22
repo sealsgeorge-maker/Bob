@@ -74,7 +74,7 @@ func TestProviderTokenRotationDoesNotPruneInstance(t *testing.T) {
 
 	// t.Context() is canceled just before t.Cleanup runs, so use a fresh context
 	// here to give Shutdown a chance to tear the taskscaler down cleanly.
-	t.Cleanup(func() { p.Shutdown(context.Background(), nil) })
+	t.Cleanup(func() { p.Shutdown(context.Background(), nil) }) //nolint:usetesting // t.Context() is already canceled at Cleanup time; a fresh Background context is required
 
 	// Bring the runner up. Acquire creates the taskscaler and applies the idle
 	// policy, which scales the group up to a running instance owned by it.
