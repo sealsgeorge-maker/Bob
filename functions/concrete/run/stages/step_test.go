@@ -5,16 +5,22 @@ package stages
 import (
 	"bytes"
 	"os/exec"
+	"slices"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"gitlab.com/gitlab-org/gitlab-runner/functions/concrete/run/env"
+	"gitlab.com/gitlab-org/gitlab-runner/helpers/test/console"
 )
 
 func stdout(e *env.Env) string {
 	return e.Stdout.(*bytes.Buffer).String()
+}
+
+func stderr(e *env.Env) string {
+	return e.Stderr.(*bytes.Buffer).String()
 }
 
 func testShells(t *testing.T) []string {
@@ -321,6 +327,71 @@ func TestStep_FailureThenCleanup(t *testing.T) {
 			err = cleanup.Run(t.Context(), e)
 			require.NoError(t, err)
 			assert.Contains(t, stdout(e), "cleanup_ran")
+		})
+	}
+}
+
+// TestStep_PowershellUTF8Encoding exercises the two PowerShell encoding
+// fixes in this package:
+//
+//   - scriptwriter prepends the psSetUTF8Encoding preamble inside the
+//     generated & { ... } block so [Console]::OutputEncoding is UTF-8
+//     before the first user Write-Output / Write-Host (the pipeline
+//     writer is cached at first output, so the preamble must run first).
+//   - step.shell() writes a UTF-8 BOM at the head of the .ps1 file when
+//     shell == "powershell", so Desktop 5.1's file reader decodes the
+//     script as UTF-8 instead of the ANSI system codepage (pwsh reads
+//     UTF-8 natively, hence Desktop-only).
+//
+// U+2205 (∅) is the probe glyph: E2 88 85 = 226, 136, 133 in UTF-8. The
+// re-exec into a console forced to cp 1252 is what makes FromEnv strictly
+// discriminating: on a UTF-8 host (cp 65001) pwsh already defaults
+// [Console]::OutputEncoding to UTF-8 and the subtest would pass even
+// without the preamble. Probe mechanics and the ANSI-cp/Beta-toggle
+// caveat on FromScript: see executors/shell's TestPowershellUTF8Encoding.
+func TestStep_PowershellUTF8Encoding(t *testing.T) {
+	// PowerShell-only fixes; bash has no Format-Hex / codepage cascade.
+	psShells := slices.DeleteFunc(testShells(t), func(s string) bool { return s == "bash" })
+	if len(psShells) == 0 {
+		t.Skip("no PowerShell shell (pwsh/powershell) on PATH")
+	}
+	for _, shell := range psShells {
+		t.Run(shell, func(t *testing.T) {
+			if console.ReExecWithInitialConsoleCP(t, 1252) {
+				return
+			}
+			console.ApplyHelperCPIfChild(t)
+
+			// go test launched from pwsh leaks pwsh's PSModulePath and
+			// breaks Desktop's module discovery (Format-Hex becomes
+			// unresolvable). It reaches the shell through os.Environ(),
+			// the base of env.Command, not through e.Env, so it must be
+			// stripped at the process level.
+			t.Setenv("PSModulePath", "")
+
+			e := newTestEnv(t, shell)
+			e.Env["GL_Test"] = "∅"
+
+			// FromEnv discriminates the scriptwriter preamble on the output
+			// path; FromScript discriminates the step.shell() BOM on
+			// Desktop's file reader (see the doc comment above).
+			step := Step{
+				Step: "test",
+				Script: []string{
+					`echo "FromEnv: ${env:GL_Test} $((${env:GL_Test} | Format-Hex -Encoding UTF8).Bytes -join ', ')"`,
+					`$Q_Test_ = '∅'`,
+					`echo "FromScript: $Q_Test_ $(($Q_Test_ | Format-Hex -Encoding UTF8).Bytes -join ', ')"`,
+				},
+				OnSuccess: true,
+				OnFailure: true,
+			}
+
+			err := step.Run(t.Context(), e)
+			require.NoError(t, err, "stderr: %s", stderr(e))
+
+			output := stdout(e)
+			assert.Contains(t, output, "FromEnv: ∅ 226, 136, 133", "FromEnv should be ∅ 226, 136, 133")
+			assert.Contains(t, output, "FromScript: ∅ 226, 136, 133", "FromScript should be ∅ 226, 136, 133")
 		})
 	}
 }
