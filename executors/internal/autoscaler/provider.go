@@ -356,7 +356,6 @@ func runnerScalerKey(config *common.RunnerConfig) string {
 
 	return fmt.Sprintf("%s|%d", config.URL, config.ID)
 }
-}
 
 func (p *provider) Describe(ch chan<- *prometheus.Desc) {
 	for _, scaler := range p.scalers {
