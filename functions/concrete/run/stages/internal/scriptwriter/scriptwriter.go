@@ -186,6 +186,11 @@ func (b *Builder) buildPwshScript(lines []string) string {
 	}
 
 	buf.WriteString("& {" + eol + eol)
+	// Must run before any pipeline output, including Set-PSDebug's DEBUG
+	// lines: the pipeline writer is created at first output and locked to
+	// the then-current [Console]::OutputEncoding. Mirrors psSetUTF8Encoding
+	// in shells/powershell.go.
+	buf.WriteString(`$OutputEncoding = [console]::InputEncoding = [console]::OutputEncoding = New-Object System.Text.UTF8Encoding` + eol)
 	if b.DebugTrace {
 		buf.WriteString("Set-PSDebug -Trace 2" + eol)
 	}
