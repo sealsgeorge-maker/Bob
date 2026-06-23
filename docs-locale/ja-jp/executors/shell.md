@@ -1,7 +1,7 @@
 ---
 stage: Verify
 group: Runner Core
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
 title: Shell executor
 ---
 
@@ -12,13 +12,15 @@ title: Shell executor
 
 {{< /details >}}
 
-Shell executorを使用すると、GitLab Runnerがインストールされているマシン上でローカルにビルドを実行できます。Shell executorは、Runnerをインストールできるすべてのシステムをサポートしています。つまり、Bash、PowerShell Core、Windows PowerShell、およびWindows Batch（非推奨）向けに生成されたスクリプトを使用できます。
+> [!note]
+このexecutorはメンテナンスモードです。重要なセキュリティアップデートは受け取りますが、新機能は予定されていません。新規プロジェクトの場合は、[積極的に開発されているexecutor](_index.md#selecting-the-executor)のいずれかの使用を検討してください。
 
-{{< alert type="note" >}}
+The Shell executorは、GitLab Runnerにとって最もシンプルなexecutorの設定です。GitLab Runnerがインストールされているマシン上でビルドをローカルに実行するため、すべての依存関係を同じマシンにインストールする必要があります。Shell executorは、Runnerをインストールできるすべてのシステムをサポートしています。つまり、Bash、PowerShell Core、Windows PowerShell、およびWindows Batch（非推奨）向けに生成されたスクリプトを使用できます。
 
-GitLab RunnerがShell executorを使用するマシンで、[一般的な前提要件](_index.md#prerequisites-for-non-docker-executors)を満たしていることを確認してください。
+依存関係が最小限のビルドには理想的ですが、Shell executorはジョブ間の分離が限られています。
 
-{{< /alert >}}
+> [!note]
+GitLab RunnerがShell executorを使用するマシンで、[共通の前提条件](_index.md#git-requirements-for-non-docker-executors)を満たしていることを確認してください。
 
 ## 特権ユーザーとしてスクリプトを実行する {#run-scripts-as-a-privileged-user}
 
@@ -28,11 +30,11 @@ GitLab RunnerがShell executorを使用するマシンで、[一般的な前提�
 
 プロジェクトのキャッシュは`<working-directory>/cache/<namespace>/<project-name>`に保存されます。
 
-各要素の内容は次のとおりです:
+各要素の内容は次のとおりです。
 
 - `<working-directory>`は、`gitlab-runner run`コマンドに渡された`--working-directory`の値、またはRunnerが実行されている現在のディレクトリです。
 - `<short-token>`は、Runnerのトークンの短縮バージョンです（最初の8文字）。
-- `<concurrent-id>`は、プロジェクトのコンテキストで特定のRunnerでローカルジョブIDを識別する一意の番号です（[定義済み変数](https://docs.gitlab.com/ci/variables/predefined_variables/)`CI_CONCURRENT_PROJECT_ID`を使用してアクセスできます）。
+- `<concurrent-id>`は、同じプロジェクトのビルドを同時に実行するすべてのRunnerのリストからのインデックスです（`CI_CONCURRENT_PROJECT_ID` [事前定義された変数](https://docs.gitlab.com/ci/variables/predefined_variables/)を介してアクセス可能）。
 - `<namespace>`は、GitLabでプロジェクトが保存されているネームスペースです。
 - `<project-name>`は、GitLabに保存されているプロジェクトの名前です。
 
@@ -44,7 +46,7 @@ GitLab Runnerが[公式`.deb`パッケージまたは`.rpm`パッケージ](http
 
 すべてのShellビルドは、`gitlab-runner`ユーザーと`gitlab_ci_multi_runner`ユーザーのいずれかとして実行されます。
 
-一部のテストシナリオでは、ビルドがDocker EngineやVirtualBoxなどの特権リソースにアクセスすることが必要な場合があります。その場合は、`gitlab-runner`ユーザーをそれぞれのグループに追加する必要があります:
+一部のテストシナリオでは、ビルドがDocker EngineやVirtualBoxなどの特権リソースにアクセスすることが必要な場合があります。その場合は、`gitlab-runner`ユーザーをそれぞれのグループに追加する必要があります。
 
 ```shell
 usermod -aG docker gitlab-runner
@@ -53,7 +55,7 @@ usermod -aG vboxusers gitlab-runner
 
 ## Shellを選択する {#selecting-your-shell}
 
-GitLab Runnerは[特定のShellをサポートしています](../shells/_index.md)。Shellを選択するには、`config.toml`ファイルでそのShellを指定します。次に例を示します:
+GitLab Runnerは[特定のShellをサポートしています](../shells/_index.md)。Shellを選択するには、`config.toml`ファイルでそのShellを指定します。例: 
 
 ```toml
 ...
@@ -72,7 +74,7 @@ GitLab Runnerは[特定のShellをサポートしています](../shells/_index.
 
 Shell executorは各ジョブのスクリプトを、新しいプロセスで開始します。UNIXシステムでは、メインプロセスをプロセスグループとして設定します。
 
-GitLab Runnerは、次の場合にプロセスを終了します:
+GitLab Runnerは、次の場合にプロセスを終了します。
 
 - ジョブが[タイムアウトになった](https://docs.gitlab.com/ci/pipelines/settings/#set-a-limit-for-how-long-jobs-can-run)。
 - ジョブがキャンセルされた。
