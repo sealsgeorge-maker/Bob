@@ -17,10 +17,9 @@ import (
 	"gitlab.com/gitlab-org/gitlab-runner/common/spec"
 )
 
-// Boot-verify canary: dispatches one synthetic job per [[runners]]
-// section through the standard Build pipeline (Acquire → Prepare →
-// Run → Cleanup), gating the Kubernetes /health/ready endpoint until
-// every canary succeeds. Executor-agnostic by construction.
+// Boot-verify runs one synthetic job per [[runners]] section through the
+// normal build pipeline and gates the Kubernetes /health/ready endpoint
+// until every job succeeds. It works with any executor.
 
 const (
 	bootVerifyOverallTimeout = 5 * time.Minute
@@ -44,8 +43,8 @@ func (mr *RunCommand) runBootVerify() error {
 	ctx, cancel := context.WithTimeout(context.Background(), bootVerifyOverallTimeout)
 	defer cancel()
 
-	// Cancel ctx on stop signal so the canary aborts cleanly instead
-	// of running its full timeout while the process is being torn down.
+	// Cancel on a stop signal so we don't wait out the full timeout while the
+	// process is shutting down.
 	abortCh := make(chan os.Signal, 1)
 	signal.Notify(abortCh, syscall.SIGQUIT, syscall.SIGTERM, os.Interrupt)
 	defer signal.Stop(abortCh)
@@ -60,8 +59,6 @@ func (mr *RunCommand) runBootVerify() error {
 	logger.WithField("runners", len(runners)).Info("Running boot-verify canary")
 	start := time.Now()
 
-	// Run canaries in parallel; wait for all so operators see every
-	// failure rather than just the first.
 	var wg sync.WaitGroup
 	errs := make([]error, len(runners))
 	for i, runner := range runners {
@@ -86,8 +83,7 @@ func (mr *RunCommand) bootVerifyOneRunner(ctx context.Context, runner *common.Ru
 		return fmt.Errorf("no executor provider for %q", runner.Executor)
 	}
 
-	// Acquire returns "no free machines" until the idle pool warms.
-	// Retry with backoff until ctx expires.
+	// Acquire returns "no free machines" until the idle pool warms, so retry.
 	executorData, err := acquireWithRetry(ctx, provider, runner)
 	if err != nil {
 		return fmt.Errorf("Acquire: %w", err)
@@ -133,8 +129,7 @@ func acquireWithRetry(ctx context.Context, provider common.ExecutorProvider, run
 
 func bootVerifyJobSpec() spec.Job {
 	return spec.Job{
-		// Negative ID makes the synthetic job trivially distinguishable
-		// from real jobs in log scans.
+		// Negative ID keeps the synthetic job distinct from real job IDs in logs.
 		ID:    -time.Now().Unix(),
 		Token: "boot-verify",
 		JobInfo: spec.JobInfo{
@@ -156,8 +151,8 @@ func bootVerifyJobSpec() spec.Job {
 	}
 }
 
-// noopTrace discards trace updates (no GitLab API counterpart for the
-// synthetic job) and buffers build output; dumped only on canary failure.
+// noopTrace discards trace updates, since the synthetic job has no GitLab API
+// counterpart. It buffers build output, which is dumped only when a job fails.
 type noopTrace struct {
 	mu     sync.Mutex
 	buf    bytes.Buffer
@@ -177,7 +172,6 @@ func (t *noopTrace) Write(p []byte) (int, error) {
 	return t.buf.Write(p)
 }
 
-// dump returns the buffered build output for failure diagnostics.
 func (t *noopTrace) dump() string {
 	t.mu.Lock()
 	defer t.mu.Unlock()
