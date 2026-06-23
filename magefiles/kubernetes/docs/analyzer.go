@@ -209,7 +209,7 @@ func parseDirRecursive(dir string, fset *token.FileSet, fileFilter func(fs.DirEn
 
 func filterTestFiles(fileInfo fs.DirEntry) bool {
 	baseName := fileInfo.Name()
-	return !strings.HasSuffix(baseName, "_test.go") && !strings.HasPrefix(baseName, "mock_")
+	return strings.HasSuffix(baseName, ".go") && !strings.HasSuffix(baseName, "_test.go") && !strings.HasPrefix(baseName, "mock_")
 }
 
 //nolint:gocognit,nestif
