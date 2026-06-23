@@ -86,7 +86,7 @@ func TestPodWatcherConnectionIssues(t *testing.T) {
 
 	for name, test := range tests {
 		t.Run(name, func(t *testing.T) {
-			ctx, cancel := context.WithCancel(context.TODO())
+			ctx, cancel := context.WithCancel(t.Context())
 			defer cancel()
 
 			proxies := setupProxyChain(t, ctx)

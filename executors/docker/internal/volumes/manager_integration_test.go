@@ -3,7 +3,6 @@
 package volumes_test
 
 import (
-	"context"
 	"crypto/md5"
 	"fmt"
 	"testing"
@@ -56,7 +55,7 @@ func TestCreateVolumesLabels(t *testing.T) {
 	volumeParser := parserCreator(build.GetAllVariables().ExpandValue)
 	manager := volumes.NewManager(logger, volumeParser, client, cfg, labels.NewLabeler(build))
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	err = manager.Create(ctx, testCreateVolumesLabelsDestinationPath)
 	assert.NoError(t, err)
@@ -134,7 +133,7 @@ func TestCreateVolumesDriverOpts(t *testing.T) {
 	volumeParser := parserCreator(build.GetAllVariables().ExpandValue)
 	manager := volumes.NewManager(logger, volumeParser, client, cfg, labels.NewLabeler(build))
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	err = manager.Create(ctx, testCreateVolumesDriverOptsDestinationPath)
 	assert.NoError(t, err)

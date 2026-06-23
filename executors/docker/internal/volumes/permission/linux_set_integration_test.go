@@ -3,7 +3,6 @@
 package permission_test
 
 import (
-	"context"
 	"fmt"
 	"runtime"
 	"testing"
@@ -31,7 +30,7 @@ func TestDockerLinuxSetter(t *testing.T) {
 	volumeName, setter, client, cleanup := setupTestDockerLinuxSetter(t)
 	defer cleanup()
 
-	err := setter.Set(context.Background(), volumeName, map[string]string{})
+	err := setter.Set(t.Context(), volumeName, map[string]string{})
 	assert.NoError(t, err)
 
 	config := &container.Config{
@@ -52,19 +51,19 @@ func TestDockerLinuxSetter(t *testing.T) {
 	require.NoError(t, err)
 
 	containerName := fmt.Sprintf("%s-set-permission-%s", volumeName, uuid)
-	testContainer, err := client.ContainerCreate(context.Background(), config, hostConfig, nil, nil, containerName)
+	testContainer, err := client.ContainerCreate(t.Context(), config, hostConfig, nil, nil, containerName)
 	require.NoError(t, err)
 
 	defer func() {
-		_ = client.ContainerRemove(context.Background(), testContainer.ID, container.RemoveOptions{Force: true})
+		_ = client.ContainerRemove(t.Context(), testContainer.ID, container.RemoveOptions{Force: true})
 	}()
 
-	err = client.ContainerStart(context.Background(), testContainer.ID, container.StartOptions{})
+	err = client.ContainerStart(t.Context(), testContainer.ID, container.StartOptions{})
 	require.NoError(t, err)
 
 	waiter := wait.NewDockerKillWaiter(client)
 
-	err = waiter.Wait(context.Background(), testContainer.ID)
+	err = waiter.Wait(t.Context(), testContainer.ID)
 	assert.NoError(t, err)
 }
 
@@ -75,13 +74,13 @@ func setupTestDockerLinuxSetter(t *testing.T) (string, permission.Setter, docker
 	const helperImageRef = "gitlab/gitlab-runner-helper:x86_64-4c96e5ad"
 
 	err = client.ImagePullBlocking(
-		context.Background(),
+		t.Context(),
 		helperImageRef,
 		image.PullOptions{},
 	)
 	require.NoError(t, err)
 
-	imageInfo, _, err := client.ImageInspectWithRaw(context.Background(), helperImageRef)
+	imageInfo, _, err := client.ImageInspectWithRaw(t.Context(), helperImageRef)
 	require.NoError(t, err)
 
 	debugLogger := logrus.New()
@@ -89,7 +88,7 @@ func setupTestDockerLinuxSetter(t *testing.T) (string, permission.Setter, docker
 	setter := permission.NewDockerLinuxSetter(client, debugLogger, &imageInfo)
 
 	err = client.ImagePullBlocking(
-		context.Background(),
+		t.Context(),
 		common.TestAlpineNoRootImage,
 		image.PullOptions{},
 	)
@@ -104,7 +103,7 @@ func setupTestDockerLinuxSetter(t *testing.T) (string, permission.Setter, docker
 		setter,
 		client,
 		func() {
-			err := client.VolumeRemove(context.Background(), volumeName, true)
+			err := client.VolumeRemove(t.Context(), volumeName, true)
 			require.NoError(t, err)
 
 			err = client.Close()

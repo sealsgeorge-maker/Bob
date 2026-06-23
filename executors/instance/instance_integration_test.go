@@ -3,7 +3,6 @@
 package instance_test
 
 import (
-	"context"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -107,7 +106,7 @@ func setupAcquireBuild(t *testing.T, build *common.Build) {
 		provider.Release(build.Runner, build.ExecutorData)
 
 		if shutdownable, ok := provider.(common.ManagedExecutorProvider); ok {
-			shutdownable.Shutdown(context.Background(), nil)
+			shutdownable.Shutdown(t.Context(), nil)
 		}
 	})
 }
