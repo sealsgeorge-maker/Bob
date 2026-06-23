@@ -50,10 +50,10 @@ func (d *dockerWaiter) Wait(ctx context.Context, containerID string) error {
 // Timeout is the timeout (in seconds) to wait for the container to stop
 // gracefully before forcibly terminating it with SIGKILL.
 //
-// A nil timeout uses the daemon's or containers default timeout, -1 will wait
+// A nil timeout uses the daemon's or container's default timeout, -1 will wait
 // indefinitely. Use 0 to not wait at all.
 func (d *dockerWaiter) StopKillWait(ctx context.Context, containerID string, timeout *int,
-	graceGracefulExitFunc GracefulExitFunc,
+	gracefulExitFunc GracefulExitFunc,
 ) error {
 	// If the job timed out or was cancelled, ctx will already have expired.
 	// Both the graceful-exit func and ContainerStop must use a fresh context
@@ -70,8 +70,8 @@ func (d *dockerWaiter) StopKillWait(ctx context.Context, containerID string, tim
 	stopCtx, stopCancel := context.WithTimeout(context.Background(), stopKillTimeout)
 	defer stopCancel()
 
-	if graceGracefulExitFunc != nil {
-		_ = graceGracefulExitFunc(stopCtx, containerID)
+	if gracefulExitFunc != nil {
+		_ = gracefulExitFunc(stopCtx, containerID)
 	}
 
 	err := d.retryWait(stopCtx, containerID, func() {
