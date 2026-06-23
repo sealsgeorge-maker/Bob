@@ -3142,6 +3142,159 @@ func TestLoadConfig_SentryDSNFromEnv(t *testing.T) {
 	})
 }
 
+func TestLoadConfig_ExpandsEnvironmentVariablesInAllMaskedCredentials(t *testing.T) {
+	t.Setenv("TEST_RUNNER_URL", "https://gitlab.example.com")
+	t.Setenv("TEST_RUNNER_TOKEN", "glrt-test-token")
+	t.Setenv("TEST_S3_ACCESS_KEY", "s3-access-key-value")
+	t.Setenv("TEST_S3_SECRET_KEY", "s3-secret-key-value")
+	t.Setenv("TEST_S3_SESSION_TOKEN", "s3-session-token-value")
+	t.Setenv("TEST_GCS_PRIVATE_KEY", "gcs-private-key-value")
+	t.Setenv("TEST_AZURE_ACCOUNT_KEY", "azure-account-key-value")
+	t.Setenv("TEST_K8S_BEARER_TOKEN", "k8s-bearer-token-value")
+
+	configContent := `
+[[runners]]
+  name = "test-runner"
+  url = "$TEST_RUNNER_URL"
+  token = "$TEST_RUNNER_TOKEN"
+  [runners.cache]
+    Type = "s3"
+    [runners.cache.s3]
+      ServerAddress = "s3.example.com"
+      AccessKey = "$TEST_S3_ACCESS_KEY"
+      SecretKey = "${TEST_S3_SECRET_KEY}"
+      SessionToken = "$TEST_S3_SESSION_TOKEN"
+      BucketName = "my-bucket"
+  [runners.kubernetes]
+    host = "https://k8s.example.com"
+    bearer_token = "$TEST_K8S_BEARER_TOKEN"
+`
+
+	tempFile, err := os.CreateTemp(t.TempDir(), "test_config")
+	require.NoError(t, err)
+	defer tempFile.Close()
+
+	_, err = tempFile.WriteString(configContent)
+	require.NoError(t, err)
+
+	cfg := NewConfig()
+	err = cfg.LoadConfig(tempFile.Name())
+	require.NoError(t, err)
+
+	require.Len(t, cfg.Runners, 1)
+	runner := cfg.Runners[0]
+
+	assert.Equal(t, "https://gitlab.example.com", runner.URL)
+	assert.Equal(t, "glrt-test-token", runner.Token)
+
+	require.NotNil(t, runner.Cache)
+	require.NotNil(t, runner.Cache.S3)
+	assert.Equal(t, "s3-access-key-value", runner.Cache.S3.AccessKey)
+	assert.Equal(t, "s3-secret-key-value", runner.Cache.S3.SecretKey)
+	assert.Equal(t, "s3-session-token-value", runner.Cache.S3.SessionToken)
+
+	require.NotNil(t, runner.Kubernetes)
+	assert.Equal(t, "k8s-bearer-token-value", runner.Kubernetes.BearerToken)
+}
+
+func Test_expandEnvVars(t *testing.T) {
+	t.Run("expands tagged string fields", func(t *testing.T) {
+		t.Setenv("TEST_EXPAND_VAR", "expanded-value")
+
+		type testStruct struct {
+			Tagged   string `expand:"true"`
+			Untagged string
+		}
+
+		s := &testStruct{
+			Tagged:   "$TEST_EXPAND_VAR",
+			Untagged: "$TEST_EXPAND_VAR",
+		}
+
+		expandEnvVars(s)
+
+		assert.Equal(t, "expanded-value", s.Tagged)
+		assert.Equal(t, "$TEST_EXPAND_VAR", s.Untagged)
+	})
+
+	t.Run("recurses into nested struct fields", func(t *testing.T) {
+		t.Setenv("TEST_NESTED_VAR", "nested-value")
+
+		type innerStruct struct {
+			Value string `expand:"true"`
+		}
+		type outerStruct struct {
+			Inner innerStruct
+		}
+
+		s := &outerStruct{
+			Inner: innerStruct{Value: "$TEST_NESTED_VAR"},
+		}
+
+		expandEnvVars(s)
+
+		assert.Equal(t, "nested-value", s.Inner.Value)
+	})
+
+	t.Run("recurses into pointer-to-struct fields", func(t *testing.T) {
+		t.Setenv("TEST_PTR_VAR", "ptr-value")
+
+		type innerStruct struct {
+			Value string `expand:"true"`
+		}
+		type outerStruct struct {
+			Inner *innerStruct
+		}
+
+		s := &outerStruct{
+			Inner: &innerStruct{Value: "$TEST_PTR_VAR"},
+		}
+
+		expandEnvVars(s)
+
+		assert.Equal(t, "ptr-value", s.Inner.Value)
+	})
+
+	t.Run("handles nil pointer fields safely", func(t *testing.T) {
+		type innerStruct struct {
+			Value string `expand:"true"`
+		}
+		type outerStruct struct {
+			Inner *innerStruct
+		}
+
+		s := &outerStruct{Inner: nil}
+
+		assert.NotPanics(t, func() {
+			expandEnvVars(s)
+		})
+	})
+
+	t.Run("handles non-pointer input safely", func(t *testing.T) {
+		type testStruct struct {
+			Value string `expand:"true"`
+		}
+
+		s := testStruct{Value: "literal"}
+
+		assert.NotPanics(t, func() {
+			expandEnvVars(s)
+		})
+	})
+
+	t.Run("expands cache S3 credentials via cacheconfig tags", func(t *testing.T) {
+		t.Setenv("TEST_S3_KEY", "my-s3-key")
+
+		s3 := &cacheconfig.CacheS3Config{
+			AccessKey: "$TEST_S3_KEY",
+		}
+
+		expandEnvVars(s3)
+
+		assert.Equal(t, "my-s3-key", s3.AccessKey)
+	})
+}
+
 func Test_CommandLineFlags(t *testing.T) {
 	tests := map[string]struct {
 		args          []string
