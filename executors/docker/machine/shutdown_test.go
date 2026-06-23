@@ -642,6 +642,73 @@ func TestMachineProvider_Shutdown_WaitsForCreateThenRemoveHandoff(t *testing.T) 
 	assert.Empty(t, p.details, "removal goroutine cleared the entry; drain detected via map check")
 }
 
+func TestMachineProvider_Shutdown_TransientStateClosedSignalDoesNotSpin(t *testing.T) {
+	// Regression guard: an entry stuck in a transient state whose
+	// inFlight channel is already closed and never replaced (e.g. a
+	// create that errored out before its goroutine could transition
+	// state). A closed channel is always ready, so re-selecting on it
+	// would busy-spin a CPU core until the shutdown deadline.
+	// waitForDrainableState must instead notice the channel it just
+	// woke on is unchanged, warn, and fall through to the normal drain.
+	machine := newMockMachine(t)
+	p := newMachineProvider(docker_executor.NewProvider())
+	p.machine = machine
+
+	hook, removeHook := test.NewHook()
+	defer removeHook()
+	logrus.AddHook(hook)
+
+	config := &common.Config{
+		Machine: &common.MachineConfig{
+			ShutdownDrain: &common.DockerMachineShutdownDrain{
+				Enabled:      true,
+				Concurrency:  1,
+				MaxRetries:   0,
+				RetryBackoff: 10 * time.Millisecond,
+			},
+		},
+	}
+
+	closed := make(chan struct{})
+	close(closed)
+	p.details["stuck-closed"] = &machineDetails{
+		Name:     "stuck-closed",
+		State:    machineStateCreating,
+		Created:  time.Now(),
+		inFlight: closed, // already closed; state never changes
+	}
+
+	// Fallthrough means drain proceeds to its normal remove path.
+	machine.EXPECT().Exist(mock.Anything, "stuck-closed").Return(true).Once()
+	machine.EXPECT().ForceRemove(mock.Anything, "stuck-closed").Return(nil).Once()
+
+	// Generous ctx: the test asserts drain returns via the fallthrough
+	// (ForceRemove), not by hitting the deadline. A short watchdog
+	// catches a regression where it spins until the deadline instead.
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+
+	done := make(chan struct{})
+	go func() {
+		p.Shutdown(ctx, config)
+		close(done)
+	}()
+	select {
+	case <-done:
+	case <-time.After(2 * time.Second):
+		t.Fatal("Shutdown did not return promptly; waitForDrainableState likely spun on the closed channel")
+	}
+
+	assert.Empty(t, p.details)
+	var sawSpinGuardWarning bool
+	for _, e := range hook.AllEntries() {
+		if strings.Contains(e.Message, "left machine in a transient state") {
+			sawSpinGuardWarning = true
+		}
+	}
+	assert.True(t, sawSpinGuardWarning, "should warn that the signal fired but state stayed transient")
+}
+
 func TestMachineProvider_CollectAllMachines(t *testing.T) {
 	p := newMachineProvider(docker_executor.NewProvider())
 

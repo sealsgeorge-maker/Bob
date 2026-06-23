@@ -38,8 +38,12 @@ type machineDetails struct {
 	// inFlight is the completion signal for an asynchronous operation
 	// currently mutating this machine. Set by create() / remove()
 	// before spawning the goroutine; closed by the goroutine on exit.
-	// Replaced (not cleared) when a new op begins; drain re-reads
-	// after each wake so a stale closed channel is harmless.
+	// A new op replaces it (it is never cleared back to nil), so drain
+	// re-reads it after each wake to follow a create->remove handoff.
+	// If a goroutine closes it but leaves the entry in a transient
+	// state without a replacement, drain would wake on the closed
+	// channel forever; waitForDrainableState guards against that by
+	// noticing the channel it just woke on is unchanged.
 	inFlight chan struct{}
 
 	lock sync.Mutex
