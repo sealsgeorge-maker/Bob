@@ -1,7 +1,7 @@
 ---
 stage: Verify
 group: Runner Core
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
 title: AWS EC2でRunnerのDocker Machineオートスケールを設定する
 ---
 
@@ -12,7 +12,7 @@ title: AWS EC2でRunnerのDocker Machineオートスケールを設定する
 
 {{< /details >}}
 
-GitLab Runnerの最大の利点の1つは、ビルドがすぐに処理されるようにするために、VMを自動的に起動および停止できることです。これは優れた機能であり、適切に使用すれば、Runnerを常時使用していない場合に、費用対効果が高くスケーラブルなソリューションが必要な状況で非常に役立ちます。
+GitLab Runnerの最大の利点の1つは、ビルドがすぐに処理されるようにするために、VMを自動的に起動および停止できることです。非常に優れた機能であり、正しく活用すれば、Runnerを24時間常時使用しない環境において、コスト効率が高く、かつスケーラブルな運用を実現できます。
 
 ## はじめに {#introduction}
 
@@ -63,7 +63,7 @@ Docker Machineは、Dockerデーモンとの通信に必要なポート`2376`お
 
 Runnerマネージャーインスタンス自体はジョブを実行しないため、これは強力なマシンである必要はありません。最初の設定では、小さなインスタンスから開始できます。このマシンは常に稼働している必要があるため、専任ホストです。したがって、継続的なベースラインコストがかかるのはこのホストだけです。
 
-前提条件をインストールします。
+前提条件となるものをインストールします:
 
 1. サーバーにログインします
 1. [GitLabの公式リポジトリからGitLab Runnerをインストールします](../../install/linux-repository.md)
@@ -74,7 +74,7 @@ Runnerがインストールされたので、次にRunnerを登録します。
 
 ## GitLab Runnerを登録する {#registering-the-gitlab-runner}
 
-GitLab Runnerを設定する前に、最初にGitLab Runnerを登録して、GitLabインスタンスに接続する必要があります。
+GitLab Runnerを設定する前に、最初にGitLab Runnerを登録して、GitLabインスタンスに接続する必要があります:
 
 1. [Runnerトークンを取得します](https://docs.gitlab.com/ci/runners/)
 1. [Runnerを登録します](../../register/_index.md)
@@ -82,11 +82,8 @@ GitLab Runnerを設定する前に、最初にGitLab Runnerを登録して、Git
 
 これで、最も重要な部分であるGitLab Runnerの設定に進むことができます。
 
-{{< alert type="note" >}}
-
-インスタンス内のすべてのユーザーが、オートスケールされたRunnerを使用できるようにする場合は、Runnerを共有Runnerとして登録します。
-
-{{< /alert >}}
+> [!note]
+インスタンスのすべてのユーザーがオートスケールされたRunnerを使用できるようにしたい場合は、Runnerを共有Runnerとして登録してください。
 
 ## Runnerを設定する {#configuring-the-runner}
 
@@ -149,7 +146,7 @@ check_interval = 0
 
 ジョブの処理をスピードアップするために、GitLab Runnerは、選択されたディレクトリやファイルを保存し、後続のジョブ間で共有するキャッシュメカニズムを提供します。このセットアップでは必須ではありませんが、GitLab Runnerが提供する分散キャッシュメカニズムを使用することをお勧めします。新しいインスタンスがオンデマンドで作成されるため、キャッシュを保存する共通の場所を確保することが重要です。
 
-次の例ではAmazon S3を使用します。
+次の例ではAmazon S3を使用します:
 
 ```toml
   [runners.cache]
@@ -163,7 +160,7 @@ check_interval = 0
       BucketLocation = "us-west-2"
 ```
 
-キャッシュメカニズムを詳しく調べるための詳細情報を以下に示します。
+キャッシュメカニズムを詳しく調べるための詳細情報を以下に示します:
 
 - [`runners.cache`のリファレンス](../advanced-configuration.md#the-runnerscache-section)
 - [`runners.cache.s3`のリファレンス](../advanced-configuration.md#the-runnerscaches3-section)
@@ -172,14 +169,14 @@ check_interval = 0
 
 ### `runners.machine`セクション {#the-runnersmachine-section}
 
-これは設定で最も重要な部分であり、GitLab Runnerに対して新しいDocker Machineインスタンスを起動または削除する方法とタイミングを指示します。
+これが設定で最も重要な部分となります。GitLab Runnerに対して新しいDocker Machineインスタンスを起動または削除する方法とタイミングを指示します。
 
-AWS Machineオプションを中心に説明します。その他の設定については、以下の資料を参照してください。
+AWS Machineオプションを中心に説明します。その他の設定については、以下の資料を参照してください:
 
 - [基盤となるオートスケールアルゴリズムとパラメータ](../autoscale.md#autoscaling-algorithm-and-parameters) \- 組織のニーズに応じて異なります。
 - [オートスケール期間](../autoscale.md#configure-autoscaling-periods) \- 組織で作業が行われない一定の期間がある場合（週末など）に役立ちます。
 
-以下に`runners.machine`セクションの例を示します。
+以下に`runners.machine`セクションの例を示します:
 
 ```toml
   [runners.machine]
@@ -237,17 +234,17 @@ Docker Machineドライバーは`amazonec2`に設定され、マシン名には�
 | `amazonec2-userdata=xxxx_runner_machine_userdata_path`                 | Runnerマシンの`userdata`パスを指定します。 |
 | `amazonec2-root-size=XX`                                               | インスタンスのルートディスクサイズ（GB単位）。 |
 
-ノート:
+注:
 
 - `MachineOptions`の下には、[AWS Docker Machineドライバーでサポートされている](https://gitlab.com/gitlab-org/ci-cd/docker-machine/-/blob/main/docs/drivers/aws.md#options)すべてのオプションを追加できます。インフラストラクチャのセットアップでさまざまなオプションを適用することが必要となる場合があるため、Dockerのドキュメントを読んでおくことを強くお勧めします。
-- `amazonec2-ami`を設定して別のAMI IDを選択しない限り、子インスタンスはデフォルトでUbuntu 16.04を使用します。[Docker Machineでサポートされているベースオペレーティングシステム](https://gitlab.com/gitlab-org/ci-cd/docker-machine/-/blob/main/docs/drivers/os-base)のみを設定します。
+- `amazonec2-ami`を設定して別のAMI IDを選択しない限り、子インスタンスはデフォルトでUbuntu 16.04を使用します。Docker Machineでサポートされているベースオペレーティングシステムのみを設定してください。
 - マシンオプションの1つとして`amazonec2-private-address-only=true`を指定すると、EC2インスタンスにパブリックIPは割り当てられません。これは、VPCがインターネットゲートウェイ（IGW）で正しく設定されており、ルーティングが正常に機能している場合は問題ありませんが、より複雑な設定では検討が必要となります。詳しくは、[VPC接続に関するDockerドキュメント](https://gitlab.com/gitlab-org/ci-cd/docker-machine/-/blob/main/docs/drivers/aws.md#vpc-connectivity)を参照してください。
 
 `[runners.machine]`の[その他のオプション](../advanced-configuration.md#the-runnersmachine-section)も利用できます。
 
 ### 完全な例 {#getting-it-all-together}
 
-完全な`/etc/gitlab-runner/config.toml`の例を次に示します。
+完全な`/etc/gitlab-runner/config.toml`の例を次に示します:
 
 ```toml
 concurrent = 10
@@ -308,7 +305,7 @@ Amazonでは次のように[説明](https://aws.amazon.com/ec2/spot/)されて�
 >
 Amazon EC2スポットインスタンスを使用すると、予備のAmazon EC2コンピューティングキャパシティに入札できます。スポットインスタンスは、オンデマンド料金と比較して割引された料金で利用できることが多いため、アプリケーションの実行コストを大幅に削減し、同じ予算でアプリケーションのコンピューティングキャパシティとスループットを向上させ、新しいタイプのクラウドコンピューティングアプリケーションを有効にすることができます。
 
-上記で選択した[`runners.machine`](#the-runnersmachine-section)オプションに加えて、`/etc/gitlab-runner/config.toml`の`MachineOptions`セクションの下に次の内容を追加します。
+上記で選択した[`runners.machine`](#the-runnersmachine-section)オプションに加えて、`/etc/gitlab-runner/config.toml`の`MachineOptions`セクションの下に次の内容を追加します:
 
 ```toml
     MachineOptions = [
@@ -319,7 +316,7 @@ Amazon EC2スポットインスタンスを使用すると、予備のAmazon EC2
 
 この設定では、`amazonec2-spot-price`が空の場合、AWSはスポットインスタンスの入札価格を、そのインスタンスクラスのデフォルトのオンデマンド価格に設定します。`amazonec2-spot-price`を完全に省略すると、Docker Machineは最高価格を[デフォルト値（1時間あたり$0.50）](https://gitlab.com/gitlab-org/ci-cd/docker-machine/-/blob/main/docs/drivers/aws.md#environment-variables-and-default-values)に設定します。
 
-スポットインスタンスのリクエストをさらにカスタマイズできます。
+スポットインスタンスのリクエストをさらにカスタマイズできます:
 
 ```toml
     MachineOptions = [
@@ -331,7 +328,7 @@ Amazon EC2スポットインスタンスを使用すると、予備のAmazon EC2
 
 この設定では、Docker Machineは1時間あたり最大スポットリクエスト価格が$0.03のスポットインスタンスを使用して作成され、スポットインスタンスの期間は60分に制限されます。前述の数値`0.03`は単なる例です。選択したリージョンに基づいて現在の価格を確認してください。
 
-Amazon EC2スポットインスタンスの詳細については、次のリンクをご覧ください。
+Amazon EC2スポットインスタンスの詳細については、次のリンクをご覧ください:
 
 - <https://aws.amazon.com/ec2/spot/>
 - <https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/spot-requests.html>
@@ -345,17 +342,14 @@ Amazon EC2スポットインスタンスの詳細については、次のリン�
 
 その結果、オートスケールRunnerは新しいインスタンスをリクエストし続けても、新しいマシンを作成できません。これにより、最終的に60件のリクエストが行われ、AWSはそれ以上のリクエストを受け入れなくなります。その後、許容できるスポット価格になっても、呼び出し回数の制限を超えているため、しばらくの間ロックアウトされます。
 
-この状況が発生した場合は、Runnerマネージャーマシンで次のコマンドを使用して、Docker Machineの状態を確認できます。
+この状況が発生した場合は、Runnerマネージャーマシンで次のコマンドを使用して、Docker Machineの状態を確認できます:
 
 ```shell
 docker-machine ls -q --filter state=Error --format "{{.NAME}}"
 ```
 
-{{< alert type="note" >}}
-
-GitLab Runnerがスポット価格の変更を正常に処理することに関していくつかの問題があり、`docker-machine`がDocker Machine継続的に削除しようとするという報告があります。GitLabは、アップストリームプロジェクトで両方のケースに対するパッチを提供しました。詳細については、[イシュー#2771](https://gitlab.com/gitlab-org/gitlab-runner/-/issues/2771)と[\#2772](https://gitlab.com/gitlab-org/gitlab-runner/-/issues/2772)を参照してください。
-
-{{< /alert >}}
+> [!note]
+GitLab RunnerがSpot価格の変更を正常に処理することに関するいくつかのイシューがあり、`docker-machine`がDocker Machineを継続的に削除しようとするレポートがあります。GitLabは、アップストリームプロジェクトで両方のケースに対するパッチを提供しました。詳細については、[イシュー2771](https://gitlab.com/gitlab-org/gitlab-runner/-/issues/2771)および[イシュー2772](https://gitlab.com/gitlab-org/gitlab-runner/-/issues/2772)を参照してください。
 
 GitLabフォークは、AWS EC2フリートとスポットインスタンスでのこれらのフリートの使用をサポートしていません。代替策として、[Continuous Kernel Integration Projectのダウンストリームフォーク](https://gitlab.com/cki-project/mirror/docker-machine)を使用できます。
 
@@ -365,7 +359,7 @@ GitLabフォークは、AWS EC2フリートとスポットインスタンスで�
 
 GitLab Runnerのオートスケール機能を使用すると、時間と費用の両方を節約できます。AWSが提供するスポットインスタンスを使用するとさらに節約できますが、その影響に注意する必要があります。入札価格が十分に高ければ、問題はありません。
 
-このチュートリアルに（大きな）影響を与えた次のユースケースを読むことができます。
+本チュートリアルは、以下のユースケースから大きな影響を受けています:
 
 - [HumanGeo、JenkinsからGitLabへ乗り換え](https://about.gitlab.com/blog/humangeo-switches-jenkins-gitlab-ci/)
 - [Substrakt Health - GitLab CI/CD Runnerをオートスケールし、EC2コストを90%削減](https://about.gitlab.com/blog/autoscale-ci-runners/)
