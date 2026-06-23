@@ -23,6 +23,7 @@ import (
 	"gitlab.com/gitlab-org/gitlab-runner/executors/kubernetes"
 	"gitlab.com/gitlab-org/gitlab-runner/executors/parallels"
 	"gitlab.com/gitlab-org/gitlab-runner/executors/shell"
+	"gitlab.com/gitlab-org/gitlab-runner/executors/plugin"
 	"gitlab.com/gitlab-org/gitlab-runner/executors/ssh"
 	"gitlab.com/gitlab-org/gitlab-runner/executors/virtualbox"
 	cli_helpers "gitlab.com/gitlab-org/gitlab-runner/helpers/cli"
@@ -161,5 +162,6 @@ func newExecutorProviders() *executors.ProviderRegistry {
 		"ssh":                     ssh.NewProvider(),
 		"parallels":               parallels.NewProvider(),
 		"virtualbox":              virtualbox.NewProvider(),
+		"plugin":                  plugin.NewProvider(),
 	})
 }
