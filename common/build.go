@@ -35,6 +35,9 @@ import (
 	"gitlab.com/gitlab-org/gitlab-runner/steps"
 	"gitlab.com/gitlab-org/step-runner/pkg/api/client"
 	"gitlab.com/gitlab-org/step-runner/schema/v1"
+	"go.opentelemetry.io/otel"
+	"go.opentelemetry.io/otel/attribute"
+	oteltrace "go.opentelemetry.io/otel/trace"
 )
 
 type BuildRuntimeState string
@@ -676,6 +679,11 @@ func (b *Build) executeStage(ctx context.Context, buildStage BuildStage, executo
 
 	b.OnBuildStageStartFn.Call(buildStage)
 	defer b.OnBuildStageEndFn.Call(buildStage)
+
+	ctx, span := otel.Tracer("gitlab-runner").Start(ctx, "build."+string(buildStage),
+		oteltrace.WithAttributes(attribute.String("ci.build_stage", string(buildStage))),
+	)
+	defer span.End()
 
 	b.setCurrentStage(buildStage)
 	b.Log().WithField("build_stage", buildStage).Debug("Executing build stage")
@@ -1497,7 +1505,7 @@ func (b *Build) CurrentExecutorStage() ExecutorStage {
 }
 
 //nolint:gocognit
-func (b *Build) Run(globalConfig *Config, trace JobTrace) (err error) {
+func (b *Build) Run(parentCtx context.Context, globalConfig *Config, trace JobTrace) (err error) {
 	b.setCurrentState(BuildRunStatePending)
 
 	// These defers are ordered because runBuild could panic and the recover needs to handle that panic.
@@ -1533,10 +1541,13 @@ func (b *Build) Run(globalConfig *Config, trace JobTrace) (err error) {
 	b.logger = b.getNewLogger(trace, b.Log(), false)
 	defer b.logger.Close()
 
-	ctx, cancel := context.WithTimeout(context.Background(), b.GetBuildTimeout())
+	ctx, cancel := context.WithTimeout(parentCtx, b.GetBuildTimeout())
 	defer cancel()
 
 	b.configureTrace(trace, cancel)
+
+	// Inject W3C trace context into job environment
+	b.injectTraceContext(ctx)
 
 	b.printSettingErrors()
 
@@ -1766,6 +1777,38 @@ func (b *Build) platformAppropriatePath(s string) string {
 		return filepath.FromSlash(s)
 	}
 	return s
+}
+
+// injectTraceContext adds TRACEPARENT and TRACESTATE environment variables
+// to the build's job variables if a valid span context is present.
+func (b *Build) injectTraceContext(ctx context.Context) {
+	spanCtx := oteltrace.SpanContextFromContext(ctx)
+	if !spanCtx.IsValid() {
+		return
+	}
+
+	traceparent := fmt.Sprintf("00-%s-%s-%s",
+		spanCtx.TraceID().String(),
+		spanCtx.SpanID().String(),
+		spanCtx.TraceFlags().String(),
+	)
+
+	b.Variables = append(b.Variables, spec.Variable{
+		Key:    "TRACEPARENT",
+		Value:  traceparent,
+		Public: true,
+	})
+
+	if spanCtx.TraceState().Len() > 0 {
+		b.Variables = append(b.Variables, spec.Variable{
+			Key:    "TRACESTATE",
+			Value:  spanCtx.TraceState().String(),
+			Public: true,
+		})
+	}
+
+	// Invalidate cached variables so the new ones are picked up
+	b.allVariables = nil
 }
 
 func (b *Build) GetDefaultVariables() spec.Variables {

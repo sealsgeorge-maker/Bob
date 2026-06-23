@@ -57,6 +57,9 @@ import (
 	service_helpers "gitlab.com/gitlab-org/gitlab-runner/helpers/service"
 	"gitlab.com/gitlab-org/gitlab-runner/session/proxy"
 	"gitlab.com/gitlab-org/gitlab-runner/shells"
+	"go.opentelemetry.io/otel"
+	"go.opentelemetry.io/otel/attribute"
+	oteltrace "go.opentelemetry.io/otel/trace"
 )
 
 const (
@@ -1067,6 +1070,9 @@ func (s *executor) buildInitContainers() ([]api.Container, error) {
 }
 
 func (s *executor) waitForPod(ctx context.Context, writer io.WriteCloser) error {
+	ctx, span := otel.Tracer("gitlab-runner").Start(ctx, "k8s.wait_pod_running")
+	defer span.End()
+
 	status, err := waitForPodRunning(ctx, s.kubeClient, s.pod, writer, s.Config.Kubernetes, buildContainerName)
 	if err != nil {
 		return fmt.Errorf("waiting for pod running: %w", err)
@@ -2138,6 +2144,11 @@ func (s *executor) teardownBuildNamespace(ctx context.Context) error {
 }
 
 func (s *executor) setupBuildPod(ctx context.Context, initContainers []api.Container) error {
+	ctx, span := otel.Tracer("gitlab-runner").Start(ctx, "k8s.setup_build_pod",
+		oteltrace.WithAttributes(attribute.String("k8s.namespace", s.configurationOverwrites.namespace)),
+	)
+	defer span.End()
+
 	s.BuildLogger.Debugln("Setting up build pod")
 
 	prepareOpts, err := s.createPodConfigPrepareOpts(initContainers)

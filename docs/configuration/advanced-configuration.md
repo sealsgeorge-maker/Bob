@@ -58,6 +58,38 @@ These settings are global. They apply to all runners.
 | `listen_address`     | Defines an address (`<host>:<port>`) the Prometheus metrics HTTP server should listen on. |
 | `shutdown_timeout`   | Number of seconds until the [forceful shutdown operation](../commands/_index.md#signals) times out and exits the process. The default value is `30`. If set to `0` or lower, the default value is used. |
 
+### `[opentelemetry]` section
+
+The `[opentelemetry]` section configures [OpenTelemetry tracing](../monitoring/opentelemetry.md)
+for the runner process. When configured, the runner exports distributed traces
+to the specified OTLP endpoint.
+
+```toml
+[opentelemetry]
+  endpoint = "grpc://otel-collector:4317"
+  traces_sampler = "parentbased_traceidratio"
+  traces_sampler_arg = "0.1"
+
+  [opentelemetry.resource_attributes]
+    "deployment.environment" = "production"
+```
+
+| Setting | Description |
+|---------|-------------|
+| `endpoint` | OTLP endpoint for all signals. Supports `http://`, `https://`, `grpc://`, `grpcs://` schemes. |
+| `traces_endpoint` | Override endpoint for traces only. |
+| `metrics_endpoint` | Override endpoint for metrics only. |
+| `logs_endpoint` | Override endpoint for logs only. |
+| `traces_sampler` | Sampling strategy. Default: `always_on`. |
+| `traces_sampler_arg` | Argument for ratio-based samplers (0.0 to 1.0). Default: `1.0`. |
+| `metrics_interval` | Metrics export interval. Default: `30s`. |
+| `traces_enabled` | Enable trace export. Default: `true` when endpoint is set. |
+| `metrics_enabled` | Enable metrics export. Default: `true` when endpoint is set. |
+| `logs_enabled` | Enable log export. Default: `false`. |
+| `resource_attributes` | Key-value map of additional OTel resource attributes. |
+
+You can also configure OTel using environment variables. See [OpenTelemetry tracing](../monitoring/opentelemetry.md#environment-variable-configuration) for details.
+
 ### Configuration warnings
 
 #### Long polling issues
