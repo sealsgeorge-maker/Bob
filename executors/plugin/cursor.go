@@ -60,7 +60,7 @@ func (s *cursorStore) Save(cursor uint64) error {
 	}
 
 	if err := os.Rename(tempPath, s.path); err != nil {
-		_ = os.Remove(tempPath) 
+		_ = os.Remove(tempPath)
 		return fmt.Errorf("failed to save cursor file: %w", err)
 	}
 
