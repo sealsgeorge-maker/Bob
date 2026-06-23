@@ -115,9 +115,8 @@ func (m *machineProvider) drainMachineWithRetry(
 	machineLogger := logger.WithField("machine", details.Name)
 	maxRetries := config.GetMaxRetries()
 
-	// Wait out any in-flight create/remove goroutine before our own
-	// remove; otherwise rm runs against incomplete Driver state and
-	// the cloud VM leaks.
+	// Wait for any in-flight create/remove to finish first. Removing
+	// against incomplete Driver state leaks the cloud VM.
 	if !m.waitForDrainableState(ctx, details, machineLogger) {
 		return false
 	}
@@ -171,16 +170,10 @@ func (m *machineProvider) drainMachineWithRetry(
 }
 
 // waitForDrainableState blocks until details is in a state drain can
-// safely act on (not Creating, not Removing), or ctx expires. The
-// wait selects on details.inFlight; each iteration re-reads under
-// details.Lock to handle chained transitions (create-fails-then-
-// remove replaces the channel mid-wait). Returns false on timeout —
-// drain summary then counts the machine as failed.
-//
-// Each transient machine occupies one drain worker for the duration of
-// its wait, so a pool full of in-flight operations is drained no faster
-// than the operations themselves complete (bounded by the shutdown
-// timeout). That is the intended trade-off: correctness over speed.
+// safely act on (not Creating, not Removing), or until ctx expires. It
+// re-reads details.inFlight after each wake so a create that fails and
+// then starts a remove (replacing the channel) is followed through.
+// Returns false on timeout, which drain counts as a failed machine.
 func (m *machineProvider) waitForDrainableState(
 	ctx context.Context,
 	details *machineDetails,
@@ -209,13 +202,12 @@ func (m *machineProvider) waitForDrainableState(
 			return true
 		}
 
-		// The goroutine closed its channel but left the entry in a
-		// transient state and nothing replaced the channel. Blocking on
-		// it again would busy-spin (a closed channel is always ready),
-		// so fall through to drain instead.
+		// Channel closed but the entry is still transient and nothing
+		// replaced it. Re-selecting would busy-spin, since a closed
+		// channel is always ready, so fall through to drain.
 		if done != nil && done == waited {
 			logger.WithField("state", state).
-				Warn("In-flight operation signalled completion but left machine in a transient state; proceeding with drain")
+				Warn("In-flight operation signalled completion but left machine in a transient state, proceeding with drain")
 			return true
 		}
 
@@ -225,8 +217,8 @@ func (m *machineProvider) waitForDrainableState(
 			logged = true
 		}
 
-		// No completion channel (state pre-dates the field or an older
-		// path missed setting it) — fall through rather than block.
+		// No completion channel (recovered from disk, or set by an older
+		// code path). Fall through rather than block forever.
 		if done == nil {
 			logger.WithField("state", state).
 				Warn("Transient state without completion signal; proceeding with drain")
@@ -235,7 +227,6 @@ func (m *machineProvider) waitForDrainableState(
 
 		select {
 		case <-done:
-			// Loop and re-read: a chained op may have started.
 			waited = done
 		case <-ctx.Done():
 			logger.WithField("state", state).

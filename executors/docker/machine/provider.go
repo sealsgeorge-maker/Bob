@@ -463,9 +463,8 @@ func (m *machineProvider) finalizeRemoval(details *machineDetails) {
 			details.logger().WithError(err).Warningln("ForceRemove on give-up failed")
 		}
 
-		// Record the give-up before dropping the entry so a concurrent
-		// shutdown drain waiting on this removal counts it as failed
-		// rather than reading the cleared map and reporting success.
+		// Set before the entry is dropped so a concurrent drain sees the
+		// give-up instead of the cleared map.
 		details.Lock()
 		details.removalGaveUp = true
 		details.Unlock()
