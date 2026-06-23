@@ -30,14 +30,12 @@ type KillWaiter interface {
 }
 
 type dockerWaiter struct {
-	client          docker.Client
-	stopKillTimeout time.Duration
+	client docker.Client
 }
 
 func NewDockerKillWaiter(c docker.Client) KillWaiter {
 	return &dockerWaiter{
-		client:          c,
-		stopKillTimeout: 2 * time.Minute,
+		client: c,
 	}
 }
 
@@ -69,7 +67,8 @@ func (d *dockerWaiter) StopKillWait(ctx context.Context, containerID string, tim
 	// A single context covers both the graceful-exit func and the
 	// ContainerStop/retryWait loop. Docker's own SIGTERM→SIGKILL grace period
 	// is controlled by the `timeout` parameter passed to ContainerStop.
-	stopCtx, stopCancel := context.WithTimeout(context.Background(), d.stopKillTimeout)
+	stopKillTimeout := 2 * time.Minute
+	stopCtx, stopCancel := context.WithTimeout(context.Background(), stopKillTimeout)
 	defer stopCancel()
 
 	if gracefulExitFunc != nil {
@@ -80,10 +79,13 @@ func (d *dockerWaiter) StopKillWait(ctx context.Context, containerID string, tim
 		_ = d.client.ContainerStop(stopCtx, containerID, container.StopOptions{Timeout: timeout})
 	})
 
-	if errors.Is(err, context.DeadlineExceeded) {
-		return &common.BuildError{
-			Inner:         fmt.Errorf("%w after %s", ErrStopKillWaitTimeout, d.stopKillTimeout),
-			FailureReason: common.RunnerSystemFailure,
+	// wrap as timeout only if the stop–kill timeout fired and the error isn't a script exit
+	if err != nil && errors.Is(stopCtx.Err(), context.DeadlineExceeded) {
+		if _, ok := errors.AsType[*common.BuildError](err); !ok {
+			return &common.BuildError{
+				Inner:         fmt.Errorf("%w after %s", ErrStopKillWaitTimeout, stopKillTimeout),
+				FailureReason: common.RunnerSystemFailure,
+			}
 		}
 	}
 
