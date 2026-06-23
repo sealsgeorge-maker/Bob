@@ -70,14 +70,14 @@ GitLabは[下位互換性を保証](../_index.md#gitlab-runner-versions)する�
 ## デバッグログ生成モードを有効にする {#enable-debug-logging-mode}
 
 > [!warning]
-> デバッグロギングは重大なセキュリティリスクとなる可能性があります。出力には、ジョブで使用可能なすべての変数およびその他のシークレットの内容が含まれます。サードパーティにシークレットを送信する可能性のあるログ集計はすべて無効にする必要があります。マスクされた変数を使用すると、ジョブログ出力ではシークレットを保護できますが、コンテナログでは保護できません。
+デバッグロギングは、重大なセキュリティリスクとなる可能性があります。出力には、ジョブで使用可能なすべての変数およびその他のシークレットの内容が含まれます。サードパーティにシークレットを送信する可能性のあるログ集計はすべて無効にする必要があります。マスクされた変数を使用すると、ジョブログ出力ではシークレットを保護できますが、コンテナログでは保護できません。
 
 ### コマンドライン {#in-the-command-line}
 
 rootとしてログインしたターミナルから、以下を実行します。
 
 > [!warning]
-> この操作は、[Shell executor](../executors/shell.md)を使用するRunnerでは実行しないでください。これは、`systemd`サービスを再定義し、すべてのジョブをrootとして実行するため、セキュリティリスクやファイル所有権の変更が生じ、特権のないアカウントに戻すことが難しくなります。これはセキュリティ上のリスクをもたらし、特権なしのアカウントに戻すことが困難になるファイル所有権の変更につながります。
+[Shell executor](../executors/shell.md)のRunnerでは、`systemd`サービスを再定義し、すべてのジョブをrootとして実行するため、これは実行しないでください。これはセキュリティ上のリスクをもたらし、特権なしのアカウントに戻すことが困難になるファイル所有権の変更につながります。
 
 ```shell
 gitlab-runner stop
@@ -169,7 +169,7 @@ Docker executorを使用する場合に、サーバーにインストールさ�
 - ホスト名が、プロビジョニングされたマシンでサポートされている長さを超えている。たとえば、Ubuntuマシンでの`HOST_NAME_MAX`の文字数制限は64文字です。ホスト名は`docker-machine ls`によって報告されます。Runner設定で`MachineName`を確認し、必要に応じてホスト名を短くします。
 
 > [!note]
-> このエラーは、マシンにDockerがインストールされる前に発生した可能性があります。
+このエラーは、マシンにDockerがインストールされる前に発生した可能性があります。
 
 ## `dialing environment connection: ssh: rejected: connect failed (open failed)` {#dialing-environment-connection-ssh-rejected-connect-failed-open-failed}
 
@@ -204,10 +204,10 @@ NGINXを新しいバージョンにアップグレードしてください。詳
 
 アーティファクトのアップロードを有効にするには、アップロードパス内のすべてのコンポーネントが、ビルド環境からGitLabインスタンスへのPOSTリクエストを許可していることを確認します。
 
-デフォルトでは、アーティファクトアップローダーはアップロードURLとアップロード応答のHTTPステータスコードをログに記録します。この情報だけでは、どのシステムがエラーを引き起こしたか、またはアーティファクトのアップロードをブロックしたかを理解するには不十分です。アーティファクトのアップロードの問題を解決するには、アップロード応答のヘッダーと本文を確認するために、アップロード試行で[デバッグログ生成を有効にします](https://docs.gitlab.com/ci/variables/#enable-debug-logging)。
+デフォルトでは、アーティファクトアップローダーはアップロードURLとアップロード応答のHTTPステータスコードをログに記録します。この情報だけでは、どのシステムがエラーを引き起こしたか、またはアーティファクトのアップロードをブロックしたかを理解するには不十分です。アーティファクトのアップロードの問題を解決するには、アップロード応答のヘッダーと本文を確認するために、アップロード試行で[デバッグログ生成を有効にします](https://docs.gitlab.com/ci/variables/variables_troubleshooting/#enable-debug-logging)。
 
 > [!note]
-> アーティファクトアップロードのデバッグロギングのレスポンスボディ長は512バイトに制限されています。機密データがログに公開される可能性があるため、ログ生成はデバッグ目的でのみ有効にしてください。
+アーティファクトアップロードのデバッグロギングのレスポンスボディ長は512バイトに制限されています。機密データがログに公開される可能性があるため、ログ生成はデバッグ目的でのみ有効にしてください。
 
 アップロードがGitLabに到達してもエラー状態コードで失敗する場合（たとえば、成功以外の応答ステータスコードが生成される場合）は、GitLabインスタンス自体を調べます。一般的なアーティファクトのアップロードのイシューについては、[GitLabドキュメント](https://docs.gitlab.com/administration/cicd/job_artifacts_troubleshooting/#job-artifact-upload-fails-with-error-500)を参照してください。
 
@@ -309,7 +309,7 @@ sudo apk add -U tzdata
 
 **原因:**
 
-この問題は、GitLab Runner RunnerワーカーがGitLabへの長期ポーリングリクエストでスタックし、他のジョブの即時処理を妨げる場合に発生します。これらの問題は、パフォーマンスのボトルネックから完全なデッドロックまで、設定によって異なります。この問題は、GitLab Workhorseの`apiCiLongPollingDuration`設定（デフォルト：）によって制御されるGitLab CI/CDの長期ポーリング機能に関連しています: 50秒）
+この問題は、GitLab Runner RunnerワーカーがGitLabへの長期ポーリングリクエストでスタックし、他のジョブの即時処理を妨げる場合に発生します。これらの問題は、パフォーマンスのボトルネックから完全なデッドロックまで、設定によって異なります。この問題は、GitLab Workhorseの`apiCiLongPollingDuration`設定によって制御されるGitLab CI/CDの長期ポーリング機能に関連しています（デフォルト: 50秒）。
 
 **解決策:**
 
@@ -359,7 +359,7 @@ ERROR: Job failed (system failure): Unauthorized
 
 ## Elasticsearchサービスの起動エラー`max virtual memory areas vm.max_map_count [65530] is too low` {#elasticsearch-service-startup-error-max-virtual-memory-areas-vmmax_map_count-65530-is-too-low}
 
-Elasticsearchサービスコンテナの起動時に、次のようなエラーが発生する可能性があります:
+Elasticsearchサービスコンテナの起動時に、次のようなエラーが表示されることがあります:
 
 - `max virtual memory areas vm.max_map_count [65530] is too low, increase to at least [262144]`
 

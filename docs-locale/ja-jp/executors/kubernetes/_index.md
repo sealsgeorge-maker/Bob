@@ -29,7 +29,15 @@ Kubernetes executorは、ビルドを複数のステップに分割します。
 
 - `build`として定義されているビルドコンテナ。
 - `helper`として定義されているヘルパーコンテナ。
-- `svc-X`として定義されているサービスコンテナ。`X`は`[0-9]+`です。
+- 以下のロジックを使用して命名されたサービスコンテナ:
+  - サービスに有効なエイリアス（[DNS label name](https://kubernetes.io/docs/concepts/overview/working-with-objects/names/#dns-label-names)）があり、他のサービスコンテナでまだ使用されていない場合、そのエイリアスがコンテナ名として使用されます。
+  - 有効なエイリアスがない場合、コンテナは`svc-N`と命名され、`N`は`0`から始まるシーケンシャルインデックスです。
+
+{{< history >}}
+
+- Runner 17.9でエイリアスベースの命名が[導入](https://gitlab.com/gitlab-org/gitlab-runner/-/merge_requests/4469)されました。
+
+{{< /history >}}
 
 サービスとコンテナは同じKubernetesポッドで実行され、同じlocalhostアドレスを共有します。次の制限が適用されます。
 
@@ -64,7 +72,7 @@ Kubernetes APIに接続するには次のオプションを使用します。提
 | オプション      | 説明 |
 |-------------|-------------|
 | `host`      | オプションのKubernetes APIサーバーホストのURL（指定されていない場合は自動検出が試行されます）。 |
-| `context`   | お使いの`kubectl`設定から使用するオプションのKubernetesコンテキスト名。`host`を指定しない場合、このオプションを使用します。 |
+| `context`   | `kubectl`設定から使用するオプションのKubernetesコンテキスト名。`host`を指定しない場合、このオプションを使用します。 |
 | `cert_file` | オプションのKubernetes APIサーバーユーザー認証証明書。 |
 | `key_file`  | オプションのKubernetes APIサーバーユーザー認証秘密キー。 |
 | `ca_file`   | オプションのKubernetes APIサーバーCA証明書。 |
@@ -97,13 +105,15 @@ variables:
 
 | リソース | 動詞（オプションの機能/設定フラグ） |
 |----------|-------------------------------|
+| apps/deployments | 作成 (`kubernetes.autoscaler`), 削除 (`kubernetes.autoscaler`), 取得 (`kubernetes.autoscaler`), 一覧表示 (`kubernetes.autoscaler`), 更新 (`kubernetes.autoscaler`) |
 | events | list（`print_pod_warning_events=true`）、watch（`FF_PRINT_POD_EVENTS=true`） |
 | namespaces | create（`kubernetes.NamespacePerJob=true`）、delete（`kubernetes.NamespacePerJob=true`） |
-| poddisruptionbudgets | 作成 (`pod_disruption_budget=true`)、取得 (`pod_disruption_budget=true`) |
+| poddisruptionbudgets | create（`pod_disruption_budget=true`）、get（`pod_disruption_budget=true`） |
 | pods | create、delete、get、list（[Informerを使用](#informers)）、watch（[Informerを使用](#informers)、`FF_KUBERNETES_HONOR_ENTRYPOINT=true`、`FF_USE_LEGACY_KUBERNETES_EXECUTION_STRATEGY=false`） |
 | pods/attach | create（`FF_USE_LEGACY_KUBERNETES_EXECUTION_STRATEGY=false`）、delete（`FF_USE_LEGACY_KUBERNETES_EXECUTION_STRATEGY=false`）、get（`FF_USE_LEGACY_KUBERNETES_EXECUTION_STRATEGY=false`）、patch（`FF_USE_LEGACY_KUBERNETES_EXECUTION_STRATEGY=false`） |
 | pods/exec | create、delete、get、patch |
 | pods/log | get（`FF_KUBERNETES_HONOR_ENTRYPOINT=true`、`FF_USE_LEGACY_KUBERNETES_EXECUTION_STRATEGY=false`、`FF_WAIT_FOR_POD_TO_BE_REACHABLE=true`）、list（`FF_KUBERNETES_HONOR_ENTRYPOINT=true`、`FF_USE_LEGACY_KUBERNETES_EXECUTION_STRATEGY=false`） |
+| scheduling.k8s.io/priorityclasses | create（`kubernetes.autoscaler`）、get（`kubernetes.autoscaler`） |
 | secrets | create、delete、get、update |
 | serviceaccounts | get |
 | services | create、get |
@@ -121,6 +131,14 @@ metadata:
   name: gitlab-runner
   namespace: default
 rules:
+- apiGroups: ["apps"]
+  resources: ["deployments"]
+  verbs:
+  - "create" # Required when `kubernetes.autoscaler`
+  - "delete" # Required when `kubernetes.autoscaler`
+  - "get" # Required when `kubernetes.autoscaler`
+  - "list" # Required when `kubernetes.autoscaler`
+  - "update" # Required when `kubernetes.autoscaler`
 - apiGroups: [""]
   resources: ["events"]
   verbs:
@@ -163,6 +181,11 @@ rules:
   verbs:
   - "get" # Required when `FF_KUBERNETES_HONOR_ENTRYPOINT=true`, `FF_USE_LEGACY_KUBERNETES_EXECUTION_STRATEGY=false`, `FF_WAIT_FOR_POD_TO_BE_REACHABLE=true`
   - "list" # Required when `FF_KUBERNETES_HONOR_ENTRYPOINT=true`, `FF_USE_LEGACY_KUBERNETES_EXECUTION_STRATEGY=false`
+- apiGroups: ["scheduling.k8s.io"]
+  resources: ["priorityclasses"]
+  verbs:
+  - "create" # Required when `kubernetes.autoscaler`
+  - "get" # Required when `kubernetes.autoscaler`
 - apiGroups: [""]
   resources: ["secrets"]
   verbs:
@@ -187,10 +210,10 @@ rules:
 
 - `event`権限はGitLab 16.2.1以降でのみ必要です。
 - `namespace`権限は、`namespace_per_job`を使用してネームスペースの分離を有効にする場合にのみ必要です。
-- `pods/log`権限は、以下のいずれかのシナリオに該当する場合にのみ必要です:
-  - [`FF_KUBERNETES_HONOR_ENTRYPOINT`機能フラグ](../../configuration/feature-flags.md)が有効になっている場合。
-  - [`FF_USE_LEGACY_KUBERNETES_EXECUTION_STRATEGY`機能フラグ](../../configuration/feature-flags.md)が、[`CI_DEBUG_SERVICES`変数](https://docs.gitlab.com/ci/services/#capturing-service-container-logs)が`true`に設定されている場合に無効になっていること。
-  - [`FF_WAIT_FOR_POD_TO_BE_REACHABLE`機能フラグ](../../configuration/feature-flags.md)が有効になっている場合。
+- `pods/log`権限は、次のいずれかのシナリオに該当する場合にのみ必要です:
+  - [`FF_KUBERNETES_HONOR_ENTRYPOINT`機能フラグ](../../configuration/feature-flags.md)が有効になっている。
+  - [`CI_DEBUG_SERVICES`変数](https://docs.gitlab.com/ci/services/#capturing-service-container-logs)が`true`に設定されている場合に、[`FF_USE_LEGACY_KUBERNETES_EXECUTION_STRATEGY`機能フラグ](../../configuration/feature-flags.md)が無効になっている。
+  - [`FF_WAIT_FOR_POD_TO_BE_REACHABLE`機能フラグ](../../configuration/feature-flags.md)が有効になっている。
 
 #### informer {#informers}
 
@@ -218,13 +241,13 @@ Kubernetes executorを設定するには、`config.toml`ファイルで次の設
 | `service_cpu_limit_overwrite_max_allowed`   | サービスコンテナのCPU割り当てを上書きできる最大量。空の場合、CPU制限上書き機能が無効になります。 |
 | `service_cpu_request`                       | ビルドサービスコンテナに対してリクエストされるCPU割り当て。 |
 | `service_cpu_request_overwrite_max_allowed` | サービスコンテナのCPU割り当てリクエストを上書きできる最大量。空の場合、CPUリクエスト上書き機能が無効になります。 |
-| `pod_cpu_limit`                             | ビルドポッドに割り当てられたCPU割り当て。 |
-| `pod_cpu_limit_overwrite_max_allowed`       | ビルドポッドに書き込み可能なCPU割り当ての最大量。空の場合、CPU制限上書き機能が無効になります。 |
-| `pod_cpu_request`                           | ビルドポッドにリクエストされたCPU割り当て。 |
-| `pod_cpu_request_overwrite_max_allowed`     | ビルドポッドに書き込み可能なCPU割り当てリクエストの最大量。空の場合、CPUリクエスト上書き機能が無効になります。 |
+| `pod_cpu_limit`                             | ビルドポッドに対して指定されるCPU割り当て。 |
+| `pod_cpu_limit_overwrite_max_allowed`       | ビルドポッドのCPU割り当てを上書きできる最大量。空の場合、CPU制限上書き機能が無効になります。 |
+| `pod_cpu_request`                           | ビルドポッドに対してリクエストされるCPU割り当て。 |
+| `pod_cpu_request_overwrite_max_allowed`     | ビルドポッドのCPU割り当てリクエストを上書きできる最大量。空の場合、CPUリクエスト上書き機能が無効になります。 |
 
 > [!note]
-> ポッドレベルのリソース仕様は、[Kubernetes v1.32](https://v1-32.docs.kubernetes.io/blog/2024/12/11/kubernetes-v1-32-release/#pod-level-resource-specifications)でアルファ機能として導入され、[Kubernetes v1.34](https://kubernetes.io/blog/2025/09/22/kubernetes-v1-34-pod-level-resources/)でベータ版に移行しました。
+ポッドレベルのリソース仕様は、[Kubernetes v1.32](https://v1-32.docs.kubernetes.io/blog/2024/12/11/kubernetes-v1-32-release/#pod-level-resource-specifications)でアルファ機能フラグとして導入され、[Kubernetes v1.34](https://kubernetes.io/blog/2025/09/22/kubernetes-v1-34-pod-level-resources/)でベータに昇格されました。
 
 ### メモリのリクエストと制限 {#memory-requests-and-limits}
 
@@ -242,19 +265,19 @@ Kubernetes executorを設定するには、`config.toml`ファイルで次の設
 | `service_memory_limit_overwrite_max_allowed`   | サービスコンテナのメモリ割り当てを上書きできる最大量。空の場合、メモリ制限上書き機能が無効になります。 |
 | `service_memory_request`                       | ビルドサービスコンテナにリクエストされるメモリの量。 |
 | `service_memory_request_overwrite_max_allowed` | サービスコンテナのメモリ割り当てリクエストを上書きできる最大量。空の場合、メモリリクエスト上書き機能が無効になります。 |
-| `pod_memory_limit`                             | ビルドポッドに割り当てられたメモリ量。 |
-| `pod_memory_limit_overwrite_max_allowed`       | ビルドポッドに書き込み可能なメモリ割り当ての最大量。空の場合、メモリ制限上書き機能が無効になります。 |
-| `pod_memory_request`                           | ビルドポッドにリクエストされたメモリ量。 |
-| `pod_memory_request_overwrite_max_allowed`     | ビルドポッドに書き込み可能なメモリ割り当てリクエストの最大量。空の場合、メモリリクエスト上書き機能が無効になります。 |
+| `pod_memory_limit`                             | ビルドポッドに割り当てられるメモリの量。 |
+| `pod_memory_limit_overwrite_max_allowed`       | ビルドポッドのメモリ割り当てを上書きできる最大量。空の場合、メモリ制限上書き機能が無効になります。 |
+| `pod_memory_request`                           | ビルドポッドに対してリクエストされるメモリの量。 |
+| `pod_memory_request_overwrite_max_allowed`     | ビルドポッドのメモリ割り当てリクエストを上書きできる最大量。空の場合、メモリリクエスト上書き機能が無効になります。 |
 
-#### ヘルパーコンテナのメモリサイジングの推奨事項 {#helper-container-memory-sizing-recommendations}
+#### ヘルパーコンテナのメモリサイズ設定に関する推奨事項 {#helper-container-memory-sizing-recommendations}
 
 最適なパフォーマンスを得るには、ワークロードの要件に基づいてヘルパーコンテナのメモリ制限を設定します:
 
-- **Workloads with caching and artifact generation**: 最低250 MiB
-- **Basic workloads without cache/artifacts**: より低い制限 (128～200 MiB) でも機能する可能性があります。
+- **キャッシュおよびアーティファクト生成を実行するワークロード**: 最低250 MiB
+- **キャッシュやアーティファクトのない基本的なワークロード**: より低い制限 (128～200 MiB) でも機能する可能性があります
 
-**Basic configuration example:**
+**基本的な設定例:**
 
 ```toml
 [[runners]]
@@ -265,7 +288,7 @@ Kubernetes executorを設定するには、`config.toml`ファイルで次の設
     helper_memory_limit_overwrite_max_allowed = "1Gi"
 ```
 
-**Job-specific memory overrides:**:
+**ジョブ固有のメモリの上書き:**
 
 `KUBERNETES_HELPER_MEMORY_LIMIT`変数を使用して、管理者の変更を必要とせずに特定のジョブのメモリを調整します:
 
@@ -301,11 +324,11 @@ job_with_higher_helper_memory_limit:
 |-----------------------------------------------|-------------|
 | `affinity`                                    | ビルドを実行するノードを決定するアフィニティルールを指定します。[アフィニティの使用](#define-a-list-of-node-affinities)についての詳細を参照してください。 |
 | `allow_privilege_escalation`                  | `allowPrivilegeEscalation`フラグを有効にしてすべてのコンテナを実行します。空の場合、コンテナ`SecurityContext`の`allowPrivilegeEscalation`フラグは定義されず、Kubernetesはデフォルトの[特権エスカレーション](https://kubernetes.io/docs/tasks/configure-pod-container/security-context/)動作を使用できます。 |
-| `allowed_groups`                              | コンテナグループに指定できるグループIDの配列。存在しない場合、すべてのグループが許可されます。詳細については、[コンテナユーザーとグループの設定](#configure-container-user-and-group)を参照してください。 |
+| `allowed_groups`                              | コンテナグループに指定できるグループIDの配列。存在しない場合、すべてのグループが許可されます。詳細については、[コンテナユーザーとグループを設定する](#configure-container-user-and-group)を参照してください。 |
 | `allowed_images`                              | `.gitlab-ci.yml`で指定できるイメージのワイルドカードリスト。この設定が存在しない場合は、すべてのイメージが許可されます（`["*/*:*"]`と同等）。[詳細](#restrict-docker-images-and-services)を参照してください。 |
 | `allowed_pull_policies`                       | `.gitlab-ci.yml`ファイルまたは`config.toml`ファイルで指定できるプルポリシーのリスト。 |
 | `allowed_services`                            | `.gitlab-ci.yml`で指定できるサービスのワイルドカードリスト。この設定が存在しない場合は、すべてのイメージが許可されます（`["*/*:*"]`と同等）。[詳細](#restrict-docker-images-and-services)を参照してください。 |
-| `allowed_users`                               | コンテナユーザーに指定できるユーザーIDの配列。存在しない場合、すべてのユーザーが許可されます。詳細については、[コンテナユーザーとグループの設定](#configure-container-user-and-group)を参照してください。 |
+| `allowed_users`                               | コンテナユーザーに指定できるユーザーIDの配列。存在しない場合、すべてのユーザーが許可されます。詳細については、[コンテナユーザーとグループを設定する](#configure-container-user-and-group)を参照してください。 |
 | `automount_service_account_token`             | サービスアカウントトークンをビルドポッドに自動的にマウントするかどうかを制御するブール値。 |
 | `bearer_token`                                | ビルドポッドの起動に使用されるデフォルトのベアラートークン。 |
 | `bearer_token_overwrite_allowed`              | ビルドポッドの作成に使用されるベアラートークンをプロジェクトが指定できるようにするブール値。 |
@@ -313,12 +336,12 @@ job_with_higher_helper_memory_limit:
 | `cap_add`                                     | ジョブポッドコンテナに追加するLinux機能を指定します。[Kubernetes executorでの機能設定の詳細](#specify-container-capabilities)を参照してください。 |
 | `cap_drop`                                    | ジョブポッドコンテナから削除するLinux機能を指定します。[Kubernetes executorでの機能設定の詳細](#specify-container-capabilities)を参照してください。 |
 | `cleanup_grace_period_seconds`                | ジョブの完了後、ポッドが正常に終了するまでの秒数。この期間を過ぎると、プロセスはkill（強制終了）シグナルによって強制的に停止します。`terminationGracePeriodSeconds`が指定されている場合は無視されます。 |
-| `context`                                      | `kubectl`設定から使用するKubernetesコンテキスト名 (`host`が指定されていない場合)。 |
+| `context`                                      | `kubectl`設定から使用するKubernetesコンテキスト名（`host`が指定されていない場合）。 |
 | `dns_policy`                                  | ポッドの作成時に使用するDNSポリシー（`none`、`default`、`cluster-first`、`cluster-first-with-host-net`）を指定します。設定されていない場合は、Kubernetesのデフォルト（`cluster-first`）が使用されます。 |
 | `dns_config`                                  | ポッドの作成時に使用するDNS設定を指定します。[ポッドのDNS設定の使用についての詳細](#configure-pod-dns-settings)を参照してください。 |
 | `helper_container_security_context`           | ヘルパーコンテナのコンテナセキュリティコンテキストを設定します。[セキュリティコンテキストの詳細](#set-a-security-policy-for-the-pod)を参照してください。 |
 | `helper_image`                                | （上級者向け）リポジトリのクローンとアーティファクトのアップロードに使用される[デフォルトのヘルパーイメージを上書きします](../../configuration/advanced-configuration.md#helper-image)。 |
-| `helper_image_flavor`                         | ヘルパーイメージのフレーバー (`alpine`、`alpine3.21`、または`ubuntu`) を設定します。`alpine`がデフォルトです。`alpine`を使用する場合、これは`alpine3.21`と同じです。 |
+| `helper_image_flavor`                         | ヘルパーイメージのフレーバー（`alpine`、`alpine3.21`、または`ubuntu`）を設定します。`alpine`がデフォルトです。`alpine`を使用する場合、これは`alpine3.21`と同じです。 |
 | `host_aliases`                                | すべてのコンテナに追加される追加のホスト名エイリアスのリスト。[追加のホストエイリアスの使用についての詳細](#add-extra-host-aliases)を参照してください。 |
 | `image_pull_secrets`                          | プライベートレジストリからのDockerイメージのプルを認証するために使用されるKubernetes `docker-registry`シークレット名を含むアイテムの配列。 |
 | `init_permissions_container_security_context` | init-permissionsコンテナのコンテナセキュリティコンテキストを設定します。[セキュリティコンテキストの詳細](#set-a-security-policy-for-the-pod)を参照してください。 |
@@ -349,14 +372,14 @@ job_with_higher_helper_memory_limit:
 | `use_service_account_image_pull_secrets`      | 有効にすると、executorによって作成されるポッドに`imagePullSecrets`が含まれなくなります。これにより、ポッドは[サービスアカウントの`imagePullSecrets`](https://kubernetes.io/docs/tasks/configure-pod-container/configure-service-account/#add-image-pull-secret-to-service-account)（設定されている場合）を使用して作成されます。 |
 | `terminationGracePeriodSeconds`               | ポッドで実行されているプロセスに自動終了シグナルが送信された時点から、プロセスがkill（強制終了）シグナルで強制的に停止されるまでの期間。[`cleanup_grace_period_seconds`と`pod_termination_grace_period_seconds`が優先され、これは非推奨になりました](https://gitlab.com/gitlab-org/gitlab-runner/-/issues/28165)。 |
 | `volumes`                                     | 設定ファイルで設定され、ビルドコンテナにマウントされるボリュームのリスト。[ボリュームの使用](#configure-volume-types)についての詳細を参照してください。 |
-| `pod_spec`                                    | これは実験的な設定です。Runnerマネージャーによって生成されるポッド仕様を、CIジョブの実行に使用されるポッドで設定された設定のリストで上書きします。`Kubernetes Pod Specification`にリストされているすべてのプロパティを設定できます。詳細については、[生成されたポッド仕様を上書きする（実験的機）](#overwrite-generated-pod-specifications)を参照してください。 |
+| `pod_spec`                                    | これは実験的な設定です。Runnerマネージャーによって生成されるポッド仕様を、CIジョブの実行に使用されるポッドで設定された設定のリストで上書きします。`Kubernetes Pod Specification`にリストされているすべてのプロパティを設定できます。詳細については、[生成されたポッド仕様を上書きする（実験的機能）](#overwrite-generated-pod-specifications)を参照してください。 |
 | `retry_limit`                                 | Kubernetes APIとの通信を試行する操作の最大回数。各試行の間の再試行間隔は、バックオフアルゴリズムに基づき、500ミリ秒から始まります。 |
 | `retry_backoff_max`                           | 各試行で到達する再試行間隔のカスタム最大バックオフ値（ミリ秒単位）。デフォルト値は2000ミリ秒で、500ミリ秒未満の値にすることはできません。各試行で到達するデフォルトの最大試行間隔は2秒です。これは`retry_backoff_max`を使用してカスタマイズできます。 |
 | `retry_limits`                                | 各リクエストエラーの再試行回数。 |
 | `logs_base_dir`                               | ビルドログを保存するために生成されたパスの前に付加されるベースディレクトリ。詳細については、[ビルドログとスクリプトのベースディレクトリを変更する](#change-the-base-directory-for-build-logs-and-scripts)を参照してください。 |
 | `scripts_base_dir`                            | ビルドスクリプトを保存するために生成されたパスの前に付加されるベースディレクトリ。詳細については、[ビルドログとスクリプトのベースディレクトリを変更する](#change-the-base-directory-for-build-logs-and-scripts)を参照してください。 |
 | `print_pod_warning_events`                    | 有効にすると、ジョブ失敗時に、ポッドに関連付けられているすべての警告イベントがこの機能により取得されます。この機能はデフォルトで有効になっており、少なくとも[`events: list`の権限](#configure-runner-api-permissions)を付与されたサービスアカウントが必要です。 |
-| `pod_disruption_budget`                       | 有効にすると、ジョブポッドごとに[`PodDisruptionBudget`](https://kubernetes.io/docs/tasks/run-application/configure-pdb/)が作成され、ノードのドレインやクラスターのアップグレードなどの自主的な中断中の退去を防ぎます。デフォルトでは無効になっています。[`poddisruptionbudgets`権限](#configure-runner-api-permissions)を持つサービスアカウントが必要です。 |
+| `pod_disruption_budget`                       | 有効にすると、ジョブポッドごとに[`PodDisruptionBudget`](https://kubernetes.io/docs/tasks/run-application/configure-pdb/)が作成され、ノードのドレインやクラスターのアップグレードなど自主的な中断の際にポッドが削除されるのを防ぎます。デフォルトでは無効になっています。[`poddisruptionbudgets`の権限](#configure-runner-api-permissions)を付与されたサービスアカウントが必要です。 |
 
 ### 設定例 {#configuration-example}
 
@@ -400,6 +423,131 @@ concurrent = 4
       "onlyKey" = ""
 ```
 
+## 一時停止ポッドでクラスター容量を事前にウォームアップ {#pre-warm-cluster-capacity-with-pause-pods}
+
+{{< history >}}
+
+- Runner 18.10で導入。
+
+{{< /history >}}
+
+Kubernetes executorを設定して、クラスター容量を事前にウォームアップする一時停止ポッドを維持できます。ジョブが開始されると、優先度の低い一時停止ポッドがプリエンプトされ、ジョブポッドは既存のノードで直ちにスケジュールされます。この設定により、クラスターオートスケーラーが新しいノードをプロビジョニングするのを待つジョブの起動レイテンシーが短縮されます。
+
+### 一時停止ポッドのしくみ {#how-pause-pods-work}
+
+1. Runnerは設定されたポリシーに基づいて一時停止ポッドの`Deployment`を作成します。
+1. 一時停止ポッドは低い優先クラスを使用するため、優先度の高いジョブポッドがリソースを必要とするとKubernetesはそれらをプリエンプトします。
+1. 一時停止ポッドがプリエンプトされると、ジョブポッドは直ちにその場所に引き継がれます。
+1. `Deployment`は、プリエンプトされた一時停止ポッドを再作成し、クラスターオートスケーラーが新しいノードを追加するようにトリガーする可能性があります。
+
+### 一時停止ポッドを設定する {#configure-pause-pods}
+
+一時停止ポッドを有効にするには、`[runners.kubernetes.autoscaler]`セクションを`config.toml`に追加します:
+
+```toml
+[[runners]]
+  name = "kubernetes-runner"
+  executor = "kubernetes"
+  [runners.kubernetes]
+    namespace = "gitlab-runner"
+    cpu_request = "500m"
+    memory_request = "1Gi"
+    [runners.kubernetes.autoscaler]
+      max_pause_pods = 10
+      [[runners.kubernetes.autoscaler.policy]]
+        idle_count = 5
+        periods = ["* 8-17 * * mon-fri"]
+        timezone = "UTC"
+      [[runners.kubernetes.autoscaler.policy]]
+        idle_count = 0
+        periods = ["* * * * *"]
+```
+
+### オートスケーラーの設定 {#autoscaler-settings}
+
+| 設定 | 説明 |
+|---------|-------------|
+| `max_pause_pods` | 作成する一時停止ポッドの最大数。無制限の場合は`0`に設定します。 |
+| `pause_pod_image` | 一時停止ポッドのイメージ。`registry.k8s.io/pause:3.10`がデフォルトです。 |
+| `pause_pod_priority_class_name` | 一時停止ポッドの優先クラス。`gitlab-runner-idle-capacity`（優先度`-1`で自動作成）にデフォルトされます。指定すると、自動作成はスキップされます。 |
+
+### プリエンプションの優先クラス {#priority-classes-for-preemption}
+
+一時停止ポッドがジョブポッドによってプリエンプトされるには、より低い優先度である必要があります。既定では、Runnerは優先度`-1`の`PriorityClass`（名前：`gitlab-runner-idle-capacity`）を自動的に作成します。優先クラスのないポッドは優先度`0`を使用するため、ジョブポッドが一時停止ポッドをプリエンプトします。
+
+代わりにカスタムの`PriorityClass`を使用するには、設定で指定します:
+
+```toml
+[runners.kubernetes.autoscaler]
+  pause_pod_priority_class_name = "my-custom-priority-class"
+```
+
+お使いのジョブポッドがカスタム優先クラスを使用する場合は、一時停止ポッド優先クラスよりも高い値を確保するようにしてください。
+
+### ポリシー設定 {#policy-settings}
+
+複数のポリシーを定義できます。現在時刻に基づく最後の一致するポリシーが使用されます。
+
+| 設定 | 説明 |
+|---------|-------------|
+| `periods` | このポリシーがアクティブになる時期を定義するcron式の配列。`* * * * *`（常にアクティブ）にデフォルトされます。 |
+| `timezone` | cron式を評価するためのタイムゾーン。システムの現地時刻にデフォルトされます。 |
+| `idle_count` | 維持する一時停止ポッドの目標数。`0`がデフォルトです。 |
+| `idle_time` | スケールダウンのクールダウン。希望する容量が減少すると、この待機時間の後に一時停止ポッドが削除されます。`scale_factor`を使用する場合のスラッシングを防止します。`5m`がデフォルトです。 |
+| `scale_factor` | アクティブなジョブに基づいて一時停止ポッドをスケールします。`max(idle_count, active_jobs * scale_factor)`デフォルトは`0`（無効）です。 |
+| `scale_factor_limit` | `scale_factor`を使用する場合の最大一時停止ポッド数。`0`（制限なし）にデフォルトされます。 |
+
+### Cron構文 {#cron-syntax}
+
+`periods`設定は、5つのフィールドを持つ標準のcron形式を使用します:
+
+```plaintext
+ ┌────────── minute (0 - 59)
+ │ ┌──────── hour (0 - 23)
+ │ │ ┌────── day of month (1 - 31)
+ │ │ │ ┌──── month (1 - 12)
+ │ │ │ │ ┌── day of week (0 - 7, where 0 and 7 are Sunday, or MON-SUN)
+ * * * * *
+```
+
+例: 
+
+| 期間 | 説明 |
+|--------|-------------|
+| `* * * * *` | 常にアクティブ |
+| `* 8-17 * * mon-fri` | 平日8:00～17:59 |
+| `* 0-12 * * *` | 毎日深夜0:00～12:59 |
+
+### 優先クラスを作成する {#create-the-priority-class}
+
+一時停止ポッドには、ジョブポッドよりも低い優先度の優先クラスが必要です。一時停止ポッドを設定する前に、優先クラスを作成します:
+
+```yaml
+apiVersion: scheduling.k8s.io/v1
+kind: PriorityClass
+metadata:
+  name: pause-pods
+value: -10
+globalDefault: false
+description: "Low priority class for runner pause pods"
+```
+
+### 必須のRBAC権限 {#required-rbac-permissions}
+
+一時停止ポッドを使用するには、`Deployments`と`PriorityClasses`を管理するために、Runnerサービスアカウントに追加の権限を設定します:
+
+```yaml
+- apiGroups: ["apps"]
+  resources: ["deployments"]
+  verbs: ["get", "list", "create", "update", "delete"]
+- apiGroups: ["scheduling.k8s.io"]
+  resources: ["priorityclasses"]
+  verbs: ["get", "create"]
+```
+
+> [!note]
+`PriorityClass`はクラスタースコープのリソースです。名前空間付きの`Role`と`RoleBinding`は、`scheduling.k8s.io/priorityclasses`権限を付与できません。代わりに`ClusterRole`と`ClusterRoleBinding`を使用してください。
+
 ## executorサービスアカウントを設定する {#configure-the-executor-service-account}
 
 executorサービスアカウントを設定するには、`KUBERNETES_SERVICE_ACCOUNT`環境変数を設定するか、`--kubernetes-service-account`フラグを使用します。
@@ -411,7 +559,7 @@ executorサービスアカウントを設定するには、`KUBERNETES_SERVICE_A
 ### ジョブポッドのデフォルトのラベル {#default-labels-for-job-pods}
 
 > [!warning]
-> これらのラベルをRunnerの設定または`.gitlab-ci.yml`ファイルでオーバーライドすることはできません。`runner.gitlab.com`ネームスペースでラベルを設定または変更する操作は無視され、デバッグメッセージとして記録されます。
+これらのラベルは、Runner設定または`.gitlab-ci.yml`ファイルを通じて上書きできません。`runner.gitlab.com`ネームスペースでラベルを設定または変更する操作は無視され、デバッグメッセージとして記録されます。
 
 | キー                                        | 説明 |
 |--------------------------------------------|-------------|
@@ -449,33 +597,33 @@ executorサービスアカウントを設定するには、`KUBERNETES_SERVICE_A
 - [`FF_USE_POD_ACTIVE_DEADLINE_SECONDS`機能フラグ](../../configuration/feature-flags.md)の有効化。有効にすると、ジョブがタイムアウトしたときに、CI/CDジョブを実行しているポッドは失敗としてマークされ、関連付けられているすべてのコンテナが強制終了されます。最初にGitLabでジョブをタイムアウトさせるには、`activeDeadlineSeconds`を`configured timeout + 1 second`に設定します。
 
 > [!note]
-> `FF_USE_POD_ACTIVE_DEADLINE_SECONDS`機能フラグを有効にして`pod_termination_grace_period_seconds`をゼロ以外の値に設定した場合、CI/CDジョブポッドはすぐに終了しません。ポッドの`terminationGracePeriods`により、有効期限が切れた場合にのみポッドが終了するようになります。
+`FF_USE_POD_ACTIVE_DEADLINE_SECONDS`機能フラグを有効にし、`pod_termination_grace_period_seconds`をゼロ以外の値に設定すると、CI/CDジョブポッドは直ちに終了しません。ポッドの`terminationGracePeriods`により、有効期限が切れた場合にのみポッドが終了するようになります。
 
-### ジョブポッドを退去から保護する {#protect-job-pods-from-eviction}
+### ジョブポッドが削除されないようにする {#protect-job-pods-from-eviction}
 
 {{< history >}}
 
-- [導入](https://gitlab.com/gitlab-org/gitlab-runner/-/merge_requests/6331)されました (GitLab Runner 18.10)。
+- GitLab Runner 18.10で[導入](https://gitlab.com/gitlab-org/gitlab-runner/-/merge_requests/6331)されました。
 
 {{< /history >}}
 
 ノードドレインやクラスターアップグレードなどの[自主的な中断](https://kubernetes.io/docs/concepts/workloads/pods/disruptions/#voluntary-and-involuntary-disruptions)からジョブポッドを保護するには、`pod_disruption_budget`オプションを有効にします。
 
-これを有効にすると、ジョブポッドごとに`minAvailable: 1`の[`PodDisruptionBudget`](https://kubernetes.io/docs/tasks/run-application/configure-pdb/)が作成されます。このアクションは、自主的な中断中にKubernetesの退去APIがポッドを退去させるのを防ぎます。
+これを有効にすると、ジョブポッドごとに`minAvailable: 1`の[`PodDisruptionBudget`](https://kubernetes.io/docs/tasks/run-application/configure-pdb/)が作成されます。このアクションにより、Kubernetesの削除APIが自主的な中断時にポッドを削除するのを防ぎます。
 
 ```toml
 [runners.kubernetes]
   pod_disruption_budget = true
 ```
 
-`PodDisruptionBudget`:
+`PodDisruptionBudget`では:
 
 - Kubernetesオーナー参照によってジョブポッドが削除されると、自動的に削除されます。
 - ノード障害やメモリ不足による強制終了などの偶発的な中断からは保護しません。
-- 追加のRBAC権限が必要です。詳細については、[Runner API権限の設定](#configure-runner-api-permissions)を参照してください。
+- 追加のRBAC権限が必要です。詳細については、[Runner APIの権限を設定する](#configure-runner-api-permissions)を参照してください。
 
 > [!warning]
-> `PodDisruptionBudget`を有効にすると、ジョブの実行中にノードのドレインがハングする可能性があります。クラスターのアップグレード戦略が、潜在的なノードドレインの遅延を考慮しているか、またはジョブタイムアウトを使用してジョブの実行時間を制限するようにしてください。
+`PodDisruptionBudget`を有効にすると、ジョブが実行されている場合にノードドレインが停止する可能性があります。クラスターのアップグレード戦略が、潜在的なノードドレインの遅延を考慮するか、またはジョブタイムアウトを使用してジョブの実行時間を制限するようにしてください。
 
 ### ポッドのtolerationを上書きする {#overwrite-pod-tolerations}
 
@@ -518,7 +666,7 @@ Kubernetesポッドのtolerationを上書きするには、次のようにしま
     ```
 
 > [!warning]
-> `runner.gitlab.com`ネームスペースのラベルは読み取り専用です。GitLabは、これらのGitLab内部ラベルの追加、変更、または削除の試行操作をすべて無視します。
+`runner.gitlab.com`ネームスペース内のラベルは読み取り専用です。GitLabは、これらのGitLab内部ラベルの追加、変更、または削除の試行操作をすべて無視します。
 
 ### ポッドアノテーションを上書きする {#overwrite-pod-annotations}
 
@@ -607,9 +755,9 @@ Runnerオペレーター固有の設定については、[パッチ構造](../..
       patch_type = "json"
 ```
 
-#### マージパッチ戦略 {#merge-patch-strategy}
+#### Mergeパッチ戦略 {#merge-patch-strategy}
 
-`merge`パッチ戦略は、既存の`PodSpec`に[キー/値置換](https://datatracker.ietf.org/doc/html/rfc7386)を適用します。この戦略を使用する場合、`config.toml`の`pod_spec`設定により、最終的な`PodSpec`オブジェクトの生成前に、このオブジェクトの値が**上書き**されます。値が完全に上書きされるので、このパッチ戦略を使用する際には十分に注意してください。
+`merge`パッチ戦略は、既存の`PodSpec`に[キー/バリュー置換](https://datatracker.ietf.org/doc/html/rfc7386)を適用します。この戦略を使用する場合、`config.toml`の`pod_spec`設定により、最終的な`PodSpec`オブジェクトの生成前に、このオブジェクトの値が**上書き**されます。値が完全に上書きされるので、このパッチ戦略を使用する際には十分に注意してください。
 
 `merge`パッチ戦略を使用する`pod_spec`設定の例を以下に示します。
 
@@ -823,6 +971,10 @@ Kubernetesでは、ポッドのライフサイクルにアタッチされた一�
 | `run_as_user`         | `int`      | いいえ       | コンテナプロセスのエントリポイントを実行するUID。 |
 | `supplemental_groups` | `int`リスト | いいえ       | コンテナのプライマリGIDに加えて、各コンテナで最初に実行されるプロセスに適用されるグループのリスト。 |
 | `selinux_type`        | `string`   | いいえ       | ポッド内のすべてのコンテナに適用されるSELinuxタイプラベル。 |
+| `seccomp_profile.type` | 文字列 | いいえ | seccompプロファイルタイプ。有効な値：`RuntimeDefault`、`Localhost`、`Unconfined`。 |
+| `seccomp_profile.localhost_profile` | 文字列 | いいえ | ノード上のseccompプロファイルへのパス。タイプが`Localhost`の場合に必須。 |
+| `app_armor_profile.type` | 文字列 | いいえ | AppArmorプロファイルタイプ。有効な値：`RuntimeDefault`、`Localhost`、`Unconfined`。Kubernetes 1.30以降が必要です。 |
+| `app_armor_profile.localhost_profile` | 文字列 | いいえ | ノード上のAppArmorプロファイルの名前。タイプが`Localhost`の場合に必須。 |
 
 `config.toml`のポッドセキュリティコンテキストの例を以下に示します。
 
@@ -865,6 +1017,10 @@ check_interval = 30
 | `capabilities.add`  | 文字列リスト | いいえ       | コンテナの実行時に追加する機能。 |
 | `capabilities.drop` | 文字列リスト | いいえ       | コンテナの実行時に削除する機能。 |
 | `selinux_type`      | 文字列      | いいえ       | コンテナプロセスに関連付けられているSELinuxタイプラベル。 |
+| `seccomp_profile.type` | 文字列 | いいえ | seccompプロファイルタイプ。有効な値：`RuntimeDefault`、`Localhost`、`Unconfined`。 |
+| `seccomp_profile.localhost_profile` | 文字列 | いいえ | ノード上のseccompプロファイルへのパス。タイプが`Localhost`の場合に必須。 |
+| `app_armor_profile.type` | 文字列 | いいえ | AppArmorプロファイルタイプ。有効な値：`RuntimeDefault`、`Localhost`、`Unconfined`。Kubernetes 1.30以降が必要です。 |
+| `app_armor_profile.localhost_profile` | 文字列 | いいえ | ノード上のAppArmorプロファイルの名前。タイプが`Localhost`の場合に必須。 |
 
 次の`config.toml`の例では、セキュリティコンテキスト設定により、次のようになります。
 
@@ -900,6 +1056,55 @@ check_interval = 30
     [runners.kubernetes.service_container_security_context]
       run_as_user = 1000
       run_as_group = 1000
+```
+
+### seccompおよびAppArmorプロファイルを設定する {#set-seccomp-and-apparmor-profiles}
+
+ネストされた`seccomp_profile`および`app_armor_profile`設定セクションを使用して、ビルドポッドの[seccomp](https://kubernetes.io/docs/tutorials/security/seccomp/)および[AppArmor](https://kubernetes.io/docs/tutorials/security/apparmor/)プロファイルを設定できます。
+
+これらのフィールドは、非推奨のアノテーションベースのアプローチ（`container.apparmor.security.beta.kubernetes.io`および`seccomp.security.alpha.kubernetes.io`アノテーション）をネイティブのKubernetesAPIフィールドに置き換えます。
+
+| フィールド | 最小Kubernetesバージョン |
+|-------|---------------------------|
+| `seccomp_profile` | 1.19 (GA) |
+| `app_armor_profile` | 1.30 (GA) |
+
+以下の例では、ルートレスイメージビルド（たとえばBuildKitを使用）を有効にするために、ビルドコンテナのseccompおよびAppArmorプロファイルが`Unconfined`に設定されています:
+
+```toml
+concurrent = 4
+check_interval = 30
+[[runners]]
+  name = "myRunner"
+  url = "gitlab.example.com"
+  executor = "kubernetes"
+  [runners.kubernetes]
+    [runners.kubernetes.pod_security_context]
+      run_as_non_root = true
+      run_as_user = 1001
+      [runners.kubernetes.pod_security_context.seccomp_profile]
+        type = "RuntimeDefault"
+    [runners.kubernetes.build_container_security_context]
+      run_as_user = 1001
+      run_as_group = 1001
+      [runners.kubernetes.build_container_security_context.seccomp_profile]
+        type = "Unconfined"
+      [runners.kubernetes.build_container_security_context.app_armor_profile]
+        type = "Unconfined"
+```
+
+`seccomp_profile`と`app_armor_profile`セクションは、`pod_security_context`とすべてのコンテナのセキュリティコンテキスト（`build_container_security_context`、`helper_container_security_context`、`service_container_security_context`、`init_permissions_container_security_context`）の両方で利用できます。
+
+`Localhost`タイプのプロファイルの場合は、プロファイルパスを指定します:
+
+```toml
+[runners.kubernetes.build_container_security_context.seccomp_profile]
+  type = "Localhost"
+  localhost_profile = "profiles/my-seccomp-profile.json"
+
+[runners.kubernetes.build_container_security_context.app_armor_profile]
+  type = "Localhost"
+  localhost_profile = "my-apparmor-profile"
 ```
 
 ### プルポリシーを設定する {#set-a-pull-policy}
@@ -971,18 +1176,18 @@ check_interval = 30
 - コンテナ設定に渡される機能識別子から`CAP_`プレフィックスを削除します。たとえば、`CAP_SYS_TIME`機能を追加または削除する場合は、設定ファイルに文字列`SYS_TIME`を入力します。
 - Kubernetesクラスターのオーナーが[PodSecurityPolicyを定義できます](https://kubernetes.io/docs/concepts/security/pod-security-policy/#capabilities)。このポリシーでは、特定の機能をデフォルトで許可、制限、または追加できます。これらのルールは、すべてのユーザー定義設定よりも優先されます。
 
-### コンテナユーザーとグループの設定 {#configure-container-user-and-group}
+### コンテナユーザーとグループを設定する {#configure-container-user-and-group}
 
 {{< history >}}
 
-- セキュリティコンテキストベースのユーザー設定のサポートが[導入](https://gitlab.com/gitlab-org/gitlab-runner/-/issues/38894)されました (GitLab Runner 18.4)。
+- GitLab Runner 18.4で、セキュリティコンテキストベースのユーザー設定のサポートが[導入](https://gitlab.com/gitlab-org/gitlab-runner/-/issues/38894)されました。
 
 {{< /history >}}
 
 Kubernetesセキュリティコンテキスト設定を使用して、コンテナで実行されるユーザーとグループを設定します。管理者はコンテナのセキュリティを制御し、ジョブが特定のコンテナタイプにユーザーを指定できるようにします。
 
 > [!note]
-> Windowsのジョブ定義で`runAsUser`、`runAsGroup`、または`image:user`を設定することはサポートされていません。代わりに[runAsUserName](https://kubernetes.io/docs/tasks/configure-pod-container/configure-runasusername/)を[FF_USE_ADVANCED_POD_SPEC_CONFIGURATION](#overwrite-generated-pod-specifications)を介して設定することをお勧めします。
+Windowsのジョブ定義で`runAsUser`、`runAsGroup`、または`image:user`を設定することはサポートされていません。代わりに[runAsUserName](https://kubernetes.io/docs/tasks/configure-pod-container/configure-runasusername/)を[FF_USE_ADVANCED_POD_SPEC_CONFIGURATION](#overwrite-generated-pod-specifications)を介して設定することをお勧めします。
 
 #### 設定の優先順位 {#configuration-precedence}
 
@@ -990,14 +1195,14 @@ Runnerはユーザー設定を次の順序で適用します:
 
 ビルドおよびサービスコンテナの場合:
 
-1. コンテナセキュリティコンテキスト (`run_as_user`/`run_as_group`): 管理者がこの設定を制御します。
-1. ポッドセキュリティコンテキスト (`run_as_user`/`run_as_group`): 管理者はポッドレベルのデフォルトを制御します。
-1. ジョブ設定 (`.gitlab-ci.yml`): ユーザーがこの設定を制御します。
+1. コンテナセキュリティコンテキスト（`run_as_user`/`run_as_group`）: 管理者がこの設定を制御します
+1. ポッドセキュリティコンテキスト（`run_as_user`/`run_as_group`）: 管理者はポッドレベルのデフォルトを制御します
+1. ジョブ設定（`.gitlab-ci.yml`）: ユーザーがこの設定を制御します
 
 ヘルパーコンテナの場合:
 
-1. ヘルパーコンテナセキュリティコンテキスト (`run_as_user`/`run_as_group`): 管理者がこの設定を制御します。
-1. ポッドセキュリティコンテキスト (`run_as_user`/`run_as_group`): 管理者はポッドレベルのデフォルトを制御します。
+1. ヘルパーコンテナセキュリティコンテキスト（`run_as_user`/`run_as_group`）: 管理者がこの設定を制御します
+1. ポッドセキュリティコンテキスト（`run_as_user`/`run_as_group`）: 管理者はポッドレベルのデフォルトを制御します
 
 ジョブ設定は、セキュリティ分離のためのヘルパーコンテナには適用されません。
 
@@ -1005,15 +1210,15 @@ Runnerはユーザー設定を次の順序で適用します:
 
 #### Kubernetesの要件 {#requirements-for-kubernetes}
 
-Kubernetesでは、ユーザーIDとグループIDに数値が必要です:
+Kubernetesでは、ユーザーIDとグループIDに数値を必要とします:
 
-- ユーザーIDとグループIDは整数である必要があります。
-- `SecurityContext`は`run_as_user`と`run_as_group`を使用し、数値のみを受け入れます。
-- ジョブ設定では、ユーザーのみの場合は"1000"を、ユーザーとグループの場合は"1000:1001"を使用します。
+- ユーザーIDとグループIDは整数である必要があります
+- `SecurityContext`は`run_as_user`と`run_as_group`を使用し、数値のみを受け入れます
+- ジョブ設定では、ユーザーのみの場合は"1000"を、ユーザーとグループの場合は"1000:1001"を使用します
 
-#### ユーザーおよびグループ設定のオーバーライド {#override-user-and-group-settings}
+#### ユーザー設定およびグループ設定をオーバーライドする {#override-user-and-group-settings}
 
-ポッドおよびコンテナ固有のセキュリティコンテキストを使用して、ユーザーおよびグループ設定をオーバーライドします:
+ポッドおよびコンテナ固有のセキュリティコンテキストを使用して、ユーザー設定およびグループ設定をオーバーライドします:
 
 ```toml
 [[runners]]
@@ -1047,10 +1252,10 @@ Kubernetesでは、ユーザーIDとグループIDに数値が必要です:
 
 この例では: 
 
-- ポッドセキュリティコンテキストは、特定の設定がないコンテナにデフォルト (1500:1500) を設定します。
-- コンテナセキュリティコンテキストは、ポッドのデフォルトをオーバーライドします。
-- ユーザー1500、2000、3000、および4000は`allowed_users`リストに含まれていませんが、これらの値は許可リスト検証をバイパスするため、セキュリティコンテキストでそれらを使用できます。
-- この機能により、管理者はポッドとコンテナの両方のレベルで無制限のオーバーライド制御が可能になります。
+- ポッドセキュリティコンテキストは、固有の設定がないコンテナにデフォルト (1500:1500) を設定します
+- コンテナセキュリティコンテキストは、ポッドのデフォルトをオーバーライドします
+- ユーザー1500、2000、3000、および4000は`allowed_users`リストに含まれていませんが、これらの値は許可リスト検証をバイパスするため、セキュリティコンテキストでそれらを使用できます
+- この機能により、管理者はポッドとコンテナの両方のレベルで無制限のオーバーライド制御が可能になります
 
 各コンテナタイプを個別に設定できます。セキュリティコンテキスト設定は、ジョブ設定におけるユーザーの仕様よりも優先されます。
 
@@ -1095,12 +1300,12 @@ job_dynamic:
 
 Runnerは、ジョブレベルの設定のみの許可リストに対してユーザーIDとグループIDを検証します:
 
-- ルートユーザー/グループ (固有識別子/GID 0): ジョブ設定には常に明示的な許可リスト権限が必要です。
-- 空の`allowed_users`: 非ルートジョブユーザーはすべて許可されます。
-- 指定された`allowed_users`: リストされたジョブユーザーのみが許可されます。
-- 空の`allowed_groups`: 非ルートジョブグループはすべて許可されます。
-- 指定された`allowed_groups`: リストされたジョブグループのみが許可されます。
-- セキュリティコンテキスト設定: 許可リストに対して検証されません (管理者オーバーライド)
+- rootユーザー/グループ（UID/GID 0）: ジョブ設定には常に明示的な許可リスト権限が必要
+- 空の`allowed_users`: 非rootジョブユーザーはすべて許可
+- 指定された`allowed_users`: リストされたジョブユーザーのみが許可
+- 空の`allowed_groups`: 非rootジョブグループはすべて許可
+- 指定された`allowed_groups`: リストされたジョブグループのみが許可
+- セキュリティコンテキスト設定: 許可リストに対して検証されない（管理者オーバーライド）
 
 ```toml
 [runners.kubernetes]
@@ -1110,7 +1315,7 @@ Runnerは、ジョブレベルの設定のみの許可リストに対してユ�
 
 #### コンテナの動作と優先順位 {#container-behavior-and-precedence}
 
-セキュリティコンテキスト設定は、次の優先順位 (最高から最低) に従います:
+セキュリティコンテキスト設定は、次の優先順位（最高から最低）に従います:
 
 1. コンテナセキュリティコンテキスト
 1. ポッドセキュリティコンテキスト
@@ -1152,38 +1357,38 @@ job:
 
 | 機能                       | Docker executor                    | Kubernetes executor                          |
 |-------------------------------|------------------------------------|----------------------------------------------|
-| ユーザー形式                   | ユーザー名または固有識別子 (`root`または`1000`) | 数値固有識別子のみ (`1000`)                    |
-| グループ形式                  | ユーザーフィールドではサポートされていません。        | 数値GID (`1000:1001`)                    |
+| ユーザー形式                   | ユーザー名または固有識別子（`root`または`1000`） | 数値固有識別子のみ（`1000`）                    |
+| グループ形式                  | ユーザーフィールドではサポートなし        | 数値GID（`1000:1001`）                    |
 | 管理者オーバーライド方法 | Runnerの`user`フィールド                | コンテナおよびポッドセキュリティコンテキスト          |
 | 優先順位                    | Runner > ジョブ                       | コンテナコンテキスト > ポッドコンテキスト > ジョブ        |
-| セキュリティ検証           | ユーザー名許可リスト                | 数値固有識別子/GID許可リスト                   |
-| 管理者オーバーライド        | サポート対象                          | サポートされています (ポッドおよびコンテナレベル)         |
+| セキュリティ検証           | ユーザー名許可リスト                | 数値のUID/GID許可リスト                   |
+| 管理者オーバーライド        | サポート対象                          | サポート対象（ポッドおよびコンテナレベル）         |
 | ヘルパーコンテナユーザー         | ビルドコンテナと同じ            | 独自の`helper_container_security_context`を使用 |
 | ポッドレベルのデフォルト            | 利用不可                      | `pod_security_context`                       |
 
-#### ユーザーとグループ設定のトラブルシューティングを行う {#troubleshoot-user-and-group-configuration}
+#### ユーザー設定およびグループ設定のトラブルシューティングを行う {#troubleshoot-user-and-group-configuration}
 
 ##### エラー: `failed to parse UID`または`failed to parse GID` {#error-failed-to-parse-uid-or-failed-to-parse-gid}
 
-- ユーザーIDが数値であることを確認します: `"1000"`であって`"user"`ではありません。
-- 形式を確認します: ユーザーとグループに`"1000:1001"`
-- 負の値は許可されていません。
+- ユーザーIDが数値であることを確認します（`"user"`ではなく`"1000"`）
+- 形式を確認します（ユーザーおよびグループに`"1000:1001"`）
+- 負の値は許可されていません
 
 ##### エラー: `user "1000" is not in the allowed list` {#error-user-1000-is-not-in-the-allowed-list}
 
-このエラーは、ジョブレベルのユーザー設定 (`.gitlab-ci.yml`) の場合にのみ発生します。ユーザーをRunner設定の`allowed_users`に追加するか、`allowed_users`を削除して非ルートジョブユーザーを許可します。セキュリティコンテキストとポッドセキュリティコンテキストのユーザーは、許可リストに対して検証されません。
+このエラーは、ジョブレベルのユーザー設定（`.gitlab-ci.yml`）の場合にのみ発生します。ユーザーをRunner設定の`allowed_users`に追加するか、`allowed_users`を削除して非rootジョブユーザーを許可します。セキュリティコンテキストとポッドセキュリティコンテキストのユーザーは、許可リストに対して検証されません。
 
 ##### エラー: `group "1001" is not in the allowed list` {#error-group-1001-is-not-in-the-allowed-list}
 
-このエラーは、ジョブレベルのグループ設定 (`.gitlab-ci.yml`) の場合にのみ発生します。グループをRunner設定の`allowed_groups`に追加するか、`allowed_groups`を削除して非ルートジョブグループを許可します。セキュリティコンテキストとポッドセキュリティコンテキストのグループは、許可リストに対して検証されません。
+このエラーは、ジョブレベルのグループ設定（`.gitlab-ci.yml`）の場合にのみ発生します。グループをRunner設定の`allowed_groups`に追加するか、`allowed_groups`を削除して非rootジョブグループを許可します。セキュリティコンテキストとポッドセキュリティコンテキストのグループは、許可リストに対して検証されません。
 
-##### エラー: `user "0" is not in the allowed list` (ルートユーザーがブロックされています) {#error-user-0-is-not-in-the-allowed-list-root-user-blocked}
+##### エラー: `user "0" is not in the allowed list`（rootユーザーがブロックされています） {#error-user-0-is-not-in-the-allowed-list-root-user-blocked}
 
-このエラーは、ジョブ設定 (`.gitlab-ci.yml`) でルートが指定されている場合にのみ発生します。ジョブ設定のルートユーザー (固有識別子0) には明示的な権限が必要です。`"0"`を`allowed_users`に追加します。または、セキュリティコンテキストまたはポッドセキュリティコンテキストを使用してルートユーザーを設定します: `run_as_user = 0` (許可リスト検証をバイパスする)
+このエラーは、ジョブ設定（`.gitlab-ci.yml`）でルートが指定されている場合にのみ発生します。ジョブ設定のrootユーザー（UID 0）には明示的な権限が必要です。`"0"`を`allowed_users`に追加します。または、セキュリティコンテキストまたはポッドセキュリティコンテキストを使用してrootユーザーを設定します: `run_as_user = 0`（許可リスト検証をバイパスする）
 
 ##### コンテナが予期しないユーザーとして実行される {#container-runs-as-different-user-than-expected}
 
-Runnerの設定がセキュリティコンテキストでジョブ設定をオーバーライドするかどうかを確認します (セキュリティコンテキストが常に優先されます)。ジョブ設定のみを使用している場合は、`allowed_users`に目的のユーザーIDが含まれているかどうかを検証します。セキュリティコンテキストの値は許可リストに対して検証されず、管理者オーバーライド機能を提供します。
+Runnerの設定がセキュリティコンテキストでジョブ設定をオーバーライドするかどうかを確認します（セキュリティコンテキストが常に優先されます）。ジョブ設定のみを使用している場合は、`allowed_users`に目的のユーザーIDが含まれているかどうかを検証します。セキュリティコンテキストの値は許可リストに対して検証されず、管理者オーバーライド機能を提供します。
 
 ### コンテナリソースを上書きする {#overwrite-container-resources}
 
@@ -1225,7 +1430,7 @@ Runnerの設定がセキュリティコンテキストでジョブ設定をオ�
 
 {{< /history >}}
 
-`config.toml`で[サービス](https://docs.gitlab.com/ci/services/) のリストを定義します。
+`config.toml`で[サービス](https://docs.gitlab.com/ci/services/)のリストを定義します。
 
 ```toml
 concurrent = 1
@@ -1251,7 +1456,7 @@ check_interval = 30
 
 ### サービスコンテナのリソースを上書きする {#overwrite-service-containers-resources}
 
-ジョブに複数のサービスコンテナがある場合、各サービスコンテナに明示的なリソースリクエストと制限を設定できます。`.gitlab-ci.yml`で指定されているコンテナリソースを上書きするには、各サービスでvariables属性を使用します。
+ジョブに複数のサービスコンテナがある場合、各サービスコンテナに明示的なリソースリクエストと制限を設定できます。`.gitlab-ci.yml`で指定されているコンテナリソースを上書きするには、各サービスで変数属性を使用します。
 
 ```yaml
   services:
@@ -1297,9 +1502,9 @@ CIの実行中に指定されたサービスアカウントのみが使用され
 
 ### `RuntimeClass`を設定する {#set-the-runtimeclass}
 
-`runtime_class_name`を使用して、各ジョブコンテナの[`RuntimeClass`](https://kubernetes.io/docs/concepts/containers/runtime-class/)を設定します。
+ジョブコンテナごとに[`RuntimeClass`](https://kubernetes.io/docs/concepts/containers/runtime-class/)を設定するには、`runtime_class_name`を使用します。
 
-`RuntimeClass`名を指定したが、クラスターで設定しなかった場合、またはこの機能がサポートされていない場合、executorはジョブの作成に失敗します。
+`RuntimeClass`名を指定してもクラスターでこれを設定しない場合、または機能がサポートされていない場合は、executorはジョブを作成できません。
 
 ```toml
 concurrent = 1
@@ -1469,7 +1674,7 @@ Kubernetes for Windowsには特定の[制限](https://kubernetes.io/docs/concept
     "node.kubernetes.io/windows-build" = "10.0.20348"
 ```
 
-### ノードセレクターの上書き {#overwrite-the-node-selector}
+### ノードセレクターを上書きする {#overwrite-the-node-selector}
 
 ノードセレクターを上書きするには、次の手順に従います。
 
@@ -1549,7 +1754,7 @@ job:
 ビルド時にポッド仕様に追加する[ノードアフィニティ](https://kubernetes.io/docs/concepts/scheduling-eviction/assign-pod-node/#node-affinity)のリストを定義します。
 
 > [!note]
-> `node_affinities`はビルドの実行に使用するオペレーティングシステムを決定するものではなく、`node_selectors`のみが決定します。詳細については、[オペレーティングシステム、アーキテクチャ、およびWindowsカーネルバージョン](#operating-system-architecture-and-windows-kernel-version)を参照してください。`config.toml`の設定例を次に示します。
+`node_affinities`は、ビルドがどのオペレーティングシステムで実行されるべきかを決定するものではなく、`node_selectors`のみが決定します。詳細については、[オペレーティングシステム、アーキテクチャ、およびWindowsカーネルバージョン](#operating-system-architecture-and-windows-kernel-version)を参照してください。`config.toml`の設定例を次に示します。
 
 ```toml
 concurrent = 1
@@ -1611,6 +1816,8 @@ concurrent = 1
         [[runners.kubernetes.affinity.pod_affinity.required_during_scheduling_ignored_during_execution]]
           topology_key = "failure-domain.beta.kubernetes.io/zone"
           namespaces = ["namespace_1", "namespace_2"]
+          match_label_keys = ["pod-template-hash"]
+          mismatch_label_keys = ["tenant"]
           [runners.kubernetes.affinity.pod_affinity.required_during_scheduling_ignored_during_execution.label_selector]
             [[runners.kubernetes.affinity.pod_affinity.required_during_scheduling_ignored_during_execution.label_selector.match_expressions]]
               key = "security"
@@ -1654,6 +1861,9 @@ concurrent = 1
                 operator = "In"
                 values = ["S2"]
 ```
+
+> [!note]
+`match_label_keys`と`mismatch_label_keys`には、Kubernetes 1.31以降が必要です。以前のアルファまたはベータクラスターでは、`MatchLabelKeysInPodAffinity`機能ゲートを有効にします。機能ゲートをサポートしていないクラスターでは、APIサーバーはこれらのフィールドを無視し、制約は適用されません。
 
 ## ネットワーキング {#networking}
 
@@ -1885,6 +2095,12 @@ concurrent = 4
       driver = "my-csi-driver"
       [runners.kubernetes.volumes.csi.volume_attributes]
         size = "2Gi"
+      [[runners.kubernetes.volumes.nfs]]
+        name = "nfs"
+        mount_path = "/path/to/mount/point"
+        read_only = false
+        server = "foo.bar.com"
+        path = "/path/on/nfs-share"
 ```
 
 #### `hostPath`ボリューム {#hostpath-volume}
@@ -1900,7 +2116,7 @@ concurrent = 4
 | `sub_path`          | 文字列  | いいえ       | マウントされるボリューム内の[サブパス](https://kubernetes.io/docs/concepts/storage/volumes/#using-subpath)（ルートではありません）。 |
 | `host_path`         | 文字列  | いいえ       | ボリュームとしてマウントされるホスト上のパス。値を指定しない場合、デフォルトでは`mount_path`と同じパスになります。 |
 | `read_only`         | ブール値 | いいえ       | ボリュームを読み取り専用モードに設定します。`false`がデフォルトです。 |
-| `mount_propagation` | 文字列  | いいえ       | コンテナ間でマウントされたボリュームを共有します。詳細については、[マウントの伝搬](https://kubernetes.io/docs/concepts/storage/volumes/#mount-propagation)を参照してください。 |
+| `mount_propagation` | 文字列  | いいえ       | コンテナ間でマウントされたボリュームを共有します。詳細については、[マウントの伝播](https://kubernetes.io/docs/concepts/storage/volumes/#mount-propagation)を参照してください。 |
 
 #### `persistentVolumeClaim`ボリューム {#persistentvolumeclaim-volume}
 
@@ -1939,7 +2155,7 @@ Kubernetesクラスターで定義されている[`configMap`](https://kubernete
 デフォルトのキーと値のストレージを変更するには、`items`オプションを使用します。`items`オプションを使用すると、**指定されたキーのみ**がボリュームに追加され、他のキーはすべてスキップされます。
 
 > [!note]
-> 存在しないキーを使用すると、ポッド作成ステージでジョブが失敗します。
+存在しないキーを使用すると、ポッド作成ステージでジョブが失敗します。
 
 #### `secret`ボリューム {#secret-volume}
 
@@ -1964,7 +2180,7 @@ Kubernetesクラスターで定義されている`secret`を使用してコン�
 デフォルトのキーと値のストレージを変更するには、`items`オプションを使用します。`items`オプションを使用すると、**指定されたキーのみ**がボリュームに追加され、他のキーはすべてスキップされます。
 
 > [!note]
-> 存在しないキーを使用すると、ポッド作成ステージでジョブが失敗します。
+存在しないキーを使用すると、ポッド作成ステージでジョブが失敗します。
 
 #### `emptyDir`ボリューム {#emptydir-volume}
 
@@ -1972,13 +2188,14 @@ Kubernetesクラスターで定義されている`secret`を使用してコン�
 
 `config.toml`ファイルで次のオプションを使用します。
 
-| オプション       | 型   | 必須 | 説明 |
-|--------------|--------|----------|-------------|
-| `name`       | 文字列 | はい      | ボリュームの名前。 |
-| `mount_path` | 文字列 | はい      | ボリュームをマウントするコンテナ内のパス。 |
-| `sub_path`   | 文字列 | いいえ       | ルートの代わりにボリューム内の[サブパス](https://kubernetes.io/docs/concepts/storage/volumes/#using-subpath)をマウントします。 |
-| `medium`     | 文字列 | いいえ       | "Memory"を指定すると`tmpfs`が提供されます。それ以外の場合は、デフォルトでノードディスクストレージにデフォルト設定されます（デフォルトは""）。 |
-| `size_limit` | 文字列 | いいえ       | `emptyDir`ボリュームに必要なローカルストレージの合計量。 |
+| オプション              | 型   | 必須 | 説明 |
+|---------------------|--------|----------|-------------|
+| `name`              | 文字列 | はい      | ボリュームの名前。 |
+| `mount_path`        | 文字列 | はい      | ボリュームをマウントするコンテナ内のパス。 |
+| `sub_path`          | 文字列 | いいえ       | ルートの代わりにボリューム内の[サブパス](https://kubernetes.io/docs/concepts/storage/volumes/#using-subpath)をマウントします。 |
+| `medium`            | 文字列 | いいえ       | "Memory"を指定すると`tmpfs`が提供されます。それ以外の場合は、デフォルトでノードディスクストレージにデフォルト設定されます（デフォルトは""）。 |
+| `size_limit`        | 文字列 | いいえ       | `emptyDir`ボリュームに必要なローカルストレージの合計量。 |
+| `mount_propagation` | 文字列 | いいえ       | ボリュームのマウント伝播モードを設定します。詳細については、[Kubernetesのマウント伝播](https://kubernetes.io/docs/concepts/storage/volumes/#mount-propagation)を参照してください。 |
 
 #### `csi`ボリューム {#csi-volume}
 
@@ -1992,7 +2209,7 @@ Kubernetesクラスターで定義されている`secret`を使用してコン�
 | `mount_path`        | 文字列              | はい      | ボリュームをマウントするコンテナ内のパス。 |
 | `driver`            | 文字列              | はい      | 使用するボリュームドライバーの名前を指定する文字列値。 |
 | `fs_type`           | 文字列              | いいえ       | ファイルシステムのタイプの名前を指定する文字列値（`ext4`、`xfs`、`ntfs`など）。 |
-| `volume_attributes` | `map[string]string` | いいえ       | `csi`ボリュームの属性のキー値ペアマッピング。 |
+| `volume_attributes` | `map[string]string` | いいえ       | `csi`ボリュームの属性のキー/バリューペアマッピング。 |
 | `sub_path`          | 文字列              | いいえ       | ルートの代わりにボリューム内の[サブパス](https://kubernetes.io/docs/concepts/storage/volumes/#using-subpath)をマウントします。 |
 | `read_only`         | ブール値             | いいえ       | ボリュームを読み取り専用モードに設定します（デフォルトはfalseです）。 |
 
@@ -2041,7 +2258,7 @@ concurrent = 4
 
 {{< /history >}}
 
-Kubernetes CIジョブのビルドディレクトリは、デフォルトでは一時的です。（`GIT_STRATEGY=fetch`を機能させるために）ジョブ間でGitクローンを永続化する場合は、ビルドフォルダーに対する永続ボリュームクレームをマウントする必要があります。複数のジョブを同時実行できるため、`ReadWriteMany`ボリュームを使用するか、同じRunner上で発生する可能性がある同時実行ジョブごとに1つのボリュームを用意する必要があります。後者の方がパフォーマンの向上を見込めます。このような設定の例を以下に示します。
+Kubernetes CIジョブのビルドディレクトリは、デフォルトでは一時的です。（`GIT_STRATEGY=fetch`を機能させるために）ジョブ間でGitクローンを永続化する場合は、ビルドフォルダーに対する永続ボリュームクレームをマウントする必要があります。複数のジョブを同時実行できるため、`ReadWriteMany`ボリュームを使用するか、同じRunner上で発生する可能性がある同時実行ジョブごとに1つのボリュームを用意する必要があります。後者の方がパフォーマンスの向上を見込めます。このような設定の例を以下に示します。
 
 ```toml
 concurrent = 4
@@ -2063,7 +2280,7 @@ concurrent = 4
 セキュリティポリシーを設定したら、[ヘルパーイメージ](../../configuration/advanced-configuration.md#helper-image)がポリシーに準拠している必要があります。イメージはルートグループから特権を受け取らないため、ユーザーIDがルートグループの一部であることを確認する必要があります。
 
 > [!note]
-> `nonroot`環境のみが必要な場合は、ヘルパーイメージの代わりに[GitLab Runner UBI](https://gitlab.com/gitlab-org/ci-cd/gitlab-runner-ubi-images/container_registry/1766421) OpenShiftコンテナプラットフォームイメージを使用できます。あるいは[GitLab Runner Helper UBI](https://gitlab.com/gitlab-org/ci-cd/gitlab-runner-ubi-images/container_registry/1766433) OpenShift Container Platformイメージを使用することもできます。
+`nonroot`環境のみが必要な場合は、[Runner UBI](https://gitlab.com/gitlab-org/ci-cd/gitlab-runner-ubi-images/container_registry/1766421) OpenShift Container Platformイメージの代わりにヘルパーイメージを使用できます。あるいは[GitLab Runner Helper UBI](https://gitlab.com/gitlab-org/ci-cd/gitlab-runner-ubi-images/container_registry/1766433) OpenShift Container Platformイメージを使用することもできます。
 
 次の例では、`nonroot`というユーザーとグループを作成し、そのユーザーとして実行するようにヘルパーイメージを設定します。
 
@@ -2096,7 +2313,7 @@ Dockerデーモンは、通常は`.gitlab-ci.yml`で`service`として起動さ�
 - 非TLS接続の場合は`DOCKER_HOST=tcp://docker:2375`。
 - TLS接続の場合は`DOCKER_HOST=tcp://docker:2376`。
 
-Docker 19.03以降では、TLSはデフォルトで有効になっていますが、クライアントに証明書をマップする必要があります。Docker-in-Dockerの非TLS接続を有効にするか、証明書をマウントできます。詳細については、[Docker executorとDocker-in-Dockerの使用](https://docs.gitlab.com/ci/docker/using_docker_build/#use-the-docker-executor-with-docker-in-docker)を参照してください。
+Docker 19.03以降では、TLSはデフォルトで有効になっていますが、クライアントに証明書をマップする必要があります。Docker-in-Dockerの非TLS接続を有効にするか、証明書をマウントできます。詳細については、[Docker executorでDocker-in-Dockerを使用する](https://docs.gitlab.com/ci/docker/using_docker_build/#use-the-docker-executor-with-docker-in-docker)を参照してください。
 
 ### ホストカーネルの公開を防ぐ {#prevent-host-kernel-exposure}
 
@@ -2212,11 +2429,11 @@ GitLab Runnerは、デフォルトで`kube exec`の代わりに`kube attach`を�
 ### コンテナのエントリポイントに関する既知の問題 {#container-entrypoint-known-issues}
 
 > [!note]
-> GitLab 15.1以降では、`FF_KUBERNETES_HONOR_ENTRYPOINT`が設定されている場合、Dockerイメージで定義されたエントリポイントがKubernetes executorとともに使用されます。
+GitLab 15.1以降では、`FF_KUBERNETES_HONOR_ENTRYPOINT`が設定されている場合、Dockerイメージで定義されたエントリポイントがKubernetesexecutorとともに使用されます。
 
 コンテナのエントリポイントには、次の既知の問題があります。
 
-- イメージのDockerfileにエントリポイントが定義されている場合、有効なShellを開く必要があります。このようにしないとジョブがハングします。
+- イメージのDockerfileでエントリポイントが定義されている場合、有効なShellを開く必要があります。このようにしないとジョブがハングします。
 
   - Shellを開くために、システムはコマンドをビルドコンテナの[`args`](https://kubernetes.io/docs/reference/kubernetes-api/workload-resources/pod-v1/#entrypoint)として渡します。
 - [ファイルタイプのCI/CD変数](https://docs.gitlab.com/ci/variables/#use-file-type-cicd-variables)は、エントリポイントの実行時にディスクに書き込まれません。ファイルは、スクリプト実行中にジョブでのみアクセス可能です。
@@ -2227,12 +2444,12 @@ GitLab Runnerは、デフォルトで`kube exec`の代わりに`kube attach`を�
 GitLab Runner 17.4より前では次のような状況でした。
 
 - エントリポイントログは、ビルドのログに転送されませんでした。
-- Kubernetes executorと`kube exec`を使用した場合、GitLab RunnerはエントリポイントがShellを開くのを待機しませんでした (このセクションの以前の項目を参照)。
+- `kube exec`を使ったKubernetes executorでは、GitLab RunnerはエントリポイントがShellを開くまで待機しませんでした（このセクションの前述の項目を参照）。
 
 GitLab Runner 17.4以降では、エントリポイントログが転送されるようになりました。システムは、エントリポイントが実行され、Shellが起動するまで待ちます。これにより次のような影響があります。
 
 - `FF_KUBERNETES_HONOR_ENTRYPOINT`が設定されていて、イメージのエントリポイントが`poll_timeout`（デフォルトは180秒）より長くかかる場合、ビルドは失敗します。エントリポイントの実行時間が長いことが予想される場合は、`poll_timeout`の値（および場合によっては`poll_interval`の値）を調整する必要があります。
-- `FF_KUBERNETES_HONOR_ENTRYPOINT`と`FF_USE_LEGACY_KUBERNETES_EXECUTION_STRATEGY`が設定されている場合、システムはビルドコンテナに[起動プローブ](https://kubernetes.io/docs/tasks/configure-pod-container/configure-liveness-readiness-startup-probes/#define-startup-probes)を追加し、エントリポイントがShellを起動するタイミングを認識します。カスタムエントリポイントが、指定された`args`を使用して想定されるShellを起動する場合、スタートアッププローブは自動的に解決されます。ただし`args`で渡されたコマンドを使用せずにコンテナイメージがShellを起動する場合、エントリポイントは、ビルドディレクトリのルート内に`.gitlab-startup-marker`という名前のファイルを作成して、スタートアッププローブ自体を解決する必要があります。スタートアッププローブは、`poll_interval`ごとに`.gitlab-startup-marker`ファイルを確認します。`poll_timeout`の間にファイルが存在しない場合、ポッドは異常とみなされ、システムはビルドを中断します。
+- `FF_KUBERNETES_HONOR_ENTRYPOINT`と`FF_USE_LEGACY_KUBERNETES_EXECUTION_STRATEGY`が設定されている場合、システムはビルドコンテナに[スタートアッププローブ](https://kubernetes.io/docs/tasks/configure-pod-container/configure-liveness-readiness-startup-probes/#define-startup-probes)を追加して、エントリポイントがShellを起動したことを認識できるようにします。カスタムエントリポイントが、指定された`args`を使用して想定されるShellを起動する場合、スタートアッププローブは自動的に解決されます。ただし`args`で渡されたコマンドを使用せずにコンテナイメージがShellを起動する場合、エントリポイントは、ビルドディレクトリのルート内に`.gitlab-startup-marker`という名前のファイルを作成して、スタートアッププローブ自体を解決する必要があります。スタートアッププローブは、`poll_interval`ごとに`.gitlab-startup-marker`ファイルを確認します。`poll_timeout`の間にファイルが存在しない場合、ポッドは異常とみなされ、システムはビルドを中断します。
 
 ### ジョブ変数へのアクセスを制限する {#restrict-access-to-job-variables}
 
@@ -2248,7 +2465,7 @@ Kubernetes executorを使用する場合、Kubernetesクラスターへのアク
   - `get`
   - `watch`
   - `list`
-- `pods/exec`と`pods/attach`の場合は`create`を使用してください。
+- `pods/exec`と`pods/attach`の場合は`create`を使用します。
 
 認可されたユーザーのRBAC定義の例:
 
@@ -2295,7 +2512,7 @@ variables:
 ```
 
 > [!note]
-> この変数はクラスター上にネームスペースを作成しません。ジョブを実行する前に、ネームスペースが存在することを確認してください。
+この変数はクラスター上にネームスペースを作成しません。ジョブを実行する前に、ネームスペースが存在することを確認してください。
 
 CI実行中に指定されたネームスペースのみを使用するには、`config.toml`ファイルで`namespace_overwrite_allowed`の正規表現を定義します。
 
