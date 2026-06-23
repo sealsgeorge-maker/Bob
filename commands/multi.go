@@ -1200,7 +1200,6 @@ func (mr *RunCommand) processBuildOnRunner(
 		span.SetAttributes(spanAttrJobStatus.String(build.CurrentState().String()))
 	}()
 	setJobSpanAttributes(span, build, runner)
-	_ = ctx // we'll need it later
 
 	// Add build to list of builds to assign numbers
 	mr.buildsHelper.addBuild(build)
@@ -1234,7 +1233,7 @@ func (mr *RunCommand) processBuildOnRunner(
 		mr.requeueRunner(runner, runners)
 	}
 	// Process a build
-	return build.Run(mr.configfile.Config(), trace)
+	return build.Run(ctx, mr.configfile.Config(), trace)
 }
 
 func (mr *RunCommand) traceOutcome(trace common.JobTrace, err error) {

@@ -94,12 +94,7 @@ func (mr *RunCommand) bootVerifyOneRunner(ctx context.Context, runner *common.Ru
 	}
 	defer provider.Release(runner, executorData)
 
-	abortCh := make(chan os.Signal, 1)
-	go func() {
-		<-ctx.Done()
-		abortCh <- os.Interrupt
-	}()
-	build, err := common.NewBuild(bootVerifyJobSpec(), runner, abortCh, executorData, provider)
+	build, err := common.NewBuild(bootVerifyJobSpec(), runner, make(chan os.Signal, 1), executorData, provider)
 	if err != nil {
 		return fmt.Errorf("NewBuild: %w", err)
 	}
@@ -107,7 +102,7 @@ func (mr *RunCommand) bootVerifyOneRunner(ctx context.Context, runner *common.Ru
 	trace := newBootVerifyTrace(ctx)
 	defer trace.Finish()
 
-	if err := build.Run(mr.configfile.Config(), trace); err != nil {
+	if err := build.Run(ctx, mr.configfile.Config(), trace); err != nil {
 		return fmt.Errorf("build.Run: %w\n--- build output ---\n%s", err, trace.dump())
 	}
 	if err := ctx.Err(); err != nil {

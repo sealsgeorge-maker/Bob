@@ -2,6 +2,7 @@ package buildtest
 
 import (
 	"bytes"
+	"context"
 	"fmt"
 	"net/url"
 	"os"
@@ -39,7 +40,7 @@ func RunBuildWithOptions(t *testing.T, build *common.Build, trace *common.Trace,
 	})
 	defer timeoutTimer.Stop()
 
-	return build.Run(config, trace)
+	return build.Run(context.Background(), config, trace)
 }
 
 func RunBuild(t *testing.T, build *common.Build) error {
