@@ -1,8 +1,8 @@
 ---
 stage: Verify
 group: Runner Core
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments
-title: グラフィカルプロセッシングユニット（GPU）の使用
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
+title: グラフィカル処理ユニット（GPU）
 ---
 
 {{< details >}}
@@ -14,11 +14,11 @@ title: グラフィカルプロセッシングユニット（GPU）の使用
 
 {{< history >}}
 
-- GitLab Runner 13.9で導入。
+- GitLab Runner 13.9で導入されました。
 
 {{< /history >}}
 
-GitLab Runnerは、グラフィカルプロセッシングユニット（GPU）の使用をサポートしています。次のセクションでは、さまざまなexecutorに対してGPUを有効にするために必要な設定について説明します。
+GitLab Runnerは、グラフィカル処理グユニット（GPU）の使用をサポートしています。次のセクションでは、さまざまなexecutorに対してGPUを有効にするために必要な設定について説明します。
 
 ## Shell executor {#shell-executor}
 
@@ -26,16 +26,13 @@ GitLab Runnerは、グラフィカルプロセッシングユニット（GPU）�
 
 ## Docker executor {#docker-executor}
 
-{{< alert type="warning" >}}
-
-Podmanをコンテナのランタイムエンジンとして使用している場合、GPUは検出されません。詳細については、[issue 39095](https://gitlab.com/gitlab-org/gitlab-runner/-/issues/39095)を参照してください。
-
-{{< /alert >}}
+> [!warning]
+Podmanをコンテナランタイムエンジンとして使用している場合、GPUは検出されません。詳細については、[イシュー39095](https://gitlab.com/gitlab-org/gitlab-runner/-/issues/39095)を参照してください。
 
 前提条件: 
 
-- [NVIDIAドライバー](https://docs.nvidia.com/datacenter/tesla/driver-installation-guide/index.html)をインストールします。
-- [NVIDIAコンテナツールキット](https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/install-guide.html)をインストールします。
+- [NVIDIAドライバー](https://docs.nvidia.com/datacenter/tesla/driver-installation-guide/latest/index.html)をインストールしている。
+- [NVIDIAコンテナツールキット](https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/install-guide.html)をインストールしている。
 
 [`runners.docker`セクション](advanced-configuration.md#the-runnersdocker-section)で、`gpus`または`service_gpus`の設定オプションを使用します:
 
@@ -54,7 +51,7 @@ Podmanをコンテナのランタイムエンジンとして使用している�
 前提条件: 
 
 - [ノードセレクターがGPUをサポートするノードを選択](https://kubernetes.io/docs/tasks/manage-gpus/scheduling-gpus/)していることを確認してください。
-- `FF_USE_ADVANCED_POD_SPEC_CONFIGURATION`機能フラグを有効にします。
+- `FF_USE_ADVANCED_POD_SPEC_CONFIGURATION`機能フラグを有効にしてください。
 
 GPUサポートを有効にするには、ポッドの仕様でGPUリソースをリクエストするようにRunnerを設定します。例: 
 
