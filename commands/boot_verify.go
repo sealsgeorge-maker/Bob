@@ -127,6 +127,8 @@ func acquireWithRetry(ctx context.Context, provider common.ExecutorProvider, run
 	}
 }
 
+// bootVerifyJobSpec builds the synthetic job. It sets no image, so the docker
+// and kubernetes executors run it on their configured default image.
 func bootVerifyJobSpec() spec.Job {
 	return spec.Job{
 		// Negative ID keeps the synthetic job distinct from real job IDs in logs.
