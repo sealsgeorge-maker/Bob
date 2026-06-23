@@ -157,8 +157,8 @@ func TestPowershell_IsDefault(t *testing.T) {
 
 func TestPowershell_GetConfiguration(t *testing.T) {
 	const (
-		powershellStdinExpectedLine = "powershell -NoProfile -NoLogo -InputFormat text -OutputFormat text -NonInteractive -ExecutionPolicy Bypass -Command -"
-		pwshStdinExpectedLine       = "pwsh -NoProfile -NoLogo -InputFormat text -OutputFormat text -NonInteractive -ExecutionPolicy Bypass -EncodedCommand JABPAHUAdABwAHUAdABFAG4AYwBvAGQAaQBuAGcAIAA9ACAAWwBjAG8AbgBzAG8AbABlAF0AOgA6AEkAbgBwAHUAdABFAG4AYwBvAGQAaQBuAGcAIAA9ACAAWwBjAG8AbgBzAG8AbABlAF0AOgA6AE8AdQB0AHAAdQB0AEUAbgBjAG8AZABpAG4AZwAgAD0AIABOAGUAdwAtAE8AYgBqAGUAYwB0ACAAUwB5AHMAdABlAG0ALgBUAGUAeAB0AC4AVQBUAEYAOABFAG4AYwBvAGQAaQBuAGcADQAKAHAAdwBzAGgAIAAtAE4AbwBQAHIAbwBmAGkAbABlACAALQBOAG8AbgBJAG4AdABlAHIAYQBjAHQAaQB2AGUAIAAtAEMAbwBtAG0AYQBuAGQAIAAtAA0ACgBpAGYAKAAhACQAPwApACAAewAgAEUAeABpAHQAIAAmAHsAaQBmACgAJABMAEEAUwBUAEUAWABJAFQAQwBPAEQARQApACAAewAkAEwAQQBTAFQARQBYAEkAVABDAE8ARABFAH0AIABlAGwAcwBlACAAewAxAH0AfQAgAH0A"
+		powershellStdinExpectedLine = "powershell -NoProfile -NoLogo -InputFormat text -OutputFormat text -NonInteractive -ExecutionPolicy Bypass -Command [console]::InputEncoding = [console]::OutputEncoding = New-Object System.Text.UTF8Encoding;powershell -NoProfile -NonInteractive -Command -;if(Test-Path variable:LASTEXITCODE) { Exit (Get-Variable LASTEXITCODE -ValueOnly); } else { Exit 1; };"
+		pwshStdinExpectedLine       = "pwsh -NoProfile -NoLogo -InputFormat text -OutputFormat text -NonInteractive -ExecutionPolicy Bypass -EncodedCommand WwBjAG8AbgBzAG8AbABlAF0AOgA6AEkAbgBwAHUAdABFAG4AYwBvAGQAaQBuAGcAIAA9ACAAWwBjAG8AbgBzAG8AbABlAF0AOgA6AE8AdQB0AHAAdQB0AEUAbgBjAG8AZABpAG4AZwAgAD0AIABOAGUAdwAtAE8AYgBqAGUAYwB0ACAAUwB5AHMAdABlAG0ALgBUAGUAeAB0AC4AVQBUAEYAOABFAG4AYwBvAGQAaQBuAGcAOwBwAHcAcwBoACAALQBOAG8AUAByAG8AZgBpAGwAZQAgAC0ATgBvAG4ASQBuAHQAZQByAGEAYwB0AGkAdgBlACAALQBDAG8AbQBtAGEAbgBkACAALQA7AGkAZgAoACEAJAA/ACkAIAB7ACAARQB4AGkAdAAgACYAewBpAGYAKAAkAEwAQQBTAFQARQBYAEkAVABDAE8ARABFACkAIAB7ACQATABBAFMAVABFAFgASQBUAEMATwBEAEUAfQAgAGUAbABzAGUAIAB7ADEAfQB9ACAAfQA="
 	)
 
 	testCases := map[string]struct {
@@ -341,6 +341,35 @@ func TestPowershellCmdArgs(t *testing.T) {
 		t.Run(tc, func(t *testing.T) {
 			args := PowershellDockerCmd(tc, common.LoginShell)
 			assert.Equal(t, append([]string{tc}, stdinCmdArgs(tc)...), args)
+		})
+	}
+}
+
+// TestPowershellDesktopStdinIsMiddlemanSafe pins the invariant that the
+// Desktop -Command literal survives verbatim re-parsing by a cmd.exe or
+// powershell.exe middleman DefaultShell (see powershellStdinCmdArgs). To be
+// byte-identical through both, the literal must contain none of:
+//   - '$' or backtick: powershell.exe would expand/escape them too early;
+//   - '"': would break the outer -Command quoting;
+//   - '&': cmd.exe command separator outside quotes;
+//   - CR/LF: cmd.exe truncates the command at the first newline.
+//
+// The golden strings in TestPowershell_GetConfiguration do not telegraph
+// this property; this test does.
+func TestPowershellDesktopStdinIsMiddlemanSafe(t *testing.T) {
+	forbidden := []string{"$", "`", "\"", "&", "\n", "\r"}
+	cases := map[string][]string{
+		"no preCmds":   nil,
+		"with preCmds": {"Out-File -Force -FilePath 'someFile'"},
+	}
+	for name, preCmds := range cases {
+		t.Run(name, func(t *testing.T) {
+			args := powershellStdinCmdArgs(SNPowershell, preCmds...)
+			literal := args[len(args)-1]
+			for _, c := range forbidden {
+				assert.NotContainsf(t, literal, c,
+					"Desktop -Command literal must be middleman-safe (no %q); got: %s", c, literal)
+			}
 		})
 	}
 }
@@ -971,17 +1000,17 @@ KEY2="TEST"
 
 func TestPowershellEntrypointCommand(t *testing.T) {
 	// utf8 -> utf16 & base64 encoded
-	// 	$OutputEncoding = [console]::InputEncoding = [console]::OutputEncoding = New-Object System.Text.UTF8Encoding\r
-	// 	pwsh -NoProfile -NonInteractive -Command -\r
+	// 	$OutputEncoding = [console]::InputEncoding = [console]::OutputEncoding = New-Object System.Text.UTF8Encoding
+	// 	pwsh -NoProfile -NonInteractive -Command -
 	// 	if(!$?) { Exit &{if($LASTEXITCODE) {$LASTEXITCODE} else {1}} }
-	encodedCommandBlobWithoutProbe := "JABPAHUAdABwAHUAdABFAG4AYwBvAGQAaQBuAGcAIAA9ACAAWwBjAG8AbgBzAG8AbABlAF0AOgA6AEkAbgBwAHUAdABFAG4AYwBvAGQAaQBuAGcAIAA9ACAAWwBjAG8AbgBzAG8AbABlAF0AOgA6AE8AdQB0AHAAdQB0AEUAbgBjAG8AZABpAG4AZwAgAD0AIABOAGUAdwAtAE8AYgBqAGUAYwB0ACAAUwB5AHMAdABlAG0ALgBUAGUAeAB0AC4AVQBUAEYAOABFAG4AYwBvAGQAaQBuAGcADQAKAHAAdwBzAGgAIAAtAE4AbwBQAHIAbwBmAGkAbABlACAALQBOAG8AbgBJAG4AdABlAHIAYQBjAHQAaQB2AGUAIAAtAEMAbwBtAG0AYQBuAGQAIAAtAA0ACgBpAGYAKAAhACQAPwApACAAewAgAEUAeABpAHQAIAAmAHsAaQBmACgAJABMAEEAUwBUAEUAWABJAFQAQwBPAEQARQApACAAewAkAEwAQQBTAFQARQBYAEkAVABDAE8ARABFAH0AIABlAGwAcwBlACAAewAxAH0AfQAgAH0A"
+	encodedCommandBlobWithoutProbe := "WwBjAG8AbgBzAG8AbABlAF0AOgA6AEkAbgBwAHUAdABFAG4AYwBvAGQAaQBuAGcAIAA9ACAAWwBjAG8AbgBzAG8AbABlAF0AOgA6AE8AdQB0AHAAdQB0AEUAbgBjAG8AZABpAG4AZwAgAD0AIABOAGUAdwAtAE8AYgBqAGUAYwB0ACAAUwB5AHMAdABlAG0ALgBUAGUAeAB0AC4AVQBUAEYAOABFAG4AYwBvAGQAaQBuAGcAOwBwAHcAcwBoACAALQBOAG8AUAByAG8AZgBpAGwAZQAgAC0ATgBvAG4ASQBuAHQAZQByAGEAYwB0AGkAdgBlACAALQBDAG8AbQBtAGEAbgBkACAALQA7AGkAZgAoACEAJAA/ACkAIAB7ACAARQB4AGkAdAAgACYAewBpAGYAKAAkAEwAQQBTAFQARQBYAEkAVABDAE8ARABFACkAIAB7ACQATABBAFMAVABFAFgASQBUAEMATwBEAEUAfQAgAGUAbABzAGUAIAB7ADEAfQB9ACAAfQA="
 
 	// utf8 -> utf16 & base64 encoded
-	// 	Out-File -Force -FilePath 'someFile'\r
-	// 	$OutputEncoding = [console]::InputEncoding = [console]::OutputEncoding = New-Object System.Text.UTF8Encoding\r
-	// 	pwsh -NoProfile -NonInteractive -Command -\r
+	// 	Out-File -Force -FilePath 'someFile'
+	// 	$OutputEncoding = [console]::InputEncoding = [console]::OutputEncoding = New-Object System.Text.UTF8Encoding
+	// 	pwsh -NoProfile -NonInteractive -Command -
 	// 	if(!$?) { Exit &{if($LASTEXITCODE) {$LASTEXITCODE} else {1}} }
-	encodedCommandBlobWithProbe := "TwB1AHQALQBGAGkAbABlACAALQBGAG8AcgBjAGUAIAAtAEYAaQBsAGUAUABhAHQAaAAgACcAcwBvAG0AZQBGAGkAbABlACcADQAKACQATwB1AHQAcAB1AHQARQBuAGMAbwBkAGkAbgBnACAAPQAgAFsAYwBvAG4AcwBvAGwAZQBdADoAOgBJAG4AcAB1AHQARQBuAGMAbwBkAGkAbgBnACAAPQAgAFsAYwBvAG4AcwBvAGwAZQBdADoAOgBPAHUAdABwAHUAdABFAG4AYwBvAGQAaQBuAGcAIAA9ACAATgBlAHcALQBPAGIAagBlAGMAdAAgAFMAeQBzAHQAZQBtAC4AVABlAHgAdAAuAFUAVABGADgARQBuAGMAbwBkAGkAbgBnAA0ACgBwAHcAcwBoACAALQBOAG8AUAByAG8AZgBpAGwAZQAgAC0ATgBvAG4ASQBuAHQAZQByAGEAYwB0AGkAdgBlACAALQBDAG8AbQBtAGEAbgBkACAALQANAAoAaQBmACgAIQAkAD8AKQAgAHsAIABFAHgAaQB0ACAAJgB7AGkAZgAoACQATABBAFMAVABFAFgASQBUAEMATwBEAEUAKQAgAHsAJABMAEEAUwBUAEUAWABJAFQAQwBPAEQARQB9ACAAZQBsAHMAZQAgAHsAMQB9AH0AIAB9AA=="
+	encodedCommandBlobWithProbe := "TwB1AHQALQBGAGkAbABlACAALQBGAG8AcgBjAGUAIAAtAEYAaQBsAGUAUABhAHQAaAAgACcAcwBvAG0AZQBGAGkAbABlACcAOwBbAGMAbwBuAHMAbwBsAGUAXQA6ADoASQBuAHAAdQB0AEUAbgBjAG8AZABpAG4AZwAgAD0AIABbAGMAbwBuAHMAbwBsAGUAXQA6ADoATwB1AHQAcAB1AHQARQBuAGMAbwBkAGkAbgBnACAAPQAgAE4AZQB3AC0ATwBiAGoAZQBjAHQAIABTAHkAcwB0AGUAbQAuAFQAZQB4AHQALgBVAFQARgA4AEUAbgBjAG8AZABpAG4AZwA7AHAAdwBzAGgAIAAtAE4AbwBQAHIAbwBmAGkAbABlACAALQBOAG8AbgBJAG4AdABlAHIAYQBjAHQAaQB2AGUAIAAtAEMAbwBtAG0AYQBuAGQAIAAtADsAaQBmACgAIQAkAD8AKQAgAHsAIABFAHgAaQB0ACAAJgB7AGkAZgAoACQATABBAFMAVABFAFgASQBUAEMATwBEAEUAKQAgAHsAJABMAEEAUwBUAEUAWABJAFQAQwBPAEQARQB9ACAAZQBsAHMAZQAgAHsAMQB9AH0AIAB9AA=="
 
 	tests := map[string]map[string]struct {
 		probeFile       string
@@ -998,11 +1027,11 @@ func TestPowershellEntrypointCommand(t *testing.T) {
 		},
 		SNPowershell: {
 			"no probe": {
-				expectedCommand: []string{"powershell", "-NoProfile", "-NoLogo", "-InputFormat", "text", "-OutputFormat", "text", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", "-"},
+				expectedCommand: []string{"powershell", "-NoProfile", "-NoLogo", "-InputFormat", "text", "-OutputFormat", "text", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", "[console]::InputEncoding = [console]::OutputEncoding = New-Object System.Text.UTF8Encoding;powershell -NoProfile -NonInteractive -Command -;if(Test-Path variable:LASTEXITCODE) { Exit (Get-Variable LASTEXITCODE -ValueOnly); } else { Exit 1; };"},
 			},
 			"with probe": {
 				probeFile:       "someFile",
-				expectedCommand: []string{"powershell", "-NoProfile", "-NoLogo", "-InputFormat", "text", "-OutputFormat", "text", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", "Out-File -Force -FilePath 'someFile'; powershell -NoProfile -Command -"},
+				expectedCommand: []string{"powershell", "-NoProfile", "-NoLogo", "-InputFormat", "text", "-OutputFormat", "text", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", "Out-File -Force -FilePath 'someFile';[console]::InputEncoding = [console]::OutputEncoding = New-Object System.Text.UTF8Encoding;powershell -NoProfile -NonInteractive -Command -;if(Test-Path variable:LASTEXITCODE) { Exit (Get-Variable LASTEXITCODE -ValueOnly); } else { Exit 1; };"},
 			},
 		},
 	}

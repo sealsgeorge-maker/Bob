@@ -69,6 +69,15 @@ function List-Children ($ProcessId) {
 
 $processId=%s; List-Children $processId
 `
+
+	// psSetUTF8Console sets both console encodings to BOM-less UTF-8, for
+	// both OUTER stdin wrappers. $OutputEncoding is deliberately absent:
+	// it is per-process (never inherited by the inner job powershell) and
+	// only governs piping into native commands, which the generated script
+	// body sets for itself. A literal "$" is also forbidden in the Desktop
+	// wrapper; see powershellStdinCmdArgs for that constraint and for how
+	// the console assignment reaches the inner powershell.
+	psSetUTF8Console = "[console]::InputEncoding = [console]::OutputEncoding = New-Object System.Text.UTF8Encoding"
 )
 
 type powershellChangeUserError struct {
@@ -112,49 +121,6 @@ func NewPsWriter(b *PowerShell, info common.ShellScriptInfo) *PsWriter {
 	}
 }
 
-func stdinCmdArgs(shell string, preCmds ...string) []string {
-	if shell == SNPwsh {
-		return pwshStdinCmdArgs(shell, preCmds...)
-	}
-
-	return powershellStdinCmdArgs(shell, preCmds...)
-}
-
-func pwshStdinCmdArgs(shell string, preCmds ...string) []string {
-	// The stdin script we pass is always UTF-8 encoded, however, depending on
-	// how powershell is configured, it may not be expecting UTF-8.
-	//
-	// To get around this issue, we pass an initialization script which sets
-	// the correct input and output encoding.
-	//
-	// The initialization script then calls '<shell> -Command -', so that our
-	// main script is executed by it being passed to stdin like usual.
-	//
-	// The initilization script itself is encoded so that it can be passed with
-	// -EncodeCommand, to avoid potential issues of passing script as an
-	// argument. Confusingly, -EncodeCommand expects our initialization script
-	// to be base64-encoded utf16.
-	//
-	// Note: the encoded script, depending on powershell configurations, can be
-	// limited to a certain length. The minimum maximum length is 8190. This
-	// encoded initialization script should be kept small.
-	var sb strings.Builder
-
-	for _, preCmd := range preCmds {
-		sb.WriteString(preCmd + "\r\n")
-	}
-	sb.WriteString("$OutputEncoding = [console]::InputEncoding = [console]::OutputEncoding = New-Object System.Text.UTF8Encoding\r\n")
-	sb.WriteString(shell + " -NoProfile -NonInteractive -Command -\r\n")
-	sb.WriteString("if(!$?) { Exit &{if($LASTEXITCODE) {$LASTEXITCODE} else {1}} }")
-	encoded, _ := unicode.UTF16(unicode.LittleEndian, unicode.IgnoreBOM).NewEncoder().String(sb.String())
-
-	return append(
-		defaultPowershellFlags,
-		"-EncodedCommand",
-		base64.StdEncoding.EncodeToString([]byte(encoded)),
-	)
-}
-
 var defaultPowershellFlags = []string{
 	"-NoProfile",
 	"-NoLogo",
@@ -167,23 +133,80 @@ var defaultPowershellFlags = []string{
 	"Bypass",
 }
 
-// Avoid using -EncodedCommand due to the powershell progress stream leaking to
-// to the output: https://github.com/PowerShell/PowerShell/issues/5912.
-func powershellStdinCmdArgs(shell string, preCmds ...string) []string {
-	script := "-"
-
-	if len(preCmds) > 0 {
-		script = ""
-		for _, preCmd := range preCmds {
-			script += preCmd + "; "
-		}
-		script += shell + " -NoProfile -Command -"
+func stdinCmdArgs(shell string, preCmds ...string) []string {
+	if shell == SNPwsh {
+		return pwshStdinCmdArgs(shell, preCmds...)
 	}
+	return powershellStdinCmdArgs(shell, preCmds...)
+}
+
+// pwshStdinCmdArgs builds the pwsh outer wrapper. The stdin script is always
+// UTF-8, but powershell may be configured to expect another encoding, so an
+// initialization script first sets the console encodings and then runs
+// '<shell> -Command -' to read the main script from stdin as usual.
+//
+// It is passed via -EncodedCommand (base64-encoded utf16), avoiding the
+// pitfalls of a plain argument; the encoded length can be capped by
+// powershell configuration (minimum maximum is 8190), so keep it small.
+//
+// Statements are joined with a bare ';'; newlines would be harmless in this
+// base64 blob but fatal in the Desktop literal (see powershellStdinCmdArgs).
+func pwshStdinCmdArgs(shell string, preCmds ...string) []string {
+	var sb strings.Builder
+	for _, preCmd := range preCmds {
+		sb.WriteString(preCmd + ";")
+	}
+	sb.WriteString(psSetUTF8Console + ";")
+	sb.WriteString(shell + " -NoProfile -NonInteractive -Command -;")
+	sb.WriteString("if(!$?) { Exit &{if($LASTEXITCODE) {$LASTEXITCODE} else {1}} }")
+	encoded, _ := unicode.UTF16(unicode.LittleEndian, unicode.IgnoreBOM).NewEncoder().String(sb.String())
+
+	return append(
+		defaultPowershellFlags,
+		"-EncodedCommand",
+		base64.StdEncoding.EncodeToString([]byte(encoded)),
+	)
+}
+
+// powershellStdinCmdArgs builds the Windows PowerShell Desktop wrapper as a
+// plain -Command literal. Never use -EncodedCommand here: it leaks the
+// progress stream to the output,
+// https://github.com/PowerShell/PowerShell/issues/5912.
+//
+// Locally the literal reaches powershell.exe as a single argv element and is
+// never re-parsed. On SSH-family executors (ssh, instance, virtualbox,
+// parallels) the whole CmdLine travels as one string; the remote sshd hands
+// it to its configured DefaultShell, cmd.exe or powershell.exe (the runner
+// cannot know which), which re-parses it before our powershell starts.
+// cmd.exe passes "$" through while powershell.exe expands it too early; no
+// single escaping suits both, so the wrapper is kept "$"-free (Get-Variable
+// rather than $LASTEXITCODE, psSetUTF8Console rather than $OutputEncoding),
+// byte-identical through both (validated over real sshd against cmd.exe,
+// powershell.exe and pwsh DefaultShells: exact exit code, no error).
+//
+// A powershell.exe middleman splits the literal at each ";" and binds only
+// the first statement to a throwaway inner powershell (-Command is greedy).
+// The wrapper still works: wherever the [console]::OutputEncoding assignment
+// runs, its SetConsoleOutputCP side-effect lands on the shared session
+// console, which the job's inner powershell inherits at spawn.
+//
+// Statements are joined with a bare ';', PowerShell's explicit statement
+// separator; newlines are avoided because cmd.exe silently truncates the
+// forwarded string at the first LF and a POSIX shell treats LF as a command
+// terminator.
+func powershellStdinCmdArgs(shell string, preCmds ...string) []string {
+	var sb strings.Builder
+	for _, preCmd := range preCmds {
+		sb.WriteString(preCmd + ";")
+	}
+	sb.WriteString(psSetUTF8Console + ";")
+	sb.WriteString(shell + " -NoProfile -NonInteractive -Command -;")
+	sb.WriteString("if(Test-Path variable:LASTEXITCODE) { Exit (Get-Variable LASTEXITCODE -ValueOnly); } else { Exit 1; };")
 
 	return append(
 		defaultPowershellFlags,
 		"-Command",
-		script,
+		sb.String(),
 	)
 }
 
