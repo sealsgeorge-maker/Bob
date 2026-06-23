@@ -4,7 +4,6 @@ package plugin
 
 import (
 	"bytes"
-	"context"
 	"io"
 	"testing"
 
@@ -17,13 +16,14 @@ import (
 	"gitlab.com/gitlab-org/gitlab-runner/executors"
 )
 
-func setupTestExecutor(t *testing.T) (*executor, *MockExecutorPlugin) {
+func setupTestExecutor(_ *testing.T) (*executor, *MockExecutorPlugin) {
 	mockPlugin := new(MockExecutorPlugin)
 
 	build := &common.Build{
 		ProjectRunnerID: 1,
 		Job: spec.Job{
 			JobInfo: spec.JobInfo{ProjectID: 123},
+			Token:   "test-job-token",
 			Variables: spec.Variables{
 				{Key: "CI_PIPELINE_ID", Value: "456"},
 				{Key: "CUSTOM_ENV", Value: "testing"},
@@ -34,7 +34,7 @@ func setupTestExecutor(t *testing.T) (*executor, *MockExecutorPlugin) {
 
 	e := &executor{
 		AbstractExecutor: executors.AbstractExecutor{
-			Build:      build,
+			Build: build,
 		},
 		plugin: mockPlugin,
 	}
@@ -58,6 +58,7 @@ type mockExecutionStream struct {
 	io.Reader
 	io.Writer
 }
+
 func (m *mockExecutionStream) Close() error  { return nil }
 func (m *mockExecutionStream) ExitCode() int { return 0 }
 
@@ -77,8 +78,8 @@ func TestExecutor_Run(t *testing.T) {
 	mockPlugin.On("Unreserve", mock.Anything, expectedReservation).Return(nil)
 
 	cmd := common.ExecutorCommand{
-		Script: "echo 'hello world'",
-		Context: context.Background(),
+		Script:  "echo 'hello world'",
+		Context: t.Context(),
 	}
 	err := e.Run(cmd)
 
