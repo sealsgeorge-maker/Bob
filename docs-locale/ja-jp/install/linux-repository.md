@@ -13,11 +13,11 @@ title: 公式のGitLabリポジトリを使用してGitLab Runnerをインスト
 
 {{< /details >}}
 
-GitLab Runnerをインストールするには、[GitLabリポジトリ](https://packages.gitlab.com/runner/gitlab-runner)のパッケージを使用できます。
+GitLab Runnerをインストールするには、[GitLabリポジトリ](https://packages.gitlab.com/runner/gitlab-runner/)のパッケージを使用できます。
 
 ## サポートされているディストリビューション {#supported-distributions}
 
-GitLabでは、[Packagecloud](https://packages.gitlab.com/runner/gitlab-runner/)でサポートされている以下のバージョンのLinuxディストリビューションのパッケージを提供しています。新しいOSディストリビューションリリースに対応する新しいRunner `deb`または`rpm`パッケージは、Packagecloudでサポートされている場合、自動的に追加されます。
+GitLabは、以下のサポートされているLinuxディストリビューションのバージョン向けのパッケージを提供します。新しいRunner `deb`または`rpm`パッケージは、新しいOSLinuxディストリビューションリリースが当社のパッケージホスティングシステムでサポートされると、自動的に追加されます。
 
 <!-- supported_os_versions_list_start -->
 
@@ -25,18 +25,18 @@ GitLabでは、[Packagecloud](https://packages.gitlab.com/runner/gitlab-runner/)
 
 | ディストリビューション | サポート対象バージョン |
 |--------------|--------------------|
-| Debian | Duke, Forky, Trixie, Bookworm, Bullseye |
-| LinuxMint | Xia, Wilma, Virginia, Victoria, Vera, Vanessa |
-| Raspbian | Duke, Forky, Trixie, Bookworm, Bullseye |
-| Ubuntu | Questing, Noble, Jammy, Focal, Bionic |
+| Debian | Duke、Forky、Trixie、Bookworm、Bullseye |
+| LinuxMint | Xia、Wilma、Virginia、Victoria、Vera、Vanessa |
+| Raspbian | Duke、Forky、Trixie、Bookworm、Bullseye |
+| Ubuntu | Questing、Noble、Jammy、Focal、Bionic |
 
 ### RPMベースのディストリビューション {#rpm-based-distributions}
 
 | ディストリビューション | サポート対象バージョン |
 |--------------|--------------------|
-| Amazon Linux | 2025, 2023, 2 |
+| Amazon Linux | 2025、2023、2 |
 | Red Hat Enterprise Linux | 10、9、8、7 |
-| Fedora | 43, 42 |
+| Fedora | 43、42 |
 | Oracle Linux | 10、9、8、7 |
 | openSUSE | 16.0、15.6 |
 | SUSE Linux Enterprise Server | 15.7、15.6、15.5、15.4、12.5 |
@@ -46,7 +46,7 @@ GitLabでは、[Packagecloud](https://packages.gitlab.com/runner/gitlab-runner/)
 セットアップによっては、他のDebianまたはRPMベースのディストリビューションもサポートされている場合があります。これは、サポートされているGitLab Runnerディストリビューションからの派生であり、互換性のあるパッケージリポジトリを持つディストリビューションを指します。たとえば、DeepinはDebianの派生ディストリビューションです。そのため、Runnerの`deb`パッケージはDeepinにインストールして実行できるはずです。他のLinuxディストリビューションでも[GitLab Runnerをバイナリとしてインストール](linux-manually.md#using-binary-file)できる場合があります。
 
 > [!note]
-> リストにないディストリビューションのパッケージは、当社のパッケージリポジトリからは入手できません。これらは、S3バケットからRPMまたはDEBパッケージをダウンロードして、手動で[インストール](linux-manually.md#using-debrpm-package)できます。
+リストにないパッケージは、当社のパッケージリポジトリからは利用できません。これらは、S3バケットからRPMまたはDEBパッケージをダウンロードして、手動で[インストール](linux-manually.md#using-debrpm-package)できます。
 
 ## GitLab Runnerをインストールする {#install-gitlab-runner}
 
@@ -104,7 +104,8 @@ GitLab Runnerをインストールするには、次の手順に従います:
 
 1. 最新バージョンのGitLab Runnerをインストールするか、次のステップに進んで特定のバージョンをインストールします:
 
-   > [!note] `skel`ディレクトリの使用は、[`No such file or directory`ジョブの失敗](#error-no-such-file-or-directory-job-failures)を防ぐために、デフォルトで無効になっています。
+   > [!note]
+ `skel`ディレクトリの使用は、[`No such file or directory`ジョブの失敗](#error-no-such-file-or-directory-job-failures)を防ぐために、デフォルトで無効になっています。
 
    {{< tabs >}}
 
@@ -130,7 +131,8 @@ GitLab Runnerをインストールするには、次の手順に従います:
 
    {{< /tabs >}}
 
-   > [!note] FIPS 140-2に準拠したGitLab Runnerのバージョンは、RHELディストリビューションで利用可能です。このバージョンをインストールするには、パッケージ名として`gitlab-runner`の代わりに`gitlab-runner-fips`を使用します。
+   > [!note]
+RHELLinuxディストリビューションには、連邦情報処理規格140-2に準拠したGitLab Runnerのバージョンが用意されています。このバージョンをインストールするには、パッケージ名として`gitlab-runner`の代わりに`gitlab-runner-fips`を使用します。
 
 1. 特定のバージョンのGitLab Runnerをインストールするには、次のようにします:
 
@@ -138,7 +140,8 @@ GitLab Runnerをインストールするには、次の手順に従います:
 
    {{< tab title="Debian/Ubuntu/Mint" >}}
 
-   > [!note] `gitlab-runner`バージョン`v17.7.1`以降では、最新のバージョンではない特定の`gitlab-runner`のバージョンをインストールする場合、そのバージョンに必要な`gitlab-runner-helper-packages`を明示的にインストールする必要があります。この要件は、`apt`/`apt-get`の制限により存在しています。
+   > [!note]
+`gitlab-runner`バージョン`v17.7.1`以降、最新のバージョンではない特定の`gitlab-runner`をインストールする場合は、そのバージョンに必要な`gitlab-runner-helper-packages`を明示的にインストールする必要があります。この要件は、`apt`/`apt-get`の制限により存在しています。
 
    ```shell
    apt-cache madison gitlab-runner
@@ -263,7 +266,7 @@ RPM形式には、GPG署名機能の完全な実装が含まれており、こ�
 
 - インストールする必要がある公開キーパッケージの名前は`gpg-pubkey-35dfa027-60ba0235`です。
 - RPMベースのディストリビューションのリポジトリファイルの名前は、`/etc/yum.repos.d/runner_gitlab-runner.repo`（安定版リリースの場合）または`/etc/yum.repos.d/runner_unstable.repo`（不安定版リリースの場合）です。
-- [パッケージ署名公開キー](#current-gpg-public-key)は、`https://packages.gitlab.com/runner/gitlab-runner/gpgkey/runner-gitlab-runner-49F16C5CC3A0F81F.pub.gpg`からインポートできます。
+- [パッケージ署名公開キー](#current-gpg-public-key)は、`https://packages.gitlab.com/gpgkey/runner/49F16C5CC3A0F81F.pub.gpg`からインポートできます。
 
 #### Debianベースのディストリビューション {#debian-based-distributions}
 
@@ -280,7 +283,7 @@ RPM形式には、GPG署名機能の完全な実装が含まれており、こ�
 1. [パッケージ署名公開キー](#current-gpg-public-key)をダウンロードしてインポートします:
 
    ```shell
-   curl -JLO "https://packages.gitlab.com/runner/gitlab-runner/gpgkey/runner-gitlab-runner-49F16C5CC3A0F81F.pub.gpg"
+   curl -JLO "https://packages.gitlab.com/gpgkey/runner/49F16C5CC3A0F81F.pub.gpg"
    gpg --import runner-gitlab-runner-49F16C5CC3A0F81F.pub.gpg
    ```
 
@@ -320,7 +323,7 @@ RPM形式には、GPG署名機能の完全な実装が含まれており、こ�
 | 有効期限        | `2026-04-28` |
 
 > [!note]
-> GitLab Runnerプロジェクトでは、`<https://gitlab-runner-downloads.s3.dualstack.us-east-1.amazonaws.com>`バケットで利用可能なS3リリース用の`release.sha256`ファイルに署名するために、同じキーを使用します。
+同じキーが、GitLab Runnerプロジェクトによって`release.sha256`ファイルを署名するために使用され、`<https://gitlab-runner-downloads.s3.dualstack.us-east-1.amazonaws.com>`バケットで利用可能なS3リリースに提供されます。
 
 #### 過去のGPG公開キー {#previous-gpg-public-keys}
 
