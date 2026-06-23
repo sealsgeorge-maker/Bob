@@ -3,7 +3,6 @@
 package autoscaler_test
 
 import (
-	"context"
 	"math/rand"
 	"os"
 	"strconv"
@@ -98,7 +97,7 @@ func setupAcquireBuild(t *testing.T, build *common.Build) {
 		provider.Release(build.Runner, build.ExecutorData)
 
 		if shutdownable, ok := provider.(common.ManagedExecutorProvider); ok {
-			shutdownable.Shutdown(context.Background(), nil)
+			shutdownable.Shutdown(t.Context(), nil)
 		}
 	})
 }
@@ -150,14 +149,14 @@ func TestBuildTimeout(t *testing.T) {
 		nameFilter := filters.Arg("name", "-"+strconv.Itoa(runnerID)+"-")
 
 		// ensure no build/predefine containers for this job were left behind
-		containers, err := client.ContainerList(context.Background(), container.ListOptions{
+		containers, err := client.ContainerList(t.Context(), container.ListOptions{
 			Filters: filters.NewArgs(nameFilter),
 		})
 		require.NoError(t, err)
 		assert.Empty(t, containers)
 
 		// ensure no networks for this job were left behind
-		networks, err := client.NetworkList(context.Background(), network.ListOptions{
+		networks, err := client.NetworkList(t.Context(), network.ListOptions{
 			Filters: filters.NewArgs(nameFilter),
 		})
 		require.NoError(t, err)

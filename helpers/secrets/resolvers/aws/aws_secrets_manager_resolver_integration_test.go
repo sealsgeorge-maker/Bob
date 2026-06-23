@@ -367,7 +367,7 @@ func createOIDCFactory(t *testing.T, serverURL string) AWSSecretsManager {
 	})
 
 	cfg, err := config.LoadDefaultConfig(
-		context.Background(),
+		t.Context(),
 		config.WithRegion("us-east-1"),
 		config.WithEndpointResolverWithOptions(resolver),
 		config.WithCredentialsProvider(credentials.NewStaticCredentialsProvider("AKID", "SECRET", "TOKEN")),

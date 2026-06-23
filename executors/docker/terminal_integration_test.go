@@ -3,7 +3,6 @@
 package docker_test
 
 import (
-	"context"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -50,7 +49,7 @@ func TestInteractiveTerminal(t *testing.T) {
 
 	// Start build
 	go func() {
-		_ = build.Run(context.Background(), &common.Config{}, &common.Trace{Writer: os.Stdout})
+		_ = build.Run(t.Context(), &common.Config{}, &common.Trace{Writer: os.Stdout})
 	}()
 
 	srv := httptest.NewServer(build.Session.Handler())

@@ -4,7 +4,6 @@ package stages_test
 
 import (
 	"bytes"
-	"context"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -215,7 +214,7 @@ func TestGetSourcesGit_Clone(t *testing.T) {
 				GitCloneFlags:  tc.gitCloneFlags,
 			}
 
-			err := gs.Run(context.Background(), e)
+			err := gs.Run(t.Context(), e)
 			require.NoError(t, err, "stderr: %s", e.Stderr.(*bytes.Buffer).String())
 
 			assert.FileExists(t, filepath.Join(e.WorkingDir, "hello.txt"))
@@ -282,11 +281,11 @@ func TestGetSourcesGit_Fetch(t *testing.T) {
 				MaxAttempts:   1,
 			}
 
-			err := gs.Run(context.Background(), e)
+			err := gs.Run(t.Context(), e)
 			require.NoError(t, err, "stderr: %s", e.Stderr.(*bytes.Buffer).String())
 
 			if tc.runTwice {
-				err = gs.Run(context.Background(), e)
+				err = gs.Run(t.Context(), e)
 				require.NoError(t, err, "stderr: %s", e.Stderr.(*bytes.Buffer).String())
 			}
 
@@ -326,7 +325,7 @@ func TestGetSourcesGit_Fetch_Unshallow(t *testing.T) {
 		MaxAttempts: 1,
 	}
 
-	require.NoError(t, shallow.Run(context.Background(), e))
+	require.NoError(t, shallow.Run(t.Context(), e))
 	assert.FileExists(t, filepath.Join(e.WorkingDir, ".git", "shallow"))
 	assert.Equal(t, 1, commitCount(t, e.WorkingDir))
 
@@ -342,7 +341,7 @@ func TestGetSourcesGit_Fetch_Unshallow(t *testing.T) {
 		MaxAttempts: 1,
 	}
 
-	require.NoError(t, full.Run(context.Background(), e))
+	require.NoError(t, full.Run(t.Context(), e))
 	assert.NoFileExists(t, filepath.Join(e.WorkingDir, ".git", "shallow"))
 	assert.GreaterOrEqual(t, commitCount(t, e.WorkingDir), 2)
 }
@@ -379,7 +378,7 @@ func TestGetSourcesGit_CleanFlags(t *testing.T) {
 			}
 
 			// Initial run to establish the repo
-			require.NoError(t, gs.Run(context.Background(), e))
+			require.NoError(t, gs.Run(t.Context(), e))
 
 			// Drop an untracked file
 			require.NoError(t, os.WriteFile(filepath.Join(e.WorkingDir, "untracked.txt"), []byte("junk"), 0o644))
@@ -387,7 +386,7 @@ func TestGetSourcesGit_CleanFlags(t *testing.T) {
 			// Re-run — clean should remove the untracked file.
 			// For clone strategy this is a fresh clone, so the file is gone anyway.
 			// For fetch strategy the clean step explicitly removes it.
-			require.NoError(t, gs.Run(context.Background(), e))
+			require.NoError(t, gs.Run(t.Context(), e))
 
 			assert.NoFileExists(t, filepath.Join(e.WorkingDir, "untracked.txt"))
 		})
@@ -441,7 +440,7 @@ func TestGetSourcesGit_Submodules(t *testing.T) {
 				MaxAttempts:       1,
 			}
 
-			err := gs.Run(context.Background(), e)
+			err := gs.Run(t.Context(), e)
 			require.NoError(t, err, "stderr: %s", e.Stderr.(*bytes.Buffer).String())
 
 			assert.FileExists(t, filepath.Join(e.WorkingDir, "main.txt"))
@@ -495,7 +494,7 @@ func TestGetSourcesGit_Options(t *testing.T) {
 
 			tc.mutate(&gs)
 
-			err := gs.Run(context.Background(), e)
+			err := gs.Run(t.Context(), e)
 			require.NoError(t, err, "stderr: %s", e.Stderr.(*bytes.Buffer).String())
 
 			tc.verify(t, e)
@@ -517,7 +516,7 @@ func TestGetSourcesGit_ClearWorktreeOnRetry(t *testing.T) {
 		Refspecs:    []string{"+refs/heads/*:refs/remotes/origin/*"},
 		MaxAttempts: 1,
 	}
-	require.NoError(t, gs.Run(context.Background(), e))
+	require.NoError(t, gs.Run(t.Context(), e))
 
 	// Now fetch from an invalid URL with retry + clear worktree.
 	gs2 := stages.GetSources{
@@ -531,7 +530,7 @@ func TestGetSourcesGit_ClearWorktreeOnRetry(t *testing.T) {
 		ClearWorktreeOnRetry: true,
 	}
 
-	_ = gs2.Run(context.Background(), e)
+	_ = gs2.Run(t.Context(), e)
 
 	stderr := e.Stderr.(*bytes.Buffer).String()
 	assert.Contains(t, stderr, "Deleting tracked and untracked files")

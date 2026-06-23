@@ -351,7 +351,7 @@ func goCloudObjectAttributes(t *testing.T, bucketDir string, objectName string) 
 	bucket, err := fileblob.OpenBucket(bucketDir, nil)
 	require.NoError(t, err, "opening bucket")
 
-	ctx, cancel := context.WithCancel(context.Background())
+	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 
 	exists, err := bucket.Exists(ctx, objectName)

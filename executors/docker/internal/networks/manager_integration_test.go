@@ -3,7 +3,6 @@
 package networks_test
 
 import (
-	"context"
 	"testing"
 
 	"github.com/docker/docker/api/types/container"
@@ -49,7 +48,7 @@ func TestCreateNetworkLabels(t *testing.T) {
 
 	manager := networks.NewManager(logger, client, build, labels.NewLabeler(build))
 
-	ctx := context.Background()
+	ctx := t.Context()
 
 	networkMode, err := manager.Create(ctx, "", false)
 	assert.NoError(t, err)

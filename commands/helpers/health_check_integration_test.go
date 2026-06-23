@@ -108,7 +108,7 @@ func TestHealthCheckCommand_Execute(t *testing.T) {
 				listener.Close()
 			}
 
-			ctx, cancelFn := context.WithTimeout(context.Background(), 4*time.Second)
+			ctx, cancelFn := context.WithTimeout(t.Context(), 4*time.Second)
 			defer cancelFn()
 			done := make(chan struct{})
 			go func() {
@@ -190,7 +190,7 @@ func TestHealthCheckCommand_WaitAll(t *testing.T) {
 			// The cli package provides an extra value at end of the args array
 			ports = append(ports, "[unused value]")
 
-			ctx, cancelFn := context.WithTimeout(context.Background(), 4*time.Second)
+			ctx, cancelFn := context.WithTimeout(t.Context(), 4*time.Second)
 			defer cancelFn()
 			done := make(chan struct{})
 			go func() {

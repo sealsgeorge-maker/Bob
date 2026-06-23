@@ -4,7 +4,6 @@ package helpers
 
 import (
 	"bytes"
-	"context"
 	"fmt"
 	"io/fs"
 	"net/http"
@@ -233,6 +232,6 @@ func receiveFile(t *testing.T, r *http.Request, targetDir string) {
 	extractor, err := fastzip.NewExtractor(f, formFile.Size, targetDir)
 	require.NoError(t, err)
 
-	err = extractor.Extract(context.Background())
+	err = extractor.Extract(t.Context())
 	require.NoError(t, err)
 }
