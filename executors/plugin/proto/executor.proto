@@ -2,7 +2,7 @@ syntax = "proto3";
 
 option go_package = "gitlab.com/gitlab-org/gitlab-runner/executors/plugin/proto;pb";
 
-package plugin;
+package gitlabrunner.plugin;
 
 service Executor {
   rpc SchemaSpec(Empty) returns (SchemaSpecResponse);

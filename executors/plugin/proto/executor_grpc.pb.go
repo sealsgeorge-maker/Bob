@@ -19,15 +19,15 @@ import (
 const _ = grpc.SupportPackageIsVersion9
 
 const (
-	Executor_SchemaSpec_FullMethodName      = "/plugin.Executor/SchemaSpec"
-	Executor_Init_FullMethodName            = "/plugin.Executor/Init"
-	Executor_Discover_FullMethodName        = "/plugin.Executor/Discover"
-	Executor_WorkloadOptions_FullMethodName = "/plugin.Executor/WorkloadOptions"
-	Executor_Create_FullMethodName          = "/plugin.Executor/Create"
-	Executor_Delete_FullMethodName          = "/plugin.Executor/Delete"
-	Executor_Connect_FullMethodName         = "/plugin.Executor/Connect"
-	Executor_Reserve_FullMethodName         = "/plugin.Executor/Reserve"
-	Executor_Unreserve_FullMethodName       = "/plugin.Executor/Unreserve"
+	Executor_SchemaSpec_FullMethodName      = "/gitlabrunner.plugin.Executor/SchemaSpec"
+	Executor_Init_FullMethodName            = "/gitlabrunner.plugin.Executor/Init"
+	Executor_Discover_FullMethodName        = "/gitlabrunner.plugin.Executor/Discover"
+	Executor_WorkloadOptions_FullMethodName = "/gitlabrunner.plugin.Executor/WorkloadOptions"
+	Executor_Create_FullMethodName          = "/gitlabrunner.plugin.Executor/Create"
+	Executor_Delete_FullMethodName          = "/gitlabrunner.plugin.Executor/Delete"
+	Executor_Connect_FullMethodName         = "/gitlabrunner.plugin.Executor/Connect"
+	Executor_Reserve_FullMethodName         = "/gitlabrunner.plugin.Executor/Reserve"
+	Executor_Unreserve_FullMethodName       = "/gitlabrunner.plugin.Executor/Unreserve"
 )
 
 // ExecutorClient is the client API for Executor service.
@@ -376,7 +376,7 @@ func _Executor_Unreserve_Handler(srv interface{}, ctx context.Context, dec func(
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
 var Executor_ServiceDesc = grpc.ServiceDesc{
-	ServiceName: "plugin.Executor",
+	ServiceName: "gitlabrunner.plugin.Executor",
 	HandlerType: (*ExecutorServer)(nil),
 	Methods: []grpc.MethodDesc{
 		{

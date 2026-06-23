@@ -683,7 +683,7 @@ var File_executor_proto protoreflect.FileDescriptor
 
 const file_executor_proto_rawDesc = "" +
 	"\n" +
-	"\x0eexecutor.proto\x12\x06plugin\"\a\n" +
+	"\x0eexecutor.proto\x12\x13gitlabrunner.plugin\"\a\n" +
 	"\x05Empty\"b\n" +
 	"\x12SchemaSpecResponse\x12#\n" +
 	"\rconfig_schema\x18\x01 \x01(\fR\fconfigSchema\x12'\n" +
@@ -717,18 +717,18 @@ const file_executor_proto_rawDesc = "" +
 	"\x0fReserveResponse\x12 \n" +
 	"\vreservation\x18\x01 \x01(\tR\vreservation\"4\n" +
 	"\x10UnreserveRequest\x12 \n" +
-	"\vreservation\x18\x01 \x01(\tR\vreservation2\x97\x04\n" +
-	"\bExecutor\x127\n" +
+	"\vreservation\x18\x01 \x01(\tR\vreservation2\x81\x06\n" +
+	"\bExecutor\x12Q\n" +
 	"\n" +
-	"SchemaSpec\x12\r.plugin.Empty\x1a\x1a.plugin.SchemaSpecResponse\x12*\n" +
-	"\x04Init\x12\x13.plugin.InitRequest\x1a\r.plugin.Empty\x12?\n" +
-	"\bDiscover\x12\x17.plugin.DiscoverRequest\x1a\x18.plugin.DiscoverResponse0\x01\x12R\n" +
-	"\x0fWorkloadOptions\x12\x1e.plugin.WorkloadOptionsRequest\x1a\x1f.plugin.WorkloadOptionsResponse\x129\n" +
-	"\x06Create\x12\x15.plugin.CreateRequest\x1a\x16.plugin.CreateResponse0\x01\x12.\n" +
-	"\x06Delete\x12\x15.plugin.DeleteRequest\x1a\r.plugin.Empty\x12=\n" +
-	"\aConnect\x12\x16.plugin.ConnectMessage\x1a\x16.plugin.ConnectMessage(\x010\x01\x121\n" +
-	"\aReserve\x12\r.plugin.Empty\x1a\x17.plugin.ReserveResponse\x124\n" +
-	"\tUnreserve\x12\x18.plugin.UnreserveRequest\x1a\r.plugin.EmptyB?Z=gitlab.com/gitlab-org/gitlab-runner/executors/plugin/proto;pbb\x06proto3"
+	"SchemaSpec\x12\x1a.gitlabrunner.plugin.Empty\x1a'.gitlabrunner.plugin.SchemaSpecResponse\x12D\n" +
+	"\x04Init\x12 .gitlabrunner.plugin.InitRequest\x1a\x1a.gitlabrunner.plugin.Empty\x12Y\n" +
+	"\bDiscover\x12$.gitlabrunner.plugin.DiscoverRequest\x1a%.gitlabrunner.plugin.DiscoverResponse0\x01\x12l\n" +
+	"\x0fWorkloadOptions\x12+.gitlabrunner.plugin.WorkloadOptionsRequest\x1a,.gitlabrunner.plugin.WorkloadOptionsResponse\x12S\n" +
+	"\x06Create\x12\".gitlabrunner.plugin.CreateRequest\x1a#.gitlabrunner.plugin.CreateResponse0\x01\x12H\n" +
+	"\x06Delete\x12\".gitlabrunner.plugin.DeleteRequest\x1a\x1a.gitlabrunner.plugin.Empty\x12W\n" +
+	"\aConnect\x12#.gitlabrunner.plugin.ConnectMessage\x1a#.gitlabrunner.plugin.ConnectMessage(\x010\x01\x12K\n" +
+	"\aReserve\x12\x1a.gitlabrunner.plugin.Empty\x1a$.gitlabrunner.plugin.ReserveResponse\x12N\n" +
+	"\tUnreserve\x12%.gitlabrunner.plugin.UnreserveRequest\x1a\x1a.gitlabrunner.plugin.EmptyB?Z=gitlab.com/gitlab-org/gitlab-runner/executors/plugin/proto;pbb\x06proto3"
 
 var (
 	file_executor_proto_rawDescOnce sync.Once
@@ -744,39 +744,39 @@ func file_executor_proto_rawDescGZIP() []byte {
 
 var file_executor_proto_msgTypes = make([]protoimpl.MessageInfo, 13)
 var file_executor_proto_goTypes = []any{
-	(*Empty)(nil),                   // 0: plugin.Empty
-	(*SchemaSpecResponse)(nil),      // 1: plugin.SchemaSpecResponse
-	(*InitRequest)(nil),             // 2: plugin.InitRequest
-	(*DiscoverRequest)(nil),         // 3: plugin.DiscoverRequest
-	(*DiscoverResponse)(nil),        // 4: plugin.DiscoverResponse
-	(*WorkloadOptionsRequest)(nil),  // 5: plugin.WorkloadOptionsRequest
-	(*WorkloadOptionsResponse)(nil), // 6: plugin.WorkloadOptionsResponse
-	(*CreateRequest)(nil),           // 7: plugin.CreateRequest
-	(*CreateResponse)(nil),          // 8: plugin.CreateResponse
-	(*DeleteRequest)(nil),           // 9: plugin.DeleteRequest
-	(*ConnectMessage)(nil),          // 10: plugin.ConnectMessage
-	(*ReserveResponse)(nil),         // 11: plugin.ReserveResponse
-	(*UnreserveRequest)(nil),        // 12: plugin.UnreserveRequest
+	(*Empty)(nil),                   // 0: gitlabrunner.plugin.Empty
+	(*SchemaSpecResponse)(nil),      // 1: gitlabrunner.plugin.SchemaSpecResponse
+	(*InitRequest)(nil),             // 2: gitlabrunner.plugin.InitRequest
+	(*DiscoverRequest)(nil),         // 3: gitlabrunner.plugin.DiscoverRequest
+	(*DiscoverResponse)(nil),        // 4: gitlabrunner.plugin.DiscoverResponse
+	(*WorkloadOptionsRequest)(nil),  // 5: gitlabrunner.plugin.WorkloadOptionsRequest
+	(*WorkloadOptionsResponse)(nil), // 6: gitlabrunner.plugin.WorkloadOptionsResponse
+	(*CreateRequest)(nil),           // 7: gitlabrunner.plugin.CreateRequest
+	(*CreateResponse)(nil),          // 8: gitlabrunner.plugin.CreateResponse
+	(*DeleteRequest)(nil),           // 9: gitlabrunner.plugin.DeleteRequest
+	(*ConnectMessage)(nil),          // 10: gitlabrunner.plugin.ConnectMessage
+	(*ReserveResponse)(nil),         // 11: gitlabrunner.plugin.ReserveResponse
+	(*UnreserveRequest)(nil),        // 12: gitlabrunner.plugin.UnreserveRequest
 }
 var file_executor_proto_depIdxs = []int32{
-	0,  // 0: plugin.Executor.SchemaSpec:input_type -> plugin.Empty
-	2,  // 1: plugin.Executor.Init:input_type -> plugin.InitRequest
-	3,  // 2: plugin.Executor.Discover:input_type -> plugin.DiscoverRequest
-	5,  // 3: plugin.Executor.WorkloadOptions:input_type -> plugin.WorkloadOptionsRequest
-	7,  // 4: plugin.Executor.Create:input_type -> plugin.CreateRequest
-	9,  // 5: plugin.Executor.Delete:input_type -> plugin.DeleteRequest
-	10, // 6: plugin.Executor.Connect:input_type -> plugin.ConnectMessage
-	0,  // 7: plugin.Executor.Reserve:input_type -> plugin.Empty
-	12, // 8: plugin.Executor.Unreserve:input_type -> plugin.UnreserveRequest
-	1,  // 9: plugin.Executor.SchemaSpec:output_type -> plugin.SchemaSpecResponse
-	0,  // 10: plugin.Executor.Init:output_type -> plugin.Empty
-	4,  // 11: plugin.Executor.Discover:output_type -> plugin.DiscoverResponse
-	6,  // 12: plugin.Executor.WorkloadOptions:output_type -> plugin.WorkloadOptionsResponse
-	8,  // 13: plugin.Executor.Create:output_type -> plugin.CreateResponse
-	0,  // 14: plugin.Executor.Delete:output_type -> plugin.Empty
-	10, // 15: plugin.Executor.Connect:output_type -> plugin.ConnectMessage
-	11, // 16: plugin.Executor.Reserve:output_type -> plugin.ReserveResponse
-	0,  // 17: plugin.Executor.Unreserve:output_type -> plugin.Empty
+	0,  // 0: gitlabrunner.plugin.Executor.SchemaSpec:input_type -> gitlabrunner.plugin.Empty
+	2,  // 1: gitlabrunner.plugin.Executor.Init:input_type -> gitlabrunner.plugin.InitRequest
+	3,  // 2: gitlabrunner.plugin.Executor.Discover:input_type -> gitlabrunner.plugin.DiscoverRequest
+	5,  // 3: gitlabrunner.plugin.Executor.WorkloadOptions:input_type -> gitlabrunner.plugin.WorkloadOptionsRequest
+	7,  // 4: gitlabrunner.plugin.Executor.Create:input_type -> gitlabrunner.plugin.CreateRequest
+	9,  // 5: gitlabrunner.plugin.Executor.Delete:input_type -> gitlabrunner.plugin.DeleteRequest
+	10, // 6: gitlabrunner.plugin.Executor.Connect:input_type -> gitlabrunner.plugin.ConnectMessage
+	0,  // 7: gitlabrunner.plugin.Executor.Reserve:input_type -> gitlabrunner.plugin.Empty
+	12, // 8: gitlabrunner.plugin.Executor.Unreserve:input_type -> gitlabrunner.plugin.UnreserveRequest
+	1,  // 9: gitlabrunner.plugin.Executor.SchemaSpec:output_type -> gitlabrunner.plugin.SchemaSpecResponse
+	0,  // 10: gitlabrunner.plugin.Executor.Init:output_type -> gitlabrunner.plugin.Empty
+	4,  // 11: gitlabrunner.plugin.Executor.Discover:output_type -> gitlabrunner.plugin.DiscoverResponse
+	6,  // 12: gitlabrunner.plugin.Executor.WorkloadOptions:output_type -> gitlabrunner.plugin.WorkloadOptionsResponse
+	8,  // 13: gitlabrunner.plugin.Executor.Create:output_type -> gitlabrunner.plugin.CreateResponse
+	0,  // 14: gitlabrunner.plugin.Executor.Delete:output_type -> gitlabrunner.plugin.Empty
+	10, // 15: gitlabrunner.plugin.Executor.Connect:output_type -> gitlabrunner.plugin.ConnectMessage
+	11, // 16: gitlabrunner.plugin.Executor.Reserve:output_type -> gitlabrunner.plugin.ReserveResponse
+	0,  // 17: gitlabrunner.plugin.Executor.Unreserve:output_type -> gitlabrunner.plugin.Empty
 	9,  // [9:18] is the sub-list for method output_type
 	0,  // [0:9] is the sub-list for method input_type
 	0,  // [0:0] is the sub-list for extension type_name
