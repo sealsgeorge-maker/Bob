@@ -307,6 +307,7 @@ type DockerConfig struct {
 	ExtraHosts                 []string            `toml:"extra_hosts,omitempty" json:"extra_hosts,omitempty" long:"extra-hosts" env:"DOCKER_EXTRA_HOSTS" description:"Add a custom host-to-IP mapping"`
 	VolumesFrom                []string            `toml:"volumes_from,omitempty" json:"volumes_from,omitempty" long:"volumes-from" env:"DOCKER_VOLUMES_FROM" description:"A list of volumes to inherit from another container"`
 	NetworkMode                string              `toml:"network_mode,omitempty" json:"network_mode" long:"network-mode" env:"DOCKER_NETWORK_MODE" description:"Add container to a custom network"`
+	PidMode                    string              `toml:"pid_mode,omitempty" json:"pid_mode" long:"pid-mode" env:"DOCKER_PID_MODE" description:"Run the container in a specific PID space"`
 	IpcMode                    string              `toml:"ipcmode,omitempty" json:"ipcmode" long:"ipcmode" env:"DOCKER_IPC_MODE" description:"Select IPC mode for container"`
 	MacAddress                 string              `toml:"mac_address,omitempty" json:"mac_address" long:"mac-address" env:"DOCKER_MAC_ADDRESS" description:"Container MAC address (e.g., 92:d0:c6:0a:29:33)"`
 	Links                      []string            `toml:"links,omitempty" json:"links,omitempty" long:"links" env:"DOCKER_LINKS" description:"Add link to another container"`
@@ -488,6 +489,8 @@ type DockerMachine struct {
 	MachineOptions  []string `long:"machine-options" json:",omitempty" env:"MACHINE_OPTIONS" description:"Additional machine creation options"`
 
 	MachineOptionsWithName []string `long:"machine-options-with-name" json:",omitempty" env:"MACHINE_OPTIONS_WITH_NAME" description:"Template for additional options that may reference the machine name (need to include %s)"`
+
+	MaxRemovalAttempts int `toml:"MaxRemovalAttempts,omitzero" long:"max-removal-attempts" env:"MACHINE_MAX_REMOVAL_ATTEMPTS" description:"Maximum attempts at removing a machine before giving up (defaults to 30)"`
 
 	OffPeakPeriods   []string `toml:"OffPeakPeriods,omitempty" json:",omitempty" description:"Time periods when the scheduler is in the OffPeak mode. DEPRECATED"`              // DEPRECATED
 	OffPeakTimezone  string   `toml:"OffPeakTimezone,omitempty" description:"Timezone for the OffPeak periods (defaults to Local). DEPRECATED"`                                 // DEPRECATED
@@ -779,6 +782,8 @@ type KubernetesAutoscalerConfig struct {
 	PausePodPriorityClassName string `toml:"pause_pod_priority_class_name,omitempty" json:"pause_pod_priority_class_name,omitempty" description:"Priority class for pause pods. Should be lower priority than job pods to enable preemption."`
 	// Policy defines the scaling policies for pause pods.
 	Policy []AutoscalerPolicyConfig `toml:"policy,omitempty" json:"policy,omitempty" description:"Scaling policies for pause pods"`
+
+	PausePodImagePullSecrets []string `toml:"pause_pod_image_pull_secrets,omitempty" json:"pause_pod_image_pull_secrets,omitempty" long:"pause-pod-image-pull-secrets" env:"KUBERNETES_AUTOSCALER_PAUSE_POD_IMAGE_PULL_SECRETS" description:"A list of image pull secrets for pause pod images"`
 }
 
 type RequestRetryLimit int
@@ -1338,6 +1343,8 @@ type PodAffinityTerm struct {
 	Namespaces        []string       `toml:"namespaces,omitempty" json:"namespaces,omitempty"`
 	TopologyKey       string         `toml:"topology_key,omitempty" json:"topology_key"`
 	NamespaceSelector *LabelSelector `toml:"namespace_selector,omitempty" json:"namespace_selector,omitempty"`
+	MatchLabelKeys    []string       `toml:"match_label_keys,omitempty" json:"match_label_keys,omitempty"`
+	MismatchLabelKeys []string       `toml:"mismatch_label_keys,omitempty" json:"mismatch_label_keys,omitempty"`
 }
 
 type LabelSelector struct {
@@ -1427,6 +1434,7 @@ type RunnerSettings struct {
 	PostBuildScript string `toml:"post_build_script,omitempty" json:"post_build_script" long:"post-build-script" env:"RUNNER_POST_BUILD_SCRIPT" description:"Runner-specific command script executed just after build executes"`
 
 	PrepareTimeout     *time.Duration `toml:"prepare_timeout,omitempty" json:"prepare_timeout,omitempty" long:"prepare-timeout" env:"RUNNER_PREPARE_TIMEOUT" description:"Timeout for the prepare stage of a job. Accepts duration strings like \"30s\" and \"1h30m\". If unset, zero, or greater than the job timeout, defaults to the job timeout."`
+	GetSourcesTimeout  *time.Duration `toml:"get_sources_timeout,omitempty" json:"get_sources_timeout,omitempty" long:"get-sources-timeout" env:"RUNNER_GET_SOURCES_TIMEOUT" description:"Timeout for the get_sources stage of a job. Accepts duration strings like \"30s\" and \"1h30m\". If unset, zero, or greater than the job timeout, defaults to the job timeout."`
 	DebugTraceDisabled bool           `toml:"debug_trace_disabled,omitempty" json:"debug_trace_disabled" long:"debug-trace-disabled" env:"RUNNER_DEBUG_TRACE_DISABLED" description:"When set to true Runner will disable the possibility of using the CI_DEBUG_TRACE feature"`
 
 	SafeDirectoryCheckout *bool `toml:"safe_directory_checkout,omitempty" json:"safe_directory_checkout,omitempty" long:"safe-directory-checkout" env:"RUNNER_SAFE_DIRECTORY_CHECKOUT" description:"When set to true, Git global configuration will get a safe.directory directive pointing the job's working directory'"`
@@ -1536,11 +1544,61 @@ type Experimental struct {
 }
 
 type UsageLogger struct {
-	Enabled        bool              `toml:"enabled" json:"enabled"`
+	Enabled   bool            `toml:"enabled" json:"enabled"`
+	Writers   []string        `toml:"writers,omitempty" json:"writers,omitempty"` // logrotate, snowplow_billing
+	Logrotate LogrotateConfig `toml:"logrotate,omitempty" json:"logrotate,omitempty"`
+	Snowplow  SnowplowConfig  `toml:"snowplow_billing,omitempty" json:"snowplow_billing,omitempty"`
+
+	// Deprecated: Use Logrotate.LogDir instead
+	LogDir string `toml:"log_dir,omitempty" json:"log_dir,omitempty"`
+	// Deprecated: Use Logrotate.MaxBackupFiles instead
+	MaxBackupFiles *int64 `toml:"max_backup_files,omitempty" json:"max_backup_files,omitempty"`
+	// Deprecated: Use Logrotate.MaxRotationAge instead
+	MaxRotationAge *time.Duration `toml:"max_rotation_age,omitempty" json:"max_rotation_age,omitempty"`
+	// Deprecated: Use Logrotate.Labels instead
+	Labels map[string]string `toml:"labels,omitempty" json:"labels,omitempty"`
+}
+
+// GetWriters returns the list of configured writers.
+// Defaults to ["logrotate"] when none are specified.
+func (ul UsageLogger) GetWriters() []string {
+	if len(ul.Writers) > 0 {
+		return ul.Writers
+	}
+	return []string{"logrotate"}
+}
+
+type LogrotateConfig struct {
 	LogDir         string            `toml:"log_dir,omitempty" json:"log_dir,omitempty"`
 	MaxBackupFiles *int64            `toml:"max_backup_files,omitempty" json:"max_backup_files,omitempty"`
 	MaxRotationAge *time.Duration    `toml:"max_rotation_age,omitempty" json:"max_rotation_age,omitempty"`
 	Labels         map[string]string `toml:"labels,omitempty" json:"labels,omitempty"`
+}
+
+type SnowplowConfig struct {
+	CollectorURI   string            `toml:"collector_uri,omitempty" json:"collector_uri,omitempty"`
+	AppID          string            `toml:"app_id,omitempty" json:"app_id,omitempty"`
+	Category       string            `toml:"category,omitempty" json:"category,omitempty"`
+	Realm          string            `toml:"realm,omitempty" json:"realm,omitempty"`                     // SaaS, Dedicated, or SM
+	DeploymentType string            `toml:"deployment_type,omitempty" json:"deployment_type,omitempty"` // dedicated, .com, or self-managed
+	Metadata       map[string]string `toml:"metadata,omitempty" json:"metadata,omitempty"`
+	EnableOIDC     bool              `toml:"enable_oidc,omitempty" json:"enable_oidc,omitempty"`
+
+	BatchDeliveryDurationBuckets []float64 `toml:"batch_delivery_duration_buckets,omitempty" json:"batch_delivery_duration_buckets,omitempty"`
+
+	// SkipOIDCIfUnsupportedCloud allows the emitter to run even when not
+	// on a supported cloud provider (AWS/GCP). The OIDC token source will
+	// silently skip auth header injection instead of failing.
+	SkipOIDCIfUnsupportedCloud *bool `toml:"skip_oidc_if_unsupported_cloud,omitempty" json:"skip_oidc_if_unsupported_cloud,omitempty"`
+
+	// SkipRunnerSystemFailure controls whether jobs that failed due to a
+	// runner system failure are emitted to the billing platform.
+	//
+	// Defaults to true: runner_system_failure jobs are not billable, so the
+	// runner filters them out before sending. Once the billing platform
+	// implements equivalent filtering this can be set to false to forward
+	// every job and let the consumer decide.
+	SkipRunnerSystemFailure *bool `toml:"skip_runner_system_failure,omitempty" json:"skip_runner_system_failure,omitempty"`
 }
 
 type ConfigSaver interface {
@@ -1999,6 +2057,8 @@ func (c *PodAffinityTerm) GetPodAffinityTerm() api.PodAffinityTerm {
 		Namespaces:        c.Namespaces,
 		TopologyKey:       c.TopologyKey,
 		NamespaceSelector: c.GetNamespaceSelector(),
+		MatchLabelKeys:    c.MatchLabelKeys,
+		MismatchLabelKeys: c.MismatchLabelKeys,
 	}
 }
 
@@ -2232,6 +2292,12 @@ func (c *RunnerCredentials) GetToken() string {
 
 func (c *RunnerCredentials) ShortDescription() string {
 	return helpers.ShortenToken(c.Token)
+}
+
+// HasToken reports whether the runner has a usable token, i.e. one that is not
+// empty or whitespace-only.
+func (c *RunnerCredentials) HasToken() bool {
+	return strings.TrimSpace(c.Token) != ""
 }
 
 func (c *RunnerCredentials) UniqueID() string {

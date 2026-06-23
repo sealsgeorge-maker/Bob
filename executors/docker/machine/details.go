@@ -21,6 +21,20 @@ type machineDetails struct {
 	RetryCount int
 	LastSeen   time.Time
 
+	// targets caches target_* metric labels for this machine. Populated
+	// from docker-machine config.json via targetLabelsFromInspect in
+	// ensureDetails (on first observation) and overwritten in
+	// createWithGrowthCapacity (post-Create, to catch driver-side
+	// mutations like regional MIG's zone discovery).
+	targets targetLabels `yaml:"-"`
+
+	// maxRemovalAttempts copies config.Machine.MaxRemovalAttempts at create
+	// time so finalizeRemoval doesn't need the runner config plumbed in.
+	// Zero means the field wasn't set (e.g. machine recovered from on-disk
+	// state across a runner-manager restart); finalizeRemoval falls back to
+	// defaultMaxRemovalAttempts in that case.
+	maxRemovalAttempts int `yaml:"-"`
+
 	lock sync.Mutex
 }
 

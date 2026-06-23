@@ -18,7 +18,6 @@ import (
 	"time"
 	"unicode"
 
-	"github.com/jpillora/backoff"
 	"github.com/sirupsen/logrus"
 
 	"gitlab.com/gitlab-org/gitlab-runner/common/buildlogger"
@@ -26,6 +25,7 @@ import (
 	"gitlab.com/gitlab-org/gitlab-runner/helpers"
 	"gitlab.com/gitlab-org/gitlab-runner/helpers/dns"
 	"gitlab.com/gitlab-org/gitlab-runner/helpers/featureflags"
+	"gitlab.com/gitlab-org/gitlab-runner/helpers/retry"
 	"gitlab.com/gitlab-org/gitlab-runner/helpers/tls"
 	url_helpers "gitlab.com/gitlab-org/gitlab-runner/helpers/url"
 	"gitlab.com/gitlab-org/gitlab-runner/referees"
@@ -130,9 +130,10 @@ var staticBuildStages = []BuildStage{
 }
 
 var (
-	ErrJobCanceled       = errors.New("canceled")
-	ErrJobScriptTimeout  = errors.New("script timeout")
-	ErrJobPrepareTimeout = errors.New("prepare timeout")
+	ErrJobCanceled          = errors.New("canceled")
+	ErrJobScriptTimeout     = errors.New("script timeout")
+	ErrJobPrepareTimeout    = errors.New("prepare timeout")
+	ErrJobGetSourcesTimeout = errors.New("get sources timeout")
 )
 
 const (
@@ -872,8 +873,8 @@ func (b *Build) executeScript(ctx, prepareCtx context.Context, trace JobTrace, e
 func (b *Build) executePrepareScripts(ctx, prepareCtx context.Context, executor Executor) (error, bool) {
 	err := b.executeStage(prepareCtx, BuildStagePrepare, executor)
 	if err != nil {
-		if !errors.Is(ctx.Err(), context.DeadlineExceeded) && errors.Is(prepareCtx.Err(), context.DeadlineExceeded) {
-			return &BuildError{Inner: ErrJobPrepareTimeout, FailureReason: JobExecutionTimeout}, false
+		if cause := context.Cause(prepareCtx); errors.Is(cause, ErrJobPrepareTimeout) {
+			return &BuildError{Inner: cause, FailureReason: JobExecutionTimeout}, false
 		}
 		return fmt.Errorf(
 			"prepare environment: %w. "+
@@ -882,16 +883,27 @@ func (b *Build) executePrepareScripts(ctx, prepareCtx context.Context, executor 
 		), false
 	}
 
-	err = b.attemptExecuteStage(ctx, BuildStageGetSources, executor, b.GetGetSourcesAttempts(), func(attempt int) error {
+	getSourcesTimeout := b.GetGetSourcesTimeout()
+	getSourcesCause := fmt.Errorf("%w: exceeded timeout of %s", ErrJobGetSourcesTimeout, getSourcesTimeout)
+	getSourcesCtx, getSourcesCancel := context.WithTimeoutCause(ctx, getSourcesTimeout, getSourcesCause)
+	defer getSourcesCancel()
+
+	err = b.attemptExecuteStage(getSourcesCtx, BuildStageGetSources, executor, b.GetGetSourcesAttempts(), func(attempt int) error {
 		if attempt == 1 {
 			// If GetSources fails we delete all tracked and untracked files. This is
 			// because Git's submodule support has various bugs that cause fetches to
 			// fail if submodules have changed.
-			return b.executeStage(ctx, BuildStageClearWorktree, executor)
+			return b.executeStage(getSourcesCtx, BuildStageClearWorktree, executor)
 		}
 
 		return nil
 	})
+	if err != nil {
+		if cause := context.Cause(getSourcesCtx); errors.Is(cause, ErrJobGetSourcesTimeout) {
+			return &BuildError{Inner: cause, FailureReason: JobExecutionTimeout}, false
+		}
+		// Non-timeout error: let it propagate via the final return so cleanup stages can run.
+	}
 
 	if err == nil {
 		err = b.attemptExecuteStage(ctx, BuildStageRestoreCache, executor, b.GetRestoreCacheAttempts(), nil)
@@ -1052,6 +1064,8 @@ func (b *Build) executeUploadReferees(ctx context.Context, startTime, endTime ti
 	}
 }
 
+func noOpRetryCallback(_ int) error { return nil }
+
 func (b *Build) attemptExecuteStage(
 	ctx context.Context,
 	buildStage BuildStage,
@@ -1059,41 +1073,43 @@ func (b *Build) attemptExecuteStage(
 	attempts int,
 	retryCallback func(attempt int) error,
 ) error {
-	if attempts < 1 || attempts > 10 {
-		return fmt.Errorf("number of attempts out of the range [1, 10] for stage: %s", buildStage)
+	attempts = max(1, min(10, attempts))
+	b.logger.Debugln("Will attempt to execute stage", buildStage, "up to", attempts, "times")
+
+	if retryCallback == nil {
+		retryCallback = noOpRetryCallback
 	}
 
-	retry := backoff.Backoff{
-		Min:    5 * time.Second,
-		Max:    5 * time.Minute,
-		Jitter: true,
-		Factor: 1.5,
+	retryRunner := retry.New().WithMaxTries(attempts).WithBuildLog(&b.logger)
+
+	if b.IsFeatureFlagOn(featureflags.UseExponentialBackoffStageRetry) {
+		backoffConfig := b.getStageRetryBackoffConfig()
+		retryRunner = retryRunner.WithBackoff(backoffConfig.Min, backoffConfig.Max)
 	}
 
-	var err error
-	for attempt := range attempts {
-		if retryCallback != nil {
-			if err = retryCallback(attempt); err != nil {
-				continue
-			}
+	attempt := 0
+
+	return retry.NewNoValue(retryRunner, func() error {
+		defer func() { attempt++ }()
+
+		if err := retryCallback(attempt); err != nil {
+			return err
 		}
 
-		if err = b.executeStage(ctx, buildStage, executor); err == nil {
-			return nil
-		}
+		return b.executeStage(ctx, buildStage, executor)
+	}).Run()
+}
 
-		if attempt == attempts-1 {
-			break
-		}
+type stageRetryBackoffConfig struct {
+	Min time.Duration
+	Max time.Duration
+}
 
-		if b.IsFeatureFlagOn(featureflags.UseExponentialBackoffStageRetry) {
-			duration := retry.Duration()
-			b.logger.Infoln(fmt.Sprintf("Retrying in %v", duration))
-			time.Sleep(duration)
-		}
+func (b *Build) getStageRetryBackoffConfig() stageRetryBackoffConfig {
+	return stageRetryBackoffConfig{
+		Min: DefaultStageRetryBackoffMin,
+		Max: DefaultStageRetryBackoffMax,
 	}
-
-	return err
 }
 
 func (b *Build) warnTimeoutExceeded(ctx context.Context, subject string) {
@@ -1138,6 +1154,32 @@ func (b *Build) GetPrepareTimeout() time.Duration {
 	}
 
 	return prepareTimeout
+}
+
+// GetGetSourcesTimeout returns the timeout for the get_sources stage.
+// If get_sources_timeout is not set or invalid, it defaults to the build timeout.
+func (b *Build) GetGetSourcesTimeout() time.Duration {
+	buildTimeout := b.GetBuildTimeout()
+
+	if b.Runner == nil || b.Runner.GetSourcesTimeout == nil {
+		return buildTimeout
+	}
+
+	getSourcesTimeout := *b.Runner.GetSourcesTimeout
+
+	if getSourcesTimeout <= 0 {
+		b.Log().Warningf("get_sources_timeout (%s) must be greater than 0; using job timeout (%s)",
+			getSourcesTimeout, buildTimeout)
+		return buildTimeout
+	}
+
+	if getSourcesTimeout > buildTimeout {
+		b.Log().Warningf("get_sources_timeout (%s) exceeds job timeout (%s); using job timeout",
+			getSourcesTimeout, buildTimeout)
+		return buildTimeout
+	}
+
+	return getSourcesTimeout
 }
 
 func (b *Build) handleError(err error) error {
@@ -1209,7 +1251,7 @@ func (b *Build) run(ctx, prepareCtx context.Context, trace JobTrace, executor Ex
 	case signal := <-b.SystemInterrupt:
 		err = &BuildError{
 			Inner:         fmt.Errorf("aborted: %v", signal),
-			FailureReason: RunnerSystemFailure,
+			FailureReason: RunnerInterrupted,
 		}
 		b.setCurrentState(BuildRunRuntimeTerminated)
 
@@ -1478,7 +1520,6 @@ func (b *Build) Run(globalConfig *Config, trace JobTrace) (err error) {
 		return &BuildError{FailureReason: ConfigurationError, Inner: err}
 	}
 
-	b.logUsedImages()
 	b.printRunningWithHeader(trace)
 
 	err = b.resolveSecrets(trace)
@@ -1487,6 +1528,7 @@ func (b *Build) Run(globalConfig *Config, trace JobTrace) (err error) {
 	}
 
 	b.expandContainerOptions()
+	b.logUsedImages()
 
 	b.logger = b.getNewLogger(trace, b.Log(), false)
 	defer b.logger.Close()
@@ -1498,7 +1540,9 @@ func (b *Build) Run(globalConfig *Config, trace JobTrace) (err error) {
 
 	b.printSettingErrors()
 
-	prepareCtx, prepareCancel := context.WithTimeout(ctx, b.GetPrepareTimeout())
+	prepareTimeout := b.GetPrepareTimeout()
+	prepareCause := fmt.Errorf("%w: exceeded timeout of %s", ErrJobPrepareTimeout, prepareTimeout)
+	prepareCtx, prepareCancel := context.WithTimeoutCause(ctx, prepareTimeout, prepareCause)
 	defer prepareCancel()
 
 	options := b.createExecutorPrepareOptions(prepareCtx, globalConfig)
@@ -1514,8 +1558,8 @@ func (b *Build) Run(globalConfig *Config, trace JobTrace) (err error) {
 
 	executor, err := b.executeBuildSection(options, provider)
 	if err != nil {
-		if !errors.Is(ctx.Err(), context.DeadlineExceeded) && errors.Is(prepareCtx.Err(), context.DeadlineExceeded) {
-			return &BuildError{Inner: ErrJobPrepareTimeout, FailureReason: JobExecutionTimeout}
+		if cause := context.Cause(prepareCtx); errors.Is(cause, ErrJobPrepareTimeout) {
+			return &BuildError{Inner: cause, FailureReason: JobExecutionTimeout}
 		}
 		return err
 	}
@@ -1540,8 +1584,9 @@ func (b *Build) Run(globalConfig *Config, trace JobTrace) (err error) {
 			// environment they expected to resume from.
 			err = &BuildError{Inner: suspErr, FailureReason: RunnerSystemFailure}
 		}
-		// TODO: persist envKey as an artifact.
-		_ = envKey
+		if envKey != "" {
+			trace.SetEnvironmentKey(envKey)
+		}
 	}
 	executor.Finish(err)
 
@@ -1631,6 +1676,29 @@ func (b *Build) resolveSecrets(trace JobTrace) error {
 
 	b.Secrets.ExpandVariables(b.GetAllVariables())
 
+	return b.attemptResolveSecrets(trace, b.GetSecretsRetrievalAttempts())
+}
+
+func (b *Build) GetSecretsRetrievalAttempts() int {
+	return b.Settings().SecretsRetrievalAttempts
+}
+
+func (b *Build) attemptResolveSecrets(trace JobTrace, attempts int) error {
+	retryRunner := retry.New().WithMaxTries(attempts)
+
+	if b.IsFeatureFlagOn(featureflags.UseExponentialBackoffStageRetry) {
+		backoffConfig := b.getStageRetryBackoffConfig()
+		retryRunner = retryRunner.
+			WithBackoff(backoffConfig.Min, backoffConfig.Max).
+			WithBuildLog(&b.logger)
+	}
+
+	return retry.NewNoValue(retryRunner, func() error {
+		return b.executeResolveSecretsStage(trace)
+	}).Run()
+}
+
+func (b *Build) executeResolveSecretsStage(trace JobTrace) error {
 	b.OnBuildStageStartFn.Call(BuildStageResolveSecrets)
 	defer b.OnBuildStageEndFn.Call(BuildStageResolveSecrets)
 

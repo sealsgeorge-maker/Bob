@@ -99,6 +99,8 @@ type testMachine struct {
 	Removed chan bool
 	Stopped chan bool
 
+	forceRemoveCalls int
+
 	mutex sync.Mutex
 }
 
@@ -157,6 +159,9 @@ func (m *testMachine) Remove(ctx context.Context, name string) error {
 }
 
 func (m *testMachine) ForceRemove(ctx context.Context, name string) error {
+	m.mutex.Lock()
+	m.forceRemoveCalls++
+	m.mutex.Unlock()
 	return m.Remove(ctx, name)
 }
 
@@ -188,6 +193,13 @@ func (m *testMachine) Credentials(ctx context.Context, name string) (dc docker.C
 		err = errors.New("failed to connect")
 	}
 	return
+}
+
+// Inspect returns an empty MachineInfo by default. Tests that need to
+// exercise the target-label discovery path should swap in a mock that
+// returns a populated MachineInfo.
+func (m *testMachine) Inspect(name string) (docker.MachineInfo, error) {
+	return docker.MachineInfo{}, nil
 }
 
 func countIdleMachines(p *machineProvider) (count int) {
@@ -258,6 +270,18 @@ func testMachineProvider(machine ...string) (*machineProvider, *testMachine) {
 	p := newMachineProvider(docker_executor.NewProvider())
 	p.machine = t
 	return p, t
+}
+
+// newMockMachine wraps docker.NewMockMachine with a default Inspect
+// expectation pre-registered so individual tests don't have to know about
+// the post-Create Inspect call in createWithGrowthCapacity. Tests that
+// care about the Inspect return value can layer their own expectation on
+// top with a more specific matcher.
+func newMockMachine(t *testing.T) *docker.MockMachine {
+	t.Helper()
+	m := docker.NewMockMachine(t)
+	m.On("Inspect", mock.Anything).Return(docker.MachineInfo{}, nil).Maybe()
+	return m
 }
 
 func TestMachineDetails(t *testing.T) {
@@ -364,7 +388,7 @@ func TestMachineReuse(t *testing.T) {
 
 	p := newMachineProvider(docker_executor.NewProvider())
 
-	machineMock := docker.NewMockMachine(t)
+	machineMock := newMockMachine(t)
 	p.machine = machineMock
 
 	var blockCreatingMachineWg sync.WaitGroup
@@ -422,7 +446,7 @@ func TestMachineReuseWithContention(t *testing.T) {
 
 	p := newMachineProvider(docker_executor.NewProvider())
 
-	machineMock := docker.NewMockMachine(t)
+	machineMock := newMockMachine(t)
 	p.machine = machineMock
 
 	var listLock sync.Mutex
@@ -509,7 +533,7 @@ func TestMachineAcquireGrowthCapacity(t *testing.T) {
 
 	for tn, tt := range tests {
 		t.Run(tn, func(t *testing.T) {
-			machineMock := docker.NewMockMachine(t)
+			machineMock := newMockMachine(t)
 			p.machine = machineMock
 
 			var wg sync.WaitGroup
@@ -808,7 +832,7 @@ func TestMachineOptionsWithName(t *testing.T) {
 	provisionRetryInterval = 0
 
 	p := newMachineProvider(docker_executor.NewProvider())
-	machineMock := docker.NewMockMachine(t)
+	machineMock := newMockMachine(t)
 	p.machine = machineMock
 
 	config := &common.RunnerConfig{
@@ -849,7 +873,7 @@ func TestMachineOptionsWithNameEmpty(t *testing.T) {
 	provisionRetryInterval = 0
 
 	p := newMachineProvider(docker_executor.NewProvider())
-	machineMock := docker.NewMockMachine(t)
+	machineMock := newMockMachine(t)
 	p.machine = machineMock
 
 	config := &common.RunnerConfig{
@@ -878,4 +902,42 @@ func TestMachineOptionsWithNameEmpty(t *testing.T) {
 
 	expectedOpts := []string{"--option1=value1"}
 	assert.Equal(t, expectedOpts, capturedOpts)
+}
+
+func TestFinalizeRemoval_StopsAfterMaxAttempts(t *testing.T) {
+	origInterval := removeRetryInterval
+	removeRetryInterval = time.Millisecond
+	defer func() {
+		removeRetryInterval = origInterval
+	}()
+
+	p, tm := testMachineProvider("remove-fail")
+	const name = "remove-fail"
+
+	p.lock.Lock()
+	p.details = map[string]*machineDetails{
+		name: {Name: name, State: machineStateRemoving, maxRemovalAttempts: 3},
+	}
+	p.lock.Unlock()
+
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		p.finalizeRemoval(p.details[name])
+	}()
+
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("finalizeRemoval did not return within the bound")
+	}
+
+	p.lock.Lock()
+	_, stillPresent := p.details[name]
+	p.lock.Unlock()
+	assert.False(t, stillPresent, "local state must be cleared on give-up so the IdleCount slot is freed")
+
+	tm.mutex.Lock()
+	defer tm.mutex.Unlock()
+	assert.Equal(t, 1, tm.forceRemoveCalls, "ForceRemove must run once on give-up to purge the local store JSON")
 }
