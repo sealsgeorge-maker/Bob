@@ -109,6 +109,9 @@ func (mr *RunCommand) bootVerifyOneRunner(ctx context.Context, runner *common.Ru
 
 func acquireWithRetry(ctx context.Context, provider common.ExecutorProvider, runner *common.RunnerConfig) (common.ExecutorData, error) {
 	backoff := time.Second
+	timer := time.NewTimer(backoff)
+	defer timer.Stop()
+
 	var lastErr error
 	for {
 		data, err := provider.Acquire(runner)
@@ -119,11 +122,12 @@ func acquireWithRetry(ctx context.Context, provider common.ExecutorProvider, run
 		select {
 		case <-ctx.Done():
 			return nil, fmt.Errorf("ctx expired: %w", errors.Join(ctx.Err(), lastErr))
-		case <-time.After(backoff):
+		case <-timer.C:
 		}
 		if backoff < 10*time.Second {
 			backoff += time.Second
 		}
+		timer.Reset(backoff)
 	}
 }
 
