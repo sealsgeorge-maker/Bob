@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/prometheus/client_golang/prometheus/testutil"
 	"github.com/sirupsen/logrus"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
@@ -24,6 +25,7 @@ import (
 	"gitlab.com/gitlab-org/gitlab-runner/common/spec"
 	"gitlab.com/gitlab-org/gitlab-runner/executors"
 	helper_test "gitlab.com/gitlab-org/gitlab-runner/helpers/test"
+	"gitlab.com/gitlab-org/gitlab-runner/helpers/usage_log"
 	"gitlab.com/gitlab-org/gitlab-runner/log/test"
 )
 
@@ -128,6 +130,175 @@ func TestProcessRunner_BuildLimit(t *testing.T) {
 	}
 
 	assert.Equal(t, 1, limitMetCount)
+}
+
+func TestFeedRunner_EmptyToken(t *testing.T) {
+	tests := map[string]struct {
+		token string
+	}{
+		"empty string":     {token: ""},
+		"single space":     {token: " "},
+		"multiple spaces":  {token: "   "},
+		"tab character":    {token: "\t"},
+		"newline":          {token: "\n"},
+		"mixed whitespace": {token: " \t\n "},
+	}
+
+	for name, tc := range tests {
+		t.Run(name, func(t *testing.T) {
+			hook, cleanup := test.NewHook()
+			defer cleanup()
+
+			origLevel := logrus.GetLevel()
+			origOut := logrus.StandardLogger().Out
+			logrus.SetLevel(logrus.WarnLevel)
+			logrus.SetOutput(io.Discard)
+			t.Cleanup(func() {
+				logrus.SetLevel(origLevel)
+				logrus.SetOutput(origOut)
+			})
+
+			cfg := common.RunnerConfig{
+				Name: "empty-token-runner",
+				RunnerCredentials: common.RunnerCredentials{
+					URL:   "https://gitlab.example.com/",
+					Token: tc.token,
+				},
+				RunnerSettings: common.RunnerSettings{
+					Executor: "shell",
+				},
+			}
+
+			cmd := RunCommand{
+				healthHelper: newHealthHelper(),
+				buildsHelper: newBuildsHelper(),
+				configfile: configfile.New("", configfile.WithExistingConfig(
+					&common.Config{},
+				)),
+			}
+			cmd.setupInternalMetrics()
+
+			// Use a buffered channel; feedRunner must not send to it when the token is invalid.
+			runners := make(chan *common.RunnerConfig, 1)
+
+			cmd.feedRunner(&cfg, runners)
+
+			// The runner must not have been sent to the channel.
+			assert.Empty(t, runners)
+
+			// feedRunner must be silent — the warning is emitted once per config load,
+			// not on every feed cycle.
+			assert.Empty(t, hook.AllEntries(), "feedRunner must not log anything for an empty-token runner")
+
+			// The runner must be counted as a feed failure.
+			assert.EqualValues(t, 1, testutil.ToFloat64(
+				cmd.runnerWorkersFeedFailures.WithLabelValues(cfg.ShortDescription(), cfg.Name, cfg.GetSystemID())),
+				"feedRunner must increment runnerWorkersFeedFailures for an empty-token runner")
+		})
+	}
+}
+
+func TestReloadConfig_EmptyTokenWarning(t *testing.T) {
+	tests := map[string]struct {
+		toml  string // config.toml content
+		wantN int    // expected number of empty-token warnings
+	}{
+		"no runners": {
+			toml:  `concurrent = 1` + "\n",
+			wantN: 0,
+		},
+		"one valid runner": {
+			toml: `concurrent = 1
+[[runners]]
+  name = "valid"
+  url = "https://gitlab.example.com/"
+  token = "abc123"
+  executor = "shell"
+`,
+			wantN: 0,
+		},
+		"one empty-token runner": {
+			toml: `concurrent = 1
+[[runners]]
+  name = "bad"
+  url = "https://gitlab.example.com/"
+  token = ""
+  executor = "shell"
+`,
+			wantN: 1,
+		},
+		"two empty-token runners": {
+			toml: `concurrent = 1
+[[runners]]
+  name = "bad1"
+  url = "https://gitlab.example.com/"
+  token = ""
+  executor = "shell"
+[[runners]]
+  name = "bad2"
+  url = "https://gitlab.example.com/"
+  token = "   "
+  executor = "shell"
+`,
+			wantN: 2,
+		},
+		"mixed valid and invalid runners": {
+			toml: `concurrent = 1
+[[runners]]
+  name = "good"
+  url = "https://gitlab.example.com/"
+  token = "tok"
+  executor = "shell"
+[[runners]]
+  name = "bad"
+  url = "https://gitlab.example.com/"
+  token = ""
+  executor = "shell"
+`,
+			wantN: 1,
+		},
+	}
+
+	for name, tc := range tests {
+		t.Run(name, func(t *testing.T) {
+			hook, cleanup := test.NewHook()
+			defer cleanup()
+
+			origLevel := logrus.GetLevel()
+			origOut := logrus.StandardLogger().Out
+			logrus.SetLevel(logrus.WarnLevel)
+			logrus.SetOutput(io.Discard)
+			t.Cleanup(func() {
+				logrus.SetLevel(origLevel)
+				logrus.SetOutput(origOut)
+			})
+
+			// Write the config to a temp file so configfile.Load() can read it.
+			cfgPath := filepath.Join(t.TempDir(), "config.toml")
+			require.NoError(t, os.WriteFile(cfgPath, []byte(tc.toml), 0o600))
+
+			cf := configfile.New(cfgPath, configfile.WithSystemID(common.UnknownSystemID))
+
+			cmd := RunCommand{
+				healthHelper:   newHealthHelper(),
+				buildsHelper:   newBuildsHelper(),
+				configfile:     cf,
+				configReloaded: make(chan int, 1),
+			}
+
+			err := cmd.reloadConfig()
+			require.NoError(t, err)
+
+			var warnCount int
+			for _, entry := range hook.AllEntries() {
+				if strings.Contains(entry.Message, "token is empty or whitespace") {
+					warnCount++
+				}
+			}
+			assert.Equal(t, tc.wantN, warnCount,
+				"expected exactly %d empty-token warning(s), got %d", tc.wantN, warnCount)
+		})
+	}
 }
 
 func TestRunCommand_doJobRequest(t *testing.T) {
@@ -1471,7 +1642,10 @@ func TestRunCommand_requestJob_HandlesCancelRequested(t *testing.T) {
 	network := common.NewMockNetwork(t)
 	mockTrace := common.NewMockJobTrace(t)
 	mockTrace.On("SetFailuresCollector", mock.Anything).Return()
-	mockTrace.On("Finish").Return()
+	mockTrace.On("Fail",
+		common.ErrJobCanceled,
+		common.JobFailureData{Reason: common.JobCanceled},
+	).Return(nil)
 
 	// Mock RequestJob to return a job
 	network.On("RequestJob", mock.Anything, *runner, mock.Anything).Return(jobData, true)
@@ -1481,8 +1655,11 @@ func TestRunCommand_requestJob_HandlesCancelRequested(t *testing.T) {
 	network.On("UpdateJob", *runner, mock.AnythingOfType("*common.JobCredentials"), mock.AnythingOfType("common.UpdateJobInfo")).
 		Return(common.UpdateJobResult{State: common.UpdateSucceeded, CancelRequested: true})
 
+	configName := filepath.Join(t.TempDir(), "config-cancel")
 	cmd := &RunCommand{
-		network: network,
+		network:    network,
+		ConfigFile: configName,
+		configfile: configfile.New(configName),
 	}
 
 	trace, response, _, err := cmd.requestJob(runner, nil)
@@ -1558,4 +1735,137 @@ func TestRunCommand_requestJob_ReturnsNilWhenNoJob(t *testing.T) {
 	assert.Nil(t, err, "Should return nil error when no job available")
 
 	network.AssertExpectations(t)
+}
+
+func TestResolveSkipOIDCIfUnsupportedCloud(t *testing.T) {
+	trueVal, falseVal := true, false
+
+	tests := map[string]struct {
+		cfg      *bool
+		expected bool
+	}{
+		"unset defaults to skip":     {cfg: nil, expected: true},
+		"explicit true keeps skip":   {cfg: &trueVal, expected: true},
+		"explicit false is honoured": {cfg: &falseVal, expected: false},
+	}
+
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			assert.Equal(t, tt.expected, resolveSkipOIDCIfUnsupportedCloud(tt.cfg))
+		})
+	}
+}
+
+type mockUsageStorage struct{}
+
+func (m *mockUsageStorage) Store(_ usage_log.Record) error { return nil }
+func (m *mockUsageStorage) Close() error                   { return nil }
+
+func TestUsageLoggerStoreLoadNil(t *testing.T) {
+	mr := &RunCommand{}
+
+	// Load from empty value should return nil without panic.
+	assert.Nil(t, mr.loadUsageLogger())
+
+	// Store nil should not panic.
+	assert.NotPanics(t, func() {
+		mr.storeUsageLogger(nil)
+	})
+
+	// Load after storing nil should return nil.
+	assert.Nil(t, mr.loadUsageLogger())
+
+	// Store a real writer, then nil again (simulates reload/close).
+	mock := &mockUsageStorage{}
+	mr.storeUsageLogger(mock)
+	assert.Equal(t, mock, mr.loadUsageLogger())
+
+	assert.NotPanics(t, func() {
+		mr.storeUsageLogger(nil)
+	})
+	assert.Nil(t, mr.loadUsageLogger())
+}
+
+func TestRunCommand_requestJob_CancelRequestedReportsFinalState(t *testing.T) {
+	runner := &common.RunnerConfig{
+		RunnerCredentials: common.RunnerCredentials{
+			Token: "test-token",
+		},
+	}
+
+	jobData := &spec.Job{
+		ID:    123,
+		Token: "job-token",
+	}
+
+	network := common.NewMockNetwork(t)
+	mockTrace := common.NewMockJobTrace(t)
+	mockTrace.On("SetFailuresCollector", mock.Anything).Return()
+
+	// The crucial expectation: Fail must be called with JobCanceled, NOT Finish.
+	mockTrace.On("Fail",
+		common.ErrJobCanceled,
+		common.JobFailureData{Reason: common.JobCanceled},
+	).Return(nil).Once()
+
+	network.On("RequestJob", mock.Anything, *runner, mock.Anything).Return(jobData, true)
+	network.On("ProcessJob", *runner, mock.AnythingOfType("*common.JobCredentials")).Return(mockTrace, nil)
+	network.On("UpdateJob", *runner, mock.AnythingOfType("*common.JobCredentials"), mock.AnythingOfType("common.UpdateJobInfo")).
+		Return(common.UpdateJobResult{State: common.UpdateSucceeded, CancelRequested: true})
+
+	configName := filepath.Join(t.TempDir(), "config-cancel-final-state")
+	cmd := &RunCommand{
+		network:    network,
+		ConfigFile: configName,
+		configfile: configfile.New(configName),
+	}
+
+	trace, response, _, err := cmd.requestJob(runner, nil)
+
+	assert.Nil(t, trace, "Should return nil trace when cancel was requested")
+	assert.Nil(t, response, "Should return nil response when cancel was requested")
+	assert.Nil(t, err, "Should return nil error when cancel was requested")
+
+	network.AssertExpectations(t)
+	mockTrace.AssertExpectations(t)
+}
+
+func TestRunCommand_requestJob_UpdateAbortStillFinishesWithoutFinalState(t *testing.T) {
+	runner := &common.RunnerConfig{
+		RunnerCredentials: common.RunnerCredentials{
+			Token: "test-token",
+		},
+	}
+
+	jobData := &spec.Job{
+		ID:    123,
+		Token: "job-token",
+	}
+
+	network := common.NewMockNetwork(t)
+	mockTrace := common.NewMockJobTrace(t)
+	mockTrace.On("SetFailuresCollector", mock.Anything).Return()
+	// The crucial expectation: Finish is called, NOT Fail.
+	mockTrace.On("Finish").Return().Once()
+
+	network.On("RequestJob", mock.Anything, *runner, mock.Anything).Return(jobData, true)
+	network.On("ProcessJob", *runner, mock.AnythingOfType("*common.JobCredentials")).Return(mockTrace, nil)
+	network.On("UpdateJob", *runner, mock.AnythingOfType("*common.JobCredentials"), mock.AnythingOfType("common.UpdateJobInfo")).
+		Return(common.UpdateJobResult{State: common.UpdateAbort})
+
+	configName := filepath.Join(t.TempDir(), "config-update-abort")
+	cmd := &RunCommand{
+		network:    network,
+		ConfigFile: configName,
+		configfile: configfile.New(configName),
+	}
+
+	trace, response, _, err := cmd.requestJob(runner, nil)
+
+	assert.Nil(t, trace, "Should return nil trace when update is aborted")
+	assert.Nil(t, response, "Should return nil response when update is aborted")
+	assert.Nil(t, err, "Should return nil error when update is aborted")
+
+	network.AssertExpectations(t)
+	mockTrace.AssertExpectations(t)
 }

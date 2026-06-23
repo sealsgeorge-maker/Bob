@@ -13,6 +13,7 @@ import (
 	"strings"
 
 	"gitlab.com/gitlab-org/gitlab-runner/functions/concrete/run/env"
+	"gitlab.com/gitlab-org/gitlab-runner/functions/concrete/run/stages/internal/retry"
 )
 
 const (
@@ -75,6 +76,9 @@ type GetSources struct {
 	InsteadOfs       [][2]string `json:"instead_ofs,omitempty"`
 	CleanGitConfig   bool        `json:"clean_git_config,omitempty"`
 	UseProactiveAuth bool        `json:"use_proactive_auth,omitempty"`
+
+	// UseExponentialBackoffStageRetry gates exponential sleep between retry attempts; when false retries run back-to-back.
+	UseExponentialBackoffStageRetry bool `json:"use_exponential_backoff_stage_retry,omitempty"`
 }
 
 func (s GetSources) hasSubmodules() bool {
@@ -122,9 +126,13 @@ func (s GetSources) Run(ctx context.Context, e *env.Env) error {
 
 	s.cleanupGitState(e)
 
+	backoff := retry.NewBackoff()
 	var err error
 	for attempt := 1; attempt <= s.MaxAttempts; attempt++ {
 		if attempt > 1 {
+			if s.UseExponentialBackoffStageRetry {
+				retry.SleepWithNotice(e, backoff.Duration())
+			}
 			e.Warningf("Retrying git fetch (attempt %d/%d)...", attempt, s.MaxAttempts)
 			if s.ClearWorktreeOnRetry && attempt == 2 {
 				if clearErr := s.clearWorktree(ctx, e); clearErr != nil {
@@ -176,7 +184,7 @@ func (s GetSources) getSourcesOnce(ctx context.Context, e *env.Env, gitEnv map[s
 
 	remoteURL := s.remoteURLWithoutCreds()
 
-	if s.GitStrategy == gitStrategyClone && s.UseNativeClone && gitVersionAtLeast(ctx, gitMinVersionCloneWithRef) {
+	if s.GitStrategy == gitStrategyClone && s.UseNativeClone && gitVersionAtLeast(ctx, e, gitMinVersionCloneWithRef) {
 		if err := s.gitClone(ctx, e, templateDir, remoteURL, gitEnv); err != nil {
 			return err
 		}
@@ -690,7 +698,15 @@ func (s GetSources) configArgs() []string {
 		args = append(args, "-c", "http.userAgent="+s.UserAgent)
 	}
 	if s.UseProactiveAuth {
-		args = append(args, "-c", "http.proactiveAuth=basic")
+		// Scope proactive auth to the remote host so the config is not propagated
+		// (via GIT_CONFIG_PARAMETERS) to bundle URI downloads or other child HTTP
+		// requests to unrelated hosts. See
+		// https://gitlab.com/gitlab-org/gitlab-runner/-/work_items/39471.
+		arg := "http.proactiveAuth=basic"
+		if s.RemoteHost != "" {
+			arg = fmt.Sprintf("http.%s.proactiveAuth=basic", s.RemoteHost)
+		}
+		args = append(args, "-c", arg)
 	}
 	return args
 }
@@ -740,8 +756,8 @@ func deduplicateInsteadOfs(insteadOfs [][2]string) [][2]string {
 	return result
 }
 
-func gitVersionAtLeast(ctx context.Context, minVersion string) bool {
-	cmd := exec.CommandContext(ctx, "git", "--version")
+func gitVersionAtLeast(ctx context.Context, e *env.Env, minVersion string) bool {
+	cmd := exec.CommandContext(ctx, e.BundledGit(), "--version")
 	out, err := cmd.Output()
 	if err != nil {
 		return false

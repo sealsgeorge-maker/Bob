@@ -73,28 +73,42 @@ type Config struct {
 }
 
 func New(config Config, builtinCtx runner.BuiltinContext, options ...Option) (*Runner, error) {
+	jobVars := builtinCtx.GetJobVars()
 	stepEnv := builtinCtx.GetEnvs()
-	for key, value := range builtinCtx.GetJobVars() {
+	for key, value := range jobVars {
 		stepEnv[key] = value.GetStringValue()
 	}
 
 	stdout, stderr := builtinCtx.Pipe()
 
+	workDir := builtinCtx.WorkDir()
+	tmpDir := workDir + ".tmp"
+	stagingDir := config.ArchiverStagingDir
+	if stagingDir == "" {
+		stagingDir = tmpDir
+	}
+
 	e := &env.Env{
 		ID:                config.ID,
 		Token:             config.Token,
 		BaseURL:           config.BaseURL,
-		WorkingDir:        builtinCtx.WorkDir(),
+		WorkingDir:        workDir,
 		CacheDir:          config.CacheDir,
-		StagingDir:        config.ArchiverStagingDir,
+		TmpDir:            tmpDir,
+		StagingDir:        stagingDir,
 		Shell:             config.Shell,
 		Timeout:           config.Timeout,
 		LoginShell:        config.LoginShell,
 		GracefulExitDelay: builtinCtx.GracefulExitDelay(),
 		GitLabEnv:         make(map[string]string),
 		Env:               stepEnv,
+		JobVars:           jobVars,
 		Stdout:            stdout,
 		Stderr:            stderr,
+	}
+
+	if err := os.MkdirAll(tmpDir, 0o755); err != nil {
+		return nil, fmt.Errorf("creating runner tmp dir %q: %w", tmpDir, err)
 	}
 
 	e.Env["CI_JOB_STATUS"] = string(env.Running)
@@ -157,7 +171,9 @@ func (r *Runner) prepare(ctx context.Context) error {
 		return fmt.Errorf("fetching sources: %w", err)
 	}
 
+	// Reload so KEY=VALUE entries appended by pre_clone_script / post_clone_script flow into downstream stages.
 	if hasCacheSources(r.config.CacheExtract) {
+		r.loadGitlabEnv()
 		_ = r.section(ctx, "restore_cache", func(ctx context.Context, e *env.Env) error {
 			for _, cache := range r.config.CacheExtract {
 				if len(cache.Sources) == 0 {
@@ -172,6 +188,7 @@ func (r *Runner) prepare(ctx context.Context) error {
 	}
 
 	if len(r.config.ArtifactExtract) > 0 {
+		r.loadGitlabEnv()
 		_ = r.section(ctx, "download_artifacts", func(ctx context.Context, e *env.Env) error {
 			for _, artifact := range r.config.ArtifactExtract {
 				if err := artifact.Run(ctx, e); err != nil {
@@ -194,8 +211,7 @@ func hasCacheSources(extracts []stages.CacheExtract) bool {
 	return false
 }
 
-// statusFromError mirrors build.go's runtimeStateAndError classification,
-// mapping the script error into the appropriate CI_JOB_STATUS value.
+// statusFromError maps an execution error to the appropriate CI_JOB_STATUS value.
 func statusFromError(err error) env.JobStatus {
 	switch {
 	case err == nil:
@@ -240,9 +256,17 @@ func (r *Runner) executeSteps(jobCtx context.Context) error {
 		}
 		err = r.runScriptSteps(jobCtx, scriptSteps)
 	}
+	// Set the pre-after_script status so after_script steps see the
+	// correct CI_JOB_STATUS during their execution.
 	r.env.SetStatus(statusFromError(err))
 
-	return r.runAfterScriptSteps(jobCtx, afterSteps, err)
+	err = r.runAfterScriptSteps(jobCtx, afterSteps, err)
+
+	// Refresh: after_script may have promoted the err (AFTER_SCRIPT_IGNORE_ERRORS=false),
+	// and finalize reads e.IsSuccessful() to route cache/artifact uploads.
+	r.env.SetStatus(statusFromError(err))
+
+	return err
 }
 
 // runRunSteps dispatches the user's `run:` keyword via the hosting step-runner
@@ -356,9 +380,8 @@ func (r *Runner) finalize(ctx context.Context) (cacheErr, artifactErr error) {
 		})
 	}
 
-	// Mirror abstract's writeUploadArtifacts ErrSkipBuildStage guard: with
-	// no server URL there is nowhere to upload to, so skip the section
-	// entirely rather than invoking artifacts-uploader with --url "".
+	// With no server URL there is nowhere to upload to; skip the section
+	// rather than invoking artifacts-uploader with --url "".
 	if len(r.config.ArtifactsArchive) > 0 && r.env.BaseURL != "" {
 		_ = r.section(ctx, uploadSection, func(ctx context.Context, e *env.Env) error {
 			for _, artifact := range r.config.ArtifactsArchive {

@@ -2,6 +2,7 @@ package env
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -12,6 +13,7 @@ import (
 	"time"
 
 	"gitlab.com/gitlab-org/step-runner/pkg/runner/gracefulexitcmd"
+	"google.golang.org/protobuf/types/known/structpb"
 )
 
 type JobStatus string
@@ -31,6 +33,11 @@ type Env struct {
 
 	WorkingDir string
 	CacheDir   string
+	// TmpDir mirrors abstract shell's Build.TmpProjectDir(): a sibling
+	// of the build directory. Used in place of os.TempDir() so scratch
+	// shares the build directory's lifetime, cleanup, and writable space,
+	// regardless of the executor's TMPDIR.
+	TmpDir     string
 	StagingDir string
 	Shell      string
 	Timeout    time.Duration
@@ -41,6 +48,12 @@ type Env struct {
 	GracefulExitDelay time.Duration
 
 	Env map[string]string
+
+	// JobVars are the job's CI variables, retained so the nested run: dispatch
+	// can forward them as RunRequest.Variables. The nested job resolves
+	// ${{ vars.* }} / ${{ job.* }} (including step references) against these;
+	// Env alone does not populate that scope.
+	JobVars map[string]*structpb.Value
 
 	GitLabEnvFile string
 	GitLabEnv     map[string]string
@@ -56,12 +69,21 @@ type Env struct {
 }
 
 // ExpandValue expands $VAR / ${VAR} against Env + GitLabEnv overlay.
-// Used for fields the helper subprocess does not expand itself.
+// Used for fields the helper subprocess does not expand itself. `$$`
+// resolves to a literal `$` (per GitLab CI's documented escape) and the
+// shell-special params `$*`, `$#`, `$@`, `$!`, `$?`, `$-`, `$0`..`$9`
+// resolve to empty rather than leaking same-named env entries.
 func (e *Env) ExpandValue(s string) string {
 	if s == "" {
 		return s
 	}
 	return os.Expand(s, func(key string) string {
+		switch key {
+		case "$":
+			return "$"
+		case "*", "#", "@", "!", "?", "-", "0", "1", "2", "3", "4", "5", "6", "7", "8", "9":
+			return ""
+		}
 		if v, ok := e.GitLabEnv[key]; ok {
 			return v
 		}
@@ -138,7 +160,46 @@ func (e *Env) Command(ctx context.Context, name string, env map[string]string, a
 	cmd.Stdout = e.Stdout
 	cmd.Stderr = e.Stderr
 
-	return cmd.Run()
+	return normalizeExitError(cmd.Run(), cmd.ProcessState)
+}
+
+// normalizeExitError reclassifies two exec outcomes that gracefulexitcmd
+// surfaces as errors but which the runner's legacy bash-pipe execution
+// (shells/bash.go on the docker executor) effectively treats as success:
+//
+//  1. The script exited 0, but a backgrounded child outlived
+//     gracefulexitcmd's WaitDelay holding the parent's stdio pipes
+//     open. WaitDelay's job is to bound that drain, not to fail the
+//     job; the exit code already says the user script was fine.
+//
+//  2. The script's outer shell was terminated by a non-fatal
+//     user-defined signal (SIGUSR1, SIGUSR2, SIGHUP, SIGPIPE). These
+//     are routinely raised by user scripts that signal themselves
+//     (e.g. `kill -USR1 $$`) and the bash pipeline wrapping in
+//     functions/concrete/run/stages/internal/scriptwriter delivers
+//     the signal to the outer shell rather than the subshell that
+//     installs the trap, so what looks like a "script failure" here
+//     is actually expected behaviour. Surfacing these as failures
+//     diverges from the legacy executor without offering a recovery
+//     path inside the user's script.
+//
+// Cancellation-driven SIGTERM (from gracefulexitcmd.Cmd.Cancel) is
+// deliberately NOT included: the runner needs that to propagate so
+// the build is reported as canceled rather than passed silently.
+func normalizeExitError(err error, ps *os.ProcessState) error {
+	if err == nil {
+		return nil
+	}
+
+	if errors.Is(err, exec.ErrWaitDelay) && ps != nil && ps.ExitCode() == 0 {
+		return nil
+	}
+
+	if ps != nil && isNonFatalUserSignal(ps) {
+		return nil
+	}
+
+	return err
 }
 
 func (e *Env) BundledGit() string {
@@ -177,6 +238,17 @@ func (e *Env) HelperEnvs(existing map[string]string) map[string]string {
 			env["PATH"] = gitBinDir + ":" + path
 		} else {
 			env["PATH"] = gitBinDir + ":" + os.Getenv("PATH")
+		}
+	}
+
+	// Helper subprocess scratch follows the runner's, not the
+	// process-level TMPDIR / ARCHIVER_STAGING_DIR.
+	if e.TmpDir != "" {
+		if _, ok := env["TMPDIR"]; !ok {
+			env["TMPDIR"] = e.TmpDir
+		}
+		if _, ok := env["ARCHIVER_STAGING_DIR"]; !ok {
+			env["ARCHIVER_STAGING_DIR"] = e.TmpDir
 		}
 	}
 
