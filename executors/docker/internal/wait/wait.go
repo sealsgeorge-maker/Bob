@@ -30,12 +30,14 @@ type KillWaiter interface {
 }
 
 type dockerWaiter struct {
-	client docker.Client
+	client          docker.Client
+	stopKillTimeout time.Duration
 }
 
 func NewDockerKillWaiter(c docker.Client) KillWaiter {
 	return &dockerWaiter{
-		client: c,
+		client:          c,
+		stopKillTimeout: 2 * time.Minute,
 	}
 }
 
@@ -66,8 +68,7 @@ func (d *dockerWaiter) StopKillWait(ctx context.Context, containerID string, tim
 	//
 	// The 2-minute cap is a safety net for pathological cases, not a tight
 	// bound on normal stops.
-	stopKillTimeout := 2 * time.Minute
-	stopCtx, stopCancel := context.WithTimeout(context.Background(), stopKillTimeout)
+	stopCtx, stopCancel := context.WithTimeout(context.Background(), d.stopKillTimeout)
 	defer stopCancel()
 
 	if gracefulExitFunc != nil {
@@ -80,7 +81,7 @@ func (d *dockerWaiter) StopKillWait(ctx context.Context, containerID string, tim
 
 	if errors.Is(err, context.DeadlineExceeded) {
 		return &common.BuildError{
-			Inner:         fmt.Errorf("%w after %s", ErrStopKillWaitTimeout, stopKillTimeout),
+			Inner:         fmt.Errorf("%w after %s", ErrStopKillWaitTimeout, d.stopKillTimeout),
 			FailureReason: common.RunnerSystemFailure,
 		}
 	}
