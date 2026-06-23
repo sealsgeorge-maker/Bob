@@ -1,0 +1,77 @@
+syntax = "proto3";
+
+option go_package = "./pb";
+
+package plugin;
+
+service Executor {
+  rpc SchemaSpec(Empty) returns (SchemaSpecResponse);
+  rpc Init(InitRequest) returns (Empty);
+  rpc Discover(DiscoverRequest) returns (stream DiscoverResponse);
+  rpc WorkloadOptions(WorkloadOptionsRequest) returns (WorkloadOptionsResponse);
+  rpc Create(CreateRequest) returns (stream CreateResponse);
+  rpc Delete(DeleteRequest) returns (Empty);
+  rpc Connect(stream ConnectMessage) returns (stream ConnectMessage);
+  rpc Reserve(Empty) returns (ReserveResponse);
+  rpc Unreserve(UnreserveRequest) returns (Empty);
+}
+
+message Empty {}
+
+message SchemaSpecResponse {
+  bytes config_schema = 1;   
+  bytes workload_schema = 2; 
+}
+
+message InitRequest {
+  bytes config = 1; 
+  
+}
+
+message DiscoverRequest {
+  uint64 cursor = 1;
+  bool follow = 2;
+}
+
+message DiscoverResponse {
+  bytes credentials = 1; 
+  uint64 cursor = 2;
+}
+
+message WorkloadOptionsRequest {
+  bytes meta = 1; 
+}
+
+message WorkloadOptionsResponse {
+  bytes options = 1; 
+}
+
+message CreateRequest {
+  bytes credentials = 1; 
+  string reservation = 2;
+  bytes options = 3; 
+}
+
+message CreateResponse {
+  bytes output_data = 1; 
+}
+
+message DeleteRequest {
+  bytes credentials = 1; 
+}
+
+message ConnectMessage {
+  oneof payload {
+    bytes credentials = 1; // Sent first by client
+    bytes data = 2;        // Bi-directional stream chunks
+    int32 exit_code = 3;   // Sent last by server
+  }
+}
+
+message ReserveResponse {
+  string reservation = 1;
+}
+
+message UnreserveRequest {
+  string reservation = 1;
+}
