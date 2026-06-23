@@ -43,7 +43,7 @@ import (
 // The behavior is bash-specific — PowerShell builds a differently structured
 // script with no eval pipeline — so the check is skipped for non-bash shells.
 func RunBuildWithStdinClosed(t *testing.T, config *common.RunnerConfig, setup BuildSetupFn) {
-	if config.Shell != "" && config.Shell != "bash" {
+	if config.Shell != "" && config.Shell != shellBash {
 		t.Skipf("stdin-closed behavior is bash-specific; skipping shell %q", config.Shell)
 	}
 
@@ -95,7 +95,7 @@ func RunBuildWithStdinClosed(t *testing.T, config *common.RunnerConfig, setup Bu
 //
 // The behavior is bash-specific, so the check is skipped for non-bash shells.
 func RunBuildWithScriptBodyLeakOnCancel(t *testing.T, config *common.RunnerConfig, setup BuildSetupFn) {
-	if config.Shell != "" && config.Shell != "bash" {
+	if config.Shell != "" && config.Shell != shellBash {
 		t.Skipf("script-body leak is bash-specific; skipping shell %q", config.Shell)
 	}
 
