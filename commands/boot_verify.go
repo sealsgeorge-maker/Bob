@@ -159,6 +159,7 @@ func bootVerifyJobSpec() spec.Job {
 // noopTrace discards trace updates (no GitLab API counterpart for the
 // synthetic job) and buffers build output; dumped only on canary failure.
 type noopTrace struct {
+	mu     sync.Mutex
 	buf    bytes.Buffer
 	cancel context.CancelFunc
 	abort  context.CancelFunc
@@ -170,28 +171,78 @@ func newBootVerifyTrace(parent context.Context) *noopTrace {
 }
 
 func (t *noopTrace) Write(p []byte) (int, error) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+
 	return t.buf.Write(p)
 }
 
 // dump returns the buffered build output for failure diagnostics.
 func (t *noopTrace) dump() string {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+
 	return t.buf.String()
 }
 
-func (t *noopTrace) Success() error                                { return nil }
-func (t *noopTrace) Fail(err error, _ common.JobFailureData) error { return err }
-func (t *noopTrace) Finish()                                       { t.cancel() }
-func (t *noopTrace) SetCancelFunc(cancelFunc context.CancelFunc)   { t.cancel = cancelFunc }
-func (t *noopTrace) Cancel() bool                                  { t.cancel(); return true }
-func (t *noopTrace) SetAbortFunc(abortFunc context.CancelFunc)     { t.abort = abortFunc }
-func (t *noopTrace) Abort() bool {
-	if t.abort != nil {
-		t.abort()
+func (t *noopTrace) Success() error {
+	return nil
+}
+
+func (t *noopTrace) Fail(err error, _ common.JobFailureData) error {
+	return nil
+}
+
+func (t *noopTrace) Finish() {
+}
+
+func (t *noopTrace) SetCancelFunc(cancelFunc context.CancelFunc) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+
+	t.cancel = cancelFunc
+}
+
+func (t *noopTrace) Cancel() bool {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+
+	if t.cancel == nil {
+		return false
 	}
+
+	t.cancel()
 	return true
 }
-func (t *noopTrace) SetFailuresCollector(common.FailuresCollector)                       {}
+
+func (t *noopTrace) SetAbortFunc(abortFunc context.CancelFunc) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+
+	t.abort = abortFunc
+}
+
+func (t *noopTrace) Abort() bool {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+
+	if t.abort == nil {
+		return false
+	}
+
+	t.cancel = nil
+	t.abort()
+	return true
+}
+
+func (t *noopTrace) SetFailuresCollector(common.FailuresCollector) {}
+
 func (t *noopTrace) SetSupportedFailureReasonMapper(common.SupportedFailureReasonMapper) {}
-func (t *noopTrace) SetDebugModeEnabled(bool)                                            {}
-func (s *noopTrace) SetEnvironmentKey(_ string)                                          {}
-func (t *noopTrace) IsStdout() bool                                                      { return false }
+
+func (t *noopTrace) SetDebugModeEnabled(bool) {}
+
+func (s *noopTrace) SetEnvironmentKey(_ string) {}
+
+func (t *noopTrace) IsStdout() bool {
+	return false
+}
