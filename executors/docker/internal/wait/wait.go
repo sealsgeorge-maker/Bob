@@ -67,12 +67,8 @@ func (d *dockerWaiter) StopKillWait(ctx context.Context, containerID string, tim
 	// immediately, ContainerStop is never issued, and PID 1 never receives
 	// SIGTERM — it only gets SIGKILL after the network is already disconnected.
 	//
-	// The 2-minute cap is a safety net for pathological cases (stuck mounts,
-	// D-state processes, hung shim) rather than a tight bound on normal
-	// operation. Real-world stop durations vary with daemon load and
-	// workload; pre-19.1.0 had no cap here and that worked, so we want a
-	// value generous enough that normal variance doesn't trigger it. If the
-	// cap does fire, callers treat it as non-fatal via ErrStopKillWaitTimeout.
+	// The 2-minute cap is a safety net for pathological cases, not a tight
+	// bound on normal stops. Callers treat ErrStopKillWaitTimeout as non-fatal.
 	stopCtx, stopCancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer stopCancel()
 
