@@ -193,4 +193,5 @@ func (t *noopTrace) Abort() bool {
 func (t *noopTrace) SetFailuresCollector(common.FailuresCollector)                       {}
 func (t *noopTrace) SetSupportedFailureReasonMapper(common.SupportedFailureReasonMapper) {}
 func (t *noopTrace) SetDebugModeEnabled(bool)                                            {}
+func (s *noopTrace) SetEnvironmentKey(_ string)                                          {}
 func (t *noopTrace) IsStdout() bool                                                      { return false }
