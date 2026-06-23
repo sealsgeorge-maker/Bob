@@ -10,7 +10,6 @@ import (
 	goplugin "github.com/hashicorp/go-plugin"
 	"github.com/sirupsen/logrus"
 	"gitlab.com/gitlab-org/gitlab-runner/common"
-	"gitlab.com/gitlab-org/gitlab-runner/common/spec"
 	"gitlab.com/gitlab-org/gitlab-runner/executors"
 	"gitlab.com/gitlab-org/gitlab-runner/network"
 )
@@ -116,14 +115,6 @@ func (p *provider) handleDiscoveredWorkload(ctx context.Context, client Executor
 
 	jobToken := string(creds.StatePayload)
 
-	build := &common.Build{
-		Job: spec.Job{
-			ID:    jobID,
-			Token: jobToken,
-		},
-		Runner: config,
-	}
-
 	// Use the job token to authenticate the re-attached trace
 	jobCredentials := &common.JobCredentials{
 		ID:    jobID,
@@ -137,15 +128,17 @@ func (p *provider) handleDiscoveredWorkload(ctx context.Context, client Executor
 		return fmt.Errorf("failed to re-authenticate job trace: %w", err)
 	}
 
-	go p.resumeJobStream(ctx, client, build, buildTrace, creds)
+	go p.resumeJobStream(ctx, client, buildTrace, creds)
 	return nil
 }
 
-func (p *provider) resumeJobStream(ctx context.Context, client ExecutorPlugin, build *common.Build, trace common.JobTrace, creds Credentials) {
+func (p *provider) resumeJobStream(ctx context.Context, client ExecutorPlugin, trace common.JobTrace, creds Credentials) {
 	conn, err := client.Connect(ctx, creds)
 	if err != nil {
 		wrappedErr := fmt.Errorf("failed to reconnect to plugin: %w", err)
-		trace.Fail(wrappedErr, common.JobFailureData{Reason: common.RunnerSystemFailure})
+		if failErr := trace.Fail(wrappedErr, common.JobFailureData{Reason: common.RunnerSystemFailure}); failErr != nil {
+			logrus.WithError(failErr).Error("failed to mark job as failed after reconnect error")
+		}
 		return
 	}
 	defer conn.Close()
@@ -155,18 +148,24 @@ func (p *provider) resumeJobStream(ctx context.Context, client ExecutorPlugin, b
 	_, err = io.Copy(trace, conn)
 	if err != nil && err != io.EOF {
 		wrappedErr := fmt.Errorf("stream read error during re-attachment: %w", err)
-		trace.Fail(wrappedErr, common.JobFailureData{Reason: common.RunnerSystemFailure})
+		if failErr := trace.Fail(wrappedErr, common.JobFailureData{Reason: common.RunnerSystemFailure}); failErr != nil {
+			logrus.WithError(failErr).Error("failed to mark job as failed after stream error")
+		}
 		return
 	}
 
 	if exitCode := conn.ExitCode(); exitCode != 0 {
 		wrappedErr := fmt.Errorf("script exited with code %d", exitCode)
-		trace.Fail(wrappedErr, common.JobFailureData{
+		if failErr := trace.Fail(wrappedErr, common.JobFailureData{
 			Reason:   common.ScriptFailure,
 			ExitCode: exitCode,
-		})
+		}); failErr != nil {
+			logrus.WithError(failErr).Error("failed to mark job as failed after non-zero exit")
+		}
 	} else {
-		trace.Success()
+		if err := trace.Success(); err != nil {
+			logrus.WithError(err).Error("failed to mark job as successful")
+		}
 	}
 }
 

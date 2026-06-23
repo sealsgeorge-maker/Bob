@@ -80,7 +80,7 @@ func (p *executor) Run(cmd common.ExecutorCommand) error {
 	if err != nil {
 		return err
 	}
-	defer p.plugin.Unreserve(ctx, reservation)
+	defer func() { _ = p.plugin.Unreserve(ctx, reservation) }()
 
 	credentials, err := p.prepareCredentials()
 	if err != nil {
@@ -93,7 +93,7 @@ func (p *executor) Run(cmd common.ExecutorCommand) error {
 	}
 
 	trace := p.BuildLogger.Stream(buildlogger.StreamWorkLevel, buildlogger.Stdout)
-	if err = p.plugin.Create(ctx, credentials, reservation, trace, workloadOptions); err != nil {
+	if err := p.plugin.Create(ctx, credentials, reservation, trace, workloadOptions); err != nil {
 		return err
 	}
 
@@ -127,7 +127,6 @@ func (p *executor) prepareCredentials() (Credentials, error) {
 	creds.StatePayload = []byte(p.Build.Token)
 
 	return creds, nil
-
 }
 
 func (p *executor) buildSpec() Spec {
