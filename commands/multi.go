@@ -164,6 +164,15 @@ type RunCommand struct {
 	runnerWorkerProcessingFailure *prometheus.CounterVec
 
 	processStateTracker *process_state.Tracker
+
+	// bootVerifyReady gates the /health/ready HTTP endpoint. Written
+	// once after the boot-verify canary succeeds.
+	bootVerifyReady atomic.Bool
+
+	// runError captures a fatal error from the run goroutine for
+	// propagation to the cli action's exit code. Set on canary
+	// failure; checked after svc.Run() returns.
+	runError atomic.Pointer[error]
 }
 
 func NewRunCommand(n common.Network, apiRequestsCollector prometheus.Collector, executorProviders executors.Providers) cli.Command {
@@ -683,10 +692,23 @@ func (mr *RunCommand) run() {
 	runners := make(chan *common.RunnerConfig)
 	go mr.feedRunners(runners)
 
-	mr.initUsedExecutorProviders()
-
 	signal.Notify(mr.stopSignals, syscall.SIGQUIT, syscall.SIGTERM, os.Interrupt)
 	signal.Notify(mr.reloadSignal, syscall.SIGHUP)
+
+	mr.initUsedExecutorProviders()
+
+	// Boot-verify canary gates /health/ready. On failure: drain
+	// providers, propagate exit=1 via runError, unblock runWait so
+	// the service framework can wind down.
+	if err := mr.runBootVerify(); err != nil {
+		mr.log().WithError(err).Error("Boot-verify canary failed; draining and exiting")
+		mr.runError.Store(&err)
+		go func() { mr.stopSignals <- os.Interrupt }()
+		mr.shutdownUsedExecutorProviders()
+		close(mr.runFinished)
+		return
+	}
+	mr.bootVerifyReady.Store(true)
 
 	startWorker := make(chan int)
 	stopWorker := make(chan bool)
@@ -881,6 +903,17 @@ func (mr *RunCommand) serveDebugData(mux *http.ServeMux) {
 		rw.Header().Set("Content-Type", "text/plain")
 		_, _ = fmt.Fprintln(rw, mr.processStateTracker.CurrentState())
 	})
+	mux.HandleFunc("/health/ready", mr.serveHealthReady)
+}
+
+func (mr *RunCommand) serveHealthReady(w http.ResponseWriter, _ *http.Request) {
+	if mr.bootVerifyReady.Load() {
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte("ready\n"))
+		return
+	}
+	w.WriteHeader(http.StatusServiceUnavailable)
+	_, _ = w.Write([]byte("boot-verify pending\n"))
 }
 
 func (mr *RunCommand) servePprof(mux *http.ServeMux) {
@@ -1167,7 +1200,6 @@ func (mr *RunCommand) processBuildOnRunner(
 		span.SetAttributes(spanAttrJobStatus.String(build.CurrentState().String()))
 	}()
 	setJobSpanAttributes(span, build, runner)
-	_ = ctx // we'll need it later
 
 	// Add build to list of builds to assign numbers
 	mr.buildsHelper.addBuild(build)
@@ -1201,7 +1233,7 @@ func (mr *RunCommand) processBuildOnRunner(
 		mr.requeueRunner(runner, runners)
 	}
 	// Process a build
-	return build.Run(mr.configfile.Config(), trace)
+	return build.Run(ctx, mr.configfile.Config(), trace)
 }
 
 func (mr *RunCommand) traceOutcome(trace common.JobTrace, err error) {
@@ -1709,6 +1741,10 @@ func (mr *RunCommand) Execute(_ *cli.Context) {
 	if err != nil {
 		logrus.WithError(err).
 			Fatal("Service run failed")
+	}
+	if runErr := mr.runError.Load(); runErr != nil && *runErr != nil {
+		logrus.WithError(*runErr).Error("Exiting non-zero after run failure")
+		os.Exit(1)
 	}
 }
 
