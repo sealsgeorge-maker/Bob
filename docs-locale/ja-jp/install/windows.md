@@ -1,7 +1,7 @@
 ---
 stage: Verify
 group: Runner Core
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
 description: WindowsシステムにGitLab Runnerをインストールします。
 title: WindowsにGitLab Runnerをインストールする
 ---
@@ -13,7 +13,7 @@ title: WindowsにGitLab Runnerをインストールする
 
 {{< /details >}}
 
-WindowsにGitLab Runnerをインストールして実行するには、以下が必要です。
+WindowsにGitLab Runnerをインストールして実行するには、以下が必要です:
 
 - Git（[公式ウェブサイト](https://git-scm.com/download/win)からインストールできます）
 - ユーザーアカウントのパスワード（組み込みのシステムアカウントではなく、ユーザーアカウントで実行する場合）。
@@ -22,11 +22,14 @@ WindowsにGitLab Runnerをインストールして実行するには、以下が
 ## インストール {#installation}
 
 1. システム内の任意の場所（`C:\GitLab-Runner`など）にフォルダーを作成します。
-1. [64ビット](https://s3.dualstack.us-east-1.amazonaws.com/gitlab-runner-downloads/latest/binaries/gitlab-runner-windows-amd64.exe)または[32ビット](https://s3.dualstack.us-east-1.amazonaws.com/gitlab-runner-downloads/latest/binaries/gitlab-runner-windows-386.exe)のバイナリをダウンロードし、作成したフォルダーに配置します。以降の説明では、バイナリの名前を`gitlab-runner.exe`に変更したこと（オプション）を前提としています。[Bleeding Edge - その他のタグ付きリリースをダウンロードする](bleeding-edge.md#download-any-other-tagged-release)の説明に従って、利用可能なすべてのバージョンのバイナリをダウンロードできます。
+1. バイナリをダウンロードして、[x86 64-bit](https://s3.dualstack.us-east-1.amazonaws.com/gitlab-runner-downloads/latest/binaries/gitlab-runner-windows-amd64.exe)、[ARM 64-bit](https://s3.dualstack.us-east-1.amazonaws.com/gitlab-runner-downloads/latest/binaries/gitlab-runner-windows-arm64.exe)または[x86 32-bit](https://s3.dualstack.us-east-1.amazonaws.com/gitlab-runner-downloads/latest/binaries/gitlab-runner-windows-386.exe)を作成したフォルダーに入れます。以降の説明では、バイナリの名前を`gitlab-runner.exe`に変更したこと（オプション）を前提としています。[Bleeding Edge - その他のタグ付きリリースをダウンロードする](bleeding-edge.md#download-any-other-tagged-release)の説明に従って、利用可能なすべてのバージョンのバイナリをダウンロードできます。
 1. GitLab Runnerのディレクトリと実行可能ファイルに対する`Write`権限を制限してください。これらの権限を設定しないと、一般ユーザーが実行可能ファイルを独自のファイルに置き換え、管理者権限で任意のコードを実行してしまう可能性があります。
-1. [管理者権限でのコマンドプロンプト](https://learn.microsoft.com/en-us/powershell/scripting/windows-powershell/starting-windows-powershell?view=powershell-7.4#with-administrative-privileges-run-as-administrator)を実行します。
+1. [管理者権限でのコマンドプロンプト](https://learn.microsoft.com/en-us/powershell/scripting/windows-powershell/starting-windows-powershell?view=powershell-7.4#run-with-administrative-privileges)を実行します。
 1. [Runnerを登録します](../register/_index.md)。
 1. GitLab Runnerをサービスとしてインストールして開始します。組み込みのシステムアカウント（推奨）またはユーザーアカウントを使用してサービスを実行できます。
+
+   > [!note]
+Windowsサービスはインタラクティブなデスクトップセッションを提供しません。GUIまたはデスクトップオートメーションのテストを実行するには、[GUIテストとインタラクティブデスクトップセッション](#gui-tests-and-interactive-desktop-sessions)を参照してください。
 
    **組み込みのシステムアカウントを使用してサービスを実行する**（ステップ1で作成したサンプルディレクトリ`C:\GitLab-Runner`内）
 
@@ -54,16 +57,16 @@ WindowsにGitLab Runnerをインストールして実行するには、以下が
 
 ## アップグレード {#upgrade}
 
-1. サービスを停止します（以前と同様に[管理者権限でのコマンドプロンプト](https://learn.microsoft.com/en-us/powershell/scripting/windows-powershell/starting-windows-powershell?view=powershell-7.4#with-administrative-privileges-run-as-administrator)が必要です）。
+1. サービスを停止します（以前と同様に[管理者権限でのコマンドプロンプト](https://learn.microsoft.com/en-us/powershell/scripting/windows-powershell/starting-windows-powershell?view=powershell-7.4#run-with-administrative-privileges)が必要です）。
 
    ```powershell
    cd C:\GitLab-Runner
    .\gitlab-runner.exe stop
    ```
 
-1. [64ビット](https://s3.dualstack.us-east-1.amazonaws.com/gitlab-runner-downloads/latest/binaries/gitlab-runner-windows-amd64.exe)または[32ビット](https://s3.dualstack.us-east-1.amazonaws.com/gitlab-runner-downloads/latest/binaries/gitlab-runner-windows-386.exe)のバイナリをダウンロードし、Runnerの実行可能ファイルを置き換えます。[Bleeding Edge - その他のタグ付きリリースをダウンロードする](bleeding-edge.md#download-any-other-tagged-release)の説明に従って、利用可能なすべてのバージョンのバイナリをダウンロードできます。
+1. バイナリをダウンロードして、[x86 64-bit](https://s3.dualstack.us-east-1.amazonaws.com/gitlab-runner-downloads/latest/binaries/gitlab-runner-windows-amd64.exe)、[ARM 64-bit](https://s3.dualstack.us-east-1.amazonaws.com/gitlab-runner-downloads/latest/binaries/gitlab-runner-windows-arm64.exe)または[x86 32-bit](https://s3.dualstack.us-east-1.amazonaws.com/gitlab-runner-downloads/latest/binaries/gitlab-runner-windows-386.exe)をRunnerの実行可能ファイルと置き換えます。[Bleeding Edge - その他のタグ付きリリースをダウンロードする](bleeding-edge.md#download-any-other-tagged-release)の説明に従って、利用可能なすべてのバージョンのバイナリをダウンロードできます。
 
-1. サービスを開始します。
+1. サービスを開始します:
 
    ```powershell
    .\gitlab-runner.exe start
@@ -71,7 +74,7 @@ WindowsにGitLab Runnerをインストールして実行するには、以下が
 
 ## アンインストール {#uninstall}
 
-[管理者権限でのコマンドプロンプト](https://learn.microsoft.com/en-us/powershell/scripting/windows-powershell/starting-windows-powershell?view=powershell-7.4#with-administrative-privileges-run-as-administrator)から次のようにします。
+[管理者権限でのコマンドプロンプト](https://learn.microsoft.com/en-us/powershell/scripting/windows-powershell/starting-windows-powershell?view=powershell-7.4#run-with-administrative-privileges)から次のようにします。
 
 ```powershell
 cd C:\GitLab-Runner
@@ -117,6 +120,44 @@ TimeCreated                     Id LevelDisplayName Message
 2/4/2025 6:20:14 AM              1 Information      Starting multi-runner from C:\config.toml...        builds=0...
 ```
 
+### GUIテストとインタラクティブデスクトップセッション {#gui-tests-and-interactive-desktop-sessions}
+
+Windows GUIテストツール（Ranorexやデスクトップオートメーションフレームワークなど）は、表示可能なデスクトップへのアクセスを伴うインタラクティブなユーザーセッションを必要とします。これは既知のプラットフォームの制限です。詳細については、[イシュー1046](https://gitlab.com/gitlab-org/gitlab-runner/-/issues/1046)を参照してください。
+
+GitLab RunnerがWindowsサービスとしてのみ実行されている場合:
+
+- ジョブは非インタラクティブセッションで実行されます。
+- ジョブは表示可能なデスクトップにアクセスできません。
+- GUIテストは失敗するか、ハングします。
+
+GUIまたはデスクトップオートメーションのテストを実行するには:
+
+1. `shell` executorを使用します。
+
+   Windows上のDockerおよびKubernetes executorは、インタラクティブなデスクトップセッションを提供しません。
+
+1. インタラクティブセッション用のユーザーアカウントでWindowsにサインインします。
+1. サービスを使用する代わりに、そのセッションでGitLab Runnerをフォアグラウンドプロセスとして開始します:
+
+   ```powershell
+   cd C:\GitLab-Runner
+   .\gitlab-runner.exe run
+   ```
+
+1. GUIテストが実行されている間、ユーザーセッションをアクティブなままにしてください。
+1. `.gitlab-ci.yml`ファイルにタグを使用して、GUIテストジョブをこのRunnerに送信します:
+
+   ```yaml
+   gui_tests:
+     stage: test
+     tags:
+       - windows-gui
+     script:
+       - .\run-gui-tests.ps1
+   ```
+
+オートスケールした、または一時的なWindows Runnerは、インタラクティブなデスクトップセッションをサポートしていないため、GUIテストを実行できません。各ジョブは、ログインユーザーのいない新しくプロビジョニングするされたVMで実行されるため、GUIオートメーションがターゲットとする表示可能なデスクトップはありません。
+
 ### Windowsでのビルド中に`PathTooLongException`が発生する {#i-get-a-pathtoolongexception-during-my-builds-on-windows}
 
 このエラーは、`npm`などのツールが、長さが260文字を超えるパスを含むディレクトリ構造を生成することがあるために発生します。この問題を解決するには、次のいずれかの解決策を採用します。
@@ -130,7 +171,7 @@ TimeCreated                     Id LevelDisplayName Message
 
 - PowerShell用のNTFSSecurityツールを使用します。
 
-  [NTFSSecurity](https://github.com/raandree/NTFSSecurity) PowerShellモジュールは、長いパスをサポートする`Remove-Item2`メソッドを提供します。このモジュールが利用可能な場合は、GitLab Runnerによってそれが検出され、自動的にそれが利用されます。
+  [NTFSSecurity](https://github.com/raandree/NTFSSecurity) PowerShellモジュールは、長いパスをサポートする`Remove-Item2`メソッドを提供します。GitLab Runnerは、このモジュールが利用可能な場合はそれを検出し、自動的に利用します。
 
 > GitLab Runner 16.9.1で導入されたリグレッションは、GitLab Runner 17.10.0で修正されています。リグレッションのあるGitLab Runnerバージョンを使用する場合は、次のいずれかの回避策を使用してください。
 >
@@ -152,7 +193,7 @@ TimeCreated                     Id LevelDisplayName Message
 
 ### Windowsバッチスクリプトのエラー: `The system cannot find the batch label specified - buildscript` {#error-with-windows-batch-scripts-the-system-cannot-find-the-batch-label-specified---buildscript}
 
-`.gitlab-ci.yml`のBatchファイル行の先頭に`call`を追加して、`call C:\path\to\test.bat`のように記述する必要があります。下記は例です: 
+`.gitlab-ci.yml`のBatchファイル行の先頭に`call`を追加して、`call C:\path\to\test.bat`のように記述する必要があります。例: 
 
 ```yaml
 before_script:
@@ -175,7 +216,7 @@ GitLab CIのウェブインターフェースは、UNIX ANSIターミナルを�
 
 ご使用のプログラムが上記の処理を実行している場合は、ANSIコードが文字列に残るように、CIビルドの変換を無効にする必要があります。
 
-詳細については、[GitLab CI YAMLドキュメント](https://docs.gitlab.com/ci/yaml/#coloring-script-output)でPowerShellを使用する例を参照し、[イシュー332](https://gitlab.com/gitlab-org/gitlab-runner/-/issues/332)を参照してください。
+詳細については、[GitLab CI YAMLドキュメント](https://docs.gitlab.com/ci/yaml/script/#add-color-codes-to-script-output)のPowerShellの使用例を参照してください。また、[イシュー332](https://gitlab.com/gitlab-org/gitlab-runner/-/issues/332)もご覧ください。
 
 ### エラー: `The service did not start due to a logon failure` {#error-the-service-did-not-start-due-to-a-logon-failure}
 
@@ -338,4 +379,30 @@ fatal: cannot chdir to c:/builds/gitlab/test: Permission denied`
 job:
   variables:
     WSL_UTF8: "1"
+```
+
+### ディスプレイ解像度は1024x768に制限されています {#display-resolution-is-limited-to-1024x768}
+
+GitLab RunnerをシステムサービスとしてWindowsでCI/CDジョブを実行すると、ディスプレイ解像度は1024x768に制限されます。このイシューは、Windowsセッション0の分離によるものです。詳細については、[Session 0 Isolation](https://learn.microsoft.com/en-us/previous-versions/bb756986(v=msdn.10)?redirectedfrom=MSDN)を参照してください。
+
+セッションとディスプレイ解像度を確認するには、以下のPowerShellスクリプトをジョブで実行します:
+
+```powershell
+echo "Current session:"
+[System.Diagnostics.Process]::GetCurrentProcess().SessionId
+
+Add-Type -AssemblyName System.Windows.Forms
+[System.Windows.Forms.Screen]::AllScreens
+```
+
+セッション0で実行した場合のスクリプトの出力は次のとおりです:
+
+```plaintext
+Current session:
+0
+BitsPerPixel : 0
+Bounds       : {X=0,Y=0,Width=1024,Height=768}
+DeviceName   : WinDisc
+Primary      : True
+WorkingArea  : {X=0,Y=0,Width=1024,Height=768}
 ```
