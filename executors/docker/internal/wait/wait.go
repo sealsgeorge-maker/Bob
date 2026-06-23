@@ -66,8 +66,9 @@ func (d *dockerWaiter) StopKillWait(ctx context.Context, containerID string, tim
 	// immediately, ContainerStop is never issued, and PID 1 never receives
 	// SIGTERM — it only gets SIGKILL after the network is already disconnected.
 	//
-	// The 2-minute cap is a safety net for pathological cases, not a tight
-	// bound on normal stops.
+	// A single context covers both the graceful-exit func and the
+	// ContainerStop/retryWait loop. Docker's own SIGTERM→SIGKILL grace period
+	// is controlled by the `timeout` parameter passed to ContainerStop.
 	stopCtx, stopCancel := context.WithTimeout(context.Background(), d.stopKillTimeout)
 	defer stopCancel()
 
