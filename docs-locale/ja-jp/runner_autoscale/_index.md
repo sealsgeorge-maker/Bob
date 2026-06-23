@@ -1,7 +1,7 @@
 ---
 stage: Verify
 group: Runner Core
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
 title: GitLab Runnerのオートスケール
 ---
 
@@ -30,11 +30,8 @@ Runnerマネージャーは、オートスケール用に複数のRunnerを作�
 1. [インスタンス](../install/linux-repository.md)にGitLab Runnerをインストールします。
 1. クラウドプロバイダーの認証情報をRunnerマネージャーのホストマシンに追加します。
 
-{{< alert type="note" >}}
-
-コンテナ内でRunnerマネージャーをホストできます。[GitLab.comでホストされるRunner](https://docs.gitlab.com/ci/runners/)の場合、Runnerマネージャーは仮想マシンインスタンスでホストされます。
-
-{{< /alert >}}
+> [!note]
+Runnerマネージャーをコンテナでホストできます。[GitLabホストRunner](https://docs.gitlab.com/ci/runners/)の場合、Runnerマネージャーは仮想マシンインスタンスでホストされます。
 
 ### GitLab Runner Docker Machine Autoscalingの認証情報の設定例 {#example-credentials-configuration-for-gitlab-runner-docker-machine-autoscaling}
 
@@ -59,30 +56,24 @@ Runnerマネージャーは、オートスケール用に複数のRunnerを作�
     ]
 ```
 
-{{< alert type="note" >}}
-
+> [!note]
 認証情報ファイルはオプションです。AWS環境のRunnerマネージャーには[AWSアイデンティティおよびアクセス管理](https://docs.aws.amazon.com/IAM/latest/UserGuide/id_roles_use_switch-role-ec2_instance-profiles.html)（IAM）インスタンスプロファイルを使用できます。AWSでRunnerマネージャーをホストしない場合は、認証情報ファイルを使用できます。
-
-{{< /alert >}}
 
 ## 耐障害性のあるデザインを実装する {#implement-a-fault-tolerant-design}
 
 耐障害性のあるデザインを作成し、Runnerマネージャーホストの障害を防ぐには、同じRunnerタグを使用する少なくとも2つのRunnerマネージャーから始めます。
 
-たとえばGitLab.comでは、[LinuxでホストされるRunner](https://docs.gitlab.com/ci/runners/hosted_runners/linux/)に対して複数のRunnerマネージャーが設定されています。各Runnerマネージャーにはタグ`saas-linux-small-amd64`があります。
+たとえばGitLab.comでは、[Linux上のホストRunner](https://docs.gitlab.com/ci/runners/hosted_runners/linux/)に対して複数のRunnerマネージャーが設定されています。各Runnerマネージャーにはタグ`saas-linux-small-amd64`があります。
 
 組織のCI/CDワークロードの効率性とパフォーマンスのバランスを取るためにオートスケールパラメータを調整するときには、可観測性とRunnerフリートのメトリクスを使用します。
 
 ## Runnerのオートスケールexecutorを設定する {#configure-runner-autoscaling-executors}
 
-Runnerマネージャーを設定したら、オートスケールに固有のexecutorを設定します:
+Runnerマネージャーを設定したら、オートスケールに固有のexecutorを設定します。
 
 - [インスタンスExecutor](../executors/instance.md)
 - [Docker Autoscaling Executor](../executors/docker_autoscaler.md)
 - [Docker Machine Executor](../executors/docker_machine.md)
 
-{{< alert type="note" >}}
-
-Instance executorとDocker Autoscaling executorを使用してください。これらのexecutorは、Docker Machineオートスケーラーに代わるテクノロジーを構成しています。
-
-{{< /alert >}}
+> [!note]
+インスタンスとDockerオートスケールexecutorは、Docker Machineオートスケーラーに代わる技術を構成するため、これらを使用する必要があります。
