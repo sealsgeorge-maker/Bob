@@ -827,13 +827,11 @@ func (b *PowerShell) generateSaveScript(w *PsWriter, info common.ShellScriptInfo
 	var buf strings.Builder
 	w.Line(fmt.Sprintf(`$in =%s`, psQuoteVariable(base64.StdEncoding.EncodeToString([]byte(script)))))
 	w.Line("$customEncoding = New-Object System.Text.UTF8Encoding $True")
-	// Use the 3-argument constructor (path, append, encoding) to ensure the correct overload is
-	// selected on all .NET versions. The 2-argument (path, encoding) overload was added in .NET 5;
-	// on earlier runtimes PowerShell coerces the Encoding argument to Boolean ($True = append mode)
-	// and falls back to StreamWriter(String, Boolean), which writes UTF-8 without BOM. A file
-	// without BOM read on a Windows-1252 system causes the em dash U+2014 (UTF-8: E2 80 94) to be
-	// decoded as â€" where 0x94 → U+201D (RIGHT DOUBLE QUOTATION MARK), which PowerShell treats as
-	// a closing double-quote, terminating the string prematurely and producing a parser error.
+	// Use the 3-arg constructor (path, append, encoding). There is no StreamWriter(String,
+	// Encoding) overload, so ::new(path, $customEncoding) coerces the non-null Encoding to
+	// $True and binds to StreamWriter(String, Boolean) (append), writing UTF-8 without a BOM.
+	// A BOM-less file is misread on Windows-1252 systems, corrupting multibyte characters
+	// such as the em dash (U+2014) and breaking the PowerShell parser.
 	w.Line(fmt.Sprintf("$sw = [System.IO.StreamWriter]::new(\"%s\", $False, $customEncoding)", scriptPath))
 	w.Line("$sw.Write([System.Text.Encoding]::UTF8.GetString([System.Convert]::FromBase64String($in)))")
 	w.Line("$sw.Flush()")
