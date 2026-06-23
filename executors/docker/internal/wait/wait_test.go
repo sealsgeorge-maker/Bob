@@ -7,6 +7,7 @@ import (
 	"errors"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/docker/docker/api/types/container"
 	"github.com/stretchr/testify/assert"
@@ -235,6 +236,30 @@ func TestDockerWaiter_WaitContextCanceled(t *testing.T) {
 
 	err := waiter.Wait(ctx, "id")
 	assert.ErrorIs(t, err, context.Canceled)
+}
+
+// TestDockerWaiter_StopKillWait_TimeoutWraps verifies that when the stop-kill
+// cleanup window elapses, StopKillWait returns a *BuildError wrapping
+// ErrStopKillWaitTimeout with FailureReason RunnerSystemFailure.
+func TestDockerWaiter_StopKillWait_TimeoutWraps(t *testing.T) {
+	mClient := docker.NewMockClient(t)
+
+	// Block ContainerWait indefinitely so stopCtx expires.
+	bodyCh := make(chan container.WaitResponse)
+	errCh := make(chan error)
+	mClient.On("ContainerWait", mock.Anything, mock.Anything, container.WaitConditionNotRunning).
+		Return((<-chan container.WaitResponse)(bodyCh), (<-chan error)(errCh)).Maybe()
+	mClient.On("ContainerStop", mock.Anything, mock.Anything, mock.Anything).
+		Return(nil).Maybe()
+
+	waiter := &dockerWaiter{client: mClient, stopKillTimeout: 100 * time.Millisecond}
+
+	err := waiter.StopKillWait(t.Context(), "id", nil, nil)
+
+	var buildErr *common.BuildError
+	assert.ErrorAs(t, err, &buildErr)
+	assert.Equal(t, common.RunnerSystemFailure, buildErr.FailureReason)
+	assert.ErrorIs(t, err, ErrStopKillWaitTimeout)
 }
 
 func TestDockerWaiter_WaitNonZeroExitCode(t *testing.T) {
