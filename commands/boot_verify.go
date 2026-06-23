@@ -11,6 +11,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/jpillora/backoff"
 	"gitlab.com/gitlab-org/labkit/fields"
 
 	"gitlab.com/gitlab-org/gitlab-runner/common"
@@ -108,8 +109,8 @@ func (mr *RunCommand) bootVerifyOneRunner(ctx context.Context, runner *common.Ru
 }
 
 func acquireWithRetry(ctx context.Context, provider common.ExecutorProvider, runner *common.RunnerConfig) (common.ExecutorData, error) {
-	backoff := time.Second
-	timer := time.NewTimer(backoff)
+	bo := &backoff.Backoff{Min: time.Second, Max: 10 * time.Second, Factor: 2, Jitter: true}
+	timer := time.NewTimer(bo.Duration())
 	defer timer.Stop()
 
 	var lastErr error
@@ -124,10 +125,7 @@ func acquireWithRetry(ctx context.Context, provider common.ExecutorProvider, run
 			return nil, fmt.Errorf("ctx expired: %w", errors.Join(ctx.Err(), lastErr))
 		case <-timer.C:
 		}
-		if backoff < 10*time.Second {
-			backoff += time.Second
-		}
-		timer.Reset(backoff)
+		timer.Reset(bo.Duration())
 	}
 }
 
