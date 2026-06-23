@@ -17,9 +17,11 @@ import (
 
 	"gitlab.com/gitlab-org/gitlab-runner/common"
 	"gitlab.com/gitlab-org/gitlab-runner/common/buildlogger"
+	"gitlab.com/gitlab-org/gitlab-runner/common/buildtest"
 	"gitlab.com/gitlab-org/gitlab-runner/common/spec"
 	"gitlab.com/gitlab-org/gitlab-runner/executors/kubernetes/internal/pull"
 	"gitlab.com/gitlab-org/gitlab-runner/executors/kubernetes/internal/watchers"
+	"gitlab.com/gitlab-org/gitlab-runner/helpers/featureflags"
 	"gitlab.com/gitlab-org/gitlab-runner/session/proxy"
 	"gitlab.com/gitlab-org/step-runner/schema/v1"
 )
@@ -535,4 +537,131 @@ func TestSetupStepsPod_DoesNotCreatePodDisruptionBudgetWhenDisabled(t *testing.T
 	assert.Empty(t, pdbs.Items,
 		"PDB must NOT be created when the operator has disabled it")
 	assert.Nil(t, ex.podDisruptionBudget)
+}
+
+// TestGetVolumeMounts_PresenceAndPaths pins the logs-mount contract of the
+// shared getVolumeMounts. Concrete pods assemble their containers with
+// stepsVolumeMounts and never call getVolumeMounts, so the Concrete guard
+// was removed: getVolumeMounts now depends only on
+// FF_USE_LEGACY_KUBERNETES_EXECUTION_STRATEGY.
+//
+// The 2x2 matrix across (UseNativeSteps, FF_USE_LEGACY) pins that
+// getVolumeMounts is native-steps-neutral: both attach rows must keep the
+// logs mount regardless of UseNativeSteps. Re-introducing a UseNativeSteps
+// branch here would be a regression and must fail this test.
+//
+// The fixture leaves FF_USE_DUMB_INIT_WITH_KUBERNETES_EXECUTOR off
+// (default). Anyone wanting to pin the scripts-mount clause across
+// DumbInit should add a separate test, deliberately out of scope here.
+func TestGetVolumeMounts_PresenceAndPaths(t *testing.T) {
+	type matrixRow struct {
+		name           string
+		useNativeSteps bool // fixture sets NativeStepsIntegration + FF_CONCRETE
+		legacyFF       bool
+		wantScripts    bool
+		wantLogs       bool
+	}
+
+	rows := []matrixRow{
+		{
+			name:           "non-steps attach (FF_CONCRETE off, FF_USE_LEGACY off)",
+			useNativeSteps: false, legacyFF: false,
+			wantScripts: true, wantLogs: true, // ← regression canary
+		},
+		{
+			name:           "non-steps legacy (FF_CONCRETE off, FF_USE_LEGACY on)",
+			useNativeSteps: false, legacyFF: true,
+			wantScripts: false, wantLogs: false,
+		},
+		{
+			name:           "native-steps attach (FF_CONCRETE on, FF_USE_LEGACY off)",
+			useNativeSteps: true, legacyFF: false,
+			wantScripts: true, wantLogs: true, // native-steps-neutral: guard removed
+		},
+		{
+			name:           "native-steps legacy (FF_CONCRETE on, FF_USE_LEGACY on)",
+			useNativeSteps: true, legacyFF: true,
+			wantScripts: false, wantLogs: false,
+		},
+	}
+
+	for _, tc := range rows {
+		t.Run(tc.name, func(t *testing.T) {
+			if runtime.GOOS == "windows" && tc.useNativeSteps {
+				t.Skip("UseNativeSteps returns false on Windows by design")
+			}
+
+			ex := newStepsTestExecutor(t)
+			if tc.useNativeSteps {
+				ex.Build.ExecutorFeatures.NativeStepsIntegration = true
+				ex.Build.Job.Run = spec.Run{
+					schema.Step{Name: stringPtr("trigger-use-native-steps")},
+				}
+			}
+			buildtest.SetBuildFeatureFlag(ex.Build,
+				featureflags.UseLegacyKubernetesExecutionStrategy, tc.legacyFF)
+			if tc.useNativeSteps {
+				buildtest.SetBuildFeatureFlag(ex.Build,
+					featureflags.UseConcrete, true)
+				require.True(t, ex.Build.UseNativeSteps(),
+					"fixture must produce UseNativeSteps()=true")
+			} else {
+				require.False(t, ex.Build.UseNativeSteps(),
+					"fixture must produce UseNativeSteps()=false")
+			}
+
+			mounts := ex.getVolumeMounts()
+
+			// Presence per matrix.
+			assert.Equal(t, tc.wantScripts,
+				containsMount(mounts, "scripts"),
+				"scripts mount presence")
+			assert.Equal(t, tc.wantLogs,
+				containsMount(mounts, "logs"),
+				"logs mount presence")
+			// repo is independent of the flags we vary; the fixture
+			// has isDefaultBuildsDirVolumeRequired()=true, so it must
+			// always be present.
+			assert.True(t, containsMount(mounts, "repo"),
+				"repo mount must be present (fixture has builds-dir required)")
+
+			// Mount-path correctness for every mount that IS present —
+			// catches accidental path swaps between adjacent clauses.
+			if i := indexOfMount(mounts, "scripts"); i >= 0 {
+				assert.Equal(t, ex.scriptsDir(), mounts[i].MountPath,
+					"scripts mount path")
+			}
+			if i := indexOfMount(mounts, "logs"); i >= 0 {
+				assert.Equal(t, ex.logsDir(), mounts[i].MountPath,
+					"logs mount path")
+			}
+			if i := indexOfMount(mounts, "repo"); i >= 0 {
+				assert.Equal(t, ex.AbstractExecutor.RootDir(),
+					mounts[i].MountPath, "repo mount path")
+			}
+
+			// No duplicate mount names. Kube does not always reject
+			// duplicates, so a silent logical duplicate is exactly the
+			// kind of refactor breakage worth pinning.
+			seen := map[string]bool{}
+			for _, m := range mounts {
+				assert.False(t, seen[m.Name],
+					"duplicate mount name: %q", m.Name)
+				seen[m.Name] = true
+			}
+		})
+	}
+}
+
+func indexOfMount(mounts []api.VolumeMount, name string) int {
+	for i, m := range mounts {
+		if m.Name == name {
+			return i
+		}
+	}
+	return -1
+}
+
+func containsMount(mounts []api.VolumeMount, name string) bool {
+	return indexOfMount(mounts, name) >= 0
 }
