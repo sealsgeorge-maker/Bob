@@ -65,7 +65,7 @@ func (d *dockerWaiter) StopKillWait(ctx context.Context, containerID string, tim
 	// SIGTERM — it only gets SIGKILL after the network is already disconnected.
 	//
 	// The 2-minute cap is a safety net for pathological cases, not a tight
-	// bound on normal stops. Callers treat ErrStopKillWaitTimeout as non-fatal.
+	// bound on normal stops.
 	stopKillTimeout := 2 * time.Minute
 	stopCtx, stopCancel := context.WithTimeout(context.Background(), stopKillTimeout)
 	defer stopCancel()
