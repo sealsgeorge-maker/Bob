@@ -13,6 +13,13 @@ import (
 	"gitlab.com/gitlab-org/gitlab-runner/helpers/docker"
 )
 
+// ErrStopKillWaitTimeout indicates that StopKillWait's bounded cleanup
+// window elapsed before the container reached a stopped state. It signals
+// a cleanup-class condition — the script's exit status has already been
+// captured by the time StopKillWait runs — so callers may choose to log
+// and treat as non-fatal rather than failing the job.
+var ErrStopKillWaitTimeout = errors.New("stop-kill wait timed out")
+
 type GracefulExitFunc func(ctx context.Context, containerID string) error
 
 type Waiter interface {
