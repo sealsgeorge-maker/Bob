@@ -165,14 +165,18 @@ type RunCommand struct {
 
 	processStateTracker *process_state.Tracker
 
-	// bootVerifyReady gates the /health/ready HTTP endpoint. Written
-	// once after the boot-verify canary succeeds.
+	// bootVerifyReady gates the /health/ready endpoint. Set once the
+	// boot-verify canary succeeds.
 	bootVerifyReady atomic.Bool
 
-	// runError captures a fatal error from the run goroutine for
-	// propagation to the cli action's exit code. Set on canary
-	// failure; checked after svc.Run() returns.
+	// runError holds a fatal error from the run goroutine so Execute can
+	// exit non-zero. Set on boot-verify failure, read after svc.Run() returns.
 	runError atomic.Pointer[error]
+
+	// abortRun is cancelled when run() terminates the process itself, such as
+	// a boot-verify failure, so runWait stops waiting for a stop signal.
+	abortRun       context.Context
+	abortRunCancel context.CancelFunc
 }
 
 func NewRunCommand(n common.Network, apiRequestsCollector prometheus.Collector, executorProviders executors.Providers) cli.Command {
@@ -220,6 +224,7 @@ func (mr *RunCommand) Start(_ service.Service) error {
 	mr.configReloaded = make(chan int, 1)
 	mr.runFinished = make(chan bool, 1)
 	mr.stopSignals = make(chan os.Signal)
+	mr.abortRun, mr.abortRunCancel = context.WithCancel(context.Background())
 
 	mr.log().Info("Starting multi-runner from ", mr.ConfigFile, "...")
 
@@ -697,15 +702,15 @@ func (mr *RunCommand) run() {
 
 	mr.initUsedExecutorProviders()
 
-	// Boot-verify canary gates /health/ready. On failure: drain
-	// providers, propagate exit=1 via runError, unblock runWait so
-	// the service framework can wind down.
+	// Boot-verify gates /health/ready. On failure, drain providers, record the
+	// error for a non-zero exit, then cancel abortRun so runWait returns and
+	// the service framework shuts the process down.
 	if err := mr.runBootVerify(); err != nil {
-		mr.log().WithError(err).Error("Boot-verify canary failed; draining and exiting")
+		mr.log().WithError(err).Error("Boot-verify canary failed, draining and exiting")
 		mr.runError.Store(&err)
-		go func() { mr.stopSignals <- os.Interrupt }()
 		mr.shutdownUsedExecutorProviders()
 		close(mr.runFinished)
+		mr.abortRunCancel()
 		return
 	}
 	mr.bootVerifyReady.Store(true)
@@ -1756,10 +1761,16 @@ func (mr *RunCommand) Execute(_ *cli.Context) {
 func (mr *RunCommand) runWait() {
 	mr.log().Debugln("Waiting for stop signal")
 
-	// Save the stop signal and exit to execute Stop()
-	stopSignal := <-mr.stopSignals
-	mr.stopSignal = stopSignal
-	mr.log().WithField("stop-signal", stopSignal).Warning("[runWait] received stop signal")
+	// Exit to execute Stop() on either an external stop signal or run()
+	// aborting the process itself (boot-verify failure).
+	select {
+	case stopSignal := <-mr.stopSignals:
+		mr.stopSignal = stopSignal
+		mr.log().WithField("stop-signal", stopSignal).Warning("[runWait] received stop signal")
+	case <-mr.abortRun.Done():
+		mr.stopSignal = os.Interrupt
+		mr.log().Warning("[runWait] run aborted, shutting down")
+	}
 }
 
 // Describe implements prometheus.Collector.
