@@ -1,20 +1,20 @@
 ---
 stage: Verify
 group: CI Functions Platform
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
 title: インスタンスRunnerまたはグループRunnerのRunnerフリートを計画および運用する
 ---
 
-共有サービスモデルでRunnerフリートをスケールする際に、これらのベストプラクティスと推奨事項を適用します。
+共有サービスモデルでRunnerフリートを拡張する場合、これらのベストプラクティスと推奨事項を適用してください。
 
-インスタンスRunnerフリートをホストする場合は、以下を考慮して十分に計画されたインフラストラクチャが必要です:
+インスタンスRunnerフリートをホストする場合は、以下を考慮して十分に計画されたインフラストラクチャが必要です。
 
 - コンピューティングキャパシティ。
 - ストレージキャパシティ。
 - ネットワークの帯域幅とスループット。
 - ジョブの種類（プログラミング言語、OSプラットフォーム、依存関係ライブラリなど）。
 
-これらの推奨事項を参考に、組織の要件に基づいたGitLab Runnerのデプロイ戦略を策定してください。
+これらの推奨事項を使用して、組織の要件に基づいたGitLab Runnerのデプロイ戦略を開発してください。
 
 ## ワークロードと環境を検討する {#consider-your-workload-and-environment}
 
@@ -45,7 +45,7 @@ RunnerフリートでのCI/CDジョブのパフォーマンスは、フリート
 - オートスケールしないRunnerの場合、`limit`はホストシステムのRunnerのキャパシティを定義します。
 - オートスケールRunnerの場合、`limit`は実行するRunnerの合計数です。
 
-`concurrency`、`limit`、および`request_concurrency`がどのように連携してジョブフローを制御するかについて詳しくは、[GitLab Runnerの並行処理チューニングに関するKB記事](https://support.gitlab.com/hc/en-us/articles/21324350882076-GitLab-Runner-Concurrency-Tuning-Understanding-request-concurrency)をご覧ください。
+ジョブフローを制御するために`concurrency`、`limit`、および`request_concurrency`がどのように相互作用するかについて詳しくは、[GitLab Runnerの並行処理チューニングに関するKB記事](https://support.gitlab.com/hc/en-us/articles/21324350882076-GitLab-Runner-Concurrency-Tuning-Understanding-request-concurrency)をご覧ください。
 
 ### 基本設定: 1つのRunnerマネージャー、1つのRunner {#basic-configuration-one-runner-manager-one-runner}
 
@@ -100,7 +100,7 @@ concurrent = 3
 
 #### Docker Machine executor {#docker-machine-executor}
 
-[Docker Machine Executor](../executors/docker_machine.md)を使用する場合、次のようになります:
+[Docker Machine Executor](../executors/docker_machine.md)を使用する場合、次のようになります。
 
 - Runnerマネージャーは、Dockerを使用してオンデマンドの仮想マシンインスタンスをプロビジョニングします。
 - これらのVMで、GitLab Runnerは、`.gitlab-ci.yml`ファイルに指定されているコンテナイメージを使用して、CI/CDジョブを実行します。
@@ -109,7 +109,7 @@ concurrent = 3
 
 #### Kubernetes executor {#kubernetes-executor}
 
-[Kubernetes executor](../executors/kubernetes/_index.md)を使用する場合、次のようになります:
+[Kubernetes executor](../executors/kubernetes/_index.md)を使用する場合、次のようになります。
 
 - Runnerマネージャーが、ターゲットのKubernetesクラスターでポッドをプロビジョニングします。
 - CI/CDジョブは、複数のコンテナで構成される各ポッドで実行されます。
@@ -121,7 +121,7 @@ concurrent = 3
 
 類似するRunnerを1つの設定にグループ化すると、Runnerフリートのオペレーションが簡素化されます。
 
-類似するRunnerを1つの設定にグループ化できるシナリオの例を次に示します:
+類似するRunnerを1つの設定にグループ化できるシナリオの例を次に示します。
 
 プラットフォーム管理者は、タグ`docker-builds-2vCPU-8GB`を使用して、基盤となる仮想マシンインスタンスサイズ（2 vCPU、8 GB RAM）が同じである複数のRunnerを指定する必要があります。高可用性またはスケーリングのために、このようなRunnerが少なくとも2つ必要です。UIで2つの個別のRunnerエントリを作成する代わりに、管理者は、同じコンピューティングインスタンスサイズを持つすべてのRunnerに対して1つのRunner設定を作成できます。複数のRunnerを登録するために、Runner設定に認証トークンを再利用できます。登録された各Runnerは`docker-builds-2vCPU-8GB`タグを継承します。1つのRunner設定のすべての子Runnerに対して、`system_id`は固有識別子として機能します。
 
@@ -133,12 +133,12 @@ GitLab Runnerは、起動時、または設定の保存時に`system_id`を生�
 
 GitLab Runnerは`system_id`を生成するために、ハードウェア識別子（一部のLinuxディストリビューションの`/etc/machine-id`など）から一意のシステム識別子を派生しようと試みます。この操作が成功しなかった場合、GitLab Runnerはランダムな識別子を使用して`system_id`を生成します。
 
-`system_id`には、次のいずれかのプレフィックスが付いています:
+`system_id`には、次のいずれかのプレフィックスが付いています。
 
 - `r_`: GitLab Runnerがランダムな識別子を割り当てました。
 - `s_`: GitLab Runnerがハードウェア識別子から一意のシステム識別子を割り当てました。
 
-たとえば、`system_id`がイメージにハードコードされないように、コンテナイメージを作成する際にこの点を考慮することが重要です。`system_id`がハードコーディングされている場合、特定のジョブを実行しているホストを区別できません。
+たとえば、`system_id`がイメージにハードコードされないように、コンテナイメージを作成する際にこの点を考慮することが重要です。`system_id`がハードコードされている場合、特定のジョブを実行しているホストを区別できません。
 
 ##### RunnerとRunnerマネージャーを削除する {#delete-runners-and-runner-managers}
 
@@ -150,7 +150,7 @@ Runner認証トークンを使用して作成されたRunnerとRunnerマネー�
 
 効率的かつ効果的な開始方法は、オートスケール設定（Runnerが「Runnerマネージャー」として機能する設定）でインスタンスRunnerを使用することです。
 
-VMまたはポッドをホストするインフラストラクチャスタックのコンピューティングキャパシティは、以下の条件によって異なります:
+VMまたはポッドをホストするインフラストラクチャスタックのコンピューティングキャパシティは、以下の条件によって異なります。
 
 - ワークロードと環境を検討する際に特定した要件。
 - Runnerフリートをホストするために使用するテクノロジースタック。
@@ -159,7 +159,7 @@ CI/CDワークロードの実行と、経時的なパフォーマンスの分析
 
 インスタンスRunnerとオートスケールexecutorを使用する設定では、最小限の2つのRunnerマネージャーで開始する必要があります。
 
-時間の経過とともに必要になるRunnerマネージャーの合計数は、以下の条件によって異なります:
+時間の経過とともに必要になるRunnerマネージャーの合計数は、以下の条件によって異なります。
 
 - Runnerマネージャーをホストするスタックのコンピューティングリソース。
 - 各Runnerマネージャーに設定する並行処理数。
@@ -186,6 +186,9 @@ CI/CDワークロードの実行と、経時的なパフォーマンスの分析
 | `gitlab_runner_acceptable_job_queuing_duration_exceeded_total` | 設定されたキューイング時間のしきい値をジョブが超過する頻度をカウントします。 |
 | `gitlab_runner_job_stage_duration_seconds`                     | 各ステージのジョブ期間を表すヒストグラム。このメトリクスは**高カーディナリティメトリクス**です。詳細については、[高カーディナリティメトリクスのセクション](#high-cardinality-metrics)を参照してください。 |
 | `gitlab_runner_jobs_total`                                     | 実行されたジョブの合計数を表示します。 |
+| `gitlab_runner_job_execution_mode_total`                       | これは、モード（`steps`または`traditional`）およびexecutor別に実行された合計ジョブ数を表示します。 |
+| `gitlab_runner_job_router_circuit_breaker_state`               | Job Routerサーキットブレーカーの状態（`0` = クローズ、`1` = オープン、`2` = ハーフオープン）。 |
+| `gitlab_runner_job_router_circuit_breaker_trips_total`         | Job Routerサーキットブレーカーがトリップして開いた回数。 |
 | `gitlab_runner_limit`                                          | 制限設定の現在の値。 |
 | `gitlab_runner_request_concurrency`                            | 新しいジョブに対する現在の同時リクエストの数。 |
 | `gitlab_runner_request_concurrency_exceeded_total`             | 設定されている`request_concurrency`制限を超える過剰なリクエストの数。 |
@@ -204,29 +207,92 @@ CI/CDワークロードの実行と、経時的なパフォーマンスの分析
 
 GitLab.comの多数のメトリクスを追跡しています。クラウドベースのCI/CDの大規模プロバイダーとして、イシューをデバッグできるように、システムをさまざまな観点から把握する必要があります。ほとんどの場合、Self-Managed Runnerフリートは、GitLab.comで追跡している大量のメトリクスを追跡する必要はありません。
 
-Runnerフリートのモニタリングに使用する必要がある重要なダッシュボードの一部を以下に示します。
+#### ダッシュボード生成プロセス {#dashboard-generation-process}
 
-**Jobs started on runners**:
+GrafanaはJSON形式のみを受け入れるため、`jsonnet`ファイルをJSONに変換する必要があります。
+
+この[手順書repository](https://gitlab.com/gitlab-com/runbooks/-/tree/master/dashboards)には、GitLabインフラストラクチャ専用の自動化されたスクリプトが含まれています。ご自身の環境用にこれらのダッシュボードを生成するには:
+
+1. `jsonnet`設定言語（`.dashboard.jsonnet`ファイル）を使用してダッシュボードを作成します。
+1. `jsonnet`ファイルを`jsonnet`ライブラリで処理してJSON出力を生成します。
+1. 結果のJSONファイルをGrafanaにアップロードします（APIまたはUIを使用）。
+
+#### 利用可能なRunnerのダッシュボード {#available-runner-dashboards}
+
+ここに、Runnerフリートを監視するために使用すべき、いくつかの重要なダッシュボードがあります:
+
+Runnerで開始されたジョブ:
 
 - 選択した時間間隔にわたってRunnerフリートで実行されたジョブの合計の概要を表示します。
 - 使用状況の傾向を表示します。このダッシュボードは、少なくとも毎週分析する必要があります。
+- このデータをジョブ期間などのメトリクスに関連付けて、CI/CDジョブのパフォーマンスSLOを満たすために、設定の変更が必要かどうか、またはキャパシティのアップグレードが必要かどうかを判断できるようにします。
 
-このデータをジョブ期間などのメトリクスに関連付けて、CI/CDジョブのパフォーマンスSLOを満たすために、設定の変更が必要かどうか、またはキャパシティのアップグレードが必要かどうかを判断できるようにします。
-
-**Job duration**:
+ジョブ期間:
 
 - Runnerフリートのパフォーマンスとスケーリングを分析します。
+- パフォーマンスのボトルネックと最適化の機会を特定します。
 
-**Runner capacity**:
+Runnerキャパシティ:
 
 - 実行中のジョブの数を、limitまたはconcurrentの値で割った値を表示します。
 - 追加のジョブを実行できるキャパシティがまだあるかどうかを判断します。
+- 利用傾向に基づいてキャパシティのアップグレードを計画します。
+
+追加のダッシュボードには以下が含まれます:
+
+- メインダッシュボード（`main.dashboard.jsonnet`）: RunnerインフラストラクチャおよびHAProxyメトリクスの概要。
+- ビジネスメトリクス（`business-stats.dashboard.jsonnet`）: ジョブ統計、完了したジョブの分数、およびRunnerの飽和度。
+- オートスケールアルゴリズム（`autoscaling-algorithm.dashboard.jsonnet`）: オートスケール動作とマシン状態の可視化。
+- キューイングの概要（`queuing-overview.dashboard.jsonnet`）: ジョブキューの深さと待機時間。
+- リクエスト並行処理（`request-concurrency.dashboard.jsonnet`）: 並行リクエスト分析。
+- デプロイ（`deployment.dashboard.jsonnet`）: デプロイ関連のメトリクス。
+- インシデントダッシュボード: オートスケール、データベース、アプリケーション、およびRunnerマネージャーのトラブルシューティングのための専用ダッシュボード。
+
+各ダッシュボードには、表示されているメトリクスの内容を説明するために、ソース`jsonnet`ファイルに説明とコンテキストが含まれています。
+
+### テンプレート変数 {#template-variables}
+
+ダッシュボードは、異なるコンテキストで再利用可能なダッシュボードテンプレートを作成するために、Grafanaテンプレート変数を使用します:
+
+- 環境: たとえば、`production`、`staging`、`development`などです。
+- ステージ: 例: `main`、`canary`。
+- タイプ: 例: `ci`、`verify`。ユースケースによって異なります。
+- シャード: オプション。分散Runnerのデプロイ用。
+
+これらのダッシュボードを実装する組織は、これらの変数を自身の環境構造に一致させる必要があります。インポート後、Grafanaダッシュボードの設定でこれらの変数を更新します。
+
+### サポートされているRunner {#supported-runners}
+
+これらのダッシュボードは、すべてのGitLab Runner executorタイプで動作します:
+
+- Kubernetes
+- Shell
+- VM（Docker Machine）
+- Windows
+
+メトリクス収集はexecutorに依存せず、すべてのRunnerフリートタイプで利用可能です。
+
+### ダッシュボードをカスタマイズ {#customize-dashboards}
+
+ご自身の環境用にダッシュボードを変更するには:
+
+1. `dashboards/ci-runners/`ディレクトリ内の`.dashboard.jsonnet`ファイルを編集します。
+1. [Grafonnet library](https://grafana.github.io/grafonnet/index.html)構文（`jsonnet`上に構築）を使用します。
+1. プレイグラウンドを使用して変更をテストします:
+
+   ```shell
+   ./test-dashboard.sh dashboards/ci-runners/your-dashboard.dashboard.jsonnet
+   ```
+
+1. `./generate-dashboards.sh`を使用して再生成し、デプロイします。
+
+詳細については、[video guide on extendingダッシュボード](https://www.youtube.com/watch?v=yZ2RiY_Akz0)を参照してください。
 
 ### KubernetesでのRunnerのモニタリングに関する考慮事項 {#considerations-for-monitoring-runners-on-kubernetes}
 
 OpenShift、Amazon EKS、GKEなどのKubernetesプラットフォームでホストされているRunnerフリートの場合は、別の方法でGrafanaダッシュボードをセットアップします。
 
-Kubernetesでは、Runner CI/CDジョブ実行ポッドを頻繁に作成および削除することがあります。このような場合は、Runnerマネージャーポッドをモニタリングし、次の機能を実装する予定を立てておく必要があります:
+Kubernetesでは、Runner CI/CDジョブ実行ポッドを頻繁に作成および削除することがあります。このような場合は、Runnerマネージャーポッドをモニタリングし、次の機能を実装する予定を立てておく必要があります。
 
 - ゲージ: 異なるソースからの同一メトリクスの集計を表示します。
 - カウンター: `rate`または`increase`関数を適用するときにカウンターをリセットします。
@@ -239,7 +305,7 @@ Kubernetesでは、Runner CI/CDジョブ実行ポッドを頻繁に作成およ�
 
 ### 高カーディナリティメトリクスのリスト {#list-of-high-cardinality-metrics}
 
-- `gitlab_runner_job_stage_duration_seconds`: 個々のジョブステージの期間（秒単位）を測定します。このメトリクスには`stage`ラベルが含まれており、定義済みの値として次のものがあります:
+- `gitlab_runner_job_stage_duration_seconds`: 個々のジョブステージの期間（秒単位）を測定します。このメトリクスには`stage`ラベルが含まれており、定義済みの値として次のものがあります。
 
   - `resolve_secrets`
   - `prepare_executor`
@@ -264,7 +330,7 @@ Kubernetesでは、Runner CI/CDジョブ実行ポッドを頻繁に作成およ�
 
 #### 特定のステージを削除する設定の例 {#example-configuration-to-remove-specific-stages}
 
-次の設定は、`stage`ラベルに`prepare_executor`値が設定されているすべてのメトリクスを削除します:
+次の設定は、`stage`ラベルに`prepare_executor`値が設定されているすべてのメトリクスを削除します。
 
 ```yaml
 scrape_configs:
@@ -279,7 +345,7 @@ scrape_configs:
 
 #### 関連するステージのみを保持する例 {#example-to-keep-only-relevant-stages}
 
-次の設定は、`step_script`ステージのメトリクスのみを保持し、他のメトリクスを完全に破棄します:
+次の設定は、`step_script`ステージのメトリクスのみを保持し、他のメトリクスを完全に破棄します。
 
 ```yaml
 scrape_configs:
