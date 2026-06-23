@@ -66,7 +66,8 @@ func (d *dockerWaiter) StopKillWait(ctx context.Context, containerID string, tim
 	//
 	// The 2-minute cap is a safety net for pathological cases, not a tight
 	// bound on normal stops. Callers treat ErrStopKillWaitTimeout as non-fatal.
-	stopCtx, stopCancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	stopKillTimeout := 2 * time.Minute
+	stopCtx, stopCancel := context.WithTimeout(context.Background(), stopKillTimeout)
 	defer stopCancel()
 
 	if graceGracefulExitFunc != nil {
@@ -79,7 +80,7 @@ func (d *dockerWaiter) StopKillWait(ctx context.Context, containerID string, tim
 
 	if errors.Is(err, context.DeadlineExceeded) {
 		return &common.BuildError{
-			Inner:         ErrStopKillWaitTimeout,
+			Inner:         fmt.Errorf("%w after %s", ErrStopKillWaitTimeout, stopKillTimeout),
 			FailureReason: common.RunnerSystemFailure,
 		}
 	}
