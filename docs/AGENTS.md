@@ -60,8 +60,8 @@
 
 ## Links
 
-- Use relative paths for links in the same repository. For example `[text](path/to/file.md)`.
-- Use descriptive link text, not "here"
+- Use relative paths for links in the same repository. For example, `[text](path/to/file.md)`.
+- Use descriptive link text, not "here".
 - Include the number in issue links. For example, "For more information, see issue 12345."
 - Follow the style, "For more information, see `[link text](<link>)`."
 - Avoid multiple links in the same paragraph.
