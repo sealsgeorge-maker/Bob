@@ -1,7 +1,7 @@
 ---
 stage: Verify
 group: Runner Core
-info: To determine the technical writer assigned to the Stage/Group associated with this page, see https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments
+info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
 title: GitLab Runnerインフラストラクチャツールキット
 ---
 
@@ -13,15 +13,12 @@ title: GitLab Runnerインフラストラクチャツールキット
 
 {{< /details >}}
 
-[GitLab Runner Infrastructure Toolkit (GRIT)](https://gitlab.com/gitlab-org/ci-cd/runner-tools/grit)は、パブリッククラウドプロバイダー上で多くの一般的なランナーの設定を作成および管理するために使用できる、Terraformモジュールのライブラリです。
+[GitLab Runner Infrastructure Toolkit（GRIT）](https://gitlab.com/gitlab-org/ci-cd/runner-tools/grit)は、パブリッククラウドプロバイダー上で多くの一般的なRunnerの設定を作成および管理するために使用できる、Terraformモジュールのライブラリです。
 
-{{< alert type="note" >}}
+> [!note]
+この機能は[実験](https://docs.gitlab.com/policy/development_stages_support/#experiment)です。GRIT開発の状況について詳しくは、[エピック1](https://gitlab.com/groups/gitlab-org/ci-cd/runner-tools/-/work_items/1)をご覧ください。この機能に関するフィードバックを提供するには、[イシュー84](https://gitlab.com/gitlab-org/ci-cd/runner-tools/grit/-/issues/84)にコメントしてください。
 
-これは[実験的機能](https://docs.gitlab.com/policy/development_stages_support/#experiment)です。GRIT開発の状況について詳しくは、[エピック1](https://gitlab.com/groups/gitlab-org/ci-cd/runner-tools/-/epics/1)をご覧ください。この機能に関するフィードバックを提供するには、[イシュー84](https://gitlab.com/gitlab-org/ci-cd/runner-tools/grit/-/issues/84)にコメントを残してください。
-
-{{< /alert >}}
-
-## GRITでランナーを作成する {#create-a-runner-with-grit}
+## GRITでRunnerを作成する {#create-a-runner-with-grit}
 
 GRITを使用して、AWSでオートスケールLinux Dockerをデプロイするには、次の手順を実行します:
 
@@ -55,23 +52,23 @@ GRITを使用して、AWSでオートスケールLinux Dockerをデプロイす�
    terraform apply
    ```
 
-これらの手順では、GitLabプロジェクトに新しいランナーを作成します。ランナーマネージャーは、`docker-autoscaler` executorを使用して、`aws`および`linux`としてタグ付けされたジョブを実行します。ランナーは、ワークロードに基づいて、新しいオートスケールグループ（ASG）を介して1 ～ 5個のVMをプロビジョニングします。ASGは、ランナーチームが所有するパブリックAMIを使用します。ランナーマネージャーとASGはどちらも、新しいVPCで動作します。すべてのリソースは、指定された値（`grit-runner`）に基づいて命名されます。これにより、単一のAWSプロジェクト内で、異なる名前を持つこのモジュールの複数のインスタンスを作成できます。
+これらの手順では、GitLabプロジェクトに新しいRunnerを作成します。Runnerマネージャーは、`docker-autoscaler` executorを使用して、`aws`および`linux`としてタグ付けされたジョブを実行します。Runnerは、ワークロードに基づいて、新しいオートスケールグループ（ASG）を介して1～5個のVMをプロビジョニングします。ASGは、Runnerチームが所有するパブリックAMIを使用します。RunnerマネージャーとASGはどちらも、新しいVPCで動作します。すべてのリソースは、指定された値（`grit-runner`）に基づいて命名されます。これにより、単一のAWSプロジェクト内で、異なる名前を持つこのモジュールの複数のインスタンスを作成できます。
 
 ## サポートレベルと`min_support`パラメータ {#support-levels-and-the-min_support-parameter}
 
 すべてのGRITモジュールに`min_support`値を指定する必要があります。このパラメータは、オペレーターがデプロイに必要な最小サポートレベルを指定します。GRITモジュールは、`none`、`experimental`、`beta`、または`GA`のサポート指定に関連付けられています。目標は、すべてのモジュールが`GA`ステータスに到達することです。
 
-`none`は特殊なケースです。主にテストおよび開発を目的とした、サポート保証のないモジュール。
+`none`は特殊なケースです。主にテストや開発用途を想定したモジュールであり、サポートの保証はありません。
 
 `experimental`、`beta`、および`ga`のモジュールは、[GitLabの開発ステージの定義](https://docs.gitlab.com/policy/development_stages_support/)に準拠しています。
 
 ### 責任共有モデル {#shared-responsibility-model}
 
-GRITは、作成者（モジュールの開発者）とオペレーター（GRITでデプロイするユーザー）間の責任共有モデルに基づいて動作します。各ロールの具体的な責任とサポートレベルの決定方法について詳しくは、GORPドキュメントの[「責任の共有」セクション](https://gitlab.com/gitlab-org/ci-cd/runner-tools/grit/-/blob/main/GORP.md#shared-responsibility)をご覧ください。
+GRITは、作成者（モジュールのデベロッパー）とオペレーター（GRITでデプロイするユーザー）間の責任共有モデルに基づいて動作します。各ロールの具体的な責任とサポートレベルの決定方法について詳しくは、GORPドキュメントの[「責任の共有」セクション](https://gitlab.com/gitlab-org/ci-cd/runner-tools/grit/-/blob/main/GORP.md#shared-responsibility)をご覧ください。
 
-## ランナーの状態を管理する {#manage-runner-state}
+## Runnerの状態を管理する {#manage-runner-state}
 
-ランナーを維持するには、次の手順を実行します:
+Runnerを維持するには、次の手順を実行します:
 
 1. GitLabプロジェクトにモジュールをチェックインします。
 1. Terraformの状態をGitLab Terraformの`backend.tf`に保存します:
@@ -98,9 +95,9 @@ GRITは、作成者（モジュールの開発者）とオペレーター（GRIT
        - terraform apply -auto-approve
    ```
 
-### ランナーを削除する {#delete-a-runner}
+### Runnerを削除する {#delete-a-runner}
 
-ランナーとそのインフラストラクチャを削除するには、次の手順を実行します:
+Runnerとそのインフラストラクチャを削除するには、次の手順を実行します:
 
 ```plaintext
 terraform destroy
@@ -119,7 +116,7 @@ terraform destroy
 
 ### トップレベルモジュール {#top-level-modules}
 
-プロバイダーのトップレベルモジュールは、高度に分離されているか、ランナーのオプションの設定の側面を表します。たとえば、`fleeting`と`runner`は、アクセス認証情報とインスタンスグループ名のみを共有するため、別個のモジュールです。`vpc`は、一部のユーザーが独自のVPCを提供するため、別個のモジュールです。既存のVPCを持つユーザーは、他のGRITモジュールと接続するために、一致する入力構造を作成するだけで済みます。
+プロバイダー内のトップレベルモジュールは、Runnerの設定のうち、強く分離された構成要素や任意の設定項目を表します。たとえば、`fleeting`と`runner`は、アクセス認証情報とインスタンスグループ名のみを共有するため、別個のモジュールです。`vpc`も、一部のユーザーが独自のVPCを提供するため、別個のモジュールです。既存のVPCを利用しているユーザーは、他のGRITモジュールと連携するために、対応する入力構造を作成するだけで済みます。
 
 たとえば、トップレベルのVPCモジュールを使用して、VPCを必要とするモジュールのVPCを作成できます:
 
@@ -145,7 +142,7 @@ terraform destroy
    }
    ```
 
-ユーザーは独自のVPCを提供でき、GRITのVPCモジュールを使用する必要はありません:
+ユーザーは独自のVPCを指定することもでき、その場合はGRITのVPCモジュールを使用する必要はありません:
 
    ```hcl
    module "runner" {
@@ -162,15 +159,15 @@ terraform destroy
 
 ## GRITへのコントリビュート {#contributing-to-grit}
 
-GRITは、コミュニティからのコントリビューションを歓迎します。コントリビュートする前に、次のリソースを確認してください:
+GRITでは、コミュニティコントリビュートを歓迎しています。コントリビュートを行う前に、以下の資料をご確認ください:
 
-### デベロッパーCertificate of Originおよびライセンス {#developer-certificate-of-origin-and-license}
+### 開発者起源証明書およびライセンス {#developer-certificate-of-origin-and-license}
 
-GRITへのすべてのコントリビューションは、[デベロッパーCertificate of Originおよびライセンス](https://docs.gitlab.com/legal/developer_certificate_of_origin/)に従うものとします。コントリビュートすることにより、現在および将来のGitLab, Inc. に提出されたコントリビューションに対するこれらの利用規約に同意したものとみなされます。
+GRITへのすべてのコントリビューションは、[開発者起源証明書およびライセンス](https://docs.gitlab.com/legal/developer_certificate_of_origin/)に従うものとします。コントリビュートすることにより、現在および将来のGitLab, Inc. に提出されたコントリビューションに対するこれらの利用規約に同意したものとみなされます。
 
 ### 行動規範 {#code-of-conduct}
 
-GRITは、[コントリビューター規約](https://www.contributor-covenant.org)から採用されたGitLabの行動規範に従います。このプロジェクトは、バックグラウンドやアイデンティティに関係なく、誰もがハラスメントのない体験ができるようにすることに取り組んでいます。
+GRITは、[コントリビューター規約](https://www.contributor-covenant.org)から採用されたGitLabの行動規範に従います。本プロジェクトは、参加者の背景やアイデンティティにかかわらず、すべての人が安心して参加できる、ハラスメントのない環境づくりに取り組んでいます。
 
 ### コントリビューションのガイドライン {#contribution-guidelines}
 
@@ -178,15 +175,15 @@ GRITにコントリビュートする場合は、次のガイドラインに従�
 
 - 全体的なアーキテクチャ設計については、[GORPガイドライン](https://gitlab.com/gitlab-org/ci-cd/runner-tools/grit/-/blob/main/GORP.md)を確認してください。
 - [Terraformを使用するためのGoogleのベストプラクティス](https://docs.cloud.google.com/docs/terraform/best-practices/general-style-structure)に従ってください。
-- 複雑さと反復を軽減するために、再利用可能なモジュールアプローチに従ってください。
-- コントリビューションに適切なGoテストを含めます。
+- 複雑さや重複を減らすため、再利用可能なモジュールアプローチに従ってください。
+- コントリビューションに適切なGoテストを含めてください。
 
 ### テストとLint {#testing-and-linting}
 
 GRITは、品質を確保するために、いくつかのテストツールとLintツールを使用しています:
 
-- 統合テスト: Terraformプランを検証するために、[Terratest](https://terratest.gruntwork.io/)を使用します。
-- エンドツーエンドテスト: [e2eディレクトリ](https://gitlab.com/gitlab-org/ci-cd/runner-tools/grit/-/blob/main/e2e/README.md)で利用できます。
+- インテグレーションテスト: Terraformプランを検証するために、[Terratest](https://terratest.gruntwork.io/)を使用します。
+- E2Eテスト: [e2eディレクトリ](https://gitlab.com/gitlab-org/ci-cd/runner-tools/grit/-/blob/main/e2e/README.md)で利用できます。
 - Terraform Lint: `tflint`、`terraform fmt`、および`terraform validate`を使用します。
 - Go Lint: Goコード（主にテスト）には、[golangci-lint](https://golangci-lint.run/)を使用します。
 - ドキュメント: [GitLabドキュメントのスタイルガイドライン](https://docs.gitlab.com/development/documentation/styleguide/)に従い、`vale`と`markdownlint`を使用します。
@@ -197,8 +194,7 @@ GRITは、品質を確保するために、いくつかのテストツールとL
 
 GRITは、GitLabエコシステム内のさまざまなチームやサービスで採用されています:
 
-- **[GitLab Dedicated](https://about.gitlab.com/dedicated/)**: [GitLab Dedicatedのホストされたランナー](https://docs.gitlab.com/administration/dedicated/hosted_runners/)は、GRITを使用してランナーインフラストラクチャをプロビジョニングおよび管理します。
-
-- **GitLab Self-Managed**: GRITは、多くのGitLab Self-Managedのお客様から非常に要望されています。一部の組織では、標準化された方法でランナーのデプロイを管理するために、GRITの採用を開始しています。
+- **[GitLab Dedicated](https://about.gitlab.com/dedicated/)**: [GitLab DedicatedのホストされたRunner](https://docs.gitlab.com/administration/dedicated/hosted_runners/)は、GRITを使用してRunnerインフラストラクチャをプロビジョニングおよび管理します。
+- **GitLab Self-Managed**: GRITは、多くのGitLab Self-Managedユーザーから高い要望を受けています。すでに一部の組織では、Runnerのデプロイを標準化された方法で管理するために、GRITの導入を開始しています。
 
 組織でGRITを使用していて、このセクションで紹介したい場合は、マージリクエストを開いてください。
