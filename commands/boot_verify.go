@@ -94,7 +94,12 @@ func (mr *RunCommand) bootVerifyOneRunner(ctx context.Context, runner *common.Ru
 	}
 	defer provider.Release(runner, executorData)
 
-	build, err := common.NewBuild(bootVerifyJobSpec(), runner, make(chan os.Signal, 1), executorData, provider)
+	abortCh := make(chan os.Signal, 1)
+	go func() {
+		<-ctx.Done()
+		abortCh <- os.Interrupt
+	}()
+	build, err := common.NewBuild(bootVerifyJobSpec(), runner, abortCh, executorData, provider)
 	if err != nil {
 		return fmt.Errorf("NewBuild: %w", err)
 	}
