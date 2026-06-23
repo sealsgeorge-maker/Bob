@@ -77,11 +77,13 @@ func (d *dockerWaiter) StopKillWait(ctx context.Context, containerID string, tim
 		_ = d.client.ContainerStop(stopCtx, containerID, container.StopOptions{Timeout: timeout})
 	})
 
-	// TEMPORARY: simulate Site B firing for build-container stops to verify the
-	// bug reproduces on this branch. Remove before commit.
-	if graceGracefulExitFunc != nil {
-		return context.DeadlineExceeded
+	if errors.Is(err, context.DeadlineExceeded) {
+		return &common.BuildError{
+			Inner:         ErrStopKillWaitTimeout,
+			FailureReason: common.RunnerSystemFailure,
+		}
 	}
+
 	return err
 }
 
