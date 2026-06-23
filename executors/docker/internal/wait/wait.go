@@ -68,7 +68,8 @@ func (d *dockerWaiter) StopKillWait(ctx context.Context, containerID string, tim
 	// ContainerStop/retryWait loop. Docker's own SIGTERM→SIGKILL grace period
 	// is controlled by the `timeout` parameter passed to ContainerStop.
 	stopKillTimeout := 2 * time.Minute
-	stopCtx, stopCancel := context.WithTimeout(context.Background(), stopKillTimeout)
+	stopCause := fmt.Errorf("%w after %s", ErrStopKillWaitTimeout, stopKillTimeout)
+	stopCtx, stopCancel := context.WithTimeoutCause(context.Background(), stopKillTimeout, stopCause)
 	defer stopCancel()
 
 	if gracefulExitFunc != nil {
@@ -79,11 +80,11 @@ func (d *dockerWaiter) StopKillWait(ctx context.Context, containerID string, tim
 		_ = d.client.ContainerStop(stopCtx, containerID, container.StopOptions{Timeout: timeout})
 	})
 
-	// wrap as timeout only if the stop–kill timeout fired and the error isn't a script exit
-	if err != nil && errors.Is(stopCtx.Err(), context.DeadlineExceeded) {
+	// wrap as timeout only if the stop-kill timeout fired and the error isn't a script exit
+	if cause := context.Cause(stopCtx); err != nil && errors.Is(cause, ErrStopKillWaitTimeout) {
 		if _, ok := errors.AsType[*common.BuildError](err); !ok {
 			return &common.BuildError{
-				Inner:         fmt.Errorf("%w after %s", ErrStopKillWaitTimeout, stopKillTimeout),
+				Inner:         cause,
 				FailureReason: common.RunnerSystemFailure,
 			}
 		}
