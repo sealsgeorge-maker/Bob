@@ -17,6 +17,9 @@ import (
 
 const testTimeout = 30 * time.Minute
 
+// shellBash is the shell name for bash, used to guard bash-specific test helpers.
+const shellBash = "bash"
+
 type BuildSetupFn func(t *testing.T, build *common.Build)
 
 func RunBuildReturningOutput(t *testing.T, build *common.Build) (string, error) {
