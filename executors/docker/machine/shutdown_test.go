@@ -709,6 +709,73 @@ func TestMachineProvider_Shutdown_TransientStateClosedSignalDoesNotSpin(t *testi
 	assert.True(t, sawSpinGuardWarning, "should warn that the signal fired but state stayed transient")
 }
 
+func TestMachineProvider_Shutdown_InFlightRemovalGaveUp(t *testing.T) {
+	// State=Removing with an in-flight finalizeRemoval that exhausts its
+	// retries: it records removalGaveUp, drops the entry from m.details,
+	// and closes its channel. Drain must count this as a FAILED drain
+	// (the VM may be orphaned) rather than reading the cleared map and
+	// silently reporting success.
+	machine := newMockMachine(t)
+	p := newMachineProvider(docker_executor.NewProvider())
+	p.machine = machine
+
+	hook, removeHook := test.NewHook()
+	defer removeHook()
+	logrus.AddHook(hook)
+
+	config := &common.Config{
+		Machine: &common.MachineConfig{
+			ShutdownDrain: &common.DockerMachineShutdownDrain{
+				Enabled:      true,
+				Concurrency:  1,
+				MaxRetries:   0,
+				RetryBackoff: 10 * time.Millisecond,
+			},
+		},
+	}
+
+	removalDone := make(chan struct{})
+	d := &machineDetails{
+		Name:     "gave-up-removal",
+		State:    machineStateRemoving,
+		Created:  time.Now(),
+		inFlight: removalDone,
+	}
+	p.details["gave-up-removal"] = d
+
+	// Simulate finalizeRemoval giving up: set removalGaveUp before the
+	// delete (production order, so drain observes both), then close.
+	// Drain never ForceRemoves it — the in-flight removal owned it.
+	go func() {
+		awaitDrainParked(t, hook)
+		d.Lock()
+		d.removalGaveUp = true
+		d.Unlock()
+		p.lock.Lock()
+		delete(p.details, "gave-up-removal")
+		p.lock.Unlock()
+		close(removalDone)
+	}()
+
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	p.Shutdown(ctx, config)
+
+	assert.Empty(t, p.details)
+
+	var sawGaveUpWarning, sawFailureSummary bool
+	for _, e := range hook.AllEntries() {
+		if strings.Contains(e.Message, "In-flight removal gave up") {
+			sawGaveUpWarning = true
+		}
+		if strings.Contains(e.Message, "drain completed") && fmt.Sprint(e.Data["failed"]) == "1" {
+			sawFailureSummary = true
+		}
+	}
+	assert.True(t, sawGaveUpWarning, "should warn that the in-flight removal gave up")
+	assert.True(t, sawFailureSummary, "give-up must be counted as a failed drain, not a success")
+}
+
 func TestMachineProvider_CollectAllMachines(t *testing.T) {
 	p := newMachineProvider(docker_executor.NewProvider())
 

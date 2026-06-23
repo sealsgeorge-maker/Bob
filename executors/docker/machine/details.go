@@ -46,6 +46,12 @@ type machineDetails struct {
 	// noticing the channel it just woke on is unchanged.
 	inFlight chan struct{}
 
+	// removalGaveUp records that finalizeRemoval exhausted its retries
+	// and the remote VM may be orphaned. Drain reads it after observing
+	// the entry leave m.details so an in-flight removal that gave up is
+	// counted as a failed drain rather than a silent success.
+	removalGaveUp bool `yaml:"-"`
+
 	lock sync.Mutex
 }
 

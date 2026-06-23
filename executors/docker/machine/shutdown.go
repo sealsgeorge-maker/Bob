@@ -126,6 +126,13 @@ func (m *machineProvider) drainMachineWithRetry(
 	_, stillTracked := m.details[details.Name]
 	m.lock.RUnlock()
 	if !stillTracked {
+		details.Lock()
+		gaveUp := details.removalGaveUp
+		details.Unlock()
+		if gaveUp {
+			machineLogger.Warn("In-flight removal gave up; cloud VM may still exist")
+			return false
+		}
 		machineLogger.Info("Machine drained by in-flight operation")
 		return true
 	}

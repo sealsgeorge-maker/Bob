@@ -462,6 +462,13 @@ func (m *machineProvider) finalizeRemoval(details *machineDetails) {
 		if err := m.machine.ForceRemove(forceCtx, details.Name); err != nil {
 			details.logger().WithError(err).Warningln("ForceRemove on give-up failed")
 		}
+
+		// Record the give-up before dropping the entry so a concurrent
+		// shutdown drain waiting on this removal counts it as failed
+		// rather than reading the cleared map and reporting success.
+		details.Lock()
+		details.removalGaveUp = true
+		details.Unlock()
 	}
 
 	m.lock.Lock()
