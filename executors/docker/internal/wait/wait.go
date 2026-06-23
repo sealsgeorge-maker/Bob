@@ -67,20 +67,29 @@ func (d *dockerWaiter) StopKillWait(ctx context.Context, containerID string, tim
 	// immediately, ContainerStop is never issued, and PID 1 never receives
 	// SIGTERM — it only gets SIGKILL after the network is already disconnected.
 	//
-	// A single 30-second context covers both the graceful-exit func and the
-	// ContainerStop/retryWait loop. This is generous: Docker's own
-	// SIGTERM→SIGKILL grace period is controlled by the `timeout` parameter
-	// passed to ContainerStop.
-	stopCtx, stopCancel := context.WithTimeout(context.Background(), 30*time.Second)
+	// The 2-minute cap is a safety net for pathological cases (stuck mounts,
+	// D-state processes, hung shim) rather than a tight bound on normal
+	// operation. Real-world stop durations vary with daemon load and
+	// workload; pre-19.1.0 had no cap here and that worked, so we want a
+	// value generous enough that normal variance doesn't trigger it. If the
+	// cap does fire, callers treat it as non-fatal via ErrStopKillWaitTimeout.
+	stopCtx, stopCancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer stopCancel()
 
 	if graceGracefulExitFunc != nil {
 		_ = graceGracefulExitFunc(stopCtx, containerID)
 	}
 
-	return d.retryWait(stopCtx, containerID, func() {
+	err := d.retryWait(stopCtx, containerID, func() {
 		_ = d.client.ContainerStop(stopCtx, containerID, container.StopOptions{Timeout: timeout})
 	})
+
+	// TEMPORARY: simulate Site B firing for build-container stops to verify the
+	// bug reproduces on this branch. Remove before commit.
+	if graceGracefulExitFunc != nil {
+		return context.DeadlineExceeded
+	}
+	return err
 }
 
 func (d *dockerWaiter) retryWait(ctx context.Context, containerID string, stopFn func()) error {
