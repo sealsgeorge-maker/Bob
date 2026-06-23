@@ -20,8 +20,8 @@ func newCursorStore(config *common.RunnerConfig) *cursorStore {
 	hashInput := fmt.Sprintf("%s-%s", config.URL, config.Token)
 	hash := sha256.Sum256([]byte(hashInput))
 	runnerID := hex.EncodeToString(hash[:])[:12]
-	
-	dir := "/tmp/gitlab-runner-state"
+
+	dir := filepath.Join(os.TempDir(), "gitlab-runner-state")
 	_ = os.MkdirAll(dir, 0700)
 
 	return &cursorStore{

@@ -121,6 +121,9 @@ func (p *executor) prepareCredentials() (Credentials, error) {
 		creds.Variables[v.Key] = v.Value
 	}
 
+	// StatePayload carries the job token so the runner can re-authenticate
+	// a trace after a restart. The plugin receives this opaque bytes field
+	// and must treat it as a secret; it is not intended for general use.
 	creds.StatePayload = []byte(p.Build.Token)
 
 	return creds, nil

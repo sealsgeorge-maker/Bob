@@ -1475,7 +1475,7 @@ type RunnerSettings struct {
 	Machine    *DockerMachine    `toml:"machine,omitempty" json:"machine,omitempty" group:"docker machine provider" namespace:"machine"`
 	Kubernetes *KubernetesConfig `toml:"kubernetes,omitempty" json:"kubernetes,omitempty" group:"kubernetes executor" namespace:"kubernetes"`
 	Custom     *CustomConfig     `toml:"custom,omitempty" json:"custom,omitempty" group:"custom executor" namespace:"custom"`
-	Plugin     *PluginConfig     `toml:"plugin,omitempty" json:"plugin,omitempty" group:"plugin executor" namespace:"plguin"`
+	Plugin     *PluginConfig     `toml:"plugin,omitempty" json:"plugin,omitempty" group:"plugin executor" namespace:"plugin"`
 
 	Autoscaler *AutoscalerConfig `toml:"autoscaler,omitempty" json:",omitempty"`
 

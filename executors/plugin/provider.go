@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"strconv"
+	"sync"
 
 	goplugin "github.com/hashicorp/go-plugin"
 	"github.com/sirupsen/logrus"
@@ -24,6 +25,7 @@ func (d *pluginExecutorData) LogFields() map[string]string {
 }
 
 type provider struct {
+	mu     sync.Mutex
 	cancel context.CancelFunc
 }
 
@@ -51,7 +53,10 @@ func (p *provider) Create() common.Executor {
 }
 
 func (p *provider) Acquire(config *common.RunnerConfig) (common.ExecutorData, error) {
-	clientConfig := discoverPlugin(config.Plugin.PluginPath)
+	clientConfig, err := discoverPlugin(config.Plugin.PluginPath)
+	if err != nil {
+		return nil, err
+	}
 	grpcClient := goplugin.NewClient(&clientConfig)
 
 	rpcClient, err := grpcClient.Client()
@@ -72,7 +77,9 @@ func (p *provider) Acquire(config *common.RunnerConfig) (common.ExecutorData, er
 	}
 
 	ctx, cancel := context.WithCancel(context.Background())
+	p.mu.Lock()
 	p.cancel = cancel
+	p.mu.Unlock()
 	go p.runDiscovery(ctx, data.client, config)
 
 	return data, nil
@@ -164,8 +171,11 @@ func (p *provider) resumeJobStream(ctx context.Context, client ExecutorPlugin, b
 }
 
 func (p *provider) Release(config *common.RunnerConfig, data common.ExecutorData) {
-	if p.cancel != nil {
-		p.cancel()
+	p.mu.Lock()
+	cancel := p.cancel
+	p.mu.Unlock()
+	if cancel != nil {
+		cancel()
 	}
 	if d, ok := data.(*pluginExecutorData); ok && d.grpcClient != nil {
 		d.grpcClient.Kill()
