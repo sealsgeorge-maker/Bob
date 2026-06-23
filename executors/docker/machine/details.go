@@ -35,6 +35,23 @@ type machineDetails struct {
 	// defaultMaxRemovalAttempts in that case.
 	maxRemovalAttempts int `yaml:"-"`
 
+	// inFlight is the completion signal for an asynchronous operation
+	// currently mutating this machine. Set by create() / remove()
+	// before spawning the goroutine; closed by the goroutine on exit.
+	// A new op replaces it (it is never cleared back to nil), so drain
+	// re-reads it after each wake to follow a create->remove handoff.
+	// If a goroutine closes it but leaves the entry in a transient
+	// state without a replacement, drain would wake on the closed
+	// channel forever; waitForDrainableState guards against that by
+	// noticing the channel it just woke on is unchanged.
+	inFlight chan struct{}
+
+	// removalGaveUp records that finalizeRemoval exhausted its retries
+	// and the remote VM may be orphaned. Drain reads it after observing
+	// the entry leave m.details so an in-flight removal that gave up is
+	// counted as a failed drain rather than a silent success.
+	removalGaveUp bool `yaml:"-"`
+
 	lock sync.Mutex
 }
 
