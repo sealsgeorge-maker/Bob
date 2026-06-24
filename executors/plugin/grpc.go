@@ -36,8 +36,8 @@ func (m *GRPCClient) SchemaSpec(ctx context.Context) (*common.RunnerConfig, Work
 	return &configSchema, workloadSchema, nil
 }
 
-func (m *GRPCClient) Init(ctx context.Context, logger *slog.Logger, config []byte) error {
-	_, err := m.client.Init(ctx, &pb.InitRequest{Config: config})
+func (m *GRPCClient) Init(ctx context.Context, logger *slog.Logger, config common.RunnerConfig) error {
+	_, err := m.client.Init(ctx, &pb.InitRequest{Config: encodeJSON(config)})
 	return err
 }
 
@@ -194,66 +194,69 @@ func (s *GRPCServer) Connect(stream pb.Executor_ConnectServer) error {
 	if err != nil {
 		return err
 	}
-	creds := decodeCredentials(msg.GetCredentials())
 
-	rwc, err := s.Impl.Connect(stream.Context(), creds)
+	rwc, err := s.Impl.Connect(stream.Context(), decodeCredentials(msg.GetCredentials()))
 	if err != nil {
 		return err
 	}
 	defer rwc.Close()
 
 	errChan := make(chan error, 2)
-
-	// Read from plugin execution, send to gRPC client
-	go func() {
-		buf := make([]byte, 4096)
-		for {
-			n, err := rwc.Read(buf)
-			if n > 0 {
-				if sendErr := stream.Send(&pb.ConnectMessage{
-					Payload: &pb.ConnectMessage_Data{Data: buf[:n]},
-				}); sendErr != nil {
-					errChan <- sendErr
-					return
-				}
-			}
-			if err != nil {
-				if errors.Is(err, io.EOF) {
-					// Send exit code upon EOF
-					_ = stream.Send(&pb.ConnectMessage{
-						Payload: &pb.ConnectMessage_ExitCode{ExitCode: int32(rwc.ExitCode())},
-					})
-					errChan <- nil
-				} else {
-					errChan <- err
-				}
-				return
-			}
-		}
-	}()
-
-	// Read from gRPC client, write to plugin execution
-	go func() {
-		for {
-			msg, err := stream.Recv()
-			if err != nil {
-				if errors.Is(err, io.EOF) {
-					errChan <- nil
-				} else {
-					errChan <- err
-				}
-				return
-			}
-			if data := msg.GetData(); len(data) > 0 {
-				if _, writeErr := rwc.Write(data); writeErr != nil {
-					errChan <- writeErr
-					return
-				}
-			}
-		}
-	}()
-
+	go pumpPluginToStream(rwc, stream, errChan)
+	go pumpStreamToPlugin(stream, rwc, errChan)
 	return <-errChan
+}
+
+// pumpPluginToStream reads from the plugin execution stream and forwards data to the gRPC client.
+func pumpPluginToStream(rwc ExecutionStream, stream pb.Executor_ConnectServer, errChan chan<- error) {
+	buf := make([]byte, 4096)
+	for {
+		n, err := rwc.Read(buf)
+		if n > 0 {
+			if sendErr := stream.Send(&pb.ConnectMessage{
+				Payload: &pb.ConnectMessage_Data{Data: buf[:n]},
+			}); sendErr != nil {
+				errChan <- sendErr
+				return
+			}
+		}
+		if err != nil {
+			errChan <- pumpPluginEOF(rwc, stream, err)
+			return
+		}
+	}
+}
+
+// pumpPluginEOF handles EOF from the plugin by sending the exit code, or returns the error.
+func pumpPluginEOF(rwc ExecutionStream, stream pb.Executor_ConnectServer, err error) error {
+	if !errors.Is(err, io.EOF) {
+		return err
+	}
+	_ = stream.Send(&pb.ConnectMessage{
+		Payload: &pb.ConnectMessage_ExitCode{ExitCode: int32(rwc.ExitCode())},
+	})
+	return nil
+}
+
+// pumpStreamToPlugin reads from the gRPC client and forwards data to the plugin execution stream.
+func pumpStreamToPlugin(stream pb.Executor_ConnectServer, rwc ExecutionStream, errChan chan<- error) {
+	for {
+		msg, err := stream.Recv()
+		if err != nil {
+			if errors.Is(err, io.EOF) {
+				errChan <- nil
+			} else {
+				errChan <- err
+			}
+			return
+		}
+		if data := msg.GetData(); len(data) > 0 {
+			if _, writeErr := rwc.Write(data); writeErr != nil {
+				errChan <- writeErr
+				return
+			}
+		}
+	}
 }
 
 func (s *GRPCServer) Reserve(ctx context.Context, req *pb.Empty) (*pb.ReserveResponse, error) {

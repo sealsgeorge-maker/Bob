@@ -86,9 +86,13 @@ func (p *provider) Acquire(config *common.RunnerConfig) (common.ExecutorData, er
 
 func (p *provider) runDiscovery(ctx context.Context, client ExecutorPlugin, config *common.RunnerConfig) {
 	store := newCursorStore(config)
-	currentCursor, _ := store.Load()
+	currentCursor, err := store.Load()
+	if err != nil {
+		logrus.WithError(err).Warn("Failed to load plugin cursor; starting from 0")
+		currentCursor = 0
+	}
 
-	err := client.Discover(ctx, currentCursor, true, func(creds Credentials, newCursor uint64) error {
+	err = client.Discover(ctx, currentCursor, true, func(creds Credentials, newCursor uint64) error {
 		if err := p.handleDiscoveredWorkload(ctx, client, creds, config); err != nil {
 			logrus.WithError(err).Errorf("Failed to handle discovered workload %s", creds.JobID)
 			return err

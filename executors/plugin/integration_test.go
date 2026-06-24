@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 
 	"gitlab.com/gitlab-org/gitlab-runner/common"
@@ -39,6 +40,7 @@ func TestPluginExecutor_Integration(t *testing.T) {
 	stubPath := buildStubPlugin(t)
 
 	var traceBuffer bytes.Buffer
+	_ = traceBuffer // wired via buildlogger below
 	build := &common.Build{
 		Job: spec.Job{
 			Variables: spec.Variables{{Key: "CI_PROJECT_ID", Value: "123"}},
@@ -52,8 +54,16 @@ func TestPluginExecutor_Integration(t *testing.T) {
 		},
 	}
 
-	buildTrace := &common.MockJobTrace{} 
-	buildLogger := buildlogger.New(buildTrace, build.Log(), buildlogger.Options{}) 
+	var traceBuffer bytes.Buffer
+
+	buildTrace := &common.MockJobTrace{}
+	buildTrace.On("Write", mock.Anything).Run(func(args mock.Arguments) {
+		_, _ = traceBuffer.Write(args.Get(0).([]byte))
+	}).Return(0, nil)
+	buildTrace.On("IsStdout").Return(false).Maybe()
+	buildTrace.On("Success").Return(nil).Maybe()
+	buildTrace.On("Fail", mock.Anything, mock.Anything).Return(nil).Maybe()
+	buildLogger := buildlogger.New(buildTrace, build.Log(), buildlogger.Options{})
 
 	execObj := &executor{
 		AbstractExecutor: executors.AbstractExecutor{
@@ -75,15 +85,15 @@ func TestPluginExecutor_Integration(t *testing.T) {
 
 	fakeScript := "echo 'Integration test script payload'"
 	cmd := common.ExecutorCommand{
-		Script: fakeScript,
+		Script:  fakeScript,
 		Context: context.Background(),
 	}
-	
+
 	err = execObj.Run(cmd)
 	require.NoError(t, err, "Run should execute without errors")
 
 	execObj.Cleanup()
-	
+
 	if execObj.grpcClient != nil {
 		assert.True(t, execObj.grpcClient.Exited(), "Plugin process should be terminated after Cleanup")
 	}
