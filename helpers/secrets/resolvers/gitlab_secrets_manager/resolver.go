@@ -8,6 +8,7 @@ import (
 	"gitlab.com/gitlab-org/gitlab-runner/common/spec"
 	"gitlab.com/gitlab-org/gitlab-runner/helpers/gitlab_secrets_manager/service"
 	"gitlab.com/gitlab-org/gitlab-runner/helpers/secrets"
+	"gitlab.com/gitlab-org/gitlab-runner/helpers/secrets/resolvers/internal/vaulterr"
 	"gitlab.com/gitlab-org/gitlab-runner/helpers/vault"
 )
 
@@ -62,34 +63,15 @@ func (r *resolver) Resolve() (string, error) {
 		),
 	)
 	if err != nil {
-		return "", classifyVaultError(fmt.Errorf("creating vault client: %w", err))
+		return "", vaulterr.Classify(fmt.Errorf("creating vault client: %w", err))
 	}
 
 	value, err := service.NewGitlabSecretsManager(client).GetSecret(gsmSecret)
 	if err != nil {
-		return "", classifyVaultError(fmt.Errorf("getting secret: %w", err))
+		return "", vaulterr.Classify(fmt.Errorf("getting secret: %w", err))
 	}
 
 	return value, nil
-}
-
-// classifyVaultError tags user-induced Vault authentication/authorization
-// failures as ConfigurationError so they are reported as script failures
-// rather than runner system failures (which page the EOC). See
-// https://gitlab.com/gitlab-com/gl-infra/production-engineering/-/work_items/28729
-func classifyVaultError(err error) error {
-	if err == nil {
-		return nil
-	}
-
-	if vault.IsUserAuthError(err) {
-		return &common.BuildError{
-			Inner:         err,
-			FailureReason: common.ConfigurationError,
-		}
-	}
-
-	return err
 }
 
 func init() {

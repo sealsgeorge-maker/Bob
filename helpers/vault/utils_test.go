@@ -60,28 +60,30 @@ func TestUnwrappedAPIResponseError_Is(t *testing.T) {
 	assert.NotErrorIs(t, newUnwrappedAPIResponseError(-1, []string{"test1", "test2"}), assert.AnError)
 }
 
-func TestIsUserAuthError(t *testing.T) {
+func TestClassifyError(t *testing.T) {
 	tests := map[string]struct {
 		err      error
-		expected bool
+		expected Fault
 	}{
-		"nil error":                 {nil, false},
-		"non-API error":             {assert.AnError, false},
-		"unwrapped 400":             {newUnwrappedAPIResponseError(400, []string{"bad request"}), true},
-		"unwrapped 401":             {newUnwrappedAPIResponseError(401, []string{"missing client token"}), true},
-		"unwrapped 403":             {newUnwrappedAPIResponseError(403, []string{"permission denied"}), true},
-		"unwrapped 404":             {newUnwrappedAPIResponseError(404, []string{"not found"}), false},
-		"unwrapped 500":             {newUnwrappedAPIResponseError(500, []string{"internal"}), false},
-		"unwrapped 503":             {newUnwrappedAPIResponseError(503, []string{"sealed"}), false},
-		"wrapped unwrapped 403":     {fmt.Errorf("auth: %w", newUnwrappedAPIResponseError(403, []string{"permission denied"})), true},
-		"raw api.ResponseError 403": {&api.ResponseError{StatusCode: 403, Errors: []string{"permission denied"}}, true},
-		"raw api.ResponseError 500": {&api.ResponseError{StatusCode: 500, Errors: []string{"internal"}}, false},
-		"wrapped api.ResponseError": {fmt.Errorf("auth: %w", &api.ResponseError{StatusCode: 401, Errors: []string{"x"}}), true},
+		"nil error":                   {nil, FaultNone},
+		"non-API error":               {assert.AnError, FaultNone},
+		"400 is not attributed":       {newUnwrappedAPIResponseError(400, []string{"bad request"}), FaultNone},
+		"401 is user fault":           {newUnwrappedAPIResponseError(401, []string{"missing client token"}), FaultUser},
+		"403 is user fault":           {newUnwrappedAPIResponseError(403, []string{"permission denied"}), FaultUser},
+		"404 is user fault":           {newUnwrappedAPIResponseError(404, []string{"not found"}), FaultUser},
+		"429 is not attributed":       {newUnwrappedAPIResponseError(429, []string{"rate limited"}), FaultNone},
+		"500 is server fault":         {newUnwrappedAPIResponseError(500, []string{"internal"}), FaultServer},
+		"503 is server fault":         {newUnwrappedAPIResponseError(503, []string{"sealed"}), FaultServer},
+		"wrapped 403 is user fault":   {fmt.Errorf("auth: %w", newUnwrappedAPIResponseError(403, []string{"permission denied"})), FaultUser},
+		"raw api 403 is user fault":   {&api.ResponseError{StatusCode: 403, Errors: []string{"permission denied"}}, FaultUser},
+		"raw api 404 is user fault":   {&api.ResponseError{StatusCode: 404, Errors: []string{"not found"}}, FaultUser},
+		"raw api 502 is server fault": {&api.ResponseError{StatusCode: 502, Errors: []string{"bad gateway"}}, FaultServer},
+		"wrapped raw api 401":         {fmt.Errorf("auth: %w", &api.ResponseError{StatusCode: 401, Errors: []string{"x"}}), FaultUser},
 	}
 
 	for tn, tt := range tests {
 		t.Run(tn, func(t *testing.T) {
-			assert.Equal(t, tt.expected, IsUserAuthError(tt.err))
+			assert.Equal(t, tt.expected, ClassifyError(tt.err))
 		})
 	}
 }

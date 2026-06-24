@@ -126,22 +126,26 @@ func TestResolver_Resolve(t *testing.T) {
 	}
 }
 
-// TestResolver_Resolve_VaultErrorClassification verifies that user-induced
-// Vault auth/authz errors are reported as ConfigurationError (which maps to
-// ScriptFailure), while genuine server-side failures stay unclassified and
-// bubble up as RunnerSystemFailure. See
-// https://gitlab.com/gitlab-com/gl-infra/production-engineering/-/work_items/28729
+// TestResolver_Resolve_VaultErrorClassification verifies that the resolver maps
+// Vault errors to the correct job failure reason:
+//   - user-fault statuses (401/403/404) -> ConfigurationError (-> ScriptFailure)
+//   - Vault server faults (5xx)          -> RunnerExternalDependencyFailure
+//   - everything else (incl. 400)        -> unclassified (-> RunnerSystemFailure)
+//
+// See https://gitlab.com/gitlab-com/gl-infra/production-engineering/-/work_items/28729
 func TestResolver_Resolve_VaultErrorClassification(t *testing.T) {
 	tests := map[string]struct {
-		statusCode               int
-		expectConfigurationError bool
+		statusCode int
+		// expectedReason is the FailureReason of the resulting *common.BuildError,
+		// or "" if the error should NOT be wrapped in a BuildError.
+		expectedReason spec.JobFailureReason
 	}{
-		"400 bad request is user error":  {400, true},
-		"401 unauthorized is user error": {401, true},
-		"403 forbidden is user error":    {403, true},
-		"404 not found stays system":     {404, false},
-		"500 server error stays system":  {500, false},
-		"503 sealed vault stays system":  {503, false},
+		"400 bad request is unclassified":  {400, ""},
+		"401 unauthorized is config error": {401, common.ConfigurationError},
+		"403 forbidden is config error":    {403, common.ConfigurationError},
+		"404 not found is config error":    {404, common.ConfigurationError},
+		"500 server error is external dep": {500, common.RunnerExternalDependencyFailure},
+		"503 sealed vault is external dep": {503, common.RunnerExternalDependencyFailure},
 	}
 
 	secret := spec.Secret{
@@ -167,11 +171,11 @@ func TestResolver_Resolve_VaultErrorClassification(t *testing.T) {
 
 			var buildErr *common.BuildError
 			isBuildErr := errors.As(err, &buildErr)
-			if tt.expectConfigurationError {
+			if tt.expectedReason != "" {
 				assert.True(t, isBuildErr, "expected *common.BuildError, got %T: %v", err, err)
-				assert.Equal(t, common.ConfigurationError, buildErr.FailureReason)
+				assert.Equal(t, tt.expectedReason, buildErr.FailureReason)
 			} else {
-				assert.False(t, isBuildErr, "5xx/4xx-non-auth errors must not be tagged as BuildError")
+				assert.False(t, isBuildErr, "unclassified status must not be tagged as BuildError")
 			}
 		})
 	}
