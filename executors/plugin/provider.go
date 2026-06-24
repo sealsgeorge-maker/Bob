@@ -70,8 +70,14 @@ func (p *provider) Acquire(config *common.RunnerConfig) (common.ExecutorData, er
 		return nil, err
 	}
 
+	client, ok := raw.(ExecutorPlugin)
+	if !ok {
+		grpcClient.Kill()
+		return nil, fmt.Errorf("dispensed plugin does not implement ExecutorPlugin")
+	}
+
 	data := &pluginExecutorData{
-		client:     raw.(ExecutorPlugin),
+		client:     client,
 		grpcClient: grpcClient,
 	}
 
