@@ -94,6 +94,7 @@ default:
     key:
       prefix: "${CI_JOB_NAME}-${CI_COMMIT_REF_SLUG}"
       files:
+        - go.mod
         - go.sum
 
 .go-cache-windows:
@@ -110,6 +111,7 @@ default:
     key:
       prefix: "${CI_JOB_NAME}-${CI_COMMIT_REF_SLUG}"
       files:
+        - go.mod
         - go.sum
 
 .windows-dependency-checksums:
