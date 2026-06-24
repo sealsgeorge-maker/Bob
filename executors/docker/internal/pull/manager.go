@@ -263,6 +263,7 @@ func (m *manager) pullDockerImage(imageName string, options spec.ImageDockerOpti
 		retry.New().
 			WithContext(m.context).
 			WithBackoff(m.pullRetryMinBackoff, m.pullRetryMaxBackoff).
+			WithBackoffJitter().
 			WithCheck(func(tries int, err error) bool {
 				var buildErr *common.BuildError
 				if tries >= m.pullMaxAttempts ||
