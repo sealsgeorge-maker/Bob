@@ -253,6 +253,37 @@ func TestDockerPullDoesNotRetryNonTransientFailure(t *testing.T) {
 	assert.Equal(t, common.ImagePullFailure, buildError.FailureReason)
 }
 
+func TestDockerPullStopsRetryingWhenContextCancelled(t *testing.T) {
+	c := docker.NewMockClient(t)
+
+	dockerConfig := &common.DockerConfig{}
+	dockerOptions := spec.ImageDockerOptions{}
+	m := newDefaultTestManager(t, c, dockerConfig)
+
+	// Long backoff so the post-attempt wait is decided by context cancellation
+	// winning the select, not by the backoff timer elapsing first.
+	m.pullRetryMinBackoff = time.Minute
+	m.pullRetryMaxBackoff = time.Minute
+
+	ctx, cancel := context.WithCancel(m.context)
+	m.context = ctx
+
+	// A transient failure would normally be retried. Cancelling the build
+	// context during the first attempt must stop the loop. The Once() is the
+	// assertion: a second pull means cancellation was ignored.
+	c.On("ImagePullBlocking", m.context, "flaky:latest", mock.AnythingOfType("image.PullOptions")).
+		Run(func(mock.Arguments) { cancel() }).
+		Return(errors.New(
+			`Get "https://gitlab.com/jwt/auth": context deadline exceeded ` +
+				`(Client.Timeout exceeded while awaiting headers)`,
+		)).
+		Once()
+
+	img, err := m.pullDockerImage("flaky", dockerOptions, nil)
+	assert.Nil(t, img)
+	assert.ErrorIs(t, err, context.Canceled)
+}
+
 func TestDockerForExistingImage(t *testing.T) {
 	c := docker.NewMockClient(t)
 
