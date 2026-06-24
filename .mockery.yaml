@@ -11,4 +11,5 @@ packages:
     config:
       exclude-subpkg-regex:
         - executors/internal/autoscaler
+        - executors/plugin
       recursive: true

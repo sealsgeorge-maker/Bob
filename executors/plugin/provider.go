@@ -97,7 +97,9 @@ func (p *provider) runDiscovery(ctx context.Context, client ExecutorPlugin, conf
 			logrus.WithError(err).Errorf("Failed to handle discovered workload %s", creds.JobID)
 			return err
 		}
-		_ = store.Save(newCursor)
+		if saveErr := store.Save(newCursor); saveErr != nil {
+			logrus.WithError(saveErr).Warn("Failed to save plugin cursor")
+		}
 		return nil
 	})
 
