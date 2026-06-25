@@ -79,6 +79,12 @@ func (m *manager) Create(ctx context.Context, networkMode string, enableIPv6 boo
 	var networkResponse network.CreateResponse
 	var err error
 	for attempt := 1; attempt <= maxAttempts; attempt++ {
+		if attempt > 1 {
+			time.Sleep(time.Duration(attempt-1) * 500 * time.Millisecond)
+			m.logger.Debugln(fmt.Sprintf(
+				"Retrying network creation (attempt %d/%d)...", attempt, maxAttempts))
+		}
+
 		networkResponse, err = m.client.NetworkCreate(
 			ctx,
 			networkName,
@@ -90,12 +96,6 @@ func (m *manager) Create(ctx context.Context, networkMode string, enableIPv6 boo
 		)
 		if err == nil {
 			break
-		}
-		if attempt < maxAttempts {
-			m.logger.Debugln(fmt.Sprintf(
-				"Failed to create network %s (attempt %d/%d): %v. Retrying...",
-				networkName, attempt, maxAttempts, err))
-			time.Sleep(time.Duration(attempt) * 500 * time.Millisecond)
 		}
 	}
 	if err != nil {
