@@ -266,28 +266,10 @@ func (m *manager) pullDockerImage(imageName string, options spec.ImageDockerOpti
 			WithBackoff(m.pullRetryMinBackoff, m.pullRetryMaxBackoff).
 			WithBackoffJitter().
 			WithCheck(func(tries int, err error) bool {
-				var buildErr *common.BuildError
-				if tries >= m.pullMaxAttempts ||
-					!errors.As(err, &buildErr) ||
-					buildErr.FailureReason != common.RunnerExternalDependencyFailure {
-					return false
-				}
-
-				m.logger.Warningln(fmt.Sprintf(
-					"Failed to pull image %q (attempt #%d), retrying: %v", imageName, tries, err))
-				return true
+				return m.shouldRetryImagePull(imageName, tries, err)
 			}),
 		func() error {
-			if err := m.client.ImagePullBlocking(m.context, ref, opts); err != nil {
-				// A cancelled or timed-out build context must not be
-				// misclassified as an image-pull failure (and must not be
-				// retried), so surface the cancellation reason directly.
-				if cancelErr := contextCancellationBuildError(m.context); cancelErr != nil {
-					return cancelErr
-				}
-				return &common.BuildError{Inner: err, FailureReason: common.ClassifyImagePullFailure(err.Error())}
-			}
-			return nil
+			return m.imagePullOnce(ref, opts)
 		},
 	).Run()
 	if pullErr != nil {
@@ -305,6 +287,36 @@ func (m *manager) pullDockerImage(imageName string, options spec.ImageDockerOpti
 		}
 	}
 	return &image, nil
+}
+
+// shouldRetryImagePull decides whether a failed pull attempt should be retried.
+// Only transient (network/registry) failures are retried, and only up to
+// pullMaxAttempts; missing-image, auth-denied and cancellation failures are not.
+func (m *manager) shouldRetryImagePull(imageName string, tries int, err error) bool {
+	var buildErr *common.BuildError
+	if tries >= m.pullMaxAttempts ||
+		!errors.As(err, &buildErr) ||
+		buildErr.FailureReason != common.RunnerExternalDependencyFailure {
+		return false
+	}
+
+	m.logger.Warningln(fmt.Sprintf(
+		"Failed to pull image %q (attempt #%d), retrying: %v", imageName, tries, err))
+	return true
+}
+
+// imagePullOnce performs a single docker pull and classifies any failure. A
+// cancelled or timed-out build context must not be misclassified as an
+// image-pull failure (and must not be retried), so surface the cancellation
+// reason directly.
+func (m *manager) imagePullOnce(ref string, opts image.PullOptions) error {
+	if err := m.client.ImagePullBlocking(m.context, ref, opts); err != nil {
+		if cancelErr := contextCancellationBuildError(m.context); cancelErr != nil {
+			return cancelErr
+		}
+		return &common.BuildError{Inner: err, FailureReason: common.ClassifyImagePullFailure(err.Error())}
+	}
+	return nil
 }
 
 // contextCancellationBuildError returns a BuildError describing the cancellation
