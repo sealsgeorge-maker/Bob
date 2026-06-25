@@ -144,21 +144,12 @@ func (b *Build) validateAttemptSettings() []error {
 		}
 	}
 
-	clampWindows := func(variable *int, varName string) {
-		const minAttempts, maxAttempts = 1, 3
-		val := max(minAttempts, min(maxAttempts, *variable))
-		if val != *variable {
-			*variable = val
-			errs = append(errs, fmt.Errorf("%s: number of attempts out of the range [%d, %d], clamping to: %d", varName, minAttempts, maxAttempts, *variable))
-		}
-	}
-
 	clamp(&b.buildSettings.ExecutorJobSectionAttempts, "EXECUTOR_JOB_SECTION_ATTEMPTS")
 	clamp(&b.buildSettings.GetSourcesAttempts, "GET_SOURCES_ATTEMPTS")
 	clamp(&b.buildSettings.ArtifactDownloadAttempts, "ARTIFACT_DOWNLOAD_ATTEMPTS")
 	clamp(&b.buildSettings.RestoreCacheAttempts, "RESTORE_CACHE_ATTEMPTS")
 	clamp(&b.buildSettings.SecretsRetrievalAttempts, "SECRETS_RETRIEVAL_ATTEMPTS")
-	clampWindows(&b.buildSettings.WindowsNetworkAttachAttempts, "WINDOWS_NETWORK_ATTACH_ATTEMPTS")
+	clamp(&b.buildSettings.WindowsNetworkAttachAttempts, "WINDOWS_NETWORK_ATTACH_ATTEMPTS")
 
 	return errs
 }
