@@ -258,10 +258,11 @@ func (m *manager) pullDockerImage(imageName string, options spec.ImageDockerOpti
 	// Retry the pull on transient (network/registry) failures such as HTTP
 	// client timeouts talking to the registry auth endpoint. Non-transient
 	// failures (missing image, auth denied) are returned immediately so they
-	// still fail fast and fall through to the next configured pull policy.
+	// still fail fast and fall through to the next configured pull policy. A
+	// cancelled or timed-out build context is classified inside the run func
+	// below and is never retried, so the loop stops on cancellation.
 	pullErr := retry.NewNoValue(
 		retry.New().
-			WithContext(m.context).
 			WithBackoff(m.pullRetryMinBackoff, m.pullRetryMaxBackoff).
 			WithBackoffJitter().
 			WithCheck(func(tries int, err error) bool {
@@ -278,6 +279,12 @@ func (m *manager) pullDockerImage(imageName string, options spec.ImageDockerOpti
 			}),
 		func() error {
 			if err := m.client.ImagePullBlocking(m.context, ref, opts); err != nil {
+				// A cancelled or timed-out build context must not be
+				// misclassified as an image-pull failure (and must not be
+				// retried), so surface the cancellation reason directly.
+				if cancelErr := contextCancellationBuildError(m.context); cancelErr != nil {
+					return cancelErr
+				}
 				return &common.BuildError{Inner: err, FailureReason: common.ClassifyImagePullFailure(err.Error())}
 			}
 			return nil
@@ -288,7 +295,41 @@ func (m *manager) pullDockerImage(imageName string, options spec.ImageDockerOpti
 	}
 
 	image, _, err := m.client.ImageInspectWithRaw(m.context, imageName)
-	return &image, err
+	if err != nil {
+		if cancelErr := contextCancellationBuildError(m.context); cancelErr != nil {
+			return nil, cancelErr
+		}
+		return nil, &common.BuildError{
+			Inner:         fmt.Errorf("inspecting image %q after pull: %w", imageName, err),
+			FailureReason: common.ClassifyImagePullFailure(err.Error()),
+		}
+	}
+	return &image, nil
+}
+
+// contextCancellationBuildError returns a BuildError describing the cancellation
+// if ctx has been canceled or its deadline exceeded; otherwise it returns nil.
+// This mirrors the semantics of (*Build).runtimeStateAndError so deep call sites
+// don't misclassify cancellations as image-pull or system failures.
+//
+// Both ctx.Err() and context.Cause(ctx) are checked for DeadlineExceeded so
+// that a deadline created with context.WithDeadlineCause is still classified
+// as a timeout even when its custom cause does not wrap context.DeadlineExceeded.
+func contextCancellationBuildError(ctx context.Context) error {
+	if ctx.Err() == nil {
+		return nil
+	}
+	cause := context.Cause(ctx)
+	if errors.Is(cause, context.DeadlineExceeded) || errors.Is(ctx.Err(), context.DeadlineExceeded) {
+		return &common.BuildError{
+			Inner:         cause,
+			FailureReason: common.JobExecutionTimeout,
+		}
+	}
+	return &common.BuildError{
+		Inner:         common.ErrJobCanceled,
+		FailureReason: common.JobCanceled,
+	}
 }
 
 // getPullPolicies selects the pull_policy configurations originating from
