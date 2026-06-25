@@ -13,12 +13,12 @@ title: VirtualBox
 {{< /details >}}
 
 > [!note]
-Parallels executorは、VirtualBox executorと同じように機能します。ローカルキャッシュはサポートされていません。[分散キャッシュ](../configuration/speed_up_job_execution.md)はサポートされています。
+> Parallels executorは、VirtualBox executorと同じように機能します。ローカルキャッシュはサポートされていません。[分散キャッシュ](../configuration/speed_up_job_execution.md)はサポートされています。
 
 VirtualBoxを使用すると、VirtualBoxの仮想化を使用して、すべてのビルドにクリーンなビルド環境を提供できます。このexecutorは、VirtualBoxで実行できるすべてのシステムをサポートします。唯一必要なのは、仮想マシンがSSHサーバーを公開しており、BashまたはPowerShellと互換性のあるシェルを提供していることだけです。
 
 > [!note]
-RunnerがVirtualBox executorを使用するいずれかの仮想マシンで、[共通の前提条件](_index.md#git-requirements-for-non-docker-executors)を満たしていることを確認してください。
+> RunnerがVirtualBox executorを使用するいずれかの仮想マシンで、[共通の前提条件](_index.md#git-requirements-for-non-docker-executors)を満たしていることを確認してください。
 
 ## 概要 {#overview}
 

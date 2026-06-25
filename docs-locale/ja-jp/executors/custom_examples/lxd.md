@@ -37,7 +37,7 @@ title: Custom executorでLXDを使用する
     cleanup_exec = "/opt/lxd-driver/cleanup.sh" # Path to bash script to delete container.
 ```
 
-## ベース {#base}
+## Base {#base}
 
 各ステージ ([prepare](#prepare)、[run](#run)、[cleanup](#cleanup)) は、このスクリプトを使用して、スクリプト全体で使用される変数を生成します。
 

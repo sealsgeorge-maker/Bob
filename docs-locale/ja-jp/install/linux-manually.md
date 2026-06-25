@@ -157,7 +157,7 @@ dnf install -y gitlab-runner-helper-images.rpm gitlab-runner_<arch>.rpm
    rootの`$PATH`に`/usr/local/bin/`があることを確認してください。ない場合は、`command not found`エラーが発生する可能性があります。または、`gitlab-runner`を`/usr/bin/`のような別の場所にインストールすることもできます。
 
 > [!note]
-`gitlab-runner`がサービスとしてインストールされ実行される場合、rootとして実行されますが、`install`コマンドで指定されたユーザーとしてジョブを実行します。つまり、キャッシュやアーティファクトなどの一部のジョブ機能は`/usr/local/bin/gitlab-runner`コマンドを実行する必要があります。したがって、ジョブ実行ユーザーが実行可能ファイルにアクセスできる必要があります。
+> `gitlab-runner`がサービスとしてインストールされ実行される場合、rootとして実行されますが、`install`コマンドで指定されたユーザーとしてジョブを実行します。つまり、キャッシュやアーティファクトなどの一部のジョブ機能は`/usr/local/bin/gitlab-runner`コマンドを実行する必要があります。したがって、ジョブ実行ユーザーが実行可能ファイルにアクセスできる必要があります。
 
 ### アップグレード {#upgrade-1}
 
@@ -256,7 +256,7 @@ wget https://s3.dualstack.us-east-1.amazonaws.com/gitlab-runner-downloads/latest
 ## 追加リソース {#additional-resources}
 
 - [Docker executorのドキュメント](../executors/docker.md)
-- [Dockerをインストールします](https://docs.docker.com/engine/install/centos/)
+- [Dockerをインストールする](https://docs.docker.com/engine/install/centos/)
 - [その他のRunnerバージョンをダウンロード](bleeding-edge.md#download-any-other-tagged-release)
 - [連邦情報処理規格準拠のRunner情報](requirements.md#fips-compliant-gitlab-runner)
 - [Runner FAQ](../faq/_index.md)

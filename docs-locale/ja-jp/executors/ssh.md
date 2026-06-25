@@ -13,17 +13,17 @@ title: SSH
 {{< /details >}}
 
 > [!note]
-このexecutorはメンテナンスモードです。重要なセキュリティアップデートは受け取りますが、新しい機能は予定されていません。新しいプロジェクトには、[積極的に開発されているexecutor](_index.md#selecting-the-executor)の使用を検討してください。
+> このexecutorはメンテナンスモードです。重要なセキュリティアップデートは受け取りますが、新しい機能は予定されていません。新しいプロジェクトには、[積極的に開発されているexecutor](_index.md#selecting-the-executor)の使用を検討してください。
 
 SSH executorは完全性のために含まれていますが、サポートされているexecutorの中で最も少ないものの1つです。GitLab Runnerは外部サーバーに接続し、SSHを介してそこでビルドを実行します。一部の組織はこのexecutorをうまく使用していますが、一般的には別のexecutorタイプを使用する方が良いでしょう。
 
 > [!note]
-SSH executorはBashで生成されたスクリプトのみをサポートしており、キャッシュ機能はサポートされていません。
+> SSH executorはBashで生成されたスクリプトのみをサポートしており、キャッシュ機能はサポートされていません。
 
 このexecutorでは、SSH経由でコマンドを実行して、リモートマシンでビルドを実行できます。
 
 > [!note]
-GitLab RunnerがSSH executorを使用するリモートシステムで、[一般的な前提条件](_index.md#git-requirements-for-non-docker-executors)を満たしていることを確認してください。
+> GitLab RunnerがSSH executorを使用するリモートシステムで、[一般的な前提条件](_index.md#git-requirements-for-non-docker-executors)を満たしていることを確認してください。
 
 ## SSH executorを使用する {#use-the-ssh-executor}
 

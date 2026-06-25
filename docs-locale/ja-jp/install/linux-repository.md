@@ -46,7 +46,7 @@ GitLabは、以下のサポートされているLinuxディストリビューシ
 セットアップによっては、他のDebianまたはRPMベースのディストリビューションもサポートされている場合があります。これは、サポートされているGitLab Runnerディストリビューションからの派生であり、互換性のあるパッケージリポジトリを持つディストリビューションを指します。たとえば、DeepinはDebianの派生ディストリビューションです。そのため、Runnerの`deb`パッケージはDeepinにインストールして実行できるはずです。他のLinuxディストリビューションでも[GitLab Runnerをバイナリとしてインストール](linux-manually.md#using-binary-file)できる場合があります。
 
 > [!note]
-リストにないパッケージは、当社のパッケージリポジトリからは利用できません。これらは、S3バケットからRPMまたはDEBパッケージをダウンロードして、手動で[インストール](linux-manually.md#using-debrpm-package)できます。
+> リストにないパッケージは、当社のパッケージリポジトリからは利用できません。これらは、S3バケットからRPMまたはDEBパッケージをダウンロードして、手動で[インストール](linux-manually.md#using-debrpm-package)できます。
 
 ## GitLab Runnerをインストールする {#install-gitlab-runner}
 
@@ -105,7 +105,7 @@ GitLab Runnerをインストールするには、次の手順に従います:
 1. 最新バージョンのGitLab Runnerをインストールするか、次のステップに進んで特定のバージョンをインストールします:
 
    > [!note]
- `skel`ディレクトリの使用は、[`No such file or directory`ジョブの失敗](#error-no-such-file-or-directory-job-failures)を防ぐために、デフォルトで無効になっています。
+   > `skel`ディレクトリの使用は、[`No such file or directory`ジョブの失敗](#error-no-such-file-or-directory-job-failures)を防ぐために、デフォルトで無効になっています。
 
    {{< tabs >}}
 
@@ -132,7 +132,7 @@ GitLab Runnerをインストールするには、次の手順に従います:
    {{< /tabs >}}
 
    > [!note]
-RHELLinuxディストリビューションには、連邦情報処理規格140-2に準拠したGitLab Runnerのバージョンが用意されています。このバージョンをインストールするには、パッケージ名として`gitlab-runner`の代わりに`gitlab-runner-fips`を使用します。
+   > RHELLinuxディストリビューションには、連邦情報処理規格140-2に準拠したGitLab Runnerのバージョンが用意されています。このバージョンをインストールするには、パッケージ名として`gitlab-runner`の代わりに`gitlab-runner-fips`を使用します。
 
 1. 特定のバージョンのGitLab Runnerをインストールするには、次のようにします:
 
@@ -141,7 +141,7 @@ RHELLinuxディストリビューションには、連邦情報処理規格140-2
    {{< tab title="Debian/Ubuntu/Mint" >}}
 
    > [!note]
-`gitlab-runner`バージョン`v17.7.1`以降、最新のバージョンではない特定の`gitlab-runner`をインストールする場合は、そのバージョンに必要な`gitlab-runner-helper-packages`を明示的にインストールする必要があります。この要件は、`apt`/`apt-get`の制限により存在しています。
+   > `gitlab-runner`バージョン`v17.7.1`以降、最新のバージョンではない特定の`gitlab-runner`をインストールする場合は、そのバージョンに必要な`gitlab-runner-helper-packages`を明示的にインストールする必要があります。この要件は、`apt`/`apt-get`の制限により存在しています。
 
    ```shell
    apt-cache madison gitlab-runner
@@ -323,7 +323,7 @@ RPM形式には、GPG署名機能の完全な実装が含まれており、こ�
 | 有効期限        | `2026-04-28` |
 
 > [!note]
-同じキーが、GitLab Runnerプロジェクトによって`release.sha256`ファイルを署名するために使用され、`<https://gitlab-runner-downloads.s3.dualstack.us-east-1.amazonaws.com>`バケットで利用可能なS3リリースに提供されます。
+> 同じキーが、GitLab Runnerプロジェクトによって`release.sha256`ファイルを署名するために使用され、`<https://gitlab-runner-downloads.s3.dualstack.us-east-1.amazonaws.com>`バケットで利用可能なS3リリースに提供されます。
 
 #### 過去のGPG公開キー {#previous-gpg-public-keys}
 

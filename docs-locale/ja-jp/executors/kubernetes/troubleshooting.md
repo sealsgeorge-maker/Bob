@@ -320,7 +320,7 @@ runners:
 ```
 
 > [!note]
- `emptyDir`の代わりに、他の[サポートされているボリュームタイプ](_index.md#configure-volume-types)を使用できます。明示的に処理されビルドアーティファクトとして保存されないすべてのファイルは通常、一時的なであるため、`emptyDir`はほとんどのケースで機能します。
+> `emptyDir`の代わりに、他の[サポートされているボリュームタイプ](_index.md#configure-volume-types)を使用できます。明示的に処理されビルドアーティファクトとして保存されないすべてのファイルは通常、一時的であるため、`emptyDir`はほとんどのケースで機能します。
 
 ## AWS EKS: ポッドのクリーンアップエラー: ポッド「Runner - \*\*」が見つからない、またはステータスが「Failed」 {#aws-eks-error-cleaning-up-pod-pods-runner--not-found-or-status-is-failed}
 

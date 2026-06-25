@@ -19,7 +19,7 @@ title: プロキシの背後でRunnerを実行
 ## `cntlm`の設定 {#configuring-cntlm}
 
 > [!note]
-認証なしでプロキシをすでに使用している場合、このセクションはオプションであり、[Dockerの設定](#configuring-docker-for-downloading-images)に直接スキップできます。`cntlm`の設定は、認証付きプロキシの背後にいる場合にのみ必要ですが、どの場合でも使用することをお勧めします。
+> 認証なしでプロキシをすでに使用している場合、このセクションはオプションであり、[Dockerの設定](#configuring-docker-for-downloading-images)に直接スキップできます。`cntlm`の設定は、認証付きプロキシの背後にいる場合にのみ必要ですが、どの場合でも使用することをお勧めします。
 
 [`cntlm`](https://github.com/versat/cntlm)はローカルプロキシとして使用できるLinuxプロキシであり、プロキシの詳細をどこでも手動で追加する場合と比較して、2つの主な利点があります:
 
@@ -60,7 +60,7 @@ title: プロキシの背後でRunnerを実行
 ## Dockerのイメージダウンロードの設定 {#configuring-docker-for-downloading-images}
 
 > [!note]
-systemdをサポートするOSに以下の内容が適用されます。
+> systemdをサポートするOSに以下の内容が適用されます。
 
 プロキシの使用方法については、[Dockerのドキュメント](https://docs.docker.com/engine/daemon/proxy/)を参照してください。
 
@@ -139,7 +139,7 @@ environment = ["https_proxy=http://docker0_interface_ip:3128", "http_proxy=http:
 ここで`docker0_interface_ip`は、`docker0`インターフェースのIPアドレスです。
 
 > [!note]
-例では、特定のプログラムが`HTTP_PROXY`を、別のプログラムが`http_proxy`を想定しているため、小文字と大文字の両方の変数を設定しています。残念ながら、これらの種類の環境変数に関する[標準](https://unix.stackexchange.com/questions/212894/whats-the-right-format-for-the-http-proxy-environment-variable-caps-or-no-ca#212972)はありません。
+> 例では、特定のプログラムが`HTTP_PROXY`を、別のプログラムが`http_proxy`を想定しているため、小文字と大文字の両方の変数を設定しています。残念ながら、これらの種類の環境変数に関する[標準](https://unix.stackexchange.com/questions/212894/whats-the-right-format-for-the-http-proxy-environment-variable-caps-or-no-ca#212972)はありません。
 
 ## `dind`サービスを使用する場合のプロキシ設定 {#proxy-settings-when-using-dind-service}
 
@@ -177,7 +177,7 @@ before_script:
 ```
 
 > [!note]
-これは、TOMLファイル内で単一の文字列として指定されたシェルを持つJSONファイルを作成するため、`"`を追加でエスケープする必要があります。これはYAMLではないため、`:`をエスケープしないでください。
+> これは、TOMLファイル内で単一の文字列として指定されたシェルを持つJSONファイルを作成するため、`"`を追加でエスケープする必要があります。これはYAMLではないため、`:`をエスケープしないでください。
 
 `NO_PROXY`リストを拡張する必要がある場合、ワイルドカード`*`はサフィックスにのみ機能し、プレフィックスやCIDR表記には機能しません。詳細については、<https://github.com/moby/moby/issues/9145>および<https://unix.stackexchange.com/questions/23452/set-a-network-range-in-the-no-proxy-environment-variable>を参照してください。
 
@@ -209,4 +209,4 @@ Runnerは失敗したリクエストを最大5回再試行します。すべて�
 | `Retry-After`         | 秒             | `30`                            |
 
 > [!note]
-`RateLimit-ResetTime`ヘッダーは、すべてのヘッダーキーが[`http.CanonicalHeaderKey`](https://pkg.go.dev/net/http#CanonicalHeaderKey)関数によって実行されるため、大文字と小文字を区別しません。
+> `RateLimit-ResetTime`ヘッダーは、すべてのヘッダーキーが[`http.CanonicalHeaderKey`](https://pkg.go.dev/net/http#CanonicalHeaderKey)関数によって実行されるため、大文字と小文字を区別しません。

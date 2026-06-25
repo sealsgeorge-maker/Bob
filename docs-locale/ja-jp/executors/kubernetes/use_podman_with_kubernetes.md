@@ -16,7 +16,7 @@ Podmanは、rootユーザーやホスト上での[特権](../../security/_index.
 ### 非rootユーザーとしてPodmanを`--privileged`フラグを`true`に設定して実行する {#run-podman-as-a-non-root-user-with-the---privileged-flag-set-to-true}
 
 > [!warning]
-Podmanを`--privileged`フラグを`true`に設定して実行すると、コンテナエンジンは、追加のセキュリティ制御の有無にかかわらず、コンテナを起動します。
+> Podmanを`--privileged`フラグを`true`に設定して実行すると、コンテナエンジンは、追加のセキュリティ制御の有無にかかわらず、コンテナを起動します。
 
 非rootユーザーとしてPodmanを非rootコンテナプロセスで実行するには:
 

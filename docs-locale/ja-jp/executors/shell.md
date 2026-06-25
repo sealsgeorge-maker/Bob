@@ -13,14 +13,14 @@ title: Shell executor
 {{< /details >}}
 
 > [!note]
-このexecutorはメンテナンスモードです。重要なセキュリティアップデートは受け取りますが、新機能は予定されていません。新規プロジェクトの場合は、[積極的に開発されているexecutor](_index.md#selecting-the-executor)のいずれかの使用を検討してください。
+> このexecutorはメンテナンスモードです。重要なセキュリティアップデートは受け取りますが、新機能は予定されていません。新規プロジェクトの場合は、[積極的に開発されているexecutor](_index.md#selecting-the-executor)のいずれかの使用を検討してください。
 
 The Shell executorは、GitLab Runnerにとって最もシンプルなexecutorの設定です。GitLab Runnerがインストールされているマシン上でビルドをローカルに実行するため、すべての依存関係を同じマシンにインストールする必要があります。Shell executorは、Runnerをインストールできるすべてのシステムをサポートしています。つまり、Bash、PowerShell Core、Windows PowerShell、およびWindows Batch（非推奨）向けに生成されたスクリプトを使用できます。
 
 依存関係が最小限のビルドには理想的ですが、Shell executorはジョブ間の分離が限られています。
 
 > [!note]
-GitLab RunnerがShell executorを使用するマシンで、[共通の前提条件](_index.md#git-requirements-for-non-docker-executors)を満たしていることを確認してください。
+> GitLab RunnerがShell executorを使用するマシンで、[共通の前提条件](_index.md#git-requirements-for-non-docker-executors)を満たしていることを確認してください。
 
 ## 特権ユーザーとしてスクリプトを実行する {#run-scripts-as-a-privileged-user}
 
