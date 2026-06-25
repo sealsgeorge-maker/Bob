@@ -47,7 +47,7 @@ GitLabは、Microsoft WindowsオペレーティングシステムのLTSバージ
 このサポートポリシーは、配布する[Windowsバイナリ](windows.md#installation)および[Docker executor](../executors/docker.md#supported-windows-versions)に適用されます。
 
 > [!note]
-Windowsコンテナ用のDocker executorは、コンテナがホストOSのバージョンと一致する必要があるため、厳格なバージョン要件があります。詳細については、[サポートされているWindowsコンテナの一覧](../executors/docker.md#supported-windows-versions)を参照してください。
+> Windowsコンテナ用のDocker executorは、コンテナがホストOSのバージョンと一致する必要があるため、厳格なバージョン要件があります。詳細については、[サポートされているWindowsコンテナの一覧](../executors/docker.md#supported-windows-versions)を参照してください。
 
 信頼できる唯一の情報源として、<https://learn.microsoft.com/en-us/lifecycle/products/>を使用します。ここにはリリース日、メインストリームサポート終了日、延長サポート終了日が記載されています。
 
