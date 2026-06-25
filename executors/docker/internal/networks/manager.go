@@ -4,7 +4,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"runtime"
 	"strconv"
+	"time"
 
 	"github.com/docker/docker/api/types/container"
 	network "github.com/docker/docker/api/types/network"
@@ -67,15 +69,35 @@ func (m *manager) Create(ctx context.Context, networkMode string, enableIPv6 boo
 
 	m.logger.Debugln("Creating build network ", networkName)
 
-	networkResponse, err := m.client.NetworkCreate(
-		ctx,
-		networkName,
-		network.CreateOptions{
-			Labels:     m.labeler.Labels(map[string]string{}),
-			EnableIPv6: &enableIPv6,
-			Options:    networkOptionsFromConfig(m.build.Runner.Docker),
-		},
-	)
+	// On Windows, HNS can fail intermittently during concurrent network creation.
+	// Retry if WINDOWS_NETWORK_ATTACH_ATTEMPTS > 1.
+	maxAttempts := 1
+	if runtime.GOOS == "windows" {
+		maxAttempts = m.build.Settings().WindowsNetworkAttachAttempts
+	}
+
+	var networkResponse network.CreateResponse
+	var err error
+	for attempt := 1; attempt <= maxAttempts; attempt++ {
+		networkResponse, err = m.client.NetworkCreate(
+			ctx,
+			networkName,
+			network.CreateOptions{
+				Labels:     m.labeler.Labels(map[string]string{}),
+				EnableIPv6: &enableIPv6,
+				Options:    networkOptionsFromConfig(m.build.Runner.Docker),
+			},
+		)
+		if err == nil {
+			break
+		}
+		if attempt < maxAttempts {
+			m.logger.Debugln(fmt.Sprintf(
+				"Failed to create network %s (attempt %d/%d): %v. Retrying...",
+				networkName, attempt, maxAttempts, err))
+			time.Sleep(time.Duration(attempt) * 500 * time.Millisecond)
+		}
+	}
 	if err != nil {
 		return "", err
 	}
