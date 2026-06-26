@@ -1163,7 +1163,9 @@ func (e *executor) startAndWatchContainer(ctx context.Context, id string, input 
 	// can leave the container in a state that cannot easily be recovered
 	// from.
 	if ctx.Err() != nil {
-		_ = e.removeContainer(e.Context, id)
+		removeCtx, removeCancel := context.WithTimeout(context.Background(), dockerCleanupTimeout)
+		_ = e.removeContainer(removeCtx, id)
+		removeCancel()
 	}
 
 	return err
