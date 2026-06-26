@@ -1404,6 +1404,7 @@ func TestPrepare(t *testing.T) {
 			ErrorRE: regexp.MustCompile(regexp.QuoteMeta(
 				`couldn't prepare overwrites: provided value "not-default" does not match "allowed-.*"`,
 			)),
+			ExpectedFailureReason: common.ConfigurationError,
 			RunnerConfig: &common.RunnerConfig{
 				RunnerSettings: common.RunnerSettings{
 					Kubernetes: &common.KubernetesConfig{
@@ -2713,6 +2714,7 @@ func TestPrepare(t *testing.T) {
 				`invalid pull policy for container "(build|helper|init-permissions)": pull_policy ` +
 					regexp.QuoteMeta("([IfNotPresent]) defined in Runner config is not one of the allowed_pull_policies ([Always Never])"),
 			),
+			ExpectedFailureReason: common.ConfigurationError,
 		},
 		{
 			Name: "image pull policy is one of allowed pull policies",
@@ -2777,6 +2779,7 @@ func TestPrepare(t *testing.T) {
 				`invalid pull policy for container "(build|helper|init-permissions)": pull_policy ` +
 					regexp.QuoteMeta("([IfNotPresent]) defined in GitLab pipeline config is not one of the allowed_pull_policies ([Always Never])"),
 			),
+			ExpectedFailureReason: common.ConfigurationError,
 		},
 		{
 			Name: "both runner and image pull policies are defined",
@@ -2848,6 +2851,7 @@ func TestPrepare(t *testing.T) {
 			ErrorRE: regexp.MustCompile(regexp.QuoteMeta(
 				`allowed_pull_policies config: unsupported pull policy: "invalid"`,
 			)),
+			ExpectedFailureReason: common.ConfigurationError,
 		},
 		{
 			Name: "one of config pull policies is invalid",
@@ -2881,6 +2885,7 @@ func TestPrepare(t *testing.T) {
 			ErrorRE: regexp.MustCompile(regexp.QuoteMeta(
 				`pull_policy config: unsupported pull policy: "invalid"`,
 			)),
+			ExpectedFailureReason: common.ConfigurationError,
 		},
 		{
 			Name: "one of image pull policies is invalid",
@@ -2918,6 +2923,7 @@ func TestPrepare(t *testing.T) {
 			ErrorRE: regexp.MustCompile(regexp.QuoteMeta(
 				`conversion to Kubernetes policy: unsupported pull policy: "invalid"`,
 			)),
+			ExpectedFailureReason: common.ConfigurationError,
 		},
 		{
 			Name: "autoset helper arch and os",
