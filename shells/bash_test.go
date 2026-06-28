@@ -284,6 +284,53 @@ EOF
 	}
 }
 
+func TestBashSourceEnv(t *testing.T) {
+	testCases := []struct {
+		name     string
+		filePath string
+		expected string
+	}{
+		{
+			name:     "Normal file path",
+			filePath: "/path/to/env/file",
+			expected: `mkdir -p "/path/to/env"
+touch "/path/to/env/file"
+while IFS= read -r line; do
+		if [[ "$line" =~ ^([^=]+)=(.*)$ ]]; then
+			var_name="${BASH_REMATCH[1]}"
+			var_value="${BASH_REMATCH[2]}"
+			# This eval properly handles the quoted values
+			eval "export $var_name=$var_value"
+		fi
+	done < "/path/to/env/file"
+`,
+		},
+		{
+			name:     "Temporary directory",
+			filePath: "/tmp/gitlab-runner/env-file",
+			expected: `mkdir -p "/tmp/gitlab-runner"
+touch "/tmp/gitlab-runner/env-file"
+while IFS= read -r line; do
+		if [[ "$line" =~ ^([^=]+)=(.*)$ ]]; then
+			var_name="${BASH_REMATCH[1]}"
+			var_value="${BASH_REMATCH[2]}"
+			# This eval properly handles the quoted values
+			eval "export $var_name=$var_value"
+		fi
+	done < "/tmp/gitlab-runner/env-file"
+`,
+		},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			bw := &BashWriter{}
+			bw.SourceEnv(tc.filePath)
+			assert.Equal(t, tc.expected, bw.String())
+		})
+	}
+}
+
 func TestBashEntrypointCommand(t *testing.T) {
 	tests := map[string]struct {
 		probeFile       string
