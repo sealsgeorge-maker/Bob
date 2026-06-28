@@ -1186,6 +1186,11 @@ func (e *executor) removeContainer(ctx context.Context, id string) error {
 		return nil
 	}
 	if err != nil {
+		e.BuildLogger.Debugln("Removing container", id, "failed, attempting SIGKILL: ", err)
+		_ = e.dockerConn.ContainerKill(ctx, id, "SIGKILL")
+		err = e.dockerConn.ContainerRemove(ctx, id, options)
+	}
+	if err != nil {
 		e.BuildLogger.Debugln("Removing container", id, "finished with error", err)
 		return fmt.Errorf("removing container: %w", err)
 	}
@@ -1204,8 +1209,8 @@ func (e *executor) disconnectNetwork(ctx context.Context, id string) {
 	}
 
 	for _, network := range netList {
-		for _, pluggedContainer := range network.Containers {
-			if id == pluggedContainer.Name {
+		for containerID, pluggedContainer := range network.Containers {
+			if id == containerID || id == pluggedContainer.Name {
 				err = e.dockerConn.NetworkDisconnect(ctx, network.ID, id, true)
 				if err != nil {
 					e.BuildLogger.Warningln(

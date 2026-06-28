@@ -1841,6 +1841,12 @@ func TestDockerCreateNetwork(t *testing.T) {
 				c.On("ContainerRemove", mock.Anything, mock.Anything, mock.Anything).
 					Return(testErr).
 					Once()
+				c.On("ContainerKill", mock.Anything, mock.Anything, "SIGKILL").
+					Return(nil).
+					Once()
+				c.On("ContainerRemove", mock.Anything, mock.Anything, mock.Anything).
+					Return(testErr).
+					Once()
 			},
 			networksManagerAssertions: func(nm *networks.MockManager) {
 				nm.On("Create", mock.Anything, mock.Anything, mock.Anything).
