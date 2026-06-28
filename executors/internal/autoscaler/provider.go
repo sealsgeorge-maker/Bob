@@ -207,7 +207,7 @@ func (p *provider) init(config *common.RunnerConfig) (taskscaler.Taskscaler, boo
 		}),
 		taskscaler.WithMetricsCollector(tsMC),
 		taskscaler.WithFleetingMetricsCollector(flMC),
-		taskscaler.WithInstanceUpFunc(instanceReadyUp(shutdownCtx, config)),
+		taskscaler.WithInstanceUpFunc(instanceReadyUp(shutdownCtx, config, runner.InstanceGroup())),
 		taskscaler.WithUpdateInterval(config.Autoscaler.UpdateInterval),
 		taskscaler.WithUpdateIntervalWhenExpecting(config.Autoscaler.UpdateIntervalWhenExpecting),
 		taskscaler.WithDeletionRetryInterval(config.Autoscaler.DeletionRetryInterval),
@@ -372,7 +372,7 @@ func (p *provider) Collect(ch chan<- prometheus.Metric) {
 }
 
 //nolint:gocognit
-func instanceReadyUp(ctx context.Context, config *common.RunnerConfig) taskscaler.UpFunc {
+func instanceReadyUp(ctx context.Context, config *common.RunnerConfig, instanceGroup fleetingprovider.InstanceGroup) taskscaler.UpFunc {
 	return func(ts taskscaler.Taskscaler, instance taskscaler.UpFuncInstance) error {
 		if len(instance.Acquisitions) > 0 {
 			// We currently have no way to resume acquisitions, so for now we remove them
@@ -399,17 +399,8 @@ func instanceReadyUp(ctx context.Context, config *common.RunnerConfig) taskscale
 
 		// run instance ready command on instance
 		if config.Autoscaler.InstanceReadyCommand != "" {
-			err := connector.Run(ctx, instance.Info, connector.ConnectorOptions{
-				RunOptions: connector.RunOptions{
-					Command: config.Autoscaler.InstanceReadyCommand,
-				},
-				DialOptions: connector.DialOptions{
-					UseExternalAddr: useExternalAddr,
-				},
-			})
-
-			if err != nil {
-				return fmt.Errorf("ready command: %w", err)
+			if err := runReadyCommandWithRetry(ctx, config, instanceGroup, instance.Info, useExternalAddr); err != nil {
+				return err
 			}
 		}
 
@@ -418,6 +409,57 @@ func instanceReadyUp(ctx context.Context, config *common.RunnerConfig) taskscale
 		}
 
 		return readyNestingHost(ctx, config, instance, useExternalAddr)
+	}
+}
+
+func runReadyCommandWithRetry(
+	ctx context.Context,
+	config *common.RunnerConfig,
+	instanceGroup fleetingprovider.InstanceGroup,
+	info fleetingprovider.ConnectInfo,
+	useExternalAddr bool,
+) error {
+	timeout := 5 * time.Minute
+	if config.Autoscaler.ConnectorConfig.Timeout > 0 {
+		timeout = config.Autoscaler.ConnectorConfig.Timeout
+	}
+
+	deadline := time.Now().Add(timeout)
+	var err error
+	currentInfo := info
+
+	for {
+		err = connector.Run(ctx, currentInfo, connector.ConnectorOptions{
+			RunOptions: connector.RunOptions{
+				Command: config.Autoscaler.InstanceReadyCommand,
+			},
+			DialOptions: connector.DialOptions{
+				UseExternalAddr: useExternalAddr,
+			},
+		})
+		if err == nil {
+			return nil
+		}
+
+		if time.Now().After(deadline) || ctx.Err() != nil {
+			return fmt.Errorf("ready command: %w", err)
+		}
+
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(30 * time.Second):
+		}
+
+		newConnectInfo, refreshErr := instanceGroup.ConnectInfo(ctx, info.ID)
+		if refreshErr != nil {
+			logrus.WithFields(logrus.Fields{
+				"instance-id":   info.ID,
+				"error_message": refreshErr,
+			}).Warn("Failed to refresh connect info for instance ready command retry")
+		} else {
+			currentInfo = newConnectInfo
+		}
 	}
 }
 
