@@ -179,14 +179,19 @@ func newTestCacheArchiver(t *testing.T, format string) (*CacheArchiverCommand, s
 	t.Helper()
 
 	srcDir := t.TempDir()
-	srcFile := filepath.Join(srcDir, "data.txt")
-	require.NoError(t, os.WriteFile(srcFile, bytes.Repeat([]byte("gitlab runner cache "), 1024), 0o644))
-	fi, err := os.Stat(srcFile)
+	require.NoError(t, os.WriteFile(filepath.Join(srcDir, "data.txt"),
+		bytes.Repeat([]byte("gitlab runner cache "), 1024), 0o644))
+
+	// Mirror production: the archiver runs from the working directory and the
+	// files map is keyed by paths relative to it (fileArchiver.add stores the
+	// path as given, and the archiver resolves it against the current dir).
+	t.Chdir(srcDir)
+	fi, err := os.Stat("data.txt")
 	require.NoError(t, err)
 
 	cmd := &CacheArchiverCommand{CompressionFormat: format}
 	cmd.wd = srcDir
-	cmd.files = map[string]os.FileInfo{srcFile: fi}
+	cmd.files = map[string]os.FileInfo{"data.txt": fi}
 
 	return cmd, filepath.Join(t.TempDir(), "cache.zip")
 }
@@ -236,10 +241,10 @@ func TestCacheArchiverZipZstdProducesZstdZip(t *testing.T) {
 
 	// ZIP container: starts with the local file header magic. A tarzstd archive
 	// would instead start with the zstd frame magic (0x28 0xB5 0x2F 0xFD).
-	header, err := os.ReadFile(archiveFile)
+	data, err := os.ReadFile(archiveFile)
 	require.NoError(t, err)
-	require.GreaterOrEqual(t, len(header), 4)
-	assert.Equal(t, []byte("PK\x03\x04"), header[:4], "expected a ZIP container")
+	require.GreaterOrEqual(t, len(data), 4)
+	assert.Equal(t, []byte("PK\x03\x04"), data[:4], "expected a ZIP container")
 
 	// Every file entry must use the zstd method — this is what distinguishes
 	// zipzstd from a plain deflate zip.

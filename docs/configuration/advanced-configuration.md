@@ -1446,6 +1446,7 @@ You can use the following environment variables to configure cache compression:
 | `CACHE_COMPRESSION_LEVEL`  | Compression level for cache archives  | `default` | `fastest`, `fast`, `default`, `slow`, `slowest` |
 
 The `tarzstd` format uses TAR with Zstandard compression, which provides better compression ratios than `zip`.
+
 The `zipzstd` format uses ZIP with Zstandard compression on each file. It compresses files in parallel, so it
 is faster to create on multi-core runners than `tarzstd`. Archives are slightly larger because each file is
 compressed independently. To also extract `zipzstd` caches in parallel, enable the `FF_USE_FASTZIP` feature flag.
