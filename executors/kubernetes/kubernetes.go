@@ -973,10 +973,25 @@ func (s *executor) stageCancellationScript(stage string) string {
 
 		// a filtration is made to only keep those related to the ongoing stage script name
 		// The subprocess of each PIDs is also retrieve if any.
-		return "kill -TERM $(for item in $(" + searchPIDs + " | grep -e '" +
-			s.scriptName(stage) +
-			" $' | awk '{print $1}'); do test -f /proc/${item}/task/${item}/children" +
-			" && cat /proc/${item}/task/${item}/children && echo; done) 2> /dev/null"
+		pidsCmd := "for item in $(" + searchPIDs + " | grep -e '" + s.scriptName(stage) + " $' | awk '{print $1}'); do " +
+			"test -f /proc/${item}/task/${item}/children && cat /proc/${item}/task/${item}/children && echo; done"
+
+		gracePeriod := 30
+		if s.Config.Kubernetes.PodTerminationGracePeriodSeconds != nil && *s.Config.Kubernetes.PodTerminationGracePeriodSeconds > 0 {
+			gracePeriod = int(*s.Config.Kubernetes.PodTerminationGracePeriodSeconds)
+		}
+
+		return fmt.Sprintf(
+			"pids=$(%s); if [ -n \"$pids\" ]; then kill -TERM $pids 2> /dev/null; "+
+				"i=0; while [ $i -lt %d ]; do "+
+				"still_running=0; for pid in $pids; do [ -d \"/proc/$pid\" ] && still_running=1; done; "+
+				"[ $still_running -eq 0 ] && break; "+
+				"sleep 1; i=$((i+1)); "+
+				"done; "+
+				"fi",
+			pidsCmd,
+			gracePeriod,
+		)
 	}
 }
 
