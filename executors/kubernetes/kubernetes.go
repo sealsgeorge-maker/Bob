@@ -297,6 +297,7 @@ type executor struct {
 	windowsKernelVersion func() string
 
 	pod                 *api.Pod
+	podName             string
 	podDisruptionBudget *policyv1.PodDisruptionBudget
 	credentials         *api.Secret
 	options             *kubernetesOptions
@@ -366,6 +367,7 @@ func (s *executor) Prepare(options common.ExecutorPrepareOptions) (err error) {
 	}
 
 	s.prepareOptions(options.Build)
+	s.podName = generateNameForK8sResources(s.Build.ProjectUniqueName())
 
 	if err = s.prepareServiceOverwrites(s.options.Services); err != nil {
 		return fmt.Errorf("couldn't prepare explicit service overwrites: %w", err)
@@ -2254,6 +2256,10 @@ func (s *executor) checkDependantResources(ctx context.Context) error {
 }
 
 func (s *executor) buildLabels() map[string]string {
+	if s.podName == "" {
+		s.podName = generateNameForK8sResources(s.Build.ProjectUniqueName())
+	}
+
 	// We set default pod labels. These are not allowed to be overwritten.
 	labels := map[string]string{
 		// Retained for backwards compatibility, may be removed in future release!
@@ -2266,7 +2272,7 @@ func (s *executor) buildLabels() map[string]string {
 		"project." + runnerLabelNamespace + "/root-namespace": sanitizeLabel(s.Build.Variables.Value("CI_PROJECT_ROOT_NAMESPACE")),
 
 		// Used for setting up services for the build pod
-		"job." + runnerLabelNamespace + "/pod": sanitizeLabel(s.Build.ProjectUniqueName()),
+		"job." + runnerLabelNamespace + "/pod": sanitizeLabel(s.podName),
 
 		"manager." + runnerLabelNamespace + "/name":     sanitizeLabel(s.Config.Name),
 		"manager." + runnerLabelNamespace + "/id-short": sanitizeLabel(s.Config.ShortDescription()),
@@ -2399,7 +2405,7 @@ func (s *executor) preparePodConfig(opts podConfigPrepareOpts) (api.Pod, error) 
 
 	pod := api.Pod{
 		ObjectMeta: metav1.ObjectMeta{
-			Name:        generateNameForK8sResources(s.Build.ProjectUniqueName()),
+			Name:        s.podName,
 			Namespace:   s.configurationOverwrites.namespace,
 			Labels:      opts.labels,
 			Annotations: opts.annotations,
@@ -2912,7 +2918,7 @@ func (s *executor) createPodDisruptionBudget(
 			MinAvailable: &minAvailable,
 			Selector: &metav1.LabelSelector{
 				MatchLabels: map[string]string{
-					"job." + runnerLabelNamespace + "/pod": sanitizeLabel(s.Build.ProjectUniqueName()),
+					"job." + runnerLabelNamespace + "/pod": sanitizeLabel(s.podName),
 				},
 			},
 		},
@@ -3014,7 +3020,7 @@ func (s *executor) prepareServiceConfig(
 		},
 		Spec: api.ServiceSpec{
 			Ports:    ports,
-			Selector: map[string]string{"job." + runnerLabelNamespace + "/pod": sanitizeLabel(s.Build.ProjectUniqueName())},
+			Selector: map[string]string{"job." + runnerLabelNamespace + "/pod": sanitizeLabel(s.podName)},
 			Type:     api.ServiceTypeClusterIP,
 		},
 	}
