@@ -3331,6 +3331,7 @@ func TestProcessSecurityOpt(t *testing.T) {
 		securityOpts  []string
 		expectedOpts  []string
 		expectedError string
+		isPodman      bool
 	}{
 		"empty security opts": {
 			securityOpts: []string{},
@@ -3364,6 +3365,11 @@ func TestProcessSecurityOpt(t *testing.T) {
 			securityOpts: []string{fmt.Sprintf("seccomp=%s", seccompProfilePath)},
 			expectedOpts: []string{fmt.Sprintf("seccomp=%s", seccompProfile)},
 		},
+		"seccomp profile path is passed through verbatim for podman": {
+			securityOpts: []string{fmt.Sprintf("seccomp=%s", seccompProfilePath)},
+			expectedOpts: []string{fmt.Sprintf("seccomp=%s", seccompProfilePath)},
+			isPodman:     true,
+		},
 		"mixed security options": {
 			securityOpts: []string{
 				"apparmor=unconfined",
@@ -3389,6 +3395,7 @@ func TestProcessSecurityOpt(t *testing.T) {
 				AbstractExecutor: executors.AbstractExecutor{
 					BuildLogger: buildlogger.New(nil, logger.WithField("test", t.Name()), buildlogger.Options{}),
 				},
+				isPodman: tt.isPodman,
 			}
 
 			result, err := e.processSecurityOpt(tt.securityOpts)

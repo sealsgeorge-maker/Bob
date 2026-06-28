@@ -93,6 +93,7 @@ type executor struct {
 	info                      system.Info
 	serverAPIVersion          *version.Version
 	waiter                    wait.KillWaiter
+	isPodman                  bool
 
 	temporary        []string // IDs of containers that should be removed
 	buildContainerID string
@@ -549,6 +550,11 @@ func (e *executor) processSecurityOpt(securityOpts []string) ([]string, error) {
 
 		// Check if this is a seccomp option with a file path
 		if ok && key == "seccomp" && !strings.HasPrefix(value, "{") && value != "unconfined" && value != "builtin" {
+			if e.isPodman {
+				processed = append(processed, opt)
+				continue
+			}
+
 			// Read the seccomp profile from file
 			profileJSON, err := os.ReadFile(value)
 			if err != nil {
@@ -1318,6 +1324,20 @@ func connectDocker(ctx context.Context, options common.ExecutorPrepareOptions, e
 	e.dockerConn = dockerConnection
 	e.info = info
 	e.serverAPIVersion = serverAPIVersion
+
+	isPodman := false
+	if strings.Contains(strings.ToLower(serverVersion.Version), "podman") {
+		isPodman = true
+	} else {
+		for _, c := range serverVersion.Components {
+			if strings.Contains(strings.ToLower(c.Name), "podman") {
+				isPodman = true
+				break
+			}
+		}
+	}
+	e.isPodman = isPodman
+
 	e.waiter = wait.NewDockerKillWaiter(dockerConnection)
 
 	return nil
