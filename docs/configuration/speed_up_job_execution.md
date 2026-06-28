@@ -199,7 +199,7 @@ Set compression options in your job or in [CI/CD variables](https://docs.gitlab.
 | Variable | Recommended for speed | Description |
 |----------|------------------------|-------------|
 | `CACHE_COMPRESSION_LEVEL` | `fastest` or `fast` | Less CPU and faster upload or download. Archives are larger. Default is `default`. |
-| `CACHE_COMPRESSION_FORMAT` | `zip` | `zip` is often faster to create. `tarzstd` gives better compression ratio but can be slower. |
+| `CACHE_COMPRESSION_FORMAT` | `zip` or `zipzstd` | `zip` is often fastest to create. `zipzstd` adds Zstandard compression and compresses in parallel. `tarzstd` gives the best compression ratio but can be slower. |
 
 Example configuration in `.gitlab-ci.yml`:
 
