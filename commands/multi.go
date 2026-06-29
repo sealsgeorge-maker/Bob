@@ -1275,6 +1275,12 @@ func (mr *RunCommand) finishBuild(runner *common.RunnerConfig, build *common.Bui
 
 	mr.log().WithFields(fields).Infoln("Removed job from processing list")
 
+	// Synthetic builds (the boot-verify canary) have no GitLab job behind them
+	// and must never produce billing or usage-log records.
+	if build.Synthetic {
+		return
+	}
+
 	record, err := common.UsageLogRecordFrom(runner, build)
 	if err != nil {
 		mr.log().WithError(err).Error("Failed to create usage log record")

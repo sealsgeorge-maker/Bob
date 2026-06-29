@@ -159,6 +159,10 @@ type Build struct {
 
 	SafeDirectoryCheckout bool `json:"-" yaml:"-"`
 
+	// Synthetic marks a runner-created build (the boot-verify canary) with no
+	// GitLab job behind it. It must never be billed or reported as a real job.
+	Synthetic bool `json:"-" yaml:"-"`
+
 	// Unique ID for all running builds on this runner
 	RunnerID int `json:"runner_id"`
 

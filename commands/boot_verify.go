@@ -97,6 +97,7 @@ func (mr *RunCommand) bootVerifyOneRunner(ctx context.Context, runner *common.Ru
 	if err != nil {
 		return fmt.Errorf("NewBuild: %w", err)
 	}
+	build.Synthetic = true
 
 	trace := newBootVerifyTrace()
 	defer trace.Finish()
