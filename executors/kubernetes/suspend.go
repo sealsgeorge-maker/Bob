@@ -83,6 +83,49 @@ func injectSuspendCap(c *api.Container) {
 	}
 }
 
+// guardSuspendCompatibility rejects feature-flag combinations that are
+// incompatible with suspend/resume. It is called from prepareInfrastructure
+// and is a no-op for non-suspendable jobs.
+func (s *executor) guardSuspendCompatibility() error {
+	if !s.isSuspendableJob() {
+		return nil
+	}
+
+	if s.Build.IsFeatureFlagOn(featureflags.UseLegacyKubernetesExecutionStrategy) {
+		return errors.New(
+			"suspend/resume requires the attach execution strategy and cannot run with " +
+				"FF_USE_LEGACY_KUBERNETES_EXECUTION_STRATEGY enabled: the overlay build " +
+				"container relies on attach, and the suspend volumes are not added in the " +
+				"legacy code path. Disable that feature flag to use suspendable environments")
+	}
+
+	if s.Build.IsFeatureFlagOn(featureflags.KubernetesHonorEntrypoint) {
+		return s.guardSuspendHonorEntrypoint()
+	}
+
+	return nil
+}
+
+// guardSuspendHonorEntrypoint returns an error when FF_KUBERNETES_HONOR_ENTRYPOINT
+// is enabled and any service declares an explicit entrypoint or command.
+func (s *executor) guardSuspendHonorEntrypoint() error {
+	if s.options == nil {
+		return nil
+	}
+	for _, svc := range s.options.Services {
+		if len(svc.Entrypoint) > 0 || len(svc.Command) > 0 {
+			return errors.New(
+				"suspend/resume is not compatible with FF_KUBERNETES_HONOR_ENTRYPOINT when " +
+					"a service declares an explicit entrypoint or command: the flag changes " +
+					"how the overlay entrypoint is threaded through the service container, " +
+					"causing the service to be unreachable after pivot_root. " +
+					"Disable FF_KUBERNETES_HONOR_ENTRYPOINT to use suspendable environments " +
+					"with overlay-wrapped service containers")
+		}
+	}
+	return nil
+}
+
 // guardSuspendSecurityContext checks that the build container's security
 // context is compatible with the overlay entrypoint.
 //
@@ -104,13 +147,7 @@ func (s *executor) guardSuspendSecurityContext() error {
 	// explicit container value is authoritative; fall back to pod-level only when
 	// the container leaves it unset. This avoids a false positive on a hardened
 	// pod (pod-level true) where the build container explicitly opts out (false).
-	runAsNonRoot := false
-	if sc.RunAsNonRoot != nil {
-		runAsNonRoot = *sc.RunAsNonRoot
-	} else if pod := s.Config.Kubernetes.GetPodSecurityContext(); pod != nil && pod.RunAsNonRoot != nil {
-		runAsNonRoot = *pod.RunAsNonRoot
-	}
-	if runAsNonRoot {
+	if s.resolveRunAsNonRoot(sc.RunAsNonRoot) {
 		return errors.New(
 			"suspend/resume requires the build container to run as root: the overlay " +
 				"entrypoint performs mount and pivot_root, which cannot run as a non-root user. " +
@@ -120,19 +157,16 @@ func (s *executor) guardSuspendSecurityContext() error {
 
 	// Service containers with a custom entrypoint or command are also wrapped
 	// with the overlay script and must run as root for the same reason.
+	if s.options == nil {
+		return nil
+	}
 	for name, svc := range s.options.Services {
 		if len(svc.Entrypoint) == 0 && len(svc.Command) == 0 {
 			continue
 		}
 		svcSC := s.Config.Kubernetes.GetContainerSecurityContext(
 			s.Config.Kubernetes.ServiceContainerSecurityContext, s.defaultCapDrop()...)
-		svcRunAsNonRoot := false
-		if svcSC.RunAsNonRoot != nil {
-			svcRunAsNonRoot = *svcSC.RunAsNonRoot
-		} else if pod := s.Config.Kubernetes.GetPodSecurityContext(); pod != nil && pod.RunAsNonRoot != nil {
-			svcRunAsNonRoot = *pod.RunAsNonRoot
-		}
-		if svcRunAsNonRoot {
+		if s.resolveRunAsNonRoot(svcSC.RunAsNonRoot) {
 			return fmt.Errorf(
 				"suspend/resume requires service container %q to run as root: the overlay "+
 					"entrypoint performs mount and pivot_root, which cannot run as a non-root user. "+
@@ -143,6 +177,20 @@ func (s *executor) guardSuspendSecurityContext() error {
 	}
 
 	return nil
+}
+
+// resolveRunAsNonRoot returns the effective run_as_non_root value for a
+// container, applying Kubernetes precedence rules: the container-level value
+// wins over the pod-level value; the pod-level value is used only when the
+// container leaves it unset (nil).
+func (s *executor) resolveRunAsNonRoot(containerValue *bool) bool {
+	if containerValue != nil {
+		return *containerValue
+	}
+	if pod := s.Config.Kubernetes.GetPodSecurityContext(); pod != nil && pod.RunAsNonRoot != nil {
+		return *pod.RunAsNonRoot
+	}
+	return false
 }
 
 // guardSuspendReservedMountPaths rejects configurations where a mount path the
