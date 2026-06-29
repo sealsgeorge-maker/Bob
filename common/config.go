@@ -1492,6 +1492,8 @@ type RunnerConfig struct {
 	UnhealthyInterval              *time.Duration `toml:"unhealthy_interval,omitzero" json:",omitempty" long:"unhealthy-interval" ENV:"RUNNER_UNHEALTHY_INTERVAL" description:"Duration that the runner worker is turned off after it exceeds the unhealthy requests limit. Supports syntax like '3600s' and '1h30min'."`
 	JobStatusFinalUpdateRetryLimit int            `toml:"job_status_final_update_retry_limit,omitzero" json:"job_status_final_update_retry_limit,omitzero" long:"job-status-final-update-retry-limit" env:"RUNNER_job_status_final_update_retry_limit" description:"The maximum number of times GitLab Runner can retry to push the final job status to the GitLab instance."`
 
+	BootVerify bool `toml:"boot_verify,omitempty" json:"boot_verify,omitempty" long:"boot-verify" env:"RUNNER_BOOT_VERIFY" description:"Run a synthetic job through this runner at process startup and gate /health/ready on it succeeding. The docker and kubernetes executors run it on the runner's default image, which must be configured."`
+
 	SystemID       string    `toml:"-" json:",omitempty"`
 	ConfigLoadedAt time.Time `toml:"-" json:",omitempty"`
 	ConfigDir      string    `toml:"-" json:",omitempty"`
