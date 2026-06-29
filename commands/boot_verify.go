@@ -105,9 +105,6 @@ func (mr *RunCommand) bootVerifyOneRunner(ctx context.Context, runner *common.Ru
 	if err := build.Run(ctx, mr.configfile.Config(), trace); err != nil {
 		return fmt.Errorf("build.Run: %w\n--- build output ---\n%s", err, trace.dump())
 	}
-	if err := ctx.Err(); err != nil {
-		return err
-	}
 	return nil
 }
 
