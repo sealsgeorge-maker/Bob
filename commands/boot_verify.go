@@ -256,7 +256,7 @@ func (t *noopTrace) SetSupportedFailureReasonMapper(common.SupportedFailureReaso
 
 func (t *noopTrace) SetDebugModeEnabled(bool) {}
 
-func (s *noopTrace) SetEnvironmentKey(_ string) {}
+func (t *noopTrace) SetEnvironmentKey(_ string) {}
 
 func (t *noopTrace) IsStdout() bool {
 	return false
