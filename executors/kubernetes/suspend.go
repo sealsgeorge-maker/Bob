@@ -443,8 +443,6 @@ func serviceSuspendSubPath(serviceName string) string {
 // mirroring what createBuildAndHelperContainers does for the build container.
 // It is only called when the service declares an explicit entrypoint or command
 // in the job spec — those become the args passed to exec "$@" after pivot_root.
-// Each service gets its own PVC subPath (services/<name>/overlay) so its
-// upper/work/merged dirs are isolated from the build container and other services.
 func (s *executor) overlayServiceContainer(c *api.Container, name string, svc *spec.Image) {
 	// Combine whatever getCommandAndArgs resolved into a single args slice so
 	// the overlay script can exec the service's real process after pivot_root.

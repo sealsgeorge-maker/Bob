@@ -1195,8 +1195,6 @@ func TestPrepareConnections_InitializesKubeClient(t *testing.T) {
 	assert.NotNil(t, e.kubeClient, "kubeClient must be initialized after prepareConnections()")
 }
 
-// --- preparePodServices wiring ---
-
 func newSuspendableExecutorWithServices(t *testing.T, services []common.Service) *executor {
 	t.Helper()
 	cfg := &common.KubernetesConfig{
