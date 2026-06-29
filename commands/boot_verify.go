@@ -96,7 +96,7 @@ func (mr *RunCommand) bootVerifyOneRunner(ctx context.Context, runner *common.Ru
 		return fmt.Errorf("NewBuild: %w", err)
 	}
 
-	trace := newBootVerifyTrace(ctx)
+	trace := newBootVerifyTrace()
 	defer trace.Finish()
 
 	if err := build.Run(ctx, mr.configfile.Config(), trace); err != nil {
@@ -164,9 +164,12 @@ type noopTrace struct {
 	abort  context.CancelFunc
 }
 
-func newBootVerifyTrace(parent context.Context) *noopTrace {
-	_, cancel := context.WithCancel(parent)
-	return &noopTrace{cancel: cancel}
+// newBootVerifyTrace returns a trace whose cancel/abort funcs start nil;
+// build.Run installs the real ones via SetCancelFunc/SetAbortFunc. Boot-verify
+// cancellation is driven by the context passed to build.Run, so the trace does
+// not hold its own context.
+func newBootVerifyTrace() *noopTrace {
+	return &noopTrace{}
 }
 
 func (t *noopTrace) Write(p []byte) (int, error) {
