@@ -132,26 +132,16 @@ func acquireWithRetry(ctx context.Context, provider common.ExecutorProvider, run
 }
 
 const (
-	// bootVerifyIDCounterBits is how many low bits of a synthetic job ID hold
-	// the rolling counter. The canary runs one job per [[runners]] section, so
-	// only a handful are ever in flight; the counter wraps within these bits,
-	// which is harmless at that concurrency.
+	// Synthetic job IDs sit at the top of the int64 range so they stay positive
+	// and never collide with a real, much smaller p_ci_builds.id. The low bits
+	// are a per-job counter whose wrap is harmless given how few canaries run.
 	bootVerifyIDCounterBits = 16
 	bootVerifyIDCounterMask = int64(1)<<bootVerifyIDCounterBits - 1
-	// bootVerifyIDBase sets every bit above the counter to 1 while leaving the
-	// sign bit clear, carving synthetic IDs out of the high, positive end of the
-	// int64 space. Real p_ci_builds.id is ~1.5e10 (~2^34) and grows slowly, so
-	// this region won't collide for the foreseeable future, and the IDs stay
-	// positive so no downstream consumer has to cope with a negative job ID.
-	bootVerifyIDBase = math.MaxInt64 &^ bootVerifyIDCounterMask
+	bootVerifyIDBase        = math.MaxInt64 &^ bootVerifyIDCounterMask
 )
 
-// bootVerifyJobSeq feeds the rolling counter in nextBootVerifyJobID.
 var bootVerifyJobSeq atomic.Int64
 
-// nextBootVerifyJobID returns a unique synthetic job ID from the reserved high
-// region of the int64 space (see bootVerifyIDBase). Concurrently launched
-// canary jobs get distinct IDs; the counter wraps within bootVerifyIDCounterBits.
 func nextBootVerifyJobID() int64 {
 	return bootVerifyIDBase | (bootVerifyJobSeq.Add(1) & bootVerifyIDCounterMask)
 }
@@ -160,9 +150,6 @@ func nextBootVerifyJobID() int64 {
 // and kubernetes executors run it on their configured default image.
 func bootVerifyJobSpec() spec.Job {
 	return spec.Job{
-		// Synthetic, unique ID drawn from a reserved high region of the int64
-		// space (see nextBootVerifyJobID), so it never collides with a real,
-		// growing job ID or with another concurrent canary.
 		ID:    nextBootVerifyJobID(),
 		Token: "boot-verify",
 		JobInfo: spec.JobInfo{
@@ -193,10 +180,8 @@ type noopTrace struct {
 	abort  context.CancelFunc
 }
 
-// newBootVerifyTrace returns a trace whose cancel/abort funcs start nil;
-// build.Run installs the real ones via SetCancelFunc/SetAbortFunc. Boot-verify
-// cancellation is driven by the context passed to build.Run, so the trace does
-// not hold its own context.
+// The cancel/abort funcs start nil. build.Run installs the real ones, and the
+// canary is cancelled through the context passed to build.Run.
 func newBootVerifyTrace() *noopTrace {
 	return &noopTrace{}
 }
