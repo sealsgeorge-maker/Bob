@@ -49,8 +49,7 @@ func (mr *RunCommand) runBootVerify() error {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 
-	// Cancel on a stop signal so the canary doesn't run while the process is
-	// shutting down. Per-runner deadlines are applied in bootVerifyOneRunner.
+	// Cancel on a stop signal so the canary doesn't run during shutdown.
 	abortCh := make(chan os.Signal, 1)
 	signal.Notify(abortCh, syscall.SIGQUIT, syscall.SIGTERM, os.Interrupt)
 	defer signal.Stop(abortCh)
@@ -100,7 +99,8 @@ func (mr *RunCommand) bootVerifyOneRunner(ctx context.Context, runner *common.Ru
 	}
 	defer provider.Release(runner, executorData)
 
-	build, err := common.NewBuild(bootVerifyJobSpec(runner.BootVerify.GetTimeout()), runner, make(chan os.Signal, 1), executorData, provider)
+	// nil SystemInterrupt: the canary is cancelled via the context, not a signal.
+	build, err := common.NewBuild(bootVerifyJobSpec(runner.BootVerify.GetTimeout()), runner, nil, executorData, provider)
 	if err != nil {
 		return fmt.Errorf("NewBuild: %w", err)
 	}
@@ -199,8 +199,7 @@ type noopTrace struct {
 	abort  context.CancelFunc
 }
 
-// The cancel/abort funcs start nil. build.Run installs the real ones, and the
-// canary is cancelled through the context passed to build.Run.
+// cancel/abort start nil. build.Run installs the real ones.
 func newBootVerifyTrace() *noopTrace {
 	return &noopTrace{}
 }
