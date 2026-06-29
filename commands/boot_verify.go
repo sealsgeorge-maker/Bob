@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/signal"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -129,12 +130,19 @@ func acquireWithRetry(ctx context.Context, provider common.ExecutorProvider, run
 	}
 }
 
+// bootVerifyJobSeq hands out a unique sequence number per synthetic job, so
+// canary jobs launched concurrently (one per [[runners]] section) never share
+// an ID. The value is negated in the spec to stay distinct from real, positive
+// job IDs in logs and any ID-keyed state.
+var bootVerifyJobSeq atomic.Int64
+
 // bootVerifyJobSpec builds the synthetic job. It sets no image, so the docker
 // and kubernetes executors run it on their configured default image.
 func bootVerifyJobSpec() spec.Job {
 	return spec.Job{
-		// Negative ID keeps the synthetic job distinct from real job IDs in logs.
-		ID:    -time.Now().Unix(),
+		// Negative, unique ID keeps each synthetic job distinct from real job
+		// IDs (which are positive) and from other concurrent canary jobs.
+		ID:    -bootVerifyJobSeq.Add(1),
 		Token: "boot-verify",
 		JobInfo: spec.JobInfo{
 			Name:  "boot-verify",
