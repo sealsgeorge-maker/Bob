@@ -25,29 +25,32 @@ import (
 // until every job succeeds. It works with any executor.
 
 const (
-	bootVerifyOverallTimeout = 5 * time.Minute
-	bootVerifyScript         = "echo boot verify"
+	bootVerifyScript = "echo boot verify"
+	// bootVerifyStepMargin keeps the job's step timeout below the canary
+	// deadline, so a slow step fails with a clear step-timeout error before the
+	// context deadline fires.
+	bootVerifyStepMargin = 30 * time.Second
 )
 
 func (mr *RunCommand) runBootVerify() error {
 	var runners []*common.RunnerConfig
 	for _, r := range mr.configfile.Config().Runners {
-		if r.BootVerify {
+		if r.BootVerify != nil && r.BootVerify.Enabled {
 			runners = append(runners, r)
 		}
 	}
 
 	logger := mr.log().WithField("phase", "boot-verify")
 	if len(runners) == 0 {
-		logger.Debug("No runners with boot_verify=true; skipping canary")
+		logger.Debug("No runners with boot_verify enabled; skipping canary")
 		return nil
 	}
 
-	ctx, cancel := context.WithTimeout(context.Background(), bootVerifyOverallTimeout)
+	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 
-	// Cancel on a stop signal so we don't wait out the full timeout while the
-	// process is shutting down.
+	// Cancel on a stop signal so the canary doesn't run while the process is
+	// shutting down. Per-runner deadlines are applied in bootVerifyOneRunner.
 	abortCh := make(chan os.Signal, 1)
 	signal.Notify(abortCh, syscall.SIGQUIT, syscall.SIGTERM, os.Interrupt)
 	defer signal.Stop(abortCh)
@@ -81,19 +84,23 @@ func (mr *RunCommand) runBootVerify() error {
 }
 
 func (mr *RunCommand) bootVerifyOneRunner(ctx context.Context, runner *common.RunnerConfig) error {
+	ctx, cancel := context.WithTimeout(ctx, runner.BootVerify.GetTimeout())
+	defer cancel()
+
 	provider := mr.executorProviders.GetByName(runner.Executor)
 	if provider == nil {
 		return fmt.Errorf("no executor provider for %q", runner.Executor)
 	}
 
 	// Acquire returns "no free machines" until the idle pool warms, so retry.
-	executorData, err := acquireWithRetry(ctx, provider, runner)
+	executorData, err := acquireWithRetry(ctx, provider, runner,
+		runner.BootVerify.GetAcquireMinBackoff(), runner.BootVerify.GetAcquireMaxBackoff())
 	if err != nil {
 		return fmt.Errorf("Acquire: %w", err)
 	}
 	defer provider.Release(runner, executorData)
 
-	build, err := common.NewBuild(bootVerifyJobSpec(), runner, make(chan os.Signal, 1), executorData, provider)
+	build, err := common.NewBuild(bootVerifyJobSpec(runner.BootVerify.GetTimeout()), runner, make(chan os.Signal, 1), executorData, provider)
 	if err != nil {
 		return fmt.Errorf("NewBuild: %w", err)
 	}
@@ -108,8 +115,8 @@ func (mr *RunCommand) bootVerifyOneRunner(ctx context.Context, runner *common.Ru
 	return nil
 }
 
-func acquireWithRetry(ctx context.Context, provider common.ExecutorProvider, runner *common.RunnerConfig) (common.ExecutorData, error) {
-	bo := &backoff.Backoff{Min: time.Second, Max: 10 * time.Second, Factor: 2, Jitter: true}
+func acquireWithRetry(ctx context.Context, provider common.ExecutorProvider, runner *common.RunnerConfig, minBackoff, maxBackoff time.Duration) (common.ExecutorData, error) {
+	bo := &backoff.Backoff{Min: minBackoff, Max: maxBackoff, Factor: 2, Jitter: true}
 	timer := time.NewTimer(bo.Duration())
 	defer timer.Stop()
 
@@ -155,7 +162,12 @@ func nextBootVerifyJobID() int64 {
 
 // bootVerifyJobSpec builds the synthetic job. It sets no image, so the docker
 // and kubernetes executors run it on their configured default image.
-func bootVerifyJobSpec() spec.Job {
+func bootVerifyJobSpec(timeout time.Duration) spec.Job {
+	stepTimeout := timeout - bootVerifyStepMargin
+	if stepTimeout <= 0 {
+		stepTimeout = timeout
+	}
+
 	return spec.Job{
 		ID:    nextBootVerifyJobID(),
 		Token: "boot-verify",
@@ -171,7 +183,7 @@ func bootVerifyJobSpec() spec.Job {
 			{
 				Name:    spec.StepNameScript,
 				Script:  spec.StepScript{bootVerifyScript},
-				Timeout: int((bootVerifyOverallTimeout - 30*time.Second).Seconds()),
+				Timeout: int(stepTimeout.Seconds()),
 				When:    spec.StepWhenOnSuccess,
 			},
 		},
