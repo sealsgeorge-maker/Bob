@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math"
 	"os"
 	"os/signal"
 	"sync"
@@ -130,19 +131,39 @@ func acquireWithRetry(ctx context.Context, provider common.ExecutorProvider, run
 	}
 }
 
-// bootVerifyJobSeq hands out a unique sequence number per synthetic job, so
-// canary jobs launched concurrently (one per [[runners]] section) never share
-// an ID. The value is negated in the spec to stay distinct from real, positive
-// job IDs in logs and any ID-keyed state.
+const (
+	// bootVerifyIDCounterBits is how many low bits of a synthetic job ID hold
+	// the rolling counter. The canary runs one job per [[runners]] section, so
+	// only a handful are ever in flight; the counter wraps within these bits,
+	// which is harmless at that concurrency.
+	bootVerifyIDCounterBits = 16
+	bootVerifyIDCounterMask = int64(1)<<bootVerifyIDCounterBits - 1
+	// bootVerifyIDBase sets every bit above the counter to 1 while leaving the
+	// sign bit clear, carving synthetic IDs out of the high, positive end of the
+	// int64 space. Real p_ci_builds.id is ~1.5e10 (~2^34) and grows slowly, so
+	// this region won't collide for the foreseeable future, and the IDs stay
+	// positive so no downstream consumer has to cope with a negative job ID.
+	bootVerifyIDBase = math.MaxInt64 &^ bootVerifyIDCounterMask
+)
+
+// bootVerifyJobSeq feeds the rolling counter in nextBootVerifyJobID.
 var bootVerifyJobSeq atomic.Int64
+
+// nextBootVerifyJobID returns a unique synthetic job ID from the reserved high
+// region of the int64 space (see bootVerifyIDBase). Concurrently launched
+// canary jobs get distinct IDs; the counter wraps within bootVerifyIDCounterBits.
+func nextBootVerifyJobID() int64 {
+	return bootVerifyIDBase | (bootVerifyJobSeq.Add(1) & bootVerifyIDCounterMask)
+}
 
 // bootVerifyJobSpec builds the synthetic job. It sets no image, so the docker
 // and kubernetes executors run it on their configured default image.
 func bootVerifyJobSpec() spec.Job {
 	return spec.Job{
-		// Negative, unique ID keeps each synthetic job distinct from real job
-		// IDs (which are positive) and from other concurrent canary jobs.
-		ID:    -bootVerifyJobSeq.Add(1),
+		// Synthetic, unique ID drawn from a reserved high region of the int64
+		// space (see nextBootVerifyJobID), so it never collides with a real,
+		// growing job ID or with another concurrent canary.
+		ID:    nextBootVerifyJobID(),
 		Token: "boot-verify",
 		JobInfo: spec.JobInfo{
 			Name:  "boot-verify",
