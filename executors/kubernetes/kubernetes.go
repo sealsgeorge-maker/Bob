@@ -266,14 +266,15 @@ func (kOpts kubernetesOptions) getSortedServiceNames() []string {
 }
 
 type containerBuildOpts struct {
-	name               string
-	image              string
-	imageDefinition    spec.Image
-	isServiceContainer bool
-	requests           api.ResourceList
-	limits             api.ResourceList
-	securityContext    *api.SecurityContext
-	command            []string
+	name                   string
+	image                  string
+	imageDefinition        spec.Image
+	isServiceContainer     bool
+	requests               api.ResourceList
+	limits                 api.ResourceList
+	securityContext        *api.SecurityContext
+	command                []string
+	additionalVolumeMounts []api.VolumeMount
 }
 
 type podConfigPrepareOpts struct {
@@ -327,6 +328,11 @@ type executor struct {
 	newPodWatcher func(podWatcherConfig) podWatcher
 
 	podEventState *podEventState
+
+	suspendRootfsPVCName    string
+	suspended               bool
+	isResume                bool
+	suspendServiceDataPaths map[string]string // canonical service name → SuspendDataPath from runner config
 }
 
 type podEventState struct {
@@ -358,16 +364,16 @@ type serviceCreateResponse struct {
 	err     error
 }
 
-func (s *executor) Prepare(options common.ExecutorPrepareOptions) (err error) {
+func (s *executor) prepareConnections(options common.ExecutorPrepareOptions) error {
 	s.AbstractExecutor.PrepareConfiguration(options)
 
-	if err = s.prepareOverwrites(options.Build.GetAllVariables()); err != nil {
+	if err := s.prepareOverwrites(options.Build.GetAllVariables()); err != nil {
 		return fmt.Errorf("couldn't prepare overwrites: %w", err)
 	}
 
 	s.prepareOptions(options.Build)
 
-	if err = s.prepareServiceOverwrites(s.options.Services); err != nil {
+	if err := s.prepareServiceOverwrites(s.options.Services); err != nil {
 		return fmt.Errorf("couldn't prepare explicit service overwrites: %w", err)
 	}
 
@@ -375,10 +381,11 @@ func (s *executor) Prepare(options common.ExecutorPrepareOptions) (err error) {
 	// for static build dir when isolated volume is in use.
 	s.SharedBuildsDir = s.isSharedBuildsDirRequired()
 
-	if err = s.checkDefaults(); err != nil {
+	if err := s.checkDefaults(); err != nil {
 		return fmt.Errorf("check defaults error: %w", err)
 	}
 
+	var err error
 	s.kubeConfig, err = s.getKubeConfig(s.Config.Kubernetes, s.configurationOverwrites)
 	if err != nil {
 		return fmt.Errorf("getting Kubernetes config: %w", err)
@@ -389,6 +396,41 @@ func (s *executor) Prepare(options common.ExecutorPrepareOptions) (err error) {
 		return fmt.Errorf("connecting to Kubernetes: %w", err)
 	}
 
+	return nil
+}
+
+func (s *executor) prepareInfrastructure(ctx context.Context) error {
+	if s.Build.IsFeatureFlagOn(featureflags.UseLegacyKubernetesExecutionStrategy) && s.isSuspendableJob() {
+		return errors.New(
+			"suspend/resume requires the attach execution strategy and cannot run with " +
+				"FF_USE_LEGACY_KUBERNETES_EXECUTION_STRATEGY enabled: the overlay build " +
+				"container relies on attach, and the suspend volumes are not added in the " +
+				"legacy code path. Disable that feature flag to use suspendable environments")
+	}
+
+	if s.Build.IsFeatureFlagOn(featureflags.KubernetesHonorEntrypoint) && s.isSuspendableJob() {
+		for _, svc := range s.options.Services {
+			if len(svc.Entrypoint) > 0 || len(svc.Command) > 0 {
+				return errors.New(
+					"suspend/resume is not compatible with FF_KUBERNETES_HONOR_ENTRYPOINT when " +
+						"a service declares an explicit entrypoint or command: the flag changes " +
+						"how the overlay entrypoint is threaded through the service container, " +
+						"causing the service to be unreachable after pivot_root. " +
+						"Disable FF_KUBERNETES_HONOR_ENTRYPOINT to use suspendable environments " +
+						"with overlay-wrapped service containers")
+			}
+		}
+	}
+
+	if err := s.guardSuspendSecurityContext(); err != nil {
+		return err
+	}
+
+	if err := s.guardSuspendReservedMountPaths(); err != nil {
+		return err
+	}
+
+	var err error
 	s.helperImageInfo, err = s.prepareHelperImage()
 	if err != nil {
 		return &common.BuildError{
@@ -430,7 +472,7 @@ func (s *executor) Prepare(options common.ExecutorPrepareOptions) (err error) {
 	}
 
 	s.podWatcher = s.newPodWatcher(podWatcherConfig{
-		ctx:             options.Context,
+		ctx:             ctx,
 		logger:          &s.BuildLogger,
 		kubeClient:      s.kubeClient,
 		featureChecker:  s.featureChecker,
@@ -443,7 +485,17 @@ func (s *executor) Prepare(options common.ExecutorPrepareOptions) (err error) {
 		return fmt.Errorf("starting pod watcher: %w", err)
 	}
 
-	return s.waitForServices(options.Context)
+	return s.waitForServices(ctx)
+}
+
+func (s *executor) Prepare(options common.ExecutorPrepareOptions) error {
+	if err := s.prepareConnections(options); err != nil {
+		return err
+	}
+	if err := s.prepareResume(options); err != nil {
+		return err
+	}
+	return s.prepareInfrastructure(options.Context)
 }
 
 func (s *executor) preparePullManager() (pull.Manager, error) {
@@ -993,6 +1045,10 @@ func (s *executor) ensurePodsConfigured(ctx context.Context) error {
 		return fmt.Errorf("setting up credentials: %w", err)
 	}
 
+	if err := s.ensureSuspendResources(ctx); err != nil {
+		return err
+	}
+
 	initContainers, err := s.buildInitContainers()
 	if err != nil {
 		return err
@@ -1427,7 +1483,22 @@ func (s *executor) Cleanup() {
 		s.eventsStream.Stop()
 	}
 
+	if s.suspended {
+		s.BuildLogger.Infoln("Job environment suspended; retaining PVC",
+			s.suspendRootfsPVCName)
+	}
 	s.cleanupResources()
+
+	ctx, cancel := context.WithTimeout(
+		context.Background(), s.Config.Kubernetes.GetCleanupResourcesTimeout())
+	defer cancel()
+
+	s.deleteSuspendRootfsPVC(ctx)
+
+	if s.isSuspendableJob() {
+		s.deleteOverlayConfigMap(ctx)
+	}
+
 	closeKubeClient(s.kubeClient)
 	s.AbstractExecutor.Cleanup()
 }
@@ -1438,9 +1509,6 @@ func (s *executor) Cleanup() {
 // This does not apply for services as they are created with the owner from the start
 // thus deletion of the pod automatically means deletion of the services if any
 func (s *executor) cleanupResources() {
-	// Here we don't use the build context as its timeout will prevent a successful cleanup of the resources.
-	// The solution used here is inspired from the one used for the docker executor.
-	// We give a configurable timeout to complete the resources cleanup.
 	ctx, cancel := context.WithTimeout(context.Background(), s.Config.Kubernetes.GetCleanupResourcesTimeout())
 	defer cancel()
 
@@ -1474,9 +1542,11 @@ func (s *executor) cleanupResources() {
 		}
 	}
 
-	err := s.teardownBuildNamespace(ctx)
-	if err != nil {
-		s.BuildLogger.Errorln(fmt.Sprintf("Error tearing down namespace: %s", err.Error()))
+	if !s.suspended {
+		err := s.teardownBuildNamespace(ctx)
+		if err != nil {
+			s.BuildLogger.Errorln(fmt.Sprintf("Error tearing down namespace: %s", err.Error()))
+		}
 	}
 }
 
@@ -1533,7 +1603,7 @@ func (s *executor) buildContainer(opts containerBuildOpts) (api.Container, error
 		Env:             buildVariables(envVars),
 		Resources:       api.ResourceRequirements{Limits: opts.limits, Requests: opts.requests},
 		Ports:           containerPorts,
-		VolumeMounts:    s.getVolumeMounts(),
+		VolumeMounts:    append(s.getVolumeMounts(), opts.additionalVolumeMounts...),
 		SecurityContext: opts.securityContext,
 		Lifecycle:       s.prepareLifecycleHooks(),
 		Stdin:           true,
@@ -1794,6 +1864,10 @@ func (s *executor) getVolumes() []api.Volume {
 			},
 		})
 
+	if s.isSuspendableJob() {
+		volumes = append(volumes, s.suspendVolumes()...)
+	}
+
 	return volumes
 }
 
@@ -1983,6 +2057,12 @@ func (s *executor) isDefaultBuildsDirVolumeRequired() bool {
 		return *s.requireDefaultBuildsDirVolume
 	}
 
+	if s.isSuspendableJob() {
+		f := false
+		s.requireDefaultBuildsDirVolume = &f
+		return false
+	}
+
 	required := true
 	for _, mount := range s.getVolumeMountsForConfig() {
 		if mount.MountPath == s.AbstractExecutor.RootDir() {
@@ -1997,6 +2077,9 @@ func (s *executor) isDefaultBuildsDirVolumeRequired() bool {
 }
 
 func (s *executor) isSharedBuildsDirRequired() bool {
+	if s.isSuspendableJob() {
+		return false
+	}
 	// Return quickly when default builds dir is used as job is
 	// isolated to pod, so no need for SharedBuildsDir behavior
 	if s.isDefaultBuildsDirVolumeRequired() {
@@ -2017,7 +2100,6 @@ func (s *executor) isSharedBuildsDirRequired() bool {
 		}
 	}
 
-	// Require shared builds dir when builds dir volume is anything except an emptyDir
 	for _, volume := range s.getVolumes() {
 		if volume.Name == buildVolumeName && volume.VolumeSource.EmptyDir != nil {
 			required = false
@@ -2118,10 +2200,10 @@ func (s *executor) setupBuildNamespace(ctx context.Context) error {
 	//nolint:gocritic
 	// kubeAPI: namespaces, create, kubernetes.NamespacePerJob=true
 	_, err := s.kubeClient.CoreV1().Namespaces().Create(ctx, &nsconfig, metav1.CreateOptions{})
-	if err != nil {
+	if err != nil && !kubeerrors.IsAlreadyExists(err) {
 		return fmt.Errorf("failed to create namespace: %w", err)
 	}
-	return err
+	return nil
 }
 
 func (s *executor) teardownBuildNamespace(ctx context.Context) error {
@@ -2373,18 +2455,30 @@ func (s *executor) preparePodServices() ([]api.Container, error) {
 			s.Config.Kubernetes.ServiceContainerSecurityContext,
 		)
 
+		var additionalMounts []api.VolumeMount
+		if s.isSuspendableJob() {
+			if dataPath := s.suspendServiceDataPaths[name]; dataPath != "" && dataPath != s.RootDir() {
+				additionalMounts = []api.VolumeMount{suspendServiceDataMount(name, dataPath)}
+			}
+		}
+
 		var err error
 		podServices[i], err = s.buildContainer(containerBuildOpts{
-			name:               name,
-			image:              service.Name,
-			imageDefinition:    *service,
-			isServiceContainer: true,
-			requests:           s.configurationOverwrites.getServiceResourceRequests(name),
-			limits:             s.configurationOverwrites.getServiceResourceLimits(name),
-			securityContext:    securityContext,
+			name:                   name,
+			image:                  service.Name,
+			imageDefinition:        *service,
+			isServiceContainer:     true,
+			requests:               s.configurationOverwrites.getServiceResourceRequests(name),
+			limits:                 s.configurationOverwrites.getServiceResourceLimits(name),
+			securityContext:        securityContext,
+			additionalVolumeMounts: additionalMounts,
 		})
 		if err != nil {
 			return nil, err
+		}
+
+		if s.isSuspendableJob() && (len(service.Entrypoint) > 0 || len(service.Command) > 0) {
+			s.overlayServiceContainer(&podServices[i], name, service)
 		}
 	}
 
@@ -2428,6 +2522,7 @@ func (s *executor) preparePodConfig(opts podConfigPrepareOpts) (api.Pod, error) 
 			RuntimeClassName:              s.Config.Kubernetes.RuntimeClassName,
 			PriorityClassName:             s.Config.Kubernetes.PriorityClassName,
 			Resources:                     s.podResourcesReference(),
+			HostUsers:                     s.isHostUserEnabled(),
 		},
 	}
 
@@ -2490,6 +2585,35 @@ func (s *executor) createBuildAndHelperContainers() (api.Container, api.Containe
 		return api.Container{}, api.Container{}, err
 	}
 
+	var buildContainerArgs []string
+	var additionalBuildMounts []api.VolumeMount
+	if s.isSuspendableJob() {
+		buildContainerArgs = buildCmd
+		buildCmd = []string{"/bin/sh", overlayScriptPath}
+		// The builds directory mount tracks the configured builds_dir
+		// (RootDir()), not the hardcoded /builds, so a custom builds_dir
+		// persists across suspend/resume instead of silently losing data.
+		additionalBuildMounts = []api.VolumeMount{
+			{Name: suspendPVCVolName, MountPath: suspendPVCMountPath},
+			{Name: suspendCMVolName, MountPath: overlayScriptDir},
+			{Name: suspendPVCVolName, MountPath: s.RootDir(), SubPath: suspendBuildsSubPath},
+		}
+
+		// When KubernetesHonorEntrypoint is also on, prepend the image's
+		// YAML-configured entrypoint to args so the overlay script runs it
+		// after pivot_root: exec image_entrypoint runner_shell.
+		// Only the entrypoint set via image.entrypoint in .gitlab-ci.yml is
+		// used here — the runner has no access to the registry-baked ENTRYPOINT
+		// from the image manifest at pod-creation time.
+		if s.Build.IsFeatureFlagOn(featureflags.KubernetesHonorEntrypoint) &&
+			len(s.options.Image.Entrypoint) > 0 {
+			combined := make([]string, 0, len(s.options.Image.Entrypoint)+len(buildContainerArgs))
+			combined = append(combined, s.options.Image.Entrypoint...)
+			combined = append(combined, buildContainerArgs...)
+			buildContainerArgs = combined
+		}
+	}
+
 	kubernetesOptions := s.options.Image.ExecutorOptions.Kubernetes.Expand(s.Build.GetAllVariables())
 	securityContext := s.getSecurityContextWithUIDGID(
 		string(kubernetesOptions.User),
@@ -2498,16 +2622,41 @@ func (s *executor) createBuildAndHelperContainers() (api.Container, api.Containe
 	)
 
 	buildContainer, err := s.buildContainer(containerBuildOpts{
-		name:            buildContainerName,
-		image:           s.options.Image.Name,
-		imageDefinition: s.options.Image,
-		requests:        s.configurationOverwrites.buildRequests,
-		limits:          s.configurationOverwrites.buildLimits,
-		securityContext: securityContext,
-		command:         buildCmd,
+		name:                   buildContainerName,
+		image:                  s.options.Image.Name,
+		imageDefinition:        s.options.Image,
+		requests:               s.configurationOverwrites.buildRequests,
+		limits:                 s.configurationOverwrites.buildLimits,
+		securityContext:        securityContext,
+		command:                buildCmd,
+		additionalVolumeMounts: additionalBuildMounts,
 	})
 	if err != nil {
 		return api.Container{}, api.Container{}, fmt.Errorf("building build container: %w", err)
+	}
+
+	if s.isSuspendableJob() {
+		// With suspend, the overlay script must always be Command regardless of
+		// KubernetesHonorEntrypoint. getCommandAndArgs may have returned Command=[]
+		// (deferring to the image ENTRYPOINT) — re-assign here to ensure the
+		// overlay script runs first. buildContainerArgs already has the image
+		// entrypoint prepended (if KubernetesHonorEntrypoint is set and the image
+		// has a YAML entrypoint) so the chain is:
+		// pivot_root → exec image_entrypoint runner_shell.
+		buildContainer.Command = buildCmd
+		buildContainer.Args = buildContainerArgs
+		injectSuspendCap(&buildContainer)
+		// Pass the runner-resolved paths to the overlay entrypoint via env vars
+		// (the same mechanism as SUSPEND_IMAGE_TAG) so the script bind-rebinds the
+		// exact builds/scripts/logs directories — honoring custom builds_dir,
+		// scripts_base_dir, and logs_base_dir — instead of hardcoded paths/globs.
+		buildContainer.Env = append(buildContainer.Env,
+			buildVariables([]spec.Variable{
+				{Key: "SUSPEND_IMAGE_TAG", Value: s.options.Image.Name},
+				{Key: "SUSPEND_BUILDS_DIR", Value: s.RootDir()},
+				{Key: "SUSPEND_SCRIPTS_DIR", Value: s.scriptsDir()},
+				{Key: "SUSPEND_LOGS_DIR", Value: s.logsDir()},
+			})...)
 	}
 
 	helperCmd, err := s.getContainerCommand(helperContainerName)
@@ -2520,13 +2669,21 @@ func (s *executor) createBuildAndHelperContainers() (api.Container, api.Containe
 		s.Config.Kubernetes.HelperContainerSecurityContext,
 	)
 
+	var additionalHelperMounts []api.VolumeMount
+	if s.isSuspendableJob() {
+		additionalHelperMounts = []api.VolumeMount{
+			{Name: suspendPVCVolName, MountPath: s.RootDir(), SubPath: suspendBuildsSubPath},
+		}
+	}
+
 	helperContainer, err := s.buildContainer(containerBuildOpts{
-		name:            helperContainerName,
-		image:           s.getHelperImage(),
-		requests:        s.configurationOverwrites.helperRequests,
-		limits:          s.configurationOverwrites.helperLimits,
-		securityContext: helperSecurityContext,
-		command:         helperCmd,
+		name:                   helperContainerName,
+		image:                  s.getHelperImage(),
+		requests:               s.configurationOverwrites.helperRequests,
+		limits:                 s.configurationOverwrites.helperLimits,
+		securityContext:        helperSecurityContext,
+		command:                helperCmd,
+		additionalVolumeMounts: additionalHelperMounts,
 	})
 	if err != nil {
 		return api.Container{}, api.Container{}, fmt.Errorf("building helper container: %w", err)
@@ -3299,6 +3456,7 @@ func (s *executor) prepareOptions(build *common.Build) {
 		Image:    build.Image,
 		Services: make(map[string]*spec.Image),
 	}
+	s.suspendServiceDataPaths = make(map[string]string)
 
 	for _, svc := range s.Config.Kubernetes.GetExpandedServices(s.Build.GetAllVariables()) {
 		if svc.Name == "" {
@@ -3308,6 +3466,9 @@ func (s *executor) prepareOptions(build *common.Build) {
 		serviceName, service := "", svc.ToImageDefinition()
 		index, serviceName = s.getServiceDefinition(&service, usedAliases, index)
 		s.options.Services[serviceName] = &service
+		if svc.SuspendDataPath != "" {
+			s.suspendServiceDataPaths[serviceName] = svc.SuspendDataPath
+		}
 	}
 
 	for _, service := range build.Services {
