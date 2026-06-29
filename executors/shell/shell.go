@@ -117,7 +117,17 @@ func (s *executor) Run(cmd common.ExecutorCommand) error {
 		waitCh <- waitErr
 	}()
 
-	// Support process abort
+	// Support process abort: if the context is already done, prioritise
+	// cancellation so that KillAndWait is always invoked for a cancelled job,
+	// regardless of whether the process happened to finish concurrently.
+	select {
+	case <-cmd.Context.Done():
+		logger := common.NewProcessLoggerAdapter(s.BuildLogger)
+		return newProcessKillWaiter(logger, s.Config.GetGracefulKillTimeout(), s.Config.GetForceKillTimeout()).
+			KillAndWait(c, waitCh)
+	default:
+	}
+
 	select {
 	case err = <-waitCh:
 		return err
