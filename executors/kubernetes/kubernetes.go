@@ -399,7 +399,7 @@ func (s *executor) Prepare(options common.ExecutorPrepareOptions) (err error) {
 	s.kubeClient, err = s.newKubeClient(s.kubeConfig)
 	if err != nil {
 		return &common.BuildError{
-			Inner:         fmt.Errorf("connecting to Kubernetes: %w", err),
+			Inner:         fmt.Errorf("creating Kubernetes client: %w", err),
 			FailureReason: common.ConfigurationError,
 		}
 	}
