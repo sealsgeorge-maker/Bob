@@ -139,30 +139,30 @@ func TestTerminalConn_FailToStart(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			c := docker.NewMockClient(t)
 
-			s := commandExecutor{
-				executor: executor{
-					AbstractExecutor: executors.AbstractExecutor{
-						Context: t.Context(),
-						ExecutorOptions: executors.ExecutorOptions{
-							Shell: common.ShellScriptInfo{
-								Shell: "bash",
-								Build: &common.Build{
-									Runner: &common.RunnerConfig{},
-								},
-							},
-						},
-						BuildShell: &common.ShellConfiguration{
-							DockerCommand: []string{"/bin/sh"},
+	s := commandExecutor{
+		executor: executor{
+			AbstractExecutor: executors.AbstractExecutor{
+				Context: t.Context(),
+				ExecutorOptions: executors.ExecutorOptions{
+					Shell: common.ShellScriptInfo{
+						Shell: "bash",
+						Build: &common.Build{
+							Runner: &common.RunnerConfig{},
 						},
 					},
-					dockerConn: &dockerConnection{Client: c},
 				},
-				buildContainer: &container.InspectResponse{
-					ContainerJSONBase: &container.ContainerJSONBase{
-						ID: "1234",
-					},
+				BuildShell: &common.ShellConfiguration{
+					DockerCommand: []string{"/bin/sh"},
 				},
-			}
+			},
+			dockerConn: &dockerConnection{Client: c},
+			buildContainer: &container.InspectResponse{
+				ContainerJSONBase: &container.ContainerJSONBase{
+					ID: "1234",
+				},
+			},
+		},
+	}
 
 			c.On("ContainerInspect", mock.Anything, mock.Anything).Return(container.InspectResponse{
 				ContainerJSONBase: &container.ContainerJSONBase{
@@ -263,10 +263,10 @@ func TestTerminalConn_Start(t *testing.T) {
 			},
 			dockerConn: &dockerConnection{Client: c},
 			waiter:     wait.NewDockerKillWaiter(c),
-		},
-		buildContainer: &container.InspectResponse{
-			ContainerJSONBase: &container.ContainerJSONBase{
-				ID: "1234",
+			buildContainer: &container.InspectResponse{
+				ContainerJSONBase: &container.ContainerJSONBase{
+					ID: "1234",
+				},
 			},
 		},
 	}

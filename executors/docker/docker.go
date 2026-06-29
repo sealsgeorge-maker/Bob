@@ -98,11 +98,8 @@ type executor struct {
 	buildContainerID string
 	suspended        bool // When true, Cleanup preserves containers/volumes/network on the VM
 
-	// resumedBuildInspect and resumedHelperInspect are populated by
-	// resumeDependencies so that commandExecutor.Resume can consume them
-	// without issuing duplicate ContainerInspect calls.
-	resumedBuildInspect  *container.InspectResponse
-	resumedHelperInspect *container.InspectResponse
+	buildContainer  *container.InspectResponse
+	helperContainer *container.InspectResponse
 
 	services []*serviceInfo
 
@@ -1414,13 +1411,13 @@ func (e *executor) resumeDependencies() error {
 		return fmt.Errorf("build container %s not found: %w", fields.buildContainerID, err)
 	}
 	e.buildContainerID = buildInspect.ID
-	e.resumedBuildInspect = &buildInspect
+	e.buildContainer = &buildInspect
 
 	helperInspect, err := e.dockerConn.ContainerInspect(e.Context, fields.helperContainerID)
 	if err != nil {
 		return fmt.Errorf("helper container %s not found: %w", fields.helperContainerID, err)
 	}
-	e.resumedHelperInspect = &helperInspect
+	e.helperContainer = &helperInspect
 
 	if err := e.createLabeler(); err != nil {
 		return err
