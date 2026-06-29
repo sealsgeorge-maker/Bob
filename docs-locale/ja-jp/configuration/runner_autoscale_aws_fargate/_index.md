@@ -13,7 +13,7 @@ title: AWS FargateでGitLab CIをオートスケールする
 {{< /details >}}
 
 > [!warning]
-Fargateドライバーはコミュニティでサポートされています。GitLabのサポートは問題の原因調査や解決に向けた支援を行いますが、対応を保証するものではありません。
+> Fargateドライバーはコミュニティでサポートされています。GitLabのサポートは問題の原因調査や解決に向けた支援を行いますが、対応を保証するものではありません。
 
 GitLabの[カスタムexecutor](../../executors/custom.md)ドライバー（[AWS Fargate](https://gitlab.com/gitlab-org/ci-cd/custom-executor-drivers/fargate)用）は、Amazon Elastic Container Service（ECS）上のコンテナを自動的に起動して、各GitLab CIジョブを実行します。
 
@@ -43,7 +43,7 @@ CI/CDジョブは、`image:`ファイルの`.gitlab-ci.yml`キーワードの値
 詳細については、[GitLab EKS Fargate Runnerを1時間で開始し、コードをゼロにする](https://about.gitlab.com/blog/eks-fargate-runner/)を参照してください。
 
 > [!warning]
-Fargateはコンテナホストを抽象化するため、コンテナホストのプロパティの設定可能性が制限されます。これは、ディスクまたはネットワークへの高いIOを必要とするRunnerワークロードに影響します。これらのプロパティは、Fargateでは設定可能性が限られているか、設定できないためです。FargateでGitLab Runnerを使用する前に、CPU、メモリ、ディスクI/O、またはネットワークI/Oに関するコンピューティング特性の高いRunnerワークロードがFargateに適していることを確認してください。
+> Fargateはコンテナホストを抽象化するため、コンテナホストのプロパティの設定可能性が制限されます。これは、ディスクまたはネットワークへの高いIOを必要とするRunnerワークロードに影響します。これらのプロパティは、Fargateでは設定可能性が限られているか、設定できないためです。FargateでGitLab Runnerを使用する前に、CPU、メモリ、ディスクI/O、またはネットワークI/Oに関するコンピューティング特性の高いRunnerワークロードがFargateに適していることを確認してください。
 
 ## 前提条件 {#prerequisites}
 
@@ -256,7 +256,7 @@ ECS Fargateでのクラスターの設定と操作の詳細な手順について
 1. **View task definition**を選択します。
 
 > [!warning]
-単一のFargateタスクは、1つまたは複数のコンテナを起動できます。Fargateドライバーは、`ci-coordinator`という名前のコンテナにのみ、`SSH_PUBLIC_KEY`環境変数を挿入します。Fargateドライバーで使用されるすべてのタスク定義に、この名前のコンテナが必要です。この名前の付いたコンテナは、上記のように、SSHサーバーとすべてのGitLab Runnerの要件がインストールされているものである必要があります。
+> 単一のFargateタスクは、1つまたは複数のコンテナを起動できます。Fargateドライバーは、`ci-coordinator`という名前のコンテナにのみ、`SSH_PUBLIC_KEY`環境変数を挿入します。Fargateドライバーで使用されるすべてのタスク定義に、この名前のコンテナが必要です。この名前の付いたコンテナは、上記のように、SSHサーバーとすべてのGitLab Runnerの要件がインストールされているものである必要があります。
 
 タスク定義の設定と操作の詳細な手順については、AWSの[ドキュメント](https://docs.aws.amazon.com/AmazonECS/latest/developerguide/create-task-definition.html)を参照してください。
 
@@ -284,7 +284,7 @@ GitLabインスタンスでホストされているものを含む、プライ�
 1. ブランチとすべての変数を更新し、**パイプラインを実行する**を選択します。
 
 > [!note]
- `image`と`service`のキーワードは、`.gitlab-ci.yml`ファイル内で無視されます。Runnerは、タスク定義で指定された値のみを使用します。
+> `image`と`service`のキーワードは、`.gitlab-ci.yml`ファイル内で無視されます。Runnerは、タスク定義で指定された値のみを使用します。
 
 ## クリーンアップ {#clean-up}
 
@@ -344,7 +344,7 @@ AWS Fargateでカスタムexecutorをテストした後でクリーンアップ�
    - 任意のホストからのSSHアクセスを許可する既存の受信ルールを削除します。
 
 > [!warning]
-既存の受信ルールを削除すると、EC2インスタンスにSSHで接続できなくなります。
+> 既存の受信ルールを削除すると、EC2インスタンスにSSHで接続できなくなります。
 
 詳細については、次のAWSドキュメントを参照してください:
 

@@ -211,7 +211,7 @@ docker run --rm -v /srv/gitlab-runner/config:/etc/gitlab-runner gitlab/gitlab-ru
 ## Runner登録トークンで登録する（非推奨） {#register-with-a-runner-registration-token-deprecated}
 
 > [!warning]
-Runner登録トークンといくつかのRunner設定引数は[非推奨](https://gitlab.com/gitlab-org/gitlab/-/work_items/380872)になりました。これらは、GitLab 20.0での削除が予定されています。代わりにRunner認証トークンを使用してください。詳細については、[新しいRunner登録ワークフローに移行する](https://docs.gitlab.com/ci/runners/new_creation_workflow/)を参照してください。
+> Runner登録トークンといくつかのRunner設定引数は[非推奨](https://gitlab.com/gitlab-org/gitlab/-/work_items/380872)になりました。これらは、GitLab 20.0での削除が予定されています。代わりにRunner認証トークンを使用してください。詳細については、[新しいRunner登録ワークフローに移行する](https://docs.gitlab.com/ci/runners/new_creation_workflow/)を参照してください。
 
 前提条件: 
 
@@ -445,7 +445,7 @@ Runner登録トークンといくつかのRunner設定引数は[非推奨](https
 - Kubernetes用のexecutorボリュームで使用できないコマンドラインオプション。
 
 > [!warning]
-設定テンプレートは、単一の[`[[runners]]`](../configuration/advanced-configuration.md#the-runners-section)セクションのみをサポートし、グローバルオプションはサポートしていません。
+> 設定テンプレートは、単一の[`[[runners]]`](../configuration/advanced-configuration.md#the-runners-section)セクションのみをサポートし、グローバルオプションはサポートしていません。
 
 Runnerを登録するには、次のようにします。
 
@@ -634,7 +634,7 @@ DockerコンテナによるRunner登録後
 - コンテナが設定ボリュームを使用してRunnerを読み込みます。
 
 > [!note]
-If `gitlab-runner restart` runs in a Dockerコンテナ, GitLab Runner starts a new process instead of restarting the existing process.設定変更を適用するには、Dockerコンテナを再起動します。
+> `gitlab-runner restart`をDockerコンテナ内で実行すると、GitLab Runnerは既存のプロセスを再起動するのではなく、新しいプロセスを起動します。設定変更を適用するには、代わりにDockerコンテナを再起動してください。
 
 ## トラブルシューティング {#troubleshooting}
 

@@ -83,7 +83,7 @@ GitLab Runnerを設定する前に、最初にGitLab Runnerを登録して、Git
 これで、最も重要な部分であるGitLab Runnerの設定に進むことができます。
 
 > [!note]
-インスタンスのすべてのユーザーがオートスケールされたRunnerを使用できるようにしたい場合は、Runnerを共有Runnerとして登録してください。
+> インスタンスのすべてのユーザーがオートスケールされたRunnerを使用できるようにしたい場合は、Runnerを共有Runnerとして登録してください。
 
 ## Runnerを設定する {#configuring-the-runner}
 
@@ -349,7 +349,7 @@ docker-machine ls -q --filter state=Error --format "{{.NAME}}"
 ```
 
 > [!note]
-GitLab RunnerがSpot価格の変更を正常に処理することに関するいくつかのイシューがあり、`docker-machine`がDocker Machineを継続的に削除しようとするレポートがあります。GitLabは、アップストリームプロジェクトで両方のケースに対するパッチを提供しました。詳細については、[イシュー2771](https://gitlab.com/gitlab-org/gitlab-runner/-/issues/2771)および[イシュー2772](https://gitlab.com/gitlab-org/gitlab-runner/-/issues/2772)を参照してください。
+> GitLab RunnerがSpot価格の変更を正常に処理することに関するいくつかのイシューがあり、`docker-machine`がDocker Machineを継続的に削除しようとするレポートがあります。GitLabは、アップストリームプロジェクトで両方のケースに対するパッチを提供しました。詳細については、[イシュー2771](https://gitlab.com/gitlab-org/gitlab-runner/-/issues/2771)および[イシュー2772](https://gitlab.com/gitlab-org/gitlab-runner/-/issues/2772)を参照してください。
 
 GitLabフォークは、AWS EC2フリートとスポットインスタンスでのこれらのフリートの使用をサポートしていません。代替策として、[Continuous Kernel Integration Projectのダウンストリームフォーク](https://gitlab.com/cki-project/mirror/docker-machine)を使用できます。
 

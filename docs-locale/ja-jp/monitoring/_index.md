@@ -66,7 +66,7 @@ $ curl -s "http://localhost:9252/metrics" | grep -E "# HELP"
 ## メトリクスHTTPサーバーの設定 {#configuration-of-the-metrics-http-server}
 
 > [!note]
-そのメトリクスサーバーはGitLab Runnerプロセスの内部状態に関するデータをエクスポートするため、公開すべきではありません！
+> そのメトリクスサーバーはGitLab Runnerプロセスの内部状態に関するデータをエクスポートするため、公開すべきではありません！
 
 次のいずれかの方法を使用して、メトリクスHTTPサーバーを設定します。
 

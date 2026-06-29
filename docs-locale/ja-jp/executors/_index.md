@@ -22,7 +22,7 @@ GitLab Runnerは、さまざまな環境でビルドを実行するために使�
 アクティブな機能開発の下にない[他のexecutor](#executors-in-maintenance-mode)が利用可能です。これらは重要なセキュリティアップデートは受け取りますが、新機能は受け取りません。
 
 > [!note]
-一部の機能では、[fleeting](../fleet_scaling/fleeting.md)を使用するRunnerが必要です。Docker Autoscalerとインスタンスのexecutorは、fleetingを使用します。GitLab Runnerの全機能を活用するには、これらのexecutorのいずれかに移行する必要があります。
+> 一部の機能では、[fleeting](../fleet_scaling/fleeting.md)を使用するRunnerが必要です。Docker Autoscalerとインスタンスのexecutorは、fleetingを使用します。GitLab Runnerの全機能を活用するには、これらのexecutorのいずれかに移行する必要があります。
 
 どのexecutorを選択すべきか不明な場合は、[selecting the executor](#selecting-the-executor)を参照してください。
 
@@ -70,12 +70,12 @@ flowchart LR
 ```
 
 > [!warning]
-SSH executorはメンテナンスモードです。重要なセキュリティアップデートは受け取りますが、新しい機能は計画されていません。また、サポートが最も少ないexecutorの1つです。ローカルのShellベースのビルドには、代わりにShell executorの使用を検討してください。
+> SSH executorはメンテナンスモードです。重要なセキュリティアップデートは受け取りますが、新しい機能は計画されていません。また、サポートが最も少ないexecutorの1つです。ローカルのShellベースのビルドには、代わりにShell executorの使用を検討してください。
 
 下の表は、各executorのキーとなる事実を示しており、どのexecutorを使用するかを決定するのに役立ちます:
 
 > [!note]
-SSH、Shell、VirtualBox、Parallels、およびCustom executorはメンテナンスモードです。重要なセキュリティアップデートは受け取りますが、新しい機能は計画されていません。
+> SSH、Shell、VirtualBox、Parallels、およびCustom executorはメンテナンスモードです。重要なセキュリティアップデートは受け取りますが、新しい機能は計画されていません。
 
 | executor                                         | Docker | Docker Autoscaler |                 インスタンス |   Kubernetes   | SSH  |     Shell      |   VirtualBox   |   Parallels    |          カスタム          |
 |:-------------------------------------------------|:------:|:-----------------:|-------------------------:|:--------------:|:----:|:--------------:|:--------------:|:--------------:|:------------------------:|
@@ -140,7 +140,7 @@ Docker Autoscalerは、[フリートプラグイン](https://gitlab.com/gitlab-o
 異なるexecutorでサポートされる機能。
 
 > [!note]
-SSH、Shell、VirtualBox、Parallels、およびCustom executorはメンテナンスモードです。重要なセキュリティアップデートは受け取りますが、新しい機能は計画されていません。
+> SSH、Shell、VirtualBox、Parallels、およびCustom executorはメンテナンスモードです。重要なセキュリティアップデートは受け取りますが、新しい機能は計画されていません。
 
 | executor                                     | Docker | Docker Autoscaler |    インスタンス    | Kubernetes |      SSH       |     Shell      |    VirtualBox    |    Parallels     |                           カスタム                            |
 |:---------------------------------------------|:------:|:-----------------:|:--------------:|:----------:|:--------------:|:--------------:|:----------------:|:----------------:|:-----------------------------------------------------------:|

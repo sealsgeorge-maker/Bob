@@ -121,7 +121,7 @@ sudo kill -SIGQUIT <main_runner_pid>
 ```
 
 > [!warning]
- `shell`または`docker` executorを使用している場合は、グレースフルシャットダウンのために`killall`または`pkill`を**not**。これによりサブプロセスも強制終了されるため、シグナルが不適切に処理される可能性があります。ジョブを処理するメインプロセスでのみ使用してください。
+> `shell`または`docker` executorを使用している場合は、グレースフルシャットダウンのために`killall`または`pkill`を**not**。これによりサブプロセスも強制終了されるため、シグナルが不適切に処理される可能性があります。ジョブを処理するメインプロセスでのみ使用してください。
 
 一部のオペレーティングシステムは、サービスが失敗すると自動的に再起動するように設定されています（一部のプラットフォームではデフォルトです）。ご使用のオペレーティングシステムでこのように設定されている、上記のシグナルによってRunnerがシャットダウンされると、自動的にRunnerが再起動される可能性があります。
 
@@ -208,7 +208,7 @@ Runnerは次のいずれかの方法で登録できます。
 - 非インタラクティブ
 
 > [!note]
-RunnerはGitLab [API](https://docs.gitlab.com/api/runners/)を使用して直接登録できますが、設定は自動的に生成されません。
+> RunnerはGitLab [API](https://docs.gitlab.com/api/runners/)を使用して直接登録できますが、設定は自動的に生成されません。
 
 #### インタラクティブ登録 {#interactive-registration}
 
@@ -254,7 +254,7 @@ gitlab-runner register
 ```
 
 > [!note]
-ブールパラメータは、コマンドラインで`--key={true|false}`と共に渡す必要があります。
+> ブールパラメータは、コマンドラインで`--key={true|false}`と共に渡す必要があります。
 
 #### `[[runners]]`設定テンプレートファイル {#runners-configuration-template-file}
 
@@ -284,7 +284,7 @@ Verifying runner... is alive                        runner=32773c0f
 GitLabから削除された古いRunnerを削除するには、次のコマンドを実行します。
 
 > [!warning]
-この操作は元に戻せません。この操作では設定ファイルが更新されます。このため、実行する前に`config.toml`のバックアップがあることを確認してください。
+> この操作は元に戻せません。この操作では設定ファイルが更新されます。このため、実行する前に`config.toml`のバックアップがあることを確認してください。
 
 ```shell
 gitlab-runner verify --delete
@@ -302,7 +302,7 @@ gitlab-runner verify --delete
 `--all-runners`オプションを使用すると、アタッチされているすべてのRunnerの登録が解除されます。
 
 > [!note]
-RunnerはGitLab [API](https://docs.gitlab.com/api/runners/#delete-a-runner)で登録解除できますが、設定はユーザー向けには変更されません。
+> RunnerはGitLab [API](https://docs.gitlab.com/api/runners/#delete-a-runner)で登録解除できますが、設定はユーザー向けには変更されません。
 
 - Runner登録トークンを使用してRunnerが作成された場合、Runner認証トークンを指定した`gitlab-runner unregister`を実行すると、Runnerが削除されます。
 - RunnerがGitLab UIまたはRunners APIで作成された場合、Runner認証トークンを指定して`gitlab-runner unregister`を実行すると、Runnerマネージャーが削除されますが、Runnerは削除されません。Runnerを完全に削除するには、[Runner管理ページでRunnerを削除する](https://docs.gitlab.com/ci/runners/runners_scope/#delete-instance-runners)か、[`DELETE /runners`](https://docs.gitlab.com/api/runners/#delete-a-runner) REST APIエンドポイントを使用します。
@@ -316,7 +316,7 @@ test-runner     Executor=shell Token=t0k3n URL=http://gitlab.example.com
 次にこの情報を使用して、次のいずれかのコマンドで登録を解除します。
 
 > [!warning]
-この操作は元に戻せません。この操作では設定ファイルが更新されます。このため、実行する前に`config.toml`のバックアップがあることを確認してください。
+> この操作は元に戻せません。この操作では設定ファイルが更新されます。このため、実行する前に`config.toml`のバックアップがあることを確認してください。
 
 #### URLおよびトークンを指定 {#by-url-and-token}
 
@@ -331,7 +331,7 @@ gitlab-runner unregister --name test-runner
 ```
 
 > [!note]
-指定された名前のRunnerが複数ある場合は、最初の1つのみが削除されます。
+> 指定された名前のRunnerが複数ある場合は、最初の1つのみが削除されます。
 
 #### すべてのRunner {#all-runners}
 
