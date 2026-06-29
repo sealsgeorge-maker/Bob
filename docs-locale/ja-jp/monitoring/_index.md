@@ -145,7 +145,7 @@ GitLab Runner Operatorによって管理されるGitLab Runnerは、スタンド
 
 ### メトリクスポートの公開 {#expose-metrics-port}
 
-GitLab Runner Operatorによって管理されるGitLab Runnerのモニタリングとメトリクス集計を有効にするには、[Monitor Operator managed GitLab Runners](#monitor-operator-managed-gitlab-runners)を参照してください。
+GitLab Runner Operatorによって管理されるGitLab Runnerのモニタリングとメトリクス集計を有効にするには、[Operatorによって管理されるGitLab Runnerのモニタリング](#monitor-operator-managed-gitlab-runners)を参照してください。
 
 #### メトリクスポートの設定 {#configure-the-metrics-port}
 
@@ -319,7 +319,7 @@ kubectl port-forward pod/<gitlab-runner-pod-name> 9252:9252
 curl -s "http://localhost:9252/metrics" | grep -E "# HELP"
 ```
 
-利用可能なメトリクスの完全なリストについては、[Available metrics](#available-metrics)を参照してください。
+利用可能なメトリクスの完全なリストについては、[利用可能なメトリクス](#available-metrics)を参照してください。
 
 ### Operatorによって管理されるGitLab Runnerのセキュリティに関する考慮事項 {#security-considerations-for-operator-managed-gitlab-runners}
 

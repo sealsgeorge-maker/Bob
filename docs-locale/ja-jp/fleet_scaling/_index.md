@@ -286,7 +286,7 @@ Runnerキャパシティ:
 
 1. `./generate-dashboards.sh`を使用して再生成し、デプロイします。
 
-詳細については、[video guide on extendingダッシュボード](https://www.youtube.com/watch?v=yZ2RiY_Akz0)を参照してください。
+詳細については、[ダッシュボード拡張に関するビデオガイド](https://www.youtube.com/watch?v=yZ2RiY_Akz0)を参照してください。
 
 ### KubernetesでのRunnerのモニタリングに関する考慮事項 {#considerations-for-monitoring-runners-on-kubernetes}
 
