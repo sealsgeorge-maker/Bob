@@ -136,6 +136,15 @@ const (
 	// Synthetic job IDs sit at the top of the int64 range so they stay positive
 	// and never collide with a real, much smaller p_ci_builds.id. The low bits
 	// are a per-job counter whose wrap is harmless given how few canaries run.
+	//
+	// Real job IDs are around 1.5e10 today (about 34 bits). The reserved region
+	// starts near 2^63, so real IDs can still grow by roughly 29 bits (about
+	// 6e8x, to ~9.2e18) before they reach it. Past that point the ID alone no
+	// longer distinguishes a synthetic job from a real one.
+	//
+	// Synthetic IDs are therefore best effort: they keep canary jobs clear of
+	// today's real IDs and easy to spot in logs, but they are not a guarantee.
+	// Enforce invariants on the Build.Synthetic flag, not on the ID.
 	bootVerifyIDCounterBits = 16
 	bootVerifyIDCounterMask = int64(1)<<bootVerifyIDCounterBits - 1
 	bootVerifyIDBase        = math.MaxInt64 &^ bootVerifyIDCounterMask
