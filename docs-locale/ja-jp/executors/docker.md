@@ -65,7 +65,7 @@ Windows設定に関する既知のイシューと追加の要件については�
 | Windows                 | `docker-windows` | Linux                 |
 
 > [!note]
-GitLab Runnerは、Docker Engineと通信するためにDocker Engine API [v1.25](https://docs.docker.com/reference/api/engine/version-history/#v125-api-changes)を使用します。つまり、Linuxサーバーで[サポートされる最小バージョン](https://docs.docker.com/reference/api/engine/#api-version-matrix)のDockerは`1.13.0`です。Windows Serverでは、Windows Serverのバージョンを識別するために、[これよりも新しいバージョンが必要です](#supported-docker-versions)。
+> GitLab Runnerは、Docker Engineと通信するためにDocker Engine API [v1.25](https://docs.docker.com/reference/api/engine/version-history/#v125-api-changes)を使用します。つまり、Linuxサーバーで[サポートされる最小バージョン](https://docs.docker.com/reference/api/engine/#api-version-matrix)のDockerは`1.13.0`です。Windows Serverでは、Windows Serverのバージョンを識別するために、[これよりも新しいバージョンが必要です](#supported-docker-versions)。
 
 ## Docker executorを使用する {#use-the-docker-executor}
 
@@ -275,7 +275,7 @@ Runnerは、ジョブコンテナを解決するために`build`エイリアス�
 
 GitLab Runner 18.7.0より前のバージョンでは、ジョブコンテナとサービスをリンクするために、Dockerのデフォルト`bridge`と[レガシーコンテナリンク](https://docs.docker.com/engine/network/links/)が使用されていました。Dockerではこのリンク機能が非推奨となったため、GitLab Runner 18.7.0以降では、サービスエイリアスをDockerの`extra_hosts`機能を利用して解決できるようにすることで、従来のコンテナリンク動作をエミュレートしています。[`FF_NETWORK_PER_BUILD`](#create-a-network-for-each-job)が無効になっている場合、このネットワークモードがデフォルトとして使用されます。
 
-The GitLab Runner emulated link behavior differs slightly from [legacyコンテナリンク](https://docs.docker.com/engine/network/links/):
+GitLab Runnerがエミュレートするリンクの動作は、[レガシーコンテナリンク](https://docs.docker.com/engine/network/links/)とは少し異なります:
 
 - `icc`を無効にすると、コンテナ間通信が無効になり、コンテナが相互に通信できなくなります。
 - リンクされたコンテナの環境変数は存在しなくなりました（`<name>_PORT_<port>_<protocol>`）。
@@ -511,7 +511,7 @@ GitLab Runnerホスト上のハードウェアデバイスを、ジョブを実�
 ```
 
 > [!warning]
-イメージ名`**/*`は、あらゆるイメージにデバイスを公開する可能性があります。
+> イメージ名`**/*`は、あらゆるイメージにデバイスを公開する可能性があります。
 
 ## コンテナのビルドとキャッシュ用のディレクトリを設定する {#configure-directories-for-the-container-build-and-cache}
 
@@ -604,7 +604,7 @@ Docker executorは、コンテナの実行時に永続ストレージを提供�
 - ホストにバインドされたストレージの場合は、`<host-path>:<path>[:<mode>]`を使用します。GitLab Runnerは、ホストシステムの`<host-path>`に`<path>`をバインドします。オプションの`<mode>`は、このストレージが読み取り専用か読み取り/書き込み（デフォルト）かを指定します。
 
 > [!warning]
-GitLab Runner 18.4以降では、動的ストレージのソース（上記参照）の命名が、Dockerボリュームベースとホストディレクトリベースの両方の永続ストレージで変更されました。18.4.0にアップグレードすると、GitLab Runnerは以前のRunnerバージョンのキャッシュされたデータを無視し、新しいDockerボリュームまたは新しいホストディレクトリを介して、オンデマンドで新しい動的ストレージを作成します。
+> GitLab Runner 18.4以降では、動的ストレージのソース（上記参照）の命名が、Dockerボリュームベースとホストディレクトリベースの両方の永続ストレージで変更されました。18.4.0にアップグレードすると、GitLab Runnerは以前のRunnerバージョンのキャッシュされたデータを無視し、新しいDockerボリュームまたは新しいホストディレクトリを介して、オンデマンドで新しい動的ストレージを作成します。
 >
 > 動的ストレージとは対照的に、ホストバインドストレージ（`<host-path>`設定を使用）は影響を受けません。
 
@@ -620,7 +620,7 @@ GitLab Runner 18.4以降では、動的ストレージのソース（上記参�
 Docker executorは、コンテナのPIDネームスペースモードの設定をサポートしており、これは`docker run --pid`フラグにマップされます。ビルドコンテナとホストまたは他のコンテナがプロセス可視性（デバッグ目的など）を共有する必要がある場合に、PIDモードを使用します。詳細については、Dockerドキュメントの[PID settings](https://docs.docker.com/reference/cli/docker/container/run/#pid)を参照してください。
 
 > [!warning]
-ビルドコンテナと別のコンテナまたはホスト間でPIDネームスペースを共有することは、深刻なセキュリティ上の影響を伴う分離違反です。この機能は、特権モードの場合と同様に、完全に信頼されたビルドコンテナでのみ使用してください。
+> ビルドコンテナと別のコンテナまたはホスト間でPIDネームスペースを共有することは、深刻なセキュリティ上の影響を伴う分離違反です。この機能は、特権モードの場合と同様に、完全に信頼されたビルドコンテナでのみ使用してください。
 
 ## IPCモード {#ipc-mode}
 
@@ -631,7 +631,7 @@ Docker executorでは、コンテナのIPCネームスペースを他の場所�
 Docker executorは、ビルドコンテナのファインチューニングを可能にするさまざまなオプションをサポートしています。このようなオプションの1つが[`privileged`モード](https://docs.docker.com/engine/containers/run/#runtime-privilege-and-linux-capabilities)です。
 
 > [!warning]
-特権モードにはセキュリティ上のリスクがあります。コンテナが特権モードで実行されると、コンテナのセキュリティメカニズムが無効になり、ホストが特権昇格にさらされます。特権モードでコンテナを実行すると、コンテナのブレイクアウトが発生する可能性があります。詳細については、Dockerドキュメントの[runtime privilege and Linux capabilities](https://docs.docker.com/engine/containers/run/#runtime-privilege-and-linux-capabilities)を参照してください。
+> 特権モードにはセキュリティ上のリスクがあります。コンテナが特権モードで実行されると、コンテナのセキュリティメカニズムが無効になり、ホストが特権昇格にさらされます。特権モードでコンテナを実行すると、コンテナのブレイクアウトが発生する可能性があります。詳細については、Dockerドキュメントの[runtime privilege and Linux capabilities](https://docs.docker.com/engine/containers/run/#runtime-privilege-and-linux-capabilities)を参照してください。
 
 ### 特権モードでDocker-in-Dockerを使用する {#use-docker-in-docker-with-privileged-mode}
 
@@ -788,7 +788,7 @@ LinuxにGitLab Runnerがインストールされている場合、ジョブはPo
 - Podmanをexecutorとして使用して[サービス](#services)を実行するには、[`FF_NETWORK_PER_BUILD`機能フラグ](#create-a-network-for-each-job)を有効にします。[Dockerコンテナリンク](https://docs.docker.com/engine/network/links/)はレガシー機能であり、[Podman](https://podman.io/)ではサポートされていません。ネットワークエイリアスを作成するサービスの場合、`podman-plugins`パッケージをインストールする必要があります。
 
 > [!note]
-Podmanは、コンテナのDNSサーバーとして`aardvark-dns`を使用します。`aardvark-dns`バージョン1.10.0以前では、CI/CDジョブで散発的なDNS解決の失敗が発生します。新しいバージョンがインストールされていることを確認してください。詳細については、[GitHubイシュー389](https://github.com/containers/aardvark-dns/issues/389)を参照してください。
+> Podmanは、コンテナのDNSサーバーとして`aardvark-dns`を使用します。`aardvark-dns`バージョン1.10.0以前では、CI/CDジョブで散発的なDNS解決の失敗が発生します。新しいバージョンがインストールされていることを確認してください。詳細については、[GitHubイシュー389](https://github.com/containers/aardvark-dns/issues/389)を参照してください。
 
 1. LinuxホストにGitLab Runnerをインストールします。システムのパッケージマネージャーを使用してGitLab Runnerをインストールした場合、`gitlab-runner`ユーザーが自動的に作成されます。
 1. GitLab Runnerを実行するユーザーとしてサインインします。これは、[`pam_systemd`](https://www.freedesktop.org/software/systemd/man/latest/pam_systemd.html)を回避しない方法で行う必要があります。正しいユーザーでSSHを使用できます。これにより、このユーザーとして`systemctl`を実行できるようになります。
@@ -829,7 +829,7 @@ Podmanは、コンテナのDNSサーバーとして`aardvark-dns`を使用しま
    ```
 
    > [!note]
-標準のPodman使用の場合に`privileged = false`を設定します。ジョブ内で[Docker-in-Dockerサービス](#use-docker-in-docker-with-privileged-mode)を実行する必要がある場合にのみ、`privileged = true`を設定してください。
+   > 標準のPodman使用の場合に`privileged = false`を設定します。ジョブ内で[Docker-in-Dockerサービス](#use-docker-in-docker-with-privileged-mode)を実行する必要がある場合にのみ、`privileged = true`を設定してください。
 
 ### Podmanを使用してDockerfileからコンテナイメージをビルドする {#use-podman-to-build-container-images-from-a-dockerfile}
 
@@ -912,7 +912,7 @@ Podman Runnerの問題がSELinuxに関連しているかどうかをテストす
 ```
 
 > [!warning]
-この追加により、コンテナ内のSELinux強制が無効になります（これはDockerのデフォルトの動作です）。この設定はテスト目的でのみ使用し、セキュリティに影響を与える可能性があるため、永続的なソリューションとしては使用しないでください。
+> この追加により、コンテナ内のSELinux強制が無効になります（これはDockerのデフォルトの動作です）。この設定はテスト目的でのみ使用し、セキュリティに影響を与える可能性があるため、永続的なソリューションとしては使用しないでください。
 
 #### SELinux MCSの設定 {#configure-selinux-mcs}
 
@@ -927,7 +927,7 @@ SELinuxが一部の書き込み操作（既存のGitリポジトリの再初期�
 このオプションではSELinuxは無効になりませんが、コンテナのMCSサービスレベル指標を設定します。このアプローチは、`label:disable`を使用するよりも安全です。
 
 > [!warning]
-同じMCSカテゴリを使用する複数のコンテナは、そのカテゴリでタグ付けされた同じファイルにアクセスできます。
+> 同じMCSカテゴリを使用する複数のコンテナは、そのカテゴリでタグ付けされた同じファイルにアクセスできます。
 
 ## ジョブを実行するユーザーを指定する {#specify-which-user-runs-the-job}
 
@@ -1143,7 +1143,7 @@ unsupported Windows Version: Windows Server Datacenter
 ### Windows Docker executorを設定する {#configure-a-windows-docker-executor}
 
 > [!note]
-Runnerが`c:\\cache`をソースディレクトリとして登録され、`--docker-volumes`または`DOCKER_VOLUMES`環境変数を渡す場合、[既知のイシュー](https://gitlab.com/gitlab-org/gitlab-runner/-/issues/4312)があります。
+> Runnerが`c:\\cache`をソースディレクトリとして登録され、`--docker-volumes`または`DOCKER_VOLUMES`環境変数を渡す場合、[既知のイシュー](https://gitlab.com/gitlab-org/gitlab-runner/-/issues/4312)があります。
 
 Windowsを実行しているDocker executorの設定の例を次に示します。
 
@@ -1170,7 +1170,7 @@ GitLab Runnerは、さまざまなWindowsバージョンおよびPowerShell要�
 - `gitlab/gitlab-runner-helper:x86_64-vXYZ-servercore1809`
 
 > [!note]
-Windowsコンテナの下位互換性により、Windows Server 2025 (24H2) は21H2 (Windows Server 2022) のヘルパーイメージを使用できます。
+> Windowsコンテナの下位互換性により、Windows Server 2025 (24H2) は21H2 (Windows Server 2022) のヘルパーイメージを使用できます。
 
 Shellの要件に基づいてヘルパーイメージを選択してください。`servercore`イメージはデフォルトであり、`PowerShell`と`Pwsh`の両方をサポートします。`pwsh`のみを使用するコンテナの場合は、より軽量な`nanoserver`イメージを使用してください。
 

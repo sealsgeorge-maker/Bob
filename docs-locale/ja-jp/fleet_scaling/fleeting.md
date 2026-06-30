@@ -35,7 +35,7 @@ GitLabは、以下の公式プラグインを管理しています:
 フリートを構成するには、`config.toml`で、[`[runners.autoscaler]`](../configuration/advanced-configuration.md#the-runnersautoscaler-section)構成セクションを使用します。
 
 > [!note]
-Readme.mdファイルには、各プラグインのインストールと設定に関する重要な情報が含まれています。
+> Readme.mdファイルには、各プラグインのインストールと設定に関する重要な情報が含まれています。
 
 ## フリートプラグインをインストールする {#install-a-fleeting-plugin}
 

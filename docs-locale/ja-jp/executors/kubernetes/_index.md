@@ -247,7 +247,7 @@ Kubernetes executorを設定するには、`config.toml`ファイルで次の設
 | `pod_cpu_request_overwrite_max_allowed`     | ビルドポッドのCPU割り当てリクエストを上書きできる最大量。空の場合、CPUリクエスト上書き機能が無効になります。 |
 
 > [!note]
-ポッドレベルのリソース仕様は、[Kubernetes v1.32](https://v1-32.docs.kubernetes.io/blog/2024/12/11/kubernetes-v1-32-release/#pod-level-resource-specifications)でアルファ機能フラグとして導入され、[Kubernetes v1.34](https://kubernetes.io/blog/2025/09/22/kubernetes-v1-34-pod-level-resources/)でベータに昇格されました。
+> ポッドレベルのリソース仕様は、[Kubernetes v1.32](https://v1-32.docs.kubernetes.io/blog/2024/12/11/kubernetes-v1-32-release/#pod-level-resource-specifications)でアルファ機能フラグとして導入され、[Kubernetes v1.34](https://kubernetes.io/blog/2025/09/22/kubernetes-v1-34-pod-level-resources/)でベータに昇格されました。
 
 ### メモリのリクエストと制限 {#memory-requests-and-limits}
 
@@ -546,7 +546,7 @@ description: "Low priority class for runner pause pods"
 ```
 
 > [!note]
-`PriorityClass`はクラスタースコープのリソースです。名前空間付きの`Role`と`RoleBinding`は、`scheduling.k8s.io/priorityclasses`権限を付与できません。代わりに`ClusterRole`と`ClusterRoleBinding`を使用してください。
+> `PriorityClass`はクラスタースコープのリソースです。名前空間付きの`Role`と`RoleBinding`は、`scheduling.k8s.io/priorityclasses`権限を付与できません。代わりに`ClusterRole`と`ClusterRoleBinding`を使用してください。
 
 ## executorサービスアカウントを設定する {#configure-the-executor-service-account}
 
@@ -559,7 +559,7 @@ executorサービスアカウントを設定するには、`KUBERNETES_SERVICE_A
 ### ジョブポッドのデフォルトのラベル {#default-labels-for-job-pods}
 
 > [!warning]
-これらのラベルは、Runner設定または`.gitlab-ci.yml`ファイルを通じて上書きできません。`runner.gitlab.com`ネームスペースでラベルを設定または変更する操作は無視され、デバッグメッセージとして記録されます。
+> これらのラベルは、Runner設定または`.gitlab-ci.yml`ファイルを通じて上書きできません。`runner.gitlab.com`ネームスペースでラベルを設定または変更する操作は無視され、デバッグメッセージとして記録されます。
 
 | キー                                        | 説明 |
 |--------------------------------------------|-------------|
@@ -597,7 +597,7 @@ executorサービスアカウントを設定するには、`KUBERNETES_SERVICE_A
 - [`FF_USE_POD_ACTIVE_DEADLINE_SECONDS`機能フラグ](../../configuration/feature-flags.md)の有効化。有効にすると、ジョブがタイムアウトしたときに、CI/CDジョブを実行しているポッドは失敗としてマークされ、関連付けられているすべてのコンテナが強制終了されます。最初にGitLabでジョブをタイムアウトさせるには、`activeDeadlineSeconds`を`configured timeout + 1 second`に設定します。
 
 > [!note]
-`FF_USE_POD_ACTIVE_DEADLINE_SECONDS`機能フラグを有効にし、`pod_termination_grace_period_seconds`をゼロ以外の値に設定すると、CI/CDジョブポッドは直ちに終了しません。ポッドの`terminationGracePeriods`により、有効期限が切れた場合にのみポッドが終了するようになります。
+> `FF_USE_POD_ACTIVE_DEADLINE_SECONDS`機能フラグを有効にし、`pod_termination_grace_period_seconds`をゼロ以外の値に設定すると、CI/CDジョブポッドは直ちに終了しません。ポッドの`terminationGracePeriods`により、有効期限が切れた場合にのみポッドが終了するようになります。
 
 ### ジョブポッドが削除されないようにする {#protect-job-pods-from-eviction}
 
@@ -623,7 +623,7 @@ executorサービスアカウントを設定するには、`KUBERNETES_SERVICE_A
 - 追加のRBAC権限が必要です。詳細については、[Runner APIの権限を設定する](#configure-runner-api-permissions)を参照してください。
 
 > [!warning]
-`PodDisruptionBudget`を有効にすると、ジョブが実行されている場合にノードドレインが停止する可能性があります。クラスターのアップグレード戦略が、潜在的なノードドレインの遅延を考慮するか、またはジョブタイムアウトを使用してジョブの実行時間を制限するようにしてください。
+> `PodDisruptionBudget`を有効にすると、ジョブが実行されている場合にノードドレインが停止する可能性があります。クラスターのアップグレード戦略が、潜在的なノードドレインの遅延を考慮するか、またはジョブタイムアウトを使用してジョブの実行時間を制限するようにしてください。
 
 ### ポッドのtolerationを上書きする {#overwrite-pod-tolerations}
 
@@ -666,7 +666,7 @@ Kubernetesポッドのtolerationを上書きするには、次のようにしま
     ```
 
 > [!warning]
-`runner.gitlab.com`ネームスペース内のラベルは読み取り専用です。GitLabは、これらのGitLab内部ラベルの追加、変更、または削除の試行操作をすべて無視します。
+> `runner.gitlab.com`ネームスペース内のラベルは読み取り専用です。GitLabは、これらのGitLab内部ラベルの追加、変更、または削除の試行操作をすべて無視します。
 
 ### ポッドアノテーションを上書きする {#overwrite-pod-annotations}
 
@@ -1187,7 +1187,7 @@ check_interval = 30
 Kubernetesセキュリティコンテキスト設定を使用して、コンテナで実行されるユーザーとグループを設定します。管理者はコンテナのセキュリティを制御し、ジョブが特定のコンテナタイプにユーザーを指定できるようにします。
 
 > [!note]
-Windowsのジョブ定義で`runAsUser`、`runAsGroup`、または`image:user`を設定することはサポートされていません。代わりに[runAsUserName](https://kubernetes.io/docs/tasks/configure-pod-container/configure-runasusername/)を[FF_USE_ADVANCED_POD_SPEC_CONFIGURATION](#overwrite-generated-pod-specifications)を介して設定することをお勧めします。
+> Windowsのジョブ定義で`runAsUser`、`runAsGroup`、または`image:user`を設定することはサポートされていません。代わりに[runAsUserName](https://kubernetes.io/docs/tasks/configure-pod-container/configure-runasusername/)を[FF_USE_ADVANCED_POD_SPEC_CONFIGURATION](#overwrite-generated-pod-specifications)を介して設定することをお勧めします。
 
 #### 設定の優先順位 {#configuration-precedence}
 
@@ -1754,7 +1754,7 @@ job:
 ビルド時にポッド仕様に追加する[ノードアフィニティ](https://kubernetes.io/docs/concepts/scheduling-eviction/assign-pod-node/#node-affinity)のリストを定義します。
 
 > [!note]
-`node_affinities`は、ビルドがどのオペレーティングシステムで実行されるべきかを決定するものではなく、`node_selectors`のみが決定します。詳細については、[オペレーティングシステム、アーキテクチャ、およびWindowsカーネルバージョン](#operating-system-architecture-and-windows-kernel-version)を参照してください。`config.toml`の設定例を次に示します。
+> `node_affinities`は、ビルドがどのオペレーティングシステムで実行されるべきかを決定するものではなく、`node_selectors`のみが決定します。詳細については、[オペレーティングシステム、アーキテクチャ、およびWindowsカーネルバージョン](#operating-system-architecture-and-windows-kernel-version)を参照してください。`config.toml`の設定例を次に示します。
 
 ```toml
 concurrent = 1
@@ -1863,7 +1863,7 @@ concurrent = 1
 ```
 
 > [!note]
-`match_label_keys`と`mismatch_label_keys`には、Kubernetes 1.31以降が必要です。以前のアルファまたはベータクラスターでは、`MatchLabelKeysInPodAffinity`機能ゲートを有効にします。機能ゲートをサポートしていないクラスターでは、APIサーバーはこれらのフィールドを無視し、制約は適用されません。
+> `match_label_keys`と`mismatch_label_keys`には、Kubernetes 1.31以降が必要です。以前のアルファまたはベータクラスターでは、`MatchLabelKeysInPodAffinity`機能ゲートを有効にします。機能ゲートをサポートしていないクラスターでは、APIサーバーはこれらのフィールドを無視し、制約は適用されません。
 
 ## ネットワーキング {#networking}
 
@@ -2155,7 +2155,7 @@ Kubernetesクラスターで定義されている[`configMap`](https://kubernete
 デフォルトのキーと値のストレージを変更するには、`items`オプションを使用します。`items`オプションを使用すると、**指定されたキーのみ**がボリュームに追加され、他のキーはすべてスキップされます。
 
 > [!note]
-存在しないキーを使用すると、ポッド作成ステージでジョブが失敗します。
+> 存在しないキーを使用すると、ポッド作成ステージでジョブが失敗します。
 
 #### `secret`ボリューム {#secret-volume}
 
@@ -2180,7 +2180,7 @@ Kubernetesクラスターで定義されている`secret`を使用してコン�
 デフォルトのキーと値のストレージを変更するには、`items`オプションを使用します。`items`オプションを使用すると、**指定されたキーのみ**がボリュームに追加され、他のキーはすべてスキップされます。
 
 > [!note]
-存在しないキーを使用すると、ポッド作成ステージでジョブが失敗します。
+> 存在しないキーを使用すると、ポッド作成ステージでジョブが失敗します。
 
 #### `emptyDir`ボリューム {#emptydir-volume}
 
@@ -2280,7 +2280,7 @@ concurrent = 4
 セキュリティポリシーを設定したら、[ヘルパーイメージ](../../configuration/advanced-configuration.md#helper-image)がポリシーに準拠している必要があります。イメージはルートグループから特権を受け取らないため、ユーザーIDがルートグループの一部であることを確認する必要があります。
 
 > [!note]
-`nonroot`環境のみが必要な場合は、[Runner UBI](https://gitlab.com/gitlab-org/ci-cd/gitlab-runner-ubi-images/container_registry/1766421) OpenShift Container Platformイメージの代わりにヘルパーイメージを使用できます。あるいは[GitLab Runner Helper UBI](https://gitlab.com/gitlab-org/ci-cd/gitlab-runner-ubi-images/container_registry/1766433) OpenShift Container Platformイメージを使用することもできます。
+> `nonroot`環境のみが必要な場合は、[Runner UBI](https://gitlab.com/gitlab-org/ci-cd/gitlab-runner-ubi-images/container_registry/1766421) OpenShift Container Platformイメージの代わりにヘルパーイメージを使用できます。あるいは[GitLab Runner Helper UBI](https://gitlab.com/gitlab-org/ci-cd/gitlab-runner-ubi-images/container_registry/1766433) OpenShift Container Platformイメージを使用することもできます。
 
 次の例では、`nonroot`というユーザーとグループを作成し、そのユーザーとして実行するようにヘルパーイメージを設定します。
 
@@ -2429,7 +2429,7 @@ GitLab Runnerは、デフォルトで`kube exec`の代わりに`kube attach`を�
 ### コンテナのエントリポイントに関する既知の問題 {#container-entrypoint-known-issues}
 
 > [!note]
-GitLab 15.1以降では、`FF_KUBERNETES_HONOR_ENTRYPOINT`が設定されている場合、Dockerイメージで定義されたエントリポイントがKubernetesexecutorとともに使用されます。
+> GitLab 15.1以降では、`FF_KUBERNETES_HONOR_ENTRYPOINT`が設定されている場合、Dockerイメージで定義されたエントリポイントがKubernetesexecutorとともに使用されます。
 
 コンテナのエントリポイントには、次の既知の問題があります。
 
@@ -2512,7 +2512,7 @@ variables:
 ```
 
 > [!note]
-この変数はクラスター上にネームスペースを作成しません。ジョブを実行する前に、ネームスペースが存在することを確認してください。
+> この変数はクラスター上にネームスペースを作成しません。ジョブを実行する前に、ネームスペースが存在することを確認してください。
 
 CI実行中に指定されたネームスペースのみを使用するには、`config.toml`ファイルで`namespace_overwrite_allowed`の正規表現を定義します。
 

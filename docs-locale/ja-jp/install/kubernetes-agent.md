@@ -3,7 +3,7 @@ stage: Verify
 group: Runner Core
 info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
 description: Kubernetes向けGitLabエージェントを使用してGitLab Runnerをインストールします。
-title: エージェントを使用してGitLab Runnerをインストールします
+title: エージェントを使用してGitLab Runnerをインストールする
 ---
 
 {{< details >}}
@@ -18,7 +18,7 @@ title: エージェントを使用してGitLab Runnerをインストールしま
 この[GitOpsワークフロー](https://docs.gitlab.com/user/clusters/agent/gitops/)では、リポジトリにGitLab Runner設定ファイルが含まれ、クラスターが自動的に更新されます。
 
 > [!warning]
-GitLab Runnerシークレットを`runner-manifest.yaml`に暗号化せずに加えると、リポジトリファイルでシークレットが公開される可能性があります。GitOpsワークフローでKubernetes Secretsを安全に管理するには、[Sealed Secrets](https://fluxcd.io/flux/guides/sealed-secrets/)または[SOPS](https://fluxcd.io/flux/guides/mozilla-sops/)を使用します。
+> GitLab Runnerシークレットを`runner-manifest.yaml`に暗号化せずに加えると、リポジトリファイルでシークレットが公開される可能性があります。GitOpsワークフローでKubernetes Secretsを安全に管理するには、[Sealed Secrets](https://fluxcd.io/flux/guides/sealed-secrets/)または[SOPS](https://fluxcd.io/flux/guides/mozilla-sops/)を使用します。
 
 1. [GitLab Runner](https://gitlab.com/gitlab-org/charts/gitlab-runner/blob/main/values.yaml)のHelmチャート値を確認してください。
 1. `runner-chart-values.yaml`ファイルを作成します。例: 

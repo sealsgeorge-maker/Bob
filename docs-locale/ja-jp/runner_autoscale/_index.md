@@ -31,7 +31,7 @@ Runnerマネージャーは、オートスケール用に複数のRunnerを作�
 1. クラウドプロバイダーの認証情報をRunnerマネージャーのホストマシンに追加します。
 
 > [!note]
-Runnerマネージャーをコンテナでホストできます。[GitLabホストRunner](https://docs.gitlab.com/ci/runners/)の場合、Runnerマネージャーは仮想マシンインスタンスでホストされます。
+> Runnerマネージャーをコンテナでホストできます。[GitLabホストRunner](https://docs.gitlab.com/ci/runners/)の場合、Runnerマネージャーは仮想マシンインスタンスでホストされます。
 
 ### GitLab Runner Docker Machine Autoscalingの認証情報の設定例 {#example-credentials-configuration-for-gitlab-runner-docker-machine-autoscaling}
 
@@ -57,7 +57,7 @@ Runnerマネージャーをコンテナでホストできます。[GitLabホス�
 ```
 
 > [!note]
-認証情報ファイルはオプションです。AWS環境のRunnerマネージャーには[AWSアイデンティティおよびアクセス管理](https://docs.aws.amazon.com/IAM/latest/UserGuide/id_roles_use_switch-role-ec2_instance-profiles.html)（IAM）インスタンスプロファイルを使用できます。AWSでRunnerマネージャーをホストしない場合は、認証情報ファイルを使用できます。
+> 認証情報ファイルはオプションです。AWS環境のRunnerマネージャーには[AWSアイデンティティおよびアクセス管理](https://docs.aws.amazon.com/IAM/latest/UserGuide/id_roles_use_switch-role-ec2_instance-profiles.html)（IAM）インスタンスプロファイルを使用できます。AWSでRunnerマネージャーをホストしない場合は、認証情報ファイルを使用できます。
 
 ## 耐障害性のあるデザインを実装する {#implement-a-fault-tolerant-design}
 
@@ -76,4 +76,4 @@ Runnerマネージャーを設定したら、オートスケールに固有のex
 - [Docker Machine Executor](../executors/docker_machine.md)
 
 > [!note]
-インスタンスとDockerオートスケールexecutorは、Docker Machineオートスケーラーに代わる技術を構成するため、これらを使用する必要があります。
+> インスタンスとDockerオートスケールexecutorは、Docker Machineオートスケーラーに代わる技術を構成するため、これらを使用する必要があります。

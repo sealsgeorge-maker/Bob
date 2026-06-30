@@ -2,7 +2,7 @@
 stage: Verify
 group: Runner Core
 info: To determine the technical writer assigned to the Stage/Group associated with this page, see <https://handbook.gitlab.com/handbook/product/ux/technical-writing/#assignments>
-title: グラフィカル処理ユニット（GPU）
+title: グラフィカルプロセッシングユニット（GPU）
 ---
 
 {{< details >}}
@@ -18,7 +18,7 @@ title: グラフィカル処理ユニット（GPU）
 
 {{< /history >}}
 
-GitLab Runnerは、グラフィカル処理グユニット（GPU）の使用をサポートしています。次のセクションでは、さまざまなexecutorに対してGPUを有効にするために必要な設定について説明します。
+GitLab Runnerは、グラフィカルプロセッシングユニット（GPU）の使用をサポートしています。次のセクションでは、さまざまなexecutorに対してGPUを有効にするために必要な設定について説明します。
 
 ## Shell executor {#shell-executor}
 
@@ -27,7 +27,7 @@ GitLab Runnerは、グラフィカル処理グユニット（GPU）の使用を�
 ## Docker executor {#docker-executor}
 
 > [!warning]
-Podmanをコンテナランタイムエンジンとして使用している場合、GPUは検出されません。詳細については、[イシュー39095](https://gitlab.com/gitlab-org/gitlab-runner/-/issues/39095)を参照してください。
+> Podmanをコンテナランタイムエンジンとして使用している場合、GPUは検出されません。詳細については、[イシュー39095](https://gitlab.com/gitlab-org/gitlab-runner/-/issues/39095)を参照してください。
 
 前提条件: 
 

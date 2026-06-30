@@ -15,7 +15,7 @@ title: GitLab Runnerのシステムサービス
 GitLab Runnerは、基盤となるOSを検出し、initシステムに基づいてサービスファイルをインストールするために、[Go `service`ライブラリ](https://github.com/kardianos/service)を使用します。
 
 > [!note]
-パッケージ`service`は、プログラムをサービス（デーモン）としてインストール、アンインストール、起動、停止、実行します。Windows XP+、Linux（systemd、Upstart、System V）、macOS（`launchd`）がサポートされています。
+> パッケージ`service`は、プログラムをサービス（デーモン）としてインストール、アンインストール、起動、停止、実行します。Windows XP+、Linux（systemd、Upstart、System V）、macOS（`launchd`）がサポートされています。
 
 GitLab Runnerが[インストールされる](../install/_index.md)と、サービスファイルが自動的に作成されます:
 

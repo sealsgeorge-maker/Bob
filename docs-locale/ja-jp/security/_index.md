@@ -43,7 +43,7 @@ RunnerはCI/CDジョブで定義されたコードを実行します。プロジ
 非特権モードでは、`cap_add`/`cap_drop`設定を介して、より詳細な権限を設定できます。
 
 > [!warning]
-Dockerの特権コンテナは、ホストVMのすべてのルート権限を持っています。詳細については、Dockerの公式ドキュメント「[Runtime privilege and Linux capabilities](https://docs.docker.com/engine/containers/run/#runtime-privilege-and-linux-capabilities)」を確認してください。同様に、コンテナをホストPIDネームスペースで実行すると、コンテナの分離が破られ、安全ではありません。
+> Dockerの特権コンテナは、ホストVMのすべてのルート権限を持っています。詳細については、Dockerの公式ドキュメント「[Runtime privilege and Linux capabilities](https://docs.docker.com/engine/containers/run/#runtime-privilege-and-linux-capabilities)」を確認してください。同様に、コンテナをホストPIDネームスペースで実行すると、コンテナの分離が破られ、安全ではありません。
 
 特権モード、または`--pid=host`フラグを使用してコンテナを実行することは**not advised**。
 
@@ -117,7 +117,7 @@ GitLab Runnerは、ユーザーが制御するスクリプトを実行するよ�
 - クラウドプロバイダーメタデータエンドポイントへのアクセスレベルをフィルタリングする
 
 > [!note]
-すべてのRunnerは、GitLab.comまたはGitLabインスタンスへの送信ネットワーク接続を必要とします。ほとんどのジョブは、インターネットへの送信ネットワーク接続も必要とします（依存プルなど）。
+> すべてのRunnerは、GitLab.comまたはGitLabインスタンスへの送信ネットワーク接続を必要とします。ほとんどのジョブは、インターネットへの送信ネットワーク接続も必要とします（依存プルなど）。
 
 ### Runnerホストを安全にする {#secure-the-runner-host}
 

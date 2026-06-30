@@ -167,7 +167,7 @@ PVCを使用するようにキャッシュを設定するには、次のよう�
 1. ジョブポッドが実行されるネームスペースで[PVCを作成](https://kubernetes.io/docs/concepts/storage/persistent-volumes/#persistentvolumeclaims)します。
 
    > [!note]
-複数のジョブポッドが同じキャッシュPVCにアクセスできるようにするには、`ReadWriteMany`アクセスモードが必要です。
+   > 複数のジョブポッドが同じキャッシュPVCにアクセスできるようにするには、`ReadWriteMany`アクセスモードが必要です。
 
 1. PVCを`/cache`ディレクトリにマウントします。
 
@@ -309,7 +309,7 @@ runners:
    ```
 
 > [!note]
-`imagePullSecrets`の値には、Kubernetesリソースの慣例である`name`タグのプレフィックスがありません。1つのレジストリ認証情報のみを使用する場合でも、この値には1つ以上のシークレット名の配列が必要です。
+> `imagePullSecrets`の値には、Kubernetesリソースの慣例である`name`タグのプレフィックスがありません。1つのレジストリ認証情報のみを使用する場合でも、この値には1つ以上のシークレット名の配列が必要です。
 
 `imagePullSecrets`の作成方法の詳細については、Kubernetesドキュメントの[Pull an Image from a Private Registry](https://kubernetes.io/docs/tasks/configure-pod-container/pull-image-private-registry/)を参照してください。
 

@@ -36,7 +36,7 @@ GitLab Runnerインスタンスグループオートスケーラーを使用す�
 1. クラウドプロバイダーの認証情報をRunnerマネージャーホストマシンに追加します。
 
    > [!note]
-Runnerマネージャーをコンテナでホストできます。GitLab.comおよびGitLab Dedicatedの[ホストされたRunner](https://docs.gitlab.com/ci/runners/)の場合、Runnerマネージャーは仮想マシンインスタンスでホストされます。
+   > Runnerマネージャーをコンテナでホストできます。GitLab.comおよびGitLab Dedicatedの[ホストされたRunner](https://docs.gitlab.com/ci/runners/)の場合、Runnerマネージャーは仮想マシンインスタンスでホストされます。
 
 ### GitLab Runnerインスタンスグループオートスケーラーの認証情報設定例 {#example-credentials-configuration-for-gitlab-runner-instance-group-autoscaler}
 
