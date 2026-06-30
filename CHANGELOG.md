@@ -1,3 +1,9 @@
+## v19.1.1 (2026-06-25)
+
+### Bug fixes
+
+- Increase Docker stop timeout to 2m and improve error messaging [!6868](https://gitlab.com/gitlab-org/gitlab-runner/-/merge_requests/6868)
+
 ## v19.1.0 (2026-06-16)
 
 ### New features
@@ -64,6 +70,16 @@
 - Product Docs AI Translation: GITTECHA-706 #1 [!6795](https://gitlab.com/gitlab-org/gitlab-runner/-/merge_requests/6795)
 - Update docker-machine version [!6800](https://gitlab.com/gitlab-org/gitlab-runner/-/merge_requests/6800)
 - Add a few more flaky tests to .flaky-tests [!6780](https://gitlab.com/gitlab-org/gitlab-runner/-/merge_requests/6780)
+
+## v19.0.2 (2026-06-29)
+
+### Bug fixes
+
+- Fix Bash script body leak on job cancellation [!6870](https://gitlab.com/gitlab-org/gitlab-runner/-/merge_requests/6870)
+
+### Maintenance
+
+- Disable TestKubernetesBuildPodResources [!6879](https://gitlab.com/gitlab-org/gitlab-runner/-/merge_requests/6879)
 
 ## v19.0.1 (2026-05-29)
 
