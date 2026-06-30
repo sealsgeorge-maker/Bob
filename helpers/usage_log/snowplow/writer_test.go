@@ -264,6 +264,7 @@ func TestWriter_BuildBillingInputs(t *testing.T) {
 		assert.Equal(t, "docker", optional.Metadata["executor"])
 		assert.NotEmpty(t, optional.Metadata["started_at"])
 		assert.NotEmpty(t, optional.Metadata["finished_at"])
+		assert.Equal(t, "runner_compute_usage", optional.Metadata["feature_qualified_name"])
 	}
 
 	tests := map[string]struct {
