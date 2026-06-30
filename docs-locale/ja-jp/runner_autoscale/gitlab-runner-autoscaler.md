@@ -31,7 +31,7 @@ GitLab Runnerにおけるインスタンスグループオートスケールは�
 
 GitLab Runnerインスタンスグループオートスケーラーを使用するには、[Runnerマネージャーを設定](_index.md#configure-the-runner-manager)する必要があります。
 
-1. Runnerマネージャーをホストするインスタンスを作成します。これはスポットインスタンス (AWS) やスポット仮想マシン (GCPまたはAzure) であっては**must not**なりません。
+1. Runnerマネージャーをホストするインスタンスを作成します。これはスポットインスタンス (AWS) やスポット仮想マシン (GCPまたはAzure) で**あってはなりません**。
 1. [インスタンス](../install/linux-repository.md)にGitLab Runnerをインストールします。
 1. クラウドプロバイダーの認証情報をRunnerマネージャーホストマシンに追加します。
 
