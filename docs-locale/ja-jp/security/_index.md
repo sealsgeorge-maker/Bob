@@ -45,7 +45,7 @@ RunnerはCI/CDジョブで定義されたコードを実行します。プロジ
 > [!warning]
 > Dockerの特権コンテナは、ホストVMのすべてのルート権限を持っています。詳細については、Dockerの公式ドキュメント「[Runtime privilege and Linux capabilities](https://docs.docker.com/engine/containers/run/#runtime-privilege-and-linux-capabilities)」を確認してください。同様に、コンテナをホストPIDネームスペースで実行すると、コンテナの分離が破られ、安全ではありません。
 
-特権モード、または`--pid=host`フラグを使用してコンテナを実行することは**not advised**。
+特権モード、または`--pid=host`フラグを使用してコンテナを実行することは**推奨されません**。
 
 特権モードが有効になっている場合、CI/CDジョブを実行しているユーザーは、Runnerのホストシステムへの完全なルートアクセスレベル、ボリュームのマウントとデタッチの権限、およびネストされたコンテナを実行する権限を取得する可能性があります。
 
