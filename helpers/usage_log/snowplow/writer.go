@@ -118,6 +118,7 @@ func (w *Writer) buildBillingInputs(record usage_log.Record) (labkitsnowplow.Bil
 	for k, v := range w.options.metadata {
 		metadata[k] = v
 	}
+	metadata["feature_qualified_name"] = eventType
 	metadata["job_id"] = record.Job.ID
 	metadata["pipeline_id"] = record.Job.PipelineID
 	metadata["job_status"] = record.Job.Status
