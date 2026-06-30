@@ -272,6 +272,7 @@ func TestWriter_BuildBillingInputs(t *testing.T) {
 
 	// Verify metadata built by snowplow writer from record fields
 	require.NotNil(t, optional.Metadata)
+	assert.Equal(t, "runner_compute_usage", optional.Metadata["feature_qualified_name"])
 	assert.Equal(t, "success", optional.Metadata["job_status"])
 	assert.Equal(t, "", optional.Metadata["job_failure_reason"])
 	assert.Equal(t, "docker", optional.Metadata["executor"])
