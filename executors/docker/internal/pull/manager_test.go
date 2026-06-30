@@ -250,7 +250,7 @@ func TestDockerPullDoesNotRetryNonTransientFailure(t *testing.T) {
 	img, err := m.pullDockerImage("denied", dockerOptions, nil)
 	assert.Nil(t, img)
 	require.ErrorAs(t, err, &buildError)
-	assert.Equal(t, common.ImagePullFailure, buildError.FailureReason)
+	assert.Equal(t, common.ConfigurationError, buildError.FailureReason)
 }
 
 func TestDockerPullStopsRetryingWhenContextCancelled(t *testing.T) {
