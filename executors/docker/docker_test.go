@@ -239,7 +239,12 @@ func TestHelperImageWithVariable(t *testing.T) {
 
 	runnerImageTag := "gitlab/gitlab-runner:" + common.AppVersion.Revision
 
-	p.On("GetDockerImage", runnerImageTag, spec.ImageDockerOptions{}, []common.DockerPullPolicy(nil)).
+	p.On("GetDockerImage",
+		runnerImageTag,
+		mock.MatchedBy(func(opts spec.ImageDockerOptions) bool {
+			return assert.Equal(t, "", opts.Platform)
+		}),
+		[]common.DockerPullPolicy(nil)).
 		Return(&image.InspectResponse{ID: "helper-image"}, nil).
 		Once()
 
@@ -255,6 +260,107 @@ func TestHelperImageWithVariable(t *testing.T) {
 	assert.NoError(t, err)
 	require.NotNil(t, img)
 	assert.Equal(t, "helper-image", img.ID)
+}
+
+func TestGetBuildImageWithPlatform(t *testing.T) {
+	c := docker.NewMockClient(t)
+	p := pull.NewMockManager(t)
+	inspectResponse := image.InspectResponse{Os: "linux", Architecture: "arm64"}
+
+	p.On("GetDockerImage", "ubuntu", mock.MatchedBy(func(opts spec.ImageDockerOptions) bool {
+		return assert.Equal(t, "linux/arm64", opts.Platform)
+	}), mock.Anything).
+		Return(&inspectResponse, nil).
+		Once()
+
+	e := executorWithMockClient(c)
+	e.Config = common.RunnerConfig{}
+	e.Config.Docker = &common.DockerConfig{}
+	e.pullManager = p
+	e.Build.Image.ExecutorOptions.Docker.Platform = "linux/arm64"
+	e.Build.Image.Name = "ubuntu"
+
+	img, err := e.getBuildImage()
+
+	assert.NoError(t, err)
+	assert.NotNil(t, img)
+	assert.Equal(t, inspectResponse.Architecture, img.Architecture)
+}
+
+func TestGetBuildImageWithoutPlatform(t *testing.T) {
+	c := docker.NewMockClient(t)
+	p := pull.NewMockManager(t)
+	inspectResponse := image.InspectResponse{Os: "linux", Architecture: "amd64"}
+
+	p.On("GetDockerImage", "ubuntu", mock.MatchedBy(func(opts spec.ImageDockerOptions) bool {
+		return assert.Equal(t, "", opts.Platform)
+	}), mock.Anything).
+		Return(&inspectResponse, nil).
+		Once()
+
+	e := executorWithMockClient(c)
+	e.Config = common.RunnerConfig{}
+	e.Config.Docker = &common.DockerConfig{}
+	e.pullManager = p
+	e.Build.Image.Name = "ubuntu"
+
+	img, err := e.getBuildImage()
+
+	assert.NoError(t, err)
+	assert.NotNil(t, img)
+}
+
+func TestCreateServiceWithPlatform(t *testing.T) {
+	c := docker.NewMockClient(t)
+	p := pull.NewMockManager(t)
+	sentinelErr := errors.New("stop after assertion")
+
+	p.On("GetDockerImage", "postgres", mock.MatchedBy(func(opts spec.ImageDockerOptions) bool {
+		return assert.Equal(t, "linux/arm64", opts.Platform)
+	}), mock.Anything).
+		Return(nil, sentinelErr).
+		Once()
+
+	e := executorWithMockClient(c)
+	e.Config = common.RunnerConfig{}
+	e.Config.Docker = &common.DockerConfig{}
+	e.pullManager = p
+	e.volumesManager = volumes.NewMockManager(t)
+
+	definition := spec.Image{
+		Name: "postgres",
+		ExecutorOptions: spec.ImageExecutorOptions{
+			Docker: spec.ImageDockerOptions{Platform: "linux/arm64"},
+		},
+	}
+
+	_, err := e.createService(0, "postgres", "16", "postgres", definition, nil)
+
+	assert.ErrorIs(t, err, sentinelErr)
+}
+
+func TestCreateServiceWithoutPlatform(t *testing.T) {
+	c := docker.NewMockClient(t)
+	p := pull.NewMockManager(t)
+	sentinelErr := errors.New("stop after assertion")
+
+	p.On("GetDockerImage", "postgres", mock.MatchedBy(func(opts spec.ImageDockerOptions) bool {
+		return assert.Equal(t, "", opts.Platform)
+	}), mock.Anything).
+		Return(nil, sentinelErr).
+		Once()
+
+	e := executorWithMockClient(c)
+	e.Config = common.RunnerConfig{}
+	e.Config.Docker = &common.DockerConfig{}
+	e.pullManager = p
+	e.volumesManager = volumes.NewMockManager(t)
+
+	definition := spec.Image{Name: "postgres"}
+
+	_, err := e.createService(0, "postgres", "16", "postgres", definition, nil)
+
+	assert.ErrorIs(t, err, sentinelErr)
 }
 
 func TestPrepareBuildsDir(t *testing.T) {

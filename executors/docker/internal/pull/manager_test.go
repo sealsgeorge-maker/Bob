@@ -1023,3 +1023,98 @@ func TestResolveAuthConfigForImageWarnsMissingCredentialHelper(t *testing.T) {
 	assert.NoError(t, err)
 	assert.Nil(t, authConfig)
 }
+
+func TestGetImageUsingPullPolicyAlwaysWithPlatform(t *testing.T) {
+	c := docker.NewMockClient(t)
+
+	dockerConfig := &common.DockerConfig{}
+	dockerOptions := spec.ImageDockerOptions{Platform: "linux/arm64"}
+	m := newDefaultTestManager(t, c, dockerConfig)
+
+	c.On("ImageInspectWithPlatformAndRaw", m.context, "ubuntu", mock.MatchedBy(func(platform string) bool {
+		return assert.Equal(t, "linux/arm64", platform)
+	})).
+		Return(image.InspectResponse{Architecture: "arm64"}, nil, nil).
+		Once()
+
+	image, err := m.getImageUsingPullPolicy("ubuntu", dockerOptions, common.PullPolicyAlways)
+	assert.NoError(t, err)
+	assert.NotNil(t, image)
+}
+
+func TestGetImageUsingPullPolicyAlwaysWithoutPlatform(t *testing.T) {
+	c := docker.NewMockClient(t)
+
+	dockerConfig := &common.DockerConfig{}
+	dockerOptions := spec.ImageDockerOptions{Platform: ""}
+	m := newDefaultTestManager(t, c, dockerConfig)
+
+	c.On("ImageInspectWithPlatformAndRaw", m.context, "ubuntu", mock.MatchedBy(func(platform string) bool {
+		return assert.Equal(t, "", platform)
+	})).
+		Return(image.InspectResponse{Architecture: "amd64"}, nil, nil).
+		Once()
+
+	image, err := m.getImageUsingPullPolicy("ubuntu", dockerOptions, common.PullPolicyAlways)
+	assert.NoError(t, err)
+	assert.NotNil(t, image)
+}
+
+func TestGetImageUsingPullPolicyIfNotPresentWrongPlatformCachedImageTriggersPull(t *testing.T) {
+	c := docker.NewMockClient(t)
+	m := newDefaultTestManager(t, c, &common.DockerConfig{})
+	options := spec.ImageDockerOptions{Platform: "linux/arm64"}
+
+	notFoundErr := errors.New("No such image: ubuntu (platform: linux/arm64)")
+
+	c.On("ImageInspectWithPlatformAndRaw", m.context, "ubuntu", "linux/arm64").
+		Return(image.InspectResponse{}, nil, notFoundErr).
+		Once()
+
+	c.On("ImagePullBlocking", m.context, "ubuntu:latest", mock.MatchedBy(func(opts image.PullOptions) bool {
+		return assert.Equal(t, "linux/arm64", opts.Platform)
+	})).
+		Return(nil).
+		Once()
+
+	c.On("ImageInspectWithPlatformAndRaw", m.context, "ubuntu", "linux/arm64").
+		Return(image.InspectResponse{ID: "ubuntu", Architecture: "arm64"}, nil, nil).
+		Once()
+
+	img, err := m.getImageUsingPullPolicy("ubuntu", options, common.PullPolicyIfNotPresent)
+
+	assert.NoError(t, err)
+	assert.NotNil(t, img)
+	assert.Equal(t, "arm64", img.Architecture)
+}
+
+func TestGetImageUsingPullPolicyIfNotPresentMatchingPlatformCachedSkipsPull(t *testing.T) {
+	c := docker.NewMockClient(t)
+	m := newDefaultTestManager(t, c, &common.DockerConfig{})
+	options := spec.ImageDockerOptions{Platform: "linux/arm64"}
+
+	c.On("ImageInspectWithPlatformAndRaw", m.context, "ubuntu", "linux/arm64").
+		Return(image.InspectResponse{ID: "sha256:cachedarm64", Architecture: "arm64"}, nil, nil).
+		Once()
+
+	img, err := m.getImageUsingPullPolicy("ubuntu", options, common.PullPolicyIfNotPresent)
+
+	assert.NoError(t, err)
+	assert.NotNil(t, img)
+}
+
+func TestGetImageUsingPullPolicyNeverReturnsInspectErrorWithoutPulling(t *testing.T) {
+	c := docker.NewMockClient(t)
+	m := newDefaultTestManager(t, c, &common.DockerConfig{})
+	options := spec.ImageDockerOptions{Platform: "linux/arm64"}
+	notFoundErr := errors.New("No such image")
+
+	c.On("ImageInspectWithPlatformAndRaw", m.context, "ubuntu", "linux/arm64").
+		Return(image.InspectResponse{}, nil, notFoundErr).
+		Once()
+
+	img, err := m.getImageUsingPullPolicy("ubuntu", options, common.PullPolicyNever)
+
+	assert.Error(t, err)
+	assert.NotNil(t, img)
+}
