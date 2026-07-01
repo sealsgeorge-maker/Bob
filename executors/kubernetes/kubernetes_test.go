@@ -1299,6 +1299,8 @@ func TestPreparePodServices_EmptySuspendDataPath_NoMount(t *testing.T) {
 	}
 }
 
+const suspendBuildsVolumeMount = "/builds"
+
 func TestPreparePodServices_BuildsPathCollision_NoMount(t *testing.T) {
 	// SuspendDataPath == suspendBuildsVolumeMount (/builds) must be silently skipped
 	// to avoid a duplicate MountPath that fails pod creation.
@@ -1318,6 +1320,41 @@ func TestPreparePodServices_BuildsPathCollision_NoMount(t *testing.T) {
 		}
 	}
 	assert.LessOrEqual(t, suspendMounts, 1, "/builds must not appear twice as a suspend mount")
+}
+
+func TestPreparePodServices_CustomBuildsDirCollision_NoMount(t *testing.T) {
+	// The collision skip in preparePodServices compares against s.RootDir(),
+	const customBuildsDir = "/custom-builds"
+
+	e := newSuspendableExecutorWithServices(t, []common.Service{
+		{Name: "collides-with-custom-rootdir:7", SuspendDataPath: customBuildsDir},
+		{Name: "collides-with-old-default-only:7", SuspendDataPath: suspendBuildsVolumeMount},
+	})
+	e.Config.BuildsDir = customBuildsDir
+	e.suspendServiceDataPaths["collides-with-custom-rootdir"] = customBuildsDir
+	e.suspendServiceDataPaths["collides-with-old-default-only"] = suspendBuildsVolumeMount
+
+	containers, err := e.preparePodServices()
+	require.NoError(t, err)
+	require.Len(t, containers, 2)
+
+	var mountedAtCustomRootDir, mountedAtOldDefault int
+	for _, c := range containers {
+		for _, m := range c.VolumeMounts {
+			if m.Name != suspendPVCVolName {
+				continue
+			}
+			switch m.MountPath {
+			case customBuildsDir:
+				mountedAtCustomRootDir++
+			case suspendBuildsVolumeMount:
+				mountedAtOldDefault++
+			}
+		}
+	}
+
+	assert.Zero(t, mountedAtCustomRootDir, "must skip the service colliding with RootDir(), even though RootDir() is not the literal /builds here")
+	assert.Equal(t, 1, mountedAtOldDefault, "must still mount the service at /builds, since /builds no longer collides once RootDir() is customized")
 }
 
 func newTestExecutorWithKubeClient(t *testing.T, cfg *common.KubernetesConfig) *executor {
