@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -17,16 +18,15 @@ import (
 	"testing"
 
 	"github.com/containerd/errdefs"
-	"github.com/docker/docker/api/types"
-	"github.com/docker/docker/api/types/container"
-	"github.com/docker/docker/api/types/image"
-	"github.com/docker/docker/api/types/mount"
-	"github.com/docker/docker/api/types/network"
-	"github.com/docker/docker/api/types/system"
-	"github.com/docker/docker/api/types/volume"
-	"github.com/docker/go-connections/nat"
 	"github.com/docker/go-units"
 	"github.com/hashicorp/go-version"
+	"github.com/moby/moby/api/types/container"
+	"github.com/moby/moby/api/types/image"
+	"github.com/moby/moby/api/types/mount"
+	"github.com/moby/moby/api/types/network"
+	"github.com/moby/moby/api/types/system"
+	"github.com/moby/moby/api/types/volume"
+	"github.com/moby/moby/client"
 	v1 "github.com/opencontainers/image-spec/specs-go/v1"
 	"github.com/sirupsen/logrus"
 	logrustest "github.com/sirupsen/logrus/hooks/test"
@@ -2076,7 +2076,7 @@ func TestLocalHelperImage(t *testing.T) {
 					mock.Anything,
 					mock.Anything,
 					helperimage.GitLabRegistryName,
-					image.ImportOptions{
+					client.ImageImportOptions{
 						Tag: "x86_64-latest",
 						Changes: []string{
 							`ENTRYPOINT ["/usr/bin/dumb-init", "/entrypoint"]`,
@@ -2150,7 +2150,7 @@ func TestLocalHelperImage(t *testing.T) {
 				c.On(
 					"ImageImportBlocking",
 					mock.Anything,
-					mock.MatchedBy(func(source image.ImportSource) bool {
+					mock.MatchedBy(func(source client.ImageImportSource) bool {
 						return assert.IsType(t, new(os.File), source.Source) &&
 							assert.Equal(
 								t,
@@ -2191,7 +2191,7 @@ func TestLocalHelperImage(t *testing.T) {
 				c.On(
 					"ImageImportBlocking",
 					mock.Anything,
-					mock.MatchedBy(func(source image.ImportSource) bool {
+					mock.MatchedBy(func(source client.ImageImportSource) bool {
 						return assert.IsType(t, new(os.File), source.Source) &&
 							assert.Equal(
 								t,
@@ -2233,7 +2233,7 @@ func TestLocalHelperImage(t *testing.T) {
 					mock.Anything,
 					mock.Anything,
 					true,
-				).Return(image.LoadResponse{JSON: true, Body: io.NopCloser(strings.NewReader(`{"stream": "Loaded image ID: 1234"}`))}, nil)
+				).Return(io.NopCloser(strings.NewReader(`{"stream": "Loaded image ID: 1234"}`)), nil)
 
 				c.On(
 					"ImageTag",
@@ -2532,7 +2532,7 @@ func TestExpandingVolumeDestination(t *testing.T) {
 	assert.NoError(t, err, "creating volumes manager")
 
 	// for the cache volume we expect a volume creation call
-	expectedVolume := func(co volume.CreateOptions) bool {
+	expectedVolume := func(co client.VolumeCreateOptions) bool {
 		// name build from hashed runner/build stuff & the md5sum of the (expanded) destination ("/new/cache/vol-1-2-3-foo")
 		isExpected := assert.Equal(t, "runner-cb27ac1df55ad5c5857ef343b03639cf-cache-bffb7fe32becf1f1e4d6c9604d09f9d7", co.Name)
 
@@ -2926,7 +2926,7 @@ func Test_bootstrap(t *testing.T) {
 						NetworkDisabled: true,
 					}, mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return(container.CreateResponse{ID: "container-id"}, nil)
 
-					c.EXPECT().ContainerAttach(mock.Anything, "container-id", mock.Anything).Return(types.HijackedResponse{
+					c.EXPECT().ContainerAttach(mock.Anything, "container-id", mock.Anything).Return(client.HijackedResponse{
 						Reader: bufio.NewReader(strings.NewReader("")),
 						Conn:   &net.UnixConn{},
 					}, nil)
@@ -3307,7 +3307,7 @@ func TestRemoveContainerVolumeKeep(t *testing.T) {
 			c.On("NetworkList", mock.Anything, mock.Anything).
 				Return([]network.Summary{}, nil).Once()
 
-			expectedOptions := container.RemoveOptions{
+			expectedOptions := client.ContainerRemoveOptions{
 				RemoveVolumes: tc.expectedRemoveVolumes,
 				Force:         true,
 			}
@@ -3481,20 +3481,20 @@ func TestSuspend(t *testing.T) {
 	require.NoError(t, s.dockerConnector.Connect(t.Context(), common.ExecutorPrepareOptions{}, &s.executor))
 	s.buildContainerID = "build-cid"
 	s.helperContainer = &container.InspectResponse{
-		ContainerJSONBase: &container.ContainerJSONBase{ID: "helper-cid"},
+		ID: "helper-cid",
 	}
 	s.services = []*serviceInfo{
 		{ID: "svc-a"},
 		{ID: "svc-b"},
 	}
 
-	c.On("ContainerStop", mock.Anything, "build-cid", container.StopOptions{}).
+	c.On("ContainerStop", mock.Anything, "build-cid", client.ContainerStopOptions{}).
 		Return(nil).Once()
-	c.On("ContainerStop", mock.Anything, "helper-cid", container.StopOptions{}).
+	c.On("ContainerStop", mock.Anything, "helper-cid", client.ContainerStopOptions{}).
 		Return(nil).Once()
-	c.On("ContainerStop", mock.Anything, "svc-a", container.StopOptions{}).
+	c.On("ContainerStop", mock.Anything, "svc-a", client.ContainerStopOptions{}).
 		Return(nil).Once()
-	c.On("ContainerStop", mock.Anything, "svc-b", container.StopOptions{}).
+	c.On("ContainerStop", mock.Anything, "svc-b", client.ContainerStopOptions{}).
 		Return(nil).Once()
 
 	fields, err := s.Suspend(t.Context())
@@ -3514,12 +3514,12 @@ func TestSuspend_containerStopFails(t *testing.T) {
 	require.NoError(t, s.dockerConnector.Connect(t.Context(), common.ExecutorPrepareOptions{}, &s.executor))
 	s.buildContainerID = "build-cid"
 	s.helperContainer = &container.InspectResponse{
-		ContainerJSONBase: &container.ContainerJSONBase{ID: "helper-cid"},
+		ID: "helper-cid",
 	}
 
-	c.On("ContainerStop", mock.Anything, "build-cid", container.StopOptions{}).
+	c.On("ContainerStop", mock.Anything, "build-cid", client.ContainerStopOptions{}).
 		Return(errors.New("dockerd boom")).Once()
-	c.On("ContainerStop", mock.Anything, "helper-cid", container.StopOptions{}).
+	c.On("ContainerStop", mock.Anything, "helper-cid", client.ContainerStopOptions{}).
 		Return(nil).Maybe()
 
 	fields, err := s.Suspend(t.Context())
@@ -3567,35 +3567,33 @@ func TestResumeDependencies(t *testing.T) {
 		"1/system-id/build-container-id=build-cid&helper-id=helper-cid&service-ids=svc-a"
 
 	buildInspect := container.InspectResponse{
-		ContainerJSONBase: &container.ContainerJSONBase{
-			ID:         "build-cid",
-			HostConfig: &container.HostConfig{NetworkMode: container.NetworkMode(network.NetworkDefault)},
-		},
+		ID:         "build-cid",
+		HostConfig: &container.HostConfig{NetworkMode: container.NetworkMode(network.NetworkDefault)},
 		Mounts: []container.MountPoint{
 			{Type: mount.TypeVolume, Name: "vol-x", Source: "/var/lib/docker/volumes/vol-x/_data", Destination: "/builds"},
 		},
 	}
 	svcInspect := container.InspectResponse{
-		ContainerJSONBase: &container.ContainerJSONBase{
-			ID:    "svc-a",
-			Name:  "/svc-a",
-			State: &container.State{Status: "running"},
-		},
+		ID:    "svc-a",
+		Name:  "/svc-a",
+		State: &container.State{Status: "running"},
 		NetworkSettings: &container.NetworkSettings{
-			DefaultNetworkSettings: container.DefaultNetworkSettings{IPAddress: "172.17.0.4"}, //nolint:staticcheck
+			Networks: map[string]*network.EndpointSettings{
+				"bridge": {IPAddress: netip.MustParseAddr("172.17.0.4")},
+			},
 		},
 		Config: &container.Config{
-			ExposedPorts: map[nat.Port]struct{}{"80/tcp": {}},
+			ExposedPorts: network.PortSet{network.MustParsePort("80/tcp"): {}},
 		},
 	}
 
 	c.On("ContainerInspect", mock.Anything, "build-cid").Return(buildInspect, nil).Once()
 	c.On("ContainerInspect", mock.Anything, "helper-cid").Return(container.InspectResponse{
-		ContainerJSONBase: &container.ContainerJSONBase{ID: "helper-cid"},
+		ID: "helper-cid",
 	}, nil).Once()
 	c.On("VolumeInspect", mock.Anything, "vol-x").Return(volume.Volume{Name: "vol-x"}, nil).Once()
 	c.On("ContainerInspect", mock.Anything, "svc-a").Return(svcInspect, nil)
-	c.On("ContainerStart", mock.Anything, "svc-a", container.StartOptions{}).Return(nil).Once()
+	c.On("ContainerStart", mock.Anything, "svc-a", client.ContainerStartOptions{}).Return(nil).Once()
 
 	require.NoError(t, e.resumeDependencies())
 	assert.Equal(t, "build-cid", e.buildContainerID)
@@ -3646,10 +3644,8 @@ func TestResumeDependencies_helperNotFound(t *testing.T) {
 		"1/system-id/build-container-id=build-cid&helper-id=missing-helper"
 
 	buildInspect := container.InspectResponse{
-		ContainerJSONBase: &container.ContainerJSONBase{
-			ID:         "build-cid",
-			HostConfig: &container.HostConfig{NetworkMode: container.NetworkMode(network.NetworkDefault)},
-		},
+		ID:         "build-cid",
+		HostConfig: &container.HostConfig{NetworkMode: container.NetworkMode(network.NetworkDefault)},
 	}
 	c.On("ContainerInspect", mock.Anything, "build-cid").Return(buildInspect, nil).Once()
 	c.On("ContainerInspect", mock.Anything, "missing-helper").
@@ -3673,14 +3669,12 @@ func TestResumeDependencies_serviceNotFound(t *testing.T) {
 		"1/system-id/build-container-id=build-cid&helper-id=helper-cid&service-ids=svc-missing"
 
 	buildInspect := container.InspectResponse{
-		ContainerJSONBase: &container.ContainerJSONBase{
-			ID:         "build-cid",
-			HostConfig: &container.HostConfig{NetworkMode: container.NetworkMode(network.NetworkDefault)},
-		},
+		ID:         "build-cid",
+		HostConfig: &container.HostConfig{NetworkMode: container.NetworkMode(network.NetworkDefault)},
 	}
 	c.On("ContainerInspect", mock.Anything, "build-cid").Return(buildInspect, nil).Once()
 	c.On("ContainerInspect", mock.Anything, "helper-cid").Return(container.InspectResponse{
-		ContainerJSONBase: &container.ContainerJSONBase{ID: "helper-cid"},
+		ID: "helper-cid",
 	}, nil).Once()
 	c.On("ContainerInspect", mock.Anything, "svc-missing").
 		Return(container.InspectResponse{}, errdefs.ErrNotFound).Once()
@@ -3703,20 +3697,18 @@ func TestResumeDependencies_serviceStartFails(t *testing.T) {
 		"1/system-id/build-container-id=build-cid&helper-id=helper-cid&service-ids=svc-broken"
 
 	buildInspect := container.InspectResponse{
-		ContainerJSONBase: &container.ContainerJSONBase{
-			ID:         "build-cid",
-			HostConfig: &container.HostConfig{NetworkMode: container.NetworkMode(network.NetworkDefault)},
-		},
+		ID:         "build-cid",
+		HostConfig: &container.HostConfig{NetworkMode: container.NetworkMode(network.NetworkDefault)},
 	}
 	c.On("ContainerInspect", mock.Anything, "build-cid").Return(buildInspect, nil).Once()
 	c.On("ContainerInspect", mock.Anything, "helper-cid").Return(container.InspectResponse{
-		ContainerJSONBase: &container.ContainerJSONBase{ID: "helper-cid"},
+		ID: "helper-cid",
 	}, nil).Once()
 	c.On("ContainerInspect", mock.Anything, "svc-broken").
 		Return(container.InspectResponse{
-			ContainerJSONBase: &container.ContainerJSONBase{ID: "svc-broken"},
+			ID: "svc-broken",
 		}, nil).Once()
-	c.On("ContainerStart", mock.Anything, "svc-broken", container.StartOptions{}).
+	c.On("ContainerStart", mock.Anything, "svc-broken", client.ContainerStartOptions{}).
 		Return(errors.New("daemon error: cannot start")).Once()
 
 	err := e.resumeDependencies()
