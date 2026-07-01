@@ -108,6 +108,8 @@ const (
 	//   For 100k entries, worst‑case RAM ≈ 10 MB.
 	podEventLRUCapacity = 100000
 	podEventStateTTL    = 2 * time.Hour
+
+	suspendBuildsSubPath = "builds"
 )
 
 var (
@@ -1489,6 +1491,12 @@ func (s *executor) Cleanup() {
 	}
 	s.cleanupResources()
 
+	// Deliberately a separate timeout window from the one cleanupResources()
+	// creates internally for pod/secret/namespace teardown: if that teardown
+	// hangs and consumes its own budget, PVC/ConfigMap deletion below still
+	// gets a full timeout to work with, rather than a context that's already
+	// expired. The tradeoff is a cleanup that can take up to 2x
+	// GetCleanupResourcesTimeout() in the worst case.
 	ctx, cancel := context.WithTimeout(
 		context.Background(), s.Config.Kubernetes.GetCleanupResourcesTimeout())
 	defer cancel()
@@ -2457,7 +2465,7 @@ func (s *executor) preparePodServices() ([]api.Container, error) {
 
 		var additionalMounts []api.VolumeMount
 		if s.isSuspendableJob() {
-			if dataPath := s.suspendServiceDataPaths[name]; dataPath != "" && dataPath != s.RootDir() {
+			if dataPath := s.suspendServiceDataPaths[name]; dataPath != "" {
 				additionalMounts = []api.VolumeMount{suspendServiceDataMount(name, dataPath)}
 			}
 		}

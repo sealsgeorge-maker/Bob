@@ -33,9 +33,6 @@ const (
 	overlayScriptKey    = "entrypoint.sh"
 	overlayJobIDLabel   = "app.gitlab.com/runner-job-id"
 
-	suspendBuildsVolumeMount = "/builds"
-	suspendBuildsSubPath     = "builds"
-
 	suspendPVCDefaultSize = "20Gi"
 
 	// capSysAdmin is the Linux capability the overlay entrypoint needs to run
@@ -273,7 +270,7 @@ func (s *executor) buildSuspendPVC(name string, storageQty resource.Quantity) *a
 			},
 		},
 		Spec: api.PersistentVolumeClaimSpec{
-			AccessModes: []api.PersistentVolumeAccessMode{api.ReadWriteOncePod},
+			AccessModes: []api.PersistentVolumeAccessMode{api.ReadWriteOnce},
 			Resources: api.VolumeResourceRequirements{
 				Requests: api.ResourceList{
 					api.ResourceStorage: storageQty,
@@ -415,7 +412,7 @@ func (s *executor) Suspend(_ context.Context) (url.Values, error) {
 // SECURITY: callers must validate RunnerID and SystemID from the full EnvironmentKey
 // before calling this method. Resume() only validates executor-specific fields
 // (namespace, PVC name). Identity validation is the caller's responsibility.
-func (s *executor) Resume(_ context.Context, fields url.Values) error {
+func (s *executor) Resume(ctx context.Context, fields url.Values) error {
 	if s.configurationOverwrites == nil {
 		return errors.New("resume: executor not initialized")
 	}
@@ -423,11 +420,28 @@ func (s *executor) Resume(_ context.Context, fields url.Values) error {
 	if ns == "" {
 		return errors.New("resume: environment key missing 'namespace' field")
 	}
-	s.configurationOverwrites.namespace = ns
 	pvc := fields.Get(envKeyPVC)
 	if pvc == "" {
 		return errors.New("resume: environment key missing 'pvc' field")
 	}
+
+	// The suspended environment's PVC lives in this namespace, so resume
+	// cannot proceed without it. This check applies unconditionally — not
+	// only when kubernetes.NamespacePerJob manages the namespace's lifecycle
+	// — because the PVC's existence is tied to the namespace regardless of
+	// who created it or whether the runner owns its teardown. Failing here
+	// gives a precise error instead of an opaque failure later during pod
+	// creation.
+	//nolint:gocritic // kubeAPI annotation, not commented-out code
+	// kubeAPI: namespaces, get, FF_SUSPENDABLE_ENVIRONMENTS=true
+	if _, err := s.kubeClient.CoreV1().Namespaces().Get(ctx, ns, metav1.GetOptions{}); err != nil {
+		if kubeerrors.IsNotFound(err) {
+			return fmt.Errorf("resume: namespace %q no longer exists; the suspended environment cannot be resumed", ns)
+		}
+		return fmt.Errorf("resume: checking namespace %q exists: %w", ns, err)
+	}
+
+	s.configurationOverwrites.namespace = ns
 	s.suspendRootfsPVCName = pvc
 	s.isResume = true
 	return nil
@@ -468,7 +482,9 @@ func serviceSuspendSubPath(serviceName string) string {
 // It is only called when the service declares an explicit entrypoint or command
 // in the job spec — those become the args passed to exec "$@" after pivot_root.
 // Each service gets its own PVC subPath (services/<name>/overlay) so its
-// upper/work/merged dirs are isolated from the build container and other services.
+// upper/work/merged dirs are isolated from the build container and other
+// services — and from that same service's own data mount (see
+// suspendServiceDataMount), which uses the sibling path services/<name>/data.
 func (s *executor) overlayServiceContainer(c *api.Container, name string, svc *spec.Image) {
 	// Combine whatever getCommandAndArgs resolved into a single args slice so
 	// the overlay script can exec the service's real process after pivot_root.
@@ -479,7 +495,7 @@ func (s *executor) overlayServiceContainer(c *api.Container, name string, svc *s
 
 	c.VolumeMounts = append(c.VolumeMounts,
 		// Per-service subPath so upper/work/merged don't collide with the build
-		// container or other services on the same RWOP PVC.
+		// container or other services on the same PVC.
 		api.VolumeMount{
 			Name:      suspendPVCVolName,
 			MountPath: suspendPVCMountPath,
@@ -505,10 +521,20 @@ func (s *executor) overlayServiceContainer(c *api.Container, name string, svc *s
 // container's data directory across suspend/resume cycles. It reuses the
 // existing suspendPVCVolName volume (already declared by suspendVolumes when
 // isSuspendableJob is true) — no new volume is required.
+//
+// SubPath is services/<name>/data — a sibling of the overlay mount's
+// services/<name>/overlay (see overlayServiceContainer), not a parent of it.
+// A service with both a SuspendDataPath and an explicit entrypoint/command
+// gets both mounts on the same container; keeping them as siblings prevents
+// the overlay's upper/work/merged bookkeeping dirs from appearing inside the
+// data mount, where a scan or backup of the data directory could pick them up.
+//
+// Only SubPath is set, never SubPathExpr: Kubernetes rejects a VolumeMount
+// that sets both, since they are mutually exclusive.
 func suspendServiceDataMount(serviceName, dataPath string) api.VolumeMount {
 	return api.VolumeMount{
 		Name:      suspendPVCVolName,
 		MountPath: dataPath,
-		SubPath:   serviceSuspendSubPath(serviceName),
+		SubPath:   serviceSuspendSubPath(serviceName) + "/data",
 	}
 }
