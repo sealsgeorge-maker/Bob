@@ -3086,6 +3086,147 @@ func TestLoadConfig_ExpandsEnvironmentVariables(t *testing.T) {
 	assert.Equal(t, "glrt-literal-token", cfg.Runners[2].Token)
 }
 
+func TestLoadConfig_ExpandsEnvironmentVariablesInAllMaskedCredentials(t *testing.T) {
+	t.Setenv("TEST_K8S_BEARER_TOKEN", "my-k8s-bearer-token")
+	t.Setenv("TEST_S3_ACCESS_KEY", "my-s3-access-key")
+	t.Setenv("TEST_S3_SECRET_KEY", "my-s3-secret-key")
+	t.Setenv("TEST_S3_SESSION_TOKEN", "my-s3-session-token")
+	t.Setenv("TEST_GCS_PRIVATE_KEY", "my-gcs-private-key")
+	t.Setenv("TEST_AZURE_ACCOUNT_KEY", "my-azure-account-key")
+
+	configContent := `
+[[runners]]
+  name = "runner-k8s"
+  url = "https://gitlab.example.com"
+  token = "glrt-token"
+  executor = "kubernetes"
+  [runners.kubernetes]
+    bearer_token = "$TEST_K8S_BEARER_TOKEN"
+
+[[runners]]
+  name = "runner-s3"
+  url = "https://gitlab.example.com"
+  token = "glrt-token"
+  [runners.cache]
+    Type = "s3"
+    [runners.cache.s3]
+      ServerAddress = "s3.example.com"
+      AccessKey = "$TEST_S3_ACCESS_KEY"
+      SecretKey = "${TEST_S3_SECRET_KEY}"
+      SessionToken = "$TEST_S3_SESSION_TOKEN"
+      BucketName = "my-bucket"
+
+[[runners]]
+  name = "runner-gcs"
+  url = "https://gitlab.example.com"
+  token = "glrt-token"
+  [runners.cache]
+    Type = "gcs"
+    [runners.cache.gcs]
+      BucketName = "my-bucket"
+      PrivateKey = "${TEST_GCS_PRIVATE_KEY}"
+
+[[runners]]
+  name = "runner-azure"
+  url = "https://gitlab.example.com"
+  token = "glrt-token"
+  [runners.cache]
+    Type = "azure"
+    [runners.cache.azure]
+      ContainerName = "my-container"
+      AccountKey = "$TEST_AZURE_ACCOUNT_KEY"
+
+[[runners]]
+  name = "runner-literal"
+  url = "https://gitlab.example.com"
+  token = "glrt-token"
+  [runners.cache]
+    Type = "s3"
+    [runners.cache.s3]
+      ServerAddress = "s3.example.com"
+      AccessKey = "literal-access-key"
+      SecretKey = "literal-secret-key"
+      BucketName = "my-bucket"
+`
+
+	tempFile, err := os.CreateTemp(t.TempDir(), "test_config_masked")
+	require.NoError(t, err)
+	defer tempFile.Close()
+
+	_, err = tempFile.WriteString(configContent)
+	require.NoError(t, err)
+
+	cfg := NewConfig()
+	err = cfg.LoadConfig(tempFile.Name())
+	require.NoError(t, err)
+
+	require.Len(t, cfg.Runners, 5)
+
+	// Kubernetes: BearerToken expanded
+	k8s := cfg.Runners[0].Kubernetes
+	require.NotNil(t, k8s)
+	assert.Equal(t, "my-k8s-bearer-token", k8s.BearerToken)
+
+	// S3: all three credential fields expanded, both $VAR and ${VAR} syntax
+	s3 := cfg.Runners[1].Cache.S3
+	require.NotNil(t, s3)
+	assert.Equal(t, "my-s3-access-key", s3.AccessKey)
+	assert.Equal(t, "my-s3-secret-key", s3.SecretKey)
+	assert.Equal(t, "my-s3-session-token", s3.SessionToken)
+
+	// GCS: PrivateKey expanded
+	gcs := cfg.Runners[2].Cache.GCS
+	require.NotNil(t, gcs)
+	assert.Equal(t, "my-gcs-private-key", gcs.PrivateKey)
+
+	// Azure: AccountKey expanded
+	azure := cfg.Runners[3].Cache.Azure
+	require.NotNil(t, azure)
+	assert.Equal(t, "my-azure-account-key", azure.AccountKey)
+
+	// Literal values remain unchanged
+	s3Literal := cfg.Runners[4].Cache.S3
+	require.NotNil(t, s3Literal)
+	assert.Equal(t, "literal-access-key", s3Literal.AccessKey)
+	assert.Equal(t, "literal-secret-key", s3Literal.SecretKey)
+}
+
+func Test_expandEnvVars(t *testing.T) {
+	t.Setenv("TEST_EXPAND_FOO", "expanded-foo")
+	t.Setenv("TEST_EXPAND_BAR", "expanded-bar")
+
+	type Inner struct {
+		Secret string `expand:"true"`
+		Plain  string
+	}
+	type Outer struct {
+		Token string `expand:"true"`
+		Name  string
+		Inner Inner
+		Ptr   *Inner
+	}
+
+	o := &Outer{
+		Token: "$TEST_EXPAND_FOO",
+		Name:  "$TEST_EXPAND_FOO",
+		Inner: Inner{Secret: "${TEST_EXPAND_BAR}", Plain: "$TEST_EXPAND_FOO"},
+		Ptr:   &Inner{Secret: "$TEST_EXPAND_FOO", Plain: "literal"},
+	}
+	expandEnvVars(o)
+
+	// tagged fields expanded
+	assert.Equal(t, "expanded-foo", o.Token)
+	assert.Equal(t, "expanded-bar", o.Inner.Secret)
+	assert.Equal(t, "expanded-foo", o.Ptr.Secret)
+
+	// untagged fields left alone
+	assert.Equal(t, "$TEST_EXPAND_FOO", o.Name)
+	assert.Equal(t, "$TEST_EXPAND_FOO", o.Inner.Plain)
+	assert.Equal(t, "literal", o.Ptr.Plain)
+
+	// nil pointer does not panic
+	expandEnvVars((*Outer)(nil))
+}
 func Test_CommandLineFlags(t *testing.T) {
 	tests := map[string]struct {
 		args          []string
