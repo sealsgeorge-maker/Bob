@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"net/netip"
 	"os"
 	"sort"
 	"strconv"
@@ -20,13 +21,13 @@ import (
 	"github.com/bmatcuk/doublestar/v4"
 	"github.com/containerd/errdefs"
 	"github.com/docker/cli/opts"
-	"github.com/docker/docker/api/types/container"
-	"github.com/docker/docker/api/types/image"
-	"github.com/docker/docker/api/types/network"
-	"github.com/docker/docker/api/types/system"
-	"github.com/docker/docker/client"
-	"github.com/docker/docker/pkg/stdcopy"
 	"github.com/hashicorp/go-version"
+	"github.com/moby/moby/api/pkg/stdcopy"
+	"github.com/moby/moby/api/types/container"
+	"github.com/moby/moby/api/types/image"
+	"github.com/moby/moby/api/types/network"
+	"github.com/moby/moby/api/types/system"
+	"github.com/moby/moby/client"
 	v1 "github.com/opencontainers/image-spec/specs-go/v1"
 	"github.com/sirupsen/logrus"
 
@@ -504,7 +505,7 @@ func (e *executor) createService(
 	}
 
 	e.BuildLogger.Debugln(fmt.Sprintf("Starting service container %s (%s)...", containerName, resp.ID))
-	err = e.dockerConn.ContainerStart(e.Context, resp.ID, container.StartOptions{})
+	err = e.dockerConn.ContainerStart(e.Context, resp.ID, client.ContainerStartOptions{})
 	if err != nil {
 		e.temporary = append(e.temporary, resp.ID)
 		return nil, err
@@ -521,6 +522,38 @@ func (e *executor) createService(
 		IP:    ip,
 		Ports: ports,
 	}, nil
+}
+
+// dnsServerAddrs converts the configured DNS server strings into the
+// []netip.Addr type expected by container.HostConfig.DNS. Entries that are not
+// valid IP addresses are dropped.
+func dnsServerAddrs(dns []string) []netip.Addr {
+	if len(dns) == 0 {
+		return nil
+	}
+
+	addrs := make([]netip.Addr, 0, len(dns))
+	for _, s := range dns {
+		if addr, err := netip.ParseAddr(s); err == nil {
+			addrs = append(addrs, addr)
+		}
+	}
+	return addrs
+}
+
+// parseMACAddress converts a MAC address string into the network.HardwareAddr
+// type expected by network.EndpointSettings. An empty or invalid value yields
+// a nil address (no MAC set).
+func parseMACAddress(mac string) network.HardwareAddr {
+	if mac == "" {
+		return nil
+	}
+
+	hw, err := net.ParseMAC(mac)
+	if err != nil {
+		return nil
+	}
+	return network.HardwareAddr(hw)
 }
 
 func platformForImage(image *image.InspectResponse, opts spec.ImageExecutorOptions) *v1.Platform {
@@ -607,7 +640,7 @@ func (e *executor) createHostConfigForService(imageIsPrivileged bool, devices []
 			Devices:           devices,
 			DeviceRequests:    deviceRequests,
 		},
-		DNS:           e.Config.Docker.DNS,
+		DNS:           dnsServerAddrs(e.Config.Docker.DNS),
 		DNSSearch:     e.Config.Docker.DNSSearch,
 		RestartPolicy: neverRestartPolicy,
 		ExtraHosts:    e.Config.Docker.ExtraHosts,
@@ -698,13 +731,13 @@ func (e *executor) networkConfig(aliases []string) *network.NetworkingConfig {
 	if nm == "" {
 		// docker defaults to using "bridge" network driver if none was specified.
 		nc.EndpointsConfig = map[string]*network.EndpointSettings{
-			network.NetworkDefault: {MacAddress: e.Config.Docker.MacAddress},
+			network.NetworkDefault: {MacAddress: parseMACAddress(e.Config.Docker.MacAddress)},
 		}
 		return &nc
 	}
 
 	nc.EndpointsConfig = map[string]*network.EndpointSettings{
-		nm: {MacAddress: e.Config.Docker.MacAddress},
+		nm: {MacAddress: parseMACAddress(e.Config.Docker.MacAddress)},
 	}
 
 	if e.networkMode.IsUserDefined() {
@@ -964,12 +997,6 @@ func (e *executor) createContainerConfig(
 		}
 	}
 
-	// setting a container's mac-address changed in API version 1.44
-	if e.serverAPIVersion.LessThan(version1_44) {
-		//nolint:staticcheck
-		config.MacAddress = e.Config.Docker.MacAddress
-	}
-
 	return config, nil
 }
 
@@ -1102,7 +1129,7 @@ func (e *executor) createHostConfig(isBuildContainer, imageIsPrivileged bool) (*
 			DeviceCgroupRules: e.Config.Docker.DeviceCgroupRules,
 			Ulimits:           ulimits,
 		},
-		DNS:           e.Config.Docker.DNS,
+		DNS:           dnsServerAddrs(e.Config.Docker.DNS),
 		DNSSearch:     e.Config.Docker.DNSSearch,
 		Runtime:       e.Config.Docker.Runtime,
 		Privileged:    e.Config.Docker.Privileged && imageIsPrivileged,
@@ -1174,7 +1201,7 @@ func (e *executor) removeContainer(ctx context.Context, id string) error {
 
 	e.disconnectNetwork(ctx, id)
 
-	options := container.RemoveOptions{
+	options := client.ContainerRemoveOptions{
 		RemoveVolumes: !e.Config.Docker.VolumeKeep,
 		Force:         true,
 	}
@@ -1195,22 +1222,29 @@ func (e *executor) removeContainer(ctx context.Context, id string) error {
 func (e *executor) disconnectNetwork(ctx context.Context, id string) {
 	e.BuildLogger.Debugln("Disconnecting container", id, "from networks")
 
-	netList, err := e.dockerConn.NetworkList(ctx, network.ListOptions{})
+	netList, err := e.dockerConn.NetworkList(ctx, client.NetworkListOptions{})
 	if err != nil {
 		e.BuildLogger.Debugln("Can't get network list. ListNetworks exited with", err)
 		return
 	}
 
-	for _, network := range netList {
-		for _, pluggedContainer := range network.Containers {
+	for _, netSummary := range netList {
+		// The attached container list is only available via NetworkInspect, so
+		// inspect each network to find plugged containers.
+		inspected, err := e.dockerConn.NetworkInspect(ctx, netSummary.ID)
+		if err != nil {
+			continue
+		}
+
+		for _, pluggedContainer := range inspected.Containers {
 			if id == pluggedContainer.Name {
-				err = e.dockerConn.NetworkDisconnect(ctx, network.ID, id, true)
+				err = e.dockerConn.NetworkDisconnect(ctx, netSummary.ID, id, true)
 				if err != nil {
 					e.BuildLogger.Warningln(
 						"Can't disconnect possibly zombie container",
 						pluggedContainer.Name,
 						"from network",
-						network.Name,
+						netSummary.Name,
 						"->",
 						err,
 					)
@@ -1219,7 +1253,7 @@ func (e *executor) disconnectNetwork(ctx context.Context, id string) {
 						"Possibly zombie container",
 						pluggedContainer.Name,
 						"is disconnected from network",
-						network.Name,
+						netSummary.Name,
 					)
 				}
 				break
@@ -1748,8 +1782,8 @@ func shouldIgnoreDockerError(err error, isFuncs ...func(error) bool) bool {
 
 func (e *executor) execScriptOnContainer(ctx context.Context, containerID string, script ...string) (err error) {
 	action := ""
-	execConfig := container.ExecOptions{
-		Tty:          false,
+	execConfig := client.ExecCreateOptions{
+		TTY:          false,
 		AttachStderr: true,
 		AttachStdout: true,
 		Cmd:          append([]string{"sh", "-c"}, script...),
@@ -1767,7 +1801,7 @@ func (e *executor) execScriptOnContainer(ctx context.Context, containerID string
 		return err
 	}
 
-	resp, err := e.dockerConn.ContainerExecAttach(ctx, exec.ID, container.ExecStartOptions{})
+	resp, err := e.dockerConn.ContainerExecAttach(ctx, exec.ID, client.ExecAttachOptions{})
 	if err != nil {
 		action = "Failed to exec attach to container:"
 		return err
@@ -1879,12 +1913,18 @@ func (e *executor) getContainerIPAndExposedPorts(id string) ([]string, []int, er
 		time.Sleep(time.Second)
 	}
 
+	// Per-network addresses live under NetworkSettings.Networks.
 	var ip []string
-	if inspect.NetworkSettings.IPAddress != "" { //nolint:staticcheck
-		ip = append(ip, inspect.NetworkSettings.IPAddress) //nolint:staticcheck
-	}
-	if inspect.NetworkSettings.GlobalIPv6Address != "" { //nolint:staticcheck
-		ip = append(ip, inspect.NetworkSettings.GlobalIPv6Address) //nolint:staticcheck
+	for _, netCfg := range inspect.NetworkSettings.Networks {
+		if netCfg == nil {
+			continue
+		}
+		if netCfg.IPAddress.IsValid() {
+			ip = append(ip, netCfg.IPAddress.String())
+		}
+		if netCfg.GlobalIPv6Address.IsValid() {
+			ip = append(ip, netCfg.GlobalIPv6Address.String())
+		}
 	}
 
 	for _, env := range inspect.Config.Env {
@@ -1909,15 +1949,20 @@ func (e *executor) getContainerIPAndExposedPorts(id string) ([]string, []int, er
 
 	var ports []int
 	for port := range inspect.Config.ExposedPorts {
-		start, end, err := port.Range()
-		if err == nil && port.Proto() == "tcp" {
-			for i := start; i <= end && len(ports) < maxPortsCheck; i++ {
+		if port.Proto() == "tcp" {
+			portRange := port.Range()
+			for i := int(portRange.Start()); i <= int(portRange.End()); i++ {
 				ports = append(ports, i)
 			}
 		}
 	}
 
+	// Exposed ports are individual entries in an unordered map, so sort before
+	// applying the cap to deterministically keep the lowest-numbered ports.
 	sort.Ints(ports)
+	if len(ports) > maxPortsCheck {
+		ports = ports[:maxPortsCheck]
+	}
 
 	return ip, ports, nil
 }
@@ -1925,7 +1970,7 @@ func (e *executor) getContainerIPAndExposedPorts(id string) ([]string, []int, er
 func (e *executor) readContainerLogs(containerID string) string {
 	var buf bytes.Buffer
 
-	options := container.LogsOptions{
+	options := client.ContainerLogsOptions{
 		ShowStdout: true,
 		ShowStderr: true,
 		Timestamps: true,
