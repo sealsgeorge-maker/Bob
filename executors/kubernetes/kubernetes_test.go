@@ -1256,7 +1256,7 @@ func TestPreparePodServices_SuspendableJob_AddsDataMount(t *testing.T) {
 	}
 	require.NotNil(t, found, "expected a VolumeMount at /data")
 	assert.Equal(t, suspendPVCVolName, found.Name)
-	assert.Equal(t, "services/svc-0", found.SubPath, "canonical name for redis:7 (no alias) is svc-0")
+	assert.Equal(t, "services/svc-0/data", found.SubPath, "canonical name for redis:7 (no alias) is svc-0")
 	assert.Empty(t, found.SubPathExpr)
 }
 
@@ -1299,25 +1299,80 @@ func TestPreparePodServices_EmptySuspendDataPath_NoMount(t *testing.T) {
 	}
 }
 
-func TestPreparePodServices_BuildsPathCollision_NoMount(t *testing.T) {
-	// SuspendDataPath == suspendBuildsVolumeMount (/builds) must be silently skipped
-	// to avoid a duplicate MountPath that fails pod creation.
+const suspendBuildsVolumeMount = "/builds"
+
+func TestPreparePodServices_SuspendDataPathEqualsBuildsDir_StillMounted(t *testing.T) {
 	e := newSuspendableExecutorWithServices(t, []common.Service{
 		{Name: "redis:7", SuspendDataPath: suspendBuildsVolumeMount},
 	})
-	e.suspendServiceDataPaths["redis"] = suspendBuildsVolumeMount
 
 	containers, err := e.preparePodServices()
 	require.NoError(t, err)
 	require.Len(t, containers, 1)
 
-	suspendMounts := 0
-	for _, m := range containers[0].VolumeMounts {
+	var mount *api.VolumeMount
+	for i, m := range containers[0].VolumeMounts {
 		if m.Name == suspendPVCVolName && m.MountPath == suspendBuildsVolumeMount {
-			suspendMounts++
+			mount = &containers[0].VolumeMounts[i]
 		}
 	}
-	assert.LessOrEqual(t, suspendMounts, 1, "/builds must not appear twice as a suspend mount")
+
+	require.NotNil(t, mount, "suspend_data_path == builds_dir must still be mounted: separate container, separate SubPath, no real collision")
+	assert.Equal(t, "services/svc-0/data", mount.SubPath, "service data mount must use its own SubPath, never the builds SubPath")
+}
+
+func TestPreparePodServices_SuspendDataPathEqualsCustomBuildsDir_StillMounted(t *testing.T) {
+	const customBuildsDir = "/custom-builds"
+
+	e := newSuspendableExecutorWithServices(t, []common.Service{
+		{Name: "redis:7", SuspendDataPath: customBuildsDir},
+	})
+	e.Config.BuildsDir = customBuildsDir
+
+	containers, err := e.preparePodServices()
+	require.NoError(t, err)
+	require.Len(t, containers, 1)
+
+	var mount *api.VolumeMount
+	for i, m := range containers[0].VolumeMounts {
+		if m.Name == suspendPVCVolName && m.MountPath == customBuildsDir {
+			mount = &containers[0].VolumeMounts[i]
+		}
+	}
+
+	require.NotNil(t, mount, "suspend_data_path == custom builds_dir must still be mounted, tracking s.RootDir() dynamically")
+	assert.Equal(t, "services/svc-0/data", mount.SubPath, "service data mount must use its own SubPath, never the builds SubPath")
+}
+
+func TestPreparePodServices_SuspendDataPathAndEntrypoint_BothMounted(t *testing.T) {
+	e := newSuspendableExecutorWithServices(t, []common.Service{
+		{Name: "redis:7", SuspendDataPath: "/data", Entrypoint: []string{"/bin/redis-server"}},
+	})
+
+	containers, err := e.preparePodServices()
+	require.NoError(t, err)
+	require.Len(t, containers, 1)
+
+	var dataMount, overlayMount *api.VolumeMount
+	for i, m := range containers[0].VolumeMounts {
+		if m.Name != suspendPVCVolName {
+			continue
+		}
+		switch m.MountPath {
+		case "/data":
+			dataMount = &containers[0].VolumeMounts[i]
+		case suspendPVCMountPath:
+			overlayMount = &containers[0].VolumeMounts[i]
+		}
+	}
+
+	require.NotNil(t, dataMount, "expected a data VolumeMount at /data")
+	assert.Equal(t, "services/svc-0/data", dataMount.SubPath)
+
+	require.NotNil(t, overlayMount, "expected an overlay VolumeMount at "+suspendPVCMountPath)
+	assert.Equal(t, "services/svc-0/overlay", overlayMount.SubPath, "overlay SubPath must be a sibling of the data SubPath, not nested under it")
+	assert.False(t, strings.HasPrefix(overlayMount.SubPath, dataMount.SubPath+"/"),
+		"overlay SubPath must not be nested under the data SubPath, or overlay bookkeeping dirs would leak into the data mount")
 }
 
 func newTestExecutorWithKubeClient(t *testing.T, cfg *common.KubernetesConfig) *executor {
@@ -1382,11 +1437,6 @@ func newSuspendablePrepareExecutor(t *testing.T, cfg *common.KubernetesConfig) (
 	logger := buildlogger.New(mockTrace, logrus.WithFields(logrus.Fields{}), buildlogger.Options{})
 	return e, logger
 }
-
-// newSuspendGuardExecutor returns a suspendable executor wired with a
-// BuildLogger so guardSuspendSecurityContext can be exercised directly,
-// without driving the full Prepare path (which fails later in the fake
-// harness for unrelated reasons).
 
 func newSuspendableExecutor(t *testing.T) *executor {
 	t.Helper()
