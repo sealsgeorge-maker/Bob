@@ -76,7 +76,10 @@ done
 mkdir -p /persist/merged/.old_root
 pivot_root /persist/merged /persist/merged/.old_root
 
-# 9. Lazily unmount the old root
+# 9. Lazily unmount the old root. A lazy unmount detaches the mount point
+# immediately but keeps the underlying filesystem accessible until every open
+# file descriptor referencing it is closed, avoiding EBUSY from FDs still open
+# in the old root at this point.
 umount -l /.old_root 2>/dev/null || true
 
 # 10. Execute the provided command

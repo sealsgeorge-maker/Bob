@@ -1299,25 +1299,49 @@ func TestPreparePodServices_EmptySuspendDataPath_NoMount(t *testing.T) {
 	}
 }
 
-func TestPreparePodServices_BuildsPathCollision_NoMount(t *testing.T) {
-	// SuspendDataPath == suspendBuildsVolumeMount (/builds) must be silently skipped
-	// to avoid a duplicate MountPath that fails pod creation.
+const suspendBuildsVolumeMount = "/builds"
+
+func TestPreparePodServices_SuspendDataPathEqualsBuildsDir_StillMounted(t *testing.T) {
 	e := newSuspendableExecutorWithServices(t, []common.Service{
 		{Name: "redis:7", SuspendDataPath: suspendBuildsVolumeMount},
 	})
-	e.suspendServiceDataPaths["redis"] = suspendBuildsVolumeMount
 
 	containers, err := e.preparePodServices()
 	require.NoError(t, err)
 	require.Len(t, containers, 1)
 
-	suspendMounts := 0
-	for _, m := range containers[0].VolumeMounts {
+	var mount *api.VolumeMount
+	for i, m := range containers[0].VolumeMounts {
 		if m.Name == suspendPVCVolName && m.MountPath == suspendBuildsVolumeMount {
-			suspendMounts++
+			mount = &containers[0].VolumeMounts[i]
 		}
 	}
-	assert.LessOrEqual(t, suspendMounts, 1, "/builds must not appear twice as a suspend mount")
+
+	require.NotNil(t, mount, "suspend_data_path == builds_dir must still be mounted: separate container, separate SubPath, no real collision")
+	assert.Equal(t, "services/svc-0", mount.SubPath, "service data mount must use its own SubPath, never the builds SubPath")
+}
+
+func TestPreparePodServices_SuspendDataPathEqualsCustomBuildsDir_StillMounted(t *testing.T) {
+	const customBuildsDir = "/custom-builds"
+
+	e := newSuspendableExecutorWithServices(t, []common.Service{
+		{Name: "redis:7", SuspendDataPath: customBuildsDir},
+	})
+	e.Config.BuildsDir = customBuildsDir
+
+	containers, err := e.preparePodServices()
+	require.NoError(t, err)
+	require.Len(t, containers, 1)
+
+	var mount *api.VolumeMount
+	for i, m := range containers[0].VolumeMounts {
+		if m.Name == suspendPVCVolName && m.MountPath == customBuildsDir {
+			mount = &containers[0].VolumeMounts[i]
+		}
+	}
+
+	require.NotNil(t, mount, "suspend_data_path == custom builds_dir must still be mounted, tracking s.RootDir() dynamically")
+	assert.Equal(t, "services/svc-0", mount.SubPath, "service data mount must use its own SubPath, never the builds SubPath")
 }
 
 func newTestExecutorWithKubeClient(t *testing.T, cfg *common.KubernetesConfig) *executor {

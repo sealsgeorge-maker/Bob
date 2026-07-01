@@ -76,7 +76,7 @@ func TestEnsureSuspendRootfsPVC(t *testing.T) {
 		wantErr          bool
 		wantStorageClass *string
 	}{
-		{name: "creates PVC with ReadWriteOncePod"},
+		{name: "creates PVC with ReadWriteOnce"},
 		{name: "storage class is set on PVC", storageClass: "fast-ssd", wantStorageClass: new("fast-ssd")},
 		{name: "invalid size returns error", pvcSize: "not-a-quantity", wantErr: true},
 	}
@@ -98,7 +98,7 @@ func TestEnsureSuspendRootfsPVC(t *testing.T) {
 			pvc, getErr := e.kubeClient.CoreV1().PersistentVolumeClaims("test-ns").Get(ctx, e.suspendRootfsPVCName, metav1.GetOptions{})
 			require.NoError(t, getErr)
 			require.Len(t, pvc.Spec.AccessModes, 1)
-			assert.Equal(t, "ReadWriteOncePod", string(pvc.Spec.AccessModes[0]))
+			assert.Equal(t, "ReadWriteOnce", string(pvc.Spec.AccessModes[0]))
 			assert.Equal(t, tt.wantStorageClass, pvc.Spec.StorageClassName)
 		})
 	}
@@ -268,8 +268,11 @@ func TestSuspend_Errors(t *testing.T) {
 
 func TestResume_ValidFields_SetsPVCNameAndIsResume(t *testing.T) {
 	e := newTestExecutorWithKubeClient(t, &common.KubernetesConfig{})
+	_, err := e.kubeClient.CoreV1().Namespaces().Create(t.Context(),
+		&api.Namespace{ObjectMeta: metav1.ObjectMeta{Name: "resume-ns"}}, metav1.CreateOptions{})
+	require.NoError(t, err)
 
-	err := e.Resume(t.Context(), url.Values{
+	err = e.Resume(t.Context(), url.Values{
 		envKeyPVC:       {"rootfs-pvc"},
 		envKeyNamespace: {"resume-ns"},
 	})
@@ -278,6 +281,22 @@ func TestResume_ValidFields_SetsPVCNameAndIsResume(t *testing.T) {
 	assert.Equal(t, "rootfs-pvc", e.suspendRootfsPVCName)
 	assert.Equal(t, "resume-ns", e.configurationOverwrites.namespace)
 	assert.True(t, e.isResume)
+}
+
+func TestResume_NamespaceDoesNotExist_ReturnsError(t *testing.T) {
+	e := newTestExecutorWithKubeClient(t, &common.KubernetesConfig{})
+
+	err := e.Resume(t.Context(), url.Values{
+		envKeyPVC:       {"rootfs-pvc"},
+		envKeyNamespace: {"deleted-ns"},
+	})
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "deleted-ns")
+	assert.Contains(t, err.Error(), "no longer exists")
+
+	// Failed existence check must not leave partial state behind.
+	assert.False(t, e.isResume)
+	assert.Empty(t, e.suspendRootfsPVCName)
 }
 
 func newTestExecutorForResume(t *testing.T) *executor {
