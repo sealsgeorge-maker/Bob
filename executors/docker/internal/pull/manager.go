@@ -317,7 +317,7 @@ func (m *manager) shouldRetryImagePull(imageName string, tries int, err error) b
 // cancelled or timed-out build context must not be misclassified as an
 // image-pull failure (and must not be retried), so surface the cancellation
 // reason directly.
-func (m *manager) imagePullOnce(ref string, opts image.PullOptions) error {
+func (m *manager) imagePullOnce(ref string, opts client.ImagePullOptions) error {
 	if err := m.client.ImagePullBlocking(m.context, ref, opts); err != nil {
 		if cancelErr := contextCancellationBuildError(m.context); cancelErr != nil {
 			return cancelErr
