@@ -182,10 +182,17 @@ func (s *RegisterCommand) askDocker() {
 
 	for _, volume := range s.Docker.Volumes {
 		parts := strings.Split(volume, ":")
-		if parts[len(parts)-1] == "/cache" {
+
+		target := parts[0]
+		if len(parts) > 1 {
+			target = parts[1]
+		}
+
+		if target == "/cache" {
 			return
 		}
 	}
+
 	if !s.Docker.DisableCache {
 		s.Docker.Volumes = append(s.Docker.Volumes, "/cache")
 	}
@@ -197,10 +204,13 @@ func (s *RegisterCommand) askDockerWindows() {
 	for _, volume := range s.Docker.Volumes {
 		// This does not cover all the possibilities since we don't have access
 		// to volume parsing package since it's internal.
-		if strings.Contains(volume, defaultDockerWindowCacheDir) {
+		if volume == defaultDockerWindowCacheDir ||
+			strings.HasSuffix(volume, ":"+defaultDockerWindowCacheDir) ||
+			strings.Contains(volume, ":"+defaultDockerWindowCacheDir+":") {
 			return
 		}
 	}
+
 	s.Docker.Volumes = append(s.Docker.Volumes, defaultDockerWindowCacheDir)
 }
 

@@ -32,9 +32,17 @@ func TestRegisterDefaultWindowsDockerCacheVolume(t *testing.T) {
 			userDefinedVolumes: []string{fmt.Sprintf("c:\\Users\\SomeUser\\cache:%s", defaultDockerWindowCacheDir)},
 			expectedVolumes:    []string{fmt.Sprintf("c:\\Users\\SomeUser\\cache:%s", defaultDockerWindowCacheDir)},
 		},
-		"user defined cache as source leads to incorrect parsing of volume and never adds cache volume": {
+		"user defined cache as source now correctly adds cache volume (BUG FIX)": {
 			userDefinedVolumes: []string{"c:\\cache:c:\\User\\ContainerAdministrator\\cache"},
-			expectedVolumes:    []string{"c:\\cache:c:\\User\\ContainerAdministrator\\cache"},
+			expectedVolumes:    []string{"c:\\cache:c:\\User\\ContainerAdministrator\\cache", defaultDockerWindowCacheDir},
+		},
+		"user defined volume binding to default cache dir with mode (BUG FIX)": {
+			userDefinedVolumes: []string{fmt.Sprintf("c:\\Users\\SomeUser\\cache:%s:rw", defaultDockerWindowCacheDir)},
+			expectedVolumes:    []string{fmt.Sprintf("c:\\Users\\SomeUser\\cache:%s:rw", defaultDockerWindowCacheDir)},
+		},
+		"user defined volume destination contains cache dir as substring (FALSE POSITIVE FIX)": {
+			userDefinedVolumes: []string{fmt.Sprintf("c:\\Users\\SomeUser\\cache:%s_backup", defaultDockerWindowCacheDir)},
+			expectedVolumes:    []string{fmt.Sprintf("c:\\Users\\SomeUser\\cache:%s_backup", defaultDockerWindowCacheDir), defaultDockerWindowCacheDir},
 		},
 	}
 
