@@ -32,8 +32,7 @@ func stepDispatch(build *Build, executor Executor, stage BuildStage) (bool, []sc
 		return true, build.Job.Run
 
 	case BuildStageAfterScript:
-		// don't handle after_script (yet)
-		return false, nil
+		fallthrough // handle identical to user script
 
 	default: // user script
 		if !build.IsFeatureFlagOn(featureflags.UseScriptToStepMigration) {
