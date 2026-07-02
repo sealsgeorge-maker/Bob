@@ -1506,7 +1506,7 @@ type RunnerConfig struct {
 // guarantee: they may change or be removed in any release. Features graduate
 // out of this section once they stabilize.
 type RunnerExperimental struct {
-	BootVerify *BootVerify `toml:"boot_verify,omitempty" json:"boot_verify,omitempty" description:"Startup canary configuration. When enabled, the runner runs a synthetic job at process startup and gates /health/ready on it. The docker and kubernetes executors use the runner's default image, which must be configured."`
+	BootVerify *BootVerify `toml:"boot_verify,omitempty" json:"boot_verify,omitempty" description:"(Experimental) Startup canary configuration. When enabled, the runner runs a synthetic job at process startup and gates /health/ready on it. The docker and kubernetes executors use the runner's default image, which must be configured."`
 }
 
 // GetBootVerify returns the runner's boot-verify configuration, or nil when
@@ -1528,10 +1528,10 @@ const (
 // BootVerify configures the startup canary. With enabled set, the runner runs
 // one synthetic job before reporting /health/ready and exits non-zero on failure.
 type BootVerify struct {
-	Enabled           bool          `toml:"enabled,omitempty" json:"enabled,omitempty" description:"Run the startup canary for this runner."`
-	Timeout           time.Duration `toml:"timeout,omitempty" json:"timeout,omitempty" description:"Deadline for the canary. Supports values like '5m' or '90s'. Default: 5m."`
-	AcquireMinBackoff time.Duration `toml:"acquire_min_backoff,omitempty" json:"acquire_min_backoff,omitempty" description:"Minimum backoff between acquire retries. Default: 1s."`
-	AcquireMaxBackoff time.Duration `toml:"acquire_max_backoff,omitempty" json:"acquire_max_backoff,omitempty" description:"Maximum backoff between acquire retries. Default: 10s."`
+	Enabled           bool          `toml:"enabled,omitempty" json:"enabled,omitempty" description:"(Experimental) Run the startup canary for this runner."`
+	Timeout           time.Duration `toml:"timeout,omitempty" json:"timeout,omitempty" description:"(Experimental) Deadline for the canary. Supports values like '5m' or '90s'. Default: 5m."`
+	AcquireMinBackoff time.Duration `toml:"acquire_min_backoff,omitempty" json:"acquire_min_backoff,omitempty" description:"(Experimental) Minimum backoff between acquire retries. Default: 1s."`
+	AcquireMaxBackoff time.Duration `toml:"acquire_max_backoff,omitempty" json:"acquire_max_backoff,omitempty" description:"(Experimental) Maximum backoff between acquire retries. Default: 10s."`
 }
 
 func (b *BootVerify) GetTimeout() time.Duration {
