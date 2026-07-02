@@ -115,7 +115,7 @@ func TestRunBootVerify(t *testing.T) {
 	t.Run("skips when no runner enables boot_verify", func(t *testing.T) {
 		mr := newCmd(
 			&common.RunnerConfig{RunnerCredentials: common.RunnerCredentials{Token: "a"}},
-			&common.RunnerConfig{RunnerCredentials: common.RunnerCredentials{Token: "b"}, BootVerify: &common.BootVerify{}},
+			&common.RunnerConfig{RunnerCredentials: common.RunnerCredentials{Token: "b"}, Experimental: &common.RunnerExperimental{BootVerify: &common.BootVerify{}}},
 		)
 
 		assert.NoError(t, mr.runBootVerify())
@@ -126,7 +126,7 @@ func TestRunBootVerify(t *testing.T) {
 			Name:              "canary",
 			RunnerCredentials: common.RunnerCredentials{Token: "a"},
 			RunnerSettings:    common.RunnerSettings{Executor: "nonexistent"},
-			BootVerify:        &common.BootVerify{Enabled: true},
+			Experimental:      &common.RunnerExperimental{BootVerify: &common.BootVerify{Enabled: true}},
 		})
 
 		err := mr.runBootVerify()

@@ -35,14 +35,14 @@ const (
 func (mr *RunCommand) runBootVerify() error {
 	var runners []*common.RunnerConfig
 	for _, r := range mr.configfile.Config().Runners {
-		if r.BootVerify != nil && r.BootVerify.Enabled {
+		if bv := r.GetBootVerify(); bv != nil && bv.Enabled {
 			runners = append(runners, r)
 		}
 	}
 
 	logger := mr.log().WithField("phase", "boot-verify")
 	if len(runners) == 0 {
-		logger.Debug("No runners with boot_verify enabled; skipping canary")
+		logger.Debug("No runners with experimental.boot_verify enabled; skipping canary")
 		return nil
 	}
 
@@ -83,7 +83,9 @@ func (mr *RunCommand) runBootVerify() error {
 }
 
 func (mr *RunCommand) bootVerifyOneRunner(ctx context.Context, runner *common.RunnerConfig) error {
-	ctx, cancel := context.WithTimeout(ctx, runner.BootVerify.GetTimeout())
+	bootVerify := runner.GetBootVerify()
+
+	ctx, cancel := context.WithTimeout(ctx, bootVerify.GetTimeout())
 	defer cancel()
 
 	provider := mr.executorProviders.GetByName(runner.Executor)
@@ -93,14 +95,14 @@ func (mr *RunCommand) bootVerifyOneRunner(ctx context.Context, runner *common.Ru
 
 	// Acquire returns "no free machines" until the idle pool warms, so retry.
 	executorData, err := acquireWithRetry(ctx, provider, runner,
-		runner.BootVerify.GetAcquireMinBackoff(), runner.BootVerify.GetAcquireMaxBackoff())
+		bootVerify.GetAcquireMinBackoff(), bootVerify.GetAcquireMaxBackoff())
 	if err != nil {
 		return fmt.Errorf("Acquire: %w", err)
 	}
 	defer provider.Release(runner, executorData)
 
 	// nil SystemInterrupt: the canary is cancelled via the context, not a signal.
-	build, err := common.NewBuild(bootVerifyJobSpec(runner.BootVerify.GetTimeout()), runner, nil, executorData, provider)
+	build, err := common.NewBuild(bootVerifyJobSpec(bootVerify.GetTimeout()), runner, nil, executorData, provider)
 	if err != nil {
 		return fmt.Errorf("NewBuild: %w", err)
 	}

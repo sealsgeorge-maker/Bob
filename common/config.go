@@ -1492,7 +1492,7 @@ type RunnerConfig struct {
 	UnhealthyInterval              *time.Duration `toml:"unhealthy_interval,omitzero" json:",omitempty" long:"unhealthy-interval" ENV:"RUNNER_UNHEALTHY_INTERVAL" description:"Duration that the runner worker is turned off after it exceeds the unhealthy requests limit. Supports syntax like '3600s' and '1h30min'."`
 	JobStatusFinalUpdateRetryLimit int            `toml:"job_status_final_update_retry_limit,omitzero" json:"job_status_final_update_retry_limit,omitzero" long:"job-status-final-update-retry-limit" env:"RUNNER_job_status_final_update_retry_limit" description:"The maximum number of times GitLab Runner can retry to push the final job status to the GitLab instance."`
 
-	BootVerify *BootVerify `toml:"boot_verify,omitempty" json:"boot_verify,omitempty" description:"Startup canary configuration. When enabled, the runner runs a synthetic job at process startup and gates /health/ready on it. The docker and kubernetes executors use the runner's default image, which must be configured."`
+	Experimental *RunnerExperimental `toml:"experimental,omitempty" json:"experimental,omitempty" description:"Experimental per-runner features. These settings carry no compatibility guarantee and may change or be removed in any release."`
 
 	SystemID       string    `toml:"-" json:",omitempty"`
 	ConfigLoadedAt time.Time `toml:"-" json:",omitempty"`
@@ -1500,6 +1500,23 @@ type RunnerConfig struct {
 
 	RunnerCredentials
 	RunnerSettings
+}
+
+// RunnerExperimental holds per-runner features that carry no compatibility
+// guarantee: they may change or be removed in any release. Features graduate
+// out of this section once they stabilize.
+type RunnerExperimental struct {
+	BootVerify *BootVerify `toml:"boot_verify,omitempty" json:"boot_verify,omitempty" description:"Startup canary configuration. When enabled, the runner runs a synthetic job at process startup and gates /health/ready on it. The docker and kubernetes executors use the runner's default image, which must be configured."`
+}
+
+// GetBootVerify returns the runner's boot-verify configuration, or nil when
+// the experimental section or the boot_verify subsection is absent. The
+// BootVerify accessors are nil-safe, so the result can be used directly.
+func (c *RunnerConfig) GetBootVerify() *BootVerify {
+	if c.Experimental == nil {
+		return nil
+	}
+	return c.Experimental.BootVerify
 }
 
 const (

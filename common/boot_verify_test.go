@@ -23,6 +23,23 @@ func TestBootVerifyAccessorsUseDefaults(t *testing.T) {
 	}
 }
 
+func TestGetBootVerify(t *testing.T) {
+	bv := &BootVerify{Enabled: true}
+	cases := map[string]struct {
+		runner   *RunnerConfig
+		expected *BootVerify
+	}{
+		"no experimental section":   {runner: &RunnerConfig{}, expected: nil},
+		"no boot_verify subsection": {runner: &RunnerConfig{Experimental: &RunnerExperimental{}}, expected: nil},
+		"configured":                {runner: &RunnerConfig{Experimental: &RunnerExperimental{BootVerify: bv}}, expected: bv},
+	}
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			assert.Same(t, tc.expected, tc.runner.GetBootVerify())
+		})
+	}
+}
+
 func TestBootVerifyAccessorsUseConfiguredValues(t *testing.T) {
 	b := &BootVerify{
 		Timeout:           90 * time.Second,

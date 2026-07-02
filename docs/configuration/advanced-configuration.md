@@ -669,7 +669,12 @@ job timeout before the repository fetch completes. Common scenarios include:
 
 For equivalent control over the executor preparation stage, see also [`prepare_timeout`](#prepare-stage-timeout).
 
-### The `[runners.boot_verify]` section
+### The `[runners.experimental.boot_verify]` section
+
+> [!warning]
+> This feature is an [experiment](https://docs.gitlab.com/policy/development_stages_support/#experiment).
+> The configuration format, the `/health/ready` endpoint, and the feature itself
+> may change or be removed in any release, without notice or a deprecation period.
 
 The `boot_verify` section runs a synthetic job through the runner at process
 startup, before the runner reports `/health/ready`. If the job fails, the runner
@@ -698,7 +703,7 @@ Example:
   token = "TOKEN"
   executor = "kubernetes"
 
-  [runners.boot_verify]
+  [runners.experimental.boot_verify]
     enabled = true
     timeout = "5m"
     acquire_min_backoff = "1s"
