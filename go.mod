@@ -82,7 +82,7 @@ require (
 	gitlab.com/gitlab-org/labkit v1.62.0
 	gitlab.com/gitlab-org/labkit/v2 v2.2.1
 	gitlab.com/gitlab-org/moa v0.0.0-20260427132849-fad5ad756fe7
-	gitlab.com/gitlab-org/step-runner v0.39.0
+	gitlab.com/gitlab-org/step-runner v0.40.0
 	go.mozilla.org/pkcs7 v0.9.0
 	go.opentelemetry.io/otel v1.43.0
 	go.opentelemetry.io/otel/exporters/otlp/otlptrace v1.43.0
