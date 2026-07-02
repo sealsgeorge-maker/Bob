@@ -37,7 +37,7 @@ type pullLogger interface {
 }
 
 type manager struct {
-	usedImages     map[string]string
+	usedImages     map[imagePlatformKey]string
 	usedImagesLock sync.Mutex
 
 	context             context.Context
@@ -46,6 +46,12 @@ type manager struct {
 	onPullImageHookFunc func()
 
 	logger pullLogger
+}
+
+type imagePlatformKey struct {
+	ImageName string
+	OS        string
+	Arch      string
 }
 
 func NewManager(
@@ -116,11 +122,17 @@ func (m *manager) GetDockerImage(
 	)
 }
 
-func (m *manager) wasImageUsed(imageName, imageID string) bool {
+func (m *manager) wasImageUsed(imageName string, image *image.InspectResponse) bool {
 	m.usedImagesLock.Lock()
 	defer m.usedImagesLock.Unlock()
 
-	return m.usedImages[imageName] == imageID
+	key := imagePlatformKey{
+		ImageName: imageName,
+		OS:        image.Os,
+		Arch:      image.Architecture,
+	}
+
+	return m.usedImages[key] == image.ID
 }
 
 func (m *manager) markImageAsUsed(imageName string, image *image.InspectResponse) {
@@ -128,9 +140,16 @@ func (m *manager) markImageAsUsed(imageName string, image *image.InspectResponse
 	defer m.usedImagesLock.Unlock()
 
 	if m.usedImages == nil {
-		m.usedImages = make(map[string]string)
+		m.usedImages = make(map[imagePlatformKey]string)
 	}
-	m.usedImages[imageName] = image.ID
+
+	key := imagePlatformKey{
+		ImageName: imageName,
+		OS:        image.Os,
+		Arch:      image.Architecture,
+	}
+
+	m.usedImages[key] = image.ID
 
 	if imageName == image.ID {
 		return
@@ -148,10 +167,10 @@ func (m *manager) getImageUsingPullPolicy(
 	pullPolicy common.DockerPullPolicy,
 ) (*image.InspectResponse, error) {
 	m.logger.Debugln("Looking for image", imageName, "...")
-	existingImage, _, err := m.client.ImageInspectWithRaw(m.context, imageName)
+	existingImage, _, err := m.client.ImageInspectWithPlatformAndRaw(m.context, imageName, options.Platform)
 
 	// Return early if we already used that image
-	if err == nil && m.wasImageUsed(imageName, existingImage.ID) {
+	if err == nil && m.wasImageUsed(imageName, &existingImage) {
 		return &existingImage, nil
 	}
 
@@ -243,7 +262,7 @@ func (m *manager) pullDockerImage(imageName string, options spec.ImageDockerOpti
 		return nil, &common.BuildError{Inner: err, FailureReason: common.ClassifyImagePullFailure(err.Error())}
 	}
 
-	image, _, err := m.client.ImageInspectWithRaw(m.context, imageName)
+	image, _, err := m.client.ImageInspectWithPlatformAndRaw(m.context, imageName, options.Platform)
 	if err != nil {
 		if cancelErr := contextCancellationBuildError(m.context); cancelErr != nil {
 			return nil, cancelErr

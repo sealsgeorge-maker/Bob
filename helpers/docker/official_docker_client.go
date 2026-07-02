@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/containerd/errdefs"
+	"github.com/containerd/platforms"
 	"github.com/docker/docker/api/types"
 	"github.com/docker/docker/api/types/container"
 	"github.com/docker/docker/api/types/image"
@@ -101,15 +102,31 @@ func (c *officialDockerClient) ServerVersion(ctx context.Context) (types.Version
 	return c.client.ServerVersion(ctx)
 }
 
-func (c *officialDockerClient) ImageInspectWithRaw(
-	ctx context.Context,
-	imageID string,
-) (image.InspectResponse, []byte, error) {
+func (c *officialDockerClient) ImageInspectWithRaw(ctx context.Context, imageID string) (image.InspectResponse, []byte, error) {
 	started := time.Now()
+	img, raw, err := c.imageInspectWithRaw(ctx, imageID)
+	return img, raw, wrapError("ImageInspectWithRaw", err, started)
+}
+
+func (c *officialDockerClient) imageInspectWithRaw(ctx context.Context, imageID string, opts ...client.ImageInspectOption) (image.InspectResponse, []byte, error) {
 	raw := &bytes.Buffer{}
-	inspectOpts := client.ImageInspectWithRawResponse(raw)
-	image, err := c.client.ImageInspect(ctx, imageID, inspectOpts)
-	return image, raw.Bytes(), wrapError("ImageInspectWithRaw", err, started)
+	opts = append(opts, client.ImageInspectWithRawResponse(raw))
+	img, err := c.client.ImageInspect(ctx, imageID, opts...)
+	return img, raw.Bytes(), err
+}
+
+func (c *officialDockerClient) ImageInspectWithPlatformAndRaw(ctx context.Context, imageID string, platform string) (image.InspectResponse, []byte, error) {
+	started := time.Now()
+	var opts []client.ImageInspectOption
+	if platform != "" {
+		p, err := platforms.Parse(platform)
+		if err != nil {
+			return image.InspectResponse{}, nil, err
+		}
+		opts = append(opts, client.ImageInspectWithPlatform(&p))
+	}
+	img, raw, err := c.imageInspectWithRaw(ctx, imageID, opts...)
+	return img, raw, wrapError("ImageInspectWithPlatformAndRaw", err, started)
 }
 
 func (c *officialDockerClient) ContainerList(

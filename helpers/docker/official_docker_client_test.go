@@ -4,12 +4,14 @@ package docker
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"runtime"
 	"testing"
 
+	"github.com/docker/docker/api/types"
 	"github.com/docker/docker/api/types/image"
 	"github.com/docker/docker/client"
 	"github.com/docker/docker/pkg/jsonmessage"
@@ -236,4 +238,99 @@ func TestClientConfiguration(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestImageInspectWithRawSuccess(t *testing.T) {
+	expected := image.InspectResponse{ID: "sha256:abc123"}
+	c, server := prepareDockerClientAndFakeServer(t, func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusOK)
+		err := json.NewEncoder(w).Encode(expected)
+		require.NoError(t, err)
+	})
+	defer server.Close()
+
+	img, raw, err := c.ImageInspectWithRaw(t.Context(), "ubuntu")
+
+	require.NoError(t, err)
+	require.NotEmpty(t, raw)
+	require.Equal(t, expected.ID, img.ID)
+}
+
+func TestImageInspectWithRawNotFound(t *testing.T) {
+	c, server := prepareDockerClientAndFakeServer(t, func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusNotFound)
+	})
+	defer server.Close()
+
+	_, _, err := c.ImageInspectWithRaw(t.Context(), "nonexistent")
+
+	require.Error(t, err)
+}
+
+func TestImageInspectWithPlatformAndRawNoPlatform(t *testing.T) {
+	expected := image.InspectResponse{ID: "sha256:abc123"}
+	c, server := prepareDockerClientAndFakeServer(t, func(w http.ResponseWriter, r *http.Request) {
+		require.Empty(t, r.URL.Query().Get("platform"))
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusOK)
+		err := json.NewEncoder(w).Encode(expected)
+		require.NoError(t, err)
+	})
+	defer server.Close()
+
+	img, raw, err := c.ImageInspectWithPlatformAndRaw(t.Context(), "ubuntu", "")
+
+	require.NoError(t, err)
+	require.NotEmpty(t, raw)
+	require.Equal(t, expected.ID, img.ID)
+}
+
+func TestImageInspectWithPlatformAndRawWithPlatform(t *testing.T) {
+	expected := image.InspectResponse{ID: "sha256:abc123"}
+	serverCalled := false
+	c, server := prepareDockerClientAndFakeServer(t, func(w http.ResponseWriter, r *http.Request) {
+		serverCalled = true
+		require.NotEmpty(t, r.URL.Query().Get("platform"))
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusOK)
+		err := json.NewEncoder(w).Encode(expected)
+		require.NoError(t, err)
+	})
+	defer server.Close()
+
+	c.(*officialDockerClient).client.NegotiateAPIVersionPing(types.Ping{APIVersion: "1.49"})
+
+	img, raw, err := c.ImageInspectWithPlatformAndRaw(t.Context(), "ubuntu", "linux/arm64")
+
+	require.NoError(t, err)
+	require.True(t, serverCalled, "server should be reached when platform is valid")
+	require.NotEmpty(t, raw)
+	require.Equal(t, expected.ID, img.ID)
+}
+
+func TestImageInspectWithPlatformAndRawInvalidPlatform(t *testing.T) {
+	serverCalled := false
+	c, server := prepareDockerClientAndFakeServer(t, func(w http.ResponseWriter, r *http.Request) {
+		serverCalled = true
+	})
+	defer server.Close()
+
+	_, _, err := c.ImageInspectWithPlatformAndRaw(t.Context(), "ubuntu", "invalid-platform")
+
+	require.Error(t, err)
+	require.False(t, serverCalled, "server should not be called when platform parsing fails")
+}
+
+func TestImageInspectWithPlatformAndRawServerError(t *testing.T) {
+	c, server := prepareDockerClientAndFakeServer(t, func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusInternalServerError)
+	})
+	defer server.Close()
+
+	c.(*officialDockerClient).client.NegotiateAPIVersionPing(types.Ping{APIVersion: "1.49"})
+
+	_, _, err := c.ImageInspectWithPlatformAndRaw(t.Context(), "ubuntu", "linux/arm64")
+
+	require.Error(t, err)
 }
