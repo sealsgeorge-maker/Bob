@@ -208,6 +208,15 @@ func CheckTerminalContainerErrors(containerStatuses []v1.ContainerStatus) error 
 			msg := fmt.Sprintf("image pull failed: %s", waiting.Message)
 			imagePullErr := &pull.ImagePullError{Message: msg, Container: containerStatus.Name, Image: containerStatus.Image}
 			return &common.BuildError{Inner: imagePullErr, FailureReason: common.ImagePullFailure}
+		case "CrashLoopBackOff":
+			msg := waiting.Message
+			if lastTerm := containerStatus.LastTerminationState.Terminated; lastTerm != nil && lastTerm.Message != "" {
+				msg = fmt.Sprintf("%s: %s", msg, lastTerm.Message)
+			}
+			return &common.BuildError{
+				Inner:         fmt.Errorf("container %q is in CrashLoopBackOff: %s", containerStatus.Name, msg),
+				FailureReason: common.ImagePullFailure,
+			}
 		}
 	}
 
