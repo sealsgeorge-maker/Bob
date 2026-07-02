@@ -228,7 +228,7 @@ func (s *executor) validateConfig() error {
 		return errors.New("missing VirtualBox configuration")
 	}
 
-	return s.ValidateAllowedImages(s.Config.VirtualBox.AllowedImages)
+	return s.ValidateAllowedImages(s.Config.VirtualBox.AllowedImages, s.Config.AllowedImagesCustomErrorMessage)
 }
 
 func (s *executor) getVMName(baseName string) string {
