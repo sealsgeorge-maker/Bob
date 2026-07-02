@@ -402,33 +402,7 @@ func (s *executor) prepareConnections(options common.ExecutorPrepareOptions) err
 }
 
 func (s *executor) prepareInfrastructure(ctx context.Context) error {
-	if s.Build.IsFeatureFlagOn(featureflags.UseLegacyKubernetesExecutionStrategy) && s.isSuspendableJob() {
-		return errors.New(
-			"suspend/resume requires the attach execution strategy and cannot run with " +
-				"FF_USE_LEGACY_KUBERNETES_EXECUTION_STRATEGY enabled: the overlay build " +
-				"container relies on attach, and the suspend volumes are not added in the " +
-				"legacy code path. Disable that feature flag to use suspendable environments")
-	}
-
-	if s.Build.IsFeatureFlagOn(featureflags.KubernetesHonorEntrypoint) && s.isSuspendableJob() {
-		for _, svc := range s.options.Services {
-			if len(svc.Entrypoint) > 0 || len(svc.Command) > 0 {
-				return errors.New(
-					"suspend/resume is not compatible with FF_KUBERNETES_HONOR_ENTRYPOINT when " +
-						"a service declares an explicit entrypoint or command: the flag changes " +
-						"how the overlay entrypoint is threaded through the service container, " +
-						"causing the service to be unreachable after pivot_root. " +
-						"Disable FF_KUBERNETES_HONOR_ENTRYPOINT to use suspendable environments " +
-						"with overlay-wrapped service containers")
-			}
-		}
-	}
-
-	if err := s.guardSuspendSecurityContext(); err != nil {
-		return err
-	}
-
-	if err := s.guardSuspendReservedMountPaths(); err != nil {
+	if err := s.validateSuspendCompatibility(); err != nil {
 		return err
 	}
 
