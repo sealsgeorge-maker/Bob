@@ -2,13 +2,16 @@ package kubernetes
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"path"
 
 	api "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/client-go/util/exec"
 
+	"gitlab.com/gitlab-org/gitlab-runner/common"
 	"gitlab.com/gitlab-org/gitlab-runner/common/buildlogger"
 	"gitlab.com/gitlab-org/gitlab-runner/common/spec"
 	"gitlab.com/gitlab-org/gitlab-runner/helpers/featureflags"
@@ -473,6 +476,55 @@ func (s *executor) stepsVolumes() []api.Volume {
 	}
 
 	return volumes
+}
+
+// stepsWaitForServices is the Concrete-owned equivalent of
+// waitForServices. It probes the TCP health-check ports of user services
+// from inside the build container, where the bootstrapped helper binary
+// lives (Concrete pods have no helper container). It is intentionally a
+// self-contained fork of the legacy path so removing legacy later is a
+// deletion rather than conditional surgery.
+func (s *executor) stepsWaitForServices(ctx context.Context) error {
+	portArgs := ""
+	for _, name := range s.options.getSortedServiceNames() {
+		service := s.options.Services[name]
+		port := service.Variables.Get("HEALTHCHECK_TCP_PORT")
+		if port == "" {
+			continue
+		}
+		portArgs += fmt.Sprintf("--port '%s' ", port)
+	}
+	if portArgs == "" {
+		return nil
+	}
+
+	if err := s.ensureStepsPod(ctx); err != nil {
+		return err
+	}
+
+	command := s.stepsRunnerBinaryPath() + " health-check " + portArgs
+
+	podStatusCh := s.watchPodStatus(ctx, &podContainerStatusChecker{})
+
+	stdout, stderr := s.getExecutorIoWriters()
+	defer stdout.Close()
+	defer stderr.Close()
+
+	select {
+	case err := <-s.runInContainerWithExec(ctx, buildContainerName, s.BuildShell.DockerCommand, command, stdout, stderr):
+		s.BuildLogger.Debugln(fmt.Sprintf("Container helper exited with error: %v", err))
+		var exitError exec.CodeExitError
+		if err != nil && errors.As(err, &exitError) {
+			return &common.BuildError{Inner: err, ExitCode: common.NormalizeExitCode(exitError.ExitStatus())}
+		}
+	case err := <-podStatusCh:
+		s.BuildLogger.Println("Health check aborted due to error: ", err.Error())
+		return err
+	case <-ctx.Done():
+		return fmt.Errorf("health check aborted")
+	}
+
+	return nil
 }
 
 // stepsVolumeMounts returns the volume mounts shared by the bootstrap
