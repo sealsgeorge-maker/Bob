@@ -5,9 +5,12 @@ import (
 	"errors"
 	"fmt"
 	"strconv"
+	"time"
 
 	"github.com/docker/docker/api/types/container"
+	"github.com/docker/docker/api/types/filters"
 	network "github.com/docker/docker/api/types/network"
+	"github.com/sirupsen/logrus"
 
 	"gitlab.com/gitlab-org/gitlab-runner/common"
 	"gitlab.com/gitlab-org/gitlab-runner/executors/docker/internal/labels"
@@ -28,10 +31,11 @@ type Manager interface {
 }
 
 type manager struct {
-	logger  debugLogger
-	client  docker.Client
-	build   *common.Build
-	labeler labels.Labeler
+	logger   debugLogger
+	client   docker.Client
+	gcCancel context.CancelFunc
+	build    *common.Build
+	labeler  labels.Labeler
 
 	networkMode  container.NetworkMode
 	buildNetwork network.Inspect
@@ -39,11 +43,55 @@ type manager struct {
 }
 
 func NewManager(logger debugLogger, dockerClient docker.Client, build *common.Build, labeler labels.Labeler) Manager {
-	return &manager{
-		logger:  logger,
-		client:  dockerClient,
-		build:   build,
-		labeler: labeler,
+	gcCtx, gcCancel := context.WithCancel(context.Background())
+	m := &manager{
+		logger:   logger,
+		client:   dockerClient,
+		build:    build,
+		labeler:  labeler,
+		gcCancel: gcCancel,
+	}
+	go m.runNetworkGC(gcCtx, 2*time.Minute, 5*time.Minute)
+	return m
+}
+
+func (m *manager) runNetworkGC(ctx context.Context, gracePeriod time.Duration, interval time.Duration) {
+	ticker := time.NewTicker(interval)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			m.pruneOrphanedNetworks(ctx, gracePeriod)
+		}
+	}
+}
+
+func (m *manager) pruneOrphanedNetworks(ctx context.Context, gracePeriod time.Duration) {
+	networks, err := m.client.NetworkList(ctx, network.ListOptions{
+		Filters: filters.NewArgs(
+			filters.Arg("label", "com.gitlab.gitlab-runner.managed=true"),
+		),
+	})
+	if err != nil {
+		logrus.WithError(err).Warn("GC: failed to list managed networks")
+		return
+	}
+
+	for _, net := range networks {
+		createdAt, err := time.Parse(time.RFC3339, net.Labels["com.gitlab.gitlab-runner.created-at"])
+		if err != nil || time.Since(createdAt) < gracePeriod {
+			continue // skip networks within grace period
+		}
+		if len(net.Containers) > 0 {
+			continue // skip networks with active containers
+		}
+		if err := m.client.NetworkRemove(ctx, net.ID); err != nil {
+			logrus.WithField("network_id", net.ID).WithError(err).Warn("GC: failed to remove orphaned network")
+		} else {
+			logrus.WithField("network_id", net.ID).Info("GC: removed orphaned network")
+		}
 	}
 }
 
@@ -71,7 +119,10 @@ func (m *manager) Create(ctx context.Context, networkMode string, enableIPv6 boo
 		ctx,
 		networkName,
 		network.CreateOptions{
-			Labels:     m.labeler.Labels(map[string]string{}),
+			Labels: m.labeler.Labels(map[string]string{
+				"com.gitlab.gitlab-runner.managed":    "true",
+				"com.gitlab.gitlab-runner.created-at": time.Now().UTC().Format(time.RFC3339),
+			}),
 			EnableIPv6: &enableIPv6,
 			Options:    networkOptionsFromConfig(m.build.Runner.Docker),
 		},
@@ -124,6 +175,7 @@ func (m *manager) Cleanup(ctx context.Context) error {
 		return nil
 	}
 
+	m.gcCancel()
 	m.logger.Debugln("Removing network: ", m.buildNetwork.ID)
 
 	err := m.client.NetworkRemove(ctx, m.buildNetwork.ID)
