@@ -47,8 +47,10 @@ func newCustomHTTPClient(transport *http.Transport) *http.Client {
 	}
 }
 
-// configureTransport sets up socket handling, timeouts, the dialer, and TLS on
-// the transport used by the docker client.
+// configureTransport builds the transport for the docker client's
+// *http.Client (see newCustomHTTPClient). client.Opt operates on an
+// unexported config, so callers can't reach these settings through it;
+// we set sockets, timeouts, the dialer, and TLS on our own transport instead.
 func configureTransport(transport *http.Transport, c Credentials) error {
 	url, err := client.ParseHostURL(c.Host)
 	if err != nil {
