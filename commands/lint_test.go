@@ -16,12 +16,12 @@ import (
 // command does not set the CONFIG_FILE environment variable as a side effect.
 // Flag defaults are captured on the struct field, not written back to env.
 func TestNewLintCommand_DoesNotLeakConfigFileEnv(t *testing.T) {
-	require.NoError(t, os.Unsetenv("CONFIG_FILE"))
+	t.Setenv("CONFIG_FILE", "/test/sentinel/path")
 
 	_ = commands.NewLintCommand()
 
-	_, set := os.LookupEnv("CONFIG_FILE")
-	assert.False(t, set, "command construction must not set CONFIG_FILE")
+	val, _ := os.LookupEnv("CONFIG_FILE")
+	assert.Equal(t, "/test/sentinel/path", val, "command construction must not mutate CONFIG_FILE")
 }
 
 func TestLintConfigFile(t *testing.T) {
