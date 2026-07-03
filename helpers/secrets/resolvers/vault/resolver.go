@@ -6,6 +6,7 @@ import (
 	"gitlab.com/gitlab-org/gitlab-runner/common"
 	"gitlab.com/gitlab-org/gitlab-runner/common/spec"
 	"gitlab.com/gitlab-org/gitlab-runner/helpers/secrets"
+	"gitlab.com/gitlab-org/gitlab-runner/helpers/secrets/resolvers/internal/vaulterr"
 	"gitlab.com/gitlab-org/gitlab-runner/helpers/vault/service"
 )
 
@@ -45,12 +46,12 @@ func (v *resolver) Resolve() (string, error) {
 
 	s, err := newVaultService(url, namespace, secret)
 	if err != nil {
-		return "", err
+		return "", vaulterr.Classify(err)
 	}
 
 	data, err := s.GetField(secret, secret)
 	if err != nil {
-		return "", err
+		return "", vaulterr.Classify(err)
 	}
 
 	if data == nil {
