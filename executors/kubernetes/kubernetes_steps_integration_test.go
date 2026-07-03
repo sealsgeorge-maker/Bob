@@ -41,7 +41,7 @@ func TestKubernetesSteps_HappyPath_RunJobCompletes(t *testing.T) {
 		},
 	}
 
-	err := build.Run(&common.Config{}, &common.Trace{Writer: os.Stdout})
+	err := build.Run(t.Context(), &common.Config{}, &common.Trace{Writer: os.Stdout})
 	require.NoError(t, err,
 		"Concrete-mode K8s job must complete successfully end-to-end")
 }
@@ -81,7 +81,7 @@ func TestKubernetesSteps_ConcreteWithService_PortHealthCheckSucceeds(t *testing.
 		schema.Step{Name: &stepName, Script: stringPtr("exit 0")},
 	}
 
-	err := build.Run(&common.Config{}, &common.Trace{Writer: os.Stdout})
+	err := build.Run(t.Context(), &common.Config{}, &common.Trace{Writer: os.Stdout})
 	require.NoError(t, err,
 		"Concrete-mode job with a service must complete successfully")
 }
@@ -117,7 +117,7 @@ func TestKubernetesSteps_HelperImageTooOld_SurfacesUpgradeMessage(t *testing.T) 
 	var buf strings.Builder
 	trace := &common.Trace{Writer: &buf}
 
-	err := build.Run(&common.Config{}, trace)
+	err := build.Run(t.Context(), &common.Config{}, trace)
 	require.Error(t, err,
 		"job with too-old helper image must fail")
 
