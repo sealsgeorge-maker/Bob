@@ -211,7 +211,11 @@ func CheckTerminalContainerErrors(containerStatuses []v1.ContainerStatus) error 
 		case "CrashLoopBackOff":
 			msg := waiting.Message
 			if lastTerm := containerStatus.LastTerminationState.Terminated; lastTerm != nil && lastTerm.Message != "" {
-				msg = fmt.Sprintf("%s: %s", msg, lastTerm.Message)
+				if msg == "" {
+					msg = lastTerm.Message
+				} else {
+					msg = fmt.Sprintf("%s: %s", msg, lastTerm.Message)
+				}
 			}
 			return &common.BuildError{
 				Inner:         fmt.Errorf("container %q is in CrashLoopBackOff: %s", containerStatus.Name, msg),

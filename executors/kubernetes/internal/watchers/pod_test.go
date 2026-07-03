@@ -85,12 +85,12 @@ func TestPodWatcher(t *testing.T) {
 		"crash loop backoff": {
 			pod:                   withContainerWaiting(defaultPod(), "back-off 10s", "CrashLoopBackOff"),
 			expectedErrMsg:        `container "some-container" is in CrashLoopBackOff: back-off 10s`,
-			expectedFailureReason: common.ImagePullFailure,
+			expectedFailureReason: common.ConfigurationError,
 		},
 		"crash loop backoff with last termination": {
 			pod:                   withContainerWaitingAndLastTermination(defaultPod(), "some-container", "back-off 10s", "CrashLoopBackOff", "exec format error"),
 			expectedErrMsg:        `container "some-container" is in CrashLoopBackOff: back-off 10s: exec format error`,
-			expectedFailureReason: common.ImagePullFailure,
+			expectedFailureReason: common.ConfigurationError,
 		},
 		"healthy pod": {
 			pod: defaultPod(),

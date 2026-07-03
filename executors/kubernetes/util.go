@@ -292,6 +292,9 @@ func waitForPodRunning(
 			return api.PodUnknown, ctx.Err()
 		}
 	}
+	if lastPhase == "" {
+		lastPhase = api.PodUnknown
+	}
 	return api.PodUnknown, fmt.Errorf("timed out waiting for pod to start (last phase: %s)", lastPhase)
 }
 
