@@ -218,14 +218,14 @@ hard error.
 
 For most local development, use unit tests or a local cluster
 (`kind`, `minikube`, Rancher Desktop) with appropriate RBAC setup.
-For full parity with the dedicated CI cluster, access to the GKE
-cluster, matching RBAC permissions, and CI environment variables are
+For full parity with the dedicated CI/CD cluster, access to the GKE
+cluster, matching RBAC permissions, and CI/CD environment variables are
 required.
 
 ### Selecting a matrix mode
 
 `TestRunIntegrationTestsWithFeatureFlag` is the same test suite that
-runs once per matrix CI job, parameterized by two env vars. To
+runs once per matrix CI/CD job, parameterized by two environment variables. To
 reproduce a specific mode locally:
 
 ```shell
@@ -242,7 +242,7 @@ or `false`) to reproduce the `integration kubernetes exec legacy` or
 
 ### Overriding the helper image
 
-By default, the fixture pins the helper image (via
+By default, the fixture pins the helper image (through
 `withDevHelperImage` in `getTestBuild`) to the one built by the
 `(development|bleeding|stable) docker images` jobs of the current
 pipeline. Locally, when `CI_PROJECT_DIR` is unset, the fixture falls
@@ -259,7 +259,7 @@ This override takes precedence over both the artifact lookup and the
 compiled-in default. It enables an iterative loop for helper-side
 changes: build the helper image locally, push it to any registry the
 test cluster can pull from, and point `CI_RUNNER_TEST_HELPER_IMAGE`
-at that pushed tag. No CI pipeline required.
+at that pushed tag. No CI/CD pipeline required.
 
 Required for `FF_CONCRETE` runs when the default helper image lacks
 the `steps` subcommand.
