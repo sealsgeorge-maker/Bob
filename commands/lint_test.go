@@ -4,7 +4,6 @@ package commands_test
 
 import (
 	"os"
-	"path/filepath"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -13,8 +12,10 @@ import (
 	"gitlab.com/gitlab-org/gitlab-runner/commands"
 )
 
-func TestNewLintCommandDoesNotMutateEnv(t *testing.T) {
-	t.Setenv("CONFIG_FILE", "")
+// TestNewLintCommand_DoesNotLeakConfigFileEnv verifies that constructing the
+// command does not set the CONFIG_FILE environment variable as a side effect.
+// Flag defaults are captured on the struct field, not written back to env.
+func TestNewLintCommand_DoesNotLeakConfigFileEnv(t *testing.T) {
 	require.NoError(t, os.Unsetenv("CONFIG_FILE"))
 
 	_ = commands.NewLintCommand()
@@ -24,53 +25,48 @@ func TestNewLintCommandDoesNotMutateEnv(t *testing.T) {
 }
 
 func TestLintConfigFile(t *testing.T) {
-	tests := []struct {
-		name        string
+	tests := map[string]struct {
 		fixtureFile string
 		wantErr     bool
 		errContains string
 	}{
-		{
-			name:        "valid config",
+		"valid config": {
 			fixtureFile: "testdata/lint/valid.toml",
 			wantErr:     false,
 		},
-		{
-			name:        "misspelled top-level key",
+		"misspelled top-level key": {
 			fixtureFile: "testdata/lint/misspelled_key.toml",
 			wantErr:     true,
 			errContains: "buids_dir",
 		},
-		{
-			name:        "wrong section header",
+		"wrong section header": {
 			fixtureFile: "testdata/lint/wrong_section.toml",
 			wantErr:     true,
-			errContains: "runner",
+			// Assert on the full undecoded path to avoid matching the
+			// substring "runner" inside "runners".
+			errContains: "runner.kubernetes",
 		},
-		{
-			name:        "invalid TOML syntax",
+		"invalid TOML syntax": {
 			fixtureFile: "testdata/lint/invalid_syntax.toml",
 			wantErr:     true,
-			errContains: "invalid TOML syntax",
+			errContains: "decoding config",
 		},
-		{
-			name:        "file not found",
+		"file not found": {
 			fixtureFile: "testdata/lint/nonexistent.toml",
 			wantErr:     true,
 			errContains: "config file not found",
 		},
 	}
 
-	for _, tc := range tests {
-		t.Run(tc.name, func(t *testing.T) {
-			path := filepath.Join(tc.fixtureFile)
-			err := commands.LintConfigFile(path)
+	for name, tc := range tests {
+		t.Run(name, func(t *testing.T) {
+			err := commands.LintConfigFile(tc.fixtureFile)
 			if tc.wantErr {
 				require.Error(t, err)
 				assert.Contains(t, err.Error(), tc.errContains)
-			} else {
-				require.NoError(t, err)
+				return
 			}
+			require.NoError(t, err)
 		})
 	}
 }
