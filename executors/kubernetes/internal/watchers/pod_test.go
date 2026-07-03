@@ -92,7 +92,6 @@ func TestPodWatcher(t *testing.T) {
 			expectedErrMsg:        `container "some-container" is in CrashLoopBackOff: back-off 10s: exec format error`,
 			expectedFailureReason: common.ImagePullFailure,
 		},
-		},
 		"healthy pod": {
 			pod: defaultPod(),
 		},
