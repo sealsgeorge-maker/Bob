@@ -215,7 +215,7 @@ func CheckTerminalContainerErrors(containerStatuses []v1.ContainerStatus) error 
 			}
 			return &common.BuildError{
 				Inner:         fmt.Errorf("container %q is in CrashLoopBackOff: %s", containerStatus.Name, msg),
-				FailureReason: common.ImagePullFailure,
+				FailureReason: common.ConfigurationError,
 			}
 		}
 	}
