@@ -543,19 +543,7 @@ clear-docker-cache help
 - `cron`を使用して`clear-docker-cache`を定期的に実行します（たとえば週に1回）。
 - ディスクスペースを回収する際に、パフォーマンスのためにキャッシュに最近のコンテナをいくつか保持します。
 
-`CONTAINER_FILTER_FLAGS`、`IMAGE_FILTER_FLAGS`、`VOLUME_FILTER_FLAGS`
-環境変数は、各リソースタイプに対してどのオブジェクトを削除するかを制御します。
-値はカンマ区切りで、複数の `--filter` フラグに変換されます。例：
-
-```shell
-CONTAINER_FILTER_FLAGS="label=com.gitlab.gitlab-runner.managed=true"
-IMAGE_FILTER_FLAGS="label=keep,label!=provider=Acme"
-VOLUME_FILTER_FLAGS="label=com.gitlab.gitlab-runner.managed=true"
-```
-
-`FILTER_FLAG` は後方互換性のためにサポートされています。設定されている場合、
-`CONTAINER_FILTER_FLAGS` が設定されていないときのデフォルトとして使用されます。
-使用例については、[Docker image prune](https://docs.docker.com/reference/cli/docker/image/prune/#filter) ドキュメントを参照してください。
+どのオブジェクトが削除されるかは`FILTER_FLAG`環境変数によって制御されます。その使用例については、[Docker imageプルーニング](https://docs.docker.com/reference/cli/docker/image/prune/#filter)のドキュメントを参照してください。
 
 ## Dockerビルドイメージをクリアする {#clear-docker-build-images}
 
