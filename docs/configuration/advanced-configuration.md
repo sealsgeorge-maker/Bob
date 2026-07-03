@@ -671,6 +671,12 @@ For equivalent control over the executor preparation stage, see also [`prepare_t
 
 ### The `[runners.experimental.boot_verify]` section
 
+{{< details >}}
+
+- Status: Experiment
+
+{{< /details >}}
+
 > [!warning]
 > This feature is an [experiment](https://docs.gitlab.com/policy/development_stages_support/#experiment).
 > The configuration format, the `/health/ready` endpoint, and the feature itself
@@ -678,7 +684,7 @@ For equivalent control over the executor preparation stage, see also [`prepare_t
 
 The `boot_verify` section runs a synthetic job through the runner at process
 startup, before the runner reports `/health/ready`. If the job fails, the runner
-exits non-zero so the orchestrator restarts it. This catches a runner that can
+exits non-zero so the orchestrator restarts it. This behavior catches a runner that can
 authenticate but cannot provision or dispatch work, which the default liveness
 and readiness probes miss. The check runs once per process start and is not
 re-run on config reload.
