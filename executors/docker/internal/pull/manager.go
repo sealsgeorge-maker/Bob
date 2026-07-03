@@ -7,8 +7,11 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/containerd/platforms"
 	cli "github.com/docker/cli/cli/config/types"
-	"github.com/docker/docker/api/types/image"
+	"github.com/moby/moby/api/types/image"
+	"github.com/moby/moby/client"
+	ocispec "github.com/opencontainers/image-spec/specs-go/v1"
 
 	"gitlab.com/gitlab-org/gitlab-runner/common"
 	"gitlab.com/gitlab-org/gitlab-runner/common/spec"
@@ -227,8 +230,13 @@ func (m *manager) pullDockerImage(imageName string, options spec.ImageDockerOpti
 		ref += ":latest"
 	}
 
-	opts := image.PullOptions{
-		Platform: options.Platform,
+	opts := client.ImagePullOptions{}
+	if options.Platform != "" {
+		platform, err := platforms.Parse(options.Platform)
+		if err != nil {
+			return nil, &common.BuildError{Inner: err, FailureReason: common.ConfigurationError}
+		}
+		opts.Platforms = []ocispec.Platform{platform}
 	}
 
 	var err error
