@@ -29,18 +29,24 @@ ENGINE_CLIENT_VERSION="${ENGINE_CLIENT_VERSION%%-*}"
 REQUIRED_DOCKER_API_VERSION=1.25
 
 # Per-type filter flags for granular control (comma-separated values).
-# Default: only filter managed containers; prune all unused images and volumes.
+# Default: only filter managed containers and volumes; prune all unused images.
 # Backward compatibility: FILTER_FLAG sets CONTAINER_FILTER_FLAGS as a fallback.
 CONTAINER_FILTER_FLAGS="${CONTAINER_FILTER_FLAGS:-${FILTER_FLAG:-label=com.gitlab.gitlab-runner.managed=true}}"
 IMAGE_FILTER_FLAGS="${IMAGE_FILTER_FLAGS:-}"
-VOLUME_FILTER_FLAGS="${VOLUME_FILTER_FLAGS:-}"
+VOLUME_FILTER_FLAGS="${VOLUME_FILTER_FLAGS:-label=com.gitlab.gitlab-runner.managed=true}"
 
-# Convert comma-separated filter flags to multiple --filter arguments
-format_filters() {
+# Build filter flag arrays from comma-separated values.
+# Using mapfile avoids IFS word-splitting issues at call sites.
+build_filters() {
   local flags="$1"
-  [ -z "$flags" ] && return
-  echo "--filter=${flags//,/ --filter=}"
+  [ -z "$flags" ] && return 0
+  local IFS=,
+  printf -- '--filter=%s\n' $flags
 }
+
+mapfile -t CONTAINER_FILTERS < <(build_filters "$CONTAINER_FILTER_FLAGS")
+mapfile -t IMAGE_FILTERS < <(build_filters "$IMAGE_FILTER_FLAGS")
+mapfile -t VOLUME_FILTERS < <(build_filters "$VOLUME_FILTER_FLAGS")
 
 usage() {
   echo -e "\nUsage: $0 prune-volumes|prune|space|help\n"
@@ -73,18 +79,20 @@ case "$COMMAND" in
         CONTAINERS=$("$CONTAINER_ENGINE" ps -a -q \
                     --filter=status=exited \
                     --filter=status=dead \
-                    $(format_filters "$CONTAINER_FILTER_FLAGS"))
+                    "${CONTAINER_FILTERS[@]}")
 
         if [ -n "${CONTAINERS}" ]; then
           "$CONTAINER_ENGINE" rm "${CONTAINERS}"
         fi
       else
-        "$CONTAINER_ENGINE" container prune -f $(format_filters "$CONTAINER_FILTER_FLAGS")
-        "$CONTAINER_ENGINE" image prune -af $(format_filters "$IMAGE_FILTER_FLAGS")
+        "$CONTAINER_ENGINE" container prune -f "${CONTAINER_FILTERS[@]}"
+        "$CONTAINER_ENGINE" image prune -af "${IMAGE_FILTERS[@]}"
+        "$CONTAINER_ENGINE" network prune -f
       fi
     elif [ "$CONTAINER_ENGINE" = "podman" ]; then
-      "$CONTAINER_ENGINE" container prune -f $(format_filters "$CONTAINER_FILTER_FLAGS")
-      "$CONTAINER_ENGINE" image prune -af $(format_filters "$IMAGE_FILTER_FLAGS")
+      "$CONTAINER_ENGINE" container prune -f "${CONTAINER_FILTERS[@]}"
+      "$CONTAINER_ENGINE" image prune -af "${IMAGE_FILTERS[@]}"
+      "$CONTAINER_ENGINE" network prune -f
     else
       echo -e "ERROR: unsupported container engine: ${CONTAINER_ENGINE}"
       exit 1
@@ -118,7 +126,7 @@ case "$COMMAND" in
         CONTAINERS=$("$CONTAINER_ENGINE" ps -a -q \
                     --filter=status=exited \
                     --filter=status=dead \
-                    $(format_filters "$CONTAINER_FILTER_FLAGS"))
+                    "${CONTAINER_FILTERS[@]}")
 
         if [ -n "${CONTAINERS}" ]; then
           "$CONTAINER_ENGINE" rm -v "${CONTAINERS}"
@@ -127,24 +135,27 @@ case "$COMMAND" in
         exit 0
       elif awk "BEGIN {exit !(\"$ENGINE_CLIENT_VERSION\" < \"23.0.0\")}"; then
         # Prior to 23.0, docker volume prune didn't support --all
-        "$CONTAINER_ENGINE" container prune -f $(format_filters "$CONTAINER_FILTER_FLAGS")
-        "$CONTAINER_ENGINE" image prune -af $(format_filters "$IMAGE_FILTER_FLAGS")
-        "$CONTAINER_ENGINE" volume prune -f $(format_filters "$VOLUME_FILTER_FLAGS")
+        "$CONTAINER_ENGINE" container prune -f "${CONTAINER_FILTERS[@]}"
+        "$CONTAINER_ENGINE" image prune -af "${IMAGE_FILTERS[@]}"
+        "$CONTAINER_ENGINE" volume prune -f "${VOLUME_FILTERS[@]}"
+        "$CONTAINER_ENGINE" network prune -f
       else
-        "$CONTAINER_ENGINE" container prune -f $(format_filters "$CONTAINER_FILTER_FLAGS")
-        "$CONTAINER_ENGINE" image prune -af $(format_filters "$IMAGE_FILTER_FLAGS")
-        "$CONTAINER_ENGINE" volume prune -af $(format_filters "$VOLUME_FILTER_FLAGS")
+        "$CONTAINER_ENGINE" container prune -f "${CONTAINER_FILTERS[@]}"
+        "$CONTAINER_ENGINE" image prune -af "${IMAGE_FILTERS[@]}"
+        "$CONTAINER_ENGINE" volume prune -af "${VOLUME_FILTERS[@]}"
+        "$CONTAINER_ENGINE" network prune -f
       fi
     elif [ "$CONTAINER_ENGINE" = "podman" ]; then
-      "$CONTAINER_ENGINE" container prune -f $(format_filters "$CONTAINER_FILTER_FLAGS")
-      "$CONTAINER_ENGINE" image prune -af $(format_filters "$IMAGE_FILTER_FLAGS")
+      "$CONTAINER_ENGINE" container prune -f "${CONTAINER_FILTERS[@]}"
+      "$CONTAINER_ENGINE" image prune -af "${IMAGE_FILTERS[@]}"
       # Released podman (through 5.8) has no -a/--all on `volume prune`; it
       # already removes all unused volumes, so -f is the complete equivalent of
       # docker's --all (docker only grew `volume prune --all` in 23.0).
       # TODO: podman's unreleased docker-matching change adds --all and makes
       # the default anonymous-only. Once that ships, add --all here so named
       # volumes are also pruned. https://gitlab.com/gitlab-org/gitlab-runner/-/issues/36934
-      "$CONTAINER_ENGINE" volume prune -f $(format_filters "$VOLUME_FILTER_FLAGS")
+      "$CONTAINER_ENGINE" volume prune -f "${VOLUME_FILTERS[@]}"
+      "$CONTAINER_ENGINE" network prune -f
     else
       echo -e "ERROR: unsupported container engine: ${CONTAINER_ENGINE}"
       exit 1

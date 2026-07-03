@@ -643,6 +643,9 @@ used as the default for `CONTAINER_FILTER_FLAGS` if that variable is not set.
 For example usage, see the
 [Docker image prune](https://docs.docker.com/reference/cli/docker/image/prune/#filter) documentation.
 
+Filter values that contain a literal comma cannot be expressed because the
+comma is used as the separator.
+
 ## Clear Docker build images
 
 The [`clear-docker-cache`](https://gitlab.com/gitlab-org/gitlab-runner/blob/main/packaging/root/usr/share/gitlab-runner/clear-docker-cache) script does not remove Docker images because they are not tagged by the GitLab Runner.
