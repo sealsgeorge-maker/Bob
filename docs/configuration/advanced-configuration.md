@@ -677,11 +677,6 @@ For equivalent control over the executor preparation stage, see also [`prepare_t
 
 {{< /details >}}
 
-> [!warning]
-> This feature is an [experiment](https://docs.gitlab.com/policy/development_stages_support/#experiment).
-> The configuration format, the `/health/ready` endpoint, and the feature itself
-> may change or be removed in any release, without notice or a deprecation period.
-
 The `boot_verify` section runs a synthetic job through the runner at process
 startup, before the runner reports `/health/ready`. If the job fails, the runner
 exits non-zero so the orchestrator restarts it. This behavior catches a runner that can
