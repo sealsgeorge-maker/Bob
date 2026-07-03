@@ -541,7 +541,21 @@ Pour gérer efficacement le stockage du cache, vous devez :
 - Exécuter `clear-docker-cache` avec `cron` régulièrement (par exemple, une fois par semaine).
 - Conserver quelques conteneurs récents dans le cache pour les performances tout en récupérant de l'espace disque.
 
-La variable d'environnement `FILTER_FLAG` contrôle les objets qui sont élagués. Pour des exemples d'utilisation, consultez la documentation [Docker image prune](https://docs.docker.com/reference/cli/docker/image/prune/#filter).
+Les variables d'environnement `CONTAINER_FILTER_FLAGS`, `IMAGE_FILTER_FLAGS`, et
+`VOLUME_FILTER_FLAGS` contrôlent les objets élagués pour chaque type de ressource.
+Les valeurs sont séparées par des virgules et converties en plusieurs indicateurs `--filter`.
+Exemple :
+
+```shell
+CONTAINER_FILTER_FLAGS="label=com.gitlab.gitlab-runner.managed=true"
+IMAGE_FILTER_FLAGS="label=keep,label!=provider=Acme"
+VOLUME_FILTER_FLAGS="label=com.gitlab.gitlab-runner.managed=true"
+```
+
+`FILTER_FLAG` est également pris en charge pour la rétrocompatibilité. Lorsqu'elle est définie,
+elle est utilisée comme valeur par défaut pour `CONTAINER_FILTER_FLAGS` si cette variable n'est pas définie.
+Pour des exemples d'utilisation, consultez la documentation
+[Docker image prune](https://docs.docker.com/reference/cli/docker/image/prune/#filter).
 
 ## Vider les images de build Docker {#clear-docker-build-images}
 
