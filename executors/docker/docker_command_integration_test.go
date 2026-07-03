@@ -1554,7 +1554,7 @@ func TestDockerCommandWithHelperImageConfig(t *testing.T) {
 	assert.Contains(
 		t,
 		out,
-		"Using docker image sha256:be0a1939d88dbce6f18b0885662080a6aabc49d7e5e51c6021f36ce327614b13 for "+
+		"Using docker image sha256:24432bb8b93507e7bc4b87327c24317029f1ea0315abf1bc7f71148f2555d681 for "+
 			"gitlab/gitlab-runner-helper:x86_64-v16.9.1 with digest "+
 			"gitlab/gitlab-runner-helper@sha256:24432bb8b93507e7bc4b87327c24317029f1ea0315abf1bc7f71148f2555d681 ...",
 	)
@@ -2873,7 +2873,14 @@ func TestDockerCommandWithPlatform(t *testing.T) {
 	for img, arch := range images {
 		info, _, err := client.ImageInspectWithRaw(context.Background(), img)
 		require.NoError(t, err)
-		assert.Equal(t, arch, info.Architecture)
+		// Docker 29+ with the containerd image store may return an empty
+		// Architecture field in the top-level inspect response and instead
+		// populate it via the OCI Descriptor's Platform field.
+		gotArch := info.Architecture
+		if gotArch == "" && info.Descriptor != nil && info.Descriptor.Platform != nil {
+			gotArch = info.Descriptor.Platform.Architecture
+		}
+		assert.Equal(t, arch, gotArch)
 	}
 }
 
