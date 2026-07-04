@@ -9542,3 +9542,45 @@ func TestExecutor_logNewPodEvents(t *testing.T) {
 		assert.Equal(t, eventLastOccurredTimestamp(later), executor.podEventState.lastFetched)
 	})
 }
+
+func TestStageCancellationScript(t *testing.T) {
+	successfulResponse, err := common.GetRemoteSuccessfulMultistepBuild()
+	require.NoError(t, err)
+
+	tests := map[string]struct {
+		shell              string
+		gracePeriod        *int64
+		expectedScriptPart string
+	}{
+		"pwsh shell": {
+			shell:              "pwsh",
+			expectedScriptPart: "Stop-Process",
+		},
+		"powershell shell": {
+			shell:              "powershell",
+			expectedScriptPart: "Stop-Process",
+		},
+		"bash shell with default grace period": {
+			shell:              "bash",
+			expectedScriptPart: "while [ $i -lt 30 ]",
+		},
+		"bash shell with custom grace period": {
+			shell:              "bash",
+			gracePeriod:        new(int64),
+			expectedScriptPart: "while [ $i -lt 45 ]",
+		},
+	}
+
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			s := setupExecutor(tt.shell, successfulResponse)
+			if tt.gracePeriod != nil {
+				*tt.gracePeriod = 45
+				s.Config.Kubernetes.PodTerminationGracePeriodSeconds = tt.gracePeriod
+			}
+
+			script := s.stageCancellationScript("build")
+			assert.Contains(t, script, tt.expectedScriptPart)
+		})
+	}
+}

@@ -369,6 +369,20 @@ func TestBuild_Steps(t *testing.T) {
 		assert.Equal(t, []string{"release-cli create --name v1.0.0"}, releaseStep.Script)
 	})
 
+	t.Run("unset step.When defaults to on_success", func(t *testing.T) {
+		job := baseJob()
+		job.Steps = []spec.Step{
+			{Name: "build", Script: []string{"make build"}}, // When is omitted/empty
+		}
+
+		config := buildConfig(t, job, newTestVars(t, nil))
+
+		require.Len(t, config.Steps, 1)
+		assert.Equal(t, "build", config.Steps[0].Step)
+		assert.True(t, config.Steps[0].OnSuccess, "should default OnSuccess to true")
+		assert.False(t, config.Steps[0].OnFailure, "should default OnFailure to false")
+	})
+
 	t.Run("debug and sections", func(t *testing.T) {
 		job := baseJob()
 		job.Steps = []spec.Step{
