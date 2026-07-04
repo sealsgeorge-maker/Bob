@@ -20,7 +20,8 @@ title: Install GitLab Runner on FreeBSD
 
 ## Supported Versions
 
-GitLab Runner is available for [current Production and Legacy versions of FreeBSD](https://www.freebsd.org/releases/).
+GitLab Runner supports [current Production and Legacy versions of FreeBSD](https://www.freebsd.org/releases/).
+End-of-life FreeBSD versions are not supported.
 
 ## Installing GitLab Runner
 
