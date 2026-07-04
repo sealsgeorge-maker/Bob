@@ -51,15 +51,15 @@ func TestDockerForNamedImage(t *testing.T) {
 		Return(os.ErrNotExist).
 		Once()
 
-	image, err := m.pullDockerImage("test", dockerOptions, nil)
+	image, err := m.pullDockerImage("test", dockerOptions, nil, nil)
 	assert.Error(t, err)
 	assert.Nil(t, image)
 
-	image, err = m.pullDockerImage("tagged:tag", dockerOptions, nil)
+	image, err = m.pullDockerImage("tagged:tag", dockerOptions, nil, nil)
 	assert.Error(t, err)
 	assert.Nil(t, image)
 
-	image, err = m.pullDockerImage(validSHA, dockerOptions, nil)
+	image, err = m.pullDockerImage(validSHA, dockerOptions, nil, nil)
 	assert.Error(t, err)
 	assert.Nil(t, image)
 }
@@ -86,7 +86,7 @@ func TestDockerForImagePullFailures(t *testing.T) {
 			},
 			assert: func(t *testing.T, m *manager, imageName string) {
 				var buildError *common.BuildError
-				image, err := m.pullDockerImage(imageName, dockerOptions, nil)
+				image, err := m.pullDockerImage(imageName, dockerOptions, nil, nil)
 				assert.Nil(t, image)
 				assert.Error(t, err)
 				require.ErrorAs(t, err, &buildError)
@@ -102,7 +102,7 @@ func TestDockerForImagePullFailures(t *testing.T) {
 			},
 			assert: func(t *testing.T, m *manager, imageName string) {
 				var buildError *common.BuildError
-				image, err := m.pullDockerImage(imageName, dockerOptions, nil)
+				image, err := m.pullDockerImage(imageName, dockerOptions, nil, nil)
 				assert.Nil(t, image)
 				assert.Error(t, err)
 				require.ErrorAs(t, err, &buildError)
@@ -118,7 +118,7 @@ func TestDockerForImagePullFailures(t *testing.T) {
 			},
 			assert: func(t *testing.T, m *manager, imageName string) {
 				var buildError *common.BuildError
-				image, err := m.pullDockerImage(imageName, dockerOptions, nil)
+				image, err := m.pullDockerImage(imageName, dockerOptions, nil, nil)
 				assert.Nil(t, image)
 				assert.Error(t, err)
 				require.ErrorAs(t, err, &buildError)
@@ -135,7 +135,7 @@ func TestDockerForImagePullFailures(t *testing.T) {
 			},
 			assert: func(t *testing.T, m *manager, imageName string) {
 				var buildError *common.BuildError
-				image, err := m.pullDockerImage(imageName, dockerOptions, nil)
+				image, err := m.pullDockerImage(imageName, dockerOptions, nil, nil)
 				assert.Nil(t, image)
 				assert.Error(t, err)
 				require.ErrorAs(t, err, &buildError)
@@ -153,7 +153,7 @@ func TestDockerForImagePullFailures(t *testing.T) {
 			},
 			assert: func(t *testing.T, m *manager, imageName string) {
 				var buildError *common.BuildError
-				image, err := m.pullDockerImage(imageName, dockerOptions, nil)
+				image, err := m.pullDockerImage(imageName, dockerOptions, nil, nil)
 				assert.Nil(t, image)
 				assert.Error(t, err)
 				require.ErrorAs(t, err, &buildError)
@@ -169,7 +169,7 @@ func TestDockerForImagePullFailures(t *testing.T) {
 			},
 			assert: func(t *testing.T, m *manager, imageName string) {
 				var buildError *common.BuildError
-				image, err := m.pullDockerImage(imageName, dockerOptions, nil)
+				image, err := m.pullDockerImage(imageName, dockerOptions, nil, nil)
 				assert.Nil(t, image)
 				assert.Error(t, err)
 				require.ErrorAs(t, err, &buildError)
@@ -185,7 +185,7 @@ func TestDockerForImagePullFailures(t *testing.T) {
 			},
 			assert: func(t *testing.T, m *manager, imageName string) {
 				var buildError *common.BuildError
-				image, err := m.pullDockerImage(imageName, dockerOptions, nil)
+				image, err := m.pullDockerImage(imageName, dockerOptions, nil, nil)
 				assert.Nil(t, image)
 				assert.Error(t, err)
 				require.ErrorAs(t, err, &buildError)
@@ -216,7 +216,7 @@ func TestDockerForExistingImage(t *testing.T) {
 		Return(image.InspectResponse{ID: "image-id"}, nil, nil).
 		Once()
 
-	image, err := m.pullDockerImage("existing", dockerOptions, nil)
+	image, err := m.pullDockerImage("existing", dockerOptions, nil, nil)
 	assert.NoError(t, err)
 	assert.NotNil(t, image)
 }
@@ -251,7 +251,7 @@ func TestDockerInspectAfterPullFailure(t *testing.T) {
 				Return(image.InspectResponse{}, nil, tc.inspectErr).
 				Once()
 
-			img, err := m.pullDockerImage("post-pull-inspect", dockerOptions, nil)
+			img, err := m.pullDockerImage("post-pull-inspect", dockerOptions, nil, nil)
 			assert.Nil(t, img)
 			assert.Error(t, err)
 
@@ -310,7 +310,7 @@ func TestDockerPullContextCancellation(t *testing.T) {
 				Return(context.Canceled).
 				Once()
 
-			img, err := m.pullDockerImage("canceled-pull", dockerOptions, nil)
+			img, err := m.pullDockerImage("canceled-pull", dockerOptions, nil, nil)
 			assert.Nil(t, img)
 			assert.Error(t, err)
 
@@ -331,7 +331,7 @@ func TestDockerPullContextCancellation(t *testing.T) {
 				Return(image.InspectResponse{}, nil, context.Canceled).
 				Once()
 
-			img, err := m.pullDockerImage("canceled-inspect", dockerOptions, nil)
+			img, err := m.pullDockerImage("canceled-inspect", dockerOptions, nil, nil)
 			assert.Nil(t, img)
 			assert.Error(t, err)
 
@@ -953,6 +953,9 @@ func TestDockerGetImagePlatformSuccess(t *testing.T) {
 	dockerOptions := spec.ImageDockerOptions{}
 	dockerOptions.Platform = "arm64/v8"
 
+	platform, err := parsePlatform(dockerOptions.Platform)
+	require.NoError(t, err)
+
 	m := newDefaultTestManager(t, c, dockerConfig)
 
 	c.On("ImagePullBlocking", m.context, "test:latest", mock.AnythingOfType("client.ImagePullOptions")).
@@ -963,7 +966,7 @@ func TestDockerGetImagePlatformSuccess(t *testing.T) {
 		Return(image.InspectResponse{Architecture: "arm64/v8"}, nil, nil).
 		Once()
 
-	image, err := m.pullDockerImage("test", dockerOptions, nil)
+	image, err := m.pullDockerImage("test", dockerOptions, nil, platform)
 	assert.NoError(t, err)
 	assert.NotNil(t, image)
 	assert.Equal(t, "arm64/v8", image.Architecture)
