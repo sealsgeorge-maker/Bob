@@ -2772,7 +2772,6 @@ func TestWrapSecretResolvingError(t *testing.T) {
 	tests := map[string]struct {
 		err                   error
 		expectedFailureReason spec.JobFailureReason
-		expectPassThrough     bool
 	}{
 		"configuration error becomes ConfigurationError build error": {
 			err:                   fmt.Errorf("resolving secrets: %w", helpers_secrets.NewResolvingConfigurationError(assert.AnError)),
@@ -2786,20 +2785,15 @@ func TestWrapSecretResolvingError(t *testing.T) {
 			err:                   &BuildError{FailureReason: JobCanceled, Inner: assert.AnError},
 			expectedFailureReason: JobCanceled,
 		},
-		"unclassified error passes through unmodified": {
-			err:               assert.AnError,
-			expectPassThrough: true,
+		"unclassified error becomes RunnerSystemFailure build error": {
+			err:                   assert.AnError,
+			expectedFailureReason: RunnerSystemFailure,
 		},
 	}
 
 	for tn, tt := range tests {
 		t.Run(tn, func(t *testing.T) {
 			result := wrapSecretResolvingError(tt.err)
-
-			if tt.expectPassThrough {
-				assert.Equal(t, tt.err, result)
-				return
-			}
 
 			var buildErr *BuildError
 			require.ErrorAs(t, result, &buildErr)
