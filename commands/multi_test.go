@@ -24,6 +24,7 @@ import (
 	"gitlab.com/gitlab-org/gitlab-runner/common"
 	"gitlab.com/gitlab-org/gitlab-runner/common/spec"
 	"gitlab.com/gitlab-org/gitlab-runner/executors"
+	"gitlab.com/gitlab-org/gitlab-runner/helpers/featureflags"
 	helper_test "gitlab.com/gitlab-org/gitlab-runner/helpers/test"
 	"gitlab.com/gitlab-org/gitlab-runner/helpers/usage_log"
 	"gitlab.com/gitlab-org/gitlab-runner/log/test"
@@ -1437,17 +1438,23 @@ func TestRequestBottleneckWarning(t *testing.T) {
 						RequestConcurrency: 1,
 						Limit:              10,
 						RunnerCredentials:  common.RunnerCredentials{Token: "runner1"},
+						RunnerSettings: common.RunnerSettings{
+							FeatureFlags: map[string]bool{featureflags.UseAdaptiveRequestConcurrency: false},
+						},
 					},
 					{
 						RequestConcurrency: 1,
 						Limit:              8,
 						RunnerCredentials:  common.RunnerCredentials{Token: "runner2"},
+						RunnerSettings: common.RunnerSettings{
+							FeatureFlags: map[string]bool{featureflags.UseAdaptiveRequestConcurrency: false},
+						},
 					},
 				},
 			},
 			expectWarning:    true,
 			expectedWarnings: []string{"Request bottleneck"},
-			description:      "Should warn about request bottleneck",
+			description:      "Should warn about request bottleneck when adaptive concurrency is disabled",
 		},
 		{
 			name: "build_limit_saturation",
@@ -1458,17 +1465,23 @@ func TestRequestBottleneckWarning(t *testing.T) {
 						Limit:              2,
 						RequestConcurrency: 1,
 						RunnerCredentials:  common.RunnerCredentials{Token: "runner1"},
+						RunnerSettings: common.RunnerSettings{
+							FeatureFlags: map[string]bool{featureflags.UseAdaptiveRequestConcurrency: false},
+						},
 					},
 					{
 						Limit:              1,
 						RequestConcurrency: 1,
 						RunnerCredentials:  common.RunnerCredentials{Token: "runner2"},
+						RunnerSettings: common.RunnerSettings{
+							FeatureFlags: map[string]bool{featureflags.UseAdaptiveRequestConcurrency: false},
+						},
 					},
 				},
 			},
 			expectWarning:    true,
 			expectedWarnings: []string{"Build limit bottleneck"},
-			description:      "Should warn about build limit saturation",
+			description:      "Should warn about build limit saturation when adaptive concurrency is disabled",
 		},
 		{
 			name: "multiple_scenarios",
@@ -1479,22 +1492,92 @@ func TestRequestBottleneckWarning(t *testing.T) {
 						RequestConcurrency: 1,
 						Limit:              2,
 						RunnerCredentials:  common.RunnerCredentials{Token: "runner1"},
+						RunnerSettings: common.RunnerSettings{
+							FeatureFlags: map[string]bool{featureflags.UseAdaptiveRequestConcurrency: false},
+						},
 					},
 					{
 						RequestConcurrency: 1,
 						Limit:              1,
 						RunnerCredentials:  common.RunnerCredentials{Token: "runner2"},
+						RunnerSettings: common.RunnerSettings{
+							FeatureFlags: map[string]bool{featureflags.UseAdaptiveRequestConcurrency: false},
+						},
 					},
 					{
 						RequestConcurrency: 2,
 						Limit:              5,
 						RunnerCredentials:  common.RunnerCredentials{Token: "runner3"},
+						RunnerSettings: common.RunnerSettings{
+							FeatureFlags: map[string]bool{featureflags.UseAdaptiveRequestConcurrency: false},
+						},
 					},
 				},
 			},
 			expectWarning:    true,
 			expectedWarnings: []string{"Request bottleneck", "Build limit bottleneck"},
-			description:      "Should warn about multiple issues",
+			description:      "Should warn about multiple issues when adaptive concurrency is disabled",
+		},
+		{
+			name: "no_warning_when_adaptive_concurrency_enabled_request_concurrency_1",
+			config: &common.Config{
+				Concurrent: 4,
+				Runners: []*common.RunnerConfig{
+					{
+						RequestConcurrency: 1,
+						Limit:              10,
+						RunnerCredentials:  common.RunnerCredentials{Token: "runner1"},
+						RunnerSettings: common.RunnerSettings{
+							FeatureFlags: map[string]bool{
+								featureflags.UseAdaptiveRequestConcurrency: true,
+							},
+						},
+					},
+				},
+			},
+			expectWarning: false,
+			description:   "Should not warn about request bottleneck when adaptive concurrency is enabled (request_concurrency=1 is only the max)",
+		},
+		{
+			name: "no_warning_when_adaptive_concurrency_enabled_build_limit_bottleneck",
+			config: &common.Config{
+				Concurrent: 4,
+				Runners: []*common.RunnerConfig{
+					{
+						RequestConcurrency: 1,
+						Limit:              2,
+						RunnerCredentials:  common.RunnerCredentials{Token: "runner1"},
+						RunnerSettings: common.RunnerSettings{
+							FeatureFlags: map[string]bool{
+								featureflags.UseAdaptiveRequestConcurrency: true,
+							},
+						},
+					},
+				},
+			},
+			expectWarning: false,
+			description:   "Should not warn about build limit bottleneck when adaptive concurrency is enabled",
+		},
+		{
+			name: "warning_when_adaptive_concurrency_explicitly_disabled",
+			config: &common.Config{
+				Concurrent: 4,
+				Runners: []*common.RunnerConfig{
+					{
+						RequestConcurrency: 1,
+						Limit:              10,
+						RunnerCredentials:  common.RunnerCredentials{Token: "runner1"},
+						RunnerSettings: common.RunnerSettings{
+							FeatureFlags: map[string]bool{
+								featureflags.UseAdaptiveRequestConcurrency: false,
+							},
+						},
+					},
+				},
+			},
+			expectWarning:    true,
+			expectedWarnings: []string{"Request bottleneck"},
+			description:      "Should warn about request bottleneck when adaptive concurrency is explicitly disabled",
 		},
 		{
 			name: "healthy_configuration",

@@ -1820,6 +1820,25 @@ func (mr *RunCommand) Collect(ch chan<- prometheus.Metric) {
 	mr.runnerWorkerProcessingFailure.Collect(ch)
 }
 
+// countRequestConcurrencyBottlenecks counts runners that are potential long-polling
+// bottlenecks due to request_concurrency=1. Runners with adaptive request concurrency
+// enabled are excluded because request_concurrency is only the upper bound in that mode;
+// the effective concurrency adjusts at runtime via AIMD and is not a bottleneck.
+func countRequestConcurrencyBottlenecks(runners []*common.RunnerConfig) (lowConcurrency, restrictive int) {
+	for _, runner := range runners {
+		if runner.IsFeatureFlagOn(featureflags.UseAdaptiveRequestConcurrency) {
+			continue
+		}
+		if runner.GetRequestConcurrency() == 1 {
+			lowConcurrency++
+			if runner.Limit > 0 && runner.Limit <= 2 {
+				restrictive++
+			}
+		}
+	}
+	return lowConcurrency, restrictive
+}
+
 func (mr *RunCommand) checkConfigConcurrency(config *common.Config) {
 	var warnings []string
 	var solutions []string
@@ -1833,18 +1852,7 @@ func (mr *RunCommand) checkConfigConcurrency(config *common.Config) {
 			len(config.Runners)+1, config.Concurrent))
 	}
 
-	var lowRequestConcurrencyRunners int
-	var restrictiveRunners int
-
-	for _, runner := range config.Runners {
-		if runner.GetRequestConcurrency() == 1 {
-			lowRequestConcurrencyRunners++
-		}
-
-		if runner.Limit > 0 && runner.Limit <= 2 && runner.GetRequestConcurrency() == 1 {
-			restrictiveRunners++
-		}
-	}
+	lowRequestConcurrencyRunners, restrictiveRunners := countRequestConcurrencyBottlenecks(config.Runners)
 
 	if lowRequestConcurrencyRunners > 0 {
 		warnings = append(warnings, fmt.Sprintf(
