@@ -30,7 +30,7 @@ func TestDefaultInspect_IsRoot(t *testing.T) {
 	}{
 		"ImageInspectWithRaw error": {
 			setupDockerClientMock: func(t *testing.T, clientMock *docker.MockClient, expectedCtx context.Context) {
-				clientMock.On("ImageInspectWithRaw", expectedCtx, containerID).
+				clientMock.On("ImageInspectWithRaw", expectedCtx, containerID, mock.Anything).
 					Return(image.InspectResponse{}, nil, assert.AnError).
 					Once()
 			},
@@ -39,7 +39,7 @@ func TestDefaultInspect_IsRoot(t *testing.T) {
 		},
 		"empty Config": {
 			setupDockerClientMock: func(t *testing.T, clientMock *docker.MockClient, expectedCtx context.Context) {
-				clientMock.On("ImageInspectWithRaw", expectedCtx, containerID).
+				clientMock.On("ImageInspectWithRaw", expectedCtx, containerID, mock.Anything).
 					Return(image.InspectResponse{}, nil, nil).
 					Once()
 			},
@@ -48,7 +48,7 @@ func TestDefaultInspect_IsRoot(t *testing.T) {
 		},
 		"empty user entry in Config": {
 			setupDockerClientMock: func(t *testing.T, clientMock *docker.MockClient, expectedCtx context.Context) {
-				clientMock.On("ImageInspectWithRaw", expectedCtx, containerID).
+				clientMock.On("ImageInspectWithRaw", expectedCtx, containerID, mock.Anything).
 					Return(image.InspectResponse{Config: &dockerspec.DockerOCIImageConfig{ImageConfig: ocispec.ImageConfig{User: ""}}}, nil, nil).
 					Once()
 			},
@@ -57,7 +57,7 @@ func TestDefaultInspect_IsRoot(t *testing.T) {
 		},
 		"user entry in Config set to root": {
 			setupDockerClientMock: func(t *testing.T, clientMock *docker.MockClient, expectedCtx context.Context) {
-				clientMock.On("ImageInspectWithRaw", expectedCtx, containerID).
+				clientMock.On("ImageInspectWithRaw", expectedCtx, containerID, mock.Anything).
 					Return(image.InspectResponse{Config: &dockerspec.DockerOCIImageConfig{ImageConfig: ocispec.ImageConfig{User: "root"}}}, nil, nil).
 					Once()
 			},
@@ -66,7 +66,7 @@ func TestDefaultInspect_IsRoot(t *testing.T) {
 		},
 		"user entry in Config set to non-root": {
 			setupDockerClientMock: func(t *testing.T, clientMock *docker.MockClient, expectedCtx context.Context) {
-				clientMock.On("ImageInspectWithRaw", expectedCtx, containerID).
+				clientMock.On("ImageInspectWithRaw", expectedCtx, containerID, mock.Anything).
 					Return(image.InspectResponse{Config: &dockerspec.DockerOCIImageConfig{ImageConfig: ocispec.ImageConfig{User: "non-root"}}}, nil, nil).
 					Once()
 			},

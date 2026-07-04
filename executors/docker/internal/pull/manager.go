@@ -146,12 +146,35 @@ func (m *manager) markImageAsUsed(imageName string, image *image.InspectResponse
 	}
 }
 
+// parsePlatform converts the user-provided platform string (e.g. "linux/arm64")
+// into an OCI platform spec, or returns nil if none was specified. This lets
+// image pull/inspect calls disambiguate between platform variants stored
+// under the same image reference.
+func parsePlatform(rawPlatform string) (*ocispec.Platform, error) {
+	if rawPlatform == "" {
+		return nil, nil
+	}
+
+	platform, err := platforms.Parse(rawPlatform)
+	if err != nil {
+		return nil, err
+	}
+
+	return &platform, nil
+}
+
 func (m *manager) getImageUsingPullPolicy(
 	imageName string, options spec.ImageDockerOptions,
 	pullPolicy common.DockerPullPolicy,
 ) (*image.InspectResponse, error) {
 	m.logger.Debugln("Looking for image", imageName, "...")
-	existingImage, _, err := m.client.ImageInspectWithRaw(m.context, imageName)
+
+	platform, err := parsePlatform(options.Platform)
+	if err != nil {
+		return nil, &common.BuildError{Inner: err, FailureReason: common.ConfigurationError}
+	}
+
+	existingImage, _, err := m.client.ImageInspectWithRaw(m.context, imageName, platform)
 
 	// Return early if we already used that image
 	if err == nil && m.wasImageUsed(imageName, existingImage.ID) {
@@ -181,7 +204,7 @@ func (m *manager) getImageUsingPullPolicy(
 		return nil, err
 	}
 
-	return m.pullDockerImage(imageName, options, authConfig)
+	return m.pullDockerImage(imageName, options, authConfig, platform)
 }
 
 func (m *manager) resolveAuthConfigForImage(imageName string) (*cli.AuthConfig, error) {
@@ -212,7 +235,9 @@ func (m *manager) resolveAuthConfigForImage(imageName string) (*cli.AuthConfig, 
 	return authConfig, nil
 }
 
-func (m *manager) pullDockerImage(imageName string, options spec.ImageDockerOptions, ac *cli.AuthConfig) (*image.InspectResponse, error) {
+func (m *manager) pullDockerImage(
+	imageName string, options spec.ImageDockerOptions, ac *cli.AuthConfig, platform *ocispec.Platform,
+) (*image.InspectResponse, error) {
 	if m.onPullImageHookFunc != nil {
 		m.onPullImageHookFunc()
 	}
@@ -231,15 +256,12 @@ func (m *manager) pullDockerImage(imageName string, options spec.ImageDockerOpti
 	}
 
 	opts := client.ImagePullOptions{}
-	if options.Platform != "" {
-		platform, err := platforms.Parse(options.Platform)
-		if err != nil {
-			return nil, &common.BuildError{Inner: err, FailureReason: common.ConfigurationError}
-		}
-		opts.Platforms = []ocispec.Platform{platform}
+	if platform != nil {
+		opts.Platforms = []ocispec.Platform{*platform}
 	}
 
 	var err error
+
 	if opts.RegistryAuth, err = auth.EncodeConfig(ac); err != nil {
 		return nil, &common.BuildError{Inner: err, FailureReason: common.RunnerSystemFailure}
 	}
@@ -251,7 +273,7 @@ func (m *manager) pullDockerImage(imageName string, options spec.ImageDockerOpti
 		return nil, &common.BuildError{Inner: err, FailureReason: common.ClassifyImagePullFailure(err.Error())}
 	}
 
-	image, _, err := m.client.ImageInspectWithRaw(m.context, imageName)
+	image, _, err := m.client.ImageInspectWithRaw(m.context, imageName, platform)
 	if err != nil {
 		if cancelErr := contextCancellationBuildError(m.context); cancelErr != nil {
 			return nil, cancelErr
