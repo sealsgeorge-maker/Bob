@@ -81,7 +81,7 @@ func setupTestDockerLinuxSetter(t *testing.T) (string, permission.Setter, docker
 	)
 	require.NoError(t, err)
 
-	imageInfo, _, err := client.ImageInspectWithRaw(context.Background(), helperImageRef)
+	imageInfo, _, err := client.ImageInspectWithRaw(context.Background(), helperImageRef, nil)
 	require.NoError(t, err)
 
 	debugLogger := logrus.New()

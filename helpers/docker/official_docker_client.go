@@ -100,11 +100,15 @@ func (c *officialDockerClient) ServerVersion(ctx context.Context) (client.Server
 func (c *officialDockerClient) ImageInspectWithRaw(
 	ctx context.Context,
 	imageID string,
+	platform *v1.Platform,
 ) (image.InspectResponse, []byte, error) {
 	started := time.Now()
 	raw := &bytes.Buffer{}
-	inspectOpts := client.ImageInspectWithRawResponse(raw)
-	res, err := c.client.ImageInspect(ctx, imageID, inspectOpts)
+	inspectOpts := []client.ImageInspectOption{client.ImageInspectWithRawResponse(raw)}
+	if platform != nil {
+		inspectOpts = append(inspectOpts, client.ImageInspectWithPlatform(platform))
+	}
+	res, err := c.client.ImageInspect(ctx, imageID, inspectOpts...)
 	return res.InspectResponse, raw.Bytes(), wrapError("ImageInspectWithRaw", err, started)
 }
 
