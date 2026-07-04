@@ -223,7 +223,7 @@ func (m *manager) getImageUsingPullPolicy(
 		return nil, err
 	}
 
-	return m.pullDockerImage(imageName, options, authConfig)
+	return m.pullDockerImage(imageName, options, authConfig, platform)
 }
 
 func (m *manager) resolveAuthConfigForImage(imageName string) (*cli.AuthConfig, error) {
@@ -254,7 +254,9 @@ func (m *manager) resolveAuthConfigForImage(imageName string) (*cli.AuthConfig, 
 	return authConfig, nil
 }
 
-func (m *manager) pullDockerImage(imageName string, options spec.ImageDockerOptions, ac *cli.AuthConfig) (*image.InspectResponse, error) {
+func (m *manager) pullDockerImage(
+	imageName string, options spec.ImageDockerOptions, ac *cli.AuthConfig, platform *ocispec.Platform,
+) (*image.InspectResponse, error) {
 	if m.onPullImageHookFunc != nil {
 		m.onPullImageHookFunc()
 	}
@@ -272,15 +274,12 @@ func (m *manager) pullDockerImage(imageName string, options spec.ImageDockerOpti
 		ref += ":latest"
 	}
 
-	platform, err := parsePlatform(options.Platform)
-	if err != nil {
-		return nil, &common.BuildError{Inner: err, FailureReason: common.ConfigurationError}
-	}
-
 	opts := client.ImagePullOptions{}
 	if platform != nil {
 		opts.Platforms = []ocispec.Platform{*platform}
 	}
+
+	var err error
 
 	if opts.RegistryAuth, err = auth.EncodeConfig(ac); err != nil {
 		return nil, &common.BuildError{Inner: err, FailureReason: common.RunnerSystemFailure}
