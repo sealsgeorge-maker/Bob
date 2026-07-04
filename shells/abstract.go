@@ -1526,7 +1526,7 @@ func (b *AbstractShell) archiveCache(
 	return skipArchiveCache, nil
 }
 
-func (b *AbstractShell) getArchiverArgs(cacheOptions spec.Cache, _ common.ShellScriptInfo) []string {
+func (b *AbstractShell) getArchiverArgs(cacheOptions spec.Cache, info common.ShellScriptInfo) []string {
 	var archiverArgs []string
 	for _, path := range cacheOptions.Paths {
 		archiverArgs = append(archiverArgs, "--path", path)
@@ -1534,6 +1534,15 @@ func (b *AbstractShell) getArchiverArgs(cacheOptions spec.Cache, _ common.ShellS
 
 	if cacheOptions.Untracked {
 		archiverArgs = append(archiverArgs, "--untracked")
+
+		// Files the job produces and declares as artifacts are also git-untracked,
+		// so `--untracked` would otherwise sweep them into the cache archive. Exclude
+		// declared artifact paths to keep artifacts out of the cache. See issue #29121.
+		for _, artifact := range info.Build.Artifacts {
+			for _, path := range artifact.Paths {
+				archiverArgs = append(archiverArgs, "--exclude", path)
+			}
+		}
 	}
 
 	return archiverArgs

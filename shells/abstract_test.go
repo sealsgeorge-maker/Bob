@@ -392,6 +392,53 @@ func TestWriteWritingArtifactsWithExcludedPaths(t *testing.T) {
 	require.NoError(t, err)
 }
 
+func TestAbstractShell_getArchiverArgs(t *testing.T) {
+	shell := AbstractShell{}
+
+	infoWithArtifacts := func(artifacts spec.Artifacts) common.ShellScriptInfo {
+		return common.ShellScriptInfo{
+			Build: &common.Build{Job: spec.Job{Artifacts: artifacts}},
+		}
+	}
+
+	tests := map[string]struct {
+		cache    spec.Cache
+		info     common.ShellScriptInfo
+		expected []string
+	}{
+		"paths only": {
+			cache:    spec.Cache{Paths: []string{"vendor/"}},
+			info:     infoWithArtifacts(nil),
+			expected: []string{"--path", "vendor/"},
+		},
+		"untracked without artifacts": {
+			cache:    spec.Cache{Untracked: true},
+			info:     infoWithArtifacts(nil),
+			expected: []string{"--untracked"},
+		},
+		"untracked excludes declared artifact paths": {
+			cache: spec.Cache{Paths: []string{"cache/"}, Untracked: true},
+			info: infoWithArtifacts(spec.Artifacts{
+				{Paths: []string{"artifacts/", "dist/**"}},
+			}),
+			expected: []string{"--path", "cache/", "--untracked", "--exclude", "artifacts/", "--exclude", "dist/**"},
+		},
+		"artifacts are not excluded when cache is not untracked": {
+			cache: spec.Cache{Paths: []string{"cache/"}},
+			info: infoWithArtifacts(spec.Artifacts{
+				{Paths: []string{"artifacts/"}},
+			}),
+			expected: []string{"--path", "cache/"},
+		},
+	}
+
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			assert.Equal(t, tt.expected, shell.getArchiverArgs(tt.cache, tt.info))
+		})
+	}
+}
+
 func getJobResponseWithCachePaths() spec.Job {
 	return spec.Job{
 		ID:    1000,
