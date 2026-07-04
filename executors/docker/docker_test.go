@@ -709,7 +709,7 @@ func TestCreateDependencies(t *testing.T) {
 				return assert.Equal(t, []string{"/volume", "/builds"}, conf.Binds)
 			})
 
-			c.On("ImageInspectWithRaw", mock.Anything, "alpine:latest").
+			c.On("ImageInspectWithRaw", mock.Anything, "alpine:latest", mock.Anything).
 				Return(image.InspectResponse{}, nil, nil).
 				Once()
 			c.On("NetworkList", mock.Anything, mock.Anything).
@@ -813,7 +813,7 @@ func prepareTestDockerConfiguration(
 ) (*dockerConfigurationTestFakeDockerClient, *executor) {
 	c, e := createExecutorForTestDockerConfiguration(t, dockerConfig, cce)
 
-	c.On("ImageInspectWithRaw", mock.Anything, expectedInspectImage).
+	c.On("ImageInspectWithRaw", mock.Anything, expectedInspectImage, mock.Anything).
 		Return(image.InspectResponse{ID: "123"}, []byte{}, nil).Twice()
 	c.On("ImagePullBlocking", mock.Anything, expectedPullImage, mock.Anything).
 		Return(nil).Once()
@@ -2094,6 +2094,7 @@ func TestLocalHelperImage(t *testing.T) {
 					"ImageInspectWithRaw",
 					mock.Anything,
 					imageName("", ""),
+					mock.Anything,
 				).Return(imageInspect, []byte{}, nil)
 			},
 			expectedImage: &image.InspectResponse{
@@ -2136,6 +2137,7 @@ func TestLocalHelperImage(t *testing.T) {
 					"ImageInspectWithRaw",
 					mock.Anything,
 					mock.Anything,
+					mock.Anything,
 				).Return(image.InspectResponse{}, []byte{}, errors.New("error"))
 			},
 			expectedImage: nil,
@@ -2172,6 +2174,7 @@ func TestLocalHelperImage(t *testing.T) {
 					"ImageInspectWithRaw",
 					mock.Anything,
 					imageName("", "-pwsh"),
+					mock.Anything,
 				).Return(imageInspect, []byte{}, nil)
 			},
 			expectedImage: &image.InspectResponse{
@@ -2213,6 +2216,7 @@ func TestLocalHelperImage(t *testing.T) {
 					"ImageInspectWithRaw",
 					mock.Anything,
 					imageName("ubuntu-", "-pwsh"),
+					mock.Anything,
 				).Return(imageInspect, []byte{}, nil)
 			},
 			expectedImage: &image.InspectResponse{
@@ -2252,6 +2256,7 @@ func TestLocalHelperImage(t *testing.T) {
 					"ImageInspectWithRaw",
 					mock.Anything,
 					imageName("ubuntu-", ""),
+					mock.Anything,
 				).Return(imageInspect, []byte{}, nil)
 			},
 			expectedImage: &image.InspectResponse{
@@ -2615,7 +2620,7 @@ func TestDockerImageWithUser(t *testing.T) {
 			}
 
 			c, e := createExecutorForTestDockerConfiguration(t, dockerConfig, cce)
-			c.On("ImageInspectWithRaw", mock.Anything, mock.Anything).
+			c.On("ImageInspectWithRaw", mock.Anything, mock.Anything, mock.Anything).
 				Return(image.InspectResponse{ID: "123"}, []byte{}, nil).Maybe()
 			c.On("ImagePullBlocking", mock.Anything, mock.Anything, mock.Anything).
 				Return(nil).Maybe()
@@ -2750,7 +2755,7 @@ func mockExecutorPrepareInteraction(t *testing.T, c *docker.MockClient) {
 	}()
 
 	c.EXPECT().
-		ImageInspectWithRaw(mock.Anything, mock.Anything).
+		ImageInspectWithRaw(mock.Anything, mock.Anything, mock.Anything).
 		Return(image.InspectResponse{}, []byte{}, nil).
 		Once()
 	c.EXPECT().
@@ -2911,7 +2916,7 @@ func Test_bootstrap(t *testing.T) {
 					name := "blablabla"
 					b.Job.Run = []schema.Step{{Name: &name}}
 
-					c.EXPECT().ImageInspectWithRaw(mock.Anything, mock.Anything).Return(image.InspectResponse{
+					c.EXPECT().ImageInspectWithRaw(mock.Anything, mock.Anything, mock.Anything).Return(image.InspectResponse{
 						ID: "helper-id",
 					}, nil, nil)
 					c.EXPECT().ContainerCreate(mock.Anything, &container.Config{
