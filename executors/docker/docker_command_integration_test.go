@@ -25,7 +25,6 @@ import (
 	"github.com/moby/moby/api/types/container"
 	"github.com/moby/moby/api/types/strslice"
 	mobyclient "github.com/moby/moby/client"
-	v1 "github.com/opencontainers/image-spec/specs-go/v1"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -2872,10 +2871,9 @@ func TestDockerCommandWithPlatform(t *testing.T) {
 	require.NoError(t, err)
 	defer client.Close()
 	for img, arch := range images {
-		// Both redis:7.0 and postgres:14.4 are pulled twice under the same tag,
-		// once per requested platform, so the platform must be specified here to
-		// disambiguate which variant's info to return.
-		info, _, err := client.ImageInspectWithRaw(context.Background(), img, &v1.Platform{OS: "linux", Architecture: arch})
+		// Each image is pulled once for a single platform, so inspecting by tag
+		// without a platform filter returns the locally stored variant.
+		info, _, err := client.ImageInspectWithRaw(context.Background(), img, nil)
 		require.NoError(t, err)
 		assert.Equal(t, arch, info.Architecture)
 	}

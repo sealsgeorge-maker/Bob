@@ -174,7 +174,7 @@ func (m *manager) getImageUsingPullPolicy(
 		return nil, &common.BuildError{Inner: err, FailureReason: common.ConfigurationError}
 	}
 
-	existingImage, _, err := m.client.ImageInspectWithRaw(m.context, imageName, platform)
+	existingImage, _, err := m.client.ImageInspectWithRaw(m.context, imageName, nil)
 
 	// Return early if we already used that image
 	if err == nil && m.wasImageUsed(imageName, existingImage.ID) {
@@ -273,7 +273,7 @@ func (m *manager) pullDockerImage(
 		return nil, &common.BuildError{Inner: err, FailureReason: common.ClassifyImagePullFailure(err.Error())}
 	}
 
-	image, _, err := m.client.ImageInspectWithRaw(m.context, imageName, platform)
+	image, _, err := m.client.ImageInspectWithRaw(m.context, imageName, nil)
 	if err != nil {
 		if cancelErr := contextCancellationBuildError(m.context); cancelErr != nil {
 			return nil, cancelErr
