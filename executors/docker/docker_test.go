@@ -2484,6 +2484,40 @@ func TestDockerImageWithVariablePlatform(t *testing.T) {
 	}
 }
 
+func TestImageReferenceForCreate(t *testing.T) {
+	tests := map[string]struct {
+		image    image.InspectResponse
+		expected string
+	}{
+		"repo digest present, prefer it over the (possibly platform-specific) ID": {
+			image: image.InspectResponse{
+				ID:          "sha256:child-manifest-digest",
+				RepoDigests: []string{"postgres@sha256:index-digest"},
+			},
+			expected: "postgres@sha256:index-digest",
+		},
+		"multiple repo digests, use the first": {
+			image: image.InspectResponse{
+				ID:          "sha256:child-manifest-digest",
+				RepoDigests: []string{"postgres@sha256:index-digest", "docker.io/library/postgres@sha256:index-digest"},
+			},
+			expected: "postgres@sha256:index-digest",
+		},
+		"no repo digest, fall back to ID": {
+			image: image.InspectResponse{
+				ID: "sha256:locally-built-image-id",
+			},
+			expected: "sha256:locally-built-image-id",
+		},
+	}
+
+	for name, tc := range tests {
+		t.Run(name, func(t *testing.T) {
+			assert.Equal(t, tc.expected, imageReferenceForCreate(&tc.image))
+		})
+	}
+}
+
 func TestExpandingVolumeDestination(t *testing.T) {
 	dockerClient := docker.NewMockClient(t)
 	executor := executorWithMockClient(dockerClient)
