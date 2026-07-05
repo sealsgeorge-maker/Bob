@@ -1215,7 +1215,9 @@ func exposedPortSet(specs ...string) network.PortSet {
 // range [start, end], mirroring how the daemon expands exposed ranges.
 func exposedPortRange(start, end uint16) network.PortSet {
 	set := network.PortSet{}
-	for p := start; p <= end; p++ {
+	// p is int, not uint16, so this doesn't infinite-loop when end == 65535
+	// (uint16's max value would otherwise wrap p back to 0 after p++).
+	for p := int(start); p <= int(end); p++ {
 		set[network.MustParsePort(fmt.Sprintf("%d/tcp", p))] = struct{}{}
 	}
 	return set
