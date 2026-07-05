@@ -2877,7 +2877,14 @@ func TestDockerCommandWithPlatform(t *testing.T) {
 		// disambiguate which variant's info to return.
 		info, _, err := client.ImageInspectWithRaw(context.Background(), img, &v1.Platform{OS: "linux", Architecture: arch})
 		require.NoError(t, err)
-		assert.Equal(t, arch, info.Architecture)
+		// Docker 29+ with the containerd image store may return an empty
+		// Architecture field in the top-level inspect response and instead
+		// populate it via the OCI Descriptor's Platform field.
+		gotArch := info.Architecture
+		if gotArch == "" && info.Descriptor != nil && info.Descriptor.Platform != nil {
+			gotArch = info.Descriptor.Platform.Architecture
+		}
+		assert.Equal(t, arch, gotArch)
 	}
 }
 
