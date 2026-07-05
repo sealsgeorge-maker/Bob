@@ -3295,8 +3295,13 @@ func TestDockerServiceManyExposedPorts(t *testing.T) {
 		nameFilter := mobyclient.Filters{}.Add("name", "many-exposed-ports-0")
 		containerList := mobyclient.ContainerListOptions{Filters: nameFilter}
 
+		// require.NoError/require.Eventually call t.FailNow(), which only
+		// unwinds the calling goroutine via runtime.Goexit() rather than
+		// failing the test from the parent goroutine's perspective -- use
+		// assert here so a failure is recorded on t without silently
+		// swallowing it.
 		var containerID string
-		require.Eventually(t, func() bool {
+		assert.Eventually(t, func() bool {
 			list, err := client.ContainerList(context.Background(), containerList)
 			assert.NoError(t, err)
 			if err != nil {
@@ -3317,7 +3322,7 @@ func TestDockerServiceManyExposedPorts(t *testing.T) {
 		// container is removed as part of the build's own cleanup, which
 		// happens synchronously before build.Run returns below.
 		info, err := client.ContainerInspect(context.Background(), containerID)
-		require.NoError(t, err)
+		assert.NoError(t, err)
 		assert.Len(t, info.Config.ExposedPorts, 25,
 			"the real daemon should report all 25 declared ports on the container, "+
 				"independent of the runner's own 20-port healthcheck cap")
