@@ -776,7 +776,16 @@ func (e *executor) networkConfig(aliases []string) (*network.NetworkingConfig, e
 
 // Setting a container's mac-address changed in API version 1.44. This is the original/legacy/pre-1.44 way to set
 // mac-address.
+//
+// There is no equivalent of the pre-1.44 top-level container.Config.MacAddress field in this API version, so a
+// configured mac_address cannot be applied here and is silently unavailable unless we warn about it explicitly.
 func (e *executor) networkConfigLegacy(aliases []string) *network.NetworkingConfig {
+	if e.Config.Docker.MacAddress != "" {
+		e.BuildLogger.Warningln(
+			"mac_address is configured, but the Docker daemon's API version is older than 1.44; " +
+				"it cannot be applied to this container")
+	}
+
 	if e.networkMode.UserDefined() == "" {
 		return &network.NetworkingConfig{}
 	}
