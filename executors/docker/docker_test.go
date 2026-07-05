@@ -4,6 +4,7 @@ package docker
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -3889,6 +3890,46 @@ func TestParseMACAddress(t *testing.T) {
 		_, err := parseMACAddress("not-a-mac")
 		require.Error(t, err)
 		assert.Contains(t, err.Error(), "invalid MAC address")
+	})
+}
+
+func TestNetworkConfigLegacyMacAddressWarning(t *testing.T) {
+	newExecutorWithMacAddress := func(t *testing.T, apiVersion, macAddress string) (*executor, *bytes.Buffer) {
+		buffer := new(bytes.Buffer)
+		logger, _ := logrustest.NewNullLogger()
+
+		e := &executor{}
+		e.serverAPIVersion = version.Must(version.NewVersion(apiVersion))
+		e.AbstractExecutor.BuildLogger = buildlogger.New(
+			&common.Trace{Writer: buffer}, logger.WithField("test", t.Name()), buildlogger.Options{},
+		)
+		e.Config.Docker = &common.DockerConfig{MacAddress: macAddress}
+
+		return e, buffer
+	}
+
+	t.Run("pre-1.44 with mac_address configured warns", func(t *testing.T) {
+		e, buffer := newExecutorWithMacAddress(t, "1.43", "92:d0:c6:0a:29:33")
+
+		_, err := e.networkConfig(nil)
+		require.NoError(t, err)
+		assert.Contains(t, buffer.String(), "mac_address is configured")
+	})
+
+	t.Run("pre-1.44 without mac_address does not warn", func(t *testing.T) {
+		e, buffer := newExecutorWithMacAddress(t, "1.43", "")
+
+		_, err := e.networkConfig(nil)
+		require.NoError(t, err)
+		assert.NotContains(t, buffer.String(), "mac_address is configured")
+	})
+
+	t.Run("1.44 and later with mac_address does not warn since it is applied", func(t *testing.T) {
+		e, buffer := newExecutorWithMacAddress(t, "1.44", "92:d0:c6:0a:29:33")
+
+		_, err := e.networkConfig(nil)
+		require.NoError(t, err)
+		assert.NotContains(t, buffer.String(), "mac_address is configured")
 	})
 }
 
