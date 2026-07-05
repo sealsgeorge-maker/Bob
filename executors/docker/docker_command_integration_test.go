@@ -3298,11 +3298,11 @@ func TestDockerServiceManyExposedPorts(t *testing.T) {
 		var containerID string
 		require.Eventually(t, func() bool {
 			list, err := client.ContainerList(context.Background(), containerList)
-			list, err := client.ContainerList(context.Background(), containerList)
 			assert.NoError(t, err)
 			if err != nil {
 				return false
 			}
+			for _, c := range list {
 				for _, n := range c.Names {
 					if strings.HasSuffix(n, "many-exposed-ports-0") {
 						containerID = c.ID
