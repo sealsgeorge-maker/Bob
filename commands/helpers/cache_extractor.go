@@ -49,6 +49,8 @@ type CacheExtractorCommand struct {
 	ChunkSize   int `long:"chunk-size" env:"CACHE_CHUNK_SIZE" description:"Chunk size in bytes for parallel cache download when FF_USE_PARALLEL_CACHE_TRANSFER is enabled (default 16 MiB; 0 falls back to default)"`
 	Concurrency int `long:"concurrency" env:"CACHE_CONCURRENCY" description:"Concurrent chunks for parallel cache transfer when FF_USE_PARALLEL_CACHE_TRANSFER is enabled (default 16; 0 or 1 = sequential for download)"`
 
+	RedactURL bool `long:"redact-url" env:"CACHE_REDACT_URL" description:"Redact cache URL from job logs"`
+
 	client *CacheClient
 	mux    *blob.URLMux
 }
@@ -136,12 +138,20 @@ func (c *CacheExtractorCommand) selectPresignedURL() string {
 	primaryTime, primaryErr := c.fetchPresignedTimestamp(primaryHeadURL)
 	alternateTime, alternateErr := c.fetchPresignedTimestamp(alternateHeadURL)
 
-	log := logrus.WithFields(logrus.Fields{
-		"primary_url":        url_helpers.CleanURL(c.URL),
-		"alternate_url":      url_helpers.CleanURL(c.AlternateURL),
-		"primary_modified":   primaryTime,
-		"alternate_modified": alternateTime,
-	})
+	var log *logrus.Entry
+	if c.RedactURL {
+		log = logrus.WithFields(logrus.Fields{
+			"primary_modified":   primaryTime,
+			"alternate_modified": alternateTime,
+		})
+	} else {
+		log = logrus.WithFields(logrus.Fields{
+			"primary_url":        url_helpers.CleanURL(c.URL),
+			"alternate_url":      url_helpers.CleanURL(c.AlternateURL),
+			"primary_modified":   primaryTime,
+			"alternate_modified": alternateTime,
+		})
+	}
 
 	switch {
 	case primaryErr != nil && alternateErr == nil:
@@ -420,10 +430,15 @@ func (c *CacheExtractorCommand) selectGoCloudSource(
 	primaryAttrs, primaryErr := primaryBucket.Attributes(ctx, primaryObject)
 	alternateAttrs, alternateErr := alternateBucket.Attributes(ctx, alternateObject)
 
-	log := logrus.WithFields(logrus.Fields{
-		"primary_object":   primaryObject,
-		"alternate_object": alternateObject,
-	})
+	var log *logrus.Entry
+	if c.RedactURL {
+		log = logrus.WithFields(logrus.Fields{})
+	} else {
+		log = logrus.WithFields(logrus.Fields{
+			"primary_object":   primaryObject,
+			"alternate_object": alternateObject,
+		})
+	}
 
 	switch {
 	case primaryErr != nil && alternateErr == nil:
@@ -522,7 +537,9 @@ func (c *CacheExtractorCommand) downloadParallel(contentLength int64, modTime ti
 	}()
 
 	name := strings.TrimSuffix(filepath.Base(c.File), filepath.Ext(c.File))
-	if etag != "" {
+	if c.RedactURL {
+		logrus.Infoln("Downloading", name, "from remote storage (parallel)")
+	} else if etag != "" {
 		logrus.WithField(logFieldHTTPETag, etag).Infoln("Downloading", name, "from", cleanedURL, "(parallel)")
 	} else {
 		logrus.Infoln("Downloading", name, "from", cleanedURL, "(parallel)")
@@ -578,7 +595,9 @@ func (c *CacheExtractorCommand) downloadAndSaveCache(reader io.Reader, date time
 	// we avoid the extension name in logs.
 	name := strings.TrimSuffix(filepath.Base(c.File), filepath.Ext(c.File))
 
-	if etag != "" {
+	if c.RedactURL {
+		logrus.Infoln("Downloading", name, "from remote storage")
+	} else if etag != "" {
 		logrus.WithField(logFieldHTTPETag, etag).Infoln("Downloading", name, "from", cleanedURL)
 	} else {
 		logrus.Infoln("Downloading", name, "from", cleanedURL)

@@ -24,6 +24,7 @@ type CacheArchive struct {
 	OnSuccess              bool                     `json:"on_success,omitempty"`
 	OnFailure              bool                     `json:"on_failure,omitempty"`
 	Warnings               []string                 `json:"warnings,omitempty"`
+	RedactURL              bool                     `json:"redact_url,omitempty"`
 	// AlternateKey is the FF_HASH_CACHE_KEYS-opposite local archive path key, used during migration.
 	AlternateKey string `json:"alternate_key,omitempty"`
 }
@@ -48,6 +49,10 @@ func (s CacheArchive) Run(ctx context.Context, e *env.Env) error {
 		"cache-archiver",
 		"--file", archiveFile,
 		"--timeout", strconv.Itoa(s.Timeout),
+	}
+
+	if s.RedactURL {
+		args = append(args, "--redact-url")
 	}
 
 	if s.AlternateKey != "" && s.AlternateKey != s.Key {
