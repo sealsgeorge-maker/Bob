@@ -9,6 +9,7 @@ import (
 const (
 	baseImage1809 = "servercore1809"
 	baseImage21H2 = "servercore21H2"
+	baseImage24H2 = "servercore24H2"
 
 	windowsSupportedArchitecture = "x86_64"
 )
@@ -16,12 +17,13 @@ const (
 var helperImages = map[string]string{
 	windows.V1809: baseImage1809,
 	windows.V21H2: baseImage21H2,
-	windows.V24H2: baseImage21H2, // Re-use the 21H2 base image, taking advantage of the backwards compatibility of newer windows kernels
+	windows.V24H2: baseImage24H2,
 }
 
 var prebuiltImages = map[string]string{
 	baseImage1809: "servercore-ltsc2019",
 	baseImage21H2: "servercore-ltsc2022",
+	baseImage24H2: "servercore-ltsc2025",
 }
 
 type windowsInfo struct{}
