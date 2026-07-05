@@ -44,6 +44,13 @@ func pickFreePort(t *testing.T) int {
 func startAndSeedRegistry(t *testing.T, client docker.Client, port int, testImage string) string {
 	ctx := context.Background()
 
+	// ContainerCreate, unlike `docker run`, does not implicitly pull a
+	// missing image -- without this, the container create below fails with
+	// "No such image: registry:2" on any daemon that doesn't already happen
+	// to have it cached (e.g. a fresh CI dind).
+	err := client.ImagePullBlocking(ctx, "registry:2", mobyclient.ImagePullOptions{})
+	require.NoError(t, err, "pulling registry:2")
+
 	config := &container.Config{
 		Image: "registry:2",
 		ExposedPorts: network.PortSet{
@@ -62,22 +69,31 @@ func startAndSeedRegistry(t *testing.T, client docker.Client, port int, testImag
 	err = client.ContainerStart(ctx, ctr.ID, mobyclient.ContainerStartOptions{})
 	require.NoError(t, err, "starting seed registry container")
 
+	// Wait for the registry to be ready by retrying `docker tag`/`docker
+	// push` themselves, rather than a raw TCP dial from the test process to
+	// "localhost:<port>". `docker` CLI commands go through the daemon via
+	// the shared DOCKER_HOST socket, so this depends only on the same
+	// daemon connection everything else here already relies on. A raw dial
+	// from the test process itself would instead depend on the test
+	// process and the daemon sharing a network namespace/loopback, which
+	// isn't guaranteed in a dind CI topology where the job container and
+	// dind run as separate containers.
 	registryAddr := fmt.Sprintf("localhost:%d", port)
-	require.Eventually(t, func() bool {
-		conn, err := net.DialTimeout("tcp", registryAddr, time.Second)
-		if err != nil {
-			return false
-		}
-		_ = conn.Close()
-		return true
-	}, 15*time.Second, 200*time.Millisecond, "registry never started listening")
-
 	targetRef := registryAddr + "/pull-retry-test:latest"
 	out, err := exec.Command("docker", "tag", testImage, targetRef).CombinedOutput()
 	require.NoError(t, err, "tagging test image: %s", out)
 
-	out, err = exec.Command("docker", "push", targetRef).CombinedOutput()
-	require.NoError(t, err, "pushing test image to seed registry: %s", out)
+	deadline := time.Now().Add(15 * time.Second)
+	for {
+		out, err = exec.Command("docker", "push", targetRef).CombinedOutput()
+		if err == nil {
+			break
+		}
+		if time.Now().After(deadline) {
+			require.NoError(t, err, "registry never became ready to accept a push: %s", out)
+		}
+		time.Sleep(500 * time.Millisecond)
+	}
 
 	err = client.ContainerStop(ctx, ctr.ID, mobyclient.ContainerStopOptions{})
 	require.NoError(t, err, "stopping seed registry container")
