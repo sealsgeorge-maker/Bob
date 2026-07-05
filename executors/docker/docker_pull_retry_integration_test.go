@@ -6,6 +6,7 @@ import (
 	"context"
 	"fmt"
 	"net"
+	"os"
 	"os/exec"
 	"testing"
 	"time"
@@ -105,6 +106,10 @@ func startAndSeedRegistry(t *testing.T, client docker.Client, port int, testImag
 func TestDockerCommandPullRetriesTransientRegistryFailure(t *testing.T) {
 	test.SkipIfGitLabCIOn(t, test.OSWindows)
 	helpers.SkipIntegrationTests(t, "docker", "info")
+
+	if _, ok := os.LookupEnv("NETWORK_FAULTS_TESTS_ENABLED"); !ok {
+		t.Skip("Skipping network-fault test: NETWORK_FAULTS_TESTS_ENABLED is not set")
+	}
 
 	client, err := docker.New(docker.Credentials{})
 	require.NoError(t, err)

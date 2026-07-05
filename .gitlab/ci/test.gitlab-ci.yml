@@ -128,6 +128,8 @@ integration test (docker, concrete, steps):
 integration test (docker, network-faults):
   extends:
     - integration test
+  variables:
+    NETWORK_FAULTS_TESTS_ENABLED: "true"
   script:
     - docker import out/helper-images/prebuilt-alpine-latest-x86_64.tar.xz registry.gitlab.com/gitlab-org/gitlab-runner/gitlab-runner-helper:x86_64-latest
     - go install gitlab.com/gitlab-org/fleeting/fleeting-plugin-static/cmd/fleeting-plugin-static@latest
