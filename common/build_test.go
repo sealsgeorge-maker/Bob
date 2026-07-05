@@ -192,6 +192,69 @@ func TestGetPrepareTimeout(t *testing.T) {
 			assert.Equal(t, tt.expectedWarning, hook.LastEntry().Message)
 		})
 	}
+
+	autoscalerWarningTests := map[string]struct {
+		prepareTimeout           time.Duration
+		jobTimeout               int
+		instanceAcquireTimeout   time.Duration
+		expectedTimeout          time.Duration
+		expectedWarning          string
+		expectWarning            bool
+	}{
+		"prepare_timeout less than instance_acquire_timeout": {
+			prepareTimeout:         5 * time.Minute,
+			jobTimeout:             60 * 60,
+			instanceAcquireTimeout: 40 * time.Minute,
+			expectedTimeout:        5 * time.Minute,
+			expectedWarning: "prepare_timeout (5m0s) is less than autoscaler.instance_acquire_timeout (40m0s); " +
+				"the instance acquisition timeout will be capped by prepare_timeout",
+			expectWarning: true,
+		},
+		"prepare_timeout greater than instance_acquire_timeout": {
+			prepareTimeout:         50 * time.Minute,
+			jobTimeout:             60 * 60,
+			instanceAcquireTimeout: 40 * time.Minute,
+			expectedTimeout:        50 * time.Minute,
+			expectWarning:          false,
+		},
+		"prepare_timeout equals instance_acquire_timeout": {
+			prepareTimeout:         40 * time.Minute,
+			jobTimeout:             60 * 60,
+			instanceAcquireTimeout: 40 * time.Minute,
+			expectedTimeout:        40 * time.Minute,
+			expectWarning:          false,
+		},
+	}
+
+	for name, tt := range autoscalerWarningTests {
+		t.Run(name, func(t *testing.T) {
+			logger, hook := test.NewNullLogger()
+
+			build := &Build{
+				Runner: &RunnerConfig{
+					RunnerCredentials: RunnerCredentials{
+						Logger: logger,
+					},
+					RunnerSettings: RunnerSettings{
+						PrepareTimeout: &tt.prepareTimeout,
+						Autoscaler: &AutoscalerConfig{
+							InstanceAcquireTimeout: tt.instanceAcquireTimeout,
+						},
+					},
+				},
+			}
+			build.RunnerInfo.Timeout = tt.jobTimeout
+
+			assert.Equal(t, tt.expectedTimeout, build.GetPrepareTimeout())
+
+			if tt.expectWarning {
+				require.NotNil(t, hook.LastEntry())
+				assert.Equal(t, tt.expectedWarning, hook.LastEntry().Message)
+			} else {
+				assert.Nil(t, hook.LastEntry())
+			}
+		})
+	}
 }
 
 func TestGetGetSourcesTimeout(t *testing.T) {

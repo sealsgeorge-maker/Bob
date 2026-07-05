@@ -1157,6 +1157,17 @@ func (b *Build) GetPrepareTimeout() time.Duration {
 		return buildTimeout
 	}
 
+	if b.Runner != nil && b.Runner.Autoscaler != nil && b.Runner.Autoscaler.InstanceAcquireTimeout > 0 {
+		if prepareTimeout < b.Runner.Autoscaler.InstanceAcquireTimeout {
+			b.Log().Warningf(
+				"prepare_timeout (%s) is less than autoscaler.instance_acquire_timeout (%s); "+
+					"the instance acquisition timeout will be capped by prepare_timeout",
+				prepareTimeout,
+				b.Runner.Autoscaler.InstanceAcquireTimeout,
+			)
+		}
+	}
+
 	return prepareTimeout
 }
 
