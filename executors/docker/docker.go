@@ -308,7 +308,7 @@ func (e *executor) getHelperImage() (*image.InspectResponse, error) {
 	}
 
 	e.BuildLogger.Debugln(fmt.Sprintf("Looking for prebuilt image %s...", e.helperImageInfo))
-	image, _, err := e.dockerConn.ImageInspectWithRaw(e.Context, e.helperImageInfo.String())
+	image, _, err := e.dockerConn.ImageInspectWithRaw(e.Context, e.helperImageInfo.String(), nil)
 	if err == nil {
 		return &image, nil
 	}
@@ -481,7 +481,7 @@ func (e *executor) createService(
 	// this will fail potentially some builds if there's name collision
 	_ = e.removeContainer(e.Context, containerName)
 
-	config := e.createServiceContainerConfig(service, version, serviceImage.ID, definition)
+	config := e.createServiceContainerConfig(service, version, imageReferenceForCreate(serviceImage), definition)
 
 	devices, err := e.getServicesDevices(image)
 	if err != nil {
@@ -570,6 +570,20 @@ func platformForImage(image *image.InspectResponse, opts spec.ImageExecutorOptio
 		OSVersion:    image.OsVersion,
 		Variant:      image.Variant,
 	}
+}
+
+// imageReferenceForCreate returns the reference to use as a container's
+// Image field. When the same tag has been pulled locally for more than one
+// platform, image.ID is the ID of that specific platform's manifest, which
+// the daemon can't resolve on its own for container creation - only the
+// image's repo digest (or its tag) can. Fall back to the ID when there's no
+// repo digest (for example, a locally built image that was never pushed).
+func imageReferenceForCreate(image *image.InspectResponse) string {
+	if len(image.RepoDigests) > 0 {
+		return image.RepoDigests[0]
+	}
+
+	return image.ID
 }
 
 // processSecurityOpt processes security options and converts seccomp profile paths to inline JSON
@@ -974,7 +988,7 @@ func (e *executor) createContainerConfig(
 	}
 
 	config := &container.Config{
-		Image:        image.ID,
+		Image:        imageReferenceForCreate(image),
 		Hostname:     hostname,
 		Cmd:          cmd,
 		Labels:       labels,
