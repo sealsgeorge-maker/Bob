@@ -53,7 +53,7 @@ These settings are global. They apply to all runners.
 | `log_level`          | Defines the log level. Options are `debug`, `info`, `warn`, `error`, `fatal`, and `panic`. This setting has lower priority than the level set by the command-line arguments `--debug`, `-l`, or `--log-level`. |
 | `log_format`         | Specifies the log format. Options are `runner`, `text`, and `json`. This setting has lower priority than the format set by command-line argument `--log-format`. The default value is `runner`, which contains ANSI escape codes for coloring. |
 | `check_interval`     | Defines the interval length, in seconds, between the runner checking for new jobs. The default value is `3`. If set to `0` or lower, the default value is used. |
-| `sentry_dsn`         | Enables tracking of all system level errors to Sentry. |
+| `sentry_dsn`         | Enables tracking of all system level errors to Sentry. If unset, the runner falls back to the `SENTRY_DSN` environment variable. The value in `config.toml` takes precedence over the environment variable. The environment variable is used as-is without expansion, so references like `$OTHER_VAR` are not interpolated. |
 | `connection_max_age` | The maximum duration a TLS keepalive connection to the GitLab server should remain open before reconnecting. The default value is `15m` for 15 minutes. If set to `0` or lower, the connection persists as long as possible. |
 | `listen_address`     | Defines an address (`<host>:<port>`) the Prometheus metrics HTTP server should listen on. |
 | `shutdown_timeout`   | Number of seconds until the [forceful shutdown operation](../commands/_index.md#signals) times out and exits the process. The default value is `30`. If set to `0` or lower, the default value is used. |
@@ -668,6 +668,48 @@ job timeout before the repository fetch completes. Common scenarios include:
 ```
 
 For equivalent control over the executor preparation stage, see also [`prepare_timeout`](#prepare-stage-timeout).
+
+### The `[runners.experimental.boot_verify]` section
+
+{{< details >}}
+
+- Status: Experiment
+
+{{< /details >}}
+
+The `boot_verify` section runs a synthetic job through the runner at process
+startup, before the runner reports `/health/ready`. If the job fails, the runner
+exits non-zero so the orchestrator restarts it. This behavior catches a runner that can
+authenticate but cannot provision or dispatch work, which the default liveness
+and readiness probes miss. The check runs once per process start and is not
+re-run on config reload.
+
+| Parameter             | Type     | Description |
+|-----------------------|----------|-------------|
+| `enabled`             | boolean  | Run the startup canary for this runner. Default: `false`. |
+| `timeout`             | duration | Deadline for the canary. Supports values like `5m` or `90s`. Default: `5m`. |
+| `acquire_min_backoff` | duration | Minimum backoff between executor acquire retries. Default: `1s`. |
+| `acquire_max_backoff` | duration | Maximum backoff between executor acquire retries. Default: `10s`. |
+
+> [!note]
+> The synthetic job runs on the runner's default image, so the `docker` and
+> `kubernetes` executors must have a default image configured.
+
+Example:
+
+```toml
+[[runners]]
+  name = "my-runner"
+  url = "https://gitlab.example.com/"
+  token = "TOKEN"
+  executor = "kubernetes"
+
+  [runners.experimental.boot_verify]
+    enabled = true
+    timeout = "5m"
+    acquire_min_backoff = "1s"
+    acquire_max_backoff = "10s"
+```
 
 ## The executors
 
