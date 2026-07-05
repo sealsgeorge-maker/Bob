@@ -309,6 +309,20 @@ Verifying runner... is alive                        runner=826f687f
 Verifying runner... is alive                        runner=32773c0f
 ```
 
+Use the `--token` flag to verify a single runner instead of all registered runners.
+Combine `--token` with `--url` to also match on the runner's GitLab instance URL:
+
+```shell
+gitlab-runner verify --url "https://gitlab.example.com" --token my-authentication-token
+```
+
+> [!note]
+> The `--url` and `--token` flags for `verify` do not read the `CI_SERVER_URL` and
+> `CI_SERVER_TOKEN` environment variables like other GitLab Runner commands do. Set
+> these flags on the command line to select a runner. This prevents an unrelated
+> value in the environment, such as a token injected by a secrets manager, from
+> changing which runners `verify` checks.
+
 To remove the old runners that have been removed from GitLab, execute the following
 command.
 
