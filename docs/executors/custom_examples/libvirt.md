@@ -29,10 +29,15 @@ it's own dedicated IP address so GitLab Runner can SSH inside of it to
 run commands. An SSH key can be generated
 [using the following commands](https://docs.gitlab.com/user/ssh/#generate-an-ssh-key-pair).
 
+## Build the base image
+
 A base disk VM image is created so that dependencies are not downloaded
-every build. In the following example,
-[virt-builder](https://libguestfs.org/virt-builder.1.html) is used to
-create a disk VM image.
+every build. Build it for the guest operating system family you run.
+
+### Debian and Ubuntu (virt-builder)
+
+[virt-builder](https://libguestfs.org/virt-builder.1.html) creates the base
+image directly from a template:
 
 ```shell
 virt-builder debian-12 \
@@ -56,13 +61,65 @@ virt-builder debian-12 \
     --run-command "echo 'iface eth0 inet dhcp' >> /etc/network/interfaces"
 ```
 
-The command above will install all the
+This installs all the
 [prerequisites](../custom.md#prerequisite-software-for-running-a-job) specified
 earlier.
 
-`virt-builder` will set a root password automatically which is printed
-at the end. If you want to specify a password yourself, pass
+`virt-builder` sets a root password automatically and prints it at the end.
+To set your own, pass
 [`--root-password password:$SOME_PASSWORD`](https://libguestfs.org/virt-builder.1.html#setting-the-root-password).
+
+### RHEL, CentOS, and AlmaLinux (virt-customize)
+
+`virt-builder` ships no licensed RHEL guest template, so download the
+distribution's GenericCloud qcow2 and customize it offline with
+[`virt-customize`](https://libguestfs.org/virt-customize.1.html). This example
+uses AlmaLinux 9; substitute the RHEL or CentOS Stream 9 cloud image as needed.
+
+```shell
+IMAGES=/var/lib/libvirt/images
+BASE="$IMAGES/gitlab-runner-base.qcow2"
+
+curl -fL "https://repo.almalinux.org/almalinux/9/cloud/x86_64/images/AlmaLinux-9-GenericCloud-latest.x86_64.qcow2" -o "$BASE"
+qemu-img resize "$BASE" 12G
+
+virt-customize -a "$BASE" \
+    --run-command 'curl -L "https://packages.gitlab.com/install/repositories/runner/gitlab-runner/script.rpm.sh" | bash' \
+    --run-command 'curl -L "https://packagecloud.io/install/repositories/github/git-lfs/script.rpm.sh" | bash' \
+    --install gitlab-runner,git,git-lfs,openssh-server \
+    --run-command 'git lfs install --skip-repo' \
+    --run-command 'id gitlab-runner >/dev/null 2>&1 || useradd -m -s /bin/bash gitlab-runner' \
+    --ssh-inject gitlab-runner:file:/root/.ssh/id_rsa.pub \
+    --run-command 'echo "gitlab-runner ALL=(ALL) NOPASSWD: ALL" > /etc/sudoers.d/gitlab-runner' \
+    --run-command 'systemctl enable sshd' \
+    --selinux-relabel
+```
+
+RHEL-family specifics:
+
+- Use the `.rpm.sh` package-repository scripts and `dnf`. The tools that provide
+  `virt-customize` and `virt-install` are in the `guestfs-tools` package.
+- Install whatever runtime your jobs need into the base image. This example
+  installs `gitlab-runner`, `git`, `git-lfs`, and `openssh-server`; add a
+  container engine such as `podman` if jobs build images inside the VM.
+- Pass `--selinux-relabel` so the guest boots clean under enforcing SELinux, and
+  keep images under `/var/lib/libvirt/images/` so they carry the `virt_image_t`
+  SELinux label.
+- The GenericCloud image needs no `net.ifnames` or `/etc/network/interfaces`
+  edits, unlike the Debian recipe: it boots with cloud-init and NetworkManager.
+  If you do change the kernel command line, regenerate GRUB with `grub2-mkconfig`.
+- Start a libvirt daemon and confirm nested virtualization with
+  `virt-host-validate`. Version 9 and later ship the modular daemons
+  (`virtqemud` and companions); the monolithic `libvirtd` compatibility unit also
+  works and might already be the socket-activated one. Enable whichever your
+  installation provides and confirm it is active.
+- The Custom executor scripts must talk to the system libvirt instance, where
+  these VMs live. Set `export LIBVIRT_DEFAULT_URI="qemu:///system"` in the base
+  script.
+- In the [Prepare](#prepare) script, set `--os-variant` to an ID your `osinfo-db`
+  recognizes. This example uses `rhel9.0`; `almalinux9` or `centos-stream9` also
+  work where the `osinfo-db` includes them. List available IDs with
+  `osinfo-query os`.
 
 ## Configuration
 
@@ -145,7 +202,7 @@ qemu-img create -f qcow2 -b "$BASE_VM_IMAGE" "$VM_IMAGE" -F qcow2
 # To boot VM in UEFI mode, add: --boot uefi
 virt-install \
     --name "$VM_ID" \
-    --os-variant debian11 \
+    --os-variant debian12 \
     --disk "$VM_IMAGE" \
     --import \
     --vcpus=2 \
