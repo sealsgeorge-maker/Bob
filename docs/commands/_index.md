@@ -303,11 +303,11 @@ starting the runner. It reports:
 
 - TOML syntax errors.
 - Semantic errors detected by the built-in JSON schema validation.
-- Unknown or misspelled keys (for example `buids_dir` instead of `builds_dir`,
+- Unknown or misspelled keys (for example, `buids_dir` instead of `builds_dir`,
   or `[[runner.kubernetes...]]` instead of `[[runners.kubernetes...]]`), which
   the TOML decoder otherwise silently ignores.
 
-The command exits with a non-zero status if any of the above are found, or if
+The command exits with a non-zero status if it finds any of the problems mentioned previously, or if
 the configuration file does not exist. Unlike `run` and `register`, `lint`
 treats a missing configuration file as a hard error.
 
