@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net"
 	"os/exec"
+	"sync"
 	"testing"
 	"time"
 
@@ -140,13 +141,17 @@ func TestDockerCommandPullRetriesTransientRegistryFailure(t *testing.T) {
 	build.Runner.Docker.Image = imageRef
 	build.Runner.Docker.PullPolicy = common.StringOrArray{common.PullPolicyAlways}
 
+	var wg sync.WaitGroup
+	wg.Add(1)
 	go func() {
+		defer wg.Done()
 		// Land comfortably inside the retry backoff window (attempt 1 fails
 		// immediately; backoff before attempt 2 is 2-10s jittered).
 		time.Sleep(3 * time.Second)
 		startErr := client.ContainerStart(context.Background(), registryContainerID, mobyclient.ContainerStartOptions{})
 		assert.NoError(t, startErr, "restarting seeded registry container")
 	}()
+	defer wg.Wait()
 
 	out, err := buildtest.RunBuildReturningOutput(t, &build)
 	assert.NoError(t, err, "build should eventually succeed once the registry becomes reachable")
