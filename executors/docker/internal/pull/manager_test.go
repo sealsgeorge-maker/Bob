@@ -295,7 +295,7 @@ func TestDockerForExistingImage(t *testing.T) {
 		Return(nil).
 		Once()
 
-	c.On("ImageInspectWithRaw", m.context, "existing").
+	c.On("ImageInspectWithPlatformAndRaw", m.context, "existing", mock.Anything).
 		Return(image.InspectResponse{ID: "image-id"}, nil, nil).
 		Once()
 
@@ -330,7 +330,7 @@ func TestDockerInspectAfterPullFailure(t *testing.T) {
 			c.On("ImagePullBlocking", m.context, "post-pull-inspect:latest", mock.AnythingOfType("image.PullOptions")).
 				Return(nil).
 				Once()
-			c.On("ImageInspectWithRaw", m.context, "post-pull-inspect").
+			c.On("ImageInspectWithPlatformAndRaw", m.context, "post-pull-inspect", mock.Anything).
 				Return(image.InspectResponse{}, nil, tc.inspectErr).
 				Once()
 
@@ -410,7 +410,7 @@ func TestDockerPullContextCancellation(t *testing.T) {
 			c.On("ImagePullBlocking", m.context, "canceled-inspect:latest", mock.AnythingOfType("image.PullOptions")).
 				Return(nil).
 				Once()
-			c.On("ImageInspectWithRaw", m.context, "canceled-inspect").
+			c.On("ImageInspectWithPlatformAndRaw", m.context, "canceled-inspect", mock.Anything).
 				Return(image.InspectResponse{}, nil, context.Canceled).
 				Once()
 
@@ -434,7 +434,7 @@ func TestDockerGetImageById(t *testing.T) {
 	m := newDefaultTestManager(t, c, dockerConfig)
 	m.onPullImageHookFunc = func() { assert.Fail(t, "image should not be pulled") }
 
-	c.On("ImageInspectWithRaw", m.context, "ID").
+	c.On("ImageInspectWithPlatformAndRaw", m.context, "ID", mock.Anything).
 		Return(image.InspectResponse{ID: "ID"}, nil, nil).
 		Once()
 
@@ -463,11 +463,11 @@ func TestDockerPolicyModeNever(t *testing.T) {
 	m := newDefaultTestManager(t, c, dockerConfig)
 	m.onPullImageHookFunc = func() { assert.Fail(t, "image should not be pulled") }
 
-	c.On("ImageInspectWithRaw", m.context, "existing").
+	c.On("ImageInspectWithPlatformAndRaw", m.context, "existing", mock.Anything).
 		Return(image.InspectResponse{ID: "existing"}, nil, nil).
 		Once()
 
-	c.On("ImageInspectWithRaw", m.context, "not-existing").
+	c.On("ImageInspectWithPlatformAndRaw", m.context, "not-existing", mock.Anything).
 		Return(image.InspectResponse{}, nil, os.ErrNotExist).
 		Once()
 
@@ -487,7 +487,7 @@ func TestDockerPolicyModeIfNotPresentForExistingImage(t *testing.T) {
 	m := newDefaultTestManager(t, c, dockerConfig)
 	m.onPullImageHookFunc = func() { assert.Fail(t, "image should not be pulled") }
 
-	c.On("ImageInspectWithRaw", m.context, "existing").
+	c.On("ImageInspectWithPlatformAndRaw", m.context, "existing", mock.Anything).
 		Return(image.InspectResponse{ID: "image-id"}, nil, nil).
 		Once()
 
@@ -506,7 +506,7 @@ func TestDockerPolicyModeIfNotPresentForNotExistingImage(t *testing.T) {
 	pullImageHookCalled := false
 	m.onPullImageHookFunc = func() { pullImageHookCalled = true }
 
-	c.On("ImageInspectWithRaw", m.context, "not-existing").
+	c.On("ImageInspectWithPlatformAndRaw", m.context, "not-existing", mock.Anything).
 		Return(image.InspectResponse{}, nil, os.ErrNotExist).
 		Once()
 
@@ -514,7 +514,7 @@ func TestDockerPolicyModeIfNotPresentForNotExistingImage(t *testing.T) {
 		Return(nil).
 		Once()
 
-	c.On("ImageInspectWithRaw", m.context, "not-existing").
+	c.On("ImageInspectWithPlatformAndRaw", m.context, "not-existing", mock.Anything).
 		Return(image.InspectResponse{ID: "image-id"}, nil, nil).
 		Once()
 
@@ -523,7 +523,7 @@ func TestDockerPolicyModeIfNotPresentForNotExistingImage(t *testing.T) {
 	assert.NotNil(t, img)
 	assert.True(t, pullImageHookCalled)
 
-	c.On("ImageInspectWithRaw", m.context, "not-existing").
+	c.On("ImageInspectWithPlatformAndRaw", m.context, "not-existing", mock.Anything).
 		Return(image.InspectResponse{ID: "image-id"}, nil, nil).
 		Once()
 
@@ -543,7 +543,7 @@ func TestDockerPolicyModeAlwaysForExistingImage(t *testing.T) {
 	pullImageHookCalled := false
 	m.onPullImageHookFunc = func() { pullImageHookCalled = true }
 
-	c.On("ImageInspectWithRaw", m.context, "existing").
+	c.On("ImageInspectWithPlatformAndRaw", m.context, "existing", mock.Anything).
 		Return(image.InspectResponse{ID: "image-id"}, nil, nil).
 		Once()
 
@@ -551,7 +551,7 @@ func TestDockerPolicyModeAlwaysForExistingImage(t *testing.T) {
 		Return(nil).
 		Once()
 
-	c.On("ImageInspectWithRaw", m.context, "existing").
+	c.On("ImageInspectWithPlatformAndRaw", m.context, "existing", mock.Anything).
 		Return(image.InspectResponse{ID: "image-id"}, nil, nil).
 		Once()
 
@@ -571,7 +571,7 @@ func TestDockerPolicyModeAlwaysForLocalOnlyImage(t *testing.T) {
 	pullImageHookCalled := false
 	m.onPullImageHookFunc = func() { pullImageHookCalled = true }
 
-	c.On("ImageInspectWithRaw", m.context, "existing").
+	c.On("ImageInspectWithPlatformAndRaw", m.context, "existing", mock.Anything).
 		Return(image.InspectResponse{ID: "image-id"}, nil, nil).
 		Once()
 
@@ -592,7 +592,7 @@ func TestDockerGetExistingDockerImageIfPullFails(t *testing.T) {
 	dockerOptions := spec.ImageDockerOptions{}
 	m := newDefaultTestManager(t, c, dockerConfig)
 
-	c.On("ImageInspectWithRaw", m.context, "to-pull").
+	c.On("ImageInspectWithPlatformAndRaw", m.context, "to-pull", mock.Anything).
 		Return(image.InspectResponse{ID: "image-id"}, nil, nil).
 		Once()
 
@@ -604,7 +604,7 @@ func TestDockerGetExistingDockerImageIfPullFails(t *testing.T) {
 	assert.Error(t, err)
 	assert.Nil(t, img, "Forces to authorize pulling")
 
-	c.On("ImageInspectWithRaw", m.context, "not-existing").
+	c.On("ImageInspectWithPlatformAndRaw", m.context, "not-existing", mock.Anything).
 		Return(image.InspectResponse{}, nil, os.ErrNotExist).
 		Once()
 
@@ -629,7 +629,7 @@ func TestCombinedDockerPolicyModesAlwaysAndIfNotPresentForExistingImage(t *testi
 	m := newDefaultTestManager(t, c, dockerConfig)
 	m.logger = &buildLogger
 
-	c.On("ImageInspectWithRaw", m.context, "existing").
+	c.On("ImageInspectWithPlatformAndRaw", m.context, "existing", mock.Anything).
 		Return(image.InspectResponse{ID: "image-id"}, nil, nil).
 		Once()
 
@@ -637,7 +637,7 @@ func TestCombinedDockerPolicyModesAlwaysAndIfNotPresentForExistingImage(t *testi
 		Return(errors.New("received unexpected HTTP status: 502 Bad Gateway")).
 		Once()
 
-	c.On("ImageInspectWithRaw", m.context, "existing").
+	c.On("ImageInspectWithPlatformAndRaw", m.context, "existing", mock.Anything).
 		Return(image.InspectResponse{ID: "local-image-id"}, nil, nil).
 		Once()
 
@@ -658,7 +658,7 @@ func TestCombinedDockerPolicyModeAlwaysAndIfNotPresentForNonExistingImage(t *tes
 	dockerOptions := spec.ImageDockerOptions{}
 	m := newDefaultTestManager(t, c, dockerConfig)
 
-	c.On("ImageInspectWithRaw", m.context, "not-existing").
+	c.On("ImageInspectWithPlatformAndRaw", m.context, "not-existing", mock.Anything).
 		Return(image.InspectResponse{}, nil, os.ErrNotExist).
 		Once()
 
@@ -666,7 +666,7 @@ func TestCombinedDockerPolicyModeAlwaysAndIfNotPresentForNonExistingImage(t *tes
 		Return(os.ErrNotExist).
 		Twice()
 
-	c.On("ImageInspectWithRaw", m.context, "not-existing").
+	c.On("ImageInspectWithPlatformAndRaw", m.context, "not-existing", mock.Anything).
 		Return(image.InspectResponse{}, nil, os.ErrNotExist).
 		Once()
 
@@ -713,7 +713,7 @@ func TestPullPolicyPassedAsIfNotPresentForExistingAndConfigAlways(t *testing.T) 
 	m := newDefaultTestManager(t, c, dockerConfig)
 	m.onPullImageHookFunc = func() { assert.Fail(t, "image should not be pulled") }
 
-	c.On("ImageInspectWithRaw", m.context, "existing").
+	c.On("ImageInspectWithPlatformAndRaw", m.context, "existing", mock.Anything).
 		Return(image.InspectResponse{ID: "image-id"}, nil, nil).
 		Once()
 
@@ -736,7 +736,7 @@ func TestPullPolicyPassedAsIfNotPresentForNonExistingAndConfigAlways(t *testing.
 	pullImageHookCalled := false
 	m.onPullImageHookFunc = func() { pullImageHookCalled = true }
 
-	c.On("ImageInspectWithRaw", m.context, "not-existing").
+	c.On("ImageInspectWithPlatformAndRaw", m.context, "not-existing", mock.Anything).
 		Return(image.InspectResponse{}, nil, os.ErrNotExist).
 		Once()
 
@@ -744,7 +744,7 @@ func TestPullPolicyPassedAsIfNotPresentForNonExistingAndConfigAlways(t *testing.
 		Return(nil).
 		Once()
 
-	c.On("ImageInspectWithRaw", m.context, "not-existing").
+	c.On("ImageInspectWithPlatformAndRaw", m.context, "not-existing", mock.Anything).
 		Return(image.InspectResponse{ID: "image-id"}, nil, nil).
 		Once()
 
@@ -824,7 +824,7 @@ func TestPullPolicyWhenConfigIsAllowed(t *testing.T) {
 	m := newDefaultTestManager(t, c, dockerConfig)
 	m.onPullImageHookFunc = func() { assert.Fail(t, "image should not be pulled") }
 
-	c.On("ImageInspectWithRaw", m.context, "existing").
+	c.On("ImageInspectWithPlatformAndRaw", m.context, "existing", mock.Anything).
 		Return(image.InspectResponse{ID: "existing"}, nil, nil).
 		Once()
 
@@ -960,13 +960,13 @@ func testDeniesDockerImage(
 }
 
 func addFindsLocalImageExpectations(c *docker.MockClient, imageName string) {
-	c.On("ImageInspectWithRaw", mock.Anything, imageName).
+	c.On("ImageInspectWithPlatformAndRaw", mock.Anything, imageName, mock.Anything).
 		Return(image.InspectResponse{ID: "this-image"}, nil, nil).
 		Once()
 }
 
 func addPullsRemoteImageExpectations(c *docker.MockClient, imageName string) {
-	c.On("ImageInspectWithRaw", mock.Anything, imageName).
+	c.On("ImageInspectWithPlatformAndRaw", mock.Anything, imageName, mock.Anything).
 		Return(image.InspectResponse{ID: "not-this-image"}, nil, nil).
 		Once()
 
@@ -974,13 +974,13 @@ func addPullsRemoteImageExpectations(c *docker.MockClient, imageName string) {
 		Return(nil).
 		Once()
 
-	c.On("ImageInspectWithRaw", mock.Anything, imageName).
+	c.On("ImageInspectWithPlatformAndRaw", mock.Anything, imageName, mock.Anything).
 		Return(image.InspectResponse{ID: "this-image"}, nil, nil).
 		Once()
 }
 
 func addDeniesPullExpectations(c *docker.MockClient, imageName string) {
-	c.On("ImageInspectWithRaw", mock.Anything, imageName).
+	c.On("ImageInspectWithPlatformAndRaw", mock.Anything, imageName, mock.Anything).
 		Return(image.InspectResponse{ID: "image"}, nil, nil).
 		Once()
 
@@ -1047,7 +1047,7 @@ func TestDockerGetImagePlatformSuccess(t *testing.T) {
 		Return(nil).
 		Once()
 
-	c.On("ImageInspectWithRaw", m.context, "test").
+	c.On("ImageInspectWithPlatformAndRaw", m.context, "test", mock.Anything).
 		Return(image.InspectResponse{Architecture: "arm64/v8"}, nil, nil).
 		Once()
 
@@ -1105,4 +1105,99 @@ func TestResolveAuthConfigForImageWarnsMissingCredentialHelper(t *testing.T) {
 	authConfig, err := m.resolveAuthConfigForImage("registry.domain.tld:5005/image/name:version")
 	assert.NoError(t, err)
 	assert.Nil(t, authConfig)
+}
+
+func TestGetImageUsingPullPolicyAlwaysWithPlatform(t *testing.T) {
+	c := docker.NewMockClient(t)
+
+	dockerConfig := &common.DockerConfig{}
+	dockerOptions := spec.ImageDockerOptions{Platform: "linux/arm64"}
+	m := newDefaultTestManager(t, c, dockerConfig)
+
+	c.On("ImageInspectWithPlatformAndRaw", m.context, "ubuntu", mock.MatchedBy(func(platform string) bool {
+		return assert.Equal(t, "linux/arm64", platform)
+	})).
+		Return(image.InspectResponse{Architecture: "arm64"}, nil, nil).
+		Once()
+
+	image, err := m.getImageUsingPullPolicy("ubuntu", dockerOptions, common.PullPolicyAlways)
+	assert.NoError(t, err)
+	assert.NotNil(t, image)
+}
+
+func TestGetImageUsingPullPolicyAlwaysWithoutPlatform(t *testing.T) {
+	c := docker.NewMockClient(t)
+
+	dockerConfig := &common.DockerConfig{}
+	dockerOptions := spec.ImageDockerOptions{Platform: ""}
+	m := newDefaultTestManager(t, c, dockerConfig)
+
+	c.On("ImageInspectWithPlatformAndRaw", m.context, "ubuntu", mock.MatchedBy(func(platform string) bool {
+		return assert.Equal(t, "", platform)
+	})).
+		Return(image.InspectResponse{Architecture: "amd64"}, nil, nil).
+		Once()
+
+	image, err := m.getImageUsingPullPolicy("ubuntu", dockerOptions, common.PullPolicyAlways)
+	assert.NoError(t, err)
+	assert.NotNil(t, image)
+}
+
+func TestGetImageUsingPullPolicyIfNotPresentWrongPlatformCachedImageTriggersPull(t *testing.T) {
+	c := docker.NewMockClient(t)
+	m := newDefaultTestManager(t, c, &common.DockerConfig{})
+	options := spec.ImageDockerOptions{Platform: "linux/arm64"}
+
+	notFoundErr := errors.New("No such image: ubuntu (platform: linux/arm64)")
+
+	c.On("ImageInspectWithPlatformAndRaw", m.context, "ubuntu", "linux/arm64").
+		Return(image.InspectResponse{}, nil, notFoundErr).
+		Once()
+
+	c.On("ImagePullBlocking", m.context, "ubuntu:latest", mock.MatchedBy(func(opts image.PullOptions) bool {
+		return assert.Equal(t, "linux/arm64", opts.Platform)
+	})).
+		Return(nil).
+		Once()
+
+	c.On("ImageInspectWithPlatformAndRaw", m.context, "ubuntu", "linux/arm64").
+		Return(image.InspectResponse{ID: "ubuntu", Architecture: "arm64"}, nil, nil).
+		Once()
+
+	img, err := m.getImageUsingPullPolicy("ubuntu", options, common.PullPolicyIfNotPresent)
+
+	assert.NoError(t, err)
+	assert.NotNil(t, img)
+	assert.Equal(t, "arm64", img.Architecture)
+}
+
+func TestGetImageUsingPullPolicyIfNotPresentMatchingPlatformCachedSkipsPull(t *testing.T) {
+	c := docker.NewMockClient(t)
+	m := newDefaultTestManager(t, c, &common.DockerConfig{})
+	options := spec.ImageDockerOptions{Platform: "linux/arm64"}
+
+	c.On("ImageInspectWithPlatformAndRaw", m.context, "ubuntu", "linux/arm64").
+		Return(image.InspectResponse{ID: "sha256:cachedarm64", Architecture: "arm64"}, nil, nil).
+		Once()
+
+	img, err := m.getImageUsingPullPolicy("ubuntu", options, common.PullPolicyIfNotPresent)
+
+	assert.NoError(t, err)
+	assert.NotNil(t, img)
+}
+
+func TestGetImageUsingPullPolicyNeverReturnsInspectErrorWithoutPulling(t *testing.T) {
+	c := docker.NewMockClient(t)
+	m := newDefaultTestManager(t, c, &common.DockerConfig{})
+	options := spec.ImageDockerOptions{Platform: "linux/arm64"}
+	notFoundErr := errors.New("No such image")
+
+	c.On("ImageInspectWithPlatformAndRaw", m.context, "ubuntu", "linux/arm64").
+		Return(image.InspectResponse{}, nil, notFoundErr).
+		Once()
+
+	img, err := m.getImageUsingPullPolicy("ubuntu", options, common.PullPolicyNever)
+
+	assert.Error(t, err)
+	assert.NotNil(t, img)
 }
