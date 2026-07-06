@@ -41,6 +41,8 @@ build_filters() {
   local flags="$1"
   [ -z "$flags" ] && return 0
   local IFS=,
+  # Intentional word splitting on IFS=, to emit one --filter per flag
+  # shellcheck disable=SC2086
   printf -- '--filter=%s\n' $flags
 }
 
