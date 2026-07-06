@@ -8,9 +8,7 @@ import (
 	"time"
 
 	"github.com/docker/docker/api/types/container"
-	"github.com/docker/docker/api/types/filters"
 	network "github.com/docker/docker/api/types/network"
-	"github.com/sirupsen/logrus"
 
 	"gitlab.com/gitlab-org/gitlab-runner/common"
 	"gitlab.com/gitlab-org/gitlab-runner/executors/docker/internal/labels"
@@ -28,70 +26,50 @@ type Manager interface {
 	// build. User-defined networks are inspected to verify they still exist;
 	// built-in modes (bridge, none, default, etc.) are recorded as-is.
 	Adopt(ctx context.Context, networkMode container.NetworkMode) error
+	// Close stops the per-job network GC goroutine (if any) without removing any
+	// networks. It must be called when the manager's docker connection is being
+	// torn down (including for suspended builds, where Cleanup is skipped) so the
+	// GC does not outlive the connection it depends on.
+	Close()
 }
 
 type manager struct {
-	logger   debugLogger
-	client   docker.Client
-	gcCancel context.CancelFunc
-	build    *common.Build
-	labeler  labels.Labeler
+	logger  debugLogger
+	client  docker.Client
+	gc      *GC
+	build   *common.Build
+	labeler labels.Labeler
 
 	networkMode  container.NetworkMode
 	buildNetwork network.Inspect
 	perBuild     bool
 }
 
-func NewManager(logger debugLogger, dockerClient docker.Client, build *common.Build, labeler labels.Labeler) Manager {
-	gcCtx, gcCancel := context.WithCancel(context.Background())
+// NewManager creates a network Manager. When enableGC is true, a per-job
+// background GC is started over dockerClient to reclaim networks leaked by
+// previous jobs on the same (job-scoped) docker connection — e.g. autoscaler or
+// docker+machine daemons that are only reachable while a job holds the tunnel.
+// For fixed-host docker connections the GC is owned by the provider instead, so
+// callers pass enableGC=false.
+func NewManager(logger debugLogger, dockerClient docker.Client, build *common.Build, labeler labels.Labeler, enableGC bool) Manager {
 	m := &manager{
-		logger:   logger,
-		client:   dockerClient,
-		build:    build,
-		labeler:  labeler,
-		gcCancel: gcCancel,
+		logger:  logger,
+		client:  dockerClient,
+		build:   build,
+		labeler: labeler,
 	}
-	go m.runNetworkGC(gcCtx, 2*time.Minute, 5*time.Minute)
+	if enableGC && dockerClient != nil {
+		m.gc = NewGC(dockerClient, defaultGCGracePeriod, defaultGCInterval)
+		m.gc.Start()
+	}
 	return m
 }
 
-func (m *manager) runNetworkGC(ctx context.Context, gracePeriod time.Duration, interval time.Duration) {
-	ticker := time.NewTicker(interval)
-	defer ticker.Stop()
-	for {
-		select {
-		case <-ctx.Done():
-			return
-		case <-ticker.C:
-			m.pruneOrphanedNetworks(ctx, gracePeriod)
-		}
-	}
-}
-
-func (m *manager) pruneOrphanedNetworks(ctx context.Context, gracePeriod time.Duration) {
-	networks, err := m.client.NetworkList(ctx, network.ListOptions{
-		Filters: filters.NewArgs(
-			filters.Arg("label", "com.gitlab.gitlab-runner.managed=true"),
-		),
-	})
-	if err != nil {
-		logrus.WithError(err).Warn("GC: failed to list managed networks")
-		return
-	}
-
-	for _, net := range networks {
-		createdAt, err := time.Parse(time.RFC3339, net.Labels["com.gitlab.gitlab-runner.created-at"])
-		if err != nil || time.Since(createdAt) < gracePeriod {
-			continue // skip networks within grace period
-		}
-		if len(net.Containers) > 0 {
-			continue // skip networks with active containers
-		}
-		if err := m.client.NetworkRemove(ctx, net.ID); err != nil {
-			logrus.WithField("network_id", net.ID).WithError(err).Warn("GC: failed to remove orphaned network")
-		} else {
-			logrus.WithField("network_id", net.ID).Info("GC: removed orphaned network")
-		}
+// Close stops the per-job GC goroutine, if one was started. It is safe to call
+// multiple times and from multiple goroutines.
+func (m *manager) Close() {
+	if m.gc != nil {
+		m.gc.Close()
 	}
 }
 
@@ -175,7 +153,12 @@ func (m *manager) Cleanup(ctx context.Context) error {
 		return nil
 	}
 
-	m.gcCancel()
+	// Stop the per-job GC (if any) unconditionally: it shares this build's docker
+	// connection, which is torn down right after Cleanup, so it cannot be used to
+	// retry a failed removal. Orphaned networks left behind here are reclaimed by a
+	// later job's GC (or the provider-level GC) instead.
+	m.Close()
+
 	m.logger.Debugln("Removing network: ", m.buildNetwork.ID)
 
 	err := m.client.NetworkRemove(ctx, m.buildNetwork.ID)

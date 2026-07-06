@@ -136,6 +136,39 @@ func (_c *MockManager_Cleanup_Call) RunAndReturn(run func(ctx context.Context) e
 	return _c
 }
 
+// Close provides a mock function for the type MockManager
+func (_mock *MockManager) Close() {
+	_mock.Called()
+	return
+}
+
+// MockManager_Close_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'Close'
+type MockManager_Close_Call struct {
+	*mock.Call
+}
+
+// Close is a helper method to define mock.On call
+func (_e *MockManager_Expecter) Close() *MockManager_Close_Call {
+	return &MockManager_Close_Call{Call: _e.mock.On("Close")}
+}
+
+func (_c *MockManager_Close_Call) Run(run func()) *MockManager_Close_Call {
+	_c.Call.Run(func(args mock.Arguments) {
+		run()
+	})
+	return _c
+}
+
+func (_c *MockManager_Close_Call) Return() *MockManager_Close_Call {
+	_c.Call.Return()
+	return _c
+}
+
+func (_c *MockManager_Close_Call) RunAndReturn(run func()) *MockManager_Close_Call {
+	_c.Run(run)
+	return _c
+}
+
 // Create provides a mock function for the type MockManager
 func (_mock *MockManager) Create(ctx context.Context, networkMode string, enableIPv6 bool) (container.NetworkMode, error) {
 	ret := _mock.Called(ctx, networkMode, enableIPv6)

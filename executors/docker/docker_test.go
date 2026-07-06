@@ -1904,6 +1904,7 @@ func getExecutorForNetworksTests(t *testing.T, test networksTestCase) *executor 
 
 	clientMock := docker.NewMockClient(t)
 	networksManagerMock := networks.NewMockManager(t)
+	networksManagerMock.On("Close").Return().Maybe()
 
 	oldCreateNetworksManager := createNetworksManager
 	t.Cleanup(func() {
