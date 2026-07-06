@@ -311,7 +311,7 @@ The command exits with a non-zero status if any of the above are found, or if
 the configuration file does not exist. Unlike `run` and `register`, `lint`
 treats a missing configuration file as a hard error.
 
-Use it to validate a configuration before restarting the runner, or in CI:
+Use `lint` to validate a configuration before restarting the runner, or in CI:
 
 ```shell
 gitlab-runner lint --config /etc/gitlab-runner/config.toml
