@@ -80,6 +80,43 @@ func injectSuspendCap(c *api.Container) {
 	}
 }
 
+// guardSuspendCompatibility runs every suspend/resume compatibility check
+// before any Kubernetes resources are created. It is a no-op for jobs that
+// aren't suspendable.
+func (s *executor) guardSuspendCompatibility() error {
+	if !s.isSuspendableJob() {
+		return nil
+	}
+
+	if s.Build.IsFeatureFlagOn(featureflags.UseLegacyKubernetesExecutionStrategy) {
+		return errors.New(
+			"suspend/resume requires the attach execution strategy and cannot run with " +
+				"FF_USE_LEGACY_KUBERNETES_EXECUTION_STRATEGY enabled: the overlay build " +
+				"container relies on attach, and the suspend volumes are not added in the " +
+				"legacy code path. Disable that feature flag to use suspendable environments")
+	}
+
+	if s.Build.IsFeatureFlagOn(featureflags.KubernetesHonorEntrypoint) {
+		for _, svc := range s.options.Services {
+			if len(svc.Entrypoint) > 0 || len(svc.Command) > 0 {
+				return errors.New(
+					"suspend/resume is not compatible with FF_KUBERNETES_HONOR_ENTRYPOINT when " +
+						"a service declares an explicit entrypoint or command: the flag changes " +
+						"how the overlay entrypoint is threaded through the service container, " +
+						"causing the service to be unreachable after pivot_root. " +
+						"Disable FF_KUBERNETES_HONOR_ENTRYPOINT to use suspendable environments " +
+						"with overlay-wrapped service containers")
+			}
+		}
+	}
+
+	if err := s.guardSuspendSecurityContext(); err != nil {
+		return err
+	}
+
+	return s.guardSuspendReservedMountPaths()
+}
+
 // guardSuspendSecurityContext checks that the build container's security
 // context is compatible with the overlay entrypoint.
 //
