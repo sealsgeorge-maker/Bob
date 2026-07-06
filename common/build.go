@@ -1271,6 +1271,21 @@ func (b *Build) run(ctx, prepareCtx context.Context, trace JobTrace, executor Ex
 			return b.handleError(context.Cause(ctx))
 		}
 
+		// A system interrupt may have raced with the build finishing.
+		// Go's select is non-deterministic when multiple cases are ready,
+		// so if an interrupt signal is already pending in the channel,
+		// honour it rather than returning the build's own error.
+		select {
+		case signal := <-b.SystemInterrupt:
+			err = &BuildError{
+				Inner:         fmt.Errorf("aborted: %v", signal),
+				FailureReason: RunnerInterrupted,
+			}
+			b.setCurrentState(BuildRunRuntimeTerminated)
+			return err
+		default:
+		}
+
 		if err != nil {
 			b.setCurrentState(BuildRunRuntimeFailed)
 		} else {
