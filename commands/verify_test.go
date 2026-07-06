@@ -28,7 +28,7 @@ func TestVerifyCommand_Execute(t *testing.T) {
 			name: "no selector verifies all runners",
 			setup: func(tb testing.TB) common.Network {
 				tb.Helper()
-				mn := common.NewMockNetwork(t)
+				mn := common.NewMockNetwork(tb)
 				mn.On("VerifyRunner", mock.Anything, mock.Anything).Return(&common.VerifyRunnerResponse{}).Times(3)
 				return mn
 			},
@@ -43,7 +43,7 @@ func TestVerifyCommand_Execute(t *testing.T) {
 			env:  map[string]string{"CI_SERVER_TOKEN": "vault:secret/data/foo#secrets.bar"},
 			setup: func(tb testing.TB) common.Network {
 				tb.Helper()
-				mn := common.NewMockNetwork(t)
+				mn := common.NewMockNetwork(tb)
 				mn.On("VerifyRunner", mock.Anything, mock.Anything).Return(&common.VerifyRunnerResponse{}).Times(3)
 				return mn
 			},
@@ -53,7 +53,7 @@ func TestVerifyCommand_Execute(t *testing.T) {
 			env:  map[string]string{"CI_SERVER_URL": "https://not-configured.example.com/"},
 			setup: func(tb testing.TB) common.Network {
 				tb.Helper()
-				mn := common.NewMockNetwork(t)
+				mn := common.NewMockNetwork(tb)
 				mn.On("VerifyRunner", mock.Anything, mock.Anything).Return(&common.VerifyRunnerResponse{}).Times(3)
 				return mn
 			},
@@ -63,7 +63,7 @@ func TestVerifyCommand_Execute(t *testing.T) {
 			args: []string{"--token", "test-token2"},
 			setup: func(tb testing.TB) common.Network {
 				tb.Helper()
-				mn := common.NewMockNetwork(t)
+				mn := common.NewMockNetwork(tb)
 				mn.On(
 					"VerifyRunner",
 					mock.MatchedBy(func(cfg common.RunnerConfig) bool {
@@ -79,7 +79,7 @@ func TestVerifyCommand_Execute(t *testing.T) {
 			args: []string{"--url", "https://gitlab.example.com/", "--token", "test-token2"},
 			setup: func(tb testing.TB) common.Network {
 				tb.Helper()
-				mn := common.NewMockNetwork(t)
+				mn := common.NewMockNetwork(tb)
 				mn.On(
 					"VerifyRunner",
 					mock.MatchedBy(func(cfg common.RunnerConfig) bool {
