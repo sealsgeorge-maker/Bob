@@ -241,7 +241,11 @@ func (e *executor) runServiceHealthCheckContainer(service *serviceInfo, timeout 
 	if err != nil {
 		return fmt.Errorf("create service container: %w", err)
 	}
-	defer func() { _ = e.removeContainer(e.Context, resp.ID) }()
+	defer func() {
+		removeCtx, removeCancel := context.WithTimeout(context.Background(), dockerCleanupTimeout)
+		defer removeCancel()
+		_ = e.removeContainer(removeCtx, resp.ID)
+	}()
 
 	e.BuildLogger.Debugln(fmt.Sprintf("Starting service healthcheck container %s (%s)...", containerName, resp.ID))
 	err = e.dockerConn.ContainerStart(e.Context, resp.ID, container.StartOptions{})

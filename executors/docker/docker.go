@@ -1166,7 +1166,9 @@ func (e *executor) startAndWatchContainer(ctx context.Context, id string, input 
 	// can leave the container in a state that cannot easily be recovered
 	// from.
 	if ctx.Err() != nil {
-		_ = e.removeContainer(e.Context, id)
+		removeCtx, removeCancel := context.WithTimeout(context.Background(), dockerCleanupTimeout)
+		_ = e.removeContainer(removeCtx, id)
+		removeCancel()
 	}
 
 	return err
@@ -1185,6 +1187,11 @@ func (e *executor) removeContainer(ctx context.Context, id string) error {
 	err := e.dockerConn.ContainerRemove(ctx, id, options)
 	if docker.IsErrNotFound(err) {
 		return nil
+	}
+	if err != nil {
+		e.BuildLogger.Debugln("Removing container", id, "failed, attempting SIGKILL: ", err)
+		_ = e.dockerConn.ContainerKill(ctx, id, "SIGKILL")
+		err = e.dockerConn.ContainerRemove(ctx, id, options)
 	}
 	if err != nil {
 		e.BuildLogger.Debugln("Removing container", id, "finished with error", err)

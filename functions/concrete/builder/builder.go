@@ -450,7 +450,7 @@ func (b *builder) buildSteps() []stages.Step {
 			Step:         string(step.Name),
 			Script:       script,
 			AllowFailure: step.AllowFailure,
-			OnSuccess:    step.When == spec.StepWhenAlways || step.When == spec.StepWhenOnSuccess,
+			OnSuccess:    step.When == spec.StepWhenAlways || step.When == spec.StepWhenOnSuccess || step.When == "",
 			OnFailure:    step.When == spec.StepWhenAlways || step.When == spec.StepWhenOnFailure,
 		})
 

@@ -161,7 +161,9 @@ func (s *commandExecutor) Connect(ctx context.Context) (func() (io.ReadWriteClos
 			resp:   hijacked,
 			reader: r,
 			cleanup: func() {
-				if err := s.dockerConn.ContainerStop(s.Context, ctr.ID, container.StopOptions{}); err != nil {
+				stopCtx, stopCancel := context.WithTimeout(context.Background(), dockerCleanupTimeout)
+				defer stopCancel()
+				if err := s.dockerConn.ContainerStop(stopCtx, ctr.ID, container.StopOptions{}); err != nil {
 					s.BuildLogger.Errorln("Stopping steps container", err)
 				}
 			},

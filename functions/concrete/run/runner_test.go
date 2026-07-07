@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -336,28 +337,40 @@ func TestGitlabEnv_Cleanup(t *testing.T) {
 }
 
 func TestAfterScript_ErrorHandling(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("exit codes via shell; skip on windows")
+	}
+
 	tests := []struct {
 		name            string
 		ignoreErrors    bool
-		existingErr     error
-		wantErrNil      bool
-		wantOriginalErr bool
+		scriptCode      string
+		afterScriptCode string
+		wantExitCode    int
 		wantStderr      string
+		wantNilErr      bool
 	}{
 		{
-			name:         "ignore errors: after_script failure is logged and suppressed",
-			ignoreErrors: true,
-			wantErrNil:   true,
-			wantStderr:   "after_script failed, but job will continue unaffected",
+			name:            "ignore errors: after_script failure is logged and suppressed",
+			ignoreErrors:    true,
+			scriptCode:      "exit 0",
+			afterScriptCode: "exit 1",
+			wantNilErr:      true,
+			wantStderr:      "after_script failed, but job will continue unaffected",
 		},
 		{
-			name:       "do not ignore: after_script error promoted when no script error",
-			wantErrNil: false,
+			name:            "do not ignore: after_script error promoted when no script error",
+			ignoreErrors:    false,
+			scriptCode:      "exit 0",
+			afterScriptCode: "exit 3",
+			wantExitCode:    3,
 		},
 		{
 			name:            "do not ignore: original script error preserved",
-			existingErr:     errors.New("original script error"),
-			wantOriginalErr: true,
+			ignoreErrors:    false,
+			scriptCode:      "exit 2",
+			afterScriptCode: "exit 3",
+			wantExitCode:    2,
 		},
 	}
 
@@ -366,19 +379,23 @@ func TestAfterScript_ErrorHandling(t *testing.T) {
 			r := testRunner(t, &Config{
 				AfterScriptIgnoreErrors: tt.ignoreErrors,
 				Steps: []stages.Step{
-					{Step: afterScriptStepName, Script: []string{"exit 1"}, OnSuccess: true, OnFailure: true},
+					{Step: "build", Script: []string{tt.scriptCode}, OnSuccess: true},
+					{Step: afterScriptStepName, Script: []string{tt.afterScriptCode}, OnSuccess: true, OnFailure: true},
 				},
 			})
 
-			err := r.runAfterScriptSteps(t.Context(), r.config.Steps, tt.existingErr)
+			err := r.executeSteps(t.Context())
 
-			switch {
-			case tt.wantErrNil:
+			if tt.wantNilErr {
 				assert.NoError(t, err)
-			case tt.wantOriginalErr:
-				assert.Equal(t, tt.existingErr, err)
-			default:
-				assert.Error(t, err)
+			} else {
+				// Script failures surface as *exec.ExitError (wrapped by step.Run);
+				// our *ExitError wrapper is only used for timeout/cancel classification.
+				require.Error(t, err)
+				var execErr *exec.ExitError
+				require.True(t, errors.As(err, &execErr),
+					"expected *exec.ExitError in chain, got %T: %v", err, err)
+				assert.Equal(t, tt.wantExitCode, execErr.ExitCode())
 			}
 
 			if tt.wantStderr != "" {
@@ -427,7 +444,7 @@ func TestAfterScript_SetsScriptCancelNil(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			r := testRunner(t, &Config{})
 
-			_ = r.runAfterScriptSteps(t.Context(), tt.steps, nil)
+			_ = r.runAfterScriptSteps(t.Context(), tt.steps)
 
 			r.mu.Lock()
 			assert.Nil(t, r.scriptCancel)
