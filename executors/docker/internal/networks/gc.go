@@ -111,40 +111,50 @@ func (g *GC) pruneOrphanedNetworks(ctx context.Context) {
 	}
 
 	for _, net := range networks {
-		inspected, err := g.client.NetworkInspect(ctx, net.ID)
-		if err != nil {
-			if dockerclient.IsErrConnectionFailed(err) {
-				logrus.WithField("network_id", net.ID).WithError(err).Debug("GC: docker daemon unavailable, will retry later")
-				return
-			}
-			logrus.WithField("network_id", net.ID).WithError(err).Warn("GC: failed to inspect network")
-			continue
+		// A connection failure means the daemon is unavailable, so abort the
+		// whole cycle rather than churning through the remaining networks.
+		if daemonUnavailable := g.pruneNetwork(ctx, net); daemonUnavailable {
+			return
 		}
-
-		if time.Since(inspected.Created) < g.gracePeriod {
-			continue
-		}
-
-		if len(inspected.Containers) > 0 {
-			if !g.removeStoppedContainers(ctx, net.ID, inspected) {
-				continue
-			}
-		}
-
-		if err := g.client.NetworkRemove(ctx, net.ID); err != nil {
-			if dockerclient.IsErrConnectionFailed(err) {
-				logrus.WithField("network_id", net.ID).WithError(err).Debug("GC: docker daemon unavailable, will retry later")
-				return
-			}
-			logrus.WithField("network_id", net.ID).WithError(err).Warn("GC: failed to remove orphaned network")
-			continue
-		}
-		logrus.WithFields(logrus.Fields{
-			"network_id":   net.ID,
-			"network_name": net.Name,
-			"job_id":       inspected.Labels["com.gitlab.gitlab-runner.job.id"],
-		}).Info("GC: removed orphaned network")
 	}
+}
+
+// pruneNetwork evaluates and, if orphaned, removes a single managed network. It
+// returns true when the docker daemon is unavailable, signalling the caller to
+// abort the current GC cycle.
+func (g *GC) pruneNetwork(ctx context.Context, net network.Summary) bool {
+	inspected, err := g.client.NetworkInspect(ctx, net.ID)
+	if err != nil {
+		if dockerclient.IsErrConnectionFailed(err) {
+			logrus.WithField("network_id", net.ID).WithError(err).Debug("GC: docker daemon unavailable, will retry later")
+			return true
+		}
+		logrus.WithField("network_id", net.ID).WithError(err).Warn("GC: failed to inspect network")
+		return false
+	}
+
+	if time.Since(inspected.Created) < g.gracePeriod {
+		return false
+	}
+
+	if len(inspected.Containers) > 0 && !g.removeStoppedContainers(ctx, net.ID, inspected) {
+		return false
+	}
+
+	if err := g.client.NetworkRemove(ctx, net.ID); err != nil {
+		if dockerclient.IsErrConnectionFailed(err) {
+			logrus.WithField("network_id", net.ID).WithError(err).Debug("GC: docker daemon unavailable, will retry later")
+			return true
+		}
+		logrus.WithField("network_id", net.ID).WithError(err).Warn("GC: failed to remove orphaned network")
+		return false
+	}
+	logrus.WithFields(logrus.Fields{
+		"network_id":   net.ID,
+		"network_name": net.Name,
+		"job_id":       inspected.Labels["com.gitlab.gitlab-runner.job.id"],
+	}).Info("GC: removed orphaned network")
+	return false
 }
 
 // removeStoppedContainers removes all containers connected to the network,
