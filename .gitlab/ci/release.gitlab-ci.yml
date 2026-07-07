@@ -122,12 +122,10 @@ development docker images:
     - .docker
     - .go-cache
     - .rules:release:development:merge-requests
+    - .release_artifacts
   needs:
     - "helper images"
     - "runner images"
-  artifacts:
-    paths:
-      - out/release_artifacts/*
   script:
     - *overwrite_security_docker_variables
     - echo "${CI_REGISTRY_PASSWORD}" | docker login --username "${CI_REGISTRY_USER}" --password-stdin "${CI_REGISTRY}"
@@ -135,7 +133,7 @@ development docker images:
     - tags=$(make print_image_tags)
     # dev gitlab registry images
     - (cd scripts/pusher && ./pusher runner-images.json "${CI_REGISTRY_IMAGE}/gitlab-runner-dev" $tags)
-    - (cd scripts/pusher && ./pusher helper-images.json "${CI_REGISTRY_IMAGE}/gitlab-runner-helper-dev" $tags)
+    - (cd scripts/pusher && ./pusher -gen-indexes helper-images.json "${CI_REGISTRY_IMAGE}/gitlab-runner-helper-dev" $tags)
 
 bleeding edge docker images:
   stage: release
@@ -143,15 +141,13 @@ bleeding edge docker images:
     - .docker
     - .go-cache
     - .rules:release:bleeding-edge
+    - .release_artifacts
   environment:
     name: bleeding_edge/docker_images/linux
     url: https://hub.docker.com/r/gitlab/gitlab-runner/tags/
   needs:
     - "helper images"
     - "runner images"
-  artifacts:
-    paths:
-      - out/release_artifacts/*
   script:
     - *overwrite_security_docker_variables
     - echo "${CI_REGISTRY_PASSWORD}" | docker login --username "${CI_REGISTRY_USER}" --password-stdin "${CI_REGISTRY}"
@@ -160,10 +156,10 @@ bleeding edge docker images:
     - tags=$(make print_image_tags)
     # bleeding gitlab registry images
     - (cd scripts/pusher && ./pusher runner-images.json "${CI_REGISTRY_IMAGE}" $tags)
-    - (cd scripts/pusher && ./pusher helper-images.json "${CI_REGISTRY_IMAGE}/gitlab-runner-helper" $tags)
+    - (cd scripts/pusher && ./pusher -gen-indexes helper-images.json "${CI_REGISTRY_IMAGE}/gitlab-runner-helper" $tags)
     # bleeding docker hub registry images
     - (cd scripts/pusher && ./pusher runner-images.json "registry.hub.docker.com/gitlab/gitlab-runner" $tags)
-    - (cd scripts/pusher && ./pusher helper-images.json "registry.hub.docker.com/gitlab/gitlab-runner-helper" $tags)
+    - (cd scripts/pusher && ./pusher -gen-indexes helper-images.json "registry.hub.docker.com/gitlab/gitlab-runner-helper" $tags)
 
 stable docker images:
   stage: release
@@ -177,15 +173,13 @@ stable docker images:
     - .docker
     - .go-cache
     - .rules:release:stable:branch
+    - .release_artifacts
   environment:
     name: stable/docker_images/linux
     url: https://hub.docker.com/r/gitlab/gitlab-runner/tags/
   dependencies:
     - "helper images"
     - "runner images"
-  artifacts:
-    paths:
-      - out/release_artifacts/*
   script:
     - *overwrite_security_docker_variables
     - echo "${CI_REGISTRY_PASSWORD}" | docker login --username "${CI_REGISTRY_USER}" --password-stdin "${CI_REGISTRY}"
@@ -195,10 +189,10 @@ stable docker images:
     - tags=$(make print_image_tags)
     # stable gitlab registry images
     - (cd scripts/pusher && ./pusher runner-images.json "${CI_REGISTRY_IMAGE}" $tags)
-    - (cd scripts/pusher && ./pusher helper-images.json "${CI_REGISTRY_IMAGE}/gitlab-runner-helper" $tags)
+    - (cd scripts/pusher && ./pusher -gen-indexes helper-images.json "${CI_REGISTRY_IMAGE}/gitlab-runner-helper" $tags)
     # stable docker hub registry images
     - (cd scripts/pusher && ./pusher runner-images.json "registry.hub.docker.com/gitlab/gitlab-runner" $tags)
-    - (cd scripts/pusher && ./pusher helper-images.json "registry.hub.docker.com/gitlab/gitlab-runner-helper" $tags)
+    - (cd scripts/pusher && ./pusher -gen-indexes helper-images.json "registry.hub.docker.com/gitlab/gitlab-runner-helper" $tags)
     # stable aws registry images
     - (cd scripts/pusher && ./pusher runner-images.json "public.ecr.aws/gitlab/gitlab-runner" $tags)
-    - (cd scripts/pusher && ./pusher helper-images.json "public.ecr.aws/gitlab/gitlab-runner-helper" $tags)
+    - (cd scripts/pusher && ./pusher -gen-indexes helper-images.json "public.ecr.aws/gitlab/gitlab-runner-helper" $tags)

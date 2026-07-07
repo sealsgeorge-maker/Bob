@@ -49,6 +49,14 @@ const (
 	//	- support alternative URL formats (git+ssh, ...) for repo
 	externalGitConfigFile = ".gitlab-runner.ext.conf"
 
+	// globalGitConfigSeedFile is the base name of the file GIT_CONFIG_GLOBAL
+	// points at when FF_GIT_URLS_WITHOUT_TOKENS=true, so externalGitConfigFile
+	// reaches every git invocation in the job, not just those inside the
+	// project dir. Seeded with includes for the user's global config and
+	// externalGitConfigFile; the job's "git config --global" writes also land
+	// here. Never holds credentials.
+	globalGitConfigSeedFile = ".glr.gconf"
+
 	// credHelperCommand is the command to use as a git credential helper to pull credentials from the environment.
 	// git always comes (or depends) on a POSIX shell, so any helper can rely on that, regardless of the OS, git distribution, ...
 	credHelperCommand = `!f(){ if [ "$1" = "get" ] ; then echo "password=${CI_JOB_TOKEN}" ; fi ; } ; f`
@@ -63,10 +71,6 @@ const (
 var errUnknownGitStrategy = errors.New("unknown GIT_STRATEGY")
 
 type stringQuoter func(string) string
-
-func singleQuote(s string) string {
-	return fmt.Sprintf(`'%s'`, s)
-}
 
 func doubleQuote(s string) string {
 	return `"` + s + `"`
@@ -503,6 +507,10 @@ func (b *AbstractShell) writeGetSourcesScript(_ context.Context, w ShellWriter, 
 	w.Variable(spec.Variable{Key: "GIT_TERMINAL_PROMPT", Value: "0"})
 	w.Variable(spec.Variable{Key: "GCM_INTERACTIVE", Value: "Never"})
 
+	if err := b.setupTokenlessGitConfig(w, info.Build); err != nil {
+		return err
+	}
+
 	if !info.Build.IsSharedEnv() {
 		b.writeGitSSLConfig(w, info.Build, []string{"--global"})
 	}
@@ -595,6 +603,14 @@ func (b *AbstractShell) writeExports(w ShellWriter, info common.ShellScriptInfo)
 	})
 
 	w.SourceEnv(gitlabEnvFile)
+
+	// Re-exported every stage (git reads the env var live) so the seed file
+	// applies to every git invocation regardless of CWD. ExportRaw + TmpFile
+	// resolves the path at script-runtime without the variable-quoting path
+	// mangling it; emitted after SourceEnv so the job can't shadow it.
+	if info.Build.IsFeatureFlagOn(featureflags.GitURLsWithoutTokens) {
+		w.ExportRaw("GIT_CONFIG_GLOBAL", w.TmpFile(globalGitConfigSeedFile))
+	}
 }
 
 func (b *AbstractShell) writeCacheExports(w ShellWriter, variables map[string]string) string {
@@ -634,6 +650,38 @@ func (b *AbstractShell) getRemoteHost(build *common.Build) (string, error) {
 	}
 
 	return url_helpers.OnlySchemeAndHost(remoteURL).String(), nil
+}
+
+// proactiveAuthArgs returns `-c http.<remoteHost>.proactiveAuth=basic` when the
+// FF_USE_GIT_PROACTIVE_AUTH feature flag is enabled. The config is URL-scoped
+// to the remote host so it does not propagate (via GIT_CONFIG_PARAMETERS) to
+// child processes that fetch bundle URIs from signed third-party URLs, which
+// would otherwise fail with "insufficient capabilities" because the runner
+// also sets credential.interactive=never.
+//
+// If the remote host can't be determined, we fall back to the unscoped form so
+// proactive auth still works (matching the behavior prior to
+// https://gitlab.com/gitlab-org/gitlab-runner/-/work_items/39471). That
+// re-introduces the bundle-URI failure mode for that edge case, but keeps auth
+// working for public projects -- the original motivation for the feature flag.
+// This also matches the fallback in functions/concrete/run/stages/get_sources.go.
+func (b *AbstractShell) proactiveAuthArgs(w ShellWriter, build *common.Build) []string {
+	if !build.IsFeatureFlagOn(featureflags.UseGitProactiveAuth) {
+		return nil
+	}
+
+	arg := "http.proactiveAuth=basic"
+	host, err := b.getRemoteHost(build)
+	switch {
+	case err != nil:
+		w.Warningf("proactive auth: can't get repository host, using unscoped config. %v", err)
+	case host == "":
+		w.Warningf("proactive auth: repository host is empty, using unscoped config")
+	default:
+		arg = fmt.Sprintf("http.%s.proactiveAuth=basic", host)
+	}
+
+	return []string{"-c", arg}
 }
 
 func (b *AbstractShell) writeCloneFetchCmds(w ShellWriter, info common.ShellScriptInfo) error {
@@ -870,9 +918,7 @@ func (b *AbstractShell) writeRefspecFetchCmd(w ShellWriter, info common.ShellScr
 	fetchArgs := []string{"-c", userAgent}
 	// Force Git to send credentials proactively instead of waiting for a 401.
 	// This ensures the username is propagated to Gitaly for public projects.
-	if build.IsFeatureFlagOn(featureflags.UseGitProactiveAuth) {
-		fetchArgs = append(fetchArgs, "-c", "http.proactiveAuth=basic")
-	}
+	fetchArgs = append(fetchArgs, b.proactiveAuthArgs(w, build)...)
 	fetchArgs = append(fetchArgs, "fetch", "origin", "--no-recurse-submodules")
 	fetchArgs = append(fetchArgs, build.GitInfo.Refspecs...)
 	if depth > 0 {
@@ -933,9 +979,7 @@ func (b *AbstractShell) writeCloneRevisionCmd(w ShellWriter, info common.ShellSc
 	cloneArgs := []string{"-c", userAgent}
 	// Force Git to send credentials proactively instead of waiting for a 401.
 	// This ensures the username is propagated to Gitaly for public projects.
-	if build.IsFeatureFlagOn(featureflags.UseGitProactiveAuth) {
-		cloneArgs = append(cloneArgs, "-c", "http.proactiveAuth=basic")
-	}
+	cloneArgs = append(cloneArgs, b.proactiveAuthArgs(w, build)...)
 	cloneArgs = append(cloneArgs, "clone", "--no-checkout", remoteURL, projectDir, "--template", templateDir)
 
 	if depth > 0 {
@@ -1011,6 +1055,60 @@ func (b *AbstractShell) setupTemplateDir(w ShellWriter, build *common.Build, pro
 	return templateDir, remoteURL, nil
 }
 
+// setupGlobalGitConfigSeed writes the file GIT_CONFIG_GLOBAL points at,
+// include-chaining the per-job extConfigFile so its credential helper reaches
+// git everywhere (GIT_STRATEGY=none, clones outside the project tree, etc.),
+// which the .git/config include cannot.
+//
+// Setting GIT_CONFIG_GLOBAL makes git ignore the user's usual global config
+// ($HOME/.gitconfig and the default XDG $HOME/.config/git/config), so both are
+// chained back in. A non-default $XDG_CONFIG_HOME isn't covered: it can't be
+// referenced portably across bash and PowerShell ($HOME can). CommandArgExpand
+// expands $HOME at script-runtime (the executor's env, not the runner host's).
+func setupGlobalGitConfigSeed(w ShellWriter, extConfigFile string) {
+	seedFile := w.TmpFile(globalGitConfigSeedFile)
+	w.RmFile(seedFile)
+	w.CommandArgExpand("git", "config", "--file", seedFile, "--add", "include.path", "$HOME/.gitconfig")
+	w.CommandArgExpand("git", "config", "--file", seedFile, "--add", "include.path", "$HOME/.config/git/config")
+	w.CommandArgExpand("git", "config", "--file", seedFile, "--add", "include.path", extConfigFile)
+}
+
+// setupTokenlessGitConfig writes the GIT_CONFIG_GLOBAL seed file when the
+// feature flag is on, and additionally bootstraps a minimal extConfigFile
+// (credential helper only) when GIT_STRATEGY is none or empty - those
+// strategies bypass setupTemplateDir, which would otherwise write the full
+// extConfigFile referenced by the seed file's include chain.
+func (b *AbstractShell) setupTokenlessGitConfig(w ShellWriter, build *common.Build) error {
+	if !build.IsFeatureFlagOn(featureflags.GitURLsWithoutTokens) {
+		return nil
+	}
+
+	extConfigFile := w.TmpFile(externalGitConfigFile)
+	setupGlobalGitConfigSeed(w, extConfigFile)
+
+	strategy := build.GetGitStrategy()
+	if strategy == common.GitNone || strategy == common.GitEmpty {
+		return b.setupCredHelperOnly(w, build, extConfigFile)
+	}
+	return nil
+}
+
+// setupCredHelperOnly writes a minimal extConfigFile containing only the
+// credential helper. Used when GIT_STRATEGY is none or empty, where the full
+// setupExternalGitConfig path (insteadOf rewrites, Gitaly correlation header,
+// bundleURI, SSL) does not apply because no git checkout is performed, but
+// user-script git commands still need the helper reachable via the seed file's
+// include chain.
+func (b *AbstractShell) setupCredHelperOnly(w ShellWriter, build *common.Build, extConfigFile string) error {
+	w.RmFile(extConfigFile)
+	remoteHost, err := b.getRemoteHost(build)
+	if err != nil {
+		return err
+	}
+	w.SetupGitCredHelper(extConfigFile, "credential."+remoteHost, "gitlab-ci-token")
+	return nil
+}
+
 func (b *AbstractShell) writeGitCleanup(w ShellWriter, build *common.Build) {
 	projectDir := build.FullProjectDir()
 	submoduleStrategy := build.GetSubmoduleStrategy()
@@ -1079,9 +1177,7 @@ func (b *AbstractShell) writeCheckoutCmd(w ShellWriter, build *common.Build) {
 	// Force Git to send credentials proactively instead of waiting for a 401.
 	// This is needed because git checkout in partial-clone repositories can
 	// trigger lazy fetches from the promisor remote to retrieve missing objects.
-	if build.IsFeatureFlagOn(featureflags.UseGitProactiveAuth) {
-		checkoutArgs = append(checkoutArgs, "-c", "http.proactiveAuth=basic")
-	}
+	checkoutArgs = append(checkoutArgs, b.proactiveAuthArgs(w, build)...)
 	checkoutArgs = append(checkoutArgs, "checkout", "-f", "-q", build.GitInfo.Sha)
 	w.Command("git", checkoutArgs...)
 
@@ -1739,6 +1835,7 @@ func (b *AbstractShell) writeCleanupScript(_ context.Context, w ShellWriter, inf
 	w.RmFile(w.TmpFile(gitlabEnvFileName))
 	w.RmFile(w.TmpFile("masking.db"))
 	w.RmFile(w.TmpFile(externalGitConfigFile))
+	w.RmFile(w.TmpFile(globalGitConfigSeedFile))
 
 	for _, variable := range info.Build.GetAllVariables() {
 		if !variable.File {

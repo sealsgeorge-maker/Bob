@@ -2,18 +2,34 @@ package pull
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 	"sync"
+	"time"
 
+	"github.com/containerd/platforms"
 	cli "github.com/docker/cli/cli/config/types"
-	"github.com/docker/docker/api/types/image"
+	"github.com/moby/moby/api/types/image"
+	"github.com/moby/moby/client"
+	ocispec "github.com/opencontainers/image-spec/specs-go/v1"
 
 	"gitlab.com/gitlab-org/gitlab-runner/common"
 	"gitlab.com/gitlab-org/gitlab-runner/common/spec"
 	"gitlab.com/gitlab-org/gitlab-runner/helpers/docker"
 	"gitlab.com/gitlab-org/gitlab-runner/helpers/docker/auth"
 	"gitlab.com/gitlab-org/gitlab-runner/helpers/pull_policies"
+	"gitlab.com/gitlab-org/gitlab-runner/helpers/retry"
+)
+
+const (
+	// defaultPullMaxAttempts bounds how many times a single pull-policy attempt
+	// retries the underlying docker pull when it fails with a transient
+	// (network/registry) error. Non-transient failures (missing image, auth
+	// denied) are not retried.
+	defaultPullMaxAttempts     = 3
+	defaultPullRetryMinBackoff = 2 * time.Second
+	defaultPullRetryMaxBackoff = 10 * time.Second
 )
 
 type Manager interface {
@@ -44,6 +60,10 @@ type manager struct {
 	client              docker.Client
 	onPullImageHookFunc func()
 
+	pullMaxAttempts     int
+	pullRetryMinBackoff time.Duration
+	pullRetryMaxBackoff time.Duration
+
 	logger pullLogger
 }
 
@@ -60,6 +80,9 @@ func NewManager(
 		config:              config,
 		logger:              logger,
 		onPullImageHookFunc: onPullImageHookFunc,
+		pullMaxAttempts:     defaultPullMaxAttempts,
+		pullRetryMinBackoff: defaultPullRetryMinBackoff,
+		pullRetryMaxBackoff: defaultPullRetryMaxBackoff,
 	}
 }
 
@@ -142,12 +165,35 @@ func (m *manager) markImageAsUsed(imageName string, image *image.InspectResponse
 	}
 }
 
+// parsePlatform converts the user-provided platform string (e.g. "linux/arm64")
+// into an OCI platform spec, or returns nil if none was specified. This lets
+// image pull/inspect calls disambiguate between platform variants stored
+// under the same image reference.
+func parsePlatform(rawPlatform string) (*ocispec.Platform, error) {
+	if rawPlatform == "" {
+		return nil, nil
+	}
+
+	platform, err := platforms.Parse(rawPlatform)
+	if err != nil {
+		return nil, err
+	}
+
+	return &platform, nil
+}
+
 func (m *manager) getImageUsingPullPolicy(
 	imageName string, options spec.ImageDockerOptions,
 	pullPolicy common.DockerPullPolicy,
 ) (*image.InspectResponse, error) {
 	m.logger.Debugln("Looking for image", imageName, "...")
-	existingImage, _, err := m.client.ImageInspectWithRaw(m.context, imageName)
+
+	platform, err := parsePlatform(options.Platform)
+	if err != nil {
+		return nil, &common.BuildError{Inner: err, FailureReason: common.ConfigurationError}
+	}
+
+	existingImage, _, err := m.client.ImageInspectWithRaw(m.context, imageName, platform)
 
 	// Return early if we already used that image
 	if err == nil && m.wasImageUsed(imageName, existingImage.ID) {
@@ -177,7 +223,7 @@ func (m *manager) getImageUsingPullPolicy(
 		return nil, err
 	}
 
-	return m.pullDockerImage(imageName, options, authConfig)
+	return m.pullDockerImage(imageName, options, authConfig, platform)
 }
 
 func (m *manager) resolveAuthConfigForImage(imageName string) (*cli.AuthConfig, error) {
@@ -208,7 +254,9 @@ func (m *manager) resolveAuthConfigForImage(imageName string) (*cli.AuthConfig, 
 	return authConfig, nil
 }
 
-func (m *manager) pullDockerImage(imageName string, options spec.ImageDockerOptions, ac *cli.AuthConfig) (*image.InspectResponse, error) {
+func (m *manager) pullDockerImage(
+	imageName string, options spec.ImageDockerOptions, ac *cli.AuthConfig, platform *ocispec.Platform,
+) (*image.InspectResponse, error) {
 	if m.onPullImageHookFunc != nil {
 		m.onPullImageHookFunc()
 	}
@@ -226,21 +274,104 @@ func (m *manager) pullDockerImage(imageName string, options spec.ImageDockerOpti
 		ref += ":latest"
 	}
 
-	opts := image.PullOptions{
-		Platform: options.Platform,
+	opts := client.ImagePullOptions{}
+	if platform != nil {
+		opts.Platforms = []ocispec.Platform{*platform}
 	}
 
 	var err error
+
 	if opts.RegistryAuth, err = auth.EncodeConfig(ac); err != nil {
 		return nil, &common.BuildError{Inner: err, FailureReason: common.RunnerSystemFailure}
 	}
 
-	if err := m.client.ImagePullBlocking(m.context, ref, opts); err != nil {
-		return nil, &common.BuildError{Inner: err, FailureReason: common.ImagePullFailure}
+	// Retry the pull on transient (network/registry) failures such as HTTP
+	// client timeouts talking to the registry auth endpoint. Non-transient
+	// failures (missing image, auth denied) are returned immediately so they
+	// still fail fast and fall through to the next configured pull policy. A
+	// cancelled or timed-out build context is classified inside the run func
+	// below and is never retried, so the loop stops on cancellation.
+	pullErr := retry.NewNoValue(
+		retry.New().
+			WithBackoff(m.pullRetryMinBackoff, m.pullRetryMaxBackoff).
+			WithBackoffJitter().
+			WithCheck(func(tries int, err error) bool {
+				return m.shouldRetryImagePull(imageName, tries, err)
+			}),
+		func() error {
+			return m.imagePullOnce(ref, opts)
+		},
+	).Run()
+	if pullErr != nil {
+		return nil, pullErr
 	}
 
-	image, _, err := m.client.ImageInspectWithRaw(m.context, imageName)
-	return &image, err
+	image, _, err := m.client.ImageInspectWithRaw(m.context, imageName, platform)
+	if err != nil {
+		if cancelErr := contextCancellationBuildError(m.context); cancelErr != nil {
+			return nil, cancelErr
+		}
+		return nil, &common.BuildError{
+			Inner:         fmt.Errorf("inspecting image %q after pull: %w", imageName, err),
+			FailureReason: common.ClassifyImagePullFailure(err.Error()),
+		}
+	}
+	return &image, nil
+}
+
+// shouldRetryImagePull decides whether a failed pull attempt should be retried.
+// Only transient (network/registry) failures are retried, and only up to
+// pullMaxAttempts; missing-image, auth-denied and cancellation failures are not.
+func (m *manager) shouldRetryImagePull(imageName string, tries int, err error) bool {
+	var buildErr *common.BuildError
+	if tries >= m.pullMaxAttempts ||
+		!errors.As(err, &buildErr) ||
+		buildErr.FailureReason != common.RunnerExternalDependencyFailure {
+		return false
+	}
+
+	m.logger.Warningln(fmt.Sprintf(
+		"Failed to pull image %q (attempt #%d), retrying: %v", imageName, tries, err))
+	return true
+}
+
+// imagePullOnce performs a single docker pull and classifies any failure. A
+// cancelled or timed-out build context must not be misclassified as an
+// image-pull failure (and must not be retried), so surface the cancellation
+// reason directly.
+func (m *manager) imagePullOnce(ref string, opts client.ImagePullOptions) error {
+	if err := m.client.ImagePullBlocking(m.context, ref, opts); err != nil {
+		if cancelErr := contextCancellationBuildError(m.context); cancelErr != nil {
+			return cancelErr
+		}
+		return &common.BuildError{Inner: err, FailureReason: common.ClassifyImagePullFailure(err.Error())}
+	}
+	return nil
+}
+
+// contextCancellationBuildError returns a BuildError describing the cancellation
+// if ctx has been canceled or its deadline exceeded; otherwise it returns nil.
+// This mirrors the semantics of (*Build).runtimeStateAndError so deep call sites
+// don't misclassify cancellations as image-pull or system failures.
+//
+// Both ctx.Err() and context.Cause(ctx) are checked for DeadlineExceeded so
+// that a deadline created with context.WithDeadlineCause is still classified
+// as a timeout even when its custom cause does not wrap context.DeadlineExceeded.
+func contextCancellationBuildError(ctx context.Context) error {
+	if ctx.Err() == nil {
+		return nil
+	}
+	cause := context.Cause(ctx)
+	if errors.Is(cause, context.DeadlineExceeded) || errors.Is(ctx.Err(), context.DeadlineExceeded) {
+		return &common.BuildError{
+			Inner:         cause,
+			FailureReason: common.JobExecutionTimeout,
+		}
+	}
+	return &common.BuildError{
+		Inner:         common.ErrJobCanceled,
+		FailureReason: common.JobCanceled,
+	}
 }
 
 // getPullPolicies selects the pull_policy configurations originating from

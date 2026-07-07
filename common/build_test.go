@@ -28,6 +28,7 @@ import (
 	"gitlab.com/gitlab-org/gitlab-runner/common/spec"
 	"gitlab.com/gitlab-org/gitlab-runner/helpers/docker"
 	"gitlab.com/gitlab-org/gitlab-runner/helpers/featureflags"
+	helpers_secrets "gitlab.com/gitlab-org/gitlab-runner/helpers/secrets"
 	"gitlab.com/gitlab-org/gitlab-runner/session"
 	"gitlab.com/gitlab-org/gitlab-runner/session/terminal"
 	"gitlab.com/gitlab-org/gitlab-runner/steps"
@@ -194,6 +195,102 @@ func TestGetPrepareTimeout(t *testing.T) {
 	}
 }
 
+func TestGetGetSourcesTimeout(t *testing.T) {
+	tests := map[string]struct {
+		runnerConfig    *RunnerConfig
+		jobTimeout      int // in seconds, matching RunnerInfo.Timeout
+		expectedTimeout time.Duration
+	}{
+		"nil runner config": {
+			runnerConfig:    nil,
+			jobTimeout:      600,
+			expectedTimeout: 600 * time.Second,
+		},
+		"nil get_sources_timeout": {
+			runnerConfig:    &RunnerConfig{},
+			jobTimeout:      600,
+			expectedTimeout: 600 * time.Second,
+		},
+		"get_sources_timeout is valid": {
+			runnerConfig: &RunnerConfig{
+				RunnerSettings: RunnerSettings{
+					GetSourcesTimeout: func() *time.Duration { d := 300 * time.Second; return &d }(),
+				},
+			},
+			jobTimeout:      600,
+			expectedTimeout: 300 * time.Second,
+		},
+		"get_sources_timeout equals job timeout": {
+			runnerConfig: &RunnerConfig{
+				RunnerSettings: RunnerSettings{
+					GetSourcesTimeout: func() *time.Duration { d := 600 * time.Second; return &d }(),
+				},
+			},
+			jobTimeout:      600,
+			expectedTimeout: 600 * time.Second,
+		},
+	}
+
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			build := &Build{
+				Runner: tt.runnerConfig,
+			}
+			build.RunnerInfo.Timeout = tt.jobTimeout
+
+			assert.Equal(t, tt.expectedTimeout, build.GetGetSourcesTimeout())
+		})
+	}
+
+	warningTests := map[string]struct {
+		getSourcesTimeout time.Duration
+		jobTimeout        int // in seconds, matching RunnerInfo.Timeout
+		expectedTimeout   time.Duration
+		expectedWarning   string
+	}{
+		"get_sources_timeout is zero": {
+			getSourcesTimeout: 0,
+			jobTimeout:        600,
+			expectedTimeout:   600 * time.Second,
+			expectedWarning:   "get_sources_timeout (0s) must be greater than 0; using job timeout (10m0s)",
+		},
+		"get_sources_timeout is negative": {
+			getSourcesTimeout: -1 * time.Second,
+			jobTimeout:        600,
+			expectedTimeout:   600 * time.Second,
+			expectedWarning:   "get_sources_timeout (-1s) must be greater than 0; using job timeout (10m0s)",
+		},
+		"get_sources_timeout exceeds job timeout": {
+			getSourcesTimeout: 601 * time.Second,
+			jobTimeout:        600,
+			expectedTimeout:   600 * time.Second,
+			expectedWarning:   "get_sources_timeout (10m1s) exceeds job timeout (10m0s); using job timeout",
+		},
+	}
+
+	for name, tt := range warningTests {
+		t.Run(name, func(t *testing.T) {
+			logger, hook := test.NewNullLogger()
+
+			build := &Build{
+				Runner: &RunnerConfig{
+					RunnerCredentials: RunnerCredentials{
+						Logger: logger,
+					},
+					RunnerSettings: RunnerSettings{
+						GetSourcesTimeout: &tt.getSourcesTimeout,
+					},
+				},
+			}
+			build.RunnerInfo.Timeout = tt.jobTimeout
+
+			assert.Equal(t, tt.expectedTimeout, build.GetGetSourcesTimeout())
+			require.NotNil(t, hook.LastEntry())
+			assert.Equal(t, tt.expectedWarning, hook.LastEntry().Message)
+		})
+	}
+}
+
 func matchBuildStage(buildStage BuildStage) interface{} {
 	return mock.MatchedBy(func(cmd ExecutorCommand) bool {
 		return cmd.Stage == buildStage
@@ -302,7 +399,7 @@ func TestBuildPanic(t *testing.T) {
 			build, err := NewBuild(res, cfg, nil, nil, provider)
 			require.NoError(t, err)
 			var out bytes.Buffer
-			err = build.Run(&Config{}, &Trace{Writer: &out})
+			err = build.Run(t.Context(), &Config{}, &Trace{Writer: &out})
 			assert.EqualError(t, err, "panic: panic message")
 			assert.Contains(t, out.String(), "panic: panic message")
 		})
@@ -376,7 +473,7 @@ func TestBuildRunNoModifyConfig(t *testing.T) {
 	}
 	build := registerExecutorWithSuccessfulBuild(t, p, rc)
 
-	err := build.Run(&Config{}, &Trace{Writer: os.Stdout})
+	err := build.Run(t.Context(), &Config{}, &Trace{Writer: os.Stdout})
 	assert.NoError(t, err)
 	assert.Equal(t, expectHostAddr, rc.Docker.Credentials.Host)
 }
@@ -403,7 +500,7 @@ func TestRetryPrepare(t *testing.T) {
 	e.On("Finish", nil).Once()
 
 	build := registerExecutorWithSuccessfulBuild(t, p, new(RunnerConfig))
-	err := build.Run(&Config{}, &Trace{Writer: os.Stdout})
+	err := build.Run(t.Context(), &Config{}, &Trace{Writer: os.Stdout})
 	assert.NoError(t, err)
 }
 
@@ -422,7 +519,7 @@ func TestPrepareFailure(t *testing.T) {
 	e.On("Cleanup").Times(3)
 
 	build := registerExecutorWithSuccessfulBuild(t, p, new(RunnerConfig))
-	err := build.Run(&Config{}, &Trace{Writer: os.Stdout})
+	err := build.Run(t.Context(), &Config{}, &Trace{Writer: os.Stdout})
 	assert.EqualError(t, err, "prepare failed")
 }
 
@@ -433,7 +530,7 @@ func TestPrepareFailureOnBuildError(t *testing.T) {
 	executor.On("Cleanup").Once()
 
 	build := registerExecutorWithSuccessfulBuild(t, provider, new(RunnerConfig))
-	err := build.Run(&Config{}, &Trace{Writer: os.Stdout})
+	err := build.Run(t.Context(), &Config{}, &Trace{Writer: os.Stdout})
 
 	expectedErr := new(BuildError)
 	assert.ErrorIs(t, err, expectedErr)
@@ -459,7 +556,7 @@ func TestBuildPrepareExecutorTimeout(t *testing.T) {
 	build, err := NewBuild(res, cfg, nil, nil, provider)
 	require.NoError(t, err)
 
-	err = build.Run(&Config{}, &Trace{Writer: os.Stdout})
+	err = build.Run(t.Context(), &Config{}, &Trace{Writer: os.Stdout})
 
 	var buildErr *BuildError
 	require.ErrorAs(t, err, &buildErr)
@@ -493,7 +590,7 @@ func TestBuildPrepareScriptTimeout(t *testing.T) {
 	build, err := NewBuild(res, cfg, nil, nil, provider)
 	require.NoError(t, err)
 
-	err = build.Run(&Config{}, &Trace{Writer: os.Stdout})
+	err = build.Run(t.Context(), &Config{}, &Trace{Writer: os.Stdout})
 
 	var buildErr *BuildError
 	require.ErrorAs(t, err, &buildErr)
@@ -526,10 +623,78 @@ func TestBuildPrepareErrorNotMistakenForTimeout(t *testing.T) {
 	build, err := NewBuild(res, cfg, nil, nil, p)
 	require.NoError(t, err)
 
-	err = build.Run(&Config{}, &Trace{Writer: os.Stdout})
+	err = build.Run(t.Context(), &Config{}, &Trace{Writer: os.Stdout})
 
 	assert.ErrorIs(t, err, prepareErr)
 	assert.NotErrorIs(t, err, ErrJobPrepareTimeout)
+}
+
+func TestBuildGetSourcesTimeout(t *testing.T) {
+	executor, provider := setupMockExecutorAndProvider(t)
+	executor.On("Prepare", mock.Anything).Return(nil).Once()
+	executor.On("Shell").Return(&ShellScriptInfo{Shell: "script-shell"})
+	executor.On("Run", matchBuildStage(BuildStagePrepare)).Return(nil).Once()
+	executor.On("Run", matchBuildStage(BuildStageGetSources)).Return(func(cmd ExecutorCommand) error {
+		<-cmd.Context.Done()
+		return cmd.Context.Err()
+	}).Once()
+	executor.On("Finish", mock.Anything).Once()
+	executor.On("Cleanup").Once()
+
+	cfg := &RunnerConfig{
+		RunnerSettings: RunnerSettings{
+			Executor: t.Name(),
+			// 50ms: long enough for setup to complete so the timeout fires inside executor.Run,
+			// rather than at executeStage's context check
+			GetSourcesTimeout: new(50 * time.Millisecond),
+		},
+	}
+
+	res, err := GetSuccessfulBuild()
+	require.NoError(t, err)
+	build, err := NewBuild(res, cfg, nil, nil, provider)
+	require.NoError(t, err)
+
+	err = build.Run(t.Context(), &Config{}, &Trace{Writer: os.Stdout})
+
+	var buildErr *BuildError
+	require.ErrorAs(t, err, &buildErr)
+	assert.Equal(t, JobExecutionTimeout, buildErr.FailureReason)
+	assert.ErrorIs(t, err, ErrJobGetSourcesTimeout)
+	assert.Contains(t, err.Error(), "exceeded timeout of 50ms")
+}
+
+func TestBuildGetSourcesErrorNotMistakenForTimeout(t *testing.T) {
+	executor, provider := setupMockExecutorAndProvider(t)
+	executor.On("Prepare", mock.Anything).Return(nil).Once()
+	executor.On("Shell").Return(&ShellScriptInfo{Shell: "script-shell"})
+	executor.On("Run", matchBuildStage(BuildStagePrepare)).Return(nil).Once()
+
+	getSourcesErr := errors.New("get sources failed")
+	executor.On("Run", matchBuildStage(BuildStageGetSources)).Return(getSourcesErr).Once()
+
+	// On non-timeout failure, executePrepareScripts returns cont=true so cleanup stages run.
+	executor.On("Run", mock.Anything).Return(nil).Maybe()
+
+	executor.On("Finish", mock.Anything).Once()
+	executor.On("Cleanup").Once()
+
+	cfg := &RunnerConfig{
+		RunnerSettings: RunnerSettings{
+			Executor:          t.Name(),
+			GetSourcesTimeout: new(5 * time.Second),
+		},
+	}
+
+	res, err := GetSuccessfulBuild()
+	require.NoError(t, err)
+	build, err := NewBuild(res, cfg, nil, nil, provider)
+	require.NoError(t, err)
+
+	err = build.Run(t.Context(), &Config{}, &Trace{Writer: os.Stdout})
+
+	assert.ErrorIs(t, err, getSourcesErr)
+	assert.NotErrorIs(t, err, ErrJobGetSourcesTimeout)
 }
 
 func TestPrepareEnvironmentFailure(t *testing.T) {
@@ -559,7 +724,7 @@ func TestPrepareEnvironmentFailure(t *testing.T) {
 		ExecutorProvider: p,
 	}
 
-	err = build.Run(&Config{}, &Trace{Writer: os.Stdout})
+	err = build.Run(t.Context(), &Config{}, &Trace{Writer: os.Stdout})
 	assert.ErrorIs(t, err, testErr)
 }
 
@@ -596,7 +761,7 @@ func TestJobFailure(t *testing.T) {
 	trace.On("SetSupportedFailureReasonMapper", mock.Anything).Once()
 	trace.On("Fail", thrownErr, JobFailureData{Reason: "", ExitCode: 1, Mode: JobExecutionModeTraditional}).Return(nil).Once()
 
-	err = build.Run(&Config{}, trace)
+	err = build.Run(t.Context(), &Config{}, trace)
 
 	expectedErr := new(BuildError)
 	assert.ErrorIs(t, err, expectedErr)
@@ -628,7 +793,7 @@ func TestJobFailureOnExecutionTimeout(t *testing.T) {
 		assert.Error(t, arguments.Get(0).(error))
 	}).Return(nil).Once()
 
-	err := build.Run(&Config{}, trace)
+	err := build.Run(t.Context(), &Config{}, trace)
 
 	expectedErr := &BuildError{FailureReason: JobExecutionTimeout}
 	assert.ErrorIs(t, err, expectedErr)
@@ -664,7 +829,7 @@ func TestRunFailureRunsAfterScriptAndArtifactsOnFailure(t *testing.T) {
 		},
 		ExecutorProvider: provider,
 	}
-	err = build.Run(&Config{}, &Trace{Writer: os.Stdout})
+	err = build.Run(t.Context(), &Config{}, &Trace{Writer: os.Stdout})
 	assert.EqualError(t, err, "build fail")
 }
 
@@ -690,7 +855,7 @@ func TestGetSourcesRunFailure(t *testing.T) {
 
 	build := registerExecutorWithSuccessfulBuild(t, provider, new(RunnerConfig))
 	build.Variables = append(build.Variables, spec.Variable{Key: "GET_SOURCES_ATTEMPTS", Value: "3"})
-	err := build.Run(&Config{}, &Trace{Writer: os.Stdout})
+	err := build.Run(t.Context(), &Config{}, &Trace{Writer: os.Stdout})
 	assert.EqualError(t, err, "build fail")
 }
 
@@ -725,7 +890,7 @@ func TestExecutePrepareScripts_SkipsGetSourcesOnResume(t *testing.T) {
 	build := registerExecutorWithSuccessfulBuild(t, provider, rc)
 	build.Job.SuspendOptions = spec.SuspendOptions{EnvironmentKey: "1/sys-1/acquisition-key=abc"}
 
-	err := build.Run(&Config{}, &Trace{Writer: os.Stdout})
+	err := build.Run(t.Context(), &Config{}, &Trace{Writer: os.Stdout})
 	assert.NoError(t, err)
 }
 
@@ -748,7 +913,7 @@ func TestArtifactDownloadRunFailure(t *testing.T) {
 
 	build := registerExecutorWithSuccessfulBuild(t, provider, new(RunnerConfig))
 	build.Variables = append(build.Variables, spec.Variable{Key: "ARTIFACT_DOWNLOAD_ATTEMPTS", Value: "3"})
-	err := build.Run(&Config{}, &Trace{Writer: os.Stdout})
+	err := build.Run(t.Context(), &Config{}, &Trace{Writer: os.Stdout})
 	assert.EqualError(t, err, "build fail")
 }
 
@@ -780,7 +945,7 @@ func TestArtifactUploadRunFailure(t *testing.T) {
 		Paths:     spec.ArtifactPaths{"cached/*"},
 		When:      spec.ArtifactWhenAlways,
 	}
-	err := build.Run(&Config{}, &Trace{Writer: os.Stdout})
+	err := build.Run(t.Context(), &Config{}, &Trace{Writer: os.Stdout})
 	assert.EqualError(t, err, "upload fail")
 }
 
@@ -804,7 +969,7 @@ func TestArchiveCacheOnScriptFailure(t *testing.T) {
 	executor.On("Finish", errors.New("script failure")).Once()
 
 	build := registerExecutorWithSuccessfulBuild(t, provider, new(RunnerConfig))
-	err := build.Run(&Config{}, &Trace{Writer: os.Stdout})
+	err := build.Run(t.Context(), &Config{}, &Trace{Writer: os.Stdout})
 	assert.EqualError(t, err, "script failure")
 }
 
@@ -828,7 +993,7 @@ func TestUploadArtifactsOnArchiveCacheFailure(t *testing.T) {
 	executor.On("Finish", errors.New("cache failure")).Once()
 
 	build := registerExecutorWithSuccessfulBuild(t, provider, new(RunnerConfig))
-	err := build.Run(&Config{}, &Trace{Writer: os.Stdout})
+	err := build.Run(t.Context(), &Config{}, &Trace{Writer: os.Stdout})
 	assert.EqualError(t, err, "cache failure")
 }
 
@@ -850,7 +1015,7 @@ func TestRestoreCacheRunFailure(t *testing.T) {
 
 	build := registerExecutorWithSuccessfulBuild(t, provider, new(RunnerConfig))
 	build.Variables = append(build.Variables, spec.Variable{Key: "RESTORE_CACHE_ATTEMPTS", Value: "3"})
-	err := build.Run(&Config{}, &Trace{Writer: os.Stdout})
+	err := build.Run(t.Context(), &Config{}, &Trace{Writer: os.Stdout})
 	assert.EqualError(t, err, "build fail")
 }
 
@@ -873,7 +1038,7 @@ func TestRunWrongAttempts(t *testing.T) {
 
 	build := registerExecutorWithSuccessfulBuild(t, provider, new(RunnerConfig))
 	build.Variables = append(build.Variables, spec.Variable{Key: "GET_SOURCES_ATTEMPTS", Value: "0"})
-	err := build.Run(&Config{}, &Trace{Writer: os.Stdout})
+	err := build.Run(t.Context(), &Config{}, &Trace{Writer: os.Stdout})
 	assert.EqualError(t, err, "number of attempts out of the range [1, 10] for stage: get_sources")
 }
 
@@ -901,7 +1066,7 @@ func TestRunSuccessOnSecondAttempt(t *testing.T) {
 
 	build := registerExecutorWithSuccessfulBuild(t, provider, new(RunnerConfig))
 	build.Variables = append(build.Variables, spec.Variable{Key: "GET_SOURCES_ATTEMPTS", Value: "3"})
-	err := build.Run(&Config{}, &Trace{Writer: os.Stdout})
+	err := build.Run(t.Context(), &Config{}, &Trace{Writer: os.Stdout})
 	assert.NoError(t, err)
 	assert.Equal(t, 2, getSourcesRunAttempts)
 }
@@ -2523,12 +2688,12 @@ func TestBuild_GetExecutorJobSectionAttempts(t *testing.T) {
 		},
 		{
 			attempts:         "0",
-			expectedAttempts: DefaultExecutorStageAttempts,
+			expectedAttempts: 1,
 			expectedErr:      true,
 		},
 		{
 			attempts:         "99",
-			expectedAttempts: DefaultExecutorStageAttempts,
+			expectedAttempts: 10,
 			expectedErr:      true,
 		},
 	}
@@ -2551,6 +2716,200 @@ func TestBuild_GetExecutorJobSectionAttempts(t *testing.T) {
 				assert.NotEmpty(t, build.Settings().Errors)
 			}
 			assert.Equal(t, tt.expectedAttempts, attempts)
+		})
+	}
+}
+
+func TestBuild_GetSecretsRetrievalAttempts(t *testing.T) {
+	tests := []struct {
+		attempts         string
+		expectedAttempts int
+		expectedErr      bool
+	}{
+		{
+			attempts:         "",
+			expectedAttempts: 1,
+		},
+		{
+			attempts:         "3",
+			expectedAttempts: 3,
+		},
+		{
+			attempts:         "0",
+			expectedAttempts: 1,
+			expectedErr:      true,
+		},
+		{
+			attempts:         "11",
+			expectedAttempts: 10,
+			expectedErr:      true,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.attempts, func(t *testing.T) {
+			build := Build{
+				Job: spec.Job{
+					Variables: spec.Variables{
+						spec.Variable{
+							Key:   "SECRETS_RETRIEVAL_ATTEMPTS",
+							Value: tt.attempts,
+						},
+					},
+				},
+			}
+
+			attempts := build.GetSecretsRetrievalAttempts()
+			if tt.expectedErr {
+				assert.NotEmpty(t, build.Settings().Errors)
+			}
+			assert.Equal(t, tt.expectedAttempts, attempts)
+		})
+	}
+}
+
+func TestWrapSecretResolvingError(t *testing.T) {
+	tests := map[string]struct {
+		err                   error
+		expectedFailureReason spec.JobFailureReason
+	}{
+		"configuration error becomes ConfigurationError build error": {
+			err:                   fmt.Errorf("resolving secrets: %w", helpers_secrets.NewResolvingConfigurationError(assert.AnError)),
+			expectedFailureReason: ConfigurationError,
+		},
+		"external dependency error becomes RunnerExternalDependencyFailure build error": {
+			err:                   fmt.Errorf("resolving secrets: %w", helpers_secrets.NewResolvingExternalDependencyError(assert.AnError)),
+			expectedFailureReason: RunnerExternalDependencyFailure,
+		},
+		"existing build error is preserved": {
+			err:                   &BuildError{FailureReason: JobCanceled, Inner: assert.AnError},
+			expectedFailureReason: JobCanceled,
+		},
+		"unclassified error becomes RunnerSystemFailure build error": {
+			err:                   assert.AnError,
+			expectedFailureReason: RunnerSystemFailure,
+		},
+	}
+
+	for tn, tt := range tests {
+		t.Run(tn, func(t *testing.T) {
+			result := wrapSecretResolvingError(tt.err)
+
+			var buildErr *BuildError
+			require.ErrorAs(t, result, &buildErr)
+			assert.Equal(t, tt.expectedFailureReason, buildErr.FailureReason)
+			assert.ErrorIs(t, result, tt.err, "wrapped error must preserve the original error chain")
+		})
+	}
+}
+
+func TestSecretsResolvingWithRetry(t *testing.T) {
+	secrets := spec.Secrets{
+		"TEST_SECRET": spec.Secret{
+			Vault: &spec.VaultSecret{},
+		},
+	}
+
+	tests := []struct {
+		name                   string
+		attempts               string
+		resolverFailurePattern []bool // true = fail, false = succeed
+		expectedRetryCount     int
+		expectedError          bool
+	}{
+		{
+			name:                   "single attempt with failure - no retry",
+			attempts:               "1",
+			resolverFailurePattern: []bool{true},
+			expectedRetryCount:     0,
+			expectedError:          true,
+		},
+		{
+			name:                   "two attempts with failure on first - one retry",
+			attempts:               "2",
+			resolverFailurePattern: []bool{true, false},
+			expectedRetryCount:     1,
+			expectedError:          false,
+		},
+		{
+			name:                   "three attempts success on second - one retry",
+			attempts:               "3",
+			resolverFailurePattern: []bool{true, false},
+			expectedRetryCount:     1,
+			expectedError:          false,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			logrusLogger := logrus.New()
+			hook := test.NewLocal(logrusLogger)
+
+			// Create a mock executor provider
+			var p *MockExecutorProvider
+			if tt.expectedError {
+				p = NewMockExecutorProvider(t)
+			} else {
+				p = setupSuccessfulMockExecutor(t, func(options ExecutorPrepareOptions) error { return nil })
+			}
+
+			secretsResolverMock := NewMockSecretsResolver(t)
+
+			for _, shouldFail := range tt.resolverFailurePattern {
+				if shouldFail {
+					secretsResolverMock.On("Resolve", secrets).
+						Return(nil, errors.New("simulated resolver failure")).Once()
+				} else {
+					secretsResolverMock.On("Resolve", secrets).
+						Return(spec.Variables{{Key: "TEST_SECRET", Value: "resolved"}}, nil).Once()
+				}
+			}
+
+			res, err := GetSuccessfulBuild()
+			require.NoError(t, err)
+			res.Secrets = secrets
+
+			rc := new(RunnerConfig)
+			rc.RunnerSettings.Executor = t.Name()
+
+			build, err := NewBuild(res, rc, nil, nil, p)
+			assert.NoError(t, err)
+
+			build.logger = buildlogger.New(nil, logrus.NewEntry(logrusLogger), buildlogger.Options{})
+
+			build.Variables = append(build.Variables, spec.Variable{
+				Key:   "SECRETS_RETRIEVAL_ATTEMPTS",
+				Value: tt.attempts,
+			})
+
+			build.secretsResolver = func(_ logger, _ SecretResolverRegistry, _ func(string) bool) (SecretsResolver, error) {
+				return secretsResolverMock, nil
+			}
+
+			build.initSettings()
+			build.buildSettings.FeatureFlags[featureflags.UseExponentialBackoffStageRetry] = true
+
+			err = build.Run(t.Context(), &Config{}, &Trace{Writer: os.Stdout})
+
+			if tt.expectedError {
+				assert.Error(t, err, "Expected error when final attempt fails")
+			} else {
+				assert.NoError(t, err, "Expected no error when an attempt succeeds")
+			}
+
+			// Count retry messages in the logs
+			retryMessageCount := 0
+			for _, entry := range hook.AllEntries() {
+				if strings.Contains(entry.Message, "Retrying...") {
+					retryMessageCount++
+				}
+			}
+
+			assert.Equal(t, tt.expectedRetryCount, retryMessageCount,
+				"Expected %d retry messages but found %d", tt.expectedRetryCount, retryMessageCount)
+
+			// Verify all expected calls were made
+			secretsResolverMock.AssertExpectations(t)
 		})
 	}
 }
@@ -2653,7 +3012,7 @@ func runSuccessfulMockBuild(t *testing.T, prepareFn func(options ExecutorPrepare
 	p := setupSuccessfulMockExecutor(t, prepareFn)
 
 	build := registerExecutorWithSuccessfulBuild(t, p, new(RunnerConfig))
-	err := build.Run(&Config{}, &Trace{Writer: os.Stdout})
+	err := build.Run(t.Context(), &Config{}, &Trace{Writer: os.Stdout})
 	assert.NoError(t, err)
 
 	return build
@@ -2749,7 +3108,7 @@ func TestSecretsResolving(t *testing.T) {
 				return secretsResolverMock, tt.resolverCreationError
 			}
 
-			err = build.Run(&Config{}, &Trace{Writer: os.Stdout})
+			err = build.Run(t.Context(), &Config{}, &Trace{Writer: os.Stdout})
 
 			assert.Equal(t, tt.expectedVariables, build.secretsVariables)
 
@@ -3325,6 +3684,51 @@ func Test_logUsedImages(t *testing.T) {
 	}
 }
 
+// Test_logUsedImages_expandsVariablesInBuildRun ensures that when Build.Run
+// emits the FF_LOG_IMAGES_CONFIGURED_FOR_JOB log line, image_name reflects the
+// fully-expanded value. This locks in the ordering of logUsedImages relative
+// to expandContainerOptions inside Build.Run.
+func Test_logUsedImages_expandsVariablesInBuildRun(t *testing.T) {
+	// Hook the standard logger: NewBuild deep-copies RunnerConfig via JSON,
+	// which cannot serialize a custom logger's func-typed hooks.
+	hook := test.NewGlobal()
+	t.Cleanup(hook.Reset)
+
+	p := setupSuccessfulMockExecutor(t, func(options ExecutorPrepareOptions) error {
+		return options.Build.StartBuild("/root/dir", "/cache/dir", false, false, false)
+	})
+
+	rc := &RunnerConfig{
+		RunnerSettings: RunnerSettings{
+			FeatureFlags: map[string]bool{
+				featureflags.LogImagesConfiguredForJob: true,
+			},
+		},
+	}
+	build := registerExecutorWithSuccessfulBuild(t, p, rc)
+	build.Variables = append(build.Variables,
+		spec.Variable{Key: "JOB_IMAGE", Value: "registry.example.com/job:latest", Public: true},
+		spec.Variable{Key: "SERVICE_IMAGE", Value: "registry.example.com/service:v1", Public: true},
+	)
+	build.Image = spec.Image{Name: "$JOB_IMAGE"}
+	build.Services = spec.Services{{Name: "$SERVICE_IMAGE"}}
+
+	err := build.Run(t.Context(), &Config{}, &Trace{Writer: os.Stdout})
+	assert.NoError(t, err)
+
+	var loggedImages []string
+	for _, entry := range hook.AllEntries() {
+		if image, ok := entry.Data["image_name"]; ok {
+			loggedImages = append(loggedImages, image.(string))
+		}
+	}
+
+	assert.ElementsMatch(t, []string{
+		"registry.example.com/job:latest",
+		"registry.example.com/service:v1",
+	}, loggedImages, "image_name fields should be expanded before being logged")
+}
+
 func TestBuildStageMetrics(t *testing.T) {
 	p := setupSuccessfulMockExecutor(t, func(options ExecutorPrepareOptions) error { return nil })
 
@@ -3342,7 +3746,7 @@ func TestBuildStageMetrics(t *testing.T) {
 	build.OnBuildStageStartFn = stageFn
 	build.OnBuildStageEndFn = stageFn
 
-	err := build.Run(&Config{}, &Trace{Writer: os.Stdout})
+	err := build.Run(t.Context(), &Config{}, &Trace{Writer: os.Stdout})
 	assert.NoError(t, err)
 
 	expectedStages := []BuildStage{
@@ -3420,7 +3824,7 @@ func TestBuildStageMetricsFailBuild(t *testing.T) {
 	build.OnBuildStageStartFn = stageFn
 	build.OnBuildStageEndFn = stageFn
 
-	err = build.Run(&Config{}, &Trace{Writer: os.Stdout})
+	err = build.Run(t.Context(), &Config{}, &Trace{Writer: os.Stdout})
 	expectedErr := new(BuildError)
 	assert.ErrorIs(t, err, expectedErr)
 
@@ -3550,7 +3954,7 @@ func TestBuild_RunCallsEnsureFinishedAt(t *testing.T) {
 			lh := test.NewLocal(l)
 			build.Runner.RunnerCredentials.Logger = l
 
-			err = build.Run(&Config{}, trace)
+			err = build.Run(t.Context(), &Config{}, trace)
 			if tt.assertError != nil {
 				tt.assertError(t, err)
 			} else {
@@ -3671,7 +4075,7 @@ func TestExpandingInputs(t *testing.T) {
 			p,
 		)
 		require.NoError(t, err)
-		err = build.Run(&Config{}, &Trace{Writer: os.Stdout})
+		err = build.Run(t.Context(), &Config{}, &Trace{Writer: os.Stdout})
 		require.NoError(t, err)
 
 		return build
@@ -3702,7 +4106,7 @@ func TestExpandingInputs(t *testing.T) {
 		)
 		require.NoError(t, err)
 
-		err = build.Run(&Config{}, &Trace{Writer: os.Stdout})
+		err = build.Run(t.Context(), &Config{}, &Trace{Writer: os.Stdout})
 
 		et := &BuildError{}
 		require.ErrorAs(t, err, &et)
@@ -4485,12 +4889,12 @@ func TestBuild_attemptExecuteStage(t *testing.T) {
 			executorFailurePattern: []bool{true, false},
 		},
 		{
-			name:                   "three attempts with feature flag disabled - no retry message",
+			name:                   "three attempts with feature flag disabled - retries still happen",
 			attempts:               3,
 			featureFlagEnabled:     false,
-			shouldRetry:            false,
-			expectedRetryMessage:   false,
-			expectedRetryCount:     0,
+			shouldRetry:            true,
+			expectedRetryMessage:   true,
+			expectedRetryCount:     2,
 			executorFailurePattern: []bool{true, true, true},
 		},
 		{
@@ -4560,7 +4964,7 @@ func TestBuild_attemptExecuteStage(t *testing.T) {
 			// Count retry messages in the logs
 			retryMessageCount := 0
 			for _, entry := range hook.AllEntries() {
-				if strings.Contains(entry.Message, "Retrying in") {
+				if strings.Contains(entry.Message, "Retrying...") {
 					retryMessageCount++
 				}
 			}
@@ -4653,7 +5057,7 @@ func TestBuild_attemptExecuteStageWithRetryCallback(t *testing.T) {
 			// Count retry messages
 			retryMessageCount := 0
 			for _, entry := range hook.AllEntries() {
-				if strings.Contains(entry.Message, "Retrying in") {
+				if strings.Contains(entry.Message, "Retrying...") {
 					retryMessageCount++
 				}
 			}
@@ -4713,7 +5117,7 @@ func TestBuild_attemptExecuteStageExponentialBackoff(t *testing.T) {
 	// Verify we got 2 retry messages
 	retryMessageCount := 0
 	for _, entry := range hook.AllEntries() {
-		if strings.Contains(entry.Message, "Retrying in") {
+		if strings.Contains(entry.Message, "Retrying...") {
 			retryMessageCount++
 		}
 	}
@@ -4724,34 +5128,40 @@ func TestBuild_attemptExecuteStageExponentialBackoff(t *testing.T) {
 
 func TestBuild_attemptExecuteStageInvalidAttempts(t *testing.T) {
 	tests := []struct {
-		name     string
-		attempts int
-		wantErr  bool
+		name            string
+		attempts        int
+		wantErr         bool
+		expectedAttempt int
 	}{
 		{
-			name:     "zero attempts - invalid",
-			attempts: 0,
-			wantErr:  true,
+			name:            "zero attempts - clamped to 1",
+			attempts:        0,
+			wantErr:         false,
+			expectedAttempt: 1,
 		},
 		{
-			name:     "negative attempts - invalid",
-			attempts: -1,
-			wantErr:  true,
+			name:            "negative attempts - clamped to 1",
+			attempts:        -1,
+			wantErr:         false,
+			expectedAttempt: 1,
 		},
 		{
-			name:     "eleven attempts - invalid",
-			attempts: 11,
-			wantErr:  true,
+			name:            "eleven attempts - clamped to 10",
+			attempts:        11,
+			wantErr:         false,
+			expectedAttempt: 10,
 		},
 		{
-			name:     "one attempt - valid",
-			attempts: 1,
-			wantErr:  false,
+			name:            "one attempt - valid",
+			attempts:        1,
+			wantErr:         false,
+			expectedAttempt: 1,
 		},
 		{
-			name:     "ten attempts - valid",
-			attempts: 10,
-			wantErr:  false,
+			name:            "ten attempts - valid",
+			attempts:        10,
+			wantErr:         false,
+			expectedAttempt: 10,
 		},
 	}
 
@@ -4761,9 +5171,7 @@ func TestBuild_attemptExecuteStageInvalidAttempts(t *testing.T) {
 			executor := NewMockExecutor(t)
 			executor.On("Shell").Return(&ShellScriptInfo{Shell: "script-shell"}).Maybe()
 
-			if !tt.wantErr {
-				executor.On("Run", mock.Anything).Return(nil).Maybe()
-			}
+			executor.On("Run", mock.Anything).Return(nil).Maybe()
 
 			build := &Build{
 				Runner: &RunnerConfig{
@@ -4774,22 +5182,20 @@ func TestBuild_attemptExecuteStageInvalidAttempts(t *testing.T) {
 				Job: spec.Job{
 					Variables: spec.Variables{},
 				},
+				logger: buildlogger.New(nil, logrus.NewEntry(logger), buildlogger.Options{}),
 			}
 
 			build.initSettings()
-			build.buildSettings.FeatureFlags[featureflags.UseExponentialBackoffStageRetry] = true
+			build.buildSettings.FeatureFlags[featureflags.UseExponentialBackoffStageRetry] = false
 
 			ctx := t.Context()
 			err := build.attemptExecuteStage(ctx, BuildStageGetSources, executor, tt.attempts, nil)
 
 			if tt.wantErr {
 				assert.Error(t, err)
-				assert.Contains(t, err.Error(), "out of the range [1, 10]")
 			} else {
 				assert.NoError(t, err)
 			}
-
-			executor.AssertExpectations(t)
 		})
 	}
 }
@@ -5147,7 +5553,7 @@ func TestRun_ShouldSuspend_TriggersExecutorSuspendAndLogs(t *testing.T) {
 	build.Job.SuspendOptions = spec.SuspendOptions{SuspendOnFailure: true}
 
 	var traceBuf bytes.Buffer
-	err = build.Run(&Config{}, &Trace{Writer: &traceBuf})
+	err = build.Run(t.Context(), &Config{}, &Trace{Writer: &traceBuf})
 	require.Error(t, err)
 	assert.Contains(t, traceBuf.String(), "Job environment suspended: 7/sys-1/x=val")
 }
@@ -5182,7 +5588,7 @@ func TestRun_ShouldSuspend_FF_Off_NoSuspend(t *testing.T) {
 	build.Job.SuspendOptions = spec.SuspendOptions{SuspendOnFailure: true}
 
 	var traceBuf bytes.Buffer
-	err = build.Run(&Config{}, &Trace{Writer: &traceBuf})
+	err = build.Run(t.Context(), &Config{}, &Trace{Writer: &traceBuf})
 	require.Error(t, err)
 	// Strict mock would fail if Suspend were called; no expectation registered.
 	assert.NotContains(t, traceBuf.String(), "Job environment suspended")
@@ -5226,7 +5632,7 @@ func TestRun_ShouldSuspend_NotImplemented_FailsBuild(t *testing.T) {
 	build.Job.SuspendOptions = spec.SuspendOptions{SuspendOnSuccess: true}
 
 	var traceBuf bytes.Buffer
-	err = build.Run(&Config{}, &Trace{Writer: &traceBuf})
+	err = build.Run(t.Context(), &Config{}, &Trace{Writer: &traceBuf})
 	require.Error(t, err)
 	var buildErr *BuildError
 	require.ErrorAs(t, err, &buildErr)
@@ -5283,7 +5689,7 @@ func TestRun_ShouldSuspend_SuspendErrorFailsBuild(t *testing.T) {
 	build.Job.SuspendOptions = spec.SuspendOptions{SuspendOnSuccess: true}
 
 	var traceBuf bytes.Buffer
-	err = build.Run(&Config{}, &Trace{Writer: &traceBuf})
+	err = build.Run(t.Context(), &Config{}, &Trace{Writer: &traceBuf})
 	require.Error(t, err)
 	var buildErr *BuildError
 	require.ErrorAs(t, err, &buildErr)
@@ -5333,7 +5739,7 @@ func TestRun_ShouldSuspend_ScriptFailureWinsOverSuspendFailure(t *testing.T) {
 	build.Job.SuspendOptions = spec.SuspendOptions{SuspendOnFailure: true}
 
 	var traceBuf bytes.Buffer
-	err = build.Run(&Config{}, &Trace{Writer: &traceBuf})
+	err = build.Run(t.Context(), &Config{}, &Trace{Writer: &traceBuf})
 	require.Error(t, err)
 	// Script error has priority over the suspend error.
 	assert.ErrorIs(t, err, scriptErr)
@@ -5412,4 +5818,121 @@ func TestBuild_EnvironmentKey(t *testing.T) {
 			assert.Equal(t, tc.wantEnvKey, b.EnvironmentKey())
 		})
 	}
+}
+
+func TestRun_ShouldSuspend_SetsEnvironmentKeyOnTrace(t *testing.T) {
+	exec := &mockSuspendableExecutor{
+		MockExecutor:            NewMockExecutor(t),
+		MockSuspendableExecutor: NewMockSuspendableExecutor(t),
+	}
+	provider := NewMockExecutorProvider(t)
+	provider.On("GetFeatures", mock.Anything).Return(nil).Once()
+	provider.On("Create").Return(exec).Once()
+
+	exec.MockSuspendableExecutor.On("Suspend", mock.Anything).
+		Return(url.Values{"namespace": []string{"gitlab-runner"}, "pvc": []string{"gl-runner-env-abc123"}}, nil).Once()
+
+	exec.MockExecutor.On("Prepare", mock.Anything, mock.Anything, mock.Anything).Return(nil).Once()
+	exec.MockExecutor.On("Cleanup").Once()
+	exec.MockExecutor.On("Shell").Return(&ShellScriptInfo{Shell: "script-shell"})
+	exec.MockExecutor.On("Run", matchBuildStage(BuildStagePrepare)).Return(nil).Once()
+	exec.MockExecutor.On("Run", matchBuildStage(BuildStageGetSources)).Return(nil).Once()
+	exec.MockExecutor.On("Run", matchBuildStage(BuildStageRestoreCache)).Return(nil).Once()
+	exec.MockExecutor.On("Run", matchBuildStage(BuildStageDownloadArtifacts)).Return(nil).Once()
+	exec.MockExecutor.On("Run", matchBuildStage("step_script")).Return(nil).Once()
+	exec.MockExecutor.On("Run", matchBuildStage(BuildStageAfterScript)).Return(nil).Once()
+	exec.MockExecutor.On("Run", matchBuildStage(BuildStageArchiveOnSuccessCache)).Return(nil).Once()
+	exec.MockExecutor.On("Run", matchBuildStage(BuildStageUploadOnSuccessArtifacts)).Return(nil).Once()
+	exec.MockExecutor.On("Run", matchBuildStage(BuildStageCleanup)).Return(nil).Once()
+	exec.MockExecutor.On("Finish", nil).Once()
+
+	successfulBuild, err := GetSuccessfulBuild()
+	require.NoError(t, err)
+	build := &Build{
+		Job: successfulBuild,
+		Runner: &RunnerConfig{
+			RunnerCredentials: RunnerCredentials{ID: 7},
+			SystemID:          "sys-1",
+			RunnerSettings: RunnerSettings{
+				Executor:     "build-run-suspend-sets-key",
+				FeatureFlags: map[string]bool{featureflags.SuspendableEnvironments: true},
+			},
+		},
+		ExecutorProvider: provider,
+	}
+	build.Job.SuspendOptions = spec.SuspendOptions{SuspendOnSuccess: true}
+
+	trace := NewMockLightJobTrace(t)
+	trace.On("IsStdout").Return(false)
+	trace.On("SetCancelFunc", mock.Anything).Maybe()
+	trace.On("SetAbortFunc", mock.Anything).Maybe()
+	trace.On("SetSupportedFailureReasonMapper", mock.Anything).Maybe()
+	trace.On("SetDebugModeEnabled", mock.Anything).Maybe()
+	trace.On("SetFailuresCollector", mock.Anything).Maybe()
+	trace.On("SetEnvironmentKey", "7/sys-1/namespace=gitlab-runner&pvc=gl-runner-env-abc123").Once()
+	trace.On("Success").Return(nil).Once()
+
+	err = build.Run(t.Context(), &Config{}, trace)
+	assert.NoError(t, err)
+}
+
+func TestRun_ShouldSuspend_SuspendError_DoesNotSetEnvironmentKey(t *testing.T) {
+	exec := &mockSuspendableExecutor{
+		MockExecutor:            NewMockExecutor(t),
+		MockSuspendableExecutor: NewMockSuspendableExecutor(t),
+	}
+	provider := NewMockExecutorProvider(t)
+	provider.On("GetFeatures", mock.Anything).Return(nil).Once()
+	provider.On("Create").Return(exec).Once()
+
+	suspErr := errors.New("pod delete failed")
+	exec.MockSuspendableExecutor.On("Suspend", mock.Anything).Return(nil, suspErr).Once()
+
+	exec.MockExecutor.On("Prepare", mock.Anything, mock.Anything, mock.Anything).Return(nil).Once()
+	exec.MockExecutor.On("Cleanup").Once()
+	exec.MockExecutor.On("Shell").Return(&ShellScriptInfo{Shell: "script-shell"})
+	exec.MockExecutor.On("Run", matchBuildStage(BuildStagePrepare)).Return(nil).Once()
+	exec.MockExecutor.On("Run", matchBuildStage(BuildStageGetSources)).Return(nil).Once()
+	exec.MockExecutor.On("Run", matchBuildStage(BuildStageRestoreCache)).Return(nil).Once()
+	exec.MockExecutor.On("Run", matchBuildStage(BuildStageDownloadArtifacts)).Return(nil).Once()
+	exec.MockExecutor.On("Run", matchBuildStage("step_script")).Return(nil).Once()
+	exec.MockExecutor.On("Run", matchBuildStage(BuildStageAfterScript)).Return(nil).Once()
+	exec.MockExecutor.On("Run", matchBuildStage(BuildStageArchiveOnSuccessCache)).Return(nil).Once()
+	exec.MockExecutor.On("Run", matchBuildStage(BuildStageUploadOnSuccessArtifacts)).Return(nil).Once()
+	exec.MockExecutor.On("Run", matchBuildStage(BuildStageCleanup)).Return(nil).Once()
+	exec.MockExecutor.On("Finish", mock.MatchedBy(func(err error) bool {
+		var buildErr *BuildError
+		return errors.As(err, &buildErr) && buildErr.FailureReason == RunnerSystemFailure && errors.Is(err, suspErr)
+	})).Once()
+
+	successfulBuild, err := GetSuccessfulBuild()
+	require.NoError(t, err)
+	build := &Build{
+		Job: successfulBuild,
+		Runner: &RunnerConfig{
+			RunnerCredentials: RunnerCredentials{ID: 7},
+			SystemID:          "sys-1",
+			RunnerSettings: RunnerSettings{
+				Executor:     "build-run-suspend-err-no-key",
+				FeatureFlags: map[string]bool{featureflags.SuspendableEnvironments: true},
+			},
+		},
+		ExecutorProvider: provider,
+	}
+	build.Job.SuspendOptions = spec.SuspendOptions{SuspendOnSuccess: true}
+
+	trace := NewMockLightJobTrace(t)
+	trace.On("IsStdout").Return(false)
+	trace.On("SetCancelFunc", mock.Anything).Maybe()
+	trace.On("SetAbortFunc", mock.Anything).Maybe()
+	trace.On("SetSupportedFailureReasonMapper", mock.Anything).Maybe()
+	trace.On("SetDebugModeEnabled", mock.Anything).Maybe()
+	trace.On("SetFailuresCollector", mock.Anything).Maybe()
+	trace.On("Fail", mock.Anything, mock.Anything).Return(nil).Once()
+
+	err = build.Run(t.Context(), &Config{}, trace)
+	require.Error(t, err)
+	var buildErr *BuildError
+	require.ErrorAs(t, err, &buildErr)
+	assert.Equal(t, RunnerSystemFailure, buildErr.FailureReason)
 }

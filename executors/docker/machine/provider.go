@@ -169,24 +169,29 @@ func (m *machineProvider) runnerMachinesCoordinator(config *common.RunnerConfig)
 func (m *machineProvider) create(config *common.RunnerConfig, state machineState) (*machineDetails, chan error) {
 	name := newMachineName(config)
 	details := m.machineDetails(name, true)
+	done := make(chan struct{})
 	details.Lock()
 	details.State = machineStateCreating
 	details.UsedCount = 0
 	details.RetryCount = 0
 	details.LastSeen = time.Now()
+	details.maxRemovalAttempts = config.Machine.MaxRemovalAttempts
 	// details.targets is populated post-Create via Inspect (see
 	// createWithGrowthCapacity); we don't seed it from config.
+	details.inFlight = done
 	details.Unlock()
 	errCh := make(chan error, 1)
 
 	// Create machine with the required configuration asynchronously
 	coordinator, err := m.runnerMachinesCoordinator(config)
 	if err != nil {
+		close(done)
 		errCh <- err
 		return nil, errCh
 	}
 
 	go coordinator.waitForGrowthCapacity(config.Machine.MaxGrowthRate, func() {
+		defer close(done)
 		m.createWithGrowthCapacity(coordinator, config, details, state, errCh)
 	})
 
@@ -427,11 +432,42 @@ func runHistogramCountedOperation(histogram prometheus.Histogram, operation func
 }
 
 func (m *machineProvider) finalizeRemoval(details *machineDetails) {
-	for {
-		err := m.removeMachine(details)
-		if err == nil {
+	max := details.maxRemovalAttempts
+	if max <= 0 {
+		max = defaultMaxRemovalAttempts
+	}
+
+	var (
+		lastErr  error
+		attempts int
+	)
+	for attempts = 1; attempts <= max; attempts++ {
+		lastErr = m.removeMachine(details)
+		if lastErr == nil {
 			break
 		}
+	}
+	gaveUp := lastErr != nil
+	if gaveUp {
+		details.logger().
+			WithError(lastErr).
+			WithField("attempts", attempts-1).
+			Warningln("Giving up on machine removal. The remote VM may be orphaned.")
+
+		// docker-machine rm -y leaves the local store on disk when Driver.Remove
+		// returns an error. Without rm -f the JSON under ~/.docker/machine/machines/
+		// accumulates across give-ups and drifts away from GCP state.
+		forceCtx, forceCancel := context.WithTimeout(context.Background(), machineRemoveCommandTimeout)
+		defer forceCancel()
+		if err := m.machine.ForceRemove(forceCtx, details.Name); err != nil {
+			details.logger().WithError(err).Warningln("ForceRemove on give-up failed")
+		}
+
+		// Set before the entry is dropped so a concurrent drain sees the
+		// give-up instead of the cleared map.
+		details.Lock()
+		details.removalGaveUp = true
+		details.Unlock()
 	}
 
 	m.lock.Lock()
@@ -442,10 +478,14 @@ func (m *machineProvider) finalizeRemoval(details *machineDetails) {
 	retryCount := details.RetryCount
 	details.Unlock()
 
-	details.logger().
+	logEntry := details.logger().
 		WithField("now", time.Now()).
-		WithField("retries", retryCount).
-		Infoln("Machine removed")
+		WithField("retries", retryCount)
+	if gaveUp {
+		logEntry.Warningln("Machine state cleared after give-up")
+	} else {
+		logEntry.Infoln("Machine removed")
+	}
 
 	m.totalActions.WithLabelValues(actionLabels("removed", details.targets)...).Inc()
 }
@@ -460,11 +500,13 @@ func (m *machineProvider) remove(machineName string, reason ...interface{}) erro
 	}
 
 	now := time.Now()
+	done := make(chan struct{})
 
 	details.Lock()
 	details.Reason = fmt.Sprint(reason...)
 	details.State = machineStateRemoving
 	details.RetryCount = 0
+	details.inFlight = done
 
 	details.logger().
 		WithField("now", now).
@@ -474,7 +516,10 @@ func (m *machineProvider) remove(machineName string, reason ...interface{}) erro
 	details.writeDebugInformation()
 	details.Unlock()
 
-	go m.finalizeRemoval(details)
+	go func() {
+		defer close(done)
+		m.finalizeRemoval(details)
+	}()
 	return nil
 }
 

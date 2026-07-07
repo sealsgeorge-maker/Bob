@@ -51,6 +51,8 @@ type clientJobTrace struct {
 	failuresCollector common.FailuresCollector
 	exitCode          int
 
+	environmentKey string
+
 	finalUpdateRetryLimit int
 }
 
@@ -356,23 +358,13 @@ func (c *clientJobTrace) setUpdateInterval(newUpdateInterval time.Duration) {
 	c.lock.Lock()
 	defer c.lock.Unlock()
 
-	c.updateInterval = newUpdateInterval
-
-	// Let's hope that this never happens,
-	// but if server behaves bogus do not have too long interval
-	if c.updateInterval > common.MaxUpdateInterval {
-		c.updateInterval = common.MaxUpdateInterval
-	}
+	// Let's hope that this never happens, but if the server behaves bogus
+	// do not have too long an interval.
+	c.updateInterval = min(newUpdateInterval, common.MaxUpdateInterval)
 
 	if c.config.IsFeatureFlagOn(featureflags.UseDynamicTraceForceSendInterval) {
-		c.forceSendInterval = c.updateInterval * common.TraceForceSendUpdateIntervalMultiplier
-
-		if c.forceSendInterval < common.MinTraceForceSendInterval {
-			c.forceSendInterval = common.MinTraceForceSendInterval
-		}
-		if c.forceSendInterval > common.MaxTraceForceSendInterval {
-			c.forceSendInterval = common.MaxTraceForceSendInterval
-		}
+		forceSend := c.updateInterval * common.TraceForceSendUpdateIntervalMultiplier
+		c.forceSendInterval = min(max(forceSend, common.MinTraceForceSendInterval), common.MaxTraceForceSendInterval)
 	}
 }
 
@@ -411,6 +403,7 @@ func (c *clientJobTrace) touchJob() common.UpdateJobResult {
 func (c *clientJobTrace) sendUpdate() common.UpdateState {
 	c.lock.RLock()
 	state := c.state
+	environmentKey := c.environmentKey
 	c.lock.RUnlock()
 
 	jobInfo := common.UpdateJobInfo{
@@ -421,7 +414,8 @@ func (c *clientJobTrace) sendUpdate() common.UpdateState {
 			Checksum: c.checksum(),
 			Bytesize: c.bytesize(),
 		},
-		ExitCode: c.exitCode,
+		ExitCode:       c.exitCode,
+		EnvironmentKey: environmentKey,
 	}
 
 	result := c.client.UpdateJob(c.config, c.jobCredentials, jobInfo)
@@ -477,6 +471,12 @@ func (c *clientJobTrace) setupLogLimit() {
 
 func (c *clientJobTrace) SetDebugModeEnabled(isEnabled bool) {
 	c.debugModeEnabled = isEnabled
+}
+
+func (c *clientJobTrace) SetEnvironmentKey(key string) {
+	c.lock.Lock()
+	defer c.lock.Unlock()
+	c.environmentKey = key
 }
 
 func newJobTrace(

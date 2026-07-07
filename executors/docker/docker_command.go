@@ -10,7 +10,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/docker/docker/api/types/container"
+	"github.com/moby/moby/api/types/container"
+	"github.com/moby/moby/client"
 	"github.com/sirupsen/logrus"
 	"golang.org/x/sync/errgroup"
 
@@ -31,8 +32,6 @@ const (
 
 type commandExecutor struct {
 	executor
-	helperContainer                 *container.InspectResponse
-	buildContainer                  *container.InspectResponse
 	lock                            sync.Mutex
 	terminalWaitForContainerTimeout time.Duration
 }
@@ -248,14 +247,14 @@ func (s *commandExecutor) Suspend(ctx context.Context) (url.Values, error) {
 	g, gctx := errgroup.WithContext(ctx)
 
 	g.Go(func() error {
-		if err := s.dockerConn.ContainerStop(gctx, s.buildContainerID, container.StopOptions{}); err != nil {
+		if err := s.dockerConn.ContainerStop(gctx, s.buildContainerID, client.ContainerStopOptions{}); err != nil {
 			return fmt.Errorf("stopping build container %s: %w", s.buildContainerID, err)
 		}
 		return nil
 	})
 
 	g.Go(func() error {
-		if err := s.dockerConn.ContainerStop(gctx, s.helperContainer.ID, container.StopOptions{}); err != nil {
+		if err := s.dockerConn.ContainerStop(gctx, s.helperContainer.ID, client.ContainerStopOptions{}); err != nil {
 			return fmt.Errorf("stopping helper container %s: %w", s.helperContainer.ID, err)
 		}
 		return nil
@@ -264,7 +263,7 @@ func (s *commandExecutor) Suspend(ctx context.Context) (url.Values, error) {
 	for _, svc := range s.services {
 		svcID := svc.ID
 		g.Go(func() error {
-			if err := s.dockerConn.ContainerStop(gctx, svcID, container.StopOptions{}); err != nil {
+			if err := s.dockerConn.ContainerStop(gctx, svcID, client.ContainerStopOptions{}); err != nil {
 				return fmt.Errorf("stopping service container %s: %w", svcID, err)
 			}
 			return nil
@@ -291,26 +290,9 @@ func (s *commandExecutor) Suspend(ctx context.Context) (url.Values, error) {
 	}.toValues(), nil
 }
 
-func (s *commandExecutor) Resume(ctx context.Context, fields url.Values) error {
-	parsed, err := parseEnvKeyFields(fields)
-	if err != nil {
-		return err
-	}
-
-	buildInspect, err := s.dockerConn.ContainerInspect(ctx, parsed.buildContainerID)
-	if err != nil {
-		return fmt.Errorf("build container %s not found: %w", parsed.buildContainerID, err)
-	}
-	s.lock.Lock()
-	s.buildContainer = &buildInspect
-	s.lock.Unlock()
-
-	helperInspect, err := s.dockerConn.ContainerInspect(ctx, parsed.helperContainerID)
-	if err != nil {
-		return fmt.Errorf("helper container %s not found: %w", parsed.helperContainerID, err)
-	}
-	s.helperContainer = &helperInspect
-
+// Resume is a no-op: by the time it runs, Prepare has already resumed the
+// environment and cached the build and helper container inspects on the executor.
+func (s *commandExecutor) Resume(_ context.Context, _ url.Values) error {
 	return nil
 }
 

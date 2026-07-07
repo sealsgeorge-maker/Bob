@@ -22,11 +22,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/docker/docker/api/types"
-	"github.com/docker/docker/api/types/container"
-	"github.com/docker/docker/api/types/filters"
-	"github.com/docker/docker/api/types/strslice"
-	"github.com/docker/docker/api/types/volume"
+	"github.com/moby/moby/api/types/container"
+	"github.com/moby/moby/api/types/strslice"
+	mobyclient "github.com/moby/moby/client"
+	v1 "github.com/opencontainers/image-spec/specs-go/v1"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -145,7 +144,7 @@ func TestDockerCommandMultistepBuild(t *testing.T) {
 			build := getBuildForOS(t, tt.buildGetter)
 
 			var buf bytes.Buffer
-			err := build.Run(&common.Config{}, &common.Trace{Writer: &buf})
+			err := build.Run(context.Background(), &common.Config{}, &common.Trace{Writer: &buf})
 
 			out := buf.String()
 			for _, output := range tt.expectedOutput {
@@ -387,7 +386,7 @@ func TestDockerCommandNoRootImage(t *testing.T) {
 		ExecutorProvider: docker_executor.NewProvider(),
 	}
 
-	err = build.Run(&common.Config{}, &common.Trace{Writer: os.Stdout})
+	err = build.Run(context.Background(), &common.Config{}, &common.Trace{Writer: os.Stdout})
 	assert.NoError(t, err)
 }
 
@@ -415,7 +414,7 @@ func TestDockerCommandEntrypointWithStderrOutput(t *testing.T) {
 		ExecutorProvider: docker_executor.NewProvider(),
 	}
 
-	err = build.Run(&common.Config{}, &common.Trace{Writer: os.Stdout})
+	err = build.Run(context.Background(), &common.Config{}, &common.Trace{Writer: os.Stdout})
 	assert.NoError(t, err)
 }
 
@@ -449,7 +448,7 @@ func TestDockerCommandOwnershipOverflow(t *testing.T) {
 	})
 	defer timeoutTimer.Stop()
 
-	err = build.Run(&common.Config{}, trace)
+	err = build.Run(context.Background(), &common.Config{}, trace)
 	assert.Error(t, err)
 
 	// error is only canceled if it timed out, something that will only happen
@@ -488,7 +487,7 @@ func TestDockerCommandWithAllowedImagesRun(t *testing.T) {
 		ExecutorProvider: docker_executor.NewProvider(),
 	}
 
-	err = build.Run(&common.Config{}, &common.Trace{Writer: os.Stdout})
+	err = build.Run(context.Background(), &common.Config{}, &common.Trace{Writer: os.Stdout})
 	assert.NoError(t, err)
 }
 
@@ -552,7 +551,7 @@ func TestDockerCommandDisableEntrypointOverwrite(t *testing.T) {
 			}
 
 			var buffer bytes.Buffer
-			err = build.Run(&common.Config{}, &common.Trace{Writer: &buffer})
+			err = build.Run(context.Background(), &common.Config{}, &common.Trace{Writer: &buffer})
 			assert.NoError(t, err)
 			out := buffer.String()
 			if test.disabled {
@@ -575,9 +574,9 @@ func TestDockerCommandMissingImage(t *testing.T) {
 	build := getBuildForOS(t, common.GetSuccessfulBuild)
 	build.Runner.Docker.Image = "some/non-existing/image"
 
-	err := build.Run(&common.Config{}, &common.Trace{Writer: os.Stdout})
+	err := build.Run(context.Background(), &common.Config{}, &common.Trace{Writer: os.Stdout})
 	require.Error(t, err)
-	assert.ErrorIs(t, err, &common.BuildError{FailureReason: common.ImagePullFailure})
+	assert.ErrorIs(t, err, &common.BuildError{FailureReason: common.ConfigurationError})
 	assert.Regexp(t, regexp.MustCompile("not found|repository does not exist|invalid repository name"), err.Error())
 }
 
@@ -587,9 +586,9 @@ func TestDockerCommandMissingTag(t *testing.T) {
 	build := getBuildForOS(t, common.GetSuccessfulBuild)
 	build.Runner.Docker.Image = "docker:missing-tag"
 
-	err := build.Run(&common.Config{}, &common.Trace{Writer: os.Stdout})
+	err := build.Run(context.Background(), &common.Config{}, &common.Trace{Writer: os.Stdout})
 	require.Error(t, err)
-	assert.ErrorIs(t, err, &common.BuildError{FailureReason: common.ImagePullFailure})
+	assert.ErrorIs(t, err, &common.BuildError{FailureReason: common.ConfigurationError})
 	assert.Contains(t, err.Error(), "not found")
 }
 
@@ -603,14 +602,14 @@ func TestDockerCommandMissingServiceImage(t *testing.T) {
 		},
 	}
 
-	err := build.Run(&common.Config{}, &common.Trace{Writer: os.Stdout})
+	err := build.Run(context.Background(), &common.Config{}, &common.Trace{Writer: os.Stdout})
 	require.Error(t, err)
-	assert.ErrorIs(t, err, &common.BuildError{FailureReason: common.ImagePullFailure})
+	assert.ErrorIs(t, err, &common.BuildError{FailureReason: common.ConfigurationError})
 	assert.Regexp(t, regexp.MustCompile("not found|repository does not exist|invalid repository name"), err.Error())
 }
 
 // TestDockerCommandPullingImageNoHost tests if the DNS resolution failure for the registry host
-// is categorized as a script failure.
+// is categorized as a runner external dependency failure.
 func TestDockerCommandPullingImageNoHost(t *testing.T) {
 	helpers.SkipIntegrationTests(t, "docker", "info")
 
@@ -618,16 +617,27 @@ func TestDockerCommandPullingImageNoHost(t *testing.T) {
 	build.Runner.RunnerSettings.Docker.Image = "docker.repo.example.com/docker:23-dind"
 
 	var buildError *common.BuildError
-	err := build.Run(&common.Config{}, &common.Trace{Writer: os.Stdout})
+	err := build.Run(context.Background(), &common.Config{}, &common.Trace{Writer: os.Stdout})
 	require.ErrorAs(t, err, &buildError)
 
-	assert.Equal(t, common.ImagePullFailure, buildError.FailureReason, "expected script failure error")
+	assert.Equal(t, common.RunnerExternalDependencyFailure, buildError.FailureReason, "expected runner external dependency failure")
 }
 
 func TestDockerCommandBuildCancel(t *testing.T) {
 	helpers.SkipIntegrationTests(t, "docker", "info")
 
 	buildtest.RunBuildWithCancel(t, getRunnerConfigForOS(t), setupExecutor)
+}
+
+func TestDockerCommandNoScriptBodyLeakOnCancel(t *testing.T) {
+	helpers.SkipIntegrationTests(t, "docker", "info")
+
+	// Pin an affected bash version so the test has teeth: on bash >= 5.3 the
+	// unfixed pipeline form dumps the eval body to the log on the cancellation
+	// SIGTERM. With the fix it stays silent. See issue #39005 / !6784.
+	config := getRunnerConfigForOS(t)
+	config.Docker.Image = "bash:5.3"
+	buildtest.RunBuildWithScriptBodyLeakOnCancel(t, config, setupExecutor)
 }
 
 func TestBuildMasking(t *testing.T) {
@@ -696,7 +706,7 @@ func TestDockerCommandTwoServicesFromOneImage(t *testing.T) {
 			var buffer bytes.Buffer
 
 			build.Variables = tt.variables
-			err = build.Run(&common.Config{}, &common.Trace{Writer: &buffer})
+			err = build.Run(context.Background(), &common.Config{}, &common.Trace{Writer: &buffer})
 			assert.NoError(t, err)
 			str := buffer.String()
 
@@ -757,7 +767,7 @@ func TestDockerCommandServiceNameEmpty(t *testing.T) {
 			var buffer bytes.Buffer
 
 			build.Variables = tt.variables
-			err = build.Run(&common.Config{}, &common.Trace{Writer: &buffer})
+			err = build.Run(context.Background(), &common.Config{}, &common.Trace{Writer: &buffer})
 
 			str := buffer.String()
 
@@ -791,7 +801,7 @@ func TestDockerCommandOutput(t *testing.T) {
 
 	var buffer bytes.Buffer
 
-	err = build.Run(&common.Config{}, &common.Trace{Writer: &buffer})
+	err = build.Run(context.Background(), &common.Config{}, &common.Trace{Writer: &buffer})
 	assert.NoError(t, err)
 
 	pattern := regexp.MustCompile(`(?m)^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d+Z\s+\S+\s+Initialized empty Git repository in /builds/gitlab-org/ci-cd/gitlab-runner-pipeline-tests/gitlab-test/.git/`)
@@ -835,7 +845,7 @@ func TestDockerPrivilegedServiceAccessingBuildsFolder(t *testing.T) {
 			Key: "GIT_STRATEGY", Value: strategy,
 		})
 
-		err = build.Run(&common.Config{}, &common.Trace{Writer: os.Stdout})
+		err = build.Run(context.Background(), &common.Config{}, &common.Trace{Writer: os.Stdout})
 		assert.NoError(t, err)
 	}
 }
@@ -921,7 +931,7 @@ func TestDockerExtendedConfigurationFromJob(t *testing.T) {
 			build.Services = example.services
 			build.Variables = append(build.Variables, example.variables...)
 
-			err = build.Run(&common.Config{}, &common.Trace{Writer: os.Stdout})
+			err = build.Run(context.Background(), &common.Config{}, &common.Trace{Writer: os.Stdout})
 			assert.NoError(t, err)
 		})
 	}
@@ -1434,7 +1444,7 @@ func testDockerVersion(t *testing.T, version string) {
 		ExecutorProvider: docker_executor.NewProvider(),
 	}
 
-	err = build.Run(&common.Config{}, &common.Trace{Writer: os.Stdout})
+	err = build.Run(context.Background(), &common.Config{}, &common.Trace{Writer: os.Stdout})
 	assert.NoError(t, err)
 }
 
@@ -1505,7 +1515,7 @@ func TestDockerCommandWithGitSSLCAInfo(t *testing.T) {
 
 	var buffer bytes.Buffer
 
-	err = build.Run(&common.Config{}, &common.Trace{Writer: &buffer})
+	err = build.Run(context.Background(), &common.Config{}, &common.Trace{Writer: &buffer})
 	assert.NoError(t, err)
 	out := buffer.String()
 	assert.Contains(t, out, "Created fresh repository")
@@ -1539,13 +1549,13 @@ func TestDockerCommandWithHelperImageConfig(t *testing.T) {
 	}
 
 	var buffer bytes.Buffer
-	err = build.Run(&common.Config{}, &common.Trace{Writer: &buffer})
+	err = build.Run(context.Background(), &common.Config{}, &common.Trace{Writer: &buffer})
 	assert.NoError(t, err)
 	out := buffer.String()
 	assert.Contains(
 		t,
 		out,
-		"Using docker image sha256:be0a1939d88dbce6f18b0885662080a6aabc49d7e5e51c6021f36ce327614b13 for "+
+		"Using docker image sha256:24432bb8b93507e7bc4b87327c24317029f1ea0315abf1bc7f71148f2555d681 for "+
 			"gitlab/gitlab-runner-helper:x86_64-v16.9.1 with digest "+
 			"gitlab/gitlab-runner-helper@sha256:24432bb8b93507e7bc4b87327c24317029f1ea0315abf1bc7f71148f2555d681 ...",
 	)
@@ -1631,7 +1641,7 @@ func TestDockerCommandWithDoingPruneAndAfterScript(t *testing.T) {
 		ExecutorProvider: docker_executor.NewProvider(),
 	}
 
-	err = build.Run(&common.Config{}, &common.Trace{Writer: os.Stdout})
+	err = build.Run(context.Background(), &common.Config{}, &common.Trace{Writer: os.Stdout})
 	assert.NoError(t, err)
 }
 
@@ -1666,7 +1676,7 @@ func TestDockerCommandRunAttempts(t *testing.T) {
 
 	runFinished := make(chan struct{})
 	go func() {
-		err := build.Run(&common.Config{}, &common.Trace{Writer: io.MultiWriter(trace, os.Stdout)})
+		err := build.Run(context.Background(), &common.Config{}, &common.Trace{Writer: io.MultiWriter(trace, os.Stdout)})
 		// Only make sure that the build failed. Docker can return different
 		// kind of errors when a container is removed for example exit code 137,
 		// there is no guarantee on what failure is returned.
@@ -1727,20 +1737,20 @@ func removeBuildContainer(t *testing.T) <-chan string {
 	require.NoError(t, err, "creating docker client")
 	defer client.Close()
 
-	var list []types.Container
+	var list []container.Summary
 	// Keep checking containers until we get the container that we want.
 	for len(list) == 0 {
 		time.Sleep(time.Second)
-		nameFilter := filters.Arg("name", "misscont")
-		containerList := container.ListOptions{
-			Filters: filters.NewArgs(nameFilter),
+		nameFilter := mobyclient.Filters{}.Add("name", "misscont")
+		containerList := mobyclient.ContainerListOptions{
+			Filters: nameFilter,
 		}
 		list, err = client.ContainerList(context.Background(), containerList)
 		require.NoError(t, err)
 	}
 
 	for _, ctr := range list {
-		err := client.ContainerRemove(context.Background(), ctr.ID, container.RemoveOptions{Force: true})
+		err := client.ContainerRemove(context.Background(), ctr.ID, mobyclient.ContainerRemoveOptions{Force: true})
 		require.NoError(t, err)
 	}
 
@@ -1760,9 +1770,9 @@ func TestDockerCommandRunAttempts_InvalidAttempts(t *testing.T) {
 	})
 
 	buf := new(bytes.Buffer)
-	err := build.Run(&common.Config{}, &common.Trace{Writer: buf})
+	err := build.Run(context.Background(), &common.Config{}, &common.Trace{Writer: buf})
 	require.NoError(t, err)
-	require.Contains(t, buf.String(), "WARNING: EXECUTOR_JOB_SECTION_ATTEMPTS: number of attempts out of the range [1, 10], using default 1")
+	require.Contains(t, buf.String(), "WARNING: EXECUTOR_JOB_SECTION_ATTEMPTS: number of attempts out of the range [1, 10], clamping to: 10")
 }
 
 func TestDockerCommand_WriteToVolumeNonRootImage(t *testing.T) {
@@ -2036,7 +2046,7 @@ func TestDockerCommandServiceVariables(t *testing.T) {
 	}
 
 	var buffer bytes.Buffer
-	err := build.Run(&common.Config{}, &common.Trace{Writer: &buffer})
+	err := build.Run(context.Background(), &common.Config{}, &common.Trace{Writer: &buffer})
 	assert.NoError(t, err)
 	out := buffer.String()
 	assert.Contains(t, out, "SERVICE_VAR=SERVICE_VAR_VALUE")
@@ -2102,7 +2112,7 @@ func TestDockerCommandConflictingPullPolicies(t *testing.T) {
 			build.Runner.RunnerSettings.Docker.PullPolicy = test.pullPolicy
 			build.Runner.RunnerSettings.Docker.AllowedPullPolicies = test.allowedPullPolicies
 
-			gotErr := build.Run(&common.Config{}, &common.Trace{Writer: os.Stdout})
+			gotErr := build.Run(context.Background(), &common.Config{}, &common.Trace{Writer: os.Stdout})
 
 			require.Error(t, gotErr)
 			assert.Regexp(t, regexp.MustCompile(test.wantErrRegex), gotErr.Error())
@@ -2352,7 +2362,7 @@ func TestDockerCommandWithRunnerServiceEnvironmentVariables(t *testing.T) {
 	}
 
 	out := bytes.NewBuffer(nil)
-	err = build.Run(&common.Config{}, &common.Trace{Writer: out})
+	err = build.Run(context.Background(), &common.Config{}, &common.Trace{Writer: out})
 	assert.NoError(t, err)
 	assert.Contains(t, out.String(), "FOO = value from [[runners.docker.services]]")
 	assert.Contains(t, out.String(), "EXPANDED = my_global_var_value")
@@ -2431,7 +2441,7 @@ func testDockerBuildContainerGracefulShutdown(t *testing.T, useInit bool) {
 
 			defer testSetup(build, &trace)()
 
-			err = build.Run(&common.Config{}, &trace)
+			err = build.Run(context.Background(), &common.Config{}, &trace)
 
 			assert.Error(t, err)
 
@@ -2441,6 +2451,98 @@ func testDockerBuildContainerGracefulShutdown(t *testing.T, useInit bool) {
 				assert.Regexp(t, `(?m)^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d+Z\s+\d{2}O\s+Exiting [0-9]{1,2}`, out.String())
 			}, 5*time.Second, 1*time.Second)
 		})
+	}
+}
+
+// Test_FF_USE_NATIVE_CONTAINER_STOP verifies that when FF_USE_NATIVE_CONTAINER_STOP
+// is enabled, the runner does NOT exec the SIGTERM kill script into the build
+// container. Instead, ContainerStop sends SIGTERM directly to PID 1, allowing
+// PID 1 to orchestrate its own graceful shutdown.
+//
+// The script traps SIGTERM on the shell process and prints a marker before
+// exiting. With --init (tini as PID 1), tini forwards SIGTERM to the shell.
+// Without --init, the shell IS PID 1 and receives SIGTERM directly from
+// ContainerStop.
+//
+// Tests cover: user cancellation, job abort, and script timeout paths,
+// each with FF_USE_INIT_WITH_DOCKER_EXECUTOR enabled and disabled.
+func Test_FF_USE_NATIVE_CONTAINER_STOP(t *testing.T) {
+	test.SkipIfGitLabCIOn(t, test.OSWindows)
+	helpers.SkipIntegrationTests(t, "docker", "info")
+
+	initModes := map[string]bool{
+		"with init":    true,
+		"without init": false,
+	}
+
+	triggers := map[string]func(*testing.T, *common.Build, *common.Trace) func(){
+		"job cancelled": func(t *testing.T, build *common.Build, tr *common.Trace) func() {
+			return buildtest.OnStage(build, "step_", func() {
+				time.Sleep(2 * time.Second)
+				assert.True(t, tr.Cancel())
+			})
+		},
+		"job aborted": func(t *testing.T, build *common.Build, tr *common.Trace) func() {
+			return buildtest.OnStage(build, "step_", func() {
+				time.Sleep(2 * time.Second)
+				assert.True(t, tr.Abort())
+			})
+		},
+		"RUNNER_SCRIPT_TIMEOUT exceeded": func(_ *testing.T, build *common.Build, _ *common.Trace) func() {
+			build.Variables = append(build.Variables, spec.Variable{
+				Key:   "RUNNER_SCRIPT_TIMEOUT",
+				Value: "2s",
+			})
+			return func() {}
+		},
+	}
+
+	for initName, useInit := range initModes {
+		for triggerName, setupTrigger := range triggers {
+			t.Run(initName+"/"+triggerName, func(t *testing.T) {
+				// The script traps SIGTERM, prints a marker, and exits.
+				// `sleep 30 & wait` keeps the shell alive and interruptible.
+				successfulBuild, err := common.GetRemoteBuildResponse(
+					`trap 'echo PID1_SIGTERM_RECEIVED; exit 0' TERM; sleep 30 & wait`,
+				)
+				require.NoError(t, err)
+
+				build := &common.Build{
+					Job: successfulBuild,
+					Runner: &common.RunnerConfig{
+						RunnerSettings: common.RunnerSettings{
+							Executor: "docker",
+							Docker: &common.DockerConfig{
+								Image:      common.TestAlpineImage,
+								PullPolicy: common.StringOrArray{common.PullPolicyIfNotPresent},
+							},
+						},
+					},
+					ExecutorProvider: docker_executor.NewProvider(),
+				}
+
+				build.Variables = append(build.Variables,
+					spec.Variable{Key: featureflags.UseNativeContainerStop, Value: "true"},
+				)
+				if useInit {
+					build.Variables = append(build.Variables,
+						spec.Variable{Key: featureflags.UseInitWithDockerExecutor, Value: "true"},
+					)
+				}
+
+				out := bytes.NewBuffer(nil)
+				trace := common.Trace{Writer: out}
+
+				defer setupTrigger(t, build, &trace)()
+
+				err = build.Run(context.Background(), &common.Config{}, &trace)
+				assert.Error(t, err)
+
+				assert.EventuallyWithT(t, func(t *assert.CollectT) {
+					assert.Contains(t, out.String(), "PID1_SIGTERM_RECEIVED")
+				}, 5*time.Second, 500*time.Millisecond)
+			})
+		}
 	}
 }
 
@@ -2480,7 +2582,7 @@ func Test_FF_USE_INIT_WITH_DOCKER_EXECUTOR(t *testing.T) {
 			}
 
 			out := bytes.NewBuffer(nil)
-			assert.NoError(t, build.Run(&common.Config{}, &common.Trace{Writer: out}))
+			assert.NoError(t, build.Run(context.Background(), &common.Config{}, &common.Trace{Writer: out}))
 
 			if useInit {
 				assert.Regexp(t, "1 root      0:00 /sbin/docker-init --", out.String())
@@ -2503,10 +2605,13 @@ func TestPidMode(t *testing.T) {
 	require.NoError(t, err, "creating docker client")
 	defer client.Close()
 
+	err = client.ImagePullBlocking(context.Background(), common.TestAlpineImage, mobyclient.ImagePullOptions{})
+	require.NoError(t, err, "pulling alpine:latest")
+
 	resp, err := client.ContainerCreate(
 		context.Background(),
 		&container.Config{
-			Image: "alpine:latest",
+			Image: common.TestAlpineImage,
 			Cmd:   strslice.StrSlice{"sh", "-c", "while true; do sleep 1; done;"},
 		},
 		&container.HostConfig{AutoRemove: true},
@@ -2516,12 +2621,12 @@ func TestPidMode(t *testing.T) {
 	)
 	require.NoError(t, err, "creating external container")
 	defer func() {
-		err := client.ContainerRemove(context.Background(), resp.ID, container.RemoveOptions{Force: true})
+		err := client.ContainerRemove(context.Background(), resp.ID, mobyclient.ContainerRemoveOptions{Force: true})
 		if err != nil {
 			t.Logf("failed to clear external container: %v", err)
 		}
 	}()
-	err = client.ContainerStart(context.Background(), resp.ID, container.StartOptions{})
+	err = client.ContainerStart(context.Background(), resp.ID, mobyclient.ContainerStartOptions{})
 	require.NoError(t, err, "starting external container")
 
 	tests := []struct {
@@ -2562,7 +2667,7 @@ func TestPidMode(t *testing.T) {
 			}
 
 			out := bytes.NewBuffer(nil)
-			err = build.Run(&common.Config{}, &common.Trace{Writer: out})
+			err = build.Run(context.Background(), &common.Config{}, &common.Trace{Writer: out})
 
 			if !tt.privileged {
 				assert.Error(t, err)
@@ -2623,8 +2728,8 @@ func Test_ServiceLabels(t *testing.T) {
 		defer wg.Done()
 
 		// wait for service container to appear and get its name
-		nameFilter := filters.NewArgs(filters.Arg("name", "redis-0"))
-		containerList := container.ListOptions{Filters: nameFilter}
+		nameFilter := mobyclient.Filters{}.Add("name", "redis-0")
+		containerList := mobyclient.ContainerListOptions{Filters: nameFilter}
 		var container string
 
 		require.Eventually(t, func() bool {
@@ -2665,7 +2770,7 @@ func Test_ServiceLabels(t *testing.T) {
 		ExecutorProvider: docker_executor.NewProvider(),
 	}
 
-	err = build.Run(&common.Config{}, &common.Trace{Writer: os.Stdout})
+	err = build.Run(context.Background(), &common.Config{}, &common.Trace{Writer: os.Stdout})
 	assert.NoError(t, err)
 
 	wg.Wait()
@@ -2753,7 +2858,7 @@ func TestDockerCommandWithPlatform(t *testing.T) {
 		ExecutorProvider: docker_executor.NewProvider(),
 	}
 
-	err = build.Run(&common.Config{}, &common.Trace{Writer: &bytes.Buffer{}})
+	err = build.Run(context.Background(), &common.Config{}, &common.Trace{Writer: &bytes.Buffer{}})
 	require.NoError(t, err)
 
 	images := map[string]string{
@@ -2767,9 +2872,19 @@ func TestDockerCommandWithPlatform(t *testing.T) {
 	require.NoError(t, err)
 	defer client.Close()
 	for img, arch := range images {
-		info, _, err := client.ImageInspectWithRaw(context.Background(), img)
+		// Both redis:7.0 and postgres:14.4 are pulled twice under the same tag,
+		// once per requested platform, so the platform must be specified here to
+		// disambiguate which variant's info to return.
+		info, _, err := client.ImageInspectWithRaw(context.Background(), img, &v1.Platform{OS: "linux", Architecture: arch})
 		require.NoError(t, err)
-		assert.Equal(t, arch, info.Architecture)
+		// Docker 29+ with the containerd image store may return an empty
+		// Architecture field in the top-level inspect response and instead
+		// populate it via the OCI Descriptor's Platform field.
+		gotArch := info.Architecture
+		if gotArch == "" && info.Descriptor != nil && info.Descriptor.Platform != nil {
+			gotArch = info.Descriptor.Platform.Architecture
+		}
+		assert.Equal(t, arch, gotArch)
 	}
 }
 
@@ -2798,7 +2913,7 @@ func TestDockerCommandWithUser(t *testing.T) {
 	}
 
 	var buffer bytes.Buffer
-	require.NoError(t, build.Run(&common.Config{}, &common.Trace{Writer: &buffer}))
+	require.NoError(t, build.Run(context.Background(), &common.Config{}, &common.Trace{Writer: &buffer}))
 
 	assert.Regexp(t, "whoami.*\n.*squid", buffer.String())
 }
@@ -2976,56 +3091,50 @@ func TestDockerCommand_MacAddressConfig(t *testing.T) {
 		networkMode     string
 		networkPerBuild bool
 		expectedRunErr  bool
-		validate        func(*testing.T, types.ContainerJSON)
+		validate        func(*testing.T, container.InspectResponse)
 	}
 
 	tests := map[string]testCase{
-		"empty (user defined), network per build enabled": {networkMode: "", networkPerBuild: true, validate: func(t *testing.T, info types.ContainerJSON) {
-			assert.Equal(t, "", info.NetworkSettings.MacAddress, "net settings")
+		"empty (user defined), network per build enabled": {networkMode: "", networkPerBuild: true, validate: func(t *testing.T, info container.InspectResponse) {
 			assert.Len(t, info.NetworkSettings.Networks, 1)
 			for k, v := range info.NetworkSettings.Networks {
 				assert.Contains(t, k, "runner-")
-				assert.Equal(t, macAddress, v.MacAddress, k+" network")
+				assert.Equal(t, macAddress, v.MacAddress.String(), k+" network")
 			}
 		}},
-		"empty (user defined), network per build disabled": {networkMode: "", networkPerBuild: false, validate: func(t *testing.T, info types.ContainerJSON) {
-			assert.Equal(t, macAddress, info.NetworkSettings.MacAddress, "net settings")
+		"empty (user defined), network per build disabled": {networkMode: "", networkPerBuild: false, validate: func(t *testing.T, info container.InspectResponse) {
 			assert.Len(t, info.NetworkSettings.Networks, 1)
 			for k, v := range info.NetworkSettings.Networks {
 				assert.Equal(t, "bridge", k)
-				assert.Equal(t, macAddress, v.MacAddress, k+" network")
+				assert.Equal(t, macAddress, v.MacAddress.String(), k+" network")
 			}
 		}},
-		"default, network per build enabled": {networkMode: "default", networkPerBuild: true, validate: func(t *testing.T, info types.ContainerJSON) {
-			assert.Equal(t, macAddress, info.NetworkSettings.MacAddress, "net settings")
+		"default, network per build enabled": {networkMode: "default", networkPerBuild: true, validate: func(t *testing.T, info container.InspectResponse) {
 			assert.Len(t, info.NetworkSettings.Networks, 1)
 			for k, v := range info.NetworkSettings.Networks {
 				assert.Equal(t, "bridge", k)
-				assert.Equal(t, macAddress, v.MacAddress, k+" network")
+				assert.Equal(t, macAddress, v.MacAddress.String(), k+" network")
 			}
 		}},
-		"default, network per build disabled": {networkMode: "default", networkPerBuild: false, validate: func(t *testing.T, info types.ContainerJSON) {
-			assert.Equal(t, macAddress, info.NetworkSettings.MacAddress, "net settings")
+		"default, network per build disabled": {networkMode: "default", networkPerBuild: false, validate: func(t *testing.T, info container.InspectResponse) {
 			assert.Len(t, info.NetworkSettings.Networks, 1)
 			for k, v := range info.NetworkSettings.Networks {
 				assert.Equal(t, "bridge", k)
-				assert.Equal(t, macAddress, v.MacAddress, k+" network")
+				assert.Equal(t, macAddress, v.MacAddress.String(), k+" network")
 			}
 		}},
-		"bridge, network per build enabled": {networkMode: "bridge", networkPerBuild: true, validate: func(t *testing.T, info types.ContainerJSON) {
-			assert.Equal(t, macAddress, info.NetworkSettings.MacAddress, "net settings")
+		"bridge, network per build enabled": {networkMode: "bridge", networkPerBuild: true, validate: func(t *testing.T, info container.InspectResponse) {
 			assert.Len(t, info.NetworkSettings.Networks, 1)
 			for k, v := range info.NetworkSettings.Networks {
 				assert.Equal(t, "bridge", k)
-				assert.Equal(t, macAddress, v.MacAddress, k+" network")
+				assert.Equal(t, macAddress, v.MacAddress.String(), k+" network")
 			}
 		}},
-		"bridge, network per build disabled": {networkMode: "bridge", networkPerBuild: false, validate: func(t *testing.T, info types.ContainerJSON) {
-			assert.Equal(t, macAddress, info.NetworkSettings.MacAddress, "net settings")
+		"bridge, network per build disabled": {networkMode: "bridge", networkPerBuild: false, validate: func(t *testing.T, info container.InspectResponse) {
 			assert.Len(t, info.NetworkSettings.Networks, 1)
 			for k, v := range info.NetworkSettings.Networks {
 				assert.Equal(t, "bridge", k)
-				assert.Equal(t, macAddress, v.MacAddress, k+" network")
+				assert.Equal(t, macAddress, v.MacAddress.String(), k+" network")
 			}
 		}},
 		// the cases below fail with "exit code 1" when run in a CI pipeline, and "conflicting options: mac-address and
@@ -3035,23 +3144,21 @@ func TestDockerCommand_MacAddressConfig(t *testing.T) {
 
 		"host, network per build enabled": {
 			networkMode: "host", networkPerBuild: true, expectedRunErr: !apiVersionAtLeast1_44,
-			validate: func(t *testing.T, info types.ContainerJSON) {
-				assert.Equal(t, "", info.NetworkSettings.MacAddress, "net settings")
+			validate: func(t *testing.T, info container.InspectResponse) {
 				assert.Len(t, info.NetworkSettings.Networks, 1)
 				for k, v := range info.NetworkSettings.Networks {
 					assert.Equal(t, "host", k)
-					assert.Equal(t, macAddress, v.MacAddress, k+" network")
+					assert.Equal(t, macAddress, v.MacAddress.String(), k+" network")
 				}
 			},
 		},
 		"host, network per build disabled": {
 			networkMode: "host", networkPerBuild: false, expectedRunErr: !apiVersionAtLeast1_44,
-			validate: func(t *testing.T, info types.ContainerJSON) {
-				assert.Equal(t, "", info.NetworkSettings.MacAddress, "net settings")
+			validate: func(t *testing.T, info container.InspectResponse) {
 				assert.Len(t, info.NetworkSettings.Networks, 1)
 				for k, v := range info.NetworkSettings.Networks {
 					assert.Equal(t, "host", k)
-					assert.Equal(t, macAddress, v.MacAddress, k+" network")
+					assert.Equal(t, macAddress, v.MacAddress.String(), k+" network")
 				}
 			},
 		},
@@ -3088,7 +3195,7 @@ func TestDockerCommand_MacAddressConfig(t *testing.T) {
 			go func(t *testing.T, tc testCase) {
 				defer wg.Done()
 				// run the build...
-				err := build.Run(&common.Config{}, &common.Trace{Writer: &bytes.Buffer{}})
+				err := build.Run(context.Background(), &common.Config{}, &common.Trace{Writer: &bytes.Buffer{}})
 
 				if tc.expectedRunErr {
 					assert.Error(t, err, "running build")
@@ -3103,10 +3210,10 @@ func TestDockerCommand_MacAddressConfig(t *testing.T) {
 			}
 
 			re := regexp.MustCompile("runner-.*-project-0-concurrent-" + strconv.Itoa(runnerID) + "-.*-build")
-			var ctr types.Container
+			var ctr container.Summary
 			// wait for the build container to be created...
 			require.Eventually(t, func() bool {
-				list, err := client.ContainerList(ctx, container.ListOptions{})
+				list, err := client.ContainerList(ctx, mobyclient.ContainerListOptions{})
 				assert.NoError(t, err, "listing containers")
 
 				for _, l := range list {
@@ -3185,12 +3292,12 @@ func Test_CacheVolumeProtected(t *testing.T) {
 			defer client.Close()
 
 			// Inspect the created cache volume
-			vols, err := client.VolumeList(context.Background(), volume.ListOptions{
-				Filters: filters.NewArgs(filters.KeyValuePair{Key: "name", Value: build.ProjectRealUniqueName()}),
+			vols, err := client.VolumeList(context.Background(), mobyclient.VolumeListOptions{
+				Filters: mobyclient.Filters{}.Add("name", build.ProjectRealUniqueName()),
 			})
 			require.NoError(t, err)
-			assert.Len(t, vols.Volumes, 1)
-			vol := vols.Volumes[0]
+			assert.Len(t, vols.Items, 1)
+			vol := vols.Items[0]
 
 			assert.Equal(t, vol.Labels["com.gitlab.gitlab-runner.type"], "cache", "volume label 'com.gitlab.gitlab-runner.type' should be 'cache'")
 			assert.Equal(t, vol.Labels["com.gitlab.gitlab-runner.destination"], "/cache", "volume label 'com.gitlab.gitlab-runner.destination' should be '/cache'")

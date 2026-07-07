@@ -74,7 +74,7 @@ These configurations are **not** supported:
 
 > [!note]
 > GitLab Runner uses Docker Engine API
-> [v1.25](https://docs.docker.com/reference/api/engine/version/v1.25/) to talk to the Docker
+> [v1.25](https://docs.docker.com/reference/api/engine/version-history/#v125-api-changes) to talk to the Docker
 > Engine. This means the
 > [minimum supported version](https://docs.docker.com/reference/api/engine/#api-version-matrix)
 > of Docker on a Linux server is `1.13.0`.
@@ -313,7 +313,7 @@ The GitLab Runner emulated link behavior differs slightly from [legacy container
 - Disabling `icc` disables inter-container communication and containers cannot communicate with each other.
 - Environment variables for the linked containers are no longer present (`<name>_PORT_<port>_<protocol>`).
 
-To configure the network, specify the [networking mode](https://docs.docker.com/engine/containers/run/#network-settings) in the `config.toml` file:
+To configure the network, specify the [networking mode](https://docs.docker.com/engine/network/drivers/) in the `config.toml` file:
 
 - `bridge`: Use the bridge network. Default.
 - `host`: Use the host's network stack inside the container.
@@ -608,6 +608,11 @@ By default, the Docker executor stores builds and caches in the following direct
 
 Use [`clear-docker-cache`](https://gitlab.com/gitlab-org/gitlab-runner/blob/main/packaging/root/usr/share/gitlab-runner/clear-docker-cache) to remove unused containers and volumes created by the runner.
 
+The script also works with Podman. It falls back to the `podman` binary when `docker` is not on `PATH`.
+Rootless Podman stores containers and images under the invoking user's home directory rather than a
+shared system location. The script (and any `cron` entry that invokes it) must run as the user that
+owns the Podman storage. Otherwise, it operates on a different user's empty storage.
+
 For a list of options, run the script with the `help` option:
 
 ```shell
@@ -623,8 +628,23 @@ To manage cache storage efficiently, you should:
 - Maintain some recent containers in the cache for performance while you
   reclaim disk space.
 
-The `FILTER_FLAG` environment variable controls which objects are pruned. For example usage, see the
+The `CONTAINER_FILTER_FLAGS`, `IMAGE_FILTER_FLAGS`, and `VOLUME_FILTER_FLAGS`
+environment variables control which objects are pruned for each resource type.
+Values are comma-separated and converted to multiple `--filter` flags. For example:
+
+```shell
+CONTAINER_FILTER_FLAGS="label=com.gitlab.gitlab-runner.managed=true"
+IMAGE_FILTER_FLAGS="label=keep,label!=provider=Acme"
+VOLUME_FILTER_FLAGS="label=com.gitlab.gitlab-runner.managed=true"
+```
+
+`FILTER_FLAG` is also supported for backward compatibility. When set, it is
+used as the default for `CONTAINER_FILTER_FLAGS` if that variable is not set.
+For example usage, see the
 [Docker image prune](https://docs.docker.com/reference/cli/docker/image/prune/#filter) documentation.
+
+Filter values that contain a literal comma cannot be expressed because the
+comma is used as the separator.
 
 ## Clear Docker build images
 
@@ -821,7 +841,7 @@ see [Security risks for Docker executors](../security/_index.md#usage-of-docker-
 
 ## Configure a Docker ENTRYPOINT
 
-By default, the Docker executor doesn't override the [`ENTRYPOINT` of a Docker image](https://docs.docker.com/engine/containers/run/#entrypoint-default-command-to-execute-at-runtime). It passes `sh` or `bash` as [`COMMAND`](https://docs.docker.com/engine/containers/run/#cmd-default-command-or-options) to start a container that runs the job script.
+By default, the Docker executor doesn't override the [`ENTRYPOINT` of a Docker image](https://docs.docker.com/engine/containers/run/#default-entrypoint). It passes `sh` or `bash` as [`COMMAND`](https://docs.docker.com/engine/containers/run/#commands-and-arguments) to start a container that runs the job script.
 
 To ensure a job can run, its Docker image must:
 
@@ -926,9 +946,9 @@ Prerequisites:
    doesn't go around [`pam_systemd`](https://www.freedesktop.org/software/systemd/man/latest/pam_systemd.html).
    You can use SSH with the correct user. This ensures you can run `systemctl` as this user.
 1. Make sure that your system fulfills the prerequisites for
-   [a rootless Podman setup](https://github.com/containers/podman/blob/main/docs/tutorials/rootless_tutorial.md).
+   [a rootless Podman setup](https://github.com/podman-container-tools/podman/blob/main/docs/tutorials/rootless_tutorial.md).
    Specifically, make sure your user has
-   [correct entries in `/etc/subuid` and `/etc/subgid`](https://github.com/containers/podman/blob/main/docs/tutorials/rootless_tutorial.md#etcsubuid-and-etcsubgid-configuration).
+   [correct entries in `/etc/subuid` and `/etc/subgid`](https://github.com/podman-container-tools/podman/blob/main/docs/tutorials/rootless_tutorial.md#etcsubuid-and-etcsubgid-configuration).
 1. On the Linux host, [install Podman](https://podman.io/getting-started/installation).
 1. Enable and start the Podman socket:
 
@@ -1410,7 +1430,7 @@ Docker executor:
 
 {{< /history >}}
 
-The Docker executor supports running the [CI/CD steps](https://docs.gitlab.com/ci/steps/) natively by using the
+The Docker executor supports running the [GitLab Functions](https://docs.gitlab.com/ci/functions/) natively by using the
 `gRPC` API provided by [`step-runner`](https://gitlab.com/gitlab-org/step-runner).
 
 To enable this mode of execution, you must specify CI/CD jobs using the `run` keyword instead of the legacy `script`

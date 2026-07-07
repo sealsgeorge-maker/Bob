@@ -82,7 +82,19 @@ const (
 	// ConfigurationError indicates a configuration error that can only be determined by runner (and not by Rails).
 	// This covers both CI configuration errors (e.g. incompatible pull policies) and runner configuration errors
 	// (e.g. missing builds_dir). Since this failure reason does not exist in rails, we map it to ScriptFailure below.
-	ConfigurationError spec.JobFailureReason = "configuration_error"
+	ConfigurationError spec.JobFailureReason = "runner_configuration_error"
+
+	// RunnerExternalDependencyFailure indicates a failure caused by an external dependency of the runner,
+	// e.g. Docker Hub, GitHub clones, or other HTTP requests. Since this failure reason may not exist in
+	// all Rails instances yet, we map it to RunnerSystemFailure below for backward compatibility.
+	RunnerExternalDependencyFailure spec.JobFailureReason = "runner_external_dependency_failure"
+
+	// RunnerInterrupted indicates that the runner process was told to stop by an external actor
+	// while a job was running, e.g. an admin sending SIGTERM/SIGINT/SIGQUIT, the OS shutting down,
+	// or a container orchestrator / autoscaler reclaiming the host. The runner itself is not broken
+	// and the job is not at fault. When this failure reason is not supported by Rails, the mapper
+	// falls through to UnknownFailure.
+	RunnerInterrupted spec.JobFailureReason = "runner_interrupted"
 
 	// When defining new job failure reasons, consider if its meaning is
 	// extracted from the scope of already existing one. If yes - update
@@ -103,6 +115,8 @@ var (
 		ImagePullFailure,
 		UnknownFailure,
 		ConfigurationError,
+		RunnerExternalDependencyFailure,
+		RunnerInterrupted,
 		JobCanceled,
 	}
 
@@ -112,8 +126,9 @@ var (
 	// introduced in runner but not yet supported by GitLab (and not in the
 	// supported list check).
 	failureReasonsCompatibilityMap = map[spec.JobFailureReason]spec.JobFailureReason{
-		ImagePullFailure:   RunnerSystemFailure,
-		ConfigurationError: ScriptFailure,
+		ImagePullFailure:                RunnerSystemFailure,
+		ConfigurationError:              ScriptFailure,
+		RunnerExternalDependencyFailure: RunnerSystemFailure,
 	}
 
 	// A small list of failure reasons that are supported by all
@@ -278,13 +293,14 @@ type SessionInfo struct {
 }
 
 type UpdateJobRequest struct {
-	Info          Info                  `json:"info,omitempty"`
-	Token         string                `json:"token,omitempty"`
-	State         JobState              `json:"state,omitempty"`
-	FailureReason spec.JobFailureReason `json:"failure_reason,omitempty"`
-	Checksum      string                `json:"checksum,omitempty"` // deprecated
-	Output        JobTraceOutput        `json:"output,omitempty"`
-	ExitCode      int                   `json:"exit_code,omitempty"`
+	Info           Info                  `json:"info,omitempty"`
+	Token          string                `json:"token,omitempty"`
+	State          JobState              `json:"state,omitempty"`
+	FailureReason  spec.JobFailureReason `json:"failure_reason,omitempty"`
+	Checksum       string                `json:"checksum,omitempty"` // deprecated
+	Output         JobTraceOutput        `json:"output,omitempty"`
+	ExitCode       int                   `json:"exit_code,omitempty"`
+	EnvironmentKey string                `json:"environment_key,omitempty"`
 }
 
 type JobTraceOutput struct {
@@ -322,11 +338,12 @@ func (j *JobCredentials) GetToken() string {
 }
 
 type UpdateJobInfo struct {
-	ID            int64
-	State         JobState
-	FailureReason spec.JobFailureReason
-	Output        JobTraceOutput
-	ExitCode      int
+	ID             int64
+	State          JobState
+	FailureReason  spec.JobFailureReason
+	Output         JobTraceOutput
+	ExitCode       int
+	EnvironmentKey string
 }
 
 type RouterDiscovery struct {
@@ -355,6 +372,7 @@ type JobTrace interface {
 	SetSupportedFailureReasonMapper(f SupportedFailureReasonMapper)
 	SetDebugModeEnabled(isEnabled bool)
 	IsStdout() bool
+	SetEnvironmentKey(key string)
 }
 
 type UpdateJobResult struct {
