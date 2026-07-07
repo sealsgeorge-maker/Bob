@@ -58,6 +58,7 @@ import (
 	dns_test "gitlab.com/gitlab-org/gitlab-runner/helpers/dns/test"
 	"gitlab.com/gitlab-org/gitlab-runner/helpers/featureflags"
 	service_helpers "gitlab.com/gitlab-org/gitlab-runner/helpers/service"
+	"gitlab.com/gitlab-org/gitlab-runner/helpers/test"
 	"gitlab.com/gitlab-org/gitlab-runner/helpers/trace"
 	"gitlab.com/gitlab-org/gitlab-runner/session/proxy"
 	"gitlab.com/gitlab-org/gitlab-runner/shells"
@@ -6947,6 +6948,11 @@ func TestGetContainerInfo(t *testing.T) {
 // that writes it lives inside the very script that failed to load). See
 // https://gitlab.com/gitlab-org/gitlab-runner/-/issues/39354.
 func TestGetContainerInfoReportsExitStatusWhenStageScriptMissing(t *testing.T) {
+	// The generated container command relies on bash-specific pipe/backgrounding
+	// semantics (see the comment above), and is run here through a real bash, which
+	// isn't available on Windows CI runners.
+	test.SkipIfGitLabCIOn(t, test.OSWindows)
+
 	successfulResponse, err := common.GetRemoteSuccessfulMultistepBuild()
 	require.NoError(t, err)
 
