@@ -246,31 +246,42 @@ func (r *Runner) executeSteps(jobCtx context.Context) error {
 		afterSteps = r.config.Steps[afterIdx:]
 	}
 
-	var err error
+	var scriptErr error
 	if len(r.config.RunSteps) > 0 {
 		// runRunSteps owns the script phase; any pre-after_script entries
 		// in r.config.Steps are placeholders left over from the schema
 		// shim (see spec.ValidateStepsJobRequest) and would do nothing
 		// useful here.
-		err = r.runRunSteps(jobCtx, r.config.RunSteps)
+		scriptErr = r.runRunSteps(jobCtx, r.config.RunSteps)
 	} else {
 		scriptSteps := r.config.Steps
 		if afterIdx >= 0 {
 			scriptSteps = r.config.Steps[:afterIdx]
 		}
-		err = r.runScriptSteps(jobCtx, scriptSteps)
+		scriptErr = r.runScriptSteps(jobCtx, scriptSteps)
 	}
 	// Set the pre-after_script status so after_script steps see the
 	// correct CI_JOB_STATUS during their execution.
-	r.env.SetStatus(statusFromError(err))
+	r.env.SetStatus(statusFromError(scriptErr))
 
-	err = r.runAfterScriptSteps(jobCtx, afterSteps, err)
+	afterErr := r.runAfterScriptSteps(jobCtx, afterSteps)
+
+	var finalErr error
+	if scriptErr != nil {
+		finalErr = scriptErr
+	} else if afterErr != nil {
+		if r.config.AfterScriptIgnoreErrors {
+			r.logWarningf("after_script failed, but job will continue unaffected: %v", afterErr)
+		} else {
+			finalErr = afterErr
+		}
+	}
 
 	// Refresh: after_script may have promoted the err (AFTER_SCRIPT_IGNORE_ERRORS=false),
 	// and finalize reads e.IsSuccessful() to route cache/artifact uploads.
-	r.env.SetStatus(statusFromError(err))
+	r.env.SetStatus(statusFromError(finalErr))
 
-	return err
+	return finalErr
 }
 
 // runRunSteps dispatches the user's `run:` keyword via the hosting step-runner
@@ -317,11 +328,11 @@ func (r *Runner) runScriptSteps(jobCtx context.Context, steps []stages.Step) err
 }
 
 // runAfterScriptSteps executes after_script steps under their own timeout.
-// It may promote an after-script error into *scriptErr when appropriate.
-func (r *Runner) runAfterScriptSteps(jobCtx context.Context, steps []stages.Step, err error) error {
+// It returns the first error encountered during execution, or nil if all succeed.
+func (r *Runner) runAfterScriptSteps(jobCtx context.Context, steps []stages.Step) error {
 	if len(steps) == 0 {
 		r.setCancel(nil)
-		return err
+		return nil
 	}
 
 	afterCtx, cancel := r.withTimeout(jobCtx, r.config.AfterScriptTimeout)
@@ -332,6 +343,7 @@ func (r *Runner) runAfterScriptSteps(jobCtx context.Context, steps []stages.Step
 	// is never updated for after_script.
 	r.setCancel(nil)
 
+	var firstAfterErr error
 	_ = r.section(afterCtx, "after_script", func(ctx context.Context, e *env.Env) error {
 		for _, step := range steps {
 			r.loadGitlabEnv()
@@ -346,17 +358,15 @@ func (r *Runner) runAfterScriptSteps(jobCtx context.Context, steps []stages.Step
 				break
 			}
 
-			if r.config.AfterScriptIgnoreErrors {
-				r.logWarningf("after_script failed, but job will continue unaffected: %v", afterErr)
-			} else if err == nil {
-				err = afterErr
+			if firstAfterErr == nil {
+				firstAfterErr = afterErr
 			}
 		}
 		return nil
 	})
 
 	r.warnStageTimeout(jobCtx, afterCtx, "after_script")
-	return err
+	return firstAfterErr
 }
 
 //nolint:gocognit

@@ -3079,6 +3079,7 @@ func TestPrepare(t *testing.T) {
 			e.options.Image.PullPolicies = nil
 			e.newPodWatcher = nil
 			e.podWatcher = nil
+			e.podName = ""
 
 			if test.Expected.Config.IsProxyExec() {
 				test.Expected.helperImageInfo.Cmd = append(
@@ -4066,7 +4067,7 @@ func TestSetupBuildPod(t *testing.T) {
 					"test":                      "label",
 					"another":                   "label",
 					"var":                       "sometestvar",
-					"job.runner.gitlab.com/pod": "runner--project-0-concurrent-0",
+					"job.runner.gitlab.com/pod": pod.Name,
 				}
 				containsLabels(t, pod.ObjectMeta.Labels, expectedLabels)
 			},
@@ -4093,7 +4094,7 @@ func TestSetupBuildPod(t *testing.T) {
 					"another":                   "newlabel",
 					"var":                       "sometestvar",
 					"another2":                  "sometestvar",
-					"job.runner.gitlab.com/pod": "runner--project-0-concurrent-0",
+					"job.runner.gitlab.com/pod": pod.Name,
 				}
 				containsLabels(t, pod.ObjectMeta.Labels, expectedLabels)
 			},
@@ -4582,7 +4583,7 @@ func TestSetupBuildPod(t *testing.T) {
 									Name:       "build-80",
 								},
 							},
-							Selector: map[string]string{"job.runner.gitlab.com/pod": "runner--project-0-concurrent-0"},
+							Selector: map[string]string{"job.runner.gitlab.com/pod": sanitizeLabel(e.podName)},
 							Type:     api.ServiceTypeClusterIP,
 						},
 					},
@@ -4605,7 +4606,7 @@ func TestSetupBuildPod(t *testing.T) {
 									Name:       "proxy-svc-0-84",
 								},
 							},
-							Selector: map[string]string{"job.runner.gitlab.com/pod": "runner--project-0-concurrent-0"},
+							Selector: map[string]string{"job.runner.gitlab.com/pod": sanitizeLabel(e.podName)},
 							Type:     api.ServiceTypeClusterIP,
 						},
 					},
@@ -4623,7 +4624,7 @@ func TestSetupBuildPod(t *testing.T) {
 									Name:       "proxy-svc-1-85",
 								},
 							},
-							Selector: map[string]string{"job.runner.gitlab.com/pod": "runner--project-0-concurrent-0"},
+							Selector: map[string]string{"job.runner.gitlab.com/pod": sanitizeLabel(e.podName)},
 							Type:     api.ServiceTypeClusterIP,
 						},
 					},
@@ -4666,7 +4667,7 @@ func TestSetupBuildPod(t *testing.T) {
 				)
 			},
 		},
-		"the services have a selector pointing to the pod label in the pod": {
+		"the_services_have_a_selector_pointing_to_the_pod_label_in_the_pod": {
 			RunnerConfig: common.RunnerConfig{
 				RunnerSettings: common.RunnerSettings{
 					Kubernetes: &common.KubernetesConfig{
@@ -4696,7 +4697,7 @@ func TestSetupBuildPod(t *testing.T) {
 			},
 			VerifyExecutorFn: func(t *testing.T, test setupBuildPodTestDef, e *executor) {
 				for _, service := range e.services {
-					assert.Equal(t, map[string]string{"job.runner.gitlab.com/pod": "runner--project-0-concurrent-0"}, service.Spec.Selector)
+					assert.Equal(t, map[string]string{"job.runner.gitlab.com/pod": sanitizeLabel(e.podName)}, service.Spec.Selector)
 				}
 			},
 		},
