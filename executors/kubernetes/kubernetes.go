@@ -1140,7 +1140,15 @@ func (s *executor) getContainerInfo(cmd common.ExecutorCommand) (string, []strin
 			// explaining why in a comment fails the code quality check of
 			// function length not exceeding 60 lines, so `git blame` this instead.
 			"-c",
-			fmt.Sprintf("'(%s %s %s) &'",
+			// The exit-status JSON marker that forwardLogLine/remoteProcessTerminated waits
+			// for is normally printed by a trap *inside* the stage script itself (see
+			// bashJSONTerminationScript). If the detect shell can't even open that script
+			// (e.g. it's missing from the emptyDir), the trap never installs and no marker
+			// is ever produced, so the runner would wait forever. Capture the exit code of
+			// the detect-shell invocation from outside and print a fallback marker whenever
+			// it comes back non-zero - the trap always exits 0 when it did get to run, so
+			// the two cases can't collide.
+			fmt.Sprintf("'((%s %s; ec=$?; if [ $ec -ne 0 ]; then echo; echo \"{\\\"command_exit_code\\\": $ec}\"; fi) %s) &'",
 				s.scriptPath(detectShellScriptName),
 				s.scriptPath(cmd.Stage),
 				s.buildRedirectionCmd(shell),
