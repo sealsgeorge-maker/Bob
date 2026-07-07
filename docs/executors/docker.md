@@ -979,18 +979,17 @@ Prerequisites:
 > `/run/user/<uid>/podman/podman.sock`) into job containers through `volumes`.
 > The socket controls the host Podman service, so exposing it to a job returns
 > the privilege that rootless Podman exists to remove. The runner reaches the
-> socket through the `host` setting in `[runners.docker]`; jobs do not need it.
+> socket through the `host` setting in `[runners.docker]`. Jobs do not need it.
 > For jobs that genuinely need root, isolate them in a disposable, single-use
-> environment instead of a shared long-lived host. For more information, see
-> [Security risks for Docker executors](../security/_index.md#usage-of-docker-executor).
+> environment instead of a shared, long-lived host. For more information, see
+> [security risks for Docker executors](../security/_index.md#usage-of-docker-executor).
 
 ### Enforce container resource limits
 
-Container resource limits set in the `[runners.docker]` section (for example
-`memory`, `memory_swap`, and `cpus`) are enforced by rootless Podman only under
-the cgroups v2 hierarchy with the systemd cgroup manager. The v2 hierarchy is
-the default on RHEL, CentOS, and AlmaLinux 9 and later, and on current Debian
-and Ubuntu
+Rootless Podman enforces container resource limits set in the `[runners.docker]` 
+section (for example, `memory`, `memory_swap`, and `cpus`) only under the cgroups v2
+hierarchy with the `systemd` cgroup manager. The v2 hierarchy is the default on RHEL,
+CentOS, and AlmaLinux 9 and later, and on current Debian and Ubuntu
 releases. On a host still using the legacy cgroups v1 hierarchy, rootless Podman
 silently ignores these limits and the job runs unconstrained, so one job can
 exhaust host memory or CPU.
