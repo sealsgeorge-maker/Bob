@@ -821,6 +821,11 @@ The following settings define the Docker container parameters. These settings ar
 | `service_memory_swap`              |                                                  | String value of the total memory limit for a service. |
 | `service_memory_reservation`       |                                                  | String value of the memory soft limit for a service. |
 
+> [!note]
+> In GitLab Runner 19.2 and later, `dns` and `mac_address` values must be
+> valid IP addresses and MAC addresses. An invalid value now fails the job
+> during the prepare stage instead of being silently forwarded to Docker.
+
 ### The `[[runners.docker.services]]` section
 
 Specify additional [services](https://docs.gitlab.com/ci/services/) to run with the job. For a list of available images, see the
