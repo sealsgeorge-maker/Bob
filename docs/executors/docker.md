@@ -1001,7 +1001,7 @@ Prerequisites:
 
 ### Enforce container resource limits
 
-Rootless Podman enforces container resource limits set in the `[runners.docker]` 
+Rootless Podman enforces container resource limits set in the `[runners.docker]`
 section (for example, `memory`, `memory_swap`, and `cpus`) only under the cgroups v2
 hierarchy with the `systemd` cgroup manager. The v2 hierarchy is the default on RHEL,
 CentOS, and AlmaLinux 9 and later, and on current Debian and Ubuntu
