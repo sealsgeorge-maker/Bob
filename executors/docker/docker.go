@@ -657,7 +657,7 @@ func (e *executor) createServiceContainerConfig(
 	if len(definition.Command) > 0 {
 		config.Cmd = definition.Command
 	}
-	config.Entrypoint = e.overwriteEntrypoint(&definition)
+	config.Entrypoint = e.overwriteEntrypoint("service", &definition)
 	config.User = string(definition.ExecutorOptions.Docker.Expand(e.Build.GetAllVariables()).User)
 
 	return config
@@ -938,7 +938,7 @@ func (e *executor) createContainerConfig(
 		AttachStderr: true,
 		OpenStdin:    true,
 		StdinOnce:    true,
-		Entrypoint:   e.overwriteEntrypoint(&imageDefinition),
+		Entrypoint:   e.overwriteEntrypoint(containerType, &imageDefinition),
 		Env:          jobVars.StringList(),
 	}
 
@@ -1166,7 +1166,9 @@ func (e *executor) startAndWatchContainer(ctx context.Context, id string, input 
 	// can leave the container in a state that cannot easily be recovered
 	// from.
 	if ctx.Err() != nil {
-		_ = e.removeContainer(e.Context, id)
+		removeCtx, removeCancel := context.WithTimeout(context.Background(), dockerCleanupTimeout)
+		_ = e.removeContainer(removeCtx, id)
+		removeCancel()
 	}
 
 	return err
@@ -1267,7 +1269,11 @@ func (e *executor) expandImageName(imageName string, allowedInternalImages []str
 	return defaultDockerImage, nil
 }
 
-func (e *executor) overwriteEntrypoint(image *spec.Image) []string {
+func (e *executor) overwriteEntrypoint(containerType string, image *spec.Image) []string {
+	if containerType == buildContainerType && e.Config.IsProxyExec() {
+		return []string{""}
+	}
+
 	if len(image.Entrypoint) > 0 {
 		if !e.Config.Docker.DisableEntrypointOverwrite {
 			return image.Entrypoint

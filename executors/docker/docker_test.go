@@ -3854,3 +3854,63 @@ func TestShouldIgnoreDockerError(t *testing.T) {
 		})
 	}
 }
+
+func TestOverwriteEntrypoint(t *testing.T) {
+	tests := map[string]struct {
+		containerType              string
+		proxyExec                  bool
+		imageEntrypoint            []string
+		disableEntrypointOverwrite bool
+		expected                   []string
+	}{
+		"build container with proxy_exec clears entrypoint": {
+			containerType:   "build",
+			proxyExec:       true,
+			imageEntrypoint: []string{"/bin/bash"},
+			expected:        []string{""},
+		},
+		"build container with proxy_exec and empty entrypoint clears entrypoint": {
+			containerType:   "build",
+			proxyExec:       true,
+			imageEntrypoint: nil,
+			expected:        []string{""},
+		},
+		"build container without proxy_exec keeps entrypoint": {
+			containerType:   "build",
+			proxyExec:       false,
+			imageEntrypoint: []string{"/bin/bash"},
+			expected:        []string{"/bin/bash"},
+		},
+		"service container with proxy_exec keeps entrypoint": {
+			containerType:   "service",
+			proxyExec:       true,
+			imageEntrypoint: []string{"/bin/bash"},
+			expected:        []string{"/bin/bash"},
+		},
+		"build container without proxy_exec disable overwrite": {
+			containerType:              "build",
+			proxyExec:                  false,
+			imageEntrypoint:            []string{"/bin/bash"},
+			disableEntrypointOverwrite: true,
+			expected:                   nil,
+		},
+	}
+
+	for name, tc := range tests {
+		t.Run(name, func(t *testing.T) {
+			e := &executor{}
+			e.Config.Docker = &common.DockerConfig{
+				DisableEntrypointOverwrite: tc.disableEntrypointOverwrite,
+			}
+			e.Config.ProxyExec = &tc.proxyExec
+			e.BuildLogger = buildlogger.New(nil, logrus.WithFields(logrus.Fields{}), buildlogger.Options{})
+
+			img := &spec.Image{
+				Entrypoint: tc.imageEntrypoint,
+			}
+
+			actual := e.overwriteEntrypoint(tc.containerType, img)
+			assert.Equal(t, tc.expected, actual)
+		})
+	}
+}
