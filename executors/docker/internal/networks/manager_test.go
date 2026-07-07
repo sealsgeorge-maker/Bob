@@ -420,8 +420,8 @@ func TestCleanupAfterCreateInspectFailure(t *testing.T) {
 		Value: "true",
 	})
 
-	client.On("NetworkCreate", mock.Anything, mock.AnythingOfType("string"), mock.AnythingOfType("network.CreateOptions")).
-		Return(network.CreateResponse{ID: "leaked-network"}, nil).
+	client.On("NetworkCreate", mock.Anything, mock.AnythingOfType("string"), mock.AnythingOfType("client.NetworkCreateOptions")).
+		Return(mobyclient.NetworkCreateResult{ID: "leaked-network"}, nil).
 		Once()
 	client.On("NetworkInspect", mock.Anything, "leaked-network").
 		Return(network.Inspect{}, errors.New("inspect failed")).
@@ -545,8 +545,14 @@ func TestClose_NilGCDoesNotPanic(t *testing.T) {
 }
 
 func TestRemoveStoppedContainers(t *testing.T) {
-	//nolint:staticcheck // ErrorConnectionFailed is the only exported constructor for the unexported errConnectionFailed type
-	connErr := dockerclient.ErrorConnectionFailed("unix:///var/run/docker.sock")
+	// The moby client's connection-failed error type is unexported with no
+	// exported constructor, so a sentinel error stands in and isErrConnectionFailed
+	// is overridden to recognise it for the duration of this test.
+	connErr := errors.New("connection failed")
+	original := isErrConnectionFailed
+	isErrConnectionFailed = func(err error) bool { return errors.Is(err, connErr) }
+	t.Cleanup(func() { isErrConnectionFailed = original })
+
 	stoppedState := &container.State{Running: false}
 	runningState := &container.State{Running: true}
 
@@ -559,8 +565,8 @@ func TestRemoveStoppedContainers(t *testing.T) {
 			containers: map[string]network.EndpointResource{"c1": {}},
 			clientAssertions: func(mc *docker.MockClient) {
 				mc.On("ContainerInspect", mock.Anything, "c1").
-					Return(container.InspectResponse{ContainerJSONBase: &container.ContainerJSONBase{State: stoppedState}}, nil).Once()
-				mc.On("ContainerRemove", mock.Anything, "c1", container.RemoveOptions{}).
+					Return(container.InspectResponse{State: stoppedState}, nil).Once()
+				mc.On("ContainerRemove", mock.Anything, "c1", mobyclient.ContainerRemoveOptions{}).
 					Return(nil).Once()
 			},
 			want: true,
@@ -569,7 +575,7 @@ func TestRemoveStoppedContainers(t *testing.T) {
 			containers: map[string]network.EndpointResource{"c1": {}},
 			clientAssertions: func(mc *docker.MockClient) {
 				mc.On("ContainerInspect", mock.Anything, "c1").
-					Return(container.InspectResponse{ContainerJSONBase: &container.ContainerJSONBase{State: runningState}}, nil).Once()
+					Return(container.InspectResponse{State: runningState}, nil).Once()
 			},
 			want: false,
 		},
@@ -595,7 +601,7 @@ func TestRemoveStoppedContainers(t *testing.T) {
 			clientAssertions: func(mc *docker.MockClient) {
 				mc.On("ContainerInspect", mock.Anything, "c1").
 					Return(container.InspectResponse{}, nil).Once() // ContainerJSONBase is nil
-				mc.On("ContainerRemove", mock.Anything, "c1", container.RemoveOptions{}).
+				mc.On("ContainerRemove", mock.Anything, "c1", mobyclient.ContainerRemoveOptions{}).
 					Return(nil).Once()
 			},
 			want: true,
@@ -604,8 +610,8 @@ func TestRemoveStoppedContainers(t *testing.T) {
 			containers: map[string]network.EndpointResource{"c1": {}},
 			clientAssertions: func(mc *docker.MockClient) {
 				mc.On("ContainerInspect", mock.Anything, "c1").
-					Return(container.InspectResponse{ContainerJSONBase: &container.ContainerJSONBase{State: stoppedState}}, nil).Once()
-				mc.On("ContainerRemove", mock.Anything, "c1", container.RemoveOptions{}).
+					Return(container.InspectResponse{State: stoppedState}, nil).Once()
+				mc.On("ContainerRemove", mock.Anything, "c1", mobyclient.ContainerRemoveOptions{}).
 					Return(errors.New("remove failed")).Once()
 			},
 			want: false,
@@ -614,8 +620,8 @@ func TestRemoveStoppedContainers(t *testing.T) {
 			containers: map[string]network.EndpointResource{"c1": {}},
 			clientAssertions: func(mc *docker.MockClient) {
 				mc.On("ContainerInspect", mock.Anything, "c1").
-					Return(container.InspectResponse{ContainerJSONBase: &container.ContainerJSONBase{State: stoppedState}}, nil).Once()
-				mc.On("ContainerRemove", mock.Anything, "c1", container.RemoveOptions{}).
+					Return(container.InspectResponse{State: stoppedState}, nil).Once()
+				mc.On("ContainerRemove", mock.Anything, "c1", mobyclient.ContainerRemoveOptions{}).
 					Return(connErr).Once()
 			},
 			want: false,
@@ -630,7 +636,10 @@ func TestRemoveStoppedContainers(t *testing.T) {
 			}
 			g := newTestGC(c)
 
-			netInspect := network.Inspect{ID: "net-test", Containers: tc.containers}
+			netInspect := network.Inspect{
+				Network:    network.Network{ID: "net-test"},
+				Containers: tc.containers,
+			}
 			got := g.removeStoppedContainers(t.Context(), "net-test", netInspect)
 			assert.Equal(t, tc.want, got)
 		})
@@ -647,9 +656,11 @@ func TestPruneOrphanedNetworks_StoppedContainers(t *testing.T) {
 	const containerID = "ctr-abc"
 
 	oldNetwork := network.Inspect{
-		ID:      netID,
-		Name:    "test-net",
-		Created: time.Now().Add(-5 * time.Minute),
+		Network: network.Network{
+			ID:      netID,
+			Name:    "test-net",
+			Created: time.Now().Add(-5 * time.Minute),
+		},
 		Containers: map[string]network.EndpointResource{
 			containerID: {},
 		},
@@ -659,12 +670,12 @@ func TestPruneOrphanedNetworks_StoppedContainers(t *testing.T) {
 		c := docker.NewMockClient(t)
 
 		c.On("NetworkList", mock.Anything, mock.Anything).
-			Return([]network.Summary{{ID: netID}}, nil).Once()
+			Return([]network.Summary{{Network: network.Network{ID: netID}}}, nil).Once()
 		c.On("NetworkInspect", mock.Anything, netID).
 			Return(oldNetwork, nil).Once()
 		c.On("ContainerInspect", mock.Anything, containerID).
-			Return(container.InspectResponse{ContainerJSONBase: &container.ContainerJSONBase{State: &container.State{Running: false}}}, nil).Once()
-		c.On("ContainerRemove", mock.Anything, containerID, container.RemoveOptions{}).
+			Return(container.InspectResponse{State: &container.State{Running: false}}, nil).Once()
+		c.On("ContainerRemove", mock.Anything, containerID, mobyclient.ContainerRemoveOptions{}).
 			Return(nil).Once()
 		c.On("NetworkRemove", mock.Anything, netID).
 			Return(nil).Once()
@@ -676,15 +687,17 @@ func TestPruneOrphanedNetworks_StoppedContainers(t *testing.T) {
 		c := docker.NewMockClient(t)
 
 		freshNetwork := network.Inspect{
-			ID:      netID,
-			Created: time.Now(), // within grace period
+			Network: network.Network{
+				ID:      netID,
+				Created: time.Now(), // within grace period
+			},
 			Containers: map[string]network.EndpointResource{
 				containerID: {},
 			},
 		}
 
 		c.On("NetworkList", mock.Anything, mock.Anything).
-			Return([]network.Summary{{ID: netID}}, nil).Once()
+			Return([]network.Summary{{Network: network.Network{ID: netID}}}, nil).Once()
 		c.On("NetworkInspect", mock.Anything, netID).
 			Return(freshNetwork, nil).Once()
 
@@ -697,11 +710,11 @@ func TestPruneOrphanedNetworks_StoppedContainers(t *testing.T) {
 		c := docker.NewMockClient(t)
 
 		c.On("NetworkList", mock.Anything, mock.Anything).
-			Return([]network.Summary{{ID: netID}}, nil).Once()
+			Return([]network.Summary{{Network: network.Network{ID: netID}}}, nil).Once()
 		c.On("NetworkInspect", mock.Anything, netID).
 			Return(oldNetwork, nil).Once()
 		c.On("ContainerInspect", mock.Anything, containerID).
-			Return(container.InspectResponse{ContainerJSONBase: &container.ContainerJSONBase{State: &container.State{Running: true}}}, nil).Once()
+			Return(container.InspectResponse{State: &container.State{Running: true}}, nil).Once()
 
 		newTestGC(c).pruneOrphanedNetworks(t.Context())
 		c.AssertNotCalled(t, "NetworkRemove", mock.Anything, mock.Anything)

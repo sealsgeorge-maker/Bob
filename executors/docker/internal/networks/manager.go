@@ -112,7 +112,7 @@ func (m *manager) Create(ctx context.Context, networkMode string, enableIPv6 boo
 
 	// Store network ID and mark as per-build immediately after creation so
 	// Cleanup can remove the network even if the inspect below fails.
-	m.buildNetwork = network.Inspect{ID: networkResponse.ID}
+	m.buildNetwork = network.Inspect{Network: network.Network{ID: networkResponse.ID}}
 	m.networkMode = container.NetworkMode(networkName)
 	m.perBuild = true
 

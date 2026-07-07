@@ -5,10 +5,9 @@ import (
 	"sync"
 	"time"
 
-	"github.com/docker/docker/api/types/container"
-	"github.com/docker/docker/api/types/filters"
-	network "github.com/docker/docker/api/types/network"
-	dockerclient "github.com/docker/docker/client"
+	"github.com/moby/moby/api/types/network"
+	mobyclient "github.com/moby/moby/client"
+
 	"github.com/sirupsen/logrus"
 
 	"gitlab.com/gitlab-org/gitlab-runner/helpers/docker"
@@ -25,6 +24,12 @@ const (
 	// the GC goroutine indefinitely.
 	gcCycleTimeout = 30 * time.Second
 )
+
+// isErrConnectionFailed reports whether err indicates the docker daemon is
+// unavailable. It is a package variable so tests can simulate daemon-unavailable
+// conditions: the moby client only produces such errors through an unexported
+// type with no exported constructor.
+var isErrConnectionFailed = mobyclient.IsErrConnectionFailed
 
 func DefaultGCGracePeriod() time.Duration { return defaultGCGracePeriod }
 
@@ -97,12 +102,12 @@ func (g *GC) pruneOrphanedNetworks(ctx context.Context) {
 		return
 	}
 
-	f := filters.NewArgs()
+	f := make(mobyclient.Filters)
 	f.Add("label", "com.gitlab.gitlab-runner.managed=true")
 
-	networks, err := g.client.NetworkList(ctx, network.ListOptions{Filters: f})
+	networks, err := g.client.NetworkList(ctx, mobyclient.NetworkListOptions{Filters: f})
 	if err != nil {
-		if dockerclient.IsErrConnectionFailed(err) {
+		if isErrConnectionFailed(err) {
 			logrus.WithError(err).Debug("GC: docker daemon unavailable, will retry later")
 		} else {
 			logrus.WithError(err).Warn("GC: failed to list managed networks")
@@ -125,7 +130,7 @@ func (g *GC) pruneOrphanedNetworks(ctx context.Context) {
 func (g *GC) pruneNetwork(ctx context.Context, net network.Summary) bool {
 	inspected, err := g.client.NetworkInspect(ctx, net.ID)
 	if err != nil {
-		if dockerclient.IsErrConnectionFailed(err) {
+		if isErrConnectionFailed(err) {
 			logrus.WithField("network_id", net.ID).WithError(err).Debug("GC: docker daemon unavailable, will retry later")
 			return true
 		}
@@ -142,7 +147,7 @@ func (g *GC) pruneNetwork(ctx context.Context, net network.Summary) bool {
 	}
 
 	if err := g.client.NetworkRemove(ctx, net.ID); err != nil {
-		if dockerclient.IsErrConnectionFailed(err) {
+		if isErrConnectionFailed(err) {
 			logrus.WithField("network_id", net.ID).WithError(err).Debug("GC: docker daemon unavailable, will retry later")
 			return true
 		}
@@ -164,7 +169,7 @@ func (g *GC) removeStoppedContainers(ctx context.Context, networkID string, netI
 	for containerID := range netInspect.Containers {
 		c, err := g.client.ContainerInspect(ctx, containerID)
 		if err != nil {
-			if dockerclient.IsErrConnectionFailed(err) {
+			if isErrConnectionFailed(err) {
 				logrus.WithFields(logrus.Fields{"network_id": networkID, "container_id": containerID}).
 					WithError(err).Debug("GC: docker daemon unavailable, will retry later")
 				return false
@@ -172,15 +177,15 @@ func (g *GC) removeStoppedContainers(ctx context.Context, networkID string, netI
 			// Container already gone; nothing to remove.
 			continue
 		}
-		if c.ContainerJSONBase != nil && c.ContainerJSONBase.State != nil && c.ContainerJSONBase.State.Running {
+		if c.State != nil && c.State.Running {
 			return false
 		}
 		toRemove = append(toRemove, containerID)
 	}
 
 	for _, containerID := range toRemove {
-		if err := g.client.ContainerRemove(ctx, containerID, container.RemoveOptions{}); err != nil {
-			if dockerclient.IsErrConnectionFailed(err) {
+		if err := g.client.ContainerRemove(ctx, containerID, mobyclient.ContainerRemoveOptions{}); err != nil {
+			if isErrConnectionFailed(err) {
 				logrus.WithFields(logrus.Fields{"network_id": networkID, "container_id": containerID}).
 					WithError(err).Debug("GC: docker daemon unavailable, will retry later")
 				return false
