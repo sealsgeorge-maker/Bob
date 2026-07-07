@@ -34,9 +34,9 @@ run commands. An SSH key can be generated
 A base disk VM image is created so that dependencies are not downloaded
 every build. Build it for the guest operating system family you run.
 
-### Debian and Ubuntu (virt-builder)
+### Debian and Ubuntu (`virt-builder`)
 
-[virt-builder](https://libguestfs.org/virt-builder.1.html) creates the base
+[`virt-builder`](https://libguestfs.org/virt-builder.1.html) creates the base
 image directly from a template:
 
 ```shell
@@ -61,7 +61,7 @@ virt-builder debian-12 \
     --run-command "echo 'iface eth0 inet dhcp' >> /etc/network/interfaces"
 ```
 
-This installs all the
+The previous command installs all the
 [prerequisites](../custom.md#prerequisite-software-for-running-a-job) specified
 earlier.
 
@@ -69,10 +69,10 @@ earlier.
 To set your own, pass
 [`--root-password password:$SOME_PASSWORD`](https://libguestfs.org/virt-builder.1.html#setting-the-root-password).
 
-### RHEL, CentOS, and AlmaLinux (virt-customize)
+### RHEL, CentOS, and AlmaLinux (`virt-customize`)
 
-`virt-builder` ships no licensed RHEL guest template, so download the
-distribution's GenericCloud qcow2 and customize it offline with
+`virt-builder` ships no licensed RHEL guest template. Download the
+distribution's GenericCloud `qcow2` and customize it offline with
 [`virt-customize`](https://libguestfs.org/virt-customize.1.html). This example
 uses the AlmaLinux 9 `x86_64` image; substitute the RHEL or CentOS Stream 9
 image, or a different architecture, as needed.
@@ -98,28 +98,28 @@ virt-customize -a "$BASE" \
 
 RHEL-family specifics:
 
-- Use the `.rpm.sh` package-repository scripts and `dnf`. The tools that provide
+- Use the `.rpm.sh` package repository scripts and `dnf`. The tools that provide
   `virt-customize` and `virt-install` are in the `guestfs-tools` package.
 - Install whatever runtime your jobs need into the base image. This example
-  installs `gitlab-runner`, `git`, `git-lfs`, and `openssh-server`; add a
+  installs `gitlab-runner`, `git`, `git-lfs`, and `openssh-server`. Add a
   container engine such as `podman` if jobs build images inside the VM.
 - Pass `--selinux-relabel` so the guest boots clean under enforcing SELinux, and
   keep images under `/var/lib/libvirt/images/` so they carry the `virt_image_t`
   SELinux label.
-- The GenericCloud image needs no `net.ifnames` or `/etc/network/interfaces`
-  edits, unlike the Debian recipe: it boots with cloud-init and NetworkManager.
+- Unlike the Debian recipe, the GenericCloud image doesn't need `net.ifnames` or
+  `/etc/network/interfaces`. It boots with `cloud-init` and `NetworkManager`.
   If you do change the kernel command line, regenerate GRUB with `grub2-mkconfig`.
 - Start a libvirt daemon and confirm nested virtualization with
-  `virt-host-validate`. Version 9 and later ship the modular daemons
-  (`virtqemud` and companions); the monolithic `libvirtd` compatibility unit also
-  works and might already be the socket-activated one. Enable whichever your
+  `virt-host-validate`. libvirt 9 and later ship the modular daemons
+  (`virtqemud` and companions). The monolithic `libvirtd` compatibility unit also
+  works and might already be socket-activated. Enable whichever your
   installation provides and confirm it is active.
 - The Custom executor scripts must talk to the system libvirt instance, where
-  these VMs live. The [Base](#base) script sets
-  `export LIBVIRT_DEFAULT_URI="qemu:///system"` for this.
-- In the [Prepare](#prepare) script, set `--os-variant` to an ID your `osinfo-db`
-  recognizes. This example uses `rhel9.0`; `almalinux9` or `centos-stream9` also
-  work where the `osinfo-db` includes them. List available IDs with
+  these VMs live. The [base](#base) script sets
+  `export LIBVIRT_DEFAULT_URI="qemu:///system"` for this connection.
+- In the [prepare](#prepare) script, set `--os-variant` to an ID your `osinfo-db`
+  recognizes. This example uses `rhel9.0`. `almalinux9` or `centos-stream9` also
+  work if `osinfo-db` includes them. List available IDs with
   `osinfo-query os`.
 
 ## Configuration
