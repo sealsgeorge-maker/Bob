@@ -13,7 +13,7 @@ import (
 
 type windowsKiller struct {
 	logger Logger
-	cmd    osCmd
+	cmd    *osCmd
 }
 
 func newKiller(logger Logger, cmd Commander) killer {
@@ -24,7 +24,7 @@ func newKiller(logger Logger, cmd Commander) killer {
 
 	return &windowsKiller{
 		logger: logger,
-		cmd:    *osCmd,
+		cmd:    osCmd,
 	}
 }
 
