@@ -13,6 +13,7 @@ import (
 
 	"gitlab.com/gitlab-org/gitlab-runner/common"
 	"gitlab.com/gitlab-org/gitlab-runner/helpers/docker"
+	"gitlab.com/gitlab-org/labkit/fields"
 )
 
 type GracefulExitFunc func(ctx context.Context, containerID string) error
@@ -143,7 +144,7 @@ func (d *dockerWaiter) wait(ctx context.Context, containerID string, stopFn func
 func logStopKillDuration(start time.Time, containerID string, viaGracePeriod bool) {
 	logrus.WithFields(logrus.Fields{
 		"container_id":     containerID,
-		"elapsed_ms":       time.Since(start).Milliseconds(),
+		fields.DurationS:   time.Since(start).Seconds(),
 		"via_grace_period": viaGracePeriod,
 	}).Debug("Container stop-kill wait completed")
 }
