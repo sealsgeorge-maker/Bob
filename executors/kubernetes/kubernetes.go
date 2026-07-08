@@ -1147,9 +1147,13 @@ func (s *executor) getContainerInfo(cmd common.ExecutorCommand) (string, []strin
 			// is ever produced, so the runner would wait forever. Capture the exit code of
 			// the detect-shell invocation from outside and print a fallback marker whenever
 			// it comes back non-zero - the trap always exits 0 when it did get to run, so
-			// the two cases can't collide.
-			fmt.Sprintf("'((%s %s; ec=$?; if [ $ec -ne 0 ]; then echo; echo \"{\\\"command_exit_code\\\": $ec}\"; fi) %s) &'",
+			// the two cases can't collide. The fallback marker includes the same "script"
+			// field the trap would have printed so StageCommandStatus.BuildStage() can still
+			// identify the stage - otherwise a concurrent network error on the attach call
+			// would make checkScriptExecution fail to match this stage and retry needlessly.
+			fmt.Sprintf("'((%s %s; ec=$?; if [ $ec -ne 0 ]; then echo; echo \"{\\\"command_exit_code\\\": $ec, \\\"script\\\": \\\"%s\\\"}\"; fi) %s) &'",
 				s.scriptPath(detectShellScriptName),
+				s.scriptPath(cmd.Stage),
 				s.scriptPath(cmd.Stage),
 				s.buildRedirectionCmd(shell),
 			),

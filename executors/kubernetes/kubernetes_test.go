@@ -6875,8 +6875,9 @@ func TestGetContainerInfo(t *testing.T) {
 				return []string{
 					"sh",
 					"-c",
-					fmt.Sprintf("'((%s %s; ec=$?; if [ $ec -ne 0 ]; then echo; echo \"{\\\"command_exit_code\\\": $ec}\"; fi) %s) &'",
+					fmt.Sprintf("'((%s %s; ec=$?; if [ $ec -ne 0 ]; then echo; echo \"{\\\"command_exit_code\\\": $ec, \\\"script\\\": \\\"%s\\\"}\"; fi) %s) &'",
 						e.scriptPath(detectShellScriptName),
+						e.scriptPath(cmd.Stage),
 						e.scriptPath(cmd.Stage),
 						e.buildRedirectionCmd("bash"),
 					),
@@ -6999,6 +7000,16 @@ trap runner_script_trap EXIT
 			scriptContent:    jsonTerminationTrap + "exit 1\n",
 			wantMarker:       true,
 			wantExitCode:     1,
+		},
+		"stage script present with trap and succeeds": {
+			// Real generated stage scripts always carry the trap, unlike the plain
+			// "echo stage ran" case above. Proves the wrapper stays silent and lets
+			// the trap's own marker through unmodified on the success path too, not
+			// just when the trap is absent entirely.
+			writeStageScript: true,
+			scriptContent:    jsonTerminationTrap + "echo stage ran\n",
+			wantMarker:       true,
+			wantExitCode:     0,
 		},
 	}
 
