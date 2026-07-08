@@ -14,10 +14,6 @@ import (
 	"gitlab.com/gitlab-org/gitlab-runner/helpers/docker"
 )
 
-// ErrStopKillWaitTimeout indicates the bounded cleanup window elapsed
-// before the container reached a stopped state.
-var ErrStopKillWaitTimeout = errors.New("container stop-kill wait timed out")
-
 type GracefulExitFunc func(ctx context.Context, containerID string) error
 
 type Waiter interface {
@@ -45,6 +41,11 @@ func (d *dockerWaiter) Wait(ctx context.Context, containerID string) error {
 	return d.retryWait(ctx, containerID, nil)
 }
 
+// stopKillGracePeriod bounds cleanup work when the caller's context is
+// already canceled. Best-effort — anything not finished within this window
+// will be cleaned up by executor.Cleanup's force-remove later.
+const stopKillGracePeriod = 30 * time.Second
+
 // StopKillWait blocks (periodically attempting to stop and kill the container)
 // until the specified container has stopped.
 //
@@ -56,42 +57,22 @@ func (d *dockerWaiter) Wait(ctx context.Context, containerID string) error {
 func (d *dockerWaiter) StopKillWait(ctx context.Context, containerID string, timeout *int,
 	gracefulExitFunc GracefulExitFunc,
 ) error {
-	// If the job timed out or was cancelled, ctx will already have expired.
-	// Both the graceful-exit func and ContainerStop must use a fresh context
-	// derived from context.Background() so they are not skipped when the build
-	// context is cancelled before StopKillWait is called.
-	//
-	// Without this, retryWait's `ctx.Err() == nil` loop condition exits
-	// immediately, ContainerStop is never issued, and PID 1 never receives
-	// SIGTERM — it only gets SIGKILL after the network is already disconnected.
-	//
-	// A single context covers both the graceful-exit func and the
-	// ContainerStop/retryWait loop. Docker's own SIGTERM→SIGKILL grace period
-	// is controlled by the `timeout` parameter passed to ContainerStop.
-	stopKillTimeout := 2 * time.Minute
-	stopCause := fmt.Errorf("%w after %s", ErrStopKillWaitTimeout, stopKillTimeout)
-	stopCtx, stopCancel := context.WithTimeoutCause(context.Background(), stopKillTimeout, stopCause)
-	defer stopCancel()
+	// when the caller's context is already canceled, cleanup still needs
+	// to run — fall back to Background with a bounded grace period
+	stopCtx := ctx
+	if ctx.Err() != nil {
+		var cancel context.CancelFunc
+		stopCtx, cancel = context.WithTimeout(context.Background(), stopKillGracePeriod)
+		defer cancel()
+	}
 
 	if gracefulExitFunc != nil {
 		_ = gracefulExitFunc(stopCtx, containerID)
 	}
 
-	err := d.retryWait(stopCtx, containerID, func() {
+	return d.retryWait(stopCtx, containerID, func() {
 		_ = d.client.ContainerStop(stopCtx, containerID, client.ContainerStopOptions{Timeout: timeout})
 	})
-
-	// wrap as timeout only if the stop-kill timeout fired and the error isn't a script exit
-	if cause := context.Cause(stopCtx); err != nil && errors.Is(cause, ErrStopKillWaitTimeout) {
-		if _, ok := errors.AsType[*common.BuildError](err); !ok {
-			return &common.BuildError{
-				Inner:         cause,
-				FailureReason: common.RunnerSystemFailure,
-			}
-		}
-	}
-
-	return err
 }
 
 func (d *dockerWaiter) retryWait(ctx context.Context, containerID string, stopFn func()) error {
