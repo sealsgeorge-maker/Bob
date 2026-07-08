@@ -1370,7 +1370,7 @@ func connectDocker(ctx context.Context, options common.ExecutorPrepareOptions, e
 	if err != nil {
 		return fmt.Errorf("creating docker connection: %w", err)
 	}
-	// the connection may wrap an SSH tunnel; don't leak it if validation fails
+	// the connection may wrap an SSH tunnel that would otherwise leak
 	defer func() {
 		if err != nil {
 			_ = dockerConnection.Close()
