@@ -1362,22 +1362,30 @@ func connectDocker(ctx context.Context, options common.ExecutorPrepareOptions, e
 		return fmt.Errorf("creating docker connection: %w", err)
 	}
 
+	// Any failure below must close the connection: for autoscaler executors it
+	// wraps an SSH tunnel to the instance, whose goroutines, buffers and cipher
+	// state are otherwise orphaned. Each preparation retry dials a fresh tunnel,
+	// so unclosed connections accumulate for the life of the process.
 	info, err := dockerConnection.Info(ctx)
 	if err != nil {
+		_ = dockerConnection.Close()
 		return fmt.Errorf("getting docker info: %w", err)
 	}
 
 	serverVersion, err := dockerConnection.ServerVersion(ctx)
 	if err != nil {
+		_ = dockerConnection.Close()
 		return fmt.Errorf("getting server version info: %w", err)
 	}
 
 	serverAPIVersion, err := version.NewVersion(serverVersion.APIVersion)
 	if err != nil {
+		_ = dockerConnection.Close()
 		return fmt.Errorf("parsing server API version %q: %w", serverVersion.APIVersion, err)
 	}
 
 	if err := validateOSType(info); err != nil {
+		_ = dockerConnection.Close()
 		return err
 	}
 
