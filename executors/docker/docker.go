@@ -261,7 +261,16 @@ func createDockerConnection(ctx context.Context, opts common.ExecutorPrepareOpti
 		return nil, fmt.Errorf("creating docker tunnel: %w", err)
 	}
 
-	return newDockerConnection(dockerTunnel, cancel)
+	conn, err := newDockerConnection(dockerTunnel, cancel)
+	if err != nil {
+		if dockerTunnel.client != nil {
+			_ = dockerTunnel.client.Close()
+		}
+		cancel()
+		return nil, err
+	}
+
+	return conn, nil
 }
 
 var version1_44 = version.Must(version.NewVersion("1.44"))
@@ -1354,13 +1363,19 @@ func (e *executor) overwriteEntrypoint(image *spec.Image) []string {
 	return nil
 }
 
-func connectDocker(ctx context.Context, options common.ExecutorPrepareOptions, e *executor) error {
+func connectDocker(ctx context.Context, options common.ExecutorPrepareOptions, e *executor) (err error) {
 	_ = e.dockerConn.Close()
 
 	dockerConnection, err := createDockerConnection(ctx, options, e)
 	if err != nil {
 		return fmt.Errorf("creating docker connection: %w", err)
 	}
+	// the connection may wrap an SSH tunnel; don't leak it if validation fails
+	defer func() {
+		if err != nil {
+			_ = dockerConnection.Close()
+		}
+	}()
 
 	info, err := dockerConnection.Info(ctx)
 	if err != nil {
