@@ -56,13 +56,14 @@ func (d *dockerWaiter) StopKillWait(ctx context.Context, containerID string, tim
 	viaGracePeriod := ctx.Err() != nil
 	defer logStopKillDuration(time.Now(), containerID, viaGracePeriod)
 
-	// when the caller's context is already canceled, cleanup still needs
-	// to run — fall back to Background with a bounded grace period.
-	// Anything not finished within the grace period is cleaned up by executor.Cleanup.
-	stopCtx := ctx
+	// Detach from the caller's context so cleanup runs to completion
+	// regardless of mid-operation cancellation. When the caller's context is
+	// already canceled at entry, apply a bounded grace period; anything not
+	// finished within it is cleaned up by executor.Cleanup.
+	stopCtx := context.WithoutCancel(ctx)
 	if viaGracePeriod {
 		var cancel context.CancelFunc
-		stopCtx, cancel = context.WithTimeout(context.Background(), 30*time.Second)
+		stopCtx, cancel = context.WithTimeout(stopCtx, 30*time.Second)
 		defer cancel()
 	}
 
