@@ -179,7 +179,7 @@ docs:report i18n links:
   when: manual
   script:
     # Check Markdown links
-    - lychee --offline --include-fragments --exclude "\.(png|jpg|gif|svg)$" --exclude "(ja-jp|ko-kr|fr-fr)/development.*#" docs-locale | tee docs-i18n-links-report.txt
+    - lychee --offline --include-fragments --exclude '\.(png|jpg|gif|svg)$' --exclude '(ja-jp|ko-kr|fr-fr)/development.*#' docs-locale | tee docs-i18n-links-report.txt
   artifacts:
     when: always
     expire_in: 2 weeks
