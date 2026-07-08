@@ -2405,10 +2405,28 @@ func testDockerBuildContainerGracefulShutdown(t *testing.T, useInit bool) {
 			})
 		},
 		"job aborted": func(build *common.Build, tr *common.Trace) func() {
-			return buildtest.OnStage(build, "step_", func() {
+			// Use OnUserStageWhen with a readiness predicate that waits until the
+			// executor is in docker_run stage, meaning the build container has
+			// been created and startAndWatchContainer is about to be called.
+			// OnStage fires when the build stage is set (before the container
+			// starts), so a plain 2-second sleep is not reliable when container
+			// startup takes longer than the sleep. Waiting for ExecutorStageRun
+			// and then sleeping briefly ensures ContainerAttach/ContainerStart
+			// have completed before we abort, so the container is actually
+			// running and can receive SIGTERM.
+			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+			cleanup := buildtest.OnUserStageWhen(ctx, build, func() bool {
+				return build.CurrentExecutorStage() == common.ExecutorStage(docker_executor.ExecutorStageRun)
+			}, func() {
+				// Brief sleep to let ContainerAttach+ContainerStart complete
+				// and the script's SIGTERM trap to be installed.
 				time.Sleep(2 * time.Second)
 				assert.True(t, tr.Abort())
 			})
+			return func() {
+				cancel()
+				cleanup()
+			}
 		},
 	}
 
