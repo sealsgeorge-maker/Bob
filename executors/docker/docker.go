@@ -1284,7 +1284,7 @@ func (e *executor) disconnectNetwork(ctx context.Context, id string) {
 			if id == containerID || id == pluggedContainer.Name {
 				err = e.dockerConn.NetworkDisconnect(ctx, netSummary.ID, id, true)
 				if err != nil {
-					e.BuildLogger.Warningln(
+					e.BuildLogger.Debugln(
 						"Can't disconnect possibly zombie container",
 						pluggedContainer.Name,
 						"from network",
@@ -1293,7 +1293,7 @@ func (e *executor) disconnectNetwork(ctx context.Context, id string) {
 						err,
 					)
 				} else {
-					e.BuildLogger.Warningln(
+					e.BuildLogger.Debugln(
 						"Possibly zombie container",
 						pluggedContainer.Name,
 						"is disconnected from network",
