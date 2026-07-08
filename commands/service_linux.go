@@ -18,6 +18,7 @@ func setupOSServiceConfig(c *cli.Context, config *service.Config) {
 		config.Option = service.KeyValue{
 			"Restart":     "always",
 			"UserService": c.IsSet("user-service"),
+			"KillMode":    "mixed",
 		}
 	case "unix-systemv":
 		script := service_helpers.SysvScript()
