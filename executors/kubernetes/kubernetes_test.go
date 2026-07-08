@@ -6953,17 +6953,52 @@ func TestGetContainerInfoReportsExitStatusWhenStageScriptMissing(t *testing.T) {
 	// isn't available on Windows CI runners.
 	test.SkipIfGitLabCIOn(t, test.OSWindows)
 
+	// Mirrors the unexported shells.bashJSONTerminationScript: a real generated
+	// stage script always has this trap prepended, so it's what actually emits
+	// the exit-status marker on the "script present" paths below. Duplicated
+	// literally here (rather than lowering the visibility boundary) so this test
+	// exercises the same trap text the shell package hands the executor.
+	const jsonTerminationTrap = `runner_script_trap() {
+	exit_code=$?
+	out_json="{\"command_exit_code\": $exit_code, \"script\": \"$0\"}"
+
+	echo ""
+	echo "$out_json"
+	exit 0
+}
+
+trap runner_script_trap EXIT
+`
+
 	successfulResponse, err := common.GetRemoteSuccessfulMultistepBuild()
 	require.NoError(t, err)
 
 	tests := map[string]struct {
 		writeStageScript bool
+		scriptContent    string
+		wantMarker       bool
+		wantExitCode     int
 	}{
 		"stage script missing on disk": {
 			writeStageScript: false,
+			wantMarker:       true,
+			wantExitCode:     127,
 		},
 		"stage script present and succeeds": {
 			writeStageScript: true,
+			scriptContent:    "echo stage ran\n",
+			wantMarker:       false,
+		},
+		"stage script present and fails": {
+			// The trap fires and reports the real exit code regardless of whether
+			// the script succeeds or fails - only a script that can't be opened at
+			// all skips the trap. This proves the wrapper's own fallback marker
+			// (added for the "missing" case) doesn't also fire here and produce a
+			// second, colliding marker for the same invocation.
+			writeStageScript: true,
+			scriptContent:    jsonTerminationTrap + "exit 1\n",
+			wantMarker:       true,
+			wantExitCode:     1,
 		},
 	}
 
@@ -6982,7 +7017,7 @@ func TestGetContainerInfoReportsExitStatusWhenStageScriptMissing(t *testing.T) {
 			require.NoError(t, os.WriteFile(e.scriptPath(detectShellScriptName), []byte(shells.BashDetectShellScript), 0o755))
 
 			if tt.writeStageScript {
-				require.NoError(t, os.WriteFile(e.scriptPath(cmd.Stage), []byte("echo stage ran\n"), 0o755))
+				require.NoError(t, os.WriteFile(e.scriptPath(cmd.Stage), []byte(tt.scriptContent), 0o755))
 			}
 
 			_, containerCommand := e.getContainerInfo(cmd)
@@ -7003,13 +7038,13 @@ func TestGetContainerInfoReportsExitStatusWhenStageScriptMissing(t *testing.T) {
 				return err == nil && len(logContent) > 0
 			}, 2*time.Second, 10*time.Millisecond, "backgrounded stage never wrote to the log file")
 
-			hasMarker := strings.Contains(string(logContent), `"command_exit_code"`)
-			if tt.writeStageScript {
-				assert.False(t, hasMarker, "unexpected exit-status marker for a successfully executed script: %s", logContent)
-				assert.Contains(t, string(logContent), "stage ran")
+			markerCount := strings.Count(string(logContent), `"command_exit_code"`)
+			if tt.wantMarker {
+				assert.Equal(t, 1, markerCount, "expected exactly one exit-status marker, got %d (double-report would confuse forwardLogLine): %s", markerCount, logContent)
+				assert.Contains(t, string(logContent), fmt.Sprintf(`"command_exit_code": %d`, tt.wantExitCode))
 			} else {
-				assert.True(t, hasMarker, "missing fallback exit-status marker, runner would hang waiting for it: %s", logContent)
-				assert.Contains(t, string(logContent), `"command_exit_code": 127`)
+				assert.Equal(t, 0, markerCount, "unexpected exit-status marker for a successfully executed script: %s", logContent)
+				assert.Contains(t, string(logContent), "stage ran")
 			}
 		})
 	}
