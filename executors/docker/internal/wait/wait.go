@@ -9,6 +9,7 @@ import (
 	"github.com/containerd/errdefs"
 	"github.com/moby/moby/api/types/container"
 	"github.com/moby/moby/client"
+	"github.com/sirupsen/logrus"
 
 	"gitlab.com/gitlab-org/gitlab-runner/common"
 	"gitlab.com/gitlab-org/gitlab-runner/helpers/docker"
@@ -41,11 +42,6 @@ func (d *dockerWaiter) Wait(ctx context.Context, containerID string) error {
 	return d.retryWait(ctx, containerID, nil)
 }
 
-// stopKillGracePeriod bounds cleanup work when the caller's context is
-// already canceled. Best-effort — anything not finished within this window
-// will be cleaned up by executor.Cleanup's force-remove later.
-const stopKillGracePeriod = 30 * time.Second
-
 // StopKillWait blocks (periodically attempting to stop and kill the container)
 // until the specified container has stopped.
 //
@@ -57,12 +53,16 @@ const stopKillGracePeriod = 30 * time.Second
 func (d *dockerWaiter) StopKillWait(ctx context.Context, containerID string, timeout *int,
 	gracefulExitFunc GracefulExitFunc,
 ) error {
+	viaGracePeriod := ctx.Err() != nil
+	defer logStopKillDuration(time.Now(), containerID, viaGracePeriod)
+
 	// when the caller's context is already canceled, cleanup still needs
-	// to run — fall back to Background with a bounded grace period
+	// to run — fall back to Background with a bounded grace period.
+	// Anything not finished within the grace period is cleaned up by executor.Cleanup.
 	stopCtx := ctx
-	if ctx.Err() != nil {
+	if viaGracePeriod {
 		var cancel context.CancelFunc
-		stopCtx, cancel = context.WithTimeout(context.Background(), stopKillGracePeriod)
+		stopCtx, cancel = context.WithTimeout(context.Background(), 30*time.Second)
 		defer cancel()
 	}
 
@@ -133,4 +133,16 @@ func (d *dockerWaiter) wait(ctx context.Context, containerID string, stopFn func
 			return nil
 		}
 	}
+}
+
+// logStopKillDuration records how long a StopKillWait invocation took,
+// with structured fields for the container ID and whether the grace-period
+// fallback path was used. Operators can filter or aggregate on these to
+// detect daemon-side degradation.
+func logStopKillDuration(start time.Time, containerID string, viaGracePeriod bool) {
+	logrus.WithFields(logrus.Fields{
+		"container_id":     containerID,
+		"elapsed_ms":       time.Since(start).Milliseconds(),
+		"via_grace_period": viaGracePeriod,
+	}).Debug("Container stop-kill wait completed")
 }
