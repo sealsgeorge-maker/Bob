@@ -484,6 +484,7 @@ func TestRetryPrepare(t *testing.T) {
 	p := NewMockExecutorProvider(t)
 
 	p.On("GetFeatures", mock.Anything).Return(nil).Once()
+	p.On("GetDefaultShell").Return("bash").Maybe()
 	p.On("Create").Return(e).Times(3)
 
 	// Prepare plan
@@ -510,6 +511,7 @@ func TestPrepareFailure(t *testing.T) {
 	p := NewMockExecutorProvider(t)
 
 	p.On("GetFeatures", mock.Anything).Return(nil).Once()
+	p.On("GetDefaultShell").Return("bash").Maybe()
 	p.On("Create").Return(e).Times(3)
 
 	// Prepare plan
@@ -604,6 +606,7 @@ func TestBuildPrepareErrorNotMistakenForTimeout(t *testing.T) {
 	e := NewMockExecutor(t)
 	p := NewMockExecutorProvider(t)
 	p.On("GetFeatures", mock.Anything).Return(nil).Once()
+	p.On("GetDefaultShell").Return("bash").Maybe()
 	p.On("Create").Return(e).Times(3)
 
 	prepareErr := errors.New("prepare failed")
@@ -703,6 +706,7 @@ func TestPrepareEnvironmentFailure(t *testing.T) {
 	p := NewMockExecutorProvider(t)
 
 	p.On("GetFeatures", mock.Anything).Return(nil).Once()
+	p.On("GetDefaultShell").Return("bash").Maybe()
 	p.On("Create").Return(e).Once()
 
 	e.On("Prepare", mock.Anything, mock.Anything, mock.Anything).Return(nil).Once()
@@ -2953,6 +2957,7 @@ func setupMockExecutorAndProvider(t *testing.T) (*MockExecutor, *MockExecutorPro
 	p := NewMockExecutorProvider(t)
 
 	p.On("GetFeatures", mock.Anything).Return(nil).Once()
+	p.On("GetDefaultShell").Return("bash").Maybe()
 	p.On("Create").Return(e).Once()
 
 	return e, p
