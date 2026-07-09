@@ -469,13 +469,13 @@ func TestWriteWritingArchiveCache(t *testing.T) {
 
 	// for caches on the build see: getJobResponseWithCachePaths
 	buildStages := map[common.BuildStage][][]any{
-		common.BuildStageArchiveOnSuccessCache: [][]any{
+		common.BuildStageArchiveOnSuccessCache: {
 			{"--path", "vendor/", "--untracked"},
 			{"--path", "some/path1", "--path", "other/path2"},
 			{"--path", "when-always"},
 			{"--path", "unset-cache-key"},
 		},
-		common.BuildStageArchiveOnFailureCache: [][]any{
+		common.BuildStageArchiveOnFailureCache: {
 			{"--path", "when-on-failure", "--untracked"},
 			{"--path", "when-always"},
 			{"--path", "unset-cache-key"},
@@ -790,9 +790,10 @@ func TestAbstractShell_writeGetSourcesScript(t *testing.T) {
 	for _, shell := range []string{bash, pwsh, powershell} {
 		for _, useJobTokenFromEnv := range []bool{true, false} {
 			testCases := []struct {
-				name     string
-				strategy common.GitStrategy
-				setup    func(t *testing.T) ShellWriter
+				name                string
+				strategy            common.GitStrategy
+				userScriptsDisabled bool
+				setup               func(t *testing.T) ShellWriter
 			}{
 				{
 					name:     "strategy none",
@@ -814,6 +815,53 @@ func TestAbstractShell_writeGetSourcesScript(t *testing.T) {
 						msw.EXPECT().MkDir("build-dir").Once()
 						msw.EXPECT().Noticef("Skipping Git checkout").Once()
 						msw.EXPECT().Noticef("Skipping Git submodules setup").Once()
+						if shell == bash {
+							msw.EXPECT().IfFile("/.gitlab-build-uid-gid").Once()
+							msw.EXPECT().EndIf().Once()
+						}
+						return msw
+					},
+				},
+				{
+					name:                "disabled user hooks",
+					userScriptsDisabled: true,
+					strategy:            common.GitFetch,
+					setup: func(t *testing.T) ShellWriter {
+						msw := NewMockShellWriter(t)
+						msw.EXPECT().Variable(mock.Anything)
+						msw.EXPECT().TmpFile("gitlab_runner_env").Return("path/to/env/file").Once()
+						msw.EXPECT().SourceEnv("path/to/env/file").Once()
+						msw.EXPECT().Noticef("$ %s", "config pre_get_sources").Once()
+						msw.EXPECT().Line("config pre_get_sources").Once()
+						msw.EXPECT().CheckForErrors()
+						msw.EXPECT().Noticef("Fetching changes...").Once()
+
+						templateDir, templateSetupCommands := expectSetupTemplate(msw, "build-dir", useJobTokenFromEnv, "https://repo-url")
+						expectFileCleanup(msw, "build-dir/.git", false)
+						gitCleanupCommands := expectGitConfigCleanup(msw, "build-dir", false)
+						// Ensure, cleanup happens before template dir setup
+						mock.InOrder(slices.Concat(gitCleanupCommands, templateSetupCommands)...)
+
+						msw.EXPECT().Command("git", "init", "build-dir", "--template", templateDir).Once()
+						msw.EXPECT().Cd("build-dir").Once()
+						msw.EXPECT().IfCmd("git", "remote", "add", "origin", "https://repo-url/some/repo").Once()
+						msw.EXPECT().Noticef("Created fresh repository.").Once()
+						msw.EXPECT().Else().Once()
+						msw.EXPECT().Command("git", "remote", "set-url", "origin", "https://repo-url/some/repo").Once()
+						// For existing repositories, include external git config
+						extConfigFile := path.Join("git-temp-dir", "some-gitlab-runner.external.conf")
+						expectSetupExistingRepoConfig(msw, extConfigFile)
+						msw.EXPECT().EndIf().Once()
+						msw.EXPECT().IfFile(".git/shallow").Once()
+						msw.EXPECT().Command("git", "-c", mock.Anything, "fetch", "origin", "--no-recurse-submodules", "--prune", "--quiet", "--unshallow").Once()
+						msw.EXPECT().Else().Once()
+						msw.EXPECT().Command("git", "-c", mock.Anything, "fetch", "origin", "--no-recurse-submodules", "--prune", "--quiet").Once()
+						msw.EXPECT().EndIf().Once()
+						msw.EXPECT().Noticef("Skipping Git checkout").Once()
+						msw.EXPECT().Noticef("Skipping Git submodules setup").Once()
+
+						msw.EXPECT().Noticef("$ %s", "config post_get_sources").Once()
+						msw.EXPECT().Line("config post_get_sources").Once()
 						if shell == bash {
 							msw.EXPECT().IfFile("/.gitlab-build-uid-gid").Once()
 							msw.EXPECT().EndIf().Once()
@@ -1011,6 +1059,7 @@ func TestAbstractShell_writeGetSourcesScript(t *testing.T) {
 									FeatureFlags: map[string]bool{
 										featureflags.GitURLsWithoutTokens: useJobTokenFromEnv,
 									},
+									UserScriptsDisabled: tc.userScriptsDisabled,
 								},
 							},
 							BuildDir: "build-dir",
@@ -3007,12 +3056,13 @@ func TestAbstractShell_writeSubmoduleUpdateCmdPath(t *testing.T) {
 
 func TestWriteUserScript(t *testing.T) {
 	tests := map[string]struct {
-		inputSteps        spec.Steps
-		prebuildScript    string
-		postBuildScript   string
-		buildStage        common.BuildStage
-		setupExpectations func(*MockShellWriter)
-		expectedErr       error
+		inputSteps          spec.Steps
+		prebuildScript      string
+		postBuildScript     string
+		userScriptsDisabled bool
+		buildStage          common.BuildStage
+		setupExpectations   func(*MockShellWriter)
+		expectedErr         error
 	}{
 		"no build steps, after script": {
 			inputSteps:        spec.Steps{},
@@ -3031,7 +3081,7 @@ func TestWriteUserScript(t *testing.T) {
 			},
 			prebuildScript:  "",
 			postBuildScript: "",
-			buildStage:      "step_script",
+			buildStage:      common.BuildStageScript,
 			setupExpectations: func(m *MockShellWriter) {
 				m.On("Variable", mock.Anything)
 				m.On("TmpFile", "gitlab_runner_env").Return("path/to/env/file").Once()
@@ -3076,6 +3126,30 @@ func TestWriteUserScript(t *testing.T) {
 			},
 			expectedErr: nil,
 		},
+		"disabled script": {
+			inputSteps: spec.Steps{
+				spec.Step{
+					Name:   spec.StepNameScript,
+					Script: spec.StepScript{"echo script"},
+				},
+			},
+			prebuildScript:      "echo prebuild",
+			postBuildScript:     "echo postbuild",
+			userScriptsDisabled: true,
+			buildStage:          common.BuildStageScript,
+			setupExpectations: func(m *MockShellWriter) {
+				m.On("Variable", mock.Anything)
+				m.On("TmpFile", "gitlab_runner_env").Return("path/to/env/file").Once()
+				m.On("SourceEnv", "path/to/env/file").Once()
+				m.On("Cd", mock.AnythingOfType("string"))
+				m.On("Noticef", "$ %s", "echo prebuild").Once()
+				m.On("Noticef", "$ %s", "echo postbuild").Once()
+				m.On("Line", "echo prebuild").Once()
+				m.On("Line", "echo postbuild").Once()
+				m.On("CheckForErrors").Times(2)
+			},
+			expectedErr: nil,
+		},
 	}
 
 	for tn, tt := range tests {
@@ -3086,7 +3160,11 @@ func TestWriteUserScript(t *testing.T) {
 					Job: spec.Job{
 						Steps: tt.inputSteps,
 					},
-					Runner: &common.RunnerConfig{},
+					Runner: &common.RunnerConfig{
+						RunnerSettings: common.RunnerSettings{
+							UserScriptsDisabled: tt.userScriptsDisabled,
+						},
+					},
 				},
 				PostBuildScript: tt.postBuildScript,
 			}
@@ -3095,6 +3173,84 @@ func TestWriteUserScript(t *testing.T) {
 			shell := AbstractShell{}
 
 			err := shell.writeUserScript(mockShellWriter, info, tt.buildStage)
+			assert.ErrorIs(t, err, tt.expectedErr)
+		})
+	}
+}
+
+func TestWriteAfterScript(t *testing.T) {
+	tests := map[string]struct {
+		inputSteps          spec.Steps
+		userScriptsDisabled bool
+		setupExpectations   func(*MockShellWriter)
+		expectedErr         error
+	}{
+		"no after script step": {
+			inputSteps:        spec.Steps{},
+			setupExpectations: func(*MockShellWriter) {},
+			expectedErr:       common.ErrSkipBuildStage,
+		},
+		"empty after script": {
+			inputSteps: spec.Steps{
+				spec.Step{
+					Name:   spec.StepNameAfterScript,
+					Script: spec.StepScript{},
+				},
+			},
+			setupExpectations: func(*MockShellWriter) {},
+			expectedErr:       common.ErrSkipBuildStage,
+		},
+		"user scripts disabled": {
+			inputSteps: spec.Steps{
+				spec.Step{
+					Name:   spec.StepNameAfterScript,
+					Script: spec.StepScript{"echo after"},
+				},
+			},
+			userScriptsDisabled: true,
+			setupExpectations:   func(*MockShellWriter) {},
+			expectedErr:         common.ErrSkipBuildStage,
+		},
+		"normal after script": {
+			inputSteps: spec.Steps{
+				spec.Step{
+					Name:   spec.StepNameAfterScript,
+					Script: spec.StepScript{"echo after"},
+				},
+			},
+			setupExpectations: func(m *MockShellWriter) {
+				m.On("Variable", mock.Anything)
+				m.On("TmpFile", "gitlab_runner_env").Return("path/to/env/file").Once()
+				m.On("SourceEnv", "path/to/env/file").Once()
+				m.On("Cd", mock.AnythingOfType("string"))
+				m.On("Noticef", "Running after script...").Once()
+				m.On("Noticef", "$ %s", "echo after").Once()
+				m.On("Line", "echo after").Once()
+				m.On("CheckForErrors").Once()
+			},
+			expectedErr: nil,
+		},
+	}
+
+	for tn, tt := range tests {
+		t.Run(tn, func(t *testing.T) {
+			info := common.ShellScriptInfo{
+				Build: &common.Build{
+					Job: spec.Job{
+						Steps: tt.inputSteps,
+					},
+					Runner: &common.RunnerConfig{
+						RunnerSettings: common.RunnerSettings{
+							UserScriptsDisabled: tt.userScriptsDisabled,
+						},
+					},
+				},
+			}
+			mockShellWriter := NewMockShellWriter(t)
+			tt.setupExpectations(mockShellWriter)
+			shell := AbstractShell{}
+
+			err := shell.writeAfterScript(t.Context(), mockShellWriter, info)
 			assert.ErrorIs(t, err, tt.expectedErr)
 		})
 	}
@@ -3289,7 +3445,7 @@ func TestScriptSections(t *testing.T) {
 				tt.setupExpectations(mockShellWriter)
 				shell := AbstractShell{}
 
-				assert.NoError(t, shell.writeUserScript(mockShellWriter, info, common.BuildStage("step_script")))
+				assert.NoError(t, shell.writeUserScript(mockShellWriter, info, common.BuildStageScript))
 			},
 		)
 	}
@@ -3337,7 +3493,7 @@ func TestSkipBuildStage(t *testing.T) {
 			},
 		},
 
-		"step_script": {
+		common.BuildStageScript: {
 			"don't skip if user script is defined": {
 				spec.Job{
 					Steps: spec.Steps{

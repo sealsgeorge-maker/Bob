@@ -75,6 +75,7 @@ const (
 	BuildStageClearWorktree            BuildStage = "clear_worktree"
 	BuildStageRestoreCache             BuildStage = "restore_cache"
 	BuildStageDownloadArtifacts        BuildStage = "download_artifacts"
+	BuildStageScript                   BuildStage = "step_script"
 	BuildStageAfterScript              BuildStage = "after_script"
 	BuildStageArchiveOnSuccessCache    BuildStage = "archive_cache"
 	BuildStageArchiveOnFailureCache    BuildStage = "archive_cache_on_failure"

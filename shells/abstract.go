@@ -501,6 +501,40 @@ func (b *AbstractShell) writePrepareScript(_ context.Context, w ShellWriter, _ c
 	return nil
 }
 
+func (b *AbstractShell) preGetSourcesScripts(info common.ShellScriptInfo) []string {
+	var s []string
+
+	if info.PreGetSourcesScript != "" {
+		s = append(s, info.PreGetSourcesScript)
+	}
+
+	if !info.Build.Runner.UserScriptsDisabled {
+		h := info.Build.Hooks.Get(spec.HookPreGetSourcesScript)
+		if len(h.Script) > 0 {
+			s = append(s, h.Script...)
+		}
+	}
+
+	return s
+}
+
+func (b *AbstractShell) postGetSourcesScripts(info common.ShellScriptInfo) []string {
+	var s []string
+
+	if !info.Build.Runner.UserScriptsDisabled {
+		h := info.Build.Hooks.Get(spec.HookPostGetSourcesScript)
+		if len(h.Script) > 0 {
+			s = append(s, h.Script...)
+		}
+	}
+
+	if info.PostGetSourcesScript != "" {
+		s = append(s, info.PostGetSourcesScript)
+	}
+
+	return s
+}
+
 func (b *AbstractShell) writeGetSourcesScript(_ context.Context, w ShellWriter, info common.ShellScriptInfo) error {
 	b.writeExports(w, info)
 
@@ -516,18 +550,7 @@ func (b *AbstractShell) writeGetSourcesScript(_ context.Context, w ShellWriter, 
 	}
 
 	b.guardGetSourcesScriptHooks(w, info, "pre_clone_script", func() []string {
-		var s []string
-
-		if info.PreGetSourcesScript != "" {
-			s = append(s, info.PreGetSourcesScript)
-		}
-
-		h := info.Build.Hooks.Get(spec.HookPreGetSourcesScript)
-		if len(h.Script) > 0 {
-			s = append(s, h.Script...)
-		}
-
-		return s
+		return b.preGetSourcesScripts(info)
 	})
 
 	if err := b.writeCloneFetchCmds(w, info); err != nil {
@@ -539,18 +562,7 @@ func (b *AbstractShell) writeGetSourcesScript(_ context.Context, w ShellWriter, 
 	}
 
 	b.guardGetSourcesScriptHooks(w, info, "post_clone_script", func() []string {
-		var s []string
-
-		h := info.Build.Hooks.Get(spec.HookPostGetSourcesScript)
-		if len(h.Script) > 0 {
-			s = append(s, h.Script...)
-		}
-
-		if info.PostGetSourcesScript != "" {
-			s = append(s, info.PostGetSourcesScript)
-		}
-
-		return s
+		return b.postGetSourcesScripts(info)
 	})
 
 	b.changeFilesOwnership(w, info, info.Build.RootDir)
@@ -1437,15 +1449,17 @@ func (b *AbstractShell) writeUserScript(
 		b.writeCommands(w, info, "pre_build_script", info.PreBuildScript)
 	}
 
-	script := scriptStep.Script
-	// handles the release yaml field that gets converted to a step by the backend
-	if scriptStep.Name == "release" {
-		for i, s := range scriptStep.Script {
-			script[i] = info.Build.GetAllVariables().ExpandValue(s)
+	if !info.Build.Runner.UserScriptsDisabled {
+		script := scriptStep.Script
+		// handles the release yaml field that gets converted to a step by the backend
+		if scriptStep.Name == "release" {
+			for i, s := range scriptStep.Script {
+				script[i] = info.Build.GetAllVariables().ExpandValue(s)
+			}
 		}
-	}
 
-	b.writeCommands(w, info, "script_step", script...)
+		b.writeCommands(w, info, "script_step", script...)
+	}
 
 	if info.PostBuildScript != "" {
 		b.writeCommands(w, info, "post_build_script", info.PostBuildScript)
@@ -1783,6 +1797,10 @@ func (b *AbstractShell) writeAfterScript(_ context.Context, w ShellWriter, info 
 	}
 
 	if afterScriptStep == nil || len(afterScriptStep.Script) == 0 {
+		return common.ErrSkipBuildStage
+	}
+
+	if info.Build.Runner.UserScriptsDisabled {
 		return common.ErrSkipBuildStage
 	}
 
