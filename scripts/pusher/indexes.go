@@ -19,8 +19,13 @@ type ImageIndex struct {
 type IndexMap map[string]*ImageIndex
 
 // Known tag components for stripping component tags down to index tags.
-// Note: If a new architecture, flavor, windows version, or suffix is added to the
-// build, it'll have to be added here in order to be included in a helper image index.
+// If a new architecture, flavor, windows version, or suffix is added to the build via
+// dockerfiles/runner-helper/docker-bake.hcl and scripts/pusher/helper-images.json, it'll
+// have to be added here in order to be included in a helper image index. Tags referenced
+// in scripts/pusher/helper-images.json that violate these expectations will cause a test
+// failure. Additionally, knownWinVersions should track the Windows version constants in
+// helpers/container/windows/version.go and helpers/container/helperimage/windows_info.go.
+// See: https://gitlab.com/gitlab-org/gitlab-runner/-/work_items/39597.
 var (
 	knownArchs         = []string{"arm", "arm64", "ppc64le", "riscv64", "s390x", "x86_64"}
 	knownLinuxFlavors  = []string{"alpine-edge", "alpine-latest", "alpine3.21", "concrete", "ubi-fips", "ubuntu"}
