@@ -64,8 +64,8 @@ func (d *dockerWaiter) StopKillWait(ctx context.Context, containerID string, tim
 		// bounded so a stuck exec can't block teardown. The container's own
 		// SIGTERM -> SIGKILL grace is ContainerStop's timeout, not this bound.
 		gracefulCtx, cancel := context.WithTimeout(stopCtx, 10*time.Second)
+		defer cancel()
 		_ = gracefulExitFunc(gracefulCtx, containerID)
-		cancel()
 	}
 
 	return d.retryWait(stopCtx, containerID, func() {
