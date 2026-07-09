@@ -69,14 +69,10 @@ func (d *dockerWaiter) StopKillWait(ctx context.Context, containerID string, tim
 	}
 
 	if gracefulExitFunc != nil {
-		if viaGracePeriod {
-			// gracefulExitFunc's StdCopy on a hijacked exec-attach doesn't observe
-			// ctx cancellation; run it async so ContainerStop below can terminate
-			// the container and close the pipe.
-			go func() { _ = gracefulExitFunc(stopCtx, containerID) }()
-		} else {
-			_ = gracefulExitFunc(stopCtx, containerID)
-		}
+		// gracefulExitFunc's StdCopy on a hijacked exec-attach doesn't observe
+		// ctx cancellation; run it async so ContainerStop below can terminate
+		// the container and close the pipe.
+		go func() { _ = gracefulExitFunc(stopCtx, containerID) }()
 	}
 
 	return d.retryWait(stopCtx, containerID, func() {
