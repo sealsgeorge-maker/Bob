@@ -9,11 +9,9 @@ import (
 	"github.com/containerd/errdefs"
 	"github.com/moby/moby/api/types/container"
 	"github.com/moby/moby/client"
-	"github.com/sirupsen/logrus"
 
 	"gitlab.com/gitlab-org/gitlab-runner/common"
 	"gitlab.com/gitlab-org/gitlab-runner/helpers/docker"
-	"gitlab.com/gitlab-org/labkit/fields"
 )
 
 type GracefulExitFunc func(ctx context.Context, containerID string) error
@@ -55,9 +53,6 @@ func (d *dockerWaiter) Wait(ctx context.Context, containerID string) error {
 func (d *dockerWaiter) StopKillWait(ctx context.Context, containerID string, timeout *int,
 	gracefulExitFunc GracefulExitFunc,
 ) error {
-	jobCanceled := ctx.Err() != nil
-	defer logStopKillDuration(time.Now(), containerID, jobCanceled)
-
 	// Detach cancellation so the stop still runs when the job is canceled,
 	// otherwise ContainerStop is skipped and PID 1 is SIGKILLed only after the
 	// network is torn down. Left unbounded so a slow stop can't fail a healthy
@@ -136,16 +131,4 @@ func (d *dockerWaiter) wait(ctx context.Context, containerID string, stopFn func
 			return nil
 		}
 	}
-}
-
-// logStopKillDuration records how long a StopKillWait invocation took, with the
-// container ID and whether the job was already being terminated when teardown
-// began (cancellation teardowns are legitimately slower). Operators can filter
-// or aggregate on these to detect daemon-side degradation.
-func logStopKillDuration(start time.Time, containerID string, jobCanceled bool) {
-	logrus.WithFields(logrus.Fields{
-		"container_id":   containerID,
-		fields.DurationS: time.Since(start).Seconds(),
-		"job_canceled":   jobCanceled,
-	}).Debug("Container stop-kill wait completed")
 }
