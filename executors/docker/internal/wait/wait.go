@@ -69,9 +69,10 @@ func (d *dockerWaiter) StopKillWait(ctx context.Context, containerID string, tim
 	}
 
 	if gracefulExitFunc != nil {
-		// gracefulExitFunc's StdCopy on a hijacked exec-attach doesn't observe
-		// ctx cancellation; run it async so ContainerStop below can terminate
-		// the container and close the pipe.
+		// gracefulExitFunc's StdCopy blocks until the exec's stream closes, and
+		// on the non-canceled path stopCtx has no near-term deadline to unblock
+		// it. Run it async so ContainerStop below can stop the container, which
+		// ends the exec and unblocks the copy.
 		go func() { _ = gracefulExitFunc(stopCtx, containerID) }()
 	}
 
