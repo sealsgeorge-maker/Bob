@@ -381,20 +381,28 @@ Rootless container tools that use [rootlesskit](https://github.com/rootless-cont
 This issue occurs when AppArmor blocks the mount system call that rootlesskit requires to set up
 the rootless environment.
 
-To resolve this issue, configure the AppArmor profile for the build container. In GitLab Runner
-18.11 and later, use the `[runners.kubernetes.build_container_security_context]` settings instead
-of the deprecated `container.apparmor.security.beta.kubernetes.io` annotation:
+To resolve this issue, configure the [AppArmor profile](_index.md#set-seccomp-and-apparmor-profiles)
+for the build container. In GitLab Runner 18.11 and later, use the `app_armor_profile` setting
+under `build_container_security_context` instead of the deprecated
+`container.apparmor.security.beta.kubernetes.io` annotation:
 
 ```toml
-[runners.kubernetes.build_container_security_context]
-  app_armor_profile_type = "Unconfined"
+[[runners]]
+  [runners.kubernetes.build_container_security_context]
+    [runners.kubernetes.build_container_security_context.app_armor_profile]
+      type = "Unconfined"
 ```
 
 > [!warning]
 > `Unconfined` disables AppArmor confinement for the build container and reduces isolation.
 > Where your security policy requires confinement, use a `Localhost` profile that permits only
-> the operations rootlesskit requires instead, with `app_armor_profile_type = "Localhost"` and
-> `app_armor_profile_localhost_profile`.
+> the operations rootlesskit requires instead:
+
+```toml
+[runners.kubernetes.build_container_security_context.app_armor_profile]
+  type = "Localhost"
+  localhost_profile = "my-rootlesskit-profile"
+```
 
 ## AWS EKS: Error cleaning up pod: pods "runner-**" not found or status is "Failed"
 
