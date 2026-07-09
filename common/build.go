@@ -881,11 +881,11 @@ func (b *Build) executePrepareScripts(ctx, prepareCtx context.Context, executor 
 		if cause := context.Cause(prepareCtx); errors.Is(cause, ErrJobPrepareTimeout) {
 			return &BuildError{Inner: cause, FailureReason: JobExecutionTimeout}, false
 		}
-		return fmt.Errorf(
+		return wrapPrepareEnvironmentError(fmt.Errorf(
 			"prepare environment: %w. "+
 				"Check https://docs.gitlab.com/runner/shells/#shell-profile-loading for more information",
 			err,
-		), false
+		)), false
 	}
 
 	getSourcesTimeout := b.GetGetSourcesTimeout()
@@ -1697,6 +1697,34 @@ func (b *Build) resolveSecrets(trace JobTrace) error {
 //
 // Unclassified failures keep the previous classification and are reported
 // as RunnerSystemFailure.
+// wrapPrepareEnvironmentError converts a prepare-environment failure into a
+// BuildError with a failure reason matching the cause of the failure.
+// Historically all prepare-environment failures fell through to
+// RunnerSystemFailure (the default for untagged errors in setTraceStatus),
+// even when the failure was caused by the job's own environment — for example
+// a broken shell profile or a malformed environment variable exported by the
+// user's setup. Those are user-configuration problems and should be reported
+// as ConfigurationError so they don't count against the runner's infra SLI.
+//
+//   - An error already classified as a *BuildError is returned unchanged, so
+//     executors that tag their own prepare failures (including genuine system
+//     failures) keep their classification.
+//   - Known user-environment causes → ConfigurationError
+//   - Everything else keeps the previous behaviour and stays untagged, so
+//     setTraceStatus reports it as RunnerSystemFailure.
+func wrapPrepareEnvironmentError(err error) error {
+	var buildErr *BuildError
+	if errors.As(err, &buildErr) {
+		return err
+	}
+
+	if classifyPrepareEnvironmentFailure(err.Error()) == ConfigurationError {
+		return &BuildError{FailureReason: ConfigurationError, Inner: err}
+	}
+
+	return err
+}
+
 func wrapSecretResolvingError(err error) error {
 	var buildErr *BuildError
 	if errors.As(err, &buildErr) {

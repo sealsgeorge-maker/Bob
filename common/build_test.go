@@ -728,6 +728,46 @@ func TestPrepareEnvironmentFailure(t *testing.T) {
 	assert.ErrorIs(t, err, testErr)
 }
 
+// TestPrepareEnvironmentFailureClassification is the end-to-end guard that a
+// known user-environment prepare failure is classified as ConfigurationError
+// (rather than falling through to RunnerSystemFailure) all the way to the error
+// returned by build.Run. The generic, untagged path is covered by
+// TestPrepareEnvironmentFailure above.
+func TestPrepareEnvironmentFailureClassification(t *testing.T) {
+	e := NewMockExecutor(t)
+	p := NewMockExecutorProvider(t)
+
+	p.On("GetFeatures", mock.Anything).Return(nil).Once()
+	p.On("Create").Return(e).Once()
+
+	stageErr := errors.New("Error response from daemon: invalid environment variable: =/builds/gold-trial1/test.tmp (docker.go:898)")
+
+	e.On("Prepare", mock.Anything, mock.Anything, mock.Anything).Return(nil).Once()
+	e.On("Cleanup").Once()
+	e.On("Shell").Return(&ShellScriptInfo{Shell: "script-shell"})
+	e.On("Run", matchBuildStage(BuildStagePrepare)).Return(stageErr).Once()
+	e.On("Finish", mock.Anything).Once()
+
+	successfulBuild, err := GetSuccessfulBuild()
+	require.NoError(t, err)
+	build := &Build{
+		Job: successfulBuild,
+		Runner: &RunnerConfig{
+			RunnerSettings: RunnerSettings{Executor: t.Name()},
+		},
+		ExecutorProvider: p,
+	}
+
+	err = build.Run(t.Context(), &Config{}, &Trace{Writer: os.Stdout})
+	require.Error(t, err)
+	assert.ErrorIs(t, err, stageErr)
+	assert.Contains(t, err.Error(), "prepare environment")
+
+	var buildErr *BuildError
+	require.ErrorAs(t, err, &buildErr)
+	assert.Equal(t, ConfigurationError, buildErr.FailureReason)
+}
+
 func TestJobFailure(t *testing.T) {
 	executor, provider := setupMockExecutorAndProvider(t)
 	executor.On("Prepare", mock.Anything, mock.Anything, mock.Anything).
