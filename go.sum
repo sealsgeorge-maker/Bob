@@ -582,8 +582,8 @@ gitlab.com/gitlab-org/fleeting/fleeting-artifact v0.0.0-20241018172108-3f6e6586d
 gitlab.com/gitlab-org/fleeting/fleeting-artifact v0.0.0-20241018172108-3f6e6586dc5c/go.mod h1:e7QnK+35jxOk0FJPfS5oVupY20h3oxnfZV2ZfBEseVY=
 gitlab.com/gitlab-org/fleeting/fleeting/metrics/prometheus v0.0.0-20260423090250-d453cbd29c2d h1:VkeTWPbk0cNONJbnT6UZ8d+svcpHXOf6HVsNNsaAA4Q=
 gitlab.com/gitlab-org/fleeting/fleeting/metrics/prometheus v0.0.0-20260423090250-d453cbd29c2d/go.mod h1:VOgqDOMvu9BGnj23WdPEsN+ZadeVPEK5TAYQX42HO0M=
-gitlab.com/gitlab-org/fleeting/nesting v0.4.0 h1:gqeIbzhtjsMtP9SW4lqxdt7Z+C63Yt+TzmLMrwIBEFc=
-gitlab.com/gitlab-org/fleeting/nesting v0.4.0/go.mod h1:JROcK3QwNP0vemtZ73GFHnPrvUm3Af1qOXJC3kUHUqg=
+gitlab.com/gitlab-org/fleeting/nesting v0.5.0 h1:ISS4PeVrsky4ehgLH8hFQhmJVbWT8f6giLhR68hso7M=
+gitlab.com/gitlab-org/fleeting/nesting v0.5.0/go.mod h1:rU5uvTqCiihSAp1FxgpckdqDeyKLykat1nn2uHxoI4A=
 gitlab.com/gitlab-org/fleeting/taskscaler v0.0.0-20260427035514-507d821b1888 h1:d1DhkX2kC0WIHoM4mHIEQpCepteY2GGFhJGrApholbA=
 gitlab.com/gitlab-org/fleeting/taskscaler v0.0.0-20260427035514-507d821b1888/go.mod h1:xISv6v9ZPYY5F2kOkfW14/CgV70wEXZGohRBR8OkNQQ=
 gitlab.com/gitlab-org/fleeting/taskscaler/metrics/prometheus v0.0.0-20260427035514-507d821b1888 h1:uZWMb0eVVZo0IS44djzKml/dp01rNPdcVvcB4bQNQhE=
