@@ -44,36 +44,33 @@ func (d *dockerWaiter) Wait(ctx context.Context, containerID string) error {
 }
 
 // StopKillWait blocks (periodically attempting to stop and kill the container)
-// until the specified container has stopped.
+// until the specified container has stopped. If gracefulExitFunc is non-nil it
+// is run first as a best-effort, time-bounded step. The stop itself runs to
+// completion regardless of ctx cancellation; ctx is used only for its values.
 //
-// Timeout is the timeout (in seconds) to wait for the container to stop
-// gracefully before forcibly terminating it with SIGKILL.
-//
-// A nil timeout uses the daemon's or container's default timeout, -1 will wait
-// indefinitely. Use 0 to not wait at all.
+// Timeout is the duration (in seconds) to wait for the container to stop
+// gracefully before forcibly terminating it with SIGKILL. A nil timeout uses
+// the daemon's or container's default timeout, -1 will wait indefinitely.
+// Use 0 to not wait at all.
 func (d *dockerWaiter) StopKillWait(ctx context.Context, containerID string, timeout *int,
 	gracefulExitFunc GracefulExitFunc,
 ) error {
-	viaGracePeriod := ctx.Err() != nil
-	defer logStopKillDuration(time.Now(), containerID, viaGracePeriod)
+	jobCanceled := ctx.Err() != nil
+	defer logStopKillDuration(time.Now(), containerID, jobCanceled)
 
-	// Detach from the caller's context so cleanup runs to completion
-	// regardless of mid-operation cancellation. When the caller's context is
-	// already canceled at entry, apply a bounded grace period; anything not
-	// finished within it is cleaned up by executor.Cleanup.
+	// Detach cancellation so the stop still runs when the job is canceled,
+	// otherwise ContainerStop is skipped and PID 1 is SIGKILLed only after the
+	// network is torn down. Left unbounded so a slow stop can't fail a healthy
+	// job; a stalled stop is reaped by executor.Cleanup.
 	stopCtx := context.WithoutCancel(ctx)
-	if viaGracePeriod {
-		var cancel context.CancelFunc
-		stopCtx, cancel = context.WithTimeout(stopCtx, 30*time.Second)
-		defer cancel()
-	}
 
 	if gracefulExitFunc != nil {
-		// gracefulExitFunc's StdCopy blocks until the exec's stream closes, and
-		// on the non-canceled path stopCtx has no near-term deadline to unblock
-		// it. Run it async so ContainerStop below can stop the container, which
-		// ends the exec and unblocks the copy.
-		go func() { _ = gracefulExitFunc(stopCtx, containerID) }()
+		// Best-effort SIGTERM to the container's procs before ContainerStop,
+		// bounded so a stuck exec can't block teardown. The container's own
+		// SIGTERM -> SIGKILL grace is ContainerStop's timeout, not this bound.
+		gracefulCtx, cancel := context.WithTimeout(stopCtx, 10*time.Second)
+		_ = gracefulExitFunc(gracefulCtx, containerID)
+		cancel()
 	}
 
 	return d.retryWait(stopCtx, containerID, func() {
@@ -141,14 +138,14 @@ func (d *dockerWaiter) wait(ctx context.Context, containerID string, stopFn func
 	}
 }
 
-// logStopKillDuration records how long a StopKillWait invocation took,
-// with structured fields for the container ID and whether the grace-period
-// fallback path was used. Operators can filter or aggregate on these to
-// detect daemon-side degradation.
-func logStopKillDuration(start time.Time, containerID string, viaGracePeriod bool) {
+// logStopKillDuration records how long a StopKillWait invocation took, with the
+// container ID and whether the job was already being terminated when teardown
+// began (cancellation teardowns are legitimately slower). Operators can filter
+// or aggregate on these to detect daemon-side degradation.
+func logStopKillDuration(start time.Time, containerID string, jobCanceled bool) {
 	logrus.WithFields(logrus.Fields{
-		"container_id":     containerID,
-		fields.DurationS:   time.Since(start).Seconds(),
-		"via_grace_period": viaGracePeriod,
+		"container_id":   containerID,
+		fields.DurationS: time.Since(start).Seconds(),
+		"job_canceled":   jobCanceled,
 	}).Debug("Container stop-kill wait completed")
 }
