@@ -188,29 +188,56 @@ some of the most common problems with GitLab Runner.
 
 ## Upgrade GitLab Runner
 
-During package installation or upgrade, 
-GitLab Runner automatically prunes unused Docker images and containers. 
-To skip this behavior, set the `NO_DOCKER_PRUNE` environment variable:
+To install the latest version of GitLab Runner:
 
-   {{< tabs >}}
+{{< tabs >}}
 
-   {{< tab title="Debian/Ubuntu/Mint" >}}
+{{< tab title="Debian/Ubuntu/Mint" >}}
 
-   ```shell
-   NO_DOCKER_PRUNE=1 sudo -E apt install gitlab-runner
-   ```
+```shell
+sudo apt update
+sudo apt install gitlab-runner
+```
 
-   {{< /tab >}}
+{{< /tab >}}
 
-   {{< tab title="RHEL/CentOS/Fedora/Amazon Linux" >}}
+{{< tab title="RHEL/CentOS/Fedora/Amazon Linux" >}}
 
-   ```shell
-   NO_DOCKER_PRUNE=1 sudo -E yum install gitlab-runner
-   ```
+```shell
+sudo yum update
+sudo yum install gitlab-runner
+```
 
-   {{< /tab >}}
+{{< /tab >}}
 
-   {{< /tabs >}}
+{{< /tabs >}}
+
+During package installation or upgrade, GitLab Runner automatically
+prunes unused Docker images and containers.
+To skip this behavior, set the
+`NO_DOCKER_PRUNE` environment variable:
+
+{{< tabs >}}
+
+{{< tab title="Debian/Ubuntu/Mint" >}}
+
+```shell
+sudo apt update
+NO_DOCKER_PRUNE=1 sudo apt install gitlab-runner
+```
+
+{{< /tab >}}
+
+{{< tab title="RHEL/CentOS/Fedora/Amazon Linux" >}}
+
+```shell
+sudo yum update
+NO_DOCKER_PRUNE=1 sudo yum install gitlab-runner
+```
+
+{{< /tab >}}
+
+{{< /tabs >}}
 
 ## Helper images package
 
@@ -243,7 +270,6 @@ If a helper image for a specific operating system and architecture combination i
 GitLab Runner automatically downloads the required image when needed. Manual installation is not required for architectures
 that are not included in the `gitlab-runner-helper-images package`. This automatic download ensures that the runner can support
 additional architectures (such as `loong64`) without requiring manual intervention or separate package installations.
-
 
 ## GPG signatures for package installation
 
