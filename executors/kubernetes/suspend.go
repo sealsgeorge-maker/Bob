@@ -88,6 +88,17 @@ func (s *executor) guardSuspendCompatibility() error {
 		return nil
 	}
 
+	if s.Build.Runner.ID <= 0 {
+		return errors.New(
+			"suspend/resume requires a positive runner ID, but this runner's config.toml has " +
+				"no id set (or id = 0): the environment key embeds the runner ID so a resumed " +
+				"job can be routed back to the runner that suspended it, and a zero ID is " +
+				"rejected when parsing that key. Run `gitlab-runner register` to register this " +
+				"runner and populate id in config.toml, or add the id GitLab assigned to this " +
+				"runner (visible on the runner's details page) to the [[runners]] section " +
+				"manually if it's already registered")
+	}
+
 	if s.Build.IsFeatureFlagOn(featureflags.UseLegacyKubernetesExecutionStrategy) {
 		return errors.New(
 			"suspend/resume requires the attach execution strategy and cannot run with " +
