@@ -139,7 +139,6 @@ To install GitLab Runner:
    > available for RHEL distributions. You can install this version by using
    > `gitlab-runner-fips` as the package name, instead of `gitlab-runner`.
 
-
 1. To install a specific version of GitLab Runner:
 
    {{< tabs >}}
