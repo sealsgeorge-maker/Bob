@@ -11,6 +11,7 @@ import (
 	"github.com/moby/moby/client"
 	"github.com/sirupsen/logrus"
 
+	"gitlab.com/gitlab-org/gitlab-runner/common"
 	"gitlab.com/gitlab-org/gitlab-runner/executors/docker/internal/wait"
 	"gitlab.com/gitlab-org/gitlab-runner/helpers/docker"
 	"gitlab.com/gitlab-org/labkit/fields"
@@ -132,11 +133,21 @@ func (d *defaultDocker) Exec(ctx context.Context, containerID string, streams IO
 	start := time.Now()
 	jobCanceled := d.ctx.Err() != nil
 	err = d.waiter.StopKillWait(d.ctx, containerID, nil, gracefulExitFunc)
-	d.logger.WithFields(logrus.Fields{
+
+	entry := d.logger.WithFields(logrus.Fields{
 		"container_id":   containerID,
 		fields.DurationS: time.Since(start).Seconds(),
 		"job_canceled":   jobCanceled,
-	}).Debug("Container stop-kill wait completed")
+	})
+
+	// Only genuine teardown/daemon errors change the message; a non-zero exit
+	// (*common.BuildError) and a not-found container are normal outcomes.
+	var buildErr *common.BuildError
+	if err != nil && !errors.As(err, &buildErr) && !docker.IsErrNotFound(err) {
+		entry.WithError(err).Debug("Container stop-kill wait ended with error")
+	} else {
+		entry.Debug("Container stop-kill wait completed")
+	}
 
 	return err
 }
