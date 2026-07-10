@@ -628,8 +628,23 @@ To manage cache storage efficiently, you should:
 - Maintain some recent containers in the cache for performance while you
   reclaim disk space.
 
-The `FILTER_FLAG` environment variable controls which objects are pruned. For example usage, see the
+The `CONTAINER_FILTER_FLAGS`, `IMAGE_FILTER_FLAGS`, and `VOLUME_FILTER_FLAGS`
+environment variables control which objects are pruned for each resource type.
+Values are comma-separated and converted to multiple `--filter` flags. For example:
+
+```shell
+CONTAINER_FILTER_FLAGS="label=com.gitlab.gitlab-runner.managed=true"
+IMAGE_FILTER_FLAGS="label=keep,label!=provider=Acme"
+VOLUME_FILTER_FLAGS="label=com.gitlab.gitlab-runner.managed=true"
+```
+
+`FILTER_FLAG` is also supported for backward compatibility. When set, it is
+used as the default for `CONTAINER_FILTER_FLAGS` if that variable is not set.
+For example usage, see the
 [Docker image prune](https://docs.docker.com/reference/cli/docker/image/prune/#filter) documentation.
+
+Filter values that contain a literal comma cannot be expressed because the
+comma is used as the separator.
 
 ## Clear Docker build images
 
@@ -931,9 +946,9 @@ Prerequisites:
    doesn't go around [`pam_systemd`](https://www.freedesktop.org/software/systemd/man/latest/pam_systemd.html).
    You can use SSH with the correct user. This ensures you can run `systemctl` as this user.
 1. Make sure that your system fulfills the prerequisites for
-   [a rootless Podman setup](https://github.com/containers/podman/blob/main/docs/tutorials/rootless_tutorial.md).
+   [a rootless Podman setup](https://github.com/podman-container-tools/podman/blob/main/docs/tutorials/rootless_tutorial.md).
    Specifically, make sure your user has
-   [correct entries in `/etc/subuid` and `/etc/subgid`](https://github.com/containers/podman/blob/main/docs/tutorials/rootless_tutorial.md#etcsubuid-and-etcsubgid-configuration).
+   [correct entries in `/etc/subuid` and `/etc/subgid`](https://github.com/podman-container-tools/podman/blob/main/docs/tutorials/rootless_tutorial.md#etcsubuid-and-etcsubgid-configuration).
 1. On the Linux host, [install Podman](https://podman.io/getting-started/installation).
 1. Enable and start the Podman socket:
 
@@ -973,6 +988,32 @@ Prerequisites:
    > [!note]
    > Set `privileged = false` for standard Podman usage. Set `privileged = true` only if you need to run
    > [Docker-in-Docker services](#use-docker-in-docker-with-privileged-mode) within your jobs.
+
+> [!warning]
+> Do not mount the Podman socket (for example
+> `/run/user/<uid>/podman/podman.sock`) into job containers through `volumes`.
+> The socket controls the host Podman service, so exposing it to a job returns
+> the privilege that rootless Podman exists to remove. The runner reaches the
+> socket through the `host` setting in `[runners.docker]`. Jobs do not need it.
+> For jobs that genuinely need root, isolate them in a disposable, single-use
+> environment instead of a shared, long-lived host. For more information, see
+> [security risks for Docker executors](../security/_index.md#usage-of-docker-executor).
+
+### Enforce container resource limits
+
+Rootless Podman enforces container resource limits set in the `[runners.docker]`
+section (for example, `memory`, `memory_swap`, and `cpus`) only under the cgroups v2
+hierarchy with the `systemd` cgroup manager. The v2 hierarchy is the default on RHEL,
+CentOS, and AlmaLinux 9 and later, and on current Debian and Ubuntu
+releases. On a host still using the legacy cgroups v1 hierarchy, rootless Podman
+silently ignores these limits and the job runs unconstrained, so one job can
+exhaust host memory or CPU.
+
+If you rely on resource limits, confirm the host uses cgroups v2:
+
+```shell
+stat -fc %T /sys/fs/cgroup   # cgroup2fs = v2; tmpfs = v1
+```
 
 ### Use Podman to build container images from a Dockerfile
 
@@ -1301,6 +1342,7 @@ You can use various Windows base images, including `Server Core`, `Nano Server`,
 
 - `mcr.microsoft.com/windows/servercore:ltsc2025`
 - `mcr.microsoft.com/windows/servercore:ltsc2025-amd64`
+- `mcr.microsoft.com/windows/servercore:ltsc2025-arm64`
 - `mcr.microsoft.com/windows/servercore:ltsc2022`
 - `mcr.microsoft.com/windows/servercore:ltsc2022-amd64`
 - `mcr.microsoft.com/windows/servercore:1809`
@@ -1350,16 +1392,26 @@ section.
 
 ### Windows helper images
 
-GitLab Runner provides several helper images tailored for different Windows versions and PowerShell requirements.
+GitLab Runner provides several helper images tailored for different Windows versions, CPU architectures, and PowerShell requirements.
 Available variants:
 
-- `gitlab/gitlab-runner-helper:x86_64-vXYZ-nanoserver21H2`
+- `gitlab/gitlab-runner-helper:x86_64-vXYZ-servercore24H2`
+- `gitlab/gitlab-runner-helper:arm64-vXYZ-servercore24H2`
+- `gitlab/gitlab-runner-helper:x86_64-vXYZ-nanoserver24H2`
+- `gitlab/gitlab-runner-helper:arm64-vXYZ-nanoserver24H2`
 - `gitlab/gitlab-runner-helper:x86_64-vXYZ-servercore21H2`
-- `gitlab/gitlab-runner-helper:x86_64-vXYZ-nanoserver1809`
+- `gitlab/gitlab-runner-helper:x86_64-vXYZ-nanoserver21H2`
 - `gitlab/gitlab-runner-helper:x86_64-vXYZ-servercore1809`
+- `gitlab/gitlab-runner-helper:x86_64-vXYZ-nanoserver1809`
+
+GitLab Runner automatically selects the helper image that matches the host's Windows version and CPU
+architecture, so you don't usually need to set `helper_image` manually. For example, on a Windows
+Server 2025 (24H2) ARM64 host, the runner selects the `arm64-vXYZ-servercore24H2` image.
 
 > [!note]
-> Due to Windows container backward compatibility, Windows Server 2025 (24H2) can use the 21H2 (Windows Server 2022) helper images.
+> ARM64 helper images are only available for Windows Server 2025 (24H2). Microsoft does not publish ARM64
+> base images for Windows Server 2019 (1809) or 2022 (21H2). On those versions, the runner falls back to
+> the x86_64 helper image.
 
 Choose your helper image based on your shell requirements. The `servercore` image is the default and supports both `PowerShell` and `Pwsh`. For containers that only use `pwsh`, use the lighter `nanoserver` image.
 

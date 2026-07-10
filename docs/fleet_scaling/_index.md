@@ -234,6 +234,11 @@ To view those metrics on a runner, execute the command as noted in [available me
 | `gitlab_runner_job_stage_duration_seconds`                     | A histogram representing job duration across each stage. This metric is a **high cardinality metric**. For more information, see [high cardinality metrics section](#high-cardinality-metrics). |
 | `gitlab_runner_jobs_total`                                     | This displays the total jobs executed. |
 | `gitlab_runner_job_execution_mode_total`                       | This displays the total jobs executed by mode (`steps` or `traditional`) and executor. |
+| `gitlab_runner_job_router_circuit_breaker_state`               | State of the Job Router circuit breaker (`0` = closed, `1` = open, `2` = half-open). |
+| `gitlab_runner_job_router_circuit_breaker_trips_total`         | The number of times the Job Router circuit breaker has tripped open. |
+| `gitlab_runner_job_router_discovery_cache_events_total`        | The number of Job Router discovery cache lookups, partitioned by `result` (`hit` or `miss`). |
+| `gitlab_runner_job_router_fallbacks_total`                     | The number of job requests that fell back from the Job Router to direct GitLab polling, partitioned by `reason` (`no_discovery`, `breaker_open`, `dial_failed`, `breaker_tripped`, or `router_disabled`). |
+| `gitlab_runner_job_router_get_job_duration_seconds`            | Histogram of runner-side Job Router `GetJob` request durations. |
 | `gitlab_runner_limit`                                          | The current value of the limit setting. |
 | `gitlab_runner_request_concurrency`                            | The current number of concurrent requests for a new job. |
 | `gitlab_runner_request_concurrency_exceeded_total`             | Count of excess requests above the configured `request_concurrency` limit. |
@@ -329,7 +334,7 @@ The metrics collection is executor-independent and available across all runner f
 To modify dashboards for your environment:
 
 1. Edit the `.dashboard.jsonnet` files in the `dashboards/ci-runners/` directory.
-1. Use [Grafonnet library](https://grafana.github.io/grafonnet-lib/) syntax (built on `jsonnet`).
+1. Use [Grafonnet library](https://grafana.github.io/grafonnet/index.html) syntax (built on `jsonnet`).
 1. Test the changes using the playground:
 
    ```shell

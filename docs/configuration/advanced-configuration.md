@@ -53,7 +53,7 @@ These settings are global. They apply to all runners.
 | `log_level`          | Defines the log level. Options are `debug`, `info`, `warn`, `error`, `fatal`, and `panic`. This setting has lower priority than the level set by the command-line arguments `--debug`, `-l`, or `--log-level`. |
 | `log_format`         | Specifies the log format. Options are `runner`, `text`, and `json`. This setting has lower priority than the format set by command-line argument `--log-format`. The default value is `runner`, which contains ANSI escape codes for coloring. |
 | `check_interval`     | Defines the interval length, in seconds, between the runner checking for new jobs. The default value is `3`. If set to `0` or lower, the default value is used. |
-| `sentry_dsn`         | Enables tracking of all system level errors to Sentry. |
+| `sentry_dsn`         | Enables tracking of all system level errors to Sentry. If unset, the runner falls back to the `SENTRY_DSN` environment variable. The value in `config.toml` takes precedence over the environment variable. The environment variable is used as-is without expansion, so references like `$OTHER_VAR` are not interpolated. |
 | `connection_max_age` | The maximum duration a TLS keepalive connection to the GitLab server should remain open before reconnecting. The default value is `15m` for 15 minutes. If set to `0` or lower, the connection persists as long as possible. |
 | `listen_address`     | Defines an address (`<host>:<port>`) the Prometheus metrics HTTP server should listen on. |
 | `shutdown_timeout`   | Number of seconds until the [forceful shutdown operation](../commands/_index.md#signals) times out and exits the process. The default value is `30`. If set to `0` or lower, the default value is used. |
@@ -430,6 +430,7 @@ Each `[[runners]]` section defines one runner.
 | `unhealthy_interval`                  | Duration that a runner worker is disabled for after it exceeds the unhealthy requests limit. Supports syntax like `3600 s`, `1 h 30 min`, and similar.                                                                                                                                                                                                                                                      |
 | `job_status_final_update_retry_limit` | The maximum number of times GitLab Runner can retry to push the final job status to the GitLab instance.                                                                                                                                                                                                                                                                                                    |
 | `prepare_timeout`                     | Maximum duration allowed for the `prepare` stage (executor initialization and shell environment setup). Accepts a duration string such as `30s` or `1h30m`. If unset, zero, or greater than the job timeout, defaults to the job timeout. For more information, see [prepare stage timeout](#prepare-stage-timeout).                                                                                        |
+| `get_sources_timeout`                 | Maximum duration allowed for the `get_sources` stage (cloning or fetching the project repository, including submodules). Accepts a duration string such as `30s` or `1h30m`. If unset, zero, or greater than the job timeout, defaults to the job timeout. For more information, see [get sources timeout](#get-sources-timeout).                                                                          |
 
 Example:
 
@@ -621,6 +622,95 @@ entire job timeout before any job work begins. Common scenarios include:
   prepare_timeout = "5m"
 ```
 
+For equivalent control over the source-fetching stage, see [`get_sources_timeout`](#get-sources-timeout).
+
+### Get sources timeout
+
+{{< history >}}
+
+- [Introduced](https://gitlab.com/gitlab-org/gitlab-runner/-/work_items/39426) in GitLab Runner 19.1.0.
+
+{{< /history >}}
+
+The `get_sources_timeout` setting limits how long the runner spends in the `get_sources` stage,
+which clones or fetches the project repository (including submodules).
+
+If the `get_sources` stage exceeds `get_sources_timeout`, the job fails immediately. Subsequent
+stages (`restore_cache`, `download_artifacts`, `script`) are not bounded by
+`get_sources_timeout`. They use the overall job timeout instead.
+
+**Default behavior**: If `get_sources_timeout` is not set, is `0`, or exceeds
+the job timeout, the runner uses the job timeout for the `get_sources` stage.
+
+#### When to set `get_sources_timeout`
+
+Set `get_sources_timeout` when slow or unresponsive network conditions might consume the entire
+job timeout before the repository fetch completes. Common scenarios include:
+
+- **Hung Git clones over flaky networks**: If a remote or its intermediate network becomes slow or
+  unreachable during a clone or fetch, the operation can hang for the full job timeout. On busy
+  runners, stalled jobs fill all available slots and prevent new jobs from starting.
+  `get_sources_timeout` fails these jobs quickly to free runner capacity.
+- **Hung submodule fetches**: Submodules often reference repositories on other hosts (different
+  domains, third-party services). When one of those hosts is slow or unreachable, the
+  `get_sources` stage stalls. A bounded timeout prevents a single bad submodule
+  host from holding a runner slot for the full job timeout.
+
+#### Example configuration
+
+```toml
+[[runners]]
+  name = "my-runner"
+  url = "https://gitlab.example.com/"
+  token = "TOKEN"
+  executor = "docker"
+  get_sources_timeout = "5m"
+```
+
+For equivalent control over the executor preparation stage, see also [`prepare_timeout`](#prepare-stage-timeout).
+
+### The `[runners.experimental.boot_verify]` section
+
+{{< details >}}
+
+- Status: Experiment
+
+{{< /details >}}
+
+The `boot_verify` section runs a synthetic job through the runner at process
+startup, before the runner reports `/health/ready`. If the job fails, the runner
+exits non-zero so the orchestrator restarts it. This behavior catches a runner that can
+authenticate but cannot provision or dispatch work, which the default liveness
+and readiness probes miss. The check runs once per process start and is not
+re-run on config reload.
+
+| Parameter             | Type     | Description |
+|-----------------------|----------|-------------|
+| `enabled`             | boolean  | Run the startup canary for this runner. Default: `false`. |
+| `timeout`             | duration | Deadline for the canary. Supports values like `5m` or `90s`. Default: `5m`. |
+| `acquire_min_backoff` | duration | Minimum backoff between executor acquire retries. Default: `1s`. |
+| `acquire_max_backoff` | duration | Maximum backoff between executor acquire retries. Default: `10s`. |
+
+> [!note]
+> The synthetic job runs on the runner's default image, so the `docker` and
+> `kubernetes` executors must have a default image configured.
+
+Example:
+
+```toml
+[[runners]]
+  name = "my-runner"
+  url = "https://gitlab.example.com/"
+  token = "TOKEN"
+  executor = "kubernetes"
+
+  [runners.experimental.boot_verify]
+    enabled = true
+    timeout = "5m"
+    acquire_min_backoff = "1s"
+    acquire_max_backoff = "10s"
+```
+
 ## The executors
 
 The following executors are available.
@@ -683,7 +773,7 @@ The following settings define the Docker container parameters. These settings ar
 | `device_cgroup_rules`              |                                                  | Custom device `cgroup` rules (available in Docker 1.28 or later). |
 | `disable_cache`                    |                                                  | The Docker executor has two levels of caching: a global one (like any other executor) and a local cache based on Docker volumes. This configuration flag acts only on the local one which disables the use of automatically created (not mapped to a host directory) cache volumes. In other words, it only prevents creating a container that holds temporary files of builds, it does not disable the cache if the runner is configured in [distributed cache mode](autoscale.md#distributed-runners-caching). |
 | `disable_entrypoint_overwrite`     |                                                  | Disable the image entrypoint overwriting. |
-| `dns`                              | `["8.8.8.8"]`                                    | A list of DNS servers for the container to use. |
+| `dns`                              | `["8.8.8.8"]`                                    | A list of DNS servers for the container to use. Must be valid IP addresses. Invalid values fail the job during the prepare stage. Validation [introduced](https://gitlab.com/gitlab-org/gitlab-runner/-/merge_requests/6947) in GitLab 19.2.|
 | `dns_search`                       |                                                  | A list of DNS search domains. |
 | `extra_hosts`                      | `["other-host:127.0.0.1"]`                       | Hosts that should be defined in container environment. |
 | `gpus`                             |                                                  | GPU devices for Docker container. Uses the same format as the `docker` CLI. View details in the [Docker documentation](https://docs.docker.com/engine/containers/resource_constraints/#gpu). Requires [configuration to enable GPUs](gpus.md#docker-executor). |
@@ -700,7 +790,7 @@ The following settings define the Docker container parameters. These settings ar
 | `memory_swap`                      | `"256m"`                                         | The total memory limit. A string. |
 | `memory_reservation`               | `"64m"`                                          | The memory soft limit. A string. |
 | `network_mode`                     |                                                  | Add container to a custom network. |
-| `mac_address`                      | `92:d0:c6:0a:29:33`                              | Container MAC address |
+| `mac_address`                      | `92:d0:c6:0a:29:33`                              | Container MAC address. Must be a valid MAC address. An invalid value fails the job during the prepare stage. Validation [introduced](https://gitlab.com/gitlab-org/gitlab-runner/-/merge_requests/6947) in GitLab 19.2. |
 | `oom_kill_disable`                 |                                                  | If an out-of-memory (`OOM`) error occurs, do not terminate processes in a container. |
 | `oom_score_adjust`                 |                                                  | `OOM` score adjustment. Positive means terminate the processes earlier. |
 | `privileged`                       | `false`                                          | Make the container run in privileged mode. Insecure. |
@@ -2185,6 +2275,16 @@ in your [configuration file](../executors/kubernetes/_index.md#configuration-set
   helper_image = "my.registry.local/gitlab/gitlab-runner-helper:arm64-v${CI_RUNNER_VERSION}"
 ```
 
+### Windows helper image selection
+
+On Windows, GitLab Runner automatically selects the helper image that matches the host's Windows
+version and CPU architecture (`x86_64` or `arm64`).
+
+> [!note]
+> ARM64 helper images are currently only available on Windows Server 2025 (24H2).
+
+For the list of available images, see [Windows helper images](../executors/docker.md#windows-helper-images).
+
 ### Runner images that use an old version of Alpine Linux
 
 {{< history >}}
@@ -2206,8 +2306,10 @@ docker pull gitlab/gitlab-runner:alpine3.19-v16.1.0
 
 ### Alpine `pwsh` images
 
-As of GitLab Runner 16.1 and later, all `alpine` helper images have a `pwsh` variant. The only exception is `alpine-latest` because the
-[`powershell` Docker images](https://learn.microsoft.com/en-us/powershell/scripting/install/powershell-in-docker?view=powershell-7.4) on which the GitLab Runner helper images are based do not support `alpine:latest`.
+As of GitLab Runner 16.1 and later, the pinned Alpine flavors (`alpine3.18`, `alpine3.19`, and
+`alpine3.21`) have a `pwsh` variant. In GitLab Runner 17.8 and later, the `alpine-latest` flavor also
+has a `pwsh` variant. These images install the PowerShell `linux-musl` build on top of the Alpine base
+image, so they support any Alpine version.
 
 Example:
 

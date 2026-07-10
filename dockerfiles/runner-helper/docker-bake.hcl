@@ -147,6 +147,8 @@ target "windows" {
     item = [
       { version = "nanoserver:ltsc2019",       arch = "amd64" },
       { version = "nanoserver:ltsc2022",       arch = "amd64" },
+      { version = "nanoserver:ltsc2025",       arch = "amd64" },
+      { version = "nanoserver:ltsc2025-arm64", arch = "arm64" },
       { version = "servercore:ltsc2019",       arch = "amd64" },
       { version = "servercore:ltsc2022",       arch = "amd64" },
       { version = "servercore:ltsc2025",       arch = "amd64" },
@@ -159,7 +161,6 @@ target "windows" {
     BASE_IMAGE = "${RUNNER_IMAGES_REGISTRY}/runner-helper:${RUNNER_IMAGES_VERSION}-${replace(item.version, ":", "-")}"
     SRC_SUFFIX = ".exe"
     DST_SUFFIX = ".exe"
-    TARGETARCH = "amd64"  # Force override of TARGETARCH because arm64 runner-helper is not yet available; amd64 version of runner-helper works on arm64 Windows via emulation.
     DST_DIR    = "/Program Files/gitlab-runner-helper"
   }
 

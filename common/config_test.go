@@ -1428,6 +1428,39 @@ func TestStringOrArray_UnmarshalTOML(t *testing.T) {
 	}
 }
 
+func TestStringOrArray_UnmarshalFlag(t *testing.T) {
+	tests := map[string]struct {
+		value          string
+		expectedResult StringOrArray
+	}{
+		"empty string": {
+			value:          "",
+			expectedResult: StringOrArray{},
+		},
+		"single value": {
+			value:          "if-not-present",
+			expectedResult: StringOrArray{"if-not-present"},
+		},
+		"comma separated values": {
+			value:          "if-not-present,always",
+			expectedResult: StringOrArray{"if-not-present", "always"},
+		},
+		"value with leading and trailing spaces": {
+			value:          "  if-not-present , always ",
+			expectedResult: StringOrArray{"if-not-present", "always"},
+		},
+	}
+
+	for tn, tt := range tests {
+		t.Run(tn, func(t *testing.T) {
+			var s StringOrArray
+			err := s.UnmarshalFlag(tt.value)
+			assert.NoError(t, err)
+			assert.Equal(t, tt.expectedResult, s)
+		})
+	}
+}
+
 func TestKubernetesNFS_UnmarshalTOML(t *testing.T) {
 	tests := map[string]struct {
 		toml           string
@@ -3086,6 +3119,62 @@ func TestLoadConfig_ExpandsEnvironmentVariables(t *testing.T) {
 	assert.Equal(t, "glrt-literal-token", cfg.Runners[2].Token)
 }
 
+func TestLoadConfig_SentryDSNFromEnv(t *testing.T) {
+	writeConfig := func(t *testing.T, content string) string {
+		tempFile, err := os.CreateTemp(t.TempDir(), "test_config")
+		require.NoError(t, err)
+		t.Cleanup(func() { _ = tempFile.Close() })
+
+		_, err = tempFile.WriteString(content)
+		require.NoError(t, err)
+
+		return tempFile.Name()
+	}
+
+	t.Run("uses SENTRY_DSN when not set in config", func(t *testing.T) {
+		t.Setenv("SENTRY_DSN", "https://from-env@sentry.example.com/1")
+
+		cfg := NewConfig()
+		require.NoError(t, cfg.LoadConfig(writeConfig(t, "concurrent = 1\n")))
+
+		require.NotNil(t, cfg.SentryDSN)
+		assert.Equal(t, "https://from-env@sentry.example.com/1", *cfg.SentryDSN)
+	})
+
+	t.Run("config value takes precedence over SENTRY_DSN", func(t *testing.T) {
+		t.Setenv("SENTRY_DSN", "https://from-env@sentry.example.com/1")
+
+		cfg := NewConfig()
+		require.NoError(t, cfg.LoadConfig(writeConfig(t,
+			`sentry_dsn = "https://from-config@sentry.example.com/2"`+"\n")))
+
+		require.NotNil(t, cfg.SentryDSN)
+		assert.Equal(t, "https://from-config@sentry.example.com/2", *cfg.SentryDSN)
+	})
+
+	t.Run("empty SENTRY_DSN still overrides unset config", func(t *testing.T) {
+		t.Setenv("SENTRY_DSN", "")
+
+		cfg := NewConfig()
+		require.NoError(t, cfg.LoadConfig(writeConfig(t, "concurrent = 1\n")))
+
+		require.NotNil(t, cfg.SentryDSN)
+		assert.Equal(t, "", *cfg.SentryDSN)
+	})
+
+	t.Run("unset SENTRY_DSN leaves config nil", func(t *testing.T) {
+		if original, ok := os.LookupEnv("SENTRY_DSN"); ok {
+			t.Cleanup(func() { os.Setenv("SENTRY_DSN", original) })
+		}
+		os.Unsetenv("SENTRY_DSN")
+
+		cfg := NewConfig()
+		require.NoError(t, cfg.LoadConfig(writeConfig(t, "concurrent = 1\n")))
+
+		assert.Nil(t, cfg.SentryDSN)
+	})
+}
+
 func Test_CommandLineFlags(t *testing.T) {
 	tests := map[string]struct {
 		args          []string
@@ -3940,6 +4029,29 @@ func TestParseVariable(t *testing.T) {
 func TestInvalidParseVariable(t *testing.T) {
 	_, err := parseVariable("some_other_key")
 	assert.Error(t, err)
+}
+
+func TestRunnerCredentials_HasToken(t *testing.T) {
+	tests := map[string]struct {
+		token string
+		want  bool
+	}{
+		"valid token":      {token: "abc123", want: true},
+		"empty string":     {token: "", want: false},
+		"single space":     {token: " ", want: false},
+		"multiple spaces":  {token: "   ", want: false},
+		"tab character":    {token: "\t", want: false},
+		"newline":          {token: "\n", want: false},
+		"mixed whitespace": {token: " \t\n ", want: false},
+		"surrounded token": {token: "  abc  ", want: true},
+	}
+
+	for name, tc := range tests {
+		t.Run(name, func(t *testing.T) {
+			c := &RunnerCredentials{Token: tc.token}
+			assert.Equal(t, tc.want, c.HasToken())
+		})
+	}
 }
 
 func TestRunnerCredentials_SameAs(t *testing.T) {

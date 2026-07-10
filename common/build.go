@@ -26,6 +26,7 @@ import (
 	"gitlab.com/gitlab-org/gitlab-runner/helpers/dns"
 	"gitlab.com/gitlab-org/gitlab-runner/helpers/featureflags"
 	"gitlab.com/gitlab-org/gitlab-runner/helpers/retry"
+	"gitlab.com/gitlab-org/gitlab-runner/helpers/secrets"
 	"gitlab.com/gitlab-org/gitlab-runner/helpers/tls"
 	url_helpers "gitlab.com/gitlab-org/gitlab-runner/helpers/url"
 	"gitlab.com/gitlab-org/gitlab-runner/referees"
@@ -130,9 +131,10 @@ var staticBuildStages = []BuildStage{
 }
 
 var (
-	ErrJobCanceled       = errors.New("canceled")
-	ErrJobScriptTimeout  = errors.New("script timeout")
-	ErrJobPrepareTimeout = errors.New("prepare timeout")
+	ErrJobCanceled          = errors.New("canceled")
+	ErrJobScriptTimeout     = errors.New("script timeout")
+	ErrJobPrepareTimeout    = errors.New("prepare timeout")
+	ErrJobGetSourcesTimeout = errors.New("get sources timeout")
 )
 
 const (
@@ -157,6 +159,10 @@ type Build struct {
 	ExecutorProvider ExecutorProvider `json:"-" yaml:"-"`
 
 	SafeDirectoryCheckout bool `json:"-" yaml:"-"`
+
+	// Synthetic marks a runner-created build (the boot-verify canary) with no
+	// GitLab job behind it. It must never be billed or reported as a real job.
+	Synthetic bool `json:"-" yaml:"-"`
 
 	// Unique ID for all running builds on this runner
 	RunnerID int `json:"runner_id"`
@@ -882,16 +888,27 @@ func (b *Build) executePrepareScripts(ctx, prepareCtx context.Context, executor 
 		), false
 	}
 
-	err = b.attemptExecuteStage(ctx, BuildStageGetSources, executor, b.GetGetSourcesAttempts(), func(attempt int) error {
+	getSourcesTimeout := b.GetGetSourcesTimeout()
+	getSourcesCause := fmt.Errorf("%w: exceeded timeout of %s", ErrJobGetSourcesTimeout, getSourcesTimeout)
+	getSourcesCtx, getSourcesCancel := context.WithTimeoutCause(ctx, getSourcesTimeout, getSourcesCause)
+	defer getSourcesCancel()
+
+	err = b.attemptExecuteStage(getSourcesCtx, BuildStageGetSources, executor, b.GetGetSourcesAttempts(), func(attempt int) error {
 		if attempt == 1 {
 			// If GetSources fails we delete all tracked and untracked files. This is
 			// because Git's submodule support has various bugs that cause fetches to
 			// fail if submodules have changed.
-			return b.executeStage(ctx, BuildStageClearWorktree, executor)
+			return b.executeStage(getSourcesCtx, BuildStageClearWorktree, executor)
 		}
 
 		return nil
 	})
+	if err != nil {
+		if cause := context.Cause(getSourcesCtx); errors.Is(cause, ErrJobGetSourcesTimeout) {
+			return &BuildError{Inner: cause, FailureReason: JobExecutionTimeout}, false
+		}
+		// Non-timeout error: let it propagate via the final return so cleanup stages can run.
+	}
 
 	if err == nil {
 		err = b.attemptExecuteStage(ctx, BuildStageRestoreCache, executor, b.GetRestoreCacheAttempts(), nil)
@@ -1142,6 +1159,32 @@ func (b *Build) GetPrepareTimeout() time.Duration {
 	}
 
 	return prepareTimeout
+}
+
+// GetGetSourcesTimeout returns the timeout for the get_sources stage.
+// If get_sources_timeout is not set or invalid, it defaults to the build timeout.
+func (b *Build) GetGetSourcesTimeout() time.Duration {
+	buildTimeout := b.GetBuildTimeout()
+
+	if b.Runner == nil || b.Runner.GetSourcesTimeout == nil {
+		return buildTimeout
+	}
+
+	getSourcesTimeout := *b.Runner.GetSourcesTimeout
+
+	if getSourcesTimeout <= 0 {
+		b.Log().Warningf("get_sources_timeout (%s) must be greater than 0; using job timeout (%s)",
+			getSourcesTimeout, buildTimeout)
+		return buildTimeout
+	}
+
+	if getSourcesTimeout > buildTimeout {
+		b.Log().Warningf("get_sources_timeout (%s) exceeds job timeout (%s); using job timeout",
+			getSourcesTimeout, buildTimeout)
+		return buildTimeout
+	}
+
+	return getSourcesTimeout
 }
 
 func (b *Build) handleError(err error) error {
@@ -1459,7 +1502,7 @@ func (b *Build) CurrentExecutorStage() ExecutorStage {
 }
 
 //nolint:gocognit
-func (b *Build) Run(globalConfig *Config, trace JobTrace) (err error) {
+func (b *Build) Run(ctx context.Context, globalConfig *Config, trace JobTrace) (err error) {
 	b.setCurrentState(BuildRunStatePending)
 
 	// These defers are ordered because runBuild could panic and the recover needs to handle that panic.
@@ -1486,7 +1529,7 @@ func (b *Build) Run(globalConfig *Config, trace JobTrace) (err error) {
 
 	err = b.resolveSecrets(trace)
 	if err != nil {
-		return err
+		return wrapSecretResolvingError(err)
 	}
 
 	b.expandContainerOptions()
@@ -1495,7 +1538,7 @@ func (b *Build) Run(globalConfig *Config, trace JobTrace) (err error) {
 	b.logger = b.getNewLogger(trace, b.Log(), false)
 	defer b.logger.Close()
 
-	ctx, cancel := context.WithTimeout(context.Background(), b.GetBuildTimeout())
+	ctx, cancel := context.WithTimeout(ctx, b.GetBuildTimeout())
 	defer cancel()
 
 	b.configureTrace(trace, cancel)
@@ -1546,8 +1589,9 @@ func (b *Build) Run(globalConfig *Config, trace JobTrace) (err error) {
 			// environment they expected to resume from.
 			err = &BuildError{Inner: suspErr, FailureReason: RunnerSystemFailure}
 		}
-		// TODO: persist envKey as an artifact.
-		_ = envKey
+		if envKey != "" {
+			trace.SetEnvironmentKey(envKey)
+		}
 	}
 	executor.Finish(err)
 
@@ -1638,6 +1682,38 @@ func (b *Build) resolveSecrets(trace JobTrace) error {
 	b.Secrets.ExpandVariables(b.GetAllVariables())
 
 	return b.attemptResolveSecrets(trace, b.GetSecretsRetrievalAttempts())
+}
+
+// wrapSecretResolvingError converts a classified secret-resolution failure
+// into a BuildError with a failure reason matching the cause of the failure.
+// Historically all secret-resolution failures were reported as
+// RunnerSystemFailure (the default for untagged errors), even when the
+// failure was caused by the job's configuration — for example a secrets
+// provider denying access to the requested path. Resolvers can classify
+// their failures with the semantic error types from helpers/secrets:
+//
+//   - secrets.ResolvingConfigurationError → ConfigurationError
+//   - secrets.ResolvingExternalDependencyError → RunnerExternalDependencyFailure
+//
+// Unclassified failures keep the previous classification and are reported
+// as RunnerSystemFailure.
+func wrapSecretResolvingError(err error) error {
+	var buildErr *BuildError
+	if errors.As(err, &buildErr) {
+		return err
+	}
+
+	var configurationErr *secrets.ResolvingConfigurationError
+	if errors.As(err, &configurationErr) {
+		return &BuildError{FailureReason: ConfigurationError, Inner: err}
+	}
+
+	var externalDependencyErr *secrets.ResolvingExternalDependencyError
+	if errors.As(err, &externalDependencyErr) {
+		return &BuildError{FailureReason: RunnerExternalDependencyFailure, Inner: err}
+	}
+
+	return &BuildError{FailureReason: RunnerSystemFailure, Inner: err}
 }
 
 func (b *Build) GetSecretsRetrievalAttempts() int {

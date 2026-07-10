@@ -7,7 +7,7 @@ variables:
   GOLANGLINT_VERSION: "2.12.1"
   RUNNER_LINTERS_IMAGE: registry.gitlab.com/gitlab-org/ci-cd/runner-tools/runner-linters:${GOLANGLINT_VERSION}-go${GO_VERSION}
   RUNNER_IMAGES_REGISTRY: registry.gitlab.com/gitlab-org/ci-cd/runner-tools/base-images
-  RUNNER_IMAGES_VERSION: "0.0.43"
+  RUNNER_IMAGES_VERSION: "0.0.47"
   RUNNER_IMAGES_WINDOWS_GO_URL: https://gitlab.com/api/v4/projects/gitlab-org%2fci-cd%2frunner-tools%2fbase-images/packages/generic/runner-images/v${RUNNER_IMAGES_VERSION}/golang-windows-amd64.zip
   CI_IMAGE: "${RUNNER_IMAGES_REGISTRY}/ci:${RUNNER_IMAGES_VERSION}"
   DOCS_LINT_IMAGE: registry.gitlab.com/gitlab-org/technical-writing/docs-gitlab-com/lint-markdown:alpine-3.23-vale-3.14.1-markdownlint2-0.22.1-lychee-0.24.2
@@ -17,7 +17,7 @@ variables:
   FF_TIMESTAMPS: "true"
   # Following variables are used in some jobs to install specified software
   RELEASE_INDEX_GEN_VERSION: "latest"
-  DOCKER_VERSION: 27.3.1
+  DOCKER_VERSION: 29.1.4
   LICENSE_MANAGEMENT_SETUP_CMD: echo "Skip setup. Dependency already vendored"
   DOCS_GITLAB_REPO_SUFFIX: "runner"
   # We're overriding rules for the jobs that we want to run.
@@ -60,6 +60,7 @@ default:
     max: 2
     when:
       - runner_system_failure
+      - runner_interrupted
 
 .no_cache:
   cache: {}
@@ -84,33 +85,35 @@ default:
 .go-cache:
   variables:
     GODEBUG: gocachetest=1
-    GOCACHE: $CI_PROJECT_DIR/.gocache-$CI_COMMIT_REF_PROTECTED
+    GOCACHE: $CI_PROJECT_DIR/.gocache
   before_script:
     - mkdir -p "$GOCACHE"
     - ./ci/touch_git
   cache:
-    paths:
-      - $CI_PROJECT_DIR/.gocache-false/
+    # per-branch key with fallback to default branch (main)
+    # allows main cache to warm caches for non-main branches
     key: "${CI_JOB_NAME}-${CI_COMMIT_REF_SLUG}"
+    fallback_keys:
+      - "${CI_JOB_NAME}-${CI_DEFAULT_BRANCH}"
+    paths:
+      - $CI_PROJECT_DIR/.gocache/
 
 .go-cache-windows:
   variables:
     GODEBUG: gocachetest=1
-    GOCACHE: $CI_PROJECT_DIR\.gocache-$CI_COMMIT_REF_PROTECTED
+    GOCACHE: $CI_PROJECT_DIR\.gocache
   before_script:
     - New-Item -Path "$Env:GOCACHE" -Type Directory -Force
     - $env:GOCACHE = (Resolve-Path $env:GOCACHE).Path
     - ./ci/touch_git.ps1
   cache:
-    paths:
-      - $CI_PROJECT_DIR\.gocache-false\
+    # per-branch key with fallback to default branch (main)
+    # allows main cache to warm caches for non-main branches
     key: "${CI_JOB_NAME}-${CI_COMMIT_REF_SLUG}"
-
-.windows-dependency-checksums:
-  variables:
-    GIT_WINDOWS_AMD64_CHECKSUM: "36498716572394918625476ca207df3d5f8b535a669e9aad7a99919d0179848c"
-    GIT_LFS_WINDOWS_AMD64_CHECKSUM: "94435072f6b3a6f9064b277760c8340e432b5ede0db8205d369468b9be52c6b6"
-    PWSH_WINDOWS_AMD64_CHECKSUM: "ED331A04679B83D4C013705282D1F3F8D8300485EB04C081F36E11EAF1148BD0"
+    fallback_keys:
+      - "${CI_JOB_NAME}-${CI_DEFAULT_BRANCH}"
+    paths:
+      - $CI_PROJECT_DIR\.gocache\
 
 .windows1809_variables:
   variables:

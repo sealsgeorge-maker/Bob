@@ -21,8 +21,8 @@ import (
 	"sigs.k8s.io/yaml"
 
 	"github.com/BurntSushi/toml"
-	"github.com/docker/docker/api/types/container"
 	"github.com/docker/go-units"
+	"github.com/moby/moby/api/types/container"
 	"github.com/sirupsen/logrus"
 
 	api "k8s.io/api/core/v1"
@@ -263,6 +263,19 @@ func (p *StringOrArray) UnmarshalTOML(data interface{}) error {
 		return fmt.Errorf("cannot load value of type %s into a StringOrArray", reflect.TypeOf(v).String())
 	}
 
+	return nil
+}
+
+func (p *StringOrArray) UnmarshalFlag(value string) error {
+	if value == "" {
+		*p = StringOrArray{}
+		return nil
+	}
+	result := StringOrArray{}
+	for _, item := range strings.Split(value, ",") {
+		result = append(result, strings.TrimSpace(item))
+	}
+	*p = result
 	return nil
 }
 
@@ -1434,6 +1447,7 @@ type RunnerSettings struct {
 	PostBuildScript string `toml:"post_build_script,omitempty" json:"post_build_script" long:"post-build-script" env:"RUNNER_POST_BUILD_SCRIPT" description:"Runner-specific command script executed just after build executes"`
 
 	PrepareTimeout     *time.Duration `toml:"prepare_timeout,omitempty" json:"prepare_timeout,omitempty" long:"prepare-timeout" env:"RUNNER_PREPARE_TIMEOUT" description:"Timeout for the prepare stage of a job. Accepts duration strings like \"30s\" and \"1h30m\". If unset, zero, or greater than the job timeout, defaults to the job timeout."`
+	GetSourcesTimeout  *time.Duration `toml:"get_sources_timeout,omitempty" json:"get_sources_timeout,omitempty" long:"get-sources-timeout" env:"RUNNER_GET_SOURCES_TIMEOUT" description:"Timeout for the get_sources stage of a job. Accepts duration strings like \"30s\" and \"1h30m\". If unset, zero, or greater than the job timeout, defaults to the job timeout."`
 	DebugTraceDisabled bool           `toml:"debug_trace_disabled,omitempty" json:"debug_trace_disabled" long:"debug-trace-disabled" env:"RUNNER_DEBUG_TRACE_DISABLED" description:"When set to true Runner will disable the possibility of using the CI_DEBUG_TRACE feature"`
 
 	SafeDirectoryCheckout *bool `toml:"safe_directory_checkout,omitempty" json:"safe_directory_checkout,omitempty" long:"safe-directory-checkout" env:"RUNNER_SAFE_DIRECTORY_CHECKOUT" description:"When set to true, Git global configuration will get a safe.directory directive pointing the job's working directory'"`
@@ -1491,12 +1505,67 @@ type RunnerConfig struct {
 	UnhealthyInterval              *time.Duration `toml:"unhealthy_interval,omitzero" json:",omitempty" long:"unhealthy-interval" ENV:"RUNNER_UNHEALTHY_INTERVAL" description:"Duration that the runner worker is turned off after it exceeds the unhealthy requests limit. Supports syntax like '3600s' and '1h30min'."`
 	JobStatusFinalUpdateRetryLimit int            `toml:"job_status_final_update_retry_limit,omitzero" json:"job_status_final_update_retry_limit,omitzero" long:"job-status-final-update-retry-limit" env:"RUNNER_job_status_final_update_retry_limit" description:"The maximum number of times GitLab Runner can retry to push the final job status to the GitLab instance."`
 
+	Experimental *RunnerExperimental `toml:"experimental,omitempty" json:"experimental,omitempty" description:"Experimental per-runner features. These settings carry no compatibility guarantee and may change or be removed in any release."`
+
 	SystemID       string    `toml:"-" json:",omitempty"`
 	ConfigLoadedAt time.Time `toml:"-" json:",omitempty"`
 	ConfigDir      string    `toml:"-" json:",omitempty"`
 
 	RunnerCredentials
 	RunnerSettings
+}
+
+// RunnerExperimental holds per-runner features that carry no compatibility
+// guarantee: they may change or be removed in any release. Features graduate
+// out of this section once they stabilize.
+type RunnerExperimental struct {
+	BootVerify *BootVerify `toml:"boot_verify,omitempty" json:"boot_verify,omitempty" description:"(Experimental) Startup canary configuration. When enabled, the runner runs a synthetic job at process startup and gates /health/ready on it. The docker and kubernetes executors use the runner's default image, which must be configured."`
+}
+
+// GetBootVerify returns the runner's boot-verify configuration, or nil when
+// the experimental section or the boot_verify subsection is absent. The
+// BootVerify accessors are nil-safe, so the result can be used directly.
+func (c *RunnerConfig) GetBootVerify() *BootVerify {
+	if c.Experimental == nil {
+		return nil
+	}
+	return c.Experimental.BootVerify
+}
+
+const (
+	defaultBootVerifyTimeout           = 5 * time.Minute
+	defaultBootVerifyAcquireMinBackoff = time.Second
+	defaultBootVerifyAcquireMaxBackoff = 10 * time.Second
+)
+
+// BootVerify configures the startup canary. With enabled set, the runner runs
+// one synthetic job before reporting /health/ready and exits non-zero on failure.
+type BootVerify struct {
+	Enabled           bool          `toml:"enabled,omitempty" json:"enabled,omitempty" description:"(Experimental) Run the startup canary for this runner."`
+	Timeout           time.Duration `toml:"timeout,omitempty" json:"timeout,omitempty" description:"(Experimental) Deadline for the canary. Supports values like '5m' or '90s'. Default: 5m."`
+	AcquireMinBackoff time.Duration `toml:"acquire_min_backoff,omitempty" json:"acquire_min_backoff,omitempty" description:"(Experimental) Minimum backoff between acquire retries. Default: 1s."`
+	AcquireMaxBackoff time.Duration `toml:"acquire_max_backoff,omitempty" json:"acquire_max_backoff,omitempty" description:"(Experimental) Maximum backoff between acquire retries. Default: 10s."`
+}
+
+func (b *BootVerify) GetTimeout() time.Duration {
+	if b == nil || b.Timeout <= 0 {
+		return defaultBootVerifyTimeout
+	}
+	return b.Timeout
+}
+
+func (b *BootVerify) GetAcquireMinBackoff() time.Duration {
+	if b == nil || b.AcquireMinBackoff <= 0 {
+		return defaultBootVerifyAcquireMinBackoff
+	}
+	return b.AcquireMinBackoff
+}
+
+func (b *BootVerify) GetAcquireMaxBackoff() time.Duration {
+	if b == nil || b.AcquireMaxBackoff <= 0 {
+		return defaultBootVerifyAcquireMaxBackoff
+	}
+	return b.AcquireMaxBackoff
 }
 
 type SessionServer struct {
@@ -1541,11 +1610,61 @@ type Experimental struct {
 }
 
 type UsageLogger struct {
-	Enabled        bool              `toml:"enabled" json:"enabled"`
+	Enabled   bool            `toml:"enabled" json:"enabled"`
+	Writers   []string        `toml:"writers,omitempty" json:"writers,omitempty"` // logrotate, snowplow_billing
+	Logrotate LogrotateConfig `toml:"logrotate,omitempty" json:"logrotate,omitempty"`
+	Snowplow  SnowplowConfig  `toml:"snowplow_billing,omitempty" json:"snowplow_billing,omitempty"`
+
+	// Deprecated: Use Logrotate.LogDir instead
+	LogDir string `toml:"log_dir,omitempty" json:"log_dir,omitempty"`
+	// Deprecated: Use Logrotate.MaxBackupFiles instead
+	MaxBackupFiles *int64 `toml:"max_backup_files,omitempty" json:"max_backup_files,omitempty"`
+	// Deprecated: Use Logrotate.MaxRotationAge instead
+	MaxRotationAge *time.Duration `toml:"max_rotation_age,omitempty" json:"max_rotation_age,omitempty"`
+	// Deprecated: Use Logrotate.Labels instead
+	Labels map[string]string `toml:"labels,omitempty" json:"labels,omitempty"`
+}
+
+// GetWriters returns the list of configured writers.
+// Defaults to ["logrotate"] when none are specified.
+func (ul UsageLogger) GetWriters() []string {
+	if len(ul.Writers) > 0 {
+		return ul.Writers
+	}
+	return []string{"logrotate"}
+}
+
+type LogrotateConfig struct {
 	LogDir         string            `toml:"log_dir,omitempty" json:"log_dir,omitempty"`
 	MaxBackupFiles *int64            `toml:"max_backup_files,omitempty" json:"max_backup_files,omitempty"`
 	MaxRotationAge *time.Duration    `toml:"max_rotation_age,omitempty" json:"max_rotation_age,omitempty"`
 	Labels         map[string]string `toml:"labels,omitempty" json:"labels,omitempty"`
+}
+
+type SnowplowConfig struct {
+	CollectorURI   string            `toml:"collector_uri,omitempty" json:"collector_uri,omitempty"`
+	AppID          string            `toml:"app_id,omitempty" json:"app_id,omitempty"`
+	Category       string            `toml:"category,omitempty" json:"category,omitempty"`
+	Realm          string            `toml:"realm,omitempty" json:"realm,omitempty"`                     // SaaS, Dedicated, or SM
+	DeploymentType string            `toml:"deployment_type,omitempty" json:"deployment_type,omitempty"` // dedicated, .com, or self-managed
+	Metadata       map[string]string `toml:"metadata,omitempty" json:"metadata,omitempty"`
+	EnableOIDC     bool              `toml:"enable_oidc,omitempty" json:"enable_oidc,omitempty"`
+
+	BatchDeliveryDurationBuckets []float64 `toml:"batch_delivery_duration_buckets,omitempty" json:"batch_delivery_duration_buckets,omitempty"`
+
+	// SkipOIDCIfUnsupportedCloud allows the emitter to run even when not
+	// on a supported cloud provider (AWS/GCP). The OIDC token source will
+	// silently skip auth header injection instead of failing.
+	SkipOIDCIfUnsupportedCloud *bool `toml:"skip_oidc_if_unsupported_cloud,omitempty" json:"skip_oidc_if_unsupported_cloud,omitempty"`
+
+	// SkipRunnerSystemFailure controls whether jobs that failed due to a
+	// runner system failure are emitted to the billing platform.
+	//
+	// Defaults to true: runner_system_failure jobs are not billable, so the
+	// runner filters them out before sending. Once the billing platform
+	// implements equivalent filtering this can be set to false to forward
+	// every job and let the consumer decide.
+	SkipRunnerSystemFailure *bool `toml:"skip_runner_system_failure,omitempty" json:"skip_runner_system_failure,omitempty"`
 }
 
 type ConfigSaver interface {
@@ -2241,6 +2360,12 @@ func (c *RunnerCredentials) ShortDescription() string {
 	return helpers.ShortenToken(c.Token)
 }
 
+// HasToken reports whether the runner has a usable token, i.e. one that is not
+// empty or whitespace-only.
+func (c *RunnerCredentials) HasToken() bool {
+	return strings.TrimSpace(c.Token) != ""
+}
+
 func (c *RunnerCredentials) UniqueID() string {
 	// Shorten the token to ensure that it won't be exposed in logged messages.
 	token := helpers.ShortenToken(c.Token)
@@ -2472,6 +2597,14 @@ func (c *Config) LoadConfig(configFile string) error {
 
 	if _, err = toml.DecodeFile(configFile, c); err != nil {
 		return fmt.Errorf("decoding configuration file: %w", err)
+	}
+
+	// Fall back to the SENTRY_DSN environment variable when sentry_dsn is not
+	// set in the config file. The config file value takes precedence.
+	if c.SentryDSN == nil {
+		if dsn, ok := os.LookupEnv("SENTRY_DSN"); ok {
+			c.SentryDSN = &dsn
+		}
 	}
 
 	for _, r := range c.Runners {

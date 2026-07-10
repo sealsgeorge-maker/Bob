@@ -70,8 +70,6 @@ go:lint:
     - !reference [.go-cache, before_script]
     # Ensure the goargs linter plugin is available at .tmp/bin/goargs.so to suit .golangci.yml
     - mkdir -p .tmp/bin && ln -s /usr/lib/goargs.so .tmp/bin/goargs.so
-    # Copy the Docker image's golangci-lint to the location expected by `make lint` so that it is not built
-    - cp $(which golangci-lint) .tmp/bin/golangci-lint
   script:
     - make --silent lint
   timeout: 20 minutes
@@ -126,7 +124,7 @@ dockerfile:lint:
     when: always
     expire_in: 7d
 
-mage tests:
+build script tests:
   extends:
     - .rules:merge_request_pipelines:no_docs
     - .kubernetes runner
@@ -135,6 +133,7 @@ mage tests:
     - "prepare done"
   script:
     - make mage-test
+    - make pusher-test
 
 # Perform documentation linting and link checking on Markdown files
 docs:lint markdown:

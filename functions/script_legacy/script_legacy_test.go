@@ -36,7 +36,7 @@ run:
         - echo "Second command"
 `
 		res, logs, err := testutil.StepRunner(t).
-			RegisterStepFunc("script_legacy", script_legacy.Spec(), script_legacy.Run).
+			RegisterBuiltin("script_legacy", script_legacy.New()).
 			Run(stepYml)
 		require.NoError(t, err)
 		assert.Equal(t, proto.StepResult_success, res.Status)
@@ -58,7 +58,7 @@ run:
         - 'echo "Project: $PROJECT_NAME"'
 `
 		res, logs, err := testutil.StepRunner(t).
-			RegisterStepFunc("script_legacy", script_legacy.Spec(), script_legacy.Run).
+			RegisterBuiltin("script_legacy", script_legacy.New()).
 			WithEnvKeyVal("CUSTOM_VAR", "test_value").
 			WithEnvKeyVal("PROJECT_NAME", "my-project").
 			Run(stepYml)
@@ -83,7 +83,7 @@ run:
         - pwd
 `
 		res, logs, err := testutil.StepRunner(t).
-			RegisterStepFunc("script_legacy", script_legacy.Spec(), script_legacy.Run).
+			RegisterBuiltin("script_legacy", script_legacy.New()).
 			Run(stepYml)
 		require.NoError(t, err)
 		assert.Equal(t, proto.StepResult_success, res.Status)
@@ -104,7 +104,7 @@ run:
         - echo "test command"
 `
 		res, logs, err := testutil.StepRunner(t).
-			RegisterStepFunc("script_legacy", script_legacy.Spec(), script_legacy.Run).
+			RegisterBuiltin("script_legacy", script_legacy.New()).
 			Run(stepYml)
 		require.NoError(t, err)
 		assert.Equal(t, proto.StepResult_success, res.Status)
@@ -126,7 +126,7 @@ run:
       debug_trace: true
 `
 		res, logs, err := testutil.StepRunner(t).
-			RegisterStepFunc("script_legacy", script_legacy.Spec(), script_legacy.Run).
+			RegisterBuiltin("script_legacy", script_legacy.New()).
 			Run(stepYml)
 		require.NoError(t, err)
 		assert.Equal(t, proto.StepResult_success, res.Status)
@@ -149,13 +149,41 @@ run:
         - echo "after error"
 `
 		res, logs, err := testutil.StepRunner(t).
-			RegisterStepFunc("script_legacy", script_legacy.Spec(), script_legacy.Run).
+			RegisterBuiltin("script_legacy", script_legacy.New()).
 			Run(stepYml)
 		require.Error(t, err)
 		assert.Equal(t, proto.StepResult_failure, res.Status)
 		require.Contains(t, logs, "before error")
 		// Should NOT reach "after error" because errexit is enabled
 		require.NotContains(t, logs, "after error")
+	})
+
+	t.Run("backgrounded child holding the pipe past WaitDelay does not fail a clean exit", func(t *testing.T) {
+		// A backgrounded process inherits the step's stdout pipe and
+		// outlives the foreground script, so the copy goroutines never see
+		// EOF and gracefulexitcmd's WaitDelay fires, returning
+		// exec.ErrWaitDelay. The foreground script exited 0, so the step
+		// must still succeed. This blocks for the full gracefulExitDelay
+		// (~5s) by design.
+		stepYml := `
+spec:
+---
+run:
+  - name: test_bg_pipe_holder
+    step: builtin://script_legacy
+    inputs:
+      script:
+        - echo "foreground start"
+        - sleep 30 &
+        - echo "foreground done"
+`
+		res, logs, err := testutil.StepRunner(t).
+			RegisterBuiltin("script_legacy", script_legacy.New()).
+			Run(stepYml)
+		require.NoError(t, err)
+		assert.Equal(t, proto.StepResult_success, res.Status)
+		require.Contains(t, logs, "foreground start")
+		require.Contains(t, logs, "foreground done")
 	})
 
 	t.Run("empty script array fails", func(t *testing.T) {
@@ -169,7 +197,7 @@ run:
       script: []
 `
 		res, _, err := testutil.StepRunner(t).
-			RegisterStepFunc("script_legacy", script_legacy.Spec(), script_legacy.Run).
+			RegisterBuiltin("script_legacy", script_legacy.New()).
 			Run(stepYml)
 		require.Error(t, err)
 		assert.Equal(t, proto.StepResult_failure, res.Status)
@@ -192,7 +220,7 @@ run:
         - echo "done"
 `
 		res, logs, err := testutil.StepRunner(t).
-			RegisterStepFunc("script_legacy", script_legacy.Spec(), script_legacy.Run).
+			RegisterBuiltin("script_legacy", script_legacy.New()).
 			WithEnvKeyVal("USER", "testuser").
 			Run(stepYml)
 		require.NoError(t, err)
@@ -213,7 +241,7 @@ run:
         - echo "${{ env.BASE_MSG }} from expressions"
 `
 		res, logs, err := testutil.StepRunner(t).
-			RegisterStepFunc("script_legacy", script_legacy.Spec(), script_legacy.Run).
+			RegisterBuiltin("script_legacy", script_legacy.New()).
 			WithEnvKeyVal("BASE_MSG", "Hello").
 			Run(stepYml)
 		require.NoError(t, err)
@@ -238,7 +266,7 @@ run:
         - echo "Second step"
 `
 		res, logs, err := testutil.StepRunner(t).
-			RegisterStepFunc("script_legacy", script_legacy.Spec(), script_legacy.Run).
+			RegisterBuiltin("script_legacy", script_legacy.New()).
 			Run(stepYml)
 		require.NoError(t, err)
 		assert.Equal(t, proto.StepResult_success, res.Status)
@@ -262,7 +290,7 @@ run:
         - 'echo "Spaces: $VAR_WITH_SPACES"'
 `
 		res, logs, err := testutil.StepRunner(t).
-			RegisterStepFunc("script_legacy", script_legacy.Spec(), script_legacy.Run).
+			RegisterBuiltin("script_legacy", script_legacy.New()).
 			WithEnvKeyVal("VAR_WITH_QUOTES", `value with "quotes"`).
 			WithEnvKeyVal("VAR_WITH_SPACES", "hello world").
 			Run(stepYml)
@@ -286,7 +314,7 @@ run:
         - echo "after"
 `
 		res, logs, err := testutil.StepRunner(t).
-			RegisterStepFunc("script_legacy", script_legacy.Spec(), script_legacy.Run).
+			RegisterBuiltin("script_legacy", script_legacy.New()).
 			Run(stepYml)
 		require.NoError(t, err)
 		assert.Equal(t, proto.StepResult_success, res.Status)
@@ -311,7 +339,7 @@ run:
       check_for_errors: true
 `
 		res, logs, err := testutil.StepRunner(t).
-			RegisterStepFunc("script_legacy", script_legacy.Spec(), script_legacy.Run).
+			RegisterBuiltin("script_legacy", script_legacy.New()).
 			Run(stepYml)
 		require.Error(t, err)
 		assert.Equal(t, proto.StepResult_failure, res.Status)
@@ -334,7 +362,7 @@ run:
       check_for_errors: true
 `
 		res, logs, err := testutil.StepRunner(t).
-			RegisterStepFunc("script_legacy", script_legacy.Spec(), script_legacy.Run).
+			RegisterBuiltin("script_legacy", script_legacy.New()).
 			Run(stepYml)
 		require.NoError(t, err)
 		assert.Equal(t, proto.StepResult_success, res.Status)
@@ -355,7 +383,7 @@ run:
         - echo "test command"
 `
 		res, logs, err := testutil.StepRunner(t).
-			RegisterStepFunc("script_legacy", script_legacy.Spec(), script_legacy.Run).
+			RegisterBuiltin("script_legacy", script_legacy.New()).
 			Run(stepYml)
 		require.NoError(t, err)
 		assert.Equal(t, proto.StepResult_success, res.Status)
@@ -376,7 +404,7 @@ run:
       posix_escape: true
 `
 		res, logs, err := testutil.StepRunner(t).
-			RegisterStepFunc("script_legacy", script_legacy.Spec(), script_legacy.Run).
+			RegisterBuiltin("script_legacy", script_legacy.New()).
 			Run(stepYml)
 		require.NoError(t, err)
 		assert.Equal(t, proto.StepResult_success, res.Status)
@@ -399,7 +427,7 @@ run:
       posix_escape: true
 `
 		res, logs, err := testutil.StepRunner(t).
-			RegisterStepFunc("script_legacy", script_legacy.Spec(), script_legacy.Run).
+			RegisterBuiltin("script_legacy", script_legacy.New()).
 			Run(stepYml)
 		require.NoError(t, err)
 		assert.Equal(t, proto.StepResult_success, res.Status)
@@ -421,7 +449,7 @@ run:
           echo "line 2"
 `
 		res, logs, err := testutil.StepRunner(t).
-			RegisterStepFunc("script_legacy", script_legacy.Spec(), script_legacy.Run).
+			RegisterBuiltin("script_legacy", script_legacy.New()).
 			Run(stepYml)
 		require.NoError(t, err)
 		assert.Equal(t, proto.StepResult_success, res.Status)
@@ -449,7 +477,7 @@ run:
       trace_sections: true
 `
 		res, logs, err := testutil.StepRunner(t).
-			RegisterStepFunc("script_legacy", script_legacy.Spec(), script_legacy.Run).
+			RegisterBuiltin("script_legacy", script_legacy.New()).
 			Run(stepYml)
 		require.NoError(t, err)
 		assert.Equal(t, proto.StepResult_success, res.Status)
@@ -480,7 +508,7 @@ run:
       trace_sections: true
 `
 		res, logs, err := testutil.StepRunner(t).
-			RegisterStepFunc("script_legacy", script_legacy.Spec(), script_legacy.Run).
+			RegisterBuiltin("script_legacy", script_legacy.New()).
 			Run(stepYml)
 		require.NoError(t, err)
 		assert.Equal(t, proto.StepResult_success, res.Status)
@@ -510,7 +538,7 @@ run:
       check_for_errors: true
 `
 		res, logs, err := testutil.StepRunner(t).
-			RegisterStepFunc("script_legacy", script_legacy.Spec(), script_legacy.Run).
+			RegisterBuiltin("script_legacy", script_legacy.New()).
 			Run(stepYml)
 		require.NoError(t, err)
 		assert.Equal(t, proto.StepResult_success, res.Status)
@@ -537,7 +565,7 @@ run:
       trace_sections: true
 `
 		res, logs, err := testutil.StepRunner(t).
-			RegisterStepFunc("script_legacy", script_legacy.Spec(), script_legacy.Run).
+			RegisterBuiltin("script_legacy", script_legacy.New()).
 			Run(stepYml)
 		require.NoError(t, err)
 		assert.Equal(t, proto.StepResult_success, res.Status)
@@ -562,7 +590,7 @@ run:
       posix_escape: true
 `
 		res, logs, err := testutil.StepRunner(t).
-			RegisterStepFunc("script_legacy", script_legacy.Spec(), script_legacy.Run).
+			RegisterBuiltin("script_legacy", script_legacy.New()).
 			Run(stepYml)
 		require.NoError(t, err)
 		assert.Equal(t, proto.StepResult_success, res.Status)
@@ -593,7 +621,7 @@ run:
       trace_sections: true
 `
 		res, logs, err := testutil.StepRunner(t).
-			RegisterStepFunc("script_legacy", script_legacy.Spec(), script_legacy.Run).
+			RegisterBuiltin("script_legacy", script_legacy.New()).
 			Run(stepYml)
 		require.NoError(t, err)
 		assert.Equal(t, proto.StepResult_success, res.Status)
@@ -623,7 +651,7 @@ run:
         - 'echo "path: $GITLAB_ENV"'
 `
 		res, logs, err := testutil.StepRunner(t).
-			RegisterStepFunc("script_legacy", script_legacy.Spec(), script_legacy.Run).
+			RegisterBuiltin("script_legacy", script_legacy.New()).
 			WithJobKeyVal("RUNNER_TEMP_PROJECT_DIR", tmpDir).
 			Run(stepYml)
 		require.NoError(t, err)
@@ -654,7 +682,7 @@ run:
         - 'echo "hellovalue=$hello"'
 `
 		res, logs, err := testutil.StepRunner(t).
-			RegisterStepFunc("script_legacy", script_legacy.Spec(), script_legacy.Run).
+			RegisterBuiltin("script_legacy", script_legacy.New()).
 			WithJobKeyVal("RUNNER_TEMP_PROJECT_DIR", tmpDir).
 			Run(stepYml)
 		require.NoError(t, err)
@@ -674,7 +702,7 @@ run:
         - 'echo "GITLAB_ENV: $GITLAB_ENV"'
 `
 		res, logs, err := testutil.StepRunner(t).
-			RegisterStepFunc("script_legacy", script_legacy.Spec(), script_legacy.Run).
+			RegisterBuiltin("script_legacy", script_legacy.New()).
 			Run(stepYml)
 		require.NoError(t, err)
 		assert.Equal(t, proto.StepResult_success, res.Status)
@@ -698,7 +726,7 @@ run:
       trace_sections: true
 `
 		res, logs, err := testutil.StepRunner(t).
-			RegisterStepFunc("script_legacy", script_legacy.Spec(), script_legacy.Run).
+			RegisterBuiltin("script_legacy", script_legacy.New()).
 			Run(stepYml)
 		require.Error(t, err)
 		assert.Equal(t, proto.StepResult_failure, res.Status)
