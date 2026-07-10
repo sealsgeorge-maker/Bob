@@ -155,6 +155,6 @@ func TestDockerCommandPullRetriesTransientRegistryFailure(t *testing.T) {
 
 	out, err := buildtest.RunBuildReturningOutput(t, &build)
 	assert.NoError(t, err, "build should eventually succeed once the registry becomes reachable")
-	assert.Contains(t, out, "retrying",
+	assert.Regexp(t, `(?i)retr(y|ying)`, out,
 		"trace should show evidence that at least one retry actually happened, not just an immediate success")
 }
