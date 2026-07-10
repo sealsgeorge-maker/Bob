@@ -245,7 +245,7 @@ func (s *executor) isSuspendableJob() bool {
 		return false
 	}
 	opts := s.Build.Job.SuspendOptions
-	return opts.SuspendOnSuccess || opts.SuspendOnFailure || opts.EnvironmentKey != ""
+	return opts.SuspendOnSuccess || opts.SuspendOnFailure || opts.RuntimeEnvironmentKey != ""
 }
 
 func (s *executor) parseSuspendPVCSize() (resource.Quantity, error) {
@@ -446,7 +446,7 @@ func (s *executor) Suspend(_ context.Context) (url.Values, error) {
 }
 
 // Resume restores workload state from fields produced by a prior Suspend() call.
-// SECURITY: callers must validate RunnerID and SystemID from the full EnvironmentKey
+// SECURITY: callers must validate RunnerID and SystemID from the full RuntimeEnvironmentKey
 // before calling this method. Resume() only validates executor-specific fields
 // (namespace, PVC name). Identity validation is the caller's responsibility.
 func (s *executor) Resume(ctx context.Context, fields url.Values) error {
@@ -484,16 +484,16 @@ func (s *executor) Resume(ctx context.Context, fields url.Values) error {
 	return nil
 }
 
-// prepareResume is called from Prepare() when the build carries an EnvironmentKey.
+// prepareResume is called from Prepare() when the build carries an RuntimeEnvironmentKey.
 // It parses the key, validates runner and system identity, and delegates state
 // restoration to Resume(). It is a no-op for first-run jobs.
 func (s *executor) prepareResume(options common.ExecutorPrepareOptions) error {
-	raw := options.Build.EnvironmentKey()
+	raw := options.Build.RuntimeEnvironmentKey()
 	if raw == "" {
 		return nil
 	}
 
-	envKey, err := common.ParseEnvironmentKey(raw)
+	envKey, err := common.ParseRuntimeEnvironmentKey(raw)
 	if err != nil {
 		return fmt.Errorf("prepareResume: parse environment key: %w", err)
 	}

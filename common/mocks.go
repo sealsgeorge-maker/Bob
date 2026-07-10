@@ -2105,24 +2105,24 @@ func (_c *MockJobTrace_SetDebugModeEnabled_Call) RunAndReturn(run func(isEnabled
 	return _c
 }
 
-// SetEnvironmentKey provides a mock function for the type MockJobTrace
-func (_mock *MockJobTrace) SetEnvironmentKey(key string) {
+// SetRuntimeEnvironmentKey provides a mock function for the type MockJobTrace
+func (_mock *MockJobTrace) SetRuntimeEnvironmentKey(key string) {
 	_mock.Called(key)
 	return
 }
 
-// MockJobTrace_SetEnvironmentKey_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'SetEnvironmentKey'
-type MockJobTrace_SetEnvironmentKey_Call struct {
+// MockJobTrace_SetRuntimeEnvironmentKey_Call is a *mock.Call that shadows Run/Return methods with type explicit version for method 'SetRuntimeEnvironmentKey'
+type MockJobTrace_SetRuntimeEnvironmentKey_Call struct {
 	*mock.Call
 }
 
-// SetEnvironmentKey is a helper method to define mock.On call
+// SetRuntimeEnvironmentKey is a helper method to define mock.On call
 //   - key string
-func (_e *MockJobTrace_Expecter) SetEnvironmentKey(key interface{}) *MockJobTrace_SetEnvironmentKey_Call {
-	return &MockJobTrace_SetEnvironmentKey_Call{Call: _e.mock.On("SetEnvironmentKey", key)}
+func (_e *MockJobTrace_Expecter) SetRuntimeEnvironmentKey(key interface{}) *MockJobTrace_SetRuntimeEnvironmentKey_Call {
+	return &MockJobTrace_SetRuntimeEnvironmentKey_Call{Call: _e.mock.On("SetRuntimeEnvironmentKey", key)}
 }
 
-func (_c *MockJobTrace_SetEnvironmentKey_Call) Run(run func(key string)) *MockJobTrace_SetEnvironmentKey_Call {
+func (_c *MockJobTrace_SetRuntimeEnvironmentKey_Call) Run(run func(key string)) *MockJobTrace_SetRuntimeEnvironmentKey_Call {
 	_c.Call.Run(func(args mock.Arguments) {
 		var arg0 string
 		if args[0] != nil {
@@ -2135,12 +2135,12 @@ func (_c *MockJobTrace_SetEnvironmentKey_Call) Run(run func(key string)) *MockJo
 	return _c
 }
 
-func (_c *MockJobTrace_SetEnvironmentKey_Call) Return() *MockJobTrace_SetEnvironmentKey_Call {
+func (_c *MockJobTrace_SetRuntimeEnvironmentKey_Call) Return() *MockJobTrace_SetRuntimeEnvironmentKey_Call {
 	_c.Call.Return()
 	return _c
 }
 
-func (_c *MockJobTrace_SetEnvironmentKey_Call) RunAndReturn(run func(key string)) *MockJobTrace_SetEnvironmentKey_Call {
+func (_c *MockJobTrace_SetRuntimeEnvironmentKey_Call) RunAndReturn(run func(key string)) *MockJobTrace_SetRuntimeEnvironmentKey_Call {
 	_c.Run(run)
 	return _c
 }

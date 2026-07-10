@@ -31,7 +31,7 @@ func TestIsSuspendableJob(t *testing.T) {
 	}{
 		{name: "SuspendOnSuccess", suspendOptions: spec.SuspendOptions{SuspendOnSuccess: true}, ffEnabled: true, want: true},
 		{name: "SuspendOnFailure", suspendOptions: spec.SuspendOptions{SuspendOnFailure: true}, ffEnabled: true, want: true},
-		{name: "resume job (EnvironmentKey set)", suspendOptions: spec.SuspendOptions{EnvironmentKey: "some-key"}, ffEnabled: true, want: true},
+		{name: "resume job (RuntimeEnvironmentKey set)", suspendOptions: spec.SuspendOptions{RuntimeEnvironmentKey: "some-key"}, ffEnabled: true, want: true},
 		{name: "normal job", suspendOptions: spec.SuspendOptions{}, ffEnabled: true, want: false},
 		{name: "FF disabled", suspendOptions: spec.SuspendOptions{SuspendOnSuccess: true}, ffEnabled: false, want: false},
 	}
@@ -323,7 +323,7 @@ func TestPrepareResume_Error(t *testing.T) {
 		},
 		{
 			name: "runner ID mismatch",
-			envKey: common.EnvironmentKey{
+			envKey: common.RuntimeEnvironmentKey{
 				RunnerID: 99,
 				SystemID: "my-system",
 				Fields:   url.Values{envKeyPVC: {"rootfs-pvc"}},
@@ -332,7 +332,7 @@ func TestPrepareResume_Error(t *testing.T) {
 		},
 		{
 			name: "system ID mismatch",
-			envKey: common.EnvironmentKey{
+			envKey: common.RuntimeEnvironmentKey{
 				RunnerID: 7,
 				SystemID: "other-system",
 				Fields:   url.Values{envKeyPVC: {"rootfs-pvc"}},
@@ -344,7 +344,7 @@ func TestPrepareResume_Error(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			e := newTestExecutorForResume(t)
-			e.Build.Job.SuspendOptions.EnvironmentKey = tc.envKey
+			e.Build.Job.SuspendOptions.RuntimeEnvironmentKey = tc.envKey
 
 			options := common.ExecutorPrepareOptions{
 				Context: t.Context(),

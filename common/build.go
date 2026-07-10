@@ -279,11 +279,11 @@ func (b *Build) ShouldSuspend() bool {
 	}
 }
 
-func (b *Build) EnvironmentKey() string {
+func (b *Build) RuntimeEnvironmentKey() string {
 	if !b.IsFeatureFlagOn(featureflags.SuspendableEnvironments) {
 		return ""
 	}
-	return b.Job.SuspendOptions.EnvironmentKey
+	return b.Job.SuspendOptions.RuntimeEnvironmentKey
 }
 
 func (b *Build) suspendEnvironment(ctx context.Context, executor Executor) (string, error) {
@@ -297,7 +297,7 @@ func (b *Build) suspendEnvironment(ctx context.Context, executor Executor) (stri
 		b.logger.Warningln("Job environment suspension failed:", err.Error())
 		return "", fmt.Errorf("suspending environment: %w", err)
 	}
-	envKey := EnvironmentKey{
+	envKey := RuntimeEnvironmentKey{
 		RunnerID: b.Runner.ID,
 		SystemID: b.Runner.GetSystemID(),
 		Fields:   fields,
@@ -654,7 +654,7 @@ func wrapStepStageErr(err error) error {
 
 //nolint:gocognit
 func (b *Build) executeStage(ctx context.Context, buildStage BuildStage, executor Executor) error {
-	if b.EnvironmentKey() != "" && buildStage == BuildStageGetSources {
+	if b.RuntimeEnvironmentKey() != "" && buildStage == BuildStageGetSources {
 		b.Log().Infof("Skipping stage %s: resuming suspended environment", buildStage)
 		return nil
 	}
@@ -1590,7 +1590,7 @@ func (b *Build) Run(ctx context.Context, globalConfig *Config, trace JobTrace) (
 			err = &BuildError{Inner: suspErr, FailureReason: RunnerSystemFailure}
 		}
 		if envKey != "" {
-			trace.SetEnvironmentKey(envKey)
+			trace.SetRuntimeEnvironmentKey(envKey)
 		}
 	}
 	executor.Finish(err)
