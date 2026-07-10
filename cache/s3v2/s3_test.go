@@ -84,11 +84,12 @@ func setupTLSMockS3Server(t *testing.T) *cacheconfig.CacheS3Config {
 }
 
 func TestSkipTLSVerify(t *testing.T) {
-	s3Config := setupTLSMockS3Server(t)
+	baseConfig := setupTLSMockS3Server(t)
 
 	t.Run("connection fails without SkipTLSVerify", func(t *testing.T) {
+		s3Config := *baseConfig
 		s3Config.SkipTLSVerify = false
-		_, client, err := newRawS3Client(s3Config)
+		_, client, err := newRawS3Client(&s3Config)
 		require.NoError(t, err)
 
 		_, err = client.ListBuckets(t.Context(), &s3.ListBucketsInput{})
@@ -96,8 +97,9 @@ func TestSkipTLSVerify(t *testing.T) {
 	})
 
 	t.Run("connection succeeds with SkipTLSVerify", func(t *testing.T) {
+		s3Config := *baseConfig
 		s3Config.SkipTLSVerify = true
-		_, client, err := newRawS3Client(s3Config)
+		_, client, err := newRawS3Client(&s3Config)
 		require.NoError(t, err)
 
 		_, err = client.CreateBucket(t.Context(), &s3.CreateBucketInput{
