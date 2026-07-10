@@ -207,7 +207,7 @@ func TestReloadConfig_MissingRunnerIDWarning(t *testing.T) {
 			toml:  `concurrent = 1` + "\n",
 			wantN: 0,
 		},
-		"FF enabled via environment list, id set": {
+		"FF enabled via feature_flags table, id set": {
 			toml: `concurrent = 1
 [[runners]]
   name = "good"
@@ -215,32 +215,10 @@ func TestReloadConfig_MissingRunnerIDWarning(t *testing.T) {
   token = "abc123"
   executor = "kubernetes"
   id = 59
-  environment = ["FF_SUSPENDABLE_ENVIRONMENTS=true"]
+  [runners.feature_flags]
+    FF_SUSPENDABLE_ENVIRONMENTS = true
 `,
 			wantN: 0,
-		},
-		"FF enabled via environment list, id unset": {
-			toml: `concurrent = 1
-[[runners]]
-  name = "bad"
-  url = "https://gitlab.example.com/"
-  token = "abc123"
-  executor = "kubernetes"
-  environment = ["FF_SUSPENDABLE_ENVIRONMENTS=true"]
-`,
-			wantN: 1,
-		},
-		"FF enabled via environment list, id explicitly zero": {
-			toml: `concurrent = 1
-[[runners]]
-  name = "bad"
-  url = "https://gitlab.example.com/"
-  token = "abc123"
-  executor = "kubernetes"
-  id = 0
-  environment = ["FF_SUSPENDABLE_ENVIRONMENTS=true"]
-`,
-			wantN: 1,
 		},
 		"FF enabled via feature_flags table, id unset": {
 			toml: `concurrent = 1
@@ -254,6 +232,19 @@ func TestReloadConfig_MissingRunnerIDWarning(t *testing.T) {
 `,
 			wantN: 1,
 		},
+		"FF enabled via feature_flags table, id explicitly zero": {
+			toml: `concurrent = 1
+[[runners]]
+  name = "bad"
+  url = "https://gitlab.example.com/"
+  token = "abc123"
+  executor = "kubernetes"
+  id = 0
+  [runners.feature_flags]
+    FF_SUSPENDABLE_ENVIRONMENTS = true
+`,
+			wantN: 1,
+		},
 		"FF enabled on shell executor, id unset, still warns": {
 			toml: `concurrent = 1
 [[runners]]
@@ -261,7 +252,8 @@ func TestReloadConfig_MissingRunnerIDWarning(t *testing.T) {
   url = "https://gitlab.example.com/"
   token = "abc123"
   executor = "shell"
-  environment = ["FF_SUSPENDABLE_ENVIRONMENTS=true"]
+  [runners.feature_flags]
+    FF_SUSPENDABLE_ENVIRONMENTS = true
 `,
 			wantN: 1,
 		},
@@ -275,17 +267,6 @@ func TestReloadConfig_MissingRunnerIDWarning(t *testing.T) {
 `,
 			wantN: 0,
 		},
-		"FF explicitly false via environment list, id unset, no warning": {
-			toml: `concurrent = 1
-[[runners]]
-  name = "ff-disabled"
-  url = "https://gitlab.example.com/"
-  token = "abc123"
-  executor = "kubernetes"
-  environment = ["FF_SUSPENDABLE_ENVIRONMENTS=false"]
-`,
-			wantN: 0,
-		},
 		"mixed runners, one FF-enabled without id, one FF-enabled with id": {
 			toml: `concurrent = 1
 [[runners]]
@@ -294,13 +275,15 @@ func TestReloadConfig_MissingRunnerIDWarning(t *testing.T) {
   token = "abc123"
   executor = "kubernetes"
   id = 59
-  environment = ["FF_SUSPENDABLE_ENVIRONMENTS=true"]
+  [runners.feature_flags]
+    FF_SUSPENDABLE_ENVIRONMENTS = true
 [[runners]]
   name = "bad"
   url = "https://gitlab.example.com/"
   token = "abc123"
   executor = "kubernetes"
-  environment = ["FF_SUSPENDABLE_ENVIRONMENTS=true"]
+  [runners.feature_flags]
+    FF_SUSPENDABLE_ENVIRONMENTS = true
 `,
 			wantN: 1,
 		},

@@ -11,7 +11,6 @@ import (
 	"os/signal"
 	"path/filepath"
 	"runtime"
-	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -407,29 +406,6 @@ func (mr *RunCommand) resetOneRunnerToken() bool {
 	return true
 }
 
-// runnerHasSuspendableEnvironmentsEnabled reports whether FF_SUSPENDABLE_ENVIRONMENTS
-// is enabled for runner, checking both ways the flag can be set: the
-// [runners.feature_flags] table (visible immediately via IsFeatureFlagOn) and
-// the environment = [] list (a raw KEY=VALUE string list, parsed here directly
-// since it isn't merged into FeatureFlags until build-time variable resolution).
-func runnerHasSuspendableEnvironmentsEnabled(runner *common.RunnerConfig) bool {
-	if runner.IsFeatureFlagOn(featureflags.SuspendableEnvironments) {
-		return true
-	}
-
-	for _, env := range runner.Environment {
-		key, value, ok := strings.Cut(env, "=")
-		if !ok || key != featureflags.SuspendableEnvironments {
-			continue
-		}
-		if enabled, err := strconv.ParseBool(value); err == nil && enabled {
-			return true
-		}
-	}
-
-	return false
-}
-
 func (mr *RunCommand) reloadConfig() error {
 	if err := mr.configfile.Load(configfile.WithMutateOnLoad(func(cfg *common.Config) error {
 		cfg.User = mr.User
@@ -462,14 +438,8 @@ func (mr *RunCommand) reloadConfig() error {
 				"Check the 'token' field in your config.toml for this runner.")
 		}
 
-		// A zero/unset ID is only ever valid for a config.toml written by hand
-		// before registration completes. Suspend/resume embeds this ID in the
-		// environment key so a resumed job can be routed back to the runner that
-		// suspended it; a zero ID generates a key that later fails to parse on
-		// resume. That failure only surfaces if a suspendable job happens to land
-		// on this runner, so warn here instead, at the earliest point the
-		// misconfiguration is knowable.
-		if runner.ID <= 0 && runnerHasSuspendableEnvironmentsEnabled(runner) {
+		// runner ID is a mandatory field for Suspendable Environments feature
+		if runner.ID <= 0 && runner.IsFeatureFlagOn(featureflags.SuspendableEnvironments) {
 			mr.log().WithFields(logrus.Fields{
 				"runner":      runner.ShortDescription(),
 				"runner_name": runner.Name,
