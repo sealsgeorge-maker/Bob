@@ -395,8 +395,9 @@ under `build_container_security_context` instead of the deprecated
 
 > [!warning]
 > `Unconfined` disables AppArmor confinement for the build container and reduces isolation.
-> Where your security policy requires confinement, use a `Localhost` profile that permits only
-> the operations rootlesskit requires instead:
+
+Where your security policy requires confinement, use a `Localhost` profile that permits only
+the operations rootlesskit requires instead:
 
 ```toml
 [runners.kubernetes.build_container_security_context.app_armor_profile]
