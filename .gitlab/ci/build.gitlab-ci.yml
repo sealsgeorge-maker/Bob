@@ -163,8 +163,8 @@ clone test repo:
     - |
       while [ "$i" -le 3 ]; do
         rm -rf tmp/gitlab-test && git clone https://gitlab.com/gitlab-org/ci-cd/gitlab-runner-pipeline-tests/gitlab-test tmp/gitlab-test && succeed=1 && break
-        echo "retrying"
         i=$((i + 1))
+        [ "$i" -le 3 ] && echo "retrying"
       done
     - '[ "$succeed" -eq 1 ]'
   artifacts:
