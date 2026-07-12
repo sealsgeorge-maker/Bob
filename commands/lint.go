@@ -39,14 +39,19 @@ func (c *LintCommand) Execute(_ *cli.Context) {
 //  1. requiring the file to exist (lint deviates from Config.LoadConfig here,
 //     which treats a missing file as a soft error - inappropriate for a
 //     validator invoked explicitly by the user);
-//  2. running the shared configfile loader, which performs TOML decoding and
-//     jsonschema-based validation identical to what `run` and `register` do;
-//  3. re-decoding metadata only to surface undecoded (unknown / misspelled)
-//     keys. Step 3 duplicates only the metadata extraction because
+//  2. decoding and built-in struct validation via Config.LoadConfig, which
+//     handles TOML syntax errors and structural Validate() checks without the
+//     system-ID side-effect that configfile.Load() carries (configfile.Load()
+//     calls newSystemIDState() and will create a .runner_system_id file next
+//     to the config, which is inappropriate for a read-only validator);
+//  3. jsonschema validation via configfile.Validate(), surfaced as a hard error
+//     (configfile.Load() only logs this as a warning and exits 0);
+//  4. re-decoding metadata only to surface undecoded (unknown / misspelled)
+//     keys. Step 4 duplicates only the metadata extraction because
 //     BurntSushi/toml exposes Undecoded() solely through the return value of
-//     DecodeFile, which the shared loader discards. Extending the shared
-//     loader's signature to expose it would touch a core file used by every
-//     command; keeping the extra pass local to lint is a smaller, safer change.
+//     DecodeFile, which LoadConfig discards. Keeping the extra pass local to
+//     lint is a smaller, safer change than threading metadata through the
+//     shared loader.
 func LintConfigFile(configFile string) error {
 	if _, err := os.Stat(configFile); errors.Is(err, os.ErrNotExist) {
 		return fmt.Errorf("config file not found: %s", configFile)
@@ -54,14 +59,23 @@ func LintConfigFile(configFile string) error {
 		return fmt.Errorf("accessing config file: %w", err)
 	}
 
-	// Primary validation: shared decoder + jsonschema validation.
-	if err := configfile.New(configFile).Load(); err != nil {
+	// Primary validation: TOML decode + built-in struct Validate().
+	// LoadConfig treats a missing file as a soft error; we guard against that
+	// above, so by this point the file is known to exist.
+	cfg := common.NewConfig()
+	if err := cfg.LoadConfig(configFile); err != nil {
 		return fmt.Errorf("decoding config: %w", err)
 	}
 
+	// Jsonschema validation is best-effort in configfile.Load() (it only logs).
+	// For lint we treat any schema violation as a hard error.
+	if err := configfile.Validate(cfg); err != nil {
+		return fmt.Errorf("config schema validation failed: %w", err)
+	}
+
 	// Diagnostic pass: capture undecoded (unknown / misspelled) keys.
-	var cfg common.Config
-	meta, err := toml.DecodeFile(configFile, &cfg)
+	var rawCfg common.Config
+	meta, err := toml.DecodeFile(configFile, &rawCfg)
 	if err != nil {
 		// The loader above already succeeded, so a syntax error here would be
 		// unexpected. Surface it rather than silently swallow.

@@ -56,6 +56,11 @@ func TestLintConfigFile(t *testing.T) {
 			wantErr:     true,
 			errContains: "config file not found",
 		},
+		"invalid shell value": {
+			fixtureFile: "testdata/lint/bad_shell.toml",
+			wantErr:     true,
+			errContains: "config schema validation failed",
+		},
 	}
 
 	for name, tc := range tests {
