@@ -827,6 +827,12 @@ func newDefaultTestManager(t *testing.T, client *docker.MockClient, dockerConfig
 	// that the production code is passing it to the mocks
 	ctx := context.WithValue(t.Context(), new(struct{}), "unique context")
 
+	if client != nil {
+		// Default to a daemon that supports platform-aware image inspection so
+		// platform tests exercise the ImageInspectWithPlatformAndRaw path.
+		client.On("ClientVersion").Return(platformInspectMinAPIVersion).Maybe()
+	}
+
 	return &manager{
 		context: ctx,
 		logger:  newLoggerMock(t),
@@ -846,6 +852,7 @@ func testGetDockerImage(
 ) {
 	t.Run("get:"+imageName, func(t *testing.T) {
 		c := docker.NewMockClient(t)
+		c.On("ClientVersion").Return(platformInspectMinAPIVersion).Maybe()
 
 		m.client = c
 
@@ -866,6 +873,7 @@ func testDeniesDockerImage(
 ) {
 	t.Run("deny:"+imageName, func(t *testing.T) {
 		c := docker.NewMockClient(t)
+		c.On("ClientVersion").Return(platformInspectMinAPIVersion).Maybe()
 
 		m.client = c
 
@@ -1040,6 +1048,81 @@ func TestGetImageUsingPullPolicyAlwaysWithPlatform(t *testing.T) {
 	image, err := m.getImageUsingPullPolicy("ubuntu", dockerOptions, common.PullPolicyAlways)
 	assert.NoError(t, err)
 	assert.NotNil(t, image)
+}
+
+func TestInspectImageDropsPlatformAndWarnsOnOldDaemon(t *testing.T) {
+	c := docker.NewMockClient(t)
+	c.On("ClientVersion").Return("1.47")
+
+	// The platform arg must be dropped: a plain inspect is used instead of the
+	// platform-aware one (which is intentionally left unstubbed so a call fails).
+	c.On("ImageInspectWithRaw", mock.Anything, "ubuntu").
+		Return(image.InspectResponse{Architecture: "arm64"}, nil, nil).
+		Once()
+
+	logger := newMockPullLogger(t)
+	logger.On("Warningln", mock.MatchedBy(func(msg string) bool {
+		return strings.Contains(msg, "does not support platform-aware image") &&
+			strings.Contains(msg, "1.47") &&
+			strings.Contains(msg, "linux/arm64") &&
+			strings.Contains(msg, "ubuntu")
+	})).Once()
+
+	m := &manager{
+		context: t.Context(),
+		logger:  logger,
+		client:  c,
+		config:  ManagerConfig{DockerConfig: &common.DockerConfig{}},
+	}
+
+	img, _, err := m.inspectImage("ubuntu", "linux/arm64")
+	assert.NoError(t, err)
+	assert.Equal(t, "arm64", img.Architecture)
+}
+
+func TestInspectImageUsesPlatformOnNewDaemon(t *testing.T) {
+	c := docker.NewMockClient(t)
+	c.On("ClientVersion").Return(platformInspectMinAPIVersion)
+
+	c.On("ImageInspectWithPlatformAndRaw", mock.Anything, "ubuntu", "linux/arm64").
+		Return(image.InspectResponse{Architecture: "arm64"}, nil, nil).
+		Once()
+
+	// No Warningln expectation: emitting a warning would call an unstubbed
+	// method and fail the test.
+	logger := newMockPullLogger(t)
+
+	m := &manager{
+		context: t.Context(),
+		logger:  logger,
+		client:  c,
+		config:  ManagerConfig{DockerConfig: &common.DockerConfig{}},
+	}
+
+	img, _, err := m.inspectImage("ubuntu", "linux/arm64")
+	assert.NoError(t, err)
+	assert.Equal(t, "arm64", img.Architecture)
+}
+
+func TestInspectImageWithoutPlatformSkipsVersionCheck(t *testing.T) {
+	c := docker.NewMockClient(t)
+
+	// ClientVersion is intentionally left unstubbed: with an empty platform the
+	// version check must be skipped entirely, so it must never be called.
+	c.On("ImageInspectWithPlatformAndRaw", mock.Anything, "ubuntu", "").
+		Return(image.InspectResponse{Architecture: "amd64"}, nil, nil).
+		Once()
+
+	m := &manager{
+		context: t.Context(),
+		logger:  newMockPullLogger(t),
+		client:  c,
+		config:  ManagerConfig{DockerConfig: &common.DockerConfig{}},
+	}
+
+	img, _, err := m.inspectImage("ubuntu", "")
+	assert.NoError(t, err)
+	assert.Equal(t, "amd64", img.Architecture)
 }
 
 func TestGetImageUsingPullPolicyAlwaysWithoutPlatform(t *testing.T) {

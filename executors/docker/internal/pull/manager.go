@@ -9,6 +9,7 @@ import (
 
 	cli "github.com/docker/cli/cli/config/types"
 	"github.com/docker/docker/api/types/image"
+	"github.com/docker/docker/api/types/versions"
 
 	"gitlab.com/gitlab-org/gitlab-runner/common"
 	"gitlab.com/gitlab-org/gitlab-runner/common/spec"
@@ -16,6 +17,10 @@ import (
 	"gitlab.com/gitlab-org/gitlab-runner/helpers/docker/auth"
 	"gitlab.com/gitlab-org/gitlab-runner/helpers/pull_policies"
 )
+
+// platformInspectMinAPIVersion is the Docker daemon API version that first
+// supports the "platform" argument to image inspect.
+const platformInspectMinAPIVersion = "1.49"
 
 type Manager interface {
 	GetDockerImage(imageName string, options spec.ImageDockerOptions, imagePullPolicies []common.DockerPullPolicy,
@@ -167,7 +172,7 @@ func (m *manager) getImageUsingPullPolicy(
 	pullPolicy common.DockerPullPolicy,
 ) (*image.InspectResponse, error) {
 	m.logger.Debugln("Looking for image", imageName, "...")
-	existingImage, _, err := m.client.ImageInspectWithPlatformAndRaw(m.context, imageName, options.Platform)
+	existingImage, _, err := m.inspectImage(imageName, options.Platform)
 
 	// Return early if we already used that image
 	if err == nil && m.wasImageUsed(imageName, &existingImage) {
@@ -262,7 +267,7 @@ func (m *manager) pullDockerImage(imageName string, options spec.ImageDockerOpti
 		return nil, &common.BuildError{Inner: err, FailureReason: common.ClassifyImagePullFailure(err.Error())}
 	}
 
-	image, _, err := m.client.ImageInspectWithPlatformAndRaw(m.context, imageName, options.Platform)
+	image, _, err := m.inspectImage(imageName, options.Platform)
 	if err != nil {
 		if cancelErr := contextCancellationBuildError(m.context); cancelErr != nil {
 			return nil, cancelErr
@@ -273,6 +278,24 @@ func (m *manager) pullDockerImage(imageName string, options spec.ImageDockerOpti
 		}
 	}
 	return &image, nil
+}
+
+// inspectImage inspects imageName, honoring platform when the daemon supports
+// platform-aware inspection (API >= platformInspectMinAPIVersion). On older
+// daemons the platform arg is dropped and a warning is emitted: the image is
+// still pulled for the requested platform, so a plain inspect returns the
+// correct image in the common single-platform case.
+func (m *manager) inspectImage(imageName, platform string) (image.InspectResponse, []byte, error) {
+	if platform != "" && versions.LessThan(m.client.ClientVersion(), platformInspectMinAPIVersion) {
+		m.logger.Warningln(fmt.Sprintf(
+			"Docker daemon API version %s does not support platform-aware image "+
+				"inspection (requires >= %s); ignoring requested platform %q for image %q. "+
+				"The image is still pulled for that platform, but its resolved platform "+
+				"metadata may be inaccurate if multiple platform variants exist locally.",
+			m.client.ClientVersion(), platformInspectMinAPIVersion, platform, imageName))
+		return m.client.ImageInspectWithRaw(m.context, imageName)
+	}
+	return m.client.ImageInspectWithPlatformAndRaw(m.context, imageName, platform)
 }
 
 // contextCancellationBuildError returns a BuildError describing the cancellation
