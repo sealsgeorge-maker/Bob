@@ -2,6 +2,7 @@ package helpers
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -57,6 +58,8 @@ type CacheArchiverCommand struct {
 	client *CacheClient
 	mux    *blob.URLMux
 }
+
+const archiveCompareBufferSize = 32 * 1024
 
 func NewCacheArchiverCommand() cli.Command {
 	return common.NewCommand(
@@ -202,20 +205,19 @@ func (c *CacheArchiverCommand) handleGoCloudURL(file io.Reader) error {
 	return nil
 }
 
-func (c *CacheArchiverCommand) createZipFile(filename string) (int64, error) {
-	err := os.MkdirAll(filepath.Dir(filename), 0o700)
+func (c *CacheArchiverCommand) createTempZipFile(dir string) (string, int64, error) {
+	err := os.MkdirAll(dir, 0o700)
 	if err != nil {
-		return 0, err
+		return "", 0, err
 	}
 
-	f, err := os.CreateTemp(filepath.Dir(filename), "archive_")
+	f, err := os.CreateTemp(dir, "archive_")
 	if err != nil {
-		return 0, err
+		return "", 0, err
 	}
-	defer os.Remove(f.Name())
-	defer f.Close()
+	tempName := f.Name()
 
-	logrus.Debugln("Temporary file:", f.Name())
+	logrus.Debugln("Temporary file:", tempName)
 
 	switch strings.ToLower(c.CompressionFormat) {
 	case string(spec.ArtifactFormatTarZstd):
@@ -226,26 +228,145 @@ func (c *CacheArchiverCommand) createZipFile(filename string) (int64, error) {
 
 	archiver, err := archive.NewArchiver(archive.Format(c.CompressionFormat), f, c.wd, GetCompressionLevel(c.CompressionLevel))
 	if err != nil {
-		return 0, err
+		_ = f.Close()
+		_ = os.Remove(tempName)
+		return "", 0, err
 	}
 
 	// Create archive
 	err = archiver.Archive(context.Background(), c.files)
 	if err != nil {
-		return 0, err
+		_ = f.Close()
+		_ = os.Remove(tempName)
+		return "", 0, err
 	}
 
 	info, err := f.Stat()
 	if err != nil {
-		return 0, err
+		_ = f.Close()
+		_ = os.Remove(tempName)
+		return "", 0, err
 	}
 
 	err = f.Close()
 	if err != nil {
+		_ = os.Remove(tempName)
+		return "", 0, err
+	}
+
+	return tempName, info.Size(), nil
+}
+
+func (c *CacheArchiverCommand) createZipFile(filename string) (int64, error) {
+	tempName, size, err := c.createTempZipFile(filepath.Dir(filename))
+	if err != nil {
 		return 0, err
 	}
 
-	return info.Size(), os.Rename(f.Name(), filename)
+	if err := replaceFile(tempName, filename); err != nil {
+		_ = os.Remove(tempName)
+		return 0, err
+	}
+
+	return size, nil
+}
+
+func replaceFile(src, dst string) error {
+	err := os.Remove(dst)
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return fmt.Errorf("removing existing file: %w", err)
+	}
+
+	if err := os.Rename(src, dst); err != nil {
+		return fmt.Errorf("renaming: %w", err)
+	}
+
+	return nil
+}
+
+func filesEqual(a, b string) (bool, error) {
+	aSize, aExists, err := fileSizeIfExists(a)
+	if err != nil {
+		return false, err
+	}
+
+	bSize, bExists, err := fileSizeIfExists(b)
+	if err != nil {
+		return false, err
+	}
+
+	if !aExists || !bExists || aSize != bSize {
+		return false, nil
+	}
+
+	return fileContentsEqual(a, b)
+}
+
+func fileSizeIfExists(path string) (int64, bool, error) {
+	info, err := os.Stat(path)
+	if err == nil {
+		return info.Size(), true, nil
+	}
+	if errors.Is(err, fs.ErrNotExist) {
+		return 0, false, nil
+	}
+	return 0, false, err
+}
+
+func fileContentsEqual(a, b string) (bool, error) {
+	aFile, err := os.Open(a)
+	if err != nil {
+		return false, err
+	}
+	defer aFile.Close()
+
+	bFile, err := os.Open(b)
+	if err != nil {
+		return false, err
+	}
+	defer bFile.Close()
+
+	return readersEqual(aFile, bFile)
+}
+
+func readersEqual(a, b io.Reader) (bool, error) {
+	aBuffer := make([]byte, archiveCompareBufferSize)
+	bBuffer := make([]byte, archiveCompareBufferSize)
+
+	for {
+		aRead, aErr := io.ReadFull(a, aBuffer)
+		bRead, bErr := io.ReadFull(b, bBuffer)
+
+		if aRead != bRead || !bytes.Equal(aBuffer[:aRead], bBuffer[:bRead]) {
+			return false, nil
+		}
+
+		if aErr != nil || bErr != nil {
+			return readErrorsEqual(aErr, bErr)
+		}
+	}
+}
+
+func readErrorsEqual(aErr, bErr error) (bool, error) {
+	if err := unexpectedReadError(aErr); err != nil {
+		return false, err
+	}
+	if err := unexpectedReadError(bErr); err != nil {
+		return false, err
+	}
+
+	return isTerminalReadError(aErr) && isTerminalReadError(bErr), nil
+}
+
+func unexpectedReadError(err error) error {
+	if err == nil || isTerminalReadError(err) {
+		return nil
+	}
+	return err
+}
+
+func isTerminalReadError(err error) bool {
+	return errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF)
 }
 
 func (c *CacheArchiverCommand) tryRenameAlternateFile() {
@@ -319,8 +440,22 @@ func (c *CacheArchiverCommand) Execute(*cli.Context) {
 		return
 	}
 
-	// Create archive
-	size, err := c.createZipFile(c.File)
+	tempArchive, size, err := c.createTempZipFile(filepath.Dir(c.File))
+	if err != nil {
+		logrus.Fatalln(err)
+	}
+	defer os.Remove(tempArchive)
+
+	equal, err := filesEqual(c.File, tempArchive)
+	if err != nil {
+		logrus.Fatalln(err)
+	}
+	if equal {
+		logrus.Infoln("Archive is up to date!")
+		return
+	}
+
+	err = replaceFile(tempArchive, c.File)
 	if err != nil {
 		logrus.Fatalln(err)
 	}
