@@ -23,17 +23,24 @@ type defaultAzureKeyVault struct {
 func NewAzureKeyVault(server spec.AzureKeyVaultServer) (AzureKeyVault, error) {
 	v := new(defaultAzureKeyVault)
 
-	getAssertion := func(c context.Context) (string, error) {
-		return server.JWT, nil
-	}
+	var cred azcore.TokenCredential
+	var err error
 
-	cred, err := azidentity.NewClientAssertionCredential(
-		server.TenantID,
-		server.ClientID,
-		getAssertion,
-		&azidentity.ClientAssertionCredentialOptions{
-			ClientOptions: azcore.ClientOptions{},
-		})
+	if server.UseWorkloadIdentity {
+		cred, err = azidentity.NewWorkloadIdentityCredential(nil)
+	} else {
+		getAssertion := func(c context.Context) (string, error) {
+			return server.JWT, nil
+		}
+
+		cred, err = azidentity.NewClientAssertionCredential(
+			server.TenantID,
+			server.ClientID,
+			getAssertion,
+			&azidentity.ClientAssertionCredentialOptions{
+				ClientOptions: azcore.ClientOptions{},
+			})
+	}
 
 	if err != nil {
 		return nil, fmt.Errorf("getting credential failed: %w", err)

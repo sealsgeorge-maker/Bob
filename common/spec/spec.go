@@ -759,10 +759,11 @@ type AzureKeyVaultSecret struct {
 }
 
 type AzureKeyVaultServer struct {
-	ClientID string `json:"client_id"`
-	TenantID string `json:"tenant_id"`
-	JWT      string `json:"jwt"`
-	URL      string `json:"url"`
+	ClientID            string `json:"client_id"`
+	TenantID            string `json:"tenant_id"`
+	JWT                 string `json:"jwt"`
+	URL                 string `json:"url"`
+	UseWorkloadIdentity bool   `json:"use_workload_identity,omitempty"`
 }
 
 func (s *AzureKeyVaultSecret) expandVariables(vars Variables) {

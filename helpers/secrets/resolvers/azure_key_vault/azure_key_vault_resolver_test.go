@@ -56,6 +56,17 @@ func TestResolver_Resolve(t *testing.T) {
 		},
 	}
 
+	workloadIdentitySecret := spec.Secret{
+		AzureKeyVault: &spec.AzureKeyVaultSecret{
+			Name:    "test",
+			Version: "version",
+			Server: spec.AzureKeyVaultServer{
+				URL:                 "azure.gitlab.test",
+				UseWorkloadIdentity: true,
+			},
+		},
+	}
+
 	tests := map[string]struct {
 		secret                    spec.Secret
 		vaultServiceCreationError error
@@ -89,6 +100,21 @@ func TestResolver_Resolve(t *testing.T) {
 			},
 			expectedValue: "{2020-08-24}",
 			expectedError: nil,
+		},
+		"workload identity mode resolves secret": {
+			secret: workloadIdentitySecret,
+			assertVaultServiceMock: func(s *service.MockAzureKeyVault) {
+				s.On("GetSecret", workloadIdentitySecret.AzureKeyVault.Name, workloadIdentitySecret.AzureKeyVault.Version).
+					Return("my-secret-value", nil).
+					Once()
+			},
+			expectedValue: "my-secret-value",
+			expectedError: nil,
+		},
+		"workload identity mode error on vault service creation": {
+			secret:                    workloadIdentitySecret,
+			vaultServiceCreationError: assert.AnError,
+			expectedError:             assert.AnError,
 		},
 	}
 
