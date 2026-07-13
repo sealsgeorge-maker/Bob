@@ -2,6 +2,7 @@ package s3v2
 
 import (
 	"context"
+	"crypto/tls"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -447,6 +448,11 @@ func newRawS3Client(s3Config *cacheconfig.CacheS3Config) (*aws.Config, *s3.Clien
 		)
 	}
 
+	options, err = appendSkipTLSVerifyOption(s3Config, options)
+	if err != nil {
+		return nil, nil, err
+	}
+
 	bucketLocation := s3Config.BucketLocation
 	if bucketLocation == "" {
 		bucketLocation = detectBucketLocation(s3Config, options...)
@@ -496,6 +502,24 @@ func newRawS3Client(s3Config *cacheconfig.CacheS3Config) (*aws.Config, *s3.Clien
 	})
 
 	return &cfg, client, nil
+}
+
+func appendSkipTLSVerifyOption(s3Config *cacheconfig.CacheS3Config, options []func(*config.LoadOptions) error) ([]func(*config.LoadOptions) error, error) {
+	if !s3Config.SkipTLSVerify {
+		return options, nil
+	}
+
+	defaultTransport, ok := http.DefaultTransport.(*http.Transport)
+	if !ok {
+		return nil, fmt.Errorf("unexpected default HTTP transport type")
+	}
+	tlsTransport := defaultTransport.Clone()
+	//nolint:gosec
+	tlsTransport.TLSClientConfig = &tls.Config{InsecureSkipVerify: true}
+
+	return append(options, config.WithHTTPClient(&http.Client{
+		Transport: tlsTransport,
+	})), nil
 }
 
 func detectBucketLocation(s3Config *cacheconfig.CacheS3Config, optFuncs ...func(*config.LoadOptions) error) string {

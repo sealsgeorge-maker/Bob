@@ -48,6 +48,7 @@ type CacheArchiverCommand struct {
 	CompressionFormat      string   `long:"compression-format" env:"CACHE_COMPRESSION_FORMAT" description:"Compression format (zip, tarzstd)"`
 	MaxUploadedArchiveSize int64    `long:"max-uploaded-archive-size" env:"CACHE_MAX_UPLOADED_ARCHIVE_SIZE" description:"Limit the size of the cache archive being uploaded to cloud storage, in bytes."`
 	EnvFile                string   `long:"env-file" description:"Filename containing environment variables to read"`
+	SkipTLSVerify          bool     `long:"skip-tls-verify" description:"Skip TLS certificate verification for cache upload (insecure, use only with self-signed certificates)"`
 
 	// Transfer options (all backends: presigned S3, GoCloud S3/Azure/GCS).
 	TransferBufferSize int `long:"transfer-buffer-size" env:"CACHE_TRANSFER_BUFFER_SIZE" description:"Buffer size in bytes for streaming cache upload/download (default 4 MiB)"`
@@ -82,7 +83,7 @@ func (m *metadata) UnmarshalFlag(raw string) error {
 
 func (c *CacheArchiverCommand) getClient() *CacheClient {
 	if c.client == nil {
-		c.client = NewCacheClient(c.Timeout)
+		c.client = NewCacheClient(c.Timeout, c.SkipTLSVerify)
 	}
 
 	return c.client
