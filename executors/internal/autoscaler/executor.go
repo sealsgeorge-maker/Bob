@@ -53,6 +53,16 @@ func (e *executor) Prepare(options common.ExecutorPrepareOptions) (err error) {
 	ctx, cancel := context.WithTimeout(options.Context, acqTimeout)
 	defer cancel()
 
+	// The effective timeout may be shorter than acqTimeout if the parent
+	// context (bounded by prepare_timeout) has an earlier deadline. Track
+	// it so the error message can report the true limit.
+	effectiveTimeout := acqTimeout
+	if deadline, ok := ctx.Deadline(); ok {
+		if remaining := time.Until(deadline); remaining > 0 && remaining < acqTimeout {
+			effectiveTimeout = remaining
+		}
+	}
+
 	scaler := e.provider.getRunnerTaskscaler(options.Config)
 
 	// Check for resume path
@@ -70,6 +80,12 @@ func (e *executor) Prepare(options common.ExecutorPrepareOptions) (err error) {
 	if err != nil {
 		// Check if the error is due to the context timeout
 		if errors.Is(err, context.DeadlineExceeded) {
+			if effectiveTimeout < acqTimeout {
+				return fmt.Errorf(
+					"unable to acquire instance within the configured timeout of %s (effective: %s, limited by prepare stage timeout): %w",
+					acqTimeout, effectiveTimeout, err,
+				)
+			}
 			return fmt.Errorf("unable to acquire instance within the configured timeout of %s: %w", acqTimeout, err)
 		}
 
