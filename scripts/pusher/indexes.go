@@ -19,6 +19,13 @@ type IndexMap map[string]*ImageIndex
 // Known architectures for stripping arch info from tags.
 var knownArchs = []string{"arm64", "arm", "ppc64le", "riscv64", "s390x", "x86_64"}
 
+// Windows os.version resolution within a single index appears unreliable
+// (see https://gitlab.com/gitlab-org/gitlab-runner/-/work_items/39551), so we
+// cannot knit all os.versions together. Instead, we'll opt to bless the "latest"
+// Windows os.version into the crossOs images. But, the servercore and nanoserver
+// image indexes will be tied to a specific os.version.
+var latestOsVersion = "24H2"
+
 // crossOsRule identifies a tag template that should be handled as a cross-OS tag,
 // and a component name fragment (e.g. "nanoserver") that identifies components that
 // should be included in that cross-OS tag.
@@ -56,7 +63,10 @@ func (r *CrossOsRules) tagFor(componentName string, compTagTemplates []string) s
 		if slices.Contains(compTagTemplates, rule.tagTemplate) {
 			return rule.tagTemplate
 		}
-		if strings.Contains(componentName, rule.windowsFlavor) {
+		if strings.Contains(componentName, rule.windowsFlavor) &&
+		   slices.ContainsFunc(compTagTemplates, func(tag string) bool {
+			   return strings.HasSuffix(tag, latestOsVersion)
+		   }) {
 			return rule.tagTemplate
 		}
 	}
@@ -75,22 +85,12 @@ func (r *CrossOsRules) tagFor(componentName string, compTagTemplates []string) s
 //	"x86_64-%" -> "%"
 //	"alpine3.21-x86_64-%" -> "alpine3.21-%"
 //	"x86_64-%-pwsh" -> "%-pwsh"
-//	"x86_64-%-servercore1809" -> "%-servercore"
+//	"x86_64-%-servercore1809" -> "%-servercore1809"
 func stripTag(tag string) string {
 	for _, arch := range knownArchs {
 		archSegment := arch + "-"
 		if strings.Contains(tag, archSegment) {
-			stripped := strings.Replace(tag, archSegment, "", 1)
-
-			for _, winVariant := range []string{"servercore", "nanoserver"} {
-				if idx := strings.Index(stripped, winVariant); idx != -1 {
-					// If we found the variant, trim the stripped content
-					// to everything up until the end of the variant name
-					stripped = stripped[:idx+len(winVariant)]
-				}
-			}
-
-			return stripped
+			return strings.Replace(tag, archSegment, "", 1)
 		}
 	}
 
