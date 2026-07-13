@@ -134,10 +134,12 @@ var flags = []FeatureFlag{
 		ToBeRemovedWith: "",
 		Description: "If enabled will remove the usage of `umask 0000` call for jobs executed with `docker` " +
 			"executor. Instead Runner will try to discover the UID and GID of the user configured for the image used " +
-			"by the build container and will change the ownership of the working directory and files by running the " +
-			"`chmod` command in the predefined container (after updating sources, restoring cache and " +
-			"downloading artifacts). POSIX utility `id` must be installed and operational in the build image " +
-			"for this feature flag. Runner will execute `id` with options `-u` and `-g` to retrieve the UID and GID.",
+			"by the build container and will change the ownership of the build directory and files below it by " +
+			"running the `chmod` command in the predefined container (after updating sources, restoring cache and " +
+			"downloading artifacts). When the build directory is on a mounted volume (i.e. potentially shared), only " +
+			"the ownership of the checkout and temporary files is changed. POSIX utility `id` must be installed and " +
+			"operational in the build image for this feature flag. Runner will execute `id` with options `-u` and `-g` " +
+			"to retrieve the UID and GID.",
 	},
 	{
 		Name:            EnableBashExitCodeCheck,
