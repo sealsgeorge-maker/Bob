@@ -71,6 +71,11 @@ func shell(ctx context.Context, e *env.Env, script, stepName string) error {
 	defer os.Remove(f.Name())
 	defer f.Close()
 
+	if e.Shell == "powershell" {
+		// UTF-8 BOM: without it Desktop 5.1 decodes the script file
+		// through the system ANSI codepage. pwsh reads UTF-8 natively.
+		script = "\xef\xbb\xbf" + script
+	}
 	if _, err := f.WriteString(script); err != nil {
 		return fmt.Errorf("writing script file: %w", err)
 	}

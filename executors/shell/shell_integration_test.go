@@ -35,6 +35,7 @@ import (
 	"gitlab.com/gitlab-org/gitlab-runner/helpers"
 	"gitlab.com/gitlab-org/gitlab-runner/helpers/featureflags"
 	"gitlab.com/gitlab-org/gitlab-runner/helpers/test"
+	"gitlab.com/gitlab-org/gitlab-runner/helpers/test/console"
 	url_helpers "gitlab.com/gitlab-org/gitlab-runner/helpers/url"
 	"gitlab.com/gitlab-org/gitlab-runner/session"
 	"gitlab.com/gitlab-org/gitlab-runner/shells"
@@ -43,6 +44,13 @@ import (
 
 const integrationTestShellExecutor = "shell-integration-test"
 
+// runnerPathEnv lets a re-exec child (see
+// helpers/test/console.ReExecWithInitialConsoleCP) reuse the parent's
+// already-built gitlab-runner binary: the parent sets it after building,
+// the child inherits it through os.Environ() at exec time. Skipping the
+// per-child rebuild saves ~4s (cache-warm) per codepage subtest.
+const runnerPathEnv = "GITLAB_RUNNER_TEST_RUNNER_PATH"
+
 var runnerPath string
 
 func TestMain(m *testing.M) {
@@ -50,6 +58,16 @@ func TestMain(m *testing.M) {
 	defer func() {
 		os.Exit(code)
 	}()
+
+	if existing := os.Getenv(runnerPathEnv); existing != "" && console.IsReExecChild() {
+		// Re-exec child: reuse the parent's binary and schedule no cleanup,
+		// the parent owns the temp directory's lifecycle. Gated on
+		// console.IsReExecChild() so a stale runnerPathEnv left over from
+		// an interrupted session cannot silently bypass the rebuild.
+		runnerPath = existing
+		code = m.Run()
+		return
+	}
 
 	fmt.Println("Compiling gitlab-runner binary for tests")
 
@@ -60,6 +78,7 @@ func TestMain(m *testing.M) {
 	defer os.RemoveAll(targetDir)
 
 	runnerPath = buildtest.MustBuildBinary("../..", filepath.Join(targetDir, "gitlab-runner-integration"))
+	os.Setenv(runnerPathEnv, runnerPath)
 
 	code = m.Run()
 }
@@ -2069,23 +2088,100 @@ func TestBuildPwshHandlesSyntaxErrors(t *testing.T) {
 	assert.NotContains(t, out, "PSEdition")
 }
 
-func TestBuildPwshHandlesScriptEncodingCorrectly(t *testing.T) {
-	helpers.SkipIntegrationTests(t, shells.SNPwsh)
+func TestPowershellUTF8Encoding(t *testing.T) {
+	testCases := map[string]struct {
+		shell    string
+		passFile bool
+	}{
+		"powershell/via stdin": {shell: shells.SNPowershell, passFile: false},
+		"powershell/via file":  {shell: shells.SNPowershell, passFile: true},
+		"pwsh/via stdin":       {shell: shells.SNPwsh, passFile: false},
+		"pwsh/via file":        {shell: shells.SNPwsh, passFile: true},
+	}
 
-	successfulBuild, err := common.GetLocalBuildResponse("echo $Env:GL_Test1 | Format-Hex")
-	require.NoError(t, err)
+	for tn, tc := range testCases {
+		t.Run(tn, func(t *testing.T) {
+			helpers.SkipIntegrationTests(t, tc.shell)
 
-	build := newBuild(t, successfulBuild, shells.SNPwsh)
+			// Re-exec into a fresh hidden console forced to cp 1252 so every
+			// subtest starts from the regression state, unpolluted by
+			// earlier or parallel subtests. On non-Windows hosts this is a
+			// no-op (nothing to force): the test still runs, but only as a
+			// smoke check on the host default encoding, typically UTF-8.
+			if console.ReExecWithInitialConsoleCP(t, 1252) {
+				return
+			}
+			console.ApplyHelperCPIfChild(t)
 
-	build.Variables = append(build.Variables, spec.Variable{
-		Key:   "GL_Test1",
-		Value: "∅",
-		Raw:   true,
-	})
+			// go test launched from pwsh leaks pwsh's PSModulePath, which
+			// breaks PowerShell Desktop's module discovery (Format-Hex
+			// becomes unresolvable). Strip it for this subtest.
+			t.Setenv("PSModulePath", "")
 
-	out, err := buildtest.RunBuildReturningOutput(t, build)
-	assert.NoError(t, err)
-	assert.Contains(t, out, "E2 88 85")
+			// Two complementary probes, one per encoding fix. Expected
+			// bytes: U+2205 is E2 88 85 in UTF-8, decimal 226, 136, 133.
+			// Format-Hex is pinned to -Encoding UTF8 because its default
+			// differs (ASCII on Desktop, UTF-8 on pwsh).
+			//
+			//   FromEnv: ∅ enters PowerShell via the env var GL_Test,
+			//   already a Unicode string at the .NET level; the Write-Output
+			//   path corrupts it unless the psSetUTF8Encoding preamble
+			//   aligned [Console]::OutputEncoding to UTF-8. Discriminates
+			//   finishPwsh / finishPowerShell; the stdinCmdArgs site is
+			//   redundant defense-in-depth on the stdin transports.
+			//
+			//   FromScript: ∅ sits literally in the .ps1 source. On Desktop
+			//   5.1 via_file, a BOM-less script is decoded under the system
+			//   ANSI codepage (registry ACP at
+			//   HKLM\SYSTEM\CurrentControlSet\Control\Nls\CodePage), so
+			//   E2 88 85 becomes three cp1252 chars before reaching a
+			//   string. Discriminates the BOM (finishPowerShell only: pwsh
+			//   reads UTF-8 natively, stdin paths use
+			//   [Console]::InputEncoding, not the file reader).
+			//
+			//   Caveat: the re-exec forces the console codepage, not the
+			//   ANSI cp. With the "Use Unicode UTF-8 for worldwide language
+			//   support" toggle on (ACP=65001), Desktop decodes UTF-8
+			//   unconditionally and FromScript passes even without the BOM
+			//   (still asserted, no longer discriminating). Toggle off, a
+			//   missing BOM yields the double-cascade signature
+			//   195, 162, 203, 134, 226, 128, 166 (∅ decoded as three
+			//   cp1252 chars, re-encoded to UTF-8).
+			successfulBuild, err := common.GetLocalBuildResponse(
+				`"OutputEncoding=$($OutputEncoding.CodePage)";`,
+				`"[console]::OutputEncoding=$([console]::OutputEncoding.CodePage)";`,
+				`"[console]::InputEncoding=$([console]::InputEncoding.CodePage)";`,
+				`"FromEnv: ${env:GL_Test} $((${env:GL_Test} | Format-Hex -Encoding UTF8).Bytes -join ', ')"`,
+				`$Q_Test_ = '∅'`,
+				`"FromScript: $Q_Test_ $(($Q_Test_ | Format-Hex -Encoding UTF8).Bytes -join ', ')"`,
+			)
+			require.NoError(t, err)
+
+			build := newBuild(t, successfulBuild, tc.shell)
+
+			build.Variables = append(build.Variables, spec.Variable{
+				Key:   "GL_Test",
+				Value: "∅",
+				Raw:   true,
+			})
+
+			if tc.passFile {
+				// passAsFile() honors DisablePowershellStdin only for
+				// executor "shell"; the harness default is
+				// "shell-integration-test", so override it.
+				build.Runner.RunnerSettings.Executor = "shell"
+				build.Variables = append(build.Variables, spec.Variable{
+					Key:   featureflags.DisablePowershellStdin,
+					Value: "true",
+				})
+			}
+
+			out, err := buildtest.RunBuildReturningOutput(t, build)
+			assert.NoError(t, err)
+			assert.Contains(t, out, "FromEnv: ∅ 226, 136, 133")
+			assert.Contains(t, out, "FromScript: ∅ 226, 136, 133")
+		})
+	}
 }
 
 func TestBuildScriptSections(t *testing.T) {
