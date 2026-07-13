@@ -3,9 +3,11 @@
 package networks
 
 import (
+	"context"
 	"errors"
 	"strconv"
 	"testing"
+	"time"
 
 	"github.com/containerd/errdefs"
 	"github.com/moby/moby/api/types/container"
@@ -25,7 +27,7 @@ import (
 func TestNewDefaultManager(t *testing.T) {
 	logger := newMockDebugLogger(t)
 
-	m := NewManager(logger, nil, nil, nil)
+	m := NewManager(logger, nil, nil, nil, false)
 	assert.IsType(t, &manager{}, m)
 }
 
@@ -69,6 +71,7 @@ func TestCreateNetwork(t *testing.T) {
 		expectedNetworkMode container.NetworkMode
 		expectedErr         error
 		clientAssertions    func(*docker.MockClient)
+		verifyManager       func(*testing.T, *manager)
 	}{
 		"network specified": {
 			networkMode:         "default",
@@ -143,6 +146,10 @@ func TestCreateNetwork(t *testing.T) {
 					Return(network.Inspect{}, errors.New("network-inspect-failed")).
 					Once()
 			},
+			verifyManager: func(t *testing.T, m *manager) {
+				assert.True(t, m.perBuild, "perBuild should be true so Cleanup can remove the network")
+				assert.Equal(t, "test-network", m.buildNetwork.ID, "buildNetwork.ID should be set for cleanup")
+			},
 		},
 		"networkID already set": {
 			networkMode:     "",
@@ -199,6 +206,10 @@ func TestCreateNetwork(t *testing.T) {
 
 			assert.Equal(t, testCase.expectedNetworkMode, networkMode)
 			assert.Equal(t, testCase.expectedErr, err)
+
+			if testCase.verifyManager != nil {
+				testCase.verifyManager(t, m)
+			}
 		})
 	}
 }
@@ -396,6 +407,41 @@ func TestCleanupNetwork(t *testing.T) {
 	}
 }
 
+func TestCleanupAfterCreateInspectFailure(t *testing.T) {
+	// Simulate: NetworkCreate succeeds, NetworkInspect fails during Create.
+	// Cleanup should still remove the network.
+	m := newDefaultManager(t)
+	m.build.ID = 0
+
+	client := addClient(t, m)
+
+	m.build.Variables = append(m.build.Variables, spec.Variable{
+		Key:   featureflags.NetworkPerBuild,
+		Value: "true",
+	})
+
+	client.On("NetworkCreate", mock.Anything, mock.AnythingOfType("string"), mock.AnythingOfType("client.NetworkCreateOptions")).
+		Return(mobyclient.NetworkCreateResult{ID: "leaked-network"}, nil).
+		Once()
+	client.On("NetworkInspect", mock.Anything, "leaked-network").
+		Return(network.Inspect{}, errors.New("inspect failed")).
+		Once()
+
+	_, err := m.Create(t.Context(), "", false)
+	require.Error(t, err)
+
+	// perBuild and buildNetwork.ID should be set so Cleanup works
+	assert.True(t, m.perBuild)
+	assert.Equal(t, "leaked-network", m.buildNetwork.ID)
+
+	client.On("NetworkRemove", mock.Anything, "leaked-network").
+		Return(nil).
+		Once()
+
+	err = m.Cleanup(t.Context())
+	assert.NoError(t, err)
+}
+
 func TestAdopt_nonPerBuildNetwork(t *testing.T) {
 	m := newDefaultManager(t)
 	c := addClient(t, m)
@@ -444,4 +490,233 @@ func TestAdopt_containerNamespaceMode(t *testing.T) {
 	assert.Equal(t, container.NetworkMode("container:other-cid"), m.networkMode)
 	assert.False(t, m.perBuild)
 	c.AssertNotCalled(t, "NetworkInspect", mock.Anything, mock.Anything)
+}
+
+func TestCleanup_StopsGC(t *testing.T) {
+	enableNetworkPerBuild := spec.Variable{Key: featureflags.NetworkPerBuild, Value: "true"}
+
+	// The GC shares the build's docker connection, which is torn down right after
+	// Cleanup, so it must always be stopped regardless of whether NetworkRemove
+	// succeeds — otherwise it would keep hitting a dead connection.
+	testCases := map[string]struct {
+		removeErr error
+		wantErr   bool
+	}{
+		"GC stopped after successful cleanup": {removeErr: nil, wantErr: false},
+		"GC stopped even when cleanup fails":  {removeErr: errors.New("connection refused"), wantErr: true},
+	}
+
+	for name, tc := range testCases {
+		t.Run(name, func(t *testing.T) {
+			m := newDefaultManager(t)
+			m.build.Variables = append(m.build.Variables, enableNetworkPerBuild)
+			m.perBuild = true
+			gcCtx, gcCancel := context.WithCancel(t.Context())
+			m.gc = &GC{cancel: gcCancel}
+
+			c := addClient(t, m)
+			c.On("NetworkRemove", mock.Anything, mock.Anything).Return(tc.removeErr).Once()
+
+			err := m.Cleanup(t.Context())
+			if tc.wantErr {
+				require.Error(t, err)
+			} else {
+				require.NoError(t, err)
+			}
+			assert.ErrorIs(t, gcCtx.Err(), context.Canceled, "GC must be stopped after Cleanup")
+		})
+	}
+}
+
+func TestClose_IsIdempotent(t *testing.T) {
+	m := newDefaultManager(t)
+	gcCtx, gcCancel := context.WithCancel(t.Context())
+	m.gc = &GC{cancel: gcCancel}
+
+	// Multiple calls, including from Cleanup, must not panic.
+	m.Close()
+	m.Close()
+	assert.ErrorIs(t, gcCtx.Err(), context.Canceled)
+}
+
+func TestClose_NilGCDoesNotPanic(t *testing.T) {
+	m := newDefaultManager(t) // gc is nil (per-job GC disabled)
+	assert.NotPanics(t, m.Close)
+}
+
+func TestRemoveStoppedContainers(t *testing.T) {
+	// The moby client's connection-failed error type is unexported with no
+	// exported constructor, so a sentinel error stands in and isErrConnectionFailed
+	// is overridden to recognise it for the duration of this test.
+	connErr := errors.New("connection failed")
+	original := isErrConnectionFailed
+	isErrConnectionFailed = func(err error) bool { return errors.Is(err, connErr) }
+	t.Cleanup(func() { isErrConnectionFailed = original })
+
+	stoppedState := &container.State{Running: false}
+	runningState := &container.State{Running: true}
+
+	testCases := map[string]struct {
+		containers       map[string]network.EndpointResource
+		clientAssertions func(*docker.MockClient)
+		want             bool
+	}{
+		"all stopped — containers removed, returns true": {
+			containers: map[string]network.EndpointResource{"c1": {}},
+			clientAssertions: func(mc *docker.MockClient) {
+				mc.On("ContainerInspect", mock.Anything, "c1").
+					Return(container.InspectResponse{State: stoppedState}, nil).Once()
+				mc.On("ContainerRemove", mock.Anything, "c1", mobyclient.ContainerRemoveOptions{}).
+					Return(nil).Once()
+			},
+			want: true,
+		},
+		"one running — returns false without removing": {
+			containers: map[string]network.EndpointResource{"c1": {}},
+			clientAssertions: func(mc *docker.MockClient) {
+				mc.On("ContainerInspect", mock.Anything, "c1").
+					Return(container.InspectResponse{State: runningState}, nil).Once()
+			},
+			want: false,
+		},
+		"inspect connection error — returns false": {
+			containers: map[string]network.EndpointResource{"c1": {}},
+			clientAssertions: func(mc *docker.MockClient) {
+				mc.On("ContainerInspect", mock.Anything, "c1").
+					Return(container.InspectResponse{}, connErr).Once()
+			},
+			want: false,
+		},
+		"container already gone on inspect — treated as cleared": {
+			containers: map[string]network.EndpointResource{"c1": {}},
+			clientAssertions: func(mc *docker.MockClient) {
+				mc.On("ContainerInspect", mock.Anything, "c1").
+					Return(container.InspectResponse{}, errdefs.ErrNotFound).Once()
+				// No ContainerRemove expected — already gone
+			},
+			want: true,
+		},
+		"nil ContainerJSONBase — treated as stopped": {
+			containers: map[string]network.EndpointResource{"c1": {}},
+			clientAssertions: func(mc *docker.MockClient) {
+				mc.On("ContainerInspect", mock.Anything, "c1").
+					Return(container.InspectResponse{}, nil).Once() // ContainerJSONBase is nil
+				mc.On("ContainerRemove", mock.Anything, "c1", mobyclient.ContainerRemoveOptions{}).
+					Return(nil).Once()
+			},
+			want: true,
+		},
+		"remove fails — returns false": {
+			containers: map[string]network.EndpointResource{"c1": {}},
+			clientAssertions: func(mc *docker.MockClient) {
+				mc.On("ContainerInspect", mock.Anything, "c1").
+					Return(container.InspectResponse{State: stoppedState}, nil).Once()
+				mc.On("ContainerRemove", mock.Anything, "c1", mobyclient.ContainerRemoveOptions{}).
+					Return(errors.New("remove failed")).Once()
+			},
+			want: false,
+		},
+		"remove connection error — returns false": {
+			containers: map[string]network.EndpointResource{"c1": {}},
+			clientAssertions: func(mc *docker.MockClient) {
+				mc.On("ContainerInspect", mock.Anything, "c1").
+					Return(container.InspectResponse{State: stoppedState}, nil).Once()
+				mc.On("ContainerRemove", mock.Anything, "c1", mobyclient.ContainerRemoveOptions{}).
+					Return(connErr).Once()
+			},
+			want: false,
+		},
+	}
+
+	for name, tc := range testCases {
+		t.Run(name, func(t *testing.T) {
+			c := docker.NewMockClient(t)
+			if tc.clientAssertions != nil {
+				tc.clientAssertions(c)
+			}
+			g := newTestGC(c)
+
+			netInspect := network.Inspect{
+				Network:    network.Network{ID: "net-test"},
+				Containers: tc.containers,
+			}
+			got := g.removeStoppedContainers(t.Context(), "net-test", netInspect)
+			assert.Equal(t, tc.want, got)
+		})
+	}
+}
+
+// newTestGC returns a GC wired to the given client with the default timings.
+func newTestGC(c docker.Client) *GC {
+	return NewGC(c, defaultGCGracePeriod, defaultGCInterval)
+}
+
+func TestPruneOrphanedNetworks_StoppedContainers(t *testing.T) {
+	const netID = "net-abc"
+	const containerID = "ctr-abc"
+
+	oldNetwork := network.Inspect{
+		Network: network.Network{
+			ID:      netID,
+			Name:    "test-net",
+			Created: time.Now().Add(-5 * time.Minute),
+		},
+		Containers: map[string]network.EndpointResource{
+			containerID: {},
+		},
+	}
+
+	t.Run("stopped containers removed and network pruned", func(t *testing.T) {
+		c := docker.NewMockClient(t)
+
+		c.On("NetworkList", mock.Anything, mock.Anything).
+			Return([]network.Summary{{Network: network.Network{ID: netID}}}, nil).Once()
+		c.On("NetworkInspect", mock.Anything, netID).
+			Return(oldNetwork, nil).Once()
+		c.On("ContainerInspect", mock.Anything, containerID).
+			Return(container.InspectResponse{State: &container.State{Running: false}}, nil).Once()
+		c.On("ContainerRemove", mock.Anything, containerID, mobyclient.ContainerRemoveOptions{}).
+			Return(nil).Once()
+		c.On("NetworkRemove", mock.Anything, netID).
+			Return(nil).Once()
+
+		newTestGC(c).pruneOrphanedNetworks(t.Context())
+	})
+
+	t.Run("network within grace period is skipped even with stopped containers", func(t *testing.T) {
+		c := docker.NewMockClient(t)
+
+		freshNetwork := network.Inspect{
+			Network: network.Network{
+				ID:      netID,
+				Created: time.Now(), // within grace period
+			},
+			Containers: map[string]network.EndpointResource{
+				containerID: {},
+			},
+		}
+
+		c.On("NetworkList", mock.Anything, mock.Anything).
+			Return([]network.Summary{{Network: network.Network{ID: netID}}}, nil).Once()
+		c.On("NetworkInspect", mock.Anything, netID).
+			Return(freshNetwork, nil).Once()
+
+		newTestGC(c).pruneOrphanedNetworks(t.Context())
+		c.AssertNotCalled(t, "ContainerInspect", mock.Anything, mock.Anything)
+		c.AssertNotCalled(t, "NetworkRemove", mock.Anything, mock.Anything)
+	})
+
+	t.Run("running container prevents network removal", func(t *testing.T) {
+		c := docker.NewMockClient(t)
+
+		c.On("NetworkList", mock.Anything, mock.Anything).
+			Return([]network.Summary{{Network: network.Network{ID: netID}}}, nil).Once()
+		c.On("NetworkInspect", mock.Anything, netID).
+			Return(oldNetwork, nil).Once()
+		c.On("ContainerInspect", mock.Anything, containerID).
+			Return(container.InspectResponse{State: &container.State{Running: true}}, nil).Once()
+
+		newTestGC(c).pruneOrphanedNetworks(t.Context())
+		c.AssertNotCalled(t, "NetworkRemove", mock.Anything, mock.Anything)
+	})
 }

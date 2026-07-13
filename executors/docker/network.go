@@ -5,7 +5,8 @@ import (
 )
 
 var createNetworksManager = func(e *executor) (networks.Manager, error) {
-	networksManager := networks.NewManager(&e.BuildLogger, e.dockerConn, e.Build, e.labeler)
+	_, providerCovered := e.Build.ExecutorData.(*executorData)
+	networksManager := networks.NewManager(&e.BuildLogger, e.dockerConn, e.Build, e.labeler, !providerCovered)
 
 	return networksManager, nil
 }

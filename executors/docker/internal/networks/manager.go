@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"strconv"
+	"time"
 
 	"github.com/moby/moby/api/types/container"
 	network "github.com/moby/moby/api/types/network"
@@ -26,11 +27,17 @@ type Manager interface {
 	// build. User-defined networks are inspected to verify they still exist;
 	// built-in modes (bridge, none, default, etc.) are recorded as-is.
 	Adopt(ctx context.Context, networkMode container.NetworkMode) error
+	// Close stops the per-job network GC goroutine (if any) without removing any
+	// networks. It must be called when the manager's docker connection is being
+	// torn down (including for suspended builds, where Cleanup is skipped) so the
+	// GC does not outlive the connection it depends on.
+	Close()
 }
 
 type manager struct {
 	logger  debugLogger
 	client  docker.Client
+	gc      *GC
 	build   *common.Build
 	labeler labels.Labeler
 
@@ -39,12 +46,31 @@ type manager struct {
 	perBuild     bool
 }
 
-func NewManager(logger debugLogger, dockerClient docker.Client, build *common.Build, labeler labels.Labeler) Manager {
-	return &manager{
+// NewManager creates a network Manager. When enableGC is true, a per-job
+// background GC is started over dockerClient to reclaim networks leaked by
+// previous jobs on the same (job-scoped) docker connection — e.g. autoscaler or
+// docker+machine daemons that are only reachable while a job holds the tunnel.
+// For fixed-host docker connections the GC is owned by the provider instead, so
+// callers pass enableGC=false.
+func NewManager(logger debugLogger, dockerClient docker.Client, build *common.Build, labeler labels.Labeler, enableGC bool) Manager {
+	m := &manager{
 		logger:  logger,
 		client:  dockerClient,
 		build:   build,
 		labeler: labeler,
+	}
+	if enableGC && dockerClient != nil {
+		m.gc = NewGC(dockerClient, defaultGCGracePeriod, defaultGCInterval)
+		m.gc.Start()
+	}
+	return m
+}
+
+// Close stops the per-job GC goroutine, if one was started. It is safe to call
+// multiple times and from multiple goroutines.
+func (m *manager) Close() {
+	if m.gc != nil {
+		m.gc.Close()
 	}
 }
 
@@ -72,7 +98,10 @@ func (m *manager) Create(ctx context.Context, networkMode string, enableIPv6 boo
 		ctx,
 		networkName,
 		client.NetworkCreateOptions{
-			Labels:     m.labeler.Labels(map[string]string{}),
+			Labels: m.labeler.Labels(map[string]string{
+				"com.gitlab.gitlab-runner.managed":    "true",
+				"com.gitlab.gitlab-runner.created-at": time.Now().UTC().Format(time.RFC3339),
+			}),
 			EnableIPv6: &enableIPv6,
 			Options:    networkOptionsFromConfig(m.build.Runner.Docker),
 		},
@@ -81,14 +110,18 @@ func (m *manager) Create(ctx context.Context, networkMode string, enableIPv6 boo
 		return "", err
 	}
 
-	// Inspect the created network to save its details
-	m.buildNetwork, err = m.client.NetworkInspect(ctx, networkResponse.ID)
+	// Store network ID and mark as per-build immediately after creation so
+	// Cleanup can remove the network even if the inspect below fails.
+	m.buildNetwork = network.Inspect{Network: network.Network{ID: networkResponse.ID}}
+	m.networkMode = container.NetworkMode(networkName)
+	m.perBuild = true
+
+	// Inspect the created network to save its full details
+	inspected, err := m.client.NetworkInspect(ctx, networkResponse.ID)
 	if err != nil {
 		return "", err
 	}
-
-	m.networkMode = container.NetworkMode(networkName)
-	m.perBuild = true
+	m.buildNetwork = inspected
 
 	return m.networkMode, nil
 }
@@ -120,6 +153,12 @@ func (m *manager) Cleanup(ctx context.Context) error {
 	if !m.perBuild {
 		return nil
 	}
+
+	// Stop the per-job GC (if any) unconditionally: it shares this build's docker
+	// connection, which is torn down right after Cleanup, so it cannot be used to
+	// retry a failed removal. Orphaned networks left behind here are reclaimed by a
+	// later job's GC (or the provider-level GC) instead.
+	m.Close()
 
 	m.logger.Debugln("Removing network: ", m.buildNetwork.ID)
 

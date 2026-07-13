@@ -471,6 +471,7 @@ func NewProvider() common.ExecutorProvider {
 			ConfigUpdater:    configUpdater,
 			DefaultShellName: options.Shell.Shell,
 		},
+		networkGC: newNetworkGCRegistry(),
 	}
 }
 
@@ -487,5 +488,6 @@ func NewWindowsProvider() common.ExecutorProvider {
 			ConfigUpdater:    configUpdater,
 			DefaultShellName: options.Shell.Shell,
 		},
+		networkGC: newNetworkGCRegistry(),
 	}
 }

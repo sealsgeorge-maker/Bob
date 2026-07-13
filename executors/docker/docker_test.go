@@ -1903,6 +1903,9 @@ func TestDockerCreateNetwork(t *testing.T) {
 				nm.On("Create", mock.Anything, mock.Anything, mock.Anything).
 					Return(container.NetworkMode("fail"), testErr).
 					Once()
+				nm.On("Cleanup", mock.Anything).
+					Return(nil).
+					Once()
 			},
 			expectedBuildError: testErr,
 		},
@@ -1915,6 +1918,9 @@ func TestDockerCreateNetwork(t *testing.T) {
 					Once()
 				nm.On("Inspect", mock.Anything).
 					Return(network.Inspect{}, testErr).
+					Once()
+				nm.On("Cleanup", mock.Anything).
+					Return(nil).
 					Once()
 			},
 			expectedCleanError: nil,
@@ -1986,6 +1992,7 @@ func getExecutorForNetworksTests(t *testing.T, test networksTestCase) *executor 
 
 	clientMock := docker.NewMockClient(t)
 	networksManagerMock := networks.NewMockManager(t)
+	networksManagerMock.On("Close").Return().Maybe()
 
 	oldCreateNetworksManager := createNetworksManager
 	t.Cleanup(func() {

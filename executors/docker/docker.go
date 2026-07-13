@@ -200,25 +200,35 @@ type dockerConnection struct {
 	docker.Client
 	tunnelClient executors.Client
 	cancel       func()
+
+	closeOnce sync.Once
 }
 
 func (dc *dockerConnection) Close() error {
 	if dc == nil {
 		return nil
 	}
+
 	var err error
-	if dc.Client != nil {
-		err = dc.Client.Close()
-		dc.Client = nil
-	}
-	if dc.tunnelClient != nil {
-		err = errors.Join(err, dc.tunnelClient.Close())
-		dc.tunnelClient = nil
-	}
-	if dc.cancel != nil {
-		dc.cancel()
-		dc.cancel = nil
-	}
+	dc.closeOnce.Do(func() {
+		if dc.Client != nil {
+			// NOTE: we deliberately do not set dc.Client to nil here. Background
+			// goroutines (e.g. the networks GC) may still hold this connection and
+			// call promoted methods on it; nil-ing the embedded interface would turn
+			// those calls into nil-pointer dereferences that crash the whole runner
+			// process. Calls on the closed client return errors instead, which
+			// callers already handle.
+			err = dc.Client.Close()
+		}
+		if dc.tunnelClient != nil {
+			err = errors.Join(err, dc.tunnelClient.Close())
+			dc.tunnelClient = nil
+		}
+		if dc.cancel != nil {
+			dc.cancel()
+			dc.cancel = nil
+		}
+	})
 	return err
 }
 
@@ -838,24 +848,24 @@ func (e *executor) cleanupNetwork(ctx context.Context) error {
 		return errNetworksManagerUndefined
 	}
 
-	if e.networkMode.UserDefined() == "" {
-		return nil
-	}
-
-	inspectResponse, err := e.networksManager.Inspect(ctx)
-	if err != nil {
-		e.BuildLogger.Errorln("network inspect returned error ", err)
-		return nil
-	}
-
-	for id := range inspectResponse.Containers {
-		e.BuildLogger.Debugln("Removing Container", id, "...")
-		err = e.removeContainer(ctx, id)
+	if e.networkMode.UserDefined() != "" {
+		inspectResponse, err := e.networksManager.Inspect(ctx)
 		if err != nil {
-			e.BuildLogger.Errorln("remove container returned error ", err)
+			e.BuildLogger.Errorln("network inspect returned error ", err)
+		} else {
+			for id := range inspectResponse.Containers {
+				e.BuildLogger.Debugln("Removing Container", id, "...")
+				err = e.removeContainer(ctx, id)
+				if err != nil {
+					e.BuildLogger.Errorln("remove container returned error ", err)
+				}
+			}
 		}
 	}
 
+	// Always attempt to clean up the network through the manager.
+	// The manager internally checks whether a per-build network was created
+	// and no-ops when there is nothing to remove.
 	return e.networksManager.Cleanup(ctx)
 }
 
@@ -1769,6 +1779,14 @@ func (e *executor) Cleanup() {
 			e.BuildLogger.WithFields(logrus.Fields{"error": err}).Debugln("Failed to close the client")
 		}
 	}()
+
+	// Stop the network GC before the docker connection is closed below. The GC
+	// runs in a background goroutine that depends on this connection; it must not
+	// outlive it. This is registered after the dockerConn.Close() defer so it runs
+	// first, and it covers every return path (including the suspended one).
+	if e.networksManager != nil {
+		defer e.networksManager.Close()
+	}
 
 	if e.suspended {
 		e.BuildLogger.Debugln("Job suspended; preserving containers, volumes, and network")
