@@ -353,20 +353,18 @@ func (p *PsWriter) CommandWithStdin(stdin, command string, arguments ...string) 
 
 	// The body is wrapped in `& { ... }` so that `$tmpFile` and `$CommandWithStdin` are scoped to this block
 	// and do not leak into the surrounding script (mirrors `SetupGitCredHelper`).
-	block := strings.Join([]string{
+	p.lines(
 		`& {`,
-		`try {`,
-		`$tmpFile = Get-Item ([System.IO.Path]::GetTempFilename())`,
-		fmt.Sprintf(`[System.IO.File]::WriteAllText($tmpFile, %s)`, psSingleQuote(stdin+"\n")),
-		mainCommand,
-		`if ($CommandWithStdin.ExitCode -ne 0) { Exit $CommandWithStdin.ExitCode }`,
-		`} finally {`,
-		`if ($tmpFile) { Remove-Item -Force -Path $tmpFile }`,
+		`  try {`,
+		`    $tmpFile = Get-Item ([System.IO.Path]::GetTempFilename())`,
+		`    `+fmt.Sprintf(`[System.IO.File]::WriteAllText($tmpFile, %s)`, psSingleQuote(stdin+"\n")),
+		`    `+mainCommand,
+		`    if ($CommandWithStdin.ExitCode -ne 0) { Exit $CommandWithStdin.ExitCode }`,
+		`  } finally {`,
+		`    if ($tmpFile) { Remove-Item -Force -Path $tmpFile }`,
+		`  }`,
 		`}`,
-		`}`,
-	}, p.EOL)
-
-	p.Line(block)
+	)
 	p.CheckForErrors()
 }
 
