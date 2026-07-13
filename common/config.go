@@ -567,6 +567,11 @@ type CustomConfig struct {
 	ForceKillTimeout    *int `toml:"force_kill_timeout,omitempty" json:"force_kill_timeout,omitempty" long:"force-kill-timeout" env:"CUSTOM_FORCE_KILL_TIMEOUT" description:"Force timeout for scripts execution (in seconds). Counted from the force kill call; if process will be not terminated, Runner will abandon process termination and log an error"`
 }
 
+type PluginConfig struct {
+	PluginPath   string   `toml:"plugin_path" json:"plugin_path" long:"plugin-path" env:"PLUGIN_PATH" description:"Path to the plugin executable"`
+	PluginConfig []string `toml:"plugin_config,omitempty" json:"plugin_config,omitempty" long:"plugin-config" description:"Arguments for the plugin to configure itself"`
+}
+
 // GetPullPolicies returns a validated list of pull policies, falling back to a predefined value if empty,
 // or returns an error if the list is not valid
 func (c KubernetesConfig) GetPullPolicies() ([]api.PullPolicy, error) {
@@ -678,7 +683,7 @@ type KubernetesConfig struct {
 	KeyFile                                           string                             `toml:"key_file,omitempty" json:"key_file" long:"key-file" env:"KUBERNETES_KEY_FILE" description:"Optional Kubernetes master auth private key"`
 	CAFile                                            string                             `toml:"ca_file,omitempty" json:"ca_file" long:"ca-file" env:"KUBERNETES_CA_FILE" description:"Optional Kubernetes master auth ca certificate"`
 	BearerTokenOverwriteAllowed                       bool                               `toml:"bearer_token_overwrite_allowed" json:"bearer_token_overwrite_allowed" long:"bearer_token_overwrite_allowed" env:"KUBERNETES_BEARER_TOKEN_OVERWRITE_ALLOWED" description:"Bool to authorize builds to specify their own bearer token for creation."`
-	BearerToken                                       string                             `toml:"bearer_token,omitempty" json:"bearer_token" long:"bearer_token" env:"KUBERNETES_BEARER_TOKEN" description:"Optional Kubernetes service account token used to start build pods."`
+	BearerToken                                       string                             `toml:"bearer_token,omitempty" json:"bearer_token" long:"bearer_token" env:"KUBERNETES_BEARER_TOKEN" description:"Optional Kubernetes service account token used to start build pods." expand:"true"`
 	Image                                             string                             `toml:"image" json:"image" long:"image" env:"KUBERNETES_IMAGE" description:"Default docker image to use for builds when none is specified"`
 	Namespace                                         string                             `toml:"namespace" json:"namespace" long:"namespace" env:"KUBERNETES_NAMESPACE" description:"Namespace to run Kubernetes jobs in"`
 	NamespaceOverwriteAllowed                         string                             `toml:"namespace_overwrite_allowed" json:"namespace_overwrite_allowed" long:"namespace_overwrite_allowed" env:"KUBERNETES_NAMESPACE_OVERWRITE_ALLOWED" description:"Regex to validate 'KUBERNETES_NAMESPACE_OVERWRITE' value"`
@@ -1394,9 +1399,9 @@ func (s *Service) ToImageDefinition() spec.Image {
 }
 
 type RunnerCredentials struct {
-	URL             string    `toml:"url" json:"url" short:"u" long:"url" env:"CI_SERVER_URL" required:"true" description:"GitLab instance URL" jsonschema:"minLength=1"`
+	URL             string    `toml:"url" json:"url" short:"u" long:"url" env:"CI_SERVER_URL" required:"true" description:"GitLab instance URL" jsonschema:"minLength=1" expand:"true"`
 	ID              int64     `toml:"id" json:"id" description:"Runner ID"`
-	Token           string    `toml:"token" json:"token" short:"t" long:"token" env:"CI_SERVER_TOKEN" required:"true" description:"Runner token" jsonschema:"minLength=1"`
+	Token           string    `toml:"token" json:"token" short:"t" long:"token" env:"CI_SERVER_TOKEN" required:"true" description:"Runner token" jsonschema:"minLength=1" expand:"true"`
 	TokenObtainedAt time.Time `toml:"token_obtained_at" json:"token_obtained_at" description:"When the runner authentication token was obtained"`
 	TokenExpiresAt  time.Time `toml:"token_expires_at" json:"token_expires_at" description:"Runner token expiration time"`
 	TLSCAFile       string    `toml:"tls-ca-file,omitempty" json:"tls-ca-file" long:"tls-ca-file" env:"CI_SERVER_TLS_CA_FILE" description:"File containing the certificates to verify the peer when using HTTPS"`
@@ -1483,6 +1488,7 @@ type RunnerSettings struct {
 	Machine    *DockerMachine    `toml:"machine,omitempty" json:"machine,omitempty" group:"docker machine provider" namespace:"machine"`
 	Kubernetes *KubernetesConfig `toml:"kubernetes,omitempty" json:"kubernetes,omitempty" group:"kubernetes executor" namespace:"kubernetes"`
 	Custom     *CustomConfig     `toml:"custom,omitempty" json:"custom,omitempty" group:"custom executor" namespace:"custom"`
+	Plugin     *PluginConfig     `toml:"plugin,omitempty" json:"plugin,omitempty" group:"plugin executor" namespace:"plugin"`
 
 	Autoscaler *AutoscalerConfig `toml:"autoscaler,omitempty" json:",omitempty"`
 
@@ -2632,10 +2638,46 @@ func (c *Config) LoadConfig(configFile string) error {
 	return nil
 }
 
+// expandEnvVarsField expands environment variables in a single struct field.
+func expandEnvVarsField(rt reflect.Type, rv reflect.Value, i int) {
+	field := rv.Field(i)
+	if !field.CanSet() {
+		return
+	}
+	switch field.Kind() {
+	case reflect.String:
+		if rt.Field(i).Tag.Get("expand") == "true" {
+			field.SetString(os.ExpandEnv(field.String()))
+		}
+	case reflect.Pointer:
+		if !field.IsNil() && field.Elem().Kind() == reflect.Struct {
+			expandEnvVars(field.Interface())
+		}
+	case reflect.Struct:
+		expandEnvVars(field.Addr().Interface())
+	}
+}
+
+// expandEnvVars recursively walks a struct and expands environment variables in
+// fields tagged with expand:"true".
+// To mark a field for expansion, add expand:"true" to its struct tag.
+func expandEnvVars(v any) {
+	rv := reflect.ValueOf(v)
+	if rv.Kind() != reflect.Pointer || rv.IsNil() {
+		return
+	}
+	rv = rv.Elem()
+	if rv.Kind() != reflect.Struct {
+		return
+	}
+	rt := rv.Type()
+	for i := 0; i < rt.NumField(); i++ {
+		expandEnvVarsField(rt, rv, i)
+	}
+}
+
 func (c *RunnerConfig) loadConfig(globalCfg *Config) error {
-	// Expand environment variables in credentials
-	c.Token = os.ExpandEnv(c.Token)
-	c.URL = os.ExpandEnv(c.URL)
+	expandEnvVars(c)
 
 	if c.Machine != nil {
 		err := c.Machine.CompilePeriods()
